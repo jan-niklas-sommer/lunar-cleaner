@@ -17,11 +17,11 @@ use crate::{
     global_save_adapter::{GlobalSaveProfile, LoadedGlobal, capture_global},
     layout::{VegetationId, VillageId},
     preview_coop::{
-        AcceptedObjectPulse, GUEST_PEER, GuestEvent, HOST_PEER, HeatRouteKind, HostAction,
+        AcceptedConfiguredPulse, AcceptedObjectPulse, GUEST_PEER, GuestEvent, HOST_PEER, HeatRouteKind, HostAction,
         HostEvent, JoinTicket, PeerAim, PreviewCoopGuest, PreviewCoopHost, RoutedHostHeat,
         RoutedPeerAim, TransportScope, fresh_world,
     },
-    preview_economy::{ForestEconomy, ForestTool},
+    preview_economy::{ForestEconomy, ForestHeatEffect, ForestTool},
     preview_story::StorySettings,
     preview_world_placements::PlacementId,
     preview_world_support::WorldSupport,
@@ -75,6 +75,15 @@ fn profile_id(world: &ForestWorldIdentity, economy: &ForestEconomy) -> Result<u6
         add(&[u8::from(t.width_m.is_some())]);
         add(&t.width_m.map(f32::to_bits).unwrap_or(0).to_le_bytes());
         add(&[u8::from(t.supported)]);
+        if t.supported {
+            if let ForestHeatEffect::Configured(effect)=&t.effect {
+                add(b"ConfiguredHeatV1\0");
+                add(effect.profile_id.as_bytes());
+                add(&[0]);
+                add(&effect.area_per_activation_m2.to_bits().to_le_bytes());
+                add(&effect.visual_travel_m_per_s.to_bits().to_le_bytes());
+            }
+        }
     }
     if h == 0 {
         return Err("zero global coop profile fingerprint".into());
@@ -379,6 +388,11 @@ pub enum RoutedHeatContact {
 /// `resolve`. `commit_object` is called exactly once only for a newly accepted
 /// zero-ground-area pulse. Recheck real object geometry on that current ray;
 /// the immutable frost and canonical consumed pulse are the only data granted.
+pub enum HostConfiguredCompletion {
+    Ground { accepted: AcceptedConfiguredPulse, contact: GroundContact },
+    /// Discarded or visual-only object completion. No ground credit.
+    NoGround,
+}
 pub trait GlobalRoutedHeat {
     fn resolve(
         &mut self,
@@ -393,6 +407,27 @@ pub trait GlobalRoutedHeat {
         contact: ObjectFrostContact,
         frost: &FrostSurface,
     ) -> Result<bool, String>;
+    fn commit_configured(
+        &mut self,
+        _query: HostRouteQuery,
+        _accepted: AcceptedConfiguredPulse,
+        _contact: RoutedHeatContact,
+        _frost: &FrostSurface,
+        _economy: &ForestEconomy,
+        _owner_now_s:f64,
+    )->Result<(),String> {
+        Err("configured heat owner route not installed".into())
+    }
+    /// Return the next owner-validated due action, after the current canonical
+    /// scene has been read again. Ground completion is committed immediately
+    /// before asking for the next (possibly overlapping) effect.
+    fn next_configured_due(
+        &mut self,
+        _input: RoutedHostFrameInput,
+        _frost: &FrostSurface,
+        _economy: &ForestEconomy,
+        _owner_now_s:f64,
+    )->Result<Option<HostConfiguredCompletion>,String> { Ok(None) }
 }
 struct GlobalRouteBridge<'a> {
     world: &'a GlobalCoopWorld,
@@ -400,6 +435,7 @@ struct GlobalRouteBridge<'a> {
     input: RoutedHostFrameInput,
     owner: &'a mut dyn GlobalRoutedHeat,
     last_object: Option<(HostRouteQuery, ObjectFrostContact)>,
+    last_configured: Option<(HostRouteQuery,RoutedHeatContact)>,
     guest_ground: Option<GroundContact>,
     host_ground: Option<GroundContact>,
 }
@@ -411,6 +447,7 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
         economy: &ForestEconomy,
     ) -> Result<Option<RoutedPeerAim>, String> {
         self.last_object = None;
+        self.last_configured = None;
         if !self.world.surface_ok(frost) || binding.world != self.world.network {
             return Err("foreign routed heat world".into());
         }
@@ -452,10 +489,11 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
         {
             return Ok(None);
         }
-        let Some((pulse, _)) = economy.server_pulse_profile(query.tool_index) else {
-            return Ok(None);
-        };
-        let tool = &economy.tools()[query.tool_index];
+        let Some(tool)=economy.tools().get(query.tool_index) else { return Ok(None); };
+        let configured=matches!(&tool.effect,ForestHeatEffect::Configured(_));
+        let terms=if configured { economy.server_configured_profile(query.tool_index) }
+            else { economy.server_pulse_profile(query.tool_index) };
+        let Some((pulse,_))=terms else { return Ok(None); };
         let Some(contact) = self.owner.resolve(query, frost, tool)? else {
             return Ok(None);
         };
@@ -528,7 +566,9 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
         let Some(direction) = point.try_normalize() else {
             return Ok(None);
         };
-        match contact {
+        if configured {
+            self.last_configured=Some((query,contact));
+        } else { match contact {
             RoutedHeatContact::Ground(g) => {
                 if local {
                     self.host_ground = Some(g);
@@ -537,7 +577,8 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
                 }
             }
             RoutedHeatContact::Object(o) => self.last_object = Some((query, o)),
-        }
+        }}
+        let kind=if configured{HeatRouteKind::Configured}else{kind};
         Ok(Some(RoutedPeerAim {
             aim: PeerAim {
                 eye_m: camera.origin_body,
@@ -566,6 +607,25 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
             return Err("stale/mismatched accepted object pulse witness".into());
         }
         self.owner.commit_object(query, accepted, contact, frost)
+    }
+    fn commit_configured(
+        &mut self,
+        accepted: AcceptedConfiguredPulse,
+        frost: &FrostSurface,
+        economy: &ForestEconomy,
+        owner_now_s:f64,
+    )->Result<(),String> {
+        let (query,contact)=self.last_configured.take()
+            .ok_or("accepted configured action without actual routed scene witness")?;
+        let point=match contact {
+            RoutedHeatContact::Ground(g)=>g.point,
+            RoutedHeatContact::Object(o)=>o.live_body_point,
+        };
+        if query.binding!=accepted.binding() || query.tool_index!=accepted.aim().tool_index
+            || point.distance(accepted.aim().contact_m)>0.001 {
+            return Err("stale configured action witness".into());
+        }
+        self.owner.commit_configured(query,accepted,contact,frost,economy,owner_now_s)
     }
 }
 fn resolve_contact(
@@ -616,6 +676,9 @@ pub struct HostFrameResult {
     /// action within this tick. Raw receipts already credited once by transport.
     pub network_events: Vec<HostEvent>,
     pub local_action: Option<Result<HostAction, String>>,
+    /// Real paid due results from earlier accepted configured actions; not
+    /// another local trigger/receipt grant.
+    pub configured_due_actions: Vec<HostAction>,
     pub guest_contact: Option<GroundContact>,
     pub host_contact: Option<GroundContact>,
 }
@@ -710,6 +773,8 @@ impl HostFrameResult {
                     .ok()
                     .and_then(|action| action.delta.as_deref())
             }))
+            // Due configured effects commit after socket events and the immediate local action.
+            .chain(self.configured_due_actions.iter().filter_map(|action| action.delta.as_deref()))
     }
 }
 
@@ -1006,6 +1071,7 @@ impl GlobalCoopHost {
         Ok(HostFrameResult {
             network_events: events,
             local_action,
+            configured_due_actions: Vec::new(),
             guest_contact: guest.map(|(_, hit)| hit),
             host_contact: local.map(|(_, hit)| hit),
         })
@@ -1038,8 +1104,9 @@ impl GlobalCoopHost {
             world: &self.world,
             terrain,
             input,
-            owner,
+            owner: &mut *owner,
             last_object: None,
+            last_configured: None,
             guest_ground: None,
             host_ground: None,
         };
@@ -1058,11 +1125,37 @@ impl GlobalCoopHost {
         } else {
             None
         };
+        let guest_contact=router.guest_ground;
+        let host_contact=router.host_ground;
+        drop(router);
+        let mut configured_due_actions=Vec::new();
+        if !events.iter().any(|e|matches!(e,HostEvent::Error(_)))
+            && !local_action.as_ref().is_some_and(Result::is_err)
+        {
+            // Same host clock and immutable owner scene read. Commit each due
+            // ground delta before asking the owner for the next overlapping one.
+            let mut due_input=input;
+            if due_input.guest.is_some_and(|g|Some(g.binding)!=self.network.active_binding()) {
+                due_input.guest=None;
+            }
+            for _ in 0..64 {
+                let Some(completion)=owner.next_configured_due(
+                    due_input,self.network.surface(),&self.economy,self.network.configured_owner_now_s(),
+                )? else {break;};
+                if let HostConfiguredCompletion::Ground{accepted,contact}=completion {
+                    let action=self.network.commit_due_configured_ground(
+                        &mut self.economy,accepted,contact.direction,&mut observe,
+                    )?;
+                    configured_due_actions.push(action);
+                }
+            }
+        }
         Ok(HostFrameResult {
             network_events: events,
             local_action,
-            guest_contact: router.guest_ground,
-            host_contact: router.host_ground,
+            configured_due_actions,
+            guest_contact,
+            host_contact,
         })
     }
     /// Capture one immutable host tick into a global save and separate exact

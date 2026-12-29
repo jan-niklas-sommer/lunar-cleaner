@@ -14,6 +14,10 @@ mod homebase_life;
 mod global_player_avatar;
 #[path = "../src/studio/cozy_hud/mod.rs"]
 mod cozy_hud;
+#[path = "../src/studio/cozy_menu/mod.rs"]
+mod cozy_menu;
+#[path = "support/forest_fieldbook_session.rs"]
+mod native_book;
 #[path = "../src/forest_planet/global_cozy_hud.rs"]
 mod global_cozy_hud;
 #[path = "../src/forest_planet/global_building_frost_deform.rs"]
@@ -443,6 +447,8 @@ struct GlobalCamera;
 struct GlobalHud;
 #[derive(Component)]
 struct GlobalHudPanel;
+#[derive(Component)]
+struct GlobeCrosshair;
 #[derive(Resource, Default)]
 struct CompletePreview {
     third_person: bool,
@@ -660,6 +666,14 @@ impl SessionWetnessFrontier {
     }
 }
 
+/// Typed caller request shared by explicit environment and fieldbook paths.
+/// Never mutate environment variables to manufacture a UI session.
+enum NativeSessionRequest {
+    Solo { resume:Option<(PathBuf,u64)> },
+    Host { address:SocketAddrV4, scope:preview_coop::TransportScope,
+        resume:Option<(PathBuf,u64)>, ticket_out:Option<PathBuf> },
+    Guest { ticket:preview_coop::JoinTicket },
+}
 // Own one scene-aware session plus presentation-only state. No writable
 // frost/economy/object marks are copied out of the bridge.
 #[derive(Resource)]
@@ -688,13 +702,6 @@ impl NativeSessionPlay {
         layout: &Arc<ForestLayout>, support: &WorldSupport, direction: DVec3,
         heading: DVec3, sandbox: bool,
     ) -> Result<Self, String> {
-        let profile = global_save_adapter::global_save_profile(terrain, layout, SNOW_M)?;
-        let story_settings: preview_story::StorySettings = global_story_settings::load(root)?;
-        let context = SessionStart {
-            profile: &profile, terrain, layout, support,
-            spawn: SessionSpawn { direction, heading, pitch: -0.07, movement_settings: movement_settings() },
-            story_settings: &story_settings, asset_root: root, sandbox,
-        };
         // Explicit E249 checkpoint read; never select a fleet or legacy slot,
         // auto-save, migrate or overwrite a supplied path.
         let resume = std::env::var_os("FOREST_SESSION_RESUME").map(PathBuf::from);
@@ -715,15 +722,8 @@ impl NativeSessionPlay {
         if role==SessionRole::Solo && scope!=preview_coop::TransportScope::LocalOnly {
             return Err("trusted-lan scope requires an explicit network session".into());
         }
-        if let Some(path)=&ticket_out {
-            let path=private_join_path(path)?;
-            if path.exists() { return Err("private join output already exists; choose a fresh path".into()); }
-        }
-        let (controls, mut bridge) = match role {
-            SessionRole::Solo => match resume {
-                Some(path) => GlobalSessionControls::resume_solo(&context, &path, min_seq)?,
-                None => GlobalSessionControls::fresh_solo(&context)?,
-            },
+        let request = match role {
+            SessionRole::Solo => NativeSessionRequest::Solo { resume:resume.map(|path|(path,min_seq)) },
             SessionRole::Host => {
                 let address = match std::env::var_os("FOREST_SESSION_ADDR") {
                     Some(value)=>value.to_str().ok_or("invalid session bind address")?.to_owned(),
@@ -732,10 +732,7 @@ impl NativeSessionPlay {
                 };
                 let address:SocketAddrV4=address.parse().map_err(|_|"invalid session bind address")?;
                 scope.validate_bind(address)?;
-                match resume {
-                    Some(path) => GlobalSessionControls::resume_host_scoped(&context, &path, address, None, min_seq, scope)?,
-                    None => GlobalSessionControls::fresh_host_scoped(&context, address, scope)?,
-                }
+                NativeSessionRequest::Host { address,scope,resume:resume.map(|path|(path,min_seq)),ticket_out }
             }
             SessionRole::Guest => {
                 if resume.is_some() { return Err("guest cannot restore a local checkpoint".into()); }
@@ -754,14 +751,41 @@ impl NativeSessionPlay {
                     let token = value("FOREST_SESSION_JOIN_TOKEN")?;
                     preview_coop::JoinTicket::from_hex_scoped(address, replica::WorldIdentity { epoch, profile }, &token,scope)?
                 };
-                GlobalSessionControls::join_guest(&context, ticket)?
+                NativeSessionRequest::Guest { ticket }
             }
         };
-        if let Some(path)=ticket_out {
-            write_private_join_ticket(&path,controls.private_join_ticket(&bridge)?)?;
-        }
-        if role == SessionRole::Guest {
-            bridge.enable_guest_object_replication(Arc::clone(terrain), Arc::clone(layout))?;
+        Self::open_typed(request,root,terrain,layout,support,direction,heading,sandbox)
+    }
+    fn open_typed(
+        request:NativeSessionRequest, root:&Path, terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,
+        support:&WorldSupport,direction:DVec3,heading:DVec3,sandbox:bool,
+    ) -> Result<Self,String> {
+        let profile=global_save_adapter::global_save_profile(terrain,layout,SNOW_M)?;
+        let story_settings:preview_story::StorySettings=global_story_settings::load(root)?;
+        let context=SessionStart { profile:&profile,terrain,layout,support,
+            spawn:SessionSpawn { direction,heading,pitch:-0.07,movement_settings:movement_settings() },
+            story_settings:&story_settings,asset_root:root,sandbox };
+        let (controls,mut bridge)=match request {
+            NativeSessionRequest::Solo { resume }=>match resume {
+                Some((path,minimum))=>GlobalSessionControls::resume_solo(&context,&path,minimum)?,
+                None=>GlobalSessionControls::fresh_solo(&context)?,
+            },
+            NativeSessionRequest::Host { address,scope,resume,ticket_out }=>{
+                scope.validate_bind(address)?;
+                if let Some(path)=&ticket_out {
+                    if private_join_path(path)?.exists() { return Err("private join output already exists; choose a fresh path".into()); }
+                }
+                let (controls,bridge)=match resume {
+                    Some((path,minimum))=>GlobalSessionControls::resume_host_scoped(&context,&path,address,None,minimum,scope)?,
+                    None=>GlobalSessionControls::fresh_host_scoped(&context,address,scope)?,
+                };
+                if let Some(path)=ticket_out { write_private_join_ticket(&path,controls.private_join_ticket(&bridge)?)?; }
+                (controls,bridge)
+            },
+            NativeSessionRequest::Guest { ticket }=>GlobalSessionControls::join_guest(&context,ticket)?,
+        };
+        if bridge.role()==SessionRole::Guest {
+            bridge.enable_guest_object_replication(Arc::clone(terrain),Arc::clone(layout))?;
         }
         Ok(Self {
             controls, bridge, root: root.to_owned(), queued: None, object_scene_frame: None,
@@ -889,12 +913,16 @@ fn main() -> AppExit {
         && proof.is_none() && game_proof.is_none();
     let vehicles = (complete || std::env::args().any(|a| a == "--fahrzeuge"))
         && proof.is_none() && game_proof.is_none();
+    let fieldbook=std::env::var("FOREST_FIELDBOOK").as_deref()==Ok("1");
     let session_role = std::env::var("FOREST_SESSION_ROLE").ok().map(|value| match value.as_str() {
         "solo" => SessionRole::Solo, "host" => SessionRole::Host, "guest" => SessionRole::Guest,
         _ => panic!("FOREST_SESSION_ROLE must be solo, host or guest"),
     });
-    assert!(session_role.is_none() || (!complete && !vehicles && proof.is_none() && game_proof.is_none()),
-        "explicit development session cannot be combined with fleet or proof routes");
+    assert!(session_role.is_none() || (!complete && !vehicles && proof.is_none() && game_proof.is_none() && !fieldbook),
+        "explicit development session cannot be combined with fieldbook, fleet or proof routes");
+    assert!(!fieldbook || (!complete && !vehicles && proof.is_none() && game_proof.is_none()
+        && std::env::var("FOREST_SANDBOX").as_deref()!=Ok("1")),
+        "fieldbook is an explicit non-sandbox Forest development session; no fleet or proof combination");
     let visuals=NativeVisualRig::requested(frame).expect("invalid explicit native visual profile");
     assert!(visuals.is_none() || (proof.is_none() && game_proof.is_none()),
         "development visual profile must not alter historical proof routes");
@@ -908,7 +936,14 @@ fn main() -> AppExit {
             .expect("authored complete sandbox homebase support");
         app.insert_resource(CompleteHomebase(base)).init_resource::<CompletePreview>();
     }
-    if let Some(role) = session_role {
+    if fieldbook {
+        let owner=native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame)
+            .expect("invalid explicit fieldbook development setup");
+        app.insert_resource(owner)
+            .add_systems(Startup,setup_globe_gameplay)
+            .add_systems(Update,mark_solid_meshes.before(native_session_input))
+            .add_systems(Update,(sync_snow,native_session_hud.run_if(resource_exists::<NativeSessionPlay>)).chain().after(GlobalStreamingRenderSet));
+    } else if let Some(role) = session_role {
         let session = NativeSessionPlay::open(role, Path::new(&root), &terrain, &layout,
             &initial_support, start, initial_heading,
             std::env::var("FOREST_SANDBOX").as_deref() == Ok("1"))
@@ -1049,7 +1084,7 @@ fn main() -> AppExit {
             })
             .set(WindowPlugin {
                 primary_window: Some(Window {
-                    title: if session_role.is_some() {
+                    title: if session_role.is_some() || fieldbook {
                         "Eisplanet - Waldplanet / E249 Entwicklungs-Session".into()
                     } else if complete {
                         "Eisplanet – Waldplanet / Gesamtprobe".into()
@@ -1076,7 +1111,7 @@ fn main() -> AppExit {
     if let Some((profile,water))=visuals {
         app.insert_resource(profile).insert_resource(water).add_plugins(GlobalWaterPlugin)
             .add_systems(Startup,reset_native_wetness);
-        if session_role.is_some() {
+        if session_role.is_some() || fieldbook {
             app.add_systems(Update,apply_native_visual_rig.after(native_session_dispatch).before(GlobalStreamingRenderSet));
         } else {
             app.add_systems(Update,apply_native_visual_rig.after(native_foot_dispatch).before(GlobalStreamingRenderSet));
@@ -1086,9 +1121,9 @@ fn main() -> AppExit {
         // Real gameplay, including fleet beta and explicit gameplay proof:
         // the existing single stream still runs once after accepted movement.
         app.add_systems(PostStartup, install_native_decor);
-        if session_role.is_some() {
+        if session_role.is_some() || fieldbook {
             app.add_systems(Update, (native_session_input, native_session_dispatch)
-                .chain().before(GlobalStreamingRenderSet));
+                .chain().run_if(resource_exists::<NativeSessionPlay>).before(GlobalStreamingRenderSet));
         } else {
             app.add_systems(Update, (pilot_control, native_foot_dispatch)
                 .chain().before(GlobalStreamingRenderSet));
@@ -1122,6 +1157,7 @@ fn main() -> AppExit {
                 .before(GlobalStreamingRenderSet),
         );
     }
+    if fieldbook { native_book::install(&mut app); }
     if vehicles {
         fleet::Fleet::install(&mut app);
     }
@@ -1192,6 +1228,7 @@ fn setup(
     complete: Option<Res<CompletePreview>>,
     session: Option<Res<NativeSessionPlay>>,
     visual: Option<Res<NativeVisualRig>>,
+    book: Option<Res<native_book::NativeBookController>>,
 ) {
     // The streamer accepts a standard handle. GlobeMaterials installs the
     // shared extended material before extraction of every new earth mesh.
@@ -1224,6 +1261,10 @@ fn setup(
             Vec3::Y,
         ),
     )).id();
+    if book.is_some() {
+        commands.entity(camera).insert((cozy_menu::FieldbookCamera,IsDefaultUiCamera,
+            bevy::camera::visibility::RenderLayers::none()));
+    }
     if let Some(visual)=visual {
         global_lighting::configure_camera(&mut commands,camera,visual.options,&visual.rig)
             .expect("explicit native camera visual profile");
@@ -1247,7 +1288,7 @@ fn setup(
             },
             BackgroundColor(Color::srgb(0.99, 0.93, 0.76)),
             GlobalHudPanel,
-            if complete.is_some() { Visibility::Hidden } else { Visibility::Inherited },
+            if complete.is_some() || book.is_some() { Visibility::Hidden } else { Visibility::Inherited },
         ))
         .with_children(|p| {
             p.spawn((
@@ -1898,7 +1939,25 @@ fn native_session_input(
     motion: Res<AccumulatedMouseMotion>, mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
     mut pilot: ResMut<Pilot>, world: Res<WorldView>, stream: Res<GlobalStreamRender>,
     mut play: ResMut<NativeSessionPlay>, window: Single<&Window, With<PrimaryWindow>>,
+    book_state: Option<Res<cozy_menu::FieldState>>,
+    mut book: Option<ResMut<native_book::NativeBookController>>,
 ) {
+    if let (Some(state),Some(book))=(book_state.as_deref(),book.as_deref_mut()) {
+        if !state.is_hidden() || book.consume_input_barrier() {
+            pilot.captured=false;
+            cursor.visible=true;
+            cursor.grab_mode=CursorGrabMode::None;
+            play.shop=false;
+            let stamp=play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp());
+            let ready=stream.observers_ready() && world.center.is_some() && play.snow_ready
+                && play.object_scene_frame==Some(pilot.frame) && stamp.is_some() && stamp==play.object_stamp
+                && play.bridge.guest_session()==play.object_guest_session && !play.fatal_visual;
+            let shop=if ready && state.page==cozy_menu::Page::Shop { book.take_purchase() } else { None };
+            let local=RuntimeInput { controls_enabled:false,shop_open:true,shop_allowed:shop.is_some(),shop,..default() };
+            play.queued=Some((ControlFrame { local,simulation_paused:!ready },time.delta_secs_f64()));
+            return;
+        }
+    }
     if mouse.just_pressed(MouseButton::Left) && !play.shop && window.focused {
         pilot.captured = true;
         cursor.visible = false;
@@ -1910,7 +1969,7 @@ fn native_session_input(
         cursor.visible = true;
         cursor.grab_mode = CursorGrabMode::None;
     }
-    if keys.just_pressed(KeyCode::KeyB) && play.bridge.economy().is_some() {
+    if book_state.is_none() && keys.just_pressed(KeyCode::KeyB) && play.bridge.economy().is_some() {
         play.shop = !play.shop;
         play.shop_cursor = play.bridge.economy().map_or(0, ForestEconomy::selected_index);
     }
@@ -1950,6 +2009,7 @@ fn native_session_dispatch(
     world: &mut World,
     contacts: &mut bevy::ecs::system::SystemState<SceneContactQuery>,
 ) {
+    if !world.contains_resource::<NativeSessionPlay>() { return; }
     world.resource_scope(|world, mut play: Mut<NativeSessionPlay>| {
         let Some((mut input, dt)) = play.queued.take() else { return };
         world.resource_scope(|world, mut pilot: Mut<Pilot>| {
@@ -1972,6 +2032,7 @@ fn native_session_dispatch(
                 let mut camera_pose = None;
                 match tick {
                     Ok(tick) => {
+                        native_book::accept_shop_result(world,&tick);
                         if let Err(e) = play.update_history(&tick, &stream) {
                             play.fatal_visual = true;
                             play.status = format!("Session-Schnee: {e}");
@@ -2006,6 +2067,7 @@ fn native_session_dispatch(
                         }
                     }
                     Err(e) => {
+                        native_book::reject_shop_result(world);
                         play.status=e;
                         play.wetness_frontier=None;
                         if world.contains_resource::<NativeVisualRig>() {
@@ -2975,6 +3037,7 @@ fn setup_globe_gameplay(
     mut clips: ResMut<Assets<pcm::PcmClip>>,
     mut play: Option<ResMut<GlobePlay>>,
     complete_preview: Option<Res<CompletePreview>>,
+    book: Option<Res<native_book::NativeBookController>>,
 ) {
     commands.insert_resource(GlobeSnow {
         material: materials.add(StandardMaterial {
@@ -3008,7 +3071,8 @@ fn setup_globe_gameplay(
     cross.width = px(4.);
     cross.height = px(4.);
     cross.border_radius = BorderRadius::all(px(2.));
-    commands.spawn((cross, BackgroundColor(Color::srgba(0.13, 0.24, 0.22, 0.8))));
+    commands.spawn((cross, GlobeCrosshair, BackgroundColor(Color::srgba(0.13,0.24,0.22,0.8)),
+        if book.is_some(){Visibility::Hidden}else{Visibility::Inherited}));
 }
 
 /// Imported scene meshes, e.g. newly instantiated cabin, roof and tree

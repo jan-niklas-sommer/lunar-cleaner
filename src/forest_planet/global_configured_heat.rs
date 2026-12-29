@@ -1,0 +1,250 @@
+//! E266 bounded owner-only queue for fictional delayed snow-restoration
+//! effects. This is presentation-duration scheduling of an accepted game
+//! action, NOT another heat/cooldown/physics authority. The real game scene
+//! and the canonical frost/economy receipt are validated only by the owner at
+//! execution. No old read-only surface hint authorizes future area.
+use crate::{
+    global_gameplay_runtime::RuntimeHeatAim,
+    preview_economy::{ConfiguredHeatEffect, ForestEconomy, ForestHeatEffect, HeatPulse},
+};
+use std::collections::BTreeMap;
+
+const MAX_PENDING: usize = 64;
+const MAX_ACTORS: usize = 8;
+const PATH_TOL_M: f64 = 0.001;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub struct ConfiguredHeatOwner {
+    pub actor: u64,
+    pub mount_generation: u64,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum QueueError {
+    StaleEpoch,
+    InvalidClock,
+    DuplicateAction,
+    ActorLimit,
+    PendingLimit,
+    InvalidOffer,
+    InvalidSceneWitness,
+}
+
+/// Private accepted event snapshot; no contact point, mark, area delta,
+/// mutable economy or authorization to mutate. Only the authoritative owner
+/// can revalidate a real current scene and commit its one canonical receipt.
+#[derive(Debug)]
+struct Pending {
+    epoch: u64,
+    owner: ConfiguredHeatOwner,
+    serial: u64,
+    tool_index: usize,
+    effect: ConfiguredHeatEffect,
+    pulse: HeatPulse,
+    aim: RuntimeHeatAim,
+    observed_path_m: f64,
+    due_s: f64,
+}
+
+/// One-shot owner handoff. Intentionally non-Clone/non-Copy. The queue
+/// removes it before dispatch; an error must discard it, never retry/mint
+/// another action. No untrusted network command can construct this token.
+#[derive(Debug)]
+pub struct DueConfiguredHeat(Pending);
+impl DueConfiguredHeat {
+    pub fn owner(&self) -> ConfiguredHeatOwner { self.0.owner }
+    pub fn serial(&self) -> u64 { self.0.serial }
+    pub fn tool_index(&self) -> usize { self.0.tool_index }
+    pub fn pulse(&self) -> HeatPulse { self.0.pulse }
+    pub fn aim(&self) -> RuntimeHeatAim { self.0.aim }
+    pub fn effect(&self) -> &ConfiguredHeatEffect { &self.0.effect }
+    pub fn observed_path_m(&self) -> f64 { self.0.observed_path_m }
+    /// Recheck owner/epoch/installed route and exact frozen profile before
+    /// using this event. Caller supplies its actual current actor equipment.
+    pub fn matches_current(
+        &self, epoch:u64, owner:ConfiguredHeatOwner, tool_index:usize,
+        economy:&ForestEconomy,
+    ) -> bool {
+        epoch==self.0.epoch && owner==self.0.owner && tool_index==self.0.tool_index
+            && installed_effect(economy,tool_index,self.0.pulse)
+                .is_some_and(|effect| effect==&self.0.effect)
+    }
+    /// Apply only after a NEW read-only real scene query using the accepted
+    /// action's original world-space camera. Do not extend the admitted game
+    /// effect beyond its observed visual path; a blocker, unavailable scene,
+    /// expired actor or already-cleared surface remains a no-op.
+    pub fn allows_current_surface(&self, distance_m:f64) -> bool {
+        distance_m.is_finite() && distance_m>0.
+            && distance_m<=self.0.observed_path_m+PATH_TOL_M
+            && distance_m<=f64::from(self.0.pulse.reach_m)
+    }
+}
+
+fn exact(a:HeatPulse,b:HeatPulse)->bool {
+    a.budget_m2.to_bits()==b.budget_m2.to_bits()
+        && a.reach_m.to_bits()==b.reach_m.to_bits()
+        && a.radius_m.to_bits()==b.radius_m.to_bits()
+}
+fn installed_effect(e:&ForestEconomy,i:usize,pulse:HeatPulse)->Option<&ConfiguredHeatEffect> {
+    let tool=e.tools().get(i)?;
+    if !tool.supported || !e.is_owned(i) { return None; }
+    let ForestHeatEffect::Configured(effect)=&tool.effect else { return None; };
+    let (canonical,_)=tool.configured_heat_terms()?;
+    exact(canonical,pulse).then_some(effect)
+}
+
+#[derive(Default)]
+pub struct ConfiguredHeatQueue {
+    epoch:Option<u64>,
+    last_owner_s:f64,
+    // Source actor action serial persists across tool/mount changes; a
+    // cancelled or rejected already-accepted action cannot be replayed.
+    frontier:BTreeMap<u64,u64>,
+    pending:Vec<Pending>,
+}
+impl ConfiguredHeatQueue {
+    /// Explicit new authority session. Never clear a same/older epoch's
+    /// serial frontier, which would let a previous action be accepted twice.
+    pub fn begin_epoch(&mut self,epoch:u64,owner_now_s:f64)->Result<(),QueueError>{
+        if self.epoch.is_some_and(|old|epoch<=old) { return Err(QueueError::StaleEpoch); }
+        if !owner_now_s.is_finite() || owner_now_s<0. { return Err(QueueError::InvalidClock); }
+        self.epoch=Some(epoch);
+        self.last_owner_s=owner_now_s;
+        self.frontier.clear();
+        self.pending.clear();
+        Ok(())
+    }
+    fn check_clock(&mut self,epoch:u64,now:f64)->Result<(),QueueError> {
+        if self.epoch!=Some(epoch) { return Err(QueueError::StaleEpoch); }
+        if !now.is_finite() || now<self.last_owner_s {
+            self.pending.clear(); // unusable clock cannot later grant stale heat
+            return Err(QueueError::InvalidClock);
+        }
+        self.last_owner_s=now;
+        Ok(())
+    }
+    fn claim(&mut self,owner:ConfiguredHeatOwner,serial:u64)->Result<(),QueueError>{
+        if self.frontier.get(&owner.actor).is_some_and(|&last|serial<=last) {
+            return Err(QueueError::DuplicateAction);
+        }
+        if !self.frontier.contains_key(&owner.actor) && self.frontier.len()>=MAX_ACTORS {
+            return Err(QueueError::ActorLimit);
+        }
+        self.frontier.insert(owner.actor,serial);
+        self.pending.retain(|p|p.owner.actor!=owner.actor || p.owner==owner);
+        Ok(())
+    }
+    /// Call ONLY after the same canonical session/economy cadence has
+    /// accepted this configured fictional heat action. There is intentionally
+    /// no public raw constructor, action producer or gameplay mutation.
+    /// observed_path_m is the actual initial eligible visual path length
+    /// from the current real scene, not a future hit grant or cached contact.
+    /// A miss/unsupported route has no queued action. A rejected/overflow
+    /// accepted action remains consumed; no resubmission/refund.
+    #[allow(clippy::too_many_arguments)]
+    pub fn enqueue_accepted(
+        &mut self,epoch:u64,owner_now_s:f64,owner:ConfiguredHeatOwner,
+        serial:u64,tool_index:usize,economy:&ForestEconomy,pulse:HeatPulse,
+        aim:RuntimeHeatAim,observed_path_m:f64,
+    )->Result<(),QueueError>{
+        self.check_clock(epoch,owner_now_s)?;
+        self.claim(owner,serial)?;
+        let effect=installed_effect(economy,tool_index,pulse)
+            .ok_or(QueueError::InvalidOffer)?.clone();
+        if !observed_path_m.is_finite() || observed_path_m<=0.
+            || observed_path_m>f64::from(pulse.reach_m)
+            || !aim.camera.origin_body.is_finite() || !aim.camera.forward.is_finite()
+            || !aim.snow_depth_m.is_finite() || aim.snow_depth_m<0.
+        { return Err(QueueError::InvalidSceneWitness); }
+        // This is the existing configured cosmetic travel duration in game
+        // units. No flight physics, aim prediction or collision simulation.
+        let due_s=owner_now_s+observed_path_m/f64::from(effect.visual_travel_m_per_s);
+        if !due_s.is_finite() || due_s<=owner_now_s {
+            return Err(QueueError::InvalidSceneWitness);
+        }
+        self.store(Pending{epoch,owner,serial,tool_index,effect,pulse,aim,observed_path_m,due_s})
+    }
+    fn store(&mut self,event:Pending)->Result<(),QueueError>{
+        if self.pending.len()>=MAX_PENDING { return Err(QueueError::PendingLimit); }
+        self.pending.push(event);
+        Ok(())
+    }
+    /// Remove exactly once, in stable due-time/actor/serial order. The caller
+    /// must immediately execute through the sole canonical scene/receipt path
+    /// or discard. No queue acknowledgement can generate an area receipt.
+    pub fn take_due(&mut self,epoch:u64,owner_now_s:f64)->Result<Vec<DueConfiguredHeat>,QueueError>{
+        self.check_clock(epoch,owner_now_s)?;
+        if !self.pending.iter().any(|e|e.due_s<=owner_now_s) { return Ok(Vec::new()); }
+        let mut due=Vec::new();
+        let mut remaining=Vec::new();
+        for event in self.pending.drain(..) {
+            if event.due_s<=owner_now_s { due.push(event); } else { remaining.push(event); }
+        }
+        self.pending=remaining;
+        due.sort_by(|a,b|a.due_s.total_cmp(&b.due_s)
+            .then(a.owner.cmp(&b.owner)).then(a.serial.cmp(&b.serial)));
+        Ok(due.into_iter().map(DueConfiguredHeat).collect())
+    }
+    /// Explicit scene/owner/equipment readiness invalidation. Retain the
+    /// frontier: even a cancelled heat effect cannot replay that action ID.
+    pub fn cancel_actor(&mut self,actor:u64) {
+        self.pending.retain(|p|p.owner.actor!=actor);
+    }
+    pub fn pending_count(&self)->usize { self.pending.len() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::global_movement::CameraPose;
+    use bevy::math::DVec3;
+    // Internal synthetic scheduling fixture only; not an unlocked catalog,
+    // flight simulation, real contact, real snow mutation or paid hit.
+    fn event(serial:u64,actor:u64,due_s:f64)->Pending {
+        Pending {
+            epoch:1,owner:ConfiguredHeatOwner{actor,mount_generation:1},
+            serial,tool_index:10,
+            effect:ConfiguredHeatEffect{profile_id:"fixture".into(),area_per_activation_m2:1.,
+                visual_travel_m_per_s:1.},
+            pulse:HeatPulse{budget_m2:1.,reach_m:2.,radius_m:0.5},
+            aim:RuntimeHeatAim{camera:CameraPose{origin_body:DVec3::Y,forward:DVec3::X,
+                up:DVec3::Y,right:DVec3::Z},standing_eye_m:None,snow_depth_m:0.3},
+            observed_path_m:1.,due_s,
+        }
+    }
+    #[test]
+    fn one_shot_due_order_and_epoch_cancel() {
+        let mut queue=ConfiguredHeatQueue::default();
+        queue.begin_epoch(1,0.).unwrap();
+        for e in [event(1,2,1.),event(2,1,1.),event(2,2,2.)] {
+            queue.claim(e.owner,e.serial).unwrap(); queue.store(e).unwrap();
+        }
+        assert!(queue.take_due(1,0.5).unwrap().is_empty());
+        let ready=queue.take_due(1,1.).unwrap();
+        assert_eq!(ready.iter().map(|e|e.owner().actor).collect::<Vec<_>>(),[1,2]);
+        assert!(ready[0].allows_current_surface(0.9));
+        assert!(!ready[0].allows_current_surface(1.2));
+        assert!(queue.take_due(1,1.).unwrap().is_empty());
+        assert_eq!(queue.claim(ConfiguredHeatOwner{actor:2,mount_generation:2},2),
+            Err(QueueError::DuplicateAction));
+        queue.begin_epoch(2,0.).unwrap();
+        assert_eq!(queue.pending_count(),0);
+        assert!(matches!(queue.take_due(1,2.),Err(QueueError::StaleEpoch)));
+    }
+    #[test]
+    fn overflow_and_cancel_consume_action_serial() {
+        let mut queue=ConfiguredHeatQueue::default();
+        queue.begin_epoch(1,0.).unwrap();
+        for serial in 0..MAX_PENDING as u64 {
+            let e=event(serial,1,1.);
+            queue.claim(e.owner,serial).unwrap(); queue.store(e).unwrap();
+        }
+        let e=event(MAX_PENDING as u64,1,1.);
+        queue.claim(e.owner,e.serial).unwrap();
+        assert_eq!(queue.store(e),Err(QueueError::PendingLimit));
+        queue.cancel_actor(1);
+        assert_eq!(queue.pending_count(),0);
+        assert_eq!(queue.claim(ConfiguredHeatOwner{actor:1,mount_generation:1},MAX_PENDING as u64),
+            Err(QueueError::DuplicateAction));
+        assert_eq!(queue.begin_epoch(1,0.),Err(QueueError::StaleEpoch));
+    }
+}

@@ -12,7 +12,7 @@ use crate::{
         ObjectFrostError, ObjectMarkResult, resolve_object_contact,
     },
     preview_aim::AimRay,
-    preview_economy::{ForestEconomy, ForestTool, HeatPulse},
+    preview_economy::{ForestEconomy, ForestHeatEffect, ForestTool, HeatPulse},
     preview_scene_contact::SceneContactQuery,
     preview_streaming_mesh::LocalFrame,
     terrain::ForestTerrain,
@@ -215,6 +215,7 @@ fn pulse_matches(tool: &ForestTool, pulse: HeatPulse) -> bool {
     let radius = (pulse.budget_m2 / std::f64::consts::PI).sqrt() as f32;
     let expected_radius = tool.width_m.map_or(radius, |w| (w * 0.5).max(radius));
     tool.supported
+        && matches!(&tool.effect, ForestHeatEffect::Direct)
         && pulse.reach_m.to_bits() == tool.reach_m.to_bits()
         && pulse.budget_m2.is_finite()
         && pulse.budget_m2 > 0.
@@ -240,11 +241,63 @@ pub fn dispatch_consumed_pulse(
     thickness: f64,
     pulse: HeatPulse,
 ) -> Result<PulseOutcome, ObjectHeatError> {
+    dispatch_validated_pulse(world,scene,terrain,frost,economy,marks,aim,thickness,pulse,None)
+}
+
+/// Only the actual session owner may call after removing a one-shot due
+/// configured snow effect token and rechecking its current ownership/epoch.
+/// No direct route or old cached contact authorizes configured heat.
+pub(crate) fn dispatch_due_configured_heat(
+    world: &World,
+    scene: &SceneContactQuery<'_, '_>,
+    terrain: &ForestTerrain,
+    frost: &mut FrostSurface,
+    economy: &mut ForestEconomy,
+    marks: &mut GlobalObjectMarks,
+    aim: BodyHeatAim,
+    thickness: f64,
+    pulse: HeatPulse,
+    observed_effect_path_m: f64,
+) -> Result<PulseOutcome, ObjectHeatError> {
+    dispatch_validated_pulse(world,scene,terrain,frost,economy,marks,aim,thickness,pulse,Some(observed_effect_path_m))
+}
+
+fn dispatch_validated_pulse(
+    world: &World,
+    scene: &SceneContactQuery<'_, '_>,
+    terrain: &ForestTerrain,
+    frost: &mut FrostSurface,
+    economy: &mut ForestEconomy,
+    marks: &mut GlobalObjectMarks,
+    aim: BodyHeatAim,
+    thickness: f64,
+    pulse: HeatPulse,
+    observed_effect_path_m: Option<f64>,
+) -> Result<PulseOutcome, ObjectHeatError> {
     let tool = economy.selected();
-    if !pulse_matches(tool, pulse) {
-        return Err(ObjectHeatError::InvalidPulse);
-    }
+    let valid = if observed_effect_path_m.is_some() {
+        tool.supported && tool.configured_heat_terms().is_some_and(|(p,_)|
+            p.budget_m2.to_bits()==pulse.budget_m2.to_bits()
+                && p.reach_m.to_bits()==pulse.reach_m.to_bits()
+                && p.radius_m.to_bits()==pulse.radius_m.to_bits())
+    } else { pulse_matches(tool,pulse) };
+    if !valid { return Err(ObjectHeatError::InvalidPulse); }
     let resolved = resolve(world, scene, terrain, frost, tool, aim, thickness)?;
+    if let Some(path) = observed_effect_path_m {
+        if !path.is_finite() || path<=0. || path>f64::from(pulse.reach_m) {
+            return Err(ObjectHeatError::InvalidPulse);
+        }
+        // This is a new first-contact query, not the pre-event hint. No
+        // geometry beyond the accepted fictional visual path may receive heat.
+        let distance = match resolved.target {
+            HeatTarget::Ground(g) => g.distance_m,
+            HeatTarget::Object(o) => f64::from(o.distance_m),
+            other => return Ok(PulseOutcome::NoChange(other)),
+        };
+        if !distance.is_finite() || distance<=0. || distance>path+0.001 {
+            return Ok(PulseOutcome::NoChange(HeatTarget::Miss));
+        }
+    }
     match resolved.target {
         HeatTarget::Ground(contact) => {
             let ground_reach = GroundReachWitness::for_contact(

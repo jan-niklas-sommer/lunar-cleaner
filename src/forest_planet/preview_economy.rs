@@ -37,6 +37,8 @@ const TIME_EPS: f64 = 1e-10;
 struct PreviewBalance {
     wirtschaft: EconomySettings,
     werkzeuge: BTreeMap<String, ToolSettings>,
+    #[serde(default)]
+    projektile: BTreeMap<String, HeatEffectSettings>,
 }
 #[derive(Debug, Deserialize)]
 struct EconomySettings {
@@ -54,6 +56,28 @@ struct ToolSettings {
     projektil: Option<String>,
 }
 
+/// Existing fictional heat-effect catalog data. This only describes the
+/// configured area restoration visual; it neither grants heat nor purchases.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HeatEffectSettings {
+    flaeche_m2: f64,
+    tempo_m_pro_s: f64,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConfiguredHeatEffect {
+    pub profile_id: String,
+    /// Exact configured maximum newly restored surface area per accepted action.
+    pub area_per_activation_m2: f64,
+    /// Existing fictional effect travel presentation rate in game units.
+    pub visual_travel_m_per_s: f32,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum ForestHeatEffect {
+    Direct,
+    Configured(ConfiguredHeatEffect),
+}
+
 #[derive(Clone, Debug)]
 pub struct ForestTool {
     pub id: String,
@@ -64,10 +88,29 @@ pub struct ForestTool {
     /// Effective cadence: configured interval, or numerical continuous step.
     pub pulse_s: f32,
     pub width_m: Option<f32>,
-    /// Only direct thermal tools are implemented in this slice. Projectiles
-    /// have their real catalog identity/price, but no invented heat rate.
+    /// Explicit action class; configured effect data is never synthesized
+    /// into a direct per-second heat rate.
+    pub effect: ForestHeatEffect,
+    /// Only the direct route is currently installed on all authoritative
+    /// normal-world entry paths. A valid configured effect remains locked
+    /// until its canonical delayed receipt path exists.
     pub supported: bool,
     interval: Option<f64>,
+}
+
+impl ForestTool {
+    /// Immutable configured effect terms, NOT an action/cooldown authorization.
+    /// The future canonical event owner requires a supported, owned tool and
+    /// accepted cadence; both the owner and queue validate these exact terms.
+    pub(crate) fn configured_heat_terms(&self) -> Option<(HeatPulse, f64)> {
+        let ForestHeatEffect::Configured(effect) = &self.effect else { return None; };
+        let interval = self.interval?;
+        Some((HeatPulse {
+            budget_m2: effect.area_per_activation_m2,
+            reach_m: self.reach_m,
+            radius_m: (effect.area_per_activation_m2 / PI).sqrt() as f32,
+        }, interval))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -145,14 +188,14 @@ impl ForestEconomy {
                 .breite_m
                 .map(|v| positive_f32(&key("breite_m"), v))
                 .transpose()?;
-            let supported = match (&raw.projektil, raw.m2_pro_s) {
+            let effect = match (&raw.projektil, raw.m2_pro_s) {
                 (Some(_), Some(_)) | (None, None) => {
                     return Err(format!(
                         "{}: genau eines von Projektil oder m2_pro_s erforderlich",
                         key("m2_pro_s")
                     ));
                 }
-                (None, Some(_)) => true,
+                (None, Some(_)) => ForestHeatEffect::Direct,
                 (Some(projectile), None) => {
                     if projectile.trim().is_empty() || interval.is_none() || width_m.is_some() {
                         return Err(format!(
@@ -160,9 +203,21 @@ impl ForestEconomy {
                             key("projektil")
                         ));
                     }
-                    false
+                    let profile = cfg.projektile.get(projectile)
+                        .ok_or_else(|| format!("{}: Profil {projectile} fehlt", key("projektil")))?;
+                    let area = positive(&format!("projektile.{projectile}.flaeche_m2"), profile.flaeche_m2)?;
+                    positive_f32(&key("Impulsradius"), (area / PI).sqrt())?;
+                    ForestHeatEffect::Configured(ConfiguredHeatEffect {
+                        profile_id: projectile.clone(),
+                        area_per_activation_m2: area,
+                        visual_travel_m_per_s: positive_f32(
+                            &format!("projektile.{projectile}.tempo_m_pro_s"),
+                            profile.tempo_m_pro_s,
+                        )?,
+                    })
                 }
             };
+            let supported = matches!(&effect, ForestHeatEffect::Direct);
             if id == "atem" && (!supported || interval.is_none() || width_m.is_some()) {
                 return Err(format!(
                     "werkzeuge.{id}: Atem muss direktes Intervallwerkzeug ohne Breite sein"
@@ -186,14 +241,14 @@ impl ForestEconomy {
                     area_per_s * effective_interval,
                 )?;
                 positive_f32(&key("Impulsradius"), (area / PI).sqrt())?;
-                // The per-tick safety bound must never truncate normal
-                // integration of a configured interval. Fail explicitly.
-                if MAX_ACTIVE_DT_S / effective_interval > MAX_PULSES_PER_TICK as f64 {
-                    return Err(format!(
-                        "{}: zu klein für den begrenzten Preview-Takt",
-                        key("intervall_s")
-                    ));
-                }
+            }
+            // Validate configured effect cadence too, even before its route
+            // is available. The safety bound may not truncate a legal interval.
+            if MAX_ACTIVE_DT_S / effective_interval > MAX_PULSES_PER_TICK as f64 {
+                return Err(format!(
+                    "{}: zu klein für den begrenzten Preview-Takt",
+                    key("intervall_s")
+                ));
             }
             tools.push(ForestTool {
                 id: id.into(),
@@ -203,6 +258,7 @@ impl ForestEconomy {
                 reach_m,
                 pulse_s,
                 width_m,
+                effect,
                 supported,
                 interval,
             });
@@ -470,12 +526,21 @@ impl ForestEconomy {
     /// A guest request cannot specify a budget, cadence or reach.
     pub fn server_pulse_profile(&self, index: usize) -> Option<(HeatPulse, f64)> {
         let tool = self.tools.get(index)?;
-        if !self.is_owned(index) || !tool.supported {
+        if !self.is_owned(index) || !tool.supported || !matches!(&tool.effect, ForestHeatEffect::Direct) {
             return None;
         }
         let step = tool.interval.unwrap_or(CONTINUOUS_STEP_S);
         Some((Self::pulse(tool, step), step))
     }
+
+    /// Separate terms for an installed configured event route. Never
+    /// return this from the legacy direct host grant selector.
+    pub(crate) fn server_configured_profile(&self, index: usize) -> Option<(HeatPulse, f64)> {
+        let tool = self.tools.get(index)?;
+        if !self.is_owned(index) || !tool.supported { return None; }
+        tool.configured_heat_terms()
+    }
+    pub(crate) fn authority_time_s(&self) -> f64 { self.clock_s }
 
     fn pulse(tool: &ForestTool, dt: f64) -> HeatPulse {
         let budget = tool.area_per_s * dt;
@@ -498,6 +563,15 @@ impl ForestEconomy {
     /// Continuous tools only offer completed fixed steps of valid contact;
     /// missed reach, release and selection changes cannot accumulate a burst.
     pub fn tick_heat(&mut self, dt: f64, holding: bool, in_reach: bool) -> Vec<HeatPulse> {
+        self.tick_heat_mode(dt, holding, in_reach, false)
+    }
+
+    /// The one canonical solo cadence with an explicit configured-event owner.
+    /// Legacy direct-only tick paths cannot consume configured offers.
+    pub(crate) fn tick_routed_heat(&mut self, dt: f64, holding: bool, in_reach: bool) -> Vec<HeatPulse> {
+        self.tick_heat_mode(dt, holding, in_reach, true)
+    }
+    fn tick_heat_mode(&mut self, dt: f64, holding: bool, in_reach: bool, allow_configured: bool) -> Vec<HeatPulse> {
         if !dt.is_finite() || dt <= 0.0 || !(self.clock_s + dt).is_finite() {
             return Vec::new();
         }
@@ -510,15 +584,18 @@ impl ForestEconomy {
             return Vec::new();
         }
         let tool = &self.tools[self.selected];
-        if !tool.supported || !self.owned[self.selected] {
+        if !tool.supported || !self.owned[self.selected]
+            || (!allow_configured && !matches!(&tool.effect, ForestHeatEffect::Direct))
+        {
             return Vec::new();
         }
+        let configured = tool.configured_heat_terms();
         if let Some(interval) = tool.interval {
             let next = &mut self.next_ready[self.selected];
             let mut due = next.max(start);
             let mut out = Vec::new();
             while due < end - TIME_EPS && out.len() < MAX_PULSES_PER_TICK {
-                out.push(Self::pulse(tool, interval));
+                out.push(configured.map_or_else(|| Self::pulse(tool, interval), |v| v.0));
                 due += interval;
                 *next = due;
             }
@@ -617,6 +694,9 @@ mod tests {
             };
             text.push_str(&format!("{id}={{ {values} }}\n"));
         }
+        text.push_str("[projektile]
+plasma={flaeche_m2=3.0, tempo_m_pro_s=1.0}
+");
         text
     }
     fn new(sandbox: bool) -> ForestEconomy {
@@ -688,6 +768,30 @@ mod tests {
         assert!(e.tick_heat(0.02, true, true).is_empty());
         assert_eq!(e.tick_heat(0.03, true, true).len(), 1);
         assert_eq!(e.tick_heat(100.0, true, true).len(), 20);
+    }
+    #[test]
+    fn configured_effect_profiles_are_exact_but_not_an_installed_route() {
+        let mut economy = new(true);
+        assert!(economy.tools()[..10].iter().all(|t|
+            t.supported && matches!(&t.effect, ForestHeatEffect::Direct)));
+        for i in 10..14 {
+            let t = &economy.tools()[i];
+            let ForestHeatEffect::Configured(profile) = &t.effect else {
+                panic!("missing configured effect");
+            };
+            assert_eq!(profile.profile_id, "plasma");
+            near(profile.area_per_activation_m2, 3.);
+            assert_eq!(profile.visual_travel_m_per_s, 1.);
+            assert!(!t.supported);
+            near(t.area_per_s, 0.);
+            assert!(economy.purchase(i).is_err());
+            assert!(!economy.select(i));
+            assert!(economy.server_pulse_profile(i).is_none());
+        }
+        let missing = fixture().replace("[projektile]", "[unrelated]");
+        assert!(ForestEconomy::from_toml(&missing, true).is_err());
+        let invalid = fixture().replace("flaeche_m2=3.0", "flaeche_m2=0.0");
+        assert!(ForestEconomy::from_toml(&invalid, true).is_err());
     }
     #[test]
     fn receipts_purchases_and_projectile_rejection() {

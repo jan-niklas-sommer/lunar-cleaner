@@ -7,6 +7,10 @@
 // by this module; the only authority lives in SessionAuthority below.
 #[path = "global_object_heat.rs"]
 mod object_heat_dispatch;
+// Explicit path keeps the existing standalone CPU example module lists valid.
+#[path = "global_configured_heat.rs"]
+mod configured_heat;
+use configured_heat::{ConfiguredHeatOwner, ConfiguredHeatQueue, DueConfiguredHeat};
 use crate::{
     global_checkpoint::{
         self, AuthorityExpectation, CheckpointContext, CheckpointExpectation, GlobalCheckpoint,
@@ -14,12 +18,12 @@ use crate::{
     },
     global_coop_adapter::{
         GlobalCoopGuest, GlobalCoopHost, GlobalCoopWorld, GlobalRoutedHeat, GuestFrameResult,
-        HostFrameInput, HostFrameResult, HostRouteQuery, HostView, RoutedGuestView,
+        HostConfiguredCompletion, HostFrameInput, HostFrameResult, HostRouteQuery, HostView, RoutedGuestView,
         RoutedHeatContact, RoutedHostFrameInput, RoutedHostView, TrustedGuestView,
         object_delta_to_wire, object_mark_from_wire, object_snapshot_from_wire,
     },
     global_gameplay_runtime::{
-        GlobalGameplayRuntime, RuntimeInput, RuntimeResolvedTarget, RuntimeRoutedPulse,
+        GlobalGameplayRuntime, RuntimeHeatAim, RuntimeInput, RuntimeResolvedTarget, RuntimeRoutedPulse,
         RuntimeTick, ShopAction, ShopOutcome,
     },
     global_movement::{CameraPose, MovementInput, MovementSettings, MovementStep},
@@ -32,8 +36,8 @@ use crate::{
     global_story_adapter::GlobalStoryAdapter,
     layout::ForestLayout,
     preview_aim::AimRay,
-    preview_coop::{AcceptedObjectPulse, GuestEvent, HostEvent, JoinTicket, TransportScope},
-    preview_economy::{ForestEconomy, ForestTool},
+    preview_coop::{AcceptedConfiguredPulse, AcceptedObjectPulse, GuestEvent, HostEvent, JoinTicket, TransportScope},
+    preview_economy::{ForestEconomy, ForestHeatEffect, ForestTool},
     preview_scene_contact::SceneContactQuery,
     preview_story::{StoryHud, StoryReceiptOutcome, StorySettings},
     preview_streaming_mesh::LocalFrame,
@@ -53,10 +57,11 @@ pub use object_heat_dispatch::HeatTarget as SessionHeatTarget;
 #[path = "global_object_replica.rs"]
 mod session_object_replica;
 use object_heat_dispatch::{
-    BodyHeatAim, PulseOutcome, dispatch_consumed_pulse, resolve_heat_target,
+    BodyHeatAim, PulseOutcome, dispatch_consumed_pulse, dispatch_due_configured_heat, resolve_heat_target,
 };
 use session_object_replica::{GuestObjectReplica, ObjectMarkEdit, ObjectReplicaDelta};
 use std::{
+    collections::{BTreeMap,VecDeque},
     net::SocketAddrV4,
     path::{Path, PathBuf},
     sync::Arc,
@@ -192,6 +197,8 @@ pub struct SessionSceneTick {
     pub object_outcomes: Vec<ObjectMarkResult>,
     pub consumed_pulses: usize,
     pub no_change_pulses: usize,
+    pub deferred_pulses: usize,
+    pub completed_configured_pulses: usize,
 }
 
 /// Floor-only standing witness for current host-authored peer poses. The
@@ -236,6 +243,54 @@ fn guest_scene_hint(target: SessionHeatTarget) -> Option<DVec3> {
 // Host transport has already accepted the sole canonical pulse. The
 // session owns the one writable mark set; scene resolution is from actual
 // trusted cameras and canonical frost, never a guest direction or object ID.
+#[derive(Default)]
+struct HostConfiguredEffects {
+    queue:ConfiguredHeatQueue,
+    initialized:bool,
+    serial:u64,
+    mount_generation:u64,
+    mounts:BTreeMap<u64,(SessionBinding,usize,u64)>,
+    tokens:BTreeMap<u64,AcceptedConfiguredPulse>,
+    ready:VecDeque<DueConfiguredHeat>,
+}
+impl HostConfiguredEffects {
+    const EPOCH:u64=1; // fresh/reloaded bridge never keeps old launch tokens
+    fn cancel_actor(&mut self,actor:u64){
+        self.queue.cancel_actor(actor);
+        self.ready.retain(|e|e.owner().actor!=actor);
+        self.tokens.retain(|_,t|t.binding().peer!=actor);
+        self.mounts.remove(&actor);
+    }
+    fn cancel_all(&mut self){
+        let actors:Vec<_>=self.mounts.keys().copied().collect();
+        for actor in actors {self.cancel_actor(actor);}
+    }
+    fn owner(&mut self,q:HostRouteQuery,now:f64)->Result<ConfiguredHeatOwner,String>{
+        if !self.initialized {
+            self.queue.begin_epoch(Self::EPOCH,now).map_err(|e|format!("{e:?}"))?;
+            self.initialized=true;
+        }
+        let actor=q.binding.peer;
+        if !self.mounts.get(&actor).is_some_and(|&(b,i,_)|b==q.binding && i==q.tool_index){
+            self.cancel_actor(actor);
+            self.mount_generation=self.mount_generation.checked_add(1)
+                .ok_or("configured host mount generation exhausted")?;
+            self.mounts.insert(actor,(q.binding,q.tool_index,self.mount_generation));
+        }
+        Ok(ConfiguredHeatOwner{actor,mount_generation:self.mounts[&actor].2})
+    }
+    fn synchronize(&mut self,input:RoutedHostFrameInput,economy:&ForestEconomy){
+        let stale:Vec<_>=self.mounts.iter().filter_map(|(&actor,&(binding,index,_))|{
+            let valid=if actor==crate::preview_coop::HOST_PEER {
+                input.host.is_some_and(|h|h.view.controls_enabled) && economy.selected_index()==index
+            } else {
+                input.guest.is_some_and(|g|g.binding==binding && g.tool_index==index && g.view.view.controls_enabled)
+            };
+            (!valid).then_some(actor)
+        }).collect();
+        for actor in stale {self.cancel_actor(actor);}
+    }
+}
 struct SessionHostRouter<'a, 'w, 's> {
     world: &'a World,
     scene: &'a SceneContactQuery<'w, 's>,
@@ -243,6 +298,7 @@ struct SessionHostRouter<'a, 'w, 's> {
     terrain: &'a ForestTerrain,
     thickness: f64,
     marks: &'a mut GlobalObjectMarks,
+    configured:&'a mut HostConfiguredEffects,
 }
 impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
     fn resolve(
@@ -328,6 +384,75 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
             return Err("confirmed object changed unexpectedly".into());
         }
         Ok(result.changed)
+    }
+    fn commit_configured(
+        &mut self,q:HostRouteQuery,accepted:AcceptedConfiguredPulse,
+        contact:RoutedHeatContact,_frost:&FrostSurface,economy:&ForestEconomy,now:f64,
+    )->Result<(),String>{
+        if q.binding!=accepted.binding() || q.tool_index!=accepted.aim().tool_index {
+            return Err("foreign accepted configured action".into());
+        }
+        let owner=self.configured.owner(q,now)?;
+        self.configured.serial=self.configured.serial.checked_add(1)
+            .ok_or("configured host action sequence exhausted")?;
+        let serial=self.configured.serial;
+        let distance=match contact {
+            RoutedHeatContact::Ground(g)=>g.distance_m,
+            RoutedHeatContact::Object(o)=>f64::from(o.distance_m),
+        };
+        let aim=RuntimeHeatAim{camera:q.view.view.camera,standing_eye_m:None,snow_depth_m:self.thickness};
+        self.configured.queue.enqueue_accepted(HostConfiguredEffects::EPOCH,now,
+            owner,serial,q.tool_index,economy,accepted.pulse(),aim,distance)
+            .map_err(|e|format!("{e:?}"))?;
+        self.configured.tokens.insert(serial,accepted);
+        Ok(())
+    }
+    fn next_configured_due(
+        &mut self,input:RoutedHostFrameInput,frost:&FrostSurface,economy:&ForestEconomy,now:f64,
+    )->Result<Option<HostConfiguredCompletion>,String>{
+        if !self.configured.initialized {return Ok(None);}
+        self.configured.synchronize(input,economy);
+        self.configured.ready.extend(self.configured.queue.take_due(HostConfiguredEffects::EPOCH,now)
+            .map_err(|e|format!("{e:?}"))?);
+        let Some(event)=self.configured.ready.pop_front() else { return Ok(None); };
+        let accepted=self.configured.tokens.remove(&event.serial())
+            .ok_or("due configured effect missing accepted action token")?;
+        let Some(&(binding,index,mount_generation))=self.configured.mounts.get(&event.owner().actor)
+            else {return Ok(Some(HostConfiguredCompletion::NoGround));};
+        let owner=ConfiguredHeatOwner{actor:event.owner().actor,mount_generation};
+        if binding!=accepted.binding() || !event.matches_current(
+            HostConfiguredEffects::EPOCH,owner,index,economy,
+        ){return Ok(Some(HostConfiguredCompletion::NoGround));}
+        let a=event.aim();
+        let body=BodyHeatAim{frame:self.frame,origin:a.camera.origin_body,forward:a.camera.forward,eye_height_m:0.};
+        let tool=&economy.tools()[index];
+        let target=resolve_heat_target(self.world,self.scene,self.terrain,frost,tool,body,self.thickness)
+            .map_err(|e|format!("{e:?}"))?;
+        match target {
+            SessionHeatTarget::Ground(contact) if event.allows_current_surface(contact.distance_m) =>
+                Ok(Some(HostConfiguredCompletion::Ground{accepted,contact})),
+            SessionHeatTarget::Object(contact) if event.allows_current_surface(f64::from(contact.distance_m))=>{
+                // Object frost is visual-only. Re-resolve the exact current
+                // actual visible triangles through the single marks owner.
+                let pulse=event.pulse();
+                let ray=AimRay::new(
+                    self.frame.body_to_local(body.origin).as_vec3(),
+                    self.frame.vector_to_local(body.forward).as_vec3(),
+                    pulse.reach_m,
+                ).ok_or("invalid due configured frost ray")?;
+                let ground=crate::global_heat::first_ground_contact(
+                    self.terrain,frost,self.thickness,body.origin,body.forward,f64::from(pulse.reach_m),None,
+                ).map_or(GroundWitness::Miss,|g|GroundWitness::Hit{distance_m:g.distance_m,body_point:g.point});
+                let result=self.marks.confirm_reachable(
+                    self.world,self.scene,self.frame,ray,ground,pulse.radius_m,pulse.budget_m2,
+                ).map_err(|e|format!("{e:?}"))?;
+                if !matches!(result.outcome,ObjectContactOutcome::Object(h) if h.site==contact.site){
+                    return Err("due configured object no longer matched actual surface".into());
+                }
+                Ok(Some(HostConfiguredCompletion::NoGround))
+            }
+            _=>Ok(Some(HostConfiguredCompletion::NoGround)),
+        }
     }
 }
 
@@ -485,6 +610,39 @@ impl GuestObjectState {
     }
 }
 
+/// Transient accepted configured effects, owned by the solo session only.
+struct SoloConfiguredEffects {
+    queue: ConfiguredHeatQueue,
+    selected: Option<usize>,
+    mount_generation: u64,
+    serial: u64,
+}
+impl Default for SoloConfiguredEffects {
+    fn default() -> Self {
+        Self { queue:ConfiguredHeatQueue::default(), selected:None, mount_generation:0, serial:0 }
+    }
+}
+impl SoloConfiguredEffects {
+    const EPOCH: u64 = 1; // new bridge/loaded session owns a fresh queue
+    const ACTOR: u64 = crate::preview_coop::HOST_PEER;
+    fn owner(&mut self, now:f64, selected:usize) -> Result<ConfiguredHeatOwner,String> {
+        if self.selected.is_none() {
+            self.queue.begin_epoch(Self::EPOCH,now).map_err(|e|format!("{e:?}"))?;
+        }
+        if self.selected!=Some(selected) {
+            self.queue.cancel_actor(Self::ACTOR);
+            self.mount_generation=self.mount_generation.checked_add(1)
+                .ok_or("configured heat mount generation exhausted")?;
+            self.selected=Some(selected);
+        }
+        Ok(ConfiguredHeatOwner{actor:Self::ACTOR,mount_generation:self.mount_generation})
+    }
+    fn next_serial(&mut self) -> Result<u64,String> {
+        self.serial=self.serial.checked_add(1).ok_or("configured heat action sequence exhausted")?;
+        Ok(self.serial)
+    }
+}
+
 /// Bevy entry installs this ONE Resource and calls tick once in the existing
 /// simulation order. Do not separately schedule solo runtime heat, host poll,
 /// wallet mutation or story tick. F5 calls save_checkpoint *after* tick.
@@ -501,6 +659,8 @@ pub struct GlobalSessionBridge {
     guest_binding: Option<SessionBinding>,
     guest_objects: Option<GuestObjectState>,
     object_wire_error: Option<String>,
+    solo_configured: SoloConfiguredEffects,
+    host_configured: HostConfiguredEffects,
 }
 impl GlobalSessionBridge {
     fn new(
@@ -520,6 +680,8 @@ impl GlobalSessionBridge {
             guest_binding: None,
             guest_objects: None,
             object_wire_error: None,
+            solo_configured: SoloConfiguredEffects::default(),
+            host_configured: HostConfiguredEffects::default(),
         }
     }
     pub fn fresh_solo(start: &SessionStart<'_>) -> Result<Self, String> {
@@ -1017,7 +1179,9 @@ impl GlobalSessionBridge {
             forward: a.camera.forward,
             eye_height_m: a.floor_eye_height_m(),
         };
-        let dispatched = self.runtime.tick_dispatched(
+        let configured = &mut self.solo_configured;
+        let owner = configured.owner(economy.authority_time_s(),economy.selected_index())?;
+        let mut dispatched = self.runtime.tick_dispatched_configured(
             terrain,
             support,
             frost,
@@ -1047,6 +1211,24 @@ impl GlobalSessionBridge {
                 })
             },
             |f, e, a, p| {
+                if matches!(&e.selected().effect,ForestHeatEffect::Configured(_)) {
+                    // Initial real scene query supplies only cosmetic path
+                    // length. No mutation or future hit grant at acceptance.
+                    let target = resolve_heat_target(
+                        world,scene,terrain,f,e.selected(),body(a),a.snow_depth_m,
+                    ).map_err(|err|format!("{err:?}"))?;
+                    let distance = match target {
+                        SessionHeatTarget::Ground(g)=>g.distance_m,
+                        SessionHeatTarget::Object(o)=>f64::from(o.distance_m),
+                        other=>return Ok(RuntimeRoutedPulse::NoChange(other)),
+                    };
+                    let serial=configured.next_serial()?;
+                    configured.queue.enqueue_accepted(
+                        SoloConfiguredEffects::EPOCH,e.authority_time_s(),owner,serial,
+                        e.selected_index(),e,p,a,distance,
+                    ).map_err(|err|format!("{err:?}"))?;
+                    return Ok(RuntimeRoutedPulse::Deferred(target));
+                }
                 let result = dispatch_consumed_pulse(
                     world,
                     scene,
@@ -1078,6 +1260,45 @@ impl GlobalSessionBridge {
                 }
             },
         )?;
+        let owner=configured.owner(economy.authority_time_s(),economy.selected_index())?;
+        let mut completed_configured_pulses=0usize;
+        if fault.is_some() {
+            configured.queue.cancel_actor(SoloConfiguredEffects::ACTOR);
+        } else {
+            // Remove before executing. A rejected/changed/hidden scene never
+            // retries the same accepted fictional heat action or pays twice.
+            let due=configured.queue.take_due(SoloConfiguredEffects::EPOCH,economy.authority_time_s())
+                .map_err(|err|format!("{err:?}"))?;
+            for event in due {
+                if fault.is_some() { break; }
+                if !event.matches_current(
+                    SoloConfiguredEffects::EPOCH,owner,economy.selected_index(),economy,
+                ) { continue; }
+                let a=event.aim();
+                let result=dispatch_due_configured_heat(
+                    world,scene,terrain,frost,economy,marks,body(a),a.snow_depth_m,
+                    event.pulse(),event.observed_path_m(),
+                );
+                completed_configured_pulses+=1;
+                match result {
+                    Ok(PulseOutcome::Ground(receipt))=>{
+                        paid+=receipt.delta.newly_thawed_m2;
+                        match story.next_source_sequence().and_then(|sequence|
+                            story.accept_global_receipt_with_frontier(sequence,frost,&receipt,paid)
+                        ){
+                            Ok(outcome)=>outcomes.push(outcome),
+                            Err(err)=>fault=Some(err.to_string()),
+                        }
+                        // Preserve the actual current camera/contact in the
+                        // runtime tick; a due action may originate elsewhere.
+                        dispatched.runtime.heat.receipts.push(receipt);
+                    }
+                    Ok(PulseOutcome::Object(result))=>dispatched.object_outcomes.push(result),
+                    Ok(PulseOutcome::NoChange(_))=>{},
+                    Err(err)=>{dispatched.runtime.heat.rejected=Some(format!("{err:?}")); break;}
+                }
+            }
+        }
         if fault.is_none() {
             if let Err(e) = story.validate_confirmed_area(economy.area()) {
                 fault = Some(e.to_string());
@@ -1101,6 +1322,8 @@ impl GlobalSessionBridge {
             object_outcomes: dispatched.object_outcomes,
             consumed_pulses: dispatched.consumed_pulses,
             no_change_pulses: dispatched.no_change_pulses,
+            deferred_pulses: dispatched.deferred_pulses,
+            completed_configured_pulses,
         })
     }
 
@@ -1118,6 +1341,10 @@ impl GlobalSessionBridge {
         obstacle: impl FnMut(DVec3, f64) -> bool,
         scene_blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
     ) -> Result<SessionTick, String> {
+        // Historic direct-only entry does not own an available scene
+        // witness for queued configured actions.
+        self.solo_configured.queue.cancel_actor(SoloConfiguredEffects::ACTOR);
+        self.host_configured.cancel_all();
         self.tick_inner(terrain, support, input, dt_s, obstacle, scene_blocker, None, None)
     }
     /// Real host scene path with current authenticated remote witness supplied
@@ -1306,6 +1533,7 @@ impl GlobalSessionBridge {
                         terrain,
                         thickness: self.runtime.snow_depth_m(),
                         marks,
+                        configured:&mut self.host_configured,
                     };
                     host.tick_routed_observed(
                         terrain,
@@ -1556,6 +1784,9 @@ impl GlobalSessionBridge {
         if let Some(e) = &self.fault {
             return Err(format!("checkpoint blocked after authority fault: {e}"));
         }
+        if self.solo_configured.queue.pending_count()>0 || !self.host_configured.tokens.is_empty() {
+            return Err("checkpoint blocked while an accepted configured heat action is pending".into());
+        }
         let context = self.checkpoint_context(layout);
         match &self.authority {
             SessionAuthority::Solo {
@@ -1587,6 +1818,16 @@ impl GlobalSessionBridge {
     pub fn save_checkpoint(&self, path: &Path, layout: &ForestLayout) -> Result<(), String> {
         let checkpoint = self.capture_checkpoint(layout)?;
         global_checkpoint::write_global_checkpoint(
+            path,
+            &self.checkpoint_context(layout),
+            &checkpoint,
+        )
+    }
+    /// Initial create: use the same validated authority capture but the
+    /// checkpoint writer's no-clobber publication path.
+    pub fn save_new_checkpoint(&self, path: &Path, layout: &ForestLayout) -> Result<(), String> {
+        let checkpoint = self.capture_checkpoint(layout)?;
+        global_checkpoint::write_global_checkpoint_new(
             path,
             &self.checkpoint_context(layout),
             &checkpoint,

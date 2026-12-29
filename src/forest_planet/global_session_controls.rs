@@ -390,6 +390,20 @@ impl GlobalSessionControls {
         }
         bridge.save_checkpoint(path, layout)
     }
+    /// Initial save creation: preserve the same role and authority-fault gate,
+    /// but never replace an already existing checkpoint.
+    pub fn save_new_checkpoint(
+        &self,
+        bridge: &GlobalSessionBridge,
+        path: &Path,
+        layout: &ForestLayout,
+    ) -> Result<(), String> {
+        self.matches(bridge)?;
+        if self.fault.is_some() {
+            return Err("session controls authority fault".into());
+        }
+        bridge.save_new_checkpoint(path, layout)
+    }
     fn valid_motion(m: MovementInput) -> bool {
         [m.forward, m.right]
             .into_iter()

@@ -113,6 +113,9 @@ pub enum RuntimeRoutedPulse<T, O> {
     Ground(GlobalHeatReceipt),
     Object(O),
     NoChange(T),
+    /// An admitted configured game heat action awaits its owner-only event
+    /// execution; this is neither a paid receipt nor a no-change outcome.
+    Deferred(T),
 }
 #[derive(Debug)]
 pub struct DispatchedRuntimeTick<T, O> {
@@ -123,6 +126,7 @@ pub struct DispatchedRuntimeTick<T, O> {
     /// include a rejected/unrouted suffix after an explicit dispatch error.
     pub consumed_pulses: usize,
     pub no_change_pulses: usize,
+    pub deferred_pulses: usize,
 }
 
 #[derive(Resource, Debug)]
@@ -352,6 +356,61 @@ impl GlobalGameplayRuntime {
         input: RuntimeInput,
         dt_s: f64,
         obstacle: impl FnMut(DVec3, f64) -> bool,
+        resolve: impl FnMut(
+            &FrostSurface,
+            &ForestEconomy,
+            RuntimeHeatAim,
+        ) -> Result<RuntimeResolvedTarget<T>, String>,
+        dispatch: impl FnMut(
+            &mut FrostSurface,
+            &mut ForestEconomy,
+            RuntimeHeatAim,
+            HeatPulse,
+        ) -> Result<RuntimeRoutedPulse<T, O>, String>,
+        on_receipt: impl FnMut(&FrostSurface, &GlobalHeatReceipt),
+    ) -> Result<DispatchedRuntimeTick<T, O>, String> {
+        self.tick_dispatched_mode(terrain,support,frost,economy,input,dt_s,false,
+            obstacle,resolve,dispatch,on_receipt)
+    }
+
+    /// Only for a session owner with the explicit delayed configured-action
+    /// router. The same movement and economy cadence remains canonical.
+    pub(crate) fn tick_dispatched_configured<T, O>(
+        &mut self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        frost: &mut FrostSurface,
+        economy: &mut ForestEconomy,
+        input: RuntimeInput,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3, f64) -> bool,
+        resolve: impl FnMut(
+            &FrostSurface,
+            &ForestEconomy,
+            RuntimeHeatAim,
+        ) -> Result<RuntimeResolvedTarget<T>, String>,
+        dispatch: impl FnMut(
+            &mut FrostSurface,
+            &mut ForestEconomy,
+            RuntimeHeatAim,
+            HeatPulse,
+        ) -> Result<RuntimeRoutedPulse<T, O>, String>,
+        on_receipt: impl FnMut(&FrostSurface, &GlobalHeatReceipt),
+    ) -> Result<DispatchedRuntimeTick<T, O>, String> {
+        self.tick_dispatched_mode(terrain,support,frost,economy,input,dt_s,true,
+            obstacle,resolve,dispatch,on_receipt)
+    }
+
+    fn tick_dispatched_mode<T, O>(
+        &mut self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        frost: &mut FrostSurface,
+        economy: &mut ForestEconomy,
+        input: RuntimeInput,
+        dt_s: f64,
+        configured_route: bool,
+        obstacle: impl FnMut(DVec3, f64) -> bool,
         mut resolve: impl FnMut(
             &FrostSurface,
             &ForestEconomy,
@@ -369,6 +428,7 @@ impl GlobalGameplayRuntime {
         let mut object_outcomes = Vec::new();
         let mut consumed_pulses = 0usize;
         let mut no_change_pulses = 0usize;
+        let mut deferred_pulses = 0usize;
         let runtime = self.tick_with_heat_step(
             terrain,
             support,
@@ -392,7 +452,11 @@ impl GlobalGameplayRuntime {
                 out.contact = picked.ground_contact;
                 target = Some(picked.target);
                 // Exactly one consumed cadence for this accepted movement slice.
-                let offers = economy.tick_heat(dt, true, eligible);
+                let offers = if configured_route {
+                    economy.tick_routed_heat(dt, true, eligible)
+                } else {
+                    economy.tick_heat(dt, true, eligible)
+                };
                 consumed_pulses += offers.len();
                 for pulse in offers {
                     match dispatch(frost, economy, aim, pulse) {
@@ -404,6 +468,10 @@ impl GlobalGameplayRuntime {
                         Ok(RuntimeRoutedPulse::Object(object)) => {
                             out.contact = None;
                             object_outcomes.push(object);
+                        }
+                        Ok(RuntimeRoutedPulse::Deferred(t)) => {
+                            target = Some(t);
+                            deferred_pulses += 1;
                         }
                         Ok(RuntimeRoutedPulse::NoChange(t)) => {
                             target = Some(t);
@@ -427,6 +495,7 @@ impl GlobalGameplayRuntime {
             object_outcomes,
             consumed_pulses,
             no_change_pulses,
+            deferred_pulses,
         })
     }
 

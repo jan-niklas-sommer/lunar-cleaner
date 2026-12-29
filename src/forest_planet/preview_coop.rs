@@ -4,7 +4,7 @@
 //! Native systems must supply *trusted* host-side
 //! visible contact/pose/equipment. Guest requests never set those.
 use super::{
-    preview_economy::{ForestEconomy, HeatPulse},
+    preview_economy::{ForestEconomy, ForestHeatEffect, HeatPulse},
     preview_persistence::{self, LoadedPreview},
     replica::{
         AuthorizedThaw, CommandId, FrostGuest, FrostHost, GuestResult, HostResult, ReplicaDelta,
@@ -602,6 +602,7 @@ struct Gate {
 pub enum HeatRouteKind {
     Ground,
     Object,
+    Configured,
 }
 /// Trusted per-operation geometry selection, not a decoded guest message.
 /// The exact tool and clock remain owned by this host. Only canonical ground
@@ -640,6 +641,19 @@ impl AcceptedObjectPulse {
 /// run for a duplicate; `commit_object` runs only for a newly accepted
 /// object pulse. Caller revalidates exact current scene/contact and mutates
 /// only its canonical visual marks. Errors after acceptance are not rollback.
+#[derive(Debug)]
+pub struct AcceptedConfiguredPulse {
+    binding: SessionBinding,
+    sequence: u64,
+    aim: PeerAim,
+    pulse: HeatPulse,
+}
+impl AcceptedConfiguredPulse {
+    pub fn binding(&self)->SessionBinding { self.binding }
+    pub fn sequence(&self)->u64 { self.sequence }
+    pub fn aim(&self)->PeerAim { self.aim }
+    pub fn pulse(&self)->HeatPulse { self.pulse }
+}
 pub trait RoutedHostHeat {
     fn resolve(
         &mut self,
@@ -652,12 +666,23 @@ pub trait RoutedHostHeat {
         accepted: AcceptedObjectPulse,
         frost: &FrostSurface,
     ) -> Result<bool, String>;
+    /// Distinct zero-area launch acknowledgement: no immediate direct hit.
+    fn commit_configured(
+        &mut self,
+        _accepted: AcceptedConfiguredPulse,
+        _frost: &FrostSurface,
+        _economy: &ForestEconomy,
+        _owner_now_s:f64,
+    )->Result<(),String> {
+        Err("configured heat owner route not installed".into())
+    }
 }
 struct Grant {
     heat: HostHeatGrant,
     step_s: f64,
     denial: Option<HeatDenial>,
     object: Option<(PeerAim, HeatPulse)>,
+    configured: Option<(PeerAim, HeatPulse)>,
 }
 fn denied(hint: DVec3, denial: HeatDenial) -> Grant {
     Grant {
@@ -669,6 +694,7 @@ fn denied(hint: DVec3, denial: HeatDenial) -> Grant {
         step_s: 0.,
         denial: Some(denial),
         object: None,
+        configured: None,
     }
 }
 fn grant_for_aim(
@@ -685,7 +711,7 @@ fn grant_for_aim(
     if kind == HeatRouteKind::Ground && !aim.visible_ground {
         return no(HeatDenial::NotVisibleGround);
     }
-    if kind == HeatRouteKind::Object && aim.visible_ground {
+    if kind != HeatRouteKind::Ground && aim.visible_ground {
         return no(HeatDenial::InvalidPose);
     }
     if !aim.eye_m.is_finite()
@@ -703,9 +729,9 @@ fn grant_for_aim(
     {
         return no(HeatDenial::InvalidPose);
     }
-    let Some((pulse, step)) = economy.server_pulse_profile(aim.tool_index) else {
-        return no(HeatDenial::UnownedTool);
-    };
+    let terms=if kind==HeatRouteKind::Configured {economy.server_configured_profile(aim.tool_index)}
+        else {economy.server_pulse_profile(aim.tool_index)};
+    let Some((pulse,step))=terms else {return no(HeatDenial::UnownedTool);};
     let base = f64::from(pulse.reach_m);
     let reach = routed.map_or(base, |v| v.1);
     // Ground-only trusted adapter may compute the existing close-gesture
@@ -739,7 +765,7 @@ fn grant_for_aim(
     {
         return no(HeatDenial::InvalidLedger);
     }
-    if kind == HeatRouteKind::Object {
+    if kind != HeatRouteKind::Ground {
         Grant {
             heat: HostHeatGrant {
                 center: aim.ground_direction,
@@ -748,7 +774,8 @@ fn grant_for_aim(
             },
             step_s: step,
             denial: None,
-            object: Some((aim, pulse)),
+            object: (kind==HeatRouteKind::Object).then_some((aim,pulse)),
+            configured: (kind==HeatRouteKind::Configured).then_some((aim,pulse)),
         }
     } else {
         Grant {
@@ -760,6 +787,7 @@ fn grant_for_aim(
             step_s: step,
             denial: None,
             object: None,
+            configured: None,
         }
     }
 }
@@ -822,6 +850,17 @@ fn economy_profile(economy: &ForestEconomy) -> u64 {
         add(&t.pulse_s.to_bits().to_le_bytes());
         add(&t.width_m.map(f32::to_bits).unwrap_or(0).to_le_bytes());
         add(&[u8::from(t.supported)]);
+        // Keep legacy direct-only profile identical. Include exact terms
+        // only when the explicit new configured capability is installed.
+        if t.supported {
+            if let ForestHeatEffect::Configured(effect)=&t.effect {
+                add(b"ConfiguredHeatV1\0");
+                add(effect.profile_id.as_bytes());
+                add(&[0]);
+                add(&effect.area_per_activation_m2.to_bits().to_le_bytes());
+                add(&effect.visual_travel_m_per_s.to_bits().to_le_bytes());
+            }
+        }
     }
     h
 }
@@ -834,6 +873,7 @@ pub struct HostAction {
     pub credited_m2: f64,
     /// A genuine accepted zero-area object pulse, distinct from a denied heat.
     pub accepted_object: bool,
+    pub accepted_configured: bool,
     pub object_changed: bool,
     pub denial: Option<HeatDenial>,
     /// A transport failure never rolls back an already authoritative receipt.
@@ -1284,7 +1324,7 @@ impl PreviewCoopHost {
     ) -> Result<HostAction, String> {
         let area = receipt.map_or(0.0, |r| r.into_area_m2());
         economy.record_area(area); // the single payout point; no snapshots/replay/ACK ever call this
-        if grant.denial.is_none() {
+        if grant.denial.is_none() && grant.step_s>0. {
             let gate = if peer == HOST_PEER {
                 &mut self.local_gate
             } else {
@@ -1298,6 +1338,7 @@ impl PreviewCoopHost {
             delta: Some(delta),
             credited_m2: area,
             accepted_object: grant.object.is_some(),
+            accepted_configured: grant.configured.is_some(),
             object_changed: false,
             denial: grant.denial,
             send_failure,
@@ -1354,7 +1395,20 @@ impl PreviewCoopHost {
         action: &mut HostAction,
         grant: &Grant,
         router: &mut Option<&mut dyn RoutedHostHeat>,
+        economy: &ForestEconomy,
     ) -> Result<(), String> {
+        if let Some((aim,pulse))=grant.configured {
+            let delta=action.delta.as_deref().ok_or("missing accepted configured command")?;
+            if !action.accepted_configured || action.accepted_object || action.credited_m2!=0.
+                || delta.frost.newly_thawed_m2!=0. || !delta.frost.changed_tiles.is_empty()
+            { return Err("configured command unexpectedly mutated ground ledger".into()); }
+            let binding=SessionBinding::new(delta.world,delta.accepted.peer,delta.accepted.session)
+                .map_err(error)?;
+            return router.as_deref_mut().ok_or("missing configured heat router")?
+                .commit_configured(AcceptedConfiguredPulse{
+                    binding,sequence:delta.accepted.sequence,aim,pulse
+                },self.replica.surface(),economy,self.clock_s);
+        }
         let Some((aim, pulse)) = grant.object else {
             return Ok(());
         };
@@ -1426,6 +1480,41 @@ impl PreviewCoopHost {
         );
         self.submit_local_grant(economy, grant, &mut Some(&mut observe), &mut Some(router))
     }
+    pub(crate) fn configured_owner_now_s(&self)->f64 { self.clock_s }
+    /// Real due ground receipt for a consumed authenticated configured launch.
+    /// This token was constructed once by the existing zero-area frontier;
+    /// ownership/current scene is checked by the session router immediately
+    /// before this call. No second accepted action or cooldown update.
+    pub(crate) fn commit_due_configured_ground(
+        &mut self,
+        economy:&mut ForestEconomy,
+        accepted:AcceptedConfiguredPulse,
+        center:DVec3,
+        mut observe:impl FnMut(&FrostSurface,&ReplicaDelta,&BeforeTiles),
+    )->Result<HostAction,String>{
+        self.assert_ledger(economy)?;
+        let binding=accepted.binding;
+        let live=binding.world==self.ticket.world && if binding.peer==HOST_PEER {
+            binding.session==self.local_session
+        } else {
+            binding.peer==GUEST_PEER && self.active.is_some_and(|(_,b)|b==binding)
+        };
+        let Some((canonical,_))=economy.server_configured_profile(accepted.aim.tool_index) else {
+            return Err("unavailable due configured profile".into());
+        };
+        if !live || !unit(center) || accepted.sequence==0
+            || canonical.budget_m2.to_bits()!=accepted.pulse.budget_m2.to_bits()
+            || canonical.reach_m.to_bits()!=accepted.pulse.reach_m.to_bits()
+            || canonical.radius_m.to_bits()!=accepted.pulse.radius_m.to_bits()
+        {return Err("invalid due configured authority".into());}
+        // Host-local result sequence publishes the real now-changed mask and
+        // paid receipt. The earlier WIRE launch sequence already consumed
+        // the actor's cadence. This result is not another activation.
+        self.submit_local_grant(economy,Grant{
+            heat:HostHeatGrant{center,radius_m:f64::from(canonical.radius_m),budget_m2:canonical.budget_m2},
+            step_s:0.,denial:None,object:None,configured:None,
+        },&mut Some(&mut observe),&mut None)
+    }
     fn submit_local_grant(
         &mut self,
         economy: &mut ForestEconomy,
@@ -1438,6 +1527,7 @@ impl PreviewCoopHost {
                 delta: None,
                 credited_m2: 0.,
                 accepted_object: false,
+                accepted_configured: false,
                 object_changed: false,
                 denial: grant.denial,
                 send_failure: None,
@@ -1467,7 +1557,7 @@ impl PreviewCoopHost {
         self.local_sequence = sequence;
         let mut action = self.finish_accepted(delta, receipt, &grant, economy, HOST_PEER)?;
         self.observe_accepted(&action, before, observe);
-        self.commit_routed_object(&mut action, &grant, router)?;
+        self.commit_routed_object(&mut action, &grant, router, economy)?;
         Ok(action)
     }
     fn connected(&mut self, id: u64) -> Result<SessionBinding, String> {
@@ -1592,7 +1682,7 @@ impl PreviewCoopHost {
                         if let Some(e) = resolution_error {
                             return Err(e);
                         }
-                        self.commit_routed_object(&mut action, &grant, router)?;
+                        self.commit_routed_object(&mut action, &grant, router, economy)?;
                         Ok(Some(HostEvent::Heat(action)))
                     }
                     HostResult::Duplicate { accepted_through } => {
