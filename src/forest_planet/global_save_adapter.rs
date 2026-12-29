@@ -9,7 +9,7 @@ use crate::{
     preview_economy::ForestEconomy,
     preview_world_support::WorldSupport,
     save::{
-        self, FOREST_TOOL_CATALOG_VERSION, ForestSave, ForestWallet, ForestWorldIdentity,
+        self, ForestSave, ForestWallet, ForestWalletCatalog, ForestWorldIdentity,
         FrozenLayoutSettings,
     },
     terrain::{FOREST_TERRAIN_VERSION, ForestTerrain, WaterKind},
@@ -348,35 +348,37 @@ fn validate_frost(profile: &GlobalSaveProfile, frost: &FrostSurface) -> Result<(
 /// same host tick. No `record_area`, purchase, thaw replay or secondary balance.
 /// The actual current economy has no story payout ledger; progression is None
 /// until it is genuinely bound, never inferred from visible thaw.
-pub fn capture_global(
-    profile: &GlobalSaveProfile,
-    frost: &FrostSurface,
-    economy: &ForestEconomy,
-) -> Result<ForestSave, String> {
+pub fn capture_global(profile:&GlobalSaveProfile,frost:&FrostSurface,economy:&ForestEconomy)->Result<ForestSave,String>{
+    capture_global_for_extended(profile,frost,economy,false)
+}
+/// The already selected frozen extended capability, not the mere presence
+/// of new tool definitions, is the permission to persist actual configured
+/// owned tools. Direct-only configured saves retain their old exact V1.
+pub(crate) fn capture_global_for_extended(profile:&GlobalSaveProfile,frost:&FrostSurface,economy:&ForestEconomy,
+    configured_heat:bool)->Result<ForestSave,String>{
+    if economy.configured_heat_enabled()!=configured_heat||configured_heat&&economy.sandbox(){
+        return Err("globe wallet does not match explicit configured authority".into());
+    }
     validate_frost(profile, frost)?;
     if !area_matches(economy.area(), frost.thawed_area_m2()) {
         return Err("globe wallet paid area differs from authoritative thaw".into());
     }
-    let (starting_balance, money_per_m2, spent) = economy.persistence_terms();
+    let (starting_balance,money_per_m2,spent)=economy.persistence_terms();
+    let owned_tools:Vec<_>=economy.tools().iter().enumerate().filter(|(i,_)|economy.is_owned(*i)).map(|(_,t)|t.id.clone()).collect();
+    let catalog=ForestWalletCatalog::for_owned_tools(&owned_tools,configured_heat)?;
     let mut wallet = ForestWallet {
-        tool_catalog_version: FOREST_TOOL_CATALOG_VERSION,
+        tool_catalog_version:catalog.version(),
         sandbox: economy.sandbox(),
         starting_balance,
         spent,
         money_per_m2,
         paid_area_m2: economy.area(),
         balance: economy.balance(),
-        owned_tools: economy
-            .tools()
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| economy.is_owned(*i))
-            .map(|(_, t)| t.id.clone())
-            .collect(),
+        owned_tools,
         selected_tool: economy.selected().id.clone(),
     };
     wallet.canonicalize_ownership_order();
-    ForestSave::capture(profile.identity.clone(), frost, wallet, None)
+    ForestSave::capture_for_catalog(profile.identity.clone(),frost,wallet,None,catalog)
 }
 
 /// Detached replacement for the caller's authoritative state. Install all
@@ -397,6 +399,7 @@ pub(crate) struct PreparedGlobalRestore {
     pub(crate) economy: ForestEconomy,
     pub(crate) owned: Vec<usize>,
     pub(crate) selected: usize,
+    configured_heat:bool,
 }
 
 impl PreparedGlobalRestore {
@@ -407,7 +410,7 @@ impl PreparedGlobalRestore {
     ) -> Result<LoadedGlobal, String> {
         let w = &snapshot.wallet;
         if !money_matches(self.economy.balance(), w.balance)
-            || capture_global(profile, &self.frost, &self.economy)? != *snapshot
+            || capture_global_for_extended(profile,&self.frost,&self.economy,self.configured_heat)? != *snapshot
         {
             return Err("globe economy direct restore failed exact snapshot recapture check".into());
         }
@@ -439,7 +442,9 @@ pub(crate) fn prepare_global_restore_for_extended(
 fn prepare_global_restore_inner(
     profile:&GlobalSaveProfile,snapshot:&ForestSave,asset_root:&Path,sandbox:bool,configured_heat:bool,
 )->Result<PreparedGlobalRestore,String>{
-    snapshot.validate_for_world(profile.identity())?;
+    if configured_heat&&sandbox{return Err("configured wallet restore requires actual normal authority".into());}
+    let catalog=ForestWalletCatalog::validate_wallet(&snapshot.wallet,configured_heat)?;
+    snapshot.validate_for_world_catalog(profile.identity(),catalog)?;
     if snapshot.frost.version != FINE_FROST_VERSION
         || snapshot.frost.face_resolution != FINE_FACE_RESOLUTION
     {
@@ -448,8 +453,8 @@ fn prepare_global_restore_inner(
     if snapshot.progression.is_some() {
         return Err("globe preview cannot restore progression before its live economy receipt ledger is bound".into());
     }
-    let frost = snapshot.restore_frost()?;
-    validate_frost(profile, &frost)?;
+    let frost=snapshot.restore_frost_for_catalog(catalog)?;
+    validate_frost(profile,&frost)?;
     let w = &snapshot.wallet;
     if w.sandbox != sandbox {
         return Err("globe save sandbox/normal role mismatch".into());
@@ -459,6 +464,7 @@ fn prepare_global_restore_inner(
     }
     let economy = if configured_heat {ForestEconomy::load_for_extended(asset_root,true)?}
         else {ForestEconomy::load(asset_root,sandbox)?};
+    if economy.configured_heat_enabled()!=configured_heat{return Err("actual restore configured catalogue mismatch".into());}
     let (start, rate, _) = economy.persistence_terms();
     if start.to_bits() != w.starting_balance.to_bits() || rate.to_bits() != w.money_per_m2.to_bits()
     {
@@ -485,6 +491,7 @@ fn prepare_global_restore_inner(
         economy,
         owned,
         selected,
+        configured_heat,
     })
 }
 

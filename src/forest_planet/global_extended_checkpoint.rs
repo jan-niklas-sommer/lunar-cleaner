@@ -930,8 +930,8 @@ pub fn capture_extended_checkpoint(
     }
     let marks=objects.snapshot();
     let marks=if marks.entries.is_empty()&&marks.revision==0{None}else{Some(marks)};
-    let core=global_checkpoint::capture_checkpoint_payload(
-        context,frost,economy,story,replica,marks,actual_profile,
+    let core=global_checkpoint::capture_checkpoint_payload_for_extended(
+        context,frost,economy,story,replica,marks,actual_profile,profiles.configured_heat,
     )?;
     let expected=match replica {
         Some(_)=>CheckpointExpectation::host(Some(world),frontier),
@@ -981,7 +981,7 @@ fn decode_optional<'a,T:Deserialize<'a>>(bytes:&'a [u8])->Result<Option<T>,Strin
 /// Bounded, checksummed schema 3, not a separate file writer. Only an
 /// explicitly captured typed envelope (or validated successor) is encodable.
 pub fn encode_extended_checkpoint(cp:&ExtendedCheckpoint)->Result<Vec<u8>,String> {
-    let core=global_checkpoint::encode_global_checkpoint(&cp.core)?;
+    let core=global_checkpoint::encode_checkpoint_payload(&cp.core)?;
     let ledger=encode_required(&cp.ledger)?;
     let garage=encode_optional(cp.garage.as_ref())?;
     let time=encode_optional(cp.time.as_ref())?;
@@ -1373,7 +1373,7 @@ mod admission_successor_regressions {
 /// validate BOTH snapshots through restore_extended_checkpoint with their
 /// trusted expectations and then this monotone successor relation.
 pub fn validate_extended_successor(old:&ExtendedCheckpoint,new:&ExtendedCheckpoint)->Result<(),String> {
-    global_checkpoint::validate_successor(&old.core,&new.core)?;
+    global_checkpoint::validate_extended_core_successor(&old.core,&new.core)?;
     if old.ledger.world!=new.ledger.world||old.ledger.forest!=new.ledger.forest
         || old.ledger.source_frontier>new.ledger.source_frontier
         || old.ledger.admitted.iter().zip(new.ledger.admitted).any(|(a,b)|*a>b)
