@@ -1839,13 +1839,13 @@
     },
     {
       "task": "E250-QA-COMPILER",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "docs/abnahme/E250-20261229-compiler.md"
       ],
-      "note": "365891b1 actual grouped check Exit101, 98.224s, 5 real compiler errors + 2 sparse missing include files; fixes next; no native/GPU",
-      "updated": "2026-12-29T18:25:29+00:00"
+      "note": "Doti active fixes fleet e27cceb9 & identity dcc740c4 now Main f27625c9; combined owned three disjoint fixes 0c16b6e1 rebase there, 13-target single metadata QA incl isolated museum, no other compiler or GPU",
+      "updated": "2026-12-29T18:30:21+00:00"
     },
     {
       "task": "E250-QA-ROOTS",
@@ -2111,5 +2111,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:29:41+00:00"
+  "reported_at": "2026-12-29T18:30:22+00:00"
 }
