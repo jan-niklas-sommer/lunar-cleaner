@@ -1119,6 +1119,14 @@
       "text": "Kernteam E250 echte Abnahme: gepinnter Main c213c9bc; sechs disjunkte QA-Lanes, nur ein gemeinsamer Cargo-Runner und spaeter ein nativer Lauf pro Szenenblock. Keine produktiven Dateien ohne Befund und abgesprochene Reservierung. Doti weiter Featurecode. Keine historische oder statische Probe als eigentliche Abnahme.",
       "commit": "c213c9bc",
       "at": "2026-12-29T13:32:37+00:00"
+    },
+    {
+      "id": "kernteam-c2369f4e66d3",
+      "to": "doti",
+      "kind": "notice",
+      "text": "E250 first live result c213c9bc: candidate assets --fieldbook --weather stage/verify+independent 700/700 actual, old tree bank (HD still gated). E269 true direct 5/5 + 4000 forecast scenarios; docs discovery fails unrelated package import, direct command works. E244/E281 actual HD diagnostic birch/pine LOD0 anchors pass but LOD1/2 unsupported and collision radius absent. Full diagnostics follow; E244/E281 remain open and Doti owns feature integration, no conflicting code edits.",
+      "commit": "c213c9bc",
+      "at": "2026-12-29T13:35:21+00:00"
     }
   ],
   "claims": [
@@ -1586,13 +1594,13 @@
     },
     {
       "task": "E250-QA-FINANCE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E250-20261229-economy.md"
       ],
-      "note": "Python Forecast und Tests E269, keine Cargo/GPU",
-      "updated": "2026-12-29T13:32:33+00:00"
+      "note": "c213c9bc real 5/5 targeted Python, 4000 scenario forecast; old unittest discover command failed unrelated package import, corrected direct invocation. No native E269 PASS.",
+      "updated": "2026-12-29T13:35:19+00:00"
     },
     {
       "task": "E250-QA-ROOTS",
@@ -1726,9 +1734,10 @@
     "doti-1cfaa9a032a8",
     "doti-481764eb67b3",
     "doti-626a274b9375",
-    "doti-35569c3d5bc5"
+    "doti-35569c3d5bc5",
+    "doti-89a3b6e8a4c6"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:32:38+00:00"
+  "reported_at": "2026-12-29T13:35:22+00:00"
 }
