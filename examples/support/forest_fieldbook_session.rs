@@ -37,6 +37,10 @@ fn workbench_available(play:&NativeSessionPlay)->bool{
         &&play.controls.guest_equipped_tool(&play.bridge).is_some()
 }
 
+/// Actual same-frame camera and normal-HD stationary footprint publication.
+/// Optical consumers may use its current stamp without repeating collision.
+#[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
+pub(super) struct NativeBookVisibilityReady;
 struct OwnedSlot { path: PathBuf, already_owned: bool }
 #[derive(Resource)]
 pub(super) struct NativeBookController {
@@ -259,7 +263,7 @@ pub(super) fn install(app:&mut App) {
         .add_systems(PreUpdate,book_intents.after(bevy::input::InputSystems))
         .add_systems(Update,open_book_key.before(native_session_input))
         .add_systems(Update,book_sync.after(native_session_dispatch).after(finish_native_extended_frame).before(GlobalStreamingRenderSet))
-        .add_systems(PostUpdate,book_visibility.after(native_object_scene).after(native_owner_trees::NativeOwnerTreeReadReady)
+        .add_systems(PostUpdate,book_visibility.in_set(NativeBookVisibilityReady).after(native_object_scene).after(native_owner_trees::NativeOwnerTreeReadReady)
             .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
     // The existing visual profile was installed before this caller. Keep the
     // real reduced-motion toggle identical to its actual initial water/UI flag.

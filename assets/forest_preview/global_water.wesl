@@ -23,6 +23,36 @@ import bevy_pbr::{
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> wave: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> horizon: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var<uniform> zenith: vec4<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(103) var<uniform> rings: array<vec4<f32>,8>;
+struct ContactRipple{normal_slope:vec3<f32>,pigment:f32,}
+fn contact_ripples(p:vec3<f32>,radial:vec3<f32>)->ContactRipple{
+    // Active slots are packed from zero. The normal no-event/Low/reduced
+    // motion path does no loop, distances or derivative work.
+    if rings[0].w<=0.0{return ContactRipple(vec3<f32>(0.0),0.0);}
+    var slope=vec3<f32>(0.0);
+    var pigment=0.0;
+    for(var i=0u;i<8u;i=i+1u){
+        let ring=rings[i];
+        // Uniform zero sentinel, so no derivatives in a non-uniform branch.
+        if ring.w>0.0{
+            let age=max(0.0,ring.w-1.0);
+            let d=p-ring.xyz;
+            let tangent=d-radial*dot(d,radial);
+            let dist=length(d); // true body-space chord; never project an antipodal ring here
+            let radius=0.035+0.65*age;
+            let width=0.027+0.022*age;
+            let aa=max(0.008,fwidth(dist));
+            let x=(dist-radius)/(width+aa);
+            let life=smoothstep(0.0,0.055,age)*(1.0-smoothstep(0.12,1.25,age));
+            let crest=exp(-2.2*x*x)*life*(1.0-smoothstep(0.055,0.20,aa));
+            // Normal and small colour modulation only. The existing actual
+            // water clip/alpha remains exact, including shore and LOD edges.
+            pigment=max(pigment,crest);
+            slope+=tangent/max(dist,1e-4)*(x*crest*0.045);
+        }
+    }
+    return ContactRipple(clamp(slope,vec3<f32>(-0.09),vec3<f32>(0.09)),pigment);
+}
 
 @if(VIEW_TRANSMISSION_TEXTURE && DEPTH_PREPASS && !MULTISAMPLED && !WEBGL2 && !TONEMAP_IN_SHADER)
 struct ReflectionProbe {
@@ -146,7 +176,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let shoreline = smoothstep(0.0, 0.12, depth);
     let slope = (a*cos(phase_a)*0.064*fade_a
         + b*cos(phase_b)*0.028*fade_b*wave.z)*wave.y*shoreline;
-    let tangent = slope - radial*dot(slope,radial);
+    let ring=contact_ripples(p,radial);
+    let tangent = slope - radial*dot(slope,radial)+ring.normal_slope*shoreline;
     let transform = get_world_from_local(in.instance_index);
     // Stream meshes retain BODY axes; the entity transform rotates them
     // into the current camera-local world. Transform the ripple too, not
@@ -167,6 +198,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let bank = smoothstep(0.018,0.065,depth)*(1.0-smoothstep(0.13,0.26,depth));
     let foam = bank*smoothstep(0.70,0.97,crest)*fade_a*0.18*wave.w;
     tint = mix(tint, vec3<f32>(0.66,0.81,0.78), foam);
+    tint = mix(tint,vec3<f32>(0.57,0.79,0.78),ring.pigment*0.14*shoreline);
     let fresnel = pow(1.0-clamp(abs(dot(input.N,normalize(input.V))),0.0,1.0),5.0);
     // Exact zero coverage at zero bed depth; alpha never turns the clipped
     // boundary into an opaque halo, even at grazing angles.

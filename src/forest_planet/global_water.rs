@@ -7,12 +7,14 @@ use bevy::{
     camera::{CameraMainTextureUsages, CameraUpdateSystems, Hdr, MainPassResolutionOverride, visibility::RenderLayers},
     core_pipeline::prepass::DepthPrepass,
     pbr::{ExtendedMaterial, MaterialExtension, MaterialPlugin, ScreenSpaceTransmission, ScreenSpaceTransmissionQuality},
+    math::DVec3,
+    mesh::{Indices,PrimitiveTopology,VertexAttributeValues},
     prelude::*,
     render::{render_resource::{AsBindGroup, TextureFormat, TextureFormatFeatureFlags, TextureUsages, WgpuFeatures},
         renderer::{RenderAdapter, RenderDevice}, view::Msaa},
     shader::ShaderRef,
 };
-use crate::preview_streaming_mesh::SurfaceVertex;
+use crate::{preview_streaming_mesh::SurfaceVertex,terrain::WaterKind};
 
 /// These profiles control the optical detail only. High deliberately does
 /// NOT advertise accepted SSR: the separately opted-in forward reflection
@@ -53,6 +55,10 @@ struct WaterOptics {
     horizon: Vec4,
     #[uniform(102)]
     zenith: Vec4,
+    // Body-space centre of a real shallow-water optical receiver, and
+    // age+1 sec (0 sentinel = inactive). No displacement or alpha change.
+    #[uniform(103)]
+    rings: [Vec4;MAX_WATER_RINGS],
 }
 impl MaterialExtension for WaterOptics {
     fn fragment_shader() -> ShaderRef {
@@ -88,8 +94,133 @@ impl WaterPalette {
 /// No extra simulation clock, authority, geometry or water-level source.
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub(crate) struct WaterBedRead(pub Vec4);
+const MAX_WATER_RINGS:usize=8;
+const MAX_WATER_RING_TRIANGLES:usize=8192;
+const RING_LIFE_S:f64=1.25;
+const RING_INTERVAL_S:f64=0.11;
+/// Nonpersistent optical receipt queue. Native scene adapter supplies only
+/// actual local positive confirmed heat receipts, never a request or aim-only
+/// hit; this validates their real current shallow-water receiver independently.
+#[derive(Resource,Default)]
+pub(crate) struct WaterRingEvents {
+    rings:Vec<(DVec3,f64)>,
+    last_attempt:Option<f64>,
+}
+impl WaterRingEvents {
+    pub(crate) fn clear(&mut self){self.rings.clear();self.last_attempt=None;}
+    fn expire(&mut self,now:f64) {
+        self.rings.retain(|(_,t)|now>=*t&&now-*t<RING_LIFE_S);
+        if self.last_attempt.is_some_and(|t|now<t){self.last_attempt=None;}
+    }
+    pub(crate) fn note_shallow_melt(&mut self,world:&World,stream:&super::GlobalStreamRender,
+        paid_point:DVec3,now:f64)->bool {
+        if !now.is_finite()||now<0.||!paid_point.is_finite(){return false;}
+        self.expire(now);
+        if world.get_resource::<GlobalWaterSettings>().is_none_or(|s|
+            s.quality==GlobalWaterQuality::Low||s.reduced_motion){return false;}
+        let Some(direction)=paid_point.try_normalize()else{return false;};
+        let Some(sample)=stream.terrain().sample(direction)else{return false;};
+        let Some(radius)=sample.water_surface_radius_m else{return false;};
+        let depth=radius-paid_point.length();
+        // Real newly thawed ground under a shallow existing lake. Not a
+        // made-up transfer from a neighbouring dry point or deep lake floor.
+        if sample.water!=WaterKind::Lake||!depth.is_finite()||!(0.0..=0.30).contains(&depth)
+            ||self.rings.len()>=MAX_WATER_RINGS
+            ||self.last_attempt.is_some_and(|t|now-t<RING_INTERVAL_S)
+            ||self.rings.iter().any(|(p,t)|now-*t<0.24&&p.distance_squared(direction*radius)<0.14*0.14)
+        {return false;}
+        self.last_attempt=Some(now); // bounded even if current mesh proof fails
+        let Some(centre)=actual_shallow_water(world,stream,direction,radius)else{return false;};
+        self.rings.push((centre,now));true
+    }
+    fn uniforms(&mut self,now:f64,enabled:bool)->[Vec4;MAX_WATER_RINGS] {
+        let mut result=[Vec4::ZERO;MAX_WATER_RINGS];
+        if !enabled||!now.is_finite(){self.clear();return result;}
+        self.expire(now);
+        for (i,(centre,t)) in self.rings.iter().enumerate() {
+            result[i]=centre.as_vec3().extend((now-t+1.) as f32);
+        }
+        result
+    }
+}
+// Ray from the body origin through the actual authored/streamed clipped
+// triangle; triangles are optical witnesses only, not terrain/Frost physics.
+fn radial_triangle(direction:DVec3,a:DVec3,b:DVec3,c:DVec3)->Option<(f64,[f64;3])> {
+    let ab=b-a;let ac=c-a;
+    let n=ab.cross(ac);
+    let dot=direction.dot(n);
+    if !dot.is_finite()||dot.abs()<1e-10{return None;}
+    let t=a.dot(n)/dot;
+    if !t.is_finite()||t<=0.{return None;}
+    let ap=direction*t-a;
+    let d00=ab.dot(ab);let d01=ab.dot(ac);let d11=ac.dot(ac);
+    let d20=ap.dot(ab);let d21=ap.dot(ac);
+    let div=d00*d11-d01*d01;
+    if !div.is_finite()||div<=1e-14{return None;}
+    let v=(d11*d20-d01*d21)/div;
+    let w=(d00*d21-d01*d20)/div;
+    let u=1.-v-w;
+    if [u,v,w].iter().any(|x|!x.is_finite()||*x < -1e-7||*x>1.+1e-7){return None;}
+    Some((t,[u,v,w]))
+}
+fn actual_shallow_water(world:&World,stream:&super::GlobalStreamRender,
+    direction:DVec3,radius:f64)->Option<DVec3> {
+    let id=stream.state().grid().cell_for(direction)?;
+    // Exactly the actually published water part, not staged/desired LOD or
+    // another coincident mesh. Parent retains the original mesh ownership.
+    let actual=stream.active.get(&id)?;
+    let part=actual.water.as_ref()?;
+    let marker=world.get::<super::GlobalStreamChunkPart>(part.entity)?;
+    let palette=world.get_resource::<WaterPalette>()?;
+    let expected=super::entity_transform(stream.frame(),actual.origin_body).ok()?;
+    let pose=world.get::<GlobalTransform>(part.entity)?.compute_transform();
+    if marker.staged||marker.layer!=super::StreamSurfaceLayer::Water||marker.request!=actual.request
+        ||world.get::<Visibility>(part.entity)!=Some(&Visibility::Visible)
+        ||!world.get::<InheritedVisibility>(part.entity)?.get()
+        ||world.get::<Mesh3d>(part.entity)?.id()!=part.mesh.id()
+        ||world.get::<MeshMaterial3d<WaterMaterial>>(part.entity)?.0.id()!=palette.0.id()
+        ||world.get::<MeshMaterial3d<StandardMaterial>>(part.entity).is_some()
+        ||!pose.translation.is_finite()||!pose.rotation.is_finite()||!pose.scale.is_finite()
+        ||pose.translation.distance_squared(expected.translation)>1e-6
+        ||pose.rotation.dot(expected.rotation).abs()<1.-1e-6
+        ||(pose.scale-expected.scale).abs().max_element()>1e-5
+    {return None;}
+    let mesh=world.get_resource::<Assets<Mesh>>()?.get(&part.mesh)?;
+    if mesh.primitive_topology()!=PrimitiveTopology::TriangleList{return None;}
+    let VertexAttributeValues::Float32x2(xy)=mesh.try_attribute(Mesh::ATTRIBUTE_UV_0).ok()? else{return None;};
+    let VertexAttributeValues::Float32x2(zd)=mesh.try_attribute(Mesh::ATTRIBUTE_UV_1).ok()? else{return None;};
+    let indices=mesh.try_indices_option().ok()??;
+    if xy.len()!=zd.len()||indices.len()%3!=0||indices.len()/3>MAX_WATER_RING_TRIANGLES{return None;}
+    let vertex=|i:usize|->Option<(DVec3,f64)>{
+        let &[x,y]=xy.get(i)?;let &[z,d]=zd.get(i)?;
+        let p=DVec3::new(f64::from(x),f64::from(y),f64::from(z));
+        (p.is_finite()&&d.is_finite()&&d>=0.).then_some((p,f64::from(d)))
+    };
+    let mut best:Option<(f64,DVec3)>=None;
+    let mut visit=|ia:usize,ib:usize,ic:usize|->Option<()>{
+        let (a,ad)=vertex(ia)?;let (b,bd)=vertex(ib)?;let (c,cd)=vertex(ic)?;
+        if let Some((t,[u,v,w]))=radial_triangle(direction,a,b,c) {
+            let actual_depth=u*ad+v*bd+w*cd;
+            let offset=(t-radius).abs();
+            if offset<=0.50&&(0.005..=0.45).contains(&actual_depth)
+                &&best.is_none_or(|(d,_)|offset<d) {
+                best=Some((offset,direction*t));
+            }
+        }
+        Some(())
+    };
+    match indices{
+        Indices::U16(xs)=>for t in xs.chunks_exact(3){visit(usize::from(t[0]),usize::from(t[1]),usize::from(t[2]))?;},
+        Indices::U32(xs)=>for t in xs.chunks_exact(3){visit(usize::try_from(t[0]).ok()?,usize::try_from(t[1]).ok()?,usize::try_from(t[2]).ok()?)?;},
+    }
+    best.map(|(_,p)|p)
+}
+
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct WaterOpticsReady;
+/// Native confirmed ring submit runs before this same-frame material upload.
+#[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
+pub(crate) struct WaterRingUpload;
 
 #[derive(Default)]
 pub struct GlobalWaterPlugin;
@@ -97,9 +228,11 @@ impl Plugin for GlobalWaterPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GlobalWaterSettings>()
             .init_resource::<WaterBedRead>()
+            .init_resource::<WaterRingEvents>()
             .add_plugins(MaterialPlugin::<WaterMaterial>::default())
             .add_systems(Startup, setup_water)
-            .add_systems(Update, animate_water.in_set(WaterOpticsReady));
+            .add_systems(Update, animate_water.in_set(WaterOpticsReady))
+            .add_systems(PostUpdate,upload_water_rings.in_set(WaterRingUpload).before(AssetEventSystems));
         if std::env::var_os("FOREST_WATER_REFLECTION_CANDIDATE").as_deref() == Some(std::ffi::OsStr::new("1")) {
             // Before actual asset event extraction, after the camera's physical
             // target dimensions update. If E252 removes its borrowed depth
@@ -238,6 +371,7 @@ fn optics(settings: &GlobalWaterSettings, phase: f32) -> WaterOptics {
         wave: Vec4::new(phase, amplitude, fine, foam),
         horizon: finite_sky(settings.sky_horizon, default.sky_horizon),
         zenith: finite_sky(settings.sky_zenith, default.sky_zenith),
+        rings:[Vec4::ZERO;MAX_WATER_RINGS],
     }
 }
 fn setup_water(
@@ -274,6 +408,7 @@ fn animate_water(
             .rem_euclid(std::f32::consts::TAU);
     }
     let mut next = optics(&settings, *phase);
+
     let strength = match settings.quality {
         GlobalWaterQuality::Low => 0.,
         GlobalWaterQuality::Medium => 0.14,
@@ -288,14 +423,25 @@ fn animate_water(
     // The post-camera candidate owner exclusively controls this explicit flag.
     // Normal Low/Medium/default always retain the original zero.
     next.horizon.w = previous.extension.horizon.w;
+    // The independently ordered current receipt upload is the sole owner.
+    next.rings=previous.extension.rings;
     if bed.0 != next_bed { bed.0 = next_bed; }
     if previous.extension.wave != next.wave
         || previous.extension.horizon != next.horizon
         || previous.extension.zenith != next.zenith
+
     {
         if let Some(mut material) = materials.get_mut(&palette.0) {
             material.extension = next;
         }
+    }
+}
+
+fn upload_water_rings(time:Res<Time>,settings:Res<GlobalWaterSettings>,
+    mut rings:ResMut<WaterRingEvents>,palette:Res<WaterPalette>,mut materials:ResMut<Assets<WaterMaterial>>) {
+    let current=rings.uniforms(time.elapsed_secs_f64(),settings.quality!=GlobalWaterQuality::Low&&!settings.reduced_motion);
+    if materials.get(&palette.0).is_some_and(|m|m.extension.rings!=current) {
+        if let Some(mut m)=materials.get_mut(&palette.0){m.extension.rings=current;}
     }
 }
 
@@ -327,4 +473,29 @@ pub(super) fn prepare_mesh(
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, uv1);
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0_f32; 4]; vertices.len()]);
     Ok(())
+}
+
+#[cfg(test)]
+mod water_ring_source_tests {
+    use super::*;
+    #[test]
+    fn actual_triangle_ray_requires_inside_non_degenerate_geometry() {
+        let a=DVec3::new(-1.,2000.,-1.);
+        let b=DVec3::new(1.,2000.,-1.);
+        let c=DVec3::new(0.,2000.,1.);
+        let (r,[u,v,w])=radial_triangle(DVec3::Y,a,b,c).unwrap();
+        assert_eq!(r,2000.);
+        assert!((u+v+w-1.).abs()<1e-9);
+        assert!(radial_triangle(DVec3::new(0.01,1.,0.).normalize(),a,b,c).is_none());
+        assert!(radial_triangle(DVec3::Y,a,b,b).is_none());
+    }
+    #[test]
+    fn optical_history_expires_and_low_clears_without_replay() {
+        let mut state=WaterRingEvents{rings:vec![(DVec3::Y*2000.,3.)],last_attempt:Some(3.)};
+        assert_eq!(state.uniforms(3.2,true)[0].w,1.2);
+        assert!(state.uniforms(4.5,true).iter().all(|v|*v==Vec4::ZERO));
+        state.rings.push((DVec3::Y*2000.,5.));
+        assert!(state.uniforms(5.,false).iter().all(|v|*v==Vec4::ZERO));
+        assert!(state.uniforms(5.,true).iter().all(|v|*v==Vec4::ZERO));
+    }
 }

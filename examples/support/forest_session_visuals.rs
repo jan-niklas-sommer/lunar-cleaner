@@ -16,6 +16,8 @@ pub(super) mod remote_player;
 mod native_snow_material;
 #[path="forest_session_object_wetness.rs"]
 mod object_wetness;
+#[path="forest_session_water_rings.rs"]
+mod water_rings;
 #[path="forest_session_thermal_glow.rs"]
 mod thermal_glow;
 use global_heat_lighting::{GlobalHeatLightingPostUpdatePlugin,HeatLightFrame,HeatLightingPresent,HeatObservation,HeatOwner,HeatQuality};
@@ -179,6 +181,7 @@ pub(super) struct NativeWeatherReady;
 pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     native_snow_material::install(app,&root);
     object_wetness::install(app,&root);
+    water_rings::install(app);
     thermal_glow::install(app);
     let sky=native_sky::install(app,&root).expect("valid existing original native sky");
     app.insert_resource(NativeVisualSession {generation:0,active:false,mount_generation:0,mounted_id:None,
@@ -225,6 +228,7 @@ fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
     if let Some(mut tracking)=world.get_resource_mut::<GlobalToolFrame>() {*tracking=GlobalToolFrame::default();}
 }
 pub(super) fn begin_session(world:&mut World) {
+    water_rings::clear(world);
     if !world.contains_resource::<NativeVisualSession>() {return;}
     world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {
         clear_owner_views(world,&mut state);
@@ -253,6 +257,7 @@ pub(super) fn begin_session(world:&mut World) {
     });
 }
 pub(super) fn end_session(world:&mut World) {
+    water_rings::clear(world);
     if !world.contains_resource::<NativeVisualSession>() {return;}
     world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {clear_owner_views(world,&mut state);state.active=false;});
 }
@@ -262,6 +267,7 @@ pub(super) fn begin_frame(world:&mut World) {
 /// Actual selected catalog, confirmed post-dispatch camera and current target.
 /// No second tool pulse clock, aim query, contact authority or borrowed receipt.
 pub(super) fn record_tool(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick,input:ControlFrame,frame:LocalFrame,ready:bool) {
+    water_rings::record(world,play,tick,input,frame,ready);
     let Some(state)=world.get_resource::<NativeVisualSession>() else{return;};
     if !state.active||!ready||input.simulation_paused||!input.local.controls_enabled||input.local.shop_open
         || play.fatal_visual||tick.session.authority_fault.is_some()||play.bridge.fault().is_some() {
