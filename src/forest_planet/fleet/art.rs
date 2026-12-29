@@ -3,6 +3,8 @@
 use super::*;
 #[path = "effects.rs"]
 mod devices;
+#[path = "art_lod.rs"]
+pub(super) mod lod;
 
 pub(super) fn install(app: &mut App) {
     devices::install(app);
@@ -138,6 +140,12 @@ pub(super) fn present(
     mut pending: Local<Option<(usize, u8, WorldAssetRoot)>>,
     mut failures: MessageReader<UntypedAssetLoadFailedEvent>,
 ) {
+    // Selected HD Solo owns its staged original instance exclusively.
+    // The historical asset-request swap remains unchanged for every other route.
+    if f.hd_wood_world().is_some() {
+        *pending = None;
+        return;
+    }
     let Some(play) = play.view() else {
         *pending = None;
         for (entity, _, _) in &mut rigs {

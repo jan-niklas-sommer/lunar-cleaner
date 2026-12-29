@@ -114,7 +114,7 @@ struct JointRead {
     tier:usize,steer:f64,speed_m_s:f64,altitude_m:f64,energy_fraction:f64,
     active:bool,driven:bool,heating:bool,head:Head,
 }
-fn apply_joints(root:Entity,p:&VehicleProfile,motion:&Motion,r:JointRead,children:&Query<&Children>,joints:&mut Query<(&Name,&mut Transform),Without<Rig>>){
+fn apply_joints(root:Entity,p:&VehicleProfile,motion:&Motion,r:JointRead,children:&Query<&Children>,joints:&mut Query<(&Name,&mut Transform),(Without<Rig>,Without<art::lod::ReadyPendingRig>)>){
     let i=r.tier;
     let steer=if r.driven {r.steer.clamp(-1.,1.)}else{0.};
     let steering_input=if i==PLANE&&r.altitude_m>0.{0.}else{steer};
@@ -154,7 +154,7 @@ fn apply_joints(root:Entity,p:&VehicleProfile,motion:&Motion,r:JointRead,childre
 pub(super) fn animate(
     f:Res<Fleet>,time:Res<Time>,mut motion:Local<Motion>,mut remote_motion:Local<RemoteMotion>,
     pilot:Res<Pilot>,world:Res<WorldView>,play:PlayRead,remote:Option<Res<RemoteFleetArtRead>>,
-    roots:Query<(Entity,&Transform),With<Rig>>,children:Query<&Children>,mut joints:Query<(&Name,&mut Transform),Without<Rig>>,
+    roots:Query<(Entity,&Transform),Or<(With<Rig>,With<art::lod::ReadyPendingRig>)>>,children:Query<&Children>,mut joints:Query<(&Name,&mut Transform),(Without<Rig>,Without<art::lod::ReadyPendingRig>)>,
 ){
     if f.index.is_none(){
         if let Some((profiles,row))=remote.as_deref().and_then(RemoteFleetArtRead::read){

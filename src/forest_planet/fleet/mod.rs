@@ -248,7 +248,8 @@ impl Fleet {
         audio::install(app);
         // The native fieldbook owns the single Lunex plugin group.
         app.add_systems(Startup, (hud::setup, art::setup))
-            .add_systems(Update, (art::present, joints::animate.in_set(FleetArtSet::Joints), drive::driver_view.in_set(FleetArtSet::DriverView),
+            .add_systems(Update, (art::lod::prepare, art::present, joints::animate.in_set(FleetArtSet::Joints),
+                art::lod::publish, drive::driver_view.in_set(FleetArtSet::DriverView),
                 art::effects, hud::paint).chain().after(sync_snow))
             // Native dispatch deliberately leaves the Guest camera inactive
             // until its current object and visibility proof in PostUpdate.
@@ -258,6 +259,9 @@ impl Fleet {
                 .after(native_book::NativeBookVisibilityReady)
                 .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
     }
+
+    /// Drop only selected native art on the actual owner lifetime boundary.
+    pub(super) fn clear_selected_hd_art(world: &mut World) { art::lod::clear(world); }
 
     pub fn reset_unified_ground(world: &mut World) {
         ready::reset(world);

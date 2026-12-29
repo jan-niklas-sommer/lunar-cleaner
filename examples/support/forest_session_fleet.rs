@@ -63,6 +63,31 @@ pub(super) fn install_hd_originals(app:&mut App,root:&Path)->Result<(),String>{
         .add_systems(PreUpdate,refresh_hd_originals);
     Ok(())
 }
+/// The already resident exact original for one actual selected HD Solo chassis.
+/// Its immutable station profile and live asset bank must both still agree.
+/// Recheck the file stamp at staging/promotion, not on every displayed frame.
+pub(super) fn hd_art_source(world:&World,fleet:&Fleet,tier:usize,lod:u8,stamp:bool)->Option<WorldAssetRoot>{
+    let play=world.get_resource::<NativeSessionPlay>()?;
+    let owner=world.get_resource::<ExtendedSessionOwner>()?;
+    let gate=world.get_resource::<NativeFleetFrame>()?;
+    let bank=world.get_resource::<VerifiedHdFleetModelBank>()?;
+    let models=world.get_resource::<NativeFleetOriginals>()?;
+    let identity=fleet.hd_wood_world()?;
+    if !gate.is_active(play)||!gate.station_attachment_current(play,fleet,bank)
+        ||owner.world_identity()!=identity||owner.station_selection().is_none()||owner.station_activation_pending()
+        ||owner.fault().is_some()||owner.normal_tree_profile_tag()!=play.normal_tree_tag||play.normal_tree_tag.is_none()
+        ||owner.station_fleet_model_tag()!=bank.profile_tag()||owner.station_fleet_model_terms()!=bank.frozen_bytes()
+        ||fleet.wood_pose_key()?.0!=tier||!models.tier_ready(bank,tier){return None;}
+    let rel=VerifiedHdFleetModelBank::model_path(tier,lod)?;
+    let root=models.scenes.get(tier*3+usize::from(lod))?;
+    let server=world.get_resource::<AssetServer>()?;
+    let path=server.get_path(root.0.id())?;
+    if path.source().as_str().is_some()||path.path()!=Path::new(rel)||path.label()!=Some("Scene0")
+        ||!server.is_loaded_with_dependencies(root.0.id())||world.get_resource::<Assets<WorldAsset>>()?.get(&root.0).is_none()
+        ||stamp&&!bank.unchanged_file(Path::new(rel)){return None;}
+    Some(root.clone())
+}
+
 /// Actual complete immutable original model source for selected station
 /// start/release. Neither a request nor an arbitrary catalogue is Ready.
 pub(super) fn originals_ready(world:&World,root:&Path)->Result<bool,String>{
@@ -81,12 +106,15 @@ pub(super) fn originals_ready(world:&World,root:&Path)->Result<bool,String>{
 }
 fn refresh_hd_originals(mut bank:ResMut<VerifiedHdFleetModelBank>,mut originals:ResMut<NativeFleetOriginals>,
     server:Res<AssetServer>,assets:Res<Assets<WorldAsset>>,mut worlds:MessageReader<AssetEvent<WorldAsset>>,
-    mut meshes:MessageReader<AssetEvent<Mesh>>) {
+    mut meshes:MessageReader<AssetEvent<Mesh>>,mut materials:MessageReader<AssetEvent<StandardMaterial>>) {
     let mut invalid=false;
     for event in worlds.read(){match *event{
         AssetEvent::Modified{id}|AssetEvent::Removed{id}=>invalid|=originals.scenes.iter().any(|r|r.0.id()==id)
             ||server.get_path(id).is_some_and(|p|VerifiedHdFleetModelBank::known_path(p.path())),_=>{},}}
     for event in meshes.read(){match *event{
+        AssetEvent::Modified{id}|AssetEvent::Removed{id}=>invalid|=server.get_path(id).is_some_and(|p|VerifiedHdFleetModelBank::known_path(p.path())),_=>{},}}
+    // Original materials are immutable too; cosmetic wear uses separate handles.
+    for event in materials.read(){match *event{
         AssetEvent::Modified{id}|AssetEvent::Removed{id}=>invalid|=server.get_path(id).is_some_and(|p|VerifiedHdFleetModelBank::known_path(p.path())),_=>{},}}
     if invalid||bank.profile_tag()!=Some(originals.tag){bank.invalidate();originals.ready=[false;5];return;}
     for tier in 0..5{
@@ -505,6 +533,7 @@ pub(super) fn attach_prepared(world:&mut World,mut fleet:Fleet,identity:replica:
 /// presentation assets. Actual rigs/audio/UI hide through PlayRead when no
 /// session exists; no stale vehicle can operate on a different world.
 pub(super) fn detach(world:&mut World) -> Result<(),String> {
+    Fleet::clear_selected_hd_art(world);
     if let Some(mut read)=world.get_resource_mut::<crate::fleet::RemoteFleetArtRead>(){read.clear();}
     if !world.contains_resource::<NativeFleetFrame>() {return Ok(());}
     let mut gate=world.resource_mut::<NativeFleetFrame>();
