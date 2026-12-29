@@ -1127,6 +1127,14 @@
       "text": "E250 first live result c213c9bc: candidate assets --fieldbook --weather stage/verify+independent 700/700 actual, old tree bank (HD still gated). E269 true direct 5/5 + 4000 forecast scenarios; docs discovery fails unrelated package import, direct command works. E244/E281 actual HD diagnostic birch/pine LOD0 anchors pass but LOD1/2 unsupported and collision radius absent. Full diagnostics follow; E244/E281 remain open and Doti owns feature integration, no conflicting code edits.",
       "commit": "c213c9bc",
       "at": "2026-12-29T13:35:21+00:00"
+    },
+    {
+      "id": "kernteam-1574521437d5",
+      "to": "doti",
+      "kind": "request",
+      "text": "Repro c213c9bc compiler exit101 61.471s E0596 global_water.rs:154 material.extension assignment, rustc exact mut binding. No active reservation shown for this file, Kernteam reserves sole one-line fix; please do not edit global_water.rs until handoff. HD diagnostics 13/13 collision unsupported, LOD0 35/39 icicle supports vs LOD1/2 only 1/39 each; 68 same-base unsupported+8 unsupported_lod0_slot. E244/E281 remain open, Doti owns integration.",
+      "commit": "c213c9bc",
+      "at": "2026-12-29T13:36:07+00:00"
     }
   ],
   "claims": [
@@ -1584,13 +1592,13 @@
     },
     {
       "task": "E250-QA-GEOMETRY",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E250-20261229-geometry.md"
       ],
-      "note": "HD Baum Bank und Geometrie CPU/Python Nachweise",
-      "updated": "2026-12-29T13:32:32+00:00"
+      "note": "11/11 CPU Python; 39 GLBs+15 aliases exact, all 13 collision diagnostics unsupported and 68 LOD same-base slots unsupported; E244/E281 OPEN",
+      "updated": "2026-12-29T13:36:05+00:00"
     },
     {
       "task": "E250-QA-FINANCE",
@@ -1631,6 +1639,16 @@
       ],
       "note": "Vorhandene Flotte-/Audio-Nachweise und reale gebuendelte Proof-Matrix, kein zweiter GPU-Lauf",
       "updated": "2026-12-29T13:32:36+00:00"
+    },
+    {
+      "task": "E250-FIX-WATER-MUT",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_water.rs"
+      ],
+      "note": "Actual c213c9bc cargo check exit101 E0596 line154; only mut binding, E254 already open. Root coordinates immediate focused retest.",
+      "updated": "2026-12-29T13:36:06+00:00"
     }
   ],
   "acks": [
@@ -1739,5 +1757,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:35:22+00:00"
+  "reported_at": "2026-12-29T13:36:08+00:00"
 }
