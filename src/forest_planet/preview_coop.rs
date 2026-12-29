@@ -2204,6 +2204,15 @@ impl PreviewCoopHost {
         self.world_time_sent = Some(state);
         Ok(true)
     }
+    /// Reject one already authenticated but physically unadmitted socket.
+    /// The listener and canonical shared frost/wallet/sequence stay alive;
+    /// only the exact current connection and its presentation/input lanes end.
+    pub(crate) fn reject_unadmitted_spawn(&mut self,binding:SessionBinding)->Result<(),String>{
+        if binding.world!=self.ticket.world||binding.peer!=GUEST_PEER||self.active_binding()!=Some(binding){
+            return Err("foreign current unadmitted guest spawn".into());
+        }
+        self.close_current();Ok(())
+    }
     fn close_current(&mut self) {
         self.fleet_lane=None;
         self.pose_enabled=false;

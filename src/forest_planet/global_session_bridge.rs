@@ -2741,6 +2741,17 @@ impl GlobalSessionBridge {
             self.story().map(|s| s.hud(direction))
         }
     }
+    /// Exact selected Host transport refusal after real movement/support
+    /// admission rolled back. This is not a session fault or a new spawn.
+    pub(crate) fn reject_hd_unadmitted_spawn(&mut self,binding:SessionBinding)->Result<(),String>{
+        if self.fault.is_some()||self.hd_network_quarantined()||self.hd_network_scene_selection().is_none(){
+            return Err("selected original HD Host spawn refusal unavailable".into());
+        }
+        let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("only Host may refuse unadmitted spawn".into());};
+        host.reject_hd_unadmitted_spawn(binding)?;
+        self.host_configured.cancel_actor(crate::preview_coop::GUEST_PEER);
+        Ok(())
+    }
     pub fn source_sequence(&self) -> Option<u64> {
         if self.hd_network_guest_recovering(){return None;}
         self.story()

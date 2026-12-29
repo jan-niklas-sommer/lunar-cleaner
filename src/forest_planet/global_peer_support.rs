@@ -26,6 +26,9 @@ const MAX_PEERS: usize = 64;
 // coverage uncertainty, not a physical radius, collider or movement buff.
 const CENTER_EPS_M:f64=0.00001;
 const FRAME_COVER_MARGIN_M:f64=0.001;
+/// An ordinary real no-spawn result, not a damaged movement/support owner.
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub(crate) enum PeerConnectAdmission{Admitted,Denied}
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PeerSupportPolicy {
     pub max_active_peers: usize,
@@ -448,7 +451,7 @@ impl GlobalPeerSupport {
     /// fall back to another independently verified candidate.
     pub(crate) fn connect_authenticated(&mut self,movement:&mut GlobalPeerMovement,
         world:WorldIdentity,terrain:&ForestTerrain,layout:&ForestLayout,binding:SessionBinding,fallback:HostSpawn,
-        mut obstacle:impl FnMut(SessionBinding,DVec3,f64)->Result<bool,PeerMovementError>)->Result<(),String>{
+        mut obstacle:impl FnMut(SessionBinding,DVec3,f64)->Result<bool,PeerMovementError>)->Result<PeerConnectAdmission,String>{
         let (connected,unknown)={
             let support=self.prepare_authenticated_connect(movement,world,terrain,layout,binding,fallback)?;
             let mut unknown=None;
@@ -470,11 +473,15 @@ impl GlobalPeerSupport {
                     self.clear();
                     return Err(error);
                 }
-                Ok(())
+                Ok(PeerConnectAdmission::Admitted)
             }
             (Err(error),unknown)=>{
                 if let Err(cancel)=self.cancel_connect(binding){self.clear();return Err(cancel);}
-                Err(format!("actual authenticated peer spawn denied: {:?}",unknown.unwrap_or(error)))
+                // No canonical movement admission occurred. A known genuine
+                // absence of spawn remains ordinary only after exact rollback.
+                // Unknown source or authority failure stays a fatal error.
+                if error==PeerMovementError::InvalidSpawn&&unknown.is_none(){return Ok(PeerConnectAdmission::Denied);}
+                Err(format!("actual authenticated peer spawn fault: {:?}",unknown.unwrap_or(error)))
             }
             (Ok(_),Some(error))=>{
                 // Defensive: the actual callback denies all candidates

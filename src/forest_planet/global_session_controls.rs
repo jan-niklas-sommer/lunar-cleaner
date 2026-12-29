@@ -3,14 +3,14 @@
 //! presentation and the existing host-authoritative peer movement bridge.
 use crate::{
     global_coop_adapter::{
-        HostView, PeerLifecycleEvent, RoutedGuestView, RoutedHostView, TrustedGuestView, body_pose_camera,
+        HostView, PeerLifecycleEvent, PeerLifecycleAdmission, RoutedGuestView, RoutedHostView, TrustedGuestView, body_pose_camera,
         body_pose_from_movement, body_pose_from_peer,
     },
     global_gameplay_runtime::RuntimeInput,
     global_movement::{CameraPose, MovementInput,jetpack::JetpackStep},
     global_object_frost::ObjectMarkResult,
     global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerMovementError, PeerMovementPolicy, PeerPoseSnapshot},
-    global_peer_support::{GlobalPeerSupport,PeerSupportPolicy},
+    global_peer_support::{GlobalPeerSupport,PeerSupportPolicy,PeerConnectAdmission},
     global_session_bridge::{
         GlobalSessionBridge, HdNetworkActivationFrontier, HdNetworkActivationWitness, SessionFrameAuthority, SessionFrameInput, SessionRole, SessionStart,
         SessionHeatTarget, SessionTick, standing_scene_eye_height,
@@ -1217,7 +1217,7 @@ impl GlobalSessionControls {
             guest_intent_display_reach_m: guest_reach,
         };
         let mut solo_scene = None;
-        let tick = if let Some((world, scene, frame)) = scene {
+        let mut tick = if let Some((world, scene, frame)) = scene {
             match self.role {
                 SessionRole::Solo => {
                     let routed = if jetpack_route {
@@ -1250,7 +1250,7 @@ impl GlobalSessionControls {
         } else {
             bridge.tick_with_sweep(terrain,support,input,dt,|from,to,h|obstacle(local_actor,from,to,h),&mut blocker)?
         };
-        match &tick.authority {
+        match &mut tick.authority {
             SessionFrameAuthority::Host { network, .. } => {
                 let peer = self
                     .peer_movement
@@ -1260,7 +1260,7 @@ impl GlobalSessionControls {
                     let identity=self.hd_network_world.ok_or("actual selected HD Host world absent")?;
                     let bound=self.hd_peer_support.as_mut().ok_or("actual selected peer support absent")?;
                     let post_host=bridge.runtime().movement().direction();
-                    let result=network.dispatch_movement_lifecycle(peer,&mut self.active_peer,|movement,event|match event{
+                    let result=network.dispatch_movement_lifecycle_admitted(peer,&mut self.active_peer,|movement,event|match event{
                         PeerLifecycleEvent::Connect(b)=>bound.support.connect_authenticated(movement,identity,terrain,route.layout,b,bound.spawn,
                             |binding,foot,h|{
                                 // New/rejoining binding has no prior pose.
@@ -1278,10 +1278,23 @@ impl GlobalSessionControls {
                                     return Ok(true);
                                 }
                                 (route.spawn)(binding,foot,h)
+                            }).and_then(|admission|match admission{
+                                PeerConnectAdmission::Admitted=>Ok(PeerLifecycleAdmission::Accepted),
+                                PeerConnectAdmission::Denied if remote_motion=>Ok(PeerLifecycleAdmission::SpawnDenied),
+                                PeerConnectAdmission::Denied=>Err("actual authenticated peer spawn denied".into()),
                             }),
-                        PeerLifecycleEvent::Disconnect(b)=>bound.support.disconnect_authenticated(movement,identity,terrain,route.layout,b),
+                        PeerLifecycleEvent::Disconnect(b)=>bound.support.disconnect_authenticated(movement,identity,terrain,route.layout,b)
+                            .map(|_|PeerLifecycleAdmission::Accepted),
                     });
-                    result.and_then(|_|{
+                    result.and_then(|denied|{
+                        if let Some(binding)=denied{
+                            if !remote_motion||self.active_peer.is_some()||network.authenticated_binding()!=Some(binding){
+                                return Err("actual denied HD spawn binding/frontier differs".into());
+                            }
+                            bridge.reject_hd_unadmitted_spawn(binding)?;
+                            network.note_closed_unadmitted_spawn(binding)?;
+                            warning=Some("Guest spawn requires actual current near original support; connection refused; Host remains active.".into());
+                        }
                         if self.active_peer!=network.authenticated_binding(){
                             Err("actual peer support binding differs from authenticated socket frontier".into())
                         }else{Ok(())}

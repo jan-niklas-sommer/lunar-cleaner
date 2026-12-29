@@ -1107,6 +1107,8 @@ fn trusted_aim(
 /// consume this SAME HostEvent loop; there is no second input admission.
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub(crate) enum PeerLifecycleEvent{Connect(SessionBinding),Disconnect(SessionBinding)}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub(crate) enum PeerLifecycleAdmission{Accepted,SpawnDenied}
 #[derive(Debug)]
 pub struct HostFrameResult {
     /// Guest events (including accepted empty/denied deltas) precede local
@@ -1149,52 +1151,52 @@ impl HostFrameResult {
     pub(crate) fn dispatch_movement_lifecycle(&self,movement:&mut GlobalPeerMovement,
         binding:&mut Option<SessionBinding>,mut lifecycle:impl FnMut(&mut GlobalPeerMovement,PeerLifecycleEvent)->Result<(),String>)
         ->Result<(),String>{
+        self.dispatch_movement_lifecycle_admitted(movement,binding,|owner,event|
+            lifecycle(owner,event).map(|_|PeerLifecycleAdmission::Accepted)).map(|_|())
+    }
+    /// Only the selected physical peer route may classify a fully rolled-back
+    /// no-spawn as ordinary. Retire that binding's remaining input in this
+    /// poll, without accepting it. A newer actual connection is independent.
+    pub(crate) fn dispatch_movement_lifecycle_admitted(&self,movement:&mut GlobalPeerMovement,
+        binding:&mut Option<SessionBinding>,mut lifecycle:impl FnMut(&mut GlobalPeerMovement,PeerLifecycleEvent)->Result<PeerLifecycleAdmission,String>)
+        ->Result<Option<SessionBinding>,String>{
         let result = (|| {
+            let mut denied=None;
             for event in &self.network_events {
                 match event {
                     HostEvent::Connected(b) => {
                         if let Some(old) = binding.take() {
-                            lifecycle(movement,PeerLifecycleEvent::Disconnect(old))?;
+                            if lifecycle(movement,PeerLifecycleEvent::Disconnect(old))?!=PeerLifecycleAdmission::Accepted{return Err("invalid peer disconnect admission".into());}
                         }
-                        lifecycle(movement,PeerLifecycleEvent::Connect(*b))?;
-                        *binding = Some(*b);
+                        denied=None;
+                        match lifecycle(movement,PeerLifecycleEvent::Connect(*b))?{
+                            PeerLifecycleAdmission::Accepted=>*binding=Some(*b),
+                            PeerLifecycleAdmission::SpawnDenied=>denied=Some(*b),
+                        }
                     }
                     HostEvent::Movement {
                         binding: b,
                         intent: i,
                     } => {
+                        if denied==Some(*b){continue;}
                         if *binding != Some(*b) {
-                            return Err(
-                                "movement event without matching authenticated connection".into()
-                            );
+                            return Err("movement event without matching authenticated connection".into());
                         }
-                        movement
-                            .submit(
-                                *b,
-                                PeerMovementIntent {
-                                    sequence: i.sequence,
-                                    movement: MovementInput {
-                                        forward: i.forward,
-                                        right: i.right,
-                                        sprint: i.sprint,
-                                        crouch: i.crouch,
-                                        jump_pressed: i.jump_pressed,
-                                        yaw_rad: i.yaw_rad,
-                                        pitch_rad: i.pitch_rad,
-                                    },
-                                },
-                            )
-                            .map_err(|e| format!("peer movement submit: {e:?}"))?;
+                        movement.submit(*b,PeerMovementIntent{sequence:i.sequence,movement:MovementInput{
+                            forward:i.forward,right:i.right,sprint:i.sprint,crouch:i.crouch,jump_pressed:i.jump_pressed,
+                            yaw_rad:i.yaw_rad,pitch_rad:i.pitch_rad,
+                        }}).map_err(|e|format!("peer movement submit: {e:?}"))?;
                     }
                     HostEvent::Disconnected(_) | HostEvent::Error(_) => {
                         if let Some(old) = binding.take() {
-                            lifecycle(movement,PeerLifecycleEvent::Disconnect(old))?;
+                            if lifecycle(movement,PeerLifecycleEvent::Disconnect(old))?!=PeerLifecycleAdmission::Accepted{return Err("invalid peer disconnect admission".into());}
                         }
+                        denied=None;
                     }
                     _ => {}
                 }
             }
-            Ok(())
+            Ok(denied)
         })();
         if result.is_err() {
             if let Some(old) = binding.take() {
@@ -1202,6 +1204,12 @@ impl HostFrameResult {
             }
         }
         result
+    }
+    /// Update the returned current-binding read only after the actual socket
+    /// has been closed. Historical events/receipts are not fabricated/erased.
+    pub(crate) fn note_closed_unadmitted_spawn(&mut self,binding:SessionBinding)->Result<(),String>{
+        if self.authenticated_binding!=Some(binding){return Err("foreign denied spawn event frontier".into());}
+        self.authenticated_binding=None;Ok(())
     }
     /// Ordered actual new authority deltas for render dirtiness and confirmed
     /// cues. Replay/ACK never appears here. This AFTER-only interface is NOT a
@@ -1471,6 +1479,12 @@ impl GlobalCoopHost {
         self.network.install_industry_topology_support(self.world.network)
     }
     pub(crate) fn industry_topology_locked(&self)->bool{self.network.industry_topology_locked()}
+    pub(crate) fn reject_hd_unadmitted_spawn(&mut self,binding:SessionBinding)->Result<(),String>{
+        if binding.world!=self.world.network||!self.world.extended.as_ref().is_some_and(|i|i.hd_network_scene_selection().is_some()){
+            return Err("foreign original HD spawn refusal".into());
+        }
+        self.network.reject_unadmitted_spawn(binding)
+    }
     pub(crate) fn industry_topology_active_binding(&self)->Option<SessionBinding>{self.network.active_binding()}
     pub(crate) fn industry_topology_control_ready(&self,binding:SessionBinding)->bool{
         self.network.industry_topology_control_ready(binding)
