@@ -426,6 +426,110 @@ impl RegionPartition {
         }
     }
 
+    /// Read-only physical checkpoint projection of the selected compact
+    /// authoritative mask. Full Morton-aligned squares use the exact same
+    /// cube-region proof as static capacity; ambiguous boundaries recurse
+    /// only until their canonical owner is unambiguous. Mixed leaves use
+    /// their actual nonzero scalar steps. No synthetic source receipt,
+    /// mutable RegionAccumulator, replay, payout or legacy leaf expansion.
+    pub fn project_compact_regions(
+        &self, surface: &FrostSurface,
+    ) -> Result<CompactRegionProjection, RegionError> {
+        if !self.profile_matches(surface) || !surface.is_compact() {
+            return Err(RegionError::ForeignSurface);
+        }
+        let edge=surface.tile_edge();
+        let storage=surface.compact_storage().ok_or(RegionError::ForeignSurface)?;
+        let mut measures: BTreeMap<_,_> = self.capacities.keys()
+            .map(|&owner|(owner,Measure::default())).collect();
+        let mut clear_cells=0u64;
+        for square in surface.compact_clear_squares().ok_or(RegionError::ForeignSurface)? {
+            let size=square.span.checked_mul(edge)
+                .ok_or(RegionError::InvalidSnapshot("compact clear square size"))?;
+            let x=square.x.checked_mul(edge)
+                .ok_or(RegionError::InvalidSnapshot("compact clear square coordinate"))?;
+            let y=square.y.checked_mul(edge)
+                .ok_or(RegionError::InvalidSnapshot("compact clear square coordinate"))?;
+            if !size.is_power_of_two() || x%size!=0 || y%size!=0
+                || x.checked_add(size).is_none_or(|v|v>self.resolution)
+                || y.checked_add(size).is_none_or(|v|v>self.resolution)
+            {
+                return Err(RegionError::InvalidSnapshot("compact clear square shape"));
+            }
+            clear_cells=clear_cells.checked_add(u64::from(size)*u64::from(size))
+                .ok_or(RegionError::InvalidSnapshot("compact clear cell count"))?;
+            self.measure_block(square.face,x,y,size,&mut measures);
+        }
+        let expected_clear=storage.clear_tiles.checked_mul(u64::from(edge)*u64::from(edge))
+            .ok_or(RegionError::InvalidSnapshot("compact clear cell count"))?;
+        let measured_clear=measures.values().try_fold(0u64,|sum,m|sum.checked_add(m.cells))
+            .ok_or(RegionError::InvalidSnapshot("compact measured clear cell count"))?;
+        if clear_cells!=expected_clear || measured_clear!=expected_clear {
+            return Err(RegionError::InvalidSnapshot("compact clear square coverage differs"));
+        }
+        let mut rows: BTreeMap<_,_> = measures.into_iter().map(|(owner,m)|
+            (owner,BucketProgress{sum:m.sum,scalar_steps:m.cells*u64::from(FULL_FROST),credited:AreaUnits::ZERO})
+        ).collect();
+        let mut changed=clear_cells;
+        let mut mixed_tiles=0usize;
+        for (key,values) in surface.compact_mixed_rows().ok_or(RegionError::ForeignSurface)? {
+            mixed_tiles=mixed_tiles.checked_add(1)
+                .ok_or(RegionError::InvalidSnapshot("compact mixed count"))?;
+            let side=self.resolution/edge;
+            if key.x>=side||key.y>=side||values.len()!=(edge*edge)as usize
+                ||values.iter().all(|&f|f==0)||values.iter().all(|&f|f==FULL_FROST)
+            {
+                return Err(RegionError::InvalidSnapshot("compact mixed leaf shape"));
+            }
+            let x0=key.x*edge;let y0=key.y*edge;
+            let block=self.block_owner(key.face,x0,y0,edge);
+            for y in 0..edge{
+                for x in 0..edge{
+                    let steps=FULL_FROST-values[(y*edge+x)as usize];
+                    if steps==0{continue;}
+                    let cell=FrostCell{face:key.face,x:x0+x,y:y0+y};
+                    let owner=match block{
+                        BlockOwner::Uniform(owner)=>owner,
+                        BlockOwner::Mixed=>self.owner_cell(cell).ok_or(RegionError::ForeignSurface)?,
+                    };
+                    let area=surface.cell_area_m2(cell).ok_or(RegionError::ForeignSurface)?
+                        *f64::from(steps)/f64::from(FULL_FROST);
+                    let row=rows.get_mut(&owner).ok_or(RegionError::ForeignPartition)?;
+                    row.sum.add(area);
+                    row.scalar_steps=row.scalar_steps.checked_add(u64::from(steps))
+                        .ok_or(RegionError::CapacityExceeded(owner))?;
+                    changed=changed.checked_add(1)
+                        .ok_or(RegionError::InvalidSnapshot("compact changed cell count"))?;
+                }
+            }
+        }
+        if mixed_tiles!=storage.mixed_tiles {
+            return Err(RegionError::InvalidSnapshot("compact mixed count differs"));
+        }
+        let mut physical=Sum::default();let mut total_units=0u64;
+        let mut result=BTreeMap::new();
+        for (owner,p) in rows{
+            let cap=self.capacity(owner).ok_or(RegionError::ForeignPartition)?;
+            // Identical actual completion/final-unit rule as paid ledger,
+            // applied purely to physical state, never to a source sequence.
+            let credited=credited_for(cap,p)?;
+            physical.add(p.sum.value);
+            total_units=total_units.checked_add(credited.0)
+                .ok_or(RegionError::InvalidSnapshot("compact credited units overflow"))?;
+            result.insert(owner,CompactRegionMeasure{owner,area_m2:p.sum.value,
+                scalar_steps:p.scalar_steps,credited});
+        }
+        let canonical=surface.thawed_area_m2();
+        if !canonical.is_finite()||canonical<0.||!physical.value.is_finite()
+            ||(canonical==0.)!=(changed==0)||!close_area(canonical,physical.value)
+            ||total_units>self.planet_units.0
+        {
+            return Err(RegionError::AreaMismatch{canonical,partitioned:physical.value});
+        }
+        Ok(CompactRegionProjection{world:self.world,canonical_area_m2:canonical,changed_cells:changed,
+            total_credited:AreaUnits(total_units),rows:result})
+    }
+
     /// Authority delta lacks old scalar values. The host must provide exact
     /// pre-mutation values of all cells in changed tiles (snapshot or a future
     /// E243 callback hook); never reconstruct them from billboards/melt FX.
@@ -636,6 +740,32 @@ impl RegionalDelta {
             .iter()
             .map(|b| (b.owner, b.area_m2, b.scalar_steps))
     }
+}
+
+/// Immutable physical result, independent of any receipt or paid source
+/// frontier. It can only be obtained from the validated compact FrostSurface.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CompactRegionMeasure {
+    pub owner: RegionOwner,
+    pub area_m2: f64,
+    pub scalar_steps: u64,
+    pub credited: AreaUnits,
+}
+#[derive(Clone, Debug)]
+pub struct CompactRegionProjection {
+    world: ProgressWorldId,
+    canonical_area_m2: f64,
+    changed_cells: u64,
+    total_credited: AreaUnits,
+    rows: BTreeMap<RegionOwner,CompactRegionMeasure>,
+}
+impl CompactRegionProjection {
+    pub fn world(&self)->ProgressWorldId{self.world}
+    pub fn canonical_area_m2(&self)->f64{self.canonical_area_m2}
+    pub fn changed_cells(&self)->u64{self.changed_cells}
+    pub fn credited_units(&self)->AreaUnits{self.total_credited}
+    pub fn region(&self,owner:RegionOwner)->Option<CompactRegionMeasure>{self.rows.get(&owner).copied()}
+    pub fn rows(&self)->impl Iterator<Item=CompactRegionMeasure>+'_ {self.rows.values().copied()}
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1003,6 +1133,70 @@ mod tests {
             planet_completion_reward: 10,
         }
     }
+    #[test]
+    fn compact_projection_exact_mixed_and_cleared_boundaries() {
+        let radius=20.;
+        let mut surface=FrostSurface::new_compact(radius,32).unwrap();
+        let partition=RegionPartition::from_territories(42,1,&surface,caps(radius)).unwrap();
+        let empty=partition.project_compact_regions(&surface).unwrap();
+        assert_eq!(empty.credited_units(),AreaUnits::ZERO);
+        assert_eq!(empty.rows().count(),partition.capacities().count());
+        for(dir,reach,amount) in [
+            (DVec3::new(1.,0.06,1.),2.5,51),
+            (DVec3::Y,15.,255),
+            (DVec3::new(1.,-0.18,0.82),4.,127),
+        ]{surface.apply_disc(dir,reach,amount).unwrap();}
+        let projection=partition.project_compact_regions(&surface).unwrap();
+        assert_eq!(projection.world(),partition.world());
+        let mut brute:BTreeMap<_,_>=partition.capacities()
+            .map(|cap|(cap.owner,BucketProgress::default())).collect();
+        let mut changed=0u64;
+        for face in FrostFace::ALL{for y in 0..32{for x in 0..32{
+            let c=FrostCell{face,x,y};let steps=FULL_FROST-surface.frost_cell(c).unwrap();
+            if steps==0{continue;}
+            changed+=1;
+            let row=brute.get_mut(&partition.owner_cell(c).unwrap()).unwrap();
+            row.scalar_steps+=u64::from(steps);
+            row.sum.add(surface.cell_area_m2(c).unwrap()*f64::from(steps)/f64::from(FULL_FROST));
+        }}}
+        assert_eq!(projection.changed_cells(),changed);
+        for cap in partition.capacities(){
+            let real=projection.region(cap.owner).unwrap();
+            let expected=brute[&cap.owner];
+            assert_eq!(real.scalar_steps,expected.scalar_steps);
+            assert!(close_area(real.area_m2,expected.sum.value));
+            assert!(real.credited.0.abs_diff(credited_for(cap,expected).unwrap().0)<=1);
+        }
+        assert!(close_area(projection.canonical_area_m2(),surface.thawed_area_m2()));
+        assert!(partition.project_compact_regions(&FrostSurface::new(radius,32).unwrap()).is_err());
+    }
+    #[test]
+    fn compact_full_fine_projection_analytic_without_full_grid_scan(){
+        use crate::thaw::{COMPACT_FROST_SNAPSHOT_VERSION,CompactFrostLimits,CompactFrostSnapshot,
+            ClearRun,FINE_FACE_RESOLUTION};
+        let radius=2000.;let res=FINE_FACE_RESOLUTION;let side=res/16;
+        let surface=FrostSurface::from_compact_snapshot(CompactFrostSnapshot{
+            version:COMPACT_FROST_SNAPSHOT_VERSION,radius_m:radius,face_resolution:res,
+            clear_runs:FrostFace::ALL.map(|face|ClearRun{face,start_morton:0,end_morton_exclusive:side*side}).to_vec(),
+            mixed_tiles:Vec::new(),
+        },CompactFrostLimits{clear_runs:6,mixed_tiles:0,mixed_bytes:0}).unwrap();
+        // Real tiny region forces only a narrow canonical boundary split
+        // at fine resolution; the other planetary squares remain analytic.
+        let partition=RegionPartition::from_territories(42,1,&surface,vec![RegionTerritory{
+            id:1,direction:DVec3::X,radius_m:0.1
+        }]).unwrap();
+        let projection=partition.project_compact_regions(&surface).unwrap();
+        assert_eq!(projection.changed_cells(),6*u64::from(res)*u64::from(res));
+        assert_eq!(projection.credited_units(),partition.planet_total_units());
+        for cap in partition.capacities(){
+            let row=projection.region(cap.owner).unwrap();
+            assert_eq!(row.scalar_steps,cap.scalar_steps());
+            assert_eq!(row.credited,cap.units);
+            assert!(close_area(row.area_m2,cap.area_m2));
+        }
+        assert!(close_area(projection.canonical_area_m2(),surface.total_area_m2()));
+    }
+
     #[test]
     fn overlapping_seam_cap_partition_matches_brute_cell_ownership() {
         let frost = FrostSurface::new(2000., 64).unwrap();
