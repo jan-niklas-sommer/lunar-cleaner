@@ -227,7 +227,7 @@ pub(super) fn notice_delta_history(dirty:&mut Option<DirtyFrostTiles>, pending:&
     delta:&ThawDelta, stream:&GlobalStreamRender)->Result<(),String> {
     if delta.changed_cells==0 {return Ok(());}
     let changed=DirtyFrostTiles::from_delta(delta)?;
-    pending.extend(changed.dirty_visible_chunks(stream.state().grid(),&NativeSessionPlay::active_chunks(stream))?);
+    pending.extend(changed.dirty_visible_chunks(stream.state().grid(),&NativeSessionPlay::snow_candidate_chunks(stream))?);
     if let Some(history)=dirty { history.merge_delta(delta)?; }
     else {*dirty=Some(changed);}
     Ok(())

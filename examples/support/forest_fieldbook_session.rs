@@ -374,7 +374,8 @@ fn clear_owner(world:&mut World,owner:&mut NativeBookController) {
     }
     if world.contains_resource::<GlobeSnow>() {
         world.resource_scope(|world,mut snow:Mut<GlobeSnow>| {
-            for (_,old) in std::mem::take(&mut snow.resident) {
+            let old_active=std::mem::take(&mut snow.resident);let old_staged=std::mem::take(&mut snow.staged);snow.staged_dirty.clear();snow.frost_owner=None;
+            for (_,old) in old_active.into_iter().chain(old_staged) {
                 if let Some((entity,mesh))=old.part {
                     if world.get_entity(entity).is_ok() {world.despawn(entity);}
                     if let Some(mut meshes)=world.get_resource_mut::<Assets<Mesh>>() {meshes.remove(mesh.id());}
@@ -388,7 +389,7 @@ fn clear_owner(world:&mut World,owner:&mut NativeBookController) {
         pilot.dir=owner.direction;pilot.heading=owner.heading;pilot.pitch=-0.07;pilot.frame=owner.spawn_frame;pilot.distance=0.;pilot.captured=false;
     }
     if let Some(mut stream)=world.get_resource_mut::<GlobalStreamRender>() {
-        stream.set_frame(owner.spawn_frame);let _=stream.set_observers(&[owner.direction]);
+        stream.request_snow_pair_reset();stream.set_frame(owner.spawn_frame);let _=stream.set_observers(&[owner.direction]);
     }
     owner.refresh_candidate();
 }
