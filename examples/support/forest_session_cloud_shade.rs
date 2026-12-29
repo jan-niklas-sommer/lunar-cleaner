@@ -60,7 +60,7 @@ pub(super) fn install_if_requested(app:&mut App)->Result<(),String>{
 fn uploaded(req:Option<Res<Upload>>,images:Res<RenderAssets<GpuImage>>){
     let Some(req)=req else{return;};let Some(id)=req.image else{return;};
     if req.ack.load(Ordering::Relaxed){return;}
-    if images.get(id).is_some_and(|im|im.texture.format()==TextureFormat::Rgba8UnormSrgb
+    if images.get(id).is_some_and(|im|im.had_data&&im.texture.format()==TextureFormat::Rgba8UnormSrgb
         &&im.texture.size().width==SIDE&&im.texture.size().height==SIDE){req.ack.store(true,Ordering::Release);}
 }
 fn shade_layers()->RenderLayers{RenderLayers::from_layers(&[0,CLOUD_LAYER])}
@@ -207,6 +207,13 @@ fn hide(world:&mut World,s:&mut CloudShade){
             if ours{if let Some(previous)=l.previous{e.insert(previous);}else{e.remove::<RenderLayers>();}}
             e.remove::<OwnedCloudSun>();
         }}
+    }
+}
+/// Immediately hide our exact scene and relinquish its layer on owner reset.
+/// Retain only the one inert reusable proxy; no scene or weather history.
+pub(super) fn clear(world:&mut World){
+    if world.contains_resource::<CloudShade>(){
+        world.resource_scope(|world,mut s:Mut<CloudShade>|{hide(world,&mut s);s.patch=None;});
     }
 }
 fn synchronize(world:&mut World){

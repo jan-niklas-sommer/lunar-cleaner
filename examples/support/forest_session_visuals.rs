@@ -36,6 +36,8 @@ mod volumetric;
 mod outdoor_ibl;
 #[path="forest_session_grading.rs"]
 mod grading;
+#[path="forest_session_cloud_shade.rs"]
+mod cloud_shade;
 #[path="forest_session_pollen.rs"]
 mod flower_pollen;
 #[path="forest_session_ground_contacts.rs"]
@@ -281,6 +283,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     heat_shimmer::install_if_requested(app).expect("valid explicit native heat shimmer candidate setting");
     outdoor_ibl::install_if_requested(app).expect("valid explicit native outdoor IBL candidate setting");
     grading::install_if_requested(app).expect("valid explicit native camera grading candidate setting");
+    cloud_shade::install_if_requested(app).expect("valid explicit native cloud shade candidate setting");
 }
 fn setup_visor(world:&mut World) {
     let mut query=world.query_filtered::<Entity,With<GlobalCamera>>();
@@ -297,6 +300,7 @@ fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
     state.tool_input=None;state.host_direct_source=None;state.guest_pending=None;state.guest_frontier=None;state.guest_tail=None;state.guest_presented=None;state.prepared=None;state.prepared_ground=false;state.heat_volume.clear();state.mounted_id=None;state.weather=None;
     state.weather_frame=None;state.adjusted=None;state.wind=None;state.guest_binding=None;state.reset_living=false;
     clear_living(world,state);
+    cloud_shade::clear(world);
     native_sky::clear(world);if let Some(sky)=&mut state.sky{sky.reset();}
     if let Some(visor)=&state.visor {visor.sync(world,None,false);}
     if let Some(mut weather)=world.get_resource_mut::<WeatherPresentation>() {weather.enabled=false;}
