@@ -76,6 +76,7 @@ pub enum Page {
     Host,
     Shop,
     Journal,
+    Industry,
     Camp,
 }
 /// Camera marker supplied by the caller. No camera, world, session or preference is owned here.
@@ -136,6 +137,24 @@ pub enum ForestBookIntent {
     JoinPrivateFile { path: String },
     SetGraphics(ForestGraphicsLevel),
     SetMasterVolume(u8),
+    Industry {world_epoch:u64,world_profile:u64,command:ForestIndustryCommand},
+}
+/// Native production action DTO, never a quote, debit, placement or authority.
+/// The real caller must check the same actual world and command/offer serial.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum ForestIndustryCommand {
+    QuoteStorage,
+    QuoteSolar{storage_id:u32},
+    ConfirmOffer{serial:u64},
+    PurchaseRank{track:u8,rank:u8},
+}
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub struct ForestIndustryOption {
+    pub title:String,pub detail:String,pub availability:String,pub enabled:bool,pub command:ForestIndustryCommand,
+}
+#[derive(Resource,Clone,Debug,Default,PartialEq,Eq)]
+pub struct ForestBookIndustry {
+    pub world:Option<(u64,u64)>,pub summary:String,pub options:Vec<ForestIndustryOption>,
 }
 /// Only view data. The game supplies authoritative eligibility and a display-formatted quote.
 #[derive(Clone, Debug)]
@@ -169,10 +188,12 @@ pub struct FieldState {
     drawn_access: Option<ForestBookAccess>,
     drawn_settings: Option<ForestBookSettings>,
     drawn_journal: Option<Vec<String>>,
+    drawn_industry: Option<(Option<(u64,u64)>,Option<(ForestIndustryCommand,String,bool)>,bool)>,
     restore: Option<Action>,
     trail: Vec<(Page, Action)>,
     port: String,
     catalog_index: usize,
+    industry_index: usize,
     pub notice: String,
     hidden: bool,
 }
@@ -189,6 +210,9 @@ pub enum Action {
     Radio,
     Shelf,
     Notes,
+    Industry,
+    IndustryNext,
+    IndustryOrder,
     Browse,
     Order,
     Resume,
@@ -227,6 +251,10 @@ struct Hint;
 struct OptionLabel(Action);
 #[derive(Component)]
 struct JournalValue(usize);
+#[derive(Component,Clone,Copy)]
+enum IndustryValue {Summary,Detail,Availability}
+#[derive(Component,Clone,Copy)]
+struct IndustryButtonBinding {world:(u64,u64),command:ForestIndustryCommand}
 pub struct FieldbookPlugin;
 impl Plugin for FieldbookPlugin {
     fn build(&self, app: &mut App) {
@@ -238,7 +266,7 @@ impl Plugin for FieldbookPlugin {
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
-                (viewport, escape, rebuild, update_journal_values, validate, forest_gamepad_navigation, style, animate).chain(),
+                (viewport, escape, rebuild, update_journal_values, update_industry_values, validate, forest_gamepad_navigation, style, animate).chain(),
             )
             .add_systems(PostUpdate, apply_lunex.after(UiSystems::Compute))
             .add_observer(activated);
@@ -582,10 +610,12 @@ fn go_back(s: &mut FieldState) {
 fn activated(
     ev: On<Activate>,
     btn: Query<&Action, Without<InteractionDisabled>>,
+    industry_buttons:Query<&IndustryButtonBinding>,
     mut state: ResMut<FieldState>,
     data: Res<BookData>,
     access: Option<Res<ForestBookAccess>>,
     settings: Option<Res<ForestBookSettings>>,
+    industry:Option<Res<ForestBookIndustry>>,
     mut intents: MessageWriter<FieldIntent>,
     mut forest: MessageWriter<ForestBookIntent>,
 ) {
@@ -639,6 +669,24 @@ fn activated(
             state.quiet = !state.quiet;
             intents.write(FieldIntent::ReducedMotion(state.quiet));
         }
+        Action::Industry if access.is_some()=>{state.industry_index=0;visit(&mut state,Page::Industry,*a);},
+        Action::IndustryNext if state.page==Page::Industry=>{
+            if let Some(data)=industry.as_ref().filter(|v|!v.options.is_empty()) {
+                state.industry_index=(state.industry_index+1)%data.options.len();state.drawn=None;state.restore=Some(*a);state.notice.clear();
+            }
+        }
+        Action::IndustryOrder if state.page==Page::Industry=>{
+            if let (Some(data),Ok(binding))=(industry.as_ref(),industry_buttons.get(ev.entity)) {
+                // A still-visible button belongs to the exact world and row
+                // that created it; never reinterpret an old click after the
+                // native owner's offers have changed or reordered.
+                if data.world==Some(binding.world)&&data.options.get(state.industry_index)
+                    .is_some_and(|o|o.enabled&&o.command==binding.command) {
+                    let (world_epoch,world_profile)=binding.world;
+                    forest.write(ForestBookIntent::Industry{world_epoch,world_profile,command:binding.command});
+                }
+            }
+        }
         Action::Notes => visit(&mut state, Page::Journal, *a),
         Action::Shelf => visit(&mut state, Page::Shop, *a),
         Action::Resume => {
@@ -687,6 +735,14 @@ impl FieldState {
         self.trail.push((Page::Pause,Action::Shelf));
         self.page=Page::Shop;
     }
+    /// A native accepted/denied production action keeps normal back navigation.
+    pub fn present_industry(&mut self,notice:impl Into<String>) {
+        if self.hidden || self.page!=Page::Industry {
+            self.present(Page::Pause,"");self.trail.push((Page::Pause,Action::Notes));
+            self.trail.push((Page::Journal,Action::Industry));self.page=Page::Industry;
+        }
+        self.notice=notice.into();self.drawn=None;self.restore=Some(Action::IndustryOrder);
+    }
     /// Called only after the actual session owner accepts Start/Resume.
     /// The menu is despawned, not left over the gameplay camera.
     pub fn hide_for_gameplay(&mut self) {
@@ -712,6 +768,7 @@ fn rebuild(
     access: Option<Res<ForestBookAccess>>,
     settings: Option<Res<ForestBookSettings>>,
     journal: Option<Res<ForestBookJournal>>,
+    industry:Option<Res<ForestBookIndustry>>,
 ) {
     if s.hidden {
         if !old.is_empty() {
@@ -724,9 +781,12 @@ fn rebuild(
     let actual_access=access.as_ref().map(|a|**a);
     let actual_settings=settings.as_ref().map(|v|**v);
     let actual_journal=journal.as_deref().map(|j|j.rows.iter().take(7).map(|(label,_)|label.clone()).collect::<Vec<_>>());
+    let actual_industry=industry.as_deref().map(|j|(j.world,j.options.get(s.industry_index.min(j.options.len().saturating_sub(1)))
+        .map(|o|(o.command,o.title.clone(),o.enabled)),j.options.len()>1));
     let changed=s.drawn_access!=actual_access
         || (s.page==Page::Settings && s.drawn_settings!=actual_settings)
-        || (s.page==Page::Journal && s.drawn_journal!=actual_journal);
+        || (s.page==Page::Journal && s.drawn_journal!=actual_journal)
+        || (s.page==Page::Industry && s.drawn_industry!=actual_industry);
     if s.drawn == Some(s.page) && !(s.page == Page::Shop && data.is_changed()) && !changed {
         return;
     }
@@ -734,6 +794,7 @@ fn rebuild(
     s.drawn_access=actual_access;
     s.drawn_settings=actual_settings;
     s.drawn_journal=actual_journal;
+    s.drawn_industry=actual_industry;
     for e in &old {
         c.entity(e).despawn();
     }
@@ -804,6 +865,7 @@ fn rebuild(
             "Ausrüstung für den nächsten Schritt.",
             Action::Browse,
         ),
+        Page::Industry => ("09","Versorgung","Forschung und Aufbau.",Action::IndustryNext),
         Page::Camp => (
             "08",
             "Im Feld",
@@ -1150,13 +1212,14 @@ fn rebuild(
             if access.is_some() {
                 if let Some(data)=journal.as_ref().filter(|j|!j.rows.is_empty()) {
                     for (i,(label,value)) in data.rows.iter().take(7).enumerate() {
-                        let y=235.+i as f32*45.;
+                        let y=231.+i as f32*42.;
                         text(&mut c,p,&a,label,83.,y,172.,16.,true,RUST);
                         let e=text(&mut c,p,&a,value,257.,y,254.,19.,false,INK);
                         c.entity(e).insert(JournalValue(i));
                     }
                 }else{ text(&mut c,p,&a,"Noch keine bestätigten Spielstandsdaten.",83.,285.,421.,25.,false,INK); }
-                buttons.push((Action::Back,action(&mut c,p,&a,Action::Back,"Heft zuklappen","icon-back",558.,true,0)));
+                buttons.push((Action::Industry,action_sized(&mut c,p,&a,Action::Industry,"Versorgung & Forschung","icon-settings",533.,true,0,50.)));
+                buttons.push((Action::Back,action_sized(&mut c,p,&a,Action::Back,"Heft zuklappen","icon-back",587.,false,1,48.)));
             }else{
             image(&mut c, p, &a, "postcard-thaw", 76., 247., 438., 123.);
             text(
@@ -1198,6 +1261,27 @@ fn rebuild(
                 ),
             ));
             }
+        }
+        Page::Industry => {
+            if let Some(data)=industry.as_ref() {
+                let e=text(&mut c,p,&a,&data.summary,83.,242.,426.,19.,false,INK);c.entity(e).insert(IndustryValue::Summary);
+                if !data.options.is_empty() {
+                    s.industry_index=s.industry_index.min(data.options.len()-1);
+                    let option=&data.options[s.industry_index];
+                    text(&mut c,p,&a,&option.title,83.,323.,426.,27.,true,INK);
+                    let e=text(&mut c,p,&a,&option.detail,83.,364.,426.,19.,false,INK);c.entity(e).insert(IndustryValue::Detail);
+                    let e=text(&mut c,p,&a,&option.availability,83.,417.,426.,18.,false,SECONDARY);c.entity(e).insert(IndustryValue::Availability);
+                    let caption=match option.command {ForestIndustryCommand::ConfirmOffer{..}=>"Kauf bestätigen",
+                        ForestIndustryCommand::PurchaseRank{..}=>"Rang erforschen",_=>"Angebot prüfen"};
+                    let e=action_sized(&mut c,p,&a,Action::IndustryOrder,caption,"icon-settings",463.,true,0,55.);
+                                        if let Some(world)=data.world.filter(|_|option.enabled) {
+                        c.entity(e).insert(IndustryButtonBinding{world,command:option.command});buttons.push((Action::IndustryOrder,e));
+                    }else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
+                    let e=action_sized(&mut c,p,&a,Action::IndustryNext,"Weiterblättern","icon-solo",522.,false,1,55.);
+                    if data.options.len()>1 {buttons.push((Action::IndustryNext,e));}else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
+                }else{text(&mut c,p,&a,"Noch keine bestätigten Angebote.",83.,335.,426.,23.,false,INK);}
+            }else{text(&mut c,p,&a,"Keine bestätigte Versorgungs- oder Forschungsautorität.",83.,286.,426.,23.,false,INK);}
+            buttons.push((Action::Back,action_sized(&mut c,p,&a,Action::Back,"Zurück","icon-back",582.,false,2,55.)));
         }
         Page::Shop => {
             if let Some(item) = data.catalog.get(s.catalog_index) {
@@ -1321,6 +1405,17 @@ fn update_journal_values(journal:Option<Res<ForestBookJournal>>,mut values:Query
     if !journal.is_changed(){return;}
     for (row,mut text) in &mut values {
         if let Some((_,value))=journal.rows.get(row.0) {if text.0!=*value {text.0.clone_from(value);}}
+    }
+}
+/// Content-only updates preserve the actual button entities/focus until the
+/// owner changes the option ID/title/world or eligibility itself.
+fn update_industry_values(data:Option<Res<ForestBookIndustry>>,state:Res<FieldState>,mut values:Query<(&IndustryValue,&mut Text)>) {
+    let Some(data)=data else{return;};if !data.is_changed(){return;}
+    for (field,mut text) in &mut values {
+        let current=match field {IndustryValue::Summary=>Some(&data.summary),
+            IndustryValue::Detail=>data.options.get(state.industry_index).map(|o|&o.detail),
+            IndustryValue::Availability=>data.options.get(state.industry_index).map(|o|&o.availability)};
+        if let Some(value)=current {if text.0!=*value {text.0.clone_from(value);}}
     }
 }
 #[allow(clippy::type_complexity)]
