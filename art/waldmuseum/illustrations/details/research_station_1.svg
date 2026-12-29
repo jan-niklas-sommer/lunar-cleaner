@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" stroke="#173d42" stroke-linecap="round" stroke-linejoin="round" stroke-width="4">
+  <title>Kuckucksuhr</title>
+  <defs>
+    <linearGradient id="cuckoo-coat" x1="30%" y1="0" x2="53%" y2="100%">
+      <stop stop-color="#87b7c8"/><stop offset=".37" stop-color="#5a899c"/><stop offset=".83" stop-color="#2f5667"/><stop offset="1" stop-color="#254857"/>
+    </linearGradient>
+    <linearGradient id="cuckoo-waistcoat" x1="82%" y1="0" x2="21%" y2="100%">
+      <stop stop-color="#fffadf"/><stop offset=".58" stop-color="#f8dfa7"/><stop offset="1" stop-color="#d4864e"/>
+    </linearGradient>
+    <g id="cuckoo-toes">
+      <path d="M5 -26 L-4 -5 Q-17 -10 -15 5 M-4 -5 Q4 -8 6 6 M-4 -4 Q12 -13 18 2" stroke-width="9.5" fill="none"/>
+      <path d="M5 -26 L-4 -5 Q-17 -10 -15 5 M-4 -5 Q4 -8 6 6 M-4 -4 Q12 -13 18 2" stroke="#f5a735" stroke-width="4" fill="none"/>
+    </g>
+  </defs>
+  <g transform="translate(72 32) scale(.835)">
+    <!-- plate -->
+  </g>
+  <g id="fourth-button">
+    <circle cx="266.2" cy="273.6" r="6.8" fill="#ff8035" stroke-width="3"/>
+    <circle cx="265.4" cy="272.1" r="2.6" fill="#fffdb1" stroke="none"/>
+    <path d="M276 266 l5 -7 M278 275 l10 2 M273 283 l4 6" fill="none" stroke="#753f2b" stroke-width="5.6"/>
+    <path d="M276 266 l5 -7 M278 275 l10 2 M273 283 l4 6" fill="none" stroke="#ffc34c" stroke-width="2.2"/>
+  </g>
+  <g id="cuckoo">
+    <path d="M106 312 Q91 370 47 445 Q40 454 32 446 Q26 443 31 430 Q19 429 24 419 Q38 386 69 307Z" fill="#385a69" stroke-width="5"/>
+    <path d="M87 322 L32 432 M65 348 L79 356 M55 370 L69 379 M45 392 L58 400" stroke-width="3.3" fill="none"/>
+    <path d="M27 416 L35 419 M36 437 L44 441 M46 414 l3 2 M52 402 l3 1 M35 400 l3 1 M41 386 l3 1" stroke="#fff4c8" stroke-width="5"/>
+    <use href="#cuckoo-toes" transform="translate(143 365)"/>
+    <path d="M60 322 C70 293 70 274 89 255 Q98 248 97 231 C98 202 122 184 151 192 Q175 199 177 221 Q182 238 172 256 C181 290 174 320 147 335 Q106 353 60 322Z" fill="url(#cuckoo-coat)" stroke-width="5.5"/>
+    <path d="M111 216 C118 198 139 190 156 203 Q132 199 111 216Z" fill="#c1e0cf" stroke="none"/>
+    <path d="M169 256 Q157 279 119 269 L97 313 71 323 Q116 353 148 331 Q177 311 171 266 Z" fill="url(#cuckoo-waistcoat)" stroke="none"/>
+    <path d="M166 271 Q150 286 123 280 M170 283 Q149 300 117 290 M168 297 Q148 311 114 301 M160 311 Q147 321 111 312 M147 325 Q128 332 104 322" fill="none" stroke="#355363" stroke-width="4.3"/>
+    <path d="M145 245 Q141 254 119 251 M127 258 L133 259" fill="none" stroke="#bce2db" stroke-width="3"/>
+    <circle cx="151" cy="219" r="14" fill="#ffbd36" stroke-width="3.2"/>
+    <circle cx="151" cy="219" r="8" fill="#103038" stroke="none"/>
+    <circle cx="154" cy="216" r="3.3" fill="#fffbe4" stroke="none"/>
+    <path d="M168 230 Q181 214 204 222 L174 236 193 242 Q181 249 166 237Z" fill="#ffaf32" stroke-width="3.7"/>
+    <path d="M173 229 l12 -6" stroke="#ffe590" stroke-width="3"/>
+    <use href="#cuckoo-toes" transform="translate(110 355)"/>
+    <path d="M124 277 Q130 299 110 317 Q90 338 47 349 Q64 329 67 294 C70 262 98 250 114 260 Q122 264 124 277Z" fill="url(#cuckoo-coat)" stroke-width="4.4"/>
+    <path d="M120 293 Q115 298 111 294 Q108 304 100 300 Q99 310 91 305 Q87 313 77 310 Q95 326 112 309Z" fill="#233f54" stroke="none"/>
+    <path d="M119 301 Q104 319 82 323 M100 301 L72 328 M89 304 L74 318 M77 304 L71 315" stroke-width="2.6" fill="none"/>
+    <path d="M77 284 Q84 264 101 266 M80 293 l-1 3" fill="none" stroke="#92c1cb" stroke-width="4"/>
+    <path d="M102 283 l4 -4 M91 290 l4 -3 M93 302 l2 -2 M83 306 l1 -2 M104 293 l2 -2 M78 329 l5 -3" stroke="#f4e3b0" stroke-width="3.2"/>
+  </g>
+  <g id="birdcall" fill="none">
+    <path d="M211 223 q8 6 5 17 M218 215 q13 9 10 26" stroke-width="8.5"/>
+    <path d="M211 223 q8 6 5 17 M218 215 q13 9 10 26" stroke-width="4.1" stroke="#ffba38"/>
+    <path d="M49 162 Q25 123 58 89 M35 173 Q1 127 36 83" stroke-width="3.7" stroke="#9e5931"/>
+    <path d="M65 136 Q79 90 65 76 C70 101 110 85 102 121 Q93 104 76 108 L73 136 C65 157 39 150 45 138 Q50 127 65 136Z" fill="#f3a836" stroke-width="3.6"/>
+    <path d="M55 139 l5 -1" stroke="#fffed5" stroke-width="3.2"/>
+    <path d="M131 74 L137 58 144 73 158 80 143 86 136 101 130 87 116 80Z" fill="#ffce5c" stroke="#9e5931" stroke-width="3"/>
+  </g>
+</svg>

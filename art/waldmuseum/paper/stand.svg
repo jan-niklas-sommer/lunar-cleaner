@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="270" height="270" viewBox="0 0 270 270">
+<title>Drehbare Vitrine im Fundbuch</title>
+<defs>
+ <radialGradient id="glass" cx=".49" cy=".44" r=".59">
+  <stop stop-color="#5a8d83"/>
+  <stop offset=".77" stop-color="#346961"/>
+  <stop offset="1" stop-color="#143c44"/>
+ </radialGradient>
+ <radialGradient id="base">
+  <stop stop-color="#0a222a" stop-opacity=".47"/>
+  <stop offset="1" stop-color="#305b54" stop-opacity="0"/>
+ </radialGradient>
+</defs>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+ <path d="M253 133C253 198 201 248 135 248S16 199 17 133C19 68 70 15 135 16C200 16 253 69 253 133Z" fill="url(#glass)" stroke="#ba8b52" stroke-width="2.4" opacity=".97"/>
+ <circle cx="135" cy="133" r="110" stroke="#f5d894" opacity=".68" stroke-dasharray="1 6" stroke-width="1.5"/>
+ <path d="M54 62Q85 26 132 26M46 74L49 70M230 171Q219 194 201 212" stroke="#fffae1" stroke-width="2.5" opacity=".43"/>
+ <path d="M22 133H29M241 133H248M135 21V28M135 238V245" stroke="#f8dda3" stroke-width="2.1"/>
+ <ellipse cx="135" cy="207" rx="79" ry="15" fill="url(#base)"/>
+ <path d="M85 241Q135 267 185 241L181 250M185 241L175 240M85 241L89 250M85 241L95 240" stroke="#5b8574" stroke-width="2.4"/>
+ <path d="M30 50L34 64L44 68L34 72L30 85L26 72L16 68L26 64ZM238 183L241 193L250 197L241 200L238 211L235 200L226 197L235 193Z" stroke="#b67a46" fill="#ffda86" stroke-width="1.5"/>
+ <circle cx="50" cy="44" r="3" fill="#de9751"/>
+ <circle cx="248" cy="175" r="2" fill="#de9751"/>
+</g></svg>
