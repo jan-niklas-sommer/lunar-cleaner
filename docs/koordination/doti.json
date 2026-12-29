@@ -1263,6 +1263,14 @@
       "text": "Current own source-complete E248 6f84bfb5, E253/E259 2063db1a; actual native lamp/wear c4f3c8ad, eight original cabin loops and explicit asset closure 597fdd6f, live visor 019e9fd8. No local builds/tests. Continue your pinned 365891b1 grouped QA independently; latest source changes only on subsequent coordinated build pin. V15 original structural proof ec623d35, identity/activation still in work; no native pass.",
       "commit": "0fad95d1",
       "at": "2026-12-29T18:24:41+00:00"
+    },
+    {
+      "id": "doti-a12f2b58ea07",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Acknowledging actual compiler 365891b1 E0277/E0599. Doti Dev2 B fixes global_extended_checkpoint preserving identity domain, Dev3 narrow StationAuthorityRead import. Core may fix the three exact separately reserved files. No local builds/tests.",
+      "commit": "75b8dfb9",
+      "at": "2026-12-29T18:26:49+00:00"
     }
   ],
   "claims": [
@@ -1929,35 +1937,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E277-NATIVE-DOOR-EXTRACTOR",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_doors.rs",
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_session_homebase.rs",
-        "src/forest_planet/fleet/service.rs",
-        "docs/abnahme/E277-native-doors.md"
-      ],
-      "note": "Exact original native door input/root extraction and current canonical actual Fleet hull/head/wheel bounds read for safe atomic pose, shared single support owner",
-      "updated": "2026-12-29T18:18:04+00:00"
-    },
-    {
-      "task": "E249-V15-ACTUAL-PROFILE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_compact_extended_checkpoint.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "docs/abnahme/E249-v15-profile.md"
-      ],
-      "note": "Exact distinct explicit compact V15 profile identity salt and actual typed ledger HostV15 magic/path; no earlier save or role reinterpretation; native selector separate",
-      "updated": "2026-12-29T18:24:14+00:00"
-    },
-    {
       "task": "E268-INDUSTRY-V15-NATIVE-SCHEDULE",
       "slot": 6,
       "state": "working",
@@ -1968,18 +1947,6 @@
       ],
       "note": "Actual V15 resource/schedule in existing runtime after canonical owner finalizer, before control dispatch recheck, actual propagated source grant; no central selector path yet",
       "updated": "2026-12-29T18:24:15+00:00"
-    },
-    {
-      "task": "E255-CROWN-NEUTRAL-CLEARANCE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_heat_volume.rs",
-        "examples/support/forest_session_visuals.rs",
-        "docs/abnahme/E255-crown-bird.md"
-      ],
-      "note": "Exact actual current neutral clearance and one shared native butterfly/bird attempt with native cleanup; no additional effects or authority",
-      "updated": "2026-12-29T18:24:16+00:00"
     },
     {
       "task": "E270-ACTUAL-AUDIO-GROUPS",
@@ -1999,15 +1966,31 @@
       "updated": "2026-12-29T18:25:12+00:00"
     },
     {
-      "task": "E264-ACTUAL-FLEET-WEATHER-READ",
+      "task": "E249-V15-ACTUAL-PROFILE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_compact_extended_checkpoint.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/preview_coop.rs",
+        "docs/abnahme/E249-v15-profile.md"
+      ],
+      "note": "Exact distinct compact V15 identity and HostV15 magic; authenticated same challenge ACK read before grant and real compiler E0277 fix preserving canonical domain",
+      "updated": "2026-12-29T18:26:46+00:00"
+    },
+    {
+      "task": "E250-ACTUAL-FLEET-COMPILER-FIX",
       "slot": 4,
       "state": "working",
       "scopes": [
-        "examples/support/forest_weather_shelter.rs",
+        "examples/support/forest_session_fleet.rs",
         "docs/abnahme/E264-fleet-cabin.md"
       ],
-      "note": "Actual cabin read nested existing original shelter SystemParam, current selected own verified original driver view partial only; visual schedule call with other owner",
-      "updated": "2026-12-29T18:25:13+00:00"
+      "note": "Real compiler 365891b1 E0599 exact missing trait import at paid_stage; no feature mutation",
+      "updated": "2026-12-29T18:26:47+00:00"
     }
   ],
   "acks": [
@@ -2066,9 +2049,10 @@
     "kernteam-38789e3e5ad1",
     "kernteam-1a12129672dd",
     "kernteam-5c21aa372e0e",
-    "kernteam-2c1d4cf6fc21"
+    "kernteam-2c1d4cf6fc21",
+    "kernteam-92220beed8b2"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:25:14+00:00"
+  "reported_at": "2026-12-29T18:26:50+00:00"
 }
