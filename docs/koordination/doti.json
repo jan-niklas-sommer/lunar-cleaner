@@ -1850,18 +1850,6 @@
       "updated": "2026-12-29T15:38:03+00:00"
     },
     {
-      "task": "E249-COMPACT-EXTENDED-OWNER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "docs/abnahme/E248-compact-frost.md"
-      ],
-      "note": "67f82668 actual compact Extended bridge/owner and atomic save source, native selector not enabled",
-      "updated": "2026-12-29T16:33:21+00:00"
-    },
-    {
       "task": "E268-FLEET-COLD-PLACEMENT",
       "slot": null,
       "state": "ready",
@@ -1908,23 +1896,6 @@
       ],
       "note": "3609674f actual compact selected station original prepare/restore; central flag Dev4",
       "updated": "2026-12-29T16:38:08+00:00"
-    },
-    {
-      "task": "E268-NATIVE-STATION-PURCHASE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_industry_runtime.rs",
-        "examples/support/forest_session_station_runtime.rs",
-        "examples/support/forest_session_station.rs",
-        "src/studio/cozy_menu/mod.rs",
-        "docs/abnahme/E268-station-purchase-native.md",
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "docs/abnahme/E280-V11-native.md"
-      ],
-      "note": "75d78ee6 actual purchase, compact selected slot and V11 native optional connection. QA E250 outstanding",
-      "updated": "2026-12-29T16:41:06+00:00"
     },
     {
       "task": "E249-COMPACT-NETWORK-V12-WIRE",
@@ -1976,6 +1947,22 @@
       ],
       "note": "Explicit opt-in exact immutable selected station candidate package and isolated user slot, no build execution/LATEST/default release or sharing",
       "updated": "2026-12-29T16:41:39+00:00"
+    },
+    {
+      "task": "E247-HD-SANDBOX-NATIVE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_homebase.rs",
+        "examples/support/forest_session_owner_trees.rs",
+        "docs/abnahme/E247-HD-sandbox-native.md"
+      ],
+      "note": "Explicit fresh-only isolated same verified HD bank native sandbox and real zero-cost purchase; no career slot/default change, real starting currency retained",
+      "updated": "2026-12-29T16:44:08+00:00"
     }
   ],
   "acks": [
@@ -2037,5 +2024,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:41:40+00:00"
+  "reported_at": "2026-12-29T16:44:11+00:00"
 }
