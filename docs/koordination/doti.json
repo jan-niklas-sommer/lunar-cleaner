@@ -1911,17 +1911,6 @@
       "updated": "2026-12-29T16:38:10+00:00"
     },
     {
-      "task": "E252-VOLUMETRIC-HOOK",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs",
-        "docs/abnahme/E252-volumetric.md"
-      ],
-      "note": "Once install independently opt-in existing atmospheric owner after E176 registration, no other visual paths",
-      "updated": "2026-12-29T16:41:10+00:00"
-    },
-    {
       "task": "E255-NATIVE-TRACK-HELPER",
       "slot": 5,
       "state": "working",
@@ -1963,6 +1952,21 @@
       ],
       "note": "Explicit fresh-only isolated same verified HD bank native sandbox and real zero-cost purchase; no career slot/default change, real starting currency retained",
       "updated": "2026-12-29T16:44:08+00:00"
+    },
+    {
+      "task": "E253-HEAT-SHIMMER",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_heat_lighting.rs",
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_heat_shimmer.rs",
+        "examples/support/forest_heat_volume.rs",
+        "assets/forest_preview/global_heat_shimmer.wesl",
+        "docs/abnahme/E253-heat-shimmer.md"
+      ],
+      "note": "Fix actual contradictory Bevy schedule edge, optional High one small actual current source/positive proof heat shimmer using existing opaque copy only",
+      "updated": "2026-12-29T16:44:41+00:00"
     }
   ],
   "acks": [
@@ -2024,5 +2028,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:44:11+00:00"
+  "reported_at": "2026-12-29T16:44:42+00:00"
 }
