@@ -1930,6 +1930,19 @@
       ],
       "note": "Peer requested exact local swim visual suppression and clear guest pending/tail without replay, preserve actual already committed lifecycle/other actors; no audio/peer swim source edits",
       "updated": "2026-12-29T16:16:41+00:00"
+    },
+    {
+      "task": "E263-HOST-BREATH-V11-WIRE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_remote_breath_wire.rs",
+        "src/forest_planet/transport.rs",
+        "src/forest_planet/preview_coop.rs",
+        "docs/abnahme/E263-remote-host-breath.md"
+      ],
+      "note": "Explicit compatible optional V11 actual Host accepted Hauch read observation, same real canonical source/applied proof; no activation/new physics, legacy V1–10 unchanged",
+      "updated": "2026-12-29T16:16:59+00:00"
     }
   ],
   "acks": [
@@ -1991,5 +2004,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:16:41+00:00"
+  "reported_at": "2026-12-29T16:16:59+00:00"
 }
