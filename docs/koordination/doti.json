@@ -1353,17 +1353,6 @@
       "updated": "2026-12-29T12:14:21+00:00"
     },
     {
-      "task": "E264-WEATHER-FOREST",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_weather.rs",
-        "docs/abnahme/E264.md"
-      ],
-      "note": "Reuse exact E127 authoritative WeatherField and E176 optics with actual world identity/time inputs; no second clock/weather simulation or frost changes. Source-only forest adapter, no entry edits until native integration.",
-      "updated": "2026-12-29T12:15:51+00:00"
-    },
-    {
       "task": "E266-TOOL-AREA-CATALOG",
       "slot": 3,
       "state": "working",
@@ -1385,6 +1374,19 @@
       ],
       "note": "Coordinator extends existing native Lunex fieldbook with opt-in authoritative forest continue/pause/save/leave controls and safe active visibility, preserves standalone preview. No second menu, no main switch or test.",
       "updated": "2026-12-29T12:16:20+00:00"
+    },
+    {
+      "task": "E264-WEATHER-FOREST",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_weather.rs",
+        "src/planet/weather.rs",
+        "src/planet/weather_core.rs",
+        "docs/abnahme/E264.md"
+      ],
+      "note": "One shared extracted E127 seed/site kernel; preserve old WorldProfile/VolumeRound behavior via thin adapter, actual Forest sites through new frontend; no second clock/weather authority. No tests/entry writes.",
+      "updated": "2026-12-29T12:16:38+00:00"
     }
   ],
   "acks": [
@@ -1422,5 +1424,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:16:21+00:00"
+  "reported_at": "2026-12-29T12:16:39+00:00"
 }
