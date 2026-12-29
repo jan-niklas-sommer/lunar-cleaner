@@ -767,6 +767,14 @@
       "text": "E255 Dev3 may edit inherited global_frost_scene.rs to exclude only exact approved authored smoke cosmetic subtrees from blocker/frost ownership, no geometry change or blanket Ignore; native entry sole Dev4.",
       "commit": null,
       "at": "2026-12-29T12:40:22+00:00"
+    },
+    {
+      "id": "doti-9b3e7593c73b",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E249 inherited Dev1 now actual extended bridge authority constructors and external receipt/typed wallet route; Dev2 native extended owner, Dev4 central entry (released E270). Prior ready scopes untouched, no concurrent edits.",
+      "commit": null,
+      "at": "2026-12-29T12:46:42+00:00"
     }
   ],
   "claims": [
@@ -1379,43 +1387,6 @@
       "updated": "2026-12-29T11:56:46+00:00"
     },
     {
-      "task": "E249-EXTENDED-LEDGER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_industry_state.rs",
-        "src/forest_planet/global_research.rs",
-        "docs/abnahme/E249-extended-ledger.md"
-      ],
-      "note": "Frozen V3 ledger, codec and atomic writer pending final static QA; native registration remains.",
-      "updated": "2026-12-29T12:45:49+00:00"
-    },
-    {
-      "task": "E249-AUTHORITY-TIME",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_world_time.rs",
-        "docs/abnahme/E249-authority-time.md"
-      ],
-      "note": "Inherited ready GlobalSessionBridge/Controls/Coop/transport sole dev1; attach one confirmed WorldTime at real authority frame, extended checkpoint owner Dev2. No second clock or old save inference, no tests.",
-      "updated": "2026-12-29T12:33:53+00:00"
-    },
-    {
-      "task": "E270-NATIVE-AUDIO-HOOK",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_audio.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_interface.rs",
-        "docs/abnahme/E270-native.md"
-      ],
-      "note": "Source frozen pending final static QA. Native audio proof deferred.",
-      "updated": "2026-12-29T12:45:51+00:00"
-    },
-    {
       "task": "E255-COSMETIC-NATIVE-WITNESS",
       "slot": 4,
       "state": "working",
@@ -1448,6 +1419,16 @@
       ],
       "note": "Actual native visual registration helper, use one E252 rig/scene, existing E253/E255/E264 adapters, confirmed owner time/witnesses; do not edit frozen central entry until coordinator clears commit. No tests.",
       "updated": "2026-12-29T12:45:52+00:00"
+    },
+    {
+      "task": "E249-EXTENDED-AUTHORITY-ROUTE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E249-extended-authority.md"
+      ],
+      "note": "Inherited sole global_session_bridge/controls/coop/preview_coop + preview_economy owner, validated actual extended constructors/typed external receipt+wallet callbacks, no arbitrary hash or old save migration; dev2 native ExtendedOwner, dev4 sole entry. No builds.",
+      "updated": "2026-12-29T12:46:41+00:00"
     }
   ],
   "acks": [
@@ -1485,5 +1466,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:45:53+00:00"
+  "reported_at": "2026-12-29T12:46:42+00:00"
 }
