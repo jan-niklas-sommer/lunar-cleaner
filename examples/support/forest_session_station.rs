@@ -8,7 +8,7 @@ use crate::global_extended_checkpoint::station::{self as global_station,ClearSta
     StationQuoteStatus,StationReference,StationSiteWitness,StationStage,VerifiedStationGeometry,PreparedStationPublication};
 use bevy::{asset::AssetId,math::Affine3A,mesh::{PrimitiveTopology,VertexAttributeValues},
     world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
-use global_extended_owner::ExtendedSessionOwner;
+use global_extended_owner::{ExtendedSessionOwner,StationActivationGuard};
 use global_research::ResearchTrack;
 use preview_world_support::{BuildingFrame,NormalHomebasePlan,NormalStationWing,PreparedNormalStationSupport};
 use replica::WorldIdentity;
@@ -138,6 +138,19 @@ pub(super) struct NativeStationInspection {
 }
 #[derive(Clone,Copy,Debug)]
 pub(super) struct NativeStationQuote {pub quote:StationQuoteRead,pub checked_tiles:Option<(u64,u64)>}
+/// Opaque actual prepared paid-root/readiness half of the future combined
+/// station activation proof. Not a Fleet/tree-collision proof by itself;
+/// must remain bound to the exact quarantined owner and unchanged guard.
+pub(super) struct NativeStationPaidReady{world:WorldIdentity,lifetime:Arc<()>,source:u64,confirmed_frame:u64,stage:StationStage,terms:Vec<u8>}
+impl NativeStationPaidReady{
+    pub(super) fn matches(&self,guard:&StationActivationGuard,actual:&ExtendedSessionOwner,bridge:&GlobalSessionBridge)->bool{
+        let Ok(read)=actual.station_read(bridge)else{return false;};
+        actual.station_activation_pending()&&bridge.station_solo_pending()&&guard.world()==self.world&&guard.source()==self.source&&guard.confirmed_frame()==self.confirmed_frame
+            &&guard.stage()==self.stage&&guard.station_terms()==self.terms.as_slice()&&read.world()==self.world
+            &&Arc::ptr_eq(read.authority_lifetime(),&self.lifetime)&&read.source_sequence()==self.source&&read.paid_stage()==self.stage
+            &&read.selected_station_terms()==Some(self.terms.as_slice())&&bridge.confirmed_world_time().is_some_and(|t|t.confirmed_frame==self.confirmed_frame)
+    }
+}
 impl NativeStationInspection {
     pub(super) fn prepare(asset_root:&Path,server:&AssetServer,selection:FrozenStationSelection,actual:&dyn StationAuthorityRead)->Result<Self,String>{
         let world=actual.world();
@@ -216,6 +229,83 @@ impl NativeStationInspection {
             entry.visible_confirmed|=visible;return Ok(visible);
         }
         Ok(true)
+    }
+    /// Restore-only stage publication in the ONE actually quarantined
+    /// canonical Solo pair. The existing typed ledger already paid each
+    /// stage; this function never quotes, buys, spends, allocates a receipt
+    /// or advances the bridge clock. Stage only owned originals, using the
+    /// same hidden original instance verifier and exact candidate Frost.
+    /// Real normal base support must already be current. No regular input,
+    /// heat, ticking, save, vehicle or release while this is pending.
+    pub(super) fn publish_restored_paid(&mut self,world:&mut World,view:&mut WorldView,play:&NativeSessionPlay,
+        actual:&ExtendedSessionOwner,frame:LocalFrame)->Result<bool,String>{
+        let bridge=&play.bridge;let authority=actual.station_read(bridge)?;
+        if !actual.station_activation_pending()||!bridge.station_solo_pending()||play.fatal_visual||bridge.station_solo_world()!=Some(self.world)
+            ||bridge.extended_active_frame().is_some()||authority.confirmed_frame()!=0
+            ||authority.world()!=self.world||!Arc::ptr_eq(authority.authority_lifetime(),&self.authority_lifetime)
+            ||authority.selected_station_terms()!=Some(self.selection.frozen_bytes()){
+            return Err("foreign or already-live station cold publication".into());
+        }
+        let Some(plan)=native_homebase::ready_plan_with_owner(world,bridge,actual).cloned()else{return Ok(false);};
+        let actual_selection=actual.station_selection().ok_or("actual restored station selection missing")?;
+        let frost=bridge.surface().ok_or("actual restored station FrostSurface missing")?;
+        let stage=authority.paid_stage();let paid=stage.paid_wings();
+        if !actual_selection.matches_plan(&plan)||!plan.matches(&view.terrain,&view.layout){return Err("actual restored station plan differs".into());}
+        if self.models.iter().any(|e|e.target>stage&&e.published){return Err("unpaid original station root illegally published".into());}
+        if paid.is_empty(){
+            // Base selected but neither paid wing may gain support by
+            // restore. The same exact selected/candidate profile still
+            // needs to pass the source proof (no unbought Frost requirement).
+            if !self.confirms_detached_stage(world,view,&plan,stage,actual_selection,frost){return Err("actual restored base station profile differs".into());}
+            return self.resync_paid_support(world,view,&plan,&authority,frame);
+        }
+        let already=paid.iter().filter(|&&t|self.models[Self::index(t).expect("paid stage")].published).count();
+        if already==paid.len(){return self.resync_paid_support(world,view,&plan,&authority,frame);}
+        if already!=0{return Err("partial previously published restored station stage".into());}
+        // Preflight both required actual hidden original instances before
+        // any support or root is published. Source loading and ordinary
+        // propagation remain loading; a lost verified original fails.
+        for &target in paid{
+            if self.terrain_fit[Self::index(target).expect("paid stage")]!=Some(true){return Err("actual restored original terrain fit not verified".into());}
+            if !self.stage_hidden_original(world,play,actual,target)?{return Ok(false);}
+        }
+        // Exactly the same actual candidate mask as the cold owner, not a
+        // live purchase scan prefix or frame invented solely to restore it.
+        if !self.confirms_detached_stage(world,view,&plan,stage,actual_selection,frost){
+            return Err("actual restored paid station original geometry/terrain/frost differs".into());
+        }
+        // Current base plus actual already-paid wing sources are proven;
+        // install physical contacts in true prerequisite order while the
+        // one native pair is still quarantined. No root visible until all
+        // supports are ready. If anything unexpectedly differs, fail
+        // closed and clear only the matching selected base/support set.
+        let installed=(||->Result<(),String>{
+            for &target in paid{self.prepare_actual_support(world,view,&plan,target,frame)?.publish();}Ok(())
+        })();
+        if let Err(e)=installed{view.support.clear_normal_homebase(&plan)?;return Err(e);}
+        for &target in paid{
+            // Root/geometry checked above under this exclusive World and
+            // no intervening actual gameplay or world mutation.
+            let entry=&mut self.models[Self::index(target).expect("paid stage")];
+            let root=entry.root.expect("actual prevalidated restored root");
+            world.entity_mut(root).insert(Visibility::Inherited);entry.published=true;entry.visible_confirmed=false;
+        }
+        // First reveal must wait until actual inherited visibility and all
+        // propagated GlobalTransforms agree. Native must stay quarantined.
+        self.resync_paid_support(world,view,&plan,&authority,frame)
+    }
+    /// Exact current station side of final native activation only after
+    /// actual already-paid roots, physical support and current propagated
+    /// neutral mesh state. The central release also needs actual matching
+    /// original Fleet handles and HD stationary collision clearance.
+    pub(super) fn paid_scene_activation_read(&self,guard:&StationActivationGuard,world:&World,view:&WorldView,play:&NativeSessionPlay,
+        actual:&ExtendedSessionOwner)->Option<NativeStationPaidReady>{
+        let bridge=&play.bridge;let read=actual.station_read(bridge).ok()?;let selection=actual.station_selection()?;
+        let candidate=bridge.surface()?;let clock=bridge.confirmed_world_time()?;
+        if !actual.station_activation_pending()||!self.confirms_live_paid_stage(read.paid_stage(),selection,candidate,world,view,play,actual){return None;}
+        let result=NativeStationPaidReady{world:read.world(),lifetime:read.authority_lifetime().clone(),source:read.source_sequence(),
+            confirmed_frame:clock.confirmed_frame,stage:read.paid_stage(),terms:selection.frozen_bytes().to_vec()};
+        result.matches(guard,actual,bridge).then_some(result)
     }
     /// Actual selected original support guard after the current physical
     /// site witness has been checked and the hidden scene fully remeasured.

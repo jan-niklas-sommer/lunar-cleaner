@@ -5,10 +5,11 @@
 //! must be bound before any live paid operation is enabled.
 use crate::{preview_world_support::{BuildingFrame,NormalHomebasePlan,NormalWorkshopSide,NormalHangarSide,
     NormalStationWing,StationContactSolid,StationPhysicalGeometry,PreparedNormalStationSupport},
+    global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank,
     layout::ForestLayout,terrain::ForestTerrain,replica::WorldIdentity,thaw::{FrostFace,FrostSurface,FrostTileKey,FINE_FACE_RESOLUTION}};
 use bevy::math::DVec3;
 use serde::{Deserialize,Serialize};
-use std::{collections::{BTreeMap,BTreeSet},sync::Arc};
+use std::{collections::{BTreeMap,BTreeSet},path::Path,sync::Arc};
 const REFERENCE:&str=include_str!("../../docs/abnahme/E129-E130-station-authoring.toml");
 const TOL:f64=0.02;
 const MAX_COLLIDER_TRIANGLES:usize=50_000;
@@ -169,12 +170,17 @@ impl StationReference {
     pub(crate) fn ground_bounds(&self)->StationBounds{self.frost_bounds}
 }
 #[derive(Clone,Debug)]
-pub(crate) struct FrozenStationSelection {plan:Vec<u8>,profile:String,research_identity:Vec<u8>,prices:[f64;2],refs:[Arc<StationReference>;2],identity:Vec<u8>,proof_owner:Arc<()>}
+pub(crate) struct FrozenStationSelection {plan:Vec<u8>,profile:String,research_identity:Vec<u8>,prices:[f64;2],refs:[Arc<StationReference>;2],
+    fleet_model_tag:u64,fleet_model_terms:Vec<u8>,identity:Vec<u8>,proof_owner:Arc<()>}
 impl FrozenStationSelection {
     /// `campaign_toml` must be the same actual selected frozen campaign
     /// profile as the live paid Engineering research owner, not a local UI
     /// price suggestion. Only two historical actual station prices are used.
-    pub(crate) fn for_plan(plan:&NormalHomebasePlan,campaign_toml:&str)->Result<Self,String>{
+    /// Real Engineering/Fleet in this selected Solo profile additionally
+    /// requires the actual verified 15 original GLB inventory and hull
+    /// recipe, not just the frozen vehicle balance table or a numeric tag.
+    pub(crate) fn for_plan(plan:&NormalHomebasePlan,campaign_toml:&str,asset_root:&Path,bank:&VerifiedHdFleetModelBank)->Result<Self,String>{
+        let (fleet_model_tag,fleet_model_terms)=verified_fleet_terms(asset_root,bank)?;
         let c:CampaignWire=toml::from_str(campaign_toml).map_err(|e|e.to_string())?;
         let actual_research=crate::global_research::FrozenResearchProfile::from_toml(campaign_toml)?;
         let research_identity=actual_research.frozen_identity_bytes()?;
@@ -191,11 +197,15 @@ impl FrozenStationSelection {
         }
         let refs:[Arc<StationReference>;2]=refs.try_into().map_err(|_|"station reference count changed")?;
         let plan=plan.frozen_selection_bytes();
-        let identity=postcard::to_stdvec(&("forest-original-paid-station-v1",plan.as_slice(),profile.as_str(),research_identity.as_slice(),prices.map(f64::to_bits),
+        // This V5 profile has not been live-selectable before. Explicit new
+        // immutable domain: no old unpinned station save is reinterpreted,
+        // and existing absent-station V3/V4 identities/bytes are unchanged.
+        let identity=postcard::to_stdvec(&("forest-original-paid-station-hd-fleet-v2",plan.as_slice(),profile.as_str(),research_identity.as_slice(),prices.map(f64::to_bits),
+            fleet_model_tag,fleet_model_terms.as_slice(),
             [(pins[0].path,pins[0].bytes,pins[0].fnv64,pins[0].git_blob,refs[0].identity.as_slice()),
              (pins[1].path,pins[1].bytes,pins[1].fnv64,pins[1].git_blob,refs[1].identity.as_slice())])).map_err(|e|e.to_string())?;
         if identity.len()>128*1024{return Err("frozen station terms bound exceeded".into());}
-        Ok(Self{plan,profile,research_identity,prices,refs,identity,proof_owner:Arc::new(())})
+        Ok(Self{plan,profile,research_identity,prices,refs,fleet_model_tag,fleet_model_terms,identity,proof_owner:Arc::new(())})
     }
     pub(crate) fn matches_plan(&self,plan:&NormalHomebasePlan)->bool{self.plan==plan.frozen_selection_bytes()}
     pub(crate) fn matches_plan_bytes(&self,actual:&[u8])->bool{self.plan.as_slice()==actual}
@@ -205,8 +215,25 @@ impl FrozenStationSelection {
         Ok(research.frozen_identity_bytes()?==self.research_identity)
     }
     pub(crate) fn frozen_bytes(&self)->&[u8]{&self.identity}
+    pub(crate) fn fleet_model_tag(&self)->u64{self.fleet_model_tag}
+    pub(crate) fn fleet_model_terms(&self)->&[u8]{&self.fleet_model_terms}
+    pub(crate) fn matches_verified_fleet_bank(&self,asset_root:&Path,bank:&VerifiedHdFleetModelBank)->bool{
+        verified_fleet_terms(asset_root,bank).is_ok_and(|(tag,terms)|tag==self.fleet_model_tag&&terms==self.fleet_model_terms)
+    }
     pub(crate) fn price(&self,target:StationStage)->Option<f64>{match target{StationStage::Base=>None,StationStage::Workshop=>Some(self.prices[0]),StationStage::Hangar=>Some(self.prices[1])}}
     pub(crate) fn reference(&self,target:StationStage)->Option<&StationReference>{match target{StationStage::Base=>None,StationStage::Workshop=>Some(&self.refs[0]),StationStage::Hangar=>Some(&self.refs[1])}}
+}
+/// Actual successful bank verification with every current original file
+/// stamp still unchanged. No caller-supplied path list or fabricated digest.
+fn verified_fleet_terms(asset_root:&Path,bank:&VerifiedHdFleetModelBank)->Result<(u64,Vec<u8>),String>{
+    if !bank.matches_root(asset_root){return Err("actual selected HD Fleet asset root differs".into());}
+    let tag=bank.profile_tag().filter(|v|*v!=0).ok_or("actual HD Fleet bank not verified")?;
+    let terms=bank.frozen_bytes().filter(|b|!b.is_empty()&&b.len()<=16*1024).ok_or("actual HD Fleet frozen model terms missing")?;
+    for tier in 0..5{for lod in 0..3u8{
+        let path=VerifiedHdFleetModelBank::model_path(tier,lod).ok_or("actual HD Fleet original pin missing")?;
+        if !bank.unchanged_file(Path::new(path)){return Err("actual HD Fleet original file changed before station profile selection".into());}
+    }}
+    Ok((tag,terms.to_vec()))
 }
 /// Raw actual imported source measurements only; no native bool "collider
 /// ready" trusted. Collider triangles come from real Bevy mesh+indices.
