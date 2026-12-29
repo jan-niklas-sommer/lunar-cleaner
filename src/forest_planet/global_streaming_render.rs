@@ -89,6 +89,7 @@ pub struct GlobalStreamStats {
     pub largest_activation_group_this_tick: usize,
     pub unloaded_this_tick: usize,
     pub deferred_edge_groups_this_tick: usize,
+    pub deferred_snow_groups_this_tick: usize,
     pub active_chunks: usize,
     pub staged_chunks: usize,
     pub desired_chunks: usize,
@@ -118,6 +119,7 @@ impl GlobalStreamStats {
         self.largest_activation_group_this_tick = 0;
         self.unloaded_this_tick = 0;
         self.deferred_edge_groups_this_tick = 0;
+        self.deferred_snow_groups_this_tick = 0;
         self.last_error = None;
     }
     fn error(&mut self, error: impl Into<String>) {
@@ -168,6 +170,25 @@ impl ChunkParts {
     }
 }
 
+/// Native caller certifies exactly one hidden Earth request against its
+/// matching current Frost shell. None here means an actual successful empty
+/// shell build, not a missing or deferred job. The renderer rechecks native
+/// ECS ownership/mesh existence before publishing the group.
+#[derive(Clone,Debug)]
+pub(crate) struct SnowPairPermit {
+    pub request:ChunkMeshRequest,
+    pub earth:Entity,
+    pub shell:Option<(Entity,Handle<Mesh>)>,
+    pub built_tick:u64,
+}
+#[derive(Default)]
+struct SnowPairing {
+    source_current:bool,
+    reset_requested:bool,
+    prepared_tick:Option<u64>,
+    permits:BTreeMap<ChunkId,SnowPairPermit>,
+}
+
 #[derive(Resource)]
 pub struct GlobalStreamRender {
     terrain: Arc<ForestTerrain>,
@@ -186,6 +207,8 @@ pub struct GlobalStreamRender {
     finished: BTreeMap<ChunkId, GlobalChunkMeshResult>,
     inflight: BTreeMap<ChunkId, ChunkMeshRequest>,
     initialized: bool,
+    snow_pairing: Option<SnowPairing>,
+    publish_order:Vec<ChunkId>,
     stats: GlobalStreamStats,
 }
 impl GlobalStreamRender {
@@ -212,6 +235,8 @@ impl GlobalStreamRender {
             finished: BTreeMap::new(),
             inflight: BTreeMap::new(),
             initialized: false,
+            snow_pairing:None,
+            publish_order:Vec::new(),
             stats: GlobalStreamStats::default(),
         })
     }
@@ -235,6 +260,47 @@ impl GlobalStreamRender {
     }
     pub fn staged_count(&self) -> usize {
         self.staged.len()
+    }
+    /// Optional real Frost owner on the existing native globe. All other
+    /// standalone/embedded renderers retain their original immediate path.
+    pub(crate) fn enable_snow_pairing(&mut self){
+        if self.snow_pairing.is_none(){self.snow_pairing=Some(SnowPairing{reset_requested:true,..default()});}
+    }
+    pub(crate) fn snow_pairing_enabled(&self)->bool{self.snow_pairing.is_some()}
+    pub(crate) fn request_snow_pair_reset(&mut self){
+        if let Some(pair)=self.snow_pairing.as_mut(){pair.reset_requested=true;pair.permits.clear();pair.source_current=false;}
+    }
+    pub fn staged_request(&self,id:ChunkId)->Option<ChunkMeshRequest>{self.staged.get(&id).map(|p|p.request)}
+    pub fn staged_entities(&self,id:ChunkId)->Option<(Entity,Option<Entity>)>{self.staged.get(&id).map(|p|(p.earth.entity,p.water.as_ref().map(|w|w.entity)))}
+    /// Both actually retained visuals, not every desired tile; union is
+    /// bounded by the same logical residency cap. A receipt can invalidate
+    /// a hidden next-LOD shell just as it invalidates a visible old one.
+    pub(crate) fn snow_candidate_chunks(&self)->Vec<ChunkId>{
+        self.state.residents().map(|r|r.id()).filter(|id|self.active.contains_key(id)||self.snow_pairing_enabled()&&self.staged.contains_key(id)).collect()
+    }
+    /// Reuse terrain's existing near/edge/missing priority, no second LOD.
+    pub(crate) fn staged_snow_jobs(&self)->Vec<(ChunkId,Entity,ChunkMeshRequest)>{
+        self.priority_ids().into_iter().filter_map(|id|self.staged.get(&id).map(|p|(id,p.earth.entity,p.request))).collect()
+    }
+    /// Per-tick exact native Frost read. A missing resource or stale frame
+    /// fails closed rather than permitting any bare Earth publication.
+    pub(crate) fn submit_snow_permits(&mut self,tick:u64,source_current:bool,permits:Vec<SnowPairPermit>)->Result<(),&'static str>{
+        let pair=self.snow_pairing.as_mut().ok_or("snow pairing not selected")?;
+        pair.permits.clear();pair.source_current=false;
+        if pair.prepared_tick!=Some(tick)||tick!=self.stats.ticks||permits.len()>self.state.settings().max_resident_chunks{return Err("foreign or oversized snow preparation");}
+        if !source_current{
+            if !permits.is_empty(){return Err("no Frost owner may not grant pairing permits");}
+            return Ok(());
+        }
+        for p in permits{
+            let id=p.request.spec.id;
+            if !self.staged.get(&id).is_some_and(|s|s.request==p.request&&s.earth.entity==p.earth)
+                ||p.built_tick>tick||pair.permits.insert(id,p).is_some(){
+                pair.permits.clear();return Err("foreign or duplicate staged snow permit");
+            }
+        }
+        pair.source_current=true;
+        Ok(())
     }
     /// Native player may gate entry into a newly streamed region on this
     /// status. An instantaneous teleport cannot guarantee immediate GPU/CPU
@@ -428,7 +494,15 @@ impl GlobalStreamRender {
     }
 
     fn tick(&mut self, world: &mut World) -> Result<(), &'static str> {
-        self.stats.begin_tick();
+        self.prepare(world)?;
+        self.publish(world);
+        Ok(())
+    }
+    fn prepare(&mut self, world:&mut World)->Result<(),&'static str>{
+        self.stats.begin_tick();self.publish_order.clear();
+        let reset=if let Some(pair)=self.snow_pairing.as_mut(){
+            pair.permits.clear();pair.source_current=false;pair.prepared_tick=None;std::mem::take(&mut pair.reset_requested)
+        }else{false};
         if !world.contains_resource::<Assets<Mesh>>() {
             return Err("native stream requires Assets<Mesh>");
         }
@@ -438,6 +512,10 @@ impl GlobalStreamRender {
             self.remove_orphan_parts(world);
             self.initialized = true;
         }
+        // Old matched Earth+snow from a different owner is never shown as
+        // bare terrain. Preserve compatible hidden Earth/water handles if
+        // possible; a new Frost owner will build its own matching shells.
+        if reset{self.revoke_active_pairs(world);}
         let delta = self.state.update(&self.observers)?;
         self.stats.inspected_chunks = delta.inspected_chunks;
         self.stats.coverage_limited = delta.coverage_limited;
@@ -502,11 +580,23 @@ impl GlobalStreamRender {
                 Err(error) => self.stats.error(error),
             }
         }
+        // Preserve the original pre-build priority order for publication,
+        // including the historical unpaired proof route.
+        self.publish_order=order;
+        if let Some(pair)=self.snow_pairing.as_mut(){pair.prepared_tick=Some(self.stats.ticks);}
+        self.refresh_stats();
+        Ok(())
+    }
+    fn publish(&mut self,world:&mut World){
+        if self.snow_pairing.as_ref().is_some_and(|pair|!pair.source_current||pair.prepared_tick!=Some(self.stats.ticks)){
+            self.revoke_active_pairs(world);self.publish_order.clear();
+            self.refresh_stats();return;
+        }
         // Only cheap visibility/handle swaps in this phase. All expensive
         // geometry builds and Mesh insertions have separate small budgets.
         // Each group is bounded by the local residency budget, never global.
         let mut attempted = BTreeSet::new();
-        for id in order {
+        for id in std::mem::take(&mut self.publish_order) {
             if self.stats.activation_groups_this_tick >= self.budget.max_activation_groups_per_tick
             {
                 break;
@@ -517,6 +607,10 @@ impl GlobalStreamRender {
             match self.compatible_group(id) {
                 Some(group) => {
                     attempted.extend(group.iter().copied());
+                    if self.snow_pairing_enabled()&&!group.iter().all(|id|self.snow_pair_ready(world,*id)){
+                        self.stats.deferred_snow_groups_this_tick+=1;
+                        continue;
+                    }
                     self.activate_group(world, &group);
                 }
                 None => {
@@ -529,7 +623,39 @@ impl GlobalStreamRender {
         debug_assert!(self.active.len() <= self.state.settings().max_resident_chunks);
         debug_assert!(self.staged.len() <= self.state.settings().max_resident_chunks);
         debug_assert!(self.finished.len() <= self.state.settings().max_resident_chunks);
-        Ok(())
+    }
+    /// Close a revoked owner boundary, including the no-source main menu and
+    /// reconnect. Water and Earth remain paired, hidden, and bounded; no
+    /// provider other than this stream owns their entity/mesh lifetime.
+    fn revoke_active_pairs(&mut self,world:&mut World){
+        for (id,parts) in std::mem::take(&mut self.active){
+            if !parts.request.is_current(&self.state)||self.staged.contains_key(&id){
+                self.release(world,parts);self.stats.unloaded_this_tick+=1;continue;
+            }
+            for part in parts.parts(){
+                if let Some(mut visibility)=world.get_mut::<Visibility>(part.entity){*visibility=Visibility::Hidden;}
+                if let Some(mut marker)=world.get_mut::<GlobalStreamChunkPart>(part.entity){marker.staged=true;}
+            }
+            self.staged.insert(id,parts);
+        }
+        if let Some(pair)=self.snow_pairing.as_mut(){pair.permits.clear();}
+    }
+    fn snow_pair_ready(&self,world:&World,id:ChunkId)->bool{
+        let Some(pair)=self.snow_pairing.as_ref()else{return true;};
+        let Some(p)=pair.permits.get(&id)else{return false;};let Some(staged)=self.staged.get(&id)else{return false;};
+        // Hidden for at least one prior extraction interval, not a freshly
+        // reserved Commands entity that has not been through the world yet.
+        if p.built_tick>=self.stats.ticks||p.request!=staged.request||p.earth!=staged.earth.entity||!p.request.is_current(&self.state){return false;}
+        let Some(meshes)=world.get_resource::<Assets<Mesh>>()else{return false;};
+        if world.get::<GlobalStreamChunkPart>(p.earth).is_none_or(|m|!m.staged||m.layer!=StreamSurfaceLayer::Earth||m.request!=p.request)
+            ||world.get::<Visibility>(p.earth)!=Some(&Visibility::Hidden)||world.get::<Mesh3d>(p.earth).is_none_or(|m|m.0!=staged.earth.mesh)
+            ||meshes.get(&staged.earth.mesh).is_none(){return false;}
+        match &p.shell{
+            None=>true, // explicitly successful empty canonical shell
+            Some((entity,mesh))=>world.get::<ChildOf>(*entity).is_some_and(|p2|p2.parent()==p.earth)
+                &&world.get::<Visibility>(*entity)==Some(&Visibility::Inherited)
+                &&world.get::<Mesh3d>(*entity).is_some_and(|m|m.0==*mesh)&&meshes.get(mesh).is_some(),
+        }
     }
 
     fn remove_orphan_parts(&mut self, world: &mut World) {
@@ -826,6 +952,10 @@ fn spawn_part(
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GlobalStreamingRenderSet;
+#[derive(SystemSet,Clone,Copy,Debug,PartialEq,Eq,Hash)]
+pub(crate) struct GlobalStreamingStageSet;
+#[derive(SystemSet,Clone,Copy,Debug,PartialEq,Eq,Hash)]
+pub(crate) struct GlobalStreamingPublishSet;
 /// Claimed by a unified entry with an embedded renderer. A later accidental
 /// standalone resource must not tick or evict the entry's owned mesh parts.
 #[derive(Resource)]
@@ -834,10 +964,9 @@ pub(crate) struct GlobalStreamExclusiveClaim;
 pub struct GlobalStreamingRenderPlugin;
 impl Plugin for GlobalStreamingRenderPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            global_stream_render_tick.in_set(GlobalStreamingRenderSet),
-        );
+        app.configure_sets(Update,(GlobalStreamingStageSet,GlobalStreamingPublishSet).chain().in_set(GlobalStreamingRenderSet))
+            .add_systems(Update,global_stream_render_tick.in_set(GlobalStreamingStageSet))
+            .add_systems(Update,global_stream_publish_tick.in_set(GlobalStreamingPublishSet));
     }
 }
 /// Exclusive main-world system, safe to order after camera movement/rebase.
@@ -849,11 +978,13 @@ pub fn global_stream_render_tick(world: &mut World) {
         return;
     }
     world.resource_scope(|world, mut renderer: Mut<GlobalStreamRender>| {
-        if let Err(error) = renderer.tick(world) {
-            renderer.stats.error(error);
-            renderer.refresh_stats();
-        }
+        let result=if renderer.snow_pairing_enabled(){renderer.prepare(world)}else{renderer.tick(world)};
+        if let Err(error)=result{renderer.stats.error(error);renderer.refresh_stats();}
     });
+}
+fn global_stream_publish_tick(world:&mut World){
+    if world.contains_resource::<GlobalStreamExclusiveClaim>()||!world.get_resource::<GlobalStreamRender>().is_some_and(GlobalStreamRender::snow_pairing_enabled){return;}
+    world.resource_scope(|world,mut renderer:Mut<GlobalStreamRender>|renderer.publish(world));
 }
 
 #[cfg(test)]

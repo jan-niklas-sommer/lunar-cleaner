@@ -105,7 +105,9 @@ impl Motion {
         self.wet * self.wet * (3. - 2. * self.wet)
     }
     pub fn pose(&self, profile: &SwimProfile) -> Pose {
-        let land = pose::walk(self.walk_phase, self.walk, self.crouch);
+        self.pose_over(pose::walk(self.walk_phase, self.walk, self.crouch), profile)
+    }
+    fn pose_over(&self, land: Pose, profile: &SwimProfile) -> Pose {
         if self.wet <= 0. {
             return land;
         }
@@ -220,6 +222,8 @@ struct Joints {
     hands: [Entity; 2],
     hips: [Entity; 2],
     knees: [Entity; 2],
+    /// Authored elbows and hands, for an owner that never moves them.
+    rest: [Transform; 4],
 }
 impl Joints {
     fn find(world: &World, root: Entity) -> Option<Self> {
@@ -237,15 +241,42 @@ impl Joints {
         }
         let one = |name: &str| found.get(name).copied();
         let pair = |name: &str| Some([one(&format!("{name}_R"))?, one(&format!("{name}_L"))?]);
+        let (elbows, hands) = (pair("Joint_Elbow")?, pair("Joint_Hand")?);
+        let rest = |e: Entity| world.get::<Transform>(e).copied();
         Some(Self {
             root,
+            rest: [
+                rest(elbows[0])?,
+                rest(elbows[1])?,
+                rest(hands[0])?,
+                rest(hands[1])?,
+            ],
             head: one("Joint_Head")?,
             shoulders: pair("Joint_Shoulder")?,
-            elbows: pair("Joint_Elbow")?,
-            hands: pair("Joint_Hand")?,
+            elbows,
+            hands,
             hips: pair("Joint_Hip")?,
             knees: pair("Joint_Knee")?,
         })
+    }
+    /// The land pose another owner has just written to this body.
+    fn read(&self, world: &World) -> Pose {
+        let turn = |e: Entity| world.get::<Transform>(e).map_or(Quat::IDENTITY, |t| t.rotation);
+        let arm = |i: usize| pose::Arm {
+            shoulder: turn(self.shoulders[i]),
+            elbow: self.rest[i].rotation,
+            hand: self.rest[2 + i].rotation,
+            hand_at: self.rest[2 + i].translation,
+        };
+        Pose {
+            head: turn(self.head),
+            arms: [arm(0), arm(1)],
+            hips: self.hips.map(turn),
+            knees: self.knees.map(turn),
+            lean: 0.,
+            ring_lean: 0.,
+            drop_m: 0.,
+        }
     }
     fn apply(&self, world: &mut World, pose: &Pose) {
         let mut turn = |e: Entity, rotation: Quat, at: Option<Vec3>| {
@@ -267,6 +298,14 @@ impl Joints {
     }
 }
 
+/// Who places the figure and moves it on land.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Owner {
+    Here,
+    /// Another presenter rewrites place and gait every frame before this one.
+    Elsewhere,
+}
+
 /// A visible third-person body: animates an already placed figure root and
 /// keeps its own ring next to it.
 #[derive(Default)]
@@ -274,6 +313,7 @@ pub struct Figure {
     pub motion: Motion,
     joints: Option<Joints>,
     ring: Option<Entity>,
+    was_wet: bool,
 }
 impl Figure {
     /// `root` is the loaded figure, already placed for this frame by its
@@ -285,6 +325,7 @@ impl Figure {
         frame: LocalFrame,
         heading: DVec3,
         root: Option<Entity>,
+        owner: Owner,
     ) {
         let root = root.filter(|&e| {
             world
@@ -302,13 +343,28 @@ impl Figure {
             self.joints = Joints::find(world, root);
         }
         let Some(joints) = self.joints else { return };
-        let pose = self.motion.pose(profile);
+        let wet = self.motion.wet > 0.;
+        let pose = match owner {
+            Owner::Here => self.motion.pose(profile),
+            Owner::Elsewhere if wet || self.was_wet => {
+                self.motion.pose_over(joints.read(world), profile)
+            }
+            Owner::Elsewhere => return,
+        };
+        self.was_wet = wet;
         joints.apply(world, &pose);
         let base = base * self.motion.swell(profile);
         let (at, rotation) = pose::about_anchor(Quat::from_rotation_x(-pose.lean));
         if let Some(mut t) = world.get_mut::<Transform>(root) {
-            *t = base
+            let own = base
                 * Transform::from_translation(at - Vec3::Y * pose.drop_m).with_rotation(rotation);
+            // Another owner's place is left and reached without a jump.
+            let share = match owner {
+                Owner::Here => 1.,
+                Owner::Elsewhere => self.motion.wetness(),
+            };
+            t.translation = t.translation.lerp(own.translation, share);
+            t.rotation = t.rotation.slerp(own.rotation, share);
         }
         if self.motion.wet > 0. && self.ring.is_none() {
             self.ring = Some(spawn(world, "Schwimmring", RING_ASSET, false));

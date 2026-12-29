@@ -8,7 +8,7 @@ use crate::{
     global_industry_state::{IndustryFrame,IndustryItem},
     global_research::{self,QuoteStatus,ResearchEffects,ResearchNode,ResearchQuote,ResearchReceipt},
     global_session_bridge::{ExternalGroundRead,GlobalSessionBridge,SessionRole},
-    global_supply::{BuildKind,BuildQuote,Building,BuildingId,ConsumerId,GasFieldId,ServiceNeed,ServiceRequest},
+    global_supply::{BuildKind,BuildQuote,Building,BuildingId,ConsumerId,GasFieldId,ServiceNeed,ServiceRequest,ConsumedServiceGrant,InstalledServiceGrant,PowerDeliveryRead},
     global_world_time::ConfirmedWorldFrame,
     layout::{ForestLayout,VillageId},preview_story::VillagePresentation,
     replica::WorldIdentity,thaw::{FrostCell,FrostSurface},
@@ -68,8 +68,9 @@ pub(super) struct SupplyBuildingRead {
 pub(super) struct GasFieldRead {pub id:GasFieldId,pub ground:DVec3}
 #[derive(Clone,Debug)]
 pub(super) struct FlowRead {
-    pub world:WorldIdentity,pub confirmed_frame:u64,pub gas:BTreeSet<BuildingId>,
-    pub solar:BTreeSet<BuildingId>,pub storage:BTreeSet<BuildingId>,pub actual_receipt_count:usize,pub actual_thawed_m2:f64,
+    pub world:WorldIdentity,pub confirmed_frame:u64,pub source_sequence:u64,pub gas:BTreeSet<BuildingId>,
+    pub solar:BTreeSet<BuildingId>,pub storage:BTreeSet<BuildingId>,pub installed_power:Vec<PowerDeliveryRead>,
+    pub actual_receipt_count:usize,pub actual_thawed_m2:f64,
 }
 #[derive(Clone,Debug)]
 pub(super) struct SupplyRead {
@@ -225,7 +226,7 @@ impl NativeSessionIndustry {
                     paid_euros:robot_paid.get(&id).copied(),control});
             }
             data.supply.flow=self.flow.as_ref().filter(|f|f.world==stamp.world&&Some(f.confirmed_frame)==stamp.confirmed_frame
-                &&Some(f.confirmed_frame)==industry.last_tick()).cloned();
+                &&f.source_sequence==stamp.source_sequence&&Some(f.confirmed_frame)==industry.last_tick()).cloned();
             data.offer=self.offer.as_ref().filter(|q|q.key().world==stamp.world).map(|q|q.view(balance,access.clone()));
         }
         if let Some(research)=owner.research(){
@@ -348,6 +349,14 @@ impl NativeSessionIndustry {
         scene:&mut dyn NativeIndustryScene,id:GasFieldId,ground:DVec3)->Result<(),String> {
         self.checked(bridge,owner)?;let mut scene=SceneRef{inner:scene};owner.reveal_field(bridge,&mut scene,id,ground)
     }
+    /// Actual current owner-frame charge view for HUD/fieldbook readers;
+    /// stale world/source/frame data is never labeled an active transfer.
+    pub(super) fn current_power(&self,bridge:&GlobalSessionBridge)->Option<&[PowerDeliveryRead]>{
+        let read=self.flow.as_ref()?;
+        (bridge.role()==SessionRole::Solo&&bridge.fault().is_none()&&bridge.extended_world_identity()==Some(read.world)
+            &&bridge.source_sequence()==Some(read.source_sequence)&&bridge.confirmed_world_time().is_some_and(|t|t.confirmed_frame==read.confirmed_frame))
+            .then_some(read.installed_power.as_slice())
+    }
     /// Exactly the still-open actual owner frame (including true zero-dt
     /// committed purchases), the caller's actual sunlight/scene, one domain
     /// tick. No wallclock or second receipt path. The caller closes the
@@ -362,8 +371,11 @@ impl NativeSessionIndustry {
         if let Some(result)=actual.as_ref(){
             let m2=result.receipts.iter().map(|d|d.newly_thawed_m2).sum::<f64>();
             if !m2.is_finite()||m2<0.0{return Err("actual industry receipt total invalid".into());}
-            self.flow=Some(FlowRead{world:stamp.world,confirmed_frame:frame.frame,gas:result.gas_flow.clone(),
-                solar:result.solar_flow.clone(),storage:result.storage_flow.clone(),actual_receipt_count:result.receipts.len(),actual_thawed_m2:m2});
+            let installed_power=result.installed_power.clone();
+            if installed_power.iter().any(|r|r.frame!=frame.frame||!r.withdrawn_kwh.is_finite()||!r.installed_kwh.is_finite()
+                ||r.installed_kwh<=0.||r.installed_kwh>r.withdrawn_kwh){return Err("invalid actual storage power readback".into());}
+            self.flow=Some(FlowRead{world:stamp.world,confirmed_frame:frame.frame,source_sequence:bridge.source_sequence().ok_or("actual industry source missing after tick")?,gas:result.gas_flow.clone(),
+                solar:result.solar_flow.clone(),storage:result.storage_flow.clone(),installed_power,actual_receipt_count:result.receipts.len(),actual_thawed_m2:m2});
         }
         Ok(actual)
     }
@@ -403,6 +415,7 @@ impl NativeIndustryScene for SceneRef<'_>{
     fn verified_job_route(&self,bridge:&GlobalSessionBridge,id:RobotId,route:&[FrostCell])->bool{self.inner.verified_job_route(bridge,id,route)}
     fn service_requests(&self,bridge:&GlobalSessionBridge,tick:u64,dt:f64)->Result<Vec<ServiceRequest>,String>{self.inner.service_requests(bridge,tick,dt)}
     fn apply_service(&mut self,tick:u64,consumer:ConsumerId,delivered:ServiceNeed)->Result<(),String>{self.inner.apply_service(tick,consumer,delivered)}
+    fn apply_grant(&mut self,grant:ConsumedServiceGrant)->Result<InstalledServiceGrant,String>{self.inner.apply_grant(grant)}
     fn work_permits(&self,bridge:&GlobalSessionBridge,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{self.inner.work_permits(bridge,tick,dt,robots)}
     fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,toward:DVec3,seconds:f64)->Option<DVec3>{self.inner.traverse_robot(id,kind,from,toward,seconds)}
     fn robot_heat_contact(&self,id:RobotId,kind:RobotKind,from:DVec3,reached:DVec3,frost:&FrostSurface)->Option<DVec3>{self.inner.robot_heat_contact(id,kind,from,reached,frost)}

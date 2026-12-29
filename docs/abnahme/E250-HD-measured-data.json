@@ -1,0 +1,953 @@
+{
+  "schema": "E250.owner-hd-measured-data/1",
+  "scope": "Existing V2 static slot samples and V3 headless imported woody surface diagnostics only; not production collision, native integration or release approval. No new measurements.",
+  "sources": {
+    "v2": {
+      "test_commit": "61e541323f948988aebd172d79ed405f5bfb1dc6",
+      "report_sha256": "053ca3223f5b01644d3cce5753d3a0f0c9cde7bee2b7b675623317f1831201a6",
+      "report_schema": "E281.owner-tree-geometry.v2",
+      "author_manifest_git_blob": "398505597c2a537eb9f090af30e813b018af0399"
+    },
+    "v3": {
+      "test_commit": "a2384a30e300af1ab8ad367f17a5621c2abac9e6",
+      "stage_commit": "70380e6ade7ab9b6ca255bb3ec4fc2d6d0bfedb7",
+      "stage_manifest_sha256": "1fcada71d868bd65fe85fdc20164fd0752a647063b655a52ddd976f139e69e93",
+      "raw_log_sha256": "16bbeca4b7e8fee762102be74c0bc76594f431099933eb9760dc8261b80a67d4",
+      "raw_log_precision": "bounds as printed f32 debug; broad extent 4 decimal places; sample distance 8 decimal places",
+      "exact_pinned_bytes": true,
+      "native_integration": false,
+      "closed_volume": false
+    }
+  },
+  "owner_tree_asset_commit": "0f0f728d541ad001b0a14cc68d0cc58eb628e73f",
+  "units": {
+    "slot_xyz_and_radius": "unscaled model-local metres; XYZ order, stable LOD0 bases reused only where supported by selected LOD mask",
+    "woody_bounds": "unscaled imported model-local metres; XYZ order",
+    "maxscale_broad_extent_m": "maximum horizontal extent at fixture family scale, derived from woody AABB, displayed to 4 decimals; diagnostic, not collision radius or independently safety-inflated bound",
+    "actual_sample_distance_m": "world metres at tested minimum scale; not a clearance guarantee",
+    "mask": "array order LOD0, LOD1, LOD2; bit n (1 << n) is stable slot n for n=0..2; unset means unsupported/hidden, no relocation",
+    "unsupported_slots": "null base and radius; do not infer missing anchors or treat as zero"
+  },
+  "families": {
+    "conifers/creeping_mountain_pine": {
+      "lod0_glb_sha256": "3a216ad88e0249bb209637d11646f331377b3d6a9cac377447d4e0f16171f066",
+      "lod0_slots": [
+        {
+          "slot": 0,
+          "base_xyz_m": [
+            1.3058,
+            0.5208,
+            -0.0516
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        },
+        {
+          "slot": 1,
+          "base_xyz_m": [
+            -0.741,
+            0.565,
+            1.129
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        },
+        {
+          "slot": 2,
+          "base_xyz_m": [
+            -0.497,
+            0.5835,
+            -1.05
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        }
+      ],
+      "supported_slot_masks_by_lod": [
+        7,
+        0,
+        0
+      ],
+      "v2_filled_union_status": "unsupported_one_or_more_lods",
+      "v3_loaded_woody": {
+        "bounds_min_xyz_m": [
+          -0.8426827,
+          -0.16074072,
+          -0.9314981
+        ],
+        "bounds_max_xyz_m": [
+          1.0485438,
+          0.62522805,
+          0.9447448
+        ],
+        "maxscale_broad_extent_m": 0.9315,
+        "tested_min_scale": 0.66,
+        "actual_sample_distance_m": 0.0,
+        "sweep_status": {
+          "forward": "Contact",
+          "reverse": "Contact",
+          "oriented": "Contact"
+        },
+        "actual_triangles": 11928,
+        "source_triangles": 11928,
+        "zero_area_triangles": 0,
+        "position_vertices": 6669,
+        "meshes": 1,
+        "observed_max_query_counts": {
+          "nodes": 19,
+          "candidate_triangles": 10,
+          "interval_tests": 225
+        },
+        "clear_within_aabb_samples": 0
+      }
+    },
+    "conifers/pine_a": {
+      "lod0_glb_sha256": "862d12e94ab9d1b0be0a85f2dee18d35aaf8b24deb9d2174e4375aa423c165e0",
+      "lod0_slots": [
+        {
+          "slot": 0,
+          "base_xyz_m": [
+            1.525,
+            1.0412,
+            0.496
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        },
+        {
+          "slot": 1,
+          "base_xyz_m": [
+            -0.8836,
+            1.1451,
+            1.2357
+          ],
+          "radius_m": 0.02,
+          "status": "supported"
+        },
+        {
+          "slot": 2,
+          "base_xyz_m": [
+            -0.578,
+            0.9997,
+            -1.476
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        }
+      ],
+      "supported_slot_masks_by_lod": [
+        7,
+        0,
+        0
+      ],
+      "v2_filled_union_status": "unsupported_one_or_more_lods",
+      "v3_loaded_woody": {
+        "bounds_min_xyz_m": [
+          -1.0029774,
+          -0.19038323,
+          -0.93045866
+        ],
+        "bounds_max_xyz_m": [
+          0.8704629,
+          4.190557,
+          0.9535744
+        ],
+        "maxscale_broad_extent_m": 1.7299,
+        "tested_min_scale": 0.8,
+        "actual_sample_distance_m": 0.13845204,
+        "sweep_status": {
+          "forward": "Contact",
+          "reverse": "Contact",
+          "oriented": "Contact"
+        },
+        "actual_triangles": 12965,
+        "source_triangles": 12965,
+        "zero_area_triangles": 0,
+        "position_vertices": 7605,
+        "meshes": 4,
+        "observed_max_query_counts": {
+          "nodes": 18,
+          "candidate_triangles": 10,
+          "interval_tests": 316
+        },
+        "clear_within_aabb_samples": 0
+      }
+    },
+    "conifers/pine_b": {
+      "lod0_glb_sha256": "a667147fb45a565f4fff7fca484151b3f2474600a0afa81788a90f2e3768623f",
+      "lod0_slots": [
+        {
+          "slot": 0,
+          "base_xyz_m": [
+            1.832,
+            1.5644,
+            0.286
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        },
+        {
+          "slot": 1,
+          "base_xyz_m": [
+            -0.961,
+            1.7425,
+            1.456
+          ],
+          "radius_m": 0.02,
+          "status": "supported"
+        },
+        {
+          "slot": 2,
+          "base_xyz_m": [
+            -1.036,
+            1.5835,
+            -1.393
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        }
+      ],
+      "supported_slot_masks_by_lod": [
+        7,
+        0,
+        2
+      ],
+      "v2_filled_union_status": "unsupported_one_or_more_lods",
+      "v3_loaded_woody": {
+        "bounds_min_xyz_m": [
+          -1.0094808,
+          -0.22834095,
+          -1.0139574
+        ],
+        "bounds_max_xyz_m": [
+          1.1004754,
+          6.429056,
+          1.0771629
+        ],
+        "maxscale_broad_extent_m": 1.9249,
+        "tested_min_scale": 0.8,
+        "actual_sample_distance_m": 0.14919716,
+        "sweep_status": {
+          "forward": "Contact",
+          "reverse": "Contact",
+          "oriented": "Contact"
+        },
+        "actual_triangles": 12965,
+        "source_triangles": 12965,
+        "zero_area_triangles": 0,
+        "position_vertices": 7593,
+        "meshes": 4,
+        "observed_max_query_counts": {
+          "nodes": 23,
+          "candidate_triangles": 13,
+          "interval_tests": 216
+        },
+        "clear_within_aabb_samples": 3
+      }
+    },
+    "conifers/pine_sapling": {
+      "lod0_glb_sha256": "93249a6632619978285a2fca6d6f7ff67cce89785f2db37cb9edb84cc7e64c3d",
+      "lod0_slots": [
+        {
+          "slot": 0,
+          "base_xyz_m": [
+            0.6439,
+            0.5241,
+            0.1986
+          ],
+          "radius_m": 0.02,
+          "status": "supported"
+        },
+        {
+          "slot": 1,
+          "base_xyz_m": [
+            -0.398,
+            0.7915,
+            0.714
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        },
+        {
+          "slot": 2,
+          "base_xyz_m": [
+            -0.3121,
+            0.817,
+            -0.7633
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        }
+      ],
+      "supported_slot_masks_by_lod": [
+        7,
+        0,
+        0
+      ],
+      "v2_filled_union_status": "unsupported_one_or_more_lods",
+      "v3_loaded_woody": {
+        "bounds_min_xyz_m": [
+          -0.2565404,
+          -0.13835777,
+          -0.25894326
+        ],
+        "bounds_max_xyz_m": [
+          0.28092262,
+          2.1846566,
+          0.3034382
+        ],
+        "maxscale_broad_extent_m": 0.1985,
+        "tested_min_scale": 0.48,
+        "actual_sample_distance_m": 0.14334704,
+        "sweep_status": {
+          "forward": "Contact",
+          "reverse": "Contact",
+          "oriented": "Contact"
+        },
+        "actual_triangles": 7863,
+        "source_triangles": 7863,
+        "zero_area_triangles": 0,
+        "position_vertices": 4446,
+        "meshes": 3,
+        "observed_max_query_counts": {
+          "nodes": 11,
+          "candidate_triangles": 1,
+          "interval_tests": 1
+        },
+        "clear_within_aabb_samples": 0
+      }
+    },
+    "conifers/pine_sparse": {
+      "lod0_glb_sha256": "66ba13bacfb9097efd9329d0037686940eb40f0342752985c7df5ced13484580",
+      "lod0_slots": [
+        {
+          "slot": 0,
+          "base_xyz_m": [
+            1.556,
+            1.0675,
+            0.182
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        },
+        {
+          "slot": 1,
+          "base_xyz_m": [
+            -1.11,
+            1.1316,
+            1.096
+          ],
+          "radius_m": 0.02,
+          "status": "supported"
+        },
+        {
+          "slot": 2,
+          "base_xyz_m": [
+            -0.549,
+            1.089,
+            -1.555
+          ],
+          "radius_m": 0.03,
+          "status": "supported"
+        }
+      ],
+      "supported_slot_masks_by_lod": [
+        7,
+        0,
+        0
+      ],
+      "v2_filled_union_status": "unsupported_one_or_more_lods",
+      "v3_loaded_woody": {
+        "bounds_min_xyz_m": [
+          -0.91212046,
+          -0.18876179,
+          -0.86931795
+        ],
+        "bounds_max_xyz_m": [
+          0.8815457,
+          3.9997587,
+          0.7353514
+        ],
+        "maxscale_broad_extent_m": 1.575,
+        "tested_min_scale": 0.8,
+        "actual_sample_distance_m": 0.14214968,
+        "sweep_status": {
+          "forward": "Contact",
+          "reverse": "Contact",
+          "oriented": "Contact"
+        },
+        "actual_triangles": 14941,
+        "source_triangles": 14941,
+        "zero_area_triangles": 0,
+        "position_vertices": 9045,
+        "meshes": 4,
+        "observed_max_query_counts": {
+          "nodes": 17,
+          "candidate_triangles": 2,
+          "interval_tests": 43
+        },
+        "clear_within_aabb_samples": 1
+      }
+    },
+    "trees/birch_a": {
+      "lod0_glb_sha256": "68f7a72336415c5f49c511a484948baf1ab76b3752e0059b49e2a1ecfa51ef46",
+      "lod0_slots": [
+        {
+          "slot": 0,
+          "base_xyz_m": [
+            1.041,
+            2.9579,
+            -0.017
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        },
+        {
+          "slot": 1,
+          "base_xyz_m": [
+            -1.128,
+            2.4675,
+            0.648
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        },
+        {
+          "slot": 2,
+          "base_xyz_m": [
+            -0.68,
+            2.6426,
+            -0.479
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        }
+      ],
+      "supported_slot_masks_by_lod": [
+        7,
+        0,
+        0
+      ],
+      "v2_filled_union_status": "unsupported_one_or_more_lods",
+      "v3_loaded_woody": {
+        "bounds_min_xyz_m": [
+          -0.8275827,
+          -0.19210093,
+          -0.40337247
+        ],
+        "bounds_max_xyz_m": [
+          0.67356974,
+          3.8459365,
+          0.47266793
+        ],
+        "maxscale_broad_extent_m": 1.1913,
+        "tested_min_scale": 0.8,
+        "actual_sample_distance_m": 0.13642438,
+        "sweep_status": {
+          "forward": "ConservativeBlocked",
+          "reverse": "ConservativeBlocked",
+          "oriented": "ConservativeBlocked"
+        },
+        "actual_triangles": 6594,
+        "source_triangles": 6594,
+        "zero_area_triangles": 0,
+        "position_vertices": 4429,
+        "meshes": 3,
+        "observed_max_query_counts": {
+          "nodes": 16,
+          "candidate_triangles": 1,
+          "interval_tests": 50
+        },
+        "clear_within_aabb_samples": 4
+      }
+    },
+    "trees/birch_b": {
+      "lod0_glb_sha256": "f05157c76429ee3bbecc7aa5f869472b1570b504e874811af76ca0539bf6af90",
+      "lod0_slots": [
+        {
+          "slot": 0,
+          "base_xyz_m": [
+            1.697,
+            3.1684,
+            0.705
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        },
+        {
+          "slot": 1,
+          "base_xyz_m": [
+            -1.791,
+            2.9909,
+            1.016
+          ],
+          "radius_m": 0.02,
+          "status": "supported"
+        },
+        {
+          "slot": 2,
+          "base_xyz_m": [
+            0.239,
+            3.7358,
+            -1.834
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        }
+      ],
+      "supported_slot_masks_by_lod": [
+        7,
+        0,
+        0
+      ],
+      "v2_filled_union_status": "unsupported_one_or_more_lods",
+      "v3_loaded_woody": {
+        "bounds_min_xyz_m": [
+          -1.3184552,
+          -0.21209265,
+          -1.0046525
+        ],
+        "bounds_max_xyz_m": [
+          1.0605996,
+          5.002923,
+          0.7548409
+        ],
+        "maxscale_broad_extent_m": 2.072,
+        "tested_min_scale": 0.8,
+        "actual_sample_distance_m": 0.11394582,
+        "sweep_status": {
+          "forward": "Contact",
+          "reverse": "Contact",
+          "oriented": "Contact"
+        },
+        "actual_triangles": 7978,
+        "source_triangles": 7978,
+        "zero_area_triangles": 0,
+        "position_vertices": 5414,
+        "meshes": 3,
+        "observed_max_query_counts": {
+          "nodes": 37,
+          "candidate_triangles": 52,
+          "interval_tests": 1055
+        },
+        "clear_within_aabb_samples": 8
+      }
+    },
+    "trees/broadleaf_canopy": {
+      "lod0_glb_sha256": "8f5092f6df700799dcb30c6b7ea92a5f60efe6745cd2976da7bf23917c6c40da",
+      "lod0_slots": [
+        {
+          "slot": 0,
+          "base_xyz_m": [
+            2.656,
+            2.6064,
+            0.676
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        },
+        {
+          "slot": 1,
+          "base_xyz_m": [
+            -1.665,
+            2.8081,
+            1.678
+          ],
+          "radius_m": 0.02,
+          "status": "supported"
+        },
+        {
+          "slot": 2,
+          "base_xyz_m": [
+            -0.07,
+            3.0919,
+            -2.504
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        }
+      ],
+      "supported_slot_masks_by_lod": [
+        7,
+        0,
+        0
+      ],
+      "v2_filled_union_status": "unsupported_one_or_more_lods",
+      "v3_loaded_woody": {
+        "bounds_min_xyz_m": [
+          -1.5360761,
+          -0.2728608,
+          -1.3292592
+        ],
+        "bounds_max_xyz_m": [
+          1.4703604,
+          4.5554676,
+          1.3273883
+        ],
+        "maxscale_broad_extent_m": 2.5392,
+        "tested_min_scale": 0.8,
+        "actual_sample_distance_m": 0.12634576,
+        "sweep_status": {
+          "forward": "Contact",
+          "reverse": "Contact",
+          "oriented": "Contact"
+        },
+        "actual_triangles": 16341,
+        "source_triangles": 16341,
+        "zero_area_triangles": 0,
+        "position_vertices": 9319,
+        "meshes": 4,
+        "observed_max_query_counts": {
+          "nodes": 61,
+          "candidate_triangles": 53,
+          "interval_tests": 856
+        },
+        "clear_within_aabb_samples": 8
+      }
+    },
+    "trees/dead_tree": {
+      "lod0_glb_sha256": "d9b8279f884cd2babe1d85d6b81e16da4cbd65a056da874985a492c2c96a2eab",
+      "lod0_slots": [
+        {
+          "slot": 0,
+          "base_xyz_m": null,
+          "radius_m": null,
+          "status": "unsupported_no_canopy"
+        },
+        {
+          "slot": 1,
+          "base_xyz_m": null,
+          "radius_m": null,
+          "status": "unsupported_no_canopy"
+        },
+        {
+          "slot": 2,
+          "base_xyz_m": null,
+          "radius_m": null,
+          "status": "unsupported_no_canopy"
+        }
+      ],
+      "supported_slot_masks_by_lod": [
+        0,
+        0,
+        0
+      ],
+      "v2_filled_union_status": "unsupported_one_or_more_lods",
+      "v3_loaded_woody": {
+        "bounds_min_xyz_m": [
+          -1.6158313,
+          -0.24155062,
+          -0.96989524
+        ],
+        "bounds_max_xyz_m": [
+          1.4174643,
+          3.95,
+          1.5567104
+        ],
+        "maxscale_broad_extent_m": 2.2437,
+        "tested_min_scale": 0.8,
+        "actual_sample_distance_m": 0.14241376,
+        "sweep_status": {
+          "forward": "ConservativeBlocked",
+          "reverse": "Contact",
+          "oriented": "ConservativeBlocked"
+        },
+        "actual_triangles": 24076,
+        "source_triangles": 24076,
+        "zero_area_triangles": 0,
+        "position_vertices": 14472,
+        "meshes": 8,
+        "observed_max_query_counts": {
+          "nodes": 22,
+          "candidate_triangles": 21,
+          "interval_tests": 355
+        },
+        "clear_within_aabb_samples": 7
+      }
+    },
+    "trees/frost_willow_a": {
+      "lod0_glb_sha256": "5a0b5e8523cda012897e4ec36f9437f59793ae0efc8b69804f285e63539edd9b",
+      "lod0_slots": [
+        {
+          "slot": 0,
+          "base_xyz_m": [
+            0.603,
+            1.071,
+            0.258
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        },
+        {
+          "slot": 1,
+          "base_xyz_m": [
+            -0.945,
+            0.6124,
+            0.34
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        },
+        {
+          "slot": 2,
+          "base_xyz_m": null,
+          "radius_m": null,
+          "status": "unsupported_no_canopy_disk"
+        }
+      ],
+      "supported_slot_masks_by_lod": [
+        3,
+        0,
+        0
+      ],
+      "v2_filled_union_status": "unsupported_one_or_more_lods",
+      "v3_loaded_woody": {
+        "bounds_min_xyz_m": [
+          -0.5286618,
+          -0.09045691,
+          -0.31918585
+        ],
+        "bounds_max_xyz_m": [
+          0.3287804,
+          1.0476598,
+          0.29445013
+        ],
+        "maxscale_broad_extent_m": 0.3829,
+        "tested_min_scale": 0.62,
+        "actual_sample_distance_m": 0.14896205,
+        "sweep_status": {
+          "forward": "Contact",
+          "reverse": "Contact",
+          "oriented": "Contact"
+        },
+        "actual_triangles": 7518,
+        "source_triangles": 7518,
+        "zero_area_triangles": 0,
+        "position_vertices": 4436,
+        "meshes": 4,
+        "observed_max_query_counts": {
+          "nodes": 11,
+          "candidate_triangles": 1,
+          "interval_tests": 1
+        },
+        "clear_within_aabb_samples": 0
+      }
+    },
+    "trees/frost_willow_b": {
+      "lod0_glb_sha256": "1300ea85f04a81c44f60786f7e33222d5dafac440db7b61e7ab4d2e196baefec",
+      "lod0_slots": [
+        {
+          "slot": 0,
+          "base_xyz_m": [
+            0.981,
+            1.2575,
+            0.314
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        },
+        {
+          "slot": 1,
+          "base_xyz_m": [
+            -1.176,
+            0.9701,
+            0.176
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        },
+        {
+          "slot": 2,
+          "base_xyz_m": [
+            -0.175,
+            1.0135,
+            -0.779
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        }
+      ],
+      "supported_slot_masks_by_lod": [
+        7,
+        0,
+        0
+      ],
+      "v2_filled_union_status": "unsupported_one_or_more_lods",
+      "v3_loaded_woody": {
+        "bounds_min_xyz_m": [
+          -0.70903736,
+          -0.12097938,
+          -0.4374264
+        ],
+        "bounds_max_xyz_m": [
+          0.57077086,
+          1.5044985,
+          0.34457463
+        ],
+        "maxscale_broad_extent_m": 0.4499,
+        "tested_min_scale": 0.54,
+        "actual_sample_distance_m": 0.14977587,
+        "sweep_status": {
+          "forward": "Contact",
+          "reverse": "Contact",
+          "oriented": "Contact"
+        },
+        "actual_triangles": 8148,
+        "source_triangles": 8148,
+        "zero_area_triangles": 0,
+        "position_vertices": 4829,
+        "meshes": 4,
+        "observed_max_query_counts": {
+          "nodes": 11,
+          "candidate_triangles": 1,
+          "interval_tests": 3
+        },
+        "clear_within_aabb_samples": 0
+      }
+    },
+    "trees/frost_willow_c": {
+      "lod0_glb_sha256": "2324d928565d690a2fcbf4626ea3f17d7180ac5878539ff5bdc526f17795e769",
+      "lod0_slots": [
+        {
+          "slot": 0,
+          "base_xyz_m": [
+            0.693,
+            1.3119,
+            0.125
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        },
+        {
+          "slot": 1,
+          "base_xyz_m": [
+            -1.117,
+            1.3581,
+            0.981
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        },
+        {
+          "slot": 2,
+          "base_xyz_m": [
+            -0.562,
+            2.2731,
+            -0.981
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        }
+      ],
+      "supported_slot_masks_by_lod": [
+        7,
+        0,
+        0
+      ],
+      "v2_filled_union_status": "unsupported_one_or_more_lods",
+      "v3_loaded_woody": {
+        "bounds_min_xyz_m": [
+          -0.69338626,
+          -0.1659254,
+          -0.42742947
+        ],
+        "bounds_max_xyz_m": [
+          0.63722515,
+          2.13969,
+          0.4631097
+        ],
+        "maxscale_broad_extent_m": 0.4002,
+        "tested_min_scale": 0.48,
+        "actual_sample_distance_m": 0.14451457,
+        "sweep_status": {
+          "forward": "Contact",
+          "reverse": "Contact",
+          "oriented": "Contact"
+        },
+        "actual_triangles": 8778,
+        "source_triangles": 8778,
+        "zero_area_triangles": 0,
+        "position_vertices": 5139,
+        "meshes": 4,
+        "observed_max_query_counts": {
+          "nodes": 11,
+          "candidate_triangles": 1,
+          "interval_tests": 1
+        },
+        "clear_within_aabb_samples": 0
+      }
+    },
+    "trees/mountain_birch": {
+      "lod0_glb_sha256": "bdb3e65c2374f917ac63de78993686e9d76c050febc54ba48530f95f52de22ba",
+      "lod0_slots": [
+        {
+          "slot": 0,
+          "base_xyz_m": [
+            1.26,
+            1.5305,
+            0.258
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        },
+        {
+          "slot": 1,
+          "base_xyz_m": [
+            -0.496,
+            0.8773,
+            0.498
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        },
+        {
+          "slot": 2,
+          "base_xyz_m": [
+            -0.005,
+            0.6542,
+            -0.096
+          ],
+          "radius_m": 0.01,
+          "status": "supported"
+        }
+      ],
+      "supported_slot_masks_by_lod": [
+        7,
+        2,
+        0
+      ],
+      "v2_filled_union_status": "unsupported_one_or_more_lods",
+      "v3_loaded_woody": {
+        "bounds_min_xyz_m": [
+          -0.45470574,
+          -0.11662887,
+          -0.48306134
+        ],
+        "bounds_max_xyz_m": [
+          0.8897594,
+          1.6730092,
+          0.25196898
+        ],
+        "maxscale_broad_extent_m": 0.567,
+        "tested_min_scale": 0.56,
+        "actual_sample_distance_m": 0.13243338,
+        "sweep_status": {
+          "forward": "Contact",
+          "reverse": "Contact",
+          "oriented": "Contact"
+        },
+        "actual_triangles": 6950,
+        "source_triangles": 6950,
+        "zero_area_triangles": 0,
+        "position_vertices": 4636,
+        "meshes": 3,
+        "observed_max_query_counts": {
+          "nodes": 11,
+          "candidate_triangles": 1,
+          "interval_tests": 3
+        },
+        "clear_within_aabb_samples": 0
+      }
+    }
+  }
+}

@@ -8,7 +8,7 @@ use bevy::{camera::primitives::Aabb,gltf::GltfAssetLabel,math::Affine3A,
 use global_automation::{Robot,RobotId,RobotKind,WorkPermit};
 use global_extended_checkpoint::ExtendedSceneWitness;
 use global_extended_owner::NativeIndustryScene;
-use global_supply::{Building,BuildingId,BuildKind,GasFieldId,ConsumerId,ServiceNeed,ServiceRequest};
+use global_supply::{Building,BuildingId,BuildKind,GasFieldId,ConsumerId,ServiceNeed,ServiceRequest,ConsumedServiceGrant,InstalledServiceGrant};
 use thaw::{FrostCell,FrostTileKey};
 use std::collections::BTreeMap;
 
@@ -248,7 +248,7 @@ fn owner_entity(world:&World,mut e:Entity)->Option<BuildingId>{for _ in 0..32{
     if let Some(id)=world.get::<IndustryResident>(e){return Some(id.0);}
     e=world.get::<ChildOf>(e)?.parent();
 }None}
-fn actual_clear(world:&World,frame:LocalFrame,bounds:Bounds,skip:Option<BuildingId>,also_skip:Option<BuildingId>,gas:Option<GasFieldId>,frost:Option<&FrostSurface>)->bool{
+fn actual_clear(world:&World,frame:LocalFrame,bounds:Bounds,skip:Option<BuildingId>,also_skip:Option<BuildingId>,gas:Option<GasFieldId>,frost:Option<&FrostSurface>,fleet_required:bool)->bool{
     let Some(pilot)=world.get_resource::<Pilot>() else{return false;};
     let Some(mut q)=world.try_query::<(Entity,&GlobalTransform,&Mesh3d,&SceneContactTag,Option<&InheritedVisibility>,Option<&Aabb>)>() else{return false;};
     // A real paid canonical row can still have a hidden/pending import. Its
@@ -258,9 +258,14 @@ fn actual_clear(world:&World,frame:LocalFrame,bounds:Bounds,skip:Option<Building
     let body=frame.local_to_body(bounds.center().as_dvec3());let half=(bounds.max-bounds.min)*0.5;
     let radius=f64::from(Vec2::new(half.x,half.z).length());let height=f64::from(half.y);
     if world.get_resource::<native_robots::RobotPresentation>().is_some_and(|p|p.blocks_body(body,radius,height)){return false;}
-    let Some(fleet)=world.get_resource::<fleet::Fleet>() else{return false;};
-    let Some(view)=world.get_resource::<WorldView>() else{return false;};let Some(frost)=frost else{return false;};
-    if fleet.blocks_paid_body(view,frost,body,radius,height){return false;}
+    // Only the actual selected owner may establish absence of a local
+    // vehicle capability. Missing/temporarily scoped required Fleet is not
+    // a clearance proof; an explicitly no-Fleet Host has no paid hull.
+    if fleet_required{
+        let Some(fleet)=world.get_resource::<fleet::Fleet>() else{return false;};
+        let Some(view)=world.get_resource::<WorldView>() else{return false;};let Some(frost)=frost else{return false;};
+        if fleet.blocks_paid_body(view,frost,body,radius,height){return false;}
+    }
     let mut n=0usize;
     for (entity,tr,_,tag,visible,aabb) in q.iter(world){
         if !matches!(tag,SceneContactTag::SolidBlocker)||visible.is_some_and(|v|!v.get()){continue;}
@@ -280,14 +285,14 @@ fn actual_clear(world:&World,frame:LocalFrame,bounds:Bounds,skip:Option<Building
     }true
 }
 fn shape(world:&World,kind:BuildKind)->Option<Shape>{world.get_resource::<IndustryModels>()?.entry(world,kind)?.shape}
-fn site(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,skip:Option<BuildingId>,frost:Option<&FrostSurface>,live:bool)->Option<LocalFrame>{
+fn site(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,skip:Option<BuildingId>,frost:Option<&FrostSurface>,live:bool,fleet_required:bool)->Option<LocalFrame>{
     let m=shape(world,kind)?;let frame=ground_frame(world,home,ground,m.bounds,kind,live)?;
     if frost.is_some_and(|f|!all_frost_clear(f,frame,m.bounds)){return None;}
     let b=conservative(m.bounds);
     let gas=match kind{BuildKind::Gasanschluss{field}=>Some(field),_=>None};
-    (!live||actual_clear(world,frame,b,skip,None,gas,frost)).then_some(frame)
+    (!live||actual_clear(world,frame,b,skip,None,gas,frost,fleet_required)).then_some(frame)
 }
-fn cable_path(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:DVec3,skip:Option<BuildingId>,frost:Option<&FrostSurface>,live:bool)->Option<Vec<DVec3>>{
+fn cable_path(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:DVec3,skip:Option<BuildingId>,frost:Option<&FrostSurface>,live:bool,fleet_required:bool)->Option<Vec<DVec3>>{
     let BuildKind::Solarzelle{speicher}=kind else{return None;};
     if arc(ground.normalize(),link.normalize())>MAX_LINK_M||arc(home,link.normalize())>INDUSTRY_YARD_M{return None;}
     let solar=shape(world,kind)?;let storage=shape(world,BuildKind::Speicher)?;
@@ -300,7 +305,7 @@ fn cable_path(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:DVec3,ski
         if s.water!=terrain::WaterKind::Dry||live&&view.support.blocked(s.ground_position())||view.layout.road_near(dir,0.15).is_some()||view.layout.village_near(dir,0.15).is_some()||!native_gas::NativeGasSites::clear_of_reserved(world,point,0.22){return None;}
         let frame=model_frame(point)?;let bounds=Bounds{min:Vec3::splat(-0.15),max:Vec3::splat(0.15)};
         if frost.is_some_and(|f|!all_frost_clear(f,frame,bounds)){return None;}
-        if live&&!actual_clear(world,frame,bounds,skip,Some(speicher),None,frost){return None;}
+        if live&&!actual_clear(world,frame,bounds,skip,Some(speicher),None,frost,fleet_required){return None;}
         path.push(point);
     }path.push(b);
     if live{
@@ -312,7 +317,7 @@ fn cable_path(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:DVec3,ski
             if presentation.obstructs(frame,bounds,skip,Some(speicher)){return None;}
             let center=frame.local_to_body(bounds.center().as_dvec3());let local=model_frame(center)?;
             let b=mapped_bounds(frame,bounds,local);
-            if !actual_clear(world,local,b,skip,Some(speicher),None,frost){return None;}
+            if !actual_clear(world,local,b,skip,Some(speicher),None,frost,fleet_required){return None;}
         }
     }
     vegetation_clear(world,&path,0.22).then_some(path)
@@ -397,7 +402,7 @@ fn pipe_geometry(world:&World,frame:LocalFrame,ground:DVec3,link:DVec3)->Option<
     }
     Some(pieces)
 }
-fn pipe_plan(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:DVec3,skip:Option<BuildingId>,frost:Option<&FrostSurface>,live:bool)->Option<Vec<PipePiece>>{
+fn pipe_plan(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:DVec3,skip:Option<BuildingId>,frost:Option<&FrostSurface>,live:bool,fleet_required:bool)->Option<Vec<PipePiece>>{
     let BuildKind::Pipeline{from}=kind else{return None;};
     if arc(home,link.try_normalize()?)>INDUSTRY_YARD_M{return None;}
     let frame=model_frame(ground)?;let pieces=pipe_geometry(world,frame,ground,link)?;
@@ -412,7 +417,7 @@ fn pipe_plan(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:DVec3,skip
         if live{
             let p=world.get_resource::<Pilot>()?;let observer=view.center?;
             if arc(observer,dir)+radius+1.>INDUSTRY_READY_M||!world.get_resource::<GlobalDecorBridge>()?.local_ready_current(world,observer,p.frame,INDUSTRY_READY_M)
-                ||!actual_clear(world,local,bounds,skip,Some(from),gas,frost){return None;}
+                ||!actual_clear(world,local,bounds,skip,Some(from),gas,frost,fleet_required){return None;}
         }
         if frost.is_some_and(|f|!all_frost_clear(f,local,bounds)){return None;}
         // The entire authored load foot, not just its pivot, must sit on
@@ -437,13 +442,13 @@ fn cable_boxes(frame:LocalFrame,path:&[DVec3])->Vec<Bounds>{path.windows(2).map(
     let a=frame.body_to_local(p[0]).as_vec3();let b=frame.body_to_local(p[1]).as_vec3();
     Bounds{min:a.min(b)-Vec3::splat(0.055),max:a.max(b)+Vec3::splat(0.055)}
 }).collect()}
-fn valid_site(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:Option<DVec3>,skip:Option<BuildingId>,frost:Option<&FrostSurface>,live:bool)->bool{
-    site(world,home,ground,kind,skip,frost,live).is_some()&&match kind{
+fn valid_site(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:Option<DVec3>,skip:Option<BuildingId>,frost:Option<&FrostSurface>,live:bool,fleet_required:bool)->bool{
+    site(world,home,ground,kind,skip,frost,live,fleet_required).is_some()&&match kind{
         BuildKind::Speicher=>link.is_none(),
         BuildKind::Gasanschluss{field}=>link.is_none()&&native_gas::NativeGasSites::field_at(world,ground)==Some(field)
             &&frost.is_none_or(|f|world.get_resource::<native_gas::NativeGasSites>().is_some_and(|g|g.confirms_saved(world,field,ground,f))),
-        BuildKind::Pipeline{..}=>link.and_then(|l|pipe_plan(world,home,ground,kind,l,skip,frost,live)).is_some(),
-        BuildKind::Solarzelle{..}=>link.and_then(|l|cable_path(world,home,ground,kind,l,skip,frost,live)).is_some(),
+        BuildKind::Pipeline{..}=>link.and_then(|l|pipe_plan(world,home,ground,kind,l,skip,frost,live,fleet_required)).is_some(),
+        BuildKind::Solarzelle{..}=>link.and_then(|l|cable_path(world,home,ground,kind,l,skip,frost,live,fleet_required)).is_some(),
     }
 }
 /// Real candidate bound to the exact authority source at the instant of an
@@ -452,13 +457,19 @@ fn valid_site(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:Option<DV
 pub(super) struct BuildCandidate{pub ground:DVec3,pub kind:BuildKind,pub link:Option<DVec3>}
 struct RobotGroundSink<'a>{dirty:&'a mut Option<DirtyFrostTiles>,pending:&'a mut BTreeSet<ChunkId>,
     stream:&'a GlobalStreamRender,history_ready:bool,wet:Option<&'a mut MeltWetness>}
-pub(super) struct IndustryScene<'a>{world:&'a World,home:DVec3,identity:replica::WorldIdentity,source:u64,actor:Option<DVec3>,candidate:Option<BuildCandidate>,gas:Option<native_gas::GasSiteProof>,
-    allow_robots:bool,robots:Option<native_robots::RobotScene<'a>>,robot_sink:Option<RobotGroundSink<'a>>}
+/// A temporary borrow of the one actual Fleet during the same confirmed
+/// Industry dispatch. The opaque demand was prepared by that Fleet itself;
+/// no battery copy, requested kWh from the UI or independent power clock.
+struct StoragePowerSink<'a>{fleet:&'a mut fleet::Fleet,demand:Option<fleet::FleetStorageDemand>,frame:global_world_time::ConfirmedWorldFrame}
+pub(super) struct IndustryScene<'a>{world:&'a World,home:DVec3,identity:replica::WorldIdentity,source:u64,scene_ready:bool,actor:Option<DVec3>,candidate:Option<BuildCandidate>,gas:Option<native_gas::GasSiteProof>,
+    allow_robots:bool,robots:Option<native_robots::RobotScene<'a>>,robot_sink:Option<RobotGroundSink<'a>>,storage_power:Option<StoragePowerSink<'a>>}
 impl<'a> IndustryScene<'a>{
-    pub(super) fn current(world:&'a World,play:&NativeSessionPlay,home:DVec3,request:Option<BuildCandidate>)->Option<Self>{
+    pub(super) fn current(world:&'a World,play:&NativeSessionPlay,owner:&global_extended_owner::ExtendedSessionOwner,home:DVec3,request:Option<BuildCandidate>)->Option<Self>{
         let bridge=&play.bridge;
         if bridge.role()==SessionRole::Guest||bridge.fault().is_some(){return None;}
         let identity=bridge.extended_world_identity()?;let source=bridge.source_sequence()?;let pilot=world.get_resource::<Pilot>()?;let view=world.get_resource::<WorldView>()?;
+        if owner.world_identity()!=identity||owner.fault().is_some(){return None;}
+        let fleet_required=owner.fleet_profile().is_some();let fleet_active=world.get_resource::<native_fleet::NativeFleetFrame>().is_some_and(|gate|gate.is_active(play));
         let current=IndustryModels::ready(world)&&play.history_ready&&play.snow_ready&&!play.fatal_visual
             && play.object_scene_frame==Some(pilot.frame)&&play.object_stamp.is_some()
             && bridge.confirmed_object_read().and_then(|r|r.presentation_stamp())==play.object_stamp
@@ -467,19 +478,24 @@ impl<'a> IndustryScene<'a>{
         let movement=*bridge.runtime().movement();
         // Canonical storage may advance in a confirmed frame even without a
         // local build witness; a scene boundary only disables placement.
-        let actor=(current&&movement.grounded()&&!world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open())).then_some(movement.foot_body());
+        // An explicitly absent Host fleet capability is real no-Fleet, not
+        // a missing required active resource. Mutable scoped storage does
+        // not assert foot/build access (no such actions occur in its tick).
+        let local_foot=if fleet_required{fleet_active&&world.get_resource::<fleet::Fleet>().is_some_and(|f|!f.seated()&&!f.garage_open())}
+            else{!fleet_active};
+        let actor=(current&&movement.grounded()&&local_foot).then_some(movement.foot_body());
         let frost=bridge.surface()?;
         let candidate=request.filter(|c|actor.is_some_and(|foot|{
             let Some(frame)=model_frame(c.ground) else{return false;};let Some(model)=shape(world,c.kind) else{return false;};
             let p=frame.body_to_local(foot).as_vec3();
-            !projected_overlap(conservative(model.bounds),p,0.30)&&valid_site(world,home,c.ground,c.kind,c.link,None,Some(frost),true)
+            !projected_overlap(conservative(model.bounds),p,0.30)&&valid_site(world,home,c.ground,c.kind,c.link,None,Some(frost),true,fleet_required)
                 &&match (c.kind,c.link){
                     (BuildKind::Pipeline{..},Some(link))=>pipe_geometry(world,frame,c.ground,link).is_some_and(|pieces|
                         pieces.iter().all(|piece|!projected_overlap(conservative(piece.bounds),p,0.30))),
                     _=>true,
                 }
         }));
-        Some(Self{world,home,identity,source,actor,candidate,gas:None,allow_robots:bridge.role()==SessionRole::Solo,robots:None,robot_sink:None})
+        Some(Self{world,home,identity,source,scene_ready:current,actor,candidate,gas:None,allow_robots:bridge.role()==SessionRole::Solo,robots:None,robot_sink:None,storage_power:None})
     }
     pub(super) fn with_gas(mut self,bridge:&GlobalSessionBridge,proof:native_gas::GasSiteProof)->Result<Self,String>{
         if bridge.extended_world_identity()!=Some(self.identity)||bridge.source_sequence()!=Some(self.source)||!proof.matches(bridge,proof.id,proof.ground){return Err("foreign current gas-site proof".into());}
@@ -487,6 +503,27 @@ impl<'a> IndustryScene<'a>{
     }
     pub(super) fn with_robots(mut self,robots:Option<native_robots::RobotScene<'a>>)->Self{
         if self.allow_robots{self.robots=robots;}self
+    }
+    /// Optional explicit storage-power profile. The call site holds the
+    /// actual current active Solo Fleet and a validated local scene. This
+    /// does not authorize any charging in inactive/guest/old profiles.
+    pub(super) fn with_storage_power(mut self,bridge:&GlobalSessionBridge,frame:global_world_time::ConfirmedWorldFrame,
+        fleet:&'a mut fleet::Fleet)->Result<Self,String>{
+        if bridge.role()!=SessionRole::Solo||bridge.extended_world_identity()!=Some(self.identity)
+            ||bridge.source_sequence()!=Some(self.source)||bridge.extended_active_frame()!=Some(frame)||bridge.fault().is_some(){
+            return Err("foreign native storage power frame".into());
+        }
+        if !self.scene_ready||!frame.simulated_dt_s.is_finite()||frame.simulated_dt_s<=0.
+            ||!self.world.get_resource::<GlobalStreamRender>().is_some_and(|s|s.observers_ready()){
+            return Ok(self); // supply still advances independently; no local consumer
+        }
+        let view=self.world.get_resource::<WorldView>().ok_or("actual storage vehicle terrain missing")?;
+        let frost=bridge.surface().ok_or("actual storage vehicle frost missing")?;
+        let paid=native_fleet::PaidObstacles::new(self.world.get_resource::<IndustryPresentation>(),self.world.get_resource::<native_robots::RobotPresentation>());
+        if let Some(demand)=fleet.prepare_storage_power(view,frost,paid.query(),self.identity,frame)?{
+            self.storage_power=Some(StoragePowerSink{fleet,demand:Some(demand),frame});
+        }
+        Ok(self)
     }
     pub(super) fn with_robot_sink(mut self,dirty:&'a mut Option<DirtyFrostTiles>,pending:&'a mut BTreeSet<ChunkId>,
         stream:&'a GlobalStreamRender,history_ready:bool,wet:Option<&'a mut MeltWetness>)->Self{
@@ -500,13 +537,13 @@ impl<'a> IndustryScene<'a>{
 pub(super) struct IndustryRestore<'a>{pub world:&'a World,pub home:DVec3,pub allow_robots:bool}
 impl ExtendedSceneWitness for IndustryRestore<'_>{
     fn confirmed_field(&self,_:GasFieldId,_:DVec3)->bool{false}
-    fn confirmed_building(&self,b:&Building,link:Option<DVec3>)->bool{valid_site(self.world,self.home,b.ground,b.kind,link,Some(b.id),None,false)}
+    fn confirmed_building(&self,b:&Building,link:Option<DVec3>)->bool{valid_site(self.world,self.home,b.ground,b.kind,link,Some(b.id),None,false,false)}
     fn confirmed_scanner_catalogue(&self,forest:&save::ForestWorldIdentity)->bool{self.world.get_resource::<native_gas::NativeGasSites>().is_some_and(|g|g.confirms_catalogue(self.world,forest))}
     fn confirmed_saved_field(&self,id:GasFieldId,ground:DVec3,frost:&FrostSurface)->bool{
         self.world.get_resource::<native_gas::NativeGasSites>().is_some_and(|g|g.confirms_saved(self.world,id,ground,frost))
     }
     fn confirmed_saved_building(&self,b:&Building,link:Option<DVec3>,frost:&FrostSurface)->bool{
-        valid_site(self.world,self.home,b.ground,b.kind,link,Some(b.id),Some(frost),false)
+        valid_site(self.world,self.home,b.ground,b.kind,link,Some(b.id),Some(frost),false,false)
     }
     fn confirmed_saved_topology(&self,buildings:&[Building],frost:&FrostSurface)->bool{
         // Cold detached rows have not spawned any entities. Check all actual
@@ -526,10 +563,10 @@ impl ExtendedSceneWitness for IndustryRestore<'_>{
             let Some((other,_,_))=rows.iter().find(|(s,_,_)|s.id==link) else{return false;};
             let boxes=match b.kind{
                 BuildKind::Solarzelle{..} if other.kind==BuildKind::Speicher=>{
-                    let Some(path)=cable_path(self.world,self.home,b.ground,b.kind,other.ground,Some(b.id),Some(frost),false) else{return false;};cable_boxes(*frame,&path)
+                    let Some(path)=cable_path(self.world,self.home,b.ground,b.kind,other.ground,Some(b.id),Some(frost),false,false) else{return false;};cable_boxes(*frame,&path)
                 },
                 BuildKind::Pipeline{..} if matches!(other.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..})=>{
-                    let Some(path)=pipe_plan(self.world,self.home,b.ground,b.kind,other.ground,Some(b.id),Some(frost),false) else{return false;};path.into_iter().map(|p|conservative(p.bounds)).collect()
+                    let Some(path)=pipe_plan(self.world,self.home,b.ground,b.kind,other.ground,Some(b.id),Some(frost),false,false) else{return false;};path.into_iter().map(|p|conservative(p.bounds)).collect()
                 },_=>return false,
             };
             if boxes.is_empty(){return false;}
@@ -580,11 +617,25 @@ impl NativeIndustryScene for IndustryScene<'_>{
     fn local_robot_purchase(&self,b:&GlobalSessionBridge,kind:RobotKind,ground:DVec3)->bool{self.actor.is_some()&&self.robots.as_ref().is_some_and(|r|r.purchase_access(b,kind,ground))}
     fn local_robot_control(&self,b:&GlobalSessionBridge,id:RobotId)->bool{self.robots.as_ref().is_some_and(|r|r.control(b,id))}
     fn verified_job_route(&self,b:&GlobalSessionBridge,id:RobotId,cells:&[FrostCell])->bool{b.surface().is_some_and(|f|self.robots.as_ref().is_some_and(|r|r.verify_route(b,id,f,cells)))}
-    fn service_requests(&self,b:&GlobalSessionBridge,tick:u64,_:f64)->Result<Vec<ServiceRequest>,String>{
-        if b.extended_world_identity()!=Some(self.identity)||b.extended_active_frame().is_none_or(|f|f.frame!=tick){return Err("foreign supply frame".into());}
-        Ok(Vec::new()) // no registered actual consumer; storage still fills canonically
+    fn service_requests(&self,b:&GlobalSessionBridge,tick:u64,dt:f64)->Result<Vec<ServiceRequest>,String>{
+        if b.extended_world_identity()!=Some(self.identity)||b.source_sequence()!=Some(self.source)
+            ||b.extended_active_frame().is_none_or(|f|f.frame!=tick||f.simulated_dt_s.to_bits()!=dt.to_bits()){
+            return Err("foreign supply frame".into());
+        }
+        let Some(sink)=self.storage_power.as_ref()else{return Ok(Vec::new());};
+        if b.role()!=SessionRole::Solo||b.extended_active_frame()!=Some(sink.frame){return Err("foreign parked Fleet storage demand".into());}
+        Ok(sink.demand.as_ref().map(|d|vec![d.request()]).unwrap_or_default())
     }
-    fn apply_service(&mut self,_:u64,_:ConsumerId,_:ServiceNeed)->Result<(),String>{Err("no actual registered supply consumer".into())}
+    // The historic untyped tuple path cannot add kWh to the native Fleet.
+    fn apply_service(&mut self,_:u64,_:ConsumerId,_:ServiceNeed)->Result<(),String>{Err("typed actual storage grant required".into())}
+    fn apply_grant(&mut self,grant:ConsumedServiceGrant)->Result<InstalledServiceGrant,String>{
+        let sink=self.storage_power.as_mut().ok_or("no actual selected parked Fleet storage consumer")?;
+        let demand=sink.demand.take().ok_or("duplicate parked Fleet storage grant")?;
+        if !demand.matches(self.identity,sink.frame)||grant.tick()!=sink.frame.frame||grant.consumer()!=demand.request().consumer{return Err("foreign storage grant target/frame".into());}
+        // Applies only the opaque source-backed receipt, rechecks actual
+        // current battery/capacity, and returns its real installed increment.
+        sink.fleet.install_storage_power(demand,grant)
+    }
     fn work_permits(&self,b:&GlobalSessionBridge,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{
         // Missing actual loaded scene/seat collision witness pauses work, not
         // confirmed time or ownership. Never fabricate a permit in its place.
@@ -649,11 +700,11 @@ impl IndustryPresentation{
                 let mut route_bounds=Vec::new();let mut path=Vec::new();
                 let cable=if let BuildKind::Solarzelle{speicher}=b.kind{
                     let link=buildings.get(&speicher).filter(|s|s.kind==BuildKind::Speicher).ok_or("missing paid actual storage")?;
-                    let points=cable_path(world,home,b.ground,b.kind,link.ground,Some(*id),None,false).ok_or("actual solar connector path unavailable")?;
+                    let points=cable_path(world,home,b.ground,b.kind,link.ground,Some(*id),None,false,false).ok_or("actual solar connector path unavailable")?;
                     route_bounds=cable_boxes(frame,&points);Some(self.spawn_cable(world,frame,pilot,&points)?)
                 }else if let BuildKind::Pipeline{from}=b.kind{
                     let link=buildings.get(&from).filter(|s|matches!(s.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..})).ok_or("missing paid upstream gas link")?;
-                    path=pipe_plan(world,home,b.ground,b.kind,link.ground,Some(*id),None,false).ok_or("actual pipe connector path unavailable")?;
+                    path=pipe_plan(world,home,b.ground,b.kind,link.ground,Some(*id),None,false,false).ok_or("actual pipe connector path unavailable")?;
                     route_bounds=path.iter().map(|p|conservative(p.bounds)).collect();None
                 }else{None};
                 // Resolve all actual original part handles before publishing

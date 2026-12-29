@@ -4,6 +4,9 @@
 //! ground/wallet authority, cap mesh, or speculative contact.
 #[path = "vegetation_icicle_anchors.rs"]
 mod anchors;
+#[path = "owner_tree_bank.rs"]
+pub(crate) mod owner_tree_bank;
+use owner_tree_bank::VerifiedOwnerTreeBank;
 use crate::{
     global_decor_render::{
         DecorBaseSlot, DecorBodyPose, DecorCurrentLod, DecorIdentity, DecorScene,
@@ -17,8 +20,12 @@ use crate::{
     preview_snow_coverage::SnowCoverageMode,
     preview_streaming_mesh::LocalFrame,
 };
-use bevy::{camera::primitives::Aabb, light::NotShadowCaster, math::DVec3, prelude::*};
-use std::collections::{BTreeMap, BTreeSet};
+use bevy::{
+    camera::primitives::Aabb, light::NotShadowCaster, material::OpaqueRendererMethod,
+    gltf::GltfAssetLabel, math::DVec3, mesh::VertexAttributeValues, prelude::*,
+    world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner},
+};
+use std::{collections::{BTreeMap, BTreeSet},path::Path};
 const MAX_SCENES: usize = 4096;
 const MAX_TREE_SOURCES: usize = 256;
 const MAX_SOURCE_NODES: usize = 8192;
@@ -28,6 +35,47 @@ const THAW_RATE: f32 = 2.1; // existing local anchored retraction, no alpha
 const HIDDEN_FRACTION: f32 = 0.012;
 const AXIS_STEPS: usize = 8; // max .45*1.25/16 axial error < .036m; radius < .049m
 
+/// Native global art only. Preserve every original cone position, normal, UV,
+/// index and measured support dimension; add just a linear RGB vertex tint.
+/// The authored cone's +Y tip points down after the hanging transform, so the
+/// cloudy attachment transitions smoothly into cooler blue ice at the tip.
+fn native_ice_mesh() -> Mesh {
+    let mut mesh = Mesh::from(Cone::new(anchors::ICE_CONE_RADIUS_M, 1.));
+    let Ok(VertexAttributeValues::Float32x3(positions)) =
+        mesh.try_attribute(Mesh::ATTRIBUTE_POSITION)
+    else {
+        return mesh;
+    };
+    let frosted_base = Vec3::new(0.76, 0.88, 0.96);
+    let blue_tip = Vec3::new(0.37, 0.61, 0.81);
+    let pigment = positions
+        .iter()
+        .map(|p| {
+            let t = (p[1] + 0.5).clamp(0., 1.);
+            frosted_base.lerp(blue_tip, t).extend(1.).to_array()
+        })
+        .collect::<Vec<_>>();
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, pigment);
+    mesh
+}
+
+/// Opaque dielectric ice with a modest forward PBR highlight, not metallic
+/// blue plastic or a transparency-dependent second mesh/coverage layer.
+fn native_ice_material() -> StandardMaterial {
+    StandardMaterial {
+        base_color: Color::WHITE,
+        alpha_mode: AlphaMode::Opaque,
+        opaque_render_method: OpaqueRendererMethod::Forward,
+        metallic: 0.,
+        perceptual_roughness: 0.43,
+        reflectance: 0.44,
+        ior: 1.31,
+        clearcoat: 0.22,
+        clearcoat_perceptual_roughness: 0.28,
+        ..default()
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Source {
     id: DecorId,
@@ -35,7 +83,9 @@ struct Source {
     scene: Entity,
     pose: DecorBodyPose,
     stem: &'static str,
-    anchors: &'static [[f32; 4]],
+    anchors: [Option<[f32; 4]>; MAX_ICICLES_PER_TREE],
+    mask:u8,
+    hd:bool,
 }
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct GlobalTreeIcicle {
@@ -51,6 +101,7 @@ struct Ice {
     entity: Entity,
     model: GlobalTreeIcicle,
     target: f32,
+    confirmed:bool,
 }
 struct Tree {
     source: Source,
@@ -75,6 +126,9 @@ pub struct GlobalVegetationIcicles {
     mark_cache: BTreeMap<DecorId, Vec<(Vec3, f32)>>,
     mesh: Option<Handle<Mesh>>,
     material: Option<Handle<StandardMaterial>>,
+    // None=historical bank, Some(None)=invalid HD proof, Some(Some(tag))=actual verified HD bytes.
+    bank_identity:Option<Option<u64>>,
+    hd_sources:BTreeMap<(&'static str,u8),AssetId<WorldAsset>>,
 }
 fn visible(world: &World, e: Entity) -> bool {
     world.get_entity(e).is_ok()
@@ -92,16 +146,38 @@ fn lod_num(lod: DecorLod) -> u8 {
         DecorLod::Lod2 => 2,
     }
 }
-fn approved_path(path: &str, lod: DecorLod) -> Option<(&'static str, &'static [[f32; 4]])> {
-    // Exact approved path and exact supported LOD. In particular no Claude
-    // alias or unverified sapling/willow/deadwood fallback is accepted.
+fn approved_path(path: &str, lod: DecorLod,bank:Option<&VerifiedOwnerTreeBank>) -> Option<(&'static str, [Option<[f32;4]>;MAX_ICICLES_PER_TREE],u8)> {
     let suffix = format!("_lod{}.glb", lod_num(lod));
     let stem = path.strip_prefix("forest/nature/")?.strip_suffix(&suffix)?;
+    if let Some(bank)=bank {
+        // Same runtime path does NOT imply same physical canopy. Only the
+        // actual verified HD token admits this exact measured LOD0 slot table.
+        let measured=bank.family(stem)?;
+        if measured.slots.iter().all(Option::is_none){return None;} // actual dead tree: no canopy slot
+        return Some((measured.stem,measured.slots,measured.masks[usize::from(lod_num(lod))]));
+    }
+    // Historical exact original family/LOD support remains unchanged.
     let (canonical, _, lod0, table) = anchors::TREES.iter().find(|(s, _, _, _)| *s == stem)?;
     if (*lod0 && lod != DecorLod::Lod0) || table.is_empty() || table.len() > MAX_ICICLES_PER_TREE {
         return None;
     }
-    Some((*canonical, *table))
+    let mut slots=[None;MAX_ICICLES_PER_TREE];for (i,&a) in table.iter().enumerate(){slots[i]=Some(a);}
+    Some((*canonical,slots,(1u8<<table.len())-1))
+}
+fn verified_hd_scene(world:&World,bank:&VerifiedOwnerTreeBank,scene:Entity,path:&str,stem:&'static str,lod:DecorLod,
+    sources:&mut BTreeMap<(&'static str,u8),AssetId<WorldAsset>>)->Option<()> {
+    bank.profile_tag()?;
+    let id=world.get::<WorldAssetRoot>(scene)?.0.id();
+    let asset_server=world.get_resource::<AssetServer>()?;
+    let actual=asset_server.get_path(id)?;let expected=GltfAssetLabel::Scene(0).from_asset(path.to_owned());
+    if actual.path()!=expected.path()||actual.label()!=expected.label()||actual.source()!=expected.source()
+        ||!world.get_resource::<WorldInstanceSpawner>()?.instance_is_ready(**world.get::<WorldInstance>(scene)?)
+        ||world.get::<Transform>(scene)!=Some(&Transform::IDENTITY){return None;}
+    let key=(stem,lod_num(lod));
+    if sources.get(&key)!=Some(&id){
+        if !bank.unchanged_file(Path::new(path)){return None;}sources.insert(key,id);
+    }
+    Some(())
 }
 fn valid_pose(p: DecorBodyPose) -> bool {
     p.scale.is_finite()
@@ -150,7 +226,8 @@ fn ready_source(world: &World, s: &Source, frame: LocalFrame) -> bool {
     }
     found
 }
-fn sources(world: &mut World, frame: LocalFrame, observer: DVec3) -> Option<Vec<Source>> {
+fn sources(world: &mut World, frame: LocalFrame, observer: DVec3,
+    hd_sources:&mut BTreeMap<(&'static str,u8),AssetId<WorldAsset>>) -> Option<Vec<Source>> {
     let mut q = world.query::<(Entity, &DecorScene, &ChildOf, &Name)>();
     let candidates = q
         .iter(world)
@@ -169,9 +246,11 @@ fn sources(world: &mut World, frame: LocalFrame, observer: DVec3) -> Option<Vec<
         {
             continue;
         }
-        let Some((stem, table)) = approved_path(&path, s.lod) else {
-            continue;
-        };
+        let bank=world.get_resource::<VerifiedOwnerTreeBank>();
+        let Some((stem,table,mask))=approved_path(&path,s.lod,bank)else{continue;};
+        if let Some(bank)=bank{
+            if verified_hd_scene(world,bank,scene,&path,stem,s.lod,hd_sources).is_none(){continue;}
+        }
         let Some(root) = world.get::<ChildOf>(slot).map(ChildOf::parent) else {
             continue;
         };
@@ -196,7 +275,7 @@ fn sources(world: &mut World, frame: LocalFrame, observer: DVec3) -> Option<Vec<
             scene,
             pose,
             stem,
-            anchors: table,
+            anchors: table,mask,hd:bank.is_some(),
         });
     }
     all.sort_by(|a, b| {
@@ -215,7 +294,7 @@ fn sources(world: &mut World, frame: LocalFrame, observer: DVec3) -> Option<Vec<
     }
     all.retain(|s| !duplicates.contains(&s.id));
     all.truncate(MAX_TREE_SOURCES);
-    all.retain(|s| ready_source(world, s, frame));
+    all.retain(|s| s.mask==0||ready_source(world, s, frame));
     Some(all)
 }
 fn stable_length(id: DecorId, index: u8) -> f32 {
@@ -270,7 +349,12 @@ fn transform(source: &Source, model: GlobalTreeIcicle, frame: LocalFrame) -> Tra
     );
     source.pose.transform(frame).mul_transform(local)
 }
+fn hide_ice(world:&mut World,ice:&Ice)->bool {
+    let Ok(mut e)=world.get_entity_mut(ice.entity)else{return false;};
+    e.insert((Visibility::Hidden,InheritedVisibility::HIDDEN,SceneContactTag::Ignore));true
+}
 fn publish(world: &mut World, source: &Source, ice: &Ice, frame: LocalFrame) -> bool {
+    if source.mask&(1<<ice.model.index)==0 || (source.hd&&!ice.confirmed){return hide_ice(world,ice);}
     if world.get_entity(ice.entity).is_err() {
         return false;
     }
@@ -303,14 +387,26 @@ fn publish(world: &mut World, source: &Source, ice: &Ice, frame: LocalFrame) -> 
     ));
     !shown
 }
+// Exactly the existing generated cone geometry/contact owner, initialized
+// from authoritative current marks. Stable slot indices are never compacted.
+fn spawn_ice(world:&mut World,source:&Source,index:u8,a:[f32;4],frame:LocalFrame,
+    marks:&dyn ConfirmedObjectFrostRead,mesh:&Handle<Mesh>,material:&Handle<StandardMaterial>)->Option<Ice>{
+    let mut model=GlobalTreeIcicle{id:source.id,index,anchor_model:Vec3::new(a[0],a[1],a[2]),radius_model:a[3],full_length_model:stable_length(source.id,index),fraction:1.};
+    let target=confirmed_fraction(source,model,marks)?;model.fraction=target;
+    let tr=transform(source,model,frame);
+    let entity=world.spawn((Name::new("E281 global measured canopy icicle"),model,Mesh3d(mesh.clone()),MeshMaterial3d(material.clone()),tr,
+        GlobalTransform::from(tr),Visibility::Inherited,InheritedVisibility::VISIBLE,
+        Aabb::from_min_max(Vec3::new(-anchors::ICE_CONE_RADIUS_M,-0.5,-anchors::ICE_CONE_RADIUS_M),Vec3::new(anchors::ICE_CONE_RADIUS_M,0.5,anchors::ICE_CONE_RADIUS_M)),
+        NotShadowCaster,VegetationFrostAttachment{id:source.id,source_scene:source.scene,produced_frame:frame})).id();
+    let ice=Ice{entity,model,target,confirmed:true};
+    if !publish(world,source,&ice,frame){world.despawn(entity);return None;}
+    Some(ice)
+}
 impl GlobalVegetationIcicles {
     pub fn entity(&self, id: DecorId, index: u8) -> Option<Entity> {
-        self.trees
-            .get(&id)?
-            .ice
-            .iter()
-            .find(|i| i.model.index == index)
-            .map(|i| i.entity)
+        let tree=self.trees.get(&id)?;
+        if index>=MAX_ICICLES_PER_TREE as u8||tree.source.mask&(1<<index)==0{return None;}
+        tree.ice.iter().find(|i|i.model.index==index).map(|i|i.entity)
     }
     pub fn invalidate_marks(&mut self) {
         self.revision = None;
@@ -347,6 +443,7 @@ impl GlobalVegetationIcicles {
         }
         self.revision = None;
         self.mark_cache.clear();
+        self.hd_sources.clear();
     }
     /// After existing decor activation and transform propagation (or explicit
     /// rebase synchronization), before actual contact picks. Never use as an
@@ -360,6 +457,9 @@ impl GlobalVegetationIcicles {
         dt_s: f32,
     ) -> IcicleStats {
         let mut stats = IcicleStats::default();
+        let bank=world.get_resource::<VerifiedOwnerTreeBank>().map(|b|b.profile_tag());
+        if self.bank_identity!=bank{self.clear(world);self.bank_identity=bank;}
+        if bank==Some(None){self.clear(world);return stats;}
         let Some(stamp) = marks.presentation_stamp() else {
             self.clear(world);
             return stats;
@@ -389,7 +489,7 @@ impl GlobalVegetationIcicles {
             self.clear(world);
             return stats;
         }
-        let Some(current) = sources(world, frame, observer_body) else {
+        let Some(current) = sources(world, frame, observer_body,&mut self.hd_sources) else {
             self.clear(world);
             return stats;
         };
@@ -409,19 +509,19 @@ impl GlobalVegetationIcicles {
         for id in stale {
             stats.removed += self.remove(world, id);
         }
-        if !current.is_empty() {
+        if current.iter().any(|s|s.mask!=0) {
             if self.mesh.is_none() {
                 self.mesh = Some(
                     world
                         .resource_mut::<Assets<Mesh>>()
-                        .add(Cone::new(anchors::ICE_CONE_RADIUS_M, 1.)),
+                        .add(native_ice_mesh()),
                 );
             }
             if self.material.is_none() {
                 self.material = Some(
                     world
                         .resource_mut::<Assets<StandardMaterial>>()
-                        .add(anchors::ice_material()),
+                        .add(native_ice_material()),
                 );
             }
         }
@@ -439,15 +539,23 @@ impl GlobalVegetationIcicles {
                     && tree.source.pose.y == source.pose.y
                     && tree.source.pose.z == source.pose.z;
                 let dirty = refresh_all || !same_pose || tree.applied.as_slice() != slice;
+                let prior_mask=tree.source.mask;
                 tree.source = source;
                 for ice in &mut tree.ice {
-                    if dirty {
+                    let bit=1<<ice.model.index;
+                    if source.mask&bit==0{hide_ice(world,ice);continue;}
+                    let reappeared=prior_mask&bit==0;
+                    if dirty||reappeared||!ice.confirmed {
                         if let Some(v) = confirmed_fraction(&source, ice.model, marks) {
-                            ice.target = v;
+                            ice.target = v;ice.confirmed=true;
+                            // Same stable LOD0 anchor: on reappearance show its
+                            // current canonical coverage, never stale growth.
+                            if reappeared{ice.model.fraction=v;}
                         } else {
-                            ice.target = 0.;
+                            ice.target = 0.;ice.confirmed=false;
                         }
                     }
+                    if source.hd&&!ice.confirmed{hide_ice(world,ice);stats.deferred+=1;continue;}
                     let old = ice.model.fraction;
                     let amount = dt_s.min(0.08) * THAW_RATE;
                     ice.model.fraction += (ice.target - old).clamp(-amount, amount);
@@ -464,69 +572,32 @@ impl GlobalVegetationIcicles {
                 if dirty {
                     tree.applied = slice.to_vec();
                 }
-                continue;
-            }
-            let mut list = Vec::new();
-            for (index, a) in source.anchors.iter().enumerate() {
-                let mut model = GlobalTreeIcicle {
-                    id: source.id,
-                    index: index as u8,
-                    anchor_model: Vec3::new(a[0], a[1], a[2]),
-                    radius_model: a[3],
-                    full_length_model: stable_length(source.id, index as u8),
-                    fraction: 1.,
-                };
-                let Some(target) = confirmed_fraction(&source, model, marks) else {
-                    stats.deferred += 1;
-                    continue;
-                };
-                model.fraction = target;
-                let tr = transform(&source, model, frame);
-                let entity = world
-                    .spawn((
-                        Name::new("E281 global measured canopy icicle"),
-                        model,
-                        Mesh3d(self.mesh.as_ref().unwrap().clone()),
-                        MeshMaterial3d(self.material.as_ref().unwrap().clone()),
-                        tr,
-                        GlobalTransform::from(tr),
-                        Visibility::Inherited,
-                        InheritedVisibility::VISIBLE,
-                        Aabb::from_min_max(
-                            Vec3::new(
-                                -anchors::ICE_CONE_RADIUS_M,
-                                -0.5,
-                                -anchors::ICE_CONE_RADIUS_M,
-                            ),
-                            Vec3::new(anchors::ICE_CONE_RADIUS_M, 0.5, anchors::ICE_CONE_RADIUS_M),
-                        ),
-                        NotShadowCaster,
-                        VegetationFrostAttachment {
-                            id: source.id,
-                            source_scene: source.scene,
-                            produced_frame: frame,
-                        },
-                    ))
-                    .id();
-                let ice = Ice {
-                    entity,
-                    model,
-                    target,
-                };
-                if !publish(world, &source, &ice, frame) {
-                    world.despawn(entity);
-                    stats.deferred += 1;
-                    continue;
-                }
-                list.push(ice);
-                stats.built += 1;
-            }
-            if list.len() != source.anchors.len() {
-                for ice in list {
-                    world.despawn(ice.entity);
-                    stats.removed += 1;
+                // A far HD LOD can have no supported slots at first sight.
+                // When a measured slot becomes supported later, spawn only
+                // that stable index, while retaining already-owned hidden slots.
+                if source.hd {
+                    if let (Some(mesh),Some(material))=(&self.mesh,&self.material){
+                        for (index,a) in source.anchors.iter().enumerate(){
+                            let Some(a)=*a else{continue;};
+                            if source.mask&(1<<index)==0||tree.ice.iter().any(|i|usize::from(i.model.index)==index){continue;}
+                            if let Some(ice)=spawn_ice(world,&source,index as u8,a,frame,marks,mesh,material){tree.ice.push(ice);stats.built+=1;}else{stats.deferred+=1;}
+                        }
+                    }
                 }
                 continue;
+            }
+            let mut list=Vec::new();
+            if let (Some(mesh),Some(material))=(&self.mesh,&self.material){
+                for (index,a) in source.anchors.iter().enumerate(){
+                    let Some(a)=*a else{continue;};
+                    if source.mask&(1<<index)==0{continue;}
+                    if let Some(ice)=spawn_ice(world,&source,index as u8,a,frame,marks,mesh,material){list.push(ice);stats.built+=1;}else{stats.deferred+=1;}
+                }
+            }
+            // Legacy initial source keeps its original all-slots-or-none gate.
+            // The HD sparse source can retry a missing measured slot next frame.
+            if !source.hd&&list.len()!=source.mask.count_ones() as usize{
+                for ice in list{world.despawn(ice.entity);stats.removed+=1;}continue;
             }
             self.trees.insert(
                 source.id,
@@ -540,5 +611,69 @@ impl GlobalVegetationIcicles {
         stats.trees = self.trees.len();
         stats.resident = self.trees.values().map(|t| t.ice.len()).sum();
         stats
+    }
+}
+
+#[cfg(test)]
+mod pigment_tests {
+    use super::*;
+
+    #[test]
+    fn native_pigment_changes_only_color_on_the_original_opaque_cone() {
+        let original = Mesh::from(Cone::new(anchors::ICE_CONE_RADIUS_M, 1.));
+        let painted = native_ice_mesh();
+        for attribute in [
+            Mesh::ATTRIBUTE_POSITION,
+            Mesh::ATTRIBUTE_NORMAL,
+            Mesh::ATTRIBUTE_UV_0,
+        ] {
+            assert_eq!(
+                original.try_attribute(attribute).unwrap(),
+                painted.try_attribute(attribute).unwrap()
+            );
+        }
+        assert_eq!(
+            original.try_indices_option().unwrap(),
+            painted.try_indices_option().unwrap()
+        );
+        let VertexAttributeValues::Float32x3(positions) =
+            painted.try_attribute(Mesh::ATTRIBUTE_POSITION).unwrap()
+        else {
+            panic!("original cone positions changed");
+        };
+        let VertexAttributeValues::Float32x4(colors) =
+            painted.try_attribute(Mesh::ATTRIBUTE_COLOR).unwrap()
+        else {
+            panic!("expected opaque linear vertex pigment");
+        };
+        assert_eq!(colors.len(), positions.len());
+        for (p, c) in positions.iter().zip(colors) {
+            assert_eq!(c[3], 1.);
+            assert!(c.iter().all(|v| v.is_finite() && (0. ..=1.).contains(v)));
+            let expected = if p[1] > 0. {
+                Vec3::new(0.37, 0.61, 0.81)
+            } else {
+                Vec3::new(0.76, 0.88, 0.96)
+            };
+            assert!(Vec3::new(c[0], c[1], c[2]).distance(expected) < 1e-6);
+        }
+        let material = native_ice_material();
+        assert_eq!(material.alpha_mode, AlphaMode::Opaque);
+        assert_eq!(material.metallic, 0.);
+        assert_eq!(material.specular_transmission, 0.);
+        assert_eq!(material.diffuse_transmission, 0.);
+        assert!(material.clearcoat > 0. && material.clearcoat < 0.30);
+    }
+}
+
+#[cfg(test)]
+mod hd_slot_tests {
+    use super::*;
+    #[test]
+    fn original_paths_and_dense_slots_remain_unchanged(){
+        let (_,slots,mask)=approved_path("forest/nature/conifers/pine_b_lod2.glb",DecorLod::Lod2,None).unwrap();
+        assert_eq!(mask,7);assert_eq!(slots.iter().filter(|v|v.is_some()).count(),3);
+        assert!(approved_path("forest/nature/trees/birch_a_lod1.glb",DecorLod::Lod1,None).is_none());
+        assert!(approved_path("forest/nature/trees/dead_tree_lod0.glb",DecorLod::Lod0,None).is_none());
     }
 }

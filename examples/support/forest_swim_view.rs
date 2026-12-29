@@ -3,7 +3,7 @@
 //! on land as well, always from the confirmed session pose.
 use super::*;
 use global_player_avatar::{GUEST_BODY_ASSET, GlobalPlayerAvatar, HOST_BODY_ASSET};
-use global_swim_view::{Body, EgoView, Figure, Ripples, floats};
+use global_swim_view::{Body, EgoView, Figure, Owner, Ripples, floats};
 
 /// Hides the coarser cadence of confirmed network poses.
 const PARTNER_SMOOTH_S:f32=0.07;
@@ -78,36 +78,60 @@ pub(super) fn present(world:&mut World) {
             if !first_person {
                 own_root=world.get_resource::<GlobalPlayerAvatar>().and_then(|a|a.entity());
             }
-            scene.own.present(world,&profile,frame,body.heading,own_root);
+            scene.own.present(world,&profile,frame,body.heading,own_root,Owner::Here);
         } else {
             let body=Body {foot:DVec3::Y,heading:DVec3::X,grounded:true,crouched:false};
             scene.ego.present(world,&profile,frame,&body,&global_swim_view::Motion::default(),0.,false,false);
             scene.own.motion=default();
-            scene.own.present(world,&profile,frame,DVec3::X,None);
-        }
-        // Host sees the guest's colours, a guest the host's.
-        if party.partner.is_some()&&scene.partner_avatar.as_ref().is_none_or(|(role,_)|*role!=party.role) {
-            if let Some((_,mut old))=scene.partner_avatar.take() {old.clear(world);}
-            let asset=if party.role==SessionRole::Guest {HOST_BODY_ASSET}else{GUEST_BODY_ASSET};
-            scene.partner_avatar=Some((party.role,GlobalPlayerAvatar::with_asset(asset)));
-        }
-        let Some((_,avatar))=scene.partner_avatar.as_mut() else {scene.ripples.present(world,frame,dt);return};
-        if let Some(body)=party.partner {
-            let before=scene.partner.motion;
-            scene.partner.motion.advance(&profile,&body,floats(&terrain,&profile,&body),PARTNER_SMOOTH_S,dt);
-            scene.ripples.follow(world,&profile,&body,&before,&scene.partner.motion);
-            let inside=first_person&&party.own.is_some_and(|(own,_)|own.foot.distance(scene.partner.motion.shown_foot)<INSIDE_PARTNER_M);
-            if let Err(e)=avatar.sync(world,frame,scene.partner.motion.shown_foot,body.heading,!inside,false) {
-                eprintln!("Partnerfigur: {e}");
-            }
-            scene.partner.present(world,&profile,frame,body.heading,avatar.entity());
-        } else {
-            // Disconnected or seated: no figure may linger at a stale place.
-            avatar.clear(world);
-            scene.partner.motion=default();
-            scene.partner.present(world,&profile,frame,DVec3::X,None);
+            scene.own.present(world,&profile,frame,DVec3::X,None,Owner::Here);
         }
         scene.ripples.present(world,frame,dt);
+    });
+}
+/// Runs after a possible other owner of the partner's body. Where one exists
+/// it keeps placement, gait, levels of detail and seats; only the lake pose
+/// and the ring are added. Otherwise the figure is drawn here.
+pub(super) fn present_partner(world:&mut World) {
+    let Some(party)=party(world) else {return};
+    let profile=swim_profile();
+    let (frame,dt)=(world.resource::<Pilot>().frame,world.resource::<Time>().delta_secs());
+    let terrain=Arc::clone(&world.resource::<WorldView>().terrain);
+    let other=native_visuals::remote_player::foot_body(world);
+    world.resource_scope(|world,mut scene:Mut<SwimScene>| {
+        let scene=&mut *scene;
+        let owner=if other.is_some() {Owner::Elsewhere}else{Owner::Here};
+        let Some(body)=party.partner.filter(|_|other!=Some(None)) else {
+            // Disconnected or seated: no figure may linger at a stale place.
+            if let Some((_,avatar))=scene.partner_avatar.as_mut() {avatar.clear(world);}
+            scene.partner.motion=default();
+            scene.partner.present(world,&profile,frame,DVec3::X,None,owner);
+            return;
+        };
+        let before=scene.partner.motion;
+        scene.partner.motion.advance(&profile,&body,floats(&terrain,&profile,&body),PARTNER_SMOOTH_S,dt);
+        scene.ripples.follow(world,&profile,&body,&before,&scene.partner.motion);
+        let inside=party.first_person&&!scene.outside
+            &&party.own.is_some_and(|(own,_)|own.foot.distance(scene.partner.motion.shown_foot)<INSIDE_PARTNER_M);
+        let root=match other {
+            Some(root)=>{
+                if let Some(mut v)=root.filter(|_|inside).and_then(|e|world.get_mut::<Visibility>(e)) {*v=Visibility::Hidden;}
+                root
+            }
+            None=>{
+                // Host sees the guest's colours, a guest the host's.
+                if scene.partner_avatar.as_ref().is_none_or(|(role,_)|*role!=party.role) {
+                    if let Some((_,mut old))=scene.partner_avatar.take() {old.clear(world);}
+                    let asset=if party.role==SessionRole::Guest {HOST_BODY_ASSET}else{GUEST_BODY_ASSET};
+                    scene.partner_avatar=Some((party.role,GlobalPlayerAvatar::with_asset(asset)));
+                }
+                let (_,avatar)=scene.partner_avatar.as_mut().expect("partner figure of this role");
+                if let Err(e)=avatar.sync(world,frame,scene.partner.motion.shown_foot,body.heading,!inside,false) {
+                    eprintln!("Partnerfigur: {e}");
+                }
+                avatar.entity()
+            }
+        };
+        scene.partner.present(world,&profile,frame,body.heading,root,owner);
     });
 }
 /// One quiet line on entering the water, withdrawn on the shore.

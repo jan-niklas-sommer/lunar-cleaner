@@ -53,7 +53,7 @@ use crate::{
     replica::WorldIdentity,
     terrain::ForestTerrain,
     thaw::{BeforeTiles,FINE_FACE_RESOLUTION, FrostSurface,ThawDelta},
-    transport::{BodyPose,FleetPoseFrame,FleetRigPose,HostPresence,ObjectHostPacket,SessionBinding},
+    transport::{BodyPose,FleetPoseFrame,FleetRigPose,HostPresence,ObjectHostPacket,SessionBinding,ActionHint,DirectNoContact},
 };
 use bevy::{
     math::DVec3,
@@ -421,9 +421,16 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
             SessionHeatTarget::ExposedGround(_)|SessionHeatTarget::Blocked{..}|SessionHeatTarget::Miss
                 if q.binding.peer==crate::preview_coop::HOST_PEER&&matches!(&tool.effect,ForestHeatEffect::Configured(_))=>
                     Some(RoutedHeatContact::ConfiguredNoContact),
+            SessionHeatTarget::ExposedGround(_) if q.binding.peer==crate::preview_coop::GUEST_PEER&&q.tool_index==0&&tool.id=="atem"=>
+                Some(RoutedHeatContact::GuestDirectNoContact(DirectNoContact::ExposedGround)),
+            SessionHeatTarget::Blocked{..} if q.binding.peer==crate::preview_coop::GUEST_PEER&&q.tool_index==0&&tool.id=="atem"=>
+                Some(RoutedHeatContact::GuestDirectNoContact(DirectNoContact::Blocked)),
+            SessionHeatTarget::Miss if q.binding.peer==crate::preview_coop::GUEST_PEER&&q.tool_index==0&&tool.id=="atem"=>
+                Some(RoutedHeatContact::GuestDirectNoContact(DirectNoContact::Miss)),
             _ => None,
         })
     }
+    fn current_object_revision(&self)->Option<u64>{Some(self.marks.revision())}
     fn commit_object(
         &mut self,
         q: HostRouteQuery,
@@ -503,7 +510,7 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
         let (distance,visual_end)=match contact {
             RoutedHeatContact::Ground(g)=>(g.distance_m,g.point),
             RoutedHeatContact::Object(o)=>(f64::from(o.distance_m),o.live_body_point),
-            RoutedHeatContact::ConfiguredNoContact=>return Err("no-contact activation cannot be queued".into()),
+            RoutedHeatContact::ConfiguredNoContact|RoutedHeatContact::GuestDirectNoContact(_)=>return Err("no-contact activation cannot be queued".into()),
         };
         let aim=RuntimeHeatAim{camera:q.view.view.camera,standing_eye_m:None,snow_depth_m:self.thickness};
         self.configured.queue.enqueue_accepted(HostConfiguredEffects::EPOCH,now,
@@ -790,6 +797,7 @@ pub struct GlobalSessionBridge {
     story_inbox:Option<GuestStoryInbox>,
     guest_story_interest:bool,
     story_wire_error:Option<String>,
+    guest_story_context_failure:Option<(SessionBinding,String)>,
     // One bounded encoded optional frame (or proof failure) at exact source.
     // Retries of the same frontier never rescan the canonical sparse surface.
     host_story_cache:Option<(SessionBinding,u64,Result<Vec<u8>,String>)>,
@@ -825,7 +833,7 @@ impl GlobalSessionBridge {
             guest_world_time_opt_in: false,
             world_time_wire_error: None,
             story_wire_identity:None,story_context:None,story_inbox:None,
-            guest_story_interest:false,story_wire_error:None,host_story_cache:None,
+            guest_story_interest:false,story_wire_error:None,guest_story_context_failure:None,host_story_cache:None,
         }
     }
     pub fn fresh_solo(start: &SessionStart<'_>) -> Result<Self, String> {
@@ -1098,6 +1106,23 @@ impl GlobalSessionBridge {
         Ok(())
     }
     pub(crate) fn extended_world_identity(&self)->Option<WorldIdentity>{ self.extended_authority }
+    /// Explicit unstarted actual extended Host/Guest only. The native entry
+    /// selects this runtime capability independently of saved world identity.
+    pub(crate) fn enable_guest_action_v8(&mut self)->Result<(),String>{
+        if self.extended_authority.is_none()||self.authority_started||self.fault.is_some(){
+            return Err("V8 guest action requires a real unstarted extended session".into());
+        }
+        match &mut self.authority{
+            SessionAuthority::Host{host,..}=>host.enable_guest_action_v8(),
+            SessionAuthority::Guest{guest}=>guest.enable_guest_action_v8(),
+            _=>Err("V8 guest action is only a network capability".into()),
+        }
+    }
+    /// (explicitly opted, negotiated ready, unsupported). Never silently use
+    /// historic heat when opted V8 did not negotiate on current binding.
+    pub(crate) fn guest_action_v8_status(&self)->(bool,bool,bool){
+        match &self.authority{SessionAuthority::Guest{guest}=>(guest.guest_action_opted(),guest.guest_action_ready(),guest.guest_action_unsupported()),_ =>(false,false,false)}
+    }
     pub(crate) fn configured_heat_capability(&self)->bool{self.extended_configured_heat}
     /// Preflight the paid rank's future effect on the actual one economy
     /// before the synchronous checkout. A factor-changing purchase cannot
@@ -1575,12 +1600,14 @@ impl GlobalSessionBridge {
     /// a story request. No guessed/admitted guest story or host wallet.
     pub(crate) fn set_guest_story_interest(&mut self,interested:bool)->Result<(),String>{
         if self.role()!=SessionRole::Guest||self.story_wire_identity.is_none(){return Err("story interest requires actual extended guest".into());}
-        self.guest_story_interest=interested;
-        if !interested{if let Some(inbox)=&mut self.story_inbox{inbox.invalidate();}}
-        Ok(())
+        // Demand governs future request work, not the validity of an already
+        // confirmed read. Keep an exact current cached view until actual
+        // FrostGuest changes frontier/binding or loses authority.
+        self.guest_story_interest=interested;Ok(())
     }
+    pub(crate) fn frozen_story_settings(&self)->&StorySettings{&self.story_settings}
     pub(crate) fn guest_story_view(&self)->Option<&GlobalStoryView>{
-        if self.fault.is_some()||!self.guest_story_interest{return None;}
+        if self.fault.is_some(){return None;}
         let SessionAuthority::Guest{guest}=&self.authority else{return None;};
         self.story_inbox.as_ref()?.view(guest.story_binding()?,guest.sequence()?)
     }
@@ -1630,12 +1657,16 @@ impl GlobalSessionBridge {
                 let inbox=self.story_inbox.as_mut().expect("actual guest inbox");
                 if inbox.binding()!=binding{inbox.reset_binding(binding).map_err(|e|e.to_string())?;}
                 inbox.observe_frontier(binding,seq).map_err(|e|e.to_string())?;
-                if !self.guest_story_interest{inbox.invalidate();let _=guest.take_story_snapshot();return Ok(());}
+                if !self.guest_story_interest{let _=guest.take_story_snapshot();return Ok(());}
                 if context.as_ref().is_none_or(|c|c.binding()!=binding){
                     // Read only immutable actual config on first demand/rejoin;
-                    // no guest wallet survives this local validation.
-                    let economy=ForestEconomy::load_for_extended(&self.asset_root,self.extended_configured_heat)?;
-                    ensure_context(context,binding,&economy)?;
+                    // no guest wallet survives this local validation. A broken
+                    // selected binding does not retry TOML/partition every frame.
+                    if let Some((old,error))=&self.guest_story_context_failure{if *old==binding{return Err(error.clone());}}
+                    let built=ForestEconomy::load_for_extended(&self.asset_root,self.extended_configured_heat)
+                        .and_then(|economy|ensure_context(context,binding,&economy));
+                    if let Err(error)=built{self.guest_story_context_failure=Some((binding,error.clone()));return Err(error);}
+                    self.guest_story_context_failure=None;
                 }
                 if let Some((b,s,bytes))=guest.take_story_snapshot(){
                     if b==binding&&s==seq{
@@ -1871,7 +1902,22 @@ impl GlobalSessionBridge {
         support: &WorldSupport,
         input: SessionFrameInput,
         dt_s: f64,
-        obstacle: impl FnMut(DVec3, f64) -> bool,
+        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+    ) -> Result<SessionSceneTick, String> {
+        self.tick_solo_scene_with_sweep(world,scene,frame,terrain,support,input,dt_s,|_,to,h|obstacle(to,h))
+    }
+
+    /// Real existing solo scene authority with the actual movement-candidate sweep.
+    pub(crate) fn tick_solo_scene_with_sweep(
+        &mut self,
+        world: &World,
+        scene: &SceneContactQuery<'_, '_>,
+        frame: LocalFrame,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        input: SessionFrameInput,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3,DVec3,f64) -> bool,
     ) -> Result<SessionSceneTick, String> {
         self.validate_frame(terrain, dt_s)?;
         // Extended identity/time can only be installed before gameplay.
@@ -1899,7 +1945,7 @@ impl GlobalSessionBridge {
         };
         let configured = &mut self.solo_configured;
         let owner = configured.owner(economy.authority_time_s(),economy.selected_index())?;
-        let mut dispatched = self.runtime.tick_dispatched_configured(
+        let mut dispatched = self.runtime.tick_dispatched_configured_with_sweep(
             terrain,
             support,
             frost,
@@ -2076,7 +2122,20 @@ impl GlobalSessionBridge {
         support: &WorldSupport,
         input: SessionFrameInput,
         dt_s: f64,
-        obstacle: impl FnMut(DVec3, f64) -> bool,
+        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+        scene_blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
+    ) -> Result<SessionTick, String> {
+        self.tick_with_sweep(terrain,support,input,dt_s,|_,to,h|obstacle(to,h),scene_blocker)
+    }
+
+    /// Existing ground-only session route with an explicit read-only sweep.
+    pub(crate) fn tick_with_sweep(
+        &mut self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        input: SessionFrameInput,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3,DVec3,f64) -> bool,
         scene_blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
     ) -> Result<SessionTick, String> {
         // Historic direct-only entry does not own an available scene
@@ -2102,7 +2161,23 @@ impl GlobalSessionBridge {
         support: &WorldSupport,
         input: SessionFrameInput,
         dt_s: f64,
-        obstacle: impl FnMut(DVec3, f64) -> bool,
+        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+        guest: Option<RoutedGuestView>,
+    ) -> Result<SessionTick, String> {
+        self.tick_host_scene_with_sweep(world,scene,frame,terrain,support,input,dt_s,|_,to,h|obstacle(to,h),guest)
+    }
+
+    /// Same real Host authority; local movement permits explicit candidate sweeps.
+    pub(crate) fn tick_host_scene_with_sweep(
+        &mut self,
+        world: &World,
+        scene: &SceneContactQuery<'_, '_>,
+        frame: LocalFrame,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        input: SessionFrameInput,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3,DVec3,f64) -> bool,
         guest: Option<RoutedGuestView>,
     ) -> Result<SessionTick, String> {
         if self.role() != SessionRole::Host || input.trusted_guest.is_some() {
@@ -2133,7 +2208,23 @@ impl GlobalSessionBridge {
         support: &WorldSupport,
         input: SessionFrameInput,
         dt_s: f64,
-        obstacle: impl FnMut(DVec3, f64) -> bool,
+        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+        display_tool: &ForestTool,
+    ) -> Result<SessionTick, String> {
+        self.tick_guest_scene_with_sweep(world,scene,frame,terrain,support,input,dt_s,|_,to,h|obstacle(to,h),display_tool)
+    }
+
+    /// Same Guest prediction/read-only route; no new local thaw authority.
+    pub(crate) fn tick_guest_scene_with_sweep(
+        &mut self,
+        world: &World,
+        scene: &SceneContactQuery<'_, '_>,
+        frame: LocalFrame,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        input: SessionFrameInput,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3,DVec3,f64) -> bool,
         display_tool: &ForestTool,
     ) -> Result<SessionTick, String> {
         if self.role() != SessionRole::Guest || input.trusted_guest.is_some() {
@@ -2150,7 +2241,7 @@ impl GlobalSessionBridge {
         support: &WorldSupport,
         input: SessionFrameInput,
         dt_s: f64,
-        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+        mut obstacle: impl FnMut(DVec3,DVec3,f64) -> bool,
         mut scene_blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
         host_scene: Option<(
             &World,
@@ -2176,7 +2267,7 @@ impl GlobalSessionBridge {
                 ..
             } => {
                 let mut solo_receipt_sequences=Vec::new();
-                let runtime = self.runtime.tick(
+                let runtime = self.runtime.tick_with_sweep(
                     terrain,
                     support,
                     frost,
@@ -2223,7 +2314,7 @@ impl GlobalSessionBridge {
                         ..Default::default()
                     }
                 };
-                let evidence = self.runtime.step_movement_only_with_evidence(
+                let evidence = self.runtime.step_movement_only_with_evidence_and_sweep(
                     terrain,
                     support,
                     motion,
@@ -2275,7 +2366,7 @@ impl GlobalSessionBridge {
                 let network_result = if let Some((world, scene, frame, guest)) = host_scene {
                     let eye_height_m = if enabled {
                         self.runtime
-                            .standing_ground_eye_height(terrain, support, &mut obstacle)
+                            .standing_ground_eye_height(terrain,support,|foot,h|obstacle(foot,foot,h))
                             .unwrap_or(0.)
                     } else {
                         0.
@@ -2404,6 +2495,7 @@ impl GlobalSessionBridge {
             }
             SessionAuthority::Guest { guest } => {
                 let network = guest.poll();
+                if guest.guest_action_opted(){guest.request_action_support()?;}
                 if self.guest_world_time_opt_in && guest.surface().is_some() {
                     self.world_time_wire_error = guest.enable_world_time_replication().err();
                 }
@@ -2459,7 +2551,7 @@ impl GlobalSessionBridge {
                         ..Default::default()
                     }
                 };
-                let evidence = self.runtime.step_movement_only_with_evidence(
+                let evidence = self.runtime.step_movement_only_with_evidence_and_sweep(
                     terrain,
                     support,
                     motion,
@@ -2505,18 +2597,30 @@ impl GlobalSessionBridge {
                             }
                             let eye_height_m = standing_scene_eye_height(
                                 terrain, support, &pose, self.runtime.settings().stand_body_m,
-                                &mut obstacle,
+                                |foot,h|obstacle(foot,foot,h),
                             );
                             let target = resolve_heat_target(
                                 world, scene, terrain, frost, tool,
                                 BodyHeatAim { frame, origin: camera.origin_body, forward: camera.forward, eye_height_m },
                                 self.runtime.snow_depth_m(),
                             ).map_err(|e| format!("guest scene contact: {e:?}"))?;
+                            if guest.guest_action_opted(){
+                                if !guest.guest_action_ready()||tool.id!="atem"{return Ok(None);}
+                                let hint=match target{
+                                    SessionHeatTarget::Ground(_)|SessionHeatTarget::Object(_)=>{
+                                        let Some(direction)=guest_scene_hint(target)else{return Ok(None);};
+                                        ActionHint::EligibleDirection(direction.to_array())
+                                    }
+                                    SessionHeatTarget::ExposedGround(_)|SessionHeatTarget::Blocked{..}|SessionHeatTarget::Miss=>ActionHint::NoEligible,
+                                };
+                                return guest.request_guest_action(hint);
+                            }
                             return match guest_scene_hint(target) {
                                 Some(direction) => guest.request_routed_heat_hint(direction),
                                 None => Ok(None),
                             };
                         }
+                        if guest.guest_action_opted(){return Ok(None);} // no scene/predicted fallback on V8
                         guest.request_visible_heat(
                             terrain,
                             HostView {

@@ -92,9 +92,13 @@ pub(super) fn home_lake(terrain:&ForestTerrain,home:DVec3,clearing_m:f64)->(DVec
     }
     panic!("FOREST_SWIM_PROOF: kein See in Reichweite")
 }
+/// FOREST_SWIM_PROOF_BOOK=1: the same session route inside the complete
+/// fieldbook presentation, including its own remote player body.
+pub(super) fn book_view()->bool {requested().is_some()&&std::env::var("FOREST_SWIM_PROOF_BOOK").as_deref()==Ok("1")}
 pub(super) fn requested()->Option<PathBuf> {std::env::var_os("FOREST_SWIM_PROOF").map(PathBuf::from)}
 pub(super) fn install(app:&mut App,out:PathBuf,start:DVec3,lake:Option<(DVec3,f64)>) {
     std::fs::create_dir_all(&out).expect("swim proof folder");
+    if book_view() {app.add_systems(PostStartup,native_visuals::begin_session);}
     app.insert_resource(SwimProof {out,start,phase:0,at:0.,shot:0,warm:0.,turned:0.,seen:0.,check:(start,1.),aside:0.,lake})
         .add_systems(Update,(
             drive.after(pilot_control).after(native_session_input).before(native_foot_dispatch).before(native_session_dispatch),

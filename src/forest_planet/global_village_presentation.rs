@@ -71,6 +71,11 @@ impl GlobalVillagePresentation {
     pub(crate) fn from_confirmed_host(story:&GlobalStoryAdapter)->Self {
         Self{world:story.world(),applied:BTreeMap::new()}
     }
+    /// Guest starts from the actual independently validated read-only view,
+    /// never a placeholder accumulator or second region partition.
+    pub(crate) fn from_confirmed_guest(story:&GlobalStoryView)->Self {
+        Self{world:story.world(),applied:BTreeMap::new()}
+    }
     /// Call once after decor tick/activation and confirmed story callbacks.
     /// Rebase and LOD swaps preserve the stable root and its one light.
     pub fn sync_host(

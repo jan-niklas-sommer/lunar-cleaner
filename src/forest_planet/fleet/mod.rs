@@ -16,7 +16,8 @@ mod probe;
 mod ready;
 mod save;
 mod service;
-pub(crate) use service::{AuthoredGarageAvailability, FieldService, FleetAvailability, FleetTierRead, TierAvailability, FIELD_SERVICE_READY_RADIUS_M};
+pub(crate) use service::{AuthoredGarageAvailability,FieldService,FleetAvailability,FleetTierRead,TierAvailability,
+    FleetBodyRead,FleetStorageDemand,FIELD_SERVICE_READY_RADIUS_M};
 mod snow;
 mod target;
 #[cfg(test)]

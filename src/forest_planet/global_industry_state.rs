@@ -5,7 +5,8 @@ use crate::{
     global_automation::{AutomationSnapshot, GlobalAutomation, JobId, Robot, RobotId, RobotKind,
         RobotQuote, RobotSettings, WorkIntent, WorkPermit, MAX_ROUTE_CELLS},
     global_supply::{BuildKind, BuildQuote, Building, BuildingId, ConsumerId, GasFieldId,
-        GlobalSupply, OrderId, ServiceNeed, ServiceRequest, SupplySettings, SupplySnapshot, MAX_TICK_S},
+        GlobalSupply,OrderId,ServiceNeed,ServiceRequest,SupplySettings,SupplySnapshot,MAX_TICK_S,
+        ConsumedServiceGrant,InstalledServiceGrant,PowerDeliveryRead,StoragePowerSnapshot},
     replica::WorldIdentity,
     save::ForestWorldIdentity,
     thaw::{FINE_FACE_RESOLUTION, FrostCell, FrostSurface, ThawDelta},
@@ -91,6 +92,11 @@ pub trait IndustryAuthority {
     fn apply_service(
         &mut self, tick: u64, consumer: ConsumerId, delivered: ServiceNeed,
     ) -> Result<(), String>;
+    /// New explicit storage profile requires an actual typed consumer.
+    /// No legacy tuple, arbitrary external-energy setter or fallback sink.
+    fn apply_service_grant(&mut self,_grant:ConsumedServiceGrant)->Result<InstalledServiceGrant,String>{
+        Err("actual storage vehicle consumer unavailable".into())
+    }
     /// Actual permits after service transfers; no generic kWh-to-m² rule.
     fn work_permits(
         &self, tick: u64, dt_s: f64, robots: &BTreeMap<RobotId, Robot>,
@@ -121,8 +127,9 @@ struct IndustrySnapshot {
 pub struct IndustryFrame {
     pub gas_flow: BTreeSet<BuildingId>,
     pub solar_flow: BTreeSet<BuildingId>,
-    pub storage_flow: BTreeSet<BuildingId>,
-    pub receipts: Vec<ThawDelta>,
+    pub storage_flow:BTreeSet<BuildingId>,
+    pub installed_power:Vec<PowerDeliveryRead>,
+    pub receipts:Vec<ThawDelta>,
 }
 
 /// One optional member of the authoritative Session state. No mutable child
@@ -175,6 +182,10 @@ impl IndustryState {
     }
     pub fn frozen_identity_bytes(&self)->Result<Vec<u8>,String> { self.settings.frozen_identity_bytes() }
     pub fn supply(&self) -> &GlobalSupply { &self.supply }
+    pub(crate) fn enable_storage_power(&mut self)->Result<(),String>{self.supply.enable_storage_power()}
+    pub(crate) fn restore_storage_power(&mut self,snap:StoragePowerSnapshot)->Result<(),String>{self.supply.restore_storage_power(snap)}
+    pub(crate) fn storage_power_evidence(&self)->Option<&StoragePowerSnapshot>{self.supply.storage_power_evidence()}
+    pub(crate) fn storage_power_snapshot(&self)->Result<Option<StoragePowerSnapshot>,String>{self.supply.storage_power_snapshot()}
     pub fn robots(&self) -> &GlobalAutomation { &self.robots }
     pub fn last_tick(&self) -> Option<u64> { self.last_tick }
     pub(crate) fn checkpoint_order_frontier(&self)->[Option<u32>;2] {self.order_frontier}
@@ -326,9 +337,17 @@ impl IndustryState {
         let frame=self.supply.tick_with_local_sunlight(tick,dt_s,&requests,sunlight)?;
         // Supply has now changed: all subsequent errors fault this owner.
         let result = (|| {
-            for grant in frame.grants {
-                let (t,consumer,delivered) = self.supply.consume_grant(grant)?;
-                owner.apply_service(t,consumer,delivered)?;
+            let mut installed_power=Vec::new();
+            for grant in frame.grants{
+                if self.supply.storage_power_enabled(){
+                    let actual=self.supply.consume_power_grant(grant)?;
+                    let installed=owner.apply_service_grant(actual)?;
+                    let confirmed=self.supply.confirm_power_install(installed)?;
+                    if confirmed.installed_kwh>0.{installed_power.push(confirmed);}
+                }else{
+                    let (t,consumer,delivered)=self.supply.consume_grant(grant)?;
+                    owner.apply_service(t,consumer,delivered)?;
+                }
             }
             let permits = owner.work_permits(tick,dt_s,self.robots.robots())?;
             let intents=self.robots.advance_with_contact(
@@ -342,7 +361,7 @@ impl IndustryState {
             }
             Ok(IndustryFrame {
                 gas_flow: frame.gas_flow, solar_flow: frame.solar_flow,
-                storage_flow: frame.storage_flow, receipts,
+                storage_flow:frame.storage_flow,installed_power,receipts,
             })
         })();
         if result.is_err() { self.faulted = true; }

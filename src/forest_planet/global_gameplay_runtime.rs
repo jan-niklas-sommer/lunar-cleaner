@@ -221,7 +221,7 @@ impl GlobalGameplayRuntime {
 
     /// The same operation with presentation evidence for actual footsteps.
     /// No duplicated integrator: both paths use the shared runtime slicing and
-    /// call GlobalMovement::step with the same exact settings/input sequence.
+    /// call the shared movement integrator with the same exact settings/input sequence.
     /// With no accepted heat receipts to preserve, errors roll back the entire
     /// movement-only frame. The callback must be a read-only scene query.
     pub fn step_movement_only_with_evidence(
@@ -232,13 +232,26 @@ impl GlobalGameplayRuntime {
         dt_s: f64,
         mut obstacle: impl FnMut(DVec3, f64) -> bool,
     ) -> Result<MovementOnlyTick, String> {
+        self.step_movement_only_with_evidence_and_sweep(terrain,support,movement,dt_s,|_,to,h|obstacle(to,h))
+    }
+
+    /// Explicit swept scene query, retaining the same staged movement copy
+    /// and exact measured footsteps. No independent movement clock.
+    pub(crate) fn step_movement_only_with_evidence_and_sweep(
+        &mut self,
+        terrain:&ForestTerrain,
+        support:&WorldSupport,
+        movement:MovementInput,
+        dt_s:f64,
+        mut obstacle:impl FnMut(DVec3,DVec3,f64)->bool,
+    )->Result<MovementOnlyTick,String>{
         let (n, h) = frame_plan(&self.settings, dt_s)?;
         let mut next = self.movement;
         let mut accumulated = MovementStep::default();
         let mut grounded_distance_m = 0.;
         for i in 0..n {
             let was_grounded = next.grounded();
-            let step = next.step(
+            let step = next.step_with_sweep(
                 terrain,
                 support,
                 &self.settings,
@@ -283,10 +296,27 @@ impl GlobalGameplayRuntime {
         economy: &mut ForestEconomy,
         input: RuntimeInput,
         dt_s: f64,
-        obstacle: impl FnMut(DVec3, f64) -> bool,
-        mut scene_blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
-        mut on_receipt: impl FnMut(&FrostSurface, &GlobalHeatReceipt),
+        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+        scene_blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
+        on_receipt: impl FnMut(&FrostSurface, &GlobalHeatReceipt),
     ) -> Result<RuntimeTick, String> {
+        self.tick_with_sweep(terrain,support,frost,economy,input,dt_s,|_,to,h|obstacle(to,h),scene_blocker,on_receipt)
+    }
+
+    /// Same accepted movement/heat timeline with an explicit read-only
+    /// capsule sweep per actual movement candidate.
+    pub(crate) fn tick_with_sweep(
+        &mut self,
+        terrain:&ForestTerrain,
+        support:&WorldSupport,
+        frost:&mut FrostSurface,
+        economy:&mut ForestEconomy,
+        input:RuntimeInput,
+        dt_s:f64,
+        obstacle:impl FnMut(DVec3,DVec3,f64)->bool,
+        mut scene_blocker:impl FnMut(CameraPose,f64)->Option<f64>,
+        mut on_receipt:impl FnMut(&FrostSurface,&GlobalHeatReceipt),
+    )->Result<RuntimeTick,String>{
         self.tick_with_heat_step(
             terrain,
             support,
@@ -355,7 +385,34 @@ impl GlobalGameplayRuntime {
         economy: &mut ForestEconomy,
         input: RuntimeInput,
         dt_s: f64,
-        obstacle: impl FnMut(DVec3, f64) -> bool,
+        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+        resolve: impl FnMut(
+            &FrostSurface,
+            &ForestEconomy,
+            RuntimeHeatAim,
+        ) -> Result<RuntimeResolvedTarget<T>, String>,
+        dispatch: impl FnMut(
+            &mut FrostSurface,
+            &mut ForestEconomy,
+            RuntimeHeatAim,
+            HeatPulse,
+        ) -> Result<RuntimeRoutedPulse<T, O>, String>,
+        on_receipt: impl FnMut(&FrostSurface, &GlobalHeatReceipt),
+    ) -> Result<DispatchedRuntimeTick<T, O>, String> {
+        self.tick_dispatched_with_sweep(terrain,support,frost,economy,input,dt_s,
+            |_,to,h|obstacle(to,h),resolve,dispatch,on_receipt)
+    }
+
+    /// Existing routed heat authority with an explicit actual body sweep.
+    pub(crate) fn tick_dispatched_with_sweep<T, O>(
+        &mut self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        frost: &mut FrostSurface,
+        economy: &mut ForestEconomy,
+        input: RuntimeInput,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3, DVec3, f64) -> bool,
         resolve: impl FnMut(
             &FrostSurface,
             &ForestEconomy,
@@ -383,7 +440,34 @@ impl GlobalGameplayRuntime {
         economy: &mut ForestEconomy,
         input: RuntimeInput,
         dt_s: f64,
-        obstacle: impl FnMut(DVec3, f64) -> bool,
+        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+        resolve: impl FnMut(
+            &FrostSurface,
+            &ForestEconomy,
+            RuntimeHeatAim,
+        ) -> Result<RuntimeResolvedTarget<T>, String>,
+        dispatch: impl FnMut(
+            &mut FrostSurface,
+            &mut ForestEconomy,
+            RuntimeHeatAim,
+            HeatPulse,
+        ) -> Result<RuntimeRoutedPulse<T, O>, String>,
+        on_receipt: impl FnMut(&FrostSurface, &GlobalHeatReceipt),
+    ) -> Result<DispatchedRuntimeTick<T, O>, String> {
+        self.tick_dispatched_configured_with_sweep(terrain,support,frost,economy,input,dt_s,
+            |_,to,h|obstacle(to,h),resolve,dispatch,on_receipt)
+    }
+
+    /// Existing routed heat authority with an explicit actual body sweep.
+    pub(crate) fn tick_dispatched_configured_with_sweep<T, O>(
+        &mut self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        frost: &mut FrostSurface,
+        economy: &mut ForestEconomy,
+        input: RuntimeInput,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3, DVec3, f64) -> bool,
         resolve: impl FnMut(
             &FrostSurface,
             &ForestEconomy,
@@ -410,7 +494,7 @@ impl GlobalGameplayRuntime {
         input: RuntimeInput,
         dt_s: f64,
         configured_route: bool,
-        obstacle: impl FnMut(DVec3, f64) -> bool,
+        obstacle: impl FnMut(DVec3, DVec3, f64) -> bool,
         mut resolve: impl FnMut(
             &FrostSurface,
             &ForestEconomy,
@@ -507,7 +591,7 @@ impl GlobalGameplayRuntime {
         economy: &mut ForestEconomy,
         input: RuntimeInput,
         dt_s: f64,
-        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+        mut obstacle: impl FnMut(DVec3, DVec3, f64) -> bool,
         mut heat_step: impl FnMut(
             &mut FrostSurface,
             &mut ForestEconomy,
@@ -542,7 +626,7 @@ impl GlobalGameplayRuntime {
 
         for i in 0..n {
             let was_grounded = self.movement.grounded();
-            let step = match self.movement.step(
+            let step = match self.movement.step_with_sweep(
                 terrain,
                 support,
                 &self.settings,
@@ -575,7 +659,7 @@ impl GlobalGameplayRuntime {
             let standing_eye = if matches!(economy.selected().id.as_str(), "atem" | "feuerstock")
                 && out.camera.forward.dot(out.camera.up) < 0.
             {
-                self.standing_ground_eye_height(terrain, support, &mut obstacle)
+                self.standing_ground_eye_height(terrain,support,|foot,h|obstacle(foot,foot,h))
             } else {
                 None
             };
@@ -724,6 +808,26 @@ mod tests {
             .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets"));
         ForestEconomy::load(&assets, sandbox).expect("actual tracked balancing.toml")
     }
+    #[test]
+    fn swept_runtime_keeps_actual_foot_and_movement_only_rollback() {
+        let t=terrain();let support=WorldSupport::default();
+        let mut runtime=GlobalGameplayRuntime::new(&t,&support,DVec3::X,DVec3::Z,0.,settings(),0.15).unwrap();
+        let before=*runtime.movement();
+        let input=MovementInput{forward:1.,..Default::default()};
+        let mut candidates=0;
+        let result=runtime.step_movement_only_with_evidence_and_sweep(&t,&support,input,0.06,|from,to,_|{
+            assert_eq!(from,before.foot_body());
+            if from!=to {candidates+=1;return true;}
+            false
+        }).unwrap();
+        assert!(candidates>0&&result.movement.blocked);
+        assert_eq!(result.grounded_distance_m,0.);
+        assert_eq!(*runtime.movement(),before);
+        let invalid=MovementInput{forward:f64::NAN,..Default::default()};
+        assert!(runtime.step_movement_only_with_evidence_and_sweep(&t,&support,invalid,0.06,|_,_,_|panic!("invalid input cannot query scene")).is_err());
+        assert_eq!(*runtime.movement(),before);
+    }
+
     #[test]
     fn actual_runtime_movement_crouched_breath_story_shop_and_rebase() {
         let t = terrain();

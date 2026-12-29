@@ -256,6 +256,38 @@ mod global_session_controls_tests {
         f
     }
     #[test]
+    fn actual_solo_control_sweep_preserves_legacy_queries_and_blocks_real_candidate() {
+        use global_session_controls::ControlObstacleActor;
+        use global_session_bridge::SessionRole;
+        let temp=Temp::new();let support=WorldSupport::default();let ctx=start(&temp.0,&support,10.);
+        let (mut old_controls,mut old)=GlobalSessionControls::fresh_solo(&ctx).unwrap();
+        let (mut sweep_controls,mut swept)=GlobalSessionControls::fresh_solo(&ctx).unwrap();
+        let input=ControlFrame{local:RuntimeInput{movement:MovementInput{forward:1.,..Default::default()},..Default::default()},
+            simulation_paused:false};
+        let (mut old_calls,mut swept_calls)=(Vec::new(),Vec::new());
+        let a=old_controls.tick(&mut old,ctx.terrain,ctx.support,input,0.06,|to,h|{
+            old_calls.push((to,h));false
+        },|_,_|None).unwrap();
+        let b=sweep_controls.tick_with_sweep(&mut swept,ctx.terrain,ctx.support,input,0.06,|actor,_,to,h|{
+            assert_eq!(actor,ControlObstacleActor::Local(SessionRole::Solo));
+            swept_calls.push((to,h));false
+        },|_,_|None).unwrap();
+        assert_eq!(old_calls,swept_calls);assert_eq!(a.session.movement,b.session.movement);
+        assert_eq!(old.runtime().movement(),swept.runtime().movement());
+        let before=swept.runtime().movement().foot_body();
+        let mut rejected=0;
+        let blocked=sweep_controls.tick_with_sweep(&mut swept,ctx.terrain,ctx.support,input,0.06,|actor,from,to,_|{
+            assert_eq!(actor,ControlObstacleActor::Local(SessionRole::Solo));
+            assert!(from.distance(before)<1e-6);
+            if from.distance(to)>1e-6 {rejected+=1;return true;}false
+        },|_,_|None).unwrap();
+        assert!(rejected>0&&blocked.session.movement.blocked);
+        assert_eq!(blocked.session.movement.advanced_m,0.);
+        assert!(swept.runtime().movement().foot_body().distance(before)<1e-6);
+        assert_eq!(blocked.hud.confirmed_area_m2,Some(0.));
+        assert!(blocked.session.authority_fault.is_none());
+    }
+    #[test]
     fn actual_controller_loopback_host_motion_heat_shop_checkpoint_rejoin() {
         let temp = Temp::new();
         let support = WorldSupport::default();

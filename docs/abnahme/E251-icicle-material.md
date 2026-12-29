@@ -1,0 +1,9 @@
+# E251 - Eigenes PBR-Eismaterial an den vorhandenen globalen Eiszapfen
+
+## Quellstand 29.12.2026 (keine neue native Abnahme)
+
+Nur der bestehende globale E281-Eiszapfen-Presenter nutzt das neue Material. Der unveränderte Bevy-Kegel erhält beim einmaligen Aufbau des geteilten Meshes eine deckende lineare Vertexfarbe nach seiner ursprünglichen lokalen Y-Achse: milchig-heller Ansatz (`0.76/0.88/0.96`) und kühler, klarer blauer werdende Spitze (`0.37/0.61/0.81`). Die vorhandene Rotation hängt die +Y-Spitze nach unten; die Gradienten bleiben bei Verkürzung, Rebase und LOD-Lebenszyklus am vorhandenen Kegel. Positionen, Normalen, UVs, Indizes, Kontaktvolumen, Anker, Schattenmodus und Mark-/Frostabdeckung bleiben exakt unverändert.
+
+Ein einziges geteiltes StandardMaterial bleibt vollständig opak, dielektrisch (metallic 0), ohne Transmission. Die gemalte Farbigkeit und die etwas diffusere Rauheit 0.43 geben dem Eis einen milchigen Körper; ein zurückhaltender echter Forward-PBR-Clearcoat (0.22, Rauheit 0.28) und dielektrische Reflexion (0.44, IOR 1.31) geben ihm eine glatte Kante im vorhandenen Licht. Es gibt keine zweite Schichtgeometrie, neue Textur, Shaderdatei, transparente Sortierung oder Maske. Auch das ursprüngliche Material der lokalen historischen Vorschau bleibt in `vegetation_icicle_anchors.rs` unangetastet.
+
+Quellregression vergleicht Positionen/Normalen/UVs/Indizes mit dem bisherigen Originalkegel, prüft die Farbenden und Alpha 1 sowie das deckende dielektrische Material ohne Transmission. **Nicht ausgeführt.** Echte E250-Sicht-/Performanceabnahme im vorhandenen nativen Build: kaltes Tageslicht und warme Dämmerung, erkennbare aber nicht übertriebene Glanzkante, keine Plastik-/Metallwirkung, keine sichtbaren Helligkeits- oder LOD-Sprünge, identische echte E281-Kontakte beim Verkürzen und Rejoin. Der ursprüngliche E281-Nachweis ersetzt nicht diese neue Materialabnahme.

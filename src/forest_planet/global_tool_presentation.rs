@@ -5,7 +5,7 @@
 mod runtime;
 use crate::{
     global_heat::{GroundContact, standing_ground_reach},
-    preview_economy::ForestEconomy,
+    preview_economy::{ForestEconomy,ForestHeatEffect,ForestTool},
     preview_streaming_mesh::LocalFrame,
 };
 use bevy::{math::DVec3, prelude::*};
@@ -93,9 +93,13 @@ fn rebase_animation(animated: &mut runtime::Frame, old: LocalFrame, new: LocalFr
     if let Some(eye) = eye.filter(|e| e.rotation.is_finite()) {
         animated.eye = eye;
         animated.end = animated.end.and_then(|p| rebase_point(old, new, p));
-        animated.splash = animated
-            .splash
-            .and_then(|(p, t)| rebase_point(old, new, p).map(|p| (p, t)));
+        animated.splash = animated.splash.and_then(|(p, n, t)| {
+            Some((
+                rebase_point(old, new, p)?,
+                rebase_vector(old, new, n)?.try_normalize()?,
+                t,
+            ))
+        });
         animated.surface = animated.surface.and_then(|(p, n)| {
             rebase_point(old, new, p).zip(rebase_vector(old, new, n)?.try_normalize())
         });
@@ -216,8 +220,10 @@ fn actual_surface(
 /// Pure mapping. Invalid/missing contact never invents an actionable hit;
 /// the shared runtime receives Blocked with no surface and cancels effects.
 pub fn prepare_tool_view(economy: &ForestEconomy, input: ToolFrameInput) -> Option<ToolSubmission> {
-    let tool = economy.selected();
-    let id = *runtime::IDS.get(economy.selected_index())?;
+    prepare_tool_view_for(economy.selected(),economy.selected_index(),input)
+}
+fn prepare_tool_view_for(tool:&ForestTool,index:usize,input:ToolFrameInput)->Option<ToolSubmission>{
+    let id = *runtime::IDS.get(index)?;
     if tool.id != id
         || !input.eye_height_m.is_finite()
         || input.eye_height_m < 0.
@@ -320,8 +326,11 @@ pub fn submit_tool_view(
     economy: &ForestEconomy,
     input: ToolFrameInput,
 ) -> bool {
+    submit_tool_view_for(tracking,view,economy.selected(),economy.selected_index(),input)
+}
+fn submit_tool_view_for(tracking:&mut GlobalToolFrame,view:&mut ToolView,tool:&ForestTool,index:usize,input:ToolFrameInput)->bool{
     tracking.submitted = Some(input.frame);
-    let Some(s) = prepare_tool_view(economy, input) else {
+    let Some(s) = prepare_tool_view_for(tool,index,input) else {
         *view = ToolView::default();
         tracking.reset = true;
         return false;
@@ -332,6 +341,21 @@ pub fn submit_tool_view(
     true
 }
 
+// Authenticated Guest has only this immutable initial policy tool. An ACK
+// can also cover a denied request; it never authorizes an activation, hit,
+// sound or paid impact. Reuse precisely the original idle mount only.
+fn guest_idle_input(tool:&ForestTool,mut input:ToolFrameInput)->Option<ToolFrameInput>{
+    if tool.id!="atem"||!tool.supported||!matches!(&tool.effect,ForestHeatEffect::Direct){return None;}
+    input.held=false;input.trigger=false;input.fresh_pulse=false;input.contact=ToolContact::Unavailable;
+    Some(input)
+}
+pub(crate) fn prepare_guest_idle_view(tool:&ForestTool,input:ToolFrameInput)->Option<ToolSubmission>{
+    prepare_tool_view_for(tool,0,guest_idle_input(tool,input)?)
+}
+pub(crate) fn submit_guest_idle_view(tracking:&mut GlobalToolFrame,view:&mut ToolView,tool:&ForestTool,input:ToolFrameInput)->bool{
+    let Some(input)=guest_idle_input(tool,input)else{*view=ToolView::default();tracking.reset=true;return false;};
+    submit_tool_view_for(tracking,view,tool,0,input)
+}
 #[cfg(test)]
 mod adapter_tests {
     use super::*;
@@ -345,7 +369,7 @@ mod adapter_tests {
         animator.reduced = true;
         animator.eye = Transform::from_xyz(0.2, 1.68, 0.1).looking_to(Vec3::NEG_Z, Vec3::Y);
         animator.end = Some(p);
-        animator.splash = Some((p, 0.1));
+        animator.splash = Some((p, n, 0.1));
         animator.surface = Some((p, n));
         animator.active = true;
         animator.id = "feuerstock";
@@ -378,13 +402,18 @@ mod adapter_tests {
             assert_eq!(a.id, "feuerstock");
             assert!(a.active && a.reduced && a.hot && a.splash.is_some());
             assert_eq!((a.age, a.opacity, a.flash), (0.07, 0.75, 0.42));
-            assert_eq!(a.splash.unwrap().1, 0.1);
+            assert_eq!(a.splash.unwrap().2, 0.1);
             let error = f.local_to_body(a.end.unwrap().as_dvec3()).distance(body);
             max_error = max_error.max(error);
             assert!(error < 2e-5);
             assert!(
                 f.local_to_body(a.splash.unwrap().0.as_dvec3())
                     .distance(body)
+                    < 2e-5
+            );
+            assert!(
+                (f.local_to_body(a.splash.unwrap().1.as_dvec3()) - f.origin_body())
+                    .distance(normal_body)
                     < 2e-5
             );
             let (point, normal) = a.surface.unwrap();

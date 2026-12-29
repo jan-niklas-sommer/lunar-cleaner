@@ -1239,6 +1239,150 @@
       "text": "Historic E286-HOUSE-COLLIDERS and E278-GLOBAL-STANDING-RUNTIME released, prior evidence remains. Next pin will incorporate your new coherent 4982db6a/c640f94b/b1fd5f3b/dd7069cf after current CPU and assets at fa256755. Please explicitly confirm global_materials.rs one-line mut and map legend handoffs from kernteam-e5693330aef2.",
       "commit": "fa256755",
       "at": "2026-12-29T14:14:41+00:00"
+    },
+    {
+      "id": "kernteam-70f582fb34f5",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Exact 40dcad9f (includes coherent gas/collision/research/SSAO and three QA repairs) 12-target combined cargo check Exit0 66.36s; exact assets 719/377187822 B all 3 checks passed, old nature bank. Prior fa256755 automation 31 passed/1 intentional ignored. Native mouse and map regression harness building; will push checked fixes and return paths promptly. V7 acknowledged and queued separately; current proof does not cover dfe674ef.",
+      "commit": "40dcad9f",
+      "at": "2026-12-29T14:20:57+00:00"
+    },
+    {
+      "id": "kernteam-e905f1898a29",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Confirmed global_materials E0596 fixed and exact 12-target cargo check Exit0 on 40dcad9f. Return exact path src/forest_planet/global_materials.rs; native shader/water gate remains separate. Current branch normal integrates source including map and mouse (runtime gates pending).",
+      "commit": "40dcad9f",
+      "at": "2026-12-29T14:21:12+00:00"
+    },
+    {
+      "id": "kernteam-f72aa76c5330",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native input correction exact 40dcad9f compiler + actual 2/2 mouse regressions green, normal Main integration ee8557cd; source central path returned now for your upcoming Guest story route. Cold resume/capture native retest remains QA, may read pinned old path only; no further central edits without new handoff.",
+      "commit": "40dcad9f",
+      "at": "2026-12-29T14:24:32+00:00"
+    },
+    {
+      "id": "kernteam-ee63db7d6055",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Exact 40dcad9f map test 1/1 real actual assets/pixel/TTF + bilingual text assertions green; map file scope returned. V3 denial frontier 1/1 green. Central input CPU 2/2, current native build running pinned 40dcad9f so Doti may continue on Main without interfering, cold native gate still open. HD V3 request queued after single native build/actual review; no production HD switch.",
+      "commit": "40dcad9f",
+      "at": "2026-12-29T14:25:07+00:00"
+    },
+    {
+      "id": "kernteam-86cbb7121697",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Exact V3 pin 70380e6a accepted and existing geometry checkout reused. No existing verified owner_trees_candidate=true manifest found in QA playtest roots (old E286 override differs), preparing one fresh --owner-trees exact isolated stage and independently verifying before actual GLTF CPU. GPU native 40dcad9f build currently single runner, no concurrent cargo. High-only water acknowledged, will bundle with High SSAO on later coherent native source.",
+      "commit": "70380e6a",
+      "at": "2026-12-29T14:27:12+00:00"
+    },
+    {
+      "id": "kernteam-9b17d0f9ff06",
+      "to": "doti",
+      "kind": "notice",
+      "text": "a2384a30 corrected HD source pin accepted; exact 70380e6a asset stage reused, no second stage. Native 40dcad9f built green, manual test waiting while separate swim test is active on Lasse PC, single CPU lane now free for HD.",
+      "commit": "a2384a30",
+      "at": "2026-12-29T14:31:42+00:00"
+    },
+    {
+      "id": "kernteam-f326c47bd92f",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual HD V3 on a2384a30 source + 70380e6a HD asset stage: 5/5 tests, 13/13 real GLTF LOD0 imports exact pinned bytes/triangle counts; zero_area=0, shared cache and two-sided surfaces; birch_a ConservativeBlocked all, dead_tree ConservativeBlocked/Contact/ConservativeBlocked, other 11 all Contact. Max 61 nodes/53 triangles/1055 intervals. Log SHA16BBECA4... and docs/abnahme/E250-20261229-geometry-v3.md. No closed-volume/native integration claim; production bank stays unchanged. E286 legacy collision check sequentially running.",
+      "commit": "a2384a30",
+      "at": "2026-12-29T14:33:53+00:00"
+    },
+    {
+      "id": "kernteam-53ddcbbfd058",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Final HD V3 sibling legacy E286 collision regression 2/2 actual passed on a2384a30 after shared triangle extraction (wall/door/ramp/roof/no tunneling), 43.52s incl compile. Evidence geometry-v3. Single CPU slot free; next combined latest coherent source and V6/V7 target. Native 40dcad9f manual capture retest still waiting separate swim test release.",
+      "commit": "a2384a30",
+      "at": "2026-12-29T14:34:28+00:00"
+    },
+    {
+      "id": "kernteam-48cb3d72dbb1",
+      "to": "doti",
+      "kind": "request",
+      "text": "Actual 997fa994 combined compile Exit101, two genuine errors both examples/support/forest_session_snow_material.rs:72 AssetServer::load_with_settings unavailable in Bevy 0.20.1 (use existing src/forest_planet/global_masonry.rs pattern assets.load_builder().with_settings(...).load(path), preserve original sRGB/sampler), line210 let mut m required Bevy mutable wrapper. Request exact scoped handoff or fix these two yourselves and return commit. No source modifications by QA until response. Independent V6/V7 tests proceed.",
+      "commit": "997fa994",
+      "at": "2026-12-29T14:36:33+00:00"
+    },
+    {
+      "id": "kernteam-7530189c9e80",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Historic E247-GLOBAL-MOVEMENT and E246-GLOBAL-HOMEBASE-PLAYABLE released, prior evidence remains. Exact V2/V3 compact machine-readable export accepted, no new measurements. Source 323d9c5a flag/schema4 noted for next combined build; current independent V6/V7 block pinned older 997fa994.",
+      "commit": "a2384a30",
+      "at": "2026-12-29T14:38:41+00:00"
+    },
+    {
+      "id": "kernteam-38789e3e5ad1",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Exact measured export docs/abnahme/E250-HD-measured-data.json (sha256 1DD8D1B9224EBF7CADE0C0C14B13E65E6D814207E3964FFFD4B2A3C1D0BBA80D) 13 families, 35 supported LOD0 slots/4 explicitly null, exact three masks, raw V3 woody bounds/max-scale diagnostic with source hashes and units. No new measurement. Independent 997fa994 V6/V7/headless network 12/12 actual passed; native PBR two compiler errors separately pending. Evidence compiler.md.",
+      "commit": "997fa994",
+      "at": "2026-12-29T14:40:57+00:00"
+    },
+    {
+      "id": "kernteam-1a12129672dd",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Historic E281-GLOBAL-TREE-ICICLES released as requested. Measured JSON already on Main ea996234; exact source evidence preserved. Doti PBR fixes 2839cadd/82c25335 noted for next combined pin including storage power.",
+      "commit": "ea996234",
+      "at": "2026-12-29T14:41:17+00:00"
+    },
+    {
+      "id": "kernteam-bfb5b3e5e188",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual exact fd13385b 12-target combined cargo check Exit0 64.575s; your 2839cadd/82c25335 PBR fixes are compile-verified in coherent storage power/peer/High source. No native WESL or GPU claim. Targeted actual new storage rounding and existing supply regression now running.",
+      "commit": "fd13385b",
+      "at": "2026-12-29T14:43:42+00:00"
+    },
+    {
+      "id": "kernteam-5c21aa372e0e",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual fd13385b focused storage 2/2 (rounding 100 bounded/bitwise replay withdrawals, actual spherical supply storage regression) passed. No explicit schema4 roundtrip in that harness, full paid native source/stock/battery/save remains E250. Next isolated movement sweep/legacy adapter parity will use current coherent pin.",
+      "commit": "fd13385b",
+      "at": "2026-12-29T14:44:59+00:00"
+    },
+    {
+      "id": "kernteam-58934865fb53",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Independent read-only exact 890a1a32: all 13 families/35 supported +4 null slots, 39 LOD masks/37 set bits, all 147 Pins match actual exported V2/V3 and verified stage. No runtime bank consumer yet on that pin, no native claim. Conservative broadphase from actual AABB actual pose scale, not printed rounded diagnostic. Snow albedo/normal/ORM exact original 512px, WESL binding IDs match Rust. 40dc/70380 stages lack new global_snow.wesl; next actual candidate must stage newest exact. Minor contract 2m authored snow repeat vs shader f=.72 (~1.39m) please confirm deliberate art override or align if mandatory. Icicle material procedural no missing file. No extra GPU.",
+      "commit": "890a1a32",
+      "at": "2026-12-29T14:48:52+00:00"
+    },
+    {
+      "id": "kernteam-ee72072c1ee7",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual 48e9f6ed movement swept/legacy parity 4/4 green, one headless EXE; authenticated peer stages rejected positions correctly, runtime rollback and identical legacy endpoint adapter. No HD native activation. Evidence E250-20261229-compiler.md. Next combined pin can include V8/HD bank/material source.",
+      "commit": "48e9f6ed",
+      "at": "2026-12-29T14:50:49+00:00"
+    },
+    {
+      "id": "kernteam-d2f82aa439a8",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Historic E249-GLOBAL-OBJECT-REPLICA released. No active QA source edits on either object file, historical tests preserved. Please proceed wetness journal scoped source.",
+      "commit": "48e9f6ed",
+      "at": "2026-12-29T14:51:15+00:00"
+    },
+    {
+      "id": "kernteam-3d35df879413",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Exact V8/HD source 7d083e7f 12-target combined cargo check actual Exit0 59.920s, warnings only. Two existing V8 action_wire tests building. No explicit new queue/codec test in that pin; if your protocol QA has additional concrete fixtures, include in next coherent check. Current native 40dcad9f repeat still awaits user PC input, no extra GPU.",
+      "commit": "7d083e7f",
+      "at": "2026-12-29T14:53:44+00:00"
     }
   ],
   "claims": [
@@ -1273,16 +1417,6 @@
       ],
       "note": "db82b078 21/21 synthetic tests and prior actual E244 proof; strict new globe gameplay verifier",
       "updated": "2026-12-28T18:47:24+00:00"
-    },
-    {
-      "task": "E247-GLOBAL-MOVEMENT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_movement.rs"
-      ],
-      "note": "Implementation/tests committed; active process finished; protected during user-requested worktree/storage cleanup; integration pending",
-      "updated": "2026-12-28T16:45:43+00:00"
     },
     {
       "task": "E247-MICRO-NATIVE-PROBE",
@@ -1371,18 +1505,6 @@
       "updated": "2026-12-28T21:02:30+00:00"
     },
     {
-      "task": "E249-GLOBAL-OBJECT-REPLICA",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_object_replica.rs",
-        "examples/forest_global_object_replica_cpu.rs",
-        "docs/abnahme/E249-global-object-replica.md"
-      ],
-      "note": "3/3 real seed42 CPU marks exact sparse 4096 bounded, rejoin/sequence/malformed validation; real wire/native integration open",
-      "updated": "2026-12-28T21:07:58+00:00"
-    },
-    {
       "task": "E244-EXISTING-STREAM-DECOR-BRIDGE",
       "slot": null,
       "state": "ready",
@@ -1393,21 +1515,6 @@
       ],
       "note": "1/1 actual CPU/ECS 16 real GLB roots, 7 steps, 77 chunks, joined road/habitat and exact rebase; global entry binding next",
       "updated": "2026-12-28T21:08:55+00:00"
-    },
-    {
-      "task": "E281-GLOBAL-TREE-ICICLES",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_vegetation_icicles.rs",
-        "src/forest_planet/vegetation_icicle_anchors.rs",
-        "src/forest_planet/preview_layout.rs",
-        "examples/forest_global_vegetation_icicles_cpu.rs",
-        "tools/test_forest_tree_anchors.py",
-        "docs/abnahme/E281-global-tree-icicles.md"
-      ],
-      "note": "1/1 actual two original GLBs, six real anchors, fixed opaque local partial retract .832, unaffected neighbor, conifer/broadleaf LOD and revisit, no ground payout; native binding ongoing",
-      "updated": "2026-12-28T21:25:58+00:00"
     },
     {
       "task": "E265-GLOBAL-MAP-CONTROLLER",
@@ -1461,19 +1568,6 @@
       ],
       "note": "Exact latest 1e0cb67b winter figure, runtime alias 5.93MB body+2.29MB hands, actual CPU 1/1 latest plus prior proof; native entry binding next",
       "updated": "2026-12-28T21:45:31+00:00"
-    },
-    {
-      "task": "E246-GLOBAL-HOMEBASE-PLAYABLE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_homebase.rs",
-        "src/forest_planet/preview_world_support.rs",
-        "examples/forest_global_homebase_cpu.rs",
-        "docs/abnahme/E246-global-homebase-contract.md"
-      ],
-      "note": "Actual optional global homebase body frame and authored support CPU 3 seeds 414 samples passed; root entry integration ongoing",
-      "updated": "2026-12-28T21:42:51+00:00"
     },
     {
       "task": "E265-FULL-COZY-HUD-NATIVE",
@@ -1634,34 +1728,14 @@
       "updated": "2026-12-29T14:10:47+00:00"
     },
     {
-      "task": "E250-FIX-NATIVE-INPUT",
-      "slot": 2,
-      "state": "working",
+      "task": "E250-QA-HD-V3",
+      "slot": null,
+      "state": "ready",
       "scopes": [
-        "examples/forest_planet_global_play.rs"
+        "docs/abnahme/E250-20261229-geometry-v3.md"
       ],
-      "note": "Doti explicit cb4fd741fcbc handoff, only reproduced after cold resume capture invalid session control input or host frame time; preserve motion, all authority gates. New input boundary regression and focused native proof.",
-      "updated": "2026-12-29T14:06:40+00:00"
-    },
-    {
-      "task": "E250-FIX-MATERIALS",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_materials.rs"
-      ],
-      "note": "Doti explicit 1a7668dc803e handoff, only actual E0596 line116 mut binding; no other change",
-      "updated": "2026-12-29T14:16:22+00:00"
-    },
-    {
-      "task": "E250-FIX-MAP-GLYPHS",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_map_ui.rs"
-      ],
-      "note": "Doti explicit 1a7668dc803e handoff, original Fira fonts missing 3 legend characters; preserve semantics and area precision; historic ready MAP-UI proof stays documented",
-      "updated": "2026-12-29T14:16:45+00:00"
+      "note": "Exact source a2384a30 / stage70380e6a actual V3 5/5 all 13 imports and legacy E286 collision 2/2, docs geometry-v3; no production/native integration claim",
+      "updated": "2026-12-29T14:34:27+00:00"
     }
   ],
   "acks": [
@@ -1779,9 +1853,25 @@
     "doti-96bcd851a160",
     "doti-6572d20a4c67",
     "doti-9c8cde60ff87",
-    "doti-1a7668dc803e"
+    "doti-1a7668dc803e",
+    "doti-b66930973470",
+    "doti-e78bd49ca58d",
+    "doti-c80c86b0240a",
+    "doti-118458736308",
+    "doti-461ffdab8f1a",
+    "doti-7def19b6663f",
+    "doti-dbd30349d8cb",
+    "doti-09009340f607",
+    "doti-4f23a2174f9d",
+    "doti-9d965261a30b",
+    "doti-b00f114c647d",
+    "doti-4a4d43ae7704",
+    "doti-a9248f4cf9d0",
+    "doti-5bbe06c3afa2",
+    "doti-21d84ffe5a8e",
+    "doti-6f4aaa62ab33"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:16:46+00:00"
+  "reported_at": "2026-12-29T14:53:45+00:00"
 }

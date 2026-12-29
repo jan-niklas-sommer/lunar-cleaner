@@ -16,12 +16,13 @@ use super::{
         self, GuestHeatIntent, GuestMovementIntent, GuestRequest, HostHeatGrant, HostPacket,
         HostPoseSnapshot, ObjectHostPacket, ObjectWireDelta, ObjectWireSnapshot, SessionBinding,
         FleetPoseFrame,FleetWireLimits,GuestFleetLane,HostFleetLane,
+        ActionHint,GuestActionRequest,ActionRay,ActionContact,ActionDenial,ActionOutcome,GuestActionDecision,HostActionReply,
     },
 };
 use crate::global_world_time::WorldTimeSnapshot;
 use bevy::{math::DVec3, prelude::Resource};
 use std::{
-    fmt, io,
+    collections::VecDeque, fmt, io,
     net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream},
     sync::{
         Arc, Mutex,
@@ -45,6 +46,10 @@ const POSE_INTERVAL_S: f64 = 0.10;
 const MAX_POLL_BYTES: usize = 4 << 20;
 // Presentation/network throttle only; never drives simulation or world phase.
 const STORY_INTERVAL:Duration=Duration::from_secs(2);
+const ACTION_REPLY_SLOTS:usize=8;
+const ACTION_PROOF_SLOTS:usize=16;
+const ACTION_PROOF_AGE:Duration=Duration::from_millis(650);
+const ACTION_SUBSCRIBE_INTERVAL:Duration=Duration::from_secs(1);
 const IO_TICK: Duration = Duration::from_millis(10);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(3);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -266,7 +271,11 @@ struct Link {
     status_budget: Arc<Budget>,
     story_tx:SyncSender<Outgoing>,
     story_budget:Arc<Budget>,
+    action_tx:SyncSender<Outgoing>,
+    action_budget:Arc<Budget>,
+    action_inbound_rx:Mutex<Receiver<NetEvent>>,
     rx: Mutex<Receiver<NetEvent>>,
+    story_inbound_rx:Mutex<Receiver<NetEvent>>,
     outbound: Arc<Budget>,
     stop: Arc<AtomicBool>,
     disconnect: Arc<AtomicU64>,
@@ -278,7 +287,12 @@ struct Worker {
     pose_rx: Receiver<Outgoing>,
     status_rx: Receiver<Outgoing>,
     story_rx:Receiver<Outgoing>,
+    action_rx:Receiver<Outgoing>,
+    action_inbound_tx:SyncSender<NetEvent>,
+    action_inbound_budget:Arc<Budget>,
     inbound: Arc<Budget>,
+    story_inbound_tx:SyncSender<NetEvent>,
+    story_inbound_budget:Arc<Budget>,
     stop: Arc<AtomicBool>,
     disconnect: Arc<AtomicU64>,
     running: Arc<AtomicBool>,
@@ -298,7 +312,10 @@ fn link_pair() -> (Link, Worker) {
     let (pose_tx, pose_rx) = mpsc::sync_channel(1);
     let (status_tx, status_rx) = mpsc::sync_channel(1);
     let (story_tx,story_rx)=mpsc::sync_channel(1);
+    let (action_tx,action_rx)=mpsc::sync_channel(ACTION_REPLY_SLOTS);
+    let (action_inbound_tx,action_inbound_rx)=mpsc::sync_channel(ACTION_REPLY_SLOTS);
     let (to_main, from_worker) = mpsc::sync_channel(QUEUE_MESSAGES);
+    let (story_inbound_tx,story_inbound_rx)=mpsc::sync_channel(1);
     let stop = Arc::new(AtomicBool::new(false));
     let disconnect = Arc::new(AtomicU64::new(0));
     let running = Arc::new(AtomicBool::new(true));
@@ -310,7 +327,9 @@ fn link_pair() -> (Link, Worker) {
             status_tx,
             status_budget: Budget::new(),
             story_tx,story_budget:Budget::new(),
+            action_tx,action_budget:Budget::new(),action_inbound_rx:Mutex::new(action_inbound_rx),
             rx: Mutex::new(from_worker),
+            story_inbound_rx:Mutex::new(story_inbound_rx),
             outbound: Budget::new(),
             stop: stop.clone(),
             disconnect: disconnect.clone(),
@@ -321,7 +340,9 @@ fn link_pair() -> (Link, Worker) {
             rx: from_main,
             pose_rx,
             status_rx,story_rx,
+            action_rx,action_inbound_tx,action_inbound_budget:Budget::new(),
             inbound: Budget::new(),
+            story_inbound_tx,story_inbound_budget:Budget::new(),
             stop,
             disconnect,
             running,
@@ -339,6 +360,10 @@ impl Link {
             self.close(connection);
         }
         result
+    }
+    fn try_send_action_subscription(&self,connection:u64,bytes:Vec<u8>)->bool{
+        bytes.len()<=transport::MAX_ACTION_GUEST_WIRE_BYTES&&self.outbound.reserve(bytes).ok().is_some_and(|frame|
+            self.tx.try_send(Outgoing{connection,frame}).is_ok())
     }
     /// Optional presentation does not displace/close an already queued paid
     /// frost frame. No sequence is consumed if this bounded enqueue is full.
@@ -363,17 +388,46 @@ impl Link {
         bytes.len()<=transport::MAX_STORY_PACKET_BYTES&&self.story_budget.reserve(bytes).ok().is_some_and(|frame|
             self.story_tx.try_send(Outgoing{connection,frame}).is_ok())
     }
+    /// Optional tiny host replies only. A full lane drops the presentation
+    /// witness, never a paid command or delta. Requests use reliable send.
+    fn try_send_action_reply(&self,connection:u64,bytes:Vec<u8>)->bool{
+        transport::is_action_reply(&bytes)&&bytes.len()<=transport::MAX_ACTION_HOST_WIRE_BYTES
+            &&self.action_budget.reserve(bytes).ok().is_some_and(|frame|
+                self.action_tx.try_send(Outgoing{connection,frame}).is_ok())
+    }
     fn close(&self, connection: u64) {
         self.disconnect.store(connection, Ordering::Release);
     }
     fn event(&self) -> Option<NetEvent> {
-        self.rx.lock().ok()?.try_recv().ok()
+        // Never allow an optional story frame to consume a reliable inbound
+        // slot or precede a buffered authoritative delta/connection event.
+        if let Ok(event)=self.rx.lock().ok()?.try_recv(){return Some(event);}
+        if let Ok(event)=self.action_inbound_rx.lock().ok()?.try_recv(){return Some(event);}
+        self.story_inbound_rx.lock().ok()?.try_recv().ok()
     }
     fn alive(&self) -> bool {
         self.running.load(Ordering::Acquire)
     }
 }
 impl Worker {
+    /// Routing hint only, after the socket's existing authentication. The
+    /// main owner still checks exact binding, direction and canonical bytes.
+    /// Reject oversize before clone, and drop full optional inbound slot
+    /// without touching the reliable byte/message budget or stopping worker.
+    fn try_story_event(&self,connection:u64,bytes:&[u8])->bool{
+        let valid_size=if transport::is_story_request(bytes){
+            // Fixed FSTNET01 header (52) + canonical one-byte V7 request.
+            bytes.len()==53
+        }else{transport::is_story_host_frame(bytes)&&bytes.len()<=transport::MAX_STORY_PACKET_BYTES};
+        if !valid_size{return false;}
+        self.story_inbound_budget.reserve(bytes.to_vec()).ok().is_some_and(|frame|
+            self.story_inbound_tx.try_send(NetEvent::Packet(connection,frame)).is_ok())
+    }
+    fn try_action_reply_event(&self,connection:u64,bytes:&[u8])->bool{
+        transport::is_action_reply(bytes)&&bytes.len()<=transport::MAX_ACTION_HOST_WIRE_BYTES
+            &&self.action_inbound_budget.reserve(bytes.to_vec()).ok().is_some_and(|frame|
+                self.action_inbound_tx.try_send(NetEvent::Packet(connection,frame)).is_ok())
+    }
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::Acquire)
     }
@@ -473,6 +527,15 @@ fn connection_loop(
                     }
                 }
             }
+            // The tiny action reply lane follows all already queued reliable
+            // delta/control work and uses no paid slots. Socket failure is
+            // still ordinary connection failure; queue congestion is not.
+            if let Ok(mut outgoing)=worker.action_rx.try_recv(){
+                if outgoing.connection==connection {
+                    let bytes=std::mem::take(&mut outgoing.frame.bytes);
+                    if let Err(e)=ws.send(Message::Binary(bytes.into())){return format!("Forest optional action send: {e}");}
+                }
+            }
             // Story has its own one-slot budget and follows reliable/pose/
             // time. The receiver may discard superseded snapshots safely.
             if let Ok(mut outgoing)=worker.story_rx.try_recv(){
@@ -484,6 +547,16 @@ fn connection_loop(
         }
         match ws.read() {
             Ok(Message::Binary(bytes)) => {
+                // Only the host-role V8 reply is optional. Guest V8 requests
+                // remain reliable, ordered with legacy controls/commands.
+                if transport::is_action_reply(&bytes){
+                    if bytes.len()<=receive_limit{let _=worker.try_action_reply_event(connection,&bytes);}
+                    continue;
+                }
+                if transport::is_story_request(&bytes)||transport::is_story_host_frame(&bytes){
+                    if bytes.len()<=receive_limit{let _=worker.try_story_event(connection,&bytes);}
+                    continue;
+                }
                 if bytes.len() > receive_limit {
                     return "Forest receive message exceeds role limit".into();
                 }
@@ -713,6 +786,10 @@ impl AcceptedConfiguredActivation {
     pub fn tool_index(&self)->usize{self.tool_index}
     pub fn pulse(&self)->HeatPulse{self.pulse}
 }
+/// Trusted direct Hauch read from the same current real host scene resolver.
+/// Any hit carries actual normal/point; a dry/air read carries no point.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct DirectActionRead {pub ray:ActionRay,pub contact:ActionContact}
 pub trait RoutedHostHeat {
     fn resolve(
         &mut self,
@@ -729,6 +806,8 @@ pub trait RoutedHostHeat {
     /// eligible snow contact. A missing/invalid route or remote intent is not
     /// this witness. The same local gate consumes it once before its callback.
     fn local_configured_no_contact(&self,_binding:SessionBinding)->Option<usize>{None}
+    fn guest_direct_action(&self,_binding:SessionBinding)->Option<DirectActionRead>{None}
+    fn guest_action_object_revision(&self)->Option<u64>{None}
     fn commit_configured_activation(&mut self,_accepted:AcceptedConfiguredActivation,
         _economy:&ForestEconomy,_owner_now_s:f64)->Result<(),String>{
         Err("configured no-contact owner route not installed".into())
@@ -914,6 +993,26 @@ fn configured_activation_grant(gate:&Gate,now:f64,economy:&ForestEconomy,index:u
 // Freeze actual config identity for the running host, excluding legitimate
 // changes to ownership, selected tool, area and spending. Root must separately
 // match the saved WorldIdentity when restoring a joint frost/economy save.
+fn direct_guest_activation(gate:&Gate,now:f64,economy:&ForestEconomy)->Grant{
+    if economy.tools().first().is_none_or(|t|t.id!="atem"){
+        return denied(DVec3::Y,HeatDenial::UnownedTool);
+    }
+    let Some((_,step))=economy.server_pulse_profile(0) else{return denied(DVec3::Y,HeatDenial::UnownedTool);};
+    if now+TIME_EPS<gate.ready_s{return denied(DVec3::Y,HeatDenial::Cooldown);}
+    Grant{heat:HostHeatGrant{center:DVec3::Y,radius_m:0.,budget_m2:0.},step_s:step,denial:None,
+        object:None,configured:None,configured_activation:None,tool_index:Some(0)}
+}
+fn wire_denial(d:HeatDenial)->ActionDenial{match d{
+    HeatDenial::NoTrustedContact=>ActionDenial::NoTrustedContact,
+    HeatDenial::StalePose=>ActionDenial::StalePose,
+    HeatDenial::NotVisibleGround=>ActionDenial::NotVisibleGround,
+    HeatDenial::InvalidPose=>ActionDenial::InvalidPose,
+    HeatDenial::UnownedTool=>ActionDenial::UnownedTool,
+    HeatDenial::OutOfReach=>ActionDenial::OutOfReach,
+    HeatDenial::WrongAim=>ActionDenial::WrongAim,
+    HeatDenial::Cooldown=>ActionDenial::Cooldown,
+    HeatDenial::InvalidLedger=>ActionDenial::InvalidLedger,
+}}
 fn economy_profile(economy: &ForestEconomy) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     let mut add = |bytes: &[u8]| {
@@ -1013,6 +1112,9 @@ pub enum GuestEvent {
         binding: SessionBinding,
         packet: ObjectHostPacket,
     },
+    /// Only an actual authenticated V8 reply matched against this binding's
+    /// own *applied* canonical delta. Never produced from cumulative ACKs.
+    ActionDecision { binding:SessionBinding, decision:GuestActionDecision },
     Disconnected(String),
     Error(String),
 }
@@ -1050,6 +1152,9 @@ pub struct PreviewCoopHost {
     world_time_enabled: bool,
     world_time_sent: Option<WorldTimeSnapshot>,
     story_supported:bool,
+    action_supported:bool,
+    action_requested:bool,
+    pending_object_actions:VecDeque<GuestActionDecision>,
     story_requested:bool,
     story_attempt:Option<Instant>,
     pose_sequence: u64,
@@ -1229,6 +1334,7 @@ impl PreviewCoopHost {
             world_time_enabled: false,
             world_time_sent: None,
             story_supported:false,story_requested:false,story_attempt:None,
+            action_supported:false,action_requested:false,pending_object_actions:VecDeque::new(),
             pose_sequence: 0,
             last_pose_tick: 0,
             last_pose_at: None,
@@ -1263,6 +1369,13 @@ impl PreviewCoopHost {
     pub fn active_binding(&self) -> Option<SessionBinding> {
         self.active.map(|(_, b)| b)
     }
+    pub(crate) fn install_guest_action_support(&mut self,world:WorldIdentity)->Result<(),String>{
+        if world!=self.ticket.world||self.active.is_some()||self.action_supported||self.clock_s!=0.{
+            return Err("foreign or already active V8 activation support".into());
+        }
+        self.action_supported=true;Ok(())
+    }
+    pub(crate) fn guest_action_supported(&self)->bool{self.action_supported}
     pub(crate) fn install_story_support(&mut self,world:WorldIdentity)->Result<(),String>{
         if world!=self.ticket.world||self.active.is_some()||self.story_supported{return Err("foreign or already active story support".into());}
         self.story_supported=true;Ok(())
@@ -1387,6 +1500,9 @@ impl PreviewCoopHost {
             return Err(e);
         }
         self.object_sent = Some(frontier);
+        // The real mark packet is now in the reliable queue. Optional object
+        // feedback follows it; a superseded mark is never presented as current.
+        self.flush_object_action_replies(id,binding,frontier.1);
         Ok(())
     }
     pub fn publish_object_snapshot(
@@ -1461,7 +1577,7 @@ impl PreviewCoopHost {
         self.object_sent = None;
         self.world_time_enabled = false;
         self.world_time_sent = None;
-        self.story_requested=false;self.story_attempt=None;
+        self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();
         if let Some((id, _)) = self.active.take() {
             self.link.close(id);
         }
@@ -1800,7 +1916,7 @@ impl PreviewCoopHost {
         self.object_sent = None;
         self.world_time_enabled = false;
         self.world_time_sent = None;
-        self.story_requested=false;self.story_attempt=None;
+        self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();
         self.pose_sequence = 0;
         self.last_pose_tick = 0;
         self.last_pose_at = None;
@@ -1823,6 +1939,11 @@ impl PreviewCoopHost {
         if id != active {
             return Ok(None);
         }
+        if transport::is_action_reply(bytes){return Ok(None);}
+        if transport::is_action_frame(bytes){
+            return self.incoming_action(id,binding,bytes,economy,observe,router);
+        }
+        if transport::is_story_host_frame(bytes){return Ok(None);}
         if transport::is_story_request(bytes){
             // Optional unsupported/malformed presentation cannot disrupt the
             // authoritative frost connection. No guest story payload exists.
@@ -1838,6 +1959,9 @@ impl PreviewCoopHost {
         if self.fleet_pose_capability()&&!self.fleet_peer_ready()
             &&matches!(*request.request(),GuestRequest::Movement(_)|GuestRequest::Heat(_)) {
             return Err("fleet world requires authenticated v6 pose subscription before controls".into());
+        }
+        if self.action_requested&&matches!(*request.request(),GuestRequest::Heat(_)){
+            return Err("V8 guest action negotiated; legacy heat is not a fallback".into());
         }
         match *request.request() {
             GuestRequest::EnableObjectReplication => {
@@ -1940,6 +2064,97 @@ impl PreviewCoopHost {
             }
         }
     }
+    fn try_action_decision(&mut self,id:u64,binding:SessionBinding,decision:GuestActionDecision){
+        if let ActionOutcome::Accepted{contact:ActionContact::Object{revision,..},..}=decision.outcome{
+            if !self.object_enabled{return;}
+            match self.object_sent{
+                Some((_,sent)) if sent>revision=>return,
+                Some((_,sent)) if sent==revision=>{},
+                _=>{
+                    if self.pending_object_actions.len()==ACTION_REPLY_SLOTS{self.pending_object_actions.pop_front();}
+                    self.pending_object_actions.push_back(decision);return;
+                }
+            }
+        }
+        if let Ok(bytes)=transport::encode_action_reply(binding,HostActionReply::Decision(decision)){
+            let _=self.link.try_send_action_reply(id,bytes);
+        }
+    }
+    fn flush_object_action_replies(&mut self,id:u64,binding:SessionBinding,revision:u64){
+        let pending=std::mem::take(&mut self.pending_object_actions);
+        for decision in pending{
+            if let ActionOutcome::Accepted{contact:ActionContact::Object{revision:needed,..},..}=decision.outcome{
+                if needed==revision{self.try_action_decision(id,binding,decision);}
+                else if needed>revision{self.pending_object_actions.push_back(decision);}
+            }
+        }
+    }
+    fn incoming_action(&mut self,id:u64,binding:SessionBinding,bytes:&[u8],economy:&mut ForestEconomy,
+        observe:&mut Option<&mut dyn FnMut(&FrostSurface,&ReplicaDelta,&BeforeTiles)>,
+        router:&mut Option<&mut dyn RoutedHostHeat>)->Result<Option<HostEvent>,String>{
+        let request=transport::decode_action_request(binding,bytes).map_err(error)?;
+        let GuestActionRequest::Activate{hint,..}=request.request() else{
+            let response=if self.action_supported{self.action_requested=true;HostActionReply::Ready}else{HostActionReply::Unsupported};
+            if let Ok(bytes)=transport::encode_action_reply(binding,response){let _=self.link.try_send_action_reply(id,bytes);}
+            return Ok(None);
+        };
+        if !self.action_supported||!self.action_requested||self.fleet_pose_capability()&&!self.fleet_peer_ready(){
+            return Err("non-negotiated V8 guest action".into());
+        }
+        self.assert_ledger(economy)?;
+        let hint_dir=match hint{ActionHint::NoEligible=>DVec3::Y,ActionHint::EligibleDirection(d)=>DVec3::from_array(d)};
+        let (route,read)=if let Some(router)=router.as_deref_mut(){
+            match router.resolve(binding,self.replica.surface(),economy){
+                Ok(route)=>(route,router.guest_direct_action(binding)),Err(_)=>(None,None),
+            }
+        }else{(None,None)};
+        let grant=match (route,read,hint){
+            (None,Some(DirectActionRead{contact:ActionContact::NoContact(_),..}),_)=>
+                direct_guest_activation(&self.guest_gate,self.clock_s,economy),
+            (Some(route),Some(read),ActionHint::EligibleDirection(_)) if route.aim.tool_index==0&&matches!((route.kind,read.contact),
+                (HeatRouteKind::Ground,ActionContact::Ground{..})|(HeatRouteKind::Object,ActionContact::Object{..}))=>
+                routed_grant(&self.guest_gate,self.clock_s,self.replica.surface().radius_m(),economy,hint_dir,Some(route)),
+            (Some(_),Some(_),ActionHint::NoEligible)=>denied(hint_dir,HeatDenial::WrongAim),
+            _=>denied(hint_dir,HeatDenial::NoTrustedContact),
+        };
+        let command=request.authorize(grant.heat).map_err(error)?;
+        let(result,before)=self.apply_command(command,observe.is_some()).map_err(replica_error)?;
+        match result{
+            HostResult::Duplicate{accepted_through}=>{
+                self.send_active(&HostPacket::Ack{accepted_through,host_sequence:self.replica.sequence()})?;
+                Ok(Some(HostEvent::Duplicate{accepted_through}))
+            }
+            HostResult::Accepted{delta,receipt}=>{
+                let mut action=self.finish_accepted(delta,receipt,&grant,economy,GUEST_PEER)?;
+                self.observe_accepted(&action,before,observe);
+                self.commit_routed_object(&mut action,&grant,router,economy)?;
+                // Optional decision only after same accepted delta and actual
+                // object commit. Never rollback or close due to reply congestion.
+                if action.send_failure.is_none(){
+                    let outcome=if let Some(denial)=action.denial{Some(ActionOutcome::Denied(wire_denial(denial)))}else{
+                        read.and_then(|r|{
+                            let contact=match r.contact{
+                                ActionContact::Ground{point_body,normal_body,..}=>ActionContact::Ground{point_body,normal_body,changed:action.credited_m2>0.},
+                                ActionContact::Object{point_body,normal_body,..}=>ActionContact::Object{point_body,normal_body,changed:action.object_changed,
+                                    revision:router.as_deref()?.guest_action_object_revision()?},
+                                ActionContact::NoContact(kind)=>{
+                                    if action.credited_m2!=0.||action.credited_euros!=0.||action.accepted_object||action.accepted_configured{return None;}
+                                    ActionContact::NoContact(kind)
+                                }
+                            };
+                            Some(ActionOutcome::Accepted{ray:r.ray,contact})
+                        })
+                    };
+                    if let(Some(outcome),Some(delta),Some((current_id,current_binding)))=(outcome,action.delta.as_deref(),self.active){
+                        if current_id==id&&current_binding==binding{
+                            self.try_action_decision(id,binding,GuestActionDecision{command_sequence:delta.accepted.sequence,source_sequence:delta.sequence,outcome});
+                        }
+                    }
+                }
+                Ok(Some(HostEvent::Heat(action)))
+            }
+        }
+    }
     /// Main/Bevy update. No socket wait or blocking send. Limits frame count
     /// and bytes per tick (one large bounded snapshot/recovery is indivisible
     /// until streaming is implemented). Server time is trusted local dt only.
@@ -2003,7 +2218,7 @@ impl PreviewCoopHost {
                     Err(e) => {
                         self.link.close(id);
                         self.active = None;
-                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;
+                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();
                         events.push(HostEvent::Error(e));
                     }
                 },
@@ -2021,7 +2236,7 @@ impl PreviewCoopHost {
                 NetEvent::Closed(id, reason) => {
                     if self.active.is_some_and(|(active, _)| active == id) {
                         self.active = None;
-                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;
+                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();
                         self.guest_gate.aim = None;
                         events.push(HostEvent::Disconnected(reason));
                     }
@@ -2044,6 +2259,8 @@ impl PreviewCoopHost {
     }
 }
 
+#[derive(Clone,Copy)]
+struct AppliedActionProof{command:u64,source:u64,ground_changed:bool,received:Instant}
 #[derive(Resource)]
 pub struct PreviewCoopGuest {
     link: Link,
@@ -2053,6 +2270,9 @@ pub struct PreviewCoopGuest {
     last_session: u64,
     next_sequence: u64,
     last_heat: Option<GuestRequest>,
+    action_opted:bool,action_ready:bool,action_unsupported:bool,
+    action_subscribe_at:Option<Instant>,action_subscribe_sent:bool,last_action:Option<GuestActionRequest>,
+    action_proofs:VecDeque<AppliedActionProof>,action_consumed:u64,
     last_movement: Option<GuestRequest>,
     next_movement: u64,
     movement_acked: u64,
@@ -2084,6 +2304,8 @@ impl PreviewCoopGuest {
             last_session: 0,
             next_sequence: 1,
             last_heat: None,
+            action_opted:false,action_ready:false,action_unsupported:false,
+            action_subscribe_at:None,action_subscribe_sent:false,last_action:None,action_proofs:VecDeque::new(),action_consumed:0,
             last_movement: None,
             next_movement: 1,
             movement_acked: 0,
@@ -2109,6 +2331,57 @@ impl PreviewCoopGuest {
         self.fleet_limits=Some(limits);Ok(())
     }
     pub(crate) fn fleet_pose_capability(&self)->bool{self.fleet_limits.is_some()}
+    pub(crate) fn install_guest_action_support(&mut self,world:WorldIdentity)->Result<(),String>{
+        if world!=self.ticket.world||self.binding.is_some()||self.replica.is_some()||self.action_opted{
+            return Err("foreign or already active V8 guest activation".into());
+        }
+        self.action_opted=true;Ok(())
+    }
+    fn reset_action_binding(&mut self){
+        self.action_ready=false;self.action_unsupported=false;self.action_subscribe_at=None;self.action_subscribe_sent=false;
+        self.last_action=None;self.action_proofs.clear();self.action_consumed=0;
+    }
+    pub(crate) fn action_opted(&self)->bool{self.action_opted}
+    pub(crate) fn action_ready(&self)->bool{self.action_opted&&self.action_ready&&!self.recovering&&self.binding.is_some()}
+    pub(crate) fn action_unsupported(&self)->bool{self.action_opted&&self.action_unsupported&&self.binding.is_some()}
+    pub(crate) fn request_action_support(&mut self)->Result<(),String>{
+        if !self.action_opted||self.action_ready||self.action_unsupported||self.recovering||self.replica.is_none()
+            ||self.action_subscribe_at.is_some_and(|t|t.elapsed()<ACTION_SUBSCRIBE_INTERVAL){return Ok(());}
+        let Some(binding)=self.binding else{return Ok(());};
+        let bytes=transport::encode_action_request(binding,GuestActionRequest::Subscribe).map_err(error)?;
+        // Subscribe is sent only once per bounded retry window. Unlike an
+        // activation it has no command ID. Avoid closing a paid full queue.
+        self.action_subscribe_at=Some(Instant::now());
+        if self.link.try_send_action_subscription(1,bytes){self.action_subscribe_sent=true;}
+        Ok(())
+    }
+    pub(crate) fn send_action(&mut self,hint:ActionHint)->Result<u64,String>{
+        if !self.action_ready(){return Err("V8 guest action not negotiated".into());}
+        let binding=self.binding.ok_or("V8 guest missing binding")?;
+        let sequence=self.next_sequence;
+        let next=sequence.checked_add(1).ok_or("Forest guest command sequence exhausted")?;
+        let request=GuestActionRequest::Activate{sequence,hint};
+        let bytes=transport::encode_action_request(binding,request).map_err(error)?;
+        self.link.send(1,bytes)?;
+        self.next_sequence=next;self.last_action=Some(request);Ok(sequence)
+    }
+    fn incoming_action_reply(&mut self,binding:SessionBinding,bytes:&[u8])->Option<GuestEvent>{
+        if !self.action_opted||self.recovering||!self.action_subscribe_sent{return None;}
+        match transport::decode_action_reply(binding,bytes).ok()?{
+            HostActionReply::Ready if !self.action_unsupported=>{self.action_ready=true;None}
+            HostActionReply::Unsupported if !self.action_ready=>{self.action_unsupported=true;None}
+            HostActionReply::Decision(decision) if self.action_ready=>{
+                if decision.command_sequence<=self.action_consumed||decision.command_sequence>=self.next_sequence{return None;}
+                self.action_proofs.retain(|p|p.received.elapsed()<=ACTION_PROOF_AGE);
+                let proof=self.action_proofs.iter().find(|p|p.command==decision.command_sequence&&p.source==decision.source_sequence)?;
+                if proof.ground_changed!=decision.ground_changed(){return None;}
+                self.action_consumed=decision.command_sequence;
+                self.action_proofs.retain(|p|p.command>decision.command_sequence);
+                Some(GuestEvent::ActionDecision{binding,decision})
+            }
+            _=>None,
+        }
+    }
     pub fn reconnect(&mut self, ticket: JoinTicket) -> Result<(), String> {
         if ticket.world != self.ticket.world {
             return Err("Forest reconnect must keep exact world epoch/profile; create a new guest for another world".into());
@@ -2122,7 +2395,7 @@ impl PreviewCoopGuest {
         self.ticket = ticket;
         self.binding = None;
         self.next_sequence = 1;
-        self.last_heat = None;
+        self.last_heat = None;self.reset_action_binding();
         self.last_movement = None;
         self.next_movement = 1;
         self.movement_acked = 0;
@@ -2151,7 +2424,7 @@ impl PreviewCoopGuest {
         self.world_time_current = None;
         self.story_opted=false;self.story_request_at=None;self.story_received=None;
         self.confirmed_pose = None;
-        self.last_heat = None;
+        self.last_heat = None;self.reset_action_binding();
         self.recovering = false;
     }
     pub fn binding(&self) -> Option<SessionBinding> {
@@ -2250,6 +2523,7 @@ impl PreviewCoopGuest {
         self.binding.is_some() && self.pose_requested
     }
     pub fn send_heat(&mut self, direction: DVec3) -> Result<u64, String> {
+        if self.action_opted{return Err("V8 guest cannot fall back to legacy heat".into());}
         if self.recovering {
             return Err("Forest guest is recovering authoritative state".into());
         }
@@ -2269,6 +2543,12 @@ impl PreviewCoopGuest {
     /// Retries the same immutable heat command ID. Does not advance a frontier
     /// or invent a new budget; authoritative ACK/dedupe handles lost response.
     pub fn retry_last_heat(&self) -> Result<(), String> {
+        if self.action_opted{
+            let binding=self.binding.ok_or("V8 guest missing binding")?;
+            if !self.action_ready(){return Err("V8 guest action not negotiated".into());}
+            let request=self.last_action.ok_or("no V8 guest action to retry")?;
+            return self.link.send(1,transport::encode_action_request(binding,request).map_err(error)?);
+        }
         self.send(
             self.last_heat
                 .as_ref()
@@ -2310,11 +2590,12 @@ impl PreviewCoopGuest {
             .sequence()
             .ok_or("Forest guest has no authoritative replica")?;
         self.send(&GuestRequest::Resume { after_sequence })?;
-        self.recovering = true;
+        self.recovering = true;self.action_proofs.clear();
         Ok(())
     }
     fn incoming(&mut self, bytes: &[u8]) -> Result<Option<GuestEvent>, String> {
         let Some(binding) = self.binding else {
+            if transport::is_story_host_frame(bytes)||transport::is_story_request(bytes)||transport::is_action_frame(bytes){return Ok(None);}
             let (binding, snapshot) =
                 transport::decode_welcome(self.ticket.world, bytes).map_err(error)?;
             if binding.peer != GUEST_PEER || binding.session <= self.last_session {
@@ -2329,7 +2610,7 @@ impl PreviewCoopGuest {
             self.binding = Some(binding);
             self.last_session = binding.session;
             self.next_sequence = 1;
-            self.last_heat = None;
+            self.last_heat = None;self.reset_action_binding();
             self.last_movement = None;
             self.next_movement = 1;
             self.movement_acked = 0;
@@ -2343,6 +2624,8 @@ impl PreviewCoopGuest {
             self.recovering = false;
             return Ok(Some(GuestEvent::Ready(binding)));
         };
+        if transport::is_action_frame(bytes){return Ok(self.incoming_action_reply(binding,bytes));}
+        if transport::is_story_request(bytes){return Ok(None);}
         if transport::is_story_host_frame(bytes){
             // Superseded, malformed, unsolicited or future optional story is
             // dropped before any clone/checksum/decode. Paid FrostGuest is
@@ -2389,10 +2672,15 @@ impl PreviewCoopGuest {
             HostPacket::Delta(delta) => {
                 let replica = self.replica.as_mut().unwrap();
                 match replica.apply(&delta) {
-                    Ok(GuestResult::Applied) => Ok(Some(GuestEvent::Delta {
-                        sequence: replica.sequence(),
-                        area_m2: replica.area_m2(),
-                    })),
+                    Ok(GuestResult::Applied) => {
+                        if self.action_opted&&self.action_ready&&!self.recovering&&delta.accepted.peer==binding.peer
+                            &&delta.accepted.session==binding.session&&delta.accepted.sequence<self.next_sequence{
+                            if self.action_proofs.len()==ACTION_PROOF_SLOTS{self.action_proofs.pop_front();}
+                            self.action_proofs.push_back(AppliedActionProof{command:delta.accepted.sequence,source:delta.sequence,
+                                ground_changed:delta.frost.newly_thawed_m2>0.,received:Instant::now()});
+                        }
+                        Ok(Some(GuestEvent::Delta{sequence:replica.sequence(),area_m2:replica.area_m2()}))
+                    },
                     Ok(GuestResult::Duplicate) => Ok(Some(GuestEvent::Duplicate {
                         sequence: delta.sequence,
                     })),
@@ -2497,7 +2785,7 @@ impl PreviewCoopGuest {
                     self.dead_reported = true;
                     self.binding = None;
                     self.recovering = false;
-                    self.last_heat = None;
+                    self.last_heat = None;self.reset_action_binding();
                     events.push(GuestEvent::Disconnected(reason));
                 }
                 NetEvent::Fault(reason) => {
@@ -2528,7 +2816,11 @@ impl PreviewCoopGuest {
             self.world_time_requested = false;
             self.world_time_current = None;
             self.story_opted=false;self.story_request_at=None;self.story_received=None;
-            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }));
+            self.reset_action_binding();
+            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}));
+        }
+        if self.recovering||events.iter().any(|e|matches!(e,GuestEvent::Recovered{..})){
+            events.retain(|e| !matches!(e,GuestEvent::ActionDecision{..}));
         }
         events
     }
@@ -2550,6 +2842,15 @@ mod tests {
         assert_eq!(worker.story_rx.try_recv().unwrap().frame.bytes,vec![1]);
         assert_eq!(link.disconnect.load(super::Ordering::Acquire),0);
         assert!(link.try_send_story(1,vec![6]));
+        let optional=b"FRSTORY1-current";
+        assert!(worker.try_story_event(1,optional));
+        assert!(!worker.try_story_event(1,optional));
+        let mut oversized=optional.to_vec();oversized.resize(super::transport::MAX_STORY_PACKET_BYTES+1,0);
+        assert!(!worker.try_story_event(1,&oversized));
+        assert!(worker.event(super::NetEvent::Connected(2)).is_ok());
+        assert!(matches!(link.event(),Some(super::NetEvent::Connected(2))));
+        assert!(matches!(link.event(),Some(super::NetEvent::Packet(1,frame)) if frame.bytes==optional));
+        assert!(!worker.stopped());
     }
     #[test]
     fn explicit_transport_scope_and_private_ticket_are_fail_closed() {

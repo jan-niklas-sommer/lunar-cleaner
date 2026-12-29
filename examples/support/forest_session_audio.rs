@@ -65,17 +65,23 @@ impl WeatherAmbience {
         }
     }
 }
+/// Only successive authenticated host-confirmed Guest foot positions. No
+/// predicted local movement distance, heat ACK, tool authority or footsteps
+/// for a remote/airborne actor. Reset with actual binding/visibility.
+#[derive(Clone,Copy)]
+struct GuestFootAudio {sequence:u64,foot:DVec3,grounded:bool}
 #[derive(Resource,Default)]
 struct NativeAudioClock {
     generation:u64,
     serial:u64,
     active:bool,
     guest_binding:Option<(Option<u64>,Option<u64>)>,
+    guest_foot:Option<GuestFootAudio>,
     read:Option<SessionAudioRead>,
 }
 impl NativeAudioClock {
     fn new_lifetime(&mut self)->bool {
-        self.read=None;self.serial=0;self.guest_binding=None;
+        self.read=None;self.serial=0;self.guest_binding=None;self.guest_foot=None;
         let Some(next)=self.generation.checked_add(1) else {self.active=false;return false;};
         self.generation=next;self.active=true;true
     }
@@ -127,7 +133,7 @@ pub(super) fn begin_session(world:&mut World) {
 }
 pub(super) fn end_session(world:&mut World) {
     if let Some(mut clock)=world.get_resource_mut::<NativeAudioClock>() {
-        clock.read=None;clock.active=false;clock.serial=0;clock.guest_binding=None;
+        clock.read=None;clock.active=false;clock.serial=0;clock.guest_binding=None;clock.guest_foot=None;
     }
 }
 pub(super) fn begin_frame(world:&mut World) {
@@ -139,7 +145,7 @@ fn current_scene(play:&NativeSessionPlay,pilot:&Pilot,stream:&GlobalStreamRender
         && play.bridge.guest_session()==play.object_guest_session && view.center.is_some()
         && stream.observers_ready() && play.snow_ready && play.history_ready && !play.fatal_visual
         && play.bridge.fault().is_none() && play.bridge.surface().is_some()
-        && (play.bridge.role()!=SessionRole::Guest||play.guest_camera_frame==Some(pilot.frame))
+        && (play.bridge.role()!=SessionRole::Guest||play.guest_camera_frame==Some(pilot.frame)&&view.center==Some(pilot.dir))
 }
 pub(super) fn ready_before_dispatch(world:&mut World,play:&NativeSessionPlay,pilot:&Pilot,stream:&GlobalStreamRender,input:ControlFrame)->bool {
     if !world.contains_resource::<NativeAudioClock>() || input.simulation_paused || input.local.shop_open
@@ -157,10 +163,37 @@ pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick
         if !clock.new_lifetime() {return;}
         clock.guest_binding=binding;
     }
-    let Some(serial)=clock.serial.checked_add(1) else {clock.read=None;clock.active=false;return;};
+    let Some(serial)=clock.serial.checked_add(1) else {clock.read=None;clock.active=false;clock.guest_foot=None;return;};
     clock.serial=serial;
-    clock.read=SessionAudioRead::from_confirmed(clock.generation,serial,
-        ready&&play.history_ready&&play.snow_ready&&!play.fatal_visual,&play.bridge,tick,input);
+    let ready=ready&&play.history_ready&&play.snow_ready&&!play.fatal_visual;
+    let mut read=SessionAudioRead::from_confirmed(clock.generation,serial,ready,&play.bridge,tick,input);
+    if play.bridge.role()==SessionRole::Guest{
+        let current=if ready&&read.is_some()&&input.local.controls_enabled&&!input.local.shop_open&&!input.simulation_paused
+            &&play.bridge.guest_session().is_some()&&tick.hud.guest_session==play.bridge.guest_session(){
+            tick.hud.confirmed_pose_sequence.zip(tick.hud.confirmed_local_pose).and_then(|(sequence,p)|{
+                let foot=DVec3::from_array(p.foot_body);
+                (sequence>0&&foot.is_finite()&&foot.length_squared()>0.).then_some(GuestFootAudio{sequence,foot,grounded:p.grounded})
+            })
+        }else{None};
+        let previous=std::mem::replace(&mut clock.guest_foot,current);
+        if let (Some(r),Some(current))=(read.as_mut(),current){
+            r.grounded=current.grounded;
+            if let Some(old)=previous.filter(|old|old.sequence<current.sequence&&old.grounded&&current.grounded){
+                // Actual accepted displacement on the existing reference sphere,
+                // not the Guest prediction or an interpolated walk path.
+                // Large gaps/teleports do not synthesize a step backlog.
+                let distance=arc(old.foot.normalize(),current.foot.normalize());
+                let height=(old.foot.length()-current.foot.length()).abs();
+                if distance.is_finite()&&distance<=(f64::from(r.dt_s)*20.+0.20).min(1.0)&&height<=distance+0.30 {
+                    r.grounded_distance_m=distance;
+                }
+            }
+            // Current wire ACK can include a denied/no-effect action. Even
+            // if an intent was acknowledged, no Guest heat trigger or hiss.
+            r.controls_enabled=false;r.held=false;r.supported=false;r.local_confirmed_change=None;
+        }
+    }else{clock.guest_foot=None;}
+    clock.read=read;
 }
 fn master_volume(volume:Option<&GlobalVolume>)->f32 {volume.map_or(1.,|v|v.volume.to_linear())}
 fn present_audio(
@@ -184,6 +217,8 @@ fn present_audio(
         && book.as_ref().is_none_or(|s|s.is_hidden()) && map.as_ref().is_none_or(|m|!m.blocks_input())
         && current_scene(p,&pilot,&stream,&view));
     let read=read.as_ref().filter(|r|r.generation==clock.generation&&gain.is_finite()&&gain>0.&&current.is_some());
+    // Never accumulate hidden/muted/disconnected movement for later replay.
+    if read.is_none(){clock.guest_foot=None;}
     let weather=current.and_then(|p|p.bridge.confirmed_world_time()).and_then(|stamp|
         visuals.as_deref().and_then(|v|v.current_weather(stamp.phase_tick)))
         .filter(|_|weather_bank.is_some());
