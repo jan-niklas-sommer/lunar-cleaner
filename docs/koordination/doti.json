@@ -1352,16 +1352,16 @@
     },
     {
       "task": "E264-WEATHER-FOREST",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_weather.rs",
         "src/planet/weather.rs",
         "src/planet/weather_core.rs",
         "docs/abnahme/E264.md"
       ],
-      "note": "One shared extracted E127 seed/site kernel; preserve old WorldProfile/VolumeRound behavior via thin adapter, actual Forest sites through new frontend; no second clock/weather authority. No tests/entry writes.",
-      "updated": "2026-12-29T12:16:38+00:00"
+      "note": "Shared core and forest adapter source frozen pending final static QA/real integration.",
+      "updated": "2026-12-29T12:24:47+00:00"
     },
     {
       "task": "E269-RESEARCH-PROGRESSION",
@@ -1385,6 +1385,19 @@
       ],
       "note": "Inherited ready example entry sole writer plus scoped helper, one real Session, no main switch, no tests. Dev1 owns bridge controls and receives first-save wrapper.",
       "updated": "2026-12-29T12:23:19+00:00"
+    },
+    {
+      "task": "E267-FLEET-AUTHORITY",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet",
+        "src/forest_planet/fleet_profiles.rs",
+        "src/forest_planet/global_fleet_checkpoint.rs",
+        "docs/abnahme/E267-unified-fleet.md"
+      ],
+      "note": "Reuse actual five fleet controllers, native fleet access adapter to one canonical ForestSurfaceV1 state, prepare genuine ground receipt/charge/garage checkpoint hooks. No new physics/geometry/world or core bridge/native entry edits; coordinate developer API. No builds.",
+      "updated": "2026-12-29T12:24:48+00:00"
     }
   ],
   "acks": [
@@ -1422,5 +1435,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:23:58+00:00"
+  "reported_at": "2026-12-29T12:24:48+00:00"
 }
