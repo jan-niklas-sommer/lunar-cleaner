@@ -40,6 +40,37 @@ impl ProductCapabilities<'_>{
 }
 #[derive(Clone,Copy)]
 struct RoleTerms{profile:u64,checkpoint_extension:&'static str,capabilities:ProductCapabilities<'static>}
+/// Expected compiled role cohort, NOT an actual world, a verified peer, or a
+/// factory for a second authority. Only the already approved startup mints
+/// it. Both roles share original asset capabilities but retain their own
+/// existing actual profile/codec; Guest is the Host's read-only role.
+#[derive(Clone,Copy)]
+pub(crate) struct ProductRoleProfiles{solo:RoleTerms,host_guest:RoleTerms}
+impl ProductRoleProfiles{
+    fn terms(self,role:ProductRole)->RoleTerms{match role{ProductRole::Solo=>self.solo,ProductRole::Host|ProductRole::Guest=>self.host_guest}}
+    pub(crate) fn check_owner_codec(self,role:ProductRole,actual_extension:&str)->Result<(),String>{
+        if role==ProductRole::Guest||self.terms(role).checkpoint_extension!=actual_extension{
+            return Err("actual selected owner codec differs from the approved product role".into());
+        }Ok(())
+    }
+    /// From the real original HD tree/Fleet and exact verified robot support
+    /// tokens, before creating any role. Does not prove runtime/native import,
+    /// geometry readiness, gameplay or authenticated peer admission.
+    pub(crate) fn check_original_models(self,tree_tag:u64,fleet_tag:u64,robot_terms:&[u8])->Result<(),String>{
+        if [self.solo,self.host_guest].iter().any(|r|!r.capabilities.complete()
+            ||r.capabilities.tree_tag!=tree_tag||r.capabilities.fleet_tag!=Some(fleet_tag)
+            ||r.capabilities.robot_track_terms!=Some(robot_terms)){
+            return Err("actual verified original model banks differ from the approved product roles".into());
+        }Ok(())
+    }
+    /// At the real chosen role admission, not merely from requested flags.
+    pub(crate) fn check_actual_role(self,role:ProductRole,actual:ActualProductIdentity<'_>)->Result<(),String>{
+        let expect=self.terms(role);
+        if actual.profile!=expect.profile||!actual.capabilities.complete()||actual.capabilities!=expect.capabilities{
+            return Err("actual owner/peer world, selected capabilities or original model banks differ from the compiled product cohort".into());
+        }Ok(())
+    }
+}
 /// A future reviewed compile-time release cohort. Only the actual verified
 /// product build may fill it after the common acceptance. It is not parsed
 /// from the package or generated from user-supplied flags. Role hashes are the
@@ -118,6 +149,7 @@ fn forest_checkpoint_extension(s:&str)->bool{
 fn approval()->Result<&'static ApprovedProduct,String>{
     let a=APPROVED_PRODUCT.as_ref().ok_or("Normaler Waldplanet-Produktstart noch nicht freigegeben (E265/E271/E250).")?;
     if !lowercase_hex_commit(a.source_commit)||a.solo.profile==0||a.host.profile==0
+        ||a.solo.profile==a.host.profile||a.solo.checkpoint_extension==a.host.checkpoint_extension
         ||!a.solo.capabilities.complete()||!a.host.capabilities.complete()||a.solo.capabilities!=a.host.capabilities
         ||!forest_checkpoint_extension(a.solo.checkpoint_extension)||!forest_checkpoint_extension(a.host.checkpoint_extension)
         ||a.asset_manifest.is_empty()||a.asset_manifest.len()>MAX_MANIFEST_BYTES
@@ -337,15 +369,14 @@ impl ProductStartup{
     /// private root. No invitation creation, discovery or token read here.
     pub(crate) fn private_data_root(&self)->&Path{&self.data_root}
     pub(crate) fn source_commit(&self)->&str{self.approved.source_commit}
+    pub(crate) fn role_profiles(&self)->ProductRoleProfiles{
+        ProductRoleProfiles{solo:self.approved.solo,host_guest:self.approved.host}
+    }
     /// The actual normal owner/handshake must prove these values using the
     /// existing real frozen profile and verified original model banks. This
     /// compatibility check is not an owner constructor or a trust token.
     pub(crate) fn check_actual_role(&self,role:ProductRole,actual:ActualProductIdentity<'_>)->Result<(),String>{
-        let expect=match role{ProductRole::Solo=>self.approved.solo,
-            ProductRole::Host|ProductRole::Guest=>self.approved.host};
-        if actual.profile!=expect.profile||!actual.capabilities.complete()||actual.capabilities!=expect.capabilities{
-            return Err("actual owner/peer world, selected capabilities or original model banks differ from the compiled product cohort".into());
-        }Ok(())
+        self.role_profiles().check_actual_role(role,actual)
     }
     pub(crate) fn slot(&self,role:ProductRole)->Result<ProductSlot,String>{
         let (stem,terms)=match role{ProductRole::Solo=>("solo",self.approved.solo),ProductRole::Host=>("host",self.approved.host),

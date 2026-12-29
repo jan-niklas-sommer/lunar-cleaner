@@ -50,11 +50,22 @@ pub(super) fn install_hd_originals(app:&mut App,root:&Path)->Result<(),String>{
         return Err("competing HD Fleet original bank".into());
     }
     let bank=VerifiedHdFleetModelBank::verify(root)?;
+    install_hd_originals_verified(app,root,bank)
+}
+/// Move the same actual preverified original bank into the one native
+/// installer. The existing candidate above still verifies once. No tag-only
+/// token, alternative art loader or second expensive verification here.
+pub(super) fn install_hd_originals_verified(app:&mut App,root:&Path,bank:VerifiedHdFleetModelBank)->Result<(),String>{
+    if app.world().contains_resource::<NativeFleetOriginals>()||app.world().contains_resource::<VerifiedHdFleetModelBank>(){
+        return Err("competing HD Fleet original bank".into());
+    }
+    if !bank.matches_root(root){return Err("foreign verified HD Fleet original root".into());}
     let tag=bank.profile_tag().ok_or("unverified original HD Fleet bank")?;
     let server=app.world().get_resource::<AssetServer>().ok_or("original HD Fleet asset server missing")?;
     let mut scenes=Vec::with_capacity(15);
     for tier in 0..5{for lod in 0..3u8{
         let rel=VerifiedHdFleetModelBank::model_path(tier,lod).ok_or("missing exact original Fleet pin")?;
+        if !bank.unchanged_file(Path::new(rel)){return Err("actual verified original Fleet source changed before install".into());}
         let transport_tier=FleetTier::from_profile_id(["g_klasse","cessna","unimog","hovercraft","ufo"][tier]).ok_or("missing actual Fleet tier")?;
         if Fleet::wire_model_path(transport_tier,lod).as_deref()!=Some(rel){return Err("actual Fleet art path differs from measured pin".into());}
         scenes.push(scene(server,rel.to_owned()));

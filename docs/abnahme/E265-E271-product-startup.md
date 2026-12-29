@@ -170,3 +170,53 @@ unchanged until actual same-world full capability is available. `APPROVED_PRODUC
 remains `None`; no private data, OS folders, invitations, preference files or
 saves have been accessed, created or changed by this source-only handoff. No
 build, compile, test or native run was performed.
+
+
+### Shared native registration and approved role/source preparation
+
+The existing native candidate now calls the same `world_source()` for its
+actual seed42, ForestLayoutSettings, existing home-connected road and 10-metre
+spawn. Historical explicit swim/proof start overrides are still applied only
+by their old adapter. `install_fieldbook_session` is the actual common
+Fieldbook registration, called by today's candidate with its unchanged
+explicit preference route: same native audio, visuals/configured FX, Story,
+Fieldbook, selected Jetpack and original Fleet/industry/robot consumers in the
+same order, and the same one actual timed Extended finalizer. The bare E249
+development session keeps only its old audio/Story consumers, the older proof
+and fleet branches remain separate, and no new App, camera or authority is
+constructed.
+
+`ProductStartup::role_profiles()` exposes only the immutable **expected**
+approved Solo and Host/Guest role terms, not an actual owner or peer. Approval
+requires complete/equal capabilities, distinct exact role profile digests and
+distinct owner codec extensions. `NativeProductSources::prepare` is an
+unselected prerequisite: immutable approval first, then the actual existing
+compact tracked Station V7 Solo codec and original combined-HD V17 compact
+Host codec are compared to those expected terms. Guest matches only the Host
+role; no Guest owner codec/slot. The actual verified HD tree, Fleet and original
+robot-track support banks are constructed once from that approved install root,
+including exact frozen robot terms, and compared to both role cohorts. One
+actual shared deterministic layout/Homebase plan, spawn frame/heading and the
+same immutable bank tokens are retained; the same already shared lazy native
+movement asset root is bound only after approval and source checks, **not** an owner, connected peer, save, second authority
+or prepared live world. No `ForestEconomy` or bridge is created to guess the
+role profile hash. The existing actual detached/peer owner must eventually
+present its exact role identity and selected capability readback to
+`check_actual_role` before release.
+
+The shared native consumer install supports the typed product language/audio
+preferences and moves the actual preverified original Fleet bank into the one
+existing original-art installer (no repeat hash verification or duplicate
+loader; inexpensive original file stamps rechecked before asset request). The verified original robot token is consumed by the existing
+controller/industry registration; current candidate verification remains once
+and unchanged. Product wrapper refuses the currently incomplete on-foot
+presentation. It does not construct a product controller or select, release
+or advertise any new role: the actual complete V17 native role, topology,
+dynamic collision/replication and authenticated release plus the actual
+role-specific fieldbook/pending/save/teardown wiring still have to exist.
+Do not call this wrapper with a candidate-only controller or infer an active
+mode by unioning candidate flags. Typed fieldbook role choices and typed
+visual/weather settings remain future actual integration work. The currently
+compiled approval remains None; no product startup/private file/folder access,
+asset verification, socket, compilation, build, launch or test performed for
+this source prerequisite.

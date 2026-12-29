@@ -56,6 +56,8 @@ impl LastTransfer{
 struct GeneratorRow{gas_l:f64,installed_kwh:f64,count:u64,last_frame:u64,last:LastTransfer,before_gas_l:f64,before_installed_kwh:f64}
 #[derive(Clone,Copy,Debug,Serialize,Deserialize)]
 struct RootRow{gas_l:f64,frames:u64,last_frame:u64,last_dt:u64,last_used_l:f64,last_before_l:f64}
+#[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
+struct StorageRow{last_frame:u64,first_before:u64,last_after:u64,count:u32}
 #[derive(Clone,Copy,Debug,Default)]
 pub(crate) struct GeneratedStorageRead{pub installed_kwh:f64,pub count:u64}
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -67,10 +69,14 @@ pub(crate) struct GeneratorPowerSnapshot{
     generators:Vec<(BuildingId,GeneratorRow)>,
     #[serde(deserialize_with="roots")]
     roots:Vec<(BuildingId,RootRow)>,
+    #[serde(deserialize_with="storages")]
+    storages:Vec<(BuildingId,StorageRow)>,
+    last_frame:u64,
 }
 fn links<'de,D:Deserializer<'de>>(d:D)->Result<Vec<GeneratorLink>,D::Error>{bounded_rows::<D,GeneratorLink,MAX_BUILDINGS>(d)}
 fn generators<'de,D:Deserializer<'de>>(d:D)->Result<Vec<(BuildingId,GeneratorRow)>,D::Error>{bounded_rows::<D,(BuildingId,GeneratorRow),MAX_BUILDINGS>(d)}
 fn roots<'de,D:Deserializer<'de>>(d:D)->Result<Vec<(BuildingId,RootRow)>,D::Error>{bounded_rows::<D,(BuildingId,RootRow),MAX_BUILDINGS>(d)}
+fn storages<'de,D:Deserializer<'de>>(d:D)->Result<Vec<(BuildingId,StorageRow)>,D::Error>{bounded_rows::<D,(BuildingId,StorageRow),MAX_BUILDINGS>(d)}
 fn positive(v:f64)->bool{v.is_finite()&&v>0.}
 fn capped(v:f64,cap:f64,n:u64)->bool{v.is_finite()&&cap.is_finite()&&(v<=cap||energy_close(v,cap,n))}
 fn count_add(a:u64,b:u64)->Result<u64,String>{a.checked_add(b).ok_or("generator evidence count overflow".into())}
@@ -82,7 +88,7 @@ impl GeneratorPowerSnapshot{
         // The separate frozen recipe validation/identity bytes are checked by
         // the actual IndustrySettings on fresh/restore, never a path default.
         t.frozen_identity_bytes()?;
-        Ok(Self{schema:1,terms:TermsBits::new(t,root_rate,storage_cap)?,links:Vec::new(),generators:Vec::new(),roots:Vec::new()})
+        Ok(Self{schema:1,terms:TermsBits::new(t,root_rate,storage_cap)?,links:Vec::new(),generators:Vec::new(),roots:Vec::new(),storages:Vec::new(),last_frame:0})
     }
     /// Append only after the actual canonical paid topology purchase.
     /// These are cross-checked against the real restored root resolution.
@@ -92,16 +98,18 @@ impl GeneratorPowerSnapshot{
         }
         self.links.push(link);Ok(())
     }
+    pub(crate) fn links(&self)->&[GeneratorLink]{&self.links}
     fn link(&self,id:BuildingId)->Option<GeneratorLink>{self.links.binary_search_by_key(&id,|l|l.generator).ok().map(|i|self.links[i])}
     fn generator(&self,id:BuildingId)->Option<GeneratorRow>{self.generators.binary_search_by_key(&id,|r|r.0).ok().map(|i|self.generators[i].1)}
     fn root(&self,id:BuildingId)->Option<RootRow>{self.roots.binary_search_by_key(&id,|r|r.0).ok().map(|i|self.roots[i].1)}
+    fn storage(&self,id:BuildingId)->Option<StorageRow>{self.storages.binary_search_by_key(&id,|r|r.0).ok().map(|i|self.storages[i].1)}
     /// Initial selected generator-only gas use. Actual caller supplies the
     /// same root budget/stock as the sole GlobalSupply transaction and commits
     /// both after-values synchronously only when this complete record succeeds.
     /// Future other gas consumers require shared root evidence, not a bypass.
     pub(crate) fn record(&mut self,t:FrozenGasGeneratorTerms,frame:u64,dt_s:f64,link:GeneratorLink,
         read:GeneratorTransferRead)->Result<(),String>{
-        if self.schema!=1||frame==0||self.link(link.generator)!=Some(link)||self.terms!=TermsBits::new(t,self.terms.root_rate(),self.terms.storage_cap())?{
+        if self.schema!=1||frame==0||frame<self.last_frame||self.link(link.generator)!=Some(link)||self.terms!=TermsBits::new(t,self.terms.root_rate(),self.terms.storage_cap())?{
             return Err("unmatched actual generator frame/terms/paid link".into());
         }
         let last=LastTransfer::new(dt_s,read);let read=last.validate(t,self.terms)?;
@@ -121,15 +129,26 @@ impl GeneratorPowerSnapshot{
         let gas_l=power_add(last_before_l,read.root_after_l)?;
         if root.is_some_and(|r|gas_l<=r.gas_l){return Err("cumulative root gas no longer representable".into());}
         let new_root=RootRow{gas_l,frames,last_frame:frame,last_dt:last.dt,last_used_l:read.root_after_l,last_before_l};
+        let prior_storage=self.storage(link.storage);
+        let same_storage=prior_storage.is_some_and(|r|r.last_frame==frame);
+        if same_storage&&prior_storage.is_some_and(|r|r.last_after!=last.bits[2]){
+            return Err("generator storage frame overlaps or skips actual installed stock".into());
+        }
+        let new_storage=if same_storage{let old=prior_storage.unwrap();StorageRow{last_frame:frame,first_before:old.first_before,
+            last_after:last.bits[3],count:old.count.checked_add(1).ok_or("generator storage frame count exhausted")?}}
+            else{StorageRow{last_frame:frame,first_before:last.bits[2],last_after:last.bits[3],count:1}};
         let gi=self.generators.binary_search_by_key(&link.generator,|r|r.0);
         let ri=self.roots.binary_search_by_key(&link.root,|r|r.0);
-        if gi.is_err()&&self.generators.len()>=MAX_BUILDINGS||ri.is_err()&&self.roots.len()>=MAX_BUILDINGS{
+        let si=self.storages.binary_search_by_key(&link.storage,|r|r.0);
+        if gi.is_err()&&self.generators.len()>=MAX_BUILDINGS||ri.is_err()&&self.roots.len()>=MAX_BUILDINGS
+            ||si.is_err()&&self.storages.len()>=MAX_BUILDINGS||new_storage.count as usize>MAX_BUILDINGS{
             return Err("generator evidence row cap".into());
         }
         // All validation/arithmetic precedes mutation, including both rows.
         match gi{Ok(i)=>self.generators[i].1=row,Err(i)=>self.generators.insert(i,(link.generator,row))}
         match ri{Ok(i)=>self.roots[i].1=new_root,Err(i)=>self.roots.insert(i,(link.root,new_root))}
-        Ok(())
+        match si{Ok(i)=>self.storages[i].1=new_storage,Err(i)=>self.storages.insert(i,(link.storage,new_storage))}
+        self.last_frame=frame;Ok(())
     }
     pub(crate) fn generated_for_storage(&self,id:BuildingId)->Result<GeneratedStorageRead,String>{
         let mut result=GeneratedStorageRead::default();
@@ -147,12 +166,16 @@ impl GeneratorPowerSnapshot{
         if self.schema!=1||self.terms!=TermsBits::new(t,root_rate,storage_cap)?||self.links.as_slice()!=actual_links
             ||self.links.len()>MAX_BUILDINGS||self.links.iter().any(|r|!r.ordered())||self.links.windows(2).any(|p|p[0].generator>=p[1].generator)
             ||self.generators.len()>MAX_BUILDINGS||self.generators.windows(2).any(|p|p[0].0>=p[1].0)
-            ||self.roots.len()>MAX_BUILDINGS||self.roots.windows(2).any(|p|p[0].0>=p[1].0){
+            ||self.roots.len()>MAX_BUILDINGS||self.roots.windows(2).any(|p|p[0].0>=p[1].0)
+            ||self.storages.len()>MAX_BUILDINGS||self.storages.windows(2).any(|p|p[0].0>=p[1].0)
+            ||self.last_frame!=self.roots.iter().map(|(_,r)|r.last_frame).max().unwrap_or(0){
             return Err("invalid exact selected generator evidence/topology".into());
         }
         // (root gas sum, operations, longest generator count, latest frame).
         let mut aggregate=BTreeMap::<BuildingId,(f64,u64,u64,u64)>::new();
         let mut latest=BTreeMap::<BuildingId,Vec<GeneratorTransferRead>>::new();
+        let mut root_deadlines=BTreeMap::<BuildingId,BTreeMap<u64,u64>>::new();
+        let mut stock_groups=BTreeMap::<(BuildingId,u64),Vec<GeneratorTransferRead>>::new();
         for (id,r) in &self.generators{
             let link=self.link(*id).ok_or("generator transfer without paid topology")?;
             let root=self.root(link.root).ok_or("generator has no actual root evidence")?;
@@ -173,6 +196,10 @@ impl GeneratorPowerSnapshot{
                 ||!energy_close(r.before_gas_l,r.before_installed_kwh*t.litres_per_kwh(),r.count){
                 return Err("exact last generator receipt does not close cumulative quantities".into());
             }
+            let deadline=root_deadlines.entry(link.root).or_default().entry(r.last_frame).or_default();*deadline=(*deadline).max(r.count);
+            let storage=self.storage(link.storage).ok_or("missing generator storage frontier")?;
+            if r.last_frame>storage.last_frame{return Err("generator receipt ahead of storage frontier".into());}
+            stock_groups.entry((link.storage,r.last_frame)).or_default().push(read);
             let a=aggregate.entry(link.root).or_default();a.0=power_add(a.0,r.gas_l)?;a.1=count_add(a.1,r.count)?;
             a.2=a.2.max(r.count);a.3=a.3.max(r.last_frame);
             if r.last_frame==root.last_frame{
@@ -187,6 +214,14 @@ impl GeneratorPowerSnapshot{
                 ||!positive(dt)||dt>MAX_TICK_S||!positive(r.last_used_l)||r.last_used_l>cap||!positive(r.gas_l)
                 ||!capped(r.last_used_l,r.gas_l,ops)||!capped(r.gas_l,root_rate*MAX_TICK_S*r.frames as f64,ops)
                 ||!energy_close(r.gas_l,sum,ops){return Err("invalid shared cumulative generator root budget".into());}
+            // Distinct recorded last frames must occupy distinct positive
+            // root frames, even if different generators share earlier frames.
+            let mut required=0u64;
+            for (&deadline,&count) in root_deadlines.get(id).ok_or("missing root deadlines")?{
+                required=power_count(required)?.max(count);
+                if required>deadline{return Err("impossible shared root deadline chronology".into());}
+            }
+            if required>r.frames{return Err("shared root misses distinct positive frames".into());}
             let rows=latest.get_mut(id).ok_or("missing latest actual root transfers")?;
             rows.sort_by(|a,b|a.root_before_l.total_cmp(&b.root_before_l));
             let mut used=0.0f64;
@@ -199,13 +234,32 @@ impl GeneratorPowerSnapshot{
                 ||!capped(r.last_before_l,root_rate*MAX_TICK_S*(r.frames-1) as f64,ops){
                 return Err("latest root usage frontier changed".into());
             }
-        }Ok(())
+        }
+        let mut complete=BTreeMap::new();
+        for ((id,frame),rows) in &mut stock_groups{
+            let frontier=self.storage(*id).ok_or("missing paid generator storage frontier")?;
+            rows.sort_by(|a,b|a.storage_before_kwh.total_cmp(&b.storage_before_kwh));
+            // Older groups may omit overwritten generator rows; still deny
+            // any overlapping retained receipts. Latest group is complete.
+            if rows.windows(2).any(|w|w[0].storage_after_kwh>w[1].storage_before_kwh
+                ||*frame==frontier.last_frame&&w[0].storage_after_kwh.to_bits()!=w[1].storage_before_kwh.to_bits()){
+                return Err("overlapping or incomplete generator storage receipt chain".into());
+            }
+            if *frame==frontier.last_frame{
+                if rows.len()!=frontier.count as usize||rows.first().map(|r|r.storage_before_kwh.to_bits())!=Some(frontier.first_before)
+                    ||rows.last().map(|r|r.storage_after_kwh.to_bits())!=Some(frontier.last_after){return Err("latest generator storage frontier changed".into());}
+                complete.insert(*id,());
+            }
+        }
+        if complete.len()!=self.storages.len(){return Err("generator storage frontier without actual latest receipts".into());}
+        Ok(())
     }
     /// Both sides already validated against the actual detached paid topology,
     /// including separate real storage/source closure. Never rewrite a closed
     /// operation, prepend a link, or introduce old gas/energy/positive frames.
     pub(crate) fn validate_successor(&self,new:&Self,old_frame:u64)->Result<(),String>{
-        if self.schema!=new.schema||self.terms!=new.terms||!new.links.starts_with(&self.links){return Err("generator identity/paid topology changed".into());}
+        if self.schema!=new.schema||self.terms!=new.terms||!new.links.starts_with(&self.links)
+            ||self.last_frame>old_frame||new.last_frame<self.last_frame||new.last_frame!=self.last_frame&&new.last_frame<=old_frame{return Err("generator identity/paid topology changed".into());}
         for (id,old) in &self.generators{
             let next=new.generator(*id).ok_or("generator receipt evidence removed")?;
             generator_suffix(Some(*old),next,old_frame,self.terms)?;
@@ -219,6 +273,14 @@ impl GeneratorPowerSnapshot{
         }
         for (id,next) in &new.roots{
             if self.root(*id).is_none(){root_suffix(None,*next,old_frame,self.terms)?;}
+        }
+        for (id,old) in &self.storages{
+            let next=new.storage(*id).ok_or("generator storage frontier removed")?;
+            if next.last_frame<old.last_frame||next.last_frame==old.last_frame&&next!=*old
+                ||next.last_frame!=old.last_frame&&next.last_frame<=old_frame{return Err("generator storage frontier rollback/rewrite".into());}
+        }
+        for (id,next) in &new.storages{
+            if self.storage(*id).is_none()&&next.last_frame<=old_frame{return Err("retroactive generator storage frontier".into());}
         }Ok(())
     }
 }
@@ -279,6 +341,13 @@ mod source_regressions{
         s.validate(t,2.,300.,&s.links,1).unwrap();
         let generated=s.generated_for_storage(BuildingId(1)).unwrap();assert_eq!(generated.count,3);
         assert!(energy_close(generated.installed_kwh,stored,3));
+        let mut cross=GeneratorPowerSnapshot::fresh(t,2.,300.).unwrap();
+        let a=link(3);let b=GeneratorLink{generator:BuildingId(4),gas_from:BuildingId(2),root:BuildingId(2),storage:BuildingId(1)};
+        cross.append_link(a).unwrap();cross.append_link(b).unwrap();
+        let first=t.plan(1.,0.,2.,0.,300.).unwrap().unwrap().consume(0.,0.).unwrap();
+        cross.record(t,1,1.,a,first).unwrap();assert!(cross.record(t,1,1.,b,first).is_err());
+        let second=t.plan(1.,0.,2.,first.storage_after_kwh,300.).unwrap().unwrap().consume(0.,first.storage_after_kwh).unwrap();
+        cross.record(t,1,1.,b,second).unwrap();cross.validate(t,2.,300.,&cross.links,1).unwrap();
         let prior=s.clone();let r=t.plan(1.,0.,2.,stored,300.).unwrap().unwrap().consume(0.,stored).unwrap();
         s.record(t,2,1.,link(3),r).unwrap();s.validate(t,2.,300.,&s.links,2).unwrap();
         prior.validate_successor(&s,1).unwrap();assert!(prior.validate_successor(&s,2).is_err());

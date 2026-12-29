@@ -4,9 +4,10 @@
 use crate::{
     global_automation::{AutomationSnapshot, GlobalAutomation, JobId, Robot, RobotId, RobotKind,
         RobotQuote, RobotSettings, WorkIntent, WorkPermit, MAX_ROUTE_CELLS},
-    global_supply::{BuildKind, BuildQuote, Building, BuildingId, ConsumerId, GasFieldId,
+    global_supply::{BuildKind,BuildLinks,BuildQuote, Building, BuildingId, ConsumerId, GasFieldId,
         GlobalSupply,OrderId,ServiceNeed,ServiceRequest,SupplySettings,SupplySnapshot,MAX_TICK_S,
-        ConsumedServiceGrant,InstalledServiceGrant,PowerDeliveryRead,StoragePowerSnapshot},
+        ConsumedServiceGrant,InstalledServiceGrant,PowerDeliveryRead,StoragePowerSnapshot,GeneratorDeliveryRead,
+        gas_generator::FrozenGasGeneratorTerms,generator_power::GeneratorPowerSnapshot},
     replica::WorldIdentity,
     save::ForestWorldIdentity,
     thaw::{FINE_FACE_RESOLUTION, FrostCell, FrostSurface, ThawDelta},
@@ -22,6 +23,12 @@ mod industry_view;
 pub(crate) use industry_view::{IndustryView,IndustryViewTerms,IndustryBuildingRead,IndustryFieldRead,IndustryRobotRead,
     IndustryStructuralRead,IndustryBuildingPlacement,MAX_INDUSTRY_VIEW_BYTES};
 pub const INDUSTRY_SCHEMA: u16 = 1;
+const GENERATOR_INDUSTRY_SCHEMA:u16=2;
+// Selected actual original source must also be verified by the outer profile
+// and native geometry. The immutable asset record is not an import proof.
+pub(crate) const GAS_GENERATOR_MODEL_PATH:&str="models/supply/gasgenerator.glb";
+pub(crate) const GAS_GENERATOR_MODEL_BYTES:u64=354184;
+pub(crate) const GAS_GENERATOR_MODEL_GIT_BLOB:&str="4d8b6525841088c7a97a086918f7ccc2dc4b0251";
 // Bound even the largest 64 x 2048 route/remaining arrays, building records
 // and nested snapshots. The outer checkpoint also owns length and checksum.
 pub const MAX_INDUSTRY_BYTES: usize = 8 * 1024 * 1024;
@@ -30,17 +37,31 @@ pub const MAX_INDUSTRY_BYTES: usize = 8 * 1024 * 1024;
 pub struct IndustrySettings {
     pub supply: SupplySettings,
     pub robots: RobotSettings,
+    generator:Option<FrozenGasGeneratorTerms>,
 }
 impl IndustrySettings {
     pub fn frozen_identity_bytes(&self) -> Result<Vec<u8>, String> {
-        postcard::to_stdvec(&(INDUSTRY_SCHEMA,&self.supply,&self.robots)).map_err(|e|e.to_string())
+        if let Some(generator)=self.generator{
+            postcard::to_stdvec(&(GENERATOR_INDUSTRY_SCHEMA,&self.supply,&self.robots,generator.frozen_identity_bytes()?,
+                GAS_GENERATOR_MODEL_PATH,GAS_GENERATOR_MODEL_BYTES,GAS_GENERATOR_MODEL_GIT_BLOB)).map_err(|e|e.to_string())
+        }else{
+            // Exactly the historical immutable tuple, not Option::None bytes.
+            postcard::to_stdvec(&(INDUSTRY_SCHEMA,&self.supply,&self.robots)).map_err(|e|e.to_string())
+        }
     }
     pub fn from_toml(source: &str) -> Result<Self, String> {
         Ok(Self {
             supply: SupplySettings::from_toml(source)?,
-            robots: RobotSettings::from_toml(source)?,
+            robots: RobotSettings::from_toml(source)?,generator:None,
         })
     }
+    /// Only an explicit selected outer profile may call this, after actual
+    /// original asset/root proof. No environment/file-discovery default.
+    pub(crate) fn with_generator_terms(mut self,terms:FrozenGasGeneratorTerms)->Result<Self,String>{
+        if self.generator.is_some(){return Err("generator profile already selected".into());}
+        terms.frozen_identity_bytes()?;self.generator=Some(terms);Ok(self)
+    }
+    pub(crate) fn generator_terms(&self)->Option<FrozenGasGeneratorTerms>{self.generator}
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum IndustryItem {
@@ -76,6 +97,14 @@ pub trait IndustryAuthority {
     fn verified_build(&self, ground: DVec3, kind: BuildKind, link: Option<DVec3>) -> bool;
     /// Ground/scene witness for a previously accepted restored building.
     fn verified_restored_build(&self, building: &Building, link: Option<DVec3>) -> bool;
+    // Legacy witness cannot silently drop a generator connection. The real
+    // selected scene/outer owner implements both-link proof explicitly.
+    fn verified_build_links(&self,ground:DVec3,kind:BuildKind,links:BuildLinks)->bool{
+        links.legacy().is_some_and(|link|self.verified_build(ground,kind,link))
+    }
+    fn verified_restored_build_links(&self,building:&Building,links:BuildLinks)->bool{
+        links.legacy().is_some_and(|link|self.verified_restored_build(building,link))
+    }
     fn verified_robot_ground(&self, id: Option<RobotId>, kind: RobotKind, ground: DVec3) -> bool;
     /// Current authenticated actor's real robot purchase/station-reach policy.
     fn authorized_robot_purchase(&self, player: u8, kind: RobotKind, ground: DVec3) -> bool;
@@ -131,6 +160,7 @@ struct IndustrySnapshot {
 }
 
 pub struct IndustryFrame {
+    pub generator_flow:Vec<GeneratorDeliveryRead>,
     pub gas_flow: BTreeSet<BuildingId>,
     pub solar_flow: BTreeSet<BuildingId>,
     pub storage_flow:BTreeSet<BuildingId>,
@@ -171,7 +201,7 @@ impl IndustryState {
         Ok(Self {
             world, forest,
             settings: settings.clone(),
-            supply: GlobalSupply::new(settings.supply, frost.radius_m())?,
+            supply: GlobalSupply::new_with_generator(settings.supply,frost.radius_m(),settings.generator)?,
             robots: GlobalAutomation::new(settings.robots, frost)?,
             order_frontier: [None; 2], last_tick: None, faulted: false,
         })
@@ -188,6 +218,7 @@ impl IndustryState {
     }
     pub fn frozen_identity_bytes(&self)->Result<Vec<u8>,String> { self.settings.frozen_identity_bytes() }
     pub fn supply(&self) -> &GlobalSupply { &self.supply }
+    pub(crate) fn generator_enabled(&self)->bool{self.supply.generator_enabled()}
     pub(crate) fn enable_storage_power(&mut self)->Result<(),String>{self.supply.enable_storage_power()}
     pub(crate) fn restore_storage_power(&mut self,snap:StoragePowerSnapshot)->Result<(),String>{self.supply.restore_storage_power(snap)}
     pub(crate) fn storage_power_evidence(&self)->Option<&StoragePowerSnapshot>{self.supply.storage_power_evidence()}
@@ -217,7 +248,7 @@ impl IndustryState {
     ) -> Result<BuildQuote, String> {
         self.check_owner(owner)?;
         let actor = owner.actor_ground(player).ok_or("missing authenticated builder position")?;
-        self.supply.quote(actor,ground,kind,|p,k,l| owner.verified_build(p,k,l))
+        self.supply.quote_links(actor,ground,kind,|p,k,l| owner.verified_build_links(p,k,l))
     }
     pub fn buy_building<A: IndustryAuthority>(
         &mut self, owner: &mut A, quote: BuildQuote, order: OrderId,
@@ -232,9 +263,9 @@ impl IndustryState {
         let world=self.world;
         let frozen=self.frozen_identity_bytes()?;
         let owner = RefCell::new(owner);
-        let id = self.supply.confirm_purchase(
+        let id = self.supply.confirm_purchase_links(
             quote,order,actor,
-            |p,k,l| owner.borrow().verified_build(p,k,l),
+            |p,k,l| owner.borrow().verified_build_links(p,k,l),
             |order,euros| owner.borrow_mut().debit_industry_once(IndustryDebitQuote(world,frozen,PaidIndustryOrder { order,item,euros })),
         )?;
         self.order_frontier[usize::from(order.player)] = Some(order.seq);
@@ -366,7 +397,7 @@ impl IndustryState {
                 receipts.push(self.robots.dispatch_once(intent,|work| owner.apply_robot_work(work))?);
             }
             Ok(IndustryFrame {
-                gas_flow: frame.gas_flow, solar_flow: frame.solar_flow,
+                gas_flow: frame.gas_flow, solar_flow: frame.solar_flow,generator_flow:frame.generator_flow,
                 storage_flow:frame.storage_flow,installed_power,receipts,
             })
         })();
@@ -411,21 +442,22 @@ impl IndustryState {
     /// exact connected anchors and robot poses through the live FrostSurface
     /// witness selected by the outer authority. No trust in render residue.
     pub(crate) fn validate_checkpoint_geometry(&self,
-        mut field:impl FnMut(GasFieldId,DVec3)->bool,
+        field:impl FnMut(GasFieldId,DVec3)->bool,
         mut building:impl FnMut(&Building,Option<DVec3>)->bool,
-        mut robot:impl FnMut(RobotId,RobotKind,DVec3)->bool,
+        robot:impl FnMut(RobotId,RobotKind,DVec3)->bool,
         topology:impl FnOnce(&[Building])->bool,
     )->Result<(),String>{
+        self.validate_checkpoint_geometry_links(field,|b,l|l.legacy().is_some_and(|legacy|building(b,legacy)),robot,topology)
+    }
+    pub(crate) fn validate_checkpoint_geometry_links(&self,
+        mut field:impl FnMut(GasFieldId,DVec3)->bool,mut building:impl FnMut(&Building,BuildLinks)->bool,
+        mut robot:impl FnMut(RobotId,RobotKind,DVec3)->bool,topology:impl FnOnce(&[Building])->bool)->Result<(),String>{
         for (&id,&ground) in self.supply.revealed_fields(){
             if !field(id,ground){return Err("actual revealed field frost/scene checkpoint witness unavailable".into());}
         }
         let buildings=self.supply.buildings();
         for b in buildings.values(){
-            let link=match b.kind{
-                BuildKind::Pipeline{from}|BuildKind::Solarzelle{speicher:from}=>
-                    Some(buildings.get(&from).ok_or("checkpoint supply link missing actual upstream")?.ground),
-                _=>None,
-            };
+            let link=self.supply.resolved_build_links(b.kind)?;
             if !building(b,link){return Err("actual building footprint/link frost or scene checkpoint witness unavailable".into());}
         }
         for r in self.robots.robots().values(){
@@ -450,12 +482,17 @@ impl IndustryState {
         if self.last_tick != self.supply.last_tick() || self.last_tick != self.robots.last_tick() {
             return Err("mixed industry checkpoint tick frontier".into());
         }
+        let generator=self.supply.generator_snapshot()?;
+        if generator.is_some()!=self.settings.generator.is_some(){return Err("industry generator selection/evidence mismatch".into());}
         let snapshot = IndustrySnapshot {
-            schema: INDUSTRY_SCHEMA, world: self.world, forest: self.forest.clone(),
+            schema: if generator.is_some(){GENERATOR_INDUSTRY_SCHEMA}else{INDUSTRY_SCHEMA}, world: self.world, forest: self.forest.clone(),
             source_frontier: owner.confirmed_frontier(), order_frontier: self.order_frontier,
             last_tick: self.last_tick, supply: self.supply.snapshot()?, robots: self.robots.snapshot()?,
         };
-        let bytes = postcard::to_stdvec(&snapshot).map_err(|e| e.to_string())?;
+        // Postcard tuple has no extra prefix; explicit schema2 adds a bounded
+        // actual generator sidecar. Schema1 remains exactly the old struct.
+        let bytes=(if let Some(proof)=generator{postcard::to_stdvec(&(snapshot,proof))}
+            else{postcard::to_stdvec(&snapshot)}).map_err(|e|e.to_string())?;
         if bytes.len() > MAX_INDUSTRY_BYTES { return Err("industry chunk too large".into()); }
         Ok(bytes)
     }
@@ -464,17 +501,16 @@ impl IndustryState {
     /// immutable supply discoveries and confirmed topology across overwrite;
     /// robot positions, jobs and energy stocks are real mutable state.
     pub(crate) fn validate_checkpoint_successor(old:&[u8],new:&[u8])->Result<(),String> {
-        fn decode(bytes:&[u8])->Result<IndustrySnapshot,String> {
-            if bytes.is_empty()||bytes.len()>MAX_INDUSTRY_BYTES {return Err("invalid industry successor size".into());}
-            let (s,rest)=postcard::take_from_bytes::<IndustrySnapshot>(bytes).map_err(|e|e.to_string())?;
-            if !rest.is_empty()||s.schema!=INDUSTRY_SCHEMA {return Err("invalid industry successor schema".into());}
-            Ok(s)
-        }
-        let a=decode(old)?; let b=decode(new)?;
+        let (a,old_generator)=decode_industry_chunk(old)?;let (b,new_generator)=decode_industry_chunk(new)?;
         if a.world!=b.world||a.forest!=b.forest||a.source_frontier>b.source_frontier
             ||a.last_tick>b.last_tick||a.order_frontier.iter().zip(b.order_frontier).any(|(x,y)|*x>y)
         {return Err("industry checkpoint source/tick/order rollback".into());}
-        a.supply.validate_successor(&b.supply)
+        a.supply.validate_successor(&b.supply)?;
+        match (old_generator,new_generator){
+            (None,None)=>Ok(()),
+            (Some(old),Some(new))=>old.validate_successor(&new,a.last_tick.unwrap_or(0)),
+            _=>Err("industry generator schema changed".into()),
+        }
     }
 
     /// Detached reconstruction against the already validated *same* outer
@@ -484,14 +520,11 @@ impl IndustryState {
     pub fn restore_chunk(
         bytes: &[u8], settings: &IndustrySettings, owner: &impl IndustryAuthority,
     ) -> Result<Self, String> {
-        if bytes.is_empty() || bytes.len() > MAX_INDUSTRY_BYTES {
-            return Err("empty or oversized industry checkpoint chunk".into());
-        }
-        let (snap, rest) =
-            postcard::take_from_bytes::<IndustrySnapshot>(bytes).map_err(|e| e.to_string())?;
-        if !rest.is_empty() || snap.schema != INDUSTRY_SCHEMA {
-            return Err("invalid industry schema/trailing bytes".into());
-        }
+        let (snap,proof)=decode_industry_chunk(bytes)?;
+        let generator=match (settings.generator,proof){
+            (None,None)=>None,(Some(terms),Some(proof))=>Some((terms,proof)),
+            _=>return Err("industry generator schema differs from explicit selected profile".into()),
+        };
         // Validate the actual expected WorldIdentity and ForestWorldIdentity,
         // not just two frost masks with the same resolution and radius.
         let mut state = Self::new_detached(settings.clone(),owner)?;
@@ -502,10 +535,10 @@ impl IndustryState {
         {
             return Err("foreign or stale industry checkpoint".into());
         }
-        state.supply = GlobalSupply::restore_snapshot(
-            snap.supply,&settings.supply,state.forest.radius_m,
+        state.supply = GlobalSupply::restore_snapshot_links(
+            snap.supply,&settings.supply,state.forest.radius_m,generator,
             |field,p| owner.verified_field(field,p),
-            |b,link| owner.verified_restored_build(b,link),
+            |b,link| owner.verified_restored_build_links(b,link),
         )?;
         state.robots = GlobalAutomation::restore_snapshot(
             snap.robots,&settings.robots,owner.frost(),
@@ -518,5 +551,17 @@ impl IndustryState {
         }
         state.validate_orders(owner)?;
         Ok(state)
+    }
+}
+
+fn decode_industry_chunk(bytes:&[u8])->Result<(IndustrySnapshot,Option<GeneratorPowerSnapshot>),String>{
+    if bytes.is_empty()||bytes.len()>MAX_INDUSTRY_BYTES{return Err("empty or oversized industry checkpoint chunk".into());}
+    let (snap,rest)=postcard::take_from_bytes::<IndustrySnapshot>(bytes).map_err(|e|e.to_string())?;
+    match snap.schema{
+        INDUSTRY_SCHEMA if rest.is_empty()=>Ok((snap,None)),
+        GENERATOR_INDUSTRY_SCHEMA=>{
+            let (proof,remaining)=postcard::take_from_bytes::<GeneratorPowerSnapshot>(rest).map_err(|e|e.to_string())?;
+            if !remaining.is_empty(){return Err("invalid generator industry trailing bytes".into());}Ok((snap,Some(proof)))
+        },_=>Err("invalid industry schema/trailing bytes".into()),
     }
 }
