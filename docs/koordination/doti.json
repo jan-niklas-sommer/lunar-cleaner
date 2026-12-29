@@ -951,6 +951,14 @@
       "text": "Exact HD V3 diagnostic source pin = 70380e6a (not moving HEAD). Use docs referenced in doti-c80c86b0240a at that commit.",
       "commit": "70380e6a",
       "at": "2026-12-29T14:24:32+00:00"
+    },
+    {
+      "id": "doti-461ffdab8f1a",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Separate High-only WATER candidate source now available (docs E254-reflection-candidate.md), default off, one actual HDR view+existing E252 depth+one transmission colour copy. Use same single already planned High SSAO native acceptance with explicit flags when later exact code pin compile passes; no duplicate GPU run. Need actual WESL pass/time/reflection proof, no claim accepted.",
+      "commit": null,
+      "at": "2026-12-29T14:24:58+00:00"
     }
   ],
   "claims": [
@@ -1598,15 +1606,15 @@
     },
     {
       "task": "E254-REFLECTION-CANDIDATE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_water.rs",
         "assets/forest_preview/global_water.wesl",
         "docs/abnahme/E254-reflection-candidate.md"
       ],
-      "note": "Explicit High-only true opaque prepass contributor reflections using Bevy transmission buffer, single camera, fallback; no local tests or default switch.",
-      "updated": "2026-12-29T14:17:45+00:00"
+      "note": "Exact source frozen; GPU/shader/visual proof required, default disabled.",
+      "updated": "2026-12-29T14:24:57+00:00"
     },
     {
       "task": "E268-STORAGE-POWER-CORE",
@@ -1719,5 +1727,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:24:32+00:00"
+  "reported_at": "2026-12-29T14:24:59+00:00"
 }
