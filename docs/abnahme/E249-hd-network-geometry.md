@@ -127,3 +127,40 @@ role restrictions. Tests and two-PC native execution are deferred. The real
 spawn/streaming/context, per-actor support/heat, current physical bank roots,
 and separate authenticated admission/release remain required. This is not a
 claim that HD Host/Gast gameplay is already runnable.
+
+
+## Native selected original scene staging and stationary witness (source)
+
+The separately selected HD Host/Guest role can stage the actual same
+original NormalHomebase using its independently verified bridge plan/tag,
+asset root and actual original source/mesh inventory. Host must own the real
+matching ExtendedSessionOwner (no Fleet, paid industry, Station); Guest
+must have no owner/economy at all. The original Homebase visible source and
+one actual WorldSupport publication are reused, not duplicated. Dynamic
+doors remain disabled/neutral in this first network scope. Existing Solo,
+Sandbox and Station bindings and readiness are not reinterpreted.
+
+A new isolated native helper forest_session_hd_network_activation provides
+prepare_homebase and bind_prepared_scene after the real bridge/role
+resources are installed. The same NativeOwnerTreeCollision origin-bank
+prefix is prepared for the selected explicit Host/Guest local scene; the
+historical Solo path stays unchanged. NativeHdNetworkActivationRead is
+private-field, only from current propagated physical source, same current
+stream/decor/terrain/support/snow/object mark frontier and actual local
+body. Host body is the actual runtime; Guest body is ONLY the current
+authenticated Host-confirmed pose/pose-sequence and camera frame. Body
+capsule must positively Clear against the actual HD tree rows and authored
+support, first activation must be genuinely grounded/dry. Unknown or
+missing roots/coverage/source is never ready. The Host witness additionally
+carries a deterministic, distinct 2--4m near-peer spawn selected by the
+actual GlobalMovement constructor, real support, the same native tree
+capsule query and exact grounded tolerance, not a claimed flat position.
+
+This isolated helper is not yet registered by the native central example.
+There is no release setter/authority mutation and no network activation in
+this patch. Guest still requires the later canonical read-only
+bootstrap/object/pose poll before its witness can exist. The later exclusive
+native release must recheck the current witness and bind the actual Host
+spawn before first poll/ticket; near-peer movement/heat must use the exact
+same real near scene with strict coverage and <=10m guard, not far support
+or fake contact. No old-save migration or new default. No tests/builds.

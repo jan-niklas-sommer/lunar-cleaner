@@ -197,6 +197,18 @@ pub(super) fn bind_verified_solo(world:&mut World,identity:WorldIdentity,frozen_
     if state.bank_tag!=frozen_bank_tag{return Err("owner tree profile changed".into());}
     state.bound_world=Some(identity);state.instances.clear();state.read=None;state.remote_read=None;state.remote_frontier=None;Ok(())
 }
+/// Bind a distinct actual selected HD compact network role while still
+/// quarantined. No existing Solo or historical scene can supply these
+/// terms, and no asset-only flag creates a movement/contact grant.
+pub(super) fn bind_verified_network(world:&mut World)->Result<(),String>{
+    let play=world.get_resource::<NativeSessionPlay>().ok_or("actual native HD network session missing")?;
+    let (identity,_,tag)=native_homebase::selected_hd_network_binding(world,play)
+        .ok_or("actual selected original HD network bank/world missing")?;
+    if !play.bridge.hd_network_quarantined(){return Err("HD network preparation requires quarantined selected scene".into());}
+    let mut state=world.get_resource_mut::<NativeOwnerTreeCollision>().ok_or("missing HD tree read owner")?;
+    if state.bank_tag!=tag||state.bound_world.is_some(){return Err("foreign or competing selected HD network tree binding".into());}
+    state.bound_world=Some(identity);state.instances.clear();state.read=None;state.remote_read=None;state.remote_frontier=None;Ok(())
+}
 pub(super) fn clear_binding(world:&mut World){if let Some(mut s)=world.get_resource_mut::<NativeOwnerTreeCollision>(){s.bound_world=None;s.instances.clear();s.read=None;s.remote_read=None;s.remote_frontier=None;}}
 
 fn invalidate_changed_assets(mut bank:ResMut<VerifiedOwnerTreeBank>,mut state:ResMut<NativeOwnerTreeCollision>,server:Res<AssetServer>,
@@ -269,7 +281,9 @@ fn published_pose(world:&World,bridge:&GlobalDecorBridge,id:DecorId,anchor:Veget
 fn prepare_inner(world:&World,state:&mut NativeOwnerTreeCollision)->Option<NearRead>{
     let bank=world.get_resource::<VerifiedOwnerTreeBank>()?;if bank.profile_tag()!=Some(state.bank_tag){return None;}
     let identity=state.bound_world?;let play=world.get_resource::<NativeSessionPlay>()?;
-    if play.bridge.scene_world_identity()!=Some(identity)||play.bridge.role()!=SessionRole::Solo||play.normal_tree_tag!=Some(state.bank_tag)
+    let selected_network=native_homebase::selected_hd_network_binding(world,play)
+        .is_some_and(|(id,_,tag)|id==identity&&tag==state.bank_tag);
+    if play.bridge.scene_world_identity()!=Some(identity)||(play.bridge.role()!=SessionRole::Solo&&!selected_network)||play.normal_tree_tag!=Some(state.bank_tag)
         ||play.bridge.hd_sandbox_world().is_some()&&(play.bridge.hd_sandbox_tree_profile_tag()!=Some(state.bank_tag)||world.contains_resource::<global_extended_owner::ExtendedSessionOwner>())
         ||!play.history_ready||!play.snow_ready||play.fatal_visual{return None;}
     if let Some(fleet)=world.get_resource::<fleet::Fleet>().filter(|f|f.seated()){
@@ -415,6 +429,7 @@ impl NativeOwnerTreeCollision {
         let bank=world.get_resource::<VerifiedOwnerTreeBank>().ok_or("actual verified peer tree bank missing")?;
         let Some(identity)=self.bound_world else{return Ok(false);};
         if play.bridge.role()!=SessionRole::Host||play.bridge.scene_world_identity()!=Some(identity)
+            ||native_homebase::selected_hd_network_binding(world,play).is_none_or(|(id,_,tag)|id!=identity||tag!=self.bank_tag)
             ||play.normal_tree_tag!=Some(self.bank_tag)||bank.profile_tag()!=Some(self.bank_tag)
             ||play.bridge.fault().is_some()||play.fatal_visual{return Ok(false);}
         let hud=play.controls.hud(&play.bridge)?;
