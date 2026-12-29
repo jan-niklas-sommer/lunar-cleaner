@@ -1630,23 +1630,23 @@
     },
     {
       "task": "E250-QA-COMPILER",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E250-20261229-compiler.md"
-      ],
-      "note": "Ein kombinierter Rust-Typecheck und Build-Gate im gepinnten Checkout, einziger Cargo-Runner",
-      "updated": "2026-12-29T13:32:31+00:00"
-    },
-    {
-      "task": "E250-QA-ROOTS",
       "slot": null,
       "state": "ready",
       "scopes": [
+        "docs/abnahme/E250-20261229-compiler.md"
+      ],
+      "note": "Exact 4dabeb64 native build Exit0 375.158s SHA256 5A8A6A...; single compiler slot free. Native QA process 11244 started; no visual acceptance yet",
+      "updated": "2026-12-29T13:54:47+00:00"
+    },
+    {
+      "task": "E250-QA-ROOTS",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
         "docs/abnahme/E250-20261229-native-plan.md"
       ],
-      "note": "Evidence/targets prepared; single compiler runner active; native/GPU gate pending",
-      "updated": "2026-12-29T13:37:52+00:00"
+      "note": "Exact 4dabeb64 native Fieldbook startup PID11244, GUI interaction access pending",
+      "updated": "2026-12-29T13:54:48+00:00"
     },
     {
       "task": "E250-QA-SESSION",
@@ -1773,9 +1773,12 @@
     "doti-35569c3d5bc5",
     "doti-89a3b6e8a4c6",
     "doti-09a12d2899d5",
-    "doti-04a169190c8c"
+    "doti-04a169190c8c",
+    "doti-a2ae001438bf",
+    "doti-4ffd1da8023d",
+    "doti-89c1bc39cc96"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:47:19+00:00"
+  "reported_at": "2026-12-29T13:54:48+00:00"
 }
