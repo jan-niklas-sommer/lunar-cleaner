@@ -31,8 +31,8 @@ $commit=[string]$m.commit;$candidateKind=[string]$m.candidate_profile;$id=[strin
 if($m.schema -cne 'eisplanet.forest-candidate/v1' -or $m.world_family -cne 'ForestSurfaceV1' -or $m.project -cne 'Eisplanet' -or
    $m.locked -ne $true -or $m.source_clean_verified -ne $true -or $m.target -cne 'x86_64-pc-windows-msvc' -or
    $m.profile -cne 'release' -or $m.cargo_target_kind -cne 'example' -or $m.cargo_target -cne 'forest_planet_global_play' -or
-   $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $candidateKind -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd') -or
-   $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd)-[a-f0-9]{12}$' -or
+   $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $candidateKind -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork') -or
+   $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork)-[a-f0-9]{12}$' -or
    !$id.StartsWith(('ForestCandidate-'+$commit.Substring(0,12)+'-'+$candidateKind+'-'),[StringComparison]::Ordinal) -or
    $m.source_lock_sha256 -cnotmatch '^[a-f0-9]{64}$' -or $m.release_approved -ne $false -or
    $m.native_gameplay_proof -ne $false -or $m.visual_audio_performance_proof -ne $false -or
@@ -65,24 +65,47 @@ if($all['eisplanet.exe'].sha256 -cne $m.executable_sha256 -or $all['runtime-asse
 $d=Read-Json 'candidate-profile.json' 65536
 $compact=$candidateKind -cin @('CompactStationHd','CompactCombinedStationHd')
 $combined=$candidateKind -cin @('CombinedStationHd','CompactCombinedStationHd')
-$extension=if($compact){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
+$network=$candidateKind -ceq 'CompactExtendedNetwork'
+$extension=if($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
 if($d.schema -cne 'eisplanet.forest-candidate-profile/v1' -or $d.source_commit -cne $commit -or $d.package_id -cne $id -or
    $d.profile -cne $candidateKind -or $d.checkpoint_extension -cne $extension -or $d.entrypoint -cne 'eisplanet.exe' -or
-   $d.asset_root -cne 'runtime-assets' -or $d.solo_only -ne $true -or $d.release_approved -ne $false){throw 'Explicit local-only launcher descriptor differs.'}
+   $d.asset_root -cne 'runtime-assets' -or $d.solo_only -ne (!$network) -or $d.release_approved -ne $false){throw 'Explicit candidate launcher descriptor differs.'}
+if($network){
+    $cap=$d.network;$manifestCap=$m.network
+    if($null -eq $cap -or $null -eq $manifestCap -or $d.solo_only -isnot [bool] -or
+        $cap.host_checkpoint_extension -cne 'forest-globe-compact-extended-host-checkpoint' -or
+        $cap.guest_equipment -cnotin @('None','V9','V10') -or $cap.industry -ne $false){throw 'Invalid Compact Extended candidate capability descriptor.'}
+    foreach($key in @('host_breath_v11','host_tools_v13','host_fleet_v6','industry')){
+        if($cap[$key] -isnot [bool] -or $manifestCap[$key] -isnot [bool] -or $cap[$key] -ne $manifestCap[$key]){throw 'Candidate network capabilities differ.'}
+    }
+    if($manifestCap.host_checkpoint_extension -cne $cap.host_checkpoint_extension -or $manifestCap.guest_equipment -cne $cap.guest_equipment){
+        throw 'Candidate network role/offer descriptor differs.'}
+}
 $a=Read-Json 'runtime-assets/forest/asset-manifest.json' (16MB)
 $r=Read-Json 'asset-contract-report.json' (16MB)
 $c=$r.explicit_release_asset_contract
-if($a.source_commit -cne $commit -or $a.nature_profile -cne 'owner-hd-candidate' -or $a.fieldbook_profile -cne 'forest-fieldbook-v1' -or
+$contract=if($network){'fieldbook'}else{'normal-station-hd'}
+$pinCount=if($network){0}else{20}
+if($network){
+    # No HD alias or marker can accompany this actual historical-tree
+    # collision profile. The existing independent fieldbook source verifier
+    # already checked exact ordinary Git/URI closure without owner-trees.
+    if($a.ContainsKey('nature_profile') -or $a.ContainsKey('tree_source_commit') -or $r.owner_trees_candidate -ne $false -or
+        $c.inventory.pinned_aliases_previously_verified -ne 0){throw 'Compact Extended must use non-HD original nature.'}
+}else{if($a.nature_profile -cne 'owner-hd-candidate'){throw 'Original Station candidate requires exact HD nature selection.'}}
+if($a.source_commit -cne $commit -or $a.fieldbook_profile -cne 'forest-fieldbook-v1' -or
    $a.weather_profile -cne 'forest-weather-v1' -or $r.status -cne 'assets_verified_only' -or $r.verified.source_commit -cne $commit -or
    $r.manifest_sha256 -cne $m.asset_manifest_sha256 -or $r.release_approved -ne $false -or $r.native_gameplay_proof -ne $false -or
-   $c.schema -cne 'forest-release-asset-contract/1' -or $c.selected_contract -cne 'normal-station-hd' -or !$c.exact_asset_inventory_verified -or
+   $c.schema -cne 'forest-release-asset-contract/1' -or $c.selected_contract -cne $contract -or !$c.exact_asset_inventory_verified -or
    !$c.ordinary_glb_uri_closure_verified -or $c.inventory.source_commit -cne $commit -or $c.inventory.exact_payload_count -ne $a.files.Count -or
-   @($c.immutable_original_station_fleet_pins).Count -ne 20 -or $c.release_approved -ne $false -or !$c.notices.packaged_asset_notices_verified){
+   @($c.immutable_original_station_fleet_pins).Count -ne $pinCount -or $c.release_approved -ne $false -or !$c.notices.packaged_asset_notices_verified){
     throw 'Missing exact selected staged asset/notice source verification report.'
 }
 $runtime=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 foreach($entry in $a.files.GetEnumerator()){
     $file=$entry.Value;$relative='runtime-assets/'+[string]$file.path
+    if($network -and ([string]$file.path).StartsWith('forest/texturen/',[StringComparison]::OrdinalIgnoreCase)){
+        throw 'HD tree texture alias forbidden in non-HD Compact Extended.'}
     if(!$runtime.Add($relative)){throw 'Duplicate actual runtime source destination.'}
     Require-File $relative
     if($all[$relative].sha256 -cne $file.sha256 -or $all[$relative].bytes -ne $file.bytes){throw "Runtime source-to-package row mismatch: $relative"}
@@ -90,7 +113,7 @@ foreach($entry in $a.files.GetEnumerator()){
 # The mixed profile uses the same verified fieldbook asset contract but its
 # actual industry closure is not optional. Independently require the concrete
 # runtime destinations and their immutable source rows, not just a count.
-if($combined){
+if($combined -or $network){
     $industryPaths=@(
         'models/supply/speicher.glb','models/supply/solarzelle.glb','models/supply/gasfeld.glb',
         'models/supply/gasanschluss.glb','models/supply/pipeline.glb','models/supply/pipe.glb',
@@ -113,19 +136,33 @@ if($combined){
 }
 # Check the actual original pin inventory, independently require the exact
 # model paths, and compare the stored source rows to their packaged bytes.
-$modelPaths=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-foreach($p in @('forest/claude/infrastructure/base/models/homebase_lod0.glb',
-    'forest/claude/infrastructure/workshop/workshop_left_lod0.glb','forest/claude/infrastructure/workshop/workshop_right_lod0.glb',
-    'forest/claude/infrastructure/hangar/hangar_left.glb','forest/claude/infrastructure/hangar/hangar_right.glb')){[void]$modelPaths.Add($p)}
-foreach($stem in @('front/gelaendewagen','front/buschflugzeug','front/unimog','front/hovercraft','ufo/ufo')){
-    foreach($lod in 0..2){[void]$modelPaths.Add("models/waldflotte/${stem}_lod$lod.glb")}
+if($network){
+    foreach($stem in @('front/gelaendewagen','front/buschflugzeug','front/unimog','front/hovercraft','ufo/ufo')){
+        foreach($lod in 0..2){
+            $path="models/waldflotte/${stem}_lod$lod.glb";$source='assets/'+$path;$relative='runtime-assets/'+$path
+            if(!$a.files.ContainsKey($source)){throw 'Missing exact original Compact Extended Fleet source.'}
+            $file=$a.files[$source]
+            if($file.path -cne $path -or $file.bytes -lt 1 -or $file.git_blob -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$'){
+                throw 'Invalid original Compact Extended Fleet source row.'}
+            Require-File $relative
+            if($all[$relative].sha256 -cne $file.sha256 -or $all[$relative].bytes -ne $file.bytes){throw 'Original Compact Extended Fleet runtime differs.'}
+        }
+    }
+}else{
+    $modelPaths=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach($p in @('forest/claude/infrastructure/base/models/homebase_lod0.glb',
+        'forest/claude/infrastructure/workshop/workshop_left_lod0.glb','forest/claude/infrastructure/workshop/workshop_right_lod0.glb',
+        'forest/claude/infrastructure/hangar/hangar_left.glb','forest/claude/infrastructure/hangar/hangar_right.glb')){[void]$modelPaths.Add($p)}
+    foreach($stem in @('front/gelaendewagen','front/buschflugzeug','front/unimog','front/hovercraft','ufo/ufo')){
+        foreach($lod in 0..2){[void]$modelPaths.Add("models/waldflotte/${stem}_lod$lod.glb")}
+    }
+    foreach($pin in $c.immutable_original_station_fleet_pins){
+        if(!$modelPaths.Remove($pin.path) -or !$a.files.ContainsKey($pin.source_path)){throw 'Unexpected/missing actual original station/Fleet source pin.'}
+        $file=$a.files[$pin.source_path]
+        if($file.path -cne $pin.path -or $file.git_blob -cne $pin.git_blob -or $file.bytes -ne $pin.bytes){throw "Original model pin differs: $($pin.path)"}
+    }
+    if($modelPaths.Count){throw 'Original station/Fleet pin closure incomplete.'}
 }
-foreach($pin in $c.immutable_original_station_fleet_pins){
-    if(!$modelPaths.Remove($pin.path) -or !$a.files.ContainsKey($pin.source_path)){throw 'Unexpected/missing actual original station/Fleet source pin.'}
-    $file=$a.files[$pin.source_path]
-    if($file.path -cne $pin.path -or $file.git_blob -cne $pin.git_blob -or $file.bytes -ne $pin.bytes){throw "Original model pin differs: $($pin.path)"}
-}
-if($modelPaths.Count){throw 'Original station/Fleet pin closure incomplete.'}
 # Exact original asset notice rows were re-derived against immutable Git by
 # the builder. Offline verify their actual packaged file bytes and closure.
 $noticeRows=@($c.notices.original_asset_notice_rows)
