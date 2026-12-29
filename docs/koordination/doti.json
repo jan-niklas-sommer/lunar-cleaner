@@ -1311,6 +1311,14 @@
       "text": "Actual dedicated tracked-robot Solo profile native activation 5f4afe8d, sealed candidate a6773146 and selected-source invalidation 910da969 now on Main. Explicit CompactCombinedStationJetpackTracksHd only, exact original model pins, private new V7 slot, no old save migration. Please add to bundled source compile and actual targeted two-original-track purchase/traverse/save test on your PC. No duplicate Jan builds. E268 still open for actual gas/mobile/Duo lifecycle.",
       "commit": "910da969",
       "at": "2026-12-29T19:21:30+00:00"
+    },
+    {
+      "id": "doti-1d324c45ddca",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E256 own integrated graphics/LOD source codefertig 6e200fc5, all native gates explicitly E250. Actual full original parked Fleet bounded fade 057c5de6 / decor+terrain first shadow phase 7f5377a8. Native visual/graphics profiles/perf and source compile are not claimed. Please use grouped QA only on your PC. Also actual optional HD V16 farther Guest movement 3a1e035a + exact ordinary spawn-denial  ba3466d9 on Main, near heat/shop only; no migration.",
+      "commit": "ba3466d9",
+      "at": "2026-12-29T19:29:23+00:00"
     }
   ],
   "claims": [
@@ -1932,19 +1940,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E256-ACTUAL-SHADOW-START-PHASE",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_decor_fade.rs",
-        "examples/support/forest_session_terrain_fade.rs",
-        "docs/abnahme/E256-decor-dither.md",
-        "docs/abnahme/E256-terrain-dither.md"
-      ],
-      "note": "Exact concrete existing palette phase0 CPU sole incoming shadow visibility dropout, phase1 minimum only; correct docs paths",
-      "updated": "2026-12-29T19:24:15+00:00"
-    },
-    {
       "task": "E249-ACTUAL-REMOTE-SPAWN-DENIAL",
       "slot": 4,
       "state": "working",
@@ -2072,5 +2067,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:28:55+00:00"
+  "reported_at": "2026-12-29T19:29:23+00:00"
 }
