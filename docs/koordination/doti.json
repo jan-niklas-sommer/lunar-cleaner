@@ -1937,22 +1937,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E249-V15-ACTUAL-PROFILE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_compact_extended_checkpoint.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/preview_coop.rs",
-        "docs/abnahme/E249-v15-profile.md"
-      ],
-      "note": "Exact distinct compact V15 identity and HostV15 magic; authenticated same challenge ACK read before grant and real compiler E0277 fix preserving canonical domain",
-      "updated": "2026-12-29T18:26:46+00:00"
-    },
-    {
       "task": "E256-ACTUAL-HD-CANOPY-DITHER",
       "slot": 5,
       "state": "working",
@@ -1989,6 +1973,19 @@
       ],
       "note": "Actual optional audio page, 6 confirmed readback controls plus exact existing real group/master owner binding and sound navigation; private Start preference separately",
       "updated": "2026-12-29T18:32:38+00:00"
+    },
+    {
+      "task": "E271-ACTUAL-V15-PACKAGE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "tools/studio/build/Build-ForestCandidate.ps1",
+        "tools/studio/build/Start-ForestCandidate.ps1",
+        "tools/studio/build/Verify-ForestCandidate.ps1",
+        "docs/abnahme/E271-candidate-assets.md"
+      ],
+      "note": "Exact distinct explicit CompactExtendedIndustryV15 network-only candidate and sealed identity/slot/extension/real assets, optional private audio settings path, old/default unchanged",
+      "updated": "2026-12-29T18:32:53+00:00"
     }
   ],
   "acks": [
@@ -2052,5 +2049,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:32:39+00:00"
+  "reported_at": "2026-12-29T18:32:53+00:00"
 }
