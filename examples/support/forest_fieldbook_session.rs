@@ -1005,6 +1005,11 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             native_visuals::apply_master(world,percent)?;
             native_audio::menu_cue(world,MenuCue::Activate);Ok(())
         }
+        Intent::Forest(ForestBookIntent::SetVisorFrost(enabled)) if !hidden&&page==Page::Settings&&!owner.waiting_guest=>{
+            native_visuals::apply_visor_frost(world,enabled)?;
+            world.resource_mut::<FieldState>().notice.clear();
+            native_audio::menu_cue(world,MenuCue::Activate);Ok(())
+        }
         Intent::Forest(ForestBookIntent::SetLanguage(language)) if !hidden&&page==Page::Settings&&!owner.waiting_guest=>{
             // Actual persisted/read-back selection (if explicitly configured)
             // drives the existing Resource. Leave the prior choice untouched

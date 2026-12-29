@@ -127,6 +127,8 @@ impl ForestGraphicsLevel {
 pub struct ForestBookSettings {
     pub graphics: ForestGraphicsLevel,
     pub master_volume_percent: u8,
+    /// None means no actual native visor owner is installed, not Off.
+    pub visor_frost:Option<bool>,
 }
 /// One actual local language selection, shared by the existing fieldbook,
 /// HUD and map adapters. Omit in historical/isolated UI: German remains
@@ -153,6 +155,7 @@ pub enum ForestBookIntent {
     JoinPrivateFile { path: String },
     SetGraphics(ForestGraphicsLevel),
     SetMasterVolume(u8),
+    SetVisorFrost(bool),
     SetLanguage(Language),
     Industry {world_epoch:u64,world_profile:u64,command:ForestIndustryCommand},
 }
@@ -263,6 +266,7 @@ pub enum Action {
     Leave,
     Graphics,
     MasterVolume,
+    VisorFrost,
     Language,
 }
 #[derive(Component)]
@@ -686,6 +690,12 @@ fn activated(
                 let next=if v>=100 {0} else {(v/25+1)*25};
                 state.restore=Some(*a);
                 forest.write(ForestBookIntent::SetMasterVolume(next));
+            }
+        }
+        Action::VisorFrost if access.is_some()&&state.page==Page::Settings=>{
+            if let Some(enabled)=settings.as_ref().and_then(|s|s.visor_frost){
+                state.restore=Some(*a);
+                forest.write(ForestBookIntent::SetVisorFrost(!enabled));
             }
         }
         Action::Language if access.is_some() && state.page==Page::Settings => {
@@ -1122,9 +1132,15 @@ fn rebuild(
                     (Action::Graphics,graphics.as_str(),"icon-solo"),
                     (Action::MasterVolume,volume.as_str(),"icon-duo"),
                 ];
+                if let Some(enabled)=settings.visor_frost{
+                    let label=if enabled{lang.text("Visierfrost: Ein","Visor frost: On")}else{lang.text("Visierfrost: Aus","Visor frost: Off")};
+                    rows.push((Action::VisorFrost,label,"icon-settings"));
+                }
                 if actual_language.is_some(){rows.push((Action::Language,lang.text("Sprache: Deutsch","Language: English"),"icon-settings"));}
                 rows.push((Action::Back,lang.text("Zurück","Back"),"icon-back"));
-                let (step,height)=if actual_language.is_some(){(65.,58.)}else{(84.,70.)};
+                // The optional native visor and language make six actual
+                // rows at most. Keep Back within the original page bounds.
+                let (step,height)=if rows.len()>=6{(53.,48.)}else if rows.len()==5{(65.,58.)}else{(84.,70.)};
                 for (i,(key,label,icon)) in rows.into_iter().enumerate() {
                     let e=action_sized(&mut c,p,&a,key,label,icon,281.+i as f32*step,false,i as i32,height);
                     buttons.push((key,e));

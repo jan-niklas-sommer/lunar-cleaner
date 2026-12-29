@@ -167,6 +167,8 @@ pub(super) struct NativeVisualSession {
     living:GlobalLivingNature,
     pollen:flower_pollen::FlowerPollen,
     visor:Option<ForestWeatherVisor>,
+    // Live applied local visual choice, independent of world/session lifetime.
+    visor_frost_enabled:bool,
 }
 impl NativeVisualSession {
     pub(super) fn rig(&self)->Option<CozyRig>{self.adjusted}
@@ -212,7 +214,26 @@ pub(super) fn settings_read(world:&World)->Option<cozy_menu::ForestBookSettings>
     if water.quality!=expected_water {return None;}
     let gain=world.get_resource::<bevy::audio::GlobalVolume>()?.volume.to_linear();
     if !gain.is_finite()||!(0. ..=1.).contains(&gain) {return None;}
-    Some(cozy_menu::ForestBookSettings {graphics,master_volume_percent:(gain*100.).round() as u8})
+    let visor_frost=world.get_resource::<NativeVisualSession>()
+        .and_then(|state|(state.weather_assets&&state.visor.is_some()).then_some(state.visor_frost_enabled));
+    Some(cozy_menu::ForestBookSettings {graphics,master_volume_percent:(gain*100.).round() as u8,visor_frost})
+}
+pub(super) fn apply_visor_frost(world:&mut World,enabled:bool)->Result<(),String>{
+    if !world.get_resource::<NativeVisualSession>().is_some_and(|s|s.weather_assets&&s.visor.is_some()){
+        return Err("Kein nativer Visierfrost verfuegbar.".into());
+    }
+    world.resource_scope(|world,mut state:Mut<NativeVisualSession>|{
+        state.visor_frost_enabled=enabled;
+        if !enabled{
+            // Apply to the same actual existing edges now, even while the
+            // book is open or no new weather sample has arrived yet.
+            if let Some(visor)=&state.visor{visor.sync(world,None,false);}
+            if let Some(frame)=state.weather_frame.as_mut(){frame.hud.frost_alpha=0.;}
+        }
+        // Turning on never resurrects an old overlay; the next actual
+        // current weather sample/foot-scene witness drives it normally.
+    });
+    Ok(())
 }
 pub(super) fn apply_graphics(world:&mut World,level:cozy_menu::ForestGraphicsLevel)->Result<(),String> {
     let profile=world.get_resource::<NativeVisualRig>().ok_or("Kein aktives Grafikprofil.")?;
@@ -265,7 +286,7 @@ pub(super) struct NativeWeatherReady;
 fn session_state(seed:u64,weather_assets:bool,sky:Option<native_sky::NativeSkyProjection>)->NativeVisualSession {
     NativeVisualSession {generation:0,active:false,mount_generation:0,mounted_id:None,
         tool_input:None,host_direct_source:None,host_direct_object_revision:None,guest_pending:None,guest_frontier:None,guest_tail:None,guest_presented:None,direct_object_input:None,direct_object_prepared:None,guest_object_tail:None,prepared:None,prepared_ground:false,direct_object_heat:None,heat_volume:heat_volume::HeatVolumeProbe::default(),weather_assets,weather:None,sky,weather_frame:None,adjusted:None,wind:None,
-        guest_binding:None,reset_living:false,living:GlobalLivingNature::new(seed),pollen:flower_pollen::FlowerPollen::default(),visor:None}
+        guest_binding:None,reset_living:false,living:GlobalLivingNature::new(seed),pollen:flower_pollen::FlowerPollen::default(),visor:None,visor_frost_enabled:true}
 }
 /// Swim proof only: this owner's remote player body in a plain session.
 pub(super) fn install_remote_player_only(app:&mut App,seed:u64) {
@@ -1052,7 +1073,7 @@ fn weather_tick(
         view.support.original_shelter_candidate(observer),observer,grounded,decor.as_deref(),&play.bridge,pilot.frame,&original_roof)};
     let weather_quality=if profile.options.quality==CozyQuality::High {WeatherQuality::VolumeHigh}else{WeatherQuality::GroundLow};
     let options=ForestWeatherOptions {quality:weather_quality,flakes:state.weather_assets&&coverage==Some(0.),decorative_fog:false,
-        visor_frost:true,reduced_motion:book.quiet,reduce_flashes:true};
+        visor_frost:state.visor_frost_enabled&&state.visor.is_some(),reduced_motion:book.quiet,reduce_flashes:true};
     // Existing distance fog owns whiteout; no additional unverified volumetric
     // camera flag/sky/key or shelter guessed in an authored building region.
     let result=state.weather.as_mut().expect("weather presenter").presenter.present(&sample,pilot.frame,*render_camera,
@@ -1140,7 +1161,7 @@ fn living_tick(world:&mut World) {
             if let Some(visor)=&state.visor{visor.sync(world,None,false);}
             clear_living(world,&mut state);return;
         }
-        if let Some(visor)=&state.visor {visor.sync(world,state.weather_frame.as_ref().map(|f|f.hud),foot_current);}
+        if let Some(visor)=&state.visor {visor.sync(world,state.weather_frame.as_ref().map(|f|f.hud),foot_current&&state.visor_frost_enabled);}
         let Some((wind,phase))=state.wind.filter(|_|foot_current||seat_current) else{clear_living(world,&mut state);return;};
         if !world.contains_resource::<NativeObjectVisuals>()||!world.contains_resource::<GlobalDecorBridge>() {clear_living(world,&mut state);return;}
         world.resource_scope(|world,play:Mut<NativeSessionPlay>| {
