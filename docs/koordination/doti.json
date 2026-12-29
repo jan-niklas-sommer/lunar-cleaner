@@ -1967,17 +1967,6 @@
       "updated": "2026-12-29T17:02:02+00:00"
     },
     {
-      "task": "E252-OUTDOOR-IBL-HOOK",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs",
-        "docs/abnahme/E252-outdoor-ibl.md"
-      ],
-      "note": "d3a6d46a actual optional existing approved sky native hook; E250 native optics/perf",
-      "updated": "2026-12-29T17:03:49+00:00"
-    },
-    {
       "task": "E265-NATIVE-INDUSTRY-LANGUAGE",
       "slot": 1,
       "state": "working",
@@ -1990,6 +1979,19 @@
       ],
       "note": "Existing actual selected ForestBookLanguage typed dynamic industry/research/station/scanner labels, raw diagnosis untouched and no game actions changed",
       "updated": "2026-12-29T17:03:49+00:00"
+    },
+    {
+      "task": "E255-RELEASED-FOREST-AUDIO",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_living_nature.rs",
+        "examples/support/forest_session_audio.rs",
+        "examples/support/forest_session_visuals.rs",
+        "docs/abnahme/E255-released-forest-audio.md"
+      ],
+      "note": "Existing actual released_forest original WAV and one ambience mixer derived from exact current verified clear foliage; same-frame real scene/marks/pose, no extra scan or new audio owner",
+      "updated": "2026-12-29T17:04:16+00:00"
     }
   ],
   "acks": [
@@ -2051,5 +2053,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:03:50+00:00"
+  "reported_at": "2026-12-29T17:04:16+00:00"
 }
