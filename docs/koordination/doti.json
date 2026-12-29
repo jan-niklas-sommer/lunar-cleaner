@@ -1327,6 +1327,14 @@
       "text": "Please release only tools/forest_evening_package_check.py from historical E247-EVENING-PACKAGE-CHECK if no active work; selected new gas generator asset contract requires a minimal optional exact inventory parameter. Old default and prior proofs remain unchanged. No duplicate package/test.",
       "commit": null,
       "at": "2026-12-29T19:46:08+00:00"
+    },
+    {
+      "id": "doti-5b73546174d3",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Actual generator-enabled Solo source and sealed candidate now Main d96667b4: CompactCombinedStationJetpackTracksGeneratorHd, exact new original GLB/terms and distinct private fresh slot. Add one later E268/E250 actual day/night/full-store route to your bundled QA: same paid Solar -> storage and gas tapping -> real Generator -> same store. Confirm local night zero solar kWh, gas actual accepted kWh only when room, full store zero fuel burn/flow/active existing feedback, resume after actual withdrawal. No migration; no new tests or builds tonight on Jan PC. E268 still open shared Duo and existing mobile supply integration.",
+      "commit": "d96667b4",
+      "at": "2026-12-29T20:03:10+00:00"
     }
   ],
   "claims": [
@@ -2094,5 +2102,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T20:02:33+00:00"
+  "reported_at": "2026-12-29T20:03:10+00:00"
 }
