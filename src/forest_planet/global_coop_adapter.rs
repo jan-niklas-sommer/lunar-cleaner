@@ -120,7 +120,7 @@ fn profile_id(world: &ForestWorldIdentity, economy: &ForestEconomy) -> Result<u6
 /// independent of fleet/industry module declarations.
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub(crate) struct ExtendedProfileIdentity { base:u64, digest:u64, world_time:bool, configured_heat:bool,research:bool,
-    fleet_limits:Option<FleetWireLimits>,normal_scene:bool }
+    fleet_limits:Option<FleetWireLimits>,normal_scene:bool,compact_solo_storage:bool }
 impl ExtendedProfileIdentity {
     pub(crate) fn from_validated_frozen_terms(
         profile:&GlobalSaveProfile, economy:&ForestEconomy, settings:&StorySettings,
@@ -154,14 +154,14 @@ impl ExtendedProfileIdentity {
         // same real immutable FleetProfiles as the already hashed fleet bytes.
         // Presentation adds no new hash terms or dynamic ownership/clock.
         let fleet_limits=fleet_wire_terms.map(|terms|FleetWireLimits::from_frozen_terms(digest,profile.identity().radius_m,terms)).transpose()?;
-        Ok(Self{base,digest,world_time,configured_heat,research:research_enabled,fleet_limits,normal_scene:false})
+        Ok(Self{base,digest,world_time,configured_heat,research:research_enabled,fleet_limits,normal_scene:false,compact_solo_storage:false})
     }
     /// Only the explicit native selected Solo profile extends a fully
     /// validated existing immutable token with its distinct normal scene
     /// contract. No bytes change in historical/absent selection; no second
     /// network protocol or guessed profile identifier is introduced.
     pub(crate) fn with_normal_scene(mut self,scene_terms:&[u8])->Result<Self,String>{
-        if self.normal_scene||!self.world_time||!self.research||self.fleet_limits.is_some()
+        if self.compact_solo_storage||self.normal_scene||!self.world_time||!self.research||self.fleet_limits.is_some()
             ||scene_terms.is_empty()||scene_terms.len()>16*1024{
             return Err("invalid explicit normal Solo scene terms".into());
         }
@@ -179,7 +179,7 @@ impl ExtendedProfileIdentity {
     /// Solo cannot publish the base Fleet wire limits under a new digest;
     /// the distinct normal-scene flag rejects every network constructor.
     pub(crate) fn with_normal_station_scene(mut self,scene_terms:&[u8],station_terms:&[u8])->Result<Self,String>{
-        if self.normal_scene||!self.world_time||!self.research||self.fleet_limits.is_none()
+        if self.compact_solo_storage||self.normal_scene||!self.world_time||!self.research||self.fleet_limits.is_none()
             ||scene_terms.is_empty()||scene_terms.len()>16*1024
             ||station_terms.is_empty()||station_terms.len()>128*1024{
             return Err("invalid explicit normal Solo station terms".into());
@@ -192,6 +192,21 @@ impl ExtendedProfileIdentity {
         if digest==0||digest==old{return Err("invalid station scene authority fingerprint".into());}
         self.digest=digest;self.normal_scene=true;self.fleet_limits=None;Ok(self)
     }
+    /// Explicit local compact storage over the exact already validated
+    /// V3/V4/V5 immutable identity, including normal HD/station terms.
+    /// No legacy bytes change and no network lane receives this profile.
+    pub(crate) fn with_compact_solo_storage(mut self)->Result<Self,String>{
+        if self.compact_solo_storage{return Err("compact extended storage already selected".into());}
+        let old=self.digest;
+        let digest=b"ExplicitCompactExtendedSoloStorageV1\0".iter().copied()
+            .chain(crate::thaw::COMPACT_FROST_SNAPSHOT_VERSION.to_le_bytes())
+            .fold(old,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+        if digest==old||digest==0{return Err("invalid compact extended identity".into());}
+        self.digest=digest;self.compact_solo_storage=true;
+        self.fleet_limits=None; // local Fleet uses its actual frozen profile, not a wire table
+        Ok(self)
+    }
+    pub(crate) fn compact_solo_storage(&self)->bool{self.compact_solo_storage}
     pub(crate) fn fingerprint(&self)->u64 { self.digest }
     pub(crate) fn world_time_enabled(&self)->bool { self.world_time }
     pub(crate) fn configured_heat_enabled(&self)->bool {self.configured_heat}
@@ -276,7 +291,7 @@ impl GlobalCoopWorld {
         network:WorldIdentity,identity:ExtendedProfileIdentity,
     )->Result<Self,String> {
         identity.validate_base(profile,economy,settings)?;
-        if identity.normal_scene||network.epoch==0 || network.profile!=identity.fingerprint() {
+        if identity.compact_solo_storage||identity.normal_scene||network.epoch==0 || network.profile!=identity.fingerprint() {
             return Err("foreign or Solo-only extended globe coop world".into());
         }
         Ok(Self{network,save_world:profile.identity().clone(),story_settings:Some(settings.clone()),extended:Some(identity)})

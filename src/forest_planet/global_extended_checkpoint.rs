@@ -31,6 +31,14 @@ mod industry_daylight;
 #[path="global_station.rs"]
 pub(crate) mod station;
 use station::{FrozenStationSelection,StationAdmittedTerms,StationPurchaseReceipt,StationStage};
+#[path="global_compact_extended_checkpoint.rs"]
+mod compact_extended;
+pub(crate) use compact_extended::{CompactExtendedCheckpointRead,CompactExtendedLoaded,
+    COMPACT_EXTENDED_CHECKPOINT_EXTENSION,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,COMPACT_EXTENDED_FROST_LIMITS,
+    validated_compact_extended_identity,capture_compact_extended_checkpoint,
+    load_compact_extended_checkpoint,load_selected_compact_extended_checkpoint,load_compact_extended_checkpoint_successor,
+    write_compact_extended_checkpoint,write_compact_extended_checkpoint_new};
+
 
 const LEDGER_SCHEMA:u16=2; // explicit persistent local external admissions; no old V3 import
 const MAX_ORDERS:usize=512+64+15+5+2; // at most Workshop + Hangar, no recurring stage rows
@@ -656,8 +664,22 @@ fn restore_prepared_wallet(
     context:&CheckpointContext<'_>,forest:&ForestSave,proof:&ValidatedExternalSpend,
     mut prepared:global_save_adapter::PreparedGlobalRestore,
 )->Result<LoadedGlobal,String> {
-    let total=forest.wallet.spent;
-    let tools=prepared.economy.persisted_tool_subtotal(&prepared.owned,prepared.selected)?;
+    prepared.economy=restore_typed_wallet(&prepared.economy,&prepared.owned,prepared.selected,
+        &forest.wallet,None,proof)?;
+    prepared.finish(context.profile,forest)
+}
+/// Actual opaque ledger proof, same exact chronological arithmetic for both
+/// selected storage representations. Compact restores the paid correction
+/// from the original persisted frontier, never a new zero accumulator.
+fn restore_typed_wallet(
+    economy:&ForestEconomy,owned:&[usize],selected:usize,wallet:&crate::save::ForestWallet,
+    compact_area:Option<(u64,u64)>,proof:&ValidatedExternalSpend,
+)->Result<ForestEconomy,String>{
+    if compact_area.is_some_and(|bits|bits.0!=wallet.paid_area_m2.to_bits()){
+        return Err("typed compact wallet area frontier differs from metadata".into());
+    }
+    let total=wallet.spent;
+    let tools=economy.persisted_tool_subtotal(owned,selected)?;
     let external=proof.total;
     let expected=tools+external;
     if !accumulated_match(total,expected,proof.addition_count)||total<0.0 {
@@ -673,13 +695,14 @@ fn restore_prepared_wallet(
             || (external_part-external).abs()>accumulated_rounding(total,expected,proof.addition_count)
             || (tool_part+external_part).to_bits()!=total.to_bits()
         {continue;}
-        let Ok(mut detached)=prepared.economy.detached_tool_restore(
-            forest.wallet.paid_area_m2,tool_part,&prepared.owned,prepared.selected,
-        ) else {continue;};
+        let candidate=match compact_area{
+            Some(bits)=>economy.detached_compact_tool_restore(bits,tool_part,owned,selected),
+            None=>economy.detached_tool_restore(wallet.paid_area_m2,tool_part,owned,selected),
+        };
+        let Ok(mut detached)=candidate else {continue;};
         if external_part>0.0 && restore_detached_debit(&mut detached,external_part).is_err(){continue;}
         if detached.persistence_terms().2.to_bits()!=total.to_bits(){continue;}
-        prepared.economy=detached;
-        return prepared.finish(context.profile,forest);
+        return Ok(detached);
     }
     Err("typed external wallet cannot be restored exactly and affordably".into())
 }

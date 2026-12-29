@@ -13,6 +13,9 @@ use crate::{
 
 pub const COMPACT_CHECKPOINT_EXTENSION:&str="forest-globe-compact-checkpoint";
 const MAGIC:[u8;8]=*b"FRGLBCM1";
+// Separate inner magic: a standalone tool-only parser can never accept
+// an extended paid wallet just because the physical Frost codec is shared.
+const EXTENDED_CORE_MAGIC:[u8;8]=*b"FRCMEXT1";
 const SCHEMA:u16=1;
 const HEADER:usize=84;
 const CHECKSUM_AT:usize=76;
@@ -30,14 +33,14 @@ struct WalletMetadata{world:ForestWorldIdentity,wallet:ForestWallet}
 pub struct CompactCheckpointRead<'a>{
     metadata:WalletMetadata,area:CompactPaidArea,story:StorySnapshot,
     network:Option<NetworkFrontier>,objects:Option<ObjectMarkSnapshot>,
-    profile:u64,source:u64,configured:bool,frost:&'a FrostSurface,
+    profile:u64,source:u64,configured:bool,extended:bool,frost:&'a FrostSurface,
 }
 /// Decoded and physically validated detached state. One actual compact
 /// surface is owned by the prepared restore; no separate replica mask.
 pub struct CompactGlobalCheckpoint{
     prepared:PreparedGlobalRestore,metadata:WalletMetadata,area:CompactPaidArea,
     story:GlobalStoryAdapter,network:Option<NetworkFrontier>,objects:GlobalObjectMarks,
-    profile:u64,source:u64,configured:bool,
+    profile:u64,source:u64,configured:bool,extended:bool,
 }
 
 /// Compact restore result is deliberately not the legacy LoadedAuthority:
@@ -154,13 +157,35 @@ pub fn capture_compact_tool_only<'a>(
     story:&GlobalStoryAdapter,host:Option<&FrostHost>,objects:Option<ObjectMarkSnapshot>,
     configured:bool,
 )->Result<CompactCheckpointRead<'a>,String>{
+    capture_compact_inner(context,frost,economy,story,host,objects,configured,None)
+}
+/// Only the separately selected typed extended owner can publish this core
+/// inside its own paid-ledger envelope. Never callable by a public standalone
+/// tool-only writer/restore. Host transport is not yet a Compact capability.
+pub(crate) fn capture_compact_extended_core<'a>(
+    context:&CheckpointContext<'_>,frost:&'a FrostSurface,economy:&ForestEconomy,
+    story:&GlobalStoryAdapter,objects:Option<ObjectMarkSnapshot>,configured:bool,expected_profile:u64,
+)->Result<CompactCheckpointRead<'a>,String>{
+    capture_compact_inner(context,frost,economy,story,None,objects,configured,Some(expected_profile))
+}
+fn capture_compact_inner<'a>(
+    context:&CheckpointContext<'_>,frost:&'a FrostSurface,economy:&ForestEconomy,
+    story:&GlobalStoryAdapter,host:Option<&FrostHost>,objects:Option<ObjectMarkSnapshot>,
+    configured:bool,extension_profile:Option<u64>,
+)->Result<CompactCheckpointRead<'a>,String>{
     let terrain=context_terrain(context)?;
     let area=CompactPaidArea::from_bits(economy.compact_paid_area_bits()
         .ok_or("actual compact economy not selected")?)?;
     let(wallet,_)=capture_wallet_metadata(economy,configured)?;
-    let owned:Vec<_>=(0..economy.tools().len()).filter(|&i|economy.is_owned(i)).collect();
-    tool_only(economy,&wallet,&owned,economy.selected_index())?;
-    let profile=compact_checkpoint_profile(global_checkpoint_network_profile(context.profile,economy,context.story_settings)?)?;
+    let extended=extension_profile.is_some();
+    let profile=if let Some(profile)=extension_profile{
+        if profile==0||host.is_some(){return Err("compact extended core requires exact selected local Solo identity".into());}
+        profile
+    }else{
+        let owned:Vec<_>=(0..economy.tools().len()).filter(|&i|economy.is_owned(i)).collect();
+        tool_only(economy,&wallet,&owned,economy.selected_index())?;
+        compact_checkpoint_profile(global_checkpoint_network_profile(context.profile,economy,context.story_settings)?)?
+    };
     let source=story.last_source_sequence();
     let snapshot=story.checkpoint(frost,economy.area()).map_err(|e|e.to_string())?;
     let metadata=WalletMetadata{world:context.profile.identity().clone(),wallet};
@@ -179,7 +204,7 @@ pub fn capture_compact_tool_only<'a>(
         |n|CheckpointExpectation::host(Some(n.world),source));
     validate_network(network.as_ref(),profile,source,area,frost,expectation)?;
     let _=restore_objects(context.layout,&terrain,objects.as_ref())?;
-    Ok(CompactCheckpointRead{metadata,area,story:snapshot,network,objects,profile,source,configured,frost})
+    Ok(CompactCheckpointRead{metadata,area,story:snapshot,network,objects,profile,source,configured,extended,frost})
 }
 
 fn at64(bytes:&[u8],at:usize)->u64{u64::from_le_bytes(bytes[at..at+8].try_into().expect("bounded compact checkpoint header"))}
@@ -234,6 +259,14 @@ fn decode_net(bytes:&[u8],source:u64,profile:u64,expect:CheckpointExpectation)->
 pub fn encode_compact_checkpoint(
     read:&CompactCheckpointRead<'_>,limits:CompactFrostLimits,max_bytes:usize,
 )->Result<Vec<u8>,String>{
+    if read.extended{return Err("compact external wallet requires actual typed extended envelope".into());}
+    encode_compact_core(read,limits,max_bytes)
+}
+pub(crate) fn encode_compact_extended_core(read:&CompactCheckpointRead<'_>,limits:CompactFrostLimits,max_bytes:usize)->Result<Vec<u8>,String>{
+    if !read.extended||read.network.is_some(){return Err("compact extended envelope requires actual selected Solo core".into());}
+    encode_compact_core(read,limits,max_bytes)
+}
+fn encode_compact_core(read:&CompactCheckpointRead<'_>,limits:CompactFrostLimits,max_bytes:usize)->Result<Vec<u8>,String>{
     let wallet=postcard::to_stdvec(&read.metadata).map_err(|e|e.to_string())?;
     let story=postcard::to_stdvec(&read.story).map_err(|e|e.to_string())?;
     let network=encode_net(read.network.as_ref())?;
@@ -248,7 +281,7 @@ pub fn encode_compact_checkpoint(
     let frost=encode_compact_frost(read.frost,limits,remaining)?;
     let total=overhead.checked_add(frost.len()).filter(|&n|n<=limit).ok_or("compact checkpoint frame bound")?;
     let mut out=Vec::with_capacity(total);
-    out.extend(MAGIC);out.extend(SCHEMA.to_le_bytes());out.extend((read.configured as u16).to_le_bytes());
+    out.extend(if read.extended{EXTENDED_CORE_MAGIC}else{MAGIC});out.extend(SCHEMA.to_le_bytes());out.extend((read.configured as u16).to_le_bytes());
     for v in [read.profile,read.source,read.area.correction().to_bits(),wallet.len()as u64,story.len()as u64,
         network.len()as u64,objects.len()as u64,frost.len()as u64,0]{
         out.extend(v.to_le_bytes());
@@ -271,8 +304,28 @@ pub fn decode_compact_checkpoint(
     bytes:&[u8],context:&CheckpointContext<'_>,configured:bool,
     expectation:CheckpointExpectation,limits:CompactFrostLimits,max_bytes:usize,
 )->Result<CompactGlobalCheckpoint,String>{
+    decode_compact_core(bytes,context,configured,expectation,limits,max_bytes,None)
+}
+/// Decode precisely the same actual physical core against the independently
+/// selected opaque extended profile. This is a detached payload, not a
+/// spend authorization or a publishable wallet.
+pub(crate) fn decode_compact_extended_core(
+    bytes:&[u8],context:&CheckpointContext<'_>,configured:bool,
+    expectation:CheckpointExpectation,limits:CompactFrostLimits,max_bytes:usize,expected_profile:u64,
+)->Result<CompactGlobalCheckpoint,String>{
+    if expected_profile==0||!matches!(expectation.authority,AuthorityExpectation::Solo){
+        return Err("compact extended core requires exact selected Solo expectation".into());
+    }
+    decode_compact_core(bytes,context,configured,expectation,limits,max_bytes,Some(expected_profile))
+}
+fn decode_compact_core(
+    bytes:&[u8],context:&CheckpointContext<'_>,configured:bool,expectation:CheckpointExpectation,
+    limits:CompactFrostLimits,max_bytes:usize,extension_profile:Option<u64>,
+)->Result<CompactGlobalCheckpoint,String>{
+    let extended=extension_profile.is_some();
+    let magic=if extended{EXTENDED_CORE_MAGIC}else{MAGIC};
     let limit=max_bytes.min(MAX_COMPACT_CHECKPOINT_BYTES);
-    if bytes.len()<HEADER||bytes.len()>limit||bytes[..8]!=MAGIC
+    if bytes.len()<HEADER||bytes.len()>limit||bytes[..8]!=magic
         ||u16::from_le_bytes(bytes[8..10].try_into().unwrap())!=SCHEMA
         ||u16::from_le_bytes(bytes[10..12].try_into().unwrap())!=configured as u16{
         return Err("foreign/truncated compact checkpoint frame/capability".into());
@@ -290,9 +343,11 @@ pub fn decode_compact_checkpoint(
         return Err("compact checkpoint exact section length/checksum mismatch".into());
     }
     let terrain=context_terrain(context)?;
-    let economy=if configured{ForestEconomy::load_for_extended(context.asset_root,true)?}
+    let economy=if configured||extended{ForestEconomy::load_for_extended(context.asset_root,configured)?}
         else{ForestEconomy::load(context.asset_root,false)?};
-    let actual=compact_checkpoint_profile(global_checkpoint_network_profile(context.profile,&economy,context.story_settings)?)?;
+    let actual=if let Some(profile)=extension_profile{profile}else{
+        compact_checkpoint_profile(global_checkpoint_network_profile(context.profile,&economy,context.story_settings)?)?
+    };
     if profile!=actual{return Err("foreign actual compact authority profile".into());}
     let metadata:WalletMetadata=postcard_exact(&bytes[ends[0]..ends[1]],"wallet metadata")?;
     metadata.world.validate()?;
@@ -313,11 +368,12 @@ pub fn decode_compact_checkpoint(
     if story.last_source_sequence()!=source{return Err("compact story source frontier mismatch".into());}
     let objects=restore_objects(context.layout,&terrain,object_snapshot.as_ref())?;
     let prepared=prepare_compact_global_wallet(context.profile,frost,&metadata.wallet,economy,configured)?;
-    tool_only(&prepared.economy,&metadata.wallet,&prepared.owned,prepared.selected)?;
-    Ok(CompactGlobalCheckpoint{prepared,metadata,area,story,network,objects,profile,source,configured})
+    if !extended{tool_only(&prepared.economy,&metadata.wallet,&prepared.owned,prepared.selected)?;}
+    Ok(CompactGlobalCheckpoint{prepared,metadata,area,story,network,objects,profile,source,configured,extended})
 }
 
 fn detach_checked_wallet(checkpoint:&CompactGlobalCheckpoint)->Result<ForestEconomy,String>{
+    if checkpoint.extended{return Err("compact external wallet requires actual typed ledger proof".into());}
     let p=&checkpoint.prepared;let w=&checkpoint.metadata.wallet;
     tool_only(&p.economy,w,&p.owned,p.selected)?;
     let economy=p.economy.detached_compact_tool_restore(checkpoint.area.bits(),w.spent,&p.owned,p.selected)?;
@@ -337,28 +393,28 @@ fn checked_story(cp:&CompactGlobalCheckpoint)->Result<StorySnapshot,String>{
 }
 fn object_snapshot(cp:&CompactGlobalCheckpoint)->Option<ObjectMarkSnapshot>{
     let snapshot=cp.objects.snapshot();
-    (!snapshot.entries.is_empty()).then_some(snapshot)
+    (!snapshot.entries.is_empty()||cp.extended&&snapshot.revision!=0).then_some(snapshot)
 }
 struct SuccessorRead<'a>{
     metadata:&'a WalletMetadata,area:CompactPaidArea,story:&'a StorySnapshot,
     network:Option<&'a NetworkFrontier>,objects:Option<&'a ObjectMarkSnapshot>,
-    profile:u64,source:u64,configured:bool,frost:&'a FrostSurface,
+    profile:u64,source:u64,configured:bool,extended:bool,frost:&'a FrostSurface,
 }
 fn live_successor_read<'a>(read:&'a CompactCheckpointRead<'_>)->SuccessorRead<'a>{
     SuccessorRead{metadata:&read.metadata,area:read.area,story:&read.story,network:read.network.as_ref(),
-        objects:read.objects.as_ref(),profile:read.profile,source:read.source,configured:read.configured,frost:read.frost}
+        objects:read.objects.as_ref(),profile:read.profile,source:read.source,configured:read.configured,extended:read.extended,frost:read.frost}
 }
 fn detached_successor_read<'a>(
     cp:&'a CompactGlobalCheckpoint,story:&'a StorySnapshot,objects:Option<&'a ObjectMarkSnapshot>,
 )->SuccessorRead<'a>{
     SuccessorRead{metadata:&cp.metadata,area:cp.area,story,network:cp.network.as_ref(),objects,
-        profile:cp.profile,source:cp.source,configured:cp.configured,frost:&cp.prepared.frost}
+        profile:cp.profile,source:cp.source,configured:cp.configured,extended:cp.extended,frost:&cp.prepared.frost}
 }
 fn compare_successor(a:SuccessorRead<'_>,b:SuccessorRead<'_>)->Result<(),String>{
     let old=&a.metadata.wallet;let new=&b.metadata.wallet;
     let old_catalog=ForestWalletCatalog::validate_wallet(old,a.configured)?;
     let new_catalog=ForestWalletCatalog::validate_wallet(new,b.configured)?;
-    if a.profile!=b.profile||a.configured!=b.configured||a.metadata.world!=b.metadata.world
+    if a.profile!=b.profile||a.configured!=b.configured||a.extended!=b.extended||a.metadata.world!=b.metadata.world
         ||a.source>b.source||old.sandbox!=new.sandbox
         ||old.starting_balance.to_bits()!=new.starting_balance.to_bits()
         ||old.money_per_m2.to_bits()!=new.money_per_m2.to_bits()
@@ -400,18 +456,38 @@ fn compare_successor(a:SuccessorRead<'_>,b:SuccessorRead<'_>)->Result<(),String>
 /// verified compact checkpoints. No way to pass arbitrary debt or scalar
 /// snapshots through this typed comparison.
 pub fn validate_compact_checkpoint_successor(old:&CompactGlobalCheckpoint,new:&CompactGlobalCheckpoint)->Result<(),String>{
+    if old.extended||new.extended{return Err("compact extended successor also needs typed ledger monotonicity".into());}
+    compare_compact_core_successor(old,new)
+}
+pub(crate) fn validate_compact_extended_core_successor(old:&CompactGlobalCheckpoint,new:&CompactGlobalCheckpoint)->Result<(),String>{
+    if !old.extended||!new.extended{return Err("foreign compact extended core successor".into());}
+    compare_compact_core_successor(old,new)
+}
+fn compare_compact_core_successor(old:&CompactGlobalCheckpoint,new:&CompactGlobalCheckpoint)->Result<(),String>{
     let a=checked_story(old)?;let b=checked_story(new)?;
     let ao=object_snapshot(old);let bo=object_snapshot(new);
     compare_successor(detached_successor_read(old,&a,ao.as_ref()),detached_successor_read(new,&b,bo.as_ref()))
 }
 fn validate_read_successor(old:&CompactCheckpointRead<'_>,new:&CompactGlobalCheckpoint)->Result<(),String>{
+    if old.extended||new.extended{return Err("compact extended successor also needs typed ledger monotonicity".into());}
+    compare_read_successor(old,new)
+}
+pub(crate) fn validate_compact_extended_read_successor(old:&CompactCheckpointRead<'_>,new:&CompactGlobalCheckpoint)->Result<(),String>{
+    if !old.extended||!new.extended{return Err("foreign compact extended live core successor".into());}
+    compare_read_successor(old,new)
+}
+fn compare_read_successor(old:&CompactCheckpointRead<'_>,new:&CompactGlobalCheckpoint)->Result<(),String>{
     let b=checked_story(new)?;let bo=object_snapshot(new);
     compare_successor(live_successor_read(old),detached_successor_read(new,&b,bo.as_ref()))
+}
+pub(crate) fn validate_compact_extended_encoded_capture(read:&CompactCheckpointRead<'_>,decoded:&CompactGlobalCheckpoint)->Result<(),String>{
+    if !read.extended||!decoded.extended{return Err("foreign compact extended encoded core".into());}
+    validate_encoded_capture(read,decoded)
 }
 fn validate_encoded_capture(read:&CompactCheckpointRead<'_>,decoded:&CompactGlobalCheckpoint)->Result<(),String>{
     // Exact roundtrip of the candidate being published, not merely a
     // successful decoder or equal total paid area.
-    if decoded.profile!=read.profile||decoded.source!=read.source||decoded.configured!=read.configured
+    if decoded.profile!=read.profile||decoded.source!=read.source||decoded.configured!=read.configured||decoded.extended!=read.extended
         ||decoded.metadata!=read.metadata||!decoded.area.same_bits(read.area)
         ||decoded.network!=read.network||object_snapshot(decoded)!=read.objects
         ||checked_story(decoded)?!=read.story{
@@ -486,6 +562,34 @@ pub fn restore_compact_tool_only(checkpoint:CompactGlobalCheckpoint)->Result<Loa
         LoadedCompactAuthority::Host(host)
     }else{LoadedCompactAuthority::Solo(prepared.frost)};
     Ok(LoadedCompactGlobalCheckpoint{authority,economy,story,source_sequence:source,authority_profile:profile,object_marks:objects})
+}
+
+/// The sibling typed extended envelope obtains read-only metadata and the
+/// same actual detached candidate. No alternate balance or legacy mask.
+impl CompactCheckpointRead<'_>{
+    pub(crate) fn extended_wallet(&self)->Result<(&ForestWallet,(u64,u64)),String>{
+        if !self.extended||self.network.is_some(){return Err("not an explicit compact extended Solo capture".into());}
+        Ok((&self.metadata.wallet,self.area.bits()))
+    }
+}
+impl CompactGlobalCheckpoint{
+    pub(crate) fn extended_core_parts(&self)->Result<(&PreparedGlobalRestore,&ForestWallet,(u64,u64),u64,u64),String>{
+        if !self.extended||self.network.is_some(){return Err("not an explicit compact extended Solo candidate".into());}
+        Ok((&self.prepared,&self.metadata.wallet,self.area.bits(),self.source,self.profile))
+    }
+}
+/// Finish only after the actual typed extended ledger has validated and
+/// reconstructed the exact wallet. This method accepts no raw spend amount.
+pub(crate) fn finish_compact_extended_core(cp:CompactGlobalCheckpoint,economy:ForestEconomy)->Result<LoadedCompactGlobalCheckpoint,String>{
+    if !cp.extended||cp.network.is_some(){return Err("not an explicit compact extended Solo candidate".into());}
+    let (actual,_)=capture_wallet_metadata(&economy,cp.configured)?;
+    if actual!=cp.metadata.wallet||economy.compact_paid_area_bits()!=Some(cp.area.bits()){
+        return Err("compact extended wallet recapture differs from actual persisted metadata".into());
+    }
+    cp.story.validate_confirmed_area(economy.area()).map_err(|e|e.to_string())?;
+    let CompactGlobalCheckpoint{prepared,story,objects,profile,source,..}=cp;
+    Ok(LoadedCompactGlobalCheckpoint{authority:LoadedCompactAuthority::Solo(prepared.frost),
+        economy,story,source_sequence:source,authority_profile:profile,object_marks:objects})
 }
 
 #[cfg(test)]

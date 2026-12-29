@@ -222,7 +222,7 @@ gehören **nicht** in den Index. Kein zweiter sichtbarer/physischer Zustand.
    abgewiesen. Historische Standardauswahl und alte Dateiformate werden
    nicht auf Compact migriert. Der Slot-Suffix allein aktiviert nichts.
    Kein nativer Lauf/kein Abnahmebeleg in diesem Schritt. Compact
-   Host/Gast und atomarer Extended-V5-Writer bleiben nicht angebunden.
+   Host/Gast und produktive Extended-Owner-Auswahl bleiben nicht angebunden.
    **Shared Extended-Vorbereitung:** Die bestehenden V3/V4/V5-Wrapper
    verwenden jetzt dieselben privaten, speicherunabhängigen
    ExtendedSections- und Frame-Reader-Helfer. Historische Core-Bytes,
@@ -239,6 +239,31 @@ gehören **nicht** in den Index. Kein zweiter sichtbarer/physischer Zustand.
    aktiviertes Profil, keine leere Legacy-Maske, kein zweiter Owner.
    Bestehende V3/V4/V5-Tests bleiben als Quellregressionen erhalten;
    kein Lauf in dieser Phase.
+   **Quellimplementierter Compact-Extended-Slot:** Eigenständige
+   .forest-globe-compact-extended-checkpoint-Endung, FRGLBCEX-
+   Umschlag und FRCMEXT1-Kern; die alten V3/V4/V5- und standalone
+   FRGLBCM1-Leser akzeptieren diese Dateien ausdrücklich nicht.
+   Ein eigenes unveränderliches Profilsalz bindet die bereits
+   ausgewählten originalen Normal-HD-/Stations-/Fleet-/Industrie-/
+   Forschungs-/Zeit-Terme, kein neuer Gameplaymodus und keine
+   Netzwerkfreigabe. Gemeinsame typisierte Abschnitte werden vor
+   tatsächlicher Wallet-Restaurierung auf dem echten detached
+   Compact-Frost mit denselben Ledger-/Source-/Scene-Prüfungen
+   validiert. Der private opake ExternalSpend-Beleg autorisiert
+   genau dieselbe alte Rundungs-/Subtotal-Arithmetik; der Compact-
+   Wallet-Restore behält die tatsächlichen Paid-Correction-Bits und
+   prüft alle persistierten Wallet-/Balance-Bits. Kein Replay
+   von Fahrzeug-/Station-/Forschungskäufen, keine leere Legacy-Maske.
+   Echte Rang-/Stats-/Industrie-/Zeit-Rekonstruktion bleibt dieselbe.
+   Atomare Neuanlage/Ersetzung verwendet den vorhandenen gemeinsamen
+   bounded Publisher, prüft vollständig den abgetrennten Candidate,
+   seine exakte Core-Maske und typisierten Roundtrip sowie vor
+   Ersetzung die vorhandene vorherige Szene/Station-Quelle und
+   beide monotone Core-/Ledger-Nachfolger. Cold und Warm-Resume
+   auf explizit eigene Slots quellimplementiert. Der neue Codec
+   ist noch nicht mit dem tatsächlichen ExtendedSessionOwner/
+   Bridge/Native-Start verbunden; keine Standardprofilumstellung.
+   Keine CPU-/GPU-/Dateilauf- oder native Abnahme in diesem Schritt.
 7. Native Rendering-/History-Pfade separat auf tatsächliche lokal relevante
    Kacheln begrenzen: aktuell wird bei Guest-Deltas ein globales Snapshot-
    History-Budget von 16384 Kacheln getroffen; die kumulative Render-

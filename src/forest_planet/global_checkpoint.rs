@@ -29,6 +29,9 @@ pub use global_compact_checkpoint::{CompactCheckpointRead,CompactGlobalCheckpoin
     capture_compact_tool_only,encode_compact_checkpoint,decode_compact_checkpoint,restore_compact_tool_only,
     load_compact_checkpoint,load_compact_checkpoint_successor,write_compact_checkpoint,write_compact_checkpoint_new,
     validate_compact_checkpoint_successor,COMPACT_CHECKPOINT_EXTENSION,MAX_COMPACT_CHECKPOINT_BYTES};
+pub(crate) use global_compact_checkpoint::{capture_compact_extended_core,encode_compact_extended_core,
+    decode_compact_extended_core,finish_compact_extended_core,validate_compact_extended_core_successor,
+    validate_compact_extended_read_successor,validate_compact_extended_encoded_capture};
 
 use std::{
     fs::{self, File, OpenOptions},
@@ -820,7 +823,7 @@ pub fn decode_global_checkpoint(
 fn explicit_path(path: &Path) -> Result<(), String> {
     explicit_path_for_extension(path,GLOBAL_CHECKPOINT_EXTENSION)
 }
-fn explicit_path_for_extension(path:&Path,extension:&str)->Result<(),String>{
+pub(crate) fn explicit_path_for_extension(path:&Path,extension:&str)->Result<(),String>{
     if !path
         .extension()
         .and_then(|s| s.to_str())
@@ -840,7 +843,7 @@ fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
 pub(crate) fn read_checkpoint_bytes(path: &Path, max_bytes: usize) -> Result<Vec<u8>, String> {
     read_checkpoint_bytes_for_extension(path,max_bytes,GLOBAL_CHECKPOINT_EXTENSION)
 }
-fn read_checkpoint_bytes_for_extension(path:&Path,max_bytes:usize,extension:&str)->Result<Vec<u8>,String>{
+pub(crate) fn read_checkpoint_bytes_for_extension(path:&Path,max_bytes:usize,extension:&str)->Result<Vec<u8>,String>{
     explicit_path_for_extension(path,extension)?;
     let m = fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if !m.file_type().is_file() || m.file_type().is_symlink() || m.len() > max_bytes as u64 {
@@ -1097,7 +1100,7 @@ pub(crate) fn publish_validated_checkpoint_bytes(
 }
 // Same bounded atomic file primitive, explicitly chosen codec extension.
 // Legacy/extended callers above still use their original extension.
-fn publish_validated_checkpoint_bytes_for_extension(
+pub(crate) fn publish_validated_checkpoint_bytes_for_extension(
     path:&Path,bytes:&[u8],max_bytes:usize,allow_existing:bool,extension:&str,
     validate_old:impl FnOnce(&[u8])->Result<(),String>,
 )->Result<(),String>{
