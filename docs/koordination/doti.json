@@ -1814,19 +1814,6 @@
       "updated": "2026-12-29T15:25:02+00:00"
     },
     {
-      "task": "E249-COMPACT-WALLET",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_economy.rs",
-        "src/forest_planet/compact_paid_area.rs",
-        "src/forest_planet/save.rs",
-        "docs/abnahme/E248-compact-frost.md"
-      ],
-      "note": "One actual existing area accumulator with optional compact compensation, detached typed exact frontier and visibility-only wallet metadata validator; legacy unchanged",
-      "updated": "2026-12-29T15:26:37+00:00"
-    },
-    {
       "task": "E268-NORMAL-MAP-HUD-NATIVE",
       "slot": 1,
       "state": "working",
@@ -1876,6 +1863,20 @@
       ],
       "note": "Exact authenticated Guest current village habitability and normal current visibility gate, existing same authored smoke nodes, no authority changes",
       "updated": "2026-12-29T15:29:31+00:00"
+    },
+    {
+      "task": "E249-COMPACT-CHECKPOINT",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_compact_checkpoint.rs",
+        "src/forest_planet/global_checkpoint.rs",
+        "src/forest_planet/global_save_adapter.rs",
+        "src/forest_planet/receipt_regions.rs",
+        "docs/abnahme/E248-compact-frost.md"
+      ],
+      "note": "Separate typed actual compact checkpoint with canonical metadata/physical projection/sole detached Frost, bounded fixed sections; legacy bytes and old validators unchanged, no productive activation",
+      "updated": "2026-12-29T15:30:20+00:00"
     }
   ],
   "acks": [
@@ -1937,5 +1938,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:29:31+00:00"
+  "reported_at": "2026-12-29T15:30:22+00:00"
 }
