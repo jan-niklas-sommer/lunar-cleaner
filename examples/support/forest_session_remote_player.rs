@@ -3,7 +3,8 @@
 //! prediction, second controller, collision, economy or contact authority.
 use super::*;
 use crate::transport::{BodyPose as WireBodyPose,HostPresence};
-use bevy::world_serialization::WorldInstanceReady;
+use bevy::{asset::AssetId,gltf::{GltfMaterialName,GltfMeshName},mesh::{VertexAttributeValues,
+    skinning::{SkinnedMesh,SkinnedMeshInverseBindposes}},world_serialization::WorldInstanceReady};
 
 #[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
 pub(crate) struct RemoteSeatPresent;
@@ -30,8 +31,10 @@ struct AvatarRoot{key:Key}
 #[derive(Clone,Copy)]
 struct RestJoint{entity:Entity,rotation:Quat}
 const JOINTS:[&str;7]=["Joint_Head","Joint_Shoulder_L","Joint_Shoulder_R","Joint_Hip_L","Joint_Hip_R","Joint_Knee_L","Joint_Knee_R"];
+#[derive(Clone,Copy)]
+struct BreathNodes{ground:Entity,camera:Entity,scarf:Entity}
 #[derive(Component,Clone,Copy)]
-struct AvatarReady{joints:[RestJoint;JOINTS.len()]}
+struct AvatarReady{joints:[RestJoint;JOINTS.len()],breath:Option<BreathNodes>}
 #[derive(Clone,Copy)]
 struct Resident{root:Entity,key:Key,lod:u8}
 struct Pending{key:Key,lod:u8,asset:WorldAssetRoot,root:Option<Entity>}
@@ -69,17 +72,23 @@ impl StepMotion{
         swing
     }
 }
-fn loaded(ready:On<WorldInstanceReady>,roots:Query<&AvatarRoot>,children:Query<&Children>,nodes:Query<(Option<&Name>,&Transform,Has<Mesh3d>)>,mut commands:Commands){
+fn loaded(ready:On<WorldInstanceReady>,roots:Query<&AvatarRoot>,children:Query<&Children>,nodes:Query<(Option<&Name>,&Transform,Has<Mesh3d>)>,
+    scarf_names:Query<(&GltfMeshName,&GltfMaterialName),With<Mesh3d>>,mut commands:Commands){
     let Ok(root)=roots.get(ready.entity)else{return;};
-    let mut anchors=[0usize;3];let mut drawable=0usize;let mut valid=true;
-    let mut joints=[None;JOINTS.len()];
+    let mut anchors=[0usize;3];let mut anchor_entities=[None;3];let mut drawable=0usize;let mut valid=true;
+    let mut joints=[None;JOINTS.len()];let mut scarf=None;let mut scarf_count=0;
     let required=if root.key.kind.seated(){["Ground","Pilot_Pelvis","PilotCamera"]}else{["Ground","Camera",""]};
     for child in children.iter_descendants(ready.entity){
         let Ok((name,transform,mesh))=nodes.get(child)else{continue;};
-        if mesh{drawable+=1;commands.entity(child).insert(SceneContactTag::Ignore);}
+        if mesh{
+            drawable+=1;commands.entity(child).insert(SceneContactTag::Ignore);
+            if scarf_names.get(child).is_ok_and(|(m,a)|m.0.as_str()=="Kleidung"&&a.0.as_str()=="Schal"){
+                scarf_count+=1;scarf=Some(child);
+            }
+        }
         let Some(n)=name else{continue;};
         if let Some(i)=required.iter().position(|k|!k.is_empty()&&*k==n.as_str()){
-            anchors[i]+=1;
+            anchors[i]+=1;anchor_entities[i]=Some(child);
             // Ground is exactly the authored feet/pelvis origin, and the
             // seated Pilot_Pelvis is at the vehicle's real Seat_Driver.
             if i==0||root.key.kind.seated()&&i==1{
@@ -93,7 +102,11 @@ fn loaded(ready:On<WorldInstanceReady>,roots:Query<&AvatarRoot>,children:Query<&
         }
     }
     if valid&&drawable>0&&anchors[..if root.key.kind.seated(){3}else{2}].iter().all(|n|*n==1)&&joints.iter().all(Option::is_some){
-        commands.entity(ready.entity).insert(AvatarReady{joints:joints.map(|j|j.expect("validated original joint"))});
+        // An unavailable scarf outlet never invalidates the avatar itself.
+        let breath=if root.key.kind==Kind::GuestFoot&&scarf_count==1{
+            anchor_entities[0].zip(anchor_entities[1]).zip(scarf).map(|((ground,camera),scarf)|BreathNodes{ground,camera,scarf})
+        }else{None};
+        commands.entity(ready.entity).insert(AvatarReady{joints:joints.map(|j|j.expect("validated original joint")),breath});
     }else{error!("E249 remote player original asset lacks unique feet/pelvis/camera/joints/drawable anchors; hidden");}
 }
 fn foot_target(key:Key,frame:LocalFrame,observer:DVec3,body:WireBodyPose,serial:u64,accepted_distance:Option<f64>)->Option<Target>{
@@ -155,6 +168,135 @@ fn current(world:&World)->Option<Target>{
         _=>None,
     }
 }
+// Exact original guest scarf primitive from the authored GLB headers. The
+// actual upper-front triangle is selected from the current CPU mesh, never
+// reconstructed from an ego camera, even though its marker is nearby.
+const SCARF_LODS:[(&str,&str,usize,usize);3]=[
+    ("Mesh6/Primitive11","Material11/std",4642,18606),
+    ("Mesh6/Primitive11","Material11/std",1794,6324),
+    ("Mesh4/Primitive10","Material10/std",881,2736),
+];
+const SCARF_Y:f32=1.58;
+#[derive(Clone,Copy)]
+pub(super) struct ScarfOutletWitness{root:Entity,scarf:Entity,mesh:AssetId<Mesh>,triangle:usize,ids:[usize;3],bary:Vec3}
+#[derive(Clone,Copy)]
+pub(super) struct OriginalBreathOutlet{pub point:Vec3,pub forward:Vec3,pub witness:ScarfOutletWitness}
+fn exact_asset<A:Asset>(world:&World,handle:&Handle<A>,path:&str,label:&str)->bool{
+    world.get_resource::<AssetServer>().and_then(|a|a.get_path(handle.id()))
+        .is_some_and(|p|p.source().as_str().is_none()&&p.path()==Path::new(path)&&p.label()==Some(label))
+}
+fn visible(world:&World,e:Entity)->bool{
+    world.get::<Visibility>(e)!=Some(&Visibility::Hidden)&&world.get::<InheritedVisibility>(e).is_some_and(|v|v.get())
+}
+fn descendant(world:&World,mut e:Entity,root:Entity)->bool{
+    for _ in 0..32{
+        let Some(p)=world.get::<ChildOf>(e)else{return false;};e=p.parent();if e==root{return true;}
+    }false
+}
+fn same_transform(a:&Transform,b:&Transform)->bool{
+    a.translation.is_finite()&&a.rotation.is_finite()&&a.scale.is_finite()
+        &&b.translation.is_finite()&&b.rotation.is_finite()&&b.scale.is_finite()
+        &&a.translation.distance_squared(b.translation)<=1e-8&&a.rotation.dot(b.rotation).abs()>=1.-1e-6
+        &&a.scale.distance_squared(b.scale)<=1e-8
+}
+/// Nearest intersection of the actual upper scarf triangles at x=0,y=1.58,
+/// viewed from the front (-Z). The mesh's original indices and barycentric
+/// weights are retained, so a later frame cannot silently switch surfaces.
+fn front_at(p:[Vec3;3])->Option<(Vec3,f32)>{
+    if p.iter().any(|v|!v.is_finite()){return None;}
+    let a=p[0].truncate();let u=p[1].truncate()-a;let v=p[2].truncate()-a;
+    let q=Vec2::new(0.,SCARF_Y)-a;let det=u.perp_dot(v);
+    if !det.is_finite()||det.abs()<1e-10{return None;}
+    let b=q.perp_dot(v)/det;let c=u.perp_dot(q)/det;let w=Vec3::new(1.-b-c,b,c);
+    if !w.is_finite()||w.min_element()< -1e-5||w.max_element()>1.+1e-5{return None;}
+    let z=p[0].z*w.x+p[1].z*w.y+p[2].z*w.z;z.is_finite().then_some((w,z))
+}
+/// Read-only physical outlet on the visible original, dry standing Guest.
+/// The exact skin matrices used by pinned Bevy for these real scarf vertices
+/// must still map the measured bind triangle into the current body frame.
+/// A changed/missing LOD, hidden body, swim override or unsupported rig denies
+/// presentation; no new model, articulated pose or contact is created.
+pub(super) fn original_breath_outlet(world:&World,binding:transport::SessionBinding,prior:Option<ScarfOutletWitness>)
+    ->Option<OriginalBreathOutlet>{
+    let play=world.get_resource::<NativeSessionPlay>()?;let target=current(world)?;
+    let hud=play.controls.hud(&play.bridge).ok()?;let body=hud.confirmed_remote_pose?;
+    if play.bridge.role()!=SessionRole::Host||binding.peer!=preview_coop::GUEST_PEER
+        ||hud.authoritative_remote_pose?.binding!=binding||body.crouched||!body.grounded
+        ||native_swim::occupied_hands(world,&body){return None;}
+    let foot=DVec3::from_array(body.foot_body).try_normalize()?;
+    if world.get_resource::<WorldView>()?.terrain.sample(foot)?.water!=terrain::WaterKind::Dry{return None;}
+    let resident=world.get_resource::<Presentation>()?.active?;
+    if resident.key!=target.key||resident.key.kind!=Kind::GuestFoot||resident.key.world!=binding.world
+        ||resident.key.session!=binding.session||world.get::<AvatarRoot>(resident.root)?.key!=resident.key
+        ||world.get::<ChildOf>(resident.root).is_some()||!visible(world,resident.root){return None;}
+    let pose=world.get::<GlobalTransform>(resident.root)?.compute_transform();
+    if !same_transform(world.get::<Transform>(resident.root)?,&target.pose)||!same_transform(&pose,&target.pose){return None;}
+    let path=resident.key.kind.model(resident.lod);let asset=world.get::<WorldAssetRoot>(resident.root)?;
+    if !exact_asset(world,&asset.0,&path,"Scene0")||!world.resource::<AssetServer>().is_loaded_with_dependencies(asset.0.id())
+        ||!world.get_resource::<bevy::world_serialization::WorldInstanceSpawner>()?.instance_is_ready(**world.get::<bevy::world_serialization::WorldInstance>(resident.root)?){return None;}
+    let ready=world.get::<AvatarReady>(resident.root)?;let nodes=ready.breath?;let head=ready.joints[0].entity;
+    if ![nodes.ground,nodes.camera,nodes.scarf,head].into_iter().all(|e|descendant(world,e,resident.root))
+        ||world.get::<ChildOf>(nodes.camera)?.parent()!=head||world.get::<Name>(nodes.camera)?.as_str()!="Camera"
+        ||world.get::<Name>(nodes.ground)?.as_str()!="Ground"||world.get::<Name>(head)?.as_str()!="Joint_Head"
+        ||!visible(world,nodes.scarf)||world.get::<SceneContactTag>(nodes.scarf)!=Some(&SceneContactTag::Ignore){return None;}
+    let expected_head=Transform::from_xyz(0.,1.47,0.);
+    if !same_transform(world.get::<Transform>(head)?,&expected_head)
+        ||!same_transform(world.get::<Transform>(nodes.ground)?,&Transform::IDENTITY)
+        ||!same_transform(world.get::<Transform>(nodes.camera)?,&Transform::from_xyz(0.,0.23,-0.16)){return None;}
+    let expected_camera=pose.mul_transform(Transform::from_xyz(0.,1.70,-0.16));
+    if !same_transform(&world.get::<GlobalTransform>(nodes.camera)?.compute_transform(),&expected_camera){return None;}
+    let (mesh_label,material_label,vertex_count,index_count)=*SCARF_LODS.get(usize::from(resident.lod))?;
+    if world.get::<GltfMeshName>(nodes.scarf)?.0.as_str()!="Kleidung"||world.get::<GltfMaterialName>(nodes.scarf)?.0.as_str()!="Schal"{return None;}
+    let handle=&world.get::<Mesh3d>(nodes.scarf)?.0;let material=&world.get::<MeshMaterial3d<StandardMaterial>>(nodes.scarf)?.0;
+    if !exact_asset(world,handle,&path,mesh_label)||!exact_asset(world,material,&path,material_label){return None;}
+    let mesh=world.get_resource::<Assets<Mesh>>()?.get(handle.id())?;
+    let VertexAttributeValues::Float32x3(positions)=mesh.try_attribute(Mesh::ATTRIBUTE_POSITION).ok()? else{return None;};
+    let VertexAttributeValues::Uint16x4(joints)=mesh.try_attribute(Mesh::ATTRIBUTE_JOINT_INDEX).ok()? else{return None;};
+    let VertexAttributeValues::Float32x4(weights)=mesh.try_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT).ok()? else{return None;};
+    let indices=mesh.try_indices().ok()?;
+    if positions.len()!=vertex_count||joints.len()!=vertex_count||weights.len()!=vertex_count||indices.len()!=index_count{return None;}
+    let witness=if let Some(old)=prior{
+        if old.root!=resident.root||old.scarf!=nodes.scarf||old.mesh!=handle.id(){return None;}
+        let mut i=indices.iter().skip(old.triangle*3);
+        if [i.next()?,i.next()?,i.next()?]!=old.ids{return None;}old
+    }else{
+        let mut nearest=None;let mut i=indices.iter();
+        for triangle in 0..index_count/3{
+            let ids=[i.next()?,i.next()?,i.next()?];let p=[Vec3::from_array(*positions.get(ids[0])?),Vec3::from_array(*positions.get(ids[1])?),Vec3::from_array(*positions.get(ids[2])?)];
+            if p.iter().any(|v|!v.is_finite()){return None;}
+            if let Some((bary,z))=front_at(p){if nearest.as_ref().is_none_or(|(old,_)|z<*old){
+                nearest=Some((z,ScarfOutletWitness{root:resident.root,scarf:nodes.scarf,mesh:handle.id(),triangle,ids,bary}));
+            }}
+        }
+        let(_,w)=nearest?;w
+    };
+    let p=[Vec3::from_array(*positions.get(witness.ids[0])?),Vec3::from_array(*positions.get(witness.ids[1])?),Vec3::from_array(*positions.get(witness.ids[2])?)];
+    let (bary,z)=front_at(p)?;
+    if bary.distance_squared(witness.bary)>1e-8||!(-0.204..=-0.190).contains(&z){return None;}
+    let skin=world.get::<SkinnedMesh>(nodes.scarf)?;let matrices=world.get_resource::<Assets<SkinnedMeshInverseBindposes>>()?.get(&skin.inverse_bindposes)?;
+    if skin.joints.len()!=matrices.len(){return None;}
+    let mut skinned=[Vec3::ZERO;3];
+    for (row,&id) in witness.ids.iter().enumerate(){
+        let mut sum=0_f32;let mut point=Vec3::ZERO;
+        for (&j,&w) in joints.get(id)?.iter().zip(weights.get(id)?){
+            if !w.is_finite()||w<0.{return None;}if w==0.{continue;}
+            let j=usize::from(j);let joint=*skin.joints.get(j)?;
+            if joint!=head&&joint!=nodes.ground{return None;}
+            let m=world.get::<GlobalTransform>(joint)?.affine()* *matrices.get(j)?;
+            if !m.is_finite(){return None;}let q=m.transform_point3(p[row]);if !q.is_finite(){return None;}
+            point+=q*w;sum+=w;
+        }
+        if (sum-1.).abs()>1e-4||point.distance_squared(pose.transform_point(p[row]))>1e-6{return None;}
+        skinned[row]=point;
+    }
+    let point=skinned[0]*bary.x+skinned[1]*bary.y+skinned[2]*bary.z;
+    let forward=(pose.rotation*Vec3::NEG_Z).try_normalize()?;
+    // Existing authored lower visor seal is close to this independently
+    // measured real scarf surface (never used as a fallback origin).
+    if !point.is_finite()||point.distance(expected_camera.transform_point(Vec3::new(0.,-0.1298,-0.0406)))>0.02{return None;}
+    Some(OriginalBreathOutlet{point,forward,witness})
+}
+
 fn lod(distance:f64,previous:Option<u8>)->u8{
     match previous{Some(0) if distance<9.75=>0,Some(1) if (8.25..31.5).contains(&distance)=>1,
         Some(2) if distance>=28.5=>2,_ if distance<9.=>0,_ if distance<30.=>1,_=>2}
