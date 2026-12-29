@@ -1908,17 +1908,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E249-ACTUAL-ORIGINAL-NATURE-ENVELOPES",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_peer_open_ground.rs",
-        "docs/abnahme/E249-peer-open-ground.md"
-      ],
-      "note": "Exact verified original loaded 44x3 nature Scene0 geometry bounding source index, opaque complete bank/source only, no unproved coverage/terrain/heat/payout activation, one family at a time",
-      "updated": "2026-12-29T18:49:32+00:00"
-    },
-    {
       "task": "E268-ACTUAL-ROBOT-PLANE-SOURCE",
       "slot": 3,
       "state": "working",
@@ -1965,6 +1954,19 @@
       ],
       "note": "Exact actual Low original snow color/materiality with bounded cheaper shader sampling; same shared original GroundSnow and actual selected quality, preserve retained paired shell lease, no defaults/mesh changes",
       "updated": "2026-12-29T18:52:22+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-REMOTE-STRUCTURE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_peer_support.rs",
+        "src/forest_planet/global_peer_movement.rs",
+        "examples/forest_global_peer_support_cpu.rs",
+        "docs/abnahme/E249-native-peer-structure-support.md"
+      ],
+      "note": "Reuse actual existing canonical bounded remote WorldSupport original geometry per authoritative current peer checkpoint/frame and exact same terrain/layout, no shared recipe/source changes, no fake clear or remote heat",
+      "updated": "2026-12-29T18:53:37+00:00"
     }
   ],
   "acks": [
@@ -2024,9 +2026,10 @@
     "kernteam-1a12129672dd",
     "kernteam-5c21aa372e0e",
     "kernteam-2c1d4cf6fc21",
-    "kernteam-92220beed8b2"
+    "kernteam-92220beed8b2",
+    "kernteam-369101e14932"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:52:22+00:00"
+  "reported_at": "2026-12-29T18:53:38+00:00"
 }
