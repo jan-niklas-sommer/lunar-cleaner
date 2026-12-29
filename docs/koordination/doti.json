@@ -1406,42 +1406,6 @@
       "updated": "2026-12-29T12:45:50+00:00"
     },
     {
-      "task": "E267-NATIVE-FLEET-OWNER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_fleet.rs",
-        "src/forest_planet/fleet/authority.rs",
-        "src/forest_planet/fleet/mod.rs",
-        "docs/abnahme/E267-native-fleet.md"
-      ],
-      "note": "Source 5f96fee4 static QA clean; actual Solo entry integration and native/physical station/Coop gates open",
-      "updated": "2026-12-29T13:05:00+00:00"
-    },
-    {
-      "task": "E256-FIELDBOOK-SETTINGS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/studio/cozy_menu/mod.rs",
-        "docs/abnahme/E256-fieldbook-settings.md"
-      ],
-      "note": "Source 6fc6aa42 actual settings readback integrated; deferred runtime",
-      "updated": "2026-12-29T13:04:59+00:00"
-    },
-    {
-      "task": "E256-SETTINGS-NATIVE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "docs/abnahme/E256-native-settings.md"
-      ],
-      "note": "Source 6fc6aa42 actual graphics/master/Host wetness integrated; native and runtime gates deferred",
-      "updated": "2026-12-29T13:04:58+00:00"
-    },
-    {
       "task": "E266-EXTENDED-CAPABILITY",
       "slot": 3,
       "state": "working",
@@ -1451,6 +1415,17 @@
       ],
       "note": "Inherited sole bridge/coop/configured heat runtime ownership. Explicit new configured game restoration capability, exact profile digest and actual accepted launch/due presentation metadata with actor/tool; old direct save/profile default unchanged, no tests/native claim.",
       "updated": "2026-12-29T12:58:34+00:00"
+    },
+    {
+      "task": "E267-STATION-INTERACTIONS",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet",
+        "examples/support/forest_session_fleet.rs"
+      ],
+      "note": "Actual station/garage/water readiness and fleet UI state; no synthetic proof. Coordinate exact native APIs.",
+      "updated": "2026-12-29T13:05:17+00:00"
     }
   ],
   "acks": [
@@ -1488,5 +1463,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:05:03+00:00"
+  "reported_at": "2026-12-29T13:05:17+00:00"
 }
