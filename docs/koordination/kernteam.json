@@ -1667,6 +1667,16 @@
       ],
       "note": "Evidence/targets prepared; single compiler runner active; native/GPU gate pending",
       "updated": "2026-12-29T13:37:54+00:00"
+    },
+    {
+      "task": "E250-QA-GEOMETRY-V2",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E250-20261229-geometry-v2.md"
+      ],
+      "note": "Doti request doti-4ffd1da8023d: actual unit+sample+full pinned HD v2 geometry; read only no runtime-switch",
+      "updated": "2026-12-29T13:56:07+00:00"
     }
   ],
   "acks": [
@@ -1780,5 +1790,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:54:48+00:00"
+  "reported_at": "2026-12-29T13:56:08+00:00"
 }
