@@ -51,6 +51,14 @@ pub struct MountedToolRead {
     pub outlet_local:Option<Vec3>,
     pub opacity:f32,
 }
+/// Read only the actual selected original mount root, with the current
+/// real outlet/frame and exact loaded visible rig witness. No synthetic
+/// camera-derived mesh or a second model; thermal material presentation only.
+pub(crate) fn actual_mounted_root(world:&World,id:&str)->Option<Entity>{
+    let read=world.get_resource::<MountedToolRead>()?;
+    if read.id!=Some(id)||read.frame.is_none()||read.outlet_local.is_none_or(|p|!p.is_finite()){return None;}
+    runtime::mount::actual_mounted_root(world,id)
+}
 fn publish_mounted_read(tracking:Res<GlobalToolFrame>,frame:Res<runtime::Frame>,
     outlets:Option<Res<runtime::mount::Outlets>>,mut read:ResMut<MountedToolRead>) {
     *read=if frame.equipped&&!frame.id.is_empty()&&tracking.rendered.is_some() {
@@ -375,6 +383,41 @@ pub(crate) fn submit_guest_action_view(tracking:&mut GlobalToolFrame,view:&mut T
     command:u64,contact:ToolContact,changed:bool)->bool{
     let Some(input)=guest_action_input(tool,input,command,contact,changed)else{*view=ToolView::default();tracking.reset=true;return false;};
     submit_tool_view_for(tracking,view,tool,0,input)
+}
+/// V9 actual binding-owned selected ORIGINAL direct mount. The caller has
+/// independently checked the equipment generation, catalogue and actual pose.
+/// Idle has no input cadence or effect; only a genuine accepted command below
+/// can set trigger and a separately verified exact positive contact sets pulse.
+fn guest_equipment_input(tool:&ForestTool,index:usize,generation:u64,mut input:ToolFrameInput)->Option<ToolFrameInput>{
+    if index>=10||generation==0||runtime::IDS.get(index).is_none_or(|id|*id!=tool.id.as_str())||!tool.supported
+        ||!matches!(&tool.effect,ForestHeatEffect::Direct){return None;}
+    input.held=false;input.trigger=false;input.fresh_pulse=false;input.contact=ToolContact::Unavailable;
+    Some(input)
+}
+pub(crate) fn prepare_guest_equipment_idle_view(tool:&ForestTool,index:usize,generation:u64,input:ToolFrameInput)->Option<ToolSubmission>{
+    prepare_tool_view_for(tool,index,guest_equipment_input(tool,index,generation,input)?)
+}
+pub(crate) fn submit_guest_equipment_idle_view(tracking:&mut GlobalToolFrame,view:&mut ToolView,tool:&ForestTool,
+    index:usize,generation:u64,input:ToolFrameInput)->bool{
+    let Some(input)=guest_equipment_input(tool,index,generation,input)else{*view=ToolView::default();tracking.reset=true;return false;};
+    submit_tool_view_for(tracking,view,tool,index,input)
+}
+fn guest_equipment_action_input(tool:&ForestTool,index:usize,generation:u64,input:ToolFrameInput,
+    command:u64,contact:ToolContact,changed:bool)->Option<ToolFrameInput>{
+    if command==0{return None;}
+    let mut input=guest_equipment_input(tool,index,generation,input)?;
+    input.held=true;input.trigger=true;
+    input.fresh_pulse=changed&&matches!(contact,ToolContact::Ground{snow_present:true,..}|ToolContact::Object{confirmed:true,..});
+    input.contact=contact;Some(input)
+}
+pub(crate) fn prepare_guest_equipment_action_view(tool:&ForestTool,index:usize,generation:u64,input:ToolFrameInput,
+    command:u64,contact:ToolContact,changed:bool)->Option<ToolSubmission>{
+    prepare_tool_view_for(tool,index,guest_equipment_action_input(tool,index,generation,input,command,contact,changed)?)
+}
+pub(crate) fn submit_guest_equipment_action_view(tracking:&mut GlobalToolFrame,view:&mut ToolView,tool:&ForestTool,
+    index:usize,generation:u64,input:ToolFrameInput,command:u64,contact:ToolContact,changed:bool)->bool{
+    let Some(input)=guest_equipment_action_input(tool,index,generation,input,command,contact,changed)else{*view=ToolView::default();tracking.reset=true;return false;};
+    submit_tool_view_for(tracking,view,tool,index,input)
 }
 /// A source/binding/camera replacement cannot carry old local-contact paint
 /// into the new view. Idle still completes a valid same-scene breath naturally.
