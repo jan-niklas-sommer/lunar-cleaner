@@ -1990,6 +1990,19 @@
       ],
       "note": "Exact eight existing original cabin PCM paired at same loop-phase, single source no second voice, current real cockpit and old exterior untouched; verified explicit fieldbook asset closure only",
       "updated": "2026-12-29T18:18:53+00:00"
+    },
+    {
+      "task": "E264-ACTUAL-FLEET-CABIN",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/mod.rs",
+        "examples/support/forest_session_fleet.rs",
+        "examples/support/forest_session_fleet_weather.rs",
+        "docs/abnahme/E264-fleet-cabin.md"
+      ],
+      "note": "One actual existing occupied current original LOD0 physical camera/seat and original bounded roof/lateral triangle read, partial only, no fake chase/collider/weather; central weather hook later",
+      "updated": "2026-12-29T18:19:06+00:00"
     }
   ],
   "acks": [
@@ -2052,5 +2065,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:18:53+00:00"
+  "reported_at": "2026-12-29T18:19:06+00:00"
 }
