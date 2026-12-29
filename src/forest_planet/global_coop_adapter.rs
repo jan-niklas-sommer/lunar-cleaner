@@ -18,7 +18,7 @@ use crate::{
     layout::{VegetationId, VillageId},
     preview_coop::{
         AcceptedConfiguredActivation, AcceptedConfiguredPulse, AcceptedObjectPulse, GUEST_PEER, GuestEvent, HOST_PEER, HeatRouteKind, HostAction,
-        HostEvent, JoinTicket, PeerAim, PreviewCoopGuest, PreviewCoopHost, RoutedHostHeat,DirectActionRead,
+        HostEvent, JoinTicket, PeerAim, PreviewCoopGuest, PreviewCoopHost, RoutedHostHeat,DirectActionRead,ConfiguredGuestRead,
         RoutedPeerAim, TransportScope, fresh_world,
     },
     preview_economy::{ForestEconomy, ForestHeatEffect, ForestTool,ResearchHeatFactors},
@@ -35,6 +35,7 @@ use crate::{
         MAX_OBJECT_WIRE_MARKS, ObjectWireDelta, ObjectWireEdit, ObjectWireId, ObjectWireMark,
         ObjectWireSnapshot, SessionBinding,ActionHint,ActionRay,ActionContact,DirectNoContact,
         GuestEquipment,EquipmentSnapshot,EquipmentOrderKind,EquipmentOrder,DIRECT_COUNT,EQUIPMENT_IDS,
+        ConfiguredLifecycle,ConfiguredClock,
     },
 };
 use bevy::{
@@ -606,6 +607,12 @@ pub trait GlobalRoutedHeat {
     /// Presentation callback only AFTER the actual host canonical ground
     /// result committed; no new grant or reuse of the initial scene contact.
     fn configured_ground_committed(&mut self,_visual:ConfiguredVisualAction,_contact:GroundContact,_changed:bool,_owner_now_s:f64){}
+    /// Existing queue owner receives the real current source before a due
+    /// scene read, then the actual canonical receipt (not a synthetic hit).
+    fn current_configured_source(&mut self,_source:u64){}
+    fn configured_ground_receipt(&mut self,visual:ConfiguredVisualAction,contact:GroundContact,action:&HostAction,now:f64){
+        self.configured_ground_committed(visual,contact,action.credited_m2>0.,now)
+    }
 }
 struct GlobalRouteBridge<'a> {
     world: &'a GlobalCoopWorld,
@@ -619,6 +626,7 @@ struct GlobalRouteBridge<'a> {
     direct_action_selected:bool,
     last_guest_action:Option<(SessionBinding,usize,DirectActionRead)>,
     equipment_selected:Option<(SessionBinding,GuestEquipment)>,
+    equipment_configured:bool,
     guest_ground: Option<GroundContact>,
     host_ground: Option<GroundContact>,
 }
@@ -683,8 +691,10 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
         };
         let base = f64::from(pulse.reach_m);
         let selected_v8=self.direct_action_selected&&query.tool_index==0&&tool.id=="atem";
-        let selected_v9=self.equipment_selected.is_some_and(|(b,e)|b==binding&&usize::from(e.index)==query.tool_index)
-            &&query.tool_index<DIRECT_COUNT&&tool.id==EQUIPMENT_IDS[query.tool_index];
+        let selected=self.equipment_selected.is_some_and(|(b,e)|b==binding&&usize::from(e.index)==query.tool_index);
+        let selected_v9=selected&&query.tool_index<DIRECT_COUNT&&tool.id==EQUIPMENT_IDS[query.tool_index];
+        let selected_v10=self.local_activation_enabled&&self.equipment_configured&&selected&&!local&&binding.peer==GUEST_PEER
+            &&configured&&query.tool_index>=DIRECT_COUNT&&EQUIPMENT_IDS.get(query.tool_index).is_some_and(|id|tool.id==*id);
         let guest_action=self.local_activation_enabled&&!local&&binding.peer==GUEST_PEER&&!configured&&(selected_v8||selected_v9);
         let ray=ActionRay{eye_body:camera.origin_body.to_array(),forward_body:camera.forward.to_array()};
         let (point, reported, kind, reach) = match contact {
@@ -693,7 +703,7 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
                 return Ok(None); // the legacy grant never sees this as an aim
             }
             RoutedHeatContact::ConfiguredNoContact=>{
-                if local&&configured&&self.local_activation_enabled{self.last_configured_no_contact=Some(query);}
+                if (local&&configured&&self.local_activation_enabled)||selected_v10{self.last_configured_no_contact=Some(query);}
                 return Ok(None); // no point, aim or heat grant for this result
             }
             RoutedHeatContact::Ground(g) => {
@@ -824,6 +834,13 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
         self.equipment_selected.filter(|(b,e)|*b==binding&&usize::from(e.index)==index)?;
         self.last_guest_action.filter(|(b,i,_)|*b==binding&&*i==index).map(|(_,_,read)|read)
     }
+    fn guest_configured_action(&self,binding:SessionBinding,equipped:GuestEquipment)->Option<ConfiguredGuestRead>{
+        if !self.local_activation_enabled||!self.equipment_configured||binding.peer!=GUEST_PEER
+            ||self.equipment_selected!=Some((binding,equipped))||usize::from(equipped.index)<DIRECT_COUNT{return None;}
+        let matches=|q:&HostRouteQuery|q.binding==binding&&q.tool_index==usize::from(equipped.index);
+        if self.last_configured.as_ref().is_some_and(|(q,_)|matches(q)){Some(ConfiguredGuestRead::Contact)}
+        else if self.last_configured_no_contact.as_ref().is_some_and(matches){Some(ConfiguredGuestRead::NoContact)}else{None}
+    }
     fn guest_action_object_revision(&self)->Option<u64>{self.owner.current_object_revision()}
     fn local_configured_no_contact(&self,binding:SessionBinding)->Option<usize>{
         self.last_configured_no_contact.filter(|q|q.binding==binding&&binding.peer==HOST_PEER)
@@ -832,8 +849,10 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
     fn commit_configured_activation(&mut self,accepted:AcceptedConfiguredActivation,
         economy:&ForestEconomy,now:f64)->Result<(),String>{
         let query=self.last_configured_no_contact.take().ok_or("accepted activation without real no-contact scene read")?;
-        if query.binding!=accepted.binding()||query.binding.peer!=HOST_PEER||query.tool_index!=accepted.tool_index(){
-            return Err("stale local configured no-contact witness".into());
+        let guest=accepted.guest_equipment().is_some_and(|e|self.equipment_configured&&self.local_activation_enabled
+            &&query.binding.peer==GUEST_PEER&&self.equipment_selected==Some((query.binding,e))&&usize::from(e.index)==query.tool_index);
+        if query.binding!=accepted.binding()||(query.binding.peer!=HOST_PEER&&!guest)||query.tool_index!=accepted.tool_index(){
+            return Err("stale configured no-contact witness".into());
         }
         self.owner.commit_configured_activation(query,accepted,economy,now)
     }
@@ -852,6 +871,8 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
             RoutedHeatContact::ConfiguredNoContact|RoutedHeatContact::GuestDirectNoContact(_)=>return Err("no-contact activation has no path witness".into()),
         };
         if query.binding!=accepted.binding() || query.tool_index!=accepted.aim().tool_index
+            || accepted.guest_equipment().is_some_and(|e|!self.equipment_configured||!self.local_activation_enabled
+                ||self.equipment_selected!=Some((query.binding,e))||usize::from(e.index)!=query.tool_index)
             || point.distance(accepted.aim().contact_m)>0.001 {
             return Err("stale configured action witness".into());
         }
@@ -1124,7 +1145,20 @@ impl GlobalCoopHost {
         if self.world.extended.is_none(){return Err("V9 equipment requires actual extended world".into());}
         self.network.install_guest_equipment(self.world.network)
     }
+    pub(crate) fn enable_guest_equipment_v10(&mut self)->Result<(),String>{
+        if !self.world.extended.as_ref().is_some_and(ExtendedProfileIdentity::configured_heat_enabled)||!self.economy.configured_heat_enabled(){
+            return Err("V10 requires actual configured extended Host".into());}
+        self.network.install_guest_configured_equipment(self.world.network)
+    }
     pub(crate) fn guest_equipment(&self,binding:SessionBinding)->Option<GuestEquipment>{self.network.guest_equipment(binding)}
+    pub(crate) fn guest_configured_equipment(&self,binding:SessionBinding)->Option<GuestEquipment>{
+        self.network.guest_configured_equipment_supported().then_some(())?;
+        self.network.guest_equipment(binding).filter(|e|usize::from(e.index)>=DIRECT_COUNT)
+    }
+    pub(crate) fn publish_guest_configured_lifecycle(&mut self,binding:SessionBinding,event:ConfiguredLifecycle)->bool{
+        self.network.publish_guest_configured_lifecycle(binding,event)
+    }
+    pub(crate) fn publish_guest_configured_clock(&mut self)->bool{self.network.publish_guest_configured_clock()}
     /// A frame-tail call after actual owner heat/mark/story and local shop.
     /// Only the current authenticated routed peer with positive scene time can
     /// debit/select. Read-only refresh remains possible on an idle frame.
@@ -1423,6 +1457,7 @@ impl GlobalCoopHost {
             local_activation_enabled:dt>0.,
             direct_action_selected:self.network.guest_action_supported(),last_guest_action:None,
             equipment_selected:input.guest.and_then(|g|self.network.guest_equipment(g.binding).map(|e|(g.binding,e))),
+            equipment_configured:self.network.guest_configured_equipment_supported(),
             guest_ground: None,
             host_ground: None,
         };
@@ -1455,6 +1490,7 @@ impl GlobalCoopHost {
                 due_input.guest=None;
             }
             for _ in 0..64 {
+                owner.current_configured_source(self.network.sequence());
                 let Some(completion)=owner.next_configured_due(
                     due_input,self.network.surface(),&self.economy,self.network.configured_owner_now_s(),
                 )? else {break;};
@@ -1462,7 +1498,7 @@ impl GlobalCoopHost {
                     let action=self.network.commit_due_configured_ground(
                         &mut self.economy,accepted,contact.direction,&mut observe,
                     )?;
-                    owner.configured_ground_committed(visual,contact,action.credited_m2>0.,self.network.configured_owner_now_s());
+                    owner.configured_ground_receipt(visual,contact,&action,self.network.configured_owner_now_s());
                     configured_due_actions.push(action);
                 }
             }
@@ -1652,6 +1688,13 @@ impl GlobalCoopGuest {
         if self.world.extended.is_none(){return Err("V9 equipment requires actual extended world".into());}
         self.network.install_guest_equipment(self.world.network)
     }
+    pub(crate) fn enable_guest_equipment_v10(&mut self)->Result<(),String>{
+        if !self.world.extended.as_ref().is_some_and(ExtendedProfileIdentity::configured_heat_enabled){
+            return Err("V10 requires actual configured extended Guest".into());}
+        self.network.install_guest_configured_equipment(self.world.network)
+    }
+    pub(crate) fn guest_configured_equipment_opted(&self)->bool{self.network.configured_equipment_opted()}
+    pub(crate) fn confirmed_configured_clock(&self)->Option<ConfiguredClock>{self.surface()?;self.network.confirmed_configured_clock()}
     pub(crate) fn guest_equipment_opted(&self)->bool{self.network.equipment_opted()}
     pub(crate) fn guest_equipment_unsupported(&self)->bool{self.network.equipment_unsupported()}
     pub(crate) fn guest_equipment_snapshot(&self)->Option<&EquipmentSnapshot>{self.surface()?;self.network.equipment_snapshot()}
@@ -1745,7 +1788,7 @@ impl GlobalCoopGuest {
             events.push(GuestEvent::Error("foreign global coop pose radius".into()));
         }
         if self.network.binding().is_none() {
-            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}|GuestEvent::EquipmentShop{..}|GuestEvent::EquipmentAction{..}));
+            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}|GuestEvent::EquipmentShop{..}|GuestEvent::EquipmentAction{..}|GuestEvent::ConfiguredLifecycle{..}));
         }
         let after = (self.session(), self.sequence());
         let frost_update = guest_frost_update(before, after, &events);

@@ -1,7 +1,8 @@
 //! E268/E129/E130 selected original paid station read/geometry contract for
 //! ForestSurfaceV1. No legacy PlanetGrid/VolumeRound, wallet, second station
-//! owner, mutable save section or automatic purchase. Later shared external
-//! ledger consumes the opaque, same-frame admitted terms once.
+//! owner or automatic purchase. The shared external ledger consumes the
+//! opaque same-frame admitted terms once. A real native prepared publication
+//! must be bound before any live paid operation is enabled.
 use crate::{preview_world_support::{BuildingFrame,NormalHomebasePlan,NormalWorkshopSide,NormalHangarSide},
     replica::WorldIdentity,thaw::{FrostFace,FrostSurface,FrostTileKey}};
 use bevy::math::DVec3;
@@ -13,9 +14,9 @@ const MAX_COLLIDER_TRIANGLES:usize=50_000;
 const MAX_CLEAR_TILES:u64=512*1024;
 const CLEAR_TILE_BUDGET:u32=1024;
 
-#[derive(Clone,Copy,Debug,Eq,PartialEq,Ord,PartialOrd)]
+#[derive(Clone,Copy,Debug,Eq,PartialEq,Ord,PartialOrd,Serialize,Deserialize)]
 pub(crate) enum StationStage{Base,Workshop,Hangar}
-impl StationStage {fn predecessor(self)->Option<Self>{match self{Self::Base=>None,Self::Workshop=>Some(Self::Base),Self::Hangar=>Some(Self::Workshop)}}}
+impl StationStage {pub(crate) fn predecessor(self)->Option<Self>{match self{Self::Base=>None,Self::Workshop=>Some(Self::Base),Self::Hangar=>Some(Self::Workshop)}}}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) struct StationAssetPin {pub path:&'static str,pub bytes:u64,pub fnv64:u64,pub git_blob:&'static str}
 fn chosen_pins(plan:&NormalHomebasePlan)->[StationAssetPin;2]{
@@ -190,6 +191,8 @@ impl FrozenStationSelection {
         Ok(Self{plan,profile,research_identity,prices,refs,identity,proof_owner:Arc::new(())})
     }
     pub(crate) fn matches_plan(&self,plan:&NormalHomebasePlan)->bool{self.plan==plan.frozen_selection_bytes()}
+    pub(crate) fn matches_plan_bytes(&self,actual:&[u8])->bool{self.plan.as_slice()==actual}
+    pub(crate) fn matches_frozen_research(&self,actual:&[u8])->bool{self.research_identity.as_slice()==actual}
     pub(crate) fn profile_id(&self)->&str{&self.profile}
     pub(crate) fn matches_research(&self,research:&crate::global_research::GlobalResearch)->Result<bool,String>{
         Ok(research.frozen_identity_bytes()?==self.research_identity)
@@ -358,9 +361,9 @@ impl StationFrostScan {
     }
 }
 
-/// The FUTURE actual shared paid ledger reads this interface; none of the
-/// isolated station sources creates ownership or an independent balance.
-/// No implementation is provided for the existing tools-only Normal owner.
+/// Actual canonical paid owner read. None of the station geometry sources
+/// creates independent ownership or balance. The tools-only Normal profile
+/// has no such selected station capability.
 pub(crate) trait StationAuthorityRead{
     /// Borrow the actual existing SharedExternalLedger.owner Arc. A fresh
     /// or detached-restored canonical owner creates a different Arc even
@@ -427,12 +430,52 @@ pub(crate) fn quote_station(selection:&FrozenStationSelection,target:StationStag
         }else{StationQuoteStatus::AuthorityUnavailable};
     StationQuoteRead{target,current,price,status}
 }
-/// One non-Clone current native admission witness. A later actual owner
-/// must allocate its shared external order, recheck this and consume it
-/// exactly once before the same actual wallet debit + atomic paid stage
-/// installation. This module has NO payment or mutable ownership method.
+/// One non-Clone current native admission witness. The actual owner must
+/// allocate its shared external order, recheck this and consume it exactly
+/// once before its one wallet debit + prepared stage publication. This
+/// geometry module has NO payment or mutable ownership method.
 pub(crate) struct StationPurchaseIntent{witness:StationSiteWitness,identity:Vec<u8>,price:f64}
 pub(crate) struct StationAdmittedTerms{world:WorldIdentity,authority_lifetime:Arc<()>,source:u64,frame:u64,target:StationStage,euros:f64}
+/// A real already-committed canonical wallet debit and append-only order.
+/// Created only by the shared ledger. No checkout may release an independent
+/// second payment or infer ownership from a visible station root.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(crate) struct StationPurchaseReceipt{
+    world:WorldIdentity,order:super::SharedOrderId,target:StationStage,
+    source:u64,frame:u64,euros:f64,
+}
+impl StationPurchaseReceipt{
+    pub(super) fn from_paid(world:WorldIdentity,order:super::SharedOrderId,target:StationStage,source:u64,frame:u64,euros:f64)->Self{
+        Self{world,order,target,source,frame,euros}
+    }
+    pub(crate) fn world(self)->WorldIdentity{self.world}
+    pub(crate) fn order(self)->super::SharedOrderId{self.order}
+    pub(crate) fn target(self)->StationStage{self.target}
+    pub(crate) fn source(self)->u64{self.source}
+    pub(crate) fn frame(self)->u64{self.frame}
+    pub(crate) fn euros(self)->f64{self.euros}
+}
+/// A future native exclusively prepared stage publication: all original
+/// roots/geometry, physical support and current occupancy must be proven
+/// BEFORE debit, so publishing the already-paid stage is infallible. This
+/// opaque capability has intentionally no constructor yet: the current
+/// native station inspection only loads/measures source assets, does NOT
+/// install stage support/roots. A bool/quote cannot mint the permit.
+/// The later real support adapter must create this from its owned prepared
+/// transaction, bound to the exact selected owner and current frame.
+pub(crate) struct PreparedStationPublication<'a>{
+    owner:Arc<()>,authority_lifetime:Arc<()>,world:WorldIdentity,source:u64,frame:u64,target:StationStage,
+    publish:Box<dyn FnOnce(StationPurchaseReceipt)+'a>,
+}
+impl PreparedStationPublication<'_>{
+    pub(crate) fn matches(&self,selection:&FrozenStationSelection,target:StationStage,actual:&dyn StationAuthorityRead)->bool{
+        self.target==target&&self.world==actual.world()&&self.source==actual.source_sequence()
+            &&self.frame==actual.confirmed_frame()&&self.frame>0
+            &&Arc::ptr_eq(&self.owner,&selection.proof_owner)&&Arc::ptr_eq(&self.authority_lifetime,actual.authority_lifetime())
+    }
+    pub(crate) fn target(&self)->StationStage{self.target}
+    pub(crate) fn publish(self,receipt:StationPurchaseReceipt){(self.publish)(receipt);}
+}
 impl StationAdmittedTerms{
     pub(crate) fn world(&self)->WorldIdentity{self.world}
     pub(crate) fn source(&self)->u64{self.source}

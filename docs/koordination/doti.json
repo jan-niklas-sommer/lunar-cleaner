@@ -1735,19 +1735,6 @@
       "updated": "2026-12-29T14:03:33+00:00"
     },
     {
-      "task": "E281-SWEPT-MOVEMENT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_movement.rs",
-        "src/forest_planet/global_gameplay_runtime.rs",
-        "src/forest_planet/global_peer_movement.rs",
-        "docs/abnahme/E281-swept-movement.md"
-      ],
-      "note": "Exact shared movement source APIs and standalone regressions frozen; actual HD caller and CPU tests pending.",
-      "updated": "2026-12-29T14:43:21+00:00"
-    },
-    {
       "task": "E251-STAGED-SNOW-PBR",
       "slot": null,
       "state": "ready",
@@ -1756,16 +1743,6 @@
       ],
       "note": "5c3f920f exact active/staged PBR; E250 native shader readiness pending",
       "updated": "2026-12-29T14:55:02+00:00"
-    },
-    {
-      "task": "E281-HD-READ-READY",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_owner_trees.rs"
-      ],
-      "note": "8aaec8e0 actual frame set source, native integration under QA",
-      "updated": "2026-12-29T15:07:12+00:00"
     },
     {
       "task": "E248-GUEST-STORY-RENEW",
@@ -1791,29 +1768,15 @@
     },
     {
       "task": "E268-NORMAL-MAP-HUD-NATIVE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_session_interface.rs",
         "docs/abnahme/E268-normal-map-hud.md"
       ],
-      "note": "Exact selected actual immutable Homebase readback marker and radio, one map and old behavior unchanged",
-      "updated": "2026-12-29T15:26:55+00:00"
-    },
-    {
-      "task": "E268-STATION-AUTHORITY",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_station.rs",
-        "examples/support/forest_session_station.rs",
-        "docs/abnahme/E268-native-station.md"
-      ],
-      "note": "Station typed immutable selection actual one ledger atomic stage and save; adapter identity frozen 455f9d00 and handed back",
-      "updated": "2026-12-29T15:29:06+00:00"
+      "note": "97fa6ef1 actual selected original home marker native binding",
+      "updated": "2026-12-29T15:31:23+00:00"
     },
     {
       "task": "E266-V10-CONFIGURED-AUTHORITY",
@@ -1831,14 +1794,14 @@
     },
     {
       "task": "E255-AUTHENTICATED-GUEST-SMOKE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_visuals.rs",
         "docs/abnahme/E255-current-smoke.md"
       ],
-      "note": "Exact authenticated Guest current village habitability and normal current visibility gate, existing same authored smoke nodes, no authority changes",
-      "updated": "2026-12-29T15:29:31+00:00"
+      "note": "708b3cd3 exact real authenticated current original smoke hook, native proof pending",
+      "updated": "2026-12-29T15:33:36+00:00"
     },
     {
       "task": "E249-COMPACT-CHECKPOINT",
@@ -1866,6 +1829,43 @@
       ],
       "note": "Exact same-frame actual normal BookVisibilityReady/current stationary gate for existing wetness/glow owner; clear on loss, no extra collision, old route unaffected",
       "updated": "2026-12-29T15:31:01+00:00"
+    },
+    {
+      "task": "E267-HD-VEHICLE-HULL",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/service.rs",
+        "src/forest_planet/owner_tree_surface_collision.rs",
+        "src/forest_planet/triangle_surface_collision.rs",
+        "examples/support/forest_session_owner_trees.rs",
+        "docs/abnahme/E267-HD-vehicle-hull.md"
+      ],
+      "note": "Actual original mechanical swept vehicle envelope against verified real HD woody BVH triangles, conservative current local geometry; no activation until actual fleet owner plumbing",
+      "updated": "2026-12-29T15:31:24+00:00"
+    },
+    {
+      "task": "E249-COMPACT-SAME-MASK-FRONTIER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/replica.rs"
+      ],
+      "note": "Reject changed paid bits with newer sequence but exactly unchanged compact physical mask; source regression, no other behavior",
+      "updated": "2026-12-29T15:33:37+00:00"
+    },
+    {
+      "task": "E268-STATION-PHYSICAL-SUPPORT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_world_support.rs",
+        "src/forest_planet/global_movement.rs",
+        "src/forest_planet/preview_station_contact.rs",
+        "docs/abnahme/E268-native-station-support.md"
+      ],
+      "note": "Exact original measured station physical support and blockers, foot-height bounded actual grounded/airborne cap, no phantom deck; legacy unchanged; native publication follows",
+      "updated": "2026-12-29T15:33:53+00:00"
     }
   ],
   "acks": [
@@ -1927,5 +1927,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:31:02+00:00"
+  "reported_at": "2026-12-29T15:33:53+00:00"
 }

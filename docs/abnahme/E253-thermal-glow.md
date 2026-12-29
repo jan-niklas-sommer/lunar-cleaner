@@ -47,3 +47,13 @@ Direktaktivierung -> Release/Auskuehlung -> Wechsel, fehlender aktueller
 Mount/Scene, Fokus/Settings, Original-PBR-Texturen, HDR-Bloom und Nacht/Tag
 auf dem Kollegenrechner in der gebuendelten E250/E253/E263-Abnahme ansehen.
 Keine neue geometrische oder akustische Arbeit in dieser Runde.
+
+Normalwelt-HD-Quellnachkorrektur: Die aktuell tatsaechliche Fieldbook-Sichtentscheidung
+(NativeBookVisibilityReady) wird zusaetzlich zum vorhandenen HeatLightingPresent
+abgewartet. Bei ausgewaehlter Normalwelt entscheidet der bereits berechnete
+normal_foot_is_current-Stempel mit aktueller Bank, Welt/Frame/Stream und HD-Kollision.
+Kein zweiter Kollisionssweep, kein zusaetzlicher Heat-Owner. Bei verlorener
+aktueller Freigabe detacht synchronize die eigene alte Glut-StandardMaterialbindung
+im selben PostUpdate vor AssetEventSystems / CheckVisibility; Original bleibt
+erhalten. Bestehende Nicht-Fieldbook-Schedule bleibt unveraendert. Keine neue
+Compiler-, Sicht- oder GPU-Abnahme.

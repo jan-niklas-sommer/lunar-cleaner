@@ -122,6 +122,7 @@ pub struct ConfiguredHeatQueue {
     visual_reset:bool,
 }
 impl ConfiguredHeatQueue {
+    pub(crate) const fn visual_capacity()->usize{MAX_VISUAL_EVENTS}
     /// Explicit new authority session. Never clear a same/older epoch's
     /// serial frontier, which would let a previous action be accepted twice.
     pub fn begin_epoch(&mut self,epoch:u64,owner_now_s:f64)->Result<(),QueueError>{

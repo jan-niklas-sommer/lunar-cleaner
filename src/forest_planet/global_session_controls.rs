@@ -23,7 +23,7 @@ use crate::{
     replica::WorldIdentity,
     terrain::ForestTerrain,
     transport::{BodyPose,FleetPoseFrame,FleetRigPose,ObjectHostPacket,SessionBinding,GuestActionDecision,
-        GuestEquipment,EquipmentOffer,EquipmentSnapshot,EquipmentOrderResult,EquipmentActionDecision,EQUIPMENT_COUNT,DIRECT_COUNT,EQUIPMENT_IDS},
+        GuestEquipment,EquipmentOffer,EquipmentSnapshot,EquipmentOrderResult,EquipmentActionDecision,ConfiguredLifecycle,EQUIPMENT_COUNT,DIRECT_COUNT,EQUIPMENT_IDS},
 };
 use bevy::{math::DVec3, prelude::{Resource, World}};
 use std::{net::SocketAddrV4, path::Path};
@@ -121,6 +121,12 @@ impl ControlsTick {
         let events:&[GuestEvent]=match &self.session.authority{SessionFrameAuthority::Guest{network,..}=>&network.events,_=>&[]};
         events.iter().filter_map(|e|match e{GuestEvent::EquipmentAction{binding,decision}=>Some((*binding,*decision)),_=>None})
     }
+    /// Only actual matched owner queue events and applied due records. The
+    /// presenter still verifies the actual current receiving geometry.
+    pub(crate) fn received_guest_configured_lifecycles(&self)->impl Iterator<Item=(SessionBinding,ConfiguredLifecycle)>+'_ {
+        let events:&[GuestEvent]=match &self.session.authority{SessionFrameAuthority::Guest{network,..}=>&network.events,_=>&[]};
+        events.iter().filter_map(|e|match e{GuestEvent::ConfiguredLifecycle{binding,event}=>Some((*binding,*event)),_=>None})
+    }
     /// Authenticated V8 per-command decision, matched against real applied
     /// delta. Presentation must still check current binding, pose, source
     /// and object/decor witness; an ACK is never a substitute.
@@ -204,11 +210,12 @@ impl GlobalSessionControls {
             .ok_or("missing supported initial tool")?;
         let guest_display_tool = config.tools().first().cloned().ok_or("missing initial display tool")?;
         let guest_catalog=if role==SessionRole::Guest{config.tools().to_vec()}else{Vec::new()};
+        let guest_v10=role==SessionRole::Guest&&bridge.guest_equipment_v10_status().0;
         let guest_base_offers=std::array::from_fn(|i|{
-            if role!=SessionRole::Guest||i>=DIRECT_COUNT{return None;}
+            if role!=SessionRole::Guest||i>=DIRECT_COUNT&&!guest_v10{return None;}
             let t=config.tools().get(i)?;
             let(pulse,step,configured)=config.catalog_heat_terms(i)?;
-            (!configured).then_some(EquipmentOffer{price:t.price,budget_m2:pulse.budget_m2,reach_m:pulse.reach_m,radius_m:pulse.radius_m,step_s:step})
+            (configured==(i>=DIRECT_COUNT)).then_some(EquipmentOffer{price:t.price,budget_m2:pulse.budget_m2,reach_m:pulse.reach_m,radius_m:pulse.radius_m,step_s:step})
         });
         Ok(Self {
             role,
@@ -336,7 +343,9 @@ impl GlobalSessionControls {
         let equipment=read.snapshot.equipped;
         let index=usize::from(equipment.index);
         let tool=read.tools.get(index)?;
-        if !read.snapshot.owned(index)||!tool.supported||!matches!(&tool.effect,crate::preview_economy::ForestHeatEffect::Direct){return None;}
+        let configured=matches!(&tool.effect,crate::preview_economy::ForestHeatEffect::Configured(_));
+        if !read.snapshot.owned(index)||!tool.supported||configured!=(index>=DIRECT_COUNT)
+            ||configured&&!bridge.guest_equipment_v10_status().0{return None;}
         Some((equipment,tool,read.snapshot.offer(index)?))
     }
     /// Private capability, not a Display/Debug/HUD string. Caller may explicitly
@@ -666,8 +675,11 @@ impl GlobalSessionControls {
                     // guest uses the actual binding-owned selected index,
                     // never the Host selected index or guest input claims.
                     let index=self.active_peer.and_then(|b|bridge.host_guest_equipment(b)).map_or(0,|e|usize::from(e.index));
-                    if let Some((pulse, _)) =
-                        bridge.economy().and_then(|e| e.server_pulse_profile(index))
+                    let configured=self.active_peer.and_then(|b|bridge.host_guest_configured_equipment(b))
+                        .is_some_and(|e|usize::from(e.index)==index&&index>=DIRECT_COUNT);
+                    if let Some((pulse, _)) = bridge.economy().and_then(|e|{
+                        if configured{e.server_configured_profile(index)}else{e.server_pulse_profile(index)}
+                    })
                     {
                         if scene.is_some() {
                             // Only the current validated host simulation can
@@ -692,7 +704,9 @@ impl GlobalSessionControls {
                                     }
                                 }
                             }
-                        } else {
+                        } else if !configured {
+                            // V10 effects require the genuine scene path;
+                            // never authorize through the legacy aim fallback.
                             trusted_guest = Some(TrustedGuestView {
                                 view: HostView {
                                     camera,
