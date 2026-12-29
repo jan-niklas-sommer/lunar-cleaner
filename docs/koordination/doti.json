@@ -1933,30 +1933,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E270-ACTUAL-MIXER-UI",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/studio/cozy_menu/mod.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_audio.rs",
-        "docs/abnahme/E270-native-mixer-ui.md"
-      ],
-      "note": "Actual optional audio page, 6 confirmed readback controls plus exact existing real group/master owner binding and sound navigation; private Start preference separately",
-      "updated": "2026-12-29T18:32:38+00:00"
-    },
-    {
-      "task": "E267-ACTUAL-WHEEL-SHORE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet/drive.rs",
-        "docs/abnahme/E267-wheel-shore.md"
-      ],
-      "note": "Exact original G/Unimog wheel centers/tread lateral samples in real candidate turn/translation, same canonical terrain classification, bounded no extra authority or legacy/Hover/Plane/UFO change",
-      "updated": "2026-12-29T18:34:14+00:00"
-    },
-    {
       "task": "E249-ACTUAL-HD-REMOTE-GEOMETRY",
       "slot": 6,
       "state": "working",
@@ -2003,6 +1979,36 @@
       ],
       "note": "Actual archive refs and last startable source evidence, no tag/default until actual native proof; explicitly no save migration now, after feature completion only separately confirmed",
       "updated": "2026-12-29T18:37:26+00:00"
+    },
+    {
+      "task": "E270-ACTUAL-SUPPLY-AUDIO",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_supply_audio.rs",
+        "examples/support/forest_session_audio.rs",
+        "examples/support/forest_session_industry.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "tools/forest_fieldbook_assets.py",
+        "tools/studio/build/Build-ForestCandidate.ps1",
+        "tools/studio/build/Verify-ForestCandidate.ps1",
+        "tools/studio/build/Start-ForestCandidate.ps1",
+        "docs/abnahme/E270-current-audio.md",
+        "docs/abnahme/E271-candidate-assets.md"
+      ],
+      "note": "Exact original CC0 supply charge/gas loops only current actual positive flow matching original paid connector and bounded Machines gain; no idle fake gas, no duplicate gameplay",
+      "updated": "2026-12-29T18:39:49+00:00"
+    },
+    {
+      "task": "E271-PRODUCT-TYPED-STARTUP",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/product_startup.rs",
+        "docs/abnahme/E265-E271-product-startup.md"
+      ],
+      "note": "Typed future actual exe-relative verified asset/role/source path, approval absent fail closed; no current default registration, no save scan/import/conversion",
+      "updated": "2026-12-29T18:39:51+00:00"
     }
   ],
   "acks": [
@@ -2066,5 +2072,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:38:14+00:00"
+  "reported_at": "2026-12-29T18:39:51+00:00"
 }
