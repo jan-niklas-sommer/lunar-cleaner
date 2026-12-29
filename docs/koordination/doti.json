@@ -1969,21 +1969,6 @@
       "updated": "2026-12-29T20:02:32+00:00"
     },
     {
-      "task": "E249-V17-CENTRAL",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_product.rs",
-        "examples/support/forest_session_hd_combined_start.rs",
-        "examples/support/forest_session_homebase.rs",
-        "docs/abnahme/E249-V17-native-entry.md"
-      ],
-      "note": "Actual V17 central role activation and one owner, source only; no default or migration",
-      "updated": "2026-12-29T20:05:51+00:00"
-    },
-    {
       "task": "E249-V17-MOTION",
       "slot": 4,
       "state": "working",
@@ -2040,6 +2025,22 @@
       ],
       "note": "Exact distinct explicit V17 package with normal-station-hd-tracks asset closure and separate Host slot; no default, no tests",
       "updated": "2026-12-29T20:08:06+00:00"
+    },
+    {
+      "task": "E249-V17-CENTRAL",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_product.rs",
+        "examples/support/forest_session_hd_combined_start.rs",
+        "examples/support/forest_session_homebase.rs",
+        "examples/support/forest_session_interface.rs",
+        "docs/abnahme/E249-V17-native-entry.md"
+      ],
+      "note": "Actual V17 central role activation and one owner, one existing Jetpack device meter, source only; no default or migration",
+      "updated": "2026-12-29T20:10:07+00:00"
     }
   ],
   "acks": [
@@ -2104,5 +2105,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T20:08:06+00:00"
+  "reported_at": "2026-12-29T20:10:07+00:00"
 }
