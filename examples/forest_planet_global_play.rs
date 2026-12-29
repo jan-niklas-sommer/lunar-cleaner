@@ -22,6 +22,14 @@ mod native_book;
 mod native_interface;
 #[path = "support/forest_session_audio.rs"]
 mod native_audio;
+#[path = "support/forest_session_visuals.rs"]
+mod native_visuals;
+#[path = "../src/forest_planet/global_heat_lighting.rs"]
+mod global_heat_lighting;
+#[path = "../src/forest_planet/global_living_nature.rs"]
+mod global_living_nature;
+#[path = "../src/forest_planet/global_weather.rs"]
+mod global_weather;
 #[path = "../src/forest_planet/global_session_audio.rs"]
 mod global_session_audio;
 #[path = "../src/forest_planet/global_map_adapter.rs"]
@@ -583,16 +591,21 @@ struct NativeVisualRig {
     rig: CozyRig,
     options: CozyOptions,
     applied_frame: LocalFrame,
+    applied_weather:bool,
 }
 #[derive(Component)]
 struct NativeVisualSun;
 impl NativeVisualRig {
-    fn requested(frame: LocalFrame) -> Result<Option<(Self,GlobalWaterSettings)>,String> {
-        let Some(profile)=std::env::var_os("FOREST_VISUAL_PROFILE") else {
-            if std::env::var_os("FOREST_VISUAL_MOOD").is_some() || std::env::var_os("FOREST_VISUAL_REDUCED_MOTION").is_some() {
-                return Err("visual mood/motion requires an explicit FOREST_VISUAL_PROFILE".into());
+    fn requested(frame: LocalFrame,fieldbook:bool) -> Result<Option<(Self,GlobalWaterSettings)>,String> {
+        let profile=match std::env::var_os("FOREST_VISUAL_PROFILE") {
+            Some(profile)=>profile,
+            None if fieldbook=>"balanced".into(),
+            None=>{
+                if std::env::var_os("FOREST_VISUAL_MOOD").is_some() || std::env::var_os("FOREST_VISUAL_REDUCED_MOTION").is_some() {
+                    return Err("visual mood/motion requires an explicit FOREST_VISUAL_PROFILE".into());
+                }
+                return Ok(None);
             }
-            return Ok(None);
         };
         let quality=match profile.to_str() {
             Some("low")=>CozyQuality::Low, Some("balanced")=>CozyQuality::Balanced,
@@ -630,19 +643,35 @@ impl NativeVisualRig {
             // darker sky-gradient fallback, never advertised as true SSR.
             sky_zenith:horizon*Vec3::new(0.45,0.65,0.85),
         };
-        Ok(Some((Self { rig,options,applied_frame:frame },water)))
+        Ok(Some((Self { rig,options,applied_frame:frame,applied_weather:false },water)))
     }
 }
 fn apply_native_visual_rig(
     pilot:Res<Pilot>, mut profile:ResMut<NativeVisualRig>,
     mut sun:Single<(&mut DirectionalLight,&mut Transform),With<NativeVisualSun>>,
     mut ambient:ResMut<GlobalAmbientLight>, mut clear:ResMut<ClearColor>,
+    weather:Option<Res<native_visuals::NativeVisualSession>>,
+    mut fog:Query<&mut bevy::pbr::DistanceFog,With<GlobalCamera>>,
+    mut water:Option<ResMut<GlobalWaterSettings>>,
 ) {
-    if profile.applied_frame==pilot.frame { return; }
+    let adjusted=weather.as_ref().and_then(|owner|owner.rig());
+    if profile.applied_frame==pilot.frame && adjusted.is_none()&&!profile.applied_weather { return; }
+    let effective=adjusted.unwrap_or(profile.rig); // never cumulatively weather the last applied rig
     let (key,transform)=&mut *sun;
-    if let Err(e)=profile.rig.apply(pilot.frame,key,transform,&mut ambient,&mut clear) {
+    if let Err(e)=effective.apply(pilot.frame,key,transform,&mut ambient,&mut clear) {
         warn!("E252 native light rebase: {e}");
-    } else { profile.applied_frame=pilot.frame; }
+    } else {
+        if profile.options.distance_fog&&(adjusted.is_some()||profile.applied_weather) {
+            if let Ok(mut fog)=fog.single_mut() {*fog=effective.fog();}
+        }
+        if adjusted.is_some()||profile.applied_weather {
+            if let Some(water)=water.as_deref_mut() {
+                let horizon=effective.horizon_color.to_linear();water.sky_horizon=Vec3::new(horizon.red,horizon.green,horizon.blue);
+                water.sky_zenith=water.sky_horizon*Vec3::new(0.45,0.65,0.85);
+            }
+        }
+        profile.applied_frame=pilot.frame;profile.applied_weather=adjusted.is_some();
+    }
 }
 fn reset_native_wetness(mut wetness:ResMut<MeltWetness>) { wetness.clear(); }
 
@@ -946,7 +975,7 @@ fn main() -> AppExit {
     assert!(!fieldbook || (!complete && !vehicles && proof.is_none() && game_proof.is_none()
         && std::env::var("FOREST_SANDBOX").as_deref()!=Ok("1")),
         "fieldbook is an explicit non-sandbox Forest development session; no fleet or proof combination");
-    let visuals=NativeVisualRig::requested(frame).expect("invalid explicit native visual profile");
+    let visuals=NativeVisualRig::requested(frame,fieldbook).expect("invalid native visual profile");
     assert!(visuals.is_none() || (proof.is_none() && game_proof.is_none()),
         "development visual profile must not alter historical proof routes");
     let mut initial_support = WorldSupport::default();
@@ -1071,6 +1100,9 @@ fn main() -> AppExit {
             );
     }
     let native_audio_root=(session_role.is_some()||fieldbook).then(||PathBuf::from(&root));
+    let native_visual_root=fieldbook.then(||PathBuf::from(&root));
+    let visual_seed=terrain.seed();
+    let weather_assets=if fieldbook {native_visuals::weather_requested(Path::new(&root)).expect("invalid explicit weather asset profile")}else{false};
     app.insert_resource(WorldView {
         terrain,
         layout,
@@ -1135,7 +1167,11 @@ fn main() -> AppExit {
     if let Some((profile,water))=visuals {
         app.insert_resource(profile).insert_resource(water).add_plugins(GlobalWaterPlugin)
             .add_systems(Startup,reset_native_wetness);
-        if session_role.is_some() || fieldbook {
+        if fieldbook {
+            // The one actual weather read runs after current snow/decor sync
+            // and before this existing key/fog owner; no second directional light.
+            app.add_systems(Update,apply_native_visual_rig.after(sync_snow));
+        } else if session_role.is_some() {
             app.add_systems(Update,apply_native_visual_rig.after(native_session_dispatch).before(GlobalStreamingRenderSet));
         } else {
             app.add_systems(Update,apply_native_visual_rig.after(native_foot_dispatch).before(GlobalStreamingRenderSet));
@@ -1182,6 +1218,7 @@ fn main() -> AppExit {
         );
     }
     if let Some(root)=native_audio_root {native_audio::install(&mut app,root,fieldbook);}
+    if let Some(root)=native_visual_root {native_visuals::install(&mut app,root,visual_seed,weather_assets);}
     if fieldbook { native_book::install(&mut app); }
     if vehicles {
         fleet::Fleet::install(&mut app);
@@ -1372,6 +1409,10 @@ fn prepare_native_decor(world: &mut World) {
         {
             continue;
         }
+        if world.contains_resource::<native_visuals::NativeVisualSession>()
+            && global_frost_scene::cosmetics::prepare_authored_smoke(world,scene).is_err() {
+            continue; // authored base cabin missing its exact pure-cosmetic witness
+        }
         let mut stack = vec![scene];
         let mut count = 0usize;
         while let Some(e) = stack.pop() {
@@ -1406,6 +1447,8 @@ fn prepare_native_decor(world: &mut World) {
 /// Loaded state alone is not visibility permission: require real nonempty
 /// mesh and ordinary glTF material/image assets plus actual contact tags.
 fn native_decor_gate(world: &World, scene: Entity, _: &DecorScene) -> bool {
+    if world.contains_resource::<native_visuals::NativeVisualSession>()
+        && !global_frost_scene::cosmetics::smoke_scene_ready(world,scene) {return false;}
     let Some(meshes) = world.get_resource::<Assets<Mesh>>() else {
         return false;
     };
@@ -2040,6 +2083,7 @@ fn native_session_dispatch(
     contacts: &mut bevy::ecs::system::SystemState<SceneContactQuery>,
 ) {
     native_audio::begin_frame(world);
+    native_visuals::begin_frame(world);
     if !world.contains_resource::<NativeSessionPlay>() { return; }
     world.resource_scope(|world, mut play: Mut<NativeSessionPlay>| {
         let Some((mut input, dt)) = play.queued.take() else { return };
@@ -2100,6 +2144,7 @@ fn native_session_dispatch(
                         // One real post-dispatch read; actual audio presentation
                         // later validates the current scene and guest camera again.
                         native_audio::record(world,&play,&tick,input,ready_for_audio);
+                        native_visuals::record_tool(world,&play,&tick,input,pilot.frame,ready_for_audio);
                     }
                     Err(e) => {
                         native_book::reject_shop_result(world);

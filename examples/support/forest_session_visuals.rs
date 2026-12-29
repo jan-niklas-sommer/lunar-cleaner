@@ -1,0 +1,283 @@
+//! Explicit native fieldbook visual adapters: one existing camera/key, one
+//! E263 mounted tool, one E253 bounded pool, current E255/E264 owner reads.
+//! No invented outlet/open volume, sky clock, shelter or frost authority.
+use super::*;
+use global_heat_lighting::{GlobalHeatLightingPlugin,HeatLightFrame,HeatLightingPresent,HeatObservation,HeatOwner,HeatQuality};
+use global_living_nature::{GlobalLivingNature,LivingNatureInput,LivingNatureQuality};
+use global_tool_presentation::{MountedToolRead,ToolSubmission};
+use global_weather::{ConfirmedWeatherTime,ForestWeatherField,ForestWeatherFrame,ForestWeatherOptions,ForestWeatherPresenter,
+    ForestWeatherVisor,LocalShelter,StudioWeatherPlugin,WeatherPresentation,WeatherQuality};
+
+const WEATHER_ASSETS:[&str;7]=["studio/e169/sky.wesl","studio/e176/precip.wesl","studio/e177/frost_edge.png",
+    "studio/skybox-probe/painted.wesl","studio/ambience/ice_storm.wav","studio/ambience/hangar_air.wav","audio/world/motion_reserve.wav"];
+// One native world camera already renders layer zero; do not install a second
+// camera or leave a layer visible behind the fieldbook's actual none() mask.
+const NATIVE_WEATHER_LAYER:usize=0;
+
+struct WeatherState { field:ForestWeatherField,presenter:ForestWeatherPresenter }
+#[derive(Resource)]
+pub(super) struct NativeVisualSession {
+    generation:u64,
+    active:bool,
+    mount_generation:u64,
+    mounted_id:Option<&'static str>,
+    tool_input:Option<ToolFrameInput>,
+    prepared:Option<ToolSubmission>,
+    weather_assets:bool,
+    weather:Option<WeatherState>,
+    weather_frame:Option<ForestWeatherFrame>,
+    adjusted:Option<CozyRig>,
+    wind:Option<(DVec3,f64)>,
+    guest_binding:Option<(Option<u64>,Option<u64>)>,
+    reset_living:bool,
+    living:GlobalLivingNature,
+    visor:Option<ForestWeatherVisor>,
+}
+impl NativeVisualSession {
+    pub(super) fn rig(&self)->Option<CozyRig>{self.adjusted}
+}
+/// Explicit verified --weather stage is required for native decorative assets.
+/// The exact runtime paths are checked before adding any shaders or providers.
+/// Do not parse a JSON manifest with an undeclared dependency.
+pub(super) fn weather_requested(root:&Path)->Result<bool,String> {
+    match std::env::var_os("FOREST_WEATHER") {
+        None=>Ok(false),Some(v) if v=="0"=>Ok(false),Some(v) if v=="1"=>{
+            if WEATHER_ASSETS.iter().all(|p|root.join(p).is_file()) {Ok(true)}
+            else {Err("FOREST_WEATHER=1 requires verified --weather original asset closure".into())}
+        }
+        _=>Err("FOREST_WEATHER must be 0 or 1".into()),
+    }
+}
+pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
+    app.insert_resource(NativeVisualSession {generation:0,active:false,mount_generation:0,mounted_id:None,
+        tool_input:None,prepared:None,weather_assets,weather:None,weather_frame:None,adjusted:None,wind:None,
+        guest_binding:None,reset_living:false,living:GlobalLivingNature::new(seed),visor:None})
+        .add_plugins((global_tool_presentation::ToolPresentation(root),GlobalHeatLightingPlugin))
+        .add_systems(PostStartup,close_global_tool_view)
+        .add_systems(Update,submit_tool.after(native_book::book_sync).before(ToolPresent))
+        .add_systems(Update,heat_submit.after(ToolPresent).before(HeatLightingPresent))
+        .add_systems(Update,weather_tick.after(native_book::book_sync).after(sync_snow).before(apply_native_visual_rig))
+        .add_systems(PostUpdate,living_tick.after(native_object_scene).before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
+    if weather_assets {
+        let radius=RADIUS as f32;
+        let half=(radius*0.29).clamp(8.,58.);
+        app.insert_resource(WeatherPresentation {layer:NATIVE_WEATHER_LAYER,
+            geometry:global_weather::WeatherGeometry {half_east_m:half,half_south_m:half,planet_radius_m:radius},..default()})
+            .add_plugins(StudioWeatherPlugin)
+            .add_systems(PostStartup,setup_visor);
+    }
+}
+fn setup_visor(world:&mut World) {
+    let mut query=world.query_filtered::<Entity,With<GlobalCamera>>();
+    let Ok(camera)=query.single(world) else{return;};
+    match ForestWeatherVisor::install(world,camera) {
+        Ok(visor)=>world.resource_mut::<NativeVisualSession>().visor=Some(visor),
+        Err(e)=>warn!("E264 native visor disabled: {e}"),
+    }
+}
+fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
+    state.tool_input=None;state.prepared=None;state.mounted_id=None;state.weather=None;
+    state.weather_frame=None;state.adjusted=None;state.wind=None;state.guest_binding=None;state.reset_living=false;
+    state.living.clear(world);
+    if let Some(visor)=&state.visor {visor.sync(world,None,false);}
+    if let Some(mut weather)=world.get_resource_mut::<WeatherPresentation>() {weather.enabled=false;}
+    if let Some(mut frame)=world.get_resource_mut::<HeatLightFrame>() {*frame=HeatLightFrame::default();}
+    if let Some(mut view)=world.get_resource_mut::<ToolView>() {*view=ToolView::default();}
+    if let Some(mut tracking)=world.get_resource_mut::<GlobalToolFrame>() {*tracking=GlobalToolFrame::default();}
+}
+pub(super) fn begin_session(world:&mut World) {
+    if !world.contains_resource::<NativeVisualSession>() {return;}
+    world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {
+        clear_owner_views(world,&mut state);
+        if let Some(next)=state.generation.checked_add(1) {state.generation=next;state.active=true;}
+        else{state.active=false;}
+    });
+}
+pub(super) fn end_session(world:&mut World) {
+    if !world.contains_resource::<NativeVisualSession>() {return;}
+    world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {clear_owner_views(world,&mut state);state.active=false;});
+}
+pub(super) fn begin_frame(world:&mut World) {
+    if let Some(mut state)=world.get_resource_mut::<NativeVisualSession>() {state.tool_input=None;state.prepared=None;}
+}
+/// Actual selected catalog, confirmed post-dispatch camera and current target.
+/// No second tool pulse clock, aim query, contact authority or borrowed receipt.
+pub(super) fn record_tool(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick,input:ControlFrame,frame:LocalFrame,ready:bool) {
+    let Some(state)=world.get_resource::<NativeVisualSession>() else{return;};
+    if !state.active||!ready||input.simulation_paused||!input.local.controls_enabled||input.local.shop_open
+        || play.fatal_visual||tick.session.authority_fault.is_some()||play.bridge.fault().is_some() {return;}
+    let Some(economy)=play.bridge.economy() else{return;}; // no guest tool inference
+    let Some(body)=tick.hud.confirmed_local_pose else{return;};
+    let eye=global_coop_adapter::body_pose_camera(&body);
+    let view=world.resource::<WorldView>();
+    let foot=DVec3::from_array(body.foot_body);
+    let Some(dir)=foot.try_normalize() else{return;};
+    let Some(frost)=play.bridge.surface() else{return;};
+    let clearance=(eye.origin_body.length()-foot.length()-SNOW_M*f64::from(frost.frost_at(dir).unwrap_or(255))/255.).max(0.) as f32;
+    let eye_height=global_session_bridge::standing_scene_eye_height(&view.terrain,&view.support,&body,
+        play.bridge.runtime().settings().stand_body_m,|p,_|view.woody.iter().any(|q|arc(*q,p.normalize())<0.55));
+    let mut trigger=false;
+    let mut fresh=false;
+    let mut contact=ToolContact::Unavailable;
+    // Host has no exposed current local contact witness yet. Its genuine
+    // selected model may be mounted, but never invent a hit, miss or pulse.
+    if let (SessionFrameAuthority::Solo(r),Some(scene))=(&tick.session.authority,tick.solo_scene.as_ref()) {
+        let same_tick_direct=scene.completed_configured_pulses==0;
+        trigger=same_tick_direct&&scene.consumed_pulses>0;
+        contact=match scene.target {
+            Some(global_session_bridge::SessionHeatTarget::Ground(g)|global_session_bridge::SessionHeatTarget::ExposedGround(g))=>{
+                fresh=same_tick_direct&&r.heat.receipts.iter().any(|r|r.delta.newly_thawed_m2>0.&&arc(g.direction,r.contact.direction)<0.05);
+                match view.terrain.sample(g.direction) {
+                    Some(sample)=>ToolContact::Ground {contact:g,normal:sample.normal,
+                        snow_present:fresh||frost.frost_at(g.direction).is_some_and(|v|v>0)},
+                    None=>ToolContact::Unavailable,
+                }
+            }
+            Some(global_session_bridge::SessionHeatTarget::Object(o))=>{
+                fresh=same_tick_direct&&scene.object_outcomes.iter().any(|r|r.changed&&matches!(r.outcome,
+                    ObjectContactOutcome::Object(g) if g.site.id==o.site.id&&g.site.object_point_m.distance(o.site.object_point_m)<0.025));
+                ToolContact::Object {point:o.live_body_point,normal:o.body_normal,confirmed:fresh||play.bridge.confirmed_object_read()
+                    .and_then(|m|m.coverage_at(&o.site)).is_some_and(|v|v>0.)}
+            }
+            Some(global_session_bridge::SessionHeatTarget::Blocked{..})=>ToolContact::Blocked {surface:None}, // no second picking query
+            Some(global_session_bridge::SessionHeatTarget::Miss)=>ToolContact::Miss,
+            None=>ToolContact::Unavailable,
+        };
+    }
+    let frame_input=ToolFrameInput {frame,eye:eye.origin_body,forward:eye.forward,up:eye.up,
+        eye_height_m:eye_height,clearance_m:clearance,controls_enabled:true,shop_open:false,driving:false,
+        held:input.local.heat_held,trigger,fresh_pulse:fresh,contact};
+    let _=economy; // selected identity resolved again by the existing pure adapter
+    world.resource_mut::<NativeVisualSession>().tool_input=Some(frame_input);
+}
+fn submit_tool(world:&mut World) {
+    let reduced=world.resource::<cozy_menu::FieldState>().quiet;
+    global_tool_presentation::set_reduced_motion(world,reduced);
+    world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {
+        state.prepared=None;
+        let visible=world.resource::<cozy_menu::FieldState>().is_hidden()&&!world.resource::<native_interface::NativeMapFrame>().blocks_input();
+        let input=state.tool_input.take().filter(|_|visible&&state.active);
+        if let Some(input)=input.filter(|_|world.contains_resource::<NativeSessionPlay>()) {
+            world.resource_scope(|world,play:Mut<NativeSessionPlay>| {
+                if let Some(e)=play.bridge.economy() {
+                    state.prepared=global_tool_presentation::prepare_tool_view(e,input);
+                    world.resource_scope(|world,mut tracking:Mut<GlobalToolFrame>| {
+                        let _=global_tool_presentation::submit_tool_view(&mut tracking,&mut world.resource_mut::<ToolView>(),e,input);
+                    });
+                }
+            });
+        }
+        if state.prepared.is_none() {
+            *world.resource_mut::<ToolView>()=ToolView::default();
+            *world.resource_mut::<GlobalToolFrame>()=GlobalToolFrame::default();
+        }
+    });
+}
+fn heat_submit(mut state:ResMut<NativeVisualSession>,mut heat:ResMut<HeatLightFrame>,
+    mounted:Res<MountedToolRead>,pilot:Res<Pilot>,profile:Res<NativeVisualRig>) {
+    let Some(prepared)=state.prepared.take() else {state.mounted_id=None;return;};
+    if !state.active||state.generation==0||!prepared.sample.equipped {state.mounted_id=None;return;}
+    let id=prepared.sample.id;
+    if state.mounted_id!=Some(id) {
+        let Some(next)=state.mount_generation.checked_add(1) else{return;};state.mount_generation=next;state.mounted_id=Some(id);
+    }
+    let observer=pilot.frame.local_to_body(prepared.sample.eye.translation.as_dvec3());
+    let quality=match profile.options.quality {CozyQuality::Low=>HeatQuality::Low,CozyQuality::Balanced=>HeatQuality::Medium,CozyQuality::High=>HeatQuality::High};
+    heat.begin(state.generation,pilot.frame,observer,quality,true);
+    let current=mounted.id==Some(id)&&mounted.frame==Some(pilot.frame);
+    // Both flags deliberately remain false: a first accepted contact or real
+    // mounted outlet is not proof of an unobstructed shadowless light volume.
+    // The existing pool cannot light through a wall/roof on this missing proof.
+    if let Some(obs)=HeatObservation::from_tool(HeatOwner {actor:1,mount:state.mount_generation},&prepared,pilot.frame,
+        current.then_some(mounted.outlet_local).flatten(),if current{mounted.opacity}else{0.},false,false) {let _=heat.submit(obs);}
+}
+
+fn no_weather(state:&mut NativeVisualSession,weather:Option<&mut WeatherPresentation>) {
+    state.weather_frame=None;state.adjusted=None;state.wind=None;
+    if let Some(existing)=state.weather.as_mut(){existing.presenter.clear();}
+    if let Some(w)=weather {w.enabled=false;}
+}
+fn weather_tick(
+    mut state:ResMut<NativeVisualSession>,profile:Res<NativeVisualRig>,play:Option<Res<NativeSessionPlay>>,
+    view:Res<WorldView>,pilot:Res<Pilot>,camera:Single<&Transform,With<GlobalCamera>>,time:Res<Time>,
+    book:Res<cozy_menu::FieldState>,map:Res<native_interface::NativeMapFrame>,mut decorative:Option<ResMut<WeatherPresentation>>,
+) {
+    let Some(play)=play.as_deref().filter(|p|state.active&&book.is_hidden()&&!map.blocks_input()&&p.history_ready&&p.snow_ready
+        && !p.fatal_visual&&p.bridge.fault().is_none()) else {no_weather(&mut state,decorative.as_deref_mut());return;};
+    let binding=(play.bridge.role()==SessionRole::Guest).then(||(play.bridge.guest_session(),play.bridge.guest_object_generation()));
+    if binding!=state.guest_binding {state.weather=None;state.guest_binding=binding;state.reset_living=true;}
+    let Some(stamp)=play.bridge.confirmed_world_time() else {no_weather(&mut state,decorative.as_deref_mut());return;};
+    let Some(body)=play.controls.hud(&play.bridge).ok().and_then(|h|h.confirmed_local_pose) else {no_weather(&mut state,decorative.as_deref_mut());return;};
+    let Some(frost)=play.bridge.surface() else {no_weather(&mut state,decorative.as_deref_mut());return;};
+    let identity=play.bridge.profile().identity();
+    let hz=f64::from(global_world_time::WORLD_TICK_HZ);
+    if state.weather.is_none() {
+        match ForestWeatherField::new(identity,&view.terrain,&view.layout,hz) {
+            Ok(field)=>{let presenter=ForestWeatherPresenter::new(&field);state.weather=Some(WeatherState {field,presenter});},
+            Err(_)=>{no_weather(&mut state,decorative.as_deref_mut());return;},
+        }
+    }
+    let observer=DVec3::from_array(body.camera_origin);
+    let sample=state.weather.as_ref().expect("actual weather field").field.sample_at(&view.terrain,&view.layout,frost,observer,
+        ConfirmedWeatherTime {profile:identity,tick:stamp.phase_tick,tick_hz:hz});
+    let Ok(sample)=sample else{no_weather(&mut state,decorative.as_deref_mut());return;};
+    // Same confirmed E127 wind/phase for actual safe cosmetics, even if a
+    // decorative weather profile cannot yet claim an interior/exterior read.
+    state.wind=Some((sample.weather.wind_world_mps*(0.65+0.75*f64::from(sample.weather.wind)),stamp.phase_tick as f64/hz));
+    // Only the verified current support/decor region with no authored building
+    // offers a conservative outdoor witness. No guessed roof distance/door.
+    let outside=view.center==Some(pilot.dir)&&view.support.buildings().next().is_none();
+    if !state.weather_assets||!outside {
+        state.weather_frame=None;state.adjusted=None;
+        if let Some(existing)=state.weather.as_mut(){existing.presenter.clear();}
+        if let Some(w)=decorative.as_deref_mut(){w.enabled=false;}
+        return;
+    }
+    let options=ForestWeatherOptions {quality:WeatherQuality::GroundLow,flakes:true,decorative_fog:false,
+        visor_frost:true,reduced_motion:book.quiet,reduce_flashes:true};
+    // Existing distance fog owns whiteout; no additional unverified volumetric
+    // camera flag/sky/key or shelter guessed in an authored building region.
+    let result=state.weather.as_mut().expect("weather presenter").presenter.present(&sample,pilot.frame,**camera,
+        LocalShelter {coverage:0.,sealed:false,boxes:&[]},options,time.delta_secs());
+    let Ok(frame)=result else{no_weather(&mut state,decorative.as_deref_mut());return;};
+    state.adjusted=frame.adjust_rig(profile.rig).ok();
+    if let Some(w)=decorative.as_deref_mut() {
+        if let Some(mut x)=frame.decorative.clone(){x.layer=NATIVE_WEATHER_LAYER;*w=x;}else{w.enabled=false;}
+    }
+    state.weather_frame=Some(frame);
+}
+fn living_tick(world:&mut World) {
+    world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {
+        if state.reset_living {state.living.clear(world);state.reset_living=false;}
+        let hidden=world.resource::<cozy_menu::FieldState>().is_hidden();
+        let reduced=world.resource::<cozy_menu::FieldState>().quiet;
+        let frame=world.resource::<Pilot>().frame;
+        let quality=match world.resource::<NativeVisualRig>().options.quality {
+            CozyQuality::Low=>LivingNatureQuality::Low,CozyQuality::Balanced=>LivingNatureQuality::Balanced,CozyQuality::High=>LivingNatureQuality::High};
+        let current=hidden&&state.active&&!world.resource::<native_interface::NativeMapFrame>().blocks_input()
+            && world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.object_scene_frame==Some(frame)
+                && p.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())==p.object_stamp&&p.object_stamp.is_some()
+                && p.bridge.guest_session()==p.object_guest_session&&p.snow_ready&&p.history_ready&&!p.fatal_visual);
+        if let Some(visor)=&state.visor {visor.sync(world,state.weather_frame.as_ref().map(|f|f.hud),current);}
+        let Some((wind,phase))=state.wind.filter(|_|current) else{state.living.clear(world);return;};
+        if !world.contains_resource::<NativeObjectVisuals>()||!world.contains_resource::<GlobalDecorBridge>() {state.living.clear(world);return;}
+        world.resource_scope(|world,play:Mut<NativeSessionPlay>| {
+            let Some(marks)=play.bridge.confirmed_object_read() else{state.living.clear(world);return;};
+            let Some(frost)=play.bridge.surface() else{state.living.clear(world);return;};
+            let Some(body)=play.controls.hud(&play.bridge).ok().and_then(|h|h.confirmed_local_pose) else{state.living.clear(world);return;};
+            let observer=DVec3::from_array(body.camera_origin);
+            let foot=DVec3::from_array(body.foot_body);
+            let contacts=[foot];
+            world.resource_scope(|world,decor:Mut<GlobalDecorBridge>| {
+                world.resource_scope(|world,visuals:Mut<NativeObjectVisuals>| {
+                    let _=state.living.sync(world,decor.decor(),frost,LivingNatureInput {frame,observer_body:observer,
+                        wind_body_mps:wind,visual_time_s:phase,contacts_body:if body.grounded&&foot.is_finite(){&contacts}else{&[]},
+                        quality,reduced_motion:reduced},|id|play.bridge.story().and_then(|story|story.village(id)),|_|false,
+                        &visuals.buildings,marks);
+                });
+            });
+        });
+        // Same actual E255 source witnesses after Frost propagation; only
+        // cosmetic transforms/visibility follow normal next-frame propagation.
+    });
+}

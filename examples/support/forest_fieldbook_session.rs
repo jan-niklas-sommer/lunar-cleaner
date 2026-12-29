@@ -214,6 +214,7 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
     if play.bridge.role()==SessionRole::Host {owner.issued_host_ticket=true;}
     world.insert_resource(play);
     native_audio::begin_session(world);
+    native_visuals::begin_session(world);
     native_audio::menu_cue(world,MenuCue::Activate);
     owner.active_slot=slot;
     owner.waiting_guest=guest;
@@ -240,6 +241,7 @@ fn save_active(world:&World,owner:&mut NativeBookController)->Result<(),String> 
 }
 fn clear_owner(world:&mut World,owner:&mut NativeBookController) {
     native_audio::end_session(world);
+    native_visuals::end_session(world);
     native_interface::clear(world);
     if let Some(mut play)=world.remove_resource::<NativeSessionPlay>() {
         if play.bridge.role()==SessionRole::Guest {let _=play.controls.disconnect_guest(&mut play.bridge);}

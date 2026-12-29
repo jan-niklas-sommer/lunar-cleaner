@@ -19,6 +19,8 @@ impl Plugin for ToolPresentation {
     fn build(&self, app: &mut App) {
         app.add_plugins(runtime::ToolPresentation(self.0.clone()))
             .init_resource::<GlobalToolFrame>()
+            .init_resource::<MountedToolRead>()
+            .add_systems(Update,publish_mounted_read.after(runtime::Stage::Mount).before(runtime::Stage::Paint).in_set(Present))
             .add_systems(
                 Update,
                 rebase_before_animate
@@ -33,6 +35,28 @@ pub struct GlobalToolFrame {
     rendered: Option<LocalFrame>,
     submitted: Option<LocalFrame>,
     reset: bool,
+}
+
+/// Actual currently mounted E226 outlet and Animate output. No camera-derived
+/// substitute; callers still require a real unobstructed-volume witness.
+#[derive(Resource,Default,Clone,Copy)]
+pub struct MountedToolRead {
+    pub id:Option<&'static str>,
+    pub frame:Option<LocalFrame>,
+    pub outlet_local:Option<Vec3>,
+    pub opacity:f32,
+}
+fn publish_mounted_read(tracking:Res<GlobalToolFrame>,frame:Res<runtime::Frame>,
+    outlets:Option<Res<runtime::mount::Outlets>>,mut read:ResMut<MountedToolRead>) {
+    *read=if frame.equipped&&!frame.id.is_empty()&&tracking.rendered.is_some() {
+        MountedToolRead {id:Some(frame.id),frame:tracking.rendered,
+            outlet_local:outlets.as_ref().and_then(|o|o.0[0]).filter(|p|p.is_finite()),
+            opacity:if frame.opacity.is_finite(){frame.opacity.clamp(0.,1.)}else{0.}}
+    }else{MountedToolRead::default()};
+}
+/// Keep the existing animation owner in sync with actual native reduced motion.
+pub fn set_reduced_motion(world:&mut World,reduced:bool) {
+    if let Some(mut frame)=world.get_resource_mut::<runtime::Frame>() {frame.reduced=reduced;}
 }
 
 // Vectors do not carry the floating origin. Reconstruct in double precision
