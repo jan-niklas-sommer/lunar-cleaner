@@ -74,6 +74,7 @@ pub enum Page {
     Continue,
     Invite,
     Settings,
+    Audio,
     Pause,
     Host,
     Shop,
@@ -130,6 +131,31 @@ pub struct ForestBookSettings {
     /// None means no actual native visor owner is installed, not Off.
     pub visor_frost:Option<bool>,
 }
+/// Optional, applied native mixer read. The fieldbook owns no gain or preference.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum ForestAudioGroup { Ui, World, Tools, Machines, Ambience }
+impl ForestAudioGroup {
+    pub const ALL:[Self;5]=[Self::Ui,Self::World,Self::Tools,Self::Machines,Self::Ambience];
+    const fn index(self)->usize {match self {Self::Ui=>0,Self::World=>1,Self::Tools=>2,Self::Machines=>3,Self::Ambience=>4}}
+    fn label(self,lang:Language)->&'static str {match self {
+        Self::Ui=>lang.text("Menü","Menu"),Self::World=>lang.text("Welt","World"),
+        Self::Tools=>lang.text("Werkzeuge","Tools"),Self::Machines=>lang.text("Maschinen","Machines"),
+        Self::Ambience=>lang.text("Umgebung","Ambience"),
+    }}
+}
+#[derive(Resource,Clone,Copy,Debug,PartialEq,Eq)]
+pub struct ForestBookAudio {
+    pub master_volume_percent:u8,
+    /// Ui, World, Tools, Machines, Ambience, in ForestAudioGroup::ALL order.
+    pub group_percent:[u8;5],
+}
+impl ForestBookAudio {
+    pub fn valid(self)->bool {self.master_volume_percent<=100&&self.group_percent.into_iter().all(|v|v<=100)}
+    pub fn percent(self,group:ForestAudioGroup)->u8 {self.group_percent[group.index()]}
+}
+fn audio_step(percent:u8,raise:bool)->u8 {
+    if raise {percent.saturating_add(10).min(100)} else {percent.saturating_sub(10)}
+}
 /// One actual local language selection, shared by the existing fieldbook,
 /// HUD and map adapters. Omit in historical/isolated UI: German remains
 /// the default and no nonfunctional settings action is exposed.
@@ -155,6 +181,7 @@ pub enum ForestBookIntent {
     JoinPrivateFile { path: String },
     SetGraphics(ForestGraphicsLevel),
     SetMasterVolume(u8),
+    SetAudioGroup { group:ForestAudioGroup, percent:u8 },
     SetVisorFrost(bool),
     SetLanguage(Language),
     Industry {world_epoch:u64,world_profile:u64,command:ForestIndustryCommand},
@@ -228,6 +255,7 @@ pub struct FieldState {
     drawn: Option<Page>,
     drawn_access: Option<ForestBookAccess>,
     drawn_settings: Option<ForestBookSettings>,
+    drawn_audio: Option<ForestBookAudio>,
     drawn_language: Option<Language>,
     drawn_journal: Option<Vec<String>>,
     drawn_industry: Option<(Option<(u64,u64)>,Option<(ForestIndustryCommand,String,bool)>,bool)>,
@@ -266,6 +294,9 @@ pub enum Action {
     Leave,
     Graphics,
     MasterVolume,
+    Audio,
+    AudioMaster { raise:bool },
+    AudioGroup { group:ForestAudioGroup, raise:bool },
     VisorFrost,
     Language,
 }
@@ -295,6 +326,10 @@ struct ErrRing;
 struct Hint;
 #[derive(Component)]
 struct OptionLabel(Action);
+#[derive(Component,Clone,Copy)]
+enum AudioText {Value(Option<ForestAudioGroup>),Notice}
+#[derive(Component)]
+struct AudioAdjustment(i32);
 #[derive(Component)]
 struct JournalValue(usize);
 #[derive(Component,Clone,Copy)]
@@ -312,7 +347,7 @@ impl Plugin for FieldbookPlugin {
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
-                (viewport, escape, rebuild, update_journal_values, update_industry_values, validate, forest_gamepad_navigation, style, animate).chain(),
+                (viewport, escape, rebuild, update_audio_values, update_journal_values, update_industry_values, validate, forest_gamepad_navigation, style, animate).chain(),
             )
             .add_systems(PostUpdate, apply_lunex.after(UiSystems::Compute))
             .add_observer(activated);
@@ -474,6 +509,22 @@ fn action_sized(
     c.entity(ring).insert((Ring(e), Visibility::Hidden));
     e
 }
+/// Small adjustment buttons use the same paper art, focus, Activate and
+/// disabled handling as every other existing fieldbook button.
+fn audio_adjust(c:&mut Commands,p:Entity,a:&Art,key:Action,name:&str,x:f32,y:f32,raise:bool,order:i32,enabled:bool)->Entity {
+    let e=c.spawn((ChildOf(p),Name::new(name.to_owned()),Button,key,AudioAdjustment(order),Hovered::default(),
+        a.img(if enabled{"button-rest"}else{"button-disabled"}),pos(x,y,62.,44.))).id();
+    if enabled {c.entity(e).insert(TabIndex(order));}else{c.entity(e).insert(InteractionDisabled);}
+    text(c,e,a,if raise{"+"}else{"−"},22.,3.,40.,28.,true,INK);
+    let ring=image(c,e,a,"focus-ring",-1.,-1.,64.,46.);
+    c.entity(ring).insert((Ring(e),Visibility::Hidden));
+    e
+}
+fn other_audio_adjustment(action:Action)->Option<Action>{match action{
+    Action::AudioMaster{raise}=>Some(Action::AudioMaster{raise:!raise}),
+    Action::AudioGroup{group,raise}=>Some(Action::AudioGroup{group,raise:!raise}),
+    _=>None,
+}}
 fn normalized(s: &str) -> String {
     s.chars()
         .filter(|c| !c.is_whitespace() && *c != '-')
@@ -661,6 +712,7 @@ fn activated(
     data: Res<BookData>,
     access: Option<Res<ForestBookAccess>>,
     settings: Option<Res<ForestBookSettings>>,
+    audio: Option<Res<ForestBookAudio>>,
     language:Option<Res<ForestBookLanguage>>,
     industry:Option<Res<ForestBookIndustry>>,
     mut intents: MessageWriter<FieldIntent>,
@@ -677,6 +729,7 @@ fn activated(
         Action::Host if access.as_ref().is_none_or(|a|a.can_host) => visit(&mut state, Page::Host, *a),
         Action::Invite if access.as_ref().is_none_or(|a|a.can_join_file) => visit(&mut state, Page::Invite, *a),
         Action::Settings => visit(&mut state, Page::Settings, *a),
+        Action::Audio if access.is_some()&&state.page==Page::Settings&&audio.as_ref().is_some_and(|r|r.valid()) => visit(&mut state,Page::Audio,*a),
         Action::Back => go_back(&mut state),
         Action::Graphics if access.is_some() => {
             if let Some(settings)=settings.as_ref() {
@@ -684,12 +737,29 @@ fn activated(
                 forest.write(ForestBookIntent::SetGraphics(settings.graphics.next()));
             }
         }
-        Action::MasterVolume if access.is_some() => {
+        Action::MasterVolume if access.is_some()&&state.page==Page::Settings&&!audio.as_ref().is_some_and(|r|r.valid()) => {
             if let Some(settings)=settings.as_ref() {
                 let v=settings.master_volume_percent.min(100);
                 let next=if v>=100 {0} else {(v/25+1)*25};
                 state.restore=Some(*a);
                 forest.write(ForestBookIntent::SetMasterVolume(next));
+            }
+        }
+        Action::AudioMaster{raise} if access.is_some()&&state.page==Page::Audio => {
+            if let Some(read)=audio.as_ref().filter(|r|r.valid()) {
+                let percent=audio_step(read.master_volume_percent,raise);
+                if percent!=read.master_volume_percent {
+                    forest.write(ForestBookIntent::SetMasterVolume(percent));
+                }
+            }
+        }
+        Action::AudioGroup{group,raise} if access.is_some()&&state.page==Page::Audio => {
+            if let Some(read)=audio.as_ref().filter(|r|r.valid()) {
+                let current=read.percent(group);
+                let percent=audio_step(current,raise);
+                if percent!=current {
+                    forest.write(ForestBookIntent::SetAudioGroup{group,percent});
+                }
             }
         }
         Action::VisorFrost if access.is_some()&&state.page==Page::Settings=>{
@@ -813,6 +883,11 @@ impl FieldState {
         }
         self.notice=notice.into();self.drawn=None;self.restore=Some(Action::IndustryOrder);
     }
+    /// Optional local preference rejection/success text; retain the audio
+    /// page and actual Back trail, never display an optimistic gain.
+    pub fn present_audio_notice(&mut self,notice:impl Into<String>) {
+        if !self.hidden&&self.page==Page::Audio{self.notice=notice.into();}
+    }
     /// Called only after the actual session owner accepts Start/Resume.
     /// The menu is despawned, not left over the gameplay camera.
     pub fn hide_for_gameplay(&mut self) {
@@ -837,6 +912,7 @@ fn rebuild(
     mut focus: ResMut<InputFocus>,
     access: Option<Res<ForestBookAccess>>,
     settings: Option<Res<ForestBookSettings>>,
+    audio: Option<Res<ForestBookAudio>>,
     language:Option<Res<ForestBookLanguage>>,
     old_action:Query<&Action>,
     journal: Option<Res<ForestBookJournal>>,
@@ -852,15 +928,18 @@ fn rebuild(
     }
     let actual_access=access.as_ref().map(|a|**a);
     let actual_settings=settings.as_ref().map(|v|**v);
+    let actual_audio=audio.as_ref().map(|v|**v).filter(|v|v.valid());
+    let audio_presence_changed=s.drawn_audio.is_some()!=actual_audio.is_some();
     let actual_language=language.as_ref().map(|v|v.0);
     let lang=actual_language.unwrap_or_default();
     let language_changed=s.drawn_language!=actual_language;
-    let previous_action=if language_changed{focus.get().and_then(|e|old_action.get(e).ok()).copied()}else{None};
+    let previous_action=if language_changed||s.page==Page::Audio&&audio_presence_changed{focus.get().and_then(|e|old_action.get(e).ok()).copied()}else{None};
     let actual_journal=journal.as_deref().map(|j|j.rows.iter().take(8).map(|(label,_)|label.clone()).collect::<Vec<_>>());
     let actual_industry=industry.as_deref().map(|j|(j.world,j.options.get(s.industry_index.min(j.options.len().saturating_sub(1)))
         .map(|o|(o.command,o.title.clone(),o.enabled)),j.options.len()>1));
     let changed=language_changed||s.drawn_access!=actual_access
-        || (s.page==Page::Settings && s.drawn_settings!=actual_settings)
+        || (s.page==Page::Settings && (s.drawn_settings!=actual_settings||audio_presence_changed))
+        || (s.page==Page::Audio && audio_presence_changed)
         || (s.page==Page::Journal && s.drawn_journal!=actual_journal)
         || (s.page==Page::Industry && s.drawn_industry!=actual_industry);
     if s.drawn == Some(s.page) && !(s.page == Page::Shop && data.is_changed()) && !changed {
@@ -869,6 +948,7 @@ fn rebuild(
     s.drawn = Some(s.page);
     s.drawn_access=actual_access;
     s.drawn_settings=actual_settings;
+    s.drawn_audio=actual_audio;
     s.drawn_language=actual_language;
     s.drawn_journal=actual_journal;
     s.drawn_industry=actual_industry;
@@ -920,6 +1000,8 @@ fn rebuild(
             lang.text("Mach es dir gemütlich.","Make yourself comfortable."),
             Action::Quiet,
         ),
+        Page::Audio => ("11",lang.text("Audio","Audio"),
+            lang.text("Welt regelt alle Spieltöne zusammen.","World adjusts all in-game sounds."),Action::AudioMaster{raise:false}),
         Page::Host => (
             "04",
             lang.text("Funkstation","Radio room"),
@@ -977,7 +1059,8 @@ fn rebuild(
         INK,
     );
     let subtitle = if access.is_some() && !s.notice.is_empty() { s.notice.as_str() } else { sub };
-    text(&mut c, p, &a, subtitle, 81., 196., 435., 23., false, SECONDARY);
+    let subtitle_entity=text(&mut c, p, &a, subtitle, 81., 196., 435., 23., false, SECONDARY);
+    if s.page==Page::Audio{c.entity(subtitle_entity).insert(AudioText::Notice);}
     let sticker = image(&mut c, p, &a, "glutchen-sticker", 443., 26., 99., 99.);
     c.entity(sticker).insert(Sticker);
     if access.as_ref().is_some_and(|a| a.busy) {
@@ -1130,7 +1213,8 @@ fn rebuild(
                 let mut rows=vec![
                     (Action::Quiet,lang.text("Ruhige Bewegung: Aus","Reduced motion: Off"),"icon-settings"),
                     (Action::Graphics,graphics.as_str(),"icon-solo"),
-                    (Action::MasterVolume,volume.as_str(),"icon-duo"),
+                    if actual_audio.is_some(){(Action::Audio,lang.text("Audio & Lautstärke","Audio & volume"),"icon-duo")}
+                    else{(Action::MasterVolume,volume.as_str(),"icon-duo")},
                 ];
                 if let Some(enabled)=settings.visor_frost{
                     let label=if enabled{lang.text("Visierfrost: Ein","Visor frost: On")}else{lang.text("Visierfrost: Aus","Visor frost: Off")};
@@ -1154,7 +1238,11 @@ fn rebuild(
             .into_iter()
             .enumerate()
             {
-                if k == Action::Dusk && access.is_some() { continue; }
+                if k == Action::Dusk && access.is_some() {
+                    if actual_audio.is_some(){buttons.push((Action::Audio,action(&mut c,p,&a,Action::Audio,
+                        lang.text("Audio & Lautstärke","Audio & volume"),"icon-duo",288.+i as f32*89.,false,i as i32)));}
+                    continue;
+                }
                 buttons.push((
                     k,
                     action(
@@ -1171,6 +1259,30 @@ fn rebuild(
                 ));
             }
             }
+        }
+        Page::Audio => {
+            if let Some(read)=actual_audio.filter(|_|access.is_some()) {
+                let rows=std::iter::once((None,lang.text("Gesamt","Master"),read.master_volume_percent))
+                    .chain(ForestAudioGroup::ALL.into_iter().map(|g|(Some(g),g.label(lang),read.percent(g))));
+                for (i,(group,label,percent)) in rows.enumerate() {
+                    let y=249.+i as f32*51.;
+                    text(&mut c,p,&a,label,83.,y+6.,202.,24.,true,INK);
+                    let value=format!("{percent} %");
+                    let e=text(&mut c,p,&a,&value,286.,y+7.,83.,23.,true,SECONDARY);
+                    c.entity(e).insert(AudioText::Value(group));
+                    for (n,raise) in [false,true].into_iter().enumerate(){
+                        let key=match group {None=>Action::AudioMaster{raise},Some(group)=>Action::AudioGroup{group,raise}};
+                        let enabled=audio_step(percent,raise)!=percent;
+                        let name=format!("{}: {}",label,if raise{lang.text("Lauter","Increase")}else{lang.text("Leiser","Decrease")});
+                        let e=audio_adjust(&mut c,p,&a,key,&name,374.+n as f32*72.,y,raise,(i*2+n) as i32,enabled);
+                        if enabled{buttons.push((key,e));}
+                    }
+                }
+            }else{
+                text(&mut c,p,&a,lang.text("Audio-Einstellungen nicht verfügbar.","Audio settings unavailable."),
+                    83.,292.,420.,24.,true,SECONDARY);
+            }
+            buttons.push((Action::Back,action_sized(&mut c,p,&a,Action::Back,lang.text("Zurück","Back"),"icon-back",573.,false,12,52.)));
         }
         Page::Host => {
             image(&mut c, p, &a, "postcard-radio", 76., 235., 438., 123.);
@@ -1497,11 +1609,49 @@ fn rebuild(
         SECONDARY,
     );
     if let Some(e) = field_focus.or_else(|| {
-        buttons.iter().find(|(k, _)| *k == restore).or_else(|| buttons.first()).map(|p| p.1)
+        buttons.iter().find(|(k, _)| *k == restore)
+            .or_else(||other_audio_adjustment(restore).and_then(|other|buttons.iter().find(|(k,_)|*k==other)))
+            .or_else(|| buttons.first()).map(|p| p.1)
     }) {
         focus.set(e, FocusCause::Navigated);
     } else {
         focus.clear();
+    }
+}
+/// Actual gain changes update the six existing captions and endpoint buttons
+/// in place. Do not recreate Focus/Cue entities on every accepted click.
+fn update_audio_values(mut c:Commands,state:Res<FieldState>,audio:Option<Res<ForestBookAudio>>,
+    language:Option<Res<ForestBookLanguage>>,mut focus:ResMut<InputFocus>,
+    mut labels:Query<(&AudioText,&mut Text)>,buttons:Query<(Entity,&Action,&AudioAdjustment,Has<InteractionDisabled>)>) {
+    if state.hidden||state.page!=Page::Audio{return;}
+    if !state.is_changed()&&!audio.as_ref().is_some_and(|r|r.is_changed())&&!language.as_ref().is_some_and(|r|r.is_changed()){return;}
+    let lang=language.as_ref().map_or(Language::De,|v|v.0);
+    let read=audio.as_ref().map(|v|**v).filter(|v|v.valid());
+    for (field,mut label) in &mut labels{
+        let current=match *field{
+            AudioText::Notice=>if state.notice.is_empty(){lang.text("Welt regelt alle Spieltöne zusammen.","World adjusts all in-game sounds.").to_owned()}else{state.notice.clone()},
+            AudioText::Value(group)=>{let Some(read)=read else{continue;};format!("{} %",group.map_or(read.master_volume_percent,|g|read.percent(g)))},
+        };
+        if label.0!=current{label.0=current;}
+    }
+    let Some(read)=read else{return;};
+    let enabled=|key:Action|->bool{match key{
+        Action::AudioMaster{raise}=>audio_step(read.master_volume_percent,raise)!=read.master_volume_percent,
+        Action::AudioGroup{group,raise}=>audio_step(read.percent(group),raise)!=read.percent(group),_=>false,
+    }};
+    for (entity,key,order,disabled) in &buttons{
+        let ready=enabled(*key);
+        if disabled==ready {
+            if ready{c.entity(entity).remove::<InteractionDisabled>().insert(TabIndex(order.0));}
+            else{c.entity(entity).insert(InteractionDisabled).remove::<TabIndex>();}
+        }
+        if !ready&&focus.get()==Some(entity){
+            if let Some(other)=other_audio_adjustment(*key){
+                if let Some((e,_,_,_))=buttons.iter().find(|(_,k,_,_)|**k==other&&enabled(**k)){
+                    focus.set(e,FocusCause::Navigated);
+                }
+            }
+        }
     }
 }
 /// Live Host receipts may update statistics while the book is open. Do not
@@ -1773,6 +1923,18 @@ mod tests {
         }
         assert_eq!(ForestGraphicsLevel::Balanced.label(Language::De),"Ausgewogen");
         assert_eq!(ForestGraphicsLevel::Balanced.label(Language::En),"Balanced");
+    }
+    #[test]
+    fn audio_read_is_typed_bounded_and_back_trail_is_real(){
+        let read=ForestBookAudio{master_volume_percent:50,group_percent:[0,20,40,60,100]};
+        assert!(read.valid());assert_eq!(read.percent(ForestAudioGroup::Tools),40);
+        assert!(!ForestBookAudio{master_volume_percent:101,..read}.valid());
+        assert_eq!((audio_step(95,true),audio_step(5,false),audio_step(100,true),audio_step(0,false)),(100,0,100,0));
+        let key=Action::AudioGroup{group:ForestAudioGroup::Tools,raise:true};
+        assert_eq!(other_audio_adjustment(key),Some(Action::AudioGroup{group:ForestAudioGroup::Tools,raise:false}));
+        let mut state=FieldState::default();visit(&mut state,Page::Settings,Action::Settings);visit(&mut state,Page::Audio,Action::Audio);
+        state.present_audio_notice("readback pending");go_back(&mut state);
+        assert_eq!((state.page,state.restore),(Page::Settings,Some(Action::Audio)));
     }
     #[test]
     fn field_eligibility_never_bypasses_the_authoritative_validator() {

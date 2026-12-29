@@ -490,6 +490,7 @@ pub(super) fn install(app:&mut App) {
     let quiet=app.world().get_resource::<GlobalWaterSettings>().is_some_and(|settings|settings.reduced_motion);
     app.world_mut().resource_mut::<FieldState>().quiet=quiet;
     if let Some(settings)=native_visuals::settings_read(app.world()) {app.insert_resource(settings);}
+    native_audio::sync_book_settings(app.world_mut());
     native_interface::install(app);
 }
 fn open_book_key(keys:Res<ButtonInput<KeyCode>>,mut state:ResMut<FieldState>,mut owner:ResMut<NativeBookController>,play:Option<Res<NativeSessionPlay>>,map:Res<native_interface::NativeMapFrame>,mut cues:ResMut<native_audio::MenuQueue>,mut pad_lock:ResMut<cozy_menu::ForestPadTransitionLock>,fleet:Option<Res<fleet::Fleet>>,language:Res<cozy_menu::ForestBookLanguage>) {
@@ -894,6 +895,25 @@ fn resume_selected_slot(world:&mut World,owner:&mut NativeBookController,role:Se
     };
     start(world,owner,request,Some(OwnedSlot{path,already_owned:true}),false)
 }
+/// Keep the same Audio page, stable focus and truthful old/new numeric state.
+/// A preference I/O rejection is local, not a session failure or a world edit.
+fn audio_setting_feedback(world:&mut World,result:Result<bool,String>){
+    native_audio::sync_book_settings(world);
+    match result{
+        Ok(changed)=>{
+            world.resource_mut::<FieldState>().present_audio_notice("");
+            if changed{native_audio::menu_cue(world,MenuCue::Activate);}
+        }
+        Err(error)=>{
+            let lang=native_language::selected(world);
+            // Fixed audio-owner diagnostics contain no selected private path;
+            // keep the paper caption short enough for the actual six rows.
+            warn!("local audio preference not confirmed: {error}");
+            world.resource_mut::<FieldState>().present_audio_notice(lang.text("Audioänderung nicht bestätigt.","Audio change not confirmed."));
+            native_audio::menu_cue(world,MenuCue::Reject);
+        }
+    }
+}
 fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Result<(),String> {
     // Actual original-source/scene quarantine accepts no gameplay intent.
     // Esc cancels the exact pending start in book_sync, without a write.
@@ -902,6 +922,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
     let hidden=world.resource::<FieldState>().is_hidden();
     let page=world.resource::<FieldState>().page;
     let active=world.contains_resource::<NativeSessionPlay>();
+    let book_busy=world.get_resource::<ForestBookAccess>().is_some_and(|access|access.busy);
     if !matches!(&intent,Intent::Forest(ForestBookIntent::Leave)) {owner.discard_confirm=false;}
     match intent {
         Intent::Field(FieldIntent::StartSolo) if !active&&!hidden&&page==Page::Home=>{
@@ -1031,7 +1052,16 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             native_visuals::apply_graphics(world,level)?;
             native_audio::menu_cue(world,MenuCue::Activate);Ok(())
         }
-        Intent::Forest(ForestBookIntent::SetMasterVolume(percent)) if !hidden&&page==Page::Settings&&!owner.waiting_guest=>{
+        Intent::Forest(ForestBookIntent::SetMasterVolume(percent)) if !hidden&&page==Page::Audio&&!owner.waiting_guest&&!book_busy=>{
+            let result=native_audio::apply_book_master(world,percent);
+            audio_setting_feedback(world,result);Ok(())
+        }
+        Intent::Forest(ForestBookIntent::SetAudioGroup{group,percent}) if !hidden&&page==Page::Audio&&!owner.waiting_guest&&!book_busy=>{
+            let result=native_audio::apply_book_group(world,group,percent);
+            audio_setting_feedback(world,result);Ok(())
+        }
+        Intent::Forest(ForestBookIntent::SetMasterVolume(percent)) if !hidden&&page==Page::Settings&&!owner.waiting_guest
+            && !world.contains_resource::<native_audio::NativeAudioGroups>()=>{
             native_visuals::apply_master(world,percent)?;
             native_audio::menu_cue(world,MenuCue::Activate);Ok(())
         }
@@ -1535,6 +1565,7 @@ pub(super) fn book_sync(world:&mut World) {
             }
             None=>{world.remove_resource::<cozy_menu::ForestBookSettings>();}
         }
+        native_audio::sync_book_settings(world);
     });
 }
 fn book_visibility(

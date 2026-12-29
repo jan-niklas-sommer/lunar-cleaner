@@ -489,13 +489,51 @@ fn present_audio(
     robots.present(&mut commands,&mut sinks,current,read,clock.generation,gain,machines);
 }
 
+/// Only actually installed native gain owners can expose the optional paper
+/// mixer. Never report a fabricated unity value for a missing master/group.
+pub(super) fn book_settings(world:&World)->Option<cozy_menu::ForestBookAudio>{
+    let groups=*world.get_resource::<NativeAudioGroups>()?;
+    let master=world.get_resource::<GlobalVolume>()?.volume.to_linear();
+    if !master.is_finite()||!(0. ..=1.).contains(&master){return None;}
+    let read=cozy_menu::ForestBookAudio{master_volume_percent:(master*100.).round() as u8,
+        group_percent:[AudioGroup::Ui,AudioGroup::World,AudioGroup::Tools,AudioGroup::Machines,AudioGroup::Ambience].map(|g|groups.percent(g))};
+    read.valid().then_some(read)
+}
+pub(super) fn sync_book_settings(world:&mut World){
+    match book_settings(world){
+        Some(read)=>if let Some(mut old)=world.get_resource_mut::<cozy_menu::ForestBookAudio>(){old.set_if_neq(read);}else{world.insert_resource(read);},
+        None=>{world.remove_resource::<cozy_menu::ForestBookAudio>();},
+    }
+}
+/// Typed menu action commits through the same actual private preference +
+/// mixer owner, then verifies its actual local readback. True means changed.
+pub(super) fn apply_book_master(world:&mut World,percent:u8)->Result<bool,String>{
+    let before=book_settings(world).ok_or("actual audio mixer unavailable")?;
+    apply_master(world,percent)?;
+    let after=book_settings(world).ok_or("actual audio mixer readback unavailable")?;
+    if after.master_volume_percent!=percent||after.group_percent!=before.group_percent{return Err("master audio readback mismatch".into());}
+    Ok(after!=before)
+}
+pub(super) fn apply_book_group(world:&mut World,group:cozy_menu::ForestAudioGroup,percent:u8)->Result<bool,String>{
+    use cozy_menu::ForestAudioGroup as G;
+    let before=book_settings(world).ok_or("actual audio mixer unavailable")?;
+    let actual=match group{G::Ui=>AudioGroup::Ui,G::World=>AudioGroup::World,G::Tools=>AudioGroup::Tools,
+        G::Machines=>AudioGroup::Machines,G::Ambience=>AudioGroup::Ambience};
+    apply_group(world,actual,percent)?;
+    let after=book_settings(world).ok_or("actual audio mixer readback unavailable")?;
+    if after.master_volume_percent!=before.master_volume_percent||after.percent(group)!=percent
+        ||G::ALL.into_iter().any(|g|g!=group&&after.percent(g)!=before.percent(g)){
+        return Err("audio group readback mismatch".into());
+    }
+    Ok(after!=before)
+}
 pub(super) fn menu_cue(world:&mut World,cue:MenuCue) {
     if let Some(mut queue)=world.get_resource_mut::<MenuQueue>() {queue.offer(cue);}
 }
 fn navigation_action(
     ev:On<Activate>,btn:Query<&cozy_menu::Action,Without<InteractionDisabled>>,
     state:Res<cozy_menu::FieldState>,access:Res<cozy_menu::ForestBookAccess>,
-    data:Res<cozy_menu::BookData>,mut queue:ResMut<MenuQueue>,
+    data:Res<cozy_menu::BookData>,audio:Option<Res<cozy_menu::ForestBookAudio>>,mut queue:ResMut<MenuQueue>,
 ) {
     // Actual enabled navigation buttons only. Typed command results (start,
     // resume, save, join, purchase) have their sound at the real owner instead.
@@ -505,6 +543,7 @@ fn navigation_action(
     match *action {
         Back|Radio=>queue.offer(MenuCue::Back),
         Host|Invite|Settings|Shelf|Notes=>queue.offer(MenuCue::Activate),
+        Audio if audio.as_ref().is_some_and(|read|read.valid())=>queue.offer(MenuCue::Activate),
         Browse if !data.catalog.is_empty()=>queue.offer(MenuCue::Activate),
         _=>{},
     }
