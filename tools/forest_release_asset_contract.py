@@ -21,7 +21,7 @@ from urllib.parse import unquote, urlsplit
 
 import forest_preview_assets as preview
 from forest_evening_package_check import (
-    git, git_tree, hashes, is_link, require, runtime_path,
+    CheckError, git, git_tree, hashes, is_link, require, runtime_path,
     safe_file, safe_relative, unique_object,
 )
 from forest_fieldbook_assets import (
@@ -297,3 +297,40 @@ def verify_release_asset_contract(repo: Path, commit: str, root: Path, manifest:
             "immutable_original_station_fleet_pins": pins, "inventory": inventory,
             "notices": verify_notices(notice_root, root, notice_plan),
             "native_gameplay_proof": False, "release_approved": False}
+
+
+def main(argv=None):
+    """Independent original notice-directory check only; no runtime rehash.
+
+    This is used after a previously verified asset contract has supplied its
+    immutable notice plan to the local candidate packager. Re-derive the exact
+    notice list from Git, rather than trusting a caller-authored plan.
+    """
+    import argparse
+    cli = argparse.ArgumentParser(description=main.__doc__)
+    cli.add_argument("--repo", type=Path, required=True)
+    cli.add_argument("--source-commit", required=True)
+    cli.add_argument("--runtime-root", type=Path, required=True)
+    cli.add_argument("--notice-root", type=Path, required=True)
+    cli.add_argument("--owner-trees", action="store_true")
+    args = cli.parse_args(argv)
+    try:
+        commit, tree = git_tree(args.repo, args.source_commit)
+        require(commit == args.source_commit, "Explicit notice check requires exact immutable selected commit")
+        rows = notice_rows(args.repo, commit, tree, CURRENT_NOTICES)
+        if args.owner_trees:
+            pinned, pinned_tree = git_tree(args.repo, OWNER_TREE_COMMIT)
+            rows.extend(notice_rows(args.repo, pinned, pinned_tree, PINNED_TREE_NOTICES))
+        result = {"schema": "forest-candidate-asset-notices/1", "source_commit": commit,
+                  "owner_trees_candidate": args.owner_trees,
+                  "notices": verify_notices(args.notice_root, args.runtime_root, rows),
+                  "runtime_asset_contract_rechecked": False, "release_approved": False}
+    except (OSError, ValueError, TypeError, KeyError, CheckError) as exc:
+        print(json.dumps({"schema": "forest-candidate-asset-notices/1", "status": "failed", "error": str(exc)}))
+        return 1
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

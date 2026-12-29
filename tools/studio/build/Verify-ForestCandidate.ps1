@@ -1,0 +1,140 @@
+#requires -Version 7.0
+# Offline integrity/read-only check of the actual local candidate package.
+# A manifest is not a trusted signature or native/redistribution approval.
+[CmdletBinding()]param([string]$Directory=$PSScriptRoot)
+$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+$root=[IO.Path]::GetFullPath($Directory)
+$prefix=[IO.Path]::TrimEndingDirectorySeparator($root)+[IO.Path]::DirectorySeparatorChar
+function No-Reparse([string]$Path) {
+    $p=[IO.Path]::GetFullPath($Path)
+    while($p){if(Test-Path -LiteralPath $p){if((Get-Item -LiteralPath $p -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Candidate reparse path refused: $p"}}
+        $p=[IO.Path]::GetDirectoryName($p)}
+}
+function Read-Json([string]$Relative,[long]$Limit) {
+    $path=Join-Path $root $Relative;No-Reparse $path
+    $item=Get-Item -LiteralPath $path
+    if($item.PSIsContainer -or $item.Length -lt 1 -or $item.Length -gt $Limit){throw "Invalid candidate JSON: $Relative"}
+    [IO.File]::ReadAllText($path,[Text.Encoding]::UTF8)|ConvertFrom-Json -AsHashtable
+}
+function Sha([string]$Path){(Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()}
+function Safe-Relative([string]$Relative){
+    if(!$Relative -or [IO.Path]::IsPathRooted($Relative) -or $Relative -match '^[\/]|\/$|//|[\\:\x00-\x1f<>|?*]|[. ](/|$)'){
+        throw "Unsafe candidate relative path: $Relative"
+    }
+    $full=[IO.Path]::GetFullPath([IO.Path]::Combine($root,$Relative))
+    if(!$full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){throw "Candidate path escaped: $Relative"}
+    $full
+}
+No-Reparse $root
+$m=Read-Json 'manifest.json' (64MB)
+$commit=[string]$m.commit;$candidateKind=[string]$m.candidate_profile;$id=[string]$m.package_id
+if($m.schema -cne 'eisplanet.forest-candidate/v1' -or $m.world_family -cne 'ForestSurfaceV1' -or $m.project -cne 'Eisplanet' -or
+   $m.locked -ne $true -or $m.source_clean_verified -ne $true -or $m.target -cne 'x86_64-pc-windows-msvc' -or
+   $m.profile -cne 'release' -or $m.cargo_target_kind -cne 'example' -or $m.cargo_target -cne 'forest_planet_global_play' -or
+   $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $candidateKind -cnotin @('NormalStationHd','CompactStationHd') -or
+   $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd)-[a-f0-9]{12}$' -or
+   !$id.StartsWith(('ForestCandidate-'+$commit.Substring(0,12)+'-'+$candidateKind+'-'),[StringComparison]::Ordinal) -or
+   $m.source_lock_sha256 -cnotmatch '^[a-f0-9]{64}$' -or $m.release_approved -ne $false -or
+   $m.native_gameplay_proof -ne $false -or $m.visual_audio_performance_proof -ne $false -or
+   @($m.files).Count -lt 1 -or @($m.files).Count -gt 100000){throw 'Unexpected local candidate identity/provenance state.'}
+$seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+$all=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+foreach($row in $m.files){
+    if($row.path -isnot [string] -or !$seen.Add($row.path) -or $row.path -ieq 'manifest.json' -or
+       $row.sha256 -cnotmatch '^[a-f0-9]{64}$' -or ($row.bytes -isnot [int] -and $row.bytes -isnot [long]) -or [long]$row.bytes -lt 0){throw 'Invalid/duplicate candidate manifest row.'}
+    $path=Safe-Relative $row.path;No-Reparse $path
+    $item=Get-Item -LiteralPath $path -Force
+    if($item.PSIsContainer -or $item.Length -ne [long]$row.bytes -or (Sha $path) -cne $row.sha256){throw "Candidate payload size/type/hash differs: $($row.path)"}
+    $all.Add($row.path,$row)
+}
+foreach($f in (Get-ChildItem -LiteralPath $root -Force -Recurse)){
+    if($f.Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Candidate reparse indirection: $($f.FullName)"}
+    if(!$f.PSIsContainer){$relative=[IO.Path]::GetRelativePath($root,$f.FullName).Replace('\','/')
+        if($relative -cne 'manifest.json' -and !$all.ContainsKey($relative)){throw "Unlisted candidate file: $relative"}}
+}
+$expected=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+function Require-File([string]$Path){
+    if(!$all.ContainsKey($Path)){throw "Required local candidate file absent: $Path"}
+    [void]$expected.Add($Path)
+}
+foreach($p in @('eisplanet.exe','candidate-profile.json','Start-ForestCandidate.ps1','Start-ForestCandidate.cmd','Verify-ForestCandidate.ps1','START-HERE.txt',
+    'asset-contract-report.json','runtime-assets/forest/asset-manifest.json','LICENSES/INDEX.json','LICENSES/README.txt','LICENSES/FOREST-ASSET-SOURCES.txt')){Require-File $p;if($all[$p].bytes -lt 1){throw "Empty required local candidate file: $p"}}
+if($all['eisplanet.exe'].sha256 -cne $m.executable_sha256 -or $all['runtime-assets/forest/asset-manifest.json'].sha256 -cne $m.asset_manifest_sha256){
+    throw 'Compiler executable / actual runtime manifest digest witness differs.'
+}
+$d=Read-Json 'candidate-profile.json' 65536
+$extension=if($candidateKind -ceq 'CompactStationHd'){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
+if($d.schema -cne 'eisplanet.forest-candidate-profile/v1' -or $d.source_commit -cne $commit -or $d.package_id -cne $id -or
+   $d.profile -cne $candidateKind -or $d.checkpoint_extension -cne $extension -or $d.entrypoint -cne 'eisplanet.exe' -or
+   $d.asset_root -cne 'runtime-assets' -or $d.solo_only -ne $true -or $d.release_approved -ne $false){throw 'Explicit local-only launcher descriptor differs.'}
+$a=Read-Json 'runtime-assets/forest/asset-manifest.json' (16MB)
+$r=Read-Json 'asset-contract-report.json' (16MB)
+$c=$r.explicit_release_asset_contract
+if($a.source_commit -cne $commit -or $a.nature_profile -cne 'owner-hd-candidate' -or $a.fieldbook_profile -cne 'forest-fieldbook-v1' -or
+   $a.weather_profile -cne 'forest-weather-v1' -or $r.status -cne 'assets_verified_only' -or $r.verified.source_commit -cne $commit -or
+   $r.manifest_sha256 -cne $m.asset_manifest_sha256 -or $r.release_approved -ne $false -or $r.native_gameplay_proof -ne $false -or
+   $c.schema -cne 'forest-release-asset-contract/1' -or $c.selected_contract -cne 'normal-station-hd' -or !$c.exact_asset_inventory_verified -or
+   !$c.ordinary_glb_uri_closure_verified -or $c.inventory.source_commit -cne $commit -or $c.inventory.exact_payload_count -ne $a.files.Count -or
+   @($c.immutable_original_station_fleet_pins).Count -ne 20 -or $c.release_approved -ne $false -or !$c.notices.packaged_asset_notices_verified){
+    throw 'Missing exact selected staged asset/notice source verification report.'
+}
+$runtime=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach($entry in $a.files.GetEnumerator()){
+    $file=$entry.Value;$relative='runtime-assets/'+[string]$file.path
+    if(!$runtime.Add($relative)){throw 'Duplicate actual runtime source destination.'}
+    Require-File $relative
+    if($all[$relative].sha256 -cne $file.sha256 -or $all[$relative].bytes -ne $file.bytes){throw "Runtime source-to-package row mismatch: $relative"}
+}
+# Check the actual original pin inventory, independently require the exact
+# model paths, and compare the stored source rows to their packaged bytes.
+$modelPaths=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+foreach($p in @('forest/claude/infrastructure/base/models/homebase_lod0.glb',
+    'forest/claude/infrastructure/workshop/workshop_left_lod0.glb','forest/claude/infrastructure/workshop/workshop_right_lod0.glb',
+    'forest/claude/infrastructure/hangar/hangar_left.glb','forest/claude/infrastructure/hangar/hangar_right.glb')){[void]$modelPaths.Add($p)}
+foreach($stem in @('front/gelaendewagen','front/buschflugzeug','front/unimog','front/hovercraft','ufo/ufo')){
+    foreach($lod in 0..2){[void]$modelPaths.Add("models/waldflotte/${stem}_lod$lod.glb")}
+}
+foreach($pin in $c.immutable_original_station_fleet_pins){
+    if(!$modelPaths.Remove($pin.path) -or !$a.files.ContainsKey($pin.source_path)){throw 'Unexpected/missing actual original station/Fleet source pin.'}
+    $file=$a.files[$pin.source_path]
+    if($file.path -cne $pin.path -or $file.git_blob -cne $pin.git_blob -or $file.bytes -ne $pin.bytes){throw "Original model pin differs: $($pin.path)"}
+}
+if($modelPaths.Count){throw 'Original station/Fleet pin closure incomplete.'}
+# Exact original asset notice rows were re-derived against immutable Git by
+# the builder. Offline verify their actual packaged file bytes and closure.
+$noticeRows=@($c.notices.original_asset_notice_rows)
+if($noticeRows.Count -lt 1 -or $noticeRows.Count -ne $c.notices.planned_original_asset_notice_files -or
+   $c.notices.actual_dependency_license_closure_verified -ne $false -or $c.notices.commercial_license_approval -ne $false){throw 'Invalid original asset notice status.'}
+$noticeNames=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach($row in $noticeRows){
+    if($row.source_commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $row.git_blob -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or
+       $row.notice_relative_path -cne ($row.source_commit+'/'+$row.source_path)){throw 'Invalid immutable asset notice source row.'}
+    $relative='LICENSES/asset-sources/'+$row.notice_relative_path
+    if(!$noticeNames.Add($relative)){throw 'Duplicate original asset notice destination.'}
+    Require-File $relative
+    if($all[$relative].sha256 -cne $row.sha256 -or $all[$relative].bytes -ne $row.bytes){throw "Packaged original asset notice bytes differ: $relative"}
+}
+# Reuse the E171 generated dependency index and verify every declared local
+# original/fallback notice file. No claim of commercial license clearance.
+$index=@(Read-Json 'LICENSES/INDEX.json' (16MB))
+if(!$index.Count -or $index.Count -ne $m.dependency_notices){throw 'Locked dependency notice index count differs.'}
+$deps=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach($row in $index){
+    if($row.name -cnotmatch '^[A-Za-z0-9_-]+$' -or $row.version -cnotmatch '^[A-Za-z0-9._+-]+$' -or !$row.source){throw 'Invalid dependency notice index row.'}
+    $folder="LICENSES/$($row.name)-$($row.version)"
+    if(!$deps.Add($folder)){throw 'Duplicate dependency notice folder.'}
+    Require-File "$folder/NOTICE.json"
+    $actualRow=Read-Json "$folder/NOTICE.json" (1MB)
+    if(($actualRow|ConvertTo-Json -Depth 12 -Compress) -cne ($row|ConvertTo-Json -Depth 12 -Compress)){throw "Dependency NOTICE record differs from actual index: $folder"}
+    $names=@($row.local_original_files)+@($row.standard_texts|ForEach-Object {$_.file})
+    if(!$names.Count){throw "No local original/reference license notice: $folder"}
+    $nonempty=$false
+    foreach($name in $names){
+        if($name -isnot [string] -or !$name -or $name -match '[\\/:\x00-\x1f<>|?*]|[. ]$'){throw "Invalid dependency notice filename: $folder"}
+        Require-File "$folder/$name";if($all["$folder/$name"].bytes -gt 0){$nonempty=$true}
+    }
+    if(!$nonempty){throw "No nonempty original/reference license notice: $folder"}
+    if($row.notice_excerpt){Require-File "$folder/UPSTREAM-NOTICE-EXCERPT.txt"}
+}
+if($expected.Count -ne $all.Count){$extra=@($all.Keys|Where-Object {!$expected.Contains($_)});throw "Unapproved extra file in local candidate inventory: $($extra|Select-Object -First 8)"}
+Write-Host "OK: $($all.Count) exact local candidate files; actual asset/notice inventory and hashes match. NOT source authenticity, native proof or release approval."

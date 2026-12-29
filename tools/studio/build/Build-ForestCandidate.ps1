@@ -1,0 +1,222 @@
+#requires -Version 7.0
+<# E271 explicit LOCAL candidate build. No old E171 default/LATEST, no upload,
+   install, launch, save migration or claim of native acceptance. Run only on
+   the designated build/QA machine and use its existing target cache. #>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][Alias('Profile')][ValidateSet('NormalStationHd','CompactStationHd')][string]$CandidateProfile,
+    [Parameter(Mandatory)][ValidatePattern('^(?:[a-f0-9]{40}|[a-f0-9]{64})$')][string]$SourceCommit,
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [Parameter(Mandatory)][string]$TargetDirectory,
+    [ValidateRange(1,8)][int]$Jobs=2,
+    [switch]$AllowDependencyFetch,
+    [switch]$Archive
+)
+. (Join-Path $PSScriptRoot 'Package-Library.ps1')
+$PSNativeCommandUseErrorActionPreference=$false
+if(!$IsWindows){throw 'E271 builds a native Windows x64 local candidate only.'}
+$repo=[IO.Path]::GetFullPath((Get-Git $PSScriptRoot @('rev-parse','--show-toplevel')))
+$sourceRoot=[IO.Path]::TrimEndingDirectorySeparator($repo)+[IO.Path]::DirectorySeparatorChar
+$out=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($OutputDirectory))
+$target=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($TargetDirectory))
+foreach($path in @($out,$target)){
+    if([IO.Path]::GetPathRoot($path) -eq $path -or $path -eq $repo -or $path.StartsWith($sourceRoot,[StringComparison]::OrdinalIgnoreCase)){
+        throw "Candidate output/cache must be explicit, outside repository and non-root: $path"
+    }
+    Assert-NoReparse $path
+}
+if($out -eq $target -or $out.StartsWith($target+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or
+   $target.StartsWith($out+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){
+    throw 'Candidate output and existing build cache must not overlap.'
+}
+if(!(Test-Path -LiteralPath $target -PathType Container)){throw 'Use the explicitly existing local target cache; this script does not create another build cache.'}
+if((Test-Path -LiteralPath (Join-Path $out 'LATEST.json')) -or (Test-Path -LiteralPath (Join-Path $out '.e171-build.lock'))){
+    throw 'Choose a separate Forest candidate output root, not the historical E171 release directory.'
+}
+$commit=Get-Git $repo @('rev-parse','--verify',"$SourceCommit^{commit}")
+if($commit -cne $SourceCommit){throw 'Full immutable source commit required.'}
+Assert-Source $repo $commit
+$entry=[IO.File]::ReadAllText((Join-Path $repo 'examples/forest_planet_global_play.rs'))
+$book=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_fieldbook_session.rs'))
+$integration=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_session_station_activation.rs'))
+# Do not choose a legacy/example fallback if this exact selected source lacks
+# the actual original native station path. These are source presence guards,
+# not proof that the compiled or native game passes.
+foreach($term in @('FOREST_FIELDBOOK_NORMAL_WORLD','FOREST_FIELDBOOK_NORMAL_STATION','native_station_activation')){if(!$entry.Contains($term)){throw "Selected Forest station entry unavailable: $term"}}
+foreach($term in @('FOREST_FIELDBOOK_NORMAL_STATION','FOREST_BOOK_NORMAL_STATION_SOLO_SLOT','StationStartWait')){if(!$book.Contains($term)){throw "Selected Forest station session unavailable: $term"}}
+if(!$integration.Contains('current_activation_read') -or !$integration.Contains('finish_station')){throw 'Actual quarantined station activation missing.'}
+$compact=$CandidateProfile -ceq 'CompactStationHd'
+if($compact -and (!$book.Contains('FOREST_FIELDBOOK_NORMAL_STATION_COMPACT') -or !$book.Contains('FOREST_BOOK_COMPACT_STATION_SOLO_SLOT') -or
+    !$integration.Contains('fresh_compact_station_solo_prepared'))){throw 'Explicit Compact Station candidate is not present at selected source.'}
+$extension=if($compact){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
+$lockHash=Get-Sha (Join-Path $repo 'Cargo.lock')
+$triple='x86_64-pc-windows-msvc'
+$offlineArgs=if($AllowDependencyFetch){@()}else{@('--offline')}
+$clangVars=@('RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','RUSTC','RUSTC_WRAPPER','RUSTC_WORKSPACE_WRAPPER','CARGO_BUILD_TARGET','CARGO_BUILD_RUSTFLAGS',
+    'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER','CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS','CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER')
+$overrides=@($clangVars|Where-Object {[Environment]::GetEnvironmentVariable($_,'Process')})+
+    @(Get-ChildItem Env:|Where-Object {$_.Name -match '^CARGO_PROFILE_RELEASE_' -and $_.Value}|ForEach-Object {$_.Name})
+if($overrides.Count){throw "Nonstandard compiler/profile overrides refused: $($overrides -join ', ')"}
+[IO.Directory]::CreateDirectory($out)|Out-Null
+$nonce=[guid]::NewGuid().ToString('N')
+$id="ForestCandidate-$($commit.Substring(0,12))-$CandidateProfile-$($nonce.Substring(0,12))"
+$stage=Join-Path $out ".e271-candidate-$nonce"
+$archiveTmp=Join-Path $out ".e271-candidate-$nonce.zip"
+$final=Join-Path $out $id
+$archiveFinal=Join-Path $out "$id.zip"
+$lockPath=Join-Path $out '.e271-candidate-build.lock'
+$lock=$null
+$started=(Get-Date).ToUniversalTime()
+function Invoke-SourceJson([string[]]$ToolArguments){
+    $text=@(& python -X utf8 -B @ToolArguments)
+    if($LASTEXITCODE -ne 0){throw "Forest source verifier failed: $($text -join ' ')"}
+    ($text -join "`n")|ConvertFrom-Json -AsHashtable
+}
+function Copy-OriginalNoticeBlob([hashtable]$Row,[string]$NoticeRoot){
+    $oid=[string]$Row.git_blob;$source=[string]$Row.source_commit;$relative=[string]$Row.notice_relative_path
+    if($oid -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $source -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or
+       $relative -cne ($source+'/'+[string]$Row.source_path) -or $Row.bytes -lt 1 -or $Row.bytes -gt 8MB -or
+       $relative -match '^[\/]|\/$|//|[\\:\x00-\x1f<>|?*]|[. ](/|$)') {throw 'Invalid original notice proof row.'}
+    $dest=Get-SafePath $NoticeRoot $relative
+    Assert-NoReparse $dest
+    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))|Out-Null
+    Assert-NoReparse $dest
+    $psi=[Diagnostics.ProcessStartInfo]::new();$psi.FileName='git';$psi.UseShellExecute=$false;$psi.CreateNoWindow=$true;$psi.RedirectStandardOutput=$true
+    foreach($arg in @('-C',$repo,'cat-file','blob',$oid)){$psi.ArgumentList.Add($arg)}
+    $proc=[Diagnostics.Process]::Start($psi)
+    if($null -eq $proc){throw "Original Git notice subprocess could not start."}
+    try {
+        $writer=[IO.File]::Open($dest,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try {
+            $buffer=[byte[]]::new(65536);$total=0L
+            while(($n=$proc.StandardOutput.BaseStream.Read($buffer,0,$buffer.Length)) -gt 0){
+                $total+=$n;if($total -gt $Row.bytes){throw 'Original notice exceeds immutable source length.'}
+                $writer.Write($buffer,0,$n)
+            }
+            $writer.Flush($true)
+        }finally{$writer.Dispose()}
+        $proc.WaitForExit()
+        if($proc.ExitCode -ne 0 -or $total -ne $Row.bytes -or (Get-Sha $dest) -cne $Row.sha256){throw "Original notice payload mismatch: $relative"}
+    }finally{if(!$proc.HasExited){$proc.Kill();$proc.WaitForExit()};$proc.Dispose()}
+}
+Push-Location -LiteralPath $repo
+try {
+    if(Test-Path -LiteralPath $lockPath){Assert-NoReparse $lockPath}
+    $lock=[IO.File]::Open($lockPath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+    foreach($p in @($stage,$final,$archiveTmp,$archiveFinal)){if(Test-Path -LiteralPath $p){throw "No-clobber candidate destination exists: $p"}}
+    [IO.Directory]::CreateDirectory($stage)|Out-Null
+    $assets=Join-Path $stage 'runtime-assets'
+    & python -X utf8 -B (Join-Path $repo 'tools/forest_fleet_assets.py') --rev $commit --out $assets --fieldbook --weather --owner-trees
+    if($LASTEXITCODE -ne 0){throw 'Actual selected original Forest asset staging failed.'}
+    $assetManifest=Join-Path $assets 'forest/asset-manifest.json'
+    $assetReport=Invoke-SourceJson @((Join-Path $repo 'tools/forest_candidate_assets.py'),'--repo',$repo,'--source-commit',$commit,'--manifest',$assetManifest,'--owner-trees','--release-contract','normal-station-hd')
+    if($assetReport.status -cne 'assets_verified_only' -or $assetReport.release_approved -ne $false -or
+       $assetReport.verified.source_commit -cne $commit -or !$assetReport.explicit_release_asset_contract.exact_asset_inventory_verified -or
+       !$assetReport.explicit_release_asset_contract.ordinary_glb_uri_closure_verified -or
+       @($assetReport.explicit_release_asset_contract.immutable_original_station_fleet_pins).Count -ne 20){throw 'Exact explicit selected original asset/GLB closure failed.'}
+    Assert-Source $repo $commit
+    $cargoVersion=(& cargo -V);if($LASTEXITCODE -ne 0){throw 'Cargo version unavailable.'}
+    $rustVersion=(& rustc -Vv);if($LASTEXITCODE -ne 0){throw 'Rust version unavailable.'}
+    $metadataRaw=(& cargo metadata --format-version 1 --locked @offlineArgs --filter-platform $triple)
+    if($LASTEXITCODE -ne 0){throw 'Locked Cargo metadata failed.'}
+    $metadata=($metadataRaw -join "`n")|ConvertFrom-Json -AsHashtable
+    $project=@($metadata.packages|Where-Object {$_.name -ceq 'eisplanet' -and !$_.source})
+    if($project.Count -ne 1 -or $project[0].version -notmatch '^[A-Za-z0-9._+-]+$'){throw 'Invalid actual project metadata.'}
+    $version=[string]$project[0].version
+    $example=@($project[0].targets|Where-Object {$_.name -ceq 'forest_planet_global_play' -and $_.kind -ccontains 'example'})
+    if($example.Count -ne 1 -or [IO.Path]::GetFullPath($example[0].src_path) -ne (Join-Path $repo 'examples\forest_planet_global_play.rs')){throw 'Actual intended native Forest example target missing.'}
+    # The compiler artifact path is taken from THIS successful Cargo build,
+    # never from an old preexisting file guessed from its target directory.
+    $buildLines=@(& cargo build --locked @offlineArgs --release --example forest_planet_global_play --target $triple --target-dir $target --jobs $Jobs --message-format=json-render-diagnostics)
+    $buildExit=$LASTEXITCODE
+    if($buildExit -ne 0){throw "Native Forest candidate build failed (exit $buildExit); no package published."}
+    $artifacts=@(foreach($line in $buildLines){
+        $row=$line|ConvertFrom-Json -AsHashtable
+        if($row.reason -ceq 'compiler-artifact' -and $row.target.name -ceq 'forest_planet_global_play' -and
+           $row.target.kind -ccontains 'example' -and $row.executable){$row}
+    })
+    if($artifacts.Count -ne 1){throw 'Actual successful native Forest executable artifact missing/ambiguous.'}
+    $exe=[IO.Path]::GetFullPath([string]$artifacts[0].executable)
+    $expectedRoot=[IO.Path]::GetFullPath((Join-Path $target "$triple/release/examples"))+[IO.Path]::DirectorySeparatorChar
+    if(!$exe.StartsWith($expectedRoot,[StringComparison]::OrdinalIgnoreCase) -or [IO.Path]::GetExtension($exe) -ine '.exe'){throw 'Unexpected compiler-artifact executable path.'}
+    Assert-NoReparse $exe
+    Assert-Source $repo $commit
+    if((Get-Sha (Join-Path $repo 'Cargo.lock')) -cne $lockHash){throw 'Cargo.lock changed.'}
+    $exeHash=Get-Sha $exe
+    Copy-Safe $exe (Join-Path $stage 'eisplanet.exe')
+    if((Get-Sha (Join-Path $stage 'eisplanet.exe')) -cne $exeHash){throw 'Candidate binary copy differs.'}
+    $imports=@(Get-PeImports (Join-Path $stage 'eisplanet.exe'))
+    foreach($name in $imports){
+        if($name -match '^(api-ms-win-|ext-ms-win-)'){continue}
+        if(!(Test-Path -LiteralPath (Join-Path $env:WINDIR "System32/$name") -PathType Leaf)){throw "Non-system DLL import requires explicit packaging review: $name"}
+    }
+    $licenseCount=Write-Licenses $metadata $repo $stage
+    $noticeRoot=Join-Path $stage 'LICENSES/asset-sources'
+    [IO.Directory]::CreateDirectory($noticeRoot)|Out-Null
+    foreach($row in $assetReport.explicit_release_asset_contract.notices.original_asset_notice_rows){Copy-OriginalNoticeBlob $row $noticeRoot}
+    # Rederive and check exact original source notices independently, without
+    # rerunning the whole runtime asset hashing pipeline a second time.
+    $noticeProof=Invoke-SourceJson @((Join-Path $repo 'tools/forest_release_asset_contract.py'),'--repo',$repo,'--source-commit',$commit,'--runtime-root',$assets,'--notice-root',$noticeRoot,'--owner-trees')
+    if($noticeProof.schema -cne 'forest-candidate-asset-notices/1' -or $noticeProof.source_commit -cne $commit -or
+       !$noticeProof.notices.packaged_asset_notices_verified -or $noticeProof.release_approved -ne $false){throw 'Actual original asset notice directory verification failed.'}
+    $assetReport.explicit_release_asset_contract.notices=$noticeProof.notices
+    # Do not publish machine-specific absolute paths from local verification.
+    [void]$assetReport.Remove('root');[void]$assetReport.explicit_release_asset_contract.notices.Remove('packaged_notice_root')
+    Write-Utf8 (Join-Path $stage 'asset-contract-report.json') ($assetReport|ConvertTo-Json -Depth 30)
+    Write-Utf8 (Join-Path $stage 'LICENSES/FOREST-ASSET-SOURCES.txt') @"
+The actual selected Forest asset-source notices are located at LICENSES/asset-sources/<source-commit>/<repo-relative-path>.
+Their exact original Git blob, SHA-256, source commit and byte counts appear in asset-contract-report.json.
+LICENSES/INDEX.json retains the existing E171 locked Cargo dependency original/fallback notice closure.
+These are provenance and available original documents, not a commercial redistribution or legal approval.
+"@
+    foreach($file in @('Start-ForestCandidate.ps1','Start-ForestCandidate.cmd','Verify-ForestCandidate.ps1')){Copy-Safe (Join-Path $PSScriptRoot $file) (Join-Path $stage $file)}
+    $descriptor=[ordered]@{schema='eisplanet.forest-candidate-profile/v1';package_id=$id;source_commit=$commit;profile=$CandidateProfile;
+        checkpoint_extension=$extension;entrypoint='eisplanet.exe';asset_root='runtime-assets';solo_only=$true;release_approved=$false}
+    Write-Utf8 (Join-Path $stage 'candidate-profile.json') ($descriptor|ConvertTo-Json)
+    Write-Utf8 (Join-Path $stage 'START-HERE.txt') @"
+EISPLANET | ForestSurfaceV1 local candidate | Windows x64 | $version
+Selected profile: $CandidateProfile | $commit
+
+Use Start-ForestCandidate.cmd (local Windows PowerShell, no execution-policy changes).
+This deliberately selects the original Normal+HD+Station Solo route with locked original assets and a dedicated private $extension slot under your current user home.
+Do not launch eisplanet.exe directly: this internal candidate executable also contains developer routes. No developer-mode options are offered by the packaged launcher.
+No existing player data, legacy mode migration, LAN/Guest feature claim, upload, update or public release.
+Optional offline inventory/hash verification: pwsh -File Verify-ForestCandidate.ps1 -Directory .
+Real first start/Continue/checkpoint, vehicle/tool/industry progress, audio, GPU, input and two-machine acceptance remain separate; this package has NOT run any of those checks.
+"@
+    Assert-Source $repo $commit
+    $files=@(foreach($f in (Get-ChildItem -LiteralPath $stage -File -Recurse -Force|Sort-Object FullName -CaseSensitive)){
+        Assert-NoReparse $f.FullName
+        [ordered]@{path=[IO.Path]::GetRelativePath($stage,$f.FullName).Replace('\','/');bytes=$f.Length;sha256=(Get-Sha $f.FullName)}
+    })
+    $manifest=[ordered]@{schema='eisplanet.forest-candidate/v1';project='Eisplanet';version=$version;commit=$commit;package_id=$id;
+        candidate_profile=$CandidateProfile;world_family='ForestSurfaceV1';target=$triple;profile='release';cargo_target_kind='example';
+        cargo_target='forest_planet_global_play';source_lock_sha256=$lockHash;source_clean_verified=$true;locked=$true;offline=!$AllowDependencyFetch;
+        default_features=$true;job_count=$Jobs;built_utc=$started.ToString('o');cargo=($cargoVersion -join "`n");rustc=($rustVersion -join "`n");
+        executable_sha256=$exeHash;native_imports=$imports;dependency_notices=$licenseCount;asset_manifest_sha256=(Get-Sha $assetManifest);
+        native_gameplay_proof=$false;visual_audio_performance_proof=$false;release_approved=$false;files=$files}
+    Write-Utf8 (Join-Path $stage 'manifest.json') ($manifest|ConvertTo-Json -Depth 10)
+    & (Join-Path $stage 'Verify-ForestCandidate.ps1') -Directory $stage
+    Assert-Source $repo $commit
+    if($Archive){
+        [IO.Compression.ZipFile]::CreateFromDirectory($stage,$archiveTmp,[IO.Compression.CompressionLevel]::Optimal,$false)
+        Assert-Archive $archiveTmp (Join-Path $stage 'manifest.json')
+    }
+    # Unique immutable local publication only. No overwrite, latest pointer,
+    # installation, old package removal, runtime launch or upload.
+    [IO.Directory]::Move($stage,$final)
+    if($Archive){[IO.File]::Move($archiveTmp,$archiveFinal);Write-Host "Verified candidate ZIP: $archiveFinal SHA256=$(Get-Sha $archiveFinal)"}
+    Write-Host "Verified local Forest candidate (NOT gameplay/release approved): $final"
+}finally{
+    try {
+    if(Test-Path -LiteralPath $stage){
+        $resolved=[IO.Path]::GetFullPath($stage);$expected=[IO.Path]::GetFullPath((Join-Path $out ".e271-candidate-$nonce"))
+        if($resolved -eq $expected -and [IO.Path]::GetDirectoryName($resolved) -eq $out){
+            Assert-NoReparse $resolved
+            foreach($item in (Get-ChildItem -LiteralPath $resolved -Force -Recurse)){if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unsafe redirected temporary candidate retained; not recursively removed.'}}
+            [IO.Directory]::Delete($resolved,$true)
+        }
+    }
+    if(Test-Path -LiteralPath $archiveTmp -PathType Leaf){Assert-NoReparse $archiveTmp;[IO.File]::Delete($archiveTmp)}
+    }finally{if($lock){$lock.Dispose()};Pop-Location}
+}
