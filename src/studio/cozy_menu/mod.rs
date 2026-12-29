@@ -145,6 +145,8 @@ pub enum ForestBookIntent {
 pub enum ForestIndustryCommand {
     QuoteStorage,
     QuoteSolar{storage_id:u32},
+    QuoteGasTap{field_id:u32},
+    QuotePipeline{from_id:u32},
     QuoteRobot{large:bool},
     AssignRobot{robot_id:u32},
     PauseRobot{robot_id:u32,paused:bool},
@@ -784,7 +786,7 @@ fn rebuild(
     }
     let actual_access=access.as_ref().map(|a|**a);
     let actual_settings=settings.as_ref().map(|v|**v);
-    let actual_journal=journal.as_deref().map(|j|j.rows.iter().take(7).map(|(label,_)|label.clone()).collect::<Vec<_>>());
+    let actual_journal=journal.as_deref().map(|j|j.rows.iter().take(8).map(|(label,_)|label.clone()).collect::<Vec<_>>());
     let actual_industry=industry.as_deref().map(|j|(j.world,j.options.get(s.industry_index.min(j.options.len().saturating_sub(1)))
         .map(|o|(o.command,o.title.clone(),o.enabled)),j.options.len()>1));
     let changed=s.drawn_access!=actual_access
@@ -1215,8 +1217,8 @@ fn rebuild(
         Page::Journal => {
             if access.is_some() {
                 if let Some(data)=journal.as_ref().filter(|j|!j.rows.is_empty()) {
-                    for (i,(label,value)) in data.rows.iter().take(7).enumerate() {
-                        let y=231.+i as f32*42.;
+                    for (i,(label,value)) in data.rows.iter().take(8).enumerate() {
+                        let y=231.+i as f32*36.;
                         text(&mut c,p,&a,label,83.,y,172.,16.,true,RUST);
                         let e=text(&mut c,p,&a,value,257.,y,254.,19.,false,INK);
                         c.entity(e).insert(JournalValue(i));

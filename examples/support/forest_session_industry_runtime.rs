@@ -6,7 +6,7 @@ use bevy::ecs::system::SystemState;
 use cozy_menu::{ForestBookIndustry,ForestIndustryCommand as Command,ForestIndustryOption};
 use global_extended_owner::{ExtendedSessionOwner,NativeResearchAccess};
 use global_research::{ResearchNode,ResearchTrack};
-use global_supply::{BuildKind,BuildingId};
+use global_supply::{BuildKind,BuildingId,GasFieldId};
 use native_industry::{NativeSessionIndustry,OfferId,BookAction,Availability,ActionOutcome,OfferTarget};
 use native_industry_scene::{IndustryModels,IndustryPresentation,IndustryScene,BuildCandidate};
 use native_robots::{RobotModels,RobotPresentation,RobotScene};
@@ -99,9 +99,15 @@ fn placement_ground(world:&World,play:&NativeSessionPlay,scene:&SceneContactQuer
     view.terrain.ground_position(hit.direction).ok_or("Kein echter Bodenanker am Bauziel.".into())
 }
 fn placement(world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,kind:BuildKind,scene:&SceneContactQuery)->Result<BuildCandidate,String>{
-    let ground=placement_ground(world,play,scene)?;
-    let link=match kind{BuildKind::Speicher=>None,BuildKind::Solarzelle{speicher}=>Some(owner.industry().and_then(|s|s.supply().buildings().get(&speicher))
-        .filter(|s|s.kind==BuildKind::Speicher).ok_or("Bestaetigter Speicher fehlt.")?.ground),_=>return Err("Nicht angebundenes Baumodell.".into())};
+    let supply=owner.industry().ok_or("Keine echte Versorgung.")?.supply();
+    // A selected revealed field uses its exact canonical ground, never a
+    // cursor approximation. The owner still verifies actor reach and price.
+    let ground=match kind{BuildKind::Gasanschluss{field}=>*supply.revealed_fields().get(&field).ok_or("Bestaetigtes Gasvorkommen fehlt.")?,_=>placement_ground(world,play,scene)?};
+    let link=match kind{
+        BuildKind::Speicher|BuildKind::Gasanschluss{..}=>None,
+        BuildKind::Solarzelle{speicher}=>Some(supply.buildings().get(&speicher).filter(|s|s.kind==BuildKind::Speicher).ok_or("Bestaetigter Speicher fehlt.")?.ground),
+        BuildKind::Pipeline{from}=>Some(supply.buildings().get(&from).filter(|s|matches!(s.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..})).ok_or("Bestaetigter Gasanschluss fehlt.")?.ground),
+    };
     Ok(BuildCandidate{ground,kind,link})
 }
 fn current_robots<'a>(world:&'a World,play:&NativeSessionPlay,home:DVec3)->Option<RobotScene<'a>>{
@@ -123,8 +129,9 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
     if world.resource::<cozy_menu::FieldState>().is_hidden()||world.resource::<cozy_menu::FieldState>().page!=cozy_menu::Page::Industry
         ||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()){return Err("Lokaler Feldbuch-Zugang nicht bestaetigt.".into());}
     match command{
-        Command::QuoteStorage|Command::QuoteSolar{..}=>{
-            let kind=match command{Command::QuoteStorage=>BuildKind::Speicher,Command::QuoteSolar{storage_id}=>BuildKind::Solarzelle{speicher:BuildingId(storage_id)},_=>unreachable!()};
+        Command::QuoteStorage|Command::QuoteSolar{..}|Command::QuoteGasTap{..}|Command::QuotePipeline{..}=>{
+            let kind=match command{Command::QuoteStorage=>BuildKind::Speicher,Command::QuoteSolar{storage_id}=>BuildKind::Solarzelle{speicher:BuildingId(storage_id)},
+                Command::QuoteGasTap{field_id}=>BuildKind::Gasanschluss{field:GasFieldId(field_id)},Command::QuotePipeline{from_id}=>BuildKind::Pipeline{from:BuildingId(from_id)},_=>unreachable!()};
             if let Some((id,_))=input.offer.take(){adapter.cancel_offer(id);}
             let candidate={let scene=contacts.get(world).map_err(|_|"Keine native Bauzielabfrage.")?;placement(world,play,owner,kind,&scene)?};
             let mut scene=IndustryScene::current(world,play,input.home,Some(candidate)).ok_or("Keine echte aktuelle Bauplatzpruefung.")?;
@@ -158,18 +165,23 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
                 Command::PauseRobot{robot_id,paused}=>(BookAction::PauseRobot{robot:RobotId(robot_id),paused},None),
                 Command::CancelRobot{robot_id}=>(BookAction::CancelRobot(RobotId(robot_id)),None),_=>unreachable!()};
             let robot_action=matches!(candidate,Some(Candidate::Robot{..}))||matches!(&action,BookAction::AssignRobot{..}|BookAction::PauseRobot{..}|BookAction::CancelRobot(_));
+            let rank_action=matches!(&action,BookAction::PurchaseRank(_));
             adapter.queue(&play.bridge,owner,action)?;
             let access=ResearchAccess::current(world,play,input.home);
-            let result=world.resource_scope(|world,mut fleet:Mut<fleet::Fleet>| {
-                // The raw Fleet resource is scoped out only after the actual
-                // seat/garage gate above; no vehicle-owned action can leak.
+            // Research alone can require mutating the actual selected Fleet
+            // (Engineering). Keep Fleet installed for build and robot
+            // confirmation: its real parked hull is an occupied envelope.
+            let result=if rank_action{
+                world.resource_scope(|_,mut fleet:Mut<fleet::Fleet>|
+                    adapter.dispatch_pending_with_fleet(&mut play.bridge,owner,None,Some(&access),Some(&mut *fleet)))
+            }else{
                 let build=match candidate{Some(Candidate::Building(c))=>Some(c),_=>None};
                 let bots=if robot_action{current_robots(world,play,input.home).filter(|r|{
                     match candidate{Some(Candidate::Robot{kind,ground})=>r.purchase_access(&play.bridge,kind,ground),_=>true}
                 })}else{None};
                 let mut scene=IndustryScene::current(world,play,input.home,build).map(|s|s.with_robots(bots));
-                adapter.dispatch_pending_with_fleet(&mut play.bridge,owner,scene.as_mut().map(|s|s as &mut dyn global_extended_owner::NativeIndustryScene),Some(&access),Some(&mut *fleet))
-            }).ok_or("Kein bestaetigter Industrieauftrag.")?;
+                adapter.dispatch_pending_with_fleet(&mut play.bridge,owner,scene.as_mut().map(|s|s as &mut dyn global_extended_owner::NativeIndustryScene),Some(&access),None)
+            }.ok_or("Kein bestaetigter Industrieauftrag.")?;
             match result.outcome?{
                 ActionOutcome::Built(id)=>Ok((format!("Anlage {} verbindlich gebaut.",id.0),true)),
                 ActionOutcome::Rank(r)=>{if r.status==global_research::PurchaseStatus::Purchased{Ok((format!("Forschung Rang {} bestaetigt.",r.rank),true))}else{Err(format!("Forschung nicht gekauft: {:?}",r.status))}},
@@ -243,13 +255,13 @@ pub(super) fn sync_presentations(world:&mut World)->Result<(),String>{
         world.resource_scope(|world,owner:Mut<ExtendedSessionOwner>|{
             let Some(industry)=owner.industry() else{return Ok(());};let supply=industry.supply();
             world.resource_scope(|w,mut presentation:Mut<IndustryPresentation>|presentation.sync(w,home,frame,supply.buildings()))?;
-            world.resource_scope(|w,mut gas:Mut<native_gas::NativeGasSites>|gas.sync(w,frame,observer,supply.revealed_fields()))?;
+            world.resource_scope(|w,mut gas:Mut<native_gas::NativeGasSites>|gas.sync(w,frame,observer,supply.revealed_fields(),supply.buildings()))?;
             world.resource_scope(|w,mut robot:Mut<RobotPresentation>|robot.sync(w,frame,frost,industry.robots().robots()))
         })
     })
 }
 fn availability(a:&Availability)->String{match a{Availability::Ready=>"Verfuegbar".into(),Availability::Disabled(reason)=>reason.label_de()}}
-fn build_title(kind:BuildKind)->String{match kind{BuildKind::Speicher=>"Speicher".into(),BuildKind::Solarzelle{speicher}=>format!("Solarzelle an Speicher {}",speicher.0),BuildKind::Gasanschluss{..}=>"Gasanschluss".into(),BuildKind::Pipeline{..}=>"Leitung".into()}}
+fn build_title(kind:BuildKind)->String{match kind{BuildKind::Speicher=>"Speicher".into(),BuildKind::Solarzelle{speicher}=>format!("Solarzelle an Speicher {}",speicher.0),BuildKind::Gasanschluss{field}=>format!("Gasanschluss {}",field.0),BuildKind::Pipeline{from}=>format!("Leitung ab {}",from.0)}}
 fn read_ui(world:&World)->Option<ForestBookIndustry>{
     let state=world.get_resource::<cozy_menu::FieldState>()?;
     if state.is_hidden()||state.page!=cozy_menu::Page::Industry{return None;}
@@ -270,10 +282,15 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
                 Some(Ok(None))=>"Scanner: kein Signal".into(),_=>"Scanner nicht bestaetigt".into()}
         })
     }else{None};
-    summary.push('\n');summary.push_str(scanner.as_deref().unwrap_or("Gasnetz noch nicht angebunden"));
+    summary.push('\n');summary.push_str(scanner.as_deref().unwrap_or("Gasnetz: kein Verbraucher angeschlossen"));
     let mut options=Vec::new();
-    for &kind in &data.supply.build_targets{let command=match kind{BuildKind::Speicher=>Command::QuoteStorage,BuildKind::Solarzelle{speicher}=>Command::QuoteSolar{storage_id:speicher.0},_=>continue};
-        options.push(ForestIndustryOption{title:build_title(kind),detail:"Auf einen freien Bodenplatz zielen; echtes Angebot pruefen.".into(),availability:availability(&data.supply.access),enabled:data.supply.access.enabled()&&input.pending.is_none(),command});
+    for &kind in &data.supply.build_targets{let (command,detail)=match kind{
+        BuildKind::Speicher=>(Command::QuoteStorage,"Auf freien Bodenplatz zielen; echtes Angebot pruefen."),
+        BuildKind::Solarzelle{speicher}=>(Command::QuoteSolar{storage_id:speicher.0},"Auf freien Bodenplatz zielen; Solarkabel wird geprueft."),
+        BuildKind::Gasanschluss{field}=>(Command::QuoteGasTap{field_id:field.0},"Freigelegtes Gasfeld auswaehlen; echte Bodenpruefung."),
+        BuildKind::Pipeline{from}=>(Command::QuotePipeline{from_id:from.0},"Auf freien Bodenplatz zielen; physische Rohrstrecke pruefen."),
+    };
+        options.push(ForestIndustryOption{title:build_title(kind),detail:detail.into(),availability:availability(&data.supply.access),enabled:data.supply.access.enabled()&&input.pending.is_none(),command});
     }
     let robots_available=play.is_some_and(|p|p.bridge.role()==SessionRole::Solo&&RobotModels::ready(world))&&data.robotics.access.enabled();
     for (large,title) in [(false,"Kleiner Roboter"),(true,"Grosser Roboter")]{

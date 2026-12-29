@@ -1,7 +1,9 @@
 # E268 – Nativer Versorgungshof (Quellintegration, keine Abnahme)
 
 Diese erste tatsächliche Waldplanet-Anbindung verwendet die bereits vorhandenen
-originalen GLBs `models/supply/speicher.glb`, `solarzelle.glb`, `gasfeld.glb`, die beiden Original-Roboter
+originalen GLBs `models/supply/speicher.glb`, `solarzelle.glb`, `gasfeld.glb`,
+`gasanschluss.glb`, `pipeline.glb`, `pipe.glb`, `coupling.glb`,
+`pipe_support.glb`, die beiden Original-Roboter
 `models/bots/kleiner_roboter.glb` und `grosser_roboter.glb`,
 ihre Original-Trim-Maps und den vorhandenen `ExtendedSessionOwner`. Kein
 zweites Wallet, kein zweiter Frost, keine neue Zeitquelle, keine Ersatzmodelle.
@@ -63,13 +65,56 @@ zweites Wallet, kein zweiter Frost, keine neue Zeitquelle, keine Ersatzmodelle.
   Routen erhalten echte Kandidatenprüfungen, ohne einen blockierten Job
   stillschweigend zu löschen. Gast-Roboter bleiben bis echter Replikation aus.
 
+## Tatsächlicher Gasanschluss und Rohrbau (Quellstand)
+
+- Das Feldbuch bietet nur das echte, bestätigte `GasFieldId` an. Der
+  Anschluss entsteht exakt am vom Owner freigelegten Körperanker, nicht
+  am ungefähren Cursor. Angebot und Bestätigung prüfen denselben aktuellen
+  Original-Fußabdruck, vollständige Frostfreilegung und echte Boden-/Mesh-
+  Freigabe. Die Original-Gasformation wird nur nach bezahltem Anschluss
+  dieses einen Vorkommens durch dessen originale Anschlussanlage ersetzt;
+  der bestätigte Ressourcen-Datensatz bleibt unverändert erhalten.
+- Anschluss und Pipeline-Endknoten verwenden jeweils `Ground`, die
+  eindeutig geprüfte tatsächliche `Nozzle`-Geometrie und die darunter
+  liegende originale radiale Anschlusskammer (`Lower rotary manifold` /
+  `Rotary lower junction`). Die hohe Servicebuchse bleibt erhalten;
+  Leitungen führen in die echte untere Kammer, nicht frei in die Luft.
+- Ein ausgewählter bezahlter Gasanschluss beziehungsweise Pipeline-Knoten
+  und ein tatsächlich anvisierter Bodenplatz bilden die Strecke. Der
+  kanonische Owner behält reale Länge/Preis/Quell-ID/Bezahlung; das
+  Quellmodell begrenzt die erste lokale Strecke auf 16 m und prüft
+  Gelände, Straßen, Siedlungen, unveränderte Gasreservierungen, Frost,
+  Pflanzen, vorhandene bezahlte Modelle und andere ganze Trassen.
+- Die tatsächlich geladenen Originalrohre (Einheitslänge +Y), Muffen und
+  V-Auflager werden entlang derselben Strecke platziert. Nur eine Muffe
+  je Innenstoß; Rohrkappen enden innerhalb der echten Verbindungskammern,
+  Auflager stehen an realen trockenen Geländepunkten. Keine überlagerten
+  doppelt sichtbaren Endflächen und keine willkürliche Ersatzlinie.
+  Alle zusammengehörenden GLB-Wurzeln bleiben bis zu vollständiger
+  Instanzbereitschaft verborgen, ihre bezahlte Kollisionshülle existiert
+  bereits. Capture/Restore prüft dieselben Modell- und Routenformen aus
+  den tatsächlichen Kandidaten, nicht aus alten sichtbaren ECS-Daten.
+- Aktuelle Bau-/Routenangebote berücksichtigen die echten 3D-Hüllen aller
+  bereits bezahlten Roboter und des gewählten eigenen geparkten Fahrzeuges
+  aus dem kanonischen Frostzustand. Beim Bestätigen eines Bauauftrags bleibt
+  die Fleet-Resource vorhanden; nur tatsächliche Forschungsaktionen dürfen
+  sie für einen autorisierten Engineering-Effekt mutierbar ausleihen.
+- Neue physische Rohrtrassen blockieren den tatsächlichen Fuß-/Fahrzeug-
+  Raum auch während eines Importvorgangs. Die Rotor-/Flughöhe bleibt Teil
+  der tatsächlichen 3D-Kollisionsprüfung. Kein flächiger zusätzlicher
+  Blocker für das ganze Feld; kleine Solarkabel bleiben begehbar.
+- Bestehender Versorgungseigentümer besitzt das Gasnetz unverändert.
+  **Noch kein Fahrzeug- oder Roboterverbraucher angeschlossen**: Keine
+  simulierte Entnahme, kein frei erfundener Literverbrauch, keine zweite
+  Wirtschaft und kein behauptetes fertiges Versorgungsnetz.
+
 ## Bewusst offen
 
 - Kein behaupteter Lauf, Compilerfolg, native Grafik-/Ton-/CPU-/GPU-Beleg
   oder zweiter Rechner. Abnahmen werden separat vom Kernteam gebündelt.
-- Noch keine echte native Gasanschluss-/Pipeline-Registrierung oder
-  tatsächliche Versorgung von Fahrzeugverbrauchern. Gemeldete Gasvorkommen
-  sind bestätigte Ressourcen, kein behauptetes Gasnetz. Roboter funktionieren
+- Noch keine tatsächliche Versorgung von Fahrzeugverbrauchern; Gasanschluss
+  und Pipeline sind als echte bezahlte Quelltopologie integriert, nicht als
+  behaupteter Verbrauchsnachweis. Roboter funktionieren
   als tatsächlich lokal autorisierte Solo-Helfer; echte Netzwerk-Replikation,
   gemeinsame Fahrzeugarbeit (aktuell Robotersperre im Sitz), feinere
   Kollisions-/Zufahrtspfade, hörbare und gut lesbare Heiz-VFX sowie kombinierte

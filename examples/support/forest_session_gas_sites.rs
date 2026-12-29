@@ -5,7 +5,7 @@ use super::*;
 use bevy::{gltf::GltfAssetLabel,math::Affine3A,mesh::VertexAttributeValues,camera::primitives::Aabb,
     world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
 use global_gas_sites::{GasCatalogue,GasSite,GAS_HALF_M,GAS_SITE_RADIUS_M};
-use global_supply::GasFieldId;
+use global_supply::{GasFieldId,BuildKind,BuildingId,Building};
 use thaw::FrostTileKey;
 use std::collections::BTreeMap;
 
@@ -59,7 +59,7 @@ fn fully_clear(frost:&FrostSurface,site:&GasSite)->bool{
 }
 #[derive(Component)]
 struct GasFieldRoot(GasFieldId);
-fn root_id(world:&World,mut e:Entity)->Option<GasFieldId>{for _ in 0..32{
+pub(super) fn root_id(world:&World,mut e:Entity)->Option<GasFieldId>{for _ in 0..32{
     if let Some(root)=world.get::<GasFieldRoot>(e){return Some(root.0);}e=world.get::<ChildOf>(e)?.parent();
 }None}
 fn live_clear(world:&World,site:&GasSite)->bool{
@@ -115,8 +115,15 @@ impl NativeGasSites{
     /// Reserve also undiscovered actual seeded sources. A user can never
     /// silently cover one with a storage unit or solar cable.
     pub(super) fn clear_of_reserved(world:&World,ground:DVec3,margin:f64)->bool{
+        Self::clear_of_reserved_except(world,ground,margin,None)
+    }
+    pub(super) fn clear_of_reserved_except(world:&World,ground:DVec3,margin:f64,except:Option<GasFieldId>)->bool{
         world.get_resource::<Self>().is_some_and(|s|s.current(world)&&ground.is_finite()&&margin.is_finite()&&margin>=0.
-            &&ground.try_normalize().is_some_and(|dir|s.catalogue.sites().all(|site|arc(dir,site.direction)>GAS_SITE_RADIUS_M+margin)))
+            &&ground.try_normalize().is_some_and(|dir|s.catalogue.sites().all(|site|Some(site.id)==except||arc(dir,site.direction)>GAS_SITE_RADIUS_M+margin)))
+    }
+    pub(super) fn field_at(world:&World,ground:DVec3)->Option<GasFieldId>{
+        let gas=world.get_resource::<Self>()?;if !gas.current(world){return None;}
+        gas.catalogue.sites().find(|site|site.ground==ground).map(|site|site.id)
     }
     pub(super) fn confirms_catalogue(&self,world:&World,forest:&save::ForestWorldIdentity)->bool{
         self.current(world)&&world.get_resource::<WorldView>().is_some_and(|v|
@@ -170,10 +177,15 @@ impl NativeGasSites{
     /// Canonical revealed IDs only, bound nearby render roots. Undiscovered
     /// sources have no entities, lights, sound or marker. Far saved sources
     /// remain canonical economy rows, not forced live model instances.
-    pub(super) fn sync(&mut self,world:&mut World,pilot:LocalFrame,observer:DVec3,revealed:&BTreeMap<GasFieldId,DVec3>)->Result<(),String>{
+    pub(super) fn sync(&mut self,world:&mut World,pilot:LocalFrame,observer:DVec3,revealed:&BTreeMap<GasFieldId,DVec3>,buildings:&BTreeMap<BuildingId,Building>)->Result<(),String>{
         if !self.current(world){return Err("original gas field art/catalogue unavailable".into());}
         if revealed.iter().any(|(&id,&p)|!self.catalogue.confirms(id,p)){return Err("foreign revealed gas source".into());}
-        let wanted:std::collections::BTreeSet<_>=revealed.keys().copied().filter(|id|self.catalogue.site(*id).is_some_and(|s|arc(observer,s.direction)<=CERTIFIED_RADIUS+8.)).collect();
+        // The connected source's original surface formation is replaced by
+        // its exact paid tap art, never rendered through the new footing or
+        // pipe. The revealed canonical field itself is retained by the owner.
+        let connected:std::collections::BTreeSet<_>=buildings.values().filter_map(|b|match b.kind{BuildKind::Gasanschluss{field}=>Some(field),_=>None}).collect();
+        if connected.iter().any(|id|!revealed.contains_key(id)){return Err("paid tap lacks revealed source".into());}
+        let wanted:std::collections::BTreeSet<_>=revealed.keys().copied().filter(|id|!connected.contains(id)&&self.catalogue.site(*id).is_some_and(|s|arc(observer,s.direction)<=CERTIFIED_RADIUS+8.)).collect();
         self.rows.retain(|id,r|if wanted.contains(id){true}else{if let Ok(e)=world.get_entity_mut(r.root){e.despawn();}false});
         for id in wanted{
             if !self.rows.contains_key(&id){let site=self.catalogue.site(id).unwrap();
