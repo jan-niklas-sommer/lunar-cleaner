@@ -1956,66 +1956,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E268-GAS-GENERATOR-ACTUAL-SELECT",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_station_activation.rs",
-        "examples/support/forest_session_station.rs",
-        "docs/abnahme/E268-gas-generator-profile.md"
-      ],
-      "note": "Exact selected actual generator native existing combined tracks Solo, real original source and current sole station dual witness forwarding, explicit separate private slot; preserve V17 paid wings, no migration/default",
-      "updated": "2026-12-29T19:55:06+00:00"
-    },
-    {
-      "task": "E249-ACTUAL-HD-COMBINED-ACTIVATION",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_peer_support.rs",
-        "src/forest_planet/preview_world_support.rs",
-        "docs/abnahme/E249-hd-combined-topology.md"
-      ],
-      "note": "Exact necessary V17 actual same current source station/static paid physical support and authenticated challenge ACK/Grant core, original bound physical support mirror, no old V16 relaxation or unproved grant",
-      "updated": "2026-12-29T19:56:19+00:00"
-    },
-    {
-      "task": "E249-ACTUAL-V17-FLEET-ORIGINALS",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_fleet.rs",
-        "examples/support/forest_session_remote_fleet.rs",
-        "src/forest_planet/fleet/mod.rs",
-        "src/forest_planet/fleet/service.rs",
-        "src/forest_planet/fleet/art_lod_fade.rs",
-        "examples/support/forest_session_fleet_weather.rs",
-        "docs/abnahme/E267-V17-original-fleet.md"
-      ],
-      "note": "Exact necessary actual V17 Host Fleet/typed Guest observed original source, reused actual body/collider/seat/frame and no Guest mutable owner or fake legacy model; core release separate",
-      "updated": "2026-12-29T19:56:36+00:00"
-    },
-    {
-      "task": "E271-ACTUAL-GAS-GENERATOR-CANDIDATE",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "tools/studio/build/Start-ForestCandidate.ps1",
-        "tools/studio/build/Build-ForestCandidate.ps1",
-        "tools/studio/build/Verify-ForestCandidate.ps1",
-        "docs/abnahme/E268-gas-generator-package.md"
-      ],
-      "note": "Exact explicit actual generator selected Solo package flag/private slot, source guards and already selected original asset closure; old packages unchanged, no actual build or default",
-      "updated": "2026-12-29T19:57:46+00:00"
-    },
-    {
       "task": "E249-ACTUAL-HD-COMBINED-NATIVE-WITNESS",
       "slot": 2,
       "state": "working",
@@ -2029,15 +1969,75 @@
       "updated": "2026-12-29T20:02:32+00:00"
     },
     {
-      "task": "E249-ACTUAL-HD-COMBINED-INDUSTRY-LIVE",
+      "task": "E249-V17-CENTRAL",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_product.rs",
+        "examples/support/forest_session_hd_combined_start.rs",
+        "examples/support/forest_session_homebase.rs",
+        "docs/abnahme/E249-V17-native-entry.md"
+      ],
+      "note": "Actual V17 central role activation and one owner, source only; no default or migration",
+      "updated": "2026-12-29T20:05:51+00:00"
+    },
+    {
+      "task": "E249-V17-MOTION",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_gameplay_runtime.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "docs/abnahme/E249-hd-combined-motion.md"
+      ],
+      "note": "Actual selected V17 one movement cadence, seated and paid jetpack, authenticated real peer body",
+      "updated": "2026-12-29T20:05:52+00:00"
+    },
+    {
+      "task": "E249-V17-GUEST-FLEET-LIFECYCLE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_fleet.rs",
+        "src/forest_planet/fleet/mod.rs",
+        "src/forest_planet/fleet/art.rs",
+        "src/forest_planet/fleet/joints.rs",
+        "src/forest_planet/fleet/audio.rs",
+        "src/forest_planet/fleet/effects.rs",
+        "src/forest_planet/fleet/drive.rs",
+        "src/forest_planet/fleet/hud.rs",
+        "src/forest_planet/fleet/houses.rs",
+        "src/forest_planet/fleet/ready.rs",
+        "docs/abnahme/E267-V17-original-fleet.md"
+      ],
+      "note": "Actual Guest/Home removal of mutable Fleet, immutable catalog and same actual remote presentation",
+      "updated": "2026-12-29T20:05:52+00:00"
+    },
+    {
+      "task": "E249-V17-DYNAMIC-WIRE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_hd_combined_dynamic_wire.rs",
+        "docs/abnahme/E249-hd-combined-dynamic.md"
+      ],
+      "note": "Bounded authentic actual dynamic robot/Jetpack frame contract; no false grant",
+      "updated": "2026-12-29T20:05:53+00:00"
+    },
+    {
+      "task": "E249-V17-JETPACK-SOURCE",
       "slot": 6,
       "state": "working",
       "scopes": [
-        "examples/support/forest_session_hd_combined_industry.rs",
-        "docs/abnahme/E249-hd-combined-industry.md"
+        "examples/support/forest_session_jetpack.rs",
+        "docs/abnahme/E267-jetpack-native.md"
       ],
-      "note": "Exact ongoing actual current Host static original industry physical read outside pending challenge; same existing owner and actual paid rows, no separate authority or dynamic grant",
-      "updated": "2026-12-29T20:02:33+00:00"
+      "note": "Actual selected V17 existing original Jetpack source+paid Host visual; no synthetic guest authority",
+      "updated": "2026-12-29T20:05:53+00:00"
     }
   ],
   "acks": [
@@ -2102,5 +2102,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T20:03:10+00:00"
+  "reported_at": "2026-12-29T20:05:54+00:00"
 }
