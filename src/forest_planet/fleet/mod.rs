@@ -572,6 +572,12 @@ impl Fleet {
             }
         }
         if pilot.captured && (keys.pressed(KeyR) || button(B::Select)) {
+            if self.unified&&self.index.is_some()&&!self.driven&&!play.foot_grounded(){
+                // Recall of an owned parked vehicle also enters its driver
+                // seat in this existing route. No bypass of real foot support.
+                self.recall=0.;self.msg=FieldService::Airborne.label().into();
+                return true;
+            }
             self.work.stop();
             self.speed = 0.;
             self.recall += dt;
