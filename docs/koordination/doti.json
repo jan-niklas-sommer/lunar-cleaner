@@ -1409,16 +1409,6 @@
       "updated": "2026-12-29T12:45:52+00:00"
     },
     {
-      "task": "E249-EXTENDED-AUTHORITY-ROUTE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E249-extended-authority.md"
-      ],
-      "note": "Inherited sole global_session_bridge/controls/coop/preview_coop + preview_economy owner, validated actual extended constructors/typed external receipt+wallet callbacks, no arbitrary hash or old save migration; dev2 native ExtendedOwner, dev4 sole entry. No builds.",
-      "updated": "2026-12-29T12:46:41+00:00"
-    },
-    {
       "task": "E267-NATIVE-FLEET-OWNER",
       "slot": 4,
       "state": "working",
@@ -1430,6 +1420,16 @@
       ],
       "note": "Actual native FleetAuthority against existing single extended bridge and current typed Garage ledger, actual scene/work receipts; dev1 core API, dev2 ExtendedOwner, dev4 central entry. No second world or old save migration; no tests.",
       "updated": "2026-12-29T12:47:57+00:00"
+    },
+    {
+      "task": "E269-RECEIPT-ATTRIBUTION",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E269-confirmed-attribution.md"
+      ],
+      "note": "Inherited sole global_heat/object_heat/story_adapter and session/coop/preview_coop ownership: exact direct receipt metadata and source order, no new payment. Explicit late capability profile and actual presentation events follow coordinated. No tests.",
+      "updated": "2026-12-29T12:54:31+00:00"
     }
   ],
   "acks": [
@@ -1467,5 +1467,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:53:20+00:00"
+  "reported_at": "2026-12-29T12:54:31+00:00"
 }
