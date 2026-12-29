@@ -1191,6 +1191,14 @@
       "text": "E247 now codefertig 73223147, actual isolated current HD Sandbox source bf9a617c; defer native route/ShopAction/11cm+area/LOD/collision/full E250. Other newest source 795a541e combined schema only, 86fdd086 track helper pending hook, 642db08f real schedule cycle fix plus optional heat shimmer, 5a736495 package scripts only. No local compiles. Please use coherent grouped compiler and selected current private slots.",
       "commit": "73223147",
       "at": "2026-12-29T16:52:05+00:00"
+    },
+    {
+      "id": "doti-4990907994d7",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "External Codex ice-shell + rest-snow scanner handoff: read active global_object_frost.rs:frost_contact_tag and E245-global-frost-scene.md. Visual alpha/distant dither must remain separate from actual active authored frost coverage and original solid blockers; do not infer target eligibility from material colour. In existing cabin/tree/rock pilot test one partly cleared wall/branch: intact supported frost heats, immediately adjacent exposed solid blocks without phantom frost or a through-wall ground receipt; near/far/near + profile switch preserve actual coverage, marks, hit order and payout. Rock is presentation-only unless current object owner proves genuinely addressable coverage. Scanner targets only genuinely addressable confirmed sites. Reuse planned proof slot, no extra native campaign, no changes to central source until scoped branch handoff.",
+      "commit": "74e9350e",
+      "at": "2026-12-29T16:56:12+00:00"
     }
   ],
   "claims": [
@@ -1947,8 +1955,8 @@
     },
     {
       "task": "E249-COMPACT-NETWORK-V12-BRIDGE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs",
         "src/forest_planet/global_session_controls.rs",
@@ -1957,8 +1965,8 @@
         "src/forest_planet/global_coop_adapter.rs",
         "docs/abnahme/E249-compact-network.md"
       ],
-      "note": "Actual selected compact Host/Guest bridge same authoritative save/control and bounded compact authenticated story; no native central selection yet",
-      "updated": "2026-12-29T16:53:49+00:00"
+      "note": "74e9350e actual compact selected Host/Guest bridge atomic save and bounded story demand; native selector pending",
+      "updated": "2026-12-29T16:56:11+00:00"
     },
     {
       "task": "E265-LOCALIZATION-CORE",
@@ -2036,5 +2044,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:54:47+00:00"
+  "reported_at": "2026-12-29T16:56:12+00:00"
 }
