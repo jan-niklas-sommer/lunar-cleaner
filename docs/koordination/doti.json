@@ -1933,34 +1933,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E264-ACTUAL-ORIGINAL-ROOF",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_weather_shelter.rs",
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_session_homebase.rs",
-        "examples/support/forest_session_station.rs",
-        "docs/abnahme/E264-original-shelter.md"
-      ],
-      "note": "Exact currently visible original base/paid wing root and upward actual triangle proof, same bounded cache/actual canonical shared wind scope, partial coverage only, no false seal or primary collision change",
-      "updated": "2026-12-29T18:07:15+00:00"
-    },
-    {
-      "task": "E253-ACTUAL-LATE-EFFECT-LIGHTS",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_heat_volume.rs",
-        "examples/support/forest_session_configured_fx.rs",
-        "examples/support/forest_session_remote_tool_fx.rs",
-        "src/forest_planet/tool_vfx/strokes.rs",
-        "docs/abnahme/E253-actual-object-effects.md"
-      ],
-      "note": "Exact actual current accepted effect source/positive contact with separate radius proof; existing guaranteed visible shared paint prefix read only, no extra light/draw/audio/receipt, native submit later",
-      "updated": "2026-12-29T18:11:55+00:00"
-    },
-    {
       "task": "E268-INDUSTRY-V15-NATIVE-PROOF",
       "slot": 6,
       "state": "working",
@@ -2000,16 +1972,30 @@
       "updated": "2026-12-29T18:15:59+00:00"
     },
     {
+      "task": "E253-NATIVE-LIGHT-OWNER",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_heat_volume.rs",
+        "docs/abnahme/E253-actual-object-effects.md",
+        "tools/studio/build/Start-ForestCandidate.ps1"
+      ],
+      "note": "One real native light frame even without local tool; qualified actual independent source/contact proof/consume after original effect producers and before existing present, plus exact original DryWear opt-in integration no extra renderer",
+      "updated": "2026-12-29T18:16:47+00:00"
+    },
+    {
       "task": "E277-NATIVE-DOOR-EXTRACTOR",
       "slot": 5,
       "state": "working",
       "scopes": [
         "examples/support/forest_session_doors.rs",
         "examples/forest_planet_global_play.rs",
+        "examples/support/forest_session_homebase.rs",
         "docs/abnahme/E277-native-doors.md"
       ],
-      "note": "Actual exact original native door input and selection/owner scheduling; homebase extractor after other frozen scope released",
-      "updated": "2026-12-29T18:16:00+00:00"
+      "note": "Actual exact original native door input/root extraction and selection/owner scheduling; same original collision owner and atomic pose",
+      "updated": "2026-12-29T18:16:48+00:00"
     }
   ],
   "acks": [
@@ -2072,5 +2058,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:16:01+00:00"
+  "reported_at": "2026-12-29T18:16:49+00:00"
 }
