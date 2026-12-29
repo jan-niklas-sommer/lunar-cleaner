@@ -61,6 +61,13 @@ pub(crate) use compact_frost_wire::{COMPACT_FROST_WIRE_VERSION,COMPACT_WIRE_FROS
     encode_compact_welcome,decode_compact_welcome,encode_compact_resume_request,decode_compact_resume_request,
     encode_compact_resync_snapshot,decode_compact_resync_snapshot,
     encode_compact_confirmed_delta,accept_compact_confirmed_delta};
+// V13 is another optional read-only observation, never a V11 Hauch or V12
+// Compact Frost payload, and never an extension of a legacy command enum.
+#[path = "global_remote_tools_wire.rs"]
+mod remote_tools_wire;
+pub(crate) use remote_tools_wire::{RemoteHostToolsRequest,RemoteHostToolsReply,RemoteHostToolsFrame,
+    RemoteHostToolStamp,RemoteHostToolEquipment,RemoteHostToolEvent,RemoteHostConfiguredLaunch,
+    REMOTE_TOOLS_WIRE_VERSION,MAX_REMOTE_TOOLS_GUEST_BYTES,MAX_REMOTE_TOOLS_HOST_BYTES,REMOTE_TOOLS_EVENT_SLOTS};
 pub const FOREST_WIRE_MAGIC: [u8; 8] = *b"FSTNET01";
 pub const FOREST_WIRE_VERSION: u32 = 1;
 /// Version 2 is reserved exclusively for movement intents and movement ACKs.
@@ -547,6 +554,7 @@ fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireE
         && version != EQUIPMENT_WIRE_VERSION
         && version != CONFIGURED_EQUIPMENT_WIRE_VERSION
         && version != REMOTE_BREATH_WIRE_VERSION
+        && version != REMOTE_TOOLS_WIRE_VERSION
     {
         return Err(WireError::WrongVersion { received: version });
     }
@@ -555,6 +563,8 @@ fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireE
     if version==FLEET_WIRE_VERSION && bytes.len()>fleet_limit {
         return Err(WireError::Oversize);
     }
+    let remote_tools_limit=if role==GUEST_ROLE{MAX_REMOTE_TOOLS_GUEST_BYTES}else{MAX_REMOTE_TOOLS_HOST_BYTES};
+    if version==REMOTE_TOOLS_WIRE_VERSION&&bytes.len()>remote_tools_limit{return Err(WireError::Oversize);}
     if bytes[12] != role {
         return Err(WireError::WrongDirection);
     }
@@ -609,7 +619,7 @@ pub fn decode_guest(
     // Never let an unregistered/unsolicited v6 guest subscriber fall through
     // to legacy heat, movement or world-time postcard decoders.
     if is_fleet_frame(bytes)||is_story_request(bytes)||is_action_frame(bytes)||is_equipment_frame(bytes)
-        ||is_remote_host_breath_frame(bytes){return Err(WireError::UnexpectedPacket);}
+        ||is_remote_host_breath_frame(bytes)||is_remote_host_tools_frame(bytes){return Err(WireError::UnexpectedPacket);}
     let request = body_decode(body)?;
     validate_guest(&request)?;
     let version = match request {
@@ -668,7 +678,7 @@ pub fn decode_host(expected: SessionBinding, bytes: &[u8]) -> Result<HostPacket,
     // A v6 chassis/driver is not a v3 standing BodyPose. No fallback or
     // allocation through the legacy HostPacket enum for this separate lane.
     if is_fleet_frame(bytes)||is_story_request(bytes)||is_action_frame(bytes)||is_equipment_frame(bytes)
-        ||is_remote_host_breath_frame(bytes){return Err(WireError::UnexpectedPacket);}
+        ||is_remote_host_breath_frame(bytes)||is_remote_host_tools_frame(bytes){return Err(WireError::UnexpectedPacket);}
     if u32::from_le_bytes(bytes[8..12].try_into().unwrap()) == WORLD_TIME_WIRE_VERSION {
         // Decode only the small fixed-field status type, never a legacy Vec payload.
         if bytes.len() > MAX_WORLD_TIME_WIRE_BYTES { return Err(WireError::Oversize); }
@@ -825,6 +835,42 @@ pub(crate) fn encode_remote_host_breath_reply(binding:SessionBinding,r:RemoteHos
 }
 pub(crate) fn decode_remote_host_breath_reply(expected:SessionBinding,bytes:&[u8])->Result<RemoteHostBreathReply,WireError>{
     let r:RemoteHostBreathReply=body_decode(remote_breath_body(expected,bytes,HOST_ROLE,MAX_REMOTE_BREATH_HOST_BYTES)?)?;
+    r.validate().map_err(malformed)?;Ok(r)
+}
+/// Only a routing hint for the separate bounded authenticated observation
+/// lane. The actual decoder still checks role, exact binding and shape.
+pub(crate) fn is_remote_host_tools_frame(bytes:&[u8])->bool{
+    bytes.len()>=12&&bytes[..8]==FOREST_WIRE_MAGIC
+        &&u32::from_le_bytes(bytes[8..12].try_into().unwrap())==REMOTE_TOOLS_WIRE_VERSION
+}
+pub(crate) fn remote_host_tools_frame_size_ok(bytes:&[u8])->bool{
+    bytes.len()>=HEADER_LEN&&is_remote_host_tools_frame(bytes)&&match bytes.get(12){
+        Some(&GUEST_ROLE)=>bytes.len()<=MAX_REMOTE_TOOLS_GUEST_BYTES,
+        Some(&HOST_ROLE)=>bytes.len()<=MAX_REMOTE_TOOLS_HOST_BYTES,
+        _=>false,
+    }
+}
+fn remote_tools_frame<T:Serialize>(binding:SessionBinding,role:u8,message:&T,limit:usize)->Result<Vec<u8>,WireError>{
+    let mut bytes=frame(binding,role,message)?;
+    if bytes.len()>limit{return Err(WireError::Oversize);}
+    bytes[8..12].copy_from_slice(&REMOTE_TOOLS_WIRE_VERSION.to_le_bytes());Ok(bytes)
+}
+fn remote_tools_body<'a>(expected:SessionBinding,bytes:&'a[u8],role:u8,limit:usize)->Result<&'a[u8],WireError>{
+    if bytes.len()>limit{return Err(WireError::Oversize);}
+    if !is_remote_host_tools_frame(bytes){return Err(WireError::UnexpectedPacket);}
+    let(binding,body)=parse_header(bytes,role)?;binding.ensure_expected(expected)?;Ok(body)
+}
+pub(crate) fn encode_remote_host_tools_request(binding:SessionBinding,r:RemoteHostToolsRequest)->Result<Vec<u8>,WireError>{
+    remote_tools_frame(binding,GUEST_ROLE,&r,MAX_REMOTE_TOOLS_GUEST_BYTES)
+}
+pub(crate) fn decode_remote_host_tools_request(expected:SessionBinding,bytes:&[u8])->Result<RemoteHostToolsRequest,WireError>{
+    body_decode(remote_tools_body(expected,bytes,GUEST_ROLE,MAX_REMOTE_TOOLS_GUEST_BYTES)?)
+}
+pub(crate) fn encode_remote_host_tools_reply(binding:SessionBinding,r:RemoteHostToolsReply)->Result<Vec<u8>,WireError>{
+    r.validate().map_err(malformed)?;remote_tools_frame(binding,HOST_ROLE,&r,MAX_REMOTE_TOOLS_HOST_BYTES)
+}
+pub(crate) fn decode_remote_host_tools_reply(expected:SessionBinding,bytes:&[u8])->Result<RemoteHostToolsReply,WireError>{
+    let r:RemoteHostToolsReply=body_decode(remote_tools_body(expected,bytes,HOST_ROLE,MAX_REMOTE_TOOLS_HOST_BYTES)?)?;
     r.validate().map_err(malformed)?;Ok(r)
 }
 pub(crate) fn equipment_wire_mode(bytes:&[u8])->Option<EquipmentWireMode>{
@@ -1321,6 +1367,38 @@ mod tests {
     const PEER: u64 = 2;
     fn binding(session: u64) -> SessionBinding {
         SessionBinding::new(WORLD, PEER, session).unwrap()
+    }
+    #[test]
+    fn v13_observation_has_distinct_bounded_authenticated_header(){
+        let b=binding(1);let foreign=binding(2);
+        let request=encode_remote_host_tools_request(b,RemoteHostToolsRequest::Subscribe).unwrap();
+        assert_eq!(u32::from_le_bytes(request[8..12].try_into().unwrap()),13);
+        assert!(remote_host_tools_frame_size_ok(&request));
+        assert_eq!(decode_remote_host_tools_request(b,&request).unwrap(),RemoteHostToolsRequest::Subscribe);
+        assert!(decode_remote_host_tools_request(foreign,&request).is_err());
+        assert!(decode_guest(b,&request).is_err());
+        assert!(decode_remote_host_breath_request(b,&request).is_err());
+        let equipment=RemoteHostToolEquipment{index:1,generation:2};
+        let reply=RemoteHostToolsReply::Frame(RemoteHostToolsFrame{
+            stamp:RemoteHostToolStamp{host_session:19,generation:2,index:Some(1),source_sequence:8,confirmed_frame:4},
+            events:[Some(RemoteHostToolEvent::Direct{equipment,command_sequence:3,source_sequence:7,
+                ray:ActionRay{eye_body:[2001.7,0.,0.],forward_body:[0.,0.,1.]},
+                contact:ActionContact::Ground{point_body:[2001.7,0.,1.],normal_body:[1.,0.,0.],changed:true}}),None,None,None],
+        });
+        let bytes=encode_remote_host_tools_reply(b,reply).unwrap();
+        assert!(remote_host_tools_frame_size_ok(&bytes));
+        assert_eq!(decode_remote_host_tools_reply(b,&bytes).unwrap(),reply);
+        assert!(decode_remote_host_tools_reply(foreign,&bytes).is_err());
+        assert!(decode_host(b,&bytes).is_err());
+        assert!(decode_remote_host_breath_reply(b,&bytes).is_err());
+        assert!(!is_compact_frost_frame(&bytes));
+        let mut oversized=bytes.clone();oversized.resize(MAX_REMOTE_TOOLS_HOST_BYTES+1,0);
+        assert!(!remote_host_tools_frame_size_ok(&oversized));assert!(decode_remote_host_tools_reply(b,&oversized).is_err());
+        let mut wrong=bytes;wrong[12]=GUEST_ROLE;assert!(decode_remote_host_tools_reply(b,&wrong).is_err());
+        let v11=encode_remote_host_breath_reply(b,RemoteHostBreathReply::Ready).unwrap();
+        assert!(is_remote_host_breath_frame(&v11));assert!(!is_remote_host_tools_frame(&v11));
+        assert_eq!(decode_remote_host_breath_reply(b,&v11).unwrap(),RemoteHostBreathReply::Ready);
+        assert!(decode_remote_host_tools_reply(b,&v11).is_err());
     }
     #[test]
     fn compact_control_preflight_refuses_old_paid_discriminants(){
