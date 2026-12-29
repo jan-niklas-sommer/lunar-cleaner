@@ -7,13 +7,14 @@ use super::*;
 use crate::transport::{FleetPoseFrame,FleetRigPose,FleetTier,FleetVisualHit,FleetVisualWork,HostPresence};
 use bevy::world_serialization::WorldInstanceReady;
 use crate::fleet::{RemoteFleetArtFrame,RemoteFleetArtRead};
+use crate::native_visuals::remote_player::{DriverSeatFrame,RemoteFleetSeatRead,RemoteSeatPresent};
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 struct RigKey { world:replica::WorldIdentity, session:u64, generation:u64, tier:FleetTier }
 #[derive(Component)]
 struct RemoteFleetRig { key:RigKey, lod:u8 }
 #[derive(Component)]
-struct RemoteFleetAssetReady;
+struct RemoteFleetAssetReady{seat:Entity}
 /// Original actual device-state read on this visible remote chassis. Only
 /// confirmed source/object-current hits survive the gate. This is read-only
 /// input for future reuse of the existing device/seat animation renderer,
@@ -30,7 +31,7 @@ pub(super) fn install(app:&mut App){
     // Same view/scene update. No extra camera, controller or physics plugin.
     // Run without a session too so a closed/replaced guest never leaves art.
     app.init_resource::<RemoteFleetArtRead>()
-        .add_systems(Update,present.after(sync_snow).before(crate::fleet::FleetArtSet::Joints));
+        .add_systems(Update,present.after(sync_snow).in_set(RemoteSeatPresent).before(crate::fleet::FleetArtSet::Joints));
 }
 
 // Exact original GLB anchor names, present in all three LOD headers of
@@ -44,10 +45,10 @@ fn required(tier:FleetTier)->&'static [&'static str]{match tier{
 }}
 fn loaded(ready:On<WorldInstanceReady>,roots:Query<&RemoteFleetRig>,children:Query<&Children>,nodes:Query<(Option<&Name>,Has<Mesh3d>)>,mut commands:Commands){
     let Ok(rig)=roots.get(ready.entity) else{return;};
-    let required=required(rig.key.tier);let mut counts=[0usize;15];let mut drawable=0usize;
+    let required=required(rig.key.tier);let mut counts=[0usize;15];let mut drawable=0usize;let mut seat=None;
     for child in children.iter_descendants(ready.entity){
         let Ok((name,mesh))=nodes.get(child) else{continue;};
-        if let Some(i)=name.and_then(|n|required.iter().position(|k|*k==n.as_str())){counts[i]+=1;}
+        if let Some(i)=name.and_then(|n|required.iter().position(|k|*k==n.as_str())){counts[i]+=1;if i==0{seat=Some(child);}}
         if mesh {
             drawable+=1;
             // Explicitly presentation-only on guest. Do not tag remote art
@@ -57,7 +58,7 @@ fn loaded(ready:On<WorldInstanceReady>,roots:Query<&RemoteFleetRig>,children:Que
         }
     }
     if drawable>0&&counts[..required.len()].iter().all(|n|*n==1){
-        commands.entity(ready.entity).insert(RemoteFleetAssetReady);
+        commands.entity(ready.entity).insert(RemoteFleetAssetReady{seat:seat.expect("unique authored seat validated")});
     }else{
         error!("E267 remote original chassis lacks unique required drawable/seat/joint/outlet anchors; hidden");
     }
@@ -143,8 +144,9 @@ fn current(play:&NativeSessionPlay,view:&WorldView,pilot:&Pilot)->Option<(RigKey
 #[allow(clippy::too_many_arguments)]
 fn present(mut commands:Commands,assets:Res<AssetServer>,play:Option<Res<NativeSessionPlay>>,view:Res<WorldView>,pilot:Res<Pilot>,
     mut roots:Query<(Entity,&RemoteFleetRig,&mut Transform,&mut Visibility,Option<&RemoteFleetAssetReady>,&mut RemoteFleetWorkRead)>,
-    mut pending:Local<Option<(RigKey,u8,WorldAssetRoot)>>,mut art:ResMut<RemoteFleetArtRead>){
+    mut pending:Local<Option<(RigKey,u8,WorldAssetRoot)>>,mut art:ResMut<RemoteFleetArtRead>,mut seat_read:Option<ResMut<RemoteFleetSeatRead>>){
     art.hide();
+    if let Some(s)=seat_read.as_deref_mut(){s.current=None;}
     let read=play.as_deref().and_then(|p|current(p,&view,&pilot)).and_then(|(key,rig,work)|{
         let profiles=art.profiles_for(key.world)?;
         transform(pilot.frame,rig,profiles).map(|pose|(key,rig,work,pose))
@@ -175,6 +177,14 @@ fn present(mut commands:Commands,assets:Res<AssetServer>,play:Option<Res<NativeS
     }
     if let Some((entity,play))=shown.zip(play.as_deref()){
         art.show(art_row(play,&view,&pilot,key,entity,rig,work,pose));
+        if work.driven{
+            if let (Some(s),Ok((_,_,_,_,Some(ready),_)))=(seat_read.as_deref_mut(),roots.get(entity)){
+                // Only this actual ready visible chassis generation and its
+                // unique imported Seat_Driver can present the Host pelvis.
+                s.current=Some(DriverSeatFrame{world:key.world,session:key.session,generation:key.generation,
+                    confirmed_frame:work.confirmed_frame,frame:pilot.frame,root:entity,seat:ready.seat});
+            }
+        }
     }
     if wanted_exists {*pending=None;return;}
     if !matches!(pending.as_ref(),Some((k,l,_)) if *k==key&&*l==lod){

@@ -10,6 +10,8 @@ mod heat_volume;
 mod native_sky;
 #[path="forest_session_ssao.rs"]
 mod native_ssao;
+#[path="forest_session_remote_player.rs"]
+pub(super) mod remote_player;
 use global_heat_lighting::{GlobalHeatLightingPostUpdatePlugin,HeatLightFrame,HeatLightingPresent,HeatObservation,HeatOwner,HeatQuality};
 use global_living_nature::{GlobalLivingNature,LivingNatureInput,LivingNatureQuality};
 use global_tool_presentation::{MountedToolRead,ToolSubmission};
@@ -128,6 +130,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
         .add_systems(PostUpdate,weather_shelter::tick.after(native_object_scene).before(living_tick))
         .add_systems(PostUpdate,living_tick.after(native_object_scene).before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
     native_ssao::install_if_requested(app).expect("valid explicit native SSAO candidate setting");
+    remote_player::install(app);
     if weather_assets {
         let radius=RADIUS as f32;
         let half=(radius*0.29).clamp(8.,58.);
@@ -146,6 +149,7 @@ fn setup_visor(world:&mut World) {
     }
 }
 fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
+    remote_player::clear(world);
     state.tool_input=None;state.host_direct_source=None;state.prepared=None;state.prepared_ground=false;state.heat_volume.clear();state.mounted_id=None;state.weather=None;
     state.weather_frame=None;state.adjusted=None;state.wind=None;state.guest_binding=None;state.reset_living=false;
     state.living.clear(world);
