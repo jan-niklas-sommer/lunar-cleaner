@@ -53,7 +53,8 @@ impl SessionAudioRead {
         let local = bridge.economy();
         let confirmed = match &tick.session.authority {
             SessionFrameAuthority::Solo(r)
-                if r.heat.receipts.iter().any(|r| r.delta.newly_thawed_m2 > 0.0) =>
+                if tick.solo_scene.as_ref().is_none_or(|scene| scene.completed_configured_pulses == 0)
+                    && r.heat.receipts.iter().any(|r| r.delta.newly_thawed_m2 > 0.0) =>
                 bridge.source_sequence().filter(|s| *s > 0),
             SessionFrameAuthority::Host { network, .. } => {
                 network.local_action.iter().filter_map(|a| a.as_ref().ok())
