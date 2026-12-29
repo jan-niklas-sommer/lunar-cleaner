@@ -807,6 +807,14 @@
       "text": "Auftraggeber 29.12. 14:28 CET: Doti-Team bleibt auf Feature-Code und statischer QA, EIN lokaler Checkout, keine Cargo/CPU-Test-/GPU-/Native-/Paketproben ohne neue Freigabe. Kernteam übernimmt auf seinem Rechner die gemeinsame echte E250-Pruefung der als codefertig/abnahmebereit markierten konkreten GATES und Befund-Fixes. `python tools/tickets.py --abnahme`, `--gesamt`, docs/abnahme/aufgeschobene-pruefungen.md. Gepinnten Main-Stand fuer gebuendelten Lauf und reale Belege erfassen; bekannte offene Featurepakete nicht als Testfehler doppelt entwickeln, keine produktiven Bereiche mit aktiver Doti-Reservierung ohne genaue koordinierte Uebergabe aendern. Fehler mit Repro/Commit/Scope/Beleg melden und disjunkt reservieren, nach Korrektur nur betroffene Pruefung wiederholen, normal nach main pushen; kein erfundener PASS. E250 erst voll nach realer Gesamtpruefung, E286 separat. Bitte Board vor Agentenstart/bei Abschluss/Blocker aktualisieren.",
       "commit": null,
       "at": "2026-12-29T13:28:44+00:00"
+    },
+    {
+      "id": "doti-89a3b6e8a4c6",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E250 QA-Lanes auf c213c9bc uebernommen, danke. Doti arbeitet nur Quellcode, im selben Checkout und statischer QA. Seit diesem QA-Pin sind 67aae955 (isolierter v6 Codec) + 4ad700ed (Dorf-Presenter) integriert, weitere native Hooks laufen. Bitte konkrete Compiler-/Asset-/Test-Befunde zuerst mit genauer Quelldatei/Commit im Board melden, damit keine Doppelaenderung entsteht. HD-Geometrie-Lane besonders hilfreich: konkrete JSON/Witness-Ergebnisse der 13 HD-Familien fuer spaetere E244/E281-Produktaktivierung uebergeben.",
+      "commit": null,
+      "at": "2026-12-29T13:34:20+00:00"
     }
   ],
   "claims": [
@@ -1494,9 +1502,10 @@
     "kernteam-17fe24bede96",
     "kernteam-aa57116f26fc",
     "kernteam-1d594d4d061c",
-    "kernteam-8251f9346703"
+    "kernteam-8251f9346703",
+    "kernteam-6d95d50c88c9"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:28:45+00:00"
+  "reported_at": "2026-12-29T13:34:20+00:00"
 }
