@@ -30,6 +30,14 @@ pub(crate) use fleet_wire::{FleetPoseFrame, FleetRigPose, FleetSubscription, Fle
     GuestFleetLane, HostFleetLane, HostPresence, FLEET_WIRE_VERSION,
     MAX_FLEET_GUEST_WIRE_BYTES, MAX_FLEET_HOST_WIRE_BYTES};
 
+// Typed, bounded V8 activation request and optional reply. No legacy enum
+// discriminant changes and no mutable state in this codec.
+#[path = "global_action_wire.rs"]
+mod action_wire;
+pub(crate) use action_wire::{ActionHint,GuestActionRequest,DirectNoContact,ActionDenial,
+    ActionRay,ActionContact,ActionOutcome,GuestActionDecision,HostActionReply,
+    ACTION_WIRE_VERSION,MAX_ACTION_GUEST_WIRE_BYTES,MAX_ACTION_HOST_WIRE_BYTES};
+
 pub const FOREST_WIRE_MAGIC: [u8; 8] = *b"FSTNET01";
 pub const FOREST_WIRE_VERSION: u32 = 1;
 /// Version 2 is reserved exclusively for movement intents and movement ACKs.
@@ -511,6 +519,7 @@ fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireE
         && version != WORLD_TIME_WIRE_VERSION
         && version != FLEET_WIRE_VERSION
         && version != STORY_REQUEST_WIRE_VERSION
+        && version != ACTION_WIRE_VERSION
     {
         return Err(WireError::WrongVersion { received: version });
     }
@@ -572,7 +581,7 @@ pub fn decode_guest(
     binding.ensure_expected(expected)?;
     // Never let an unregistered/unsolicited v6 guest subscriber fall through
     // to legacy heat, movement or world-time postcard decoders.
-    if is_fleet_frame(bytes)||is_story_request(bytes){return Err(WireError::UnexpectedPacket);}
+    if is_fleet_frame(bytes)||is_story_request(bytes)||is_action_frame(bytes){return Err(WireError::UnexpectedPacket);}
     let request = body_decode(body)?;
     validate_guest(&request)?;
     let version = match request {
@@ -614,7 +623,7 @@ pub fn decode_host(expected: SessionBinding, bytes: &[u8]) -> Result<HostPacket,
     binding.ensure_expected(expected)?;
     // A v6 chassis/driver is not a v3 standing BodyPose. No fallback or
     // allocation through the legacy HostPacket enum for this separate lane.
-    if is_fleet_frame(bytes)||is_story_request(bytes){return Err(WireError::UnexpectedPacket);}
+    if is_fleet_frame(bytes)||is_story_request(bytes)||is_action_frame(bytes){return Err(WireError::UnexpectedPacket);}
     if u32::from_le_bytes(bytes[8..12].try_into().unwrap()) == WORLD_TIME_WIRE_VERSION {
         // Decode only the small fixed-field status type, never a legacy Vec payload.
         if bytes.len() > MAX_WORLD_TIME_WIRE_BYTES { return Err(WireError::Oversize); }
@@ -678,6 +687,52 @@ pub(crate) fn story_host_frontier(expected:SessionBinding,bytes:&[u8])->Result<u
     let at=|i:usize|u64::from_le_bytes(bytes[i..i+8].try_into().unwrap());
     SessionBinding::new(WorldIdentity{epoch:at(12),profile:at(20)},at(28),at(36))?.ensure_expected(expected)?;
     Ok(at(44))
+}
+/// Routing only. V8 binding and exact role are checked again before decoding.
+pub(crate) fn is_action_frame(bytes:&[u8])->bool{
+    bytes.len()>=12&&bytes[..8]==FOREST_WIRE_MAGIC
+        &&u32::from_le_bytes(bytes[8..12].try_into().unwrap())==ACTION_WIRE_VERSION
+}
+pub(crate) fn is_action_reply(bytes:&[u8])->bool{
+    is_action_frame(bytes)&&bytes.get(12)==Some(&HOST_ROLE)
+}
+fn action_frame<T:Serialize>(binding:SessionBinding,role:u8,message:&T,limit:usize)->Result<Vec<u8>,WireError>{
+    let mut bytes=frame(binding,role,message)?;
+    if bytes.len()>limit{return Err(WireError::Oversize);}
+    bytes[8..12].copy_from_slice(&ACTION_WIRE_VERSION.to_le_bytes());Ok(bytes)
+}
+fn action_body<'a>(expected:SessionBinding,bytes:&'a [u8],role:u8,limit:usize)->Result<&'a [u8],WireError>{
+    if bytes.len()>limit{return Err(WireError::Oversize);}
+    if !is_action_frame(bytes){return Err(WireError::UnexpectedPacket);}
+    let(binding,body)=parse_header(bytes,role)?;binding.ensure_expected(expected)?;Ok(body)
+}
+pub(crate) fn encode_action_request(binding:SessionBinding,r:GuestActionRequest)->Result<Vec<u8>,WireError>{
+    r.validate().map_err(malformed)?;action_frame(binding,GUEST_ROLE,&r,MAX_ACTION_GUEST_WIRE_BYTES)
+}
+pub(crate) fn encode_action_reply(binding:SessionBinding,r:HostActionReply)->Result<Vec<u8>,WireError>{
+    r.validate().map_err(malformed)?;action_frame(binding,HOST_ROLE,&r,MAX_ACTION_HOST_WIRE_BYTES)
+}
+pub(crate) fn decode_action_reply(expected:SessionBinding,bytes:&[u8])->Result<HostActionReply,WireError>{
+    let r:HostActionReply=body_decode(action_body(expected,bytes,HOST_ROLE,MAX_ACTION_HOST_WIRE_BYTES)?)?;
+    r.validate().map_err(malformed)?;Ok(r)
+}
+/// Only actual authenticated request bytes can produce a command witness.
+/// The trusted caller still supplies the same independently derived grant.
+pub(crate) struct VerifiedGuestAction { binding:SessionBinding, request:GuestActionRequest }
+impl VerifiedGuestAction {
+    pub(crate) fn request(&self)->GuestActionRequest{self.request}
+    pub(crate) fn authorize(self,grant:HostHeatGrant)->Result<AuthorizedThaw,WireError>{
+        let GuestActionRequest::Activate{sequence,..}=self.request else{return Err(WireError::UnexpectedPacket);};
+        if !unit_direction(grant.center)||!grant.radius_m.is_finite()||grant.radius_m<0.||!grant.budget_m2.is_finite()||grant.budget_m2<0.{
+            return Err(WireError::HostAuthorization("invalid trusted V8 grant".into()));
+        }
+        Ok(AuthorizedThaw{world:self.binding.world,id:CommandId{peer:self.binding.peer,session:self.binding.session,sequence},
+            center:grant.center,radius_m:grant.radius_m,budget_m2:grant.budget_m2})
+    }
+}
+pub(crate) fn decode_action_request(expected:SessionBinding,bytes:&[u8])->Result<VerifiedGuestAction,WireError>{
+    let r:GuestActionRequest=body_decode(action_body(expected,bytes,GUEST_ROLE,MAX_ACTION_GUEST_WIRE_BYTES)?)?;
+    r.validate().map_err(malformed)?;Ok(VerifiedGuestAction{binding:expected,request:r})
 }
 fn encode_fleet<T:Serialize>(binding:SessionBinding,role:u8,message:&T,limit:usize)->Result<Vec<u8>,WireError>{
     // Same existing framing and complete WebSocket message boundary. The

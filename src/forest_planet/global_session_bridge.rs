@@ -53,7 +53,7 @@ use crate::{
     replica::WorldIdentity,
     terrain::ForestTerrain,
     thaw::{BeforeTiles,FINE_FACE_RESOLUTION, FrostSurface,ThawDelta},
-    transport::{BodyPose,FleetPoseFrame,FleetRigPose,HostPresence,ObjectHostPacket,SessionBinding},
+    transport::{BodyPose,FleetPoseFrame,FleetRigPose,HostPresence,ObjectHostPacket,SessionBinding,ActionHint,DirectNoContact},
 };
 use bevy::{
     math::DVec3,
@@ -421,9 +421,16 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
             SessionHeatTarget::ExposedGround(_)|SessionHeatTarget::Blocked{..}|SessionHeatTarget::Miss
                 if q.binding.peer==crate::preview_coop::HOST_PEER&&matches!(&tool.effect,ForestHeatEffect::Configured(_))=>
                     Some(RoutedHeatContact::ConfiguredNoContact),
+            SessionHeatTarget::ExposedGround(_) if q.binding.peer==crate::preview_coop::GUEST_PEER&&q.tool_index==0&&tool.id=="atem"=>
+                Some(RoutedHeatContact::GuestDirectNoContact(DirectNoContact::ExposedGround)),
+            SessionHeatTarget::Blocked{..} if q.binding.peer==crate::preview_coop::GUEST_PEER&&q.tool_index==0&&tool.id=="atem"=>
+                Some(RoutedHeatContact::GuestDirectNoContact(DirectNoContact::Blocked)),
+            SessionHeatTarget::Miss if q.binding.peer==crate::preview_coop::GUEST_PEER&&q.tool_index==0&&tool.id=="atem"=>
+                Some(RoutedHeatContact::GuestDirectNoContact(DirectNoContact::Miss)),
             _ => None,
         })
     }
+    fn current_object_revision(&self)->Option<u64>{Some(self.marks.revision())}
     fn commit_object(
         &mut self,
         q: HostRouteQuery,
@@ -503,7 +510,7 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
         let (distance,visual_end)=match contact {
             RoutedHeatContact::Ground(g)=>(g.distance_m,g.point),
             RoutedHeatContact::Object(o)=>(f64::from(o.distance_m),o.live_body_point),
-            RoutedHeatContact::ConfiguredNoContact=>return Err("no-contact activation cannot be queued".into()),
+            RoutedHeatContact::ConfiguredNoContact|RoutedHeatContact::GuestDirectNoContact(_)=>return Err("no-contact activation cannot be queued".into()),
         };
         let aim=RuntimeHeatAim{camera:q.view.view.camera,standing_eye_m:None,snow_depth_m:self.thickness};
         self.configured.queue.enqueue_accepted(HostConfiguredEffects::EPOCH,now,
@@ -1099,6 +1106,23 @@ impl GlobalSessionBridge {
         Ok(())
     }
     pub(crate) fn extended_world_identity(&self)->Option<WorldIdentity>{ self.extended_authority }
+    /// Explicit unstarted actual extended Host/Guest only. The native entry
+    /// selects this runtime capability independently of saved world identity.
+    pub(crate) fn enable_guest_action_v8(&mut self)->Result<(),String>{
+        if self.extended_authority.is_none()||self.authority_started||self.fault.is_some(){
+            return Err("V8 guest action requires a real unstarted extended session".into());
+        }
+        match &mut self.authority{
+            SessionAuthority::Host{host,..}=>host.enable_guest_action_v8(),
+            SessionAuthority::Guest{guest}=>guest.enable_guest_action_v8(),
+            _=>Err("V8 guest action is only a network capability".into()),
+        }
+    }
+    /// (explicitly opted, negotiated ready, unsupported). Never silently use
+    /// historic heat when opted V8 did not negotiate on current binding.
+    pub(crate) fn guest_action_v8_status(&self)->(bool,bool,bool){
+        match &self.authority{SessionAuthority::Guest{guest}=>(guest.guest_action_opted(),guest.guest_action_ready(),guest.guest_action_unsupported()),_ =>(false,false,false)}
+    }
     pub(crate) fn configured_heat_capability(&self)->bool{self.extended_configured_heat}
     /// Preflight the paid rank's future effect on the actual one economy
     /// before the synchronous checkout. A factor-changing purchase cannot
@@ -2411,6 +2435,7 @@ impl GlobalSessionBridge {
             }
             SessionAuthority::Guest { guest } => {
                 let network = guest.poll();
+                if guest.guest_action_opted(){guest.request_action_support()?;}
                 if self.guest_world_time_opt_in && guest.surface().is_some() {
                     self.world_time_wire_error = guest.enable_world_time_replication().err();
                 }
@@ -2519,11 +2544,23 @@ impl GlobalSessionBridge {
                                 BodyHeatAim { frame, origin: camera.origin_body, forward: camera.forward, eye_height_m },
                                 self.runtime.snow_depth_m(),
                             ).map_err(|e| format!("guest scene contact: {e:?}"))?;
+                            if guest.guest_action_opted(){
+                                if !guest.guest_action_ready()||tool.id!="atem"{return Ok(None);}
+                                let hint=match target{
+                                    SessionHeatTarget::Ground(_)|SessionHeatTarget::Object(_)=>{
+                                        let Some(direction)=guest_scene_hint(target)else{return Ok(None);};
+                                        ActionHint::EligibleDirection(direction.to_array())
+                                    }
+                                    SessionHeatTarget::ExposedGround(_)|SessionHeatTarget::Blocked{..}|SessionHeatTarget::Miss=>ActionHint::NoEligible,
+                                };
+                                return guest.request_guest_action(hint);
+                            }
                             return match guest_scene_hint(target) {
                                 Some(direction) => guest.request_routed_heat_hint(direction),
                                 None => Ok(None),
                             };
                         }
+                        if guest.guest_action_opted(){return Ok(None);} // no scene/predicted fallback on V8
                         guest.request_visible_heat(
                             terrain,
                             HostView {

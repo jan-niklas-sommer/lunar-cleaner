@@ -18,7 +18,7 @@ use crate::{
     layout::{VegetationId, VillageId},
     preview_coop::{
         AcceptedConfiguredActivation, AcceptedConfiguredPulse, AcceptedObjectPulse, GUEST_PEER, GuestEvent, HOST_PEER, HeatRouteKind, HostAction,
-        HostEvent, JoinTicket, PeerAim, PreviewCoopGuest, PreviewCoopHost, RoutedHostHeat,
+        HostEvent, JoinTicket, PeerAim, PreviewCoopGuest, PreviewCoopHost, RoutedHostHeat,DirectActionRead,
         RoutedPeerAim, TransportScope, fresh_world,
     },
     preview_economy::{ForestEconomy, ForestHeatEffect, ForestTool,ResearchHeatFactors},
@@ -33,7 +33,7 @@ use crate::{
         BodyPose, GuestMovementIntent, HostPoseSnapshot,FleetPoseFrame,FleetRigPose,FleetWireLimits,
         FrozenTierTerms,HostPresence, MAX_OBJECT_WIRE_EDITS,
         MAX_OBJECT_WIRE_MARKS, ObjectWireDelta, ObjectWireEdit, ObjectWireId, ObjectWireMark,
-        ObjectWireSnapshot, SessionBinding,
+        ObjectWireSnapshot, SessionBinding,ActionHint,ActionRay,ActionContact,DirectNoContact,
     },
 };
 use bevy::{
@@ -482,6 +482,9 @@ pub enum RoutedHeatContact {
     /// Real local scene read with no eligible snow contact; never an aim or
     /// surface. Only the explicit configured activation route may consume it.
     ConfiguredNoContact,
+    /// Real direct guest scene query found no eligible snow. Only explicitly
+    /// negotiated V8 may consume this; legacy resolver still rejects it.
+    GuestDirectNoContact(DirectNoContact),
 }
 /// Session owner's actual scene/mark bridge. The host calculates query camera
 /// and equipment from trusted simulation; NO client direction is supplied to
@@ -530,6 +533,7 @@ pub trait GlobalRoutedHeat {
         frost: &FrostSurface,
         tool: &ForestTool,
     ) -> Result<Option<RoutedHeatContact>, String>;
+    fn current_object_revision(&self)->Option<u64>{None}
     fn commit_object(
         &mut self,
         query: HostRouteQuery,
@@ -575,6 +579,8 @@ struct GlobalRouteBridge<'a> {
     last_configured: Option<(HostRouteQuery,RoutedHeatContact)>,
     last_configured_no_contact:Option<HostRouteQuery>,
     local_activation_enabled:bool,
+    direct_action_selected:bool,
+    last_guest_action:Option<(SessionBinding,DirectActionRead)>,
     guest_ground: Option<GroundContact>,
     host_ground: Option<GroundContact>,
 }
@@ -587,7 +593,7 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
     ) -> Result<Option<RoutedPeerAim>, String> {
         self.last_object = None;
         self.last_configured = None;
-        self.last_configured_no_contact=None;
+        self.last_configured_no_contact=None;self.last_guest_action=None;
         if !self.world.surface_ok(frost) || binding.world != self.world.network {
             return Err("foreign routed heat world".into());
         }
@@ -638,7 +644,14 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
             return Ok(None);
         };
         let base = f64::from(pulse.reach_m);
+        let guest_action=self.direct_action_selected&&self.local_activation_enabled&&!local
+            &&binding.peer==GUEST_PEER&&query.tool_index==0&&tool.id=="atem"&&!configured;
+        let ray=ActionRay{eye_body:camera.origin_body.to_array(),forward_body:camera.forward.to_array()};
         let (point, reported, kind, reach) = match contact {
+            RoutedHeatContact::GuestDirectNoContact(kind)=>{
+                if guest_action{self.last_guest_action=Some((binding,DirectActionRead{ray,contact:ActionContact::NoContact(kind)}));}
+                return Ok(None); // the legacy grant never sees this as an aim
+            }
             RoutedHeatContact::ConfiguredNoContact=>{
                 if local&&configured&&self.local_activation_enabled{self.last_configured_no_contact=Some(query);}
                 return Ok(None); // no point, aim or heat grant for this result
@@ -710,6 +723,16 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
         let Some(direction) = point.try_normalize() else {
             return Ok(None);
         };
+        if guest_action{
+            let witness=match contact{
+                RoutedHeatContact::Ground(g)=>self.terrain.sample(g.direction).map(|t|ActionContact::Ground{
+                    point_body:point.to_array(),normal_body:t.normal.to_array(),changed:false}),
+                RoutedHeatContact::Object(o)=>self.owner.current_object_revision().map(|revision|ActionContact::Object{
+                    point_body:point.to_array(),normal_body:o.body_normal.to_array(),changed:false,revision}),
+                _=>None,
+            };
+            if let Some(contact)=witness{self.last_guest_action=Some((binding,DirectActionRead{ray,contact}));}
+        }
         if configured {
             self.last_configured=Some((query,contact));
         } else { match contact {
@@ -721,7 +744,7 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
                 }
             }
             RoutedHeatContact::Object(o) => self.last_object = Some((query, o)),
-            RoutedHeatContact::ConfiguredNoContact=>return Ok(None),
+            RoutedHeatContact::ConfiguredNoContact|RoutedHeatContact::GuestDirectNoContact(_)=>return Ok(None),
         }}
         let kind=if configured{HeatRouteKind::Configured}else{kind};
         Ok(Some(RoutedPeerAim {
@@ -753,6 +776,10 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
         }
         self.owner.commit_object(query, accepted, contact, frost)
     }
+    fn guest_direct_action(&self,binding:SessionBinding)->Option<DirectActionRead>{
+        self.last_guest_action.filter(|(b,_)|*b==binding).map(|(_,read)|read)
+    }
+    fn guest_action_object_revision(&self)->Option<u64>{self.owner.current_object_revision()}
     fn local_configured_no_contact(&self,binding:SessionBinding)->Option<usize>{
         self.last_configured_no_contact.filter(|q|q.binding==binding&&binding.peer==HOST_PEER)
             .map(|q|q.tool_index)
@@ -777,7 +804,7 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
         let point=match contact {
             RoutedHeatContact::Ground(g)=>g.point,
             RoutedHeatContact::Object(o)=>o.live_body_point,
-            RoutedHeatContact::ConfiguredNoContact=>return Err("no-contact activation has no path witness".into()),
+            RoutedHeatContact::ConfiguredNoContact|RoutedHeatContact::GuestDirectNoContact(_)=>return Err("no-contact activation has no path witness".into()),
         };
         if query.binding!=accepted.binding() || query.tool_index!=accepted.aim().tool_index
             || point.distance(accepted.aim().contact_m)>0.001 {
@@ -1040,6 +1067,10 @@ impl GlobalCoopHost {
             network,
             economy,
         })
+    }
+    pub(crate) fn enable_guest_action_v8(&mut self)->Result<(),String>{
+        if self.world.extended.is_none(){return Err("V8 guest action requires actual extended world".into());}
+        self.network.install_guest_action_support(self.world.network)
     }
     pub(crate) fn take_story_request(&mut self)->Option<SessionBinding>{
         self.world.extended.as_ref()?;self.network.take_story_request()
@@ -1317,6 +1348,7 @@ impl GlobalCoopHost {
             last_configured: None,
             last_configured_no_contact:None,
             local_activation_enabled:dt>0.,
+            direct_action_selected:self.network.guest_action_supported(),last_guest_action:None,
             guest_ground: None,
             host_ground: None,
         };
@@ -1487,6 +1519,18 @@ impl GlobalCoopGuest {
         self.surface()?;
         Some(self.network.binding()?.session)
     }
+    pub(crate) fn enable_guest_action_v8(&mut self)->Result<(),String>{
+        if self.world.extended.is_none(){return Err("V8 guest action requires actual extended world".into());}
+        self.network.install_guest_action_support(self.world.network)
+    }
+    pub(crate) fn guest_action_opted(&self)->bool{self.network.action_opted()}
+    pub(crate) fn guest_action_ready(&self)->bool{self.surface().is_some()&&self.network.action_ready()}
+    pub(crate) fn guest_action_unsupported(&self)->bool{self.network.action_unsupported()}
+    pub(crate) fn request_action_support(&mut self)->Result<(),String>{self.network.request_action_support()}
+    pub(crate) fn request_guest_action(&mut self,hint:ActionHint)->Result<Option<u64>,String>{
+        if !self.guest_action_ready(){return Ok(None);}
+        self.network.send_action(hint).map(Some)
+    }
     pub(crate) fn request_story_snapshot(&mut self)->Result<bool,String>{
         if self.world.extended.is_none(){return Err("story transport requires actual extended world".into());}
         self.network.request_story_snapshot()
@@ -1567,7 +1611,7 @@ impl GlobalCoopGuest {
             events.push(GuestEvent::Error("foreign global coop pose radius".into()));
         }
         if self.network.binding().is_none() {
-            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }));
+            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}));
         }
         let after = (self.session(), self.sequence());
         GuestFrameResult {

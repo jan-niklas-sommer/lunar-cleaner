@@ -22,7 +22,7 @@ use crate::{
     preview_world_support::WorldSupport,
     replica::WorldIdentity,
     terrain::ForestTerrain,
-    transport::{BodyPose,FleetPoseFrame,FleetRigPose,ObjectHostPacket,SessionBinding},
+    transport::{BodyPose,FleetPoseFrame,FleetRigPose,ObjectHostPacket,SessionBinding,GuestActionDecision},
 };
 use bevy::{math::DVec3, prelude::{Resource, World}};
 use std::{net::SocketAddrV4, path::Path};
@@ -99,6 +99,13 @@ pub struct ControlsTick {
 }
 
 impl ControlsTick {
+    /// Authenticated V8 per-command decision, matched against real applied
+    /// delta. Presentation must still check current binding, pose, source
+    /// and object/decor witness; an ACK is never a substitute.
+    pub(crate) fn received_guest_action_decisions(&self)->impl Iterator<Item=(SessionBinding,GuestActionDecision)>+'_ {
+        let events:&[GuestEvent]=match &self.session.authority{SessionFrameAuthority::Guest{network,..}=>&network.events,_=>&[]};
+        events.iter().filter_map(|e|match e{GuestEvent::ActionDecision{binding,decision}=>Some((*binding,*decision)),_=>None})
+    }
     /// Ordered authenticated wire events for observation only. The session
     /// bridge owns validation and the guest replica; presentation uses its
     /// confirmed object read, never applies packets to a second mark owner.
@@ -654,7 +661,9 @@ impl GlobalSessionControls {
                     }
                 }
             }
+            let(action_opted,action_ready,_)=bridge.guest_action_v8_status();
             if enabled
+                && (!action_opted||action_ready&&scene.is_some())
                 && self.pose_age_s <= MAX_CONFIRMED_POSE_AGE_S
                 && bridge.confirmed_guest_body_pose().is_some()
                 && (scene.is_none() || bridge.confirmed_object_read().is_some())
