@@ -1826,21 +1826,6 @@
       "updated": "2026-12-29T15:39:58+00:00"
     },
     {
-      "task": "E266-V10-NATIVE-PRESENT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_configured_fx.rs",
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_session_audio.rs",
-        "src/forest_planet/global_tool_presentation.rs",
-        "src/forest_planet/tool_vfx/runtime.rs",
-        "docs/abnahme/E266-guest-configured-v10.md"
-      ],
-      "note": "8ccbe796 actual native V10 late pool fix; independent QA no blocker; E266/E280 codefertig with E250 proof",
-      "updated": "2026-12-29T15:49:34+00:00"
-    },
-    {
       "task": "E260-AUTH-REMOTE-BREATH-OBS",
       "slot": null,
       "state": "ready",
@@ -1960,5 +1945,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:01:14+00:00"
+  "reported_at": "2026-12-29T16:01:46+00:00"
 }
