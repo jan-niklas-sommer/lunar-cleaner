@@ -519,7 +519,7 @@ fn activated(
                 code: normalized(&state.code),
             });
         }
-        Action::Dusk => state.dusk = !state.dusk,
+        Action::Dusk if access.is_none() => state.dusk = !state.dusk,
         Action::Quiet => {
             state.quiet = !state.quiet;
             intents.write(FieldIntent::ReducedMotion(state.quiet));
@@ -847,6 +847,7 @@ fn rebuild(
             .into_iter()
             .enumerate()
             {
+                if k == Action::Dusk && access.is_some() { continue; }
                 buttons.push((
                     k,
                     action(
