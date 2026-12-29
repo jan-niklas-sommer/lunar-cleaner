@@ -55,8 +55,8 @@ struct WaterOptics {
     horizon: Vec4,
     #[uniform(102)]
     zenith: Vec4,
-    // Body-space centre of a real shallow-water optical receiver, and
-    // age+1 sec (0 sentinel = inactive). No displacement or alpha change.
+    // Body-space centre of an actual water optical receiver. Melt age+1 s,
+    // cosmetic precipitation age+3 s (0 inactive). No added alpha/geometry.
     #[uniform(103)]
     rings: [Vec4;MAX_WATER_RINGS],
 }
@@ -98,18 +98,29 @@ const MAX_WATER_RINGS:usize=8;
 const MAX_WATER_RING_TRIANGLES:usize=8192;
 const RING_LIFE_S:f64=1.25;
 const RING_INTERVAL_S:f64=0.11;
-/// Nonpersistent optical receipt queue. Native scene adapter supplies only
-/// actual local positive confirmed heat receipts, never a request or aim-only
-/// hit; this validates their real current shallow-water receiver independently.
+const MAX_RAIN_RINGS:usize=2;
+const RAIN_RING_LIFE_S:f64=0.65;
+#[derive(Clone,Copy,PartialEq,Eq)]
+enum RingKind { Melt,Rain }
+#[derive(Clone,Copy)]
+struct WaterRing { centre:DVec3,at:f64,kind:RingKind }
+impl WaterRing {
+    fn life(self)->f64 {match self.kind{RingKind::Melt=>RING_LIFE_S,RingKind::Rain=>RAIN_RING_LIFE_S}}
+    fn age_offset(self)->f64 {match self.kind{RingKind::Melt=>1.,RingKind::Rain=>3.}}
+}
+/// One nonpersistent optical ring pool. Direct melt requires actual positive
+/// canonical receipts. Weather drops are independent cosmetics, never heat,
+/// and use the same validated actual published water geometry.
 #[derive(Resource,Default)]
 pub(crate) struct WaterRingEvents {
-    rings:Vec<(DVec3,f64)>,
+    rings:Vec<WaterRing>,
     last_attempt:Option<f64>,
 }
 impl WaterRingEvents {
     pub(crate) fn clear(&mut self){self.rings.clear();self.last_attempt=None;}
+    pub(crate) fn clear_rain(&mut self){self.rings.retain(|r|r.kind!=RingKind::Rain);}
     fn expire(&mut self,now:f64) {
-        self.rings.retain(|(_,t)|now>=*t&&now-*t<RING_LIFE_S);
+        self.rings.retain(|r|now>=r.at&&now-r.at<r.life());
         if self.last_attempt.is_some_and(|t|now<t){self.last_attempt=None;}
     }
     pub(crate) fn note_shallow_melt(&mut self,world:&World,stream:&super::GlobalStreamRender,
@@ -125,20 +136,48 @@ impl WaterRingEvents {
         // Real newly thawed ground under a shallow existing lake. Not a
         // made-up transfer from a neighbouring dry point or deep lake floor.
         if sample.water!=WaterKind::Lake||!depth.is_finite()||!(0.0..=0.30).contains(&depth)
-            ||self.rings.len()>=MAX_WATER_RINGS
+            ||self.rings.iter().filter(|r|r.kind==RingKind::Melt).count()>=MAX_WATER_RINGS
             ||self.last_attempt.is_some_and(|t|now-t<RING_INTERVAL_S)
-            ||self.rings.iter().any(|(p,t)|now-*t<0.24&&p.distance_squared(direction*radius)<0.14*0.14)
+            ||self.rings.iter().any(|r|r.kind==RingKind::Melt&&now-r.at<0.24&&r.centre.distance_squared(direction*radius)<0.14*0.14)
         {return false;}
         self.last_attempt=Some(now); // bounded even if current mesh proof fails
-        let Some(centre)=actual_shallow_water(world,stream,direction,radius)else{return false;};
-        self.rings.push((centre,now));true
+        let Some(centre)=actual_water_surface(world,stream,direction,radius,0.45)else{return false;};
+        self.push_melt(centre,now)
+    }
+    fn push_melt(&mut self,centre:DVec3,now:f64)->bool {
+        // Never displace a paid-contact ring for weather. Only a genuinely
+        // proven direct contact may replace the oldest decorative rain slot.
+        if self.rings.len()>=MAX_WATER_RINGS {
+            let Some(i)=self.rings.iter().position(|r|r.kind==RingKind::Rain)else{return false;};
+            self.rings.remove(i);
+        }
+        self.rings.push(WaterRing{centre,at:now,kind:RingKind::Melt});true
+    }
+    pub(crate) fn note_weather_drop(&mut self,world:&World,stream:&super::GlobalStreamRender,
+        direction:DVec3,now:f64,receiver:impl FnOnce(DVec3)->bool)->bool {
+        if !now.is_finite()||now<0.||!direction.is_finite(){return false;}
+        self.expire(now);
+        if world.get_resource::<GlobalWaterSettings>().is_none_or(|s|
+            s.quality==GlobalWaterQuality::Low||s.reduced_motion)
+            ||self.rings.len()>=MAX_WATER_RINGS
+            ||self.rings.iter().filter(|r|r.kind==RingKind::Rain).count()>=MAX_RAIN_RINGS
+        {return false;}
+        let Some(direction)=direction.try_normalize()else{return false;};
+        let Some(sample)=stream.terrain().sample(direction)else{return false;};
+        let Some(radius)=sample.water_surface_radius_m else{return false;};
+        if sample.water!=WaterKind::Lake||!radius.is_finite()||radius<=0.{return false;}
+        let Some(centre)=actual_water_surface(world,stream,direction,radius,f64::MAX)else{return false;};
+        // Additional native canonical snow and exterior gate evaluates the
+        // exact received surface point, not the preselected direction alone.
+        if !receiver(centre){return false;}
+        self.rings.push(WaterRing{centre,at:now,kind:RingKind::Rain});true
     }
     fn uniforms(&mut self,now:f64,enabled:bool)->[Vec4;MAX_WATER_RINGS] {
         let mut result=[Vec4::ZERO;MAX_WATER_RINGS];
         if !enabled||!now.is_finite(){self.clear();return result;}
         self.expire(now);
-        for (i,(centre,t)) in self.rings.iter().enumerate() {
-            result[i]=centre.as_vec3().extend((now-t+1.) as f32);
+        for (i,r) in self.rings.iter().enumerate() {
+            result[i]=r.centre.as_vec3().extend((now-r.at+r.age_offset()) as f32);
         }
         result
     }
@@ -163,8 +202,8 @@ fn radial_triangle(direction:DVec3,a:DVec3,b:DVec3,c:DVec3)->Option<(f64,[f64;3]
     if [u,v,w].iter().any(|x|!x.is_finite()||*x < -1e-7||*x>1.+1e-7){return None;}
     Some((t,[u,v,w]))
 }
-fn actual_shallow_water(world:&World,stream:&super::GlobalStreamRender,
-    direction:DVec3,radius:f64)->Option<DVec3> {
+fn actual_water_surface(world:&World,stream:&super::GlobalStreamRender,
+    direction:DVec3,radius:f64,max_depth:f64)->Option<DVec3> {
     let id=stream.state().grid().cell_for(direction)?;
     // Exactly the actually published water part, not staged/desired LOD or
     // another coincident mesh. Parent retains the original mesh ownership.
@@ -202,7 +241,7 @@ fn actual_shallow_water(world:&World,stream:&super::GlobalStreamRender,
         if let Some((t,[u,v,w]))=radial_triangle(direction,a,b,c) {
             let actual_depth=u*ad+v*bd+w*cd;
             let offset=(t-radius).abs();
-            if offset<=0.50&&(0.005..=0.45).contains(&actual_depth)
+            if offset<=0.50&&(0.005..=max_depth).contains(&actual_depth)
                 &&best.is_none_or(|(d,_)|offset<d) {
                 best=Some((offset,direction*t));
             }
@@ -521,11 +560,30 @@ mod water_ring_source_tests {
     }
     #[test]
     fn optical_history_expires_and_low_clears_without_replay() {
-        let mut state=WaterRingEvents{rings:vec![(DVec3::Y*2000.,3.)],last_attempt:Some(3.)};
+        let mut state=WaterRingEvents{rings:vec![WaterRing{centre:DVec3::Y*2000.,at:3.,kind:RingKind::Melt}],last_attempt:Some(3.)};
         assert_eq!(state.uniforms(3.2,true)[0].w,1.2);
         assert!(state.uniforms(4.5,true).iter().all(|v|*v==Vec4::ZERO));
-        state.rings.push((DVec3::Y*2000.,5.));
+        state.rings.push(WaterRing{centre:DVec3::Y*2000.,at:5.,kind:RingKind::Melt});
         assert!(state.uniforms(5.,false).iter().all(|v|*v==Vec4::ZERO));
         assert!(state.uniforms(5.,true).iter().all(|v|*v==Vec4::ZERO));
+    }
+    #[test]
+    fn cosmetic_rain_never_displaces_direct_and_clears_independently() {
+        let centre=DVec3::Y*2000.;
+        let mut state=WaterRingEvents::default();
+        for _ in 0..6 {assert!(state.push_melt(centre,1.));}
+        for _ in 0..2 {state.rings.push(WaterRing{centre,at:1.,kind:RingKind::Rain});}
+        assert_eq!(state.uniforms(1.25,true)[6].w,3.25);
+        assert!(state.push_melt(centre,1.25));
+        assert!(state.push_melt(centre,1.25));
+        assert!(!state.push_melt(centre,1.25));
+        assert!(state.rings.iter().all(|r|r.kind==RingKind::Melt));
+        state.rings.truncate(1);
+        state.rings.push(WaterRing{centre,at:1.25,kind:RingKind::Rain});
+        state.clear_rain();
+        assert_eq!(state.uniforms(1.5,true)[0].w,1.5);
+        assert_eq!(state.uniforms(1.5,true)[1],Vec4::ZERO);
+        state.rings.push(WaterRing{centre,at:1.25,kind:RingKind::Rain});
+        assert_eq!(state.uniforms(1.91,true)[1],Vec4::ZERO);
     }
 }

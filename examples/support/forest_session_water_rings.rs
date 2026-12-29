@@ -7,6 +7,10 @@ use bevy::transform::TransformSystems;
 use transport::{ActionContact,ActionOutcome,EquipmentActionOutcome,SessionBinding};
 
 const MAX_PENDING:usize=8;
+// 8 confirmed 30 Hz world ticks = 0.267 s, no wall-clock rain simulation or
+// catch-up burst from missing, hidden or unconfirmed weather frames.
+const RAIN_BUCKET_TICKS:u64=8;
+const RAIN_RADIUS_M:f64=8.;
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 struct Key{
     generation:u64,world:replica::WorldIdentity,role:SessionRole,guest:Option<u64>,
@@ -15,7 +19,7 @@ struct Key{
 struct Receipt {source:u64,point:DVec3}
 struct Batch {seen_at:f64,frontier:u64,frame:LocalFrame,receipts:Vec<Receipt>}
 #[derive(Resource,Default)]
-struct Ingress{key:Option<Key>,last_seen:Option<u64>,batch:Option<Batch>}
+struct Ingress{key:Option<Key>,last_seen:Option<u64>,last_rain_bucket:Option<u64>,batch:Option<Batch>}
 pub(super) fn install(app:&mut App){
     // No water plugin in the historical/nonvisual route: no added owner.
     if !app.world().contains_resource::<WaterRingEvents>()
@@ -165,10 +169,59 @@ fn current_scene(world:&World)->Option<(Key,f64,LocalFrame,u64)>{
     {return None;}
     Some((key,now,pilot.frame,frontier))
 }
+// A deterministic cosmetic precipitation candidate, not an E176 particle
+// hit or a gameplay event. Only the exact received current water triangle
+// and authoritative clear snow/exterior read can turn it into a ring.
+fn cosmetic_rain_direction(seed:u64,bucket:u64,observer:DVec3,radius:f64)->Option<DVec3>{
+    fn hash(mut v:u64)->f64{
+        v=v.wrapping_add(0x9e3779b97f4a7c15);
+        v=(v^(v>>30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        v=(v^(v>>27)).wrapping_mul(0x94d049bb133111eb);
+        ((v^(v>>31))>>11) as f64/((1u64<<53) as f64)
+    }
+    if !observer.is_finite()||!radius.is_finite()||radius<RAIN_RADIUS_M{return None;}
+    let up=observer.try_normalize()?;
+    let x=up.any_orthonormal_vector();
+    let z=up.cross(x);
+    let angle=std::f64::consts::TAU*hash(seed^bucket);
+    let tangent_radius=(0.5+(RAIN_RADIUS_M-0.5)*hash(seed.rotate_left(19)^bucket).sqrt())/radius;
+    (up+(x*angle.cos()+z*angle.sin())*tangent_radius).try_normalize()
+}
+fn rain_request(world:&World,frame:LocalFrame)->Option<(u64,DVec3)> {
+    let play=world.get_resource::<NativeSessionPlay>()?;
+    let visual=world.get_resource::<NativeVisualSession>()?;
+    let time=play.bridge.confirmed_world_time()?;
+    let weather=visual.current_weather(time.phase_tick)?;
+    let actual=world.get_resource::<WeatherPresentation>()?;
+    let projected=weather.decorative.as_ref()?;
+    if !actual.enabled||!actual.precipitation||actual.reduced_motion||!actual.input.exterior
+        ||!projected.enabled||!projected.precipitation||projected.reduced_motion||!projected.input.exterior
+        ||weather.hud.confirmed_cover!=Some(0.)
+        ||!weather.shared.ice_rain.is_finite()||weather.shared.ice_rain<=0.05
+        ||!actual.input.ice_rain.is_finite()||actual.input.ice_rain<=0.05
+        ||actual.input.visual_time_s.to_bits()!=weather.visual_time_s.to_bits()
+        // Compare only the actual precipitation owner fields; independent
+        // approved volume fog may adjust its own fog scalar later.
+        ||actual.input.ice_rain.to_bits()!=projected.input.ice_rain.to_bits()
+        ||actual.input.camera_world!=projected.input.camera_world
+        ||actual.input.origin_world!=projected.input.origin_world
+        ||world.get_resource::<cozy_menu::FieldState>()?.quiet
+        ||world.get_resource::<GlobalWaterSettings>().is_none_or(|s|
+            s.quality==GlobalWaterQuality::Low||s.reduced_motion)
+    {return None;}
+    let observer=DVec3::from_array(play.controls.hud(&play.bridge).ok()?.confirmed_local_pose?.camera_origin);
+    let rendered_eye=frame.local_to_body(actual.input.camera_world.as_dvec3());
+    // The projected original weather and actual body camera must still be
+    // this current rebased exterior observer, not a prior pose or garage.
+    if !observer.is_finite()||!rendered_eye.is_finite()||observer.distance_squared(rendered_eye)>0.05*0.05
+    {return None;}
+    Some((time.phase_tick/RAIN_BUCKET_TICKS,observer))
+}
 fn submit(world:&mut World){
     world.resource_scope(|world,mut state:Mut<Ingress>|{
         let Some((key,now,frame,frontier))=current_scene(world)else{
             state.batch=None;
+            state.last_rain_bucket=None;
             if let Some(mut rings)=world.get_resource_mut::<WaterRingEvents>(){rings.clear();}
             return;
         };
@@ -177,19 +230,57 @@ fn submit(world:&mut World){
             if let Some(mut rings)=world.get_resource_mut::<WaterRingEvents>(){rings.clear();}
             return;
         }
-        let Some(batch)=state.batch.take()else{return;};
         // Actual later local/fleet/automation receipts may advance the
         // monotone frontier in this same frame. They cannot change this
         // already accepted body-space optical event. Unknown/later frames
         // and restored/rejoined worlds must not replay it.
-        if batch.seen_at.to_bits()!=now.to_bits()||batch.frame!=frame||batch.frontier>frontier{return;}
+        let batch=state.batch.take().filter(|b|
+            b.seen_at.to_bits()==now.to_bits()&&b.frame==frame&&b.frontier<=frontier);
         world.resource_scope(|world,mut rings:Mut<WaterRingEvents>|{
             let Some(stream)=world.get_resource::<GlobalStreamRender>()else{return;};
-            // Newest actual point first. A dry/unsupported point is omitted;
-            // the receiver enforces the single short attempt-rate frontier.
-            for receipt in batch.receipts.into_iter().rev() {
-                if rings.note_shallow_melt(world,stream,receipt.point,now){break;}
+            // Direct positive receipts retain their original priority, old
+            // attempt-rate frontier and maximum capacity, even during rain.
+            if let Some(batch)=batch {
+                for receipt in batch.receipts.into_iter().rev() {
+                    if rings.note_shallow_melt(world,stream,receipt.point,now){break;}
+                }
             }
+            let Some((bucket,observer))=rain_request(world,frame)else{
+                rings.clear_rain();
+                state.last_rain_bucket=None;
+                return;
+            };
+            // Never replay old or skipped buckets. First current state just
+            // seeds the frontier; a failed geometric witness consumes it.
+            // Expensive receiver checks/candidate construction only run on a
+            // newly confirmed bucket, not every native render frame.
+            let Some(prior)=state.last_rain_bucket else{state.last_rain_bucket=Some(bucket);return;};
+            if bucket<prior{rings.clear_rain();return;}
+            if bucket==prior{return;}
+            state.last_rain_bucket=Some(bucket);
+            let (Some(play),Some(view))=(world.get_resource::<NativeSessionPlay>(),world.get_resource::<WorldView>())else{return;};
+            if !matches!(view.support.weather_support_site(observer),preview_world_support::WeatherSupportSite::Exterior){
+                rings.clear_rain();return;
+            }
+            let Some(direction)=cosmetic_rain_direction(view.terrain.seed(),bucket,observer,view.terrain.radius_m())else{return;};
+            let Some(frost)=play.bridge.surface()else{return;};
+            rings.note_weather_drop(world,stream,direction,now,|centre|
+                centre.distance_squared(observer)<=9.*9.
+                &&centre.try_normalize().is_some_and(|d|frost.frost_at(d)==Some(0))
+                &&matches!(view.support.weather_support_site(centre),preview_world_support::WeatherSupportSite::Exterior));
         });
     });
+}
+#[cfg(test)]
+mod rain_direction_source_tests{
+    use super::*;
+    #[test]
+    fn cosmetic_candidates_are_stable_bounded_and_do_not_need_a_wall_clock(){
+        let observer=DVec3::Y*2001.8;
+        let a=cosmetic_rain_direction(42,19,observer,2000.).unwrap();
+        let b=cosmetic_rain_direction(42,19,observer,2000.).unwrap();
+        assert_eq!(a,b);
+        assert!(a.distance_squared(DVec3::Y)*2000.*2000.<=RAIN_RADIUS_M*RAIN_RADIUS_M);
+        assert!(cosmetic_rain_direction(42,19,DVec3::ZERO,2000.).is_none());
+    }
 }
