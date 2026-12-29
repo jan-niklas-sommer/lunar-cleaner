@@ -164,6 +164,8 @@ impl SessionAudioBridge {
         self.voices.stop_all(commands);
         self.generation=None; self.last_serial=0; self.distance_m=0.;
     }
+    /// Existing owned sink IDs/gains, no authority or independent source.
+    pub(crate) fn live_targets(&self,cfg:GlobalAudioConfig)->[Option<(Entity,f32)>;5]{self.voices.live_targets(cfg)}
     pub fn present(
         &mut self, commands: &mut Commands, clips: &Assets<PcmClip>,
         cues: Option<&GlobalAudioCues>, surface: Option<&FrostSurface>,

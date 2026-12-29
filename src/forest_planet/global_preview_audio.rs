@@ -90,6 +90,13 @@ impl GlobalAudioCues {
         self.tools.get(id)
     }
 }
+/// Native presentation group scales, excluding the existing GlobalVolume.
+/// Historical callers leave this absent; none of their proof gains change.
+#[derive(Clone,Copy,Debug)]
+pub struct NativeWorldGains{pub tools:f32,pub ambience:f32}
+impl NativeWorldGains{
+    fn bounded(v:f32)->f32{if v.is_finite()&&(0. ..=1.).contains(&v){v}else{0.}}
+}
 /// Presentation settings, not speed/heat balancing. May be varied by movement
 /// mode without changing actual motion or the canonical frost mask.
 #[derive(Clone, Copy, Debug)]
@@ -100,6 +107,7 @@ pub struct GlobalAudioConfig {
     pub wind_gain: f32,
     pub step_gain: f32,
     pub heat_gain: f32,
+    pub native_mix:Option<NativeWorldGains>,
 }
 impl Default for GlobalAudioConfig {
     fn default() -> Self {
@@ -110,8 +118,17 @@ impl Default for GlobalAudioConfig {
             wind_gain: 0.15,
             step_gain: 0.20,
             heat_gain: 0.12,
+            native_mix:None,
         }
     }
+}
+impl GlobalAudioConfig{
+    fn tool_scale(self)->f32{self.native_mix.map_or(1.,|g|NativeWorldGains::bounded(g.tools))}
+    fn ambient_scale(self)->f32{self.native_mix.map_or(1.,|g|NativeWorldGains::bounded(g.ambience))}
+    fn local_heat(self)->f32{self.heat_gain*self.tool_scale()}
+    fn local_hiss(self,base:f32)->f32{base*self.tool_scale()}
+    fn local_wind(self)->f32{self.wind_gain*self.ambient_scale()}
+    fn local_step(self)->f32{self.step_gain*self.ambient_scale()}
 }
 #[derive(Clone, Copy, Debug)]
 pub struct HeatContact<'a> {
@@ -284,6 +301,7 @@ pub struct GlobalPreviewAudio {
     heat: PreviewHeatAudio,
     action: ToolUse,
     melt: MeltVoice,
+    melt_gain:f32,
     ignition: Option<Entity>,
     activation_mode: Option<bool>,
     confirmed_revision: Option<u64>,
@@ -306,6 +324,14 @@ impl GlobalPreviewAudio {
         *self=Self::default();
     }
 
+    /// Absolute sink level remains a native output concern. Return only
+    /// these five existing owned entities with their true LOCAL gains, not
+    /// an extra voice, phase restart, or globally scanning mixer.
+    pub(crate) fn live_targets(&self,cfg:GlobalAudioConfig)->[Option<(Entity,f32)>;5]{
+        [self.wind.map(|e|(e,cfg.local_wind())),self.foot.map(|e|(e,cfg.local_step())),
+            self.heat.voice_entity().map(|e|(e,cfg.local_heat())),
+            self.melt.voice_entity().map(|e|(e,self.melt_gain)),self.ignition.map(|e|(e,cfg.local_heat()))]
+    }
     pub fn tick(
         &mut self,
         commands: &mut Commands,
@@ -336,7 +362,7 @@ impl GlobalPreviewAudio {
             contact.tool_id,
             contact.pulse_s,
             cue,
-            cfg.heat_gain,
+            cfg.local_heat(),
         );
         decision
     }
@@ -376,7 +402,7 @@ impl GlobalPreviewAudio {
         let enabled = input.controls_enabled
             && input.supported
             && cue.is_some()
-            && valid_gain(cfg.heat_gain)
+            && valid_gain(cfg.local_heat())
             && frame.dt_s.is_finite()
             && frame.dt_s >= 0.
             && input.pulse_s.is_finite()
@@ -418,7 +444,7 @@ impl GlobalPreviewAudio {
             input.tool_id,
             input.pulse_s,
             cue,
-            cfg.heat_gain,
+            cfg.local_heat(),
         );
         if decision.heat.stop || decision.heat.play.is_some() {
             stop(commands, &mut self.ignition);
@@ -431,7 +457,7 @@ impl GlobalPreviewAudio {
                 commands
                     .spawn((
                         AudioPlayer(cues.ignition.clone()),
-                        PlaybackSettings::DESPAWN.with_volume(Volume::Linear(cfg.heat_gain)),
+                        PlaybackSettings::DESPAWN.with_volume(Volume::Linear(cfg.local_heat())),
                     ))
                     .id(),
             );
@@ -442,6 +468,7 @@ impl GlobalPreviewAudio {
             "feuerstock" | "feuerzeug" => 0.026,
             _ => 0.046,
         };
+        self.melt_gain=cfg.local_hiss(hiss_gain);
         self.melt.tick(
             commands,
             enabled && hiss_duration > 0.,
@@ -450,7 +477,7 @@ impl GlobalPreviewAudio {
             frame.dt_s,
             &cues.melt_hiss,
             hiss_duration,
-            hiss_gain,
+            self.melt_gain,
         );
         // The shared impulse may decay naturally on release; all channels
         // stop immediately on an actual disabled controls transition.
@@ -467,16 +494,17 @@ impl GlobalPreviewAudio {
         self.begin_tool_mode(commands,clips,cues,frame.world_epoch,true);
         self.clear_guest_equipment_mode(commands);
         let cue=cues.tool("atem").and_then(|h|clips.get(h).map(|p|(h,p.seconds())));
-        let enabled=enabled&&cue.is_some()&&valid_gain(cfg.heat_gain)&&frame.dt_s.is_finite()&&frame.dt_s>=0.
+        let enabled=enabled&&cue.is_some()&&valid_gain(cfg.local_heat())&&frame.dt_s.is_finite()&&frame.dt_s>=0.
             &&pulse_s.is_finite()&&pulse_s>0.;
         let fresh=accepted.filter(|(serial,_)|*serial>self.guest_action_serial);
         if let Some((serial,_))=fresh{self.guest_action_serial=serial;}
         if enabled&&fresh.is_some(){self.heat.confirm_local_pulse(self.guest_action_serial);}
         let valid=enabled&&(fresh.is_some()||self.heat.finishing_local_impulse("atem",self.guest_action_serial));
-        decision.heat=self.heat.tick(commands,frame.dt_s,valid,self.guest_action_serial,"atem",pulse_s,cue,cfg.heat_gain);
+        decision.heat=self.heat.tick(commands,frame.dt_s,valid,self.guest_action_serial,"atem",pulse_s,cue,cfg.local_heat());
         let duration=clips.get(&cues.melt_hiss).map_or(0.,|p|p.seconds());
+        self.melt_gain=cfg.local_hiss(0.013);
         self.melt.tick(commands,enabled&&duration>0.,0,enabled&&fresh.is_some_and(|(_,changed)|changed),frame.dt_s,
-            &cues.melt_hiss,duration,0.013);
+            &cues.melt_hiss,duration,self.melt_gain);
         decision
     }
     /// V9 accepted direct tool on the actual current binding-owned mount.
@@ -496,7 +524,7 @@ impl GlobalPreviewAudio {
         }
         let cue=cues.tool(tool_id).and_then(|h|clips.get(h).map(|p|(h,p.seconds())));
         let enabled=enabled&&generation>0&&APPROVED_DIRECT_TOOLS.get(index).is_some_and(|(id,_)|*id==tool_id)
-            &&cue.is_some()&&valid_gain(cfg.heat_gain)&&frame.dt_s.is_finite()&&frame.dt_s>=0.&&pulse_s.is_finite()&&pulse_s>0.;
+            &&cue.is_some()&&valid_gain(cfg.local_heat())&&frame.dt_s.is_finite()&&frame.dt_s>=0.&&pulse_s.is_finite()&&pulse_s>0.;
         let continuous=cue.is_some_and(|(_,duration)|f64::from(duration)>f64::from(pulse_s)+0.00001);
         let fresh=accepted.filter(|(serial,_)|*serial>self.guest_action_serial);
         if let Some((serial,_))=fresh{self.guest_action_serial=serial;}
@@ -509,14 +537,15 @@ impl GlobalPreviewAudio {
         if !enabled||continuous&&!held{self.guest_equipment_tail_s=0.;}
         let valid=enabled&&if continuous{held&&(audible.is_some()||self.guest_equipment_tail_s>0.)}
             else{audible.is_some()||self.heat.finishing_local_impulse(tool_id,self.guest_action_serial)};
-        decision.heat=self.heat.tick(commands,frame.dt_s,valid,self.guest_action_serial,tool_id,pulse_s,cue,cfg.heat_gain);
+        decision.heat=self.heat.tick(commands,frame.dt_s,valid,self.guest_action_serial,tool_id,pulse_s,cue,cfg.local_heat());
         if decision.heat.stop||decision.heat.play.is_some(){stop(commands,&mut self.ignition);}
         if decision.heat.play==Some(HeatPlayback::ContinuousLoop)&&tool_id=="feuerzeug"&&clips.get(&cues.ignition).is_some(){
-            self.ignition=Some(commands.spawn((AudioPlayer(cues.ignition.clone()),PlaybackSettings::DESPAWN.with_volume(Volume::Linear(cfg.heat_gain)))).id());
+            self.ignition=Some(commands.spawn((AudioPlayer(cues.ignition.clone()),PlaybackSettings::DESPAWN.with_volume(Volume::Linear(cfg.local_heat())))).id());
         }
         let duration=clips.get(&cues.melt_hiss).map_or(0.,|p|p.seconds());
         let gain=match tool_id{"atem"=>0.013,"feuerstock"|"feuerzeug"=>0.026,_=>0.046};
-        self.melt.tick(commands,enabled&&duration>0.,index,audible.is_some_and(|(_,changed)|changed),frame.dt_s,&cues.melt_hiss,duration,gain);
+        self.melt_gain=cfg.local_hiss(gain);
+        self.melt.tick(commands,enabled&&duration>0.,index,audible.is_some_and(|(_,changed)|changed),frame.dt_s,&cues.melt_hiss,duration,self.melt_gain);
         decision
     }
     fn clear_guest_equipment_mode(&mut self,commands:&mut Commands){
@@ -567,7 +596,11 @@ impl GlobalPreviewAudio {
         cfg: GlobalAudioConfig,
     ) -> GlobalAudioDecision {
         let mut decision = GlobalAudioDecision::default();
-        let wind_key = (valid_gain(cfg.wind_gain) && clips.get(&cues.wind).is_some())
+        let wind_gain=cfg.local_wind();
+        // In the native mix the separate local group value is NOT part of
+        // the source identity; live gain is updated on the actual existing
+        // sink without restarting its phase. Legacy signature unchanged.
+        let wind_key = (valid_gain(wind_gain) && clips.get(&cues.wind).is_some())
             .then_some((cues.wind.id(), cfg.wind_gain));
         if wind_key != self.wind_signature {
             stop(commands, &mut self.wind);
@@ -577,7 +610,7 @@ impl GlobalPreviewAudio {
                     commands
                         .spawn((
                             AudioPlayer(cues.wind.clone()),
-                            PlaybackSettings::LOOP.with_volume(Volume::Linear(cfg.wind_gain)),
+                            PlaybackSettings::LOOP.with_volume(Volume::Linear(wind_gain)),
                         ))
                         .id(),
                 );
@@ -585,10 +618,10 @@ impl GlobalPreviewAudio {
             }
         }
         let step = self.cadence.tick(frame, mask.radius_m(), cfg);
-        if step.reset || !valid_gain(cfg.step_gain) {
+        if step.reset || !valid_gain(cfg.local_step()) {
             stop(commands, &mut self.foot);
         }
-        if valid_gain(cfg.step_gain) {
+        if valid_gain(cfg.local_step()) {
             if let Some(surface) = step
                 .point
                 .and_then(|d| surface_at(mask, d, cfg.snow_threshold))
@@ -604,7 +637,7 @@ impl GlobalPreviewAudio {
                             .spawn((
                                 AudioPlayer(cue.clone()),
                                 PlaybackSettings::DESPAWN
-                                    .with_volume(Volume::Linear(cfg.step_gain)),
+                                    .with_volume(Volume::Linear(cfg.local_step())),
                             ))
                             .id(),
                     );

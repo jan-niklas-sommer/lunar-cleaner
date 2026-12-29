@@ -170,7 +170,8 @@ pub(super) fn sound(
     mut sinks: Query<&mut AudioSink, With<OwnedSeatSink>>,
     remote_context:(Option<Res<NativeSessionPlay>>,Option<Res<RemoteFleetArtRead>>,Option<Res<GlobalStreamRender>>,
         Option<Res<cozy_menu::FieldState>>,Option<Res<native_interface::NativeMapFrame>>,
-        Query<&Window,With<PrimaryWindow>>,Query<(&Transform,&Visibility,&InheritedVisibility)>),
+        Query<&Window,With<PrimaryWindow>>,Query<(&Transform,&Visibility,&InheritedVisibility)>,
+        Option<Res<crate::native_audio::NativeAudioGroups>>),
 ) {
     // Bevy applies GlobalVolume to *new* sinks at creation. The streaming
     // seat source lives through seat changes, so set its actual sink to the
@@ -182,7 +183,7 @@ pub(super) fn sound(
         if sink.volume().to_linear() != gain { sink.set_volume(Volume::Linear(gain)); }
     }
     let (camera_state,camera)=*camera;
-    let (native,remote_art,stream,book,map,windows,roots)=remote_context;
+    let (native,remote_art,stream,book,map,windows,roots,groups)=remote_context;
     let local=play.view();
     let local_seat=local.as_ref().and_then(|play|f.index.filter(|&i|{
         f.driven&&pilot.captured&&!f.menu&&!f.charging&&f.recall==0.
@@ -266,6 +267,19 @@ pub(super) fn sound(
             if let Some(impact)=r.contact{
                 let a=remote_distance_gain(camera.translation.distance(impact));
                 layers[3]=Perspective::new(camera,impact,r.camera_m,false).layer(0.12*a,0.95);
+            }
+        }
+    }
+    if let Some(groups)=groups.as_deref(){
+        let engines=groups.gain(crate::native_audio::AudioGroup::Machines);
+        let work=groups.gain(crate::native_audio::AudioGroup::Tools);
+        for layers in &mut target{
+            for (index,layer) in layers.iter_mut().enumerate(){
+                // Same one sampleclock: engine/flight layer vs real device
+                // and contact channels, both subordinate to World. Master
+                // still belongs only to the actual OwnedSeatSink above.
+                let scale=if index<2{engines}else{work};
+                layer.left*=scale;layer.right*=scale;
             }
         }
     }

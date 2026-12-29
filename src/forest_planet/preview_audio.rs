@@ -153,6 +153,8 @@ pub struct PreviewHeatAudio {
 }
 
 impl PreviewHeatAudio {
+    /// Existing sole owned sink, for presentation-only live level updates.
+    pub(crate) fn voice_entity(&self)->Option<Entity>{self.voice}
     /// Native session disappeared; do not retain its last loop or cadence.
     pub fn stop_all(&mut self, commands:&mut Commands) {
         if let Some(entity)=self.voice.take() {
@@ -257,6 +259,8 @@ pub struct MeltVoice {
     remaining: f32,
 }
 impl MeltVoice {
+    /// Existing sole owned hiss sink, never a new receipt or playback owner.
+    pub(crate) fn voice_entity(&self)->Option<Entity>{self.voice}
     pub fn stop_all(&mut self, commands:&mut Commands) {
         if let Some(entity)=self.voice.take() {
             commands.entity(entity).try_despawn();

@@ -5,6 +5,9 @@ use bevy::{audio::{AudioSink,AudioSinkPlayback,GlobalVolume,Volume},input_focus:
 use global_session_audio::{MenuCue,SessionAudioBridge,SessionAudioRead,SessionMenuAudio,SessionMenuCues};
 #[path="forest_session_robot_audio.rs"]
 mod robot_audio;
+#[path="forest_session_audio_groups.rs"]
+mod groups;
+pub(super) use groups::{AudioGroup,NativeAudioGroups,group_gain,apply_group,apply_master};
 
 #[derive(Resource)]
 struct AudioSourceRoot { root:PathBuf,fieldbook:bool }
@@ -113,8 +116,9 @@ impl WeatherAmbience {
     fn present(&mut self,commands:&mut Commands,sinks:&mut Query<&mut AudioSink>,bank:Option<&WeatherAmbienceCues>,
         weather:Option<&global_weather::ForestWeatherFrame>,forest:Option<&global_living_nature::ReleasedForestRead>,
         call_allowed:bool,players:&Query<(),With<AudioPlayer<pcm::PcmClip>>>,
-        generation:u64,dt:f32,master:f32) {
-        if generation==0||!master.is_finite()||!(0.0..=1.0).contains(&master)||!dt.is_finite()||dt<0. {
+        generation:u64,dt:f32,master:f32,group:f32) {
+        if generation==0||!master.is_finite()||!(0.0..=1.0).contains(&master)
+            ||!group.is_finite()||!(0. ..=1.).contains(&group)||!dt.is_finite()||dt<0. {
             self.clear(commands);return;
         }
         if self.generation!=Some(generation) {self.clear(commands);self.generation=Some(generation);}
@@ -141,7 +145,7 @@ impl WeatherAmbience {
             &&shared.fog.is_finite()&&shared.fog<=0.35;
         let tick=shared.tick;
         let forward=self.call_clock.highest.is_none_or(|prior|tick>=prior);
-        let call_source=forest.filter(|_|call_allowed&&master>0.&&calm&&forward&&weather.hud.confirmed_cover==Some(0.));
+        let call_source=forest.filter(|_|call_allowed&&master>0.&&group>0.&&calm&&forward&&weather.hud.confirmed_cover==Some(0.));
         let binding=call_source.map(|r|(r.seed,r.anchor));
         if self.call_binding!=binding
             ||self.call_clock.previous.is_some_and(|prior|tick<prior||tick-prior>CALL_SLACK){
@@ -153,12 +157,13 @@ impl WeatherAmbience {
         if self.call.is_some_and(|v|tick>=v.expires||call_source.is_none_or(|r|r.anchor!=v.anchor)){
             self.stop_call(commands);
         }
-        let call_gain=call_source.map_or(0.,|r|{
+        let call_base=call_source.map_or(0.,|r|{
             let proximity=((38.-r.distance_m)/24.).clamp(0.,1.);
             // Calls have a quieter original RMS than the existing loops, so
             // reserve an audible but bounded fraction of the same 0.12 bus.
             0.078*r.release.sqrt()*proximity*proximity*(3.-2.*proximity)
         });
+        let call_gain=call_base*group;
         if call_gain<=0.0001{self.stop_call(commands);}
         if let Some(voice)=self.call{
             if let Ok(mut sink)=sinks.get_mut(voice.entity){
@@ -174,9 +179,11 @@ impl WeatherAmbience {
                 self.call=Some(ForestCallVoice{entity,anchor:source.anchor,expires:tick.saturating_add(2*CALL_SLACK)});
             }
         }
-        let bed_budget=(AMBIENCE_BUS_BUDGET-self.call.map_or(0.,|_|call_gain)).max(0.);
+        // Scale the shared bus ONCE after allocating its actual call/bed
+        // budget. The live master is applied only to actual existing sinks.
+        let bed_budget=(AMBIENCE_BUS_BUDGET-self.call.map_or(0.,|_|call_base)).max(0.);
         for (index,layer) in WEATHER_LAYERS.iter().copied().enumerate() {
-            let local_gain=(planned[layer.index()].gain*bed_budget).clamp(0.,bed_budget);
+            let local_gain=(planned[layer.index()].gain*bed_budget).clamp(0.,bed_budget)*group;
             let absolute_gain=local_gain*master;
             if let Some(e)=self.voices[index] {
                 // Bevy applies GlobalVolume to new sinks once; live changes use
@@ -184,7 +191,7 @@ impl WeatherAmbience {
                 if let Ok(mut sink)=sinks.get_mut(e) {if sink.volume().to_linear()!=absolute_gain {sink.set_volume(Volume::Linear(absolute_gain));}}
                 // A zero-gain loop retains its real playback phase until the
                 // actual weather lifetime ends, avoiding restart/click churn.
-            } else if local_gain>0.0001 {
+            } else if local_gain>0.0001&&master>0. {
                 if let Some(handle)=bank.handle(index){
                     self.voices[index]=Some(commands.spawn((AudioPlayer(handle.clone()),
                         PlaybackSettings::LOOP.with_volume(Volume::Linear(local_gain)))).id());
@@ -221,6 +228,7 @@ impl MenuQueue {
 }
 
 pub(super) fn install(app:&mut App,root:PathBuf,fieldbook:bool) {
+    if fieldbook{groups::install(app).expect("valid private native audio groups");}
     let mut clock=NativeAudioClock::default();
     if app.world().contains_resource::<NativeSessionPlay>() {clock.new_lifetime();}
     app.insert_resource(clock).insert_resource(AudioSourceRoot {root,fieldbook})
@@ -376,14 +384,20 @@ fn present_audio(
         (Option<Res<native_fleet::NativeFleetFrame>>,Option<Res<GlobalDecorBridge>>,
          Option<Res<VerifiedOwnerTreeBank>>,Option<Res<native_owner_trees::NativeOwnerTreeCollision>>,
          Option<Res<global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>>,
-         Option<Res<native_fleet::NativeFleetOriginals>>)),
+         Option<Res<native_fleet::NativeFleetOriginals>>),Option<Res<NativeAudioGroups>>),
 ) {
-    let (weather_bank,visuals,mut weather_bed,mut sinks,time,fleet,mut robots,released_forest,sky,players,seat_context)=weather_context;
+    let (weather_bank,visuals,mut weather_bed,mut sinks,time,fleet,mut robots,released_forest,sky,players,seat_context,groups)=weather_context;
     let (fleet_gate,decor,trees,collision,model_bank,models)=seat_context;
     let gain=master_volume(volume.as_deref());
-    // Bevy applies GlobalVolume to new sources itself, not existing sinks.
-    // Stop owned voices on actual level change/mute, never double-multiply.
-    if *last_gain!=Some(gain) {audio.clear(&mut commands);*last_gain=Some(gain);}
+    let managed=groups.is_some();
+    let ambience=groups.as_deref().map_or(1.,|g|g.gain(AudioGroup::Ambience));
+    let tools=groups.as_deref().map_or(1.,|g|g.gain(AudioGroup::Tools));
+    let machines=groups.as_deref().map_or(1.,|g|g.gain(AudioGroup::Machines));
+    // The historical comparison path keeps its original behavior. A real
+    // Fieldbook gain/mute change must NOT reset its accepted action, object,
+    // and receipt frontiers or rewind a still-running original loop.
+    if !managed&&*last_gain!=Some(gain){audio.clear(&mut commands);}
+    *last_gain=Some(gain);
     let mut read=clock.read.take();
     let common=play.as_deref().filter(|p|clock.active&&camera.is_active&&window.focused&&!p.shop
         &&fleet.as_ref().is_none_or(|f|!f.garage_open())
@@ -422,7 +436,10 @@ fn present_audio(
             r.guest_confirmed_action=current.and_then(|p|visuals.as_deref().and_then(|v|v.guest_action_audio(p,&pilot,&stream,&view)));
         }
     }
-    let read=read.as_ref().filter(|r|r.generation==clock.generation&&gain.is_finite()&&gain>0.&&current.is_some());
+    let valid_master=gain.is_finite()&&if managed{(0. ..=1.).contains(&gain)}else{gain>0.};
+    // Observe the actual accepted read while muted so its receipt/Guest
+    // serial is consumed silently, not replayed on audible gain restoration.
+    let read=read.as_ref().filter(|r|r.generation==clock.generation&&valid_master&&current.is_some());
     // Never accumulate hidden/muted/disconnected movement for later replay.
     if read.is_none(){clock.guest_foot=None;}
     let weather=ambient_current.and_then(|p|p.bridge.confirmed_world_time()).and_then(|stamp|
@@ -447,16 +464,29 @@ fn present_audio(
         ).then_some(read)
     });
     let mut cfg=GlobalAudioConfig::default();
+    if managed{
+        let audible=valid_master&&gain>0.;
+        cfg.native_mix=Some(global_preview_audio::NativeWorldGains{tools:if audible{tools}else{0.},ambience:if audible{ambience}else{0.}});
+    }
     // Do not layer the existing generic wind plus the weather mix.
     if weather.is_some() {cfg.wind_gain=0.;}
     audio.present(&mut commands,&clips,cues.as_deref(),current.and_then(|p|p.bridge.surface()),read,cfg);
+    if managed&&valid_master{
+        for (entity,local) in audio.live_targets(cfg).into_iter().flatten(){
+            // New sinks receive local group gain at spawn and Bevy applies
+            // GlobalVolume once. Only existing owned sinks need the live
+            // absolute product below; never multiply their previous volume.
+            if let Ok(mut sink)=sinks.get_mut(entity){let absolute=local*gain;
+                if sink.volume().to_linear()!=absolute{sink.set_volume(Volume::Linear(absolute));}}
+        }
+    }
     let daylight=sky.as_ref().is_some_and(|s|s.enabled&&s.input.sun_elevation_deg.is_finite()&&s.input.sun_elevation_deg>=10.);
     // The existing confirmed local audio frame supplies actual grounded feet
     // (Guest receives them from the authenticated pose); no predicted path.
     let call_allowed=daylight&&read.is_some_and(|r|r.grounded);
     weather_bed.present(&mut commands,&mut sinks,weather_bank.as_deref(),weather,forest,call_allowed,&players,
-        clock.generation,time.delta_secs(),gain);
-    robots.present(&mut commands,&mut sinks,current,read,clock.generation,gain);
+        clock.generation,time.delta_secs(),gain,ambience);
+    robots.present(&mut commands,&mut sinks,current,read,clock.generation,gain,machines);
 }
 
 pub(super) fn menu_cue(world:&mut World,cue:MenuCue) {
@@ -491,16 +521,20 @@ fn focus_cue(
 fn present_menu_audio(
     mut commands:Commands,cues:Option<Res<SessionMenuCues>>,mut queue:ResMut<MenuQueue>,
     mut audio:Local<SessionMenuAudio>,time:Res<Time>,window:Single<&Window,With<PrimaryWindow>>,
-    volume:Option<Res<GlobalVolume>>,mut last_gain:Local<Option<f32>>,
+    volume:Option<Res<GlobalVolume>>,mut last_gain:Local<Option<(f32,f32)>>,
+    groups:Option<Res<NativeAudioGroups>>,
 ) {
     let gain=master_volume(volume.as_deref());
-    if *last_gain!=Some(gain) {audio.stop(&mut commands);*last_gain=Some(gain);}
+    let ui_gain=groups.as_deref().map_or(1.,|g|g.gain(AudioGroup::Ui));
+    let signature=(gain,ui_gain);
+    if *last_gain!=Some(signature) {audio.stop(&mut commands);*last_gain=Some(signature);}
     let observed=std::mem::take(&mut queue.0);
-    if !window.focused||!gain.is_finite()||gain<=0. {audio.stop(&mut commands);return;}
-    if let Some(cues)=cues {audio.present(&mut commands,&cues,&observed,time.elapsed_secs_f64(),1.);}
+    if !window.focused||!gain.is_finite()||gain<=0.||ui_gain<=0. {audio.stop(&mut commands);return;}
+    if let Some(cues)=cues {audio.present(&mut commands,&cues,&observed,time.elapsed_secs_f64(),ui_gain);}
     else{audio.stop(&mut commands);}
     // FieldState.quiet is explicitly reduced motion, not an audio-mute alias.
-    // Existing GlobalVolume owns real global mute/mix; no fake menu preference.
+    // Existing GlobalVolume is the sole master; only this actual UI voice
+    // receives the independently selected UI-group gain. World never gates UI.
 }
 
 #[cfg(test)]

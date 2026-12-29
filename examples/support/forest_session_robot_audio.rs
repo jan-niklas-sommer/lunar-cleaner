@@ -46,7 +46,7 @@ impl RobotAudio{
 }
 impl RobotAudioContext<'_,'_>{
     pub(super) fn present(&mut self,commands:&mut Commands,sinks:&mut Query<&mut AudioSink>,
-        current:Option<&NativeSessionPlay>,read:Option<&SessionAudioRead>,generation:u64,master:f32){
+        current:Option<&NativeSessionPlay>,read:Option<&SessionAudioRead>,generation:u64,master:f32,group:f32){
         let Some((play,read,bank,owner,view))=current.zip(read).zip(self.bank.as_deref())
             .zip(self.owner.as_deref()).zip(self.presentation.as_deref())
             .map(|((((p,r),b),o),v)|(p,r,b,o,v))
@@ -54,7 +54,8 @@ impl RobotAudioContext<'_,'_>{
         let bridge=&play.bridge;
         if bridge.role()!=SessionRole::Solo||bridge.extended_world_identity()!=Some(owner.world_identity())
             ||owner.fault().is_some()||read.generation!=generation||generation==0
-            ||!read.dt_s.is_finite()||read.dt_s<=0.||!master.is_finite()||master<=0.{
+            ||!read.dt_s.is_finite()||read.dt_s<=0.||!master.is_finite()||master<=0.
+            ||!group.is_finite()||!(0. ..=1.).contains(&group)||group==0.{
             self.mix.clear(commands);return;
         }
         let Some(industry)=owner.industry() else{self.mix.clear(commands);return;};
@@ -95,7 +96,9 @@ impl RobotAudioContext<'_,'_>{
         let scale=if total>ROBOT_BUS{ROBOT_BUS/total}else{1.};
         let alpha=1.-(-read.dt_s.min(0.25)/0.10).exp();
         for (id,kind,_,gain) in desired{
-            let goal=gain*scale;
+            // The one existing real robot-bus budget is scaled once by
+            // World × Machines, never by the master a second time at spawn.
+            let goal=gain*scale*group;
             if self.mix.voices.get(&id).is_some_and(|v|v.kind!=kind){
                 if let Some(v)=self.mix.voices.remove(&id){commands.entity(v.entity).try_despawn();}
             }
