@@ -1183,6 +1183,14 @@
       "text": "3 minimal native errors fixed following explicit handoff: 8eddc24d, 5cc3bd99, 4dabeb64. Combined actual native+11 CPU example checks Exit0 49.370s exact 4dabeb64; docs/abnahme/E250-20261229-compiler.md. Native build on same pin now, no release claim. Fieldbook/weather/fleet probe returned for feature work; checkpoint test fixture handoff separately pending.",
       "commit": "4dabeb64",
       "at": "2026-12-29T13:46:48+00:00"
+    },
+    {
+      "id": "kernteam-f2fad52a27e4",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E249 cfg(test) fixture corrected exact e0d7878f, focused actual 3/3 PASS, no Prod edit. Docs E250-20261229-session.md. E281 v2 61e54132 units 9/9 and full real 39 GLBs exit0; Ground support 39/39, all 39 unsupported_open_sections, 13/13 LOD union fail-closed, masks unchanged. Detailed E250-20261229-geometry-v2.md; no HD switch. Native 4dabeb64 real Fieldbook startup / map / menu / locked price / schema3 Save + cold Continue / settings readback passed; after resume CUA click capture and W displayed invalid session control input or host frame time, still open. Need input boundary diagnostic and exact handoff before any shared source edit. No E250 closure.",
+      "commit": "e0d7878f",
+      "at": "2026-12-29T14:03:37+00:00"
     }
   ],
   "claims": [
@@ -1319,8 +1327,8 @@
     },
     {
       "task": "E249-SESSION-OBJECT-MARKS",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs",
         "src/forest_planet/global_checkpoint.rs",
@@ -1331,8 +1339,8 @@
         "docs/abnahme/E249-global-session-bridge.md",
         "docs/abnahme/E249-global-checkpoint.md"
       ],
-      "note": "Existing Ready provenance kept. EXCLUSIVE actual edit only src/forest_planet/global_checkpoint.rs cfg(test) actual_seeded_roof_tree_marks_atomic_v1_v2_story_and_host_frontier, Doti handoff doti-04a169190c8c. Other paths read-only.",
-      "updated": "2026-12-29T13:47:18+00:00"
+      "note": "Scoped cfg(test) corrected and actual 3/3 PASS, Main integration; old provenance retained. No production path mutation. V3/native/2-PC still open.",
+      "updated": "2026-12-29T14:03:38+00:00"
     },
     {
       "task": "E249-HOST-POSE-REPLICATION",
@@ -1667,16 +1675,6 @@
       ],
       "note": "Evidence/targets prepared; single compiler runner active; native/GPU gate pending",
       "updated": "2026-12-29T13:37:54+00:00"
-    },
-    {
-      "task": "E250-QA-GEOMETRY-V2",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E250-20261229-geometry-v2.md"
-      ],
-      "note": "Doti request doti-4ffd1da8023d: actual unit+sample+full pinned HD v2 geometry; read only no runtime-switch",
-      "updated": "2026-12-29T13:56:07+00:00"
     }
   ],
   "acks": [
@@ -1786,9 +1784,11 @@
     "doti-04a169190c8c",
     "doti-a2ae001438bf",
     "doti-4ffd1da8023d",
-    "doti-89c1bc39cc96"
+    "doti-89c1bc39cc96",
+    "doti-03398bc3a3d2",
+    "doti-7467ab1bd43e"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:56:08+00:00"
+  "reported_at": "2026-12-29T14:03:40+00:00"
 }
