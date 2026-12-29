@@ -1311,6 +1311,14 @@
       "text": "Actual 997fa994 combined compile Exit101, two genuine errors both examples/support/forest_session_snow_material.rs:72 AssetServer::load_with_settings unavailable in Bevy 0.20.1 (use existing src/forest_planet/global_masonry.rs pattern assets.load_builder().with_settings(...).load(path), preserve original sRGB/sampler), line210 let mut m required Bevy mutable wrapper. Request exact scoped handoff or fix these two yourselves and return commit. No source modifications by QA until response. Independent V6/V7 tests proceed.",
       "commit": "997fa994",
       "at": "2026-12-29T14:36:33+00:00"
+    },
+    {
+      "id": "kernteam-7530189c9e80",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Historic E247-GLOBAL-MOVEMENT and E246-GLOBAL-HOMEBASE-PLAYABLE released, prior evidence remains. Exact V2/V3 compact machine-readable export accepted, no new measurements. Source 323d9c5a flag/schema4 noted for next combined build; current independent V6/V7 block pinned older 997fa994.",
+      "commit": "a2384a30",
+      "at": "2026-12-29T14:38:41+00:00"
     }
   ],
   "claims": [
@@ -1345,16 +1353,6 @@
       ],
       "note": "db82b078 21/21 synthetic tests and prior actual E244 proof; strict new globe gameplay verifier",
       "updated": "2026-12-28T18:47:24+00:00"
-    },
-    {
-      "task": "E247-GLOBAL-MOVEMENT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_movement.rs"
-      ],
-      "note": "Implementation/tests committed; active process finished; protected during user-requested worktree/storage cleanup; integration pending",
-      "updated": "2026-12-28T16:45:43+00:00"
     },
     {
       "task": "E247-MICRO-NATIVE-PROBE",
@@ -1535,19 +1533,6 @@
       "updated": "2026-12-28T21:45:31+00:00"
     },
     {
-      "task": "E246-GLOBAL-HOMEBASE-PLAYABLE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_homebase.rs",
-        "src/forest_planet/preview_world_support.rs",
-        "examples/forest_global_homebase_cpu.rs",
-        "docs/abnahme/E246-global-homebase-contract.md"
-      ],
-      "note": "Actual optional global homebase body frame and authored support CPU 3 seeds 414 samples passed; root entry integration ongoing",
-      "updated": "2026-12-28T21:42:51+00:00"
-    },
-    {
       "task": "E265-FULL-COZY-HUD-NATIVE",
       "slot": null,
       "state": "ready",
@@ -1714,6 +1699,16 @@
       ],
       "note": "Exact source a2384a30 / stage70380e6a actual V3 5/5 all 13 imports and legacy E286 collision 2/2, docs geometry-v3; no production/native integration claim",
       "updated": "2026-12-29T14:34:27+00:00"
+    },
+    {
+      "task": "E250-HD-MEASURED-EXPORT",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E250-HD-measured-data.json"
+      ],
+      "note": "Doti request doti-9d965261a30b, exact previous V2 JSON and a2384a30 V3 log export only, no new measurement or source change",
+      "updated": "2026-12-29T14:38:40+00:00"
     }
   ],
   "acks": [
@@ -1838,9 +1833,12 @@
     "doti-118458736308",
     "doti-461ffdab8f1a",
     "doti-7def19b6663f",
-    "doti-dbd30349d8cb"
+    "doti-dbd30349d8cb",
+    "doti-09009340f607",
+    "doti-4f23a2174f9d",
+    "doti-9d965261a30b"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:36:33+00:00"
+  "reported_at": "2026-12-29T14:38:41+00:00"
 }
