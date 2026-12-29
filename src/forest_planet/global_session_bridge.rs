@@ -205,6 +205,15 @@ pub enum SessionFrameAuthority {
         equipment_order:Option<Result<u64,String>>,
     },
 }
+/// Actual local Host direct optical scene read from its one trusted heat
+/// resolver. No command, new contact query, grant, receipt or V13 dry event.
+/// `object_revision` is the actual post-commit revision for this exact direct
+/// object, or the observed revision when no object pulse was accepted.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct HostLocalDirectScene{
+    pub binding:SessionBinding,pub tool_index:usize,pub camera:CameraPose,pub target:SessionHeatTarget,
+    pub object_revision:Option<u64>,
+}
 #[derive(Debug)]
 pub struct SessionTick {
     pub movement: MovementStep,
@@ -221,6 +230,7 @@ pub struct SessionTick {
     /// Real accepted configured fictional game effect events for E263 only.
     /// Never reuse as scene proof, aim grant, damage, payout or owner clock.
     pub configured_visual:ConfiguredVisualBatch,
+    pub(crate) host_local_direct:Option<HostLocalDirectScene>,
     // Actual source IDs assigned by the synchronous Solo Story observer.
     solo_receipt_sequences:Vec<u64>,
     // At most 64 exact prior changed tiles across the actual Host frame.
@@ -496,6 +506,7 @@ struct SessionHostRouter<'a, 'w, 's> {
     guest_configured:Option<(SessionBinding,GuestEquipment)>,
     host_observed_equipment:Option<RemoteHostToolEquipment>,
     configured_source:Option<u64>,
+    host_local_direct:Option<HostLocalDirectScene>,
 }
 impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
     fn resolve(
@@ -504,6 +515,8 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
         frost: &FrostSurface,
         tool: &ForestTool,
     ) -> Result<Option<RoutedHeatContact>, String> {
+        let local_direct=q.binding.peer==crate::preview_coop::HOST_PEER&&matches!(&tool.effect,ForestHeatEffect::Direct);
+        if local_direct{self.host_local_direct=None;}
         let aim = BodyHeatAim {
             frame: self.frame,
             origin: q.view.view.camera.origin_body,
@@ -520,6 +533,10 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
             self.thickness,
         )
         .map_err(|e| format!("{e:?}"))?;
+        if local_direct{
+            self.host_local_direct=Some(HostLocalDirectScene{binding:q.binding,tool_index:q.tool_index,camera:q.view.view.camera,
+                target,object_revision:matches!(target,SessionHeatTarget::Object(_)).then(||self.marks.revision())});
+        }
         Ok(match target {
             SessionHeatTarget::Ground(g) => Some(RoutedHeatContact::Ground(g)),
             SessionHeatTarget::Object(h) => Some(RoutedHeatContact::Object(h)),
@@ -590,6 +607,14 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
             .map_err(|e| format!("{e:?}"))?;
         if !matches!(result.outcome,ObjectContactOutcome::Object(h) if h.site==contact.site) {
             return Err("confirmed object changed unexpectedly".into());
+        }
+        // Observe the actual completed local direct object revision only
+        // for its exact recorded query/site. Other actor or due work cannot
+        // lend its mark to this visual source.
+        if let Some(read)=self.host_local_direct.as_mut().filter(|r|r.binding==q.binding&&r.tool_index==q.tool_index
+            &&r.camera==q.view.view.camera&&matches!(r.target,SessionHeatTarget::Object(o) if o.site==contact.site
+                &&o.live_body_point.distance(contact.live_body_point)<=1e-6)){
+            read.object_revision=Some(self.marks.revision());
         }
         Ok(result.changed)
     }
@@ -2595,7 +2620,7 @@ impl GlobalSessionBridge {
         let fault=story.validate_confirmed_area(economy.area()).err().map(|e|e.to_string());
         let mut session=SessionTick{movement:runtime.movement,camera:runtime.camera,grounded_distance_m:0.0,
             authority:SessionFrameAuthority::Solo(runtime),story_outcomes:Vec::new(),authority_fault:fault.clone(),
-            confirmed_world_frame:None,configured_visual:ConfiguredVisualBatch::default(),solo_receipt_sequences:Vec::new(),host_wetness:Vec::new()};
+            confirmed_world_frame:None,configured_visual:ConfiguredVisualBatch::default(),host_local_direct:None,solo_receipt_sequences:Vec::new(),host_wetness:Vec::new()};
         if fault.is_some(){self.fault=fault;}
         self.commit_confirmed_world_time(&mut session,false);
         if self.fault.is_some(){self.invalidate_configured_scene();}
@@ -2788,7 +2813,7 @@ impl GlobalSessionBridge {
             story_outcomes: outcomes,
             authority_fault: fault.clone(),
             confirmed_world_frame: None,
-            configured_visual:ConfiguredVisualBatch::default(),
+            configured_visual:ConfiguredVisualBatch::default(),host_local_direct:None,
             solo_receipt_sequences,
             host_wetness:Vec::new(),
         };
@@ -3004,7 +3029,7 @@ impl GlobalSessionBridge {
                     story_outcomes: outcomes,
                     authority_fault: fault.clone(),
                     confirmed_world_frame: None,
-                    configured_visual:ConfiguredVisualBatch::default(),
+                    configured_visual:ConfiguredVisualBatch::default(),host_local_direct:None,
                     solo_receipt_sequences,
                     host_wetness:Vec::new(),
                 }
@@ -3075,6 +3100,7 @@ impl GlobalSessionBridge {
                 // Capture actual pre-dispatch Host selection generation, then
                 // publish only still-current events after shop/time commit.
                 let host_observed_equipment=host.prepare_remote_host_tools();
+                let mut host_local_direct=None;
                 let network_result = if let Some((world, scene, frame, guest)) = host_scene {
                     let eye_height_m = if enabled {
                         self.runtime
@@ -3092,9 +3118,9 @@ impl GlobalSessionBridge {
                         thickness: self.runtime.snow_depth_m(),
                         marks,
                         configured:&mut self.host_configured,
-                        guest_configured,host_observed_equipment,configured_source:None,
+                        guest_configured,host_observed_equipment,configured_source:None,host_local_direct:None,
                     };
-                    host.tick_routed_observed(
+                    let result=host.tick_routed_observed(
                         terrain,
                         RoutedHostFrameInput {
                             host: Some(RoutedHostView {
@@ -3107,7 +3133,9 @@ impl GlobalSessionBridge {
                         movement.simulated_dt_s,
                         &mut owner,
                         &mut observe,
-                    )
+                    );
+                    host_local_direct=owner.host_local_direct;
+                    result
                 } else {
                     host.tick_observed(terrain, host_input, movement.simulated_dt_s, &mut observe)
                 };
@@ -3215,7 +3243,7 @@ impl GlobalSessionBridge {
                     story_outcomes: outcomes,
                     authority_fault: fault.clone(),
                     confirmed_world_frame: None,
-                    configured_visual:ConfiguredVisualBatch::default(),
+                    configured_visual:ConfiguredVisualBatch::default(),host_local_direct,
                     solo_receipt_sequences:Vec::new(),
                     host_wetness,
                 }
@@ -3443,7 +3471,7 @@ impl GlobalSessionBridge {
                     story_outcomes: outcomes,
                     authority_fault: None,
                     confirmed_world_frame: None,
-                    configured_visual:ConfiguredVisualBatch::default(),
+                    configured_visual:ConfiguredVisualBatch::default(),host_local_direct:None,
                     solo_receipt_sequences:Vec::new(),
                     host_wetness:Vec::new(),
                 }

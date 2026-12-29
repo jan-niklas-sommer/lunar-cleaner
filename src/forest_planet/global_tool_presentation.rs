@@ -351,16 +351,35 @@ pub fn submit_tool_view(
 ) -> bool {
     submit_tool_view_for(tracking,view,economy.selected(),economy.selected_index(),input)
 }
+/// Actual local Host controls may visibly breathe/strike into a genuinely
+/// resolved miss or exposed earth even though no direct dry command is
+/// admitted by its network authority. Reuse the existing purely optical
+/// free-envelope transition in Frame; do not generate a pulse, trigger,
+/// remote event, receipt, additional cadence owner or guessed endpoint.
+/// Guest and other local adapters preserve their exact previous trigger path.
+pub(crate) fn submit_host_local_tool_view(tracking:&mut GlobalToolFrame,view:&mut ToolView,economy:&ForestEconomy,input:ToolFrameInput)->bool{
+    submit_tool_view_with_neutral(tracking,view,economy.selected(),economy.selected_index(),input,true)
+}
 fn submit_tool_view_for(tracking:&mut GlobalToolFrame,view:&mut ToolView,tool:&ForestTool,index:usize,input:ToolFrameInput)->bool{
+    submit_tool_view_with_neutral(tracking,view,tool,index,input,false)
+}
+fn submit_tool_view_with_neutral(tracking:&mut GlobalToolFrame,view:&mut ToolView,tool:&ForestTool,index:usize,input:ToolFrameInput,local_host_neutral:bool)->bool{
     tracking.submitted = Some(input.frame);
     let Some(s) = prepare_tool_view_for(tool,index,input) else {
         *view = ToolView::default();
         tracking.reset = true;
         return false;
     };
+    // Only the local Host's genuine *non-contact* scene result may use the
+    // existing visual free cadence. A Guest's accepted event, an unavailable
+    ///blocked scene, or an actual accepted Contact must never fall back.
+    let cosmetic_free=local_host_neutral&&input.held&&s.sample.equipped&&!s.sample.pulse&&!s.trigger
+        &&matches!(&tool.effect,ForestHeatEffect::Direct)
+        &&matches!(s.sample.aim,Aim::Free|Aim::Exposed)
+        &&matches!(input.contact,ToolContact::Miss|ToolContact::Ground{snow_present:false,..});
     view.submit(s.sample);
     view.set_surface(s.surface);
-    view.set_trigger(s.trigger);
+    if !cosmetic_free{view.set_trigger(s.trigger);}
     true
 }
 

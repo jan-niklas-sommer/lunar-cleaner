@@ -116,6 +116,7 @@ pub(super) struct NativeVisualSession {
     mounted_id:Option<&'static str>,
     tool_input:Option<ToolFrameInput>,
     host_direct_source:Option<u64>,
+    host_direct_object_revision:Option<u64>,
     guest_pending:Option<GuestActionCandidate>,guest_frontier:Option<(SessionBinding,u64)>,
     guest_tail:Option<GuestActionStamp>,guest_presented:Option<GuestPresented>,
     prepared:Option<ToolSubmission>,
@@ -213,7 +214,7 @@ pub(super) struct NativeWeatherReady;
 
 fn session_state(seed:u64,weather_assets:bool,sky:Option<native_sky::NativeSkyProjection>)->NativeVisualSession {
     NativeVisualSession {generation:0,active:false,mount_generation:0,mounted_id:None,
-        tool_input:None,host_direct_source:None,guest_pending:None,guest_frontier:None,guest_tail:None,guest_presented:None,prepared:None,prepared_ground:false,heat_volume:heat_volume::HeatVolumeProbe::default(),weather_assets,weather:None,sky,weather_frame:None,adjusted:None,wind:None,
+        tool_input:None,host_direct_source:None,host_direct_object_revision:None,guest_pending:None,guest_frontier:None,guest_tail:None,guest_presented:None,prepared:None,prepared_ground:false,heat_volume:heat_volume::HeatVolumeProbe::default(),weather_assets,weather:None,sky,weather_frame:None,adjusted:None,wind:None,
         guest_binding:None,reset_living:false,living:GlobalLivingNature::new(seed),pollen:flower_pollen::FlowerPollen::default(),visor:None}
 }
 /// Swim proof only: this owner's remote player body in a plain session.
@@ -297,7 +298,7 @@ fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
     remote_tool_fx::clear(world);
     remote_player::clear(world);
     remote_breath::clear(world);
-    state.tool_input=None;state.host_direct_source=None;state.guest_pending=None;state.guest_frontier=None;state.guest_tail=None;state.guest_presented=None;state.prepared=None;state.prepared_ground=false;state.heat_volume.clear();state.mounted_id=None;state.weather=None;
+    state.tool_input=None;state.host_direct_source=None;state.host_direct_object_revision=None;state.guest_pending=None;state.guest_frontier=None;state.guest_tail=None;state.guest_presented=None;state.prepared=None;state.prepared_ground=false;state.heat_volume.clear();state.mounted_id=None;state.weather=None;
     state.weather_frame=None;state.adjusted=None;state.wind=None;state.guest_binding=None;state.reset_living=false;
     clear_living(world,state);
     cloud_shade::clear(world);
@@ -353,7 +354,7 @@ pub(super) fn end_session(world:&mut World) {
 pub(super) fn begin_frame(world:&mut World) {
     remote_breath::begin_frame(world);
     remote_tool_fx::begin_frame(world);
-    if let Some(mut state)=world.get_resource_mut::<NativeVisualSession>() {state.tool_input=None;state.host_direct_source=None;state.guest_presented=None;state.prepared=None;state.prepared_ground=false;}
+    if let Some(mut state)=world.get_resource_mut::<NativeVisualSession>() {state.tool_input=None;state.host_direct_source=None;state.host_direct_object_revision=None;state.guest_presented=None;state.prepared=None;state.prepared_ground=false;}
 }
 /// Real current on-foot owner pose only. A seated actor's parked foot is
 /// not a swimmer and cannot suppress another actor's accepted presentation.
@@ -382,7 +383,7 @@ fn swim_direct_frontier(play:&NativeSessionPlay,tick:&ControlsTick)->Option<(Ses
 }
 fn discard_local_swim_tool(state:&mut NativeVisualSession){
     state.guest_pending=None;state.guest_tail=None;state.guest_presented=None;
-    state.tool_input=None;state.host_direct_source=None;state.prepared=None;state.prepared_ground=false;
+    state.tool_input=None;state.host_direct_source=None;state.host_direct_object_revision=None;state.prepared=None;state.prepared_ground=false;
     // Deliberately keep guest_frontier, the separate remote breath owner,
     // and authoritative simulated actions/receipts unchanged.
 }
@@ -441,6 +442,7 @@ pub(super) fn record_tool(world:&mut World,play:&NativeSessionPlay,tick:&Control
     let mut trigger=false;
     let mut fresh=false;
     let mut contact=ToolContact::Unavailable;
+    let mut host_object_revision=None;
     // Solo's existing exact direct scene and receipt still own presentation.
     if let (SessionFrameAuthority::Solo(r),Some(scene))=(&tick.session.authority,tick.solo_scene.as_ref()) {
         let same_tick_direct=scene.completed_configured_pulses==0;
@@ -465,28 +467,58 @@ pub(super) fn record_tool(world:&mut World,play:&NativeSessionPlay,tick:&Control
             None=>ToolContact::Unavailable,
         };
     }
-    // Actual Host direct contact from the very same trusted routed frame.
-    // An accepted object pulse has no exposed live endpoint here; a denial,
-    // missing route or a later configured due receipt cannot invent one.
-    if let (SessionFrameAuthority::Host{network,..},Some(e))=(&tick.session.authority,economy){
-        if matches!(&e.selected().effect,preview_economy::ForestHeatEffect::Direct)&&network.configured_due_actions.is_empty(){
-            if let Some(g)=network.host_contact{
-                let accepted=network.local_action.as_ref().and_then(|r|r.as_ref().ok()).filter(|a|
-                    a.initiating_peer==preview_coop::HOST_PEER&&a.tool_index==Some(e.selected_index())
-                        &&!a.accepted_object&&!a.accepted_configured&&a.denial.is_none())
-                    .and_then(|a|a.delta.as_deref().filter(|d|d.accepted.peer==preview_coop::HOST_PEER
-                        &&play.bridge.source_sequence()==Some(d.sequence)).map(|d|(a,d)));
-                trigger=accepted.is_some();
-                fresh=accepted.is_some_and(|(a,d)|a.credited_m2.is_finite()&&a.credited_m2>0.&&d.frost.newly_thawed_m2>0.);
-                // Cooldown can still have a real current receiving ray, but
-                // never a trigger or fresh impact unless the owner's exact
-                // local direct action actually succeeded.
-                contact=match view.terrain.sample(g.direction){
-                    Some(sample)=>ToolContact::Ground{contact:g,normal:sample.normal,
-                        snow_present:fresh||frost.frost_at(g.direction).is_some_and(|v|v>0)},
-                    None=>{trigger=false;fresh=false;ToolContact::Unavailable},
-                };
-            }
+    // Actual local Host optical target from the same existing trusted
+    // routed scene, independently of any optional remote observer. Only the
+    // matched local action and its exact canonical receipt may add a trigger
+    // or positive change. Earlier Guest receipts and later due work never
+    // become the local selected tool's event.
+    if let (SessionFrameAuthority::Host{network,..},Some(e),Some(read))=(&tick.session.authority,economy,tick.session.host_local_direct){
+        if matches!(&e.selected().effect,preview_economy::ForestHeatEffect::Direct)&&read.tool_index==e.selected_index()
+            &&read.binding.peer==preview_coop::HOST_PEER&&play.bridge.network_world()==Some(read.binding.world)
+            &&read.camera==eye&&input.local.heat_held{
+            let accepted=network.local_action.as_ref().and_then(|r|r.as_ref().ok()).filter(|a|
+                a.initiating_peer==preview_coop::HOST_PEER&&a.tool_index==Some(read.tool_index)
+                    &&!a.accepted_configured&&a.denial.is_none()&&a.send_failure.is_none())
+                .and_then(|a|a.delta.as_deref().filter(|d|d.world==read.binding.world&&d.accepted.peer==read.binding.peer
+                    &&d.accepted.session==read.binding.session&&d.accepted.sequence>0&&d.sequence>0
+                    &&play.bridge.source_sequence().is_some_and(|s|d.sequence<=s)).map(|d|(a,d)));
+            contact=match read.target{
+                global_session_bridge::SessionHeatTarget::Ground(g) if network.host_contact==Some(g)=>{
+                    // A later actual configured due on the same receiver
+                    // tile can invalidate the optical point. Unrelated due
+                    // work on a different tile no longer blanks this tool.
+                    let receiver_tile=frost.cell_at(g.direction).map(|c|thaw::FrostTileKey{face:c.face,x:c.x/frost.tile_edge(),y:c.y/frost.tile_edge()});
+                    let receiver_still_known=receiver_tile.is_some_and(|key|network.configured_due_actions.iter().all(|due|
+                        due.delta.as_deref().is_some_and(|d|d.frost.changed_tiles.binary_search_by_key(&key,|t|t.key).is_err())));
+                    if receiver_still_known{
+                        trigger=accepted.is_some_and(|(a,_)|!a.accepted_object);
+                        fresh=accepted.is_some_and(|(a,d)|!a.accepted_object&&a.credited_m2.is_finite()&&a.credited_m2>0.&&d.frost.newly_thawed_m2>0.);
+                        match view.terrain.sample(g.direction){
+                            Some(sample)=>ToolContact::Ground{contact:g,normal:sample.normal,
+                                snow_present:fresh||frost.frost_at(g.direction).is_some_and(|v|v>0)},
+                            None=>{trigger=false;fresh=false;ToolContact::Unavailable},
+                        }
+                    }else{ToolContact::Unavailable}
+                }
+                global_session_bridge::SessionHeatTarget::Object(o)=>{
+                    let revision=play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp()).map(|m|m.revision);
+                    if revision.is_some()&&revision==read.object_revision{
+                        trigger=accepted.is_some_and(|(a,d)|a.accepted_object&&a.credited_m2==0.&&a.credited_euros==0.
+                            &&d.frost.newly_thawed_m2==0.&&d.frost.changed_tiles.is_empty());
+                        fresh=trigger&&accepted.is_some_and(|(a,_)|a.object_changed);
+                        host_object_revision=revision;
+                        ToolContact::Object{point:o.live_body_point,normal:o.body_normal,confirmed:fresh||play.bridge.confirmed_object_read()
+                            .and_then(|m|m.coverage_at(&o.site)).is_some_and(|v|v>0.)}
+                    }else{ToolContact::Unavailable}
+                }
+                global_session_bridge::SessionHeatTarget::ExposedGround(g)=>match view.terrain.sample(g.direction){
+                    Some(sample) if frost.frost_at(g.direction)==Some(0)=>ToolContact::Ground{contact:g,normal:sample.normal,snow_present:false},
+                    _=>ToolContact::Unavailable,
+                },
+                global_session_bridge::SessionHeatTarget::Miss=>ToolContact::Miss,
+                global_session_bridge::SessionHeatTarget::Blocked{..}=>ToolContact::Blocked{surface:None},
+                _=>ToolContact::Unavailable,
+            };
         }
     }
     let configured=economy.is_some_and(|e|matches!(&e.selected().effect,preview_economy::ForestHeatEffect::Configured(_)))
@@ -516,6 +548,7 @@ pub(super) fn record_tool(world:&mut World,play:&NativeSessionPlay,tick:&Control
     }
     state.host_direct_source=(play.bridge.role()==SessionRole::Host&&matches!(contact,ToolContact::Ground{..}))
         .then(||play.bridge.source_sequence()).flatten();
+    state.host_direct_object_revision=host_object_revision;
     state.tool_input=Some(frame_input);
 }
 /// Re-read the same real local contact resolver only for an accepted fresh V8/V9
@@ -539,8 +572,12 @@ fn resolve_guest_presentation(world:&World,scene:&SceneContactQuery,play:&Native
     let mut changed=false;
     let mapped=match (contact,target){
         (ActionContact::NoContact(DirectNoContact::Miss),HeatTarget::Miss)=>ToolContact::Miss,
-        // The Host supplied no endpoint on dry/blocked; do not make a local
-        // receiving point into an authored contact or positive impact.
+        // The Host actually accepted an exposed-ground activation. The SAME
+        // current trusted ray now finds actual exposed earth; clip only the
+        // neutral source there. No received endpoint or positive impact is
+        // invented, even if a different local surface lies along the view.
+        (ActionContact::NoContact(DirectNoContact::ExposedGround),HeatTarget::ExposedGround(g))=>
+            ToolContact::Ground{contact:g,normal:view.terrain.sample(g.direction)?.normal,snow_present:false},
         (ActionContact::NoContact(_),_)=>ToolContact::Blocked{surface:None},
         (ActionContact::Ground{point_body,normal_body,changed:paid},HeatTarget::Ground(g)|HeatTarget::ExposedGround(g))=>{
             let prior=DVec3::from_array(point_body);
@@ -576,7 +613,7 @@ fn submit_tool(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
         let guest_focused={let mut windows=world.query_filtered::<&Window,With<PrimaryWindow>>();windows.single(world).ok().is_some_and(|w|w.focused)};
         if !visible||!guest_focused||state.guest_pending.is_some_and(|p|p.seen.elapsed()>GUEST_PRESENT_AGE){state.guest_pending=None;}
         let input=state.tool_input.take().filter(|_|visible&&state.active);
-        let host_source=state.host_direct_source.take();
+        let host_source=state.host_direct_source.take();let host_object_revision=state.host_direct_object_revision.take();
         if let Some(mut input)=input.filter(|_|world.contains_resource::<NativeSessionPlay>()) {
             world.resource_scope(|world,play:Mut<NativeSessionPlay>| {
                 if let Some(e)=play.bridge.economy() {
@@ -586,10 +623,16 @@ fn submit_tool(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                         &&(host_source.is_none()||host_source!=play.bridge.source_sequence()){
                         input.contact=ToolContact::Unavailable;input.fresh_pulse=false;input.trigger=false;
                     }
+                    if play.bridge.role()==SessionRole::Host&&matches!(input.contact,ToolContact::Object{..})
+                        &&(host_object_revision.is_none()||play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp()).map(|m|m.revision)!=host_object_revision){
+                        input.contact=ToolContact::Unavailable;input.fresh_pulse=false;input.trigger=false;
+                    }
                     state.prepared=global_tool_presentation::prepare_tool_view(e,input);
                     state.prepared_ground=state.prepared.is_some()&&matches!(input.contact,ToolContact::Ground{..});
                     world.resource_scope(|world,mut tracking:Mut<GlobalToolFrame>| {
-                        let _=global_tool_presentation::submit_tool_view(&mut tracking,&mut world.resource_mut::<ToolView>(),e,input);
+                        let mut view=world.resource_mut::<ToolView>();
+                        let _=if play.bridge.role()==SessionRole::Host{global_tool_presentation::submit_host_local_tool_view(&mut tracking,&mut view,e,input)}
+                            else{global_tool_presentation::submit_tool_view(&mut tracking,&mut view,e,input)};
                     });
                 }else if play.guest_camera_frame==Some(input.frame)&&!play.fatal_visual&&play.snow_ready&&play.history_ready
                     &&world.resource::<WorldView>().center==Some(world.resource::<Pilot>().dir) {
