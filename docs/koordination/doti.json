@@ -1916,18 +1916,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E256-ACTUAL-LOW-SNOW-MATERIAL",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_snow_material.rs",
-        "assets/forest_preview/global_snow.wesl",
-        "docs/abnahme/E256-low-snow-material.md"
-      ],
-      "note": "Exact actual Low original snow color/materiality with bounded cheaper shader sampling; same shared original GroundSnow and actual selected quality, preserve retained paired shell lease, no defaults/mesh changes",
-      "updated": "2026-12-29T18:52:22+00:00"
-    },
-    {
       "task": "E249-ACTUAL-REMOTE-STRUCTURE",
       "slot": 2,
       "state": "working",
@@ -1989,10 +1977,24 @@
       "state": "working",
       "scopes": [
         "examples/support/forest_session_supply_audio.rs",
+        "examples/support/forest_session_audio.rs",
         "docs/abnahme/E270-current-audio.md"
       ],
-      "note": "Actual spatial audio update ordering after Transform propagate: move existing current emitter from retained verified body connector before propagation, preserve existing confirmed flow and one master/listener",
-      "updated": "2026-12-29T18:58:16+00:00"
+      "note": "Actual emitter Transform before propagation using retained verified body connector (existing registration), later actual current flow proof unchanged",
+      "updated": "2026-12-29T18:59:41+00:00"
+    },
+    {
+      "task": "E256-ACTUAL-GRAPHICS-READBACK",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_graphics_status.rs",
+        "src/studio/cozy_menu/mod.rs",
+        "docs/abnahme/E256-profile-readback.md"
+      ],
+      "note": "True selected quality plus actual current required Camera/device/scene optional effect read; no false active from env, no new settings or visual renderer",
+      "updated": "2026-12-29T18:59:42+00:00"
     }
   ],
   "acks": [
@@ -2057,5 +2059,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:58:17+00:00"
+  "reported_at": "2026-12-29T18:59:43+00:00"
 }
