@@ -69,21 +69,24 @@ impl Fleet {
         if self.charging {
             if input.drive != 0. || input.climb != 0. || self.work.mode != Mode::Off {
                 self.charging = false;
-            } else if self.station(self.dir, play) {
-                self.speed = 0.;
-                self.work.stop();
-                self.dirty = true;
-                if let Err(e) = self.garage.charge_via(&self.profiles, play, i, dt) {
-                    self.charging = false;
-                    return Err(e);
-                }
-                self.charging = self.garage.battery[i] < p.capacity_kwh;
-                if !self.charging {
-                    self.msg = "Voll geladen".into()
-                }
-                return Ok(());
             } else {
-                self.charging = false
+                let access=if self.unified {self.field_charge(world)}
+                    else if self.station(self.dir,play){Ok(())}else{Err(FieldService::Outside)};
+                match access {
+                    Ok(())=>{
+                        self.speed = 0.;
+                        self.work.stop();
+                        self.dirty = true;
+                        if let Err(e) = self.garage.charge_via(&self.profiles, play, i, dt) {
+                            self.charging = false;
+                            return Err(e);
+                        }
+                        self.charging = self.garage.battery[i] < p.capacity_kwh;
+                        if !self.charging { self.msg = "Voll geladen".into(); }
+                        return Ok(());
+                    }
+                    Err(why)=>{self.charging=false;if self.unified{self.msg=why.label().into();}}
+                }
             }
         }
         let count = (dt / movement_settings().max_substep_s.min(self.profiles.pulse_s))
@@ -108,7 +111,9 @@ impl Fleet {
             if cost > self.garage.battery[i] {
                 self.speed = 0.;
                 self.work.switch(Mode::Off);
-                self.altitude = (self.altitude - p.climb_m_s * h).max(0.);
+                let descent=(self.altitude-p.climb_m_s*h).max(0.);
+                if !self.unified || descent>self.profiles.clearance_m ||
+                    self.groundable(world,i,self.dir,self.heading) {self.altitude=descent;}
                 self.msg = "Akku leer • R zur Basis halten, dann L zum Laden".into();
                 continue;
             }
@@ -132,7 +137,8 @@ impl Fleet {
                 if (self.altitude - p.work_altitude_m) * (next - p.work_altitude_m) < 0. {
                     next = p.work_altitude_m
                 }
-                if next >= self.altitude || allowed(world, self.dir, next, i, p, &self.profiles) {
+                if next >= self.altitude || (allowed(world,self.dir,next,i,p,&self.profiles)
+                    && (next>self.profiles.clearance_m || self.groundable(world,i,self.dir,self.heading))) {
                     self.altitude = next
                 }
             }

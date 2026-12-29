@@ -267,7 +267,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
         &mut c,
         p,
         None,
-        "Fahrzeughalle",
+        if f.unified {"Feldservice"} else {"Fahrzeughalle"},
         [29., 19., 342.],
         30.,
         true,
@@ -288,7 +288,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
         (309., 96., "SPUR"),
         (412., 114., "MAX. FLÄCHE"),
         (553., 114., "PREIS"),
-        (696., 154., "GARAGE"),
+        (696., 154., if f.unified {"BESITZ"} else {"GARAGE"}),
     ] {
         font.line(&mut c, p, None, s, [x, 74., w], 13., true, MINT);
     }
@@ -448,6 +448,7 @@ pub(super) fn paint(
     f: Res<Fleet>,
     play: PlayRead,
     pilot: Res<Pilot>,
+    world: Res<WorldView>,
     stream: Res<GlobalStreamRender>,
     window: Single<&Window, With<PrimaryWindow>>,
     scale: Res<UiScale>,
@@ -534,6 +535,10 @@ pub(super) fn paint(
     let i = f.index.unwrap_or(f.choice);
     let t = &f.profiles.tiers[i];
     let choice = &f.profiles.tiers[f.choice];
+    // Evaluate the physical selected-pad preview only while the real menu
+    // is open. Ownership and wallet are borrowed from the actual live state.
+    let availability=(!play.legacy&&f.unified&&f.menu).then(||f.availability(
+        &world,&pilot,play.economy,!play.fatal_visual,f.ready&&stream.observers_ready()&&play.snow_ready));
     let fraction = (f.garage.battery[i] / t.capacity_kwh).clamp(0., 1.);
     for (k, mut node, mut bg) in &mut tints {
         let color = match k {
@@ -581,14 +586,46 @@ pub(super) fn paint(
             Label::Meter if !t.can_heat()=>format!("Akku {:.0} %   ·   {:.1} kWh",100.*fraction,f.garage.battery[i]).replace('.',","),
             Label::Meter=>format!("Akku {:.0} %   ·   {:.1} m²/s",100.*fraction,if f.work.active {f.rate}else{0.}).replace('.',","),
             Label::Message=>msg.clone(),
+            Label::Status(j) if availability.is_some()=>{
+                let a=availability.as_ref().unwrap();let row=a.tiers[*j];
+                match row.ownership {
+                    TierAvailability::Owned if f.driven&&f.index==Some(*j)=>"Im Einsatz".into(),
+                    TierAvailability::Owned=>format!("Besitz / {:.0}%",100.*(row.battery_kwh/row.capacity_kwh).clamp(0.,1.)),
+                    TierAvailability::Buy=>"Kaufbar".into(),
+                    TierAvailability::Predecessor=>"Gesperrt".into(),
+                    TierAvailability::Funds=>"Zu teuer".into(),
+                    TierAvailability::Unavailable=>"Nicht aktiv".into(),
+                }
+            },
             Label::Status(j)=>if f.driven&&f.index==Some(*j){"Im Einsatz"}
                 else if f.garage.owned[*j]{"Startklar"}
                 else if *j>0&&!f.garage.owned[*j-1]{"Gesperrt"}else{"Zum Kauf"}.into(),
             Label::Selection if !msg.is_empty()=>msg.clone(),
+            Label::Selection if availability.is_some()=>{
+                let a=availability.as_ref().unwrap();let row=a.tiers[a.selected];
+                let authored=match a.authored{AuthoredGarageAvailability::NoRegisteredStation=>"Keine gebaute Garage"};
+                let access=if a.selected_pad!=FieldService::Ready {a.selected_pad.label()}
+                    else{match row.ownership {
+                        TierAvailability::Predecessor=>"Vorherige Stufe fehlt",TierAvailability::Funds=>"Guthaben reicht nicht",
+                        TierAvailability::Unavailable=>"Fahrzeuge nicht aktiv",_=>"Feldservice bereit"}};
+                if row.ownership==TierAvailability::Owned {format!("{} | Akku {:.1}/{:.1} kWh | {} | {}",choice.name,row.battery_kwh,row.capacity_kwh,access,authored)}
+                else{format!("{} | {:.0} EUR | {} | {}",choice.name,row.price,access,authored)}
+            },
             Label::Selection if !choice.can_heat()=>format!("{}    ·    Nur Transport    ·    Höchsttempo {:.0} km/h    ·    Akku {:.1} kWh",
                 choice.name,choice.travel_speed_m_s*3.6,choice.capacity_kwh).replace('.',","),
             Label::Selection=>format!("{}    ·    Arbeitstempo {:.0} km/h    ·    Akku {:.1} kWh    ·    Heizung {:.0} kW",
                 choice.name,choice.work_speed_m_s*3.6,choice.capacity_kwh,choice.heat_kw).replace('.',","),
+            Label::Action if availability.is_some()=>{
+                let a=availability.as_ref().unwrap();let row=a.tiers[a.selected];
+                let action=if a.selected_pad!=FieldService::Ready {a.selected_pad.label()}
+                    else{match row.ownership{
+                        TierAvailability::Owned=>"einsteigen",TierAvailability::Buy=>"kaufen & einsteigen",
+                        TierAvailability::Predecessor=>"Vorstufe fehlt",TierAvailability::Funds=>"Zu wenig Geld",
+                        TierAvailability::Unavailable=>"Nicht aktiv"}};
+                if a.selected_pad==FieldService::Ready&&matches!(row.ownership,TierAvailability::Owned|TierAvailability::Buy) {
+                    format!("{} waehlen     {} {}     {} schliessen",key("1-5 / Pfeile","Steuerkreuz"),key("Enter","A"),action,key("Esc","B"))
+                }else{format!("{} waehlen      {}      {} schliessen",key("1-5 / Pfeile","Steuerkreuz"),action,key("Esc","B"))}
+            },
             Label::Action=>format!("{}   wählen        {}   {}        {}   schließen",
                 key("1–5 oder Pfeiltasten","Steuerkreuz"),key("Enter","A"),
                 if f.garage.owned[f.choice]{"einsteigen"}else{"kaufen und einsteigen"},key("Esc","B")),

@@ -15,6 +15,8 @@ mod joints;
 mod probe;
 mod ready;
 mod save;
+mod service;
+pub(crate) use service::{AuthoredGarageAvailability, FieldService, FleetAvailability, FleetTierRead, TierAvailability};
 mod snow;
 mod target;
 #[cfg(test)]
@@ -31,6 +33,8 @@ pub(super) struct Fleet {
     ready: bool,
     restore_pending: bool,
     unified_garage_restored: bool,
+    unified: bool,
+    field_pad: Option<service::FieldPad>,
     garage: Garage,
     work: Work,
     home: DVec3,
@@ -68,6 +72,8 @@ impl Fleet {
             ready: false,
             restore_pending: false,
             unified_garage_restored: false,
+            unified: false,
+            field_pad: None,
             garage: Garage::new(&profiles, sandbox),
             profiles,
             work: Work::default(),
@@ -197,6 +203,7 @@ impl Fleet {
         }
         let mut fleet = Self::new(profiles, home, heading, sandbox);
         fleet.demo = None;
+        fleet.unified = true;
         fleet.index = None;
         fleet.driven = false;
         Ok(fleet)
@@ -286,9 +293,12 @@ impl Fleet {
         play: &mut dyn FleetAuthority,
         world: &WorldView,
     ) -> Result<(), String> {
-        if !self.station(pilot.dir, play) {
-            return Err("Zum Fahrzeugwechsel an die Basis • R halten".into());
-        }
+        let pad=if self.unified {
+            Some(self.board_pad(world,pilot.dir,i).map_err(|why|why.label().to_owned())?)
+        } else {
+            if !self.station(pilot.dir, play) {return Err("Zum Fahrzeugwechsel an die Basis - R halten".into());}
+            None
+        };
         // A genuine local order is admitted only after the station and tier
         // identity checks, and closed even when its prerequisites/balance
         // reject it. Existing owned-seat boarding is not another purchase.
@@ -303,33 +313,38 @@ impl Fleet {
             self.travel = 0.;
         }
         if self.index != Some(i) || !self.driven {
-            self.dir = pilot.dir;
-            self.heading = pilot.heading;
-            // A sandbox swap from a plane above a forest must never put
-            // the next chassis inside a tree. Fall back to the home pad.
-            let p = &self.profiles.tiers[i];
-            let blocked = p.climb_m_s == 0.
-                && [0., -p.front_z_m, -p.wheel_base_m / 2.]
-                    .into_iter()
-                    .any(|z| {
-                        !drive::allowed(
-                            world,
-                            step_dir(self.dir, self.heading, z),
-                            0.,
-                            i,
-                            p,
-                            &self.profiles,
-                        )
-                    });
-            if self.near(pilot.dir) || blocked {
-                self.dir = self.home;
-                self.heading = self.home_heading
-            }
-            self.altitude = if i == UFO || i == PLANE && play.economy().sandbox() {
-                self.profiles.tiers[i].work_altitude_m
+            if let Some(pad)=pad {
+                self.dir=pad.direction;self.heading=pad.heading;self.altitude=0.;
+                self.field_pad=Some(pad);
             } else {
-                0.
-            };
+                self.dir = pilot.dir;
+                self.heading = pilot.heading;
+                // A sandbox swap from a plane above a forest must never put
+                // the next chassis inside a tree. Fall back to the home pad.
+                let p = &self.profiles.tiers[i];
+                let blocked = p.climb_m_s == 0.
+                    && [0., -p.front_z_m, -p.wheel_base_m / 2.]
+                        .into_iter()
+                        .any(|z| {
+                            !drive::allowed(
+                                world,
+                                step_dir(self.dir, self.heading, z),
+                                0.,
+                                i,
+                                p,
+                                &self.profiles,
+                            )
+                        });
+                if self.near(pilot.dir) || blocked {
+                    self.dir = self.home;
+                    self.heading = self.home_heading
+                }
+                self.altitude = if i == UFO || i == PLANE && play.economy().sandbox() {
+                    self.profiles.tiers[i].work_altitude_m
+                } else {
+                    0.
+                };
+            }
         }
         self.menu = false;
         self.choice = i;
@@ -355,15 +370,15 @@ impl Fleet {
     }
     fn dismount(&mut self, world: &WorldView, play: &mut dyn FleetAuthority) -> Result<(), String> {
         let i = self.index.unwrap();
-        if self.altitude > self.profiles.clearance_m {
+        if self.altitude > (if self.unified {0.01} else {self.profiles.clearance_m}) {
             return Err("Erst mit Strg landen • R zur Basis".into());
         }
         if self.speed.abs() > movement_settings().walk_speed_m_s {
             return Err("Erst abbremsen".into());
         }
         let right = self.heading.cross(self.dir);
-        for side in [-right, right, -self.heading, self.heading] {
-            let at = step_dir(self.dir, side, self.profiles.entry_radius_m);
+        for (side_index,side) in [-right, right, -self.heading, self.heading].into_iter().enumerate() {
+            let at = step_dir(self.dir, side, self.exit_extent(i,side_index));
             if world.support.walkable_ground(&world.terrain, at).is_none()
                 || world.woody.iter().any(|q| arc(*q, at) < 0.55)
             {
@@ -546,10 +561,7 @@ impl Fleet {
                     // the seat boundary and become a simultaneous foot tool.
                     Ok(()) => return true,
                 }
-            } else if self.index.is_some()
-                && arc(self.dir, pilot.dir)
-                    <= self.profiles.entry_radius_m + movement_settings().max_substep_distance_m
-            {
+            } else if self.index.is_some() && self.near_parked(world,pilot.dir) {
                 self.reset();
                 self.driven = true;
             } else {
@@ -562,8 +574,16 @@ impl Fleet {
             self.speed = 0.;
             self.recall += dt;
             if self.recall >= self.profiles.station_recall_s {
-                self.dir = self.home;
-                self.heading = self.home_heading;
+                let destination=if self.unified {
+                    if let Some(i)=self.index {
+                        match self.recall_pad(world,i) {
+                            Ok(pad)=>(pad.direction,pad.heading),
+                            Err(why)=>{self.recall=0.;self.msg=why.label().into();return true;}
+                        }
+                    } else {(self.home,self.home_heading)}
+                } else {(self.home,self.home_heading)};
+                self.dir = destination.0;
+                self.heading = destination.1;
                 self.altitude = 0.;
                 self.reset();
                 if self.index.is_some() {
@@ -612,13 +632,22 @@ impl Fleet {
             self.msg.clear()
         }
         if hit(KeyL, B::DPadUp) {
-            self.charging = !self.charging && self.station(self.dir, play);
-            self.msg = if self.station(self.dir, play) {
-                String::new()
+            if self.unified {
+                if self.charging {self.charging=false;self.msg.clear();}
+                else {match self.field_charge(world) {
+                    Ok(())=>{self.charging=true;self.msg.clear();}
+                    Err(why)=>{self.charging=false;self.msg=why.label().into();}
+                }}
+                self.work.switch(Mode::Off);
             } else {
-                "Laden an der Basis • R halten".into()
-            };
-            self.work.switch(Mode::Off);
+                self.charging = !self.charging && self.station(self.dir, play);
+                self.msg = if self.station(self.dir, play) {
+                    String::new()
+                } else {
+                    "Laden an der Basis • R halten".into()
+                };
+                self.work.switch(Mode::Off);
+            }
         }
         let axis = |a, b| f64::from(keys.pressed(a) as i32 - keys.pressed(b) as i32);
         let linked = can_heat && i != UFO && self.work.mode == Mode::Manual;

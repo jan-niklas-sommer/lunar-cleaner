@@ -139,3 +139,55 @@ Fahrzeugweg: keine Aktivierung ohne echte passende Extended-Solo-Identität.
 - Ein wirklicher ExtendedOwner-Fehler stoppt weitere Fleet-Eingaben und
   Arbeit, setzt die vorhandene native Fatal-/Sichtbarriere; nicht als
   gewoehnlich abgelehnter Kauf oder fehlender Kontakt herunterstufen.
+
+### Tatsachlicher Feldservice statt erfundener Garage (Folgearbeit)
+
+- Header- und Quellinspektion: `art/claude-cozy/infrastructure/base/models/homebase_lod0.glb`
+  hat 333 Nodes, aber keinen Service-/Lade-/Garagen-/Landeanker; nur
+  `Model_Ramp_Toe` aus dieser Namensgruppe. Die vorhandenen Hangar-Originale
+  besitzen z.B. `Berth_StoreLeft`, `Bay_Aircraft_DoorSweep_Min/Max`, `Exit_Aircraft`;
+  keine aktive, autoritative E249-Wald-Hangar-Registrierung. Das explizite
+  `--gesamtprobe`-Homebase-Asset ist kein Service-Beleg des normalen Starts.
+- `fleet/service.rs`: Der bisherige Feldservice muss exakt an den echten,
+  zur Home-Village verbundenen Startweg und dasselbe Terrain gebunden sein.
+  Vor einem Kauf wird ein trockener, live gestreamter, aktuell freier
+  Stellplatz mit realem Bodensupport und begrenzter Schaerfe der
+  Hang-/Hindernispruefung gesucht. Kein genereller Bodenradius als
+  Ersatz fuer autorisierte Werkstattflaeche. Fuenf deterministische
+  Stellplatzkandidaten (am Originalstart oder +/-5/10 m auf demselben Weg),
+  neun echte Bodensamples pro Kandidat und Baumcheck ueber die ganze
+  ruhende Modellgrundflaeche. Das ist keine Voll-Hull-/Door-Sweep-Abnahme.
+  Kein Kauf-/Ladegeld bei physisch abgelehntem Zugang. Echte Kaufversuche
+  nach Platzfreigabe verbrauchen weiter auch bei abgelehnten Konten/Vorstufen
+  den zentralen Auftragsserial.
+- Statische Originalmesh-Huellen (15 GLB-Header, alle LODs, `POSITION`-Bounds
+  ueber Szene-Node-Hierarchie): G-Klasse x +/-1.202m, z -2.561..+2.540m;
+  Cessna +/-5.495m, -3.530..+4.950m; Unimog +/-1.429m,
+  -3.319..+3.090m; Hovercraft +/-2.630m, -3.930..+4.044m;
+  UFO +/-5.200m, -5.200..+5.200m. Als aufgerundete konservative
+  Ruhestellungshuellen hinterlegt; bei Asset-Aenderung neu messen. Nicht
+  mit Heizbreite (UFO 40m) oder schmaler Cessna-Nase verwechseln.
+- Native Unified-Solo-Kauf/Wechsel spawnt auf dem geprueften Platz am Boden;
+  Nachladen nur dort bzw. auf einem echten freien trockenen Feldplatz im
+  bisherigen Service-Radius, im Stillstand und am Boden. Bei Verlust des
+  Nachweises wird laufendes Laden beendet. Cessna/UFO sinken im Unified-
+  Pfad nicht auf Wasser oder belegte Landeflaeche; leerer Akku kann nicht
+  diese Schranke umgehen. Hovercraft behält vorhandene echte Wasserhoehe,
+  keine Ladefreigabe auf Wasser. Dismount/Reboard benutzen die gemessene
+  Klassenhuelle mit trockenem Fuss-Support statt Eintritt im Zentrum.
+  Bestehende Not-Rueckkehr an den exakt zuvor live geprueften Feldplatz,
+  erneute Terrain-/Road-Identitaet und aktuelle Samples wenn resident.
+  Falsche aktuelle Fernkollektions-/Door-Sweep-Abnahme wird nicht behauptet;
+  der vorhandene neue Scene-Stamp-Gate sperrt Arbeit nach Rueckkehr.
+- `native_fleet::availability(&World)` gibt nur bei echter aktiver
+  Extended-Solo-Identitaet aktuelle `FleetAvailability` zurueck:
+  Feldservice/ausgewaehlter Platz, echte Besitz-/Vorstufen-/Guthaben-/
+  Preis-/Akku-Daten, Ladegrund und **NoRegisteredStation** fuer die
+  authored Garage. Native bestehende Lunex-Karte benennt Feldservice
+  und zeigt aktuelle Verfuegbarkeit, nicht fiktive Werkstatt. Keine
+  neue Kaufquelle oder zweite Besitzliste; Legacy-Verhalten bleibt bestehen.
+- Restgates: alle tatsaechlichen nativen Seed-/Klassen-/Lade-/Landefahrten,
+  Seitenfreiheit und echte Geometrie, ganzes animiertes Fahrzeughull,
+  E129/E130 Hangar-/Garagenasset-Registrierung und physische Servicebuchten,
+  Cessna-/Hovercraft-Rampen/Ufer und gegenseitige Sitzpersistenz. Keine
+  Builds, Tests, GPU-Lauf oder visuelle Belege in diesem beauftragten Pass.

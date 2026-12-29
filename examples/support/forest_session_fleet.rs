@@ -138,6 +138,24 @@ pub(super) fn detach(world:&mut World) -> Result<(),String> {
     Ok(())
 }
 
+/// Read actual current Solo Fleet ownership, selected berth feasibility and
+/// wallet for fieldbook/HUD. No dormant catalogue, guest wallet or simulated
+/// workshop proof is exposed as live availability. Read only on UI demand.
+pub(super) fn availability(world:&World)->Option<crate::fleet::FleetAvailability> {
+    let play=world.get_resource::<NativeSessionPlay>()?;
+    let gate=world.get_resource::<NativeFleetFrame>()?;
+    let owner=world.get_resource::<ExtendedSessionOwner>()?;
+    let fleet=world.get_resource::<Fleet>()?;
+    if !gate.is_active(play)||owner.fault().is_some()||play.bridge.extended_world_identity()!=Some(owner.world_identity()) {return None;}
+    let view=world.get_resource::<WorldView>()?;
+    let pilot=world.get_resource::<Pilot>()?;
+    let stream=world.get_resource::<GlobalStreamRender>()?;
+    let stamp=play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp());
+    let ready=play.snow_ready&&play.history_ready&&stream.observers_ready()&&view.center.is_some()
+        && play.object_scene_frame==Some(pilot.frame)&&stamp.is_some()&&stamp==play.object_stamp;
+    Some(fleet.availability(view,pilot,play.bridge.economy()?,true,ready))
+}
+
 /// The exact native dirty history merge used for both accepted session and
 /// fleet deltas; no second frost or cloned receipt list. Caller supplies the
 /// true paired ExternalGroundRead and this existing streamer.
