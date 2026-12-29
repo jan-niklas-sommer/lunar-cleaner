@@ -1989,19 +1989,6 @@
       "updated": "2026-12-29T20:05:52+00:00"
     },
     {
-      "task": "E271-V17-CANDIDATE",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "tools/studio/build/Build-ForestCandidate.ps1",
-        "tools/studio/build/Start-ForestCandidate.ps1",
-        "tools/studio/build/Verify-ForestCandidate.ps1",
-        "docs/abnahme/E271-candidate-assets.md"
-      ],
-      "note": "Exact distinct explicit V17 package with normal-station-hd-tracks asset closure and separate Host slot; no default, no tests",
-      "updated": "2026-12-29T20:08:06+00:00"
-    },
-    {
       "task": "E249-V17-CENTRAL",
       "slot": 3,
       "state": "working",
@@ -2043,6 +2030,18 @@
       ],
       "note": "Mandatory V18 bound dynamic transport on same V17 one-owner path, bounded capacity and real native proof; guards remain closed until genuine scene read",
       "updated": "2026-12-29T20:11:45+00:00"
+    },
+    {
+      "task": "E268-V17-NATIVE-INDUSTRY",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry_runtime.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "docs/abnahme/E268-V17-native-industry.md"
+      ],
+      "note": "Mandatory existing V17 current Host industry native pending and real parked vehicle storage service, one owner one receipt, no fake robot/Engineering access",
+      "updated": "2026-12-29T20:13:26+00:00"
     }
   ],
   "acks": [
@@ -2107,5 +2106,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T20:11:45+00:00"
+  "reported_at": "2026-12-29T20:13:26+00:00"
 }
