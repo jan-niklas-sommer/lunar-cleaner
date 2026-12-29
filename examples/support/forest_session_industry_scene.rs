@@ -3,7 +3,7 @@
 //! authority. The owner alone purchases/loads buildings; residents are views.
 use super::*;
 use bevy::{camera::primitives::Aabb,gltf::GltfAssetLabel,math::Affine3A,
-    mesh::{VertexAttributeValues,Indices,PrimitiveTopology},asset::RenderAssetUsages,
+    mesh::{VertexAttributeValues,Indices,PrimitiveTopology},asset::{AssetId,RenderAssetUsages},
     world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
 use global_automation::{Robot,RobotId,RobotKind,WorkPermit};
 use global_extended_checkpoint::{ExtendedSceneWitness,CombinedStationIndustryRead,station::StationBounds,robot_contact_plane::FrozenRobotTrackProfile};
@@ -766,10 +766,29 @@ pub(super) fn current_original_instance(world:&World,root:Entity,asset:&Handle<W
         if let Some(children)=world.get::<Children>(e){stack.extend(children.iter().map(|e|(e,pose,child_visible)));}
     }primitives>0&&(!visible||shown>0)
 }
+#[derive(Clone)]
+pub(super) struct SupplyFlowSurface{pub entity:Entity,pub mesh:AssetId<Mesh>,pub original:Handle<StandardMaterial>,pub cable:bool}
+#[derive(Clone)]
+struct ConnectorSurface{surface:SupplyFlowSurface,local:Affine3A}
+// Current actual original connector ancestry relative to its own paid root.
+// This is an optional presentation read; never a new service/heat witness.
+fn connector_pose(world:&World,root:Entity,mut e:Entity,name:&str)->Option<Affine3A>{
+    let mut matched=false;let mut local=Affine3A::IDENTITY;
+    for _ in 0..32{
+        if e==root{return (matched&&local.is_finite()).then_some(local);}
+        if world.get::<Visibility>(e)==Some(&Visibility::Hidden){return None;}
+        matched|=world.get::<Name>(e).is_some_and(|n|n.as_str()==name);
+        if let Some(t)=world.get::<Transform>(e){local=t.compute_affine()*local;}
+        e=world.get::<ChildOf>(e)?.parent();
+    }None
+}
 struct Resident{root:Entity,b:Building,frame:LocalFrame,shape:Shape,cable:Option<(Entity,Handle<Mesh>)>,
-    route_parts:Vec<Entity>,route_bounds:Vec<Bounds>,prepared:bool,last_view:LocalFrame}
+    route_parts:Vec<Entity>,route_bounds:Vec<Bounds>,prepared:bool,last_view:LocalFrame,connectors:Vec<ConnectorSurface>}
 #[derive(Resource,Default)]
 pub(super) struct IndustryPresentation{rows:BTreeMap<BuildingId,Resident>,material:Option<Handle<StandardMaterial>>,
+    // Same physical cable mesh and original idle material, one shared
+    // optional visual-only material derived from that exact idle handle.
+    flow_cable:Option<Handle<StandardMaterial>>,
     // V15 only, measured original unconnected gas source envelopes.
     // These are view/obstacle rows, never a second paid industry owner.
     network_fields:BTreeMap<GasFieldId,(LocalFrame,Bounds)>}
@@ -799,8 +818,7 @@ impl IndustryPresentation{
                     let Some((entity,mesh))=&r.cable else{return false;};
                     if !r.route_parts.is_empty()||r.route_bounds.is_empty()||world.get::<Mesh3d>(*entity).is_none_or(|m|&m.0!=mesh)
                         ||!world.get_resource::<Assets<Mesh>>().is_some_and(|a|a.get(mesh).is_some())
-                        ||!self.material.as_ref().is_some_and(|m|world.get::<MeshMaterial3d<StandardMaterial>>(*entity).is_some_and(|q|&q.0==m)
-                            &&world.get_resource::<Assets<StandardMaterial>>().is_some_and(|a|a.get(m).is_some()))
+                        ||!self.cable_material_current(world,*entity)
                         ||world.get::<Visibility>(*entity)!=Some(&Visibility::Inherited)||world.get::<InheritedVisibility>(*entity)!=Some(&InheritedVisibility::VISIBLE)
                         ||!world.get::<GlobalTransform>(*entity).is_some_and(|g|native_homebase::propagated_affine_matches(g.affine(),expected)){return false;}
                     if deep{
@@ -866,6 +884,56 @@ impl IndustryPresentation{
         let point=r.frame.local_to_body(r.shape.connector_center.as_dvec3());
         point.is_finite().then_some(point)
     }
+    fn cable_material_current(&self,world:&World,entity:Entity)->bool{
+        let Some(idle)=self.material.as_ref()else{return false;};
+        let Some(actual)=world.get::<MeshMaterial3d<StandardMaterial>>(entity)else{return false;};
+        let Some(assets)=world.get_resource::<Assets<StandardMaterial>>()else{return false;};
+        assets.get(idle).is_some()&&assets.get(&actual.0).is_some()
+            &&(&actual.0==idle||self.flow_cable.as_ref()==Some(&actual.0))
+    }
+    /// Existing original mesh surfaces only. Read actual current propagated
+    /// original source/neutral connector pose. Both endpoints and the exact
+    /// actual already-published cable mesh must be present for solar flow.
+    pub(super) fn flow_surfaces(&self,world:&World,building:&Building,linked:Option<&Building>,pilot:LocalFrame)->Option<Vec<SupplyFlowSurface>>{
+        self.audio_source_ready(world,building,pilot)?;
+        let row=self.rows.get(&building.id)?;let model=Model::from_kind(building.kind)?;
+        let mut out=Vec::new();let expected=global_decor_render::DecorBodyPose::from_frame(row.frame).transform(pilot).compute_affine();
+        for c in &row.connectors{
+            let e=c.surface.entity;
+            if world.get::<Mesh3d>(e).is_none_or(|m|m.0.id()!=c.surface.mesh)
+                ||connector_pose(world,row.root,e,model.connector())!=Some(c.local)
+                ||world.get::<SceneContactTag>(e)!=Some(&SceneContactTag::SolidBlocker)
+                ||world.get::<InheritedVisibility>(e)!=Some(&InheritedVisibility::VISIBLE)
+                ||!world.get::<GlobalTransform>(e).is_some_and(|g|native_homebase::propagated_affine_matches(g.affine(),expected*c.local))
+                ||world.get_resource::<Assets<Mesh>>().is_none_or(|m|m.get(c.surface.mesh).is_none())
+                ||world.get_resource::<Assets<StandardMaterial>>().is_none_or(|m|m.get(&c.surface.original).is_none()){continue;}
+            out.push(c.surface.clone());
+        }
+        if let BuildKind::Solarzelle{speicher}=building.kind{
+            let target=linked.filter(|b|b.id==speicher&&b.kind==BuildKind::Speicher)?;
+            self.audio_source_ready(world,target,pilot)?;
+            let (entity,mesh)=row.cable.as_ref()?;
+            if row.route_bounds.is_empty()||world.get::<Mesh3d>(*entity).is_none_or(|m|&m.0!=mesh)
+                ||world.get_resource::<Assets<Mesh>>().is_none_or(|m|m.get(mesh).is_none())||!self.cable_material_current(world,*entity)
+                ||world.get::<Visibility>(*entity)!=Some(&Visibility::Inherited)||world.get::<InheritedVisibility>(*entity)!=Some(&InheritedVisibility::VISIBLE)
+                ||!world.get::<GlobalTransform>(*entity).is_some_and(|g|native_homebase::propagated_affine_matches(g.affine(),expected)){return None;}
+            out.push(SupplyFlowSurface{entity:*entity,mesh:mesh.id(),original:self.material.clone()?,cable:true});
+        }
+        Some(out)
+    }
+    /// One shared variant of the exact existing opaque cable material. The
+    /// phase is presentation-only from the confirmed owner clock. No extra
+    /// cable geometry, light, collision, service or simulated flow.
+    pub(super) fn flow_cable_material(&mut self,world:&mut World,glow:LinearRgba)->Option<Handle<StandardMaterial>>{
+        let idle=self.material.as_ref()?;
+        let mut assets=world.get_resource_mut::<Assets<StandardMaterial>>()?;
+        let mut original=assets.get(idle)?.clone();original.emissive=glow;
+        if let Some(active)=self.flow_cable.as_ref(){
+            if assets.get(active).is_some_and(|m|m.emissive==glow){return Some(active.clone());}
+            if let Some(m)=assets.get_mut(active){*m=original;return Some(active.clone());}
+        }
+        let handle=assets.add(original);self.flow_cable=Some(handle.clone());Some(handle)
+    }
     /// Movement's actual obstruction check must call this same paid-root
     /// envelope, including hidden/pending renderer rows; not a visual-only tag.
     pub(super) fn has_rows(&self)->bool{!self.rows.is_empty()||!self.network_fields.is_empty()}
@@ -917,7 +985,7 @@ impl IndustryPresentation{
                 let parts:Vec<_>=path.into_iter().map(|p|world.resource::<IndustryModels>().part(world,p.model).map(|m|(m.scene.clone(),p.local))).collect::<Option<Vec<_>>>().ok_or("missing authored pipe art")?;
                 let root=world.spawn((IndustryResident(*id),WorldAssetRoot(handle),global_decor_render::DecorBodyPose::from_frame(frame).transform(pilot),Visibility::Hidden)).id();
                 let route_parts=parts.into_iter().map(|(asset,local)|world.spawn((WorldAssetRoot(asset),ChildOf(root),local,Visibility::Inherited)).id()).collect();
-                self.rows.insert(*id,Resident{root,b:b.clone(),frame,shape:m,cable,route_parts,route_bounds,prepared:false,last_view:pilot});
+                self.rows.insert(*id,Resident{root,b:b.clone(),frame,shape:m,cable,route_parts,route_bounds,prepared:false,last_view:pilot,connectors:Vec::new()});
             }
         }
         for r in self.rows.values_mut(){
@@ -927,9 +995,23 @@ impl IndustryPresentation{
             let ready=std::iter::once(r.root).chain(r.route_parts.iter().copied()).all(|e|
                 world.get::<WorldInstance>(e).is_some_and(|i|world.resource::<WorldInstanceSpawner>().instance_is_ready(**i)));
             if ready&&!r.prepared{
-                let mut stack=vec![r.root];let mut mesh_count=0;let mut total=0;
+                let mut stack=vec![r.root];let mut mesh_count=0;let mut total=0;let mut connector_overflow=false;
+                let connector_model=Model::from_kind(r.b.kind);
                 while let Some(e)=stack.pop(){total+=1;if total>8192{return Err("industry import exceeds bounded scene".into());}
-                    if world.get::<Mesh3d>(e).is_some(){world.entity_mut(e).insert(SceneContactTag::SolidBlocker);mesh_count+=1;}
+                    if world.get::<Mesh3d>(e).is_some(){
+                        // Capture only the actual named original connector
+                        // primitive and its source handles once at import.
+                        let target=connector_model.and_then(|m|{
+                            let local=connector_pose(world,r.root,e,m.connector())?;
+                            let mesh=world.get::<Mesh3d>(e)?.0.id();let original=world.get::<MeshMaterial3d<StandardMaterial>>(e)?.0.clone();
+                            let server=world.get_resource::<AssetServer>()?;
+                            if !native_homebase::roof_asset_path(server,mesh,m.path(),|l|l.starts_with("Mesh")&&l.contains("/Primitive"))
+                                ||!native_homebase::roof_asset_path(server,original.id(),m.path(),|l|l.starts_with("Material")&&l.ends_with("/std")){return None;}
+                            Some(ConnectorSurface{surface:SupplyFlowSurface{entity:e,mesh,original,cable:false},local})
+                        });
+                        if let Some(target)=target{if r.connectors.len()<12&&!connector_overflow{r.connectors.push(target);}else{r.connectors.clear();connector_overflow=true;}}
+                        world.entity_mut(e).insert(SceneContactTag::SolidBlocker);mesh_count+=1;
+                    }
                     if let Some(children)=world.get::<Children>(e){stack.extend(children.iter());}
                 }
                 if mesh_count==0{return Err("paid actual industry scene empty".into());}
