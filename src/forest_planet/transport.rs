@@ -52,6 +52,15 @@ pub(crate) use equipment_wire::{GuestEquipment,EquipmentOrderKind,EquipmentOrder
 mod remote_breath_wire;
 pub(crate) use remote_breath_wire::{RemoteHostBreath,RemoteHostBreathRequest,RemoteHostBreathReply,
     REMOTE_BREATH_WIRE_VERSION,MAX_REMOTE_BREATH_GUEST_BYTES,MAX_REMOTE_BREATH_HOST_BYTES};
+// Explicit V12 compact bootstrap/recovery/confirmed receipt codec. Older
+// generic parser/version and postcard enum discriminants are untouched.
+#[path = "global_compact_frost_wire.rs"]
+mod compact_frost_wire;
+pub(crate) use compact_frost_wire::{COMPACT_FROST_WIRE_VERSION,COMPACT_WIRE_FROST_LIMITS,
+    CompactReplicaBootstrap,CompactResumeRequest,is_compact_frost_frame,
+    encode_compact_welcome,decode_compact_welcome,encode_compact_resume_request,decode_compact_resume_request,
+    encode_compact_resync_snapshot,decode_compact_resync_snapshot,
+    encode_compact_confirmed_delta,accept_compact_confirmed_delta};
 pub const FOREST_WIRE_MAGIC: [u8; 8] = *b"FSTNET01";
 pub const FOREST_WIRE_VERSION: u32 = 1;
 /// Version 2 is reserved exclusively for movement intents and movement ACKs.
