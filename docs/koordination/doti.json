@@ -2012,6 +2012,19 @@
       ],
       "note": "Exact distinct selected verified original Generator Solo combined V7 terms/actual two-link scene witnesses, capture restore quote live and same owner, old bytes and V17 unchanged; native integration later",
       "updated": "2026-12-29T19:47:54+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-HD-COMBINED-WINGS",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_homebase.rs",
+        "examples/support/forest_session_station.rs",
+        "examples/support/forest_session_hd_combined_station.rs",
+        "docs/abnahme/E249-hd-combined-topology.md"
+      ],
+      "note": "Exact same actual original Homebase/station paid wings selected Host or immutable read-only Guest, current whole physical/Frost proof, no purchase on Guest, no unproved ACK/grant/activation",
+      "updated": "2026-12-29T19:50:29+00:00"
     }
   ],
   "acks": [
@@ -2076,5 +2089,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:47:54+00:00"
+  "reported_at": "2026-12-29T19:50:30+00:00"
 }
