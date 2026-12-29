@@ -1263,6 +1263,14 @@
       "text": "Native input correction exact 40dcad9f compiler + actual 2/2 mouse regressions green, normal Main integration ee8557cd; source central path returned now for your upcoming Guest story route. Cold resume/capture native retest remains QA, may read pinned old path only; no further central edits without new handoff.",
       "commit": "40dcad9f",
       "at": "2026-12-29T14:24:32+00:00"
+    },
+    {
+      "id": "kernteam-ee63db7d6055",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Exact 40dcad9f map test 1/1 real actual assets/pixel/TTF + bilingual text assertions green; map file scope returned. V3 denial frontier 1/1 green. Central input CPU 2/2, current native build running pinned 40dcad9f so Doti may continue on Main without interfering, cold native gate still open. HD V3 request queued after single native build/actual review; no production HD switch.",
+      "commit": "40dcad9f",
+      "at": "2026-12-29T14:25:07+00:00"
     }
   ],
   "claims": [
@@ -1656,16 +1664,6 @@
       ],
       "note": "4dabeb64 42 native PNG + actual WAV, Exit0; 24 reviewed; roof/object and acoustic gates remain, evidence fleet-audio.md.",
       "updated": "2026-12-29T14:10:47+00:00"
-    },
-    {
-      "task": "E250-FIX-MAP-GLYPHS",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_map_ui.rs"
-      ],
-      "note": "Doti explicit 1a7668dc803e handoff, original Fira fonts missing 3 legend characters; preserve semantics and area precision; historic ready MAP-UI proof stays documented",
-      "updated": "2026-12-29T14:16:45+00:00"
     }
   ],
   "acks": [
@@ -1786,9 +1784,10 @@
     "doti-1a7668dc803e",
     "doti-b66930973470",
     "doti-e78bd49ca58d",
-    "doti-c80c86b0240a"
+    "doti-c80c86b0240a",
+    "doti-118458736308"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:24:33+00:00"
+  "reported_at": "2026-12-29T14:25:08+00:00"
 }
