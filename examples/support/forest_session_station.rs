@@ -10,7 +10,7 @@ use bevy::{asset::AssetId,math::Affine3A,mesh::{PrimitiveTopology,VertexAttribut
     world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
 use global_extended_owner::ExtendedSessionOwner;
 use global_research::ResearchTrack;
-use preview_world_support::{BuildingFrame,NormalHomebasePlan,PreparedNormalStationSupport};
+use preview_world_support::{BuildingFrame,NormalHomebasePlan,NormalStationWing,PreparedNormalStationSupport};
 use replica::WorldIdentity;
 use std::{collections::BTreeSet,io::Read as _,sync::Arc,time::SystemTime};
 const MAX_SCENE_VERTICES:usize=800_000;
@@ -37,9 +37,95 @@ fn verify_bytes(asset_root:&Path,pin:StationAssetPin)->Result<(PathBuf,FileStamp
 struct NativeOriginalStationRoot{world:WorldIdentity,target:StationStage}
 struct LiveStationMesh{entity:Entity,mesh:AssetId<Mesh>,material:Option<AssetId<StandardMaterial>>,pose:Affine3A,collider:bool}
 struct LiveStationModel{geometry:VerifiedStationGeometry,meshes:Vec<LiveStationMesh>}
+#[derive(Clone,Debug,PartialEq)]
+struct SourceNodeStamp{entity:Entity,name:Option<String>,parent:Option<Entity>,pose:Affine3A,visibility:Option<Visibility>,
+    mesh:Option<AssetId<Mesh>>,material:Option<AssetId<StandardMaterial>>}
 struct ModelEntry{
     target:StationStage,scene:Handle<WorldAsset>,file:PathBuf,stamp:FileStamp,geometry:Option<VerifiedStationGeometry>,
+    source_nodes:Vec<SourceNodeStamp>,
     root:Option<Entity>,live:Option<LiveStationModel>,published:bool,visible_confirmed:bool,
+}
+fn prepare_source_entries(asset_root:&Path,server:&AssetServer,selection:&FrozenStationSelection)->Result<[ModelEntry;2],String>{
+    let mut models=Vec::new();for target in [StationStage::Workshop,StationStage::Hangar]{
+        let pin=selection.reference(target).ok_or("missing actual selected station reference")?.asset();
+        let (file,stamp)=verify_bytes(asset_root,pin)?;let scene=server.load(GltfAssetLabel::Scene(0).from_asset(pin.path));
+        models.push(ModelEntry{target,scene,file,stamp,geometry:None,source_nodes:Vec::new(),root:None,live:None,published:false,visible_confirmed:false});
+    }models.try_into().map_err(|_|"station source entry count changed".into())
+}
+/// Exact selected source cache independent of any wallet/owner/session.
+/// Used before a real detached checkpoint is admitted. No root/entity is
+/// spawned and nothing is added to WorldSupport by loading these assets.
+/// Both actual original file pins checked initially; required paid stages
+/// alone need measured geometry and strict actual terrain fit for restore.
+pub(super) struct DetachedStationSources{
+    asset_root:PathBuf,plan:NormalHomebasePlan,selection:FrozenStationSelection,models:[ModelEntry;2],terrain_fit:[Option<bool>;2],
+}
+impl DetachedStationSources{
+    pub(super) fn prepare(asset_root:&Path,server:&AssetServer,selection:FrozenStationSelection,plan:NormalHomebasePlan,
+        terrain:&ForestTerrain,layout:&ForestLayout)->Result<Self,String>{
+        if !selection.matches_plan(&plan)||!plan.matches(terrain,layout){return Err("foreign detached original station selection".into());}
+        let asset_root=asset_root.canonicalize().map_err(|e|e.to_string())?;
+        let models=prepare_source_entries(&asset_root,server,&selection)?;
+        Ok(Self{asset_root,plan,selection,models,terrain_fit:[None;2]})
+    }
+    pub(super) fn frozen_selection(&self)->&FrozenStationSelection{&self.selection}
+    /// Explicit source-load/terrain distinction for a future cold menu.
+    /// Base needs no paid-wing terrain match. False is actual mismatched
+    /// original footing; None means the required measurement not ready.
+    pub(super) fn required_terrain_fit(&self,stage:StationStage)->Option<bool>{
+        let mut fit=true;for &target in stage.paid_wings(){fit&=self.terrain_fit[NativeStationInspection::index(target)?]?;}Some(fit)
+    }
+    /// A menu/cold caller may preload through Hangar before selecting a save.
+    /// Wait asynchronously for actual dependencies, measure each once. Do
+    /// not require unpurchased sides for a Base save; they may still be
+    /// unsuitable for later purchase on this exact actual terrain.
+    pub(super) fn refresh_through(&mut self,world:&World,terrain:&ForestTerrain,layout:&ForestLayout,stage:StationStage)->Result<bool,String>{
+        if !self.plan.matches(terrain,layout)||!self.selection.matches_plan(&self.plan){return Err("foreign detached station terrain".into());}
+        let mut loaded=true;
+        for &target in stage.paid_wings(){
+            let idx=NativeStationInspection::index(target).expect("paid station stage");
+            if !refresh_source_entry(world,&self.selection,&mut self.models[idx])?{loaded=false;continue;}
+            if self.terrain_fit[idx].is_none(){
+                let reference=self.selection.reference(target).ok_or("detached original station reference unavailable")?;
+                self.terrain_fit[idx]=Some(terrain_fit(terrain,self.plan.base().frame,reference));
+            }
+        }Ok(loaded)
+    }
+    /// Exact candidate permitted only with its own paid-stage closure and
+    /// real source/geometry/terrain; no visible-root assertion is made.
+    pub(super) fn confirms(&self,stage:StationStage,selection:&FrozenStationSelection,frost:&FrostSurface,
+        terrain:&ForestTerrain,layout:&ForestLayout,world:&World)->bool{
+        source_stage_ready(world,&self.plan,&self.selection,selection,&self.models,&self.terrain_fit,terrain,layout,stage,frost)
+    }
+    /// Transfer the exact already measured handle cache to the ACTUAL new
+    /// prepared/restored authority; compare its immutable selection and
+    /// exact candidate Frost again, then bind the fresh owner lifetime.
+    /// This does not publish roots, support, or any debit/purchase.
+    pub(super) fn bind_to_owner(self,asset_root:&Path,selection:FrozenStationSelection,actual:&dyn StationAuthorityRead,
+        frost:&FrostSurface,terrain:&ForestTerrain,layout:&ForestLayout,world:&World)->Result<NativeStationInspection,String>{
+        let root=asset_root.canonicalize().map_err(|e|e.to_string())?;let identity=actual.world();
+        if root!=self.asset_root||identity.epoch==0||identity.profile==0||actual.selected_station_terms()!=Some(selection.frozen_bytes())
+            ||self.models.iter().any(|e|e.root.is_some()||e.live.is_some()||e.published||e.visible_confirmed)
+            ||!self.confirms(actual.paid_stage(),&selection,frost,terrain,layout,world){
+            return Err("foreign or unproven actual detached station owner bind".into());
+        }
+        Ok(NativeStationInspection{world:identity,authority_lifetime:actual.authority_lifetime().clone(),selection,
+            models:self.models,terrain_fit:self.terrain_fit,frost_scan:None})
+    }
+}
+fn source_stage_ready(world:&World,plan:&NormalHomebasePlan,prepared:&FrozenStationSelection,actual:&FrozenStationSelection,
+    models:&[ModelEntry;2],fits:&[Option<bool>;2],terrain:&ForestTerrain,layout:&ForestLayout,stage:StationStage,frost:&FrostSurface)->bool{
+    if prepared.frozen_bytes()!=actual.frozen_bytes()||!actual.matches_plan(plan)||!plan.matches(terrain,layout){return false;}
+    // The full explicit selected station profile pins both source files.
+    // A lower paid stage needs the same immutable originals but not its
+    // later unpurchased geometry, terrain fit or cleared frost.
+    if models.iter().any(|m|stamp(&m.file).ok()!=Some(m.stamp)){return false;}
+    for &target in stage.paid_wings(){
+        let idx=NativeStationInspection::index(target).expect("paid station stage");let entry=&models[idx];
+        if fits[idx]!=Some(true)||!source_witness_current(world,entry)
+            ||entry.geometry.as_ref().is_none_or(|g|actual.reference(target).is_none_or(|r|g.reference().asset()!=r.asset())){return false;}
+    }
+    global_station::confirmed_station_footprint_clear(actual,plan,terrain,layout,stage,frost).is_ok()
 }
 /// Actual selected source/presentation, bound to one authority lifetime.
 /// `published` is only a local scene lifecycle bit; confirmed paid stage
@@ -59,12 +145,8 @@ impl NativeStationInspection {
             return Err("foreign selected station authority".into());
         }
         let authority_lifetime=actual.authority_lifetime().clone();
-        let mut models=Vec::new();for target in [StationStage::Workshop,StationStage::Hangar]{
-            let pin=selection.reference(target).ok_or("missing actual selected station reference")?.asset();
-            let (file,stamp)=verify_bytes(asset_root,pin)?;let scene=server.load(GltfAssetLabel::Scene(0).from_asset(pin.path));
-            models.push(ModelEntry{target,scene,file,stamp,geometry:None,root:None,live:None,published:false,visible_confirmed:false});
-        }
-        Ok(Self{world,authority_lifetime,selection,models:models.try_into().map_err(|_|"station source entry count changed")?,terrain_fit:[None;2],frost_scan:None})
+        let models=prepare_source_entries(asset_root,server,&selection)?;
+        Ok(Self{world,authority_lifetime,selection,models,terrain_fit:[None;2],frost_scan:None})
     }
     pub(super) fn frozen_selection(&self)->&FrozenStationSelection{&self.selection}
     fn index(target:StationStage)->Option<usize>{match target{StationStage::Workshop=>Some(0),StationStage::Hangar=>Some(1),StationStage::Base=>None}}
@@ -72,16 +154,7 @@ impl NativeStationInspection {
     /// stage. Never instantiate duplicate WorldEntities or scan per tick.
     pub(super) fn refresh(&mut self,world:&World,target:StationStage)->Result<bool,String>{
         let idx=Self::index(target).ok_or("invalid paid station target")?;
-        let e=&mut self.models[idx];if stamp(&e.file)?!=e.stamp{return Err("selected original station file changed after verification".into());}
-        if !world.resource::<AssetServer>().is_loaded_with_dependencies(e.scene.id()){
-            if e.geometry.is_some(){return Err("verified station source scene no longer loaded".into());}return Ok(false);
-        }
-        if e.geometry.is_none(){
-            let source=world.resource::<Assets<WorldAsset>>().get(&e.scene).ok_or("actual station source scene missing")?;
-            let expected=self.selection.reference(e.target).ok_or("actual station reference missing")?;
-            let measured=measure_source(source,world.resource::<Assets<Mesh>>(),world.resource::<Assets<StandardMaterial>>(),expected)?;
-            e.geometry=Some(VerifiedStationGeometry::verify(&self.selection,e.target,measured)?);
-        }Ok(true)
+        refresh_source_entry(world,&self.selection,&mut self.models[idx])
     }
     pub(super) fn verified_geometry(&self,target:StationStage)->Option<&VerifiedStationGeometry>{self.models.get(Self::index(target)?)?.geometry.as_ref()}
     /// Original source is loaded and measured once, then its actual one
@@ -229,6 +302,41 @@ impl NativeStationInspection {
             }
         }Ok(true)
     }
+    /// Detached old/new slot source proof for writer readback: deliberately
+    /// independent of the current live paid stage/root existence. A valid
+    /// older Workshop checkpoint may be validated while live Hangar. The
+    /// actual candidate Frost, not the current visual mask, must be clear.
+    fn confirms_detached_stage(&self,world:&World,view:&WorldView,plan:&NormalHomebasePlan,stage:StationStage,
+        selection:&FrozenStationSelection,frost:&FrostSurface)->bool{
+        source_stage_ready(world,plan,&self.selection,selection,&self.models,&self.terrain_fit,&view.terrain,&view.layout,stage,frost)
+    }
+    /// A live write must additionally prove exactly the actually paid
+    /// *currently visible* neutral original stage, matching installed
+    /// physical support, the real owner/bridge frame and the SAME frost
+    /// instance as the canonical checkpoint capture. This read remains
+    /// valid while exploring away from base; no fabricated local-view pose.
+    pub(super) fn confirms_live_paid_stage(&self,stage:StationStage,selection:&FrozenStationSelection,frost:&FrostSurface,
+        world:&World,view:&WorldView,play:&NativeSessionPlay,actual:&ExtendedSessionOwner)->bool{
+        let bridge=&play.bridge;let Ok(authority)=actual.station_read(bridge)else{return false;};
+        if play.fatal_visual||bridge.fault().is_some()||bridge.extended_world_identity()!=Some(self.world)
+            ||bridge.extended_active_frame().is_some()||authority.world()!=self.world||authority.paid_stage()!=stage
+            ||!Arc::ptr_eq(authority.authority_lifetime(),&self.authority_lifetime)
+            ||authority.selected_station_terms()!=Some(selection.frozen_bytes())
+            ||bridge.surface().is_none_or(|current|!std::ptr::eq(current,frost)){return false;}
+        let Some(plan)=native_homebase::ready_plan_with_owner(world,bridge,actual)else{return false;};
+        let Some(frame)=world.get_resource::<Pilot>().map(|p|p.frame)else{return false;};
+        if !self.confirms_detached_stage(world,view,plan,stage,selection,frost){return false;}
+        for entry in &self.models{
+            let Some(reference)=selection.reference(entry.target)else{return false;};let pin=reference.asset();
+            let wing=match entry.target{StationStage::Workshop=>NormalStationWing::Workshop,StationStage::Hangar=>NormalStationWing::Hangar,StationStage::Base=>return false};
+            let support=view.support.normal_station_support_matches(plan,wing,pin.path,pin.fnv64);
+            if entry.target>stage{if entry.published||support{return false;}continue;}
+            if !entry.published||!entry.visible_confirmed||!support||!live_station_local_ready(world,entry,self.world,plan,frame)
+                ||paid_station_presentation_current(world,entry,plan,frame).ok()!=Some(true){return false;}
+        }
+        let movement=*bridge.runtime().movement();
+        !view.support.station_blocks_body(movement.foot_body(),bridge.runtime().settings().body(movement.crouched()))
+    }
     /// Clear only roots belonging to this selected inspection; its support
     /// is cleared alongside the selected original base by the native owner.
     pub(super) fn clear_roots(&mut self,world:&mut World){
@@ -339,6 +447,40 @@ impl NativeStationInspection {
     }
 }
 
+/// Actual selected cold source/terrain/frost adapter. No live owner/scene
+/// published yet. Used only for detached checkpoint restore/readback; it
+/// cannot assert live scene readiness even for an unpaid Base stage.
+pub(super) struct DetachedStationCheckpointWitness<'a>{
+    pub sources:&'a DetachedStationSources,pub world:&'a World,pub terrain:&'a ForestTerrain,pub layout:&'a ForestLayout,
+}
+impl crate::global_extended_checkpoint::ExtendedSceneWitness for DetachedStationCheckpointWitness<'_>{
+    fn confirmed_field(&self,_:crate::global_supply::GasFieldId,_:DVec3)->bool{false}
+    fn confirmed_building(&self,_:&crate::global_supply::Building,_:Option<DVec3>)->bool{false}
+    fn confirmed_robot(&self,_:crate::global_automation::RobotId,_:crate::global_automation::RobotKind,_:DVec3)->bool{false}
+    fn confirmed_saved_station(&self,_:StationStage,_:&FrozenStationSelection,_:&FrostSurface)->bool{false}
+    fn confirmed_detached_station_source(&self,stage:StationStage,selection:&FrozenStationSelection,candidate:&FrostSurface)->bool{
+        self.sources.confirms(stage,selection,candidate,self.terrain,self.layout,self.world)
+    }
+}
+/// Real live witness. Existing shared writer uses the same witness to
+/// independently validate candidate old/new slots too; its detached hook
+/// does NOT equate those stages with the currently published stage.
+pub(super) struct LiveStationCheckpointWitness<'a>{
+    pub inspection:&'a NativeStationInspection,pub world:&'a World,pub view:&'a WorldView,
+    pub play:&'a NativeSessionPlay,pub owner:&'a ExtendedSessionOwner,
+}
+impl crate::global_extended_checkpoint::ExtendedSceneWitness for LiveStationCheckpointWitness<'_>{
+    fn confirmed_field(&self,_:crate::global_supply::GasFieldId,_:DVec3)->bool{false}
+    fn confirmed_building(&self,_:&crate::global_supply::Building,_:Option<DVec3>)->bool{false}
+    fn confirmed_robot(&self,_:crate::global_automation::RobotId,_:crate::global_automation::RobotKind,_:DVec3)->bool{false}
+    fn confirmed_saved_station(&self,stage:StationStage,selection:&FrozenStationSelection,frost:&FrostSurface)->bool{
+        self.inspection.confirms_live_paid_stage(stage,selection,frost,self.world,self.view,self.play,self.owner)
+    }
+    fn confirmed_detached_station_source(&self,stage:StationStage,selection:&FrozenStationSelection,candidate:&FrostSurface)->bool{
+        native_homebase::ready_plan_with_owner(self.world,&self.play.bridge,self.owner).is_some_and(|plan|
+            self.inspection.confirms_detached_stage(self.world,self.view,plan,stage,selection,candidate))
+    }
+}
 fn station_pose(plan:&NormalHomebasePlan)->BodyPose{
     let f=plan.base().frame;BodyPose{origin:f.origin,x:f.right,y:f.up,z:f.back,scale:Vec3::ONE}
 }
@@ -434,15 +576,58 @@ fn mesh_positions(w:&World,e:Entity,root:Option<Entity>,meshes:&Assets<Mesh>,bud
         return Err("invalid loaded station mesh indices/vertices".into());}
     Ok((vertices,indices))
 }
-/// Actual selected source WorldAsset. The same importer measure also runs
-/// independently on the one real hidden instance, relative to its root.
-fn measure_source(scene:&WorldAsset,meshes:&Assets<Mesh>,materials:&Assets<StandardMaterial>,reference:&StationReference)->Result<StationImportMeasurement,String>{
-    let w=&scene.world;let mut entities=BTreeSet::new();
+fn source_entities(w:&World)->Result<Vec<Entity>,String>{
+    let mut entities=BTreeSet::new();
     let mut names=w.try_query::<(Entity,&Name)>().ok_or("station source named nodes missing")?;
     for (e,_) in names.iter(w){entities.insert(e);if entities.len()>MAX_NODES{return Err("station source node budget exceeded".into());}}
     let mut mesh_query=w.try_query::<(Entity,&Mesh3d)>().ok_or("source station mesh query missing")?;
     for (e,_) in mesh_query.iter(w){entities.insert(e);if entities.len()>MAX_NODES{return Err("station source node budget exceeded".into());}}
-    measure_model(w,&entities.into_iter().collect::<Vec<_>>(),None,meshes,materials,reference).map(|(m,_)|m)
+    if entities.is_empty(){return Err("actual selected station source is empty".into());}Ok(entities.into_iter().collect())
+}
+fn source_node_stamp(w:&World,e:Entity)->Result<SourceNodeStamp,String>{
+    let pose=local_pose(w,e,None).filter(|p|p.is_finite()).ok_or("actual station source node pose missing")?;
+    Ok(SourceNodeStamp{entity:e,name:w.get::<Name>(e).map(|n|n.as_str().to_string()),parent:w.get::<ChildOf>(e).map(|p|p.parent()),pose,
+        visibility:w.get::<Visibility>(e).cloned(),mesh:w.get::<Mesh3d>(e).map(|m|m.0.id()),material:w.get::<MeshMaterial3d<StandardMaterial>>(e).map(|m|m.0.id())})
+}
+/// Actual selected source WorldAsset. The same importer measure also runs
+/// independently on the one real hidden instance, relative to its root.
+/// Store exact original node/handle witness so the detached save proof
+/// checks the very same still-loaded source, not a stale measured table.
+fn measure_source(scene:&WorldAsset,meshes:&Assets<Mesh>,materials:&Assets<StandardMaterial>,reference:&StationReference)
+    ->Result<(StationImportMeasurement,Vec<SourceNodeStamp>),String>{
+    let w=&scene.world;let entities=source_entities(w)?;
+    let (measured,_)=measure_model(w,&entities,None,meshes,materials,reference)?;
+    let nodes=entities.into_iter().map(|e|source_node_stamp(w,e)).collect::<Result<Vec<_>,_>>()?;
+    Ok((measured,nodes))
+}
+fn source_witness_current(world:&World,entry:&ModelEntry)->bool{
+    if entry.geometry.is_none()||entry.source_nodes.is_empty()||stamp(&entry.file).ok()!=Some(entry.stamp)
+        ||!world.get_resource::<AssetServer>().is_some_and(|s|s.is_loaded_with_dependencies(entry.scene.id())){return false;}
+    let Some(source)=world.get_resource::<Assets<WorldAsset>>().and_then(|a|a.get(&entry.scene))else{return false;};
+    let Ok(entities)=source_entities(&source.world)else{return false;};
+    if entities.len()!=entry.source_nodes.len(){return false;}
+    let Some(meshes)=world.get_resource::<Assets<Mesh>>()else{return false;};let Some(materials)=world.get_resource::<Assets<StandardMaterial>>()else{return false;};
+    entry.source_nodes.iter().zip(entities).all(|(stored,e)|stored.entity==e
+        &&source_node_stamp(&source.world,e).is_ok_and(|actual|&actual==stored)
+        &&stored.mesh.is_none_or(|id|meshes.get(id).is_some())&&stored.material.is_none_or(|id|materials.get(id).is_some()))
+}
+fn refresh_source_entry(world:&World,selection:&FrozenStationSelection,entry:&mut ModelEntry)->Result<bool,String>{
+    if stamp(&entry.file)?!=entry.stamp{return Err("selected original station file changed after verification".into());}
+    let server=world.get_resource::<AssetServer>().ok_or("station source asset server missing")?;
+    if !server.is_loaded_with_dependencies(entry.scene.id()){
+        if entry.geometry.is_some(){return Err("verified station source scene no longer loaded".into());}return Ok(false);
+    }
+    if entry.geometry.is_some(){
+        if entry.source_nodes.is_empty(){return Err("verified station original source witness absent".into());}
+        return Ok(true);
+    }
+    let source=world.get_resource::<Assets<WorldAsset>>().and_then(|a|a.get(&entry.scene)).ok_or("actual station source scene missing")?;
+    let meshes=world.get_resource::<Assets<Mesh>>().ok_or("station source mesh assets missing")?;
+    let materials=world.get_resource::<Assets<StandardMaterial>>().ok_or("station source material assets missing")?;
+    let expected=selection.reference(entry.target).ok_or("actual station source reference missing")?;
+    let (measured,nodes)=measure_source(source,meshes,materials,expected)?;
+    let geometry=VerifiedStationGeometry::verify(selection,entry.target,measured)?;
+    entry.geometry=Some(geometry);entry.source_nodes=nodes;Ok(true)
 }
 /// Bounded actual instance descendants only, never scan the resident world.
 fn station_descendants(w:&World,root:Entity)->Result<Vec<Entity>,String>{

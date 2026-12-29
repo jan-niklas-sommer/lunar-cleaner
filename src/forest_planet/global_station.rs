@@ -5,7 +5,7 @@
 //! must be bound before any live paid operation is enabled.
 use crate::{preview_world_support::{BuildingFrame,NormalHomebasePlan,NormalWorkshopSide,NormalHangarSide,
     NormalStationWing,StationContactSolid,StationPhysicalGeometry,PreparedNormalStationSupport},
-    replica::WorldIdentity,thaw::{FrostFace,FrostSurface,FrostTileKey}};
+    layout::ForestLayout,terrain::ForestTerrain,replica::WorldIdentity,thaw::{FrostFace,FrostSurface,FrostTileKey,FINE_FACE_RESOLUTION}};
 use bevy::math::DVec3;
 use serde::{Deserialize,Serialize};
 use std::{collections::{BTreeMap,BTreeSet},sync::Arc};
@@ -17,7 +17,14 @@ const CLEAR_TILE_BUDGET:u32=1024;
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq,Ord,PartialOrd,Serialize,Deserialize)]
 pub(crate) enum StationStage{Base,Workshop,Hangar}
-impl StationStage {pub(crate) fn predecessor(self)->Option<Self>{match self{Self::Base=>None,Self::Workshop=>Some(Self::Base),Self::Hangar=>Some(Self::Workshop)}}}
+impl StationStage{
+    pub(crate) fn predecessor(self)->Option<Self>{match self{Self::Base=>None,Self::Workshop=>Some(Self::Base),Self::Hangar=>Some(Self::Workshop)}}
+    /// Immutable paid wing closure, ordered by true prerequisite. Base has
+    /// no paid original station footprint; Hangar always includes Workshop.
+    pub(crate) fn paid_wings(self)->&'static [Self]{match self{
+        Self::Base=>&[],Self::Workshop=>&[Self::Workshop],Self::Hangar=>&[Self::Workshop,Self::Hangar],
+    }}
+}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) struct StationAssetPin {pub path:&'static str,pub bytes:u64,pub fnv64:u64,pub git_blob:&'static str}
 fn chosen_pins(plan:&NormalHomebasePlan)->[StationAssetPin;2]{
@@ -306,6 +313,31 @@ fn face_cover(frame:BuildingFrame,b:StationBounds,frost:&FrostSurface)->Result<(
         result.push(FaceTileRect{face,x0,x1,y0,y1});
     }
     if total==0{return Err("missing actual station frost footprint tiles".into());}Ok((result,total))
+}
+/// Exact saved station footprint on this *one* actual candidate frost.
+/// Reuse precisely the live admission's conservative face/tile cover, but
+/// no fake confirmed frame, previous scan prefix, whole-mask clone or
+/// mutable owner. This is a bounded cold/save proof (<=512k tiles per wing),
+/// not a per-render-frame task. Mixed, omitted or invalid tile fails closed.
+/// Base never demands snow removal on its as-yet unpurchased side yards.
+pub(crate) fn confirmed_station_footprint_clear(selection:&FrozenStationSelection,plan:&NormalHomebasePlan,
+    terrain:&ForestTerrain,layout:&ForestLayout,stage:StationStage,frost:&FrostSurface)->Result<(),String>{
+    if !selection.matches_plan(plan)||!plan.matches(terrain,layout)
+        ||frost.radius_m().to_bits()!=terrain.radius_m().to_bits()||frost.face_resolution()!=FINE_FACE_RESOLUTION{
+        return Err("foreign saved station footprint/profile".into());
+    }
+    for &target in stage.paid_wings(){
+        let reference=selection.reference(target).ok_or("saved paid original station footprint missing")?;
+        let (rects,total)=face_cover(plan.base().frame,reference.frost_bounds,frost)?;
+        let mut checked=0u64;
+        for r in rects{for y in r.y0..=r.y1{for x in r.x0..=r.x1{
+            let tile=FrostTileKey{face:r.face,x,y};
+            if frost.tile_is_clear(tile)!=Some(true){return Err(format!("saved paid station {:?} retains frost at {:?}",target,tile));}
+            checked=checked.checked_add(1).ok_or("saved station frost proof overflow")?;
+        }}}
+        if checked!=total{return Err("incomplete exact saved station footprint".into());}
+    }
+    Ok(())
 }
 /// Ephemeral per selected live world/target. On any session teardown/cold
 /// restore discard the scan: prior world-source history cannot prove a new
