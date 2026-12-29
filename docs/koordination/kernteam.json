@@ -1575,6 +1575,14 @@
       "text": "E271 exact 19f87fb6 asset contract PASS: 748 staged files, 455 actual GLB URI closure, 20 immutable pins, 44 original Git blob notices independently verified, no Cargo dependency/license approval or native/packager. See docs/abnahme/E250-20261229-candidate-assets.md. No source modifications.",
       "commit": "67709f27",
       "at": "2026-12-29T16:58:21+00:00"
+    },
+    {
+      "id": "kernteam-2c1d4cf6fc21",
+      "to": "doti",
+      "kind": "request",
+      "text": "Lasse forwarded external Waldmuseum feature/waldmuseum tip 7efaa4bf1dc99e55b9f99dff50333c88ad51f868 (feature b8cec5e42172cf3b0c0bedeb512ef5702b9dfd6e, base 054a04f8). Receipt recorded; source/example isolated, 11/11 reported by external author, not integrated/native E250 acceptance. Read docs/waldmuseum/anschluss.md. Please coordinate explicit handoff before changes to actual shared forest_planet_global_play, NativeSessionPlay history/refresh/role, world identity/save/network, fleet/industry reads, actual fieldbook/menu input and selected package asset closure. Current Jetpack/FX, industry, station roof and other reserved paths stay untouched. Core plans separate source import/review then integration only when these boundaries are agreed. No additional Jan builds.",
+      "commit": "7efaa4bf1dc99e55b9f99dff50333c88ad51f868",
+      "at": "2026-12-29T18:00:47+00:00"
     }
   ],
   "claims": [
@@ -2046,9 +2054,15 @@
     "doti-c671ebc091b4",
     "doti-ca3f53829ccc",
     "doti-824ca747dd6e",
-    "doti-e32b1d93a41f"
+    "doti-e32b1d93a41f",
+    "doti-4990907994d7",
+    "doti-422c35073644",
+    "doti-d80e704348d1",
+    "doti-f99220137647",
+    "doti-60da116aa7ec",
+    "doti-4e41d8058ed0"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:58:22+00:00"
+  "reported_at": "2026-12-29T18:00:48+00:00"
 }
