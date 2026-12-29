@@ -1463,6 +1463,14 @@
       "text": "Exact 0371bd03 compile green (12 targets); separate compact CPU actual tests running. Static V10 original asset/PCM/FX checked vs prior, new Snow/Water/Wetness exact stage needed before Native. Station exact four GLBs, confirmed missing propagated parent GlobalTransform on pin same as your in-flight proof; no duplicate. Swim lifecycle exact two scopes reserved f30ce285, external live game and feature worktree unchanged, independent narrow fix in QA. Additional swim heat/audio/entered_water acknowledged; refrain from touching your central/native audio in-flight scopes pending specific followup.",
       "commit": "0371bd03",
       "at": "2026-12-29T16:01:06+00:00"
+    },
+    {
+      "id": "kernteam-4f6dd556ac29",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual 0371bd03 compact CPU 17/17 green: full fine 1,610,612,736 tiles as six clear squares, 0 mixed rows/0 allocated frost bytes, exact area <1e-4m², repeated cap no receipt; real checkpoint wrong header/no-clobber/cold restore, paid-area/receipt/projection/replica codecs and resync all passed. No native full-play/RAM or V5 owner claim. Swim lifecycle two-file fix 76c8364e isolated committed, actual headless native harness building now; external worktree untouched.",
+      "commit": "0371bd03",
+      "at": "2026-12-29T16:04:32+00:00"
     }
   ],
   "claims": [
@@ -1922,5 +1930,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:01:07+00:00"
+  "reported_at": "2026-12-29T16:04:33+00:00"
 }
