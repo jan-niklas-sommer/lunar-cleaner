@@ -310,6 +310,12 @@ impl Fleet {
         self.unified&&self.driven&&self.cockpit&&!self.menu&&!self.manual_roof()
             &&self.index.is_some_and(|i|self.garage.owned.get(i).copied()==Some(true))
     }
+    /// The actual original occupied third-person view, never first-person,
+    /// the device's roof camera, a menu, or an unowned/parked chassis.
+    pub(super) fn exterior_driver_body_selected(&self)->bool{
+        self.unified&&self.driven&&!self.cockpit&&!self.menu&&!self.manual_roof()
+            &&self.index.is_some_and(|i|self.garage.owned.get(i).copied()==Some(true))
+    }
     /// Existing actual orbit/tilt camera equation, no second camera or pose.
     pub(super) fn cabin_camera_pose(&self,anchor:Transform)->Option<Transform>{
         self.cabined_cockpit_selected().then(||self.seat_view(anchor))

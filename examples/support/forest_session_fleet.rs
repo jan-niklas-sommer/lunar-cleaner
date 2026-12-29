@@ -277,7 +277,7 @@ pub(super) fn hd_seat_observer_ready(world:&World,play:&NativeSessionPlay,fleet:
         &&!owner.fault().is_some()&&gate.hd_model_tag==bank.profile_tag()&&models.tier_ready(bank,tier)
         &&world.get_resource::<Pilot>().is_some_and(|p|p.dir.distance_squared(dir)<=1e-20)
 }
-fn same_rig_transform(a:&Transform,b:&Transform)->bool{
+pub(super) fn same_rig_transform(a:&Transform,b:&Transform)->bool{
     a.translation.is_finite()&&a.rotation.is_finite()&&a.scale.is_finite()&&b.translation.is_finite()&&b.rotation.is_finite()&&b.scale.is_finite()
         &&a.translation.distance_squared(b.translation)<=1e-6&&a.rotation.dot(b.rotation).abs()>=1.-1e-6
         &&(a.scale-b.scale).abs().max_element()<=1e-5
@@ -344,6 +344,68 @@ impl NativeFleetFrame {
             &&play.history_ready&&play.snow_ready&&play.object_scene_frame==Some(pilot.frame)&&play.object_stamp.is_some()
             &&play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())==play.object_stamp
     }
+}
+
+/// Read-only current original local driver's pelvis anchor. This is a
+/// cosmetic pose, not an additional seat, input, camera or movement owner.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(super) struct LocalExteriorDriverRead{
+    pub world:replica::WorldIdentity,pub root:Entity,pub seat:Entity,
+    scene:bevy::asset::AssetId<WorldAsset>,tier:usize,
+    pub frame:LocalFrame,pub source:u64,pub confirmed_frame:u64,pub pose:Transform,
+}
+/// Before propagation prepare the actual local seat pose; after propagation
+/// require the exact freshly published HD physical seat and matching global
+/// anchor. A cached anchor is only reusable on the same immutable original
+/// rig instance. No scans of its mesh vertices or an additional hull query.
+pub(super) fn local_exterior_driver(world:&World,prior:Option<LocalExteriorDriverRead>,post:bool)->Option<LocalExteriorDriverRead>{
+    let play=world.get_resource::<NativeSessionPlay>()?;let fleet=world.get_resource::<Fleet>()?;
+    let pilot=world.get_resource::<Pilot>()?;let view=world.get_resource::<WorldView>()?;
+    let stream=world.get_resource::<GlobalStreamRender>()?;let gate=world.get_resource::<NativeFleetFrame>()?;
+    let identity=play.bridge.extended_world_identity()?;
+    if !fleet.exterior_driver_body_selected()||!pilot.captured||!hd_seat_observer_ready(world,play,fleet,identity)
+        ||!world.get_resource::<cozy_menu::FieldState>()?.is_hidden()||world.get_resource::<native_interface::NativeMapFrame>()?.blocks_input()
+        ||play.fatal_visual||play.bridge.fault().is_some()||!play.history_ready||!play.snow_ready{return None;}
+    let mut windows=world.try_query_filtered::<&Window,With<PrimaryWindow>>()?;
+    if !windows.single(world).ok()?.focused{return None;}
+    if post{
+        let mut cameras=world.try_query_filtered::<&Camera,With<GlobalCamera>>()?;
+        if !cameras.single(world).ok()?.is_active||!gate.stationary_seat_current(play,fleet,pilot,stream,
+            world.get_resource::<GlobalDecorBridge>(),world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<NativeOwnerTreeCollision>(),
+            world.get_resource::<VerifiedHdFleetModelBank>(),world.get_resource::<NativeFleetOriginals>()){return None;}
+    }
+    let (root,tier,lod)=fleet::actual_wear_rig(world)?;
+    if lod!=0||post&&gate.current_seat_rig()!=Some(root){return None;}
+    let asset=world.get::<WorldAssetRoot>(root)?;
+    let models=world.get_resource::<NativeFleetOriginals>()?;
+    if !models.matches_seated_lod0(tier,asset){return None;}
+    let root_pose=world.get::<Transform>(root)?;
+    let expected=fleet.native_model_pose(view,pilot.frame,play.bridge.surface()?,world.get_resource::<Time>()?.elapsed_secs())?;
+    if !same_rig_transform(root_pose,&expected){return None;}
+    let seat=if let Some(old)=prior.filter(|r|r.world==identity&&r.root==root&&r.scene==asset.0.id()&&r.tier==tier){old.seat}else{
+        let mut stack=vec![root];let mut count=0usize;let mut found=None;
+        while let Some(e)=stack.pop(){
+            count+=1;if count>4096||world.get_entity(e).is_err(){return None;}
+            if world.get::<Name>(e).is_some_and(|n|n.as_str()=="Seat_Driver")&&found.replace(e).is_some(){return None;}
+            if let Some(children)=world.get::<Children>(e){if count+stack.len()+children.len()>4096{return None;}stack.extend(children.iter());}
+        }found?
+    };
+    if world.get::<Name>(seat)?.as_str()!="Seat_Driver"||world.get::<Mesh3d>(seat).is_some(){return None;}
+    let mut at=seat;let mut pose=Transform::IDENTITY;
+    for _ in 0..32{
+        let local=world.get::<Transform>(at)?;
+        if !local.translation.is_finite()||!local.rotation.is_finite()||(local.rotation.length_squared()-1.).abs()>1e-4
+            ||(local.scale-Vec3::ONE).abs().max_element()>1e-5||world.get::<Visibility>(at)==Some(&Visibility::Hidden){return None;}
+        pose=local.mul_transform(pose);
+        if post&&world.get::<InheritedVisibility>(at).is_some_and(|v|!v.get()){return None;}
+        if at==root{
+            if post&&!same_rig_transform(&world.get::<GlobalTransform>(seat)?.compute_transform(),&pose){return None;}
+            let time=play.bridge.confirmed_world_time()?;
+            return Some(LocalExteriorDriverRead{world:identity,root,seat,scene:asset.0.id(),tier,frame:pilot.frame,
+                source:play.bridge.source_sequence()?,confirmed_frame:time.confirmed_frame,pose});
+        }
+        at=world.get::<ChildOf>(at)?.parent();
+    }None
 }
 
 /// Register the existing native fleet presentation once with its immutable

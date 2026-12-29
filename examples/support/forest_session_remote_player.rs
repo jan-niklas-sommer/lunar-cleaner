@@ -1,5 +1,7 @@
 //! E249 original remote body presentation. Every pose is the current actual
-//! authenticated camera/foot read (or visible V6 driver-pelvis seat). No local
+//! authenticated camera/foot read (or visible V6 driver-pelvis seat). The
+//! same presentation-only owner also shows the actual selected local Solo
+//! exterior driver when its native original occupied seat is proven. No
 //! prediction, second controller, collision, economy or contact authority.
 use super::*;
 use crate::transport::{BodyPose as WireBodyPose,HostPresence};
@@ -21,10 +23,10 @@ pub(crate) struct DriverSeatFrame {
     pub confirmed_frame:u64,pub frame:LocalFrame,pub root:Entity,pub seat:Entity,
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-enum Kind{HostFoot,GuestFoot,HostSeated(u64)}
+enum Kind{HostFoot,GuestFoot,HostSeated(u64),LocalSeated(Entity)}
 impl Kind{
-    fn seated(self)->bool{matches!(self,Self::HostSeated(_))}
-    fn stem(self)->&'static str{match self{Self::HostFoot=>"host",Self::GuestFoot=>"guest",Self::HostSeated(_)=>"host_seated"}}
+    fn seated(self)->bool{matches!(self,Self::HostSeated(_)|Self::LocalSeated(_))}
+    fn stem(self)->&'static str{match self{Self::HostFoot=>"host",Self::GuestFoot=>"guest",Self::HostSeated(_)|Self::LocalSeated(_)=>"host_seated"}}
     fn model(self,lod:u8)->String{let suffix=match lod{0=>"",1=>"_lod1",_=>"_lod2"};format!("models/player/{}{suffix}.glb",self.stem())}
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -42,7 +44,7 @@ struct AvatarReady{joints:[RestJoint;JOINTS.len()],breath:Option<BreathNodes>,ar
 struct Resident{root:Entity,key:Key,lod:u8}
 struct Pending{key:Key,lod:u8,asset:WorldAssetRoot,root:Option<Entity>}
 #[derive(Resource,Default)]
-struct Presentation{active:Option<Resident>,pending:Option<Pending>,motion:StepMotion}
+struct Presentation{active:Option<Resident>,pending:Option<Pending>,motion:StepMotion,local_driver:Option<native_fleet::LocalExteriorDriverRead>}
 #[derive(Clone,Copy)]
 struct FootRead{serial:u64,point:DVec3,grounded:bool,accepted_distance:Option<f64>}
 #[derive(Clone,Copy)]
@@ -326,7 +328,7 @@ impl Presentation{
     fn clear(&mut self,world:&mut World){
         if let Some(a)=self.active.take(){destroy(world,a.root);}
         if let Some(root)=self.pending.take().and_then(|p|p.root){destroy(world,root);}
-        self.motion=StepMotion::default();
+        self.motion=StepMotion::default();self.local_driver=None;
     }
     fn tick(&mut self,world:&mut World,target:Option<Target>){
         let Some(t)=target else{self.clear(world);return;};
@@ -343,7 +345,7 @@ impl Presentation{
             }
             let p=self.pending.as_mut().expect("one desired original asset");
             if p.root.is_none()&&world.resource::<AssetServer>().is_loaded_with_dependencies(p.asset.0.id()){
-                p.root=Some(world.spawn((Name::new(format!("E249 remote {:?} lod{wanted}",t.key.kind)),AvatarRoot{key:t.key},
+                p.root=Some(world.spawn((Name::new(format!("E249/E267 body {:?} lod{wanted}",t.key.kind)),AvatarRoot{key:t.key},
                     p.asset.clone(),t.pose,Visibility::Hidden,SceneContactTag::Ignore)).observe(loaded).id());
             }
             if let Some(root)=p.root{
@@ -380,8 +382,52 @@ pub(crate) fn present(world:&mut World){
     // Restore only the original joints we posed last frame before ordinary
     // gait and the independent swim presentation read their land rest pose.
     held_tools::restore_previous(world);
-    let target=current(world);
-    world.resource_scope(|world,mut p:Mut<Presentation>|p.tick(world,target));
+    // Local selected Solo never has a remote peer target. Reuse this very
+    // same body owner, resident/pending slots, original loader and seated
+    // neutral rest pose, not a second animator or guessed external avatar.
+    let previous=world.get_resource::<Presentation>().and_then(|p|p.local_driver);
+    let local=world.get_resource::<NativeVisualSession>().filter(|v|v.active&&v.generation>0)
+        .and_then(|_|native_fleet::local_exterior_driver(world,previous,false));
+    let target=local.and_then(|s|Some(Target{key:Key{visual_generation:world.get_resource::<NativeVisualSession>()?.generation,
+        world:s.world,session:0,kind:Kind::LocalSeated(s.root)},pose:s.pose,distance:0.,foot:None})).or_else(||current(world));
+    world.resource_scope(|world,mut p:Mut<Presentation>|{
+        p.tick(world,target);p.local_driver=local;
+    });
+}
+/// Final same-frame selected local driver mask. The earlier preparation only
+/// places the original body for normal Transform/Skin propagation. Never
+/// expose it before the actual current HD seat/camera scene is confirmed.
+fn mask_local_driver(world:&mut World){
+    let Some((source,active))=world.get_resource::<Presentation>().and_then(|p|p.local_driver.zip(p.active))else{return;};
+    if active.key.kind!=Kind::LocalSeated(source.root){return;}
+    let valid=(||->Option<()> {
+        if native_fleet::local_exterior_driver(world,Some(source),true)!=Some(source)||active.lod!=0{return None;}
+        let asset=world.get::<WorldAssetRoot>(active.root)?;
+        let path=Kind::LocalSeated(source.root).model(0);
+        if world.get::<AvatarRoot>(active.root)?.key!=active.key||world.get::<AvatarReady>(active.root).is_none()
+            ||world.get::<ChildOf>(active.root).is_some()||!exact_asset(world,&asset.0,&path,"Scene0")
+            ||!world.get_resource::<AssetServer>()?.is_loaded_with_dependencies(asset.0.id())
+            ||!world.get_resource::<bevy::world_serialization::WorldInstanceSpawner>()?.instance_is_ready(**world.get::<bevy::world_serialization::WorldInstance>(active.root)?)
+            ||!native_fleet::same_rig_transform(world.get::<Transform>(active.root)?,&source.pose)
+            ||!native_fleet::same_rig_transform(&world.get::<GlobalTransform>(active.root)?.compute_transform(),&source.pose){return None;}
+        Some(())
+    })().is_some();
+    if valid{return;}
+    // Already after propagation: hide actual inherited drawable state before
+    // CheckVisibility as well as root Visibility. Preserve only our one
+    // resident for a transient readiness gap; never alter the vehicle rig.
+    if !world.get::<AvatarRoot>(active.root).is_some_and(|r|r.key==active.key){return;}
+    let mut stack=vec![active.root];let mut nodes=Vec::new();
+    while let Some(e)=stack.pop(){
+        if nodes.len()>=4096||world.get_entity(e).is_err(){destroy(world,active.root);return;}
+        nodes.push(e);
+        if let Some(children)=world.get::<Children>(e){
+            if nodes.len()+stack.len()+children.len()>4096{destroy(world,active.root);return;}
+            stack.extend(children.iter());
+        }
+    }
+    world.entity_mut(active.root).insert(Visibility::Hidden);
+    for e in nodes{if world.get::<InheritedVisibility>(e).is_some(){world.entity_mut(e).insert(InheritedVisibility::HIDDEN);}}
 }
 pub(super) fn clear(world:&mut World){
     held_tools::clear(world);
@@ -391,5 +437,11 @@ pub(super) fn clear(world:&mut World){
 pub(super) fn install(app:&mut App){
     held_tools::install(app);
     app.init_resource::<Presentation>().init_resource::<RemoteFleetSeatRead>()
-        .add_systems(Update,present.after(sync_snow).after(RemoteSeatPresent).after(crate::fleet::FleetArtSet::Joints));
+        .add_systems(Update,present.after(sync_snow).after(RemoteSeatPresent).after(crate::fleet::FleetArtSet::Joints)
+            .after(crate::fleet::FleetArtSet::DriverView))
+        .add_systems(PostUpdate,mask_local_driver.after(native_fleet::NativeFleetWoodReady)
+            .after(native_book::NativeBookVisibilityReady)
+            .after(bevy::transform::TransformSystems::Propagate)
+            .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
+            .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
 }
