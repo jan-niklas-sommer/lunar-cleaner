@@ -408,7 +408,7 @@ fn tick_actual_industry<'a>(world:&'a World,play:&'a mut NativeSessionPlay,owner
 /// cannot mistake a scoped-out parked vehicle for empty scene geometry.
 fn tick_with_optional_storage(world:&mut World,play:&mut NativeSessionPlay,owner:&mut ExtendedSessionOwner,adapter:&mut NativeSessionIndustry,
     home:DVec3,allow_robot_work:bool,wet:Option<&mut MeltWetness>)->Result<(),String>{
-    let eligible=owner.storage_power_enabled()&&play.bridge.role()==SessionRole::Solo
+    let eligible=owner.storage_power_enabled()&&native_industry_scene::local_storage_role(play,owner)
         &&world.get_resource::<native_fleet::NativeFleetFrame>().is_some_and(|gate|gate.is_active(play));
     if !eligible{return tick_actual_industry(world,play,owner,adapter,home,allow_robot_work,wet,None,None);}
     let body=match native_fleet::NativeFleetBodyRead::current(world,play){
@@ -423,9 +423,13 @@ fn tick_with_optional_storage(world:&mut World,play:&mut NativeSessionPlay,owner
 /// accepted tick. Root's same frame finalizer always runs afterwards.
 pub(super) fn dispatch(world:&mut World,contacts:&mut SystemState<SceneContactQuery>){
     if !world.contains_resource::<NativeSessionPlay>()||!world.contains_resource::<ExtendedSessionOwner>(){return;}
-    let (valid_binding,quarantine,combined,coherent_pending,faulted)={let play=world.resource::<NativeSessionPlay>();let owner=world.resource::<ExtendedSessionOwner>();
-        (current_home_matches(world,play,owner,world.resource::<IndustryInput>()),owner.station_activation_pending(),owner.combined_station_industry_enabled(),
-            owner.station_activation_pending()==play.bridge.station_solo_pending(),play.fatal_visual||play.bridge.fault().is_some()||owner.fault().is_some())};
+    let (valid_binding,quarantine,combined,v17,coherent_pending,faulted)={let play=world.resource::<NativeSessionPlay>();let owner=world.resource::<ExtendedSessionOwner>();
+        let v17=play.bridge.hd_combined_network_terms().is_some();
+        let pending=owner.station_activation_pending();
+        let coherent=if v17{play.bridge.role()==SessionRole::Host&&pending==play.bridge.hd_network_quarantined()}
+            else{pending==play.bridge.station_solo_pending()};
+        (current_home_matches(world,play,owner,world.resource::<IndustryInput>()),pending,owner.combined_station_industry_enabled(),
+            v17,coherent,play.fatal_visual||play.bridge.fault().is_some()||owner.fault().is_some())};
     if !valid_binding||!coherent_pending{let mut play=world.resource_mut::<NativeSessionPlay>();play.fatal_visual=true;play.status="Industrie-Basis/Quarantaene-Bindung ungueltig".into();return;}
     if faulted{
         world.resource_mut::<IndustryInput>().clear();world.resource_mut::<NativeSessionIndustry>().clear();return;
@@ -435,7 +439,10 @@ pub(super) fn dispatch(world:&mut World,contacts:&mut SystemState<SceneContactQu
         // frame advances before the same actual combined owner is released.
         // Existing presentation synchronizes only already-paid/restored
         // immutable rows under the loading camera, with no simulation.
-        if combined{if let Err(e)=sync_presentations(world){let mut play=world.resource_mut::<NativeSessionPlay>();play.fatal_visual=true;play.status=format!("Industrie-Restore-Darstellung: {e}");}}
+        // V17 selects its actual CombinedIndustryScene coordinator. It
+        // alone stages and proves the same stationary original rows from
+        // the quarantined owner, instead of a second ordinary sync path.
+        if combined&&!v17{if let Err(e)=sync_presentations(world){let mut play=world.resource_mut::<NativeSessionPlay>();play.fatal_visual=true;play.status=format!("Industrie-Restore-Darstellung: {e}");}}
         return;
     }
     // The station physical inspection uses the actual installed owner and
@@ -488,7 +495,13 @@ pub(super) fn dispatch(world:&mut World,contacts:&mut SystemState<SceneContactQu
                     if let Some(proof)=gas{
                         if let Some(scene)=IndustryScene::current(world,&play,&owner,input.home,None){
                             match scene.with_gas(&play.bridge,proof).and_then(|mut s|adapter.confirmed_field_discovery(&mut play.bridge,&mut owner,&mut s,proof.id,proof.ground)){
-                                Ok(())=>play.status=local_language(world).text("Gasvorkommen bestaetigt freigelegt.","Gas deposit uncovered and confirmed.").into(),Err(e)=>{play.fatal_visual=true;play.status=format!("Gasnachweis: {e}");return;}
+                                Ok(())=>{
+                                    // Newly revealed V17 physical field rows
+                                    // must be published before another actual
+                                    // parked hull demand can use that yard.
+                                    if v17{allow_robot_work=false;}
+                                    play.status=local_language(world).text("Gasvorkommen bestaetigt freigelegt.","Gas deposit uncovered and confirmed.").into();
+                                },Err(e)=>{play.fatal_visual=true;play.status=format!("Gasnachweis: {e}");return;}
                             }
                         }
                     }
@@ -513,11 +526,17 @@ pub(super) fn sync_presentations(world:&mut World)->Result<(),String>{
         let frost=play.bridge.surface().ok_or("actual confirmed surface unavailable")?;
         world.resource_scope(|world,owner:Mut<ExtendedSessionOwner>|{
             let Some(industry)=owner.industry() else{return Ok(());};let supply=industry.supply();
-            world.resource_scope(|w,mut presentation:Mut<IndustryPresentation>|match owner.generator_terms(){
-                Some(terms)=>presentation.sync_selected_generator(w,&play,&owner,home,frame,terms),
-                None=>presentation.sync(w,home,frame,supply.buildings()),
-            })?;
-            world.resource_scope(|w,mut gas:Mut<native_gas::NativeGasSites>|gas.sync(w,frame,observer,supply.revealed_fields(),supply.buildings()))?;
+            if play.bridge.hd_combined_network_terms().is_none(){
+                world.resource_scope(|w,mut presentation:Mut<IndustryPresentation>|match owner.generator_terms(){
+                    Some(terms)=>presentation.sync_selected_generator(w,&play,&owner,home,frame,terms),
+                    None=>presentation.sync(w,home,frame,supply.buildings()),
+                })?;
+                world.resource_scope(|w,mut gas:Mut<native_gas::NativeGasSites>|gas.sync(w,frame,observer,supply.revealed_fields(),supply.buildings()))?;
+            }
+            // V17 stationary field/building roots and their real obstacle
+            // overlay are synchronized exclusively by CombinedIndustryScene.
+            // Keep the existing actual robot presentation owner, without
+            // synthesizing any paid robot, work or peer authority.
             world.resource_scope(|w,mut robot:Mut<RobotPresentation>|robot.sync(w,frame,frost,industry.robots().robots()))
         })
     })

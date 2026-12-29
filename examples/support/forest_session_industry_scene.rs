@@ -721,6 +721,21 @@ pub(super) struct IndustryScene<'a>{world:&'a World,home:DVec3,identity:replica:
     station_plan:Option<&'a NormalHomebasePlan>,
     generator_expected:Option<FrozenGasGeneratorTerms>,generator_root:Option<PathBuf>,generator_candidate:Option<GeneratorBuildCandidate>,
     allow_robots:bool,robots:Option<native_robots::RobotScene<'a>>,robot_sink:Option<RobotGroundSink<'a>>,storage_power:Option<StoragePowerSink<'a>>}
+/// The existing parked electric Fleet consumes one real source-backed
+/// receipt. Old Solo remains unchanged; only the distinct released V17
+/// Host without a connected topology peer can use the same local route.
+/// A Guest or an unsupported connected dynamic body never enters it.
+pub(super) fn local_storage_role(play:&NativeSessionPlay,owner:&global_extended_owner::ExtendedSessionOwner)->bool{
+    let bridge=&play.bridge;
+    match bridge.role(){
+        SessionRole::Solo=>true,
+        SessionRole::Host=>bridge.hd_combined_network_terms().is_some()&&!bridge.hd_network_quarantined()
+            &&!bridge.host_industry_topology_locked()&&bridge.host_industry_topology_binding().is_none()
+            &&!owner.station_activation_pending()&&owner.combined_station_industry_enabled()
+            &&bridge.extended_world_identity()==Some(owner.world_identity())&&bridge.network_world()==Some(owner.world_identity()),
+        SessionRole::Guest=>false,
+    }
+}
 impl<'a> IndustryScene<'a>{
     pub(super) fn current(world:&'a World,play:&NativeSessionPlay,owner:&global_extended_owner::ExtendedSessionOwner,home:DVec3,request:Option<BuildCandidate>)->Option<Self>{
         let bridge=&play.bridge;
@@ -740,7 +755,7 @@ impl<'a> IndustryScene<'a>{
                 &&world.get_resource::<GeneratorOriginal>().is_some_and(|s|s.selected_root_matches(&play.root)&&s.loaded_current(world,expected)),
             None=>!world.contains_resource::<GeneratorOriginal>(),
         };
-        let current=generator_ready&&IndustryModels::ready(world)&&play.history_ready&&play.snow_ready&&!play.fatal_visual
+        let current=generator_ready&&(!bridge.hd_combined_network_terms().is_some()||!bridge.hd_network_quarantined())&&IndustryModels::ready(world)&&play.history_ready&&play.snow_ready&&!play.fatal_visual
             && play.object_scene_frame==Some(pilot.frame)&&play.object_stamp.is_some()
             && bridge.confirmed_object_read().and_then(|r|r.presentation_stamp())==play.object_stamp
             && bridge.guest_session()==play.object_guest_session
@@ -791,12 +806,13 @@ impl<'a> IndustryScene<'a>{
         if self.allow_robots{self.robots=robots;}self
     }
     /// Optional explicit storage-power profile. The call site holds the
-    /// actual current active Solo Fleet and a validated local scene. This
-    /// does not authorize any charging in inactive/guest/old profiles.
+    /// actual current active local Fleet and validated scene. V17 must be
+    /// released and have no connected peer; inactive/Guest/legacy network
+    /// never obtain a grant.
     pub(super) fn with_storage_power(mut self,play:&NativeSessionPlay,owner:&global_extended_owner::ExtendedSessionOwner,
         frame:global_world_time::ConfirmedWorldFrame,fleet:&'a mut fleet::Fleet)->Result<Self,String>{
         let bridge=&play.bridge;
-        if owner.world_identity()!=self.identity||!owner.storage_power_enabled()||bridge.role()!=SessionRole::Solo||bridge.extended_world_identity()!=Some(self.identity)
+        if owner.world_identity()!=self.identity||!owner.storage_power_enabled()||!local_storage_role(play,owner)||bridge.extended_world_identity()!=Some(self.identity)
             ||bridge.source_sequence()!=Some(self.source)||bridge.extended_active_frame()!=Some(frame)||bridge.fault().is_some(){
             return Err("foreign native storage power frame".into());
         }
