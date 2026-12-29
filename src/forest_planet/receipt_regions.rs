@@ -783,6 +783,33 @@ pub struct RegionAccumulatorSnapshot {
     last_delta: Option<RegionalDelta>,
     rows: Vec<(RegionOwner, BucketProgress)>,
 }
+impl RegionAccumulatorSnapshot {
+    /// Compare detached saved paid buckets with the actual physical compact
+    /// projection. Scalar counts are exact; a single square-mm credited
+    /// rounding unit is tolerated as in old checkpoint regional proof.
+    /// No source receipt or mutable accumulator is created here.
+    pub fn validate_compact_projection(&self,physical:&CompactRegionProjection)->Result<(),RegionError>{
+        if self.version!=REGION_ACCOUNTING_VERSION||self.world!=physical.world()
+            ||self.rows.len()!=physical.rows().count(){
+            return Err(RegionError::ForeignPartition);
+        }
+        let mut previous=None;
+        for &(owner,row) in &self.rows{
+            if previous.is_some_and(|p|p>=owner){return Err(RegionError::InvalidSnapshot("noncanonical compact saved regions"));}
+            previous=Some(owner);
+            let actual=physical.region(owner).ok_or(RegionError::ForeignPartition)?;
+            if row.scalar_steps!=actual.scalar_steps
+                ||!row.sum.value.is_finite()||row.sum.value<0.
+                ||row.credited.0.abs_diff(actual.credited.0)>1
+                ||!close_area(row.sum.value,actual.area_m2)
+            {
+                return Err(RegionError::InvalidSnapshot("compact physical region differs from paid snapshot"));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct RegionApplyOutcome {
     pub replay: bool,
@@ -1141,12 +1168,23 @@ mod tests {
         let empty=partition.project_compact_regions(&surface).unwrap();
         assert_eq!(empty.credited_units(),AreaUnits::ZERO);
         assert_eq!(empty.rows().count(),partition.capacities().count());
-        for(dir,reach,amount) in [
+        let mut actual=RegionAccumulator::new(partition.clone());
+        for (i,(dir,reach,amount)) in [
             (DVec3::new(1.,0.06,1.),2.5,51),
             (DVec3::Y,15.,255),
             (DVec3::new(1.,-0.18,0.82),4.,127),
-        ]{surface.apply_disc(dir,reach,amount).unwrap();}
+        ].into_iter().enumerate(){
+            let(delta,before)=surface.apply_disc_with_before(dir,reach,amount).unwrap();
+            let receipt=partition.partition_delta_with_before(&surface,&delta,&before).unwrap();
+            actual.apply(i as u64+1,receipt).unwrap();
+        }
         let projection=partition.project_compact_regions(&surface).unwrap();
+        let saved=actual.snapshot();
+        assert!(saved.validate_compact_projection(&projection).is_ok());
+        let mut wrong=saved.clone();
+        let row=wrong.rows.iter_mut().find(|(_,p)|p.scalar_steps>0).unwrap();
+        row.1.scalar_steps-=1;
+        assert!(wrong.validate_compact_projection(&projection).is_err());
         assert_eq!(projection.world(),partition.world());
         let mut brute:BTreeMap<_,_>=partition.capacities()
             .map(|cap|(cap.owner,BucketProgress::default())).collect();

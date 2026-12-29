@@ -363,6 +363,15 @@ pub(crate) fn capture_global_for_extended(profile:&GlobalSaveProfile,frost:&Fros
     if !area_matches(economy.area(), frost.thawed_area_m2()) {
         return Err("globe wallet paid area differs from authoritative thaw".into());
     }
+    let(wallet,catalog)=capture_wallet_metadata(economy,configured_heat)?;
+    ForestSave::capture_for_catalog(profile.identity.clone(),frost,wallet,None,catalog)
+}
+/// The exact existing typed wallet metadata, independent of how the actual
+/// caller stores FrostSurface. No synthetic legacy save or second balance.
+pub(crate) fn capture_wallet_metadata(economy:&ForestEconomy,configured_heat:bool)->Result<(ForestWallet,ForestWalletCatalog),String>{
+    if economy.configured_heat_enabled()!=configured_heat||configured_heat&&economy.sandbox(){
+        return Err("globe wallet does not match explicit configured authority".into());
+    }
     let (starting_balance,money_per_m2,spent)=economy.persistence_terms();
     let owned_tools:Vec<_>=economy.tools().iter().enumerate().filter(|(i,_)|economy.is_owned(*i)).map(|(_,t)|t.id.clone()).collect();
     let catalog=ForestWalletCatalog::for_owned_tools(&owned_tools,configured_heat)?;
@@ -378,7 +387,7 @@ pub(crate) fn capture_global_for_extended(profile:&GlobalSaveProfile,frost:&Fros
         selected_tool: economy.selected().id.clone(),
     };
     wallet.canonicalize_ownership_order();
-    ForestSave::capture_for_catalog(profile.identity.clone(),frost,wallet,None,catalog)
+    Ok((wallet,catalog))
 }
 
 /// Detached replacement for the caller's authoritative state. Install all
@@ -464,6 +473,31 @@ fn prepare_global_restore_inner(
     }
     let economy = if configured_heat {ForestEconomy::load_for_extended(asset_root,true)?}
         else {ForestEconomy::load(asset_root,sandbox)?};
+    prepare_wallet_indices(frost,economy,w,configured_heat)
+}
+
+/// Selected compact checkpoint already decoded the sole detached actual
+/// frost and freshly loaded the real immutable wallet configuration. Reuse
+/// the legacy catalog/terms/index validation without an empty legacy mask.
+pub(crate) fn prepare_compact_global_wallet(
+    profile:&GlobalSaveProfile,frost:FrostSurface,wallet:&ForestWallet,
+    economy:ForestEconomy,configured_heat:bool,
+)->Result<PreparedGlobalRestore,String>{
+    if !frost.is_compact()||economy.sandbox()||wallet.sandbox{
+        return Err("compact checkpoint requires selected Normal compact authority".into());
+    }
+    validate_frost(profile,&frost)?;
+    let catalog=ForestWalletCatalog::validate_wallet(wallet,configured_heat)?;
+    let measured=frost.thawed_area_m2();
+    wallet.validate_catalog(measured,0.,catalog)?;
+    if !area_matches(wallet.paid_area_m2,measured){
+        return Err("compact wallet paid area differs from physical frost".into());
+    }
+    prepare_wallet_indices(frost,economy,wallet,configured_heat)
+}
+fn prepare_wallet_indices(
+    frost:FrostSurface,economy:ForestEconomy,w:&ForestWallet,configured_heat:bool,
+)->Result<PreparedGlobalRestore,String>{
     if economy.configured_heat_enabled()!=configured_heat{return Err("actual restore configured catalogue mismatch".into());}
     let (start, rate, _) = economy.persistence_terms();
     if start.to_bits() != w.starting_balance.to_bits() || rate.to_bits() != w.money_per_m2.to_bits()
