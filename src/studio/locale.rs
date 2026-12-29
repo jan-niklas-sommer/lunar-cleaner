@@ -7,8 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const SCHEMA: u32 = 1;
 pub const PROPOSALS: &str = include_str!("../../tools/studio/locale/catalog.toml");
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Language {
+    #[default]
     De,
     En,
 }
@@ -25,6 +26,28 @@ impl Language {
             Self::De => "de",
             Self::En => "en",
         }
+    }
+    pub const fn text<'a>(self,de:&'a str,en:&'a str)->&'a str{
+        match self{Self::De=>de,Self::En=>en}
+    }
+    pub const fn other(self)->Self{match self{Self::De=>Self::En,Self::En=>Self::De}}
+    /// Existing HUD numbers have no thousands separator; keep that exact
+    /// readout shape while translating only the decimal punctuation.
+    pub fn plain_decimal(self,value:f64,places:usize)->String{
+        let places=places.min(12);
+        group_num(&format!("{value:.places$}"),self,false)
+    }
+    /// Translate a *stable* catalogue identity, not an arbitrary message or
+    /// a guessed name. Keep the actual canonical German supplied by the
+    /// owner, and use the accepted E170 catalogue for English. Unknown keys
+    /// never invent an item, price or translated gameplay identity.
+    pub fn equipment_name(self,id:&str,canonical:&str)->String{
+        if self==Self::De{return canonical.to_owned();}
+        static NAMES:std::sync::OnceLock<BTreeMap<String,String>>=std::sync::OnceLock::new();
+        let names=NAMES.get_or_init(||Catalog::proposals().map(|catalog|catalog.messages()
+            .filter_map(|m|m.key.strip_prefix("catalog.").filter(|_|m.variables.is_empty())
+                .map(|key|(key.to_owned(),m.en.clone()))).collect()).unwrap_or_default());
+        names.get(id).cloned().unwrap_or_else(||canonical.to_owned())
     }
 }
 #[derive(Clone, Copy, Debug)]
@@ -514,4 +537,26 @@ pub fn run_self_tests() {
     println!(
         "E170 Rust catalog self-test: all keys, exact missing/extra/duplicate/type, plural/quantity/number invariants passed"
     );
+}
+
+#[cfg(test)]
+mod forest_language_regression{
+    use super::*;
+    #[test]
+    fn actual_fourteen_catalogue_names_and_legacy_decimal_shape(){
+        let catalogue=Catalog::proposals().unwrap();
+        for id in ["atem","feuerstock","feuerzeug","sturmfeuerzeug","bunsenbrenner","unkrautbrenner",
+            "doppel_unkrautbrenner","flammenwerfer","grosser_flammenwerfer","lava_gun","lavawerfer",
+            "plasmapistole","plasmagewehr","plasmawerfer"]{
+            let key=format!("catalog.{id}");
+            let expected=catalogue.text(&key,Language::En).unwrap();
+            assert_eq!(Language::En.equipment_name(id,"canonical"),expected);
+            assert_eq!(Language::De.equipment_name(id,"canonical"),"canonical");
+        }
+        assert_eq!(Language::En.equipment_name("unknown-id","Original label"),"Original label");
+        assert_eq!(Language::default(),Language::De);
+        assert_eq!(Language::De.other().other(),Language::De);
+        assert_eq!(Language::De.plain_decimal(9652.1,2),"9652,10");
+        assert_eq!(Language::En.plain_decimal(9652.1,2),"9652.10");
+    }
 }

@@ -9,6 +9,7 @@ use crate::global_extended_checkpoint::station::{self as global_station,ClearSta
 use bevy::{asset::AssetId,math::Affine3A,mesh::{PrimitiveTopology,VertexAttributeValues},
     world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
 use global_extended_owner::{ExtendedSessionOwner,StationActivationGuard};
+use crate::global_extended_checkpoint::{ExtendedSceneWitness,CombinedStationIndustryRead};
 use global_research::ResearchTrack;
 use preview_world_support::{BuildingFrame,NormalHomebasePlan,NormalStationWing,PreparedNormalStationSupport};
 use replica::WorldIdentity;
@@ -137,7 +138,7 @@ pub(super) struct NativeStationInspection {
     frost_scan:Option<StationFrostScan>,
 }
 #[derive(Clone,Copy,Debug)]
-pub(super) struct NativeStationQuote {pub quote:StationQuoteRead,pub checked_tiles:Option<(u64,u64)>}
+pub(super) struct NativeStationQuote {pub quote:StationQuoteRead,pub checked_tiles:Option<(u64,u64)>,pub physical_ready:bool}
 /// Opaque actual prepared paid-root/readiness half of the future combined
 /// station activation proof. Not a Fleet/tree-collision proof by itself;
 /// must remain bound to the exact quarantined owner and unchanged guard.
@@ -415,7 +416,10 @@ impl NativeStationInspection {
             ||bridge.surface().is_none_or(|current|!std::ptr::eq(current,frost)){return false;}
         let Some(plan)=native_homebase::ready_plan_with_owner(world,bridge,actual)else{return false;};
         let Some(frame)=world.get_resource::<Pilot>().map(|p|p.frame)else{return false;};
-        if !self.confirms_detached_stage(world,view,plan,stage,selection,frost){return false;}
+        // Stage Base also requires the actual installed original structural
+        // vehicle surface; visible art alone is not physical readiness.
+        if !view.support.normal_vehicle_support_ready(plan,stage.paid_wings().len())
+            ||!self.confirms_detached_stage(world,view,plan,stage,selection,frost){return false;}
         for entry in &self.models{
             let Some(reference)=selection.reference(entry.target)else{return false;};let pin=reference.asset();
             let wing=match entry.target{StationStage::Workshop=>NormalStationWing::Workshop,StationStage::Hangar=>NormalStationWing::Hangar,StationStage::Base=>return false};
@@ -438,9 +442,13 @@ impl NativeStationInspection {
     pub(super) fn quote(&mut self,world:&World,play:&NativeSessionPlay,authority:Option<&dyn StationAuthorityRead>,target:StationStage)
         ->Result<NativeStationQuote,String>{
         let preliminary=global_station::quote_station(&self.selection,target,authority,None,StationQuoteStatus::AwaitingAsset);
-        if preliminary.status!=StationQuoteStatus::AwaitingAsset{return Ok(NativeStationQuote{quote:preliminary,checked_tiles:None});}
+        if preliminary.status!=StationQuoteStatus::AwaitingAsset{return Ok(NativeStationQuote{quote:preliminary,checked_tiles:None,physical_ready:false});}
         let (status,checked_tiles,witness)=self.inspect_actual(world,play,authority.ok_or("actual station owner unavailable")?,target)?;
-        Ok(NativeStationQuote{quote:global_station::quote_station(&self.selection,target,authority,witness.as_ref(),status),checked_tiles})
+        let quote=global_station::quote_station(&self.selection,target,authority,witness.as_ref(),status);
+        // Explicit physical witness only. A generic blocked support/checkpoint
+        // status alone is not a real reviewed worksite or a purchase button.
+        let physical_ready=witness.is_some()&&quote.status==StationQuoteStatus::AwaitingSupportAndCheckpoint;
+        Ok(NativeStationQuote{quote,checked_tiles,physical_ready})
     }
     /// Recompute physical/authorization witness on the actual confirmed
     /// click, not a held UI preview. Produces no debit; caller must use the
@@ -501,16 +509,36 @@ impl NativeStationInspection {
         let fits=*self.terrain_fit[idx].get_or_insert_with(||terrain_fit(&view.terrain,base,reference));
         if !fits{return no(StationQuoteStatus::AwaitingTerrainFit);}
         let frost=bridge.surface().ok_or("actual station frost surface missing")?;
-        // Same actual currently selected physical hull only. Paid robot or
-        // industry rows require a future exact complete current body witness;
-        // partial render rows cannot prove unseen entities free. Until that
-        // typed integration, deny rather than omit paid objects from sweep.
-        if owner.industry().is_some_and(|s|!s.supply().buildings().is_empty()||!s.robots().robots().is_empty()){
-            return no(StationQuoteStatus::AwaitingSupportAndCheckpoint);
-        }
-        if world.get_resource::<native_robots::RobotPresentation>().is_some_and(|r|r.has_rows())
-            ||world.get_resource::<native_industry_scene::IndustryPresentation>().is_some_and(|r|r.has_rows()){
-            return no(StationQuoteStatus::Occupied);
+        // Only explicit combined Station+Industry may coexist with paid
+        // rows. Check exact current canonical rows and actual current original
+        // roots, then the real target safety bounds against all loaded original
+        // principal/pipe/cable envelopes, robots and revealed gas. No blanket
+        // deny merely because an unrelated, correctly placed solar/robot exists.
+        if owner.combined_station_industry_enabled(){
+            let Some(industry)=owner.industry()else{return no(StationQuoteStatus::AwaitingSupportAndCheckpoint);};
+            let (Some(buildings),Some(robots),Some(gas))=(world.get_resource::<native_industry_scene::IndustryPresentation>(),
+                world.get_resource::<native_robots::RobotPresentation>(),world.get_resource::<native_gas::NativeGasSites>())else{
+                return no(StationQuoteStatus::AwaitingSupportAndCheckpoint);};
+            let Some(home)=plan.base().frame.origin.try_normalize()else{return no(StationQuoteStatus::ForeignSelection);};
+            let supply=industry.supply();let bots=industry.robots().robots();
+            if !buildings.combined_rows_current(world,home,pilot.frame,supply.buildings(),false)
+                ||!robots.combined_rows_current(world,pilot.frame,frost,bots,false)
+                ||!gas.combined_rows_current(world,plan,pilot.frame,pilot.dir,supply.revealed_fields(),supply.buildings(),false){
+                return no(StationQuoteStatus::AwaitingSupportAndCheckpoint);}
+            let safety:Vec<_>=reference.safety_bounds().collect();
+            if !buildings.station_safety_clear(plan,&safety)||!robots.station_safety_clear(plan,&safety)
+                ||supply.revealed_fields().values().any(|&ground|plan.blocks_unrelated(ground,global_gas_sites::GAS_SITE_RADIUS_M)||{
+                    let mut foot=base.to_local(ground);foot.y-=0.34;
+                    safety.iter().any(|s|s.contains_body(foot,global_gas_sites::GAS_SITE_RADIUS_M,1.30))
+                }){return no(StationQuoteStatus::Occupied);}
+        }else{
+            // Historic Station-only capability must not acquire unrelated
+            // present industry/robot state through an unproved side path.
+            if owner.industry().is_some_and(|s|!s.supply().buildings().is_empty()||!s.robots().robots().is_empty()){
+                return no(StationQuoteStatus::AwaitingSupportAndCheckpoint);}
+            if world.get_resource::<native_robots::RobotPresentation>().is_some_and(|r|r.has_rows())
+                ||world.get_resource::<native_industry_scene::IndustryPresentation>().is_some_and(|r|r.has_rows()){
+                return no(StationQuoteStatus::Occupied);}
         }
         for b in reference.safety_bounds(){
             if b.contains_body(local,0.30,1.74){return no(StationQuoteStatus::Occupied);}
@@ -570,6 +598,119 @@ impl crate::global_extended_checkpoint::ExtendedSceneWitness for LiveStationChec
         native_homebase::ready_plan_with_owner(self.world,&self.play.bridge,self.owner).is_some_and(|plan|
             self.inspection.confirms_detached_stage(self.world,self.view,plan,stage,selection,candidate))
     }
+}
+/// Original selected combined source readiness, not a live publication.
+/// Both the detached checkpoint and the eventual sole quarantined native
+/// owner use these same real source banks and exact normal Base plan.
+pub(super) fn combined_sources_ready(world:&World,plan:&NormalHomebasePlan)->bool{
+    world.get_resource::<WorldView>().is_some_and(|view|plan.matches(&view.terrain,&view.layout))
+        &&native_industry_runtime::originals_ready(world)
+}
+/// Exact distinct cold composite. No current paid roots or owner are
+/// borrowed from another session to verify a detached candidate.
+pub(super) struct CombinedDetachedStationCheckpointWitness<'a>{
+    station:DetachedStationCheckpointWitness<'a>,industry:native_industry_scene::IndustryRestore<'a>,plan:&'a NormalHomebasePlan,
+}
+impl<'a> CombinedDetachedStationCheckpointWitness<'a>{
+    pub(super) fn new(sources:&'a DetachedStationSources,world:&'a World,terrain:&'a ForestTerrain,layout:&'a ForestLayout,plan:&'a NormalHomebasePlan)->Result<Self,String>{
+        let view=world.get_resource::<WorldView>().ok_or("actual combined detached terrain/layout missing")?;
+        let home=plan.base().frame.origin.try_normalize().ok_or("actual combined selected Base direction missing")?;
+        if &sources.plan!=plan||!sources.selection.matches_plan(plan)||!plan.matches(terrain,layout)
+            ||!std::ptr::eq(terrain,view.terrain.as_ref())||!std::ptr::eq(layout,view.layout.as_ref())||!combined_sources_ready(world,plan){
+            return Err("foreign or unavailable actual combined detached station/industry sources".into());}
+        Ok(Self{station:DetachedStationCheckpointWitness{sources,world,terrain,layout},
+            industry:native_industry_scene::IndustryRestore{world,home,allow_robots:true},plan})
+    }
+}
+/// Same actual IndustryRestore checks for both composed witnesses; the
+/// original independent Station-only and Industry-only adapters are intact.
+macro_rules! combined_industry_witness_methods {()=>{
+    fn confirmed_field(&self,id:crate::global_supply::GasFieldId,ground:DVec3)->bool{self.industry.confirmed_field(id,ground)}
+    fn confirmed_building(&self,b:&crate::global_supply::Building,link:Option<DVec3>)->bool{self.industry.confirmed_building(b,link)}
+    fn confirmed_robot(&self,id:crate::global_automation::RobotId,kind:crate::global_automation::RobotKind,ground:DVec3)->bool{self.industry.confirmed_robot(id,kind,ground)}
+    fn confirmed_saved_field(&self,id:crate::global_supply::GasFieldId,ground:DVec3,frost:&FrostSurface)->bool{self.industry.confirmed_saved_field(id,ground,frost)}
+    fn confirmed_saved_building(&self,b:&crate::global_supply::Building,link:Option<DVec3>,frost:&FrostSurface)->bool{self.industry.confirmed_saved_building(b,link,frost)}
+    fn confirmed_saved_topology(&self,buildings:&[crate::global_supply::Building],frost:&FrostSurface)->bool{self.industry.confirmed_saved_topology(buildings,frost)}
+    fn confirmed_scanner_catalogue(&self,forest:&crate::save::ForestWorldIdentity)->bool{self.industry.confirmed_scanner_catalogue(forest)}
+    fn confirmed_robot_consumer(&self,forest:&crate::save::ForestWorldIdentity)->bool{self.industry.confirmed_robot_consumer(forest)}
+    fn confirmed_saved_robot_topology(&self,robots:&BTreeMap<crate::global_automation::RobotId,crate::global_automation::Robot>,
+        buildings:&BTreeMap<crate::global_supply::BuildingId,crate::global_supply::Building>,frost:&FrostSurface)->bool{
+        self.industry.confirmed_saved_robot_topology(robots,buildings,frost)}
+}}
+impl ExtendedSceneWitness for CombinedDetachedStationCheckpointWitness<'_>{
+    combined_industry_witness_methods!();
+    fn confirmed_saved_station(&self,_:StationStage,_:&FrozenStationSelection,_:&FrostSurface)->bool{false}
+    fn confirmed_detached_station_source(&self,stage:StationStage,selection:&FrozenStationSelection,frost:&FrostSurface)->bool{
+        self.station.confirmed_detached_station_source(stage,selection,frost)
+    }
+    fn confirmed_combined_station_industry(&self,read:&CombinedStationIndustryRead<'_>)->bool{
+        self.station.confirmed_detached_station_source(read.stage,read.selection,read.frost)
+            &&native_industry_scene::combined_station_topology(self.station.world,self.plan,read)
+    }
+}
+/// Actual selected live composite. The existing save writer also uses its
+/// detached hook to validate old/new candidate payloads; do not infer an
+/// old stage/row from the current ECS or an unrelated live FrostSurface.
+pub(super) struct CombinedLiveStationCheckpointWitness<'a>{
+    station:LiveStationCheckpointWitness<'a>,industry:native_industry_scene::IndustryRestore<'a>,plan:&'a NormalHomebasePlan,
+}
+impl<'a> CombinedLiveStationCheckpointWitness<'a>{
+    pub(super) fn new(inspection:&'a NativeStationInspection,world:&'a World,view:&'a WorldView,play:&'a NativeSessionPlay,owner:&'a ExtendedSessionOwner)->Result<Self,String>{
+        let plan=native_homebase::ready_plan_with_owner(world,&play.bridge,owner).ok_or("actual combined original Base is not current")?;
+        let home=plan.base().frame.origin.try_normalize().ok_or("actual combined selected Base direction missing")?;
+        if !owner.combined_station_industry_enabled()||owner.world_identity()!=play.bridge.extended_world_identity().ok_or("actual combined world missing")?
+            ||!world.get_resource::<WorldView>().is_some_and(|v|std::ptr::eq(v,view))||!combined_sources_ready(world,plan){
+            return Err("foreign or unavailable actual combined live station/industry sources".into());}
+        Ok(Self{station:LiveStationCheckpointWitness{inspection,world,view,play,owner},
+            industry:native_industry_scene::IndustryRestore{world,home,allow_robots:true},plan})
+    }
+}
+impl ExtendedSceneWitness for CombinedLiveStationCheckpointWitness<'_>{
+    combined_industry_witness_methods!();
+    fn confirmed_saved_station(&self,stage:StationStage,selection:&FrozenStationSelection,frost:&FrostSurface)->bool{
+        self.station.confirmed_saved_station(stage,selection,frost)
+    }
+    fn confirmed_detached_station_source(&self,stage:StationStage,selection:&FrozenStationSelection,frost:&FrostSurface)->bool{
+        self.station.confirmed_detached_station_source(stage,selection,frost)
+    }
+    fn confirmed_combined_station_industry(&self,read:&CombinedStationIndustryRead<'_>)->bool{
+        self.station.confirmed_detached_station_source(read.stage,read.selection,read.frost)
+            &&native_industry_scene::combined_station_topology(self.station.world,self.plan,read)
+    }
+    fn confirmed_live_combined_station_industry(&self,read:&CombinedStationIndustryRead<'_>)->bool{
+        self.station.confirmed_saved_station(read.stage,read.selection,read.frost)
+            &&combined_actual_rows_current(self.station.world,self.station.view,self.station.play,self.station.owner,self.plan,read,true)
+    }
+}
+/// For the live-only clause require the CURRENT exact authoritative borrowed
+/// rows, world, source, confirmed time and Frost instance. An older valid
+/// detached geometry can never stand in for the actual publication.
+fn combined_actual_rows_current(world:&World,view:&WorldView,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,
+    plan:&NormalHomebasePlan,read:&CombinedStationIndustryRead<'_>,deep:bool)->bool{
+    let bridge=&play.bridge;let Some(industry)=owner.industry()else{return false;};let Ok(station)=owner.station_read(bridge)else{return false;};
+    let Some(selection)=owner.station_selection()else{return false;};let Some(pilot)=world.get_resource::<Pilot>()else{return false;};
+    let Some(home)=plan.base().frame.origin.try_normalize()else{return false;};
+    if !owner.combined_station_industry_enabled()||bridge.role()!=SessionRole::Solo||play.fatal_visual||bridge.fault().is_some()||owner.fault().is_some()
+        ||bridge.extended_world_identity()!=Some(read.world)||station.world()!=read.world||bridge.source_sequence()!=Some(read.source_sequence)
+        ||bridge.extended_active_frame().is_some()||bridge.confirmed_world_time().is_none_or(|t|t.confirmed_frame!=read.confirmed_frame)
+        ||station.paid_stage()!=read.stage||selection.frozen_bytes()!=read.selection.frozen_bytes()||!selection.matches_plan(plan)
+        ||!world.get_resource::<WorldView>().is_some_and(|v|std::ptr::eq(v,view))||view.center.is_none()
+        ||bridge.surface().is_none_or(|f|!std::ptr::eq(f,read.frost))||!std::ptr::eq(industry.supply().buildings(),read.buildings)
+        ||!std::ptr::eq(industry.supply().revealed_fields(),read.fields)||!std::ptr::eq(industry.robots().robots(),read.robots)
+        ||!combined_sources_ready(world,plan)||!view.support.normal_vehicle_support_ready(plan,read.stage.paid_wings().len()){return false;}
+    world.get_resource::<native_industry_scene::IndustryPresentation>().is_some_and(|p|p.combined_rows_current(world,home,pilot.frame,read.buildings,deep))
+        &&world.get_resource::<native_robots::RobotPresentation>().is_some_and(|p|p.combined_rows_current(world,pilot.frame,read.frost,read.robots,deep))
+        &&world.get_resource::<native_gas::NativeGasSites>().is_some_and(|p|p.combined_rows_current(world,plan,pilot.frame,pilot.dir,read.fields,read.buildings,deep))
+}
+/// Cheap actual initial staging poll. The later one-time actual combined
+/// StationActivationProof additionally asks for complete candidate topology
+/// and deep current original instance proof through the composite witness.
+pub(super) fn combined_live_ready(world:&World,view:&WorldView,play:&NativeSessionPlay,owner:&ExtendedSessionOwner)->bool{
+    let Some(plan)=native_homebase::ready_plan_with_owner(world,&play.bridge,owner)else{return false;};
+    let Ok(station)=owner.station_read(&play.bridge)else{return false;};let Some(industry)=owner.industry()else{return false;};
+    let (Some(time),Some(frost),Some(selection))=(play.bridge.confirmed_world_time(),play.bridge.surface(),owner.station_selection())else{return false;};
+    let read=CombinedStationIndustryRead::new(station.world(),station.source_sequence(),time.confirmed_frame,station.paid_stage(),selection,industry,frost);
+    combined_actual_rows_current(world,view,play,owner,plan,&read,false)
 }
 fn station_pose(plan:&NormalHomebasePlan)->BodyPose{
     let f=plan.base().frame;BodyPose{origin:f.origin,x:f.right,y:f.up,z:f.back,scale:Vec3::ONE}

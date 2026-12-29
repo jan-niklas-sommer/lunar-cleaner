@@ -261,9 +261,25 @@ gehören **nicht** in den Index. Kein zweiter sichtbarer/physischer Zustand.
    Ersetzung die vorhandene vorherige Szene/Station-Quelle und
    beide monotone Core-/Ledger-Nachfolger. Cold und Warm-Resume
    auf explizit eigene Slots quellimplementiert. Der neue Codec
-   ist noch nicht mit dem tatsächlichen ExtendedSessionOwner/
-   Bridge/Native-Start verbunden; keine Standardprofilumstellung.
-   Keine CPU-/GPU-/Dateilauf- oder native Abnahme in diesem Schritt.
+   ist mit dem tatsächlichen ExtendedSessionOwner und der bestehenden
+   GlobalSessionBridge quellimplementiert verbunden. Expliziter frischer
+   oder detached restaurierter Compact-Extended-Solo-Owner verwendet
+   dasselbe Bewegungs-/Kamera-/Heat-/Objekt-/Wallet-/Story-/Fixed-Time-
+   und Industrie-/Forschung-/Fleet-Ledger; keine zweite Welt. Die
+   ursprünglichen Normal-/Original-HD- und vorbereiteten Stationsprofile
+   werden mit exakt denselben eingefrorenen Termen konstruiert.
+   Immutable Compact-Auswahl, tatsächliche Maskenrepräsentation und
+   Paid-Correction-Frontier müssen übereinstimmen; Host/Guest bleiben
+   abgewiesen. Save/SaveNew teilen die bisherige geschlossene Frame-/
+   Fleet-/Garagen-/Stationsquarantäne und routen ausschließlich den
+   explizit ausgewählten Owner in den neuen separaten atomaren Slot;
+   historische Leaf-Capture lehnt Compact ab. Bei echter Compact-
+   Stationsquarantäne versiegelt der ephemere Wallet-Guard auch die
+   exakte Paid-Correction; ausschließlich die opake aktuelle Native-
+   Station-/Fleet-/HD-Witness kann eine Freigabe-Prüfung liefern.
+   Native Auswahl/Start, reale Wiederaufnahme und Endabnahme bleiben
+   separat, keine Standardprofilumstellung. Keine CPU-/GPU-/Dateilauf-
+   oder native Abnahme in diesem Schritt.
    **Separater optionaler Compact-Story-Quellpfad:** FRSTORC1
    bleibt ausdrücklich außerhalb des bestehenden FRSTORY1/V7-Routers,
    ohne aktuelle Host/Gast-Verhandlung oder Aktivierung. Eine

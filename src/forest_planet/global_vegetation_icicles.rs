@@ -408,6 +408,39 @@ impl GlobalVegetationIcicles {
         if index>=MAX_ICICLES_PER_TREE as u8||tree.source.mask&(1<<index)==0{return None;}
         tree.ice.iter().find(|i|i.model.index==index).map(|i|i.entity)
     }
+    /// Read-only current E255 foliage proof. Only this real admitted tree
+    /// source can certify every supported stable slot exactly retracted.
+    /// Missing measured slots and pending/unknown targets never count as dry.
+    pub(crate) fn original_foliage_clear(&self,world:&World,id:DecorId,scene:Entity,
+        frame:LocalFrame,stamp:ObjectPresentationStamp)->bool {
+        if self.revision!=Some(stamp)
+            ||self.bank_identity!=world.get_resource::<VerifiedOwnerTreeBank>().map(|b|b.profile_tag()){return false;}
+        let Some(tree)=self.trees.get(&id)else{return false;};
+        if tree.source.scene!=scene||tree.ice.len()>MAX_ICICLES_PER_TREE
+            ||tree.applied.as_slice()!=self.mark_cache.get(&id).map_or(&[][..],Vec::as_slice){return false;}
+        let mut seen=0u8;
+        for ice in &tree.ice {
+            let index=ice.model.index as usize;
+            if index>=MAX_ICICLES_PER_TREE||seen&(1<<index)!=0{return false;}
+            seen|=1<<index;
+            if world.get::<Visibility>(ice.entity)!=Some(&Visibility::Hidden)
+                ||world.get::<InheritedVisibility>(ice.entity).is_none_or(|v|v.get())
+                ||world.get::<SceneContactTag>(ice.entity)!=Some(&SceneContactTag::Ignore){return false;}
+            if tree.source.mask&(1<<index)!=0{
+                // Slots absent at the current measured LOD are already
+                // explicitly hidden; only actual supported slots need a
+                // current published attachment and exact zero target.
+                if !ice.confirmed||ice.target!=0.||ice.model.fraction!=0.
+                    ||world.get::<GlobalTreeIcicle>(ice.entity)!=Some(&ice.model)
+                    ||world.get::<VegetationFrostAttachment>(ice.entity)!=Some(&VegetationFrostAttachment{
+                        id,source_scene:scene,produced_frame:frame}){return false;}
+                let Some(mesh)=self.mesh.as_ref()else{return false;};
+                if world.get::<Mesh3d>(ice.entity).is_none_or(|m|m.0.id()!=mesh.id())
+                    ||world.get_resource::<Assets<Mesh>>().is_none_or(|a|a.get(mesh).is_none()){return false;}
+            }
+        }
+        seen&tree.source.mask==tree.source.mask
+    }
     pub fn invalidate_marks(&mut self) {
         self.revision = None;
         for tree in self.trees.values_mut() {

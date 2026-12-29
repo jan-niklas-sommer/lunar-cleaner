@@ -340,6 +340,29 @@ impl Fleet {
     }
     pub(crate) fn wood_pose_status(&self,world:&WorldView,frost:&FrostSurface,wood:FleetWoodMode<'_>,i:usize,
         pose:(DVec3,DVec3,f64))->OwnerTreeFootRead{self.wood_motion_status(world,frost,wood,i,pose,pose)}
+    /// Only actual new pad placement/recall (or a future detached pose
+    /// restore). The current V5 garage restore restores ownership/battery,
+    /// not any chassis pose, so the first board already uses this gate.
+    /// A surface-only original Base cannot prove a teleported hull is out
+    /// of its solids from one intersecting-surface test alone. Normal warm
+    /// stationary, reboard, charge and flight/motion keep the existing read.
+    pub(crate) fn cold_wood_pose_status(&self,world:&WorldView,frost:&FrostSurface,offered:FleetWoodMode<'_>,i:usize,
+        pose:(DVec3,DVec3,f64))->OwnerTreeFootRead{
+        use OwnerTreeFootRead as R;
+        match self.resolve_wood_mode(offered){
+            FleetWoodMode::Legacy=>R::Clear,
+            FleetWoodMode::Unavailable=>R::Unavailable,
+            FleetWoodMode::Verified{read,..}=>{
+                if !read.vehicle_ready(i){return R::Unavailable;}
+                let Ok(hull)=self.wood_sweep(world,frost,i,pose,pose)else{return R::Invalid;};
+                // First preserve actual readiness/collision/budget results.
+                // A definite cold exterior failure after a clear read is an
+                // unproved placement, not contact or perpetual loading.
+                let result=read.sweep_hull(&hull);
+                if result==R::Clear&&!read.cold_hull_ready(&hull){R::ConservativeBlocked}else{result}
+            }
+        }
+    }
     pub(crate) fn selected_wood_pose_status(&self,world:&WorldView,frost:&FrostSurface,wood:FleetWoodMode<'_>)->OwnerTreeFootRead{
         let Some((i,q,h,a))=self.wood_pose_key()else{return OwnerTreeFootRead::Unavailable;};
         self.wood_pose_status(world,frost,wood,i,(q,h,a))
@@ -471,7 +494,7 @@ impl Fleet {
             if arc(self.home,q)>self.profiles.service_radius_m ||
                 world.layout.road_proximity(road,q).is_none_or(|p|p.centerline_distance_m>p.half_width_m) {continue;}
             if footprint(world,q,h,i,self.profiles.max_grade,wood.is_legacy()).is_ok()&&self.paid_clear(world,frost,paid,i,q,h,0.,0.03) {
-                match wood_service(self.wood_pose_status(world,frost,wood,i,(q,h,0.))){
+                match wood_service(self.cold_wood_pose_status(world,frost,wood,i,(q,h,0.))){
                     Ok(())=>return Ok(FieldPad{direction:q,heading:h,road,seed:world.terrain.seed(),tier:i}),
                     Err(FieldService::Loading)=>unknown=true,Err(_)=>{},
                 }
@@ -509,7 +532,7 @@ impl Fleet {
         }
         // Paid rows have canonical body poses even outside current rendering.
         if !self.paid_clear(world,frost,paid,i,pad.direction,pad.heading,0.,0.03){return Err(FieldService::Blocked);}
-        wood_service(self.wood_pose_status(world,frost,wood,i,(pad.direction,pad.heading,0.)))?;
+        wood_service(self.cold_wood_pose_status(world,frost,wood,i,(pad.direction,pad.heading,0.)))?;
         Ok(pad)
     }
     pub(super) fn field_charge(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,offered:FleetWoodMode<'_>)->Result<(),FieldService> {

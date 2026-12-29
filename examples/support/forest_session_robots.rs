@@ -22,6 +22,8 @@ use std::{
     sync::Mutex,
 };
 use thaw::FrostCell;
+use preview_world_support::NormalHomebasePlan;
+use crate::global_extended_checkpoint::station::StationBounds;
 
 const MAX_ROBOTS:usize=64;
 const YARD_M:f64=48.;
@@ -264,6 +266,37 @@ impl RobotPresentation {
             }
         }
     }
+    /// Current exact paid robot rows, actual imported root and the same
+    /// Frost-raised chassis transform used by presentation. A far original
+    /// robot may legitimately be hidden; it is still an actual paid row.
+    pub(super) fn combined_rows_current(&self,world:&World,frame:LocalFrame,frost:&FrostSurface,
+        robots:&BTreeMap<RobotId,Robot>,deep:bool)->bool{
+        let Some(view)=world.get_resource::<WorldView>()else{return false;};
+        if !RobotModels::ready(world)||self.rows.len()!=robots.len(){return false;}
+        robots.iter().all(|(&id,robot)|{
+            let Some(r)=self.rows.get(&id)else{return false;};let Some((model,shape))=world.get_resource::<RobotModels>().and_then(|b|b.entry(world,robot.kind))else{return false;};
+            let Some(up)=robot.ground.try_normalize()else{return false;};let Some(depth)=frost.frost_at(up).map(|v|SNOW_M*f64::from(v)/255.)else{return false;};
+            let Some(pose)=headed_frame(robot.ground+up*depth,r.heading).or_else(||radial_frame(robot.ground+up*depth))else{return false;};
+            let expected=global_decor_render::DecorBodyPose::from_frame(pose).transform(frame).compute_affine();
+            let visible=view.center.is_some_and(|c|distance_m(c,up)+r.position.shape.radius<=READY_M);
+            robot.id==id&&r.position.kind==robot.kind&&r.position.ground==robot.ground&&r.prepared&&r.position.ready
+                &&r.position.shape.radius.to_bits()==shape.radius.to_bits()&&r.position.shape.height.to_bits()==shape.height.to_bits()&&r.position.shape.effect==shape.effect
+                &&world.get::<RobotResident>(r.root).is_some_and(|q|q.0==id)
+                &&native_industry_scene::current_original_instance(world,r.root,&model.asset,expected,visible,deep)
+        })
+    }
+    /// Actual current paid chassis against the measured original station
+    /// sweeps, not an all-robots-exist veto. Same reserved ground clearance
+    /// and conservative original hull height used during physical travel.
+    pub(super) fn station_safety_clear(&self,plan:&NormalHomebasePlan,safety:&[StationBounds])->bool{
+        self.rows.values().all(|r|{
+            let radius=r.position.shape.radius+SWEEP_STEP_M*0.5;
+            if plan.blocks_unrelated(r.position.ground,radius){return false;}
+            let mut foot=plan.base().frame.to_local(r.position.ground);foot.y-=0.15+BODY_PAD;
+            let height=r.position.shape.height+SNOW_M+0.15+2.*BODY_PAD;
+            foot.is_finite()&&safety.iter().all(|s|!s.contains_body(foot,radius,height))
+        })
+    }
     pub(super) fn ready_for_audio(&self,id:RobotId,actual_ground:DVec3)->bool{
         self.rows.get(&id).is_some_and(|r|r.position.ready&&r.moved&&r.position.ground==actual_ground)
     }
@@ -441,7 +474,7 @@ impl RobotPresentation {
 /// the current canonical traversal proposals, never persisted robot ownership.
 pub(super) struct RobotScene<'a>{
     world:&'a World,home:DVec3,identity:replica::WorldIdentity,
-    source:u64,actor:DVec3,frame:Option<u64>,blocks:Vec<Blocker>,
+    source:u64,actor:DVec3,frame:Option<u64>,blocks:Vec<Blocker>,station_plan:Option<&'a NormalHomebasePlan>,
     fleet:native_fleet::NativeFleetBodyRead,
     positions:RefCell<BTreeMap<RobotId,Position>>,permitted:RefCell<BTreeSet<RobotId>>,
     observed:RefCell<BTreeSet<RobotId>>,
@@ -457,6 +490,8 @@ impl<'a> RobotScene<'a>{
         // must never be invisible to an actual cooperative guest.
         let b=&play.bridge;
         if b.role()!=SessionRole::Solo||!fleet.matches(b)||b.fault().is_some()||play.fatal_visual||!play.history_ready||!play.snow_ready||!RobotModels::ready(world){return None;}
+        let station_plan=if b.station_solo_world().is_some(){Some(native_homebase::selected_station_reservation(world,b)?)}else{None};
+        let home=if let Some(plan)=station_plan{plan.base().frame.origin.try_normalize()?}else{home};
         let pilot=world.get_resource::<Pilot>()?;let view=world.get_resource::<WorldView>()?;let center=view.center?;
         if play.object_scene_frame!=Some(pilot.frame)||play.object_stamp.is_none()
             ||b.confirmed_object_read().and_then(|r|r.presentation_stamp())!=play.object_stamp
@@ -464,13 +499,14 @@ impl<'a> RobotScene<'a>{
         let actor=b.runtime().movement().foot_body();
         let positions=world.get_resource::<RobotPresentation>()?.rows.iter().map(|(id,r)|(*id,r.position)).collect();
         Some(Self{world,home,identity:b.extended_world_identity()?,source:b.source_sequence()?,actor,
-            frame:b.extended_active_frame().map(|f|f.frame),blocks:blockers(world,home)?,fleet,
+            frame:b.extended_active_frame().map(|f|f.frame),blocks:blockers(world,home)?,fleet,station_plan,
             positions:RefCell::new(positions),permitted:RefCell::new(BTreeSet::new()),observed:RefCell::new(BTreeSet::new())})
     }
     fn bound(&self,b:&GlobalSessionBridge)->bool{b.role()==SessionRole::Solo&&b.extended_world_identity()==Some(self.identity)
         &&b.source_sequence()==Some(self.source)&&b.fault().is_none()}
     fn clear(&self,skip:Option<RobotId>,ground:DVec3,shape:Shape)->bool{
-        clear_static(self.world,self.home,ground,shape,&self.blocks)&&clear_pair(ground,shape.radius,self.actor,0.35)
+        self.station_plan.is_none_or(|p|!p.blocks_unrelated(ground,shape.radius+SWEEP_STEP_M*0.5))
+            &&clear_static(self.world,self.home,ground,shape,&self.blocks)&&clear_pair(ground,shape.radius,self.actor,0.35)
             &&!robot_fleet_overlap(&self.fleet,ground,shape)
             &&self.positions.borrow().iter().all(|(id,p)|Some(*id)==skip||clear_pair(ground,shape.radius,p.ground,p.shape.radius))
     }
@@ -612,6 +648,34 @@ fn robot_fleet_overlap(fleet:&native_fleet::NativeFleetBodyRead,ground:DVec3,sha
 /// Cold save/restore does not depend on observer-loaded render chunks.
 pub(super) fn saved_robot(world:&World,home:DVec3,_id:RobotId,kind:RobotKind,ground:DVec3)->bool{
     shape(world,kind).is_some_and(|m|base_pose(world,home,ground,m,false)&&seeded_clear(world,ground,m.radius))
+}
+/// Original selected Station reservation is immutable for the entire
+/// combined profile, so even unpaid future wings/access must remain clear
+/// of each actual robot chassis and its retained continuous cyclic route.
+/// Unlike a later paid unrelated obstacle (which can pause a valid route),
+/// this reservation was part of its world from first assignment. Same
+/// bounded quarter-metre actual earth sampling and conservative radius as
+/// live traversal, only on the persisted bounded local routes.
+pub(super) fn combined_reservation_clear(world:&World,plan:&NormalHomebasePlan,robots:&BTreeMap<RobotId,Robot>,frost:&FrostSurface)->bool{
+    let Some(view)=world.get_resource::<WorldView>()else{return false;};
+    if robots.len()>MAX_ROBOTS||!RobotModels::ready(world)||!plan.matches(&view.terrain,&view.layout){return false;}
+    for (&id,r) in robots{
+        let Some(model)=shape(world,r.kind)else{return false;};let radius=model.radius+SWEEP_STEP_M*0.5;
+        if id!=r.id||plan.blocks_unrelated(r.ground,radius){return false;}
+        if let Some(route)=r.route(){
+            if !(2..=100).contains(&route.len()){return false;}
+            let Some(dirs)=route.iter().map(|c|frost.cell_direction(*c)).collect::<Option<Vec<_>>>()else{return false;};
+            for i in 0..dirs.len(){
+                let a=dirs[i];let b=dirs[(i+1)%dirs.len()];let dist=distance_m(a,b);
+                if !dist.is_finite()||dist>20.{return false;}let n=(dist/SWEEP_STEP_M).ceil().max(1.) as usize;
+                if n>128{return false;}
+                for j in 0..=n{
+                    let Some(dir)=a.lerp(b,j as f64/n as f64).try_normalize()else{return false;};
+                    let Some(ground)=earth(view,dir)else{return false;};if plan.blocks_unrelated(ground,radius){return false;}
+                }
+            }
+        }
+    }true
 }
 pub(super) fn saved_topology(world:&World,home:DVec3,robots:&BTreeMap<RobotId,Robot>,
     buildings:&BTreeMap<global_supply::BuildingId,global_supply::Building>,frost:&FrostSurface)->bool{

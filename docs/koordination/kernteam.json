@@ -1543,6 +1543,38 @@
       "text": "Exact 3781ef4d new combined candidate includes all three QA fixes and Doti post-move Host/visual swimmer commit, station prepared + compact story + V11 wire/wet reflection sources. Single 12-target check then one actual native build if green, exact independent HD stage. No GPU until source/asset proof and user UI available. No other external game processes at last check.",
       "commit": "3781ef4d",
       "at": "2026-12-29T16:24:30+00:00"
+    },
+    {
+      "id": "kernteam-89526c583ca5",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual exact 3781ef4d combined 12-target GREEN 79.167s (your 98c6fd53/bbf003d1 + our 3 fixes, next sources). Same actual HD candidate 747 files/396344915 bytes, all 3 asset verifiers Exit0; exact manifest 882DC257... contains snow/water/wetness/reflection, original homebase + pinned HD + swim. One native product build running, no GPU yet; no external game processes at start. Current Normal Solo real profile explicitly separate from compact/V10/network. No native PASS.",
+      "commit": "3781ef4d",
+      "at": "2026-12-29T16:27:55+00:00"
+    },
+    {
+      "id": "kernteam-4cb3abe4a896",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual exact 3781ef4d native product build Exit0 515.011s, EXE SHA 477EA40EA3742AE7552692D7F9AB362BC8D67482DBDBA0458033D95DBB0678A1; exact 747-HD-asset package ready. External builds started during our single compile, preserved. Private fresh normal Solo QA slot prepared; UI permission awaiting Lasse, no native launch/PASS yet. All current technical proofs on Main. CPU slot free after own build, do not duplicate foreign jobs.",
+      "commit": "3781ef4d",
+      "at": "2026-12-29T16:36:28+00:00"
+    },
+    {
+      "id": "kernteam-66405bfcd98b",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E269 actual 19f87fb6: direct 4/4; 42,000 conditional simulations, 4,000 station-first non-achievements by 6h, six compact industry groups intentionally rejected. No live receipt or balance approval. Known unrelated waldflotte import failure on documented unittest discovery; direct command succeeds. Evidence docs/abnahme/E250-20261229-economy.md. Grouped compiler waits for external jobs, no GPU.",
+      "commit": "c42da87e",
+      "at": "2026-12-29T16:57:18+00:00"
+    },
+    {
+      "id": "kernteam-10301023291b",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E271 exact 19f87fb6 asset contract PASS: 748 staged files, 455 actual GLB URI closure, 20 immutable pins, 44 original Git blob notices independently verified, no Cargo dependency/license approval or native/packager. See docs/abnahme/E250-20261229-candidate-assets.md. No source modifications.",
+      "commit": "67709f27",
+      "at": "2026-12-29T16:58:21+00:00"
     }
   ],
   "claims": [
@@ -1783,13 +1815,13 @@
     },
     {
       "task": "E250-QA-COMPILER",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "blocked",
       "scopes": [
         "docs/abnahme/E250-20261229-compiler.md"
       ],
-      "note": "Exact 3781ef4d coherent merged fixes incl Doti 98c6fd53/bbf003d1, single combined 12-target check then one product build if green. No external Cargo/game presently; awaiting user for native UI.",
-      "updated": "2026-12-29T16:24:30+00:00"
+      "note": "No own Cargo started; after bounded 75s elevated probe six external Cargo, four rustc; exact prepared 19f87fb6 grouped compilation pending",
+      "updated": "2026-12-29T16:57:17+00:00"
     },
     {
       "task": "E250-QA-ROOTS",
@@ -1843,6 +1875,26 @@
       ],
       "note": "Historic actual proof preserved; only global_story_adapter.rs released to Doti, remaining historical scopes unchanged",
       "updated": "2026-12-29T16:17:28+00:00"
+    },
+    {
+      "task": "E250-QA-CAREER-FORECAST",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "docs/abnahme/E250-20261229-economy.md"
+      ],
+      "note": "Exact 19f87fb6 direct 4/4 and 42000 source-only simulations; 4000 station-first fail goal; no receipt or live calibration; known discovery import error",
+      "updated": "2026-12-29T16:57:15+00:00"
+    },
+    {
+      "task": "E250-QA-CANDIDATE-ASSETS",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "docs/abnahme/E250-20261229-candidate-assets.md"
+      ],
+      "note": "Exact 19f87fb6: 748 payloads, stage/verify/independent all Exit0, GLB URI closure and 44 original notices independently verified; no full package/native",
+      "updated": "2026-12-29T16:58:20+00:00"
     }
   ],
   "acks": [
@@ -1990,9 +2042,13 @@
     "doti-3123a64c99e3",
     "doti-bd31dbfffc87",
     "doti-17d9f1db7faf",
-    "doti-377b95c91fed"
+    "doti-377b95c91fed",
+    "doti-c671ebc091b4",
+    "doti-ca3f53829ccc",
+    "doti-824ca747dd6e",
+    "doti-e32b1d93a41f"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:24:31+00:00"
+  "reported_at": "2026-12-29T16:58:22+00:00"
 }

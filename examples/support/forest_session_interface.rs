@@ -86,16 +86,18 @@ fn coherent(world:&World,play:&NativeSessionPlay)->bool {
     stamp.is_some() && stamp==play.object_stamp && play.bridge.guest_session()==play.object_guest_session
         && play.object_scene_frame==Some(pilot.frame) && view.center.is_some() && stream.observers_ready()
         && play.history_ready && play.snow_ready && !play.fatal_visual && play.bridge.fault().is_none()
-        && play.bridge.surface().is_some()
-        && (play.normal_tree_tag.is_none()||normal_foot_is_current(play,pilot,stream,world.get_resource::<GlobalDecorBridge>(),
-            world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>()))
+        && play.bridge.surface().is_some()&&!play.bridge.station_solo_pending()
+        && normal_body_current(play,pilot,stream,world.get_resource::<GlobalDecorBridge>(),
+            world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>(),
+            world.get_resource::<native_fleet::NativeFleetFrame>(),world.get_resource::<fleet::Fleet>(),
+            world.get_resource::<global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>(),world.get_resource::<native_fleet::NativeFleetOriginals>())
         && (world.get_resource::<native_fleet::NativeFleetFrame>().zip(world.get_resource::<fleet::Fleet>())
             .is_some_and(|(gate,f)|gate.is_active(play)&&gate.owns_seat(play,f))
             ||play.controls.hud(&play.bridge).ok().is_some_and(|h|h.confirmed_local_pose.is_some()))
 }
 fn guest_map_key(play:&NativeSessionPlay)->Option<(replica::WorldIdentity,u64)>{
     if play.bridge.role()!=SessionRole::Guest||play.fatal_visual||play.bridge.fault().is_some(){return None;}
-    Some((play.bridge.extended_world_identity()?,play.bridge.guest_session()?))
+    Some((native_story::selected_story_world(play)?,play.bridge.guest_session()?))
 }
 fn guest_map_frontier(play:&NativeSessionPlay)->Option<(replica::WorldIdentity,u64,u64)>{
     let (world,session)=guest_map_key(play)?;
@@ -142,10 +144,59 @@ fn ensure_guest_map_adapter(world:&mut World)->Result<(),String>{
         play.map_adapter=Some(adapter);Ok(())
     })
 }
+/// Actual Bevy UI projection, in physical camera-target coordinates (the
+/// same normalization used by Bevy's UI focus system). No guessed panel
+/// offset, DPI or camera heading; missing/hidden/unready transform fails.
+fn displayed_map_uv(world:&World,ui:&GlobalMapUi,window:Entity,cursor:Vec2)->Option<Vec2>{
+    use bevy::camera::{NormalizedRenderTarget,RenderTarget};
+    use bevy::ui::{CalculatedClip,ComputedNode,ComputedUiTargetCamera,UiGlobalTransform};
+    let entity=ui.map_image_entity();
+    let node=world.get::<ComputedNode>(entity)?;
+    let transform=*world.get::<UiGlobalTransform>(entity)?;
+    let camera_entity=world.get::<ComputedUiTargetCamera>(entity)?.get()?;
+    let camera=world.get::<Camera>(camera_entity)?;
+    let target=world.get::<RenderTarget>(camera_entity)?.normalize(Some(window))?;
+    let NormalizedRenderTarget::Window(target_window)=target else{return None;};
+    if target_window.entity()!=window||!camera.is_active||!cursor.is_finite(){return None;}
+    let physical_view=camera.physical_viewport_rect()?;
+    let point=cursor-physical_view.min.as_vec2();
+    if !node.contains_point(transform,point)||world.get::<CalculatedClip>(entity).is_some_and(|c|!c.contains_point(point)){
+        return None;
+    }
+    let uv=node.normalize_point(transform,point)?+Vec2::splat(0.5);
+    uv.is_finite().then_some(uv)
+}
+/// Only a physical mouse edge while the already displayed, current map owns
+/// the modal. Build the actual current paired story/body frame only on click
+/// and never treat that button as a gameplay action/heat or network request.
+fn local_map_pointer(world:&mut World,ui:&mut GlobalMapUi,play:&NativeSessionPlay,ready:bool,
+    input:MapInputFrame,viewport:Vec2,pointer:Option<(Entity,Vec2)>){
+    if !ui.is_open()||!input.focused||input.competing_modal||input.fleet_owns_toggle
+        ||input.toggle_pressed||input.escape_pressed||!ready{return;}
+    let buttons=world.resource::<ButtonInput<MouseButton>>();
+    let left=buttons.just_pressed(MouseButton::Left);
+    let right=buttons.just_pressed(MouseButton::Right);
+    if left==right{return;}
+    let Some((window,cursor))=pointer else{return;};
+    let Some(uv)=displayed_map_uv(world,ui,window,cursor)else{return;};
+    let Some(adapter)=play.map_adapter.as_ref()else{return;};
+    let Some(read)=read_for_map(play,ready)else{return;};
+    if right{ui.clear_local_ping();return;}
+    let frame=match read{
+        MapConfirmedRead::Host{surface,story,pose}=>adapter.host_frame(surface,story,pose),
+        MapConfirmedRead::Guest{surface,story,pose}=>adapter.guest_frame(surface,story,pose),
+    };
+    if let Ok(frame)=frame{
+        // Validate against what was actually displayed BEFORE the controller's
+        // next refresh. A stale click is ignored, never resampled or snapped.
+        let _=ui.set_local_ping_from_raster(uv,&frame,viewport);
+    }
+}
 fn map_tick(world:&mut World) {
     world.resource_mut::<cozy_menu::ForestPadTransitionLock>().0=false;
-    let mut windows=world.query_filtered::<&Window,With<PrimaryWindow>>();
-    let (focused,viewport)=windows.single(world).ok().map_or((false,Vec2::ZERO),|w|(w.focused,Vec2::new(w.width(),w.height())));
+    let mut windows=world.query_filtered::<(Entity,&Window),With<PrimaryWindow>>();
+    let (focused,viewport,pointer)=windows.single(world).ok().map_or((false,Vec2::ZERO,None),|(entity,w)|
+        (w.focused,Vec2::new(w.width(),w.height()),w.physical_cursor_position().map(|p|(entity,p))));
     let mut menu=!world.resource::<cozy_menu::FieldState>().is_hidden();
     let captured=world.resource::<Pilot>().captured;
     let (active,ready,shop,mut has_adapter,guest)=world.get_resource::<NativeSessionPlay>().map_or((false,false,false,false,false),|play|
@@ -194,7 +245,7 @@ fn map_tick(world:&mut World) {
         focused,captured,competing_modal:menu||shop,fleet_owns_toggle:fleet_context,allow_map:active,
         heat_held:pad_heat||world.resource::<ButtonInput<MouseButton>>().pressed(MouseButton::Left)};
     let key=world.get_resource::<NativeSessionPlay>().and_then(guest_map_key);
-    let can_request=guest&&native_story::v7_enabled(world)&&key.is_some()
+    let can_request=guest&&native_story::optional_story_enabled(world)&&key.is_some()
         &&focused&&!input.competing_modal&&!input.fleet_owns_toggle&&world.contains_resource::<GlobalMapUi>();
     let mut pending_decision=None;
     // One retained actual intent, preserving all higher-priority modal/focus
@@ -235,6 +286,7 @@ fn map_tick(world:&mut World) {
             world.resource_scope(|world,mut ui:Mut<GlobalMapUi>| {
                 world.resource_scope(|world,play:Mut<NativeSessionPlay>| {
                     let adapter=play.map_adapter.as_ref().expect("existing read-only map adapter");
+                    local_map_pointer(world,&mut ui,&play,ready,input,viewport,pointer);
                     controller.tick(world,&mut ui,adapter,read_for_map(&play,ready),input,viewport,dt_s)
                 })
             })

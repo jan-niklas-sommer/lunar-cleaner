@@ -447,7 +447,7 @@ impl Worker {
         let valid_size=if transport::is_story_request(bytes){
             // Fixed FSTNET01 header (52) + canonical one-byte V7 request.
             bytes.len()==53
-        }else{transport::is_story_host_frame(bytes)&&bytes.len()<=transport::MAX_STORY_PACKET_BYTES};
+        }else{transport::is_any_story_host_frame(bytes)&&bytes.len()<=transport::MAX_STORY_PACKET_BYTES};
         if !valid_size{return false;}
         self.story_inbound_budget.reserve(bytes.to_vec()).ok().is_some_and(|frame|
             self.story_inbound_tx.try_send(NetEvent::Packet(connection,frame)).is_ok())
@@ -595,7 +595,7 @@ fn connection_loop(
                     if bytes.len()<=receive_limit{let _=worker.try_action_reply_event(connection,&bytes);}
                     continue;
                 }
-                if transport::is_story_request(&bytes)||transport::is_story_host_frame(&bytes){
+                if transport::is_story_request(&bytes)||transport::is_any_story_host_frame(&bytes){
                     if bytes.len()<=receive_limit{let _=worker.try_story_event(connection,&bytes);}
                     continue;
                 }
@@ -1149,6 +1149,7 @@ pub struct HostAction {
     /// A transport failure never rolls back an already authoritative receipt.
     pub send_failure: Option<String>,
     remote_accepted_breath: Option<RemoteAcceptedBreath>,
+    remote_accepted_direct: Option<RemoteAcceptedDirect>,
 }
 /// Local, read-only presentation evidence from a negotiated guest Hauch.
 /// This is the actual admitted Host action and final contact, not a new
@@ -1163,7 +1164,37 @@ pub(crate) struct RemoteAcceptedBreath {
     pub ray: ActionRay,
     pub contact: ActionContact,
 }
+/// Local Host observation of the exact admitted V9/V10 Guest direct
+/// action. Reuse its existing typed result; this is never another wire
+/// frame, gameplay command, inferred hit, pose or payment. The V8/V11
+/// Hauch path remains separate, and index zero must use only that existing
+/// renderer when both observations are present.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct RemoteAcceptedDirect{
+    pub binding:SessionBinding,
+    pub decision:EquipmentActionDecision,
+}
 impl HostAction {
+    pub(crate) fn remote_accepted_direct(&self)->Option<RemoteAcceptedDirect>{self.remote_accepted_direct}
+    fn remember_remote_accepted_direct(&mut self,binding:SessionBinding,mode:EquipmentWireMode,decision:EquipmentActionDecision){
+        let EquipmentActionOutcome::Accepted{contact,..}=decision.outcome else{return;};
+        let index=usize::from(decision.equipped.index);
+        if self.remote_accepted_direct.is_some()||self.denial.is_some()||self.send_failure.is_some()||self.accepted_configured
+            ||self.initiating_peer!=GUEST_PEER||binding.peer!=GUEST_PEER||index>=DIRECT_COUNT||self.tool_index!=Some(index)
+            ||decision.validate_for(mode).is_err(){return;}
+        let Some(delta)=self.delta.as_deref()else{return;};
+        if delta.world!=binding.world||delta.accepted.peer!=binding.peer||delta.accepted.session!=binding.session
+            ||delta.accepted.sequence!=decision.command_sequence||delta.sequence!=decision.source_sequence{return;}
+        let no_ground=self.credited_m2==0.&&self.credited_euros==0.&&delta.frost.newly_thawed_m2==0.
+            &&delta.frost.changed_tiles.is_empty();
+        let matches_receipt=match contact{
+            ActionContact::Ground{changed,..}=>!self.accepted_object&&changed==(self.credited_m2>0.)
+                &&changed==(delta.frost.newly_thawed_m2>0.),
+            ActionContact::Object{changed,..}=>self.accepted_object&&changed==self.object_changed&&no_ground,
+            ActionContact::NoContact(_)=>!self.accepted_object&&no_ground,
+        };
+        if matches_receipt{self.remote_accepted_direct=Some(RemoteAcceptedDirect{binding,decision});}
+    }
     /// This observed event is not durable state. The renderer must still
     /// match the current authenticated peer, pose, source and scene before use.
     pub(crate) fn remote_accepted_breath(&self) -> Option<RemoteAcceptedBreath> {
@@ -1403,6 +1434,30 @@ impl PreviewCoopHost {
             .map_err(replica_error)?;
         Self::start(address, world, replica, 1, 0, economy, false, scope)
     }
+    /// Explicit separately selected compact Normal tool-only fresh owner.
+    pub(crate) fn bind_compact_scoped(
+        address:SocketAddrV4,world:WorldIdentity,surface:FrostSurface,
+        economy:&ForestEconomy,scope:TransportScope,
+    )->Result<Self,String>{
+        scope.validate_bind(address)?;
+        let mut replica=FrostHost::new_compact(world,surface).map_err(replica_error)?;
+        replica.authorize_session(HOST_PEER,1).map_err(replica_error)?;
+        Self::start(address,world,replica,1,0,economy,false,scope)
+    }
+    /// Consume the exact already validated compact Host, never an expanded
+    /// legacy snapshot or replayed receipt. New session frontier as before.
+    pub(crate) fn restore_compact_host_scoped(
+        address:SocketAddrV4,mut replica:FrostHost,economy:&ForestEconomy,scope:TransportScope,
+    )->Result<Self,String>{
+        scope.validate_bind(address)?;
+        let meta=replica.compact_metadata().map_err(replica_error)?;
+        meta.validate(replica.surface(),meta.world).map_err(replica_error)?;
+        let local_session=meta.peers.iter().find(|p|p.peer==HOST_PEER)
+            .map_or(Ok(1),|p|p.session.checked_add(1).ok_or("Forest host session exhausted"))?;
+        let last_guest_session=meta.peers.iter().find(|p|p.peer==GUEST_PEER).map_or(0,|p|p.session);
+        replica.authorize_session(HOST_PEER,local_session).map_err(replica_error)?;
+        Self::start(address,meta.world,replica,local_session,last_guest_session,economy,true,scope)
+    }
     /// Restore the persisted replica frontier from the *same* authority save
     /// as the already-restored economy. Never combine with an older wallet.
     /// New sessions on both peers, old epoch must NOT be reused for a new world.
@@ -1457,6 +1512,7 @@ impl PreviewCoopHost {
         economy: &ForestEconomy,
     ) -> Result<(ForestSave, PreviewCoopResume), String> {
         self.assert_ledger(economy)?;
+        if self.compact_authority().is_some(){return Err("compact Host requires typed compact checkpoint capture".into());}
         let saved = preview_persistence::capture_preview(save_world, self.surface(), economy)?;
         let snapshot = self.snapshot();
         if saved.frost != snapshot.frost
@@ -1518,7 +1574,7 @@ impl PreviewCoopHost {
         restored: bool,
         scope: TransportScope,
     ) -> Result<Self, String> {
-        if !area_matches(replica.area_m2(), economy.area()) {
+        if !Self::paid_frontier_matches(&replica,economy) {
             return Err("Forest host wallet is not the matching paid authority ledger".into());
         }
         let (link, ticket) = spawn_host_socket(address, world, scope)?;
@@ -1659,7 +1715,9 @@ impl PreviewCoopHost {
     }
     pub(crate) fn send_story_snapshot(&mut self,binding:SessionBinding,bytes:Vec<u8>)->Result<bool,String>{
         let Some((id,current))=self.active else{return Ok(false);};
-        if !self.story_supported||current!=binding||transport::story_host_frontier(current,&bytes).map_err(error)?!=self.sequence(){
+        let selected=if self.compact_authority().is_some(){transport::compact_story_host_frontier(current,&bytes)}
+            else{transport::story_host_frontier(current,&bytes)};
+        if !self.story_supported||current!=binding||selected.map_err(error)?!=self.sequence(){
             return Err("foreign optional story frontier".into());
         }
         let queued=self.link.try_send_story(id,bytes);
@@ -1867,11 +1925,28 @@ impl PreviewCoopHost {
         }
         result
     }
+    fn paid_frontier_matches(replica:&FrostHost,economy:&ForestEconomy)->bool{
+        match (replica.compact_paid_area(),economy.compact_paid_area_bits()){
+            (Some(area),Some(bits))=>!economy.sandbox()&&!economy.configured_heat_enabled()
+                &&replica.surface().is_compact()&&area.bits()==bits,
+            (None,None)=>!replica.surface().is_compact()&&area_matches(replica.area_m2(),economy.area()),
+            _=>false,
+        }
+    }
+    pub(crate) fn compact_authority(&self)->Option<&FrostHost>{
+        self.replica.compact_paid_area().map(|_|&self.replica)
+    }
+    fn send_compact_active(&mut self,encode:impl FnOnce(SessionBinding,&FrostHost)->Result<Vec<u8>,transport::WireError>)->Result<(),String>{
+        let Some((id,binding))=self.active else{return Ok(());};
+        let result=encode(binding,&self.replica).map_err(error).and_then(|b|self.link.send(id,b));
+        if result.is_err(){self.close_current();}
+        result
+    }
     fn assert_ledger(&self, economy: &ForestEconomy) -> Result<(), String> {
         if self.profile != economy_profile(economy) {
             return Err("Forest host economy profile/mode changed during session".into());
         }
-        if area_matches(self.replica.area_m2(), economy.area()) {
+        if Self::paid_frontier_matches(&self.replica,economy) {
             Ok(())
         } else {
             Err("Forest host economy/frost ledger diverged; independent heat or wrong wallet must not be mixed".into())
@@ -1885,9 +1960,36 @@ impl PreviewCoopHost {
         economy: &mut ForestEconomy,
         peer: u64,
     ) -> Result<HostAction, String> {
-        let area = receipt.map_or(0.0, |r| r.into_area_m2());
         let before_balance=economy.balance();
-        economy.record_area(area); // the single payout point; no snapshots/replay/ACK ever call this
+        // One accepted positive authority receipt, one payout. Compact uses
+        // the actual compensated before/after bits, never the legacy addition
+        // or a correction inferred from an ACK/snapshot/recovered delta.
+        let area=if let Some((actual_before,actual_after))=self.replica.current_compact_delta_frontier(&delta){
+            match receipt{
+                Some(r)=>{
+                    if r.world()!=delta.world||r.sequence()!=delta.sequence||r.id()!=delta.accepted
+                        ||r.compact_frontier().is_none_or(|(a,b)|!a.same_bits(actual_before)||!b.same_bits(actual_after)){
+                        return Err("foreign compact accepted receipt".into());
+                    }
+                    let area=r.into_area_m2();
+                    if area.to_bits()!=delta.frost.newly_thawed_m2.to_bits(){return Err("compact receipt amount mismatch".into());}
+                    economy.record_compact_confirmed_receipt(area,actual_before.bits(),actual_after.bits())?;
+                    area
+                }
+                None=>{
+                    if delta.frost.newly_thawed_m2!=0.||!actual_before.same_bits(actual_after)
+                        ||economy.compact_paid_area_bits()!=Some(actual_after.bits()){
+                        return Err("missing actual positive compact receipt".into());
+                    }
+                    0.
+                }
+            }
+        }else{
+            if self.replica.compact_paid_area().is_some(){return Err("missing actual current compact delta frontier".into());}
+            let area=receipt.map_or(0.,|r|r.into_area_m2());
+            economy.record_area(area); // unchanged historical single payout
+            area
+        };
         if grant.denial.is_none() && grant.step_s>0. {
             let gate = if peer == HOST_PEER {
                 &mut self.local_gate
@@ -1897,7 +1999,9 @@ impl PreviewCoopHost {
             gate.ready_s = self.clock_s + grant.step_s;
         }
         self.assert_ledger(economy)?;
-        let send_failure = self.send_active(&HostPacket::Delta((*delta).clone())).err();
+        let send_failure=if self.compact_authority().is_some(){
+            self.send_compact_active(|binding,host|transport::encode_compact_confirmed_delta(binding,host,&delta)).err()
+        }else{self.send_active(&HostPacket::Delta((*delta).clone())).err()};
         Ok(HostAction {
             delta: Some(delta),
             credited_m2: area,
@@ -1911,6 +2015,7 @@ impl PreviewCoopHost {
             denial: grant.denial,
             send_failure,
             remote_accepted_breath: None,
+            remote_accepted_direct: None,
         })
     }
     pub fn submit_local(
@@ -2168,6 +2273,7 @@ impl PreviewCoopHost {
                 denial: grant.denial,
                 send_failure: None,
                 remote_accepted_breath: None,
+                remote_accepted_direct: None,
             });
         }
         let sequence = self
@@ -2224,8 +2330,12 @@ impl PreviewCoopHost {
         self.last_pose_tick = 0;
         self.last_pose_at = None;
         self.guest_gate.aim = None;
-        let packet = transport::welcome_packet(&self.replica, binding).map_err(error)?;
-        self.send_active(&packet)?;
+        if self.compact_authority().is_some(){
+            self.send_compact_active(|binding,host|transport::encode_compact_welcome(binding,host,transport::COMPACT_WIRE_FROST_LIMITS))?;
+        }else{
+            let packet = transport::welcome_packet(&self.replica, binding).map_err(error)?;
+            self.send_active(&packet)?;
+        }
         Ok(binding)
     }
     fn incoming(
@@ -2240,6 +2350,13 @@ impl PreviewCoopHost {
             return Ok(None);
         };
         if id != active {
+            return Ok(None);
+        }
+        if transport::is_compact_frost_frame(bytes){
+            if self.compact_authority().is_none(){return Err("unsolicited compact paid lane on historical authority".into());}
+            self.assert_ledger(economy)?;
+            let request=transport::decode_compact_resume_request(binding,bytes).map_err(error)?;
+            self.send_compact_active(|binding,host|transport::encode_compact_resync_snapshot(binding,host,&request,transport::COMPACT_WIRE_FROST_LIMITS))?;
             return Ok(None);
         }
         if transport::is_remote_host_breath_frame(bytes){
@@ -2258,7 +2375,7 @@ impl PreviewCoopHost {
         if transport::is_action_frame(bytes){
             return self.incoming_action(id,binding,bytes,economy,observe,router);
         }
-        if transport::is_story_host_frame(bytes){return Ok(None);}
+        if transport::is_any_story_host_frame(bytes){return Ok(None);}
         if transport::is_story_request(bytes){
             // Optional unsupported/malformed presentation cannot disrupt the
             // authoritative frost connection. No guest story payload exists.
@@ -2309,6 +2426,7 @@ impl PreviewCoopHost {
                 Ok(Some(HostEvent::Movement { binding, intent }))
             }
             GuestRequest::Resume { after_sequence } => {
+                if self.compact_authority().is_some(){return Err("compact Host requires actual V12 resync request".into());}
                 let packets = transport::recovery_packets(&self.replica, binding, after_sequence)
                     .map_err(error)?;
                 for packet in packets {
@@ -2611,7 +2729,12 @@ impl PreviewCoopHost {
                             let decision=EquipmentActionDecision{command_sequence:delta.accepted.sequence,
                                 source_sequence:delta.sequence,equipped,outcome};
                             // Same real committed outcome, independent of capacity
-                            // of the optional presentation reply lane.
+                            // of the optional presentation reply lane. Bind the
+                            // exact actual stable configured catalogue row too.
+                            if economy.tools().get(index).is_some_and(|tool|tool.supported
+                                &&EQUIPMENT_IDS.get(index).is_some_and(|id|tool.id==*id)){
+                                action.remember_remote_accepted_direct(binding,mode,decision);
+                            }
                             if let EquipmentActionOutcome::Accepted{ray,contact}=outcome{
                                 if economy.tools().first().is_some_and(|t|t.id=="atem"){
                                     action.remember_remote_accepted_breath(binding,Some(equipped),ray,contact);
@@ -2827,6 +2950,8 @@ pub struct PreviewCoopGuest {
     ticket: JoinTicket,
     binding: Option<SessionBinding>,
     replica: Option<FrostGuest>,
+    // Immutable locally selected shape, never inferred from untrusted bytes.
+    compact_shape:Option<(f64,u32)>,
     last_session: u64,
     next_sequence: u64,
     last_heat: Option<GuestRequest>,
@@ -2859,11 +2984,21 @@ pub struct PreviewCoopGuest {
 }
 impl PreviewCoopGuest {
     pub fn connect(ticket: JoinTicket) -> Result<Self, String> {
+        Self::connect_selected(ticket,None)
+    }
+    pub(crate) fn connect_compact(ticket:JoinTicket,radius_m:f64,face_resolution:u32)->Result<Self,String>{
+        // Validate the actual independently selected shape before starting
+        // any socket; no populated surface or wallet is created.
+        let _=FrostSurface::new_compact(radius_m,face_resolution)?;
+        Self::connect_selected(ticket,Some((radius_m,face_resolution)))
+    }
+    fn connect_selected(ticket:JoinTicket,compact_shape:Option<(f64,u32)>)->Result<Self,String>{
         Ok(Self {
             link: spawn_guest_socket(ticket)?,
             ticket,
             binding: None,
             replica: None,
+            compact_shape,
             last_session: 0,
             next_sequence: 1,
             last_heat: None,
@@ -3361,7 +3496,11 @@ impl PreviewCoopGuest {
         let after_sequence = self
             .sequence()
             .ok_or("Forest guest has no authoritative replica")?;
-        self.send(&GuestRequest::Resume { after_sequence })?;
+        if self.compact_shape.is_some(){
+            let binding=self.binding.ok_or("no authenticated compact guest binding")?;
+            let replica=self.replica.as_ref().ok_or("no actual compact guest replica")?;
+            self.link.send(1,transport::encode_compact_resume_request(binding,replica).map_err(error)?)?;
+        }else{self.send(&GuestRequest::Resume { after_sequence })?;}
         self.recovering = true;self.action_proofs.clear();self.equipment.proofs.clear();self.equipment.sent.clear();self.equipment.clear_configured();
         self.remote_breath_proofs.clear();
         Ok(())
@@ -3392,20 +3531,95 @@ impl PreviewCoopGuest {
             _=>None,
         }
     }
+    fn guest_delta_applied(&mut self,binding:SessionBinding,delta:&ReplicaDelta)->Result<Option<GuestEvent>,String>{
+        if self.remote_breath_opted&&!self.recovering&&delta.accepted.peer==HOST_PEER{
+            // Receipt-only proof, not an action inferred from
+            // a canonical delta. A separate exact observation
+            // from the actual Host local Hauch is mandatory.
+            if self.remote_breath_proofs.len()==ACTION_PROOF_SLOTS{self.remote_breath_proofs.pop_front();}
+            self.remote_breath_proofs.push_back(AppliedRemoteBreathProof{host_session:delta.accepted.session,
+                command:delta.accepted.sequence,source:delta.sequence,ground_changed:delta.frost.newly_thawed_m2>0.,
+                empty:delta.frost.changed_tiles.is_empty(),received:Instant::now()});
+        }
+        if self.action_opted&&self.action_ready&&!self.recovering&&delta.accepted.peer==binding.peer
+            &&delta.accepted.session==binding.session&&delta.accepted.sequence<self.next_sequence{
+            if self.action_proofs.len()==ACTION_PROOF_SLOTS{self.action_proofs.pop_front();}
+            self.action_proofs.push_back(AppliedActionProof{command:delta.accepted.sequence,source:delta.sequence,
+                ground_changed:delta.frost.newly_thawed_m2>0.,received:Instant::now()});
+        }
+        if self.equipment_opted&&!self.recovering&&delta.accepted.peer==binding.peer&&delta.accepted.session==binding.session{
+            if let Some(at)=self.equipment.sent.iter().position(|(command,_)|*command==delta.accepted.sequence){
+                let(command,equipped)=self.equipment.sent.remove(at).expect("known sent V9 command");
+                if self.equipment.proofs.len()==ACTION_PROOF_SLOTS{self.equipment.proofs.pop_front();}
+                self.equipment.proofs.push_back(AppliedEquipmentProof{equipped,proof:AppliedActionProof{
+                    command,source:delta.sequence,ground_changed:delta.frost.newly_thawed_m2>0.,received:Instant::now()}});
+            }
+        }
+        if self.equipment_opted&&self.equipment_mode.configured()&&!self.recovering&&delta.accepted.peer==HOST_PEER{
+            if self.equipment.due_proofs.len()>=CONFIGURED_REPLY_PROOFS{self.equipment.due_proofs.pop_front();}
+            self.equipment.due_proofs.push_back(ConfiguredDueProof{source:delta.sequence,session:delta.accepted.session,
+                command:delta.accepted.sequence,changed:!delta.frost.changed_tiles.is_empty()});
+        }
+        // The wire codec bounds this tile vector; FrostGuest
+        // has just verified shape/ordering and merged it. Copy
+        // only those addresses, never Mixed tile contents or
+        // an inferred change of the cumulative paid area.
+        Ok(Some(GuestEvent::Delta {
+            sequence: self.replica.as_ref().expect("actual applied guest").sequence(),
+            area_m2: self.replica.as_ref().expect("actual applied guest").area_m2(),
+            changed_tiles: delta.frost.changed_tiles.iter().map(|t| t.key).collect(),
+        }))
+    }
+    fn incoming_compact(&mut self,binding:SessionBinding,bytes:&[u8],radius:f64,resolution:u32)->Result<Option<GuestEvent>,String>{
+        use transport::CompactHostFrostKind as Kind;
+        let kind=transport::compact_host_frost_kind(bytes).ok_or("unexpected compact Host packet kind")?;
+        match kind{
+            Kind::Welcome=>Err("unexpected repeated compact welcome".into()),
+            Kind::Snapshot=>{
+                if !self.recovering{return Err("unsolicited compact resync snapshot".into());}
+                let bootstrap=transport::decode_compact_resync_snapshot(binding,bytes,radius,resolution,
+                    transport::COMPACT_WIRE_FROST_LIMITS).map_err(error)?;
+                let replica=self.replica.as_mut().ok_or("no actual compact replica")?;
+                bootstrap.resync_guest(replica).map_err(error)?;
+                self.equipment.clear_configured();self.remote_breath_proofs.clear();
+                self.recovering=false;
+                Ok(Some(GuestEvent::Recovered{sequence:replica.sequence()}))
+            }
+            Kind::Delta=>{
+                let result=transport::accept_compact_confirmed_delta(binding,
+                    self.replica.as_mut().ok_or("no actual compact replica")?,bytes);
+                match result{
+                    Ok(Some(delta))=>self.guest_delta_applied(binding,&delta),
+                    Ok(None)=>Ok(None), // authenticated duplicate, no application or proof
+                    Err(transport::WireError::Replica(ReplicaError::DeltaGap{..}))=>{self.request_resume()?;Ok(None)}
+                    Err(e)=>Err(error(e)),
+                }
+            }
+        }
+    }
     fn incoming(&mut self, bytes: &[u8]) -> Result<Option<GuestEvent>, String> {
         let Some(binding) = self.binding else {
-            if transport::is_story_host_frame(bytes)||transport::is_story_request(bytes)||transport::is_action_frame(bytes)||transport::is_equipment_frame(bytes)
+            if transport::is_any_story_host_frame(bytes)||transport::is_story_request(bytes)||transport::is_action_frame(bytes)||transport::is_equipment_frame(bytes)
                 ||transport::is_remote_host_breath_frame(bytes){return Ok(None);}
-            let (binding, snapshot) =
-                transport::decode_welcome(self.ticket.world, bytes).map_err(error)?;
-            if binding.peer != GUEST_PEER || binding.session <= self.last_session {
-                return Err("Forest welcome assigned stale/unexpected session".into());
-            }
-            if let Some(replica) = self.replica.as_mut() {
-                replica.resync(snapshot).map_err(replica_error)?;
-            } else {
-                self.replica = Some(FrostGuest::join(snapshot).map_err(replica_error)?);
-            }
+            let binding=if let Some((radius,resolution))=self.compact_shape{
+                let bootstrap=transport::decode_compact_welcome(self.ticket.world,GUEST_PEER,
+                    self.last_session,bytes,radius,resolution,transport::COMPACT_WIRE_FROST_LIMITS).map_err(error)?;
+                let binding=bootstrap.binding();
+                if let Some(replica)=self.replica.as_mut(){bootstrap.resync_guest(replica).map_err(error)?;}
+                else{self.replica=Some(bootstrap.into_guest().map_err(error)?);}
+                binding
+            }else{
+                let (binding, snapshot) = transport::decode_welcome(self.ticket.world, bytes).map_err(error)?;
+                if binding.peer != GUEST_PEER || binding.session <= self.last_session {
+                    return Err("Forest welcome assigned stale/unexpected session".into());
+                }
+                if let Some(replica) = self.replica.as_mut() {
+                    replica.resync(snapshot).map_err(replica_error)?;
+                } else {
+                    self.replica = Some(FrostGuest::join(snapshot).map_err(replica_error)?);
+                }
+                binding
+            };
             self.fleet_lane=self.fleet_limits.clone().map(|limits|GuestFleetLane::new(binding,limits)).transpose()?;
             self.binding = Some(binding);
             self.last_session = binding.session;
@@ -3424,16 +3638,22 @@ impl PreviewCoopGuest {
             self.recovering = false;
             return Ok(Some(GuestEvent::Ready(binding)));
         };
+        if transport::is_compact_frost_frame(bytes){
+            let(radius,resolution)=self.compact_shape.ok_or("unsolicited compact paid lane on historical Guest")?;
+            return self.incoming_compact(binding,bytes,radius,resolution);
+        }
         if transport::is_remote_host_breath_frame(bytes){return Ok(self.incoming_remote_host_breath(binding,bytes));}
         if transport::is_action_frame(bytes){return Ok(self.incoming_action_reply(binding,bytes));}
         if transport::is_equipment_frame(bytes){return Ok(self.incoming_equipment_reply(binding,bytes));}
         if transport::is_story_request(bytes){return Ok(None);}
-        if transport::is_story_host_frame(bytes){
+        if transport::is_any_story_host_frame(bytes){
             // Superseded, malformed, unsolicited or future optional story is
             // dropped before any clone/checksum/decode. Paid FrostGuest is
             // unaffected; only one exact-current story candidate retained.
             if self.story_opted&&!self.recovering{
-                if let Ok(sequence)=transport::story_host_frontier(binding,bytes){
+                let selected=if self.compact_shape.is_some(){transport::compact_story_host_frontier(binding,bytes)}
+                    else{transport::story_host_frontier(binding,bytes)};
+                if let Ok(sequence)=selected{
                     if self.sequence()==Some(sequence){self.story_received=Some((binding,sequence,bytes.to_vec()));}
                 }
             }
@@ -3462,6 +3682,9 @@ impl PreviewCoopGuest {
             self.object_received = Some((packet.sequence(), packet.revision()));
             return Ok(Some(GuestEvent::ObjectPacket { binding, packet }));
         }
+        if self.compact_shape.is_some()&&!transport::is_compact_legacy_host_control(bytes){
+            return Err("legacy paid/replay packet refused by selected compact Guest".into());
+        }
         match transport::decode_host(binding, bytes).map_err(error)? {
             HostPacket::Welcome(_) => Err("unexpected repeated Forest welcome".into()),
             HostPacket::Snapshot(snapshot) => {
@@ -3476,42 +3699,7 @@ impl PreviewCoopGuest {
                 let replica = self.replica.as_mut().unwrap();
                 match replica.apply(&delta) {
                     Ok(GuestResult::Applied) => {
-                        if self.remote_breath_opted&&!self.recovering&&delta.accepted.peer==HOST_PEER{
-                            // Receipt-only proof, not an action inferred from
-                            // a canonical delta. A separate exact observation
-                            // from the actual Host local Hauch is mandatory.
-                            if self.remote_breath_proofs.len()==ACTION_PROOF_SLOTS{self.remote_breath_proofs.pop_front();}
-                            self.remote_breath_proofs.push_back(AppliedRemoteBreathProof{host_session:delta.accepted.session,
-                                command:delta.accepted.sequence,source:delta.sequence,ground_changed:delta.frost.newly_thawed_m2>0.,
-                                empty:delta.frost.changed_tiles.is_empty(),received:Instant::now()});
-                        }
-                        if self.action_opted&&self.action_ready&&!self.recovering&&delta.accepted.peer==binding.peer
-                            &&delta.accepted.session==binding.session&&delta.accepted.sequence<self.next_sequence{
-                            if self.action_proofs.len()==ACTION_PROOF_SLOTS{self.action_proofs.pop_front();}
-                            self.action_proofs.push_back(AppliedActionProof{command:delta.accepted.sequence,source:delta.sequence,
-                                ground_changed:delta.frost.newly_thawed_m2>0.,received:Instant::now()});
-                        }
-                        if self.equipment_opted&&!self.recovering&&delta.accepted.peer==binding.peer&&delta.accepted.session==binding.session{
-                            if let Some(at)=self.equipment.sent.iter().position(|(command,_)|*command==delta.accepted.sequence){
-                                let(command,equipped)=self.equipment.sent.remove(at).expect("known sent V9 command");
-                                if self.equipment.proofs.len()==ACTION_PROOF_SLOTS{self.equipment.proofs.pop_front();}
-                                self.equipment.proofs.push_back(AppliedEquipmentProof{equipped,proof:AppliedActionProof{
-                                    command,source:delta.sequence,ground_changed:delta.frost.newly_thawed_m2>0.,received:Instant::now()}});
-                            }
-                        }
-                        if self.equipment_opted&&self.equipment_mode.configured()&&!self.recovering&&delta.accepted.peer==HOST_PEER{
-                            if self.equipment.due_proofs.len()>=CONFIGURED_REPLY_PROOFS{self.equipment.due_proofs.pop_front();}
-                            self.equipment.due_proofs.push_back(ConfiguredDueProof{source:delta.sequence,session:delta.accepted.session,
-                                command:delta.accepted.sequence,changed:!delta.frost.changed_tiles.is_empty()});
-                        }
-                        // The wire codec bounds this tile vector; FrostGuest
-                        // has just verified shape/ordering and merged it. Copy
-                        // only those addresses, never Mixed tile contents or
-                        // an inferred change of the cumulative paid area.
-                        Ok(Some(GuestEvent::Delta {
-                            sequence: replica.sequence(), area_m2: replica.area_m2(),
-                            changed_tiles: delta.frost.changed_tiles.iter().map(|t| t.key).collect(),
-                        }))
+                        self.guest_delta_applied(binding,&delta)
                     },
                     Ok(GuestResult::Duplicate) => Ok(Some(GuestEvent::Duplicate {
                         sequence: delta.sequence,
@@ -3663,6 +3851,49 @@ impl PreviewCoopGuest {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn remote_direct_observation_requires_same_actual_accepted_tuple(){
+        use super::*;
+        let world=WorldIdentity{epoch:1,profile:7};
+        let binding=SessionBinding::new(world,GUEST_PEER,19).unwrap();
+        let action_for=|index:usize|HostAction{
+            delta:Some(Arc::new(ReplicaDelta{version:crate::replica::REPLICA_VERSION,world,sequence:9,
+                accepted:CommandId{peer:GUEST_PEER,session:19,sequence:3},authoritative_area_m2:0.,
+                frost:crate::thaw::ThawDelta{version:crate::thaw::FINE_FROST_VERSION,radius_m:2000.,
+                    face_resolution:crate::thaw::FINE_FACE_RESOLUTION,newly_thawed_m2:0.,changed_cells:0,changed_tiles:Vec::new()}})),
+            credited_m2:0.,paid_after_m2:0.,credited_euros:0.,initiating_peer:GUEST_PEER,tool_index:Some(index),
+            accepted_object:false,accepted_configured:false,object_changed:false,denial:None,send_failure:None,
+            remote_accepted_breath:None,remote_accepted_direct:None,
+        };
+        let decision_for=|index:u8|EquipmentActionDecision{command_sequence:3,source_sequence:9,
+            equipped:GuestEquipment{index,generation:2},outcome:EquipmentActionOutcome::Accepted{
+                ray:ActionRay{eye_body:[2001.7,0.,0.],forward_body:[0.,0.,1.]},
+                contact:ActionContact::NoContact(transport::DirectNoContact::Miss)}};
+        // Presentation validator fixture only, no real command or payment.
+        for mode in [EquipmentWireMode::DirectV9,EquipmentWireMode::ConfiguredV10]{
+            for i in 0..DIRECT_COUNT{
+                let mut a=action_for(i);let d=decision_for(i as u8);
+                a.remember_remote_accepted_direct(binding,mode,d);
+                let r=a.remote_accepted_direct().unwrap();assert_eq!((r.binding,r.decision),(binding,d));
+                let mut wrong=action_for(i);let mut stale=d;stale.source_sequence+=1;
+                wrong.remember_remote_accepted_direct(binding,mode,stale);
+                assert!(wrong.remote_accepted_direct().is_none());
+                let mut failed=action_for(i);failed.send_failure=Some("fixture".into());
+                failed.remember_remote_accepted_direct(binding,mode,d);assert!(failed.remote_accepted_direct().is_none());
+                let mut denied=action_for(i);denied.denial=Some(HeatDenial::NoTrustedContact);
+                denied.remember_remote_accepted_direct(binding,mode,d);assert!(denied.remote_accepted_direct().is_none());
+                let mut other=action_for(i);
+                other.remember_remote_accepted_direct(SessionBinding::new(world,GUEST_PEER,20).unwrap(),mode,d);
+                assert!(other.remote_accepted_direct().is_none());
+            }
+        }
+        let mut high=action_for(DIRECT_COUNT);
+        high.remember_remote_accepted_direct(binding,EquipmentWireMode::ConfiguredV10,decision_for(DIRECT_COUNT as u8));
+        assert!(high.remote_accepted_direct().is_none());
+        let mut paid=action_for(1);paid.credited_m2=0.01;
+        paid.remember_remote_accepted_direct(binding,EquipmentWireMode::DirectV9,decision_for(1));
+        assert!(paid.remote_accepted_direct().is_none());
+    }
+    #[test]
     fn story_slot_is_independent_and_bounded(){
         let(link,worker)=super::link_pair();
         assert!(link.try_send_story(1,vec![1]));
@@ -3808,6 +4039,41 @@ mod tests {
             );
             thread::sleep(Duration::from_millis(2));
         }
+    }
+    #[test]
+    fn compact_actual_socket_welcome_receipt_duplicate_resync_rejoin(){
+        let assets=TempBalance::new();
+        let mut money=ForestEconomy::load(&assets.0,false).unwrap();
+        money.enable_compact_paid_area().unwrap();
+        let mut host=PreviewCoopHost::bind_compact_scoped(
+            SocketAddrV4::new(Ipv4Addr::LOCALHOST,0),world(),
+            FrostSurface::new_compact(2000.,FINE_FACE_RESOLUTION).unwrap(),&money,TransportScope::LocalOnly).unwrap();
+        let ticket=host.join_ticket();
+        let mut guest=PreviewCoopGuest::connect_compact(ticket,2000.,FINE_FACE_RESOLUTION).unwrap();
+        pump(&mut host,&mut guest,&mut money,|_,g,_,_|g.binding().is_some());
+        assert!(guest.surface().unwrap().is_compact());
+        let first=guest.binding().unwrap();
+        guest.send_heat(DVec3::X).unwrap(); // true denied zero operation
+        pump(&mut host,&mut guest,&mut money,|h,g,_,_|h.sequence()==1&&g.sequence()==Some(1));
+        assert_eq!(money.compact_paid_area_bits(),Some((0,0)));
+        host.set_peer_aim(GUEST_PEER,Some(aim(DVec3::X,0.4,0))).unwrap();
+        guest.send_heat(DVec3::X).unwrap();
+        pump(&mut host,&mut guest,&mut money,|h,g,_,_|h.sequence()==2&&g.sequence()==Some(2));
+        let paid=money.compact_paid_area_bits().unwrap();
+        assert!(money.area()>0.);
+        assert_eq!(host.compact_authority().unwrap().compact_paid_area().unwrap().bits(),paid);
+        assert_eq!(guest.replica.as_ref().unwrap().compact_paid_area().unwrap().bits(),paid);
+        guest.retry_last_heat().unwrap();
+        pump(&mut host,&mut guest,&mut money,|_,_,_,g|g.iter().any(|e|matches!(e,GuestEvent::Acknowledged{accepted_through:2})));
+        assert_eq!(money.compact_paid_area_bits(),Some(paid));
+        guest.request_resume().unwrap();
+        pump(&mut host,&mut guest,&mut money,|_,g,_,events|!g.recovering&&events.iter().any(|e|matches!(e,GuestEvent::Recovered{sequence:2})));
+        assert_eq!(guest.replica.as_ref().unwrap().compact_paid_area().unwrap().bits(),paid);
+        guest.reconnect(ticket).unwrap();
+        pump(&mut host,&mut guest,&mut money,|_,g,_,_|g.binding().is_some_and(|b|b.session>first.session));
+        assert_eq!(guest.replica.as_ref().unwrap().compact_paid_area().unwrap().bits(),paid);
+        assert_eq!(money.compact_paid_area_bits(),Some(paid));
+        assert_eq!(host.sequence(),2);
     }
     #[test]
     fn pose_opt_in_and_discontinuous_lane_fail_closed_actual_socket() {

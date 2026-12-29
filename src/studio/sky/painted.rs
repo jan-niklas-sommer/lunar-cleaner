@@ -155,6 +155,16 @@ pub(super) struct PaintedMaterial {
     relief: Handle<Image>,
 }
 impl PaintedMaterial {
+    /// Low-frequency lighting must belong to this exact currently published
+    /// approved background, not merely a caller's requested mood resource.
+    pub(super) fn light_matches(&self,i:SkyInput,p:PaintedSky)->bool {
+        let Ok(f)=i.frame()else{return false;};
+        p.validate().is_ok()&&self.east==f.east.extend(0.)&&self.up==f.up.extend(0.)
+            &&self.north==f.north.extend(0.)&&self.sun==i.sun_direction(f).extend(i.sun_elevation_deg)
+            &&self.art==Vec4::new(p.cloud_cover,p.night,i.latitude_deg,i.intensity)
+            &&self.time.z==1.-i.aurora_intensity&&self.time.w==p.orbit
+    }
+    pub(super) fn relief_handle(&self)->&Handle<Image>{&self.relief}
     pub(super) fn from_state(
         s: &SkyPresentation,
         p: PaintedSky,

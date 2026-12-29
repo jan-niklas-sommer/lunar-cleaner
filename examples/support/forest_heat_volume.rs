@@ -21,7 +21,19 @@ const RECEIVER_TOL_M:f32=0.02;
 const BOUND_MARGIN_M:f32=0.025;
 
 #[derive(Default,Clone,Copy)]
-pub(super) struct OpenHeatVolumes {pub source_open:bool,pub contact_open:bool}
+pub(super) struct OpenHeatVolumes {pub source_open:bool,pub contact_open:bool,pub source_region:Option<OpenSourceRegion>}
+/// Exact exposed portion of the already proven source sphere. Do not treat
+/// its exempt ground half-space as open air for an optical effect.
+#[derive(Clone,Copy)]
+pub(super) struct OpenSourceRegion(Sphere);
+impl OpenSourceRegion {
+    pub(super) fn center(self)->Vec3 {self.0.center}
+    pub(super) fn radius(self)->f32 {self.0.radius-BOUND_MARGIN_M}
+    pub(super) fn contains(self,point:Vec3)->bool {
+        point.is_finite()&&point.distance_squared(self.0.center)<self.radius().powi(2)
+            &&self.0.receiver.is_some_and(|(p,n)|(point-p).dot(n)>RECEIVER_TOL_M+0.02)
+    }
+}
 #[derive(Clone,Copy)]
 struct Box3 {lo:Vec3,hi:Vec3}
 impl Box3 {
@@ -111,11 +123,12 @@ impl HeatVolumeProbe {
         for (i,s) in [source,contact].into_iter().enumerate(){
             if open[i]{open[i]=s.is_some_and(|s|self.terrain_clearance(world,frame,s,&mut build_budget,&mut inspect_budget));}
         }
-        OpenHeatVolumes{source_open:open[0],contact_open:open[1]}
+        OpenHeatVolumes{source_open:open[0],contact_open:open[1],source_region:if open[0]{source.map(OpenSourceRegion)}else{None}}
     }
     /// Current neutral (no-hit) Hauch volume only. Reuses this exact same
     /// bounded solid scan and earth/snow mesh cache after the actual native
-    /// Host object's/book visibility; there is no receiver-plane exemption.
+    /// Host or confirmed V11 Guest object's/book visibility; there is no
+    /// receiver-plane exemption or writable gameplay state.
     pub(super) fn prove_neutral(&mut self,world:&mut World,generation:u64,frame:LocalFrame,center:Vec3,radius:f32)->bool {
         if generation==0{return false;}
         if self.generation!=Some(generation){self.clear();self.generation=Some(generation);}
@@ -158,8 +171,14 @@ fn neutral_scene_current(world:&World,frame:LocalFrame,s:Sphere)->bool{
     let Some(stream)=world.get_resource::<GlobalStreamRender>()else{return false;};
     let Some(frost)=play.bridge.surface()else{return false;};
     let Some(dir)=frame.local_to_body(s.center.as_dvec3()).try_normalize()else{return false;};
+    let receiver_ready=match play.bridge.role(){
+        SessionRole::Host=>true,
+        SessionRole::Guest=>play.bridge.remote_host_breath_v11_status()==(true,true,false)
+            &&play.guest_camera_frame==Some(frame)&&play.bridge.confirmed_guest_body_pose().is_some(),
+        SessionRole::Solo=>false,
+    };
     if p.frame!=frame||stream.frame()!=frame||!stream.observers_ready()||view.center!=Some(p.dir)
-        ||play.bridge.role()!=SessionRole::Host||play.shop||play.fatal_visual||!play.history_ready||!play.snow_ready
+        ||!receiver_ready||play.shop||play.fatal_visual||!play.history_ready||!play.snow_ready
         ||play.bridge.fault().is_some()||play.object_scene_frame!=Some(frame)||play.object_stamp.is_none()
         ||play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())!=play.object_stamp
         ||play.bridge.guest_session()!=play.object_guest_session||!world.contains_resource::<Assets<Mesh>>()

@@ -12,6 +12,7 @@ use std::collections::{BTreeMap,BTreeSet};
 mod surface;
 use surface::{OwnerTreePose,OwnerTreeSurface,OwnerTreeSurfaceCache,PublishedWoodWitness,SurfaceSweepStatus};
 pub(super) use surface::BodyTreeBox;
+use crate::preview_world_support::{VehicleContactBox,VehicleContactStatus,WorldSupport};
 const MAX_NEAR_TREES:usize=96;
 const MAX_QUERIED_TREES:usize=32;
 const PAD_M:f64=0.003; // conservative f32/model-query uncertainty; not a collider radius
@@ -56,6 +57,59 @@ impl OwnerTreeVehicleSweep {
         }
         Ok(Self{broad,body_cells,appendages})
     }
+    fn support_query(body:BodyTreeBox)->VehicleContactBox{
+        VehicleContactBox{center:body.center,axes:body.axes,half:body.half}
+    }
+    fn support_box(support:&WorldSupport,body:BodyTreeBox,budget:&mut OwnerTreeVehicleBudget)->OwnerTreeFootRead{
+        use OwnerTreeFootRead as R;
+        if !body.valid(){return R::Invalid;}
+        if budget.full(){return R::BudgetExceeded;}
+        budget.queries+=1;
+        let remaining=[8192-budget.nodes,8192-budget.triangles,65536-budget.intervals];
+        let result=support.normal_vehicle_box(Self::support_query(body),remaining);
+        budget.nodes=budget.nodes.saturating_add(result.visited_nodes);
+        budget.triangles=budget.triangles.saturating_add(result.tested_triangles);
+        budget.intervals=budget.intervals.saturating_add(result.interval_tests);
+        if budget.nodes>8192||budget.triangles>8192||budget.intervals>65536{return R::BudgetExceeded;}
+        match result.status{
+            VehicleContactStatus::Clear=>R::Clear,VehicleContactStatus::Blocked=>R::ConservativeBlocked,
+            VehicleContactStatus::Unavailable=>R::Unavailable,VehicleContactStatus::Invalid=>R::Invalid,
+            VehicleContactStatus::BudgetExceeded=>R::BudgetExceeded,
+        }
+    }
+    /// Real current normal Base/paid support: reuse exactly the same broad,
+    /// conservative subdivided cells and actual appendage enclosures as the
+    /// sole mechanical tree sweep. Only genuine broad overlap can be refined;
+    /// missing original/invalid/over-budget read must never become clear.
+    /// Caller must prove current live original source and exact paid support
+    /// prefix before this read, and share the SAME owner-frame sweep budget.
+    pub(super) fn sweep_support(&self,support:&WorldSupport,budget:&mut OwnerTreeVehicleBudget)->OwnerTreeFootRead{
+        use OwnerTreeFootRead as R;
+        match Self::support_box(support,self.broad,budget){
+            R::Clear=>{},R::ConservativeBlocked=>{
+                for &cell in &self.body_cells{
+                    let result=Self::support_box(support,cell,budget);if result.blocked(){return result;}
+                }
+            }
+            result=>return result,
+        }
+        for &part in &self.appendages{
+            let result=Self::support_box(support,part,budget);if result.blocked(){return result;}
+        }
+        R::Clear
+    }
+    /// Fresh/restore/recall placement ONLY: actual measured structural Base
+    /// surface envelope can prove definite exterior, not inferred watertight
+    /// interior. Broad overlap is not a movement collision, but without an
+    /// already collision-clear continuous predecessor no cold inside claim
+    /// is permitted. Every enclosing smaller cell/appendage must be outside.
+    /// Call in addition to the actual station/wood/terrain pose query.
+    pub(super) fn cold_base_exterior(&self,support:&WorldSupport)->bool{
+        let outside=|body:BodyTreeBox|support.normal_base_vehicle_exterior(Self::support_query(body));
+        let body=match outside(self.broad){Some(true)=>true,
+            Some(false)=>self.body_cells.iter().all(|&cell|outside(cell)==Some(true)),None=>false};
+        body&&self.appendages.iter().all(|&part|outside(part)==Some(true))
+    }
 }
 /// The eventual sole Fleet input adapter keeps this one local budget across
 /// its actual motion/placement candidate queries in a confirmed owner frame.
@@ -95,8 +149,11 @@ pub(super) fn install_candidate(app:&mut App,bank:VerifiedOwnerTreeBank)->Result
 pub(super) fn bind_verified_solo(world:&mut World,identity:WorldIdentity,frozen_bank_tag:u64)->Result<(),String>{
     let bank=world.get_resource::<VerifiedOwnerTreeBank>().ok_or("missing verified HD bank")?;
     let play=world.get_resource::<NativeSessionPlay>().ok_or("missing native session")?;
+    let sandbox_current=if play.bridge.hd_sandbox_world().is_some(){play.bridge.hd_sandbox_tree_profile_tag()==Some(frozen_bank_tag)
+        &&play.bridge.economy().is_some_and(|e|e.sandbox())&&!world.contains_resource::<global_extended_owner::ExtendedSessionOwner>()}else{true};
     if bank.profile_tag()!=Some(frozen_bank_tag)||!bank.matches_root(&play.root)||play.bridge.role()!=SessionRole::Solo
-        ||play.bridge.extended_world_identity()!=Some(identity){return Err("owner tree candidate not bound to actual extended Solo world".into());}
+        ||play.normal_tree_tag!=Some(frozen_bank_tag)||play.bridge.scene_world_identity()!=Some(identity)||!sandbox_current{
+        return Err("owner tree candidate not bound to actual selected Solo scene".into());}
     let mut state=world.get_resource_mut::<NativeOwnerTreeCollision>().ok_or("missing HD tree read owner")?;
     if state.bank_tag!=frozen_bank_tag{return Err("owner tree profile changed".into());}
     state.bound_world=Some(identity);state.instances.clear();state.read=None;Ok(())
@@ -171,7 +228,9 @@ fn published_pose(world:&World,bridge:&GlobalDecorBridge,id:DecorId,anchor:Veget
 fn prepare_inner(world:&World,state:&mut NativeOwnerTreeCollision)->Option<NearRead>{
     let bank=world.get_resource::<VerifiedOwnerTreeBank>()?;if bank.profile_tag()!=Some(state.bank_tag){return None;}
     let identity=state.bound_world?;let play=world.get_resource::<NativeSessionPlay>()?;
-    if play.bridge.extended_world_identity()!=Some(identity)||play.bridge.role()!=SessionRole::Solo||!play.history_ready||!play.snow_ready||play.fatal_visual{return None;}
+    if play.bridge.scene_world_identity()!=Some(identity)||play.bridge.role()!=SessionRole::Solo||play.normal_tree_tag!=Some(state.bank_tag)
+        ||play.bridge.hd_sandbox_world().is_some()&&(play.bridge.hd_sandbox_tree_profile_tag()!=Some(state.bank_tag)||world.contains_resource::<global_extended_owner::ExtendedSessionOwner>())
+        ||!play.history_ready||!play.snow_ready||play.fatal_visual{return None;}
     if let Some(fleet)=world.get_resource::<fleet::Fleet>().filter(|f|f.seated()){
         // Only a genuinely attached explicit selected Solo HD Fleet may
         // replace the on-foot observer. A foreign/old/guest seat cannot

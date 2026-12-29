@@ -1,12 +1,13 @@
 //! E255: bounded, read-only living-world presentation over E244 residency.
 //! No second clock/weather, layout, frost/track mask, progress or economy.
-//! Only explicitly cosmetic authored nodes may move. Original GLBs and
-//! gameplay/contact transforms are not rewritten.
+//! Only exact original exposed foliage and explicitly cosmetic authored
+//! nodes may move. Original GLBs, woody collision and contact tags are
+//! unchanged; a real foliage blocker and its render transform stay identical.
 use crate::{
     global_building_frost_deform::GlobalBuildingFrostDeform,
     global_frost_scene::cosmetics,
-    global_object_frost::ConfirmedObjectFrostRead,
-    global_decor_render::{DecorBaseSlot, DecorCurrentLod, DecorIdentity, DecorPresence, DecorScene, nature_species},
+    global_object_frost::{ConfirmedObjectFrostRead,ObjectPresentationStamp,ObjectSurface,active_geometry},
+    global_decor_render::{DecorBaseSlot, DecorCurrentLod, DecorIdentity, DecorPresence, DecorScene, nature_path,nature_species},
     global_decor_runtime::GlobalDecorRuntime,
     global_decor_stream::{DecorAnchor, DecorId},
     layout::{VegetationId, VegetationKind},
@@ -15,8 +16,8 @@ use crate::{
     preview_streaming_mesh::LocalFrame,
     thaw::FrostSurface,
 };
-use bevy::{animation::AnimationPlayer, math::DVec3, prelude::*};
-use std::collections::{BTreeMap, BTreeSet};
+use bevy::{animation::AnimationPlayer,asset::AssetId,gltf::GltfMeshName,math::DVec3,prelude::*,world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
+use std::{collections::{BTreeMap,BTreeSet},path::Path};
 
 const MAX_PLANTS: usize = 96;
 const MAX_BUILDINGS: usize = 8;
@@ -153,6 +154,15 @@ enum Motion {
     Plant { tree: bool, flexibility: f64 },
     Smoke(u8),
 }
+struct PlantPart {
+    entity:Entity,parent:Entity,children:Vec<Entity>,local:Transform,
+    mesh:Option<AssetId<Mesh>>,tag:Option<SceneContactTag>,
+}
+struct PlantBranch {
+    id:DecorId,root:Entity,slot:Entity,ground:Entity,
+    scene_asset:AssetId<WorldAsset>,path:String,lod:crate::global_decor_stream::DecorLod,
+    parts:Vec<PlantPart>,
+}
 struct Node {
     entity: Entity,
     motion: Motion,
@@ -160,11 +170,32 @@ struct Node {
     last: Transform,
     rest_visibility: Option<Visibility>,
     last_visibility: Option<Visibility>,
+    plant:Option<PlantBranch>,
 }
 struct Binding {
     scene: Entity,
     nodes: Vec<Node>,
 }
+/// Current, nonpersistent E255 audio handoff. It records only the nearby
+/// original foliage that passed this same sync's full current frost/scene and
+/// original visible leaf geometry witnesses, not predicted thaw coverage.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct ReleasedForestRead {
+    pub seed:u64,
+    pub marks:ObjectPresentationStamp,
+    pub frame:LocalFrame,
+    pub observer:DVec3,
+    pub anchor:DVec3,
+    pub distance_m:f32,
+    pub release:f32,
+    pub visual_time_s:f64,
+    pub sampled_at_s:f64,
+}
+
+/// The native existing audio owner consumes the read after this very sync.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LivingNatureReady;
+
 #[derive(Resource)]
 pub struct GlobalLivingNature {
     seed: u64,
@@ -233,6 +264,12 @@ fn scene_is_current(world: &World, id: DecorId, p: DecorPresence) -> Option<Enti
 }
 
 fn restore(world: &mut World, scene: Entity, node: &Node) {
+    if node.plant.is_some(){
+        // Hidden old LODs may restore their still-owned exact branch too;
+        // never change a replaced/foreign hierarchy or a changed local pose.
+        let _=publish_plant_pose(world,scene,node,node.rest,false);
+        return;
+    }
     let smoke = matches!(node.motion, Motion::Smoke(_));
     // Hide only the still proven original node. If the scene/source was
     // replaced, never write either field on its foreign replacement.
@@ -280,7 +317,134 @@ fn has_animation(world: &World, nodes: &[Entity]) -> bool {
     nodes.iter().any(|e| world.get::<AnimationPlayer>(*e)
         .is_some_and(|p| p.playing_animations().next().is_some()))
 }
-fn bind(world: &World, scene: Entity, plant: Option<(bool, f64)>) -> Option<Binding> {
+fn children(world:&World,e:Entity)->Vec<Entity>{
+    world.get::<Children>(e).map_or_else(Vec::new,|c|c.iter().collect())
+}
+fn named(world:&World,e:Entity,name:&str)->bool{
+    world.get::<Name>(e).is_some_and(|n|n.as_str()==name)
+}
+fn original_scene_asset(world:&World,scene:Entity,path:&str)->Option<AssetId<WorldAsset>>{
+    let handle=&world.get::<WorldAssetRoot>(scene)?.0;
+    let asset_path=handle.path()?;
+    if asset_path.source().as_str().is_some()||asset_path.path()!=Path::new(path)||asset_path.label()!=Some("Scene0")
+        ||!world.get_resource::<AssetServer>()?.is_loaded_with_dependencies(handle.id())
+        ||!world.get_resource::<WorldInstanceSpawner>()?.instance_is_ready(**world.get::<WorldInstance>(scene)?)
+    {return None;}
+    Some(handle.id())
+}
+fn original_leaf_mesh(world:&World,entity:Entity,path:&str)->Option<AssetId<Mesh>>{
+    let handle=&world.get::<Mesh3d>(entity)?.0;
+    let actual=world.get_resource::<AssetServer>()?.get_path(handle.id())?;
+    if actual.source().as_str().is_some()||actual.path()!=Path::new(path)
+        ||actual.label().is_none_or(|s|!s.starts_with("Mesh")||!s.contains("/Primitive"))
+        ||world.get::<GltfMeshName>(entity).is_none_or(|m|m.0!="Art / Laub")
+        ||world.get_resource::<Assets<Mesh>>()?.get(handle).is_none(){return None;}
+    Some(handle.id())
+}
+fn valid_local(p:Transform)->bool{
+    p.translation.is_finite()&&p.rotation.is_finite()&&p.scale.is_finite()&&p.scale.min_element()>0.
+}
+/// Original Ground always holds separate Holz and Laub nodes, including the
+/// seven inspected flexible nonwoody families whose Holz is empty. Never
+/// rotate Ground itself: it is the real stable trunk/collision ancestor.
+fn plant_branch(world:&World,scene:Entity,branch:Entity,anchor:&crate::layout::VegetationAnchor,tree:bool)->Option<PlantBranch>{
+    let mark=*world.get::<DecorScene>(scene)?;
+    let id=DecorId::Vegetation(anchor.id);
+    if mark.id!=id||mark.frost||!named(world,branch,"Laub"){return None;}
+    let slot=world.get::<ChildOf>(scene)?.parent();
+    let root=world.get::<ChildOf>(slot)?.parent();
+    if world.get::<DecorBaseSlot>(slot)?.0!=id||world.get::<DecorIdentity>(root)?.0!=id
+        ||world.get::<DecorCurrentLod>(root)?.0!=mark.lod{return None;}
+    let path=nature_path(anchor,mark.lod);
+    let scene_asset=original_scene_asset(world,scene,&path)?;
+    let ground=world.get::<ChildOf>(branch)?.parent();
+    if !named(world,ground,"Ground")||world.get::<Mesh3d>(ground).is_some(){return None;}
+    // Require Ground to belong to this exact active scene, never a similarly
+    // named child nested under another GLB or another owner's woody branch.
+    let mut at=ground;
+    for _ in 0..16{
+        if at==scene{break;}
+        if world.get::<Mesh3d>(at).is_some()||world.get::<DecorScene>(at).is_some(){return None;}
+        at=world.get::<ChildOf>(at)?.parent();
+    }
+    if at!=scene{return None;}
+    let pair=children(world,ground);
+    if pair.len()!=2||!pair.contains(&branch){return None;}
+    let wood=*pair.iter().find(|&&e|named(world,e,"Holz"))?;
+    if wood==branch{return None;}
+    if !tree&&descendants(world,wood)?.into_iter().any(|e|world.get::<Mesh3d>(e).is_some()){return None;}
+    let mut parts=Vec::new();let mut mesh_count=0usize;
+    for entity in descendants(world,branch)?{
+        if entity!=branch&&(named(world,entity,"Holz")||named(world,entity,"Ground")||named(world,entity,"Laub")){return None;}
+        let local=*world.get::<Transform>(entity)?;
+        if !valid_local(local)||!world.get::<GlobalTransform>(entity)?.affine().is_finite(){return None;}
+        let mesh=if world.get::<Mesh3d>(entity).is_some(){
+            let mesh=original_leaf_mesh(world,entity,&path)?;
+            let geo=active_geometry(world,entity).ok()?;
+            if geo.id!=id||geo.root!=root||geo.scene!=scene||geo.lod!=mark.lod||geo.surface!=ObjectSurface::VegetationSource
+                ||!matches!(world.get::<SceneContactTag>(entity),Some(SceneContactTag::SolidBlocker|SceneContactTag::Ignore))
+            {return None;}
+            mesh_count+=1;if mesh_count>MAX_MOVING_MESHES{return None;}
+            Some(mesh)
+        }else{None};
+        parts.push(PlantPart{entity,parent:world.get::<ChildOf>(entity)?.parent(),children:children(world,entity),
+            local,mesh,tag:world.get::<SceneContactTag>(entity).copied()});
+    }
+    (mesh_count>0).then_some(PlantBranch{id,root,slot,ground,scene_asset,path,lod:mark.lod,parts})
+}
+fn same_global(a:GlobalTransform,b:GlobalTransform)->bool{
+    let a=a.affine();let b=b.affine();
+    let d=a.matrix3-b.matrix3;
+    a.is_finite()&&b.is_finite()&&a.translation.distance_squared(b.translation)<=1e-6
+        &&d.x_axis.abs().max_element()<=1e-5&&d.y_axis.abs().max_element()<=1e-5&&d.z_axis.abs().max_element()<=1e-5
+}
+/// Preflight the complete same original foliage branch before writing *any*
+/// local/global pose. The same actual Mesh3d and SolidBlocker are moved
+/// together; the authoritative woody collision subtree is never touched.
+/// Restoration uses the same witness, even if an old LOD is now hidden.
+fn publish_plant_pose(world:&mut World,scene:Entity,node:&Node,proposed:Transform,current:bool)->bool{
+    let prepared=(||->Option<Vec<(Entity,GlobalTransform)>>{
+        let plant=node.plant.as_ref()?;
+        let mark=world.get::<DecorScene>(scene)?;
+        if mark.id!=plant.id||mark.lod!=plant.lod||mark.frost
+            ||world.get::<ChildOf>(scene)?.parent()!=plant.slot||world.get::<ChildOf>(plant.slot)?.parent()!=plant.root
+            ||world.get::<DecorBaseSlot>(plant.slot)?.0!=plant.id||world.get::<DecorIdentity>(plant.root)?.0!=plant.id
+            ||original_scene_asset(world,scene,&plant.path)?!=plant.scene_asset
+            ||world.get::<ChildOf>(node.entity)?.parent()!=plant.ground||!named(world,node.entity,"Laub")
+            ||!named(world,plant.ground,"Ground")||world.get::<Transform>(node.entity)!=Some(&node.last)
+            ||world.get::<Visibility>(node.entity).copied()!=node.last_visibility||!valid_local(proposed)
+            ||(current&&(world.get::<DecorCurrentLod>(plant.root)?.0!=plant.lod
+                ||!visibly_current(world,scene)||!visibly_current(world,plant.root)||!visibly_current(world,node.entity)))
+        {return None;}
+        let root_parent=*world.get::<GlobalTransform>(plant.ground)?;
+        let mut old=BTreeMap::<Entity,GlobalTransform>::new();
+        let mut new=BTreeMap::<Entity,GlobalTransform>::new();
+        let mut out=Vec::with_capacity(plant.parts.len());
+        for part in &plant.parts{
+            let local=*world.get::<Transform>(part.entity)?;
+            let is_root=part.entity==node.entity;
+            if world.get::<ChildOf>(part.entity)?.parent()!=part.parent||children(world,part.entity)!=part.children
+                ||world.get::<SceneContactTag>(part.entity).copied()!=part.tag||!valid_local(local)
+                ||(!is_root&&local!=part.local)
+                ||world.get::<Mesh3d>(part.entity).map(|m|m.0.id())!=part.mesh
+                ||part.mesh.is_some_and(|id|original_leaf_mesh(world,part.entity,&plant.path)!=Some(id)){return None;}
+            let (before,after)=if is_root{(root_parent,root_parent)}
+                else{(*old.get(&part.parent)?,*new.get(&part.parent)?)};
+            let before=before.mul_transform(local);
+            let after=after.mul_transform(if is_root{proposed}else{local});
+            if !same_global(*world.get::<GlobalTransform>(part.entity)?,before)||!after.affine().is_finite(){return None;}
+            old.insert(part.entity,before);new.insert(part.entity,after);out.push((part.entity,after));
+        }
+        (!out.is_empty()).then_some(out)
+    })();
+    let Some(rows)=prepared else{return false;};
+    world.get_mut::<Transform>(node.entity).unwrap().set_if_neq(proposed);
+    for (entity,global) in rows{
+        world.get_mut::<GlobalTransform>(entity).unwrap().set_if_neq(global);
+    }
+    true
+}
+fn bind(world: &World, scene: Entity, plant: Option<(bool, f64,&crate::layout::VegetationAnchor)>) -> Option<Binding> {
     let descendants = descendants(world, scene)?;
     // "Leben" belongs to the existing authored AnimationPlayer if active;
     // never run a second animation over its channels.
@@ -289,10 +453,10 @@ fn bind(world: &World, scene: Entity, plant: Option<(bool, f64)>) -> Option<Bind
     }
     let mut nodes = Vec::new();
     let mut smoke_indices = BTreeSet::new();
-    for entity in descendants {
+    for &entity in &descendants {
         let Some(name) = world.get::<Name>(entity).map(|name| name.as_str()) else { continue };
         let motion = match plant {
-            Some((tree, strength)) if name == (if tree { "Laub" } else { "Ground" }) =>
+            Some((tree, strength,_)) if name == "Laub" =>
                 Motion::Plant { tree, flexibility: strength },
             None => {
                 let Some((i,_)) = cosmetics::smoke_node(world,scene,entity) else { continue; };
@@ -301,7 +465,15 @@ fn bind(world: &World, scene: Entity, plant: Option<(bool, f64)>) -> Option<Bind
             }
             _ => continue,
         };
-        if !cosmetic_only(world, entity) { continue; }
+        let original=if let Some((tree,_,anchor))=plant{
+            // Original known topology and unique leaf branch, never a
+            // similarly named imported mesh or the woody Ground ancestor.
+            if descendants.iter().filter(|&&e|named(world,e,"Laub")).count()!=1{return None;}
+            Some(plant_branch(world,scene,entity,anchor,tree)?)
+        }else{
+            if !cosmetic_only(world,entity){continue;}
+            None
+        };
         let Some(rest) = world.get::<Transform>(entity).copied() else { continue };
         let visibility = world.get::<Visibility>(entity).copied();
         // Native preparer must establish hidden authored smoke, not rely on
@@ -311,7 +483,7 @@ fn bind(world: &World, scene: Entity, plant: Option<(bool, f64)>) -> Option<Bind
                 || cosmetics::smoke_node(world,scene,entity).is_none_or(|(_,authored)| authored != rest)) {
             continue;
         }
-        nodes.push(Node { entity, motion, rest, last: rest, rest_visibility: visibility, last_visibility: visibility });
+        nodes.push(Node { entity, motion, rest, last: rest, rest_visibility: visibility, last_visibility: visibility,plant:original });
         if plant.is_some() && nodes.len() == 1 { break; }
         if nodes.len() == 4 { break; }
     }
@@ -328,6 +500,12 @@ fn local_axes(world: &World, node: &Node, frame: LocalFrame, body: DVec3) -> Opt
 }
 
 fn apply(world: &mut World, scene:Entity, node: &mut Node, transform: Transform, visibility: Option<Visibility>) -> bool {
+    if node.plant.is_some(){
+        // The preflight proves this exact original cleared foliage branch.
+        // Never reclassify its real SolidBlocker as an aesthetic Ignore.
+        if visibility!=node.last_visibility||!publish_plant_pose(world,scene,node,transform,true){return false;}
+        node.last=transform;return true;
+    }
     // Restrict every mutation to the currently owned cosmetic subtree and
     // ensure a contact/animation owner did not change it since the last tick.
     if !cosmetic_only(world, node.entity)
@@ -375,6 +553,7 @@ impl GlobalLivingNature {
     }
 
     pub fn clear(&mut self, world: &mut World) {
+        world.remove_resource::<ReleasedForestRead>();
         for (_, binding) in std::mem::take(&mut self.bindings) {
             restore_binding(world, binding);
         }
@@ -393,7 +572,7 @@ impl GlobalLivingNature {
         &mut self, world: &mut World, decor: &GlobalDecorRuntime, frost: &FrostSurface,
         input: LivingNatureInput<'_>,
         story: impl Fn(u32) -> Option<VillagePresentation>,
-        canopy_exposed: impl Fn(VegetationId) -> bool,
+        foliage_exposed: impl Fn(&World,DecorId,Entity,bool) -> bool,
         building_frost: &GlobalBuildingFrostDeform,
         marks: &dyn ConfirmedObjectFrostRead,
     ) -> Result<LivingNatureStats, &'static str> {
@@ -407,8 +586,13 @@ impl GlobalLivingNature {
             self.clear(world);
             return Ok(stats);
         }
+        // A failed/replaced/empty sync never leaves a prior release read.
+        world.remove_resource::<ReleasedForestRead>();
         let mut plants = Vec::with_capacity(plant_cap+1);
         let mut buildings = Vec::with_capacity(building_cap+1);
+        let mut nearby_trees=0usize;
+        let mut release_weight=0.0f64;
+        let mut nearest_release:Option<(f64,DecorId,DVec3)>=None;
         for resident in decor.residents() {
             let id = resident.id();
             let position = match &resident.anchor {
@@ -425,8 +609,9 @@ impl GlobalLivingNature {
                     let range = if tree { 38. } else { 23. };
                     if distance >= range { continue; }
                     stats.plants_considered += 1;
+                    if tree {nearby_trees+=1;}
                     if frost.frost_at(v.direction) != Some(0)
-                        || (tree && !canopy_exposed(v.id))
+                        || !foliage_exposed(world,id,scene,tree)
                     {
                         stats.suppressed_frost += 1;
                         continue;
@@ -455,7 +640,7 @@ impl GlobalLivingNature {
         }
         for (distance,id,scene,anchor,tree,flexibility,range) in plants {
             if !self.bindings.contains_key(&id) {
-                if let Some(binding) = bind(world,scene,Some((tree,flexibility))) {
+                if let Some(binding) = bind(world,scene,Some((tree,flexibility,anchor))) {
                     self.bindings.insert(id,binding);
                 } else {
                     stats.skipped_noncosmetic += 1;
@@ -463,6 +648,7 @@ impl GlobalLivingNature {
                 }
             }
             let mut failed = false;
+            let mut released_crown=None;
             let sample = sample_plant(self.seed,anchor.id,anchor.ground_position,anchor.direction,frost,&input);
             // Fade before the distance or density cut, so changing a nearby
             // budget never removes a fully-tilted distant plant.
@@ -481,7 +667,7 @@ impl GlobalLivingNature {
                         }
                     }
                 }
-                let Some((local,_)) = local_axes(world,node,input.frame,wind) else { failed=true; break };
+                let Some((local,leaf_anchor)) = local_axes(world,node,input.frame,wind) else { failed=true; break };
                 let axis = Vec3::Y.cross(local).normalize_or_zero();
                 let t = if input.reduced_motion { 0. } else { input.visual_time_s };
                 let p = (t*1.25+phase(self.seed,anchor.id.0)).rem_euclid(TAU);
@@ -495,10 +681,41 @@ impl GlobalLivingNature {
                 let visibility = node.rest_visibility;
                 if !apply(world,scene,node,transform,visibility) { failed=true; break; }
                 if angle > 0. { stats.moving_plants+=1; }
+                // The bounded, already owned branch witness excludes an
+                // empty/dead tree Laub, foreign mesh or hidden leaf geometry.
+                // Audio itself is independent of the reduced-motion angle.
+                if tree&&node.plant.as_ref().is_some_and(|p|p.parts.iter().any(|part|
+                    part.mesh.is_some()&&visibly_current(world,part.entity))) {
+                    released_crown=Some(leaf_anchor);
+                }
             }
             if failed {
                 restore_binding(world,self.bindings.remove(&id).unwrap());
                 stats.skipped_noncosmetic+=1;
+            }else if let Some(crown)=released_crown{
+                let d=crown.distance(input.observer_body);
+                if d.is_finite()&&d<38. {
+                    release_weight+=smooth((38.-d)/6.);
+                    if nearest_release.as_ref().is_none_or(|(old,other,_)|
+                        d.total_cmp(old).then(id.cmp(other)).is_lt()){
+                        nearest_release=Some((d,id,crown));
+                    }
+                }
+            }
+        }
+        // No second residency scan, no new clock, no weather/gameplay state.
+        // Six nearby fully released crowns saturate density; frozen/unknown
+        // trees in this actual local group conservatively reduce the share.
+        if let (Some((distance_m,_,anchor)),Some(marks),Some(sampled_at_s))=(nearest_release,
+            marks.presentation_stamp(),world.get_resource::<Time>().map(|t|t.elapsed_secs_f64())){
+            let release=(release_weight/6.).min(1.)
+                *(release_weight/nearby_trees.max(1) as f64).min(1.);
+            if release.is_finite()&&release>0.&&sampled_at_s.is_finite(){
+                world.insert_resource(ReleasedForestRead{
+                    seed:self.seed,marks,frame:input.frame,observer:input.observer_body,anchor,
+                    distance_m:distance_m as f32,release:release as f32,
+                    visual_time_s:input.visual_time_s,sampled_at_s,
+                });
             }
         }
         for (distance,id,scene,building) in buildings {

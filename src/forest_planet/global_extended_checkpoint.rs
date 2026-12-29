@@ -48,12 +48,14 @@ const MAX_TIME_BYTES:usize=1024;
 pub const EXTENDED_SCHEMA:u16=3;
 pub const STORAGE_EXTENDED_SCHEMA:u16=4;
 pub const STATION_EXTENDED_SCHEMA:u16=5;
+/// Explicit selected normal station + industry + electrical Fleet storage.
+pub const COMBINED_STATION_EXTENDED_SCHEMA:u16=6;
 const MAX_STATION_BYTES:usize=256;
 const MAX_STORAGE_POWER_BYTES:usize=128*1024;
 const FRAME_HEADER:usize=26;
 const SECTION_COUNT:usize=7;
 const SECTION_HEADER:usize=SECTION_COUNT*8;
-const MAX_EXTENDED_BYTES:usize=FRAME_HEADER+SECTION_HEADER+8+MAX_STORAGE_POWER_BYTES+MAX_STATION_BYTES+MAX_FILE_BYTES
+const MAX_EXTENDED_BYTES:usize=FRAME_HEADER+SECTION_HEADER+16+MAX_STORAGE_POWER_BYTES+MAX_STATION_BYTES+MAX_FILE_BYTES
     +MAX_LEDGER_BYTES+MAX_INDUSTRY_BYTES+MAX_RESEARCH_BYTES+MAX_GARAGE_BYTES
     +MAX_STATS_BYTES+MAX_TIME_BYTES;
 
@@ -829,15 +831,17 @@ impl FrozenBindings {
         if profiles.storage_power&&(!profiles.world_time||profiles.industry.is_none()||profiles.fleet.is_none()){
             return Err("storage power needs actual timed industry and fleet".into());
         }
+        let combined_station=profiles.station.is_some()&&profiles.industry.is_some()&&profiles.storage_power;
         if profiles.normal_scene.is_some()&&(!profiles.world_time||!profiles.progress_stats||profiles.research.is_none()
-            ||profiles.industry.is_some()||profiles.storage_power||profiles.fleet.is_some()!=profiles.station.is_some()){
-            return Err("selected normal scene requires exact timed Solo tools/research/stats or explicit station+Fleet".into());
+            ||profiles.fleet.is_some()!=profiles.station.is_some()
+            ||(profiles.industry.is_some()||profiles.storage_power)&&!combined_station){
+            return Err("selected normal scene requires exact timed Solo tools/research/stats, station+Fleet, or explicit combined station+industry+storage".into());
         }
         if let Some(station)=profiles.station.as_ref(){
             let normal=profiles.normal_scene.as_ref().ok_or("actual station requires original normal scene")?;
             let research=profiles.research.as_ref().ok_or("actual station requires actual Engineering research")?;
             if !station.matches_plan_bytes(normal.homebase_selection())||!station.matches_frozen_research(&research.frozen_identity_bytes()?)
-                ||profiles.fleet.is_none()||profiles.industry.is_some()||profiles.storage_power{
+                ||profiles.fleet.is_none()||(profiles.industry.is_some()||profiles.storage_power)&&!combined_station{
                 return Err("station requires exact original selected plan/prices and actual Solo Fleet consumer".into());
             }
         }
@@ -896,7 +900,11 @@ pub(crate) fn validated_extended_identity(
         .map(|(pricing,environment)|{
             // Exact false capability identity bytes retained. Schema-4
             // power contract has its own explicit immutable domain tag.
-            if binding.storage_power{postcard::to_stdvec(&(b"forest-industry-storage-power-v1",pricing,environment))}
+            if binding.storage_power&&binding.station.is_some(){
+                // The exact combined profile deliberately has its own terms
+                // domain before sealing the immutable normal/station bytes.
+                postcard::to_stdvec(&(b"forest-normal-station-industry-storage-v1",pricing,environment))
+            }else if binding.storage_power{postcard::to_stdvec(&(b"forest-industry-storage-power-v1",pricing,environment))}
             else{postcard::to_stdvec(&(b"forest-industry-environment-v1",pricing,environment))}
                 .map_err(|e|e.to_string())
         }).transpose()?;
@@ -1135,6 +1143,13 @@ fn capture_extended_sections(
         if !witness.confirmed_saved_station(stage.stage,selection,frost){
             return Err("actual selected paid station geometry/neutral support witness unavailable".into());
         }
+        if let Some(industry)=parts.industry{
+            let read=CombinedStationIndustryRead::new(world,frontier,time.ok_or("actual combined world time missing")?.confirmed_frame,
+                stage.stage,selection,industry,frost);
+            if !witness.confirmed_combined_station_industry(&read)||!witness.confirmed_live_combined_station_industry(&read){
+                return Err("actual combined original station/industry candidate and live publication proof unavailable".into());
+            }
+        }
     }
     if economy.research_heat_factors()!=paid_research_heat_factors(parts.research)? {
         return Err("actual effective heat does not match the confirmed paid research ranks".into());
@@ -1190,20 +1205,26 @@ fn encode_extended_frame(core:&[u8],cp:ExtendedSectionsRead<'_>,magic:[u8;8],max
     let time=encode_optional(cp.time.as_ref())?;
     let storage=encode_optional(cp.storage_power)?;
     let station=encode_optional(cp.station.as_ref())?;
-    if cp.storage_power.is_some()&&cp.station.is_some(){return Err("unsupported mixed storage/station checkpoint".into());}
     let mut sections:Vec<&[u8]>=vec![
         core,&ledger,cp.industry.unwrap_or(&[]),cp.research.unwrap_or(&[]),
         &garage,cp.stats.unwrap_or(&[]),&time,
     ];
     let mut limits=vec![max_core_bytes,MAX_LEDGER_BYTES,MAX_INDUSTRY_BYTES,MAX_RESEARCH_BYTES,
         MAX_GARAGE_BYTES,MAX_STATS_BYTES,MAX_TIME_BYTES];
-    let schema=if cp.storage_power.is_some(){
-        if storage.is_empty(){return Err("missing required schema-4 storage evidence".into());}
-        sections.push(&storage);limits.push(MAX_STORAGE_POWER_BYTES);STORAGE_EXTENDED_SCHEMA
-    }else if cp.station.is_some(){
-        if station.is_empty(){return Err("missing required schema-5 station stage".into());}
-        sections.push(&station);limits.push(MAX_STATION_BYTES);STATION_EXTENDED_SCHEMA
-    }else{EXTENDED_SCHEMA};
+    let schema=match (cp.storage_power.is_some(),cp.station.is_some()){
+        (true,true)=>COMBINED_STATION_EXTENDED_SCHEMA,
+        (true,false)=>STORAGE_EXTENDED_SCHEMA,
+        (false,true)=>STATION_EXTENDED_SCHEMA,
+        (false,false)=>EXTENDED_SCHEMA,
+    };
+    if cp.storage_power.is_some(){
+        if storage.is_empty(){return Err("missing required storage evidence".into());}
+        sections.push(&storage);limits.push(MAX_STORAGE_POWER_BYTES);
+    }
+    if cp.station.is_some(){
+        if station.is_empty(){return Err("missing required station stage".into());}
+        sections.push(&station);limits.push(MAX_STATION_BYTES);
+    }
     if sections[0].is_empty()||sections[1].is_empty()
         || sections.iter().zip(limits).any(|(b,max)|b.len()>max){
         return Err("extended section exceeds codec bounds".into());
@@ -1231,7 +1252,7 @@ pub(crate) fn parse_extended(bytes:&[u8])->Result<ExtendedCheckpoint,String> {
 /// selected actual core before any typed domain allocations. Old decode
 /// order is retained.
 struct ExtendedFrameRead<'a>{
-    sections:[&'a [u8];SECTION_COUNT+1],
+    sections:[&'a [u8];SECTION_COUNT+2],
     storage:bool,
     station:bool,
 }
@@ -1244,7 +1265,7 @@ impl ExtendedFrameRead<'_>{
             ledger:decode_required(sections[1])?,industry:chunk(2),research:chunk(3),
             garage:decode_optional(sections[4])?,stats:chunk(5),time:decode_optional(sections[6])?,
             storage_power:if storage{Some(decode_required(sections[7])?)}else{None},
-            station:if station{Some(decode_required(sections[7])?)}else{None},
+            station:if station{Some(decode_required(sections[7+storage as usize])?)}else{None},
         })
     }
 }
@@ -1256,8 +1277,9 @@ fn parse_extended_frame(bytes:&[u8],magic:[u8;8],max_core_bytes:usize,max_total_
     }
     let schema=u16::from_le_bytes(bytes[8..10].try_into().unwrap());
     let (storage,station)=match schema{EXTENDED_SCHEMA=>(false,false),STORAGE_EXTENDED_SCHEMA=>(true,false),
-        STATION_EXTENDED_SCHEMA=>(false,true),_=>return Err("unsupported extended checkpoint schema".into())};
-    let section_header=SECTION_HEADER+if storage||station{8}else{0};
+        STATION_EXTENDED_SCHEMA=>(false,true),COMBINED_STATION_EXTENDED_SCHEMA=>(true,true),
+        _=>return Err("unsupported extended checkpoint schema".into())};
+    let section_header=SECTION_HEADER+8*(storage as usize+station as usize);
     let payload=&bytes[FRAME_HEADER..];
     if payload.len()<section_header{return Err("truncated extended section header".into());}
     if u64_at(bytes,10)!=payload.len() as u64||u64_at(bytes,18)!=checksum(payload) {
@@ -1268,7 +1290,7 @@ fn parse_extended_frame(bytes:&[u8],magic:[u8;8],max_core_bytes:usize,max_total_
     if storage{limits.push(MAX_STORAGE_POWER_BYTES);}
     if station{limits.push(MAX_STATION_BYTES);}
     let mut previous=section_header;
-    let mut sections:[&[u8];SECTION_COUNT+1]=[&[];SECTION_COUNT+1];
+    let mut sections:[&[u8];SECTION_COUNT+2]=[&[];SECTION_COUNT+2];
     for (i,max) in limits.into_iter().enumerate() {
         let n=u64_at(payload,i*8);
         if n>max as u64 {return Err("oversized extended checkpoint section".into());}
@@ -1279,9 +1301,71 @@ fn parse_extended_frame(bytes:&[u8],magic:[u8;8],max_core_bytes:usize,max_total_
     }
     if previous!=payload.len(){return Err("trailing extended checkpoint data".into());}
     if sections[0].is_empty(){return Err("missing required extended core section".into());}
+    if storage&&station&&(sections[7].is_empty()||sections[8].is_empty()){
+        return Err("missing required combined station or storage section".into());
+    }
     Ok(ExtendedFrameRead{sections,storage,station})
 }
 
+#[cfg(test)]
+mod mixed_framing_regressions{
+    use super::*;
+    fn frame(magic:[u8;8],schema:u16,sections:&[&[u8]])->Vec<u8>{
+        let mut payload=Vec::new();
+        for b in sections{payload.extend((b.len() as u64).to_le_bytes());}
+        for b in sections{payload.extend_from_slice(b);}
+        let mut bytes=Vec::new();bytes.extend(magic);bytes.extend(schema.to_le_bytes());
+        bytes.extend((payload.len() as u64).to_le_bytes());bytes.extend(checksum(&payload).to_le_bytes());
+        bytes.extend(payload);bytes
+    }
+    #[test]
+    fn distinct_legacy_and_combined_section_layouts(){
+        // Framing only: synthetic bytes never pretend to be a valid wallet,
+        // station or storage checkpoint. Typed domain proofs remain separate.
+        for magic in [global_checkpoint::GLOBAL_CHECKPOINT_MAGIC,*b"FRGLBCEX"]{
+            let core:[&[u8];7]=[b"c",b"l",b"i",b"r",b"g",b"p",b"t"];
+            for (schema,storage,station) in [(EXTENDED_SCHEMA,false,false),(STORAGE_EXTENDED_SCHEMA,true,false),
+                (STATION_EXTENDED_SCHEMA,false,true),(COMBINED_STATION_EXTENDED_SCHEMA,true,true)]{
+                let mut sections=core.to_vec();
+                if storage{sections.push(b"S");}if station{sections.push(b"W");}
+                let bytes=frame(magic,schema,&sections);
+                let accepted=parse_extended_frame(&bytes,magic,1024,4096).unwrap();
+                assert_eq!((accepted.storage,accepted.station),(storage,station));
+                assert_eq!(accepted.sections[..sections.len()],sections[..]);
+                if station{assert_eq!(accepted.sections[7+storage as usize],b"W");}
+                if storage{assert_eq!(accepted.sections[7],b"S");}
+                if storage&&station{
+                    for missing in [7,8]{
+                        let mut incomplete=sections.clone();incomplete[missing]=b"";
+                        let wrong=frame(magic,schema,&incomplete);
+                        assert!(parse_extended_frame(&wrong,magic,1024,4096).is_err());
+                    }
+                    let mislabeled=frame(magic,STATION_EXTENDED_SCHEMA,&sections);
+                    assert!(parse_extended_frame(&mislabeled,magic,1024,4096).is_err());
+                }
+            }
+        }
+    }
+}
+
+/// Borrowed exact canonical combined-domain candidate. This holds the one
+/// actual selected station terms and actual typed industry rows; neither
+/// the native witness nor the codec can grant a second owner or extra debit.
+pub(crate) struct CombinedStationIndustryRead<'a>{
+    pub(crate) world:WorldIdentity,pub(crate) source_sequence:u64,pub(crate) confirmed_frame:u64,
+    pub(crate) stage:StationStage,pub(crate) selection:&'a FrozenStationSelection,
+    pub(crate) buildings:&'a std::collections::BTreeMap<global_supply::BuildingId,global_supply::Building>,
+    pub(crate) robots:&'a std::collections::BTreeMap<crate::global_automation::RobotId,crate::global_automation::Robot>,
+    pub(crate) fields:&'a std::collections::BTreeMap<global_supply::GasFieldId,bevy::math::DVec3>,
+    pub(crate) frost:&'a FrostSurface,
+}
+impl<'a> CombinedStationIndustryRead<'a>{
+    pub(crate) fn new(world:WorldIdentity,source_sequence:u64,confirmed_frame:u64,stage:StationStage,
+        selection:&'a FrozenStationSelection,industry:&'a IndustryState,frost:&'a FrostSurface)->Self{
+        Self{world,source_sequence,confirmed_frame,stage,selection,buildings:industry.supply().buildings(),
+            robots:industry.robots().robots(),fields:industry.supply().revealed_fields(),frost}
+    }
+}
 /// Actual restore scene witnesses, not a synthetic "all clear" placement or
 /// a previous rendered pose. Outer world/layout have already been selected.
 pub trait ExtendedSceneWitness {
@@ -1312,6 +1396,15 @@ pub trait ExtendedSceneWitness {
     fn confirmed_detached_station_source(&self,stage:StationStage,_selection:&FrozenStationSelection,_frost:&FrostSurface)->bool{
         stage==StationStage::Base
     }
+    /// Exact combined original Base/side-wing/access reservation against
+    /// actual industry building, cable, pipe, gas and robot candidate rows.
+    /// Both capture and restore require it, including an empty combined
+    /// state: absence of individual rows is not proof of the selected plan.
+    fn confirmed_combined_station_industry(&self,_read:&CombinedStationIndustryRead<'_>)->bool{false}
+    /// Additional current live publication of those exact combined rows and
+    /// support. Required at save and initial release, never fabricated from
+    /// detached geometry or a historical station-only readiness flag.
+    fn confirmed_live_combined_station_industry(&self,_read:&CombinedStationIndustryRead<'_>)->bool{false}
     /// Full original candidate robot/paid-building topology, including
     /// persisted assigned route waypoints. No trust in current rendered roots.
     fn confirmed_saved_robot_topology(&self,robots:&std::collections::BTreeMap<crate::global_automation::RobotId,crate::global_automation::Robot>,
@@ -1520,6 +1613,13 @@ fn restore_extended_domains(
     if let Some((stage,selection))=station.zip(profiles.station.as_ref()){
         if !witness.confirmed_detached_station_source(stage.stage,selection,&prepared.frost){
             return Err("detached original paid station geometry/source witness unavailable".into());
+        }
+        if let Some(industry)=industry.as_ref(){
+            let read=CombinedStationIndustryRead::new(expected_world,frontier,raw_time.ok_or("actual combined world time missing")?.confirmed_frame,
+                stage.stage,selection,industry,&prepared.frost);
+            if !witness.confirmed_combined_station_industry(&read){
+                return Err("detached combined original station/industry topology proof unavailable".into());
+            }
         }
     }
     // Drop the detached pre-wallet view before restoring the complete spend.

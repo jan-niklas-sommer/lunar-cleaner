@@ -1,6 +1,7 @@
 //! E169: presentation-only, projection-space sky. No clock or lighting ownership.
 //! The adapter supplies a validated radial frame, solar parameters and phase.
 mod painted;
+pub(crate) mod lighting;
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::{NoFrustumCulling, RenderLayers},
@@ -246,6 +247,34 @@ struct SkyCache {
     motion: MotionLatch,
 }
 
+/// Only optional native lighting readers order against this actual existing
+/// publication; historical E169/E235 default ordering is unchanged.
+#[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
+pub(crate) struct SkyBackgroundReady;
+/// Current actual painted optical inputs after the existing background owner.
+/// No captured pixels/second camera; high-frequency clouds are not inferred.
+#[derive(Clone,Copy)]
+pub(crate) struct PaintedLightRead {pub input:SkyInput,pub art:PaintedSky}
+pub(crate) fn current_painted_light(world:&mut World)->Option<PaintedLightRead>{
+    let (input,layer,art)={let s=world.get_resource::<SkyPresentation>()?;
+        if !s.enabled{return None;}(s.input,s.layer,*world.get_resource::<PaintedSky>()?)};
+    if art.orbit!=0.||input.intensity<=0.||input.frame().is_err()||art.validate().is_err(){return None;}
+    let mut q=world.query_filtered::<Entity,With<StudioSkyBackground>>();
+    let entity=q.single(world).ok()?;
+    if world.get::<Visibility>(entity)!=Some(&Visibility::Visible)
+        ||!world.get::<InheritedVisibility>(entity).is_some_and(|v|v.get())
+        ||world.get::<ChildOf>(entity).is_some()
+        ||!world.get::<RenderLayers>(entity).is_some_and(|l|l.intersects(&RenderLayers::layer(layer)))
+        ||world.get::<MeshMaterial3d<SkyMaterial>>(entity).is_some(){return None;}
+    let handle=&world.get::<MeshMaterial3d<PaintedMaterial>>(entity)?.0;
+    let material=world.get_resource::<Assets<PaintedMaterial>>()?.get(handle)?;
+    if !material.light_matches(input,art){return None;}
+    let relief=material.relief_handle();let server=world.get_resource::<AssetServer>()?;
+    if !server.is_loaded_with_dependencies(relief.id())||!server.get_path(relief.id())
+        .is_some_and(|p|p.source().as_str().is_none()&&p.path()==std::path::Path::new(CLOUD_RELIEF))
+        ||world.get_resource::<Assets<Image>>()?.get(relief).is_none(){return None;}
+    Some(PaintedLightRead{input,art})
+}
 pub struct StudioSkyPlugin;
 impl Plugin for StudioSkyPlugin {
     fn build(&self, app: &mut App) {
@@ -255,7 +284,7 @@ impl Plugin for StudioSkyPlugin {
                 MaterialPlugin::<PaintedMaterial>::default(),
             ))
             .add_systems(Startup, spawn_background)
-            .add_systems(PostUpdate, update_background);
+            .add_systems(PostUpdate, update_background.in_set(SkyBackgroundReady));
     }
 }
 fn spawn_background(

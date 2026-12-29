@@ -8,7 +8,7 @@ use bevy::{
     camera::visibility::{NoFrustumCulling, RenderLayers},
     light::{FogVolume, NotShadowCaster, NotShadowReceiver, VolumetricFog},
     prelude::*,
-    render::render_resource::AsBindGroup,
+    render::render_resource::{AsBindGroup,TextureDimension,TextureFormat},
     shader::ShaderRef,
 };
 use density::{VolumeProfile, density_image};
@@ -345,6 +345,36 @@ struct Runtime {
     volume: Option<Entity>,
     presented: bool,
 }
+/// Native candidates may update the existing WeatherPresentation before
+/// this single owner consumes it. Studio/default users keep their old route.
+#[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
+pub struct WeatherFxSync;
+
+/// The exact existing E176 High density resource and its single fog entity.
+/// None means no current original runtime/texture; Some(None) means the
+/// ready original owner has not spawned a FogVolume yet. No GPU proof or
+/// additional density allocation is implied by this immutable read.
+pub(crate) fn high_fog_owner_read(world:&World,geometry:WeatherGeometry)->Option<Option<Entity>>{
+    let rt=world.get_resource::<Runtime>()?;
+    if rt.geometry!=geometry||!geometry.valid(){return None;}
+    let images=world.get_resource::<Assets<Image>>()?;let high=images.get(&rt.high_density)?;
+    let dims=VolumeProfile::new(geometry,WeatherQuality::VolumeHigh).dims;
+    let descriptor=&high.texture_descriptor;
+    if descriptor.dimension!=TextureDimension::D3||descriptor.format!=TextureFormat::R8Unorm
+        ||descriptor.size.width!=dims.x||descriptor.size.height!=dims.y||descriptor.size.depth_or_array_layers!=dims.z
+        ||descriptor.mip_level_count!=1||descriptor.sample_count!=1
+        ||high.data.as_ref().is_none_or(|d|d.len()!=(dims.x*dims.y*dims.z)as usize){return None;}
+    if rt.volume.is_some_and(|e|world.get::<FogVolume>(e).is_none()||world.get::<ChildOf>(e).is_some()){return None;}
+    Some(rt.volume)
+}
+/// Exact E264 bounded decorative scalar, from the actual externally
+/// supplied weather/whiteout/shelter sample. No new clock or atmosphere.
+/// Native keeps its own distance-fog optical baseline on all profiles.
+pub(crate) fn bounded_native_fog(fog:f32,outside:f32,shelter:f32)->Option<f32>{
+    if [fog,outside,shelter].into_iter().any(|v|!v.is_finite()||!(0. ..=1.).contains(&v)){return None;}
+    Some(fog.max(outside*0.65)*(1.-shelter)*0.32)
+}
+
 pub struct StudioWeatherPlugin;
 impl Plugin for StudioWeatherPlugin {
     fn build(&self, app: &mut App) {
@@ -352,7 +382,7 @@ impl Plugin for StudioWeatherPlugin {
             .init_resource::<WeatherFxStats>()
             .add_plugins(MaterialPlugin::<PrecipMaterial>::default())
             .add_systems(Startup, setup)
-            .add_systems(PostUpdate, update);
+            .add_systems(PostUpdate, update.in_set(WeatherFxSync));
     }
 }
 fn setup(
@@ -495,7 +525,11 @@ fn update(
             .volume
             .unwrap_or_else(|| commands.spawn(Name::new("E176 native weather fog")).id());
         rt.volume = Some(e);
-        commands.entity(e).insert((volume, transform));
+        // This is the owner-created independent root, not a child. Native
+        // current scene/book gating may run after Transform propagation;
+        // Bevy's fog extractor reads GlobalTransform directly, so publish
+        // the exact same root transform now rather than lagging a rebase.
+        commands.entity(e).insert((volume, transform, GlobalTransform::from(transform)));
         stats.fog_volumes = 1;
         stats.fog_steps = s.quality.ray_steps();
     } else if let Some(e) = rt.volume.take() {

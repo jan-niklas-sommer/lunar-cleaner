@@ -3,6 +3,9 @@
 //! prediction, second controller, collision, economy or contact authority.
 use super::*;
 use crate::transport::{BodyPose as WireBodyPose,HostPresence};
+#[path="forest_session_remote_tools.rs"]
+mod held_tools;
+pub(super) use held_tools::{OriginalHeldToolOutlets,original_tool_outlets};
 use bevy::{asset::AssetId,gltf::{GltfMaterialName,GltfMeshName},mesh::{VertexAttributeValues,
     skinning::{SkinnedMesh,SkinnedMeshInverseBindposes}},world_serialization::WorldInstanceReady};
 
@@ -34,7 +37,7 @@ const JOINTS:[&str;7]=["Joint_Head","Joint_Shoulder_L","Joint_Shoulder_R","Joint
 #[derive(Clone,Copy)]
 struct BreathNodes{ground:Entity,camera:Entity,scarf:Entity}
 #[derive(Component,Clone,Copy)]
-struct AvatarReady{joints:[RestJoint;JOINTS.len()],breath:Option<BreathNodes>}
+struct AvatarReady{joints:[RestJoint;JOINTS.len()],breath:Option<BreathNodes>,arms:Option<held_tools::ArmRig>}
 #[derive(Clone,Copy)]
 struct Resident{root:Entity,key:Key,lod:u8}
 struct Pending{key:Key,lod:u8,asset:WorldAssetRoot,root:Option<Entity>}
@@ -73,7 +76,7 @@ impl StepMotion{
     }
 }
 fn loaded(ready:On<WorldInstanceReady>,roots:Query<&AvatarRoot>,children:Query<&Children>,nodes:Query<(Option<&Name>,&Transform,Has<Mesh3d>)>,
-    scarf_names:Query<(&GltfMeshName,&GltfMaterialName),With<Mesh3d>>,mut commands:Commands){
+    scarf_names:Query<(&GltfMeshName,&GltfMaterialName),With<Mesh3d>>,parents:Query<&ChildOf>,mut commands:Commands){
     let Ok(root)=roots.get(ready.entity)else{return;};
     let mut anchors=[0usize;3];let mut anchor_entities=[None;3];let mut drawable=0usize;let mut valid=true;
     let mut joints=[None;JOINTS.len()];let mut scarf=None;let mut scarf_count=0;
@@ -103,10 +106,11 @@ fn loaded(ready:On<WorldInstanceReady>,roots:Query<&AvatarRoot>,children:Query<&
     }
     if valid&&drawable>0&&anchors[..if root.key.kind.seated(){3}else{2}].iter().all(|n|*n==1)&&joints.iter().all(Option::is_some){
         // An unavailable scarf outlet never invalidates the avatar itself.
-        let breath=if root.key.kind==Kind::GuestFoot&&scarf_count==1{
+        let breath=if !root.key.kind.seated()&&scarf_count==1{
             anchor_entities[0].zip(anchor_entities[1]).zip(scarf).map(|((ground,camera),scarf)|BreathNodes{ground,camera,scarf})
         }else{None};
-        commands.entity(ready.entity).insert(AvatarReady{joints:joints.map(|j|j.expect("validated original joint")),breath});
+        let arms=if root.key.kind.seated(){None}else{held_tools::ArmRig::bind(ready.entity,&children,&nodes,&parents)};
+        commands.entity(ready.entity).insert(AvatarReady{joints:joints.map(|j|j.expect("validated original joint")),breath,arms});
     }else{error!("E249 remote player original asset lacks unique feet/pelvis/camera/joints/drawable anchors; hidden");}
 }
 fn foot_target(key:Key,frame:LocalFrame,observer:DVec3,body:WireBodyPose,serial:u64,accepted_distance:Option<f64>)->Option<Target>{
@@ -168,8 +172,10 @@ fn current(world:&World)->Option<Target>{
         _=>None,
     }
 }
-// Exact original guest scarf primitive from the authored GLB headers. The
-// actual upper-front triangle is selected from the current CPU mesh, never
+// Exact original Host AND Guest foot scarf primitives from their authored
+// GLB headers: same labels/counts across matching LODs, validated against
+// the actual selected original. The actual upper-front triangle is selected
+// from the current CPU mesh, never
 // reconstructed from an ego camera, even though its marker is nearby.
 const SCARF_LODS:[(&str,&str,usize,usize);3]=[
     ("Mesh6/Primitive11","Material11/std",4642,18606),
@@ -211,7 +217,9 @@ fn front_at(p:[Vec3;3])->Option<(Vec3,f32)>{
     if !w.is_finite()||w.min_element()< -1e-5||w.max_element()>1.+1e-5{return None;}
     let z=p[0].z*w.x+p[1].z*w.y+p[2].z*w.z;z.is_finite().then_some((w,z))
 }
-/// Read-only physical outlet on the visible original, dry standing Guest.
+/// Read-only physical outlet on the visible original, dry standing remote
+/// actor: the authenticated Guest at Host, or actual V11 Host foot at Guest.
+/// A V6 Host Driver is never reinterpreted as a standing scarf outlet.
 /// The exact skin matrices used by pinned Bevy for these real scarf vertices
 /// must still map the measured bind triangle into the current body frame.
 /// A changed/missing LOD, hidden body, swim override or unsupported rig denies
@@ -220,13 +228,25 @@ pub(super) fn original_breath_outlet(world:&World,binding:transport::SessionBind
     ->Option<OriginalBreathOutlet>{
     let play=world.get_resource::<NativeSessionPlay>()?;let target=current(world)?;
     let hud=play.controls.hud(&play.bridge).ok()?;let body=hud.confirmed_remote_pose?;
-    if play.bridge.role()!=SessionRole::Host||binding.peer!=preview_coop::GUEST_PEER
-        ||hud.authoritative_remote_pose?.binding!=binding||body.crouched||!body.grounded
+    if binding.peer!=preview_coop::GUEST_PEER||hud.guest_session!=Some(binding.session)
+        ||play.bridge.network_world()!=Some(binding.world)||body.crouched||!body.grounded
         ||native_swim::occupied_hands(world,&body){return None;}
+    let kind=match play.bridge.role(){
+        SessionRole::Host if hud.authoritative_remote_pose?.binding==binding=>Kind::GuestFoot,
+        SessionRole::Guest if play.bridge.remote_host_breath_v11_status()==(true,true,false)
+            &&hud.confirmed_pose_sequence.is_some()&&hud.confirmed_local_pose.is_some()=>{
+            if play.bridge.fleet_pose_capability(){
+                let snapshot=hud.confirmed_remote_fleet?;
+                if !matches!(snapshot.host,HostPresence::Foot(p) if p==body){return None;}
+            }else if hud.confirmed_remote_fleet.is_some(){return None;}
+            Kind::HostFoot
+        }
+        _=>return None,
+    };
     let foot=DVec3::from_array(body.foot_body).try_normalize()?;
     if world.get_resource::<WorldView>()?.terrain.sample(foot)?.water!=terrain::WaterKind::Dry{return None;}
     let resident=world.get_resource::<Presentation>()?.active?;
-    if resident.key!=target.key||resident.key.kind!=Kind::GuestFoot||resident.key.world!=binding.world
+    if resident.key!=target.key||resident.key.kind!=kind||resident.key.world!=binding.world
         ||resident.key.session!=binding.session||world.get::<AvatarRoot>(resident.root)?.key!=resident.key
         ||world.get::<ChildOf>(resident.root).is_some()||!visible(world,resident.root){return None;}
     let pose=world.get::<GlobalTransform>(resident.root)?.compute_transform();
@@ -357,14 +377,19 @@ pub(crate) fn foot_body(world:&World)->Option<Option<Entity>>{
     Some(p.active.filter(|a|!a.key.kind.seated()).map(|a|a.root))
 }
 pub(crate) fn present(world:&mut World){
+    // Restore only the original joints we posed last frame before ordinary
+    // gait and the independent swim presentation read their land rest pose.
+    held_tools::restore_previous(world);
     let target=current(world);
     world.resource_scope(|world,mut p:Mut<Presentation>|p.tick(world,target));
 }
 pub(super) fn clear(world:&mut World){
+    held_tools::clear(world);
     if world.contains_resource::<Presentation>(){world.resource_scope(|world,mut p:Mut<Presentation>|p.clear(world));}
     if let Some(mut s)=world.get_resource_mut::<RemoteFleetSeatRead>(){s.current=None;}
 }
 pub(super) fn install(app:&mut App){
+    held_tools::install(app);
     app.init_resource::<Presentation>().init_resource::<RemoteFleetSeatRead>()
         .add_systems(Update,present.after(sync_snow).after(RemoteSeatPresent).after(crate::fleet::FleetArtSet::Joints));
 }

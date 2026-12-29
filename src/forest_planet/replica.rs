@@ -6,7 +6,7 @@
 use bevy::math::DVec3;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc,Weak};
 
 use super::thaw::{BeforeTiles, FrostSnapshot, FrostSurface, FrostTileState, ThawDelta};
 
@@ -192,6 +192,14 @@ pub enum Replay {
     SnapshotRequired,
 }
 
+/// Ephemeral identity of the last actual accepted Compact delta. The weak
+/// Arc never retains an extra Frost mask or changed tile allocation. It
+/// is not another wallet/receipt owner and is deliberately never restored.
+struct LastCompactDelta {
+    delta:Weak<ReplicaDelta>,
+    before:CompactPaidArea,
+    after:CompactPaidArea,
+}
 pub struct FrostHost {
     world: WorldIdentity,
     surface: FrostSurface,
@@ -200,6 +208,7 @@ pub struct FrostHost {
     peers: BTreeMap<u64, PeerFrontier>,
     history: VecDeque<(usize, Arc<ReplicaDelta>)>,
     history_bytes: usize,
+    last_compact_delta:Option<LastCompactDelta>,
 }
 
 impl FrostHost {
@@ -217,6 +226,7 @@ impl FrostHost {
             peers: BTreeMap::new(),
             history: VecDeque::new(),
             history_bytes: 0,
+            last_compact_delta:None,
         })
     }
 
@@ -229,7 +239,7 @@ impl FrostHost {
             return Err(ReplicaError::Malformed("new compact Host requires pristine compact frost".into()));
         }
         Ok(Self{world,surface,sequence:0,area:AreaTracker::Compact(CompactPaidArea::zero()),
-            peers:BTreeMap::new(),history:VecDeque::new(),history_bytes:0})
+            peers:BTreeMap::new(),history:VecDeque::new(),history_bytes:0,last_compact_delta:None})
     }
 
     /// Called only by trusted host connection/session handling. Session
@@ -375,6 +385,8 @@ impl FrostHost {
             authoritative_area_m2: self.area.value(),
             frost,
         });
+        self.last_compact_delta=previous_area.compact().zip(self.area.compact()).map(|(before,after)|
+            LastCompactDelta{delta:Arc::downgrade(&delta),before,after});
         self.remember(delta.clone());
         let receipt = (new_area > 0.).then_some(AreaReceipt {
             world: self.world,
@@ -443,6 +455,24 @@ impl FrostHost {
             frost:self.surface.try_legacy_snapshot().map_err(ReplicaError::Malformed)?,
         })
     }
+    /// Exact current Compact recipient binding. Only the authenticated
+    /// transport caller may select it; this does not authorize an incoming
+    /// action or fabricate a new peer session.
+    pub(crate) fn compact_recipient_matches(&self,world:WorldIdentity,peer:u64,session:u64)->bool{
+        self.world==world&&self.surface.is_compact()&&self.area.compact().is_some()
+            &&self.peers.get(&peer).is_some_and(|p|p.session==session)
+    }
+    /// Read-only current accepted packet witness for the explicitly selected
+    /// Compact wire. Pointer identity is the actual accepted Arc, not a
+    /// reconstructed or arbitrary equal delta, and a duplicate/older packet
+    /// cannot mint another frontier. Zero commands preserve both exact bits.
+    pub(crate) fn current_compact_delta_frontier(&self,delta:&Arc<ReplicaDelta>)->Option<(CompactPaidArea,CompactPaidArea)>{
+        let last=self.last_compact_delta.as_ref()?;
+        if delta.world!=self.world||delta.sequence!=self.sequence
+            ||!last.delta.ptr_eq(&Arc::downgrade(delta))
+            ||self.area.compact().is_none_or(|a|!a.same_bits(last.after)){return None;}
+        Some((last.before,last.after))
+    }
     /// Exact compact metadata, no copied FrostSnapshot or paid-area reset.
     pub fn compact_metadata(&self)->Result<CompactReplicaMeta,ReplicaError>{
         let area=self.area.compact().ok_or(ReplicaError::ForeignWorld)?;
@@ -454,7 +484,7 @@ impl FrostHost {
     pub fn restore_compact(meta:CompactReplicaMeta,surface:FrostSurface,expected:WorldIdentity)->Result<Self,ReplicaError>{
         meta.validate(&surface,expected)?;
         Ok(Self{world:meta.world,surface,sequence:meta.sequence,area:AreaTracker::Compact(meta.area),
-            peers:meta.peers.into_iter().map(|p|(p.peer,p)).collect(),history:VecDeque::new(),history_bytes:0})
+            peers:meta.peers.into_iter().map(|p|(p.peer,p)).collect(),history:VecDeque::new(),history_bytes:0,last_compact_delta:None})
     }
 
     /// Host restart: no historical receipts are re-issued.
@@ -468,6 +498,7 @@ impl FrostHost {
             peers: snapshot.peers.into_iter().map(|p| (p.peer, p)).collect(),
             history: VecDeque::new(),
             history_bytes: 0,
+            last_compact_delta:None,
         })
     }
 }
@@ -511,6 +542,9 @@ impl FrostGuest {
         self.area.value()
     }
     pub fn compact_paid_area(&self)->Option<CompactPaidArea>{self.area.compact()}
+    pub(crate) fn compact_world_matches(&self,world:WorldIdentity)->bool{
+        self.world==world&&self.surface.is_compact()&&self.area.compact().is_some()
+    }
 
     /// Accept only the next host packet. Lower sequences are duplicates; a
     /// missing packet or foreign epoch requires explicit recovery, not guessing.

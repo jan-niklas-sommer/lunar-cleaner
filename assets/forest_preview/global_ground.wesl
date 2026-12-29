@@ -6,7 +6,7 @@ import bevy_pbr::render::{
 import bevy_pbr::decal::clustered::apply_decals;
 
 import package::forest_preview::ground_brush::{Cover, footprint, pigment, dry_grain, colour, relief};
-import package::forest_preview::global_melt_wetness::melt_wetness;
+import package::forest_preview::global_melt_wetness::melt_wet_optics;
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var habitat: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var lookup: sampler;
@@ -135,12 +135,54 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Restrained local moisture darkens the existing pigment, and the same
     // scene lighting produces its wet highlights. No water-plane/material
     // substitution, no change whatever when the visual cache is dry.
-    let wet = melt_wetness(p,span)*(1.0-smoothstep(-0.04,0.03,depth));
+    // Native WaterBedRead strength is exactly 0.24 High, 0.14 Medium, 0 Low;
+    // use that existing actual applied quality, never a second graphics owner.
+    let wet_detail=water_bed.y>=0.23;
+    var px=vec3<f32>(0.0);var py=vec3<f32>(0.0);
+    if wet_detail {
+        // Actual streamed Earth body-space geometry, before any nonuniform
+        // wet-mask branch. Its local geometric slope, not a random flow ray.
+        px=dpdx(p);py=dpdy(p);
+    }
+    let wet_read=melt_wet_optics(p,span,wet_detail);
+    let wet = wet_read.wet*(1.0-smoothstep(-0.04,0.03,depth));
     input.material.base_color = dry_paint;
     input.material.perceptual_roughness = paint.a;
     if wet>0.0 {
         input.material.base_color = vec4<f32>(mix(dry_paint.rgb,dry_paint.rgb*vec3<f32>(0.66,0.70,0.72),wet),dry_paint.a);
         input.material.perceptual_roughness = mix(paint.a,min(paint.a,0.43),wet);
+        if wet_detail && depth< -0.025 {
+            let exposed=1.0-smoothstep(-0.15,-0.025,depth);
+            let rim=wet_read.inside_rim*exposed;
+            var ribbon=0.0;
+            let resolved=1.0-smoothstep(0.008,0.040,span);
+            let cross_n=cross(px,py);
+            if resolved>0.0 && dot(cross_n,cross_n)>1e-16 && length(p)>1.0 {
+                let radial=normalize(p);var n=normalize(cross_n);
+                if dot(n,radial)<0.0{n=-n;}
+                let down=n*dot(n,radial)-radial;
+                let slope=length(down);
+                if slope>0.025 && slope<=1.0001 {
+                    let d=down/slope;
+                    // Body-space filtering along this *real* local downhill
+                    // tangent lengthens wet brush streaks, without rotating
+                    // absolute UVs every LOD or inventing a fluid trajectory.
+                    let dt=vec3<f32>(dot(d,vec3<f32>(0.61,-0.74,0.28)),
+                        dot(d,vec3<f32>(0.76,0.40,-0.53)),dot(d,vec3<f32>(0.29,0.54,0.79)));
+                    let u=t*17.0;let step=dt*(0.055*17.0);
+                    let grain=field(u)*0.46+(field(u-step)+field(u+step))*0.27;
+                    let line=1.0-smoothstep(0.035,0.15,abs(grain-0.54));
+                    ribbon=wet*exposed*resolved*smoothstep(0.025,0.32,slope)*line;
+                }
+            }
+            // Subtle inner melt edge and narrow wet streak optics only on
+            // already confirmed wet, actually exposed Earth. No new area,
+            // water film geometry, emissive glints, clock or flow simulation.
+            let wet_colour=input.material.base_color;
+            input.material.base_color=vec4<f32>(wet_colour.rgb*(1.0-0.025*rim-0.018*ribbon),wet_colour.a);
+            let rough=input.material.perceptual_roughness;
+            input.material.perceptual_roughness=max(min(0.34,rough),rough-0.045*rim-0.035*ribbon);
+        }
     }
     input.N = relief(in.world_position.xyz,input.N,paint.b);
     apply_decals(&input);

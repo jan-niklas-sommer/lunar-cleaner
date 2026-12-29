@@ -29,20 +29,24 @@ fn contact_ripples(p:vec3<f32>,radial:vec3<f32>)->ContactRipple{
         let ring=rings[i];
         // Uniform zero sentinel, so no derivatives in a non-uniform branch.
         if ring.w>0.0{
-            let age=max(0.0,ring.w-1.0);
+            // Paid melt stays exactly age+1; weather occupies a disjoint
+            // age+3 band in the same fixed eight-event material uniform.
+            let rain=ring.w>=3.0;
+            let age=max(0.0,ring.w-select(1.0,3.0,rain));
             let d=p-ring.xyz;
             let tangent=d-radial*dot(d,radial);
             let dist=length(d); // true body-space chord; never project an antipodal ring here
-            let radius=0.035+0.65*age;
-            let width=0.027+0.022*age;
+            let radius=select(0.035+0.65*age,0.015+0.39*age,rain);
+            let width=select(0.027+0.022*age,0.018+0.014*age,rain);
             let aa=max(0.008,fwidth(dist));
             let x=(dist-radius)/(width+aa);
-            let life=smoothstep(0.0,0.055,age)*(1.0-smoothstep(0.12,1.25,age));
+            let life=select(smoothstep(0.0,0.055,age)*(1.0-smoothstep(0.12,1.25,age)),
+                smoothstep(0.0,0.035,age)*(1.0-smoothstep(0.10,0.65,age)),rain);
             let crest=exp(-2.2*x*x)*life*(1.0-smoothstep(0.055,0.20,aa));
             // Normal and small colour modulation only. The existing actual
             // water clip/alpha remains exact, including shore and LOD edges.
-            pigment=max(pigment,crest);
-            slope+=tangent/max(dist,1e-4)*(x*crest*0.045);
+            pigment=max(pigment,crest*select(1.0,0.55,rain));
+            slope+=tangent/max(dist,1e-4)*(x*crest*select(0.045,0.025,rain));
         }
     }
     return ContactRipple(clamp(slope,vec3<f32>(-0.09),vec3<f32>(0.09)),pigment);

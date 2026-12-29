@@ -24,10 +24,20 @@ mod water_rings;
 mod wet_reflection;
 #[path="forest_session_thermal_glow.rs"]
 mod thermal_glow;
+#[path="forest_session_heat_shimmer.rs"]
+mod heat_shimmer;
 #[path="forest_session_cabin_fill.rs"]
 mod cabin_fill;
+#[path="forest_session_volumetric.rs"]
+mod volumetric;
+#[path="forest_session_outdoor_ibl.rs"]
+mod outdoor_ibl;
 #[path="forest_session_pollen.rs"]
 mod flower_pollen;
+#[path="forest_session_ground_contacts.rs"]
+mod ground_contacts;
+#[path="forest_session_tracks.rs"]
+mod tracks;
 use global_heat_lighting::{GlobalHeatLightingPostUpdatePlugin,HeatLightFrame,HeatLightingPresent,HeatObservation,HeatOwner,HeatQuality};
 use global_living_nature::{GlobalLivingNature,LivingNatureInput,LivingNatureQuality};
 use global_tool_presentation::{MountedToolRead,ToolSubmission};
@@ -209,6 +219,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     native_snow_material::install(app,&root);
     object_wetness::install(app,&root);
     water_rings::install(app);
+    tracks::install(app);
     wet_reflection::install(app);
     thermal_glow::install(app);
     cabin_fill::install(app);
@@ -218,11 +229,18 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
         .add_plugins((global_tool_presentation::ToolPresentation(root),GlobalHeatLightingPostUpdatePlugin))
         .add_systems(PostStartup,close_global_tool_view)
         .add_systems(Update,submit_tool.after(native_book::book_sync).after(sync_snow).before(ToolPresent))
+        // The existing heat proof reads current transforms and live mesh
+        // bounds with its own bounded fallback. CalculateBounds is AFTER
+        // AssetEventSystems in Bevy 0.20.1; putting it here makes the thermal
+        // material update (after HeatLightingPresent, before AssetEventSystems)
+        // form a real schedule cycle.
         .add_systems(PostUpdate,heat_submit.after(native_object_scene)
-            .after(bevy::camera::visibility::VisibilitySystems::CalculateBounds).before(HeatLightingPresent))
+            .after(native_book::NativeBookVisibilityReady)
+            .after(bevy::transform::TransformSystems::Propagate)
+            .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate).before(HeatLightingPresent))
         .add_systems(Update,weather_tick.after(native_book::book_sync).after(sync_snow).before(apply_native_visual_rig).in_set(NativeWeatherReady))
         .add_systems(PostUpdate,weather_shelter::tick.after(native_object_scene).before(living_tick))
-        .add_systems(PostUpdate,living_tick.after(native_object_scene)
+        .add_systems(PostUpdate,living_tick.in_set(global_living_nature::LivingNatureReady).after(native_object_scene)
             .after(native_book::NativeBookVisibilityReady)
             .after(bevy::transform::TransformSystems::Propagate)
             .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
@@ -237,6 +255,9 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
         // same late paint must finish BEFORE AssetEventSystems, therefore
         // cannot depend on Bevy's later global CalculateBounds set.
         .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
+        // If a V10 Guest also observes the Host, keep its existing genuine
+        // configured lifecycle/impact's priority in the single extra pool.
+        .after(native_configured_fx::present_late)
         .in_set(global_tool_presentation::LateConfiguredPaint));
     if weather_assets {
         let radius=RADIUS as f32;
@@ -246,6 +267,9 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
             .add_plugins(StudioWeatherPlugin)
             .add_systems(PostStartup,setup_visor);
     }
+    volumetric::install_if_requested(app).expect("valid explicit native volumetric candidate setting");
+    heat_shimmer::install_if_requested(app).expect("valid explicit native heat shimmer candidate setting");
+    outdoor_ibl::install_if_requested(app).expect("valid explicit native outdoor IBL candidate setting");
 }
 fn setup_visor(world:&mut World) {
     let mut query=world.query_filtered::<Entity,With<GlobalCamera>>();
@@ -270,6 +294,7 @@ fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
 }
 pub(super) fn begin_session(world:&mut World) {
     water_rings::clear(world);
+    tracks::clear(world);
     if !world.contains_resource::<NativeVisualSession>() {return;}
     world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {
         clear_owner_views(world,&mut state);
@@ -305,6 +330,7 @@ pub(super) fn begin_session(world:&mut World) {
 }
 pub(super) fn end_session(world:&mut World) {
     water_rings::clear(world);
+    tracks::clear(world);
     if !world.contains_resource::<NativeVisualSession>() {return;}
     world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {clear_owner_views(world,&mut state);state.active=false;});
 }
@@ -347,9 +373,10 @@ fn discard_local_swim_tool(state:&mut NativeVisualSession){
 /// No second tool pulse clock, aim query, contact authority or borrowed receipt.
 pub(super) fn record_tool(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick,input:ControlFrame,frame:LocalFrame,ready:bool) {
     water_rings::record(world,play,tick,input,frame,ready);
+    tracks::record(world,play,tick,input,frame,ready);
     let Some(active)=world.get_resource::<NativeVisualSession>().map(|state|state.active) else{return;};
-    // One actual post-dispatch Host event stream, independent of the observing
-    // player's local held/tool mount. Visibility is re-proved in PostUpdate.
+    // One actual post-dispatch remote event stream, independent of the
+    // observing player's local held/tool mount. Re-prove it in PostUpdate.
     if active {
         remote_breath::record(world,play,tick);
         if input.simulation_paused||!input.local.controls_enabled||input.local.shop_open {
@@ -604,6 +631,7 @@ fn submit_tool(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
     });
 }
 fn heat_submit(world:&mut World) {
+    heat_shimmer::clear_pending(world);
     // Current propagated frame, not last Update's potentially stale transforms.
     // The existing mounted read and canonical contact remain the only sources.
     world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {
@@ -626,8 +654,14 @@ fn heat_submit(world:&mut World) {
         let proof=state.heat_volume.prove(world,generation,frame,&prepared,mounted,direct_ground);
         let mut heat=world.resource_mut::<HeatLightFrame>();
         heat.begin(generation,frame,observer,quality,true);
-        if let Some(obs)=HeatObservation::from_tool(HeatOwner {actor:1,mount:state.mount_generation},&prepared,frame,
-            current.then_some(mounted.outlet_local).flatten(),if current{mounted.opacity}else{0.},proof.source_open,proof.contact_open) {let _=heat.submit(obs);}
+        let owner=HeatOwner {actor:1,mount:state.mount_generation};
+        let submitted=HeatObservation::from_tool(owner,&prepared,frame,
+            current.then_some(mounted.outlet_local).flatten(),if current{mounted.opacity}else{0.},proof.source_open,proof.contact_open)
+            .is_some_and(|obs|heat.submit(obs));
+        drop(heat);
+        if submitted&&quality==HeatQuality::High&&current {
+            heat_shimmer::record(world,generation,owner,frame,mounted,proof.source_region);
+        }
     });
 }
 /// Only a real still-current accepted remote candidate moves the existing
@@ -729,6 +763,11 @@ fn clear_living(world:&mut World,state:&mut NativeVisualSession){
     state.pollen.clear(world);
 }
 fn living_tick(world:&mut World) {
+    // The existing one native contact snapshot was published earlier in this
+    // PostUpdate. Read before either actual session resource is scoped out.
+    let ground=tracks::current_living(world);
+    let wheel_witness=world.get_resource::<ground_contacts::GroundContactFrame>()
+        .and_then(|f|f.0.as_ref()).is_some_and(|r|!r.contacts.is_empty());
     world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {
         if state.reset_living {clear_living(world,&mut state);state.reset_living=false;}
         let hidden=world.resource::<cozy_menu::FieldState>().is_hidden();
@@ -736,30 +775,48 @@ fn living_tick(world:&mut World) {
         let frame=world.resource::<Pilot>().frame;
         let quality=match world.resource::<NativeVisualRig>().options.quality {
             CozyQuality::Low=>LivingNatureQuality::Low,CozyQuality::Balanced=>LivingNatureQuality::Balanced,CozyQuality::High=>LivingNatureQuality::High};
-        let current=hidden&&state.active&&!world.resource::<native_interface::NativeMapFrame>().blocks_input()
-            && world.get_resource::<fleet::Fleet>().is_none_or(|f|!f.seated()&&!f.garage_open())
+        let fleet=world.get_resource::<fleet::Fleet>();
+        let seated=fleet.is_some_and(|f|f.seated());
+        let common=hidden&&state.active&&!world.resource::<native_interface::NativeMapFrame>().blocks_input()
+            && fleet.is_none_or(|f|!f.garage_open())
             && world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.object_scene_frame==Some(frame)
                 && p.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())==p.object_stamp&&p.object_stamp.is_some()
                 && p.bridge.guest_session()==p.object_guest_session&&p.snow_ready&&p.history_ready&&!p.fatal_visual
                 && p.bridge.fault().is_none()
-                && (p.bridge.role()!=SessionRole::Guest||p.bridge.guest_session().is_some()&&p.guest_camera_frame==Some(frame))
-                && (p.normal_tree_tag.is_none()||world.get_resource::<GlobalStreamRender>().is_some_and(|stream|
-                    normal_foot_is_current(p,world.resource::<Pilot>(),stream,world.get_resource::<GlobalDecorBridge>(),
-                        world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>()))));
-        if let Some(visor)=&state.visor {visor.sync(world,state.weather_frame.as_ref().map(|f|f.hud),current);}
-        let Some((wind,phase))=state.wind.filter(|_|current) else{clear_living(world,&mut state);return;};
+                && (p.bridge.role()!=SessionRole::Guest||p.bridge.guest_session().is_some()&&p.guest_camera_frame==Some(frame)));
+        let foot_current=common&&!seated&&world.get_resource::<NativeSessionPlay>().is_some_and(|p|
+            p.normal_tree_tag.is_none()||world.get_resource::<GlobalStreamRender>().is_some_and(|stream|
+                normal_foot_is_current(p,world.resource::<Pilot>(),stream,world.get_resource::<GlobalDecorBridge>(),
+                    world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>())));
+        // A physically occupied actual current normal LOD0 rig and at least
+        // one positively proven tyre ground contact, even if it's all snow.
+        // Airborne/hover/unknown/parked-foot states never inherit this gate.
+        let seat_current=common&&seated&&wheel_witness
+            &&matches!(ground.as_ref(),Some((ground_contacts::Mode::Vehicle{..},_,_)));
+        if let Some(visor)=&state.visor {visor.sync(world,state.weather_frame.as_ref().map(|f|f.hud),foot_current);}
+        let Some((wind,phase))=state.wind.filter(|_|foot_current||seat_current) else{clear_living(world,&mut state);return;};
         if !world.contains_resource::<NativeObjectVisuals>()||!world.contains_resource::<GlobalDecorBridge>() {clear_living(world,&mut state);return;}
         world.resource_scope(|world,play:Mut<NativeSessionPlay>| {
             let Some(marks)=play.bridge.confirmed_object_read() else{clear_living(world,&mut state);return;};
             let Some(frost)=play.bridge.surface() else{clear_living(world,&mut state);return;};
-            let Some(body)=play.controls.hud(&play.bridge).ok().and_then(|h|h.confirmed_local_pose) else{clear_living(world,&mut state);return;};
-            let observer=DVec3::from_array(body.camera_origin);
-            let foot=DVec3::from_array(body.foot_body);
-            let contacts=[foot];
+            let foot_contacts;
+            let (observer,contacts_body):(DVec3,&[DVec3])=if seat_current {
+                let Some((ground_contacts::Mode::Vehicle{..},observer,contacts))=ground.as_ref()else{
+                    clear_living(world,&mut state);return;
+                };
+                (*observer,contacts.as_slice())
+            }else{
+                // Preserve the existing foot and pollen path exactly;
+                // neither can be replaced by a guessed wheel/observer.
+                let Some(body)=play.controls.hud(&play.bridge).ok().and_then(|h|h.confirmed_local_pose)else{clear_living(world,&mut state);return;};
+                let foot=DVec3::from_array(body.foot_body);
+                foot_contacts=[foot];
+                (DVec3::from_array(body.camera_origin),if body.grounded&&foot.is_finite(){&foot_contacts}else{&[]})
+            };
             world.resource_scope(|world,decor:Mut<GlobalDecorBridge>| {
                 world.resource_scope(|world,visuals:Mut<NativeObjectVisuals>| {
                     let input=LivingNatureInput {frame,observer_body:observer,
-                        wind_body_mps:wind,visual_time_s:phase,contacts_body:if body.grounded&&foot.is_finite(){&contacts}else{&[]},
+                        wind_body_mps:wind,visual_time_s:phase,contacts_body,
                         quality,reduced_motion:reduced};
                     let living=state.living.sync(world,decor.decor(),frost,input,|id|match play.bridge.role(){
                             // guest_story_view is already authenticated against
@@ -767,7 +824,9 @@ fn living_tick(world:&mut World) {
                             // inferred habitability or duplicate story owner.
                             SessionRole::Guest=>play.bridge.guest_story_view().and_then(|story|story.village(id)),
                             _=>play.bridge.story().and_then(|story|story.village(id)),
-                        },|_|false,
+                        },|world,id,scene,tree|marks.presentation_stamp().is_some_and(|stamp|
+                            visuals.caps.original_foliage_clear(world,id,scene,frame,stamp)
+                                &&(!tree||visuals.icicles.original_foliage_clear(world,id,scene,frame,stamp))),
                         &visuals.buildings,marks);
                     // Same E255 lifetime/current scene and exactly the same
                     // weather input; a lost confirmed time hides the tiny
@@ -775,7 +834,9 @@ fn living_tick(world:&mut World) {
                     let state=&mut *state;
                     let weather=play.bridge.confirmed_world_time().and_then(|time|
                         state.weather_frame.as_ref().filter(|w|w.shared.tick==time.phase_tick));
-                    if let Some(weather)=weather.filter(|_|living.is_ok()) {
+                    // The prior exterior foot-only pollen/visor contract
+                    // remains unchanged; a seated observer does not claim it.
+                    if let Some(weather)=weather.filter(|_|living.is_ok()&&foot_current) {
                         let _=state.pollen.sync(world,play.bridge.profile().identity().seed,
                             decor.decor(),frost,&visuals.caps,marks,input,weather);
                     }else{state.pollen.clear(world);}

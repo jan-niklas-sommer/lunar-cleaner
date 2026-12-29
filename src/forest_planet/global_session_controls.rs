@@ -167,6 +167,7 @@ pub struct GlobalSessionControls {
     // This selected local station identity is independent of the old Host
     // V6 driver presence. Solo network_world is None even for a real owner.
     station_solo_world:Option<WorldIdentity>,
+    hd_sandbox_world:Option<WorldIdentity>,
     host_spawn: HostSpawn,
     guest_phase: SessionPhase,
     pose_age_s: f64,
@@ -228,6 +229,7 @@ impl GlobalSessionControls {
             host_tick: 0,
             host_fleet_seated:false,
             station_solo_world:bridge.station_solo_world(),
+            hd_sandbox_world:bridge.hd_sandbox_world(),
             host_spawn: HostSpawn {
                 direction: start.spawn.direction,
                 heading: start.spawn.heading,
@@ -262,6 +264,18 @@ impl GlobalSessionControls {
     }
     pub fn resume_compact_solo(start:&SessionStart<'_>,path:&Path,minimum_sequence:u64)->Result<(Self,GlobalSessionBridge),String>{
         Self::pair(start,GlobalSessionBridge::resume_compact_solo(start,path,minimum_sequence)?)
+    }
+    pub fn fresh_compact_host_scoped(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope)
+        ->Result<(Self,GlobalSessionBridge),String>{
+        Self::pair(start,GlobalSessionBridge::fresh_compact_host_scoped(start,address,scope)?)
+    }
+    pub fn join_compact_guest(start:&SessionStart<'_>,ticket:JoinTicket)->Result<(Self,GlobalSessionBridge),String>{
+        Self::pair(start,GlobalSessionBridge::join_compact_guest(start,ticket)?)
+    }
+    pub fn resume_compact_host_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,
+        expected_world:Option<WorldIdentity>,minimum_sequence:u64,scope:TransportScope)
+        ->Result<(Self,GlobalSessionBridge),String>{
+        Self::pair(start,GlobalSessionBridge::resume_compact_host_scoped(start,path,address,expected_world,minimum_sequence,scope)?)
     }
     pub fn fresh_host(
         start: &SessionStart<'_>,
@@ -313,7 +327,7 @@ impl GlobalSessionControls {
     }
     fn matches(&self, bridge: &GlobalSessionBridge) -> Result<(), String> {
         if self.role != bridge.role() || self.world != bridge.network_world()
-            ||self.station_solo_world!=bridge.station_solo_world() {
+            ||self.station_solo_world!=bridge.station_solo_world()||self.hd_sandbox_world!=bridge.hd_sandbox_world() {
             Err("session controls attached to another authority".into())
         } else {
             Ok(())
@@ -523,7 +537,7 @@ impl GlobalSessionControls {
             confirmed_balance: bridge.economy().map(ForestEconomy::balance).or_else(||self.guest_equipment_read(bridge).map(|r|r.snapshot.balance)),
             shop_available: !faulted&&!bridge.station_solo_pending()&&!bridge.station_solo_seated()&&(self.role!=SessionRole::Guest||guest_current&&self.guest_equipment_read(bridge).is_some()
                 &&bridge.guest_equipment_pending().is_none()),
-            checkpoint_available: !faulted && self.role != SessionRole::Guest && !bridge.station_solo_pending() && !bridge.station_solo_seated(),
+            checkpoint_available: !faulted && self.role != SessionRole::Guest && bridge.hd_sandbox_world().is_none() && !bridge.station_solo_pending() && !bridge.station_solo_seated(),
             authoritative_remote_pose: remote,
             confirmed_local_pose: local_pose,
             confirmed_remote_pose: remote_pose,

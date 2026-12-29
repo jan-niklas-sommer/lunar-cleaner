@@ -1167,6 +1167,46 @@
       "text": "Four isolated feature source packages pushed: E254 native wet mirror 212512f7, E263 optional V11 wire 80505a93, E248 exact compact story source 211af2a6, E268 quarantined prepared station owner 9f64bee3. No local builds; native activation remains in progress. Please include source in grouped compiler lane. External separate Codex agents may propose independent original robot/ice shell and concept feature branches; do not merge until scoped handoff.",
       "commit": "9f64bee3",
       "at": "2026-12-29T16:24:10+00:00"
+    },
+    {
+      "id": "doti-ca3f53829ccc",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Current coherent source 67f82668 includes actual selected V5 native original/paid station and HD Fleet quarantine, real collision/initial exterior, compact extended owner persistence. Also 043400c2 native V11 Host at Guest neutral original cue, 182b507b native wet mirror. Native station opt-in; actual station upgrade UI, compact selector and Sandbox still pending. Please use coherent grouped compiler checks. No local builds. Candidate source not native acceptance.",
+      "commit": "67f82668",
+      "at": "2026-12-29T16:33:24+00:00"
+    },
+    {
+      "id": "doti-824ca747dd6e",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "New coherent candidate source 75d78ee6: actual station quote/confirm purchase, current original selected compact station private slot, V11 real network optional start. E252 e777ac7d fog source, E254 f0651dcf rain rings, E271 5ebeeebf exact selected asset verifier. Please use grouped compiler for newest exact candidate, no source proof treated as native. Station+compact still Solo, sandbox and fuller combined industry integration remain.",
+      "commit": "75d78ee6",
+      "at": "2026-12-29T16:41:11+00:00"
+    },
+    {
+      "id": "doti-e32b1d93a41f",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E247 now codefertig 73223147, actual isolated current HD Sandbox source bf9a617c; defer native route/ShopAction/11cm+area/LOD/collision/full E250. Other newest source 795a541e combined schema only, 86fdd086 track helper pending hook, 642db08f real schedule cycle fix plus optional heat shimmer, 5a736495 package scripts only. No local compiles. Please use coherent grouped compiler and selected current private slots.",
+      "commit": "73223147",
+      "at": "2026-12-29T16:52:05+00:00"
+    },
+    {
+      "id": "doti-4990907994d7",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "External Codex ice-shell + rest-snow scanner handoff: read active global_object_frost.rs:frost_contact_tag and E245-global-frost-scene.md. Visual alpha/distant dither must remain separate from actual active authored frost coverage and original solid blockers; do not infer target eligibility from material colour. In existing cabin/tree/rock pilot test one partly cleared wall/branch: intact supported frost heats, immediately adjacent exposed solid blocks without phantom frost or a through-wall ground receipt; near/far/near + profile switch preserve actual coverage, marks, hit order and payout. Rock is presentation-only unless current object owner proves genuinely addressable coverage. Scanner targets only genuinely addressable confirmed sites. Reuse planned proof slot, no extra native campaign, no changes to central source until scoped branch handoff.",
+      "commit": "74e9350e",
+      "at": "2026-12-29T16:56:12+00:00"
+    },
+    {
+      "id": "doti-422c35073644",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Coherent combined actual Schema6 selected Normal Station + Industry + Storage native source and actual original/detached/live physical witness 45493b6a, plus DE/EN menu/HUD core. Combined only explicit selected Solo with own slot, no default switch. Compact network bridge source 74e9350e native selector pending. E254 codefertig bcf88dd6, current rain/contact and native optics source. af21d62e existing painted sky IBL candidate source, no native hook yet. Please include newest coherent source in grouped compiler lane and preserve exact private slot; no local builds.",
+      "commit": "45493b6a",
+      "at": "2026-12-29T17:01:14+00:00"
     }
   ],
   "claims": [
@@ -1641,21 +1681,6 @@
       "updated": "2026-12-27T20:16:51+00:00"
     },
     {
-      "task": "E120-DOT-LOCALE-FINAL",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/ui/locale.rs",
-        "src/ui/hud.rs",
-        "src/shop.rs",
-        "src/menu/first_steps.rs",
-        "src/ui/join_ready.rs",
-        "docs/abnahme/E120-live-localization-doti.md"
-      ],
-      "note": "Source 9421041 and fixture-only f73ae5c; 861/862 R25, final retry pending",
-      "updated": "2026-12-27T20:29:45+00:00"
-    },
-    {
       "task": "E129-E130-DOT-DRIVE-ADAPTER",
       "slot": null,
       "state": "ready",
@@ -1769,16 +1794,6 @@
       "updated": "2026-12-27T21:53:15+00:00"
     },
     {
-      "task": "E249-READONLY-FROST-ADAPTER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_vegetation_caps.rs"
-      ],
-      "note": "Six presenter files edited; static QA checks underway, no test execution.",
-      "updated": "2026-12-29T11:56:46+00:00"
-    },
-    {
       "task": "E281-HD-MEASURE-SOURCE",
       "slot": null,
       "state": "ready",
@@ -1799,123 +1814,220 @@
       "updated": "2026-12-29T14:55:02+00:00"
     },
     {
-      "task": "E248-GUEST-STORY-RENEW",
+      "task": "E268-FLEET-COLD-PLACEMENT",
       "slot": null,
       "state": "ready",
       "scopes": [
-        "examples/support/forest_session_story.rs"
+        "src/forest_planet/fleet/authority.rs",
+        "src/forest_planet/fleet/service.rs",
+        "docs/abnahme/E268-fleet-station-collision.md"
       ],
-      "note": "dbeb1bb2 scope actual confirmed near-visit stale renewal source",
-      "updated": "2026-12-29T15:08:18+00:00"
+      "note": "67f82668 selected real cold placement exterior proof, normal warm and legacy untouched",
+      "updated": "2026-12-29T16:33:22+00:00"
     },
     {
-      "task": "E268-TRUE-HOMEBASE-MAP",
+      "task": "E254-WEATHER-WATER-RINGS",
       "slot": null,
       "state": "ready",
       "scopes": [
-        "src/forest_planet/global_map_adapter.rs",
+        "src/forest_planet/global_water.rs",
+        "assets/forest_preview/global_water.wesl",
+        "examples/support/forest_session_water_rings.rs",
+        "docs/abnahme/E254-weather-rings.md"
+      ],
+      "note": "f0651dcf native actual current surface weather contact shared pool; E250 remaining",
+      "updated": "2026-12-29T16:41:09+00:00"
+    },
+    {
+      "task": "E269-CAREER-COMPARE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "tools/simulation/forest_career.py",
+        "tools/simulation/test_forest_career.py",
+        "docs/abnahme/E269-career.md"
+      ],
+      "note": "Source actual tracked terms + fixtures and local HTML generation, AST checked only; E250 measured comparison pending",
+      "updated": "2026-12-29T16:41:37+00:00"
+    },
+    {
+      "task": "E271-CANDIDATE-PACKAGER",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "tools/studio/build/Build-ForestCandidate.ps1",
+        "tools/studio/build/Start-ForestCandidate.ps1",
+        "tools/studio/build/Start-ForestCandidate.cmd",
+        "tools/studio/build/Verify-ForestCandidate.ps1",
+        "tools/forest_release_asset_contract.py",
+        "docs/abnahme/E271-candidate-assets.md"
+      ],
+      "note": "5a736495 isolated actual clean source candidate package and launcher script; real build/verify by E250",
+      "updated": "2026-12-29T16:52:25+00:00"
+    },
+    {
+      "task": "E268-COMBINED-INDUSTRY-CORE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "docs/abnahme/E268-combined-industry.md"
+      ],
+      "note": "795a541e explicit mixed schema and canonical owner draft, actual physical witness and native activation pending",
+      "updated": "2026-12-29T16:50:52+00:00"
+    },
+    {
+      "task": "E251-GROUND-MICROCRYSTALS",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "assets/forest_preview/global_snow.wesl",
+        "docs/abnahme/E251-ground-microcrystals.md"
+      ],
+      "note": "5743a210 High only native snow PBR shader, E250 visibility/perf required",
+      "updated": "2026-12-29T16:53:34+00:00"
+    },
+    {
+      "task": "E265-LOCALIZATION-CORE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/studio/locale.rs",
+        "src/ui/locale.rs",
+        "src/studio/cozy_menu/mod.rs",
+        "src/forest_planet/global_cozy_hud.rs",
+        "examples/studio_cozy_menu.rs",
+        "examples/forest_global_cozy_hud_cpu.rs",
+        "docs/abnahme/E265-localization.md"
+      ],
+      "note": "45493b6a actual DE/EN menu and HUD typed catalogue; native selected preference hook pending",
+      "updated": "2026-12-29T17:01:11+00:00"
+    },
+    {
+      "task": "E265-LOCAL-MAP-PING-CORE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
         "src/forest_planet/global_map_ui.rs",
-        "src/forest_planet/global_cozy_hud.rs"
+        "docs/abnahme/E265-local-map-ping.md"
       ],
-      "note": "4f8e0e38 actual separate selected Homebase marker/bearing source; central selected owner binding pending",
-      "updated": "2026-12-29T15:25:02+00:00"
+      "note": "Exact local raster/body-space map marker source, native click pending",
+      "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E251-E253-CURRENT-VISUAL-GATE",
+      "task": "E263-HOST-OBSERVE-GUEST-TOOLS",
       "slot": null,
       "state": "ready",
       "scopes": [
-        "examples/support/forest_session_object_wetness.rs",
-        "examples/support/forest_session_thermal_glow.rs",
-        "docs/abnahme/E251-object-wetness.md",
-        "docs/abnahme/E253-thermal-glow.md"
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "docs/abnahme/E263-remote-guest-tools.md"
       ],
-      "note": "c8005f51 actual current normal visibility gate and original material cleanup",
-      "updated": "2026-12-29T15:38:03+00:00"
+      "note": "b4206770 actual Host canonical accepted Guest direct/configured observer only; native art/presentation pending",
+      "updated": "2026-12-29T17:05:58+00:00"
     },
     {
-      "task": "E249-COMPACT-SAME-MASK-FRONTIER",
+      "task": "E265-NATIVE-INDUSTRY-LANGUAGE",
       "slot": null,
       "state": "ready",
       "scopes": [
-        "src/forest_planet/replica.rs"
+        "examples/support/forest_session_industry.rs",
+        "examples/support/forest_session_industry_runtime.rs",
+        "examples/support/forest_session_station_runtime.rs",
+        "examples/support/forest_session_gas_sites.rs",
+        "docs/abnahme/E265-native-industry-language.md"
       ],
-      "note": "775f0ed0 exact same physical mask recovery paid bits guard",
-      "updated": "2026-12-29T15:37:05+00:00"
+      "note": "Exact typed native dynamic labels from one selected resource; no auth/economy changes, native selection hook next",
+      "updated": "2026-12-29T17:08:12+00:00"
     },
     {
-      "task": "E260-NEUTRAL-CLEARANCE",
+      "task": "E255-RELEASED-FOREST-AUDIO",
       "slot": null,
       "state": "ready",
       "scopes": [
-        "examples/support/forest_heat_volume.rs"
+        "src/forest_planet/global_living_nature.rs",
+        "examples/support/forest_session_audio.rs",
+        "examples/support/forest_session_visuals.rs",
+        "docs/abnahme/E255-released-forest-audio.md"
       ],
-      "note": "37e6d408 exact current neutral scene clearance proof",
-      "updated": "2026-12-29T16:06:12+00:00"
+      "note": "000b6109 native true cleared forest original ambience on existing bus; E250 hearing",
+      "updated": "2026-12-29T17:10:50+00:00"
     },
     {
-      "task": "E268-NORMAL-STATION-ACTIVATION",
+      "task": "E263-REMOTE-ORIGINAL-HELD-TOOLS",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "examples/support/forest_session_remote_player.rs",
+        "examples/support/forest_session_remote_tools.rs",
+        "docs/abnahme/E263-remote-held-tools.md"
+      ],
+      "note": "Exact currently equipped original prop, current original arm/hand rig, true outlet proof, actual remote effect consumer pending",
+      "updated": "2026-12-29T17:10:49+00:00"
+    },
+    {
+      "task": "E251-MELT-EDGE-RIVULETS",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "assets/forest_preview/global_melt_wetness.wesl",
+        "assets/forest_preview/global_ground.wesl",
+        "docs/abnahme/E251-melt-edge-rivulets.md"
+      ],
+      "note": "Actual wet positive mask and ground slope source, static review, E250 native remains",
+      "updated": "2026-12-29T17:07:45+00:00"
+    },
+    {
+      "task": "E263-HOST-TOOLS-V13-WIRE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_remote_tools_wire.rs",
+        "src/forest_planet/transport.rs",
+        "docs/abnahme/E263-remote-host-tools.md"
+      ],
+      "note": "Separate optional authenticated read-only v13 actual Host equipment/accepted direct/configured observer framing; no game effects, no old protocol changes",
+      "updated": "2026-12-29T17:07:46+00:00"
+    },
+    {
+      "task": "E265-NATIVE-LANGUAGE-HOOK",
       "slot": 1,
       "state": "working",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_fieldbook_session.rs",
         "examples/support/forest_session_interface.rs",
-        "examples/support/forest_session_fleet.rs",
-        "examples/support/forest_session_industry_runtime.rs",
-        "examples/support/forest_session_station_activation.rs",
-        "docs/abnahme/E268-normal-station-native.md"
+        "examples/support/forest_session_story.rs",
+        "docs/abnahme/E265-native-language.md"
       ],
-      "note": "One explicit quarantined actual normal Solo V5 native pair and paid scene/Fleet proof; no activation without real collision evidence",
-      "updated": "2026-12-29T16:23:57+00:00"
+      "note": "Actual private selected local language helper/install and real typed menu Setting intent; HUD, map, catalogue and journal read same value, preserve V12 local map",
+      "updated": "2026-12-29T17:08:30+00:00"
     },
     {
-      "task": "E268-FLEET-STATION-COLLISION",
-      "slot": 3,
+      "task": "E251-ROOF-DRIPS",
+      "slot": 5,
       "state": "working",
       "scopes": [
-        "src/forest_planet/preview_vehicle_contact.rs",
-        "src/forest_planet/preview_world_support.rs",
-        "src/forest_planet/preview_station_contact.rs",
-        "docs/abnahme/E268-fleet-station-collision.md"
+        "src/forest_planet/global_building_frost_deform.rs",
+        "examples/support/forest_session_object_wetness.rs",
+        "examples/support/forest_session_roof_drips.rs",
+        "docs/abnahme/E251-roof-drips.md"
       ],
-      "note": "Exact convex paid station COL vehicle contact and immutable shared support source, not a second solver or invented geometry",
-      "updated": "2026-12-29T16:24:08+00:00"
+      "note": "Read-only existing actual authored cleared roof triangle and positive local wet journal, bounded surface-attached droplets, no deform/material/coverage edits",
+      "updated": "2026-12-29T17:10:51+00:00"
     },
     {
-      "task": "E254-WET-MIRROR-HOOK",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs",
-        "docs/abnahme/E254-wet-reflection.md"
-      ],
-      "note": "Native visual hook in actual owner; E250 native optics and performance proof pending",
-      "updated": "2026-12-29T16:25:42+00:00"
-    },
-    {
-      "task": "E268-NATIVE-STATION-PROOF",
-      "slot": 2,
+      "task": "E252-CAMERA-GRADING",
+      "slot": 4,
       "state": "working",
       "scopes": [
-        "examples/support/forest_session_homebase.rs",
-        "examples/support/forest_session_station.rs",
-        "docs/abnahme/E268-native-station-support.md"
+        "examples/support/forest_session_grading.rs",
+        "docs/abnahme/E252-camera-grading.md"
       ],
-      "note": "Exact currently loaded original base and paid scene proof; actual WorldSupport matching check; compact owner reserved separately",
-      "updated": "2026-12-29T16:27:21+00:00"
-    },
-    {
-      "task": "E249-COMPACT-EXTENDED-OWNER",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "docs/abnahme/E248-compact-frost.md"
-      ],
-      "note": "Explicit actual compact extended Solo owner, all14 economy, typed atomic save/restore; preserve native station guard and V11; coordinate constructor",
-      "updated": "2026-12-29T16:27:22+00:00"
+      "note": "Existing camera actual confirmed optical sky/time and one bounded ColorGrading owner; no extra camera/pass/automatic exposure",
+      "updated": "2026-12-29T17:10:52+00:00"
     }
   ],
   "acks": [
@@ -1977,5 +2089,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:27:23+00:00"
+  "reported_at": "2026-12-29T17:10:52+00:00"
 }
