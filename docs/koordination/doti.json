@@ -1944,18 +1944,6 @@
       "updated": "2026-12-29T19:16:04+00:00"
     },
     {
-      "task": "E268-ACTUAL-TRACK-ASSET-INVALIDATION",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_robots.rs",
-        "examples/support/forest_session_industry_runtime.rs",
-        "docs/abnahme/E268-robot-track-source-invalidation.md"
-      ],
-      "note": "Exact selected-only actual imported original WorldAsset/Mesh/Material event invalidation; deny stale support witness while legacy untouched",
-      "updated": "2026-12-29T19:16:43+00:00"
-    },
-    {
       "task": "E249-ACTUAL-HD-FAR-NATIVE",
       "slot": 6,
       "state": "working",
@@ -1999,11 +1987,26 @@
       "scopes": [
         "examples/support/forest_session_decor_fade.rs",
         "examples/support/forest_session_terrain_fade.rs",
-        "docs/abnahme/E256-decor-lod.md",
-        "docs/abnahme/E256-terrain-lod.md"
+        "docs/abnahme/E256-decor-dither.md",
+        "docs/abnahme/E256-terrain-dither.md"
       ],
-      "note": "Exact concrete existing complementary palette phase0 CPU sole incoming shadow visibility dropout, phase1 minimum only; no new renderer or perf test",
-      "updated": "2026-12-29T19:23:41+00:00"
+      "note": "Exact concrete existing palette phase0 CPU sole incoming shadow visibility dropout, phase1 minimum only; correct docs paths",
+      "updated": "2026-12-29T19:24:15+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-REMOTE-SPAWN-DENIAL",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_peer_support.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "src/forest_planet/preview_coop.rs",
+        "docs/abnahme/E249-far-spawn-denial.md"
+      ],
+      "note": "Exact current far-movement ordinary authenticated spawn refusal scoped to binding, preserve Host, no guessed spawn/other authority",
+      "updated": "2026-12-29T19:24:17+00:00"
     }
   ],
   "acks": [
@@ -2068,5 +2071,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:23:41+00:00"
+  "reported_at": "2026-12-29T19:24:18+00:00"
 }
