@@ -30,6 +30,8 @@ mod heat_shimmer;
 mod cabin_fill;
 #[path="forest_session_volumetric.rs"]
 mod volumetric;
+#[path="forest_session_outdoor_ibl.rs"]
+mod outdoor_ibl;
 #[path="forest_session_pollen.rs"]
 mod flower_pollen;
 #[path="forest_session_ground_contacts.rs"]
@@ -267,6 +269,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     }
     volumetric::install_if_requested(app).expect("valid explicit native volumetric candidate setting");
     heat_shimmer::install_if_requested(app).expect("valid explicit native heat shimmer candidate setting");
+    outdoor_ibl::install_if_requested(app).expect("valid explicit native outdoor IBL candidate setting");
 }
 fn setup_visor(world:&mut World) {
     let mut query=world.query_filtered::<Entity,With<GlobalCamera>>();
