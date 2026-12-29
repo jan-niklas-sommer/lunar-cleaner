@@ -119,3 +119,67 @@ keinen Heat-Intent, Source bleibt 0; danach 31 echte Host-Receipts,
 Peer-Sitzung 2, identischer Frost/Story/Wallet/Source; Gast hat keine lokale
 Objekt-Autoritaet. Kein GPU-Lauf. Die real empfangenen bestaetigten Host-/Gast-
 Posen/Expiry-Rejoin sind im separaten Coop-Pose-Wire-Test zu belegen.
+## Gemeinsame Szenen-Objektmarken und authentifizierte Gast-Lesefrontier
+
+`tick_solo_scene` verwendet denselben `GlobalGameplayRuntime::tick_dispatched`
+mit der einzigen Solo-Autoritaet fuer FrostSurface, ForestEconomy, Story und
+GlobalObjectMarks. Der jeweils aktuelle Bewegungskamera-/Standkontakt geht
+in den bestehenden SceneContactQuery/Objekt-Dispatcher, nicht in eine zweite
+Heat-Uhr. Ausschliesslich Ground-Receipts gehen in die Story-Frontier;
+Objekt-Treffer liefern lokalisierte visuelle Marks ohne Flaechen-/Wallet-Bonus.
+`tick` bleibt als bisheriger Ground-only Einstieg erhalten. Host-Szenen-Heat
+benoetigt den separaten akzeptierten Host-Pulse-Anschluss; es wird hier kein
+Host-Objekttreffer simuliert.
+
+Die Host-Session liefert auf v4-Opt-in vom authentifizierten Binding genau den
+bestehenden kanonischen Mark-Snapshot und monotone Delta-Nachfolger. Der Cache
+enthaelt nur die zuletzt erfolgreich eingereihte Frontier, keine neue
+Autoritaet. Guest-Opt-in verwendet die bereits vorhandenen Arc-Terrain/Layout
+und denselben `GuestObjectReplica`, bindet beim Ready und rebindet beim Rejoin;
+`confirmed_object_read`/`confirmed_object_snapshot` sind nur bei aktuell
+akzeptierter Frontier sichtbar. Legacy `object_marks` bleibt Guest-None.
+Ungueltige Daten werden nicht als lokale Marks installiert.
+
+Direkter bestehender E-Cache Rust-Link Exit 0; bisherige Session-Tests **2/2**
+(39,02 s): Solo und tatsaechlicher TCP-Host/Gast inkl. Opt-in leerer Snapshot,
+bezahlter Bodenfolge (31 Receipts), Host-Save mit stabiler kanonischer
+Checkpunkt-Fixture-Mark, kalter Host-Neustart, Guest-Rejoin, Read-Gating und
+exakte wiederhergestellte Marks ohne Gast-Autoritaet. Live Host-Szenenhit und
+produktiv-native Session-Migration bleiben offen. Der neue reale GLB-Solo-Test
+installiert tatsaechliche Blockhuette/Frost-Geometrie (66094/8350 Vertices),
+prueft unbezahlte wiederholte Dach-Marks und exakten Save/Restore; der
+nachfolgende reale Stand-Atem-Bodenpfad deckte eine offene Regression auf:
+Story `validate_pulse` verwirft den erlaubten effektiven Stand-Reach weil
+Receipt bisher nur den nominalen Tool-Reach enthaelt. **Nicht als gruen
+gewertet**; gemeinsamer expliziter Ground-Reach-Zeuge muss vor Gesamt-Abnahme
+integriert und der Test erneut ausgefuehrt werden. Kein GPU-Lauf.
+
+### Nachpruefung mit gemeinsamem Stand-Reach und akzeptierter Host-Szene
+
+Die oben offene Stand-Reach-Regression ist mit dem separat geprueften
+Receipt-Zeugen (9f482fe3 / Main d60bb1d9) behoben. Der Host-Szenenanschluss
+`tick_host_scene` benutzt den exakt einmal akzeptierenden Transport-Router
+(fa7ba0f9 / Main f66c1909), echte Kamera plus Stand-Support und kontextgebundene
+Remote-Zeugen. Nur bereits akzeptierte Objektpulse erhalten eine aktuelle
+strikte Nominal-Reach-/GroundWitness-/Rest-Site-Nachpruefung; die bereits
+vorhandenen Host-Marks werden direkt beschrieben, kein zweiter Takt/Wallet.
+Die Host-Story-Transport-Frontier zaehlt akzeptierte leere Kommandos, nicht
+als Flaechen-/Wallet-Fortschritt; Gast-Objekte bleiben read-only.
+
+**Realer kombinierter Session-CPU/TCP-Nachweis 1/1 gruen, 31,78 s** mit
+tatsaechlicher Foersterhuette und Frostmesh: Solo 28 Pulse, 20 Mark-Revisionen,
+Objekt bezahlt 0, gesaettigte Wiederholung unveraendert, atomarer Checkpoint
+exakt, anschliessend Bewegung und erlaubter stehender Atem auf Boden:
+0,029926723 m2, Story-Frontier 3, erneuter atomarer Restore exakt. Host im
+selben echten GLB-Szenenfixture: 14 angenommene Objektpulse, Mark-Revision 14,
+Source 14, Boden-/Wallet-Verbrauch 0, tatsaechlicher authentifizierter
+nichtleerer Objekt-Delta an Guest, kalter Host-Restore und Guest-Rejoin mit
+exaktem Snapshot, alter Read vor Rejoin verborgen, keine Gast-Schreibautoritaet.
+Die bisherigen Legacy-Session-Tests waren zuvor 2/2 gruen (siehe oben).
+Checkpoint-Envelope delegiert nun an den gemeinsamen seeded Restore-Validator
+(5c4fd131); direkter Checkpoint-Metadata-Test Exit 0, `Some(empty)` bleibt
+nichtkanonisch. Ein spaeter hinzugefuegter rein defensiver Fail-closed-Guard
+bei einem nach akzeptierter Host-Sequenz gemeldeten Szenenfehler (0d7bc6b3)
+war nach Codegen dieses kombinierten Tests geschrieben: separat typechecken.
+Keine native Zweirechner-/GPU-/Renderer-Abnahme behauptet; native Session-
+Migration und Gast-Display-Intent-Gating bleiben eigene Anschluss-Gates.

@@ -2,26 +2,38 @@
 //! entry point. Mutually exclusive Solo / Host / Guest authorities, one player
 //! controller, one shared checkpoint. No component registration, second game
 //! mode, renderer, fake transport pose, fleet migration, or bonus payments.
+// Share the actual dispatcher source even in historical standalone examples
+// which do not import a top-level global_object_heat module. No state owned
+// by this module; the only authority lives in SessionAuthority below.
+#[path = "global_object_heat.rs"]
+mod object_heat_dispatch;
 use crate::{
     global_checkpoint::{
         self, AuthorityExpectation, CheckpointContext, CheckpointExpectation, GlobalCheckpoint,
         LoadedAuthority,
     },
     global_coop_adapter::{
-        GlobalCoopGuest, GlobalCoopHost, GlobalCoopWorld, GuestFrameResult, HostFrameInput,
-        HostFrameResult, HostView, TrustedGuestView,
+        GlobalCoopGuest, GlobalCoopHost, GlobalCoopWorld, GlobalRoutedHeat, GuestFrameResult,
+        HostFrameInput, HostFrameResult, HostRouteQuery, HostView, RoutedGuestView,
+        RoutedHeatContact, RoutedHostFrameInput, RoutedHostView, TrustedGuestView,
+        object_delta_to_wire, object_mark_from_wire, object_snapshot_from_wire,
     },
     global_gameplay_runtime::{
-        GlobalGameplayRuntime, RuntimeInput, RuntimeTick, ShopAction, ShopOutcome,
+        GlobalGameplayRuntime, RuntimeInput, RuntimeResolvedTarget, RuntimeRoutedPulse,
+        RuntimeTick, ShopAction, ShopOutcome,
     },
     global_movement::{CameraPose, MovementInput, MovementSettings, MovementStep},
-    global_object_frost::{GlobalObjectMarks, GroundWitness, ObjectMarkResult},
+    global_object_frost::{
+        ConfirmedObjectFrostRead, GlobalObjectMarks, GroundWitness, ObjectContactOutcome,
+        ObjectFrostContact, ObjectMarkEntry, ObjectMarkResult, ObjectMarkSnapshot,
+        resolve_object_contact,
+    },
     global_save_adapter::{GlobalSaveProfile, restart_global_runtime},
     global_story_adapter::GlobalStoryAdapter,
     layout::ForestLayout,
     preview_aim::AimRay,
-    preview_coop::JoinTicket,
-    preview_economy::ForestEconomy,
+    preview_coop::{AcceptedObjectPulse, GuestEvent, HostEvent, JoinTicket},
+    preview_economy::{ForestEconomy, ForestTool},
     preview_scene_contact::SceneContactQuery,
     preview_story::{StoryHud, StoryReceiptOutcome, StorySettings},
     preview_streaming_mesh::LocalFrame,
@@ -29,14 +41,25 @@ use crate::{
     replica::WorldIdentity,
     terrain::ForestTerrain,
     thaw::{FINE_FACE_RESOLUTION, FrostSurface},
+    transport::{ObjectHostPacket, SessionBinding},
 };
 use bevy::{
     math::DVec3,
     prelude::{Resource, World},
 };
+pub use object_heat_dispatch::HeatTarget as SessionHeatTarget;
+// Same existing validated guest replica source, available to standalone
+// session examples without requiring a second top-level module declaration.
+#[path = "global_object_replica.rs"]
+mod session_object_replica;
+use object_heat_dispatch::{
+    BodyHeatAim, PulseOutcome, dispatch_consumed_pulse, resolve_heat_target,
+};
+use session_object_replica::{GuestObjectReplica, ObjectMarkEdit, ObjectReplicaDelta};
 use std::{
     net::SocketAddrV4,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -159,6 +182,272 @@ pub struct SessionTick {
     pub authority_fault: Option<String>,
 }
 
+/// Same authoritative solo session tick plus exact visible object-pulse
+/// outcomes. Presentation may inspect changed marks; those are never paid
+/// ground receipts and never enter the story's area/source frontier.
+#[derive(Debug)]
+pub struct SessionSceneTick {
+    pub session: SessionTick,
+    pub target: Option<SessionHeatTarget>,
+    pub object_outcomes: Vec<ObjectMarkResult>,
+    pub consumed_pulses: usize,
+    pub no_change_pulses: usize,
+}
+
+/// Cache only the exact last successfully enqueued object snapshot and
+/// authenticated binding. Never mutate marks or store a second paid authority.
+// Host transport has already accepted the sole canonical pulse. The
+// session owns the one writable mark set; scene resolution is from actual
+// trusted cameras and canonical frost, never a guest direction or object ID.
+struct SessionHostRouter<'a, 'w, 's> {
+    world: &'a World,
+    scene: &'a SceneContactQuery<'w, 's>,
+    frame: LocalFrame,
+    terrain: &'a ForestTerrain,
+    thickness: f64,
+    marks: &'a mut GlobalObjectMarks,
+}
+impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
+    fn resolve(
+        &mut self,
+        q: HostRouteQuery,
+        frost: &FrostSurface,
+        tool: &ForestTool,
+    ) -> Result<Option<RoutedHeatContact>, String> {
+        let aim = BodyHeatAim {
+            frame: self.frame,
+            origin: q.view.view.camera.origin_body,
+            forward: q.view.view.camera.forward,
+            eye_height_m: q.view.eye_height_m,
+        };
+        let target = resolve_heat_target(
+            self.world,
+            self.scene,
+            self.terrain,
+            frost,
+            tool,
+            aim,
+            self.thickness,
+        )
+        .map_err(|e| format!("{e:?}"))?;
+        Ok(match target {
+            SessionHeatTarget::Ground(g) => Some(RoutedHeatContact::Ground(g)),
+            SessionHeatTarget::Object(h) => Some(RoutedHeatContact::Object(h)),
+            _ => None,
+        })
+    }
+    fn commit_object(
+        &mut self,
+        q: HostRouteQuery,
+        accepted: AcceptedObjectPulse,
+        contact: ObjectFrostContact,
+        frost: &FrostSurface,
+    ) -> Result<bool, String> {
+        if q.binding != accepted.binding() || q.tool_index != accepted.aim().tool_index {
+            return Err("foreign accepted object witness".into());
+        }
+        let pulse = accepted.pulse();
+        let camera = q.view.view.camera;
+        // Strict nominal object reach; floor extension never applies here.
+        let base = f64::from(pulse.reach_m);
+        let ray = AimRay::new(
+            self.frame.body_to_local(camera.origin_body).as_vec3(),
+            self.frame.vector_to_local(camera.forward).as_vec3(),
+            pulse.reach_m,
+        )
+        .ok_or("invalid accepted object ray")?;
+        let ground = crate::global_heat::first_ground_contact(
+            self.terrain,
+            frost,
+            self.thickness,
+            camera.origin_body,
+            camera.forward,
+            base,
+            None,
+        )
+        .map_or(GroundWitness::Miss, |g| GroundWitness::Hit {
+            distance_m: g.distance_m,
+            body_point: g.point,
+        });
+        let current = resolve_object_contact(self.world, self.scene, self.frame, ray, ground)
+            .map_err(|e| format!("{e:?}"))?;
+        if !matches!(current,ObjectContactOutcome::Object(h) if h.site==contact.site && h.live_body_point.distance(contact.live_body_point)<=1e-6)
+        {
+            return Err("accepted object no longer matches live first contact".into());
+        }
+        let result = self
+            .marks
+            .confirm_reachable(
+                self.world,
+                self.scene,
+                self.frame,
+                ray,
+                ground,
+                pulse.radius_m,
+                pulse.budget_m2,
+            )
+            .map_err(|e| format!("{e:?}"))?;
+        if !matches!(result.outcome,ObjectContactOutcome::Object(h) if h.site==contact.site) {
+            return Err("confirmed object changed unexpectedly".into());
+        }
+        Ok(result.changed)
+    }
+}
+
+#[derive(Default)]
+struct HostObjectPublication {
+    binding: Option<SessionBinding>,
+    sent: Option<ObjectMarkSnapshot>,
+}
+impl HostObjectPublication {
+    fn publish(
+        &mut self,
+        host: &mut GlobalCoopHost,
+        marks: &GlobalObjectMarks,
+        frame: &HostFrameResult,
+    ) -> Result<(), String> {
+        for event in &frame.network_events {
+            match event {
+                HostEvent::Connected(binding) => {
+                    self.binding = Some(*binding);
+                    self.sent = None;
+                }
+                HostEvent::Disconnected(_) => {
+                    self.binding = None;
+                    self.sent = None;
+                }
+                _ => {}
+            }
+        }
+        if !host.object_replication_requested() {
+            self.sent = None;
+            return Ok(());
+        }
+        let binding = self
+            .binding
+            .ok_or("object publication has no authenticated host binding")?;
+        let frontier = host.object_sent_frontier();
+        match (&self.sent, frontier) {
+            (None, None) => {
+                let snapshot = marks.snapshot();
+                if host.publish_object_snapshot(binding, &snapshot)? {
+                    self.sent = Some(snapshot);
+                }
+                return Ok(());
+            }
+            (Some(old), Some((_, revision))) if old.revision == revision => {}
+            _ => return Err(
+                "host object publication frontier diverged from last enqueued canonical snapshot"
+                    .into(),
+            ),
+        }
+        let previous = self.sent.as_ref().unwrap();
+        if previous.revision == marks.revision() {
+            return Ok(());
+        }
+        let snapshot = marks.snapshot();
+        let delta = ObjectReplicaDelta::between(previous, &snapshot)
+            .map_err(|e| {
+                format!("object successor requires fresh session, not a truncated delta: {e:?}")
+            })?
+            .ok_or("changed object revision without canonical edits")?;
+        let wire = object_delta_to_wire(
+            delta.base_revision,
+            delta.revision,
+            delta.edits.into_iter().map(|edit| {
+                (
+                    edit.index,
+                    ObjectMarkEntry {
+                        id: edit.id,
+                        point_m: edit.point_m,
+                        radius_m: edit.radius_m,
+                    },
+                )
+            }),
+        )?;
+        if host.publish_object_delta(binding, wire)? {
+            self.sent = Some(snapshot);
+        }
+        Ok(())
+    }
+}
+struct GuestObjectState {
+    terrain: Arc<ForestTerrain>,
+    layout: Arc<ForestLayout>,
+    replica: Option<GuestObjectReplica>,
+}
+impl GuestObjectState {
+    fn bind(&mut self, binding: SessionBinding) -> Result<(), String> {
+        if let Some(replica) = &mut self.replica {
+            if replica.binding() != binding {
+                replica
+                    .begin_session(binding)
+                    .map_err(|e| format!("object replica session: {e:?}"))?;
+            }
+        } else {
+            self.replica = Some(
+                GuestObjectReplica::new(binding, self.terrain.clone(), self.layout.clone())
+                    .map_err(|e| format!("object replica binding: {e:?}"))?,
+            );
+        }
+        Ok(())
+    }
+    fn accept(&mut self, binding: SessionBinding, packet: &ObjectHostPacket) -> Result<(), String> {
+        let replica = self
+            .replica
+            .as_mut()
+            .ok_or("object packet before authenticated guest binding")?;
+        match packet {
+            ObjectHostPacket::Snapshot { sequence, snapshot } => replica.install_snapshot(
+                binding,
+                *sequence,
+                object_snapshot_from_wire(snapshot.clone()),
+            ),
+            ObjectHostPacket::Delta { sequence, delta } => {
+                let edits = delta
+                    .edits
+                    .iter()
+                    .map(|edit| {
+                        let row = object_mark_from_wire(edit.mark);
+                        ObjectMarkEdit {
+                            id: row.id,
+                            index: edit.index,
+                            point_m: row.point_m,
+                            radius_m: row.radius_m,
+                        }
+                    })
+                    .collect();
+                replica.apply_delta(
+                    binding,
+                    *sequence,
+                    ObjectReplicaDelta {
+                        base_revision: delta.base_revision,
+                        revision: delta.revision,
+                        edits,
+                    },
+                )
+            }
+        }
+        .map_err(|e| format!("canonical object replica rejected authenticated packet: {e:?}"))
+    }
+    fn current(
+        &self,
+        guest: &GlobalCoopGuest,
+        binding: Option<SessionBinding>,
+    ) -> Option<&GuestObjectReplica> {
+        guest.surface()?;
+        let replica = self.replica.as_ref()?;
+        let confirmed = replica.read()?;
+        if binding != Some(replica.binding())
+            || guest.object_received_frontier()
+                != Some((replica.accepted_sequence()?, confirmed.revision()))
+        {
+            return None;
+        }
+        Some(replica)
+    }
+}
+
 /// Bevy entry installs this ONE Resource and calls tick once in the existing
 /// simulation order. Do not separately schedule solo runtime heat, host poll,
 /// wallet mutation or story tick. F5 calls save_checkpoint *after* tick.
@@ -171,6 +460,10 @@ pub struct GlobalSessionBridge {
     runtime: GlobalGameplayRuntime,
     authority: SessionAuthority,
     fault: Option<String>,
+    host_objects: HostObjectPublication,
+    guest_binding: Option<SessionBinding>,
+    guest_objects: Option<GuestObjectState>,
+    object_wire_error: Option<String>,
 }
 impl GlobalSessionBridge {
     fn new(
@@ -186,6 +479,10 @@ impl GlobalSessionBridge {
             runtime,
             authority,
             fault: None,
+            host_objects: HostObjectPublication::default(),
+            guest_binding: None,
+            guest_objects: None,
+            object_wire_error: None,
         }
     }
     pub fn fresh_solo(start: &SessionStart<'_>) -> Result<Self, String> {
@@ -361,8 +658,7 @@ impl GlobalSessionBridge {
             None
         }
     }
-    /// Only authority-owned marks are readable. Guests receive no fabricated
-    /// visual marks (the existing replica protocol carries ground only).
+    /// Legacy authority-only read. A guest never owns or mutates these marks.
     pub fn object_marks(&self) -> Option<&GlobalObjectMarks> {
         match &self.authority {
             SessionAuthority::Solo { marks, .. } | SessionAuthority::Host { marks, .. } => {
@@ -371,6 +667,89 @@ impl GlobalSessionBridge {
             SessionAuthority::Guest { .. } => None,
         }
     }
+    /// Immutable current confirmed object presentation for every role. Guest
+    /// is hidden until authenticated v4 snapshot/delta passed canonical ID,
+    /// revision and sequence validation; no stale/default frozen substitute.
+    pub fn confirmed_object_read(&self) -> Option<&dyn ConfirmedObjectFrostRead> {
+        match &self.authority {
+            SessionAuthority::Solo { marks, .. } | SessionAuthority::Host { marks, .. } => {
+                Some(marks)
+            }
+            SessionAuthority::Guest { guest } => self
+                .guest_objects
+                .as_ref()?
+                .current(guest, self.guest_binding)?
+                .read(),
+        }
+    }
+    pub fn confirmed_object_snapshot(&self) -> Option<ObjectMarkSnapshot> {
+        match &self.authority {
+            SessionAuthority::Solo { marks, .. } | SessionAuthority::Host { marks, .. } => {
+                Some(marks.snapshot())
+            }
+            SessionAuthority::Guest { guest } => self
+                .guest_objects
+                .as_ref()?
+                .current(guest, self.guest_binding)?
+                .snapshot(),
+        }
+    }
+    pub fn guest_object_generation(&self) -> Option<u64> {
+        let SessionAuthority::Guest { guest } = &self.authority else {
+            return None;
+        };
+        Some(
+            self.guest_objects
+                .as_ref()?
+                .current(guest, self.guest_binding)?
+                .generation(),
+        )
+    }
+    pub fn host_object_sent_frontier(&self) -> Option<(u64, u64)> {
+        let SessionAuthority::Host { host, .. } = &self.authority else {
+            return None;
+        };
+        host.object_sent_frontier()
+    }
+    pub fn object_wire_error(&self) -> Option<&str> {
+        self.object_wire_error.as_deref()
+    }
+    /// Explicit native opt-in using the SAME existing immutable terrain/layout
+    /// Arcs (not copied/regenerated). Exact save-profile match required. Can
+    /// be called before Welcome; Ready/rejoin automatically re-enables v4.
+    pub fn enable_guest_object_replication(
+        &mut self,
+        terrain: Arc<ForestTerrain>,
+        layout: Arc<ForestLayout>,
+    ) -> Result<(), String> {
+        let SessionAuthority::Guest { guest } = &mut self.authority else {
+            return Err("only guest may opt into object replication".into());
+        };
+        if crate::global_save_adapter::global_save_profile(
+            &terrain,
+            &layout,
+            self.profile.identity().nominal_frost_thickness_m,
+        )? != self.profile
+        {
+            return Err("foreign object replica world profile".into());
+        }
+        if self.guest_objects.is_none() {
+            self.guest_objects = Some(GuestObjectState {
+                terrain,
+                layout,
+                replica: None,
+            });
+        }
+        if let Some(binding) = self.guest_binding {
+            let state = self.guest_objects.as_mut().unwrap();
+            state.bind(binding)?;
+            if guest.surface().is_some() && !guest.object_replication_enabled() {
+                guest.enable_object_replication()?;
+            }
+        }
+        Ok(())
+    }
+
     /// Confirm the actual currently visible object contact with the already
     /// consumed positive visual budget from the existing authority heat cadence.
     /// No new timer, receipt, payment, remote packet, or fabricated mark.
@@ -456,7 +835,10 @@ impl GlobalSessionBridge {
     }
     pub fn reconnect_guest(&mut self, ticket: JoinTicket) -> Result<(), String> {
         if let SessionAuthority::Guest { guest } = &mut self.authority {
-            guest.reconnect(ticket)
+            guest.reconnect(ticket)?;
+            self.guest_binding = None;
+            self.object_wire_error = None;
+            Ok(())
         } else {
             Err("only guest reconnect is valid".into())
         }
@@ -464,6 +846,7 @@ impl GlobalSessionBridge {
     pub fn disconnect_guest(&mut self) -> Result<(), String> {
         if let SessionAuthority::Guest { guest } = &mut self.authority {
             guest.disconnect();
+            self.guest_binding = None;
             Ok(())
         } else {
             Err("only guest disconnect is valid".into())
@@ -529,20 +912,7 @@ impl GlobalSessionBridge {
         }
     }
 
-    /// Native simulation boundary. Solo calls real GlobalGameplayRuntime once;
-    /// host / guest use its movement-only path, not its solo thaw/economy path.
-    /// The one host transport then authorizes, applies and pays deltas exactly
-    /// once; its optional synchronous observer advances story before another
-    /// delta can invalidate the previous-cell witness.
-    pub fn tick(
-        &mut self,
-        terrain: &ForestTerrain,
-        support: &WorldSupport,
-        input: SessionFrameInput,
-        dt_s: f64,
-        mut obstacle: impl FnMut(DVec3, f64) -> bool,
-        mut scene_blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
-    ) -> Result<SessionTick, String> {
+    fn validate_frame(&self, terrain: &ForestTerrain, dt_s: f64) -> Result<(), String> {
         if let Some(e) = &self.fault {
             return Err(format!("global session stopped after authority fault: {e}"));
         }
@@ -556,6 +926,196 @@ impl GlobalSessionBridge {
         {
             return Err("foreign session terrain profile".into());
         }
+        Ok(())
+    }
+
+    /// Actual unified Solo scene boundary. The caller supplies the current
+    /// propagated native scene query and frame, not a purported hit, camera,
+    /// budget or cooldown. This invokes the one existing runtime cadence and
+    /// dispatcher using precisely the private authority's FrostSurface,
+    /// Economy and ObjectMarks. No other mutable marks/wallet are returned.
+    /// Host must wait for its own transport-authority consumed-pulse hook;
+    /// guests cannot mutate any of these resources. Existing `tick` remains
+    /// compatible for the ground-only host/guest/older fixture paths.
+    pub fn tick_solo_scene(
+        &mut self,
+        world: &World,
+        scene: &SceneContactQuery<'_, '_>,
+        frame: LocalFrame,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        input: SessionFrameInput,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3, f64) -> bool,
+    ) -> Result<SessionSceneTick, String> {
+        self.validate_frame(terrain, dt_s)?;
+        let SessionAuthority::Solo {
+            frost,
+            economy,
+            story,
+            marks,
+        } = &mut self.authority
+        else {
+            return Err("scene heat is currently bound only to the solo authority; host/guest use the existing transport cadence".into());
+        };
+        let mut outcomes = Vec::new();
+        let mut fault = None;
+        let mut paid = economy.area();
+        let body = |a: crate::global_gameplay_runtime::RuntimeHeatAim| BodyHeatAim {
+            frame,
+            origin: a.camera.origin_body,
+            forward: a.camera.forward,
+            eye_height_m: a.floor_eye_height_m(),
+        };
+        let dispatched = self.runtime.tick_dispatched(
+            terrain,
+            support,
+            frost,
+            economy,
+            input.local,
+            dt_s,
+            obstacle,
+            |f, e, a| {
+                let target = resolve_heat_target(
+                    world,
+                    scene,
+                    terrain,
+                    f,
+                    e.selected(),
+                    body(a),
+                    a.snow_depth_m,
+                )
+                .map_err(|e| format!("{e:?}"))?;
+                let ground_contact = match target {
+                    SessionHeatTarget::Ground(g) | SessionHeatTarget::ExposedGround(g) => Some(g),
+                    _ => None,
+                };
+                Ok(RuntimeResolvedTarget {
+                    target,
+                    eligible: target.eligible(),
+                    ground_contact,
+                })
+            },
+            |f, e, a, p| {
+                let result = dispatch_consumed_pulse(
+                    world,
+                    scene,
+                    terrain,
+                    f,
+                    e,
+                    marks,
+                    body(a),
+                    a.snow_depth_m,
+                    p,
+                )
+                .map_err(|e| format!("{e:?}"))?;
+                Ok(match result {
+                    PulseOutcome::Ground(r) => RuntimeRoutedPulse::Ground(r),
+                    PulseOutcome::Object(r) => RuntimeRoutedPulse::Object(r),
+                    PulseOutcome::NoChange(t) => RuntimeRoutedPulse::NoChange(t),
+                })
+            },
+            |after, receipt| {
+                paid += receipt.delta.newly_thawed_m2;
+                if fault.is_some() {
+                    return;
+                }
+                match story.next_source_sequence().and_then(|sequence| {
+                    story.accept_global_receipt_with_frontier(sequence, after, receipt, paid)
+                }) {
+                    Ok(outcome) => outcomes.push(outcome),
+                    Err(e) => fault = Some(e.to_string()),
+                }
+            },
+        )?;
+        if fault.is_none() {
+            if let Err(e) = story.validate_confirmed_area(economy.area()) {
+                fault = Some(e.to_string());
+            }
+        }
+        let runtime = dispatched.runtime;
+        let session = SessionTick {
+            movement: runtime.movement,
+            camera: runtime.camera,
+            grounded_distance_m: runtime.grounded_distance_m,
+            authority: SessionFrameAuthority::Solo(runtime),
+            story_outcomes: outcomes,
+            authority_fault: fault.clone(),
+        };
+        if fault.is_some() {
+            self.fault = fault;
+        }
+        Ok(SessionSceneTick {
+            session,
+            target: dispatched.target,
+            object_outcomes: dispatched.object_outcomes,
+            consumed_pulses: dispatched.consumed_pulses,
+            no_change_pulses: dispatched.no_change_pulses,
+        })
+    }
+
+    /// Native simulation boundary. Solo calls real GlobalGameplayRuntime once;
+    /// host / guest use its movement-only path, not its solo thaw/economy path.
+    /// The one host transport then authorizes, applies and pays deltas exactly
+    /// once; its optional synchronous observer advances story before another
+    /// delta can invalidate the previous-cell witness.
+    pub fn tick(
+        &mut self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        input: SessionFrameInput,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3, f64) -> bool,
+        scene_blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
+    ) -> Result<SessionTick, String> {
+        self.tick_inner(terrain, support, input, dt_s, obstacle, scene_blocker, None)
+    }
+    /// Real host scene path with current authenticated remote witness supplied
+    /// by the existing host movement authority. Old ground-only tick remains
+    /// compatible. The sole canonical network cadence and wallet are reused.
+    pub fn tick_host_scene(
+        &mut self,
+        world: &World,
+        scene: &SceneContactQuery<'_, '_>,
+        frame: LocalFrame,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        input: SessionFrameInput,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3, f64) -> bool,
+        guest: Option<RoutedGuestView>,
+    ) -> Result<SessionTick, String> {
+        if self.role() != SessionRole::Host || input.trusted_guest.is_some() {
+            return Err(
+                "host scene route requires host role and only current routed guest witness".into(),
+            );
+        }
+        self.tick_inner(
+            terrain,
+            support,
+            input,
+            dt_s,
+            obstacle,
+            |_, _| None,
+            Some((world, scene, frame, guest)),
+        )
+    }
+    fn tick_inner(
+        &mut self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        input: SessionFrameInput,
+        dt_s: f64,
+        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+        mut scene_blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
+        host_scene: Option<(
+            &World,
+            &SceneContactQuery<'_, '_>,
+            LocalFrame,
+            Option<RoutedGuestView>,
+        )>,
+    ) -> Result<SessionTick, String> {
+        self.validate_frame(terrain, dt_s)?;
         let mut outcomes = Vec::new();
         let mut fault = None;
         let frame = match &mut self.authority {
@@ -604,7 +1164,7 @@ impl GlobalSessionBridge {
                     authority_fault: fault.clone(),
                 }
             }
-            SessionAuthority::Host { host, story, .. } => {
+            SessionAuthority::Host { host, story, marks } => {
                 let enabled = input.local.controls_enabled && !input.local.shop_open;
                 let motion = if enabled {
                     input.local.movement
@@ -638,11 +1198,10 @@ impl GlobalSessionBridge {
                     host_heat_held: enabled && input.local.heat_held,
                 };
                 let prior_sequence = host.sequence();
-                let network_result = host.tick_observed(
-                    terrain,
-                    host_input,
-                    movement.simulated_dt_s,
-                    |after, delta, before| {
+                let mut observe =
+                    |after: &FrostSurface,
+                     delta: &crate::replica::ReplicaDelta,
+                     before: &crate::thaw::BeforeTiles| {
                         if fault.is_some() {
                             return;
                         }
@@ -653,11 +1212,44 @@ impl GlobalSessionBridge {
                             before,
                             delta.authoritative_area_m2,
                         ) {
-                            Ok(outcome) => outcomes.push(outcome),
+                            Ok(o) => outcomes.push(o),
                             Err(e) => fault = Some(e.to_string()),
                         }
-                    },
-                );
+                    };
+                let network_result = if let Some((world, scene, frame, guest)) = host_scene {
+                    let eye_height_m = if enabled {
+                        self.runtime
+                            .standing_ground_eye_height(terrain, support, &mut obstacle)
+                            .unwrap_or(0.)
+                    } else {
+                        0.
+                    };
+                    let mut owner = SessionHostRouter {
+                        world,
+                        scene,
+                        frame,
+                        terrain,
+                        thickness: self.runtime.snow_depth_m(),
+                        marks,
+                    };
+                    host.tick_routed_observed(
+                        terrain,
+                        RoutedHostFrameInput {
+                            host: Some(RoutedHostView {
+                                view: host_input.host.unwrap(),
+                                eye_height_m,
+                            }),
+                            guest,
+                            host_heat_held: host_input.host_heat_held,
+                        },
+                        movement.simulated_dt_s,
+                        &mut owner,
+                        &mut observe,
+                    )
+                } else {
+                    host.tick_observed(terrain, host_input, movement.simulated_dt_s, &mut observe)
+                };
+                drop(observe);
                 let network = match network_result {
                     Ok(value) => value,
                     Err(e) => {
@@ -668,6 +1260,31 @@ impl GlobalSessionBridge {
                         return Err(e);
                     }
                 };
+                // A routed callback error AFTER a canonical command advanced
+                // must never be treated as an ordinary missed visual. The
+                // accepted ground/empty command remains committed, and the
+                // entire session stops rather than replaying that pulse.
+                if host_scene.is_some() && host.sequence() != prior_sequence && fault.is_none() {
+                    if let Some(e) = network
+                        .local_action
+                        .as_ref()
+                        .and_then(|a| a.as_ref().err())
+                        .cloned()
+                        .or_else(|| {
+                            network.network_events.iter().find_map(|e| {
+                                if let HostEvent::Error(message) = e {
+                                    Some(message.clone())
+                                } else {
+                                    None
+                                }
+                            })
+                        })
+                    {
+                        fault = Some(format!(
+                            "routed host command/scene fault after authority advanced: {e}"
+                        ));
+                    }
+                }
                 if fault.is_none() {
                     if let Err(e) = story.validate_confirmed_area(host.economy().area()) {
                         fault = Some(e.to_string());
@@ -676,6 +1293,14 @@ impl GlobalSessionBridge {
                 if fault.is_none() && story.last_source_sequence() != host.sequence() {
                     fault =
                         Some("host story source frontier diverged from authority sequence".into());
+                }
+                // Only canonical stored host marks can publish. If a changed
+                // frontier cannot be sent, stop rather than truncate/replay.
+                if fault.is_none() {
+                    if let Err(e) = self.host_objects.publish(host, marks, &network) {
+                        self.object_wire_error = Some(e.clone());
+                        fault = Some(format!("object publication fault: {e}"));
+                    }
                 }
                 // No purchases after a broken story frontier; earlier paid
                 // receipts are returned, never falsely rolled back.
@@ -701,6 +1326,47 @@ impl GlobalSessionBridge {
             }
             SessionAuthority::Guest { guest } => {
                 let network = guest.poll();
+                let object_result = (|| -> Result<(), String> {
+                    for event in &network.events {
+                        match event {
+                            GuestEvent::Ready(binding) => {
+                                self.guest_binding = Some(*binding);
+                                if let Some(state) = &mut self.guest_objects {
+                                    state.bind(*binding)?;
+                                }
+                            }
+                            GuestEvent::Disconnected(_) => {
+                                self.guest_binding = None;
+                            }
+                            GuestEvent::ObjectPacket { binding, packet } => {
+                                if self.guest_binding != Some(*binding) {
+                                    return Err(
+                                        "object packet from noncurrent guest binding".into()
+                                    );
+                                }
+                                self.guest_objects
+                                    .as_mut()
+                                    .ok_or("unsolicited session object packet")?
+                                    .accept(*binding, packet)?;
+                            }
+                            _ => {}
+                        }
+                    }
+                    if self.guest_objects.is_some()
+                        && self.guest_binding.is_some()
+                        && guest.surface().is_some()
+                        && !guest.object_replication_enabled()
+                    {
+                        guest.enable_object_replication()?;
+                    }
+                    Ok(())
+                })();
+                if let Err(e) = object_result {
+                    guest.disconnect();
+                    self.guest_binding = None;
+                    self.object_wire_error = Some(e.clone());
+                    return Err(e);
+                }
                 let enabled = guest.surface().is_some()
                     && input.local.controls_enabled
                     && !input.local.shop_open;
