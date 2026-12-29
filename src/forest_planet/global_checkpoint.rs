@@ -31,7 +31,9 @@ pub use global_compact_checkpoint::{CompactCheckpointRead,CompactGlobalCheckpoin
     validate_compact_checkpoint_successor,COMPACT_CHECKPOINT_EXTENSION,MAX_COMPACT_CHECKPOINT_BYTES};
 pub(crate) use global_compact_checkpoint::{capture_compact_extended_core,encode_compact_extended_core,
     decode_compact_extended_core,finish_compact_extended_core,validate_compact_extended_core_successor,
-    validate_compact_extended_read_successor,validate_compact_extended_encoded_capture};
+    validate_compact_extended_read_successor,validate_compact_extended_encoded_capture,
+    capture_compact_extended_host_core,encode_compact_extended_host_core,decode_compact_extended_host_core,
+    finish_compact_extended_host_core};
 
 use std::{
     fs::{self, File, OpenOptions},
