@@ -202,6 +202,9 @@ pub struct WeatherHudFrame {
     pub notice:WeatherNotice,
     pub outside_intensity:f32,
     pub shelter:f32,
+    /// Actual current shelter witness, before artistic/audio smoothing.
+    /// Native authorities set None when a real roof/door read is unresolved.
+    pub confirmed_cover:Option<f32>,
     /// Feed the existing visor/HUD template, never synthesize an E177 heat receipt.
     pub frost_alpha:f32,
     pub in_shelter:bool,
@@ -374,7 +377,7 @@ impl ForestWeatherPresenter {
         Ok(ForestWeatherFrame {
             shared:w,
             hud:WeatherHudFrame {notice,outside_intensity:outside,shelter:self.shelter,
-                frost_alpha:self.visor.clamp(0.,0.62),in_shelter:shelter.sealed},
+                confirmed_cover:Some(shelter.coverage),frost_alpha:self.visor.clamp(0.,0.62),in_shelter:shelter.sealed},
             local_whiteout:self.whiteout,
             decorative,
             sky_clarity:1.-(0.52*w.storm+0.20*w.fog).min(0.76),

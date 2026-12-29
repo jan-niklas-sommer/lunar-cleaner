@@ -107,6 +107,9 @@ pub(super) fn weather_requested(root:&Path)->Result<bool,String> {
         _=>Err("FOREST_WEATHER must be 0 or 1".into()),
     }
 }
+#[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
+pub(super) struct NativeWeatherReady;
+
 pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     let sky=native_sky::install(app,&root).expect("valid existing original native sky");
     app.insert_resource(NativeVisualSession {generation:0,active:false,mount_generation:0,mounted_id:None,
@@ -118,7 +121,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
         .add_systems(Update,submit_tool.after(native_book::book_sync).after(sync_snow).before(ToolPresent))
         .add_systems(PostUpdate,heat_submit.after(native_object_scene)
             .after(bevy::camera::visibility::VisibilitySystems::CalculateBounds).before(HeatLightingPresent))
-        .add_systems(Update,weather_tick.after(native_book::book_sync).after(sync_snow).before(apply_native_visual_rig))
+        .add_systems(Update,weather_tick.after(native_book::book_sync).after(sync_snow).before(apply_native_visual_rig).in_set(NativeWeatherReady))
         .add_systems(PostUpdate,weather_shelter::tick.after(native_object_scene).before(living_tick))
         .add_systems(PostUpdate,living_tick.after(native_object_scene).before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
     if weather_assets {
@@ -334,7 +337,10 @@ fn weather_tick(
     // camera flag/sky/key or shelter guessed in an authored building region.
     let result=state.weather.as_mut().expect("weather presenter").presenter.present(&sample,pilot.frame,*render_camera,
         LocalShelter {coverage:coverage.unwrap_or(0.),sealed:false,boxes:&[]},options,time.delta_secs());
-    let Ok(frame)=result else{no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;};
+    let Ok(mut frame)=result else{no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;};
+    // The optical fallback uses zero without shelter proof; the HUD must
+    // know that this is unresolved, not assert a confirmed exterior.
+    frame.hud.confirmed_cover=coverage;
     // Native sky uses the same accepted weather frame; its returned rig is
     // already weather-adjusted once. Static fixture fallback remains separate.
     let dynamic=state.sky.as_mut().and_then(|owner|owner.project(&play.bridge,&view.layout,pilot.frame,observer,&frame,has_orbit_skybox).ok());
