@@ -31,8 +31,8 @@ $commit=[string]$m.commit;$candidateKind=[string]$m.candidate_profile;$id=[strin
 if($m.schema -cne 'eisplanet.forest-candidate/v1' -or $m.world_family -cne 'ForestSurfaceV1' -or $m.project -cne 'Eisplanet' -or
    $m.locked -ne $true -or $m.source_clean_verified -ne $true -or $m.target -cne 'x86_64-pc-windows-msvc' -or
    $m.profile -cne 'release' -or $m.cargo_target_kind -cne 'example' -or $m.cargo_target -cne 'forest_planet_global_play' -or
-   $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $candidateKind -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CombinedStationJetpackHd','CompactCombinedStationJetpackHd') -or
-   $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CompactExtendedIndustryV15|CombinedStationJetpackHd|CompactCombinedStationJetpackHd)-[a-f0-9]{12}$' -or
+   $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $candidateKind -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CombinedStationJetpackHd','CompactCombinedStationJetpackHd') -or
+   $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CompactExtendedIndustryV15|CompactExtendedHdNetworkV16|CombinedStationJetpackHd|CompactCombinedStationJetpackHd)-[a-f0-9]{12}$' -or
    !$id.StartsWith(('ForestCandidate-'+$commit.Substring(0,12)+'-'+$candidateKind+'-'),[StringComparison]::Ordinal) -or
    $m.source_lock_sha256 -cnotmatch '^[a-f0-9]{64}$' -or $m.release_approved -ne $false -or
    $m.native_gameplay_proof -ne $false -or $m.visual_audio_performance_proof -ne $false -or
@@ -67,9 +67,11 @@ $compact=$candidateKind -cin @('CompactStationHd','CompactCombinedStationHd','Co
 $jetpack=$candidateKind -cin @('CombinedStationJetpackHd','CompactCombinedStationJetpackHd')
 $combined=$candidateKind -cin @('CombinedStationHd','CompactCombinedStationHd','CombinedStationJetpackHd','CompactCombinedStationJetpackHd')
 $v15=$candidateKind -ceq 'CompactExtendedIndustryV15'
-$network=$v15 -or $candidateKind -ceq 'CompactExtendedNetwork'
-$hostExtension=if($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
-$extension=if($v15){$hostExtension}elseif($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
+$v16=$candidateKind -ceq 'CompactExtendedHdNetworkV16'
+$network=$v15 -or $v16 -or $candidateKind -ceq 'CompactExtendedNetwork'
+$ownerTrees=!$network -or $v16
+$hostExtension=if($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}elseif($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
+$extension=if($v15 -or $v16){$hostExtension}elseif($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
 if($d.schema -cne 'eisplanet.forest-candidate-profile/v1' -or $d.source_commit -cne $commit -or $d.package_id -cne $id -or
    $d.profile -cne $candidateKind -or $d.checkpoint_extension -cne $extension -or $d.entrypoint -cne 'eisplanet.exe' -or
    $d.asset_root -cne 'runtime-assets' -or $d.solo_only -ne (!$network) -or $d.release_approved -ne $false){throw 'Explicit candidate launcher descriptor differs.'}
@@ -85,6 +87,7 @@ if($network){
         throw 'Candidate network role/offer descriptor differs.'}
     $expectedCaps=@('host_checkpoint_extension','guest_equipment','host_breath_v11','host_tools_v13','host_fleet_v6','industry')
     if($v15){$expectedCaps+='industry_topology_v15'}
+    if($v16){$expectedCaps+='hd_network_v16'}
     foreach($row in @($cap,$manifestCap)){
         $actualCaps=@($row.Keys)
         if($actualCaps.Count -ne $expectedCaps.Count -or @($actualCaps|Where-Object {$_ -cnotin $expectedCaps}).Count){
@@ -98,6 +101,11 @@ if($network){
             throw 'Mandatory V15 physical topology descriptor missing or different.'
         }
     }elseif($capV15 -or $manifestV15){throw 'V15 capability requires its exact selected network profile.'}
+    if($v16 -and ($cap.hd_network_v16 -isnot [bool] -or !$cap.hd_network_v16 -or
+        $manifestCap.hd_network_v16 -isnot [bool] -or !$manifestCap.hd_network_v16 -or
+        $cap.guest_equipment -cne 'V10' -or $cap.host_fleet_v6 -or $cap.industry)){
+        throw 'HD V16 requires same-bank on-foot configured V10 and no Fleet or Industry.'
+    }
 }elseif($d.ContainsKey('network') -or $m.ContainsKey('network')){throw 'Network descriptor requires its exact selected network profile.'}
 if($jetpack){
     $slotKey=if($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}
@@ -109,15 +117,17 @@ if($jetpack){
 $a=Read-Json 'runtime-assets/forest/asset-manifest.json' (16MB)
 $r=Read-Json 'asset-contract-report.json' (16MB)
 $c=$r.explicit_release_asset_contract
-$contract=if($network){'fieldbook'}else{'normal-station-hd'}
-$pinCount=if($network){0}else{20}
-if($network){
+$contract=if($v16){'hd-network-v16'}elseif($network){'fieldbook'}else{'normal-station-hd'}
+$pinCount=if($v16){1}elseif($network){0}else{20}
+if(!$ownerTrees){
     # No HD alias or marker can accompany this actual historical-tree
     # collision profile. The existing independent fieldbook source verifier
     # already checked exact ordinary Git/URI closure without owner-trees.
     if($a.ContainsKey('nature_profile') -or $a.ContainsKey('tree_source_commit') -or $r.owner_trees_candidate -ne $false -or
         $c.inventory.pinned_aliases_previously_verified -ne 0){throw 'Compact Extended must use non-HD original nature.'}
-}else{if($a.nature_profile -cne 'owner-hd-candidate'){throw 'Original Station candidate requires exact HD nature selection.'}}
+}else{if($a.nature_profile -cne 'owner-hd-candidate'){throw 'Selected original HD candidate requires exact HD nature selection.'}}
+if($v16 -and ($a.tree_source_commit -cne '0f0f728d541ad001b0a14cc68d0cc58eb628e73f' -or $r.owner_trees_candidate -ne $true -or
+    $c.inventory.pinned_aliases_previously_verified -ne 54)){throw 'HD V16 requires the exact original pinned tree bank.'}
 if($a.source_commit -cne $commit -or $a.fieldbook_profile -cne 'forest-fieldbook-v1' -or
    $a.weather_profile -cne 'forest-weather-v1' -or $r.status -cne 'assets_verified_only' -or $r.verified.source_commit -cne $commit -or
    $r.manifest_sha256 -cne $m.asset_manifest_sha256 -or $r.release_approved -ne $false -or $r.native_gameplay_proof -ne $false -or
@@ -129,7 +139,7 @@ if($a.source_commit -cne $commit -or $a.fieldbook_profile -cne 'forest-fieldbook
 $runtime=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 foreach($entry in $a.files.GetEnumerator()){
     $file=$entry.Value;$relative='runtime-assets/'+[string]$file.path
-    if($network -and ([string]$file.path).StartsWith('forest/texturen/',[StringComparison]::OrdinalIgnoreCase)){
+    if(!$ownerTrees -and ([string]$file.path).StartsWith('forest/texturen/',[StringComparison]::OrdinalIgnoreCase)){
         throw 'HD tree texture alias forbidden in non-HD Compact Extended.'}
     if(!$runtime.Add($relative)){throw 'Duplicate actual runtime source destination.'}
     Require-File $relative
@@ -208,6 +218,45 @@ if($jetpack){
 }
 # Check the actual original pin inventory, independently require the exact
 # model paths, and compare the stored source rows to their packaged bytes.
+if($v16){
+    $pin=@($c.immutable_original_station_fleet_pins)[0]
+    $path='forest/claude/infrastructure/base/models/homebase_lod0.glb'
+    $source='art/claude-cozy/infrastructure/base/models/homebase_lod0.glb'
+    $file=$a.files[$source]
+    if(!$file -or $pin.path -cne $path -or $pin.source_path -cne $source -or $file.path -cne $path -or
+        $pin.git_blob -cnotmatch '^[a-f0-9]{40}$' -or $file.git_blob -cne $pin.git_blob -or
+        $pin.bytes -lt 1 -or $file.bytes -ne $pin.bytes){throw 'Actual frozen original HD V16 Base pin differs.'}
+    Require-File ('runtime-assets/'+$path)
+    # The independent Git verifier validated exact source bytes and linked
+    # textures. Offline, independently require every specific alias, not only
+    # a count or marker, and forbid substituted old geometry at its key.
+    $hdCommit='0f0f728d541ad001b0a14cc68d0cc58eb628e73f'
+    $aliases=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    foreach($stem in @('conifers/creeping_mountain_pine','conifers/pine_a','conifers/pine_b','conifers/pine_sapling','conifers/pine_sparse',
+        'trees/birch_a','trees/birch_b','trees/broadleaf_canopy','trees/dead_tree','trees/frost_willow_a','trees/frost_willow_b','trees/frost_willow_c','trees/mountain_birch')){
+        foreach($lod in 0..2){
+            $suffix="${stem}_lod$lod.glb";$key='art/claude-cozy/nature/'+$suffix
+            $aliases.Add($key,'forest/nature/'+$suffix)
+            if($a.files.ContainsKey('art/vegetation/'+$suffix)){throw 'Old tree geometry is forbidden for selected HD V16.'}
+        }
+    }
+    foreach($material in @('hirnholz','moos','rinde_birke','rinde_eiche','rinde_kiefer')){
+        foreach($channel in @('basecolor','normal','orm')){
+            $key="forest/texturen/${material}_${channel}.png";$aliases.Add($key,$key)
+        }
+    }
+    foreach($key in $aliases.Keys){
+        $runtimePath=$aliases[$key];$file=$a.files[$key]
+        $src=if($key.StartsWith('forest/texturen/',[StringComparison]::Ordinal)){'art/claude-cozy/texturen/'+$key.Substring('forest/texturen/'.Length)}else{$key}
+        if(!$file -or $file.path -cne $runtimePath -or $file.source_path -cne $src -or $file.source_commit -cne $hdCommit -or
+            $file.git_blob -cnotmatch '^[a-f0-9]{40}$' -or $file.bytes -lt 1){throw "Original HD V16 alias differs: $key"}
+        Require-File ('runtime-assets/'+$runtimePath)
+    }
+    $actualPinned=@($a.files.GetEnumerator()|Where-Object {$_.Value.ContainsKey('source_commit')})
+    if($actualPinned.Count -ne $aliases.Count -or @($actualPinned|Where-Object {!$aliases.ContainsKey($_.Key)}).Count){
+        throw 'Unexpected additional original HD V16 pinned alias.'
+    }
+}
 if($network){
     foreach($stem in @('front/gelaendewagen','front/buschflugzeug','front/unimog','front/hovercraft','ufo/ufo')){
         foreach($lod in 0..2){

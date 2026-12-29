@@ -31,7 +31,7 @@ from forest_fleet_assets import FLEET_MODELS, FLEET_ROOT, ENGINE_AUDIO, TOOL_AUD
 from forest_owner_tree_bank import OWNER_TREE_COMMIT, ORIGINAL_TREE_SOURCES, plan_owner_trees
 from forest_weather_assets import WEATHER_ASSETS
 
-PROFILES = ("fieldbook", "normal-station-hd")
+PROFILES = ("fieldbook", "normal-station-hd", "hd-network-v16")
 MAX_GLB_JSON = 64 * 1024 * 1024
 MAX_NOTICE_BYTES = 8 * 1024 * 1024
 FORBIDDEN_COMPONENTS = {"review", "reviews", "proof", "proofs", "test", "tests", "fixtures", "private", "raw", "source", "sources", "preview", "previews", "probes"}
@@ -185,7 +185,7 @@ def source_literal(pattern: str, content: str, label: str) -> str:
     return hits[0]
 
 
-def station_model_pins(repo: Path, commit: str, entries: dict) -> list[dict]:
+def base_model_spec(repo: Path, commit: str) -> tuple[str, str, int, str]:
     # Parse the exact constants in the compiled source revision; do not
     # accept arbitrary manifest rows, the working checkout or old art.
     base = source_text(repo, commit, "src/forest_planet/global_homebase.rs")
@@ -193,6 +193,11 @@ def station_model_pins(repo: Path, commit: str, entries: dict) -> list[dict]:
     require(path == BASE_PATH, "Explicit station asset contract needs review of new Base path")
     size = int(source_literal(r'pub const NORMAL_HOMEBASE_MODEL_BYTES\s*:\s*u64\s*=\s*([0-9_]+)\s*;', base, "Base bytes").replace("_", ""))
     oid = source_literal(r'pub const NORMAL_HOMEBASE_MODEL_GIT_BLOB\s*:\s*&str\s*=\s*"([0-9a-f]{40})"\s*;', base, "Base blob")
+    return base, path, size, oid
+
+
+def station_model_pins(repo: Path, commit: str, entries: dict) -> list[dict]:
+    base, path, size, oid = base_model_spec(repo, commit)
     pins: dict[str, tuple[int, str]] = {path: (size, oid)}
     station = source_text(repo, commit, "src/forest_planet/global_station.rs")
     role_hits = re.findall(r'Normal(Workshop|Hangar)Side::(Left|Right)\s*=>\s*StationAssetPin\s*\{[^}]*?\bbytes\s*:\s*([0-9_]+)\s*,[^}]*?\bgit_blob\s*:\s*"([0-9a-f]{40})"\s*\}', station)
@@ -207,6 +212,12 @@ def station_model_pins(repo: Path, commit: str, entries: dict) -> list[dict]:
     for path, n, oid in hits:
         require(path not in pins, "Duplicate actual native original model path")
         pins[path] = (int(n.replace("_", "")), oid)
+    reports = original_model_pins(entries, pins)
+    require(len(reports) == 20, "Expected one Base, four station sides and fifteen original Fleet GLBs")
+    return reports
+
+
+def original_model_pins(entries: dict, pins: dict[str, tuple[int, str]]) -> list[dict]:
     reports = []
     for path, (n, oid) in sorted(pins.items()):
         src = ("art/claude-cozy/"+path.removeprefix("forest/claude/")) if path.startswith("forest/claude/") else "assets/"+path
@@ -214,8 +225,15 @@ def station_model_pins(repo: Path, commit: str, entries: dict) -> list[dict]:
         require(isinstance(row, dict) and row["path"] == path and row["bytes"] == n and row["git_blob"] == oid,
                 f"Staged package differs from current actual frozen native original pin: {path}")
         reports.append({"path": path, "source_path": src, "bytes": n, "git_blob": oid})
-    require(len(reports) == 20, "Expected one Base, four station sides and fifteen original Fleet GLBs")
     return reports
+
+
+def hd_network_base_pin(repo: Path, commit: str, entries: dict) -> list[dict]:
+    # This on-foot world selects the same authored Base but no paid Station
+    # wings or HD Fleet. Their ordinary files remain in the common Fieldbook
+    # inventory, not additional frozen/live capability pins.
+    _, path, size, oid = base_model_spec(repo, commit)
+    return original_model_pins(entries, {path: (size, oid)})
 
 
 # Exact source-document closure for the staged families. These are provenance
@@ -283,13 +301,20 @@ def verify_notices(notice_root: Path | None, runtime_root: Path, rows: list[dict
 def verify_release_asset_contract(repo: Path, commit: str, root: Path, manifest: dict, *,
                                   profile: str, owner_trees: bool, notice_root: Path | None = None) -> dict:
     require(profile in PROFILES, "Unknown explicit candidate asset contract")
-    require(profile != "normal-station-hd" or owner_trees, "Normal Station requires explicit approved HD trees")
+    require(profile not in ("normal-station-hd", "hd-network-v16") or owner_trees,
+            "Selected original HD world requires explicit approved HD trees")
     pinned_commit, tree = git_tree(repo, commit)
     require(pinned_commit == commit == manifest.get("source_commit"), "Candidate contract requires exact immutable selected commit")
     entries = manifest.get("files")
     require(isinstance(entries, dict) and bool(entries), "Candidate source inventory missing")
     inventory, pinned = exact_inventory(repo, commit, tree, root, entries, owner_trees)
-    pins = station_model_pins(repo, commit, entries) if profile == "normal-station-hd" else []
+    if profile == "normal-station-hd":
+        pins = station_model_pins(repo, commit, entries)
+    elif profile == "hd-network-v16":
+        require(inventory["pinned_aliases_previously_verified"] == 54, "V16 requires the exact 39 GLB + 15 texture HD aliases")
+        pins = hd_network_base_pin(repo, commit, entries)
+    else:
+        pins = []
     notice_plan = notice_rows(repo, commit, tree, CURRENT_NOTICES)
     if pinned:
         notice_plan.extend(notice_rows(repo, pinned[0], pinned[1], PINNED_TREE_NOTICES))

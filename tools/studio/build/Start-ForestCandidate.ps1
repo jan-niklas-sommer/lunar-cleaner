@@ -33,12 +33,13 @@ try {
     $id=[string]$descriptor.package_id
     $selected=[string]$descriptor.profile
     $v15=$selected -ceq 'CompactExtendedIndustryV15'
-    $network=$v15 -or $selected -ceq 'CompactExtendedNetwork'
-    $hostExtension=if($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
+    $v16=$selected -ceq 'CompactExtendedHdNetworkV16'
+    $network=$v15 -or $v16 -or $selected -ceq 'CompactExtendedNetwork'
+    $hostExtension=if($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}elseif($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
     if($descriptor.schema -cne 'eisplanet.forest-candidate-profile/v1' -or $manifest.schema -cne 'eisplanet.forest-candidate/v1' -or
        $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $manifest.commit -cne $commit -or
-       $selected -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CombinedStationJetpackHd','CompactCombinedStationJetpackHd') -or $manifest.candidate_profile -cne $selected -or
-       $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CompactExtendedIndustryV15|CombinedStationJetpackHd|CompactCombinedStationJetpackHd)-[a-f0-9]{12}$' -or
+       $selected -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CombinedStationJetpackHd','CompactCombinedStationJetpackHd') -or $manifest.candidate_profile -cne $selected -or
+       $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CompactExtendedIndustryV15|CompactExtendedHdNetworkV16|CombinedStationJetpackHd|CompactCombinedStationJetpackHd)-[a-f0-9]{12}$' -or
        !$id.StartsWith(('ForestCandidate-'+$commit.Substring(0,12)+'-'+$selected+'-'),[StringComparison]::Ordinal) -or
        $manifest.package_id -cne $id -or $descriptor.release_approved -ne $false -or $manifest.release_approved -ne $false -or
        $descriptor.solo_only -ne (!$network) -or $descriptor.entrypoint -cne 'eisplanet.exe' -or $descriptor.asset_root -cne 'runtime-assets'){
@@ -59,6 +60,7 @@ try {
             throw 'Candidate network role/offer descriptor differs.'}
         $expectedCaps=@('host_checkpoint_extension','guest_equipment','host_breath_v11','host_tools_v13','host_fleet_v6','industry')
         if($v15){$expectedCaps+='industry_topology_v15'}
+        if($v16){$expectedCaps+='hd_network_v16'}
         foreach($row in @($cap,$manifestCap)){
             $actualCaps=@($row.PSObject.Properties.Name)
             if($actualCaps.Count -ne $expectedCaps.Count -or @($actualCaps|Where-Object {$_ -cnotin $expectedCaps}).Count){
@@ -74,6 +76,14 @@ try {
             }
             if($ContinueRole -ceq 'solo'){throw 'Mandatory V15 has only an explicit Host Continue slot; no Solo fallback.'}
         }elseif($capV15 -or $manifestV15){throw 'V15 capability requires its exact selected network profile.'}
+        if($v16){
+            if($cap.hd_network_v16 -isnot [bool] -or !$cap.hd_network_v16 -or
+                $manifestCap.hd_network_v16 -isnot [bool] -or !$manifestCap.hd_network_v16 -or
+                $cap.guest_equipment -cne 'V10' -or $cap.host_fleet_v6 -or $cap.industry){
+                throw 'HD V16 requires same-bank on-foot configured V10 and no Fleet or Industry.'
+            }
+            if($ContinueRole -ceq 'solo'){throw 'Selected HD V16 has only an explicit Host Continue slot; no Solo fallback.'}
+        }
         if($NetworkScope -cnotin @('local','trusted-lan') -or ($ContinueRole -and $ContinueRole -cnotin @('solo','host'))){throw 'Use exact candidate network scope/continue role.'}
         if($PSBoundParameters.ContainsKey('HostIPv4')){
             # Never enumerate interfaces or accept DNS, wildcard, public or
@@ -96,10 +106,10 @@ try {
     $compact=$selected -cin @('CompactStationHd','CompactCombinedStationHd','CompactCombinedStationJetpackHd')
     $jetpack=$selected -cin @('CombinedStationJetpackHd','CompactCombinedStationJetpackHd')
     $combined=$selected -cin @('CombinedStationHd','CompactCombinedStationHd','CombinedStationJetpackHd','CompactCombinedStationJetpackHd')
-    $extension=if($v15){$hostExtension}elseif($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
+    $extension=if($v15 -or $v16){$hostExtension}elseif($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
     # The combined owner has a separate exact schema/profile and slot binding.
     # Do not resolve an earlier V5 key even when the file extension is shared.
-    $slotKey=if($v15){'FOREST_BOOK_COMPACT_INDUSTRY_V15_HOST_SLOT'}elseif($jetpack){if($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}}elseif($network){'FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT'}elseif($combined){
+    $slotKey=if($v16){'FOREST_BOOK_COMPACT_HD_V16_HOST_SLOT'}elseif($v15){'FOREST_BOOK_COMPACT_INDUSTRY_V15_HOST_SLOT'}elseif($jetpack){if($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}}elseif($network){'FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT'}elseif($combined){
         if($compact){'FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT'}else{'FOREST_BOOK_COMBINED_STATION_SOLO_SLOT'}
     }elseif($compact){'FOREST_BOOK_COMPACT_STATION_SOLO_SLOT'}else{'FOREST_BOOK_NORMAL_STATION_SOLO_SLOT'}
     if($descriptor.checkpoint_extension -cne $extension){throw 'Candidate save extension/profile mismatch.'}
@@ -126,6 +136,15 @@ try {
     foreach($pin in @(@{path='audio/world/charge.wav';bytes=144044},@{path='audio/world/gas.wav';bytes=115244})){
         $p=Join-Path $assets $pin.path;No-Reparse $p
         if(!(Test-Path -LiteralPath $p -PathType Leaf) -or (Get-Item -LiteralPath $p).Length -ne $pin.bytes){throw "Required original supply PCM missing or invalid: $($pin.path)"}
+    }
+    if($v16){
+        $assetMeta=Read-SmallJson (Join-Path $assets 'forest/asset-manifest.json') (16MB)
+        $base=Join-Path $assets 'forest/claude/infrastructure/base/models/homebase_lod0.glb'
+        No-Reparse $base
+        if($assetMeta.nature_profile -cne 'owner-hd-candidate' -or $assetMeta.tree_source_commit -cne '0f0f728d541ad001b0a14cc68d0cc58eb628e73f' -or
+            !(Test-Path -LiteralPath $base -PathType Leaf) -or (Get-Item -LiteralPath $base).Length -lt 1){
+            throw 'Selected HD V16 requires the exact original HD bank and Base; no ordinary fallback.'
+        }
     }
     if($v15){
         # Startup existence only; the separate offline verifier checks the
@@ -174,9 +193,9 @@ try {
     No-Reparse $saveDir
     [IO.Directory]::CreateDirectory($saveDir)|Out-Null
     No-Reparse $saveDir
-    # V15 never resolves or creates a Solo slot, even if a historical
+    # V15 and HD V16 never resolve or create a Solo slot, even if a historical
     # Compact Extended save happens to exist elsewhere in user-home.
-    if(!$v15){
+    if(!$v15 -and !$v16){
         $slot=Join-Path $saveDir ($(if($network){'solo.'}else{'world.'})+$extension)
         No-Reparse $slot
         if((Test-Path -LiteralPath $slot) -and !(Test-Path -LiteralPath $slot -PathType Leaf)){throw 'Candidate private slot is nonregular.'}
@@ -226,13 +245,14 @@ try {
     if($network){
         $flags['FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK']='1'
         $flags['FOREST_FIELDBOOK_COMPACT_NETWORK']='0'
-        $flags['FOREST_FIELDBOOK_NORMAL_WORLD']='0'
+        $flags['FOREST_FIELDBOOK_NORMAL_WORLD']=$(if($v16){'1'}else{'0'})
         $flags['FOREST_FIELDBOOK_NORMAL_STATION']='0'
-        $flags['FOREST_OWNER_TREE_BANK']='0'
+        $flags['FOREST_OWNER_TREE_BANK']=$(if($v16){'1'}else{'0'})
         $flags['FOREST_FIELDBOOK_NORMAL_STATION_COMPACT']='0'
         $flags['FOREST_FIELDBOOK_NORMAL_STATION_INDUSTRY']='0'
         $flags['FOREST_FIELDBOOK_INDUSTRY']=$(if($v15){'1'}else{'0'})
         if($v15){$flags['FOREST_FIELDBOOK_INDUSTRY_TOPOLOGY_V15']='1'}
+        if($v16){$flags['FOREST_FIELDBOOK_HD_NETWORK_V16']='1'}
         $flags['FOREST_FIELDBOOK_STORAGE_POWER']='0'
         $flags['FOREST_FIELDBOOK_HOST_FLEET']=$(if($cap.host_fleet_v6){'1'}else{'0'})
         $flags['FOREST_FIELDBOOK_GUEST_EQUIPMENT_V9']=$(if($cap.guest_equipment -ceq 'V9'){'1'}else{'0'})
@@ -242,7 +262,7 @@ try {
         $flags['FOREST_SESSION_NETWORK_SCOPE']=$NetworkScope
         if($HostIPv4){$flags['FOREST_BOOK_HOST_IP']=$HostIPv4}
         if($ContinueRole){$flags['FOREST_BOOK_CONTINUE_ROLE']=$ContinueRole}
-        if($v15){$flags[$slotKey]=$hostSlot}else{$flags['FOREST_BOOK_COMPACT_EXTENDED_HOST_SLOT']=$hostSlot}
+        if($v15 -or $v16){$flags[$slotKey]=$hostSlot}else{$flags['FOREST_BOOK_COMPACT_EXTENDED_HOST_SLOT']=$hostSlot}
         $flags['FOREST_BOOK_TICKET_OUT']=$ticketPath
         if($NetworkScope -ceq 'trusted-lan' -and !$HostIPv4){Write-Host 'Trusted LAN guest: to host, relaunch with your explicit private HostIPv4.'}
         Write-Host "Private Host invitation target (not created until Host succeeds): $ticketPath"
@@ -265,7 +285,7 @@ try {
         }
         Write-Host 'Explicit visual candidate installed; initial Balanced. Use the existing Fieldbook graphics setting for High/Low. Device and scene gates still apply.'
     }
-    if(!$v15){$flags[$slotKey]=$slot}
+    if(!$v15 -and !$v16){$flags[$slotKey]=$slot}
     $flags['FOREST_BOOK_LANGUAGE_FILE']=$languageFile
     $flags['FOREST_BOOK_AUDIO_FILE']=$audioFile
     foreach($key in $flags.Keys){$psi.EnvironmentVariables[$key]=[string]$flags[$key]}
