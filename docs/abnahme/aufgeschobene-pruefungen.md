@@ -82,3 +82,5 @@ Voraussetzung: konkrete Funktionen integriert, A soweit für den Produktbuild er
 **29.12. E249/E265 Erstspeicherung:** bestehender Checkpoint-Writer mit explizitem No-Clobber-Fresh-API; bestehende kompatible Slots bei New ablehnen, atomarer Hardlink gegen Race. Regression im vorhandenen CPU-Fixture geschrieben, nicht ausgefuehrt. Keine Spielstanddatei erzeugt. Siehe E249-new-slot.md.
 
 **29.12. E264:** E127 Wetterkern gemeinsam extrahiert, ForestAdapter auf bestaetigter Weltzeit/Site, optischer Whiteout, Wind, Schutz-/Visier-/Audio- und Sky-/Lichtwerte. Statische QA korrigiert Volumen-Geometry-Churn. Block A/B/D: echte feste persistierte und replizierte Zeit, realer Hüttenschutz, E176/177/180 Assets, native Sicht/Mix/Low-High. Siehe E264.md.
+
+**29.12. E269 Forschung/Statistik:** 5x3 Forschungs-DAG mit echter Profil-/Order-/Ledger-Bindung, keine zweite Wallet, separate Effekte; Zeitstatistik nur bestaetigte Receipts mit tatsaechlichem Tick. Block A/B/D: echte Session-Registrierung, gemeinsame Wallet/Rank-Consumers, reale Fortschrittsmessung, Homebase/Region und UI. Siehe E269-research.md. Keine Tests.
