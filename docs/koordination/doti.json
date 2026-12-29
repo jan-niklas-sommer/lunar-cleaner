@@ -1833,8 +1833,8 @@
     },
     {
       "task": "E267-HD-NATIVE-FLEET",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_fleet.rs",
         "src/forest_planet/fleet/hud.rs",
@@ -1844,8 +1844,8 @@
         "src/forest_planet/fleet/mod.rs",
         "docs/abnahme/E267-HD-native-fleet.md"
       ],
-      "note": "Exact original 15 GLB source/readiness token and actual seated native vehicle/foot exit/quote proof, one read-only actual existing model pose accessor; no central activation",
-      "updated": "2026-12-29T15:57:43+00:00"
+      "note": "14e3cb22 actual original 15 GLBs and current native selected seat readiness; static QA no blocker, central activation pending",
+      "updated": "2026-12-29T16:13:55+00:00"
     },
     {
       "task": "E260-NEUTRAL-CLEARANCE",
@@ -1927,6 +1927,19 @@
       ],
       "note": "Exact mandatory actual verified Fleet model bank frozen station terms, single prepared owner/garage and real already-paid hidden station root staging; no activation until typed scene proof",
       "updated": "2026-12-29T16:12:58+00:00"
+    },
+    {
+      "task": "E267-CANONICAL-SEATED-SOLO",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_controls.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_gameplay_runtime.rs",
+        "docs/abnahme/E267-seated-solo.md"
+      ],
+      "note": "Actual same timed selected Solo owner frame/cooldown while actual seat owns movement; no duplicate parked foot movement/heat or new owner; existing swim/default unchanged",
+      "updated": "2026-12-29T16:13:55+00:00"
     }
   ],
   "acks": [
@@ -1988,5 +2001,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:13:01+00:00"
+  "reported_at": "2026-12-29T16:13:56+00:00"
 }
