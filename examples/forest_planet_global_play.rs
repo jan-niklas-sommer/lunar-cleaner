@@ -16,6 +16,8 @@ mod global_player_avatar;
 mod cozy_hud;
 #[path = "../src/studio/cozy_menu/mod.rs"]
 mod cozy_menu;
+#[path = "../src/studio/locale.rs"]
+mod locale;
 #[path = "support/forest_fieldbook_session.rs"]
 mod native_book;
 #[path = "support/forest_session_homebase.rs"]
@@ -1278,6 +1280,10 @@ fn main() -> AppExit {
         "Compact V5 station requires its explicit fieldbook profile");
     assert!(fieldbook||std::env::var_os("FOREST_BOOK_COMPACT_STATION_SOLO_SLOT").is_none(),
         "Compact V5 station slot requires explicit fieldbook profile");
+    assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_NORMAL_STATION_INDUSTRY").is_none_or(|v|v=="0"),
+        "Combined V6 Station requires explicit fieldbook profile");
+    assert!(fieldbook||["FOREST_BOOK_COMBINED_STATION_SOLO_SLOT","FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT"].iter().all(|key|std::env::var_os(key).is_none()),
+        "Combined V6 Station slot requires explicit fieldbook profile");
     let normal_world=match std::env::var_os("FOREST_FIELDBOOK_NORMAL_WORLD"){
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_FIELDBOOK_NORMAL_WORLD must be 0 or 1"),

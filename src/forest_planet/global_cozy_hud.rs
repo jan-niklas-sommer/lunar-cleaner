@@ -2,6 +2,7 @@
 use crate::{
     cozy_hud::{DeviceView, HudSnapshot, MeterView, NoticeView, ScanView},
     layout::ForestLayout,
+    locale::Language,
     preview_economy::{ForestEconomy, ForestTool},
     preview_story::StoryHud,
     thaw::{FULL_FROST, FrostSurface},
@@ -45,9 +46,6 @@ pub fn equipment_icon(id: &str) -> Option<String> {
         .contains(&id)
         .then(|| format!("studio/cozy/icons/equipment/raster/{id}-48.png"))
 }
-fn de(n: f64, digits: usize) -> String {
-    format!("{n:.digits$}").replace('.', ",")
-}
 fn valid_dir(d: DVec3) -> Option<DVec3> {
     (d.is_finite() && d.length_squared() > 0.0).then(|| d.normalize())
 }
@@ -59,25 +57,37 @@ fn home_distance(radius_m:f64,direction:DVec3,home:DVec3)->Option<f64>{
 // Village restoration is an intermediate milestone (98%), not planet
 // completion. Use the actual confirmed story flag AND exact integer total;
 // neither a rounded percentage nor the wallet may declare victory.
-fn story_goal(s: StoryHud) -> String {
+#[cfg(test)]
+fn story_goal(s:StoryHud)->String{story_goal_localized(s,Language::De)}
+fn story_goal_localized(s: StoryHud,lang:Language) -> String {
     if s.planet_restored && s.planet_total.0 > 0 && s.planet_thawed == s.planet_total {
-        return "Waldplanet komplett eisfrei".into();
+        return lang.text("Waldplanet komplett eisfrei","Planet completely thawed").into();
     }
     format!(
-        "{} m² · {}/{} Dörfer",
-        de(s.planet_thawed.as_m2(), 2),
+        "{} m² · {}/{} {}",
+        lang.plain_decimal(s.planet_thawed.as_m2(), 2),
         s.villages_restored,
-        s.villages_total
+        s.villages_total,
+        lang.text("Dörfer","villages"),
     )
 }
 pub fn snapshot(v: GlobalHudRead<'_>) -> HudSnapshot {
+    snapshot_with_language(v,Language::De)
+}
+/// Same actual confirmed source, only presentation language changes.
+pub fn snapshot_with_language(v:GlobalHudRead<'_>,lang:Language)->HudSnapshot{
     let home=v.layout.villages().iter().find(|a|a.is_homebase).map(|a|a.direction);
-    snapshot_with_homebase(v,home)
+    snapshot_with_homebase_language(v,home,lang)
 }
 /// The normal-world caller supplies the actual owner-confirmed standalone
 /// Homebase direction. None deliberately hides radio rather than replacing
 /// a missing selected original base with the historical home village.
 pub fn snapshot_with_homebase(v:GlobalHudRead<'_>,homebase_direction:Option<DVec3>)->HudSnapshot{
+    snapshot_with_homebase_language(v,homebase_direction,Language::De)
+}
+/// NoticeView already contains a typed owner's localized text. Never infer
+/// commands or attempt to rewrite arbitrary errors/private IDs here.
+pub fn snapshot_with_homebase_language(v:GlobalHudRead<'_>,homebase_direction:Option<DVec3>,lang:Language)->HudSnapshot{
     if !v.active {
         return HudSnapshot::default();
     }
@@ -87,7 +97,7 @@ pub fn snapshot_with_homebase(v:GlobalHudRead<'_>,homebase_direction:Option<DVec
                 if e.sandbox() {
                     "Sandbox".into()
                 } else {
-                    de(e.balance(), 2)
+                    lang.plain_decimal(e.balance(), 2)
                 }
             })
         })
@@ -97,11 +107,14 @@ pub fn snapshot_with_homebase(v:GlobalHudRead<'_>,homebase_direction:Option<DVec
     let actual_area = v.economy.map(|e| e.area());
     let next_goal = v
         .story
-        .map(story_goal)
-        .or_else(|| actual_area.map(|area| format!("{} m² aufgetaut", de(area, 2))));
+        .map(|s|story_goal_localized(s,lang))
+        .or_else(|| actual_area.map(|area| match lang{
+            Language::De=>format!("{} m² aufgetaut",lang.plain_decimal(area,2)),
+            Language::En=>format!("{} m² thawed",lang.plain_decimal(area,2)),
+        }));
     let radio =
         homebase_direction.and_then(|home|home_distance(v.layout.radius_m(),v.direction,home))
-            .map(|dist|format!("Basis · {} m",de(dist,0)));
+            .map(|dist|format!("{} · {} m",lang.text("Basis","Base"),lang.plain_decimal(dist,0)));
     let tool = v.selected_tool.or_else(|| v.economy.map(|e| e.selected()));
     let scan = v.surface.and_then(|s| {
         let d = valid_dir(v.scan_direction.unwrap_or(v.direction))?;
@@ -111,18 +124,18 @@ pub fn snapshot_with_homebase(v:GlobalHudRead<'_>,homebase_direction:Option<DVec
         Some((
             ScanView {
                 title: if v.scan_direction.is_some() {
-                    "Bodenprobe".into()
+                    lang.text("Bodenprobe","Ground sample").into()
                 } else {
-                    "Boden unter dir".into()
+                    lang.text("Boden unter dir","Ground beneath you").into()
                 },
                 material: if frost == 0 {
-                    "Aufgetaut".into()
+                    lang.text("Aufgetaut","Thawed").into()
                 } else if frost == FULL_FROST {
-                    "Schneedecke".into()
+                    lang.text("Schneedecke","Snow cover").into()
                 } else {
-                    "Schnee schmilzt".into()
+                    lang.text("Schnee schmilzt","Melting snow").into()
                 },
-                detail: format!("{:.0} % aufgetaut", 100.0 * thaw),
+                detail: format!("{:.0} % {}",100.0*thaw,lang.text("aufgetaut","thawed")),
                 icon: (frost > 0).then(|| "studio/cozy/icons/status/raster/ice-snow-48.png".into()),
             },
             thaw,
@@ -132,11 +145,11 @@ pub fn snapshot_with_homebase(v:GlobalHudRead<'_>,homebase_direction:Option<DVec
         .then(|| {
             tool.and_then(|t| {
                 Some(DeviceView {
-                    category: "Werkzeug".into(),
-                    name: t.name.clone(),
+                    category: lang.text("Werkzeug","Tool").into(),
+                    name: lang.equipment_name(&t.id,&t.name),
                     icon: equipment_icon(&t.id)?,
                     meter: scan.as_ref().map(|(_, fraction)| MeterView {
-                        label: format!("Boden · {:.0} %", 100.0 * fraction),
+                        label: format!("{} · {:.0} %",lang.text("Boden","Ground"),100.0*fraction),
                         fraction: *fraction,
                     }),
                 })
@@ -193,6 +206,7 @@ mod story_goal_tests {
         read.planet_thawed = read.planet_total;
         read.planet_fraction_ppm = 1_000_000;
         assert_eq!(story_goal(read), victory);
+        assert_eq!(story_goal_localized(read,Language::En),"Planet completely thawed");
         read.planet_restored = false;
         assert_ne!(story_goal(read), victory);
         read.planet_restored = true;

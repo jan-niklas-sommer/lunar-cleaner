@@ -461,6 +461,21 @@ pub(super) fn ready_plan_with_owner<'a>(world:&'a World,bridge:&GlobalSessionBri
         &&world.get::<WorldInstance>(root).is_some_and(|id|world.get_resource::<WorldInstanceSpawner>().is_some_and(|s|s.instance_is_ready(**id)))
         &&base_presentation_current(world,state,root,frame).ok()==Some(true)).then_some(&state.plan)
 }
+/// Immutable reservation of the actual selected Station plan, also while
+/// its owner is exclusively scoped out or the current render is rebasing.
+/// This does NOT prove visible geometry, a purchase, or physical support.
+/// Both the live Industry and Robot admission consume this same original
+/// world-bound footprint; the detached checkpoint uses its exact plan.
+pub(super) fn selected_station_reservation<'a>(world:&'a World,bridge:&GlobalSessionBridge)->Option<&'a NormalHomebasePlan>{
+    let state=world.get_resource::<NativeNormalHomebase>()?;let view=world.get_resource::<WorldView>()?;
+    let identity=bridge.station_solo_world()?;
+    (state.station_vehicle&&state.world==identity&&bridge.extended_world_identity()==Some(identity)&&bridge.role()==SessionRole::Solo
+        &&bridge.fault().is_none()&&state.plan.matches(&view.terrain,&view.layout)
+        &&state.plan.frozen_selection_bytes()==state.homebase_selection
+        &&world.get_resource::<VerifiedOwnerTreeBank>().and_then(VerifiedOwnerTreeBank::profile_tag)==Some(state.tree_profile)
+        &&world.get_resource::<ExtendedSessionOwner>().is_none_or(|o|binding_current_with_owner(world,state,bridge,o)))
+        .then_some(&state.plan)
+}
 pub(super) fn clear(world:&mut World,view:&mut WorldView)->Result<(),String>{
     if let Some(state)=world.remove_resource::<NativeNormalHomebase>(){
         let cleared=view.support.clear_normal_homebase(&state.plan);

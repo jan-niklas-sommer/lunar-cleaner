@@ -5,11 +5,11 @@ use super::*;
 use crate::global_extended_owner::{ExtendedSelection,ExtendedSessionOwner,PreparedStationProfile,ResearchProfileSource,StationActivationGuard,StationActivationProof};
 use crate::global_extended_checkpoint::station::{StationAuthorityRead,StationStage};
 use crate::global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank;
-use crate::native_station::{DetachedStationCheckpointWitness,DetachedStationSources,NativeStationInspection,NativeStationPaidReady};
+use crate::native_station::{CombinedDetachedStationCheckpointWitness,CombinedLiveStationCheckpointWitness,DetachedStationCheckpointWitness,DetachedStationSources,NativeStationInspection,NativeStationPaidReady};
 use crate::preview_world_support::NormalHomebasePlan;
 
 pub(super) struct PendingStationSource{profile:PreparedStationProfile,sources:DetachedStationSources,home:native_homebase::PreparedNormalHomebase,
-    resume:Option<(PathBuf,u64)>,compact_station:bool}
+    resume:Option<(PathBuf,u64)>,compact_station:bool,combined_industry:bool}
 impl PendingStationSource{
     pub(super) fn prepare(world:&World,root:&Path,plan:&NormalHomebasePlan,direction:DVec3,heading:DVec3,configured_heat:bool,
         resume:Option<(PathBuf,u64)>)->Result<Self,String>{
@@ -20,6 +20,13 @@ impl PendingStationSource{
     /// infer storage from a filename or retry the other loader on failure.
     pub(super) fn prepare_selected(world:&World,root:&Path,plan:&NormalHomebasePlan,direction:DVec3,heading:DVec3,
         configured_heat:bool,compact_station:bool,resume:Option<(PathBuf,u64)>)->Result<Self,String>{
+        Self::prepare_selected_profile(world,root,plan,direction,heading,configured_heat,compact_station,false,resume)
+    }
+    /// A separately selected combined station profile. The exact immutable
+    /// original model and economy terms remain in the SAME prepared owner.
+    /// Industry readiness/restore/publication cannot use the V5 witness.
+    pub(super) fn prepare_selected_profile(world:&World,root:&Path,plan:&NormalHomebasePlan,direction:DVec3,heading:DVec3,
+        configured_heat:bool,compact_station:bool,combined_industry:bool,resume:Option<(PathBuf,u64)>)->Result<Self,String>{
         let extension=if compact_station{global_extended_checkpoint::COMPACT_EXTENDED_CHECKPOINT_EXTENSION}
             else{global_checkpoint::GLOBAL_CHECKPOINT_EXTENSION};
         if resume.as_ref().is_some_and(|(path,_)|path.extension().and_then(|v|v.to_str())!=Some(extension)){
@@ -31,35 +38,43 @@ impl PendingStationSource{
         let story=global_story_settings::load(root)?;
         let start=SessionStart{profile:&profile,terrain:&view.terrain,layout:&view.layout,support:&view.support,
             spawn:SessionSpawn{direction,heading,pitch:-0.07,movement_settings:movement_settings()},story_settings:&story,asset_root:root,sandbox:false};
-        let select=ExtendedSelection{industry:false,research:Some(ResearchProfileSource::Balancing),fleet:true,progress_stats:true,world_time:true,configured_heat};
-        let profile=ExtendedSessionOwner::prepare_station_profile(&start,select,plan,bank,fleet_bank)?;
+        let select=ExtendedSelection{industry:combined_industry,research:Some(ResearchProfileSource::Balancing),fleet:true,progress_stats:true,world_time:true,configured_heat};
+        let profile=if combined_industry{ExtendedSessionOwner::prepare_combined_station_profile(&start,select,plan,bank,fleet_bank)?}
+            else{ExtendedSessionOwner::prepare_station_profile(&start,select,plan,bank,fleet_bank)?};
+        if profile.combined_station_industry_enabled()!=combined_industry{return Err("selected original station/industry profile differs".into());}
         let sources=DetachedStationSources::prepare(root,world.resource::<AssetServer>(),profile.station_selection().clone(),plan.clone(),&view.terrain,&view.layout)?;
         let home=native_homebase::PreparedNormalHomebase::prepare(root,world.resource::<AssetServer>(),plan.clone())?;
-        Ok(Self{profile,sources,home,resume,compact_station})
+        Ok(Self{profile,sources,home,resume,compact_station,combined_industry})
     }
     pub(super) fn refresh(&mut self,world:&World,root:&Path)->Result<bool,String>{
         let view=world.resource::<WorldView>();
         // Preload both immutable originals. Unsuitable unpurchased wing
         // terrain remains a later genuine denied quote, not a Base save veto.
         let sides=self.sources.refresh_through(world,&view.terrain,&view.layout,StationStage::Hangar)?;
-        Ok(sides&&native_fleet::originals_ready(world,root)?)
+        Ok(sides&&native_fleet::originals_ready(world,root)?
+            &&(!self.combined_industry||native_station::combined_sources_ready(world,self.home.plan())))
     }
     pub(super) fn finish(self,world:&World,root:&Path,plan:&NormalHomebasePlan,direction:DVec3,heading:DVec3)->Result<PreparedNativeStation,String>{
-        let Self{profile,sources,home,resume,compact_station}=self;
+        let Self{profile,sources,home,resume,compact_station,combined_industry}=self;
         let view=world.resource::<WorldView>();let bank=world.get_resource::<VerifiedOwnerTreeBank>().ok_or("actual HD tree bank missing")?;
         let fleet_bank=world.get_resource::<VerifiedHdFleetModelBank>().ok_or("actual HD Fleet bank missing")?;
-        if !native_fleet::originals_ready(world,root)?||!bank.matches_root(root)||home.plan()!=plan{return Err("actual selected station sources differ".into());}
+        if !native_fleet::originals_ready(world,root)?||!bank.matches_root(root)||home.plan()!=plan
+            ||profile.combined_station_industry_enabled()!=combined_industry
+            ||combined_industry&&!native_station::combined_sources_ready(world,plan){return Err("actual selected station sources differ".into());}
         let save_profile=global_save_adapter::global_save_profile(&view.terrain,&view.layout,SNOW_M)?;
         let story=global_story_settings::load(root)?;
         let start=SessionStart{profile:&save_profile,terrain:&view.terrain,layout:&view.layout,support:&view.support,
             spawn:SessionSpawn{direction,heading,pitch:-0.07,movement_settings:movement_settings()},story_settings:&story,asset_root:root,sandbox:false};
         let prepared=match resume{
             Some((path,minimum))=>{
-                let witness=DetachedStationCheckpointWitness{sources:&sources,world,terrain:&view.terrain,layout:&view.layout};
-                if compact_station{
-                    ExtendedSessionOwner::resume_selected_compact_station_solo_prepared(&start,&path,profile,bank,fleet_bank,minimum,&witness)?
+                if combined_industry{
+                    let witness=CombinedDetachedStationCheckpointWitness::new(&sources,world,&view.terrain,&view.layout,plan)?;
+                    if compact_station{ExtendedSessionOwner::resume_selected_compact_station_solo_prepared(&start,&path,profile,bank,fleet_bank,minimum,&witness)?}
+                    else{ExtendedSessionOwner::resume_selected_station_solo_prepared(&start,&path,profile,bank,fleet_bank,minimum,&witness)?}
                 }else{
-                    ExtendedSessionOwner::resume_selected_station_solo_prepared(&start,&path,profile,bank,fleet_bank,minimum,&witness)?
+                    let witness=DetachedStationCheckpointWitness{sources:&sources,world,terrain:&view.terrain,layout:&view.layout};
+                    if compact_station{ExtendedSessionOwner::resume_selected_compact_station_solo_prepared(&start,&path,profile,bank,fleet_bank,minimum,&witness)?}
+                    else{ExtendedSessionOwner::resume_selected_station_solo_prepared(&start,&path,profile,bank,fleet_bank,minimum,&witness)?}
                 }
             },
             None if compact_station=>ExtendedSessionOwner::fresh_compact_station_solo_prepared(&start,profile,bank,fleet_bank)?,
@@ -71,6 +86,8 @@ impl PendingStationSource{
         let bytes=owner.normal_homebase_selection().ok_or("actual station original Homebase profile missing")?;
         if bridge.role()!=SessionRole::Solo||bridge.extended_world_identity()!=Some(identity)||bridge.station_solo_world()!=Some(identity)
             ||bridge.compact_extended_selected()!=compact_station||owner.compact_storage_enabled()!=compact_station
+            ||owner.combined_station_industry_enabled()!=combined_industry||guard.combined_station_industry_enabled()!=combined_industry
+            ||owner.storage_power_enabled()!=combined_industry||owner.industry().is_some()!=combined_industry
             ||!bridge.station_solo_pending()||!owner.station_activation_pending()||bank.profile_tag()!=Some(tree_tag)
             ||owner.station_fleet_model_tag()!=fleet_bank.profile_tag()||owner.station_fleet_model_terms()!=fleet_bank.frozen_bytes()
             ||bytes!=plan.frozen_selection_bytes().as_slice(){return Err("actual selected station owner readback differs".into());}
@@ -110,6 +127,7 @@ impl PreparedNativeStation{
         native_homebase::install_selected(world,home)?;
         native_owner_trees::bind_verified_solo(world,identity,tree_tag)?;
         native_fleet::attach_prepared(world,fleet,identity)?;
+        if guard.combined_station_industry_enabled(){native_industry_runtime::bind_combined_home(world)?;}
         Ok(guard)
     }
 }
@@ -168,6 +186,10 @@ pub(super) fn current_activation_read(world:&World,guard:&StationActivationGuard
     if !gate.station_attachment_current(play,fleet,bank)||parked.pose!=fleet.wood_pose_key()||parked.pose.is_some(){return Err("actual starting station Fleet/body proof differs".into());}
     let inspection=world.get_resource::<NativeStationInspection>().ok_or("actual station paid scene missing")?;
     let Some(paid)=inspection.paid_scene_activation_read(guard,world,view,play,owner)else{return Ok(None);};
+    // The true combined detached and current live candidate is checked again
+    // below by the core proof. While any real restored presentation is still
+    // loading, do not consume the guard or move the canonical world clock.
+    if guard.combined_station_industry_enabled()&&!native_station::combined_live_ready(world,view,play,owner){return Ok(None);}
     let read=NativeStationActivationRead{paid,world:guard.world(),source:guard.source(),model_tag:guard.model_tag(),foot,parked};
     if !read.matches(guard,owner,&play.bridge,fleet,&play.root,bank){return Err("actual station stationary release proof differs".into());}
     Ok(Some(read))
@@ -176,7 +198,12 @@ pub(super) fn release(world:&mut World,guard:StationActivationGuard,read:NativeS
     // No intervening system, transform update, simulation or owner mutation
     // between this actual immutable read and consuming the single guard.
     let proof={let owner=world.resource::<ExtendedSessionOwner>();let play=world.resource::<NativeSessionPlay>();
-        StationActivationProof::from_actual_native_read(&guard,&read,owner,&play.bridge,world.resource::<fleet::Fleet>(),&play.root,world.resource::<VerifiedHdFleetModelBank>())?};
+        let fleet=world.resource::<fleet::Fleet>();let bank=world.resource::<VerifiedHdFleetModelBank>();
+        if guard.combined_station_industry_enabled(){
+            let inspection=world.resource::<NativeStationInspection>();let view=world.resource::<WorldView>();
+            let witness=CombinedLiveStationCheckpointWitness::new(inspection,world,view,play,owner)?;
+            StationActivationProof::from_actual_native_combined_read(&guard,&read,owner,&play.bridge,fleet,&play.root,bank,&witness)?
+        }else{StationActivationProof::from_actual_native_read(&guard,&read,owner,&play.bridge,fleet,&play.root,bank)?}};
     world.resource_scope(|world,mut owner:Mut<ExtendedSessionOwner>|world.resource_scope(|world,mut play:Mut<NativeSessionPlay>|{
         let root=play.root.clone();owner.release_station_activation(&mut play.bridge,world.resource::<fleet::Fleet>(),&root,world.resource::<VerifiedHdFleetModelBank>(),guard,proof)
     }))

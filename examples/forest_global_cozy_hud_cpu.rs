@@ -1,5 +1,7 @@
 //! E265 native approved FieldHud data and real assets CPU proof.
 #![allow(dead_code)]
+#[path = "../src/studio/locale.rs"]
+mod locale;
 #[path = "../src/studio/cozy_hud/mod.rs"]
 mod cozy_hud;
 #[path = "../src/forest_planet/global_cozy_hud.rs"]
@@ -71,6 +73,17 @@ fn actual_cozy_readout_and_asset_decode() {
         })
     };
     let initial = read(&economy, &frost, false);
+    let english=global_cozy_hud::snapshot_with_language(GlobalHudRead{
+        active:true,vehicle_mode:false,economy:Some(&economy),selected_tool:None,story:None,
+        surface:Some(&frost),layout:&layout,direction:home.direction,scan_direction:Some(home.direction),reticle:true,
+        reduced_motion:false,notice:None,
+    },locale::Language::En);
+    assert_eq!(english.wallet.as_deref(),Some(locale::Language::En.plain_decimal(economy.balance(),2).as_str()));
+    assert_eq!(english.radio.as_deref(),Some("Base · 0 m"));
+    assert_eq!(english.device.as_ref().unwrap().name,"Breath");
+    assert_eq!(english.device.as_ref().unwrap().icon,initial.device.as_ref().unwrap().icon);
+    assert_eq!(english.scan.as_ref().unwrap().detail,"0 % thawed");
+    assert_eq!(english.reticle,initial.reticle);
     assert_eq!(initial.radio.as_deref(), Some("Basis · 0 m"));
     assert_eq!(
         initial.device.as_ref().unwrap().icon,

@@ -1,6 +1,8 @@
 //! Playable delivery of the approved expedition fieldbook; never registers anything in the production game.
 //! Run with no arguments for mouse/keyboard, or --proof <new output directory>
 //! for a short GPU capture. No network, rounds, preferences or save writes.
+#[path = "../src/studio/locale.rs"]
+mod locale;
 #[path = "../src/studio/cozy_menu/mod.rs"]
 mod book;
 #[path = "support/sky_reference_scene.rs"]

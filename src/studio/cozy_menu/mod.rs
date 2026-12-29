@@ -14,6 +14,7 @@ use bevy::{
 };
 use bevy_lunex::prelude::{Ab, Dimension, UiLayout, UiLayoutRoot, UiSystems};
 use std::collections::BTreeMap;
+use crate::locale::Language;
 const INK: Color = Color::srgb_u8(23, 61, 66);
 const SECONDARY: Color = Color::srgb_u8(54, 85, 81);
 const RUST: Color = Color::srgb_u8(131, 57, 38);
@@ -114,8 +115,8 @@ impl ForestGraphicsLevel {
     pub fn next(self) -> Self {
         match self { Self::Low=>Self::Balanced,Self::Balanced=>Self::High,Self::High=>Self::Low }
     }
-    fn label(self)->&'static str {
-        match self { Self::Low=>"Niedrig",Self::Balanced=>"Ausgewogen",Self::High=>"Hoch" }
+    fn label(self,lang:Language)->&'static str {
+        match self { Self::Low=>lang.text("Niedrig","Low"),Self::Balanced=>lang.text("Ausgewogen","Balanced"),Self::High=>lang.text("Hoch","High") }
     }
 }
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,6 +124,11 @@ pub struct ForestBookSettings {
     pub graphics: ForestGraphicsLevel,
     pub master_volume_percent: u8,
 }
+/// One actual local language selection, shared by the existing fieldbook,
+/// HUD and map adapters. Omit in historical/isolated UI: German remains
+/// the default and no nonfunctional settings action is exposed.
+#[derive(Resource,Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub struct ForestBookLanguage(pub Language);
 /// Native input owner opens a gameplay modal this frame. Its same physical
 /// pad edge must not become another raw menu action before release/next frame.
 #[derive(Resource,Default)]
@@ -138,6 +144,7 @@ pub enum ForestBookIntent {
     JoinPrivateFile { path: String },
     SetGraphics(ForestGraphicsLevel),
     SetMasterVolume(u8),
+    SetLanguage(Language),
     Industry {world_epoch:u64,world_profile:u64,command:ForestIndustryCommand},
 }
 /// Native production action DTO, never a quote, debit, placement or authority.
@@ -170,9 +177,9 @@ pub struct ForestBookIndustry {
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum CatalogActionLabel { PurchaseRequest, Equip, Equipped, Unavailable }
 impl CatalogActionLabel {
-    fn text(self)->&'static str {match self {
-        Self::PurchaseRequest=>"Kauf anfragen",Self::Equip=>"Ausrüsten",
-        Self::Equipped=>"Ausgerüstet",Self::Unavailable=>"Nicht verfügbar",
+    fn text(self,lang:Language)->&'static str {match self {
+        Self::PurchaseRequest=>lang.text("Kauf anfragen","Request purchase"),Self::Equip=>lang.text("Ausrüsten","Equip"),
+        Self::Equipped=>lang.text("Ausgerüstet","Equipped"),Self::Unavailable=>lang.text("Nicht verfügbar","Unavailable"),
     }}
 }
 /// Only view data. The game supplies authoritative eligibility and a display-formatted quote.
@@ -207,6 +214,7 @@ pub struct FieldState {
     drawn: Option<Page>,
     drawn_access: Option<ForestBookAccess>,
     drawn_settings: Option<ForestBookSettings>,
+    drawn_language: Option<Language>,
     drawn_journal: Option<Vec<String>>,
     drawn_industry: Option<(Option<(u64,u64)>,Option<(ForestIndustryCommand,String,bool)>,bool)>,
     restore: Option<Action>,
@@ -242,6 +250,7 @@ pub enum Action {
     Leave,
     Graphics,
     MasterVolume,
+    Language,
 }
 #[derive(Component)]
 pub struct Code;
@@ -635,6 +644,7 @@ fn activated(
     data: Res<BookData>,
     access: Option<Res<ForestBookAccess>>,
     settings: Option<Res<ForestBookSettings>>,
+    language:Option<Res<ForestBookLanguage>>,
     industry:Option<Res<ForestBookIndustry>>,
     mut intents: MessageWriter<FieldIntent>,
     mut forest: MessageWriter<ForestBookIntent>,
@@ -663,6 +673,12 @@ fn activated(
                 let next=if v>=100 {0} else {(v/25+1)*25};
                 state.restore=Some(*a);
                 forest.write(ForestBookIntent::SetMasterVolume(next));
+            }
+        }
+        Action::Language if access.is_some() && state.page==Page::Settings => {
+            if let Some(language)=language.as_ref(){
+                state.restore=Some(*a);
+                forest.write(ForestBookIntent::SetLanguage(language.0.other()));
             }
         }
         Action::Continue if access.as_ref().is_some_and(|a| a.can_continue) => {
@@ -787,6 +803,8 @@ fn rebuild(
     mut focus: ResMut<InputFocus>,
     access: Option<Res<ForestBookAccess>>,
     settings: Option<Res<ForestBookSettings>>,
+    language:Option<Res<ForestBookLanguage>>,
+    old_action:Query<&Action>,
     journal: Option<Res<ForestBookJournal>>,
     industry:Option<Res<ForestBookIndustry>>,
 ) {
@@ -800,10 +818,14 @@ fn rebuild(
     }
     let actual_access=access.as_ref().map(|a|**a);
     let actual_settings=settings.as_ref().map(|v|**v);
+    let actual_language=language.as_ref().map(|v|v.0);
+    let lang=actual_language.unwrap_or_default();
+    let language_changed=s.drawn_language!=actual_language;
+    let previous_action=if language_changed{focus.get().and_then(|e|old_action.get(e).ok()).copied()}else{None};
     let actual_journal=journal.as_deref().map(|j|j.rows.iter().take(8).map(|(label,_)|label.clone()).collect::<Vec<_>>());
     let actual_industry=industry.as_deref().map(|j|(j.world,j.options.get(s.industry_index.min(j.options.len().saturating_sub(1)))
         .map(|o|(o.command,o.title.clone(),o.enabled)),j.options.len()>1));
-    let changed=s.drawn_access!=actual_access
+    let changed=language_changed||s.drawn_access!=actual_access
         || (s.page==Page::Settings && s.drawn_settings!=actual_settings)
         || (s.page==Page::Journal && s.drawn_journal!=actual_journal)
         || (s.page==Page::Industry && s.drawn_industry!=actual_industry);
@@ -813,6 +835,7 @@ fn rebuild(
     s.drawn = Some(s.page);
     s.drawn_access=actual_access;
     s.drawn_settings=actual_settings;
+    s.drawn_language=actual_language;
     s.drawn_journal=actual_journal;
     s.drawn_industry=actual_industry;
     for e in &old {
@@ -846,50 +869,50 @@ fn rebuild(
         Page::Home => (
             "01",
             "Eisplanet",
-            "Aufbrechen. Auftauen. Zusammen.",
+            lang.text("Aufbrechen. Auftauen. Zusammen.","Explore. Thaw. Together."),
             Action::Solo,
         ),
         Page::Invite => (
             "02",
-            "Einladung",
-            "Zu zweit taut es sich leichter.",
+            lang.text("Einladung","Invitation"),
+            lang.text("Zu zweit taut es sich leichter.","Thawing is better together."),
             Action::Join,
         ),
         Page::Settings => (
             "03",
-            "Einstellungen",
-            "Mach es dir gemütlich.",
+            lang.text("Einstellungen","Settings"),
+            lang.text("Mach es dir gemütlich.","Make yourself comfortable."),
             Action::Quiet,
         ),
         Page::Host => (
             "04",
-            "Funkstation",
-            "Eine Einladung für deinen Mitspieler.",
+            lang.text("Funkstation","Radio room"),
+            lang.text("Eine Einladung für deinen Mitspieler.","An invitation for your teammate."),
             Action::StartHost,
         ),
         Page::Pause => (
             "05",
-            "Kleine Pause",
-            "Die Handschuhe liegen auf der Bank.",
+            lang.text("Kleine Pause","Take a break"),
+            lang.text("Die Handschuhe liegen auf der Bank.","The gloves are on the bench."),
             Action::Resume,
         ),
         Page::Journal => (
             "06",
-            "Feldnotizen",
-            "Aus Glütchens Expeditionsheft.",
+            lang.text("Feldnotizen","Field notes"),
+            lang.text("Aus Glütchens Expeditionsheft.","From the expedition journal."),
             Action::Back,
         ),
         Page::Shop => (
             "07",
-            "Werkbank",
-            "Ausrüstung für den nächsten Schritt.",
+            lang.text("Werkbank","Workbench"),
+            lang.text("Ausrüstung für den nächsten Schritt.","Gear for your next step."),
             Action::Browse,
         ),
-        Page::Industry => ("09","Versorgung","Forschung und Aufbau.",Action::IndustryNext),
+        Page::Industry => ("09",lang.text("Versorgung","Supplies"),lang.text("Forschung und Aufbau.","Research and construction."),Action::IndustryNext),
         Page::Camp => (
             "08",
-            "Im Feld",
-            "Der nächste Fund wartet unterm Eis.",
+            lang.text("Im Feld","In the field"),
+            lang.text("Der nächste Fund wartet unterm Eis.","Your next discovery waits beneath the ice."),
             Action::Radio,
         ),
     };
@@ -897,7 +920,7 @@ fn rebuild(
         &mut c,
         p,
         &a,
-        &format!("STATION  N° 01     /     FELDBUCH   {page_no}"),
+        &format!("STATION  N° 01     /     {}   {page_no}",lang.text("FELDBUCH","FIELDBOOK")),
         80.,
         78.,
         416.,
@@ -922,25 +945,25 @@ fn rebuild(
     let sticker = image(&mut c, p, &a, "glutchen-sticker", 443., 26., 99., 99.);
     c.entity(sticker).insert(Sticker);
     if access.as_ref().is_some_and(|a| a.busy) {
-        text(&mut c,p,&a,"Vorgang läuft …",83.,335.,420.,25.,true,INK);
+        text(&mut c,p,&a,lang.text("Vorgang läuft …","Working …"),83.,335.,420.,25.,true,INK);
         focus.clear();
         return;
     }
     let initial = if s.page == Page::Home && access.as_ref().is_some_and(|a| a.can_continue) {
         Action::Continue
     } else { first };
-    let restore = s.restore.take().unwrap_or(initial);
+    let restore = s.restore.take().or(previous_action).unwrap_or(initial);
     let mut buttons = vec![];
     let mut field_focus = None;
     match s.page {
         Page::Home => {
             if let Some(access) = access.as_ref() {
                 for (i,(key,label,icon,enabled)) in [
-                    (Action::Continue, "Fortsetzen", "icon-back", access.can_continue),
-                    (Action::Solo, "Neue Welt", "icon-solo", true),
-                    (Action::Host, "Runde hosten", "icon-duo", access.can_host),
-                    (Action::Invite, "Beitreten", "icon-duo", access.can_join_file),
-                    (Action::Settings, "Einstellungen", "icon-settings", true),
+                    (Action::Continue, lang.text("Fortsetzen","Continue"), "icon-back", access.can_continue),
+                    (Action::Solo, lang.text("Neue Welt","New world"), "icon-solo", true),
+                    (Action::Host, lang.text("Runde hosten","Host a world"), "icon-duo", access.can_host),
+                    (Action::Invite, lang.text("Beitreten","Join"), "icon-duo", access.can_join_file),
+                    (Action::Settings, lang.text("Einstellungen","Settings"), "icon-settings", true),
                 ].into_iter().enumerate() {
                     let e=action(&mut c,p,&a,key,label,icon,237.+i as f32*75.,
                                  i==0 && access.can_continue || i==1 && !access.can_continue,
@@ -951,10 +974,10 @@ fn rebuild(
                 }
             } else {
             for (i, (k, l, ico)) in [
-                (Action::Solo, "Solo spielen", "icon-solo"),
-                (Action::Host, "Runde hosten", "icon-duo"),
-                (Action::Invite, "Einladung einlösen", "icon-duo"),
-                (Action::Settings, "Einstellungen", "icon-settings"),
+                (Action::Solo, lang.text("Solo spielen","Play solo"), "icon-solo"),
+                (Action::Host, lang.text("Runde hosten","Host a world"), "icon-duo"),
+                (Action::Invite, lang.text("Einladung einlösen","Use invitation"), "icon-duo"),
+                (Action::Settings, lang.text("Einstellungen","Settings"), "icon-settings"),
             ]
             .into_iter()
             .enumerate()
@@ -978,30 +1001,30 @@ fn rebuild(
         }
         Page::Invite => {
             if let Some(access) = access.as_ref() {
-                field_focus=Some(edit(&mut c,p,&a,"Private Einladungsdatei",&s.address,245.,false));
-                let hint=text(&mut c,p,&a,"Dateipfad, kein Zugangscode im Bild.",82.,355.,435.,19.,false,SECONDARY);
+                field_focus=Some(edit(&mut c,p,&a,lang.text("Private Einladungsdatei","Private invitation file"),&s.address,245.,false));
+                let hint=text(&mut c,p,&a,lang.text("Dateipfad, kein Zugangscode im Bild.","File path, no access code on screen."),82.,355.,435.,19.,false,SECONDARY);
                 c.entity(hint).insert(Hint);
-                let join=action(&mut c,p,&a,Action::Join,"Beitreten","icon-duo",440.,true,1);
+                let join=action(&mut c,p,&a,Action::Join,lang.text("Beitreten","Join"),"icon-duo",440.,true,1);
                 if !access.can_join_file || access.busy || s.address.trim().is_empty() {
                     c.entity(join).insert(InteractionDisabled).remove::<TabIndex>();
                 } else { buttons.push((Action::Join,join)); }
-                buttons.push((Action::Back,action(&mut c,p,&a,Action::Back,"Zurück","icon-back",530.,false,2)));
+                buttons.push((Action::Back,action(&mut c,p,&a,Action::Back,lang.text("Zurück","Back"),"icon-back",530.,false,2)));
             } else {
             let _ = edit(
                 &mut c,
                 p,
                 &a,
-                "Adresse der Station",
+                lang.text("Adresse der Station","Station address"),
                 &s.address,
                 242.,
                 false,
             );
-            field_focus = Some(edit(&mut c, p, &a, "Einladungscode", &s.code, 345., true));
+            field_focus = Some(edit(&mut c, p, &a, lang.text("Einladungscode","Invitation code"), &s.code, 345., true));
             let h = text(
                 &mut c,
                 p,
                 &a,
-                "8 Zeichen von deinem Mitspieler",
+                lang.text("8 Zeichen von deinem Mitspieler","8 characters from your teammate"),
                 82.,
                 441.,
                 475.,
@@ -1017,7 +1040,7 @@ fn rebuild(
                     p,
                     &a,
                     Action::Join,
-                    "Beitreten",
+                    lang.text("Beitreten","Join"),
                     "icon-duo",
                     480.,
                     true,
@@ -1031,7 +1054,7 @@ fn rebuild(
                     p,
                     &a,
                     Action::Back,
-                    "Zurück",
+                    lang.text("Zurück","Back"),
                     "icon-back",
                     555.,
                     false,
@@ -1045,7 +1068,7 @@ fn rebuild(
                 &mut c,
                 p,
                 &a,
-                "DARSTELLUNG",
+                lang.text("DARSTELLUNG","DISPLAY"),
                 83.,
                 251.,
                 420.,
@@ -1054,22 +1077,25 @@ fn rebuild(
                 RUST,
             );
             if let (Some(_),Some(settings))=(access.as_ref(),settings.as_ref()) {
-                let graphics=format!("Grafik: {}",settings.graphics.label());
-                let volume=format!("Lautstärke: {} %",settings.master_volume_percent.min(100));
-                for (i,(key,label,icon)) in [
-                    (Action::Quiet,"Ruhige Bewegung: Aus","icon-settings"),
+                let graphics=format!("{}: {}",lang.text("Grafik","Graphics"),settings.graphics.label(lang));
+                let volume=format!("{}: {} %",lang.text("Lautstärke","Volume"),settings.master_volume_percent.min(100));
+                let mut rows=vec![
+                    (Action::Quiet,lang.text("Ruhige Bewegung: Aus","Reduced motion: Off"),"icon-settings"),
                     (Action::Graphics,graphics.as_str(),"icon-solo"),
                     (Action::MasterVolume,volume.as_str(),"icon-duo"),
-                    (Action::Back,"Zurück","icon-back"),
-                ].into_iter().enumerate() {
-                    let e=action(&mut c,p,&a,key,label,icon,281.+i as f32*84.,false,i as i32);
+                ];
+                if actual_language.is_some(){rows.push((Action::Language,lang.text("Sprache: Deutsch","Language: English"),"icon-settings"));}
+                rows.push((Action::Back,lang.text("Zurück","Back"),"icon-back"));
+                let (step,height)=if actual_language.is_some(){(65.,58.)}else{(84.,70.)};
+                for (i,(key,label,icon)) in rows.into_iter().enumerate() {
+                    let e=action_sized(&mut c,p,&a,key,label,icon,281.+i as f32*step,false,i as i32,height);
                     buttons.push((key,e));
                 }
             } else {
             for (i, (k, l, ico)) in [
-                (Action::Quiet, "Ruhige Bewegung: Aus", "icon-settings"),
-                (Action::Dusk, "Himmel: Eistag", "icon-solo"),
-                (Action::Back, "Zurück", "icon-back"),
+                (Action::Quiet, lang.text("Ruhige Bewegung: Aus","Reduced motion: Off"), "icon-settings"),
+                (Action::Dusk, lang.text("Himmel: Eistag","Sky: Frosty day"), "icon-solo"),
+                (Action::Back, lang.text("Zurück","Back"), "icon-back"),
             ]
             .into_iter()
             .enumerate()
@@ -1098,7 +1124,7 @@ fn rebuild(
                 &mut c,
                 p,
                 &a,
-                "Lokaler Port · leer für automatische Wahl",
+                lang.text("Lokaler Port · leer für automatische Wahl","Local port · blank for automatic selection"),
                 &s.port,
                 365.,
                 false,
@@ -1109,7 +1135,7 @@ fn rebuild(
                 &mut c,
                 p,
                 &a,
-                "0 wählt einen freien Port.",
+                lang.text("0 wählt einen freien Port.","0 selects an available port."),
                 82.,
                 461.,
                 432.,
@@ -1125,7 +1151,7 @@ fn rebuild(
                     p,
                     &a,
                     Action::StartHost,
-                    "Runde öffnen",
+                    lang.text("Runde öffnen","Open world"),
                     "icon-duo",
                     493.,
                     true,
@@ -1139,7 +1165,7 @@ fn rebuild(
                     p,
                     &a,
                     Action::Back,
-                    "Zurück",
+                    lang.text("Zurück","Back"),
                     "icon-back",
                     565.,
                     false,
@@ -1150,7 +1176,7 @@ fn rebuild(
         Page::Camp => {
             image(&mut c, p, &a, "postcard-camp", 76., 244., 438., 123.);
             let notice = if s.notice.is_empty() {
-                "Lichtung an der Basis"
+                lang.text("Lichtung an der Basis","Clearing near the base")
             } else {
                 &s.notice
             };
@@ -1164,7 +1190,7 @@ fn rebuild(
                     p,
                     &a,
                     Action::Radio,
-                    "Pause öffnen",
+                    lang.text("Pause öffnen","Open pause menu"),
                     "icon-settings",
                     451.,
                     true,
@@ -1178,7 +1204,7 @@ fn rebuild(
                     p,
                     &a,
                     Action::Back,
-                    "Zur Startseite",
+                    lang.text("Zur Startseite","Main menu"),
                     "icon-back",
                     540.,
                     false,
@@ -1189,12 +1215,12 @@ fn rebuild(
         Page::Pause => {
             if let Some(access) = access.as_ref() {
                 for (i,(key,label,icon,enabled)) in [
-                    (Action::Resume,"Weitermachen","icon-back",true),
-                    (Action::Shelf,"Werkbank","icon-settings",true),
-                    (Action::Notes,"Feldnotizen","icon-solo",true),
-                    (Action::Settings,"Einstellungen","icon-settings",true),
-                    (Action::Save,"Speichern","icon-solo",access.can_save),
-                    (Action::Leave,"Runde verlassen","icon-back",access.can_leave),
+                    (Action::Resume,lang.text("Weitermachen","Resume"),"icon-back",true),
+                    (Action::Shelf,lang.text("Werkbank","Workbench"),"icon-settings",true),
+                    (Action::Notes,lang.text("Feldnotizen","Field notes"),"icon-solo",true),
+                    (Action::Settings,lang.text("Einstellungen","Settings"),"icon-settings",true),
+                    (Action::Save,lang.text("Speichern","Save"),"icon-solo",access.can_save),
+                    (Action::Leave,lang.text("Runde verlassen","Leave world"),"icon-back",access.can_leave),
                 ].into_iter().enumerate() {
                     let e=action_sized(&mut c,p,&a,key,label,icon,244.+i as f32*66.,i==0,i as i32,61.);
                     if !enabled || access.busy {
@@ -1203,10 +1229,10 @@ fn rebuild(
                 }
             } else {
             for (i, (key, label, icon)) in [
-                (Action::Resume, "Weitermachen", "icon-back"),
-                (Action::Shelf, "Werkbank ansehen", "icon-settings"),
-                (Action::Notes, "Feldnotizen lesen", "icon-solo"),
-                (Action::Settings, "Einstellungen", "icon-settings"),
+                (Action::Resume, lang.text("Weitermachen","Resume"), "icon-back"),
+                (Action::Shelf, lang.text("Werkbank ansehen","Open workbench"), "icon-settings"),
+                (Action::Notes, lang.text("Feldnotizen lesen","Read field notes"), "icon-solo"),
+                (Action::Settings, lang.text("Einstellungen","Settings"), "icon-settings"),
             ]
             .into_iter()
             .enumerate()
@@ -1237,16 +1263,16 @@ fn rebuild(
                         let e=text(&mut c,p,&a,value,257.,y,254.,19.,false,INK);
                         c.entity(e).insert(JournalValue(i));
                     }
-                }else{ text(&mut c,p,&a,"Noch keine bestätigten Spielstandsdaten.",83.,285.,421.,25.,false,INK); }
-                buttons.push((Action::Industry,action_sized(&mut c,p,&a,Action::Industry,"Versorgung & Forschung","icon-settings",533.,true,0,50.)));
-                buttons.push((Action::Back,action_sized(&mut c,p,&a,Action::Back,"Heft zuklappen","icon-back",587.,false,1,48.)));
+                }else{ text(&mut c,p,&a,lang.text("Noch keine bestätigten Spielstandsdaten.","No confirmed world data yet."),83.,285.,421.,25.,false,INK); }
+                buttons.push((Action::Industry,action_sized(&mut c,p,&a,Action::Industry,lang.text("Versorgung & Forschung","Supply & research"),"icon-settings",533.,true,0,50.)));
+                buttons.push((Action::Back,action_sized(&mut c,p,&a,Action::Back,lang.text("Heft zuklappen","Close journal"),"icon-back",587.,false,1,48.)));
             }else{
             image(&mut c, p, &a, "postcard-thaw", 76., 247., 438., 123.);
             text(
                 &mut c,
                 p,
                 &a,
-                "01   /   DIE ERSTE LICHTUNG",
+                lang.text("01   /   DIE ERSTE LICHTUNG","01   /   THE FIRST CLEARING"),
                 83.,
                 391.,
                 416.,
@@ -1258,7 +1284,7 @@ fn rebuild(
                 &mut c,
                 p,
                 &a,
-                "Wo gestern Eis lag, steht heute ein Grashalm. Glütchen hat ihn ins Heft gezeichnet.",
+                lang.text("Wo gestern Eis lag, steht heute ein Grashalm. Glütchen hat ihn ins Heft gezeichnet.","Where ice lay yesterday, a blade of grass stands today. It is sketched in the journal."),
                 83.,
                 430.,
                 407.,
@@ -1273,7 +1299,7 @@ fn rebuild(
                     p,
                     &a,
                     Action::Back,
-                    "Heft zuklappen",
+                    lang.text("Heft zuklappen","Close journal"),
                     "icon-back",
                     558.,
                     true,
@@ -1291,17 +1317,17 @@ fn rebuild(
                     text(&mut c,p,&a,&option.title,83.,323.,426.,27.,true,INK);
                     let e=text(&mut c,p,&a,&option.detail,83.,364.,426.,19.,false,INK);c.entity(e).insert(IndustryValue::Detail);
                     let e=text(&mut c,p,&a,&option.availability,83.,417.,426.,18.,false,SECONDARY);c.entity(e).insert(IndustryValue::Availability);
-                    let caption=match option.command {ForestIndustryCommand::ConfirmOffer{..}|ForestIndustryCommand::ConfirmStation{..}=>"Kauf bestätigen",
-                        ForestIndustryCommand::PurchaseRank{..}=>"Rang erforschen", ForestIndustryCommand::AssignRobot{..}=>"Route zuweisen", ForestIndustryCommand::PauseRobot{paused:true,..}=>"Pausieren", ForestIndustryCommand::PauseRobot{paused:false,..}=>"Fortsetzen", ForestIndustryCommand::CancelRobot{..}=>"Auftrag beenden",_=>"Angebot prüfen"};
+                    let caption=match option.command {ForestIndustryCommand::ConfirmOffer{..}|ForestIndustryCommand::ConfirmStation{..}=>lang.text("Kauf bestätigen","Confirm purchase"),
+                        ForestIndustryCommand::PurchaseRank{..}=>lang.text("Rang erforschen","Research rank"), ForestIndustryCommand::AssignRobot{..}=>lang.text("Route zuweisen","Assign route"), ForestIndustryCommand::PauseRobot{paused:true,..}=>lang.text("Pausieren","Pause"), ForestIndustryCommand::PauseRobot{paused:false,..}=>lang.text("Fortsetzen","Continue"), ForestIndustryCommand::CancelRobot{..}=>lang.text("Auftrag beenden","Cancel job"),_=>lang.text("Angebot prüfen","Review offer")};
                     let e=action_sized(&mut c,p,&a,Action::IndustryOrder,caption,"icon-settings",463.,true,0,55.);
                                         if let Some(world)=data.world.filter(|_|option.enabled) {
                         c.entity(e).insert(IndustryButtonBinding{world,command:option.command});buttons.push((Action::IndustryOrder,e));
                     }else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
-                    let e=action_sized(&mut c,p,&a,Action::IndustryNext,"Weiterblättern","icon-solo",522.,false,1,55.);
+                    let e=action_sized(&mut c,p,&a,Action::IndustryNext,lang.text("Weiterblättern","Next page"),"icon-solo",522.,false,1,55.);
                     if data.options.len()>1 {buttons.push((Action::IndustryNext,e));}else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
-                }else{text(&mut c,p,&a,"Noch keine bestätigten Angebote.",83.,335.,426.,23.,false,INK);}
-            }else{text(&mut c,p,&a,"Keine bestätigte Versorgungs- oder Forschungsautorität.",83.,286.,426.,23.,false,INK);}
-            buttons.push((Action::Back,action_sized(&mut c,p,&a,Action::Back,"Zurück","icon-back",582.,false,2,55.)));
+                }else{text(&mut c,p,&a,lang.text("Noch keine bestätigten Angebote.","No confirmed offers yet."),83.,335.,426.,23.,false,INK);}
+            }else{text(&mut c,p,&a,lang.text("Keine bestätigte Versorgungs- oder Forschungsautorität.","No confirmed supply or research authority."),83.,286.,426.,23.,false,INK);}
+            buttons.push((Action::Back,action_sized(&mut c,p,&a,Action::Back,lang.text("Zurück","Back"),"icon-back",582.,false,2,55.)));
         }
         Page::Shop => {
             if let Some(item) = data.catalog.get(s.catalog_index) {
@@ -1312,7 +1338,7 @@ fn rebuild(
                     ImageNode::new(server.load(item.illustration.clone())),
                     pos(107., 248., 105., 105.),
                 ));
-                text(&mut c, p, &a, &item.name, 233., 259., 273., 26., true, INK);
+                text(&mut c,p,&a,&lang.equipment_name(&item.id,&item.name),233.,259.,273.,26.,true,INK);
                 text(
                     &mut c,
                     p,
@@ -1358,7 +1384,7 @@ fn rebuild(
                     p,
                     &a,
                     Action::Order,
-                    item.action_label.text(),
+                    item.action_label.text(lang),
                     "icon-settings",
                     460.,
                     true,
@@ -1370,7 +1396,7 @@ fn rebuild(
                     buttons.push((Action::Order, e));
                 }
             }
-            let browse = action(&mut c,p,&a,Action::Browse,"Weiterblättern","icon-solo",528.,false,1);
+            let browse = action(&mut c,p,&a,Action::Browse,lang.text("Weiterblättern","Next page"),"icon-solo",528.,false,1);
             if data.catalog.len() < 2 {
                 c.entity(browse).insert(InteractionDisabled).remove::<TabIndex>();
             } else {
@@ -1383,7 +1409,7 @@ fn rebuild(
                     p,
                     &a,
                     Action::Back,
-                    "Zurück",
+                    lang.text("Zurück","Back"),
                     "icon-back",
                     594.,
                     false,
@@ -1399,9 +1425,9 @@ fn rebuild(
         if s.page == Page::Shop {
             ""
         } else if s.page == Page::Home {
-            "TAB   AUSWÄHLEN     ·     ENTER   ÖFFNEN"
+            lang.text("TAB   AUSWÄHLEN     ·     ENTER   ÖFFNEN","TAB   SELECT     ·     ENTER   OPEN")
         } else {
-            "ESC   ZURÜCK      ·      TAB   WEITER"
+            lang.text("ESC   ZURÜCK      ·      TAB   WEITER","ESC   BACK      ·      TAB   NEXT")
         },
         83.,
         642.,
@@ -1447,9 +1473,11 @@ fn validate(
     port: Query<&EditableText, With<Port>>,
     data: Res<BookData>,
     access: Option<Res<ForestBookAccess>>,
+    language:Option<Res<ForestBookLanguage>>,
     mut hints: Query<(&mut Text, &mut TextColor), With<Hint>>,
     mut err: Query<&mut Visibility, With<ErrRing>>,
 ) {
+    let lang=language.as_ref().map_or(Language::De,|v|v.0);
     if s.hidden || !matches!(s.page, Page::Invite | Page::Host) {
         return;
     }
@@ -1482,11 +1510,11 @@ fn validate(
         let valid = host_allowed && port_number(&s.port).is_some() && !access.as_ref().is_some_and(|a| a.busy);
         for (mut h, mut color) in &mut hints {
             let msg = if !host_allowed {
-                "Host in diesem lokalen Profil nicht verfuegbar."
+                lang.text("Host in diesem lokalen Profil nicht verfuegbar.","Hosting is unavailable in this local profile.")
             } else if valid {
-                "0 wählt einen freien Port."
+                lang.text("0 wählt einen freien Port.","0 selects an available port.")
             } else {
-                "Port ungültig · Erlaubt sind 0 bis 65535."
+                lang.text("Port ungültig · Erlaubt sind 0 bis 65535.","Invalid port · Use 0 to 65535.")
             };
             if h.0 != msg {
                 h.0 = msg.into();
@@ -1527,15 +1555,15 @@ fn validate(
     }
     for (mut h, mut ink) in &mut hints {
         let content = if invalid {
-            "Noch kein gültiger Code · 8 Zeichen nötig"
+            lang.text("Noch kein gültiger Code · 8 Zeichen nötig","No valid code yet · 8 characters required")
         } else if code_valid(&s.code) && s.address.trim().is_empty() {
-            "Die Adresse der Station fehlt noch."
+            lang.text("Die Adresse der Station fehlt noch.","The station address is missing.")
         } else if code_valid(&s.code) && !draft_ready(&s, &data) {
-            "Adresse für diesen Zugang nicht gültig."
+            lang.text("Adresse für diesen Zugang nicht gültig.","Address not valid for this invitation.")
         } else if draft_ready(&s, &data) {
-            "Einladung vollständig · bereit zum Prüfen."
+            lang.text("Einladung vollständig · bereit zum Prüfen.","Invitation complete · ready to check.")
         } else {
-            "8 Zeichen von deinem Mitspieler"
+            lang.text("8 Zeichen von deinem Mitspieler","8 characters from your teammate")
         };
         if h.0 != content {
             h.0 = content.into();
@@ -1557,6 +1585,7 @@ fn validate(
 fn style(
     a: Res<Art>,
     s: Res<FieldState>,
+    language:Option<Res<ForestBookLanguage>>,
     focus: Res<InputFocus>,
     mut buttons: Query<(
         Has<Primary>,
@@ -1568,6 +1597,7 @@ fn style(
     mut rings: Query<(&Ring, &mut Visibility)>,
     mut captions: Query<(&OptionLabel, &mut Text)>,
 ) {
+    let lang=language.as_ref().map_or(Language::De,|v|v.0);
     for (primary, hover, press, off, mut img) in &mut buttons {
         let name = if off {
             "button-disabled"
@@ -1595,16 +1625,16 @@ fn style(
         let label = match k.0 {
             Action::Quiet => {
                 if s.quiet {
-                    "Ruhige Bewegung: Ein"
+                    lang.text("Ruhige Bewegung: Ein","Reduced motion: On")
                 } else {
-                    "Ruhige Bewegung: Aus"
+                    lang.text("Ruhige Bewegung: Aus","Reduced motion: Off")
                 }
             }
             Action::Dusk => {
                 if s.dusk {
-                    "Himmel: Aprikosenabend"
+                    lang.text("Himmel: Aprikosenabend","Sky: Apricot evening")
                 } else {
-                    "Himmel: Eistag"
+                    lang.text("Himmel: Eistag","Sky: Frosty day")
                 }
             }
             _ => continue,
@@ -1673,6 +1703,16 @@ mod tests {
         assert!(!s.is_hidden());
         assert_eq!(s.page, Page::Pause);
         assert!(s.trail.is_empty());
+    }
+    #[test]
+    fn language_changes_only_the_display_of_existing_typed_actions(){
+        let request=ForestBookIntent::SetLanguage(ForestBookLanguage::default().0.other());
+        assert_eq!(request,ForestBookIntent::SetLanguage(Language::En));
+        for label in [CatalogActionLabel::PurchaseRequest,CatalogActionLabel::Equip,CatalogActionLabel::Equipped,CatalogActionLabel::Unavailable]{
+            assert_ne!(label.text(Language::De),label.text(Language::En));
+        }
+        assert_eq!(ForestGraphicsLevel::Balanced.label(Language::De),"Ausgewogen");
+        assert_eq!(ForestGraphicsLevel::Balanced.label(Language::En),"Balanced");
     }
     #[test]
     fn field_eligibility_never_bypasses_the_authoritative_validator() {

@@ -17,7 +17,7 @@ mod station_runtime;
 #[derive(Clone,Copy)]
 enum Candidate{Building(BuildCandidate),Robot{kind:RobotKind,ground:DVec3}}
 #[derive(Resource)]
-struct IndustryInput{home:DVec3,pending:Option<(replica::WorldIdentity,Command)>,offer:Option<(OfferId,Candidate)>}
+struct IndustryInput{home:DVec3,legacy_home:DVec3,combined_world:Option<replica::WorldIdentity>,pending:Option<(replica::WorldIdentity,Command)>,offer:Option<(OfferId,Candidate)>}
 impl IndustryInput{fn clear(&mut self){self.pending=None;self.offer=None;}}
 
 pub(super) fn home_direction(world:&World)->Result<DVec3,String>{
@@ -28,7 +28,7 @@ pub(super) fn home_direction(world:&World)->Result<DVec3,String>{
 }
 pub(super) fn install(app:&mut App,industry:bool)->Result<(),String>{
     let home=home_direction(app.world())?;
-    app.insert_resource(IndustryInput{home,pending:None,offer:None})
+    app.insert_resource(IndustryInput{home,legacy_home:home,combined_world:None,pending:None,offer:None})
         .init_resource::<NativeSessionIndustry>().init_resource::<IndustryPresentation>().init_resource::<RobotPresentation>()
         .init_resource::<station_runtime::NativeStationUi>();
     if industry{
@@ -42,9 +42,30 @@ pub(super) fn install(app:&mut App,industry:bool)->Result<(),String>{
     Ok(())
 }
 pub(super) fn originals_ready(world:&World)->bool{IndustryModels::ready(world)&&native_gas::NativeGasSites::ready(world)&&RobotModels::ready(world)}
+/// Bind the one native industry input/presentation to its *actual* selected
+/// original Homebase anchor, not the legacy seeded village. Called as part
+/// of installing the still-quarantined combined pair; no world tick or debit.
+pub(super) fn bind_combined_home(world:&mut World)->Result<(),String>{
+    let (identity,home)={let play=world.resource::<NativeSessionPlay>();let owner=world.resource::<ExtendedSessionOwner>();
+        if !owner.combined_station_industry_enabled()||play.bridge.extended_world_identity()!=Some(owner.world_identity()){
+            return Err("actual combined industry owner/home binding missing".into());}
+        let plan=native_homebase::selected_station_reservation(world,&play.bridge).ok_or("actual combined immutable original home anchor missing")?;
+        let home=plan.base().frame.origin.try_normalize().ok_or("actual combined home anchor invalid")?;
+        if play.normal_homebase_direction!=Some(home){return Err("actual combined home map/industry anchor differs".into());}
+        (owner.world_identity(),home)};
+    let mut input=world.resource_mut::<IndustryInput>();
+    if input.combined_world.is_some()&&input.combined_world!=Some(identity){return Err("foreign combined industry input binding".into());}
+    input.clear();input.home=home;input.combined_world=Some(identity);Ok(())
+}
+fn current_home_matches(world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,input:&IndustryInput)->bool{
+    if !owner.combined_station_industry_enabled(){return input.combined_world.is_none()&&input.home==input.legacy_home;}
+    input.combined_world==Some(owner.world_identity())&&play.bridge.extended_world_identity()==input.combined_world
+        &&play.normal_homebase_direction==Some(input.home)
+        &&native_homebase::selected_station_reservation(world,&play.bridge).is_some_and(|p|p.base().frame.origin.try_normalize()==Some(input.home))
+}
 pub(super) fn clear(world:&mut World){
     station_runtime::clear(world);
-    if let Some(mut input)=world.get_resource_mut::<IndustryInput>(){input.clear();}
+    if let Some(mut input)=world.get_resource_mut::<IndustryInput>(){input.clear();input.home=input.legacy_home;input.combined_world=None;}
     if let Some(mut industry)=world.get_resource_mut::<NativeSessionIndustry>(){industry.clear();}
     if world.contains_resource::<IndustryPresentation>(){world.resource_scope(|w,mut p:Mut<IndustryPresentation>|p.clear(w));}
     if world.contains_resource::<RobotPresentation>(){world.resource_scope(|w,mut p:Mut<RobotPresentation>|p.clear(w));}
@@ -59,6 +80,8 @@ pub(super) fn queue(world:&mut World,epoch:u64,profile:u64,command:Command)->Res
     if play.bridge.role()==SessionRole::Guest||play.bridge.extended_world_identity()!=Some(expected)||owner.world_identity()!=expected
         ||play.fatal_visual||play.bridge.fault().is_some()||owner.fault().is_some()||play.bridge.station_solo_pending()||owner.station_activation_pending(){return Err("Veraltete oder nicht lokale Industrieaktion.".into());}
     if world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()){return Err("Fahrzeug zuerst verlassen.".into());}
+    if !world.get_resource::<IndustryInput>().is_some_and(|input|current_home_matches(world,play,owner,input)){
+        return Err("Aktueller Industriebasis-Nachweis fehlt.".into());}
     let mut input=world.get_resource_mut::<IndustryInput>().ok_or("Industrie-Feldbuch nicht verbunden.")?;
     if input.pending.is_some(){return Err("Eine Industrieaktion ist bereits offen.".into());}
     input.pending=Some((expected,command));Ok(())
@@ -263,6 +286,21 @@ fn tick_with_optional_storage(world:&mut World,play:&mut NativeSessionPlay,owner
 /// accepted tick. Root's same frame finalizer always runs afterwards.
 pub(super) fn dispatch(world:&mut World,contacts:&mut SystemState<SceneContactQuery>){
     if !world.contains_resource::<NativeSessionPlay>()||!world.contains_resource::<ExtendedSessionOwner>(){return;}
+    let (valid_binding,quarantine,combined,coherent_pending,faulted)={let play=world.resource::<NativeSessionPlay>();let owner=world.resource::<ExtendedSessionOwner>();
+        (current_home_matches(world,play,owner,world.resource::<IndustryInput>()),owner.station_activation_pending(),owner.combined_station_industry_enabled(),
+            owner.station_activation_pending()==play.bridge.station_solo_pending(),play.fatal_visual||play.bridge.fault().is_some()||owner.fault().is_some())};
+    if !valid_binding||!coherent_pending{let mut play=world.resource_mut::<NativeSessionPlay>();play.fatal_visual=true;play.status="Industrie-Basis/Quarantaene-Bindung ungueltig".into();return;}
+    if faulted{
+        world.resource_mut::<IndustryInput>().clear();world.resource_mut::<NativeSessionIndustry>().clear();return;
+    }
+    if quarantine{
+        // No command, discovery, robot, kWh transfer, rank or industry
+        // frame advances before the same actual combined owner is released.
+        // Existing presentation synchronizes only already-paid/restored
+        // immutable rows under the loading camera, with no simulation.
+        if combined{if let Err(e)=sync_presentations(world){let mut play=world.resource_mut::<NativeSessionPlay>();play.fatal_visual=true;play.status=format!("Industrie-Restore-Darstellung: {e}");}}
+        return;
+    }
     // The station physical inspection uses the actual installed owner and
     // same canonical frame. Consume only its exact command from this one
     // existing pending slot before ordinary industry owner resource scopes.
@@ -313,7 +351,9 @@ pub(super) fn dispatch(world:&mut World,contacts:&mut SystemState<SceneContactQu
 /// native lifetime is exposed, and after actual confirmed Industry dispatch.
 pub(super) fn sync_presentations(world:&mut World)->Result<(),String>{
     if !world.contains_resource::<ExtendedSessionOwner>()||!world.contains_resource::<IndustryInput>(){return Ok(());}
-    let home=world.resource::<IndustryInput>().home;let p=world.resource::<Pilot>();let (frame,observer)=(p.frame,p.dir);
+    let input=world.resource::<IndustryInput>();let play=world.resource::<NativeSessionPlay>();let owner=world.resource::<ExtendedSessionOwner>();
+    if !current_home_matches(world,play,owner,input){return Err("actual native industry home binding differs".into());}
+    let home=input.home;let p=world.resource::<Pilot>();let (frame,observer)=(p.frame,p.dir);
     world.resource_scope(|world,play:Mut<NativeSessionPlay>|{
         let frost=play.bridge.surface().ok_or("actual confirmed surface unavailable")?;
         world.resource_scope(|world,owner:Mut<ExtendedSessionOwner>|{
@@ -331,6 +371,8 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
     if state.is_hidden()||state.page!=cozy_menu::Page::Industry{return None;}
     let Some(input)=world.get_resource::<IndustryInput>() else{return Some(ForestBookIndustry{world:None,summary:"Nur im expliziten erweiterten Spielstand verfuegbar.".into(),options:vec![]});};
     let play=world.get_resource::<NativeSessionPlay>();let owner=world.get_resource::<ExtendedSessionOwner>();
+    if play.zip(owner).is_some_and(|(p,o)|!current_home_matches(world,p,o,input)||o.station_activation_pending()){
+        return Some(ForestBookIndustry{world:None,summary:"Industriebasis wird bestaetigt.".into(),options:vec![]});}
     let scene=play.zip(owner).and_then(|(p,o)|IndustryScene::current(world,p,o,input.home,None));let access=play.map(|p|ResearchAccess::current(world,p,input.home,owner));
     let data=world.get_resource::<NativeSessionIndustry>()?.snapshot(play.map(|p|&p.bridge),owner,world.get_resource::<WorldView>().map(|v|v.layout.as_ref()),
         scene.as_ref().map(|s|s as &dyn global_extended_owner::NativeIndustryScene),access.as_ref().map(|s|s as &dyn NativeResearchAccess));
@@ -354,7 +396,15 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
     summary.push('\n');summary.push_str(actual_charge.as_deref().or(scanner.as_deref()).unwrap_or("Gasnetz: kein Gasverbraucher"));
     let mut options=Vec::new();
     let selected_station=owner.is_some_and(|o|o.station_selection().is_some());
-    if selected_station{if let Some((station_summary,station_options))=station_runtime::options(world){summary=station_summary;options.extend(station_options);}}
+    let combined=owner.is_some_and(|o|o.combined_station_industry_enabled());
+    if selected_station{if let Some((station_summary,station_options))=station_runtime::options(world){
+        if combined{
+            // Preserve the actual station tier PLUS storage/actual flow or
+            // scanner in the existing three compact header rows.
+            summary=format!("{}\n{} Speicher: {:.2} kWh | Gas {}\n{}",station_summary.lines().next().unwrap_or("Station nicht bestaetigt"),
+                storage_count,stored,data.supply.fields.len(),actual_charge.as_deref().or(scanner.as_deref()).unwrap_or("Gasnetz: kein Gasverbraucher"));
+        }else{summary=station_summary;}
+        options.extend(station_options);}}
     for &kind in &data.supply.build_targets{let (command,detail)=match kind{
         BuildKind::Speicher=>(Command::QuoteStorage,if owner.is_some_and(|o|o.storage_power_enabled()){"Freien Boden anvisieren; versorgt spaeter geparkte Fahrzeuge."}else{"Auf freien Bodenplatz zielen; echtes Angebot pruefen."}),
         BuildKind::Solarzelle{speicher}=>(Command::QuoteSolar{storage_id:speicher.0},"Auf freien Bodenplatz zielen; Solarkabel wird geprueft."),
@@ -364,7 +414,7 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
         options.push(ForestIndustryOption{title:build_title(kind),detail:detail.into(),availability:availability(&data.supply.access),enabled:data.supply.access.enabled()&&input.pending.is_none(),command});
     }
     let robots_available=play.is_some_and(|p|p.bridge.role()==SessionRole::Solo&&RobotModels::ready(world))&&data.robotics.access.enabled();
-    for (large,title) in [(false,"Kleiner Roboter"),(true,"Grosser Roboter")].into_iter().filter(|_|!selected_station){
+    for (large,title) in [(false,"Kleiner Roboter"),(true,"Grosser Roboter")].into_iter().filter(|_|!selected_station||combined){
         options.push(ForestIndustryOption{title:title.into(),detail:"Auf einen freien Bodenplatz zielen; echtes Angebot pruefen.".into(),
             availability:if robots_available{availability(&data.robotics.access)}else{"Nur echter Solo-Roboterbetrieb".into()},enabled:robots_available&&input.pending.is_none(),command:Command::QuoteRobot{large}});
     }
