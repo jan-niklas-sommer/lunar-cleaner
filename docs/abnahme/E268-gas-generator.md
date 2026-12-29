@@ -1,0 +1,68 @@
+# E268 - stationary gas-to-electric generator: original asset candidate
+
+New model only, no replacement of the approved original supply/Claude
+bank. Editable recipe:
+art/claude-cozy/infrastructure/supply/gasgenerator.py. Runtime candidate:
+assets/models/supply/gasgenerator.glb.
+
+Cozy original palette (cream insulated body, teal formed hood, mustard
+valve controls, steel hardware, dark rubber), inset radiator grille and
+console, shared physical skid, true radial gas inlet, separate electrical
+socket/boot and actual connected internal short feed, roof exhaust with
+open rim. Closed authored geometry in metres, +Y up/-Z forward.
+Original existing project Cozy toolkit and materials; no third-party
+asset or brand. Scalar PBR, no constant emission or static running
+animation. The actual fuel/energy owner must drive any flow/signal/sound.
+Existing shared trim binder requires original sequential unindexed
+triangle charts, whereas the Cozy exporter emits deduplicated indexed
+meshes: no unsafe trim conversion or fake UV proof. A later real
+material/UV and native visual acceptance pass remains open.
+
+Native connector contract: one empty Ground origin, full actual model
+bounds measured from loaded GLB, unique actual visible mesh ancestor
+Gas inlet manifold centred (-1.68, .40, .15), radius .44, y .28-.52;
+GasInlet at (-1.68, .42, .15). Independent actual mesh ancestor
+Power outlet boot centred (1.56, .087, -.10), physical low rim
+(y .015-.159), PowerOutlet at (1.835, .075, -.10). Real cabinet mesh
+ancestor Generator cabinet (excluding independent external ports), one
+Generator status face, Effect at the actual exhaust top. Inlet pipe
+must approach its physical external radial manifold, never across the
+cabinet, internal feed or power outlet. Outlet cable must depart the
+real outward boot perimeter and use a grounded verified cable path.
+Do not rotate/scale the loaded model or infer a new socket from its
+overall AABB. Separate actual paid upstream gas and storage electricity
+link proofs are required, not the historical single-link placeholder.
+
+This asset by itself does not add a BuildKind, runtime model registry,
+placement/connector/collision, gas-to-electric conversion, purchase,
+energy receipt, save, package, audio or co-op behavior. It remains a
+source candidate until those exact selected-profile paths and genuine
+native proofs are integrated. Do not make it mandatory in historical
+packages or reinterpret old Saves. Reproduction builds only this model:
+python -B art/claude-cozy/infrastructure/supply/gasgenerator.py.
+No GPU/render/test run on Jan's computer.
+
+## Actual single-asset export and metadata
+
+Lightweight source export succeeded: 12,054 triangles, 32 nodes,
+14 meshes, 11 original scalar PBR materials, 354,184 bytes, no external
+image URI. Exact output Git blob 4d8b6525841088c7a97a086918f7ccc2dc4b0251,
+SHA-256 ef5b62d1c13d90c4ce001e5767ea97581f7961a598176823a42100c5432a0f98.
+Exact editable source Git blob abc05bbf7fadda68d1066b8445f7a556723a4cd9,
+SHA-256 b3695c5510ab8731ac3e48c9091beb65dde599d2c6e24314b0f1162cbfde245d.
+
+Read-only GLB header/accessor bounds, in model meters (rounded here):
+
+| Actual named mesh ancestor | Minimum | Maximum |
+|---|---|---|
+| Ground/full model | (-2.16886, -0.03, -0.841) | (1.995, 2.347, 0.795) |
+| Generator cabinet | (-1.155, 0.21, -0.841) | (1.155, 2.347, 0.795) |
+| Gas inlet manifold | (-2.11679, 0.28, -0.29) | (-1.24321, 0.52, 0.59) |
+| Power outlet boot | (1.285, 0.015, -0.315) | (1.835, 0.159, 0.115) |
+
+The actual radial mesh's discretized X extrema are slightly inside the
+nominal radius. Native must measure the loaded real mesh, not round up
+an invented geometry; the precise local authored inlet anchor remains
+(-1.68, .42, .15). This is only export/metadata evidence, not native
+import, closed-collider validation, image or actual power-generation
+acceptance. No model previews, game build or tests run.
