@@ -546,6 +546,16 @@ impl NativeBookController {
 
 pub(super) fn install(app:&mut App) {
     native_language::install(app).expect("invalid explicit private Forest language preference");
+    register(app);
+}
+/// Same actual Fieldbook and selected local language owner. This is a typed
+/// future product install prerequisite, not a new role selector or launch.
+pub(super) fn install_product(app:&mut App,file:product_startup::ProductPreferenceFile)->Result<(),String>{
+    native_language::install_product(app,file)?;
+    register(app);
+    Ok(())
+}
+fn register(app:&mut App) {
     let owner=app.world().resource::<NativeBookController>();
     let initial=ForestBookAccess {can_continue:owner.can_continue(),fresh_solo:owner.fresh_solo,fresh_host:owner.fresh_host,can_join_file:!owner.solo_only(),..default()};
     let data=BookData {port_suggestion:owner.host_port.to_string(),..default()};

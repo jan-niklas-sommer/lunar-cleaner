@@ -18,6 +18,8 @@ mod cozy_hud;
 mod cozy_menu;
 #[path = "../src/studio/locale.rs"]
 mod locale;
+#[path = "../src/forest_planet/product_startup.rs"]
+mod product_startup;
 #[path = "support/forest_session_language.rs"]
 mod native_language;
 #[path = "support/forest_fieldbook_session.rs"]
@@ -656,8 +658,29 @@ fn private_join_path(path: &Path) -> Result<PathBuf,String> {
         .ok_or("invalid private join file name")?;
     Ok(parent.join(name))
 }
+/// The current candidate still resolves its explicit env/user-home path
+/// exactly as before. Future approved product files never use that resolver.
+enum NativePreferencePath {
+    Candidate(PathBuf),Product(product_startup::ProductPreferenceFile),
+}
+impl NativePreferencePath {
+    fn path(&self)->&Path{match self{Self::Candidate(path)=>path,Self::Product(file)=>file.path()}}
+    fn revalidate(&self,kind:product_startup::ProductPreferenceKind,candidate:fn(&std::ffi::OsStr)->Result<PathBuf,String>)->Result<PathBuf,String>{
+        match self{Self::Candidate(path)=>candidate(path.as_os_str()),Self::Product(file)=>Ok(file.revalidate(kind)?.to_path_buf())}
+    }
+}
 fn write_private_join_ticket(path:&Path,ticket:preview_coop::JoinTicket) -> Result<(),String> {
-    let path=private_join_path(path)?;
+    write_join_ticket_at(&private_join_path(path)?,ticket)
+}
+/// Only the approved product's typed target can use this future route. No
+/// raw path, env fallback, different product profile or overwrite authority.
+fn write_product_join_ticket(target:product_startup::ProductInviteTarget,ticket:preview_coop::JoinTicket)->Result<PathBuf,String>{
+    if ticket.world.profile!=target.profile(){return Err("private invitation belongs to another product profile".into());}
+    let path=target.revalidate()?.to_path_buf();
+    write_join_ticket_at(&path,ticket)?;
+    Ok(path) // Only the successfully created filename, never its secret contents.
+}
+fn write_join_ticket_at(path:&Path,ticket:preview_coop::JoinTicket)->Result<(),String>{
     let mut options=std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.mode(0o600); }
@@ -672,11 +695,35 @@ fn read_private_join_ticket(path:&Path, scope:preview_coop::TransportScope) -> R
     // home). No automatic file discovery, and never echo any file contents.
     let resolved=std::fs::canonicalize(&path).map_err(|_|"private join file unavailable")?;
     if resolved!=path { return Err("private join file must not be a redirected path".into()); }
-    let mut contents=String::new();
     let file=std::fs::File::open(&resolved).map_err(|_|"private join file unavailable")?;
     if !file.metadata().map_err(|_|"private join file metadata unavailable")?.is_file() {
         return Err("private join path must be a regular file".into());
     }
+    read_join_ticket_from(&file,scope)
+}
+/// Explicit already selected product invitation, never scan/download/guess a
+/// file. The same real scope/token parser is used; expected Host profile is
+/// checked before a future role owner can connect.
+fn read_product_join_ticket(source:&product_startup::ProductJoinSource,scope:preview_coop::TransportScope)->Result<preview_coop::JoinTicket,String>{
+    let path=source.revalidate()?;
+    let before=std::fs::symlink_metadata(path).map_err(|_|"private join file unavailable")?;
+    source.check_metadata(&before)?;
+    let mut options=std::fs::OpenOptions::new();options.read(true);
+    #[cfg(windows)] {use std::os::windows::fs::OpenOptionsExt; options.custom_flags(0x0020_0000);}
+    let file=options.open(path).map_err(|_|"private join file unavailable")?;
+    let opened=file.metadata().map_err(|_|"private join file metadata unavailable")?;
+    source.check_metadata(&opened)?;
+    let stamp=before.modified().map_err(|_|"private join file timestamp unavailable")?;
+    if opened.len()!=before.len()||opened.modified().ok()!=Some(stamp){return Err("private join file changed before read".into());}
+    let ticket=read_join_ticket_from(&file,scope)?;
+    let after=std::fs::symlink_metadata(source.revalidate()?).map_err(|_|"private join file unavailable")?;
+    source.check_metadata(&after)?;
+    if after.len()!=before.len()||after.modified().ok()!=Some(stamp){return Err("private join file changed during read".into());}
+    if ticket.world.profile!=source.profile(){return Err("private invitation belongs to another product profile".into());}
+    Ok(ticket)
+}
+fn read_join_ticket_from(file:&std::fs::File,scope:preview_coop::TransportScope)->Result<preview_coop::JoinTicket,String>{
+    let mut contents=String::new();
     file.take(513).read_to_string(&mut contents).map_err(|_|"invalid private join file")?;
     if contents.len()>512 { return Err("private join file exceeds size limit".into()); }
     let lines=contents.lines().collect::<Vec<_>>();

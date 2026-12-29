@@ -20,7 +20,7 @@ fn parse_marker(bytes:&[u8])->Result<Language,String>{
 }
 #[derive(Resource)]
 struct NativeLanguagePreference{
-    path:Option<PathBuf>,
+    path:Option<NativePreferencePath>,
     // Optimistic comparison against the exact marker actually read from our
     // selected file, NOT another mutable/current language selection.
     expected:Option<Marker>,
@@ -83,10 +83,12 @@ fn create_pending(path:&Path)->Result<(PathBuf,File),String>{
     }
     Err("private language preference pending-name limit reached".into())
 }
-fn persist(path:&Path,expected:Option<Marker>,wanted:Marker)->Result<(),String>{
-    // Recheck the selected private location; no other path or extension is
-    // admitted by an update, and old saves/legacy Preferences cannot match.
-    if !same_path(&selected_path(path.as_os_str())?,path){return Err("private language preference location changed".into());}
+fn persist(selection:&NativePreferencePath,expected:Option<Marker>,wanted:Marker)->Result<(),String>{
+    // Recheck the selected private location; the typed future product root
+    // never falls back to the currently explicit candidate env resolver.
+    let path=selection.path();
+    let kind=product_startup::ProductPreferenceKind::Language;
+    if !same_path(&selection.revalidate(kind,selected_path)?,path){return Err("private language preference location changed".into());}
     if read_marker(path)?!=expected{return Err("private language preference changed; restart or choose a separate file".into());}
     let (pending,mut file)=create_pending(path)?;
     let write=file.write_all(&wanted).and_then(|_|file.sync_all());drop(file);
@@ -94,7 +96,7 @@ fn persist(path:&Path,expected:Option<Marker>,wanted:Marker)->Result<(),String>{
     let result=write.map_err(|_|"private language preference write failed".to_owned()).and_then(|_|{
         // Reconfirm the exact previously seen owned marker immediately
         // before publication. First creation never clobbers a new file.
-        if !same_path(&selected_path(path.as_os_str())?,path)||read_marker(path)?!=expected{
+        if !same_path(&selection.revalidate(kind,selected_path)?,path)||read_marker(path)?!=expected{
             return Err("private language preference changed before publication".into());}
         if expected.is_none(){fs::hard_link(&pending,path).map_err(|_|"private language preference could not be published without overwrite".to_owned())?;}
         else{fs::rename(&pending,path).map_err(|_|"private language preference replacement failed".to_owned())?;moved=true;}
@@ -111,11 +113,19 @@ fn persist(path:&Path,expected:Option<Marker>,wanted:Marker)->Result<(),String>{
 /// access at all and a German session default. A missing explicitly selected
 /// new file is not created until an actual accepted language-button action.
 pub(super) fn install(app:&mut App)->Result<(),String>{
+    install_selected(app,||std::env::var_os(PATH_KEY).map(|p|selected_path(&p).map(NativePreferencePath::Candidate)).transpose())
+}
+/// Future approved product source only; same local marker, state and writer,
+/// never its development environment path or a second language owner.
+pub(super) fn install_product(app:&mut App,file:product_startup::ProductPreferenceFile)->Result<(),String>{
+    install_selected(app,||{file.revalidate(product_startup::ProductPreferenceKind::Language)?;Ok(Some(NativePreferencePath::Product(file)))})
+}
+fn install_selected(app:&mut App,choose:impl FnOnce()->Result<Option<NativePreferencePath>,String>)->Result<(),String>{
     if app.world().contains_resource::<ForestBookLanguage>()||app.world().contains_resource::<NativeLanguagePreference>(){
         return Err("duplicate actual native language owner".into());
     }
-    let path=std::env::var_os(PATH_KEY).map(|p|selected_path(&p)).transpose()?;
-    let expected=path.as_deref().map(read_marker).transpose()?.flatten();
+    let path=choose()?;
+    let expected=path.as_ref().map(|p|read_marker(p.path())).transpose()?.flatten();
     let language=expected.as_ref().map(|row|parse_marker(row)).transpose()?.unwrap_or_default();
     app.insert_resource(ForestBookLanguage(language)).insert_resource(NativeLanguagePreference{path,expected});
     Ok(())
@@ -131,7 +141,7 @@ pub(super) fn apply(world:&mut World,language:Language)->Result<(),String>{
     let preference=world.get_resource::<NativeLanguagePreference>().ok_or("local language preference not connected")?;
     if current==language{return Ok(());}
     let wanted=marker(language);
-    if let Some(path)=preference.path.as_deref(){
+    if let Some(path)=preference.path.as_ref(){
         persist(path,preference.expected,wanted)?;
         world.resource_mut::<NativeLanguagePreference>().expected=Some(wanted);
     }
