@@ -1799,13 +1799,13 @@
     },
     {
       "task": "E250-QA-COMPILER",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "docs/abnahme/E250-20261229-compiler.md"
       ],
-      "note": "Exact 3781ef4d 12-target green and native product build Exit0 515.011s, 747 HD assets independent. No own active compiler, external other jobs started; UI permission awaiting user. Native HD readiness/actual play/cold save remains open.",
-      "updated": "2026-12-29T16:36:26+00:00"
+      "note": "One grouped check on pinned coherent 19f87fb6; exact selected source, no GPU or duplicate external build",
+      "updated": "2026-12-29T16:54:35+00:00"
     },
     {
       "task": "E250-QA-ROOTS",
@@ -1859,6 +1859,16 @@
       ],
       "note": "Historic actual proof preserved; only global_story_adapter.rs released to Doti, remaining historical scopes unchanged",
       "updated": "2026-12-29T16:17:28+00:00"
+    },
+    {
+      "task": "E250-QA-CAREER-FORECAST",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E250-20261229-economy.md"
+      ],
+      "note": "Actual independent E269 source unit tests and conditional forecast; no live claim",
+      "updated": "2026-12-29T16:53:52+00:00"
     }
   ],
   "acks": [
@@ -2014,5 +2024,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:52:37+00:00"
+  "reported_at": "2026-12-29T16:54:35+00:00"
 }
