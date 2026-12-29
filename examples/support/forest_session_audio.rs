@@ -3,6 +3,8 @@
 use super::*;
 use bevy::{audio::{AudioSink,AudioSinkPlayback,GlobalVolume,Volume},input_focus::InputFocus,ui::InteractionDisabled,ui_widgets::Activate};
 use global_session_audio::{MenuCue,SessionAudioBridge,SessionAudioRead,SessionMenuAudio,SessionMenuCues};
+#[path="forest_session_robot_audio.rs"]
+mod robot_audio;
 
 #[derive(Resource)]
 struct AudioSourceRoot { root:PathBuf,fieldbook:bool }
@@ -110,6 +112,10 @@ fn load_audio(mut commands:Commands,root:Res<AudioSourceRoot>,mut clips:ResMut<A
         }
     }
     if root.fieldbook {
+        match robot_audio::RobotAudioCues::original(&root.root,&mut clips){
+            Ok(cues)=>{commands.insert_resource(cues);}
+            Err(e)=>eprintln!("E268_NATIVE_ROBOT_AUDIO original bank unavailable: {e}"),
+        }
         match SessionMenuCues::load_originals(&root.root,&mut clips) {
             Ok(cues)=>{commands.insert_resource(cues);}
             Err(e)=>eprintln!("E270_MENU_AUDIO original bank unavailable: {e}"),
@@ -165,9 +171,9 @@ fn present_audio(
     book:Option<Res<cozy_menu::FieldState>>,map:Option<Res<native_interface::NativeMapFrame>>,
     volume:Option<Res<GlobalVolume>>,mut last_gain:Local<Option<f32>>,mut audio:Local<SessionAudioBridge>,
     weather_context:(Option<Res<WeatherAmbienceCues>>,Option<Res<native_visuals::NativeVisualSession>>,
-        Local<WeatherAmbience>,Query<&mut AudioSink>,Res<Time>,Option<Res<fleet::Fleet>>),
+        Local<WeatherAmbience>,Query<&mut AudioSink>,Res<Time>,Option<Res<fleet::Fleet>>,robot_audio::RobotAudioContext),
 ) {
-    let (weather_bank,visuals,mut weather_bed,mut sinks,time,fleet)=weather_context;
+    let (weather_bank,visuals,mut weather_bed,mut sinks,time,fleet,mut robots)=weather_context;
     let gain=master_volume(volume.as_deref());
     // Bevy applies GlobalVolume to new sources itself, not existing sinks.
     // Stop owned voices on actual level change/mute, never double-multiply.
@@ -186,6 +192,7 @@ fn present_audio(
     if weather.is_some() {cfg.wind_gain=0.;}
     audio.present(&mut commands,&clips,cues.as_deref(),current.and_then(|p|p.bridge.surface()),read,cfg);
     weather_bed.present(&mut commands,&mut sinks,weather_bank.as_deref(),weather,clock.generation,time.delta_secs(),gain);
+    robots.present(&mut commands,&mut sinks,current,read,clock.generation,gain);
 }
 
 pub(super) fn menu_cue(world:&mut World,cue:MenuCue) {

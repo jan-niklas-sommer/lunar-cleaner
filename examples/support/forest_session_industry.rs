@@ -239,6 +239,7 @@ impl NativeSessionIndustry {
                             else if research_access.is_none(){Availability::Disabled(DisabledReason::MissingActualScene)}
                             else if !research_access.is_some_and(|a|a.local_rank_access(bridge,node)){Availability::Disabled(DisabledReason::LocalAccessDenied)}
                             else if node.track==global_research::ResearchTrack::Geology&&!research_access.is_some_and(|a|a.scanner_ready(bridge)){Availability::Disabled(DisabledReason::MissingActualScene)}
+                            else if node.track==global_research::ResearchTrack::Robotics&&!research_access.is_some_and(|a|a.robot_ready(bridge)){Availability::Disabled(DisabledReason::MissingActualScene)}
                             else if q.status==QuoteStatus::Ready{Availability::Ready}else{Availability::Disabled(DisabledReason::QuoteDenied(q.status))};
                         (Some(q),access)
                     }
@@ -379,6 +380,7 @@ struct ResearchRef<'a>{inner:&'a dyn NativeResearchAccess}
 impl NativeResearchAccess for ResearchRef<'_>{
     fn local_rank_access(&self,bridge:&GlobalSessionBridge,node:ResearchNode)->bool{self.inner.local_rank_access(bridge,node)}
     fn scanner_ready(&self,bridge:&GlobalSessionBridge)->bool{self.inner.scanner_ready(bridge)}
+    fn robot_ready(&self,bridge:&GlobalSessionBridge)->bool{self.inner.robot_ready(bridge)}
 }
 struct SceneRef<'a>{inner:&'a mut dyn NativeIndustryScene}
 impl ExtendedSceneWitness for SceneRef<'_>{
@@ -389,6 +391,8 @@ impl ExtendedSceneWitness for SceneRef<'_>{
     fn confirmed_saved_building(&self,b:&Building,link:Option<DVec3>,frost:&FrostSurface)->bool{self.inner.confirmed_saved_building(b,link,frost)}
     fn confirmed_saved_topology(&self,rows:&[Building],frost:&FrostSurface)->bool{self.inner.confirmed_saved_topology(rows,frost)}
     fn confirmed_scanner_catalogue(&self,forest:&crate::save::ForestWorldIdentity)->bool{self.inner.confirmed_scanner_catalogue(forest)}
+    fn confirmed_robot_consumer(&self,forest:&crate::save::ForestWorldIdentity)->bool{self.inner.confirmed_robot_consumer(forest)}
+    fn confirmed_saved_robot_topology(&self,robots:&BTreeMap<RobotId,Robot>,buildings:&BTreeMap<BuildingId,Building>,frost:&FrostSurface)->bool{self.inner.confirmed_saved_robot_topology(robots,buildings,frost)}
 }
 impl NativeIndustryScene for SceneRef<'_>{
     fn local_actor_ground(&self,bridge:&GlobalSessionBridge)->Option<DVec3>{self.inner.local_actor_ground(bridge)}
@@ -401,5 +405,6 @@ impl NativeIndustryScene for SceneRef<'_>{
     fn apply_service(&mut self,tick:u64,consumer:ConsumerId,delivered:ServiceNeed)->Result<(),String>{self.inner.apply_service(tick,consumer,delivered)}
     fn work_permits(&self,bridge:&GlobalSessionBridge,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{self.inner.work_permits(bridge,tick,dt,robots)}
     fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,toward:DVec3,seconds:f64)->Option<DVec3>{self.inner.traverse_robot(id,kind,from,toward,seconds)}
+    fn robot_heat_contact(&self,id:RobotId,kind:RobotKind,from:DVec3,reached:DVec3,frost:&FrostSurface)->Option<DVec3>{self.inner.robot_heat_contact(id,kind,from,reached,frost)}
     fn observe_ground(&mut self,read:&ExternalGroundRead<'_>)->Result<(),String>{self.inner.observe_ground(read)}
 }

@@ -1,0 +1,459 @@
+//! Native E268 robot yard. Exactly the already-paid GlobalAutomation rows,
+//! original imported geometry, current real scene and one owner frame.
+//! No new economy, frost raster, second clock or speculative heat receipts.
+use super::*;
+use bevy::{camera::primitives::Aabb,gltf::GltfAssetLabel,math::Affine3A,
+    mesh::VertexAttributeValues,world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
+use global_automation::{Robot,RobotActivity,RobotId,RobotKind,WorkPermit,MAX_ROUTE_CELLS};
+use global_session_bridge::{ExternalGroundCause,ExternalGroundRead};
+use thaw::FrostCell;
+use std::{cell::RefCell,collections::{BTreeMap,BTreeSet},sync::Mutex};
+
+const MAX_ROBOTS:usize=64;
+const YARD_M:f64=48.;
+const READY_M:f64=40.;
+const MAX_BLOCKERS:usize=4096;
+const MAX_VERTICES:usize=400_000;
+const SWEEP_STEP_M:f64=0.25;
+const BODY_PAD:f64=0.08;
+
+#[derive(Clone,Copy,Debug)]
+struct Shape{radius:f64,height:f64,effect:Vec3}
+struct Model{asset:Handle<WorldAsset>,shape:Option<Shape>}
+/// Shared only immutable deterministic vegetation rows for the current
+/// actual terrain/layout. No regenerated cell vegetation per drive substep.
+/// Replacing either authoritative Arc clears the entire diagnostic cache.
+#[derive(Default)]
+struct SeededCache{terrain:Option<Arc<ForestTerrain>>,layout:Option<Arc<ForestLayout>>,
+    cells:BTreeMap<layout::NodeId,Vec<layout::VegetationAnchor>>}
+#[derive(Resource)]
+pub(super) struct RobotModels{small:Model,large:Model,seeded:Mutex<SeededCache>}
+impl RobotModels{
+    pub(super) fn load(server:&AssetServer)->Self{
+        let model=|path:&'static str|Model{asset:server.load(GltfAssetLabel::Scene(0).from_asset(path)),shape:None};
+        Self{small:model("models/bots/kleiner_roboter.glb"),large:model("models/bots/grosser_roboter.glb"),seeded:Mutex::default()}
+    }
+    fn model(&self,kind:RobotKind)->&Model{match kind{RobotKind::Small=>&self.small,RobotKind::Large=>&self.large}}
+    fn entry<'a>(&'a self,world:&World,kind:RobotKind)->Option<(&'a Model,Shape)>{
+        let m=self.model(kind);
+        if !world.resource::<AssetServer>().is_loaded_with_dependencies(m.asset.id())||world.resource::<Assets<WorldAsset>>().get(&m.asset).is_none(){return None;}
+        Some((m,m.shape?))
+    }
+    pub(super) fn ready(world:&World)->bool{world.get_resource::<Self>().is_some_and(|s|
+        [RobotKind::Small,RobotKind::Large].into_iter().all(|k|s.entry(world,k).is_some()))}
+    pub(super) fn refresh(world:&mut World){
+        if !world.contains_resource::<Self>(){return;}
+        world.resource_scope(|w,mut models:Mut<Self>|{
+            let server=w.resource::<AssetServer>();let scenes=w.resource::<Assets<WorldAsset>>();let meshes=w.resource::<Assets<Mesh>>();
+            let m=&mut *models;
+            for (model,kind) in [(&mut m.small,RobotKind::Small),(&mut m.large,RobotKind::Large)]{
+                if model.shape.is_none()&&server.is_loaded_with_dependencies(model.asset.id()){
+                    model.shape=scenes.get(&model.asset).and_then(|s|source_shape(s,meshes,kind));
+                }
+            }
+        });
+    }
+}
+fn local_pose(w:&World,mut e:Entity)->Option<Affine3A>{
+    let mut mat=Affine3A::IDENTITY;
+    for _ in 0..32{
+        if w.get::<Visibility>(e)==Some(&Visibility::Hidden){return None;}
+        if let Some(t)=w.get::<Transform>(e){mat=t.compute_affine()*mat;}
+        match w.get::<ChildOf>(e){Some(p)=>e=p.parent(),None=>return Some(mat)}
+    }None
+}
+fn source_shape(scene:&WorldAsset,meshes:&Assets<Mesh>,kind:RobotKind)->Option<Shape>{
+    let w=&scene.world;let mut names=w.try_query::<(Entity,&Name)>()?;
+    let mut anchor=|name:&str|{
+        let mut rows=names.iter(w).filter(|(_,n)|n.as_str()==name).map(|(e,_)|e);
+        let e=rows.next()?;if rows.next().is_some(){return None;}
+        Some(local_pose(w,e)?.transform_point3(Vec3::ZERO))
+    };
+    let ground=anchor("Ground")?;let effect=anchor("Effect")?;
+    if !ground.is_finite()||ground.length()>0.001||!effect.is_finite()||effect.z>=0.0{return None;}
+    let pivot_count=names.iter(w).filter(|(_,n)|n.as_str().starts_with("NozzlePivot")).count();
+    let wheel_count=names.iter(w).filter(|(_,n)|n.as_str().starts_with("WheelSpin_")).count();
+    if wheel_count!=6||pivot_count!=match kind{RobotKind::Small=>1,RobotKind::Large=>3}{return None;}
+    let mut query=w.try_query::<(Entity,&Mesh3d,&MeshMaterial3d<StandardMaterial>)>()?;
+    let (mut radius,mut min_y,mut max_y,mut count)=(0f64,f32::INFINITY,f32::NEG_INFINITY,0usize);
+    for (e,m,_) in query.iter(w){
+        let Some(pose)=local_pose(w,e) else{continue;};
+        let mesh=meshes.get(&m.0)?;
+        let Ok(VertexAttributeValues::Float32x3(vertices))=mesh.try_attribute(Mesh::ATTRIBUTE_POSITION) else{return None;};
+        count=count.checked_add(vertices.len())?;if count>MAX_VERTICES{return None;}
+        for p in vertices{
+            let p=pose.transform_point3(Vec3::from_array(*p));if !p.is_finite(){return None;}
+            radius=radius.max(f64::from(Vec2::new(p.x,p.z).length()));min_y=min_y.min(p.y);max_y=max_y.max(p.y);
+        }
+    }
+    // Real original Ground contact, no primitive fallback or arbitrary scale.
+    if count==0||!(0.1..=5.).contains(&radius)||!(-0.15..=0.1).contains(&min_y)||!(0.15..=5.).contains(&max_y)
+        ||f64::from(Vec2::new(effect.x,effect.z).length())>radius+0.15{return None;}
+    Some(Shape{radius:radius+BODY_PAD,height:f64::from(max_y)+BODY_PAD,effect})
+}
+fn shape(world:&World,kind:RobotKind)->Option<Shape>{world.get_resource::<RobotModels>()?.entry(world,kind).map(|(_,s)|s)}
+fn distance_m(a:DVec3,b:DVec3)->f64{
+    global_supply::surface_distance(a,b,RADIUS).unwrap_or(f64::INFINITY)
+}
+fn earth(view:&WorldView,direction:DVec3)->Option<DVec3>{
+    let s=view.terrain.sample(direction.try_normalize()?)?;
+    (s.water==terrain::WaterKind::Dry).then(||s.ground_position())
+}
+fn radial_frame(ground:DVec3)->Option<LocalFrame>{LocalFrame::from_radial(ground,ground.try_normalize()?).ok()}
+fn headed_frame(ground:DVec3,heading:DVec3)->Option<LocalFrame>{
+    let up=ground.try_normalize()?;let forward=(heading-up*heading.dot(up)).try_normalize()?;
+    let back=-forward;let right=up.cross(back).try_normalize()?;
+    LocalFrame::from_axes(ground,right,up,back).ok()
+}
+fn base_pose(world:&World,home:DVec3,ground:DVec3,shape:Shape,live:bool)->bool{
+    let Some(view)=world.get_resource::<WorldView>() else{return false;};
+    let Some(dir)=ground.try_normalize() else{return false;};
+    if !view.layout.matches_terrain(&view.terrain)||distance_m(home,dir)+shape.radius>YARD_M
+        ||view.layout.village_near(dir,shape.radius+0.3).is_some()
+        ||!native_gas::NativeGasSites::clear_of_reserved(world,ground,shape.radius)
+        ||earth(view,dir).is_none_or(|p|p.distance(ground)>0.035){return false;}
+    let Some(frame)=radial_frame(ground) else{return false;};
+    if live{
+        let Some(center)=view.center else{return false;};
+        if distance_m(center,dir)+shape.radius+1.>READY_M{return false;}
+    }
+    // Whole chassis contact envelope conservatively sampled at bounded
+    // support witnesses. Actual local support must be bare terrain, not a
+    // cabin/platform hit. Snow is a shallow surface layer, never a new floor.
+    for r in [0.,shape.radius*0.5,shape.radius]{
+        for i in 0..8{
+            let a=i as f64*std::f64::consts::TAU/8.;
+            let Some(d)=frame.local_to_body(DVec3::new(r*a.cos(),0.,r*a.sin())).try_normalize() else{return false;};
+            let Some(p)=earth(view,d) else{return false;};
+            if frame.body_to_local(p).y.abs()>0.10||live&&(view.support.blocked(p)
+                ||view.support.support_radius(&view.terrain,d).is_none_or(|h|(h-p.length()).abs()>0.025)){return false;}
+        }
+    }
+    true
+}
+fn seeded_clear(world:&World,ground:DVec3,radius:f64)->bool{
+    let Some(view)=world.get_resource::<WorldView>() else{return false;};let Some(frame)=radial_frame(ground) else{return false;};
+    let mut cells=BTreeSet::new();
+    for x in [-16.,-8.,0.,8.,16.]{for z in [-16.,-8.,0.,8.,16.]{
+        let Some(id)=view.layout.cell_for(frame.local_to_body(DVec3::new(x,0.,z)).normalize()) else{return false;};cells.insert(id);
+    }}
+    let Some(dir)=ground.try_normalize() else{return false;};
+    let Some(bank)=world.get_resource::<RobotModels>() else{return false;};
+    let Ok(mut cache)=bank.seeded.lock() else{return false;};
+    if cache.terrain.as_ref().is_none_or(|a|!Arc::ptr_eq(a,&view.terrain))
+        ||cache.layout.as_ref().is_none_or(|a|!Arc::ptr_eq(a,&view.layout)){
+        *cache=SeededCache{terrain:Some(view.terrain.clone()),layout:Some(view.layout.clone()),cells:BTreeMap::new()};
+    }
+    for id in cells{
+        if !cache.cells.contains_key(&id){
+            if cache.cells.len()>=256{return false;} // bounded local yard only
+            cache.cells.insert(id,view.layout.vegetation_for_cell(&view.terrain,id));
+        }
+        for a in &cache.cells[&id]{
+            let margin=match a.kind{VegetationKind::Conifer|VegetationKind::Broadleaf|VegetationKind::Birch=>7.5,VegetationKind::Deadwood=>2.8,_=>1.5};
+            if distance_m(dir,a.direction)<radius+margin*a.scale_hint{return false;}
+        }
+    }true
+}
+#[derive(Component,Clone,Copy)]
+struct RobotResident(RobotId);
+fn robot_entity(world:&World,mut e:Entity)->Option<RobotId>{
+    for _ in 0..32{if let Some(row)=world.get::<RobotResident>(e){return Some(row.0);}
+        e=world.get::<ChildOf>(e)?.parent();}None
+}
+#[derive(Clone,Copy)]
+struct Blocker{center:DVec3,radius:f64}
+fn blockers(world:&World,home:DVec3)->Option<Vec<Blocker>>{
+    let pilot=world.get_resource::<Pilot>()?;
+    let mut q=world.try_query::<(Entity,&GlobalTransform,&Mesh3d,&SceneContactTag,Option<&InheritedVisibility>,Option<&Aabb>)>()?;
+    let mut rows=Vec::new();
+    for (entity,tr,_,tag,visible,aabb) in q.iter(world){
+        if !matches!(tag,SceneContactTag::SolidBlocker)||visible.is_some_and(|v|!v.get())||robot_entity(world,entity).is_some(){continue;}
+        let origin=pilot.frame.local_to_body(tr.translation().as_dvec3());
+        if distance_m(home,origin.normalize())>YARD_M+30.{continue;}
+        let a=aabb?;let c=Vec3::from(a.center);let h=Vec3::from(a.half_extents);
+        let center=pilot.frame.local_to_body(tr.transform_point(c).as_dvec3());
+        let mut r=0f64;
+        for i in 0..8{
+            let p=c+Vec3::new(if i&1!=0{h.x}else{-h.x},if i&2!=0{h.y}else{-h.y},if i&4!=0{h.z}else{-h.z});
+            let x=pilot.frame.local_to_body(tr.transform_point(p).as_dvec3());r=r.max(center.distance(x));
+        }
+        if !center.is_finite()||!r.is_finite(){return None;}
+        rows.push(Blocker{center,radius:r});if rows.len()>MAX_BLOCKERS{return None;}
+    }Some(rows)
+}
+fn clear_static(world:&World,home:DVec3,ground:DVec3,shape:Shape,blockers:&[Blocker])->bool{
+    if !base_pose(world,home,ground,shape,true)||!seeded_clear(world,ground,shape.radius)
+        ||world.get_resource::<native_industry_scene::IndustryPresentation>().is_some_and(|p|p.blocks_ground(ground,shape.radius)){return false;}
+    let c=ground+ground.normalize()*shape.height*0.5;
+    let r=(shape.radius*shape.radius+shape.height*shape.height*0.25).sqrt();
+    blockers.iter().all(|b|c.distance(b.center)>=r+b.radius)
+}
+fn clear_pair(a:DVec3,ar:f64,b:DVec3,br:f64)->bool{
+    distance_m(a.normalize(),b.normalize())>=ar+br
+}
+#[derive(Clone,Copy)]
+struct Position{kind:RobotKind,ground:DVec3,shape:Shape,ready:bool}
+struct Resident{root:Entity,position:Position,heading:DVec3,prepared:bool,moved:bool}
+#[derive(Resource,Default)]
+pub(super) struct RobotPresentation{rows:BTreeMap<RobotId,Resident>}
+impl RobotPresentation{
+    pub(super) fn clear(&mut self,world:&mut World){
+        for (_,r) in std::mem::take(&mut self.rows){if let Ok(e)=world.get_entity_mut(r.root){e.despawn();}}
+    }
+    pub(super) fn ready_for_audio(&self,id:RobotId,actual_ground:DVec3)->bool{
+        self.rows.get(&id).is_some_and(|r|r.position.ready&&r.moved&&r.position.ground==actual_ground)
+    }
+    pub(super) fn blocks_ground(&self,point:DVec3,clearance:f64)->bool{
+        self.rows.values().any(|r|!clear_pair(point,clearance,r.position.ground,r.position.shape.radius))
+    }
+    /// Cheap UI-only actual availability; an action separately constructs
+    /// the complete current physical witness before any purchase/order.
+    pub(super) fn control_available(world:&World,play:&NativeSessionPlay,id:RobotId)->bool{
+        let b=&play.bridge;
+        if b.role()!=SessionRole::Solo||b.fault().is_some()||play.fatal_visual||!play.history_ready||!play.snow_ready
+            ||!b.runtime().movement().grounded()||!RobotModels::ready(world)
+            ||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()){return false;}
+        let Some(pilot)=world.get_resource::<Pilot>() else{return false;};
+        let Some(center)=world.get_resource::<WorldView>().and_then(|v|v.center) else{return false;};
+        if play.object_scene_frame!=Some(pilot.frame)||play.object_stamp.is_none()
+            ||b.confirmed_object_read().and_then(|r|r.presentation_stamp())!=play.object_stamp{return false;}
+        world.get_resource::<Self>().and_then(|r|r.rows.get(&id)).is_some_and(|r|r.position.ready
+            &&distance_m(b.runtime().movement().foot_body(),r.position.ground)<=25.
+            &&distance_m(center,r.position.ground)+r.position.shape.radius+1.<=READY_M)
+    }
+    pub(super) fn sync(&mut self,world:&mut World,frame:LocalFrame,frost:&FrostSurface,robots:&BTreeMap<RobotId,Robot>)->Result<(),String>{
+        if robots.len()>MAX_ROBOTS||self.rows.keys().any(|id|!robots.contains_key(id)){return Err("robot owner replacement must clear original roots".into());}
+        for (&id,robot) in robots{
+            let (m,s)=world.get_resource::<RobotModels>().and_then(|b|b.entry(world,robot.kind)).ok_or("actual original robot art unavailable")?;
+            if !self.rows.contains_key(&id){
+                let asset=m.asset.clone();let f=radial_frame(robot.ground).ok_or("invalid paid robot ground")?;
+                let heading=-(f.local_to_body(DVec3::Z)-f.origin_body()).normalize();
+                let root=world.spawn((RobotResident(id),WorldAssetRoot(asset),global_decor_render::DecorBodyPose::from_frame(f).transform(frame),Visibility::Hidden)).id();
+                self.rows.insert(id,Resident{root,position:Position{kind:robot.kind,ground:robot.ground,shape:s,ready:false},heading,prepared:false,moved:false});
+            }
+            let r=self.rows.get_mut(&id).expect("inserted robot");
+            if r.position.kind!=robot.kind||world.get_entity(r.root).is_err(){return Err("lost or foreign paid robot root".into());}
+            let up=robot.ground.try_normalize().ok_or("invalid paid robot pose")?;
+            let old=r.position.ground.normalize();let travel=(up*up.dot(old)-old).try_normalize();
+            r.moved=distance_m(old,up)>1e-6;
+            if r.moved{if let Some(h)=travel{r.heading=h;}}
+            let snow=SNOW_M*f64::from(frost.frost_at(up).ok_or("actual robot snow missing")?)/255.;
+            let pose=headed_frame(robot.ground+up*snow,r.heading).or_else(||radial_frame(robot.ground+up*snow)).ok_or("bad robot render pose")?;
+            let transform=global_decor_render::DecorBodyPose::from_frame(pose).transform(frame);
+            if world.get::<Transform>(r.root)!=Some(&transform){world.entity_mut(r.root).insert(transform);}
+            r.position.ground=robot.ground;
+            let imported=world.get::<WorldInstance>(r.root).is_some_and(|i|world.resource::<WorldInstanceSpawner>().instance_is_ready(**i));
+            if imported&&!r.prepared{
+                let mut stack=vec![r.root];let mut nodes=0;let mut count=0;
+                while let Some(e)=stack.pop(){
+                    nodes+=1;if nodes>8192{return Err("robot original scene exceeds node bound".into());}
+                    if world.get::<Mesh3d>(e).is_some(){world.entity_mut(e).insert(SceneContactTag::SolidBlocker);count+=1;}
+                    if let Some(children)=world.get::<Children>(e){stack.extend(children.iter());}
+                }
+                if count==0{return Err("actual paid robot original scene empty".into());}
+                r.prepared=true;
+            }
+            r.position.ready=imported&&r.prepared;
+            let visible=r.position.ready&&world.get_resource::<WorldView>().and_then(|v|v.center).is_some_and(|c|distance_m(c,up)+r.position.shape.radius<=READY_M);
+            let v=if visible{Visibility::Inherited}else{Visibility::Hidden};
+            if world.get::<Visibility>(r.root)!=Some(&v){world.entity_mut(r.root).insert(v);}
+        }Ok(())
+    }
+}
+/// Short-lived coherent witness. Mutable reservation positions reflect only
+/// the current canonical traversal proposals, never persisted robot ownership.
+pub(super) struct RobotScene<'a>{
+    world:&'a World,home:DVec3,identity:replica::WorldIdentity,
+    source:u64,actor:DVec3,frame:Option<u64>,blocks:Vec<Blocker>,
+    positions:RefCell<BTreeMap<RobotId,Position>>,permitted:RefCell<BTreeSet<RobotId>>,
+    observed:RefCell<BTreeSet<RobotId>>,
+}
+impl<'a> RobotScene<'a>{
+    pub(super) fn current(world:&'a World,play:&NativeSessionPlay,home:DVec3)->Option<Self>{
+        // Initial native robots are Solo-only: unreplicated robot colliders
+        // must never be invisible to an actual cooperative guest.
+        let b=&play.bridge;
+        if b.role()!=SessionRole::Solo||b.fault().is_some()||play.fatal_visual||!play.history_ready||!play.snow_ready||!RobotModels::ready(world){return None;}
+        let pilot=world.get_resource::<Pilot>()?;let view=world.get_resource::<WorldView>()?;let center=view.center?;
+        if play.object_scene_frame!=Some(pilot.frame)||play.object_stamp.is_none()
+            ||b.confirmed_object_read().and_then(|r|r.presentation_stamp())!=play.object_stamp
+            ||!world.get_resource::<GlobalDecorBridge>()?.local_ready_current(world,center,pilot.frame,READY_M){return None;}
+        let actor=b.runtime().movement().foot_body();
+        let positions=world.get_resource::<RobotPresentation>()?.rows.iter().map(|(id,r)|(*id,r.position)).collect();
+        Some(Self{world,home,identity:b.extended_world_identity()?,source:b.source_sequence()?,actor,
+            frame:b.extended_active_frame().map(|f|f.frame),blocks:blockers(world,home)?,
+            positions:RefCell::new(positions),permitted:RefCell::new(BTreeSet::new()),observed:RefCell::new(BTreeSet::new())})
+    }
+    fn bound(&self,b:&GlobalSessionBridge)->bool{b.role()==SessionRole::Solo&&b.extended_world_identity()==Some(self.identity)
+        &&b.source_sequence()==Some(self.source)&&b.fault().is_none()}
+    fn clear(&self,skip:Option<RobotId>,ground:DVec3,shape:Shape)->bool{
+        clear_static(self.world,self.home,ground,shape,&self.blocks)&&clear_pair(ground,shape.radius,self.actor,0.35)
+            &&self.positions.borrow().iter().all(|(id,p)|Some(*id)==skip||clear_pair(ground,shape.radius,p.ground,p.shape.radius))
+    }
+    pub(super) fn spawn_available(&self,kind:RobotKind,ground:DVec3)->bool{
+        shape(self.world,kind).is_some_and(|m|self.clear(None,ground,m))
+    }
+    pub(super) fn purchase_access(&self,b:&GlobalSessionBridge,kind:RobotKind,ground:DVec3)->bool{
+        self.bound(b)&&b.runtime().movement().grounded()&&distance_m(self.actor.normalize(),ground.normalize())<=25.
+            &&self.spawn_available(kind,ground)
+    }
+    pub(super) fn control(&self,b:&GlobalSessionBridge,id:RobotId)->bool{
+        self.bound(b)&&b.runtime().movement().grounded()&&self.positions.borrow().get(&id).is_some_and(|p|p.ready
+            &&distance_m(self.actor.normalize(),p.ground.normalize())<=25.)
+    }
+    fn segment(&self,id:RobotId,shape:Shape,from:DVec3,towards:DVec3)->Option<DVec3>{
+        let view=self.world.get_resource::<WorldView>()?;
+        let a=from.try_normalize()?;let b=towards.try_normalize()?;let dist=distance_m(a,b);
+        let n=(dist/SWEEP_STEP_M).ceil().max(1.) as usize;
+        if n>128||!dist.is_finite(){return None;}
+        let mut last=None;
+        for i in 0..=n{
+            let d=a.lerp(b,i as f64/n as f64).try_normalize()?;let p=earth(view,d)?;
+            if !self.clear(Some(id),p,shape){return None;}last=Some(p);
+        }last
+    }
+    pub(super) fn verify_route(&self,b:&GlobalSessionBridge,id:RobotId,frost:&FrostSurface,cells:&[FrostCell])->bool{
+        if !self.control(b,id)||!(2..=MAX_ROUTE_CELLS.min(100)).contains(&cells.len()){return false;}
+        let p=match self.positions.borrow().get(&id).copied(){Some(p)=>p,None=>return false};
+        let mut dirs=Vec::with_capacity(cells.len());
+        for c in cells{let Some(d)=frost.cell_direction(*c) else{return false;};dirs.push(d);}
+        if !cells.iter().any(|c|frost.frost_cell(*c).is_some_and(|v|v>0)){return false;}
+        if self.segment(id,p.shape,p.ground,dirs[0]).is_none(){return false;}
+        for i in 0..dirs.len(){
+            let a=dirs[i];let z=dirs[(i+1)%dirs.len()];
+            if distance_m(a,z)>20.||self.segment(id,p.shape,a,z).is_none(){return false;}
+        }true
+    }
+    /// Real target ray chosen by the local caller. Bounded serpentine
+    /// waypoint task, not a giant fabricated rectangle or full raster scan.
+    pub(super) fn make_route(&self,b:&GlobalSessionBridge,id:RobotId,frost:&FrostSurface,target:DVec3,width:f64)->Result<Vec<FrostCell>,String>{
+        if !width.is_finite()||width<=0.||!self.control(b,id){return Err("actual robot route access unavailable".into());}
+        let view=self.world.get_resource::<WorldView>().ok_or("missing actual terrain")?;
+        let ground=earth(view,target).ok_or("route target not dry terrain")?;let f=radial_frame(ground).ok_or("invalid route tangent")?;
+        let mut unique=BTreeSet::new();let mut cells=Vec::with_capacity(49);
+        for z in -3i32..=3{for j in 0..7{
+            let x=if z%2==0{j-3}else{3-j};
+            let d=f.local_to_body(DVec3::new(f64::from(x)*width*0.5,0.,f64::from(z)*width*0.5)).normalize();
+            let c=frost.cell_at(d).ok_or("actual waypoint outside frost map")?;
+            if unique.insert(c){cells.push(c);}
+        }}
+        if !self.verify_route(b,id,frost,&cells){return Err("robot sweep blocked, already clear or outside actual streamed yard".into());}
+        Ok(cells)
+    }
+    pub(super) fn permits(&self,b:&GlobalSessionBridge,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{
+        if !self.bound(b)||self.frame!=Some(tick)||b.extended_active_frame().is_none_or(|f|f.frame!=tick||f.simulated_dt_s.to_bits()!=dt.to_bits()){
+            return Err("foreign robot frame".into());
+        }
+        self.permitted.borrow_mut().clear();self.observed.borrow_mut().clear();
+        // Newly purchased (not yet imported) rows are known to the owner;
+        // never allow other robots through them or grant work before import.
+        let mut positions=self.positions.borrow_mut();
+        if positions.keys().any(|id|!robots.contains_key(id)){return Err("foreign robot presentation state".into());}
+        for (&id,r) in robots{
+            let model=shape(self.world,r.kind).ok_or("actual paid robot model missing")?;
+            let ready=positions.get(&id).is_some_and(|p|p.kind==r.kind&&p.ready&&p.ground==r.ground);
+            positions.insert(id,Position{kind:r.kind,ground:r.ground,shape:model,ready});
+        }
+        drop(positions);
+        let mut permits=Vec::new();
+        // Current frozen profiles specify no kW/litre burn requirement.
+        // No made-up supply conversion: active, loaded, supported and
+        // assigned robot receives only this owner frame's real seconds.
+        for (&id,r) in robots{
+            if r.job().is_none()||r.activity==RobotActivity::Paused{continue;}
+            if self.positions.borrow().get(&id).is_some_and(|p|p.ready)
+                &&shape(self.world,r.kind).is_some_and(|m|self.clear(Some(id),r.ground,m)){
+                self.permitted.borrow_mut().insert(id);permits.push(WorkPermit{robot:id,seconds:dt});
+            }
+        }Ok(permits)
+    }
+    pub(super) fn traverse(&self,id:RobotId,kind:RobotKind,from:DVec3,towards:DVec3,seconds:f64)->Option<DVec3>{
+        if !seconds.is_finite()||seconds<=0.||!self.permitted.borrow().contains(&id){return None;}
+        let p=self.positions.borrow().get(&id).copied()?;
+        if p.kind!=kind||p.ground!=from||!p.ready{return None;}
+        let next=self.segment(id,p.shape,from,towards)?;
+        self.positions.borrow_mut().get_mut(&id)?.ground=next;Some(next)
+    }
+    /// Real authored Effect anchor from the reached chassis pose, radial
+    /// first contact against canonical snow/earth and all current blockers.
+    /// No hit -> no WorkIntent, no replacement cone or synthetic payout.
+    pub(super) fn contact(&self,id:RobotId,kind:RobotKind,from:DVec3,reached:DVec3,frost:&FrostSurface)->Option<DVec3>{
+        if !self.permitted.borrow().contains(&id){return None;}
+        let p=self.positions.borrow().get(&id).copied()?;
+        if p.kind!=kind||p.ground!=reached||!p.ready{return None;}
+        let view=self.world.get_resource::<WorldView>()?;
+        let up=reached.try_normalize()?;let old=from.try_normalize()?;
+        let heading=(up*up.dot(old)-old).try_normalize()?;
+        let depth=SNOW_M*f64::from(frost.frost_at(up)?)/255.;
+        let pose=headed_frame(reached+up*depth,heading)?;
+        let origin=pose.local_to_body(p.shape.effect.as_dvec3());
+        let down=-origin.try_normalize()?;
+        let reach=p.shape.height+SNOW_M;
+        let mut stop=None::<f64>;
+        // Conservative current real sphere envelopes are occlusion only,
+        // never the source of the accepted ground hit.
+        let ray_sphere=|center:DVec3,radius:f64|->Option<f64>{
+            let v=center-origin;let along=v.dot(down);let lateral=v.length_squared()-along*along;
+            if lateral>radius*radius{return None;}
+            let edge=(radius*radius-lateral.max(0.)).sqrt();
+            if along+edge<0.0{return None;}
+            Some((along-edge).max(0.0))
+        };
+        for b in &self.blocks{if let Some(d)=ray_sphere(b.center,b.radius){stop=Some(stop.map_or(d,|old|old.min(d)));}}
+        let positions=self.positions.borrow();
+        for (&other,q) in positions.iter(){if other!=id{
+            let center=q.ground+q.ground.normalize()*q.shape.height*0.5;
+            let radius=(q.shape.radius*q.shape.radius+q.shape.height*q.shape.height*0.25).sqrt();
+            if let Some(d)=ray_sphere(center,radius){stop=Some(stop.map_or(d,|old|old.min(d)));}
+        }}
+        if let Some(d)=ray_sphere(self.actor+self.actor.normalize()*0.8,0.9){stop=Some(stop.map_or(d,|old|old.min(d)));}
+        let hit=global_heat::first_ground_contact(&view.terrain,frost,SNOW_M,origin,down,reach,stop)?;
+        if !frost.frost_at(hit.direction).is_some_and(|v|v>0){return None;}
+        Some(hit.direction)
+    }
+    pub(super) fn observe(&self,read:&ExternalGroundRead<'_>)->Result<(),String>{
+        let ExternalGroundCause::Automation{tick,robot,..}=read.cause else{return Err("not an actual canonical robot receipt".into());};
+        let id=RobotId(robot);
+        if self.frame!=Some(tick)||!self.permitted.borrow().contains(&id)||!self.observed.borrow_mut().insert(id){
+            return Err("foreign or duplicate robot receipt".into());
+        }Ok(())
+    }
+}
+/// Cold save/restore does not depend on observer-loaded render chunks.
+pub(super) fn saved_robot(world:&World,home:DVec3,_id:RobotId,kind:RobotKind,ground:DVec3)->bool{
+    shape(world,kind).is_some_and(|m|base_pose(world,home,ground,m,false)&&seeded_clear(world,ground,m.radius))
+}
+pub(super) fn saved_topology(world:&World,home:DVec3,robots:&BTreeMap<RobotId,Robot>,
+    buildings:&BTreeMap<global_supply::BuildingId,global_supply::Building>,frost:&FrostSurface)->bool{
+    if robots.len()>MAX_ROBOTS{return false;}
+    if robots.is_empty(){return true;}
+    let Some(view)=world.get_resource::<WorldView>() else{return false;};
+    let mut rows=Vec::with_capacity(robots.len());
+    for (&id,r) in robots{
+        let Some(m)=shape(world,r.kind) else{return false;};
+        if !saved_robot(world,home,id,r.kind,r.ground)
+            ||!native_industry_scene::saved_clear_of_buildings(world,buildings,r.ground,m.radius)
+            ||rows.iter().any(|(ground,radius)|!clear_pair(r.ground,m.radius,*ground,*radius)){return false;}
+        rows.push((r.ground,m.radius));
+        // Exact saved route endpoint and physical frozen terrain checks.
+        // Any actual new obstruction after resume is still checked at each
+        // live swept substep; no pending work survives a snapshot.
+        if let Some(route)=r.route(){
+            if !(2..=100).contains(&route.len()){return false;}
+            let mut last=None;let mut first=None;
+            for c in route{
+                let Some(dir)=frost.cell_direction(*c) else{return false;};
+                let Some(ground)=earth(view,dir) else{return false;};
+                // Later paid construction may block an otherwise valid
+                // persisted job; keep it intact and let actual traversals
+                // pause before contact. Current chassis poses above remain
+                // strictly checked against all paid candidate buildings.
+                if !base_pose(world,home,ground,m,false)||!seeded_clear(world,ground,m.radius)
+                    ||last.is_some_and(|a|distance_m(a,dir)>20.){return false;}
+                first=first.or(Some(dir));last=Some(dir);
+            }
+            if distance_m(first.unwrap(),last.unwrap())>20.{return false;}
+        }
+    }true
+}

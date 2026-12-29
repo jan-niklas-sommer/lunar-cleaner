@@ -147,17 +147,24 @@ impl NativeGasSites{
     /// Read-only actual scanner consumer: exact paid frozen range supplied
     /// by the owner; no revealed-resource mutation. Deterministic closest
     /// physical distance, stable source ID tie break, no guest prediction.
-    pub(super) fn scanner_hint(&self,world:&World,play:&NativeSessionPlay,range:f64,revealed:&BTreeMap<GasFieldId,DVec3>)->Option<(f64,&'static str)>{
+    pub(super) fn scanner_hint(&self,world:&World,play:&NativeSessionPlay,range:f64,revealed:&BTreeMap<GasFieldId,DVec3>)->Result<Option<(f64,&'static str)>,String>{
+        let pilot=world.get_resource::<Pilot>().ok_or("Scanner: kein bestaetigter lokaler Beobachter")?;
         if !self.confirms_catalogue(world,play.bridge.profile().identity())||play.bridge.role()==SessionRole::Guest||play.bridge.fault().is_some()||play.fatal_visual
-            ||!range.is_finite()||range<=0.||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()) {return None;}
+            ||!play.history_ready||!play.snow_ready||play.object_scene_frame!=Some(pilot.frame)||play.object_stamp.is_none()
+            ||play.bridge.confirmed_object_read().and_then(|r|r.presentation_stamp())!=play.object_stamp
+            ||world.get_resource::<WorldView>().is_none_or(|v|v.center.is_none())
+            ||!range.is_finite()||range<=0.||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()) {
+            return Err("Scanner nicht bestaetigt".into());
+        }
         let movement=*play.bridge.runtime().movement();let observer=movement.direction();let heading=movement.heading();
-        let (site,distance)=self.catalogue.sites().filter(|s|!revealed.contains_key(&s.id))
+        if !observer.is_finite()||!heading.is_finite(){return Err("Scanner nicht bestaetigt".into());}
+        let Some((site,distance))=self.catalogue.sites().filter(|s|!revealed.contains_key(&s.id))
             .map(|s|(s,arc(observer,s.direction))).filter(|(_,d)|*d<=range)
-            .min_by(|(a,ad),(b,bd)|ad.total_cmp(bd).then_with(||a.id.cmp(&b.id)))?;
+            .min_by(|(a,ad),(b,bd)|ad.total_cmp(bd).then_with(||a.id.cmp(&b.id))) else{return Ok(None);};
         let direction=(site.direction-observer*site.direction.dot(observer)).try_normalize().unwrap_or(heading);
         let forward=heading.dot(direction);let right=heading.cross(observer).dot(direction);
         let bearing=if forward.abs()>=right.abs(){if forward>=0.{"voraus"}else{"hinter dir"}}else if right>=0.{"rechts"}else{"links"};
-        Some((distance,bearing))
+        Ok(Some((distance,bearing)))
     }
     pub(super) fn clear(&mut self,world:&mut World){for (_,r) in std::mem::take(&mut self.rows){if let Ok(e)=world.get_entity_mut(r.root){e.despawn();}}}
     /// Canonical revealed IDs only, bound nearby render roots. Undiscovered

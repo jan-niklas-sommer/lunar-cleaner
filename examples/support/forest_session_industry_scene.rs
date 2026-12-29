@@ -119,6 +119,15 @@ fn source_shape(scene:&WorldAsset,meshes:&Assets<Mesh>,model:Model)->Option<Shap
     Some(Shape{bounds,connector_center:center,connector_edge:edge,under_pedestal})
 }
 fn model_frame(ground:DVec3)->Option<LocalFrame>{LocalFrame::from_radial(ground,ground.try_normalize()?).ok()}
+/// Cold robot placement/route must also obey the actual paid original
+/// building topology, including hidden/uninstantiated rows. No live ECS.
+pub(super) fn saved_clear_of_buildings(world:&World,buildings:&BTreeMap<BuildingId,Building>,point:DVec3,clearance:f64)->bool{
+    point.is_finite()&&clearance.is_finite()&&clearance>=0.&&buildings.values().all(|b|{
+        let Some(m)=shape(world,b.kind) else{return false;};let Some(f)=model_frame(b.ground) else{return false;};
+        let p=f.body_to_local(point);let bound=conservative(m.bounds);
+        p.x<f64::from(bound.min.x)-clearance||p.x>f64::from(bound.max.x)+clearance||p.z<f64::from(bound.min.z)-clearance||p.z>f64::from(bound.max.z)+clearance
+    })
+}
 fn connector_approach(shape:Shape,frame:LocalFrame,towards:DVec3)->Option<DVec3>{
     let d=frame.body_to_local(towards).as_vec3()-shape.connector_center;
     let dir=Vec3::new(d.x,0.,d.z).try_normalize()?;
@@ -204,6 +213,7 @@ fn actual_clear(world:&World,frame:LocalFrame,bounds:Bounds,skip:Option<Building
     if world.get_resource::<IndustryPresentation>().is_some_and(|p|p.rows.values().any(|r|{
         Some(r.b.id)!=skip&&Some(r.b.id)!=also_skip&&bounds.overlap(mapped_bounds(r.frame,conservative(r.shape.bounds),frame))
     })){return false;}
+    if world.get_resource::<native_robots::RobotPresentation>().is_some_and(|p|p.blocks_ground(frame.origin_body(),footprint_radius(bounds))){return false;}
     let mut n=0usize;
     for (entity,tr,_,tag,visible,aabb) in q.iter(world){
         if !matches!(tag,SceneContactTag::SolidBlocker)||visible.is_some_and(|v|!v.get()){continue;}
@@ -252,7 +262,10 @@ fn valid_site(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:Option<DV
 /// explicit quote/confirm; caller must construct a fresh witness for each.
 #[derive(Clone,Copy)]
 pub(super) struct BuildCandidate{pub ground:DVec3,pub kind:BuildKind,pub link:Option<DVec3>}
-pub(super) struct IndustryScene<'a>{world:&'a World,home:DVec3,identity:replica::WorldIdentity,source:u64,actor:Option<DVec3>,candidate:Option<BuildCandidate>,gas:Option<native_gas::GasSiteProof>}
+struct RobotGroundSink<'a>{dirty:&'a mut Option<DirtyFrostTiles>,pending:&'a mut BTreeSet<ChunkId>,
+    stream:&'a GlobalStreamRender,history_ready:bool,wet:Option<&'a mut MeltWetness>}
+pub(super) struct IndustryScene<'a>{world:&'a World,home:DVec3,identity:replica::WorldIdentity,source:u64,actor:Option<DVec3>,candidate:Option<BuildCandidate>,gas:Option<native_gas::GasSiteProof>,
+    allow_robots:bool,robots:Option<native_robots::RobotScene<'a>>,robot_sink:Option<RobotGroundSink<'a>>}
 impl<'a> IndustryScene<'a>{
     pub(super) fn current(world:&'a World,play:&NativeSessionPlay,home:DVec3,request:Option<BuildCandidate>)->Option<Self>{
         let bridge=&play.bridge;
@@ -269,18 +282,25 @@ impl<'a> IndustryScene<'a>{
         let actor=(current&&movement.grounded()&&!world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open())).then_some(movement.foot_body());
         let frost=bridge.surface()?;
         let candidate=request.filter(|c|actor.is_some()&&valid_site(world,home,c.ground,c.kind,c.link,None,Some(frost),true));
-        Some(Self{world,home,identity,source,actor,candidate,gas:None})
+        Some(Self{world,home,identity,source,actor,candidate,gas:None,allow_robots:bridge.role()==SessionRole::Solo,robots:None,robot_sink:None})
     }
     pub(super) fn with_gas(mut self,bridge:&GlobalSessionBridge,proof:native_gas::GasSiteProof)->Result<Self,String>{
         if bridge.extended_world_identity()!=Some(self.identity)||bridge.source_sequence()!=Some(self.source)||!proof.matches(bridge,proof.id,proof.ground){return Err("foreign current gas-site proof".into());}
         self.gas=Some(proof);Ok(self)
+    }
+    pub(super) fn with_robots(mut self,robots:Option<native_robots::RobotScene<'a>>)->Self{
+        if self.allow_robots{self.robots=robots;}self
+    }
+    pub(super) fn with_robot_sink(mut self,dirty:&'a mut Option<DirtyFrostTiles>,pending:&'a mut BTreeSet<ChunkId>,
+        stream:&'a GlobalStreamRender,history_ready:bool,wet:Option<&'a mut MeltWetness>)->Self{
+        self.robot_sink=Some(RobotGroundSink{dirty,pending,stream,history_ready,wet});self
     }
 }
 /// Cold and capture use the exact seeded outdoor yard, original shape and
 /// candidate canonical frost independent of the current streamed observer.
 /// Thus saving away from home is not artificially blocked by an unloaded
 /// old scene; live new purchases still need actual resident mesh clearance.
-pub(super) struct IndustryRestore<'a>{pub world:&'a World,pub home:DVec3}
+pub(super) struct IndustryRestore<'a>{pub world:&'a World,pub home:DVec3,pub allow_robots:bool}
 impl ExtendedSceneWitness for IndustryRestore<'_>{
     fn confirmed_field(&self,_:GasFieldId,_:DVec3)->bool{false}
     fn confirmed_building(&self,b:&Building,link:Option<DVec3>)->bool{valid_site(self.world,self.home,b.ground,b.kind,link,Some(b.id),None,false)}
@@ -314,36 +334,56 @@ impl ExtendedSceneWitness for IndustryRestore<'_>{
             }
         }}true
     }
-    fn confirmed_robot(&self,_:RobotId,_:RobotKind,_:DVec3)->bool{false}
+    fn confirmed_robot(&self,id:RobotId,kind:RobotKind,ground:DVec3)->bool{
+        self.allow_robots&&native_robots::saved_robot(self.world,self.home,id,kind,ground)
+    }
+    fn confirmed_robot_consumer(&self,forest:&save::ForestWorldIdentity)->bool{self.allow_robots&&native_robots::RobotModels::ready(self.world)&&self.world.get_resource::<WorldView>().is_some_and(|v|global_save_adapter::global_save_profile(&v.terrain,&v.layout,forest.nominal_frost_thickness_m).is_ok_and(|p|p.identity()==forest))}
+    fn confirmed_saved_robot_topology(&self,robots:&BTreeMap<RobotId,Robot>,buildings:&BTreeMap<BuildingId,Building>,frost:&FrostSurface)->bool{
+        robots.is_empty()||self.allow_robots&&native_robots::saved_topology(self.world,self.home,robots,buildings,frost)
+    }
 }
 impl ExtendedSceneWitness for IndustryScene<'_>{
     fn confirmed_field(&self,id:GasFieldId,ground:DVec3)->bool{self.gas.is_some_and(|proof|proof.id==id&&proof.ground==ground)}
-    fn confirmed_building(&self,b:&Building,link:Option<DVec3>)->bool{IndustryRestore{world:self.world,home:self.home}.confirmed_building(b,link)}
-    fn confirmed_scanner_catalogue(&self,forest:&save::ForestWorldIdentity)->bool{IndustryRestore{world:self.world,home:self.home}.confirmed_scanner_catalogue(forest)}
-    fn confirmed_saved_field(&self,id:GasFieldId,ground:DVec3,frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home}.confirmed_saved_field(id,ground,frost)}
-    fn confirmed_saved_building(&self,b:&Building,link:Option<DVec3>,frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home}.confirmed_saved_building(b,link,frost)}
-    fn confirmed_saved_topology(&self,buildings:&[Building],frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home}.confirmed_saved_topology(buildings,frost)}
-    fn confirmed_robot(&self,_:RobotId,_:RobotKind,_:DVec3)->bool{false}
+    fn confirmed_building(&self,b:&Building,link:Option<DVec3>)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_building(b,link)}
+    fn confirmed_scanner_catalogue(&self,forest:&save::ForestWorldIdentity)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_scanner_catalogue(forest)}
+    fn confirmed_saved_field(&self,id:GasFieldId,ground:DVec3,frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_saved_field(id,ground,frost)}
+    fn confirmed_saved_building(&self,b:&Building,link:Option<DVec3>,frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_saved_building(b,link,frost)}
+    fn confirmed_saved_topology(&self,buildings:&[Building],frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_saved_topology(buildings,frost)}
+    fn confirmed_robot(&self,id:RobotId,kind:RobotKind,ground:DVec3)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_robot(id,kind,ground)}
+    fn confirmed_robot_consumer(&self,forest:&save::ForestWorldIdentity)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_robot_consumer(forest)}
+    fn confirmed_saved_robot_topology(&self,robots:&BTreeMap<RobotId,Robot>,buildings:&BTreeMap<BuildingId,Building>,frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_saved_robot_topology(robots,buildings,frost)}
 }
 impl NativeIndustryScene for IndustryScene<'_>{
     fn local_actor_ground(&self,b:&GlobalSessionBridge)->Option<DVec3>{
         (b.extended_world_identity()==Some(self.identity)&&b.source_sequence()==Some(self.source)&&b.fault().is_none()).then_some(self.actor).flatten()
     }
     fn verified_build(&self,ground:DVec3,kind:BuildKind,link:Option<DVec3>)->bool{self.candidate.is_some_and(|c|c.kind==kind&&c.ground==ground&&c.link==link)}
-    fn verified_robot_ground(&self,_:Option<RobotId>,_:RobotKind,_:DVec3)->bool{false}
-    fn local_robot_purchase(&self,_:&GlobalSessionBridge,_:RobotKind,_:DVec3)->bool{false}
-    fn local_robot_control(&self,_:&GlobalSessionBridge,_:RobotId)->bool{false}
-    fn verified_job_route(&self,_:&GlobalSessionBridge,_:RobotId,_:&[FrostCell])->bool{false}
+    fn verified_robot_ground(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3)->bool{
+        match id{None=>self.robots.as_ref().is_some_and(|r|r.spawn_available(kind,ground)),Some(id)=>self.confirmed_robot(id,kind,ground)}
+    }
+    fn local_robot_purchase(&self,b:&GlobalSessionBridge,kind:RobotKind,ground:DVec3)->bool{self.actor.is_some()&&self.robots.as_ref().is_some_and(|r|r.purchase_access(b,kind,ground))}
+    fn local_robot_control(&self,b:&GlobalSessionBridge,id:RobotId)->bool{self.robots.as_ref().is_some_and(|r|r.control(b,id))}
+    fn verified_job_route(&self,b:&GlobalSessionBridge,id:RobotId,cells:&[FrostCell])->bool{b.surface().is_some_and(|f|self.robots.as_ref().is_some_and(|r|r.verify_route(b,id,f,cells)))}
     fn service_requests(&self,b:&GlobalSessionBridge,tick:u64,_:f64)->Result<Vec<ServiceRequest>,String>{
         if b.extended_world_identity()!=Some(self.identity)||b.extended_active_frame().is_none_or(|f|f.frame!=tick){return Err("foreign supply frame".into());}
         Ok(Vec::new()) // no registered actual consumer; storage still fills canonically
     }
     fn apply_service(&mut self,_:u64,_:ConsumerId,_:ServiceNeed)->Result<(),String>{Err("no actual registered supply consumer".into())}
-    fn work_permits(&self,_:&GlobalSessionBridge,_:u64,_:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{
-        if !robots.is_empty(){return Err("robot scene/operating policy not registered".into());}Ok(Vec::new())
+    fn work_permits(&self,b:&GlobalSessionBridge,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{
+        // Missing actual loaded scene/seat collision witness pauses work, not
+        // confirmed time or ownership. Never fabricate a permit in its place.
+        match &self.robots{Some(r) if self.robot_sink.is_some()=>r.permits(b,tick,dt,robots),_=>Ok(Vec::new())}
     }
-    fn traverse_robot(&self,_:RobotId,_:RobotKind,_:DVec3,_:DVec3,_:f64)->Option<DVec3>{None}
-    fn observe_ground(&mut self,_:&global_session_bridge::ExternalGroundRead<'_>)->Result<(),String>{Err("no admitted actual robot ground transaction".into())}
+    fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,towards:DVec3,seconds:f64)->Option<DVec3>{self.robots.as_ref()?.traverse(id,kind,from,towards,seconds)}
+    fn robot_heat_contact(&self,id:RobotId,kind:RobotKind,from:DVec3,reached:DVec3,frost:&FrostSurface)->Option<DVec3>{self.robots.as_ref()?.contact(id,kind,from,reached,frost)}
+    fn observe_ground(&mut self,read:&global_session_bridge::ExternalGroundRead<'_>)->Result<(),String>{
+        self.robots.as_ref().ok_or("actual robot witness missing")?.observe(read)?;
+        let sink=self.robot_sink.as_mut().ok_or("actual robot snow publication missing")?;
+        if !sink.history_ready{return Err("robot: no confirmed actual snow history".into());}
+        native_fleet::notice_delta_history(sink.dirty,sink.pending,read.delta,sink.stream)?;
+        if let Some(wet)=sink.wet.as_deref_mut(){notice_confirmed_wetness(wet,read.delta,read.before);}
+        Ok(())
+    }
 }
 
 /// Canonical source-to-render transform only; never used to mint a purchase.
@@ -357,7 +397,7 @@ impl IndustryPresentation{
     /// Movement's actual obstruction check must call this same paid-root
     /// envelope, including hidden/pending renderer rows; not a visual-only tag.
     pub(super) fn blocks_ground(&self,foot:DVec3,clearance:f64)->bool{self.rows.values().any(|r|{
-        let p=r.frame.body_to_local(foot);let b=r.shape.bounds;
+        let p=r.frame.body_to_local(foot);let b=conservative(r.shape.bounds);
         p.x>=f64::from(b.min.x)-clearance&&p.x<=f64::from(b.max.x)+clearance&&p.z>=f64::from(b.min.z)-clearance&&p.z<=f64::from(b.max.z)+clearance
             &&p.y>=f64::from(b.min.y)-clearance&&p.y<=f64::from(b.max.y)+clearance
     })}

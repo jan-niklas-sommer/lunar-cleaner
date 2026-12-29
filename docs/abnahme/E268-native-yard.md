@@ -1,7 +1,8 @@
 # E268 – Nativer Versorgungshof (Quellintegration, keine Abnahme)
 
 Diese erste tatsächliche Waldplanet-Anbindung verwendet die bereits vorhandenen
-originalen GLBs `models/supply/speicher.glb`, `solarzelle.glb`, `gasfeld.glb`,
+originalen GLBs `models/supply/speicher.glb`, `solarzelle.glb`, `gasfeld.glb`, die beiden Original-Roboter
+`models/bots/kleiner_roboter.glb` und `grosser_roboter.glb`,
 ihre Original-Trim-Maps und den vorhandenen `ExtendedSessionOwner`. Kein
 zweites Wallet, kein zweiter Frost, keine neue Zeitquelle, keine Ersatzmodelle.
 
@@ -43,15 +44,36 @@ zweites Wallet, kein zweiter Frost, keine neue Zeitquelle, keine Ersatzmodelle.
   Fleet und vor dem bestehenden finalen Owner-Frame-Abschluss, echte
   Speicher-/Solarflüsse aus dem kanonisch eingefrorenen E126-Tageslichtpfad,
   nicht aus dem VisualRig/der Grafikeinstellung. Keine Umdeutung kWh → m².
+- Erste tatsächliche Roboter-Bedienung (nur Solo): echtes lokales Preisangebot
+  am bestätigten Boden, bezahlte `RobotId`, Original-GLB mit tatsächlichem
+  `Ground`-/`Effect`-Anker; real anvisierter verschneiter Zielbereich als
+  begrenzte serpentinartige Aufgabenroute aus kanonischen Frostzellen.
+  Zuweisen, Pause/Fortsetzen und Beenden besitzen die vorhandene echte
+  Automation. Aktuell nicht belegter Nahbereich oder besetzte Fahrzeugrolle
+  setzt Arbeitsfreigabe aus, nicht den bezahlten Roboterzustand. Der echte
+  Kontakt vom modellierten Effect-Anker, begrenzte kollisionsgeprüfte Bewegung
+  und jeweils bestätigte Owner-Zeit erlauben nur die tatsächliche kanonische
+  Quittung. Diese löst exakt einmal Schneedelta-Historie, Renderer-Dirty und
+  nasse Schmelzstelle aus. Keine erfundene Hit-Fläche und keine Umrechnung von
+  Strom/Gas in Arbeit; ursprüngliches Roboterprofil besitzt kein Verbrauchsmaß.
+- Originale bezahlte Robotergrenzen blockieren auch noch unsichtbare
+  importierende Modelle. Neue Anlagen werden nicht in diese Hülle gebaut;
+  nach tatsächlichem Kauf pausiert die Roboterarbeit einen Rahmen, bis die
+  neue bezahlte Hülle registriert ist. Gespeicherte belegte Positionen und
+  Routen erhalten echte Kandidatenprüfungen, ohne einen blockierten Job
+  stillschweigend zu löschen. Gast-Roboter bleiben bis echter Replikation aus.
 
 ## Bewusst offen
 
 - Kein behaupteter Lauf, Compilerfolg, native Grafik-/Ton-/CPU-/GPU-Beleg
   oder zweiter Rechner. Abnahmen werden separat vom Kernteam gebündelt.
-- Noch keine echte native Gasanschluss-/Pipeline-Registrierung, keine
-  tatsächliche Versorgung von Verbrauchern, keine Roboterstation/echte
-  Roboterarbeit, kein dadurch irreführend kaufbarer Robotik-Rang. Gemeldete
-  Gasvorkommen sind bestätigte Ressourcen, kein behauptetes Gasnetz.
+- Noch keine echte native Gasanschluss-/Pipeline-Registrierung oder
+  tatsächliche Versorgung von Fahrzeugverbrauchern. Gemeldete Gasvorkommen
+  sind bestätigte Ressourcen, kein behauptetes Gasnetz. Roboter funktionieren
+  als tatsächlich lokal autorisierte Solo-Helfer; echte Netzwerk-Replikation,
+  gemeinsame Fahrzeugarbeit (aktuell Robotersperre im Sitz), feinere
+  Kollisions-/Zufahrtspfade, hörbare und gut lesbare Heiz-VFX sowie kombinierte
+  Spielabnahme bleiben offen. Keine vorgetäuschte Roboterstation.
 - Werkstatt/Hangar- und Lager-/Robotik-Aufrüstung brauchen ihre tatsächlichen
   Originalstationen und verifizierte Betriebs-/Serviceverträge. Keine
   Vorwegnahme einer erfundenen physischen Forschungsstation. Die erste echte

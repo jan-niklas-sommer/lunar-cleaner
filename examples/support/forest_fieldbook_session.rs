@@ -103,7 +103,7 @@ impl NativeBookController {
         // Host/Guest V6 fleet remains explicit pending the two-machine proof;
         // old Host profile and non-extended routes retain exact defaults.
         let host_fleet=selected_extended_feature("FOREST_FIELDBOOK_HOST_FLEET",extended,false)?;
-        if industry&&["models/supply/speicher.glb","models/supply/solarzelle.glb","models/supply/gasfeld.glb"].iter().any(|p|!root.join(p).is_file()) {
+        if industry&&["models/supply/speicher.glb","models/supply/solarzelle.glb","models/supply/gasfeld.glb","models/bots/kleiner_roboter.glb","models/bots/grosser_roboter.glb"].iter().any(|p|!root.join(p).is_file()) {
             return Err("Extended industry requires current --fieldbook original supply asset closure (or explicit FOREST_FIELDBOOK_INDUSTRY=0).".into());
         }
         // Explicit distinct slots, never silently interpret the old V1/V2
@@ -263,8 +263,9 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
     let view=world.resource::<WorldView>();
     if owner.extended {
         if owner.industry&&!native_industry_runtime::originals_ready(world){return Err("Originale Industrie-Assets und echter Gas-Katalog laden noch.".into());}
-        let witness=native_industry_scene::IndustryRestore {world,home:native_industry_runtime::home_direction(world)?};
-        let NativeExtendedPrepared {play,owner:extended,fleet,ticket_out}=NativeSessionPlay::open_extended(request,&owner.root,&view.terrain,&view.layout,&view.support,
+        let allow_robots=matches!(&request,NativeSessionRequest::Solo {..});
+        let witness=native_industry_scene::IndustryRestore {world,home:native_industry_runtime::home_direction(world)?,allow_robots};
+        let NativeExtendedPrepared {play,owner:extended,fleet,guest_fleet,ticket_out}=NativeSessionPlay::open_extended(request,&owner.root,&view.terrain,&view.layout,&view.support,
             owner.direction,owner.heading,owner.industry,owner.configured_heat,owner.host_fleet,&witness)?;
         let identity=extended.as_ref().map(global_extended_owner::ExtendedSessionOwner::world_identity);
         let is_host=play.bridge.role()==SessionRole::Host;
@@ -278,6 +279,11 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
                 clear_owner(world,owner);
                 return Err(e);
             }
+        }
+        if let Some(profile)=guest_fleet{
+            let identity=world.resource::<NativeSessionPlay>().bridge.extended_world_identity();
+            let attached=identity.ok_or_else(||"actual authenticated Guest identity missing".to_owned()).and_then(|id|native_fleet::attach_guest_profile(world,profile,id));
+            if let Err(e)=attached{clear_owner(world,owner);return Err(e);}
         }
         if let Err(e)=native_industry_runtime::sync_presentations(world){clear_owner(world,owner);return Err(e);}
         if let Some(path)=ticket_out{
@@ -314,7 +320,7 @@ fn save_active(world:&World,owner:&mut NativeBookController)->Result<(),String> 
     if owner.extended {
         let actual=world.get_resource::<global_extended_owner::ExtendedSessionOwner>().ok_or("Kein echter erweiterter Speicherbesitzer.")?;
         let fleet=if actual.fleet_profile().is_some(){Some(world.get_resource::<fleet::Fleet>().ok_or("Tatsaechliche Flotte nicht verfuegbar.")?)}else{None};
-        let witness=native_industry_scene::IndustryRestore {world,home:native_industry_runtime::home_direction(world)?};
+        let witness=native_industry_scene::IndustryRestore {world,home:native_industry_runtime::home_direction(world)?,allow_robots:play.bridge.role()==SessionRole::Solo};
         if slot.already_owned {actual.save(&play.bridge,layout,fleet,&slot.path,&witness)?;}
         else {actual.save_new(&play.bridge,layout,fleet,&slot.path,&witness)?;slot.already_owned=true;}
     } else if slot.already_owned {

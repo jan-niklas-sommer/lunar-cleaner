@@ -40,6 +40,8 @@ mod native_industry;
 mod native_industry_scene;
 #[path = "support/forest_session_industry_runtime.rs"]
 mod native_industry_runtime;
+#[path = "support/forest_session_robots.rs"]
+mod native_robots;
 #[path = "../src/forest_planet/global_heat_lighting.rs"]
 mod global_heat_lighting;
 #[path = "../src/forest_planet/global_living_nature.rs"]
@@ -778,6 +780,7 @@ struct NativeExtendedPrepared {
     play:NativeSessionPlay,
     owner:Option<global_extended_owner::ExtendedSessionOwner>,
     fleet:Option<fleet::Fleet>,
+    guest_fleet:Option<fleet_profiles::FleetProfiles>,
     ticket_out:Option<PathBuf>,
 }
 impl NativeSessionPlay {
@@ -884,7 +887,7 @@ impl NativeSessionPlay {
         let context=SessionStart {profile:&profile,terrain,layout,support,
             spawn:SessionSpawn {direction,heading,pitch:-0.07,movement_settings:movement_settings()},
             story_settings:&story_settings,asset_root:root,sandbox:false};
-        let (bridge,owner,fleet,ticket_out)=match request {
+        let (bridge,owner,fleet,guest_fleet,ticket_out)=match request {
             NativeSessionRequest::Solo {resume}=>{
                 let prepared=match resume {
                     Some((path,minimum))=>ExtendedSessionOwner::resume_selected_solo(&context,&path,selection,minimum,witness)?,
@@ -892,7 +895,7 @@ impl NativeSessionPlay {
                 };
                 let mut fleet=native_fleet::prepare_for_profile(prepared.fleet_profile().ok_or("missing selected real fleet profile")?,direction,heading)?;
                 let (bridge,owner)=prepared.finish(Some(&mut fleet))?;
-                (bridge,Some(owner),Some(fleet),None)
+                (bridge,Some(owner),Some(fleet),None,None)
             }
             NativeSessionRequest::Host {address,scope,resume,ticket_out}=>{
                 scope.validate_bind(address)?;
@@ -903,19 +906,20 @@ impl NativeSessionPlay {
                 };
                 let mut fleet=if host_fleet {Some(native_fleet::prepare_for_profile(prepared.fleet_profile().ok_or("missing selected real Host fleet profile")?,direction,heading)?)}else{None};
                 let (bridge,owner)=prepared.finish(fleet.as_mut())?;
-                (bridge,Some(owner),fleet,ticket_out)
+                (bridge,Some(owner),fleet,None,ticket_out)
             }
             NativeSessionRequest::Guest {ticket}=>{
-                let mut bridge=ExtendedSessionOwner::join_guest(&context,ticket,selection)?;
+                let (mut bridge,profile)=ExtendedSessionOwner::join_guest_with_fleet_profile(&context,ticket,selection)?;
+                if profile.is_some()!=host_fleet{return Err("selected Guest fleet profile mismatch".into());}
                 bridge.enable_guest_world_time_replication()?;
-                (bridge,None,None,None)
+                (bridge,None,None,profile,None)
             }
         };
         let controls=GlobalSessionControls::attach(&context,&bridge)?;
         let play=Self::from_pair(controls,bridge,root,terrain,layout,&story_settings,true)?;
         // The fieldbook publishes the private capability only AFTER actual
         // native owner, fleet and industry presentation have attached.
-        Ok(NativeExtendedPrepared {play,owner,fleet,ticket_out})
+        Ok(NativeExtendedPrepared {play,owner,fleet,guest_fleet,ticket_out})
     }
     fn from_pair(controls:GlobalSessionControls,mut bridge:GlobalSessionBridge,root:&Path,
         terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,story_settings:&preview_story::StorySettings,
@@ -2269,10 +2273,11 @@ fn native_session_dispatch(
                     let scene = contacts.get(world).expect("session native scene query");
                     let view = world.resource::<WorldView>();
                     let industry=world.get_resource::<native_industry_scene::IndustryPresentation>();
+                    let robots=world.get_resource::<native_robots::RobotPresentation>();
                     let NativeSessionPlay { controls, bridge, .. } = &mut *play;
                     controls.tick_scene(bridge, world, &scene, pilot.frame, &view.terrain, &view.support,
                         input, dt, |foot,_| view.woody.iter().any(|q|arc(*q,foot.normalize()) < 0.55)
-                            ||industry.is_some_and(|p|p.blocks_ground(foot,0.30)))
+                            ||industry.is_some_and(|p|p.blocks_ground(foot,0.30))||robots.is_some_and(|p|p.blocks_ground(foot,0.30)))
                 };
                 let mut camera_pose = None;
                 match tick {
