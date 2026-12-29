@@ -5,6 +5,8 @@
 use super::*;
 use crate::{
     global_coop_adapter::body_pose_from_movement,
+    global_extended_owner::ExtendedSessionOwner,
+    global_session_bridge::{HdNetworkActivationFrontier,HdNetworkActivationWitness},
     global_movement::GlobalMovement,
     global_peer_movement::HostSpawn,
     global_world_time::WorldTimeSnapshot,
@@ -162,7 +164,11 @@ fn host_spawn(world:&World,play:&NativeSessionPlay,body:LocalBodyRead)->Option<H
 pub(super) struct NativeHdNetworkActivationRead{
     world:WorldIdentity,role:SessionRole,plan:Vec<u8>,bank_tag:u64,
     body:LocalBodyRead,object:global_object_frost::ObjectPresentationStamp,time:WorldTimeSnapshot,
-    guest_spawn:Option<HostSpawn>,
+    guest_spawn:Option<HostSpawn>,frontier:HdNetworkActivationFrontier,
+}
+impl HdNetworkActivationWitness for NativeHdNetworkActivationRead{
+    fn hd_activation_frontier(&self)->&HdNetworkActivationFrontier{&self.frontier}
+    fn hd_verified_guest_spawn(&self)->Option<HostSpawn>{self.guest_spawn}
 }
 impl NativeHdNetworkActivationRead{
     pub(super) fn world(&self)->WorldIdentity{self.world}
@@ -175,7 +181,7 @@ impl NativeHdNetworkActivationRead{
     /// Recheck core-selected role/world/source/time, genuine body proof and
     /// exact Guest session/pose sequence, rather than passing a Ready bool.
     pub(super) fn matches_bridge(&self,bridge:&GlobalSessionBridge)->bool{
-        if !bridge.hd_network_quarantined()||bridge.role()!=self.role||bridge.fault().is_some()
+        if !bridge.matches_hd_network_activation(self)||!bridge.hd_network_quarantined()||bridge.role()!=self.role||bridge.fault().is_some()
             ||bridge.hd_network_scene_selection()!=Some((self.world,self.plan.as_slice(),self.bank_tag))
             ||bridge.source_sequence()!=Some(self.source())||bridge.confirmed_world_time()!=Some(self.time)
             ||bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())!=Some(self.object){return false;}
@@ -217,7 +223,31 @@ pub(super) fn current(world:&World)->Result<Option<NativeHdNetworkActivationRead
         SessionRole::Guest=>None,
         SessionRole::Solo=>return Err("Solo cannot activate original HD network".into()),
     };
-    let read=NativeHdNetworkActivationRead{world:identity,role:play.bridge.role(),plan:plan.to_vec(),bank_tag:tag,body,object,time,guest_spawn};
+    let Some(frontier)=play.bridge.hd_network_activation_frontier()else{return Ok(None);};
+    let read=NativeHdNetworkActivationRead{world:identity,role:play.bridge.role(),plan:plan.to_vec(),bank_tag:tag,body,object,time,guest_spawn,frontier};
     if !read.matches_bridge(&play.bridge){return Err("actual selected HD network activation frontier changed".into());}
     Ok(Some(read))
+}
+
+
+/// Only this actual native module calls the shared typed core admission.
+/// Re-read the current real world in the same exclusive call; no schedule,
+/// input, camera prediction or world mutation can intervene between proof
+/// comparison and consumption. Host additionally proves its same owner.
+pub(super) fn release(world:&mut World,proof:NativeHdNetworkActivationRead)->Result<(),String>{
+    if !proof.matches_current(world){return Err("actual original HD network native proof is stale".into());}
+    {
+        let play=world.get_resource::<NativeSessionPlay>().ok_or("actual original HD network session missing")?;
+        if !proof.matches_bridge(&play.bridge){return Err("actual HD network bridge frontier changed".into());}
+        match proof.role(){
+            SessionRole::Host=>world.get_resource::<ExtendedSessionOwner>().ok_or("actual selected HD Host owner missing")?
+                .check_hd_network_activation(&play.bridge,&proof)?,
+            SessionRole::Guest if !world.contains_resource::<ExtendedSessionOwner>()=>{},
+            _=>return Err("foreign original HD network activation authority".into()),
+        }
+    }
+    world.resource_scope(|_,mut play:Mut<NativeSessionPlay>|{
+        let NativeSessionPlay{controls,bridge,..}=&mut *play;
+        controls.release_hd_network_activation(bridge,&proof)
+    })
 }

@@ -20,7 +20,7 @@ use crate::{
     global_research::{self,AuthorityMode,DebitResult,FrozenResearchProfile,GlobalResearch,PaidRank,
         RankDebitQuote,ResearchAuthority,ResearchEffects,ResearchNode,ResearchQuote,ResearchReceipt,ResearchTrack},
     global_session_bridge::{ConsumedLocalGroundOffer,ExternalGroundCause,ExternalGroundRead,GlobalSessionBridge,
-        ExtendedReplicaCapture,SessionRole,SessionStart,SessionTick},
+        ExtendedReplicaCapture,HdNetworkActivationWitness,SessionRole,SessionStart,SessionTick},
     global_supply::{self,BuildKind,BuildQuote,Building,BuildingId,ConsumerId,GasFieldId,ServiceNeed,ServiceRequest,
         ConsumedServiceGrant,InstalledServiceGrant},
     global_world_time::{ConfirmedWorldFrame,WorldTimeSnapshot},global_object_frost::ObjectPresentationStamp,
@@ -994,7 +994,6 @@ impl ExtendedSessionOwner {
             ||bridge.industry_topology_selected()!=self.profiles.network_industry_topology_v15
             ||bridge.hd_network_scene_selection().map(|(_,plan,tag)|(plan,tag))!=self.hd_network_scene_selection()
             ||self.hd_network_scene_selection().is_some()&&(self.mode!=AuthorityMode::NormalHost||!self.compact_storage)
-            ||bridge.hd_network_quarantined()!=self.hd_network_scene_selection().is_some()
             ||role(bridge)?!=self.mode||self.profiles.storage_power!=self.industry.as_ref().and_then(IndustryState::storage_power_evidence).is_some()
             ||(self.profiles.storage_power||self.profiles.normal_scene.is_some()||self.profiles.jetpack.is_some())&&self.mode!=AuthorityMode::NormalSolo
             ||self.ledger.jetpack_owned()!=self.jetpack.is_some()||self.jetpack.is_some()&&self.profiles.jetpack.is_none()
@@ -1005,6 +1004,17 @@ impl ExtendedSessionOwner {
                 ||f.radius_m().to_bits()!=self.forest.radius_m.to_bits()) {
             return Err("foreign or faulted native extended owner".into());
         }
+        Ok(())
+    }
+    /// This actual selected Host owner separately confirms that the opaque
+    /// native activation witness belongs to its one current authoritative
+    /// economy/Frost/time/ledger. Guest never owns this adjunct.
+    pub(crate) fn check_hd_network_activation(&self,bridge:&GlobalSessionBridge,proof:&impl HdNetworkActivationWitness)->Result<(),String>{
+        self.check_bridge_binding(bridge)?;
+        if self.mode!=AuthorityMode::NormalHost||self.hd_network_scene_selection().is_none()
+            ||!bridge.hd_network_quarantined()||!bridge.matches_hd_network_activation(proof)
+            ||self.station_activation_pending||self.industry.is_some()||self.fleet_profile().is_some(){
+            return Err("foreign actual selected HD network Host activation owner".into());}
         Ok(())
     }
     pub(crate) fn station_selection(&self)->Option<&FrozenStationSelection>{self.profiles.station.as_ref()}

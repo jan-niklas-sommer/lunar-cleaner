@@ -933,6 +933,31 @@ impl SoloConfiguredEffects {
 /// physical scene lifetime/profile of the real Solo bridge; not an extended
 /// paid owner, network identity, save format, second economy or FrostSurface.
 struct HdSandboxScene{world:WorldIdentity,homebase:Vec<u8>,tree_profile:u64}
+/// Actual selected bridge lifetime and exact confirmed role frontier at
+/// the physical native witness boundary. The fields are never constructed
+/// from wire/selector data; equality includes the non-reusable owner Arc.
+#[derive(Clone,Debug)]
+pub(crate) struct HdNetworkActivationFrontier{
+    lifetime:Arc<()>,world:WorldIdentity,role:SessionRole,plan:Vec<u8>,bank_tag:u64,
+    source:u64,time:WorldTimeSnapshot,object:crate::global_object_frost::ObjectPresentationStamp,
+    body:BodyPose,binding:Option<SessionBinding>,pose_sequence:Option<u64>,
+}
+impl PartialEq for HdNetworkActivationFrontier{
+    fn eq(&self,other:&Self)->bool{
+        Arc::ptr_eq(&self.lifetime,&other.lifetime)&&self.world==other.world&&self.role==other.role
+            &&self.plan==other.plan&&self.bank_tag==other.bank_tag&&self.source==other.source
+            &&self.time==other.time&&self.object==other.object&&self.body==other.body
+            &&self.binding==other.binding&&self.pose_sequence==other.pose_sequence
+    }
+}
+/// Native-only concrete implementation supplies its private current loaded
+/// original source/capsule proof. Shared path-imported bridge consumers do
+/// not import native ECS modules; no raw readiness bool, user/wire value or
+/// independently constructed core frontier can release this authority.
+pub(crate) trait HdNetworkActivationWitness{
+    fn hd_activation_frontier(&self)->&HdNetworkActivationFrontier;
+    fn hd_verified_guest_spawn(&self)->Option<crate::global_peer_movement::HostSpawn>;
+}
 #[derive(Resource)]
 pub struct GlobalSessionBridge {
     profile: GlobalSaveProfile,
@@ -965,6 +990,8 @@ pub struct GlobalSessionBridge {
     // None is every original historical/extended construction.
     compact_tool_only_profile:Option<u64>,
     hd_sandbox_scene:Option<HdSandboxScene>,
+    hd_network_lifetime:Option<Arc<()>>,
+    hd_network_released:bool,
     guest_world_time_opt_in: bool,
     world_time_wire_error: Option<String>,
     // Optional read-only presentation braid. Identity is the actual typed
@@ -1022,7 +1049,7 @@ impl GlobalSessionBridge {
             authority_started: false,
             legacy_checkpoint_resume: false,
             compact_tool_only_profile:None,
-            hd_sandbox_scene:None,
+            hd_sandbox_scene:None,hd_network_lifetime:None,hd_network_released:false,
             guest_world_time_opt_in: false,
             world_time_wire_error: None,
             story_wire_identity:None,story_context:None,story_inbox:None,
@@ -1540,6 +1567,7 @@ impl GlobalSessionBridge {
         bridge.extended_research=identity.research_enabled();
         bridge.guest_world_time_opt_in=identity.world_time_enabled();
         let mandatory_topology=identity.industry_topology_v15();
+        if identity.hd_network_scene_selection().is_some(){bridge.hd_network_lifetime=Some(Arc::new(()));}
         bridge.story_wire_identity=Some(identity);
         // The salted selected Guest must arm the real mandatory lane before
         // any controls/tick/poll can observe the returned bridge.
@@ -1586,6 +1614,7 @@ impl GlobalSessionBridge {
         self.extended_configured_heat=identity.configured_heat_enabled();
         self.extended_research=identity.research_enabled();
         let mandatory_topology=identity.industry_topology_v15();
+        if identity.hd_network_scene_selection().is_some(){self.hd_network_lifetime=Some(Arc::new(()));}
         self.story_wire_identity=Some(identity);
         // Actual selected compact Host is never returned with its mandatory
         // topology lane absent (including a validated cold HostV15 resume).
@@ -1626,12 +1655,66 @@ impl GlobalSessionBridge {
         let (plan,tag)=self.story_wire_identity.as_ref()?.hd_network_scene_selection()?;
         Some((world,plan,tag))
     }
-    /// This first selected-profile phase is deliberately dormant. No
-    /// setter or public caller assertion can release it. Future native
-    /// integration must prove the real original roots, both role-specific
-    /// supports and authenticated peer source before adding a release.
+    /// Distinct immutable selection and mutable native physical admission.
+    /// Missing selected lifetime cannot become Ready, and old modes never
+    /// get a new Arc, extra owner or release requirement.
     pub(crate) fn hd_network_quarantined(&self)->bool{
         self.story_wire_identity.as_ref().is_some_and(|id|id.hd_network_scene_selection().is_some())
+            &&(!self.hd_network_released||self.hd_network_lifetime.is_none())
+    }
+    /// In-flight canonical resync has no Recovered event yet. The lower
+    /// read may retain its previous Frost/pose to issue Resume, so never
+    /// present that retained state as current selected HD native evidence.
+    pub(crate) fn hd_network_guest_recovering(&self)->bool{
+        self.hd_network_lifetime.is_some()&&matches!(&self.authority,SessionAuthority::Guest{guest} if guest.recovering())
+    }
+    /// Actual current opaque role frontier. The selected native module
+    /// obtains it only after its current verified original scene/capsule
+    /// read, then consumes it synchronously with the concrete witness.
+    pub(crate) fn hd_network_activation_frontier(&self)->Option<HdNetworkActivationFrontier>{
+        if !self.hd_network_quarantined()||self.hd_network_guest_recovering()||self.fault.is_some()||self.extended_active_frame.is_some(){return None;}
+        let (world,plan,bank_tag)=self.hd_network_scene_selection()?;
+        let source=self.source_sequence()?;
+        let time=self.confirmed_world_time()?;
+        time.validate(world.profile).ok()?;
+        let object=self.confirmed_object_read()?.presentation_stamp()?;
+        let (body,binding,pose_sequence)=match &self.authority{
+            SessionAuthority::Host{..} if !self.authority_started=>
+                (crate::global_coop_adapter::body_pose_from_movement(self.runtime.movement(),self.runtime.settings()),None,None),
+            SessionAuthority::Guest{guest}=>{
+                let binding=self.guest_binding?;
+                if binding.world!=world||binding.peer!=crate::preview_coop::GUEST_PEER||guest.session()!=Some(binding.session)
+                    ||guest.surface().is_none(){return None;}
+                (*guest.confirmed_guest_foot_pose()?,Some(binding),Some(guest.confirmed_pose_sequence()?))
+            },
+            _=>return None,
+        };
+        if !body.grounded||!DVec3::from_array(body.foot_body).is_finite(){return None;}
+        Some(HdNetworkActivationFrontier{lifetime:self.hd_network_lifetime.as_ref()?.clone(),world,role:self.role(),
+            plan:plan.to_vec(),bank_tag,source,time,object,body,binding,pose_sequence})
+    }
+    pub(crate) fn matches_hd_network_activation(&self,proof:&impl HdNetworkActivationWitness)->bool{
+        let Some(current)=self.hd_network_activation_frontier()else{return false;};
+        if &current!=proof.hd_activation_frontier(){return false;}
+        match (current.role,proof.hd_verified_guest_spawn()){
+            (SessionRole::Host,Some(spawn))=>{
+                let Some(dir)=DVec3::from_array(current.body.foot_body).try_normalize()else{return false;};
+                let radius=self.profile.identity().radius_m;
+                let arc=dir.angle_between(spawn.direction)*radius;
+                spawn.direction.is_finite()&&spawn.direction.is_normalized()&&spawn.heading.is_finite()
+                    &&spawn.heading.is_normalized()&&spawn.heading.dot(spawn.direction).abs()<=1e-8
+                    &&spawn.pitch==0.0&&arc.is_finite()&&(1.95..=4.05).contains(&arc)
+            },
+            (SessionRole::Guest,None)=>current.binding.is_some()&&current.pose_sequence.is_some(),
+            _=>false,
+        }
+    }
+    /// Only actual typed native proof plus identical current canonical
+    /// selected frontier may consume the pending lifetime. Controls installs
+    /// the exact proved HostSpawn in the same exclusive call before polling.
+    pub(crate) fn release_hd_network_activation(&mut self,proof:&impl HdNetworkActivationWitness)->Result<(),String>{
+        if !self.matches_hd_network_activation(proof){return Err("foreign/stale actual native HD network activation proof".into());}
+        self.hd_network_released=true;Ok(())
     }
     /// Called only by the actual prepared station owner after validating the
     /// selected immutable original scene/Fleet terms, before controls attach.
@@ -2187,6 +2270,7 @@ impl GlobalSessionBridge {
     /// Existing scene/sky/weather take this confirmed read. On a guest it is
     /// hidden until the current authenticated binding provides a valid status.
     pub fn confirmed_world_time(&self) -> Option<WorldTimeSnapshot> {
+        if self.hd_network_guest_recovering(){return None;}
         if self.fault.is_some() { return None; }
         match &self.authority {
             SessionAuthority::Guest {guest} => {
@@ -2337,6 +2421,7 @@ impl GlobalSessionBridge {
     /// Guest returns None while disconnected/awaiting validated Welcome. Do
     /// not substitute a separate frozen mask to make the view look ready.
     pub fn surface(&self) -> Option<&FrostSurface> {
+        if self.hd_network_guest_recovering(){return None;}
         match &self.authority {
             SessionAuthority::Solo { frost, .. } => Some(frost),
             SessionAuthority::Host { host, .. } => Some(host.surface()),
@@ -2351,6 +2436,7 @@ impl GlobalSessionBridge {
         }
     }
     pub fn area_m2(&self) -> Option<f64> {
+        if self.hd_network_guest_recovering(){return None;}
         if let Some(e) = self.economy() {
             Some(e.area())
         } else if let SessionAuthority::Guest { guest } = &self.authority {
@@ -2372,6 +2458,7 @@ impl GlobalSessionBridge {
     /// is hidden until authenticated v4 snapshot/delta passed canonical ID,
     /// revision and sequence validation; no stale/default frozen substitute.
     pub fn confirmed_object_read(&self) -> Option<&dyn ConfirmedObjectFrostRead> {
+        if self.hd_network_guest_recovering(){return None;}
         match &self.authority {
             SessionAuthority::Solo { marks, .. } | SessionAuthority::Host { marks, .. } => {
                 Some(marks)
@@ -2384,6 +2471,7 @@ impl GlobalSessionBridge {
         }
     }
     pub fn confirmed_object_snapshot(&self) -> Option<ObjectMarkSnapshot> {
+        if self.hd_network_guest_recovering(){return None;}
         match &self.authority {
             SessionAuthority::Solo { marks, .. } | SessionAuthority::Host { marks, .. } => {
                 Some(marks.snapshot())
@@ -2512,6 +2600,7 @@ impl GlobalSessionBridge {
     }
     pub(crate) fn frozen_story_settings(&self)->&StorySettings{&self.story_settings}
     pub(crate) fn guest_story_view(&self)->Option<&GlobalStoryView>{
+        if self.hd_network_quarantined()||self.hd_network_guest_recovering(){return None;}
         if self.fault.is_some(){return None;}
         let SessionAuthority::Guest{guest}=&self.authority else{return None;};
         self.story_inbox.as_ref()?.view(guest.story_binding()?,guest.sequence()?)
@@ -2632,6 +2721,7 @@ impl GlobalSessionBridge {
         }
     }
     pub fn source_sequence(&self) -> Option<u64> {
+        if self.hd_network_guest_recovering(){return None;}
         self.story()
             .map(GlobalStoryAdapter::last_source_sequence)
             .or_else(|| {
@@ -2668,6 +2758,7 @@ impl GlobalSessionBridge {
         if self.hd_network_quarantined(){return Err("selected original HD network scene is still quarantined".into());}
         if let SessionAuthority::Guest { guest } = &mut self.authority {
             guest.reconnect(ticket)?;
+            if self.hd_network_lifetime.is_some(){self.hd_network_lifetime=Some(Arc::new(()));self.hd_network_released=false;}
             self.guest_binding = None;
             if self.industry_view_enabled{self.industry_view_lease=Arc::new(());}
             if self.industry_topology_enabled{self.industry_topology_lease=Arc::new(());}
@@ -2680,6 +2771,7 @@ impl GlobalSessionBridge {
     pub fn disconnect_guest(&mut self) -> Result<(), String> {
         if let SessionAuthority::Guest { guest } = &mut self.authority {
             guest.disconnect();
+            if self.hd_network_lifetime.is_some(){self.hd_network_lifetime=Some(Arc::new(()));self.hd_network_released=false;}
             self.guest_binding = None;
             if self.industry_view_enabled{self.industry_view_lease=Arc::new(());}
             if self.industry_topology_enabled{self.industry_topology_lease=Arc::new(());}
@@ -2781,6 +2873,7 @@ impl GlobalSessionBridge {
         }
     }
     pub fn confirmed_guest_poses(&self) -> Option<&crate::transport::HostPoseSnapshot> {
+        if self.hd_network_guest_recovering(){return None;}
         match &self.authority {
             SessionAuthority::Guest { guest } => guest.confirmed_pose(),
             _ => None,
@@ -2789,12 +2882,15 @@ impl GlobalSessionBridge {
     /// Same real host-authored guest foot body on either negotiated pose lane.
     /// V6 HostPresence::Driver is intentionally NOT convertible to BodyPose.
     pub(crate) fn confirmed_guest_body_pose(&self)->Option<&BodyPose>{
+        if self.hd_network_guest_recovering(){return None;}
         match &self.authority{SessionAuthority::Guest{guest}=>guest.confirmed_guest_foot_pose(),_=>None}
     }
     pub(crate) fn confirmed_guest_remote_foot_pose(&self)->Option<&BodyPose>{
+        if self.hd_network_guest_recovering(){return None;}
         match &self.authority{SessionAuthority::Guest{guest}=>guest.confirmed_host_foot_pose(),_=>None}
     }
     pub(crate) fn confirmed_guest_pose_sequence(&self)->Option<u64>{
+        if self.hd_network_guest_recovering(){return None;}
         match &self.authority{SessionAuthority::Guest{guest}=>guest.confirmed_pose_sequence(),_=>None}
     }
     pub(crate) fn confirmed_guest_fleet_pose(&self)->Option<&FleetPoseFrame>{
@@ -3244,6 +3340,139 @@ impl GlobalSessionBridge {
         if self.role()!=SessionRole::Guest||input.trusted_guest.is_some(){return Err("guest scene route requires Guest role and no Host witness".into());}
         self.tick_inner(terrain,support,input,dt_s,obstacle,|_,_|None,None,Some((world,scene,frame,display_tool,equipment)),)
     }
+    /// One actual authenticated Guest transport poll and canonical object/
+    /// optional current-read processing for ordinary gameplay AND the
+    /// quarantined selected HD read bootstrap. No movement/heat/shop here.
+    fn poll_confirmed_guest(&mut self,read_only:bool)->Result<GuestFrameResult,String>{
+        let SessionAuthority::Guest{guest}=&mut self.authority else{return Err("actual Guest poll requires Guest role".into());};
+        let mut network = guest.poll();
+        // Selected HD recovery/binding loss expires physical
+        // admission immediately, before any post-poll gameplay.
+        if self.hd_network_lifetime.is_some()&&(network.events.iter().any(|e|matches!(e,
+            GuestEvent::Ready(_)|GuestEvent::Recovered{..}|GuestEvent::Disconnected(_)|GuestEvent::Error(_)))
+            ||self.hd_network_released&&(guest.recovering()||guest.surface().is_none())){
+            self.hd_network_lifetime=Some(Arc::new(()));self.hd_network_released=false;
+        }
+        let read_only=read_only||self.hd_network_lifetime.is_some()&&!self.hd_network_released;
+        // Same-binding recovery also invalidates a presentation
+        // lifetime. Do not let old zero-area paid topology reappear
+        // merely because the Frost sequence happens to match.
+        if self.industry_view_enabled&&network.events.iter().any(|e|matches!(e,
+            GuestEvent::Ready(_)|GuestEvent::Recovered{..}|GuestEvent::Disconnected(_)|GuestEvent::Error(_))){
+            self.industry_view_lease=Arc::new(());
+        }
+        if self.industry_topology_enabled&&network.events.iter().any(|e|matches!(e,
+            GuestEvent::Ready(_)|GuestEvent::Recovered{..}|GuestEvent::Disconnected(_)|GuestEvent::Error(_))){
+            self.industry_topology_lease=Arc::new(());
+        }
+        if guest.guest_action_opted(){guest.request_action_support()?;}
+        if guest.guest_equipment_opted()&&(!read_only||guest.guest_equipment_pending().is_none()){guest.request_equipment_snapshot()?;}
+        // Optional V11 observation cannot interrupt the real owner
+        // frame or established V8-V10 commands if the read is lost.
+        if guest.remote_host_breath_opted(){let _=guest.request_remote_host_breath();}
+        if guest.remote_host_tools_opted(){let _=guest.request_remote_host_tools();}
+        if self.guest_world_time_opt_in && guest.surface().is_some() {
+            self.world_time_wire_error = guest.enable_world_time_replication().err();
+        }
+        let object_result = (|| -> Result<(), String> {
+            for event in &network.events {
+                match event {
+                    GuestEvent::Ready(binding) => {
+                        self.guest_binding = Some(*binding);
+                        if let Some(state) = &mut self.guest_objects {
+                            state.bind(*binding)?;
+                        }
+                    }
+                    GuestEvent::Disconnected(_) => {
+                        self.guest_binding = None;
+                    }
+                    GuestEvent::ObjectPacket { binding, packet } => {
+                        if self.guest_binding != Some(*binding) {
+                            return Err(
+                                "object packet from noncurrent guest binding".into()
+                            );
+                        }
+                        self.guest_objects
+                            .as_mut()
+                            .ok_or("unsolicited session object packet")?
+                            .accept(*binding, packet)?;
+                    }
+                    _ => {}
+                }
+            }
+            if self.guest_objects.is_some()
+                && self.guest_binding.is_some()
+                && guest.surface().is_some()
+                && !guest.object_replication_enabled()
+            {
+                guest.enable_object_replication()?;
+            }
+            Ok(())
+        })();
+        if let Err(e) = object_result {
+            guest.disconnect();
+            if self.hd_network_lifetime.is_some(){self.hd_network_lifetime=Some(Arc::new(()));self.hd_network_released=false;}
+            self.guest_binding = None;
+            self.object_wire_error = Some(e.clone());
+            return Err(e);
+        }
+        // No low-level object packet alone vouches for a receiving
+        // mark. Only the same canonical validated object replica and
+        // current authenticated binding may expose configured or
+        // reverse Host Hauch observation events.
+        let mark_revision=self.guest_objects.as_ref().and_then(|state|state.current(guest,self.guest_binding)).and_then(|m|m.read()).map(|m|m.revision());
+        // Keep only current selection and actually validated canonical
+        // marks; the low-level V13 lane alone is not object proof.
+        let host_stamp=guest.remote_host_tool_stamp();
+        for event in &mut network.events{
+            if let GuestEvent::RemoteHostTools{binding,frame}=event{
+                let allowed=host_stamp.is_some_and(|(b,s)|b==*binding&&s.host_session==frame.stamp.host_session
+                    &&s.generation==frame.stamp.generation&&s.index==frame.stamp.index);
+                let mut valid=[None;crate::transport::REMOTE_TOOLS_EVENT_SLOTS];let mut len=0;
+                if allowed&&mark_revision.is_some(){for e in frame.events.into_iter().flatten(){
+                    let correct=match e{
+                        RemoteHostToolEvent::Direct{contact:crate::transport::ActionContact::Object{revision,..},..}=>mark_revision==Some(revision),
+                        RemoteHostToolEvent::Configured{phase:ConfiguredLifecyclePhase::Object{object_revision,..},..}=>mark_revision==Some(object_revision),_=>true,
+                    };if correct{valid[len]=Some(e);len+=1;}
+                }}frame.events=valid;
+            }
+        }
+        network.events.retain(|event|match event {
+            GuestEvent::ConfiguredLifecycle{binding,event}=>self.guest_binding==Some(*binding)&&mark_revision.is_some()
+                &&match event.phase{ConfiguredLifecyclePhase::Object{object_revision,..}=>mark_revision==Some(object_revision),_=>true},
+            GuestEvent::RemoteHostBreath{binding,event}=>guest.remote_host_breath_ready()&&self.guest_binding==Some(*binding)
+                &&mark_revision.is_some()&&guest.sequence().is_some_and(|s|s>=event.source_sequence)
+                &&match event.contact{
+                    crate::transport::ActionContact::Ground{..}=>true,
+                    crate::transport::ActionContact::Object{revision,..}=>mark_revision==Some(revision),
+                    crate::transport::ActionContact::NoContact(_)=>false,
+                },
+            GuestEvent::RemoteHostTools{binding,frame}=>guest.remote_host_tools_ready()&&self.guest_binding==Some(*binding)
+                &&mark_revision.is_some()&&host_stamp.is_some_and(|(b,s)|b==*binding&&s.host_session==frame.stamp.host_session
+                    &&s.generation==frame.stamp.generation&&s.index==frame.stamp.index)
+                &&guest.sequence().is_some_and(|s|s>=frame.stamp.source_sequence),
+            _=>true,
+        });
+        Ok(network)
+    }
+    /// Pure read-only native HD loading tick. The compatibility camera field
+    /// is not presentation authority: native must use actual confirmed HUD
+    /// BodyPose, never show this field before a current pose exists.
+    fn hd_network_guest_read_tick(&self,network:GuestFrameResult)->SessionTick{
+        let camera=self.confirmed_guest_body_pose().map(crate::global_coop_adapter::body_pose_camera)
+            .unwrap_or_else(||self.runtime.camera());
+        SessionTick{movement:MovementStep::default(),camera,grounded_distance_m:0.,
+            authority:SessionFrameAuthority::Guest{network,heat_request:None,shop_denied:false,equipment_order:None},
+            story_outcomes:Vec::new(),authority_fault:None,confirmed_world_frame:None,
+            configured_visual:ConfiguredVisualBatch::default(),host_local_direct:None,
+            solo_receipt_sequences:Vec::new(),host_wetness:Vec::new()}
+    }
+    pub(crate) fn poll_hd_network_guest_bootstrap(&mut self)->Result<SessionTick,String>{
+        if self.role()!=SessionRole::Guest||!self.hd_network_quarantined()||self.fault.is_some(){
+            return Err("HD read bootstrap requires actual quarantined selected Guest".into());}
+        let network=self.poll_confirmed_guest(true)?;
+        Ok(self.hd_network_guest_read_tick(network))
+    }
     fn tick_inner(
         &mut self,
         terrain: &ForestTerrain,
@@ -3270,6 +3499,13 @@ impl GlobalSessionBridge {
         let prior_selection = self.economy().map(ForestEconomy::selected_index);
         let mut outcomes = Vec::new();
         let mut fault = None;
+        let mut guest_network=if self.role()==SessionRole::Guest{Some(self.poll_confirmed_guest(false)?)}else{None};
+        // A selected HD recovery may revoke the native source during this
+        // exact poll. Return only received authenticated data: no new
+        // predicted step, outgoing heat/equipment or stale physical read.
+        if self.hd_network_quarantined()&&self.role()==SessionRole::Guest{
+            return Ok(self.hd_network_guest_read_tick(guest_network.take().ok_or("actual recovered Guest read missing")?));
+        }
         let mut frame = match &mut self.authority {
             SessionAuthority::Solo {
                 frost,
@@ -3536,105 +3772,7 @@ impl GlobalSessionBridge {
                 }
             }
             SessionAuthority::Guest { guest } => {
-                let mut network = guest.poll();
-                // Same-binding recovery also invalidates a presentation
-                // lifetime. Do not let old zero-area paid topology reappear
-                // merely because the Frost sequence happens to match.
-                if self.industry_view_enabled&&network.events.iter().any(|e|matches!(e,
-                    GuestEvent::Ready(_)|GuestEvent::Recovered{..}|GuestEvent::Disconnected(_)|GuestEvent::Error(_))){
-                    self.industry_view_lease=Arc::new(());
-                }
-                if self.industry_topology_enabled&&network.events.iter().any(|e|matches!(e,
-                    GuestEvent::Ready(_)|GuestEvent::Recovered{..}|GuestEvent::Disconnected(_)|GuestEvent::Error(_))){
-                    self.industry_topology_lease=Arc::new(());
-                }
-                if guest.guest_action_opted(){guest.request_action_support()?;}
-                if guest.guest_equipment_opted(){guest.request_equipment_snapshot()?;}
-                // Optional V11 observation cannot interrupt the real owner
-                // frame or established V8-V10 commands if the read is lost.
-                if guest.remote_host_breath_opted(){let _=guest.request_remote_host_breath();}
-                if guest.remote_host_tools_opted(){let _=guest.request_remote_host_tools();}
-                if self.guest_world_time_opt_in && guest.surface().is_some() {
-                    self.world_time_wire_error = guest.enable_world_time_replication().err();
-                }
-                let object_result = (|| -> Result<(), String> {
-                    for event in &network.events {
-                        match event {
-                            GuestEvent::Ready(binding) => {
-                                self.guest_binding = Some(*binding);
-                                if let Some(state) = &mut self.guest_objects {
-                                    state.bind(*binding)?;
-                                }
-                            }
-                            GuestEvent::Disconnected(_) => {
-                                self.guest_binding = None;
-                            }
-                            GuestEvent::ObjectPacket { binding, packet } => {
-                                if self.guest_binding != Some(*binding) {
-                                    return Err(
-                                        "object packet from noncurrent guest binding".into()
-                                    );
-                                }
-                                self.guest_objects
-                                    .as_mut()
-                                    .ok_or("unsolicited session object packet")?
-                                    .accept(*binding, packet)?;
-                            }
-                            _ => {}
-                        }
-                    }
-                    if self.guest_objects.is_some()
-                        && self.guest_binding.is_some()
-                        && guest.surface().is_some()
-                        && !guest.object_replication_enabled()
-                    {
-                        guest.enable_object_replication()?;
-                    }
-                    Ok(())
-                })();
-                if let Err(e) = object_result {
-                    guest.disconnect();
-                    self.guest_binding = None;
-                    self.object_wire_error = Some(e.clone());
-                    return Err(e);
-                }
-                // No low-level object packet alone vouches for a receiving
-                // mark. Only the same canonical validated object replica and
-                // current authenticated binding may expose configured or
-                // reverse Host Hauch observation events.
-                let mark_revision=self.guest_objects.as_ref().and_then(|state|state.current(guest,self.guest_binding)).and_then(|m|m.read()).map(|m|m.revision());
-                // Keep only current selection and actually validated canonical
-                // marks; the low-level V13 lane alone is not object proof.
-                let host_stamp=guest.remote_host_tool_stamp();
-                for event in &mut network.events{
-                    if let GuestEvent::RemoteHostTools{binding,frame}=event{
-                        let allowed=host_stamp.is_some_and(|(b,s)|b==*binding&&s.host_session==frame.stamp.host_session
-                            &&s.generation==frame.stamp.generation&&s.index==frame.stamp.index);
-                        let mut valid=[None;crate::transport::REMOTE_TOOLS_EVENT_SLOTS];let mut len=0;
-                        if allowed&&mark_revision.is_some(){for e in frame.events.into_iter().flatten(){
-                            let correct=match e{
-                                RemoteHostToolEvent::Direct{contact:crate::transport::ActionContact::Object{revision,..},..}=>mark_revision==Some(revision),
-                                RemoteHostToolEvent::Configured{phase:ConfiguredLifecyclePhase::Object{object_revision,..},..}=>mark_revision==Some(object_revision),_=>true,
-                            };if correct{valid[len]=Some(e);len+=1;}
-                        }}frame.events=valid;
-                    }
-                }
-                network.events.retain(|event|match event {
-                    GuestEvent::ConfiguredLifecycle{binding,event}=>self.guest_binding==Some(*binding)&&mark_revision.is_some()
-                        &&match event.phase{ConfiguredLifecyclePhase::Object{object_revision,..}=>mark_revision==Some(object_revision),_=>true},
-                    GuestEvent::RemoteHostBreath{binding,event}=>guest.remote_host_breath_ready()&&self.guest_binding==Some(*binding)
-                        &&mark_revision.is_some()&&guest.sequence().is_some_and(|s|s>=event.source_sequence)
-                        &&match event.contact{
-                            crate::transport::ActionContact::Ground{..}=>true,
-                            crate::transport::ActionContact::Object{revision,..}=>mark_revision==Some(revision),
-                            crate::transport::ActionContact::NoContact(_)=>false,
-                        },
-                    GuestEvent::RemoteHostTools{binding,frame}=>guest.remote_host_tools_ready()&&self.guest_binding==Some(*binding)
-                        &&mark_revision.is_some()&&host_stamp.is_some_and(|(b,s)|b==*binding&&s.host_session==frame.stamp.host_session
-                            &&s.generation==frame.stamp.generation&&s.index==frame.stamp.index)
-                        &&guest.sequence().is_some_and(|s|s>=frame.stamp.source_sequence),
-                    _=>true,
-                });
+                let network=guest_network.take().ok_or("actual Guest transport read missing")?;
                 let topology_ready=guest.industry_topology_control_ready();
                 let enabled = guest.surface().is_some()
                     && topology_ready

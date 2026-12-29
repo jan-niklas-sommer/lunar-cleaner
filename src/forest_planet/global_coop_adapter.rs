@@ -1992,6 +1992,7 @@ impl GlobalCoopGuest {
         self.network.binding()?;
         self.network.surface().filter(|f| self.world.surface_ok(f))
     }
+    pub(crate) fn recovering(&self)->bool{self.network.recovering()}
     pub fn sequence(&self) -> Option<u64> {
         self.surface()?;
         self.network.sequence()

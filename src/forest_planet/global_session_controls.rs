@@ -11,7 +11,7 @@ use crate::{
     global_object_frost::ObjectMarkResult,
     global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerMovementPolicy, PeerPoseSnapshot},
     global_session_bridge::{
-        GlobalSessionBridge, SessionFrameAuthority, SessionFrameInput, SessionRole, SessionStart,
+        GlobalSessionBridge, HdNetworkActivationWitness, SessionFrameAuthority, SessionFrameInput, SessionRole, SessionStart,
         SessionHeatTarget, SessionTick, standing_scene_eye_height,
     },
     layout::ForestLayout,
@@ -169,6 +169,7 @@ pub struct GlobalSessionControls {
     // V6 driver presence. Solo network_world is None even for a real owner.
     station_solo_world:Option<WorldIdentity>,
     hd_sandbox_world:Option<WorldIdentity>,
+    hd_network_world:Option<WorldIdentity>,
     host_spawn: HostSpawn,
     guest_phase: SessionPhase,
     pose_age_s: f64,
@@ -231,6 +232,7 @@ impl GlobalSessionControls {
             host_fleet_seated:false,
             station_solo_world:bridge.station_solo_world(),
             hd_sandbox_world:bridge.hd_sandbox_world(),
+            hd_network_world:bridge.hd_network_scene_selection().map(|(world,_,_)|world),
             host_spawn: HostSpawn {
                 direction: start.spawn.direction,
                 heading: start.spawn.heading,
@@ -328,7 +330,8 @@ impl GlobalSessionControls {
     }
     fn matches(&self, bridge: &GlobalSessionBridge) -> Result<(), String> {
         if self.role != bridge.role() || self.world != bridge.network_world()
-            ||self.station_solo_world!=bridge.station_solo_world()||self.hd_sandbox_world!=bridge.hd_sandbox_world() {
+            ||self.station_solo_world!=bridge.station_solo_world()||self.hd_sandbox_world!=bridge.hd_sandbox_world()
+            ||self.hd_network_world!=bridge.hd_network_scene_selection().map(|(world,_,_)|world) {
             Err("session controls attached to another authority".into())
         } else {
             Ok(())
@@ -431,13 +434,68 @@ impl GlobalSessionControls {
         self.input_elapsed = INPUT_INTERVAL_S;
         self.heat_elapsed = self.guest_tool_period_s;self.guest_equipped_identity=None;
     }
+    fn observe_guest_events(&mut self,events:&[GuestEvent]){
+        for event in events{
+            match event{
+                GuestEvent::Ready(_)=>{self.guest_phase=SessionPhase::GuestReady;self.reset_guest_input();},
+                GuestEvent::PoseConfirmed{..}=>{self.pose_age_s=0.;},
+                GuestEvent::Recovered{..} if self.hd_network_world.is_some()=>{self.reset_guest_input();},
+                GuestEvent::Disconnected(_)|GuestEvent::Error(_)=>{self.guest_phase=SessionPhase::GuestDisconnected;self.reset_guest_input();},
+                _=>{},
+            }
+        }
+    }
+    /// Same existing authenticated replica/pose/object read transport
+    /// while selected HD Guest is pending native proof. No prediction,
+    /// simulation time, neutral movement send, heat, equipment order, or
+    /// retry may execute; only actual received events and read subscriptions.
+    pub(crate) fn poll_hd_network_guest_bootstrap(&mut self,bridge:&mut GlobalSessionBridge,dt_s:f64)->Result<ControlsTick,String>{
+        self.matches(bridge)?;
+        if self.role!=SessionRole::Guest||self.hd_network_world.is_none()||!bridge.hd_network_quarantined()
+            ||self.fault.is_some()||!dt_s.is_finite()||dt_s<0.{
+            return Err("actual selected HD Guest read-only bootstrap required".into());
+        }
+        self.pose_age_s=(self.pose_age_s+dt_s).min(f64::INFINITY);
+        self.pending_look=(0.,0.);self.last_enabled=false;self.heat_elapsed=0.;self.input_elapsed=INPUT_INTERVAL_S;
+        let session=bridge.poll_hd_network_guest_bootstrap()?;
+        let SessionFrameAuthority::Guest{network,..}=&session.authority else{return Err("foreign HD Guest read tick".into());};
+        self.observe_guest_events(&network.events);
+        // Actual same Guest pose lane, enabled only after authenticated
+        // current Welcome/replica. This requests read-only pose updates.
+        let warning=if self.guest_phase==SessionPhase::GuestReady&&bridge.guest_session().is_some()&&bridge.surface().is_some(){
+            bridge.enable_guest_pose_replication().err()
+        }else{None};
+        let hud=self.hud(bridge)?;
+        Ok(ControlsTick{session,hud,sent_movement:None,movement_backpressure:false,movement_warning:warning,solo_scene:None})
+    }
     /// Optional deterministic separate guest spawn chosen by the native host
     /// before the first peer tick. The bridge validates the physical spawn on join.
     pub fn set_host_guest_spawn(&mut self, spawn: HostSpawn) -> Result<(), String> {
-        if self.role != SessionRole::Host || self.host_tick != 0 || self.active_peer.is_some() {
-            return Err("host guest spawn must be fixed before first session tick".into());
+        if self.role != SessionRole::Host || self.host_tick != 0 || self.active_peer.is_some() || self.hd_network_world.is_some() {
+            return Err("host guest spawn must be fixed before first session tick; selected HD requires actual native proof".into());
         }
         self.host_spawn = spawn;
+        Ok(())
+    }
+    /// One actual typed native physical activation, with exact Host-owned
+    /// spawn installed before first poll/ticket. The old arbitrary initial
+    /// HostSpawn setter is not a selected-HD admission route.
+    pub(crate) fn release_hd_network_activation(&mut self,bridge:&mut GlobalSessionBridge,proof:&impl HdNetworkActivationWitness)
+        ->Result<(),String>{
+        self.matches(bridge)?;
+        if self.hd_network_world.is_none()||self.fault.is_some()||!bridge.matches_hd_network_activation(proof){
+            return Err("foreign/stale actual native HD network controls proof".into());
+        }
+        let spawn=proof.hd_verified_guest_spawn();
+        match self.role{
+            SessionRole::Host if self.host_tick==0&&self.active_peer.is_none()&&spawn.is_some()=>{},
+            SessionRole::Guest if self.guest_phase==SessionPhase::GuestReady&&self.pose_age_s<=MAX_CONFIRMED_POSE_AGE_S
+                &&bridge.confirmed_guest_body_pose().is_some()&&spawn.is_none()=>{},
+            _=>return Err("HD activation requires actual unstarted Host or current authenticated Guest body".into()),
+        }
+        bridge.release_hd_network_activation(proof)?;
+        if let Some(spawn)=spawn{self.host_spawn=spawn;}
+        self.pending_look=(0.,0.);self.last_enabled=false;self.input_elapsed=INPUT_INTERVAL_S;self.heat_elapsed=0.;
         Ok(())
     }
     /// Native updates this from the real attached Fleet before the owner
@@ -558,9 +616,9 @@ impl GlobalSessionControls {
                 None
             },
             confirmed_balance: bridge.economy().map(ForestEconomy::balance).or_else(||self.guest_equipment_read(bridge).map(|r|r.snapshot.balance)),
-            shop_available: !faulted&&!bridge.station_solo_pending()&&!bridge.station_solo_seated()&&(self.role!=SessionRole::Guest||guest_current&&self.guest_equipment_read(bridge).is_some()
+            shop_available: !faulted&&!bridge.hd_network_quarantined()&&!bridge.station_solo_pending()&&!bridge.station_solo_seated()&&(self.role!=SessionRole::Guest||guest_current&&self.guest_equipment_read(bridge).is_some()
                 &&bridge.guest_equipment_pending().is_none()&&bridge.guest_industry_topology_control_ready()),
-            checkpoint_available: !faulted && self.role != SessionRole::Guest && bridge.hd_sandbox_world().is_none() && !bridge.station_solo_pending() && !bridge.station_solo_seated(),
+            checkpoint_available: !faulted && !bridge.hd_network_quarantined() && self.role != SessionRole::Guest && bridge.hd_sandbox_world().is_none() && !bridge.station_solo_pending() && !bridge.station_solo_seated(),
             authoritative_remote_pose: remote,
             confirmed_local_pose: local_pose,
             confirmed_remote_pose: remote_pose,
@@ -709,6 +767,10 @@ impl GlobalSessionControls {
         }
         if self.fault.is_some() {
             return Err("session controls stopped after authority fault".into());
+        }
+        if bridge.hd_network_quarantined(){
+            return if self.role==SessionRole::Guest{self.poll_hd_network_guest_bootstrap(bridge,dt_s)}
+                else{Err("selected original HD Host activation still pending, controls denied".into())};
         }
         if bridge.station_solo_pending(){return Err("actual station Solo activation still pending, gameplay controls denied".into());}
         if bridge.station_solo_seated(){return Err("actual station Solo seat owns this frame, parked foot controls denied".into());}
@@ -987,28 +1049,13 @@ impl GlobalSessionControls {
                 }
             }
             SessionFrameAuthority::Guest { network, .. } => {
-                if !bridge.guest_industry_topology_control_ready(){
+                if !bridge.guest_industry_topology_control_ready()||bridge.hd_network_quarantined(){
                     // A same-frame revoke may follow the earlier local
                     // input sample. Clear pending intent but retain actual
                     // pose reception for loading the original scene.
                     self.pending_look=(0.,0.);self.last_enabled=false;self.heat_elapsed=0.;
                 }
-                for event in &network.events {
-                    match event {
-                        GuestEvent::Ready(_) => {
-                            self.guest_phase = SessionPhase::GuestReady;
-                            self.reset_guest_input();
-                        }
-                        GuestEvent::PoseConfirmed { .. } => {
-                            self.pose_age_s = 0.;
-                        }
-                        GuestEvent::Disconnected(_) | GuestEvent::Error(_) => {
-                            self.guest_phase = SessionPhase::GuestDisconnected;
-                            self.reset_guest_input();
-                        }
-                        _ => {}
-                    }
-                }
+                self.observe_guest_events(&network.events);
             }
             _ => {}
         }

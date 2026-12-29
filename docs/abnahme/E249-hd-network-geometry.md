@@ -164,3 +164,50 @@ native release must recheck the current witness and bind the actual Host
 spawn before first poll/ticket; near-peer movement/heat must use the exact
 same real near scene with strict coverage and <=10m guard, not far support
 or fake contact. No old-save migration or new default. No tests/builds.
+
+
+## Selected bridge/controls read bootstrap and typed native release (source)
+
+The selected immutable HD profile is now separate from mutable pending
+physical admission. Its actual bridge lifetime owns a private Arc frontier
+with canonical world, source, role, time, object presentation stamp, exact
+frozen plan/bank tag, actual Host-owned body or authenticated Guest binding
+and actual confirmed pose sequence. The shared path-imported bridge knows
+only the typed witness interface, not a native example-only module. Its only
+concrete native implementation is the private-field current original scene
+read described above. No raw ready boolean, public/wire proof constructor,
+or historical role may activate this route.
+
+The actual native release re-reads the world immediately in one exclusive
+call and compares the genuine source witness and bridge frontier. Host
+additionally rechecks the same real ExtendedSessionOwner before the same
+GlobalSessionControls installs the exact independently validated separate
+guest spawn (real canonical support, current HD near triangles, 2--4m).
+No Host tick/accepted input or invitation publication before release. The
+ordinary initial spawn setter refuses this selected profile. Guest release
+is only for its actual authenticated current confirmed body, no Guest
+owner. Shop/checkpoint HUD permissions are false during quarantine, while
+the real confirmed body remains readable for scene preparation.
+
+Guest pending controls use the one existing authenticated Guest poll and
+canonical object/replica processing as a separate pure read bootstrap.
+Actual received pose, equipment catalogue read and replicated Frost/time
+can populate the existing presenters; no prediction/physics, canonical
+time tick, movement (even neutral), heat, shop action or new debit. An old
+pending equipment order suppresses the snapshot helper during bootstrap
+because that helper would otherwise retry a paid order. Bootstrap frames
+have no receipts and no input or movement; only actual confirmed HUD pose
+may position/show the native camera. The legacy required camera field is
+not presentation evidence. The existing lower actual in-progress canonical resync flag is read through
+getter-only adapters, so recovery/binding expiry re-quarantines before
+post-poll gameplay and invalidates the lifetime (even before Recovered);
+retained old selected-HD Frost/pose/object/time/source are not current reads; a new real current
+physical proof is needed. Old roles use the same extracted canonical poll
+with their historical behavior.
+
+Central explicit native profile selection, no dormant Fleet for on-foot
+HD, independent one actual Host timed-owner finalizer and current near
+local/peer sweep wiring are still separate. This does not certify far
+actors, network door changes, or an end-to-end runnable build. Initial
+Guest proof must actually ground; no guessed recovery pose or cross-profile
+save migration. No local builds/tests executed.

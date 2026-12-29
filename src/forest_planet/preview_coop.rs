@@ -3817,6 +3817,8 @@ impl PreviewCoopGuest {
     pub fn binding(&self) -> Option<SessionBinding> {
         self.binding
     }
+    /// Genuine in-progress canonical resync, before Recovered is emitted.
+    pub(crate) fn recovering(&self)->bool{self.recovering}
     pub fn surface(&self) -> Option<&FrostSurface> {
         self.replica.as_ref().map(FrostGuest::surface)
     }
