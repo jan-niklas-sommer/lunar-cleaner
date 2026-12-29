@@ -1466,6 +1466,12 @@ fn main() -> AppExit {
     assert!(!hd_network||(fieldbook&&normal_world&&!hd_sandbox&&compact_extended_network
         &&std::env::var("FOREST_FIELDBOOK_EXTENDED").as_deref()==Ok("1")),
         "HD network candidate requires explicit original verified matching compact Extended Fieldbook");
+    let hd_remote_movement=match std::env::var_os("FOREST_FIELDBOOK_HD_REMOTE_MOVEMENT"){
+        None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
+        _=>panic!("FOREST_FIELDBOOK_HD_REMOTE_MOVEMENT must be 0 or 1"),
+    };
+    assert!(!hd_remote_movement||hd_network,
+        "independent original remote movement requires the actual selected HD V16 network candidate");
     assert!(hd_network||std::env::var_os("FOREST_BOOK_COMPACT_HD_V16_HOST_SLOT").is_none(),
         "private HD network Host slot requires explicit HD V16 selection");
     assert!(u8::from(compact_solo)+u8::from(compact_network)+u8::from(compact_extended_network)<=1,
@@ -1513,7 +1519,7 @@ fn main() -> AppExit {
         app.insert_resource(CompleteHomebase(base)).init_resource::<CompletePreview>();
     }
     if fieldbook {
-        let owner=native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network)
+        let owner=native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_remote_movement)
             .expect("invalid explicit fieldbook development setup");
         app.insert_resource(owner)
             .add_systems(Startup,setup_globe_gameplay)
@@ -1693,6 +1699,13 @@ fn main() -> AppExit {
     .add_plugins(global_material_review::MaterialReview)
     .add_systems(Startup, setup);
     if let Some(bank)=owner_bank {native_owner_trees::install_candidate(&mut app,bank).expect("verified HD tree contact presenter");}
+    if hd_remote_movement{
+        // After actual local/root publication, prepare only the current
+        // authenticated Host peer. No second renderer, stream or simulation.
+        app.add_systems(PostUpdate,native_hd_network_activation::prepare_remote_motion
+            .after(native_owner_trees::NativeOwnerTreeReadReady).after(native_book::NativeBookVisibilityReady)
+            .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
+    }
     if let Some((profile,water))=visuals {
         app.insert_resource(profile).insert_resource(water).add_plugins(GlobalWaterPlugin)
             .add_systems(Startup,reset_native_wetness);
@@ -2317,6 +2330,8 @@ fn native_decor_tick(world: &mut World) {
             .map_or(24., |e| 24_f64.max(f64::from(e.selected().reach_m) + 16.))
     }, |p| 24_f64.max(f64::from(p.economy.selected().reach_m) + 16.));
     let mut remote_reach_valid=true;
+    let independent_peer_movement=world.get_resource::<native_book::NativeBookController>()
+        .is_some_and(|b|b.hd_remote_movement_enabled());
     if let Some(play)=world.get_resource::<NativeSessionPlay>(){
         if let Some((_,_,offer))=play.controls.guest_equipped_tool(&play.bridge){reach=reach.max(f64::from(offer.reach_m)+16.);}
         if play.bridge.role()==SessionRole::Host{
@@ -2332,10 +2347,15 @@ fn native_decor_tick(world: &mut World) {
                             else if play.bridge.host_guest_configured_equipment(peer.binding)==Some(eq){economy.server_configured_profile(index)}
                             else{None};
                         match terms {
-                            Some((offer,_))=>reach=reach.max(offset+f64::from(offer.reach_m)+16.),
-                            // Unknown selected terms are not a dry/unblocked
-                            // current scene; pause instead of sending a fake hit.
-                            None=>remote_reach_valid=false,
+                            // Old near-only route requires shared coverage.
+                            // Independent movement checks the full required
+                            // remote optical radius separately at dispatch:
+                            // even pending loaded coverage must not stall
+                            // the Host's genuine own smaller current scene.
+                            Some((offer,_)) if !independent_peer_movement=>reach=reach.max(offset+f64::from(offer.reach_m)+16.),
+                            Some(_)=>{},
+                            // Unknown selected terms cannot grant optics.
+                            None=>remote_reach_valid=independent_peer_movement&&play.bridge.hd_network_scene_selection().is_some(),
                         }
                     }
                 }
@@ -2861,6 +2881,11 @@ fn native_session_dispatch(
     let hd_network_plan=world.get_resource::<NativeSessionPlay>()
         .filter(|p|p.bridge.role()==SessionRole::Host&&p.bridge.hd_network_scene_selection().is_some()&&!p.bridge.hd_network_quarantined())
         .and_then(|p|native_homebase::ready_plan_network(world,p)).cloned();
+    let hd_remote_movement=world.get_resource::<native_book::NativeBookController>()
+        .is_some_and(|b|b.hd_remote_movement_enabled());
+    // Match the exact previously prepared authenticated tree read to the
+    // actual current core frontier before any World resource is scoped out.
+    let hd_remote_read=hd_remote_movement.then(||native_hd_network_activation::remote_motion_read(world)).flatten();
     world.resource_scope(|world, mut play: Mut<NativeSessionPlay>| {
         let door_offer=std::mem::take(&mut play.door_offer);
         if play.bridge.station_solo_pending()||play.bridge.hd_network_quarantined()&&play.bridge.role()==SessionRole::Host{
@@ -2891,13 +2916,14 @@ fn native_session_dispatch(
                 // Development host shares its ONE local decor/support query.
                 // Never route a remote ray outside the proven near scene. The
                 // final multiplayer streamer must certify both observers.
-                if play.controls.hud(&play.bridge).ok().and_then(|h|h.authoritative_remote_pose)
+                let selected_hd_network=play.bridge.hd_network_scene_selection().is_some();
+                let independent_peer_movement=hd_remote_movement&&selected_hd_network;
+                if !independent_peer_movement&&play.controls.hud(&play.bridge).ok().and_then(|h|h.authoritative_remote_pose)
                     .is_some_and(|p| arc(p.direction,pilot.dir) > 10.) {
                     input.simulation_paused = true;
                     play.status = "Entwicklungs-Session: Gast ausserhalb der bestaetigten Nahregion; erneut verbinden.".into();
                 }
                 let selected_hd=play.normal_tree_tag.is_some();
-                let selected_hd_network=play.bridge.hd_network_scene_selection().is_some();
                 let hd_view=selected_hd_view(&play,&pilot,&stream,world.get_resource::<GlobalDecorBridge>(),
                     world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>());
                 let stationary_clear=normal_body_current(&play,&pilot,&stream,world.get_resource::<GlobalDecorBridge>(),
@@ -2995,7 +3021,11 @@ fn native_session_dispatch(
                         // Once connected, the verified core checks the Host
                         // candidate against the actual post-peer-step body.
                         let local=|from:DVec3,to:DVec3,height:f64|{
-                            (!has_peer&&waiting_spawn.is_none_or(|center|!near(to,center)))||sweep(from,to,height).unwrap_or(true)
+                            // Independent movement allows the local Host to
+                            // return to the proved spawn after a disconnect.
+                            // New/rejoin still requires actual near admission.
+                            (!independent_peer_movement&&!has_peer&&waiting_spawn.is_none_or(|center|!near(to,center)))
+                                ||sweep(from,to,height).unwrap_or(true)
                         };
                         let peer=|binding:transport::SessionBinding,from:DVec3,to:DVec3,height:f64|{
                             if binding.world!=identity||binding.peer!=preview_coop::GUEST_PEER{return Err(E::InvalidBinding);}
@@ -3005,8 +3035,36 @@ fn native_session_dispatch(
                             if binding.world!=identity||binding.peer!=preview_coop::GUEST_PEER{return Err(E::InvalidBinding);}
                             sweep(foot,foot,height)
                         };
-                        controls.tick_scene_with_verified_peer_support(bridge,world,&scene,pilot.frame,&view.terrain,&view.layout,
-                            &view.support,plan,input,dt,local,peer,spawn)
+                        if independent_peer_movement{
+                            // Remote geometry is physical movement only.
+                            // Unknown/over-budget original tree overlap
+                            // blocks that candidate, never an optical hit.
+                            let remote=|binding:transport::SessionBinding,from:DVec3,to:DVec3,height:f64|->Result<bool,E>{
+                                if binding.world!=identity||binding.peer!=preview_coop::GUEST_PEER{return Err(E::InvalidBinding);}
+                                let Some((_,remote))=hd_remote_read else{return Ok(true);};
+                                let Some(margin)=native_owner_trees::curve_margin(from,to,height,&settings)else{return Ok(true);};
+                                Ok(collision.sweep_authenticated_peer(remote,binding,from,to,height,0.30,margin).blocked())
+                            };
+                            // Exact current LOCAL terrain/decor publication,
+                            // real post-peer pose and actual equipped reach.
+                            // Use the same scoped stream as local_ready_current.
+                            let near_optics=|binding:transport::SessionBinding,pose:global_peer_movement::PeerPoseSnapshot,reach:f64|{
+                                if binding!=pose.binding||binding.world!=identity||binding.peer!=preview_coop::GUEST_PEER
+                                    ||!reach.is_finite()||reach<=0.||!near(pose.foot_body,read.observer){return false;}
+                                let Some(direction)=pose.foot_body.try_normalize()else{return false;};
+                                let offset=direction.angle_between(read.observer)*radius;
+                                let required=offset+reach+16.;
+                                scene_before&&required.is_finite()&&world.get_resource::<GlobalDecorBridge>().is_some_and(|decor|
+                                    decor.status().view==Some(read)&&decor.local_ready(read.observer,read.frame,required)
+                                    &&stream.frame()==read.frame&&stream.stats().last_error.is_none()
+                                    &&stream.stats().ticks==read.stream_tick&&stream.visible_earth_at(world,read.observer))
+                            };
+                            controls.tick_scene_with_verified_remote_peer_support(bridge,world,&scene,pilot.frame,&view.terrain,&view.layout,
+                                &view.support,plan,input,dt,hd_remote_read.map(|(frontier,_)|frontier),local,remote,peer,near_optics,spawn)
+                        }else{
+                            controls.tick_scene_with_verified_peer_support(bridge,world,&scene,pilot.frame,&view.terrain,&view.layout,
+                                &view.support,plan,input,dt,local,peer,spawn)
+                        }
                     }else if selected_hd {
                         let sweep=|actor,from,to,height|{
                             if actor!=ControlObstacleActor::Local(if selected_hd_network{role}else{SessionRole::Solo}){return true;}
@@ -3057,6 +3115,9 @@ fn native_session_dispatch(
                             // A genuine subsequent successful controls/history tick
                             // supersedes this transient input error, not other notices.
                             play.status.clear();
+                        }
+                        if independent_peer_movement&&play.bridge.role()==SessionRole::Guest&&!play.bridge.hd_network_quarantined(){
+                            native_hd_network_activation::notice_guest_remote_motion(&mut play,&tick.hud);
                         }
                         if world.contains_resource::<NativeVisualRig>() {
                             if let Some(mut wet)=world.get_resource_mut::<MeltWetness>() {

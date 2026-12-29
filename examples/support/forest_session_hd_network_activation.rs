@@ -271,3 +271,71 @@ pub(super) fn release(world:&mut World,proof:NativeHdNetworkActivationRead)->Res
         controls.release_hd_network_activation(bridge,&proof)
     })
 }
+
+/// Exact previous authoritative peer + native original tree witness. The
+/// latter is never created from an input packet or guessed observer.
+pub(super) fn remote_motion_read(world:&World)->Option<(crate::global_session_controls::HdRemoteMotionFrontier,native_owner_trees::AuthenticatedOwnerTreeRead)>{
+    if !world.get_resource::<native_book::NativeBookController>()?.hd_remote_movement_enabled(){return None;}
+    let play=world.get_resource::<NativeSessionPlay>()?;
+    if play.bridge.role()!=SessionRole::Host||play.bridge.hd_network_scene_selection().is_none()
+        ||play.bridge.hd_network_quarantined()||play.fatal_visual{return None;}
+    let frontier=play.controls.hd_remote_motion_frontier(&play.bridge)?;
+    let read=world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>()?
+        .authenticated_read(frontier.peer(),frontier.source())?;
+    Some((frontier,read))
+}
+
+const REMOTE_MOTION_NOTICE:&str="HD-Koop-Bewegung:";
+fn motion_notice(play:&mut NativeSessionPlay,message:Option<String>){
+    // Leave genuine authority, object, local scene and other UI faults
+    // untouched. Only replace/clear this selected transient notice.
+    if play.fatal_visual||play.bridge.fault().is_some()||play.controls.fault().is_some()
+        ||!play.status.is_empty()&&!play.status.starts_with(REMOTE_MOTION_NOTICE){return;}
+    play.status=message.map(|text|format!("{REMOTE_MOTION_NOTICE} {text}")).unwrap_or_default();
+}
+
+/// Explicitly scheduled after actual native object/transform and local tree
+/// publication. The existing collision owner clears any stale remote read
+/// first and captures at most one actual unresolved original family per
+/// call. No second renderer, local scene, camera or movement owner.
+pub(super) fn prepare_remote_motion(world:&mut World){
+    if !world.get_resource::<native_book::NativeBookController>().is_some_and(|b|b.hd_remote_movement_enabled()){return;}
+    let result=native_owner_trees::prepare_authenticated_peer(world);
+    let Some(play)=world.get_resource::<NativeSessionPlay>()else{return;};
+    if play.bridge.role()!=SessionRole::Host||play.bridge.hd_network_scene_selection().is_none()
+        ||play.bridge.hd_network_quarantined(){return;}
+    let peer=play.controls.hd_remote_motion_frontier(&play.bridge);
+    let actual=remote_motion_read(world).is_some();
+    let message=if peer.is_some()&&!actual{
+        Some(result.err().map_or_else(||"Gast wartet auf bestaetigte Originalgeometrie.".to_owned(),
+            |e|format!("Gast wartet auf bestaetigte Originalgeometrie: {e}")))
+    }else if peer.is_none()&&play.controls.hd_selected_host_spawn().is_some_and(|spawn|{
+        let direction=play.bridge.runtime().movement().direction();
+        direction.angle_between(spawn.direction)*play.bridge.profile().identity().radius_m>MAX_FIRST_PEER_ARC_M
+    }){
+        // No guessed distant reconnect spawn. The Host can walk back.
+        Some("Fuer neue oder erneut verbundene Gaeste zum bestaetigten Startbereich zurueckkehren.".into())
+    }else{None};
+    if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>(){motion_notice(&mut play,message);}
+}
+
+/// The Guest's own current authenticated pair of body poses is used only
+/// for an honest HUD hint. The core independently denies far heat/shop,
+/// and the Host independently verifies even a near optical candidate.
+pub(super) fn notice_guest_remote_motion(play:&mut NativeSessionPlay,hud:&crate::global_session_controls::SessionHud){
+    if play.bridge.role()!=SessionRole::Guest||play.bridge.hd_network_scene_selection().is_none()
+        ||play.bridge.hd_network_quarantined(){return;}
+    let radius=play.bridge.profile().identity().radius_m;
+    let near=hud.confirmed_local_pose.zip(hud.confirmed_remote_pose).and_then(|(guest,host)|{
+        let a=DVec3::from_array(guest.foot_body).try_normalize()?;
+        let b=DVec3::from_array(host.foot_body).try_normalize()?;
+        let distance=a.angle_between(b)*radius;
+        distance.is_finite().then_some(distance<=MAX_FIRST_PEER_ARC_M)
+    });
+    let message=match near{
+        Some(true)=>None,
+        Some(false)=>Some("Schmelzen und Werkbank nur in der bestaetigten Host-Nahregion; Laufen separat.".into()),
+        None=>Some("Aktuelle gemeinsame Koerperposen noch nicht bestaetigt.".into()),
+    };
+    motion_notice(play,message);
+}

@@ -307,9 +307,45 @@ heat retries are not resent by the honest client. All old profile behavior
 remains unchanged. Source-only strict spherical arc regression checks both
 sides of 10m and invalid input.
 
-The central application still needs the explicit optional remote movement
-selector, actual post-update bounded original source preparation schedule,
-current native read handoff and independent loaded LOCAL near optical
-coverage callback. Until that separate integration, no new far movement is
-enabled. No far heat/terrain-contact, far spawn/rejoin, or two-PC proof is
-claimed. No local builds/tests executed.
+### Native explicit remote movement selection
+
+The actual existing HD V16 network Fieldbook additionally accepts
+FOREST_FIELDBOOK_HD_REMOTE_MOVEMENT=1 (strict 0/1, default off). It requires
+the already selected original verified HD V16 network candidate; no Solo,
+alternate profile, new default, replacement scene or save migration. The
+same explicit private HD V16 Host slot and immutable source terms are
+retained: this opt-in changes availability of the authoritative movement
+query, not saved data, the network wire or paid world identity. Select
+on the Host; matching explicit clients display the current authenticated
+near-action restriction. Near-only default V16 remains unchanged.
+
+After native object and original local tree publication and the actual
+book visibility read, the existing owner prepares exactly the current
+authenticated Host peer bounded original source. No second stream,
+renderer, camera or simulation. Next native dispatch pairs the exact
+current core-owned source/body frontier with the existing original remote
+tree read before resource scopes. Its sole peer movement call consumes
+the real canonical structure union and actual swept original-tree
+callback; unknown or over-budget candidate coverage blocks, never Clear.
+Missing/stale whole read holds only that peer, while the actual local
+Host can continue its ready canonical frame. The old global >10m pause
+is bypassed only in this explicit route. Initial/rejoin admission still
+requires the actual near local spawn witness; a Host that walked away
+can walk back, not guess a distant spawn.
+
+Separate remote optics use actual current post-peer body, true selected
+reach plus the same 16m source margin, exact same local decor view and
+published native stream tick/frame/visible earth. The actual existing
+near swept stance and support parity gates and the post-Host-motion 10m
+filter remain. Unknown remote selected terms or pending extra remote
+optical coverage do not pause the genuine Host local scene in this
+option, but cannot confer any optical route.
+Authentic current Guest HUD poses provide the distance notice; near
+alone is not evidence that melting or purchases succeeded.
+
+Still required: native two-PC tests of separate observers walking past
+10m in both directions, tree/family source waits, genuine structure
+collision, unchanged Host movement/own heat, blocked remote heat/shop
+outside optical proof, correct returning near action, disconnect/rejoin
+near admission, and all old near-only behavior. No far heat or far
+spawn/rejoin is claimed. No local builds/tests executed.
