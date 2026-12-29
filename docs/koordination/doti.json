@@ -1940,19 +1940,6 @@
       "updated": "2026-12-29T18:06:02+00:00"
     },
     {
-      "task": "E277-GLOBAL-DOOR-STATE",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_door_state.rs",
-        "src/forest_planet/preview_world_support.rs",
-        "src/forest_planet/global_homebase.rs",
-        "docs/abnahme/E277-native-doors.md"
-      ],
-      "note": "One actual existing support owner with exact original door group/stable world and bounded conservative sweep, old fixed-open fallback, no renderer/second map or Host/Guest unreplicated state",
-      "updated": "2026-12-29T18:06:39+00:00"
-    },
-    {
       "task": "E264-ACTUAL-ORIGINAL-ROOF",
       "slot": 4,
       "state": "working",
@@ -2008,6 +1995,19 @@
       ],
       "note": "Actual single original Jetpack mount/PCM native registration, exact explicit V7 selected combined Solo candidate distinct private slot and immutable descriptor; no default switch/build/launch or old role/profile mutation",
       "updated": "2026-12-29T18:11:56+00:00"
+    },
+    {
+      "task": "E277-ACTUAL-VEHICLE-DOOR-BVH",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_vehicle_contact.rs",
+        "src/forest_planet/preview_world_support.rs",
+        "src/forest_planet/global_homebase.rs",
+        "docs/abnahme/E277-native-doors.md"
+      ],
+      "note": "Exact original base 3 dynamic door meshes partition existing immutable geometry and inverse actual hinge query, same total original source inventory and shared budget, parked OBB swept exclusion, legacy unchanged; native extraction later",
+      "updated": "2026-12-29T18:12:42+00:00"
     }
   ],
   "acks": [
@@ -2070,5 +2070,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:11:56+00:00"
+  "reported_at": "2026-12-29T18:12:42+00:00"
 }
