@@ -2028,10 +2028,11 @@
         "src/forest_planet/preview_coop.rs",
         "src/forest_planet/global_coop_adapter.rs",
         "src/forest_planet/global_peer_support.rs",
+        "src/forest_planet/preview_world_support.rs",
         "docs/abnahme/E249-hd-combined-topology.md"
       ],
-      "note": "Exact necessary V17 actual same current source station/static paid physical support and authenticated challenge ACK/Grant core; no old V16 relaxation or unproved grant; existing real one owner",
-      "updated": "2026-12-29T19:55:25+00:00"
+      "note": "Exact necessary V17 actual same current source station/static paid physical support and authenticated challenge ACK/Grant core, original bound physical support mirror, no old V16 relaxation or unproved grant",
+      "updated": "2026-12-29T19:56:19+00:00"
     }
   ],
   "acks": [
@@ -2096,5 +2097,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:55:26+00:00"
+  "reported_at": "2026-12-29T19:56:19+00:00"
 }
