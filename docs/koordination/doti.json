@@ -1782,16 +1782,16 @@
     },
     {
       "task": "E251-E253-CURRENT-VISUAL-GATE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_object_wetness.rs",
         "examples/support/forest_session_thermal_glow.rs",
         "docs/abnahme/E251-object-wetness.md",
         "docs/abnahme/E253-thermal-glow.md"
       ],
-      "note": "Exact same-frame actual normal BookVisibilityReady/current stationary gate for existing wetness/glow owner; clear on loss, no extra collision, old route unaffected",
-      "updated": "2026-12-29T15:31:01+00:00"
+      "note": "c8005f51 actual current normal visibility gate and original material cleanup",
+      "updated": "2026-12-29T15:38:03+00:00"
     },
     {
       "task": "E267-HD-VEHICLE-HULL",
@@ -1855,6 +1855,17 @@
       ],
       "note": "Actual strict mutually exclusive explicit V10 native fieldbook flag and real all14 confirmed offers/equip, no duplicate activation or legacy fallback",
       "updated": "2026-12-29T15:37:06+00:00"
+    },
+    {
+      "task": "E252-REAL-CABIN-FILL",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_cabin_fill.rs",
+        "docs/abnahme/E252-cabin-fill.md"
+      ],
+      "note": "Single existing actual covered cabin+warm original lamp diffuse indoor probe, bounded local RGB texture zero at edges, same world clock; no duplicate source",
+      "updated": "2026-12-29T15:38:03+00:00"
     }
   ],
   "acks": [
@@ -1916,5 +1927,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:37:06+00:00"
+  "reported_at": "2026-12-29T15:38:04+00:00"
 }
