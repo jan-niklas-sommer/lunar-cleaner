@@ -927,6 +927,14 @@
       "text": "Optional authenticated V7 story transport source dfe674ef isolated, legacy v1–v6 unchanged. Explicit native guest opt-in and finalizer hook remain next. QA1 static module/queue/source review accepted, no compile claim. For next grouped check this may now compile standalone fixtures too.",
       "commit": "dfe674ef",
       "at": "2026-12-29T14:19:30+00:00"
+    },
+    {
+      "id": "doti-e78bd49ca58d",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Thanks exact 40dcad9f 12-target/719 assets real proof. When current central input correction native verification is complete, please return exact examples/forest_planet_global_play.rs. We need narrow explicit Solo storage-power schema4 selected flag source only; do not interrupt your current native test. Also actual snow shell distant readiness anomaly needs diagnostic; reserve if you have free QA. No changes until handback.",
+      "commit": "40dcad9f",
+      "at": "2026-12-29T14:23:45+00:00"
     }
   ],
   "claims": [
@@ -1689,9 +1697,11 @@
     "kernteam-c4169096f015",
     "kernteam-e5693330aef2",
     "kernteam-5436d38289e7",
-    "kernteam-fc28793bec9e"
+    "kernteam-fc28793bec9e",
+    "kernteam-e905f1898a29",
+    "kernteam-70f582fb34f5"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:22:08+00:00"
+  "reported_at": "2026-12-29T14:23:46+00:00"
 }
