@@ -7,7 +7,7 @@ use crate::{
         MapFrostProbe, MapPlayerPose,
     },
     layout::{RoadKind, VillageId},
-    progression::AreaUnits,
+    progression::{AreaUnits,ProgressWorldId},
     thaw::FrostSurface,
 };
 use bevy::{
@@ -77,7 +77,40 @@ pub struct MapRasterStats {
     pub marker_count: usize,
     pub restored_markers: usize,
 }
+/// The exact verified frame used to generate the currently displayed map.
+/// Private so a caller cannot substitute a camera or guessed heading.
+#[derive(Clone,Copy,Debug,PartialEq)]
+struct MapRasterProjection{
+    world:ProgressWorldId,
+    source:u64,
+    pose:MapPlayerPose,
+}
+impl MapRasterProjection{
+    fn matches(self,frame:&GlobalMapFrame)->bool{
+        self.world==frame.story.world&&self.source==frame.source_sequence
+            &&MapPlayerPose::new(frame.player.direction,frame.player.heading).is_ok_and(|p|p==self.pose)
+    }
+    fn direction_at(self,uv:Vec2)->Option<DVec3>{
+        if !uv.is_finite()||uv.x<0.||uv.y<0.||uv.x>1.||uv.y>1.{return None;}
+        let pixel=uv.as_dvec2()*DVec2::new(f64::from(W),f64::from(H));
+        // Two disjoint orthographic discs, not a clickable rectangle.
+        // The inverse of the actual raster orientation keeps the body
+        // direction stable through floating origin, heading and reproject.
+        Hemisphere::pair(self.pose).into_iter().find_map(|h|h.unproject(pixel))
+    }
+}
+/// Local UI-only annotation. Not a world object, VillageId, story progress,
+/// action receipt, network message or paid/saved gameplay state.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct LocalMapPing{
+    world:ProgressWorldId,
+    direction:DVec3,
+}
+impl LocalMapPing{
+    pub fn direction(self)->DVec3{self.direction}
+}
 pub struct MapRaster {
+    projection:MapRasterProjection,
     pub pixels: Vec<u8>,
     pub markers: Vec<MapUiMarker>,
     /// Standalone selected Homebase marker(s) on the visible hemispheres.
@@ -135,6 +168,13 @@ impl Hemisphere {
     }
     fn project(self, p: DVec3) -> DVec2 {
         self.center + DVec2::new(p.dot(self.right), -p.dot(self.up)) * R
+    }
+    fn unproject(self,pixel:DVec2)->Option<DVec3>{
+        let q=(pixel-self.center)/R;
+        let r2=q.length_squared();
+        if !r2.is_finite()||r2>1.{return None;}
+        let front=(1.-r2).sqrt();
+        (self.front*front+self.right*q.x-self.up*q.y).try_normalize().filter(|d|d.is_finite())
     }
     /// Clip short actual spherical E244 arc at hemisphere horizon, instead
     /// of drawing a chord across the projection or connecting the two discs.
@@ -332,11 +372,33 @@ pub fn rasterize(
     );
     line(&mut data, center, center + DVec2::new(0., -12.), INK, 1);
     Ok(MapRaster {
+        projection:MapRasterProjection{world:frame.story.world,source:frame.source_sequence,pose:p},
         pixels: data,
         markers,
         standalone_homebase_pixels,
         stats,
     })
+}
+/// Reproject one stored body-unit annotation onto the current actual
+/// raster, using only a small bounded diamond. No extra image/texture,
+/// village marker, work dispatch, or full-surface traversal.
+fn draw_local_ping(raster:&mut MapRaster,ping:LocalMapPing){
+    if ping.world!=raster.projection.world||!ping.direction.is_finite(){return;}
+    for h in Hemisphere::pair(raster.projection.pose){
+        if !h.visible(ping.direction){continue;}
+        let pos=h.project(ping.direction);
+        let x=pos.x.round()as i32;let y=pos.y.round()as i32;
+        // A contrasting diamond distinct from round villages and square
+        // Homebase. Clip the few pixels to the actual hemisphere silhouette.
+        for dy in -8i32..=8{for dx in -8i32..=8{
+            let d=dx.abs()+dy.abs();
+            if !matches!(d,0..=8){continue;}
+            let point=DVec2::new(f64::from(x+dx),f64::from(y+dy));
+            if point.distance_squared(h.center)>R*R{continue;}
+            let c=if d>=6||d<=1{INK}else{GOLD};
+            pixel(&mut raster.pixels,x+dx,y+dy,c);
+        }}
+    }
 }
 fn exact_area(a: AreaUnits, lang: MapUiLanguage) -> String {
     let whole = a.0 / 1_000_000;
@@ -475,6 +537,8 @@ pub struct GlobalMapUi {
     language: MapUiLanguage,
     close_hint: Option<String>,
     last_raster: Option<MapRaster>,
+    // At most one local annotation, valid only for this open map lifetime.
+    local_ping:Option<LocalMapPing>,
 }
 fn rect(x: f32, y: f32, w: f32, h: f32) -> Node {
     Node {
@@ -598,6 +662,7 @@ impl GlobalMapUi {
             language: MapUiLanguage::German,
             close_hint: None,
             last_raster: None,
+            local_ping:None,
         })
     }
     /// Read actual Bevy AssetServer state and resident asset data. No fallback
@@ -653,6 +718,7 @@ impl GlobalMapUi {
             self.open = open;
             self.elapsed = UPDATE_S;
             self.last_raster = None;
+            self.local_ping=None;
             // Never reopen displaying a stale frame from the previous world.
             if let Some(mut n) = world.get_mut::<Node>(self.root) {
                 n.display = Display::None;
@@ -681,6 +747,31 @@ impl GlobalMapUi {
     pub fn layout(&self) -> Option<MapOverlayLayout> {
         self.layout
     }
+    /// The native input owner uses this actual image entity's current
+    /// computed transform/size to convert a pointer into map-local UV.
+    pub(crate) fn map_image_entity(&self)->Entity{self.map}
+    /// Accept one local pointer intent only against the actual last displayed
+    /// projection and matching current confirmed frame / viewport. No nearest
+    /// village fallback; off-disc/gutter and stale/foreign reads fail closed.
+    pub(crate) fn set_local_ping_from_raster(&mut self,uv:Vec2,current:&GlobalMapFrame,viewport:Vec2)
+        ->Result<LocalMapPing,String>{
+        if !self.open||self.layout!=Some(MapOverlayLayout::for_viewport(viewport)?){
+            return Err("local map ping requires current displayed map layout".into());
+        }
+        let raster=self.last_raster.as_ref().ok_or("no current confirmed displayed map")?;
+        if !raster.projection.matches(current){return Err("local map ping has stale/foreign displayed projection".into());}
+        let direction=raster.projection.direction_at(uv).ok_or("local map ping is outside both globe discs")?;
+        let ping=LocalMapPing{world:raster.projection.world,direction};
+        self.local_ping=Some(ping);
+        self.elapsed=UPDATE_S;
+        Ok(ping)
+    }
+    pub(crate) fn clear_local_ping(&mut self)->bool{
+        let existed=self.local_ping.take().is_some();
+        if existed{self.elapsed=UPDATE_S;}
+        existed
+    }
+    pub(crate) fn local_ping(&self)->Option<LocalMapPing>{self.open.then_some(self.local_ping).flatten()}
     pub fn refresh(
         &mut self,
         world: &mut World,
@@ -727,6 +818,7 @@ impl GlobalMapUi {
                 return Ok(false);
             }
         }
+        if self.local_ping.is_some_and(|p|p.world!=frame.story.world){self.clear_local_ping();}
         let l = MapOverlayLayout::for_viewport(viewport)?;
         if self.layout != Some(l) {
             self.apply_layout(world, l);
@@ -742,6 +834,7 @@ impl GlobalMapUi {
         self.elapsed = 0.;
         let probes = adapter.frost_probes(surface)?;
         let mut raster = rasterize(adapter, frame, &probes)?;
+        if let Some(ping)=self.local_ping{draw_local_ping(&mut raster,ping);}
         {
             let mut images = world
                 .get_resource_mut::<Assets<Image>>()
@@ -750,6 +843,9 @@ impl GlobalMapUi {
             tex.data = Some(std::mem::take(&mut raster.pixels));
         }
         let mut label = labels(frame, self.language);
+        if self.local_ping.is_some(){
+            label.footer.push_str(if self.language==MapUiLanguage::German{"   |   Raute: eigene Markierung"}else{"   |   Diamond: local marker"});
+        }
         if let Some(hint) = &self.close_hint {
             label.footer.push_str("   ·   ");
             label.footer.push_str(hint);
@@ -957,6 +1053,30 @@ mod map_ui_tests {
         icon_entities
     }
     #[test]
+    fn local_ping_projection_roundtrip_front_back_gutter_and_stale_pose(){
+        let pose=MapPlayerPose::new(DVec3::Z,DVec3::Y).unwrap();
+        let projection=MapRasterProjection{world:ProgressWorldId{seed:42,layout_version:1,layout_fingerprint:5},source:7,pose};
+        let [front,back]=Hemisphere::pair(pose);
+        let uv=|p:DVec2|(p/DVec2::new(f64::from(W),f64::from(H))).as_vec2();
+        for (h,p) in [(front,DVec3::Z),(back,-DVec3::Z),
+            (front,DVec3::new(0.35,0.2,0.9).normalize()),
+            (back,DVec3::new(-0.3,0.5,-0.8).normalize())]{
+            let actual=projection.direction_at(uv(h.project(p))).unwrap();
+            assert!(actual.is_normalized()&&actual.distance(p)<1e-6);
+        }
+        assert!(projection.direction_at(Vec2::splat(0.5)).is_none());
+        assert!(projection.direction_at(Vec2::new(0.01,0.01)).is_none());
+        assert!(projection.direction_at(Vec2::new(-0.1,0.5)).is_none());
+        assert!(projection.direction_at(Vec2::new(f32::NAN,0.5)).is_none());
+        // Near horizon points retain hemisphere side, not a snapped village
+        // or a point behind the globe.
+        let edge=DVec3::new(0.999,0.,0.0447).normalize();
+        assert!(projection.direction_at(uv(front.project(edge))).unwrap().distance(edge)<1e-5);
+        let rotated=MapRasterProjection{pose:MapPlayerPose::new(DVec3::Z,DVec3::X).unwrap(),..projection};
+        let old_uv=uv(front.project(DVec3::new(0.4,0.,0.916515138991168).normalize()));
+        assert!(rotated.direction_at(old_uv).unwrap().distance(projection.direction_at(old_uv).unwrap())>0.4);
+    }
+    #[test]
     fn actual_confirmed_map_native_overlay_pixels_labels_safe_layout_and_guest() {
         let terrain = ForestTerrain::new(42, 2000.).unwrap();
         let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
@@ -992,6 +1112,19 @@ mod map_ui_tests {
         let first = adapter.host_frame(&frost, &story, pose).unwrap();
         let probes = adapter.frost_probes(&frost).unwrap();
         let before = rasterize(&adapter, &first, &probes).unwrap();
+        assert!(before.projection.matches(&first));
+        let mut stale=first.clone();stale.source_sequence+=1;
+        assert!(!before.projection.matches(&stale));
+        stale=first.clone();stale.player=MapPlayerPose::new(first.player.direction,-first.player.heading).unwrap();
+        assert!(!before.projection.matches(&stale));
+        // Actual raster center represents the confirmed body direction.
+        let ping=LocalMapPing{world:first.story.world,direction:before.projection.direction_at(Vec2::new(0.25,0.5)).unwrap()};
+        assert!(ping.direction().distance(first.player.direction)<1e-8);
+        let mut marked=rasterize(&adapter,&first,&probes).unwrap();
+        draw_local_ping(&mut marked,ping);
+        assert_ne!(before.pixels,marked.pixels);
+        assert_eq!(before.markers,marked.markers);
+        assert_eq!(before.stats,marked.stats);
         assert_eq!(before.stats.restored_markers, 0);
         assert_eq!(before.stats.thaw_probes, 0);
         assert!(before.stats.road_segments >= adapter.roads().len());
