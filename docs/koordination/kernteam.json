@@ -1924,20 +1924,20 @@
         "tools/waldmuseum/",
         "docs/waldmuseum/"
       ],
-      "note": "Doti handoff 4f375459 confirms isolated import/review/technical QA; only 99 new isolated paths from b8cec5e4 + 7efaa4bf, no shared production roots/asset packager/Save/Koop/fieldbook changes; no competing Cargo",
-      "updated": "2026-12-29T18:21:54+00:00"
+      "note": "99 exact original blobs, current independent table checks green, source isolated branch d1b8f5e6. Single compiler lane now free; targeted current museum metadata only, no product activation or GPU",
+      "updated": "2026-12-29T18:27:25+00:00"
     },
     {
       "task": "E250-QA-365891-COMPILE-FIX",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_dry_wear.rs",
         "examples/support/forest_session_heat_shimmer.rs",
         "examples/support/forest_session_station_runtime.rs"
       ],
-      "note": "Actual 365891b1 compile E0282 and two E0308; only three narrow source corrections, no Doti active paths, no new features",
-      "updated": "2026-12-29T18:25:31+00:00"
+      "note": "Three disjoint fixes local 0c16b6e1; combined verification waits for Doti active Fleet/identity fixes; no current Cargo",
+      "updated": "2026-12-29T18:27:26+00:00"
     }
   ],
   "acks": [
@@ -2098,9 +2098,10 @@
     "doti-4e41d8058ed0",
     "doti-6faaadbf3efb",
     "doti-297fabaeae54",
-    "doti-733cfe3dfb6d"
+    "doti-733cfe3dfb6d",
+    "doti-a12f2b58ea07"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:25:31+00:00"
+  "reported_at": "2026-12-29T18:27:27+00:00"
 }
