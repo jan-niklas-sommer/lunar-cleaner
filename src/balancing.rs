@@ -10,6 +10,8 @@ pub mod fleet_profiles;
 pub mod global_story_settings;
 #[path = "forest_planet/global_swim_settings.rs"]
 pub mod global_swim_settings;
+#[path = "forest_planet/ice_shell/settings.rs"]
+pub mod ice_shell_settings;
 
 use crate::{game::home_base::HomeBaseSettings, planet::grid::PlanetGrid};
 use bevy::prelude::Resource;
@@ -298,6 +300,9 @@ impl Balancing {
             waldgeschichte: Option<global_story_settings::StoryProfile>,
             #[serde(default)]
             schwimmen: Option<global_swim_settings::SwimProfile>,
+            // Graphics only. Old TOML and positional save/network data stay valid.
+            #[serde(default)]
+            eishaut: Option<ice_shell_settings::IceSettings>,
             #[serde(flatten)]
             legacy: toml::Table,
         }
@@ -322,6 +327,9 @@ impl Balancing {
             settings.validate()?;
         }
         if let Some(settings) = &bundle.schwimmen {
+            settings.validate()?;
+        }
+        if let Some(settings) = &bundle.eishaut {
             settings.validate()?;
         }
         Ok(campaign::CampaignBundle {
@@ -813,6 +821,22 @@ mod tests {
     #[test]
     fn real_file_is_valid() {
         Balancing::parse(TEXT).unwrap();
+    }
+
+    #[test]
+    fn ice_settings_are_validated_without_changing_the_positional_profile() {
+        let mut file: toml::Table = toml::from_str(TEXT).unwrap();
+        let mut ice = file.remove("eishaut").unwrap();
+        let old = Balancing::parse(&toml::to_string(&file).unwrap()).unwrap();
+        let current = Balancing::parse(TEXT).unwrap();
+        assert_eq!(
+            postcard::to_stdvec(&old).unwrap(),
+            postcard::to_stdvec(&current).unwrap()
+        );
+        ice["deckkraft"] = toml::Value::Float(0.);
+        file.insert("eishaut".into(), ice);
+        let err = Balancing::parse(&toml::to_string(&file).unwrap()).unwrap_err();
+        assert!(err.contains("eishaut.deckkraft"), "{err}");
     }
 
     #[test]

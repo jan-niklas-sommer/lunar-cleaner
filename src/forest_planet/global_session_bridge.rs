@@ -1908,6 +1908,60 @@ impl GlobalSessionBridge {
         !self.industry_topology_enabled||matches!(&self.authority,SessionAuthority::Guest{guest}
             if self.fault.is_none()&&guest.industry_topology_control_ready())
     }
+    /// Distinct combined mandatory reliable challenge. A Host must first
+    /// have its eventual actual native activation; this source phase has no
+    /// activation producer. A Guest can stage the offer while quarantined.
+    pub(crate) fn host_hd_combined_topology_offer_needed(&self)->Option<SessionBinding>{
+        self.hd_combined_network_terms()?;
+        if !self.industry_topology_enabled||self.fault.is_some()||self.hd_network_quarantined()||self.extended_active_frame.is_some()
+            ||self.confirmed_world_time().is_none(){return None;}
+        match &self.authority{SessionAuthority::Host{host,..}=>host.hd_combined_topology_offer_needed(),_=>None}
+    }
+    pub(crate) fn offered_host_hd_combined_topology(&self)->Option<(SessionBinding,crate::transport::HdCombinedTopologyChallenge)>{
+        self.hd_combined_network_terms()?;
+        if self.fault.is_some()||self.extended_active_frame.is_some(){return None;}
+        match &self.authority{SessionAuthority::Host{host,..}=>host.offered_hd_combined_topology(),_=>None}
+    }
+    pub(crate) fn pending_host_hd_combined_topology_ack(&self)->Option<(SessionBinding,crate::transport::HdCombinedTopologyChallenge)>{
+        self.offered_host_hd_combined_topology()?;
+        match &self.authority{SessionAuthority::Host{host,..}=>host.pending_hd_combined_topology_ack(),_=>None}
+    }
+    pub(crate) fn publish_host_hd_combined_topology_offer(&mut self,binding:SessionBinding,source:u64,clock:WorldTimeSnapshot,
+        revision:u64,stamp:u64,station:crate::transport::CombinedStationRead,industry:Vec<u8>)->Result<bool,String>{
+        if self.host_hd_combined_topology_offer_needed()!=Some(binding)||self.extended_world_identity()!=Some(binding.world)
+            ||self.source_sequence()!=Some(source)||self.confirmed_world_time()!=Some(clock){return Err("combined topology needs exact closed current Host Frost/time".into());}
+        let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("combined topology requires actual Host".into());};
+        host.publish_world_time(clock,true)?;
+        host.publish_hd_combined_topology_offer(binding,source,clock.confirmed_frame,revision,stamp,station,industry)
+    }
+    pub(crate) fn revoke_host_hd_combined_topology(&mut self,binding:SessionBinding)->Result<bool,String>{
+        if self.hd_combined_network_terms().is_none()||self.host_industry_topology_binding()!=Some(binding){return Err("foreign current combined Host revoke".into());}
+        self.host_configured.cancel_actor(crate::preview_coop::GUEST_PEER);
+        let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("combined topology revoke requires actual Host".into());};
+        host.revoke_hd_combined_topology(binding)
+    }
+    pub(crate) fn guest_hd_combined_topology_frontier(&self)->Option<(SessionBinding,crate::transport::HdCombinedTopologyChallenge,u64,WorldTimeSnapshot,Arc<()>)>{
+        self.hd_combined_network_terms()?;
+        if self.fault.is_some()||self.hd_network_guest_recovering()||!self.industry_topology_enabled{return None;}
+        let SessionAuthority::Guest{guest}=&self.authority else{return None;};
+        let(b,c)=guest.hd_combined_topology_challenge()?;
+        if self.guest_binding!=Some(b)||self.extended_world_identity()!=Some(b.world){return None;}
+        let source=guest.sequence()?;let clock=self.confirmed_world_time()?;
+        if source<c.source||clock.confirmed_frame<c.frame{return None;}
+        Some((b,c,source,clock,self.industry_topology_lease.clone()))
+    }
+    pub(crate) fn take_guest_hd_combined_topology_offer(&mut self)->Option<crate::transport::HdCombinedTopologyOffer>{
+        self.guest_hd_combined_topology_frontier()?;
+        let SessionAuthority::Guest{guest}=&mut self.authority else{return None;};
+        guest.take_hd_combined_topology_offer()
+    }
+    pub(crate) fn revoke_guest_hd_combined_topology(&mut self)->Result<bool,String>{
+        if self.hd_combined_network_terms().is_none(){return Err("foreign combined Guest revoke".into());}
+        let SessionAuthority::Guest{guest}=&mut self.authority else{return Err("combined topology revoke requires actual Guest".into());};
+        self.industry_topology_lease=Arc::new(());guest.revoke_hd_combined_topology()
+    }
+    // No raw V17 ACK/grant seam. A distinct actual native physical and
+    // dynamic readiness witness must be implemented before either exists.
     pub(crate) fn host_industry_topology_offer_needed(&self)->Option<SessionBinding>{
         if !self.industry_topology_enabled||self.fault.is_some()||self.extended_active_frame.is_some()
             ||!self.compact_extended_network_selected()||self.confirmed_world_time().is_none(){return None;}
@@ -1993,6 +2047,7 @@ impl GlobalSessionBridge {
         guest.ack_industry_topology(binding,c)
     }
     pub(crate) fn revoke_guest_industry_topology(&mut self)->Result<bool,String>{
+        if self.hd_combined_network_terms().is_some(){return Err("use exact combined Guest topology revoke".into());}
         if !self.industry_topology_enabled{return Ok(false);}
         let SessionAuthority::Guest{guest}=&mut self.authority else{return Err("industry topology revoke requires actual Guest".into());};
         self.industry_topology_lease=Arc::new(());

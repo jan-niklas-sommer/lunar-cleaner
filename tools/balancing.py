@@ -577,6 +577,65 @@ def volumen_balance(daten):
                   f"(bei reinem Vollabtrag {bonus_first/(direct_all+bonus_first):.1%}/{bonus_last/(direct_all+bonus_last):.1%} Anteil).")
     print("Gemessenen Erstkauf, Seed-Mix, echten Restabschluss und Host/Gast-Gleichheit separat im Rust E111-Protokoll nachsehen.")
 
+def eishaut_uebergaenge(profil):
+    """Gleiche Schlüssel, f32-Grenzen und Blenden wie in IceSettings::validate."""
+    if not isinstance(profil, dict):
+        raise ValueError("[eishaut] fehlt oder ist keine Tabelle")
+    dicke = ("baum_m", "fels_m", "haus_m")
+    stufen = ("nah_m", "blende_m")
+    keys = {*dicke, *stufen, "schmelze_s", "deckkraft", "rauheit", "kristalle"}
+    for key in sorted(keys - profil.keys()):
+        raise ValueError(f"eishaut.{key} fehlt")
+    for key in sorted(profil.keys() - keys):
+        raise ValueError(f"eishaut.{key} ist unbekannt")
+
+    def f32(key, value):
+        if type(value) not in (int, float):
+            raise ValueError(f"eishaut.{key} muss eine Zahl sein")
+        try:
+            result = struct.unpack("f", struct.pack("f", value))[0]
+        except (OverflowError, struct.error) as error:
+            raise ValueError(f"eishaut.{key} ist als f32 nicht darstellbar") from error
+        if not math.isfinite(result):
+            raise ValueError(f"eishaut.{key} muss endlich sein")
+        return result
+
+    for key in dicke:
+        if not 0 < f32(key, profil[key]) <= f32(key, 0.1):
+            raise ValueError(f"eishaut.{key} muss über 0 und höchstens 0,1 m sein")
+    if f32("schmelze_s", profil["schmelze_s"]) <= 0:
+        raise ValueError("eishaut.schmelze_s muss positiv sein")
+    if not 0 < f32("deckkraft", profil["deckkraft"]) < 1:
+        raise ValueError("eishaut.deckkraft muss über 0 und unter 1 liegen")
+    for key in ("rauheit", "kristalle"):
+        if not 0 <= f32(key, profil[key]) <= 1:
+            raise ValueError(f"eishaut.{key} muss zwischen 0 und 1 liegen")
+    for key in stufen:
+        if not isinstance(profil[key], list) or len(profil[key]) != 3:
+            raise ValueError(f"eishaut.{key} braucht Werte für Low, Medium und High")
+    baender = []
+    for i, wert in enumerate(profil["nah_m"]):
+        nah = f32(f"nah_m[{i}]", wert)
+        if not 0 < nah < 45:
+            raise ValueError(f"eishaut.nah_m[{i}] muss über 0 und unter 45 m liegen")
+        key = f"blende_m[{i}]"
+        ende = f32(key, nah + f32(key, profil["blende_m"][i]))
+        if not nah < ende <= 45:
+            raise ValueError(f"eishaut.{key} muss eishaut.nah_m[{i}] auf höchstens 45 m verlängern")
+        baender.append((nah, ende))
+    return baender
+
+
+def bericht_eishaut(profil, baender):
+    print("Maximale Eisdicke je Meter Modellmaß")
+    print(f"Baum {1000 * profil['baum_m']:g} mm, Fels {1000 * profil['fels_m']:g} mm, "
+          f"Haus {1000 * profil['haus_m']:g} mm")
+    print(f"Sichtbarer Rückzug {profil['schmelze_s']:g} s, Deckkraft {profil['deckkraft']:.1%}, "
+          f"Rauheit {profil['rauheit']:g}, Kristallstärke {profil['kristalle']:.1%}")
+    for stufe, (nah, ende) in zip(("Low", "Medium", "High"), baender, strict=True):
+        print(f"{stufe:6}  Überblendung ab {nah:g} m, nur Dithering ab {ende:g} m")
+
+
 def bericht(daten):
     welt, geld = daten["welt"], daten["wirtschaft"]
     w = weltzahlen(daten)
@@ -635,6 +694,7 @@ if __name__ == "__main__":
     parser.add_argument("--radius-m", type=float, help="Nur für Bericht: Radius überschreiben")
     parser.add_argument("--hex-ziel-m2", type=float, help="Nur für Bericht: Zielfeldfläche überschreiben")
     parser.add_argument("--weltvergleich", action="store_true", help="Vier E90-Referenzfälle zusätzlich zeigen")
+    parser.add_argument("--eishaut", action="store_true", help="Eisdicke, Materialwerte und Übergänge der drei Grafikstufen")
     fleet = parser.add_argument_group("Waldflotte · Modellannahmen für eine Fahrt ab Station")
     fleet.add_argument("--waldflotte", action="store_true", help="E275 Transport, gemeinsame Front- und Dachleistung, Zeit- und Energievergleich")
     fleet.add_argument("--anfahrt-m", type=float, default=200.0, help="Strecke je Richtung in m")
@@ -653,6 +713,8 @@ if __name__ == "__main__":
     try:
         with args.datei.open("rb") as quelle:
             daten = tomllib.load(quelle)
+        if "eishaut" in daten or args.eishaut:
+            baender = eishaut_uebergaenge(daten.get("eishaut"))
         if "kampagne" in daten:
             validate_campaign(daten["kampagne"])
         expedition_count = None
@@ -669,7 +731,9 @@ if __name__ == "__main__":
             daten["welt"]["radius_m"] = args.radius_m
         if args.hex_ziel_m2 is not None:
             daten["welt"]["hex_ziel_m2"] = args.hex_ziel_m2
-        if args.waldflotte:
+        if args.eishaut:
+            bericht_eishaut(daten["eishaut"], baender)
+        elif args.waldflotte:
             from simulation.waldflotte import bericht_waldflotte
             bericht_waldflotte(daten, args)
         elif args.expedition_check:

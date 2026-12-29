@@ -1,5 +1,5 @@
-//! Reproducible camera path for the native globe. Only enabled inside an
-//! explicit proof run. No gameplay, save, network or ordinary camera changes.
+//! Native material setup and opt-in review routes for the globe.
+//! Only the explicit proof runs install camera and capture systems.
 use crate::{
     GlobalHud, GlobalProof, Pilot, WorldView,
     global_streaming_render::{GlobalStreamRender, GlobalStreamingRenderSet},
@@ -17,6 +17,8 @@ use bevy::{
 };
 #[path = "../studio/metrics/render_timer.rs"]
 mod timer;
+#[path = "ice_shell/review.rs"]
+mod ice_review;
 use std::sync::{
     OnceLock,
     atomic::{AtomicUsize, Ordering},
@@ -35,6 +37,19 @@ pub fn trace(path: &str) {
 pub struct MaterialReview;
 impl Plugin for MaterialReview {
     fn build(&self, app: &mut App) {
+        if app.get_sub_app(bevy::render::RenderApp).is_some()
+            && std::env::var_os("FOREST_GLOBAL_PROOF").is_none()
+        {
+            let root = crate::NATIVE_ASSET_ROOT.get().expect("native asset root before ice setup");
+            crate::global_materials::install_ice(app, root);
+            // Publish the private mesh and its handle in the same frame.
+            // Otherwise a first hit can hide the entire coating for a frame.
+            app.configure_sets(
+                PostUpdate,
+                bevy::asset::AssetEventSystems.after(crate::native_object_scene),
+            );
+        }
+        ice_review::install(app);
         if std::env::var_os("FOREST_GLOBAL_PROOF").is_none()
             || std::env::var_os("FOREST_MATERIAL_GLOBE").is_none()
         {

@@ -88,6 +88,43 @@ impl Plugin for GlobeMaterials {
             .add_systems(Update, sync_water_bed.after(crate::global_streaming_render::WaterOpticsReady));
     }
 }
+use crate::global_decor_render::ice_material::{IceMaterial, IcePalette, IceSettings};
+use crate::global_streaming_render::{GlobalWaterQuality, GlobalWaterSettings};
+
+// The entry publishes the same graphics selection for water and all
+// E252 materials, including live fieldbook changes. No separate preference.
+fn ice_level(graphics: Option<&GlobalWaterSettings>) -> usize {
+    match graphics.map(|g| g.quality).unwrap_or_default() {
+        GlobalWaterQuality::Low => 0,
+        GlobalWaterQuality::Medium => 1,
+        GlobalWaterQuality::High => 2,
+    }
+}
+/// Native entry only. Use its already bound root, including for the first
+/// material palette. CPU bridge tests never load the visual asset package.
+pub(crate) fn install_ice(app: &mut App, root: &std::path::Path) {
+    let settings = IceSettings::load(root).expect("Waldplanet: [eishaut]");
+    app.add_plugins(MaterialPlugin::<IceMaterial>::default())
+        .add_systems(
+            Startup,
+            move |mut commands: Commands,
+                  server: Res<AssetServer>,
+                  mut materials: ResMut<Assets<IceMaterial>>,
+                  graphics: Option<Res<GlobalWaterSettings>>| {
+                commands.insert_resource(IcePalette::new(
+                    &server, &mut materials, settings, ice_level(graphics.as_deref()),
+                ));
+            },
+        )
+        .add_systems(Update, ice_quality);
+}
+fn ice_quality(graphics: Option<Res<GlobalWaterSettings>>, palette: Option<ResMut<IcePalette>>) {
+    let Some(mut palette) = palette else { return; };
+    let level = ice_level(graphics.as_deref());
+    if palette.level != level {
+        palette.level = level;
+    }
+}
 fn palette(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,

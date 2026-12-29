@@ -616,6 +616,20 @@ impl SharedExternalLedger {
         self.validated_station(Some(selection),Some(research),source,Some(frame))?
             .map(|s|s.stage).ok_or_else(||"station capability unavailable".into())
     }
+    /// Exact actual closed canonical Stage and its last proven paid order
+    /// frontier. The wire producer cannot reconstruct this from an icon,
+    /// selected model name, guessed revision, or displayed account balance.
+    pub(crate) fn station_topology_frontier(&self,selection:&FrozenStationSelection,research:&GlobalResearch,
+        source:u64,frame:u64)->Result<(StationStage,Option<(u64,u64)>),String>{
+        let validated=self.validated_station(Some(selection),Some(research),source,Some(frame))?
+            .ok_or("actual station capability unavailable")?;
+        let paid=match (validated.stage,validated.last_paid_source,validated.last_paid_frame){
+            (StationStage::Base,None,None)=>None,
+            (StationStage::Workshop|StationStage::Hangar,Some(s),Some(f)) if f>0&&s<=source&&f<=frame=>Some((s,f)),
+            _=>return Err("actual paid station order frontier differs".into()),
+        };
+        Ok((validated.stage,paid))
+    }
     fn validated_jetpack(&self,profile:Option<&FrozenJetpackProfile>,record:Option<JetpackReserveRecord>,
         economy:&ForestEconomy,owned:&[usize],source:u64,frame:Option<u64>)->Result<Option<JetpackSnapshot>,String>{
         if self.bindings.jetpack!=profile.map(|p|p.frozen_bytes()){return Err("foreign immutable selected Jetpack terms".into());}
