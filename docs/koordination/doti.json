@@ -1947,6 +1947,18 @@
       ],
       "note": "Exact positive current local Solo/Host direct object mark and selection source, independent monotone revision into existing one original ice hiss voice, no replay/receipt/wire changes",
       "updated": "2026-12-29T17:43:47+00:00"
+    },
+    {
+      "task": "E256-DECOR-DITHER-CORE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_decor_render.rs",
+        "src/forest_planet/global_decor_lod_fade.rs",
+        "docs/abnahme/E256-decor-dither.md"
+      ],
+      "note": "Exact bounded prepared previous/new native decor scene retirement queue, canonical one active scene/LOD, old hidden until true visual-only native proof; ordinary/default path untouched",
+      "updated": "2026-12-29T17:44:02+00:00"
     }
   ],
   "acks": [
@@ -2008,5 +2020,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:43:48+00:00"
+  "reported_at": "2026-12-29T17:44:02+00:00"
 }
