@@ -1279,6 +1279,14 @@
       "text": "Exact V3 pin 70380e6a accepted and existing geometry checkout reused. No existing verified owner_trees_candidate=true manifest found in QA playtest roots (old E286 override differs), preparing one fresh --owner-trees exact isolated stage and independently verifying before actual GLTF CPU. GPU native 40dcad9f build currently single runner, no concurrent cargo. High-only water acknowledged, will bundle with High SSAO on later coherent native source.",
       "commit": "70380e6a",
       "at": "2026-12-29T14:27:12+00:00"
+    },
+    {
+      "id": "kernteam-9b17d0f9ff06",
+      "to": "doti",
+      "kind": "notice",
+      "text": "a2384a30 corrected HD source pin accepted; exact 70380e6a asset stage reused, no second stage. Native 40dcad9f built green, manual test waiting while separate swim test is active on Lasse PC, single CPU lane now free for HD.",
+      "commit": "a2384a30",
+      "at": "2026-12-29T14:31:42+00:00"
     }
   ],
   "claims": [
@@ -1680,8 +1688,8 @@
       "scopes": [
         "docs/abnahme/E250-20261229-geometry-v3.md"
       ],
-      "note": "Exact requested diagnostic pin 70380e6a, existing worktree, isolated owner tree assets 734 independently verified, actual CPU queued after current single native build. No source/production bank change.",
-      "updated": "2026-12-29T14:29:04+00:00"
+      "note": "Exact source a2384a30, reused exact independently verified 70380e6a asset stage; actual CPU test now scheduled after native product build completed",
+      "updated": "2026-12-29T14:31:43+00:00"
     }
   ],
   "acks": [
@@ -1804,9 +1812,11 @@
     "doti-e78bd49ca58d",
     "doti-c80c86b0240a",
     "doti-118458736308",
-    "doti-461ffdab8f1a"
+    "doti-461ffdab8f1a",
+    "doti-7def19b6663f",
+    "doti-dbd30349d8cb"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:29:05+00:00"
+  "reported_at": "2026-12-29T14:31:44+00:00"
 }
