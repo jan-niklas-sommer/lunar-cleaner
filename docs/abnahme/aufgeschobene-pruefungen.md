@@ -66,3 +66,5 @@ Voraussetzung: konkrete Funktionen integriert, A soweit für den Produktbuild er
 **29.12. E252:** Einheitlicher Cozy-Lichtrig vorbereitet; vier Mood-Profile, Schatten/Bloom, High-SSAO nur bei bestaetigter Rendererfreigabe. TAA-Helfer beim Profilwechsel sauber aufloesen. Block A/B: tatsaechliche Registrierung, Shader-/Rendererpruefung, Rebase und High->Low ohne Rest-Jitter, gemeinsame Bild-/Performanceabnahme. Kein GPU-Lauf bisher.
 
 **29.12. E268:** Versorgung/Roboter-Job-Quellmodule mit Litern, kWh und m2, owner-gebundenen Einmalbelegen und statisch korrigierten Fremd-/Replay-Guards. CPU-Fixture geschrieben, nicht ausgefuehrt. Block A/B/D: echte Session-Registrierung, gemeinsame Wallet/Job-/Save-/Rejoin-Transaktionen, reale Route/Service und UI/Audio. Siehe E268.md.
+
+**29.12. E269:** Wald-m2-Forecast/Regressionsquelle geschrieben, nur Python-AST gelesen, keine Simulation/Testausfuehrung. Block A: test_forest_m2.py und geplante 1000 Seeds anhand E269.md; spaeter echte Einzel-/Duo-Receiptkalibrierung, Forschungs-/Flotten-/Helferpfade in produktiver Welt. Nicht als Spielabnahme ausgeben.

@@ -1,0 +1,255 @@
+"""E269 ForestSurfaceV1 scenario forecast (not a headless game or playtest).
+No old hex completion bonuses, volume units, legacy fleet prices or fake authority.
+Run only during the approved CPU batch; emits deterministic JSON to stdout.
+"""
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict, dataclass
+import hashlib
+import json
+import math
+from pathlib import Path
+import random
+import statistics
+import tomllib
+
+from progression import ProfileError, number, table
+
+TOOL_IDS = (
+    "atem", "feuerstock", "feuerzeug", "sturmfeuerzeug", "bunsenbrenner",
+    "unkrautbrenner", "doppel_unkrautbrenner", "flammenwerfer",
+    "grosser_flammenwerfer", "lava_gun", "lavawerfer", "plasmapistole",
+    "plasmagewehr", "plasmawerfer",
+)
+FLEET_IDS = ("g_klasse", "cessna", "unimog", "hovercraft", "ufo")
+HEAT_FLEET = frozenset(("unimog", "hovercraft", "ufo"))
+DEFAULT_PROFILE = Path(__file__).resolve().parents[2] / "assets" / "balancing.toml"
+
+@dataclass(frozen=True)
+class Tool:
+    key: str
+    price: float
+    rate: float
+    direct: bool
+
+@dataclass(frozen=True)
+class Fleet:
+    key: str
+    price: float
+    rate: float
+    work_seconds: float
+    refill_seconds: float
+    refill_cost: float
+
+@dataclass(frozen=True)
+class Robot:
+    key: str
+    price: float
+    rate: float
+
+@dataclass(frozen=True)
+class Profile:
+    digest: str
+    start: float
+    income: float
+    nominal_area: float
+    tools: tuple[Tool, ...]
+    fleet: tuple[Fleet, ...]
+    robots: tuple[Robot, ...]
+
+def parse_profile(raw: bytes) -> Profile:
+    d = tomllib.loads(raw.decode("utf-8"))
+    w, e = table(d, "welt"), table(d, "wirtschaft")
+    t, projectiles = table(d, "werkzeuge"), table(d, "projektile")
+    a, f = table(d, "automatisierung"), table(d, "waldflotte")
+    if set(t) != set(TOOL_IDS):
+        raise ProfileError("Unexpected Forest tool IDs")
+    tools = []
+    for key in TOOL_IDS:
+        p = table(t, key, "werkzeuge")
+        path = "werkzeuge." + key
+        price = number(p, "preis", path)
+        direct = "m2_pro_s" in p
+        if direct == ("projektil" in p):
+            raise ProfileError(path + ": exactly one rate contract required")
+        if direct:
+            rate = number(p, "m2_pro_s", path)
+        else:
+            name = p["projektil"]
+            if not isinstance(name, str):
+                raise ProfileError(path + ": invalid fictional profile ID")
+            v = table(projectiles, name, "projektile")
+            rate = number(v, "flaeche_m2", "projektile." + name) / number(p, "intervall_s", path)
+        if not math.isfinite(rate):
+            raise ProfileError(path + ": invalid rate")
+        tools.append(Tool(key, price, rate, direct))
+    if not tools[0].direct or tools[0].price > number(e, "startgeld", "wirtschaft"):
+        raise ProfileError("Atem start purchase unavailable")
+    if f.get("version") != 1 or not isinstance(f.get("tiers"), list):
+        raise ProfileError("Waldflotte version/tiers not supported")
+    rows = f["tiers"]
+    if tuple(x.get("id") for x in rows if isinstance(x, dict)) != FLEET_IDS or len(rows) != len(FLEET_IDS):
+        raise ProfileError("Unexpected Forest fleet IDs/order")
+    fleet = []
+    for p in rows:
+        key = p["id"]
+        path = "waldflotte." + key
+        rate = number(p, "work_speed_m_s", path, zero=True) * number(p, "width_m", path, zero=True)
+        if key not in HEAT_FLEET:
+            if rate != 0:
+                raise ProfileError(path + ": transport must not create area")
+            rate = 0.0
+        capacity = number(p, "capacity_kwh", path)
+        drive = number(p, "drive_kw", path)
+        heat = number(p, "heat_kw", path, zero=True) if key in HEAT_FLEET else 0.0
+        work = capacity * 3600 / (drive + heat)
+        refill = capacity * 3600 / number(p, "charge_kw", path)
+        cost = capacity * number(p, "price_per_kwh", path, zero=True)
+        if not all(map(math.isfinite, (rate, work, refill, cost))):
+            raise ProfileError(path + ": nonfinite fleet estimate")
+        fleet.append(Fleet(key, number(p, "price", path), rate, work, refill, cost))
+    robots = []
+    for key in ("kleiner_roboter", "grosser_roboter"):
+        p = table(a, key, "automatisierung")
+        rate = number(p, "breite_m", key) * number(p, "tempo_m_pro_s", key)
+        if not math.isfinite(rate):
+            raise ProfileError(key + ": invalid rate")
+        robots.append(Robot(key, number(p, "preis", key), rate))
+    nominal_area = 4 * math.pi * number(w, "radius_m", "welt") ** 2
+    if not math.isfinite(nominal_area):
+        raise ProfileError("Nominal globe area nonfinite")
+    return Profile(hashlib.sha256(raw).hexdigest(), number(e, "startgeld", "wirtschaft"),
+                   number(e, "geld_pro_m2", "wirtschaft"), nominal_area, tuple(tools),
+                   tuple(fleet), tuple(robots))
+
+def forecast(profile: Profile, *, seed: int, players: int, goal: float, strategy: str,
+             duty: float, jitter: float, overlap: float, planned: bool, max_hours: float):
+    """Continuous-rate scenario, not receipt/tick/geometry proof.
+    A team buys each tool once, both use best owned; income only new area.
+    Explicit duty and overlap represent uncertain movement/misses, not measured data.
+    """
+    if players not in (1, 2) or strategy not in ("next", "save"):
+        raise ValueError("Invalid scenario")
+    if not all(math.isfinite(x) for x in (goal, duty, jitter, overlap, max_hours)):
+        raise ValueError("Nonfinite scenario")
+    if not (0 < goal <= profile.nominal_area and 0 < duty <= 1 and
+            0 <= jitter < duty and duty + jitter <= 1 and 0 <= overlap < 1 and
+            0 < max_hours <= 10000):
+        raise ValueError("Invalid bounds for scenario")
+    active = random.Random(seed).uniform(duty-jitter, duty+jitter)
+    effective_people = 1 if players == 1 else 2-overlap
+    catalog = [t for t in profile.tools if t.direct or planned]
+    owned = {catalog[0].key}
+    best = catalog[0]
+    spent = best.price
+    area = seconds = 0.0
+    events = [{"tool": best.key, "time_s": 0.0, "area_m2": 0.0, "balance": profile.start-spent}]
+    horizon = max_hours * 3600
+    reason = "horizon"
+    pending = None
+    while seconds < horizon and area < goal:
+        balance = profile.start + area * profile.income - spent
+        rate = best.rate * active * effective_people
+        upgrades = [t for t in catalog if t.key not in owned and t.rate > best.rate]
+        if upgrades:
+            if strategy == "next":
+                candidate = min(upgrades, key=lambda t: (t.price, t.key))
+            else:
+                # Marginal currency/time gained per purchase; not optimal search.
+                candidate = max(upgrades, key=lambda t: ((t.rate-best.rate)/t.price, -t.price, t.key))
+            needed = max(0.0, (candidate.price-balance)/profile.income)
+            pending = {"tool": candidate.key, "area_needed_m2": needed, "wait_s": needed/rate}
+        else:
+            candidate = None
+            needed = math.inf
+            pending = None
+        available = min(goal-area, rate*(horizon-seconds))
+        if candidate is not None and needed <= available:
+            area += needed
+            seconds += needed/rate
+            spent += candidate.price
+            owned.add(candidate.key)
+            best = candidate
+            pending = None
+            events.append({"tool": candidate.key, "time_s": seconds, "area_m2": area,
+                           "balance": max(0.0, profile.start+area*profile.income-spent)})
+            continue
+        area += available
+        seconds += available/rate
+        reason = "goal" if goal-area <= 1e-8 else "horizon"
+        # Report remaining wait at the ending state, not the last purchase.
+        if candidate is not None:
+            remaining = max(0.0, (candidate.price-(profile.start+area*profile.income-spent))/profile.income)
+            pending = {"tool": candidate.key, "area_needed_m2": remaining, "wait_s": remaining/rate}
+        break
+    if goal-area <= 1e-8:
+        reason = "goal"
+        pending = None
+    return {"seed": seed, "players": players, "strategy": strategy, "active_fraction": active,
+            "area_m2": area, "seconds": seconds, "spent": spent,
+            "balance": max(0.0, profile.start+area*profile.income-spent),
+            "best": best.key, "events": events, "next_upgrade": pending, "reason": reason}
+
+def report(p: Profile, *, seeds: int, goal: float, duty: float, jitter: float, overlap: float,
+           planned: bool, hours: float):
+    if not 1 <= seeds <= 100_000:
+        raise ValueError("seeds must be 1..100000")
+    rows = []
+    for players in (1, 2):
+        for strategy in ("next", "save"):
+            runs = [forecast(p, seed=s, players=players, goal=goal, strategy=strategy,
+                             duty=duty, jitter=jitter, overlap=overlap, planned=planned,
+                             max_hours=hours) for s in range(seeds)]
+            first = [r["events"][1]["time_s"] for r in runs if len(r["events"]) > 1]
+            rows.append({"players": players, "strategy": strategy, "runs": seeds,
+                         "goal_reached": sum(r["reason"] == "goal" for r in runs),
+                         "median_area_m2": statistics.median(r["area_m2"] for r in runs),
+                         "first_upgrade_s": {"min": min(first), "median": statistics.median(first),
+                                             "max": max(first)} if first else None,
+                         "first_upgrade_count": len(first),
+                         "representative": runs[0]})
+    # Idealized full-battery stationary-route accounting; not automatic ownership.
+    fleet = []
+    for v in p.fleet:
+        area = v.rate*v.work_seconds*duty
+        fleet.append({**asdict(v), "scenario_area_per_charge_m2": area,
+                      "cycle_net": area*p.income-v.refill_cost,
+                      "cycle_rate_m2_s": area/(v.work_seconds+v.refill_seconds)})
+    return {"schema": "forest-m2-forecast/1", "profile_sha256": p.digest,
+            "status": "uncalibrated_scenario_not_gameplay_proof",
+            "assumptions": {"goal_m2": goal, "duty": duty, "jitter": jitter, "overlap": overlap,
+                            "hours": hours, "planned_tools": planned, "seed_count": seeds,
+                            "no_legacy_hex_bonus": True, "no_unconfirmed_story_bonus": True,
+                            "no_robot_or_vehicle_auto_purchase": True},
+            "limitations": ["Continuous rate; discrete pulses and exact frost receipts are not simulated.",
+                            "Goal is hypothetical fresh area, not calculated walkable world area.",
+                            "Fleet cycles exclude access/repositioning, supply outages and target geometry.",
+                            "Robots list ideal motion rate only; actual operating permits/routes are required.",
+                            "Research, actual permit/route and checkpoint calibration pending."],
+            "profiles": {"tools": [asdict(t) for t in p.tools], "fleet_scenarios": fleet,
+                         "robots": [asdict(r) for r in p.robots]},
+            "comparisons": rows}
+
+def main(argv=None):
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--profile", type=Path, default=DEFAULT_PROFILE)
+    cli.add_argument("--seeds", type=int, default=1000)
+    cli.add_argument("--goal-m2", type=float, required=True)
+    cli.add_argument("--duty", type=float, default=.60)
+    cli.add_argument("--jitter", type=float, default=.15)
+    cli.add_argument("--overlap", type=float, default=.15)
+    cli.add_argument("--hours", type=float, default=4.0)
+    cli.add_argument("--include-planned-tools", action="store_true")
+    args = cli.parse_args(argv)
+    try:
+        p = parse_profile(args.profile.read_bytes())
+        result = report(p, seeds=args.seeds, goal=args.goal_m2, duty=args.duty,
+                        jitter=args.jitter, overlap=args.overlap, planned=args.include_planned_tools,
+                        hours=args.hours)
+    except (OSError, ValueError, ProfileError) as exc:
+        cli.error(str(exc))
+    print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
+
+if __name__ == "__main__":
+    main()
