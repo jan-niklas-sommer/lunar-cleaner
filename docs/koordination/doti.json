@@ -1380,16 +1380,16 @@
     },
     {
       "task": "E249-EXTENDED-LEDGER",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_extended_checkpoint.rs",
         "src/forest_planet/global_industry_state.rs",
         "src/forest_planet/global_research.rs",
         "docs/abnahme/E249-extended-ledger.md"
       ],
-      "note": "One canonical external spend ledger and explicit extended checkpoint; use real typed fleet/industry/research proofs, validated world/profile/frontier and exact total. No raw arbitrary spend bypass, no silent migration, no native shared edits. GlobalCheckpoint inherited ready access only when coordinated.",
-      "updated": "2026-12-29T12:26:33+00:00"
+      "note": "Frozen V3 ledger, codec and atomic writer pending final static QA; native registration remains.",
+      "updated": "2026-12-29T12:45:49+00:00"
     },
     {
       "task": "E249-AUTHORITY-TIME",
@@ -1404,16 +1404,16 @@
     },
     {
       "task": "E270-NATIVE-AUDIO-HOOK",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_audio.rs",
         "examples/support/forest_fieldbook_session.rs",
         "examples/support/forest_session_interface.rs",
         "docs/abnahme/E270-native.md"
       ],
-      "note": "Inherited sole example entry native writer; reuse approved GlobalPreviewAudio, actual successful controls/receipt read, one always-running teardown; menu cues actual actions/receipts. No builds.",
-      "updated": "2026-12-29T12:39:34+00:00"
+      "note": "Source frozen pending final static QA. Native audio proof deferred.",
+      "updated": "2026-12-29T12:45:51+00:00"
     },
     {
       "task": "E255-COSMETIC-NATIVE-WITNESS",
@@ -1426,6 +1426,28 @@
       ],
       "note": "Exact authored cosmetic smoke/low vegetation tagging only if safe; inherited global_frost_scene.rs ready scope for source classification, no canopy/frost/collision changes or blanket retagging. Dev4 native entry owner, no shared edits. No tests.",
       "updated": "2026-12-29T12:40:21+00:00"
+    },
+    {
+      "task": "E249-NATIVE-EXTENDED-OWNER",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_extended_owner.rs",
+        "docs/abnahme/E249-native-extended-owner.md"
+      ],
+      "note": "Actual native-only owner with validated profiles/ledger/industry/research/stats/garage/time attached to one bridge through typed refs. No copy of Frost or wallet, no old schema migration, no shared entry/core edits. Coordinate developer APIs.",
+      "updated": "2026-12-29T12:45:50+00:00"
+    },
+    {
+      "task": "E256-NATIVE-VISUALS",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs",
+        "docs/abnahme/E256-native-visuals.md"
+      ],
+      "note": "Actual native visual registration helper, use one E252 rig/scene, existing E253/E255/E264 adapters, confirmed owner time/witnesses; do not edit frozen central entry until coordinator clears commit. No tests.",
+      "updated": "2026-12-29T12:45:52+00:00"
     }
   ],
   "acks": [
@@ -1463,5 +1485,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:41:00+00:00"
+  "reported_at": "2026-12-29T12:45:53+00:00"
 }
