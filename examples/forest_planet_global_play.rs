@@ -1421,6 +1421,10 @@ fn main() -> AppExit {
         "V7 Jetpack requires explicit local extended fieldbook profile");
     assert!(fieldbook||["FOREST_BOOK_JETPACK_SOLO_SLOT","FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT"].iter().all(|key|std::env::var_os(key).is_none()),
         "V7 Jetpack private slots require explicit fieldbook profile");
+    assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_ROBOT_TRACKS").is_none_or(|v|v=="0"),
+        "original robot tracks require explicit Compact Combined V7 Solo fieldbook profile");
+    assert!(fieldbook||std::env::var_os("FOREST_BOOK_COMPACT_JETPACK_TRACKS_SOLO_SLOT").is_none(),
+        "private original tracks slot requires explicit Compact Combined V7 Solo fieldbook profile");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_NORMAL_STATION").is_none_or(|v|v=="0"),
         "selected normal station requires its explicit fieldbook profile");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_NORMAL_STATION_COMPACT").is_none_or(|v|v=="0"),
@@ -1755,10 +1759,13 @@ fn main() -> AppExit {
     if let Some(root)=native_jetpack_root{native_jetpack::install(&mut app,root);}
     if let Some(root)=native_fleet_root {
         native_fleet::install(&mut app,&root,start,initial_heading).expect("actual unified fleet presentation/catalog");
-        let book=app.world().resource::<native_book::NativeBookController>();
-        let station=book.normal_station_enabled();let industry=book.industry_enabled();
+        let (station,industry,robot_source)={let mut book=app.world_mut().resource_mut::<native_book::NativeBookController>();
+            (book.normal_station_enabled(),book.industry_enabled(),book.take_robot_track_source().expect("actual explicit original robot track source"))};
         if station{native_fleet::install_hd_originals(&mut app,&root).expect("actual selected station original HD Fleet bank");}
-        native_industry_runtime::install(&mut app,industry).expect("actual native industry originals/catalogue");
+        match robot_source{
+            Some(source)=>native_industry_runtime::install_with_robot_tracks(&mut app,industry,Some((root.as_path(),source))),
+            None=>native_industry_runtime::install(&mut app,industry),
+        }.expect("actual native industry originals/catalogue");
         app.add_systems(Update,finish_native_extended_frame.after(native_industry_runtime::dispatch).after(native_fleet::dispatch_confirmed).before(GlobalStreamingRenderSet));
     }else if hd_network{
         // On-foot HD intentionally installs no dormant Fleet/industry. The

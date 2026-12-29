@@ -4,6 +4,7 @@
 use super::*;
 use crate::global_extended_owner::{ExtendedSelection,ExtendedSessionOwner,PreparedStationProfile,ResearchProfileSource,StationActivationGuard,StationActivationProof};
 use crate::global_extended_checkpoint::station::{StationAuthorityRead,StationStage};
+use crate::global_extended_checkpoint::robot_contact_plane::FrozenRobotTrackProfile;
 use crate::global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank;
 use crate::native_station::{CombinedDetachedStationCheckpointWitness,CombinedLiveStationCheckpointWitness,DetachedStationCheckpointWitness,DetachedStationSources,NativeStationInspection,NativeStationPaidReady};
 use crate::preview_world_support::NormalHomebasePlan;
@@ -31,6 +32,15 @@ impl PendingStationSource{
     }
     pub(super) fn prepare_selected_profile_with_jetpack(world:&World,root:&Path,plan:&NormalHomebasePlan,direction:DVec3,heading:DVec3,
         configured_heat:bool,compact_station:bool,combined_industry:bool,jetpack:bool,resume:Option<(PathBuf,u64)>)->Result<Self,String>{
+        Self::prepare_selected_profile_with_robot_tracks(world,root,plan,direction,heading,configured_heat,compact_station,combined_industry,jetpack,None,resume)
+    }
+    /// A distinct actual immutable selected Compact V7 Solo track source.
+    /// Same original Station preparation and pending owner, not a second
+    /// scene. Missing/foreign support selection never falls back to V7.
+    pub(super) fn prepare_selected_profile_with_robot_tracks(world:&World,root:&Path,plan:&NormalHomebasePlan,direction:DVec3,heading:DVec3,
+        configured_heat:bool,compact_station:bool,combined_industry:bool,jetpack:bool,expected_tracks:Option<&FrozenRobotTrackProfile>,resume:Option<(PathBuf,u64)>)->Result<Self,String>{
+        if expected_tracks.is_some()&&(!configured_heat||!compact_station||!combined_industry||!jetpack){return Err("selected original robot tracks need Compact Combined V7 Solo".into());}
+        if expected_tracks.is_none()&&!native_robots::RobotModels::matches_support_profile(world,None){return Err("unselected original station cannot use selected robot tracks".into());}
         let extension=if compact_station{global_extended_checkpoint::COMPACT_EXTENDED_CHECKPOINT_EXTENSION}
             else{global_checkpoint::GLOBAL_CHECKPOINT_EXTENSION};
         if resume.as_ref().is_some_and(|(path,_)|path.extension().and_then(|v|v.to_str())!=Some(extension)){
@@ -46,25 +56,41 @@ impl PendingStationSource{
         let profile=if combined_industry{ExtendedSessionOwner::prepare_combined_station_profile(&start,select,plan,bank,fleet_bank)?}
             else{ExtendedSessionOwner::prepare_station_profile(&start,select,plan,bank,fleet_bank)?};
         let profile=if jetpack{profile.with_jetpack_selected(&start)?}else{profile};
-        if profile.combined_station_industry_enabled()!=combined_industry{return Err("selected original station/industry profile differs".into());}
+        let profile=if let Some(expected)=expected_tracks{
+            // Source token is already verified and owned by the one native
+            // model bank. Actual loaded ten-shoe import readiness is awaited
+            // below, never manufactured by constructing a profile token.
+            let source=world.get_resource::<native_robots::RobotModels>().and_then(native_robots::RobotModels::selected_source)
+                .filter(|s|s.profile()==expected&&s.matches_root(root)).ok_or("actual selected robot track source differs")?;
+            profile.with_robot_tracks_selected(&start,source)?
+        }else{profile};
+        if profile.combined_station_industry_enabled()!=combined_industry||profile.robot_track_profile()!=expected_tracks{return Err("selected original station/industry/robot track profile differs".into());}
         let sources=DetachedStationSources::prepare(root,world.resource::<AssetServer>(),profile.station_selection().clone(),plan.clone(),&view.terrain,&view.layout)?;
         let home=native_homebase::PreparedNormalHomebase::prepare(root,world.resource::<AssetServer>(),plan.clone())?;
         Ok(Self{profile,sources,home,resume,compact_station,combined_industry})
     }
+    pub(super) fn robot_track_profile(&self)->Option<&FrozenRobotTrackProfile>{self.profile.robot_track_profile()}
     pub(super) fn refresh(&mut self,world:&World,root:&Path)->Result<bool,String>{
+        let expected=self.profile.robot_track_profile();
+        if let Some(expected)=expected{
+            if world.get_resource::<native_robots::RobotModels>().and_then(native_robots::RobotModels::selected_source).is_none_or(|s|s.profile()!=expected){
+                return Err("selected actual original robot track source invalid or replaced".into());}
+        }else if !native_robots::RobotModels::matches_support_profile(world,None){return Err("foreign selected robot track bank in legacy Station".into());}
         let view=world.resource::<WorldView>();
         // Preload both immutable originals. Unsuitable unpurchased wing
         // terrain remains a later genuine denied quote, not a Base save veto.
         let sides=self.sources.refresh_through(world,&view.terrain,&view.layout,StationStage::Hangar)?;
-        Ok(sides&&native_fleet::originals_ready(world,root)?
+        Ok(sides&&native_fleet::originals_ready(world,root)?&&native_robots::RobotModels::matches_support_profile(world,expected)
             &&(!self.combined_industry||native_station::combined_sources_ready(world,self.home.plan())))
     }
     pub(super) fn finish(self,world:&World,root:&Path,plan:&NormalHomebasePlan,direction:DVec3,heading:DVec3)->Result<PreparedNativeStation,String>{
         let Self{profile,sources,home,resume,compact_station,combined_industry}=self;
+        let expected_tracks=profile.robot_track_profile().cloned();
         let view=world.resource::<WorldView>();let bank=world.get_resource::<VerifiedOwnerTreeBank>().ok_or("actual HD tree bank missing")?;
         let fleet_bank=world.get_resource::<VerifiedHdFleetModelBank>().ok_or("actual HD Fleet bank missing")?;
         if !native_fleet::originals_ready(world,root)?||!bank.matches_root(root)||home.plan()!=plan
             ||profile.combined_station_industry_enabled()!=combined_industry
+            ||!native_robots::RobotModels::matches_support_profile(world,expected_tracks.as_ref())
             ||combined_industry&&!native_station::combined_sources_ready(world,plan){return Err("actual selected station sources differ".into());}
         let save_profile=global_save_adapter::global_save_profile(&view.terrain,&view.layout,SNOW_M)?;
         let story=global_story_settings::load(root)?;
@@ -92,6 +118,7 @@ impl PendingStationSource{
         if bridge.role()!=SessionRole::Solo||bridge.extended_world_identity()!=Some(identity)||bridge.station_solo_world()!=Some(identity)
             ||bridge.compact_extended_selected()!=compact_station||owner.compact_storage_enabled()!=compact_station
             ||owner.combined_station_industry_enabled()!=combined_industry||guard.combined_station_industry_enabled()!=combined_industry
+            ||owner.robot_track_profile()!=expected_tracks.as_ref()||!native_robots::RobotModels::matches_support_profile(world,owner.robot_track_profile())
             ||owner.storage_power_enabled()!=combined_industry||owner.industry().is_some()!=combined_industry
             ||!bridge.station_solo_pending()||!owner.station_activation_pending()||bank.profile_tag()!=Some(tree_tag)
             ||owner.station_fleet_model_tag()!=fleet_bank.profile_tag()||owner.station_fleet_model_terms()!=fleet_bank.frozen_bytes()
@@ -117,6 +144,8 @@ impl PreparedNativeStation{
         let Self{mut play,owner,fleet,guard,inspection,home,tree_tag}=self;
         if world.contains_resource::<NativeSessionPlay>()||world.contains_resource::<ExtendedSessionOwner>()||world.contains_resource::<NativeStationInspection>(){
             return Err("competing actual native station owner".into());}
+        if !native_robots::RobotModels::matches_support_profile(world,owner.robot_track_profile()){
+            return Err("actual selected original robot track support changed before station install".into());}
         let identity=owner.world_identity();
         let body=play.bridge.runtime().movement();let foot=body.foot_body();let dir=foot.try_normalize().ok_or("actual restored foot direction missing")?;
         let heading=body.heading();let pose=play.bridge.runtime().camera();let frame={let view=world.resource::<WorldView>();
@@ -179,6 +208,7 @@ pub(super) fn current_activation_read(world:&World,guard:&StationActivationGuard
     let fleet=world.get_resource::<fleet::Fleet>().ok_or("actual pending station Fleet missing")?;
     let bank=world.get_resource::<VerifiedHdFleetModelBank>().ok_or("actual pending station Fleet bank missing")?;
     if play.fatal_visual||!guard.matches_current(owner,&play.bridge,fleet,&play.root,bank){return Err("actual pending station authority changed".into());}
+    if !native_robots::RobotModels::matches_support_profile(world,owner.robot_track_profile()){return Err("actual pending original robot tracks import/profile changed".into());}
     if !native_fleet::originals_ready(world,&play.root)?{return Ok(None);}
     let pilot=world.resource::<Pilot>();let stream=world.resource::<GlobalStreamRender>();let view=world.resource::<WorldView>();
     let Some(plan)=native_homebase::ready_plan(world,&play.bridge)else{return Ok(None);};
