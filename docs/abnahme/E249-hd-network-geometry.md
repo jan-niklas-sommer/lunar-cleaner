@@ -88,3 +88,42 @@ Source-only regressions cover source-root transform equivalence and
 bounded vegetation-only equality at seam/poles, cap/foreign-world
 rejection. No builds/tests or asset sweeps executed locally. This is
 not an accepted native HD network game or a performance claim.
+
+
+## Separate selected HD network profile / Host envelope (source)
+
+Both roles must independently verify the exact real NormalHomebasePlan,
+asset-root-bound VerifiedOwnerTreeBank, nonzero bank tag and both original
+source commits. The selected frozen bytes are salted only after the actual
+compact Extended network identity. The exact plan bytes and bank tag remain
+readable from that installed token. This new HD scene profile designation V16
+does **not** introduce a new packet protocol: existing canonical V12 compact
+Frost transport is retained. The selected first on-foot capability is timed,
+configured all14 tools, research and stats; no Fleet, industry/V15, Station,
+storage, Jetpack, Sandbox, ordinary NormalSolo or legacy format fallback.
+
+- New independent Host envelope magic FRGLBCHD, private extension
+  .forest-globe-compact-extended-host-hd-v16-checkpoint. The inner typed Host
+  core, ledger, story, time and compensated paid area still belong to the
+  actual single canonical world. No migration/import/conversion of older
+  slots. A future exact same-profile resume can read only this envelope and
+  the independently reverified selected immutable terms, with role/source
+  checks; other selected Host/Solo formats remain unchanged.
+- fresh_compact_hd_network_host_scoped and
+  resume_selected_compact_hd_network_host_scoped return actual selected
+  prepared owners. finish_hd_network_quarantined is distinct from the old
+  finish and allows only an actual dormant original HD Host pair.
+- join_compact_hd_network_guest derives the exact same independent identity
+  before ticket/profile validation, then returns only read-only quarantined
+  bridge. No Guest wallet, ledger or second simulation.
+- hd_network_scene_selection reads back actual world + frozen plan + bank
+  tag; hd_network_quarantined remains true. No arbitrary release method.
+  Join ticket publication, normal gameplay tick, capture/external debit,
+  guest movement/retry/reconnect and story/time/pose publication fail closed
+  until later genuine native integration. No central selector is changed.
+
+Source regression checks distinct Solo/Host/V15/HD magic/extension and
+role restrictions. Tests and two-PC native execution are deferred. The real
+spawn/streaming/context, per-actor support/heat, current physical bank roots,
+and separate authenticated admission/release remain required. This is not a
+claim that HD Host/Gast gameplay is already runnable.

@@ -140,7 +140,12 @@ impl FrozenFleetWireInputs{
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub(crate) struct ExtendedProfileIdentity { base:u64, digest:u64, world_time:bool, configured_heat:bool,research:bool,industry:bool,
     fleet_limits:Option<FleetWireLimits>,fleet_wire_inputs:Option<FrozenFleetWireInputs>,
-    normal_scene:bool,compact_solo_storage:bool,compact_network_storage:bool,jetpack_solo:bool,industry_topology_v15:bool }
+    normal_scene:bool,compact_solo_storage:bool,compact_network_storage:bool,jetpack_solo:bool,industry_topology_v15:bool,
+    hd_network_scene:Option<HdNetworkSceneIdentity> }
+/// Exact independently verified original plan and HD bank readback. The
+/// salted token remains distinct from local NormalSolo and V15 industry.
+#[derive(Clone,Debug,PartialEq,Eq)]
+struct HdNetworkSceneIdentity{plan:Vec<u8>,tree_profile:u64}
 impl ExtendedProfileIdentity {
     pub(crate) fn from_validated_frozen_terms(
         profile:&GlobalSaveProfile, economy:&ForestEconomy, settings:&StorySettings,
@@ -176,7 +181,7 @@ impl ExtendedProfileIdentity {
         let fleet_wire_inputs=fleet_wire_terms.map(|terms|FrozenFleetWireInputs::new(profile.identity().radius_m,terms));
         let fleet_limits=fleet_wire_inputs.as_ref().map(|inputs|inputs.rebound(digest)).transpose()?;
         Ok(Self{base,digest,world_time,configured_heat,research:research_enabled,industry:industry.is_some(),fleet_limits,fleet_wire_inputs,
-            normal_scene:false,compact_solo_storage:false,compact_network_storage:false,jetpack_solo:false,industry_topology_v15:false})
+            normal_scene:false,compact_solo_storage:false,compact_network_storage:false,jetpack_solo:false,industry_topology_v15:false,hd_network_scene:None})
     }
     /// Only the explicit native selected Solo profile extends a fully
     /// validated existing immutable token with its distinct normal scene
@@ -271,7 +276,7 @@ impl ExtendedProfileIdentity {
     /// actual frozen industry terms were already hashed above; no dynamic
     /// topology/peer state, purchased rows or duplicate pricing enters it.
     pub(crate) fn with_industry_topology_v15(mut self)->Result<Self,String>{
-        if self.industry_topology_v15||!self.compact_network_storage||self.compact_solo_storage||self.normal_scene||self.jetpack_solo
+        if self.industry_topology_v15||self.hd_network_scene.is_some()||!self.compact_network_storage||self.compact_solo_storage||self.normal_scene||self.jetpack_solo
             ||!self.industry||!self.world_time||self.fleet_limits.is_some()!=self.fleet_wire_inputs.is_some(){
             return Err("invalid mandatory V15 compact industry topology selection".into());
         }
@@ -282,6 +287,35 @@ impl ExtendedProfileIdentity {
         if digest==old||digest==0{return Err("invalid mandatory V15 compact industry fingerprint".into());}
         let rebound=self.fleet_wire_inputs.as_ref().map(|inputs|inputs.rebound(digest)).transpose()?;
         self.digest=digest;self.industry_topology_v15=true;self.fleet_limits=rebound;Ok(self)
+    }
+    /// Distinct selected HD *scene profile*, using the existing canonical
+    /// compact V12 Frost transport. Typed owner constructs this only from
+    /// FrozenNormalSceneTerms verified against the actual placement/bank.
+    /// No V16 packet protocol or mutable authority is implied.
+    pub(crate) fn with_hd_network_scene_v16(mut self,scene_terms:&[u8],plan:&[u8],tree_profile:u64)->Result<Self,String>{
+        if self.hd_network_scene.is_some()||self.industry_topology_v15||!self.compact_network_storage
+            ||self.compact_solo_storage||self.normal_scene||self.jetpack_solo||self.industry
+            ||!self.world_time||!self.research||!self.configured_heat||self.fleet_limits.is_some()||self.fleet_wire_inputs.is_some()
+            ||scene_terms.is_empty()||scene_terms.len()>16*1024||plan.is_empty()||plan.len()>12*1024||tree_profile==0{
+            return Err("invalid explicitly selected original HD network scene terms".into());
+        }
+        let old=self.digest;
+        let digest=b"ExplicitCompactExtendedHdNetworkSceneV16".iter().copied()
+            .chain((scene_terms.len() as u32).to_le_bytes()).chain(scene_terms.iter().copied())
+            .chain((plan.len() as u32).to_le_bytes()).chain(plan.iter().copied()).chain(tree_profile.to_le_bytes())
+            .fold(old,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+        if digest==old||digest==0{return Err("invalid selected HD network profile fingerprint".into());}
+        self.digest=digest;self.hd_network_scene=Some(HdNetworkSceneIdentity{plan:plan.to_vec(),tree_profile});Ok(self)
+    }
+    pub(crate) fn hd_network_scene_selection(&self)->Option<(&[u8],u64)>{
+        self.hd_network_scene.as_ref().map(|s|(s.plan.as_slice(),s.tree_profile))
+    }
+    fn valid_hd_network_scene(&self)->bool{
+        self.hd_network_scene.as_ref().is_none_or(|s|
+            self.compact_network_storage&&!self.compact_solo_storage&&!self.normal_scene&&!self.jetpack_solo
+            &&!self.industry_topology_v15&&!self.industry&&self.world_time&&self.research&&self.configured_heat
+            &&self.fleet_limits.is_none()&&self.fleet_wire_inputs.is_none()
+            &&!s.plan.is_empty()&&s.plan.len()<=12*1024&&s.tree_profile!=0)
     }
     pub(crate) fn industry_topology_v15(&self)->bool{self.industry_topology_v15}
     pub(crate) fn compact_network_storage(&self)->bool{self.compact_network_storage}
@@ -374,7 +408,7 @@ impl GlobalCoopWorld {
         network:WorldIdentity,identity:ExtendedProfileIdentity,
     )->Result<Self,String> {
         identity.validate_base(profile,economy,settings)?;
-        if identity.compact_solo_storage||identity.normal_scene||identity.jetpack_solo||network.epoch==0 || network.profile!=identity.fingerprint() {
+        if !identity.valid_hd_network_scene()||identity.compact_solo_storage||identity.normal_scene||identity.jetpack_solo||network.epoch==0 || network.profile!=identity.fingerprint() {
             return Err("foreign or Solo-only extended globe coop world".into());
         }
         let compact_frost=identity.compact_network_storage();
@@ -430,7 +464,7 @@ impl GlobalCoopWorld {
         if let Some(identity)=&self.extended {
             let settings=self.story_settings.as_ref().ok_or("extended globe missing story settings")?;
             if profile.identity()!=&self.save_world || self.network.profile!=identity.fingerprint()
-                ||identity.compact_network_storage()!=self.compact_frost||identity.compact_solo_storage||identity.normal_scene||identity.jetpack_solo
+                ||!identity.valid_hd_network_scene()||identity.compact_network_storage()!=self.compact_frost||identity.compact_solo_storage||identity.normal_scene||identity.jetpack_solo
                 ||identity.fleet_limits.as_ref().is_some_and(|limits|limits.profile_id()!=self.network.profile) {
                 return Err("foreign extended coop authority".into());
             }

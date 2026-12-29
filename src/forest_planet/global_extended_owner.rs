@@ -83,7 +83,7 @@ fn load_profiles_with_storage(root:&Path,select:ExtendedSelection,storage_power:
     }).transpose()?;
     let fleet=select.fleet.then(||FleetProfiles::from_toml(&balance)?.for_global_field(FINE_FACE_RESOLUTION)).transpose()?;
     Ok(ExtendedProfiles{industry,industry_environment,research,fleet,progress_stats:select.progress_stats,world_time:select.world_time,
-        configured_heat:select.configured_heat,storage_power,normal_scene:None,station:None,jetpack:None,network_industry_topology_v15:false})
+        configured_heat:select.configured_heat,storage_power,normal_scene:None,station:None,jetpack:None,network_industry_topology_v15:false,network_hd_scene:None})
 }
 /// Trusted explicit selected compact matching-build Host/Guest topology
 /// factory; legacy/ordinary compact profiles remain false. Actual frozen
@@ -93,6 +93,19 @@ fn load_network_topology_profiles(root:&Path,select:ExtendedSelection)->Result<E
     let mut profiles=load_profiles(root,select)?;
     if profiles.industry.is_none()||profiles.industry_environment.is_none(){return Err("V15 needs actual independently frozen industry/environment terms".into());}
     profiles.network_industry_topology_v15=true;Ok(profiles)
+}
+/// Explicit original HD network on-foot profile. Both roles independently
+/// verify the real normal plot, bank root and source commits. No local-only
+/// Station/Fleet, paid industry topology, storage or Jetpack is selected.
+fn load_hd_network_profiles(start:&SessionStart<'_>,selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank)
+    ->Result<ExtendedProfiles,String>{
+    if start.sandbox||selection.industry||selection.fleet||!selection.world_time||!selection.progress_stats
+        ||selection.research.is_none()||!selection.configured_heat{
+        return Err("original HD network scene requires timed on-foot configured tools/research/stats only".into());
+    }
+    let mut profiles=load_profiles(start.asset_root,selection)?;
+    profiles.network_hd_scene=Some(FrozenNormalSceneTerms::verified(start.terrain,start.layout,start.spawn.direction,start.asset_root,plan,bank)?);
+    Ok(profiles)
 }
 fn load_normal_profiles(start:&SessionStart<'_>,selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank)
     ->Result<ExtendedProfiles,String>{
@@ -188,6 +201,7 @@ impl PreparedExtendedSession {
     pub(crate) fn fleet_profile(&self)->Option<&FleetProfiles>{self.owner.fleet_profile()}
     pub(crate) fn normal_homebase_selection(&self)->Option<&[u8]>{self.owner.normal_homebase_selection()}
     pub(crate) fn normal_tree_profile_tag(&self)->Option<u64>{self.owner.normal_tree_profile_tag()}
+    pub(crate) fn hd_network_scene_selection(&self)->Option<(&[u8],u64)>{self.owner.hd_network_scene_selection()}
     pub(crate) fn station_selection(&self)->Option<&FrozenStationSelection>{self.owner.station_selection()}
     pub(crate) fn station_fleet_model_tag(&self)->Option<u64>{self.owner.station_fleet_model_tag()}
     pub(crate) fn station_fleet_model_terms(&self)->Option<&[u8]>{self.owner.station_fleet_model_terms()}
@@ -202,8 +216,21 @@ impl PreparedExtendedSession {
         // Fleet-only finish cannot publish restored paid geometry or even
         // unlock the as-yet unproven combined HD vehicle path.
         if self.station_selection().is_some(){return Err("selected original station requires actual prepared Fleet+HD scene publication".into());}
+        if self.hd_network_scene_selection().is_some(){return Err("selected original HD network requires separate quarantined native scene publication".into());}
         let Self{bridge,owner,saved_garage}=self;
         install_prepared_garage(&owner,fleet,saved_garage.as_ref())?;
+        Ok((bridge,owner))
+    }
+    /// Expose the one selected original HD Host pair solely for native
+    /// preparation. No arbitrary readiness release is available here.
+    pub(crate) fn finish_hd_network_quarantined(self)->Result<(GlobalSessionBridge,ExtendedSessionOwner),String>{
+        let Self{bridge,owner,saved_garage}=self;
+        owner.check_bridge_binding(&bridge)?;
+        if owner.hd_network_scene_selection().is_none()||!bridge.hd_network_quarantined()
+            ||bridge.role()!=SessionRole::Host||saved_garage.is_some()||owner.fleet_profile().is_some()
+            ||owner.station_selection().is_some()||owner.industry.is_some(){
+            return Err("foreign original HD network quarantined owner".into());
+        }
         Ok((bridge,owner))
     }
     /// Real explicit station finish first creates only a QUARANTINED
@@ -552,6 +579,13 @@ impl ExtendedSessionOwner {
         let profiles=load_network_topology_profiles(start.asset_root,selection)?;
         Self::fresh_compact_host_from_profiles(start,address,scope,profiles)
     }
+    /// Fresh selected original HD network Host, no earlier save or migration.
+    /// Returned preparation remains dormant until real native proof.
+    pub(crate) fn fresh_compact_hd_network_host_scoped(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
+        selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank)->Result<PreparedExtendedSession,String>{
+        let profiles=load_hd_network_profiles(start,selection,plan,bank)?;
+        Self::fresh_compact_host_from_profiles(start,address,scope,profiles)
+    }
     fn fresh_compact_host_from_profiles(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
         profiles:ExtendedProfiles)->Result<PreparedExtendedSession,String>{
         let ctx=context(start);
@@ -624,6 +658,21 @@ impl ExtendedSessionOwner {
             Some(GuestIndustryRead{terms:terms.clone(),frontier:None,visible:None})
         }else{None};
         Ok((bridge,profiles.fleet,panel,GuestIndustryTopologyRead{terms,candidate:None}))
+    }
+    /// Independently verify the same immutable original bank/plan before
+    /// connecting. Guest never owns a local wallet/ledger, and the returned
+    /// bridge cannot advance or send gameplay until native proof releases it.
+    pub(crate) fn join_compact_hd_network_guest(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection,
+        plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank)->Result<GlobalSessionBridge,String>{
+        let profiles=load_hd_network_profiles(start,selection,plan,bank)?;let ctx=context(start);
+        let bridge=GlobalSessionBridge::join_compact_extended_guest_with_configured(start,ticket,profiles.configured_heat,|actual|
+            global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,actual,&profiles))?;
+        let expected=profiles.network_hd_scene.as_ref().map(|s|(s.homebase_selection(),s.tree_profile_tag()));
+        if !bridge.hd_network_quarantined()||bridge.role()!=SessionRole::Guest
+            ||bridge.hd_network_scene_selection().map(|(_,plan,tag)|(plan,tag))!=expected{
+            return Err("foreign original HD network Guest identity".into());
+        }
+        Ok(bridge)
     }
     fn from_fresh(bridge:&mut GlobalSessionBridge,profiles:ExtendedProfiles)->Result<Self,String> {
         let world=bridge.extended_world_identity().ok_or("missing actual extended world")?;
@@ -782,6 +831,16 @@ impl ExtendedSessionOwner {
         let profiles=load_network_topology_profiles(start.asset_root,selection)?;
         Self::resume_compact_host_from_profiles(start,path,address,scope,profiles,expected_world,minimum_source,witness)
     }
+    /// Exact same newly selected HD private Host slot only. The bounded
+    /// typed outer reader rejects all prior Solo/non-HD/V15 envelopes.
+    /// No migration, automatic import or fallback is provided.
+    pub(crate) fn resume_selected_compact_hd_network_host_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
+        selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,
+        expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness)
+        ->Result<PreparedExtendedSession,String>{
+        let profiles=load_hd_network_profiles(start,selection,plan,bank)?;
+        Self::resume_compact_host_from_profiles(start,path,address,scope,profiles,expected_world,minimum_source,witness)
+    }
     fn resume_compact_host_from_profiles(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
         profiles:ExtendedProfiles,expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness)
         ->Result<PreparedExtendedSession,String>{
@@ -866,6 +925,9 @@ impl ExtendedSessionOwner {
     pub(crate) fn normal_tree_profile_tag(&self)->Option<u64>{
         self.profiles.normal_scene.as_ref().map(FrozenNormalSceneTerms::tree_profile_tag)
     }
+    pub(crate) fn hd_network_scene_selection(&self)->Option<(&[u8],u64)>{
+        self.profiles.network_hd_scene.as_ref().map(|s|(s.homebase_selection(),s.tree_profile_tag()))
+    }
     pub(crate) fn research(&self)->Option<&GlobalResearch>{self.research.as_ref()}
     pub(crate) fn research_effects(&self)->Option<ResearchEffects>{self.research.as_ref().map(GlobalResearch::effects)}
     /// Same frozen terms as actual per-building solar generation. Native
@@ -918,6 +980,7 @@ impl ExtendedSessionOwner {
     pub(crate) fn fault(&self)->Option<&str>{self.fault.as_deref()}
     fn check_bridge(&self,bridge:&GlobalSessionBridge)->Result<(),String>{
         if self.station_activation_pending{return Err("actual original station/Fleet+HD scene is quarantined pending current native proof".into());}
+        if bridge.hd_network_quarantined(){return Err("actual original HD network scene is quarantined pending current native proof".into());}
         self.check_bridge_binding(bridge)
     }
     fn check_bridge_binding(&self,bridge:&GlobalSessionBridge)->Result<(),String>{
@@ -929,6 +992,9 @@ impl ExtendedSessionOwner {
             ||bridge.jetpack_solo_selected()!=self.profiles.jetpack.is_some()
             ||bridge.compact_extended_network_selected()!=(self.compact_storage&&self.mode==AuthorityMode::NormalHost)
             ||bridge.industry_topology_selected()!=self.profiles.network_industry_topology_v15
+            ||bridge.hd_network_scene_selection().map(|(_,plan,tag)|(plan,tag))!=self.hd_network_scene_selection()
+            ||self.hd_network_scene_selection().is_some()&&(self.mode!=AuthorityMode::NormalHost||!self.compact_storage)
+            ||bridge.hd_network_quarantined()!=self.hd_network_scene_selection().is_some()
             ||role(bridge)?!=self.mode||self.profiles.storage_power!=self.industry.as_ref().and_then(IndustryState::storage_power_evidence).is_some()
             ||(self.profiles.storage_power||self.profiles.normal_scene.is_some()||self.profiles.jetpack.is_some())&&self.mode!=AuthorityMode::NormalSolo
             ||self.ledger.jetpack_owned()!=self.jetpack.is_some()||self.jetpack.is_some()&&self.profiles.jetpack.is_none()

@@ -1617,6 +1617,22 @@ impl GlobalSessionBridge {
             _=>false,
         }
     }
+    /// Exact selected original HD network profile readback, not legacy
+    /// normal Solo terms or a scene/resource Ready flag. Native may prepare
+    /// its real same-bank scene using this identity without granting input.
+    pub(crate) fn hd_network_scene_selection(&self)->Option<(WorldIdentity,&[u8],u64)>{
+        if !self.compact_extended_network_selected()||self.sandbox{return None;}
+        let world=self.extended_authority?;
+        let (plan,tag)=self.story_wire_identity.as_ref()?.hd_network_scene_selection()?;
+        Some((world,plan,tag))
+    }
+    /// This first selected-profile phase is deliberately dormant. No
+    /// setter or public caller assertion can release it. Future native
+    /// integration must prove the real original roots, both role-specific
+    /// supports and authenticated peer source before adding a release.
+    pub(crate) fn hd_network_quarantined(&self)->bool{
+        self.story_wire_identity.as_ref().is_some_and(|id|id.hd_network_scene_selection().is_some())
+    }
     /// Called only by the actual prepared station owner after validating the
     /// selected immutable original scene/Fleet terms, before controls attach.
     /// Quarantine: no native gameplay frame may advance before the separate
@@ -1981,6 +1997,7 @@ impl GlobalSessionBridge {
             ExtendedReplicaCapture<'_>,&GlobalObjectMarks,WorldIdentity,Option<&GlobalWorldTime>)->Result<T,String>,
     )->Result<T,String>{
         let world=self.extended_authority.ok_or("legacy session has no schema-3 authority")?;
+        if self.hd_network_quarantined(){return Err("selected original HD network scene is still quarantined".into());}
         if self.fault.is_some() || self.extended_active_frame.is_some()
             || self.solo_configured.queue.pending_count()>0 || !self.host_configured.tokens.is_empty(){
             return Err("schema-3 capture blocked after fault, open authority frame or pending accepted effect".into());
@@ -2007,7 +2024,7 @@ impl GlobalSessionBridge {
     pub(crate) fn with_extended_wallet<T>(&mut self,world:WorldIdentity,
         f:impl FnOnce(&mut ExternalWalletDebit<'_>)->Result<T,String>,
     )->Result<T,String>{
-        if self.extended_authority!=Some(world)||self.fault.is_some(){return Err("foreign/faulted extended checkout".into());}
+        if self.extended_authority!=Some(world)||self.fault.is_some()||self.hd_network_quarantined(){return Err("foreign/faulted/quarantined extended checkout".into());}
         let before=self.economy().ok_or("guest cannot debit extended wallet")?.persistence_terms().2;
         let result=match &mut self.authority {
             SessionAuthority::Solo{economy,..}=>{let mut wallet=ExternalWalletDebit::new(economy,world)?;f(&mut wallet)},
@@ -2223,6 +2240,7 @@ impl GlobalSessionBridge {
     /// status and pose slots preserve both under a slow frame.
     /// It never advances authoritative time and may be skipped on backpressure.
     pub(crate) fn publish_confirmed_world_time_status(&mut self, force_latest:bool) {
+        if self.hd_network_quarantined(){return;}
         if self.fault.is_some() { return; }
         let Some((_,time)) = self.world_time.as_ref() else { return; };
         if let SessionAuthority::Host {host,..} = &mut self.authority {
@@ -2505,6 +2523,7 @@ impl GlobalSessionBridge {
     /// No new tick, payout or trusted client request; one demand-coalesced
     /// full snapshot at most every two seconds, cached at an unchanged source.
     pub(crate) fn sync_story_transport(&mut self,terrain:&ForestTerrain,layout:&ForestLayout){
+        if self.hd_network_quarantined(){return;}
         if self.fault.is_some()||self.extended_active_frame.is_some(){
             if let Some(inbox)=&mut self.story_inbox{inbox.invalidate();}return;
         }
@@ -2631,6 +2650,7 @@ impl GlobalSessionBridge {
         }
     }
     pub fn join_ticket(&self) -> Option<JoinTicket> {
+        if self.hd_network_quarantined(){return None;}
         if let SessionAuthority::Host { host, .. } = &self.authority {
             Some(host.join_ticket())
         } else {
@@ -2645,6 +2665,7 @@ impl GlobalSessionBridge {
         }
     }
     pub fn reconnect_guest(&mut self, ticket: JoinTicket) -> Result<(), String> {
+        if self.hd_network_quarantined(){return Err("selected original HD network scene is still quarantined".into());}
         if let SessionAuthority::Guest { guest } = &mut self.authority {
             guest.reconnect(ticket)?;
             self.guest_binding = None;
@@ -2670,6 +2691,7 @@ impl GlobalSessionBridge {
     /// Native authenticated input cadence, before the matching heat intent.
     /// No client position; pass the same focus/shop-gated motion used by tick.
     pub fn send_guest_movement(&mut self, movement: MovementInput) -> Result<u64, String> {
+        if self.hd_network_quarantined(){return Err("selected original HD network scene is still quarantined".into());}
         if let SessionAuthority::Guest { guest } = &mut self.authority {
             if guest.surface().is_none() {
                 return Err("guest movement requires a current replica".into());
@@ -2680,6 +2702,7 @@ impl GlobalSessionBridge {
         }
     }
     pub fn retry_guest_movement(&self) -> Result<(), String> {
+        if self.hd_network_quarantined(){return Err("selected original HD network scene is still quarantined".into());}
         if let SessionAuthority::Guest { guest } = &self.authority {
             guest.retry_last_movement()
         } else {
@@ -2738,8 +2761,8 @@ impl GlobalSessionBridge {
         host_pose: crate::transport::BodyPose,
         guest_pose: crate::global_peer_movement::PeerPoseSnapshot,
     ) -> Result<bool, String> {
-        if self.fault.is_some() {
-            return Err("pose publication blocked after authority fault".into());
+        if self.fault.is_some()||self.hd_network_quarantined() {
+            return Err("pose publication blocked after authority fault or during scene quarantine".into());
         }
         if self.fleet_pose_capability(){return Ok(false);}
         match &mut self.authority {
@@ -2779,6 +2802,7 @@ impl GlobalSessionBridge {
         match &self.authority{SessionAuthority::Guest{guest}=>guest.confirmed_fleet_pose(),_=>None}
     }
     pub fn retry_guest_intent(&self) -> Result<(), String> {
+        if self.hd_network_quarantined(){return Err("selected original HD network scene is still quarantined".into());}
         if let SessionAuthority::Guest { guest } = &self.authority {
             guest.retry_last_heat()
         } else {
@@ -2787,6 +2811,7 @@ impl GlobalSessionBridge {
     }
 
     fn validate_frame(&self, terrain: &ForestTerrain, dt_s: f64) -> Result<(), String> {
+        if self.hd_network_quarantined(){return Err("selected original HD network scene is still quarantined, gameplay tick denied".into());}
         if let Some(e) = &self.fault {
             return Err(format!("global session stopped after authority fault: {e}"));
         }

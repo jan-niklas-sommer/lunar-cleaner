@@ -38,7 +38,7 @@ pub(crate) use compact_extended::{CompactExtendedCheckpointRead,CompactExtendedL
     validated_compact_extended_identity,capture_compact_extended_checkpoint,
     load_compact_extended_checkpoint,load_selected_compact_extended_checkpoint,load_compact_extended_checkpoint_successor,
     write_compact_extended_checkpoint,write_compact_extended_checkpoint_new,
-    COMPACT_EXTENDED_HOST_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_V15_CHECKPOINT_EXTENSION,validated_compact_extended_network_identity,
+    COMPACT_EXTENDED_HOST_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_V15_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_V16_CHECKPOINT_EXTENSION,validated_compact_extended_network_identity,
     capture_compact_extended_host_checkpoint,load_selected_compact_extended_host_checkpoint,
     load_compact_extended_host_checkpoint_successor,
     write_compact_extended_host_checkpoint,write_compact_extended_host_checkpoint_new};
@@ -900,12 +900,14 @@ pub struct ExtendedProfiles {
     // Explicit actual matching-build compact Host/Guest topology profile.
     // Never inferred from a packet, slot filename or legacy checkpoint.
     pub(crate) network_industry_topology_v15:bool,
+    // Independently selected original HD on-foot compact network only.
+    pub(crate) network_hd_scene:Option<FrozenNormalSceneTerms>,
 }
 #[derive(PartialEq)]
 struct FrozenBindings {
     industry:Option<Vec<u8>>,industry_environment:Option<Vec<u8>>,research:Option<Vec<u8>>,fleet:Option<Vec<u8>>,
     progress_stats:bool,world_time:bool,configured_heat:bool,storage_power:bool,normal_scene:Option<Vec<u8>>,
-    station:Option<Vec<u8>>,jetpack:Option<Vec<u8>>,network_industry_topology_v15:bool,
+    station:Option<Vec<u8>>,jetpack:Option<Vec<u8>>,network_industry_topology_v15:bool,network_hd_scene:Option<Vec<u8>>,
 }
 impl FrozenBindings {
     fn new(profiles:&ExtendedProfiles)->Result<Self,String> {
@@ -919,6 +921,11 @@ impl FrozenBindings {
         if profiles.network_industry_topology_v15&&(!profiles.world_time||profiles.industry.is_none()
             ||profiles.normal_scene.is_some()||profiles.station.is_some()||profiles.storage_power||profiles.jetpack.is_some()){
             return Err("mandatory V15 requires actual non-HD timed network industry terms".into());
+        }
+        if profiles.network_hd_scene.is_some()&&(!profiles.world_time||!profiles.progress_stats||!profiles.configured_heat
+            ||profiles.research.is_none()||profiles.industry.is_some()||profiles.fleet.is_some()||profiles.normal_scene.is_some()
+            ||profiles.station.is_some()||profiles.storage_power||profiles.jetpack.is_some()||profiles.network_industry_topology_v15){
+            return Err("selected HD network requires exact timed configured on-foot tools/research/stats only".into());
         }
         if profiles.storage_power&&(!profiles.world_time||profiles.industry.is_none()||profiles.fleet.is_none()){
             return Err("storage power needs actual timed industry and fleet".into());
@@ -952,6 +959,7 @@ impl FrozenBindings {
             normal_scene:profiles.normal_scene.as_ref().map(FrozenNormalSceneTerms::frozen_bytes).transpose()?,
             station:profiles.station.as_ref().map(|s|s.frozen_bytes().to_vec()),
             jetpack:profiles.jetpack.map(FrozenJetpackProfile::frozen_bytes),network_industry_topology_v15:profiles.network_industry_topology_v15,
+            network_hd_scene:profiles.network_hd_scene.as_ref().map(FrozenNormalSceneTerms::frozen_bytes).transpose()?,
         })
     }
 }
@@ -972,7 +980,7 @@ pub fn extended_network_profile(
 pub(crate) fn validated_extended_identity(
     context:&CheckpointContext<'_>,economy:&ForestEconomy,profiles:&ExtendedProfiles,
 )->Result<ExtendedProfileIdentity,String> {
-    if profiles.network_industry_topology_v15{return Err("mandatory V15 topology requires explicit compact network identity".into());}
+    if profiles.network_industry_topology_v15||profiles.network_hd_scene.is_some(){return Err("selected mandatory V15 or HD scene requires explicit compact network identity".into());}
     validated_extended_identity_terms(context,economy,profiles)
 }
 /// Shared base terms for the actual typed compact-network constructor only.
@@ -1199,6 +1207,10 @@ fn capture_extended_sections(
     if identity.industry_topology_v15()!=profiles.network_industry_topology_v15
         ||profiles.network_industry_topology_v15&&replica_world.is_none(){
         return Err("foreign mandatory V15 actual Host capture profile".into());
+    }
+    let hd_selection=profiles.network_hd_scene.as_ref().map(|s|(s.homebase_selection(),s.tree_profile_tag()));
+    if identity.hd_network_scene_selection()!=hd_selection||hd_selection.is_some()&&replica_world.is_none(){
+        return Err("foreign mandatory original HD actual Host capture profile".into());
     }
     let actual_profile=identity.fingerprint();
     let world=parts.ledger.world;
@@ -1701,7 +1713,7 @@ fn validate_extended_sections_binding(
         ||profiles.storage_power!=cp.storage_power.is_some()||profiles.station.is_some()!=cp.station.is_some()
         ||profiles.jetpack.is_some()!=cp.jetpack.is_some()
         ||(profiles.storage_power||profiles.normal_scene.is_some()||profiles.jetpack.is_some())&&!matches!(expectation.authority,AuthorityExpectation::Solo)
-        ||profiles.network_industry_topology_v15&&!matches!(expectation.authority,AuthorityExpectation::Host(_))
+        ||(profiles.network_industry_topology_v15||profiles.network_hd_scene.is_some())&&!matches!(expectation.authority,AuthorityExpectation::Host(_))
         || cp.ledger.world!=expected_world||frontier<expectation.minimum_source_sequence
         || network_world.is_some_and(|w|w!=expected_world)
     {
