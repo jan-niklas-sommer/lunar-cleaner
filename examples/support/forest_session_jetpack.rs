@@ -1,9 +1,12 @@
-//! E267 local-only selected V7 original decorative wearable and PCM.
+//! E267 selected V7 Solo / V17 actual local Host original wearable and PCM.
+//! Guest verifies the same original source only, not inferred entitlement.
 //! No player model/camera, physics, inventory, clock or extra authority.
 use super::*;
 use bevy::{audio::{AudioSink,AudioSinkPlayback,GlobalVolume,Volume},gltf::GltfAssetLabel,
-    world_serialization::{WorldAssetRoot,WorldInstanceReady}};
-use crate::{global_world_time::WorldTimeSnapshot,preview_scene_contact::SceneContactTag,replica::WorldIdentity};
+    world_serialization::{WorldAsset,WorldAssetRoot,WorldInstanceReady}};
+use crate::{global_world_time::WorldTimeSnapshot,preview_scene_contact::SceneContactTag,replica::WorldIdentity,
+    global_extended_owner::{ExtendedSessionOwner,HdCombinedGuestTerms},
+    global_vegetation_icicles::owner_tree_bank::VerifiedPinnedAsset};
 use std::io::Read;
 
 const MODEL:&str="forest/claude/infrastructure/equipment/jetpack_lod0.glb";
@@ -16,6 +19,21 @@ const BODY_POINTS:[Vec3;5]=[Vec3::ZERO,Vec3::new(0.29,-0.06,0.20),Vec3::new(0.29
 const PCM:[&str;3]=["audio/world/jetpack_ignite.wav","audio/world/jetpack_thrust.wav","audio/world/jetpack_cool.wav"];
 const MAX_NODES:usize=128;
 const MAX_WAV:u64=512*1024;
+// Exact existing Cozy source aliases and original PCM. V17 verifies the
+// selected asset root once; existing V7 package/registration stays unchanged.
+const COMBINED_PINS:[(&str,u64,&str);7]=[
+    (MODEL,299648,"4a8ff7f8e7066e921b25209c3c022befedbadeed"),
+    ("forest/claude/infrastructure/equipment/jetpack_lod1.glb",176172,"7c66579632a1d73793fc72e4c83d9e89e0fbe0cc"),
+    ("forest/claude/infrastructure/equipment/jetpack_lod2.glb",110240,"3eac614b7c305f68b224e50fdd6e89daeb03d52f"),
+    ("ui/catalog/jetpack.png",18887,"c9a09a2ad31a0c9ae1b9119b660f30b095592c51"),
+    (PCM[0],30764,"3d3cbd0387d836d4811d37f016660fb2542eae69"),
+    (PCM[1],134444,"3e33dc17281ded2d8042858568f608e93025dbd8"),
+    (PCM[2],16844,"fb4f1ebc4cd0b9c3fed571b241766cd88a738056"),
+];
+const ORIGINAL_PRIMITIVES:usize=23;
+#[derive(Resource)]
+struct CombinedOriginals{pins:Vec<VerifiedPinnedAsset>}
+
 /// Cheap explicit root preflight only. The selected candidate's independent
 /// immutable asset verifier supplies the actual byte/notice/URI proof.
 pub(super) fn validate_selected_root(root:&Path)->Result<(),String>{
@@ -33,11 +51,83 @@ struct Originals{root:PathBuf,scene:WorldAssetRoot,cues:Option<[Handle<pcm::PcmC
 /// A selected workbench admits real owned equipment only after its original
 /// mounted scene and all three PCM sources have actually loaded. Current
 /// original mesh hierarchy/visible pose still needs its separate live proof.
-pub(super) fn ready_for_purchase(world:&World,root:&Path)->bool{
+fn originals_loaded(world:&World,root:&Path)->bool{
     let Some(bank)=world.get_resource::<Originals>()else{return false;};
     bank.root.as_path()==root&&world.get_resource::<AssetServer>().is_some_and(|server|server.is_loaded_with_dependencies(bank.scene.0.id()))
         &&bank.cues.as_ref().is_some_and(|cues|world.get_resource::<Assets<pcm::PcmClip>>().is_some_and(|clips|
             cues.iter().all(|handle|clips.get(handle.id()).is_some())))
+}
+pub(super) fn ready_for_purchase(world:&World,root:&Path)->bool{
+    if world.contains_resource::<CombinedOriginals>(){combined_original_current(world,root)}
+    else{originals_loaded(world,root)}
+}
+/// Read the actually loaded immutable Scene0 itself, without spawning a
+/// hidden second wearable or inventing a paid pack for an unowned actor.
+fn combined_source_geometry(world:&World,bank:&Originals)->Option<()>{
+    let server=world.get_resource::<AssetServer>()?;
+    let scene_id=bank.scene.0.id();
+    if !native_homebase::roof_asset_path(server,scene_id,MODEL,|l|l=="Scene0"){return None;}
+    let scene=world.get_resource::<Assets<WorldAsset>>()?.get(scene_id)?;
+    let source=&scene.world;
+    let mut names=source.try_query::<(Entity,&Name)>()?;
+    let mut matched=[None;5];
+    let mut count=0usize;
+    for (entity,name) in names.iter(source){
+        count+=1;if count>MAX_NODES{return None;}
+        if let Some(i)=NAMES.iter().position(|v|*v==name.as_str()){
+            let t=source.get::<Transform>(entity)?;
+            if matched[i].is_some()||!t.translation.is_finite()||t.translation.distance(LOCAL[i])>=1e-4
+                ||!t.scale.is_finite()||t.scale.distance(Vec3::ONE)>=1e-4||!t.rotation.is_finite()
+                ||t.rotation.dot(Quat::IDENTITY).abs()<=1.-1e-5{return None;}
+            matched[i]=Some(entity);
+        }
+    }
+    let [Some(back),Some(right),Some(r_nozzle),Some(left),Some(l_nozzle)]=matched else{return None;};
+    if source.get::<ChildOf>(r_nozzle)?.parent()!=right||source.get::<ChildOf>(l_nozzle)?.parent()!=left{return None;}
+    let meshes=world.get_resource::<Assets<Mesh>>()?;
+    let materials=world.get_resource::<Assets<StandardMaterial>>()?;
+    let mut drawables=source.try_query::<(Entity,&Mesh3d)>()?;
+    let mut count=0usize;let mut groups=[0u32;3];
+    for (entity,mesh) in drawables.iter(source){
+        count+=1;if count>ORIGINAL_PRIMITIVES{return None;}
+        let material=source.get::<MeshMaterial3d<StandardMaterial>>(entity)?;
+        if !native_homebase::roof_asset_path(server,mesh.0.id(),MODEL,|l|l.starts_with("Mesh")&&l.contains("/Primitive"))
+            ||!native_homebase::roof_asset_path(server,material.0.id(),MODEL,|l|l.starts_with("Material")&&l.ends_with("/std"))
+            ||meshes.get(mesh.0.id()).is_none_or(|m|m.count_vertices()==0)||materials.get(material.0.id()).is_none(){return None;}
+        let mut node=entity;let mut group=None;
+        for _ in 0..32{
+            if let Some(i)=[back,right,left].into_iter().position(|v|v==node){group=Some(i);break;}
+            node=source.get::<ChildOf>(node)?.parent();
+        }
+        groups[group?]+=1;
+    }
+    (count==ORIGINAL_PRIMITIVES&&groups.into_iter().all(|n|n>0)).then_some(())
+}
+fn combined_original_current(world:&World,root:&Path)->bool{
+    let Some(selected)=world.get_resource::<CombinedOriginals>()else{return false;};
+    let Some(bank)=world.get_resource::<Originals>()else{return false;};
+    selected.pins.len()==COMBINED_PINS.len()&&selected.pins.iter().all(|p|p.matches_root(root)&&p.unchanged())
+        &&originals_loaded(world,root)&&combined_source_geometry(world,bank).is_some()
+}
+/// Original source readiness only, independent of actual owned pack/thrust
+/// or player model. The real closed canonical owner supplies entitlement.
+pub(super) fn combined_host_source_current(world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner)->bool{
+    let bridge=&play.bridge;
+    bridge.role()==SessionRole::Host&&!play.fatal_visual&&bridge.fault().is_none()&&owner.fault().is_none()
+        &&bridge.extended_world_identity()==Some(owner.world_identity())&&bridge.network_world()==Some(owner.world_identity())
+        &&bridge.extended_active_frame().is_none()&&owner.station_read(bridge).is_ok()
+        &&owner.jetpack_profile().is_some_and(|p|bridge.hd_combined_network_terms().is_some_and(|(_,_,pack)|pack==p.frozen_bytes().as_slice()))
+        &&combined_original_current(world,&play.root)
+}
+/// Guest has the exact selected terms/original assets only. An ordinary
+/// Host footprint or Driver pose carries no authenticated pack observation.
+pub(super) fn combined_guest_source_current(world:&World,play:&NativeSessionPlay,terms:&HdCombinedGuestTerms)->bool{
+    let bridge=&play.bridge;
+    bridge.role()==SessionRole::Guest&&!play.fatal_visual&&bridge.fault().is_none()&&bridge.economy().is_none()
+        &&bridge.extended_world_identity()==Some(terms.world())&&bridge.network_world()==Some(terms.world())
+        &&!world.contains_resource::<ExtendedSessionOwner>()&&!world.contains_resource::<fleet::Fleet>()
+        &&bridge.hd_combined_network_terms().is_some_and(|(_,_,pack)|pack==terms.jetpack_profile().frozen_bytes().as_slice())
+        &&combined_original_current(world,&play.root)
 }
 fn load_originals(mut commands:Commands,root:Res<OriginalRoot>,assets:Res<AssetServer>,mut clips:ResMut<Assets<pcm::PcmClip>>){
     let source=||->Result<[pcm::PcmClip;3],String>{
@@ -94,7 +184,9 @@ struct PaidRead{world:WorldIdentity,source:u64,clock:WorldTimeSnapshot,ignition:
 fn paid_read(world:&World,original:&Originals)->Option<PaidRead>{
     let p=world.get_resource::<NativeSessionPlay>()?;let o=world.get_resource::<global_extended_owner::ExtendedSessionOwner>()?;
     let pilot=world.get_resource::<Pilot>()?;let bridge=&p.bridge;let clock=bridge.confirmed_world_time()?;
-    if p.root!=original.root||!bridge.jetpack_solo_selected()||!o.jetpack_owned()
+    let selected_local=bridge.jetpack_solo_selected()||(!bridge.hd_network_quarantined()&&!o.station_activation_pending()
+        &&combined_host_source_current(world,p,o));
+    if p.root!=original.root||!selected_local||!o.jetpack_owned()
         ||bridge.extended_world_identity()!=Some(o.world_identity())||bridge.extended_active_frame().is_some(){return None;}
     let record=o.jetpack_record()?;let power=o.jetpack_thrust()?;
     if !power.is_finite()||!(0.0..=1.0).contains(&power){return None;}
@@ -116,7 +208,9 @@ impl PaidRead{
     }
 }
 fn foot_context(world:&World,p:&NativeSessionPlay)->bool{
-    p.bridge.jetpack_solo_selected()&&!p.fatal_visual&&p.bridge.fault().is_none()&&!p.bridge.station_solo_pending()
+    let selected_local=p.bridge.jetpack_solo_selected()||(p.bridge.role()==SessionRole::Host
+        &&p.bridge.hd_combined_network_terms().is_some()&&!p.bridge.hd_network_quarantined());
+    selected_local&&!p.fatal_visual&&p.bridge.fault().is_none()&&!p.bridge.station_solo_pending()
         &&!p.bridge.station_solo_seated()&&!p.shop
         &&world.get_resource::<global_extended_owner::ExtendedSessionOwner>().is_some_and(|o|o.fault().is_none())
         &&world.get_resource::<Pilot>().is_some_and(|p|p.captured)
@@ -300,4 +394,18 @@ pub(super) fn install(app:&mut App,root:PathBuf){
             .after(bevy::transform::TransformSystems::Propagate)
             .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
             .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
+}
+
+/// Explicit selected V17 only. Both roles load the same one original
+/// source; the existing presentation only consumes an actual local paid
+/// Host read. No independent wallet, pose transport or Guest wearable.
+pub(super) fn install_combined(app:&mut App,root:PathBuf)->Result<(),String>{
+    if app.world().contains_resource::<OriginalRoot>()||app.world().contains_resource::<CombinedOriginals>(){
+        return Err("duplicate actual Jetpack original source".into());
+    }
+    let pins=COMBINED_PINS.iter().map(|&(path,bytes,oid)|VerifiedPinnedAsset::verify(&root,path,bytes,oid))
+        .collect::<Result<Vec<_>,_>>()?;
+    app.insert_resource(CombinedOriginals{pins});
+    install(app,root);
+    Ok(())
 }

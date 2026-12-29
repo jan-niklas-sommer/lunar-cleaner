@@ -167,3 +167,32 @@ checks are not an actual immutable/native acceptance substitute. Existing
 optional visual flags, selected pinned HD bank and combined industry/Fleet
 asset closure remain intact. No package staging, build, launch, save or test
 was performed here; actual real native proof remains E250/E271.
+
+## Selected V17 combined HD Host/Guest original source
+
+The separate selected V17 native registration uses install_combined, not
+another wearable or movement system. It checks the seven existing exact
+Cozy/PCM source aliases against tracked file lengths and Git blob pins
+once. Both actual selected roles check the real loaded Scene0 original
+five named back/joint/outlet markers, direct nozzle parents, all 23
+original drawable primitives grouped under back/right/left, loaded mesh
+and material handles from that same original asset, and all three
+loaded PCM cues. No hidden staging actor is created just to prove the
+source; a stale/foreign asset root or selected immutable terms fail.
+The original V7 local registration and package remain unchanged.
+
+combined_host_source_current and combined_guest_source_current are
+source readiness, not entitlement or movement grants. The released
+V17 Host reuses the actual local paid owner reserve/thrust/ignition,
+closed current Frost and world time, existing body, native mounted
+original scene and original audio gate. Seat/modal/quarantine and stale
+presentation remain hidden/quiet. The Guest source check uses its
+actual read-only selected terms; current V6 Foot/Driver presence alone
+contains no authenticated Jetpack ownership or actual thrust/ignition.
+No remote pack or effect is inferred from altitude or a jump; such
+observation needs a genuine authenticated current actor/device read.
+No fake Guest purchase, reserve, motion, audio or second owner.
+
+Source only; no build, test, render, native execution or audio playback
+performed. Real actual Host mounted/flying/seat/stop and both role
+source acceptance remain in shared E250.
