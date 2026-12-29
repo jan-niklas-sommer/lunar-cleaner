@@ -447,7 +447,7 @@ impl Worker {
         let valid_size=if transport::is_story_request(bytes){
             // Fixed FSTNET01 header (52) + canonical one-byte V7 request.
             bytes.len()==53
-        }else{transport::is_story_host_frame(bytes)&&bytes.len()<=transport::MAX_STORY_PACKET_BYTES};
+        }else{transport::is_any_story_host_frame(bytes)&&bytes.len()<=transport::MAX_STORY_PACKET_BYTES};
         if !valid_size{return false;}
         self.story_inbound_budget.reserve(bytes.to_vec()).ok().is_some_and(|frame|
             self.story_inbound_tx.try_send(NetEvent::Packet(connection,frame)).is_ok())
@@ -595,7 +595,7 @@ fn connection_loop(
                     if bytes.len()<=receive_limit{let _=worker.try_action_reply_event(connection,&bytes);}
                     continue;
                 }
-                if transport::is_story_request(&bytes)||transport::is_story_host_frame(&bytes){
+                if transport::is_story_request(&bytes)||transport::is_any_story_host_frame(&bytes){
                     if bytes.len()<=receive_limit{let _=worker.try_story_event(connection,&bytes);}
                     continue;
                 }
@@ -1684,7 +1684,9 @@ impl PreviewCoopHost {
     }
     pub(crate) fn send_story_snapshot(&mut self,binding:SessionBinding,bytes:Vec<u8>)->Result<bool,String>{
         let Some((id,current))=self.active else{return Ok(false);};
-        if !self.story_supported||current!=binding||transport::story_host_frontier(current,&bytes).map_err(error)?!=self.sequence(){
+        let selected=if self.compact_authority().is_some(){transport::compact_story_host_frontier(current,&bytes)}
+            else{transport::story_host_frontier(current,&bytes)};
+        if !self.story_supported||current!=binding||selected.map_err(error)?!=self.sequence(){
             return Err("foreign optional story frontier".into());
         }
         let queued=self.link.try_send_story(id,bytes);
@@ -2340,7 +2342,7 @@ impl PreviewCoopHost {
         if transport::is_action_frame(bytes){
             return self.incoming_action(id,binding,bytes,economy,observe,router);
         }
-        if transport::is_story_host_frame(bytes){return Ok(None);}
+        if transport::is_any_story_host_frame(bytes){return Ok(None);}
         if transport::is_story_request(bytes){
             // Optional unsupported/malformed presentation cannot disrupt the
             // authoritative frost connection. No guest story payload exists.
@@ -3559,7 +3561,7 @@ impl PreviewCoopGuest {
     }
     fn incoming(&mut self, bytes: &[u8]) -> Result<Option<GuestEvent>, String> {
         let Some(binding) = self.binding else {
-            if transport::is_story_host_frame(bytes)||transport::is_story_request(bytes)||transport::is_action_frame(bytes)||transport::is_equipment_frame(bytes)
+            if transport::is_any_story_host_frame(bytes)||transport::is_story_request(bytes)||transport::is_action_frame(bytes)||transport::is_equipment_frame(bytes)
                 ||transport::is_remote_host_breath_frame(bytes){return Ok(None);}
             let binding=if let Some((radius,resolution))=self.compact_shape{
                 let bootstrap=transport::decode_compact_welcome(self.ticket.world,GUEST_PEER,
@@ -3606,12 +3608,14 @@ impl PreviewCoopGuest {
         if transport::is_action_frame(bytes){return Ok(self.incoming_action_reply(binding,bytes));}
         if transport::is_equipment_frame(bytes){return Ok(self.incoming_equipment_reply(binding,bytes));}
         if transport::is_story_request(bytes){return Ok(None);}
-        if transport::is_story_host_frame(bytes){
+        if transport::is_any_story_host_frame(bytes){
             // Superseded, malformed, unsolicited or future optional story is
             // dropped before any clone/checksum/decode. Paid FrostGuest is
             // unaffected; only one exact-current story candidate retained.
             if self.story_opted&&!self.recovering{
-                if let Ok(sequence)=transport::story_host_frontier(binding,bytes){
+                let selected=if self.compact_shape.is_some(){transport::compact_story_host_frontier(binding,bytes)}
+                    else{transport::story_host_frontier(binding,bytes)};
+                if let Ok(sequence)=selected{
                     if self.sequence()==Some(sequence){self.story_received=Some((binding,sequence,bytes.to_vec()));}
                 }
             }

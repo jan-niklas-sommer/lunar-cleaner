@@ -1157,7 +1157,7 @@ impl GlobalCoopHost {
         if let Some(limits)=world.fleet_limits(){network.install_fleet_pose(limits.clone())?;}
         // Explicit v7 requests are accepted only on actual typed extended
         // hosts; old peers never request/receive optional stories.
-        if world.extended.is_some(){network.install_story_support(world.network)?;}
+        if world.extended.is_some()||world.compact_frost{network.install_story_support(world.network)?;}
         Ok(Self {
             world,
             network,
@@ -1192,7 +1192,8 @@ impl GlobalCoopHost {
                 return Err("foreign compact checkpoint Host exact paid/world frontier".into());
             }
             Self::validate_compact_wallet(host.surface(),&economy)?;
-            let network=PreviewCoopHost::restore_compact_host_scoped(address,host,&economy,scope)?;
+            let mut network=PreviewCoopHost::restore_compact_host_scoped(address,host,&economy,scope)?;
+            network.install_story_support(world.network)?;
             return Ok(Self{world,network,economy});
         }
         let snapshot = host.snapshot();
@@ -1210,7 +1211,7 @@ impl GlobalCoopHost {
         if let Some(limits)=world.fleet_limits(){network.install_fleet_pose(limits.clone())?;}
         // Explicit v7 requests are accepted only on actual typed extended
         // hosts; old peers never request/receive optional stories.
-        if world.extended.is_some(){network.install_story_support(world.network)?;}
+        if world.extended.is_some()||world.compact_frost{network.install_story_support(world.network)?;}
         Ok(Self {
             world,
             network,
@@ -1264,10 +1265,11 @@ impl GlobalCoopHost {
         Ok(self.economy.persistence_terms().2.to_bits()!=before.to_bits()||owned(&self.economy)!=before_owned)
     }
     pub(crate) fn take_story_request(&mut self)->Option<SessionBinding>{
-        self.world.extended.as_ref()?;self.network.take_story_request()
+        if self.world.extended.is_none()&&!self.world.compact_frost{return None;}
+        self.network.take_story_request()
     }
     pub(crate) fn send_story_snapshot(&mut self,binding:SessionBinding,bytes:Vec<u8>)->Result<bool,String>{
-        if self.world.extended.is_none(){return Err("story transport requires actual extended world".into());}
+        if self.world.extended.is_none()&&!self.world.compact_frost{return Err("story transport requires selected extended or compact world".into());}
         self.network.send_story_snapshot(binding,bytes)
     }
     pub(crate) fn fleet_pose_capability(&self)->bool{self.network.fleet_pose_capability()}
@@ -1661,7 +1663,7 @@ impl GlobalCoopHost {
         if let Some(limits)=world.fleet_limits(){network.install_fleet_pose(limits.clone())?;}
         // Explicit v7 requests are accepted only on actual typed extended
         // hosts; old peers never request/receive optional stories.
-        if world.extended.is_some(){network.install_story_support(world.network)?;}
+        if world.extended.is_some()||world.compact_frost{network.install_story_support(world.network)?;}
         Ok(Self {
             world,
             network,
@@ -1812,14 +1814,16 @@ impl GlobalCoopGuest {
         self.network.send_equipment_action(hint).map(Some)
     }
     pub(crate) fn request_story_snapshot(&mut self)->Result<bool,String>{
-        if self.world.extended.is_none(){return Err("story transport requires actual extended world".into());}
+        if self.world.extended.is_none()&&!self.world.compact_frost{return Err("story transport requires selected extended or compact world".into());}
         self.network.request_story_snapshot()
     }
     pub(crate) fn take_story_snapshot(&mut self)->Option<(SessionBinding,u64,Vec<u8>)>{
-        self.world.extended.as_ref()?;self.network.take_story_snapshot()
+        if self.world.extended.is_none()&&!self.world.compact_frost{return None;}
+        self.network.take_story_snapshot()
     }
     pub(crate) fn story_binding(&self)->Option<SessionBinding>{
-        self.world.extended.as_ref()?;self.surface()?;self.network.story_binding()
+        if self.world.extended.is_none()&&!self.world.compact_frost{return None;}
+        self.surface()?;self.network.story_binding()
     }
     pub(crate) fn enable_world_time_replication(&mut self) -> Result<(), String> {
         self.network.enable_world_time_replication()

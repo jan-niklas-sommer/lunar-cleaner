@@ -265,6 +265,18 @@ impl GlobalSessionControls {
     pub fn resume_compact_solo(start:&SessionStart<'_>,path:&Path,minimum_sequence:u64)->Result<(Self,GlobalSessionBridge),String>{
         Self::pair(start,GlobalSessionBridge::resume_compact_solo(start,path,minimum_sequence)?)
     }
+    pub fn fresh_compact_host_scoped(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope)
+        ->Result<(Self,GlobalSessionBridge),String>{
+        Self::pair(start,GlobalSessionBridge::fresh_compact_host_scoped(start,address,scope)?)
+    }
+    pub fn join_compact_guest(start:&SessionStart<'_>,ticket:JoinTicket)->Result<(Self,GlobalSessionBridge),String>{
+        Self::pair(start,GlobalSessionBridge::join_compact_guest(start,ticket)?)
+    }
+    pub fn resume_compact_host_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,
+        expected_world:Option<WorldIdentity>,minimum_sequence:u64,scope:TransportScope)
+        ->Result<(Self,GlobalSessionBridge),String>{
+        Self::pair(start,GlobalSessionBridge::resume_compact_host_scoped(start,path,address,expected_world,minimum_sequence,scope)?)
+    }
     pub fn fresh_host(
         start: &SessionStart<'_>,
         address: SocketAddrV4,

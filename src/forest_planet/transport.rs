@@ -76,6 +76,7 @@ pub const WORLD_TIME_WIRE_VERSION: u32 = 5;
 pub(crate) const STORY_REQUEST_WIRE_VERSION:u32=7;
 pub(crate) const MAX_STORY_PACKET_BYTES:usize=256*1024;
 const STORY_HOST_MAGIC:[u8;8]=*b"FRSTORY1";
+const COMPACT_STORY_HOST_MAGIC:[u8;8]=*b"FRSTORC1";
 const MAX_WORLD_TIME_WIRE_BYTES: usize = 128;
 const MAX_POSE_WIRE_BYTES: usize = 512;
 /// Matches src/net/transport.rs MAX_MESSAGE: outer WebSocket message boundary.
@@ -719,12 +720,24 @@ pub(crate) fn decode_story_request(expected:SessionBinding,bytes:&[u8])->Result<
     if body!=[0]{return Err(WireError::UnexpectedPacket);}Ok(())
 }
 pub(crate) fn is_story_host_frame(bytes:&[u8])->bool{bytes.starts_with(&STORY_HOST_MAGIC)}
+pub(crate) fn is_compact_story_host_frame(bytes:&[u8])->bool{bytes.starts_with(&COMPACT_STORY_HOST_MAGIC)}
+// Raw optional worker routing only, never negotiated selection.
+pub(crate) fn is_any_story_host_frame(bytes:&[u8])->bool{
+    is_story_host_frame(bytes)||is_compact_story_host_frame(bytes)
+}
 /// Cheap fixed header preflight BEFORE any checksum, postcard or full
 /// regional comparison. The actual FRSTORY1 decoder independently checks
 /// checksum, layout, physical forest and exact matching source frontier.
 pub(crate) fn story_host_frontier(expected:SessionBinding,bytes:&[u8])->Result<u64,WireError>{
+    story_host_frontier_selected(expected,bytes,false)
+}
+pub(crate) fn compact_story_host_frontier(expected:SessionBinding,bytes:&[u8])->Result<u64,WireError>{
+    story_host_frontier_selected(expected,bytes,true)
+}
+fn story_host_frontier_selected(expected:SessionBinding,bytes:&[u8],compact:bool)->Result<u64,WireError>{
     if bytes.len()>MAX_STORY_PACKET_BYTES{return Err(WireError::Oversize);}
-    if bytes.len()<80||!is_story_host_frame(bytes)||bytes[8..10]!=1u16.to_le_bytes()||bytes[10..12]!=[0;2]
+    let selected=if compact{is_compact_story_host_frame(bytes)}else{is_story_host_frame(bytes)};
+    if bytes.len()<80||!selected||bytes[8..10]!=1u16.to_le_bytes()||bytes[10..12]!=[0;2]
         ||u32::from_le_bytes(bytes[68..72].try_into().unwrap())as usize!=bytes.len()-80{
         return Err(malformed("invalid optional story header"));
     }
@@ -1340,6 +1353,14 @@ mod tests {
         raw.extend(0u32.to_le_bytes());raw.extend(0u64.to_le_bytes());
         assert_eq!(story_host_frontier(b,&raw).unwrap(),12);
         assert!(story_host_frontier(SessionBinding{peer:3,..b},&raw).is_err());
+        let mut compact=raw.clone();compact[..8].copy_from_slice(b"FRSTORC1");
+        assert!(is_any_story_host_frame(&compact));
+        assert!(is_any_story_host_frame(&raw));
+        assert!(!is_story_host_frame(&compact));
+        assert_eq!(compact_story_host_frontier(b,&compact).unwrap(),12);
+        assert!(compact_story_host_frontier(b,&raw).is_err());
+        assert!(story_host_frontier(b,&compact).is_err());
+        assert!(compact_story_host_frontier(SessionBinding{session:10,..b},&compact).is_err());
         raw.push(0);assert!(story_host_frontier(b,&raw).is_err());
     }
     #[test]

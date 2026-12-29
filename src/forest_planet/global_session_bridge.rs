@@ -15,7 +15,7 @@ use configured_heat::{ConfiguredHeatOwner, ConfiguredHeatQueue, DueConfiguredHea
 // do not need a new top-level dependency or a second story authority.
 #[path = "global_story_wire.rs"]
 mod session_story_wire;
-use session_story_wire::{GuestStoryInbox,StoryWireContext,encode_host_story};
+use session_story_wire::{GuestStoryInbox,StoryWireContext,encode_host_story,encode_compact_host_story};
 use crate::{
     global_checkpoint::{
         self, AuthorityExpectation, CheckpointContext, CheckpointExpectation, GlobalCheckpoint,
@@ -885,8 +885,8 @@ pub struct GlobalSessionBridge {
     external_robot_orders: BTreeSet<u32>,
     authority_started: bool,
     legacy_checkpoint_resume: bool,
-    // Explicit standalone direct-tool Compact Solo authority profile.
-    // None is every original legacy/extended/network construction.
+    // Explicit direct-tool Compact authority profile, Solo or V12 network.
+    // None is every original historical/extended construction.
     compact_tool_only_profile:Option<u64>,
     hd_sandbox_scene:Option<HdSandboxScene>,
     guest_world_time_opt_in: bool,
@@ -1049,6 +1049,63 @@ impl GlobalSessionBridge {
     /// Frost draw state, guest hint or underlying extended profile.
     pub fn compact_tool_only_profile(&self)->Option<u64>{self.compact_tool_only_profile}
 
+    /// Explicit separately selected V12 direct tool-only Host; the same
+    /// gameplay/runtime/objects/story and one compensated economy transfer
+    /// into the existing actual host owner.
+    pub fn fresh_compact_host_scoped(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope)->Result<Self,String>{
+        Self::validate_compact_solo_start(start)?;
+        scope.validate_bind(address)?;
+        let runtime=start.runtime()?;
+        let frost=FrostSurface::new_compact(start.profile.identity().radius_m,FINE_FACE_RESOLUTION)?;
+        let mut economy=ForestEconomy::load(start.asset_root,false)?;
+        economy.enable_compact_paid_area()?;
+        let story=GlobalStoryAdapter::new(start.layout,&frost,start.story_settings).map_err(|e|e.to_string())?;
+        let world=GlobalCoopWorld::fresh_compact_with_story(start.profile,&economy,start.story_settings)?;
+        let selected=world.network().profile;
+        let host=GlobalCoopHost::bind_fresh_scoped(address,world,start.profile,start.terrain,frost,economy,scope)?;
+        let mut bridge=Self::new(start,runtime,SessionAuthority::Host{host,story,marks:GlobalObjectMarks::default()});
+        bridge.compact_tool_only_profile=Some(selected);
+        Ok(bridge)
+    }
+    /// Real immutable selected ticket profile, with disposable catalog
+    /// verification only. No local Guest economy, new mask or fake balance;
+    /// actual authentication/bootstrap creates the one read-only replica.
+    pub fn join_compact_guest(start:&SessionStart<'_>,ticket:JoinTicket)->Result<Self,String>{
+        Self::validate_compact_solo_start(start)?;
+        let runtime=start.runtime()?;
+        let config=ForestEconomy::load(start.asset_root,false)?;
+        let world=GlobalCoopWorld::for_compact_network_with_story(start.profile,&config,start.story_settings,ticket.world)?;
+        let selected=world.network().profile;
+        drop(config);
+        let guest=GlobalCoopGuest::connect(world,ticket)?;
+        let mut bridge=Self::new(start,runtime,SessionAuthority::Guest{guest});
+        bridge.compact_tool_only_profile=Some(selected);
+        Ok(bridge)
+    }
+    /// Actual typed compact Host checkpoint, preserving its stored epoch,
+    /// peer and compensated receipt frontier before opening the listener.
+    /// No legacy leaf snapshot or reconstruction of paid history.
+    pub fn resume_compact_host_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,
+        expected_world:Option<WorldIdentity>,minimum_source_sequence:u64,scope:TransportScope)->Result<Self,String>{
+        Self::validate_compact_solo_start(start)?;
+        scope.validate_bind(address)?;
+        let runtime=start.runtime()?;
+        let loaded=global_checkpoint::load_compact_checkpoint(path,&start.context(),false,
+            CheckpointExpectation::host(expected_world,minimum_source_sequence),
+            Self::COMPACT_SOLO_LIMITS,global_checkpoint::MAX_COMPACT_CHECKPOINT_BYTES)?;
+        let LoadedCompactAuthority::Host(actual)=loaded.authority else{return Err("not an explicit compact Host checkpoint".into());};
+        let meta=actual.compact_metadata().map_err(|e|format!("compact Host frontier: {e:?}"))?;
+        let world=GlobalCoopWorld::for_compact_network_with_story(start.profile,&loaded.economy,start.story_settings,meta.world)?;
+        if meta.world.profile!=loaded.authority_profile||meta.sequence!=loaded.source_sequence
+            ||loaded.story.last_source_sequence()!=meta.sequence||loaded.economy.compact_paid_area_bits()!=Some(meta.area.bits()){
+            return Err("foreign compact Host selected checkpoint frontier".into());
+        }
+        let selected=meta.world.profile;
+        let host=GlobalCoopHost::restore_checkpoint_scoped(address,world,start.profile,start.terrain,actual,loaded.economy,scope)?;
+        let mut bridge=Self::new(start,runtime,SessionAuthority::Host{host,story:loaded.story,marks:loaded.object_marks});
+        bridge.compact_tool_only_profile=Some(selected);
+        Ok(bridge)
+    }
     pub fn fresh_host(start: &SessionStart<'_>, address: SocketAddrV4) -> Result<Self, String> {
         Self::fresh_host_scoped(start,address,TransportScope::LocalOnly)
     }
@@ -1969,11 +2026,24 @@ impl GlobalSessionBridge {
     /// in automatically on mixed-version hosts: legacy v1–v6 peers never see
     /// a story request. No guessed/admitted guest story or host wallet.
     pub(crate) fn set_guest_story_interest(&mut self,interested:bool)->Result<(),String>{
-        if self.role()!=SessionRole::Guest||self.story_wire_identity.is_none(){return Err("story interest requires actual extended guest".into());}
+        if self.role()!=SessionRole::Guest||(self.story_wire_identity.is_none()&&!self.compact_network_selected()){
+            return Err("story interest requires actual selected extended/compact Guest".into());
+        }
         // Demand governs future request work, not the validity of an already
         // confirmed read. Keep an exact current cached view until actual
         // FrostGuest changes frontier/binding or loses authority.
         self.guest_story_interest=interested;Ok(())
+    }
+    // Exact current native-independent owner identity; do not activate
+    // compact transport merely because a different Solo slot is compact.
+    pub(crate) fn compact_network_selected(&self)->bool{
+        match &self.authority{
+            SessionAuthority::Host{host,..}=>host.world().compact_frost_enabled()
+                &&self.compact_tool_only_profile==Some(host.world().network().profile),
+            SessionAuthority::Guest{guest}=>guest.world().compact_frost_enabled()
+                &&self.compact_tool_only_profile==Some(guest.world().network().profile),
+            _=>false,
+        }
     }
     pub(crate) fn frozen_story_settings(&self)->&StorySettings{&self.story_settings}
     pub(crate) fn guest_story_view(&self)->Option<&GlobalStoryView>{
@@ -1991,18 +2061,31 @@ impl GlobalSessionBridge {
         if self.fault.is_some()||self.extended_active_frame.is_some(){
             if let Some(inbox)=&mut self.story_inbox{inbox.invalidate();}return;
         }
-        let Some(identity)=self.story_wire_identity.as_ref() else{return;};
+        let compact=self.compact_network_selected();
+        let identity=self.story_wire_identity.as_ref();
+        if !compact&&identity.is_none(){return;}
         let profile=&self.profile;let settings=&self.story_settings;
-        let owner_world=self.extended_authority;
+        let owner_world=if compact{self.network_world()}else{self.extended_authority};
         let context=&mut self.story_context;
         let ensure_context=|context:&mut Option<StoryWireContext>,binding:SessionBinding,economy:&ForestEconomy|->Result<(),String>{
-            if owner_world!=Some(binding.world)||identity.fingerprint()!=binding.world.profile{return Err("foreign current story authority".into());}
-            identity.validate_base(profile,economy,settings)?;
+            if owner_world!=Some(binding.world){return Err("foreign current story authority".into());}
+            let verified=if compact{
+                // Recheck the independently selected compact world and
+                // immutable actual catalog, not a purported packet digest.
+                GlobalCoopWorld::for_compact_network_with_story(profile,economy,settings,binding.world)?.network().profile
+            }else{
+                let identity=identity.ok_or("missing selected historical extended story identity")?;
+                if identity.fingerprint()!=binding.world.profile{return Err("foreign current story authority".into());}
+                identity.validate_base(profile,economy,settings)?;
+                identity.fingerprint()
+            };
             if let Some(old)=context.as_ref(){
                 old.check_layout(layout).map_err(|e|e.to_string())?;
                 if old.binding()!=binding{*context=Some(old.for_binding(binding).map_err(|e|e.to_string())?);}
             }else{
-                *context=Some(StoryWireContext::new_checked(binding,profile,terrain,layout,settings,identity.fingerprint()).map_err(|e|e.to_string())?);
+                *context=Some((if compact{
+                    StoryWireContext::new_compact_checked(binding,profile,terrain,layout,settings,verified)
+                }else{StoryWireContext::new_checked(binding,profile,terrain,layout,settings,verified)}).map_err(|e|e.to_string())?);
             }
             Ok(())
         };
@@ -2012,7 +2095,9 @@ impl GlobalSessionBridge {
                 let seq=host.sequence();
                 if self.host_story_cache.as_ref().is_none_or(|(b,s,_)|*b!=binding||*s!=seq){
                     let packet=ensure_context(context,binding,host.economy()).and_then(|_|{
-                        encode_host_story(context.as_ref().expect("validated story context"),story,host.surface(),host.economy().area(),seq).map_err(|e|e.to_string())
+                        let ctx=context.as_ref().expect("validated story context");
+                        (if compact{encode_compact_host_story(ctx,story,host.surface(),host.economy().area(),seq)}
+                            else{encode_host_story(ctx,story,host.surface(),host.economy().area(),seq)}).map_err(|e|e.to_string())
                     });
                     self.host_story_cache=Some((binding,seq,packet));
                 }
@@ -2023,7 +2108,10 @@ impl GlobalSessionBridge {
             SessionAuthority::Guest{guest}=>(||->Result<(),String>{
                 let Some(binding)=guest.story_binding()else{if let Some(inbox)=&mut self.story_inbox{inbox.invalidate();}return Ok(());};
                 let Some(seq)=guest.sequence()else{return Ok(());};
-                if self.story_inbox.is_none(){self.story_inbox=Some(GuestStoryInbox::new(binding).map_err(|e|e.to_string())?);}
+                if self.story_inbox.is_none(){
+                    self.story_inbox=Some((if compact{GuestStoryInbox::new_compact(binding)}else{GuestStoryInbox::new(binding)})
+                        .map_err(|e|e.to_string())?);
+                }
                 let inbox=self.story_inbox.as_mut().expect("actual guest inbox");
                 if inbox.binding()!=binding{inbox.reset_binding(binding).map_err(|e|e.to_string())?;}
                 inbox.observe_frontier(binding,seq).map_err(|e|e.to_string())?;
@@ -2033,16 +2121,23 @@ impl GlobalSessionBridge {
                     // no guest wallet survives this local validation. A broken
                     // selected binding does not retry TOML/partition every frame.
                     if let Some((old,error))=&self.guest_story_context_failure{if *old==binding{return Err(error.clone());}}
-                    let built=ForestEconomy::load_for_extended(&self.asset_root,self.extended_configured_heat)
+                    let built=(if compact{ForestEconomy::load(&self.asset_root,false)}
+                        else{ForestEconomy::load_for_extended(&self.asset_root,self.extended_configured_heat)})
                         .and_then(|economy|ensure_context(context,binding,&economy));
                     if let Err(error)=built{self.guest_story_context_failure=Some((binding,error.clone()));return Err(error);}
                     self.guest_story_context_failure=None;
                 }
                 if let Some((b,s,bytes))=guest.take_story_snapshot(){
                     if b==binding&&s==seq{
-                        if inbox.view(binding,seq).is_some(){inbox.check_live_duplicate(binding,seq,&bytes).map_err(|e|e.to_string())?;}
-                        else{let surface=guest.surface().ok_or("actual guest frost unavailable")?;
-                            inbox.accept(context.as_ref().expect("validated story context"),layout,seq,surface,&bytes).map_err(|e|e.to_string())?;}
+                        if inbox.view(binding,seq).is_some(){
+                            (if compact{inbox.check_compact_live_duplicate(binding,seq,&bytes)}
+                                else{inbox.check_live_duplicate(binding,seq,&bytes)}).map_err(|e|e.to_string())?;
+                        }else{
+                            let surface=guest.surface().ok_or("actual guest frost unavailable")?;
+                            let ctx=context.as_ref().expect("validated story context");
+                            (if compact{inbox.accept_compact(ctx,layout,seq,surface,&bytes)}
+                                else{inbox.accept(ctx,layout,seq,surface,&bytes)}).map_err(|e|e.to_string())?;
+                        }
                     }
                 }
                 if inbox.view(binding,seq).is_none(){guest.request_story_snapshot()?;}
@@ -3189,15 +3284,25 @@ impl GlobalSessionBridge {
     /// No fabricated extended state or pending configured shot may be
     /// silently dropped into this tool-only container.
     pub fn capture_compact_solo_checkpoint(&self,layout:&ForestLayout)->Result<CompactCheckpointRead<'_>,String>{
-        let selected=self.compact_tool_only_profile.ok_or("explicit compact Solo authority not selected")?;
+        if self.role()!=SessionRole::Solo{return Err("compact Solo capture requires actual Solo".into());}
+        self.capture_compact_tool_only_checkpoint(layout)
+    }
+    pub fn capture_compact_tool_only_checkpoint(&self,layout:&ForestLayout)->Result<CompactCheckpointRead<'_>,String>{
+        let selected=self.compact_tool_only_profile.ok_or("explicit compact direct tool-only authority not selected")?;
         if self.extended_authority.is_some()||self.world_time.is_some()||self.extended_configured_heat
             ||self.solo_configured.queue.pending_count()>0||!self.host_configured.tokens.is_empty()
         {
             return Err("compact tool-only capture would discard another owner or accepted configured action".into());
         }
         if let Some(e)=&self.fault{return Err(format!("compact checkpoint blocked after authority fault: {e}"));}
-        let SessionAuthority::Solo{frost,economy,story,marks}=&self.authority else{
-            return Err("compact tool-only capture requires actual Solo".into());
+        let (frost,economy,story,marks,host)=match &self.authority{
+            SessionAuthority::Solo{frost,economy,story,marks}=>(frost,economy,story,marks,None),
+            SessionAuthority::Host{host,story,marks}=>{
+                if !self.compact_network_selected(){return Err("foreign selected compact Host".into());}
+                let actual=host.compact_authority().ok_or("missing actual compact Host authority")?;
+                (host.surface(),host.economy(),story,marks,Some(actual))
+            }
+            SessionAuthority::Guest{..}=>return Err("read-only Guest cannot capture compact authority".into()),
         };
         let profile=global_checkpoint::compact_checkpoint_profile(
             global_checkpoint::global_checkpoint_network_profile(&self.profile,economy,&self.story_settings)?)?;
@@ -3206,7 +3311,7 @@ impl GlobalSessionBridge {
         }
         let snapshot=marks.snapshot();
         let objects=(!snapshot.entries.is_empty()).then_some(snapshot);
-        global_checkpoint::capture_compact_tool_only(&self.checkpoint_context(layout),frost,economy,story,None,objects,false)
+        global_checkpoint::capture_compact_tool_only(&self.checkpoint_context(layout),frost,economy,story,host,objects,false)
     }
 
     /// F5 integration hook: run synchronously after the accepted gameplay
@@ -3214,7 +3319,7 @@ impl GlobalSessionBridge {
     /// checkpoint, including story and host frontier, never a second paid save.
     pub fn save_checkpoint(&self, path: &Path, layout: &ForestLayout) -> Result<(), String> {
         if self.compact_tool_only_profile.is_some(){
-            let read=self.capture_compact_solo_checkpoint(layout)?;
+            let read=self.capture_compact_tool_only_checkpoint(layout)?;
             return global_checkpoint::write_compact_checkpoint(path,&self.checkpoint_context(layout),&read,
                 Self::COMPACT_SOLO_LIMITS,global_checkpoint::MAX_COMPACT_CHECKPOINT_BYTES);
         }
@@ -3229,7 +3334,7 @@ impl GlobalSessionBridge {
     /// checkpoint writer's no-clobber publication path.
     pub fn save_new_checkpoint(&self, path: &Path, layout: &ForestLayout) -> Result<(), String> {
         if self.compact_tool_only_profile.is_some(){
-            let read=self.capture_compact_solo_checkpoint(layout)?;
+            let read=self.capture_compact_tool_only_checkpoint(layout)?;
             return global_checkpoint::write_compact_checkpoint_new(path,&self.checkpoint_context(layout),&read,
                 Self::COMPACT_SOLO_LIMITS,global_checkpoint::MAX_COMPACT_CHECKPOINT_BYTES);
         }

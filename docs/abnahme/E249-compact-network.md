@@ -89,3 +89,29 @@ native selected launch/save/rejoin and visual/CPU acceptance have not run here.
   for subsequent bridge checkpoint capture. Historical snapshot/restore
   entrypoints are not the compact mode. Native/bridge selector still separate;
   compact Extended/V5 remains Solo-only, compact story view not activated.
+
+### Phase C: actual bridge/controls and bounded story demand
+
+The existing GlobalSessionBridge/GlobalSessionControls construct explicit
+fresh_compact_host_scoped, resume_compact_host_scoped and join_compact_guest
+using the same runtime/scene, one actual Host or authenticated read-only Guest.
+The selected compact token is exact and immutable across Solo/Host/Guest.
+No separate native game mode or legacy leaf materialization. Explicit compact
+Host capture passes the borrowed actual FrostHost (with exact peer/source and
+paid correction frontier) to the same typed atomic compact writer. Guests
+cannot save; cold Host resume preserves actual epoch and renews sessions.
+Select a separate Host slot from Solo in the native chooser despite the same
+typed suffix: no role promotion or implicit migration.
+
+Optional read-only story now uses the same bounded existing request queue in
+explicit V12 worlds, selected FRSTORC1 response only. Both magics have raw
+optional routing/size bounds independently of reliable paid messages; actual
+selected Host/Guest only accepts its own magic, exact authenticated binding
+and current source. The V7 request stays fixed and exact, never sent to an old
+Host by this distinct compact world selection. Bridge verifies current actual
+profile/shape and real compact physical region buckets, and never reconstructs
+a global leaf snapshot. Same-source cache and demand coalescing remain; missing
+or stale Guest presentation unavailable, not fabricated. Existing historical
+extended V7 and all prior paid protocol encodings unchanged. No native launch
+flag, no compact Extended Host, no tests/builds executed; central fieldbook
+and real two-computer validation remain separate.
