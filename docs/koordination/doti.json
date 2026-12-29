@@ -1764,15 +1764,15 @@
     },
     {
       "task": "E268-STATION-TERMS",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_station.rs",
         "examples/support/forest_session_station.rs",
         "docs/abnahme/E268-native-station.md"
       ],
-      "note": "Actual original selected workshop/hangar terms and geometry admission only, no parallel wallet; native owner integration follows",
-      "updated": "2026-12-29T14:59:02+00:00"
+      "note": "372acf57 original selected station proof and real lifetime; actual paid owner integration open",
+      "updated": "2026-12-29T15:16:08+00:00"
     },
     {
       "task": "E251-WET-OBJECT-MATERIAL",
@@ -1871,6 +1871,21 @@
       ],
       "note": "Exact honest typed action label for actual shared-owned equip vs actual purchase request; existing menu unchanged otherwise",
       "updated": "2026-12-29T15:15:40+00:00"
+    },
+    {
+      "task": "E266-ALL14-SAVE-CATALOG",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/save.rs",
+        "src/forest_planet/global_save_adapter.rs",
+        "src/forest_planet/global_checkpoint.rs",
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "docs/abnahme/E249-configured-wallet.md"
+      ],
+      "note": "Exact extended-only configured wallet catalogue fix for 14 actual IDs; preserve valid historical V1/V3/V4 reads and direct serialized bytes, no second balance",
+      "updated": "2026-12-29T15:16:09+00:00"
     }
   ],
   "acks": [
@@ -1932,5 +1947,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:15:41+00:00"
+  "reported_at": "2026-12-29T15:16:09+00:00"
 }
