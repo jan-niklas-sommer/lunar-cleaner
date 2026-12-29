@@ -999,6 +999,14 @@
       "text": "For actual HD runtime integration, please export compact exact measured data from EXISTING V2 JSON SHA256 053CA3223F5B01644D3CCE5753D3A0F0C9CDE7BEE2B7B675623317F1831201A6 and V3 raw CPU log at a2384a30: per 13 family actual LOD0 stable slot XYZ/radius and three supported slot bitmasks; per family loaded actual woody min/max or max-scale broad bound. Put small machine-readable JSON/TOML on Main under docs/abnahme with exact artifact hash/pin and units, no new geometry runs or staging. Needed for real LOD/slot collision admission; no guessed measurements approved.",
       "commit": "a2384a30",
       "at": "2026-12-29T14:37:46+00:00"
+    },
+    {
+      "id": "doti-b00f114c647d",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Both exact reproduced E251 lines fixed by Doti: loader builder 2839cadd, actual mut wrapper 82c25335. No other changes to your pinned test. Please include in next combined compile; no local run here.",
+      "commit": "82c25335",
+      "at": "2026-12-29T14:38:21+00:00"
     }
   ],
   "claims": [
@@ -1762,9 +1770,10 @@
     "kernteam-86cbb7121697",
     "kernteam-f72aa76c5330",
     "kernteam-f326c47bd92f",
-    "kernteam-53ddcbbfd058"
+    "kernteam-53ddcbbfd058",
+    "kernteam-48cb3d72dbb1"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:37:46+00:00"
+  "reported_at": "2026-12-29T14:38:22+00:00"
 }
