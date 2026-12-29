@@ -6,7 +6,7 @@
 use crate::{
     global_building_frost_deform::GlobalBuildingFrostDeform,
     global_frost_scene::cosmetics,
-    global_object_frost::{ConfirmedObjectFrostRead,ObjectSurface,active_geometry},
+    global_object_frost::{ConfirmedObjectFrostRead,ObjectPresentationStamp,ObjectSurface,active_geometry},
     global_decor_render::{DecorBaseSlot, DecorCurrentLod, DecorIdentity, DecorPresence, DecorScene, nature_path,nature_species},
     global_decor_runtime::GlobalDecorRuntime,
     global_decor_stream::{DecorAnchor, DecorId},
@@ -176,6 +176,26 @@ struct Binding {
     scene: Entity,
     nodes: Vec<Node>,
 }
+/// Current, nonpersistent E255 audio handoff. It records only the nearby
+/// original foliage that passed this same sync's full current frost/scene and
+/// original visible leaf geometry witnesses, not predicted thaw coverage.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct ReleasedForestRead {
+    pub seed:u64,
+    pub marks:ObjectPresentationStamp,
+    pub frame:LocalFrame,
+    pub observer:DVec3,
+    pub anchor:DVec3,
+    pub distance_m:f32,
+    pub release:f32,
+    pub visual_time_s:f64,
+    pub sampled_at_s:f64,
+}
+
+/// The native existing audio owner consumes the read after this very sync.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LivingNatureReady;
+
 #[derive(Resource)]
 pub struct GlobalLivingNature {
     seed: u64,
@@ -533,6 +553,7 @@ impl GlobalLivingNature {
     }
 
     pub fn clear(&mut self, world: &mut World) {
+        world.remove_resource::<ReleasedForestRead>();
         for (_, binding) in std::mem::take(&mut self.bindings) {
             restore_binding(world, binding);
         }
@@ -565,8 +586,13 @@ impl GlobalLivingNature {
             self.clear(world);
             return Ok(stats);
         }
+        // A failed/replaced/empty sync never leaves a prior release read.
+        world.remove_resource::<ReleasedForestRead>();
         let mut plants = Vec::with_capacity(plant_cap+1);
         let mut buildings = Vec::with_capacity(building_cap+1);
+        let mut nearby_trees=0usize;
+        let mut release_weight=0.0f64;
+        let mut nearest_release:Option<(f64,DecorId,DVec3)>=None;
         for resident in decor.residents() {
             let id = resident.id();
             let position = match &resident.anchor {
@@ -583,6 +609,7 @@ impl GlobalLivingNature {
                     let range = if tree { 38. } else { 23. };
                     if distance >= range { continue; }
                     stats.plants_considered += 1;
+                    if tree {nearby_trees+=1;}
                     if frost.frost_at(v.direction) != Some(0)
                         || !foliage_exposed(world,id,scene,tree)
                     {
@@ -621,6 +648,7 @@ impl GlobalLivingNature {
                 }
             }
             let mut failed = false;
+            let mut released_crown=None;
             let sample = sample_plant(self.seed,anchor.id,anchor.ground_position,anchor.direction,frost,&input);
             // Fade before the distance or density cut, so changing a nearby
             // budget never removes a fully-tilted distant plant.
@@ -639,7 +667,7 @@ impl GlobalLivingNature {
                         }
                     }
                 }
-                let Some((local,_)) = local_axes(world,node,input.frame,wind) else { failed=true; break };
+                let Some((local,leaf_anchor)) = local_axes(world,node,input.frame,wind) else { failed=true; break };
                 let axis = Vec3::Y.cross(local).normalize_or_zero();
                 let t = if input.reduced_motion { 0. } else { input.visual_time_s };
                 let p = (t*1.25+phase(self.seed,anchor.id.0)).rem_euclid(TAU);
@@ -653,10 +681,41 @@ impl GlobalLivingNature {
                 let visibility = node.rest_visibility;
                 if !apply(world,scene,node,transform,visibility) { failed=true; break; }
                 if angle > 0. { stats.moving_plants+=1; }
+                // The bounded, already owned branch witness excludes an
+                // empty/dead tree Laub, foreign mesh or hidden leaf geometry.
+                // Audio itself is independent of the reduced-motion angle.
+                if tree&&node.plant.as_ref().is_some_and(|p|p.parts.iter().any(|part|
+                    part.mesh.is_some()&&visibly_current(world,part.entity))) {
+                    released_crown=Some(leaf_anchor);
+                }
             }
             if failed {
                 restore_binding(world,self.bindings.remove(&id).unwrap());
                 stats.skipped_noncosmetic+=1;
+            }else if let Some(crown)=released_crown{
+                let d=crown.distance(input.observer_body);
+                if d.is_finite()&&d<38. {
+                    release_weight+=smooth((38.-d)/6.);
+                    if nearest_release.as_ref().is_none_or(|(old,other,_)|
+                        d.total_cmp(old).then(id.cmp(other)).is_lt()){
+                        nearest_release=Some((d,id,crown));
+                    }
+                }
+            }
+        }
+        // No second residency scan, no new clock, no weather/gameplay state.
+        // Six nearby fully released crowns saturate density; frozen/unknown
+        // trees in this actual local group conservatively reduce the share.
+        if let (Some((distance_m,_,anchor)),Some(marks),Some(sampled_at_s))=(nearest_release,
+            marks.presentation_stamp(),world.get_resource::<Time>().map(|t|t.elapsed_secs_f64())){
+            let release=(release_weight/6.).min(1.)
+                *(release_weight/nearby_trees.max(1) as f64).min(1.);
+            if release.is_finite()&&release>0.&&sampled_at_s.is_finite(){
+                world.insert_resource(ReleasedForestRead{
+                    seed:self.seed,marks,frame:input.frame,observer:input.observer_body,anchor,
+                    distance_m:distance_m as f32,release:release as f32,
+                    visual_time_s:input.visual_time_s,sampled_at_s,
+                });
             }
         }
         for (distance,id,scene,building) in buildings {

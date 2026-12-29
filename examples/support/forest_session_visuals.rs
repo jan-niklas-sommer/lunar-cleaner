@@ -240,7 +240,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
             .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate).before(HeatLightingPresent))
         .add_systems(Update,weather_tick.after(native_book::book_sync).after(sync_snow).before(apply_native_visual_rig).in_set(NativeWeatherReady))
         .add_systems(PostUpdate,weather_shelter::tick.after(native_object_scene).before(living_tick))
-        .add_systems(PostUpdate,living_tick.after(native_object_scene)
+        .add_systems(PostUpdate,living_tick.in_set(global_living_nature::LivingNatureReady).after(native_object_scene)
             .after(native_book::NativeBookVisibilityReady)
             .after(bevy::transform::TransformSystems::Propagate)
             .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)

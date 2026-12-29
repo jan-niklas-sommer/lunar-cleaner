@@ -14,23 +14,39 @@ struct AudioSourceRoot { root:PathBuf,fieldbook:bool }
 // alive through gain changes; no per-frame decoder restart or music.
 use global_weather::ambience::{AmbienceInput,AmbiencePlanner,Layer,AMBIENCE_BUS_BUDGET};
 #[derive(Resource)]
-struct WeatherAmbienceCues([Handle<pcm::PcmClip>;3]);
-const WEATHER_LAYERS:[Layer;3]=[Layer::Ice,Layer::Hangar,Layer::Storm];
+struct WeatherAmbienceCues {
+    base:[Handle<pcm::PcmClip>;3],
+    forest:Option<Handle<pcm::PcmClip>>,
+}
+// Keep the historical first three voice indices exactly unchanged.
+const WEATHER_LAYERS:[Layer;4]=[Layer::Ice,Layer::Hangar,Layer::Storm,Layer::Forest];
 impl WeatherAmbienceCues {
     fn original(root:&Path,clips:&mut Assets<pcm::PcmClip>)->Result<Self,String> {
-        let values=WEATHER_LAYERS.iter().map(|layer|{
+        let values=WEATHER_LAYERS[..3].iter().map(|layer|{
             let path=layer.def().asset;
             let bytes=std::fs::read(root.join(path)).map_err(|e|format!("{path}: {e}"))?;
             pcm::PcmClip::from_wav(&bytes).map_err(|e|format!("{path}: {e}"))
         }).collect::<Result<Vec<_>,_>>()?;
         let handles=values.into_iter().map(|clip|clips.add(clip)).collect::<Vec<_>>();
-        Ok(Self(handles.try_into().map_err(|_|"incomplete original weather ambience")?))
+        let base=handles.try_into().map_err(|_|"incomplete original weather ambience")?;
+        // Optional here so a missing/corrupt forest WAV cannot silence the
+        // existing valid weather bank. Release packaging verifies the asset.
+        let path=Layer::Forest.def().asset;
+        let forest=match std::fs::read(root.join(path)).map_err(|e|format!("{path}: {e}"))
+            .and_then(|bytes|pcm::PcmClip::from_wav(&bytes).map_err(|e|format!("{path}: {e}"))){
+            Ok(clip)=>Some(clips.add(clip)),
+            Err(e)=>{eprintln!("E255_RELEASED_FOREST_AUDIO original unavailable: {e}");None}
+        };
+        Ok(Self{base,forest})
+    }
+    fn handle(&self,index:usize)->Option<&Handle<pcm::PcmClip>> {
+        if index==3 {self.forest.as_ref()}else{self.base.get(index)}
     }
 }
 #[derive(Default)]
 struct WeatherAmbience {
     planner:AmbiencePlanner,
-    voices:[Option<Entity>;3],
+    voices:[Option<Entity>;4],
     generation:Option<u64>,
 }
 impl WeatherAmbience {
@@ -39,15 +55,22 @@ impl WeatherAmbience {
         *self=Self::default();
     }
     fn present(&mut self,commands:&mut Commands,sinks:&mut Query<&mut AudioSink>,bank:Option<&WeatherAmbienceCues>,
-        weather:Option<&global_weather::ForestWeatherFrame>,generation:u64,dt:f32,master:f32) {
+        weather:Option<&global_weather::ForestWeatherFrame>,forest:Option<&global_living_nature::ReleasedForestRead>,
+        generation:u64,dt:f32,master:f32) {
         let (Some(bank),Some(weather))=(bank,weather) else {self.clear(commands);return;};
         if generation==0||!master.is_finite()||!(0.0..=1.0).contains(&master)||!dt.is_finite()||dt<0. {
             self.clear(commands);return;
         }
         if self.generation!=Some(generation) {self.clear(commands);self.generation=Some(generation);}
         let mut input=AmbienceInput {epoch:generation,since_epoch_s:weather.visual_time_s,..default()};
-        // No guessed nature release, warning or interior source anchor.
+        // Only the actual verified current exterior crown read can add the
+        // original released-forest bed to the existing shared mix.
         weather.apply_ambience(&mut input);
+        if let Some(read)=forest.filter(|_|bank.forest.is_some()) {
+            input.released_forest=read.release;
+            input.forest_distance_m=read.distance_m;
+            input.forest_anchor_abs_m=Some(read.anchor.to_array());
+        }
         let planned=self.planner.update(input,dt);
         for (index,layer) in WEATHER_LAYERS.iter().copied().enumerate() {
             let local_gain=(planned[layer.index()].gain*AMBIENCE_BUS_BUDGET).clamp(0.,AMBIENCE_BUS_BUDGET);
@@ -59,8 +82,10 @@ impl WeatherAmbience {
                 // A zero-gain loop retains its real playback phase until the
                 // actual weather lifetime ends, avoiding restart/click churn.
             } else if local_gain>0.0001 {
-                self.voices[index]=Some(commands.spawn((AudioPlayer(bank.0[index].clone()),
-                    PlaybackSettings::LOOP.with_volume(Volume::Linear(local_gain)))).id());
+                if let Some(handle)=bank.handle(index){
+                    self.voices[index]=Some(commands.spawn((AudioPlayer(handle.clone()),
+                        PlaybackSettings::LOOP.with_volume(Volume::Linear(local_gain)))).id());
+                }
             }
         }
     }
@@ -99,7 +124,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,fieldbook:bool) {
         .add_systems(Startup,load_audio)
         // Always run, including no active owner. A removed world must not
         // leave its old wind/action/melt/foot entities in the actual game.
-        .add_systems(PostUpdate,present_audio.after(native_object_scene));
+        .add_systems(PostUpdate,present_audio.after(native_object_scene).after(global_living_nature::LivingNatureReady));
     if fieldbook {
         app.init_resource::<MenuQueue>()
             .add_observer(navigation_action)
@@ -242,9 +267,10 @@ fn present_audio(
     book:Option<Res<cozy_menu::FieldState>>,map:Option<Res<native_interface::NativeMapFrame>>,
     volume:Option<Res<GlobalVolume>>,mut last_gain:Local<Option<f32>>,mut audio:Local<SessionAudioBridge>,
     weather_context:(Option<Res<WeatherAmbienceCues>>,Option<Res<native_visuals::NativeVisualSession>>,
-        Local<WeatherAmbience>,Query<&mut AudioSink>,Res<Time>,Option<Res<fleet::Fleet>>,robot_audio::RobotAudioContext),
+        Local<WeatherAmbience>,Query<&mut AudioSink>,Res<Time>,Option<Res<fleet::Fleet>>,robot_audio::RobotAudioContext,
+        Option<Res<global_living_nature::ReleasedForestRead>>),
 ) {
-    let (weather_bank,visuals,mut weather_bed,mut sinks,time,fleet,mut robots)=weather_context;
+    let (weather_bank,visuals,mut weather_bed,mut sinks,time,fleet,mut robots,released_forest)=weather_context;
     let gain=master_volume(volume.as_deref());
     // Bevy applies GlobalVolume to new sources itself, not existing sinks.
     // Stop owned voices on actual level change/mute, never double-multiply.
@@ -273,11 +299,29 @@ fn present_audio(
     let weather=current.and_then(|p|p.bridge.confirmed_world_time()).and_then(|stamp|
         visuals.as_deref().and_then(|v|v.current_weather(stamp.phase_tick)))
         .filter(|_|weather_bank.is_some());
+    let forest=current.and_then(|p|{
+        let weather=weather?;
+        let read=released_forest.as_deref()?;
+        let marks=p.bridge.confirmed_object_read()?.presentation_stamp()?;
+        let pose=p.controls.hud(&p.bridge).ok()?.confirmed_local_pose?;
+        let observer=DVec3::from_array(pose.camera_origin);
+        // Current source, not a phase-cached visual from a previous eye,
+        // frame, guest object generation or covered/unknown room. Lost
+        // release fades through the same planner, never adds a second voice.
+        (weather.hud.confirmed_cover==Some(0.)
+            &&read.seed==p.bridge.profile().identity().seed
+            &&read.marks==marks&&read.frame==pilot.frame&&read.observer==observer
+            &&read.visual_time_s.to_bits()==weather.visual_time_s.to_bits()
+            &&read.sampled_at_s.to_bits()==time.elapsed_secs_f64().to_bits()
+            &&read.anchor.is_finite()&&read.distance_m.is_finite()&&(0. ..38.).contains(&read.distance_m)
+            &&read.release.is_finite()&&read.release>0.&&read.release<=1.
+        ).then_some(read)
+    });
     let mut cfg=GlobalAudioConfig::default();
     // Do not layer the existing generic wind plus the weather mix.
     if weather.is_some() {cfg.wind_gain=0.;}
     audio.present(&mut commands,&clips,cues.as_deref(),current.and_then(|p|p.bridge.surface()),read,cfg);
-    weather_bed.present(&mut commands,&mut sinks,weather_bank.as_deref(),weather,clock.generation,time.delta_secs(),gain);
+    weather_bed.present(&mut commands,&mut sinks,weather_bank.as_deref(),weather,forest,clock.generation,time.delta_secs(),gain);
     robots.present(&mut commands,&mut sinks,current,read,clock.generation,gain);
 }
 
