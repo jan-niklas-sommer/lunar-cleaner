@@ -1944,6 +1944,19 @@
       ],
       "note": "Exact current pinned actual original material asset closure and source-path metadata audit, historical-only cart/boat separate, no model or asset modification and no native proof claims",
       "updated": "2026-12-29T17:48:56+00:00"
+    },
+    {
+      "task": "E263-LOCAL-CONFIGURED-OBJECT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_configured_fx.rs",
+        "examples/support/forest_heat_volume.rs",
+        "examples/support/forest_session_visuals.rs",
+        "docs/abnahme/E263-local-object-paint.md"
+      ],
+      "note": "Exact local configured terminal object current source, actual original ray receiver and bounded shared post-propagation wall-safe plane proof, no extra owner/cue/renderer or unguarded object impact",
+      "updated": "2026-12-29T17:49:41+00:00"
     }
   ],
   "acks": [
@@ -2005,5 +2018,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:48:58+00:00"
+  "reported_at": "2026-12-29T17:49:42+00:00"
 }
