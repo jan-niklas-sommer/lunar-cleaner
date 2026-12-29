@@ -14,7 +14,7 @@ use crate::{
     global_vegetation_icicles::owner_tree_bank::{VerifiedOwnerTreeBank,hd_fleet_model_bank::VerifiedHdFleetModelBank},
     preview_world_support::NormalHomebasePlan,
     global_industry_state::{IndustryAuthority,IndustryDebitQuote,IndustryFrame,IndustryItem,IndustrySettings,
-        IndustryState,PaidIndustryOrder},
+        IndustryState,IndustryView,IndustryViewTerms,PaidIndustryOrder},
     global_progress_stats::{FrameClock,GlobalProgressStats,ObserveResult,ProgressAuthority,ProgressReport,
         ReceiptAttribution,ReceiptRef,Scope,StatsActor},
     global_research::{self,AuthorityMode,DebitResult,FrozenResearchProfile,GlobalResearch,PaidRank,
@@ -1019,6 +1019,20 @@ impl ExtendedSessionOwner {
             frontier:bridge.source_sequence().ok_or("missing actual source")?,
             frost:bridge.surface().ok_or("missing actual frost")?,economy:bridge.economy().ok_or("missing actual wallet")?,
             ledger:&self.ledger,clock:FrameClock{tick:bridge.confirmed_world_time().map_or(0,|t|t.confirmed_frame),elapsed_s:0.0},receipts:&[]})
+    }
+    /// Actual selected compact-network Host after the existing whole-frame
+    /// finalizer. No Guest owner/ledger, stale source, pending accepted
+    /// work or storage transfer can yield an industry presentation view.
+    pub(crate) fn confirmed_industry_view(&self,bridge:&GlobalSessionBridge)->Result<Option<(IndustryViewTerms,IndustryView)>,String>{
+        self.check_bridge(bridge)?;
+        if self.mode!=AuthorityMode::NormalHost||!bridge.compact_extended_network_selected()
+            ||bridge.extended_active_frame().is_some()||!self.receipts.rows.is_empty(){
+            return Err("industry network view requires actual selected closed Host frame".into());
+        }
+        let Some(industry)=self.industry.as_ref()else{return Ok(None);};
+        let clock=bridge.confirmed_world_time().ok_or("actual confirmed industry Host clock unavailable")?;
+        clock.validate(self.world.profile).map_err(str::to_string)?;
+        Ok(Some(industry.capture_confirmed_read(&self.read(bridge)?,clock.confirmed_frame)?))
     }
     pub(crate) fn progress_report(&self,bridge:&GlobalSessionBridge,scope:Scope,remaining:Option<f64>,price:Option<f64>)->Result<ProgressReport,String> {
         self.check_bridge(bridge)?;
