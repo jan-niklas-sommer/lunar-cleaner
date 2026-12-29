@@ -1715,6 +1715,32 @@
       ],
       "note": "Verified explicit candidate asset bank, actual published near-tree complete LOD0 immutable surface read and safe missing evidence; no activation, no controls, no tests.",
       "updated": "2026-12-29T14:39:26+00:00"
+    },
+    {
+      "task": "E281-SWEPT-MOVEMENT",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_movement.rs",
+        "src/forest_planet/global_gameplay_runtime.rs",
+        "src/forest_planet/global_peer_movement.rs",
+        "docs/abnahme/E281-swept-movement.md"
+      ],
+      "note": "Existing movement algorithm with true explicit from/to trusted capsule adapter; legacy endpoint wrappers unchanged, no central/bridge/controls edits or tests.",
+      "updated": "2026-12-29T14:40:04+00:00"
+    },
+    {
+      "task": "E268-NORMAL-HOMEBASE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_homebase.rs",
+        "src/forest_planet/preview_world_support.rs",
+        "examples/support/forest_session_homebase.rs",
+        "docs/abnahme/E268-native-homebase.md"
+      ],
+      "note": "Actual normal original Homebase terrain/scene/support source, deterministic genuine placement and explicit current profile; legacy sandbox unchanged, no central edits/tests, paid stations later.",
+      "updated": "2026-12-29T14:40:05+00:00"
     }
   ],
   "acks": [
@@ -1768,9 +1794,10 @@
     "kernteam-f72aa76c5330",
     "kernteam-f326c47bd92f",
     "kernteam-53ddcbbfd058",
-    "kernteam-48cb3d72dbb1"
+    "kernteam-48cb3d72dbb1",
+    "kernteam-7530189c9e80"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:39:30+00:00"
+  "reported_at": "2026-12-29T14:40:06+00:00"
 }
