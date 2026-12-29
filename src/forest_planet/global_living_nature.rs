@@ -243,7 +243,14 @@ fn restore(world: &mut World, scene: Entity, node: &Node) {
             *transform = node.rest;
         }
     }
-    if smoke { return; }
+    if smoke {
+        // Restore the exact previous local pose only as above, and refresh
+        // its original hidden render subtree after normal propagation.
+        // hide_smoke_if_owned already hid both propagated entities even if
+        // an invalid/changed pose prevents this optional transform refresh.
+        let _=cosmetics::publish_smoke_pose(world,scene,node.entity);
+        return;
+    }
     if let Some(initial) = node.rest_visibility {
         if world.get::<Visibility>(node.entity).copied() == node.last_visibility {
             if let Some(mut visibility) = world.get_mut::<Visibility>(node.entity) {
@@ -320,7 +327,7 @@ fn local_axes(world: &World, node: &Node, frame: LocalFrame, body: DVec3) -> Opt
     (local.is_finite() && anchor.is_finite()).then_some((local, anchor))
 }
 
-fn apply(world: &mut World, node: &mut Node, transform: Transform, visibility: Option<Visibility>) -> bool {
+fn apply(world: &mut World, scene:Entity, node: &mut Node, transform: Transform, visibility: Option<Visibility>) -> bool {
     // Restrict every mutation to the currently owned cosmetic subtree and
     // ensure a contact/animation owner did not change it since the last tick.
     if !cosmetic_only(world, node.entity)
@@ -338,6 +345,12 @@ fn apply(world: &mut World, node: &mut Node, transform: Transform, visibility: O
             *current = next;
             node.last_visibility = Some(next);
         }
+    }
+    if matches!(node.motion,Motion::Smoke(_)){
+        // Only the verified original Rauch node and single actual mesh are
+        // synchronized this frame. Failure follows the same binding restore/
+        // immediate hide path; never expose stale propagated smoke.
+        return cosmetics::publish_smoke_pose(world,scene,node.entity);
     }
     true
 }
@@ -480,7 +493,7 @@ impl GlobalLivingNature {
                     transform.rotation=Quat::from_axis_angle(axis,angle as f32)*node.rest.rotation;
                 }
                 let visibility = node.rest_visibility;
-                if !apply(world,node,transform,visibility) { failed=true; break; }
+                if !apply(world,scene,node,transform,visibility) { failed=true; break; }
                 if angle > 0. { stats.moving_plants+=1; }
             }
             if failed {
@@ -498,7 +511,7 @@ impl GlobalLivingNature {
             let fade=smooth((46.-distance)/9.).min(smooth((smoke_cut-distance)/4.));
             let chimney_clear = status.is_some_and(|s| s.habitable)
                 && building_frost.chimney_clear(world,decor,marks,id);
-            let mut failed=false;
+            let mut failed=false;let mut active_nodes=0usize;
             for node in &mut self.bindings.get_mut(&id).unwrap().nodes {
                 let Motion::Smoke(index)=node.motion else { continue };
                 if cosmetics::smoke_node(world,scene,node.entity).is_none() {failed=true;break;}
@@ -516,14 +529,14 @@ impl GlobalLivingNature {
                         +local*age.powf(1.3) as f32*0.18;
                     transform.scale*= (0.12+0.78*age as f32)*(envelope*fade*detail) as f32;
                     visibility=Some(if envelope*fade>0.06 { Visibility::Inherited } else { Visibility::Hidden });
-                    if visibility==Some(Visibility::Inherited) { stats.active_smoke_nodes+=1; }
                 }
-                if !apply(world,node,transform,visibility) { failed=true;break; }
+                if !apply(world,scene,node,transform,visibility) { failed=true;break; }
+                if visibility==Some(Visibility::Inherited){active_nodes+=1;}
             }
             if failed {
                 restore_binding(world,self.bindings.remove(&id).unwrap());
                 stats.skipped_noncosmetic+=1;
-            }
+            }else{stats.active_smoke_nodes+=active_nodes;}
         }
         Ok(stats)
     }
