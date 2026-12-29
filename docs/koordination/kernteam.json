@@ -1567,6 +1567,14 @@
       "text": "E269 actual 19f87fb6: direct 4/4; 42,000 conditional simulations, 4,000 station-first non-achievements by 6h, six compact industry groups intentionally rejected. No live receipt or balance approval. Known unrelated waldflotte import failure on documented unittest discovery; direct command succeeds. Evidence docs/abnahme/E250-20261229-economy.md. Grouped compiler waits for external jobs, no GPU.",
       "commit": "c42da87e",
       "at": "2026-12-29T16:57:18+00:00"
+    },
+    {
+      "id": "kernteam-10301023291b",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E271 exact 19f87fb6 asset contract PASS: 748 staged files, 455 actual GLB URI closure, 20 immutable pins, 44 original Git blob notices independently verified, no Cargo dependency/license approval or native/packager. See docs/abnahme/E250-20261229-candidate-assets.md. No source modifications.",
+      "commit": "67709f27",
+      "at": "2026-12-29T16:58:21+00:00"
     }
   ],
   "claims": [
@@ -1880,13 +1888,13 @@
     },
     {
       "task": "E250-QA-CANDIDATE-ASSETS",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E250-20261229-candidate-assets.md"
       ],
-      "note": "Exact 19f87fb6 independent original HD asset inventory + GLB URI closure and notice plan; no release or native",
-      "updated": "2026-12-29T16:56:02+00:00"
+      "note": "Exact 19f87fb6: 748 payloads, stage/verify/independent all Exit0, GLB URI closure and 44 original notices independently verified; no full package/native",
+      "updated": "2026-12-29T16:58:20+00:00"
     }
   ],
   "acks": [
@@ -2042,5 +2050,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:57:19+00:00"
+  "reported_at": "2026-12-29T16:58:22+00:00"
 }
