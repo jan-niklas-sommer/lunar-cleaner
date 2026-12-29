@@ -1517,19 +1517,6 @@
       "updated": "2026-12-29T13:52:52+00:00"
     },
     {
-      "task": "E264-WEATHER-NOTICE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_interface.rs",
-        "examples/support/forest_session_visuals.rs",
-        "src/forest_planet/global_weather.rs",
-        "examples/support/forest_session_sky.rs"
-      ],
-      "note": "Native severe weather notice now actual confirmed tick/roof, one HUD, no local tests.",
-      "updated": "2026-12-29T13:58:48+00:00"
-    },
-    {
       "task": "E268-ROBOT-CORE",
       "slot": null,
       "state": "ready",
@@ -1596,6 +1583,19 @@
       ],
       "note": "Actual paid machine/robot collision and vehicle exit/drive/landing/service through existing owner authority only, exact service availability HUD. No tests.",
       "updated": "2026-12-29T14:05:01+00:00"
+    },
+    {
+      "task": "E252-SSAO-CANDIDATE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_lighting.rs",
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_ssao.rs",
+        "docs/abnahme/E252-native-ssao.md"
+      ],
+      "note": "Exact real RenderDevice opt-in High SSAO candidate via existing camera, hardware gate, restore and temporal reset; default remains unchanged until actual proof. No tests.",
+      "updated": "2026-12-29T14:06:39+00:00"
     }
   ],
   "acks": [
@@ -1641,5 +1641,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:06:13+00:00"
+  "reported_at": "2026-12-29T14:06:39+00:00"
 }
