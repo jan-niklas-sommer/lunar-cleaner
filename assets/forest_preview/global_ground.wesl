@@ -13,6 +13,7 @@ import package::forest_preview::ground_brush::{Cover, footprint, pigment, dry_gr
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var<uniform> lake_radius: f32;
 @group(constants::MATERIAL_BIND_GROUP) @binding(106) var wet_atlas: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(107) var wet_lookup: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(108) var<uniform> water_bed: vec4<f32>;
 
 // E251 atlas: one metadata row, at most 64 sorted 16x16 canonical frost
 // tiles, with individual newly-cleared cell intensities packed as bytes.
@@ -231,7 +232,21 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let contact = smoothstep(0.003,0.60,anchor.b);
     let shore = bed * (1.0-(0.22+0.19*tussock)*silt-0.18*anchor.a*margin)
         * (1.0-0.40*contact);
-    let dry_paint = colour(shore,paint);
+    // Stylized soft caustic ribbons in actual shallow submerged sediment.
+    // Body-space phase is the same as the existing water surface, with
+    // integral harmonics for a smooth wrap. No emissive or fake water plane.
+    var shallow_pigment = shore;
+    let bed_weight = smoothstep(0.025,0.12,depth)*(1.0-smoothstep(0.48,1.45,depth))
+        *(1.0-smoothstep(0.11,0.35,span))*margin*(1.0-0.60*contact)*water_bed.y;
+    if bed_weight>0.0 {
+        let phase = water_bed.x;
+        let u = sin(dot(p,vec3<f32>(2.7,1.5,-1.9))+phase);
+        let v = sin(dot(p,vec3<f32>(-1.6,2.1,2.9))-phase*2.0);
+        let warp = sin(dot(p,vec3<f32>(1.2,-2.8,1.0))+phase);
+        let ribbon = 1.0-smoothstep(0.04,0.26,abs(u+v*0.68+warp*0.32));
+        shallow_pigment = shore*(1.0+bed_weight*(ribbon-0.22));
+    }
+    let dry_paint = colour(shallow_pigment,paint);
     // Restrained local moisture darkens the existing pigment, and the same
     // scene lighting produces its wet highlights. No water-plane/material
     // substitution, no change whatever when the visual cache is dry.

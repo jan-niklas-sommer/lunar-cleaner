@@ -47,6 +47,8 @@ pub struct Pigment {
     #[texture(106)]
     #[sampler(107)]
     wetness: Handle<Image>,
+    #[uniform(108)]
+    water_bed: Vec4,
 }
 impl MaterialExtension for Pigment {
     fn fragment_shader() -> ShaderRef {
@@ -64,7 +66,8 @@ impl Plugin for GlobeMaterials {
             .init_resource::<MeltWetness>()
             .add_systems(Startup, palette)
             .add_systems(Update, paint_chunks.after(GlobalStreamingRenderSet))
-            .add_systems(Update, upload_wetness);
+            .add_systems(Update, upload_wetness)
+            .add_systems(Update, sync_water_bed.after(crate::global_streaming_render::WaterOpticsReady));
     }
 }
 fn palette(
@@ -96,8 +99,24 @@ fn palette(
             chart: Mat3::IDENTITY,
             lake_radius: 0.,
             wetness: images.add(wetness::empty_atlas()),
+            water_bed: Vec4::ZERO,
         },
     })));
+}
+
+/// One shared pigment material receives the already-published water phase.
+/// No water plugin -> exact original pigment and no dynamic detail.
+fn sync_water_bed(
+    water: Option<Res<crate::global_streaming_render::WaterBedRead>>,
+    palette: Res<Palette>,
+    mut ground: ResMut<Assets<Ground>>,
+) {
+    let next = water.as_ref().map_or(Vec4::ZERO, |w| w.0);
+    if ground.get(&palette.0).is_some_and(|m| m.extension.water_bed != next) {
+        if let Some(material) = ground.get_mut(&palette.0) {
+            material.extension.water_bed = next;
+        }
+    }
 }
 
 fn upload_wetness(

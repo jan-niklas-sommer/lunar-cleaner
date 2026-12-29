@@ -79,14 +79,22 @@ impl WaterPalette {
     }
 }
 
+/// The already-rendered wave phase, shared only with the optical lake bed.
+/// No extra simulation clock, authority, geometry or water-level source.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub(crate) struct WaterBedRead(pub Vec4);
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct WaterOpticsReady;
+
 #[derive(Default)]
 pub struct GlobalWaterPlugin;
 impl Plugin for GlobalWaterPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GlobalWaterSettings>()
+            .init_resource::<WaterBedRead>()
             .add_plugins(MaterialPlugin::<WaterMaterial>::default())
             .add_systems(Startup, setup_water)
-            .add_systems(Update, animate_water);
+            .add_systems(Update, animate_water.in_set(WaterOpticsReady));
     }
 }
 fn finite_sky(colour: Vec3, fallback: Vec3) -> Vec4 {
@@ -132,6 +140,7 @@ fn setup_water(
 fn animate_water(
     time: Res<Time>,
     mut phase: Local<f32>,
+    mut bed: ResMut<WaterBedRead>,
     settings: Res<GlobalWaterSettings>,
     palette: Res<WaterPalette>,
     mut materials: ResMut<Assets<WaterMaterial>>,
@@ -143,9 +152,18 @@ fn animate_water(
             .rem_euclid(std::f32::consts::TAU);
     }
     let next = optics(&settings, *phase);
+    let strength = match settings.quality {
+        GlobalWaterQuality::Low => 0.,
+        GlobalWaterQuality::Medium => 0.14,
+        GlobalWaterQuality::High => 0.24,
+    };
+    // Bed modulation is non-emissive and remains subject to existing
+    // PBR illumination; Low makes the ground path free of waves.
+    let next_bed = if strength > 0. { Vec4::new(*phase, strength, 0., 0.) } else { Vec4::ZERO };
     let Some(previous) = materials.get(&palette.0) else {
         return;
     };
+    if bed.0 != next_bed { bed.0 = next_bed; }
     if previous.extension.wave != next.wave
         || previous.extension.horizon != next.horizon
         || previous.extension.zenith != next.zenith
