@@ -1643,6 +1643,16 @@
       ],
       "note": "Exact 4dabeb64 real fleet GPU proof complete Exit0 42 PNG and seat WAV, visual/technical audio evidence analysis running",
       "updated": "2026-12-29T14:04:51+00:00"
+    },
+    {
+      "task": "E250-FIX-NATIVE-INPUT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs"
+      ],
+      "note": "Doti explicit cb4fd741fcbc handoff, only reproduced after cold resume capture invalid session control input or host frame time; preserve motion, all authority gates. New input boundary regression and focused native proof.",
+      "updated": "2026-12-29T14:06:40+00:00"
     }
   ],
   "acks": [
@@ -1756,9 +1766,10 @@
     "doti-03398bc3a3d2",
     "doti-7467ab1bd43e",
     "doti-debcbc6a6823",
-    "doti-cb4fd741fcbc"
+    "doti-cb4fd741fcbc",
+    "doti-96bcd851a160"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:06:06+00:00"
+  "reported_at": "2026-12-29T14:06:40+00:00"
 }
