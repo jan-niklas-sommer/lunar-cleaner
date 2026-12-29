@@ -24,7 +24,7 @@ use crate::{
     global_coop_adapter::{
         GlobalCoopGuest, GlobalCoopHost, GlobalCoopWorld, GlobalRoutedHeat, GuestFrameResult,
         ExtendedProfileIdentity, ExternalWalletDebit,
-        ConfiguredVisualAction,ConfiguredVisualBatch,ConfiguredVisualStage,
+        ConfiguredVisualAction,ConfiguredVisualBatch,ConfiguredVisualEvent,ConfiguredVisualStage,
         HostConfiguredCompletion, HostFrameInput, HostFrameResult, HostRouteQuery, HostView, RoutedGuestView,
         RoutedHeatContact, RoutedHostFrameInput, RoutedHostView, TrustedGuestView,
         object_delta_to_wire, object_mark_from_wire, object_snapshot_from_wire,
@@ -44,7 +44,7 @@ use crate::{
     global_world_time::{ConfirmedWorldFrame, GlobalWorldTime, WorldTimeSnapshot},
     layout::ForestLayout,
     preview_aim::AimRay,
-    preview_coop::{AcceptedConfiguredActivation, AcceptedConfiguredPulse, AcceptedObjectPulse, GuestEvent, HostEvent, JoinTicket, TransportScope},
+    preview_coop::{AcceptedConfiguredActivation, AcceptedConfiguredPulse, AcceptedObjectPulse, GuestEvent, HostAction, HostEvent, JoinTicket, TransportScope},
     preview_economy::{ForestEconomy, ForestHeatEffect, ForestTool,ResearchHeatFactors},
     preview_scene_contact::SceneContactQuery,
     preview_story::{StoryHud, StoryReceiptOutcome, StorySettings},
@@ -54,7 +54,8 @@ use crate::{
     terrain::ForestTerrain,
     thaw::{BeforeTiles,FINE_FACE_RESOLUTION, FrostSurface,ThawDelta},
     transport::{BodyPose,FleetPoseFrame,FleetRigPose,HostPresence,ObjectHostPacket,SessionBinding,ActionHint,DirectNoContact,
-        GuestEquipment,EquipmentSnapshot,EquipmentOrderKind,EquipmentOrder,DIRECT_COUNT,EQUIPMENT_IDS},
+        GuestEquipment,EquipmentSnapshot,EquipmentOrderKind,EquipmentOrder,DIRECT_COUNT,EQUIPMENT_IDS,
+        EquipmentWireMode,ConfiguredLaunchId,ConfiguredLifecycle,ConfiguredLifecyclePhase,ConfiguredClock},
 };
 use bevy::{
     math::DVec3,
@@ -337,15 +338,25 @@ fn guest_scene_hint(target: SessionHeatTarget) -> Option<DVec3> {
 // Host transport has already accepted the sole canonical pulse. The
 // session owns the one writable mark set; scene resolution is from actual
 // trusted cameras and canonical frost, never a guest direction or object ID.
+#[derive(Clone,Copy)]
+enum GuestConfiguredTerminal {
+    Ground{source:u64,session:u64,command:u64,changed:bool},
+    Object{source:u64,revision:u64,changed:bool},
+}
+#[derive(Clone,Copy)]
+struct GuestConfiguredVisual { binding:SessionBinding,launch:ConfiguredLaunchId,terminal:Option<GuestConfiguredTerminal> }
 #[derive(Default)]
 struct HostConfiguredEffects {
     queue:ConfiguredHeatQueue,
     initialized:bool,
     serial:u64,
     mount_generation:u64,
-    mounts:BTreeMap<u64,(SessionBinding,usize,u64)>,
+    mounts:BTreeMap<u64,(SessionBinding,usize,u64,Option<GuestEquipment>)>,
     tokens:BTreeMap<u64,AcceptedConfiguredPulse>,
     ready:VecDeque<DueConfiguredHeat>,
+    // Presentation provenance only, using the very same queue serial. No
+    // additional effect/timer, payment or pending command owner exists here.
+    guest_visuals:BTreeMap<u64,GuestConfiguredVisual>,
 }
 impl HostConfiguredEffects {
     const EPOCH:u64=1; // fresh/reloaded bridge never keeps old launch tokens
@@ -361,30 +372,79 @@ impl HostConfiguredEffects {
         let actors:Vec<_>=self.mounts.keys().copied().collect();
         for actor in actors {self.cancel_actor(actor);}
     }
-    fn owner(&mut self,q:HostRouteQuery,now:f64)->Result<ConfiguredHeatOwner,String>{
+    fn owner(&mut self,q:HostRouteQuery,now:f64,guest:Option<GuestEquipment>)->Result<ConfiguredHeatOwner,String>{
         if !self.initialized {
             self.queue.begin_epoch(Self::EPOCH,now).map_err(|e|format!("{e:?}"))?;
             self.initialized=true;
         }
         let actor=q.binding.peer;
-        if !self.mounts.get(&actor).is_some_and(|&(b,i,_)|b==q.binding && i==q.tool_index){
+        if !self.mounts.get(&actor).is_some_and(|&(b,i,_,e)|b==q.binding && i==q.tool_index&&e==guest){
             self.cancel_actor(actor);
             self.mount_generation=self.mount_generation.checked_add(1)
                 .ok_or("configured host mount generation exhausted")?;
-            self.mounts.insert(actor,(q.binding,q.tool_index,self.mount_generation));
+            self.mounts.insert(actor,(q.binding,q.tool_index,self.mount_generation,guest));
         }
         Ok(ConfiguredHeatOwner{actor,mount_generation:self.mounts[&actor].2})
     }
-    fn synchronize(&mut self,input:RoutedHostFrameInput,economy:&ForestEconomy){
-        let stale:Vec<_>=self.mounts.iter().filter_map(|(&actor,&(binding,index,_))|{
+    fn synchronize(&mut self,input:RoutedHostFrameInput,economy:&ForestEconomy,guest:Option<(SessionBinding,GuestEquipment)>){
+        let stale:Vec<_>=self.mounts.iter().filter_map(|(&actor,&(binding,index,_,equipped))|{
             let valid=if actor==crate::preview_coop::HOST_PEER {
                 input.host.is_some() && economy.selected_index()==index
             } else {
                 input.guest.is_some_and(|g|g.binding==binding && g.tool_index==index && g.view.view.controls_enabled)
+                    &&equipped.is_none_or(|e|guest==Some((binding,e)))
             };
             (!valid).then_some(actor)
         }).collect();
         for actor in stale {self.cancel_actor(actor);}
+    }
+    fn cancel_changed_guest(&mut self,host:&GlobalCoopHost){
+        if self.mounts.get(&crate::preview_coop::GUEST_PEER).is_some_and(|&(binding,_,_,equipped)|
+            equipped.is_some_and(|e|host.guest_configured_equipment(binding)!=Some(e))){self.cancel_actor(crate::preview_coop::GUEST_PEER);}
+    }
+    fn note_guest(&mut self,binding:SessionBinding,equipped:Option<GuestEquipment>,command:u64,source:u64,owner:ConfiguredHeatOwner,serial:u64){
+        let Some(equipped)=equipped.filter(|_|owner.actor==crate::preview_coop::GUEST_PEER)else{return;};
+        if self.guest_visuals.len()>=ConfiguredHeatQueue::visual_capacity(){self.guest_visuals.pop_first();}
+        self.guest_visuals.insert(serial,GuestConfiguredVisual{binding,launch:ConfiguredLaunchId{equipped,command_sequence:command,
+            source_sequence:source,serial,mount_generation:owner.mount_generation},terminal:None});
+    }
+    fn guest_lifecycles(&mut self,events:&[ConfiguredVisualEvent])->Vec<(SessionBinding,ConfiguredLifecycle)>{
+        let mut out=Vec::new();
+        for &event in events{
+            if event.actor()!=crate::preview_coop::GUEST_PEER{continue;}
+            let(serial,generation,tool,now)=match event{
+                ConfiguredVisualEvent::Path{action,observed_owner_s,..}=>(action.serial,action.mount_generation,action.tool_index,observed_owner_s),
+                ConfiguredVisualEvent::ActivationOnly{serial,mount_generation,tool_index,observed_owner_s,..}=>(serial,mount_generation,tool_index,observed_owner_s),
+            };
+            let Some(meta)=self.guest_visuals.get(&serial).copied().filter(|m|m.launch.mount_generation==generation&&usize::from(m.launch.equipped.index)==tool)else{continue;};
+            let phase=match event{
+                ConfiguredVisualEvent::ActivationOnly{..}=>ConfiguredLifecyclePhase::ActivationOnly,
+                ConfiguredVisualEvent::Path{action,stage:ConfiguredVisualStage::Started,..}=>ConfiguredLifecyclePhase::Started{
+                    origin_body:action.origin_body.to_array(),end_body:action.end_body.to_array(),due_owner_s:action.due_owner_s},
+                ConfiguredVisualEvent::Path{stage:ConfiguredVisualStage::Ground{point_body,normal_body,changed},..}=>{
+                    let Some(GuestConfiguredTerminal::Ground{source,session,command,changed:actual})=meta.terminalelse{continue;};
+                    if changed!=actual{continue;}
+                    ConfiguredLifecyclePhase::Ground{source_sequence:source,receipt_session:session,receipt_command:command,
+                        point_body:point_body.to_array(),normal_body:normal_body.map(|n|n.to_array()),changed}
+                }
+                ConfiguredVisualEvent::Path{stage:ConfiguredVisualStage::Object{point_body,normal_body,changed},..}=>{
+                    let Some(GuestConfiguredTerminal::Object{source,revision,changed:actual})=meta.terminal else{continue;};
+                    if changed!=actual{continue;}
+                    ConfiguredLifecyclePhase::Object{source_sequence:source,object_revision:revision,point_body:point_body.to_array(),
+                        normal_body:normal_body.map(|n|n.to_array()),changed}
+                }
+                ConfiguredVisualEvent::Path{stage:ConfiguredVisualStage::NoContact,..}=>ConfiguredLifecyclePhase::NoContact,
+                ConfiguredVisualEvent::Path{stage:ConfiguredVisualStage::Cancelled,..}=>ConfiguredLifecyclePhase::Cancelled,
+            };
+            if !matches!(phase,ConfiguredLifecyclePhase::Started{..}){self.guest_visuals.remove(&serial);}
+            let v=ConfiguredLifecycle{launch:meta.launch,owner_now_s:now,phase};
+            if v.validate().is_ok(){out.push((meta.binding,v));}
+        }
+        // If a visual reset or congestion discarded terminal events, do not
+        // retain abandoned read-only records after their real token is gone.
+        let tokens=&self.tokens;
+        self.guest_visuals.retain(|serial,_|tokens.contains_key(serial));
+        out
     }
 }
 struct SessionHostRouter<'a, 'w, 's> {
@@ -395,6 +455,8 @@ struct SessionHostRouter<'a, 'w, 's> {
     thickness: f64,
     marks: &'a mut GlobalObjectMarks,
     configured:&'a mut HostConfiguredEffects,
+    guest_configured:Option<(SessionBinding,GuestEquipment)>,
+    configured_source:Option<u64>,
 }
 impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
     fn resolve(
@@ -423,7 +485,8 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
             SessionHeatTarget::Ground(g) => Some(RoutedHeatContact::Ground(g)),
             SessionHeatTarget::Object(h) => Some(RoutedHeatContact::Object(h)),
             SessionHeatTarget::ExposedGround(_)|SessionHeatTarget::Blocked{..}|SessionHeatTarget::Miss
-                if q.binding.peer==crate::preview_coop::HOST_PEER&&matches!(&tool.effect,ForestHeatEffect::Configured(_))=>
+                if (q.binding.peer==crate::preview_coop::HOST_PEER||self.guest_configured.is_some_and(|(b,e)|b==q.binding&&usize::from(e.index)==q.tool_index))
+                    &&matches!(&tool.effect,ForestHeatEffect::Configured(_))=>
                     Some(RoutedHeatContact::ConfiguredNoContact),
             SessionHeatTarget::ExposedGround(_) if q.binding.peer==crate::preview_coop::GUEST_PEER&&q.tool_index<DIRECT_COUNT&&tool.id==EQUIPMENT_IDS[q.tool_index]&&matches!(&tool.effect,ForestHeatEffect::Direct)=>
                 Some(RoutedHeatContact::GuestDirectNoContact(DirectNoContact::ExposedGround)),
@@ -493,21 +556,28 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
     }
     fn commit_configured_activation(&mut self,q:HostRouteQuery,accepted:AcceptedConfiguredActivation,
         economy:&ForestEconomy,now:f64)->Result<(),String>{
-        if q.binding!=accepted.binding()||q.binding.peer!=crate::preview_coop::HOST_PEER
+        let guest=accepted.guest_equipment();
+        if q.binding!=accepted.binding()||(q.binding.peer!=crate::preview_coop::HOST_PEER
+            &&!guest.is_some_and(|e|self.guest_configured==Some((q.binding,e))&&usize::from(e.index)==q.tool_index))
             ||q.tool_index!=accepted.tool_index()||accepted.sequence()==0{return Err("foreign configured activation".into());}
-        let owner=self.configured.owner(q,now)?;
+        let owner=self.configured.owner(q,now,guest)?;
         self.configured.serial=self.configured.serial.checked_add(1).ok_or("configured host action sequence exhausted")?;
-        self.configured.queue.note_activation_only(HostConfiguredEffects::EPOCH,now,owner,self.configured.serial,
-            q.tool_index,economy,accepted.pulse()).map_err(|e|format!("{e:?}"))
+        let serial=self.configured.serial;
+        self.configured.queue.note_activation_only(HostConfiguredEffects::EPOCH,now,owner,serial,
+            q.tool_index,economy,accepted.pulse()).map_err(|e|format!("{e:?}"))?;
+        self.configured.note_guest(q.binding,guest,accepted.sequence(),accepted.source_sequence(),owner,serial);
+        Ok(())
     }
     fn commit_configured(
         &mut self,q:HostRouteQuery,accepted:AcceptedConfiguredPulse,
         contact:RoutedHeatContact,_frost:&FrostSurface,economy:&ForestEconomy,now:f64,
     )->Result<(),String>{
-        if q.binding!=accepted.binding() || q.tool_index!=accepted.aim().tool_index {
+        let guest=accepted.guest_equipment();
+        if q.binding!=accepted.binding() || q.tool_index!=accepted.aim().tool_index
+            ||guest.is_some_and(|e|self.guest_configured!=Some((q.binding,e))||usize::from(e.index)!=q.tool_index) {
             return Err("foreign accepted configured action".into());
         }
-        let owner=self.configured.owner(q,now)?;
+        let owner=self.configured.owner(q,now,guest)?;
         self.configured.serial=self.configured.serial.checked_add(1)
             .ok_or("configured host action sequence exhausted")?;
         let serial=self.configured.serial;
@@ -520,6 +590,7 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
         self.configured.queue.enqueue_accepted(HostConfiguredEffects::EPOCH,now,
             owner,serial,q.tool_index,economy,accepted.pulse(),aim,distance,visual_end)
             .map_err(|e|format!("{e:?}"))?;
+        self.configured.note_guest(q.binding,guest,accepted.sequence(),accepted.source_sequence(),owner,serial);
         self.configured.tokens.insert(serial,accepted);
         Ok(())
     }
@@ -527,17 +598,17 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
         &mut self,input:RoutedHostFrameInput,frost:&FrostSurface,economy:&ForestEconomy,now:f64,
     )->Result<Option<HostConfiguredCompletion>,String>{
         if !self.configured.initialized {return Ok(None);}
-        self.configured.synchronize(input,economy);
+        self.configured.synchronize(input,economy,self.guest_configured);
         self.configured.ready.extend(self.configured.queue.take_due(HostConfiguredEffects::EPOCH,now)
             .map_err(|e|format!("{e:?}"))?);
         let Some(event)=self.configured.ready.pop_front() else { return Ok(None); };
         let accepted=self.configured.tokens.remove(&event.serial())
             .ok_or("due configured effect missing accepted action token")?;
         let visual=event.visual();
-        let Some(&(binding,index,mount_generation))=self.configured.mounts.get(&event.owner().actor)
+        let Some(&(binding,index,mount_generation,equipped))=self.configured.mounts.get(&event.owner().actor)
             else {self.configured.queue.note_visual(visual,ConfiguredVisualStage::Cancelled,now);return Ok(Some(HostConfiguredCompletion::NoGround));};
         let owner=ConfiguredHeatOwner{actor:event.owner().actor,mount_generation};
-        if binding!=accepted.binding() || !event.matches_current(
+        if binding!=accepted.binding()||equipped!=accepted.guest_equipment() || !event.matches_current(
             HostConfiguredEffects::EPOCH,owner,index,economy,
         ){self.configured.queue.note_visual(visual,ConfiguredVisualStage::Cancelled,now);return Ok(Some(HostConfiguredCompletion::NoGround));}
         let a=event.aim();
@@ -565,11 +636,24 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
                 ).map_err(|e|format!("{e:?}"))?;
                 let ObjectContactOutcome::Object(hit)=result.outcome else {return Err("due configured object no longer matched actual surface".into());};
                 if hit.site!=contact.site{return Err("due configured object no longer matched actual surface".into());}
+                if let (Some(source),Some(meta))=(self.configured_source,self.configured.guest_visuals.get_mut(&visual.serial)){
+                    meta.terminal=Some(GuestConfiguredTerminal::Object{source,revision:self.marks.revision(),changed:result.changed});
+                }
                 self.configured.queue.note_visual(visual,ConfiguredVisualStage::Object{point_body:hit.live_body_point,normal_body:hit.body_normal.try_normalize(),changed:result.changed},now);
                 Ok(Some(HostConfiguredCompletion::NoGround))
             }
             _=>{self.configured.queue.note_visual(visual,ConfiguredVisualStage::NoContact,now);Ok(Some(HostConfiguredCompletion::NoGround))},
         }
+    }
+    fn current_configured_source(&mut self,source:u64){self.configured_source=Some(source);}
+    fn configured_ground_receipt(&mut self,visual:ConfiguredVisualAction,contact:crate::global_heat::GroundContact,action:&HostAction,now:f64){
+        if let (Some(d),Some(meta))=(action.delta.as_deref(),self.configured.guest_visuals.get_mut(&visual.serial)){
+            if d.accepted.peer==crate::preview_coop::HOST_PEER&&action.initiating_peer==crate::preview_coop::GUEST_PEER{
+                meta.terminal=Some(GuestConfiguredTerminal::Ground{source:d.sequence,session:d.accepted.session,command:d.accepted.sequence,
+                    changed:!d.frost.changed_tiles.is_empty()});
+            }
+        }
+        self.configured_ground_committed(visual,contact,action.credited_m2>0.,now)
     }
     fn configured_ground_committed(&mut self,visual:ConfiguredVisualAction,contact:crate::global_heat::GroundContact,changed:bool,now:f64){
         self.configured.queue.note_visual(visual,ConfiguredVisualStage::Ground{point_body:contact.point,normal_body:self.terrain.sample(contact.direction).and_then(|s|s.normal.try_normalize()),changed},now);
@@ -1137,6 +1221,28 @@ impl GlobalSessionBridge {
             _=>Err("V9 equipment is only a network capability".into()),
         }
     }
+    /// Explicit V10 only on actual, unstarted configured extended network
+    /// authority. The old V9 direct-only selector remains unchanged.
+    pub(crate) fn enable_guest_equipment_v10(&mut self)->Result<(),String>{
+        if self.extended_authority.is_none()||!self.extended_configured_heat||self.authority_started||self.fault.is_some(){
+            return Err("V10 requires real unstarted configured extended session".into());}
+        match &mut self.authority{
+            SessionAuthority::Host{host,..}=>host.enable_guest_equipment_v10(),
+            SessionAuthority::Guest{guest}=>guest.enable_guest_equipment_v10(),
+            _=>Err("V10 equipment is only a network capability".into()),
+        }
+    }
+    pub(crate) fn host_guest_configured_equipment(&self,binding:SessionBinding)->Option<GuestEquipment>{
+        if self.fault.is_some(){return None;}
+        match &self.authority{SessionAuthority::Host{host,..}=>host.guest_configured_equipment(binding),_=>None}
+    }
+    pub(crate) fn guest_equipment_v10_status(&self)->(bool,bool,bool){
+        match &self.authority{SessionAuthority::Guest{guest} if guest.guest_configured_equipment_opted()=>(true,guest.guest_equipment_snapshot().is_some(),guest.guest_equipment_unsupported()),_ =>(false,false,false)}
+    }
+    pub(crate) fn confirmed_guest_configured_clock(&self)->Option<ConfiguredClock>{
+        if self.fault.is_some(){return None;}
+        match &self.authority{SessionAuthority::Guest{guest}=>guest.confirmed_configured_clock(),_=>None}
+    }
     pub(crate) fn host_guest_equipment(&self,binding:SessionBinding)->Option<GuestEquipment>{
         if self.fault.is_some(){return None;}
         match &self.authority{SessionAuthority::Host{host,..}=>host.guest_equipment(binding),_=>None}
@@ -1434,7 +1540,7 @@ impl GlobalSessionBridge {
     pub fn invalidate_configured_scene(&mut self){
         self.solo_configured.queue.cancel_actor(SoloConfiguredEffects::ACTOR);
         self.host_configured.cancel_all();
-        self.solo_configured.queue.reset_visual();self.host_configured.queue.reset_visual();
+        self.solo_configured.queue.reset_visual();self.host_configured.queue.reset_visual();self.host_configured.guest_visuals.clear();
     }
     fn take_configured_visual_batch(&mut self)->ConfiguredVisualBatch {
         let active=self.economy().is_some_and(ForestEconomy::configured_heat_enabled)&&self.extended_authority.is_some();
@@ -1443,6 +1549,15 @@ impl GlobalSessionBridge {
             SessionRole::Host=>self.host_configured.queue.take_visual(),
             SessionRole::Guest=>return ConfiguredVisualBatch::default(),
         };
+        // The configured notices leave only after the actual Host frame,
+        // canonical story/paid receipt and object mark publication succeeded.
+        if self.role()==SessionRole::Host{
+            let notices=self.host_configured.guest_lifecycles(&events);
+            if active&&self.fault.is_none(){if let SessionAuthority::Host{host,..}=&mut self.authority{
+                for (binding,event) in notices{let _=host.publish_guest_configured_lifecycle(binding,event);}
+                let _=host.publish_guest_configured_clock();
+            }}
+        }
         if active {
             ConfiguredVisualBatch{world:self.extended_authority,owner_now_s,reset,events}
         } else {ConfiguredVisualBatch::default()}
@@ -2406,6 +2521,7 @@ impl GlobalSessionBridge {
                     } else {
                         0.
                     };
+                    let guest_configured=guest.and_then(|g|host.guest_configured_equipment(g.binding).map(|e|(g.binding,e)));
                     let mut owner = SessionHostRouter {
                         world,
                         scene,
@@ -2414,6 +2530,7 @@ impl GlobalSessionBridge {
                         thickness: self.runtime.snow_depth_m(),
                         marks,
                         configured:&mut self.host_configured,
+                        guest_configured,configured_source:None,
                     };
                     host.tick_routed_observed(
                         terrain,
@@ -2448,7 +2565,7 @@ impl GlobalSessionBridge {
                 // binding that accepted its own launch in this same poll.
                 if let Some(event)=network.network_events.iter().rev().find(|e|matches!(e,HostEvent::Connected(_)|HostEvent::Disconnected(_))){
                     let stale=match event {
-                        HostEvent::Connected(binding)=>self.host_configured.mounts.get(&crate::preview_coop::GUEST_PEER).is_some_and(|(old,_,_)|old!=binding),
+                        HostEvent::Connected(binding)=>self.host_configured.mounts.get(&crate::preview_coop::GUEST_PEER).is_some_and(|(old,_,_,_)|old!=binding),
                         HostEvent::Disconnected(_)=>true,_=>false,
                     };
                     if stale{self.host_configured.cancel_actor(crate::preview_coop::GUEST_PEER);}
@@ -2518,6 +2635,9 @@ impl GlobalSessionBridge {
                         &&!network.network_events.iter().any(|e|matches!(e,HostEvent::Error(_)))){
                     Ok(changed)=>changed,Err(e)=>{fault=Some(format!("V9 guest equipment frame fault: {e}"));false},
                 };
+                // A real guest equip-generation change revokes its previous
+                // actual accepted-but-pending configured queue at frame tail.
+                self.host_configured.cancel_changed_guest(host);
                 // A real selection change invalidates the previous local
                 // mount immediately, even when the shop paused simulation.
                 // Do not keep its accepted-but-unresolved events until the
@@ -2539,7 +2659,7 @@ impl GlobalSessionBridge {
                 }
             }
             SessionAuthority::Guest { guest } => {
-                let network = guest.poll();
+                let mut network = guest.poll();
                 if guest.guest_action_opted(){guest.request_action_support()?;}
                 if guest.guest_equipment_opted(){guest.request_equipment_snapshot()?;}
                 if self.guest_world_time_opt_in && guest.surface().is_some() {
@@ -2586,6 +2706,15 @@ impl GlobalSessionBridge {
                     self.object_wire_error = Some(e.clone());
                     return Err(e);
                 }
+                // No low-level object packet alone vouches for a receiving
+                // mark. Only the same canonical validated object replica and
+                // current authenticated binding may expose configured events.
+                let mark_revision=self.guest_objects.as_ref().and_then(|state|state.current(guest,self.guest_binding)).and_then(|m|m.read()).map(|m|m.revision());
+                network.events.retain(|event|match event {
+                    GuestEvent::ConfiguredLifecycle{binding,event}=>self.guest_binding==Some(*binding)&&mark_revision.is_some()
+                        &&match event.phase{ConfiguredLifecyclePhase::Object{object_revision,..}=>mark_revision==Some(object_revision),_=>true},
+                    _=>true,
+                });
                 let enabled = guest.surface().is_some()
                     && input.local.controls_enabled
                     && !input.local.shop_open;
@@ -2621,7 +2750,8 @@ impl GlobalSessionBridge {
                     let Some((_,_,_,tool,Some(expected)))=guest_scene else{return Err("V9 shop lacks validated actual guest scene/catalogue".into());};
                     if !input.local.shop_open||!input.local.shop_allowed||dt_s<=0.||guest.confirmed_guest_foot_pose().is_none()
                         ||self.guest_objects.as_ref().and_then(|state|state.current(guest,self.guest_binding)).is_none()
-                        ||usize::from(expected.index)>=DIRECT_COUNT||tool.id!=EQUIPMENT_IDS[usize::from(expected.index)]{
+                        ||!expected.validate_for(if guest.guest_configured_equipment_opted(){EquipmentWireMode::ConfiguredV10}else{EquipmentWireMode::DirectV9})
+                        ||tool.id!=EQUIPMENT_IDS[usize::from(expected.index)]{
                         return Err("V9 shop not ready in current confirmed guest scene".into());
                     }
                     let(index,kind)=match action{ShopAction::Purchase(i)=>(i,EquipmentOrderKind::Purchase),
@@ -2655,8 +2785,10 @@ impl GlobalSessionBridge {
                             if guest.guest_equipment_opted(){
                                 let Some(expected)=equipment else{return Ok(None);};
                                 let Some(snapshot)=guest.guest_equipment_snapshot()else{return Ok(None);};
-                                if snapshot.equipped!=expected||guest.guest_equipment_pending().is_some()||usize::from(expected.index)>=DIRECT_COUNT
-                                    ||tool.id!=EQUIPMENT_IDS[usize::from(expected.index)]||!matches!(&tool.effect,ForestHeatEffect::Direct){return Ok(None);}
+                                let mode=if guest.guest_configured_equipment_opted(){EquipmentWireMode::ConfiguredV10}else{EquipmentWireMode::DirectV9};
+                                let index=usize::from(expected.index);
+                                if snapshot.equipped!=expected||guest.guest_equipment_pending().is_some()||!expected.validate_for(mode)
+                                    ||tool.id!=EQUIPMENT_IDS[index]||matches!(&tool.effect,ForestHeatEffect::Configured(_))!=(index>=DIRECT_COUNT){return Ok(None);}
                             }
                             let eye_height_m = standing_scene_eye_height(
                                 terrain, support, &pose, self.runtime.settings().stand_body_m,
