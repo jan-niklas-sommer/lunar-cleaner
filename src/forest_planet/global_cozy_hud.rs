@@ -51,15 +51,10 @@ fn de(n: f64, digits: usize) -> String {
 fn valid_dir(d: DVec3) -> Option<DVec3> {
     (d.is_finite() && d.length_squared() > 0.0).then(|| d.normalize())
 }
-fn home_distance(layout: &ForestLayout, direction: DVec3) -> Option<f64> {
-    let d = valid_dir(direction)?;
-    let home = layout.villages().iter().find(|v| v.is_homebase)?;
-    Some(
-        layout.radius_m()
-            * d.cross(home.direction)
-                .length()
-                .atan2(d.dot(home.direction)),
-    )
+fn home_distance(radius_m:f64,direction:DVec3,home:DVec3)->Option<f64>{
+    if !radius_m.is_finite()||radius_m<=0.||!home.is_finite()||!home.is_normalized(){return None;}
+    let d=valid_dir(direction)?;
+    Some(radius_m*d.cross(home).length().atan2(d.dot(home)))
 }
 // Village restoration is an intermediate milestone (98%), not planet
 // completion. Use the actual confirmed story flag AND exact integer total;
@@ -76,6 +71,13 @@ fn story_goal(s: StoryHud) -> String {
     )
 }
 pub fn snapshot(v: GlobalHudRead<'_>) -> HudSnapshot {
+    let home=v.layout.villages().iter().find(|a|a.is_homebase).map(|a|a.direction);
+    snapshot_with_homebase(v,home)
+}
+/// The normal-world caller supplies the actual owner-confirmed standalone
+/// Homebase direction. None deliberately hides radio rather than replacing
+/// a missing selected original base with the historical home village.
+pub fn snapshot_with_homebase(v:GlobalHudRead<'_>,homebase_direction:Option<DVec3>)->HudSnapshot{
     if !v.active {
         return HudSnapshot::default();
     }
@@ -98,7 +100,8 @@ pub fn snapshot(v: GlobalHudRead<'_>) -> HudSnapshot {
         .map(story_goal)
         .or_else(|| actual_area.map(|area| format!("{} m² aufgetaut", de(area, 2))));
     let radio =
-        home_distance(v.layout, v.direction).map(|dist| format!("Basis · {} m", de(dist, 0)));
+        homebase_direction.and_then(|home|home_distance(v.layout.radius_m(),v.direction,home))
+            .map(|dist|format!("Basis · {} m",de(dist,0)));
     let tool = v.selected_tool.or_else(|| v.economy.map(|e| e.selected()));
     let scan = v.surface.and_then(|s| {
         let d = valid_dir(v.scan_direction.unwrap_or(v.direction))?;
@@ -163,6 +166,15 @@ pub fn snapshot(v: GlobalHudRead<'_>) -> HudSnapshot {
 mod story_goal_tests {
     use super::*;
     use crate::progression::{AreaUnits, ProgressWorldId};
+
+    #[test]
+    fn radio_uses_explicit_body_direction_not_the_old_village(){
+        let radius=2000.;let angle:f64=180./radius;
+        let base=DVec3::new(angle.cos(),angle.sin(),0.);
+        assert_eq!(home_distance(radius,DVec3::X,DVec3::X),Some(0.));
+        assert!((home_distance(radius,DVec3::X,base).unwrap()-180.).abs()<1e-8);
+        assert_eq!(home_distance(radius,DVec3::X,DVec3::ZERO),None);
+    }
 
     #[test]
     fn exact_planet_flag_and_total_not_village_milestone() {

@@ -6,6 +6,8 @@ use crate::{
     global_story_adapter::{GlobalStoryAdapter, GlobalStoryView},
     layout::{ForestLayout, RoadSegment, VillageAnchor, VillageId},
     preview_story::{StoryHud, StorySettings, VillagePresentation},
+    preview_world_support::NormalHomebasePlan,
+    terrain::ForestTerrain,
     progression::{AreaUnits, ProgressWorldId},
     receipt_regions::RegionPartition,
     thaw::{FrostCell, FrostFace, FrostSurface},
@@ -68,6 +70,16 @@ pub struct MapBearing {
     /// where no unique direction exists; do not render a misleading arrow.
     pub relative_rad: Option<f64>,
 }
+/// The actual navigation anchor is not necessarily a story village. Legacy
+/// maps retain their original village association; a selected standalone
+/// Homebase has no VillageId and cannot award or fake a village milestone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MapHomebase {
+    pub direction:DVec3,
+    pub village:Option<VillageId>,
+    pub distance_m:f64,
+    pub relative_rad:Option<f64>,
+}
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MapVillage {
     pub anchor: VillageAnchor,
@@ -104,7 +116,7 @@ pub struct GlobalMapFrame {
     pub remaining: AreaUnits,
     pub current_frost: MapFrostPoint,
     pub villages: Vec<MapVillage>,
-    pub homebase: MapBearing,
+    pub homebase: MapHomebase,
     /// Nearest village with positive remaining confirmed story area, even
     /// after its restored milestone. Not a claim that the rest of the planet
     /// is already clear: outside-region snow is accounted by planet total.
@@ -117,6 +129,8 @@ pub struct GlobalMapAdapter {
     resolution: u32,
     road_geometry: Box<[RoadSegment]>,
     villages: Box<[VillageAnchor]>,
+    homebase_direction:DVec3,
+    homebase_village:Option<VillageId>,
     total: AreaUnits,
     probe_side: u16,
 }
@@ -151,15 +165,36 @@ impl GlobalMapAdapter {
         if roads.windows(2).any(|p| p[0].id == p[1].id) {
             return Err("duplicate actual road ID".into());
         }
+        let base=*villages.iter().find(|v|v.is_homebase).ok_or("missing verified home village")?;
         Ok(Self {
             world: partition.world(),
             radius_m: layout.radius_m(),
             resolution: surface.face_resolution(),
             road_geometry: roads.into_boxed_slice(),
             villages: villages.into_boxed_slice(),
+            homebase_direction:base.direction,homebase_village:Some(base.id),
             total: partition.planet_total_units(),
             probe_side,
         })
+    }
+    /// The caller must pass the actual selected and owner-bound frozen plan,
+    /// not a second candidate placement. Keep the existing story partition
+    /// and all of its original village identities unchanged.
+    pub fn new_with_normal_homebase(layout:&ForestLayout,terrain:&ForestTerrain,surface:&FrostSurface,
+        settings:&StorySettings,probe_side:u16,plan:&NormalHomebasePlan)->Result<Self,String>{
+        let direction=normal_homebase_direction(layout,terrain,plan)?;
+        let mut map=Self::new(layout,surface,settings,probe_side)?;
+        map.homebase_direction=direction;map.homebase_village=None;
+        Ok(map)
+    }
+    pub fn homebase_direction(&self)->DVec3{self.homebase_direction}
+    pub fn homebase_village(&self)->Option<VillageId>{self.homebase_village}
+    #[cfg(test)]
+    pub(crate) fn detached_marker_fixture(&mut self,direction:DVec3){
+        // Presentation-only fixture. The production constructor accepts only
+        // a real matching NormalHomebasePlan, never a free navigation anchor.
+        assert!(direction.is_finite()&&direction.is_normalized());
+        self.homebase_direction=direction;self.homebase_village=None;
     }
     pub fn world(&self) -> ProgressWorldId {
         self.world
@@ -238,6 +273,7 @@ impl GlobalMapAdapter {
         story: &GlobalStoryView,
         player: MapPlayerPose,
     ) -> Result<GlobalMapFrame, String> {
+        if self.homebase_village.is_none(){return Err("selected normal Homebase map is not authenticated for Guest".into());}
         self.frame(
             surface,
             player,
@@ -293,11 +329,8 @@ impl GlobalMapAdapter {
         {
             return Err("inconsistent map story status".into());
         }
-        let homebase = villages
-            .iter()
-            .find(|v| v.anchor.is_homebase)
-            .ok_or("missing homebase")?
-            .bearing;
+        let (distance_m,relative_rad)=point_bearing(player,self.homebase_direction,self.radius_m);
+        let homebase=MapHomebase{direction:self.homebase_direction,village:self.homebase_village,distance_m,relative_rad};
         let nearest_remaining_village = villages
             .iter()
             .filter(|v| v.remaining != AreaUnits::ZERO)
@@ -319,6 +352,14 @@ impl GlobalMapAdapter {
         })
     }
 }
+/// One immutable actual plan origin, also usable by the HUD if its optional
+/// map raster cannot be created. In normal selection a missing proof is an
+/// error, not permission to fall back to the old village marker.
+pub fn normal_homebase_direction(layout:&ForestLayout,terrain:&ForestTerrain,plan:&NormalHomebasePlan)->Result<DVec3,String>{
+    if !plan.matches(terrain,layout){return Err("selected normal Homebase does not match frozen map terrain/layout".into());}
+    plan.base().frame.origin.try_normalize().filter(|d|d.is_finite()&&d.is_normalized())
+        .ok_or_else(||"invalid selected normal Homebase origin".into())
+}
 fn remaining(total: AreaUnits, thawed: AreaUnits) -> Result<AreaUnits, String> {
     total
         .0
@@ -330,7 +371,10 @@ fn remaining_area(v: VillagePresentation) -> Result<AreaUnits, String> {
     remaining(v.progress.total_area, v.progress.thawed_area)
 }
 fn bearing(player: MapPlayerPose, anchor: VillageAnchor, radius: f64) -> MapBearing {
-    let direction = anchor.direction;
+    let (distance_m,relative_rad)=point_bearing(player,anchor.direction,radius);
+    MapBearing{target:anchor.id,distance_m,relative_rad}
+}
+fn point_bearing(player:MapPlayerPose,direction:DVec3,radius:f64)->(f64,Option<f64>){
     let arc = player
         .direction
         .cross(direction)
@@ -341,11 +385,7 @@ fn bearing(player: MapPlayerPose, anchor: VillageAnchor, radius: f64) -> MapBear
         let right = player.heading.cross(player.direction);
         tangent.dot(right).atan2(tangent.dot(player.heading))
     });
-    MapBearing {
-        target: anchor.id,
-        distance_m: arc * radius,
-        relative_rad,
-    }
+    (arc*radius,relative_rad)
 }
 
 #[cfg(test)]
@@ -446,7 +486,8 @@ mod map_tests {
         assert_eq!(first.story.planet_thawed, AreaUnits::ZERO);
         assert_eq!(first.remaining, first.story.planet_total);
         assert_eq!(first.current_frost.frost, 255);
-        assert_eq!(first.homebase.target, home.id);
+        assert_eq!(first.homebase.village, Some(home.id));
+        assert_eq!(first.homebase.direction,home.direction);
         assert!(first.homebase.distance_m < 1e-8);
         assert_eq!(first.homebase.relative_rad, None);
         assert_eq!(first.story.nearby.unwrap().progress.id, home.id.0);
