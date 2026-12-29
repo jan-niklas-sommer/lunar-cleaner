@@ -1922,30 +1922,6 @@
       "updated": "2026-12-29T17:46:12+00:00"
     },
     {
-      "task": "E259-NATIVE-MATERIAL-AUDIT",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E259-current-native-materials.md"
-      ],
-      "note": "Exact current pinned actual original material asset closure and source-path metadata audit, historical-only cart/boat separate, no model or asset modification and no native proof claims",
-      "updated": "2026-12-29T17:48:56+00:00"
-    },
-    {
-      "task": "E268-PREPARED-INDUSTRY-TOPOLOGY",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_industry_topology.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "src/forest_planet/global_industry_view.rs",
-        "src/forest_planet/global_industry_state.rs",
-        "docs/abnahme/E268-network-industry.md"
-      ],
-      "note": "Exact immutable confirmed paid topology from current world/lease, reuse original physical model/seat/connector and existing IndustryRestore proof, bounded staged no spawn/collider/readiness activation; mandatory ACK gate later",
-      "updated": "2026-12-29T17:50:57+00:00"
-    },
-    {
       "task": "E267-JETPACK-NATIVE",
       "slot": 3,
       "state": "working",
@@ -1986,6 +1962,31 @@
       ],
       "note": "Exact original native base/station owner dynamic pose and neutral structural proof, whitelisted cloth mesh only, preserve COL and model/collision, no new renderer or whole Leben; visual hook later",
       "updated": "2026-12-29T17:56:03+00:00"
+    },
+    {
+      "task": "E259-ACTUAL-MIPS",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_mips.rs",
+        "docs/abnahme/E259-current-native-materials.md"
+      ],
+      "note": "Exact allowlisted 34 actual new approved map paths, existing color-correct mip generator, correct sRGB/linear and no blanket filename matches, no asset rewrite",
+      "updated": "2026-12-29T17:56:55+00:00"
+    },
+    {
+      "task": "E268-INDUSTRY-V15-STRUCTURAL",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/transport.rs",
+        "src/forest_planet/global_industry_topology_wire.rs",
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "docs/abnahme/E268-network-industry.md"
+      ],
+      "note": "Explicit mandatory reliable ordered topology offer/ACK/grant/revoke over existing actual selected socket and frozen FRINDVW1 bounded structure, deny all stateful Guest before grant, no legacy/default change, native roots later",
+      "updated": "2026-12-29T17:56:57+00:00"
     }
   ],
   "acks": [
@@ -2047,5 +2048,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:56:04+00:00"
+  "reported_at": "2026-12-29T17:56:57+00:00"
 }
