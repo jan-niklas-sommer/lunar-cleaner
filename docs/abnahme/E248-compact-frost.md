@@ -27,6 +27,10 @@ gehören **nicht** in den Index. Kein zweiter sichtbarer/physischer Zustand.
 - Streng geordnete, disjunkte und nicht aneinandergrenzende Zeilen erlauben
   vorab validiertes Restore, exakte Zugehörigkeit, monotone Nachfolger und
   den nächsten nicht vollständig freien Kachelindex ohne Vollscan.
+  Zusätzliche geprüfte Morton-Code-/Kachelschlüssel, Intervall-/Quadrat-
+  Schnittabfragen und lokal begrenzte erste Lücke ermöglichen später den
+  disjunkten Mixed-Index auf demselben Morton-Raster und exakte
+  Regional-/Renderer-Prüfungen ohne globalen Snapshot.
 - Maximale ausgerichtete Quadrate zerlegen dieselben Intervalle disjunkt
   zur späteren analytischen Kugelfläche über bestehende Chart-Integrale.
   Kein Entfernen/Interpolieren von Frostwerten, keine Gameplayfreigabe.
@@ -73,6 +77,7 @@ gehören **nicht** in den Index. Kein zweiter sichtbarer/physischer Zustand.
 Diese Quelle enthält Regressionen für sämtliche 4×4-Masken, doppelte
 Einfügungen, beidseitige Zusammenfassung, fehlerhafte Restores,
 Monotonie, exakte quadratische Partition, ungefüllten Cursor und
+exakte lokale Schnitt-/Lückenabfragen über sämtliche Intervalle eines 8×8-Tests und
 sechs Vollflächen bei echter feiner Auflösung. Der erste reine
 Indexbaustein ist getrennt von laufenden älteren Froständerungen abgelegt;
 die Einbindung in thaw.rs, Ausführung und vollständige Produktprüfung sind
