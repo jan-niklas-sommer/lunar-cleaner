@@ -1745,6 +1745,19 @@
       ],
       "note": "Actual accepted authenticated V8 decision only for native original Hauch sound/current scene effect; explicit flag before dispatch, no ACK/guess, no legacy changes/tests.",
       "updated": "2026-12-29T14:46:36+00:00"
+    },
+    {
+      "task": "E281-SWEEP-CONTROLS",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "docs/abnahme/E281-hd-movement-sweep.md",
+        "examples/forest_global_session_controls_cpu.rs"
+      ],
+      "note": "Exact authenticated actor sweep propagation; no central edits or local tests",
+      "updated": "2026-12-29T14:50:09+00:00"
     }
   ],
   "acks": [
@@ -1806,5 +1819,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:46:38+00:00"
+  "reported_at": "2026-12-29T14:50:12+00:00"
 }
