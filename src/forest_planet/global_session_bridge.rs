@@ -40,7 +40,7 @@ use crate::{
     layout::ForestLayout,
     preview_aim::AimRay,
     preview_coop::{AcceptedConfiguredActivation, AcceptedConfiguredPulse, AcceptedObjectPulse, GuestEvent, HostEvent, JoinTicket, TransportScope},
-    preview_economy::{ForestEconomy, ForestHeatEffect, ForestTool},
+    preview_economy::{ForestEconomy, ForestHeatEffect, ForestTool,ResearchHeatFactors},
     preview_scene_contact::SceneContactQuery,
     preview_story::{StoryHud, StoryReceiptOutcome, StorySettings},
     preview_streaming_mesh::LocalFrame,
@@ -771,6 +771,7 @@ pub struct GlobalSessionBridge {
     world_time: Option<(WorldIdentity, GlobalWorldTime)>,
     extended_authority: Option<WorldIdentity>,
     extended_configured_heat:bool,
+    extended_research:bool,
     extended_active_frame: Option<ConfirmedWorldFrame>,
     external_robot_orders: BTreeSet<u32>,
     authority_started: bool,
@@ -801,6 +802,7 @@ impl GlobalSessionBridge {
             world_time: None,
             extended_authority: None,
             extended_configured_heat:false,
+            extended_research:false,
             extended_active_frame: None,
             external_robot_orders: BTreeSet::new(),
             authority_started: false,
@@ -1041,6 +1043,7 @@ impl GlobalSessionBridge {
         let mut bridge=Self::new(start,runtime,SessionAuthority::Guest{guest});
         bridge.extended_authority=Some(ticket.world);
         bridge.extended_configured_heat=identity.configured_heat_enabled();
+        bridge.extended_research=identity.research_enabled();
         bridge.guest_world_time_opt_in=identity.world_time_enabled();
         Ok(bridge)
     }
@@ -1072,10 +1075,38 @@ impl GlobalSessionBridge {
         if let Some(t)=time {t.snapshot().validate(world.profile).map_err(str::to_string)?;self.world_time=Some((world,t));}
         self.extended_authority=Some(world);
         self.extended_configured_heat=identity.configured_heat_enabled();
+        self.extended_research=identity.research_enabled();
         Ok(())
     }
     pub(crate) fn extended_world_identity(&self)->Option<WorldIdentity>{ self.extended_authority }
     pub(crate) fn configured_heat_capability(&self)->bool{self.extended_configured_heat}
+    /// Preflight the paid rank's future effect on the actual one economy
+    /// before the synchronous checkout. A factor-changing purchase cannot
+    /// alter an already accepted configured pulse in flight; activation-only
+    /// presentation has no Pending token and does not block this boundary.
+    pub(crate) fn validate_extended_research_heat(&self,world:WorldIdentity,factors:ResearchHeatFactors)->Result<(),String>{
+        if self.extended_authority!=Some(world)||!self.extended_research||self.fault.is_some()||self.role()==SessionRole::Guest {
+            return Err("foreign/faulted/read-only research effect authority".into());
+        }
+        let economy=self.economy().ok_or("missing actual research wallet")?;
+        economy.validate_research_heat_factors(factors)?;
+        if factors!=economy.research_heat_factors()&&(self.solo_configured.queue.pending_count()>0
+            ||self.host_configured.queue.pending_count()>0||!self.host_configured.tokens.is_empty()||!self.host_configured.ready.is_empty()) {
+            return Err("wait for already accepted configured heat before changing research terms".into());
+        }
+        Ok(())
+    }
+    /// The native typed rank owner calls only after actual confirmed payment
+    /// or complete detached restoration. No second area, cost, clock, rank
+    /// or wallet operation; the existing cadence uses the new terms next.
+    pub(crate) fn install_extended_research_heat(&mut self,world:WorldIdentity,factors:ResearchHeatFactors)->Result<(),String>{
+        self.validate_extended_research_heat(world,factors)?;
+        match &mut self.authority{
+            SessionAuthority::Solo{economy,..}=>economy.install_research_heat_factors(factors),
+            SessionAuthority::Host{host,..}=>host.install_research_heat_factors(world,factors),
+            SessionAuthority::Guest{..}=>Err("guest cannot install research effect".into()),
+        }
+    }
     pub(crate) fn with_extended_capture<T>(&self,layout:&ForestLayout,
         f:impl FnOnce(&CheckpointContext<'_>,&FrostSurface,&ForestEconomy,&GlobalStoryAdapter,
             Option<&crate::replica::ReplicaSnapshot>,&GlobalObjectMarks,WorldIdentity,Option<&GlobalWorldTime>)->Result<T,String>,

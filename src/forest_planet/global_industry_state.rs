@@ -295,7 +295,16 @@ impl IndustryState {
     pub fn tick(
         &mut self, owner: &mut impl IndustryAuthority, tick: u64, dt_s: f64, sunlight: f64,
     ) -> Result<IndustryFrame, String> {
+        self.tick_with_route_factor(owner,tick,dt_s,sunlight,1.0)
+    }
+    pub(crate) fn validate_route_factor(&self,factor:f64)->Result<(),String>{self.robots.validate_route_factor(factor)}
+    /// Existing host tick with an independently validated actual purchased
+    /// Robotics non-work relocation factor. No new energy, heat or timer.
+    pub(crate) fn tick_with_route_factor(
+        &mut self,owner:&mut impl IndustryAuthority,tick:u64,dt_s:f64,sunlight:f64,route_factor:f64,
+    )->Result<IndustryFrame,String>{
         self.check_owner(owner)?;
+        self.validate_route_factor(route_factor)?;
         if !dt_s.is_finite() || !(0.0..=MAX_TICK_S).contains(&dt_s)
             || !sunlight.is_finite() || !(0.0..=1.0).contains(&sunlight)
             || self.last_tick.is_some_and(|last| tick <= last)
@@ -313,8 +322,8 @@ impl IndustryState {
                 owner.apply_service(t,consumer,delivered)?;
             }
             let permits = owner.work_permits(tick,dt_s,self.robots.robots())?;
-            let intents = self.robots.advance(
-                tick,dt_s,owner.frost(),&permits,
+            let intents = self.robots.advance_with_route_factor(
+                tick,dt_s,owner.frost(),&permits,route_factor,
                 |id,kind,from,toward,seconds| owner.traverse_robot(id,kind,from,toward,seconds),
             )?;
             let mut receipts = Vec::new();

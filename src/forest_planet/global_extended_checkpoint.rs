@@ -17,7 +17,7 @@ use crate::{
     global_story_adapter::GlobalStoryAdapter,
     global_supply::{self, bounded_rows},
     global_world_time::WorldTimeSnapshot,
-    preview_economy::ForestEconomy,
+    preview_economy::{ForestEconomy,ResearchHeatFactors},
     replica::{ReplicaSnapshot, WorldIdentity},
     save::{ForestSave, ForestWorldIdentity},
     thaw::{FINE_FACE_RESOLUTION, FrostSurface},
@@ -495,6 +495,15 @@ fn validate_charge_frames(charge:&[ChargeFrontier;5])->Result<u64,String> {
 }
 struct ValidatedExternalSpend {total:f64,addition_count:u64}
 
+/// One exact derivation from the validated paid mutable research state.
+/// Rank zero/no section returns identity, never modifies immutable catalog.
+pub(crate) fn paid_research_heat_factors(research:Option<&GlobalResearch>)->Result<ResearchHeatFactors,String>{
+    match research {
+        None=>Ok(ResearchHeatFactors::default()),
+        Some(state)=>{let effects=state.effects();ResearchHeatFactors::new(effects.normal_heat,effects.plasma_process)}
+    }
+}
+
 /// Exact same detached tool restore + one *proven* external total. The
 /// chronological live wallet can differ by roundoff from separate sums;
 /// preserve exact saved bits while validating both independently.
@@ -703,6 +712,9 @@ pub fn capture_extended_checkpoint(
         }
     }
     let proof=parts.ledger.prove(parts.industry,parts.research,parts.garage.zip(profiles.fleet.as_ref()))?;
+    if economy.research_heat_factors()!=paid_research_heat_factors(parts.research)? {
+        return Err("actual effective heat does not match the confirmed paid research ranks".into());
+    }
     let marks=objects.snapshot();
     let marks=if marks.entries.is_empty()&&marks.revision==0{None}else{Some(marks)};
     let core=global_checkpoint::capture_checkpoint_payload(
@@ -954,7 +966,12 @@ fn restore_extended_payload(
     let proof=ledger.prove(industry.as_ref(),research.as_ref(),garage.as_ref().zip(profiles.fleet.as_ref()))?;
     // Drop the detached pre-wallet view before restoring the complete spend.
     drop(old_owner);
-    let loaded=restore_prepared_wallet(context,cp.core.forest(),&proof,prepared)?;
+    let mut loaded=restore_prepared_wallet(context,cp.core.forest(),&proof,prepared)?;
+    // Only the detached actual wallet reconstructed above, AFTER all paid
+    // research rows close. Never replay a purchase, alter the catalog or
+    // publish a runtime with a paid heat rank's effect silently missing.
+    let factors=paid_research_heat_factors(research.as_ref())?;
+    loaded.economy.install_research_heat_factors(factors)?;
     let stats_owner=RestoreOwner {world:expected_world,forest:context.profile.identity(),frontier,mode,
         frost:&loaded.frost,economy:&loaded.economy,ledger:&ledger,witness,time:raw_time};
     let stats=cp.stats.as_deref().map(|b|GlobalProgressStats::restore_chunk(b,&stats_owner)).transpose()?;

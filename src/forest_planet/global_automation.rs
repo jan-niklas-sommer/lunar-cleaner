@@ -295,8 +295,24 @@ impl GlobalAutomation {
     /// It is not a teleport or permission to clear distant target cells.
     pub fn advance(
         &mut self, tick: u64, dt_s: f64, frost: &FrostSurface, permits: &[WorkPermit],
-        mut traverse: impl FnMut(RobotId, RobotKind, DVec3, DVec3, f64) -> Option<DVec3>,
+        traverse: impl FnMut(RobotId, RobotKind, DVec3, DVec3, f64) -> Option<DVec3>,
     ) -> Result<Vec<WorkIntent>, String> {
+        self.advance_with_route_factor(tick,dt_s,frost,permits,1.0,traverse)
+    }
+    pub(crate) fn validate_route_factor(&self,factor:f64)->Result<(),String>{
+        if !factor.is_finite()||factor<1.0||[RobotKind::Small,RobotKind::Large].into_iter().any(|kind|
+            !(self.settings.profile(kind).tempo_m_pro_s*factor).is_finite()){
+            return Err("invalid effective robot relocation factor".into());
+        }Ok(())
+    }
+    /// Original E128 Robotics semantics: only non-work relocation is
+    /// accelerated. Actual accepted ground traversal checks remain exact;
+    /// no bonus to work travel, working m², heat rate, idle or parking.
+    pub(crate) fn advance_with_route_factor(
+        &mut self,tick:u64,dt_s:f64,frost:&FrostSurface,permits:&[WorkPermit],route_factor:f64,
+        mut traverse:impl FnMut(RobotId,RobotKind,DVec3,DVec3,f64)->Option<DVec3>,
+    )->Result<Vec<WorkIntent>,String>{
+        self.validate_route_factor(route_factor)?;
         if self.faulted || !self.same_frost(frost) || !self.pending.is_empty()
             || self.last_tick.is_some_and(|last| tick <= last)
             || !dt_s.is_finite() || !(0.0..=MAX_TICK_S).contains(&dt_s)
@@ -341,7 +357,10 @@ impl GlobalAutomation {
                 target = frost.cell_direction(job.route[job.cursor]).expect("validated cell");
                 distance = surface_distance(robot.ground, target, self.radius_m).unwrap_or(f64::INFINITY);
             }
-            let step = (p.tempo_m_pro_s * seconds).min(distance);
+            let transit_speed=if !job.reached_route&&route_factor!=1.0 {
+                p.tempo_m_pro_s*route_factor
+            } else {p.tempo_m_pro_s};
+            let step=(transit_speed*seconds).min(distance);
             if !step.is_finite() || step <= DISTANCE_EPS_M {
                 robot.activity = RobotActivity::Blocked;
                 continue;

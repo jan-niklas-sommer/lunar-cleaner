@@ -20,7 +20,7 @@ use std::collections::{BTreeMap,BTreeSet};
 pub(super) enum DisabledReason {
     NoSession,ReadOnlyGuest,LegacySession,ForeignOrFaultedOwner,CapabilityNotSelected,
     MissingActualScene,LocalAccessDenied,NoNativeWorkshop,NoHomeAnchor,
-    InsufficientFunds,QuoteDenied(QuoteStatus),OwnerRejected(String),
+    InsufficientFunds,QuoteDenied(QuoteStatus),EffectConsumerMissing(&'static str),OwnerRejected(String),
 }
 impl DisabledReason {
     pub(super) fn label_de(&self)->String {
@@ -37,7 +37,8 @@ impl DisabledReason {
             Self::QuoteDenied(QuoteStatus::OutOfSequence)=>"Erst vorherigen Rang erforschen".into(),
             Self::QuoteDenied(QuoteStatus::MissingPrerequisite)=>"Voraussetzungen fehlen".into(),
             Self::QuoteDenied(QuoteStatus::InsufficientFunds)=>"Zu wenig Guthaben".into(),
-            Self::QuoteDenied(_)=>"Forschungsangebot nicht verfügbar".into(),Self::OwnerRejected(e)=>e.clone(),
+            Self::QuoteDenied(_)=>"Forschungsangebot nicht verfügbar".into(),
+            Self::EffectConsumerMissing(reason)=>(*reason).into(),Self::OwnerRejected(e)=>e.clone(),
         }
     }
 }
@@ -84,7 +85,8 @@ pub(super) struct RobotRead {
 #[derive(Clone,Debug)]
 pub(super) struct RoboticsRead {pub access:Availability,pub robots:Vec<RobotRead>}
 #[derive(Clone,Debug)]
-pub(super) struct RankRead {pub node:ResearchNode,pub confirmed_rank:u8,pub quote:Option<ResearchQuote>,pub access:Availability}
+pub(super) struct RankRead {pub node:ResearchNode,pub confirmed_rank:u8,pub quote:Option<ResearchQuote>,
+    pub effect_installed:bool,pub access:Availability}
 #[derive(Clone,Debug)]
 pub(super) struct ResearchRead {pub access:Availability,pub ranks:Vec<RankRead>,pub confirmed_effect_terms:Option<ResearchEffects>}
 #[derive(Clone,Debug)]
@@ -229,17 +231,18 @@ impl NativeSessionIndustry {
             data.research.access=if research_access.is_some(){Availability::Ready}else{Availability::Disabled(DisabledReason::MissingActualScene)};
             data.research.confirmed_effect_terms=owner.research_effects();
             for node in global_research::all_nodes(){
-                let confirmed_rank=research.rank(node.track);
+                let confirmed_rank=research.rank(node.track);let consumer_issue=owner.research_consumer_issue(node.track);
                 let (quote,access)=match owner.research_quote(bridge,node){
                     Ok(q)=>{
-                        let access=if research_access.is_none(){Availability::Disabled(DisabledReason::MissingActualScene)}
+                        let access=if let Some(reason)=consumer_issue{Availability::Disabled(DisabledReason::EffectConsumerMissing(reason))}
+                            else if research_access.is_none(){Availability::Disabled(DisabledReason::MissingActualScene)}
                             else if !research_access.is_some_and(|a|a.local_rank_access(bridge,node)){Availability::Disabled(DisabledReason::LocalAccessDenied)}
                             else if q.status==QuoteStatus::Ready{Availability::Ready}else{Availability::Disabled(DisabledReason::QuoteDenied(q.status))};
                         (Some(q),access)
                     }
                     Err(e)=>(None,Availability::Disabled(DisabledReason::OwnerRejected(e))),
                 };
-                data.research.ranks.push(RankRead{node,confirmed_rank,quote,access});
+                data.research.ranks.push(RankRead{node,confirmed_rank,quote,effect_installed:consumer_issue.is_none(),access});
             }
         }
         data

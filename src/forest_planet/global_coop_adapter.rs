@@ -21,7 +21,7 @@ use crate::{
         HostEvent, JoinTicket, PeerAim, PreviewCoopGuest, PreviewCoopHost, RoutedHostHeat,
         RoutedPeerAim, TransportScope, fresh_world,
     },
-    preview_economy::{ForestEconomy, ForestHeatEffect, ForestTool},
+    preview_economy::{ForestEconomy, ForestHeatEffect, ForestTool,ResearchHeatFactors},
     preview_story::StorySettings,
     preview_world_placements::PlacementId,
     preview_world_support::WorldSupport,
@@ -116,14 +116,16 @@ fn profile_id(world: &ForestWorldIdentity, economy: &ForestEconomy) -> Result<u6
 /// validated typed FrozenBindings bytes. This keeps old standalone examples
 /// independent of fleet/industry module declarations.
 #[derive(Clone,Debug,PartialEq,Eq)]
-pub(crate) struct ExtendedProfileIdentity { base:u64, digest:u64, world_time:bool, configured_heat:bool }
+pub(crate) struct ExtendedProfileIdentity { base:u64, digest:u64, world_time:bool, configured_heat:bool,research:bool }
 impl ExtendedProfileIdentity {
     pub(crate) fn from_validated_frozen_terms(
         profile:&GlobalSaveProfile, economy:&ForestEconomy, settings:&StorySettings,
         industry:Option<&[u8]>, research:Option<&[u8]>, fleet:Option<&[u8]>,
         progress_stats:bool, world_time:bool,configured_heat:bool,
     )->Result<Self,String> {
+        let research_enabled=research.is_some();
         if economy.sandbox() || economy.configured_heat_enabled()!=configured_heat
+            || (!research_enabled&&economy.research_heat_factors()!=ResearchHeatFactors::default())
             || ((industry.is_some() || fleet.is_some() || progress_stats || configured_heat) && !world_time) {
             return Err("invalid normal extended authority capabilities".into());
         }
@@ -138,15 +140,20 @@ impl ExtendedProfileIdentity {
         }
         bytes.push(u8::from(progress_stats)); bytes.push(u8::from(world_time));
         if configured_heat {bytes.extend(b"ExplicitConfiguredHeatCapabilityV2\0");}
+        // New actual effect semantics only for explicitly selected research.
+        // Purchased levels and derived dynamic factors never enter the hash.
+        if research_enabled {bytes.extend(b"ExplicitPaidResearchHeatRouteV1\0");}
         let digest=bytes.iter().fold(0xcbf2_9ce4_8422_2325u64,|h,&b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
         if digest==0 {return Err("zero extended authority profile".into());}
-        Ok(Self{base,digest,world_time,configured_heat})
+        Ok(Self{base,digest,world_time,configured_heat,research:research_enabled})
     }
     pub(crate) fn fingerprint(&self)->u64 { self.digest }
     pub(crate) fn world_time_enabled(&self)->bool { self.world_time }
     pub(crate) fn configured_heat_enabled(&self)->bool {self.configured_heat}
+    pub(crate) fn research_enabled(&self)->bool {self.research}
     pub(crate) fn validate_base(&self,profile:&GlobalSaveProfile,economy:&ForestEconomy,settings:&StorySettings)->Result<(),String> {
         if economy.sandbox() || self.configured_heat!=economy.configured_heat_enabled()
+            || (!self.research&&economy.research_heat_factors()!=ResearchHeatFactors::default())
             || self.base!=global_checkpoint_network_profile(profile,economy,settings)? {
             Err("extended authority base profile mismatch".into())
         } else {Ok(())}
@@ -1097,6 +1104,15 @@ impl GlobalCoopHost {
     }
     pub fn economy(&self) -> &ForestEconomy {
         &self.economy
+    }
+    /// Bridge already checked the actual session's pending configured work.
+    /// This thin host hook changes only the existing single economy's
+    /// effective accepted heat terms, never the wallet or a guest state.
+    pub(crate) fn install_research_heat_factors(&mut self,world:WorldIdentity,factors:ResearchHeatFactors)->Result<(),String>{
+        if self.world.network()!=world||self.world.extended.as_ref().is_none_or(|id|!id.research_enabled()) {
+            return Err("foreign or non-research host heat effect install".into());
+        }
+        self.economy.install_research_heat_factors(factors)
     }
     pub(crate) fn commit_external_ground(&mut self,center:DVec3,radius_m:f64,budget_m2:f64,
         observe:impl FnOnce(&FrostSurface,&ReplicaDelta,&BeforeTiles,&ForestEconomy),

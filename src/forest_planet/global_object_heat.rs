@@ -12,7 +12,7 @@ use crate::{
         ObjectFrostError, ObjectMarkResult, resolve_object_contact,
     },
     preview_aim::AimRay,
-    preview_economy::{ForestEconomy, ForestHeatEffect, ForestTool, HeatPulse},
+    preview_economy::{ForestEconomy, ForestTool, HeatPulse},
     preview_scene_contact::SceneContactQuery,
     preview_streaming_mesh::LocalFrame,
     terrain::ForestTerrain,
@@ -208,23 +208,15 @@ pub fn resolve_heat_target(
 ) -> Result<HeatTarget, ObjectHeatError> {
     Ok(resolve(world, scene, terrain, frost, tool, aim, thickness)?.target)
 }
-fn pulse_matches(tool: &ForestTool, pulse: HeatPulse) -> bool {
-    // The configured f64 cadence is stored privately in the economy; its
-    // public f32 pulse_s may round. Validate within f32 conversion tolerance.
-    let expected = tool.area_per_s * f64::from(tool.pulse_s);
-    let radius = (pulse.budget_m2 / std::f64::consts::PI).sqrt() as f32;
-    let expected_radius = tool.width_m.map_or(radius, |w| (w * 0.5).max(radius));
-    tool.supported
-        && matches!(&tool.effect, ForestHeatEffect::Direct)
-        && pulse.reach_m.to_bits() == tool.reach_m.to_bits()
-        && pulse.budget_m2.is_finite()
-        && pulse.budget_m2 > 0.
-        && expected.is_finite()
-        && expected > 0.
-        && (pulse.budget_m2 - expected).abs() <= expected * 1e-6
-        && pulse.radius_m.is_finite()
-        && pulse.radius_m > 0.
-        && (pulse.radius_m - expected_radius).abs() <= expected_radius * 1e-6
+fn pulse_matches(economy:&ForestEconomy,pulse:HeatPulse)->bool {
+    // The actual accepted direct cadence used the exact same effective
+    // profile (paid rank or identity). Validate, do NOT multiply again.
+    let Some((expected,_))=economy.server_pulse_profile(economy.selected_index())else{return false;};
+    pulse.reach_m.to_bits()==expected.reach_m.to_bits()
+        &&pulse.budget_m2.is_finite()&&pulse.budget_m2>0.0
+        &&(pulse.budget_m2-expected.budget_m2).abs()<=expected.budget_m2*1e-6
+        &&pulse.radius_m.is_finite()&&pulse.radius_m>0.0
+        &&(pulse.radius_m-expected.radius_m).abs()<=expected.radius_m*1e-6
 }
 /// The trusted host has consumed this exact offer once from `economy.tick_heat`.
 /// It is not a guest command, receipt replay, or second clock. Re-resolve the
@@ -276,11 +268,11 @@ fn dispatch_validated_pulse(
 ) -> Result<PulseOutcome, ObjectHeatError> {
     let tool = economy.selected();
     let valid = if observed_effect_path_m.is_some() {
-        tool.supported && tool.configured_heat_terms().is_some_and(|(p,_)|
+        economy.server_configured_profile(economy.selected_index()).is_some_and(|(p,_)|
             p.budget_m2.to_bits()==pulse.budget_m2.to_bits()
                 && p.reach_m.to_bits()==pulse.reach_m.to_bits()
                 && p.radius_m.to_bits()==pulse.radius_m.to_bits())
-    } else { pulse_matches(tool,pulse) };
+    } else { pulse_matches(economy,pulse) };
     if !valid { return Err(ObjectHeatError::InvalidPulse); }
     let resolved = resolve(world, scene, terrain, frost, tool, aim, thickness)?;
     if let Some(path) = observed_effect_path_m {

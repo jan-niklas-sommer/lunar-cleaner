@@ -13,12 +13,12 @@ use crate::{
     global_progress_stats::{FrameClock,GlobalProgressStats,ObserveResult,ProgressAuthority,ProgressReport,
         ReceiptAttribution,ReceiptRef,Scope,StatsActor},
     global_research::{self,AuthorityMode,DebitResult,FrozenResearchProfile,GlobalResearch,PaidRank,
-        RankDebitQuote,ResearchAuthority,ResearchEffects,ResearchNode,ResearchQuote,ResearchReceipt},
+        RankDebitQuote,ResearchAuthority,ResearchEffects,ResearchNode,ResearchQuote,ResearchReceipt,ResearchTrack},
     global_session_bridge::{ConsumedLocalGroundOffer,ExternalGroundCause,ExternalGroundRead,GlobalSessionBridge,
         SessionRole,SessionStart,SessionTick},
     global_supply::{self,BuildKind,BuildQuote,Building,BuildingId,ConsumerId,GasFieldId,ServiceNeed,ServiceRequest},
     global_world_time::ConfirmedWorldFrame,
-    layout::ForestLayout,preview_coop::{JoinTicket,TransportScope},preview_economy::ForestEconomy,
+    layout::ForestLayout,preview_coop::{JoinTicket,TransportScope},preview_economy::{ForestEconomy,ResearchHeatFactors},
     replica::WorldIdentity,save::ForestWorldIdentity,thaw::{FINE_FACE_RESOLUTION,FrostCell,FrostSurface,FrostTileSnapshot,FrostTileState,ThawDelta},
 };
 use bevy::{math::DVec3,prelude::Resource};
@@ -104,17 +104,17 @@ pub(crate) struct ExtendedSessionOwner {
 impl ExtendedSessionOwner {
     pub(crate) fn fresh_solo(start:&SessionStart<'_>,selection:ExtendedSelection)->Result<PreparedExtendedSession,String> {
         let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
-        let bridge=GlobalSessionBridge::fresh_extended_solo_with_configured(start,profiles.configured_heat,|actual|
+        let mut bridge=GlobalSessionBridge::fresh_extended_solo_with_configured(start,profiles.configured_heat,|actual|
             global_extended_checkpoint::validated_extended_identity(&ctx,actual,&profiles))?;
-        let owner=Self::from_fresh(&bridge,profiles)?;
+        let owner=Self::from_fresh(&mut bridge,profiles)?;
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:None})
     }
     pub(crate) fn fresh_host_scoped(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
         selection:ExtendedSelection)->Result<PreparedExtendedSession,String> {
         let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
-        let bridge=GlobalSessionBridge::fresh_extended_host_scoped_with_configured(start,address,scope,profiles.configured_heat,|actual|
+        let mut bridge=GlobalSessionBridge::fresh_extended_host_scoped_with_configured(start,address,scope,profiles.configured_heat,|actual|
             global_extended_checkpoint::validated_extended_identity(&ctx,actual,&profiles))?;
-        let owner=Self::from_fresh(&bridge,profiles)?;
+        let owner=Self::from_fresh(&mut bridge,profiles)?;
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:None})
     }
     /// Guest authenticates profile only, never creates a native owner.
@@ -123,7 +123,7 @@ impl ExtendedSessionOwner {
         GlobalSessionBridge::join_extended_guest_with_configured(start,ticket,profiles.configured_heat,|actual|
             global_extended_checkpoint::validated_extended_identity(&ctx,actual,&profiles))
     }
-    fn from_fresh(bridge:&GlobalSessionBridge,profiles:ExtendedProfiles)->Result<Self,String> {
+    fn from_fresh(bridge:&mut GlobalSessionBridge,profiles:ExtendedProfiles)->Result<Self,String> {
         let world=bridge.extended_world_identity().ok_or("missing actual extended world")?;
         let mode=role(bridge)?;let forest=bridge.profile().identity().clone();
         let economy=bridge.economy().ok_or("missing actual normal wallet")?;
@@ -141,7 +141,8 @@ impl ExtendedSessionOwner {
         let industry=profiles.industry.as_ref().map(|p|IndustryState::new(p.clone(),&view)).transpose()?;
         let research=profiles.research.as_ref().map(|p|GlobalResearch::new(p.clone(),&view)).transpose()?;
         let stats=profiles.progress_stats.then(||GlobalProgressStats::new(&view)).transpose()?;
-        Ok(Self{profiles,world,forest,mode,ledger,industry,research,stats,receipts:ProgressBatch::default(),fault:None})
+        let state=Self{profiles,world,forest,mode,ledger,industry,research,stats,receipts:ProgressBatch::default(),fault:None};
+        state.bind_research_consumers(bridge)?;state.check_bridge(bridge)?;Ok(state)
     }
     pub(crate) fn resume_solo(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,world:WorldIdentity,
         minimum_source:u64,witness:&impl ExtendedSceneWitness)->Result<PreparedExtendedSession,String> {
@@ -162,8 +163,8 @@ impl ExtendedSessionOwner {
         let ctx=context(start);
         let identity=global_extended_checkpoint::validated_extended_identity(&ctx,&loaded.core.economy,&profiles)?;
         let ExtendedLoaded{core,ledger,industry,research,garage,stats,time}=loaded;
-        let bridge=GlobalSessionBridge::resume_extended_solo(start,identity,world,core,time)?;
-        let owner=Self::from_restored(&bridge,profiles,world,ledger,industry,research,stats)?;
+        let mut bridge=GlobalSessionBridge::resume_extended_solo(start,identity,world,core,time)?;
+        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats)?;
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:garage})
     }
     pub(crate) fn resume_host_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
@@ -187,28 +188,56 @@ impl ExtendedSessionOwner {
         let ctx=context(start);
         let identity=global_extended_checkpoint::validated_extended_identity(&ctx,&loaded.core.economy,&profiles)?;
         let ExtendedLoaded{core,ledger,industry,research,garage,stats,time}=loaded;
-        let bridge=GlobalSessionBridge::resume_extended_host_scoped(start,address,scope,identity,world,core,time)?;
-        let owner=Self::from_restored(&bridge,profiles,world,ledger,industry,research,stats)?;
+        let mut bridge=GlobalSessionBridge::resume_extended_host_scoped(start,address,scope,identity,world,core,time)?;
+        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats)?;
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:garage})
     }
-    fn from_restored(bridge:&GlobalSessionBridge,profiles:ExtendedProfiles,world:WorldIdentity,ledger:SharedExternalLedger,
+    fn from_restored(bridge:&mut GlobalSessionBridge,profiles:ExtendedProfiles,world:WorldIdentity,ledger:SharedExternalLedger,
         industry:Option<IndustryState>,research:Option<GlobalResearch>,stats:Option<GlobalProgressStats>)->Result<Self,String> {
         let state=Self{profiles,world,forest:bridge.profile().identity().clone(),mode:role(bridge)?,ledger,
             industry,research,stats,receipts:ProgressBatch::default(),fault:None};
-        state.check_bridge(bridge)?;Ok(state)
+        state.bind_research_consumers(bridge)?;state.check_bridge(bridge)?;Ok(state)
     }
     pub(crate) fn world_identity(&self)->WorldIdentity{self.world}
     pub(crate) fn fleet_profile(&self)->Option<&FleetProfiles>{self.profiles.fleet.as_ref()}
     pub(crate) fn industry(&self)->Option<&IndustryState>{self.industry.as_ref()}
     pub(crate) fn research(&self)->Option<&GlobalResearch>{self.research.as_ref()}
     pub(crate) fn research_effects(&self)->Option<ResearchEffects>{self.research.as_ref().map(GlobalResearch::effects)}
+    /// A frozen rank quote is not proof its effect has a real native sink.
+    /// Geology scanner range and Engineering storage/drive are still absent
+    /// from this Forest owner. Plasma also requires the installed E266 route.
+    pub(crate) fn research_consumer_issue(&self,track:ResearchTrack)->Option<&'static str>{
+        if self.research.is_none(){return Some("Forschung nicht aktiviert");}
+        match track {
+            ResearchTrack::Thermodynamics=>None,
+            ResearchTrack::Plasma if self.profiles.configured_heat=>None,
+            ResearchTrack::Plasma=>Some("Konfigurierte Plasma-Werkzeuge nicht aktiviert"),
+            ResearchTrack::Robotics if self.industry.is_some()=>None,
+            ResearchTrack::Robotics=>Some("Tatsächlicher Industrie-/Roboterowner fehlt"),
+            ResearchTrack::Geology=>Some("Native Scanner-Reichweite noch nicht angebunden"),
+            ResearchTrack::Engineering=>Some("Native Maschinen-Kapazität/Antrieb noch nicht angebunden"),
+        }
+    }
+    fn bind_research_consumers(&self,bridge:&mut GlobalSessionBridge)->Result<(),String>{
+        let Some(research)=self.research.as_ref() else{return Ok(());};
+        for track in ResearchTrack::ALL {
+            if research.rank(track)>0 {
+                if let Some(reason)=self.research_consumer_issue(track){return Err(format!("paid rank has no actual consumer: {reason}"));}
+            }
+        }
+        if let Some(industry)=self.industry.as_ref(){industry.validate_route_factor(research.effects().autonomous_route_efficiency)?;}
+        let factors=global_extended_checkpoint::paid_research_heat_factors(Some(research))?;
+        bridge.validate_extended_research_heat(self.world,factors)?;
+        bridge.install_extended_research_heat(self.world,factors)
+    }
     pub(crate) fn fault(&self)->Option<&str>{self.fault.as_deref()}
     fn check_bridge(&self,bridge:&GlobalSessionBridge)->Result<(),String> {
+        let expected_heat=global_extended_checkpoint::paid_research_heat_factors(self.research.as_ref())?;
         if self.fault.is_some()||self.industry.as_ref().is_some_and(IndustryState::faulted)
             ||self.research.as_ref().is_some_and(GlobalResearch::faulted)||bridge.fault().is_some()
             ||bridge.extended_world_identity()!=Some(self.world)||bridge.profile().identity()!=&self.forest
             ||role(bridge)?!=self.mode||bridge.economy().is_none_or(|e|e.sandbox()
-                ||e.configured_heat_enabled()!=self.profiles.configured_heat)
+                ||e.configured_heat_enabled()!=self.profiles.configured_heat||e.research_heat_factors()!=expected_heat)
             ||bridge.surface().is_none_or(|f|f.face_resolution()!=FINE_FACE_RESOLUTION
                 ||f.radius_m().to_bits()!=self.forest.radius_m.to_bits()) {
             return Err("foreign or faulted native extended owner".into());
@@ -295,11 +324,33 @@ impl ExtendedSessionOwner {
         access:&impl NativeResearchAccess)->Result<ResearchReceipt,String> {
         self.check_bridge(bridge)?;
         if !access.local_rank_access(bridge,node){return Err("local research access denied".into());}
-        let research=self.research.as_mut().ok_or("research capability unavailable")?;
+        if let Some(reason)=self.research_consumer_issue(node.track){return Err(reason.into());}
+        let quote=self.research_quote(bridge,node)?;
         let admission=self.ledger.admit_research(self.world,node)?;let order=admission.order();
+        // Preflight real effect representability/settled delayed queue before
+        // the actual typed debit, not after money has changed. A denied
+        // admitted command still closes its persistent request serial.
+        let preflight=(||{
+            if quote.status!=global_research::QuoteStatus::Ready{return Ok(());}
+            let target=quote.target_factor.ok_or("actual next rank has no frozen effect factor")?;
+            let current=global_extended_checkpoint::paid_research_heat_factors(self.research.as_ref())?;
+            match node.track{
+                ResearchTrack::Thermodynamics=>bridge.validate_extended_research_heat(self.world,ResearchHeatFactors::new(target,current.plasma())?),
+                ResearchTrack::Plasma=>bridge.validate_extended_research_heat(self.world,ResearchHeatFactors::new(current.ordinary(),target)?),
+                ResearchTrack::Robotics=>self.industry.as_ref().ok_or("actual robotics owner unavailable")?.validate_route_factor(target),
+                _=>Err("research effect consumer unavailable".into()),
+            }
+        })();
+        if let Err(e)=preflight{self.ledger.cancel_local(admission)?;return Err(e);}
+        let research=self.research.as_mut().expect("validated actual research");
         let mut view=ResearchLive{bridge,ledger:&mut self.ledger,world:self.world,forest:&self.forest,mode:self.mode,admission:Some(admission)};
         let result=research.purchase(&mut view,global_research::OrderId{player:order.player,seq:order.seq},node);
-        if let Some(token)=view.admission.take(){view.ledger.cancel_local(token)?;}result
+        if let Some(token)=view.admission.take(){view.ledger.cancel_local(token)?;}
+        drop(view);
+        if result.as_ref().is_ok_and(|r|r.status==global_research::PurchaseStatus::Purchased){
+            if let Err(e)=self.bind_research_consumers(bridge){self.fault=Some(format!("paid rank effect install failed: {e}"));return Err(e);}
+        }
+        result
     }
     fn read<'a>(&'a self,bridge:&'a GlobalSessionBridge)->Result<PassiveOwner<'a>,String> {
         Ok(PassiveOwner{world:self.world,forest:&self.forest,mode:self.mode,
@@ -425,9 +476,10 @@ impl ExtendedSessionOwner {
         if bridge.extended_active_frame()!=Some(frame)||bridge.confirmed_world_time().is_none_or(|t|t.confirmed_frame!=frame.frame){
             return Err("industry tick requires actual current confirmed authority frame".into());
         }
+        let route_factor=self.research_effects().map_or(1.0,|e|e.autonomous_route_efficiency);
         let (industry,mut view)=self.industry_view(bridge,scene)?;
         if industry.last_tick()==Some(frame.frame){return Ok(None);}
-        industry.tick(&mut view,frame.frame,frame.simulated_dt_s,sunlight).map(Some)
+        industry.tick_with_route_factor(&mut view,frame.frame,frame.simulated_dt_s,sunlight,route_factor).map(Some)
     }
 }
 

@@ -6,6 +6,11 @@
 use bevy::prelude::Resource;
 use serde::Deserialize;
 use std::{collections::BTreeMap, f64::consts::PI, fs, path::Path};
+// Nested to keep every existing standalone preview/CPU fixture on one exact
+// effective pulse implementation without another top-level module list.
+#[path = "global_research_heat.rs"]
+mod research_heat;
+pub(crate) use research_heat::ResearchHeatFactors;
 
 // Catalog identity/order mirrors the existing game. This only describes the
 // current preview's known UI names, not prices, strength or range.
@@ -130,6 +135,9 @@ pub struct ForestEconomy {
     money_per_m2: f64,
     spent: f64,
     area: f64,
+    // Mutable derived paid-rank effects ONLY. The actual ForestTool terms,
+    // pricing, immutable world hash, clock and cooldowns never change.
+    research_heat: ResearchHeatFactors,
     clock_s: f64,
     // Explicit tool cooldowns persist across mouse release, missed reach and
     // selection changes. Clicking faster cannot create extra heat budgets.
@@ -316,6 +324,7 @@ impl ForestEconomy {
             money_per_m2,
             spent: 0.0,
             area: 0.0,
+            research_heat:ResearchHeatFactors::default(),
             clock_s: 0.0,
             next_ready: vec![0.0; count],
             continuous_carry_s: 0.0,
@@ -476,6 +485,7 @@ impl ForestEconomy {
             money_per_m2: self.money_per_m2,
             spent: 0.0,
             area: 0.0,
+            research_heat:self.research_heat,
             clock_s: 0.0,
             next_ready: vec![0.0; count],
             continuous_carry_s: 0.0,
@@ -560,16 +570,42 @@ impl ForestEconomy {
         if !self.is_owned(index) || !tool.supported || !matches!(&tool.effect, ForestHeatEffect::Direct) {
             return None;
         }
-        let step = tool.interval.unwrap_or(CONTINUOUS_STEP_S);
-        Some((Self::pulse(tool, step), step))
+        self.effective_tool_profile(tool)
     }
 
     /// Separate terms for an installed configured event route. Never
     /// return this from the legacy direct host grant selector.
     pub(crate) fn server_configured_profile(&self, index: usize) -> Option<(HeatPulse, f64)> {
         let tool = self.tools.get(index)?;
-        if !self.is_owned(index) || !tool.supported { return None; }
-        tool.configured_heat_terms()
+        if !self.is_owned(index) || !tool.supported||!matches!(&tool.effect,ForestHeatEffect::Configured(_)) { return None; }
+        self.effective_tool_profile(tool)
+    }
+    pub(crate) fn research_heat_factors(&self)->ResearchHeatFactors{self.research_heat}
+    /// Check all actually installed catalog terms BEFORE any rank debit. A
+    /// caller may install only through the actual extended authority or a
+    /// fully typed detached restore; this does not own/authorize purchases.
+    pub(crate) fn validate_research_heat_factors(&self,factors:ResearchHeatFactors)->Result<(),String>{
+        if self.sandbox&&factors!=ResearchHeatFactors::default(){return Err("sandbox research heat not allowed".into());}
+        for tool in self.tools.iter().filter(|t|t.supported){
+            let (base,_)=Self::base_tool_profile(tool).ok_or("invalid actual heat tool terms")?;
+            let effective=factors.effective(&tool.id,base).ok_or("effective research heat not representable")?;
+            if !effective.budget_m2.is_finite()||effective.budget_m2<=0.0
+                ||!effective.radius_m.is_finite()||effective.radius_m<=0.0{return Err("invalid effective heat budget/radius".into());}
+        }
+        Ok(())
+    }
+    pub(crate) fn install_research_heat_factors(&mut self,factors:ResearchHeatFactors)->Result<(),String>{
+        self.validate_research_heat_factors(factors)?;self.research_heat=factors;Ok(())
+    }
+    fn base_tool_profile(tool:&ForestTool)->Option<(HeatPulse,f64)>{
+        match &tool.effect{
+            ForestHeatEffect::Direct=>{let step=tool.interval.unwrap_or(CONTINUOUS_STEP_S);Some((Self::pulse(tool,step),step))},
+            ForestHeatEffect::Configured(_)=>tool.configured_heat_terms(),
+        }
+    }
+    fn effective_tool_profile(&self,tool:&ForestTool)->Option<(HeatPulse,f64)>{
+        let (base,step)=Self::base_tool_profile(tool)?;
+        Some((self.research_heat.effective(&tool.id,base)?,step))
     }
     pub(crate) fn authority_time_s(&self) -> f64 { self.clock_s }
 
@@ -625,13 +661,16 @@ impl ForestEconomy {
         {
             return Vec::new();
         }
-        let configured = tool.configured_heat_terms();
+        // The one actual consumed offer for this equipped tool and rank.
+        // Both local cadence and host trusted server profile use the same
+        // effective calculation; downstream validators never scale again.
+        let Some((offer,_))=self.effective_tool_profile(tool) else{return Vec::new();};
         if let Some(interval) = tool.interval {
             let next = &mut self.next_ready[self.selected];
             let mut due = next.max(start);
             let mut out = Vec::new();
             while due < end - TIME_EPS && out.len() < MAX_PULSES_PER_TICK {
-                out.push(configured.map_or_else(|| Self::pulse(tool, interval), |v| v.0));
+                out.push(offer);
                 due += interval;
                 *next = due;
             }
@@ -641,7 +680,7 @@ impl ForestEconomy {
             let count = ((self.continuous_carry_s + TIME_EPS) / CONTINUOUS_STEP_S).floor() as usize;
             self.continuous_carry_s =
                 (self.continuous_carry_s - count as f64 * CONTINUOUS_STEP_S).max(0.0);
-            vec![Self::pulse(tool, CONTINUOUS_STEP_S); count.min(MAX_PULSES_PER_TICK)]
+            vec![offer; count.min(MAX_PULSES_PER_TICK)]
         }
     }
 }

@@ -103,7 +103,10 @@ fn installed_effect(e:&ForestEconomy,i:usize,pulse:HeatPulse)->Option<&Configure
     let tool=e.tools().get(i)?;
     if !tool.supported || !e.is_owned(i) { return None; }
     let ForestHeatEffect::Configured(effect)=&tool.effect else { return None; };
-    let (canonical,_)=tool.configured_heat_terms()?;
+    // Already effective owner-created consumed terms. Inspect, don't apply
+    // the paid factor twice. Factor-changing rank purchases are gated while
+    // an accepted delayed effect remains pending in the actual owner.
+    let (canonical,_)=e.server_configured_profile(i)?;
     exact(canonical,pulse).then_some(effect)
 }
 
