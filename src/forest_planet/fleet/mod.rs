@@ -24,6 +24,8 @@ mod target;
 mod tests;
 mod work;
 pub(super) use art::Rig;
+/// Exact local original art read for reversible cosmetic materials only.
+pub(super) fn actual_wear_rig(world:&World)->Option<(Entity,usize,u8)>{art::actual_wear_rig(world)}
 #[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
 pub(super) enum FleetArtSet {Joints}
 

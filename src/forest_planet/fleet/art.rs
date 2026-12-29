@@ -46,6 +46,26 @@ pub(super) fn model_path(i: usize, lod: u8) -> String {
     format!("models/waldflotte/{}_lod{lod}.glb", NAMES[i])
 }
 
+/// Cosmetic readers may use only the one actual selected, owned, visible
+/// local original instance. Read-only; no seat, physics, or remote rig owner.
+pub(super) fn actual_wear_rig(world:&World)->Option<(Entity,usize,u8)> {
+    use bevy::world_serialization::{WorldInstance,WorldInstanceSpawner};
+    let fleet=world.get_resource::<Fleet>()?;
+    let tier=fleet.index?;
+    if !fleet.unified||fleet.garage.owned.get(tier).copied()!=Some(true){return None;}
+    let mut query=world.try_query::<(Entity,&Rig,&WorldAssetRoot,&WorldInstance,&InheritedVisibility)>()?;
+    let (root,rig,asset,instance,visibility)=query.single(world).ok()?;
+    if rig.0!=tier||rig.1>2||!visibility.get()||world.get::<Visibility>(root)==Some(&Visibility::Hidden)
+        ||world.get::<ChildOf>(root).is_some()||world.get::<SolidSceneRoot>(root).is_none(){return None;}
+    let server=world.get_resource::<AssetServer>()?;
+    let path=server.get_path(asset.0.id())?;
+    let expected=model_path(tier,rig.1);
+    if !world.get_resource::<WorldInstanceSpawner>()?.instance_is_ready(**instance)
+        ||!server.is_loaded_with_dependencies(asset.0.id())||path.source().as_str().is_some()
+        ||path.path()!=std::path::Path::new(&expected)||path.label()!=Some("Scene0"){return None;}
+    Some((root,tier,rig.1))
+}
+
 pub(super) fn setup(
     mut commands: Commands,
     assets: Res<AssetServer>,
