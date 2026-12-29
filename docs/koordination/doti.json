@@ -1919,20 +1919,6 @@
       "updated": "2026-12-29T16:52:26+00:00"
     },
     {
-      "task": "E268-COMBINED-NATIVE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_station_activation.rs",
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_session_industry_runtime.rs",
-        "docs/abnahme/E268-combined-native.md"
-      ],
-      "note": "Explicit combined actual V6 selected and exact restored current roots; real native combined IndustryInput home and publication; no ticks until guard",
-      "updated": "2026-12-29T16:53:32+00:00"
-    },
-    {
       "task": "E249-COMPACT-NETWORK-V12-BRIDGE",
       "slot": null,
       "state": "ready",
@@ -1990,6 +1976,33 @@
       ],
       "note": "Exact original foliage only with true current clear cap/icicle read and real synchronized render/heat transform; never modify Frost/solid tags, timing, woody source/collision",
       "updated": "2026-12-29T16:57:14+00:00"
+    },
+    {
+      "task": "E265-LOCAL-MAP-PING-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_map_ui.rs",
+        "docs/abnahme/E265-local-map-ping.md"
+      ],
+      "note": "Exact current rendered orthographic map proof and single local body-space marker, no fake village/coop or native hook yet",
+      "updated": "2026-12-29T16:59:21+00:00"
+    },
+    {
+      "task": "E268-COMBINED-NATIVE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_station_activation.rs",
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_session_industry_runtime.rs",
+        "docs/abnahme/E268-combined-native.md",
+        "examples/support/forest_session_language.rs",
+        "docs/abnahme/E265-native-language.md"
+      ],
+      "note": "Frozen combined central candidate plus independent optional local language helper source; no central locale hook until coherent batch",
+      "updated": "2026-12-29T16:59:22+00:00"
     }
   ],
   "acks": [
@@ -2051,5 +2064,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:57:14+00:00"
+  "reported_at": "2026-12-29T16:59:22+00:00"
 }
