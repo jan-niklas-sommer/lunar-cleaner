@@ -1559,20 +1559,6 @@
       "updated": "2026-12-29T14:03:33+00:00"
     },
     {
-      "task": "E268-GAS-NATIVE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_industry_runtime.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_session_industry.rs",
-        "examples/support/forest_session_gas_sites.rs",
-        "docs/abnahme/E268-native-yard.md"
-      ],
-      "note": "4982db6a real paid original gas tap/pipe source and inverse actual paid collisions, no actual gas consumer or native proof.",
-      "updated": "2026-12-29T14:14:13+00:00"
-    },
-    {
       "task": "E248-GUEST-STORY",
       "slot": null,
       "state": "ready",
@@ -1587,17 +1573,6 @@
       ],
       "note": "dfe674ef authenticated optional V7 story transport statically reviewed; actual UI/native hook and Two-PC gate pending.",
       "updated": "2026-12-29T14:19:29+00:00"
-    },
-    {
-      "task": "E275-FLEET-READOUT",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet/hud.rs",
-        "docs/abnahme/E275.md"
-      ],
-      "note": "Actual frozen selected vehicle tier terms, honest Max and measured current rate; read-only HUD no tests.",
-      "updated": "2026-12-29T14:13:33+00:00"
     },
     {
       "task": "E281-HD-SURFACE-V3",
@@ -1637,6 +1612,41 @@
       ],
       "note": "Explicit High-only true opaque prepass contributor reflections using Bevy transmission buffer, single camera, fallback; no local tests or default switch.",
       "updated": "2026-12-29T14:17:45+00:00"
+    },
+    {
+      "task": "E268-STORAGE-POWER-CORE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_supply.rs",
+        "src/forest_planet/global_industry_state.rs",
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/fleet_profiles.rs",
+        "src/forest_planet/fleet/service.rs",
+        "src/forest_planet/fleet/mod.rs",
+        "src/forest_planet/fleet/work.rs",
+        "examples/support/forest_session_fleet.rs",
+        "examples/support/forest_session_robots.rs",
+        "docs/abnahme/E268-industry.md",
+        "docs/abnahme/E249-native-extended-owner.md",
+        "docs/abnahme/E249-extended-ledger.md"
+      ],
+      "note": "Explicit Solo storage power schema4, typed canonical budget actual installer, old V3 profile exact when disabled; parked body witness. No tests.",
+      "updated": "2026-12-29T14:19:55+00:00"
+    },
+    {
+      "task": "E268-STORAGE-POWER-NATIVE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_industry_runtime.rs",
+        "examples/support/forest_session_industry.rs",
+        "docs/abnahme/E268-native-yard.md"
+      ],
+      "note": "Actual native parked vehicle power consumption and real pre-scope body read; explicit profile flag callsites pending central handback. No tests.",
+      "updated": "2026-12-29T14:19:57+00:00"
     }
   ],
   "acks": [
@@ -1686,5 +1696,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:19:31+00:00"
+  "reported_at": "2026-12-29T14:19:58+00:00"
 }
