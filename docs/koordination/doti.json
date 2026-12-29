@@ -1948,20 +1948,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E268-GAS-GENERATOR-ASSET-CLOSURE",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "tools/forest_generator_assets.py",
-        "tools/forest_preview_assets.py",
-        "tools/forest_candidate_assets.py",
-        "tools/forest_release_asset_contract.py",
-        "docs/abnahme/E268-gas-generator-package.md"
-      ],
-      "note": "Exact new selected gas generator original asset and frozen prototype terms closure only, preserve old inventories, no actual build or activation. Evening verifier shared path kept untouched until handoff",
-      "updated": "2026-12-29T19:46:07+00:00"
-    },
-    {
       "task": "E268-GAS-GENERATOR-NATIVE-ROOT",
       "slot": 6,
       "state": "working",
@@ -2027,6 +2013,21 @@
       ],
       "note": "Exact actual native selected generator existing combined tracks Solo, explicit new private slot and actual source installer/current selected profile/restore gates; no old migration or default, no V17",
       "updated": "2026-12-29T19:53:13+00:00"
+    },
+    {
+      "task": "E268-GAS-GENERATOR-ACTUAL-UI-FLOW",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/studio/cozy_menu/mod.rs",
+        "examples/support/forest_session_industry.rs",
+        "examples/support/forest_session_industry_runtime.rs",
+        "examples/support/forest_session_supply_audio.rs",
+        "examples/support/forest_session_supply_fx.rs",
+        "docs/abnahme/E268-gas-generator-native-ui.md"
+      ],
+      "note": "Exact selected actual two-link UI/quote/confirm same owner and real current generator receipt, reuse existing actual audio/connector feedback no new assets or polish; no old route grant",
+      "updated": "2026-12-29T19:54:01+00:00"
     }
   ],
   "acks": [
@@ -2091,5 +2092,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:53:14+00:00"
+  "reported_at": "2026-12-29T19:54:02+00:00"
 }
