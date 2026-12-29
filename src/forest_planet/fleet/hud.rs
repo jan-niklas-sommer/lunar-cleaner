@@ -27,7 +27,7 @@ impl Dock {
             Self::Instrument => Vec2::new(344., 108.),
             Self::Guide => Vec2::new(880., 69.),
             Self::Message => Vec2::new(634., 46.),
-            Self::Garage => Vec2::new(884., 542.),
+            Self::Garage => Vec2::new(884., 562.),
         }
     }
 }
@@ -44,6 +44,7 @@ pub(super) enum Label {
     Account,
     Action,
     Selection,
+    Comparison,
     Status(usize),
 }
 #[derive(Component)]
@@ -344,11 +345,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
             &mut c,
             row,
             None,
-            &if tier.can_heat() {
-                format!("{:.0} m²/s", tier.area_m2_s())
-            } else {
-                "–".into()
-            },
+            &format!("{:.0} m²/s",tier.area_m2_s()),
             [396., 17., 135.],
             18.,
             true,
@@ -358,7 +355,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
             &mut c,
             row,
             None,
-            &format!("{:.0} €", tier.price),
+            &format!("{:.2} €",tier.price),
             [537., 17., 133.],
             18.,
             true,
@@ -385,13 +382,14 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
         true,
         PAPER,
     );
-    swatch(&mut c, p, [27., 472., 831., 49.], GOLD);
+    font.line(&mut c,p,Some(Label::Comparison),"",[31.,462.,823.],15.,false,MINT);
+    swatch(&mut c, p, [27., 492., 831., 49.], GOLD);
     font.line(
         &mut c,
         p,
         Some(Label::Action),
         "",
-        [45., 485., 798.],
+        [45., 505., 798.],
         17.,
         true,
         INK,
@@ -443,6 +441,31 @@ fn notice(f: &Fleet, play: &authority::Presentation, pilot: &Pilot, ready: bool)
     String::new()
 }
 
+/// Only the actual same confirmed wallet/paid Fleet can provide a
+/// selected next-tier price ETA. This is financial, not a berth permit;
+/// any actual service obstacle remains independently visible in Selection.
+fn selected_price_eta(f:&Fleet,a:&FleetAvailability,session:Option<&NativeSessionPlay>,
+    owner:Option<&crate::global_extended_owner::ExtendedSessionOwner>)->Option<String>{
+    use crate::global_progress_stats::{Eta,Scope};
+    let row=a.tiers.get(a.selected)?;
+    if !matches!(row.ownership,TierAvailability::Buy|TierAvailability::Funds){return None;}
+    let (session,owner)=(session?,owner?);
+    if session.bridge.extended_world_identity()!=Some(owner.world_identity())||owner.fault().is_some(){return None;}
+    let profile=owner.fleet_profile()?;
+    let research=crate::global_extended_checkpoint::paid_research_machine_factors(owner.research()).ok()?;
+    let proof=f.garage_ledger().ok()?;
+    if proof.owned()[a.selected]||!proof.matches_researched_profile(profile,research)
+        ||profile.tiers.get(a.selected)?.price.to_bits()!=row.price.to_bits(){return None;}
+    let report=owner.progress_report(&session.bridge,Scope::Team,None,Some(row.price)).ok()?;
+    Some(match report.team_next_purchase_eta{
+        Eta::Complete=>"Preis gedeckt".into(),
+        Eta::Estimate{seconds} if seconds.is_finite()&&seconds>=0.=>{
+            if seconds<60.{format!("Preis ~{seconds:.0} s")}else{format!("Preis ~{:.1} min",seconds/60.)}
+        }
+        Eta::Waiting=>"Preis-ETA: Messung".into(),Eta::Stopped=>"Preis-ETA: Stillstand".into(),
+        Eta::Unstable=>"Preis-ETA: schwankt".into(),_=>"Preis-ETA offen".into(),
+    })
+}
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn paint(
     f: Res<Fleet>,
@@ -460,6 +483,7 @@ pub(super) fn paint(
     mut cards: Query<(&Dock, &mut Node, &mut Visibility, &mut UiTransform), Without<Tint>>,
     mut tints: Query<(&Tint, &mut Node, &mut BackgroundColor), Without<Dock>>,
     mut lines: Query<(&Label, &mut Text)>,
+    progression:(Option<Res<NativeSessionPlay>>,Option<Res<crate::global_extended_owner::ExtendedSessionOwner>>),
 ) {
     let Some(play) = play.view() else {
         for (_, _, mut vis, _) in &mut cards { *vis = Visibility::Hidden; }
@@ -541,6 +565,7 @@ pub(super) fn paint(
     let paid=crate::native_fleet::PaidObstacles::new(paid_rows.0.as_deref(),paid_rows.1.as_deref());
     let availability=(!play.legacy&&f.unified&&f.menu).then(||f.availability(
         &world,&pilot,play.economy,play.frost,paid.query(),!play.fatal_visual,f.ready&&stream.observers_ready()&&play.snow_ready,play.foot_grounded));
+    let price_eta=availability.as_ref().and_then(|a|selected_price_eta(&f,a,progression.0.as_deref(),progression.1.as_deref()));
     let fraction = (f.garage.battery[i]/f.research_machine.capacity_kwh(t)).clamp(0.,1.);
     for (k, mut node, mut bg) in &mut tints {
         let color = match k {
@@ -572,7 +597,7 @@ pub(super) fn paint(
     for (k, mut text) in &mut lines {
         let garage = matches!(
             k,
-            Label::Status(_) | Label::Selection | Label::Action | Label::Account
+            Label::Status(_) | Label::Selection | Label::Comparison | Label::Action | Label::Account
         );
         if garage != f.menu {
             continue;
@@ -586,7 +611,7 @@ pub(super) fn paint(
             Label::Speed=>format!("{:.0}",f.speed.abs()*3.6),
             Label::Name=>format!("{} · {}",t.name,if f.charging{"Lädt"}else if t.can_heat(){f.work.mode.name()}else{"Fahrt"}),
             Label::Meter if !t.can_heat()=>format!("Akku {:.0} %   ·   {:.1} kWh",100.*fraction,f.garage.battery[i]).replace('.',","),
-            Label::Meter=>format!("Akku {:.0} %   ·   {:.1} m²/s",100.*fraction,if f.work.active {f.rate}else{0.}).replace('.',","),
+            Label::Meter=>format!("Akku {:.0} %   ·   Ist {:.1} m²/s",100.*fraction,if f.work.active {f.rate}else{0.}).replace('.',","),
             Label::Message=>msg.clone(),
             Label::Status(j) if availability.is_some()=>{
                 let a=availability.as_ref().unwrap();let row=a.tiers[*j];
@@ -611,12 +636,25 @@ pub(super) fn paint(
                         TierAvailability::Predecessor=>"Vorherige Stufe fehlt",TierAvailability::Funds=>"Guthaben reicht nicht",
                         TierAvailability::Unavailable=>"Fahrzeuge nicht aktiv",_=>"Feldservice bereit"}};
                 if row.ownership==TierAvailability::Owned {format!("{} | Akku {:.1}/{:.1} kWh | {} | {}",choice.name,row.battery_kwh,row.capacity_kwh,access,authored)}
-                else{format!("{} | {:.0} EUR | {} | {}",choice.name,row.price,access,authored)}
+                else{format!("{} | {:.2} EUR | {} | {}",choice.name,row.price,access,authored)}
             },
             Label::Selection if !choice.can_heat()=>format!("{}    ·    Nur Transport    ·    Höchsttempo {:.0} km/h    ·    Akku {:.1} kWh",
                 choice.name,choice.travel_speed_m_s*3.6,f.research_machine.capacity_kwh(choice)).replace('.',","),
             Label::Selection=>format!("{}    ·    Arbeitstempo {:.0} km/h    ·    Akku {:.1} kWh    ·    Heizung {:.0} kW",
                 choice.name,choice.work_speed_m_s*3.6,f.research_machine.capacity_kwh(choice),choice.heat_kw).replace('.',","),
+            Label::Comparison=>{
+                let travel=choice.travel_speed_m_s*3.6;
+                let operation=if choice.can_heat(){format!("Arbeit {:.0} km/h",choice.work_speed_m_s*3.6)}else{"Nur Transport".into()};
+                // Existing actual effective energy routine at full configured
+                // moving/working demand for one hour, hence kWh/h = kW.
+                // This is a comparable planning value, not measured current.
+                let demand=f.research_machine.energy_kwh(choice,3600.,true,choice.can_heat());
+                let capacity=f.research_machine.capacity_kwh(choice);
+                let mut detail=format!("Reise {:.0} km/h | {} | Akku {:.1} kWh | Volllast {:.1} kW | {:.2} €/kWh",
+                    travel,operation,capacity,demand,choice.price_per_kwh);
+                if let Some(eta)=price_eta.as_ref(){detail.push_str(" | ");detail.push_str(eta);}
+                detail.replace('.',",")
+            },
             Label::Action if availability.is_some()=>{
                 let a=availability.as_ref().unwrap();let row=a.tiers[a.selected];
                 let action=if a.selected_pad!=FieldService::Ready {a.selected_pad.label()}
