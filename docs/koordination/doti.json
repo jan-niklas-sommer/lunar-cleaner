@@ -1923,18 +1923,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E255-ORIGINAL-BANK-NATURE",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_living_nature.rs",
-        "examples/support/forest_session_pollen.rs",
-        "docs/abnahme/E255-original-bank-nature.md"
-      ],
-      "note": "Exact original nonwoody art bank wind and real pollen primitive metadata; no whole legacy tree movement or invented resources",
-      "updated": "2026-12-29T17:20:23+00:00"
-    },
-    {
       "task": "E271-COMBINED-SOLO-PACKAGER",
       "slot": 1,
       "state": "working",
@@ -1945,18 +1933,6 @@
       ],
       "note": "Exact same four selected profile descriptor/verifier/private stage contract as launcher; no actual build or default switch",
       "updated": "2026-12-29T17:21:49+00:00"
-    },
-    {
-      "task": "E249-COMPACT-NETWORK-PROFILE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/preview_coop.rs",
-        "docs/abnahme/E249-compact-network-profile.md"
-      ],
-      "note": "Exact distinct opaque compact-network identity and real configured paid-frontier allowance restricted to separately typed selected extended route; preserve original direct and rebound V6; coordinate Dev6 outer",
-      "updated": "2026-12-29T17:22:05+00:00"
     },
     {
       "task": "E249-COMPACT-EXTENDED-HOST-OUTER",
@@ -1984,6 +1960,30 @@
       ],
       "note": "Exact authenticated V13 Host equipment + fresh real pose and original imported prop, share existing rig, no second renderer or inferred Guest wallet",
       "updated": "2026-12-29T17:24:06+00:00"
+    },
+    {
+      "task": "E263-HOST-TOOLS-V13-CLOCK",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_remote_tools_wire.rs",
+        "src/forest_planet/transport.rs",
+        "docs/abnahme/E263-remote-host-tools.md"
+      ],
+      "note": "Exact authenticated actual configured owner queue clock, source monotonic and separate from world time; direct lane unchanged, no invented playback",
+      "updated": "2026-12-29T17:24:45+00:00"
+    },
+    {
+      "task": "E255-REGIONAL-LEAF-PALETTE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_leaf_palette.rs",
+        "docs/abnahme/E255-regional-leaf-palette.md"
+      ],
+      "note": "Exact native pending actual foliage material/pigment in both original banks, stable regional palette and gentle native leaf transmission; central hook separately reserved",
+      "updated": "2026-12-29T17:24:46+00:00"
     }
   ],
   "acks": [
@@ -2045,5 +2045,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:24:06+00:00"
+  "reported_at": "2026-12-29T17:24:47+00:00"
 }
