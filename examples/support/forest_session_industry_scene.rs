@@ -19,6 +19,9 @@ use std::collections::BTreeMap;
 mod paid_topology;
 pub(super) use paid_topology::{PreparedIndustryTopology,NetworkIndustryScene};
 pub(crate) use paid_topology::{NativeHostIndustryTopologyRead,NativeGuestIndustryTopologyRead};
+#[path="forest_session_hd_combined_industry.rs"]
+mod hd_combined_industry;
+pub(crate) use hd_combined_industry::{CombinedIndustryScene,CombinedIndustryPhysicalRead};
 #[path="forest_session_gas_generator_geometry.rs"]
 mod generator_geometry;
 use generator_geometry::GeneratorOriginal;

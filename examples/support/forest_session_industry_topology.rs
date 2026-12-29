@@ -14,7 +14,7 @@ use std::sync::Arc;
 // validation, not considered valid or truncated. No calling every frame.
 const MAX_TOPOLOGY_COMPARISONS:usize=4_000_000;
 const MAX_ROUTE_BOXES:usize=65;
-fn bounded_topology_comparisons(rows:usize,links:usize)->Option<usize>{
+pub(super) fn bounded_topology_comparisons(rows:usize,links:usize)->Option<usize>{
     if rows>global_supply::MAX_BUILDINGS||links>rows{return None;}
     let pair=|n:usize|n.checked_mul(n.saturating_sub(1)).map(|n|n/2);
     let route_terms=links.checked_mul(rows)?.checked_mul(MAX_ROUTE_BOXES)?;
@@ -45,20 +45,20 @@ impl CandidateRole{
         }
     }
 }
-struct ModelWitness{model:Model,scene:Handle<WorldAsset>,shape:Shape}
+pub(super) struct ModelWitness{model:Model,scene:Handle<WorldAsset>,shape:Shape}
 fn same_shape(a:Shape,b:Shape)->bool{
     a.bounds.min==b.bounds.min&&a.bounds.max==b.bounds.max&&a.connector_center==b.connector_center
         &&a.connector_edge==b.connector_edge&&a.connector_bounds.min==b.connector_bounds.min
         &&a.connector_bounds.max==b.connector_bounds.max&&a.under_pedestal==b.under_pedestal
 }
-fn original_witnesses(world:&World)->Option<Vec<ModelWitness>>{
+pub(super) fn original_witnesses(world:&World)->Option<Vec<ModelWitness>>{
     let bank=world.get_resource::<IndustryModels>()?;
     Model::ALL.into_iter().map(|model|{
         let e=bank.part(world,model)?;
         Some(ModelWitness{model,scene:e.scene.clone(),shape:e.shape?})
     }).collect()
 }
-fn same_models(old:&[ModelWitness],next:&[ModelWitness])->bool{
+pub(super) fn same_models(old:&[ModelWitness],next:&[ModelWitness])->bool{
     old.len()==Model::ALL.len()&&old.len()==next.len()
         &&old.iter().zip(next).all(|(a,b)|a.model==b.model&&a.scene==b.scene&&same_shape(a.shape,b.shape))
 }
@@ -238,6 +238,9 @@ impl NetworkIndustryScene{
     /// reliable typed offer. Called after actual socket poll / confirmed
     /// Host frame close, before Bevy propagation. No terrain tick here.
     pub(crate) fn synchronize(world:&mut World)->Result<(),String>{
+        // V17 owns its different authenticated combined physical proof.
+        // Never clear its same original industry roots or touch V15 wires.
+        if world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.bridge.hd_combined_network_terms().is_some()){return Ok(());}
         if !world.contains_resource::<Self>(){return Err("native V15 scene coordinator not installed".into());}
         world.resource_scope(|w,mut state:Mut<Self>|state.sync(w))
     }
@@ -409,6 +412,7 @@ impl NetworkIndustryScene{
     /// original readiness after ACK/Grant immediately closes that binding;
     /// no stale command admission awaiting another render/receipt.
     pub(crate) fn recheck_before_dispatch(world:&mut World)->Result<bool,String>{
+        if world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.bridge.hd_combined_network_terms().is_some()){return Ok(true);}
         if !world.contains_resource::<Self>(){
             let _=Self::revoke_unwitnessed_grant(world)?;
             return Err("native V15 scene coordinator not installed".into());
@@ -434,6 +438,7 @@ impl NetworkIndustryScene{
     /// drawable/pipe/cable check only for a new ACK/Grant; stable readiness
     /// is polled cheaply and fails closed before dispatch.
     pub(crate) fn prove_pending(world:&mut World)->Result<bool,String>{
+        if world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.bridge.hd_combined_network_terms().is_some()){return Ok(false);}
         if !world.contains_resource::<Self>(){
             let _=Self::revoke_unwitnessed_grant(world)?;
             return Err("native V15 scene coordinator not installed".into());
@@ -486,6 +491,7 @@ impl NetworkIndustryScene{
         Ok(changed)
     }
     pub(crate) fn clear(world:&mut World){
+        if world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.bridge.hd_combined_network_terms().is_some()){return;}
         if world.contains_resource::<Self>(){world.resource_scope(|w,mut state:Mut<Self>|{
             if let Some(role)=state.prepared.as_ref().map(|p|p.role.clone()){let _=state.revoke_role(w,&role);}
             let _=Self::revoke_unwitnessed_grant(w);
