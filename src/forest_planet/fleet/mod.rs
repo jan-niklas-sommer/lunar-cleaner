@@ -23,6 +23,58 @@ mod target;
 mod tests;
 mod work;
 pub(super) use art::Rig;
+#[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
+pub(super) enum FleetArtSet {Joints}
+
+/// The authenticated Guest's immutable selected catalogue and one visible
+/// presentation row. No Fleet, Garage, control, physics or melt authority is
+/// created here. Binding is cleared on every native session teardown.
+#[derive(Resource,Default)]
+pub(super) struct RemoteFleetArtRead {
+    binding:Option<(replica::WorldIdentity,FleetProfiles)>,
+    frame:Option<RemoteFleetArtFrame>,
+}
+#[derive(Clone,Copy)]
+pub(super) struct RemoteFleetArtFrame {
+    pub world:replica::WorldIdentity,
+    pub session:u64,
+    pub confirmed_frame:u64,
+    pub rig:crate::transport::FleetRigPose,
+    pub root:Entity,
+    pub pose:Transform,
+    pub driven:bool,
+    // Points are the current, locally certified read of actual Host wire
+    // contacts/aim. Never infer paid spread, hit normal or an unknown aim.
+    pub front:Option<Vec3>,
+    pub auxiliary:Option<Vec3>,
+    pub aim:Option<Vec3>,
+}
+impl RemoteFleetArtRead {
+    pub(super) fn bind(&mut self,world:replica::WorldIdentity,profiles:FleetProfiles)->Result<(),String>{
+        profiles.validate()?;
+        if self.binding.is_some()||world.epoch==0||world.profile==0||profiles.face_resolution!=FINE_FACE_RESOLUTION{
+            return Err("remote art requires a fresh exact selected fine fleet catalogue".into());
+        }
+        self.binding=Some((world,profiles));self.frame=None;Ok(())
+    }
+    pub(super) fn clear(&mut self){self.binding=None;self.frame=None;}
+    pub(super) fn hide(&mut self){self.frame=None;}
+    pub(super) fn profiles_for(&self,world:replica::WorldIdentity)->Option<&FleetProfiles>{
+        self.binding.as_ref().and_then(|(id,p)|(*id==world).then_some(p))
+    }
+    pub(super) fn show(&mut self,row:RemoteFleetArtFrame){
+        self.frame=self.profiles_for(row.world).map(|_|row);
+    }
+    fn read(&self)->Option<(&FleetProfiles,&RemoteFleetArtFrame)>{
+        let row=self.frame.as_ref()?;Some((self.profiles_for(row.world)?,row))
+    }
+}
+/// Use the same physical surface as the local vehicle renderer; callers have
+/// already certified the actual current Guest frost/source and direction.
+pub(super) fn remote_ground(world:&WorldView,frost:&FrostSurface,dir:DVec3)->Option<DVec3>{
+    if !dir.is_normalized()||world.terrain.sample(dir).is_none()||frost.frost_at(dir).is_none(){return None;}
+    Some(drive::surface(world,frost,dir))
+}
 pub(super) use snow::{mask, remember};
 use work::*;
 pub(crate) use work::Garage;
@@ -166,7 +218,7 @@ impl Fleet {
                 Update,
                 (
                     art::present,
-                    joints::animate,
+                    joints::animate.in_set(FleetArtSet::Joints),
                     drive::driver_view,
                     art::effects,
                     audio::sound,
@@ -188,7 +240,7 @@ impl Fleet {
         audio::install(app);
         // The native fieldbook owns the single Lunex plugin group.
         app.add_systems(Startup, (hud::setup, art::setup))
-            .add_systems(Update, (art::present, joints::animate, drive::driver_view,
+            .add_systems(Update, (art::present, joints::animate.in_set(FleetArtSet::Joints), drive::driver_view,
                 art::effects, audio::sound, hud::paint).chain().after(sync_snow));
     }
 

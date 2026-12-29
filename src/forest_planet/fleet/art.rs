@@ -491,6 +491,7 @@ impl Strip {
 }
 pub(super) fn effects(
     f: Res<Fleet>,
+    remote: Option<Res<RemoteFleetArtRead>>,
     time: Res<Time>,
     pilot: Res<Pilot>,
     play: PlayRead,
@@ -504,6 +505,28 @@ pub(super) fn effects(
     light.intensity = 0.;
     let (handle, vis) = &mut *layer;
     **vis = Visibility::Hidden;
+    if f.index.is_none(){
+        if let Some((profiles,row))=remote.as_deref().and_then(RemoteFleetArtRead::read){
+            // Same original single saucer column/additive mesh. The visual
+            // width is the real selected device aperture/work swath, not a
+            // guessed paid footprint. No wire area/radius -> no impact/ring,
+            // roof steam, or additional lamp. Never invent a free-air beam.
+            if row.rig.tier==crate::transport::FleetTier::Ufo&&row.driven&&row.rig.work.active{
+                if let Some(confirmed)=row.auxiliary{
+                    let p=&profiles.tiers[UFO];
+                    // Verified original Heat_Down is at this frozen local
+                    // socket (original local renderer uses the same offset).
+                    let lens=row.pose.transform_point(Vec3::new(0.,p.aux_y_m as f32,p.aux_z_m as f32));
+                    let foot=Vec3::new(lens.x,confirmed.y,lens.z);
+                    if foot.y<lens.y{
+                        let mut fx=Strip::default();fx.beam(lens,foot,p.width_m as f32*0.5,time.elapsed_secs());
+                        if let Some(mut mesh)=meshes.get_mut(&handle.0){*mesh=fx.mesh();**vis=Visibility::Inherited;}
+                    }
+                }
+            }
+            return;
+        }
+    }
     let Some(play) = play.view() else { return; };
     let Some(i) = f.index.filter(|&i| i == UFO && f.driven && !f.menu) else {
         return;

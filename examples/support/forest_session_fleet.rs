@@ -119,6 +119,19 @@ pub(super) fn prepare_for_profile(profiles:&FleetProfiles,home:DVec3,heading:DVe
 
 /// Commit only the freshly prepared one real fleet at the same native start
 /// boundary as the validated bridge + ExtendedSessionOwner. No garage replay.
+/// Install only the immutable profile returned by the real, validated
+/// ExtendedSessionOwner::join_guest_with_fleet_profile selection. No mutable
+/// local fleet/garage is attached for Guest.
+pub(super) fn attach_guest_profile(world:&mut World,profile:FleetProfiles,identity:replica::WorldIdentity)->Result<(),String>{
+    let play=world.get_resource::<NativeSessionPlay>().ok_or("Guest-Fahrzeugdarstellung ohne Sitzung")?;
+    if play.bridge.role()!=SessionRole::Guest||!play.bridge.fleet_pose_capability()
+        ||play.bridge.extended_world_identity()!=Some(identity)||play.bridge.fault().is_some()
+        ||world.contains_resource::<ExtendedSessionOwner>(){
+        return Err("Guest-Fahrzeugkatalog gehoert nicht zur aktuellen V6-Sitzung".into());
+    }
+    let mut read=world.get_resource_mut::<crate::fleet::RemoteFleetArtRead>().ok_or("Guest-Fahrzeugdarstellung nicht installiert")?;
+    read.bind(identity,profile)
+}
 pub(super) fn attach_prepared(world:&mut World,fleet:Fleet,identity:replica::WorldIdentity)->Result<(),String> {
     let gate=world.get_resource::<NativeFleetFrame>().ok_or("Flottendarstellung nicht installiert")?;
     if gate.active.is_some() || !world.contains_resource::<Fleet>() {
@@ -148,6 +161,7 @@ pub(super) fn attach_prepared(world:&mut World,fleet:Fleet,identity:replica::Wor
 /// presentation assets. Actual rigs/audio/UI hide through PlayRead when no
 /// session exists; no stale vehicle can operate on a different world.
 pub(super) fn detach(world:&mut World) -> Result<(),String> {
+    if let Some(mut read)=world.get_resource_mut::<crate::fleet::RemoteFleetArtRead>(){read.clear();}
     if !world.contains_resource::<NativeFleetFrame>() {return Ok(());}
     let mut gate=world.resource_mut::<NativeFleetFrame>();
     gate.reset_frame();gate.reset_wire();gate.active=None;

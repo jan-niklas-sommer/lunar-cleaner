@@ -6,6 +6,7 @@
 use super::*;
 use crate::transport::{FleetPoseFrame,FleetRigPose,FleetTier,FleetVisualHit,FleetVisualWork,HostPresence};
 use bevy::world_serialization::WorldInstanceReady;
+use crate::fleet::{RemoteFleetArtFrame,RemoteFleetArtRead};
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 struct RigKey { world:replica::WorldIdentity, session:u64, generation:u64, tier:FleetTier }
@@ -28,14 +29,25 @@ pub(super) struct RemoteFleetWorkRead {
 pub(super) fn install(app:&mut App){
     // Same view/scene update. No extra camera, controller or physics plugin.
     // Run without a session too so a closed/replaced guest never leaves art.
-    app.add_systems(Update,present.after(sync_snow));
+    app.init_resource::<RemoteFleetArtRead>()
+        .add_systems(Update,present.after(sync_snow).before(crate::fleet::FleetArtSet::Joints));
 }
 
-fn loaded(ready:On<WorldInstanceReady>,children:Query<&Children>,nodes:Query<(Option<&Name>,Has<Mesh3d>)>,mut commands:Commands){
-    let mut drawable=0usize;let mut seats=0usize;
+// Exact original GLB anchor names, present in all three LOD headers of
+// each actual tier. No accepted substitute rig or guessed heater socket.
+fn required(tier:FleetTier)->&'static [&'static str]{match tier{
+    FleetTier::GClass=>&["Seat_Driver","Joint_Steer_FL","Joint_Steer_FR","Joint_Wheel_FL","Joint_Wheel_FR","Joint_Wheel_RL","Joint_Wheel_RR","Joint_Gauge_Speed","Joint_Gauge_Load","Joint_Control"],
+    FleetTier::Cessna=>&["Seat_Driver","Joint_Wheel_ML","Joint_Wheel_MR","Joint_Steer_N","Joint_Wheel_N","Joint_Gauge_Speed","Joint_Gauge_Height","Joint_Control","Joint_Propeller"],
+    FleetTier::Unimog=>&["Seat_Driver","Joint_Steer_FL","Joint_Steer_FR","Joint_Wheel_FL","Joint_Wheel_FR","Joint_Wheel_RL","Joint_Wheel_RR","Joint_Gauge_Speed","Joint_Gauge_Load","Joint_Control","Joint_HeatYaw","Joint_HeatPitch","Heat_Aux","Heat_Front"],
+    FleetTier::Hovercraft=>&["Seat_Driver","Joint_Gauge_Speed","Joint_Gauge_Energy","Joint_Gauge_Work","Joint_Control","Joint_Propeller","Joint_HeatYaw","Joint_HeatPitch","Heat_Aux","Heat_Aux_L","Heat_Aux_R","Heat_Front"],
+    FleetTier::Ufo=>&["Seat_Driver","Heat_Down","Joint_Halo"],
+}}
+fn loaded(ready:On<WorldInstanceReady>,roots:Query<&RemoteFleetRig>,children:Query<&Children>,nodes:Query<(Option<&Name>,Has<Mesh3d>)>,mut commands:Commands){
+    let Ok(rig)=roots.get(ready.entity) else{return;};
+    let required=required(rig.key.tier);let mut counts=[0usize;15];let mut drawable=0usize;
     for child in children.iter_descendants(ready.entity){
         let Ok((name,mesh))=nodes.get(child) else{continue;};
-        if name.is_some_and(|n|n.as_str()=="Seat_Driver"){seats+=1;}
+        if let Some(i)=name.and_then(|n|required.iter().position(|k|*k==n.as_str())){counts[i]+=1;}
         if mesh {
             drawable+=1;
             // Explicitly presentation-only on guest. Do not tag remote art
@@ -44,19 +56,25 @@ fn loaded(ready:On<WorldInstanceReady>,children:Query<&Children>,nodes:Query<(Op
             commands.entity(child).insert(SceneContactTag::Ignore);
         }
     }
-    if drawable>0&&seats==1{
+    if drawable>0&&counts[..required.len()].iter().all(|n|*n==1){
         commands.entity(ready.entity).insert(RemoteFleetAssetReady);
     }else{
-        error!("E267 remote original chassis lacks drawable mesh or unique Seat_Driver; hidden");
+        error!("E267 remote original chassis lacks unique required drawable/seat/joint/outlet anchors; hidden");
     }
 }
 
-fn transform(frame:LocalFrame,rig:FleetRigPose)->Option<Transform>{
+fn transform(frame:LocalFrame,rig:FleetRigPose,profiles:&FleetProfiles)->Option<Transform>{
     let pos=frame.body_to_local(DVec3::from_array(rig.origin_body)).as_vec3();
     let forward=frame.vector_to_local(DVec3::from_array(rig.forward)).as_vec3();
     let up=frame.vector_to_local(DVec3::from_array(rig.up)).as_vec3();
     if !pos.is_finite()||!forward.is_finite()||!up.is_finite()||forward.cross(up).length_squared()<0.5{return None;}
-    Some(Transform::from_translation(pos).looking_to(forward,up))
+    let mut pose=Transform::from_translation(pos).looking_to(forward,up);
+    if rig.tier==FleetTier::Cessna&&rig.altitude_m>profiles.clearance_m{
+        // Same art-only banking as local Fleet; never changes the confirmed
+        // mechanical basis or the local Guest movement/camera state.
+        pose.rotate_local_z(-rig.steer as f32*0.18);
+    }
+    Some(pose)
 }
 fn local_hit(hit:FleetVisualHit,pilot:&Pilot)->bool{
     let q=match hit{FleetVisualHit::Ground{direction}=>DVec3::from_array(direction),FleetVisualHit::Object{body,..}=>DVec3::from_array(body).normalize()};
@@ -68,11 +86,18 @@ fn local_hit(hit:FleetVisualHit,pilot:&Pilot)->bool{
 fn visual_work(play:&NativeSessionPlay,view:&WorldView,pilot:&Pilot,snapshot:&FleetPoseFrame,rig:FleetRigPose,session:u64)->RemoteFleetWorkRead{
     let driven=matches!(snapshot.host,HostPresence::Driver{rig_generation} if rig_generation==rig.generation);
     let stamp=play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp());
-    let scene_current=play.snow_ready&&play.history_ready&&!play.fatal_visual&&view.center.is_some()
+    // native_decor_tick sets center to this exact observer only when the
+    // real local_ready_current and home readiness witnesses pass. A stale
+    // nonempty center is not proof of currently loaded receiving geometry.
+    let scene_current=play.snow_ready&&play.history_ready&&!play.fatal_visual&&view.center==Some(pilot.dir)
         &&play.object_scene_frame==Some(pilot.frame)&&stamp.is_some()&&stamp==play.object_stamp&&play.object_guest_session==Some(session);
     let source=play.bridge.source_sequence();
     let object_revision=stamp.map(|s|s.revision);
-    let contacts_current=scene_current&&source.is_some_and(|n|snapshot.contacts_ready(n,object_revision))
+    // The latest actual paired frost/object frontier must equal the snapshot
+    // for confirmed endpoints. A newer mark could have changed the receiving
+    // surface since this visual witness. Aim alone remains cosmetic, never a hit.
+    let contacts_current=scene_current&&source==Some(snapshot.source_sequence)&&object_revision==Some(snapshot.object_revision)
+        &&source.is_some_and(|n|snapshot.contacts_ready(n,object_revision))
         &&[rig.work.front,rig.work.auxiliary].into_iter().flatten().all(|hit|local_hit(hit,pilot));
     let mut work=rig.work;
     if !driven||!scene_current {work=FleetVisualWork::default();}
@@ -82,6 +107,27 @@ fn visual_work(play:&NativeSessionPlay,view:&WorldView,pilot:&Pilot,snapshot:&Fl
         work.front=None;work.auxiliary=None;
     }
     RemoteFleetWorkRead{confirmed_frame:snapshot.confirmed_frame,driven,work,contacts_current:driven&&contacts_current}
+}
+
+fn contact_point(play:&NativeSessionPlay,view:&WorldView,pilot:&Pilot,hit:FleetVisualHit)->Option<Vec3>{
+    let point=match hit{
+        FleetVisualHit::Ground{direction}=>crate::fleet::remote_ground(view,play.bridge.surface()?,DVec3::from_array(direction))?,
+        FleetVisualHit::Object{body,..}=>DVec3::from_array(body),
+    };
+    let p=pilot.frame.body_to_local(point).as_vec3();p.is_finite().then_some(p)
+}
+fn art_row(play:&NativeSessionPlay,view:&WorldView,pilot:&Pilot,key:RigKey,root:Entity,mut rig:FleetRigPose,work:RemoteFleetWorkRead,pose:Transform)->RemoteFleetArtFrame{
+    rig.work=work.work;
+    let read=|hit:Option<FleetVisualHit>|work.contacts_current.then_some(hit).flatten().and_then(|h|contact_point(play,view,pilot,h));
+    let aim=work.work.aim_body.and_then(|point|{
+        let body=DVec3::from_array(point);let q=body.try_normalize()?;
+        let local=pilot.frame.body_to_local(body).as_vec3();
+        // A genuine Host aim is not a contact. Limit cosmetic display to
+        // present local scene; never use its position as a paid footprint.
+        (arc(q,pilot.dir)<=24.&&local.is_finite()).then_some(local)
+    });
+    RemoteFleetArtFrame{world:key.world,session:key.session,confirmed_frame:work.confirmed_frame,rig,root,pose,driven:work.driven,
+        front:read(work.work.front),auxiliary:read(work.work.auxiliary),aim}
 }
 
 fn current(play:&NativeSessionPlay,view:&WorldView,pilot:&Pilot)->Option<(RigKey,FleetRigPose,RemoteFleetWorkRead)> {
@@ -97,8 +143,12 @@ fn current(play:&NativeSessionPlay,view:&WorldView,pilot:&Pilot)->Option<(RigKey
 #[allow(clippy::too_many_arguments)]
 fn present(mut commands:Commands,assets:Res<AssetServer>,play:Option<Res<NativeSessionPlay>>,view:Res<WorldView>,pilot:Res<Pilot>,
     mut roots:Query<(Entity,&RemoteFleetRig,&mut Transform,&mut Visibility,Option<&RemoteFleetAssetReady>,&mut RemoteFleetWorkRead)>,
-    mut pending:Local<Option<(RigKey,u8,WorldAssetRoot)>>){
-    let read=play.as_deref().and_then(|p|current(p,&view,&pilot)).and_then(|(key,rig,work)|transform(pilot.frame,rig).map(|pose|(key,rig,work,pose)));
+    mut pending:Local<Option<(RigKey,u8,WorldAssetRoot)>>,mut art:ResMut<RemoteFleetArtRead>){
+    art.hide();
+    let read=play.as_deref().and_then(|p|current(p,&view,&pilot)).and_then(|(key,rig,work)|{
+        let profiles=art.profiles_for(key.world)?;
+        transform(pilot.frame,rig,profiles).map(|pose|(key,rig,work,pose))
+    });
     let Some((key,rig,work,pose))=read else{
         *pending=None;
         for (entity,_,_,_,_,_) in &mut roots {commands.entity(entity).try_despawn();}
@@ -122,6 +172,9 @@ fn present(mut commands:Commands,assets:Res<AssetServer>,play:Option<Res<NativeS
         }
         *t=pose;*state=work;
         visibility.set_if_neq(if Some(entity)==shown{Visibility::Inherited}else{Visibility::Hidden});
+    }
+    if let Some((entity,play))=shown.zip(play.as_deref()){
+        art.show(art_row(play,&view,&pilot,key,entity,rig,work,pose));
     }
     if wanted_exists {*pending=None;return;}
     if !matches!(pending.as_ref(),Some((k,l,_)) if *k==key&&*l==lod){

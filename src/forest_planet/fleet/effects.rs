@@ -142,6 +142,7 @@ impl Mounts {
 
 fn draw(
     f: Res<Fleet>,
+    remote: Option<Res<RemoteFleetArtRead>>,
     time: Res<Time>,
     pilot: Res<Pilot>,
     play: PlayRead,
@@ -159,6 +160,35 @@ fn draw(
 ) {
     for (_, _, mut light) in &mut lamps {
         light.intensity = 0.;
+    }
+    // Existing two reusable world-space outlets/material/meshes. Guest has
+    // no actual local Fleet index and its own read-only authored rig. Never
+    // start a simulated Work, Garage, physics or a second particle system.
+    if f.index.is_none(){
+        if let Some((profiles,row))=remote.as_deref().and_then(RemoteFleetArtRead::read){
+            let i=row.rig.tier.index();let p=&profiles.tiers[i];
+            let active=row.driven&&row.rig.work.active&&has_devices(i);
+            let sockets=if active{mounts.resolve(row.root,i,&children,&names,&transforms)}else{[None;SOCKETS.len()]};
+            let t=time.elapsed_secs()*if detail.reduced{0.42}else{1.};
+            for(outlet,handle,mut visibility,mut bounds)in &mut slots{
+                let front=outlet.front;
+                // The wire carries an actual auxiliary aim and at most one
+                // confirmed contact per lane. It has no live front miss
+                // endpoint, paid area or impact radius. Draw only these
+                // witnessed paths; never infer where a missed front jet hit.
+                let target=if front{row.front.filter(|_|p.front_share>0.)}else{row.aim.or(row.auxiliary)};
+                let Some(point)=target.filter(|_|active)else{visibility.set_if_neq(Visibility::Hidden);continue;};
+                let radius=(if front{p.front_fan_m}else{p.width_m})as f32*0.5;
+                // Same actual nozzle/device width and 3D sculpt as local
+                // art; no false contact spread, ring, steam, lamp or normal.
+                let flow=Flow{i,t,radius,point,normal:Vec3::Y,spread:0.,detail:*detail};
+                shape.reset(None);
+                let ready=if front{flow.front_at(&mut shape,&sockets,point,true)}else{flow.aux(&mut shape,&sockets)};
+                if ready{upload_shape(&mut shape,handle,&mut meshes,bounds,visibility);}
+                else{visibility.set_if_neq(Visibility::Hidden);}
+            }
+            return;
+        }
     }
     let Some(play) = play.view() else {
         for (_, _, mut v, _) in &mut slots { *v = Visibility::Hidden; }
@@ -291,17 +321,15 @@ fn draw(
                 }
             }
         }
-        if let Some(aabb) = shape.bounds() {
-            let mut mesh = meshes
-                .get_or_insert_with(handle.0.id(), Sculpt::mesh)
-                .expect("live fleet effect owns its mesh handle");
-            shape.upload(&mut mesh);
-            *bounds = aabb;
-            visibility.set_if_neq(Visibility::Inherited);
-        } else {
-            visibility.set_if_neq(Visibility::Hidden);
-        }
+        upload_shape(&mut shape,handle,&mut meshes,bounds,visibility);
     }
+}
+fn upload_shape(shape:&mut Sculpt,handle:&Mesh3d,meshes:&mut Assets<Mesh>,mut bounds:Mut<Aabb>,mut visibility:Mut<Visibility>){
+    if let Some(aabb)=shape.bounds(){
+        let mut mesh=meshes.get_or_insert_with(handle.0.id(),Sculpt::mesh).expect("live fleet effect owns its mesh handle");
+        shape.upload(&mut mesh);*bounds=aabb;
+        visibility.set_if_neq(Visibility::Inherited);
+    }else{visibility.set_if_neq(Visibility::Hidden);}
 }
 
 #[derive(Clone, Copy)]
@@ -397,13 +425,16 @@ impl Flow {
         );
     }
 
-    fn front(self, m: &mut Sculpt, nodes: &Outlets, aim: Vec3) -> bool {
-        has_devices(self.i) && nodes[0].is_some_and(|mount| self.fixed_jet(m, mount, aim))
+    fn front(self,m:&mut Sculpt,nodes:&Outlets,aim:Vec3)->bool{
+        self.front_at(m,nodes,aim,false)
+    }
+    fn front_at(self,m:&mut Sculpt,nodes:&Outlets,aim:Vec3,confirmed_endpoint:bool)->bool{
+        has_devices(self.i)&&nodes[0].is_some_and(|mount|self.fixed_jet(m,mount,aim,confirmed_endpoint))
     }
 
     // One fixed front socket. Shells share a centreline in the vehicle's
     // frame. Pressure waves and rolling highlights never steer the stream.
-    fn fixed_jet(self, m: &mut Sculpt, mount: Transform, aim: Vec3) -> bool {
+    fn fixed_jet(self, m: &mut Sculpt, mount: Transform, aim: Vec3, confirmed_endpoint:bool) -> bool {
         let start = mount.translation;
         let axis = mount.rotation * Vec3::NEG_Z;
         let side = mount.rotation * Vec3::X;
@@ -432,7 +463,7 @@ impl Flow {
         };
         let phase = self.t * if hover { 8.3 } else { 10.1 };
         let hot = self.spread > 0.;
-        let reach = if hot { 1. } else { 0.84 };
+        let reach = if hot||confirmed_endpoint { 1. } else { 0.84 };
         let q = self.detail.q;
         for layer in 0..3 {
             let (width, color, alpha) = match layer {
