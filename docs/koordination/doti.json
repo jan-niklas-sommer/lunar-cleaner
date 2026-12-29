@@ -1919,19 +1919,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E269-ACTUAL-CURRENT-CAREER",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "tools/simulation/forest_career.py",
-        "tools/simulation/forest_industry_career.py",
-        "tools/simulation/test_forest_career.py",
-        "docs/abnahme/E269-career-current.md"
-      ],
-      "note": "Actual conditional current V7 Solo/V15 Host distinct mode terms, source-gated finite robots and storage/solar energy/cost, explicit nonempirical model; no balancing or receipt invention",
-      "updated": "2026-12-29T18:37:25+00:00"
-    },
-    {
       "task": "E256-ACTUAL-TERRAIN-PAIR-PRESENT",
       "slot": 5,
       "state": "working",
@@ -1985,6 +1972,28 @@
       ],
       "note": "One actual existing selected controller/neutral gate shared by gameplay/menu, typed menu read, no raw native lowest-device bypass, stable keyboard/back/focus and legacy unchanged",
       "updated": "2026-12-29T18:47:44+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-ORIGINAL-NATURE-ENVELOPES",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_peer_open_ground.rs",
+        "docs/abnahme/E249-peer-open-ground.md"
+      ],
+      "note": "Exact verified original loaded 44x3 nature Scene0 geometry bounding source index, opaque complete bank/source only, no unproved coverage/terrain/heat/payout activation, one family at a time",
+      "updated": "2026-12-29T18:49:32+00:00"
+    },
+    {
+      "task": "E256-ACTUAL-COMBINED-DECOR-GATE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_decor_fade.rs",
+        "docs/abnahme/E256-decor-dither.md"
+      ],
+      "note": "Exact real selected current foot station and no actual deployed/paid robot/chassis/configured work in existing bounded fade, no blanket disabled industry flag; source fail closed, no overlap terrain range",
+      "updated": "2026-12-29T18:49:33+00:00"
     }
   ],
   "acks": [
@@ -2048,5 +2057,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:47:45+00:00"
+  "reported_at": "2026-12-29T18:49:33+00:00"
 }
