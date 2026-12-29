@@ -1527,6 +1527,14 @@
       "text": "Historic E278-STANDING-STORY-RECEIPT narrowed to all original other paths; exact global_story_adapter.rs released. Three isolated QA source repairs completed locally, awaiting one combined headless test (cap, peer entered-water, native audio), no GPU.",
       "commit": "da280d38",
       "at": "2026-12-29T16:17:29+00:00"
+    },
+    {
+      "id": "kernteam-a7527c72952a",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual 15781d67 prior cap regression FAIL `(1,true)` vs `(0,true)`, corrected 915bfd45 same actual test PASS; grouped cap3/3+peer entered water1/1+native audio read1/1 =5 unique green on same compiled native harness. Source local 2cb15e23/db8cfa6e/6739cecd now verified and normal Main integration. Return exact three scopes. Independent static 98c6fd53 confirms your post-move Host guard and runtime OR preserve Guest/trusted HostView/elapsed and accepted due. Station seated dry-ground real entry and pending/seated direct save exclusion remain real integration gates, no demonstrated runtime exploit. Native visuals/audio/Due still E250 separate.",
+      "commit": "915bfd45",
+      "at": "2026-12-29T16:23:31+00:00"
     }
   ],
   "claims": [
@@ -1816,36 +1824,6 @@
       "updated": "2026-12-29T14:34:27+00:00"
     },
     {
-      "task": "E250-FIX-SWIM-PEER",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_peer_movement.rs"
-      ],
-      "note": "Exact confirmed entered_water missing OR in peer combine; core bridge/runtime now Doti seated-Solo active, do not claim",
-      "updated": "2026-12-29T16:14:58+00:00"
-    },
-    {
-      "task": "E250-FIX-SWIM-AUDIO",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_audio.rs"
-      ],
-      "note": "Independent confirmed post-move local swim audio held/controls gate; preserve ambient, authenticated guest frontier, committed owner receipts",
-      "updated": "2026-12-29T16:14:59+00:00"
-    },
-    {
-      "task": "E250-FIX-CAP-DEFERRED",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/vegetation_cap_geometry.rs"
-      ],
-      "note": "Doti explicit release and actual failure at 15781d67 line666 assertion (1,true) vs (0,true). Preserve PBR/local shape, only atomic paired edge fan budget.",
-      "updated": "2026-12-29T16:15:00+00:00"
-    },
-    {
       "task": "E278-STANDING-STORY-RECEIPT",
       "slot": null,
       "state": "ready",
@@ -2003,9 +1981,10 @@
     "doti-0a540620796e",
     "doti-3123a64c99e3",
     "doti-bd31dbfffc87",
-    "doti-17d9f1db7faf"
+    "doti-17d9f1db7faf",
+    "doti-377b95c91fed"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:17:29+00:00"
+  "reported_at": "2026-12-29T16:23:33+00:00"
 }
