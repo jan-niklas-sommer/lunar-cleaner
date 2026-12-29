@@ -11,7 +11,8 @@ use building_data::{BoxData, CABIN_DATA, CabinData, DoorData};
 use std::collections::BTreeMap;
 #[path = "global_homebase.rs"]
 mod global_homebase;
-pub use global_homebase::{GlobalHomebase, HOMEBASE_MODEL_PATH};
+pub use global_homebase::{GlobalHomebase,NormalHomebasePlan,NormalStationYard,NormalWorkshopSide,NormalHangarSide,
+    HOMEBASE_MODEL_PATH,NORMAL_HOMEBASE_RECIPE_VERSION,NORMAL_HOMEBASE_MODEL_GIT_BLOB,NORMAL_HOMEBASE_MODEL_FNV64,NORMAL_HOMEBASE_MODEL_BYTES};
 
 // Same existing preview walking envelope and stair geometry contract.
 const BODY_RADIUS: f64 = 0.30;
@@ -343,6 +344,7 @@ pub struct WorldSupport {
     villages: BTreeMap<VillageId, Vec<SupportedBuilding>>,
     profile: Option<(u64, u64, ForestTerrainSettings)>,
     homebase: Option<GlobalHomebase>,
+    normal_homebase: bool, // explicit selected real scene, never the Complete sandbox
 }
 impl WorldSupport {
     pub fn install_homebase(
@@ -350,11 +352,27 @@ impl WorldSupport {
         terrain: &ForestTerrain,
         home: &GlobalHomebase,
     ) -> Result<(), String> {
-        if !home.matches(terrain) {
+        if !home.matches(terrain)||self.normal_homebase {
             return Err("foreign showcase homebase".into());
         }
         self.homebase = Some(home.clone());
         Ok(())
+    }
+    /// Same original authored solid basement/deck/ramp support. The native
+    /// caller may install it only after the actual original root is loaded,
+    /// visible and its real mesh contact tags have been certified. No normal
+    /// support entry is synthesized before that scene is present.
+    pub fn install_normal_homebase(&mut self,terrain:&ForestTerrain,layout:&ForestLayout,plan:&NormalHomebasePlan)->Result<(),String>{
+        if !plan.matches(terrain,layout)||self.homebase.as_ref().is_some_and(|h|!self.normal_homebase||h!=plan.base()){
+            return Err("foreign or duplicate selected normal Homebase support".into());
+        }
+        if self.homebase.is_none(){self.homebase=Some(plan.base().clone());}
+        self.normal_homebase=true;Ok(())
+    }
+    pub fn clear_normal_homebase(&mut self,plan:&NormalHomebasePlan)->Result<(),String>{
+        if !self.normal_homebase{return Ok(());}
+        if self.homebase.as_ref()!=Some(plan.base()){return Err("cannot clear a foreign normal Homebase".into());}
+        self.homebase=None;self.normal_homebase=false;Ok(())
     }
     /// Native-facing resolver when the frozen layout is available: resolve
     /// the stable village, Earth profile and actual road ID before activating
