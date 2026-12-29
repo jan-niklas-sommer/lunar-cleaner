@@ -26,6 +26,7 @@ mod work;
 pub(super) use art::Rig;
 /// Exact local original art read for reversible cosmetic materials only.
 pub(super) fn actual_wear_rig(world:&World)->Option<(Entity,usize,u8)>{art::actual_wear_rig(world)}
+pub(super) fn present_selected_hd_fade(world:&mut World){art::lod::fade::synchronize(world);}
 #[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
 pub(super) enum FleetArtSet {Joints,DriverView}
 
@@ -260,6 +261,8 @@ impl Fleet {
                 .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
     }
 
+    /// Install only from the actual explicit native graphics candidate.
+    pub(super) fn install_selected_hd_fade(app:&mut App) { art::lod::fade::install(app); }
     /// Drop only selected native art on the actual owner lifetime boundary.
     pub(super) fn clear_selected_hd_art(world: &mut World) { art::lod::clear(world); }
 

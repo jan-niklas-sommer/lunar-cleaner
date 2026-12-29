@@ -5,6 +5,8 @@ use super::*;
 use bevy::{asset::AssetId,mesh::VertexAttributeValues,
     world_serialization::{InstanceId,WorldAsset,WorldInstance,WorldInstanceSpawner}};
 use std::collections::BTreeSet;
+#[path="art_lod_fade.rs"]
+pub(in crate::fleet) mod fade;
 
 // Header inventory of the exact 15 VerifiedHdFleetModelBank source GLBs.
 // Each has one authored scene root, no embedded camera/light/animation, and
@@ -73,6 +75,7 @@ fn roots(world:&World)->Vec<(Entity,OwnedArt)>{
 }
 fn drop_root(world:&mut World,root:Entity){let _=world.despawn(root);}
 pub(in crate::fleet) fn clear(world:&mut World){
+    fade::clear(world);
     for (e,_) in roots(world){drop_root(world,e);}
 }
 // All Rig roots belong to the same local Fleet, never the Guest remote actor.
@@ -226,15 +229,18 @@ fn active(world:&World,root:Entity,key:OwnedArt)->bool{
 pub(in crate::fleet) fn prepare(world:&mut World){
     if world.get_resource::<Fleet>().and_then(Fleet::hd_wood_world).is_none(){clear(world);return;}
     let Some(read)=current(world)else{clear(world);remove_stale_local(world,None);return;};
+    fade::early(world,&read);
     let mut canonical=None;let mut pendings=Vec::new();
     for (root,key) in roots(world){
         if !same_owner(key,&read){drop_root(world,root);continue;}
+        if world.get::<fade::RetiredRig>(root).is_some(){continue;}
         if world.get::<PendingRig>(root).is_some(){pendings.push((root,key));}
         else if active(world,root,key){
             if canonical.is_some(){clear(world);remove_stale_local(world,None);return;}
             canonical=Some((root,key));
         }else{drop_root(world,root);}
     }
+    fade::retain_only(world,canonical.map(|v|v.0));
     remove_stale_local(world,canonical.map(|v|v.0));
     if let Some((root,_))=canonical{world.entity_mut(root).insert(read.pose);}
     let Some(lod)=choose_lod(read.distance,read.seated,canonical.map(|v|v.1.lod))else{return;};
@@ -245,6 +251,8 @@ pub(in crate::fleet) fn prepare(world:&mut World){
         else{pending=Some(root);}
     }
     if canonical.is_some_and(|v|v.1==want){return;}
+    // A third requested LOD never coexists with a previous retained visual.
+    fade::clear(world);
     let Some(asset)=source(world,want,pending.is_none())else{if let Some(root)=pending{drop_root(world,root);}return;};
     let Some(root)=pending else{
         if original_shape(world,want,&asset).is_some(){
@@ -288,6 +296,7 @@ pub(in crate::fleet) fn publish(world:&mut World){
     // No earlier/new draw or picking gap: remove the previous local canonical
     // rig only after every replacement primitive and current joint are ready.
     // All non-Rig descendants were hidden/untagged until this commit.
+    if !seated{fade::retire_original(world,root,key,&seal);}
     remove_stale_local(world,None);
     // Existing own_vehicle policy: while seated the actual local mount is
     // not its own heat target. A parked rig remains a normal solid blocker.

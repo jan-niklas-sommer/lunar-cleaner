@@ -65,6 +65,10 @@ struct DryWear{
     current:[Option<Scope>;2],attached:Vec<Attachment>,revoked:bool,
 }
 
+/// Finish the actual material owner before any optional Fleet stock dither.
+#[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
+pub(super) struct DryWearReady;
+
 /// Separate explicit visual candidate. Actual current High only; returning
 /// to Balanced/Low dematerializes our extension with the exact original.
 /// The absent flag makes no mask, material plugin, or frame system.
@@ -79,7 +83,7 @@ pub(super) fn install(app:&mut App,root:&Path)->Result<(),String>{
         return Err("dry wear candidate requires actual Fieldbook graphics + exact E154 shader".into());
     }
     app.init_resource::<DryWear>().add_plugins(MaterialPlugin::<WearMaterial>::default())
-        .add_systems(PostUpdate,(watch_originals,synchronize).chain()
+        .add_systems(PostUpdate,(watch_originals,synchronize).chain().in_set(DryWearReady)
             .after(native_book::NativeBookVisibilityReady)
             .after(bevy::transform::TransformSystems::Propagate)
             .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)

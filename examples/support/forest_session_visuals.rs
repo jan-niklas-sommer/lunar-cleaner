@@ -179,6 +179,7 @@ pub(super) struct NativeVisualSession {
     visor_frost_enabled:bool,
 }
 impl NativeVisualSession {
+    pub(super) fn fleet_visual_generation(&self)->Option<u64>{(self.active&&self.generation!=0).then_some(self.generation)}
     pub(super) fn rig(&self)->Option<CozyRig>{self.adjusted}
     pub(super) fn selected_weather_audio(&self)->bool { self.weather_assets }
     /// Both the original VFX mount and E270 PCM owner consume the same one
@@ -319,6 +320,18 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     wet_reflection::install(app);
     thermal_glow::install(app);
     dry_wear::install(app,&root).expect("valid explicit native dry wear candidate setting");
+    if live_paint {
+        fleet::Fleet::install_selected_hd_fade(app);
+        app.add_systems(PostUpdate,fleet::present_selected_hd_fade
+            .after(decor_fade::DecorFadeReady).after(dry_wear::DryWearReady)
+            .after(native_book::NativeBookVisibilityReady).after(native_object_scene)
+            .after(bevy::transform::TransformSystems::Propagate)
+            .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
+            .before(bevy::asset::AssetEventSystems)
+            .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility)
+            .before(bevy::light::SimulationLightSystems::UpdateDirectionalLightCascades)
+            .before(bevy::light::SimulationLightSystems::CheckLightVisibility));
+    }
     cabin_fill::install(app);
     let sky=native_sky::install(app,&root).expect("valid existing original native sky");
     app.insert_resource(session_state(seed,weather_assets,sky))
