@@ -1950,19 +1950,6 @@
       "updated": "2026-12-29T19:04:58+00:00"
     },
     {
-      "task": "E249-ACTUAL-HD-NATIVE-SELECT",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_hd_network_activation.rs",
-        "docs/abnahme/E249-hd-network-geometry.md"
-      ],
-      "note": "Exact distinct actual verified HD V16 network-only candidate native selected roles/typed slot/input/read proof, one timed finalizer without Fleet, real near original bounds, no unsafe far/old/default route or migration",
-      "updated": "2026-12-29T19:05:13+00:00"
-    },
-    {
       "task": "E271-ACTUAL-HD-V16-PACKAGE",
       "slot": 1,
       "state": "working",
@@ -1978,25 +1965,6 @@
       "updated": "2026-12-29T19:06:34+00:00"
     },
     {
-      "task": "E268-ACTUAL-ROBOT-TRACK-PROFILE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/robot_contact_plane.rs",
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_compact_extended_checkpoint.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "examples/support/forest_session_robots.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_session_industry.rs",
-        "examples/support/forest_session_industry_runtime.rs",
-        "examples/support/forest_session_station.rs",
-        "docs/abnahme/E268-robot-support-plane-profile.md"
-      ],
-      "note": "Exact distinct explicit fresh Solo immutable current track source terms original pins, old None exact profile bytes preserved, one actual owner live Frost forwarding and native pose/restore validation; central selector later; no migration",
-      "updated": "2026-12-29T19:08:43+00:00"
-    },
-    {
       "task": "E256-ACTUAL-FLEET-VARIANT-WITNESS",
       "slot": 5,
       "state": "working",
@@ -2008,6 +1976,30 @@
       ],
       "note": "Exact original verified pending and active original dry-wear variant owner read, actual source None Visibility normalized to required default Inherited, no canonical Rig restart or fake material/source",
       "updated": "2026-12-29T19:11:38+00:00"
+    },
+    {
+      "task": "E268-ACTUAL-ROBOT-TRACK-SELECT",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_station_activation.rs",
+        "docs/abnahme/E268-robot-support-plane-profile.md"
+      ],
+      "note": "Exact distinct explicit HD compact combined Solo original track source activation and private V7 slot, actual prepared/live proof, no old migration or default; central native scope serialized",
+      "updated": "2026-12-29T19:14:14+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-HD-FAR-PLAN",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_hd_network_activation.rs",
+        "docs/abnahme/E249-hd-network-geometry.md"
+      ],
+      "note": "Read-only far movement source feasibility; central shared paths reserved to track activation, no code changes until new reservation",
+      "updated": "2026-12-29T19:14:15+00:00"
     }
   ],
   "acks": [
@@ -2072,5 +2064,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:13:40+00:00"
+  "reported_at": "2026-12-29T19:14:15+00:00"
 }
