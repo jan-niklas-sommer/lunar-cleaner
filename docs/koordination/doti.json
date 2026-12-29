@@ -2016,6 +2016,22 @@
       ],
       "note": "Exact selected actual generator native existing combined tracks Solo, real original source and current sole station dual witness forwarding, explicit separate private slot; preserve V17 paid wings, no migration/default",
       "updated": "2026-12-29T19:55:06+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-HD-COMBINED-ACTIVATION",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_peer_support.rs",
+        "docs/abnahme/E249-hd-combined-topology.md"
+      ],
+      "note": "Exact necessary V17 actual same current source station/static paid physical support and authenticated challenge ACK/Grant core; no old V16 relaxation or unproved grant; existing real one owner",
+      "updated": "2026-12-29T19:55:25+00:00"
     }
   ],
   "acks": [
@@ -2080,5 +2096,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:55:06+00:00"
+  "reported_at": "2026-12-29T19:55:26+00:00"
 }
