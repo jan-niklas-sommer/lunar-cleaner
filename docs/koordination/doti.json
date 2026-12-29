@@ -1517,22 +1517,6 @@
       "updated": "2026-12-29T13:52:52+00:00"
     },
     {
-      "task": "E268-ROBOT-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_robots.rs",
-        "src/forest_planet/global_automation.rs",
-        "src/forest_planet/global_industry_state.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "docs/abnahme/E268-industry.md",
-        "docs/abnahme/E269-research.md"
-      ],
-      "note": "4f57a1e8 real paid Solo robot authority/route/heat/audio source integrated; compile/native QA colleague.",
-      "updated": "2026-12-29T14:03:30+00:00"
-    },
-    {
       "task": "E251-CAP-PBR",
       "slot": null,
       "state": "ready",
@@ -1596,6 +1580,19 @@
       ],
       "note": "Exact real RenderDevice opt-in High SSAO candidate via existing camera, hardware gate, restore and temporal reset; default remains unchanged until actual proof. No tests.",
       "updated": "2026-12-29T14:06:39+00:00"
+    },
+    {
+      "task": "E269-PROGRESS-UI",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_economy.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_robots.rs",
+        "docs/abnahme/E275.md"
+      ],
+      "note": "Exact read-only actual rate/ETA and tool catalog max, validated fleet next eligibility; narrow Robot paid body read for Dev3. Fleet HUD held until handback. No tests.",
+      "updated": "2026-12-29T14:07:18+00:00"
     }
   ],
   "acks": [
@@ -1641,5 +1638,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:06:39+00:00"
+  "reported_at": "2026-12-29T14:07:18+00:00"
 }
