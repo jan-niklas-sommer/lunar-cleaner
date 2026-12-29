@@ -1940,18 +1940,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E249-ACTUAL-FAR-OPTICAL-PATCH",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_peer_open_ground_patch.rs",
-        "src/forest_planet/global_peer_open_ground.rs",
-        "docs/abnahme/E249-peer-open-ground.md"
-      ],
-      "note": "Exact isolated bounded real canonical terrain-positive frost corridor, all original conservative installed geometry/actors and stable source; unknown or occlusion reject; no current grant or activation",
-      "updated": "2026-12-29T19:25:35+00:00"
-    },
-    {
       "task": "E268-SUPPLY-FX-LEASE-QA",
       "slot": 5,
       "state": "working",
@@ -2016,6 +2004,17 @@
       ],
       "note": "Exact typed approved private prefs/invitation locations and existing native source adapters, no activation, no environment fallback in typed path, no OS personal reads while approval None",
       "updated": "2026-12-29T19:37:11+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-NATIVE-OPTICAL-SOURCE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_peer_optical_sources.rs",
+        "docs/abnahme/E249-native-peer-optical-sources.md"
+      ],
+      "note": "Exact isolated one-at-time native original measured sources + actual read lease/current remote frontier, no retained 181 scenes, no renderer/authority/optical grant",
+      "updated": "2026-12-29T19:37:26+00:00"
     }
   ],
   "acks": [
@@ -2080,5 +2079,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:37:12+00:00"
+  "reported_at": "2026-12-29T19:37:26+00:00"
 }
