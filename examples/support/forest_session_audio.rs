@@ -372,18 +372,34 @@ fn present_audio(
     weather_context:(Option<Res<WeatherAmbienceCues>>,Option<Res<native_visuals::NativeVisualSession>>,
         Local<WeatherAmbience>,Query<&mut AudioSink>,Res<Time>,Option<Res<fleet::Fleet>>,robot_audio::RobotAudioContext,
         Option<Res<global_living_nature::ReleasedForestRead>>,Option<Res<global_weather::sky::SkyPresentation>>,
-        Query<(),With<AudioPlayer<pcm::PcmClip>>>),
+        Query<(),With<AudioPlayer<pcm::PcmClip>>>,
+        (Option<Res<native_fleet::NativeFleetFrame>>,Option<Res<GlobalDecorBridge>>,
+         Option<Res<VerifiedOwnerTreeBank>>,Option<Res<native_owner_trees::NativeOwnerTreeCollision>>,
+         Option<Res<global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>>,
+         Option<Res<native_fleet::NativeFleetOriginals>>)),
 ) {
-    let (weather_bank,visuals,mut weather_bed,mut sinks,time,fleet,mut robots,released_forest,sky,players)=weather_context;
+    let (weather_bank,visuals,mut weather_bed,mut sinks,time,fleet,mut robots,released_forest,sky,players,seat_context)=weather_context;
+    let (fleet_gate,decor,trees,collision,model_bank,models)=seat_context;
     let gain=master_volume(volume.as_deref());
     // Bevy applies GlobalVolume to new sources itself, not existing sinks.
     // Stop owned voices on actual level change/mute, never double-multiply.
     if *last_gain!=Some(gain) {audio.clear(&mut commands);*last_gain=Some(gain);}
     let mut read=clock.read.take();
-    let current=play.as_deref().filter(|p|clock.active&&camera.is_active&&window.focused&&!p.shop
-        && fleet.as_ref().is_none_or(|f|!f.seated()&&!f.garage_open())
-        && book.as_ref().is_none_or(|s|s.is_hidden()) && map.as_ref().is_none_or(|m|!m.blocks_input())
-        && current_scene(p,&pilot,&stream,&view));
+    let common=play.as_deref().filter(|p|clock.active&&camera.is_active&&window.focused&&!p.shop
+        &&fleet.as_ref().is_none_or(|f|!f.garage_open())
+        &&book.as_ref().is_none_or(|s|s.is_hidden())&&map.as_ref().is_none_or(|m|!m.blocks_input())
+        &&current_scene(p,&pilot,&stream,&view));
+    let seated=fleet.as_ref().is_some_and(|f|f.seated());
+    // Foot/action/robot/call channels still require the genuine foot observer.
+    // The existing E264 owner already samples the actual rebased occupied
+    // vehicle camera; its same current weather is not a walking sound. Do
+    // not silence the entire weather bed just because a real seat is active.
+    let current=common.filter(|_|!seated);
+    let ambient_current=common.filter(|p|!seated||(
+        fleet_gate.as_deref().zip(fleet.as_deref()).is_some_and(|(gate,f)|gate.is_active(p)&&gate.owns_seat(p,f))
+        &&view.center==Some(pilot.dir)&&!p.bridge.station_solo_pending()
+        &&normal_body_current(p,&pilot,&stream,decor.as_deref(),trees.as_deref(),collision.as_deref(),
+            fleet_gate.as_deref(),fleet.as_deref(),model_bank.as_deref(),models.as_deref())));
     if let Some(r)=read.as_mut(){
         // Same actual post-object-scene presentation and local selected
         // body/tool/source/revision as the accepted object action. A newer
@@ -409,7 +425,7 @@ fn present_audio(
     let read=read.as_ref().filter(|r|r.generation==clock.generation&&gain.is_finite()&&gain>0.&&current.is_some());
     // Never accumulate hidden/muted/disconnected movement for later replay.
     if read.is_none(){clock.guest_foot=None;}
-    let weather=current.and_then(|p|p.bridge.confirmed_world_time()).and_then(|stamp|
+    let weather=ambient_current.and_then(|p|p.bridge.confirmed_world_time()).and_then(|stamp|
         visuals.as_deref().and_then(|v|v.current_weather(stamp.phase_tick)))
         .filter(|_|weather_bank.is_some());
     let forest=current.and_then(|p|{

@@ -249,7 +249,14 @@ impl Fleet {
         // The native fieldbook owns the single Lunex plugin group.
         app.add_systems(Startup, (hud::setup, art::setup))
             .add_systems(Update, (art::present, joints::animate.in_set(FleetArtSet::Joints), drive::driver_view,
-                art::effects, audio::sound, hud::paint).chain().after(sync_snow));
+                art::effects, hud::paint).chain().after(sync_snow))
+            // Native dispatch deliberately leaves the Guest camera inactive
+            // until its current object and visibility proof in PostUpdate.
+            // Keep the SAME one sound system after that actual publication;
+            // registering it in both schedules would create two SeatMixes.
+            .add_systems(PostUpdate,audio::sound.after(native_object_scene)
+                .after(native_book::NativeBookVisibilityReady)
+                .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
     }
 
     pub fn reset_unified_ground(world: &mut World) {

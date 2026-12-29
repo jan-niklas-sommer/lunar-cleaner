@@ -16,12 +16,17 @@ pub(super) fn install(app: &mut App) {
 #[derive(Component)]
 pub(super) struct OwnedSeatSink;
 
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum SeatIdentity {
+    Local(usize),
+    Remote {world:replica::WorldIdentity,session:u64,generation:u64,tier:usize},
+}
 #[derive(Default)]
 pub(super) struct SeatMix {
     target: Option<Arc<Mutex<Target>>>,
     capture: Option<Capture>,
     load: f32,
-    seat: Option<usize>,
+    seat: Option<SeatIdentity>,
 }
 
 #[derive(Clone, Copy)]
@@ -77,6 +82,74 @@ fn confirmed_contact(area: f64, body: Option<DVec3>) -> bool {
     area > 0. || body.is_some()
 }
 
+const REMOTE_RANGE_M:f32=32.;
+fn remote_distance_gain(distance:f32)->f32{
+    if !distance.is_finite()||distance<0.||distance>=REMOTE_RANGE_M{return 0.;}
+    let t=((distance-20.)/(REMOTE_RANGE_M-20.)).clamp(0.,1.);
+    1.-t*t*(3.-2.*t)
+}
+#[derive(Clone,Copy)]
+struct RemoteSeatAudio {
+    identity:SeatIdentity,tier:usize,origin:Vec3,speed_fraction:f32,camera_m:f32,
+    attenuation:f32,work:bool,contact:Option<Vec3>,
+}
+/// Current already-published and locally visible V6 chassis, not a local
+/// Fleet/economy/seat. The same read-only catalogue and accepted control
+/// snapshot drive the existing original sound bank only; there is no remote
+/// input, new actor or synthesized receipt.
+fn remote_seat_audio(play:&NativeSessionPlay,art:&RemoteFleetArtRead,pilot:&Pilot,
+    stream:&GlobalStreamRender,world:&WorldView,camera:&Transform,
+    roots:&Query<(&Transform,&Visibility,&InheritedVisibility)>)->Option<RemoteSeatAudio>{
+    let bridge=&play.bridge;
+    if bridge.role()!=SessionRole::Guest||!bridge.fleet_pose_capability()||bridge.fault().is_some()
+        ||play.fatal_visual||!play.history_ready||!play.snow_ready||play.shop
+        ||play.guest_camera_frame!=Some(pilot.frame)||play.object_scene_frame!=Some(pilot.frame)
+        ||play.object_guest_session!=bridge.guest_session()||world.center!=Some(pilot.dir)
+        ||!stream.observers_ready()||!camera.translation.is_finite()||!camera.rotation.is_finite(){return None;}
+    let marks=bridge.confirmed_object_read()?.presentation_stamp()?;
+    if play.object_stamp!=Some(marks){return None;}
+    let source=bridge.source_sequence()?;
+    let (profiles,row)=art.read()?;
+    if !row.driven||!row.rig.battery_kwh.is_finite()||row.rig.battery_kwh<=0.
+        ||bridge.extended_world_identity()!=Some(row.world)||bridge.network_world()!=Some(row.world)
+        ||bridge.guest_session()!=Some(row.session)||row.confirmed_frame==0{return None;}
+    let hud=play.controls.hud(bridge).ok()?;
+    let confirmed=hud.confirmed_remote_fleet?;
+    let body=hud.confirmed_local_pose?;
+    // Current rendered local camera, not an earlier interpolated/object pose.
+    let eye=pilot.frame.local_to_body(camera.translation.as_dvec3());
+    if !eye.is_finite()||eye.distance(DVec3::from_array(body.camera_origin))>0.025{return None;}
+    let mut actual=confirmed.vehicle?;
+    if confirmed.confirmed_frame!=row.confirmed_frame||confirmed.source_sequence>source
+        ||!matches!(confirmed.host,crate::transport::HostPresence::Driver{rig_generation} if rig_generation==row.rig.generation){return None;}
+    // Local contact visibility may deliberately strip the wire work row.
+    // Revalidate all remaining actual mechanical/pose/equipment scalars.
+    actual.work=row.rig.work;
+    if actual!=row.rig{return None;}
+    let (transform,visibility,inherited)=roots.get(row.root).ok()?;
+    if *visibility!=Visibility::Inherited||!inherited.get()||*transform!=row.pose||!row.pose.translation.is_finite(){return None;}
+    let tier=row.rig.tier.index();let profile=profiles.tiers.get(tier)?;
+    if !profile.travel_speed_m_s.is_finite()||profile.travel_speed_m_s<=0.
+        ||!profile.camera_m.is_finite()||profile.camera_m<=0.||!row.rig.speed_m_s.is_finite(){return None;}
+    let origin=row.pose.translation;
+    let attenuation=remote_distance_gain(camera.translation.distance(origin));
+    if attenuation<=0.{return None;}
+    let work=profile.can_heat()&&row.rig.work.active;
+    // These local points have already passed the real visible remote-art
+    // source/object/contact gate. Require its same frontier here as well;
+    // active free-air or stale/missing contact never creates a hiss.
+    let contact=if work&&confirmed.source_sequence==source&&confirmed.object_revision==marks.revision
+        &&confirmed.contacts_ready(source,Some(marks.revision)){
+        [row.front,row.auxiliary].into_iter().flatten().filter(|p|p.is_finite()
+            &&remote_distance_gain(camera.translation.distance(*p))>0.)
+            .min_by(|a,b|camera.translation.distance_squared(*a).total_cmp(&camera.translation.distance_squared(*b)))
+    }else{None};
+    Some(RemoteSeatAudio{identity:SeatIdentity::Remote{world:row.world,session:row.session,
+        generation:row.rig.generation,tier},tier,origin,
+        speed_fraction:(row.rig.speed_m_s.abs()/profile.travel_speed_m_s).clamp(0.,1.) as f32,
+        camera_m:profile.camera_m as f32,attenuation,work,contact})
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn sound(
     mut commands: Commands,
@@ -85,11 +158,14 @@ pub(super) fn sound(
     pilot: Res<Pilot>,
     time: Res<Time<Real>>,
     world: Res<WorldView>,
-    camera: Single<&Transform, With<GlobalCamera>>,
+    camera: Single<(&Camera,&Transform), With<GlobalCamera>>,
     mut clips: ResMut<Assets<SeatSource>>,
     mut mix: Local<SeatMix>,
     master: Option<Res<GlobalVolume>>,
     mut sinks: Query<&mut AudioSink, With<OwnedSeatSink>>,
+    remote_context:(Option<Res<NativeSessionPlay>>,Option<Res<RemoteFleetArtRead>>,Option<Res<GlobalStreamRender>>,
+        Option<Res<cozy_menu::FieldState>>,Option<Res<native_interface::NativeMapFrame>>,
+        Query<&Window,With<PrimaryWindow>>,Query<(&Transform,&Visibility,&InheritedVisibility)>),
 ) {
     // Bevy applies GlobalVolume to *new* sinks at creation. The streaming
     // seat source lives through seat changes, so set its actual sink to the
@@ -100,30 +176,29 @@ pub(super) fn sound(
     for mut sink in &mut sinks {
         if sink.volume().to_linear() != gain { sink.set_volume(Volume::Linear(gain)); }
     }
-    let Some(play) = play.view() else {
-        if let Some(control) = &mix.target { *control.lock().unwrap() = Target::default(); }
-        mix.seat = None;
-        return;
-    };
-    let seat = f.index.filter(|&i| {
-        f.driven
-            && pilot.captured
-            && !f.menu
-            && !f.charging
-            && f.recall == 0.
-            && !play.shop
-            && !play.fatal_visual
-            && f.garage.battery[i] > 0.
-    });
-    let mix = &mut *mix;
+    let (camera_state,camera)=*camera;
+    let (native,remote_art,stream,book,map,windows,roots)=remote_context;
+    let local=play.view();
+    let local_seat=local.as_ref().and_then(|play|f.index.filter(|&i|{
+        f.driven&&pilot.captured&&!f.menu&&!f.charging&&f.recall==0.
+            &&!play.shop&&!play.fatal_visual&&f.garage.battery[i]>0.
+    }));
+    // Guest has no ForestEconomy, so PlayRead::view() intentionally returns
+    // None there. The read-only V6 visible chassis supplies its separate
+    // audio observation. Exactly the same one streaming source, never both.
+    let remote=if local.is_none()&&camera_state.is_active&&windows.single().is_ok_and(|w|w.focused)
+        &&book.as_deref().is_none_or(|b|b.is_hidden())&&map.as_deref().is_none_or(|m|!m.blocks_input()){
+        (||remote_seat_audio(native.as_deref()?,remote_art.as_deref()?,&pilot,stream.as_deref()?,&world,camera,&roots))()
+    }else{None};
+    let seat=local_seat.map(SeatIdentity::Local).or_else(||remote.map(|r|r.identity));
+    let mix=&mut *mix;
     if mix.target.is_none() {
-        if seat.is_none() {
-            return;
-        }
-        let source = SeatSource::load(play.root);
+        if seat.is_none(){return;}
+        let Some(root)=local.as_ref().map(|p|p.root).or_else(||remote.and_then(|_|native.as_deref().map(|p|p.root.as_path())))else{return;};
+        let source = SeatSource::load(root);
         mix.target = Some(source.target.clone());
         mix.capture = source.capture();
-        // One streaming source for the lifetime of the local seat. The decoder
+        // One streaming source for the local or confirmed remote seat. The decoder
         // handles crossfades internally, including mute, resume and re-entry.
         commands.spawn((OwnedSeatSink, AudioPlayer(clips.add(source)), PlaybackSettings::ONCE));
     }
@@ -132,14 +207,14 @@ pub(super) fn sound(
         mix.load = 0.;
     }
     let mut target = Target::default();
-    if let Some(i) = seat {
+    if let (Some(i),Some(play)) = (local_seat,local.as_ref()) {
         let p = &f.profiles.tiers[i];
         let speed = (f.speed.abs() / p.travel_speed_m_s).clamp(0., 1.) as f32;
         mix.load += (speed - mix.load) * (1. - (-time.delta_secs() / 0.12).exp());
         let load = mix.load;
         let perspective = |at: DVec3| {
             Perspective::new(
-                &camera,
+                camera,
                 pilot.frame.body_to_local(at).as_vec3(),
                 p.camera_m as f32,
                 f.cockpit,
@@ -164,6 +239,23 @@ pub(super) fn sound(
                     .body
                     .unwrap_or_else(|| drive::surface(&world, play.frost, hit.dir));
                 layers[3] = perspective(impact).layer(0.12, 0.95);
+            }
+        }
+    } else if let Some(r)=remote {
+        mix.load+=(r.speed_fraction-mix.load)*(1.-(-time.delta_secs()/0.12).exp());
+        let load=mix.load;
+        let seat=Perspective::new(camera,r.origin,r.camera_m,false);
+        let layers=&mut target[r.tier];
+        // Same approved Firing Order idle/load or original UFO hover/flight
+        // clips. Outside perspective only: Guest is never in the Host seat.
+        layers[0]=seat.layer(0.085*(1.-load).sqrt()*r.attenuation,0.96+0.11*load);
+        layers[1]=seat.layer(0.115*load.sqrt()*r.attenuation,0.85+0.26*load);
+        let gain=device_gain(r.tier,r.work);
+        if gain>0.{
+            layers[2]=seat.layer(gain*r.attenuation,if r.tier==UFO{1.}else{0.82});
+            if let Some(impact)=r.contact{
+                let a=remote_distance_gain(camera.translation.distance(impact));
+                layers[3]=Perspective::new(camera,impact,r.camera_m,false).layer(0.12*a,0.95);
             }
         }
     }
@@ -198,6 +290,16 @@ mod tests {
         }
     }
 
+    #[test]
+    fn confirmed_remote_range_has_soft_bounded_edge() {
+        assert_eq!(remote_distance_gain(f32::NAN),0.);
+        assert_eq!(remote_distance_gain(0.),1.);
+        assert_eq!(remote_distance_gain(20.),1.);
+        assert!(remote_distance_gain(25.)>remote_distance_gain(30.));
+        assert!(remote_distance_gain(30.)>0.);
+        assert_eq!(remote_distance_gain(32.),0.);
+        assert_eq!(remote_distance_gain(80.),0.);
+    }
     #[test]
     fn camera_controls_position_level_and_cabin_filter() {
         let camera = Transform::IDENTITY;
