@@ -1892,17 +1892,6 @@
       "updated": "2026-12-29T16:13:55+00:00"
     },
     {
-      "task": "E255-NATIVE-FLOWER-POLLEN",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs",
-        "docs/abnahme/E255-flower-pollen.md"
-      ],
-      "note": "One actual existing same-frame living_tick hookup to confirmed original clear flora pollen state; no extra owner or swim-specific changes",
-      "updated": "2026-12-29T16:14:41+00:00"
-    },
-    {
       "task": "E254-NATIVE-WET-REFLECTION",
       "slot": 5,
       "state": "working",
@@ -1929,6 +1918,18 @@
       ],
       "note": "Exact authenticated explicit compact story codec/current physical region proof, legacy V7 stable, no transport activation; adapter historical peer release requested",
       "updated": "2026-12-29T16:15:30+00:00"
+    },
+    {
+      "task": "E260-SWIM-VISUAL-SUPPRESSION",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_configured_fx.rs",
+        "docs/abnahme/E260-remote-breath.md"
+      ],
+      "note": "Peer requested exact local swim visual suppression and clear guest pending/tail without replay, preserve actual already committed lifecycle/other actors; no audio/peer swim source edits",
+      "updated": "2026-12-29T16:16:41+00:00"
     }
   ],
   "acks": [
@@ -1990,5 +1991,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:15:31+00:00"
+  "reported_at": "2026-12-29T16:16:41+00:00"
 }
