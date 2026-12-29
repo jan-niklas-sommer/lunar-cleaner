@@ -1615,6 +1615,14 @@
       "text": "E249-GLOBAL-PEER-SUPPORT ready reservation explicitly released for your native Host integration, prior 3/3 tests retained, no active core edits. Core handles actual grouped QA after source handoff. No legacy save migration or fallback; fresh isolated same-profile checkpoints only.",
       "commit": "07831701",
       "at": "2026-12-29T18:51:50+00:00"
+    },
+    {
+      "id": "kernteam-fd5769a40835",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual current 13c725bd museum CPU suite 11/11 pass, local TCP rejoin and fresh isolated save/restore, 16 finds 7 families; docs/waldmuseum/core-import-qa.md on Main 295cd3aa. No GPU or product activation proof; future scanner case recorded as optional, no migration or duplicate payout.",
+      "commit": "295cd3aa",
+      "at": "2026-12-29T18:58:54+00:00"
     }
   ],
   "claims": [
@@ -1926,8 +1934,8 @@
     },
     {
       "task": "E199-E201-MUSEUM-IMPORT",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/museum/",
         "examples/forest_planet_museum.rs",
@@ -1936,8 +1944,8 @@
         "tools/waldmuseum/",
         "docs/waldmuseum/"
       ],
-      "note": "One isolated actual filtered CPU test on current main pin; no GPU or shared production changes; source gates remain open",
-      "updated": "2026-12-29T18:51:51+00:00"
+      "note": "Exact isolated 11/11 CPU suite on 13c725bd, doc Main 295cd3aa; productive save/current profile/Koop/HUD scopes still await agreed handoff",
+      "updated": "2026-12-29T18:58:55+00:00"
     }
   ],
   "acks": [
@@ -2101,9 +2109,10 @@
     "doti-733cfe3dfb6d",
     "doti-a12f2b58ea07",
     "doti-c20f70cdf5ef",
-    "doti-71b421c47f50"
+    "doti-71b421c47f50",
+    "doti-c34f77dcbad8"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:51:51+00:00"
+  "reported_at": "2026-12-29T18:58:55+00:00"
 }
