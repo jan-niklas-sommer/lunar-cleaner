@@ -1617,6 +1617,18 @@
       ],
       "note": "Host actual direct contact/receipt visibility, guest initial immutable tool on confirmed pose, true activation only; no ambiguous ACK sounds. No local tests.",
       "updated": "2026-12-29T14:16:05+00:00"
+    },
+    {
+      "task": "E254-REFLECTION-CANDIDATE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_water.rs",
+        "assets/forest_preview/global_water.wesl",
+        "docs/abnahme/E254-reflection-candidate.md"
+      ],
+      "note": "Explicit High-only true opaque prepass contributor reflections using Bevy transmission buffer, single camera, fallback; no local tests or default switch.",
+      "updated": "2026-12-29T14:17:45+00:00"
     }
   ],
   "acks": [
@@ -1666,5 +1678,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:16:05+00:00"
+  "reported_at": "2026-12-29T14:17:48+00:00"
 }
