@@ -1806,19 +1806,6 @@
       "updated": "2026-12-29T15:25:02+00:00"
     },
     {
-      "task": "E249-COMPACT-REPLICA",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/replica.rs",
-        "src/forest_planet/compact_paid_area.rs",
-        "src/forest_planet/compact_replica_codec.rs",
-        "docs/abnahme/E248-compact-frost.md"
-      ],
-      "note": "One explicit compact compensated actual paid frontier and compact replica metadata, leaf deltas and legacy old bytes unchanged; no activation until typed selection",
-      "updated": "2026-12-29T15:21:30+00:00"
-    },
-    {
       "task": "E254-ACTUAL-WATER-RINGS",
       "slot": 5,
       "state": "working",
@@ -1890,6 +1877,19 @@
       ],
       "note": "Reuse actual authored chimney rig, current visibility/transform publication only, no fake assets/clock/authority",
       "updated": "2026-12-29T15:25:06+00:00"
+    },
+    {
+      "task": "E249-COMPACT-WALLET",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_economy.rs",
+        "src/forest_planet/compact_paid_area.rs",
+        "src/forest_planet/save.rs",
+        "docs/abnahme/E248-compact-frost.md"
+      ],
+      "note": "One actual existing area accumulator with optional compact compensation, detached typed exact frontier and visibility-only wallet metadata validator; legacy unchanged",
+      "updated": "2026-12-29T15:26:37+00:00"
     }
   ],
   "acks": [
@@ -1951,5 +1951,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:25:07+00:00"
+  "reported_at": "2026-12-29T15:26:38+00:00"
 }
