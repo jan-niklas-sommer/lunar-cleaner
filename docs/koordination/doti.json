@@ -1718,23 +1718,6 @@
       "updated": "2026-12-29T14:43:21+00:00"
     },
     {
-      "task": "E281-HD-RUNTIME-READ",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/owner_tree_bank.rs",
-        "src/forest_planet/owner_tree_bank_pins.rs",
-        "src/forest_planet/global_decor_stream.rs",
-        "src/forest_planet/global_decor_runtime.rs",
-        "src/forest_planet/owner_tree_surface_collision.rs",
-        "examples/support/forest_session_owner_trees.rs",
-        "src/forest_planet/global_vegetation_icicles.rs",
-        "docs/abnahme/E281-hd-runtime-candidate.md"
-      ],
-      "note": "18ccba89 exact source HD tree read/sparse icicle helper; selected native activation pending",
-      "updated": "2026-12-29T14:52:54+00:00"
-    },
-    {
       "task": "E280-V8-NATIVE",
       "slot": null,
       "state": "ready",
@@ -1764,13 +1747,13 @@
     },
     {
       "task": "E251-STAGED-SNOW-PBR",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_snow_material.rs"
       ],
-      "note": "Bounded current canonical staged or active snow material update, optional existing PBR only, no geometry/publish changes",
-      "updated": "2026-12-29T14:52:55+00:00"
+      "note": "5c3f920f exact active/staged PBR; E250 native shader readiness pending",
+      "updated": "2026-12-29T14:55:02+00:00"
     },
     {
       "task": "E268-NORMAL-SUPPORT-PARITY",
@@ -1795,6 +1778,16 @@
       ],
       "note": "Exact bounded confirmed object mark growth journal, no game/network semantics changing",
       "updated": "2026-12-29T14:54:26+00:00"
+    },
+    {
+      "task": "E281-HD-READ-READY",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_owner_trees.rs"
+      ],
+      "note": "Cheap actual selected owner read readiness and conservative candidate curvature helper, existing actual bounds",
+      "updated": "2026-12-29T14:55:03+00:00"
     }
   ],
   "acks": [
@@ -1856,5 +1849,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:54:28+00:00"
+  "reported_at": "2026-12-29T14:55:04+00:00"
 }
