@@ -267,6 +267,7 @@ struct Link {
     story_tx:SyncSender<Outgoing>,
     story_budget:Arc<Budget>,
     rx: Mutex<Receiver<NetEvent>>,
+    story_inbound_rx:Mutex<Receiver<NetEvent>>,
     outbound: Arc<Budget>,
     stop: Arc<AtomicBool>,
     disconnect: Arc<AtomicU64>,
@@ -279,6 +280,8 @@ struct Worker {
     status_rx: Receiver<Outgoing>,
     story_rx:Receiver<Outgoing>,
     inbound: Arc<Budget>,
+    story_inbound_tx:SyncSender<NetEvent>,
+    story_inbound_budget:Arc<Budget>,
     stop: Arc<AtomicBool>,
     disconnect: Arc<AtomicU64>,
     running: Arc<AtomicBool>,
@@ -299,6 +302,7 @@ fn link_pair() -> (Link, Worker) {
     let (status_tx, status_rx) = mpsc::sync_channel(1);
     let (story_tx,story_rx)=mpsc::sync_channel(1);
     let (to_main, from_worker) = mpsc::sync_channel(QUEUE_MESSAGES);
+    let (story_inbound_tx,story_inbound_rx)=mpsc::sync_channel(1);
     let stop = Arc::new(AtomicBool::new(false));
     let disconnect = Arc::new(AtomicU64::new(0));
     let running = Arc::new(AtomicBool::new(true));
@@ -311,6 +315,7 @@ fn link_pair() -> (Link, Worker) {
             status_budget: Budget::new(),
             story_tx,story_budget:Budget::new(),
             rx: Mutex::new(from_worker),
+            story_inbound_rx:Mutex::new(story_inbound_rx),
             outbound: Budget::new(),
             stop: stop.clone(),
             disconnect: disconnect.clone(),
@@ -322,6 +327,7 @@ fn link_pair() -> (Link, Worker) {
             pose_rx,
             status_rx,story_rx,
             inbound: Budget::new(),
+            story_inbound_tx,story_inbound_budget:Budget::new(),
             stop,
             disconnect,
             running,
@@ -367,13 +373,29 @@ impl Link {
         self.disconnect.store(connection, Ordering::Release);
     }
     fn event(&self) -> Option<NetEvent> {
-        self.rx.lock().ok()?.try_recv().ok()
+        // Never allow an optional story frame to consume a reliable inbound
+        // slot or precede a buffered authoritative delta/connection event.
+        if let Ok(event)=self.rx.lock().ok()?.try_recv(){return Some(event);}
+        self.story_inbound_rx.lock().ok()?.try_recv().ok()
     }
     fn alive(&self) -> bool {
         self.running.load(Ordering::Acquire)
     }
 }
 impl Worker {
+    /// Routing hint only, after the socket's existing authentication. The
+    /// main owner still checks exact binding, direction and canonical bytes.
+    /// Reject oversize before clone, and drop full optional inbound slot
+    /// without touching the reliable byte/message budget or stopping worker.
+    fn try_story_event(&self,connection:u64,bytes:&[u8])->bool{
+        let valid_size=if transport::is_story_request(bytes){
+            // Fixed FSTNET01 header (52) + canonical one-byte V7 request.
+            bytes.len()==53
+        }else{transport::is_story_host_frame(bytes)&&bytes.len()<=transport::MAX_STORY_PACKET_BYTES};
+        if !valid_size{return false;}
+        self.story_inbound_budget.reserve(bytes.to_vec()).ok().is_some_and(|frame|
+            self.story_inbound_tx.try_send(NetEvent::Packet(connection,frame)).is_ok())
+    }
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::Acquire)
     }
@@ -484,6 +506,10 @@ fn connection_loop(
         }
         match ws.read() {
             Ok(Message::Binary(bytes)) => {
+                if transport::is_story_request(&bytes)||transport::is_story_host_frame(&bytes){
+                    if bytes.len()<=receive_limit{let _=worker.try_story_event(connection,&bytes);}
+                    continue;
+                }
                 if bytes.len() > receive_limit {
                     return "Forest receive message exceeds role limit".into();
                 }
@@ -1823,6 +1849,7 @@ impl PreviewCoopHost {
         if id != active {
             return Ok(None);
         }
+        if transport::is_story_host_frame(bytes){return Ok(None);}
         if transport::is_story_request(bytes){
             // Optional unsupported/malformed presentation cannot disrupt the
             // authoritative frost connection. No guest story payload exists.
@@ -2315,6 +2342,7 @@ impl PreviewCoopGuest {
     }
     fn incoming(&mut self, bytes: &[u8]) -> Result<Option<GuestEvent>, String> {
         let Some(binding) = self.binding else {
+            if transport::is_story_host_frame(bytes)||transport::is_story_request(bytes){return Ok(None);}
             let (binding, snapshot) =
                 transport::decode_welcome(self.ticket.world, bytes).map_err(error)?;
             if binding.peer != GUEST_PEER || binding.session <= self.last_session {
@@ -2343,6 +2371,7 @@ impl PreviewCoopGuest {
             self.recovering = false;
             return Ok(Some(GuestEvent::Ready(binding)));
         };
+        if transport::is_story_request(bytes){return Ok(None);}
         if transport::is_story_host_frame(bytes){
             // Superseded, malformed, unsolicited or future optional story is
             // dropped before any clone/checksum/decode. Paid FrostGuest is
@@ -2550,6 +2579,15 @@ mod tests {
         assert_eq!(worker.story_rx.try_recv().unwrap().frame.bytes,vec![1]);
         assert_eq!(link.disconnect.load(super::Ordering::Acquire),0);
         assert!(link.try_send_story(1,vec![6]));
+        let optional=b"FRSTORY1-current";
+        assert!(worker.try_story_event(1,optional));
+        assert!(!worker.try_story_event(1,optional));
+        let mut oversized=optional.to_vec();oversized.resize(super::transport::MAX_STORY_PACKET_BYTES+1,0);
+        assert!(!worker.try_story_event(1,&oversized));
+        assert!(worker.event(super::NetEvent::Connected(2)).is_ok());
+        assert!(matches!(link.event(),Some(super::NetEvent::Connected(2))));
+        assert!(matches!(link.event(),Some(super::NetEvent::Packet(1,frame)) if frame.bytes==optional));
+        assert!(!worker.stopped());
     }
     #[test]
     fn explicit_transport_scope_and_private_ticket_are_fail_closed() {
