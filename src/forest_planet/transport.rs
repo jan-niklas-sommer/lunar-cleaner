@@ -20,6 +20,16 @@ use bevy::math::DVec3;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+// Separate version-six fixed-field presentation payload. Not appended to the
+// historical postcard GuestRequest/HostPacket enums. Binding and actual
+// frozen-fleet subscriber state are owned by the active native transport.
+#[path = "global_fleet_wire.rs"]
+mod fleet_wire;
+pub(crate) use fleet_wire::{FleetPoseFrame, FleetRigPose, FleetSubscription, FleetTier,
+    FleetVisualHit, FleetVisualMode, FleetVisualWork, FleetWireLimits, FrozenTierTerms,
+    GuestFleetLane, HostFleetLane, HostPresence, FLEET_WIRE_VERSION,
+    MAX_FLEET_GUEST_WIRE_BYTES, MAX_FLEET_HOST_WIRE_BYTES};
+
 pub const FOREST_WIRE_MAGIC: [u8; 8] = *b"FSTNET01";
 pub const FOREST_WIRE_VERSION: u32 = 1;
 /// Version 2 is reserved exclusively for movement intents and movement ACKs.
@@ -494,8 +504,13 @@ fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireE
         && version != POSE_WIRE_VERSION
         && version != OBJECT_WIRE_VERSION
         && version != WORLD_TIME_WIRE_VERSION
+        && version != FLEET_WIRE_VERSION
     {
         return Err(WireError::WrongVersion { received: version });
+    }
+    let fleet_limit=if role==GUEST_ROLE {MAX_FLEET_GUEST_WIRE_BYTES} else {MAX_FLEET_HOST_WIRE_BYTES};
+    if version==FLEET_WIRE_VERSION && bytes.len()>fleet_limit {
+        return Err(WireError::Oversize);
     }
     if bytes[12] != role {
         return Err(WireError::WrongDirection);
@@ -548,6 +563,9 @@ pub fn decode_guest(
     let (binding, body) = parse_header(bytes, GUEST_ROLE)?;
     // Reject foreign world/session before any body decoding/allocations.
     binding.ensure_expected(expected)?;
+    // Never let an unregistered/unsolicited v6 guest subscriber fall through
+    // to legacy heat, movement or world-time postcard decoders.
+    if is_fleet_frame(bytes){return Err(WireError::UnexpectedPacket);}
     let request = body_decode(body)?;
     validate_guest(&request)?;
     let version = match request {
@@ -587,6 +605,9 @@ pub fn encode_host(binding: SessionBinding, packet: &HostPacket) -> Result<Vec<u
 pub fn decode_host(expected: SessionBinding, bytes: &[u8]) -> Result<HostPacket, WireError> {
     let (binding, body) = parse_header(bytes, HOST_ROLE)?;
     binding.ensure_expected(expected)?;
+    // A v6 chassis/driver is not a v3 standing BodyPose. No fallback or
+    // allocation through the legacy HostPacket enum for this separate lane.
+    if is_fleet_frame(bytes){return Err(WireError::UnexpectedPacket);}
     if u32::from_le_bytes(bytes[8..12].try_into().unwrap()) == WORLD_TIME_WIRE_VERSION {
         // Decode only the small fixed-field status type, never a legacy Vec payload.
         if bytes.len() > MAX_WORLD_TIME_WIRE_BYTES { return Err(WireError::Oversize); }
@@ -615,6 +636,77 @@ pub fn decode_host(expected: SessionBinding, bytes: &[u8]) -> Result<HostPacket,
     }
     Ok(packet)
 }
+/// Routing hint only, NOT authentication. The actual Host/Guest lane methods
+/// below check the complete existing version/direction/session header and
+/// the exact currently authenticated binding before any v6 payload decode.
+pub(crate) fn is_fleet_frame(bytes:&[u8])->bool {
+    bytes.len()>=12&&bytes[..8]==FOREST_WIRE_MAGIC
+        &&u32::from_le_bytes(bytes[8..12].try_into().unwrap())==FLEET_WIRE_VERSION
+}
+fn encode_fleet<T:Serialize>(binding:SessionBinding,role:u8,message:&T,limit:usize)->Result<Vec<u8>,WireError>{
+    // Same existing framing and complete WebSocket message boundary. The
+    // dedicated fixed-field type is bounded before any packet is queued.
+    let mut bytes=frame(binding,role,message)?;
+    if bytes.len()>limit{return Err(WireError::Oversize);}
+    bytes[8..12].copy_from_slice(&FLEET_WIRE_VERSION.to_le_bytes());
+    Ok(bytes)
+}
+fn decode_fleet<'a>(expected:SessionBinding,bytes:&'a [u8],role:u8,limit:usize)->Result<&'a [u8],WireError>{
+    // Reject oversized v6 before generic header/serde processing, including
+    // a forged small length or misleading legacy discriminant.
+    if bytes.len()>limit{return Err(WireError::Oversize);}
+    let (binding,body)=parse_header(bytes,role)?;
+    binding.ensure_expected(expected)?;
+    if !is_fleet_frame(bytes){return Err(WireError::UnexpectedPacket);}
+    Ok(body)
+}
+fn encode_fleet_subscription(binding:SessionBinding,request:FleetSubscription)->Result<Vec<u8>,WireError>{
+    encode_fleet(binding,GUEST_ROLE,&request,MAX_FLEET_GUEST_WIRE_BYTES)
+}
+fn decode_fleet_subscription(expected:SessionBinding,bytes:&[u8])->Result<FleetSubscription,WireError>{
+    let body=decode_fleet(expected,bytes,GUEST_ROLE,MAX_FLEET_GUEST_WIRE_BYTES)?;
+    fleet_wire::decode_subscription(body).map_err(malformed)
+}
+fn encode_fleet_pose(binding:SessionBinding,packet:&FleetPoseFrame)->Result<Vec<u8>,WireError>{
+    encode_fleet(binding,HOST_ROLE,packet,MAX_FLEET_HOST_WIRE_BYTES)
+}
+fn decode_fleet_pose(expected:SessionBinding,bytes:&[u8])->Result<FleetPoseFrame,WireError>{
+    let body=decode_fleet(expected,bytes,HOST_ROLE,MAX_FLEET_HOST_WIRE_BYTES)?;
+    fleet_wire::decode_pose_payload(body).map_err(malformed)
+}
+impl HostFleetLane {
+    /// Call only from the actual authenticated active guest connection, and
+    /// only when E249 selected this exact frozen fleet capability. This is a
+    /// subscribe request, NOT seat/heat/purchase authorization.
+    pub(crate) fn accept_subscription_packet(&mut self,actual:SessionBinding,bytes:&[u8])->Result<(),String>{
+        let subscription=decode_fleet_subscription(actual,bytes).map_err(|e|e.to_string())?;
+        self.subscribe(actual,subscription)
+    }
+    /// After actual owner update, attempt the one existing bounded pose slot
+    /// (same slot as the mutually exclusive v3 path). No new reliable frost
+    /// lane/queue or extra socket. The callback returning true means that
+    /// complete packet was actually accepted by the current connection queue;
+    /// failed backpressure does not mint a sent sequence.
+    pub(crate) fn try_publish_packet(&mut self,actual:SessionBinding,candidate:FleetPoseFrame,guest_accepted_through:u64,
+        enqueue:impl FnOnce(Vec<u8>)->Result<bool,String>)->Result<bool,String>{
+        self.try_publish(actual,candidate,guest_accepted_through,|p|enqueue(encode_fleet_pose(actual,p).map_err(|e|e.to_string())?))
+    }
+}
+impl GuestFleetLane {
+    /// Bounded opt-in on the existing authenticated reliable control send.
+    /// Merely attempting an enqueue does not enable reception on this link.
+    pub(crate) fn try_request_packet(&mut self,actual:SessionBinding,send:impl FnOnce(Vec<u8>)->Result<(),String>)->Result<(),String>{
+        self.try_request(actual,|r|send(encode_fleet_subscription(actual,r).map_err(|e|e.to_string())?))
+    }
+    /// Trusted Host connection only; subscription/binding, profile bounds,
+    /// actual guest movement sent frontier and sequence are checked by the
+    /// lane before it installs immutable confirmed readback. No payout.
+    pub(crate) fn accept_pose_packet(&mut self,actual:SessionBinding,bytes:&[u8],guest_sent_through:u64)->Result<(),String>{
+        let packet=decode_fleet_pose(actual,bytes).map_err(|e|e.to_string())?;
+        self.accept(actual,packet,guest_sent_through)
+    }
+}
+
 // The v4 lane uses fixed width records and prevalidates count/length before
 // allocation. Do NOT add these Vec payloads to the legacy postcard enum:
 // malformed v1 traffic must not reach an unbounded Vec decoder. These limits
@@ -1011,6 +1103,54 @@ mod tests {
         // Existing v1 status stays v1; no opt-in changes its discriminant/codec.
         let ack = encode_host(b,&HostPacket::Ack{accepted_through:1,host_sequence:1}).unwrap();
         assert_eq!(u32::from_le_bytes(ack[8..12].try_into().unwrap()),FOREST_WIRE_VERSION);
+    }
+    #[test]
+    fn fleet_v6_complete_binding_codec_and_owned_lane_are_isolated_from_v1_to_v5() {
+        let b=binding(1);
+        let terms=std::array::from_fn(|i|FrozenTierTerms{
+            tier:FleetTier::ALL[i],travel_speed_m_s:20.,max_altitude_m:if i==1||i==4{100.}else{0.},capacity_kwh:10.,
+            can_heat:i>=2,width_m:if i>=2{12.}else{0.},aim_m:if i>=2{25.}else{0.},front_fan_m:0.,front_lead_m:0.,
+            front_z_m:0.,aux_y_m:0.,aux_z_m:0.,
+        });
+        let limits=FleetWireLimits::from_frozen_terms(WORLD.profile,2000.,terms).unwrap();
+        let mut h=HostFleetLane::new(b,limits.clone()).unwrap();let mut g=GuestFleetLane::new(b,limits).unwrap();
+        let r=encode_fleet_subscription(b,FleetSubscription::SubscribeHostFleetPose).unwrap();
+        assert!(is_fleet_frame(&r));assert!(r.len()<=MAX_FLEET_GUEST_WIRE_BYTES);
+        assert!(matches!(decode_guest(b,&r),Err(WireError::UnexpectedPacket)));
+        assert_eq!(decode_fleet_subscription(binding(2),&r).unwrap_err(),WireError::ForeignSession);
+        let mut wrong=r.clone();wrong[12]=HOST_ROLE;
+        assert_eq!(decode_fleet_subscription(b,&wrong).unwrap_err(),WireError::WrongDirection);
+        let old=encode_guest(b,&GuestRequest::EnablePoseReplication).unwrap();
+        assert!(matches!(decode_fleet_subscription(b,&old),Err(WireError::UnexpectedPacket)));
+        assert_eq!(*decode_guest(b,&old).unwrap().request(),GuestRequest::EnablePoseReplication);
+        let mut oversized=r.clone();oversized.resize(MAX_FLEET_GUEST_WIRE_BYTES+1,0);
+        assert_eq!(decode_fleet_subscription(b,&oversized).unwrap_err(),WireError::Oversize);
+        // Actual owned lane allocates a subscription only after control queue
+        // success and host sequence only after presentation slot succeeds.
+        assert!(g.try_request_packet(b,|_|Err("queue full".into())).is_err());
+        g.try_request_packet(b,|bytes|h.accept_subscription_packet(b,&bytes)).unwrap();
+        let foot=BodyPose{foot_body:[0.,2000.,0.],heading:[0.,0.,-1.],camera_origin:[0.,2001.6,0.],
+            camera_forward:[0.,0.,-1.],camera_up:[0.,1.,0.],camera_right:[1.,0.,0.],grounded:true,crouched:false};
+        let candidate=FleetPoseFrame{sequence:0,host_tick:1,confirmed_frame:1,source_sequence:0,object_revision:0,
+            guest_accepted_through:0,guest_simulated_through:0,host:HostPresence::Driver{rig_generation:3},guest:foot,
+            vehicle:Some(FleetRigPose{generation:3,tier:FleetTier::GClass,origin_body:[0.,2000.,0.],forward:[0.,0.,-1.],
+                up:[0.,1.,0.],altitude_m:0.,speed_m_s:0.,steer:0.,battery_kwh:10.,work:Default::default()})};
+        assert!(!h.try_publish_packet(b,candidate,0,|bytes|{assert_eq!(decode_fleet_pose(b,&bytes).unwrap().sequence,1);Ok(false)}).unwrap());
+        assert!(h.try_publish_packet(b,candidate,0,|bytes|{
+            assert!(is_fleet_frame(&bytes));assert!(bytes.len()<=MAX_FLEET_HOST_WIRE_BYTES);
+            assert!(matches!(decode_host(b,&bytes),Err(WireError::UnexpectedPacket)));
+            assert_eq!(decode_fleet_pose(binding(2),&bytes).unwrap_err(),WireError::ForeignSession);
+            let mut large=bytes.clone();large.resize(MAX_FLEET_HOST_WIRE_BYTES+1,0);
+            assert_eq!(decode_fleet_pose(b,&large).unwrap_err(),WireError::Oversize);
+            g.accept_pose_packet(b,&bytes,0)?;Ok(true)
+        }).unwrap());
+        assert_eq!(g.confirmed(b).unwrap().host,HostPresence::Driver{rig_generation:3});
+        assert!(g.confirmed(binding(2)).is_none());
+        // Old status and object/pose selectors remain their original kinds.
+        assert_eq!(u32::from_le_bytes(old[8..12].try_into().unwrap()),POSE_WIRE_VERSION);
+        let ack=encode_host(b,&HostPacket::Ack{accepted_through:1,host_sequence:1}).unwrap();
+        assert_eq!(u32::from_le_bytes(ack[8..12].try_into().unwrap()),FOREST_WIRE_VERSION);
+        assert!(!is_fleet_frame(&ack));
     }
     fn host() -> FrostHost {
         let mut h = FrostHost::new(
