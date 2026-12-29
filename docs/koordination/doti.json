@@ -1858,19 +1858,6 @@
       "updated": "2026-12-29T16:06:12+00:00"
     },
     {
-      "task": "E260-REAL-NATIVE-REMOTE-BREATH",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_session_configured_fx.rs",
-        "examples/support/forest_session_remote_breath.rs",
-        "docs/abnahme/E260-remote-breath.md"
-      ],
-      "note": "Existing shared late pool actual accepted original dry remote Hauch with exact neutral clearance; no competing swim-specific edits or fake impact",
-      "updated": "2026-12-29T16:01:57+00:00"
-    },
-    {
       "task": "E254-WET-REFLECTION-SOURCE",
       "slot": 5,
       "state": "working",
@@ -1888,17 +1875,6 @@
       ],
       "note": "Exact shared existing real water HDR/depth ray helper and opt-in same-depth wet Ground material only, no second camera/geometry, no native activation; bounded fallback",
       "updated": "2026-12-29T16:05:47+00:00"
-    },
-    {
-      "task": "E255-ORIGINAL-FLOWER-POLLEN",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_pollen.rs",
-        "docs/abnahme/E255-flower-pollen.md"
-      ],
-      "note": "Bounded actual clear original visible authored pollen vertices and confirmed ground/object/cap state; stable wind/time, no fake fauna/collision changes",
-      "updated": "2026-12-29T16:06:13+00:00"
     },
     {
       "task": "E249-COMPACT-EXTENDED-CODEC",
@@ -1940,6 +1916,17 @@
       ],
       "note": "Actual same timed selected Solo owner frame/cooldown while actual seat owns movement; no duplicate parked foot movement/heat or new owner; existing swim/default unchanged",
       "updated": "2026-12-29T16:13:55+00:00"
+    },
+    {
+      "task": "E255-NATIVE-FLOWER-POLLEN",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs",
+        "docs/abnahme/E255-flower-pollen.md"
+      ],
+      "note": "One actual existing same-frame living_tick hookup to confirmed original clear flora pollen state; no extra owner or swim-specific changes",
+      "updated": "2026-12-29T16:14:41+00:00"
     }
   ],
   "acks": [
@@ -2001,5 +1988,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:13:56+00:00"
+  "reported_at": "2026-12-29T16:14:42+00:00"
 }
