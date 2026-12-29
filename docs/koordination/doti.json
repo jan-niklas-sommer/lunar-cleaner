@@ -1929,18 +1929,6 @@
       "updated": "2026-12-29T18:58:15+00:00"
     },
     {
-      "task": "E270-ACTUAL-SPATIAL-REBASE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_supply_audio.rs",
-        "examples/support/forest_session_audio.rs",
-        "docs/abnahme/E270-current-audio.md"
-      ],
-      "note": "Actual emitter Transform before propagation using retained verified body connector (existing registration), later actual current flow proof unchanged",
-      "updated": "2026-12-29T18:59:41+00:00"
-    },
-    {
       "task": "E256-ACTUAL-STAGED-FLEET-LOD",
       "slot": 5,
       "state": "working",
@@ -1993,6 +1981,21 @@
       ],
       "note": "Exact distinct actual verified HD V16 network-only candidate native selected roles/typed slot/input/read proof, one timed finalizer without Fleet, real near original bounds, no unsafe far/old/default route or migration",
       "updated": "2026-12-29T19:05:13+00:00"
+    },
+    {
+      "task": "E271-ACTUAL-HD-V16-PACKAGE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "tools/studio/build/Build-ForestCandidate.ps1",
+        "tools/studio/build/Start-ForestCandidate.ps1",
+        "tools/studio/build/Verify-ForestCandidate.ps1",
+        "tools/forest_candidate_assets.py",
+        "tools/forest_release_asset_contract.py",
+        "docs/abnahme/E271-candidate-assets.md"
+      ],
+      "note": "Exact distinct explicit HD V16 network-only sealed profile and asset bank/Base pins, fresh own private Host slot and Guest no save, no old migration or default; source guards only after actual central phase",
+      "updated": "2026-12-29T19:06:34+00:00"
     }
   ],
   "acks": [
@@ -2057,5 +2060,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:05:13+00:00"
+  "reported_at": "2026-12-29T19:06:35+00:00"
 }
