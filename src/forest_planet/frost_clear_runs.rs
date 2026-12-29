@@ -66,7 +66,20 @@ impl ClearRuns {
         rows: &[ClearRun],
         max_rows: usize,
     ) -> Result<Self, &'static str> {
+        let count = Self::validate_rows(side, rows, max_rows)?;
         let mut result = Self::new(side)?;
+        result.runs = rows
+            .iter()
+            .map(|r| ((r.face, r.start_morton), r.end_morton_exclusive))
+            .collect();
+        result.tile_count = count;
+        Ok(result)
+    }
+
+    /// Borrowed shape/count preflight shared with compact snapshot restore.
+    /// No interval-node allocation even for a rejected mixed/clear union.
+    pub fn validate_rows(side: u32, rows: &[ClearRun], max_rows: usize) -> Result<u64, &'static str> {
+        let result = Self::new(side)?;
         if rows.len() > max_rows {
             return Err("too many clear runs");
         }
@@ -86,12 +99,7 @@ impl ClearRuns {
             previous = Some(*row);
         }
         // The validated ordering/disjointness also bounds count to 6*side^2.
-        result.runs = rows
-            .iter()
-            .map(|r| ((r.face, r.start_morton), r.end_morton_exclusive))
-            .collect();
-        result.tile_count = count;
-        Ok(result)
+        Ok(count)
     }
 
     pub fn rows(&self) -> impl Iterator<Item = ClearRun> + '_ {

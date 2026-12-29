@@ -1,0 +1,397 @@
+//! Mutually exclusive authoritative frost storage modes. Legacy keeps its
+//! existing sorted leaf map; compact stores only mixed leaves plus exact
+//! completely-clear Morton intervals. Neither stores another scalar copy.
+use super::clear_runs::{ClearRun, ClearRuns, ClearSquare};
+use super::{FrostFace, FrostTileKey, FrostTileSnapshot, FrostTileState, FULL_FROST};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Storage format version, deliberately separate from the existing scalar
+/// V1/V2 FrostSnapshot/ThawDelta versions and outer authenticated profile.
+pub const COMPACT_FROST_SNAPSHOT_VERSION: u16 = 1;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CompactFrostSnapshot {
+    pub version: u16,
+    pub radius_m: f64,
+    pub face_resolution: u32,
+    pub clear_runs: Vec<ClearRun>,
+    /// Canonical existing FrostTileKey order; only nonzero, non-pristine Mixed.
+    pub mixed_tiles: Vec<FrostTileSnapshot>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CompactFrostLimits {
+    pub clear_runs: usize,
+    pub mixed_tiles: usize,
+    pub mixed_bytes: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CompactFrostStorage {
+    pub clear_runs: usize,
+    pub clear_tiles: u64,
+    pub mixed_tiles: usize,
+    pub mixed_bytes: usize,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct CompactTiles {
+    clear: ClearRuns,
+    mixed: BTreeMap<(FrostFace, u32), FrostTileState>,
+    mixed_len: usize,
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum TileStore {
+    Legacy(BTreeMap<FrostTileKey, FrostTileState>),
+    Compact(CompactTiles),
+}
+
+// A borrowed immutable logical state, not another stored per-tile marker.
+static CLEAR: FrostTileState = FrostTileState::Clear;
+
+impl TileStore {
+    pub(super) fn legacy() -> Self {
+        Self::Legacy(BTreeMap::new())
+    }
+
+    pub(super) fn from_legacy_rows(rows: Vec<FrostTileSnapshot>) -> Self {
+        // Caller validates the complete legacy batch first, as before.
+        Self::Legacy(rows.into_iter().map(|t| (t.key, t.state)).collect())
+    }
+
+    pub(super) fn compact(side: u32, edge: u32) -> Result<Self, &'static str> {
+        if edge == 0 || !edge.is_power_of_two() || edge > super::TILE_EDGE {
+            return Err("invalid compact frost tile edge");
+        }
+        Ok(Self::Compact(CompactTiles {
+            clear: ClearRuns::new(side)?,
+            mixed: BTreeMap::new(),
+            mixed_len: (edge * edge) as usize,
+        }))
+    }
+
+    pub(super) fn is_compact(&self) -> bool {
+        matches!(self, Self::Compact(_))
+    }
+    pub(super) fn legacy_map(&self) -> Option<&BTreeMap<FrostTileKey, FrostTileState>> {
+        match self {
+            Self::Legacy(m) => Some(m),
+            Self::Compact(_) => None,
+        }
+    }
+
+    /// The number of logically modified tiles, not encoded row count.
+    pub(super) fn len(&self) -> usize {
+        match self {
+            Self::Legacy(m) => m.len(),
+            Self::Compact(c) => c.mixed.len() + c.clear.tile_count() as usize,
+        }
+    }
+    pub(super) fn allocated_mixed_bytes(&self) -> usize {
+        match self {
+            Self::Legacy(m) => m.values().map(|t| match t {
+                FrostTileState::Clear => 0,
+                FrostTileState::Mixed(v) => v.len(),
+            }).sum(),
+            Self::Compact(c) => c.mixed.len() * c.mixed_len,
+        }
+    }
+    pub(super) fn compact_storage(&self) -> Option<CompactFrostStorage> {
+        let Self::Compact(c) = self else { return None; };
+        Some(CompactFrostStorage {
+            clear_runs: c.clear.run_count(),
+            clear_tiles: c.clear.tile_count(),
+            mixed_tiles: c.mixed.len(),
+            mixed_bytes: c.mixed.len() * c.mixed_len,
+        })
+    }
+
+    /// Logical state: absence is pristine, regardless of selected encoding.
+    pub(super) fn get(&self, key: &FrostTileKey) -> Option<&FrostTileState> {
+        match self {
+            Self::Legacy(m) => m.get(key),
+            Self::Compact(c) => {
+                let code = c.clear.code_for(*key)?;
+                if c.clear.contains(*key) == Some(true) {
+                    Some(&CLEAR)
+                } else {
+                    c.mixed.get(&(key.face, code))
+                }
+            }
+        }
+    }
+    pub(super) fn contains_key(&self, key: &FrostTileKey) -> bool {
+        self.get(key).is_some()
+    }
+
+    /// Only actual nonzero scalar work may request mutable mixed values.
+    /// No API can turn a logically Clear tile back into a mixed leaf.
+    pub(super) fn mixed_or_insert(
+        &mut self,
+        key: FrostTileKey,
+        len: usize,
+    ) -> Result<&mut [u8], &'static str> {
+        let entry = match self {
+            Self::Legacy(m) => m.entry(key),
+            Self::Compact(c) => {
+                if len != c.mixed_len || c.clear.contains(key) != Some(false) {
+                    return Err("foreign or clear compact mixed tile");
+                }
+                let code = c.clear.code_for(key).ok_or("invalid compact tile")?;
+                // Different map key type; produce the common state after the
+                // entry operation, rather than returning an Entry enum.
+                let state = c.mixed.entry((key.face, code))
+                    .or_insert_with(|| FrostTileState::Mixed(vec![FULL_FROST; len]));
+                return match state {
+                    FrostTileState::Mixed(v) if v.len() == len => Ok(v.as_mut_slice()),
+                    _ => Err("invalid compact mixed tile"),
+                };
+            }
+        };
+        match entry.or_insert_with(|| FrostTileState::Mixed(vec![FULL_FROST; len])) {
+            FrostTileState::Mixed(v) if v.len() == len => Ok(v.as_mut_slice()),
+            _ => Err("invalid or clear legacy mixed tile"),
+        }
+    }
+
+    /// Caller already proved a genuine complete clear. Remove any mixed
+    /// leaf in the same mutation; no stored state can appear in both indices.
+    pub(super) fn insert_clear(&mut self, key: FrostTileKey) -> Result<(), &'static str> {
+        match self {
+            Self::Legacy(m) => { m.insert(key, FrostTileState::Clear); }
+            Self::Compact(c) => {
+                let code = c.clear.code_for(key).ok_or("invalid compact clear tile")?;
+                c.clear.insert_tile(key)?;
+                c.mixed.remove(&(key.face, code));
+            }
+        }
+        Ok(())
+    }
+
+    /// End of a real operation: canonicalize an all-zero mixed tile and
+    /// clone only the one actual changed leaf for the unchanged wire delta.
+    pub(super) fn canonicalize_changed(
+        &mut self,
+        key: FrostTileKey,
+    ) -> Result<FrostTileSnapshot, &'static str> {
+        if matches!(self.get(&key), Some(FrostTileState::Mixed(v)) if v.iter().all(|&f| f==0)) {
+            self.insert_clear(key)?;
+        }
+        let state = self.get(&key).ok_or("changed tile missing from actual store")?.clone();
+        Ok(FrostTileSnapshot { key, state })
+    }
+
+    /// Caller must first validate the entire incoming unchanged leaf delta,
+    /// including coordinates, canonical scalar lengths and order.
+    pub(super) fn merge_validated_tile(&mut self, t: &FrostTileSnapshot) {
+        use FrostTileState::*;
+        match self {
+            Self::Legacy(m) => {
+                // Preserve the legacy operation and reduction order exactly.
+                match (m.get_mut(&t.key), &t.state) {
+                    (Some(Clear), _) => {}
+                    (Some(old), Clear) => { *old = Clear; }
+                    (Some(Mixed(old)), Mixed(next)) => {
+                        for (a, b) in old.iter_mut().zip(next) { *a = (*a).min(*b); }
+                    }
+                    (None, next) => { m.insert(t.key, next.clone()); }
+                }
+                if matches!(m.get(&t.key),Some(Mixed(v)) if v.iter().all(|&f|f==0)) {
+                    m.insert(t.key, Clear);
+                }
+            }
+            Self::Compact(c) => {
+                let code = c.clear.code_for(t.key).expect("validated compact tile");
+                if c.clear.contains(t.key) == Some(true) {
+                    return;
+                }
+                let key = (t.key.face, code);
+                let became_clear = match &t.state {
+                    Clear => true,
+                    Mixed(next) => {
+                        let state = c.mixed.entry(key).or_insert_with(|| Mixed(next.clone()));
+                        let Mixed(old) = state else { unreachable!("mixed-only index") };
+                        for (a, b) in old.iter_mut().zip(next) { *a = (*a).min(*b); }
+                        old.iter().all(|&f|f==0)
+                    }
+                };
+                if became_clear {
+                    c.clear.insert_tile(t.key).expect("validated compact tile");
+                    c.mixed.remove(&key);
+                }
+            }
+        }
+    }
+
+    pub(super) fn clear_squares(&self) -> Option<impl Iterator<Item = ClearSquare> + '_> {
+        let Self::Compact(c) = self else { return None; };
+        Some(c.clear.squares())
+    }
+
+    /// No clone or clear expansion; keys use the exact same Morton raster.
+    pub(super) fn mixed_rows(&self) -> Option<impl Iterator<Item = (FrostTileKey, &[u8])> + '_> {
+        let Self::Compact(c) = self else { return None; };
+        Some(c.mixed.iter().map(move |(&(face, code), state)| {
+            let FrostTileState::Mixed(v) = state else { unreachable!("mixed-only index") };
+            (c.clear.key_for(face, code).expect("validated mixed key"), v.as_slice())
+        }))
+    }
+
+    /// Exact possible non-pristine coverage in the specified aligned square.
+    /// Compact uses two bounded range searches; legacy keeps its original
+    /// key encoding and checks at most one range per x column.
+    pub(super) fn nonpristine_square(&self, side: u32, square: ClearSquare) -> Option<bool> {
+        match self {
+            Self::Legacy(m) => {
+                // Same coordinate/alignment validation without storing rows.
+                ClearRuns::new(side).ok()?.run_for_square(square)?;
+                Some((square.x..square.x + square.span).any(|x| {
+                    let first = FrostTileKey { face: square.face, x, y: square.y };
+                    let last = FrostTileKey { face: square.face, x, y: square.y + square.span - 1 };
+                    m.range(first..=last).next().is_some()
+                }))
+            }
+            Self::Compact(c) => {
+                if side != c.clear.side() { return None; }
+                let run = c.clear.run_for_square(square)?;
+                if c.clear.intersects_run(run)? { return Some(true); }
+                Some(c.mixed.range((run.face, run.start_morton)..(run.face, run.end_morton_exclusive))
+                    .next().is_some())
+            }
+        }
+    }
+
+    /// Compact-only whole-clear subtree proof for a later bounded brush path.
+    pub(super) fn compact_covers_square(&self, square: ClearSquare) -> Option<bool> {
+        let Self::Compact(c) = self else { return None; };
+        c.clear.covers_square(square)
+    }
+    pub(super) fn first_uncovered(
+        &self, start: Option<FrostTileKey>,
+    ) -> Result<Option<FrostTileKey>, &'static str> {
+        let Self::Compact(c) = self else { return Err("compact frost cursor required"); };
+        c.clear.first_uncovered_from(start)
+    }
+    pub(super) fn first_uncovered_square(
+        &self, square: ClearSquare,
+    ) -> Result<Option<FrostTileKey>, &'static str> {
+        let Self::Compact(c) = self else { return Err("compact frost cursor required"); };
+        c.clear.first_uncovered_in_square(square)
+    }
+
+    /// Bounded logical rows only. Old snapshot callers are not allowed to
+    /// use this mode implicitly; the new outer format must be explicitly chosen.
+    pub(super) fn compact_snapshot(
+        &self,
+        radius_m: f64,
+        face_resolution: u32,
+        limits: CompactFrostLimits,
+    ) -> Result<CompactFrostSnapshot, &'static str> {
+        let Self::Compact(c) = self else { return Err("compact frost snapshot requires compact store"); };
+        let metrics = self.compact_storage().expect("compact store");
+        if metrics.clear_runs > limits.clear_runs || metrics.mixed_tiles > limits.mixed_tiles
+            || metrics.mixed_bytes > limits.mixed_bytes {
+            return Err("compact frost snapshot exceeds row/byte bounds");
+        }
+        let edge = face_resolution.min(super::TILE_EDGE);
+        if edge == 0 || face_resolution / edge != c.clear.side()
+            || c.mixed_len != (edge * edge) as usize {
+            return Err("foreign compact frost snapshot raster");
+        }
+        let mut mixed_tiles: Vec<_> = c.mixed.iter().map(|(&(face, code), state)| {
+            FrostTileSnapshot {
+                key: c.clear.key_for(face, code).expect("validated mixed key"),
+                state: state.clone(),
+            }
+        }).collect();
+        // New format deliberately keeps existing sorted FrostTileKey leaves.
+        mixed_tiles.sort_unstable_by_key(|t| t.key);
+        Ok(CompactFrostSnapshot {
+            version: COMPACT_FROST_SNAPSHOT_VERSION,
+            radius_m,
+            face_resolution,
+            clear_runs: c.clear.rows().collect(),
+            mixed_tiles,
+        })
+    }
+
+    /// Validate bounded counts, all scalar leaves, canonical clear rows and
+    /// disjointness before allocating the two authoritative map indices.
+    /// The outer decoder must additionally bound bytes before deserialization.
+    pub(super) fn restore_compact(
+        snapshot: CompactFrostSnapshot,
+        limits: CompactFrostLimits,
+    ) -> Result<Self, &'static str> {
+        if snapshot.version != COMPACT_FROST_SNAPSHOT_VERSION {
+            return Err("unsupported compact frost snapshot version");
+        }
+        let res = snapshot.face_resolution;
+        if !res.is_power_of_two() || res > super::MAX_FACE_RESOLUTION {
+            return Err("invalid compact frost raster");
+        }
+        let edge = res.min(super::TILE_EDGE);
+        let side = res / edge;
+        let len = (edge * edge) as usize;
+        let mixed_count = snapshot.mixed_tiles.len();
+        if mixed_count > limits.mixed_tiles
+            || mixed_count.checked_mul(len).is_none_or(|n| n > limits.mixed_bytes) {
+            return Err("too many compact mixed tiles/bytes");
+        }
+        ClearRuns::validate_rows(side, &snapshot.clear_runs, limits.clear_runs)?;
+        let chart = ClearRuns::new(side)?;
+        let mut previous = None;
+        for t in &snapshot.mixed_tiles {
+            let code = chart.code_for(t.key).ok_or("invalid compact mixed key")?;
+            if previous.is_some_and(|p| t.key <= p) {
+                return Err("invalid or unsorted compact mixed key");
+            }
+            previous = Some(t.key);
+            let FrostTileState::Mixed(v) = &t.state else {
+                return Err("clear marker in compact mixed leaves");
+            };
+            if v.len() != len || v.iter().all(|&f| f==0) || v.iter().all(|&f| f==FULL_FROST) {
+                return Err("invalid noncanonical compact mixed tile");
+            }
+            // Sorted canonical rows already validated, so one binary search
+            // proves exact clear/mixed separation without building a map.
+            let i = snapshot.clear_runs.partition_point(|r|
+                (r.face, r.start_morton) <= (t.key.face, code));
+            if i > 0 {
+                let r = snapshot.clear_runs[i-1];
+                if r.face == t.key.face && r.end_morton_exclusive > code {
+                    return Err("compact mixed leaf overlaps a clear run");
+                }
+            }
+        }
+        let clear = ClearRuns::restore(side, &snapshot.clear_runs, limits.clear_runs)?;
+        let mixed = snapshot.mixed_tiles.into_iter().map(|t| {
+            let code = chart.code_for(t.key).expect("validated mixed key");
+            ((t.key.face, code), t.state)
+        }).collect();
+        Ok(Self::Compact(CompactTiles { clear, mixed, mixed_len: len }))
+    }
+
+    pub(super) fn validate_compact_successor(&self, next: &Self) -> Result<(), &'static str> {
+        let (Self::Compact(old), Self::Compact(new)) = (self, next) else {
+            return Err("compact frost successor requires same storage mode");
+        };
+        if old.mixed_len != new.mixed_len {
+            return Err("compact frost successor raster mismatch");
+        }
+        old.clear.validate_successor(&new.clear)?;
+        for (&key, state) in &old.mixed {
+            let FrostTileState::Mixed(before) = state else { unreachable!("mixed-only index") };
+            let tile = old.clear.key_for(key.0, key.1).expect("validated mixed key");
+            if new.clear.contains(tile) == Some(true) { continue; }
+            let Some(FrostTileState::Mixed(after)) = new.mixed.get(&key) else {
+                return Err("compact frost successor lost a mixed leaf");
+            };
+            if before.len() != after.len() || before.iter().zip(after).any(|(a,b)| b > a) {
+                return Err("compact frost successor refroze a mixed cell");
+            }
+        }
+        Ok(())
+    }
+}

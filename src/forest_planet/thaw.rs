@@ -1,9 +1,19 @@
 //! E243: a sparse scalar frost mask on the reference sphere, not terrain.
-//! Missing tiles are entirely frozen; completed tiles cost one marker.
+//! Missing tiles are entirely frozen; legacy completed tiles cost one marker.
+//! Explicit compact storage instead represents completed tiles as exact runs.
 //! Coordinates and area are independent of view/LOD, elevation and render origin.
 use bevy::math::DVec3;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+
+#[path = "frost_clear_runs.rs"]
+mod clear_runs;
+#[path = "frost_tile_store.rs"]
+mod tile_store;
+pub use clear_runs::{ClearRun, ClearSquare};
+pub use tile_store::{CompactFrostLimits, CompactFrostSnapshot, CompactFrostStorage,
+    COMPACT_FROST_SNAPSHOT_VERSION};
+use tile_store::TileStore;
 
 pub const FROST_VERSION: u16 = 1;
 pub const FULL_FROST: u8 = 255;
@@ -155,7 +165,7 @@ impl BeforeTiles {
 pub struct FrostSurface {
     radius_m: f64,
     face_resolution: u32,
-    tiles: BTreeMap<FrostTileKey, FrostTileState>,
+    tiles: TileStore,
     partial_cache: Option<PartialCapCache>,
 }
 
@@ -242,10 +252,24 @@ impl FrostSurface {
         Ok(Self {
             radius_m,
             face_resolution,
-            tiles: BTreeMap::new(),
+            tiles: TileStore::legacy(),
             partial_cache: None,
         })
     }
+    /// Explicit new storage only. The caller must select a matching
+    /// compact outer save/replication identity; existing callers stay legacy.
+    pub fn new_compact(radius_m: f64, face_resolution: u32) -> Result<Self, String> {
+        let mut result = Self::new(radius_m, face_resolution)?;
+        let edge = result.tile_edge();
+        result.tiles = TileStore::compact(face_resolution / edge, edge)?;
+        Ok(result)
+    }
+    pub fn is_compact(&self) -> bool {
+        self.tiles.is_compact()
+    }
+    // Per-operation leaf delta shape remains V1/V2, irrespective of how
+    // canonical state is encoded. The outer world profile must distinguish
+    // compact snapshots from legacy before accepting any network/save data.
     fn wire_version(&self) -> u16 {
         if self.face_resolution > LEGACY_MAX_FACE_RESOLUTION {
             FINE_FROST_VERSION
@@ -266,13 +290,39 @@ impl FrostSurface {
         self.tiles.len()
     }
     pub fn allocated_frost_bytes(&self) -> usize {
-        self.tiles
-            .values()
-            .map(|t| match t {
-                FrostTileState::Clear => 0,
-                FrostTileState::Mixed(v) => v.len(),
-            })
-            .sum()
+        self.tiles.allocated_mixed_bytes()
+    }
+    pub fn compact_storage(&self) -> Option<CompactFrostStorage> {
+        self.tiles.compact_storage()
+    }
+    /// Valid key with no leaf == pristine frozen. Invalid key == None.
+    /// No global snapshot or expansion of completed tile intervals.
+    pub fn tile_state(&self, key: FrostTileKey) -> Option<Option<&FrostTileState>> {
+        let side = self.face_resolution / self.tile_edge();
+        if key.x >= side || key.y >= side { return None; }
+        Some(self.tiles.get(&key))
+    }
+    pub fn nonpristine_square(&self, square: ClearSquare) -> Option<bool> {
+        self.tiles.nonpristine_square(self.face_resolution / self.tile_edge(), square)
+    }
+    pub fn compact_covers_square(&self, square: ClearSquare) -> Option<bool> {
+        self.tiles.compact_covers_square(square)
+    }
+    /// Compact-only true remaining tile cursor, not a closest-world query.
+    /// Read actual intra-tile scalars to select a positive remaining cell.
+    pub fn first_compact_uncovered(&self, start: Option<FrostTileKey>) -> Result<Option<FrostTileKey>, String> {
+        self.tiles.first_uncovered(start).map_err(str::to_owned)
+    }
+    pub fn first_compact_uncovered_square(&self, square: ClearSquare) -> Result<Option<FrostTileKey>, String> {
+        self.tiles.first_uncovered_square(square).map_err(str::to_owned)
+    }
+    /// Disjoint analytic blocks of the actual compact clear mask, never an
+    /// expanded iterator over every cleared tile.
+    pub fn compact_clear_squares(&self) -> Option<impl Iterator<Item = ClearSquare> + '_> {
+        self.tiles.clear_squares()
+    }
+    pub fn compact_mixed_rows(&self) -> Option<impl Iterator<Item = (FrostTileKey, &[u8])> + '_> {
+        self.tiles.mixed_rows()
     }
     pub fn total_area_m2(&self) -> f64 {
         4.0 * std::f64::consts::PI * self.radius_m * self.radius_m
@@ -338,6 +388,14 @@ impl FrostSurface {
         let count = self.face_resolution / edge;
         if key.x >= count || key.y >= count { return None; }
         Some(self.square_area_m2(key.x * edge, key.y * edge, edge))
+    }
+    /// Exact analytic area of a checked aligned tile square. An area query
+    /// itself never proves the square has cleared, nor pays a receipt.
+    pub fn tile_square_area_m2(&self, square: ClearSquare) -> Option<f64> {
+        let edge = self.tile_edge();
+        let side = self.face_resolution / edge;
+        clear_runs::ClearRuns::new(side).ok()?.run_for_square(square)?;
+        Some(self.square_area_m2(square.x * edge, square.y * edge, square.span * edge))
     }
     fn square_area_m2(&self, x: u32, y: u32, edge: u32) -> f64 {
         let u0 = self.grid_uv(f64::from(x));
@@ -413,13 +471,9 @@ impl FrostSurface {
         let (key, i) = self.tile_index(cell);
         let len = (self.tile_edge() * self.tile_edge()) as usize;
         self.mark_changed::<WITNESS>(key, changed, before);
-        let state = self
-            .tiles
-            .entry(key)
-            .or_insert_with(|| FrostTileState::Mixed(vec![FULL_FROST; len]));
-        if let FrostTileState::Mixed(v) = state {
-            v[i] = to;
-        }
+        let values = self.tiles.mixed_or_insert(key, len)
+            .expect("validated nonzero actual frost cell");
+        values[i] = to;
         delta.changed_cells += 1;
         delta.newly_thawed_m2 += area * f64::from(from - to) / f64::from(FULL_FROST);
     }
@@ -569,7 +623,7 @@ impl FrostSurface {
             if full && amount == FULL_FROST && !self.tiles.contains_key(&key) {
                 hit_any = true;
                 self.mark_changed::<WITNESS>(key, &mut changed, before);
-                self.tiles.insert(key, FrostTileState::Clear);
+                self.tiles.insert_clear(key).expect("validated actual clear tile");
                 delta.changed_cells += u64::from(edge * edge);
                 delta.newly_thawed_m2 += self.square_area_m2(key.x * edge, key.y * edge, edge);
                 continue;
@@ -601,14 +655,8 @@ impl FrostSurface {
         // Canonical compression and sorted delta representation. No dense
         // allocation or repeated tile copies during the inner loop.
         for key in changed {
-            let state = self.tiles.get_mut(&key).unwrap();
-            if matches!(state,FrostTileState::Mixed(v) if v.iter().all(|&f|f==0)) {
-                *state = FrostTileState::Clear;
-            }
-            delta.changed_tiles.push(FrostTileSnapshot {
-                key,
-                state: state.clone(),
-            });
+            delta.changed_tiles.push(self.tiles.canonicalize_changed(key)
+                .expect("actual changed tile exists"));
         }
         Ok(delta)
     }
@@ -1204,7 +1252,7 @@ impl FrostSurface {
                         let a = self.square_area_m2(key.x * edge, key.y * edge, edge);
                         if delta.newly_thawed_m2 + a <= budget_m2 {
                             self.mark_changed::<WITNESS>(key, &mut changed, before);
-                            self.tiles.insert(key, FrostTileState::Clear);
+                            self.tiles.insert_clear(key).expect("validated actual clear tile");
                             delta.changed_cells += u64::from(edge * edge);
                             delta.newly_thawed_m2 += a;
                             continue;
@@ -1244,21 +1292,43 @@ impl FrostSurface {
             }
         }
         for key in changed {
-            let state = self.tiles.get_mut(&key).unwrap();
-            if matches!(state,FrostTileState::Mixed(v) if v.iter().all(|&f|f==0)) {
-                *state = FrostTileState::Clear;
-            }
-            delta.changed_tiles.push(FrostTileSnapshot {
-                key,
-                state: state.clone(),
-            });
+            delta.changed_tiles.push(self.tiles.canonicalize_changed(key)
+                .expect("actual changed tile exists"));
         }
         Ok(delta)
     }
     pub fn thawed_area_m2(&self) -> f64 {
         let edge = self.tile_edge();
+        if let Some(squares) = self.tiles.clear_squares() {
+            // Exact compact physical measure, not a payout. Summation over
+            // analytic disjoint areas and actual mixed cells is compensated;
+            // the old leaf reduction order below is intentionally untouched.
+            let (mut value, mut correction) = (0.0, 0.0);
+            let mut add = |area: f64| {
+                let y = area - correction;
+                let t = value + y;
+                correction = (t - value) - y;
+                value = t;
+            };
+            for square in squares {
+                add(self.square_area_m2(square.x * edge, square.y * edge, square.span * edge));
+            }
+            for (key, values) in self.tiles.mixed_rows().expect("same compact store") {
+                for y in 0..edge {
+                    for x in 0..edge {
+                        let f = values[(y * edge + x) as usize];
+                        if f != FULL_FROST {
+                            add(self.cell_area_m2(FrostCell {
+                                face: key.face, x: key.x * edge + x, y: key.y * edge + y
+                            }).expect("validated mixed cell") * f64::from(FULL_FROST - f) / f64::from(FULL_FROST));
+                        }
+                    }
+                }
+            }
+            return value;
+        }
         let mut area = 0.0;
-        for (key, state) in &self.tiles {
+        for (key, state) in self.tiles.legacy_map().expect("legacy frost store") {
             if *state == FrostTileState::Clear {
                 area += self.square_area_m2(key.x * edge, key.y * edge, edge);
                 continue;
@@ -1285,20 +1355,37 @@ impl FrostSurface {
         }
         area
     }
+    /// Existing callers own legacy storage only. Explicit compact owners
+    /// must use compact_snapshot; never expand billions of historical leaves.
     pub fn snapshot(&self) -> FrostSnapshot {
-        FrostSnapshot {
+        self.try_legacy_snapshot().expect("legacy snapshot called on compact frost; select compact outer schema")
+    }
+    pub fn try_legacy_snapshot(&self) -> Result<FrostSnapshot, String> {
+        let map = self.tiles.legacy_map().ok_or("compact frost cannot expand to a legacy snapshot")?;
+        Ok(FrostSnapshot {
             version: self.wire_version(),
             radius_m: self.radius_m,
             face_resolution: self.face_resolution,
-            tiles: self
-                .tiles
-                .iter()
-                .map(|(&key, state)| FrostTileSnapshot {
-                    key,
-                    state: state.clone(),
-                })
-                .collect(),
+            tiles: map.iter().map(|(&key, state)| FrostTileSnapshot {
+                key,
+                state: state.clone(),
+            }).collect(),
+        })
+    }
+    pub fn compact_snapshot(&self, limits: CompactFrostLimits) -> Result<CompactFrostSnapshot, String> {
+        self.tiles.compact_snapshot(self.radius_m, self.face_resolution, limits).map_err(str::to_owned)
+    }
+    pub fn from_compact_snapshot(snapshot: CompactFrostSnapshot, limits: CompactFrostLimits) -> Result<Self, String> {
+        // Same physical radius/resolution validation as legacy.
+        let mut result = Self::new(snapshot.radius_m, snapshot.face_resolution)?;
+        result.tiles = TileStore::restore_compact(snapshot, limits)?;
+        Ok(result)
+    }
+    pub fn validate_compact_successor(&self, next: &Self) -> Result<(), String> {
+        if self.radius_m.to_bits() != next.radius_m.to_bits() || self.face_resolution != next.face_resolution {
+            return Err("foreign compact frost successor".into());
         }
+        self.tiles.validate_compact_successor(&next.tiles).map_err(str::to_owned)
     }
     fn validate_tiles(&self, tiles: &[FrostTileSnapshot]) -> Result<(), String> {
         let edge = self.tile_edge();
@@ -1327,11 +1414,7 @@ impl FrostSurface {
         }
 
         result.validate_tiles(&snapshot.tiles)?;
-        result.tiles = snapshot
-            .tiles
-            .into_iter()
-            .map(|t| (t.key, t.state))
-            .collect();
+        result.tiles = TileStore::from_legacy_rows(snapshot.tiles);
         Ok(result)
     }
     /// Monotonic replica merge of already-authoritative tile states. Reject a
@@ -1346,24 +1429,7 @@ impl FrostSurface {
         }
         self.validate_tiles(&delta.changed_tiles)?;
         for t in &delta.changed_tiles {
-            use FrostTileState::*;
-            match (self.tiles.get_mut(&t.key), &t.state) {
-                (Some(Clear), _) => {}
-                (Some(old), Clear) => {
-                    *old = Clear;
-                }
-                (Some(Mixed(old)), Mixed(next)) => {
-                    for (a, b) in old.iter_mut().zip(next) {
-                        *a = (*a).min(*b);
-                    }
-                }
-                (None, next) => {
-                    self.tiles.insert(t.key, next.clone());
-                }
-            }
-            if matches!(self.tiles.get(&t.key),Some(Mixed(v)) if v.iter().all(|&f|f==0)) {
-                self.tiles.insert(t.key, Clear);
-            }
+            self.tiles.merge_validated_tile(t);
         }
         Ok(())
     }
@@ -1552,14 +1618,7 @@ mod tests {
             }
         }
         for key in changed {
-            let state = s.tiles.get_mut(&key).unwrap();
-            if matches!(state,FrostTileState::Mixed(v) if v.iter().all(|&f|f==0)) {
-                *state = FrostTileState::Clear;
-            }
-            d.changed_tiles.push(FrostTileSnapshot {
-                key,
-                state: state.clone(),
-            });
+            d.changed_tiles.push(s.tiles.canonicalize_changed(key).unwrap());
         }
         d
     }
@@ -1888,11 +1947,7 @@ mod tests {
         assert!(d.newly_thawed_m2 > 0. && d.newly_thawed_m2 < budget);
         assert!(!cache.finished && !cache.can_retain());
         for key in changed {
-            let state = s.tiles.get_mut(&key).unwrap();
-            if matches!(state, FrostTileState::Mixed(v) if v.iter().all(|&f| f==0)) {
-                *state = FrostTileState::Clear;
-            }
-            d.changed_tiles.push(FrostTileSnapshot { key, state: state.clone() });
+            d.changed_tiles.push(s.tiles.canonicalize_changed(key).unwrap());
         }
         verify_before(&old, &s, &d, &before.unwrap());
         let mut reference = old;
@@ -2032,6 +2087,117 @@ mod tests {
             .unwrap();
         assert_eq!(s.tile_is_clear(key), Some(true));
     }
+    fn compact_test_limits() -> CompactFrostLimits {
+        CompactFrostLimits { clear_runs: 64, mixed_tiles: 64, mixed_bytes: 64 * 256 }
+    }
+
+    #[test]
+    fn compact_actual_leaf_receipts_and_witness_match_legacy() {
+        let limits = compact_test_limits();
+        let mut legacy = FrostSurface::new(20., 32).unwrap();
+        let mut compact = FrostSurface::new_compact(20., 32).unwrap();
+        let mut replica = compact.clone();
+        let motions = [
+            (DVec3::X, 0.00000000001, 51),
+            (DVec3::new(1., 1., 0.), 2.5, 255),
+            (DVec3::NEG_Y, 6., 127),
+            (DVec3::Z, std::f64::consts::PI * 20., 255),
+        ];
+        for (dir, reach, amount) in motions {
+            let old = compact.clone();
+            let (a, _) = legacy.apply_disc_with_before(dir, reach, amount).unwrap();
+            let (b, before) = compact.apply_disc_with_before(dir, reach, amount).unwrap();
+            assert_eq!(a,b); // existing leaf delta, receipt and ordering exact
+            verify_before(&old, &compact, &b, &before);
+            old.validate_compact_successor(&compact).unwrap();
+            replica.merge_delta(&b).unwrap();
+            replica.merge_delta(&b).unwrap();
+            assert_eq!(replica.compact_snapshot(limits).unwrap(),compact.compact_snapshot(limits).unwrap());
+            close(legacy.thawed_area_m2(),compact.thawed_area_m2());
+            for tile in &legacy.snapshot().tiles {
+                assert_eq!(compact.tile_state(tile.key),Some(Some(&tile.state)));
+            }
+        }
+        let clear = compact.compact_storage().unwrap();
+        assert_eq!((clear.clear_runs, clear.clear_tiles, clear.mixed_tiles),(6,24,0));
+        assert!(compact.try_legacy_snapshot().is_err());
+        assert!(legacy.compact_snapshot(limits).is_err());
+        assert_eq!(compact.first_compact_uncovered(None),Ok(None));
+    }
+
+    #[test]
+    fn compact_budget_overlap_restore_and_mixed_disjointness() {
+        let limits = compact_test_limits();
+        let mut a = FrostSurface::new(20., 64).unwrap();
+        let mut b = FrostSurface::new_compact(20., 64).unwrap();
+        for dir in [DVec3::X,DVec3::X,DVec3::new(1.,1.,0.),DVec3::NEG_Z] {
+            let old = b.clone();
+            let (expected,_) = a.apply_budgeted_disc_with_before(dir,0.8,0.12).unwrap();
+            let (actual,before) = b.apply_budgeted_disc_with_before(dir,0.8,0.12).unwrap();
+            assert_eq!(expected,actual);
+            verify_before(&old,&b,&actual,&before);
+            old.validate_compact_successor(&b).unwrap();
+            if actual.newly_thawed_m2>0. {
+                assert!(b.validate_compact_successor(&old).is_err());
+            }
+        }
+        let snapshot = b.compact_snapshot(limits).unwrap();
+        let bytes = postcard::to_stdvec(&snapshot).unwrap();
+        let encoded: CompactFrostSnapshot = postcard::from_bytes(&bytes).unwrap();
+        let restored = FrostSurface::from_compact_snapshot(encoded,limits).unwrap();
+        assert_eq!(restored.compact_snapshot(limits).unwrap(),snapshot);
+        b.validate_compact_successor(&restored).unwrap();
+        restored.validate_compact_successor(&b).unwrap();
+        close(a.thawed_area_m2(),b.thawed_area_m2());
+        let mixed = snapshot.mixed_tiles.first().expect("real partial frost leaf");
+        let square = ClearSquare { face:mixed.key.face,x:mixed.key.x,y:mixed.key.y,span:1 };
+        assert_eq!(b.nonpristine_square(square),Some(true));
+        assert_eq!(b.compact_covers_square(square),Some(false));
+        assert_eq!(b.first_compact_uncovered_square(square),Ok(Some(mixed.key)));
+        let mut wrong=snapshot.clone();
+        let code=clear_runs::ClearRuns::new(4).unwrap().code_for(mixed.key).unwrap();
+        wrong.clear_runs=vec![ClearRun{face:mixed.key.face,start_morton:code,end_morton_exclusive:code+1}];
+        assert!(FrostSurface::from_compact_snapshot(wrong,limits).is_err());
+        let mut wrong=snapshot.clone();
+        wrong.mixed_tiles[0].state=FrostTileState::Clear;
+        assert!(FrostSurface::from_compact_snapshot(wrong,limits).is_err());
+        let mut wrong=snapshot.clone();
+        wrong.mixed_tiles[0].state=FrostTileState::Mixed(vec![FULL_FROST;256]);
+        assert!(FrostSurface::from_compact_snapshot(wrong,limits).is_err());
+        let mut wrong=snapshot.clone();
+        wrong.version+=1;
+        assert!(FrostSurface::from_compact_snapshot(wrong,limits).is_err());
+        let too_small=CompactFrostLimits{mixed_tiles:0,..limits};
+        assert!(b.compact_snapshot(too_small).is_err());
+        assert!(FrostSurface::from_compact_snapshot(snapshot,too_small).is_err());
+    }
+
+    #[test]
+    fn compact_fine_full_planet_restores_without_expansion() {
+        let side=FINE_FACE_RESOLUTION/TILE_EDGE;
+        let count=side*side;
+        let snapshot=CompactFrostSnapshot{
+            version:COMPACT_FROST_SNAPSHOT_VERSION,radius_m:2000.,face_resolution:FINE_FACE_RESOLUTION,
+            clear_runs:FrostFace::ALL.map(|face|ClearRun{face,start_morton:0,end_morton_exclusive:count}).to_vec(),
+            mixed_tiles:Vec::new(),
+        };
+        let limits=CompactFrostLimits{clear_runs:6,mixed_tiles:0,mixed_bytes:0};
+        let s=FrostSurface::from_compact_snapshot(snapshot.clone(),limits).unwrap();
+        assert_eq!(s.compact_storage().unwrap().clear_tiles,1_610_612_736);
+        assert_eq!(s.compact_clear_squares().unwrap().count(),6);
+        assert_eq!(s.compact_mixed_rows().unwrap().count(),0);
+        assert_eq!(s.allocated_frost_bytes(),0);
+        assert_eq!(s.stored_tiles(),1_610_612_736);
+        assert_eq!(s.compact_snapshot(limits).unwrap(),snapshot);
+        assert!(s.try_legacy_snapshot().is_err());
+        assert_eq!(s.first_compact_uncovered(None),Ok(None));
+        let square=ClearSquare{face:FrostFace::NegZ,x:0,y:0,span:side};
+        assert_eq!(s.compact_covers_square(square),Some(true));
+        assert_eq!(s.first_compact_uncovered_square(square),Ok(None));
+        assert_eq!(s.frost_at(DVec3::NEG_Z),Some(0));
+        assert!((s.thawed_area_m2()-s.total_area_m2()).abs()<1e-4);
+    }
+
     #[test]
     fn full_planet_uses_only_clear_markers() {
         let mut s = FrostSurface::new(12.0, 32).unwrap();

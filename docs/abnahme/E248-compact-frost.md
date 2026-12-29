@@ -40,18 +40,29 @@ gehören **nicht** in den Index. Kein zweiter sichtbarer/physischer Zustand.
 
 ## Weitere tatsächliche Integration (noch offen)
 
-1. Autoritative `FrostSurface` explizit mit ausgewähltem neuem Schema:
-   ClearRuns und Mixed-Blätter disjunkt, ausgelassene nicht-freie Blätter
-   weiterhin vollständig gefroren. Alle bestehenden Scalar-/Tile-Queries,
-   BeforeTiles, Brush-/Block-Überspringen, Canonical Clear und Mutation
-   müssen aus derselben Menge lesen. Alte V1/V2-Speicherung, alte
-   Profilidentität und ungeänderte Legacy-Quittungskodierung bleiben
-   ausdrücklich unverändert. Kein automatischer Save- oder Netz-Migrationspfad.
-2. Eigenständiges `CompactFrostSnapshot` statt neuem Variant in
-   `FrostTileState`/`ThawDelta`: neue explizite Profilidentität,
-   Save-/Checkpoint-/Koop-Version und Verifikation von Zeilen/skalaren
-   Blättern, kein stilles Aufblähen in Legacy-Marker. Bestehende pro-Aktion-
-   Deltaquittungen bleiben auf tatsächlich geänderte Arbeit begrenzt.
+1. **Quellimplementiert, noch ohne produktive Aktivierung:** `FrostSurface::new`
+   behält den alten BTreeMap-Speicher; `new_compact` wählt ausdrücklich
+   die disjunkte kanonische `TileStore`-Variante aus ClearRuns und
+   Morton-indizierten Mixed-Blättern. Scalar-/Tile-/BeforeTiles-Queries,
+   tatsächliche Zell-/Clear-Mutation und monotones Merge lesen dieselbe
+   Autorität. Kein zweiter gespeicherter Scalarzustand. Die alte
+   V1/V2-Snapshot-Reihenfolge und Blatt-Deltaquittungen bleiben
+   unverändert. Der Brush-Kandidatenalgorithmus bleibt bewusst identisch,
+   insbesondere der nichtbudgetierte Hit-/Frost-Fallback. Separates
+   kompaktes Subtree-Skip-Gate für tatsächlich freie Kacheln noch nötig.
+2. **Quellimplementierter innerer Codec-Datentyp:** eigenständiges
+   `CompactFrostSnapshot` statt Variant in `FrostTileState`/`ThawDelta`.
+   Begrenzte Erfassung, Preflight von Zeilen, Mixed-Längen/Bytes, Sortierung
+   und Disjunktheit vor Map-Allokation; exakte Clear-/Mixed-Monotonie beim
+   Nachfolger. Kompakte Flächenmessung nutzt analytische disjunkte Quadrate
+   und kompensierte Summe der echten Mixed-Skalare. Explizites
+   `try_legacy_snapshot` lehnt kompakte Speicherung ab; der alte
+   infallible Legacy-Wrapper ist nur für alte Aufrufer gültig. Kein Aufblähen
+   in Milliarden Marker. **Noch offen**: neue explizite produktive
+   Profilidentität und äußerer Save-/Checkpoint-/Koop-Codec mit
+   Predecode-Grenzen, keine automatische Migration. Keine Aktivierung des
+   neuen Modus solange äußere Legacy-Snapshot-Aufrufer ihn nicht typgerecht
+   behandeln.
 3. Exakte analytische Flächen-/Regionsreconciliation über die maximalen
    Quadrate und vorhandene RegionPartition. Nur bei mehrdeutigen
    Regionsgrenzen rekursiv teilen. Neue kompakte Gesamtfläche numerisch
@@ -80,6 +91,10 @@ Monotonie, exakte quadratische Partition, ungefüllten Cursor und
 exakte lokale Schnitt-/Lückenabfragen über sämtliche Intervalle eines 8×8-Tests und
 sechs Vollflächen bei echter feiner Auflösung. Der erste reine
 Indexbaustein ist getrennt von laufenden älteren Froständerungen abgelegt;
-die Einbindung in thaw.rs, Ausführung und vollständige Produktprüfung sind
-noch ausstehend. Kein Test-/Laufzeit-/Performance-PASS in diesem Schritt.
+der Speicher/Scalaranschluss in thaw.rs ist jetzt quellimplementiert.
+Zusätzliche Quellregressionen vergleichen echte Legacy-/Compact-Quittungen
+und Vorher-Witnesses, Merge/Overlap, Restore/Overlap-Abweisung sowie
+sechs Vollflächen bei echter Fine-Auflösung ohne globale Blattallokation.
+Ausführung, äußere Codec-/Profileinbindung und vollständige Produktprüfung
+sind noch ausstehend. Kein Test-/Laufzeit-/Performance-PASS in diesem Schritt.
 E247/E248/E249/E250 bleiben offen.
