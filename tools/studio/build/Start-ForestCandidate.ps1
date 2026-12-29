@@ -3,7 +3,8 @@
     [ValidateSet('local','trusted-lan')][string]$NetworkScope='local',
     [string]$HostIPv4,
     [ValidateSet('solo','host')][string]$ContinueRole,
-    [switch]$VisualEffectsCandidate
+    [switch]$VisualEffectsCandidate,
+    [switch]$HdRemoteMovement
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -35,6 +36,7 @@ try {
     $tracks=$selected -ceq 'CompactCombinedStationJetpackTracksHd'
     $v15=$selected -ceq 'CompactExtendedIndustryV15'
     $v16=$selected -ceq 'CompactExtendedHdNetworkV16'
+    if($PSBoundParameters.ContainsKey('HdRemoteMovement') -and !$v16){throw 'Independent HD movement requires the selected HD V16 network candidate.'}
     $network=$v15 -or $v16 -or $selected -ceq 'CompactExtendedNetwork'
     $hostExtension=if($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}elseif($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
     if($descriptor.schema -cne 'eisplanet.forest-candidate-profile/v1' -or $manifest.schema -cne 'eisplanet.forest-candidate/v1' -or
@@ -46,9 +48,10 @@ try {
        $descriptor.solo_only -ne (!$network) -or $descriptor.entrypoint -cne 'eisplanet.exe' -or $descriptor.asset_root -cne 'runtime-assets'){
         throw 'Invalid or non-local Forest candidate profile.'
     }
-    # Optional network flags come only from the sealed candidate descriptor,
-    # never from inherited environment. Only its concrete local/LAN scope
-    # and own bind address are chosen at launch, not its owner/world terms.
+    # Optional capabilities originate only in the sealed descriptor, never
+    # inherited environment. Actual local/LAN scope, own bind address and
+    # an explicit supported HD V16 movement request can be chosen at launch;
+    # none changes its immutable owner/world terms.
     if($network){
         $cap=$descriptor.network;$manifestCap=$manifest.network
         if($null -eq $cap -or $null -eq $manifestCap -or $descriptor.solo_only -isnot [bool] -or
@@ -62,6 +65,18 @@ try {
         $expectedCaps=@('host_checkpoint_extension','guest_equipment','host_breath_v11','host_tools_v13','host_fleet_v6','industry')
         if($v15){$expectedCaps+='industry_topology_v15'}
         if($v16){$expectedCaps+='hd_network_v16'}
+        $capRemote=@($cap.PSObject.Properties.Name) -ccontains 'hd_remote_movement_supported'
+        $manifestRemote=@($manifestCap.PSObject.Properties.Name) -ccontains 'hd_remote_movement_supported'
+        if($capRemote -or $manifestRemote){
+            if(!$v16 -or !$capRemote -or !$manifestRemote -or $cap.hd_remote_movement_supported -isnot [bool] -or !$cap.hd_remote_movement_supported -or
+                $manifestCap.hd_remote_movement_supported -isnot [bool] -or !$manifestCap.hd_remote_movement_supported){
+                throw 'Independent HD movement support requires the exact matching sealed V16 capability.'
+            }
+            $expectedCaps+='hd_remote_movement_supported'
+        }
+        # Already shipped V16 descriptors without this marker remain near
+        # only; they cannot acquire a supported option by an env override.
+        if($HdRemoteMovement -and !$capRemote){throw 'This HD V16 package predates the sealed independent movement capability.'}
         foreach($row in @($cap,$manifestCap)){
             $actualCaps=@($row.PSObject.Properties.Name)
             if($actualCaps.Count -ne $expectedCaps.Count -or @($actualCaps|Where-Object {$_ -cnotin $expectedCaps}).Count){
@@ -273,7 +288,13 @@ try {
         $flags['FOREST_FIELDBOOK_NORMAL_STATION_INDUSTRY']='0'
         $flags['FOREST_FIELDBOOK_INDUSTRY']=$(if($v15){'1'}else{'0'})
         if($v15){$flags['FOREST_FIELDBOOK_INDUSTRY_TOPOLOGY_V15']='1'}
-        if($v16){$flags['FOREST_FIELDBOOK_HD_NETWORK_V16']='1'}
+        if($v16){
+            $flags['FOREST_FIELDBOOK_HD_NETWORK_V16']='1'
+            if($HdRemoteMovement){
+                $flags['FOREST_FIELDBOOK_HD_REMOTE_MOVEMENT']='1'
+                Write-Host 'Explicit independent HD on-foot movement requested. Host authority, near-only paid heat/shop and near spawn/rejoin still apply. Same private Host slot.'
+            }
+        }
         $flags['FOREST_FIELDBOOK_STORAGE_POWER']='0'
         $flags['FOREST_FIELDBOOK_HOST_FLEET']=$(if($cap.host_fleet_v6){'1'}else{'0'})
         $flags['FOREST_FIELDBOOK_GUEST_EQUIPMENT_V9']=$(if($cap.guest_equipment -ceq 'V9'){'1'}else{'0'})

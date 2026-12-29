@@ -41,7 +41,12 @@ $hostExtension=if($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}e
 $networkProfile=if($network){[ordered]@{host_checkpoint_extension=$hostExtension;
     guest_equipment=$GuestEquipment;host_breath_v11=!$NoHostBreathV11;host_tools_v13=!$NoHostToolsV13;host_fleet_v6=(!$v16 -and !$NoHostFleet);industry=$v15}}else{$null}
 if($v15){$networkProfile['industry_topology_v15']=$true}
-if($v16){$networkProfile['hd_network_v16']=$true}
+if($v16){
+    $networkProfile['hd_network_v16']=$true
+    # This proves source support, not an already selected launch option.
+    # The sealed launcher defaults to ordinary near-only V16.
+    $networkProfile['hd_remote_movement_supported']=$true
+}
 [string[]]$ownerTreeArgs=@(if($ownerTrees){'--owner-trees'})
 $assetContract=if($tracks){'normal-station-hd-tracks'}elseif($v16){'hd-network-v16'}elseif($network){'fieldbook'}else{'normal-station-hd'}
 $repo=[IO.Path]::GetFullPath((Get-Git $PSScriptRoot @('rev-parse','--show-toplevel')))
@@ -102,6 +107,23 @@ if($network){
             !$hdControls.Contains('fn tick_scene_with_verified_peer_support(') -or !$hdPeer.Contains('install_normal_homebase') -or
             !$hdIdentity.Contains('fn with_hd_network_scene_v16(')){
             throw 'Selected HD V16 actual original scene/peer support/profile identity source missing.'}
+        # The optional launcher request is sealed as supported only when
+        # the pinned actual independent movement and connection-local spawn
+        # denial sources exist. No claim of far optical/heat/paid permission.
+        foreach($term in @('FOREST_FIELDBOOK_HD_REMOTE_MOVEMENT','native_hd_network_activation::prepare_remote_motion',
+            'native_hd_network_activation::remote_motion_read','tick_scene_with_verified_remote_peer_support','notice_guest_remote_motion')){
+            if(!$entry.Contains($term)){throw "Selected HD V16 independent movement native route missing: $term"}
+        }
+        $hdTrees=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_session_owner_trees.rs'))
+        $hdWire=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/preview_coop.rs'))
+        if(!$book.Contains('hd_remote_movement_enabled') -or !$hdActivation.Contains('prepare_authenticated_peer') -or
+            !$hdActivation.Contains('fn remote_motion_read(') -or !$hdTrees.Contains('fn prepare_authenticated_peer(') -or
+            !$hdTrees.Contains('AuthenticatedOwnerTreeRead') -or !$hdControls.Contains('fn hd_remote_motion_frontier(') -or
+            !$hdControls.Contains('fn tick_scene_with_verified_remote_peer_support(') -or !$hdControls.Contains('remote_motion_ready') -or
+            !$hdControls.Contains('near_optics') -or !$hdPeer.Contains('fn simulate_verified_frame(') -or
+            !$hdControls.Contains('PeerLifecycleAdmission::SpawnDenied') -or !$hdIdentity.Contains('dispatch_movement_lifecycle_admitted') -or
+            !$bridge.Contains('fn reject_hd_unadmitted_spawn(') -or !$hdWire.Contains('fn reject_unadmitted_spawn(')){
+            throw 'Selected HD V16 actual independent movement, near optics or exact spawn-denial core source missing.'}
     }else{
         foreach($term in @('FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK','fresh_compact_host_scoped','resume_selected_compact_host_scoped',
             'join_compact_guest_with_fleet_profile','fresh_compact_solo','resume_selected_compact_solo','compact_extended_network_selected')){
@@ -408,6 +430,7 @@ Start-ForestCandidate.cmd starts the exact LocalOnly network scope by default. $
 For explicit Trusted-LAN testing on two computers with the same package:
 Host: powershell.exe -NoProfile -File .\Start-ForestCandidate.ps1 -NetworkScope trusted-lan -HostIPv4 <your actual RFC1918 IPv4>
 Guest: powershell.exe -NoProfile -File .\Start-ForestCandidate.ps1 -NetworkScope trusted-lan
+$(if($v16){'Optional -HdRemoteMovement on the explicit HD V16 launcher defaults OFF. Add it on the Host and matching Guest for the independent verified on-foot movement candidate. Host remains the sole authority: far movement is not far heat, paid shop or far spawn/rejoin. Same private Host slot and world profile.'})
 Choose Host/Join in the fieldbook. Host creates its actual private invitation only after the real session starts; launcher displays the chosen private output path, NEVER the token. Transfer only the current private invitation file to the intended guest privately; never put the invitation in the package, repository, chat or a public/cloud folder. A fresh launcher invocation provides a fresh path for the next Host lifetime. Existing private LAN is trusted, not encrypted. Never forward a public port; no firewall or interface discovery.
 $roleSlotRead Reuse this exact verified package and package ID for cold Continue; repacking the same source intentionally creates a different private candidate directory.
 Do not launch eisplanet.exe directly or use a legacy slot. No package upload, install or release; optional offline inventory/hash verification: pwsh -File Verify-ForestCandidate.ps1 -Directory .

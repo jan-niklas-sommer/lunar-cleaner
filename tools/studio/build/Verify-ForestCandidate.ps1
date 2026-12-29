@@ -89,6 +89,16 @@ if($network){
     $expectedCaps=@('host_checkpoint_extension','guest_equipment','host_breath_v11','host_tools_v13','host_fleet_v6','industry')
     if($v15){$expectedCaps+='industry_topology_v15'}
     if($v16){$expectedCaps+='hd_network_v16'}
+    $capRemote=$cap.ContainsKey('hd_remote_movement_supported')
+    $manifestRemote=$manifestCap.ContainsKey('hd_remote_movement_supported')
+    if($capRemote -or $manifestRemote){
+        if(!$v16 -or !$capRemote -or !$manifestRemote -or $cap.hd_remote_movement_supported -isnot [bool] -or !$cap.hd_remote_movement_supported -or
+            $manifestCap.hd_remote_movement_supported -isnot [bool] -or !$manifestCap.hd_remote_movement_supported){
+            throw 'Independent HD movement support requires the exact matching sealed V16 capability.'}
+        $expectedCaps+='hd_remote_movement_supported'
+    }
+    # Missing on an earlier otherwise exact V16 descriptor means near-only,
+    # never evidence of independent support or an alternate world identity.
     foreach($row in @($cap,$manifestCap)){
         $actualCaps=@($row.Keys)
         if($actualCaps.Count -ne $expectedCaps.Count -or @($actualCaps|Where-Object {$_ -cnotin $expectedCaps}).Count){
