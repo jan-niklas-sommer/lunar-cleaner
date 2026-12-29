@@ -1842,16 +1842,6 @@
       "updated": "2026-12-29T15:38:03+00:00"
     },
     {
-      "task": "E249-COMPACT-SAME-MASK-FRONTIER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/replica.rs"
-      ],
-      "note": "775f0ed0 exact same physical mask recovery paid bits guard",
-      "updated": "2026-12-29T15:37:05+00:00"
-    },
-    {
       "task": "E249-COMPACT-EXTENDED-OWNER",
       "slot": null,
       "state": "ready",
@@ -1941,14 +1931,14 @@
     },
     {
       "task": "E249-COMPACT-STATION-NATIVE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_station_activation.rs",
         "docs/abnahme/E249-compact-station-native.md"
       ],
-      "note": "Exact explicit selected compact station pending/original guard and cold restore; no central selector until coordinated",
-      "updated": "2026-12-29T16:34:33+00:00"
+      "note": "3609674f actual compact selected station original prepare/restore; central flag Dev4",
+      "updated": "2026-12-29T16:38:08+00:00"
     },
     {
       "task": "E268-NATIVE-STATION-PURCHASE",
@@ -1966,6 +1956,19 @@
       ],
       "note": "Actual typed station quote/confirm using one wallet and real current site, V11 explicit network activation and shared compact selector after helper freeze. No default switch",
       "updated": "2026-12-29T16:35:26+00:00"
+    },
+    {
+      "task": "E249-COMPACT-NETWORK-V12-WIRE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_compact_frost_wire.rs",
+        "src/forest_planet/transport.rs",
+        "src/forest_planet/replica.rs",
+        "docs/abnahme/E249-compact-network.md"
+      ],
+      "note": "Explicit independent bounded compact V12 wire and actual accepted exact FrostHost receipt, no activation, no legacy change",
+      "updated": "2026-12-29T16:38:10+00:00"
     }
   ],
   "acks": [
@@ -2027,5 +2030,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:35:27+00:00"
+  "reported_at": "2026-12-29T16:38:10+00:00"
 }
