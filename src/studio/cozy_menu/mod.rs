@@ -205,7 +205,7 @@ impl Plugin for FieldbookPlugin {
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
-                (viewport, escape, rebuild, validate, style, animate).chain(),
+                (viewport, escape, rebuild, validate, forest_gamepad_navigation, style, animate).chain(),
             )
             .add_systems(PostUpdate, apply_lunex.after(UiSystems::Compute))
             .add_observer(activated);
@@ -461,6 +461,66 @@ fn escape(
         visit(&mut state, Page::Pause, Action::Radio);
     } else if state.page != Page::Home {
         go_back(&mut state);
+    }
+}
+/// The real Forest-specific menu uses the same native InputFocus and Activate
+/// as mouse/keyboard. No hidden or Busy navigation, no gameplay control poll.
+fn controller_next(current: Option<usize>, len: usize, forward: bool) -> Option<usize> {
+    if len == 0 { return None; }
+    match current.filter(|i| *i < len) {
+        Some(i) if forward => Some((i+1)%len),
+        Some(i) => Some(if i==0 {len-1} else {i-1}),
+        None => Some(if forward {0} else {len-1}),
+    }
+}
+fn forest_gamepad_navigation(
+    mut commands: Commands,
+    access: Option<Res<ForestBookAccess>>,
+    mut state: ResMut<FieldState>,
+    pads: Query<(Entity,&Gamepad)>,
+    windows: Query<&Window,With<PrimaryWindow>>,
+    candidates: Query<(Entity,&TabIndex,Has<Action>),
+        (Without<InteractionDisabled>,Or<(With<Action>,With<Address>,With<Code>,With<Port>)>)>,
+    disabled: Query<(),(With<Action>,With<InteractionDisabled>)>,
+    mut focus: ResMut<InputFocus>,
+    mut intents: MessageWriter<FieldIntent>,
+) {
+    let Some(access)=access else {return;};
+    if state.hidden || access.busy || windows.single().ok().is_none_or(|w| !w.focused) { return; }
+    use GamepadButton as B;
+    let mut keys: Vec<_>=candidates.iter().filter(|(_,tab,_)|tab.0>=0).collect();
+    keys.sort_unstable_by_key(|(e,tab,_)|(tab.0,e.to_bits()));
+    // A validated Join/Host action can become disabled under focus. Never let
+    // the real menu strand focus on it, even with no controller connected.
+    if focus.get().is_some_and(|e|disabled.contains(e)) {
+        if let Some((e,_,_))=keys.first(){focus.set(*e,FocusCause::Navigated);}
+        else {focus.clear();}
+    }
+    let Some((_,pad))=pads.iter()
+        .filter(|(_,p)|[B::DPadUp,B::DPadDown,B::South,B::East].into_iter().any(|b|p.just_pressed(b)))
+        .min_by_key(|(e,_)|e.to_bits()) else {return;};
+    if pad.just_pressed(B::East) {
+        if state.page == Page::Pause && state.trail.is_empty() {
+            intents.write(FieldIntent::Resume);
+        } else if state.page != Page::Home {
+            go_back(&mut state);
+        }
+        return;
+    }
+    let up=pad.just_pressed(B::DPadUp);
+    let down=pad.just_pressed(B::DPadDown);
+    let current=focus.get().and_then(|e|keys.iter().position(|(id,_,_)|*id==e));
+    if up != down {
+        if let Some(i)=controller_next(current,keys.len(),down) {
+            focus.set(keys[i].0,FocusCause::Navigated);
+        }
+    } else if !up && pad.just_pressed(B::South) {
+        if let Some(i)=current {
+            let (entity,_,is_action)=keys[i];
+            if is_action { commands.trigger(Activate{entity}); }
+        }
+        // Text input is a real focus target; there is no invented
+        // controller-only keyboard or automatic private file selection.
     }
 }
 fn visit(s: &mut FieldState, next: Page, via: Action) {
@@ -1366,6 +1426,14 @@ mod tests {
         visit(&mut s, Page::Shop, Action::Shelf);
         go_back(&mut s);
         assert_eq!((s.page, s.restore), (Page::Pause, Some(Action::Shelf)));
+    }
+    #[test]
+    fn controller_focus_wraps_without_disabled_or_empty_candidates() {
+        assert_eq!(controller_next(None,0,true),None);
+        assert_eq!(controller_next(None,3,true),Some(0));
+        assert_eq!(controller_next(None,3,false),Some(2));
+        assert_eq!(controller_next(Some(2),3,true),Some(0));
+        assert_eq!(controller_next(Some(0),3,false),Some(2));
     }
     #[test]
     fn forest_visibility_returns_only_after_owner_presents_page() {
