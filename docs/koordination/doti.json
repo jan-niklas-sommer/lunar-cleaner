@@ -1834,17 +1834,6 @@
       "updated": "2026-12-29T16:05:46+00:00"
     },
     {
-      "task": "E249-COMPACT-EXTENDED-COMMON",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "docs/abnahme/E248-compact-frost.md"
-      ],
-      "note": "Factor actual existing typed extended authority ledger/domain preflight for compact unified future, preserve exact V3/V4/V5 old bytes/wrappers, no fake legacy frost",
-      "updated": "2026-12-29T15:57:09+00:00"
-    },
-    {
       "task": "E267-HD-NATIVE-FLEET",
       "slot": 1,
       "state": "working",
@@ -1924,6 +1913,21 @@
       ],
       "note": "Bounded actual clear original visible authored pollen vertices and confirmed ground/object/cap state; stable wind/time, no fake fauna/collision changes",
       "updated": "2026-12-29T16:06:13+00:00"
+    },
+    {
+      "task": "E249-COMPACT-EXTENDED-CODEC",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_compact_checkpoint.rs",
+        "src/forest_planet/global_checkpoint.rs",
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_compact_extended_checkpoint.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "docs/abnahme/E248-compact-frost.md"
+      ],
+      "note": "Exact distinct real typed compact Extended core/wrapper with canonical external ledger and normal/station terms, actual source detached station witness, no raw spend/old parser mutation/current activation",
+      "updated": "2026-12-29T16:07:15+00:00"
     }
   ],
   "acks": [
@@ -1985,5 +1989,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:06:14+00:00"
+  "reported_at": "2026-12-29T16:07:16+00:00"
 }
