@@ -251,6 +251,14 @@ impl GlobalSessionControls {
     pub fn fresh_solo(start: &SessionStart<'_>) -> Result<(Self, GlobalSessionBridge), String> {
         Self::pair(start, GlobalSessionBridge::fresh_solo(start)?)
     }
+    /// Explicit compact Solo candidate uses exactly the existing control
+    /// owner, movement, camera and modal scheduler. No new input route.
+    pub fn fresh_compact_solo(start:&SessionStart<'_>)->Result<(Self,GlobalSessionBridge),String>{
+        Self::pair(start,GlobalSessionBridge::fresh_compact_solo(start)?)
+    }
+    pub fn resume_compact_solo(start:&SessionStart<'_>,path:&Path,minimum_sequence:u64)->Result<(Self,GlobalSessionBridge),String>{
+        Self::pair(start,GlobalSessionBridge::resume_compact_solo(start,path,minimum_sequence)?)
+    }
     pub fn fresh_host(
         start: &SessionStart<'_>,
         address: SocketAddrV4,

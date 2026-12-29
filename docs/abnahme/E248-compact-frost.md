@@ -47,9 +47,14 @@ gehören **nicht** in den Index. Kein zweiter sichtbarer/physischer Zustand.
    tatsächliche Zell-/Clear-Mutation und monotones Merge lesen dieselbe
    Autorität. Kein zweiter gespeicherter Scalarzustand. Die alte
    V1/V2-Snapshot-Reihenfolge und Blatt-Deltaquittungen bleiben
-   unverändert. Der Brush-Kandidatenalgorithmus bleibt bewusst identisch,
-   insbesondere der nichtbudgetierte Hit-/Frost-Fallback. Separates
-   kompaktes Subtree-Skip-Gate für tatsächlich freie Kacheln noch nötig.
+   unverändert. Nur der explizit kompakte budgetierte Brush überspringt
+   jetzt nach kanonischem Clear-Nachweis ganze ausgerichtete Teilbäume,
+   auch beim lokalen Annulus. Geometrisch vollständig enthaltene
+   Teilbäume behalten die ursprüngliche Reihenfolge positiver Tiles;
+   maximal 400000 ausgegebene Tile-Kandidaten bzw. 3200000 kompakte
+   Traversierungsknoten vor Mutation. Nichtbudgetierter Hit-/Frost-Fallback
+   und Legacy-Kandidatenalgorithmus bleiben unverändert. Keine künstliche
+   Zunahme von bezahlter Fläche, kein Überspringen von Mixed.
 2. **Quellimplementierter innerer Codec-Datentyp:** eigenständiges
    `CompactFrostSnapshot` statt Variant in `FrostTileState`/`ThawDelta`.
    Begrenzte Erfassung, Preflight von Zeilen, Mixed-Längen/Bytes, Sortierung
@@ -190,9 +195,22 @@ gehören **nicht** in den Index. Kein zweiter sichtbarer/physischer Zustand.
    erlaubt keine neue Frost-/Story-Änderung. Warm-Resume vergleicht
    den letzten vertrauenswürdigen tatsächlichen Capture, nicht eine
    bloße Flächenanzeige. Kein alter Parser oder stilles Überschreiben.
-   Neue Kern-API noch nicht in produktiven Native-/Netz-Owner oder
-   atomaren Extended-V5-Datei-Writer eingebunden. Native Profil- und
-   Save-/Koop-Abnahme offen.
+   **Explizite Compact-Solo-Core-Auswahl:** Die bestehenden
+   GlobalSessionControls- und GlobalSessionBridge-Konstruktoren bieten
+   fresh_compact_solo / resume_compact_solo; genau eine tatsächliche
+   SessionAuthority::Solo besitzt FrostSurface, Economy, Story und
+   Objektmarken. Neue Compact-Wallet-Rundung beginnt nur am leeren
+   kanonischen Owner; Restore übernimmt die exakt persistierte bezahlte
+   Frontier einschließlich Korrektur. Der vorhandene F5-/Initial-Save-
+   Einstieg routet das ausdrücklich ausgewählte Profil in denselben
+   atomaren Compact-Slot; Legacy-Capture lehnt ihn ab. Es gelten
+   1000000 Clear-Intervalle, 200000 Mixed-Blätter, 50 MiB Mixed-Bytes und
+   das harte Datei-Codec-Limit. Nur Normal direktes Tool-only-Profil
+   ohne externe Rewards; kein künstlicher Extended-Owner, kein
+   zeit-/station-/fleet-V5-Reset, kein stilles Upgrade des Standardprofils.
+   Die Native-Auswahl mit eigenem Slot und die tatsächliche Abnahme
+   bleiben separat; Compact Host/Gast und atomarer Extended-V5-Writer
+   sind noch nicht angebunden.
 7. Native Rendering-/History-Pfade separat auf tatsächliche lokal relevante
    Kacheln begrenzen: aktuell wird bei Guest-Deltas ein globales Snapshot-
    History-Budget von 16384 Kacheln getroffen; die kumulative Render-
@@ -218,6 +236,9 @@ sechs Vollflächen bei echter Fine-Auflösung ohne globale Blattallokation,
 94-Byte-Fixed-Codec, strukturelle Raw-Decode-Fehler, tatsächliche Leaf-Replica-/Receipt-/Duplicate-/Zero-/Rejoin-Regressionsquelle, numerischer Rest-Randfall und exakte Wallet-/Detached-Restore-Quellregressionen sowie exakte kompakte
 tatsächlicher Tool-only-Host-Checkpoint mit positiver echter Receipt und Rejoin-Roundtrip-Quellregression, Regionsprojektion gegen kleinen unabhängigen Scalar-Oracle und analytische
 Fine-Vollkugel mit echter kleiner Regionsgrenze.
-Ausführung, äußere Codec-/Profileinbindung und vollständige Produktprüfung
-sind noch ausstehend. Kein Test-/Laufzeit-/Performance-PASS in diesem Schritt.
+Quellregressionen decken zusätzlich den budgetierten Legacy-/Compact-
+Vergleich bei überlappendem Clear/Mixed und zwei Nullquittungs-
+Brushes auf vollständig freier feiner Kugel ohne Expansion ab.
+Ausführung, Native-Profil-/Extended-/Koop-Einbindung und vollständige
+Produktprüfung sind noch ausstehend. Kein Test-/Laufzeit-/Performance-PASS in diesem Schritt.
 E247/E248/E249/E250 bleiben offen.

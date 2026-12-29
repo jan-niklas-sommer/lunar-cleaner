@@ -28,6 +28,9 @@ const MAX_FACE_RESOLUTION: u32 = FINE_FACE_RESOLUTION;
 // Fine full-tile markers are cheap, but never enumerate a planetary-scale
 // fine cap or accept an unbounded partial-cell operation.
 const MAX_FINE_BRUSH_TILES: usize = 400_000;
+// Compact clear-only pruning is exact but a highly fragmented boundary
+// may still require quadtree visits. Bound these before actual mutation.
+const MAX_COMPACT_BRUSH_NODES:usize=MAX_FINE_BRUSH_TILES*8;
 const MAX_FINE_SCAN_CELLS: usize = 4_000_000;
 const COVERAGE_DEPTH: u8 = 8;
 
@@ -543,6 +546,93 @@ impl FrostSurface {
         }
         true
     }
+    /// Only the budgeted path may skip clear geometry. The nonbudgeted
+    /// historical hit-any/owner-cell fallback still visits exactly its old
+    /// cap geometry. Positive budgeted work retains the same order as
+    /// collect_tiles, including original row-major fully covered subtrees.
+    fn collect_budgeted_candidates(
+        &self,center:DVec3,chord:f64,out:&mut Vec<(FrostTileKey,bool)>,max_tiles:usize,
+    )->bool{
+        let mut nodes=MAX_COMPACT_BRUSH_NODES;
+        for face in FrostFace::ALL{
+            let ok=if self.is_compact(){
+                self.collect_compact_budgeted(face,0,0,self.face_resolution,center,chord,out,max_tiles,&mut nodes)
+            }else{
+                self.collect_tiles(face,0,0,self.face_resolution,center,chord,out,max_tiles)
+            };
+            if !ok{return false;}
+        }
+        true
+    }
+
+    fn collect_compact_budgeted(
+        &self,face:FrostFace,x:u32,y:u32,size:u32,center:DVec3,chord:f64,
+        out:&mut Vec<(FrostTileKey,bool)>,max_tiles:usize,nodes:&mut usize,
+    )->bool{
+        if *nodes==0{return false;}
+        *nodes-=1;
+        // Exact same geometrical bound/face order as the legacy traversal.
+        let middle=face.direction(self.grid_uv(f64::from(x)+f64::from(size)*0.5),
+            self.grid_uv(f64::from(y)+f64::from(size)*0.5));
+        let d=middle.distance(center);
+        let bound=2.0_f64.sqrt()*f64::from(size)/f64::from(self.face_resolution);
+        if d>chord+bound+1e-14{return true;}
+        let edge=self.tile_edge();
+        let square=ClearSquare{face,x:x/edge,y:y/edge,span:size/edge};
+        if self.tiles.compact_covers_square(square)==Some(true){return true;}
+        let full=d+bound<=chord+1e-14||chord>=2.0;
+        if size==edge{
+            if out.len()>=max_tiles{return false;}
+            out.push((FrostTileKey{face,x:square.x,y:square.y},full));
+            return true;
+        }
+        if full{
+            // The old fully covered node emits row-major tile keys. Omit
+            // only proved completely clear descendants; preserve the relative
+            // order of every potentially payable tile and f64 receipt sum.
+            let start=out.len();
+            let partial_clear=self.tiles.compact_intersects_clear_square(square)==Some(true);
+            if !self.emit_compact_full(square,out,max_tiles,nodes){return false;}
+            if partial_clear{out[start..].sort_unstable_by_key(|(key,_)|(key.y,key.x));}
+            return true;
+        }
+        let n=size/2;
+        for(dx,dy)in [(0,0),(n,0),(0,n),(n,n)]{
+            if !self.collect_compact_budgeted(face,x+dx,y+dy,n,center,chord,out,max_tiles,nodes){return false;}
+        }
+        true
+    }
+
+    /// The caller has already proved full geometric inclusion of this
+    /// square. No cell coverage estimate or guessed Clear is introduced.
+    fn emit_compact_full(
+        &self,s:ClearSquare,out:&mut Vec<(FrostTileKey,bool)>,max_tiles:usize,nodes:&mut usize,
+    )->bool{
+        if *nodes==0{return false;}
+        *nodes-=1;
+        if self.tiles.compact_covers_square(s)==Some(true){return true;}
+        if self.tiles.compact_intersects_clear_square(s)==Some(false){
+            // Exact no-clear subtree: same bounded row-major emission.
+            if u64::from(s.span)*u64::from(s.span)>max_tiles.saturating_sub(out.len())as u64{return false;}
+            for y in s.y..s.y+s.span{for x in s.x..s.x+s.span{
+                out.push((FrostTileKey{face:s.face,x,y},true));
+            }}
+            return true;
+        }
+        if s.span==1{
+            // A valid compact single tile can only be clear or not clear;
+            // this fallback is fail-closed if the index invariant breaks.
+            return false;
+        }
+        let n=s.span/2;
+        for(dx,dy)in [(0,0),(n,0),(0,n),(n,n)]{
+            if !self.emit_compact_full(ClearSquare{face:s.face,x:s.x+dx,y:s.y+dy,span:n},out,max_tiles,nodes){
+                return false;
+            }
+        }
+        true
+    }
+
     /// Positive-radius heat brush, geodesic radius on reference sphere, amount
     /// is scalar frost reduction per selected sample (255 clears it completely).
     /// Cell-center inclusion is deterministic and seam independent. For a
@@ -922,22 +1012,7 @@ impl FrostSurface {
         let final_annulus = cache.cutoff >= cache.chord;
         let cutoff_squared = cache.cutoff * cache.cutoff;
         if !bounded && !final_annulus {
-            let mut ok = true;
-            for face in FrostFace::ALL {
-                ok &= self.collect_tiles(
-                    face,
-                    0,
-                    0,
-                    self.face_resolution,
-                    cache.center,
-                    cache.cutoff,
-                    &mut search,
-                    MAX_FINE_BRUSH_TILES,
-                );
-                if !ok {
-                    break;
-                }
-            }
+            let ok=self.collect_budgeted_candidates(cache.center,cache.cutoff,&mut search,MAX_FINE_BRUSH_TILES);
             if !ok {
                 search.clone_from(&cache.tiles);
             }
@@ -1205,19 +1280,8 @@ impl FrostSurface {
             }
         } else {
             let mut candidates = Vec::new();
-            for face in FrostFace::ALL {
-                if !self.collect_tiles(
-                    face,
-                    0,
-                    0,
-                    self.face_resolution,
-                    center,
-                    chord,
-                    &mut candidates,
-                    MAX_FINE_BRUSH_TILES,
-                ) {
-                    return Err("budgeted frost brush exceeds sparse tile work cap".into());
-                }
+            if !self.collect_budgeted_candidates(center,chord,&mut candidates,MAX_FINE_BRUSH_TILES){
+                return Err("budgeted frost brush exceeds sparse tile work cap".into());
             }
             let bounded_wide = if !whole_cap && self.face_resolution == FINE_FACE_RESOLUTION {
                 // Existing valid partial strokes retain the original eager
@@ -2176,6 +2240,23 @@ mod tests {
     }
 
     #[test]
+    fn compact_budgeted_prune_preserves_actual_row_major_receipts(){
+        let mut legacy=FrostSurface::new(20.,64).unwrap();
+        let mut compact=FrostSurface::new_compact(20.,64).unwrap();
+        for(d,r,a)in [(DVec3::X,17.,255),(DVec3::Y,3.,91)]{
+            assert_eq!(legacy.apply_disc(d,r,a).unwrap(),compact.apply_disc(d,r,a).unwrap());
+        }
+        let before=compact.clone();
+        let(a,_)=legacy.apply_budgeted_disc_with_before(DVec3::Z,20.*std::f64::consts::PI,
+            legacy.total_area_m2()).unwrap();
+        let(b,witness)=compact.apply_budgeted_disc_with_before(DVec3::Z,20.*std::f64::consts::PI,
+            compact.total_area_m2()).unwrap();
+        assert_eq!(a,b);
+        verify_before(&before,&compact,&b,&witness);
+        assert_eq!(compact.compact_storage().unwrap().clear_runs,6);
+    }
+
+    #[test]
     fn compact_fine_full_planet_restores_without_expansion() {
         let side=FINE_FACE_RESOLUTION/TILE_EDGE;
         let count=side*side;
@@ -2185,7 +2266,7 @@ mod tests {
             mixed_tiles:Vec::new(),
         };
         let limits=CompactFrostLimits{clear_runs:6,mixed_tiles:0,mixed_bytes:0};
-        let s=FrostSurface::from_compact_snapshot(snapshot.clone(),limits).unwrap();
+        let mut s=FrostSurface::from_compact_snapshot(snapshot.clone(),limits).unwrap();
         assert_eq!(s.compact_storage().unwrap().clear_tiles,1_610_612_736);
         assert_eq!(s.compact_clear_squares().unwrap().count(),6);
         assert_eq!(s.compact_mixed_rows().unwrap().count(),0);
@@ -2199,6 +2280,16 @@ mod tests {
         assert_eq!(s.first_compact_uncovered_square(square),Ok(None));
         assert_eq!(s.frost_at(DVec3::NEG_Z),Some(0));
         assert!((s.thawed_area_m2()-s.total_area_m2()).abs()<1e-4);
+        // No per-tile expansion: both whole-cap and partial-budget routes
+        // accept a genuinely cleared entire fine globe as a zero receipt.
+        let total=s.total_area_m2();
+        for budget in [100.,total]{
+            let(delta,before)=s.apply_budgeted_disc_with_before(DVec3::X,
+                2000.*std::f64::consts::PI,budget).unwrap();
+            assert!(delta.changed_tiles.is_empty()&&before.is_empty());
+            assert_eq!((delta.changed_cells,delta.newly_thawed_m2),(0,0.));
+        }
+        assert_eq!(s.compact_snapshot(limits).unwrap(),snapshot);
     }
 
     #[test]
