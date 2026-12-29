@@ -5,6 +5,11 @@ use crate::{
     terrain::{ForestTerrain, ForestTerrainSettings, WaterKind},
 };
 use bevy::math::DVec3;
+// One optional Forest pack core, nested so existing narrow standalone module
+// roots do not require new declarations. No default capability or owner.
+#[path="global_jetpack.rs"]
+pub(crate) mod jetpack;
+use jetpack::JetpackStep;
 
 // Numeric safety ceiling, not a gameplay speed or cadence.
 const MAX_SUBSTEPS: usize = 4096;
@@ -308,9 +313,28 @@ impl GlobalMovement {
         settings: &MovementSettings,
         input: MovementInput,
         dt_s: f64,
+        obstacle: impl FnMut(DVec3, DVec3, f64) -> bool,
+    ) -> Result<MovementStep, &'static str> {
+        // Every existing caller retains the exact historical None branch.
+        self.step_with_sweep_jetpack(terrain,support,settings,input,dt_s,obstacle,None)
+    }
+
+    /// Optional paid-owner seam for the single existing movement integrator.
+    /// A future owner must prove purchased entitlement, current held lease,
+    /// actor and actual scene before supplying the checked pack. The regular
+    /// jump input alone never creates thrust, reserve or ownership.
+    pub(crate) fn step_with_sweep_jetpack(
+        &mut self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        settings: &MovementSettings,
+        input: MovementInput,
+        dt_s: f64,
         mut obstacle: impl FnMut(DVec3, DVec3, f64) -> bool,
+        mut jetpack:Option<JetpackStep<'_>>,
     ) -> Result<MovementStep, &'static str> {
         settings.validate()?;
+        if let Some(pack)=jetpack.as_ref(){pack.validate(settings)?;}
         if terrain.radius_m().to_bits() != self.radius_m.to_bits()
             || terrain.seed() != self.seed
             || terrain.settings() != self.terrain_settings
@@ -348,14 +372,18 @@ impl GlobalMovement {
             let wet = if self.swimming { 1. } else { (depth / s.float_depth_m).min(1.) };
             dry_speed + (paddle - dry_speed) * wet
         });
-        let vertical_bound = (self.vertical_speed_m_s.abs().max(settings.jump_speed_m_s)
-            + settings.gravity_m_s2 * dt)
-            * dt;
+        // The optional selected air-speed/vertical cap participate in the
+        // same exact existing step-distance bound. None keeps the old
+        // arithmetic; validated net boost acceleration cannot exceed g.
+        let vertical_speed_bound=self.vertical_speed_m_s.abs().max(settings.jump_speed_m_s);
+        let vertical_speed_bound=jetpack.as_ref().map_or(vertical_speed_bound,|p|vertical_speed_bound.max(p.vertical_bound()));
+        let vertical_bound=(vertical_speed_bound+settings.gravity_m_s2*dt)*dt;
+        let horizontal_bound=jetpack.as_ref().map_or(speed,|p|p.horizontal_bound(speed));
         let n = (dt / settings.max_substep_s)
-            .max(speed * dt / settings.max_substep_distance_m)
+            .max(horizontal_bound * dt / settings.max_substep_distance_m)
             .max(vertical_bound / settings.max_substep_distance_m)
             .ceil() as usize;
-        if n > MAX_SUBSTEPS || speed * dt / self.radius_m >= std::f64::consts::PI {
+        if n > MAX_SUBSTEPS || horizontal_bound * dt / self.radius_m >= std::f64::consts::PI {
             return Err("movement step exceeds bounded simulation");
         }
         let right = self.heading.cross(self.direction).normalize();
@@ -388,6 +416,7 @@ impl GlobalMovement {
             ..Default::default()
         };
         if n == 0 {
+            if let Some(pack)=jetpack.as_mut(){pack.stop();}
             return Ok(result);
         }
         let h = dt / n as f64;
@@ -403,6 +432,7 @@ impl GlobalMovement {
                 ground(terrain, support, settings, self.direction, self.foot_radius_m, current_cap)
             else {
                 result.blocked = true;
+                if let Some(pack)=jetpack.as_mut(){pack.stop();}
                 break;
             };
             if let (true, Some(swim), Some(water)) = (self.grounded, settings.swim, water)
@@ -427,9 +457,18 @@ impl GlobalMovement {
                     self.vertical_speed_m_s = 0.;
                 }else if dr>settings.step_height_m||blocked(self.foot_body(),self.foot_body(),0.,&mut obstacle){
                     result.blocked = true;
+                    if let Some(pack)=jetpack.as_mut(){pack.stop();}
                     break;
                 }
             }
+            // Exactly once per real checked substep. Regeneration is on
+            // actual dry supported ground, not on submerged feet/swim; the
+            // original jump starts separately and hold delay is airborne.
+            let (mut boost,substep_speed)=if let Some(pack)=jetpack.as_mut(){
+                let dry=!self.swimming&&water.is_none_or(|w|self.foot_radius_m>=w);
+                let output=pack.substep(self.grounded,dry,!self.crouched,self.vertical_speed_m_s,settings.gravity_m_s2,speed,h)?;
+                (output.boost_m_s2,output.horizontal_m_s)
+            }else{(0.,speed)};
             if i == 0 && input.jump_pressed && self.grounded {
                 self.grounded = false;
                 self.vertical_speed_m_s = settings.jump_speed_m_s;
@@ -441,7 +480,7 @@ impl GlobalMovement {
                     self.direction,
                 )
                 .unwrap();
-                let metres = speed * h * strength;
+                let metres = substep_speed * h * strength;
                 let (next, next_heading) =
                     advance(self.direction, self.heading, motion, metres / self.radius_m);
                 // A swimmer climbs the shore with the same step as a walker.
@@ -498,9 +537,17 @@ impl GlobalMovement {
                     ground(terrain, support, settings, self.direction, self.foot_radius_m, EPS)
                 else {
                     result.blocked = true;
+                    if let Some(pack)=jetpack.as_mut(){pack.stop();}
                     break;
                 };
                 let old = self.foot_radius_m;
+                // The horizontal candidate may have reached water in this
+                // very substep. No upward pack boost or continuing thrust
+                // is shown from a submerged/immersed actual body. A prior
+                // valid dry attempted substep may have burned reserve.
+                if jetpack.is_some()&&(self.swimming||water.is_some_and(|w|old<w)){
+                    boost=0.;if let Some(pack)=jetpack.as_mut(){pack.stop();}
+                }
                 let v = self.vertical_speed_m_s;
                 let buoyant = settings
                     .swim
@@ -528,10 +575,17 @@ impl GlobalMovement {
                     }
                 } else {
                     self.swimming = false;
-                    (
-                        old + v * h - 0.5 * settings.gravity_m_s2 * h * h,
-                        v - settings.gravity_m_s2 * h,
-                    )
+                    if boost>0.{
+                        let acceleration=boost-settings.gravity_m_s2;
+                        (old+v*h+0.5*acceleration*h*h,v+acceleration*h)
+                    }else{
+                        // Deliberately keep the previous exact None/zero
+                        // arithmetic and its accepted endpoint order.
+                        (
+                            old + v * h - 0.5 * settings.gravity_m_s2 * h * h,
+                            v - settings.gravity_m_s2 * h,
+                        )
+                    }
                 };
                 let landing = next_v <= 0. && target <= floor;
                 let new_r = if landing { floor } else { target };
@@ -539,7 +593,7 @@ impl GlobalMovement {
                     result.blocked = true;
                     // Stop rising at a ceiling or retain a safe last pose
                     // if an obstacle prevents landing. Never tunnel through.
-                    self.vertical_speed_m_s = if v > 0. { 0. } else { next_v };
+                    self.vertical_speed_m_s = if v > 0. || boost>0.&&next_v>0. { 0. } else { next_v };
                 } else {
                     self.foot_radius_m = new_r;
                     self.vertical_speed_m_s = if landing { 0. } else { next_v };
@@ -547,8 +601,13 @@ impl GlobalMovement {
                         self.grounded = true;
                         self.swimming = false;
                         result.landed = true;
+                        if let Some(pack)=jetpack.as_mut(){pack.stop();}
                     }
                 }
+            }else if let Some(pack)=jetpack.as_mut(){
+                // A step from a swimming body onto actual dry support is a
+                // landing too; release stale thrust immediately.
+                pack.stop();
             }
         }
         Ok(result)
@@ -597,6 +656,40 @@ mod tests {
     }
     fn arc(a: DVec3, b: DVec3, r: f64) -> f64 {
         a.cross(b).length().atan2(a.dot(b)) * r
+    }
+    #[test]
+    fn selected_original_jetpack_uses_existing_actual_sweep_and_reserve() {
+        use jetpack::{FrozenJetpackProfile,ConfirmedJetpackReserve,JetpackReserveRecord,JetpackStep};
+        let t=flat();let support=WorldSupport::default();let cfg=settings();
+        let profile=FrozenJetpackProfile::from_toml(include_str!("../../assets/balancing.toml"),&cfg).unwrap();
+        assert!(ConfirmedJetpackReserve::from_confirmed_record(&profile,JetpackReserveRecord{reserve_bits:f64::NAN.to_bits(),ignition_sequence:0}).is_err());
+        let initial=JetpackReserveRecord{reserve_bits:profile.reserve_capacity_s().to_bits(),ignition_sequence:0};
+        let mut reserve=ConfirmedJetpackReserve::from_confirmed_record(&profile,initial).unwrap();
+        let mut pack=GlobalMovement::new(&t,&support,DVec3::X,DVec3::Z,0.,&cfg).unwrap();
+        let mut old=pack;let mut swept=0;
+        let jump=MovementInput{jump_pressed:true,..Default::default()};
+        pack.step_with_sweep_jetpack(&t,&support,&cfg,jump,0.1,|_,_,_|{swept+=1;false},
+            Some(JetpackStep::from_confirmed_owner(&profile,&mut reserve,true))).unwrap();
+        old.step_with_sweep(&t,&support,&cfg,jump,0.1,|_,_,_|false).unwrap();
+        assert_eq!(reserve.record(),initial);assert_eq!(reserve.thrust(),0.);
+        for _ in 0..3{
+            pack.step_with_sweep_jetpack(&t,&support,&cfg,MovementInput::default(),0.1,|_,_,_|{swept+=1;false},
+                Some(JetpackStep::from_confirmed_owner(&profile,&mut reserve,true))).unwrap();
+            old.step_with_sweep(&t,&support,&cfg,MovementInput::default(),0.1,|_,_,_|false).unwrap();
+        }
+        assert!(swept>0);assert!(pack.foot_body().length()>old.foot_body().length());
+        assert!(reserve.reserve_fraction(&profile)<1.&&reserve.thrust()>0.&&reserve.record().ignition_sequence==1);
+        let retained=reserve.record();
+        pack.step_with_sweep_jetpack(&t,&support,&cfg,MovementInput::default(),0.,|_,_,_|false,
+            Some(JetpackStep::from_confirmed_owner(&profile,&mut reserve,false))).unwrap();
+        assert_eq!(reserve.record(),retained);assert_eq!(reserve.thrust(),0.);
+        let mut grounded=GlobalMovement::new(&t,&support,DVec3::X,DVec3::Z,0.,&cfg).unwrap();
+        grounded.step_with_sweep_jetpack(&t,&support,&cfg,MovementInput::default(),0.1,|_,_,_|false,
+            Some(JetpackStep::from_confirmed_owner(&profile,&mut reserve,false))).unwrap();
+        assert!(f64::from_bits(reserve.record().reserve_bits)>f64::from_bits(retained.reserve_bits));
+        // Restoring actual consumed reserve never restores a held plume.
+        let cold=ConfirmedJetpackReserve::from_confirmed_record(&profile,reserve.record()).unwrap();
+        assert_eq!(cold.record(),reserve.record());assert_eq!(cold.thrust(),0.);
     }
     #[test]
     fn legacy_endpoint_adapter_preserves_queries_and_state() {
