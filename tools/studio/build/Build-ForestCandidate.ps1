@@ -4,7 +4,7 @@
    the designated build/QA machine and use its existing target cache. #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][Alias('Profile')][ValidateSet('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd')][string]$CandidateProfile,
+    [Parameter(Mandatory)][Alias('Profile')][ValidateSet('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')][string]$CandidateProfile,
     [Parameter(Mandatory)][ValidatePattern('^(?:[a-f0-9]{40}|[a-f0-9]{64})$')][string]$SourceCommit,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [Parameter(Mandatory)][string]$TargetDirectory,
@@ -20,8 +20,9 @@ param(
 $PSNativeCommandUseErrorActionPreference=$false
 if(!$IsWindows){throw 'E271 builds a native Windows x64 local candidate only.'}
 # Match the exact ordinal profile identifiers used in the launcher and verifier.
-if($CandidateProfile -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd')){throw 'Use an exact Forest candidate profile name.'}
-$tracks=$CandidateProfile -ceq 'CompactCombinedStationJetpackTracksHd'
+if($CandidateProfile -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')){throw 'Use an exact Forest candidate profile name.'}
+$generator=$CandidateProfile -ceq 'CompactCombinedStationJetpackTracksGeneratorHd'
+$tracks=$generator -or $CandidateProfile -ceq 'CompactCombinedStationJetpackTracksHd'
 $v15=$CandidateProfile -ceq 'CompactExtendedIndustryV15'
 $v16=$CandidateProfile -ceq 'CompactExtendedHdNetworkV16'
 $network=$v15 -or $v16 -or $CandidateProfile -ceq 'CompactExtendedNetwork'
@@ -48,7 +49,8 @@ if($v16){
     $networkProfile['hd_remote_movement_supported']=$true
 }
 [string[]]$ownerTreeArgs=@(if($ownerTrees){'--owner-trees'})
-$assetContract=if($tracks){'normal-station-hd-tracks'}elseif($v16){'hd-network-v16'}elseif($network){'fieldbook'}else{'normal-station-hd'}
+[string[]]$generatorArgs=@(if($generator){'--gas-generator'})
+$assetContract=if($generator){'normal-station-hd-tracks-gas-generator'}elseif($tracks){'normal-station-hd-tracks'}elseif($v16){'hd-network-v16'}elseif($network){'fieldbook'}else{'normal-station-hd'}
 $repo=[IO.Path]::GetFullPath((Get-Git $PSScriptRoot @('rev-parse','--show-toplevel')))
 $sourceRoot=[IO.Path]::TrimEndingDirectorySeparator($repo)+[IO.Path]::DirectorySeparatorChar
 $out=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($OutputDirectory))
@@ -72,9 +74,9 @@ if($commit -cne $SourceCommit){throw 'Full immutable source commit required.'}
 Assert-Source $repo $commit
 $entry=[IO.File]::ReadAllText((Join-Path $repo 'examples/forest_planet_global_play.rs'))
 $book=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_fieldbook_session.rs'))
-$compact=$CandidateProfile -cin @('CompactStationHd','CompactCombinedStationHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd')
-$jetpack=$CandidateProfile -cin @('CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd')
-$combined=$CandidateProfile -cin @('CombinedStationHd','CompactCombinedStationHd','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd')
+$compact=$CandidateProfile -cin @('CompactStationHd','CompactCombinedStationHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')
+$jetpack=$CandidateProfile -cin @('CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')
+$combined=$CandidateProfile -cin @('CombinedStationHd','CompactCombinedStationHd','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')
 if($network){
     # Presence guards from the exact clean pinned source, not historical
     # direct Compact V12, and not a different selected network owner.
@@ -216,7 +218,7 @@ if($network){
         # Explicit local-only schema-7 combined owner; old V5/V6 routes and
         # old shared-extension slots are not interchangeable. These are
         # pinned source presence checks, not a native/compile pass.
-        $jpSlot=if($tracks){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_SOLO_SLOT'}elseif($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}
+        $jpSlot=if($generator){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_GENERATOR_SOLO_SLOT'}elseif($tracks){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_SOLO_SLOT'}elseif($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}
         foreach($term in @('FOREST_FIELDBOOK_JETPACK','tick_scene_with_sweep_jetpack','native_jetpack::install')){
             if(!$entry.Contains($term)){throw "Selected V7 Jetpack native route missing: $term"}}
         foreach($term in @($jpSlot,'selected_jetpack_slot','matching_extended_selection','native_jetpack::clear','purchase_local_jetpack')){
@@ -250,10 +252,24 @@ if($network){
             !$trackScene.Contains('traverse_with_frost') -or !$trackModels.Contains('matches_support_profile')){
             throw 'Actual original tracked robot loaded source and selected Frost support callbacks missing.'}
     }
+    if($generator){
+        # Distinct actual Compact Solo profile and original dual-link source,
+        # not a loader flag alone. Presence guards are NO native proof.
+        foreach($term in @('FOREST_FIELDBOOK_GAS_GENERATOR',$jpSlot,'native_industry_scene::install_generator_source')){
+            if(!$entry.Contains($term)){throw "Selected original generator native route missing: $term"}}
+        foreach($term in @('FOREST_FIELDBOOK_GAS_GENERATOR',$jpSlot,'load_verified_generator_terms','prepare_selected_profile_with_generator','selected_station_slot')){
+            if(!$book.Contains($term)){throw "Selected original generator private/owner route missing: $term"}}
+        if(!$mixedOwner.Contains('fn with_generator_selected(') -or !$mixedCheckpoint.Contains('fn load_verified_generator_terms(') -or
+            !$integration.Contains('with_generator_selected') -or !$integration.Contains('generator_sources_ready') -or
+            !$trackRuntime.Contains('Command::QuoteGasGenerator') -or !$trackRuntime.Contains('IndustryScene::current_generator') -or
+            !$trackRuntime.Contains('sync_selected_generator') -or !$trackScene.Contains('fn verified_build_links(') -or !$trackScene.Contains('fn sync_selected_generator(')){
+            throw 'Actual selected original generator owner/geometry/paid fieldbook route missing.'}
+    }
 }
 $extension=if($v15 -or $v16){$hostExtension}elseif($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
 $jetpackProfile=if($jetpack){[ordered]@{schema=7;local_only=$true;slot_key=$jpSlot}}else{$null}
 $tracksProfile=if($tracks){[ordered]@{recipe='forest-original-tracked-robot-support-v1';local_only=$true;slot_key=$jpSlot}}else{$null}
+$generatorProfile=if($generator){[ordered]@{recipe='forest-stationary-gas-electric-v1';local_only=$true;slot_key=$jpSlot}}else{$null}
 $lockHash=Get-Sha (Join-Path $repo 'Cargo.lock')
 $triple='x86_64-pc-windows-msvc'
 $offlineArgs=if($AllowDependencyFetch){@()}else{@('--offline')}
@@ -311,7 +327,7 @@ try {
     foreach($p in @($stage,$final,$archiveTmp,$archiveFinal)){if(Test-Path -LiteralPath $p){throw "No-clobber candidate destination exists: $p"}}
     [IO.Directory]::CreateDirectory($stage)|Out-Null
     $assets=Join-Path $stage 'runtime-assets'
-    & python -X utf8 -B (Join-Path $repo 'tools/forest_fleet_assets.py') --rev $commit --out $assets --fieldbook --weather @ownerTreeArgs
+    & python -X utf8 -B (Join-Path $repo 'tools/forest_fleet_assets.py') --rev $commit --out $assets --fieldbook --weather @ownerTreeArgs @generatorArgs
     if($LASTEXITCODE -ne 0){throw 'Actual selected original Forest asset staging failed.'}
     $assetManifest=Join-Path $assets 'forest/asset-manifest.json'
     $assetReport=Invoke-SourceJson (@((Join-Path $repo 'tools/forest_candidate_assets.py'),'--repo',$repo,'--source-commit',$commit,'--manifest',$assetManifest,'--release-contract',$assetContract)+$ownerTreeArgs)
@@ -340,6 +356,15 @@ try {
                        @{path='audio/world/gas.wav';blob='cc6cdb2f9a7acda5a0ce37cdac5a329cc3c8368c';bytes=115244})){
         $row=$supplyManifest.files['assets/'+$pin.path]
         if(!$row -or $row.path -cne $pin.path -or $row.git_blob -cne $pin.blob -or $row.bytes -ne $pin.bytes){throw "Required original supply PCM differs: $($pin.path)"}
+    }
+    if($generator){
+        if($supplyManifest.generator_profile -cne 'forest-stationary-gas-electric-v1' -or
+           @($assetReport.explicit_release_asset_contract.immutable_original_generator_pins).Count -ne 3){throw 'Exact original generator asset/source closure failed.'}
+        foreach($pin in @(@{path='models/supply/gasgenerator.glb';blob='4d8b6525841088c7a97a086918f7ccc2dc4b0251';bytes=354184;sha='ef5b62d1c13d90c4ce001e5767ea97581f7961a598176823a42100c5432a0f98'},
+                           @{path='forest-gas-generator.toml';blob='316ff3a023bfbbf61d2a5cffebaca6fe404fcd14';bytes=505;sha='7b4a7b8ef4e0cd95b5117c236fa4edb176b81718226ab8ce5a3243ef3c0befff'})){
+            $row=$supplyManifest.files['assets/'+$pin.path]
+            if(!$row -or $row.path -cne $pin.path -or $row.git_blob -cne $pin.blob -or $row.bytes -ne $pin.bytes -or $row.sha256 -cne $pin.sha){throw "Original generator runtime pin differs: $($pin.path)"}
+        }
     }
     if($jetpack -and $assetReport.jetpack_original_payloads -ne 7){throw 'Exact original V7 Jetpack model/catalog/PCM closure failed.'}
     if($tracks -and (@($assetReport.explicit_release_asset_contract.immutable_original_robot_track_pins).Count -ne 2 -or
@@ -389,7 +414,7 @@ try {
     foreach($row in $assetReport.explicit_release_asset_contract.notices.original_asset_notice_rows){Copy-OriginalNoticeBlob $row $noticeRoot}
     # Rederive and check exact original source notices independently, without
     # rerunning the whole runtime asset hashing pipeline a second time.
-    $noticeProof=Invoke-SourceJson (@((Join-Path $repo 'tools/forest_release_asset_contract.py'),'--repo',$repo,'--source-commit',$commit,'--runtime-root',$assets,'--notice-root',$noticeRoot)+$ownerTreeArgs)
+    $noticeProof=Invoke-SourceJson (@((Join-Path $repo 'tools/forest_release_asset_contract.py'),'--repo',$repo,'--source-commit',$commit,'--runtime-root',$assets,'--notice-root',$noticeRoot)+$ownerTreeArgs+$generatorArgs)
     if($noticeProof.schema -cne 'forest-candidate-asset-notices/1' -or $noticeProof.source_commit -cne $commit -or
        $noticeProof.owner_trees_candidate -ne $ownerTrees -or !$noticeProof.notices.packaged_asset_notices_verified -or $noticeProof.release_approved -ne $false){throw 'Actual original asset notice directory verification failed.'}
     $assetReport.explicit_release_asset_contract.notices=$noticeProof.notices
@@ -408,8 +433,9 @@ These are provenance and available original documents, not a commercial redistri
     if($network){$descriptor['network']=$networkProfile}
     if($jetpack){$descriptor['jetpack']=$jetpackProfile}
     if($tracks){$descriptor['robot_tracks']=$tracksProfile}
+    if($generator){$descriptor['gas_generator']=$generatorProfile}
     Write-Utf8 (Join-Path $stage 'candidate-profile.json') ($descriptor|ConvertTo-Json)
-    $profileRole=if($tracks){'original Compact Normal+HD+Station+Industry+Storage+Jetpack+tracked robot support Solo schema-7'}elseif($jetpack){'original Normal+HD+Station+Industry+Storage+Jetpack Solo schema-7'}elseif($combined){'original Normal+HD+Station+Industry+Storage Solo schema-6'}else{'original Normal+HD+Station Solo schema-5'}
+    $profileRole=if($generator){'original Compact Normal+HD+Station+Industry+Storage+Jetpack+tracked robot support+gas generator Solo schema-7'}elseif($tracks){'original Compact Normal+HD+Station+Industry+Storage+Jetpack+tracked robot support Solo schema-7'}elseif($jetpack){'original Normal+HD+Station+Industry+Storage+Jetpack Solo schema-7'}elseif($combined){'original Normal+HD+Station+Industry+Storage Solo schema-6'}else{'original Normal+HD+Station Solo schema-5'}
     if($network){
         $roleIntro=if($v16){
             'Mandatory same-bank HD V16 Compact Extended Host/Guest only; real original Normal Base, HD tree geometry and on-foot configured tools. Both current scene reads must pass native quarantine. No Solo, Fleet, Industry, Storage Power, paid Station, Jetpack or Sandbox.'
@@ -444,7 +470,8 @@ Selected profile: $CandidateProfile | $commit
 Use Start-ForestCandidate.cmd (local Windows PowerShell, no execution-policy changes).
 This deliberately selects the $profileRole route with locked original assets and a dedicated private $extension slot under your current user home. Different candidate profiles and packages never share their slot.
 $(if($jetpack){'V7 Jetpack is bought in the actual workbench after the first real tool. Hold jump after takeoff; the actual reserve meter reports paid remaining seconds. No network mode or previous save migration.'})
-$(if($tracks){'This distinct tracked robot profile additionally selects the exact original ten-shoe support source and its own private world-tracks slot. No prior V7 or flat-support fallback.'})
+$(if($tracks){'This distinct tracked robot profile additionally selects the exact original ten-shoe support source and its own private slot. No prior V7 or flat-support fallback.'})
+$(if($generator){'This distinct generator candidate selects the exact original gas-to-storage model and frozen terms, with its own world-tracks-generator slot. No old Tracks save migration; actual paid dual-link placement and positive consumption/production remain separate native acceptance.'})
 Do not launch eisplanet.exe directly: this internal candidate executable also contains developer routes. No developer-mode options are offered by the packaged launcher.
 No existing player data, legacy mode migration, LAN/Guest feature claim, upload, update or public release.
 Optional offline inventory/hash verification: pwsh -File Verify-ForestCandidate.ps1 -Directory .
@@ -465,6 +492,7 @@ Real first start/Continue/checkpoint, vehicle/tool/industry progress, audio, GPU
     if($network){$manifest['network']=$networkProfile}
     if($jetpack){$manifest['jetpack']=$jetpackProfile}
     if($tracks){$manifest['robot_tracks']=$tracksProfile}
+    if($generator){$manifest['gas_generator']=$generatorProfile}
     Write-Utf8 (Join-Path $stage 'manifest.json') ($manifest|ConvertTo-Json -Depth 10)
     & (Join-Path $stage 'Verify-ForestCandidate.ps1') -Directory $stage
     Assert-Source $repo $commit

@@ -1,9 +1,9 @@
 # E268 – explizite Gasgenerator-Asset-Kandidatenprüfung
 
-Quellstand, **nicht ausgeführt**. Dies ist nur der getrennte Original-Asset-
-Vertrag für den später ausdrücklich gewählten normalen HD-Solo-Kandidaten
-mit Station/Fuhrpark, Jetpack, Roboterspur und Gasgenerator. Kein normaler
-Start, keine Freigabe, kein Save-Umschreiben, keine Koop-Aktivierung.
+Quellstand, **nicht ausgeführt**. Der getrennte Original-Asset-Vertrag ist
+mit dem ausdrücklich gewählten lokalen `CompactCombinedStationJetpackTracksGeneratorHd`-
+Kandidaten verbunden: Station/Fuhrpark, Jetpack, Roboterspur und Gasgenerator.
+Keine normale Produktfreigabe, kein Save-Umschreiben, keine Koop-Aktivierung.
 
 Die historischen Asset-Profile (`fieldbook`, `normal-station-hd`,
 `hd-network-v16`, `normal-station-hd-tracks`) behalten ihre bisherige
@@ -44,8 +44,16 @@ Spätere E250-Prüfung auf dem Testrechner (keine Ausführung bei Erstellung):
 4. Falsche/fehlende Marker, geänderte Bytes, falsche Native-Pins, doppelte
    oder alte Asset-Roots müssen abgelehnt werden; bisherige vier Verträge
    verifizieren wieder ihre genau vorherige Inventory ohne Generator.
-5. Erst nach echter ausgewählter nativer Solo-Zuordnung, tatsächlichem
-   zweifachem Anschluss, Gas-/Strombelegen und Save-Restore/QA kann der
-   Kandidatenlauncher bzw. die eigentliche Produktfreigabe folgen.
+5. Der explizite spätere Build-Aufruf verwendet
+   `pwsh -File tools/studio/build/Build-ForestCandidate.ps1 -CandidateProfile CompactCombinedStationJetpackTracksGeneratorHd -SourceCommit <commit> -OutputDirectory <isolierter-output> -TargetDirectory <vorhandener-test-cache>`.
+   Der separate Verifier prüft genau den Descriptor und die Original-Dateien;
+   der Start-Kandidat setzt ausschließlich den echten Flag
+   `FOREST_FIELDBOOK_GAS_GENERATOR=1` und die getrennte Solo-Slot-Variable
+   `FOREST_BOOK_COMPACT_JETPACK_TRACKS_GENERATOR_SOLO_SLOT` für die Datei
+   `world-tracks-generator.forest-globe-compact-extended-checkpoint` innerhalb
+   seiner eigenen Kandidaten-ID. Andere Rollen/Profile und alte Tracks-Slots
+   bleiben unverändert. Kein ungefragtes Ausführen oder Start des Spiels.
+6. Tatsächlicher ausgewählter nativer Solo-Start, zweifacher Anschluss,
+   Gas-/Strombelege, Save-Restore und abschließende E250-QA sind offen.
 
 Kein automatischer Start durch dieses Asset-Profil oder Dateipräsenz.

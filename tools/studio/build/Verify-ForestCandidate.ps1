@@ -31,8 +31,8 @@ $commit=[string]$m.commit;$candidateKind=[string]$m.candidate_profile;$id=[strin
 if($m.schema -cne 'eisplanet.forest-candidate/v1' -or $m.world_family -cne 'ForestSurfaceV1' -or $m.project -cne 'Eisplanet' -or
    $m.locked -ne $true -or $m.source_clean_verified -ne $true -or $m.target -cne 'x86_64-pc-windows-msvc' -or
    $m.profile -cne 'release' -or $m.cargo_target_kind -cne 'example' -or $m.cargo_target -cne 'forest_planet_global_play' -or
-   $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $candidateKind -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd') -or
-   $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CompactExtendedIndustryV15|CompactExtendedHdNetworkV16|CombinedStationJetpackHd|CompactCombinedStationJetpackHd|CompactCombinedStationJetpackTracksHd)-[a-f0-9]{12}$' -or
+   $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $candidateKind -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd') -or
+   $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CompactExtendedIndustryV15|CompactExtendedHdNetworkV16|CombinedStationJetpackHd|CompactCombinedStationJetpackHd|CompactCombinedStationJetpackTracksHd|CompactCombinedStationJetpackTracksGeneratorHd)-[a-f0-9]{12}$' -or
    !$id.StartsWith(('ForestCandidate-'+$commit.Substring(0,12)+'-'+$candidateKind+'-'),[StringComparison]::Ordinal) -or
    $m.source_lock_sha256 -cnotmatch '^[a-f0-9]{64}$' -or $m.release_approved -ne $false -or
    $m.native_gameplay_proof -ne $false -or $m.visual_audio_performance_proof -ne $false -or
@@ -63,10 +63,11 @@ if($all['eisplanet.exe'].sha256 -cne $m.executable_sha256 -or $all['runtime-asse
     throw 'Compiler executable / actual runtime manifest digest witness differs.'
 }
 $d=Read-Json 'candidate-profile.json' 65536
-$compact=$candidateKind -cin @('CompactStationHd','CompactCombinedStationHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd')
-$jetpack=$candidateKind -cin @('CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd')
-$combined=$candidateKind -cin @('CombinedStationHd','CompactCombinedStationHd','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd')
-$tracks=$candidateKind -ceq 'CompactCombinedStationJetpackTracksHd'
+$compact=$candidateKind -cin @('CompactStationHd','CompactCombinedStationHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')
+$jetpack=$candidateKind -cin @('CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')
+$combined=$candidateKind -cin @('CombinedStationHd','CompactCombinedStationHd','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')
+$generator=$candidateKind -ceq 'CompactCombinedStationJetpackTracksGeneratorHd'
+$tracks=$generator -or $candidateKind -ceq 'CompactCombinedStationJetpackTracksHd'
 $v15=$candidateKind -ceq 'CompactExtendedIndustryV15'
 $v16=$candidateKind -ceq 'CompactExtendedHdNetworkV16'
 $network=$v15 -or $v16 -or $candidateKind -ceq 'CompactExtendedNetwork'
@@ -119,7 +120,7 @@ if($network){
     }
 }elseif($d.ContainsKey('network') -or $m.ContainsKey('network')){throw 'Network descriptor requires its exact selected network profile.'}
 if($jetpack){
-    $slotKey=if($tracks){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_SOLO_SLOT'}elseif($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}
+    $slotKey=if($generator){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_GENERATOR_SOLO_SLOT'}elseif($tracks){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_SOLO_SLOT'}elseif($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}
     if(!$d.ContainsKey('jetpack') -or !$m.ContainsKey('jetpack') -or $null -eq $d.jetpack -or $null -eq $m.jetpack){throw 'Missing exact selected V7 Jetpack descriptor.'}
     foreach($v in @($d.jetpack,$m.jetpack)){
         if(($v.schema -isnot [int] -and $v.schema -isnot [long]) -or $v.schema -ne 7 -or $v.local_only -isnot [bool] -or !$v.local_only -or
@@ -134,10 +135,19 @@ if($tracks){
             $v.slot_key -cne $slotKey){throw 'Selected original robot track recipe/private Solo slot differs.'}
     }
 }elseif($d.ContainsKey('robot_tracks') -or $m.ContainsKey('robot_tracks')){throw 'Original robot track capability requires its exact selected profile.'}
+if($generator){
+    if(!$d.ContainsKey('gas_generator') -or !$m.ContainsKey('gas_generator') -or $null -eq $d.gas_generator -or $null -eq $m.gas_generator){throw 'Explicit original generator capability missing.'}
+    foreach($v in @($d.gas_generator,$m.gas_generator)){
+        $keys=@($v.Keys)
+        if($keys.Count -ne 3 -or @($keys|Where-Object {$_ -cnotin @('recipe','local_only','slot_key')}).Count -or
+            $v.recipe -cne 'forest-stationary-gas-electric-v1' -or $v.local_only -isnot [bool] -or !$v.local_only -or
+            $v.slot_key -cne $slotKey){throw 'Selected original generator recipe/private Solo slot differs.'}
+    }
+}elseif($d.ContainsKey('gas_generator') -or $m.ContainsKey('gas_generator')){throw 'Original generator capability requires its exact selected profile.'}
 $a=Read-Json 'runtime-assets/forest/asset-manifest.json' (16MB)
 $r=Read-Json 'asset-contract-report.json' (16MB)
 $c=$r.explicit_release_asset_contract
-$contract=if($tracks){'normal-station-hd-tracks'}elseif($v16){'hd-network-v16'}elseif($network){'fieldbook'}else{'normal-station-hd'}
+$contract=if($generator){'normal-station-hd-tracks-gas-generator'}elseif($tracks){'normal-station-hd-tracks'}elseif($v16){'hd-network-v16'}elseif($network){'fieldbook'}else{'normal-station-hd'}
 $pinCount=if($v16){1}elseif($network){0}else{20}
 if(!$ownerTrees){
     # No HD alias or marker can accompany this actual historical-tree
@@ -322,6 +332,27 @@ if($tracks){
         if($all[$relative].sha256 -cne $file.sha256 -or $all[$relative].bytes -ne $pin.bytes){throw "Original tracked robot runtime differs: $relative"}
     }
 }elseif($c.ContainsKey('immutable_original_robot_track_pins')){throw 'Original robot track source report requires its exact selected profile.'}
+# The explicit generator contract binds two runtime inputs and one editable
+# source pin (provenance ONLY). Never inherit by filename or old Tracks ID.
+if($generator){
+    if($a.generator_profile -cne 'forest-stationary-gas-electric-v1' -or !$c.ContainsKey('immutable_original_generator_pins') -or
+       @($c.immutable_original_generator_pins).Count -ne 3){throw 'Selected original generator source report missing.'}
+    foreach($pin in @(@{source='assets/models/supply/gasgenerator.glb';origin='455837abcd774994a15808a9e39aec40dcbd86b2';blob='4d8b6525841088c7a97a086918f7ccc2dc4b0251';bytes=354184;sha='ef5b62d1c13d90c4ce001e5767ea97581f7961a598176823a42100c5432a0f98';runtime=$true},
+                       @{source='assets/forest-gas-generator.toml';origin='769b7689d4661be2b1c1b5a39e8a35b022267da3';blob='316ff3a023bfbbf61d2a5cffebaca6fe404fcd14';bytes=505;sha='7b4a7b8ef4e0cd95b5117c236fa4edb176b81718226ab8ce5a3243ef3c0befff';runtime=$true},
+                       @{source='art/claude-cozy/infrastructure/supply/gasgenerator.py';origin='455837abcd774994a15808a9e39aec40dcbd86b2';blob='abc05bbf7fadda68d1066b8445f7a556723a4cd9';bytes=8151;runtime=$false})){
+        $rows=@($c.immutable_original_generator_pins|Where-Object {$_.source_path -ceq $pin.source})
+        if($rows.Count -ne 1 -or $rows[0].approved_source_commit -cne $pin.origin -or $rows[0].git_blob -cne $pin.blob -or
+            $rows[0].bytes -ne $pin.bytes -or $rows[0].runtime_payload -isnot [bool] -or $rows[0].runtime_payload -ne $pin.runtime){throw "Original generator provenance differs: $($pin.source)"}
+        if($pin.runtime){
+            $path=$pin.source.Substring(7);$relative='runtime-assets/'+$path;$file=$a.files[$pin.source]
+            if(!$file -or $file.path -cne $path -or $file.git_blob -cne $pin.blob -or $file.bytes -ne $pin.bytes -or $file.sha256 -cne $pin.sha){throw "Original generator runtime source differs: $($pin.source)"}
+            Require-File $relative
+            if($all[$relative].sha256 -cne $pin.sha -or $all[$relative].bytes -ne $pin.bytes){throw "Original generator runtime bytes differ: $relative"}
+        }elseif($a.files.ContainsKey($pin.source)){throw 'Editable generator recipe is not a runtime asset.'}
+    }
+}elseif($a.ContainsKey('generator_profile') -or $c.ContainsKey('immutable_original_generator_pins') -or
+    $a.files.ContainsKey('assets/models/supply/gasgenerator.glb') -or $a.files.ContainsKey('assets/forest-gas-generator.toml') -or
+    $a.files.ContainsKey('art/claude-cozy/infrastructure/supply/gasgenerator.py')){throw 'Generator source/asset report requires its exact selected profile.'}
 # Exact original asset notice rows were re-derived against immutable Git by
 # the builder. Offline verify their actual packaged file bytes and closure.
 $noticeRows=@($c.notices.original_asset_notice_rows)
@@ -339,6 +370,11 @@ foreach($row in $noticeRows){
 if($jetpack){
     foreach($notice in @('assets/ui/catalog/QUELLE.md','assets/models/jetpack/README.md','assets/audio/world/CREDITS.md','art/claude-cozy/infrastructure/README.md')){
         if(!$noticeNames.Contains('LICENSES/asset-sources/'+$commit+'/'+$notice)){throw "Missing original V7 Jetpack provenance: $notice"}}
+}
+if($generator){
+    foreach($notice in @('455837abcd774994a15808a9e39aec40dcbd86b2/docs/abnahme/E268-gas-generator.md',
+        '769b7689d4661be2b1c1b5a39e8a35b022267da3/docs/abnahme/E268-gas-generator-terms.md')){
+        if(!$noticeNames.Contains('LICENSES/asset-sources/'+$notice)){throw "Missing original generator provenance: $notice"}}
 }
 # Reuse the E171 generated dependency index and verify every declared local
 # original/fallback notice file. No claim of commercial license clearance.
