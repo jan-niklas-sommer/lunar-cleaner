@@ -18,6 +18,9 @@ use std::{collections::BTreeSet,io::Read as _,sync::Arc,time::SystemTime};
 const MAX_SCENE_VERTICES:usize=800_000;
 const MAX_COLLIDER_INDICES:usize=150_000;
 const MAX_NODES:usize=4096;
+#[path="forest_session_hd_combined_station.rs"]
+mod hd_combined;
+pub(super) use hd_combined::{CombinedStationScene,CombinedStationPhysicalRead};
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 struct FileStamp{bytes:u64,modified:SystemTime}
@@ -196,42 +199,7 @@ impl NativeStationInspection {
         let Some(plan)=native_homebase::ready_plan_with_owner(world,bridge,actual).cloned()else{return Ok(false);};
         let frame=world.get_resource::<Pilot>().ok_or("actual station local frame missing")?.frame;
         if !self.selection.matches_plan(&plan){return Err("foreign original station placement".into());}
-        if !self.refresh(world,target)?{return Ok(false);}
-        let entry=&mut self.models[idx];let pose=station_pose(&plan);
-        if entry.root.is_none(){
-            let root=world.spawn((Name::new(format!("Original neutral paid station {:?}",target)),NativeOriginalStationRoot{world:self.world,target},
-                SolidSceneRoot,pose.transform(frame),pose,WorldAssetRoot(entry.scene.clone()),Visibility::Hidden)).id();
-            entry.root=Some(root);return Ok(false);
-        }
-        let root=entry.root.ok_or("actual hidden station root missing")?;
-        if !root_binding(world,entry,self.world,&plan){return Err("original hidden station root identity lost".into());}
-        // Actual BodyPose follows the current floating-origin frame; it is
-        // still the exact immutable original base, not a second placement.
-        world.entity_mut(root).insert(pose.transform(frame));
-        if !instance_ready(world,root){if entry.live.is_some(){return Err("verified station instance lost".into());}return Ok(false);}
-        if entry.live.is_none(){
-            let entities=station_descendants(world,root)?;
-            let reference=self.selection.reference(target).ok_or("selected station reference missing")?;
-            let (measured,roles)=measure_model(world,&entities,Some(root),world.resource::<Assets<Mesh>>(),world.resource::<Assets<StandardMaterial>>(),reference)?;
-            let actual=VerifiedStationGeometry::verify(&self.selection,target,measured)?;
-            let source=entry.geometry.as_ref().ok_or("verified original station source missing")?;
-            if !source.matches_loaded_original(&actual){return Err("instantiated neutral station differs from verified original source".into());}
-            let meshes=roles.iter().map(|role|live_mesh_stamp(world,root,*role)).collect::<Result<Vec<_>,_>>()?;
-            // Original COL helper material is alpha-zero; make it explicitly
-            // hidden and ignored by actual scene ray contacts. The analytic
-            // physical COL proof remains, visible real Art gets real contact.
-            // No invisible helper may block the player's actual heat target.
-            for m in &meshes{let mut ent=world.entity_mut(m.entity);if m.collider{
-                ent.insert((Visibility::Hidden,SceneContactTag::Ignore));
-            }else{ent.insert(SceneContactTag::SolidBlocker);}}
-            entry.live=Some(LiveStationModel{geometry:actual,meshes});
-        }
-        if !live_station_local_ready(world,entry,self.world,&plan,frame){return Err("verified neutral station mesh/pose changed".into());}
-        if entry.published{
-            let visible=paid_station_presentation_current(world,entry,&plan,frame)?;
-            entry.visible_confirmed|=visible;return Ok(visible);
-        }
-        Ok(true)
+        stage_original_entry(world,&mut self.models[idx],self.world,&self.selection,&plan,frame)
     }
     /// Restore-only stage publication in the ONE actually quarantined
     /// canonical Solo pair. The existing typed ledger already paid each
@@ -830,6 +798,47 @@ pub(super) fn weather_roof_primitives(world:&World,source:native_homebase::Origi
     };
     live.meshes.iter().filter(|p|!p.collider&&only.is_none_or(|e|e==p.entity)).filter_map(|p|
         native_homebase::roof_primitive(world,source,pin.path,p.entity,p.mesh,p.material?,p.pose,art,parent,index,ids)).collect()
+}
+/// Shared geometry-only staging. Callers must separately prove their actual
+/// role, selected paid stage and lifetime; this never admits a purchase or
+/// installs support. Both native roles use the identical neutral importer.
+fn stage_original_entry(world:&mut World,entry:&mut ModelEntry,identity:WorldIdentity,selection:&FrozenStationSelection,plan:&NormalHomebasePlan,frame:LocalFrame)->Result<bool,String>{
+        if !refresh_source_entry(world,selection,entry)?{return Ok(false);}
+        let target=entry.target;let pose=station_pose(plan);
+        if entry.root.is_none(){
+            let root=world.spawn((Name::new(format!("Original neutral paid station {:?}",target)),NativeOriginalStationRoot{world:identity,target},
+                SolidSceneRoot,pose.transform(frame),pose,WorldAssetRoot(entry.scene.clone()),Visibility::Hidden)).id();
+            entry.root=Some(root);return Ok(false);
+        }
+        let root=entry.root.ok_or("actual hidden station root missing")?;
+        if !root_binding(world,entry,identity,plan){return Err("original hidden station root identity lost".into());}
+        // Actual BodyPose follows the current floating-origin frame; it is
+        // still the exact immutable original base, not a second placement.
+        world.entity_mut(root).insert(pose.transform(frame));
+        if !instance_ready(world,root){if entry.live.is_some(){return Err("verified station instance lost".into());}return Ok(false);}
+        if entry.live.is_none(){
+            let entities=station_descendants(world,root)?;
+            let reference=selection.reference(target).ok_or("selected station reference missing")?;
+            let (measured,roles)=measure_model(world,&entities,Some(root),world.resource::<Assets<Mesh>>(),world.resource::<Assets<StandardMaterial>>(),reference)?;
+            let actual=VerifiedStationGeometry::verify(selection,target,measured)?;
+            let source=entry.geometry.as_ref().ok_or("verified original station source missing")?;
+            if !source.matches_loaded_original(&actual){return Err("instantiated neutral station differs from verified original source".into());}
+            let meshes=roles.iter().map(|role|live_mesh_stamp(world,root,*role)).collect::<Result<Vec<_>,_>>()?;
+            // Original COL helper material is alpha-zero; make it explicitly
+            // hidden and ignored by actual scene ray contacts. The analytic
+            // physical COL proof remains, visible real Art gets real contact.
+            // No invisible helper may block the player's actual heat target.
+            for m in &meshes{let mut ent=world.entity_mut(m.entity);if m.collider{
+                ent.insert((Visibility::Hidden,SceneContactTag::Ignore));
+            }else{ent.insert(SceneContactTag::SolidBlocker);}}
+            entry.live=Some(LiveStationModel{geometry:actual,meshes});
+        }
+        if !live_station_local_ready(world,entry,identity,plan,frame){return Err("verified neutral station mesh/pose changed".into());}
+        if entry.published{
+            let visible=paid_station_presentation_current(world,entry,plan,frame)?;
+            entry.visible_confirmed|=visible;return Ok(visible);
+        }
+        Ok(true)
 }
 fn root_binding(w:&World,entry:&ModelEntry,world:WorldIdentity,plan:&NormalHomebasePlan)->bool{
     let Some(root)=entry.root else{return false;};let expected=station_pose(plan);

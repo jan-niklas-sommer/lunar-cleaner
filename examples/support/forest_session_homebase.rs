@@ -249,21 +249,35 @@ fn actual_pose(plan:&NormalHomebasePlan)->BodyPose{
 /// role ownership, before any native readiness/presentation or control.
 /// Read only the actual installed bridge token and verified asset-root bank;
 /// never synthesize identity from the candidate Homebase asset.
+fn combined_bank_current(world:&World,root:&Path,owner:Option<&ExtendedSessionOwner>)->bool{
+    use global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank;
+    world.get_resource::<VerifiedHdFleetModelBank>().is_some_and(|bank|bank.matches_root(root)&&bank.profile_tag().is_some()
+        &&owner.is_none_or(|o|o.station_fleet_model_tag()==bank.profile_tag()&&o.station_fleet_model_terms()==bank.frozen_bytes()))
+}
+/// Exact distinct V17 source. A valid V16 deliberately has no station,
+/// Fleet, or industry. No writable authority/resource on either Guest path.
 pub(super) fn selected_hd_network_binding<'a>(world:&World,play:&'a NativeSessionPlay)->Option<(WorldIdentity,&'a[u8],u64)>{
     let (identity,plan,tag)=play.bridge.hd_network_scene_selection()?;
+    let combined=play.bridge.hd_combined_network_terms();
     if play.bridge.fault().is_some()||play.fatal_visual||play.normal_tree_tag!=Some(tag)
         ||play.bridge.scene_world_identity()!=Some(identity)||play.bridge.network_world()!=Some(identity)
-        ||world.get_resource::<VerifiedOwnerTreeBank>().is_none_or(|b|b.profile_tag()!=Some(tag)||!b.matches_root(&play.root))
-        ||world.contains_resource::<fleet::Fleet>(){return None;}
+        ||world.get_resource::<VerifiedOwnerTreeBank>().is_none_or(|b|b.profile_tag()!=Some(tag)||!b.matches_root(&play.root)){
+        return None;
+    }
     match play.bridge.role(){
         SessionRole::Host=>{
             let owner=world.get_resource::<ExtendedSessionOwner>()?;
             if owner.world_identity()!=identity||owner.fault().is_some()||owner.hd_network_scene_selection()!=Some((plan,tag))
-                ||owner.fleet_profile().is_some()||owner.station_selection().is_some()||owner.industry().is_some()
                 ||play.bridge.economy().is_none_or(|e|e.sandbox()){return None;}
+            if let Some((_,station,_))=combined{
+                if owner.station_selection().is_none_or(|s|s.frozen_bytes()!=station||!s.matches_plan_bytes(plan))
+                    ||owner.fleet_profile().is_none()||owner.industry().is_none()||!combined_bank_current(world,&play.root,Some(owner)){return None;}
+            }else if owner.fleet_profile().is_some()||owner.station_selection().is_some()||owner.industry().is_some()
+                ||world.contains_resource::<fleet::Fleet>(){return None;}
         },
         SessionRole::Guest=>{
-            if world.contains_resource::<ExtendedSessionOwner>()||play.bridge.economy().is_some(){return None;}
+            if world.contains_resource::<ExtendedSessionOwner>()||world.contains_resource::<fleet::Fleet>()||play.bridge.economy().is_some()
+                ||combined.is_some()&&!combined_bank_current(world,&play.root,None){return None;}
         },
         SessionRole::Solo=>return None,
     }
@@ -283,7 +297,7 @@ pub(super) fn install_selected(world:&mut World,selected:SelectedNormalHomebase)
     // the existing normal/station path still requires its ExtendedSessionOwner.
     let (actual_world,actual_plan,tree_profile,station_vehicle)=if play.bridge.hd_network_scene_selection().is_some(){
         let (identity,plan,tag)=selected_hd_network_binding(world,play).ok_or("actual original HD network Homebase identity absent")?;
-        (identity,Some(plan),tag,false)
+        (identity,Some(plan),tag,play.bridge.hd_combined_network_terms().is_some())
     }else if let Some(identity)=play.bridge.hd_sandbox_world(){
         if world.contains_resource::<ExtendedSessionOwner>()||!play.bridge.economy().is_some_and(|e|e.sandbox()){
             return Err("isolated HD Sandbox cannot own an extended station/economy".into());}
@@ -442,10 +456,17 @@ pub(super) fn publish_door_art(world:&mut World,group:NativeDoorGroup,plan:nativ
 }
 fn binding_current_with_owner(world:&World,s:&NativeNormalHomebase,bridge:&GlobalSessionBridge,owner:&ExtendedSessionOwner)->bool{
     if let Some((id,plan,tag))=bridge.hd_network_scene_selection(){
-        return bridge.role()==SessionRole::Host&&id==s.world&&plan==s.homebase_selection.as_slice()&&tag==s.tree_profile
-            &&bridge.fault().is_none()&&!s.station_vehicle&&owner.world_identity()==id&&owner.fault().is_none()
-            &&owner.hd_network_scene_selection()==Some((plan,tag))&&owner.station_selection().is_none()
-            &&owner.fleet_profile().is_none()&&owner.industry().is_none()&&!world.contains_resource::<fleet::Fleet>()
+        let role_ok=if let Some((_,station,_))=bridge.hd_combined_network_terms(){
+            use global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank;
+            s.station_vehicle&&owner.station_selection().is_some_and(|v|v.frozen_bytes()==station&&v.matches_plan_bytes(plan))
+                &&owner.fleet_profile().is_some()&&owner.industry().is_some()
+                &&world.get_resource::<VerifiedHdFleetModelBank>().is_some_and(|b|b.profile_tag().is_some()
+                    &&owner.station_fleet_model_tag()==b.profile_tag()&&owner.station_fleet_model_terms()==b.frozen_bytes())
+        }else{!s.station_vehicle&&owner.station_selection().is_none()&&owner.fleet_profile().is_none()
+            &&owner.industry().is_none()&&!world.contains_resource::<fleet::Fleet>()};
+        return role_ok&&bridge.role()==SessionRole::Host&&id==s.world&&plan==s.homebase_selection.as_slice()&&tag==s.tree_profile
+            &&bridge.fault().is_none()&&owner.world_identity()==id&&owner.fault().is_none()
+            &&owner.hd_network_scene_selection()==Some((plan,tag))
             &&world.get_resource::<VerifiedOwnerTreeBank>().and_then(VerifiedOwnerTreeBank::profile_tag)==Some(tag);
     }
     bridge.role()==SessionRole::Solo&&bridge.extended_world_identity()==Some(s.world)&&bridge.fault().is_none()
@@ -457,7 +478,7 @@ fn binding_current_with_owner(world:&World,s:&NativeNormalHomebase,bridge:&Globa
 fn binding_current(world:&World,s:&NativeNormalHomebase,bridge:&GlobalSessionBridge)->bool{
     if bridge.hd_network_scene_selection().is_some(){
         let Some(play)=world.get_resource::<NativeSessionPlay>()else{return false;};
-        return std::ptr::eq(bridge,&play.bridge)&&!s.station_vehicle
+        return std::ptr::eq(bridge,&play.bridge)&&s.station_vehicle==bridge.hd_combined_network_terms().is_some()
             &&selected_hd_network_binding(world,play).is_some_and(|(id,plan,tag)|
                 id==s.world&&plan==s.homebase_selection.as_slice()&&tag==s.tree_profile);
     }
@@ -681,10 +702,14 @@ pub(super) fn ready_plan<'a>(world:&'a World,bridge:&GlobalSessionBridge)->Optio
 /// Same exact original selected network source even while the actual
 /// NativeSessionPlay is exclusively scoped out of World for dispatch.
 pub(super) fn ready_plan_network<'a>(world:&'a World,play:&NativeSessionPlay)->Option<&'a NormalHomebasePlan>{
+    ready_plan_network_in_view(world,play,world.get_resource::<WorldView>()?)
+}
+/// Exact same readiness when native has exclusively scoped its one WorldView.
+pub(super) fn ready_plan_network_in_view<'a>(world:&'a World,play:&NativeSessionPlay,view:&WorldView)->Option<&'a NormalHomebasePlan>{
     let (identity,plan,tag)=selected_hd_network_binding(world,play)?;
     let state=world.get_resource::<NativeNormalHomebase>()?;let root=state.root?;let frame=world.get_resource::<Pilot>()?.frame;
-    let view=world.get_resource::<WorldView>()?;
-    (state.world==identity&&state.homebase_selection.as_slice()==plan&&state.tree_profile==tag&&!state.station_vehicle
+    (state.world==identity&&state.homebase_selection.as_slice()==plan&&state.tree_profile==tag
+        &&state.station_vehicle==play.bridge.hd_combined_network_terms().is_some()
         &&state.plan.matches(&view.terrain,&view.layout)&&state.ready&&state.visible_confirmed&&state.revealed
         &&file_stamp(&state.file).ok()==Some(state.stamp)
         &&world.get_resource::<AssetServer>().is_some_and(|server|server.is_loaded_with_dependencies(state.scene.id()))

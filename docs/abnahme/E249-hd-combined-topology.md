@@ -120,3 +120,45 @@ Terrain/Station-/Industry-Physical-Proof und den separaten aktuellen
 Dynamic-Proof mit dem echten typisierten Challenge verbinden. Keine
 Koop-Ready-Meldung, kein Body-/Physics-/Payout-Fallback, keine Ausführung
 von Build/Tests/GPU; statische Quell-/Diff-Prüfung.
+
+
+## B3 – echter Original-Base-/Station-Szenenteil (Quellstand)
+
+- `forest_session_homebase.rs`: eigener V17-Selektionszweig anhand der
+  tatsaechlich gefrorenen Plan-/Station-Terms und desselben HD-Tree-/Fleet-
+  Originalbanks. Host benutzt den vorhandenen echten ExtendedOwner, Guest
+  weder lokalen Fleet-Owner noch Wallet. V16 behaelt seinen reinen Fuss-
+  Base-Pfad. Tatsaechlich gemessene Original-Base-Fahrzeugoberflaeche auch
+  bei V17; eine Base-Ready-Aussage alleine ist keine Koop-Freigabe.
+- `forest_session_station.rs`: derselbe gepruefte neutrale Original-Import,
+  identische Mesh-/Material-/COL- und sichtbare Propagation-Pruefung fuer
+  alle Rollen. Historischer Solo-Aufruf behaelt seinen bestehenden echten
+  Owner/Paid/Quote-Check. `forest_session_hd_combined_station.rs` nutzt nur
+  diese Geometrie, nie einen erfundenen Guest-`StationAuthorityRead`.
+- `CombinedStationScene::prepare_host/prepare_guest` erwartet den echten
+  ausgewaehlten Bridge/Owner bzw. typisierten `HdCombinedGuestTerms`,
+  Original-Plan und derselben Root mit den verifizierten Originalbanks.
+  `sync_host_pending` liest die tatsaechlich schon bezahlte wiederhergestellte
+  Stage vor dem Ticket; `sync_host_request` verarbeitet spaeter den echten
+  Pending-Host-Challenge-Read. `sync_guest` verwendet ausschliesslich den
+  aktuell authentifizierten `GuestHdCombinedTopologyRead::candidate`, seine
+  Bindung, Challenge, Lease und den wirklich angewandten Frost/Clock.
+- Werkstatt/Hangar nur in der tatsaechlich bezahlten Closure; Originaldichte,
+  Neutral-Geometrie, Terrainfit, echte konservative volle Frost-Footprint-
+  Tiles, tatsaechliche sichtbare Root/GlobalTransforms und dieselbe reale
+  Support-Installation. Kein sichtbarer unbezahlter Fluegel und kein
+  unsichtbarer COL-Rayblocker. Vollflaechen-Frostpruefung einmal pro exakter
+  Stage/Lease mit monotoner Frost-Folge; neue/revoked Guest-Lease entfernt
+  eigene Wings und deren Support und erzwingt neue Pruefung. Der vorhandene
+  Base-Owner bindet dieselbe Basis danach erneut; keine zweite Basis.
+- Opaquer `CombinedStationPhysicalRead` mit Welt, Stage, Source, Clock und
+  exakten Terms, `matches_host_pending`, `matches_host_request` und
+  `matches_guest` pruefen den jeweils tatsaechlichen aktuellen Frontier.
+  Native muss diese Readiness unmittelbar beim spaeteren gemeinsamen
+  Aktivierungs-/Topology-Proof konsumieren, nicht speichern oder als
+  dauerhafte Erlaubnis verwenden. Separater Industry-/Robot-/Fleet-/
+  Jetpack-/beweglicher Peer-Support sowie echter ACK/Grant und zentrale
+  Registrierung sind weiterhin erforderlich. Hier gibt es keinen neuen
+  ACK/Grant/Owner-Tick, keine V17-Aktivierung und kein Ready-Versprechen.
+
+Nur statische Quell-/Diff-Pruefung. Keine lokalen Builds, Tests oder GPU.
