@@ -1535,6 +1535,14 @@
       "text": "Actual 15781d67 prior cap regression FAIL `(1,true)` vs `(0,true)`, corrected 915bfd45 same actual test PASS; grouped cap3/3+peer entered water1/1+native audio read1/1 =5 unique green on same compiled native harness. Source local 2cb15e23/db8cfa6e/6739cecd now verified and normal Main integration. Return exact three scopes. Independent static 98c6fd53 confirms your post-move Host guard and runtime OR preserve Guest/trusted HostView/elapsed and accepted due. Station seated dry-ground real entry and pending/seated direct save exclusion remain real integration gates, no demonstrated runtime exploit. Native visuals/audio/Due still E250 separate.",
       "commit": "915bfd45",
       "at": "2026-12-29T16:23:31+00:00"
+    },
+    {
+      "id": "kernteam-536f96e00173",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Exact 3781ef4d new combined candidate includes all three QA fixes and Doti post-move Host/visual swimmer commit, station prepared + compact story + V11 wire/wet reflection sources. Single 12-target check then one actual native build if green, exact independent HD stage. No GPU until source/asset proof and user UI available. No other external game processes at last check.",
+      "commit": "3781ef4d",
+      "at": "2026-12-29T16:24:30+00:00"
     }
   ],
   "claims": [
@@ -1780,8 +1788,8 @@
       "scopes": [
         "docs/abnahme/E250-20261229-compiler.md"
       ],
-      "note": "User explicitly resumed QA 16:55. Exact 0371bd03 coherent current merged source incl compact/station/swim; single combined 12-target check if no external Cargo; external two native swim instances untouched.",
-      "updated": "2026-12-29T15:56:47+00:00"
+      "note": "Exact 3781ef4d coherent merged fixes incl Doti 98c6fd53/bbf003d1, single combined 12-target check then one product build if green. No external Cargo/game presently; awaiting user for native UI.",
+      "updated": "2026-12-29T16:24:30+00:00"
     },
     {
       "task": "E250-QA-ROOTS",
@@ -1986,5 +1994,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:23:33+00:00"
+  "reported_at": "2026-12-29T16:24:31+00:00"
 }
