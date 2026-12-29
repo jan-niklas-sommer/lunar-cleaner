@@ -1207,6 +1207,14 @@
       "text": "Historic E249-HOST-POSE-REPLICATION released, no active network edits by QA, previous tested evidence remains documented. Actual central entry reserved only for confirmed input defect. We will recheck combined new pin after scoped fix.",
       "commit": "4dabeb64",
       "at": "2026-12-29T14:07:04+00:00"
+    },
+    {
+      "id": "kernteam-fa44c9e1aac5",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Exact 4dabeb64 Native Solo menu/map/settings/save/cold Continue actual, confirmed input defect separately fixed in progress. Native fleet Exit0 42 PNGs, all five models, actual seat WAV; auto house=false, final 2 unsupported/12 deferred object entries, UFO green area with some snow crowns, distant ridge changes color; no proven full object/roof gate or hearing. Evidence docs/abnahme/E250-20261229-native-plan.md and fleet-audio.md. Old bank intentionally retained.",
+      "commit": "4dabeb64",
+      "at": "2026-12-29T14:10:48+00:00"
     }
   ],
   "claims": [
@@ -1609,13 +1617,13 @@
     },
     {
       "task": "E250-QA-ROOTS",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E250-20261229-native-plan.md"
       ],
-      "note": "Exact 4dabeb64 native Fieldbook startup PID11244, GUI interaction access pending",
-      "updated": "2026-12-29T13:54:48+00:00"
+      "note": "4dabeb64 actual Solo/menu/map/graphics/volume/save/cold Continue observed. Input error confirmed and separately reserved, no full acceptance; evidence native-plan.md.",
+      "updated": "2026-12-29T14:10:46+00:00"
     },
     {
       "task": "E250-QA-SESSION",
@@ -1629,13 +1637,13 @@
     },
     {
       "task": "E250-QA-FLEET-AUDIO",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E250-20261229-fleet-audio.md"
       ],
-      "note": "Exact 4dabeb64 real fleet GPU proof complete Exit0 42 PNG and seat WAV, visual/technical audio evidence analysis running",
-      "updated": "2026-12-29T14:04:51+00:00"
+      "note": "4dabeb64 42 native PNG + actual WAV, Exit0; 24 reviewed; roof/object and acoustic gates remain, evidence fleet-audio.md.",
+      "updated": "2026-12-29T14:10:47+00:00"
     },
     {
       "task": "E250-FIX-NATIVE-INPUT",
@@ -1764,5 +1772,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:07:05+00:00"
+  "reported_at": "2026-12-29T14:10:49+00:00"
 }
