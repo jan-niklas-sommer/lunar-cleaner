@@ -18,10 +18,14 @@ mod trees;
 #[path = "ufo_roofs.rs"]
 mod ufo_roofs;
 
+pub(super) fn install_own_vehicle(app: &mut App) {
+    app.add_systems(PreUpdate, own_vehicle);
+}
 pub(super) fn install(app: &mut App) {
     // Movement advances the floating origin before the next scene propagation.
     // Rays must be expressed in the *published* geometry's frame.
-    app.add_systems(PreUpdate, own_vehicle).add_systems(
+    install_own_vehicle(app);
+    app.add_systems(
         Update,
         dispatch
             .after(native_foot_dispatch)
@@ -94,7 +98,7 @@ impl Scene<'_, '_, '_> {
 
     fn trace(
         &self,
-        play: &GlobePlay,
+        play: &dyn FleetAuthority,
         origin: DVec3,
         dir: DVec3,
         reach: f64,
@@ -105,7 +109,7 @@ impl Scene<'_, '_, '_> {
         let limit = f64::from(ray.reach_m()).min(reach);
         let ground = crate::global_heat::first_ground_contact(
             &self.view.terrain,
-            &play.frost,
+            play.frost(),
             SNOW_M,
             origin,
             dir,
@@ -207,7 +211,7 @@ impl Scene<'_, '_, '_> {
     #[cfg(test)]
     fn pick_building(
         &self,
-        play: &GlobePlay,
+        play: &dyn FleetAuthority,
         p: &VehicleProfile,
         tracker: &mut Tracker,
         head: Mount,
@@ -221,7 +225,7 @@ impl Scene<'_, '_, '_> {
     #[cfg(test)]
     fn pick_tree(
         &self,
-        play: &GlobePlay,
+        play: &dyn FleetAuthority,
         p: &VehicleProfile,
         tracker: &mut Tracker,
         head: Mount,
@@ -234,7 +238,7 @@ impl Scene<'_, '_, '_> {
 
     fn building_points(
         &self,
-        play: &GlobePlay,
+        play: &dyn FleetAuthority,
         p: &VehicleProfile,
         tracker: &Tracker,
         head: Mount,
@@ -310,7 +314,7 @@ impl Scene<'_, '_, '_> {
                         object_point_m: coord.as_vec3(),
                         model_point: coord / pose.scale.as_dvec3(),
                     };
-                    if !play.object_marks.coverage_at(&site).is_some_and(|v| v > 0.) {
+                    if !play.object_marks().coverage_at(&site).is_some_and(|v| v > 0.) {
                         continue;
                     }
                     candidates.push((id, point));
@@ -322,7 +326,7 @@ impl Scene<'_, '_, '_> {
 
     fn first_visible(
         &self,
-        play: &GlobePlay,
+        play: &dyn FleetAuthority,
         p: &VehicleProfile,
         tracker: &mut Tracker,
         head: Mount,
@@ -390,7 +394,7 @@ impl Scene<'_, '_, '_> {
                 && seen.contains(&h.site.id)
                 && head.within(p, h.live_body_point)
                 && play
-                    .object_marks
+                    .object_marks()
                     .coverage_at(&h.site)
                     .is_some_and(|v| v > 0.)
                 && !tracker.skip(h.live_body_point, p)
@@ -401,20 +405,20 @@ impl Scene<'_, '_, '_> {
         None
     }
 
-    fn fresh_goal(play: &GlobePlay, tracker: &Tracker) -> bool {
+    fn fresh_goal(play: &dyn FleetAuthority, tracker: &Tracker) -> bool {
         if let Some(site) = tracker.site {
-            play.object_marks.coverage_at(&site).is_some_and(|v| v > 0.)
+            play.object_marks().coverage_at(&site).is_some_and(|v| v > 0.)
         } else {
             tracker
                 .goal
-                .and_then(|q| play.frost.frost_at(q.normalize()))
+                .and_then(|q| play.frost().frost_at(q.normalize()))
                 .is_some_and(|f| f > 0)
         }
     }
 
     fn seek(
         &self,
-        play: &GlobePlay,
+        play: &dyn FleetAuthority,
         profiles: &FleetProfiles,
         p: &VehicleProfile,
         tracker: &mut Tracker,
@@ -465,19 +469,19 @@ impl Scene<'_, '_, '_> {
             return;
         }
         let goal = tracker.ground(p, head, shot, |dir| {
-            if play.frost.frost_at(dir)? == 0 {
+            if play.frost().frost_at(dir)? == 0 {
                 return None;
             }
             let s = self.view.terrain.sample(dir)?;
             (s.water != terrain::WaterKind::Lake)
-                .then(|| drive::surface(self.view, &play.frost, dir))
+                .then(|| drive::surface(self.view, play.frost(), dir))
         });
         tracker.select(goal, None, head, shot);
     }
 
     fn emit(
         &self,
-        play: &mut GlobePlay,
+        play: &mut dyn FleetAuthority,
         stream: &GlobalStreamRender,
         pick: Pick,
         front: bool,
@@ -490,28 +494,17 @@ impl Scene<'_, '_, '_> {
                 // A dried roof is still an occluder. Never fall through to
                 // the terrain, pay the wallet or fabricate an impact cloud.
                 if !play
-                    .object_marks
+                    .object_marks()
                     .coverage_at(&h.site)
                     .is_some_and(|v| v > 0.)
                 {
                     return Ok(None);
                 }
-                let mark = play
-                    .object_marks
-                    .confirm_reachable(
-                        self.world,
-                        self.scene,
-                        self.frame,
-                        pick.ray,
-                        pick.witness,
-                        radius as f32,
-                        limit,
-                    )
-                    .map_err(|e| format!("Gebäudekontakt: {e:?}"))?;
+                let mark = play.accept_object(self.world, self.scene, self.frame,
+                    pick.ray, pick.witness, radius as f32, limit)?;
                 if !mark.changed {
                     return Ok(None);
                 }
-                play.visual_change_sequence = play.visual_change_sequence.saturating_add(1);
                 let ObjectContactOutcome::Object(real) = mark.outcome else {
                     return Ok(None);
                 };
@@ -530,7 +523,7 @@ impl Scene<'_, '_, '_> {
 
     fn roof(
         &self,
-        play: &GlobePlay,
+        play: &dyn FleetAuthority,
         p: &VehicleProfile,
         head: Mount,
         shot: Shot,
@@ -540,13 +533,13 @@ impl Scene<'_, '_, '_> {
 
     fn front(
         &self,
-        play: &GlobePlay,
+        play: &dyn FleetAuthority,
         p: &VehicleProfile,
         head: Mount,
         shot: Shot,
     ) -> Result<Pick, String> {
         let dir = step_dir(shot.dir, shot.heading, p.front_lead_m - p.front_z_m);
-        let d = drive::surface(self.view, &play.frost, dir) - head.front;
+        let d = drive::surface(self.view, play.frost(), dir) - head.front;
         self.trace(play, head.front, d.normalize(), d.length() + SNOW_M)
     }
 
@@ -555,7 +548,7 @@ impl Scene<'_, '_, '_> {
     /// separate vertical line, never a second money or energy transaction.
     fn saucer_pulse(
         &self,
-        play: &mut GlobePlay,
+        play: &mut dyn FleetAuthority,
         stream: &GlobalStreamRender,
         work: &mut Work,
         profiles: &FleetProfiles,
@@ -564,7 +557,7 @@ impl Scene<'_, '_, '_> {
         mut roofs: Vec<Pick>,
     ) -> Result<(), String> {
         let p = &profiles.tiers[UFO];
-        let ground = drive::surface(self.view, &play.frost, at.dir);
+        let ground = drive::surface(self.view, play.frost(), at.dir);
         let reach = lens.distance(ground) + SNOW_M;
         let axis = self.trace(play, lens, -at.dir, reach)?;
         work.aim_body = match axis.hit {
@@ -574,7 +567,7 @@ impl Scene<'_, '_, '_> {
         };
         work.aim_normal = axis.hit.normal();
         let snowy = |h: &ObjectFrostContact| {
-            play.object_marks
+            play.object_marks()
                 .coverage_at(&h.site)
                 .is_some_and(|x| x > 0.)
         };
@@ -628,7 +621,7 @@ impl Scene<'_, '_, '_> {
     fn update(
         &self,
         f: &mut Fleet,
-        play: &mut GlobePlay,
+        play: &mut dyn FleetAuthority,
         stream: &GlobalStreamRender,
         frame: LocalFrame,
         caps: &Query<(Entity, &'static VegetationFrostAttachment)>,
@@ -638,9 +631,9 @@ impl Scene<'_, '_, '_> {
         let shot = f.work.shot(f.dir, f.heading);
         let head = if i == UFO {
             let time = self.world.resource::<Time>().elapsed_secs();
-            Mount::from_pose(p, frame, f.pose(self.view, frame, &play.frost, time))
+            Mount::from_pose(p, frame, f.pose(self.view, frame, play.frost(), time))
         } else {
-            Mount::new(f, self.view, frame, &play.frost)
+            Mount::new(f, self.view, frame, play.frost())
         };
         if i != UFO && f.work.mode == Mode::Auto {
             let trees = if f.work.tracker.site.is_none() && f.work.tracker.scan_in <= 0. {
@@ -719,7 +712,7 @@ impl Scene<'_, '_, '_> {
                 }
             }
             if f.work.contacts.is_empty() {
-                play.zero_receipts += 1;
+                play.notice_no_change();
             }
             f.measured += f.work.last_m2;
         }
@@ -776,25 +769,43 @@ impl Scene<'_, '_, '_> {
 }
 
 fn ground(
-    play: &mut GlobePlay,
+    play: &mut dyn FleetAuthority,
     stream: &GlobalStreamRender,
     front: bool,
     at: DVec3,
     radius: f64,
     limit: f64,
 ) -> Result<Option<Contact>, String> {
-    let Some((hit, delta, before)) =
-        ground_disc(&mut play.frost, &mut play.economy, front, at, radius, limit)?
-    else {
-        return Ok(None);
-    };
-    play.total_receipts += 1;
-    play.visual_change_sequence = play.visual_change_sequence.saturating_add(1);
-    if let Err(e) = play.notice_vehicle_delta(&delta, &before, stream) {
-        play.fatal_visual = true;
-        return Err(e);
+    let area = play.accept_ground(stream, GroundDisc { direction: at, radius_m: radius, budget_m2: limit })?;
+    if !area.is_finite() || area < 0. || area > limit + (limit.abs() * 1e-10).max(1e-10) {
+        play.notice_fault("Ungültiger Fahrzeug-Flächenbeleg");
+        return Err("Ungültiger Fahrzeug-Flächenbeleg".into());
     }
-    Ok(Some(hit))
+    Ok((area > 0.).then_some(Contact { dir: at, area, front, radius, ..default() }))
+}
+
+/// Real shared scene evaluation used by both the legacy dispatch and a
+/// future typed owner. No extra physics, timer, frost or camera is allocated.
+pub(super) fn dispatch_authority(
+    f: &mut Fleet, play: &mut dyn FleetAuthority, world: &World,
+    scene: &SceneContactQuery<'_, '_>, published: LocalFrame, frame: LocalFrame,
+    caps: &Query<(Entity, &'static VegetationFrostAttachment)>,
+) -> Result<(), String> {
+    if !f.driven || f.menu || f.index.is_none_or(|i| !f.profiles.tiers[i].can_heat())
+        || !f.ready || f.work.mode == Mode::Off || play.fatal_visual() || !play.snow_ready() {
+        f.work.stop();
+        return Ok(());
+    }
+    let view = world.resource::<WorldView>();
+    if play.frost().face_resolution() != f.profiles.face_resolution
+        || play.frost().radius_m().to_bits() != view.terrain.radius_m().to_bits() {
+        f.work.stop();
+        return Err("Fahrzeugprofil passt nicht zur aktiven Schneedecke".into());
+    }
+    let query = Scene { world, scene, frame: published, view };
+    let result = query.update(f, play, world.resource::<GlobalStreamRender>(), frame, caps);
+    if result.is_err() { f.work.stop(); }
+    result
 }
 
 fn dispatch(
@@ -829,7 +840,7 @@ fn dispatch(
                 };
                 query.update(
                     f,
-                    &mut play,
+                    &mut *play,
                     world.resource::<GlobalStreamRender>(),
                     frame,
                     &caps,
@@ -846,7 +857,7 @@ fn dispatch(
                 return;
             }
             if f.manual_roof() {
-                let t = f.gun_view(world.resource::<WorldView>(), frame, &play.frost);
+                let t = f.gun_view(world.resource::<WorldView>(), frame, play.frost());
                 let mut cameras = world.query_filtered::<&mut Transform, With<GlobalCamera>>();
                 if let Ok(mut camera) = cameras.single_mut(world) {
                     *camera = t;

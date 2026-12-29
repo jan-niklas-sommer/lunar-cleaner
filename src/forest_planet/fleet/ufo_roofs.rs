@@ -72,7 +72,7 @@ fn column([a, b, c]: [DVec3; 3], down: DVec3, radius: f64) -> Option<Spot> {
 }
 
 impl Scene<'_, '_, '_> {
-    pub(super) fn ufo_roofs(&self, play: &GlobePlay, center: DVec3, radius: f64) -> Vec<Pick> {
+    pub(super) fn ufo_roofs(&self, play: &dyn FleetAuthority, center: DVec3, radius: f64) -> Vec<Pick> {
         let Some(bridge) = self.world.get_resource::<GlobalDecorBridge>() else {
             return Vec::new();
         };
@@ -90,7 +90,7 @@ impl Scene<'_, '_, '_> {
 
     pub(super) fn pick_ufo_roofs(
         &self,
-        play: &GlobePlay,
+        play: &dyn FleetAuthority,
         center: DVec3,
         radius: f64,
         sources: impl Iterator<Item = (DecorId, Entity, Entity)>,
@@ -212,7 +212,7 @@ impl Scene<'_, '_, '_> {
                         object_point_m: local.as_vec3(),
                         model_point: local / pose.scale.as_dvec3(),
                     };
-                    spot.fresh = play.object_marks.coverage_at(&hint).is_some_and(|x| x > 0.);
+                    spot.fresh = play.object_marks().coverage_at(&hint).is_some_and(|x| x > 0.);
                     if sectors[sector].is_none_or(|old| spot.rank(&old).is_gt()) {
                         sectors[sector] = Some(spot);
                     }
@@ -244,7 +244,7 @@ impl Scene<'_, '_, '_> {
                     Hit::Object(h) if h.site.id == id && h.geometry.root == building => {
                         best = Some(pick);
                         if play
-                            .object_marks
+                            .object_marks()
                             .coverage_at(&h.site)
                             .is_some_and(|x| x > 0.)
                         {

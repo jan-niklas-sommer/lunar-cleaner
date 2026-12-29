@@ -4,6 +4,10 @@ use super::*;
 use crate::fleet_profiles::{FleetProfiles, VehicleProfile};
 mod art;
 mod audio;
+mod authority;
+pub(crate) use authority::{FleetAuthority, GroundDisc, GarageSpend, GarageSpendKind};
+use authority::PlayRead;
+use std::path::Path;
 mod drive;
 mod houses;
 mod hud;
@@ -19,12 +23,14 @@ mod work;
 pub(super) use art::Rig;
 pub(super) use snow::{mask, remember};
 use work::*;
+pub(crate) use work::Garage;
 
 #[derive(Resource)]
 pub(super) struct Fleet {
     profiles: FleetProfiles,
     ready: bool,
     restore_pending: bool,
+    unified_garage_restored: bool,
     garage: Garage,
     work: Work,
     home: DVec3,
@@ -61,6 +67,7 @@ impl Fleet {
         Self {
             ready: false,
             restore_pending: false,
+            unified_garage_restored: false,
             garage: Garage::new(&profiles, sandbox),
             profiles,
             work: Work::default(),
@@ -163,23 +170,101 @@ impl Fleet {
                     .after(globe_hud),
             );
     }
+    /// Unified mode deliberately skips legacy restore/checkpoint/proof and
+    /// owns no second camera or Lunex instance. Call only once from the native
+    /// owner after its typed receipt, garage and seat transport is connected.
+    pub fn install_unified_presentation(app: &mut App) {
+        ready::install(app);
+        houses::install_own_vehicle(app);
+        art::install(app);
+        audio::install(app);
+        // The native fieldbook owns the single Lunex plugin group.
+        app.add_systems(Startup, (hud::setup, art::setup))
+            .add_systems(Update, (art::present, joints::animate, drive::driver_view,
+                art::effects, audio::sound, hud::paint).chain().after(native_session_hud));
+    }
+
+    pub fn new_unified(profiles: FleetProfiles, home: DVec3, heading: DVec3,
+        sandbox: bool) -> Result<Self, String> {
+        profiles.validate()?;
+        if profiles.face_resolution != FINE_FACE_RESOLUTION || !home.is_normalized()
+            || !heading.is_normalized() || home.dot(heading).abs() > 1e-6 {
+            return Err("unified fleet requires the fine session profile and valid home pose".into());
+        }
+        let mut fleet = Self::new(profiles, home, heading, sandbox);
+        fleet.demo = None;
+        fleet.index = None;
+        fleet.driven = false;
+        Ok(fleet)
+    }
+
+    pub fn seated(&self) -> bool { self.driven }
+    pub fn garage_open(&self) -> bool { self.menu }
+
+    /// Capture only the current normal garage's already booked subtotal; no
+    /// detached FrostSurface or legacy career slot is created here.
+    pub fn garage_ledger(&self) -> Result<crate::fleet_profiles::ValidatedGarageLedger, String> {
+        self.garage.validated_normal_ledger(&self.profiles, self.profiles.version,
+            self.profiles.face_resolution)
+    }
+    /// A matched combined-session checkpoint has already restored its wallet.
+    /// Restore the garage only on a fresh fleet; never replay buys or charges.
+    pub fn restore_unified_garage(&mut self, ledger: &crate::fleet_profiles::ValidatedGarageLedger)
+        -> Result<(), String> {
+        if self.index.is_some() || self.driven || self.unified_garage_restored
+            || self.garage.owned.iter().any(|&v| v)
+            || self.garage.battery.iter().any(|&v| v != 0.)
+            || self.garage.paid != 0. || self.garage.charge_cost != 0.
+            || self.profiles.face_resolution != FINE_FACE_RESOLUTION
+            || !ledger.matches_profile(&self.profiles) {
+            return Err("unified garage restore needs a fresh matching fine fleet".into());
+        }
+        self.garage = Garage { owned: *ledger.owned(), battery: *ledger.battery_kwh(),
+            paid: ledger.purchase_spent(), charge_cost: ledger.charge_spent() };
+        self.unified_garage_restored = true;
+        self.dirty = false;
+        Ok(())
+    }
+    pub fn stop_work(&mut self) {
+        self.speed = 0.;
+        self.work.stop();
+    }
+    /// Recompute the same manual view after the accepted ray pass; do not
+    /// invent a second camera or restore a stale foot transform.
+    pub fn manual_view(&self, world: &WorldView, frame: LocalFrame, frost: &FrostSurface)
+        -> Option<Transform> {
+        self.manual_roof().then(|| self.gun_view(world, frame, frost))
+    }
+
+    /// The caller must borrow the actual unified owner and freshly propagated
+    /// geometry exclusively, with foot heat suppressed. Consumes the single
+    /// existing fleet pulse queue, not an additional scheduler.
+    pub(super) fn dispatch_work(
+        &mut self, authority: &mut dyn FleetAuthority, world: &World,
+        scene: &SceneContactQuery<'_, '_>, published: LocalFrame,
+        frame: LocalFrame,
+        caps: &Query<(Entity, &'static crate::global_object_frost::VegetationFrostAttachment)>,
+    ) -> Result<(), String> {
+        houses::dispatch_authority(self, authority, world, scene, published, frame, caps)
+    }
+
     fn near(&self, pos: DVec3) -> bool {
         arc(self.home, pos) <= self.profiles.service_radius_m
     }
-    fn station(&self, pos: DVec3, play: &GlobePlay) -> bool {
-        play.economy.sandbox() || self.near(pos)
+    fn station(&self, pos: DVec3, play: &dyn FleetAuthority) -> bool {
+        play.economy().sandbox() || self.near(pos)
     }
     fn board(
         &mut self,
         i: usize,
         pilot: &Pilot,
-        play: &mut GlobePlay,
+        play: &mut dyn FleetAuthority,
         world: &WorldView,
     ) -> Result<(), String> {
         if !self.station(pilot.dir, play) {
             return Err("Zum Fahrzeugwechsel an die Basis • R halten".into());
         }
-        self.garage.buy(&self.profiles, &mut play.economy, i)?;
+        self.garage.buy_via(&self.profiles, play, i)?;
         if self.index != Some(i) {
             self.travel = 0.;
         }
@@ -206,7 +291,7 @@ impl Fleet {
                 self.dir = self.home;
                 self.heading = self.home_heading
             }
-            self.altitude = if i == UFO || i == PLANE && play.economy.sandbox() {
+            self.altitude = if i == UFO || i == PLANE && play.economy().sandbox() {
                 self.profiles.tiers[i].work_altitude_m
             } else {
                 0.
@@ -234,7 +319,7 @@ impl Fleet {
         self.measured = 0.;
         self.elapsed = 0.;
     }
-    fn dismount(&mut self, world: &WorldView, play: &mut GlobePlay) -> Result<(), String> {
+    fn dismount(&mut self, world: &WorldView, play: &mut dyn FleetAuthority) -> Result<(), String> {
         let i = self.index.unwrap();
         if self.altitude > self.profiles.clearance_m {
             return Err("Erst mit Strg landen • R zur Basis".into());
@@ -250,7 +335,7 @@ impl Fleet {
             {
                 continue;
             }
-            play.runtime = GlobalGameplayRuntime::new(
+            let runtime = GlobalGameplayRuntime::new(
                 &world.terrain,
                 &world.support,
                 at,
@@ -259,6 +344,7 @@ impl Fleet {
                 movement_settings(),
                 SNOW_M,
             )?;
+            play.replace_foot_runtime(runtime)?;
             self.driven = false;
             self.reset();
             self.choice = i;
@@ -272,8 +358,19 @@ impl Fleet {
     /// that frame, including a garage change or station recall.
     #[allow(clippy::too_many_arguments)]
     pub fn control(
+        &mut self, play: &mut GlobePlay, pilot: &mut Pilot, world: &WorldView,
+        stream: &mut GlobalStreamRender, camera: &mut Transform,
+        keys: &ButtonInput<KeyCode>, mouse: &ButtonInput<MouseButton>, motion: Vec2,
+        pad: Option<&Gamepad>, cursor: &mut CursorOptions, dt: f64, focused: bool,
+    ) -> bool {
+        self.control_authority(play, pilot, world, stream, camera, keys, mouse, motion,
+            pad, cursor, dt, focused)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn control_authority(
         &mut self,
-        play: &mut GlobePlay,
+        play: &mut dyn FleetAuthority,
         pilot: &mut Pilot,
         world: &WorldView,
         stream: &mut GlobalStreamRender,
@@ -288,6 +385,12 @@ impl Fleet {
     ) -> bool {
         use GamepadButton as B;
         use KeyCode::*;
+        if play.frost().face_resolution() != self.profiles.face_resolution
+            || play.frost().radius_m().to_bits() != world.terrain.radius_m().to_bits() {
+            self.stop_work();
+            self.msg = "Fahrzeugprofil passt nicht zur aktiven Schneedecke".into();
+            return self.driven || self.menu;
+        }
         let dt = dt.min(movement_settings().max_dt_s);
         let hit = |k, b| keys.just_pressed(k) || pad.is_some_and(|p| p.just_pressed(b));
         let button = |b| pad.is_some_and(|p| p.pressed(b));
@@ -295,8 +398,8 @@ impl Fleet {
         let r = pad.map(Gamepad::right_stick).unwrap_or_default();
         if self.demo.is_some() {
             pilot.captured = true;
-            if self.ready && stream.observers_ready() && world.center.is_some() && play.snow_ready {
-                self.probe_step(play, world, stream, dt);
+            if self.ready && stream.observers_ready() && world.center.is_some() && play.snow_ready() {
+                if let Some(legacy) = play.legacy_demo() { self.probe_step(legacy, world, stream, dt); }
             }
             self.camera(world, pilot, stream, camera, play);
             return true;
@@ -322,7 +425,7 @@ impl Fleet {
         let digit = [Digit1, Digit2, Digit3, Digit4, Digit5]
             .iter()
             .position(|k| keys.just_pressed(*k));
-        if !play.shop
+        if !play.shop_open()
             && (keys.just_pressed(KeyW)
                 || self.driven
                     && self
@@ -358,13 +461,13 @@ impl Fleet {
             }
             return true;
         }
-        if play.shop {
+        if play.shop_open() {
             return false;
         }
         let ready = world.center.is_some()
             && stream.observers_ready()
-            && play.snow_ready
-            && !play.fatal_visual;
+            && play.snow_ready()
+            && !play.fatal_visual();
         if hit(KeyG, B::Start) {
             self.menu = !self.menu;
             self.msg.clear();
@@ -374,7 +477,7 @@ impl Fleet {
         }
         if let Some(i) = digit {
             self.choice = i;
-            if play.economy.sandbox() && !self.menu {
+            if play.economy().sandbox() && !self.menu {
                 if let Err(e) = self.board(i, pilot, play, world) {
                     self.msg = e
                 }
@@ -440,7 +543,7 @@ impl Fleet {
                     movement_settings(),
                     SNOW_M,
                 ) {
-                    play.runtime = rt
+                    if let Err(e) = play.replace_foot_runtime(rt) { self.msg = e; }
                 }
             }
             if self.recall > 0. {
@@ -452,7 +555,7 @@ impl Fleet {
         if !self.driven {
             return false;
         }
-        play.valid_contact = false;
+        play.suppress_foot_contact();
         let i = self.index.unwrap();
         let can_heat = self.profiles.tiers[i].can_heat();
         if !can_heat {
@@ -537,7 +640,7 @@ impl Fleet {
             self.orbit = self.work.lateral;
             self.tilt = 0.;
         }
-        play.economy.tick_heat(dt, false, false);
+        play.tick_foot_held_off(dt);
         self.camera(world, pilot, stream, camera, play);
         true
     }

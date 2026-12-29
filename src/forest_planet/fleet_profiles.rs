@@ -338,7 +338,43 @@ pub struct ValidatedGarageLedger {
     charge_spent: f64,
 }
 
+/// Serializable *untrusted* combined-checkpoint payload. Decode and check
+/// against the actual frozen effective catalog before accessing the ledger.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GarageLedgerRecord {
+    profile_version: u32,
+    face_resolution: u32,
+    vehicle_prices: [f64; 5],
+    battery_capacities_kwh: [f64; 5],
+    charge_prices_per_kwh: [f64; 5],
+    owned: [bool; 5],
+    battery_kwh: [f64; 5],
+    purchase_spent: f64,
+    charge_spent: f64,
+}
+impl GarageLedgerRecord {
+    pub fn validate(self, profiles: &FleetProfiles) -> Result<ValidatedGarageLedger, String> {
+        let ledger = profiles.validate_normal_garage_ledger(self.profile_version,
+            self.face_resolution, self.owned, self.battery_kwh, self.purchase_spent,
+            self.charge_spent)?;
+        let same = (0..5).all(|i| self.vehicle_prices[i].to_bits() == ledger.vehicle_prices[i].to_bits()
+            && self.battery_capacities_kwh[i].to_bits() == ledger.battery_capacities_kwh[i].to_bits()
+            && self.charge_prices_per_kwh[i].to_bits() == ledger.charge_prices_per_kwh[i].to_bits());
+        if !same { return Err("Fahrstand benötigt das gespeicherte Flottenprofil".into()); }
+        Ok(ledger)
+    }
+}
+
 impl ValidatedGarageLedger {
+    pub fn checkpoint_record(&self) -> GarageLedgerRecord {
+        GarageLedgerRecord { profile_version: self.profile_version,
+            face_resolution: self.face_resolution, vehicle_prices: self.vehicle_prices,
+            battery_capacities_kwh: self.battery_capacities_kwh,
+            charge_prices_per_kwh: self.charge_prices_per_kwh,
+            owned: self.owned, battery_kwh: self.battery_kwh,
+            purchase_spent: self.purchase_spent, charge_spent: self.charge_spent }
+    }
     pub fn purchase_spent(&self) -> f64 {
         self.purchase_spent
     }
@@ -432,6 +468,26 @@ impl FleetProfiles {
         let path = asset_root.join("balancing.toml");
         let source = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         Self::from_toml(&source).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Associate the unchanged vehicle catalog with the *existing* unified
+    /// fine world field rather than creating a separate old fleet raster.
+    /// Legacy FleetProfiles::load and historical slot validation remain exact.
+    pub fn load_for_global(asset_root: &Path, existing_face_resolution: u32) -> Result<Self, String> {
+        let profiles = Self::load(asset_root)?;
+        profiles.for_global_field(existing_face_resolution)
+    }
+
+    pub fn for_global_field(mut self, existing_face_resolution: u32) -> Result<Self, String> {
+        self.validate()?;
+        // Cannot import thaw here: this catalog is also compiled in balancing
+        // and the asset-only fleet preview. This is the E249 fine identity.
+        if existing_face_resolution != 262_144 {
+            return Err("Waldflotte benötigt das kanonische feine Weltraster (262144)".into());
+        }
+        self.face_resolution = existing_face_resolution;
+        self.validate()?;
+        Ok(self)
     }
 
     pub fn from_toml(source: &str) -> Result<Self, String> {
@@ -538,6 +594,24 @@ mod tests {
         changed = fleet.clone();
         changed.tiers[0].price_per_kwh += 1.0;
         assert!(!proof.matches_profile(&changed));
+    }
+
+    #[test]
+    fn fine_fleet_association_keeps_catalog_terms_and_rejects_legacy_ledger() {
+        let historical = FleetProfiles::from_toml(SOURCE).unwrap();
+        let original = historical.validate_normal_garage_ledger(historical.version,
+            historical.face_resolution, [false;5], [0.;5], 0., 0.).unwrap();
+        let fine = historical.clone().for_global_field(262_144).unwrap();
+        assert_eq!(fine.face_resolution, 262_144);
+        assert_eq!(historical.face_resolution, 32_768);
+        let mut old = historical.clone(); old.face_resolution = fine.face_resolution;
+        assert_eq!(toml::to_string(&old).unwrap(), toml::to_string(&fine).unwrap());
+        assert!(!original.matches_profile(&fine));
+        assert!(original.checkpoint_record().validate(&fine).is_err());
+        let typed = fine.validate_normal_garage_ledger(fine.version, fine.face_resolution,
+            [false;5], [0.;5], 0., 0.).unwrap();
+        assert!(typed.checkpoint_record().validate(&fine).is_ok());
+        assert!(historical.for_global_field(32_768).is_err());
     }
 
     #[test]

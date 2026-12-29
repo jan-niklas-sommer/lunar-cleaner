@@ -88,3 +88,5 @@ Voraussetzung: konkrete Funktionen integriert, A soweit für den Produktbuild er
 **29.12. E264 assets:** --weather optionaler Stage-/Verify-Abschluss mit sieben zusaetzlichen originalen getrackten Dateien; nur AST und Git-Pfadbestand. Block A/B erst echte Stage/Verify + Bilder/Ton/WeatherNative. Siehe E264-assets.md.
 
 **29.12. E264 Weltzeit:** 30Hz-Phase aus bestaetigtem simuliertem dt + separater Frame-Serial, exakt gespeicherte Bruchbits, keine zweite Uhr; Quellregressionen fuer Pause, Subtick, Wiederholung, fremdes Profil und cold resume geschrieben. Block A/D: tatsaechliche Session-/Extended-Checkpoint-/Guest-Binding und Native-Zeitprobe. Siehe E264-world-time.md.
+
+**29.12. E267:** gemeinsame vorhandene Flotte mit typed GarageSpend/GroundDisc, expliziter Fine-Profilassoziation, gleiche alte Fahr-/VFX-/Audio-Pfade, no-clobber detached Garage. Block A/B/D: echte Session-Owner-Hooks, breite Fine-Kappen (UFO/Hovercraft 4M Scanlimit), voller realer Kauf/Fahrt/Sitz/Save/Rejoin. Siehe E267-unified-fleet.md. Keine native Aktivierung oder Tests.

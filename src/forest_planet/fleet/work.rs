@@ -303,6 +303,15 @@ impl Garage {
         e: &mut ForestEconomy,
         i: usize,
     ) -> Result<(), String> {
+        self.buy_with(profiles, i, e.sandbox(), |_, spend| e.pay_vehicle(spend.cost()))
+    }
+    pub(super) fn buy_via(&mut self, profiles: &FleetProfiles, owner: &mut dyn FleetAuthority,
+        i: usize) -> Result<(), String> {
+        let sandbox = owner.economy().sandbox();
+        self.buy_with(profiles, i, sandbox, |before, spend| owner.pay_vehicle(spend, before, profiles))
+    }
+    fn buy_with(&mut self, profiles: &FleetProfiles, i: usize, sandbox: bool,
+        mut pay: impl FnMut(&Garage, GarageSpend) -> Result<(), String>) -> Result<(), String> {
         let p = profiles.tiers.get(i).ok_or("Fahrzeug unbekannt")?;
         if self.owned[i] {
             return Ok(());
@@ -313,8 +322,8 @@ impl Garage {
                 profiles.tiers[i - 1].name
             ));
         }
-        if !e.sandbox() {
-            e.pay_vehicle(p.price)?;
+        if !sandbox {
+            pay(self, GarageSpend { tier: i, kind: GarageSpendKind::Purchase, cost: p.price })?;
             self.paid += p.price;
         }
         self.owned[i] = true;
@@ -328,6 +337,16 @@ impl Garage {
         i: usize,
         dt: f64,
     ) -> Result<(), String> {
+        self.charge_with(profiles, i, dt, e.sandbox(), e.balance(), |_, spend| e.pay_vehicle(spend.cost()))
+    }
+    pub(super) fn charge_via(&mut self, profiles: &FleetProfiles, owner: &mut dyn FleetAuthority,
+        i: usize, dt: f64) -> Result<(), String> {
+        let (sandbox, balance) = (owner.economy().sandbox(), owner.economy().balance());
+        self.charge_with(profiles, i, dt, sandbox, balance, |before, spend| owner.pay_vehicle(spend, before, profiles))
+    }
+    fn charge_with(&mut self, profiles: &FleetProfiles, i: usize, dt: f64,
+        sandbox: bool, balance: f64, mut pay: impl FnMut(&Garage, GarageSpend) -> Result<(), String>,
+    ) -> Result<(), String> {
         if !dt.is_finite() || dt < 0. || !self.owned.get(i).copied().unwrap_or(false) {
             return Err("Ungültiger Ladevorgang".into());
         }
@@ -337,12 +356,12 @@ impl Garage {
             return Ok(());
         }
         let mut amount = (p.charge_kw * dt / 3600.).min(need);
-        if !e.sandbox() {
-            amount = amount.min(e.balance() / p.price_per_kwh);
+        if !sandbox {
+            amount = amount.min(balance / p.price_per_kwh);
             if amount <= 0. {
                 return Err("Zum Laden erst zu Fuß Schnee räumen".into());
             }
-            e.pay_vehicle(amount * p.price_per_kwh)?;
+            pay(self, GarageSpend { tier: i, kind: GarageSpendKind::Charge { delivered_kwh: amount, elapsed_s: dt }, cost: amount * p.price_per_kwh })?;
             self.charge_cost += amount * p.price_per_kwh;
         }
         self.battery[i] = (self.battery[i] + amount).min(p.capacity_kwh);

@@ -81,11 +81,12 @@ pub(super) fn animate(
     mut motion: Local<Motion>,
     pilot: Res<Pilot>,
     world: Res<WorldView>,
-    play: Res<GlobePlay>,
+    play: PlayRead,
     roots: Query<(Entity, &Transform), With<Rig>>,
     children: Query<&Children>,
     mut joints: Query<(&Name, &mut Transform), Without<Rig>>,
 ) {
+    let Some(play) = play.view() else { return; };
     let Some(i) = f.index else {
         *motion = Motion::default();
         return;
@@ -120,7 +121,7 @@ pub(super) fn animate(
                 .body_to_local(
                     f.work
                         .aim_body
-                        .unwrap_or_else(|| drive::surface(&world, &play.frost, at)),
+                        .unwrap_or_else(|| drive::surface(&world, play.frost, at)),
                 )
                 .as_vec3();
             Head::solve(p, pose, target)

@@ -35,7 +35,7 @@ fn visible_point([a, b, c]: [Vec3; 3], alpha: Vec3) -> Option<Vec3> {
 impl Scene<'_, '_, '_> {
     pub(super) fn tree_points(
         &self,
-        play: &GlobePlay,
+        play: &dyn FleetAuthority,
         p: &VehicleProfile,
         head: Mount,
         tracker: &Tracker,
@@ -160,7 +160,7 @@ impl Scene<'_, '_, '_> {
                     model_point: metres / pose.scale.as_dvec3(),
                     ..anchor
                 };
-                if !play.object_marks.coverage_at(&site).is_some_and(|x| x > 0.) {
+                if !play.object_marks().coverage_at(&site).is_some_and(|x| x > 0.) {
                     continue;
                 }
                 if higher {

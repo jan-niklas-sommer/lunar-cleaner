@@ -77,7 +77,7 @@ fn confirmed_contact(area: f64, body: Option<DVec3>) -> bool {
 pub(super) fn sound(
     mut commands: Commands,
     f: Res<Fleet>,
-    play: Res<GlobePlay>,
+    play: PlayRead,
     pilot: Res<Pilot>,
     time: Res<Time<Real>>,
     world: Res<WorldView>,
@@ -85,6 +85,11 @@ pub(super) fn sound(
     mut clips: ResMut<Assets<SeatSource>>,
     mut mix: Local<SeatMix>,
 ) {
+    let Some(play) = play.view() else {
+        if let Some(control) = &mix.target { *control.lock().unwrap() = Target::default(); }
+        mix.seat = None;
+        return;
+    };
     let seat = f.index.filter(|&i| {
         f.driven
             && pilot.captured
@@ -100,7 +105,7 @@ pub(super) fn sound(
         if seat.is_none() {
             return;
         }
-        let source = SeatSource::load(&play.root);
+        let source = SeatSource::load(play.root);
         mix.target = Some(source.target.clone());
         mix.capture = source.capture();
         // One streaming source for the lifetime of the local seat. The decoder
@@ -125,7 +130,7 @@ pub(super) fn sound(
                 f.cockpit,
             )
         };
-        let seat = perspective(drive::surface(&world, &play.frost, f.dir) + f.dir * f.altitude);
+        let seat = perspective(drive::surface(&world, play.frost, f.dir) + f.dir * f.altitude);
         let layers = &mut target[i];
         layers[0] = seat.layer(0.085 * (1. - load).sqrt(), 0.96 + 0.11 * load);
         layers[1] = seat.layer(0.115 * load.sqrt(), 0.85 + 0.26 * load);
@@ -142,7 +147,7 @@ pub(super) fn sound(
             {
                 let impact = hit
                     .body
-                    .unwrap_or_else(|| drive::surface(&world, &play.frost, hit.dir));
+                    .unwrap_or_else(|| drive::surface(&world, play.frost, hit.dir));
                 layers[3] = perspective(impact).layer(0.12, 0.95);
             }
         }

@@ -2,8 +2,8 @@
 //! No second wallet, heat receipt, migration, file writer or legacy activation.
 //! The caller owns a real ValidatedGarageLedger and must install the detached
 //! result with the matching story/network/object checkpoint, never separately.
-//! Until the production fleet and globe share the same fine raster, restoring
-//! this combination fails closed rather than converting an older fleet save.
+//! Exact fine-field association is explicit. Never convert an older fleet
+//! save or select its legacy file as a unified checkpoint.
 use crate::{
     fleet_profiles::{FleetProfiles, ValidatedGarageLedger},
     global_save_adapter::{
@@ -165,8 +165,8 @@ pub fn restore_global_with_garage(
     captured: &CapturedGlobalFleet,
     asset_root: &Path,
 ) -> Result<LoadedGlobalFleet, String> {
-    let profiles = FleetProfiles::load(asset_root)?;
     let snapshot = &captured.forest;
+    let profiles = FleetProfiles::load_for_global(asset_root, snapshot.frost.face_resolution)?;
     validate_fleet(
         &profiles,
         &captured.garage,

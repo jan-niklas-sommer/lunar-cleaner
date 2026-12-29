@@ -109,7 +109,7 @@ pub(super) fn present(
     mut commands: Commands,
     assets: Res<AssetServer>,
     f: Res<Fleet>,
-    play: Res<GlobePlay>,
+    play: PlayRead,
     pilot: Res<Pilot>,
     world: Res<WorldView>,
     time: Res<Time>,
@@ -118,6 +118,13 @@ pub(super) fn present(
     mut pending: Local<Option<(usize, u8, WorldAssetRoot)>>,
     mut failures: MessageReader<UntypedAssetLoadFailedEvent>,
 ) {
+    let Some(play) = play.view() else {
+        *pending = None;
+        for (entity, _, _) in &mut rigs {
+            commands.entity(entity).try_despawn();
+        }
+        return;
+    };
     for failure in failures.read() {
         if failure.path.path().starts_with("models/waldflotte") {
             error!("WALDFLOTTE Ladefehler {} • {}", failure.path, failure.error);
@@ -138,7 +145,7 @@ pub(super) fn present(
     } else {
         2
     };
-    let pose = f.pose(&world, pilot.frame, &play.frost, time.elapsed_secs());
+    let pose = f.pose(&world, pilot.frame, play.frost, time.elapsed_secs());
     let mut previous_lod = None;
     for (e, rig, mut t) in &mut rigs {
         if rig.0 != i {
@@ -486,7 +493,7 @@ pub(super) fn effects(
     f: Res<Fleet>,
     time: Res<Time>,
     pilot: Res<Pilot>,
-    play: Res<GlobePlay>,
+    play: PlayRead,
     world: Res<WorldView>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut layer: Single<(&Mesh3d, &mut Visibility), With<LightSheet>>,
@@ -497,6 +504,7 @@ pub(super) fn effects(
     light.intensity = 0.;
     let (handle, vis) = &mut *layer;
     **vis = Visibility::Hidden;
+    let Some(play) = play.view() else { return; };
     let Some(i) = f.index.filter(|&i| i == UFO && f.driven && !f.menu) else {
         return;
     };
@@ -510,7 +518,7 @@ pub(super) fn effects(
     let ground = |dir| {
         pilot
             .frame
-            .body_to_local(drive::surface(&world, &play.frost, dir))
+            .body_to_local(drive::surface(&world, play.frost, dir))
             .as_vec3()
     };
     let ring = |fx: &mut Strip, dir: DVec3, r: f32, width: f32, col: Vec3, alpha: f32| {

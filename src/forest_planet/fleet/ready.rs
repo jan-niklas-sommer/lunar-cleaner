@@ -40,10 +40,11 @@ pub(super) fn install(app: &mut App) {
 fn request(
     mut target: ResMut<FirstGround>,
     mut f: ResMut<Fleet>,
-    play: Res<GlobePlay>,
+    play: PlayRead,
     camera: Single<Entity, With<GlobalCamera>>,
     ground: Query<(Entity, &GlobalStreamChunkPart), With<MeshMaterial3d<global_materials::Ground>>>,
 ) {
+    let Some(play) = play.view() else { return; };
     if f.ready || !play.snow_ready {
         return;
     }

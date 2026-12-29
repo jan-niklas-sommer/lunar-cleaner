@@ -50,7 +50,7 @@ impl Work {
 impl Fleet {
     pub(super) fn step(
         &mut self,
-        play: &mut GlobePlay,
+        play: &mut dyn FleetAuthority,
         world: &WorldView,
         _stream: &GlobalStreamRender,
         input: Controls,
@@ -73,7 +73,7 @@ impl Fleet {
                 self.speed = 0.;
                 self.work.stop();
                 self.dirty = true;
-                if let Err(e) = self.garage.charge(&self.profiles, &mut play.economy, i, dt) {
+                if let Err(e) = self.garage.charge_via(&self.profiles, play, i, dt) {
                     self.charging = false;
                     return Err(e);
                 }
@@ -347,7 +347,7 @@ impl Fleet {
         pilot: &mut Pilot,
         stream: &mut GlobalStreamRender,
         camera: &mut Transform,
-        play: &GlobePlay,
+        play: &dyn FleetAuthority,
     ) {
         pilot.dir = self.dir;
         pilot.heading = self.heading;
@@ -359,9 +359,9 @@ impl Fleet {
             .set_observers(&[pilot.dir])
             .expect("vehicle observer");
         *camera = if self.manual_roof() {
-            self.gun_view(world, pilot.frame, &play.frost)
+            self.gun_view(world, pilot.frame, play.frost())
         } else {
-            self.chase_view(pilot.frame, |at| surface(world, &play.frost, at))
+            self.chase_view(pilot.frame, |at| surface(world, play.frost(), at))
         };
     }
 

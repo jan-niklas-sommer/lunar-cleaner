@@ -144,7 +144,7 @@ fn draw(
     f: Res<Fleet>,
     time: Res<Time>,
     pilot: Res<Pilot>,
-    play: Res<GlobePlay>,
+    play: PlayRead,
     world: Res<WorldView>,
     detail: Res<Detail>,
     rigs: Query<(Entity, &Rig)>,
@@ -160,6 +160,10 @@ fn draw(
     for (_, _, mut light) in &mut lamps {
         light.intensity = 0.;
     }
+    let Some(play) = play.view() else {
+        for (_, _, mut v, _) in &mut slots { *v = Visibility::Hidden; }
+        return;
+    };
     let rig = f
         .index
         .filter(|&i| has_devices(i) && f.driven && !f.menu && f.work.active)
@@ -176,7 +180,7 @@ fn draw(
     let ground = |dir| {
         pilot
             .frame
-            .body_to_local(drive::surface(&world, &play.frost, dir))
+            .body_to_local(drive::surface(&world, play.frost, dir))
             .as_vec3()
     };
     let t = time.elapsed_secs() * if detail.reduced { 0.42 } else { 1. };

@@ -398,9 +398,9 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
     );
 }
 
-fn notice(f: &Fleet, play: &GlobePlay, pilot: &Pilot, ready: bool) -> String {
+fn notice(f: &Fleet, play: &authority::Presentation, pilot: &Pilot, ready: bool) -> String {
     if play.fatal_visual {
-        return play.status.clone();
+        return play.status.to_owned();
     }
     if !ready {
         return "Wald und Schneedecke werden geladen …".into();
@@ -438,7 +438,7 @@ fn notice(f: &Fleet, play: &GlobePlay, pilot: &Pilot, ready: bool) -> String {
                 .replace('.', ",");
         }
     } else if !f.menu {
-        return play.status.clone();
+        return play.status.to_owned();
     }
     String::new()
 }
@@ -446,7 +446,7 @@ fn notice(f: &Fleet, play: &GlobePlay, pilot: &Pilot, ready: bool) -> String {
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn paint(
     f: Res<Fleet>,
-    play: Res<GlobePlay>,
+    play: PlayRead,
     pilot: Res<Pilot>,
     stream: Res<GlobalStreamRender>,
     window: Single<&Window, With<PrimaryWindow>>,
@@ -459,7 +459,12 @@ pub(super) fn paint(
     mut tints: Query<(&Tint, &mut Node, &mut BackgroundColor), Without<Dock>>,
     mut lines: Query<(&Label, &mut Text)>,
 ) {
+    let Some(play) = play.view() else {
+        for (_, _, mut vis, _) in &mut cards { *vis = Visibility::Hidden; }
+        return;
+    };
     for parent in &old {
+        if !play.legacy { break; }
         if let Ok(mut n) = original.get_mut(parent.parent()) {
             let display = if play.shop {
                 Display::Flex
@@ -493,7 +498,7 @@ pub(super) fn paint(
         f.ready && stream.observers_ready() && play.snow_ready,
     );
     for (d, mut node, mut vis, mut transform) in &mut cards {
-        let show = !play.shop
+        let show = !play.shop && (play.legacy || f.driven || f.menu)
             && match d {
                 Dock::Garage => f.menu,
                 Dock::Instrument => !f.menu && f.driven,
