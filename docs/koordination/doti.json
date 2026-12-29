@@ -1896,8 +1896,8 @@
     },
     {
       "task": "E271-CANDIDATE-PACKAGER",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/studio/build/Build-ForestCandidate.ps1",
         "tools/studio/build/Start-ForestCandidate.ps1",
@@ -1906,8 +1906,8 @@
         "tools/forest_release_asset_contract.py",
         "docs/abnahme/E271-candidate-assets.md"
       ],
-      "note": "Explicit opt-in exact immutable selected station candidate package and isolated user slot, no build execution/LATEST/default release or sharing",
-      "updated": "2026-12-29T16:41:39+00:00"
+      "note": "5a736495 isolated actual clean source candidate package and launcher script; real build/verify by E250",
+      "updated": "2026-12-29T16:52:25+00:00"
     },
     {
       "task": "E268-COMBINED-INDUSTRY-CORE",
@@ -1969,6 +1969,21 @@
       ],
       "note": "Explicit combined actual V6 selected normal station plus Industry/Storage and compact opt-in, private slots, actual combined proof and no tick until restored roots. Coordinate Dev2 witness",
       "updated": "2026-12-29T16:52:05+00:00"
+    },
+    {
+      "task": "E268-COMBINED-PHYSICAL-WITNESS",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_homebase.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_robots.rs",
+        "examples/support/forest_session_gas_sites.rs",
+        "examples/support/forest_session_station.rs",
+        "docs/abnahme/E268-combined-station-industry-witness.md"
+      ],
+      "note": "Actual combined original selected Homebase measured reservation and paid regional structures/robots/pipe/gas current and detached proof, no extra collider/ledger",
+      "updated": "2026-12-29T16:52:26+00:00"
     }
   ],
   "acks": [
@@ -2030,5 +2045,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:52:05+00:00"
+  "reported_at": "2026-12-29T16:52:26+00:00"
 }
