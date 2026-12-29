@@ -63,6 +63,7 @@ pub(super) fn install(app:&mut App,root:&Path) {
     app.add_plugins(MaterialPlugin::<GroundSnow>::default())
         .add_systems(Startup,setup)
         .add_systems(PostUpdate,synchronize.after(TransformSystems::Propagate)
+            .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
             .before(bevy::asset::AssetEventSystems)
             .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
 }
@@ -111,13 +112,26 @@ fn same_pose(a:&Transform,b:&Transform)->bool {
         &&a.rotation.dot(b.rotation).abs()>=1.0-1e-6
 }
 fn canonical(world:&World,stream:&GlobalStreamRender,source:&Handle<StandardMaterial>,id:ChunkId,r:&SnowResident,
-    material:&Handle<GroundSnow>)->Option<(Entity,PaintedGroundSnow,bool)> {
+    staged:bool,material:&Handle<GroundSnow>)->Option<(Entity,PaintedGroundSnow,bool)> {
     let (e,mesh)=r.part.as_ref()?;
     let entity=*e;
     let parent=r.parent;
     let part=world.get::<GlobalStreamChunkPart>(parent)?;
-    if part.staged||part.layer!=StreamSurfaceLayer::Earth||part.request!=r.request
-        ||stream.active_request(id)!=Some(r.request)||stream.active_entities(id)?.0!=parent
+    // Paired publication keeps the actual next Earth+shell hidden one prior
+    // tick. Prepare its optional material before visibility, not after a
+    // different owner publishes a geometry change. Same real canonical mesh.
+    let (request,earth,parent_visibility)=if staged{
+        if !stream.snow_pairing_enabled(){return None;}
+        (stream.staged_request(id),stream.staged_entities(id)?.0,Visibility::Hidden)
+    }else{
+        (stream.active_request(id),stream.active_entities(id)?.0,Visibility::Visible)
+    };
+    if part.staged!=staged||part.layer!=StreamSurfaceLayer::Earth||part.request!=r.request
+        ||request!=Some(r.request)||earth!=parent
+        ||world.get::<Visibility>(parent)!=Some(&parent_visibility)
+        ||world.get::<Visibility>(entity)!=Some(&Visibility::Inherited)
+        ||world.get::<InheritedVisibility>(parent)?.get()==staged
+        ||world.get::<InheritedVisibility>(entity)?.get()==staged
         ||part.request.spec.id!=id||world.get::<ChildOf>(parent).is_some()
         ||world.get::<ChildOf>(entity)?.parent()!=parent||world.get::<Transform>(entity)?!=&Transform::IDENTITY
         ||world.get::<Mesh3d>(entity)?.id()!=mesh.id()
@@ -214,7 +228,9 @@ fn synchronize(world:&mut World) {
         }
         let candidates= {
             let stream=world.resource::<GlobalStreamRender>();let snow=world.resource::<GlobeSnow>();
-            snow.resident.iter().filter_map(|(&id,r)|canonical(world,stream,&source,id,r,&material)).collect::<Vec<_>>()
+            snow.resident.iter().filter_map(|(&id,r)|canonical(world,stream,&source,id,r,false,&material))
+                .chain(snow.staged.iter().filter_map(|(&id,r)|canonical(world,stream,&source,id,r,true,&material)))
+                .collect::<Vec<_>>()
         };
         let wanted=candidates.iter().map(|(e,_,_)|*e).collect::<BTreeSet<_>>();
         restore_unwanted(world,Some(&material),&wanted);
