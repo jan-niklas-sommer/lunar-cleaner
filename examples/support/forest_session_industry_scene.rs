@@ -716,7 +716,7 @@ struct RobotGroundSink<'a>{pending:&'a mut BTreeSet<ChunkId>,
 /// A temporary borrow of the one actual Fleet during the same confirmed
 /// Industry dispatch. The opaque demand was prepared by that Fleet itself;
 /// no battery copy, requested kWh from the UI or independent power clock.
-struct StoragePowerSink<'a>{fleet:&'a mut fleet::Fleet,demand:Option<fleet::FleetStorageDemand>,frame:global_world_time::ConfirmedWorldFrame}
+struct StoragePowerSink<'a>{fleet:&'a mut fleet::Fleet,demand:Option<fleet::FleetStorageDemand>,frame:global_world_time::ConfirmedWorldFrame,role:SessionRole}
 pub(super) struct IndustryScene<'a>{world:&'a World,home:DVec3,identity:replica::WorldIdentity,forest:save::ForestWorldIdentity,source:u64,scene_ready:bool,actor:Option<DVec3>,candidate:Option<BuildCandidate>,gas:Option<native_gas::GasSiteProof>,
     station_plan:Option<&'a NormalHomebasePlan>,
     generator_expected:Option<FrozenGasGeneratorTerms>,generator_root:Option<PathBuf>,generator_candidate:Option<GeneratorBuildCandidate>,
@@ -821,7 +821,7 @@ impl<'a> IndustryScene<'a>{
             return Ok(self); // supply still advances independently; no local consumer
         }
         if let Some(demand)=native_fleet::prepare_industry_storage_demand(self.world,play,owner,fleet,frame)?{
-            self.storage_power=Some(StoragePowerSink{fleet,demand:Some(demand),frame});
+            self.storage_power=Some(StoragePowerSink{fleet,demand:Some(demand),frame,role:bridge.role()});
         }
         Ok(self)
     }
@@ -1000,7 +1000,14 @@ impl NativeIndustryScene for IndustryScene<'_>{
             return Err("foreign supply frame".into());
         }
         let Some(sink)=self.storage_power.as_ref()else{return Ok(Vec::new());};
-        if b.role()!=SessionRole::Solo||b.extended_active_frame()!=Some(sink.frame){return Err("foreign parked Fleet storage demand".into());}
+        let local=match b.role(){
+            SessionRole::Solo=>true,
+            SessionRole::Host=>b.hd_combined_network_terms().is_some()&&!b.hd_network_quarantined()
+                &&!b.host_industry_topology_locked()&&b.host_industry_topology_binding().is_none()
+                &&b.network_world()==Some(self.identity),
+            SessionRole::Guest=>false,
+        };
+        if !local||b.role()!=sink.role||b.extended_active_frame()!=Some(sink.frame){return Err("foreign parked Fleet storage demand".into());}
         Ok(sink.demand.as_ref().map(|d|vec![d.request()]).unwrap_or_default())
     }
     // The historic untyped tuple path cannot add kWh to the native Fleet.

@@ -451,7 +451,7 @@ pub(super) fn dispatch(world:&mut World,contacts:&mut SystemState<SceneContactQu
     let pending=world.resource::<IndustryInput>().pending;
     let station=pending.filter(|(_,c)|station_runtime::is_command(*c));
     if station.is_some(){world.resource_mut::<IndustryInput>().pending=None;}
-    station_runtime::dispatch(world,station,pending.is_some()&&station.is_none());
+    let station_paid=station_runtime::dispatch(world,station,pending.is_some()&&station.is_none());
     world.resource_scope(|world,mut play:Mut<NativeSessionPlay>|{
         world.resource_scope(|world,mut owner:Mut<ExtendedSessionOwner>|{
             world.resource_scope(|world,mut adapter:Mut<NativeSessionIndustry>|{
@@ -474,9 +474,9 @@ pub(super) fn dispatch(world:&mut World,contacts:&mut SystemState<SceneContactQu
                     // A new paid original root may still await its presentation
                     // row. Do not let another robot traverse that changed yard
                     // until the immutable paid envelope is installed below.
-                    let mut allow_robot_work=true;
+                    let mut allow_robot_work=!station_paid;
                     if let Some((identity,command))=input.pending.take(){
-                        if play.bridge.extended_world_identity()==Some(identity)&&owner.world_identity()==identity{
+                        if !station_paid&&play.bridge.extended_world_identity()==Some(identity)&&owner.world_identity()==identity{
                             let result=handle_command(world,&mut play,&mut owner,&mut adapter,&mut input,command,contacts);
                             match result{Ok((text,paid))=>{allow_robot_work=!paid;notice(world,Ok(text),paid)},Err(error)=>notice(world,Err(error),false)}
                         }
@@ -489,7 +489,7 @@ pub(super) fn dispatch(world:&mut World,contacts:&mut SystemState<SceneContactQu
                     // admission until a dynamic barrier exists. The newly
                     // clear field remains physically clear, but actual
                     // reveal is deferred (expected, not a visual failure).
-                    let gas=if play.bridge.host_industry_topology_locked(){None}else{
+                    let gas=if station_paid||play.bridge.host_industry_topology_locked(){None}else{
                         world.get_resource::<native_gas::NativeGasSites>().and_then(|g|g.next_reveal(world,&play,owner.industry().unwrap().supply().revealed_fields()))
                     };
                     if let Some(proof)=gas{
@@ -505,7 +505,15 @@ pub(super) fn dispatch(world:&mut World,contacts:&mut SystemState<SceneContactQu
                             }
                         }
                     }
-                    let result=if world.contains_resource::<MeltWetness>(){
+                    // A successful original Station payment changed
+                    // physical support. Run no further dynamic consumer or
+                    // work in that frame. The actual existing stationary
+                    // supply/industry frontier MUST still advance once:
+                    // finish_confirmed_frame rejects an omitted industry
+                    // tick. No extra daylight clock or dummy receipt.
+                    let result=if station_paid{
+                        tick_actual_industry(world,&mut play,&mut owner,&mut adapter,input.home,false,None,None,None)
+                    }else if world.contains_resource::<MeltWetness>(){
                         world.resource_scope(|w,mut wet:Mut<MeltWetness>|tick_with_optional_storage(w,&mut play,&mut owner,&mut adapter,input.home,allow_robot_work,Some(&mut *wet)))
                     }else{tick_with_optional_storage(world,&mut play,&mut owner,&mut adapter,input.home,allow_robot_work,None)};
                     if let Err(e)=result {play.fatal_visual=true;play.status=format!("Industrie-Rahmen: {e}");}

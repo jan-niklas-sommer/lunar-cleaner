@@ -32,3 +32,16 @@ implemented. Native real receipts, reserve consistency, selected Host
 and later actual Duo movement/repair/rejoin and all gameplay/audio/
 visual/performance checks remain shared E250. No local builds, tests,
 native execution or source-board write performed here.
+
+The actual station_runtime::dispatch result now separates a successfully
+committed paid original Stage from a review/error/no-command. Only that
+successful receipt suppresses further command, discovery, robot work
+and parked Fleet service in the same open frame, until the corresponding
+original support is re-stamped. Stationary supply/tick still executes
+once with no dynamic consumer or work permit: the existing canonical
+finish_confirmed_frame requires the exact industry frame frontier, so
+omitting the entire tick would incorrectly fault a successful purchase.
+The sole canonical finalizer remains unchanged. The actual temporary
+FleetStorageDemand sink also binds the same selected role at construction
+and revalidates the exact same live Host/no-peer or old Solo role, world,
+source and frame in service_requests before the one source grant.
