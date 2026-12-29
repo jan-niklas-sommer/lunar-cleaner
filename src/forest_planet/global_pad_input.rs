@@ -1,0 +1,163 @@
+//! Native Forest pad sample for the ONE existing RuntimeInput/ControlFrame.
+//! Same default E121 bindings and radial deadzone; no key synthesis, purchase,
+//! network command, camera, tool cadence or simulation owner.
+use crate::{global_gameplay_runtime::RuntimeInput, global_movement::MovementInput};
+use bevy::prelude::*;
+
+pub const DEFAULT_FOREST_PAD_DEADZONE: f32=0.18;
+fn radial(raw:Vec2,deadzone:f32)->Vec2{
+    if !raw.is_finite() || !deadzone.is_finite() || !(0.0..=0.45).contains(&deadzone){
+        return Vec2::ZERO;
+    }
+    let len=raw.length();
+    if !len.is_finite() || len<=deadzone{return Vec2::ZERO;}
+    raw/len*((len.min(1.0)-deadzone)/(1.0-deadzone))
+}
+const PLAY_BUTTONS:[GamepadButton;10]=[
+    GamepadButton::South,GamepadButton::RightTrigger2,GamepadButton::LeftThumb,
+    GamepadButton::LeftTrigger,GamepadButton::RightTrigger,
+    GamepadButton::Start,GamepadButton::DPadUp,GamepadButton::DPadRight,
+    GamepadButton::West,GamepadButton::East,
+];
+
+#[derive(Clone,Copy,Debug,Default)]
+pub struct NativePadFrame {
+    pub movement:MovementInput,
+    pub heat_held:bool,
+    pub previous_tool:bool,
+    pub next_tool:bool,
+    pub pause:bool,
+    pub open_map:bool,
+    pub open_shop:bool,
+    pub interact:bool,
+    pub back:bool,
+    pub wants_capture:bool,
+}
+impl NativePadFrame {
+    /// One actual caller merges with already validated local input. Keys have
+    /// movement priority, mouse look priority. Modal actions and catalog
+    /// selection are issued explicitly by the current Session native owner.
+    pub fn merge_movement(self, mut input:RuntimeInput)->RuntimeInput{
+        if !input.controls_enabled || input.shop_open { return input; }
+        if input.movement.forward==0. && input.movement.right==0.{
+            input.movement.forward=self.movement.forward;
+            input.movement.right=self.movement.right;
+        }
+        if input.movement.yaw_rad==0. && input.movement.pitch_rad==0.{
+            input.movement.yaw_rad=self.movement.yaw_rad;
+            input.movement.pitch_rad=self.movement.pitch_rad;
+        }
+        input.movement.sprint|=self.movement.sprint;
+        input.movement.jump_pressed|=self.movement.jump_pressed;
+        input.heat_held|=self.heat_held;
+        input
+    }
+}
+
+#[derive(Resource,Default)]
+pub struct NativePadInput {
+    selected:Option<Entity>,
+    armed:bool,
+}
+impl NativePadInput {
+    pub fn reset(&mut self){ self.selected=None; self.armed=false; }
+
+    /// The existing input owner calls once per native frame with actual focused
+    /// window/current playable scene and no modal/fleet ownership. Re-arm only
+    /// after neutral release, including a newly connected controller, so a held
+    /// heat/jump cannot leak through closing a menu, loading or focus loss.
+    ///
+    /// The caller consumes modal edges (Pause > Map > Shop > movement) once
+    /// before the ordinary keyboard/mouse filter and one existing bridge tick.
+    pub fn sample<'a>(
+        &mut self, pads:impl IntoIterator<Item=(Entity,&'a Gamepad)>,
+        focused:bool, gameplay_ready:bool, modal_or_fleet:bool, dt_s:f64,
+        deadzone:f32,
+    )->Option<NativePadFrame>{
+        if !focused || !gameplay_ready || modal_or_fleet || !dt_s.is_finite() || dt_s<0.
+            || !deadzone.is_finite() || !(0.0..=0.45).contains(&deadzone){
+            self.armed=false;
+            return None;
+        }
+        let pads=pads.into_iter().collect::<Vec<_>>();
+        let current=pads.iter().find(|(e,_)|Some(*e)==self.selected).copied();
+        let activity=|p:&Gamepad| {
+            radial(p.left_stick(),deadzone)!=Vec2::ZERO
+                || radial(p.right_stick(),deadzone)!=Vec2::ZERO
+                || PLAY_BUTTONS.iter().any(|b|p.pressed(*b) || p.just_pressed(*b))
+        };
+        let chosen=match current {
+            Some(p) if activity(p.1)=>Some(p),
+            Some(p)=>pads.iter().filter(|(_,pad)|activity(pad))
+                .min_by_key(|(e,_)|e.to_bits()).copied().or(Some(p)),
+            None=>pads.iter().filter(|(_,pad)|activity(pad))
+                .min_by_key(|(e,_)|e.to_bits()).copied()
+                .or_else(||pads.iter().min_by_key(|(e,_)|e.to_bits()).copied()),
+        };
+        let Some((entity,pad))=chosen else{self.reset();return None;};
+        if self.selected!=Some(entity){self.selected=Some(entity); self.armed=false;}
+        if !pad.left_stick().is_finite() || !pad.right_stick().is_finite() {
+            self.armed=false;
+            return None;
+        }
+        let trigger_values=[GamepadButton::LeftTrigger2,GamepadButton::RightTrigger2];
+        if trigger_values.iter().any(|button|pad.get(*button).is_some_and(|v|!v.is_finite())) {
+            self.armed=false;
+            return None;
+        }
+        if !self.armed{
+            // Same neutral analogue release threshold as E121, not merely
+            // below Bevy's digital RT threshold. No held trigger through modal.
+            let triggers_neutral=trigger_values.iter().all(|button|pad.get(*button).is_none_or(|v|v<=0.12));
+            if !activity(pad) && triggers_neutral {self.armed=true;}
+            return None;
+        }
+        use GamepadButton as B;
+        let l=radial(pad.left_stick(),deadzone);
+        let r=radial(pad.right_stick(),deadzone);
+        let pause=pad.just_pressed(B::Start);
+        let open_map=!pause && pad.just_pressed(B::DPadUp);
+        let open_shop=!pause && !open_map && pad.just_pressed(B::DPadRight);
+        if pause || open_map || open_shop{
+            self.armed=false;
+            return Some(NativePadFrame{pause,open_map,open_shop,wants_capture:true,..Default::default()});
+        }
+        // Actual old E121 default 2 rad/s and 50ms per rendered look cap.
+        let look=2.0*dt_s.min(0.05);
+        Some(NativePadFrame{
+            movement:MovementInput{
+                forward:f64::from(l.y),right:f64::from(l.x),
+                sprint:pad.pressed(B::LeftThumb), jump_pressed:pad.just_pressed(B::South),
+                yaw_rad:f64::from(r.x)*look,pitch_rad:f64::from(r.y)*look,
+                ..Default::default()
+            },
+            heat_held:pad.pressed(B::RightTrigger2),
+            previous_tool:pad.just_pressed(B::LeftTrigger)&&!pad.just_pressed(B::RightTrigger),
+            next_tool:pad.just_pressed(B::RightTrigger)&&!pad.just_pressed(B::LeftTrigger),
+            interact:pad.just_pressed(B::West),back:pad.just_pressed(B::East),
+            wants_capture:activity(pad),
+            ..Default::default()
+        })
+    }
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]fn radial_rejects_bad_and_ignores_small_drift(){
+        assert_eq!(radial(Vec2::new(0.15,0.),0.18),Vec2::ZERO);
+        assert_eq!(radial(Vec2::new(f32::NAN,0.),0.18),Vec2::ZERO);
+        assert!((radial(Vec2::X,0.18).length()-1.0).abs()<1e-6);
+    }
+    #[test]fn merge_never_overrides_existing_modal_or_keyboard(){
+        let frame=NativePadFrame{movement:MovementInput{forward:1.,yaw_rad:0.1,..Default::default()},heat_held:true,..Default::default()};
+        let mut input=RuntimeInput::default();
+        input.shop_open=true;
+        assert_eq!(frame.merge_movement(input),input);
+        input.shop_open=false;input.movement.right=-1.;input.movement.yaw_rad=0.2;
+        let result=frame.merge_movement(input);
+        assert_eq!(result.movement.right,-1.);
+        assert_eq!(result.movement.forward,0.);
+        assert_eq!(result.movement.yaw_rad,0.2);
+        assert!(result.heat_held);
+    }
+}
