@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
 from forest_weather_assets import WEATHER_PROFILE, WEATHER_ASSETS, check_weather_manifest
-from forest_fieldbook_assets import FIELDBOOK_ROOT, FIELDBOOK_PROFILE, FIELDBOOK_ASSETS, FIELDBOOK_MARKER, FIELDBOOK_MARKER_BYTES, check_fieldbook_manifest
+from forest_fieldbook_assets import FIELDBOOK_ROOT, FIELDBOOK_PROFILE, FIELDBOOK_ASSETS, FIELDBOOK_MARKER, FIELDBOOK_MARKER_BYTES, FIELDBOOK_MENU_AUDIO, check_fieldbook_manifest
 from forest_owner_tree_bank import (
     OWNER_TREE_COMMIT, OWNER_TREE_STEMS, OWNER_TREE_SOURCE_LABEL,
     OWNER_TREE_RUNTIME, OWNER_TREE_MATERIAL_RUNTIME, ORIGINAL_TREE_SOURCES,
@@ -86,6 +86,7 @@ EXTRA_ROOTS = (
     "assets/studio/skybox-probe/",
     "assets/studio/cozy/hud/",
     FIELDBOOK_ROOT,
+    *sorted(FIELDBOOK_MENU_AUDIO),
     *sorted(WEATHER_ASSETS),
     "assets/forest_preview/",
 )

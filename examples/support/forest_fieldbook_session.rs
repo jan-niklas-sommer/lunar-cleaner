@@ -163,14 +163,19 @@ pub(super) fn install(app:&mut App) {
         .add_plugins((UiLunexPlugins,TabNavigationPlugin,cozy_menu::FieldbookPlugin))
         // Process actual typed messages from the prior UI pass before gameplay
         // input. Escape also releases local capture on its own frame.
-        .add_systems(PreUpdate,book_intents)
+        .add_systems(PreUpdate,book_intents.after(bevy::input::InputSystems))
         .add_systems(Update,open_book_key.before(native_session_input))
         .add_systems(Update,book_sync.after(native_session_dispatch).before(GlobalStreamingRenderSet))
         .add_systems(PostUpdate,book_visibility.after(native_object_scene)
             .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
+    // The existing visual profile was installed before this caller. Keep the
+    // real reduced-motion toggle identical to its actual initial water/UI flag.
+    let quiet=app.world().get_resource::<GlobalWaterSettings>().is_some_and(|settings|settings.reduced_motion);
+    app.world_mut().resource_mut::<FieldState>().quiet=quiet;
+    native_interface::install(app);
 }
-fn open_book_key(keys:Res<ButtonInput<KeyCode>>,mut state:ResMut<FieldState>,mut owner:ResMut<NativeBookController>,play:Option<Res<NativeSessionPlay>>) {
-    if state.is_hidden() && keys.just_pressed(KeyCode::KeyB)
+fn open_book_key(keys:Res<ButtonInput<KeyCode>>,mut state:ResMut<FieldState>,mut owner:ResMut<NativeBookController>,play:Option<Res<NativeSessionPlay>>,map:Res<native_interface::NativeMapFrame>) {
+    if !map.blocks_input() && state.is_hidden() && keys.just_pressed(KeyCode::KeyB)
         && play.as_ref().is_some_and(|p|p.bridge.economy().is_some()) {
         state.present(Page::Pause,"Werkbank im Feldbuch oeffnen.");
         owner.suppress_input=true;
@@ -203,7 +208,7 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
     if !art.loaded(world.resource::<AssetServer>()) {return Err("Original-Feldbuchgrafiken laden noch.".into());}
     let view=world.resource::<WorldView>();
     let play=NativeSessionPlay::open_typed(request,&owner.root,&view.terrain,&view.layout,&view.support,
-        owner.direction,owner.heading,false)?;
+        owner.direction,owner.heading,false,true)?;
     if play.bridge.role()==SessionRole::Host {owner.issued_host_ticket=true;}
     world.insert_resource(play);
     owner.active_slot=slot;
@@ -230,6 +235,7 @@ fn save_active(world:&World,owner:&mut NativeBookController)->Result<(),String> 
     Ok(())
 }
 fn clear_owner(world:&mut World,owner:&mut NativeBookController) {
+    native_interface::clear(world);
     if let Some(mut play)=world.remove_resource::<NativeSessionPlay>() {
         if play.bridge.role()==SessionRole::Guest {let _=play.controls.disconnect_guest(&mut play.bridge);}
         // Drop the sole bridge; old transport workers stop with its link.
@@ -345,7 +351,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
         _=>Ok(()), // stale/duplicate/inapplicable action cannot mutate authority
     }
 }
-fn book_intents(world:&mut World, readers:&mut SystemState<(MessageReader<FieldIntent>,MessageReader<ForestBookIntent>)>) {
+pub(super) fn book_intents(world:&mut World, readers:&mut SystemState<(MessageReader<FieldIntent>,MessageReader<ForestBookIntent>)>) {
     let intents:Vec<_>={let (mut ordinary,mut forest)=readers.get_mut(world);ordinary.read().cloned().map(Intent::Field)
         .chain(forest.read().cloned().map(Intent::Forest)).collect()};
     if intents.is_empty() {return;}
@@ -393,7 +399,7 @@ fn catalog_same(a:&[CatalogItem],b:&[CatalogItem])->bool {
     a.len()==b.len()&&a.iter().zip(b).all(|(a,b)|a.id==b.id&&a.name==b.name&&a.caption==b.caption
         &&a.illustration==b.illustration&&a.price_label==b.price_label&&a.available==b.available&&a.availability_label==b.availability_label)
 }
-fn book_sync(world:&mut World) {
+pub(super) fn book_sync(world:&mut World) {
     world.resource_scope(|world,mut owner:Mut<NativeBookController>|{
         if let Some(play)=world.get_resource::<NativeSessionPlay>() {
             let read=play.controls.hud(&play.bridge).ok();
@@ -435,5 +441,7 @@ fn book_visibility(
         else {commands.entity(*entity).remove::<RenderLayers>();}
         // Actual native dispatcher/object scene exclusively enable a guest.
     }
-    for mut visibility in &mut hud { visibility.set_if_neq(if menu {Visibility::Hidden}else{Visibility::Inherited}); }
+    // The real fieldbook installs the approved Cozy HUD and reticle. Never
+    // show its old standalone text panel or raw crosshair as duplicates.
+    for mut visibility in &mut hud { visibility.set_if_neq(Visibility::Hidden); }
 }

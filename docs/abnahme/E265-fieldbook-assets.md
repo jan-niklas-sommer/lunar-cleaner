@@ -16,3 +16,5 @@ Paketprüfer mit --fieldbook und passenden echten Native-Belegen aufrufen.
 Keine Dateien kopiert, kein Paket gebaut, keine Tests ausgeführt.
 
 Korrektur: zusaetzlich ein getrackter 18. Asset-Eintrag, fieldbook-profile.txt mit exakt forest-fieldbook-v1 + LF, um das native Assetprofil ohne neue serde_json-Abhaengigkeit zu belegen. Stage und unabhängiger Prüfer vergleichen dessen exakte Bytes. Originale 17 PNGs unveraendert.
+
+E270 erweitert den ausdruecklichen Feldbuchabschluss um exakt sechs getrackte Original-Menue-WAVs. Marker und 17 PNGs bleiben unveraendert. Keine Wiedergabe oder Dateikopie.

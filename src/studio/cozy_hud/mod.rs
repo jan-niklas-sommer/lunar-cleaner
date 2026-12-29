@@ -166,13 +166,17 @@ struct Reveal {
 }
 /// Nothing is drawn until the adapter explicitly activates a snapshot.
 pub struct FieldHudPlugin;
+/// Native adapter publishes confirmed data before this existing presentation
+/// chain. Studio callers need no extra scheduling or marker.
+#[derive(SystemSet,Clone,Copy,Debug,Eq,PartialEq,Hash)]
+pub struct FieldHudContentSet;
 impl Plugin for FieldHudPlugin {
     fn build(&self, a: &mut App) {
         a.init_resource::<HudSnapshot>()
             .init_resource::<HudViewport>()
             .init_resource::<Reveal>()
             .add_systems(Startup, spawn)
-            .add_systems(Update, (viewport, update_content, update_reveal).chain())
+            .add_systems(Update, (viewport, update_content, update_reveal).chain().in_set(FieldHudContentSet))
             .add_systems(
                 PostUpdate,
                 layout

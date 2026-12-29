@@ -290,6 +290,17 @@ pub struct GlobalPreviewAudio {
     epoch: Option<u64>,
 }
 impl GlobalPreviewAudio {
+    /// Explicit teardown for actual world/session loss, even without a surface.
+    /// Drop every owned entity, then reset local presentation history.
+    pub fn stop_all(&mut self, commands:&mut Commands) {
+        stop(commands,&mut self.wind);
+        stop(commands,&mut self.foot);
+        stop(commands,&mut self.ignition);
+        self.heat.stop_all(commands);
+        self.melt.stop_all(commands);
+        *self=Self::default();
+    }
+
     pub fn tick(
         &mut self,
         commands: &mut Commands,

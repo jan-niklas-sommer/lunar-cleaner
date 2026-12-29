@@ -18,6 +18,14 @@ mod cozy_hud;
 mod cozy_menu;
 #[path = "support/forest_fieldbook_session.rs"]
 mod native_book;
+#[path = "support/forest_session_interface.rs"]
+mod native_interface;
+#[path = "../src/forest_planet/global_map_adapter.rs"]
+mod global_map_adapter;
+#[path = "../src/forest_planet/global_map_controller.rs"]
+mod global_map_controller;
+#[path = "../src/forest_planet/global_map_ui.rs"]
+mod global_map_ui;
 #[path = "../src/forest_planet/global_cozy_hud.rs"]
 mod global_cozy_hud;
 #[path = "../src/forest_planet/global_building_frost_deform.rs"]
@@ -34,6 +42,8 @@ mod global_save_adapter;
 mod global_session_bridge;
 #[path = "../src/forest_planet/global_session_controls.rs"]
 mod global_session_controls;
+#[path = "../src/forest_planet/global_world_time.rs"]
+mod global_world_time;
 #[path = "../src/forest_planet/global_story_adapter.rs"]
 mod global_story_adapter;
 #[path = "../src/forest_planet/global_story_settings.rs"]
@@ -678,6 +688,7 @@ enum NativeSessionRequest {
 // frost/economy/object marks are copied out of the bridge.
 #[derive(Resource)]
 struct NativeSessionPlay {
+    map_adapter: Option<global_map_adapter::GlobalMapAdapter>,
     controls: GlobalSessionControls,
     bridge: GlobalSessionBridge,
     root: PathBuf,
@@ -754,11 +765,11 @@ impl NativeSessionPlay {
                 NativeSessionRequest::Guest { ticket }
             }
         };
-        Self::open_typed(request,root,terrain,layout,support,direction,heading,sandbox)
+        Self::open_typed(request,root,terrain,layout,support,direction,heading,sandbox,false)
     }
     fn open_typed(
         request:NativeSessionRequest, root:&Path, terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,
-        support:&WorldSupport,direction:DVec3,heading:DVec3,sandbox:bool,
+        support:&WorldSupport,direction:DVec3,heading:DVec3,sandbox:bool,fieldbook:bool,
     ) -> Result<Self,String> {
         let profile=global_save_adapter::global_save_profile(terrain,layout,SNOW_M)?;
         let story_settings:preview_story::StorySettings=global_story_settings::load(root)?;
@@ -787,12 +798,20 @@ impl NativeSessionPlay {
         if bridge.role()==SessionRole::Guest {
             bridge.enable_guest_object_replication(Arc::clone(terrain),Arc::clone(layout))?;
         }
+        // The real story and frost profile are already fixed by SessionStart.
+        // Construct the read-only map just once for explicit fieldbook authority.
+        let (map_adapter,map_status)=if fieldbook && bridge.role()!=SessionRole::Guest {
+            match bridge.surface().ok_or_else(||"confirmed map surface unavailable".to_owned())
+                .and_then(|surface|global_map_adapter::GlobalMapAdapter::new(layout,surface,&story_settings,17)) {
+                Ok(adapter)=>(Some(adapter),String::new()),Err(e)=>(None,format!("Karte: {e}")),
+            }
+        }else{(None,String::new())};
         Ok(Self {
-            controls, bridge, root: root.to_owned(), queued: None, object_scene_frame: None,
+            map_adapter,controls, bridge, root: root.to_owned(), queued: None, object_scene_frame: None,
             object_stamp: None, object_guest_session: None, guest_camera_frame: None,
             wetness_frontier: None,
             history_ready: false, dirty: None, pending: BTreeSet::new(), snow_ready: false,
-            fatal_visual: false, status: String::new(), shop: false, shop_cursor: 0,
+            fatal_visual: false, status: map_status, shop: false, shop_cursor: 0,
         })
     }
     fn notice_session_wetness(&mut self, wet:&mut MeltWetness,tick:&ControlsTick) {
@@ -942,7 +961,7 @@ fn main() -> AppExit {
         app.insert_resource(owner)
             .add_systems(Startup,setup_globe_gameplay)
             .add_systems(Update,mark_solid_meshes.before(native_session_input))
-            .add_systems(Update,(sync_snow,native_session_hud.run_if(resource_exists::<NativeSessionPlay>)).chain().after(GlobalStreamingRenderSet));
+            .add_systems(Update,sync_snow.after(GlobalStreamingRenderSet));
     } else if let Some(role) = session_role {
         let session = NativeSessionPlay::open(role, Path::new(&root), &terrain, &layout,
             &initial_support, start, initial_heading,
@@ -1941,6 +1960,7 @@ fn native_session_input(
     mut play: ResMut<NativeSessionPlay>, window: Single<&Window, With<PrimaryWindow>>,
     book_state: Option<Res<cozy_menu::FieldState>>,
     mut book: Option<ResMut<native_book::NativeBookController>>,
+    map_frame: Option<Res<native_interface::NativeMapFrame>>,
 ) {
     if let (Some(state),Some(book))=(book_state.as_deref(),book.as_deref_mut()) {
         if !state.is_hidden() || book.consume_input_barrier() {
@@ -1958,7 +1978,8 @@ fn native_session_input(
             return;
         }
     }
-    if mouse.just_pressed(MouseButton::Left) && !play.shop && window.focused {
+    let map_blocks=map_frame.as_ref().is_some_and(|map|map.blocks_input());
+    if !map_blocks && mouse.just_pressed(MouseButton::Left) && !play.shop && window.focused {
         pilot.captured = true;
         cursor.visible = false;
         cursor.grab_mode = CursorGrabMode::Locked;
@@ -2001,6 +2022,9 @@ fn native_session_input(
         heat_held: enabled && mouse.pressed(MouseButton::Left) && !mouse.just_pressed(MouseButton::Left),
         controls_enabled: enabled, shop_open: play.shop, shop_allowed: enabled, shop,
     };
+    // The map's central modal decision filters only local control. Keep the
+    // same host/guest poll and never turn a local map into global pause.
+    let input=map_frame.as_ref().map_or(input,|map|map.filter(input));
     // Even while loading, poll the sole session once; no gameplay authority
     // advances without a real current scene and snow presentation.
     play.queued = Some((ControlFrame { local: input, simulation_paused: !scene_ready }, time.delta_secs_f64()));

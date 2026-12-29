@@ -153,6 +153,14 @@ pub struct PreviewHeatAudio {
 }
 
 impl PreviewHeatAudio {
+    /// Native session disappeared; do not retain its last loop or cadence.
+    pub fn stop_all(&mut self, commands:&mut Commands) {
+        if let Some(entity)=self.voice.take() {
+            commands.entity(entity).try_despawn();
+        }
+        *self=Self::default();
+    }
+
     /// The local heat authority already spaced these pulses. At 30 Hz a
     /// quarter-second interval alternates between 7 and 8 frames. Waiting
     /// another 0.25 s from the rounded first frame would drop every other
@@ -249,6 +257,13 @@ pub struct MeltVoice {
     remaining: f32,
 }
 impl MeltVoice {
+    pub fn stop_all(&mut self, commands:&mut Commands) {
+        if let Some(entity)=self.voice.take() {
+            commands.entity(entity).try_despawn();
+        }
+        *self=Self::default();
+    }
+
     pub fn tick(
         &mut self,
         commands: &mut Commands,
