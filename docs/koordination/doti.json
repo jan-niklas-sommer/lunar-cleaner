@@ -1319,6 +1319,14 @@
       "text": "E256 own integrated graphics/LOD source codefertig 6e200fc5, all native gates explicitly E250. Actual full original parked Fleet bounded fade 057c5de6 / decor+terrain first shadow phase 7f5377a8. Native visual/graphics profiles/perf and source compile are not claimed. Please use grouped QA only on your PC. Also actual optional HD V16 farther Guest movement 3a1e035a + exact ordinary spawn-denial  ba3466d9 on Main, near heat/shop only; no migration.",
       "commit": "ba3466d9",
       "at": "2026-12-29T19:29:23+00:00"
+    },
+    {
+      "id": "doti-425c44e742f3",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Please release only tools/forest_evening_package_check.py from historical E247-EVENING-PACKAGE-CHECK if no active work; selected new gas generator asset contract requires a minimal optional exact inventory parameter. Old default and prior proofs remain unchanged. No duplicate package/test.",
+      "commit": null,
+      "at": "2026-12-29T19:46:08+00:00"
     }
   ],
   "claims": [
@@ -1979,14 +1987,14 @@
     },
     {
       "task": "E268-GAS-GENERATOR-UI-MATCHES",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_industry_runtime.rs",
         "docs/abnahme/E268-gas-generator-ui.md"
       ],
-      "note": "Exact existing UI/build action exhaustive new generator kind source with actual selected profile and two-link quote not fabricated; coordinated atomic domain+native source batch, no old UI grant",
-      "updated": "2026-12-29T19:40:11+00:00"
+      "note": "Exact source frozen pending atomic domain plus physical geometry source commit, no native activation; scope remains reserved",
+      "updated": "2026-12-29T19:45:53+00:00"
     },
     {
       "task": "E249-ACTUAL-HD-COMBINED-TOPOLOGY-AUTHORITY",
@@ -2016,6 +2024,20 @@
       ],
       "note": "Exact shared native registration and approved typed role/common source prep; consume verified original Fleet token once, no duplicate scans, no default/activation",
       "updated": "2026-12-29T19:43:44+00:00"
+    },
+    {
+      "task": "E268-GAS-GENERATOR-ASSET-CLOSURE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "tools/forest_generator_assets.py",
+        "tools/forest_preview_assets.py",
+        "tools/forest_candidate_assets.py",
+        "tools/forest_release_asset_contract.py",
+        "docs/abnahme/E268-gas-generator-package.md"
+      ],
+      "note": "Exact new selected gas generator original asset and frozen prototype terms closure only, preserve old inventories, no actual build or activation. Evening verifier shared path kept untouched until handoff",
+      "updated": "2026-12-29T19:46:07+00:00"
     }
   ],
   "acks": [
@@ -2080,5 +2102,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:43:44+00:00"
+  "reported_at": "2026-12-29T19:46:08+00:00"
 }
