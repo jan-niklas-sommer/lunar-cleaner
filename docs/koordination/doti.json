@@ -1087,6 +1087,14 @@
       "text": "Please release stale ready E240-LATEST-PLAYER-NATIVE exact tool_vfx/mount.rs if not active; read-only actual mounted-root getter for E253 original glow; no art or old behavior change.",
       "commit": "a06d9b54",
       "at": "2026-12-29T15:09:46+00:00"
+    },
+    {
+      "id": "doti-d4b21d189a34",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "New coherent source 41629497 includes actual V9 native fieldbook confirmed async shop (c7d4c8f8/a0298af2 independent static QA passed), V9 visual/audio + E251 object wetness/E253 thermal hooks 7d33cf42, explicit compact FrostSurface storage 8a93a6b5 + compact codec/region projection315bb072 (not selected/activated yet). Please use new combined pin next when no other external compile and add focused compact_frost codec/receipt_regions tests only if included in actual harness; no native WESL pass without stage and real test. Prior 2900a259 12-target/4 HD regressions verified; no repeated needless checks.",
+      "commit": "41629497",
+      "at": "2026-12-29T15:18:32+00:00"
     }
   ],
   "claims": [
@@ -1938,5 +1946,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:16:25+00:00"
+  "reported_at": "2026-12-29T15:18:32+00:00"
 }
