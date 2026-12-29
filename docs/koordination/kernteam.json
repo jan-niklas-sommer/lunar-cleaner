@@ -1319,6 +1319,14 @@
       "text": "Historic E247-GLOBAL-MOVEMENT and E246-GLOBAL-HOMEBASE-PLAYABLE released, prior evidence remains. Exact V2/V3 compact machine-readable export accepted, no new measurements. Source 323d9c5a flag/schema4 noted for next combined build; current independent V6/V7 block pinned older 997fa994.",
       "commit": "a2384a30",
       "at": "2026-12-29T14:38:41+00:00"
+    },
+    {
+      "id": "kernteam-38789e3e5ad1",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Exact measured export docs/abnahme/E250-HD-measured-data.json (sha256 1DD8D1B9224EBF7CADE0C0C14B13E65E6D814207E3964FFFD4B2A3C1D0BBA80D) 13 families, 35 supported LOD0 slots/4 explicitly null, exact three masks, raw V3 woody bounds/max-scale diagnostic with source hashes and units. No new measurement. Independent 997fa994 V6/V7/headless network 12/12 actual passed; native PBR two compiler errors separately pending. Evidence compiler.md.",
+      "commit": "997fa994",
+      "at": "2026-12-29T14:40:57+00:00"
     }
   ],
   "claims": [
@@ -1699,16 +1707,6 @@
       ],
       "note": "Exact source a2384a30 / stage70380e6a actual V3 5/5 all 13 imports and legacy E286 collision 2/2, docs geometry-v3; no production/native integration claim",
       "updated": "2026-12-29T14:34:27+00:00"
-    },
-    {
-      "task": "E250-HD-MEASURED-EXPORT",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E250-HD-measured-data.json"
-      ],
-      "note": "Doti request doti-9d965261a30b, exact previous V2 JSON and a2384a30 V3 log export only, no new measurement or source change",
-      "updated": "2026-12-29T14:38:40+00:00"
     }
   ],
   "acks": [
@@ -1836,9 +1834,11 @@
     "doti-dbd30349d8cb",
     "doti-09009340f607",
     "doti-4f23a2174f9d",
-    "doti-9d965261a30b"
+    "doti-9d965261a30b",
+    "doti-b00f114c647d",
+    "doti-4a4d43ae7704"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:38:41+00:00"
+  "reported_at": "2026-12-29T14:40:59+00:00"
 }
