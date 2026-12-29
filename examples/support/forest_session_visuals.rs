@@ -20,6 +20,8 @@ mod native_snow_material;
 mod object_wetness;
 #[path="forest_session_water_rings.rs"]
 mod water_rings;
+#[path="forest_session_wet_reflection.rs"]
+mod wet_reflection;
 #[path="forest_session_thermal_glow.rs"]
 mod thermal_glow;
 #[path="forest_session_cabin_fill.rs"]
@@ -207,6 +209,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     native_snow_material::install(app,&root);
     object_wetness::install(app,&root);
     water_rings::install(app);
+    wet_reflection::install(app);
     thermal_glow::install(app);
     cabin_fill::install(app);
     let sky=native_sky::install(app,&root).expect("valid existing original native sky");

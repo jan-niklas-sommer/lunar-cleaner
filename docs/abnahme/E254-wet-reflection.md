@@ -1,6 +1,6 @@
 # E254 – echte Bildschirmreflexion auf bestaetigt feuchtem Boden, Quellschnitt
 
-**Noch kein nativer Anschluss, keine Ausfuehrung und keine Abnahme.** Der
+**Erster historischer Quellschnitt, keine Ausfuehrung und keine Abnahme.** Der
 bereits bestehende High-Wasserreflexionskandidat und die bisherige E251
 Bodenpigment-/Nassmaske bleiben unveraendert. Ihre identischen WESL-Helfer sind
 nur in gemeinsam importierbare Dateien verschoben. Keine neue Kamera, kein
@@ -49,11 +49,16 @@ unsupported, keine Aenderung der alten Wasser-/Frost-/Kollisions-/Wallet-
 Darstellung. Tatsaechliche Zusatzkosten von maximal vier Draws und der nur
 einmal vorhandenen HDR-Kopie messen. Keine Native-/GPU-/CPU-Probe ausgefuehrt.
 
-## Nativer begrenzter Besitzer (Quellstand, Install-Hook folgt)
+## Nativer begrenzter Besitzer (Quellstand, ein Install-Hook vorhanden)
 
 Der neue Adapter `forest_session_wet_reflection.rs` hat genau einen
 opt-in High Besitzer fuer maximal vier tatsaechlich nasse, gerade
-veroeffentlichte Near-Earth-Chunks. Noch keine Registrierung im Entry.
+veroeffentlichte Near-Earth-Chunks. Der bestehende Native Visual Owner
+`forest_session_visuals.rs` registriert den Adapter genau einmal in
+`install`; die alte Swim-/Remote-only Probe und Altspiel-Starts
+installieren ihn nicht. Nur `FOREST_WATER_REFLECTION_CANDIDATE=1`
+mit tatsaechlichem `NativeBookController` nimmt den optionalen
+High-Material-/Draw-Owner auf. Kein zweiter HDR-View.
 
 - Nur erfolgreiche bestehende Image-Uebernahmen markieren eine
   `MeltWetness`-Publikation; Clear verwirft den Frontschutz. Die echte
@@ -83,8 +88,14 @@ veroeffentlichte Near-Earth-Chunks. Noch keine Registrierung im Entry.
   Wasser liegende Erde. Keine neue Uhr/Beleuchtung/Texture und keine
   dynamische Reflexionsbehauptung bei ausgeschalteter oder
   nichttragfaehiger GPU-Kopie. Low/Medium/Default bleiben unveraendert.
-- Der Install-Hook muss noch im bestehenden Native Visual Owner
-  einmalig registriert werden, nicht im globalen Altspiel. Keine
-  lokale Ausfuehrung, kein Compile-/Bild-/Performancebeleg. Der
-  aktuelle Shader muss insbesondere mit TAA/DepthPrepass und dem
-  echten Tiefengleichheitspass gegen die Originalgeometrie geprueft werden.
+- Die tatsaechliche einmalige Hook-Registrierung ist jetzt vorhanden;
+  der Adapter hat genau den vorhandenen aktuellen Kamera-/Szenen-
+  Nachweis nach BookVisibilityReady und WaterReflectionReady. Bei
+  einem gueltigen Rebase werden die exakten bestehenden Welt-
+  transformen sofort gemeinsam mit dem Original kopiert; bei
+  ungueltigem oder fehlendem Beleg wird der eigene Draw entfernt.
+  Keine lokale Ausfuehrung, kein Compile-/Bild-/Performancebeleg.
+  Der aktuelle Shader muss insbesondere mit TAA/DepthPrepass und dem
+  echten Tiefengleichheitspass gegen die Originalgeometrie geprueft
+  werden. Der vorhandene Asset-Verpacker nimmt alle getrackten
+  `assets/forest_preview/*.wesl` mit; keine neue Kopierpipeline.
