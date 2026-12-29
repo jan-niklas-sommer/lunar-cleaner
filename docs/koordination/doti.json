@@ -1551,6 +1551,18 @@
       ],
       "note": "Existing cap snow original PBR maps and valid top/skirt tangents; topology/alpha/frost/LOD fixed. No tests.",
       "updated": "2026-12-29T13:58:49+00:00"
+    },
+    {
+      "task": "E254-SHALLOW-BED",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_water.rs",
+        "src/forest_planet/global_materials.rs",
+        "assets/forest_preview/global_ground.wesl"
+      ],
+      "note": "One existing water phase shared with shallow optical bed detail; no geometry or extra probe. No tests.",
+      "updated": "2026-12-29T13:59:12+00:00"
     }
   ],
   "acks": [
@@ -1594,5 +1606,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:58:50+00:00"
+  "reported_at": "2026-12-29T13:59:12+00:00"
 }
