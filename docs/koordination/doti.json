@@ -1886,22 +1886,6 @@
       "updated": "2026-12-29T16:53:34+00:00"
     },
     {
-      "task": "E265-LOCALIZATION-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/studio/locale.rs",
-        "src/ui/locale.rs",
-        "src/studio/cozy_menu/mod.rs",
-        "src/forest_planet/global_cozy_hud.rs",
-        "examples/studio_cozy_menu.rs",
-        "examples/forest_global_cozy_hud_cpu.rs",
-        "docs/abnahme/E265-localization.md"
-      ],
-      "note": "45493b6a actual DE/EN menu and HUD typed catalogue; native selected preference hook pending",
-      "updated": "2026-12-29T17:01:11+00:00"
-    },
-    {
       "task": "E265-LOCAL-MAP-PING-CORE",
       "slot": null,
       "state": "ready",
@@ -1986,6 +1970,18 @@
       ],
       "note": "Actual native quality owner to existing visual-only detail runtime cap, explicit sealed candidate umbrella, no MeltBudget/gameplay modification, preserve current default",
       "updated": "2026-12-29T17:38:21+00:00"
+    },
+    {
+      "task": "E265-CONTINUE-ROLE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/studio/cozy_menu/mod.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "docs/abnahme/E265-native-continue.md"
+      ],
+      "note": "Existing real bilingual Lunex Continue selector when both distinct actual validated private Solo/Host saves exist, no guessing, preserve historical one-slot and explicit preference, no network launch or new mode",
+      "updated": "2026-12-29T17:39:15+00:00"
     }
   ],
   "acks": [
@@ -2047,5 +2043,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:38:22+00:00"
+  "reported_at": "2026-12-29T17:39:16+00:00"
 }
