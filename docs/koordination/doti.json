@@ -1902,21 +1902,6 @@
       "updated": "2026-12-29T16:53:34+00:00"
     },
     {
-      "task": "E268-COMBINED-PHYSICAL-WITNESS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_homebase.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_session_robots.rs",
-        "examples/support/forest_session_gas_sites.rs",
-        "examples/support/forest_session_station.rs",
-        "docs/abnahme/E268-combined-station-industry-witness.md"
-      ],
-      "note": "45493b6a actual combined paid roots and true placement/cold proof; E250 native and compiler gates",
-      "updated": "2026-12-29T17:01:11+00:00"
-    },
-    {
       "task": "E265-LOCALIZATION-CORE",
       "slot": null,
       "state": "ready",
@@ -1983,14 +1968,28 @@
     },
     {
       "task": "E252-OUTDOOR-IBL-HOOK",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_visuals.rs",
         "docs/abnahme/E252-outdoor-ibl.md"
       ],
-      "note": "One optional current real sky owner after existing painted sky installation, no competing additional owner",
-      "updated": "2026-12-29T17:02:51+00:00"
+      "note": "d3a6d46a actual optional existing approved sky native hook; E250 native optics/perf",
+      "updated": "2026-12-29T17:03:49+00:00"
+    },
+    {
+      "task": "E265-NATIVE-INDUSTRY-LANGUAGE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry.rs",
+        "examples/support/forest_session_industry_runtime.rs",
+        "examples/support/forest_session_station_runtime.rs",
+        "examples/support/forest_session_gas_sites.rs",
+        "docs/abnahme/E265-native-industry-language.md"
+      ],
+      "note": "Existing actual selected ForestBookLanguage typed dynamic industry/research/station/scanner labels, raw diagnosis untouched and no game actions changed",
+      "updated": "2026-12-29T17:03:49+00:00"
     }
   ],
   "acks": [
@@ -2052,5 +2051,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:02:51+00:00"
+  "reported_at": "2026-12-29T17:03:50+00:00"
 }
