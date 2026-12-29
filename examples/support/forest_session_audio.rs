@@ -165,15 +165,16 @@ fn present_audio(
     book:Option<Res<cozy_menu::FieldState>>,map:Option<Res<native_interface::NativeMapFrame>>,
     volume:Option<Res<GlobalVolume>>,mut last_gain:Local<Option<f32>>,mut audio:Local<SessionAudioBridge>,
     weather_context:(Option<Res<WeatherAmbienceCues>>,Option<Res<native_visuals::NativeVisualSession>>,
-        Local<WeatherAmbience>,Query<&mut AudioSink>,Res<Time>),
+        Local<WeatherAmbience>,Query<&mut AudioSink>,Res<Time>,Option<Res<fleet::Fleet>>),
 ) {
-    let (weather_bank,visuals,mut weather_bed,mut sinks,time)=weather_context;
+    let (weather_bank,visuals,mut weather_bed,mut sinks,time,fleet)=weather_context;
     let gain=master_volume(volume.as_deref());
     // Bevy applies GlobalVolume to new sources itself, not existing sinks.
     // Stop owned voices on actual level change/mute, never double-multiply.
     if *last_gain!=Some(gain) {audio.clear(&mut commands);*last_gain=Some(gain);}
     let read=clock.read.take();
     let current=play.as_deref().filter(|p|clock.active&&camera.is_active&&window.focused&&!p.shop
+        && fleet.as_ref().is_none_or(|f|!f.seated()&&!f.garage_open())
         && book.as_ref().is_none_or(|s|s.is_hidden()) && map.as_ref().is_none_or(|m|!m.blocks_input())
         && current_scene(p,&pilot,&stream,&view));
     let read=read.as_ref().filter(|r|r.generation==clock.generation&&gain.is_finite()&&gain>0.&&current.is_some());
@@ -221,7 +222,6 @@ fn present_menu_audio(
     mut audio:Local<SessionMenuAudio>,time:Res<Time>,window:Single<&Window,With<PrimaryWindow>>,
     volume:Option<Res<GlobalVolume>>,mut last_gain:Local<Option<f32>>,
 ) {
-    let (weather_bank,visuals,mut weather_bed,mut sinks,time)=weather_context;
     let gain=master_volume(volume.as_deref());
     if *last_gain!=Some(gain) {audio.stop(&mut commands);*last_gain=Some(gain);}
     let observed=std::mem::take(&mut queue.0);

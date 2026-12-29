@@ -16,6 +16,8 @@ pub(super) struct NativeMapFrame {
     coherent_before_tick:bool,
     accepted_pad:Option<Entity>,
     pad:Option<NativePadFrame>,
+    fleet_context:bool,
+    fleet_garage:bool,
 }
 impl NativeMapFrame {
     pub(super) fn blocks_input(&self)->bool {self.decision.block_local_input}
@@ -94,9 +96,17 @@ fn map_tick(world:&mut World) {
     let captured=world.resource::<Pilot>().captured;
     let (active,ready,shop,has_adapter,guest)=world.get_resource::<NativeSessionPlay>().map_or((false,false,false,false,false),|play|
         (true,coherent(world,play),play.shop,play.map_adapter.is_some(),play.bridge.role()==SessionRole::Guest));
+    let (fleet_context,fleet_garage)=world.get_resource::<NativeSessionPlay>().zip(world.get_resource::<native_fleet::NativeFleetFrame>())
+        .zip(world.get_resource::<fleet::Fleet>()).filter(|((play,gate),_)|gate.is_active(play))
+        .map_or((false,false),|((_,_),fleet)|(fleet.seated()||fleet.garage_open(),fleet.garage_open()));
     let keys=world.resource::<ButtonInput<KeyCode>>();
     let key_map=keys.just_pressed(KeyCode::KeyM);
     let key_escape=keys.just_pressed(KeyCode::Escape);
+    // Leave the actual physical Escape edge for the open Fleet garage.
+    // The existing menu observer must not queue a simultaneous Pause.
+    if key_escape&&fleet_garage&&!menu {world.resource_mut::<cozy_menu::ForestPadTransitionLock>().0=true;}
+    let prior=world.resource::<NativeMapFrame>();
+    let fleet_transition=prior.fleet_context!=fleet_context||prior.fleet_garage!=fleet_garage;
     let previous_rearm=world.resource::<NativeMapFrame>().decision.block_heat_until_release;
     let was_open=world.get_resource::<GlobalMapUi>().is_some_and(|ui|ui.is_open());
     let dt_s=world.resource::<Time>().delta_secs();
@@ -104,7 +114,10 @@ fn map_tick(world:&mut World) {
     // it can consume only its own exit edges, never motion/heat or a purchase.
     let (pad,accepted_pad,pad_heat)=world.resource_scope(|world,mut owner:Mut<NativePadInput>| {
         let mut pads=world.query::<(Entity,&Gamepad)>();
-        let sampled=if was_open&&!menu&&!shop {
+        if fleet_transition {owner.disarm();}
+        let sampled=if fleet_context {
+            owner.sample_fleet(pads.iter(world),focused,ready,menu||shop,f64::from(dt_s),DEFAULT_FOREST_PAD_DEADZONE)
+        }else if was_open&&!menu&&!shop {
             owner.sample_map_navigation(pads.iter(world),focused,ready,f64::from(dt_s),DEFAULT_FOREST_PAD_DEADZONE)
         }else{
             owner.sample(pads.iter(world),focused,ready,menu||shop,f64::from(dt_s),DEFAULT_FOREST_PAD_DEADZONE)
@@ -113,7 +126,7 @@ fn map_tick(world:&mut World) {
         let heat=accepted.and_then(|e|pads.get(world,e).ok()).is_some_and(|(_,p)|p.pressed(GamepadButton::RightTrigger2));
         (sampled,accepted,heat)
     });
-    let pad_pause=!was_open&&pad.is_some_and(|p|p.pause);
+    let pad_pause=!fleet_context&&!was_open&&pad.is_some_and(|p|p.pause);
     if pad_pause&&native_book::pad_modal(world,true,false) {
         menu=true;
         // Same Pause request cannot also trigger fieldbook Escape/Resume.
@@ -121,7 +134,7 @@ fn map_tick(world:&mut World) {
     }
     let input=MapInputFrame {toggle_pressed:(!pad_pause&&key_map)||(!pad_pause&&pad.is_some_and(|p|p.open_map)),
         escape_pressed:(!pad_pause&&key_escape)||(was_open&&pad.is_some_and(|p|p.back)),
-        focused,captured,competing_modal:menu||shop,fleet_owns_toggle:false,allow_map:active,
+        focused,captured,competing_modal:menu||shop,fleet_owns_toggle:fleet_context,allow_map:active,
         heat_held:pad_heat||world.resource::<ButtonInput<MouseButton>>().pressed(MouseButton::Left)};
     let mut decision=if has_adapter&&world.contains_resource::<GlobalMapUi>() {
         world.resource_scope(|world,mut controller:Mut<GlobalMapController>| {
@@ -168,22 +181,22 @@ fn map_tick(world:&mut World) {
     } else if was_open&&!decision.open&&(decision.consumed_toggle||decision.consumed_escape) {
         native_audio::menu_cue(world,global_session_audio::MenuCue::Back);
     }
-    let pad_shop=!was_open&&!pad_pause&&!key_escape&&!key_map&&pad.is_some_and(|p|p.open_shop);
+    let pad_shop=!fleet_context&&!was_open&&!pad_pause&&!key_escape&&!key_map&&pad.is_some_and(|p|p.open_shop);
     if pad_shop&&!decision.open&&!decision.block_local_input&&native_book::pad_modal(world,false,true) {menu=true;}
-    let gameplay=!was_open&&!menu&&!decision.open&&!decision.block_local_input;
+    let gameplay=!fleet_context&&!was_open&&!menu&&!decision.open&&!decision.block_local_input;
+    let accepted_pad=accepted_pad.filter(|_|(fleet_context&&!menu&&!decision.open)||gameplay&&pad.is_some_and(|p|!p.pause&&!p.open_map&&!p.open_shop));
     let pad=pad.filter(|p|gameplay&&!p.pause&&!p.open_map&&!p.open_shop);
-    let accepted_pad=accepted_pad.filter(|_|pad.is_some());
-    *world.resource_mut::<NativeMapFrame>()=NativeMapFrame {decision,coherent_before_tick:ready,pad,accepted_pad};
+    *world.resource_mut::<NativeMapFrame>()=NativeMapFrame {decision,coherent_before_tick:ready,pad,accepted_pad,fleet_context,fleet_garage};
 }
 fn hud_snapshot(
     state:Res<cozy_menu::FieldState>, map:Res<NativeMapFrame>,
     play:Option<Res<NativeSessionPlay>>,view:Res<WorldView>,pilot:Res<Pilot>,
     window:Single<&Window,With<PrimaryWindow>>,assets:Res<AssetServer>,art:Res<HudArt>,
-    mut hud:ResMut<HudSnapshot>,mut viewport:ResMut<HudViewport>,
+    mut hud:ResMut<HudSnapshot>,mut viewport:ResMut<HudViewport>,fleet:Option<Res<fleet::Fleet>>,
 ) {
     let size=Vec2::new(window.width(),window.height());
     if viewport.0!=size {viewport.0=size;}
-    let next=if let Some(play)=play.as_deref().filter(|p|state.is_hidden()&&!map.decision.open
+    let next=if let Some(play)=play.as_deref().filter(|p|fleet.as_ref().is_none_or(|f|!f.seated()&&!f.garage_open())&&state.is_hidden()&&!map.decision.open
         && !map.decision.block_local_input && map.coherent_before_tick && p.history_ready && p.snow_ready
         && !p.fatal_visual && p.bridge.fault().is_none() && art.loaded(&assets)) {
         let read=play.controls.hud(&play.bridge).ok();

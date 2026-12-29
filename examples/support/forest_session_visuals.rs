@@ -104,7 +104,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
         guest_binding:None,reset_living:false,living:GlobalLivingNature::new(seed),visor:None})
         .add_plugins((global_tool_presentation::ToolPresentation(root),GlobalHeatLightingPlugin))
         .add_systems(PostStartup,close_global_tool_view)
-        .add_systems(Update,submit_tool.after(native_book::book_sync).before(ToolPresent))
+        .add_systems(Update,submit_tool.after(native_book::book_sync).after(sync_snow).before(ToolPresent))
         .add_systems(Update,heat_submit.after(ToolPresent).before(HeatLightingPresent))
         .add_systems(Update,weather_tick.after(native_book::book_sync).after(sync_snow).before(apply_native_visual_rig))
         .add_systems(PostUpdate,living_tick.after(native_object_scene).before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
@@ -194,9 +194,13 @@ pub(super) fn record_tool(world:&mut World,play:&NativeSessionPlay,tick:&Control
             None=>ToolContact::Unavailable,
         };
     }
+    let configured=matches!(&economy.selected().effect,preview_economy::ForestHeatEffect::Configured(_));
+    // Real configured launches/impacts are painted only from the accepted
+    // event batch. This existing mount remains equipped, idle and visible.
+    if configured {trigger=false;fresh=false;contact=ToolContact::Unavailable;}
     let frame_input=ToolFrameInput {frame,eye:eye.origin_body,forward:eye.forward,up:eye.up,
         eye_height_m:eye_height,clearance_m:clearance,controls_enabled:true,shop_open:false,driving:false,
-        held:input.local.heat_held,trigger,fresh_pulse:fresh,contact};
+        held:input.local.heat_held&&!configured,trigger,fresh_pulse:fresh,contact};
     let _=economy; // selected identity resolved again by the existing pure adapter
     world.resource_mut::<NativeVisualSession>().tool_input=Some(frame_input);
 }
@@ -205,7 +209,8 @@ fn submit_tool(world:&mut World) {
     global_tool_presentation::set_reduced_motion(world,reduced);
     world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {
         state.prepared=None;
-        let visible=world.resource::<cozy_menu::FieldState>().is_hidden()&&!world.resource::<native_interface::NativeMapFrame>().blocks_input();
+        let visible=world.resource::<cozy_menu::FieldState>().is_hidden()&&!world.resource::<native_interface::NativeMapFrame>().blocks_input()
+            && world.get_resource::<fleet::Fleet>().is_none_or(|f|!f.seated()&&!f.garage_open());
         let input=state.tool_input.take().filter(|_|visible&&state.active);
         if let Some(input)=input.filter(|_|world.contains_resource::<NativeSessionPlay>()) {
             world.resource_scope(|world,play:Mut<NativeSessionPlay>| {
@@ -251,8 +256,10 @@ fn weather_tick(
     mut state:ResMut<NativeVisualSession>,profile:Res<NativeVisualRig>,play:Option<Res<NativeSessionPlay>>,
     view:Res<WorldView>,pilot:Res<Pilot>,camera:Single<&Transform,With<GlobalCamera>>,time:Res<Time>,
     book:Res<cozy_menu::FieldState>,map:Res<native_interface::NativeMapFrame>,mut decorative:Option<ResMut<WeatherPresentation>>,
+    fleet:Option<Res<fleet::Fleet>>,
 ) {
     let Some(play)=play.as_deref().filter(|p|state.active&&book.is_hidden()&&!map.blocks_input()&&p.history_ready&&p.snow_ready
+        && fleet.as_ref().is_none_or(|f|!f.seated()&&!f.garage_open())
         && !p.fatal_visual&&p.bridge.fault().is_none()) else {no_weather(&mut state,decorative.as_deref_mut());return;};
     let binding=(play.bridge.role()==SessionRole::Guest).then(||(play.bridge.guest_session(),play.bridge.guest_object_generation()));
     if binding!=state.guest_binding {state.weather=None;state.guest_binding=binding;state.reset_living=true;}
@@ -306,6 +313,7 @@ fn living_tick(world:&mut World) {
         let quality=match world.resource::<NativeVisualRig>().options.quality {
             CozyQuality::Low=>LivingNatureQuality::Low,CozyQuality::Balanced=>LivingNatureQuality::Balanced,CozyQuality::High=>LivingNatureQuality::High};
         let current=hidden&&state.active&&!world.resource::<native_interface::NativeMapFrame>().blocks_input()
+            && world.get_resource::<fleet::Fleet>().is_none_or(|f|!f.seated()&&!f.garage_open())
             && world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.object_scene_frame==Some(frame)
                 && p.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())==p.object_stamp&&p.object_stamp.is_some()
                 && p.bridge.guest_session()==p.object_guest_session&&p.snow_ready&&p.history_ready&&!p.fatal_visual);

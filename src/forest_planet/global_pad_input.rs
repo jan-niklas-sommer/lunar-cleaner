@@ -13,12 +13,6 @@ fn radial(raw:Vec2,deadzone:f32)->Vec2{
     if !len.is_finite() || len<=deadzone{return Vec2::ZERO;}
     raw/len*((len.min(1.0)-deadzone)/(1.0-deadzone))
 }
-const PLAY_BUTTONS:[GamepadButton;10]=[
-    GamepadButton::South,GamepadButton::RightTrigger2,GamepadButton::LeftThumb,
-    GamepadButton::LeftTrigger,GamepadButton::RightTrigger,
-    GamepadButton::Start,GamepadButton::DPadUp,GamepadButton::DPadRight,
-    GamepadButton::West,GamepadButton::East,
-];
 
 #[derive(Clone,Copy,Debug,Default)]
 pub struct NativePadFrame {
@@ -89,6 +83,17 @@ impl NativePadInput {
         focused:bool, gameplay_ready:bool, modal_or_fleet:bool, dt_s:f64,
         deadzone:f32,
     )->Option<NativePadFrame>{
+        self.sample_inner(pads,focused,gameplay_ready,modal_or_fleet,dt_s,deadzone,false)
+    }
+    /// A real Fleet seat/service owns these raw edges, not the foot modal
+    /// bindings. Reuse its same device/neutral gate without reinterpreting
+    /// Start/DPad actions as Pause/Map/Shop or leaking foot movement.
+    pub fn sample_fleet<'a>(&mut self,pads:impl IntoIterator<Item=(Entity,&'a Gamepad)>,
+        focused:bool,ready:bool,modal:bool,dt_s:f64,deadzone:f32)->Option<NativePadFrame>{
+        self.sample_inner(pads,focused,ready,modal,dt_s,deadzone,true)
+    }
+    fn sample_inner<'a>(&mut self,pads:impl IntoIterator<Item=(Entity,&'a Gamepad)>,
+        focused:bool,gameplay_ready:bool,modal_or_fleet:bool,dt_s:f64,deadzone:f32,fleet:bool)->Option<NativePadFrame>{
         if !focused || !gameplay_ready || modal_or_fleet || !dt_s.is_finite() || dt_s<0.
             || !deadzone.is_finite() || !(0.0..=0.45).contains(&deadzone){
             self.armed=false;
@@ -99,7 +104,9 @@ impl NativePadInput {
         let activity=|p:&Gamepad| {
             radial(p.left_stick(),deadzone)!=Vec2::ZERO
                 || radial(p.right_stick(),deadzone)!=Vec2::ZERO
-                || PLAY_BUTTONS.iter().any(|b|p.pressed(*b) || p.just_pressed(*b))
+                || p.get_pressed().next().is_some() || p.get_just_pressed().next().is_some()
+                || [GamepadButton::LeftTrigger2,GamepadButton::RightTrigger2].into_iter()
+                    .any(|b|p.get(b).is_some_and(|v|v.is_finite()&&v>0.12))
         };
         let chosen=match current {
             Some(p) if activity(p.1)=>Some(p),
@@ -127,6 +134,7 @@ impl NativePadInput {
             if !activity(pad) && triggers_neutral {self.armed=true;}
             return None;
         }
+        if fleet {return Some(NativePadFrame::default());}
         use GamepadButton as B;
         let l=radial(pad.left_stick(),deadzone);
         let r=radial(pad.right_stick(),deadzone);

@@ -24,6 +24,8 @@ mod native_interface;
 mod native_audio;
 #[path = "support/forest_session_visuals.rs"]
 mod native_visuals;
+#[path = "support/forest_session_configured_fx.rs"]
+mod native_configured_fx;
 #[path = "../src/forest_planet/global_heat_lighting.rs"]
 mod global_heat_lighting;
 #[path = "../src/forest_planet/global_living_nature.rs"]
@@ -40,6 +42,22 @@ mod global_map_controller;
 mod global_map_ui;
 #[path = "../src/forest_planet/global_pad_input.rs"]
 mod global_pad_input;
+#[path = "support/forest_session_fleet.rs"]
+mod native_fleet;
+#[path = "../src/forest_planet/global_extended_owner.rs"]
+mod global_extended_owner;
+#[path = "../src/forest_planet/global_extended_checkpoint.rs"]
+mod global_extended_checkpoint;
+#[path = "../src/forest_planet/global_supply.rs"]
+mod global_supply;
+#[path = "../src/forest_planet/global_automation.rs"]
+mod global_automation;
+#[path = "../src/forest_planet/global_industry_state.rs"]
+mod global_industry_state;
+#[path = "../src/forest_planet/global_research.rs"]
+mod global_research;
+#[path = "../src/forest_planet/global_progress_stats.rs"]
+mod global_progress_stats;
 #[path = "../src/forest_planet/global_cozy_hud.rs"]
 mod global_cozy_hud;
 #[path = "../src/forest_planet/global_building_frost_deform.rs"]
@@ -742,6 +760,11 @@ struct NativeSessionPlay {
     shop: bool,
     shop_cursor: usize,
 }
+struct NativeExtendedPrepared {
+    play:NativeSessionPlay,
+    owner:Option<global_extended_owner::ExtendedSessionOwner>,
+    fleet:Option<fleet::Fleet>,
+}
 impl NativeSessionPlay {
     fn open(
         role: SessionRole, root: &Path, terrain: &Arc<ForestTerrain>,
@@ -830,6 +853,57 @@ impl NativeSessionPlay {
             },
             NativeSessionRequest::Guest { ticket }=>GlobalSessionControls::join_guest(&context,ticket)?,
         };
+        Self::from_pair(controls,bridge,root,terrain,layout,&story_settings,fieldbook)
+    }
+    /// Real explicit schema-3 fieldbook route; old direct/fieldbook constructors
+    /// remain untouched, no automatic V1/V2 migration or fallback world.
+    fn open_extended(request:NativeSessionRequest,root:&Path,terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,
+        support:&WorldSupport,direction:DVec3,heading:DVec3)->Result<NativeExtendedPrepared,String>{
+        use global_extended_owner::{ExtendedSelection,ExtendedSessionOwner,NoIndustrySceneWitness,ResearchProfileSource};
+        let solo=matches!(&request,NativeSessionRequest::Solo {..});
+        let selection=ExtendedSelection {industry:false,research:Some(ResearchProfileSource::Balancing),fleet:solo,
+            progress_stats:true,world_time:true,configured_heat:false};
+        let profile=global_save_adapter::global_save_profile(terrain,layout,SNOW_M)?;
+        let story_settings:preview_story::StorySettings=global_story_settings::load(root)?;
+        let context=SessionStart {profile:&profile,terrain,layout,support,
+            spawn:SessionSpawn {direction,heading,pitch:-0.07,movement_settings:movement_settings()},
+            story_settings:&story_settings,asset_root:root,sandbox:false};
+        let (bridge,owner,fleet,ticket_out)=match request {
+            NativeSessionRequest::Solo {resume}=>{
+                let prepared=match resume {
+                    Some((path,minimum))=>ExtendedSessionOwner::resume_selected_solo(&context,&path,selection,minimum,&NoIndustrySceneWitness)?,
+                    None=>ExtendedSessionOwner::fresh_solo(&context,selection)?,
+                };
+                let mut fleet=native_fleet::prepare_for_profile(prepared.fleet_profile().ok_or("missing selected real fleet profile")?,direction,heading)?;
+                let (bridge,owner)=prepared.finish(Some(&mut fleet))?;
+                (bridge,Some(owner),Some(fleet),None)
+            }
+            NativeSessionRequest::Host {address,scope,resume,ticket_out}=>{
+                scope.validate_bind(address)?;
+                if let Some(path)=&ticket_out {if private_join_path(path)?.exists(){return Err("private join output already exists; choose a fresh path".into());}}
+                let prepared=match resume {
+                    Some((path,minimum))=>ExtendedSessionOwner::resume_selected_host_scoped(&context,&path,address,scope,selection,minimum,&NoIndustrySceneWitness)?,
+                    None=>ExtendedSessionOwner::fresh_host_scoped(&context,address,scope,selection)?,
+                };
+                let (bridge,owner)=prepared.finish(None)?;
+                (bridge,Some(owner),None,ticket_out)
+            }
+            NativeSessionRequest::Guest {ticket}=>{
+                let mut bridge=ExtendedSessionOwner::join_guest(&context,ticket,selection)?;
+                bridge.enable_guest_world_time_replication()?;
+                (bridge,None,None,None)
+            }
+        };
+        let controls=GlobalSessionControls::attach(&context,&bridge)?;
+        let play=Self::from_pair(controls,bridge,root,terrain,layout,&story_settings,true)?;
+        // Only a completely checked native Host assembly may publish its
+        // private capability. No secret file on failed owner/controls assembly.
+        if let Some(path)=ticket_out {write_private_join_ticket(&path,play.controls.private_join_ticket(&play.bridge)?)?;}
+        Ok(NativeExtendedPrepared {play,owner,fleet})
+    }
+    fn from_pair(controls:GlobalSessionControls,mut bridge:GlobalSessionBridge,root:&Path,
+        terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,story_settings:&preview_story::StorySettings,
+        fieldbook:bool)->Result<Self,String> {
         if bridge.role()==SessionRole::Guest {
             bridge.enable_guest_object_replication(Arc::clone(terrain),Arc::clone(layout))?;
         }
@@ -837,7 +911,7 @@ impl NativeSessionPlay {
         // Construct the read-only map just once for explicit fieldbook authority.
         let (map_adapter,map_status)=if fieldbook && bridge.role()!=SessionRole::Guest {
             match bridge.surface().ok_or_else(||"confirmed map surface unavailable".to_owned())
-                .and_then(|surface|global_map_adapter::GlobalMapAdapter::new(layout,surface,&story_settings,17)) {
+                .and_then(|surface|global_map_adapter::GlobalMapAdapter::new(layout,surface,story_settings,17)) {
                 Ok(adapter)=>(Some(adapter),String::new()),Err(e)=>(None,format!("Karte: {e}")),
             }
         }else{(None,String::new())};
@@ -1112,6 +1186,8 @@ fn main() -> AppExit {
     }
     let native_audio_root=(session_role.is_some()||fieldbook).then(||PathBuf::from(&root));
     let native_visual_root=fieldbook.then(||PathBuf::from(&root));
+    let native_fleet_root=app.world().get_resource::<native_book::NativeBookController>()
+        .filter(|book|book.extended_enabled()).map(|_|PathBuf::from(&root));
     let visual_seed=terrain.seed();
     let weather_assets=if fieldbook {native_visuals::weather_requested(Path::new(&root)).expect("invalid explicit weather asset profile")}else{false};
     app.insert_resource(WorldView {
@@ -1229,8 +1305,15 @@ fn main() -> AppExit {
         );
     }
     if let Some(root)=native_audio_root {native_audio::install(&mut app,root,fieldbook);}
-    if let Some(root)=native_visual_root {native_visuals::install(&mut app,root,visual_seed,weather_assets);}
+    if let Some(root)=native_visual_root {
+        native_visuals::install(&mut app,root.clone(),visual_seed,weather_assets);
+        native_configured_fx::install(&mut app,root);
+    }
     if fieldbook { native_book::install(&mut app); }
+    if let Some(root)=native_fleet_root {
+        native_fleet::install(&mut app,&root,start,initial_heading).expect("actual unified fleet presentation/catalog");
+        app.add_systems(Update,finish_native_extended_frame.after(native_fleet::dispatch_confirmed).before(GlobalStreamingRenderSet));
+    }
     if vehicles {
         fleet::Fleet::install(&mut app);
     }
@@ -1750,10 +1833,21 @@ fn native_decor_tick(world: &mut World) {
         (p.dir, p.frame)
     };
     rebase_native_road(world, frame);
-    let reach = world.get_resource::<GlobePlay>().map_or_else(|| {
+    let mut reach = world.get_resource::<GlobePlay>().map_or_else(|| {
         world.get_resource::<NativeSessionPlay>().and_then(|p| p.bridge.economy())
             .map_or(24., |e| 24_f64.max(f64::from(e.selected().reach_m) + 16.))
     }, |p| 24_f64.max(f64::from(p.economy.selected().reach_m) + 16.));
+    if let Some(((play,gate),fleet))=world.get_resource::<NativeSessionPlay>().zip(world.get_resource::<native_fleet::NativeFleetFrame>()).zip(world.get_resource::<fleet::Fleet>()) {
+        if gate.is_active(play) {
+            // Real field-service candidates can lie ~33m away. Certify the
+            // loaded region, not just the old foot tool radius. Seated coverage
+            // bounds all actual validated heating tiers, not a heat grant.
+            reach=reach.max(fleet::FIELD_SERVICE_READY_RADIUS_M);
+            if let Some(v)=fleet.selected_profile().filter(|v|fleet.seated()&&v.can_heat()) {
+                reach=reach.max(v.aim_m+v.width_m*0.5+v.front_lead_m+16.);
+            }
+        }
+    }
     let result=world.resource_scope(|world,mut view:Mut<WorldView>|{
         // Gate pending descendants already instantiated from the real loader;
         // new roots this tick wait hidden until a subsequent preparation.
@@ -2021,24 +2115,45 @@ fn native_session_input(
     book_state: Option<Res<cozy_menu::FieldState>>,
     mut book: Option<ResMut<native_book::NativeBookController>>,
     map_frame: Option<Res<native_interface::NativeMapFrame>>,
+    mut fleet_gate:Option<ResMut<native_fleet::NativeFleetFrame>>,
+    mut fleet:Option<ResMut<fleet::Fleet>>,
+    pads:Query<(Entity,&Gamepad)>,
 ) {
+    let current_stamp=play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp());
+    let read_current=current_stamp.is_some()&&current_stamp==play.object_stamp&&play.bridge.guest_session()==play.object_guest_session;
+    let scene_ready=stream.observers_ready()&&world.center.is_some()&&play.history_ready&&play.snow_ready
+        && play.object_scene_frame==Some(pilot.frame)&&read_current&&!play.fatal_visual&&play.bridge.fault().is_none();
+    if !scene_ready&&play.bridge.configured_heat_capability() {
+        let NativeSessionPlay{controls,bridge,..}=&mut *play;
+        let _=controls.invalidate_configured_scene(bridge);
+    }
+    let book_block=if let (Some(state),Some(book))=(book_state.as_deref(),book.as_deref_mut()) {
+        !state.is_hidden()||book.consume_input_barrier()
+    }else{false};
+    let map_blocks=map_frame.as_ref().is_some_and(|map|map.blocks_input());
+    let accepted_pad=map_frame.as_ref().and_then(|map|map.accepted_pad()).and_then(|entity|pads.get(entity).ok());
+    let fleet_owns=if let (Some(gate),Some(fleet))=(fleet_gate.as_deref_mut(),fleet.as_deref_mut()) {
+        gate.reserve_input(&play,fleet,&pilot,&keys,accepted_pad,!book_block&&!map_blocks&&window.focused,scene_ready)
+    }else{false};
     if let (Some(state),Some(book))=(book_state.as_deref(),book.as_deref_mut()) {
-        if !state.is_hidden() || book.consume_input_barrier() {
+        if book_block {
             pilot.captured=false;
             cursor.visible=true;
             cursor.grab_mode=CursorGrabMode::None;
             play.shop=false;
-            let stamp=play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp());
-            let ready=stream.observers_ready() && world.center.is_some() && play.snow_ready
-                && play.object_scene_frame==Some(pilot.frame) && stamp.is_some() && stamp==play.object_stamp
-                && play.bridge.guest_session()==play.object_guest_session && !play.fatal_visual;
-            let shop=if ready && state.page==cozy_menu::Page::Shop { book.take_purchase() } else { None };
-            let local=RuntimeInput { controls_enabled:false,shop_open:true,shop_allowed:shop.is_some(),shop,..default() };
-            play.queued=Some((ControlFrame { local,simulation_paused:!ready },time.delta_secs_f64()));
+            let shop=if scene_ready&&!fleet_owns&&state.page==cozy_menu::Page::Shop {book.take_purchase()}else{None};
+            let local=RuntimeInput {controls_enabled:false,shop_open:true,shop_allowed:shop.is_some(),shop,..default()};
+            play.queued=Some((ControlFrame {local,simulation_paused:!scene_ready},time.delta_secs_f64()));
             return;
         }
     }
-    let map_blocks=map_frame.as_ref().is_some_and(|map|map.blocks_input());
+    if fleet_owns {
+        // Same sole canonical tick supplies confirmed authority time to the
+        // subsequent real vehicle work path; no simultaneous local foot offer.
+        play.shop=false;
+        play.queued=Some((ControlFrame {local:RuntimeInput {controls_enabled:false,..default()},simulation_paused:!scene_ready},time.delta_secs_f64()));
+        return;
+    }
     let pad=map_frame.as_ref().and_then(|map|map.gameplay_pad());
     if !map_blocks && (mouse.just_pressed(MouseButton::Left)||pad.is_some_and(|p|p.wants_capture)) && !play.shop && window.focused {
         pilot.captured = true;
@@ -2064,11 +2179,6 @@ fn native_session_input(
             if keys.just_pressed(KeyCode::Enter) { shop = Some(ShopAction::PurchaseAndSelect(play.shop_cursor)); }
         }
     }
-    let current_stamp = play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp());
-    let read_current = current_stamp.is_some() && current_stamp==play.object_stamp
-        && play.bridge.guest_session()==play.object_guest_session;
-    let scene_ready = stream.observers_ready() && world.center.is_some() && play.snow_ready
-        && play.object_scene_frame == Some(pilot.frame) && read_current && !play.fatal_visual;
     let enabled = scene_ready && pilot.captured && window.focused;
     let input = RuntimeInput {
         movement: MovementInput {
@@ -2108,6 +2218,7 @@ fn native_session_dispatch(
 ) {
     native_audio::begin_frame(world);
     native_visuals::begin_frame(world);
+    native_configured_fx::begin_frame(world);
     if !world.contains_resource::<NativeSessionPlay>() { return; }
     world.resource_scope(|world, mut play: Mut<NativeSessionPlay>| {
         let Some((mut input, dt)) = play.queued.take() else { return };
@@ -2121,7 +2232,13 @@ fn native_session_dispatch(
                     input.simulation_paused = true;
                     play.status = "Entwicklungs-Session: Gast ausserhalb der bestaetigten Nahregion; erneut verbinden.".into();
                 }
-                let ready_for_audio=native_audio::ready_before_dispatch(world,&play,&pilot,&stream,input);
+                let seated=world.get_resource::<native_fleet::NativeFleetFrame>().zip(world.get_resource::<fleet::Fleet>())
+                    .is_some_and(|(gate,fleet)|gate.is_active(&play)&&fleet.seated());
+                let ready_for_audio=!seated&&native_audio::ready_before_dispatch(world,&play,&pilot,&stream,input);
+                let scene_before=stream.observers_ready()&&world.resource::<WorldView>().center.is_some()&&play.history_ready&&play.snow_ready
+                    && play.object_scene_frame==Some(pilot.frame)&&play.object_stamp.is_some()
+                    && play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())==play.object_stamp
+                    && play.bridge.guest_session()==play.object_guest_session&&!play.fatal_visual;
                 let tick = {
                     let scene = contacts.get(world).expect("session native scene query");
                     let view = world.resource::<WorldView>();
@@ -2132,6 +2249,12 @@ fn native_session_dispatch(
                 let mut camera_pose = None;
                 match tick {
                     Ok(tick) => {
+                        if let Some(mut owner)=world.get_resource_mut::<global_extended_owner::ExtendedSessionOwner>() {
+                            if let Err(e)=owner.note_direct_receipts(&play.bridge,&tick.session) {
+                                play.fatal_visual=true;play.status=format!("Erweiterte Quittungszuordnung: {e}");
+                            }
+                        }
+                        if let Some(mut gate)=world.get_resource_mut::<native_fleet::NativeFleetFrame>() {gate.record_confirmed(&tick);}
                         native_book::accept_shop_result(world,&tick);
                         if let Err(e) = play.update_history(&tick, &stream) {
                             play.fatal_visual = true;
@@ -2145,7 +2268,7 @@ fn native_session_dispatch(
                             }
                         }
                         // A guest has NO fallback to its predicted local runtime.
-                        if let Some(body) = tick.hud.confirmed_local_pose {
+                        if let Some(body) = tick.hud.confirmed_local_pose.filter(|_|!seated) {
                             if play.bridge.role() != SessionRole::Guest || play.bridge.confirmed_object_read().is_some() {
                                 let foot = DVec3::from_array(body.foot_body);
                                 if let Some(dir) = foot.try_normalize() {
@@ -2167,8 +2290,11 @@ fn native_session_dispatch(
                         }
                         // One real post-dispatch read; actual audio presentation
                         // later validates the current scene and guest camera again.
-                        native_audio::record(world,&play,&tick,input,ready_for_audio);
-                        native_visuals::record_tool(world,&play,&tick,input,pilot.frame,ready_for_audio);
+                        if !seated {
+                            native_audio::record(world,&play,&tick,input,ready_for_audio);
+                            native_visuals::record_tool(world,&play,&tick,input,pilot.frame,ready_for_audio);
+                        }
+                        native_configured_fx::record(world,&play,&tick,scene_before&&!seated);
                     }
                     Err(e) => {
                         native_book::reject_shop_result(world);
@@ -2182,7 +2308,11 @@ fn native_session_dispatch(
                 play.guest_camera_frame=None;
                 let mut cameras = world.query_filtered::<(&mut Transform,&mut Camera), With<GlobalCamera>>();
                 if let Ok((mut transform,mut camera)) = cameras.single_mut(world) {
-                    if let Some(pose) = camera_pose {
+                    if seated {
+                        // The actual Fleet control/driver view keeps this same
+                        // camera and observer; never restore a stale foot pose.
+                        camera.is_active=!play.fatal_visual&&play.bridge.fault().is_none()&&play.snow_ready;
+                    } else if let Some(pose) = camera_pose {
                         *transform = pose;
                         let guest=play.bridge.role()==SessionRole::Guest;
                         if guest { play.guest_camera_frame=Some(pilot.frame); }
@@ -2192,6 +2322,19 @@ fn native_session_dispatch(
                     } else { camera.is_active = false; }
                 }
             });
+        });
+    });
+}
+/// One exact finalizer after all real extended work. Guest has no mutable
+/// native owner, old sessions no active frame; neither gets a fake serial.
+fn finish_native_extended_frame(world:&mut World) {
+    if !world.contains_resource::<NativeSessionPlay>()||!world.contains_resource::<global_extended_owner::ExtendedSessionOwner>() {return;}
+    world.resource_scope(|world,mut play:Mut<NativeSessionPlay>|{
+        let Some(frame)=play.bridge.extended_active_frame() else{return;};
+        world.resource_scope(|_,mut owner:Mut<global_extended_owner::ExtendedSessionOwner>|{
+            if let Err(e)=owner.finish_confirmed_frame(&mut play.bridge,frame) {
+                play.fatal_visual=true;play.status=format!("Erweiterter Session-Abschluss: {e}");
+            }
         });
     });
 }
@@ -3240,6 +3383,7 @@ fn sync_snow(
     pilot: Res<Pilot>,
     mut legacy: Option<ResMut<GlobePlay>>,
     mut session: Option<ResMut<NativeSessionPlay>>,
+    fleet:Option<Res<fleet::Fleet>>,
     mut snow: ResMut<GlobeSnow>,
     active: Query<(Entity, &GlobalStreamChunkPart)>,
     mut images: ResMut<Assets<Image>>,
@@ -3256,8 +3400,11 @@ fn sync_snow(
             *snow_ready = false;
             return;
         };
-        SnowSyncRead { frost, dirty, pending, coverage: None, camera: controls.presentation_camera(bridge),
-            reach: bridge.economy().map(|e|f64::from(e.selected().reach_m)), status, fatal_visual, snow_ready, strict_session: true }
+        let seated=fleet.as_ref().is_some_and(|f|f.seated());
+        // Vehicle ground work already submits actual dirt/coverage witnesses.
+        // The last standing foot ray must not steer snow priority while seated.
+        SnowSyncRead { frost, dirty, pending, coverage: None, camera: if seated{None}else{controls.presentation_camera(bridge)},
+            reach: if seated{None}else{bridge.economy().map(|e|f64::from(e.selected().reach_m))}, status, fatal_visual, snow_ready, strict_session: true }
     } else { return };
     let grid = stream.state().grid();
     let wanted = active

@@ -470,6 +470,7 @@ fn escape(
     keys: Res<ButtonInput<KeyCode>>,
     mut state: ResMut<FieldState>,
     access: Option<Res<ForestBookAccess>>,
+    transition:Option<Res<ForestPadTransitionLock>>,
     mut forest: MessageWriter<ForestBookIntent>,
     mut intents: MessageWriter<FieldIntent>,
 ) {
@@ -477,7 +478,7 @@ fn escape(
         return;
     }
     if state.hidden {
-        if access.is_some() {
+        if access.is_some()&&!transition.as_ref().is_some_and(|lock|lock.0) {
             forest.write(ForestBookIntent::Pause);
         }
         return;

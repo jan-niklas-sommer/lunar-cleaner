@@ -14,6 +14,7 @@ struct OwnedSlot { path: PathBuf, already_owned: bool }
 #[derive(Resource)]
 pub(super) struct NativeBookController {
     root: PathBuf,
+    extended:bool,
     direction: DVec3,
     heading: DVec3,
     spawn_frame: LocalFrame,
@@ -80,8 +81,14 @@ impl NativeBookController {
         if contents.as_slice()!=PROFILE {
             return Err("fieldbook requires explicit original menu asset profile --fieldbook".into());
         }
-        let solo_slot=configured_slot("FOREST_BOOK_SOLO_SLOT")?;
-        let host_slot=configured_slot("FOREST_BOOK_HOST_SLOT")?;
+        let extended=match std::env::var_os("FOREST_FIELDBOOK_EXTENDED") {
+            None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
+            _=>return Err("FOREST_FIELDBOOK_EXTENDED must be 0 or 1".into()),
+        };
+        // Explicit distinct slots, never silently interpret the old V1/V2
+        // fieldbook checkpoint as a schema-3 owner or overwrite it.
+        let solo_slot=configured_slot(if extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT"}else{"FOREST_BOOK_SOLO_SLOT"})?;
+        let host_slot=configured_slot(if extended{"FOREST_BOOK_EXTENDED_HOST_SLOT"}else{"FOREST_BOOK_HOST_SLOT"})?;
         if solo_slot.as_deref().zip(host_slot.as_deref()).is_some_and(|(a,b)|same_private_path(a,b)) {
             return Err("Solo and Host need separate explicit new-format slots".into());
         }
@@ -106,12 +113,13 @@ impl NativeBookController {
                 return Err("private host invitation output must not alias a checkpoint slot".into());
             }
         }
-        let mut owner=Self {root:root.to_owned(),direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
+        let mut owner=Self {root:root.to_owned(),extended,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
             continue_candidate:None,host_ip,host_port,scope,ticket_out,issued_host_ticket:false,active_slot:None,waiting_guest:false,
             discard_confirm:false,suppress_input:true,purchase:None,purchase_in_flight:false,camera_layers:Some(None)};
         owner.refresh_candidate();
         Ok(owner)
     }
+    pub(super) fn extended_enabled(&self)->bool {self.extended}
     fn refresh_candidate(&mut self) {
         let solo=self.solo_slot.as_ref().filter(|p|regular_slot(p)).cloned();
         let host=self.host_slot.as_ref().filter(|p|regular_slot(p)).cloned();
@@ -177,8 +185,9 @@ pub(super) fn install(app:&mut App) {
     if let Some(settings)=native_visuals::settings_read(app.world()) {app.insert_resource(settings);}
     native_interface::install(app);
 }
-fn open_book_key(keys:Res<ButtonInput<KeyCode>>,mut state:ResMut<FieldState>,mut owner:ResMut<NativeBookController>,play:Option<Res<NativeSessionPlay>>,map:Res<native_interface::NativeMapFrame>,mut cues:ResMut<native_audio::MenuQueue>,mut pad_lock:ResMut<cozy_menu::ForestPadTransitionLock>) {
+fn open_book_key(keys:Res<ButtonInput<KeyCode>>,mut state:ResMut<FieldState>,mut owner:ResMut<NativeBookController>,play:Option<Res<NativeSessionPlay>>,map:Res<native_interface::NativeMapFrame>,mut cues:ResMut<native_audio::MenuQueue>,mut pad_lock:ResMut<cozy_menu::ForestPadTransitionLock>,fleet:Option<Res<fleet::Fleet>>) {
     if !map.blocks_input() && state.is_hidden() && keys.just_pressed(KeyCode::KeyB)
+        && fleet.as_ref().is_none_or(|f|!f.seated()&&!f.garage_open())
         && play.as_ref().is_some_and(|p|p.bridge.economy().is_some()) {
         state.present(Page::Pause,"Werkbank im Feldbuch oeffnen.");
         owner.suppress_input=true;
@@ -192,7 +201,7 @@ pub(super) fn pad_modal(world:&mut World,pause:bool,shop:bool)->bool {
         return false;
     }
     let Some(play)=world.get_resource::<NativeSessionPlay>() else{return false;};
-    if !pause&&play.bridge.economy().is_none(){return false;}
+    if !pause&&(play.bridge.economy().is_none()||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open())){return false;}
     world.resource_scope(|world,mut owner:Mut<NativeBookController>| {
         owner.purchase=None;
         owner.suppress_input=true;
@@ -226,16 +235,37 @@ fn hide_book(world:&mut World,owner:&mut NativeBookController) {
     world.resource_mut::<FieldState>().hide_for_gameplay();
 }
 fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionRequest,slot:Option<OwnedSlot>,guest:bool) -> Result<(),String> {
-    if world.contains_resource::<NativeSessionPlay>() {return Err("Eine Runde laeuft bereits.".into());}
+    if world.contains_resource::<NativeSessionPlay>()||world.contains_resource::<global_extended_owner::ExtendedSessionOwner>() {return Err("Eine Runde laeuft bereits.".into());}
     let Some(art)=world.get_resource::<cozy_menu::Art>() else {return Err("Feldbuch laedt noch.".into())};
     if !art.loaded(world.resource::<AssetServer>()) {return Err("Original-Feldbuchgrafiken laden noch.".into());}
     let view=world.resource::<WorldView>();
-    let play=NativeSessionPlay::open_typed(request,&owner.root,&view.terrain,&view.layout,&view.support,
-        owner.direction,owner.heading,false,true)?;
-    if play.bridge.role()==SessionRole::Host {owner.issued_host_ticket=true;}
-    world.insert_resource(play);
+    if owner.extended {
+        let NativeExtendedPrepared {play,owner:extended,fleet}=NativeSessionPlay::open_extended(request,&owner.root,&view.terrain,&view.layout,&view.support,
+            owner.direction,owner.heading)?;
+        let identity=extended.as_ref().map(global_extended_owner::ExtendedSessionOwner::world_identity);
+        let is_host=play.bridge.role()==SessionRole::Host;
+        world.insert_resource(play);
+        if let Some(extended)=extended {world.insert_resource(extended);}
+        if let Some(fleet)=fleet {
+            let attached=identity.ok_or_else(||"actual local fleet requires extended authority".to_owned()).and_then(|id|native_fleet::attach_prepared(world,fleet,id));
+            if let Err(e)=attached {
+                // No previously active state was replaced, and no new ledger
+                // may survive a failed prepared-fleet installation.
+                world.remove_resource::<global_extended_owner::ExtendedSessionOwner>();
+                world.remove_resource::<NativeSessionPlay>();
+                return Err(e);
+            }
+        }
+        if is_host {owner.issued_host_ticket=true;}
+    } else {
+        let play=NativeSessionPlay::open_typed(request,&owner.root,&view.terrain,&view.layout,&view.support,
+            owner.direction,owner.heading,false,true)?;
+        if play.bridge.role()==SessionRole::Host {owner.issued_host_ticket=true;}
+        world.insert_resource(play);
+    }
     native_audio::begin_session(world);
     native_visuals::begin_session(world);
+    native_configured_fx::begin_session(world);
     native_audio::menu_cue(world,MenuCue::Activate);
     owner.active_slot=slot;
     owner.waiting_guest=guest;
@@ -251,7 +281,13 @@ fn save_active(world:&World,owner:&mut NativeBookController)->Result<(),String> 
     if play.bridge.role()==SessionRole::Guest {return Err("Nur der Host darf speichern.".into());}
     let slot=owner.active_slot.as_mut().ok_or("Kein expliziter Speicherplatz fuer diese Runde.")?;
     let layout=&world.resource::<WorldView>().layout;
-    if slot.already_owned {
+    if owner.extended {
+        let actual=world.get_resource::<global_extended_owner::ExtendedSessionOwner>().ok_or("Kein echter erweiterter Speicherbesitzer.")?;
+        let fleet=if actual.fleet_profile().is_some(){Some(world.get_resource::<fleet::Fleet>().ok_or("Tatsaechliche Flotte nicht verfuegbar.")?)}else{None};
+        let witness=global_extended_owner::NoIndustrySceneWitness;
+        if slot.already_owned {actual.save(&play.bridge,layout,fleet,&slot.path,&witness)?;}
+        else {actual.save_new(&play.bridge,layout,fleet,&slot.path,&witness)?;slot.already_owned=true;}
+    } else if slot.already_owned {
         play.controls.save_checkpoint(&play.bridge,&slot.path,layout)?;
     } else {
         play.controls.save_new_checkpoint(&play.bridge,&slot.path,layout)?;
@@ -263,6 +299,11 @@ fn save_active(world:&World,owner:&mut NativeBookController)->Result<(),String> 
 fn clear_owner(world:&mut World,owner:&mut NativeBookController) {
     native_audio::end_session(world);
     native_visuals::end_session(world);
+    native_configured_fx::end_session(world);
+    if owner.extended {
+        if let Err(e)=native_fleet::detach(world) {warn!("native fleet teardown unavailable: {e}");}
+        world.remove_resource::<global_extended_owner::ExtendedSessionOwner>();
+    }
     native_interface::clear(world);
     if let Some(mut play)=world.remove_resource::<NativeSessionPlay>() {
         if play.bridge.role()==SessionRole::Guest {let _=play.controls.disconnect_guest(&mut play.bridge);}
@@ -310,12 +351,12 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
     if !matches!(&intent,Intent::Forest(ForestBookIntent::Leave)) {owner.discard_confirm=false;}
     match intent {
         Intent::Field(FieldIntent::StartSolo) if !active&&!hidden&&page==Page::Home=>{
-            let path=owner.solo_slot.clone().ok_or("FOREST_BOOK_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen.")?;
+            let path=owner.solo_slot.clone().ok_or(if owner.extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."}else{"FOREST_BOOK_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."})?;
             absent_slot(&path)?;
             start(world,owner,NativeSessionRequest::Solo {resume:None},Some(OwnedSlot {path,already_owned:false}),false)
         }
         Intent::Field(FieldIntent::Host{port}) if !active&&!hidden&&page==Page::Host=>{
-            let path=owner.host_slot.clone().ok_or("FOREST_BOOK_HOST_SLOT: expliziten privaten neuen Speicherplatz waehlen.")?;
+            let path=owner.host_slot.clone().ok_or(if owner.extended{"FOREST_BOOK_EXTENDED_HOST_SLOT: expliziten privaten neuen Speicherplatz waehlen."}else{"FOREST_BOOK_HOST_SLOT: expliziten privaten neuen Speicherplatz waehlen."})?;
             absent_slot(&path)?;
             let request=owner.host_request(port,None)?;
             owner.host_port=port;
@@ -362,6 +403,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
         }
         Intent::Field(FieldIntent::Purchase{id}) if active&&!hidden&&page==Page::Shop=>{
             if owner.purchase.is_some()||owner.purchase_in_flight {return Err("Kauf bereits in Arbeit.".into());}
+            if world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()){return Err("Fahrzeug zuerst verlassen.".into());}
             let play=world.resource::<NativeSessionPlay>();
             if !play.snow_ready||play.fatal_visual {return Err("Wald laedt; Werkbank noch nicht bereit.".into());}
             let economy=play.bridge.economy().ok_or("Gast kann keine Werkzeuge kaufen.")?;
@@ -458,10 +500,12 @@ pub(super) fn book_sync(world:&mut World) {
         }
         let play=world.get_resource::<NativeSessionPlay>();
         let active=play.is_some();
-        let can_save=owner.active_slot.is_some() && play.and_then(|p|p.controls.hud(&p.bridge).ok()).is_some_and(|h|h.checkpoint_available);
+        let fleet_owns=world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open());
+        let extended_ok=!owner.extended||world.get_resource::<global_extended_owner::ExtendedSessionOwner>().is_some_and(|o|o.fault().is_none());
+        let can_save=owner.active_slot.is_some()&&!fleet_owns&&extended_ok && play.and_then(|p|p.controls.hud(&p.bridge).ok()).is_some_and(|h|h.checkpoint_available);
         let access=ForestBookAccess {can_continue:!active&&owner.continue_candidate.is_some(),can_save,
             can_leave:active,can_join_file:!active,busy:owner.waiting_guest||owner.purchase.is_some()||owner.purchase_in_flight};
-        let current_catalog=if !world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Shop {catalog(play)}else{Vec::new()};
+        let current_catalog=if !fleet_owns&&!world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Shop {catalog(play)}else{Vec::new()};
         if *world.resource::<ForestBookAccess>()!=access { *world.resource_mut::<ForestBookAccess>()=access; }
         if !catalog_same(&world.resource::<BookData>().catalog,&current_catalog) {world.resource_mut::<BookData>().catalog=current_catalog;}
         // Publish only the actual applied native owner readback. Missing/mismatched
