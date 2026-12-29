@@ -1933,34 +1933,6 @@
       "updated": "2026-12-29T17:01:11+00:00"
     },
     {
-      "task": "E252-OUTDOOR-IBL",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/studio/sky/mod.rs",
-        "src/studio/sky/painted.rs",
-        "src/studio/sky/lighting.rs",
-        "examples/support/forest_session_outdoor_ibl.rs",
-        "docs/abnahme/E252-outdoor-ibl.md"
-      ],
-      "note": "af21d62e actual bounded existing sky cube plus ambient transfer source; native hook pending",
-      "updated": "2026-12-29T17:01:12+00:00"
-    },
-    {
-      "task": "E255-ORIGINAL-WIND",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_living_nature.rs",
-        "src/forest_planet/global_vegetation_caps.rs",
-        "src/forest_planet/global_vegetation_icicles.rs",
-        "examples/support/forest_session_visuals.rs",
-        "docs/abnahme/E255-original-wind.md"
-      ],
-      "note": "Exact original foliage only with true current clear cap/icicle read and real synchronized render/heat transform; never modify Frost/solid tags, timing, woody source/collision",
-      "updated": "2026-12-29T16:57:14+00:00"
-    },
-    {
       "task": "E265-LOCAL-MAP-PING-CORE",
       "slot": null,
       "state": "ready",
@@ -1973,14 +1945,14 @@
     },
     {
       "task": "E265-NATIVE-LANGUAGE-HELPER",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_language.rs",
         "docs/abnahme/E265-native-language.md"
       ],
-      "note": "Independent selected local language helper; combined central candidate 45493b6a frozen and on Main",
-      "updated": "2026-12-29T17:01:13+00:00"
+      "note": "a5dbe3ff explicit private selected language helper; actual central hook pending",
+      "updated": "2026-12-29T17:02:50+00:00"
     },
     {
       "task": "E249-COMPACT-NETWORK-V12-NATIVE",
@@ -2008,6 +1980,17 @@
       ],
       "note": "Existing actual committed direct Guest equipment decisions and original configured lifecycles exposed bounded to Host; no extra wire, payments, replay or new owner",
       "updated": "2026-12-29T17:02:02+00:00"
+    },
+    {
+      "task": "E252-OUTDOOR-IBL-HOOK",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs",
+        "docs/abnahme/E252-outdoor-ibl.md"
+      ],
+      "note": "One optional current real sky owner after existing painted sky installation, no competing additional owner",
+      "updated": "2026-12-29T17:02:51+00:00"
     }
   ],
   "acks": [
@@ -2069,5 +2052,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:02:03+00:00"
+  "reported_at": "2026-12-29T17:02:51+00:00"
 }
