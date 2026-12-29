@@ -1891,18 +1891,6 @@
       "updated": "2026-12-29T16:41:09+00:00"
     },
     {
-      "task": "E269-CAREER-COMPARE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "tools/simulation/forest_career.py",
-        "tools/simulation/test_forest_career.py",
-        "docs/abnahme/E269-career.md"
-      ],
-      "note": "Source actual tracked terms + fixtures and local HTML generation, AST checked only; E250 measured comparison pending",
-      "updated": "2026-12-29T16:41:37+00:00"
-    },
-    {
       "task": "E251-GROUND-MICROCRYSTALS",
       "slot": null,
       "state": "ready",
@@ -1937,18 +1925,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E256-ACTUAL-HD-CANOPY-DITHER",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_decor_fade.rs",
-        "examples/support/forest_session_leaf_palette.rs",
-        "docs/abnahme/E256-decor-dither.md"
-      ],
-      "note": "Exact original fully thawed neutral far HD LOD1/2 canopy with current verified stable material/mesh/cap/icicle identity; existing bounded complementary cosmetic fade, canonical new sole collider/shadow; no terrain/global fallback",
-      "updated": "2026-12-29T18:28:25+00:00"
-    },
-    {
       "task": "E270-ACTUAL-MIXER-UI",
       "slot": 1,
       "state": "working",
@@ -1962,19 +1938,6 @@
       "updated": "2026-12-29T18:32:38+00:00"
     },
     {
-      "task": "E271-ACTUAL-V15-PACKAGE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "tools/studio/build/Build-ForestCandidate.ps1",
-        "tools/studio/build/Start-ForestCandidate.ps1",
-        "tools/studio/build/Verify-ForestCandidate.ps1",
-        "docs/abnahme/E271-candidate-assets.md"
-      ],
-      "note": "Exact distinct explicit CompactExtendedIndustryV15 network-only candidate and sealed identity/slot/extension/real assets, optional private audio settings path, old/default unchanged",
-      "updated": "2026-12-29T18:32:53+00:00"
-    },
-    {
       "task": "E267-ACTUAL-WHEEL-SHORE",
       "slot": 3,
       "state": "working",
@@ -1984,6 +1947,54 @@
       ],
       "note": "Exact original G/Unimog wheel centers/tread lateral samples in real candidate turn/translation, same canonical terrain classification, bounded no extra authority or legacy/Hover/Plane/UFO change",
       "updated": "2026-12-29T18:34:14+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-HD-REMOTE-GEOMETRY",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/owner_tree_surface_collision.rs",
+        "src/forest_planet/preview_global_layout.rs",
+        "examples/support/forest_session_owner_trees.rs",
+        "docs/abnahme/E249-hd-network-geometry.md"
+      ],
+      "note": "Exact verified original scene source and canonical bounded actual remote actor patch and same loaded tree BVH, no second renderer or native profile activation; no save migration",
+      "updated": "2026-12-29T18:37:08+00:00"
+    },
+    {
+      "task": "E256-TERRAIN-PAIR-HANDOVER",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_streaming_render.rs",
+        "src/forest_planet/global_stream_lod_fade.rs",
+        "docs/abnahme/E256-terrain-dither.md"
+      ],
+      "note": "Bounded pristine snowy nonwater exact compatible singleton existing old Earth+Snow hidden pair ownership, no duplicate render/mesh build or changed terrain/collision; subsequent actual native hook separately",
+      "updated": "2026-12-29T18:37:10+00:00"
+    },
+    {
+      "task": "E269-ACTUAL-CURRENT-CAREER",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "tools/simulation/forest_career.py",
+        "tools/simulation/forest_industry_career.py",
+        "tools/simulation/test_forest_career.py",
+        "docs/abnahme/E269-career-current.md"
+      ],
+      "note": "Actual conditional current V7 Solo/V15 Host distinct mode terms, source-gated finite robots and storage/solar energy/cost, explicit nonempirical model; no balancing or receipt invention",
+      "updated": "2026-12-29T18:37:25+00:00"
+    },
+    {
+      "task": "E271-LEGACY-PRODUCT-TRANSITION",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E271-legacy-product-transition.md"
+      ],
+      "note": "Actual archive refs and last startable source evidence, no tag/default until actual native proof; explicitly no save migration now, after feature completion only separately confirmed",
+      "updated": "2026-12-29T18:37:26+00:00"
     }
   ],
   "acks": [
@@ -2047,5 +2058,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:34:15+00:00"
+  "reported_at": "2026-12-29T18:37:27+00:00"
 }
