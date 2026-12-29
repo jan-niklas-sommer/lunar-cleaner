@@ -108,10 +108,11 @@ fn local_fleet_work_ready(play:&NativeSessionPlay)->bool{
         SessionRole::Solo=>true,
         SessionRole::Host=>play.bridge.fleet_pose_capability()&&play.bridge.host_fleet_peer_ready()
             &&!play.bridge.hd_network_quarantined()
-            // V17 connected dynamic vehicle-vs-peer mutual swept proof is
-            // a separate actual gate; never infer it from static topology or
-            // a V6 subscription. Host alone can use its real local Fleet.
-            &&(play.bridge.hd_combined_network_terms().is_none()||!play.bridge.host_industry_topology_locked()),
+            // This is only preliminary input reservation. Connected V17
+            // additionally needs its current grant AND the actual post-peer
+            // collision read below before any physical Fleet operation.
+            &&(play.bridge.hd_combined_network_terms().is_none()||!play.bridge.host_industry_topology_locked()
+                ||play.bridge.host_industry_topology_binding().is_some_and(|b|play.bridge.host_industry_topology_control_ready(b))),
         SessionRole::Guest=>false,
     }
 }
@@ -624,17 +625,44 @@ pub(super) fn current_guest_hd_body(world:&World,play:&NativeSessionPlay)->Resul
         ||!bridge.guest_industry_topology_control_ready()||bridge.fault().is_some()||play.fatal_visual
         ||world.contains_resource::<Fleet>()||world.contains_resource::<ExtendedSessionOwner>(){
         return Err("actual combined Guest hull observation unavailable".into());}
+    current_guest_hd_body_read(world,play)
+}
+/// Topology staging only: an authenticated read-only V6 pose can arrive
+/// during the real V17 Guest quarantine, before ACK/Grant. No gameplay or
+/// authority is granted here. Unknown/stale read is NOT an empty chassis.
+pub(super) fn current_guest_hd_body_for_topology(world:&World,play:&NativeSessionPlay)->Result<Option<FleetBodyRead>,String>{
+    let bridge=&play.bridge;
+    let (binding,_,source,clock,_)=bridge.guest_hd_combined_topology_frontier().ok_or("actual V17 Guest topology challenge unavailable")?;
+    if bridge.role()!=SessionRole::Guest||bridge.extended_world_identity()!=Some(binding.world)
+        ||bridge.guest_session()!=Some(binding.session)||bridge.source_sequence()!=Some(source)
+        ||bridge.confirmed_world_time()!=Some(clock)||bridge.fault().is_some()||play.fatal_visual
+        ||world.contains_resource::<Fleet>()||world.contains_resource::<ExtendedSessionOwner>(){
+        return Err("foreign current V17 Guest topology hull read".into());}
+    current_guest_hd_body_read(world,play)
+}
+fn current_guest_hd_body_read(world:&World,play:&NativeSessionPlay)->Result<Option<FleetBodyRead>,String>{
+    let bridge=&play.bridge;
     let id=bridge.extended_world_identity().ok_or("actual combined Guest world missing")?;
     let bank=world.get_resource::<VerifiedHdFleetModelBank>().ok_or("actual combined Guest original bank missing")?;
     let art=world.get_resource::<crate::fleet::RemoteFleetArtRead>().ok_or("actual combined Guest original binding missing")?;
-    if !art.matches_hd_bank(id,bank.profile_tag(),bank.frozen_bytes()){return Err("actual combined Guest original bank changed".into());}
-    let read=play.controls.hud(bridge)?.confirmed_remote_fleet.ok_or("actual current authenticated Fleet snapshot missing")?;
-    let stamp=bridge.confirmed_object_read().and_then(|r|r.presentation_stamp()).ok_or("actual current Guest object frontier missing")?;
-    if bridge.source_sequence()!=Some(read.source_sequence)||stamp.revision!=read.object_revision
-        ||bridge.confirmed_world_time().is_none_or(|t|t.confirmed_frame!=read.confirmed_frame){return Err("actual combined Guest hull frontier differs".into());}
-    let Some(rig)=read.vehicle else{return Ok(None);};
     let models=world.get_resource::<NativeFleetOriginals>().ok_or("actual original Guest chassis handles missing")?;
-    if !models.tier_ready(bank,rig.tier.index()){return Err("actual combined Guest hull original not ready".into());}
+    if !bank.matches_root(&play.root)||!art.matches_hd_bank(id,bank.profile_tag(),bank.frozen_bytes())
+        ||!(0..5).all(|tier|models.tier_ready(bank,tier)){
+        return Err("actual combined Guest original bank/handles unavailable".into());}
+    let hud=play.controls.hud(bridge)?;
+    let read=hud.confirmed_remote_fleet.ok_or("actual current authenticated Fleet snapshot missing")?;
+    let stamp=bridge.confirmed_object_read().and_then(|r|r.presentation_stamp()).ok_or("actual current Guest object frontier missing")?;
+    if hud.guest_session!=bridge.guest_session()||hud.guest_session.is_none()||hud.confirmed_pose_sequence!=Some(read.sequence)
+        ||hud.confirmed_local_pose!=Some(read.guest)||bridge.source_sequence()!=Some(read.source_sequence)
+        ||stamp.revision!=read.object_revision||bridge.confirmed_world_time().is_none_or(|t|t.confirmed_frame!=read.confirmed_frame){
+        return Err("actual combined Guest hull frontier differs".into());}
+    match read.host{
+        crate::transport::HostPresence::Foot(foot) if hud.confirmed_remote_pose==Some(foot)=>{},
+        crate::transport::HostPresence::Driver{rig_generation} if hud.confirmed_remote_pose.is_none()
+            &&read.vehicle.is_some_and(|r|r.generation==rig_generation)=>{},
+        _=>return Err("actual combined Guest Host presence differs".into()),
+    }
+    let Some(rig)=read.vehicle else{return Ok(None);};
     FleetBodyRead::from_confirmed_hd_wire(rig,art.profiles_for(id).ok_or("actual combined Guest Fleet profile missing")?).map(Some)
 }
 pub(super) fn hd_combined_host_ready(world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner)->Result<bool,String>{
@@ -730,13 +758,33 @@ pub(super) fn detach(world:&mut World) -> Result<(),String> {
 /// Private provenance binds source and exact owner frame, not a second hull.
 pub(super) struct NativeFleetBodyRead{
     role:SessionRole,world:replica::WorldIdentity,source:u64,frame:Option<ConfirmedWorldFrame>,body:Option<FleetBodyRead>,
+    clock:Option<global_world_time::WorldTimeSnapshot>,driver_direction:Option<DVec3>,
 }
 impl NativeFleetBodyRead{
     pub(super) fn current(world:&World,play:&NativeSessionPlay)->Result<Self,String>{
-        let gate=world.get_resource::<NativeFleetFrame>().ok_or("actual Solo fleet body authority unavailable")?;
+        if let Some((pilot,stream))=world.get_resource::<Pilot>().zip(world.get_resource::<GlobalStreamRender>()){
+            return Self::current_for_dispatch(world,play,pilot,stream);}
+        let gate=world.get_resource::<NativeFleetFrame>().ok_or("actual local fleet body authority unavailable")?;
         let actual=world.get_resource::<Fleet>().ok_or("actual fleet body must be captured before mutable scope")?;
         let view=world.get_resource::<WorldView>().ok_or("actual fleet body terrain missing")?;
         Self::from_parts(play,gate,actual,view,world.get_resource::<VerifiedHdFleetModelBank>())
+    }
+    /// The actual central dispatcher scopes Pilot/stream out of World. Only
+    /// this exact current previous physical original seat stamp may also
+    /// furnish the seated V17 Host's body-space observer for its one tick.
+    pub(super) fn current_for_dispatch(world:&World,play:&NativeSessionPlay,pilot:&Pilot,stream:&GlobalStreamRender)->Result<Self,String>{
+        let gate=world.get_resource::<NativeFleetFrame>().ok_or("actual local fleet body authority unavailable")?;
+        let actual=world.get_resource::<Fleet>().ok_or("actual fleet body must be captured before mutable scope")?;
+        let view=world.get_resource::<WorldView>().ok_or("actual fleet body terrain missing")?;
+        let bank=world.get_resource::<VerifiedHdFleetModelBank>();
+        let mut read=Self::from_parts(play,gate,actual,view,bank)?;
+        if read.role==SessionRole::Host&&play.bridge.hd_combined_network_terms().is_some()&&gate.owns_seat(play,actual)
+            &&read.body.is_some()&&read.clock.is_some()&&read.frame.is_none()
+            &&gate.stationary_seat_current(play,actual,pilot,stream,world.get_resource::<GlobalDecorBridge>(),
+                world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<NativeOwnerTreeCollision>(),bank,world.get_resource::<NativeFleetOriginals>()){
+            read.driver_direction=actual.wood_pose_key().map(|(_,dir,_,_)|dir);
+        }
+        Ok(read)
     }
     pub(super) fn from_parts(play:&NativeSessionPlay,gate:&NativeFleetFrame,actual:&Fleet,view:&WorldView,bank:Option<&VerifiedHdFleetModelBank>)->Result<Self,String>{
         let bridge=&play.bridge;
@@ -750,11 +798,12 @@ impl NativeFleetBodyRead{
         let frost=bridge.surface().ok_or("actual fleet body frost missing")?;
         Ok(Self{role:bridge.role(),world:bridge.extended_world_identity().ok_or("missing actual body world")?,
             source:bridge.source_sequence().ok_or("missing actual body source")?,frame:bridge.extended_active_frame(),
-            body:actual.paid_body_read(view,frost)?})
+            body:actual.paid_body_read(view,frost)?,clock:bridge.confirmed_world_time(),driver_direction:None})
     }
     pub(super) fn matches(&self,bridge:&GlobalSessionBridge)->bool{
         bridge.role()==self.role&&(self.role==SessionRole::Solo||self.role==SessionRole::Host&&bridge.hd_combined_network_terms().is_some())
-            &&bridge.extended_world_identity()==Some(self.world)&&bridge.source_sequence()==Some(self.source)&&bridge.extended_active_frame()==self.frame&&bridge.fault().is_none()
+            &&bridge.extended_world_identity()==Some(self.world)&&bridge.source_sequence()==Some(self.source)&&bridge.extended_active_frame()==self.frame
+            &&bridge.confirmed_world_time()==self.clock&&bridge.fault().is_none()
     }
     pub(super) fn blocks_body(&self,point:DVec3,radius:f64,vertical_half:f64)->bool{
         self.body.is_some_and(|b|b.blocks_body(point,radius,vertical_half))
@@ -763,6 +812,13 @@ impl NativeFleetBodyRead{
     /// A valid explicit no-chassis read differs from a missing/foreign read.
     pub(super) fn blocks_hd_foot_sweep(&self,from:DVec3,to:DVec3,height_m:f64,radius:f64,curve_margin:f64)->bool{
         self.body.is_some_and(|b|b.blocks_hd_foot_sweep(from,to,height_m,radius,curve_margin))
+    }
+}
+impl crate::global_session_controls::HdCombinedDriverWitness for NativeFleetBodyRead{
+    fn driver_direction(&self,bridge:&GlobalSessionBridge)->Option<DVec3>{
+        (self.role==SessionRole::Host&&self.body.is_some()&&self.frame.is_none()
+            &&!bridge.hd_network_quarantined()&&self.matches(bridge))
+            .then_some(self.driver_direction).flatten().filter(|v|v.is_normalized())
     }
 }
 /// Read actual current Solo Fleet ownership, selected berth feasibility and
@@ -780,7 +836,8 @@ pub(super) fn availability(world:&World)->Option<crate::fleet::FleetAvailability
     let stamp=play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp());
     let ready=gate.can_work(play)&&play.snow_ready&&play.history_ready&&stream.observers_ready()&&view.center.is_some()
         && play.object_scene_frame==Some(pilot.frame)&&stamp.is_some()&&stamp==play.object_stamp;
-    let paid=PaidObstacles::new(world.get_resource::<IndustryPresentation>(),world.get_resource::<RobotPresentation>());
+    let paid=PaidObstacles::new(world.get_resource::<IndustryPresentation>(),world.get_resource::<RobotPresentation>())
+        .with_current_peer(play).ok()?;
     let selected=play.normal_tree_tag.is_some()||fleet.hd_wood_world().is_some();
     let wood=if selected{(||hd_read(play,owner,fleet,gate.hd_model_tag,pilot.frame,stream.stats().ticks,Some(pilot.dir),None,view,
         world.get_resource::<GlobalDecorBridge>(),world.get_resource::<VerifiedOwnerTreeBank>()?,world.get_resource::<NativeOwnerTreeCollision>()?,
@@ -840,20 +897,62 @@ pub(super) fn notice_delta_visible(pending:&mut BTreeSet<ChunkId>,delta:&ThawDel
     Ok(())
 }
 
+/// Real current authenticated post-peer radial foot capsule. This is only
+/// a conservative obstacle to the same original chassis sweep, never a
+/// persistent collider or a client-supplied position.
+#[derive(Clone,Copy)]
+struct PeerFootObstacle{dir:DVec3,bottom:f64,height:f64}
+impl PeerFootObstacle{
+    fn from_actual(body:crate::transport::BodyPose,settings:MovementSettings)->Result<Self,String>{
+        let foot=DVec3::from_array(body.foot_body);
+        let dir=foot.try_normalize().ok_or("actual V17 peer foot cannot normalize")?;
+        let bottom=foot.length();let height=settings.body(body.crouched);
+        if !dir.is_normalized()||!bottom.is_finite()||bottom<=0.30||!height.is_finite()||height<0.60{
+            return Err("invalid actual V17 peer capsule".into());}
+        Ok(Self{dir,bottom,height})
+    }
+    fn blocks_body(self,point:DVec3,r:f64,y:f64)->bool{
+        let Some(dir)=point.try_normalize()else{return true;};
+        let radius=point.length();
+        if !r.is_finite()||r<0.||!y.is_finite()||y<0.||!radius.is_finite()||radius<=y{return true;}
+        let bottom=radius-y;
+        // Exact conservative radial intervals; the original body-cell
+        // geometry already includes curvature, articulation and sweep pad.
+        if bottom>self.bottom+self.height||radius+y<self.bottom{return false;}
+        // Enclose both radial cylinders by their angular caps at the
+        // smallest possible radius. This stays conservative at flight
+        // altitude and avoids a fixed Euclidean/planet-radius approximation.
+        let aperture=(r/bottom).min(1.).asin()+(0.30/self.bottom).asin();
+        dir.angle_between(self.dir)<=aperture+1e-8
+    }
+}
 /// Same original, canonical paid rows in both movement and garage UI. A
 /// resource with no actual paid rows gives None, preserving cheap old paths.
+/// Combined Host work adds the actual post-peer body to every existing
+/// bounded physical vehicle candidate/exit/charge/recall query.
 #[derive(Clone,Copy)]
-pub(super) struct PaidObstacles<'a>{industry:Option<&'a IndustryPresentation>,robots:Option<&'a RobotPresentation>}
+pub(super) struct PaidObstacles<'a>{industry:Option<&'a IndustryPresentation>,robots:Option<&'a RobotPresentation>,peer:Option<PeerFootObstacle>}
 impl<'a> PaidObstacles<'a>{
-    pub(super) fn new(industry:Option<&'a IndustryPresentation>,robots:Option<&'a RobotPresentation>)->Self{Self{industry,robots}}
+    pub(super) fn new(industry:Option<&'a IndustryPresentation>,robots:Option<&'a RobotPresentation>)->Self{Self{industry,robots,peer:None}}
+    fn with_current_peer(mut self,play:&NativeSessionPlay)->Result<Self,String>{
+        if play.bridge.role()==SessionRole::Host&&play.bridge.hd_combined_network_terms().is_some(){
+            let read=play.controls.host_peer_body_read(&play.bridge)?;
+            if !read.matches(&play.bridge,&play.controls){return Err("actual post-peer Fleet collision frontier changed".into());}
+            // A confirmed no-peer read is distinct from an absent/failed
+            // authenticated current read. Only the former permits no blocker.
+            self.peer=read.body().map(|b|PeerFootObstacle::from_actual(b,*play.bridge.runtime().settings())).transpose()?;
+        }
+        Ok(self)
+    }
     pub(super) fn query(&self)->Option<&dyn FleetPaidRead>{
-        (self.industry.is_some_and(IndustryPresentation::has_rows)||self.robots.is_some_and(RobotPresentation::has_rows)).then_some(self as &dyn FleetPaidRead)
+        (self.industry.is_some_and(IndustryPresentation::has_rows)||self.robots.is_some_and(RobotPresentation::has_rows)||self.peer.is_some()).then_some(self as &dyn FleetPaidRead)
     }
 }
 impl FleetPaidRead for PaidObstacles<'_>{
     fn blocks_body(&self,point:DVec3,horizontal_radius:f64,vertical_half:f64)->bool{
         self.industry.is_some_and(|p|p.blocks_body(point,horizontal_radius,vertical_half))
             ||self.robots.is_some_and(|p|p.blocks_body(point,horizontal_radius,vertical_half))
+            ||self.peer.is_some_and(|p|p.blocks_body(point,horizontal_radius,vertical_half))
     }
 }
 struct Authority<'a> {
@@ -1026,7 +1125,10 @@ fn control_confirmed(mut gate:ResMut<NativeFleetFrame>,mut fleet:ResMut<Fleet>,
         hd_rows.0.as_deref(),hd_rows.1.as_deref()?,hd_rows.2.as_deref()?,hd_rows.3.as_deref()?,hd_rows.4.as_deref()?))()}else{None};
     if selected&&wood.is_none(){fleet.suspend_unified_controls();play.status="HD-Flotte: bisheriger Szenen-/Originalmodellzeuge fehlt".into();return;}
     let accepted_hd_view=wood.as_ref().map(|r|r.view);
-    let mut authority=Authority {play:&mut play,owner:&mut owner,frame,view:&view,paid:PaidObstacles::new(paid_rows.0.as_deref(),paid_rows.1.as_deref()),
+    let paid=match PaidObstacles::new(paid_rows.0.as_deref(),paid_rows.1.as_deref()).with_current_peer(&play){
+        Ok(read)=>read,Err(e)=>{fleet.suspend_unified_controls();play.status=format!("V17-Flotte: {e}");return;}
+    };
+    let mut authority=Authority {play:&mut play,owner:&mut owner,frame,view:&view,paid,
         hd_expected:selected,wood,wet:None,replaced_foot:false,purchase_admission:None};
     if !authority.valid() {fleet.suspend_unified_controls();return;}
     let consumed=fleet.control_authority(&mut authority,&mut pilot,&view,&mut stream,&mut camera.0,
@@ -1069,7 +1171,9 @@ fn dispatch_work(world:&World,play:&mut NativeSessionPlay,owner:&mut ExtendedSes
     let (scene,caps)=match contacts.get(world) {
         Ok(v)=>v,Err(e)=>{fleet.stop_work();play.status=format!("Flottenkontakt: {e:?}");return None;}
     };
-    let paid=PaidObstacles::new(world.get_resource::<IndustryPresentation>(),world.get_resource::<RobotPresentation>());
+    let paid=match PaidObstacles::new(world.get_resource::<IndustryPresentation>(),world.get_resource::<RobotPresentation>()).with_current_peer(play){
+        Ok(read)=>read,Err(e)=>{fleet.stop_work();play.status=format!("V17-Flotte: {e}");return None;}
+    };
     let selected=play.normal_tree_tag.is_some()||fleet.hd_wood_world().is_some();
     let wood=if selected{(||{
         let exact=expected_hd?;let stream=world.get_resource::<GlobalStreamRender>()?;

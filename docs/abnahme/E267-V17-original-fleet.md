@@ -11,9 +11,9 @@ native HD owner/seat/wood/quote/art reads use the same selected physical
 witness; local cockpit source similarly requires the existing original seat.
 Quarantine blocks work and publication. Host-only Fleet work can proceed only
 after the real owner/bridge release and all existing current local geometry,
-input, time and Fleet checks. Connected V17 work remains explicitly withheld
-until actual reciprocal dynamic vehicle/peer collision admission exists;
-a static topology ACK or V6 subscription alone is insufficient. Real
+input, time and Fleet checks. Connected V17 work also needs the actual post-
+peer collision admission below; a static topology ACK or V6 subscription
+alone is insufficient. Real
 stationary Host foot/driver snapshot publication after local release is
 independent of that work gate, not a fake parked foot. The optional old
 retired-art dither gate remains its existing local-only path.
@@ -63,3 +63,36 @@ Existing historical/local candidate behavior is preserved. The central role
 transition must invoke the explicit remove/restore methods; this source alone
 does not release V17 or prove dynamic reciprocal collision/rank limits.
 No compile, runtime, native, network or audio acceptance was run.
+
+## Actual V17 pre-Grant original-body read and reciprocal Fleet obstacle
+
+`current_guest_hd_body_for_topology` consumes the authenticated challenge
+frontier only for a read-only proof. The actual current binding, sequence,
+source Frost, object revision, confirmed clock, original verified bank and
+loaded exact original handle cache must agree. HUD pose freshness is real
+even during read-only bootstrap. A confirmed Host foot with no chassis is
+`Ok(None)`; a missing or stale pose is an error, and an observed actual
+vehicle is its measured read-only original hull. The existing gameplay
+getter still requires released current Grant. No Grant or local authority
+is created by either read.
+
+The actual selected driver witness now comes only from the same existing
+verified stationary original LOD0 physical seat, source/clock/stream/HD
+read and actual selected local Fleet direction. The central dispatcher may
+supply its already scoped Pilot/stream; the detached body-only read cannot
+mint a fake driver. The existing controls retain the sole actual Host
+seated frame and peer-step authority.
+
+After that sole peer step, a combined Host independently checks the exact
+`HostPeerBodyRead` (current source, actual same host tick/frame/clock,
+authenticated peer body or explicit no-peer). The posture-sized radial
+foot capsule enters the existing conservative original hull/substep and
+paid-obstacle checks for vehicle movement, turn/landing, new berth, recall,
+charging and foot exit. It is not a second collider or simulation. A
+failed/stale body read suspends local work instead of making empty space.
+A preliminary connected input reservation now requires actual V17 topology
+control readiness; the later actual Fleet operation still requires the
+current post-peer witness. The existing inverse native peer/spawn path
+must include the actual prior Fleet swept hull; Guest's continuing dynamic
+source proof and rank-aware wire remain separate mandatory gates. No
+compiler, runtime, native or two-PC proof was run.
