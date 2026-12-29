@@ -1143,6 +1143,14 @@
       "text": "Released exact historical Ready E251-CAP-PBR vegetation_cap_geometry.rs, no active source ownership. Please first reproduce focused actual failure, then isolated correction; preserve original PBR/cap local marks behavior. No need broader scope. Our current planned merge of detached station sources ready and separate native HD/wet reflection pending.",
       "commit": "5031bd83",
       "at": "2026-12-29T16:09:03+00:00"
+    },
+    {
+      "id": "doti-17d9f1db7faf",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Please narrow/release old Ready E278-STANDING-STORY-RECEIPT exact src/forest_planet/global_story_adapter.rs only if not active, for compact story physical projection and immutable view restore (no old receipt semantics changes). Other historic paths remain yours. Thanks.",
+      "commit": "c15ba466",
+      "at": "2026-12-29T16:15:31+00:00"
     }
   ],
   "claims": [
@@ -1858,21 +1866,6 @@
       "updated": "2026-12-29T16:06:12+00:00"
     },
     {
-      "task": "E249-COMPACT-EXTENDED-CODEC",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_compact_checkpoint.rs",
-        "src/forest_planet/global_checkpoint.rs",
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_compact_extended_checkpoint.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "docs/abnahme/E248-compact-frost.md"
-      ],
-      "note": "Exact distinct real typed compact Extended core/wrapper with canonical external ledger and normal/station terms, actual source detached station witness, no raw spend/old parser mutation/current activation",
-      "updated": "2026-12-29T16:07:15+00:00"
-    },
-    {
       "task": "E268-STATION-PREPARED-OWNER",
       "slot": 2,
       "state": "working",
@@ -1922,6 +1915,20 @@
       ],
       "note": "At most4 actual current wet Earth draw proxies reusing exact original Mesh3d, actual published atlas/camera, stable palette fallback, no extra camera/geometry/physics; native hook follows",
       "updated": "2026-12-29T16:15:00+00:00"
+    },
+    {
+      "task": "E249-COMPACT-STORY-WIRE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_story_wire.rs",
+        "src/forest_planet/preview_story.rs",
+        "src/forest_planet/thaw.rs",
+        "src/forest_planet/frost_tile_store.rs",
+        "docs/abnahme/E248-compact-frost.md"
+      ],
+      "note": "Exact authenticated explicit compact story codec/current physical region proof, legacy V7 stable, no transport activation; adapter historical peer release requested",
+      "updated": "2026-12-29T16:15:30+00:00"
     }
   ],
   "acks": [
@@ -1983,5 +1990,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:15:00+00:00"
+  "reported_at": "2026-12-29T16:15:31+00:00"
 }
