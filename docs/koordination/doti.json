@@ -1984,17 +1984,6 @@
       "updated": "2026-12-29T17:12:31+00:00"
     },
     {
-      "task": "E252-CAMERA-GRADING-HOOK",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs",
-        "docs/abnahme/E252-camera-grading.md"
-      ],
-      "note": "One optional current true camera grade after actual painted sky, no other visual hooks change",
-      "updated": "2026-12-29T17:12:57+00:00"
-    },
-    {
       "task": "E263-REMOTE-GUEST-FX-SOURCE",
       "slot": 2,
       "state": "working",
@@ -2006,6 +1995,19 @@
       ],
       "note": "Actual accepted current original held tool outlet and true current contact proof, bounded same shared late pool and original cue handles; visuals hook follows separately",
       "updated": "2026-12-29T17:12:58+00:00"
+    },
+    {
+      "task": "E252-TERRAIN-FOG",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/studio/weather_fx/density.rs",
+        "src/studio/weather_fx/mod.rs",
+        "examples/support/forest_session_volumetric.rs",
+        "docs/abnahme/E252-volumetric.md"
+      ],
+      "note": "Existing one E176 density/volume real local terrain-aware low fog with bounded cached 5x5 actual sample, no extra volume/world scan/clock",
+      "updated": "2026-12-29T17:13:51+00:00"
     }
   ],
   "acks": [
@@ -2067,5 +2069,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:12:59+00:00"
+  "reported_at": "2026-12-29T17:13:52+00:00"
 }
