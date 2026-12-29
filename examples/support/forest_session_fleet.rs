@@ -4,7 +4,7 @@
 use super::*;
 use crate::{
     fleet::{Fleet,FleetAuthority,FleetPaidRead,FleetBodyRead,FleetAvailability,FleetWoodMode,FleetWoodRead,Garage,GarageSpend,GarageSpendKind,GroundDisc},
-    global_extended_checkpoint::LocalExternalAdmission,
+    global_extended_checkpoint::{LocalExternalAdmission,station::StationAuthorityRead},
     fleet_profiles::FleetProfiles,
     global_extended_owner::ExtendedSessionOwner,
     global_object_frost::{GroundWitness, ObjectMarkResult, VegetationFrostAttachment},
