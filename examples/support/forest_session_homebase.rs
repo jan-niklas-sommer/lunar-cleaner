@@ -3,24 +3,46 @@
 //! Central entry must bind the frozen placement bytes in a NEW authority
 //! profile and install exactly one owner; old V1-V4/Complete are untouched.
 use super::*;
-use bevy::{math::Affine3A,mesh::VertexAttributeValues,
+use bevy::{asset::AssetId,math::Affine3A,mesh::{PrimitiveTopology,VertexAttributeValues},
     world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
-use preview_world_support::{NormalHomebasePlan,HOMEBASE_MODEL_PATH,NORMAL_HOMEBASE_MODEL_BYTES,
-    NORMAL_HOMEBASE_MODEL_FNV64};
+use preview_world_support::{NormalHomebasePlan,NormalBaseVehicleSurface,HOMEBASE_MODEL_PATH,NORMAL_HOMEBASE_MODEL_BYTES,
+    NORMAL_HOMEBASE_MODEL_FNV64,BASE_SURFACE_PRIMITIVES,BASE_SURFACE_VERTICES,BASE_SURFACE_TRIANGLES};
 use replica::WorldIdentity;
 use global_extended_owner::ExtendedSessionOwner;
 use global_vegetation_icicles::owner_tree_bank::VerifiedOwnerTreeBank;
-use std::io::Read as _;
+use std::{io::Read as _,sync::Arc,time::SystemTime};
 const MAX_VERTICES:usize=500_000;
 const MAX_DESCENDANTS:usize=4096;
+// The pinned source has 306 GLB primitives. Permit a small importer margin,
+// never an unbounded live/source matching pass.
+const MAX_PRIMITIVES:usize=512;
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+struct BaseFileStamp{bytes:u64,modified:SystemTime}
+fn file_stamp(path:&Path)->Result<BaseFileStamp,String>{
+    let m=std::fs::metadata(path).map_err(|e|e.to_string())?;
+    if !m.is_file(){return Err("selected original Homebase isn't a file".into());}
+    Ok(BaseFileStamp{bytes:m.len(),modified:m.modified().map_err(|e|e.to_string())?})
+}
+#[derive(Clone,Copy)]
+struct BaseOriginalPrimitive{mesh:AssetId<Mesh>,material:AssetId<StandardMaterial>,pose:Affine3A,collider:bool}
+impl BaseOriginalPrimitive{
+    fn same_source(&self,other:&Self)->bool{
+        self.mesh==other.mesh&&self.material==other.material&&self.collider==other.collider
+            &&propagated_affine_matches(self.pose,other.pose)
+    }
+}
+struct LiveBasePrimitive{entity:Entity,original:BaseOriginalPrimitive}
 
 /// Pin the actual original staged bytes, not a similarly named placeholder
 /// scene or geometry of another LOD. Existing independent asset packaging
 /// also verifies the Git blob and all original texture dependencies.
-fn verify_original(asset_root:&Path)->Result<(),String>{
-    let path=asset_root.join(HOMEBASE_MODEL_PATH);
+fn verify_original(asset_root:&Path)->Result<(PathBuf,BaseFileStamp),String>{
+    let root=asset_root.canonicalize().map_err(|e|e.to_string())?;
+    let path=root.join(HOMEBASE_MODEL_PATH).canonicalize().map_err(|e|e.to_string())?;
+    if !path.starts_with(&root){return Err("selected original Homebase path escapes actual root".into());}
+    let before=file_stamp(&path)?;
     let mut input=std::fs::File::open(&path).map_err(|e|format!("{}: {e}",path.display()))?;
-    if input.metadata().map_err(|e|e.to_string())?.len()!=NORMAL_HOMEBASE_MODEL_BYTES{
+    if before.bytes!=NORMAL_HOMEBASE_MODEL_BYTES{
         return Err("normal Homebase original file size differs".into());
     }
     let mut hash=0xcbf29ce484222325_u64;let mut total=0_u64;let mut buffer=[0;64*1024];
@@ -29,17 +51,18 @@ fn verify_original(asset_root:&Path)->Result<(),String>{
         if total>NORMAL_HOMEBASE_MODEL_BYTES{return Err("normal Homebase file content changed".into());}
         for &b in &buffer[..n]{hash=(hash^u64::from(b)).wrapping_mul(0x100000001b3);}
     }
-    if total!=NORMAL_HOMEBASE_MODEL_BYTES||hash!=NORMAL_HOMEBASE_MODEL_FNV64{return Err("normal Homebase original byte identity differs".into());}
-    Ok(())
+    if total!=NORMAL_HOMEBASE_MODEL_BYTES||hash!=NORMAL_HOMEBASE_MODEL_FNV64||file_stamp(&path)?!=before{
+        return Err("normal Homebase original byte identity differs".into());}
+    Ok((path,before))
 }
 /// Detached preparation: actual plan, original staged file and actual Bevy
 /// scene handle only. No entities/support are made before outer validation.
-pub(super) struct PreparedNormalHomebase{plan:NormalHomebasePlan,scene:Handle<WorldAsset>}
+pub(super) struct PreparedNormalHomebase{plan:NormalHomebasePlan,scene:Handle<WorldAsset>,file:PathBuf,stamp:BaseFileStamp}
 impl PreparedNormalHomebase{
     pub(super) fn prepare(asset_root:&Path,server:&AssetServer,plan:NormalHomebasePlan)->Result<Self,String>{
-        verify_original(asset_root)?;
+        let (file,stamp)=verify_original(asset_root)?;
         let scene=server.load(GltfAssetLabel::Scene(0).from_asset(HOMEBASE_MODEL_PATH));
-        Ok(Self{plan,scene})
+        Ok(Self{plan,scene,file,stamp})
     }
     pub(super) fn plan(&self)->&NormalHomebasePlan{&self.plan}
     /// Call ONLY from the future explicit selected frozen-profile loader:
@@ -60,7 +83,9 @@ struct NormalHomebaseRoot;
 #[derive(Resource)]
 struct NativeNormalHomebase{
     world:WorldIdentity,plan:NormalHomebasePlan,homebase_selection:Vec<u8>,tree_profile:u64,scene:Handle<WorldAsset>,root:Option<Entity>,
-    revealed:bool,ready:bool,visible_confirmed:bool,visible_meshes:Vec<Entity>,
+    file:PathBuf,stamp:BaseFileStamp,source_meshes:Vec<BaseOriginalPrimitive>,
+    station_vehicle:bool,vehicle_surface:Option<Arc<NormalBaseVehicleSurface>>,
+    revealed:bool,ready:bool,visible_confirmed:bool,live_meshes:Vec<LiveBasePrimitive>,
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub(super) enum NormalHomebaseStatus{NotSelected,Loading,Ready}
@@ -79,7 +104,57 @@ fn local_pose(w:&World,mut e:Entity)->Option<Affine3A>{
 fn under(w:&World,mut e:Entity,ancestor:Entity)->bool{
     for _ in 0..64{if e==ancestor{return true;}let Some(p)=w.get::<ChildOf>(e)else{return false;};e=p.parent();}false
 }
-fn source_shape(scene:&WorldAsset,meshes:&Assets<Mesh>)->Result<(),String>{
+// Exact authored structural GLB mesh inventory, no furniture AABB or
+// invented floor. Names/counts are reference metadata only; the actual
+// loaded imported triangles below are the collision source.
+const BASE_STRUCTURE:[(usize,usize,usize,usize);11]=[
+    (0,41,155051,422904),(7,13,39405,130824),
+    (1,4,1244,3576),(2,4,1244,3576),(3,4,1244,3576),(4,4,1244,3576),
+    (5,4,1260,3576),(6,4,1260,3576),(156,4,1268,3576),
+    (29,2,514,1704),(30,3,3297,8232),
+];
+fn original_mesh_label(server:&AssetServer,id:AssetId<Mesh>)->Result<(usize,usize),String>{
+    let path=server.get_path(id).ok_or("actual Homebase source mesh path missing")?;
+    if path.source().as_str().is_some()||path.path()!=Path::new(HOMEBASE_MODEL_PATH){return Err("foreign original Homebase primitive path".into());}
+    let (mesh,primitive)=path.label().and_then(|s|s.strip_prefix("Mesh")).and_then(|s|s.split_once("/Primitive"))
+        .ok_or("actual Homebase source primitive label missing")?;
+    Ok((mesh.parse().map_err(|_|"invalid original Homebase mesh index")?,primitive.parse().map_err(|_|"invalid original Homebase primitive index")?))
+}
+/// Original hidden pot is really a closed 24-vertex/36-index cuboid.
+/// Validate transformed original corners, oriented face closure and volume,
+/// not a guessed bounding box. Keep actual local bounds for the one solid.
+fn verified_pot(data:&Mesh,m:Affine3A,p:&[[f32;3]])->Result<(DVec3,DVec3),String>{
+    if data.primitive_topology()!=PrimitiveTopology::TriangleList||p.len()!=24{return Err("actual Homebase pot primitive isn't the original cuboid".into());}
+    let indices=data.try_indices().map_err(|_|"actual Homebase pot indices missing")?;
+    if indices.len()!=36{return Err("actual Homebase pot original face count differs".into());}
+    let vertices:Vec<_>=p.iter().map(|p|m.transform_point3(Vec3::from_array(*p)).as_dvec3()).collect();
+    let low=vertices.iter().copied().fold(DVec3::splat(f64::INFINITY),DVec3::min);
+    let high=vertices.iter().copied().fold(DVec3::splat(f64::NEG_INFINITY),DVec3::max);
+    if vertices.iter().any(|v|!v.is_finite())||!low.cmplt(high).all(){return Err("invalid actual Homebase pot bounds".into());}
+    let mut keys=Vec::with_capacity(vertices.len());let mut used=[false;8];
+    for &v in &vertices{
+        let mut key=0usize;for axis in 0..3{if (v[axis]-low[axis]).abs()<=0.001{}else if (v[axis]-high[axis]).abs()<=0.001{key|=1<<axis;}
+            else{return Err("actual Homebase pot has a non-corner vertex".into());}}
+        used[key]=true;keys.push(key);
+    }
+    let ids:Vec<_>=indices.iter().collect();let mut edges=[[0u8;8];8];let mut faces=[0u8;6];let mut volume=0.;let center=(low+high)*0.5;
+    for tri in ids.chunks_exact(3){
+        if tri.iter().any(|&i|i>=vertices.len()){return Err("actual Homebase pot index out of bounds".into());}
+        let [a,b,c]=[tri[0],tri[1],tri[2]];let [ka,kb,kc]=[keys[a],keys[b],keys[c]];
+        let [x,y,z]=[vertices[a],vertices[b],vertices[c]];
+        if ka==kb||kb==kc||kc==ka||(y-x).cross(z-x).length_squared()<=1e-14{return Err("actual Homebase pot degenerate face".into());}
+        let face=(0..3).find(|&axis|{let bit=1<<axis;ka&bit==kb&bit&&kb&bit==kc&bit}).ok_or("actual Homebase pot face isn't an authored side")?;
+        faces[2*face+((ka>>face)&1)]+=1;
+        for (u,v) in [(ka,kb),(kb,kc),(kc,ka)]{edges[u][v]+=1;}
+        volume+=(x-center).dot((y-center).cross(z-center))/6.;
+    }
+    let expected=(high.x-low.x)*(high.y-low.y)*(high.z-low.z);
+    if !used.into_iter().all(|v|v)||faces!=[2;6]||(0..8).any(|a|(a+1..8).any(|b|edges[a][b]!=edges[b][a]||edges[a][b]>1))
+        ||!volume.is_finite()||(volume.abs()-expected).abs()>0.002*expected+0.001{return Err("actual Homebase pot isn't a closed oriented original box".into());}
+    Ok((low,high))
+}
+fn source_shape(scene:&WorldAsset,server:&AssetServer,meshes:&Assets<Mesh>,materials:&Assets<StandardMaterial>,station_vehicle:bool)
+    ->Result<(Vec<BaseOriginalPrimitive>,Option<Arc<NormalBaseVehicleSurface>>),String>{
     let w=&scene.world;let mut names=w.try_query::<(Entity,&Name)>().ok_or("original Homebase scene has no named anchors")?;
     let exact=[("Ground",Vec3::ZERO),("Model_Deck_Top",Vec3::new(0.,2.8,0.)),
         ("Model_Ramp_Toe",Vec3::new(0.,-0.10325134,-17.)),("Model_Roof_Underside",Vec3::new(0.,5.25,0.)),
@@ -97,23 +172,62 @@ fn source_shape(scene:&WorldAsset,meshes:&Assets<Mesh>)->Result<(),String>{
     let pot=names.iter(w).find(|(_,n)|n.as_str()=="COL_Lavatopf").map(|(e,_)|e).ok_or("original pot collider missing")?;
     drop(names);
     let mut q=w.try_query::<(Entity,&Mesh3d)>().ok_or("original Homebase mesh query missing")?;
-    let mut low=Vec3::splat(f32::INFINITY);let mut high=Vec3::splat(f32::NEG_INFINITY);let mut vertices=0usize;let mut pot_mesh=false;
+    let mut low=Vec3::splat(f32::INFINITY);let mut high=Vec3::splat(f32::NEG_INFINITY);let mut vertices=0usize;let mut pot_meshes=0usize;
+    let mut source=Vec::new();let mut actual_pot=None;
+    let mut rows=[(0u64,0usize,0usize);BASE_STRUCTURE.len()];let mut role_primitives=0usize;let mut role_vertices=0usize;
+    let mut triangles=if station_vehicle{Vec::with_capacity(BASE_SURFACE_TRIANGLES)}else{Vec::new()};
     for (entity,mesh) in q.iter(w){
-        let m=local_pose(w,entity).ok_or("invalid original Homebase mesh ancestry")?;
+        if source.len()>=MAX_PRIMITIVES{return Err("actual original Homebase primitive bound exceeded".into());}
+        let m=local_pose(w,entity).filter(|m|m.is_finite()).ok_or("invalid original Homebase mesh ancestry")?;
         let data=meshes.get(&mesh.0).ok_or("original Homebase mesh not loaded")?;
+        let material=w.get::<MeshMaterial3d<StandardMaterial>>(entity).ok_or("original Homebase material handle missing")?.0.id();
+        let authored=materials.get(material).ok_or("original Homebase material not loaded")?;
+        let collider=under(w,entity,pot);
+        if collider&&(!matches!(authored.alpha_mode,AlphaMode::Blend)||authored.base_color.to_linear().alpha.to_bits()!=0.0_f32.to_bits()){
+            return Err("original Homebase pot helper no longer transparent collider art".into());}
+        source.push(BaseOriginalPrimitive{mesh:mesh.0.id(),material,pose:m,collider});
         let Ok(VertexAttributeValues::Float32x3(p))=data.try_attribute(Mesh::ATTRIBUTE_POSITION)else{return Err("original Homebase has invalid mesh positions".into());};
         vertices=vertices.checked_add(p.len()).ok_or("original Homebase vertex count overflow")?;
         if vertices>MAX_VERTICES{return Err("original Homebase vertex bound exceeded".into());}
-        pot_mesh|=under(w,entity,pot)&&!p.is_empty();
+        let (mesh_index,primitive)=original_mesh_label(server,mesh.0.id())?;
+        if collider{
+            if (mesh_index,primitive)!=(28,0)||actual_pot.is_some(){return Err("actual original Homebase transparent pot primitive differs".into());}
+            if !p.is_empty(){pot_meshes+=1;}actual_pot=Some(verified_pot(data,m,p)?);
+        }
+        if station_vehicle{if let Some(role)=BASE_STRUCTURE.iter().position(|r|r.0==mesh_index){
+            let (_,count,expected_vertices,expected_indices)=BASE_STRUCTURE[role];let row=&mut rows[role];
+            if collider||primitive>=count||row.0&(1u64<<primitive)!=0||p.is_empty()||data.primitive_topology()!=PrimitiveTopology::TriangleList{
+                return Err("duplicate or invalid actual original Base structural primitive".into());}
+            let indices=data.try_indices().map_err(|_|"actual original Base structural indices missing")?;
+            row.0|=1u64<<primitive;row.1=row.1.checked_add(p.len()).ok_or("actual Base structural vertex overflow")?;
+            row.2=row.2.checked_add(indices.len()).ok_or("actual Base structural index overflow")?;
+            role_primitives+=1;role_vertices+=p.len();
+            if row.1>expected_vertices||row.2>expected_indices||indices.len()==0||indices.len()%3!=0
+                ||triangles.len()+indices.len()/3>BASE_SURFACE_TRIANGLES||role_vertices>BASE_SURFACE_VERTICES||role_primitives>BASE_SURFACE_PRIMITIVES{
+                return Err("actual original Base structural source inventory exceeded".into());}
+            let mut it=indices.iter();while let Some(a)=it.next(){
+                let b=it.next().ok_or("partial actual Base structural triangle")?;let c=it.next().ok_or("partial actual Base structural triangle")?;
+                if [a,b,c].iter().any(|&i|i>=p.len()){return Err("actual Base structural vertex index out of bounds".into());}
+                triangles.push([a,b,c].map(|i|m.transform_point3(Vec3::from_array(p[i]))));
+            }
+        }}
         for &v in p{let p=m.transform_point3(Vec3::from_array(v));if !p.is_finite(){return Err("invalid original Homebase vertex".into());}low=low.min(p);high=high.max(p);}
     }
     // Coarse safety envelope from actual source GLB metadata (the measured
     // ACCESSOR corner AABB may be conservatively bigger than real vertices).
     // Combined with exact file pin and anchor checks; never used as a collider.
-    if !pot_mesh||vertices==0||!low.is_finite()||!high.is_finite()||low.x< -7.40||low.x> -6.80||high.x<6.80||high.x>7.30
+    if pot_meshes!=1||source.len()<=1||vertices==0||!low.is_finite()||!high.is_finite()||low.x< -7.40||low.x> -6.80||high.x<6.80||high.x>7.30
         ||low.y< -0.36||low.y> -0.26||high.y<12.5||high.y>13.55||low.z< -17.15||low.z> -16.96||high.z<7.8||high.z>8.34{
         return Err("original Homebase geometry/collision envelope differs".into());
-    }Ok(())
+    }
+    let (pot_min,pot_max)=actual_pot.ok_or("actual original Homebase pot surface missing")?;
+    let vehicle=if station_vehicle{
+        if rows.iter().zip(BASE_STRUCTURE).any(|(actual,(_,count,vertices,indices))|*actual!=((1u64<<count)-1,vertices,indices)){
+            return Err("actual original Base structural primitive inventory incomplete".into());}
+        Some(Arc::new(NormalBaseVehicleSurface::from_verified_original(HOMEBASE_MODEL_PATH,NORMAL_HOMEBASE_MODEL_FNV64,
+            role_primitives,role_vertices,triangles,pot_min,pot_max)?))
+    }else{None};
+    Ok((source,vehicle))
 }
 fn actual_pose(plan:&NormalHomebasePlan)->BodyPose{
     let f=plan.base().frame;BodyPose{origin:f.origin,x:f.right,y:f.up,z:f.back,scale:Vec3::ONE}
@@ -130,6 +244,7 @@ pub(super) fn install_selected(world:&mut World,selected:SelectedNormalHomebase)
     let actual=world.get_resource::<ExtendedSessionOwner>().ok_or("actual selected extended owner missing")?;
     let homebase_selection=selected.prepared.plan.frozen_selection_bytes();
     let tree_profile=actual.normal_tree_profile_tag().ok_or("normal selected HD capability absent")?;
+    let station_vehicle=actual.station_selection().is_some();
     if play.bridge.role()!=SessionRole::Solo||play.bridge.extended_world_identity()!=Some(selected.world)
         ||actual.world_identity()!=selected.world||actual.normal_homebase_selection()!=Some(homebase_selection.as_slice())
         ||world.get_resource::<VerifiedOwnerTreeBank>().and_then(VerifiedOwnerTreeBank::profile_tag)!=Some(tree_profile)
@@ -137,21 +252,39 @@ pub(super) fn install_selected(world:&mut World,selected:SelectedNormalHomebase)
         return Err("normal Homebase selected live authority/HD mismatch".into());
     }
     world.insert_resource(NativeNormalHomebase{world:selected.world,plan:selected.prepared.plan,homebase_selection,tree_profile,
-        scene:selected.prepared.scene,root:None,revealed:false,ready:false,visible_confirmed:false,visible_meshes:Vec::new()});Ok(())
+        scene:selected.prepared.scene,root:None,file:selected.prepared.file,stamp:selected.prepared.stamp,source_meshes:Vec::new(),
+        station_vehicle,vehicle_surface:None,revealed:false,ready:false,visible_confirmed:false,live_meshes:Vec::new()});Ok(())
 }
-/// Check materialized original meshes before revealing. Ignore intentionally
-/// hidden authored helper descendants, not the staging root's blanket hide.
-fn contact_meshes(world:&World,root:Entity)->Result<Option<Vec<Entity>>,String>{
+/// Actual materialized source instance must match the pinned original
+/// primitives one-to-one (shared handles and exact neutral structure).
+/// Even the intentionally transparent pot collision helper is measured;
+/// it is not visible art or an independent hidden ray blocker.
+fn contact_meshes(world:&World,root:Entity,source:&[BaseOriginalPrimitive])->Result<Option<Vec<LiveBasePrimitive>>,String>{
+    if source.is_empty()||source.len()>MAX_PRIMITIVES{return Err("actual Homebase source primitive seal missing".into());}
     let Some(children)=world.get::<Children>(root)else{return Ok(None);};
-    let mut work:Vec<Entity>=children.iter().collect();let mut count=0usize;let mut meshes=Vec::new();
-    while let Some(e)=work.pop(){count+=1;if count>MAX_DESCENDANTS{return Err("normal Homebase hierarchy bound exceeded".into());}
-        if world.get::<Visibility>(e)==Some(&Visibility::Hidden){continue;}
-        if world.get::<Mesh3d>(e).is_some(){
-            if !matches!(world.get::<SceneContactTag>(e),Some(SceneContactTag::SolidBlocker|SceneContactTag::SnowSurface(_)|SceneContactTag::ShaderVertexAlpha(_))){return Ok(None);}
-            meshes.push(e);
+    let mut work:Vec<(Entity,bool)>=children.iter().map(|e|(e,false)).collect();
+    let mut count=0usize;let mut meshes=Vec::new();let mut used=vec![false;source.len()];let mut pots=0usize;
+    let asset_meshes=world.resource::<Assets<Mesh>>();let materials=world.resource::<Assets<StandardMaterial>>();
+    while let Some((e,in_pot))=work.pop(){
+        count+=1;if count>MAX_DESCENDANTS||work.len()>MAX_DESCENDANTS{return Err("normal Homebase hierarchy bound exceeded".into());}
+        let here=world.get::<Name>(e).is_some_and(|n|n.as_str()=="COL_Lavatopf");if here{pots+=1;}
+        let collider=in_pot||here;
+        if let Some(mesh)=world.get::<Mesh3d>(e){
+            if meshes.len()>=source.len(){return Err("normal Homebase has unexpected live primitives".into());}
+            if !collider&&!matches!(world.get::<SceneContactTag>(e),Some(SceneContactTag::SolidBlocker|SceneContactTag::SnowSurface(_)|SceneContactTag::ShaderVertexAlpha(_))){return Ok(None);}
+            let material=world.get::<MeshMaterial3d<StandardMaterial>>(e).ok_or("actual Homebase live material missing")?.0.id();
+            let pose=relative_pose(world,e,root,!collider).ok_or("actual Homebase live source hierarchy differs")?;
+            if asset_meshes.get(mesh.0.id()).is_none()||materials.get(material).is_none(){return Ok(None);}
+            let actual=BaseOriginalPrimitive{mesh:mesh.0.id(),material,pose,collider};
+            let index=source.iter().enumerate().position(|(i,s)|!used[i]&&s.same_source(&actual))
+                .ok_or("actual Homebase live mesh/material/neutral pose differs from original")?;
+            used[index]=true;meshes.push(LiveBasePrimitive{entity:e,original:actual});
         }
-        if let Some(children)=world.get::<Children>(e){work.extend(children.iter());}
-    }Ok((!meshes.is_empty()).then_some(meshes))
+        if let Some(children)=world.get::<Children>(e){work.extend(children.iter().map(|e|(e,collider)));}
+    }
+    if pots!=1||meshes.len()!=source.len()||used.iter().any(|x|!*x){
+        return Err("actual Homebase may not publish a partial/extra original instance".into());}
+    Ok(Some(meshes))
 }
 /// Same current rendered affine, with small bounded f32 propagation
 /// tolerance. Shared with the actual station root/mesh proof. A stale
@@ -162,11 +295,11 @@ pub(super) fn propagated_affine_matches(actual:Affine3A,expected:Affine3A)->bool
         &&actual.matrix3.y_axis.distance(expected.matrix3.y_axis)<=1e-4
         &&actual.matrix3.z_axis.distance(expected.matrix3.z_axis)<=1e-4
 }
-fn relative_visible_pose(world:&World,mut e:Entity,root:Entity)->Option<Affine3A>{
+fn relative_pose(world:&World,mut e:Entity,root:Entity,require_visible:bool)->Option<Affine3A>{
     let mut a=Affine3A::IDENTITY;
     for _ in 0..64{
         if e==root{return a.is_finite().then_some(a);}
-        if world.get::<Visibility>(e)==Some(&Visibility::Hidden){return None;}
+        if require_visible&&world.get::<Visibility>(e)==Some(&Visibility::Hidden){return None;}
         if let Some(t)=world.get::<Transform>(e){a=t.compute_affine()*a;}
         e=world.get::<ChildOf>(e)?.parent();
     }None
@@ -182,7 +315,10 @@ fn base_root_current(world:&World,s:&NativeNormalHomebase,root:Entity)->bool{
 /// real already-confirmed entity, tag, materialized hierarchy or visibility
 /// loss is an error. Rebase alone must never be treated as disappeared art.
 fn base_presentation_current(world:&World,s:&NativeNormalHomebase,root:Entity,frame:LocalFrame)->Result<bool,String>{
-    if !base_root_current(world,s,root)||s.visible_meshes.is_empty(){return Err("actual normal Homebase original root/meshes lost".into());}
+    if !base_root_current(world,s,root)||s.live_meshes.is_empty()||s.live_meshes.len()!=s.source_meshes.len()
+        ||file_stamp(&s.file).ok()!=Some(s.stamp)||!world.get_resource::<Assets<WorldAsset>>().is_some_and(|a|a.get(&s.scene).is_some())
+        ||s.station_vehicle!=s.vehicle_surface.is_some(){
+        return Err("actual normal Homebase original file/root/meshes lost".into());}
     let root_pose=actual_pose(&s.plan).transform(frame).compute_affine();
     if !world.get::<Transform>(root).is_some_and(|t|propagated_affine_matches(t.compute_affine(),root_pose)){
         return Err("normal Homebase local root placement changed".into());
@@ -199,13 +335,27 @@ fn base_presentation_current(world:&World,s:&NativeNormalHomebase,root:Entity,fr
     if world.get::<InheritedVisibility>(root)!=Some(&InheritedVisibility::VISIBLE){
         if s.visible_confirmed{return Err("normal Homebase visible root disappeared".into());}pending=true;
     }
-    for &e in &s.visible_meshes{
-        if world.get::<Mesh3d>(e).is_none()||!matches!(world.get::<SceneContactTag>(e),Some(SceneContactTag::SolidBlocker|SceneContactTag::SnowSurface(_)|SceneContactTag::ShaderVertexAlpha(_))){
-            return Err("normal Homebase visible mesh/contact tag lost".into());
-        }
-        let local=relative_visible_pose(world,e,root).ok_or("normal Homebase visible mesh hierarchy changed")?;
-        if world.get::<InheritedVisibility>(e)!=Some(&InheritedVisibility::VISIBLE){
-            if s.visible_confirmed{return Err("normal Homebase visible mesh disappeared".into());}pending=true;
+    let meshes=world.get_resource::<Assets<Mesh>>().ok_or("actual normal Base mesh assets unavailable")?;
+    let materials=world.get_resource::<Assets<StandardMaterial>>().ok_or("actual normal Base material assets unavailable")?;
+    for live in &s.live_meshes{
+        let e=live.entity;let original=&live.original;
+        if !world.get::<Mesh3d>(e).is_some_and(|m|m.0.id()==original.mesh)||meshes.get(original.mesh).is_none()
+            ||!world.get::<MeshMaterial3d<StandardMaterial>>(e).is_some_and(|m|m.0.id()==original.material)||materials.get(original.material).is_none(){
+            return Err("actual normal Homebase original live mesh/material handle changed".into());}
+        let local=relative_pose(world,e,root,!original.collider).ok_or("normal Homebase original mesh hierarchy changed")?;
+        if !propagated_affine_matches(local,original.pose){return Err("normal Homebase original neutral structural pose changed".into());}
+        if original.collider{
+            if world.get::<Visibility>(e)!=Some(&Visibility::Hidden)||world.get::<SceneContactTag>(e)!=Some(&SceneContactTag::Ignore){
+                return Err("normal Homebase transparent original pot helper became a visible/ray collider".into());}
+            // Its actual physical blocker is the measured original Homebase
+            // support; this transparent render primitive is explicitly inert.
+            if world.get::<InheritedVisibility>(e)==Some(&InheritedVisibility::VISIBLE){pending=true;}
+        }else{
+            if !matches!(world.get::<SceneContactTag>(e),Some(SceneContactTag::SolidBlocker|SceneContactTag::SnowSurface(_)|SceneContactTag::ShaderVertexAlpha(_))){
+                return Err("normal Homebase visible original contact tag lost".into());}
+            if world.get::<InheritedVisibility>(e)!=Some(&InheritedVisibility::VISIBLE){
+                if s.visible_confirmed{return Err("normal Homebase visible mesh disappeared".into());}pending=true;
+            }
         }
         pending|=!check_global(e,root_pose*local)?;
     }
@@ -215,6 +365,7 @@ fn binding_current_with_owner(world:&World,s:&NativeNormalHomebase,bridge:&Globa
     bridge.role()==SessionRole::Solo&&bridge.extended_world_identity()==Some(s.world)&&bridge.fault().is_none()
         &&owner.world_identity()==s.world&&owner.fault().is_none()
         &&owner.normal_homebase_selection()==Some(s.homebase_selection.as_slice())&&owner.normal_tree_profile_tag()==Some(s.tree_profile)
+        &&owner.station_selection().is_some()==s.station_vehicle
         &&world.get_resource::<VerifiedOwnerTreeBank>().and_then(VerifiedOwnerTreeBank::profile_tag)==Some(s.tree_profile)
 }
 fn binding_current(world:&World,s:&NativeNormalHomebase,bridge:&GlobalSessionBridge)->bool{
@@ -239,8 +390,10 @@ pub(super) fn sync(world:&mut World,view:&mut WorldView,frame:LocalFrame)->Resul
             }
             let pose=actual_pose(&state.plan);
             if state.root.is_none(){
+                if file_stamp(&state.file)?!=state.stamp{return Err("actual original Homebase changed after pinned staging".into());}
                 let original=world.resource::<Assets<WorldAsset>>().get(&state.scene).ok_or("loaded original Homebase scene missing")?;
-                source_shape(original,world.resource::<Assets<Mesh>>())?;
+                let (source,vehicle)=source_shape(original,world.resource::<AssetServer>(),world.resource::<Assets<Mesh>>(),world.resource::<Assets<StandardMaterial>>(),state.station_vehicle)?;
+                state.source_meshes=source;state.vehicle_surface=vehicle;
                 let root=world.spawn((Name::new("Tatsaechliche normale Homebase"),NormalHomebaseRoot,SolidSceneRoot,
                     pose.transform(frame),pose,WorldAssetRoot(state.scene.clone()),Visibility::Hidden)).id();
                 state.root=Some(root);return Ok(NormalHomebaseStatus::Loading);
@@ -251,8 +404,9 @@ pub(super) fn sync(world:&mut World,view:&mut WorldView,frame:LocalFrame)->Resul
             world.entity_mut(root).insert(pose.transform(frame));
             if !ready{if state.visible_confirmed{return Err("normal Homebase instance no longer ready".into());}return Ok(NormalHomebaseStatus::Loading);}
             if !state.revealed{
-                let Some(meshes)=contact_meshes(world,root)?else{return Ok(NormalHomebaseStatus::Loading);};
-                state.visible_meshes=meshes;
+                let Some(meshes)=contact_meshes(world,root,&state.source_meshes)?else{return Ok(NormalHomebaseStatus::Loading);};
+                for live in &meshes{if live.original.collider{world.entity_mut(live.entity).insert((Visibility::Hidden,SceneContactTag::Ignore));}}
+                state.live_meshes=meshes;
                 world.entity_mut(root).insert(Visibility::Inherited);state.revealed=true;
                 return Ok(NormalHomebaseStatus::Loading);
             }
@@ -260,13 +414,15 @@ pub(super) fn sync(world:&mut World,view:&mut WorldView,frame:LocalFrame)->Resul
             // Every support mirror gets the same actual selected original
             // base. The pure side-yard proof is NOT an installed wing.
             view.support.install_normal_homebase(&view.terrain,&view.layout,&state.plan)?;
+            if state.station_vehicle{let actual=state.vehicle_surface.as_ref().ok_or("actual selected Base structural vehicle surface unavailable")?;
+                view.support.install_normal_base_vehicle_surface(&state.plan,actual)?;}
             state.ready=true;state.visible_confirmed=true;Ok(NormalHomebaseStatus::Ready)
         })();
         if !matches!(&result,Ok(NormalHomebaseStatus::Ready)){
             let cleared=view.support.clear_normal_homebase(&state.plan);state.ready=false;
             if result.is_err()||cleared.is_err(){if let Some(root)=state.root.filter(|r|world.get_entity(*r).is_ok()){
                 world.entity_mut(root).insert(Visibility::Hidden);
-            }state.revealed=false;state.visible_meshes.clear();}
+            }state.revealed=false;state.live_meshes.clear();}
             cleared?;
         }
         result

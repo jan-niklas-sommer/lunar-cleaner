@@ -53,7 +53,7 @@ pub(super) fn queue(world:&mut World,epoch:u64,profile:u64,command:Command)->Res
     let expected=replica::WorldIdentity{epoch,profile};let play=world.get_resource::<NativeSessionPlay>().ok_or("Keine echte Runde.")?;
     let owner=world.get_resource::<ExtendedSessionOwner>().ok_or("Keine erweiterte Autoritaet.")?;
     if play.bridge.role()==SessionRole::Guest||play.bridge.extended_world_identity()!=Some(expected)||owner.world_identity()!=expected
-        ||play.fatal_visual||play.bridge.fault().is_some()||owner.fault().is_some(){return Err("Veraltete oder nicht lokale Industrieaktion.".into());}
+        ||play.fatal_visual||play.bridge.fault().is_some()||owner.fault().is_some()||play.bridge.station_solo_pending()||owner.station_activation_pending(){return Err("Veraltete oder nicht lokale Industrieaktion.".into());}
     if world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()){return Err("Fahrzeug zuerst verlassen.".into());}
     let mut input=world.get_resource_mut::<IndustryInput>().ok_or("Industrie-Feldbuch nicht verbunden.")?;
     if input.pending.is_some(){return Err("Eine Industrieaktion ist bereits offen.".into());}
@@ -64,9 +64,22 @@ pub(super) fn queue(world:&mut World,epoch:u64,profile:u64,command:Command)->Res
 /// the owner separately gates all actual installed rank consumers and quotes.
 struct ResearchAccess{identity:Option<replica::WorldIdentity>,source:Option<u64>,allowed:bool,scanner:bool,robots:bool}
 impl ResearchAccess{
-    fn current(world:&World,play:&NativeSessionPlay,home:DVec3)->Self{
+    fn current(world:&World,play:&NativeSessionPlay,home:DVec3,owner:Option<&ExtendedSessionOwner>)->Self{
         let bridge=&play.bridge;let position=bridge.runtime().movement().foot_body().normalize();
-        let allowed=bridge.role()!=SessionRole::Guest&&bridge.runtime().movement().grounded()&&arc(position,home)<=native_industry_scene::INDUSTRY_YARD_M
+        // The actual selected stand-alone original Homebase is not the
+        // historical seeded village marker. Require its same real current
+        // station/base footprint and current cleared local body read.
+        let (home,selected_ready)=if play.normal_tree_tag.is_some(){
+            let anchor=play.normal_homebase_direction;
+            let correct=owner.and_then(|owner|native_homebase::ready_plan_with_owner(world,bridge,owner)).is_some_and(|plan|
+                anchor.is_some_and(|d|plan.base().frame.origin.normalize().distance_squared(d)<=1e-20));
+            let body_current=world.get_resource::<Pilot>().zip(world.get_resource::<GlobalStreamRender>()).is_some_and(|(pilot,stream)|
+                normal_body_current(play,pilot,stream,world.get_resource::<GlobalDecorBridge>(),world.get_resource::<VerifiedOwnerTreeBank>(),
+                    world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>(),world.get_resource::<native_fleet::NativeFleetFrame>(),world.get_resource::<fleet::Fleet>(),
+                    world.get_resource::<global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>(),world.get_resource::<native_fleet::NativeFleetOriginals>()));
+            (anchor.unwrap_or(DVec3::ZERO),correct&&body_current&&!bridge.station_solo_pending())
+        }else{(home,true)};
+        let allowed=selected_ready&&bridge.role()!=SessionRole::Guest&&bridge.runtime().movement().grounded()&&arc(position,home)<=native_industry_scene::INDUSTRY_YARD_M
             && !play.fatal_visual&&play.snow_ready&&play.history_ready&&bridge.fault().is_none()
             && play.object_stamp.is_some()&&bridge.confirmed_object_read().and_then(|r|r.presentation_stamp())==play.object_stamp
             && world.get_resource::<Pilot>().is_some_and(|p|play.object_scene_frame==Some(p.frame))
@@ -172,7 +185,7 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
                 return Err("Ausgewaehlte echte Fleet fuer Forschung nicht aktuell angebunden.".into());
             }
             adapter.queue(&play.bridge,owner,action)?;
-            let access=ResearchAccess::current(world,play,input.home);
+            let access=ResearchAccess::current(world,play,input.home,Some(owner));
             // Research alone can require mutating the actual selected Fleet
             // (Engineering). Keep Fleet installed for build and robot
             // confirmation: its real parked hull is an occupied envelope.
@@ -306,7 +319,7 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
     if state.is_hidden()||state.page!=cozy_menu::Page::Industry{return None;}
     let Some(input)=world.get_resource::<IndustryInput>() else{return Some(ForestBookIndustry{world:None,summary:"Nur im expliziten erweiterten Spielstand verfuegbar.".into(),options:vec![]});};
     let play=world.get_resource::<NativeSessionPlay>();let owner=world.get_resource::<ExtendedSessionOwner>();
-    let scene=play.zip(owner).and_then(|(p,o)|IndustryScene::current(world,p,o,input.home,None));let access=play.map(|p|ResearchAccess::current(world,p,input.home));
+    let scene=play.zip(owner).and_then(|(p,o)|IndustryScene::current(world,p,o,input.home,None));let access=play.map(|p|ResearchAccess::current(world,p,input.home,owner));
     let data=world.get_resource::<NativeSessionIndustry>()?.snapshot(play.map(|p|&p.bridge),owner,world.get_resource::<WorldView>().map(|v|v.layout.as_ref()),
         scene.as_ref().map(|s|s as &dyn global_extended_owner::NativeIndustryScene),access.as_ref().map(|s|s as &dyn NativeResearchAccess));
     let Some(stamp)=data.stamp else{return Some(ForestBookIndustry{world:None,summary:availability(&data.supply.access),options:vec![]});};

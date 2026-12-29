@@ -96,6 +96,12 @@ pub(crate) trait FleetWoodRead {
     /// Old adapters cannot synthesize readiness by omission.
     fn vehicle_ready(&self,_tier:usize)->bool{false}
     fn sweep_hull(&self,hull:&OwnerTreeVehicleSweep)->OwnerTreeFootRead;
+    /// A new/teleported chassis has no collision-clear continuous predecessor.
+    /// Its actual original Base structural exterior must be positively proven
+    /// in addition to the existing current full hull clearance. A missing
+    /// selected adapter never invents exterior; normal warm motion does not
+    /// use this stronger placement-only gate.
+    fn cold_hull_ready(&self,_hull:&OwnerTreeVehicleSweep)->bool{false}
     fn foot_at(&self,foot:DVec3,height_m:f64)->OwnerTreeFootRead;
 }
 /// Legacy circles are allowed ONLY on the historical unbound Fleet. A

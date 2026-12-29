@@ -86,9 +86,11 @@ fn coherent(world:&World,play:&NativeSessionPlay)->bool {
     stamp.is_some() && stamp==play.object_stamp && play.bridge.guest_session()==play.object_guest_session
         && play.object_scene_frame==Some(pilot.frame) && view.center.is_some() && stream.observers_ready()
         && play.history_ready && play.snow_ready && !play.fatal_visual && play.bridge.fault().is_none()
-        && play.bridge.surface().is_some()
-        && (play.normal_tree_tag.is_none()||normal_foot_is_current(play,pilot,stream,world.get_resource::<GlobalDecorBridge>(),
-            world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>()))
+        && play.bridge.surface().is_some()&&!play.bridge.station_solo_pending()
+        && normal_body_current(play,pilot,stream,world.get_resource::<GlobalDecorBridge>(),
+            world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>(),
+            world.get_resource::<native_fleet::NativeFleetFrame>(),world.get_resource::<fleet::Fleet>(),
+            world.get_resource::<global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>(),world.get_resource::<native_fleet::NativeFleetOriginals>())
         && (world.get_resource::<native_fleet::NativeFleetFrame>().zip(world.get_resource::<fleet::Fleet>())
             .is_some_and(|(gate,f)|gate.is_active(play)&&gate.owns_seat(play,f))
             ||play.controls.hud(&play.bridge).ok().is_some_and(|h|h.confirmed_local_pose.is_some()))

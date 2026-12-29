@@ -19,7 +19,7 @@ use session_story_wire::{GuestStoryInbox,StoryWireContext,encode_host_story};
 use crate::{
     global_checkpoint::{
         self, AuthorityExpectation, CheckpointContext, CheckpointExpectation, GlobalCheckpoint,
-        LoadedAuthority, LoadedGlobalCheckpoint, LoadedCompactAuthority, CompactCheckpointRead,
+        LoadedAuthority, LoadedGlobalCheckpoint, LoadedCompactAuthority, LoadedCompactGlobalCheckpoint, CompactCheckpointRead,
     },
     global_coop_adapter::{
         GlobalCoopGuest, GlobalCoopHost, GlobalCoopWorld, GlobalRoutedHeat, GuestFrameResult,
@@ -1000,7 +1000,7 @@ impl GlobalSessionBridge {
     fn validate_compact_solo_start(start:&SessionStart<'_>)->Result<(),String>{
         if start.sandbox||start.story_settings.planet_completion_reward!=0
             ||start.story_settings.village_milestones.iter().any(|m|m.reward!=0){
-            return Err("selected standalone compact Solo requires actual Normal direct-tool/no-reward profile".into());
+            return Err("selected compact Solo requires actual Normal no-reward profile".into());
         }
         Ok(())
     }
@@ -1148,6 +1148,27 @@ impl GlobalSessionBridge {
         let runtime=start.runtime()?;
         let (frost,economy,story)=start.empty_extended_authority(configured_heat)?;
         let identity=identity_for(&economy)?;
+        if identity.compact_solo_storage(){return Err("compact extended token requires explicit compact Solo constructor".into());}
+        let world=crate::preview_coop::fresh_world(identity.fingerprint())?;
+        let time=identity.world_time_enabled().then(||GlobalWorldTime::fresh(world.profile)).transpose().map_err(str::to_string)?;
+        let mut bridge=Self::new(start,runtime,SessionAuthority::Solo{frost,economy,story,marks:GlobalObjectMarks::default()});
+        bridge.install_extended_owner(world,identity,time)?;
+        Ok(bridge)
+    }
+    /// Explicit new storage selection of the same actual extended Solo
+    /// authority. The opaque identity includes all previously selected
+    /// original Normal/HD/Station/Fleet/research/time terms.
+    pub(crate) fn fresh_compact_extended_solo_with_configured(
+        start:&SessionStart<'_>,configured_heat:bool,identity_for:impl FnOnce(&ForestEconomy)->Result<ExtendedProfileIdentity,String>,
+    )->Result<Self,String>{
+        Self::validate_compact_solo_start(start)?;
+        let runtime=start.runtime()?;
+        let frost=FrostSurface::new_compact(start.profile.identity().radius_m,FINE_FACE_RESOLUTION)?;
+        let mut economy=ForestEconomy::load_for_extended(start.asset_root,configured_heat)?;
+        economy.enable_compact_paid_area()?;
+        let identity=identity_for(&economy)?;
+        if !identity.compact_solo_storage(){return Err("explicit compact extended identity missing".into());}
+        let story=GlobalStoryAdapter::new(start.layout,&frost,start.story_settings).map_err(|e|e.to_string())?;
         let world=crate::preview_coop::fresh_world(identity.fingerprint())?;
         let time=identity.world_time_enabled().then(||GlobalWorldTime::fresh(world.profile)).transpose().map_err(str::to_string)?;
         let mut bridge=Self::new(start,runtime,SessionAuthority::Solo{frost,economy,story,marks:GlobalObjectMarks::default()});
@@ -1188,6 +1209,33 @@ impl GlobalSessionBridge {
         let LoadedAuthority::Solo(frost)=core.authority else {return Err("not an extended solo core".into());};
         crate::global_save_adapter::capture_global_for_extended(start.profile,&frost,&core.economy,identity.configured_heat_enabled())?;
         let mut bridge=Self::new(start,runtime,SessionAuthority::Solo{frost,economy:core.economy,story:core.story,marks:core.object_marks});
+        bridge.install_extended_owner(world,identity,time)?;
+        Ok(bridge)
+    }
+    /// Consume the actual detached compact extended core only after the
+    /// outer typed ledger, wallet correction, original station/scene and
+    /// persisted clock have been fully validated. No legacy leaf capture.
+    pub(crate) fn resume_compact_extended_solo(
+        start:&SessionStart<'_>,identity:ExtendedProfileIdentity,world:WorldIdentity,
+        core:LoadedCompactGlobalCheckpoint,time:Option<GlobalWorldTime>,
+    )->Result<Self,String>{
+        Self::validate_compact_solo_start(start)?;
+        identity.validate_base(start.profile,&core.economy,start.story_settings)?;
+        if !identity.compact_solo_storage()||world.epoch==0||world.profile!=identity.fingerprint()
+            ||core.authority_profile!=world.profile||core.source_sequence!=core.story.last_source_sequence()
+            ||identity.world_time_enabled()!=time.is_some()||core.economy.compact_paid_area_bits().is_none(){
+            return Err("compact extended core/authority identity mismatch".into());
+        }
+        let LoadedCompactAuthority::Solo(frost)=core.authority else{return Err("not an explicit compact extended Solo core".into());};
+        if !frost.is_compact()||frost.face_resolution()!=FINE_FACE_RESOLUTION
+            ||frost.radius_m().to_bits()!=start.profile.identity().radius_m.to_bits(){
+            return Err("foreign actual compact extended frost representation".into());
+        }
+        if let Some(t)=&time{t.snapshot().validate(world.profile).map_err(str::to_string)?;}
+        core.story.validate_confirmed_area(core.economy.area()).map_err(|e|e.to_string())?;
+        let runtime=start.runtime()?;
+        let mut bridge=Self::new(start,runtime,SessionAuthority::Solo{frost,economy:core.economy,
+            story:core.story,marks:core.object_marks});
         bridge.install_extended_owner(world,identity,time)?;
         Ok(bridge)
     }
@@ -1235,7 +1283,7 @@ impl GlobalSessionBridge {
         world:WorldIdentity,core:&LoadedGlobalCheckpoint,time:&Option<GlobalWorldTime>,
     )->Result<(),String> {
         identity.validate_base(start.profile,&core.economy,start.story_settings)?;
-        if start.sandbox || world.epoch==0 || world.profile!=identity.fingerprint()
+        if identity.compact_solo_storage() || start.sandbox || world.epoch==0 || world.profile!=identity.fingerprint()
             || core.authority_profile!=world.profile || core.source_sequence!=core.story.last_source_sequence()
             || identity.world_time_enabled()!=time.is_some() {
             return Err("schema-3 core/authority identity mismatch".into());
@@ -1251,6 +1299,12 @@ impl GlobalSessionBridge {
         }
         let economy=self.economy().ok_or("read-only guest cannot install extended owner")?;
         identity.validate_base(&self.profile,economy,&self.story_settings)?;
+        let compact=identity.compact_solo_storage();
+        if compact&&self.role()!=SessionRole::Solo
+            ||economy.compact_paid_area_bits().is_some()!=compact
+            ||self.surface().is_none_or(|f|f.is_compact()!=compact){
+            return Err("actual extended storage/profile/paid frontier mismatch".into());
+        }
         match &self.authority {
             SessionAuthority::Solo{..}=>{},
             SessionAuthority::Host{host,..} if host.world().network()==world=>{},
@@ -1264,6 +1318,11 @@ impl GlobalSessionBridge {
         Ok(())
     }
     pub(crate) fn extended_world_identity(&self)->Option<WorldIdentity>{ self.extended_authority }
+    /// Read the actual immutable installed extended token, never infer from
+    /// a save filename, current visible snow, or a caller's requested flag.
+    pub(crate) fn compact_extended_selected(&self)->bool{
+        self.extended_authority.is_some()&&self.story_wire_identity.as_ref().is_some_and(ExtendedProfileIdentity::compact_solo_storage)
+    }
     /// Called only by the actual prepared station owner after validating the
     /// selected immutable original scene/Fleet terms, before controls attach.
     /// Quarantine: no native gameplay frame may advance before the separate

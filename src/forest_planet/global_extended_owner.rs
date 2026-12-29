@@ -7,6 +7,8 @@ use crate::{
     global_automation::{JobId,Robot,RobotId,RobotKind,RobotQuote,WorkIntent,WorkPermit},
     global_checkpoint::{CheckpointContext,CheckpointExpectation},
     global_extended_checkpoint::{self,ExtendedCapture,ExtendedCheckpoint,ExtendedLoaded,ExtendedProfiles,
+        CompactExtendedCheckpointRead,CompactExtendedLoaded,COMPACT_EXTENDED_FROST_LIMITS,
+        MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,
         ExtendedSceneWitness,FrozenIndustryEnvironment,FrozenNormalSceneTerms,GarageDebitKey,LocalExternalAdmission,SharedExternalLedger,
         station::{FrozenStationSelection,PreparedStationPublication,StationAuthorityRead,StationPurchaseIntent,StationPurchaseReceipt,StationStage}},
     global_vegetation_icicles::owner_tree_bank::{VerifiedOwnerTreeBank,hd_fleet_model_bank::VerifiedHdFleetModelBank},
@@ -270,7 +272,14 @@ fn activation_wallet_stamp(bridge:&GlobalSessionBridge)->Result<Vec<u8>,String>{
     let (a,b,c)=e.persistence_terms();
     let bits=[a.to_bits(),b.to_bits(),c.to_bits(),e.area().to_bits(),e.balance().to_bits()];
     let owned:Vec<bool>=(0..e.tools().len()).map(|i|e.is_owned(i)).collect();
-    postcard::to_stdvec(&(bits,e.selected_index(),owned)).map_err(|e|e.to_string())
+    let mut stamp=postcard::to_stdvec(&(bits,e.selected_index(),owned)).map_err(|e|e.to_string())?;
+    // In the explicit compact station selection, quarantine also seals the
+    // actual paid rounding remainder. Old ephemeral station stamp unchanged.
+    if let Some((value,correction))=e.compact_paid_area_bits(){
+        stamp.extend(b"CompactStationPaidFrontierV1\0");
+        stamp.extend(value.to_le_bytes());stamp.extend(correction.to_le_bytes());
+    }
+    Ok(stamp)
 }
 fn activation_garage_stamp(owner:&ExtendedSessionOwner,fleet:&Fleet)->Result<Vec<u8>,String>{
     let profile=owner.fleet_profile().ok_or("actual station Fleet profile missing")?;
@@ -281,13 +290,23 @@ fn activation_garage_stamp(owner:&ExtendedSessionOwner,fleet:&Fleet)->Result<Vec
     }
     postcard::to_stdvec(&proof.checkpoint_record()).map_err(|e|e.to_string())
 }
-/// Final actual native readiness seal. Intentionally no constructor in
-/// this phase: native current physical Base/paid roots, actual installed
-/// Fleet model bank and current HD stationary collision read must all be
-/// checked together by the central quarantined activation. A bool, asset
-/// loading request, local transform or Stage alone cannot release it.
+/// Final actual native readiness seal: native current physical Base/paid
+/// roots, actual installed Fleet model bank and the current HD stationary
+/// collision read must all be checked together by the central quarantined
+/// activation. Only the opaque actual native read can create this proof; a
+/// bool, asset loading request, local transform or Stage cannot release it.
 pub(crate) struct StationActivationProof{guard_id:Arc<()>,lifetime:Arc<()>,world:WorldIdentity,source:u64,time:WorldTimeSnapshot,stage:StationStage,model_tag:u64}
 impl StationActivationProof{
+    pub(crate) fn from_actual_native_read(
+        guard:&StationActivationGuard,read:&crate::native_station_activation::NativeStationActivationRead,
+        owner:&ExtendedSessionOwner,bridge:&GlobalSessionBridge,fleet:&Fleet,root:&Path,bank:&VerifiedHdFleetModelBank,
+    )->Result<Self,String>{
+        if !guard.matches_current(owner,bridge,fleet,root,bank)||!read.matches(guard,owner,bridge,fleet,root,bank){
+            return Err("actual current combined native station readiness missing".into());
+        }
+        Ok(Self{guard_id:guard.guard_id.clone(),lifetime:guard.lifetime.clone(),world:guard.world,
+            source:guard.source,time:guard.time,stage:guard.stage,model_tag:guard.model_tag})
+    }
     fn matches(&self,guard:&StationActivationGuard)->bool{
         Arc::ptr_eq(&self.guard_id,&guard.guard_id)&&Arc::ptr_eq(&self.lifetime,&guard.lifetime)&&self.world==guard.world
             &&self.source==guard.source&&self.time==guard.time&&self.stage==guard.stage&&self.model_tag==guard.model_tag
@@ -315,8 +334,17 @@ impl StationAuthorityRead for StationOwnerRead<'_,'_>{
 #[derive(Resource)]
 pub(crate) struct ExtendedSessionOwner {
     profiles:ExtendedProfiles,world:WorldIdentity,forest:ForestWorldIdentity,mode:AuthorityMode,
+    // Read back from the actual installed immutable bridge identity, not
+    // inferred from a selected filename, current snow or mutable UI flag.
+    compact_storage:bool,
     ledger:SharedExternalLedger,industry:Option<IndustryState>,research:Option<GlobalResearch>,
     stats:Option<GlobalProgressStats>,receipts:ProgressBatch,fault:Option<String>,station_activation_pending:bool,
+}
+/// Synchronous capture alternative; Compact borrows the same real mask
+/// and cannot escape through the historical owned leaf-checkpoint API.
+enum CapturedExtended<'a>{
+    Legacy(ExtendedCheckpoint),
+    Compact(CompactExtendedCheckpointRead<'a>),
 }
 impl ExtendedSessionOwner {
     pub(crate) fn fresh_solo(start:&SessionStart<'_>,selection:ExtendedSelection)->Result<PreparedExtendedSession,String>{
@@ -355,10 +383,37 @@ impl ExtendedSessionOwner {
         profile.validate_context(start,bank,fleet_bank)?;
         Self::fresh_solo_from_profiles(start,profile.profiles)
     }
+    pub(crate) fn fresh_compact_solo(start:&SessionStart<'_>,selection:ExtendedSelection,storage_power:bool)->Result<PreparedExtendedSession,String>{
+        let profiles=load_profiles_with_storage(start.asset_root,selection,storage_power)?;
+        Self::fresh_solo_from_profiles_mode(start,profiles,true)
+    }
+    pub(crate) fn fresh_compact_normal_solo(start:&SessionStart<'_>,selection:ExtendedSelection,plan:&NormalHomebasePlan,
+        bank:&VerifiedOwnerTreeBank)->Result<PreparedExtendedSession,String>{
+        let profiles=load_normal_profiles(start,selection,plan,bank)?;
+        Self::fresh_solo_from_profiles_mode(start,profiles,true)
+    }
+    /// Exact same prepared original station selection and model-bank proof.
+    /// The returned owner still requires finish_station plus current native
+    /// StationActivationGuard verification before any gameplay tick.
+    pub(crate) fn fresh_compact_station_solo_prepared(start:&SessionStart<'_>,profile:PreparedStationProfile,
+        bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank)->Result<PreparedExtendedSession,String>{
+        profile.validate_context(start,bank,fleet_bank)?;
+        Self::fresh_solo_from_profiles_mode(start,profile.profiles,true)
+    }
     fn fresh_solo_from_profiles(start:&SessionStart<'_>,profiles:ExtendedProfiles)->Result<PreparedExtendedSession,String>{
+        Self::fresh_solo_from_profiles_mode(start,profiles,false)
+    }
+    fn fresh_solo_from_profiles_mode(start:&SessionStart<'_>,profiles:ExtendedProfiles,compact_storage:bool)
+        ->Result<PreparedExtendedSession,String>{
         let ctx=context(start);
-        let mut bridge=GlobalSessionBridge::fresh_extended_solo_with_configured(start,profiles.configured_heat,|actual|
-            global_extended_checkpoint::validated_extended_identity(&ctx,actual,&profiles))?;
+        let mut bridge=if compact_storage{
+            GlobalSessionBridge::fresh_compact_extended_solo_with_configured(start,profiles.configured_heat,|actual|
+                global_extended_checkpoint::validated_compact_extended_identity(&ctx,actual,&profiles))?
+        }else{
+            GlobalSessionBridge::fresh_extended_solo_with_configured(start,profiles.configured_heat,|actual|
+                global_extended_checkpoint::validated_extended_identity(&ctx,actual,&profiles))?
+        };
+        if bridge.compact_extended_selected()!=compact_storage{return Err("actual extended storage identity differs from explicit selection".into());}
         let owner=Self::from_fresh(&mut bridge,profiles)?;
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:None})
     }
@@ -390,7 +445,10 @@ impl ExtendedSessionOwner {
         let economy=bridge.economy().ok_or("missing actual normal wallet")?;
         let frost=bridge.surface().ok_or("missing actual fine frost")?;
         let frontier=bridge.source_sequence().ok_or("missing canonical source frontier")?;
-        if frontier!=0||economy.area()!=0.0||economy.sandbox()||economy.configured_heat_enabled()!=profiles.configured_heat
+        let compact_storage=bridge.compact_extended_selected();
+        if compact_storage&&mode!=AuthorityMode::NormalSolo||frost.is_compact()!=compact_storage
+            ||economy.compact_paid_area_bits().is_some()!=compact_storage
+            ||frontier!=0||economy.area()!=0.0||economy.sandbox()||economy.configured_heat_enabled()!=profiles.configured_heat
             ||profiles.normal_scene.is_some()&&mode!=AuthorityMode::NormalSolo
             ||bridge.fault().is_some()
             ||profiles.world_time!=bridge.confirmed_world_time().is_some()
@@ -408,7 +466,7 @@ impl ExtendedSessionOwner {
         let research=profiles.research.as_ref().map(|p|GlobalResearch::new(p.clone(),&view)).transpose()?;
         let stats=profiles.progress_stats.then(||GlobalProgressStats::new(&view)).transpose()?;
         let station_activation_pending=profiles.station.is_some();
-        let state=Self{profiles,world,forest,mode,ledger,industry,research,stats,receipts:ProgressBatch::default(),fault:None,station_activation_pending};
+        let state=Self{profiles,world,forest,mode,compact_storage,ledger,industry,research,stats,receipts:ProgressBatch::default(),fault:None,station_activation_pending};
         state.bind_research_consumers(bridge)?;state.check_bridge_binding(bridge)?;Ok(state)
     }
     pub(crate) fn resume_solo(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,world:WorldIdentity,
@@ -455,6 +513,38 @@ impl ExtendedSessionOwner {
         profile.validate_context(start,bank,fleet_bank)?;
         Self::resume_selected_solo_from_profiles(start,path,profile.profiles,minimum_source,witness)
     }
+    pub(crate) fn resume_selected_compact_solo(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,storage_power:bool,
+        minimum_source:u64,witness:&impl ExtendedSceneWitness)->Result<PreparedExtendedSession,String>{
+        let profiles=load_profiles_with_storage(start.asset_root,selection,storage_power)?;
+        Self::resume_selected_compact_solo_from_profiles(start,path,profiles,minimum_source,witness)
+    }
+    pub(crate) fn resume_selected_compact_normal_solo(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,plan:&NormalHomebasePlan,
+        bank:&VerifiedOwnerTreeBank,minimum_source:u64,witness:&impl ExtendedSceneWitness)->Result<PreparedExtendedSession,String>{
+        let profiles=load_normal_profiles(start,selection,plan,bank)?;
+        Self::resume_selected_compact_solo_from_profiles(start,path,profiles,minimum_source,witness)
+    }
+    pub(crate) fn resume_selected_compact_station_solo_prepared(start:&SessionStart<'_>,path:&Path,profile:PreparedStationProfile,
+        bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,minimum_source:u64,witness:&impl ExtendedSceneWitness)
+        ->Result<PreparedExtendedSession,String>{
+        profile.validate_context(start,bank,fleet_bank)?;
+        Self::resume_selected_compact_solo_from_profiles(start,path,profile.profiles,minimum_source,witness)
+    }
+    fn resume_selected_compact_solo_from_profiles(start:&SessionStart<'_>,path:&Path,profiles:ExtendedProfiles,
+        minimum_source:u64,witness:&impl ExtendedSceneWitness)->Result<PreparedExtendedSession,String>{
+        let ctx=context(start);
+        let (world,loaded)=global_extended_checkpoint::load_selected_compact_extended_checkpoint(path,&ctx,&profiles,
+            minimum_source,COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness)?;
+        Self::prepare_loaded_compact_solo(start,profiles,world,loaded)
+    }
+    fn prepare_loaded_compact_solo(start:&SessionStart<'_>,profiles:ExtendedProfiles,world:WorldIdentity,loaded:CompactExtendedLoaded)
+        ->Result<PreparedExtendedSession,String>{
+        let ctx=context(start);
+        let identity=global_extended_checkpoint::validated_compact_extended_identity(&ctx,&loaded.core.economy,&profiles)?;
+        let CompactExtendedLoaded{core,ledger,industry,research,garage,stats,time}=loaded;
+        let mut bridge=GlobalSessionBridge::resume_compact_extended_solo(start,identity,world,core,time)?;
+        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats)?;
+        Ok(PreparedExtendedSession{bridge,owner,saved_garage:garage})
+    }
     fn resume_selected_solo_from_profiles(start:&SessionStart<'_>,path:&Path,profiles:ExtendedProfiles,
         minimum_source:u64,witness:&impl ExtendedSceneWitness)->Result<PreparedExtendedSession,String>{
         let ctx=context(start);
@@ -499,7 +589,8 @@ impl ExtendedSessionOwner {
     fn from_restored(bridge:&mut GlobalSessionBridge,profiles:ExtendedProfiles,world:WorldIdentity,ledger:SharedExternalLedger,
         industry:Option<IndustryState>,research:Option<GlobalResearch>,stats:Option<GlobalProgressStats>)->Result<Self,String> {
         let station_activation_pending=profiles.station.is_some();
-        let state=Self{profiles,world,forest:bridge.profile().identity().clone(),mode:role(bridge)?,ledger,
+        let state=Self{profiles,world,forest:bridge.profile().identity().clone(),mode:role(bridge)?,
+            compact_storage:bridge.compact_extended_selected(),ledger,
             industry,research,stats,receipts:ProgressBatch::default(),fault:None,station_activation_pending};
         state.bind_research_consumers(bridge)?;state.check_bridge_binding(bridge)?;Ok(state)
     }
@@ -507,6 +598,7 @@ impl ExtendedSessionOwner {
     pub(crate) fn fleet_profile(&self)->Option<&FleetProfiles>{self.profiles.fleet.as_ref()}
     pub(crate) fn industry(&self)->Option<&IndustryState>{self.industry.as_ref()}
     pub(crate) fn storage_power_enabled(&self)->bool{self.profiles.storage_power}
+    pub(crate) fn compact_storage_enabled(&self)->bool{self.compact_storage}
     /// Read back actual selected immutable bytes, never copy a caller's
     /// placement into a previously created authority. The native presenter
     /// must bind its one visible root against these exact read-only terms.
@@ -575,11 +667,14 @@ impl ExtendedSessionOwner {
         if self.fault.is_some()||self.industry.as_ref().is_some_and(IndustryState::faulted)
             ||self.research.as_ref().is_some_and(GlobalResearch::faulted)||bridge.fault().is_some()
             ||bridge.extended_world_identity()!=Some(self.world)||bridge.profile().identity()!=&self.forest
+            ||bridge.compact_extended_selected()!=self.compact_storage
+            ||self.compact_storage&&self.mode!=AuthorityMode::NormalSolo
             ||role(bridge)?!=self.mode||self.profiles.storage_power!=self.industry.as_ref().and_then(IndustryState::storage_power_evidence).is_some()
             ||(self.profiles.storage_power||self.profiles.normal_scene.is_some())&&self.mode!=AuthorityMode::NormalSolo
             ||bridge.economy().is_none_or(|e|e.sandbox()
+                ||e.compact_paid_area_bits().is_some()!=self.compact_storage
                 ||e.configured_heat_enabled()!=self.profiles.configured_heat||e.research_heat_factors()!=expected_heat)
-            ||bridge.surface().is_none_or(|f|f.face_resolution()!=FINE_FACE_RESOLUTION
+            ||bridge.surface().is_none_or(|f|f.is_compact()!=self.compact_storage||f.face_resolution()!=FINE_FACE_RESOLUTION
                 ||f.radius_m().to_bits()!=self.forest.radius_m.to_bits()) {
             return Err("foreign or faulted native extended owner".into());
         }
@@ -657,7 +752,7 @@ impl ExtendedSessionOwner {
     /// Capture one single authoritative frame and pass its validated bound
     /// checkpoint to the requested synchronous native publication operation.
     fn with_capture<T>(&self,bridge:&GlobalSessionBridge,layout:&ForestLayout,fleet:Option<&Fleet>,
-        witness:&impl ExtendedSceneWitness,f:impl FnOnce(&CheckpointContext<'_>,ExtendedCheckpoint)->Result<T,String>)->Result<T,String> {
+        witness:&impl ExtendedSceneWitness,f:impl FnOnce(&CheckpointContext<'_>,CapturedExtended<'_>)->Result<T,String>)->Result<T,String> {
         self.check_bridge(bridge)?;
         if bridge.extended_active_frame().is_some()||!self.receipts.rows.is_empty(){return Err("finish actual extended frame before checkpoint".into());}
         if fleet.is_some_and(Fleet::seated){return Err("land and dismount the actual fleet before checkpoint".into());}
@@ -676,23 +771,42 @@ impl ExtendedSessionOwner {
             let clock=FrameClock{tick:time.map_or(0,|t|t.snapshot().confirmed_frame),elapsed_s:0.0};
             let view=PassiveOwner{world,forest:&self.forest,mode:self.mode,frontier:story.last_source_sequence(),
                 frost,economy,ledger:&self.ledger,clock,receipts:&[]};
-            let cp=global_extended_checkpoint::capture_extended_checkpoint(ctx,&self.profiles,&view,
-                frost,economy,story,replica,marks,ExtendedCapture{ledger:&self.ledger,industry:self.industry.as_ref(),
-                    research:self.research.as_ref(),garage:garage.as_ref(),stats:self.stats.as_ref(),time},witness)?;
+            let parts=ExtendedCapture{ledger:&self.ledger,industry:self.industry.as_ref(),
+                research:self.research.as_ref(),garage:garage.as_ref(),stats:self.stats.as_ref(),time};
+            let cp=if self.compact_storage{
+                if replica.is_some(){return Err("compact extended capture cannot create a legacy host replica".into());}
+                CapturedExtended::Compact(global_extended_checkpoint::capture_compact_extended_checkpoint(ctx,&self.profiles,&view,
+                    frost,economy,story,marks,parts,witness)?)
+            }else{
+                CapturedExtended::Legacy(global_extended_checkpoint::capture_extended_checkpoint(ctx,&self.profiles,&view,
+                    frost,economy,story,replica,marks,parts,witness)?)
+            };
             f(ctx,cp)
         })
     }
     pub(crate) fn capture(&self,bridge:&GlobalSessionBridge,layout:&ForestLayout,fleet:Option<&Fleet>,
         witness:&impl ExtendedSceneWitness)->Result<ExtendedCheckpoint,String> {
-        self.with_capture(bridge,layout,fleet,witness,|_,cp|Ok(cp))
+        if self.compact_storage{return Err("explicit compact extended owner cannot produce a legacy leaf checkpoint".into());}
+        self.with_capture(bridge,layout,fleet,witness,|_,cp|match cp{
+            CapturedExtended::Legacy(cp)=>Ok(cp),
+            CapturedExtended::Compact(_)=>Err("explicit compact extended owner requires compact publication".into()),
+        })
     }
     pub(crate) fn save(&self,bridge:&GlobalSessionBridge,layout:&ForestLayout,fleet:Option<&Fleet>,path:&Path,
         witness:&impl ExtendedSceneWitness)->Result<(),String> {
-        self.with_capture(bridge,layout,fleet,witness,|ctx,cp|global_extended_checkpoint::write_extended_checkpoint(path,ctx,&self.profiles,&cp,witness))
+        self.with_capture(bridge,layout,fleet,witness,|ctx,cp|match cp{
+            CapturedExtended::Legacy(cp)=>global_extended_checkpoint::write_extended_checkpoint(path,ctx,&self.profiles,&cp,witness),
+            CapturedExtended::Compact(cp)=>global_extended_checkpoint::write_compact_extended_checkpoint(path,ctx,&self.profiles,&cp,
+                COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness),
+        })
     }
     pub(crate) fn save_new(&self,bridge:&GlobalSessionBridge,layout:&ForestLayout,fleet:Option<&Fleet>,path:&Path,
         witness:&impl ExtendedSceneWitness)->Result<(),String> {
-        self.with_capture(bridge,layout,fleet,witness,|ctx,cp|global_extended_checkpoint::write_extended_checkpoint_new(path,ctx,&self.profiles,&cp,witness))
+        self.with_capture(bridge,layout,fleet,witness,|ctx,cp|match cp{
+            CapturedExtended::Legacy(cp)=>global_extended_checkpoint::write_extended_checkpoint_new(path,ctx,&self.profiles,&cp,witness),
+            CapturedExtended::Compact(cp)=>global_extended_checkpoint::write_compact_extended_checkpoint_new(path,ctx,&self.profiles,&cp,
+                COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness),
+        })
     }
     /// Native Fleet invokes after actual local station/owner admission but
     /// before purchase validation. A declined request still consumes ID.

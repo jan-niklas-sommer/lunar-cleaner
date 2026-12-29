@@ -415,7 +415,10 @@ impl NativeStationInspection {
             ||bridge.surface().is_none_or(|current|!std::ptr::eq(current,frost)){return false;}
         let Some(plan)=native_homebase::ready_plan_with_owner(world,bridge,actual)else{return false;};
         let Some(frame)=world.get_resource::<Pilot>().map(|p|p.frame)else{return false;};
-        if !self.confirms_detached_stage(world,view,plan,stage,selection,frost){return false;}
+        // Stage Base also requires the actual installed original structural
+        // vehicle surface; visible art alone is not physical readiness.
+        if !view.support.normal_vehicle_support_ready(plan,stage.paid_wings().len())
+            ||!self.confirms_detached_stage(world,view,plan,stage,selection,frost){return false;}
         for entry in &self.models{
             let Some(reference)=selection.reference(entry.target)else{return false;};let pin=reference.asset();
             let wing=match entry.target{StationStage::Workshop=>NormalStationWing::Workshop,StationStage::Hangar=>NormalStationWing::Hangar,StationStage::Base=>return false};
