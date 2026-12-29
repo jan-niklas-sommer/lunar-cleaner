@@ -1932,34 +1932,6 @@
       "updated": "2026-12-29T17:48:56+00:00"
     },
     {
-      "task": "E263-LOCAL-CONFIGURED-OBJECT",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_configured_fx.rs",
-        "examples/support/forest_heat_volume.rs",
-        "examples/support/forest_session_visuals.rs",
-        "docs/abnahme/E263-local-object-paint.md"
-      ],
-      "note": "Exact local configured terminal object current source, actual original ray receiver and bounded shared post-propagation wall-safe plane proof, no extra owner/cue/renderer or unguarded object impact",
-      "updated": "2026-12-29T17:49:41+00:00"
-    },
-    {
-      "task": "E267-JETPACK-RUNTIME",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_gameplay_runtime.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_jetpack.rs",
-        "docs/abnahme/E267-jetpack-ledger.md"
-      ],
-      "note": "Exact one runtime movement input/lease and paid owner reserve with real existing single authoritative sweep, selected Solo only, exact world scoped pack reborrow, old profiles none, no free purchase or new default",
-      "updated": "2026-12-29T17:50:14+00:00"
-    },
-    {
       "task": "E268-PREPARED-INDUSTRY-TOPOLOGY",
       "slot": 6,
       "state": "working",
@@ -1983,6 +1955,35 @@
       ],
       "note": "Exact original cloth nodes from approved base/workshop/hangar, whitelist neutral structural witness + actual bounded current wind pose, preserve all original collision/mesh/material and authored neutral, isolated source first",
       "updated": "2026-12-29T17:51:11+00:00"
+    },
+    {
+      "task": "E267-JETPACK-NATIVE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_station_activation.rs",
+        "examples/support/forest_session_interface.rs",
+        "docs/abnahme/E267-jetpack-native.md"
+      ],
+      "note": "Exact explicit V7 selected actual paid Solo Jetpack and private slot, existing menu shop/HUD/input and single movement step, no old save change or Host/Guest claims",
+      "updated": "2026-12-29T17:54:32+00:00"
+    },
+    {
+      "task": "E263-LOCAL-DIRECT-OBJECT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/tool_vfx/runtime.rs",
+        "src/forest_planet/tool_vfx/strokes.rs",
+        "src/forest_planet/global_tool_presentation.rs",
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_heat_volume.rs",
+        "docs/abnahme/E263-local-object-paint.md"
+      ],
+      "note": "Actual local Direct stroke same one existing shape/current admitted receiver and exact shared late wall-safe proof, no extra mesh/owner/receipt or altered canonical heat",
+      "updated": "2026-12-29T17:54:33+00:00"
     }
   ],
   "acks": [
@@ -2044,5 +2045,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:51:11+00:00"
+  "reported_at": "2026-12-29T17:54:34+00:00"
 }
