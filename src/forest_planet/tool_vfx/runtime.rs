@@ -90,6 +90,27 @@ pub(super) enum Stage {
     Mount,
     Paint,
 }
+/// Native confirmed configured Guest can defer only the existing paint draw
+/// until its real object/camera visibility is published. Standalone and all
+/// ordinary tool paths retain the Update draw, never both draws in one frame.
+#[derive(Resource,Default)]
+pub(super) struct LatePaint(pub(super) bool);
+fn ordinary_paint(mode:Res<LatePaint>)->bool{!mode.0}
+fn deferred_paint(mode:Res<LatePaint>)->bool{mode.0}
+fn late_root_visibility(mut slots:Query<(&Visibility,&mut InheritedVisibility),(With<strokes::Slot>,Without<ChildOf>)>){
+    // These are the fixed existing root-level paint slots, not the world's
+    // model descendants. VisibilityPropagate already ran before the native
+    // object/book scene proof, so mirror only these owned roots' exact result
+    // before CheckVisibility; no second whole-world propagation.
+    for (visibility,mut inherited) in &mut slots{
+        inherited.set_if_neq(if *visibility==Visibility::Hidden{InheritedVisibility::HIDDEN}else{InheritedVisibility::VISIBLE});
+    }
+}
+pub(super) fn install_late_paint(app:&mut App,set:impl SystemSet){
+    if app.world().contains_resource::<strokes::Extra>(){
+        app.add_systems(PostUpdate,(strokes::draw,late_root_visibility).chain().in_set(set).run_if(deferred_paint));
+    }
+}
 
 /// Directory must match AssetPlugin's file_path. Off keeps the same hands,
 /// view model and camera, skipping the procedural meshes and effect material.
@@ -115,6 +136,7 @@ impl Plugin for ToolPresentation {
             .insert_resource(AssetDirectory(self.0.clone()))
             .insert_resource(quality)
             .init_resource::<ToolView>()
+            .init_resource::<LatePaint>()
             .insert_resource(Frame {
                 reduced,
                 ..default()
@@ -137,7 +159,7 @@ impl Plugin for ToolPresentation {
             app.init_resource::<strokes::Extra>()
                 .add_plugins(MaterialPlugin::<library::Paint>::default())
                 .add_systems(Startup, strokes::setup)
-                .add_systems(Update, strokes::draw.in_set(Stage::Paint));
+                .add_systems(Update, strokes::draw.in_set(Stage::Paint).run_if(ordinary_paint));
         }
     }
 }
