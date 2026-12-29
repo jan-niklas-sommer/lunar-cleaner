@@ -1979,6 +1979,18 @@
       ],
       "note": "Exact distinct explicit HD V7 original robot tracks Solo sealed profile, actual two immutable robot GLB source pins, exact native flag/private slot only, old V7/default unchanged",
       "updated": "2026-12-29T19:15:30+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-FAR-OPTICAL-ENVELOPES",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_peer_open_ground.rs",
+        "src/forest_planet/global_peer_structure_envelopes.rs",
+        "docs/abnahme/E249-peer-open-ground.md"
+      ],
+      "note": "Exact isolated real geometry conservative complete original structure and moving nature source envelopes only, no false contact/coverage or far authority; no runtime activation yet",
+      "updated": "2026-12-29T19:16:04+00:00"
     }
   ],
   "acks": [
@@ -2043,5 +2055,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:15:30+00:00"
+  "reported_at": "2026-12-29T19:16:04+00:00"
 }
