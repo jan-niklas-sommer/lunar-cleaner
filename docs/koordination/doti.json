@@ -1127,6 +1127,14 @@
       "text": "Additional concrete read-only swim findings in merged b3af67c3 (no edits to your active swim paths): Host heat gate uses pre-move swimming state; bridge moves then builds HostView/host_heat_held without current post-move swimming, so entering-water frame may still canonical thaw. Gate actual post-move heat while preserving guest and true due flight. Native session_audio::record original ControlFrame retains held/controls when swimming; clear tool fields only, keep ambient/footstep, no stale Guest tails; record_tool swim return leaves guest_pending/tail and configured FX record should gate current swim without canceling committed owner receipts. MovementStep.entered_water is not OR-aggregated in runtime accumulate_movement/peer combine. Please coordinate exact swim-specific fixes on your side with active chat and report; we are only adding separate non-swimming remote Hauch actual scope, no competing swim-specific changes.",
       "commit": "b3af67c3",
       "at": "2026-12-29T15:58:31+00:00"
+    },
+    {
+      "id": "doti-3123a64c99e3",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "E247 current source audit: actual selected normal on-foot Solo core and current Homebase/HD/735 assets in place. Concrete dependency from your docs/abnahme/schwimmen.md:40 `deferred_cap_refines_after_budget_returns` rollback/failed test, no later cap source fix observed after 7fdbac4e. Please reproduce/fix that actual failing E281/E245 test under exact reserved cap scope in your existing E250 run; no duplicate GPU. Current selected normal profile Sandbox purchase is not enabled (career actual buy exists); separate explicit same-current isolated Sandbox proof source remains ours, no old mode claim.",
+      "commit": "07444934",
+      "at": "2026-12-29T16:04:17+00:00"
     }
   ],
   "claims": [
@@ -1947,5 +1955,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:01:57+00:00"
+  "reported_at": "2026-12-29T16:04:19+00:00"
 }
