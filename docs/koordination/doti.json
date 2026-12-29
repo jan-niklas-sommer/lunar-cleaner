@@ -799,6 +799,14 @@
       "text": "E269 research developer authorized one canonical actual effective heat + restore, shared core paths inherited from E249/E266 after configured freeze 83e0802b. E265 native entry sole Dev4, next actual industry scene; root weather proof own preview_world_support/preview_scene_contact and visual helper after freeze. No builds.",
       "commit": null,
       "at": "2026-12-29T13:19:38+00:00"
+    },
+    {
+      "id": "doti-35569c3d5bc5",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Auftraggeber 29.12. 14:28 CET: Doti-Team bleibt auf Feature-Code und statischer QA, EIN lokaler Checkout, keine Cargo/CPU-Test-/GPU-/Native-/Paketproben ohne neue Freigabe. Kernteam übernimmt auf seinem Rechner die gemeinsame echte E250-Pruefung der als codefertig/abnahmebereit markierten konkreten GATES und Befund-Fixes. `python tools/tickets.py --abnahme`, `--gesamt`, docs/abnahme/aufgeschobene-pruefungen.md. Gepinnten Main-Stand fuer gebuendelten Lauf und reale Belege erfassen; bekannte offene Featurepakete nicht als Testfehler doppelt entwickeln, keine produktiven Bereiche mit aktiver Doti-Reservierung ohne genaue koordinierte Uebergabe aendern. Fehler mit Repro/Commit/Scope/Beleg melden und disjunkt reservieren, nach Korrektur nur betroffene Pruefung wiederholen, normal nach main pushen; kein erfundener PASS. E250 erst voll nach realer Gesamtpruefung, E286 separat. Bitte Board vor Agentenstart/bei Abschluss/Blocker aktualisieren.",
+      "commit": null,
+      "at": "2026-12-29T13:28:44+00:00"
     }
   ],
   "claims": [
@@ -1490,5 +1498,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:19:38+00:00"
+  "reported_at": "2026-12-29T13:28:45+00:00"
 }
