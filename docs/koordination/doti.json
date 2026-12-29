@@ -1826,17 +1826,6 @@
       "updated": "2026-12-29T15:39:58+00:00"
     },
     {
-      "task": "E260-AUTH-REMOTE-BREATH-OBS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_coop.rs",
-        "docs/abnahme/E260-remote-breath.md"
-      ],
-      "note": "4f290c30 accepted exact host event merged b3af67c3",
-      "updated": "2026-12-29T16:01:09+00:00"
-    },
-    {
       "task": "E249-COMPACT-EXTENDED-COMMON",
       "slot": 6,
       "state": "working",
@@ -1884,6 +1873,19 @@
       ],
       "note": "Exact actual detached paid station original geometry/source/terrain/frost preflight, actual owner lifetime bind, no second debit or fake live scene; extended common owner deferred while Dev6",
       "updated": "2026-12-29T15:59:39+00:00"
+    },
+    {
+      "task": "E260-REAL-NATIVE-REMOTE-BREATH",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_configured_fx.rs",
+        "examples/support/forest_session_remote_breath.rs",
+        "docs/abnahme/E260-remote-breath.md"
+      ],
+      "note": "Existing shared late pool actual accepted original dry remote Hauch with exact neutral clearance; no competing swim-specific edits or fake impact",
+      "updated": "2026-12-29T16:01:57+00:00"
     }
   ],
   "acks": [
@@ -1945,5 +1947,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:01:46+00:00"
+  "reported_at": "2026-12-29T16:01:57+00:00"
 }
