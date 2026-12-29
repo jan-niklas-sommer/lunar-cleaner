@@ -1806,19 +1806,6 @@
       "updated": "2026-12-29T15:37:05+00:00"
     },
     {
-      "task": "E268-STATION-ACTUAL-PUBLICATION",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_station.rs",
-        "examples/support/forest_session_station.rs",
-        "src/forest_planet/preview_station_contact.rs",
-        "docs/abnahme/E268-native-station-support.md"
-      ],
-      "note": "Exact original verified COL geometry mapped to existing physical support and actual prepared hidden scene publication; same owner/frame, no debit before verified infallible prepared transaction",
-      "updated": "2026-12-29T15:39:57+00:00"
-    },
-    {
       "task": "E252-REAL-CABIN-FILL",
       "slot": 5,
       "state": "working",
@@ -1895,6 +1882,18 @@
       ],
       "note": "Exact original 15 GLB source/readiness token and actual seated native vehicle/foot exit/quote proof, no old circles, no central activation until selected owner and swim-safe gates",
       "updated": "2026-12-29T15:55:03+00:00"
+    },
+    {
+      "task": "E268-STATION-LIVE-OWNER-PROOF",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_station.rs",
+        "examples/support/forest_session_homebase.rs",
+        "docs/abnahme/E268-native-station-support.md"
+      ],
+      "note": "Two concrete QA corrections: scoped real owner read without World resource alias, and actual current propagated station/root transform proof before support/heat, no fake visibility",
+      "updated": "2026-12-29T15:55:45+00:00"
     }
   ],
   "acks": [
@@ -1956,5 +1955,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:55:26+00:00"
+  "reported_at": "2026-12-29T15:55:46+00:00"
 }
