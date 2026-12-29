@@ -220,6 +220,29 @@ fn swept_wood_box(from:drive::MechanicalPose,to:drive::MechanicalPose,
 #[derive(Clone,Copy)]
 pub(crate) struct FleetBodyRead{pose:drive::MechanicalPose,tier:usize,pad:f64,hd_wood:bool}
 impl FleetBodyRead{
+    /// Same actual stationary combined original hull and articulation bound
+    /// already owned by FleetBodyRead. Door operations consume these exact
+    /// body-space OBBs only; no pose, wallet, collision or drive mutation.
+    pub(crate) fn native_door_boxes(&self)->Option<Vec<crate::preview_world_support::VehicleContactBox>>{
+        use crate::preview_world_support::VehicleContactBox;
+        if !self.pad.is_finite()||self.pad<0.{return None;}
+        let axes=[self.pose.right,self.pose.up,self.pose.forward];
+        let make=|c:DVec3,h:DVec3|->Option<VehicleContactBox>{
+            let b=VehicleContactBox{center:self.pose.origin+axes[0]*c.x+axes[1]*c.y+axes[2]*c.z,
+                axes,half:h+DVec3::splat(self.pad)};
+            b.valid().then_some(b)
+        };
+        let e=ENVELOPES.get(self.tier)?;
+        let mut boxes=vec![make(DVec3::new(0.,(e.top+e.bottom)*0.5,(e.front-e.rear)*0.5),
+            DVec3::new(e.half_x,(e.top-e.bottom)*0.5,(e.front+e.rear)*0.5))?];
+        for &(y,z,r) in moving_head_bounds(self.tier){boxes.push(make(DVec3::new(0.,y,z),DVec3::splat(r+0.005))?);}
+        if let Some((x,y,z,half))=steered_wheel_bounds(self.tier){
+            for side in [-1.,1.]{boxes.push(make(DVec3::new(side*x,y,z),half)?);}
+        }
+        Some(boxes)
+    }
+
+
     /// Conservative swept radial foot capsule in the exact stationary
     /// mechanical vehicle basis. A local box is tighter at a door/side exit
     /// than the historic broad radial cylinders. Uses the same original hull

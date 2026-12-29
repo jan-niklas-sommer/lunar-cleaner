@@ -24,6 +24,8 @@ mod native_language;
 mod native_book;
 #[path = "support/forest_session_homebase.rs"]
 mod native_homebase;
+#[path = "support/forest_session_doors.rs"]
+mod native_doors;
 #[path = "support/forest_session_station.rs"]
 mod native_station;
 #[path = "support/forest_session_station_activation.rs"]
@@ -877,6 +879,8 @@ struct NativeSessionPlay {
     normal_foot_ready:Option<NativeNormalFootStamp>,
     normal_station_parked:Option<NativeStationParkedStamp>,
     queued: Option<(ControlFrame, f64)>,
+    // One physical E edge from the same existing local control lease.
+    door_offer:bool,
     // Current physical held lease only, never inventory, reserve or authority.
     jetpack_held:bool,jetpack_hold_armed:bool,
     mouse_look: NativeMouseLook,
@@ -1188,7 +1192,7 @@ impl NativeSessionPlay {
             }
         }else{(None,String::new())};
         Ok(Self {
-            map_adapter,controls, bridge, root: root.to_owned(), normal_tree_tag:None, normal_homebase_direction, normal_foot_ready:None, normal_station_parked:None, queued: None, jetpack_held:false,jetpack_hold_armed:false,object_scene_frame: None,
+            map_adapter,controls, bridge, root: root.to_owned(), normal_tree_tag:None, normal_homebase_direction, normal_foot_ready:None, normal_station_parked:None, queued: None, door_offer:false, jetpack_held:false,jetpack_hold_armed:false,object_scene_frame: None,
             mouse_look: NativeMouseLook::default(),
             object_stamp: None, object_guest_session: None, guest_camera_frame: None,
             wetness_frontier: None,
@@ -1996,6 +2000,9 @@ fn mirror_native_support(view: &mut WorldView, bridge: &GlobalDecorBridge) -> Re
         {
             return Err("published village support differs from fleet compatibility cache".into());
         }
+        if let Some(owner)=view.support.native_doors().map(|s|s.world()){
+            next.transfer_native_doors_from(&mut view.support,owner)?;
+        }
         view.support = next;
         view.villages = ids;
     }
@@ -2263,6 +2270,9 @@ fn native_decor_tick(world: &mut World) {
         prepare_native_decor(world, &view.terrain);
         let tick=tick?;
         mirror_native_support(&mut view,world.resource::<GlobalDecorBridge>())?;
+        let door_owner=world.get_resource::<NativeSessionPlay>().and_then(native_doors::selected_world);
+        native_doors::sync_owner(world,&mut view,door_owner,frame)?;
+        let doors_ready=native_doors::sync_closed_cabins(world,&view,frame);
         if let Some(base) = world.get_resource::<CompleteHomebase>() {
             let terrain = view.terrain.clone();
             view.support.install_homebase(&terrain, &base.0)?;
@@ -2288,7 +2298,7 @@ fn native_decor_tick(world: &mut World) {
         let station_ready=if home_ready{match native_station_activation::sync_support(world,&mut view,frame){
             Ok(ready)=>ready,Err(e)=>{if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>(){play.fatal_visual=true;play.status=format!("Originalstation: {e}");}return Err(e);}
         }}else{false};
-        view.center=(ready && home_ready && station_ready && remote_reach_valid).then_some(observer);
+        view.center=(ready && home_ready && station_ready && remote_reach_valid && doors_ready).then_some(observer);
         if !tick.delta.is_empty(){
             println!("E244_NATIVE_DECOR villages={} homes_and_outbuildings={} vegetation={} roads={} source_cells={} stable_roots={}",view.villages.len(),view.support.buildings().count(),world.resource::<GlobalDecorBridge>().decor().residents().filter(|r|matches!(r.id(),global_decor_stream::DecorId::Vegetation(_))).count(),world.resource::<GlobalDecorBridge>().decor().roads().count(),world.resource::<NativeDecorRoad>().source_cells, tick.resident_roots);
         }
@@ -2586,6 +2596,8 @@ fn native_session_input(
         Option<Res<native_owner_trees::NativeOwnerTreeCollision>>,Option<Res<global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>>,
         Option<Res<native_fleet::NativeFleetOriginals>>),
 ) {
+    // Never replay a physical E edge after a loading/modal/focus gap.
+    play.door_offer=false;
     // Real selected quarantine never feeds even a zero-dt foot tick.
     if play.bridge.station_solo_pending(){play.queued=None;play.revoke_jetpack_input();play.mouse_look.disarm();pilot.captured=false;cursor.visible=true;cursor.grab_mode=CursorGrabMode::None;return;}
     let current_stamp=play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp());
@@ -2721,6 +2733,9 @@ fn native_session_input(
         if !held{play.jetpack_hold_armed=true;}
         play.jetpack_held=play.jetpack_hold_armed&&held;
     }else{play.revoke_jetpack_input();}
+    // One local native door action, never Fleet F or a menu edge.
+    play.door_offer=keys.just_pressed(KeyCode::KeyE)&&scene_ready&&look_active&&!map_blocks
+        &&input.controls_enabled&&!input.shop_open&&input.shop.is_none()&&native_doors::selected_world(&play).is_some();
     // Even while loading, poll the sole session once; no gameplay authority
     // advances without a real current scene and snow presentation.
     play.queued = Some((ControlFrame { local: input, simulation_paused: !scene_ready }, time.delta_secs_f64()));
@@ -2734,6 +2749,7 @@ fn native_session_dispatch(
     native_configured_fx::begin_frame(world);
     if !world.contains_resource::<NativeSessionPlay>() { return; }
     world.resource_scope(|world, mut play: Mut<NativeSessionPlay>| {
+        let door_offer=std::mem::take(&mut play.door_offer);
         if play.bridge.station_solo_pending(){
             play.queued=None;play.revoke_jetpack_input();
             if let Some(mut owner)=world.get_resource_mut::<global_extended_owner::ExtendedSessionOwner>(){owner.stop_jetpack();}
@@ -2786,11 +2802,21 @@ fn native_session_dispatch(
                     let NativeSessionPlay{controls,bridge,..}=&mut *play;
                     let _=controls.invalidate_configured_scene(bridge);
                 }else if selected_hd&&play.status.starts_with("HD-Weltaufbau:"){play.status.clear();}
-                let ready_for_audio=!seated&&native_audio::ready_before_dispatch(world,&play,&pilot,&stream,input);
                 let scene_before=stream.observers_ready()&&world.resource::<WorldView>().center.is_some()&&play.history_ready&&play.snow_ready
                     && play.object_scene_frame==Some(pilot.frame)&&play.object_stamp.is_some()
                     && play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())==play.object_stamp
                     && play.bridge.guest_session()==play.object_guest_session&&!play.fatal_visual&&stationary_clear;
+                // Same exclusive canonical frame; no motion/heat/resource charge
+                // can race the original hinge + physical state publication.
+                if door_offer&&selected_hd&&!seated&&scene_before&&!input.simulation_paused
+                    &&input.local.controls_enabled&&!input.local.shop_open{
+                    match native_doors::toggle(world,&play,pilot.frame,contacts){
+                        Ok(true)=>{input.simulation_paused=true;input.local=RuntimeInput{controls_enabled:false,..default()};
+                            play.revoke_jetpack_input();if play.status.starts_with("Tuer:"){play.status.clear();}}
+                        Ok(false)=>{},Err(e)=>play.status=format!("Tuer: {e}"),
+                    }
+                }
+                let ready_for_audio=!seated&&native_audio::ready_before_dispatch(world,&play,&pilot,&stream,input);
                 let selected_jetpack=play.bridge.jetpack_solo_selected();
                 if selected_jetpack&&!scene_before{
                     input.simulation_paused=true;input.local.controls_enabled=false;play.revoke_jetpack_input();
