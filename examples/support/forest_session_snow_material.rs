@@ -103,7 +103,10 @@ fn chart(frame:LocalFrame,quality:CozyQuality)->Option<(Mat3,Vec4)> {
     let body_from_world=Mat3::from_cols(frame.vector_to_local(DVec3::X).as_vec3(),
         frame.vector_to_local(DVec3::Y).as_vec3(),frame.vector_to_local(DVec3::Z).as_vec3()).transpose();
     let origin=frame.origin_body().as_vec3();
-    let detail=match quality{CozyQuality::Low=>return None,CozyQuality::Balanced=>0.62,CozyQuality::High=>1.0};
+    // Low still retains the actual approved snow texture and ORM. Its
+    // shorter optical fade and no normal-map/High facet sampling are WESL
+    // detail only, not a different FrostSurface or pruned geometry.
+    let detail=match quality{CozyQuality::Low=>0.45,CozyQuality::Balanced=>0.62,CozyQuality::High=>1.0};
     if !body_from_world.is_finite()||!origin.is_finite(){return None;}
     Some((body_from_world,origin.extend(detail)))
 }
@@ -191,6 +194,8 @@ pub(super) fn terrain_paint_current(world:&World,s:&global_streaming_render::Ter
     let Some(source)=world.get_resource::<GlobeSnow>().map(|s|&s.material)else{return false;};
     let Some(frame)=world.get_resource::<GlobalStreamRender>().map(|s|s.frame())else{return false;};
     let Some(quality)=world.get_resource::<NativeVisualRig>().map(|r|r.options.quality)else{return false;};
+    // This is the existing paired terrain DITHER read, not the general
+    // snow-pigment admission. Low still uses the cheaper atomic LOD path.
     state.source==Some(source.id())&&state.chart==Some((frame,quality))&&quality!=CozyQuality::Low
         &&maps_ready(world,&state.maps)&&terrain_source_painted(world,s,source,material)
 }
@@ -215,7 +220,7 @@ fn synchronize(world:&mut World) {
         let active=world.contains_resource::<native_book::NativeBookController>()
             &&world.contains_resource::<NativeSessionPlay>()&&!world.contains_resource::<GlobePlay>();
         let profile=world.get_resource::<NativeVisualRig>().map(|r|r.options.quality);
-        let quality=profile.filter(|q|active&&*q!=CozyQuality::Low);
+        let quality=profile.filter(|_|active);
         let frame=world.get_resource::<GlobalStreamRender>().map(|s|s.frame());
         let source=world.get_resource::<GlobeSnow>().map(|s|s.material.clone());
         let selected=quality.zip(frame).zip(source).filter(|_|maps_ready(world,&state.maps));
@@ -243,8 +248,11 @@ fn synchronize(world:&mut World) {
         let material=state.material.as_ref().unwrap().clone();
         {
             let mut assets=world.resource_mut::<Assets<GroundSnow>>();
-            if assets.get(&material).is_none(){
-                // No retained stale custom handle if assets were explicitly unloaded.
+            if !assets.get(&material).is_some_and(|m|m.extension.color==state.maps[0]
+                &&m.extension.normal==state.maps[1]&&m.extension.orm==state.maps[2]){
+                // An absent or externally changed original map binding is
+                // not a real Low/Medium/High material. Restore self-owned
+                // substitutions, never claim a foreign/half-loaded texture.
                 drop(assets);restore_unwanted(world,Some(&material),&BTreeSet::new());state.material=None;state.chart=None;return;
             }
             if state.chart!=Some((frame,quality)) {

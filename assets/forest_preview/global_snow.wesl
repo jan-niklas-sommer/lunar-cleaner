@@ -17,15 +17,21 @@ import bevy_pbr::render::pbr_functions::visibility_range_dither;
 @group(constants::MATERIAL_BIND_GROUP) @binding(107) var<uniform> origin_and_detail:vec4<f32>;
 
 struct SnowLayer { color:vec3<f32>, orm:vec3<f32>, slope:vec2<f32>, }
-fn layer(uv:vec2<f32>,dx:vec2<f32>,dy:vec2<f32>)->SnowLayer {
+fn layer(uv:vec2<f32>,dx:vec2<f32>,dy:vec2<f32>,normal_detail:bool)->SnowLayer {
     // Explicit derivatives calculated before the detail branch; no unstable
     // implicit sample in a non-uniform condition. The original C/N/ORM bank
     // has complete color-correct filtered mip chains and repeat addressing.
     let color=textureSampleGrad(snow_color,snow_color_sampler,uv,dx,dy).rgb;
     let orm=textureSampleGrad(snow_orm,snow_orm_sampler,uv,dx,dy).rgb;
-    let normal=textureSampleGrad(snow_normal,snow_normal_sampler,uv,dx,dy).rgb*2.0-1.0;
-    var slope=normal.xy/max(0.35,normal.z);
-    slope=slope/max(1.0,length(slope)/0.85);
+    var slope=vec2<f32>(0.0);
+    // Uniform profile choice: Low keeps the original albedo and packed AO/
+    // roughness texture on all three continuous charts, but skips the actual
+    // third (normal) sample and slope work per chart. Geometry normal remains.
+    if normal_detail {
+        let normal=textureSampleGrad(snow_normal,snow_normal_sampler,uv,dx,dy).rgb*2.0-1.0;
+        slope=normal.xy/max(0.35,normal.z);
+        slope=slope/max(1.0,length(slope)/0.85);
+    }
     return SnowLayer(color,orm,slope);
 }
 // Tiny physical-space angular aggregates, not animated bright dots. One
@@ -85,9 +91,12 @@ fn fragment(in:VertexOutput,@builtin(front_facing) is_front:bool)->FragmentOutpu
         let w2=abs_n*abs_n;
         let weights=w2*w2/max(1e-6,dot(w2,w2));
         let f=0.72; // original texture repeats every ~1.39 body-space metre
-        let a=layer(vec2<f32>(-sign_n.x*p.z,p.y)*f,vec2<f32>(-sign_n.x*dx.z,dx.y)*f,vec2<f32>(-sign_n.x*dy.z,dy.y)*f);
-        let b=layer(vec2<f32>(p.x,-sign_n.y*p.z)*f,vec2<f32>(dx.x,-sign_n.y*dx.z)*f,vec2<f32>(dy.x,-sign_n.y*dy.z)*f);
-        let c=layer(vec2<f32>(sign_n.z*p.x,p.y)*f,vec2<f32>(sign_n.z*dx.x,dx.y)*f,vec2<f32>(sign_n.z*dy.x,dy.y)*f);
+        // Native detail values: Low=.45, Balanced=.62, High=1.0. All retain
+        // the same signed triplanar weights, no dominant-axis seam or new UV.
+        let normal_detail=strength>0.55;
+        let a=layer(vec2<f32>(-sign_n.x*p.z,p.y)*f,vec2<f32>(-sign_n.x*dx.z,dx.y)*f,vec2<f32>(-sign_n.x*dy.z,dy.y)*f,normal_detail);
+        let b=layer(vec2<f32>(p.x,-sign_n.y*p.z)*f,vec2<f32>(dx.x,-sign_n.y*dx.z)*f,vec2<f32>(dy.x,-sign_n.y*dy.z)*f,normal_detail);
+        let c=layer(vec2<f32>(sign_n.z*p.x,p.y)*f,vec2<f32>(sign_n.z*dx.x,dx.y)*f,vec2<f32>(sign_n.z*dy.x,dy.y)*f,normal_detail);
         let albedo=a.color*weights.x+b.color*weights.y+c.color*weights.z;
         let orm=a.orm*weights.x+b.orm*weights.y+c.orm*weights.z;
         // Preserve the actual packed-road / cold vertex pigment, modulating
@@ -99,14 +108,17 @@ fn fragment(in:VertexOutput,@builtin(front_facing) is_front:bool)->FragmentOutpu
         // ORM's blue channel cannot turn snow into metal. Blend the bounded
         // sampled slopes projected onto the true normal's tangent plane; a
         // flat normal map leaves the baseline normal exactly unchanged.
-        let slope=vec3<f32>(0.0,a.slope.y,-sign_n.x*a.slope.x)*weights.x
-            +vec3<f32>(b.slope.x,0.0,-sign_n.y*b.slope.y)*weights.y
-            +vec3<f32>(sign_n.z*c.slope.x,c.slope.y,0.0)*weights.z;
-        let tangent=slope-n*dot(n,slope);
-        input.N=normalize(input.N+transpose(body_from_world)*tangent*(0.30*fade));
-        // Existing material contract: Balanced=0.62, High=1. Only High adds
-        // resolved microfacets; low/far uses the exact original mip-filtered
-        // pigment and normal. The finest relief is fully gone well before a
+        if normal_detail {
+            let slope=vec3<f32>(0.0,a.slope.y,-sign_n.x*a.slope.x)*weights.x
+                +vec3<f32>(b.slope.x,0.0,-sign_n.y*b.slope.y)*weights.y
+                +vec3<f32>(sign_n.z*c.slope.x,c.slope.y,0.0)*weights.z;
+            let tangent=slope-n*dot(n,slope);
+            input.N=normalize(input.N+transpose(body_from_world)*tangent*(0.30*fade));
+        }
+        // Balanced=0.62 and High=1 retain the exact normal/pigment path;
+        // only High adds microfacets. Low keeps original mip-filtered
+        // color+ORM, without normal relief; distance falls back identically
+        // to the actual inherited vertex pigment. The finest relief is gone well before a
         // cell reaches a pixel, preventing glitter and cross-LOD moire.
         if strength>0.95 {
             let microfade=1.0-smoothstep(0.006,0.017,span);
