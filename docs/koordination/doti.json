@@ -1923,32 +1923,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E263-REMOTE-HOST-PROP",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_session_controls.rs",
-        "examples/support/forest_session_remote_player.rs",
-        "examples/support/forest_session_remote_tools.rs",
-        "docs/abnahme/E263-remote-held-tools.md"
-      ],
-      "note": "Exact authenticated V13 Host equipment + fresh real pose and original imported prop, share existing rig, no second renderer or inferred Guest wallet",
-      "updated": "2026-12-29T17:24:06+00:00"
-    },
-    {
-      "task": "E263-HOST-TOOLS-V13-CLOCK",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_remote_tools_wire.rs",
-        "src/forest_planet/transport.rs",
-        "docs/abnahme/E263-remote-host-tools.md"
-      ],
-      "note": "Exact authenticated actual configured owner queue clock, source monotonic and separate from world time; direct lane unchanged, no invented playback",
-      "updated": "2026-12-29T17:24:45+00:00"
-    },
-    {
       "task": "E255-REGIONAL-LEAF-PALETTE",
       "slot": 5,
       "state": "working",
@@ -1985,6 +1959,20 @@
       ],
       "note": "One bounded true shadow-only camera-excluded caster using original published E235 relief and latched body-space phase, borrowed one existing key render layer, no additional light/clock/Cargo feature; central hook later",
       "updated": "2026-12-29T17:25:51+00:00"
+    },
+    {
+      "task": "E263-V13-HOST-FX",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_remote_tool_fx.rs",
+        "examples/support/forest_heat_volume.rs",
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_configured_fx.rs",
+        "docs/abnahme/E263-remote-held-tools.md"
+      ],
+      "note": "Existing actual shared bounded V13 remote Host FX on Guest from authenticated stamp and actual queue clock original prop, confirmed contact only; preserve V9/10/V11 paths",
+      "updated": "2026-12-29T17:26:18+00:00"
     }
   ],
   "acks": [
@@ -2046,5 +2034,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:25:51+00:00"
+  "reported_at": "2026-12-29T17:26:18+00:00"
 }
