@@ -46,6 +46,17 @@ impl CombinedStationPhysicalRead{
             &&current.selected_station_terms()==Some(self.terms.as_slice())
             &&bridge.hd_combined_network_terms().is_some_and(|(_,s,_)|s==self.terms.as_slice())
     }
+    pub(crate) fn matches_host_live(&self,bridge:&GlobalSessionBridge,owner:&ExtendedSessionOwner)->bool{
+        let Scope::Host(lifetime)=&self.frontier.scope else{return false;};
+        let Ok(current)=owner.station_read(bridge)else{return false;};
+        bridge.role()==SessionRole::Host&&!bridge.hd_network_quarantined()&&!owner.station_activation_pending()
+            &&bridge.extended_active_frame().is_none()&&owner.fault().is_none()&&self.world==owner.world_identity()
+            &&current.world()==self.world&&current.confirmed_frame()==0&&Arc::ptr_eq(lifetime,current.authority_lifetime())
+            &&self.frontier.peer.is_none()&&self.frontier.stage==current.paid_stage()&&self.frontier.source==current.source_sequence()
+            &&bridge.source_sequence()==Some(self.frontier.source)&&bridge.confirmed_world_time().map(|t|t.confirmed_frame)==Some(self.frontier.frame)
+            &&current.selected_station_terms()==Some(self.terms.as_slice())
+            &&bridge.hd_combined_network_terms().is_some_and(|(_,s,_)|s==self.terms.as_slice())
+    }
     pub(crate) fn matches_host_request(&self,bridge:&GlobalSessionBridge,request:&HostHdCombinedTopologyRequest)->bool{
         let Scope::Host(lifetime)=&self.frontier.scope else{return false;};
         self.world==request.binding().world&&self.frontier.peer==Some((request.binding(),request.challenge()))
@@ -230,6 +241,62 @@ impl CombinedStationScene{
         })();
         match result{Ok(Some(read))=>self.sync_guarded(world,view,play,read),Ok(None)=>Ok(None),Err(e)=>{self.reset(world,view)?;Err(e)}}
     }
+    fn host_live_frontier(&self,play:&NativeSessionPlay,owner:&ExtendedSessionOwner)->Result<StageFrontier,String>{
+        let bridge=&play.bridge;let auth=owner.station_read(bridge)?;
+        if self.role!=SessionRole::Host||bridge.hd_network_quarantined()||owner.station_activation_pending()
+            ||bridge.extended_active_frame().is_some()||owner.fault().is_some()||auth.confirmed_frame()!=0
+            ||auth.world()!=self.world||!self.host_lifetime.as_ref().is_some_and(|l|Arc::ptr_eq(l,auth.authority_lifetime()))
+            ||auth.selected_station_terms()!=Some(self.sources.selection.frozen_bytes()){
+            return Err("foreign actual live V17 Host Station authority".into());
+        }
+        let clock=bridge.confirmed_world_time().ok_or("actual live Station time missing")?;
+        Ok(StageFrontier{scope:Scope::Host(auth.authority_lifetime().clone()),stage:auth.paid_stage(),source:auth.source_sequence(),frame:clock.confirmed_frame,peer:None})
+    }
+    /// Keep the exact already paid scene/support real after release even with
+    /// no pending Guest request. No stage publication/purchase here.
+    pub(crate) fn sync_host_live(&mut self,world:&mut World,view:&mut WorldView,play:&NativeSessionPlay,owner:&ExtendedSessionOwner)->Result<Option<CombinedStationPhysicalRead>,String>{
+        let current=match self.host_live_frontier(play,owner){Ok(c)=>c,Err(e)=>{self.reset(world,view)?;return Err(e);}};
+        let Some(plan)=native_homebase::ready_plan_with_owner(world,&play.bridge,owner)else{return Ok(None);};
+        if plan!=&self.sources.plan{self.reset(world,view)?;return Err("actual V17 live original Base differs".into());}
+        self.sync_guarded(world,view,play,current)
+    }
+    /// Exact current already-published source read. No rescan or new
+    /// claim at save; the original stable clear prefix is same owner only.
+    pub(crate) fn current_host_live(&self,world:&World,view:&WorldView,play:&NativeSessionPlay,owner:&ExtendedSessionOwner)->Option<CombinedStationPhysicalRead>{
+        let current=self.host_live_frontier(play,owner).ok()?;
+        if native_homebase::ready_plan_with_owner(world,&play.bridge,owner)!=Some(&self.sources.plan){return None;}
+        self.current_published(world,view,play,current)
+    }
+    pub(crate) fn current_guest(&self,world:&World,view:&WorldView,play:&NativeSessionPlay,read:&GuestHdCombinedTopologyRead)->Option<CombinedStationPhysicalRead>{
+        let bridge=&play.bridge;let candidate=read.candidate(bridge)?;
+        let(binding,challenge,source,clock,lease)=bridge.guest_hd_combined_topology_frontier()?;
+        if candidate.binding()!=binding||candidate.challenge()!=challenge||!Arc::ptr_eq(candidate.lease(),&lease)
+            ||candidate.structural().world()!=self.world||candidate.structural().source()>source
+            ||candidate.structural().frame()>clock.confirmed_frame||native_homebase::ready_plan_network_in_view(world,play,view)!=Some(&self.sources.plan){return None;}
+        self.current_published(world,view,play,StageFrontier{scope:Scope::Guest{binding,challenge,lease},stage:stage(candidate.structural().station()),
+            source,frame:clock.confirmed_frame,peer:Some((binding,challenge))})
+    }
+    fn current_published(&self,world:&World,view:&WorldView,play:&NativeSessionPlay,current:StageFrontier)->Option<CombinedStationPhysicalRead>{
+        let plan=&self.sources.plan;
+        if !self.binding(world,view,play)||!self.scene_scope.as_ref().is_some_and(|s|s.same(&current.scope))
+            ||!self.clear_prefix.as_ref().is_some_and(|a|a.contains_clear_prefix(&current))
+            ||self.sources.required_terrain_fit(current.stage)!=Some(true)
+            ||!view.support.normal_vehicle_support_ready(plan,current.stage.paid_wings().len()){
+            return None;
+        }
+        let frame=world.get_resource::<Pilot>()?.frame;
+        for entry in &self.sources.models{
+            if stamp(&entry.file).ok()!=Some(entry.stamp)||entry.target>current.stage&&entry.published{return None;}
+        }
+        for &target in current.stage.paid_wings(){
+            let e=&self.sources.models[NativeStationInspection::index(target)?];
+            if !e.published||!e.visible_confirmed||!source_witness_current(world,e)||paid_station_presentation_current(world,e,plan,frame).ok()!=Some(true){return None;}
+            let g=e.live.as_ref()?.geometry.physical_support();let(path,pin)=g.source();
+            if !view.support.normal_station_support_matches(plan,g.wing(),path,pin){return None;}
+        }
+        Some(CombinedStationPhysicalRead{world:self.world,terms:self.sources.selection.frozen_bytes().to_vec(),frontier:current})
+    }
+    pub(crate) fn live_checkpoint_sources(&self)->&DetachedStationSources{&self.sources}
     /// Existing future live Host path, exact typed actually pending peer
     /// request only. No raw offer or a second local station ledger.
     pub(crate) fn sync_host_request(&mut self,world:&mut World,view:&mut WorldView,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,

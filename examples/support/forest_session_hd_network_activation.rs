@@ -136,6 +136,18 @@ fn exact_ground(view:&WorldView,body:BodyPose)->bool{
 /// and published HD mesh sweep. No guessed flat radius, raw Guest position
 /// or precomputed fake anchor. All candidates remain inside the near scene.
 fn host_spawn(world:&World,play:&NativeSessionPlay,body:LocalBodyRead)->Option<HostSpawn>{
+    host_spawn_with(world,play,body,|_,_|false)
+}
+/// V17 uses the same canonical support/tree-tested spawn candidates, plus
+/// the actual published paid industry obstacle volume. No new spawn model.
+pub(super) fn combined_host_spawn(world:&World,play:&NativeSessionPlay,mut obstacle:impl FnMut(DVec3,f64)->bool)->Option<HostSpawn>{
+    if play.bridge.role()!=SessionRole::Host||play.bridge.hd_combined_network_terms().is_none()
+        ||!play.bridge.hd_network_quarantined(){return None;}
+    let body=body_read(world,play)?;
+    if obstacle(body.foot.foot,body.foot.height_m){return None;}
+    host_spawn_with(world,play,body,obstacle)
+}
+fn host_spawn_with(world:&World,play:&NativeSessionPlay,body:LocalBodyRead,mut obstacle:impl FnMut(DVec3,f64)->bool)->Option<HostSpawn>{
     let view=world.get_resource::<WorldView>()?;
     let collision=world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>()?;
     if !exact_ground(view,body.pose){return None;}
@@ -158,7 +170,7 @@ fn host_spawn(world:&World,play:&NativeSessionPlay,body:LocalBodyRead)->Option<H
             let height=settings.body(m.crouched());
             let Some(margin)=native_owner_trees::curve_margin(foot,foot,height,settings)else{continue;};
             if collision.sweep_foot(body.foot.world,body.foot.view,foot,foot,height,BODY_RADIUS_M,margin).blocked()
-                ||view.support.movement_blocked(foot,foot,height,0.){continue;}
+                ||view.support.movement_blocked(foot,foot,height,0.)||obstacle(foot,height){continue;}
             return Some(HostSpawn{direction:m.direction(),heading:m.heading(),pitch:m.pitch()});
         }
     }
