@@ -216,6 +216,59 @@ impl Fleet {
     pub fn profiles(&self) -> &FleetProfiles { &self.profiles }
     pub fn selected_profile(&self)->Option<&VehicleProfile>{self.index.and_then(|i|self.profiles.tiers.get(i))}
     pub fn home_pose(&self) -> (DVec3,DVec3) { (self.home,self.home_heading) }
+    /// Both local and authenticated read-only guest chassis use exactly the
+    /// original fleet-art registry path. No new rig catalogue.
+    pub(super) fn wire_model_path(tier:crate::transport::FleetTier,lod:u8)->Option<String>{
+        (lod<=2).then(||art::model_path(tier.index(),lod))
+    }
+    /// Actual single Host fleet physical/presentation state. This is only
+    /// called by the native confirmed owner after its existing dispatch.
+    /// The same chassis pose math as local Fleet art, at fixed cosmetic
+    /// phase (no wall-time UFO bob advancing a confirmed mechanical frame).
+    pub(super) fn host_wire_rig(&self,world:&WorldView,frame:LocalFrame,frost:&FrostSurface,generation:u64)
+        ->Result<Option<crate::transport::FleetRigPose>,String>{
+        use crate::transport::{FleetRigPose,FleetTier,FleetVisualHit,FleetVisualMode,FleetVisualWork};
+        let Some(i)=self.index else {
+            if self.driven{return Err("actual Host driver has no fleet tier".into());}
+            return Ok(None);
+        };
+        let p=self.profiles.tiers.get(i).ok_or("invalid actual Host fleet tier")?;
+        if !self.unified||generation==0||!self.garage.owned[i]||self.research_machine!=FleetResearchFactors::default(){
+            // V6 frozen caps are the current base profile. Engineering
+            // remains Solo-only until actual rank/limit replication exists.
+            return Err("unowned/foreign/researched Host fleet wire state".into());
+        }
+        let tier=FleetTier::from_profile_id(&p.id).ok_or("unknown actual fleet wire tier")?;
+        let mut pose=self.pose(world,frame,frost,0.);
+        // Local Cessna art banks cosmetically with current steering. A modal
+        // stop can zero steering without advancing the authoritative frame;
+        // the mechanical wire basis must therefore exclude that art offset.
+        if i==PLANE&&self.altitude>self.profiles.clearance_m{
+            pose.rotate_local_z(self.steer as f32*0.18);
+        }
+        let to_body_vec=|v:Vec3|(frame.local_to_body(v.as_dvec3())-frame.origin_body()).try_normalize();
+        let origin=frame.local_to_body(pose.translation.as_dvec3());
+        let forward=to_body_vec(pose.rotation*(-Vec3::Z)).ok_or("invalid actual chassis forward")?;
+        let up=to_body_vec(pose.rotation*Vec3::Y).ok_or("invalid actual chassis up")?;
+        if !origin.is_finite(){return Err("invalid actual chassis origin".into());}
+        let work=if p.can_heat(){
+            if !self.driven&&self.work.active{return Err("parked Host vehicle has active device".into());}
+            let mode=match self.work.mode{Mode::Off=>FleetVisualMode::Off,Mode::Auto=>FleetVisualMode::Auto,Mode::Manual=>FleetVisualMode::Manual};
+            // At most the strongest actual accepted contact in each physical
+            // heater lane. No guessed target, fabricated paint or paid area
+            // on this representation. Object requires its real body+normal.
+            let hit=|front:bool|self.work.contacts.iter().filter(|h|h.front==front&&h.area>0.
+                &&(h.body.is_none()||h.normal.is_some()))
+                .max_by(|a,b|a.area.total_cmp(&b.area)).map(|h|match (h.body,h.normal){
+                    (Some(body),Some(normal))=>FleetVisualHit::Object{body:body.to_array(),normal:normal.to_array()},
+                    _=>FleetVisualHit::Ground{direction:h.dir.to_array()},
+                });
+            FleetVisualWork{mode,active:self.work.active,aim_body:self.work.aim_body.map(|q|q.to_array()),
+                front:if self.work.active{hit(true)}else{None},auxiliary:if self.work.active{hit(false)}else{None}}
+        }else{FleetVisualWork::default()};
+        Ok(Some(FleetRigPose{generation,tier,origin_body:origin.to_array(),forward:forward.to_array(),up:up.to_array(),
+            altitude_m:self.altitude,speed_m_s:self.speed,steer:self.steer,battery_kwh:self.garage.battery[i],work}))
+    }
     /// A modal/focus/session barrier cancels only local input/work; preserve
     /// the actual parked/occupied seat and already confirmed Garage ledger.
     pub fn suspend_unified_controls(&mut self) {

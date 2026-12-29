@@ -42,7 +42,7 @@ struct Laser;
 #[derive(Resource, Default)]
 pub(super) struct PreviewModels(Vec<WorldAssetRoot>);
 
-fn model_path(i: usize, lod: u8) -> String {
+pub(super) fn model_path(i: usize, lod: u8) -> String {
     format!("models/waldflotte/{}_lod{lod}.glb", NAMES[i])
 }
 
