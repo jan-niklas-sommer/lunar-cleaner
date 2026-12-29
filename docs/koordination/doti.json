@@ -1856,21 +1856,6 @@
       "updated": "2026-12-29T15:50:16+00:00"
     },
     {
-      "task": "E267-HD-NATIVE-FLEET",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_fleet.rs",
-        "src/forest_planet/fleet/hud.rs",
-        "examples/support/forest_session_owner_trees.rs",
-        "src/forest_planet/owner_tree_bank.rs",
-        "src/forest_planet/hd_fleet_model_bank.rs",
-        "docs/abnahme/E267-HD-native-fleet.md"
-      ],
-      "note": "Exact original 15 GLB source/readiness token and actual seated native vehicle/foot exit/quote proof, no old circles, no central activation until selected owner and swim-safe gates",
-      "updated": "2026-12-29T15:55:03+00:00"
-    },
-    {
       "task": "E268-STATION-LIVE-OWNER-PROOF",
       "slot": 2,
       "state": "working",
@@ -1892,6 +1877,22 @@
       ],
       "note": "Factor actual existing typed extended authority ledger/domain preflight for compact unified future, preserve exact V3/V4/V5 old bytes/wrappers, no fake legacy frost",
       "updated": "2026-12-29T15:57:09+00:00"
+    },
+    {
+      "task": "E267-HD-NATIVE-FLEET",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_fleet.rs",
+        "src/forest_planet/fleet/hud.rs",
+        "examples/support/forest_session_owner_trees.rs",
+        "src/forest_planet/owner_tree_bank.rs",
+        "src/forest_planet/hd_fleet_model_bank.rs",
+        "src/forest_planet/fleet/mod.rs",
+        "docs/abnahme/E267-HD-native-fleet.md"
+      ],
+      "note": "Exact original 15 GLB source/readiness token and actual seated native vehicle/foot exit/quote proof, one read-only actual existing model pose accessor; no central activation",
+      "updated": "2026-12-29T15:57:43+00:00"
     }
   ],
   "acks": [
@@ -1953,5 +1954,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:57:10+00:00"
+  "reported_at": "2026-12-29T15:57:44+00:00"
 }
