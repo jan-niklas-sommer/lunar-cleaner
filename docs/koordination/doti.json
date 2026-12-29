@@ -1962,21 +1962,6 @@
       "updated": "2026-12-29T19:52:14+00:00"
     },
     {
-      "task": "E268-GAS-GENERATOR-ACTUAL-UI-FLOW",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/studio/cozy_menu/mod.rs",
-        "examples/support/forest_session_industry.rs",
-        "examples/support/forest_session_industry_runtime.rs",
-        "examples/support/forest_session_supply_audio.rs",
-        "examples/support/forest_session_supply_fx.rs",
-        "docs/abnahme/E268-gas-generator-native-ui.md"
-      ],
-      "note": "Exact selected actual two-link UI/quote/confirm same owner and real current generator receipt, reuse existing actual audio/connector feedback no new assets or polish; no old route grant",
-      "updated": "2026-12-29T19:54:01+00:00"
-    },
-    {
       "task": "E268-GAS-GENERATOR-ACTUAL-SELECT",
       "slot": 3,
       "state": "working",
@@ -2035,6 +2020,19 @@
       ],
       "note": "Exact necessary V17 actual same paid static industry original roots and real Frost/site/support, Host existing owner and Guest exact read-only challenge; no fake dynamic grant or second renderer",
       "updated": "2026-12-29T19:57:02+00:00"
+    },
+    {
+      "task": "E271-ACTUAL-GAS-GENERATOR-CANDIDATE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "tools/studio/build/Start-ForestCandidate.ps1",
+        "tools/studio/build/Build-ForestCandidate.ps1",
+        "tools/studio/build/Verify-ForestCandidate.ps1",
+        "docs/abnahme/E268-gas-generator-package.md"
+      ],
+      "note": "Exact explicit actual generator selected Solo package flag/private slot, source guards and already selected original asset closure; old packages unchanged, no actual build or default",
+      "updated": "2026-12-29T19:57:46+00:00"
     }
   ],
   "acks": [
@@ -2099,5 +2097,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:57:03+00:00"
+  "reported_at": "2026-12-29T19:57:46+00:00"
 }
