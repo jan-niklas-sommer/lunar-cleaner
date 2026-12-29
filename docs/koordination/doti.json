@@ -1786,16 +1786,6 @@
       "updated": "2026-12-27T21:53:15+00:00"
     },
     {
-      "task": "E249-READONLY-FROST-ADAPTER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_vegetation_caps.rs"
-      ],
-      "note": "Six presenter files edited; static QA checks underway, no test execution.",
-      "updated": "2026-12-29T11:56:46+00:00"
-    },
-    {
       "task": "E281-HD-MEASURE-SOURCE",
       "slot": null,
       "state": "ready",
@@ -1903,17 +1893,6 @@
       "updated": "2026-12-29T16:50:52+00:00"
     },
     {
-      "task": "E255-NATIVE-TRACK-HOOK",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs",
-        "docs/abnahme/E255-native-tracks.md"
-      ],
-      "note": "8481145e current foot/actual wheel tracks and true seated dry grass contact integration; E250 native required",
-      "updated": "2026-12-29T16:53:33+00:00"
-    },
-    {
       "task": "E251-GROUND-MICROCRYSTALS",
       "slot": null,
       "state": "ready",
@@ -1997,6 +1976,20 @@
       ],
       "note": "Existing actual approved sky optics low-frequency diffuse/spec cube, transfer bounded existing ambient budget camera-only; no new renderer camera/key or invented GI",
       "updated": "2026-12-29T16:56:52+00:00"
+    },
+    {
+      "task": "E255-ORIGINAL-WIND",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_living_nature.rs",
+        "src/forest_planet/global_vegetation_caps.rs",
+        "src/forest_planet/global_vegetation_icicles.rs",
+        "examples/support/forest_session_visuals.rs",
+        "docs/abnahme/E255-original-wind.md"
+      ],
+      "note": "Exact original foliage only with true current clear cap/icicle read and real synchronized render/heat transform; never modify Frost/solid tags, timing, woody source/collision",
+      "updated": "2026-12-29T16:57:14+00:00"
     }
   ],
   "acks": [
@@ -2058,5 +2051,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:56:53+00:00"
+  "reported_at": "2026-12-29T16:57:14+00:00"
 }
