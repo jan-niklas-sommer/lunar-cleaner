@@ -237,6 +237,9 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
         // same late paint must finish BEFORE AssetEventSystems, therefore
         // cannot depend on Bevy's later global CalculateBounds set.
         .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
+        // If a V10 Guest also observes the Host, keep its existing genuine
+        // configured lifecycle/impact's priority in the single extra pool.
+        .after(native_configured_fx::present_late)
         .in_set(global_tool_presentation::LateConfiguredPaint));
     if weather_assets {
         let radius=RADIUS as f32;
@@ -348,8 +351,8 @@ fn discard_local_swim_tool(state:&mut NativeVisualSession){
 pub(super) fn record_tool(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick,input:ControlFrame,frame:LocalFrame,ready:bool) {
     water_rings::record(world,play,tick,input,frame,ready);
     let Some(active)=world.get_resource::<NativeVisualSession>().map(|state|state.active) else{return;};
-    // One actual post-dispatch Host event stream, independent of the observing
-    // player's local held/tool mount. Visibility is re-proved in PostUpdate.
+    // One actual post-dispatch remote event stream, independent of the
+    // observing player's local held/tool mount. Re-prove it in PostUpdate.
     if active {
         remote_breath::record(world,play,tick);
         if input.simulation_paused||!input.local.controls_enabled||input.local.shop_open {

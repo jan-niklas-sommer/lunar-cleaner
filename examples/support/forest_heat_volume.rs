@@ -115,7 +115,8 @@ impl HeatVolumeProbe {
     }
     /// Current neutral (no-hit) Hauch volume only. Reuses this exact same
     /// bounded solid scan and earth/snow mesh cache after the actual native
-    /// Host object's/book visibility; there is no receiver-plane exemption.
+    /// Host or confirmed V11 Guest object's/book visibility; there is no
+    /// receiver-plane exemption or writable gameplay state.
     pub(super) fn prove_neutral(&mut self,world:&mut World,generation:u64,frame:LocalFrame,center:Vec3,radius:f32)->bool {
         if generation==0{return false;}
         if self.generation!=Some(generation){self.clear();self.generation=Some(generation);}
@@ -158,8 +159,14 @@ fn neutral_scene_current(world:&World,frame:LocalFrame,s:Sphere)->bool{
     let Some(stream)=world.get_resource::<GlobalStreamRender>()else{return false;};
     let Some(frost)=play.bridge.surface()else{return false;};
     let Some(dir)=frame.local_to_body(s.center.as_dvec3()).try_normalize()else{return false;};
+    let receiver_ready=match play.bridge.role(){
+        SessionRole::Host=>true,
+        SessionRole::Guest=>play.bridge.remote_host_breath_v11_status()==(true,true,false)
+            &&play.guest_camera_frame==Some(frame)&&play.bridge.confirmed_guest_body_pose().is_some(),
+        SessionRole::Solo=>false,
+    };
     if p.frame!=frame||stream.frame()!=frame||!stream.observers_ready()||view.center!=Some(p.dir)
-        ||play.bridge.role()!=SessionRole::Host||play.shop||play.fatal_visual||!play.history_ready||!play.snow_ready
+        ||!receiver_ready||play.shop||play.fatal_visual||!play.history_ready||!play.snow_ready
         ||play.bridge.fault().is_some()||play.object_scene_frame!=Some(frame)||play.object_stamp.is_none()
         ||play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())!=play.object_stamp
         ||play.bridge.guest_session()!=play.object_guest_session||!world.contains_resource::<Assets<Mesh>>()

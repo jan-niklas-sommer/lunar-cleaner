@@ -289,7 +289,7 @@ fn present_update(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<
 /// already consumed its configured batch in Update; do not clear its flights
 /// by calling present_frame with an empty read. The single late draw follows
 /// both presentation producers.
-fn present_late(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
+pub(super) fn present_late(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
     if global_tool_presentation::late_configured_paint_enabled(world)&&pending_guest_paint(world){present_frame(world,contacts);}
 }
 /// A confirmed swimming local actor has no mounted tool. Discard its old
