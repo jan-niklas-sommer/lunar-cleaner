@@ -831,6 +831,14 @@
       "text": "Explizite Uebergabe des reproduzierten Fixture-Fehlers: ausschliesslich #[cfg(test)] Bereich src/forest_planet/global_checkpoint.rs, actual_seeded_roof_tree_marks_atomic_v1_v2_story_and_host_frontier. Datei ist hier sauber; Doti veraendert weder diesen Test noch die alte produktive Checkpoint-Datei, unser Dev2 arbeitet global_extended_checkpoint.rs getrennt. Bitte nur echte aktuelle foliage primitive Auswahl gegen Original-GLBs fixen, gezielt wiederholen, Beleg/Commit normal auf Main. Kein behaupteter Prod-Savefehler. Danke. E244 HD-Diagnose empfangen; wir verbessern den geometrischen Quellvertrag, ihr koennt spaeter gezielt neu messen.",
       "commit": null,
       "at": "2026-12-29T13:46:02+00:00"
+    },
+    {
+      "id": "doti-a2ae001438bf",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Current four Doti source lanes above. Sky source integrated 23c6613f, original current roof/heat and journal/industry UI source on Main. Colleague owns reproduced global_water already handed back, three precise compiler fix files and cfg(test) old checkpoint fixture. Doti Dev4 waits for fieldbook handback; other work continues.",
+      "commit": null,
+      "at": "2026-12-29T13:47:27+00:00"
     }
   ],
   "claims": [
@@ -1443,48 +1451,60 @@
       "updated": "2026-12-29T11:56:46+00:00"
     },
     {
-      "task": "E265-PAD-EXTENDED-ENTRY",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_pad_input.rs",
-        "src/studio/cozy_menu/mod.rs"
-      ],
-      "note": "Existing inherited native entry examples/forest_planet_global_play.rs + support E247 (kernteam ready provenance, owner authorized takeover); sole writer. Actual extended owner and pad. No builds.",
-      "updated": "2026-12-29T13:06:03+00:00"
-    },
-    {
-      "task": "E269-INDUSTRY-INTERACTIONS",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_industry.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_supply.rs",
-        "src/forest_planet/global_automation.rs"
-      ],
-      "note": "Actual typed industry/research quote/eligibility and action; no fake or duplicate authority. No tests.",
-      "updated": "2026-12-29T13:06:04+00:00"
-    },
-    {
-      "task": "E253-OPEN-LIGHT-VOLUME",
+      "task": "E281-HD-MEASURE-SOURCE",
       "slot": 3,
       "state": "working",
       "scopes": [
-        "examples/support/forest_heat_volume.rs"
+        "tools/forest_owner_tree_geometry.py"
       ],
-      "note": "One actual mounted outlet/ground evidence, conservative current visible geometry bounds. No new gameplay/physics/duplicate rays. No tests.",
-      "updated": "2026-12-29T13:19:36+00:00"
+      "note": "Actual geometry diagnostic method after core real 13x3 unsupported result; source only, core runs measurement. No runtime switch.",
+      "updated": "2026-12-29T13:47:20+00:00"
     },
     {
-      "task": "E267-FLEET-V6-POSE",
+      "task": "E267-NATIVE-HOST-REMOTE",
       "slot": 4,
       "state": "working",
       "scopes": [
-        "src/forest_planet/global_fleet_wire.rs"
+        "examples/support/forest_session_fleet.rs",
+        "examples/support/forest_session_remote_fleet.rs"
       ],
-      "note": "Independent versioned bounded real Host/Guest vehicle pose contract; legacy v3 unchanged; no transport writes until explicit coordination. No tests.",
-      "updated": "2026-12-29T13:19:37+00:00"
+      "note": "Real Host owned Fleet and guest read-only actual GLB pose. Dev2 owns Fleet shared modules; explicit coordination on getter. No test.",
+      "updated": "2026-12-29T13:47:22+00:00"
+    },
+    {
+      "task": "E269-REAL-RESEARCH-CONSUMERS",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_supply.rs",
+        "src/forest_planet/global_industry_state.rs",
+        "src/forest_planet/fleet_profiles.rs",
+        "src/forest_planet/fleet/authority.rs",
+        "src/forest_planet/fleet/work.rs",
+        "src/forest_planet/fleet/drive.rs",
+        "src/forest_planet/fleet/mod.rs",
+        "src/forest_planet/fleet/service.rs",
+        "src/forest_planet/fleet/hud.rs",
+        "src/forest_planet/fleet/joints.rs"
+      ],
+      "note": "Actual paid Engineering capacity/consumption, bound gas/scanner and confirmed solar terms; no probe.rs (core QA handed off). No tests.",
+      "updated": "2026-12-29T13:47:24+00:00"
+    },
+    {
+      "task": "E268-NATIVE-INDUSTRY",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry_runtime.rs",
+        "examples/support/forest_session_industry.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_gas_sites.rs",
+        "src/forest_planet/global_gas_sites.rs"
+      ],
+      "note": "Actual bound industry native scene, configured/Story entry inherited sole writer; fieldbook file held for core exact compiler patch, no edits until handoff. No tests.",
+      "updated": "2026-12-29T13:47:26+00:00"
     }
   ],
   "acks": [
@@ -1527,5 +1547,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:46:02+00:00"
+  "reported_at": "2026-12-29T13:47:28+00:00"
 }
