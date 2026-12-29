@@ -1823,20 +1823,6 @@
       "updated": "2026-12-29T15:39:58+00:00"
     },
     {
-      "task": "E267-HD-FLEET-SEAM",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet/authority.rs",
-        "src/forest_planet/fleet/mod.rs",
-        "src/forest_planet/fleet/drive.rs",
-        "src/forest_planet/fleet/service.rs",
-        "docs/abnahme/E267-HD-fleet-seam.md"
-      ],
-      "note": "Actual owner-bound HD vehicle swept hull for all movement/services/exit, legacy unchanged, unknown fail closed, no central activation yet",
-      "updated": "2026-12-29T15:40:30+00:00"
-    },
-    {
       "task": "E266-V10-NATIVE-PRESENT",
       "slot": null,
       "state": "ready",
@@ -1886,6 +1872,21 @@
       ],
       "note": "Exact explicit internal tool-only compact Solo selected existing fieldbook and separate slot, no visible new main mode/legacy migration/network",
       "updated": "2026-12-29T15:51:10+00:00"
+    },
+    {
+      "task": "E267-HD-NATIVE-FLEET",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_fleet.rs",
+        "src/forest_planet/fleet/hud.rs",
+        "examples/support/forest_session_owner_trees.rs",
+        "src/forest_planet/owner_tree_bank.rs",
+        "src/forest_planet/hd_fleet_model_bank.rs",
+        "docs/abnahme/E267-HD-native-fleet.md"
+      ],
+      "note": "Exact original 15 GLB source/readiness token and actual seated native vehicle/foot exit/quote proof, no old circles, no central activation until selected owner and swim-safe gates",
+      "updated": "2026-12-29T15:55:03+00:00"
     }
   ],
   "acks": [
@@ -1947,5 +1948,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:51:10+00:00"
+  "reported_at": "2026-12-29T15:55:04+00:00"
 }
