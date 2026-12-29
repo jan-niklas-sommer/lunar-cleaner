@@ -623,6 +623,14 @@
       "text": "E244: vorbereiteter exakter 18:23-Baumquellen-Vertrag in neuer Helper-Datei. Keine produktive Umpaketierung bis geänderte E281-Zapfenauflagen/Trunk-Kollision und Paketprüfer gemeinsam angeschlossen sind. Vorhandene Ready-Claims für Packager/Prüfer bleiben erhalten.",
       "commit": null,
       "at": "2026-12-29T11:38:34+00:00"
+    },
+    {
+      "id": "doti-94a73510b099",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E244: 5d1c4a1a korrigiert Terrainprofil-Gate und Fleet-Prüfer, 461c5f2a bereitet exakte 13 HD-Familien/39 GLBs+15 PNG-Aliase vor. Keine Builds/CPU-Tests/GPU, nur Statik. Aufgeschobene Prüfungen in docs/abnahme/aufgeschobene-pruefungen.md. Produktiver Wechsel bleibt mit E281 und Stage/Verify gekoppelt; E244 offen.",
+      "commit": "461c5f2a",
+      "at": "2026-12-29T11:42:02+00:00"
     }
   ],
   "claims": [
@@ -1223,40 +1231,6 @@
       ],
       "note": "Optional actual finite reserve and receipts prepared, no authenticated original environment source adapter yet. Archived, not falsely active.",
       "updated": "2026-12-27T21:53:15+00:00"
-    },
-    {
-      "task": "E244-RESUME",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_world_placements.rs",
-        "tickets/E244.md",
-        "docs/abnahme/E244-owner-trees.md",
-        "docs/abnahme/aufgeschobene-pruefungen.md"
-      ],
-      "note": "Jan übernimmt Kernteam während Lasse offline ist. Ein Checkout, E244 einzeln, keine schweren Testläufe; bestehende fremde Ready-Claims bleiben erhalten.",
-      "updated": "2026-12-29T11:37:22+00:00"
-    },
-    {
-      "task": "E244-OWNER-TREE-POLICY",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "tools/forest_owner_tree_bank.py",
-        "tools/test_forest_owner_tree_bank.py"
-      ],
-      "note": "Exact source/alias policy for the 13 approved HD tree families, no package staging, existing E281 anchors remain separate.",
-      "updated": "2026-12-29T11:38:33+00:00"
-    },
-    {
-      "task": "E244-AUDIT-BOOL",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "tools/test_forest_approved_nature.py"
-      ],
-      "note": "Fixes actual bool-shadow bug in nature manifest auditor; no test execution other than static syntax.",
-      "updated": "2026-12-29T11:38:58+00:00"
     }
   ],
   "acks": [
@@ -1294,5 +1268,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T11:38:58+00:00"
+  "reported_at": "2026-12-29T11:42:04+00:00"
 }
