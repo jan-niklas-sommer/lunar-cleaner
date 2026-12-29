@@ -16,6 +16,7 @@ from pathlib import Path
 
 from forest_evening_package_check import APPROVED_FOLEY_COMMIT, CheckError, verify_assets, require, is_link, git
 from forest_fleet_assets import FLEET_MODELS, ENGINE_AUDIO, TOOL_AUDIO, FONTS
+from forest_generator_assets import GENERATOR_CONTRACT, check_generator_manifest
 from forest_fieldbook_assets import (FIELDBOOK_CONFIGURED_AUDIO, FIELDBOOK_INDUSTRY_ASSETS,
                                      FIELDBOOK_INDUSTRY_ORIGINALS, FIELDBOOK_ROBOT_VISUALS,
                                      FIELDBOOK_JETPACK_ASSETS, FIELDBOOK_JETPACK_MODELS,
@@ -39,11 +40,14 @@ def verify_candidate_assets(repo: Path, source: str, manifest: Path, *,
     if not raw or len(raw)>100*1024*1024:
         raise CheckError("Candidate manifest size invalid")
     digest = hashlib.sha256(raw).hexdigest()
+    current = json.loads(raw.decode("utf-8"))
+    gas_generator = release_contract == GENERATOR_CONTRACT
+    require(not gas_generator or owner_trees, "Selected generator contract requires explicit approved HD trees")
+    check_generator_manifest(current, gas_generator)
     root, report = verify_assets(manifest, repo, source, approved_foley,
                                  owner_trees=owner_trees, fieldbook=True, weather=True)
     require(report.get("manifest_sha256") == digest and manifest.read_bytes() == raw,
             "Candidate manifest changed during verification")
-    current = json.loads(raw.decode("utf-8"))
     names = set(current["files"])
     missing = REQUIRED_FLEET - names
     require(not missing, f"Missing required Forest fleet/audio/fonts/Jetpack/E154 shader/original cabin: {sorted(missing)}")
@@ -88,7 +92,7 @@ def main(argv=None):
     cli.add_argument("--approved-audio-commit",default=APPROVED_FOLEY_COMMIT)
     cli.add_argument("--owner-trees",action="store_true",
                      help="Explicit previously approved HD tree candidate; E281 native gates separate")
-    cli.add_argument("--release-contract",choices=("fieldbook", "normal-station-hd", "hd-network-v16", "normal-station-hd-tracks"),
+    cli.add_argument("--release-contract",choices=("fieldbook", "normal-station-hd", "hd-network-v16", "normal-station-hd-tracks", GENERATOR_CONTRACT),
                      help="Explicit exact staged inventory/GLB/asset-notice contract; all selected HD profiles require --owner-trees")
     cli.add_argument("--notice-root",type=Path,
                      help="Optional separate already-copied original asset notice directory; read-only exact closure check")

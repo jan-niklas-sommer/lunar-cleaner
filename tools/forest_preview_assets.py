@@ -17,6 +17,8 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
 from forest_weather_assets import WEATHER_PROFILE, WEATHER_ASSETS, check_weather_manifest
+from forest_generator_assets import (GENERATOR_ASSETS, GENERATOR_PROFILE, GENERATOR_MODEL_SOURCE,
+    GENERATOR_RUNTIME_PATHS, check_generator_manifest, verify_generator_sources, check_generator_document)
 from forest_fieldbook_assets import FIELDBOOK_ROOT, FIELDBOOK_PROFILE, FIELDBOOK_ASSETS, FIELDBOOK_MARKER, FIELDBOOK_MARKER_BYTES, FIELDBOOK_MENU_AUDIO, FIELDBOOK_INDUSTRY_MODELS, FIELDBOOK_INDUSTRY_TEXTURES, FIELDBOOK_INDUSTRY_ASSETS, FIELDBOOK_JETPACK_MODELS, FIELDBOOK_JETPACK_ASSETS, FIELDBOOK_DRY_WEAR_ASSETS, FIELDBOOK_ENGINE_CABIN_AUDIO, FIELDBOOK_ENGINE_CABIN_PINS, verify_dry_wear_sources, check_fieldbook_manifest
 from forest_owner_tree_bank import (
     OWNER_TREE_COMMIT, OWNER_TREE_STEMS, OWNER_TREE_SOURCE_LABEL,
@@ -153,7 +155,7 @@ def runtime_path(source):
     raise ValueError(f"Not a supported asset path: {source}")
 
 
-def selected(path, *, fieldbook=False, weather=False):
+def selected(path, *, fieldbook=False, weather=False, gas_generator=False):
     extension = PurePosixPath(path).suffix.lower()
     # Owner explicitly chose the overnight approved original nature package,
     # not Claude's rematerialization. Do not stage a second nature variant:
@@ -168,6 +170,7 @@ def selected(path, *, fieldbook=False, weather=False):
         )
     return (path in EXTRA_FILES or (fieldbook and path in FIELDBOOK_ASSETS)
             or (weather and path in WEATHER_ASSETS)
+            or (gas_generator and path in GENERATOR_ASSETS)
             or (path.startswith("assets/studio/cozy/hud/") and extension == ".png")
             or (path.startswith("assets/forest_preview/") and extension in (".wesl", ".wgsl")))
 
@@ -398,7 +401,14 @@ def write_or_verify(out, runtime, data, sha256, verify_only):
         raise ValueError(f"Staged hash mismatch: {dest}")
 
 
-def stage(repo, commit, out, verify_only=False, *, owner_trees=False, fieldbook=False, weather=False):
+def stage(repo, commit, out, verify_only=False, *, owner_trees=False, fieldbook=False, weather=False, gas_generator=False):
+    if gas_generator and not (owner_trees and fieldbook and weather):
+        raise ValueError("--gas-generator requires explicit --owner-trees --fieldbook --weather")
+    if not gas_generator:
+        for path in GENERATOR_RUNTIME_PATHS:
+            stale = out / path
+            if stale.exists() or stale.is_symlink():
+                raise ValueError("Generator runtime payload requires explicit --gas-generator in an isolated root")
     # Never silently retain or erase alternate models in a previously staged
     # directory. The opt-in candidate starts from an empty output root.
     for alias in CLAUDE_NATURE_RUNTIME:
@@ -412,6 +422,7 @@ def stage(repo, commit, out, verify_only=False, *, owner_trees=False, fieldbook=
         check_nature_mode(stored, owner_trees)
         check_fieldbook_manifest(stored, fieldbook)
         check_weather_manifest(stored, weather)
+        check_generator_manifest(stored, gas_generator)
     if verify_only and stored is None:
         raise ValueError(f"Missing staged source manifest: {manifest}")
     if weather and not verify_only and out.exists() and any(out.iterdir()):
@@ -426,16 +437,18 @@ def stage(repo, commit, out, verify_only=False, *, owner_trees=False, fieldbook=
         # Before staging: exact compiled-mask source + original shader.
         # The mask has no staging root or runtime manifest row.
         verify_dry_wear_sources(repo, commit, run_git)
+    if gas_generator:
+        verify_generator_sources(repo, commit, run_git)
     inventory = blob_inventory(repo, commit)
     if fieldbook:
         for path, oid in FIELDBOOK_ENGINE_CABIN_PINS.items():
             if inventory.get(path) != oid:
                 raise ValueError(f"Original Firing Order cabin source differs from approved Git pin: {path}")
-    required = EXTRA_FILES | ((FIELDBOOK_ASSETS | FIELDBOOK_JETPACK_MODELS) if fieldbook else set()) | (WEATHER_ASSETS if weather else set())
+    required = EXTRA_FILES | ((FIELDBOOK_ASSETS | FIELDBOOK_JETPACK_MODELS) if fieldbook else set()) | (WEATHER_ASSETS if weather else set()) | (GENERATOR_ASSETS if gas_generator else set())
     missing = required - inventory.keys()
     if missing:
         raise ValueError(f"Missing required ancillary assets: {sorted(missing)}")
-    queue = deque(sorted(p for p in inventory if selected(p, fieldbook=fieldbook, weather=weather)
+    queue = deque(sorted(p for p in inventory if selected(p, fieldbook=fieldbook, weather=weather, gas_generator=gas_generator)
                          and not (owner_trees and p in ORIGINAL_TREE_SOURCES)))
     files = {}
     refs = []
@@ -479,6 +492,8 @@ def stage(repo, commit, out, verify_only=False, *, owner_trees=False, fieldbook=
             if source == FIELDBOOK_MARKER and data != FIELDBOOK_MARKER_BYTES:
                 raise ValueError("Invalid exact fieldbook marker bytes")
             if source.endswith(".glb"):
+                if source == GENERATOR_MODEL_SOURCE:
+                    check_generator_document(glb_document(data, source))
                 if source in TOOL_MODELS:
                     names = {node.get("name") for node in glb_document(data, source)["nodes"]}
                     required = {"Effect", "Grip_R"}
@@ -549,6 +564,10 @@ def stage(repo, commit, out, verify_only=False, *, owner_trees=False, fieldbook=
     if weather:
         report["weather_profile"] = WEATHER_PROFILE
     check_weather_manifest(report, weather)
+    if gas_generator:
+        report["generator_profile"] = GENERATOR_PROFILE
+        report["notes"] += " Explicit original generator assets only; no native authority or activation."
+    check_generator_manifest(report, gas_generator)
     if owner_plan:
         report.update(nature_profile=OWNER_TREE_CANDIDATE, tree_source_commit=OWNER_TREE_COMMIT)
         report["notes"] += (" Explicit owner-selected HD tree candidate; remaining 93 nature LODs from requested Git revision."
@@ -584,10 +603,11 @@ def main():
                         help="Stage/verify explicit pinned HD tree candidate (default stays approved original; E281 and historical gallery gates separate)")
     parser.add_argument("--fieldbook", action="store_true", help="Stage/verify exact original Lunex menu asset closure in a fresh root")
     parser.add_argument("--weather", action="store_true", help="Stage/verify exact original weather/visor/ambience additions")
+    parser.add_argument("--gas-generator", action="store_true", help="Stage/verify explicitly selected original generator GLB and terms; native activation not implied")
     args = parser.parse_args()
     repo = Path(__file__).resolve().parent.parent
     commit = run_git(repo, "rev-parse", "--verify", args.rev + "^{commit}").decode("ascii").strip()
-    stage(repo, commit, args.out.resolve(), args.verify_only, owner_trees=args.owner_trees, fieldbook=args.fieldbook, weather=args.weather)
+    stage(repo, commit, args.out.resolve(), args.verify_only, owner_trees=args.owner_trees, fieldbook=args.fieldbook, weather=args.weather, gas_generator=args.gas_generator)
 
 
 if __name__ == "__main__":

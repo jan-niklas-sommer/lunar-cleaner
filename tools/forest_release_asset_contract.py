@@ -30,8 +30,11 @@ from forest_fieldbook_assets import (
 from forest_fleet_assets import FLEET_MODELS, FLEET_ROOT, ENGINE_AUDIO, TOOL_AUDIO, FONTS
 from forest_owner_tree_bank import OWNER_TREE_COMMIT, ORIGINAL_TREE_SOURCES, plan_owner_trees
 from forest_weather_assets import WEATHER_ASSETS
+from forest_generator_assets import (GENERATOR_CONTRACT, GENERATOR_ASSETS, GENERATOR_MODEL_SOURCE,
+    GENERATOR_MODEL_COMMIT, GENERATOR_TERMS_COMMIT, check_generator_manifest,
+    verify_generator_sources, check_generator_document)
 
-PROFILES = ("fieldbook", "normal-station-hd", "hd-network-v16", "normal-station-hd-tracks")
+PROFILES = ("fieldbook", "normal-station-hd", "hd-network-v16", "normal-station-hd-tracks", GENERATOR_CONTRACT)
 MAX_GLB_JSON = 64 * 1024 * 1024
 MAX_NOTICE_BYTES = 8 * 1024 * 1024
 FORBIDDEN_COMPONENTS = {"review", "reviews", "proof", "proofs", "test", "tests", "fixtures", "private", "raw", "source", "sources", "preview", "previews", "probes"}
@@ -52,11 +55,13 @@ def clean_payload_path(value: str) -> None:
             f"Development/review or private asset in explicit candidate: {value}")
 
 
-def selected_inventory(tree: dict[str, str], owner_trees: bool) -> set[str]:
+def selected_inventory(tree: dict[str, str], owner_trees: bool, *, gas_generator: bool = False) -> set[str]:
     # The existing fleet wrapper adds this exact root/files before calling the
     # base selector. Do not mutate globals or run its staging/verification.
     required = (set(preview.EXTRA_FILES) | set(FLEET_MODELS) | set(ENGINE_AUDIO)
                 | set(TOOL_AUDIO) | set(FONTS) | set(FIELDBOOK_ASSETS) | set(FIELDBOOK_JETPACK_MODELS) | set(WEATHER_ASSETS))
+    if gas_generator:
+        required.update(GENERATOR_ASSETS)
     require(required <= tree.keys(), f"Missing selected source payloads: {sorted(required-tree.keys())[:12]}")
     roots = (*preview.ROOTS, *preview.EXTRA_ROOTS, FLEET_ROOT, *sorted(ENGINE_AUDIO))
     out = set(required)
@@ -130,8 +135,8 @@ def ordinary_dependencies(source: str, entry: dict, doc: dict) -> set[str]:
 
 
 def exact_inventory(repo: Path, commit: str, tree: dict[str, str], root: Path,
-                    entries: dict, owner_trees: bool) -> tuple[dict, tuple[str, dict[str, str]] | None]:
-    expected_roots = selected_inventory(tree, owner_trees)
+                    entries: dict, owner_trees: bool, *, gas_generator: bool = False) -> tuple[dict, tuple[str, dict[str, str]] | None]:
+    expected_roots = selected_inventory(tree, owner_trees, gas_generator=gas_generator)
     pinned = None
     aliases: set[str] = set()
     if owner_trees:
@@ -157,9 +162,15 @@ def exact_inventory(repo: Path, commit: str, tree: dict[str, str], root: Path,
         require(entry["git_blob"] == tree[src] and entry["path"] == runtime_path(src),
                 f"Wrong immutable source or runtime destination: {src}")
         actual.add(src)
+        if src in GENERATOR_ASSETS:
+            require(gas_generator and hashes(safe_file(root, entry["path"]), blob_length=len(tree[src]))
+                    == (entry["bytes"], entry["sha256"], tree[src]), f"Actual selected generator payload mismatch: {src}")
         if src.endswith(".glb"):
             glbs += 1
-            deps = ordinary_dependencies(src, entry, actual_glb_header(root, entry))
+            doc = actual_glb_header(root, entry)
+            if src == GENERATOR_MODEL_SOURCE:
+                check_generator_document(doc)
+            deps = ordinary_dependencies(src, entry, doc)
             dependency_edges.update((src, dep) for dep in deps)
             queue.extend(sorted(deps))
     for key in aliases:
@@ -286,6 +297,20 @@ def notice_rows(repo: Path, commit: str, tree: dict[str, str], paths: set[str]) 
     return rows
 
 
+def generator_notice_rows(repo: Path) -> list[dict]:
+    # Original authored model/terms notes only in the distinct selection;
+    # no editable model script or additional file in the runtime root.
+    rows = []
+    for origin, paths in (
+        (GENERATOR_MODEL_COMMIT, {"docs/abnahme/E268-gas-generator.md"}),
+        (GENERATOR_TERMS_COMMIT, {"docs/abnahme/E268-gas-generator-terms.md"}),
+    ):
+        pinned, tree = git_tree(repo, origin)
+        require(pinned == origin, "Original generator provenance commit mismatch")
+        rows.extend(notice_rows(repo, pinned, tree, paths))
+    return rows
+
+
 def verify_notices(notice_root: Path | None, runtime_root: Path, rows: list[dict]) -> dict:
     report = {"planned_original_asset_notice_files": len(rows), "original_asset_notice_rows": rows,
               "packaged_asset_notices_verified": False, "actual_dependency_license_closure_verified": False,
@@ -315,14 +340,17 @@ def verify_notices(notice_root: Path | None, runtime_root: Path, rows: list[dict
 def verify_release_asset_contract(repo: Path, commit: str, root: Path, manifest: dict, *,
                                   profile: str, owner_trees: bool, notice_root: Path | None = None) -> dict:
     require(profile in PROFILES, "Unknown explicit candidate asset contract")
-    require(profile not in ("normal-station-hd", "hd-network-v16", "normal-station-hd-tracks") or owner_trees,
+    require(profile not in ("normal-station-hd", "hd-network-v16", "normal-station-hd-tracks", GENERATOR_CONTRACT) or owner_trees,
             "Selected original HD world requires explicit approved HD trees")
+    gas_generator = profile == GENERATOR_CONTRACT
+    check_generator_manifest(manifest, gas_generator)
     pinned_commit, tree = git_tree(repo, commit)
     require(pinned_commit == commit == manifest.get("source_commit"), "Candidate contract requires exact immutable selected commit")
     entries = manifest.get("files")
     require(isinstance(entries, dict) and bool(entries), "Candidate source inventory missing")
-    inventory, pinned = exact_inventory(repo, commit, tree, root, entries, owner_trees)
-    if profile in ("normal-station-hd", "normal-station-hd-tracks"):
+    generator_pins = verify_generator_sources(repo, commit, git) if gas_generator else []
+    inventory, pinned = exact_inventory(repo, commit, tree, root, entries, owner_trees, gas_generator=gas_generator)
+    if profile in ("normal-station-hd", "normal-station-hd-tracks", GENERATOR_CONTRACT):
         pins = station_model_pins(repo, commit, entries)
     elif profile == "hd-network-v16":
         require(inventory["pinned_aliases_previously_verified"] == 54, "V16 requires the exact 39 GLB + 15 texture HD aliases")
@@ -332,14 +360,18 @@ def verify_release_asset_contract(repo: Path, commit: str, root: Path, manifest:
     notice_plan = notice_rows(repo, commit, tree, CURRENT_NOTICES)
     if pinned:
         notice_plan.extend(notice_rows(repo, pinned[0], pinned[1], PINNED_TREE_NOTICES))
+    if gas_generator:
+        notice_plan.extend(generator_notice_rows(repo))
     result = {"schema": "forest-release-asset-contract/1", "selected_contract": profile,
               "exact_asset_inventory_verified": True, "ordinary_glb_uri_closure_verified": True,
               "immutable_original_station_fleet_pins": pins, "inventory": inventory,
               "notices": verify_notices(notice_root, root, notice_plan),
               "native_gameplay_proof": False, "release_approved": False}
-    if profile == "normal-station-hd-tracks":
+    if profile in ("normal-station-hd-tracks", GENERATOR_CONTRACT):
         require(inventory["pinned_aliases_previously_verified"] == 54, "Selected original tracked Solo needs the exact HD bank")
         result["immutable_original_robot_track_pins"] = robot_track_model_pins(repo, commit, entries)
+    if gas_generator:
+        result["immutable_original_generator_pins"] = generator_pins
     return result
 
 
@@ -357,6 +389,7 @@ def main(argv=None):
     cli.add_argument("--runtime-root", type=Path, required=True)
     cli.add_argument("--notice-root", type=Path, required=True)
     cli.add_argument("--owner-trees", action="store_true")
+    cli.add_argument("--gas-generator", action="store_true", help="Include only the selected original generator provenance documents")
     args = cli.parse_args(argv)
     try:
         commit, tree = git_tree(args.repo, args.source_commit)
@@ -365,6 +398,10 @@ def main(argv=None):
         if args.owner_trees:
             pinned, pinned_tree = git_tree(args.repo, OWNER_TREE_COMMIT)
             rows.extend(notice_rows(args.repo, pinned, pinned_tree, PINNED_TREE_NOTICES))
+        if args.gas_generator:
+            require(args.owner_trees, "Generator notices require the selected approved HD asset contract")
+            verify_generator_sources(args.repo, commit, git)
+            rows.extend(generator_notice_rows(args.repo))
         result = {"schema": "forest-candidate-asset-notices/1", "source_commit": commit,
                   "owner_trees_candidate": args.owner_trees,
                   "notices": verify_notices(args.notice_root, args.runtime_root, rows),
