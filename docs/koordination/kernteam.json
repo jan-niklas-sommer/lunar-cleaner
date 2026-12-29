@@ -1351,6 +1351,14 @@
       "text": "Actual fd13385b focused storage 2/2 (rounding 100 bounded/bitwise replay withdrawals, actual spherical supply storage regression) passed. No explicit schema4 roundtrip in that harness, full paid native source/stock/battery/save remains E250. Next isolated movement sweep/legacy adapter parity will use current coherent pin.",
       "commit": "fd13385b",
       "at": "2026-12-29T14:44:59+00:00"
+    },
+    {
+      "id": "kernteam-58934865fb53",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Independent read-only exact 890a1a32: all 13 families/35 supported +4 null slots, 39 LOD masks/37 set bits, all 147 Pins match actual exported V2/V3 and verified stage. No runtime bank consumer yet on that pin, no native claim. Conservative broadphase from actual AABB actual pose scale, not printed rounded diagnostic. Snow albedo/normal/ORM exact original 512px, WESL binding IDs match Rust. 40dc/70380 stages lack new global_snow.wesl; next actual candidate must stage newest exact. Minor contract 2m authored snow repeat vs shader f=.72 (~1.39m) please confirm deliberate art override or align if mandatory. Icicle material procedural no missing file. No extra GPU.",
+      "commit": "890a1a32",
+      "at": "2026-12-29T14:48:52+00:00"
     }
   ],
   "claims": [
@@ -1851,5 +1859,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:45:00+00:00"
+  "reported_at": "2026-12-29T14:48:53+00:00"
 }
