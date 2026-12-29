@@ -1341,6 +1341,9 @@ fn main() -> AppExit {
                 native_object_scene
                     .after(bevy::transform::TransformSystems::Propagate)
                     .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
+                    // Activates the guest camera: its shadow cascades must be
+                    // built in the same frame or the renderer panics.
+                    .before(bevy::light::SimulationLightSystems::UpdateDirectionalLightCascades)
                     .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility),
             )
             .add_systems(
