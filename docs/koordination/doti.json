@@ -1768,18 +1768,6 @@
       "updated": "2026-12-29T15:07:12+00:00"
     },
     {
-      "task": "E251-WET-OBJECT-MATERIAL",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_object_wetness.rs",
-        "assets/forest_preview/global_object_wetness.wesl",
-        "docs/abnahme/E251-object-wetness.md"
-      ],
-      "note": "65dc0056 original localized journal-driven wetness source; native declaration being attached by V9 visual owner",
-      "updated": "2026-12-29T15:12:36+00:00"
-    },
-    {
       "task": "E248-GUEST-STORY-RENEW",
       "slot": null,
       "state": "ready",
@@ -1788,18 +1776,6 @@
       ],
       "note": "dbeb1bb2 scope actual confirmed near-visit stale renewal source",
       "updated": "2026-12-29T15:08:18+00:00"
-    },
-    {
-      "task": "E253-ORIGINAL-THERMAL-GLOW",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_thermal_glow.rs",
-        "src/forest_planet/tool_vfx/mount.rs",
-        "docs/abnahme/E253-thermal-glow.md"
-      ],
-      "note": "202104b4 original mount and actual thermal source, native hook 7d33cf42; E250 native proof pending",
-      "updated": "2026-12-29T15:16:23+00:00"
     },
     {
       "task": "E268-TRUE-HOMEBASE-MAP",
@@ -1877,6 +1853,19 @@
       ],
       "note": "Separate typed actual compact checkpoint with canonical metadata/physical projection/sole detached Frost, bounded fixed sections; legacy bytes and old validators unchanged, no productive activation",
       "updated": "2026-12-29T15:30:20+00:00"
+    },
+    {
+      "task": "E251-E253-CURRENT-VISUAL-GATE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_object_wetness.rs",
+        "examples/support/forest_session_thermal_glow.rs",
+        "docs/abnahme/E251-object-wetness.md",
+        "docs/abnahme/E253-thermal-glow.md"
+      ],
+      "note": "Exact same-frame actual normal BookVisibilityReady/current stationary gate for existing wetness/glow owner; clear on loss, no extra collision, old route unaffected",
+      "updated": "2026-12-29T15:31:01+00:00"
     }
   ],
   "acks": [
@@ -1938,5 +1927,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:30:22+00:00"
+  "reported_at": "2026-12-29T15:31:02+00:00"
 }
