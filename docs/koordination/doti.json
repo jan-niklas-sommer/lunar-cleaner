@@ -1246,6 +1246,17 @@
       ],
       "note": "Core takeover: retry budget-deferred real confirmed cap refinement, no stale proxy; single checkout, tests deferred.",
       "updated": "2026-12-29T11:44:23+00:00"
+    },
+    {
+      "task": "E281-OWNER-GEOMETRY",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "tools/forest_owner_tree_geometry.py",
+        "tools/test_forest_owner_tree_geometry.py"
+      ],
+      "note": "Exact pinned HD tree bank geometry measurement helper, no actual geometry sweep/test, no legacy table or runtime switch until verified.",
+      "updated": "2026-12-29T11:44:41+00:00"
     }
   ],
   "acks": [
@@ -1283,5 +1294,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T11:44:23+00:00"
+  "reported_at": "2026-12-29T11:44:42+00:00"
 }
