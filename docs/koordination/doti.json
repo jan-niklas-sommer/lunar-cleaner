@@ -1676,6 +1676,18 @@
       ],
       "note": "Authentic remote original player body and read-only confirmed seat presentation, actual source/binding and atomic LOD, no duplicate gameplay. No tests.",
       "updated": "2026-12-29T14:22:07+00:00"
+    },
+    {
+      "task": "E251-GLOBAL-SNOW-PBR",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_snow_material.rs",
+        "assets/forest_preview/global_snow.wesl",
+        "docs/abnahme/E251-global-snow-pbr.md"
+      ],
+      "note": "Existing actual native opaque snow resident, one shared original PBR body-space material, no geometry/legacy mask edits, Low exact. No tests.",
+      "updated": "2026-12-29T14:27:21+00:00"
     }
   ],
   "acks": [
@@ -1727,5 +1739,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:24:59+00:00"
+  "reported_at": "2026-12-29T14:27:21+00:00"
 }
