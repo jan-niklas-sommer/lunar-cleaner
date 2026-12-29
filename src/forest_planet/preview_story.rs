@@ -341,6 +341,18 @@ impl PreviewStory {
             RegionPartition::from_layout(layout, surface, settings.village_region_extra_m)?;
         Self::restore_partition(partition, surface, settings, snapshot)
     }
+    /// Compact read-only StoryView restore uses the already independently
+    /// verified frozen region recipe. Compare exact canonical scalar buckets
+    /// first, then the original immutable progression/total-area rules.
+    /// No synthetic source receipt or legacy leaf list.
+    pub(crate) fn restore_compact_partition(
+        partition:RegionPartition,surface:&FrostSurface,settings:&StorySettings,snapshot:StorySnapshot,
+    )->Result<Self,StoryError>{
+        let physical=partition.project_compact_regions(surface)?;
+        snapshot.regions.validate_compact_projection(&physical)?;
+        Self::restore_partition(partition,surface,settings,snapshot)
+    }
+
     fn restore_partition(
         partition: RegionPartition,
         surface: &FrostSurface,

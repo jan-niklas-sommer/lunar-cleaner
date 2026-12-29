@@ -322,6 +322,11 @@ impl FrostSurface {
     pub fn first_compact_uncovered_square(&self, square: ClearSquare) -> Result<Option<FrostTileKey>, String> {
         self.tiles.first_uncovered_square(square).map_err(str::to_owned)
     }
+    /// Canonical maximal half-open Morton intervals without allocation or
+    /// enumeration of fully thawed individual tile markers.
+    pub fn compact_clear_run_rows(&self)->Option<impl Iterator<Item=ClearRun>+'_>{
+        self.tiles.clear_run_rows()
+    }
     /// Disjoint analytic blocks of the actual compact clear mask, never an
     /// expanded iterator over every cleared tile.
     pub fn compact_clear_squares(&self) -> Option<impl Iterator<Item = ClearSquare> + '_> {

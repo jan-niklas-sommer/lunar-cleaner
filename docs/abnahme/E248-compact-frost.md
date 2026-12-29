@@ -264,6 +264,30 @@ gehören **nicht** in den Index. Kein zweiter sichtbarer/physischer Zustand.
    ist noch nicht mit dem tatsächlichen ExtendedSessionOwner/
    Bridge/Native-Start verbunden; keine Standardprofilumstellung.
    Keine CPU-/GPU-/Dateilauf- oder native Abnahme in diesem Schritt.
+   **Separater optionaler Compact-Story-Quellpfad:** FRSTORC1
+   bleibt ausdrücklich außerhalb des bestehenden FRSTORY1/V7-Routers,
+   ohne aktuelle Host/Gast-Verhandlung oder Aktivierung. Eine
+   unabhängig verifizierte Compact-StoryWireContext/IInbox-Auswahl
+   bindet exakt das tatsächliche SessionBinding und die bestätigte
+   Frost-Source-Sequence. Der komplette physische Stamp liest
+   kanonische gemergte Morton-Intervalle und echte Mixed-Skalarbytes
+   geborgt, niemals Legacy-Snapshot oder eine Million gezählter
+   logischer Clear-Tile-Marker. Begrenzung auf 250000 Intervalle,
+   125000 Mixed-Tiles, 32 MiB Mixed-Bytes und maximal eine Million
+   analytische ausgerichtete Teilquadrate; extrem fragmentierte
+   optionale Anfrage bleibt explizit ohne View, keine Fake-Map.
+   Die reale Compact-Region-Projektion validiert exakte Skalarzahlen,
+   Regionen-/Outside-Flächen und vorhandene Fractional-Unit-Regeln,
+   der echte PreviewStory-Restore behält alle bisherigen Progression-
+   und Frontier-Prüfungen. Kein fiktiver RegionalDelta, kein Pay oder
+   Aufbau eines zweiten live Region-Accumulators. Die Compact-View
+   nutzt das bereits unabhängig verifizierte Layout/Region-Rezept.
+   Historische Wire-Bytes, Magic, Payload, QoS und V7-Router bleiben
+   unverändert; falsche Compact-Kreuzung wird vor Snapshot abgelehnt.
+   Quellregression enthält echte Compact-Host-/Guest-Quittung,
+   bezahlte Vorher/Nachher-Bits, stale View und komplette feine
+   Kugel aus sechs ClearRuns mit echter physischer Regionsprojektion.
+   Keine Ausführung in diesem Schritt.
 7. Native Rendering-/History-Pfade separat auf tatsächliche lokal relevante
    Kacheln begrenzen: aktuell wird bei Guest-Deltas ein globales Snapshot-
    History-Budget von 16384 Kacheln getroffen; die kumulative Render-

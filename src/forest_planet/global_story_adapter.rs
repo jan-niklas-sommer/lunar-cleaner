@@ -319,9 +319,19 @@ impl GlobalStoryView {
         settings: &StorySettings,
         snapshot: StorySnapshot,
     ) -> Result<Self, GlobalStoryError> {
+        if surface.is_compact(){return Err(GlobalStoryError::ForeignSurface);}
         Ok(Self {
             story: PreviewStory::restore(layout, surface, settings, snapshot)?,
         })
+    }
+    /// Only the explicit selected compact story context calls this with its
+    /// independently frozen actual layout/region recipe. Restore validates
+    /// exact physical per-bucket scalar projection, not just planet area.
+    pub(crate) fn from_compact_host_snapshot(
+        partition:crate::receipt_regions::RegionPartition,surface:&FrostSurface,
+        settings:&StorySettings,snapshot:StorySnapshot,
+    )->Result<Self,GlobalStoryError>{
+        Ok(Self{story:PreviewStory::restore_compact_partition(partition,surface,settings,snapshot)?})
     }
     pub fn world(&self) -> ProgressWorldId {
         self.story.world()

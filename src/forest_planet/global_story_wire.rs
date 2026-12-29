@@ -14,7 +14,7 @@ use crate::{
     terrain::ForestTerrain,
     thaw::{
         FINE_FACE_RESOLUTION, FULL_FROST, FrostFace, FrostSnapshot, FrostSurface, FrostTileState,
-        ThawDelta,
+        ThawDelta,COMPACT_FROST_SNAPSHOT_VERSION,
     },
     transport::SessionBinding,
 };
@@ -22,6 +22,9 @@ use bevy::prelude::Resource;
 use std::fmt;
 
 pub const STORY_WIRE_MAGIC: [u8; 8] = *b"FRSTORY1";
+// Separate incomplete/opt-in compact representation. Old V7 transport
+// routing intentionally recognizes only FRSTORY1, never this header.
+pub(crate) const COMPACT_STORY_WIRE_MAGIC:[u8;8]=*b"FRSTORC1";
 pub const STORY_WIRE_VERSION: u16 = 1;
 pub const MAX_STORY_WIRE_BYTES: usize = 256 * 1024;
 const HEADER_LEN: usize = 80;
@@ -32,6 +35,13 @@ const MAX_MILESTONES: usize = 32;
 // temporary verification work, not a second persisted or transmitted mask.
 const MAX_SURFACE_TILES: usize = 1_000_000;
 const MAX_SURFACE_MIXED_BYTES: usize = 64 * 1024 * 1024;
+// Optional verification work is independently bounded by actual stored
+// intervals/mixed bytes and their analytic square decomposition, not by
+// the number of logical cleared tiles. Full fine globe = six rows/squares.
+const MAX_COMPACT_RUNS:usize=250_000;
+const MAX_COMPACT_MIXED_TILES:usize=125_000;
+const MAX_COMPACT_MIXED_BYTES:usize=32*1024*1024;
+const MAX_COMPACT_CLEAR_SQUARES:usize=1_000_000;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StoryWireError {
     InvalidBinding,
@@ -71,6 +81,7 @@ pub struct StoryWireContext {
     radius_bits: u64,
     villages: usize,
     milestones: usize,
+    compact:bool,
 }
 impl StoryWireContext {
     pub fn new(
@@ -92,6 +103,18 @@ impl StoryWireContext {
     pub(super) fn new_checked(binding:SessionBinding,profile:&GlobalSaveProfile,
         terrain:&ForestTerrain,layout:&ForestLayout,settings:&StorySettings,
         verified_profile:u64)->Result<Self,StoryWireError>{
+        Self::new_selected(binding,profile,terrain,layout,settings,verified_profile,false)
+    }
+    /// Explicit future compact lane; only a caller with the actual verified
+    /// frozen profile can select it. No current network negotiator uses it.
+    pub(crate) fn new_compact_checked(binding:SessionBinding,profile:&GlobalSaveProfile,
+        terrain:&ForestTerrain,layout:&ForestLayout,settings:&StorySettings,
+        verified_profile:u64)->Result<Self,StoryWireError>{
+        Self::new_selected(binding,profile,terrain,layout,settings,verified_profile,true)
+    }
+    fn new_selected(binding:SessionBinding,profile:&GlobalSaveProfile,
+        terrain:&ForestTerrain,layout:&ForestLayout,settings:&StorySettings,
+        verified_profile:u64,compact:bool)->Result<Self,StoryWireError>{
         let binding=checked_binding(binding)?;
         let villages = layout.villages().len();
         let milestones = settings.village_milestones.len();
@@ -107,8 +130,9 @@ impl StoryWireContext {
         if actual != *profile || verified_profile!=binding.world.profile {
             return Err(StoryWireError::ForeignProfile);
         }
-        let surface = FrostSurface::new(layout.radius_m(), FINE_FACE_RESOLUTION)
-            .map_err(|_| StoryWireError::ForeignProfile)?;
+        let surface=(if compact{FrostSurface::new_compact(layout.radius_m(),FINE_FACE_RESOLUTION)}
+            else{FrostSurface::new(layout.radius_m(),FINE_FACE_RESOLUTION)})
+            .map_err(|_|StoryWireError::ForeignProfile)?;
         let partition =
             RegionPartition::from_layout(layout, &surface, settings.village_region_extra_m)
                 .map_err(|e| StoryWireError::InvalidStory(format!("{e:?}")))?;
@@ -120,6 +144,7 @@ impl StoryWireContext {
             radius_bits: surface.radius_m().to_bits(),
             villages,
             milestones,
+            compact,
         })
     }
     pub fn binding(&self) -> SessionBinding {
@@ -141,7 +166,7 @@ impl StoryWireContext {
         })
     }
     fn snapshot_surface(&self, surface: &FrostSurface) -> Result<FrostSnapshot, StoryWireError> {
-        if surface.radius_m().to_bits() != self.radius_bits
+        if self.compact||surface.is_compact()||surface.radius_m().to_bits() != self.radius_bits
             || surface.face_resolution() != FINE_FACE_RESOLUTION
         {
             return Err(StoryWireError::ForeignSurface);
@@ -151,8 +176,59 @@ impl StoryWireContext {
         {
             return Err(StoryWireError::Oversize);
         }
-        Ok(surface.snapshot())
+        surface.try_legacy_snapshot().map_err(|_|StoryWireError::ForeignSurface)
     }
+    /// Hash the complete exact canonical compact shape by borrowed maximal
+    /// intervals and mixed scalar rows. No legacy snapshot/leaf expansion.
+    fn compact_stamp(&self,surface:&FrostSurface)->Result<Stamp,StoryWireError>{
+        if !self.compact||!surface.is_compact()||surface.radius_m().to_bits()!=self.radius_bits
+            ||surface.face_resolution()!=FINE_FACE_RESOLUTION{
+            return Err(StoryWireError::ForeignSurface);
+        }
+        let storage=surface.compact_storage().ok_or(StoryWireError::ForeignSurface)?;
+        if storage.clear_runs>MAX_COMPACT_RUNS||storage.mixed_tiles>MAX_COMPACT_MIXED_TILES
+            ||storage.mixed_bytes>MAX_COMPACT_MIXED_BYTES{
+            return Err(StoryWireError::Oversize);
+        }
+        // Projection traverses the actual aligned clear squares, not the
+        // logical tile count. Bound even highly fragmented selected masks
+        // before any independent physical-region verification.
+        if surface.compact_clear_squares().ok_or(StoryWireError::ForeignSurface)?
+            .take(MAX_COMPACT_CLEAR_SQUARES+1).count()>MAX_COMPACT_CLEAR_SQUARES{
+            return Err(StoryWireError::Oversize);
+        }
+        let mut h=Digest::new();
+        h.add(b"ForestStoryWire/compact-reference-mask-v1\0");
+        h.add(&COMPACT_FROST_SNAPSHOT_VERSION.to_le_bytes());
+        h.add(&surface.radius_m().to_bits().to_le_bytes());
+        h.add(&surface.face_resolution().to_le_bytes());
+        h.add(&surface.tile_edge().to_le_bytes());
+        h.add(&(storage.clear_runs as u64).to_le_bytes());
+        h.add(&storage.clear_tiles.to_le_bytes());
+        let(mut runs,mut tiles)=(0usize,0u64);
+        for r in surface.compact_clear_run_rows().ok_or(StoryWireError::ForeignSurface)?{
+            h.add(&[compact_face_byte(r.face)]);
+            h.add(&r.start_morton.to_le_bytes());
+            h.add(&r.end_morton_exclusive.to_le_bytes());
+            runs+=1;
+            tiles=tiles.checked_add(u64::from(r.end_morton_exclusive-r.start_morton)).ok_or(StoryWireError::Oversize)?;
+        }
+        if runs!=storage.clear_runs||tiles!=storage.clear_tiles{return Err(StoryWireError::ForeignSurface);}
+        h.add(&(storage.mixed_tiles as u64).to_le_bytes());
+        h.add(&(storage.mixed_bytes as u64).to_le_bytes());
+        let(mut rows,mut bytes)=(0usize,0usize);
+        for (key,values) in surface.compact_mixed_rows().ok_or(StoryWireError::ForeignSurface)?{
+            h.add(&[compact_face_byte(key.face)]);h.add(&key.x.to_le_bytes());h.add(&key.y.to_le_bytes());
+            h.add(&(values.len() as u64).to_le_bytes());h.add(values);
+            rows+=1;bytes=bytes.checked_add(values.len()).ok_or(StoryWireError::Oversize)?;
+        }
+        if rows!=storage.mixed_tiles||bytes!=storage.mixed_bytes{return Err(StoryWireError::ForeignSurface);}
+        Ok(Stamp(h.0))
+    }
+}
+fn compact_face_byte(face:FrostFace)->u8{
+    match face{FrostFace::PosX=>0,FrostFace::NegX=>1,FrostFace::PosY=>2,
+        FrostFace::NegY=>3,FrostFace::PosZ=>4,FrostFace::NegZ=>5}
 }
 
 /// Deterministic two-lane identity of the complete canonical sparse surface.
@@ -304,6 +380,9 @@ fn checksum(header: &[u8], payload: &[u8]) -> u64 {
 }
 pub fn is_story_frame(bytes: &[u8]) -> bool {
     bytes.starts_with(&STORY_WIRE_MAGIC)
+}
+pub(crate) fn is_compact_story_frame(bytes:&[u8])->bool{
+    bytes.starts_with(&COMPACT_STORY_WIRE_MAGIC)
 }
 
 /// Before postcard allocates any Vec, walk exactly the StorySnapshot v1
@@ -566,11 +645,15 @@ fn frame(
     stamp: Stamp,
     payload: &[u8],
 ) -> Result<Vec<u8>, StoryWireError> {
+    frame_selected(binding,sequence,stamp,payload,false)
+}
+fn frame_selected(binding:SessionBinding,sequence:u64,stamp:Stamp,payload:&[u8],compact:bool)
+    ->Result<Vec<u8>,StoryWireError>{
     if payload.len() > MAX_STORY_WIRE_BYTES - HEADER_LEN {
         return Err(StoryWireError::Oversize);
     }
     let mut b = Vec::with_capacity(HEADER_LEN + payload.len());
-    b.extend_from_slice(&STORY_WIRE_MAGIC);
+    b.extend_from_slice(if compact{&COMPACT_STORY_WIRE_MAGIC}else{&STORY_WIRE_MAGIC});
     b.extend_from_slice(&STORY_WIRE_VERSION.to_le_bytes());
     b.extend_from_slice(&0u16.to_le_bytes());
     for n in [
@@ -592,10 +675,14 @@ fn frame(
     Ok(b)
 }
 fn parse_frame(bytes: &[u8]) -> Result<(Header, &[u8]), StoryWireError> {
+    parse_frame_selected(bytes,false)
+}
+fn parse_frame_selected(bytes:&[u8],compact:bool)->Result<(Header,&[u8]),StoryWireError>{
     if bytes.len() > MAX_STORY_WIRE_BYTES {
         return Err(StoryWireError::Oversize);
     }
-    if bytes.len() < HEADER_LEN || !is_story_frame(bytes) {
+    let selected=if compact{is_compact_story_frame(bytes)}else{is_story_frame(bytes)};
+    if bytes.len() < HEADER_LEN || !selected {
         return Err(StoryWireError::Malformed("story header"));
     }
     let u16_at = |i: usize| u16::from_le_bytes(bytes[i..i + 2].try_into().unwrap());
@@ -658,6 +745,25 @@ pub fn encode_host_story(
     preflight(ctx, &payload)?;
     frame(ctx.binding, source_sequence, stamp, &payload)
 }
+/// Separate optional Compact rendition of the very same authenticated host
+/// StorySnapshot. Exact actual physical scalar bucket proof, no payout,
+/// no transport/routing change, no global leaf snapshot or cloned mask.
+pub(crate) fn encode_compact_host_story(
+    ctx:&StoryWireContext,story:&GlobalStoryAdapter,surface:&FrostSurface,
+    paid_m2:f64,source_sequence:u64,
+)->Result<Vec<u8>,StoryWireError>{
+    if !ctx.compact||story.world()!=ctx.partition.world(){return Err(StoryWireError::ForeignProfile);}
+    if story.last_source_sequence()!=source_sequence{return Err(StoryWireError::WrongSourceSequence);}
+    let stamp=ctx.compact_stamp(surface)?;
+    let saved=story.checkpoint(surface,paid_m2).map_err(|e|StoryWireError::InvalidStory(format!("{e}")))?;
+    let physical=ctx.partition.project_compact_regions(surface)
+        .map_err(|e|StoryWireError::InvalidStory(format!("compact physical story region: {e}")))?;
+    saved.regions.validate_compact_projection(&physical)
+        .map_err(|e|StoryWireError::InvalidStory(format!("compact physical story bucket: {e}")))?;
+    let payload=postcard::to_stdvec(&saved).map_err(|_|StoryWireError::Malformed("host story postcard encoding"))?;
+    preflight(ctx,&payload)?;
+    frame_selected(ctx.binding,source_sequence,stamp,&payload,true)
+}
 fn decode_confirmed(
     ctx: &StoryWireContext,
     layout: &ForestLayout,
@@ -690,6 +796,25 @@ fn decode_confirmed(
     }
     Ok((header, view))
 }
+fn decode_compact_confirmed(
+    ctx:&StoryWireContext,layout:&ForestLayout,surface:&FrostSurface,actual_sequence:u64,bytes:&[u8],
+)->Result<(Header,GlobalStoryView),StoryWireError>{
+    if !ctx.compact{return Err(StoryWireError::ForeignProfile);}
+    let (header,payload)=parse_frame_selected(bytes,true)?;
+    if header.binding!=ctx.binding{return Err(StoryWireError::InvalidBinding);}
+    if header.sequence!=actual_sequence{return Err(StoryWireError::WrongSourceSequence);}
+    preflight(ctx,payload)?;
+    ctx.check_layout(layout)?;
+    if ctx.compact_stamp(surface)?!=header.stamp{return Err(StoryWireError::ForeignSurface);}
+    let story:StorySnapshot=postcard::from_bytes(payload)
+        .map_err(|_|StoryWireError::Malformed("compact story postcard decoding"))?;
+    let view=GlobalStoryView::from_compact_host_snapshot(ctx.partition.clone(),surface,&ctx.settings,story)
+        .map_err(|e|StoryWireError::InvalidStory(format!("{e}")))?;
+    if view.last_source_sequence()!=header.sequence||view.world()!=ctx.partition.world(){
+        return Err(StoryWireError::WrongSourceSequence);
+    }
+    Ok((header,view))
+}
 struct Confirmed {
     sequence: u64,
     view: GlobalStoryView,
@@ -700,14 +825,22 @@ struct Confirmed {
 #[derive(Resource)]
 pub struct GuestStoryInbox {
     binding: SessionBinding,
+    compact:bool,
     highwater: Option<u64>,
     accepted_checksum: Option<(u64, u64)>,
     confirmed: Option<Confirmed>,
 }
 impl GuestStoryInbox {
     pub fn new(binding: SessionBinding) -> Result<Self, StoryWireError> {
+        Self::new_selected(binding,false)
+    }
+    pub(crate) fn new_compact(binding:SessionBinding)->Result<Self,StoryWireError>{
+        Self::new_selected(binding,true)
+    }
+    fn new_selected(binding:SessionBinding,compact:bool)->Result<Self,StoryWireError>{
         Ok(Self {
             binding: checked_binding(binding)?,
+            compact,
             highwater: None,
             accepted_checksum: None,
             confirmed: None,
@@ -719,7 +852,16 @@ impl GuestStoryInbox {
     /// before any redundant full sparse-surface clone. Public accept retains
     /// its independent strict physical validation for arbitrary fixtures.
     pub(super) fn check_live_duplicate(&mut self,binding:SessionBinding,sequence:u64,bytes:&[u8])->Result<(),StoryWireError>{
-        let result=(||{let (header,_)=parse_frame(bytes)?;
+        self.check_live_duplicate_selected(binding,sequence,bytes,false)
+    }
+    pub(crate) fn check_compact_live_duplicate(&mut self,binding:SessionBinding,sequence:u64,bytes:&[u8])
+        ->Result<(),StoryWireError>{
+        self.check_live_duplicate_selected(binding,sequence,bytes,true)
+    }
+    fn check_live_duplicate_selected(&mut self,binding:SessionBinding,sequence:u64,bytes:&[u8],compact:bool)->Result<(),StoryWireError>{
+        let result=(||{
+            if self.compact!=compact{return Err(StoryWireError::ForeignProfile);}
+            let (header,_)=parse_frame_selected(bytes,compact)?;
             if binding!=self.binding||header.binding!=binding{return Err(StoryWireError::InvalidBinding);}
             if header.sequence!=sequence||self.view(binding,sequence).is_none(){return Err(StoryWireError::WrongSourceSequence);}
             if self.accepted_checksum!=Some((sequence,header.checksum)){return Err(StoryWireError::Conflict);}Ok(())})();
@@ -782,9 +924,25 @@ impl GuestStoryInbox {
         surface: &FrostSurface,
         bytes: &[u8],
     ) -> Result<&GlobalStoryView, StoryWireError> {
+        self.accept_selected(ctx,layout,actual_sequence,surface,bytes,false)
+    }
+    /// Future explicit Compact replica caller; same exact binding and
+    /// accepted source frontier, never a fallback into the historical V7.
+    pub(crate) fn accept_compact(
+        &mut self,ctx:&StoryWireContext,layout:&ForestLayout,actual_sequence:u64,
+        surface:&FrostSurface,bytes:&[u8],
+    )->Result<&GlobalStoryView,StoryWireError>{
+        self.accept_selected(ctx,layout,actual_sequence,surface,bytes,true)
+    }
+    fn accept_selected(
+        &mut self,ctx:&StoryWireContext,layout:&ForestLayout,actual_sequence:u64,
+        surface:&FrostSurface,bytes:&[u8],compact:bool,
+    )->Result<&GlobalStoryView,StoryWireError>{
         self.observe_frontier(ctx.binding, actual_sequence)?;
         self.confirmed = None;
-        let (header, view) = decode_confirmed(ctx, layout, surface, actual_sequence, bytes)?;
+        if self.compact!=compact||ctx.compact!=compact{return Err(StoryWireError::ForeignProfile);}
+        let (header,view)=if compact{decode_compact_confirmed(ctx,layout,surface,actual_sequence,bytes)?}
+            else{decode_confirmed(ctx,layout,surface,actual_sequence,bytes)?};
         if self
             .accepted_checksum
             .is_some_and(|(s, h)| s == header.sequence && h != header.checksum)
@@ -906,6 +1064,75 @@ mod wire_tests {
             )
             .unwrap();
         delta
+    }
+    #[test]
+    fn compact_selected_story_uses_actual_receipt_and_distinct_wire(){
+        use crate::thaw::{CompactFrostSnapshot,CompactFrostLimits,ClearRun};
+        let assets=PathBuf::from(std::env::var_os("FOREST_ASSET_ROOT").unwrap());
+        let mut eco=ForestEconomy::load(&assets,false).unwrap();
+        eco.enable_compact_paid_area().unwrap();
+        let terrain=ForestTerrain::new(42,2000.).unwrap();
+        let layout=ForestLayout::new(&terrain,ForestLayoutSettings::default()).unwrap();
+        let home=*layout.villages().iter().find(|v|v.is_homebase).unwrap();
+        let mut settings=settings();
+        settings.planet_completion_reward=0;
+        for m in &mut settings.village_milestones{m.reward=0;}
+        let profile=global_save_profile(&terrain,&layout,0.15).unwrap();
+        let base=global_checkpoint_network_profile(&profile,&eco,&settings).unwrap();
+        let world=WorldIdentity{epoch:78,profile:crate::global_checkpoint::compact_checkpoint_profile(base).unwrap()};
+        let binding=SessionBinding::new(world,1,1).unwrap();
+        let ctx=StoryWireContext::new_compact_checked(binding,&profile,&terrain,&layout,&settings,world.profile).unwrap();
+        let initial=FrostSurface::new_compact(2000.,FINE_FACE_RESOLUTION).unwrap();
+        let mut story=GlobalStoryAdapter::new(&layout,&initial,&settings).unwrap();
+        let mut host=FrostHost::new_compact(world,initial).unwrap();
+        host.authorize_session(binding.peer,binding.session).unwrap();
+        let mut replica=FrostGuest::join_compact(host.compact_metadata().unwrap(),
+            FrostSurface::new_compact(2000.,FINE_FACE_RESOLUTION).unwrap(),world).unwrap();
+        let mut inbox=GuestStoryInbox::new_compact(binding).unwrap();
+        let first=encode_compact_host_story(&ctx,&story,host.surface(),eco.area(),0).unwrap();
+        assert!(is_compact_story_frame(&first)&&!is_story_frame(&first));
+        assert!(parse_frame(&first).is_err());
+        assert!(encode_host_story(&ctx,&story,host.surface(),eco.area(),0).is_err());
+        assert!(inbox.accept_compact(&ctx,&layout,replica.sequence(),replica.surface(),&first).is_ok());
+
+        let origin=terrain.ground_position(home.direction).unwrap()+home.direction*0.35;
+        let contact=first_ground_contact(&terrain,host.surface(),0.15,origin,-home.direction,
+            f64::from(eco.selected().reach_m),None).expect("actual reachable ground");
+        let pulse=eco.tick_heat(1.,true,true)[0];
+        let (actual,before)=host.apply_with_before(AuthorizedThaw{world,
+            id:CommandId{peer:binding.peer,session:binding.session,sequence:1},center:contact.direction,
+            radius_m:f64::from(pulse.radius_m),budget_m2:pulse.budget_m2}).unwrap();
+        let HostResult::Accepted{delta,receipt:Some(receipt)}=actual else{panic!("actual compact positive receipt");};
+        let (old,new)=receipt.compact_frontier().unwrap();
+        eco.record_compact_confirmed_receipt(receipt.into_area_m2(),old.bits(),new.bits()).unwrap();
+        story.accept_host_delta_with_frontier(delta.sequence,host.surface(),&delta.frost,&before.unwrap(),eco.area()).unwrap();
+        replica.apply(&delta).unwrap();
+        inbox.observe_frontier(binding,replica.sequence()).unwrap();
+        assert!(inbox.view(binding,replica.sequence()).is_none());
+        let wire=encode_compact_host_story(&ctx,&story,host.surface(),eco.area(),host.sequence()).unwrap();
+        assert!(inbox.accept_compact(&ctx,&layout,replica.sequence(),replica.surface(),&wire).is_ok());
+        assert_eq!(inbox.view(binding,replica.sequence()).unwrap().hud(home.direction),story.hud(home.direction));
+        assert!(inbox.check_compact_live_duplicate(binding,replica.sequence(),&wire).is_ok());
+        // Unaccepted surface/sequence cannot return a stale story view.
+        assert!(inbox.accept_compact(&ctx,&layout,replica.sequence(),replica.surface(),&first).is_err());
+        assert!(inbox.view(binding,replica.sequence()).is_none());
+
+        // Entire real fine globe represented by six runs. No old million
+        // logical tile cap or leaf allocation participates in the stamp.
+        let side=FINE_FACE_RESOLUTION/16;
+        let full=FrostSurface::from_compact_snapshot(CompactFrostSnapshot{
+            version:COMPACT_FROST_SNAPSHOT_VERSION,radius_m:2000.,face_resolution:FINE_FACE_RESOLUTION,
+            clear_runs:FrostFace::ALL.map(|face|ClearRun{face,start_morton:0,end_morton_exclusive:side*side}).to_vec(),
+            mixed_tiles:Vec::new(),
+        },CompactFrostLimits{clear_runs:6,mixed_tiles:0,mixed_bytes:0}).unwrap();
+        assert_eq!(full.compact_storage().unwrap().clear_runs,6);
+        assert!(full.stored_tiles()>MAX_SURFACE_TILES);
+        assert!(ctx.compact_stamp(&full).is_ok());
+        assert_ne!(ctx.compact_stamp(&full).unwrap(),ctx.compact_stamp(host.surface()).unwrap());
+        let physical=ctx.partition.project_compact_regions(&full).unwrap();
+        assert_eq!(physical.changed_cells(),6*u64::from(FINE_FACE_RESOLUTION)*u64::from(FINE_FACE_RESOLUTION));
+        assert_eq!(physical.credited_units(),ctx.partition.planet_total_units());
+        assert!(ctx.snapshot_surface(&full).is_err());
     }
     #[test]
     fn actual_host_wire_guest_map_replay_fault_and_rejoin() {

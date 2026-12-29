@@ -225,6 +225,12 @@ impl TileStore {
         }
     }
 
+    /// Borrow maximal canonical Morton runs, not a leaf-expanded snapshot.
+    pub(super) fn clear_run_rows(&self)->Option<impl Iterator<Item=ClearRun>+'_>{
+        let Self::Compact(c)=self else{return None;};
+        Some(c.clear.rows())
+    }
+
     pub(super) fn clear_squares(&self) -> Option<impl Iterator<Item = ClearSquare> + '_> {
         let Self::Compact(c) = self else { return None; };
         Some(c.clear.squares())
