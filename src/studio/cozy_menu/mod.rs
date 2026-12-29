@@ -94,6 +94,26 @@ pub enum FieldIntent {
     Purchase { id: String },
     ReducedMotion(bool),
 }
+/// Optional Forest-native access snapshot. Omit in isolated studio use.
+/// The actual session owner updates this only from current validated state.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ForestBookAccess {
+    pub can_continue: bool,
+    pub can_save: bool,
+    pub can_leave: bool,
+    pub can_join_file: bool,
+    pub busy: bool,
+}
+/// These commands contain no world authority or join token. The caller must
+/// validate private ticket paths, selected slots, role and generation itself.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub enum ForestBookIntent {
+    Continue,
+    Pause,
+    Save,
+    Leave,
+    JoinPrivateFile { path: String },
+}
 /// Only view data. The game supplies authoritative eligibility and a display-formatted quote.
 #[derive(Clone, Debug)]
 pub struct CatalogItem {
@@ -125,6 +145,7 @@ pub struct FieldState {
     port: String,
     catalog_index: usize,
     pub notice: String,
+    hidden: bool,
 }
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -143,6 +164,9 @@ pub enum Action {
     Order,
     Resume,
     StartHost,
+    Continue,
+    Save,
+    Leave,
 }
 #[derive(Component)]
 pub struct Code;
@@ -177,6 +201,7 @@ impl Plugin for FieldbookPlugin {
             .init_resource::<BookData>()
             .init_resource::<BookViewport>()
             .add_message::<FieldIntent>()
+            .add_message::<ForestBookIntent>()
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
@@ -414,13 +439,28 @@ fn edit(
     c.entity(ring).insert((Ring(e), Visibility::Hidden));
     e
 }
-fn escape(keys: Res<ButtonInput<KeyCode>>, mut state: ResMut<FieldState>) {
-    if keys.just_pressed(KeyCode::Escape) && state.page != Page::Home {
-        if state.page == Page::Camp {
-            visit(&mut state, Page::Pause, Action::Radio)
-        } else {
-            go_back(&mut state);
+fn escape(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut state: ResMut<FieldState>,
+    access: Option<Res<ForestBookAccess>>,
+    mut forest: MessageWriter<ForestBookIntent>,
+    mut intents: MessageWriter<FieldIntent>,
+) {
+    if !keys.just_pressed(KeyCode::Escape) || access.as_ref().is_some_and(|a| a.busy) {
+        return;
+    }
+    if state.hidden {
+        if access.is_some() {
+            forest.write(ForestBookIntent::Pause);
         }
+        return;
+    }
+    if state.page == Page::Pause && access.is_some() && state.trail.is_empty() {
+        intents.write(FieldIntent::Resume);
+    } else if state.page == Page::Camp {
+        visit(&mut state, Page::Pause, Action::Radio);
+    } else if state.page != Page::Home {
+        go_back(&mut state);
     }
 }
 fn visit(s: &mut FieldState, next: Page, via: Action) {
@@ -444,8 +484,13 @@ fn activated(
     btn: Query<&Action, Without<InteractionDisabled>>,
     mut state: ResMut<FieldState>,
     data: Res<BookData>,
+    access: Option<Res<ForestBookAccess>>,
     mut intents: MessageWriter<FieldIntent>,
+    mut forest: MessageWriter<ForestBookIntent>,
 ) {
+    if state.hidden || access.as_ref().is_some_and(|a| a.busy) {
+        return;
+    }
     let Ok(a) = btn.get(ev.entity) else { return };
     match *a {
         Action::Solo => {
@@ -455,7 +500,20 @@ fn activated(
         Action::Invite => visit(&mut state, Page::Invite, *a),
         Action::Settings => visit(&mut state, Page::Settings, *a),
         Action::Back => go_back(&mut state),
-        Action::Join if draft_ready(&state, &data) => {
+        Action::Continue if access.as_ref().is_some_and(|a| a.can_continue) => {
+            forest.write(ForestBookIntent::Continue);
+        }
+        Action::Save if access.as_ref().is_some_and(|a| a.can_save) => {
+            forest.write(ForestBookIntent::Save);
+        }
+        Action::Leave if access.as_ref().is_some_and(|a| a.can_leave) => {
+            forest.write(ForestBookIntent::Leave);
+        }
+        Action::Join if access.as_ref().is_some_and(|a| a.can_join_file)
+            && !state.address.trim().is_empty() => {
+            forest.write(ForestBookIntent::JoinPrivateFile { path: state.address.trim().to_owned() });
+        }
+        Action::Join if access.is_none() && draft_ready(&state, &data) => {
             intents.write(FieldIntent::Join {
                 address: state.address.trim().into(),
                 code: normalized(&state.code),
@@ -501,11 +559,24 @@ impl FieldState {
     /// Explicit handoff for accepted/failed commands. The renderer never starts rounds, pays, or saves.
     pub fn present(&mut self, page: Page, notice: impl Into<String>) {
         self.page = page;
+        self.hidden = false;
         self.drawn = None;
         self.restore = None;
         self.notice = notice.into();
         self.trail.clear();
     }
+    /// Called only after the actual session owner accepts Start/Resume.
+    /// The menu is despawned, not left over the gameplay camera.
+    pub fn hide_for_gameplay(&mut self) {
+        self.hidden = true;
+        self.drawn = None;
+        self.restore = None;
+        self.trail.clear();
+        self.address.clear();
+        self.code.clear();
+        self.notice.clear();
+    }
+    pub fn is_hidden(&self) -> bool { self.hidden }
 }
 fn rebuild(
     mut c: Commands,
@@ -516,8 +587,18 @@ fn rebuild(
     data: Res<BookData>,
     server: Res<AssetServer>,
     mut focus: ResMut<InputFocus>,
+    access: Option<Res<ForestBookAccess>>,
 ) {
-    if s.drawn == Some(s.page) && !(s.page == Page::Shop && data.is_changed()) {
+    if s.hidden {
+        if !old.is_empty() {
+            for e in &old { c.entity(e).despawn(); }
+            focus.clear();
+        }
+        s.drawn = None;
+        return;
+    }
+    let changed = access.as_ref().is_some_and(|a| a.is_changed());
+    if s.drawn == Some(s.page) && !(s.page == Page::Shop && data.is_changed()) && !changed {
         return;
     }
     s.drawn = Some(s.page);
@@ -622,14 +703,39 @@ fn rebuild(
         true,
         INK,
     );
-    text(&mut c, p, &a, sub, 81., 196., 435., 23., false, SECONDARY);
+    let subtitle = if access.is_some() && !s.notice.is_empty() { s.notice.as_str() } else { sub };
+    text(&mut c, p, &a, subtitle, 81., 196., 435., 23., false, SECONDARY);
     let sticker = image(&mut c, p, &a, "glutchen-sticker", 443., 26., 99., 99.);
     c.entity(sticker).insert(Sticker);
-    let restore = s.restore.take().unwrap_or(first);
+    if access.as_ref().is_some_and(|a| a.busy) {
+        text(&mut c,p,&a,"Vorgang läuft …",83.,335.,420.,25.,true,INK);
+        focus.clear();
+        return;
+    }
+    let initial = if s.page == Page::Home && access.as_ref().is_some_and(|a| a.can_continue) {
+        Action::Continue
+    } else { first };
+    let restore = s.restore.take().unwrap_or(initial);
     let mut buttons = vec![];
     let mut field_focus = None;
     match s.page {
         Page::Home => {
+            if let Some(access) = access.as_ref() {
+                for (i,(key,label,icon,enabled)) in [
+                    (Action::Continue, "Fortsetzen", "icon-back", access.can_continue),
+                    (Action::Solo, "Neue Welt", "icon-solo", true),
+                    (Action::Host, "Runde hosten", "icon-duo", true),
+                    (Action::Invite, "Beitreten", "icon-duo", access.can_join_file),
+                    (Action::Settings, "Einstellungen", "icon-settings", true),
+                ].into_iter().enumerate() {
+                    let e=action(&mut c,p,&a,key,label,icon,237.+i as f32*75.,
+                                 i==0 && access.can_continue || i==1 && !access.can_continue,
+                                 i as i32);
+                    if !enabled || access.busy {
+                        c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();
+                    } else { buttons.push((key,e)); }
+                }
+            } else {
             for (i, (k, l, ico)) in [
                 (Action::Solo, "Solo spielen", "icon-solo"),
                 (Action::Host, "Runde hosten", "icon-duo"),
@@ -654,8 +760,19 @@ fn rebuild(
                     ),
                 ));
             }
+            }
         }
         Page::Invite => {
+            if let Some(access) = access.as_ref() {
+                field_focus=Some(edit(&mut c,p,&a,"Private Einladungsdatei",&s.address,245.,false));
+                let hint=text(&mut c,p,&a,"Dateipfad, kein Zugangscode im Bild.",82.,355.,435.,19.,false,SECONDARY);
+                c.entity(hint).insert(Hint);
+                let join=action(&mut c,p,&a,Action::Join,"Beitreten","icon-duo",440.,true,1);
+                if !access.can_join_file || access.busy || s.address.trim().is_empty() {
+                    c.entity(join).insert(InteractionDisabled).remove::<TabIndex>();
+                } else { buttons.push((Action::Join,join)); }
+                buttons.push((Action::Back,action(&mut c,p,&a,Action::Back,"Zurück","icon-back",530.,false,2)));
+            } else {
             let _ = edit(
                 &mut c,
                 p,
@@ -707,6 +824,7 @@ fn rebuild(
                     3,
                 ),
             ));
+            }
         }
         Page::Settings => {
             text(
@@ -840,6 +958,20 @@ fn rebuild(
             ));
         }
         Page::Pause => {
+            if let Some(access) = access.as_ref() {
+                for (i,(key,label,icon,enabled)) in [
+                    (Action::Resume,"Weitermachen","icon-back",true),
+                    (Action::Shelf,"Werkbank","icon-settings",true),
+                    (Action::Settings,"Einstellungen","icon-settings",true),
+                    (Action::Save,"Speichern","icon-solo",access.can_save),
+                    (Action::Leave,"Runde verlassen","icon-back",access.can_leave),
+                ].into_iter().enumerate() {
+                    let e=action(&mut c,p,&a,key,label,icon,237.+i as f32*75.,i==0,i as i32);
+                    if !enabled || access.busy {
+                        c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();
+                    } else { buttons.push((key,e)); }
+                }
+            } else {
             for (i, (key, label, icon)) in [
                 (Action::Resume, "Weitermachen", "icon-back"),
                 (Action::Shelf, "Werkbank ansehen", "icon-settings"),
@@ -863,6 +995,7 @@ fn rebuild(
                         i as i32,
                     ),
                 ));
+            }
             }
         }
         Page::Journal => {
@@ -969,27 +1102,15 @@ fn rebuild(
                 );
                 if !item.available {
                     c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();
+                } else {
+                    buttons.push((Action::Order, e));
                 }
-                buttons.push((Action::Order, e));
             }
-            buttons.push((
-                Action::Browse,
-                action(
-                    &mut c,
-                    p,
-                    &a,
-                    Action::Browse,
-                    "Weiterblättern",
-                    "icon-solo",
-                    528.,
-                    false,
-                    1,
-                ),
-            ));
+            let browse = action(&mut c,p,&a,Action::Browse,"Weiterblättern","icon-solo",528.,false,1);
             if data.catalog.len() < 2 {
-                c.entity(buttons.last().unwrap().1)
-                    .insert(InteractionDisabled)
-                    .remove::<TabIndex>();
+                c.entity(browse).insert(InteractionDisabled).remove::<TabIndex>();
+            } else {
+                buttons.push((Action::Browse,browse));
             }
             buttons.push((
                 Action::Back,
@@ -1025,10 +1146,12 @@ fn rebuild(
         true,
         SECONDARY,
     );
-    if let Some(e) =
-        field_focus.or_else(|| buttons.iter().find(|(k, _)| *k == restore).map(|p| p.1))
-    {
+    if let Some(e) = field_focus.or_else(|| {
+        buttons.iter().find(|(k, _)| *k == restore).or_else(|| buttons.first()).map(|p| p.1)
+    }) {
         focus.set(e, FocusCause::Navigated);
+    } else {
+        focus.clear();
     }
 }
 #[allow(clippy::type_complexity)]
@@ -1039,11 +1162,30 @@ fn validate(
     btn: Query<(Entity, &Action, Has<InteractionDisabled>)>,
     port: Query<&EditableText, With<Port>>,
     data: Res<BookData>,
+    access: Option<Res<ForestBookAccess>>,
     mut hints: Query<(&mut Text, &mut TextColor), With<Hint>>,
     mut err: Query<&mut Visibility, With<ErrRing>>,
 ) {
-    if !matches!(s.page, Page::Invite | Page::Host) {
+    if s.hidden || !matches!(s.page, Page::Invite | Page::Host) {
         return;
+    }
+    if let Some(a) = access.as_ref() {
+        if s.page == Page::Invite {
+            for (field, code) in &fields {
+                if !code {
+                    let value=field.value().to_string();
+                    if s.address != value { s.address=value; }
+                }
+            }
+            let valid = a.can_join_file && !a.busy && !s.address.trim().is_empty();
+            for (e,_,off) in btn.iter().filter(|(_,key,_)| **key == Action::Join) {
+                if off == valid {
+                    if valid { c.entity(e).remove::<InteractionDisabled>().insert(TabIndex(1)); }
+                    else { c.entity(e).insert(InteractionDisabled).remove::<TabIndex>(); }
+                }
+            }
+            return;
+        }
     }
     if s.page == Page::Host {
         if let Ok(p) = port.single() {
@@ -1052,7 +1194,7 @@ fn validate(
                 s.port = v;
             }
         }
-        let valid = port_number(&s.port).is_some();
+        let valid = port_number(&s.port).is_some() && !access.as_ref().is_some_and(|a| a.busy);
         for (mut h, mut color) in &mut hints {
             let msg = if valid {
                 "0 wählt einen freien Port."
@@ -1135,7 +1277,7 @@ fn style(
         Has<Pressed>,
         Has<InteractionDisabled>,
         &mut ImageNode,
-    )>,
+    ), With<Action>>,
     mut rings: Query<(&Ring, &mut Visibility)>,
     mut captions: Query<(&OptionLabel, &mut Text)>,
 ) {
@@ -1223,6 +1365,19 @@ mod tests {
         visit(&mut s, Page::Shop, Action::Shelf);
         go_back(&mut s);
         assert_eq!((s.page, s.restore), (Page::Pause, Some(Action::Shelf)));
+    }
+    #[test]
+    fn forest_visibility_returns_only_after_owner_presents_page() {
+        let mut s = FieldState::default();
+        s.address = "private-ticket".into();
+        s.code = "temporary".into();
+        s.hide_for_gameplay();
+        assert!(s.is_hidden());
+        assert!(s.address.is_empty() && s.code.is_empty());
+        s.present(Page::Pause, "confirmed");
+        assert!(!s.is_hidden());
+        assert_eq!(s.page, Page::Pause);
+        assert!(s.trail.is_empty());
     }
     #[test]
     fn field_eligibility_never_bypasses_the_authoritative_validator() {
