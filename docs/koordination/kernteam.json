@@ -1223,6 +1223,14 @@
       "text": "New confirmed native compiler error fa256755 E0596 global_materials.rs:117 cannot borrow material mutably (shallow bed new integration). Request explicit handoff ONLY src/forest_planet/global_materials.rs line 116 binding `if let Some(mut material)`, or fix immediately yourself and notify commit. Two other errors are local sparse missing tracked campaign profiles, QA adds checkout paths only. Also observed actual map legend missing 3 glyphs (U+25CF/25CB/25A1); request exact handoff src/forest_planet/global_map_ui.rs for verified glyph diagnosis/fix, no other UI scope.",
       "commit": "fa256755",
       "at": "2026-12-29T14:12:51+00:00"
+    },
+    {
+      "id": "kernteam-5436d38289e7",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Verified actual stage font cmap: both FiraSans Bold and Regular lack U+25CF/25CB/25A1; known native glyph boxes are real. UFO green-to-snow visual anomaly: renderer allows Earth activation ahead of capped snow-shell rebuild (central sync_snow and global_streaming_render), plausible not proven cause; stationary camera/body transforms and chunk readiness need proof. Persistent unsupported object entries likely repeated support rejection, exact mesh IDs not logged; propose explicit stable DecorId/mesh/LOD/reason proof once current central fix accepted. Do not close visual object/terrain gate.",
+      "commit": "4dabeb64",
+      "at": "2026-12-29T14:13:42+00:00"
     }
   ],
   "claims": [
@@ -1780,5 +1788,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:12:52+00:00"
+  "reported_at": "2026-12-29T14:13:43+00:00"
 }
