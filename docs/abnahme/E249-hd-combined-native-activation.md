@@ -64,3 +64,41 @@ V16-Fernwärme-Erweiterung wird hier nicht aktiviert oder weiter ausgebaut.
 E250 bündelt die reale native Host/Gast-/Rejoin-/Save-/Bild-/Audio- und
 Performance-Abnahme auf dem Kernteam-Rechner. Aktuelle echte Build-/Lauf-
 belege waren im Quellpaket nicht vorhanden; keine Releasefreigabe.
+
+
+## V18 technische Dynamik und echter Stationsnachlauf
+
+- Der gleiche geschlossene V17/V18-Host erzeugt nun den getypten dynamischen
+  Read aus den echten bezahlten Roboterzeilen und ihrer bereits vorhandenen
+  propagierten Original-Track-Darstellung, dem echten kanonischen Jetpack-
+  Besitzerstand und derselben bestätigten lokalen Fleet-Körperquelle. Das
+  bestehende Owner-/Wire-API gleicht diese Zeilen unabhängig ab; kein
+  zusätzlicher Besitzer, bezahlter Platzhalter oder synthetisches Receipt.
+- Der Gast übernimmt ausschließlich das authentifizierte aktuelle getypte
+  Paket in die vorhandene unverändernde RobotPresentation. Die Szene wird
+  vor der vorhandenen Transform-Weitergabe aufgebaut; erst die tatsächlich
+  gegenwärtige Originalgeometrie, aktuelle V6-Körperquelle (oder ausdrücklich
+  bestätigtes Nichtvorhandensein), Originalpaketquelle und exakte Lease
+  erlauben den bestehenden dynamischen ACK. Der tatsächliche Paketzustand
+  beweist keine erfundene sichtbare Gast-Jetpack-Montage.
+- Fehlende aktuelle Pakete/Posen, normale unabhängige Ankunftsreihenfolge
+  oder noch nicht propagierte Originale sind **wartend**, nicht automatisch
+  ein fremdes Angebot. Die native aktuelle Freigabe und Eingaben setzen aus;
+  ein authentifizierter Grant wird nicht bei jedem normalen Frame-Skew
+  widerrufen. Tatsächlich falsche/ungültige Quellen oder Widerruf bleiben
+  geschlossen. Der Host hält den vorhandenen echten Poll bei einem
+  ausstehenden ACK mit tatsächlich nachgewiesener aktueller Anfragen-
+  Topologie aufrecht; unfreigegebene Peer-Eingaben bleiben gesperrt.
+- Der Host wartet nach einem echten Werkstatt-/Hangar-Kauf ohne Peer auf
+  den aktuellen sichtbaren Originalsupport und spiegelt ihn über den
+  vorhandenen getypten Owner in den einen gebundenen Peer-Support. Erst
+  danach ist der aktuelle Bewegungs-/Verbindungsnachweis wieder gültig.
+- Der Live-Spielstandnachweis nutzt aktuelle tatsächliche native bezahlte
+  Roboterzeilen und dieselbe echte detached Originalprüfung, nicht mehr
+  pauschal einen leeren Roboterbestand. Alle vorhandenen Format-, Rollen-
+  und Profilgrenzen bleiben erhalten. Keine Spielstandsmigration.
+
+Die tatsächlichen Lauf-/Rejoin-/Save-/Dynamikprüfungen einschließlich
+unterschiedlicher Netzankunftszeiten, bewegter Originalroboter, Fahrzeug,
+Jetpack und exaktem einmaligem Geld-/Schneebeleg bleiben in E250. Keine
+lokalen Tests, Builds oder Spielstandsänderungen ausgeführt.

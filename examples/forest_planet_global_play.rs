@@ -1779,6 +1779,11 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
     .add_systems(Startup, setup);
     if let Some(bank)=owner_bank {native_owner_trees::install_candidate(&mut app,bank).expect("verified HD tree contact presenter");}
     if hd_combined_v17{
+        // Stage only the exact authenticated Guest dynamic originals before
+        // propagation; the existing closed-frame coordinator still owns
+        // every actual native proof, ACK/Grant and authority release.
+        app.add_systems(PostUpdate,native_hd_combined_activation::stage_guest_dynamic
+            .before(bevy::transform::TransformSystems::Propagate));
         app.add_systems(PostUpdate,native_hd_combined_activation::maintain.after(native_object_scene)
             .after(native_owner_trees::NativeOwnerTreeReadReady).after(native_fleet::NativeFleetWoodReady)
             .before(native_book::NativeBookVisibilityReady));
@@ -2964,6 +2969,8 @@ fn native_session_dispatch(
         .and_then(|p|native_homebase::ready_plan_network(world,p)).cloned();
     let combined_current=world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.bridge.hd_combined_network_terms().is_none()
         ||native_hd_combined_activation::current_static_ready(world,p));
+    let combined_dynamic_current=world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.bridge.hd_combined_network_terms().is_none()
+        ||p.bridge.role()!=SessionRole::Host||native_hd_combined_activation::current_host_dynamic_motion_ready(world,p));
     let hd_remote_movement=world.get_resource::<native_book::NativeBookController>()
         .is_some_and(|b|b.hd_remote_movement_enabled());
     // Match the exact previously prepared authenticated tree read to the
@@ -3054,7 +3061,17 @@ fn native_session_dispatch(
                 }
                 // A missing current combined Guest geometry may still poll
                 // authenticated bootstrap/recovery, never send stale input.
-                if selected_combined&&!scene_before{input.simulation_paused=true;input.local=RuntimeInput{controls_enabled:false,..default()};}
+                if selected_combined&&(!scene_before||!combined_dynamic_current){
+                    // A valid closed static Host route may still poll/settle
+                    // the actual authenticated peer while dynamic original
+                    // geometry catches up. No motion, optical action, shop
+                    // or time from unverified physical rows in that frame.
+                    input.simulation_paused=true;input.local=RuntimeInput{controls_enabled:false,..default()};
+                    play.revoke_jetpack_input();
+                    if let Some(mut owner)=world.get_resource_mut::<global_extended_owner::ExtendedSessionOwner>(){owner.stop_jetpack();}
+                    let NativeSessionPlay{controls,bridge,..}=&mut *play;
+                    let _=controls.invalidate_configured_scene(bridge);
+                }
                 let ready_for_audio=!seated&&!play.bridge.hd_network_quarantined()&&native_audio::ready_before_dispatch(world,&play,&pilot,&stream,input);
                 let selected_jetpack=play.bridge.jetpack_solo_selected()||play.bridge.hd_combined_host_jetpack_selected();
                 if selected_jetpack&&!scene_before{
@@ -3103,6 +3120,7 @@ fn native_session_dispatch(
                             if !near(from,read.observer)||!near(to,read.observer){return Ok(true);}
                             let margin=native_owner_trees::curve_margin(from,to,height,&settings).ok_or(E::Simulation("invalid HD near curve bound"))?;
                             if selected_combined{
+                                if !combined_dynamic_current{return Ok(true);}
                                 let middle=(from+to)*0.5;
                                 let up=middle.try_normalize().ok_or(E::Simulation("invalid V17 capsule axis"))?;
                                 // Conservative whole swept body envelope against the exact published

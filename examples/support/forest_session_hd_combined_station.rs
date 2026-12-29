@@ -350,6 +350,20 @@ impl CombinedStationScene{
         if plan!=&self.sources.plan{return Err("actual V17 Host original Base differs".into());}
         self.sync_guarded(world,view,play,StageFrontier{scope:Scope::Host(lifetime),stage:stage(r.station()),source:r.source(),frame:r.frame(),peer:Some((request.binding(),request.challenge()))})
     }
+    /// Same actual closed published geometry for the exact pending peer
+    /// request. This is a physical read, not an ACK/Grant or movement offer.
+    pub(crate) fn current_host_request(&self,world:&World,view:&WorldView,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,
+        request:&HostHdCombinedTopologyRequest)->Option<CombinedStationPhysicalRead>{
+        let bridge=&play.bridge;let live=self.host_live_frontier(play,owner).ok()?;
+        if native_homebase::ready_plan_with_owner(world,bridge,owner)!=Some(&self.sources.plan)
+            ||bridge.pending_host_hd_combined_topology_ack()!=Some((request.binding(),request.challenge()))
+            ||bridge.confirmed_world_time()!=Some(request.clock())||request.structural().world()!=self.world
+            ||request.structural().source()!=live.source||request.structural().frame()!=live.frame
+            ||stage(request.structural().station())!=live.stage
+            ||!self.host_lifetime.as_ref().is_some_and(|l|Arc::ptr_eq(l,request.lifetime())){return None;}
+        self.current_published(world,view,play,StageFrontier{peer:Some((request.binding(),request.challenge())),..live})
+            .filter(|read|read.matches_host_request(bridge,request))
+    }
     pub(crate) fn sync_guest(&mut self,world:&mut World,view:&mut WorldView,play:&NativeSessionPlay,read:&GuestHdCombinedTopologyRead)->Result<Option<CombinedStationPhysicalRead>,String>{
         let bridge=&play.bridge;
         if self.role!=SessionRole::Guest||!self.binding(world,view,play){self.reset(world,view)?;return Err("foreign actual V17 Guest station".into());}

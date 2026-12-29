@@ -69,3 +69,36 @@ nachweisbar späteren gleichen Weltstand ohne Verlust alter bezahlter IDs.
    Kollision, Reserve/Power/Stop des tatsächlichen Host-Jetpacks, Body-/Seat-
    Wechsel, fehlende/alte/ausgetauschte Quell- und Lease-Frames, keine extra
    Zahlung und keine Doppelausführung. Kein Test oder Build auf Jans PC.
+
+## Tatsächlicher V17-Host-Roboterquellpfad
+
+Die bisherige `RobotScene` wird ausschließlich im freigegebenen,
+ausgewählten V17-Host erweitert. Solo behält seinen bisherigen Pfad;
+Guest und ältere Hosts erhalten keine Roboterautorität. Im Host ist
+fehlende Peer-Evidenz keine freie Fläche: `HostPeerBodyRead` stammt aus
+dem tatsächlichen Host-Kontrollschritt, mit aktueller Bindung, Source,
+Weltzeit/Owner-Frame und bestätigter Körperpose oder explizit keiner
+aktiven Peer-Bindung. Bis zur tatsächlichen Topologie-Freigabe gibt es
+keine neuen Arbeits-/Kontrollfreigaben. Bei Verlust von Quelle,
+Stations-Rebind, Original-HD-Geometrie, aktuellem Objektstempel oder
+Fleet-Körperread lehnt die Scene ab.
+
+Der konkrete Adapter `RobotScene::combined_host_source` prüft das vom
+Owner ausgewählte Original-Track-Profil gegen diese aktuelle Scene.
+Der bestehende bezahlte Owner und die echte Scene bleiben die einzigen
+Kauf-/Arbeits-/Heat-Quellen; Host-Neukauf nur ohne aktiven Peer (statische
+Roster-Lease). Jede freigegebene Bewegung verwendet unverändert die
+vorhandene echte Track-Auflage, FrostSurface, 0,25m-Sweep, Stations-
+Reservierung sowie tatsächliche Fleet-/Roboter-/Szenenblocker. Zusätzlich
+werden aus bestätigten Actor-/Peer-Fußpositionen und den tatsächlichen
+Steh-/Duckhöhen konservative Körperkugeln (0,30m-Kapsel + 0,05m Pad)
+gebildet. Diese begrenzen die inverse Roboter-Bewegung und verdecken den
+echten gerichteten Heat-Ray bei Bedarf; kein neuer Kontakt, keine
+zusätzliche Auszahlung, keine Guest-Simulation. Die bereits vorhandene
+V17-Host-Fußbewegung prüft die tatsächliche bezahlte Roboterpräsentation
+reziprok. Der zentrale Owner-/Industry-/V18-ACK-Anschluss muss dieselben
+Quellen tatsächlich verwenden; eigenständiger Source-Stand ist keine
+native Freigabe. E250: echte Peer/Robot-Sweeps, Verbindungs-/Rejoin-
+Grenzen, blockierte bzw. freigegebene Jobs und positive bestätigte
+Receipts über tatsächliche Original-Szenen prüfen. Keine Tests/Builds
+auf Jans Rechner durchgeführt.

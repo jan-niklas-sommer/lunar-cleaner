@@ -1187,8 +1187,8 @@ impl ExtendedSessionOwner {
         if !self.profiles.hd_combined_network_selected()||self.mode!=AuthorityMode::NormalHost||!self.station_activation_pending
             ||!bridge.matches_hd_combined_activation(proof)||!station.matches_host_pending(bridge,self)
             ||proof.hd_combined_station_terms()!=station.terms()||proof.hd_combined_paid_wings()!=station.stage().paid_wings().len()
-            ||self.industry.as_ref().is_none_or(|i|!i.robots().robots().is_empty())
-            ||!native.matches_host_pending(bridge,self,station){return Err("actual V17 native combined Host scene/owner proof incomplete".into());}
+            ||self.industry.is_none()||!native.matches_host_pending(bridge,self,station)
+            ||!native.matches_host_pending_dynamic(bridge,self,station){return Err("actual V17 native combined Host scene/owner proof incomplete".into());}
         controls.bind_hd_combined_peer_support(bridge,proof,terrain,layout,support,plan)?;
         controls.release_hd_combined_activation(bridge,proof)?;
         self.station_activation_pending=false;Ok(())
@@ -1620,10 +1620,11 @@ impl ExtendedSessionOwner {
     pub(crate) fn grant_hd_combined_topology(&self,bridge:&mut GlobalSessionBridge,station:&crate::native_station::CombinedStationPhysicalRead,
         native:&impl HdCombinedNativeSceneWitness)->Result<bool,String>{
         let current=self.pending_hd_combined_topology_native_request(bridge)?.ok_or("actual current V17 Host request missing")?;
-        if !bridge.host_hd_combined_dynamic_acknowledged(current.binding,current.challenge)
-            ||bridge.host_hd_combined_dynamic_current_sent().is_none_or(|p|p.binding()!=current.binding||p.frontier().challenge!=current.challenge){return Ok(false);}
-        if current.structural().requires_dynamic_robot_proof()||!station.matches_host_request(bridge,&current)
-            ||!native.matches_host_request(bridge,&current,station){return Err("actual combined Host native static/dynamic proof incomplete".into());}
+        if !bridge.host_hd_combined_dynamic_acknowledged(current.binding,current.challenge){return Ok(false);}
+        let Some(dynamic)=bridge.host_hd_combined_dynamic_current_sent()else{return Ok(false);};
+        if dynamic.binding()!=current.binding||dynamic.frontier().challenge!=current.challenge||dynamic.frontier().source!=current.current.source||dynamic.clock()!=current.clock{return Ok(false);}
+        if !station.matches_host_request(bridge,&current)||!native.matches_host_request(bridge,&current,station)
+            ||!native.matches_host_request_dynamic(bridge,&current,station,dynamic){return Err("actual combined Host native static/dynamic proof incomplete".into());}
         bridge.grant_host_hd_combined_topology(current.binding,current.challenge,current.current.source,current.clock,current.current.revision,current.current.stamp)
     }
 
@@ -1785,8 +1786,9 @@ impl ExtendedSessionOwner {
         if !scene.confirmed_generator_profile(&self.forest,self.generator_terms()){
             return Err("actual industry generator source binding unavailable or foreign".into());
         }
+        let robot_scene_ready=!self.profiles.hd_combined_network_selected()||self.local_robot_source_ready(bridge,scene);
         let industry=self.industry.as_mut().ok_or("industry capability unavailable")?;
-        let view=IndustryLive{world:self.world,forest:&self.forest,bridge,ledger:&mut self.ledger,scene,
+        let view=IndustryLive{world:self.world,forest:&self.forest,bridge,ledger:&mut self.ledger,scene,robot_scene_ready,
             receipts:self.stats.is_some().then_some(&mut self.receipts),admission:None};
         Ok((industry,view))
     }
@@ -1811,14 +1813,25 @@ impl ExtendedSessionOwner {
         let result=industry.buy_building(&mut view,quote,global_supply::OrderId{player:order.player,seq:order.seq});
         view.settle_denial()?;result
     }
+    fn local_robot_source_ready(&self,bridge:&GlobalSessionBridge,scene:&impl NativeIndustryScene)->bool{
+        if self.mode==AuthorityMode::NormalSolo{return true;}
+        self.mode==AuthorityMode::NormalHost&&self.profiles.hd_combined_network_selected()&&bridge.role()==SessionRole::Host
+            &&!self.station_activation_pending&&!bridge.hd_network_quarantined()&&bridge.fault().is_none()
+            &&bridge.hd_combined_station_rebind_pending().is_none()&&bridge.extended_world_identity()==Some(self.world)
+            &&bridge.extended_active_frame().is_none_or(|f|bridge.confirmed_world_time().is_some_and(|t|t.confirmed_frame==f.frame))
+            &&bridge.host_industry_topology_binding().is_none_or(|b|bridge.host_industry_topology_control_ready(b))
+            &&self.robot_track_profile().is_some_and(|p|scene.combined_host_robot_source(bridge,p))
+    }
     pub(crate) fn quote_robot(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         kind:RobotKind,ground:DVec3)->Result<RobotQuote,String> {
-        if self.mode!=AuthorityMode::NormalSolo{return Err("native robot ownership/control requires local Solo".into());}
+        if !self.local_robot_source_ready(bridge,scene)||self.mode==AuthorityMode::NormalHost&&bridge.host_industry_topology_binding().is_some(){
+            return Err("actual local robot source required; paid robot roster frozen while authenticated peer connected".into());}
         let(industry,view)=self.industry_view(bridge,scene)?;industry.quote_robot(&view,0,kind,ground)
     }
     pub(crate) fn buy_robot(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         kind:RobotKind,ground:DVec3)->Result<RobotId,String> {
-        if self.mode!=AuthorityMode::NormalSolo{return Err("native robot ownership/control requires local Solo".into());}
+        if !self.local_robot_source_ready(bridge,scene)||self.mode==AuthorityMode::NormalHost&&bridge.host_industry_topology_binding().is_some(){
+            return Err("actual local robot source required; paid robot roster frozen while authenticated peer connected".into());}
         let (industry,mut view)=self.industry_view(bridge,scene)?;
         let token=view.ledger.admit_industry(view.world,IndustryItem::Robot{id:industry.robots().next_robot_id(),kind})?;
         let order=token.order();view.admission=Some(token);
@@ -1827,17 +1840,17 @@ impl ExtendedSessionOwner {
     }
     pub(crate) fn assign_robot(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         id:RobotId,route:Vec<FrostCell>)->Result<JobId,String>{
-        if self.mode!=AuthorityMode::NormalSolo{return Err("native robot ownership/control requires local Solo".into());}
+        if !self.local_robot_source_ready(bridge,scene){return Err("actual native local robot control source unavailable".into());}
         let(industry,view)=self.industry_view(bridge,scene)?;industry.assign_robot(&view,0,id,route)
     }
     pub(crate) fn pause_robot(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         id:RobotId,paused:bool)->Result<(),String>{
-        if self.mode!=AuthorityMode::NormalSolo{return Err("native robot ownership/control requires local Solo".into());}
+        if !self.local_robot_source_ready(bridge,scene){return Err("actual native local robot control source unavailable".into());}
         let(industry,view)=self.industry_view(bridge,scene)?;industry.pause_robot(&view,0,id,paused)
     }
     pub(crate) fn cancel_robot(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         id:RobotId)->Result<(),String>{
-        if self.mode!=AuthorityMode::NormalSolo{return Err("native robot ownership/control requires local Solo".into());}
+        if !self.local_robot_source_ready(bridge,scene){return Err("actual native local robot control source unavailable".into());}
         let(industry,view)=self.industry_view(bridge,scene)?;industry.cancel_robot(&view,0,id)
     }
     pub(crate) fn tick_industry(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
@@ -2007,6 +2020,11 @@ pub(crate) trait HdCombinedNativeSceneWitness{
     fn matches_host_pending(&self,bridge:&GlobalSessionBridge,owner:&ExtendedSessionOwner,station:&crate::native_station::CombinedStationPhysicalRead)->bool;
     fn matches_host_request(&self,bridge:&GlobalSessionBridge,request:&HostHdCombinedTopologyRequest,station:&crate::native_station::CombinedStationPhysicalRead)->bool;
     fn matches_guest(&self,bridge:&GlobalSessionBridge,read:&GuestHdCombinedTopologyRead,station:&crate::native_station::CombinedStationPhysicalRead)->bool;
+    fn matches_host_pending_dynamic(&self,_bridge:&GlobalSessionBridge,_owner:&ExtendedSessionOwner,_station:&crate::native_station::CombinedStationPhysicalRead)->bool{false}
+    fn matches_host_request_dynamic(&self,_bridge:&GlobalSessionBridge,_request:&HostHdCombinedTopologyRequest,
+        _station:&crate::native_station::CombinedStationPhysicalRead,_frame:&crate::transport::HdCombinedDynamicFrame)->bool{false}
+    fn matches_guest_dynamic(&self,_bridge:&GlobalSessionBridge,_read:&GuestHdCombinedTopologyRead,
+        _station:&crate::native_station::CombinedStationPhysicalRead,_frame:&crate::transport::HdCombinedDynamicFrame)->bool{false}
 }
 /// Guest typed read preparation. No writable local station/robot/industry.
 /// Only its actual current concrete native proof may send the reliable ACK.
@@ -2053,17 +2071,22 @@ impl GuestHdCombinedTopologyRead{
         native:&impl HdCombinedNativeSceneWitness)->Result<bool,String>{
         let candidate=self.candidate(bridge).ok_or("actual combined Guest current offer missing")?;
         let (binding,c,source,clock,lease)=bridge.guest_hd_combined_topology_frontier().ok_or("actual combined Guest current frontier missing")?;
-        if candidate.structural().requires_dynamic_robot_proof()||!station.matches_guest(bridge,self)
-            ||!native.matches_guest(bridge,self,station){return Err("actual combined Guest native static/dynamic proof incomplete".into());}
+        let Some(dynamic)=bridge.guest_hd_combined_dynamic_current()else{return Ok(false);};
+        if !bridge.guest_hd_combined_dynamic_acknowledged(){return Ok(false);}
+        if dynamic.binding()!=candidate.binding()||dynamic.frontier().challenge!=candidate.challenge()
+            ||!station.matches_guest(bridge,self)||!native.matches_guest(bridge,self,station)
+            ||!native.matches_guest_dynamic(bridge,self,station,dynamic){return Err("actual combined Guest native static/dynamic proof incomplete".into());}
         bridge.ack_guest_hd_combined_topology(binding,c,source,clock,&lease)
     }
     pub(crate) fn release_hd_combined_guest_activation(&self,bridge:&mut GlobalSessionBridge,controls:&mut GlobalSessionControls,
         proof:&impl HdCombinedActivationWitness,station:&crate::native_station::CombinedStationPhysicalRead,native:&impl HdCombinedNativeSceneWitness)->Result<(),String>{
         let candidate=self.candidate(bridge).ok_or("actual combined Guest current offer missing")?;
-        if candidate.structural().requires_dynamic_robot_proof()||!bridge.guest_hd_combined_topology_acknowledged()
-            ||!bridge.guest_industry_topology_control_ready()||!bridge.matches_hd_combined_activation(proof)
+        let dynamic=bridge.guest_hd_combined_dynamic_current().ok_or("actual current combined Guest dynamic read missing")?;
+        if dynamic.binding()!=candidate.binding()||dynamic.frontier().challenge!=candidate.challenge()||!bridge.guest_hd_combined_topology_acknowledged()
+            ||!bridge.guest_hd_combined_dynamic_acknowledged()||!bridge.guest_industry_topology_control_ready()||!bridge.matches_hd_combined_activation(proof)
             ||!station.matches_guest(bridge,self)||proof.hd_combined_station_terms()!=station.terms()
-            ||proof.hd_combined_paid_wings()!=station.stage().paid_wings().len()||!native.matches_guest(bridge,self,station){
+            ||proof.hd_combined_paid_wings()!=station.stage().paid_wings().len()||!native.matches_guest(bridge,self,station)
+            ||!native.matches_guest_dynamic(bridge,self,station,dynamic){
             return Err("actual combined Guest current native scene/Grant incomplete".into());}
         controls.release_hd_combined_activation(bridge,proof)
     }
@@ -2253,6 +2276,9 @@ pub(crate) trait NativeResearchAccess {
 /// Real native ground/collision/station/consumer witnesses. No blanket true
 /// implementation or fake heat/power/receipt path is supplied here.
 pub(crate) trait NativeIndustryScene:ExtendedSceneWitness {
+    /// A concrete actual current V17 RobotScene proves its original tracked
+    /// profile/body/peer/Frost source. No generic legacy scene can grant it.
+    fn combined_host_robot_source(&self,_bridge:&GlobalSessionBridge,_expected:&FrozenRobotTrackProfile)->bool{false}
     fn local_actor_ground(&self,bridge:&GlobalSessionBridge)->Option<DVec3>;
     fn verified_build(&self,ground:DVec3,kind:BuildKind,link:Option<DVec3>)->bool;
     /// Borrow the actual current paid topology and exact canonical Frost,
@@ -2302,7 +2328,7 @@ impl ResearchAuthority for ResearchLive<'_>{
     fn confirmed_rank_order_count(&self)->usize{self.ledger.confirmed_rank_order_count()}
 }
 struct IndustryLive<'a,S>{world:WorldIdentity,forest:&'a ForestWorldIdentity,bridge:&'a mut GlobalSessionBridge,
-    ledger:&'a mut SharedExternalLedger,scene:&'a mut S,receipts:Option<&'a mut ProgressBatch>,admission:Option<LocalExternalAdmission>}
+    ledger:&'a mut SharedExternalLedger,scene:&'a mut S,robot_scene_ready:bool,receipts:Option<&'a mut ProgressBatch>,admission:Option<LocalExternalAdmission>}
 impl<S> IndustryLive<'_,S>{
     fn settle_denial(&mut self)->Result<(),String>{if let Some(token)=self.admission.take(){self.ledger.cancel_local(token)?;}Ok(())}
 }
@@ -2330,9 +2356,9 @@ impl<S:NativeIndustryScene> IndustryAuthority for IndustryLive<'_,S>{
     fn verified_robot_ground(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3)->bool{
         self.bridge.surface().is_some_and(|f|self.scene.verified_robot_ground_with_frost(id,kind,ground,f))
     }
-    fn authorized_robot_purchase(&self,player:u8,kind:RobotKind,ground:DVec3)->bool{player==0&&self.scene.local_robot_purchase(self.bridge,kind,ground)}
-    fn authorize_robot_control(&self,player:u8,id:RobotId)->bool{player==0&&self.scene.local_robot_control(self.bridge,id)}
-    fn verified_job_route(&self,player:u8,id:RobotId,route:&[FrostCell])->bool{player==0&&self.scene.verified_job_route(self.bridge,id,route)}
+    fn authorized_robot_purchase(&self,player:u8,kind:RobotKind,ground:DVec3)->bool{self.robot_scene_ready&&player==0&&self.scene.local_robot_purchase(self.bridge,kind,ground)}
+    fn authorize_robot_control(&self,player:u8,id:RobotId)->bool{self.robot_scene_ready&&player==0&&self.scene.local_robot_control(self.bridge,id)}
+    fn verified_job_route(&self,player:u8,id:RobotId,route:&[FrostCell])->bool{self.robot_scene_ready&&player==0&&self.scene.verified_job_route(self.bridge,id,route)}
     fn debit_industry_once(&mut self,quote:IndustryDebitQuote)->Result<(),String>{
         let ledger=&mut self.ledger;let admission=&mut self.admission;
         self.bridge.with_extended_wallet(self.world,|wallet|ledger.debit_industry(wallet,quote,
@@ -2344,7 +2370,8 @@ impl<S:NativeIndustryScene> IndustryAuthority for IndustryLive<'_,S>{
         // One actual selected Fleet cannot also obtain an independent
         // source-credit in a frame with a canonical paid tariff charge.
         if self.ledger.storage_power_enabled()&&self.ledger.paid_charge_at(tick){return Ok(Vec::new());}
-        self.scene.service_requests(self.bridge,tick,dt)
+        let mut requests=self.scene.service_requests(self.bridge,tick,dt)?;
+        if !self.robot_scene_ready{requests.retain(|r|!matches!(r.consumer,ConsumerId::Robot(_)));}Ok(requests)
     }
     fn apply_service(&mut self,tick:u64,consumer:ConsumerId,delivered:ServiceNeed)->Result<(),String>{self.scene.apply_service(tick,consumer,delivered)}
     fn apply_service_grant(&mut self,grant:ConsumedServiceGrant)->Result<InstalledServiceGrant,String>{
@@ -2353,16 +2380,20 @@ impl<S:NativeIndustryScene> IndustryAuthority for IndustryLive<'_,S>{
         }
         self.scene.apply_grant(grant)
     }
-    fn work_permits(&self,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{self.scene.work_permits(self.bridge,tick,dt,robots)}
+    fn work_permits(&self,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{
+        if !self.robot_scene_ready{return Ok(Vec::new());}self.scene.work_permits(self.bridge,tick,dt,robots)
+    }
     fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,toward:DVec3,seconds:f64)->Option<DVec3>{
         // Borrow exactly the actual current immutable owner surface. The
         // subsequent canonical work intent is settled once by the same bridge.
+        if !self.robot_scene_ready{return None;}
         self.scene.traverse_robot_with_frost(id,kind,from,toward,seconds,self.bridge.surface()?)
     }
     fn robot_heat_contact(&self,id:RobotId,kind:RobotKind,from:DVec3,reached:DVec3,frost:&FrostSurface)->Option<DVec3>{
-        self.scene.robot_heat_contact(id,kind,from,reached,frost)
+        if !self.robot_scene_ready{return None;}self.scene.robot_heat_contact(id,kind,from,reached,frost)
     }
     fn apply_robot_work(&mut self,intent:&WorkIntent)->Result<ThawDelta,String>{
+        if !self.robot_scene_ready{return Err("actual current native robot work source unavailable".into());}
         let frame=self.bridge.extended_active_frame().ok_or("missing confirmed robot frame")?;
         let scene=&mut self.scene;let receipts=&mut self.receipts;
         let receipt=self.bridge.apply_external_ground(self.world,intent,|read|{

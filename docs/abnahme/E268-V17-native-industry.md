@@ -45,3 +45,19 @@ The sole canonical finalizer remains unchanged. The actual temporary
 FleetStorageDemand sink also binds the same selected role at construction
 and revalidates the exact same live Host/no-peer or old Solo role, world,
 source and frame in service_requests before the one source grant.
+
+Actual V17 Host tracked RobotScene connection: IndustryScene binds the
+same actual selected immutable Track profile even during a stationary
+industry tick with no working robot scene. Active work/quotes use
+the same actual native current robot source, original selected support
+and paid Stage, exact owner/bridge/source/frame and actual current
+Fleet body plus peer-body witness; no second local robot owner. The
+existing object-safe SceneRef forwards the actual combined source to
+the core rather than silently using its default denial. A missing
+live scene pauses permits while the stationary canonical industry
+tick still closes. New Robot purchases/quotes/old pending offers are
+blocked/cancelled before debit whenever the actual V17 topology has
+a connected peer. Existing job controls require the same current real
+scene and core policy, not a local guessed pose. Existing Robotics
+and Engineering research consumer gates are unchanged (no new rank
+or capability invented). No actual native/dual-PC test performed.

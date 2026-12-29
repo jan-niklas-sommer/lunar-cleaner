@@ -3828,8 +3828,15 @@ impl GlobalSessionBridge {
                         ..Default::default()
                     }
                 };
-                let(evidence,movement_fault)=if seated{(self.runtime.suspended_host_movement(dt_s)?,None)}
-                    else if combined_host{self.runtime.step_movement_only_with_evidence_and_sweep_jetpack(terrain,support,motion,dt_s,enabled,&mut obstacle,host_jetpack.as_deref_mut())?}
+                // Actual same existing zero-dt pending/modal poll. No
+                // foot support/gravity/pack change from unavailable optical
+                // input; a real connection event alone uses its ordinary
+                // canonical confirmation, never a second simulation tick.
+                let held_poll=combined_host&&dt_s==0.&&!input.local.controls_enabled&&input.local.shop.is_none();
+                let(evidence,movement_fault)=if seated||held_poll{
+                    if let Some(pack)=host_jetpack.as_deref_mut(){pack.suppress_input();}
+                    (self.runtime.suspended_host_movement(dt_s)?,None)
+                }else if combined_host{self.runtime.step_movement_only_with_evidence_and_sweep_jetpack(terrain,support,motion,dt_s,enabled,&mut obstacle,host_jetpack.as_deref_mut())?}
                     else{(self.runtime.step_movement_only_with_evidence_and_sweep(terrain,support,motion,dt_s,&mut obstacle)?,None)};
                 if let Some(e)=movement_fault{enabled=false;fault=Some(format!("actual Host movement partially rejected: {e}"));}
                 let movement = evidence.movement;

@@ -1114,7 +1114,7 @@ impl GlobalSessionControls {
         let mut guest_equipped_for_scene=None;
         if let Some(peer) = self.peer_movement.as_mut() {
             let topology_ready=self.active_peer.is_none_or(|b|bridge.host_industry_topology_control_ready(b));
-            if let Some(binding)=self.active_peer.filter(|_|!topology_ready||hold_remote_peer){
+            if let Some(binding)=self.active_peer.filter(|_|!topology_ready||hold_remote_peer||combined&&input.simulation_paused){
                 // Stop held/queued input before physics. Do not lose the
                 // already accepted reliable ingress sequence or actual body.
                 peer.suppress_authenticated_input(binding).map_err(|e|format!("peer topology input suppression: {e:?}"))?;

@@ -1340,8 +1340,10 @@ fn capture_extended_sections(
             |id,kind,ground|witness.confirmed_robot(id,kind,ground),
             |rows|witness.confirmed_saved_topology(rows,frost),
         )?;
-        if expected_mode!=AuthorityMode::NormalSolo&&!state.robots().robots().is_empty(){
-            return Err("unreplicated robot ownership requires local Solo".into());
+        if expected_mode!=AuthorityMode::NormalSolo&&!state.robots().robots().is_empty()
+            &&!(expected_mode==AuthorityMode::NormalHost&&combined_network&&profiles.robot_track_profile().is_some()
+                &&witness.confirmed_robot_support_profile(context.profile.identity(),profiles.robot_track_profile())){
+            return Err("robot ownership requires actual local Solo or selected combined HD original Host".into());
         }
         if !witness.confirmed_saved_robot_topology(state.robots().robots(),state.supply().buildings(),frost){
             return Err("actual saved robot topology/route witness unavailable".into());
@@ -1880,8 +1882,10 @@ fn restore_extended_domains(
         // RestoreOwner above. The full set must also fit together before any
         // live renderer/placement/authority installs those candidate rows.
         state.validate_checkpoint_topology(|rows|witness.confirmed_saved_topology(rows,&prepared.frost))?;
-        if mode!=AuthorityMode::NormalSolo&&!state.robots().robots().is_empty(){
-            return Err("unreplicated robot ownership requires local Solo".into());
+        if mode!=AuthorityMode::NormalSolo&&!state.robots().robots().is_empty()
+            &&!(mode==AuthorityMode::NormalHost&&profiles.hd_combined_network_selected()&&profiles.robot_track_profile().is_some()
+                &&witness.confirmed_robot_support_profile(context.profile.identity(),profiles.robot_track_profile())){
+            return Err("robot ownership requires actual local Solo or selected combined HD original Host".into());
         }
         if !witness.confirmed_saved_robot_topology(state.robots().robots(),state.supply().buildings(),&prepared.frost){
             return Err("actual detached robot topology/route witness unavailable".into());

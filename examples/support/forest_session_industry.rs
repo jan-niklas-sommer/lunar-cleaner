@@ -483,6 +483,9 @@ impl NativeIndustryScene for SceneRef<'_>{
     fn verified_build_links(&self,ground:DVec3,kind:BuildKind,links:BuildLinks,rows:&BTreeMap<BuildingId,Building>,frost:&FrostSurface)->bool{self.inner.verified_build_links(ground,kind,links,rows,frost)}
     fn verified_robot_ground(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3)->bool{self.inner.verified_robot_ground(id,kind,ground)}
     fn verified_robot_ground_with_frost(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3,frost:&FrostSurface)->bool{self.inner.verified_robot_ground_with_frost(id,kind,ground,frost)}
+    fn combined_host_robot_source(&self,bridge:&GlobalSessionBridge,expected:&FrozenRobotTrackProfile)->bool{
+        self.inner.combined_host_robot_source(bridge,expected)
+    }
     fn local_robot_purchase(&self,bridge:&GlobalSessionBridge,kind:RobotKind,ground:DVec3)->bool{self.inner.local_robot_purchase(bridge,kind,ground)}
     fn local_robot_control(&self,bridge:&GlobalSessionBridge,id:RobotId)->bool{self.inner.local_robot_control(bridge,id)}
     fn verified_job_route(&self,bridge:&GlobalSessionBridge,id:RobotId,route:&[FrostCell])->bool{self.inner.verified_job_route(bridge,id,route)}

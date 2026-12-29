@@ -6,7 +6,7 @@ use bevy::{camera::primitives::Aabb,gltf::GltfAssetLabel,math::Affine3A,
     mesh::{VertexAttributeValues,Indices,PrimitiveTopology},asset::{AssetId,RenderAssetUsages},
     world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
 use global_automation::{Robot,RobotId,RobotKind,WorkPermit};
-use global_extended_checkpoint::{ExtendedSceneWitness,CombinedStationIndustryRead,station::StationBounds,robot_contact_plane::FrozenRobotTrackProfile};
+use global_extended_checkpoint::{ExtendedSceneWitness,CombinedStationIndustryRead,station::{StationBounds,StationAuthorityRead},robot_contact_plane::FrozenRobotTrackProfile};
 use preview_world_support::NormalHomebasePlan;
 use global_extended_owner::NativeIndustryScene;
 use global_supply::{Building,BuildingId,BuildKind,BuildLinks,GasFieldId,ConsumerId,ServiceNeed,ServiceRequest,ConsumedServiceGrant,InstalledServiceGrant,
@@ -720,7 +720,7 @@ struct StoragePowerSink<'a>{fleet:&'a mut fleet::Fleet,demand:Option<fleet::Flee
 pub(super) struct IndustryScene<'a>{world:&'a World,home:DVec3,identity:replica::WorldIdentity,forest:save::ForestWorldIdentity,source:u64,scene_ready:bool,actor:Option<DVec3>,candidate:Option<BuildCandidate>,gas:Option<native_gas::GasSiteProof>,
     station_plan:Option<&'a NormalHomebasePlan>,
     generator_expected:Option<FrozenGasGeneratorTerms>,generator_root:Option<PathBuf>,generator_candidate:Option<GeneratorBuildCandidate>,
-    allow_robots:bool,robots:Option<native_robots::RobotScene<'a>>,robot_sink:Option<RobotGroundSink<'a>>,storage_power:Option<StoragePowerSink<'a>>}
+    allow_robots:bool,combined_robot_tracks:Option<FrozenRobotTrackProfile>,robots:Option<native_robots::RobotScene<'a>>,robot_sink:Option<RobotGroundSink<'a>>,storage_power:Option<StoragePowerSink<'a>>}
 /// The existing parked electric Fleet consumes one real source-backed
 /// receipt. Old Solo remains unchanged; only the distinct released V17
 /// Host without a connected topology peer can use the same local route.
@@ -781,9 +781,18 @@ impl<'a> IndustryScene<'a>{
                     _=>true,
                 }
         }));
+        // The real selected immutable tracked source must be recognized
+        // even in a stationary V17 tick with no dynamic RobotScene. A
+        // separate actual current physical scene below grants work/quotes.
+        let combined_robot_tracks=if bridge.role()==SessionRole::Host&&bridge.hd_combined_network_terms().is_some()
+            &&bridge.network_world()==Some(identity)&&!bridge.hd_network_quarantined()
+            &&!owner.station_activation_pending()&&owner.combined_station_industry_enabled(){
+            owner.robot_track_profile().cloned()
+        }else{None};
+        let allow_robots=bridge.role()==SessionRole::Solo||combined_robot_tracks.is_some();
         Some(Self{world,home,identity,forest:bridge.profile().identity().clone(),source,scene_ready:current,actor,candidate,gas:None,station_plan,
             generator_expected,generator_root:generator_expected.map(|_|play.root.clone()),generator_candidate:None,
-            allow_robots:bridge.role()==SessionRole::Solo,robots:None,robot_sink:None,storage_power:None})
+            allow_robots,combined_robot_tracks,robots:None,robot_sink:None,storage_power:None})
     }
     /// The actual local selected owner prepares a fresh typed input at quote
     /// and confirm. The full actual geometry/paid-map check occurs inside
@@ -802,8 +811,23 @@ impl<'a> IndustryScene<'a>{
             return Err("foreign current gas-site proof or selected original station reservation".into());}
         self.gas=Some(proof);Ok(self)
     }
-    pub(super) fn with_robots(mut self,robots:Option<native_robots::RobotScene<'a>>)->Self{
-        if self.allow_robots{self.robots=robots;}self
+    pub(super) fn with_robots(mut self,bridge:&GlobalSessionBridge,owner:&global_extended_owner::ExtendedSessionOwner,
+        robots:Option<native_robots::RobotScene<'a>>)->Self{
+        if !self.allow_robots{return self;}
+        if let Some(expected)=self.combined_robot_tracks.as_ref(){
+            // The passed actual owner may be scoped outside ECS. Match the
+            // original paid support, current frame/source and the actual
+            // native current Fleet+peer+RobotScene, never an old footprint.
+            self.robots=robots.filter(|r|{
+                self.scene_ready&&bridge.extended_world_identity()==Some(self.identity)&&bridge.source_sequence()==Some(self.source)
+                    &&owner.world_identity()==self.identity&&owner.robot_track_profile()==Some(expected)
+                    &&self.station_plan.is_some_and(|plan|native_homebase::ready_plan_with_owner(self.world,bridge,owner)==Some(plan)
+                        &&owner.station_read(bridge).ok().is_some_and(|read|self.world.get_resource::<WorldView>().is_some_and(|view|
+                            view.support.normal_vehicle_support_ready(plan,read.paid_stage().paid_wings().len()))))
+                    &&r.combined_host_source(bridge,expected)
+            });
+        }else{self.robots=robots;}
+        self
     }
     /// Optional explicit storage-power profile. The call site holds the
     /// actual current active local Fleet and validated scene. V17 must be
@@ -961,6 +985,7 @@ impl ExtendedSceneWitness for IndustryScene<'_>{
         // industry tick merely to compare immutable selected robot terms.
         &self.forest==forest&&native_robots::RobotModels::matches_support_profile(self.world,expected)
             &&(expected.is_none()||self.allow_robots)
+            &&self.combined_robot_tracks.as_ref().is_none_or(|selected|expected==Some(selected))
     }
 
     fn confirmed_saved_robot_topology(&self,robots:&BTreeMap<RobotId,Robot>,buildings:&BTreeMap<BuildingId,Building>,frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_saved_robot_topology(robots,buildings,frost)}
@@ -991,7 +1016,17 @@ impl NativeIndustryScene for IndustryScene<'_>{
         match id{None=>self.robots.as_ref().is_some_and(|r|r.spawn_available_with_frost(kind,ground,frost)),Some(id)=>self.confirmed_robot(id,kind,ground)}
     }
 
-    fn local_robot_purchase(&self,b:&GlobalSessionBridge,kind:RobotKind,ground:DVec3)->bool{self.actor.is_some()&&self.robots.as_ref().is_some_and(|r|r.purchase_access(b,kind,ground))}
+    fn combined_host_robot_source(&self,b:&GlobalSessionBridge,expected:&FrozenRobotTrackProfile)->bool{
+        b.role()==SessionRole::Host&&b.hd_combined_network_terms().is_some()&&!b.hd_network_quarantined()
+            &&b.extended_world_identity()==Some(self.identity)&&b.network_world()==Some(self.identity)&&b.source_sequence()==Some(self.source)
+            &&self.combined_robot_tracks.as_ref()==Some(expected)&&self.scene_ready
+            &&self.robots.as_ref().is_some_and(|r|r.combined_host_source(b,expected))
+    }
+    fn local_robot_purchase(&self,b:&GlobalSessionBridge,kind:RobotKind,ground:DVec3)->bool{
+        self.actor.is_some()&&self.combined_robot_tracks.as_ref().is_none_or(|expected|
+            !b.host_industry_topology_locked()&&b.host_industry_topology_binding().is_none()&&self.combined_host_robot_source(b,expected))
+            &&self.robots.as_ref().is_some_and(|r|r.purchase_access(b,kind,ground))
+    }
     fn local_robot_control(&self,b:&GlobalSessionBridge,id:RobotId)->bool{self.robots.as_ref().is_some_and(|r|r.control(b,id))}
     fn verified_job_route(&self,b:&GlobalSessionBridge,id:RobotId,cells:&[FrostCell])->bool{b.surface().is_some_and(|f|self.robots.as_ref().is_some_and(|r|r.verify_route(b,id,f,cells)))}
     fn service_requests(&self,b:&GlobalSessionBridge,tick:u64,dt:f64)->Result<Vec<ServiceRequest>,String>{
@@ -1023,7 +1058,8 @@ impl NativeIndustryScene for IndustryScene<'_>{
     fn work_permits(&self,b:&GlobalSessionBridge,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{
         // Missing actual loaded scene/seat collision witness pauses work, not
         // confirmed time or ownership. Never fabricate a permit in its place.
-        match &self.robots{Some(r) if self.robot_sink.is_some()=>r.permits(b,tick,dt,robots),_=>Ok(Vec::new())}
+        match &self.robots{Some(r) if self.robot_sink.is_some()&&self.combined_robot_tracks.as_ref().is_none_or(|expected|
+            self.combined_host_robot_source(b,expected))=>r.permits(b,tick,dt,robots),_=>Ok(Vec::new())}
     }
     fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,towards:DVec3,seconds:f64)->Option<DVec3>{self.robots.as_ref()?.traverse(id,kind,from,towards,seconds)}
     fn traverse_robot_with_frost(&self,id:RobotId,kind:RobotKind,from:DVec3,towards:DVec3,seconds:f64,frost:&FrostSurface)->Option<DVec3>{

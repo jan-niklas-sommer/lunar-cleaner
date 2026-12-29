@@ -53,3 +53,42 @@ Quellstand, keine lokalen Builds, Tests oder GPU-Pruefungen.
   dieselbe sichtbar propagierte Original-Closure am aktuellen
   geschlossenen Frame in denselben bestehenden Peer-Support spiegelt.
   Connected-Purchase bleibt strikt gesperrt.
+
+
+## T2 – echte dynamische native Freigabe und lokale Roboter-Autoritaet
+
+- Kein pauschales `robots.is_empty()` ersetzt mehr den physischen
+  Nachweis. Nur exakt ausgewaehlter V17 Host mit konkretem NativeSceneRead
+  und zusaetzlichen `matches_host_pending_dynamic`,
+  `matches_host_request_dynamic`, `matches_guest_dynamic` darf auch reale
+  vorhandene bezahlte Robot-Zeilen verarbeiten. Alle Defaults verweigern.
+  Host vor erstem Ticket echte lokale originale Robot-/Pack-/Fleet-Quelle;
+  nach ACK exakter aktueller tatsaechlich gesendeter V18-Full-Clock-/Source-
+  Frame und aktueller originaler nativer Dynamic-Proof. Guest aktueller
+  angewandter Frame, echte native dynamische Geometrie, beide ACKs und
+  authentifizierter Grant. Kein statischer Hash oder Empty-Fallback.
+- `NativeIndustryScene::combined_host_robot_source` muss konkrete aktuelle
+  ausgewahlte originale Track-/RobotScene am echten Host bestaetigen.
+  Quote/Kauf nur ohne authentifizierten Peer (Roster bleibt im Challenge
+  unveraendert); echte aktuelle lokale Assign/Pause/Cancel und Robot-Work
+  bei verbundener Gegenstelle nur nach echter lower V17/V18-Freigabe.
+  Fehlender aktueller Robot-Scene-Witness liefert weder Robot-Supply noch
+  WorkPermit/Traversal/Heat/Area, normaler bestehender Supply-/Industrie-
+  Owner kann weiterlaufen. Keine neue Guest-Roboter- oder Rangautoritaet.
+- V17 ausgewahlte Host-Save-/Restore-Robot-Zeilen sind nur mit demselben
+  bereits verpflichtenden konkreten `confirmed_robot_support_profile`,
+  `confirmed_robot` und `confirmed_saved_robot_topology` zugelassen.
+  Andere Host-Profile bleiben abgewiesen, alte Slots/Bytes/Migration und
+  Robotics-/Engineering-Rank-Gates unveraendert.
+- Host wartet nicht auf dynamische ACKs durch Sperren des gesamten Socket-
+  Polls. Aktueller eigener realer lokaler Scene kann seinen bestehenden
+  einen Owner-Takt weiter ausfuehren; noch nicht freigegebene Peer-Inputs
+  sind gesperrt. Fuer kurzfristig nicht aktuelle optische/Koerperquellen
+  denselben realen V17-Modaltick mit tatsaechlich sicheren Blocker-
+  Callbacks und `simulation_paused` verwenden: zero-dt Fuss bleibt stehen,
+  kein Pack-Thrust, kein Peer-Held-Input/Heat. Nur tatsaechliche akzeptierte
+  normale Transport-/Connection-Folge kann wie vorher eine echte
+  kanonische zero-dt ConfirmedWorldFrame ausloesen. Kein zweiter Tick.
+  Guest-Skew bleibt Pending/Hold, kein bloss deswegen widerrufener Grant.
+
+Nur statische Quell-/Diff-Pruefung; keine lokalen Builds, Tests oder GPU.
