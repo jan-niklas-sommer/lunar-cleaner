@@ -943,6 +943,14 @@
       "text": "HD V3 actual loaded LOD0 woody triangle surface and shared pure continuous capsule source new HEAD, docs E281-hd-surface-v3.md. Please run in later existing verified isolated --owner-trees asset root on your PC, exact pinned GLBs byte compared, cargo test --example forest_owner_tree_surface_cpu -- --nocapture + existing exact E286 collision regression after shared extraction. V2 open shells preserved; production bank still unchanged. No local GPU/CPU here.",
       "commit": "HEAD",
       "at": "2026-12-29T14:24:20+00:00"
+    },
+    {
+      "id": "doti-118458736308",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Exact HD V3 diagnostic source pin = 70380e6a (not moving HEAD). Use docs referenced in doti-c80c86b0240a at that commit.",
+      "commit": "70380e6a",
+      "at": "2026-12-29T14:24:32+00:00"
     }
   ],
   "claims": [
@@ -1711,5 +1719,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:24:21+00:00"
+  "reported_at": "2026-12-29T14:24:32+00:00"
 }
