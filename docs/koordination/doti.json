@@ -791,6 +791,14 @@
       "text": "E256 6fc6aa42, E267 5f96fee4, E249/E266 a9aacd2f integrated source only. Prior Core E247 entry claim stays provenance; user explicitly authorized takeover, Doti native developer solely owns entry, menus and pad. No build/test until requested.",
       "commit": null,
       "at": "2026-12-29T13:06:06+00:00"
+    },
+    {
+      "id": "doti-626a274b9375",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E269 research developer authorized one canonical actual effective heat + restore, shared core paths inherited from E249/E266 after configured freeze 83e0802b. E265 native entry sole Dev4, next actual industry scene; root weather proof own preview_world_support/preview_scene_contact and visual helper after freeze. No builds.",
+      "commit": null,
+      "at": "2026-12-29T13:19:38+00:00"
     }
   ],
   "claims": [
@@ -1403,17 +1411,6 @@
       "updated": "2026-12-29T11:56:46+00:00"
     },
     {
-      "task": "E267-STATION-INTERACTIONS",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet",
-        "examples/support/forest_session_fleet.rs"
-      ],
-      "note": "Actual station/garage/water readiness and fleet UI state; no synthetic proof. Coordinate exact native APIs.",
-      "updated": "2026-12-29T13:05:17+00:00"
-    },
-    {
       "task": "E265-PAD-EXTENDED-ENTRY",
       "slot": 1,
       "state": "working",
@@ -1438,14 +1435,24 @@
       "updated": "2026-12-29T13:06:04+00:00"
     },
     {
-      "task": "E263-CONFIGURED-PRESENTER",
+      "task": "E253-OPEN-LIGHT-VOLUME",
       "slot": 3,
       "state": "working",
       "scopes": [
-        "examples/support/forest_session_configured_fx.rs"
+        "examples/support/forest_heat_volume.rs"
       ],
-      "note": "Actual canonical configured launch and due meta -> native visual/audio adapter, no entry changes. No tests.",
-      "updated": "2026-12-29T13:06:05+00:00"
+      "note": "One actual mounted outlet/ground evidence, conservative current visible geometry bounds. No new gameplay/physics/duplicate rays. No tests.",
+      "updated": "2026-12-29T13:19:36+00:00"
+    },
+    {
+      "task": "E267-FLEET-V6-POSE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_fleet_wire.rs"
+      ],
+      "note": "Independent versioned bounded real Host/Guest vehicle pose contract; legacy v3 unchanged; no transport writes until explicit coordination. No tests.",
+      "updated": "2026-12-29T13:19:37+00:00"
     }
   ],
   "acks": [
@@ -1483,5 +1490,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:06:06+00:00"
+  "reported_at": "2026-12-29T13:19:38+00:00"
 }
