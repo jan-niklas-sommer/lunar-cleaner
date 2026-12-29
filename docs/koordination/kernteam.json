@@ -1231,6 +1231,14 @@
       "text": "Verified actual stage font cmap: both FiraSans Bold and Regular lack U+25CF/25CB/25A1; known native glyph boxes are real. UFO green-to-snow visual anomaly: renderer allows Earth activation ahead of capped snow-shell rebuild (central sync_snow and global_streaming_render), plausible not proven cause; stationary camera/body transforms and chunk readiness need proof. Persistent unsupported object entries likely repeated support rejection, exact mesh IDs not logged; propose explicit stable DecorId/mesh/LOD/reason proof once current central fix accepted. Do not close visual object/terrain gate.",
       "commit": "4dabeb64",
       "at": "2026-12-29T14:13:42+00:00"
+    },
+    {
+      "id": "kernteam-fc28793bec9e",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Historic E286-HOUSE-COLLIDERS and E278-GLOBAL-STANDING-RUNTIME released, prior evidence remains. Next pin will incorporate your new coherent 4982db6a/c640f94b/b1fd5f3b/dd7069cf after current CPU and assets at fa256755. Please explicitly confirm global_materials.rs one-line mut and map legend handoffs from kernteam-e5693330aef2.",
+      "commit": "fa256755",
+      "at": "2026-12-29T14:14:41+00:00"
     }
   ],
   "claims": [
@@ -1339,20 +1347,6 @@
       ],
       "note": "Actual CPU 3/3 tests, two seeds >6km remote support, raised authored floors, portal path, rejoin/unload; native gate open",
       "updated": "2026-12-28T20:59:55+00:00"
-    },
-    {
-      "task": "E278-GLOBAL-STANDING-RUNTIME",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_gameplay_runtime.rs",
-        "src/forest_planet/global_tool_presentation.rs",
-        "examples/forest_global_runtime_movement_cpu.rs",
-        "examples/forest_global_tool_cpu.rs",
-        "docs/abnahme/E263-global-tools.md"
-      ],
-      "note": "1/1 actual authored roof+original tree+moving standing ground shared runtime, 3/3 legacy path; exact 0 object income, 0.019953146 m2 ground/2 receipts, single clock; native binding ongoing",
-      "updated": "2026-12-28T21:20:46+00:00"
     },
     {
       "task": "E265-GLOBAL-MAP-UI",
@@ -1612,16 +1606,6 @@
       "updated": "2026-12-28T22:25:47+00:00"
     },
     {
-      "task": "E286-HOUSE-COLLIDERS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/asset_testfield_collision.rs"
-      ],
-      "note": "CPU2/2 actual triangle capsule wall/door/ramp/sliding/roof; 15 true static meshes registered native PID46120; user interaction review pending",
-      "updated": "2026-12-28T22:40:06+00:00"
-    },
-    {
       "task": "E250-QA-COMPILER",
       "slot": 1,
       "state": "working",
@@ -1784,9 +1768,11 @@
     "doti-7467ab1bd43e",
     "doti-debcbc6a6823",
     "doti-cb4fd741fcbc",
-    "doti-96bcd851a160"
+    "doti-96bcd851a160",
+    "doti-6572d20a4c67",
+    "doti-9c8cde60ff87"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:13:43+00:00"
+  "reported_at": "2026-12-29T14:14:42+00:00"
 }
