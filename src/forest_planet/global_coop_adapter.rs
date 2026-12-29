@@ -145,7 +145,11 @@ pub(crate) struct ExtendedProfileIdentity { base:u64, digest:u64, world_time:boo
 /// Exact independently verified original plan and HD bank readback. The
 /// salted token remains distinct from local NormalSolo and V15 industry.
 #[derive(Clone,Debug,PartialEq,Eq)]
-struct HdNetworkSceneIdentity{plan:Vec<u8>,tree_profile:u64}
+struct HdNetworkSceneIdentity{plan:Vec<u8>,tree_profile:u64,combined:Option<HdCombinedNetworkTerms>}
+/// Exact independently verified original source contracts. No mutable
+/// station stage, vehicle ownership, reserve, rank or building enters this.
+#[derive(Clone,Debug,PartialEq,Eq)]
+struct HdCombinedNetworkTerms{scene:Vec<u8>,station:Vec<u8>,jetpack:Vec<u8>}
 impl ExtendedProfileIdentity {
     pub(crate) fn from_validated_frozen_terms(
         profile:&GlobalSaveProfile, economy:&ForestEconomy, settings:&StorySettings,
@@ -305,17 +309,52 @@ impl ExtendedProfileIdentity {
             .chain((plan.len() as u32).to_le_bytes()).chain(plan.iter().copied()).chain(tree_profile.to_le_bytes())
             .fold(old,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
         if digest==old||digest==0{return Err("invalid selected HD network profile fingerprint".into());}
-        self.digest=digest;self.hd_network_scene=Some(HdNetworkSceneIdentity{plan:plan.to_vec(),tree_profile});Ok(self)
+        self.digest=digest;self.hd_network_scene=Some(HdNetworkSceneIdentity{plan:plan.to_vec(),tree_profile,combined:None});Ok(self)
     }
     pub(crate) fn hd_network_scene_selection(&self)->Option<(&[u8],u64)>{
         self.hd_network_scene.as_ref().map(|s|(s.plan.as_slice(),s.tree_profile))
     }
+    /// Distinct combined original HD Host/Guest profile. This is a new
+    /// immutable selection, NOT old V15 + V16 interpreted as compatible.
+    /// Existing compact Frost and base V6 limits are rebound to this digest;
+    /// native activation stays quarantined until combined topology and the
+    /// actual researched Fleet/robot/Jetpack presentation contracts exist.
+    pub(crate) fn with_hd_combined_network_v17(mut self,scene:&[u8],plan:&[u8],tree_profile:u64,station:&[u8],jetpack:&[u8])->Result<Self,String>{
+        if self.hd_network_scene.is_some()||self.industry_topology_v15||!self.compact_network_storage
+            ||self.compact_solo_storage||self.normal_scene||self.jetpack_solo||!self.industry
+            ||!self.world_time||!self.research||!self.configured_heat||self.fleet_limits.is_none()||self.fleet_wire_inputs.is_none()
+            ||scene.is_empty()||scene.len()>16*1024||plan.is_empty()||plan.len()>12*1024||tree_profile==0
+            ||station.is_empty()||station.len()>128*1024||jetpack.is_empty()||jetpack.len()>256{
+            return Err("invalid explicit combined original HD network terms".into());
+        }
+        let old=self.digest;
+        let mut bytes=b"ExplicitCompactExtendedHdCombinedNetworkV17\0".to_vec();
+        bytes.extend(crate::transport::INDUSTRY_TOPOLOGY_WIRE_VERSION.to_le_bytes());
+        for block in [scene,plan,station,jetpack]{bytes.extend((block.len() as u32).to_le_bytes());bytes.extend(block);}
+        bytes.extend(tree_profile.to_le_bytes());
+        let digest=bytes.iter().copied().fold(old,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+        if digest==old||digest==0{return Err("invalid combined original HD network fingerprint".into());}
+        let rebound=self.fleet_wire_inputs.as_ref().map(|inputs|inputs.rebound(digest)).transpose()?;
+        self.digest=digest;self.industry_topology_v15=true;self.fleet_limits=rebound;
+        self.hd_network_scene=Some(HdNetworkSceneIdentity{plan:plan.to_vec(),tree_profile,
+            combined:Some(HdCombinedNetworkTerms{scene:scene.to_vec(),station:station.to_vec(),jetpack:jetpack.to_vec()})});
+        Ok(self)
+    }
+    pub(crate) fn hd_combined_network_terms(&self)->Option<(&[u8],&[u8],&[u8])>{
+        let terms=self.hd_network_scene.as_ref()?.combined.as_ref()?;
+        Some((terms.scene.as_slice(),terms.station.as_slice(),terms.jetpack.as_slice()))
+    }
     fn valid_hd_network_scene(&self)->bool{
-        self.hd_network_scene.as_ref().is_none_or(|s|
-            self.compact_network_storage&&!self.compact_solo_storage&&!self.normal_scene&&!self.jetpack_solo
-            &&!self.industry_topology_v15&&!self.industry&&self.world_time&&self.research&&self.configured_heat
-            &&self.fleet_limits.is_none()&&self.fleet_wire_inputs.is_none()
-            &&!s.plan.is_empty()&&s.plan.len()<=12*1024&&s.tree_profile!=0)
+        self.hd_network_scene.as_ref().is_none_or(|s|{
+            if !self.compact_network_storage||self.compact_solo_storage||self.normal_scene||self.jetpack_solo
+                ||!self.world_time||!self.research||!self.configured_heat||s.plan.is_empty()||s.plan.len()>12*1024||s.tree_profile==0{return false;}
+            match s.combined.as_ref(){
+                None=>!self.industry_topology_v15&&!self.industry&&self.fleet_limits.is_none()&&self.fleet_wire_inputs.is_none(),
+                Some(c)=>self.industry_topology_v15&&self.industry&&self.fleet_limits.is_some()&&self.fleet_wire_inputs.is_some()
+                    &&!c.scene.is_empty()&&c.scene.len()<=16*1024&&!c.station.is_empty()&&c.station.len()<=128*1024
+                    &&!c.jetpack.is_empty()&&c.jetpack.len()<=256,
+            }
+        })
     }
     pub(crate) fn industry_topology_v15(&self)->bool{self.industry_topology_v15}
     pub(crate) fn compact_network_storage(&self)->bool{self.compact_network_storage}

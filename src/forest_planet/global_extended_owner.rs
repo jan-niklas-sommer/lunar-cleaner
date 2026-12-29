@@ -198,6 +198,20 @@ impl PreparedStationProfile{
         }Ok(())
     }
 }
+/// Independently freeze the actual full original source bank before either
+/// Host creates the detached authority or a read-only Guest validates a
+/// ticket. No old profile inference and no native readiness granted here.
+fn load_hd_combined_network_profiles(start:&SessionStart<'_>,selection:ExtendedSelection,plan:&NormalHomebasePlan,
+    bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,tracks:&VerifiedRobotTrackSource)->Result<ExtendedProfiles,String>{
+    let prepared=ExtendedSessionOwner::prepare_combined_station_profile(start,selection,plan,bank,fleet_bank)?
+        .with_jetpack_selected(start)?.with_robot_tracks_selected(start,tracks)?;
+    prepared.validate_context(start,bank,fleet_bank)?;
+    let mut profiles=prepared.profiles;
+    profiles.network_hd_scene=profiles.normal_scene.take();
+    profiles.network_industry_topology_v15=true;
+    if !profiles.hd_combined_network_selected(){return Err("incomplete actual combined HD network source selection".into());}
+    Ok(profiles)
+}
 fn select_jetpack_profile(start:&SessionStart<'_>,profiles:&mut ExtendedProfiles)->Result<(),String>{
     if start.sandbox||!profiles.world_time||profiles.jetpack.is_some(){return Err("invalid explicit timed local Solo Jetpack selection".into());}
     profiles.jetpack=Some(FrozenJetpackProfile::load(start.asset_root,&start.spawn.movement_settings)?);Ok(())
@@ -205,6 +219,15 @@ fn select_jetpack_profile(start:&SessionStart<'_>,profiles:&mut ExtendedProfiles
 fn context<'a>(start:&SessionStart<'a>)->CheckpointContext<'a> {
     CheckpointContext{profile:start.profile,layout:start.layout,story_settings:start.story_settings,
         asset_root:start.asset_root,sandbox:start.sandbox}
+}
+fn matches_hd_combined_terms(profiles:&ExtendedProfiles,bridge:&GlobalSessionBridge)->Result<bool,String>{
+    if !profiles.hd_combined_network_selected(){return Ok(bridge.hd_combined_network_terms().is_none());}
+    let Some((scene,station,jetpack))=bridge.hd_combined_network_terms()else{return Ok(false);};
+    let hd=profiles.network_hd_scene.as_ref().ok_or("actual combined HD original scene missing")?;
+    let selection=profiles.station.as_ref().ok_or("actual combined HD original station missing")?;
+    let pack=profiles.jetpack.ok_or("actual combined HD original Jetpack missing")?;
+    Ok(scene==hd.frozen_bytes()?.as_slice()&&station==selection.frozen_bytes()&&jetpack==pack.frozen_bytes().as_slice()
+        &&bridge.hd_network_scene_selection().is_some_and(|(_,plan,tag)|(plan,tag)==(hd.homebase_selection(),hd.tree_profile_tag())))
 }
 fn role(bridge:&GlobalSessionBridge)->Result<AuthorityMode,String> {
     match bridge.role(){SessionRole::Solo=>Ok(AuthorityMode::NormalSolo),SessionRole::Host=>Ok(AuthorityMode::NormalHost),
@@ -253,6 +276,22 @@ impl PreparedExtendedSession {
         }
         Ok((bridge,owner))
     }
+    /// Same actual detached original selected Host pair and the sole real
+    /// Fleet. Install its typed Garage once, keep both native/bridge gates
+    /// quarantined; old V16 or StationSolo activation cannot release this.
+    pub(crate) fn finish_hd_combined_quarantined(self,mut fleet:Fleet,root:&Path,bank:&VerifiedHdFleetModelBank)
+        ->Result<PreparedHdCombinedActivation,String>{
+        let Self{bridge,owner,saved_garage}=self;
+        owner.check_bridge_binding(&bridge)?;
+        if !owner.profiles.hd_combined_network_selected()||!owner.station_activation_pending||!bridge.hd_network_quarantined()
+            ||bridge.role()!=SessionRole::Host||!owner.station_selection().is_some_and(|s|s.matches_verified_fleet_bank(root,bank))
+            ||fleet.hd_wood_world().is_some()||fleet.selected_profile().is_some()||fleet.seated()||fleet.garage_open(){
+            return Err("foreign or already active combined original HD network Fleet".into());
+        }
+        install_prepared_garage(&owner,Some(&mut fleet),saved_garage.as_ref())?;
+        fleet.bind_hd_wood_world(owner.world)?;
+        Ok(PreparedHdCombinedActivation{bridge,owner,fleet})
+    }
     /// Real explicit station finish first creates only a QUARANTINED
     /// canonical pair and actual owned dormant Fleet. All Garage ownership,
     /// battery and Engineering terms are restored exactly once on this
@@ -262,7 +301,7 @@ impl PreparedExtendedSession {
     pub(crate) fn finish_station(self,mut fleet:Fleet,asset_root:&Path,bank:&VerifiedHdFleetModelBank)->Result<PreparedStationActivation,String>{
         let Self{mut bridge,owner,saved_garage}=self;
         owner.check_bridge_binding(&bridge)?;
-        if !owner.station_activation_pending||!owner.station_selection().is_some_and(|s|s.matches_verified_fleet_bank(asset_root,bank)){
+        if owner.profiles.hd_combined_network_selected()||!owner.station_activation_pending||!owner.station_selection().is_some_and(|s|s.matches_verified_fleet_bank(asset_root,bank)){
             return Err("actual selected station HD Fleet bank/quarantine unavailable".into());
         }
         if fleet.hd_wood_world().is_some()||fleet.selected_profile().is_some()||fleet.seated()||fleet.garage_open(){
@@ -294,6 +333,26 @@ fn install_prepared_garage(owner:&ExtendedSessionOwner,fleet:Option<&mut Fleet>,
         }
         _=>return Err("actual native fleet/capability mismatch".into()),
     }Ok(())
+}
+/// Exactly one detached combined HD Host authority/garage, awaiting actual
+/// combined native proof. No public activation or old profile fallback.
+pub(crate) struct PreparedHdCombinedActivation{bridge:GlobalSessionBridge,owner:ExtendedSessionOwner,fleet:Fleet}
+impl PreparedHdCombinedActivation{
+    pub(crate) fn bridge(&self)->&GlobalSessionBridge{&self.bridge}
+    pub(crate) fn owner(&self)->&ExtendedSessionOwner{&self.owner}
+    pub(crate) fn fleet(&self)->&Fleet{&self.fleet}
+    pub(crate) fn into_quarantined(self)->(GlobalSessionBridge,ExtendedSessionOwner,Fleet){(self.bridge,self.owner,self.fleet)}
+}
+/// Guest retains only independently verified immutable matching terms.
+/// No writable Garage/IndustryState/Frost or reusable owner is returned.
+pub(crate) struct HdCombinedGuestTerms{world:WorldIdentity,profiles:ExtendedProfiles}
+impl HdCombinedGuestTerms{
+    pub(crate) fn world(&self)->WorldIdentity{self.world}
+    pub(crate) fn fleet_profile(&self)->&FleetProfiles{self.profiles.fleet.as_ref().expect("validated combined Fleet")}
+    pub(crate) fn station_selection(&self)->&FrozenStationSelection{self.profiles.station.as_ref().expect("validated combined station")}
+    pub(crate) fn robot_track_profile(&self)->&FrozenRobotTrackProfile{self.profiles.robot_track_profile().expect("validated combined track source")}
+    pub(crate) fn jetpack_profile(&self)->&FrozenJetpackProfile{self.profiles.jetpack.as_ref().expect("validated combined Jetpack")}
+    pub(crate) fn industry_settings(&self)->&IndustrySettings{self.profiles.industry.as_ref().expect("validated combined industry")}
 }
 /// Own the single actual prepared bridge/owner/Fleet until native takes
 /// them together into its non-live quarantine (not a temporary sidecar
@@ -608,6 +667,14 @@ impl ExtendedSessionOwner {
         let profiles=load_hd_network_profiles(start,selection,plan,bank)?;
         Self::fresh_compact_host_from_profiles(start,address,scope,profiles)
     }
+    /// Explicit new V17 matching-build original combined profile. This is
+    /// dormant source preparation only; no native launch/menu registration.
+    pub(crate) fn fresh_compact_hd_combined_host_scoped(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
+        selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,
+        tracks:&VerifiedRobotTrackSource)->Result<PreparedExtendedSession,String>{
+        let profiles=load_hd_combined_network_profiles(start,selection,plan,bank,fleet_bank,tracks)?;
+        Self::fresh_compact_host_from_profiles(start,address,scope,profiles)
+    }
     fn fresh_compact_host_from_profiles(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
         profiles:ExtendedProfiles)->Result<PreparedExtendedSession,String>{
         let ctx=context(start);
@@ -696,6 +763,20 @@ impl ExtendedSessionOwner {
         }
         Ok(bridge)
     }
+    /// Matching Guest immutable source preparation, not a local payable
+    /// session. Existing V15-only topology readers cannot release this role.
+    pub(crate) fn join_compact_hd_combined_guest(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection,
+        plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,tracks:&VerifiedRobotTrackSource)
+        ->Result<(GlobalSessionBridge,HdCombinedGuestTerms),String>{
+        let profiles=load_hd_combined_network_profiles(start,selection,plan,bank,fleet_bank,tracks)?;let ctx=context(start);
+        let bridge=GlobalSessionBridge::join_compact_extended_guest_with_configured(start,ticket,profiles.configured_heat,|actual|
+            global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,actual,&profiles))?;
+        if !bridge.hd_network_quarantined()||bridge.role()!=SessionRole::Guest||!matches_hd_combined_terms(&profiles,&bridge)?{
+            return Err("foreign actual combined original HD Guest source".into());
+        }
+        let world=bridge.extended_world_identity().ok_or("actual combined HD Guest world missing")?;
+        Ok((bridge,HdCombinedGuestTerms{world,profiles}))
+    }
     fn from_fresh(bridge:&mut GlobalSessionBridge,profiles:ExtendedProfiles)->Result<Self,String> {
         let world=bridge.extended_world_identity().ok_or("missing actual extended world")?;
         let mode=role(bridge)?;let forest=bridge.profile().identity().clone();
@@ -703,11 +784,15 @@ impl ExtendedSessionOwner {
         let frost=bridge.surface().ok_or("missing actual fine frost")?;
         let frontier=bridge.source_sequence().ok_or("missing canonical source frontier")?;
         let compact_storage=bridge.compact_extended_selected();
+        let combined=profiles.hd_combined_network_selected();
+        if !matches_hd_combined_terms(&profiles,bridge)?||combined&&(mode!=AuthorityMode::NormalHost||!bridge.hd_network_quarantined()){
+            return Err("foreign actual combined HD Host source/quarantine".into());
+        }
         if bridge.industry_topology_selected()!=profiles.network_industry_topology_v15
             ||bridge.compact_extended_network_selected()!=(compact_storage&&mode==AuthorityMode::NormalHost)
             ||frost.is_compact()!=compact_storage||economy.compact_paid_area_bits().is_some()!=compact_storage
             ||frontier!=0||economy.area()!=0.0||economy.sandbox()||economy.configured_heat_enabled()!=profiles.configured_heat
-            ||(profiles.normal_scene.is_some()||profiles.jetpack.is_some())&&mode!=AuthorityMode::NormalSolo
+            ||!combined&&(profiles.normal_scene.is_some()||profiles.jetpack.is_some())&&mode!=AuthorityMode::NormalSolo
             ||bridge.fault().is_some()
             ||profiles.world_time!=bridge.confirmed_world_time().is_some()
             ||bridge.confirmed_world_time().is_some_and(|t|t.confirmed_frame!=0) {
@@ -718,7 +803,7 @@ impl ExtendedSessionOwner {
             clock:FrameClock{tick:0,elapsed_s:0.0},receipts:&[]};
         let mut industry=profiles.industry.as_ref().map(|p|IndustryState::new(p.clone(),&view)).transpose()?;
         if profiles.storage_power{
-            if mode!=AuthorityMode::NormalSolo{return Err("storage power needs actual local Solo".into());}
+            if mode!=AuthorityMode::NormalSolo&&!combined{return Err("storage power needs actual local Solo".into());}
             industry.as_mut().ok_or("actual storage industry missing")?.enable_storage_power()?;
         }
         let research=profiles.research.as_ref().map(|p|GlobalResearch::new(p.clone(),&view)).transpose()?;
@@ -864,6 +949,15 @@ impl ExtendedSessionOwner {
         let profiles=load_hd_network_profiles(start,selection,plan,bank)?;
         Self::resume_compact_host_from_profiles(start,path,address,scope,profiles,expected_world,minimum_source,witness)
     }
+    /// No earlier V15/V16/V7 checkpoint is accepted here: the actual
+    /// independently frozen new profile selects the distinct V17 envelope.
+    pub(crate) fn resume_selected_compact_hd_combined_host_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
+        selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,
+        tracks:&VerifiedRobotTrackSource,expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness)
+        ->Result<PreparedExtendedSession,String>{
+        let profiles=load_hd_combined_network_profiles(start,selection,plan,bank,fleet_bank,tracks)?;
+        Self::resume_compact_host_from_profiles(start,path,address,scope,profiles,expected_world,minimum_source,witness)
+    }
     fn resume_compact_host_from_profiles(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
         profiles:ExtendedProfiles,expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness)
         ->Result<PreparedExtendedSession,String>{
@@ -891,8 +985,12 @@ impl ExtendedSessionOwner {
         industry:Option<IndustryState>,research:Option<GlobalResearch>,stats:Option<GlobalProgressStats>,jetpack:Option<JetpackReserveRecord>)->Result<Self,String> {
         let station_activation_pending=profiles.station.is_some();
         let mode=role(bridge)?;
+        let combined=profiles.hd_combined_network_selected();
+        if !matches_hd_combined_terms(&profiles,bridge)?||combined&&(mode!=AuthorityMode::NormalHost||!bridge.hd_network_quarantined()){
+            return Err("foreign restored combined HD Host source/quarantine".into());
+        }
         if bridge.industry_topology_selected()!=profiles.network_industry_topology_v15{return Err("restored immutable mandatory topology role mismatch".into());}
-        if profiles.jetpack.is_some()&&mode!=AuthorityMode::NormalSolo||ledger.jetpack_owned()!=jetpack.is_some(){
+        if profiles.jetpack.is_some()&&mode!=AuthorityMode::NormalSolo&&!combined||ledger.jetpack_owned()!=jetpack.is_some(){
             return Err("restored selected Solo Jetpack role/paid reserve mismatch".into());
         }
         let jetpack=match (profiles.jetpack.as_ref(),jetpack){
@@ -1010,17 +1108,23 @@ impl ExtendedSessionOwner {
     }
     fn check_bridge_binding(&self,bridge:&GlobalSessionBridge)->Result<(),String>{
         let expected_heat=global_extended_checkpoint::paid_research_heat_factors(self.research.as_ref())?;
+        let combined=self.profiles.hd_combined_network_selected();
+        let combined_matches=match bridge.hd_combined_network_terms(){
+            Some(terms)=>combined&&self.mode==AuthorityMode::NormalHost&&self.ledger.matches_hd_combined_source_terms(terms),
+            None=>!combined,
+        };
+        if !combined_matches{return Err("foreign actual combined HD owner identity".into());}
         if self.fault.is_some()||self.industry.as_ref().is_some_and(IndustryState::faulted)
             ||self.research.as_ref().is_some_and(GlobalResearch::faulted)||bridge.fault().is_some()
             ||bridge.extended_world_identity()!=Some(self.world)||bridge.profile().identity()!=&self.forest
             ||bridge.compact_extended_selected()!=self.compact_storage
-            ||bridge.jetpack_solo_selected()!=self.profiles.jetpack.is_some()
+            ||bridge.jetpack_solo_selected()!=(self.profiles.jetpack.is_some()&&!combined)
             ||bridge.compact_extended_network_selected()!=(self.compact_storage&&self.mode==AuthorityMode::NormalHost)
             ||bridge.industry_topology_selected()!=self.profiles.network_industry_topology_v15
             ||bridge.hd_network_scene_selection().map(|(_,plan,tag)|(plan,tag))!=self.hd_network_scene_selection()
             ||self.hd_network_scene_selection().is_some()&&(self.mode!=AuthorityMode::NormalHost||!self.compact_storage)
             ||role(bridge)?!=self.mode||self.profiles.storage_power!=self.industry.as_ref().and_then(IndustryState::storage_power_evidence).is_some()
-            ||(self.profiles.storage_power||self.profiles.normal_scene.is_some()||self.profiles.jetpack.is_some())&&self.mode!=AuthorityMode::NormalSolo
+            ||!combined&&(self.profiles.storage_power||self.profiles.normal_scene.is_some()||self.profiles.jetpack.is_some())&&self.mode!=AuthorityMode::NormalSolo
             ||self.ledger.jetpack_owned()!=self.jetpack.is_some()||self.jetpack.is_some()&&self.profiles.jetpack.is_none()
             ||bridge.economy().is_none_or(|e|e.sandbox()
                 ||e.compact_paid_area_bits().is_some()!=self.compact_storage
@@ -1073,7 +1177,9 @@ impl ExtendedSessionOwner {
             ||bridge.station_solo_world().is_some()&&!bridge.station_solo_pending()){
             return Err("quarantined actual station owner is read-only for staging".into());
         }
-        if self.mode!=AuthorityMode::NormalSolo{return Err("actual station is local Solo only".into());}
+        let combined_read_only=self.profiles.hd_combined_network_selected()&&self.mode==AuthorityMode::NormalHost
+            &&self.station_activation_pending&&bridge.hd_network_quarantined()&&publication.is_none()&&bridge.extended_active_frame().is_none();
+        if self.mode!=AuthorityMode::NormalSolo&&!combined_read_only{return Err("actual station is local Solo only until combined Host publication proof".into());}
         let selection=self.station_selection().ok_or("explicit actual station capability unavailable")?;
         let research=self.research.as_ref().ok_or("actual station research unavailable")?;
         let source=bridge.source_sequence().ok_or("missing actual station source")?;
