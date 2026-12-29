@@ -1798,17 +1798,6 @@
       "updated": "2026-12-29T14:59:02+00:00"
     },
     {
-      "task": "E249-COMPACT-CLEAR-INDEX",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/frost_clear_runs.rs",
-        "docs/abnahme/E248-compact-frost.md"
-      ],
-      "note": "Exact isolated maximal clear Morton intervals index and source fixtures, module declaration deferred until historical scope release",
-      "updated": "2026-12-29T14:59:18+00:00"
-    },
-    {
       "task": "E251-WET-OBJECT-MATERIAL",
       "slot": 5,
       "state": "working",
@@ -1842,6 +1831,17 @@
       ],
       "note": "Bounded renewed exact current authenticated near-village view when previously confirmed story becomes stale; no map or authority changes",
       "updated": "2026-12-29T15:02:49+00:00"
+    },
+    {
+      "task": "E249-COMPACT-TILE-STORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/frost_tile_store.rs",
+        "docs/abnahme/E248-compact-frost.md"
+      ],
+      "note": "Exact isolated legacy/compact tile storage abstraction; no thaw.rs editing until release; no profile activation",
+      "updated": "2026-12-29T15:06:34+00:00"
     }
   ],
   "acks": [
@@ -1903,5 +1903,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:05:13+00:00"
+  "reported_at": "2026-12-29T15:06:34+00:00"
 }
