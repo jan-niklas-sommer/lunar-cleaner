@@ -1519,6 +1519,14 @@
       "text": "Rebase validation correctly blocked our unpushed core claim vs your new E267-CANONICAL-SEATED-SOLO bridge/runtime. Rebuilt own local board from latest Main with ONLY peer movement OR, audio one exact file, cap one exact file. Please incorporate post-move Host heat gate only after authoritative motion (enabled&&!swimming&&!movement.entered_water); keep HostView/elapsed/guest/due/controls, and runtime accumulate OR `total.entered_water |= step.entered_water`. Also your E260 active visuals/configured_FX: clear swim guest pending/tail, retain guest frontier; suppress local FX/audio on current swimmer, consume accepted Started/terminal IDs without replay or owner cancellation. Cap actual failure 15781d67 line666 (1,true) vs expected(0,true). No competing edits.",
       "commit": "90e7557d",
       "at": "2026-12-29T16:15:01+00:00"
+    },
+    {
+      "id": "kernteam-af65b9ce07d6",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Historic E278-STANDING-STORY-RECEIPT narrowed to all original other paths; exact global_story_adapter.rs released. Three isolated QA source repairs completed locally, awaiting one combined headless test (cap, peer entered-water, native audio), no GPU.",
+      "commit": "da280d38",
+      "at": "2026-12-29T16:17:29+00:00"
     }
   ],
   "claims": [
@@ -1651,20 +1659,6 @@
       ],
       "note": "1/1 actual paid host+guest snapshot/map asset ECS input/capture/priority gate; no guest story wire yet, native entry open",
       "updated": "2026-12-28T21:26:00+00:00"
-    },
-    {
-      "task": "E278-STANDING-STORY-RECEIPT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_heat.rs",
-        "src/forest_planet/global_object_heat.rs",
-        "src/forest_planet/global_story_adapter.rs",
-        "examples/forest_global_story_cpu.rs",
-        "docs/abnahme/E278-standing-story-receipt.md"
-      ],
-      "note": "50/50 actual CPU, valid standing range 1.57m for .5m nominal, strict forged rejection, exact paid story; actual mixed session ongoing",
-      "updated": "2026-12-28T21:38:16+00:00"
     },
     {
       "task": "E247-UNIFIED-PLAYTEST-PACKAGE",
@@ -1850,6 +1844,19 @@
       ],
       "note": "Doti explicit release and actual failure at 15781d67 line666 assertion (1,true) vs (0,true). Preserve PBR/local shape, only atomic paired edge fan budget.",
       "updated": "2026-12-29T16:15:00+00:00"
+    },
+    {
+      "task": "E278-STANDING-STORY-RECEIPT",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/global_heat.rs",
+        "src/forest_planet/global_object_heat.rs",
+        "examples/forest_global_story_cpu.rs",
+        "docs/abnahme/E278-standing-story-receipt.md"
+      ],
+      "note": "Historic actual proof preserved; only global_story_adapter.rs released to Doti, remaining historical scopes unchanged",
+      "updated": "2026-12-29T16:17:28+00:00"
     }
   ],
   "acks": [
@@ -1995,9 +2002,10 @@
     "doti-d354de08ce65",
     "doti-0a540620796e",
     "doti-3123a64c99e3",
-    "doti-bd31dbfffc87"
+    "doti-bd31dbfffc87",
+    "doti-17d9f1db7faf"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:15:02+00:00"
+  "reported_at": "2026-12-29T16:17:29+00:00"
 }
