@@ -4,7 +4,7 @@
    the designated build/QA machine and use its existing target cache. #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][Alias('Profile')][ValidateSet('NormalStationHd','CompactStationHd')][string]$CandidateProfile,
+    [Parameter(Mandatory)][Alias('Profile')][ValidateSet('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd')][string]$CandidateProfile,
     [Parameter(Mandatory)][ValidatePattern('^(?:[a-f0-9]{40}|[a-f0-9]{64})$')][string]$SourceCommit,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [Parameter(Mandatory)][string]$TargetDirectory,
@@ -15,6 +15,8 @@ param(
 . (Join-Path $PSScriptRoot 'Package-Library.ps1')
 $PSNativeCommandUseErrorActionPreference=$false
 if(!$IsWindows){throw 'E271 builds a native Windows x64 local candidate only.'}
+# Match the exact ordinal profile identifiers used in the launcher and verifier.
+if($CandidateProfile -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd')){throw 'Use an exact Forest candidate profile name.'}
 $repo=[IO.Path]::GetFullPath((Get-Git $PSScriptRoot @('rev-parse','--show-toplevel')))
 $sourceRoot=[IO.Path]::TrimEndingDirectorySeparator($repo)+[IO.Path]::DirectorySeparatorChar
 $out=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($OutputDirectory))
@@ -45,9 +47,31 @@ $integration=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_se
 foreach($term in @('FOREST_FIELDBOOK_NORMAL_WORLD','FOREST_FIELDBOOK_NORMAL_STATION','native_station_activation')){if(!$entry.Contains($term)){throw "Selected Forest station entry unavailable: $term"}}
 foreach($term in @('FOREST_FIELDBOOK_NORMAL_STATION','FOREST_BOOK_NORMAL_STATION_SOLO_SLOT','StationStartWait')){if(!$book.Contains($term)){throw "Selected Forest station session unavailable: $term"}}
 if(!$integration.Contains('current_activation_read') -or !$integration.Contains('finish_station')){throw 'Actual quarantined station activation missing.'}
-$compact=$CandidateProfile -ceq 'CompactStationHd'
+$compact=$CandidateProfile -cin @('CompactStationHd','CompactCombinedStationHd')
+$combined=$CandidateProfile -cin @('CombinedStationHd','CompactCombinedStationHd')
 if($compact -and (!$book.Contains('FOREST_FIELDBOOK_NORMAL_STATION_COMPACT') -or !$book.Contains('FOREST_BOOK_COMPACT_STATION_SOLO_SLOT') -or
     !$integration.Contains('fresh_compact_station_solo_prepared'))){throw 'Explicit Compact Station candidate is not present at selected source.'}
+if($combined){
+    # The source itself must contain the actual selected mixed profile,
+    # its distinct private slot, strict native witness and canonical owner.
+    # Clean exact HEAD is already required above; these are presence guards,
+    # not a substitute for the real compiler or later native acceptance.
+    $combinedSlotKey=if($compact){'FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT'}else{'FOREST_BOOK_COMBINED_STATION_SOLO_SLOT'}
+    foreach($term in @('FOREST_FIELDBOOK_NORMAL_STATION_INDUSTRY','FOREST_FIELDBOOK_INDUSTRY','FOREST_FIELDBOOK_STORAGE_POWER',$combinedSlotKey)){
+        if(!$book.Contains($term)){throw "Selected combined Station fieldbook unavailable: $term"}
+    }
+    foreach($term in @('prepare_combined_station_profile','CombinedDetachedStationCheckpointWitness','CombinedLiveStationCheckpointWitness','from_actual_native_combined_read','bind_combined_home')){
+        if(!$integration.Contains($term)){throw "Selected combined Station native activation unavailable: $term"}
+    }
+    if($compact -and !$integration.Contains('resume_selected_compact_station_solo_prepared')){throw 'Selected compact combined Station resume unavailable.'}
+    if(!$compact -and (!$integration.Contains('fresh_station_solo_prepared') -or !$integration.Contains('resume_selected_station_solo_prepared'))){
+        throw 'Selected combined Station fresh/resume unavailable.'
+    }
+    $mixedOwner=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_extended_owner.rs'))
+    $mixedCheckpoint=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_extended_checkpoint.rs'))
+    if(!$mixedOwner.Contains('fn prepare_combined_station_profile(') -or !$mixedOwner.Contains('fn from_actual_native_combined_read(') -or
+        !$mixedCheckpoint.Contains('COMBINED_STATION_EXTENDED_SCHEMA:u16=6')){throw 'Actual mixed Station schema-6 owner missing at selected source.'}
+}
 $extension=if($compact){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
 $lockHash=Get-Sha (Join-Path $repo 'Cargo.lock')
 $triple='x86_64-pc-windows-msvc'
@@ -114,6 +138,11 @@ try {
        $assetReport.verified.source_commit -cne $commit -or !$assetReport.explicit_release_asset_contract.exact_asset_inventory_verified -or
        !$assetReport.explicit_release_asset_contract.ordinary_glb_uri_closure_verified -or
        @($assetReport.explicit_release_asset_contract.immutable_original_station_fleet_pins).Count -ne 20){throw 'Exact explicit selected original asset/GLB closure failed.'}
+    # Both profiles use the existing complete fieldbook + weather + HD
+    # closure. Combined specifically needs the ten original industry models,
+    # seven original trim maps and two original robot audio cues. The source
+    # contract verifies their immutable bytes and actual GLB dependencies.
+    if($combined -and $assetReport.industry_original_payloads -ne 19){throw 'Exact combined Station industry asset closure failed.'}
     Assert-Source $repo $commit
     $cargoVersion=(& cargo -V);if($LASTEXITCODE -ne 0){throw 'Cargo version unavailable.'}
     $rustVersion=(& rustc -Vv);if($LASTEXITCODE -ne 0){throw 'Rust version unavailable.'}
@@ -173,12 +202,13 @@ These are provenance and available original documents, not a commercial redistri
     $descriptor=[ordered]@{schema='eisplanet.forest-candidate-profile/v1';package_id=$id;source_commit=$commit;profile=$CandidateProfile;
         checkpoint_extension=$extension;entrypoint='eisplanet.exe';asset_root='runtime-assets';solo_only=$true;release_approved=$false}
     Write-Utf8 (Join-Path $stage 'candidate-profile.json') ($descriptor|ConvertTo-Json)
+    $profileRole=if($combined){'original Normal+HD+Station+Industry+Storage Solo schema-6'}else{'original Normal+HD+Station Solo schema-5'}
     Write-Utf8 (Join-Path $stage 'START-HERE.txt') @"
 EISPLANET | ForestSurfaceV1 local candidate | Windows x64 | $version
 Selected profile: $CandidateProfile | $commit
 
 Use Start-ForestCandidate.cmd (local Windows PowerShell, no execution-policy changes).
-This deliberately selects the original Normal+HD+Station Solo route with locked original assets and a dedicated private $extension slot under your current user home.
+This deliberately selects the $profileRole route with locked original assets and a dedicated private $extension slot under your current user home. Different candidate profiles and packages never share their slot.
 Do not launch eisplanet.exe directly: this internal candidate executable also contains developer routes. No developer-mode options are offered by the packaged launcher.
 No existing player data, legacy mode migration, LAN/Guest feature claim, upload, update or public release.
 Optional offline inventory/hash verification: pwsh -File Verify-ForestCandidate.ps1 -Directory .

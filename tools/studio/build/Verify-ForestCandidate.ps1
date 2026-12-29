@@ -31,8 +31,8 @@ $commit=[string]$m.commit;$candidateKind=[string]$m.candidate_profile;$id=[strin
 if($m.schema -cne 'eisplanet.forest-candidate/v1' -or $m.world_family -cne 'ForestSurfaceV1' -or $m.project -cne 'Eisplanet' -or
    $m.locked -ne $true -or $m.source_clean_verified -ne $true -or $m.target -cne 'x86_64-pc-windows-msvc' -or
    $m.profile -cne 'release' -or $m.cargo_target_kind -cne 'example' -or $m.cargo_target -cne 'forest_planet_global_play' -or
-   $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $candidateKind -cnotin @('NormalStationHd','CompactStationHd') -or
-   $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd)-[a-f0-9]{12}$' -or
+   $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $candidateKind -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd') -or
+   $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd)-[a-f0-9]{12}$' -or
    !$id.StartsWith(('ForestCandidate-'+$commit.Substring(0,12)+'-'+$candidateKind+'-'),[StringComparison]::Ordinal) -or
    $m.source_lock_sha256 -cnotmatch '^[a-f0-9]{64}$' -or $m.release_approved -ne $false -or
    $m.native_gameplay_proof -ne $false -or $m.visual_audio_performance_proof -ne $false -or
@@ -63,7 +63,9 @@ if($all['eisplanet.exe'].sha256 -cne $m.executable_sha256 -or $all['runtime-asse
     throw 'Compiler executable / actual runtime manifest digest witness differs.'
 }
 $d=Read-Json 'candidate-profile.json' 65536
-$extension=if($candidateKind -ceq 'CompactStationHd'){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
+$compact=$candidateKind -cin @('CompactStationHd','CompactCombinedStationHd')
+$combined=$candidateKind -cin @('CombinedStationHd','CompactCombinedStationHd')
+$extension=if($compact){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
 if($d.schema -cne 'eisplanet.forest-candidate-profile/v1' -or $d.source_commit -cne $commit -or $d.package_id -cne $id -or
    $d.profile -cne $candidateKind -or $d.checkpoint_extension -cne $extension -or $d.entrypoint -cne 'eisplanet.exe' -or
    $d.asset_root -cne 'runtime-assets' -or $d.solo_only -ne $true -or $d.release_approved -ne $false){throw 'Explicit local-only launcher descriptor differs.'}
@@ -84,6 +86,30 @@ foreach($entry in $a.files.GetEnumerator()){
     if(!$runtime.Add($relative)){throw 'Duplicate actual runtime source destination.'}
     Require-File $relative
     if($all[$relative].sha256 -cne $file.sha256 -or $all[$relative].bytes -ne $file.bytes){throw "Runtime source-to-package row mismatch: $relative"}
+}
+# The mixed profile uses the same verified fieldbook asset contract but its
+# actual industry closure is not optional. Independently require the concrete
+# runtime destinations and their immutable source rows, not just a count.
+if($combined){
+    $industryPaths=@(
+        'models/supply/speicher.glb','models/supply/solarzelle.glb','models/supply/gasfeld.glb',
+        'models/supply/gasanschluss.glb','models/supply/pipeline.glb','models/supply/pipe.glb',
+        'models/supply/coupling.glb','models/supply/pipe_support.glb',
+        'models/bots/kleiner_roboter.glb','models/bots/grosser_roboter.glb',
+        'materials/trims/common/base_color.png','materials/trims/common/orm.png','materials/trims/common/normal.png',
+        'materials/trims/tech/base_color.png','materials/trims/tech/orm.png','materials/trims/tech/normal.png',
+        'materials/trims/tech/emissive.png','audio/world/robot_small.wav','audio/world/robot_large.wav')
+    if($r.industry_original_payloads -ne $industryPaths.Count){throw 'Combined Station industry source report differs.'}
+    foreach($path in $industryPaths){
+        $source='assets/'+$path;$relative='runtime-assets/'+$path
+        if(!$a.files.ContainsKey($source)){throw "Missing exact combined Station original: $source"}
+        $file=$a.files[$source]
+        if($file.path -cne $path -or $file.bytes -lt 1 -or $file.git_blob -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$'){
+            throw "Invalid combined Station original source row: $source"
+        }
+        Require-File $relative
+        if($all[$relative].sha256 -cne $file.sha256 -or $all[$relative].bytes -ne $file.bytes){throw "Combined Station original runtime differs: $relative"}
+    }
 }
 # Check the actual original pin inventory, independently require the exact
 # model paths, and compare the stored source rows to their packaged bytes.
