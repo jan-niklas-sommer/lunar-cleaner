@@ -60,3 +60,13 @@ No local builds, tests, GPU or native visual acceptance executed. Actual
 two-PC restored Host and Guest source/propagation/physical intersection,
 disconnect/recovery and dynamic paid body/admission tests remain part of
 the shared E250 acceptance.
+
+Released Host maintenance and checkpoint witness: sync_host_live followed
+by current_host_live uses the actual same owner station_read lifetime,
+paid stage/rows, exact closed Frost/time/source and original physical
+roots. This is valid without a peer or a pending ACK. It deliberately
+does not satisfy matches_host_request; only the separately authenticated
+pending request plus the native combined proof may grant a peer. The
+composite live checkpoint witness must consume matches_host_live with
+the actual current owner and current station read; no empty placeholder
+topology, simulated stage, stale offer or duplicate wallet is admitted.

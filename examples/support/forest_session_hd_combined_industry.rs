@@ -14,12 +14,13 @@ use std::sync::Arc;
 #[derive(Clone)]
 enum Scope{
     HostPending(Arc<()>),
+    HostLive(Arc<()>),
     Host{binding:SessionBinding,challenge:HdCombinedTopologyChallenge,lifetime:Arc<()>},
     Guest{binding:SessionBinding,challenge:HdCombinedTopologyChallenge,lease:Arc<()>},
 }
 impl Scope{
     fn same(&self,next:&Self)->bool{match(self,next){
-        (Self::HostPending(a),Self::HostPending(b))=>Arc::ptr_eq(a,b),
+        (Self::HostPending(a),Self::HostPending(b))|(Self::HostLive(a),Self::HostLive(b))=>Arc::ptr_eq(a,b),
         (Self::Host{binding:a,challenge:ac,lifetime:al},Self::Host{binding:b,challenge:bc,lifetime:bl})=>a==b&&ac==bc&&Arc::ptr_eq(al,bl),
         (Self::Guest{binding:a,challenge:ac,lease:al},Self::Guest{binding:b,challenge:bc,lease:bl})=>a==b&&ac==bc&&Arc::ptr_eq(al,bl),_=>false,
     }}
@@ -73,6 +74,17 @@ fn pending_subject(bridge:&GlobalSessionBridge,owner:&ExtendedSessionOwner,stati
         source:station.source(),frame:station.frame(),stage:station.stage(),terms:station.terms().to_vec(),
         static_read:None,fields,buildings})
 }
+/// The released local Host continues to prove the actual canonical paid
+/// rows even with no peer or no pending ACK. A live read is never a
+/// challenge-bound grant witness; that still requires host_subject.
+fn live_subject(bridge:&GlobalSessionBridge,owner:&ExtendedSessionOwner,station:&CombinedStationPhysicalRead)->Option<Subject>{
+    if !station.matches_host_live(bridge,owner){return None;}
+    let auth=owner.station_read(bridge).ok()?;
+    let (fields,buildings)=host_rows(owner)?;
+    Some(Subject{scope:Scope::HostLive(auth.authority_lifetime().clone()),world:owner.world_identity(),
+        source:station.source(),frame:station.frame(),stage:station.stage(),terms:station.terms().to_vec(),
+        static_read:None,fields,buildings})
+}
 fn host_subject(bridge:&GlobalSessionBridge,owner:&ExtendedSessionOwner,request:&HostHdCombinedTopologyRequest,station:&CombinedStationPhysicalRead)->Option<Subject>{
     if !station.matches_host_request(bridge,request)||owner.world_identity()!=request.binding().world||owner.fault().is_some(){return None;}
     let (fields,buildings)=rows(request.structural())?;
@@ -94,6 +106,7 @@ fn exact_frontier(bridge:&GlobalSessionBridge,s:&Subject)->bool{
         &&bridge.source_sequence()==Some(s.source)&&bridge.confirmed_world_time().map(|t|t.confirmed_frame)==Some(s.frame)
         &&bridge.extended_active_frame().is_none()&&bridge.hd_combined_network_terms().is_some_and(|(_,terms,_)|terms==s.terms.as_slice())
         &&match &s.scope{Scope::HostPending(_)=>bridge.role()==SessionRole::Host&&bridge.hd_network_quarantined(),
+            Scope::HostLive(_)=>bridge.role()==SessionRole::Host&&!bridge.hd_network_quarantined(),
             Scope::Host{binding,challenge,..}=>bridge.role()==SessionRole::Host&&!bridge.hd_network_quarantined()
                 &&bridge.pending_host_hd_combined_topology_ack()==Some((*binding,*challenge)),
             Scope::Guest{binding,challenge,lease}=>bridge.role()==SessionRole::Guest&&bridge.guest_hd_combined_topology_frontier().is_some_and(|(b,c,source,clock,l)|
@@ -143,6 +156,9 @@ impl CombinedIndustryPhysicalRead{
     pub(crate) fn frame(&self)->u64{self.subject.frame}
     pub(crate) fn matches_host_pending(&self,bridge:&GlobalSessionBridge,owner:&ExtendedSessionOwner,station:&CombinedStationPhysicalRead)->bool{
         pending_subject(bridge,owner,station).is_some_and(|s|self.subject.same(&s)&&exact_frontier(bridge,&s))
+    }
+    pub(crate) fn matches_host_live(&self,bridge:&GlobalSessionBridge,owner:&ExtendedSessionOwner,station:&CombinedStationPhysicalRead)->bool{
+        live_subject(bridge,owner,station).is_some_and(|s|self.subject.same(&s)&&exact_frontier(bridge,&s))
     }
     pub(crate) fn matches_host_request(&self,bridge:&GlobalSessionBridge,request:&HostHdCombinedTopologyRequest,station:&CombinedStationPhysicalRead)->bool{
         if !station.matches_host_request(bridge,request)||!exact_frontier(bridge,&self.subject){return false;}
@@ -233,6 +249,11 @@ impl CombinedIndustryScene{
         let Some(plan)=native_homebase::ready_plan_with_owner(world,&play.bridge,owner).cloned()else{return Ok(false);};
         self.sync(world,play,plan,s)
     }
+    pub(crate) fn sync_host_live(&mut self,world:&mut World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,station:&CombinedStationPhysicalRead)->Result<bool,String>{
+        let Some(s)=live_subject(&play.bridge,owner,station)else{self.clear(world);return Ok(false);};
+        let Some(plan)=native_homebase::ready_plan_with_owner(world,&play.bridge,owner).cloned()else{return Ok(false);};
+        self.sync(world,play,plan,s)
+    }
     pub(crate) fn sync_host_request(&mut self,world:&mut World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,request:&HostHdCombinedTopologyRequest,
         station:&CombinedStationPhysicalRead)->Result<bool,String>{
         let Some(s)=host_subject(&play.bridge,owner,request,station)else{self.clear(world);return Ok(false);};
@@ -246,6 +267,9 @@ impl CombinedIndustryScene{
     }
     pub(crate) fn current_host_pending(&self,world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,station:&CombinedStationPhysicalRead)->Option<CombinedIndustryPhysicalRead>{
         self.current(world,play,native_homebase::ready_plan_with_owner(world,&play.bridge,owner)?,pending_subject(&play.bridge,owner,station)?)
+    }
+    pub(crate) fn current_host_live(&self,world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,station:&CombinedStationPhysicalRead)->Option<CombinedIndustryPhysicalRead>{
+        self.current(world,play,native_homebase::ready_plan_with_owner(world,&play.bridge,owner)?,live_subject(&play.bridge,owner,station)?)
     }
     pub(crate) fn current_host_request(&self,world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,request:&HostHdCombinedTopologyRequest,
         station:&CombinedStationPhysicalRead)->Option<CombinedIndustryPhysicalRead>{
