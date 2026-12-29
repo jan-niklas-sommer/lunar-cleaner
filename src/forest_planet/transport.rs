@@ -77,6 +77,16 @@ pub(crate) use industry_topology_wire::{IndustryTopologyChallenge,IndustryTopolo
     MAX_INDUSTRY_TOPOLOGY_HOST_BYTES,is_industry_topology_frame,industry_topology_frame_size_ok,
     encode_industry_topology_offer,encode_industry_topology_host_message,encode_industry_topology_guest_message,
     decode_industry_topology_host_message,decode_industry_topology_guest_message,industry_topology_body_frontier};
+// Independent mandatory combined original HD topology V17. V15 retains
+// its exact static-only body/role contract; no native authority here.
+#[path="global_hd_combined_topology_wire.rs"]
+mod hd_combined_topology_wire;
+pub(crate) use hd_combined_topology_wire::{CombinedStationStage,CombinedStationPaidFrontier,CombinedStationRead,HdCombinedTopologyChallenge,
+    HdCombinedTopologyOffer,HdCombinedTopologyGuestMessage,HdCombinedTopologyHostMessage,HD_COMBINED_TOPOLOGY_WIRE_VERSION,
+    MAX_HD_COMBINED_TOPOLOGY_HOST_BYTES,MAX_HD_COMBINED_TOPOLOGY_GUEST_BYTES,is_hd_combined_topology_frame,
+    hd_combined_topology_frame_size_ok,hd_combined_station_terms_stamp,encode_hd_combined_topology_offer,
+    encode_hd_combined_topology_host_message,encode_hd_combined_topology_guest_message,
+    decode_hd_combined_topology_host_message,decode_hd_combined_topology_guest_message};
 pub const FOREST_WIRE_MAGIC: [u8; 8] = *b"FSTNET01";
 pub const FOREST_WIRE_VERSION: u32 = 1;
 /// Version 2 is reserved exclusively for movement intents and movement ACKs.
@@ -573,6 +583,7 @@ fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireE
         && version != REMOTE_TOOLS_WIRE_VERSION
         && version != INDUSTRY_VIEW_WIRE_VERSION
         && version != INDUSTRY_TOPOLOGY_WIRE_VERSION
+        && version != HD_COMBINED_TOPOLOGY_WIRE_VERSION
     {
         return Err(WireError::WrongVersion { received: version });
     }
@@ -589,6 +600,10 @@ fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireE
     }
     if version==INDUSTRY_TOPOLOGY_WIRE_VERSION {
         let limit=if role==GUEST_ROLE{MAX_INDUSTRY_TOPOLOGY_GUEST_BYTES}else{MAX_INDUSTRY_TOPOLOGY_HOST_BYTES};
+        if bytes.len()>limit{return Err(WireError::Oversize);}
+    }
+    if version==HD_COMBINED_TOPOLOGY_WIRE_VERSION {
+        let limit=if role==GUEST_ROLE{MAX_HD_COMBINED_TOPOLOGY_GUEST_BYTES}else{MAX_HD_COMBINED_TOPOLOGY_HOST_BYTES};
         if bytes.len()>limit{return Err(WireError::Oversize);}
     }
     if bytes[12] != role {
@@ -645,7 +660,7 @@ pub fn decode_guest(
     // Never let an unregistered/unsolicited v6 guest subscriber fall through
     // to legacy heat, movement or world-time postcard decoders.
     if is_fleet_frame(bytes)||is_story_request(bytes)||is_action_frame(bytes)||is_equipment_frame(bytes)
-        ||is_remote_host_breath_frame(bytes)||is_remote_host_tools_frame(bytes)||is_industry_view_frame(bytes)||is_industry_topology_frame(bytes){return Err(WireError::UnexpectedPacket);}
+        ||is_remote_host_breath_frame(bytes)||is_remote_host_tools_frame(bytes)||is_industry_view_frame(bytes)||is_industry_topology_frame(bytes)||is_hd_combined_topology_frame(bytes){return Err(WireError::UnexpectedPacket);}
     let request = body_decode(body)?;
     validate_guest(&request)?;
     let version = match request {
@@ -704,7 +719,7 @@ pub fn decode_host(expected: SessionBinding, bytes: &[u8]) -> Result<HostPacket,
     // A v6 chassis/driver is not a v3 standing BodyPose. No fallback or
     // allocation through the legacy HostPacket enum for this separate lane.
     if is_fleet_frame(bytes)||is_story_request(bytes)||is_action_frame(bytes)||is_equipment_frame(bytes)
-        ||is_remote_host_breath_frame(bytes)||is_remote_host_tools_frame(bytes)||is_industry_view_frame(bytes)||is_industry_topology_frame(bytes){return Err(WireError::UnexpectedPacket);}
+        ||is_remote_host_breath_frame(bytes)||is_remote_host_tools_frame(bytes)||is_industry_view_frame(bytes)||is_industry_topology_frame(bytes)||is_hd_combined_topology_frame(bytes){return Err(WireError::UnexpectedPacket);}
     if u32::from_le_bytes(bytes[8..12].try_into().unwrap()) == WORLD_TIME_WIRE_VERSION {
         // Decode only the small fixed-field status type, never a legacy Vec payload.
         if bytes.len() > MAX_WORLD_TIME_WIRE_BYTES { return Err(WireError::Oversize); }
