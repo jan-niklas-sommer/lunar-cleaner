@@ -1940,21 +1940,6 @@
       "updated": "2026-12-29T19:14:39+00:00"
     },
     {
-      "task": "E271-ACTUAL-TRACKED-SOLO-PACKAGE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "tools/studio/build/Build-ForestCandidate.ps1",
-        "tools/studio/build/Start-ForestCandidate.ps1",
-        "tools/studio/build/Verify-ForestCandidate.ps1",
-        "tools/forest_candidate_assets.py",
-        "tools/forest_release_asset_contract.py",
-        "docs/abnahme/E271-candidate-assets.md"
-      ],
-      "note": "Exact distinct explicit HD V7 original robot tracks Solo sealed profile, actual two immutable robot GLB source pins, exact native flag/private slot only, old V7/default unchanged",
-      "updated": "2026-12-29T19:15:30+00:00"
-    },
-    {
       "task": "E249-ACTUAL-FAR-OPTICAL-ENVELOPES",
       "slot": 2,
       "state": "working",
@@ -1990,6 +1975,30 @@
       ],
       "note": "Exact isolated explicit optional HD independent guest movement activation; actual scheduler and same authenticated frontier, strict near optical/shop; no legacy/default/migration",
       "updated": "2026-12-29T19:18:03+00:00"
+    },
+    {
+      "task": "E271-ACTUAL-PRODUCT-TYPED-BOOTSTRAP",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/product_startup.rs",
+        "src/forest_planet/product_platform_folders.rs",
+        "docs/abnahme/E265-E271-product-startup.md"
+      ],
+      "note": "Exact isolated typed Windows known-folder and actual role-specific profile contract (Solo tracks current Host/Guest HD same-world), no approval/default/old mode activation or user access",
+      "updated": "2026-12-29T19:19:18+00:00"
+    },
+    {
+      "task": "E268-ACTUAL-POSITIVE-SUPPLY-FX",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_supply_fx.rs",
+        "docs/abnahme/E268-native-supply-fx.md"
+      ],
+      "note": "Actual existing source current positive canonical completed flow visible original physical cable/connector feedback, no fabricated demand or extra ledger; separate minimum integration hook later",
+      "updated": "2026-12-29T19:19:21+00:00"
     }
   ],
   "acks": [
@@ -2054,5 +2063,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:18:03+00:00"
+  "reported_at": "2026-12-29T19:19:21+00:00"
 }
