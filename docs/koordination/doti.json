@@ -1953,20 +1953,6 @@
       "updated": "2026-12-29T18:26:46+00:00"
     },
     {
-      "task": "E268-INDUSTRY-V15-NATIVE-SELECT",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_industry_runtime.rs",
-        "examples/support/forest_session_industry_topology.rs",
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "docs/abnahme/E268-network-industry.md"
-      ],
-      "note": "Existing actual V15 schedule and explicit isolated native Compact Host/Guest selector, typed profile/session matching and real owner/read installation, no older role/save fallback or topology fake admission",
-      "updated": "2026-12-29T18:28:13+00:00"
-    },
-    {
       "task": "E256-ACTUAL-HD-CANOPY-DITHER",
       "slot": 5,
       "state": "working",
@@ -1997,10 +1983,12 @@
       "state": "working",
       "scopes": [
         "src/studio/cozy_menu/mod.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_audio.rs",
         "docs/abnahme/E270-native-mixer-ui.md"
       ],
-      "note": "Actual optional audio page, 6 confirmed readback controls, typed intents and existing menu focus/access; real adapter after Dev6 releases",
-      "updated": "2026-12-29T18:32:14+00:00"
+      "note": "Actual optional audio page, 6 confirmed readback controls plus exact existing real group/master owner binding and sound navigation; private Start preference separately",
+      "updated": "2026-12-29T18:32:38+00:00"
     }
   ],
   "acks": [
@@ -2064,5 +2052,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:32:15+00:00"
+  "reported_at": "2026-12-29T18:32:39+00:00"
 }
