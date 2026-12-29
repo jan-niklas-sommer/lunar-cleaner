@@ -152,3 +152,6 @@ Die pauschale Aussage im historischen Kopf ueber nicht gestartete Prueflaeufe be
 
 
 **29.12. E247 source-complete (bf9a617c):** isolated fresh-only `FOREST_FIELDBOOK_HD_SANDBOX=1` selected exact same normal Original/HD bank, actual ShopAction at true starting EUR 0.01 with EUR 0.00 spend, no career slot read/write. Normal selected route and canonical Frost are separate, cap regression fix 5a506c86. Static cross-review confirms functional source; E250 native route/actual Sandbox purchase + 11.28cm area <=0.01m2 on flat/slope, object/roof/trees/LOD and audio/performance proof pending. Do not count as native acceptance.
+
+
+**29.12. E254 source-complete (f0651dcf, 182b507b):** current actual water optics, bounded water/wet-ground reflection and sky fallback, real heat/swim/confirmed weather contact rings in same pool. E250 real High candidate opt-in vs Medium/Low, actual day/evening/near/LOD and wet/ice transitions, unchanged frost/physics/payment, measured GPU/VRAM; E256 default selection only after supported native proof. No native PASS.
