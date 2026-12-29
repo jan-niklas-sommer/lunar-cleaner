@@ -208,9 +208,21 @@ gehören **nicht** in den Index. Kein zweiter sichtbarer/physischer Zustand.
    das harte Datei-Codec-Limit. Nur Normal direktes Tool-only-Profil
    ohne externe Rewards; kein künstlicher Extended-Owner, kein
    zeit-/station-/fleet-V5-Reset, kein stilles Upgrade des Standardprofils.
-   Die Native-Auswahl mit eigenem Slot und die tatsächliche Abnahme
-   bleiben separat; Compact Host/Gast und atomarer Extended-V5-Writer
-   sind noch nicht angebunden.
+   **Native interne Quellauswahl:** Der bestehende Feldbuch-Einstieg
+   akzeptiert ausschließlich die Kombination FOREST_FIELDBOOK=1,
+   FOREST_FIELDBOOK_COMPACT_SOLO=1 und FOREST_FIELDBOOK_EXTENDED=0 (oder
+   ungesetzt), mit explizitem privaten
+   FOREST_BOOK_COMPACT_SOLO_SLOT=...forest-globe-compact-checkpoint.
+   Keine neue sichtbare Welt/kein zusätzlicher Modus; dieselbe
+   Solo-Start-/Continue-/F5-/Leave-/Map-/Input-Kette. Nur tatsächlich
+   ausgewähltes Compact-Profil und eigener regulärer Slot werden
+   gespeichert oder fortgesetzt, Initialpublikation wie bisher ohne
+   Überschreiben. Host/Join sind im expliziten Kandidaten deaktiviert,
+   abweichende Rollen, HD-/Normal-Plan, Extended oder Netzwerk-Scope
+   abgewiesen. Historische Standardauswahl und alte Dateiformate werden
+   nicht auf Compact migriert. Der Slot-Suffix allein aktiviert nichts.
+   Kein nativer Lauf/kein Abnahmebeleg in diesem Schritt. Compact
+   Host/Gast und atomarer Extended-V5-Writer bleiben nicht angebunden.
 7. Native Rendering-/History-Pfade separat auf tatsächliche lokal relevante
    Kacheln begrenzen: aktuell wird bei Guest-Deltas ein globales Snapshot-
    History-Budget von 16384 Kacheln getroffen; die kumulative Render-
@@ -239,6 +251,6 @@ Fine-Vollkugel mit echter kleiner Regionsgrenze.
 Quellregressionen decken zusätzlich den budgetierten Legacy-/Compact-
 Vergleich bei überlappendem Clear/Mixed und zwei Nullquittungs-
 Brushes auf vollständig freier feiner Kugel ohne Expansion ab.
-Ausführung, Native-Profil-/Extended-/Koop-Einbindung und vollständige
-Produktprüfung sind noch ausstehend. Kein Test-/Laufzeit-/Performance-PASS in diesem Schritt.
+Ausführung, Native-Profilnachweis, Extended-/Koop-Einbindung und
+vollständige Produktprüfung sind noch ausstehend. Kein Test-/Laufzeit-/Performance-PASS in diesem Schritt.
 E247/E248/E249/E250 bleiben offen.

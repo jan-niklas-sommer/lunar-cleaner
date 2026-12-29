@@ -904,21 +904,28 @@ impl NativeSessionPlay {
                 NativeSessionRequest::Guest { ticket }
             }
         };
-        Self::open_typed(request,root,terrain,layout,support,direction,heading,sandbox,false)
+        Self::open_typed(request,root,terrain,layout,support,direction,heading,sandbox,false,false)
     }
     fn open_typed(
         request:NativeSessionRequest, root:&Path, terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,
-        support:&WorldSupport,direction:DVec3,heading:DVec3,sandbox:bool,fieldbook:bool,
+        support:&WorldSupport,direction:DVec3,heading:DVec3,sandbox:bool,fieldbook:bool,compact_solo:bool,
     ) -> Result<Self,String> {
+        // Explicit internal fieldbook candidate only. No implicit profile
+        // detection from a checkpoint suffix, and never an external role.
+        if compact_solo&&(!fieldbook||sandbox||!matches!(&request,NativeSessionRequest::Solo{..})){
+            return Err("compact Frost requires explicit local direct-tool Solo fieldbook".into());
+        }
         let profile=global_save_adapter::global_save_profile(terrain,layout,SNOW_M)?;
         let story_settings:preview_story::StorySettings=global_story_settings::load(root)?;
         let context=SessionStart { profile:&profile,terrain,layout,support,
             spawn:SessionSpawn { direction,heading,pitch:-0.07,movement_settings:movement_settings() },
             story_settings:&story_settings,asset_root:root,sandbox };
         let (controls,mut bridge)=match request {
-            NativeSessionRequest::Solo { resume }=>match resume {
-                Some((path,minimum))=>GlobalSessionControls::resume_solo(&context,&path,minimum)?,
-                None=>GlobalSessionControls::fresh_solo(&context)?,
+            NativeSessionRequest::Solo { resume }=>match (compact_solo,resume) {
+                (true,Some((path,minimum)))=>GlobalSessionControls::resume_compact_solo(&context,&path,minimum)?,
+                (true,None)=>GlobalSessionControls::fresh_compact_solo(&context)?,
+                (false,Some((path,minimum)))=>GlobalSessionControls::resume_solo(&context,&path,minimum)?,
+                (false,None)=>GlobalSessionControls::fresh_solo(&context)?,
             },
             NativeSessionRequest::Host { address,scope,resume,ticket_out }=>{
                 scope.validate_bind(address)?;
@@ -1194,6 +1201,15 @@ fn main() -> AppExit {
     };
     assert!(!normal_world||(fieldbook&&std::env::var("FOREST_FIELDBOOK_EXTENDED").as_deref()==Ok("1")),
         "normal original Homebase/HD requires explicit extended fieldbook");
+    let compact_solo=match std::env::var_os("FOREST_FIELDBOOK_COMPACT_SOLO"){
+        None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
+        _=>panic!("FOREST_FIELDBOOK_COMPACT_SOLO must be 0 or 1"),
+    };
+    assert!(!compact_solo||(fieldbook&&!normal_world
+        &&std::env::var_os("FOREST_FIELDBOOK_EXTENDED").is_none_or(|v|v=="0")),
+        "compact Solo candidate requires explicit nonextended fieldbook; no normal HD profile");
+    assert!(compact_solo||std::env::var_os("FOREST_BOOK_COMPACT_SOLO_SLOT").is_none(),
+        "compact private slot requires explicit FOREST_FIELDBOOK_COMPACT_SOLO=1");
     // Exact 147 pinned files verified once before AssetServer can consume any
     // replacement tree at the historical canonical paths. A staged HD bank
     // without the new explicit selected collision/profile is rejected outright.
@@ -1224,7 +1240,7 @@ fn main() -> AppExit {
         app.insert_resource(CompleteHomebase(base)).init_resource::<CompletePreview>();
     }
     if fieldbook {
-        let owner=native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan)
+        let owner=native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo)
             .expect("invalid explicit fieldbook development setup");
         app.insert_resource(owner)
             .add_systems(Startup,setup_globe_gameplay)

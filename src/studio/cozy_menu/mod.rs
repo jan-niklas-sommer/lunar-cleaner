@@ -102,6 +102,7 @@ pub struct ForestBookAccess {
     pub can_continue: bool,
     pub can_save: bool,
     pub can_leave: bool,
+    pub can_host: bool,
     pub can_join_file: bool,
     pub busy: bool,
 }
@@ -644,8 +645,8 @@ fn activated(
         Action::Solo => {
             intents.write(FieldIntent::StartSolo);
         }
-        Action::Host => visit(&mut state, Page::Host, *a),
-        Action::Invite => visit(&mut state, Page::Invite, *a),
+        Action::Host if access.as_ref().is_none_or(|a|a.can_host) => visit(&mut state, Page::Host, *a),
+        Action::Invite if access.as_ref().is_none_or(|a|a.can_join_file) => visit(&mut state, Page::Invite, *a),
         Action::Settings => visit(&mut state, Page::Settings, *a),
         Action::Back => go_back(&mut state),
         Action::Graphics if access.is_some() => {
@@ -716,7 +717,7 @@ fn activated(
             state.restore = Some(*a);
             state.notice.clear();
         }
-        Action::StartHost => {
+        Action::StartHost if access.as_ref().is_none_or(|a|a.can_host) => {
             if let Some(port) = port_number(&state.port) {
                 intents.write(FieldIntent::Host { port });
             }
@@ -935,7 +936,7 @@ fn rebuild(
                 for (i,(key,label,icon,enabled)) in [
                     (Action::Continue, "Fortsetzen", "icon-back", access.can_continue),
                     (Action::Solo, "Neue Welt", "icon-solo", true),
-                    (Action::Host, "Runde hosten", "icon-duo", true),
+                    (Action::Host, "Runde hosten", "icon-duo", access.can_host),
                     (Action::Invite, "Beitreten", "icon-duo", access.can_join_file),
                     (Action::Settings, "Einstellungen", "icon-settings", true),
                 ].into_iter().enumerate() {
@@ -1475,9 +1476,12 @@ fn validate(
                 s.port = v;
             }
         }
-        let valid = port_number(&s.port).is_some() && !access.as_ref().is_some_and(|a| a.busy);
+        let host_allowed=access.as_ref().is_none_or(|a|a.can_host);
+        let valid = host_allowed && port_number(&s.port).is_some() && !access.as_ref().is_some_and(|a| a.busy);
         for (mut h, mut color) in &mut hints {
-            let msg = if valid {
+            let msg = if !host_allowed {
+                "Host in diesem lokalen Profil nicht verfuegbar."
+            } else if valid {
                 "0 wählt einen freien Port."
             } else {
                 "Port ungültig · Erlaubt sind 0 bis 65535."
