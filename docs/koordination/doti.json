@@ -2007,15 +2007,27 @@
     },
     {
       "task": "E251-MELT-EDGE-RIVULETS",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "assets/forest_preview/global_melt_wetness.wesl",
         "assets/forest_preview/global_ground.wesl",
         "docs/abnahme/E251-melt-edge-rivulets.md"
       ],
-      "note": "High-only actual confirmed wetness atlas subtle local slopes and inside-edge accents, unchanged old scalar, no fictitious runoff/heat/physics or object ice",
-      "updated": "2026-12-29T17:06:00+00:00"
+      "note": "Actual wet positive mask and ground slope source, static review, E250 native remains",
+      "updated": "2026-12-29T17:07:45+00:00"
+    },
+    {
+      "task": "E263-HOST-TOOLS-V13-WIRE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_remote_tools_wire.rs",
+        "src/forest_planet/transport.rs",
+        "docs/abnahme/E263-remote-host-tools.md"
+      ],
+      "note": "Separate optional authenticated read-only v13 actual Host equipment/accepted direct/configured observer framing; no game effects, no old protocol changes",
+      "updated": "2026-12-29T17:07:46+00:00"
     }
   ],
   "acks": [
@@ -2077,5 +2089,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:06:00+00:00"
+  "reported_at": "2026-12-29T17:07:46+00:00"
 }
