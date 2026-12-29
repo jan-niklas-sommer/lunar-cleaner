@@ -1,7 +1,7 @@
 //! E251 visual-only, bounded wetness of confirmed, newly clear frost cells.
 //! The caller owns the canonical frost receipt. No gameplay or weather state.
 use bevy::{
-    asset::RenderAssetUsages,
+    asset::{AssetId,RenderAssetUsages},
     image::ImageSampler,
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
@@ -17,6 +17,16 @@ const UPLOAD_INTERVAL: f64 = 0.125;
 const NEVER: f64 = f64::NEG_INFINITY;
 
 type TileKey = (u8, u32, u32); // canonical face, tile X, tile Y
+/// The actual MAIN/RENDER image upload, not a pending newly-thawed cell.
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+struct Publication {image:AssetId<Image>,identity:(u64,u32),serial:u64}
+pub(crate) struct PublishedWetTile<'a> {
+    pub face:u8,pub x:u32,pub y:u32,pub cells:&'a [u8],
+}
+pub(crate) struct PublishedWetAtlas<'a> {
+    pub serial:u64,pub resolution:u32,pub edge:u32,pub bytes:&'a [u8],
+    pub tiles:Vec<PublishedWetTile<'a>>,
+}
 struct WetTile {
     born: [f64; CELL_CAPACITY],
 }
@@ -36,6 +46,8 @@ pub struct MeltWetness {
     clock_s: f64,
     since_upload: f64,
     dirty: bool,
+    publication_serial:u64,
+    publication:Option<Publication>,
 }
 impl MeltWetness {
     /// Limit per accepted receipt: late/huge strokes may show a conservative
@@ -44,6 +56,7 @@ impl MeltWetness {
 
     pub fn clear(&mut self) {
         self.profile = None;
+        self.publication=None;
         self.tiles.clear();
         self.clock_s = 0.;
         self.dirty = true;
@@ -112,6 +125,69 @@ impl MeltWetness {
         }
         self.dirty |= added;
         added
+    }
+
+    /// Called only after the actual existing Image.data replacement succeeded.
+    /// No new image or authority is owned by this read frontier.
+    pub(crate) fn note_published(&mut self,image:AssetId<Image>) {
+        let Some(serial)=self.publication_serial.checked_add(1)else{
+            self.publication=None;return;
+        };
+        self.publication_serial=serial;
+        self.publication=self.profile.map(|identity|Publication{image,identity,serial});
+    }
+
+    /// Exact uploaded atlas cells of the currently selected surface. The
+    /// caller cannot use a pending CPU receipt, stale world or dry tile as
+    /// proof of a renderable wet patch. This read is bounded by the original
+    /// 64 rows and 16*16 bytes per row; no frost/world scan.
+    pub(crate) fn published_atlas<'a>(&self,id:AssetId<Image>,image:&'a Image,
+        radius:f64,resolution:u32)->Option<PublishedWetAtlas<'a>> {
+        let publication=self.publication?;
+        let identity=(radius.to_bits(),resolution);
+        if publication.image!=id||publication.identity!=identity||self.profile!=Some(identity)
+            ||!radius.is_finite()||radius<=0.||!resolution.is_power_of_two()||resolution>262_144
+        {return None;}
+        let d=&image.texture_descriptor;
+        if d.format!=TextureFormat::Rgba8Unorm||d.dimension!=TextureDimension::D2
+            ||d.size.width!=WIDTH as u32||d.size.height!=HEIGHT as u32||d.size.depth_or_array_layers!=1
+            ||d.mip_level_count!=1||d.sample_count!=1{return None;}
+        let bytes=image.data.as_deref()?;
+        if bytes.len()!=WIDTH*HEIGHT*4{return None;}
+        let count=usize::from(bytes[1]);let edge=resolution.min(16);
+        if count==0||count>MAX_TILES||bytes[0]!=resolution.trailing_zeros()as u8
+            ||u32::from(bytes[2])!=edge||bytes[3]!=0{return None;}
+        let limit=resolution/edge;
+        let mut tiles=Vec::with_capacity(count);
+        let mut bounds=[(u16::MAX,u16::MAX,0u16,0u16);6];
+        let mut previous=None;
+        for row in 1..=count{
+            let at=row*WIDTH*4;
+            let face=bytes[at];
+            let x=u32::from(u16::from_le_bytes([bytes[at+1],bytes[at+2]]));
+            let y=u32::from(u16::from_le_bytes([bytes[at+3],bytes[at+4]]));
+            let key=(face,x,y);
+            if face>=6||x>=limit||y>=limit||previous.is_some_and(|p|p>=key)
+                ||bytes[at+5..at+8]!=[0,0,0]{return None;}
+            previous=Some(key);
+            let current=self.tiles.get(&key)?;
+            let cells=&bytes[at+8..at+8+(edge*edge)as usize];
+            // Every nonzero uploaded byte must still have its real born
+            // witness. Quantized dying values remain exactly as uploaded.
+            if cells.iter().zip(current.born.iter()).any(|(&v,&b)|v>0&&!b.is_finite()){return None;}
+            let bounds=&mut bounds[usize::from(face)];
+            bounds.0=bounds.0.min(x as u16);bounds.1=bounds.1.min(y as u16);
+            bounds.2=bounds.2.max(x as u16);bounds.3=bounds.3.max(y as u16);
+            if cells.iter().any(|&v|v>0){tiles.push(PublishedWetTile{face,x,y,cells});}
+        }
+        // Verify the exact early-outs used by the shared wet shader, too.
+        for (face,(min_x,min_y,max_x,max_y)) in bounds.into_iter().enumerate(){
+            let at=(1+face*2)*4;
+            let [a,b]=min_x.to_le_bytes();let[c,d]=min_y.to_le_bytes();
+            let [e,f]=max_x.to_le_bytes();let[g,h]=max_y.to_le_bytes();
+            if bytes[at..at+4]!=[a,b,c,d]||bytes[at+4..at+8]!=[e,f,g,h]{return None;}
+        }
+        (!tiles.is_empty()).then_some(PublishedWetAtlas{serial:publication.serial,resolution,edge,bytes,tiles})
     }
 
     /// Only upload a tiny atlas when there are fresh marks or quantized drying

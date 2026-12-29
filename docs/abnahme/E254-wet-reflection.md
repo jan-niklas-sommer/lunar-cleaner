@@ -48,3 +48,43 @@ DepthEqual bei TAA/Rebase/LOD, Fallback am Bildrand und in Low/Medium/
 unsupported, keine Aenderung der alten Wasser-/Frost-/Kollisions-/Wallet-
 Darstellung. Tatsaechliche Zusatzkosten von maximal vier Draws und der nur
 einmal vorhandenen HDR-Kopie messen. Keine Native-/GPU-/CPU-Probe ausgefuehrt.
+
+## Nativer begrenzter Besitzer (Quellstand, Install-Hook folgt)
+
+Der neue Adapter `forest_session_wet_reflection.rs` hat genau einen
+opt-in High Besitzer fuer maximal vier tatsaechlich nasse, gerade
+veroeffentlichte Near-Earth-Chunks. Noch keine Registrierung im Entry.
+
+- Nur erfolgreiche bestehende Image-Uebernahmen markieren eine
+  `MeltWetness`-Publikation; Clear verwirft den Frontschutz. Die echte
+  Image-Identitaet, Header/Aufloesung/Dimension/Format/Zeilenreihenfolge,
+  alle Face-Bounds und positive Bytes mit echtem Born-Zeugen derselben
+  laufenden Frost-Oberflaeche werden gelesen, nicht aus einem neuen
+  Thaw-Reader geraten. Keine doppelte Atlasproduktion. Maximal 17.160
+  Bytes werden fuer den exakt gepublishten Aenderungsvergleich behalten.
+- Die halboffenen rationalen FrostFace-Zellintervalle werden mit den
+  unterschiedlichen ChunkGrid-Achsen korrekt gedreht. Ein normaler
+  Fine-Tile braucht nur einen echten nichtnull Zellzeugen; nur bei
+  Chunkgrenzen einzelne positive Zellen, hoechstens vier Kandidaten
+  pro Tile/256 insgesamt. Keine Vollwelt- oder Meshsuche, kein grobes
+  Wet-Tile-Fuellen. Meterabstand zur echten Kamera, maximal vier
+  aktuelle Near-Earth-Requests; kleine Beibehaltungshysterese.
+- Dieselben Mesh3d-Handles, aktuelle identische Welttransformation,
+  Aabb und Renderlayer werden vor Asset-/Visibility-Extraktion in
+  temporäre render-only Entities gelegt. Keine neuen Mesh-Assets;
+  explizit SceneContactTag::Ignore, kein ShadowCaster, kein Collider,
+  kein neuer Root des Streamers. Das einzige optionale Material
+  teilt die vorhandene Atlas-Textur. Staging, Lade-/Menu-/Slot-/
+  Rollen-/Kamerawechsel, trockene Maske und fehlender HD-/Objekt-
+  Szenenbeleg bauen die eigenen Draws sofort ab.
+- Billiger stabiler High-Fallback liegt auf der echten bestehenden
+  Ground-Farbe: nur Opt-in mit tatsaechlichem bestehenden Water/
+  E252-Skyfarbprofil, ausschliesslich pixelweise nasse nicht unter
+  Wasser liegende Erde. Keine neue Uhr/Beleuchtung/Texture und keine
+  dynamische Reflexionsbehauptung bei ausgeschalteter oder
+  nichttragfaehiger GPU-Kopie. Low/Medium/Default bleiben unveraendert.
+- Der Install-Hook muss noch im bestehenden Native Visual Owner
+  einmalig registriert werden, nicht im globalen Altspiel. Keine
+  lokale Ausfuehrung, kein Compile-/Bild-/Performancebeleg. Der
+  aktuelle Shader muss insbesondere mit TAA/DepthPrepass und dem
+  echten Tiefengleichheitspass gegen die Originalgeometrie geprueft werden.

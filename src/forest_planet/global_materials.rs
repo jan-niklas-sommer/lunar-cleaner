@@ -28,6 +28,7 @@ mod ground_detail;
 #[path = "global_wetness.rs"]
 mod wetness;
 pub use wetness::MeltWetness;
+pub(crate) use wetness::PublishedWetAtlas;
 #[path = "global_wet_mirror.rs"]
 mod wet_mirror;
 pub(crate) use wet_mirror::WetMirror;
@@ -52,6 +53,11 @@ pub struct Pigment {
     wetness: Handle<Image>,
     #[uniform(108)]
     water_bed: Vec4,
+    // Optional native High wet-surface fallback from the existing sky owner.
+    #[uniform(109)]
+    wet_sky_horizon:Vec4,
+    #[uniform(110)]
+    wet_sky_zenith:Vec4,
 }
 impl MaterialExtension for Pigment {
     fn fragment_shader() -> ShaderRef {
@@ -61,6 +67,15 @@ impl MaterialExtension for Pigment {
 pub type Ground = ExtendedMaterial<StandardMaterial, Pigment>;
 #[derive(Resource)]
 struct Palette(Handle<Ground>);
+/// Explicit native optical-only High feature. No new sky/light owner.
+#[derive(Resource)]
+pub(crate) struct WetGroundSkyFallback;
+pub(crate) fn shared_ground_handle(world:&World)->Option<Handle<Ground>> {
+    Some(world.get_resource::<Palette>()?.0.clone())
+}
+pub(crate) fn ground_wet_atlas(ground:&Ground)->&Handle<Image> {
+    &ground.extension.wetness
+}
 
 pub struct GlobeMaterials;
 impl Plugin for GlobeMaterials {
@@ -103,6 +118,8 @@ fn palette(
             lake_radius: 0.,
             wetness: images.add(wetness::empty_atlas()),
             water_bed: Vec4::ZERO,
+            wet_sky_horizon:Vec4::ZERO,
+            wet_sky_zenith:Vec4::ZERO,
         },
     })));
 }
@@ -113,11 +130,24 @@ fn sync_water_bed(
     water: Option<Res<crate::global_streaming_render::WaterBedRead>>,
     palette: Res<Palette>,
     mut ground: ResMut<Assets<Ground>>,
+    sky:Option<Res<crate::global_streaming_render::GlobalWaterSettings>>,
+    wet_fallback:Option<Res<WetGroundSkyFallback>>,
 ) {
     let next = water.as_ref().map_or(Vec4::ZERO, |w| w.0);
-    if ground.get(&palette.0).is_some_and(|m| m.extension.water_bed != next) {
+    // Borrow the same actual current E252 colours as existing water. Even
+    // without an adequate GPU/depth/copy the cheap wet sky fallback remains.
+    // Default, Medium/Low and non-native callers retain the original pigment.
+    let (horizon,zenith)=sky.as_deref().filter(|s|wet_fallback.is_some()
+        &&s.quality==crate::global_streaming_render::GlobalWaterQuality::High
+        &&s.sky_horizon.is_finite()&&s.sky_zenith.is_finite()).map_or((Vec4::ZERO,Vec4::ZERO),|s|
+        (s.sky_horizon.clamp(Vec3::ZERO,Vec3::splat(1.75)).extend(1.0),
+         s.sky_zenith.clamp(Vec3::ZERO,Vec3::splat(1.75)).extend(0.0)));
+    if ground.get(&palette.0).is_some_and(|m| m.extension.water_bed != next
+        ||m.extension.wet_sky_horizon!=horizon||m.extension.wet_sky_zenith!=zenith) {
         if let Some(mut material) = ground.get_mut(&palette.0) {
             material.extension.water_bed = next;
+            material.extension.wet_sky_horizon=horizon;
+            material.extension.wet_sky_zenith=zenith;
         }
     }
 }
@@ -133,6 +163,7 @@ fn upload_wetness(
     let Some(bytes) = wetness.advance(f64::from(time.delta_secs())) else { return; };
     if let Some(mut image) = images.get_mut(&material.extension.wetness) {
         image.data = Some(bytes);
+        wetness.note_published(material.extension.wetness.id());
     }
 }
 

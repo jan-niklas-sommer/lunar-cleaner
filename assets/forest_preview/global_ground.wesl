@@ -13,6 +13,8 @@ import package::forest_preview::global_melt_wetness::melt_wetness;
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var<uniform> chart: mat3x3<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var<uniform> lake_radius: f32;
 @group(constants::MATERIAL_BIND_GROUP) @binding(108) var<uniform> water_bed: vec4<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(109) var<uniform> wet_sky_horizon: vec4<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(110) var<uniform> wet_sky_zenith: vec4<f32>;
 
 // These axes rotate the large colour masses away from both the cube
 // tessellation and the three projections of the small painted marks.
@@ -142,7 +144,23 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     input.N = relief(in.world_position.xyz,input.N,paint.b);
     apply_decals(&input);
+    var lit = apply_pbr_lighting(input);
+    // Exact current existing E252 sky palette only in the explicit native
+    // High experiment; stable, cheap fallback without the screen copy.
+    // No change on dry/submerged ground or the original Low/Medium/default.
+    if wet_sky_horizon.w>0.5 && wet>0.0 {
+        let dry_wet=wet*(1.0-smoothstep(-0.15,-0.025,depth));
+        if dry_wet>0.0 {
+            let v=normalize(input.V);
+            let reflected=reflect(-v,input.N);
+            let sky_up=clamp(dot(reflected,normalize(in.world_normal)),0.0,1.0);
+            let sky=mix(wet_sky_horizon.rgb,wet_sky_zenith.rgb,smoothstep(0.05,0.85,sky_up));
+            let fresnel=0.04+0.96*pow(1.0-clamp(dot(input.N,v),0.0,1.0),5.0);
+            let amount=dry_wet*dry_wet*(0.035+0.10*fresnel);
+            lit=vec4<f32>(mix(lit.rgb,sky,amount),lit.a);
+        }
+    }
     var out: FragmentOutput;
-    out.color = main_pass_post_lighting_processing(input,apply_pbr_lighting(input));
+    out.color = main_pass_post_lighting_processing(input,lit);
     return out;
 }
