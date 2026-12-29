@@ -1794,34 +1794,6 @@
       "updated": "2026-12-29T15:08:18+00:00"
     },
     {
-      "task": "E266-V9-NATIVE-PRESENT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_session_audio.rs",
-        "src/forest_planet/global_tool_presentation.rs",
-        "src/forest_planet/global_preview_audio.rs",
-        "src/forest_planet/global_session_audio.rs",
-        "docs/abnahme/E266-guest-equipment-v9.md"
-      ],
-      "note": "7d33cf42 actual V9 original accepted native visuals/audio and original wetness/glow hooks, independent static QA, native E250 proof pending",
-      "updated": "2026-12-29T15:19:12+00:00"
-    },
-    {
-      "task": "E254-ACTUAL-WATER-RINGS",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_water.rs",
-        "assets/forest_preview/global_water.wesl",
-        "examples/support/forest_session_water_rings.rs",
-        "docs/abnahme/E254-water-rings.md"
-      ],
-      "note": "Actual confirmed shallow submerged heat receipt only, bounded local radial water ring material, existing water clipped surfaces; no false shore splash",
-      "updated": "2026-12-29T15:12:37+00:00"
-    },
-    {
       "task": "E253-ORIGINAL-THERMAL-GLOW",
       "slot": null,
       "state": "ready",
@@ -1832,19 +1804,6 @@
       ],
       "note": "202104b4 original mount and actual thermal source, native hook 7d33cf42; E250 native proof pending",
       "updated": "2026-12-29T15:16:23+00:00"
-    },
-    {
-      "task": "E266-V9-PURCHASE-LABEL",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/studio/cozy_menu/mod.rs",
-        "examples/studio_cozy_menu.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "docs/abnahme/E266-V9-native.md"
-      ],
-      "note": "a0298af2 honest action labels native selected/owned/price",
-      "updated": "2026-12-29T15:19:38+00:00"
     },
     {
       "task": "E266-ALL14-SAVE-CATALOG",
@@ -1911,6 +1870,22 @@
       ],
       "note": "One explicit compact compensated actual paid frontier and compact replica metadata, leaf deltas and legacy old bytes unchanged; no activation until typed selection",
       "updated": "2026-12-29T15:21:30+00:00"
+    },
+    {
+      "task": "E254-ACTUAL-WATER-RINGS",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_water.rs",
+        "assets/forest_preview/global_water.wesl",
+        "examples/support/forest_session_water_rings.rs",
+        "docs/abnahme/E254-water-rings.md",
+        "src/forest_planet/global_streaming_render.rs",
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_fieldbook_session.rs"
+      ],
+      "note": "Actual shallow local ring effect plus smallest same-frame existing provider re-export, visual hook and Book visibility readiness set; no other authority changes",
+      "updated": "2026-12-29T15:22:15+00:00"
     }
   ],
   "acks": [
@@ -1972,5 +1947,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:21:31+00:00"
+  "reported_at": "2026-12-29T15:22:15+00:00"
 }
