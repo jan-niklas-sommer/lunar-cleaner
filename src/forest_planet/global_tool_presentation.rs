@@ -23,7 +23,17 @@ pub struct LateConfiguredPaint;
 #[derive(SystemSet, Debug, Eq, PartialEq, Clone, Copy, Hash)]
 struct LateConfiguredDraw;
 pub(crate) fn set_late_configured_paint(world:&mut World,enabled:bool){
+    // Configured/remote producer already chooses the existing single draw
+    // after Animate/Mount. Actual local object geometry also requires that
+    // same late phase, even when no configured/remote event exists.
+    let enabled=enabled||runtime::native_object_draw_pending(world);
     if let Some(mut mode)=world.get_resource_mut::<runtime::LatePaint>(){mode.0=enabled;}
+}
+pub(crate) fn mark_native_object_receiver(view:&mut ToolView){view.set_native_object_receiver();}
+pub(crate) fn native_object_strokes(world:&World)->[Option<runtime::strokes::NativeObjectStrokeRead>;2]{runtime::native_object_strokes(world)}
+pub(crate) fn authorize_native_object_strokes(world:&mut World,allowed:[bool;2]){
+    let current=runtime::native_object_draw_pending(world)&&late_configured_paint_enabled(world);
+    if let Some(mut gate)=world.get_resource_mut::<runtime::ObjectPaintGate>(){gate.0=if current{allowed}else{[false;2]};}
 }
 pub(crate) fn late_configured_paint_enabled(world:&World)->bool{
     world.get_resource::<runtime::LatePaint>().is_some_and(|mode|mode.0)

@@ -30,10 +30,10 @@ const BOUND_MARGIN_M:f32=0.025;
 /// Actual first-hit, current rendered per-object geometry. Not derivable
 /// from wire coordinates, a DecorId alone, or a guessed receiving plane.
 #[derive(Clone,Copy)]
-pub(super) struct ObjectPaintReceiver{geometry:ActiveObjectGeometry,mesh:AssetId<Mesh>,frame:LocalFrame,
+pub(crate) struct ObjectPaintReceiver{geometry:ActiveObjectGeometry,mesh:AssetId<Mesh>,frame:LocalFrame,
     point:Vec3,normal:Vec3,source:u64,revision:u64}
 impl ObjectPaintReceiver{
-    pub(super) fn from_contact(world:&World,frame:LocalFrame,hit:ObjectFrostContact,source:u64,revision:u64)->Option<Self>{
+    pub(crate) fn from_contact(world:&World,frame:LocalFrame,hit:ObjectFrostContact,source:u64,revision:u64)->Option<Self>{
         let geometry=hit.geometry;
         if hit.site.id!=geometry.id||hit.site.surface!=geometry.surface||geometry.surface==ObjectSurface::VegetationSource{return None;}
         let point=frame.body_to_local(hit.live_body_point).as_vec3();
@@ -41,8 +41,16 @@ impl ObjectPaintReceiver{
         let value=Self{geometry,mesh:world.get::<Mesh3d>(geometry.mesh)?.0.id(),frame,point,normal,source,revision};
         value.current(world,frame).then_some(value)
     }
-    pub(super) fn same_geometry(self,other:Self)->bool{
+    pub(crate) fn same_geometry(self,other:Self)->bool{
         self.geometry==other.geometry&&self.mesh==other.mesh&&self.frame==other.frame&&self.source==other.source&&self.revision==other.revision
+    }
+    /// The existing local Animate may retain a tiny matched fade. Bind the
+    /// EXACT plane its Sculpt will use, only within the genuine current hit's
+    /// tolerance. Actual triangles must still clear this actual draw plane.
+    pub(crate) fn for_stroke_plane(mut self,point:Vec3,normal:Vec3)->Option<Self>{
+        let normal=normal.try_normalize()?;
+        if !point.is_finite()||point.distance(self.point)>0.002||normal.dot(self.normal)<0.9995{return None;}
+        self.point=point;self.normal=normal;Some(self)
     }
     fn current(self,world:&World,frame:LocalFrame)->bool{
         let e=self.geometry.mesh;let expected=e.to_bits();
@@ -61,7 +69,22 @@ impl ObjectPaintReceiver{
 /// re-proven ground receiver permits terrain exclusion. An actual object
 /// receiver permits its own strict behind-plane geometry, never terrain.
 #[derive(Clone,Copy)]
-pub(super) struct RemotePaintVolume{pub center:Vec3,pub radius:f32,pub ground:Option<(Vec3,Vec3)>,pub object:Option<ObjectPaintReceiver>}
+pub(crate) struct RemotePaintVolume{pub center:Vec3,pub radius:f32,pub ground:Option<(Vec3,Vec3)>,pub object:Option<ObjectPaintReceiver>}
+/// Actual local configured selection, separate from a remote observer's
+/// V9/V10/V13 lease. Only exact current local Solo/Host or authenticated
+/// own Guest V10 may submit positive object paint in this scope.
+#[derive(Clone,Copy)]
+pub(crate) struct LocalConfiguredPaintScope{
+    pub world:replica::WorldIdentity,pub source:u64,pub marks:global_object_frost::ObjectPresentationStamp,
+    pub frame:LocalFrame,pub index:usize,pub guest:Option<(transport::SessionBinding,transport::GuestEquipment)>,
+}
+/// Actual native local direct actor; own Guest V8 and V9 are distinct from
+/// remote subscriptions. Legacy Solo may have no network/extended identity.
+#[derive(Clone,Copy)]
+pub(crate) struct LocalDirectPaintScope{
+    pub role:SessionRole,pub world:Option<replica::WorldIdentity>,pub source:u64,pub marks:global_object_frost::ObjectPresentationStamp,
+    pub frame:LocalFrame,pub index:usize,pub guest:Option<(transport::SessionBinding,Option<transport::GuestEquipment>)>,
+}
 #[derive(Default,Clone,Copy)]
 pub(super) struct OpenHeatVolumes {pub source_open:bool,pub contact_open:bool,pub source_region:Option<OpenSourceRegion>}
 /// Exact exposed portion of the already proven source sphere. Do not treat
@@ -215,9 +238,43 @@ impl HeatVolumeProbe {
             };
             remote_tool_scene_current(world,frame,s).then_some(s)
         }));
+        self.prove_paint_spheres(world,frame,spheres)
+    }
+    /// Same geometric proof/cache as remote paint, but the LOCAL configured
+    /// actor has its own authenticated selection/scene. Never borrow V13 or
+    /// V11 readiness. Only an actual object receiving plane is accepted.
+    pub(super) fn prove_local_configured_objects(&mut self,world:&mut World,generation:u64,scope:LocalConfiguredPaintScope,
+        volumes:[Option<RemotePaintVolume>;2])->[bool;2]{
+        if generation==0{return [false;2];}
+        if self.generation!=Some(generation){self.clear();self.generation=Some(generation);}
+        let spheres=volumes.map(|v|v.and_then(|v|{
+            let object=v.object?;
+            if v.ground.is_some()||!v.center.is_finite()||!v.radius.is_finite()||v.radius<=0.||v.radius>5.75
+                ||!object.current(world,scope.frame)||(v.center-object.point).dot(object.normal)<=RECEIVER_TOL_M{return None;}
+            let s=Sphere{center:v.center,radius:v.radius+BOUND_MARGIN_M,receiver:None,object:Some(object)};
+            local_configured_scene_current(world,scope,s).then_some(s)
+        }));
+        self.prove_paint_spheres(world,scope.frame,spheres)
+    }
+    /// Actual current native direct strokes only, same strict object plane
+    /// proof as configured and remote. No new query/renderer or cache.
+    pub(super) fn prove_local_direct_objects(&mut self,world:&mut World,generation:u64,scope:LocalDirectPaintScope,
+        volumes:[Option<RemotePaintVolume>;2])->[bool;2]{
+        if generation==0{return [false;2];}
+        if self.generation!=Some(generation){self.clear();self.generation=Some(generation);}
+        let spheres=volumes.map(|v|v.and_then(|v|{
+            let object=v.object?;
+            if v.ground.is_some()||!v.center.is_finite()||!v.radius.is_finite()||v.radius<=0.||v.radius>5.75
+                ||!object.current(world,scope.frame)||(v.center-object.point).dot(object.normal)<=RECEIVER_TOL_M{return None;}
+            let s=Sphere{center:v.center,radius:v.radius+BOUND_MARGIN_M,receiver:None,object:Some(object)};
+            local_direct_scene_current(world,scope,s).then_some(s)
+        }));
+        self.prove_paint_spheres(world,scope.frame,spheres)
+    }
+    fn prove_paint_spheres(&mut self,world:&mut World,frame:LocalFrame,spheres:[Option<Sphere>;2])->[bool;2]{
         let mut open=solid_clearance(world,spheres);
         let mut build_budget=MAX_TERRAIN_TRIANGLES;let mut inspect_budget=MAX_TERRAIN_TRIANGLES;
-        for (i,s) in spheres.into_iter().enumerate(){if open[i]{open[i]=s.is_some_and(|s|self.terrain_clearance(world,frame,s,&mut build_budget,&mut inspect_budget));}}
+        for(i,s)in spheres.into_iter().enumerate(){if open[i]{open[i]=s.is_some_and(|s|self.terrain_clearance(world,frame,s,&mut build_budget,&mut inspect_budget));}}
         open
     }
     fn terrain_clearance(&mut self,world:&World,frame:LocalFrame,s:Sphere,build:&mut usize,inspect:&mut usize)->bool {
@@ -347,6 +404,81 @@ fn remote_scene_current(world:&World,frame:LocalFrame,s:Sphere,held_tools:bool)-
         ||view.terrain.sample(dir).is_none_or(|g|g.water!=terrain::WaterKind::Dry)||frost.frost_at(dir).is_none(){return false;}
     let reach=f64::from(s.center.length()+s.radius)+16.;
     reach.is_finite()&&bridge.local_ready_current(world,p.dir,frame,reach)
+}
+fn local_configured_scene_current(world:&World,scope:LocalConfiguredPaintScope,s:Sphere)->bool{
+    let Some(p)=world.get_resource::<Pilot>()else{return false;};
+    let Some(play)=world.get_resource::<NativeSessionPlay>()else{return false;};
+    let Some(view)=world.get_resource::<WorldView>()else{return false;};
+    let Some(decor)=world.get_resource::<GlobalDecorBridge>()else{return false;};
+    let Some(stream)=world.get_resource::<GlobalStreamRender>()else{return false;};
+    let Some(frost)=play.bridge.surface()else{return false;};
+    let Some(dir)=scope.frame.local_to_body(s.center.as_dvec3()).try_normalize()else{return false;};
+    let Some(id)=transport::EQUIPMENT_IDS.get(scope.index).copied().filter(|_|scope.index>=transport::DIRECT_COUNT)else{return false;};
+    let tool=match (scope.guest,play.bridge.role()){
+        (None,SessionRole::Solo|SessionRole::Host) if play.bridge.extended_world_identity()==Some(scope.world)=>
+            play.bridge.economy().filter(|e|e.selected_index()==scope.index).map(|e|e.selected()),
+        (Some((binding,eq)),SessionRole::Guest) if binding.peer==preview_coop::GUEST_PEER&&binding.world==scope.world
+            &&play.bridge.network_world()==Some(binding.world)&&play.bridge.guest_session()==Some(binding.session)
+            &&play.bridge.guest_equipment_v10_status().1&&play.bridge.guest_equipment_pending().is_none()
+            &&play.guest_camera_frame==Some(scope.frame)&&play.bridge.confirmed_guest_body_pose().is_some()=>
+            play.controls.guest_equipped_tool(&play.bridge).filter(|(current,_,_)|*current==eq&&usize::from(eq.index)==scope.index).map(|(_,tool,_)|tool),
+        _=>None,
+    };
+    if tool.is_none_or(|t|!t.supported||t.id!=id||!matches!(&t.effect,preview_economy::ForestHeatEffect::Configured(_)))
+        ||!play.bridge.configured_heat_capability()||play.bridge.source_sequence()!=Some(scope.source)
+        ||play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())!=Some(scope.marks)||play.object_stamp!=Some(scope.marks)
+        ||play.object_scene_frame!=Some(scope.frame)||play.bridge.guest_session()!=play.object_guest_session
+        ||p.frame!=scope.frame||stream.frame()!=scope.frame||!stream.observers_ready()||view.center!=Some(p.dir)
+        ||play.shop||play.fatal_visual||!play.history_ready||!play.snow_ready||play.bridge.fault().is_some()
+        ||world.get_resource::<cozy_menu::FieldState>().is_some_and(|v|!v.is_hidden())
+        ||world.get_resource::<native_interface::NativeMapFrame>().is_some_and(|m|m.blocks_input())
+        ||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open())
+        ||world.get_resource::<MountedToolRead>().is_none_or(|r|r.id!=Some(id)||r.frame!=Some(scope.frame))
+        ||global_tool_presentation::actual_mounted_root(world,id).is_none()||!world.contains_resource::<Assets<Mesh>>()
+        ||view.terrain.sample(dir).is_none_or(|g|g.water!=terrain::WaterKind::Dry)||frost.frost_at(dir).is_none(){return false;}
+    let reach=f64::from(s.center.length()+s.radius)+16.;
+    reach.is_finite()&&decor.local_ready_current(world,p.dir,scope.frame,reach)
+}
+fn local_direct_scene_current(world:&World,scope:LocalDirectPaintScope,s:Sphere)->bool{
+    let Some(p)=world.get_resource::<Pilot>()else{return false;};
+    let Some(play)=world.get_resource::<NativeSessionPlay>()else{return false;};
+    let Some(view)=world.get_resource::<WorldView>()else{return false;};
+    let Some(decor)=world.get_resource::<GlobalDecorBridge>()else{return false;};
+    let Some(stream)=world.get_resource::<GlobalStreamRender>()else{return false;};
+    let Some(frost)=play.bridge.surface()else{return false;};
+    let Some(dir)=scope.frame.local_to_body(s.center.as_dvec3()).try_normalize()else{return false;};
+    let Some(id)=transport::EQUIPMENT_IDS.get(scope.index).copied().filter(|_|scope.index<transport::DIRECT_COUNT)else{return false;};
+    if play.bridge.role()!=scope.role{return false;}
+    let tool=match (scope.guest,scope.role){
+        (None,SessionRole::Solo) if play.bridge.extended_world_identity()==scope.world=>
+            play.bridge.economy().filter(|e|e.selected_index()==scope.index).map(|e|e.selected()),
+        (None,SessionRole::Host) if scope.world.is_some()&&play.bridge.network_world()==scope.world=>
+            play.bridge.economy().filter(|e|e.selected_index()==scope.index).map(|e|e.selected()),
+        (Some((binding,eq)),SessionRole::Guest) if binding.peer==preview_coop::GUEST_PEER&&Some(binding.world)==scope.world
+            &&play.bridge.network_world()==Some(binding.world)&&play.bridge.guest_session()==Some(binding.session)
+            &&play.guest_camera_frame==Some(scope.frame)&&play.bridge.confirmed_guest_body_pose().is_some()=>match eq{
+                Some(eq) if play.bridge.guest_equipment_v9_status().1&&play.bridge.guest_equipment_pending().is_none()=>
+                    play.controls.guest_equipped_tool(&play.bridge).filter(|(current,_,_)|*current==eq&&usize::from(eq.index)==scope.index).map(|(_,tool,_)|tool),
+                None if scope.index==0&&play.bridge.guest_action_v8_status().1=>play.controls.guest_idle_tool(&play.bridge),
+                _=>None,
+            },
+        _=>None,
+    };
+    if tool.is_none_or(|t|!t.supported||t.id!=id||!matches!(&t.effect,preview_economy::ForestHeatEffect::Direct))
+        ||play.bridge.source_sequence()!=Some(scope.source)||play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())!=Some(scope.marks)
+        ||play.object_stamp!=Some(scope.marks)||play.object_scene_frame!=Some(scope.frame)||play.bridge.guest_session()!=play.object_guest_session
+        ||p.frame!=scope.frame||stream.frame()!=scope.frame||!stream.observers_ready()||view.center!=Some(p.dir)
+        ||play.shop||play.fatal_visual||!play.history_ready||!play.snow_ready||play.bridge.fault().is_some()
+        ||world.get_resource::<cozy_menu::FieldState>().is_some_and(|v|!v.is_hidden())
+        ||world.get_resource::<native_interface::NativeMapFrame>().is_some_and(|m|m.blocks_input())
+        ||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open())
+        ||world.get_resource::<MountedToolRead>().is_none_or(|r|r.id!=Some(id)||r.frame!=Some(scope.frame)||r.outlet_local.is_none())
+        // Hauch uses the real mount owner's existing authored lower-visor
+        // outlet (no physical held tool root). All physical tools prove it.
+        ||scope.index!=0&&global_tool_presentation::actual_mounted_root(world,id).is_none()||!world.contains_resource::<Assets<Mesh>>()
+        ||view.terrain.sample(dir).is_none_or(|g|g.water!=terrain::WaterKind::Dry)||frost.frost_at(dir).is_none(){return false;}
+    let reach=f64::from(s.center.length()+s.radius)+16.;
+    reach.is_finite()&&decor.local_ready_current(world,p.dir,scope.frame,reach)
 }
 fn scene_spheres(world:&World,frame:LocalFrame,prepared:&ToolSubmission,mounted:MountedToolRead,direct_ground:bool,
     vol:global_heat_lighting::HeatOpenVolume)->Option<(Option<Sphere>,Option<Sphere>)>{
