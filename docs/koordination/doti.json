@@ -1916,21 +1916,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E256-ACTUAL-STAGED-FLEET-LOD",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet/art.rs",
-        "src/forest_planet/fleet/art_lod.rs",
-        "src/forest_planet/fleet/mod.rs",
-        "src/forest_planet/fleet/joints.rs",
-        "examples/support/forest_session_fleet.rs",
-        "docs/abnahme/E256-fleet-lod.md"
-      ],
-      "note": "One exact original hidden PendingRig verified complete ready source before actual old canonical Rig promotion, same motion, fixed hysteresis and seated LOD0, no old despawn hole or duplicate collision/shadow/audio; fade separate",
-      "updated": "2026-12-29T19:01:59+00:00"
-    },
-    {
       "task": "E249-ACTUAL-PEER-HOST-CONTROLS",
       "slot": 2,
       "state": "working",
@@ -2002,6 +1987,19 @@
       ],
       "note": "Exact distinct explicit fresh Solo immutable current track source terms original pins, old None exact profile bytes preserved, one actual owner live Frost forwarding and native pose/restore validation; central selector later; no migration",
       "updated": "2026-12-29T19:08:43+00:00"
+    },
+    {
+      "task": "E256-ACTUAL-FLEET-VARIANT-WITNESS",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/art_lod.rs",
+        "examples/support/forest_session_dry_wear.rs",
+        "examples/support/forest_session_visuals.rs",
+        "docs/abnahme/E256-fleet-lod.md"
+      ],
+      "note": "Exact original verified pending and active original dry-wear variant owner read, actual source None Visibility normalized to required default Inherited, no canonical Rig restart or fake material/source",
+      "updated": "2026-12-29T19:11:38+00:00"
     }
   ],
   "acks": [
@@ -2066,5 +2064,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:08:44+00:00"
+  "reported_at": "2026-12-29T19:11:39+00:00"
 }
