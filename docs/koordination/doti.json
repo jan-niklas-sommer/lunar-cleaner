@@ -1932,22 +1932,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E256-ACTUAL-PARKED-FLEET-FADE",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet/art_lod.rs",
-        "src/forest_planet/fleet/art_lod_fade.rs",
-        "src/forest_planet/fleet/joints.rs",
-        "src/forest_planet/fleet/mod.rs",
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_session_dry_wear.rs",
-        "docs/abnahme/E256-fleet-lod.md"
-      ],
-      "note": "Opt-in real stable parked original full scene crossfade using finite palette and exact source/pose/material proof; unsupported states atomic fail closed, one owner collider and shadow, no tests",
-      "updated": "2026-12-29T19:14:39+00:00"
-    },
-    {
       "task": "E249-ACTUAL-FAR-OPTICAL-ENVELOPES",
       "slot": 2,
       "state": "working",
@@ -2007,6 +1991,19 @@
       ],
       "note": "Actual existing source current positive canonical completed flow visible original physical cable/connector feedback, no fabricated demand or extra ledger; separate minimum integration hook later",
       "updated": "2026-12-29T19:19:21+00:00"
+    },
+    {
+      "task": "E256-ACTUAL-SHADOW-START-PHASE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_decor_fade.rs",
+        "examples/support/forest_session_terrain_fade.rs",
+        "docs/abnahme/E256-decor-lod.md",
+        "docs/abnahme/E256-terrain-lod.md"
+      ],
+      "note": "Exact concrete existing complementary palette phase0 CPU sole incoming shadow visibility dropout, phase1 minimum only; no new renderer or perf test",
+      "updated": "2026-12-29T19:23:41+00:00"
     }
   ],
   "acks": [
@@ -2071,5 +2068,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:21:30+00:00"
+  "reported_at": "2026-12-29T19:23:41+00:00"
 }
