@@ -37,9 +37,13 @@ struct GlowState {
 /// The same existing native presenter, after its actual current HeatLighting
 /// observation has been consumed and before visibility/material publication.
 pub(super) fn install(app:&mut App) {
-    app.init_resource::<GlowState>().add_systems(PostUpdate,(watch_sources,synchronize).chain()
-        .after(HeatLightingPresent).before(AssetEventSystems)
-        .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
+    let native_book=app.world().contains_resource::<native_book::NativeBookController>();
+    app.init_resource::<GlowState>();
+    let systems=(watch_sources,synchronize).chain().after(HeatLightingPresent)
+        .before(AssetEventSystems).before(bevy::camera::visibility::VisibilitySystems::CheckVisibility);
+    // Keep the historical no-fieldbook schedule unchanged.
+    if native_book {app.add_systems(PostUpdate,systems.after(native_book::NativeBookVisibilityReady));}
+    else {app.add_systems(PostUpdate,systems);}
 }
 fn watch_sources(mut events:MessageReader<AssetEvent<StandardMaterial>>,mut state:ResMut<GlowState>) {
     if events.len()>MAX_MATERIAL_EVENTS {
@@ -63,12 +67,20 @@ fn current(world:&World)->Option<Current>{
         ||!matches!(play.bridge.role(),SessionRole::Solo|SessionRole::Host)
         ||!world.get_resource::<cozy_menu::FieldState>()?.is_hidden()
         ||world.get_resource::<native_interface::NativeMapFrame>()?.blocks_input(){return None;}
+    let pilot=world.get_resource::<Pilot>()?;
+    if play.normal_tree_tag.is_some() {
+        let stream=world.get_resource::<GlobalStreamRender>()?;
+        if !normal_foot_is_current(play,pilot,stream,world.get_resource::<GlobalDecorBridge>(),
+            world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>()){
+            return None;
+        }
+    }
     let selected=play.bridge.economy()?.selected();
     if !matches!(&selected.effect,preview_economy::ForestHeatEffect::Direct){return None;}
     let slot=TERMS.iter().position(|term|term.id==selected.id.as_str())?;
     let term=&TERMS[slot];let read=world.get_resource::<MountedToolRead>()?;
     if state.mounted_id!=Some(term.id)||read.id!=Some(term.id)
-        ||read.frame!=Some(world.get_resource::<Pilot>()?.frame)
+        ||read.frame!=Some(pilot.frame)
         ||!read.outlet_local.is_some_and(|p|p.is_finite()){return None;}
     let root=global_tool_presentation::actual_mounted_root(world,term.id)?;
     let glow=world.get_resource::<GlobalHeatLighting>()?.glow(HeatOwner{actor:1,mount:state.mount_generation})?;

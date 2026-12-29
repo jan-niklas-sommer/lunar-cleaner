@@ -77,6 +77,9 @@ struct Candidate {
 }
 
 pub(super) fn install(app:&mut App,root:&std::path::Path) {
+    // This adapter already needs the actual native fieldbook read. Do not
+    // install another material/plugin on historical non-fieldbook routes.
+    if !app.world().contains_resource::<native_book::NativeBookController>(){return;}
     if !root.join(SHADER).is_file(){
         warn!("E251 object wet pigment unavailable: missing packaged shader");
         return;
@@ -84,6 +87,7 @@ pub(super) fn install(app:&mut App,root:&std::path::Path) {
     app.add_plugins(MaterialPlugin::<WetMaterial>::default())
         .init_resource::<WetState>()
         .add_systems(PostUpdate,synchronize.after(native_object_scene)
+            .after(native_book::NativeBookVisibilityReady)
             .after(TransformSystems::Propagate)
             .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
             .before(bevy::asset::AssetEventSystems)
@@ -113,7 +117,12 @@ fn current(world:&World)->Option<CurrentRead> {
         ||play.object_scene_frame!=Some(pilot.frame)||play.object_stamp!=Some(stamp)
         ||play.object_guest_session!=guest
         ||(role==SessionRole::Guest&&(guest.is_none()||play.guest_camera_frame!=Some(pilot.frame)))
-        ||!stream.observers_ready()||stream.frame()!=pilot.frame
+        ||!stream.observers_ready()||stream.frame()!=pilot.frame||stream.stats().last_error.is_some()
+        // The current actual camera/HD stationary-foot publication has
+        // already run. Its stamp includes the same Frost, bank and scene;
+        // never retain a prior visible material tail while the view loads.
+        ||(play.normal_tree_tag.is_some()&&!normal_foot_is_current(play,pilot,stream,Some(decor),
+            world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>()))
         // WorldView.center is published by the one native decor/homebase
         // owner only after local readiness. Recheck that exact current view
         // and presentation key, not another all-resident readiness scan.
