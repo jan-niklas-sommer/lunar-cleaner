@@ -331,6 +331,7 @@ fn combine(a: &mut MovementStep, b: MovementStep) {
     a.blocked |= b.blocked;
     a.jumped |= b.jumped;
     a.landed |= b.landed;
+    a.entered_water |= b.entered_water;
     a.substeps += b.substeps;
 }
 
@@ -729,6 +730,37 @@ impl GlobalPeerMovement {
 #[cfg(test)]
 mod swept_movement_regressions {
     use super::*;
+    #[test]
+    fn water_entry_survives_active_and_passive_peer_slices() {
+        let active = MovementStep {
+            advanced_m: 0.125,
+            simulated_dt_s: 0.05,
+            jumped: true,
+            substeps: 2,
+            ..Default::default()
+        };
+        let passive = MovementStep {
+            simulated_dt_s: 0.025,
+            landed: true,
+            substeps: 1,
+            ..Default::default()
+        };
+        for (active_entered, passive_entered) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut total = MovementStep::default();
+            combine(&mut total, MovementStep { entered_water: active_entered, ..active });
+            assert_eq!(total.entered_water, active_entered);
+            combine(&mut total, MovementStep { entered_water: passive_entered, ..passive });
+            assert_eq!(total.entered_water, active_entered || passive_entered);
+            assert_eq!(total.advanced_m, active.advanced_m + passive.advanced_m);
+            assert_eq!(total.simulated_dt_s, active.simulated_dt_s + passive.simulated_dt_s);
+            assert_eq!(total.substeps, 3);
+            assert!(total.jumped && total.landed);
+            assert!(!total.blocked);
+            combine(&mut total, MovementStep::default());
+            assert_eq!(total.entered_water, active_entered || passive_entered);
+        }
+    }
+
     #[test]
     fn authenticated_peer_sweeps_staged_body_and_keeps_rejected_pose() {
         let terrain=ForestTerrain::with_settings(42,2000.,ForestTerrainSettings{
