@@ -262,7 +262,11 @@ fn tick_actual_industry<'a>(world:&'a World,play:&'a mut NativeSessionPlay,owner
     let scene=match (scene,fleet_power){
         (Some(s),Some(fleet))=>{
             let frame=play.bridge.extended_active_frame().ok_or("actual confirmed storage frame missing")?;
-            Some(s.with_storage_power(&play.bridge,frame,fleet)?)
+            // The same pending paid native topology gate used for robot
+            // movement also protects new HD parked-hull storage demand.
+            // Supply itself still ticks; prior Legacy behavior stays intact.
+            if !allow_robot_work&&(play.normal_tree_tag.is_some()||fleet.hd_wood_world().is_some()){Some(s)}
+            else{Some(s.with_storage_power(play,owner,frame,fleet)?)}
         },(Some(s),None)=>Some(s),(None,_)=>None,
     };
     let stream=world.resource::<GlobalStreamRender>();

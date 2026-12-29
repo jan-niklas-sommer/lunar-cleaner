@@ -515,6 +515,46 @@ pub(super) fn availability(world:&World)->Option<crate::fleet::FleetAvailability
     Some(fleet.availability_with_wood(view,pilot,play.bridge.economy()?,play.bridge.surface()?,paid.query(),mode,true,ready,grounded))
 }
 
+/// One operation-local parked Fleet demand for the same actual confirmed
+/// Industry/Storage frame. The Fleet is explicitly borrowed out of World
+/// by that owner; re-use the actual original HD collision read instead of
+/// pretending the missing Resource is an old unbound Legacy vehicle. No
+/// hull/pose authority or mutable battery leaves this call, just the real
+/// Fleet-created opaque non-copy storage demand.
+pub(super) fn prepare_industry_storage_demand(world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,
+    fleet:&Fleet,frame:ConfirmedWorldFrame)->Result<Option<crate::fleet::FleetStorageDemand>,String>{
+    let bridge=&play.bridge;let identity=owner.world_identity();
+    if bridge.role()!=SessionRole::Solo||bridge.extended_world_identity()!=Some(identity)
+        ||bridge.extended_active_frame()!=Some(frame)||bridge.fault().is_some()||owner.fault().is_some(){
+        return Err("foreign current industry Fleet storage authority".into());
+    }
+    let view=world.get_resource::<WorldView>().ok_or("actual storage vehicle terrain missing")?;
+    let frost=bridge.surface().ok_or("actual storage vehicle frost missing")?;
+    let paid=PaidObstacles::new(world.get_resource::<IndustryPresentation>(),world.get_resource::<RobotPresentation>());
+    let selected=play.normal_tree_tag.is_some()||fleet.hd_wood_world().is_some();
+    if !selected{
+        // Historical non-HD local storage contract, exactly as before.
+        return fleet.prepare_storage_power(view,frost,paid.query(),identity,frame);
+    }
+    let wood=(||{
+        let gate=world.get_resource::<NativeFleetFrame>()?;
+        let pilot=world.get_resource::<Pilot>()?;let stream=world.get_resource::<GlobalStreamRender>()?;
+        if !owner_current(play,owner,frame)||!gate.can_work(play)||!stream.observers_ready()||stream.stats().last_error.is_some(){return None;}
+        // A newly paid stage must really have its original support/physical
+        // geometry installed. An unresolved stage is not empty space.
+        let plan=native_homebase::ready_plan_with_owner(world,bridge,owner)?;
+        let paid_stage=owner.station_read(bridge).ok()?.paid_stage();
+        if !view.support.normal_vehicle_support_ready(plan,paid_stage.paid_wings().len()){return None;}
+        hd_read(play,owner,fleet,gate.hd_model_tag,pilot.frame,stream.stats().ticks,Some(pilot.dir),None,view,
+            world.get_resource::<GlobalDecorBridge>(),world.get_resource::<VerifiedOwnerTreeBank>()?,world.get_resource::<NativeOwnerTreeCollision>()?,
+            world.get_resource::<VerifiedHdFleetModelBank>()?,world.get_resource::<NativeFleetOriginals>()?)
+    })();
+    // Same exact bounded original woody + paid station/base swept-hull
+    // proof. An unknown current scene never falls back to legacy circles.
+    let Some(wood)=wood else{return Ok(None);};
+    fleet.prepare_storage_power_with_wood(view,frost,paid.query(),wood.mode(),identity,frame)
+}
+
 /// Exact operation-local routing for all actual session/vehicle/robot
 /// receipts. Only current active + staged chunks; no retained global key
 /// history or copied receipt payload to exhaust as the planet melts.

@@ -560,9 +560,10 @@ impl<'a> IndustryScene<'a>{
     /// Optional explicit storage-power profile. The call site holds the
     /// actual current active Solo Fleet and a validated local scene. This
     /// does not authorize any charging in inactive/guest/old profiles.
-    pub(super) fn with_storage_power(mut self,bridge:&GlobalSessionBridge,frame:global_world_time::ConfirmedWorldFrame,
-        fleet:&'a mut fleet::Fleet)->Result<Self,String>{
-        if bridge.role()!=SessionRole::Solo||bridge.extended_world_identity()!=Some(self.identity)
+    pub(super) fn with_storage_power(mut self,play:&NativeSessionPlay,owner:&global_extended_owner::ExtendedSessionOwner,
+        frame:global_world_time::ConfirmedWorldFrame,fleet:&'a mut fleet::Fleet)->Result<Self,String>{
+        let bridge=&play.bridge;
+        if owner.world_identity()!=self.identity||!owner.storage_power_enabled()||bridge.role()!=SessionRole::Solo||bridge.extended_world_identity()!=Some(self.identity)
             ||bridge.source_sequence()!=Some(self.source)||bridge.extended_active_frame()!=Some(frame)||bridge.fault().is_some(){
             return Err("foreign native storage power frame".into());
         }
@@ -570,10 +571,7 @@ impl<'a> IndustryScene<'a>{
             ||!self.world.get_resource::<GlobalStreamRender>().is_some_and(|s|s.observers_ready()){
             return Ok(self); // supply still advances independently; no local consumer
         }
-        let view=self.world.get_resource::<WorldView>().ok_or("actual storage vehicle terrain missing")?;
-        let frost=bridge.surface().ok_or("actual storage vehicle frost missing")?;
-        let paid=native_fleet::PaidObstacles::new(self.world.get_resource::<IndustryPresentation>(),self.world.get_resource::<native_robots::RobotPresentation>());
-        if let Some(demand)=fleet.prepare_storage_power(view,frost,paid.query(),self.identity,frame)?{
+        if let Some(demand)=native_fleet::prepare_industry_storage_demand(self.world,play,owner,fleet,frame)?{
             self.storage_power=Some(StoragePowerSink{fleet,demand:Some(demand),frame});
         }
         Ok(self)
