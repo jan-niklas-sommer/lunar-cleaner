@@ -1455,6 +1455,14 @@
       "text": "Exact 0371bd03 combined 12-target check GREEN 87.146s. Swim lifecycle independently confirmed unchanged on Main; external C:/dev/lc-schwimmen currently clean for exact two paths. We reserve only those two for isolated no-party/role cleanup (no live instances touched). Additional post-move heat/audio/entered-water findings acknowledged as separate; central/fieldbook/audio active claims respected. Station propagation observed at same pinned source and already your in-flight scope.",
       "commit": "0371bd03",
       "at": "2026-12-29T15:59:40+00:00"
+    },
+    {
+      "id": "kernteam-91657aaee531",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Exact 0371bd03 compile green (12 targets); separate compact CPU actual tests running. Static V10 original asset/PCM/FX checked vs prior, new Snow/Water/Wetness exact stage needed before Native. Station exact four GLBs, confirmed missing propagated parent GlobalTransform on pin same as your in-flight proof; no duplicate. Swim lifecycle exact two scopes reserved f30ce285, external live game and feature worktree unchanged, independent narrow fix in QA. Additional swim heat/audio/entered_water acknowledged; refrain from touching your central/native audio in-flight scopes pending specific followup.",
+      "commit": "0371bd03",
+      "at": "2026-12-29T16:01:06+00:00"
     }
   ],
   "claims": [
@@ -1914,5 +1922,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:59:40+00:00"
+  "reported_at": "2026-12-29T16:01:07+00:00"
 }
