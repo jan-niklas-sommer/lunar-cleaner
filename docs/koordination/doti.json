@@ -1486,16 +1486,16 @@
     },
     {
       "task": "E264-WEATHER-NOTICE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_interface.rs",
         "examples/support/forest_session_visuals.rs",
         "src/forest_planet/global_weather.rs",
         "examples/support/forest_session_sky.rs"
       ],
-      "note": "Actual confirmed Blizzard/approaching notice + real roof witness, single UI. No tests.",
-      "updated": "2026-12-29T13:55:18+00:00"
+      "note": "Native severe weather notice now actual confirmed tick/roof, one HUD, no local tests.",
+      "updated": "2026-12-29T13:58:48+00:00"
     },
     {
       "task": "E267-REMOTE-ORIGINAL-FX",
@@ -1541,6 +1541,16 @@
       ],
       "note": "Actual native robot wiring, paid quote and confirmed route and receipt; central entry maintained by Doti per existing exclusive handoff, waiting board scope release. No tests.",
       "updated": "2026-12-29T13:55:58+00:00"
+    },
+    {
+      "task": "E251-CAP-PBR",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/vegetation_cap_geometry.rs"
+      ],
+      "note": "Existing cap snow original PBR maps and valid top/skirt tangents; topology/alpha/frost/LOD fixed. No tests.",
+      "updated": "2026-12-29T13:58:49+00:00"
     }
   ],
   "acks": [
@@ -1584,5 +1594,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:56:00+00:00"
+  "reported_at": "2026-12-29T13:58:50+00:00"
 }
