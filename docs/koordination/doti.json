@@ -1940,18 +1940,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E268-SUPPLY-FX-LEASE-QA",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_supply_fx.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "docs/abnahme/E268-native-supply-fx.md"
-      ],
-      "note": "Exact concrete hidden flow replay and stale private owned material lease restoration and actual Bevy AssetMut binding corrections; same receipts no new authority",
-      "updated": "2026-12-29T19:31:31+00:00"
-    },
-    {
       "task": "E249-ACTUAL-HD-COMBINED-AUTHORITY",
       "slot": 4,
       "state": "working",
@@ -1979,17 +1967,6 @@
       "updated": "2026-12-29T19:33:46+00:00"
     },
     {
-      "task": "E268-GAS-GENERATOR-ACTUAL-GEOMETRY",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_gas_generator_geometry.rs",
-        "docs/abnahme/E268-gas-generator.md"
-      ],
-      "note": "Exact isolated real pinned model load/actual named separate inlet and outlet geometric source, two physical route endpoints and current source invalidation; no duplicate model/renderer or unproved placement",
-      "updated": "2026-12-29T19:34:17+00:00"
-    },
-    {
       "task": "E271-ACTUAL-TYPED-PRIVATE-START",
       "slot": 1,
       "state": "working",
@@ -2015,6 +1992,18 @@
       ],
       "note": "Exact isolated one-at-time native original measured sources + actual read lease/current remote frontier, no retained 181 scenes, no renderer/authority/optical grant",
       "updated": "2026-12-29T19:37:26+00:00"
+    },
+    {
+      "task": "E268-GAS-GENERATOR-ACTUAL-ROUTES",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_gas_generator_geometry.rs",
+        "docs/abnahme/E268-gas-generator.md"
+      ],
+      "note": "Exact isolated explicit generator source and true two-link physical route planner reusing paid existing pipe/cable/terrain/frost/support; no new kind/ledger or default until core ready",
+      "updated": "2026-12-29T19:39:08+00:00"
     }
   ],
   "acks": [
@@ -2079,5 +2068,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:37:26+00:00"
+  "reported_at": "2026-12-29T19:39:08+00:00"
 }
