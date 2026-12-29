@@ -82,6 +82,40 @@ pub struct DoorOpening {
 fn bounds(b: &BoxData) -> [f64; 6] {
     b.bounds.map(f64::from)
 }
+/// A conservative authored room envelope for E252's optional local diffuse
+/// fill only. Does not create shelter, collision, floor access or a second
+/// geometry source. Names of front/side walls differ in the rotated weaver
+/// and baker assets: determine their inside edge from the actual slab axis.
+fn authored_cabin_fill_bounds(data:&CabinData)->Option<[f64;6]> {
+    if !data.targets.iter().any(|(name,_)|*name=="Kaminplatz"){return None;}
+    let mut floors=data.boxes.iter().filter(|b|b.name=="Boden");
+    let floor=bounds(floors.next()?);
+    if floors.next().is_some()||floor.iter().any(|x|!x.is_finite()){return None;}
+    let center_x=(floor[0]+floor[1])*0.5;
+    let center_z=(floor[4]+floor[5])*0.5;
+    let (mut left,mut right,mut front,mut back,mut top)=(None::<f64>,None::<f64>,None::<f64>,None::<f64>,None::<f64>);
+    for b in data.boxes.iter().filter(|b|b.name.starts_with("Wand_")) {
+        let a=bounds(b);let dx=a[1]-a[0];let dz=a[5]-a[4];
+        if a.iter().any(|x|!x.is_finite())||dx<=0.||dz<=0.||a[2]>floor[3]||a[3]<=floor[3]{return None;}
+        top=Some(top.map_or(a[3],|v|v.min(a[3])));
+        if dx<=0.6&&dx<dz {
+            if a[1]<center_x{left=Some(left.map_or(a[1],|v|v.max(a[1])));}
+            else if a[0]>center_x{right=Some(right.map_or(a[0],|v|v.min(a[0])));}
+            else{return None;}
+        }else if dz<=0.6&&dz<dx {
+            if a[5]<center_z{front=Some(front.map_or(a[5],|v|v.max(a[5])));}
+            else if a[4]>center_z{back=Some(back.map_or(a[4],|v|v.min(a[4])));}
+            else{return None;}
+        }else{return None;}
+    }
+    // Never bridge a porch/wing or exceed actual floor/inner wall bounds.
+    // Keep a small margin entirely on the interior side; the probe's own
+    // zero-radiance edge adds a further smooth, non-leaking border.
+    let result=[floor[0].max(left?)+0.03,floor[1].min(right?)-0.03,
+        floor[3],top?-0.10,floor[4].max(front?)+0.03,floor[5].min(back?)-0.03];
+    let spans=[result[1]-result[0],result[3]-result[2],result[5]-result[4]];
+    spans.iter().all(|v|v.is_finite()&&(0.8..=12.).contains(v)).then_some(result)
+}
 fn is_support(b: &BoxData) -> bool {
     b.name == "Boden"
         || b.name == "Fluegel_Boden"
@@ -278,6 +312,11 @@ impl SupportedBuilding {
             data,
             broad_radius,
         })
+    }
+    /// Immutable local x0,x1,y0,y1,z0,z1 of an actual authored cabin core.
+    /// A positive E264 live roof witness remains required independently.
+    pub fn cabin_interior_fill_bounds(&self)->Option<[f64;6]> {
+        authored_cabin_fill_bounds(self.data)
     }
     pub fn door_openings(&self) -> impl Iterator<Item = DoorOpening> + '_ {
         self.data.doors.iter().map(|d| DoorOpening {
@@ -577,6 +616,24 @@ impl WorldSupport {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn original_cabin_fill_bounds_use_actual_wall_axis_and_never_ancillary_buildings(){
+        let mut count=0;
+        for data in super::CABIN_DATA {
+            let answer=super::authored_cabin_fill_bounds(data);
+            let hearth=data.targets.iter().find(|(name,_)|*name=="Kaminplatz");
+            if let Some((_,target))=hearth {
+                let a=answer.expect("original cabin actual interior core");count+=1;
+                assert!(f64::from(target[0])>a[0]&&f64::from(target[0])<a[1]);
+                assert!(f64::from(target[2])>a[4]&&f64::from(target[2])<a[5]);
+                if data.model.ends_with("huette_weber"){
+                    assert!((a[0]-(-3.05)).abs()<1e-5&&(a[1]-3.05).abs()<1e-5);
+                    assert!((a[4]-(-2.05)).abs()<1e-5&&(a[5]-2.05).abs()<1e-5);
+                }
+            }else{assert!(answer.is_none());}
+        }
+        assert_eq!(count,6);
+    }
     use super::*;
     use crate::{
         layout::{ForestLayout, ForestLayoutSettings},
