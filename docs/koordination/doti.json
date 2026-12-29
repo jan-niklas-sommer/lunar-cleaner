@@ -1593,6 +1593,22 @@
       ],
       "note": "Exact read-only actual rate/ETA and tool catalog max, validated fleet next eligibility; narrow Robot paid body read for Dev3. Fleet HUD held until handback. No tests.",
       "updated": "2026-12-29T14:07:18+00:00"
+    },
+    {
+      "task": "E248-GUEST-STORY",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_story_wire.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/transport.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "examples/forest_global_story_wire_cpu.rs",
+        "docs/abnahme/E249-global-story-wire.md"
+      ],
+      "note": "Authenticated actual optional guest story snapshots, bounded own queue, exact frost frontier and typed extended identity. No central entry, legacy fixture semantics unchanged and no tests.",
+      "updated": "2026-12-29T14:09:11+00:00"
     }
   ],
   "acks": [
@@ -1634,9 +1650,10 @@
     "kernteam-1600cfa252c4",
     "kernteam-f816d485336b",
     "kernteam-f2fad52a27e4",
-    "kernteam-d816361f08e3"
+    "kernteam-d816361f08e3",
+    "kernteam-c4169096f015"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:07:18+00:00"
+  "reported_at": "2026-12-29T14:09:15+00:00"
 }
