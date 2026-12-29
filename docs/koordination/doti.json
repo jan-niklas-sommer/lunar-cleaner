@@ -1735,19 +1735,6 @@
       "updated": "2026-12-29T14:03:33+00:00"
     },
     {
-      "task": "E281-SWEPT-MOVEMENT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_movement.rs",
-        "src/forest_planet/global_gameplay_runtime.rs",
-        "src/forest_planet/global_peer_movement.rs",
-        "docs/abnahme/E281-swept-movement.md"
-      ],
-      "note": "Exact shared movement source APIs and standalone regressions frozen; actual HD caller and CPU tests pending.",
-      "updated": "2026-12-29T14:43:21+00:00"
-    },
-    {
       "task": "E251-STAGED-SNOW-PBR",
       "slot": null,
       "state": "ready",
@@ -1790,20 +1777,6 @@
       ],
       "note": "97fa6ef1 actual selected original home marker native binding",
       "updated": "2026-12-29T15:31:23+00:00"
-    },
-    {
-      "task": "E268-STATION-AUTHORITY",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_station.rs",
-        "examples/support/forest_session_station.rs",
-        "docs/abnahme/E268-native-station.md"
-      ],
-      "note": "Station typed immutable selection actual one ledger atomic stage and save; adapter identity frozen 455f9d00 and handed back",
-      "updated": "2026-12-29T15:29:06+00:00"
     },
     {
       "task": "E266-V10-CONFIGURED-AUTHORITY",
@@ -1870,6 +1843,21 @@
       ],
       "note": "Actual original mechanical swept vehicle envelope against verified real HD woody BVH triangles, conservative current local geometry; no activation until actual fleet owner plumbing",
       "updated": "2026-12-29T15:31:24+00:00"
+    },
+    {
+      "task": "E268-STATION-PHYSICAL-SUPPORT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_world_support.rs",
+        "src/forest_planet/global_movement.rs",
+        "src/forest_planet/global_station.rs",
+        "examples/support/forest_session_station.rs",
+        "src/forest_planet/station_physical_support.rs",
+        "docs/abnahme/E268-native-station.md"
+      ],
+      "note": "Exact original measured station physical support and blockers, foot-height bounded actual grounded/airborne cap, real prepared publication no phantom deck; legacy unchanged",
+      "updated": "2026-12-29T15:33:20+00:00"
     }
   ],
   "acks": [
@@ -1931,5 +1919,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:31:24+00:00"
+  "reported_at": "2026-12-29T15:33:21+00:00"
 }
