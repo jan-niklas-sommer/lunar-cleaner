@@ -17,6 +17,12 @@ use std::{
     sync::Arc,
 };
 
+// Inline the optional adapter here so legacy standalone CPU examples need
+// no new top-level module or material plugin registration.
+#[path = "global_water.rs"]
+mod styled_water;
+pub use styled_water::{GlobalWaterPlugin, GlobalWaterQuality, GlobalWaterSettings};
+
 #[derive(Clone, Debug)]
 pub struct GlobalStreamMaterials {
     pub earth: Handle<StandardMaterial>,
@@ -651,7 +657,17 @@ impl GlobalStreamRender {
         let chunk_frame = LocalFrame::from_axes(origin, DVec3::X, DVec3::Y, DVec3::Z)?;
         let tr = entity_transform(self.frame, origin)?;
         let earth_mesh = result.geometry.earth_mesh(chunk_frame)?;
-        let water_mesh = result.geometry.water_mesh(chunk_frame)?;
+        let mut water_mesh = result.geometry.water_mesh(chunk_frame)?;
+        // Render-only attributes on the same clipped vertices. Do not change
+        // legacy vertex UVs or StandardMaterial when no opt-in palette exists.
+        let styled = world.get_resource::<styled_water::WaterPalette>().cloned();
+        if styled.is_some() && let Some(mesh) = &mut water_mesh {
+            styled_water::prepare_mesh(
+                mesh,
+                &result.geometry.water.vertices,
+                self.terrain.settings().lake_level_m,
+            )?;
+        }
         let earth = spawn_part(
             world,
             r,
@@ -661,14 +677,18 @@ impl GlobalStreamRender {
             tr,
         );
         let water = water_mesh.map(|m| {
-            spawn_part(
+            let part = spawn_part(
                 world,
                 r,
                 StreamSurfaceLayer::Water,
                 m,
                 self.materials.water.clone(),
                 tr,
-            )
+            );
+            if let Some(palette) = &styled {
+                palette.apply(&mut world.entity_mut(part.entity));
+            }
+            part
         });
         Ok(ChunkParts {
             request: r,

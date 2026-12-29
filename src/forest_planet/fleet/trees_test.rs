@@ -113,7 +113,7 @@ fn vehicle_auto_targets_live_tree_cap_before_ground_once_without_payment() {
     .unwrap();
     let view = WorldView {
         terrain,
-        layout,
+        layout: std::sync::Arc::new(layout),
         support: WorldSupport::default(),
         center: Some(home.direction),
         entities: vec![],

@@ -1,6 +1,8 @@
 //! Native spherical E244/E247 playable preview with one canonical frost and economy.
 //! Legacy E244 material/proof routes remain explicit, non-gameplay modes.
-//! Standalone globe sessions do not yet persist or join the local preview.
+//! FOREST_SESSION_ROLE is an explicit development-only E249 integration
+//! switch, not a released menu or fleet replacement. The canonical session
+//! owner replaces GlobePlay on that route; historical saves stay separate.
 #![allow(dead_code)]
 #[path = "../src/forest_planet/fleet/mod.rs"]
 mod fleet;
@@ -16,6 +18,32 @@ mod cozy_hud;
 mod global_cozy_hud;
 #[path = "../src/forest_planet/global_building_frost_deform.rs"]
 mod global_building_frost_deform;
+#[path = "../src/forest_planet/global_checkpoint.rs"]
+mod global_checkpoint;
+#[path = "../src/forest_planet/global_coop_adapter.rs"]
+mod global_coop_adapter;
+#[path = "../src/forest_planet/global_peer_movement.rs"]
+mod global_peer_movement;
+#[path = "../src/forest_planet/global_save_adapter.rs"]
+mod global_save_adapter;
+#[path = "../src/forest_planet/global_session_bridge.rs"]
+mod global_session_bridge;
+#[path = "../src/forest_planet/global_session_controls.rs"]
+mod global_session_controls;
+#[path = "../src/forest_planet/global_story_adapter.rs"]
+mod global_story_adapter;
+#[path = "../src/forest_planet/global_story_settings.rs"]
+mod global_story_settings;
+#[path = "../src/forest_planet/preview_coop.rs"]
+mod preview_coop;
+#[path = "../src/forest_planet/preview_persistence.rs"]
+mod preview_persistence;
+#[path = "../src/forest_planet/replica.rs"]
+mod replica;
+#[path = "../src/forest_planet/save.rs"]
+mod save;
+#[path = "../src/forest_planet/transport.rs"]
+mod transport;
 #[path = "../src/forest_planet/global_decor_bridge.rs"]
 mod global_decor_bridge;
 #[path = "../src/forest_planet/global_decor_render.rs"]
@@ -112,7 +140,9 @@ use global_gameplay_runtime::{
     ShopAction,
 };
 use global_movement::{CameraPose, MovementInput, MovementSettings};
-use global_object_frost::{GlobalObjectMarks, ObjectContactOutcome, ObjectFrostContact};
+use global_object_frost::{ConfirmedObjectFrostRead, GlobalObjectMarks, ObjectContactOutcome, ObjectFrostContact};
+use global_session_bridge::{GlobalSessionBridge, SessionFrameAuthority, SessionRole, SessionSpawn, SessionStart};
+use global_session_controls::{ControlFrame, ControlsTick, GlobalSessionControls};
 use global_object_heat::{
     BodyHeatAim, HeatTarget, PulseOutcome, dispatch_consumed_pulse, resolve_heat_target,
 };
@@ -137,7 +167,8 @@ use preview_streaming_mesh::{ChunkMeshRequest, build_chunk_mesh};
 use preview_world_support::{DoorOpening, WorldSupport};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
+    net::SocketAddrV4,
     sync::Arc,
 };
 use streaming::ChunkId;
@@ -355,7 +386,7 @@ fn movement_settings() -> MovementSettings {
 #[derive(Resource)]
 struct WorldView {
     terrain: Arc<ForestTerrain>,
-    layout: ForestLayout,
+    layout: Arc<ForestLayout>,
     support: WorldSupport,
     center: Option<DVec3>,
     entities: Vec<Entity>,
@@ -470,6 +501,139 @@ fn step_dir(dir: DVec3, heading: DVec3, metres: f64) -> DVec3 {
     let a = metres / RADIUS;
     (dir * a.cos() + tangent(heading, dir) * a.sin()).normalize()
 }
+// Own one scene-aware session plus presentation-only state. No writable
+// frost/economy/object marks are copied out of the bridge.
+#[derive(Resource)]
+struct NativeSessionPlay {
+    controls: GlobalSessionControls,
+    bridge: GlobalSessionBridge,
+    root: PathBuf,
+    queued: Option<(ControlFrame, f64)>,
+    object_scene_frame: Option<LocalFrame>,
+    object_stamp: Option<global_object_frost::ObjectPresentationStamp>,
+    object_guest_session: Option<u64>,
+    guest_camera_frame: Option<LocalFrame>,
+    history_ready: bool,
+    dirty: Option<DirtyFrostTiles>,
+    pending: BTreeSet<ChunkId>,
+    snow_ready: bool,
+    fatal_visual: bool,
+    status: String,
+    shop: bool,
+    shop_cursor: usize,
+}
+impl NativeSessionPlay {
+    fn open(
+        role: SessionRole, root: &Path, terrain: &Arc<ForestTerrain>,
+        layout: &Arc<ForestLayout>, support: &WorldSupport, direction: DVec3,
+        heading: DVec3, sandbox: bool,
+    ) -> Result<Self, String> {
+        let profile = global_save_adapter::global_save_profile(terrain, layout, SNOW_M)?;
+        let story_settings: preview_story::StorySettings = global_story_settings::load(root)?;
+        let context = SessionStart {
+            profile: &profile, terrain, layout, support,
+            spawn: SessionSpawn { direction, heading, pitch: -0.07, movement_settings: movement_settings() },
+            story_settings: &story_settings, asset_root: root, sandbox,
+        };
+        // Explicit E249 checkpoint read; never select a fleet or legacy slot,
+        // auto-save, migrate or overwrite a supplied path.
+        let resume = std::env::var_os("FOREST_SESSION_RESUME").map(PathBuf::from);
+        let min_seq: u64 = std::env::var("FOREST_SESSION_MIN_SEQUENCE").unwrap_or_else(|_| "0".into())
+            .parse().map_err(|_| "invalid FOREST_SESSION_MIN_SEQUENCE")?;
+        if resume.is_none() && min_seq != 0 {
+            return Err("minimum sequence requires explicit session resume".into());
+        }
+        let (controls, mut bridge) = match role {
+            SessionRole::Solo => match resume {
+                Some(path) => GlobalSessionControls::resume_solo(&context, &path, min_seq)?,
+                None => GlobalSessionControls::fresh_solo(&context)?,
+            },
+            SessionRole::Host => {
+                let address: SocketAddrV4 = std::env::var("FOREST_SESSION_ADDR")
+                    .unwrap_or_else(|_| "127.0.0.1:0".into()).parse().map_err(|_| "invalid session bind address")?;
+                match resume {
+                    Some(path) => GlobalSessionControls::resume_host(&context, &path, address, None, min_seq)?,
+                    None => GlobalSessionControls::fresh_host(&context, address)?,
+                }
+            }
+            SessionRole::Guest => {
+                if resume.is_some() { return Err("guest cannot restore a local checkpoint".into()); }
+                let value = |key| std::env::var(key).map_err(|_| format!("missing private guest setup {key}"));
+                let address = value("FOREST_SESSION_JOIN_ADDR")?.parse().map_err(|_| "invalid private join address")?;
+                let epoch = value("FOREST_SESSION_JOIN_EPOCH")?.parse().map_err(|_| "invalid private join epoch")?;
+                let profile = value("FOREST_SESSION_JOIN_PROFILE")?.parse().map_err(|_| "invalid private join profile")?;
+                // The private token is never printed or displayed in a HUD.
+                let token = value("FOREST_SESSION_JOIN_TOKEN")?;
+                let ticket = preview_coop::JoinTicket::from_hex(address, replica::WorldIdentity { epoch, profile }, &token)?;
+                GlobalSessionControls::join_guest(&context, ticket)?
+            }
+        };
+        if role == SessionRole::Guest {
+            bridge.enable_guest_object_replication(Arc::clone(terrain), Arc::clone(layout))?;
+        }
+        Ok(Self {
+            controls, bridge, root: root.to_owned(), queued: None, object_scene_frame: None,
+            object_stamp: None, object_guest_session: None, guest_camera_frame: None,
+            history_ready: false, dirty: None, pending: BTreeSet::new(), snow_ready: false,
+            fatal_visual: false, status: String::new(), shop: false, shop_cursor: 0,
+        })
+    }
+    fn active_chunks(stream: &GlobalStreamRender) -> Vec<ChunkId> {
+        stream.state().residents().map(|r| r.id())
+            .filter(|id| stream.active_request(*id).is_some()).collect()
+    }
+    fn refresh_snapshot_history(&mut self, stream: &GlobalStreamRender) -> Result<(), String> {
+        let Some(frost) = self.bridge.surface() else {
+            self.history_ready = false;
+            self.dirty = None;
+            self.pending.clear();
+            self.snow_ready = false;
+            return Ok(());
+        };
+        // The guest adapter currently only signals a changed full replica.
+        // Bound the temporary snapshot read on this development route. This
+        // is not a receipt or a new saved mask; only the renderer consumes keys.
+        if frost.stored_tiles() > 16_384 || frost.allocated_frost_bytes() > 32 * 1024 * 1024 {
+            return Err("session preview snapshot exceeds bounded render-history budget".into());
+        }
+        let snap = frost.snapshot();
+        let addresses = ThawDelta { version: snap.version, radius_m: snap.radius_m,
+            face_resolution: snap.face_resolution, newly_thawed_m2: 0., changed_cells: 0,
+            changed_tiles: snap.tiles };
+        self.dirty = if addresses.changed_tiles.is_empty() { None } else {
+            Some(DirtyFrostTiles::from_delta(&addresses)?)
+        };
+        self.pending.extend(Self::active_chunks(stream));
+        self.history_ready = true;
+        self.snow_ready = false;
+        Ok(())
+    }
+    fn notice_delta(&mut self, delta: &ThawDelta, stream: &GlobalStreamRender) -> Result<(), String> {
+        if delta.changed_cells == 0 { return Ok(()); }
+        let changed = DirtyFrostTiles::from_delta(delta)?;
+        self.pending.extend(changed.dirty_visible_chunks(stream.state().grid(), &Self::active_chunks(stream))?);
+        if let Some(history) = &mut self.dirty { history.merge_delta(delta)?; }
+        else { self.dirty = Some(changed); }
+        Ok(())
+    }
+    fn update_history(&mut self, tick: &ControlsTick, stream: &GlobalStreamRender) -> Result<(), String> {
+        if self.bridge.surface().is_none() || !self.history_ready
+            || matches!(&tick.session.authority, SessionFrameAuthority::Guest { network, .. } if network.refresh_visible_frost)
+        {
+            return self.refresh_snapshot_history(stream);
+        }
+        match &tick.session.authority {
+            SessionFrameAuthority::Solo(runtime) => {
+                for receipt in &runtime.heat.receipts { self.notice_delta(&receipt.delta, stream)?; }
+            }
+            SessionFrameAuthority::Host { network, .. } => {
+                for delta in network.accepted_deltas() { self.notice_delta(&delta.frost, stream)?; }
+            }
+            SessionFrameAuthority::Guest { .. } => {}
+        }
+        Ok(())
+    }
+}
 fn main() -> AppExit {
     let root = std::env::var("FOREST_ASSET_ROOT").unwrap_or_else(|_| {
         std::env::current_dir()
@@ -483,8 +647,8 @@ fn main() -> AppExit {
         std::fs::create_dir_all(p).expect("proof folder");
     }
     let terrain = Arc::new(ForestTerrain::new(42, RADIUS).unwrap());
-    let layout =
-        ForestLayout::new(&terrain, ForestLayoutSettings::default()).expect("actual world layout");
+    let layout = Arc::new(
+        ForestLayout::new(&terrain, ForestLayoutSettings::default()).expect("actual world layout"));
     let home = *layout
         .villages()
         .iter()
@@ -517,6 +681,12 @@ fn main() -> AppExit {
         && proof.is_none() && game_proof.is_none();
     let vehicles = (complete || std::env::args().any(|a| a == "--fahrzeuge"))
         && proof.is_none() && game_proof.is_none();
+    let session_role = std::env::var("FOREST_SESSION_ROLE").ok().map(|value| match value.as_str() {
+        "solo" => SessionRole::Solo, "host" => SessionRole::Host, "guest" => SessionRole::Guest,
+        _ => panic!("FOREST_SESSION_ROLE must be solo, host or guest"),
+    });
+    assert!(session_role.is_none() || (!complete && !vehicles && proof.is_none() && game_proof.is_none()),
+        "explicit development session cannot be combined with fleet or proof routes");
     let mut initial_support = WorldSupport::default();
     let mut initial_heading = tangent(home.direction, start);
     if complete {
@@ -527,7 +697,16 @@ fn main() -> AppExit {
             .expect("authored complete sandbox homebase support");
         app.insert_resource(CompleteHomebase(base)).init_resource::<CompletePreview>();
     }
-    if proof.is_none() {
+    if let Some(role) = session_role {
+        let session = NativeSessionPlay::open(role, Path::new(&root), &terrain, &layout,
+            &initial_support, start, initial_heading,
+            std::env::var("FOREST_SANDBOX").as_deref() == Ok("1"))
+            .expect("explicit development session could not be opened; no existing save was changed");
+        app.insert_resource(session)
+            .add_systems(Startup, setup_globe_gameplay)
+            .add_systems(Update, mark_solid_meshes.before(native_session_input))
+            .add_systems(Update, (sync_snow, native_session_hud).chain().after(GlobalStreamingRenderSet));
+    } else if proof.is_none() {
         let runtime = GlobalGameplayRuntime::new(
             &terrain,
             &initial_support,
@@ -661,7 +840,9 @@ fn main() -> AppExit {
             })
             .set(WindowPlugin {
                 primary_window: Some(Window {
-                    title: if complete {
+                    title: if session_role.is_some() {
+                        "Eisplanet - Waldplanet / E249 Entwicklungs-Session".into()
+                    } else if complete {
                         "Eisplanet – Waldplanet / Gesamtprobe".into()
                     } else if vehicles {
                         "Eisplanet   ·   Waldflotte".into()
@@ -686,14 +867,15 @@ fn main() -> AppExit {
     if native_decor {
         // Real gameplay, including fleet beta and explicit gameplay proof:
         // the existing single stream still runs once after accepted movement.
-        app.add_systems(PostStartup, install_native_decor)
-            .add_systems(
-                Update,
-                (pilot_control, native_foot_dispatch)
-                    .chain()
-                    .before(GlobalStreamingRenderSet),
-            )
-            .add_systems(
+        app.add_systems(PostStartup, install_native_decor);
+        if session_role.is_some() {
+            app.add_systems(Update, (native_session_input, native_session_dispatch)
+                .chain().before(GlobalStreamingRenderSet));
+        } else {
+            app.add_systems(Update, (pilot_control, native_foot_dispatch)
+                .chain().before(GlobalStreamingRenderSet));
+        }
+        app.add_systems(
                 PostUpdate,
                 native_object_scene
                     .after(bevy::transform::TransformSystems::Propagate)
@@ -790,6 +972,7 @@ fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
     assets: Res<AssetServer>,
     complete: Option<Res<CompletePreview>>,
+    session: Option<Res<NativeSessionPlay>>,
 ) {
     // The streamer accepts a standard handle. GlobeMaterials installs the
     // shared extended material before extraction of every new earth mesh.
@@ -815,6 +998,7 @@ fn setup(
     commands.insert_resource(ViewMaterials { step });
     commands.spawn((
         Camera3d::default(),
+        Camera { is_active: session.as_ref().is_none_or(|s| s.bridge.role()!=SessionRole::Guest), ..default() },
         GlobalCamera,
         Transform::from_xyz(0., 1.68, 0.).looking_to(
             pilot.frame.vector_to_local(pilot.heading).as_vec3(),
@@ -1118,59 +1302,103 @@ fn install_native_road_patch(
 /// After actual transform/visibility propagation, sample canonical marks on
 /// the same active stable decor scene. The tree cap, tree icicle and building
 /// deformation presenters own only their real render geometry and derived cache.
+fn sync_native_object_scene(
+    world: &mut World, bridge: &GlobalDecorBridge, marks: Option<&dyn ConfirmedObjectFrostRead>,
+    frame: LocalFrame, dt_s: f32, reset: bool,
+) -> bool {
+    world.resource_scope(|world, mut visuals: Mut<NativeObjectVisuals>| {
+        let material = visuals.snow_material.clone();
+        let NativeObjectVisuals { caps, buildings, icicles, last_error, last_counts, .. } = &mut *visuals;
+        // Clear all presenters before any source-read gate on a replacement
+        // binding/generation, and whenever no confirmed read is available.
+        if reset || marks.is_none() {
+            caps.clear(world);
+            buildings.clear(world);
+            icicles.clear(world);
+            global_object_frost::revoke_building_frost_contacts(world);
+            *last_counts = (0,0,0,0);
+        }
+        let Some(marks) = marks else { return false; };
+        let result=global_frost_scene::sync_frost_scene(world,bridge.decor(),caps,marks,
+            global_frost_scene::FrostSceneInput{frame,observer_body:frame.origin_body(),dt_s,building_vertex_budget:global_object_frost::MAX_OBJECT_VERTEX_SAMPLES},
+            &material,
+            |id,mesh,rev|buildings.wants_source_read(id,mesh,rev),
+            global_frost_scene::opaque_building_coverage);
+        match result {
+            Ok(tick) => {
+                let b=buildings.sync(world,bridge.decor(),marks,frame,&tick.building_reads,dt_s);
+                // A primitive can receive heat only once the actual deformation
+                // owner has an immutable source witness, including guest reads.
+                let unregistered:Vec<Entity>=world.query::<(Entity,&SceneContactTag)>().iter(world)
+                    .filter(|(e,tag)|matches!(tag,SceneContactTag::SnowSurface(_)|SceneContactTag::ShaderVertexAlpha(_))
+                        && global_object_frost::active_geometry(world,*e).is_ok_and(|g|g.surface==global_object_frost::ObjectSurface::BuildingShell)
+                        && buildings.vertex_witness(*e,0).is_none())
+                    .map(|(e,_)|e).collect();
+                for e in unregistered { world.entity_mut(e).insert(SceneContactTag::SolidBlocker); }
+                let i=icicles.sync(world,frame,marks,frame.origin_body(),dt_s);
+                let counts=(tick.caps.resident,b.roofs,b.icicles,i.resident);
+                if *last_counts!=counts{
+                    println!("E245_NATIVE_OBJECT_SCENE caps={} cap_vertices={} marks_revision={} building_reads={} roofs={} roof_icicles={} tree_icicles={} deform_deferred={} unsupported={}",tick.caps.resident,tick.caps.vertices,tick.marks_revision,tick.building_reads.len(),b.roofs,b.icicles,i.resident,b.deferred,b.unsupported);
+                    *last_counts=counts;
+                }
+                *last_error=None;
+                true
+            }
+            Err(e) => {
+                caps.clear(world);
+                buildings.clear(world);
+                icicles.clear(world);
+                global_object_frost::revoke_building_frost_contacts(world);
+                *last_counts = (0,0,0,0);
+                let text=format!("{e:?}");
+                if last_error.as_ref()!=Some(&text){eprintln!("E245_NATIVE_OBJECT_WAIT {text}");*last_error=Some(text);}
+                false
+            }
+        }
+    })
+}
 fn native_object_scene(world: &mut World) {
-    if !world.contains_resource::<NativeObjectVisuals>()
-        || !world.contains_resource::<GlobalDecorBridge>()
-        || !world.contains_resource::<GlobePlay>()
-    {
+    if !world.contains_resource::<NativeObjectVisuals>() || !world.contains_resource::<GlobalDecorBridge>() {
         return;
     }
     let frame = world.resource::<Pilot>().frame;
     let dt_s = world.resource::<Time>().delta_secs();
     world.resource_scope(|world,bridge:Mut<GlobalDecorBridge>|{
-        world.resource_scope(|world,mut play:Mut<GlobePlay>|{
-            world.resource_scope(|world,mut visuals:Mut<NativeObjectVisuals>|{
+        if world.contains_resource::<GlobePlay>() {
+            world.resource_scope(|world,mut play:Mut<GlobePlay>|{
                 play.object_scene_frame=None;
-                let material=visuals.snow_material.clone();
-                let NativeObjectVisuals{caps,buildings,icicles,last_error,last_counts,..}=&mut *visuals;
-                let result=global_frost_scene::sync_frost_scene(world,bridge.decor(),caps,&play.object_marks,
-                    global_frost_scene::FrostSceneInput{frame,observer_body:frame.origin_body(),dt_s,building_vertex_budget:global_object_frost::MAX_OBJECT_VERTEX_SAMPLES},
-                    &material,
-                    |id,mesh,rev|buildings.wants_source_read(id,mesh,rev),
-                    global_frost_scene::opaque_building_coverage);
-                match result{
-                    Ok(tick)=>{
-                        let b=buildings.sync(world,bridge.decor(),&play.object_marks,frame,&tick.building_reads,dt_s);
-                        // Scene tag preparation above is conservative even for
-                        // unregistered/deferred/unsupported authored primitives.
-                        // A primitive can receive heat only once the actual
-                        // deformation owner has an immutable source witness.
-                        let unregistered:Vec<Entity>=world.query::<(Entity,&SceneContactTag)>().iter(world)
-                            .filter(|(e,tag)|matches!(tag,SceneContactTag::SnowSurface(_)|SceneContactTag::ShaderVertexAlpha(_))
-                                && global_object_frost::active_geometry(world,*e).is_ok_and(|g|g.surface==global_object_frost::ObjectSurface::BuildingShell)
-                                && buildings.vertex_witness(*e,0).is_none())
-                            .map(|(e,_)|e).collect();
-                        for e in unregistered { world.entity_mut(e).insert(SceneContactTag::SolidBlocker); }
-                        let i=icicles.sync(world,frame,&play.object_marks,frame.origin_body(),dt_s);
-                        play.object_scene_frame=Some(frame);
-                        let counts=(tick.caps.resident,b.roofs,b.icicles,i.resident);
-                        if *last_counts!=counts{
-                            println!("E245_NATIVE_OBJECT_SCENE caps={} cap_vertices={} marks_revision={} building_reads={} roofs={} roof_icicles={} tree_icicles={} deform_deferred={} unsupported={}",tick.caps.resident,tick.caps.vertices,tick.marks_revision,tick.building_reads.len(),b.roofs,b.icicles,i.resident,b.deferred,b.unsupported);
-                            *last_counts=counts;
-                        }
-                        *last_error=None;
-                    }
-                    Err(e)=>{
-                        // The scene adapter already removed stale caps. Do
-                        // not use a stale icicle frame or advance heat while
-                        // this scene is unavailable. Canonical marks retained.
-                        icicles.clear(world);
-                        let text=format!("{e:?}");
-                        if last_error.as_ref()!=Some(&text){eprintln!("E245_NATIVE_OBJECT_WAIT {text}");*last_error=Some(text);}
-                    }
+                if sync_native_object_scene(world,&bridge,Some(&play.object_marks),frame,dt_s,false) {
+                    play.object_scene_frame=Some(frame);
                 }
             });
-        });
+        } else if world.contains_resource::<NativeSessionPlay>() {
+            world.resource_scope(|world,mut play:Mut<NativeSessionPlay>|{
+                let NativeSessionPlay { bridge: session, controls, object_scene_frame, object_stamp,
+                    object_guest_session, guest_camera_frame, history_ready, snow_ready, fatal_visual, .. } = &mut *play;
+                *object_scene_frame=None;
+                let marks = session.confirmed_object_read();
+                let stamp = marks.and_then(|m|m.presentation_stamp());
+                let binding = session.guest_session();
+                let guest = session.role()==SessionRole::Guest;
+                let marks = marks.filter(|_| stamp.is_some() && (!guest || binding.is_some()));
+                let reset = binding != *object_guest_session || match (stamp,*object_stamp) {
+                    (Some(next),Some(previous)) => next.replaces(previous) || next.revision < previous.revision,
+                    _ => true,
+                };
+                let ready = sync_native_object_scene(world,&bridge,marks,frame,dt_s,reset);
+                *object_stamp = if ready { stamp } else { None };
+                *object_guest_session = if ready { binding } else { None };
+                if ready { *object_scene_frame=Some(frame); }
+                if guest {
+                    // The dispatch installs the confirmed camera transform, but
+                    // only this up-to-date presentation read may show it.
+                    let show = ready && *guest_camera_frame==Some(frame) && *history_ready && *snow_ready
+                        && !*fatal_visual && controls.presentation_camera(session).is_some();
+                    let mut cameras=world.query_filtered::<&mut Camera,With<GlobalCamera>>();
+                    if let Ok(mut camera)=cameras.single_mut(world) { camera.is_active=show; }
+                }
+            });
+        }
     });
 }
 
@@ -1180,9 +1408,10 @@ fn native_decor_tick(world: &mut World) {
         (p.dir, p.frame)
     };
     rebase_native_road(world, frame);
-    let reach = world.get_resource::<GlobePlay>().map_or(24., |p| {
-        24_f64.max(f64::from(p.economy.selected().reach_m) + 16.)
-    });
+    let reach = world.get_resource::<GlobePlay>().map_or_else(|| {
+        world.get_resource::<NativeSessionPlay>().and_then(|p| p.bridge.economy())
+            .map_or(24., |e| 24_f64.max(f64::from(e.selected().reach_m) + 16.))
+    }, |p| 24_f64.max(f64::from(p.economy.selected().reach_m) + 16.));
     let result=world.resource_scope(|world,mut view:Mut<WorldView>|{
         // Gate pending descendants already instantiated from the real loader;
         // new roots this tick wait hidden until a subsequent preparation.
@@ -1441,6 +1670,148 @@ fn pilot_control(
         .vector_to_local(pilot.heading * pilot.pitch.cos() + pilot.dir * pilot.pitch.sin())
         .as_vec3();
     **camera = Transform::from_xyz(0., 1.68, 0.).looking_to(forward, Vec3::Y);
+}
+fn native_session_input(
+    time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput<MouseButton>>,
+    motion: Res<AccumulatedMouseMotion>, mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
+    mut pilot: ResMut<Pilot>, world: Res<WorldView>, stream: Res<GlobalStreamRender>,
+    mut play: ResMut<NativeSessionPlay>, window: Single<&Window, With<PrimaryWindow>>,
+) {
+    if mouse.just_pressed(MouseButton::Left) && !play.shop && window.focused {
+        pilot.captured = true;
+        cursor.visible = false;
+        cursor.grab_mode = CursorGrabMode::Locked;
+    }
+    if keys.just_pressed(KeyCode::Escape) || !window.focused {
+        play.shop = false;
+        pilot.captured = false;
+        cursor.visible = true;
+        cursor.grab_mode = CursorGrabMode::None;
+    }
+    if keys.just_pressed(KeyCode::KeyB) && play.bridge.economy().is_some() {
+        play.shop = !play.shop;
+        play.shop_cursor = play.bridge.economy().map_or(0, ForestEconomy::selected_index);
+    }
+    let mut shop = None;
+    if play.shop {
+        let count = play.bridge.economy().map_or(0, |e| e.tools().len());
+        if count > 0 {
+            if keys.just_pressed(KeyCode::ArrowDown) { play.shop_cursor = (play.shop_cursor + 1) % count; }
+            if keys.just_pressed(KeyCode::ArrowUp) { play.shop_cursor = (play.shop_cursor + count - 1) % count; }
+            if keys.just_pressed(KeyCode::Enter) { shop = Some(ShopAction::PurchaseAndSelect(play.shop_cursor)); }
+        }
+    }
+    let current_stamp = play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp());
+    let read_current = current_stamp.is_some() && current_stamp==play.object_stamp
+        && play.bridge.guest_session()==play.object_guest_session;
+    let scene_ready = stream.observers_ready() && world.center.is_some() && play.snow_ready
+        && play.object_scene_frame == Some(pilot.frame) && read_current && !play.fatal_visual;
+    let enabled = scene_ready && pilot.captured && window.focused;
+    let input = RuntimeInput {
+        movement: MovementInput {
+            forward: (keys.pressed(KeyCode::KeyW) as i32 - keys.pressed(KeyCode::KeyS) as i32) as f64,
+            right: (keys.pressed(KeyCode::KeyD) as i32 - keys.pressed(KeyCode::KeyA) as i32) as f64,
+            sprint: keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight),
+            crouch: keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight),
+            jump_pressed: keys.just_pressed(KeyCode::Space),
+            yaw_rad: motion.delta.x as f64 * 0.0025,
+            pitch_rad: -(motion.delta.y as f64) * 0.0025,
+        },
+        heat_held: enabled && mouse.pressed(MouseButton::Left) && !mouse.just_pressed(MouseButton::Left),
+        controls_enabled: enabled, shop_open: play.shop, shop_allowed: enabled, shop,
+    };
+    // Even while loading, poll the sole session once; no gameplay authority
+    // advances without a real current scene and snow presentation.
+    play.queued = Some((ControlFrame { local: input, simulation_paused: !scene_ready }, time.delta_secs_f64()));
+}
+fn native_session_dispatch(
+    world: &mut World,
+    contacts: &mut bevy::ecs::system::SystemState<SceneContactQuery>,
+) {
+    world.resource_scope(|world, mut play: Mut<NativeSessionPlay>| {
+        let Some((mut input, dt)) = play.queued.take() else { return };
+        world.resource_scope(|world, mut pilot: Mut<Pilot>| {
+            world.resource_scope(|world, mut stream: Mut<GlobalStreamRender>| {
+                // Development host shares its ONE local decor/support query.
+                // Never route a remote ray outside the proven near scene. The
+                // final multiplayer streamer must certify both observers.
+                if play.controls.hud(&play.bridge).ok().and_then(|h|h.authoritative_remote_pose)
+                    .is_some_and(|p| arc(p.direction,pilot.dir) > 10.) {
+                    input.simulation_paused = true;
+                    play.status = "Entwicklungs-Session: Gast ausserhalb der bestaetigten Nahregion; erneut verbinden.".into();
+                }
+                let tick = {
+                    let scene = contacts.get(world).expect("session native scene query");
+                    let view = world.resource::<WorldView>();
+                    let NativeSessionPlay { controls, bridge, .. } = &mut *play;
+                    controls.tick_scene(bridge, world, &scene, pilot.frame, &view.terrain, &view.support,
+                        input, dt, |foot,_| view.woody.iter().any(|q|arc(*q,foot.normalize()) < 0.55))
+                };
+                let mut camera_pose = None;
+                match tick {
+                    Ok(tick) => {
+                        if let Err(e) = play.update_history(&tick, &stream) {
+                            play.fatal_visual = true;
+                            play.status = format!("Session-Schnee: {e}");
+                        } else if let Some(e) = tick.session.authority_fault.as_ref().or(tick.movement_warning.as_ref()) {
+                            play.status = e.clone();
+                        }
+                        // A guest has NO fallback to its predicted local runtime.
+                        if let Some(body) = tick.hud.confirmed_local_pose {
+                            if play.bridge.role() != SessionRole::Guest || play.bridge.confirmed_object_read().is_some() {
+                                let foot = DVec3::from_array(body.foot_body);
+                                if let Some(dir) = foot.try_normalize() {
+                                    let view = world.resource::<WorldView>();
+                                    let support = view.support.support_radius(&view.terrain,dir).map(|r|dir*r).unwrap_or(foot);
+                                    if let Ok(frame) = LocalFrame::from_radial(support,dir) {
+                                        let pose = global_coop_adapter::body_pose_camera(&body);
+                                        pilot.dir = dir;
+                                        pilot.heading = DVec3::from_array(body.heading);
+                                        pilot.pitch = pose.forward.dot(dir).clamp(-1.,1.).asin();
+                                        pilot.frame = frame;
+                                        stream.set_frame(frame);
+                                        stream.set_observers(&[dir]).expect("session sole local observer");
+                                        camera_pose = Some(Transform::from_translation(frame.body_to_local(pose.origin_body).as_vec3())
+                                            .looking_to(frame.vector_to_local(pose.forward).as_vec3(),frame.vector_to_local(pose.up).as_vec3()));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => { play.status = e; }
+                }
+                play.guest_camera_frame=None;
+                let mut cameras = world.query_filtered::<(&mut Transform,&mut Camera), With<GlobalCamera>>();
+                if let Ok((mut transform,mut camera)) = cameras.single_mut(world) {
+                    if let Some(pose) = camera_pose {
+                        *transform = pose;
+                        let guest=play.bridge.role()==SessionRole::Guest;
+                        if guest { play.guest_camera_frame=Some(pilot.frame); }
+                        // Guest activation is delayed until PostUpdate has
+                        // refreshed all presenters from this confirmed read.
+                        camera.is_active = !guest && !play.fatal_visual;
+                    } else { camera.is_active = false; }
+                }
+            });
+        });
+    });
+}
+fn native_session_hud(mut hud: Single<&mut Text, With<GlobalHud>>, play: Res<NativeSessionPlay>) {
+    let Ok(read) = play.controls.hud(&play.bridge) else { return; };
+    let area = read.confirmed_area_m2.map_or("warte auf Host".into(), |v|format!("{v:.3} m2 frei"));
+    let balance = read.confirmed_balance.map_or("nicht repliziert".into(), |v|format!("{v:.2}"));
+    let tool = play.bridge.economy().map_or("Hauch (Host-Policy)", |e|e.selected().name.as_str());
+    let mut text = format!("WALDPLANET E249 - ENTWICKLUNG\n{:?} / {:?} | {} | Guthaben {}\n{}\nWASD / LMB / Esc / B", read.role,read.phase,area,balance,tool);
+    if play.shop {
+        if let Some(e) = play.bridge.economy() {
+            for (i,t) in e.tools().iter().enumerate().skip(play.shop_cursor.saturating_sub(3)).take(7) {
+                text.push_str(&format!("\n{} {} - {:.2}",if i==play.shop_cursor { ">" } else { " " },t.name,t.price));
+            }
+        }
+    }
+    if !play.status.is_empty() { text.push_str(&format!("\n{}",play.status)); }
+    text.push_str("\nKein automatisches Speichern; private Join-Daten nicht im HUD.");
+    hud.0=text;
 }
 fn body_heat_aim(aim: RuntimeHeatAim, frame: LocalFrame) -> BodyHeatAim {
     BodyHeatAim {
@@ -1776,7 +2147,7 @@ fn native_foot_dispatch_consumes_queue_once_and_respects_blocker() {
         .insert_resource(stream)
         .insert_resource(WorldView {
             terrain,
-            layout,
+            layout: Arc::new(layout),
             support: WorldSupport::default(),
             center: Some(direction),
             entities: vec![],
@@ -2369,7 +2740,7 @@ fn setup_globe_gameplay(
     assets: Res<AssetServer>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut clips: ResMut<Assets<pcm::PcmClip>>,
-    mut play: ResMut<GlobePlay>,
+    mut play: Option<ResMut<GlobePlay>>,
     complete_preview: Option<Res<CompletePreview>>,
 ) {
     commands.insert_resource(GlobeSnow {
@@ -2390,10 +2761,10 @@ fn setup_globe_gameplay(
         last_error: None,
         last_counts: (0, 0, 0, 0),
     });
-    match GlobalAudioCues::load_originals(&play.root, &mut clips) {
-        Ok(cues) => commands.insert_resource(cues),
-        Err(e) => {
-            play.status = format!("Audio: {e}");
+    if let Some(play) = play.as_deref_mut() {
+        match GlobalAudioCues::load_originals(&play.root, &mut clips) {
+            Ok(cues) => commands.insert_resource(cues),
+            Err(e) => { play.status = format!("Audio: {e}"); }
         }
     }
     if complete_preview.is_some() { return; }
@@ -2448,18 +2819,45 @@ fn drop_snow(commands: &mut Commands, meshes: &mut Assets<Mesh>, resident: SnowR
 /// Install an additional opaque shell only from the actual resident earth
 /// request. Rebase is inherited from its parent, so there is no vertex rebuild
 /// or canonical state change for camera motion alone.
+struct SnowSyncRead<'a> {
+    frost: &'a FrostSurface,
+    dirty: &'a Option<DirtyFrostTiles>,
+    pending: &'a mut BTreeSet<ChunkId>,
+    coverage: Option<&'a BTreeSet<ChunkId>>,
+    camera: Option<CameraPose>,
+    reach: Option<f64>,
+    status: &'a mut String,
+    fatal_visual: &'a mut bool,
+    snow_ready: &'a mut bool,
+    strict_session: bool,
+}
 fn sync_snow(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     stream: Res<GlobalStreamRender>,
     world: Res<WorldView>,
     pilot: Res<Pilot>,
-    mut play: ResMut<GlobePlay>,
+    mut legacy: Option<ResMut<GlobePlay>>,
+    mut session: Option<ResMut<NativeSessionPlay>>,
     mut snow: ResMut<GlobeSnow>,
     active: Query<(Entity, &GlobalStreamChunkPart)>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
+    let mut play = if let Some(legacy) = legacy.as_deref_mut() {
+        let GlobePlay { runtime, frost, economy, dirty, pending, coverage, status, fatal_visual, snow_ready, .. } = legacy;
+        SnowSyncRead { frost, dirty, pending, coverage: coverage.as_ref(), camera: Some(runtime.camera()),
+            reach: Some(f64::from(economy.selected().reach_m)), status, fatal_visual, snow_ready, strict_session: false }
+    } else if let Some(session) = session.as_deref_mut() {
+        let NativeSessionPlay { bridge, controls, history_ready, dirty, pending, status, fatal_visual, snow_ready, .. } = session;
+        let Some(frost) = bridge.surface().filter(|_| *history_ready && !*fatal_visual) else {
+            for (_,old) in std::mem::take(&mut snow.resident) { drop_snow(&mut commands,&mut meshes,old); }
+            *snow_ready = false;
+            return;
+        };
+        SnowSyncRead { frost, dirty, pending, coverage: None, camera: controls.presentation_camera(bridge),
+            reach: bridge.economy().map(|e|f64::from(e.selected().reach_m)), status, fatal_visual, snow_ready, strict_session: true }
+    } else { return };
     let grid = stream.state().grid();
     let wanted = active
         .iter()
@@ -2524,17 +2922,10 @@ fn sync_snow(
                 // without mutating frost/contact or payout. Near the immutable
                 // support, its radial intersection is the canonical visual
                 // address; this is purely a mesh-build priority.
-                let camera = play.runtime.camera();
-                let target = global_heat::first_ground_contact(
-                    terrain,
-                    &play.frost,
-                    SNOW_M,
-                    camera.origin_body,
-                    camera.forward,
-                    f64::from(play.economy.selected().reach_m),
-                    None,
-                )
-                .map(|hit| hit.direction);
+                let target = play.camera.zip(play.reach).and_then(|(camera,reach)|
+                    global_heat::first_ground_contact(terrain, play.frost, SNOW_M,
+                        camera.origin_body, camera.forward, reach, None))
+                    .map(|hit| hit.direction);
                 let vertices = &geometry.earth.vertices;
                 let indices = &geometry.earth.indices;
                 let key = |i: usize| {
@@ -2734,16 +3125,16 @@ fn sync_snow(
                 play.pending.remove(&id);
             }
             Err(e) => {
-                play.status = format!("Schneedarstellung: {e}");
-                play.fatal_visual = true;
+                *play.status = format!("Schneedarstellung: {e}");
+                *play.fatal_visual = true;
                 warn!("globe snow {id:?}: {e}");
                 break;
             }
         }
     }
-    play.snow_ready = grid
+    *play.snow_ready = grid
         .cell_for(pilot.dir)
-        .is_some_and(|id| snow.resident.contains_key(&id));
+        .is_some_and(|id| snow.resident.contains_key(&id) && (!play.strict_session || !play.pending.contains(&id)));
 }
 
 fn globe_audio(
@@ -3242,7 +3633,7 @@ fn actual_globe_play_receipt_rebuilds_resident_opaque_snow_not_earth() {
         .insert_resource(stream)
         .insert_resource(WorldView {
             terrain: Arc::clone(&terrain),
-            layout,
+            layout: Arc::new(layout),
             support: WorldSupport::default(),
             center: Some(start),
             entities: vec![],

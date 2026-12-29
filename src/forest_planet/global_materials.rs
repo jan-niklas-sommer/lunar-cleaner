@@ -25,6 +25,9 @@ use bevy::{
 mod bank;
 #[path = "ground_detail.rs"]
 mod ground_detail;
+#[path = "global_wetness.rs"]
+mod wetness;
+pub use wetness::MeltWetness;
 
 // A bounded, low-frequency habitat mask. Only updated when the E244
 // placement patch changes, never on a camera rebase or a chunk LOD change.
@@ -41,6 +44,9 @@ pub struct Pigment {
     chart: Mat3,
     #[uniform(105)]
     lake_radius: f32,
+    #[texture(106)]
+    #[sampler(107)]
+    wetness: Handle<Image>,
 }
 impl MaterialExtension for Pigment {
     fn fragment_shader() -> ShaderRef {
@@ -55,8 +61,10 @@ pub struct GlobeMaterials;
 impl Plugin for GlobeMaterials {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<Ground>::default())
+            .init_resource::<MeltWetness>()
             .add_systems(Startup, palette)
-            .add_systems(Update, paint_chunks.after(GlobalStreamingRenderSet));
+            .add_systems(Update, paint_chunks.after(GlobalStreamingRenderSet))
+            .add_systems(Update, upload_wetness);
     }
 }
 fn palette(
@@ -87,8 +95,23 @@ fn palette(
             habitat: images.add(habitat),
             chart: Mat3::IDENTITY,
             lake_radius: 0.,
+            wetness: images.add(wetness::empty_atlas()),
         },
     })));
+}
+
+fn upload_wetness(
+    time: Res<Time>,
+    mut wetness: ResMut<MeltWetness>,
+    ground: Res<Assets<Ground>>,
+    palette: Res<Palette>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let Some(material) = ground.get(&palette.0) else { return; };
+    let Some(bytes) = wetness.advance(f64::from(time.delta_secs())) else { return; };
+    if let Some(mut image) = images.get_mut(&material.extension.wetness) {
+        image.data = Some(bytes);
+    }
 }
 
 #[derive(SystemParam)]

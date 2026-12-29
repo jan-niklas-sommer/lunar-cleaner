@@ -72,9 +72,12 @@ fn silver_region(p: vec2<f32>) -> f32 {
 
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+    let world = in.world_position.xyz;
+    // Keep fine crystal roughness below the pixel footprint; derivatives are
+    // evaluated before visibility or coverage branching.
+    let crystal_span = max(length(dpdx(world)),length(dpdy(world)));
 @if(VISIBILITY_RANGE_DITHER)
     visibility_range_dither(in.position, in.visibility_range_dither);
-    let world = in.world_position.xyz;
     let uv = (world.xz + vec2<f32>(frost_bounds.x)) * frost_bounds.w;
     let inside = all(uv >= vec2<f32>(0.0)) && all(uv < vec2<f32>(1.0));
     // Tint stays exactly the former nearest-texel material treatment. For
@@ -133,6 +136,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let cover = amount * 0.92 * smoothstep(edge, edge + 0.22, up);
         input.material.base_color = vec4<f32>(mix(input.material.base_color.rgb, vec3<f32>(0.87, 0.91, 0.95), cover), input.material.base_color.a);
         input.material.perceptual_roughness = mix(input.material.perceptual_roughness, 0.95, cover);
+    }
+    // Tiny, band-limited frost highlights use the existing PBR lighting,
+    // never glitter emissive or a transparent snow silhouette. Unfrosted
+    // original materials are unchanged. Fade micro-detail at distance.
+    let fine = 1.0-smoothstep(0.012,0.055,crystal_span);
+    let crystal = smoothstep(0.58,0.91,silver_region(world.xz*36.0+world.y*vec2<f32>(19.7,-23.1)));
+    let grazing = pow(1.0-clamp(abs(dot(normalize(input.N),normalize(input.V))),0.0,1.0),2.0);
+    let sparkle = fine*crystal*grazing*select(amount*0.24,1.0,is_overlay);
+    if sparkle>0.0 {
+        input.material.perceptual_roughness = max(0.0,input.material.perceptual_roughness-0.045*sparkle);
+        input.material.base_color = vec4<f32>(mix(input.material.base_color.rgb,vec3<f32>(0.93,0.96,0.98),0.025*sparkle),input.material.base_color.a);
     }
     apply_decals(&input);
     var out: FragmentOutput;

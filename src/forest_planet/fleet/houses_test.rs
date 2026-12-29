@@ -160,7 +160,7 @@ fn village_roof(saucer: bool) {
     .unwrap();
     let view = WorldView {
         terrain,
-        layout,
+        layout: std::sync::Arc::new(layout),
         support,
         center: Some(home.direction),
         entities: vec![],
