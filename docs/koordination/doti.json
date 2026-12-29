@@ -1972,6 +1972,19 @@
       ],
       "note": "Actual separate non-HD compact Extended selected all14 Host Guest and private role slot; existing optional V13 and V11 both at explicit negotiated selection; maintain old V12 and Solo routes, no default switch",
       "updated": "2026-12-29T17:25:30+00:00"
+    },
+    {
+      "task": "E255-CLOUD-SHADE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_cloud_shade.rs",
+        "src/studio/sky/mod.rs",
+        "src/studio/sky/painted.rs",
+        "docs/abnahme/E255-cloud-shade.md"
+      ],
+      "note": "One bounded true shadow-only camera-excluded caster using original published E235 relief and latched body-space phase, borrowed one existing key render layer, no additional light/clock/Cargo feature; central hook later",
+      "updated": "2026-12-29T17:25:51+00:00"
     }
   ],
   "acks": [
@@ -2033,5 +2046,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:25:31+00:00"
+  "reported_at": "2026-12-29T17:25:51+00:00"
 }
