@@ -350,7 +350,7 @@ fn interval(s:CapsuleSweep,triangle:&Triangle,lo:f32,hi:f32,depth:u8,
     let d2=surface_distance_d2(a,b,triangle.points.map(|v|v.as_dvec3()));
     if !d2.is_finite()||d2<0.{return SurfaceSweepStatus::Invalid;}
     let d=d2.sqrt();
-    if d+f64::from(DISTANCE_EPS)<f64::from(s.radius){return SurfaceSweepStatus::Contact;}
+    if d+f64::from(s.curve_margin)+f64::from(DISTANCE_EPS)<f64::from(s.radius){return SurfaceSweepStatus::Contact;}
     let bound=motion*(hi-lo)*0.5;
     if d>f64::from(s.radius+s.curve_margin+bound+DISTANCE_EPS){return SurfaceSweepStatus::Clear;}
     // Even an ambiguous tangency is not permission to move. The geometric
@@ -424,6 +424,9 @@ mod surface_sweep_tests {
         let geometry=Geometry::new(wall(-1.,1.).to_vec()).unwrap();
         let tangent=sweep(axis(0.30,0.),axis(0.30,0.1));
         assert!(geometry.sweep_surface(tangent).blocked());
+        let shallow=sweep(axis(0.299,0.),axis(0.299,0.1));
+        assert_eq!(geometry.sweep_surface(shallow).status,SurfaceSweepStatus::Contact);
+        assert_eq!(geometry.sweep_surface(CapsuleSweep{curve_margin:0.002,..shallow}).status,SurfaceSweepStatus::ConservativeBlocked);
         assert_eq!(geometry.sweep_surface(sweep(axis(0.35,0.),axis(0.35,0.1))).status,SurfaceSweepStatus::Clear);
     }
 }

@@ -111,14 +111,15 @@ fn capture(world:&World,instance:Entity,stem:&'static str,scene:AssetId<WorldAss
         }
         let mesh=meshes.get(&h.0).ok_or("actual wood mesh not resident")?;
         if mesh.primitive_topology()!=PrimitiveTopology::TriangleList{return Err("unsupported wood primitive topology".into());}
-        let Some(VertexAttributeValues::Float32x3(p))=mesh.attribute(Mesh::ATTRIBUTE_POSITION)else{return Err("wood positions absent".into());};
+        let Ok(VertexAttributeValues::Float32x3(p))=mesh.try_attribute(Mesh::ATTRIBUTE_POSITION)else{return Err("wood positions absent or CPU mesh data unavailable".into());};
         inventory.vertices=inventory.vertices.checked_add(p.len()).ok_or("wood vertex overflow")?;
         if inventory.vertices>MAX_VERTICES{return Err("wood vertex budget".into());}
         inventory.meshes+=1;
         let transform=frames.get(&e).ok_or("woody transform absent")?;
         let vertices=p.iter().map(|&v|transform.transform_point3(Vec3::from_array(v))).collect::<Vec<_>>();
         if vertices.iter().any(|v|!v.is_finite()){return Err("nonfinite wood vertices".into());}
-        let ids=mesh.indices().map_or_else(||(0..vertices.len()).collect::<Vec<_>>(),|v|v.iter().collect());
+        let ids=mesh.try_indices_option().map_err(|_|"wood CPU mesh indices unavailable")?
+            .map_or_else(||(0..vertices.len()).collect::<Vec<_>>(),|v|v.iter().collect());
         if ids.len()%3!=0||ids.iter().any(|&i|i>=vertices.len()){return Err("invalid actual woody indices".into());}
         inventory.source_triangles=inventory.source_triangles.checked_add(ids.len()/3).ok_or("wood triangle overflow")?;
         if inventory.source_triangles>MAX_TRIANGLES{return Err("wood triangle budget".into());}
