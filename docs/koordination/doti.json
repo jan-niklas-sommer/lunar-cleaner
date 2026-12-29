@@ -1899,16 +1899,16 @@
     },
     {
       "task": "E249-COMPACT-NETWORK-V12-WIRE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_compact_frost_wire.rs",
         "src/forest_planet/transport.rs",
         "src/forest_planet/replica.rs",
         "docs/abnahme/E249-compact-network.md"
       ],
-      "note": "Explicit independent bounded compact V12 wire and actual accepted exact FrostHost receipt, no activation, no legacy change",
-      "updated": "2026-12-29T16:38:10+00:00"
+      "note": "06783a7f bounded actual V12 wire source; selected preview/adapter integration pending",
+      "updated": "2026-12-29T16:45:18+00:00"
     },
     {
       "task": "E255-NATIVE-TRACK-HELPER",
@@ -1967,6 +1967,18 @@
       ],
       "note": "Fix actual contradictory Bevy schedule edge, optional High one small actual current source/positive proof heat shimmer using existing opaque copy only",
       "updated": "2026-12-29T16:44:41+00:00"
+    },
+    {
+      "task": "E268-COMBINED-INDUSTRY-CORE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "docs/abnahme/E268-combined-industry.md"
+      ],
+      "note": "Explicit new combined canonical station/industry/storage safe identity/schema with actual original topology proof and one wallet. Existing V3/4/5/compact unchanged. No native activation",
+      "updated": "2026-12-29T16:45:22+00:00"
     }
   ],
   "acks": [
@@ -2028,5 +2040,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:44:42+00:00"
+  "reported_at": "2026-12-29T16:45:25+00:00"
 }
