@@ -4,7 +4,7 @@
 use crate::{
     fleet::{Fleet, Garage, GarageSpend, GarageSpendKind},
     fleet_profiles::{FleetProfiles,ValidatedGarageLedger},
-    global_automation::{JobId,Robot,RobotId,RobotKind,WorkIntent,WorkPermit},
+    global_automation::{JobId,Robot,RobotId,RobotKind,RobotQuote,WorkIntent,WorkPermit},
     global_checkpoint::{CheckpointContext,CheckpointExpectation},
     global_extended_checkpoint::{self,ExtendedCapture,ExtendedCheckpoint,ExtendedLoaded,ExtendedProfiles,
         ExtendedSceneWitness,GarageDebitKey,LocalExternalAdmission,SharedExternalLedger},
@@ -393,6 +393,10 @@ impl ExtendedSessionOwner {
         let token=view.ledger.admit_industry(view.world,item)?;let order=token.order(); view.admission=Some(token);
         let result=industry.buy_building(&mut view,quote,global_supply::OrderId{player:order.player,seq:order.seq});
         view.settle_denial()?;result
+    }
+    pub(crate) fn quote_robot(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
+        kind:RobotKind,ground:DVec3)->Result<RobotQuote,String> {
+        let(industry,view)=self.industry_view(bridge,scene)?;industry.quote_robot(&view,0,kind,ground)
     }
     pub(crate) fn buy_robot(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         kind:RobotKind,ground:DVec3)->Result<RobotId,String> {

@@ -81,6 +81,13 @@ pub struct Robot {
 impl Robot {
     pub fn job(&self) -> Option<JobId> { self.job.as_ref().map(|j| j.id) }
 }
+/// Read-only current frozen price and exact proposed spawn; cannot authorize
+/// a payment or survive a changed spawn/ID/scene. Actual buy still validates.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(crate) struct RobotQuote {
+    pub id:RobotId,pub kind:RobotKind,pub ground:DVec3,pub euros:f64,
+    pub width_m:f64,pub speed_m_s:f64,
+}
 /// Work duration accepted by the actual host service/operating policy for
 /// this robot in this frame. Old robot profiles expose NO robot kW/litre
 /// consumption. Do not invent a conversion from supply to work area here.
@@ -191,6 +198,19 @@ impl GlobalAutomation {
             && frost.face_resolution() == self.face_resolution
     }
 
+    fn spawn_available(&self,kind:RobotKind,ground:DVec3,verified_spawn:impl FnOnce(DVec3,RobotKind)->bool)->bool {
+        !self.faulted&&self.robots.len()<MAX_ROBOTS&&self.next_robot.checked_add(1).is_some()
+            &&normalized(ground).is_some()
+            &&!self.robots.values().any(|r|surface_distance(r.ground,ground,self.radius_m)
+                .is_none_or(|d|d<DISTANCE_EPS_M))
+            &&verified_spawn(ground,kind)
+    }
+    pub(crate) fn quote_robot(&self,kind:RobotKind,ground:DVec3,
+        verified_spawn:impl FnOnce(DVec3,RobotKind)->bool)->Result<RobotQuote,String> {
+        if !self.spawn_available(kind,ground,verified_spawn){return Err("invalid or occupied robot spawn".into());}
+        let p=self.settings.profile(kind);
+        Ok(RobotQuote{id:RobotId(self.next_robot),kind,ground,euros:p.preis,width_m:p.breite_m,speed_m_s:p.tempo_m_pro_s})
+    }
     /// The host authenticates the order, supplies the actual safe spawn
     /// position and owns payment. No ghost purchase or overlapping identical
     /// spawn anchor; caller must also check authored chassis/scene clearance.
@@ -200,18 +220,13 @@ impl GlobalAutomation {
         debit_once: impl FnOnce(OrderId, f64) -> Result<(), String>,
     ) -> Result<RobotId, String> {
         let i = usize::from(order.player);
-        if self.faulted || self.robots.len() >= MAX_ROBOTS
-            || order.seq == 0 || i >= self.orders.len() || self.orders[i].is_some_and(|seq| order.seq <= seq)
-            || normalized(ground).is_none()
-            || self.robots.values().any(|r| surface_distance(r.ground, ground, self.radius_m)
-                .is_none_or(|d| d < DISTANCE_EPS_M))
-            || !verified_spawn(ground, kind)
-        {
+        if order.seq == 0 || i >= self.orders.len() || self.orders[i].is_some_and(|seq| order.seq <= seq) {
             return Err("invalid or duplicate robot purchase/spawn".into());
         }
-        let id = RobotId(self.next_robot);
-        let next = self.next_robot.checked_add(1).ok_or("robot id exhausted")?;
-        let euros = self.settings.profile(kind).preis;
+        let quote=self.quote_robot(kind,ground,verified_spawn)?;
+        let id=quote.id;
+        let next=self.next_robot.checked_add(1).ok_or("robot id exhausted")?;
+        let euros=quote.euros;
         debit_once(order, euros)?;
         self.robots.insert(id, Robot {
             id, kind, ground, activity: RobotActivity::Idle, last_confirmed_m2: 0.0, job: None,

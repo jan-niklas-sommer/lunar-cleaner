@@ -269,6 +269,8 @@ impl GlobalSupply {
         })
     }
     pub fn buildings(&self) -> &BTreeMap<BuildingId, Building> { &self.buildings }
+    /// Actual confirmed discoveries only, never a renderer's guessed field.
+    pub(crate) fn revealed_fields(&self)->&BTreeMap<GasFieldId,DVec3>{&self.revealed}
     pub fn stored_kwh(&self, id: BuildingId) -> Option<f64> { self.stored_kwh.get(&id).copied() }
 
     /// The canonical field discovery owner calls this after actual exposure;

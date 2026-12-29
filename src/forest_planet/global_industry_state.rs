@@ -3,7 +3,7 @@
 //! No save file, alternate wallet, frost ownership or old-save migration.
 use crate::{
     global_automation::{AutomationSnapshot, GlobalAutomation, JobId, Robot, RobotId, RobotKind,
-        RobotSettings, WorkIntent, WorkPermit, MAX_ROUTE_CELLS},
+        RobotQuote, RobotSettings, WorkIntent, WorkPermit, MAX_ROUTE_CELLS},
     global_supply::{BuildKind, BuildQuote, Building, BuildingId, ConsumerId, GasFieldId,
         GlobalSupply, OrderId, ServiceNeed, ServiceRequest, SupplySettings, SupplySnapshot, MAX_TICK_S},
     replica::WorldIdentity,
@@ -223,6 +223,16 @@ impl IndustryState {
             return Err(error);
         }
         Ok(id)
+    }
+    /// Read-only matching local station/spawn and frozen automation terms.
+    /// The actual buy command still consumes an admission and rechecks them.
+    pub(crate) fn quote_robot(&self,owner:&impl IndustryAuthority,player:u8,kind:RobotKind,ground:DVec3)
+        ->Result<RobotQuote,String> {
+        self.check_owner(owner)?;self.validate_orders(owner)?;
+        if owner.actor_ground(player).is_none()||!owner.authorized_robot_purchase(player,kind,ground){
+            return Err("robot purchase/station access not authorized".into());
+        }
+        self.robots.quote_robot(kind,ground,|p,k|owner.verified_robot_ground(None,k,p))
     }
     pub fn buy_robot<A: IndustryAuthority>(
         &mut self, owner: &mut A, kind: RobotKind, ground: DVec3, order: OrderId,

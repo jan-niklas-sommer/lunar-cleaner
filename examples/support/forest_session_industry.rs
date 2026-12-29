@@ -1,0 +1,395 @@
+//! Native fieldbook data/command adapter for the actual E249 extension.
+//! No menu replacement, alternate station, wallet, timer, frost or transport.
+//! Only real scene witnesses and owner-created quotes can make an offer.
+use crate::{
+    global_automation::{JobId,Robot,RobotActivity,RobotId,RobotKind,RobotQuote,WorkPermit,MAX_ROUTE_CELLS},
+    global_extended_checkpoint::ExtendedSceneWitness,
+    global_extended_owner::{ExtendedSessionOwner,NativeIndustryScene,NativeResearchAccess},
+    global_industry_state::{IndustryFrame,IndustryItem},
+    global_research::{self,QuoteStatus,ResearchEffects,ResearchNode,ResearchQuote,ResearchReceipt},
+    global_session_bridge::{ExternalGroundRead,GlobalSessionBridge,SessionRole},
+    global_supply::{BuildKind,BuildQuote,Building,BuildingId,ConsumerId,GasFieldId,ServiceNeed,ServiceRequest},
+    global_world_time::ConfirmedWorldFrame,
+    layout::{ForestLayout,VillageId},preview_story::VillagePresentation,
+    replica::WorldIdentity,thaw::FrostCell,
+};
+use bevy::{math::DVec3,prelude::Resource};
+use std::collections::{BTreeMap,BTreeSet};
+
+#[derive(Clone,Debug,Eq,PartialEq)]
+pub(super) enum DisabledReason {
+    NoSession,ReadOnlyGuest,LegacySession,ForeignOrFaultedOwner,CapabilityNotSelected,
+    MissingActualScene,LocalAccessDenied,NoNativeWorkshop,NoHomeAnchor,
+    InsufficientFunds,QuoteDenied(QuoteStatus),OwnerRejected(String),
+}
+impl DisabledReason {
+    pub(super) fn label_de(&self)->String {
+        match self {
+            Self::NoSession=>"Kein aktiver Spielstand".into(),Self::ReadOnlyGuest=>"Gast: nur bestätigte Anzeige".into(),
+            Self::LegacySession=>"Nur im neuen Waldglobus verfügbar".into(),
+            Self::ForeignOrFaultedOwner=>"Autorität nicht verfügbar".into(),
+            Self::CapabilityNotSelected=>"Funktion in diesem Spielstand nicht aktiviert".into(),
+            Self::MissingActualScene=>"Echte Stations-/Bodenprüfung fehlt".into(),
+            Self::LocalAccessDenied=>"Kein bestätigter lokaler Zugang".into(),
+            Self::NoNativeWorkshop=>"Werkstatt-/Hangar-Kauf und Geometrie noch nicht angebunden".into(),
+            Self::NoHomeAnchor=>"Keine bestätigte Basis".into(),Self::InsufficientFunds=>"Zu wenig Guthaben".into(),
+            Self::QuoteDenied(QuoteStatus::AlreadyOwned)=>"Bereits erforscht".into(),
+            Self::QuoteDenied(QuoteStatus::OutOfSequence)=>"Erst vorherigen Rang erforschen".into(),
+            Self::QuoteDenied(QuoteStatus::MissingPrerequisite)=>"Voraussetzungen fehlen".into(),
+            Self::QuoteDenied(QuoteStatus::InsufficientFunds)=>"Zu wenig Guthaben".into(),
+            Self::QuoteDenied(_)=>"Forschungsangebot nicht verfügbar".into(),Self::OwnerRejected(e)=>e.clone(),
+        }
+    }
+}
+#[derive(Clone,Debug,Eq,PartialEq)]
+pub(super) enum Availability {Ready,Disabled(DisabledReason)}
+impl Availability {
+    pub(super) fn enabled(&self)->bool {matches!(self,Self::Ready)}
+}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub(super) struct BookStamp {
+    pub world:WorldIdentity,pub source_sequence:u64,pub confirmed_frame:Option<u64>,
+}
+#[derive(Clone,Debug)]
+pub(super) struct HomeRead {
+    pub village:VillageId,pub ground:DVec3,pub confirmed_progress:Option<VillagePresentation>,
+}
+#[derive(Clone,Debug)]
+pub(super) struct WorkshopRead {
+    pub home:Option<HomeRead>,pub workshop:Availability,pub hangar:Availability,
+    // Intentionally absent: paid WorkshopStage/price aren't in this Forest owner.
+}
+#[derive(Clone,Debug)]
+pub(super) struct SupplyBuildingRead {
+    pub id:BuildingId,pub kind:BuildKind,pub ground:DVec3,pub paid_euros:Option<f64>,pub stored_kwh:Option<f64>,
+}
+#[derive(Clone,Copy,Debug)]
+pub(super) struct GasFieldRead {pub id:GasFieldId,pub ground:DVec3}
+#[derive(Clone,Debug)]
+pub(super) struct FlowRead {
+    pub world:WorldIdentity,pub confirmed_frame:u64,pub gas:BTreeSet<BuildingId>,
+    pub solar:BTreeSet<BuildingId>,pub storage:BTreeSet<BuildingId>,pub actual_receipt_count:usize,pub actual_thawed_m2:f64,
+}
+#[derive(Clone,Debug)]
+pub(super) struct SupplyRead {
+    pub access:Availability,pub buildings:Vec<SupplyBuildingRead>,pub fields:Vec<GasFieldRead>,
+    /// Real available topology targets, not a quoted price or placement permit.
+    pub build_targets:Vec<BuildKind>,pub flow:Option<FlowRead>,
+}
+#[derive(Clone,Debug)]
+pub(super) struct RobotRead {
+    pub id:RobotId,pub kind:RobotKind,pub ground:DVec3,pub job:Option<JobId>,pub activity:RobotActivity,
+    pub last_confirmed_m2:f64,pub paid_euros:Option<f64>,pub control:Availability,
+}
+#[derive(Clone,Debug)]
+pub(super) struct RoboticsRead {pub access:Availability,pub robots:Vec<RobotRead>}
+#[derive(Clone,Debug)]
+pub(super) struct RankRead {pub node:ResearchNode,pub confirmed_rank:u8,pub quote:Option<ResearchQuote>,pub access:Availability}
+#[derive(Clone,Debug)]
+pub(super) struct ResearchRead {pub access:Availability,pub ranks:Vec<RankRead>,pub confirmed_effect_terms:Option<ResearchEffects>}
+#[derive(Clone,Debug)]
+pub(super) struct IndustryBookData {
+    pub stamp:Option<BookStamp>,pub confirmed_wallet_euros:Option<f64>,pub workshop:WorkshopRead,
+    pub supply:SupplyRead,pub robotics:RoboticsRead,pub research:ResearchRead,pub offer:Option<OfferView>,
+}
+impl IndustryBookData {
+    fn unavailable(reason:DisabledReason)->Self {
+        let blocked=Availability::Disabled(reason);
+        Self{stamp:None,confirmed_wallet_euros:None,workshop:WorkshopRead{home:None,workshop:blocked.clone(),hangar:blocked.clone()},
+            supply:SupplyRead{access:blocked.clone(),buildings:vec![],fields:vec![],build_targets:vec![],flow:None},
+            robotics:RoboticsRead{access:blocked.clone(),robots:vec![]},
+            research:ResearchRead{access:blocked,ranks:vec![],confirmed_effect_terms:None},offer:None}
+    }
+}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub(super) struct OfferId {world:WorldIdentity,serial:u64}
+#[derive(Clone,Copy,Debug)]
+pub(super) enum OfferTarget {Build{id:BuildingId,kind:BuildKind,ground:DVec3},Robot(RobotQuote)}
+#[derive(Clone,Debug)]
+pub(super) struct OfferView {
+    pub id:OfferId,pub target:OfferTarget,pub euros:f64,pub access:Availability,
+}
+// Owner-created BuildQuote is not Clone/serializable. UI carries only its
+// opaque ID; real placement, ID and affordability are checked once again.
+enum PendingOffer {Build{key:OfferId,quote:BuildQuote},Robot{key:OfferId,quote:RobotQuote}}
+impl PendingOffer {
+    fn key(&self)->OfferId {match self{Self::Build{key,..}|Self::Robot{key,..}=>*key}}
+    fn view(&self,balance:f64,access:Availability)->OfferView {
+        let (target,euros)=match self {
+            Self::Build{quote,..}=>{let b=quote.building();(OfferTarget::Build{id:b.id,kind:b.kind,ground:b.ground},quote.price())},
+            Self::Robot{quote,..}=>(OfferTarget::Robot(*quote),quote.euros),
+        };
+        let access=if access.enabled()&&balance<euros{Availability::Disabled(DisabledReason::InsufficientFunds)}else{access};
+        OfferView{id:self.key(),target,euros,access}
+    }
+}
+#[derive(Debug)]
+pub(super) enum BookAction {
+    ConfirmOffer(OfferId),PurchaseRank(ResearchNode),AssignRobot{robot:RobotId,route:Vec<FrostCell>},
+    PauseRobot{robot:RobotId,paused:bool},CancelRobot(RobotId),
+}
+struct QueuedAction {world:WorldIdentity,action:BookAction}
+#[derive(Debug)]
+pub(super) enum ActionOutcome {Built(BuildingId),RobotPurchased(RobotId),Rank(ResearchReceipt),Assigned(JobId),Paused,Cancelled}
+#[derive(Debug)]
+pub(super) struct DispatchResult {
+    pub outcome:Result<ActionOutcome,String>,
+    /// Real frame after the command (including accepted zero-dt debit). The
+    /// outer gameplay owner still ticks remaining consumers and closes it.
+    pub active_frame_after:Option<ConfirmedWorldFrame>,
+}
+#[derive(Resource,Default)]
+pub(super) struct NativeSessionIndustry {
+    world:Option<WorldIdentity>,next_offer:u64,offer:Option<PendingOffer>,queued:Option<QueuedAction>,flow:Option<FlowRead>,
+}
+fn stamp(bridge:&GlobalSessionBridge,owner:Option<&ExtendedSessionOwner>)->Result<BookStamp,DisabledReason>{
+    if bridge.role()==SessionRole::Guest{return Err(DisabledReason::ReadOnlyGuest);}
+    let world=bridge.extended_world_identity().ok_or(DisabledReason::LegacySession)?;
+    let owner=owner.ok_or(DisabledReason::ForeignOrFaultedOwner)?;
+    if owner.world_identity()!=world||owner.fault().is_some()||bridge.fault().is_some()
+        ||owner.industry().is_some_and(|x|x.faulted())||owner.research().is_some_and(|x|x.faulted())
+        ||bridge.economy().is_none_or(|e|e.sandbox()||!e.balance().is_finite()) {
+        return Err(DisabledReason::ForeignOrFaultedOwner);
+    }
+    Ok(BookStamp{world,source_sequence:bridge.source_sequence().ok_or(DisabledReason::ForeignOrFaultedOwner)?,
+        confirmed_frame:bridge.confirmed_world_time().map(|t|t.confirmed_frame)})
+}
+fn home(bridge:&GlobalSessionBridge,layout:Option<&ForestLayout>)->Option<HomeRead>{
+    let layout=layout?;let world=bridge.profile().identity();
+    if layout.seed()!=world.layout.layout_seed||layout.radius_m().to_bits()!=world.radius_m.to_bits()
+        ||layout.terrain_settings()!=world.terrain.into(){return None;}
+    let mut homes=layout.villages().iter().filter(|v|v.is_homebase);
+    let h=homes.next()?;
+    if homes.next().is_some()||h.direction.to_array().map(f64::to_bits)!=world.layout.origin_direction.map(f64::to_bits)
+        ||h.clearing_radius_m.to_bits()!=world.layout.patch_half_extent_m.to_bits(){return None;}
+    Some(HomeRead{village:h.id,ground:h.ground_position,confirmed_progress:bridge.story().and_then(|story|story.village(h.id.0))})
+}
+fn scene_access(bridge:&GlobalSessionBridge,scene:Option<&dyn NativeIndustryScene>)->Availability {
+    match scene {None=>Availability::Disabled(DisabledReason::MissingActualScene),
+        Some(s) if s.local_actor_ground(bridge).is_none()=>Availability::Disabled(DisabledReason::LocalAccessDenied),
+        Some(_)=>Availability::Ready}
+}
+impl NativeSessionIndustry {
+    /// On every world/lifecycle replacement discard previous true quotes,
+    /// UI command and old flow. No admission has been allocated by UI caching.
+    pub(super) fn clear(&mut self){self.world=None;self.offer=None;self.queued=None;self.flow=None;}
+    fn sync_world(&mut self,world:WorldIdentity){if self.world!=Some(world){self.clear();self.world=Some(world);}}
+    fn checked(&mut self,bridge:&GlobalSessionBridge,owner:&ExtendedSessionOwner)->Result<BookStamp,String>{
+        match stamp(bridge,Some(owner)){Ok(s)=>{self.sync_world(s.world);Ok(s)},Err(e)=>{self.clear();Err(e.label_de())}}
+    }
+    fn offer_key(&mut self,world:WorldIdentity)->Result<OfferId,String>{
+        self.next_offer=self.next_offer.checked_add(1).ok_or("fieldbook offer serial exhausted")?;
+        Ok(OfferId{world,serial:self.next_offer})
+    }
+    /// Call only from an active/open fieldbook's presentation pass after
+    /// its real owner frame. None/read-only is explicit, never a fake zero
+    /// wallet, price, robot or workshop upgrade.
+    pub(super) fn snapshot(&self,bridge:Option<&GlobalSessionBridge>,owner:Option<&ExtendedSessionOwner>,
+        layout:Option<&ForestLayout>,scene:Option<&dyn NativeIndustryScene>,research_access:Option<&dyn NativeResearchAccess>)->IndustryBookData {
+        let Some(bridge)=bridge else{return IndustryBookData::unavailable(DisabledReason::NoSession);};
+        let stamp=match stamp(bridge,owner){Ok(s)=>s,Err(reason)=>return IndustryBookData::unavailable(reason)};
+        let owner=owner.expect("validated actual owner");
+        let balance=bridge.economy().expect("validated actual wallet").balance();
+        let blocked=Availability::Disabled(DisabledReason::CapabilityNotSelected);
+        let home=home(bridge,layout);
+        let station=Availability::Disabled(if home.is_some(){DisabledReason::NoNativeWorkshop}else{DisabledReason::NoHomeAnchor});
+        let mut data=IndustryBookData{stamp:Some(stamp),confirmed_wallet_euros:Some(balance),
+            workshop:WorkshopRead{home,workshop:station.clone(),hangar:station},
+            supply:SupplyRead{access:blocked.clone(),buildings:vec![],fields:vec![],build_targets:vec![],flow:None},
+            robotics:RoboticsRead{access:blocked.clone(),robots:vec![]},
+            research:ResearchRead{access:blocked,ranks:vec![],confirmed_effect_terms:None},offer:None};
+        if let Some(industry)=owner.industry(){
+            let supply=industry.supply();let access=scene_access(bridge,scene);
+            let mut building_paid=BTreeMap::new();let mut robot_paid=BTreeMap::new();
+            for row in industry.paid_orders(){match row.item{
+                IndustryItem::Building{id,..}=>{building_paid.insert(id,row.euros);},
+                IndustryItem::Robot{id,..}=>{robot_paid.insert(id,row.euros);},
+            }}
+            data.supply.access=access.clone();data.robotics.access=access.clone();
+            let connected:BTreeSet<_>=supply.buildings().values().filter_map(|b|match b.kind{BuildKind::Gasanschluss{field}=>Some(field),_=>None}).collect();
+            data.supply.fields=supply.revealed_fields().iter().map(|(&id,&ground)|GasFieldRead{id,ground}).collect();
+            data.supply.build_targets.push(BuildKind::Speicher);
+            data.supply.build_targets.extend(data.supply.fields.iter().filter(|f|!connected.contains(&f.id)).map(|f|BuildKind::Gasanschluss{field:f.id}));
+            for (&id,b) in supply.buildings(){
+                data.supply.buildings.push(SupplyBuildingRead{id,kind:b.kind,ground:b.ground,paid_euros:building_paid.get(&id).copied(),stored_kwh:supply.stored_kwh(id)});
+                match b.kind{BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}=>data.supply.build_targets.push(BuildKind::Pipeline{from:id}),
+                    BuildKind::Speicher=>data.supply.build_targets.push(BuildKind::Solarzelle{speicher:id}),_=>{}}
+            }
+            for (&id,r) in industry.robots().robots(){
+                let control=if !access.enabled(){access.clone()}else if scene.is_some_and(|s|s.local_robot_control(bridge,id)){Availability::Ready}
+                    else{Availability::Disabled(DisabledReason::LocalAccessDenied)};
+                data.robotics.robots.push(RobotRead{id,kind:r.kind,ground:r.ground,job:r.job(),activity:r.activity,last_confirmed_m2:r.last_confirmed_m2,
+                    paid_euros:robot_paid.get(&id).copied(),control});
+            }
+            data.supply.flow=self.flow.as_ref().filter(|f|f.world==stamp.world&&Some(f.confirmed_frame)==stamp.confirmed_frame
+                &&Some(f.confirmed_frame)==industry.last_tick()).cloned();
+            data.offer=self.offer.as_ref().filter(|q|q.key().world==stamp.world).map(|q|q.view(balance,access.clone()));
+        }
+        if let Some(research)=owner.research(){
+            data.research.access=if research_access.is_some(){Availability::Ready}else{Availability::Disabled(DisabledReason::MissingActualScene)};
+            data.research.confirmed_effect_terms=owner.research_effects();
+            for node in global_research::all_nodes(){
+                let confirmed_rank=research.rank(node.track);
+                let (quote,access)=match owner.research_quote(bridge,node){
+                    Ok(q)=>{
+                        let access=if research_access.is_none(){Availability::Disabled(DisabledReason::MissingActualScene)}
+                            else if !research_access.is_some_and(|a|a.local_rank_access(bridge,node)){Availability::Disabled(DisabledReason::LocalAccessDenied)}
+                            else if q.status==QuoteStatus::Ready{Availability::Ready}else{Availability::Disabled(DisabledReason::QuoteDenied(q.status))};
+                        (Some(q),access)
+                    }
+                    Err(e)=>(None,Availability::Disabled(DisabledReason::OwnerRejected(e))),
+                };
+                data.research.ranks.push(RankRead{node,confirmed_rank,quote,access});
+            }
+        }
+        data
+    }
+    /// The supplied point must be the actual native scene-picked ground
+    /// body point. The real owner rechecks actor reach, terrain/occupancy,
+    /// complete cable/pipe path, topology and exact frozen price.
+    pub(super) fn quote_build(&mut self,bridge:&mut GlobalSessionBridge,owner:&mut ExtendedSessionOwner,
+        scene:&mut dyn NativeIndustryScene,kind:BuildKind,actual_ground:DVec3)->Result<OfferView,String> {
+        let stamp=self.checked(bridge,owner)?;
+        if self.queued.is_some(){return Err("fieldbook command already queued".into());}
+        self.offer=None;
+        let mut scene=SceneRef{inner:scene};
+        let quote=owner.quote_build(bridge,&mut scene,kind,actual_ground)?;
+        let key=self.offer_key(stamp.world)?;
+        let pending=PendingOffer::Build{key,quote};
+        let view=pending.view(bridge.economy().ok_or("actual wallet unavailable")?.balance(),Availability::Ready);
+        self.offer=Some(pending);Ok(view)
+    }
+    pub(super) fn quote_robot(&mut self,bridge:&mut GlobalSessionBridge,owner:&mut ExtendedSessionOwner,
+        scene:&mut dyn NativeIndustryScene,kind:RobotKind,actual_ground:DVec3)->Result<OfferView,String> {
+        let stamp=self.checked(bridge,owner)?;
+        if self.queued.is_some(){return Err("fieldbook command already queued".into());}
+        self.offer=None;
+        let mut scene=SceneRef{inner:scene};
+        let quote=owner.quote_robot(bridge,&mut scene,kind,actual_ground)?;
+        let key=self.offer_key(stamp.world)?;
+        let pending=PendingOffer::Robot{key,quote};
+        let view=pending.view(bridge.economy().ok_or("actual wallet unavailable")?.balance(),Availability::Ready);
+        self.offer=Some(pending);Ok(view)
+    }
+    pub(super) fn cancel_offer(&mut self,id:OfferId)->bool {
+        if self.offer.as_ref().is_none_or(|q|q.key()!=id){return false;}
+        if self.queued.as_ref().is_some_and(|q|matches!(&q.action,BookAction::ConfirmOffer(other) if *other==id)) {self.queued=None;}
+        self.offer=None;true
+    }
+    /// One actual button/intent at a time; presentation refresh never queues
+    /// or pays. UI carries no price, order ID, player ID or host authority.
+    pub(super) fn queue(&mut self,bridge:&GlobalSessionBridge,owner:&ExtendedSessionOwner,action:BookAction)->Result<(),String>{
+        let stamp=self.checked(bridge,owner)?;
+        if self.queued.is_some(){return Err("fieldbook command already queued".into());}
+        match &action {
+            BookAction::ConfirmOffer(id) if id.world!=stamp.world||self.offer.as_ref().is_none_or(|v|v.key()!=*id)=>{
+                return Err("stale or foreign placement offer".into());
+            }
+            BookAction::PurchaseRank(_) if owner.research().is_none()=>return Err("research capability unavailable".into()),
+            BookAction::AssignRobot{route,..} if !(2..=MAX_ROUTE_CELLS).contains(&route.len())=>return Err("invalid bounded robot route".into()),
+            BookAction::ConfirmOffer(_)|BookAction::AssignRobot{..}|BookAction::PauseRobot{..}|BookAction::CancelRobot(_)
+                if owner.industry().is_none()=>return Err("industry capability unavailable".into()),
+            _=>{},
+        }
+        self.queued=Some(QueuedAction{world:stamp.world,action});Ok(())
+    }
+    /// Consume the one queued UI action against the actual local owner.
+    /// Denials remain explicit, and the returned actual frame (if any) must
+    /// finish with the other real consumers before a save or next tick.
+    pub(super) fn dispatch_pending(&mut self,bridge:&mut GlobalSessionBridge,owner:&mut ExtendedSessionOwner,
+        scene:Option<&mut dyn NativeIndustryScene>,research_access:Option<&dyn NativeResearchAccess>)->Option<DispatchResult> {
+        let queued=self.queued.take()?;
+        let outcome=(||{
+            let stamp=self.checked(bridge,owner)?;
+            if queued.world!=stamp.world {return Err("fieldbook command belongs to another world".into());}
+            match queued.action {
+                BookAction::PurchaseRank(node)=>{
+                    let access=ResearchRef{inner:research_access.ok_or("actual local research access missing")?};
+                    owner.purchase_local_rank(bridge,node,&access).map(ActionOutcome::Rank)
+                }
+                BookAction::ConfirmOffer(id)=>{
+                    let offer=self.offer.take().ok_or("placement offer no longer present")?;
+                    if offer.key()!=id||id.world!=stamp.world{return Err("stale placement offer".into());}
+                    let mut scene=SceneRef{inner:scene.ok_or("actual placement scene missing")?};
+                    match offer {
+                        PendingOffer::Build{quote,..}=>owner.buy_building(bridge,&mut scene,quote).map(ActionOutcome::Built),
+                        PendingOffer::Robot{quote,..}=>{
+                            let actual=owner.quote_robot(bridge,&mut scene,quote.kind,quote.ground)?;
+                            if !same_robot_quote(quote,actual){return Err("robot quote changed; request a new offer".into());}
+                            owner.buy_robot(bridge,&mut scene,actual.kind,actual.ground).map(ActionOutcome::RobotPurchased)
+                        }
+                    }
+                }
+                BookAction::AssignRobot{robot,route}=>{
+                    let mut scene=SceneRef{inner:scene.ok_or("actual robot scene missing")?};
+                    owner.assign_robot(bridge,&mut scene,robot,route).map(ActionOutcome::Assigned)
+                }
+                BookAction::PauseRobot{robot,paused}=>{
+                    let mut scene=SceneRef{inner:scene.ok_or("actual robot scene missing")?};
+                    owner.pause_robot(bridge,&mut scene,robot,paused).map(|_|ActionOutcome::Paused)
+                }
+                BookAction::CancelRobot(robot)=>{
+                    let mut scene=SceneRef{inner:scene.ok_or("actual robot scene missing")?};
+                    owner.cancel_robot(bridge,&mut scene,robot).map(|_|ActionOutcome::Cancelled)
+                }
+            }
+        })();
+        Some(DispatchResult{outcome,active_frame_after:bridge.extended_active_frame()})
+    }
+    /// Real native scanner/discovery path only; not a UI 'invent resource'
+    /// button. IndustryState verifies the revealed ID and actual anchor.
+    pub(super) fn confirmed_field_discovery(&mut self,bridge:&mut GlobalSessionBridge,owner:&mut ExtendedSessionOwner,
+        scene:&mut dyn NativeIndustryScene,id:GasFieldId,ground:DVec3)->Result<(),String> {
+        self.checked(bridge,owner)?;let mut scene=SceneRef{inner:scene};owner.reveal_field(bridge,&mut scene,id,ground)
+    }
+    /// Exactly the still-open actual owner frame (including true zero-dt
+    /// committed purchases), the caller's actual sunlight/scene, one domain
+    /// tick. No wallclock or second receipt path. The caller closes the
+    /// global frame only AFTER fleet/industry/direct+external stats complete.
+    pub(super) fn tick_industry(&mut self,bridge:&mut GlobalSessionBridge,owner:&mut ExtendedSessionOwner,
+        scene:Option<&mut dyn NativeIndustryScene>,sunlight:f64)->Result<Option<IndustryFrame>,String> {
+        let stamp=self.checked(bridge,owner)?;
+        if owner.industry().is_none(){self.flow=None;return Ok(None);}
+        let Some(frame)=bridge.extended_active_frame() else{return Ok(None);};
+        let mut scene=SceneRef{inner:scene.ok_or("selected industry lacks actual native scene/consumer adapter")?};
+        let actual=owner.tick_industry(bridge,&mut scene,frame,sunlight)?;
+        if let Some(result)=actual.as_ref(){
+            let m2=result.receipts.iter().map(|d|d.newly_thawed_m2).sum::<f64>();
+            if !m2.is_finite()||m2<0.0{return Err("actual industry receipt total invalid".into());}
+            self.flow=Some(FlowRead{world:stamp.world,confirmed_frame:frame.frame,gas:result.gas_flow.clone(),
+                solar:result.solar_flow.clone(),storage:result.storage_flow.clone(),actual_receipt_count:result.receipts.len(),actual_thawed_m2:m2});
+        }
+        Ok(actual)
+    }
+}
+fn same_robot_quote(a:RobotQuote,b:RobotQuote)->bool {
+    a.id==b.id&&a.kind==b.kind&&a.ground.to_array().map(f64::to_bits)==b.ground.to_array().map(f64::to_bits)
+        &&a.euros.to_bits()==b.euros.to_bits()&&a.width_m.to_bits()==b.width_m.to_bits()
+        &&a.speed_m_s.to_bits()==b.speed_m_s.to_bits()
+}
+// Borrow the actual scene/access adapter supplied by the existing game.
+// These object-safe shims merely preserve the owner's generic typed API;
+// no alternate policy/witness, simulation or ownership is introduced.
+struct ResearchRef<'a>{inner:&'a dyn NativeResearchAccess}
+impl NativeResearchAccess for ResearchRef<'_>{
+    fn local_rank_access(&self,bridge:&GlobalSessionBridge,node:ResearchNode)->bool{self.inner.local_rank_access(bridge,node)}
+}
+struct SceneRef<'a>{inner:&'a mut dyn NativeIndustryScene}
+impl ExtendedSceneWitness for SceneRef<'_>{
+    fn confirmed_field(&self,id:GasFieldId,ground:DVec3)->bool{self.inner.confirmed_field(id,ground)}
+    fn confirmed_building(&self,b:&Building,link:Option<DVec3>)->bool{self.inner.confirmed_building(b,link)}
+    fn confirmed_robot(&self,id:RobotId,kind:RobotKind,ground:DVec3)->bool{self.inner.confirmed_robot(id,kind,ground)}
+}
+impl NativeIndustryScene for SceneRef<'_>{
+    fn local_actor_ground(&self,bridge:&GlobalSessionBridge)->Option<DVec3>{self.inner.local_actor_ground(bridge)}
+    fn verified_build(&self,ground:DVec3,kind:BuildKind,link:Option<DVec3>)->bool{self.inner.verified_build(ground,kind,link)}
+    fn verified_robot_ground(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3)->bool{self.inner.verified_robot_ground(id,kind,ground)}
+    fn local_robot_purchase(&self,bridge:&GlobalSessionBridge,kind:RobotKind,ground:DVec3)->bool{self.inner.local_robot_purchase(bridge,kind,ground)}
+    fn local_robot_control(&self,bridge:&GlobalSessionBridge,id:RobotId)->bool{self.inner.local_robot_control(bridge,id)}
+    fn verified_job_route(&self,bridge:&GlobalSessionBridge,id:RobotId,route:&[FrostCell])->bool{self.inner.verified_job_route(bridge,id,route)}
+    fn service_requests(&self,bridge:&GlobalSessionBridge,tick:u64,dt:f64)->Result<Vec<ServiceRequest>,String>{self.inner.service_requests(bridge,tick,dt)}
+    fn apply_service(&mut self,tick:u64,consumer:ConsumerId,delivered:ServiceNeed)->Result<(),String>{self.inner.apply_service(tick,consumer,delivered)}
+    fn work_permits(&self,bridge:&GlobalSessionBridge,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{self.inner.work_permits(bridge,tick,dt,robots)}
+    fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,toward:DVec3,seconds:f64)->Option<DVec3>{self.inner.traverse_robot(id,kind,from,toward,seconds)}
+    fn observe_ground(&mut self,read:&ExternalGroundRead<'_>)->Result<(),String>{self.inner.observe_ground(read)}
+}
