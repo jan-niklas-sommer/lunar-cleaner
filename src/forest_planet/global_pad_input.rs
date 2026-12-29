@@ -48,6 +48,9 @@ impl NativePadFrame {
     }
 }
 
+/// Only actual accepted fieldbook navigation edges, never local gameplay.
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub struct NativeMenuPadFrame {pub up:bool,pub down:bool,pub activate:bool,pub back:bool}
 #[derive(Resource,Default)]
 pub struct NativePadInput {
     selected:Option<Entity>,
@@ -59,7 +62,7 @@ impl NativePadInput {
     /// identity but requires all its controls to become neutral again.
     pub fn disarm(&mut self){self.armed=false;}
     /// Callers may use this identity only together with a frame actually
-    /// returned by sample/sample_map_navigation, never arbitrary first pad.
+    /// returned by a sample for its actual context, never arbitrary first pad.
     pub fn accepted_entity(&self)->Option<Entity>{self.selected}
     /// The map is itself the current modal owner. Reuse this same neutral
     /// gate exactly once, but return only exit/navigation edges; all movement,
@@ -69,6 +72,17 @@ impl NativePadInput {
         let frame=self.sample(pads,focused,ready,false,dt_s,deadzone)?;
         if frame.open_map||frame.back {self.armed=false;}
         Some(NativePadFrame {open_map:frame.open_map,back:frame.back,..default()})
+    }
+
+    /// Real visible fieldbook context (also before a world exists). Exactly
+    /// the same accepted device and full neutral gate as foot/map/Fleet. It
+    /// cannot produce Start/Map/Shop/movement/heat or a second local action.
+    pub fn sample_menu_navigation<'a>(&mut self,pads:impl IntoIterator<Item=(Entity,&'a Gamepad)>,
+        focused:bool,ready:bool,dt_s:f64,deadzone:f32)->Option<NativeMenuPadFrame>{
+        let (pad,_)=self.select_armed(pads,focused,ready,false,dt_s,deadzone)?;
+        use GamepadButton as B;
+        Some(NativeMenuPadFrame{up:pad.just_pressed(B::DPadUp),down:pad.just_pressed(B::DPadDown),
+            activate:pad.just_pressed(B::South),back:pad.just_pressed(B::East)})
     }
 
     /// The existing input owner calls once per native frame with actual focused
@@ -94,6 +108,37 @@ impl NativePadInput {
     }
     fn sample_inner<'a>(&mut self,pads:impl IntoIterator<Item=(Entity,&'a Gamepad)>,
         focused:bool,gameplay_ready:bool,modal_or_fleet:bool,dt_s:f64,deadzone:f32,fleet:bool)->Option<NativePadFrame>{
+        let (pad,activity)=self.select_armed(pads,focused,gameplay_ready,modal_or_fleet,dt_s,deadzone)?;
+        if fleet {return Some(NativePadFrame::default());}
+        use GamepadButton as B;
+        let l=radial(pad.left_stick(),deadzone);
+        let r=radial(pad.right_stick(),deadzone);
+        let pause=pad.just_pressed(B::Start);
+        let open_map=!pause && pad.just_pressed(B::DPadUp);
+        let open_shop=!pause && !open_map && pad.just_pressed(B::DPadRight);
+        if pause || open_map || open_shop{
+            self.armed=false;
+            return Some(NativePadFrame{pause,open_map,open_shop,wants_capture:true,..Default::default()});
+        }
+        // Actual old E121 default 2 rad/s and 50ms per rendered look cap.
+        let look=2.0*dt_s.min(0.05);
+        Some(NativePadFrame{
+            movement:MovementInput{
+                forward:f64::from(l.y),right:f64::from(l.x),
+                sprint:pad.pressed(B::LeftThumb), jump_pressed:pad.just_pressed(B::South),
+                yaw_rad:f64::from(r.x)*look,pitch_rad:f64::from(r.y)*look,
+                ..Default::default()
+            },
+            heat_held:pad.pressed(B::RightTrigger2),
+            previous_tool:pad.just_pressed(B::LeftTrigger)&&!pad.just_pressed(B::RightTrigger),
+            next_tool:pad.just_pressed(B::RightTrigger)&&!pad.just_pressed(B::LeftTrigger),
+            interact:pad.just_pressed(B::West),back:pad.just_pressed(B::East),
+            wants_capture:activity,
+            ..Default::default()
+        })
+    }
+    fn select_armed<'a>(&mut self,pads:impl IntoIterator<Item=(Entity,&'a Gamepad)>,focused:bool,
+        gameplay_ready:bool,modal_or_fleet:bool,dt_s:f64,deadzone:f32)->Option<(&'a Gamepad,bool)>{
         if !focused || !gameplay_ready || modal_or_fleet || !dt_s.is_finite() || dt_s<0.
             || !deadzone.is_finite() || !(0.0..=0.45).contains(&deadzone){
             self.armed=false;
@@ -134,38 +179,36 @@ impl NativePadInput {
             if !activity(pad) && triggers_neutral {self.armed=true;}
             return None;
         }
-        if fleet {return Some(NativePadFrame::default());}
-        use GamepadButton as B;
-        let l=radial(pad.left_stick(),deadzone);
-        let r=radial(pad.right_stick(),deadzone);
-        let pause=pad.just_pressed(B::Start);
-        let open_map=!pause && pad.just_pressed(B::DPadUp);
-        let open_shop=!pause && !open_map && pad.just_pressed(B::DPadRight);
-        if pause || open_map || open_shop{
-            self.armed=false;
-            return Some(NativePadFrame{pause,open_map,open_shop,wants_capture:true,..Default::default()});
-        }
-        // Actual old E121 default 2 rad/s and 50ms per rendered look cap.
-        let look=2.0*dt_s.min(0.05);
-        Some(NativePadFrame{
-            movement:MovementInput{
-                forward:f64::from(l.y),right:f64::from(l.x),
-                sprint:pad.pressed(B::LeftThumb), jump_pressed:pad.just_pressed(B::South),
-                yaw_rad:f64::from(r.x)*look,pitch_rad:f64::from(r.y)*look,
-                ..Default::default()
-            },
-            heat_held:pad.pressed(B::RightTrigger2),
-            previous_tool:pad.just_pressed(B::LeftTrigger)&&!pad.just_pressed(B::RightTrigger),
-            next_tool:pad.just_pressed(B::RightTrigger)&&!pad.just_pressed(B::LeftTrigger),
-            interact:pad.just_pressed(B::West),back:pad.just_pressed(B::East),
-            wants_capture:activity(pad),
-            ..Default::default()
-        })
+        Some((pad,activity(pad)))
     }
 }
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn one_neutral_gate_for_fieldbook_and_gameplay_even_before_a_session(){
+        use GamepadButton as B;
+        let mut world=World::new();let a=world.spawn_empty().id();let b=world.spawn_empty().id();
+        let mut p=Gamepad::default();let mut second=Gamepad::default();let mut input=NativePadInput::default();
+        let dt=0.016;let d=DEFAULT_FOREST_PAD_DEADZONE;
+        assert!(input.sample_menu_navigation([(a,&p)],true,true,dt,d).is_none()); // neutral arms
+        p.digital_mut().press(B::South);
+        assert!(input.sample_menu_navigation([(a,&p)],true,true,dt,d).unwrap().activate);
+        assert!(input.sample_menu_navigation([(a,&p)],false,true,dt,d).is_none()); // focus loss
+        assert!(input.sample_menu_navigation([(a,&p)],true,true,dt,d).is_none()); // held A never re-arms
+        p.digital_mut().release(B::South);p.digital_mut().clear();
+        assert!(input.sample_menu_navigation([(a,&p)],true,true,dt,d).is_none());
+        second.digital_mut().press(B::East);
+        assert!(input.sample_menu_navigation([(a,&p),(b,&second)],true,true,dt,d).is_none()); // different device must release
+        second.digital_mut().release(B::East);second.digital_mut().clear();
+        assert!(input.sample_menu_navigation([(b,&second)],true,true,dt,d).is_none());
+        second.digital_mut().press(B::DPadDown);
+        assert!(input.sample_menu_navigation([(b,&second)],true,true,dt,d).unwrap().down);
+        input.disarm();assert!(input.sample([(b,&second)],true,true,false,dt,d).is_none()); // same gate entering gameplay
+        second.digital_mut().release(B::DPadDown);second.digital_mut().clear();
+        assert!(input.sample([(b,&second)],true,true,false,dt,d).is_none());
+        second.digital_mut().press(B::South);
+        assert!(input.sample([(b,&second)],true,true,false,dt,d).unwrap().movement.jump_pressed);
+    }
     #[test]fn radial_rejects_bad_and_ignores_small_drift(){
         assert_eq!(radial(Vec2::new(0.15,0.),0.18),Vec2::ZERO);
         assert_eq!(radial(Vec2::new(f32::NAN,0.),0.18),Vec2::ZERO);

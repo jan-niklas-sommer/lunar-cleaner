@@ -26,6 +26,7 @@ pub(super) struct NativeMapFrame {
     pad:Option<NativePadFrame>,
     fleet_context:bool,
     fleet_garage:bool,
+    menu_context:bool,
     guest_pending:Option<GuestMapPending>,
     displayed_guest_frontier:Option<(replica::WorldIdentity,u64,u64)>,
     // Exact text this adapter itself last published. It may clear only its
@@ -48,6 +49,7 @@ pub(super) fn install(app:&mut App) {
         .init_resource::<GlobalMapController>()
         .init_resource::<NativeMapFrame>()
         .init_resource::<NativePadInput>()
+        .init_resource::<cozy_menu::ForestMenuPadRead>()
         .add_systems(PostStartup,setup_map)
         // Central consumed native key edges are cleared after actual input
         // collection and before the existing fieldbook's Escape/Update pass.
@@ -89,6 +91,7 @@ pub(super) fn clear(world:&mut World) {
     if world.contains_resource::<NativeMapFrame>() {world.insert_resource(NativeMapFrame::default());}
     if world.contains_resource::<GlobalMapController>() {world.insert_resource(GlobalMapController::default());}
     if let Some(mut pad)=world.get_resource_mut::<NativePadInput>() {pad.reset();}
+    if let Some(mut read)=world.get_resource_mut::<cozy_menu::ForestMenuPadRead>(){*read=default();}
     if let Some(mut hud)=world.get_resource_mut::<HudSnapshot>() {*hud=HudSnapshot::default();}
 }
 fn coherent(world:&World,play:&NativeSessionPlay)->bool {
@@ -233,16 +236,25 @@ fn map_tick(world:&mut World) {
     let prior=world.resource::<NativeMapFrame>();
     let mut owned_notice=prior.owned_notice.clone();
     let fleet_transition=prior.fleet_context!=fleet_context||prior.fleet_garage!=fleet_garage;
+    let menu_transition=prior.menu_context!=menu;
     let mut pending=prior.guest_pending;
     let was_pending=pending.is_some();
     let previous_rearm=world.resource::<NativeMapFrame>().decision.block_heat_until_release;
     let was_open=world.get_resource::<GlobalMapUi>().is_some_and(|ui|ui.is_open());
     let dt_s=world.resource::<Time>().delta_secs();
-    // Exactly one real neutral-gated local pad sample. While a map owns focus
-    // it can consume only its own exit edges, never motion/heat or a purchase.
-    let (pad,accepted_pad,pad_heat)=world.resource_scope(|world,mut owner:Mut<NativePadInput>| {
+    // Exactly one real neutral-gated local pad sample. The actual fieldbook
+    // uses this same selected controller even before a world exists. Keyboard
+    // Back has priority over simultaneous pad activation of a newly drawn page.
+    let menu_ready=menu&&!fleet_garage&&!was_open&&!was_pending&&!key_escape
+        &&world.get_resource::<cozy_menu::ForestBookAccess>().is_some_and(|a|!a.busy);
+    let (pad,accepted_pad,pad_heat,menu_read)=world.resource_scope(|world,mut owner:Mut<NativePadInput>| {
         let mut pads=world.query::<(Entity,&Gamepad)>();
-        if fleet_transition {owner.disarm();}
+        if fleet_transition||menu_transition {owner.disarm();}
+        if menu{
+            let read=owner.sample_menu_navigation(pads.iter(world),focused,menu_ready,f64::from(dt_s),DEFAULT_FOREST_PAD_DEADZONE)
+                .map(|r|cozy_menu::ForestMenuPadRead{up:r.up,down:r.down,activate:r.activate,back:r.back}).unwrap_or_default();
+            return (None,None,false,read);
+        }
         let sampled=if fleet_context {
             owner.sample_fleet(pads.iter(world),focused,ready,menu||shop,f64::from(dt_s),DEFAULT_FOREST_PAD_DEADZONE)
         }else if (was_open||was_pending)&&!menu&&!shop {
@@ -252,8 +264,9 @@ fn map_tick(world:&mut World) {
         };
         let accepted=sampled.as_ref().and_then(|_|owner.accepted_entity());
         let heat=accepted.and_then(|e|pads.get(world,e).ok()).is_some_and(|(_,p)|p.pressed(GamepadButton::RightTrigger2));
-        (sampled,accepted,heat)
+        (sampled,accepted,heat,cozy_menu::ForestMenuPadRead::default())
     });
+    *world.resource_mut::<cozy_menu::ForestMenuPadRead>()=menu_read;
     let pad_pause=!fleet_context&&!was_open&&!was_pending&&pad.is_some_and(|p|p.pause);
     if pad_pause&&native_book::pad_modal(world,true,false) {
         menu=true;
@@ -359,7 +372,7 @@ fn map_tick(world:&mut World) {
     let accepted_pad=accepted_pad.filter(|_|(fleet_context&&!menu&&!decision.open)||gameplay&&pad.is_some_and(|p|!p.pause&&!p.open_map&&!p.open_shop));
     let pad=pad.filter(|p|gameplay&&!p.pause&&!p.open_map&&!p.open_shop);
     let displayed_guest_frontier=if decision.open{world.get_resource::<NativeSessionPlay>().and_then(guest_map_frontier)}else{None};
-    *world.resource_mut::<NativeMapFrame>()=NativeMapFrame {decision,coherent_before_tick:ready,pad,accepted_pad,fleet_context,fleet_garage,
+    *world.resource_mut::<NativeMapFrame>()=NativeMapFrame {decision,coherent_before_tick:ready,pad,accepted_pad,fleet_context,fleet_garage,menu_context:menu,
         guest_pending:pending,displayed_guest_frontier,owned_notice,applied_language};
 }
 /// One persistent existing Cozy notice; use only the actual E264 field

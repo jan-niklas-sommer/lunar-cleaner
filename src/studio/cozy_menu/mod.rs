@@ -165,6 +165,11 @@ pub struct ForestBookLanguage(pub Language);
 /// pad edge must not become another raw menu action before release/next frame.
 #[derive(Resource,Default)]
 pub struct ForestPadTransitionLock(pub bool);
+/// Optional one-frame read delivered by the native shared neutral pad owner.
+/// Presence with all fields false is a real no-action frame, NEVER a request
+/// to inspect raw controllers again. Historical isolated callers may omit it.
+#[derive(Resource,Default,Clone,Copy,Debug,PartialEq,Eq)]
+pub struct ForestMenuPadRead {pub up:bool,pub down:bool,pub activate:bool,pub back:bool}
 /// Only the role, never a path, checkpoint, or authority. The native owner
 /// must revalidate both actual selected slots and the current menu lifetime.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -640,6 +645,7 @@ fn forest_gamepad_navigation(
     mut commands: Commands,
     access: Option<Res<ForestBookAccess>>,
     transition:Option<Res<ForestPadTransitionLock>>,
+    mut native:Option<ResMut<ForestMenuPadRead>>,
     mut state: ResMut<FieldState>,
     pads: Query<(Entity,&Gamepad)>,
     windows: Query<&Window,With<PrimaryWindow>>,
@@ -649,6 +655,9 @@ fn forest_gamepad_navigation(
     mut focus: ResMut<InputFocus>,
     mut intents: MessageWriter<FieldIntent>,
 ) {
+    // Consume this exact read even if the actual book became hidden/busy or
+    // a simultaneous modal edge wins; never replay it on a later page/frame.
+    let read=native.as_deref_mut().map(std::mem::take);
     let Some(access)=access else {return;};
     if state.hidden || access.busy || transition.as_ref().is_some_and(|lock|lock.0)
         || windows.single().ok().is_none_or(|w| !w.focused) { return; }
@@ -661,10 +670,16 @@ fn forest_gamepad_navigation(
         if let Some((e,_,_))=keys.first(){focus.set(*e,FocusCause::Navigated);}
         else {focus.clear();}
     }
-    let Some((_,pad))=pads.iter()
-        .filter(|(_,p)|[B::DPadUp,B::DPadDown,B::South,B::East].into_iter().any(|b|p.just_pressed(b)))
-        .min_by_key(|(e,_)|e.to_bits()) else {return;};
-    if pad.just_pressed(B::East) {
+    let read=if let Some(read)=read{read}else{
+        // Only historical isolated callers that do not install the actual
+        // native pad reader use the prior raw menu-only comparison path.
+        let Some((_,pad))=pads.iter()
+            .filter(|(_,p)|[B::DPadUp,B::DPadDown,B::South,B::East].into_iter().any(|b|p.just_pressed(b)))
+            .min_by_key(|(e,_)|e.to_bits()) else {return;};
+        ForestMenuPadRead{up:pad.just_pressed(B::DPadUp),down:pad.just_pressed(B::DPadDown),
+            activate:pad.just_pressed(B::South),back:pad.just_pressed(B::East)}
+    };
+    if read.back {
         if state.page == Page::Pause && state.trail.is_empty() {
             intents.write(FieldIntent::Resume);
         } else if state.page != Page::Home {
@@ -672,14 +687,14 @@ fn forest_gamepad_navigation(
         }
         return;
     }
-    let up=pad.just_pressed(B::DPadUp);
-    let down=pad.just_pressed(B::DPadDown);
+    let up=read.up;
+    let down=read.down;
     let current=focus.get().and_then(|e|keys.iter().position(|(id,_,_)|*id==e));
     if up != down {
         if let Some(i)=controller_next(current,keys.len(),down) {
             focus.set(keys[i].0,FocusCause::Navigated);
         }
-    } else if !up && pad.just_pressed(B::South) {
+    } else if !up && read.activate {
         if let Some(i)=current {
             let (entity,_,is_action)=keys[i];
             if is_action { commands.trigger(Activate{entity}); }
