@@ -947,7 +947,7 @@ impl NativeSessionPlay {
     /// schema-4 Solo storage power. No older-slot migration/fallback world.
     fn open_extended(request:NativeSessionRequest,root:&Path,terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,
         support:&WorldSupport,direction:DVec3,heading:DVec3,industry:bool,configured_heat:bool,host_fleet:bool,storage_power:bool,
-        normal:Option<(&preview_world_support::NormalHomebasePlan,&VerifiedOwnerTreeBank)>,
+        normal:Option<(&preview_world_support::NormalHomebasePlan,&VerifiedOwnerTreeBank)>,equipment_v9:bool,
         witness:&impl global_extended_checkpoint::ExtendedSceneWitness)->Result<NativeExtendedPrepared,String>{
         use global_extended_owner::{ExtendedSelection,ExtendedSessionOwner,ResearchProfileSource};
         let solo=matches!(&request,NativeSessionRequest::Solo {..});
@@ -962,7 +962,7 @@ impl NativeSessionPlay {
         let context=SessionStart {profile:&profile,terrain,layout,support,
             spawn:SessionSpawn {direction,heading,pitch:-0.07,movement_settings:movement_settings()},
             story_settings:&story_settings,asset_root:root,sandbox:false};
-        let (bridge,owner,fleet,guest_fleet,ticket_out)=match request {
+        let (mut bridge,owner,fleet,guest_fleet,ticket_out)=match request {
             NativeSessionRequest::Solo {resume}=>{
                 let prepared=if let Some((plan,bank))=normal {
                     match resume {
@@ -1000,6 +1000,12 @@ impl NativeSessionPlay {
                 (bridge,None,None,profile,None)
             }
         };
+        if equipment_v9&&bridge.role()!=SessionRole::Solo{
+            // Explicit optional compatible builds only. Actual V9 subscription
+            // and status must still complete with the authenticated peer.
+            // Do this before controls, first owner poll and private ticket publication.
+            bridge.enable_guest_equipment_v9()?;
+        }
         let controls=GlobalSessionControls::attach(&context,&bridge)?;
         let mut play=Self::from_pair(controls,bridge,root,terrain,layout,&story_settings,true)?;
         let actual_tag=owner.as_ref().and_then(ExtendedSessionOwner::normal_tree_profile_tag);
@@ -1169,6 +1175,8 @@ fn main() -> AppExit {
     let vehicles = (complete || std::env::args().any(|a| a == "--fahrzeuge"))
         && proof.is_none() && game_proof.is_none();
     let fieldbook=std::env::var("FOREST_FIELDBOOK").as_deref()==Ok("1");
+    assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_GUEST_EQUIPMENT_V9").is_none_or(|v|v=="0"),
+        "V9 equipment requires explicit compatible extended fieldbook builds");
     let normal_world=match std::env::var_os("FOREST_FIELDBOOK_NORMAL_WORLD"){
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_FIELDBOOK_NORMAL_WORLD must be 0 or 1"),
@@ -1975,6 +1983,19 @@ fn native_decor_tick(world: &mut World) {
         world.get_resource::<NativeSessionPlay>().and_then(|p| p.bridge.economy())
             .map_or(24., |e| 24_f64.max(f64::from(e.selected().reach_m) + 16.))
     }, |p| 24_f64.max(f64::from(p.economy.selected().reach_m) + 16.));
+    if let Some(play)=world.get_resource::<NativeSessionPlay>(){
+        if let Some((_,_,offer))=play.controls.guest_equipped_tool(&play.bridge){reach=reach.max(f64::from(offer.reach_m)+16.);}
+        if play.bridge.role()==SessionRole::Host{
+            if let Some((peer,economy))=play.controls.hud(&play.bridge).ok().and_then(|h|h.authoritative_remote_pose).zip(play.bridge.economy()){
+                let offset=arc(peer.direction,observer);
+                if offset.is_finite()&&offset<=10.{
+                    if let Some((offer,_))=play.bridge.host_guest_equipment(peer.binding).and_then(|eq|economy.server_pulse_profile(usize::from(eq.index))){
+                        reach=reach.max(offset+f64::from(offer.reach_m)+16.);
+                    }
+                }
+            }
+        }
+    }
     if let Some(((play,gate),fleet))=world.get_resource::<NativeSessionPlay>().zip(world.get_resource::<native_fleet::NativeFleetFrame>()).zip(world.get_resource::<fleet::Fleet>()) {
         if gate.is_active(play) {
             // Real field-service candidates can lie ~33m away. Certify the
@@ -2322,7 +2343,10 @@ fn native_session_input(
             cursor.visible=true;
             cursor.grab_mode=CursorGrabMode::None;
             play.shop=false;
-            let shop=if scene_ready&&!fleet_owns&&state.page==cozy_menu::Page::Shop {book.take_purchase()}else{None};
+            let guest=play.bridge.role()==SessionRole::Guest;
+            let shop=if scene_ready&&!fleet_owns&&state.page==cozy_menu::Page::Shop&&(!guest||window.focused){book.take_purchase(&play)}else{
+                if state.page!=cozy_menu::Page::Shop||guest&&!window.focused{book.cancel_unsent_guest_purchase();}None
+            };
             let local=RuntimeInput {controls_enabled:false,shop_open:true,shop_allowed:shop.is_some(),shop,..default()};
             play.queued=Some((ControlFrame {local,simulation_paused:!scene_ready},time.delta_secs_f64()));
             return;
@@ -2395,6 +2419,16 @@ fn native_session_input(
                 .find(|&index|e.is_owned(index)&&e.tools()[index].supported);
             next.map_or(input,|index|RuntimeInput {controls_enabled:false,shop_open:true,shop_allowed:true,
                 shop:Some(ShopAction::Select(index)),..default()})
+        }else if (pad.previous_tool||pad.next_tool)&&play.bridge.role()==SessionRole::Guest
+            &&native_book::guest_shop_available(&play){
+            // V9 actual shared ownership/confirmed selected generation only;
+            // already-owned equipped direct tools, never a bumper debit.
+            let next=play.controls.guest_equipment_read(&play.bridge).and_then(|read|{
+                let count=transport::DIRECT_COUNT;let current=usize::from(read.snapshot.equipped.index);
+                (current<count).then(||(1..count).map(|offset|if pad.previous_tool{(current+count-offset)%count}else{(current+offset)%count})
+                    .find(|&index|read.snapshot.owned(index)&&read.snapshot.offer(index).is_some())).flatten()
+            });
+            next.map_or(input,|index|RuntimeInput{controls_enabled:false,shop_open:true,shop_allowed:true,shop:Some(ShopAction::Select(index)),..default()})
         }else{input}
     }else{input};
     let input=map_frame.as_ref().map_or(input,|map|map.filter(input));
@@ -2482,7 +2516,7 @@ fn native_session_dispatch(
                             }
                         }
                         if let Some(mut gate)=world.get_resource_mut::<native_fleet::NativeFleetFrame>() {gate.record_confirmed(&tick);}
-                        native_book::accept_shop_result(world,&tick);
+                        native_book::accept_shop_result(world,&mut play,&tick);
                         if let Err(e) = play.update_history(&tick, &stream) {
                             play.fatal_visual = true;
                             play.status = format!("Session-Schnee: {e}");
@@ -2528,7 +2562,7 @@ fn native_session_dispatch(
                         native_configured_fx::record(world,&play,&tick,scene_before&&!seated);
                     }
                     Err(e) => {
-                        native_book::reject_shop_result(world);
+                        native_book::reject_shop_result(world,&mut play);
                         play.status=e;
                         play.wetness_frontier=None;
                         if world.contains_resource::<NativeVisualRig>() {
@@ -3831,7 +3865,8 @@ fn read_snow<'a>(legacy:Option<&'a mut GlobePlay>,session:Option<&'a mut NativeS
         // Actual vehicle receipts route independently; parked foot aim does
         // not steer visible snow priority while the vehicle owns the seat.
         Some(SnowSyncRead{frost,dirty,pending,coverage:None,camera:if seated{None}else{controls.presentation_camera(bridge)},
-            reach:if seated{None}else{bridge.economy().map(|e|f64::from(e.selected().reach_m))},status,fatal_visual,snow_ready,strict_session:true,owner})
+            reach:if seated{None}else{bridge.economy().map(|e|f64::from(e.selected().reach_m))
+                .or_else(||controls.guest_equipped_tool(bridge).map(|(_,_,offer)|f64::from(offer.reach_m)))},status,fatal_visual,snow_ready,strict_session:true,owner})
     }else{None}
 }
 fn clear_snow_rows(commands:&mut Commands,meshes:&mut Assets<Mesh>,snow:&mut GlobeSnow){

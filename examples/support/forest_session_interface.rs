@@ -87,6 +87,8 @@ fn coherent(world:&World,play:&NativeSessionPlay)->bool {
         && play.object_scene_frame==Some(pilot.frame) && view.center.is_some() && stream.observers_ready()
         && play.history_ready && play.snow_ready && !play.fatal_visual && play.bridge.fault().is_none()
         && play.bridge.surface().is_some()
+        && (play.normal_tree_tag.is_none()||normal_foot_is_current(play,pilot,stream,world.get_resource::<GlobalDecorBridge>(),
+            world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>()))
         && (world.get_resource::<native_fleet::NativeFleetFrame>().zip(world.get_resource::<fleet::Fleet>())
             .is_some_and(|(gate,f)|gate.is_active(play)&&gate.owns_seat(play,f))
             ||play.controls.hud(&play.bridge).ok().is_some_and(|h|h.confirmed_local_pose.is_some()))
@@ -353,17 +355,33 @@ fn hud_snapshot(
                     let mut hash=std::collections::hash_map::DefaultHasher::new();play.status.hash(&mut hash);
                     Some(NoticeView {id:hash.finish(),text:play.status.clone()})
                 } else if guest {
-                    // Confirmed guest area is a truthful notice, not an invented
-                    // balance or a forged story meter; absent data stays absent.
-                    read.confirmed_area_m2.map(|area|NoticeView {id:2,text:format!("Gast: {area:.2} m2 bestaetigt")})
+                    let (v9,_,unsupported)=play.bridge.guest_equipment_v9_status();
+                    if v9&&unsupported{Some(NoticeView{id:0xe266_0900,text:"Gast-V9: Host unterstützt diese Ausrüstung nicht.".into()})}
+                    else if v9&&play.controls.guest_equipment_read(&play.bridge).is_none(){Some(NoticeView{id:0xe266_0901,text:"Gast: bestätigter Host-Katalog lädt ...".into()})}
+                    else if v9&&play.bridge.guest_equipment_pending().is_some(){Some(NoticeView{id:0xe266_0902,text:"Gast: Werkzeuganfrage wartet auf Host.".into()})}
+                    else if v9{Some(NoticeView{id:0xe266_0903,text:"B: Gast-Werkbank | M: Karte | Esc: Pause".into()})}
+                    else{
+                        // Old Guest has confirmed area only, no invented
+                        // balance or forged story meter; missing data stays absent.
+                        read.confirmed_area_m2.map(|area|NoticeView {id:2,text:format!("Gast: {area:.2} m2 bestaetigt")})
+                    }
                 } else {Some(NoticeView {id:1,text:"B: Werkbank | M: Karte | Esc: Pause".into()})};
-                global_cozy_hud::snapshot(global_cozy_hud::GlobalHudRead {
-                    active:true,vehicle_mode:false,economy:play.bridge.economy(),selected_tool:None,
+                let guest_tool=play.controls.guest_equipped_tool(&play.bridge).map(|(_,tool,_)|tool);
+                let mut snapshot=global_cozy_hud::snapshot(global_cozy_hud::GlobalHudRead {
+                    active:true,vehicle_mode:false,economy:play.bridge.economy(),selected_tool:guest_tool,
                     story:play.bridge.story_hud(direction).or_else(||play.bridge.guest_story_view().map(|s|s.hud(direction))),
                     surface:play.bridge.surface(),layout:&view.layout,
                     direction,scan_direction:None, // exact canonical frost beneath confirmed foot, not an unconfirmed ray
                     reticle:window.focused&&pilot.captured,reduced_motion:state.quiet,notice,
-                })
+                });
+                if guest&&play.bridge.guest_equipment_v9_status().0 {
+                    // Last actually confirmed Host wallet is read-only. No
+                    // displayed local balance deduction, price quote or fake
+                    // selection when the authenticated snapshot expires.
+                    snapshot.wallet=read.confirmed_balance.filter(|v|v.is_finite()&&*v>=0.)
+                        .map(|v|format!("{v:.2}").replace('.',","));
+                }
+                snapshot
             }
         }else{HudSnapshot::default()}
     }else{HudSnapshot::default()};
