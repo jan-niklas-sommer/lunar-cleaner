@@ -735,6 +735,14 @@
       "text": "E249 extended ledger now uses inherited global_checkpoint.rs single developer Dev2; root no longer edits legacy writer. Actual world time record shared with E264; no separate clock or old save inference.",
       "commit": null,
       "at": "2026-12-29T12:28:22+00:00"
+    },
+    {
+      "id": "doti-bccef1ea4b5b",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E267 Dev3 now sole inherited fine thaw.rs writer for real wide fine cap; prior ready provenance retained. No lowered raster or fake smaller beam, no tests. Dev1 reads canonical API only.",
+      "commit": null,
+      "at": "2026-12-29T12:33:23+00:00"
     }
   ],
   "claims": [
@@ -1370,19 +1378,6 @@
       "updated": "2026-12-29T12:23:19+00:00"
     },
     {
-      "task": "E267-FLEET-AUTHORITY",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet",
-        "src/forest_planet/fleet_profiles.rs",
-        "src/forest_planet/global_fleet_checkpoint.rs",
-        "docs/abnahme/E267-unified-fleet.md"
-      ],
-      "note": "Reuse actual five fleet controllers, native fleet access adapter to one canonical ForestSurfaceV1 state, prepare genuine ground receipt/charge/garage checkpoint hooks. No new physics/geometry/world or core bridge/native entry edits; coordinate developer API. No builds.",
-      "updated": "2026-12-29T12:24:48+00:00"
-    },
-    {
       "task": "E249-EXTENDED-LEDGER",
       "slot": 2,
       "state": "working",
@@ -1394,6 +1389,16 @@
       ],
       "note": "One canonical external spend ledger and explicit extended checkpoint; use real typed fleet/industry/research proofs, validated world/profile/frontier and exact total. No raw arbitrary spend bypass, no silent migration, no native shared edits. GlobalCheckpoint inherited ready access only when coordinated.",
       "updated": "2026-12-29T12:26:33+00:00"
+    },
+    {
+      "task": "E267-FINE-WIDE-BRUSH",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E267-fine-wide-brush.md"
+      ],
+      "note": "Inherited ready E267 thaw.rs canonical fine frost (explicit user Core takeover); bounded real partial-cap work, single BeforeTiles/budget, preserve old small and whole paths; no CPU/GPU runs.",
+      "updated": "2026-12-29T12:33:22+00:00"
     }
   ],
   "acks": [
@@ -1431,5 +1436,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:30:25+00:00"
+  "reported_at": "2026-12-29T12:33:23+00:00"
 }
