@@ -1562,6 +1562,29 @@ impl PreviewCoopHost {
             step_s:0.,denial:None,object:None,configured:None,
         },&mut Some(&mut observe),&mut None)
     }
+    /// The bridge has consumed one real current local fleet/automation offer.
+    /// Reuse the canonical host command sequence, replica, paid area and
+    /// broadcast. Zero step prevents another hand-tool cadence consumption.
+    pub(crate) fn commit_external_ground(
+        &mut self,economy:&mut ForestEconomy,center:DVec3,radius_m:f64,budget_m2:f64,
+        observe:impl FnOnce(&FrostSurface,&ReplicaDelta,&BeforeTiles,&ForestEconomy),
+    )->Result<HostAction,String>{
+        self.assert_ledger(economy)?;
+        if !unit(center)||!radius_m.is_finite()||radius_m<=0.||!budget_m2.is_finite()||budget_m2<=0. {
+            return Err("invalid consumed external ground offer".into());
+        }
+        let sequence=self.local_sequence.checked_add(1).ok_or("Forest host command exhausted")?;
+        let grant=Grant{heat:HostHeatGrant{center,radius_m,budget_m2},step_s:0.,denial:None,object:None,configured:None};
+        let command=AuthorizedThaw{world:self.ticket.world,id:CommandId{peer:HOST_PEER,session:self.local_session,sequence},center,radius_m,budget_m2};
+        let (result,before)=self.apply_command(command,true).map_err(replica_error)?;
+        let HostResult::Accepted{delta,receipt}=result else {return Err("external authority unexpectedly duplicated".into());};
+        self.local_sequence=sequence;
+        let action=self.finish_accepted(delta,receipt,&grant,economy,HOST_PEER)?;
+        let witness=before.ok_or("accepted external command missing before witness")?;
+        let delta=action.delta.as_deref().ok_or("accepted external command missing delta")?;
+        observe(self.replica.surface(),delta,&witness,economy);
+        Ok(action)
+    }
     fn submit_local_grant(
         &mut self,
         economy: &mut ForestEconomy,

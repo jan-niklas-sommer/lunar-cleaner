@@ -40,6 +40,25 @@ use bevy::{
     prelude::{Resource, Vec3},
 };
 use std::net::SocketAddrV4;
+/// Narrow borrow of the one actual normal-world economy. Native typed
+/// ledger code can check proven terms and debit, but cannot mint income,
+/// change selected equipment, thaw cells or extract mutable wallet ownership.
+pub(crate) struct ExternalWalletDebit<'a> { economy: &'a mut ForestEconomy, world:WorldIdentity }
+impl<'a> ExternalWalletDebit<'a> {
+    pub(crate) fn new(economy:&'a mut ForestEconomy,world:WorldIdentity)->Result<Self,String> {
+        if economy.sandbox() || world.epoch==0 || world.profile==0 { return Err("extended debit unavailable in sandbox".into()); }
+        Ok(Self{economy,world})
+    }
+    pub(crate) fn world_identity(&self)->WorldIdentity { self.world }
+    pub(crate) fn economy(&self)->&ForestEconomy { self.economy }
+    pub(crate) fn debit_checked(&mut self,cost:f64)->Result<(),String> {
+        let before=self.economy.persistence_terms().2;
+        if !cost.is_finite() || cost<=0.0 || !(before+cost).is_finite() || before+cost<=before {
+            return Err("invalid or unrepresentable external debit".into());
+        }
+        self.economy.pay_vehicle(cost)
+    }
+}
 
 // Same maximum accepted local simulated frame dt as the playable globe. A
 // suspended/slow render frame cannot invent a large network heat cooldown.
@@ -91,6 +110,44 @@ fn profile_id(world: &ForestWorldIdentity, economy: &ForestEconomy) -> Result<u6
     Ok(h)
 }
 
+/// Opaque computed extended identity; no constructor accepts a purported
+/// numeric extended hash. The native schema-3 module supplies its already
+/// validated typed FrozenBindings bytes. This keeps old standalone examples
+/// independent of fleet/industry module declarations.
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub(crate) struct ExtendedProfileIdentity { base:u64, digest:u64, world_time:bool }
+impl ExtendedProfileIdentity {
+    pub(crate) fn from_validated_frozen_terms(
+        profile:&GlobalSaveProfile, economy:&ForestEconomy, settings:&StorySettings,
+        industry:Option<&[u8]>, research:Option<&[u8]>, fleet:Option<&[u8]>,
+        progress_stats:bool, world_time:bool,
+    )->Result<Self,String> {
+        if economy.sandbox() || ((industry.is_some() || fleet.is_some() || progress_stats) && !world_time) {
+            return Err("invalid normal extended authority capabilities".into());
+        }
+        let base=global_checkpoint_network_profile(profile,economy,settings)?;
+        let mut bytes=b"ForestSurfaceV1/extended-checkpoint-profile-v3\0".to_vec();
+        bytes.extend(base.to_le_bytes());
+        for block in [industry,research,fleet] {
+            if let Some(block)=block {
+                if block.is_empty() || block.len()>4*1024*1024 { return Err("invalid frozen extended terms".into()); }
+                bytes.push(1); bytes.extend((block.len() as u64).to_le_bytes()); bytes.extend(block);
+            } else { bytes.push(0); }
+        }
+        bytes.push(u8::from(progress_stats)); bytes.push(u8::from(world_time));
+        let digest=bytes.iter().fold(0xcbf2_9ce4_8422_2325u64,|h,&b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+        if digest==0 {return Err("zero extended authority profile".into());}
+        Ok(Self{base,digest,world_time})
+    }
+    pub(crate) fn fingerprint(&self)->u64 { self.digest }
+    pub(crate) fn world_time_enabled(&self)->bool { self.world_time }
+    pub(crate) fn validate_base(&self,profile:&GlobalSaveProfile,economy:&ForestEconomy,settings:&StorySettings)->Result<(),String> {
+        if economy.sandbox() || self.base!=global_checkpoint_network_profile(profile,economy,settings)? {
+            Err("extended authority base profile mismatch".into())
+        } else {Ok(())}
+    }
+}
+
 /// Callers create this from the same authoritative global save profile and
 /// tracked balancing on both peers. A guest may load a fresh economy only to
 /// obtain the immutable config fingerprint; this adapter never owns or mutates
@@ -101,6 +158,7 @@ pub struct GlobalCoopWorld {
     network: WorldIdentity,
     save_world: ForestWorldIdentity,
     story_settings: Option<StorySettings>,
+    extended: Option<ExtendedProfileIdentity>,
 }
 impl GlobalCoopWorld {
     pub fn fresh(profile: &GlobalSaveProfile, economy: &ForestEconomy) -> Result<Self, String> {
@@ -124,6 +182,7 @@ impl GlobalCoopWorld {
             network,
             save_world: profile.identity().clone(),
             story_settings: None,
+            extended: None,
         })
     }
     /// New checkpoint-compatible globe; legacy isolated preview epochs remain separate.
@@ -152,7 +211,18 @@ impl GlobalCoopWorld {
             network,
             save_world: profile.identity().clone(),
             story_settings: Some(settings.clone()),
+            extended: None,
         })
+    }
+    pub(crate) fn for_extended_network(
+        profile:&GlobalSaveProfile,economy:&ForestEconomy,settings:&StorySettings,
+        network:WorldIdentity,identity:ExtendedProfileIdentity,
+    )->Result<Self,String> {
+        identity.validate_base(profile,economy,settings)?;
+        if network.epoch==0 || network.profile!=identity.fingerprint() {
+            return Err("foreign extended globe coop world".into());
+        }
+        Ok(Self{network,save_world:profile.identity().clone(),story_settings:Some(settings.clone()),extended:Some(identity)})
     }
     pub fn network(&self) -> WorldIdentity {
         self.network
@@ -177,6 +247,13 @@ impl GlobalCoopWorld {
         profile: &GlobalSaveProfile,
         economy: &ForestEconomy,
     ) -> Result<(), String> {
+        if let Some(identity)=&self.extended {
+            let settings=self.story_settings.as_ref().ok_or("extended globe missing story settings")?;
+            if profile.identity()!=&self.save_world || self.network.profile!=identity.fingerprint() {
+                return Err("foreign extended coop authority".into());
+            }
+            return identity.validate_base(profile,economy,settings);
+        }
         if profile.identity() != &self.save_world
             || match &self.story_settings {
                 Some(settings) => global_checkpoint_network_profile(profile, economy, settings)?,
@@ -959,6 +1036,17 @@ impl GlobalCoopHost {
     }
     pub fn economy(&self) -> &ForestEconomy {
         &self.economy
+    }
+    pub(crate) fn commit_external_ground(&mut self,center:DVec3,radius_m:f64,budget_m2:f64,
+        observe:impl FnOnce(&FrostSurface,&ReplicaDelta,&BeforeTiles,&ForestEconomy),
+    )->Result<HostAction,String>{
+        if self.world.extended.is_none(){return Err("legacy host cannot accept external schema-3 ground offer".into());}
+        self.network.commit_external_ground(&mut self.economy,center,radius_m,budget_m2,observe)
+    }
+    pub(crate) fn with_extended_wallet<T>(&mut self, f:impl FnOnce(&mut ExternalWalletDebit<'_>)->Result<T,String>)->Result<T,String> {
+        if self.world.extended.is_none() { return Err("legacy host cannot debit an extended ledger".into()); }
+        let mut debit=ExternalWalletDebit::new(&mut self.economy,self.world.network)?;
+        f(&mut debit)
     }
     pub fn sequence(&self) -> u64 {
         self.network.sequence()

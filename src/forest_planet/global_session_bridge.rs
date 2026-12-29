@@ -14,10 +14,11 @@ use configured_heat::{ConfiguredHeatOwner, ConfiguredHeatQueue, DueConfiguredHea
 use crate::{
     global_checkpoint::{
         self, AuthorityExpectation, CheckpointContext, CheckpointExpectation, GlobalCheckpoint,
-        LoadedAuthority,
+        LoadedAuthority, LoadedGlobalCheckpoint,
     },
     global_coop_adapter::{
         GlobalCoopGuest, GlobalCoopHost, GlobalCoopWorld, GlobalRoutedHeat, GuestFrameResult,
+        ExtendedProfileIdentity, ExternalWalletDebit,
         HostConfiguredCompletion, HostFrameInput, HostFrameResult, HostRouteQuery, HostView, RoutedGuestView,
         RoutedHeatContact, RoutedHostFrameInput, RoutedHostView, TrustedGuestView,
         object_delta_to_wire, object_mark_from_wire, object_snapshot_from_wire,
@@ -45,7 +46,7 @@ use crate::{
     preview_world_support::WorldSupport,
     replica::WorldIdentity,
     terrain::ForestTerrain,
-    thaw::{FINE_FACE_RESOLUTION, FrostSurface},
+    thaw::{BeforeTiles,FINE_FACE_RESOLUTION, FrostSurface,ThawDelta},
     transport::{BodyPose, ObjectHostPacket, SessionBinding},
 };
 use bevy::{
@@ -62,7 +63,7 @@ use object_heat_dispatch::{
 };
 use session_object_replica::{GuestObjectReplica, ObjectMarkEdit, ObjectReplicaDelta};
 use std::{
-    collections::{BTreeMap,VecDeque},
+    collections::{BTreeMap,BTreeSet,VecDeque},
     net::SocketAddrV4,
     path::{Path, PathBuf},
     sync::Arc,
@@ -188,6 +189,31 @@ pub struct SessionTick {
     pub authority_fault: Option<String>,
     /// New successful actual time step or committed zero-dt authority action.
     pub confirmed_world_frame: Option<ConfirmedWorldFrame>,
+}
+
+/// Only locally consumed, non-wire fleet/automation offers implement this
+/// seam in the native owner modules. No network request or raw tuple is an
+/// implementation. Automation intent is consumed by its own dispatch_once.
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub(crate) enum ExternalGroundCause { LocalFleet, Automation{tick:u64,robot:u32,job:u32} }
+pub(crate) trait ConsumedLocalGroundOffer {
+    fn into_ground_terms(self)->(ExternalGroundCause,DVec3,f64,f64);
+}
+pub(crate) struct ExternalGroundRead<'a> {
+    pub sequence:u64,pub cause:ExternalGroundCause,pub after:&'a FrostSurface,
+    pub delta:&'a ThawDelta,pub before:&'a BeforeTiles,pub paid_after_m2:f64,pub credited_euros:f64,
+}
+enum ExternalGroundDelta { Solo(ThawDelta), Host(Arc<crate::replica::ReplicaDelta>) }
+pub(crate) struct ExternalGroundReceipt {
+    pub sequence:u64,pub cause:ExternalGroundCause,pub credited_euros:f64,pub authority_fault:Option<String>,
+    delta:ExternalGroundDelta,
+}
+impl ExternalGroundReceipt {
+    pub(crate) fn delta(&self)->&ThawDelta {match &self.delta {ExternalGroundDelta::Solo(d)=>d,ExternalGroundDelta::Host(d)=>&d.frost}}
+    pub(crate) fn credited_m2(&self)->f64 {self.delta().newly_thawed_m2}
+    /// Host retains the canonical replay Arc; only copy this bounded changed
+    /// delta when the existing automation result contract requires ownership.
+    pub(crate) fn into_delta(self)->ThawDelta {match self.delta {ExternalGroundDelta::Solo(d)=>d,ExternalGroundDelta::Host(d)=>Arc::try_unwrap(d).map_or_else(|a|a.frost.clone(),|d|d.frost)}}
 }
 
 /// Same authoritative solo session tick plus exact visible object-pulse
@@ -484,6 +510,9 @@ impl HostObjectPublication {
                 _ => {}
             }
         }
+        self.publish_current(host,marks)
+    }
+    fn publish_current(&mut self,host:&mut GlobalCoopHost,marks:&GlobalObjectMarks)->Result<(),String>{
         if !host.object_replication_requested() {
             self.sent = None;
             return Ok(());
@@ -665,6 +694,9 @@ pub struct GlobalSessionBridge {
     solo_configured: SoloConfiguredEffects,
     host_configured: HostConfiguredEffects,
     world_time: Option<(WorldIdentity, GlobalWorldTime)>,
+    extended_authority: Option<WorldIdentity>,
+    extended_active_frame: Option<ConfirmedWorldFrame>,
+    external_robot_orders: BTreeSet<u32>,
     authority_started: bool,
     legacy_checkpoint_resume: bool,
     guest_world_time_opt_in: bool,
@@ -691,6 +723,9 @@ impl GlobalSessionBridge {
             solo_configured: SoloConfiguredEffects::default(),
             host_configured: HostConfiguredEffects::default(),
             world_time: None,
+            extended_authority: None,
+            extended_active_frame: None,
+            external_robot_orders: BTreeSet::new(),
             authority_started: false,
             legacy_checkpoint_resume: false,
             guest_world_time_opt_in: false,
@@ -837,25 +872,290 @@ impl GlobalSessionBridge {
         bridge.legacy_checkpoint_resume = true;
         Ok(bridge)
     }
-    /// Explicit install gate for the NEW extended session constructor or its
-    /// validated schema-3 restore. The same constructor must have validated
-    /// `world` against the frozen ExtendedProfiles and actual owner ledger.
-    /// Legacy V1/2 resume and after-the-fact attachment never invent time.
-    pub(crate) fn install_extended_world_time(
-        &mut self, world: WorldIdentity, time: GlobalWorldTime,
-    ) -> Result<(), String> {
-        if self.world_time.is_some() || self.authority_started || self.legacy_checkpoint_resume
-            || self.fault.is_some() || world.epoch == 0
-        {
-            return Err("world time install requires an explicit unstarted extended owner".into());
+    /// New normal schema-3 authority, with immutable profile proof computed
+    /// on the actual one freshly loaded economy. No legacy save migration.
+    pub(crate) fn fresh_extended_solo(
+        start:&SessionStart<'_>, identity_for:impl FnOnce(&ForestEconomy)->Result<ExtendedProfileIdentity,String>,
+    )->Result<Self,String> {
+        if start.sandbox {return Err("schema-3 owner requires normal mode".into());}
+        let runtime=start.runtime()?;
+        let (frost,economy,story)=start.empty_authority()?;
+        let identity=identity_for(&economy)?;
+        let world=crate::preview_coop::fresh_world(identity.fingerprint())?;
+        let time=identity.world_time_enabled().then(||GlobalWorldTime::fresh(world.profile)).transpose().map_err(str::to_string)?;
+        let mut bridge=Self::new(start,runtime,SessionAuthority::Solo{frost,economy,story,marks:GlobalObjectMarks::default()});
+        bridge.install_extended_owner(world,identity,time)?;
+        Ok(bridge)
+    }
+    pub(crate) fn fresh_extended_host_scoped(
+        start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
+        identity_for:impl FnOnce(&ForestEconomy)->Result<ExtendedProfileIdentity,String>,
+    )->Result<Self,String> {
+        if start.sandbox {return Err("schema-3 host requires normal mode".into());}
+        scope.validate_bind(address)?;
+        let runtime=start.runtime()?;
+        let (frost,economy,story)=start.empty_authority()?;
+        let identity=identity_for(&economy)?;
+        let world=crate::preview_coop::fresh_world(identity.fingerprint())?;
+        let time=identity.world_time_enabled().then(||GlobalWorldTime::fresh(world.profile)).transpose().map_err(str::to_string)?;
+        let network=GlobalCoopWorld::for_extended_network(start.profile,&economy,start.story_settings,world,identity.clone())?;
+        let host=GlobalCoopHost::bind_fresh_scoped(address,network,start.profile,start.terrain,frost,economy,scope)?;
+        let mut bridge=Self::new(start,runtime,SessionAuthority::Host{host,story,marks:GlobalObjectMarks::default()});
+        bridge.install_extended_owner(world,identity,time)?;
+        Ok(bridge)
+    }
+    /// Consume actual schema-3 validated detached core only; native owner
+    /// has already reconciled the outer typed ledger and all capabilities.
+    pub(crate) fn resume_extended_solo(
+        start:&SessionStart<'_>,identity:ExtendedProfileIdentity,world:WorldIdentity,
+        core:LoadedGlobalCheckpoint,time:Option<GlobalWorldTime>,
+    )->Result<Self,String> {
+        Self::validate_extended_core(start,&identity,world,&core,&time)?;
+        let runtime=start.runtime()?;
+        let LoadedAuthority::Solo(frost)=core.authority else {return Err("not an extended solo core".into());};
+        crate::global_save_adapter::capture_global(start.profile,&frost,&core.economy)?;
+        let mut bridge=Self::new(start,runtime,SessionAuthority::Solo{frost,economy:core.economy,story:core.story,marks:core.object_marks});
+        bridge.install_extended_owner(world,identity,time)?;
+        Ok(bridge)
+    }
+    pub(crate) fn resume_extended_host_scoped(
+        start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,identity:ExtendedProfileIdentity,
+        world:WorldIdentity,core:LoadedGlobalCheckpoint,time:Option<GlobalWorldTime>,
+    )->Result<Self,String> {
+        scope.validate_bind(address)?;
+        Self::validate_extended_core(start,&identity,world,&core,&time)?;
+        let runtime=start.runtime()?;
+        let LoadedAuthority::Host(host)=core.authority else {return Err("not an extended host core".into());};
+        let network=GlobalCoopWorld::for_extended_network(start.profile,&core.economy,start.story_settings,world,identity.clone())?;
+        let host=GlobalCoopHost::restore_checkpoint_scoped(address,network,start.profile,start.terrain,host,core.economy,scope)?;
+        let mut bridge=Self::new(start,runtime,SessionAuthority::Host{host,story:core.story,marks:core.object_marks});
+        bridge.install_extended_owner(world,identity,time)?;
+        Ok(bridge)
+    }
+    /// Read-only guest takes the exact separately negotiated extended identity;
+    /// no host wallet survives the disposable immutable configuration read.
+    pub(crate) fn join_extended_guest(
+        start:&SessionStart<'_>,ticket:JoinTicket,identity_for:impl FnOnce(&ForestEconomy)->Result<ExtendedProfileIdentity,String>,
+    )->Result<Self,String> {
+        if start.sandbox {return Err("extended guest requires normal mode".into());}
+        let runtime=start.runtime()?;
+        let config=ForestEconomy::load(start.asset_root,false)?;
+        let identity=identity_for(&config)?;
+        let world=GlobalCoopWorld::for_extended_network(start.profile,&config,start.story_settings,ticket.world,identity.clone())?;
+        drop(config);
+        let guest=GlobalCoopGuest::connect(world,ticket)?;
+        let mut bridge=Self::new(start,runtime,SessionAuthority::Guest{guest});
+        bridge.extended_authority=Some(ticket.world);
+        bridge.guest_world_time_opt_in=identity.world_time_enabled();
+        Ok(bridge)
+    }
+    fn validate_extended_core(start:&SessionStart<'_>,identity:&ExtendedProfileIdentity,
+        world:WorldIdentity,core:&LoadedGlobalCheckpoint,time:&Option<GlobalWorldTime>,
+    )->Result<(),String> {
+        identity.validate_base(start.profile,&core.economy,start.story_settings)?;
+        if start.sandbox || world.epoch==0 || world.profile!=identity.fingerprint()
+            || core.authority_profile!=world.profile || core.source_sequence!=core.story.last_source_sequence()
+            || identity.world_time_enabled()!=time.is_some() {
+            return Err("schema-3 core/authority identity mismatch".into());
         }
+        if let Some(time)=time {time.snapshot().validate(world.profile).map_err(str::to_string)?;}
+        core.story.validate_confirmed_area(core.economy.area()).map_err(|e|e.to_string())
+    }
+    fn install_extended_owner(&mut self,world:WorldIdentity,identity:ExtendedProfileIdentity,time:Option<GlobalWorldTime>)->Result<(),String> {
+        if self.extended_authority.is_some() || self.world_time.is_some() || self.authority_started || self.legacy_checkpoint_resume
+            || self.fault.is_some() || world.epoch==0 || world.profile!=identity.fingerprint()
+            || identity.world_time_enabled()!=time.is_some() {
+            return Err("extended identity install requires explicit unstarted owner".into());
+        }
+        let economy=self.economy().ok_or("read-only guest cannot install extended owner")?;
+        identity.validate_base(&self.profile,economy,&self.story_settings)?;
         match &self.authority {
-            SessionAuthority::Solo { .. } => {},
-            SessionAuthority::Host {host,..} if host.world().network()==world => {},
-            _ => return Err("foreign or nonauthoritative world time owner".into()),
+            SessionAuthority::Solo{..}=>{},
+            SessionAuthority::Host{host,..} if host.world().network()==world=>{},
+            _=>return Err("foreign extended owner world".into()),
         }
-        time.snapshot().validate(world.profile).map_err(str::to_string)?;
-        self.world_time = Some((world,time));
+        if let Some(t)=time {t.snapshot().validate(world.profile).map_err(str::to_string)?;self.world_time=Some((world,t));}
+        self.extended_authority=Some(world);
+        Ok(())
+    }
+    pub(crate) fn extended_world_identity(&self)->Option<WorldIdentity>{ self.extended_authority }
+    pub(crate) fn with_extended_capture<T>(&self,layout:&ForestLayout,
+        f:impl FnOnce(&CheckpointContext<'_>,&FrostSurface,&ForestEconomy,&GlobalStoryAdapter,
+            Option<&crate::replica::ReplicaSnapshot>,&GlobalObjectMarks,WorldIdentity,Option<&GlobalWorldTime>)->Result<T,String>,
+    )->Result<T,String>{
+        let world=self.extended_authority.ok_or("legacy session has no schema-3 authority")?;
+        if self.fault.is_some() || self.solo_configured.queue.pending_count()>0 || !self.host_configured.tokens.is_empty(){
+            return Err("schema-3 capture blocked after fault or pending accepted effect".into());
+        }
+        let ctx=self.checkpoint_context(layout);
+        let time=self.world_time.as_ref().map(|(_,t)|t);
+        match &self.authority {
+            SessionAuthority::Solo{frost,economy,story,marks}=>f(&ctx,frost,economy,story,None,marks,world,time),
+            SessionAuthority::Host{host,story,marks}=>{
+                let snapshot=host.snapshot();
+                f(&ctx,host.surface(),host.economy(),story,Some(&snapshot),marks,world,time)
+            },
+            SessionAuthority::Guest{..}=>Err("read-only guest cannot capture extended owner".into()),
+        }
+    }
+    /// Narrow debit-only borrow; typed outer ledger validates and commits
+    /// its own unique existing order. No area/payment authority escapes.
+    pub(crate) fn with_extended_wallet<T>(&mut self,world:WorldIdentity,
+        f:impl FnOnce(&mut ExternalWalletDebit<'_>)->Result<T,String>,
+    )->Result<T,String>{
+        if self.extended_authority!=Some(world)||self.fault.is_some(){return Err("foreign/faulted extended checkout".into());}
+        let before=self.economy().ok_or("guest cannot debit extended wallet")?.persistence_terms().2;
+        let result=match &mut self.authority {
+            SessionAuthority::Solo{economy,..}=>{let mut wallet=ExternalWalletDebit::new(economy,world)?;f(&mut wallet)},
+            SessionAuthority::Host{host,..}=>host.with_extended_wallet(f),
+            SessionAuthority::Guest{..}=>return Err("guest cannot debit extended wallet".into()),
+        };
+        let after=self.economy().ok_or("missing extended wallet")?.persistence_terms().2;
+        if after.to_bits()!=before.to_bits(){
+            if result.is_err(){self.fault=Some("typed checkout failed after actual debit".into());return result;}
+            self.confirm_external_event()?;
+        }
+        result
+    }
+    /// Off-tick successful canonical transaction shares the current actual
+    /// owner frame if one exists. If idle/zero-dt, it confirms one new serial
+    /// with zero elapsed phase; never a second positive time step.
+    fn confirm_external_event(&mut self)->Result<(),String>{
+        if self.extended_active_frame.is_some(){return Ok(());}
+        if let Some((_,time))=&mut self.world_time {
+            match time.next_frame().and_then(|frame|time.advance_confirmed(frame,0.0)){
+                Ok(frame)=>self.extended_active_frame=Some(frame),
+                Err(e)=>{self.fault=Some(format!("external frame post-transaction confirmation: {e}"));return Err(e.into());}
+            }
+        }
+        Ok(())
+    }
+    /// One actual movement/receipt frame already confirmed by this owner.
+    pub(crate) fn extended_active_frame(&self)->Option<ConfirmedWorldFrame>{self.extended_active_frame}
+    /// Native extended owner MUST close the exact active serial after all
+    /// synchronous Fleet/Robot/Industry/Stats work of this confirmed frame.
+    /// A stale/double close cannot open or move time, and external work after
+    /// close has no positive authority capability until another actual tick.
+    pub(crate) fn end_extended_frame(&mut self,world:WorldIdentity,confirmed_frame:u64)->Result<(),String>{
+        if self.extended_authority!=Some(world)||self.extended_active_frame.map(|f|f.frame)!=Some(confirmed_frame){
+            return Err("foreign/stale or already closed extended owner frame".into());
+        }
+        self.extended_active_frame=None;
+        self.external_robot_orders.clear();
+        Ok(())
+    }
+    fn require_external_frame(&self,world:WorldIdentity)->Result<ConfirmedWorldFrame,String>{
+        if self.extended_authority!=Some(world)||self.fault.is_some()||self.role()==SessionRole::Guest {
+            return Err("foreign/faulted/read-only external action".into());
+        }
+        self.extended_active_frame.filter(|f|f.simulated_dt_s>0.0).ok_or("external restoration requires current actual positive owner frame".into())
+    }
+    /// One consumed local offer, one actual paid/zero-area receipt. Story and
+    /// native history observe paired pre-image and actual after-state before
+    /// another operation touches the same tile. No second FrostSurface, wallet,
+    /// cooldown or independent heat tick. Observer failure is fatal *after*
+    /// returning the actual accepted receipt; never roll back/replay it.
+    pub(crate) fn apply_external_ground<T:ConsumedLocalGroundOffer>(
+        &mut self,world:WorldIdentity,offer:T,
+        observe:impl FnOnce(ExternalGroundRead<'_>)->Result<(),String>,
+    )->Result<ExternalGroundReceipt,String>{
+        let frame=self.require_external_frame(world)?;
+        let (cause,center,radius,budget)=offer.into_ground_terms();
+        if !center.is_finite()||(center.length_squared()-1.0).abs()>1e-6
+            ||!radius.is_finite()||radius<=0.||!budget.is_finite()||budget<=0. {
+            return Err("invalid consumed external ground terms".into());
+        }
+        if let ExternalGroundCause::Automation{tick,robot,..}=cause {
+            // RobotId(0) and JobId(0) are real first identities.
+            if tick!=frame.frame||self.external_robot_orders.len()>=64
+                ||!self.external_robot_orders.insert(robot) {
+                return Err("stale or repeated consumed automation order".into());
+            }
+        }
+        let mut observer_fault=None;
+        let mut observe=Some(observe);
+        let result=match &mut self.authority {
+            SessionAuthority::Solo{frost,economy,story,..}=>{
+                let before_balance=economy.balance();
+                let sequence=story.next_source_sequence().map_err(|e|e.to_string())?;
+                let (delta,before)=frost.apply_budgeted_disc_with_before(center,radius,budget)?;
+                economy.record_area(delta.newly_thawed_m2);
+                let paid=economy.area();
+                let credited_euros=economy.balance()-before_balance;
+                if let Err(e)=story.accept_host_delta_with_frontier(sequence,frost,&delta,&before,paid){observer_fault=Some(e.to_string());}
+                if let Err(e)=observe.take().expect("one external observer")(ExternalGroundRead{sequence,cause,after:frost,delta:&delta,before:&before,paid_after_m2:paid,credited_euros}){
+                    if observer_fault.is_none(){observer_fault=Some(e);}
+                }
+                Ok(ExternalGroundReceipt{sequence,cause,credited_euros,authority_fault:None,delta:ExternalGroundDelta::Solo(delta)})
+            },
+            SessionAuthority::Host{host,story,..}=>{
+                if story.last_source_sequence()!=host.sequence(){self.fault=Some("external host/story frontier mismatch".into());return Err("external host/story frontier mismatch".into());}
+                let before_balance=host.economy().balance();
+                let mut credited_euros=0.;
+                let action=host.commit_external_ground(center,radius,budget,|after,delta,before,economy|{
+                    let sequence=delta.sequence;
+                    let paid=economy.area();
+                    credited_euros=economy.balance()-before_balance;
+                    if let Err(e)=story.accept_host_delta_with_frontier(sequence,after,&delta.frost,before,paid){observer_fault=Some(e.to_string());}
+                    if let Err(e)=observe.take().expect("one external observer")(ExternalGroundRead{sequence,cause,after,delta:&delta.frost,before,paid_after_m2:paid,credited_euros}){
+                        if observer_fault.is_none(){observer_fault=Some(e);}
+                    }
+                });
+                match action {
+                    Ok(action)=>{
+                        let delta=action.delta.ok_or("external host accepted no canonical delta")?;
+                        if story.last_source_sequence()!=host.sequence() && observer_fault.is_none(){observer_fault=Some("external host/story sequence mismatch".into());}
+                        Ok(ExternalGroundReceipt{sequence:delta.sequence,cause,credited_euros,authority_fault:None,delta:ExternalGroundDelta::Host(delta)})
+                    },
+                    Err(e)=>Err(e),
+                }
+            },
+            SessionAuthority::Guest{..}=>Err("read-only guest cannot accept restoration".into()),
+        };
+        let mut receipt=match result {
+            Ok(r)=>r,
+            Err(e)=>{self.fault=Some(format!("external authority transaction failed: {e}"));return Err(e);}
+        };
+        if let Some(e)=observer_fault {
+            let fault=format!("external receipt committed before observer fault: {e}");
+            self.fault=Some(fault.clone());receipt.authority_fault=Some(fault);
+        }
+        Ok(receipt)
+    }
+    /// Visual-only consumed fleet interaction follows the existing object
+    /// marks owner; no ground payout or independent timer. Host marks are
+    /// published from the same canonical frontier (not an invented heat packet).
+    pub(crate) fn accept_extended_object(
+        &mut self,authority_world:WorldIdentity,world:&World,scene:&SceneContactQuery<'_, '_>,
+        frame:LocalFrame,ray:AimRay,witness:GroundWitness,radius:f32,budget:f64,
+    )->Result<ObjectMarkResult,String>{
+        self.require_external_frame(authority_world)?;
+        let result=self.confirm_object_reachable(world,scene,frame,ray,witness,radius,budget)?;
+        if result.changed {
+            if let SessionAuthority::Host{host,marks,..}=&mut self.authority {
+                if let Err(e)=self.host_objects.publish_current(host,marks){
+                    self.object_wire_error=Some(e.clone());self.fault=Some(format!("external object publication after accepted mark: {e}"));
+                }
+            }
+        }
+        Ok(result)
+    }
+    /// Dismount/recall installs one actual grounded same-planet foot runtime.
+    /// Validation uses zero-dt movement-only check; no extra owner simulation,
+    /// cooldown, heat or weather advancement. Native seat/camera ownership is
+    /// separate; this method must not be used to fake a peer or mounted pose.
+    pub(crate) fn replace_extended_foot_runtime(&mut self,world:WorldIdentity,
+        mut runtime:GlobalGameplayRuntime,terrain:&ForestTerrain,support:&WorldSupport,
+        mut obstacle:impl FnMut(DVec3,f64)->bool,
+    )->Result<(),String>{
+        if self.extended_authority!=Some(world)||self.fault.is_some()||self.role()==SessionRole::Guest {
+            return Err("foreign/faulted extended seat exit".into());
+        }
+        self.validate_frame(terrain,0.0)?;
+        if runtime.settings()!=self.runtime.settings()||runtime.snow_depth_m().to_bits()!=self.runtime.snow_depth_m().to_bits(){return Err("foreign foot runtime settings".into());}
+        runtime.step_movement_only(terrain,support,MovementInput::default(),0.0,&mut obstacle)?;
+        if runtime.standing_ground_eye_height(terrain,support,&mut obstacle).is_none(){return Err("seat exit lacks real unobstructed ground".into());}
+        self.runtime=runtime;
         Ok(())
     }
     /// Extended codec reads the exact live time owner; never a reconstructed
@@ -906,7 +1206,7 @@ impl GlobalSessionBridge {
         if dt > 0.0 || committed || other_committed {
             let result = time.next_frame().and_then(|frame|time.advance_confirmed(frame,dt));
             match result {
-                Ok(frame) => tick.confirmed_world_frame = Some(frame),
+                Ok(frame) => { self.extended_active_frame=Some(frame); tick.confirmed_world_frame = Some(frame); },
                 Err(e) => {
                     let fault = format!("world time confirmation after owner frame: {e}");
                     tick.authority_fault = Some(fault.clone()); self.fault = Some(fault);
@@ -1268,6 +1568,8 @@ impl GlobalSessionBridge {
         self.validate_frame(terrain, dt_s)?;
         // Extended identity/time can only be installed before gameplay.
         self.authority_started = true;
+        self.extended_active_frame=None;
+        self.external_robot_orders.clear();
         let prior_selection = self.economy().map(ForestEconomy::selected_index);
         let SessionAuthority::Solo {
             frost,
@@ -1533,6 +1835,8 @@ impl GlobalSessionBridge {
         self.validate_frame(terrain, dt_s)?;
         // Extended identity/time can only be installed before gameplay.
         self.authority_started = true;
+        self.extended_active_frame=None;
+        self.external_robot_orders.clear();
         let prior_selection = self.economy().map(ForestEconomy::selected_index);
         let mut outcomes = Vec::new();
         let mut fault = None;
@@ -1905,8 +2209,8 @@ impl GlobalSessionBridge {
     /// Read-after-tick durable state from the real one live authority. Guest
     /// cannot write a checkpoint. Do not use a previous render/frame snapshot.
     pub fn capture_checkpoint(&self, layout: &ForestLayout) -> Result<GlobalCheckpoint, String> {
-        if self.world_time.is_some() {
-            return Err("extended world time requires schema-3 capture; legacy checkpoint would discard it".into());
+        if self.extended_authority.is_some() || self.world_time.is_some() {
+            return Err("extended authority requires schema-3 capture; legacy checkpoint would discard it".into());
         }
         if let Some(e) = &self.fault {
             return Err(format!("checkpoint blocked after authority fault: {e}"));

@@ -104,3 +104,5 @@ Voraussetzung: konkrete Funktionen integriert, A soweit für den Produktbuild er
 **29.12. E265 Controller:** quellseitige echte D-Pad/Fokus-/South-/East-Menüpfade, Busy/Hidden/Window-Fokus-Gates. Block A/B: tatsächliche Hardware, Tab/Activation/disabled/back and text field, zentrale Gameplay/Map-Steuerung. Siehe E265-controller.md.
 
 **29.12. E265 nativer Gamepad-Input:** bestehende reale ControlFrame-Felder, radiale Deadzone, Focus-/Modal-/Neutral-Release-Gates einschließlich analoger Trigger. Block A/B: Native-Registrierung, echte Hardware/Controller-Foot/Map/Shop/Pause-Gates, keine doppelten Inputs. Siehe E265-native-pad.md. Keine Tests.
+
+**29.12. E249 echte Extended-Autoritaet:** ausdrueckliche fresh/resume/host/solo Konstruktoren, eingefrorene Identitaet, typed Wallet-Debit-only und echte LocalFleet/Robot GroundReceipt+BeforeTiles/Story/Host-Publikation, expliziter end_extended_frame. Block A/B/D: tatsaechlich native ExtendedOwner, eindeutige Admission-Frontier, kein legacy capture, Foot/Fleet/Industry/Stats ein Owner, realer Save/Rejoin. Siehe E249-extended-authority.md. Keine Tests.
