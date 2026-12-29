@@ -11,6 +11,7 @@ use bevy::{
     transform::TransformSystems,
     world_serialization::{WorldAssetRoot,WorldInstance,WorldInstanceSpawner},
 };
+use global_decor_stream::DecorId;
 use global_decor_render::{DecorBaseSlot,DecorBodyPose,DecorCurrentLod,DecorIdentity,DecorScene};
 use global_object_frost::{ObjectWetChange,ObjectWetMaskPair,ObjectPresentationStamp};
 use std::{collections::{BTreeMap,BTreeSet},path::Path};
