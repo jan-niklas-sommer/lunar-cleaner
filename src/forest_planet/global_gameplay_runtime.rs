@@ -288,6 +288,28 @@ impl GlobalGameplayRuntime {
     /// moving heat input, substep before ray sampling so a stalled render
     /// frame cannot credit an entire interval at a teleported final pose.
     /// Shop/focus pauses new movement and heat, not gravity or cooldown.
+    /// Confirmed local vehicle-owner frame: the old foot runtime is parked,
+    /// not an input-disabled body still undergoing gravity, support probes,
+    /// crouch changes or swimming. Only the existing tool cooldown clock
+    /// advances by the same bounded authority frame partition. The report's
+    /// simulated_dt_s is the actual owner time; ALL foot activity is zero.
+    pub(crate) fn tick_suspended_seat(&self,terrain:&ForestTerrain,frost:&FrostSurface,
+        economy:&mut ForestEconomy,dt_s:f64)->Result<RuntimeTick,String>{
+        if terrain.radius_m().to_bits()!=frost.radius_m().to_bits(){return Err("terrain/frost reference radius mismatch".into());}
+        let (n,h)=frame_plan(&self.settings,dt_s)?;
+        let mut simulated_dt_s=0.0;
+        for _ in 0..n{
+            // Same sole economy, no held action, no resolver, receipt or shop.
+            let _=economy.tick_heat(h,false,false);
+            simulated_dt_s+=h;
+        }
+        Ok(RuntimeTick{movement:MovementStep{simulated_dt_s,..MovementStep::default()},
+            // Kept for the existing RuntimeTick contract, never published as
+            // local player/camera while the physical vehicle owns the seat.
+            camera:self.camera(),heat:GlobalHeatTick::default(),shop:None,
+            grounded_distance_m:0.0,movement_rejected:None})
+    }
+
     pub fn tick(
         &mut self,
         terrain: &ForestTerrain,
@@ -735,6 +757,7 @@ fn accumulate_movement(
     total.blocked |= step.blocked;
     total.jumped |= step.jumped;
     total.landed |= step.landed;
+    total.entered_water |= step.entered_water;
     if was_grounded && movement.grounded() && !step.jumped {
         *grounded_distance_m += step.advanced_m;
     }

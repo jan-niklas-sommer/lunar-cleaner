@@ -164,6 +164,9 @@ pub struct GlobalSessionControls {
     // Native presentation/input gate for the actual local seat, never a
     // simulated occupant. Updated by the real Fleet before and after tick.
     host_fleet_seated:bool,
+    // This selected local station identity is independent of the old Host
+    // V6 driver presence. Solo network_world is None even for a real owner.
+    station_solo_world:Option<WorldIdentity>,
     host_spawn: HostSpawn,
     guest_phase: SessionPhase,
     pose_age_s: f64,
@@ -224,6 +227,7 @@ impl GlobalSessionControls {
             active_peer: None,
             host_tick: 0,
             host_fleet_seated:false,
+            station_solo_world:bridge.station_solo_world(),
             host_spawn: HostSpawn {
                 direction: start.spawn.direction,
                 heading: start.spawn.heading,
@@ -308,7 +312,8 @@ impl GlobalSessionControls {
         )
     }
     fn matches(&self, bridge: &GlobalSessionBridge) -> Result<(), String> {
-        if self.role != bridge.role() || self.world != bridge.network_world() {
+        if self.role != bridge.role() || self.world != bridge.network_world()
+            ||self.station_solo_world!=bridge.station_solo_world() {
             Err("session controls attached to another authority".into())
         } else {
             Ok(())
@@ -408,6 +413,27 @@ impl GlobalSessionControls {
         }
         self.host_fleet_seated=seated;Ok(())
     }
+    /// Actual selected local station's physical Fleet gate owns the seat;
+    /// matching controls carry no independent seated state or clock.
+    pub(crate) fn set_station_solo_seated(&mut self,bridge:&mut GlobalSessionBridge,seated:bool)->Result<(),String>{
+        self.matches(bridge)?;
+        if self.role!=SessionRole::Solo||self.fault.is_some(){return Err("foreign selected station Solo controls".into());}
+        let world=self.station_solo_world.ok_or("actual station Solo seat was not selected")?;
+        bridge.set_station_solo_seated(world,seated)
+    }
+    /// No ControlFrame can accidentally provide foot movement/heat/shop in
+    /// this path. Same bounded authority dt and one existing SessionTick/HUD.
+    pub(crate) fn tick_station_solo_seat(&mut self,bridge:&mut GlobalSessionBridge,terrain:&ForestTerrain,
+        simulation_paused:bool,dt_s:f64)->Result<ControlsTick,String>{
+        self.matches(bridge)?;
+        if self.role!=SessionRole::Solo||self.fault.is_some()||!bridge.station_solo_seated(){return Err("selected local station seat unavailable".into());}
+        if !dt_s.is_finite()||dt_s<0.0{return Err("invalid station Solo seat frame time".into());}
+        let world=self.station_solo_world.ok_or("actual station Solo seat was not selected")?;
+        let dt=if simulation_paused{0.0}else{dt_s.min(MAX_FRAME_S)};
+        let session=bridge.tick_station_solo_seat(world,terrain,dt)?;
+        let hud=self.hud(bridge)?;
+        Ok(ControlsTick{session,hud,sent_movement:None,movement_backpressure:false,movement_warning:None,solo_scene:None})
+    }
     /// Native actual Host fleet completion after all confirmed work, before
     /// E249 owner-frame close. Never run another movement/heat/time step here.
     /// For an idle/modal frame use the unchanged real fleet mechanical read
@@ -469,7 +495,7 @@ impl GlobalSessionControls {
             .and_then(|b| self.peer_movement.as_ref()?.snapshot(b).ok());
         let guest_current = !faulted&&phase==SessionPhase::GuestReady&&self.pose_age_s<=MAX_CONFIRMED_POSE_AGE_S;
         let remote_fleet=if guest_current {bridge.confirmed_guest_fleet_pose().copied()}else{None};
-        let local_pose = if faulted || self.role==SessionRole::Host&&self.host_fleet_seated {
+        let local_pose = if faulted || self.role==SessionRole::Host&&self.host_fleet_seated || bridge.station_solo_seated() || bridge.station_solo_pending() {
             None
         } else if self.role == SessionRole::Guest {
             if guest_current{bridge.confirmed_guest_body_pose().copied()}else{None}
@@ -495,9 +521,9 @@ impl GlobalSessionControls {
                 None
             },
             confirmed_balance: bridge.economy().map(ForestEconomy::balance).or_else(||self.guest_equipment_read(bridge).map(|r|r.snapshot.balance)),
-            shop_available: !faulted&&(self.role!=SessionRole::Guest||guest_current&&self.guest_equipment_read(bridge).is_some()
+            shop_available: !faulted&&!bridge.station_solo_pending()&&!bridge.station_solo_seated()&&(self.role!=SessionRole::Guest||guest_current&&self.guest_equipment_read(bridge).is_some()
                 &&bridge.guest_equipment_pending().is_none()),
-            checkpoint_available: !faulted && self.role != SessionRole::Guest,
+            checkpoint_available: !faulted && self.role != SessionRole::Guest && !bridge.station_solo_pending() && !bridge.station_solo_seated(),
             authoritative_remote_pose: remote,
             confirmed_local_pose: local_pose,
             confirmed_remote_pose: remote_pose,
@@ -626,6 +652,8 @@ impl GlobalSessionControls {
         if self.fault.is_some() {
             return Err("session controls stopped after authority fault".into());
         }
+        if bridge.station_solo_pending(){return Err("actual station Solo activation still pending, gameplay controls denied".into());}
+        if bridge.station_solo_seated(){return Err("actual station Solo seat owns this frame, parked foot controls denied".into());}
         if !dt_s.is_finite() || dt_s < 0. || !Self::valid_motion(input.local.movement) {
             return Err("invalid session control input or host frame time".into());
         }

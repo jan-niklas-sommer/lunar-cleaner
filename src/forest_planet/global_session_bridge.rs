@@ -873,6 +873,11 @@ pub struct GlobalSessionBridge {
     extended_configured_heat:bool,
     extended_research:bool,
     extended_active_frame: Option<ConfirmedWorldFrame>,
+    // Explicit actual normal-station Solo owner only. Never inferred from
+    // a generic extended identity or the old standalone/Host Fleet lane.
+    station_solo_world:Option<WorldIdentity>,
+    station_solo_pending:bool,
+    station_solo_seated:bool,
     external_robot_orders: BTreeSet<u32>,
     authority_started: bool,
     legacy_checkpoint_resume: bool,
@@ -918,6 +923,9 @@ impl GlobalSessionBridge {
             extended_configured_heat:false,
             extended_research:false,
             extended_active_frame: None,
+            station_solo_world:None,
+            station_solo_pending:false,
+            station_solo_seated:false,
             external_robot_orders: BTreeSet::new(),
             authority_started: false,
             legacy_checkpoint_resume: false,
@@ -1256,6 +1264,42 @@ impl GlobalSessionBridge {
         Ok(())
     }
     pub(crate) fn extended_world_identity(&self)->Option<WorldIdentity>{ self.extended_authority }
+    /// Called only by the actual prepared station owner after validating the
+    /// selected immutable original scene/Fleet terms, before controls attach.
+    /// Quarantine: no native gameplay frame may advance before the separate
+    /// actual studio scene/vehicle/HD stationary proof releases this owner.
+    pub(crate) fn prepare_station_solo_seat(&mut self,world:WorldIdentity)->Result<(),String>{
+        if self.station_solo_world.is_some()||self.authority_started||self.fault.is_some()
+            ||self.sandbox||self.role()!=SessionRole::Solo||self.extended_authority!=Some(world)
+            ||self.world_time.as_ref().map(|(id,_)|*id)!=Some(world)||!self.extended_research
+            ||self.extended_active_frame.is_some(){return Err("foreign or already-started selected station Solo seat".into());}
+        self.station_solo_world=Some(world);self.station_solo_pending=true;Ok(())
+    }
+    /// Actual selected station owner invokes this only after consuming its
+    /// real activation guard and scene/model/HD proof. Controls retain the
+    /// same identity throughout pending staging, never a recreated owner.
+    pub(crate) fn enable_station_solo_seat(&mut self,world:WorldIdentity)->Result<(),String>{
+        if !self.station_solo_pending||self.station_solo_world!=Some(world)||self.extended_authority!=Some(world)
+            ||self.authority_started||self.fault.is_some()||self.station_solo_seated||self.extended_active_frame.is_some()
+            ||self.role()!=SessionRole::Solo||self.world_time.as_ref().map(|(id,_)|*id)!=Some(world){
+            return Err("foreign or nonpending actual station Solo release".into());}
+        self.station_solo_pending=false;Ok(())
+    }
+    pub(crate) fn station_solo_world(&self)->Option<WorldIdentity>{self.station_solo_world}
+    pub(crate) fn station_solo_pending(&self)->bool{self.station_solo_pending}
+    pub(crate) fn station_solo_seated(&self)->bool{self.station_solo_seated}
+    /// Real native attached physical seat transition, before the next owner
+    /// frame. Cancels any previously accepted on-foot configured action once;
+    /// no due action can execute from a parked body while driving/flying.
+    pub(crate) fn set_station_solo_seated(&mut self,world:WorldIdentity,seated:bool)->Result<(),String>{
+        if self.station_solo_pending||self.station_solo_world!=Some(world)||self.extended_authority!=Some(world)||self.role()!=SessionRole::Solo
+            ||self.fault.is_some()||self.extended_active_frame.is_some(){return Err("foreign, pending or unclosed station Solo seat transition".into());}
+        if seated&&!self.station_solo_seated{
+            if !self.runtime.movement().grounded()||self.runtime.movement().swimming(){return Err("cannot enter station Fleet from airborne/water body".into());}
+            self.invalidate_configured_scene();
+        }
+        self.station_solo_seated=seated;Ok(())
+    }
     /// Explicit unstarted actual extended Host/Guest only. The native entry
     /// selects this runtime capability independently of saved world identity.
     pub(crate) fn enable_guest_action_v8(&mut self)->Result<(),String>{
@@ -1519,7 +1563,7 @@ impl GlobalSessionBridge {
         mut runtime:GlobalGameplayRuntime,terrain:&ForestTerrain,support:&WorldSupport,
         mut obstacle:impl FnMut(DVec3,f64)->bool,
     )->Result<(),String>{
-        if self.extended_authority!=Some(world)||self.fault.is_some()||self.role()==SessionRole::Guest {
+        if self.station_solo_pending||self.extended_authority!=Some(world)||self.fault.is_some()||self.role()==SessionRole::Guest {
             return Err("foreign/faulted extended seat exit".into());
         }
         self.validate_frame(terrain,0.0)?;
@@ -2114,6 +2158,32 @@ impl GlobalSessionBridge {
         self.tick_solo_scene_with_sweep(world,scene,frame,terrain,support,input,dt_s,|_,to,h|obstacle(to,h))
     }
 
+    /// One actual confirmed owner frame while the selected local physical
+    /// Fleet owns the seat. No foot movement, hit query, input, pending due
+    /// configured effect, receipt or shop executes here. Existing external
+    /// Fleet work and the single finalizer consume this same owner frame.
+    pub(crate) fn tick_station_solo_seat(&mut self,world:WorldIdentity,terrain:&ForestTerrain,dt_s:f64)->Result<SessionTick,String>{
+        self.validate_frame(terrain,dt_s)?;
+        if self.station_solo_pending||!self.station_solo_seated||self.station_solo_world!=Some(world)||self.extended_authority!=Some(world)
+            ||self.world_time.as_ref().map(|(id,_)|*id)!=Some(world)||self.role()!=SessionRole::Solo
+            ||self.extended_active_frame.is_some()||self.solo_configured.queue.pending_count()!=0{
+            return Err("unavailable or unclosed actual station Solo seat frame".into());
+        }
+        self.authority_started=true;
+        self.external_robot_orders.clear();
+        let SessionAuthority::Solo{frost,economy,story,..}=&mut self.authority else{return Err("not actual station Solo authority".into());};
+        let runtime=self.runtime.tick_suspended_seat(terrain,frost,economy,dt_s)?;
+        let fault=story.validate_confirmed_area(economy.area()).err().map(|e|e.to_string());
+        let mut session=SessionTick{movement:runtime.movement,camera:runtime.camera,grounded_distance_m:0.0,
+            authority:SessionFrameAuthority::Solo(runtime),story_outcomes:Vec::new(),authority_fault:fault.clone(),
+            confirmed_world_frame:None,configured_visual:ConfiguredVisualBatch::default(),solo_receipt_sequences:Vec::new(),host_wetness:Vec::new()};
+        if fault.is_some(){self.fault=fault;}
+        self.commit_confirmed_world_time(&mut session,false);
+        if self.fault.is_some(){self.invalidate_configured_scene();}
+        session.configured_visual=self.take_configured_visual_batch();
+        Ok(session)
+    }
+
     /// Real existing solo scene authority with the actual movement-candidate sweep.
     pub(crate) fn tick_solo_scene_with_sweep(
         &mut self,
@@ -2126,6 +2196,8 @@ impl GlobalSessionBridge {
         dt_s: f64,
         obstacle: impl FnMut(DVec3,DVec3,f64) -> bool,
     ) -> Result<SessionSceneTick, String> {
+        if self.station_solo_pending{return Err("actual station Solo activation still pending, gameplay tick denied".into());}
+        if self.station_solo_seated{return Err("actual station Solo seat owns this frame, parked foot tick denied".into());}
         self.validate_frame(terrain, dt_s)?;
         // Extended identity/time can only be installed before gameplay.
         self.authority_started = true;
@@ -2463,6 +2535,8 @@ impl GlobalSessionBridge {
         )>,
         guest_scene: Option<(&World, &SceneContactQuery<'_, '_>, LocalFrame, &ForestTool,Option<GuestEquipment>)>,
     ) -> Result<SessionTick, String> {
+        if self.station_solo_pending{return Err("actual station Solo activation still pending, gameplay tick denied".into());}
+        if self.station_solo_seated{return Err("actual station Solo seat owns this frame, parked foot tick denied".into());}
         self.validate_frame(terrain, dt_s)?;
         // Extended identity/time can only be installed before gameplay.
         self.authority_started = true;
@@ -2547,7 +2621,11 @@ impl GlobalSessionBridge {
                         controls_enabled: enabled,
                     }),
                     guest: input.trusted_guest,
-                    host_heat_held: enabled && input.local.heat_held,
+                    // Ring swimming can begin on this very movement frame;
+                    // the earlier input/stance gate alone then becomes stale.
+                    // Preserve the actual Host/guest clock and due dispatch.
+                    host_heat_held: enabled && !self.runtime.movement().swimming()
+                        && !movement.entered_water && input.local.heat_held,
                 };
                 let prior_sequence = host.sequence();
                 let mut host_wetness=Vec::new();
