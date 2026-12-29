@@ -1675,22 +1675,6 @@
       "updated": "2026-12-29T14:24:57+00:00"
     },
     {
-      "task": "E280-GUEST-ACTION-V8",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_action_wire.rs",
-        "src/forest_planet/transport.rs",
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "docs/abnahme/E280-guest-action-v8.md"
-      ],
-      "note": "Explicit actual authenticated peer activation V8 compatible-only, same reliable command sequence and real host camera/cadence, bounded optional decisions, no false contact/area or old protocol change. No tests.",
-      "updated": "2026-12-29T14:35:57+00:00"
-    },
-    {
       "task": "E245-PAIRED-SNOW-LOD",
       "slot": 1,
       "state": "working",
@@ -1746,6 +1730,21 @@
       ],
       "note": "Verified explicit candidate asset bank, actual published near-tree complete LOD0 immutable surface read and safe missing evidence; actual measured immutable sparse icicle masks. No activation/controls/tests.",
       "updated": "2026-12-29T14:45:20+00:00"
+    },
+    {
+      "task": "E280-V8-NATIVE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_audio.rs",
+        "src/forest_planet/global_tool_presentation.rs",
+        "src/forest_planet/global_preview_audio.rs",
+        "src/forest_planet/global_session_audio.rs",
+        "docs/abnahme/E280-guest-action-v8.md"
+      ],
+      "note": "Actual accepted authenticated V8 decision only for native original Hauch sound/current scene effect; explicit flag before dispatch, no ACK/guess, no legacy changes/tests.",
+      "updated": "2026-12-29T14:46:36+00:00"
     }
   ],
   "acks": [
@@ -1802,9 +1801,10 @@
     "kernteam-48cb3d72dbb1",
     "kernteam-7530189c9e80",
     "kernteam-38789e3e5ad1",
-    "kernteam-1a12129672dd"
+    "kernteam-1a12129672dd",
+    "kernteam-5c21aa372e0e"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:45:21+00:00"
+  "reported_at": "2026-12-29T14:46:38+00:00"
 }
