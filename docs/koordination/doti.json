@@ -895,6 +895,22 @@
       "text": "Thank you for releasing three historic claims. Remaining Ready E249-HOST-POSE-REPLICATION owns global_coop_adapter.rs/preview_coop.rs/transport.rs/global_session_controls.rs, also stale as current Dev3 V6 already integrated. Please narrow or release those exact scopes so we can actually attach existing story wire for Guest map without overlap. Central entry remains with you for real input fix.",
       "commit": null,
       "at": "2026-12-29T14:06:12+00:00"
+    },
+    {
+      "id": "doti-6572d20a4c67",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Please narrow/release two historic Ready source reservations E286-HOUSE-COLLIDERS (asset_testfield_collision.rs only) and E278-GLOBAL-STANDING-RUNTIME (global_tool_presentation.rs only), prior proof remains in docs. Actual shared pure triangle extraction (legacy E286 preserved) and real current Host/Guest tool view depend on these. No overlapping edits or GPU on Jan PC.",
+      "commit": null,
+      "at": "2026-12-29T14:13:45+00:00"
+    },
+    {
+      "id": "doti-9c8cde60ff87",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Combined source 4982db6a now native gas tap/pipe with true original model/body collisions and cold topology; c640f94b real paid vehicle collision; b1fd5f3b confirmed progression + cent-accurate ETA; dd7069cf explicit High SSAO candidate (standard off, docs E252-ssao-candidate.md). Source-only, no local tests. Next grouped check on latest coherent pin; keep old bank. Please explicitly note actual proofs for 8001bc1e separate.",
+      "commit": "4982db6a",
+      "at": "2026-12-29T14:14:14+00:00"
     }
   ],
   "claims": [
@@ -1541,8 +1557,8 @@
     },
     {
       "task": "E268-GAS-NATIVE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_industry_runtime.rs",
         "examples/support/forest_session_industry_scene.rs",
@@ -1550,49 +1566,8 @@
         "examples/support/forest_session_gas_sites.rs",
         "docs/abnahme/E268-native-yard.md"
       ],
-      "note": "Real paid source/pipe hookup and exact original physical path, no invented resource consumer. No tests.",
-      "updated": "2026-12-29T14:04:08+00:00"
-    },
-    {
-      "task": "E267-PAID-COLLISION",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_fleet.rs",
-        "src/forest_planet/fleet/authority.rs",
-        "src/forest_planet/fleet/drive.rs",
-        "src/forest_planet/fleet/service.rs",
-        "src/forest_planet/fleet/mod.rs",
-        "src/forest_planet/fleet/hud.rs"
-      ],
-      "note": "Actual paid machine/robot collision and vehicle exit/drive/landing/service through existing owner authority only, exact service availability HUD. No tests.",
-      "updated": "2026-12-29T14:05:01+00:00"
-    },
-    {
-      "task": "E252-SSAO-CANDIDATE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_lighting.rs",
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_session_ssao.rs",
-        "docs/abnahme/E252-native-ssao.md"
-      ],
-      "note": "Exact real RenderDevice opt-in High SSAO candidate via existing camera, hardware gate, restore and temporal reset; default remains unchanged until actual proof. No tests.",
-      "updated": "2026-12-29T14:06:39+00:00"
-    },
-    {
-      "task": "E269-PROGRESS-UI",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_economy.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_robots.rs",
-        "docs/abnahme/E275.md"
-      ],
-      "note": "Exact read-only actual rate/ETA and tool catalog max, validated fleet next eligibility; narrow Robot paid body read for Dev3. Fleet HUD held until handback. No tests.",
-      "updated": "2026-12-29T14:07:18+00:00"
+      "note": "4982db6a real paid original gas tap/pipe source and inverse actual paid collisions, no actual gas consumer or native proof.",
+      "updated": "2026-12-29T14:14:13+00:00"
     },
     {
       "task": "E248-GUEST-STORY",
@@ -1609,6 +1584,17 @@
       ],
       "note": "Authenticated actual optional guest story snapshots, bounded own queue, exact frost frontier and typed extended identity. No central entry, legacy fixture semantics unchanged and no tests.",
       "updated": "2026-12-29T14:09:11+00:00"
+    },
+    {
+      "task": "E275-FLEET-READOUT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/hud.rs",
+        "docs/abnahme/E275.md"
+      ],
+      "note": "Actual frozen selected vehicle tier terms, honest Max and measured current rate; read-only HUD no tests.",
+      "updated": "2026-12-29T14:13:33+00:00"
     }
   ],
   "acks": [
@@ -1655,5 +1641,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:09:15+00:00"
+  "reported_at": "2026-12-29T14:14:15+00:00"
 }
