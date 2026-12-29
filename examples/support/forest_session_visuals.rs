@@ -22,6 +22,8 @@ mod remote_tool_fx;
 mod native_snow_material;
 #[path="forest_session_object_wetness.rs"]
 mod object_wetness;
+#[path="forest_session_decor_fade.rs"]
+mod decor_fade;
 #[path="forest_session_water_rings.rs"]
 mod water_rings;
 #[path="forest_session_wet_reflection.rs"]
@@ -275,6 +277,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     }
     native_snow_material::install(app,&root);
     object_wetness::install(app,&root);
+    decor_fade::install_if_requested(app).expect("valid explicit native decor fade candidate setting");
     water_rings::install(app);
     tracks::install(app);
     wet_reflection::install(app);
@@ -351,6 +354,7 @@ fn setup_visor(world:&mut World) {
     }
 }
 fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
+    decor_fade::clear(world);
     remote_tool_fx::clear(world);
     remote_player::clear(world);
     remote_breath::clear(world);
@@ -1034,6 +1038,39 @@ fn living_tick(world:&mut World) {
         // Airborne/hover/unknown/parked-foot states never inherit this gate.
         let seat_current=common&&seated&&wheel_witness
             &&matches!(ground.as_ref(),Some((ground_contacts::Mode::Vehicle{..},_,_)));
+        // Both actual original cloth owners run here, BEFORE the ordinary
+        // living-nature early exits. No current input means their original
+        // neutral pose, not a held stale gust. They independently re-check
+        // the pinned source, actual paid stage and same confirmed phase.
+        let cloth_input:Option<(u64,LivingNatureInput<'_>)>=(||{
+            let (wind,phase)=state.wind.filter(|_|foot_current||seat_current)?;
+            let play=world.get_resource::<NativeSessionPlay>()?;
+            let observer=if seat_current{
+                let Some((ground_contacts::Mode::Vehicle{..},observer,_))=ground.as_ref()else{return None;};
+                *observer
+            }else{
+                DVec3::from_array(play.controls.hud(&play.bridge).ok()?.confirmed_local_pose?.camera_origin)
+            };
+            if !observer.is_finite()||observer.length_squared()<=0.{return None;}
+            Some((play.bridge.profile().identity().seed,LivingNatureInput{frame,observer_body:observer,
+                wind_body_mps:wind,visual_time_s:phase,contacts_body:&[],quality,reduced_motion:reduced}))
+        })();
+        let cloth=cloth_input.as_ref().map(|(seed,input)|(*seed,input));
+        let base_cloth=native_homebase::drive_cloth(world,cloth);
+        let station_cloth=native_station::drive_cloth(world,if base_cloth.is_ok(){cloth}else{None});
+        if base_cloth.is_err()||station_cloth.is_err(){
+            if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>(){
+                play.fatal_visual=true;
+                play.status=match (base_cloth,station_cloth){
+                    (Err(base),Err(station))=>format!("Original-Homebase-Stoff: {base}; Originalstation-Stoff: {station}"),
+                    (Err(base),_)=>format!("Original-Homebase-Stoff: {base}"),
+                    (_,Err(station))=>format!("Originalstation-Stoff: {station}"),
+                    _=>unreachable!("checked actual cloth owner errors"),
+                };
+            }
+            if let Some(visor)=&state.visor{visor.sync(world,None,false);}
+            clear_living(world,&mut state);return;
+        }
         if let Some(visor)=&state.visor {visor.sync(world,state.weather_frame.as_ref().map(|f|f.hud),foot_current);}
         let Some((wind,phase))=state.wind.filter(|_|foot_current||seat_current) else{clear_living(world,&mut state);return;};
         if !world.contains_resource::<NativeObjectVisuals>()||!world.contains_resource::<GlobalDecorBridge>() {clear_living(world,&mut state);return;}

@@ -94,6 +94,7 @@ pub(super) fn install(app:&mut App,root:&std::path::Path) {
             .after(native_book::NativeBookVisibilityReady)
             .after(TransformSystems::Propagate)
             .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
+            .before(super::decor_fade::DecorFadeReady)
             .before(bevy::asset::AssetEventSystems)
             .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
 }
