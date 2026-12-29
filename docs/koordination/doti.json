@@ -1909,20 +1909,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E268-INDUSTRY-V14-READ",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/transport.rs",
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_industry_view.rs",
-        "docs/abnahme/E268-network-industry.md"
-      ],
-      "note": "Exact optional bounded confirmed read-only V14 on existing real binding/worker and FRINDVW1 opaque verified view; no guest write/robot admission or default route",
-      "updated": "2026-12-29T17:35:47+00:00"
-    },
-    {
       "task": "E267-JETPACK-MOVEMENT",
       "slot": 3,
       "state": "working",
@@ -1958,20 +1944,6 @@
       "updated": "2026-12-29T17:38:21+00:00"
     },
     {
-      "task": "E256-NATIVE-TOOL-DETAIL",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_tool_presentation.rs",
-        "examples/support/forest_session_visuals.rs",
-        "tools/studio/build/Start-ForestCandidate.ps1",
-        "docs/abnahme/E256-graphics-profiles.md",
-        "docs/abnahme/E271-candidate-assets.md"
-      ],
-      "note": "Actual native quality owner to existing visual-only detail runtime cap, explicit sealed candidate umbrella, no MeltBudget/gameplay modification, preserve current default",
-      "updated": "2026-12-29T17:38:21+00:00"
-    },
-    {
       "task": "E265-CONTINUE-ROLE",
       "slot": 1,
       "state": "working",
@@ -1982,6 +1954,19 @@
       ],
       "note": "Existing real bilingual Lunex Continue selector when both distinct actual validated private Solo/Host saves exist, no guessing, preserve historical one-slot and explicit preference, no network launch or new mode",
       "updated": "2026-12-29T17:39:15+00:00"
+    },
+    {
+      "task": "E268-INDUSTRY-V14-OWNER",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_industry_view.rs",
+        "docs/abnahme/E268-network-industry.md"
+      ],
+      "note": "Actual closed owner publication + explicit negotiated V14 read-only transport, exact real source/clock current binding, no Guest wallet/write/collider or new Host admission; native UI next",
+      "updated": "2026-12-29T17:40:07+00:00"
     }
   ],
   "acks": [
@@ -2043,5 +2028,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:39:16+00:00"
+  "reported_at": "2026-12-29T17:40:08+00:00"
 }
