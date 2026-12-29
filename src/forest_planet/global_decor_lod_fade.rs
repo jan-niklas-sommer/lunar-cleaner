@@ -76,11 +76,15 @@ fn hidden_subtree(world:&World,scene:Entity)->Option<Vec<Entity>>{
     let mut stack=vec![scene];let mut seen=BTreeSet::new();let mut inherited=Vec::new();
     while let Some(entity)=stack.pop(){
         if seen.len()>=MAX_RETIRED_NODES||!seen.insert(entity)||world.get_entity(entity).is_err()
-            ||entity!=scene&&(world.get::<DecorScene>(entity).is_some()||world.get::<DecorIdentity>(entity).is_some()){
+            ||entity!=scene&&(world.get::<DecorScene>(entity).is_some()||world.get::<DecorIdentity>(entity).is_some()
+                // A forced Visible child ignores a hidden ancestor during
+                // Bevy propagation. Never retain such a scene as hidden.
+                ||world.get::<Visibility>(entity)==Some(&Visibility::Visible)){
             return None;
         }
         if world.get::<InheritedVisibility>(entity).is_some(){inherited.push(entity);}
         else if world.get::<Mesh3d>(entity).is_some(){return None;}
+        if world.get::<Mesh3d>(entity).is_some()&&world.get::<Visibility>(entity).is_none(){return None;}
         if let Some(children)=world.get::<Children>(entity){
             for child in children.iter(){
                 if world.get::<ChildOf>(child).is_none_or(|p|p.parent()!=entity)
