@@ -1634,8 +1634,8 @@
     },
     {
       "task": "E268-STORAGE-POWER-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_supply.rs",
         "src/forest_planet/global_industry_state.rs",
@@ -1651,27 +1651,13 @@
         "docs/abnahme/E249-native-extended-owner.md",
         "docs/abnahme/E249-extended-ledger.md"
       ],
-      "note": "Explicit Solo storage power schema4, typed canonical budget actual installer, old V3 profile exact when disabled; parked body witness. No tests.",
-      "updated": "2026-12-29T14:19:55+00:00"
-    },
-    {
-      "task": "E248-NATIVE-GUEST-VIEW",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_interface.rs",
-        "examples/support/forest_session_story.rs",
-        "src/forest_planet/global_village_presentation.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "docs/abnahme/E249-story-wire-native.md"
-      ],
-      "note": "53d3dff6 actual optional authenticated map and village presenter source; true two-machine proof pending.",
-      "updated": "2026-12-29T14:30:19+00:00"
+      "note": "Actual typed V4 source, stock, installed proof and paid robot inverse statically reviewed. Real native/CPU proof pending.",
+      "updated": "2026-12-29T14:36:15+00:00"
     },
     {
       "task": "E268-STORAGE-POWER-NATIVE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_industry_scene.rs",
         "examples/support/forest_session_industry_runtime.rs",
@@ -1680,8 +1666,8 @@
         "examples/forest_planet_global_play.rs",
         "docs/abnahme/E268-native-yard.md"
       ],
-      "note": "Actual native parked vehicle power consumption/current witness plus narrow explicit schema4 profile selection only after colleague central handback. No tests.",
-      "updated": "2026-12-29T14:27:54+00:00"
+      "note": "Actual explicit Solo schema4 source and parked consumer, old false profile intact, separate slot; real native gate pending.",
+      "updated": "2026-12-29T14:36:16+00:00"
     },
     {
       "task": "E279-CONFIRMED-IMPACT",
@@ -1707,6 +1693,22 @@
       ],
       "note": "Existing actual native opaque snow resident, one shared original PBR body-space material, one installer call, no geometry/legacy mask edits, Low exact. No tests.",
       "updated": "2026-12-29T14:33:16+00:00"
+    },
+    {
+      "task": "E280-GUEST-ACTION-V8",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_action_wire.rs",
+        "src/forest_planet/transport.rs",
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "docs/abnahme/E280-guest-action-v8.md"
+      ],
+      "note": "Explicit actual authenticated peer activation V8 compatible-only, same reliable command sequence and real host camera/cadence, bounded optional decisions, no false contact/area or old protocol change. No tests.",
+      "updated": "2026-12-29T14:35:57+00:00"
     }
   ],
   "acks": [
@@ -1761,5 +1763,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:33:17+00:00"
+  "reported_at": "2026-12-29T14:36:16+00:00"
 }
