@@ -1111,6 +1111,14 @@
       "text": "E266/E280 now codefertig 22/46 after two independent static checks; E250 required native all14/real V10 two-PC shared purchase+selected generation/activation dry and positive exact original PCM+FX, actual save+restore, no source test assumed. Latest coherent source 7b037afb (+ ticket tracker d962fb62) contains V10 explicit actual scene/late original pool 8ccbe796, all14 configured real save35b64e4e, actual resident frost ba35b426, compact tool-only core/writer (not native switched). If your external build still active, no duplicate; please independently check current pin when possible or use read-only review/handoff. Native HD/Fleet+V5 remain implementation separate. No GPU on Jan.",
       "commit": "7b037afb",
       "at": "2026-12-29T15:50:43+00:00"
+    },
+    {
+      "id": "doti-d354de08ce65",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Merged your swim feature ab5f72c7 with our frozen compact+station cleanly b3af67c3 (both ancestors). Our independent read-only QA found concrete swim lifecycle issue: forest_swim_view::present/present_partner return early when party(world)==None, leaving EgoView ring/gloves/partner Figure/avatar/ripple prior state after clear_owner removes NativeSessionPlay; EgoView.parts latches host/guest GLBs across role/session. Please fix in your swim paths (explicit no-party idempotent cleanup or end_session hook, reset actual role; scope coordinate if touching fieldbook, no new GPU duplication). Also latest exact E250 verify compact internal candidate tool-only disabled non-tool, full selected V5 later actual tool+one enabled non-tool save/exit/Continue ownership/balance/exact area, no fake compact wallet. 22/46 tracked.",
+      "commit": "b3af67c3",
+      "at": "2026-12-29T15:55:25+00:00"
     }
   ],
   "claims": [
@@ -1948,5 +1956,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:55:04+00:00"
+  "reported_at": "2026-12-29T15:55:26+00:00"
 }
