@@ -1804,20 +1804,6 @@
       "updated": "2026-12-29T15:37:05+00:00"
     },
     {
-      "task": "E266-V10-NATIVE-PRESENT",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_configured_fx.rs",
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_session_audio.rs",
-        "src/forest_planet/global_tool_presentation.rs",
-        "docs/abnahme/E266-guest-configured-v10.md"
-      ],
-      "note": "Existing original fictional configured heating effect/audio, true current V10 launch/terminal lifecycle, exact contact and same confirmed owner clock; no prediction/second owner",
-      "updated": "2026-12-29T15:36:35+00:00"
-    },
-    {
       "task": "E266-V10-NATIVE-BOOK",
       "slot": 3,
       "state": "working",
@@ -1867,6 +1853,21 @@
       ],
       "note": "Actual owner-bound HD vehicle swept hull for all movement/services/exit, legacy unchanged, unknown fail closed, no central activation yet",
       "updated": "2026-12-29T15:40:30+00:00"
+    },
+    {
+      "task": "E266-V10-NATIVE-PRESENT",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_configured_fx.rs",
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_audio.rs",
+        "src/forest_planet/global_tool_presentation.rs",
+        "src/forest_planet/tool_vfx/runtime.rs",
+        "docs/abnahme/E266-guest-configured-v10.md"
+      ],
+      "note": "Existing same fixed pool late actual current Guest V10 event paint after real PostUpdate visibility; old route remains Update; no duplicate source or owner",
+      "updated": "2026-12-29T15:43:57+00:00"
     }
   ],
   "acks": [
@@ -1928,5 +1929,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:40:30+00:00"
+  "reported_at": "2026-12-29T15:43:58+00:00"
 }
