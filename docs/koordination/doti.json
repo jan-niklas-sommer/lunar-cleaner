@@ -1553,20 +1553,6 @@
       "updated": "2026-12-29T14:01:03+00:00"
     },
     {
-      "task": "E267-PAID-COLLISION",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_fleet.rs",
-        "src/forest_planet/fleet/authority.rs",
-        "src/forest_planet/fleet/drive.rs",
-        "src/forest_planet/fleet/service.rs",
-        "src/forest_planet/fleet/mod.rs"
-      ],
-      "note": "Real paid machine/robot collision and vehicle exit/drive/landing/service through existing owner authority only; no tests.",
-      "updated": "2026-12-29T14:01:38+00:00"
-    },
-    {
       "task": "E268-GAS-NATIVE",
       "slot": 1,
       "state": "working",
@@ -1579,6 +1565,21 @@
       ],
       "note": "Real paid source/pipe hookup and exact original physical path, no invented resource consumer. No tests.",
       "updated": "2026-12-29T14:04:08+00:00"
+    },
+    {
+      "task": "E267-PAID-COLLISION",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_fleet.rs",
+        "src/forest_planet/fleet/authority.rs",
+        "src/forest_planet/fleet/drive.rs",
+        "src/forest_planet/fleet/service.rs",
+        "src/forest_planet/fleet/mod.rs",
+        "src/forest_planet/fleet/hud.rs"
+      ],
+      "note": "Actual paid machine/robot collision and vehicle exit/drive/landing/service through existing owner authority only, exact service availability HUD. No tests.",
+      "updated": "2026-12-29T14:05:01+00:00"
     }
   ],
   "acks": [
@@ -1622,5 +1623,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:04:08+00:00"
+  "reported_at": "2026-12-29T14:05:01+00:00"
 }
