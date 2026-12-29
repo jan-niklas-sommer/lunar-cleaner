@@ -1442,6 +1442,17 @@
       ],
       "note": "Actual native FleetAuthority against existing single extended bridge and current typed Garage ledger, actual scene/work receipts; dev1 core API, dev2 ExtendedOwner, dev4 central entry. No second world or old save migration; no tests.",
       "updated": "2026-12-29T12:47:57+00:00"
+    },
+    {
+      "task": "E265-FIELDBOOK-CONTROLLER",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/studio/cozy_menu/mod.rs",
+        "docs/abnahme/E265-controller.md"
+      ],
+      "note": "Controller navigation on current real Lunex fieldbook, existing Activate/InputFocus, obey busy/disabled/hidden ownership. No gameplay or second controller owner, no tests.",
+      "updated": "2026-12-29T12:48:30+00:00"
     }
   ],
   "acks": [
@@ -1479,5 +1490,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:47:58+00:00"
+  "reported_at": "2026-12-29T12:48:31+00:00"
 }
