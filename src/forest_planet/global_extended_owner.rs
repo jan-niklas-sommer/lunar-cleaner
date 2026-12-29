@@ -7,7 +7,9 @@ use crate::{
     global_automation::{JobId,Robot,RobotId,RobotKind,RobotQuote,WorkIntent,WorkPermit},
     global_checkpoint::{CheckpointContext,CheckpointExpectation},
     global_extended_checkpoint::{self,ExtendedCapture,ExtendedCheckpoint,ExtendedLoaded,ExtendedProfiles,
-        ExtendedSceneWitness,FrozenIndustryEnvironment,GarageDebitKey,LocalExternalAdmission,SharedExternalLedger},
+        ExtendedSceneWitness,FrozenIndustryEnvironment,FrozenNormalSceneTerms,GarageDebitKey,LocalExternalAdmission,SharedExternalLedger},
+    global_vegetation_icicles::owner_tree_bank::VerifiedOwnerTreeBank,
+    preview_world_support::NormalHomebasePlan,
     global_industry_state::{IndustryAuthority,IndustryDebitQuote,IndustryFrame,IndustryItem,IndustrySettings,
         IndustryState,PaidIndustryOrder},
     global_progress_stats::{FrameClock,GlobalProgressStats,ObserveResult,ProgressAuthority,ProgressReport,
@@ -77,7 +79,16 @@ fn load_profiles_with_storage(root:&Path,select:ExtendedSelection,storage_power:
     }).transpose()?;
     let fleet=select.fleet.then(||FleetProfiles::from_toml(&balance)?.for_global_field(FINE_FACE_RESOLUTION)).transpose()?;
     Ok(ExtendedProfiles{industry,industry_environment,research,fleet,progress_stats:select.progress_stats,world_time:select.world_time,
-        configured_heat:select.configured_heat,storage_power})
+        configured_heat:select.configured_heat,storage_power,normal_scene:None})
+}
+fn load_normal_profiles(start:&SessionStart<'_>,selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank)
+    ->Result<ExtendedProfiles,String>{
+    if start.sandbox||selection.industry||selection.fleet||!selection.world_time||!selection.progress_stats||selection.research.is_none(){
+        return Err("explicit normal original Homebase+HD requires timed Solo tools/research/stats only".into());
+    }
+    let mut profiles=load_profiles(start.asset_root,selection)?;
+    profiles.normal_scene=Some(FrozenNormalSceneTerms::verified(start.terrain,start.layout,start.spawn.direction,start.asset_root,plan,bank)?);
+    Ok(profiles)
 }
 fn context<'a>(start:&SessionStart<'a>)->CheckpointContext<'a> {
     CheckpointContext{profile:start.profile,layout:start.layout,story_settings:start.story_settings,
@@ -96,6 +107,8 @@ pub(crate) struct PreparedExtendedSession {
 }
 impl PreparedExtendedSession {
     pub(crate) fn fleet_profile(&self)->Option<&FleetProfiles>{self.owner.fleet_profile()}
+    pub(crate) fn normal_homebase_selection(&self)->Option<&[u8]>{self.owner.normal_homebase_selection()}
+    pub(crate) fn normal_tree_profile_tag(&self)->Option<u64>{self.owner.normal_tree_profile_tag()}
     pub(crate) fn finish(self,fleet:Option<&mut Fleet>)->Result<(GlobalSessionBridge,ExtendedSessionOwner),String> {
         let Self{bridge,owner,saved_garage}=self;
         match (owner.fleet_profile(),fleet,saved_garage) {
@@ -130,7 +143,18 @@ impl ExtendedSessionOwner {
         Self::fresh_solo_selected(start,selection,true)
     }
     fn fresh_solo_selected(start:&SessionStart<'_>,selection:ExtendedSelection,storage_power:bool)->Result<PreparedExtendedSession,String>{
-        let profiles=load_profiles_with_storage(start.asset_root,selection,storage_power)?;let ctx=context(start);
+        let profiles=load_profiles_with_storage(start.asset_root,selection,storage_power)?;
+        Self::fresh_solo_from_profiles(start,profiles)
+    }
+    /// Actual selected new normal Solo only. The same bridge/clock/wallet
+    /// owns all gameplay; the scene adds only its immutable world binding.
+    pub(crate) fn fresh_normal_solo(start:&SessionStart<'_>,selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank)
+        ->Result<PreparedExtendedSession,String>{
+        let profiles=load_normal_profiles(start,selection,plan,bank)?;
+        Self::fresh_solo_from_profiles(start,profiles)
+    }
+    fn fresh_solo_from_profiles(start:&SessionStart<'_>,profiles:ExtendedProfiles)->Result<PreparedExtendedSession,String>{
+        let ctx=context(start);
         let mut bridge=GlobalSessionBridge::fresh_extended_solo_with_configured(start,profiles.configured_heat,|actual|
             global_extended_checkpoint::validated_extended_identity(&ctx,actual,&profiles))?;
         let owner=Self::from_fresh(&mut bridge,profiles)?;
@@ -165,6 +189,7 @@ impl ExtendedSessionOwner {
         let frost=bridge.surface().ok_or("missing actual fine frost")?;
         let frontier=bridge.source_sequence().ok_or("missing canonical source frontier")?;
         if frontier!=0||economy.area()!=0.0||economy.sandbox()||economy.configured_heat_enabled()!=profiles.configured_heat
+            ||profiles.normal_scene.is_some()&&mode!=AuthorityMode::NormalSolo
             ||bridge.fault().is_some()
             ||profiles.world_time!=bridge.confirmed_world_time().is_some()
             ||bridge.confirmed_world_time().is_some_and(|t|t.confirmed_frame!=0) {
@@ -208,7 +233,17 @@ impl ExtendedSessionOwner {
     }
     fn resume_selected_solo_mode(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,
         minimum_source:u64,witness:&impl ExtendedSceneWitness,storage_power:bool)->Result<PreparedExtendedSession,String>{
-        let profiles=load_profiles_with_storage(start.asset_root,selection,storage_power)?;let ctx=context(start);
+        let profiles=load_profiles_with_storage(start.asset_root,selection,storage_power)?;
+        Self::resume_selected_solo_from_profiles(start,path,profiles,minimum_source,witness)
+    }
+    pub(crate) fn resume_selected_normal_solo(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,plan:&NormalHomebasePlan,
+        bank:&VerifiedOwnerTreeBank,minimum_source:u64,witness:&impl ExtendedSceneWitness)->Result<PreparedExtendedSession,String>{
+        let profiles=load_normal_profiles(start,selection,plan,bank)?;
+        Self::resume_selected_solo_from_profiles(start,path,profiles,minimum_source,witness)
+    }
+    fn resume_selected_solo_from_profiles(start:&SessionStart<'_>,path:&Path,profiles:ExtendedProfiles,
+        minimum_source:u64,witness:&impl ExtendedSceneWitness)->Result<PreparedExtendedSession,String>{
+        let ctx=context(start);
         let (world,loaded)=global_extended_checkpoint::load_selected_extended_checkpoint(path,&ctx,&profiles,
             CheckpointExpectation{minimum_source_sequence:minimum_source,..CheckpointExpectation::solo()},witness)?;
         Self::prepare_loaded_solo(start,profiles,world,loaded)
@@ -257,6 +292,15 @@ impl ExtendedSessionOwner {
     pub(crate) fn fleet_profile(&self)->Option<&FleetProfiles>{self.profiles.fleet.as_ref()}
     pub(crate) fn industry(&self)->Option<&IndustryState>{self.industry.as_ref()}
     pub(crate) fn storage_power_enabled(&self)->bool{self.profiles.storage_power}
+    /// Read back actual selected immutable bytes, never copy a caller's
+    /// placement into a previously created authority. The native presenter
+    /// must bind its one visible root against these exact read-only terms.
+    pub(crate) fn normal_homebase_selection(&self)->Option<&[u8]>{
+        self.profiles.normal_scene.as_ref().map(FrozenNormalSceneTerms::homebase_selection)
+    }
+    pub(crate) fn normal_tree_profile_tag(&self)->Option<u64>{
+        self.profiles.normal_scene.as_ref().map(FrozenNormalSceneTerms::tree_profile_tag)
+    }
     pub(crate) fn research(&self)->Option<&GlobalResearch>{self.research.as_ref()}
     pub(crate) fn research_effects(&self)->Option<ResearchEffects>{self.research.as_ref().map(GlobalResearch::effects)}
     /// Same frozen terms as actual per-building solar generation. Native
@@ -313,7 +357,7 @@ impl ExtendedSessionOwner {
             ||self.research.as_ref().is_some_and(GlobalResearch::faulted)||bridge.fault().is_some()
             ||bridge.extended_world_identity()!=Some(self.world)||bridge.profile().identity()!=&self.forest
             ||role(bridge)?!=self.mode||self.profiles.storage_power!=self.industry.as_ref().and_then(IndustryState::storage_power_evidence).is_some()
-            ||self.profiles.storage_power&&self.mode!=AuthorityMode::NormalSolo
+            ||(self.profiles.storage_power||self.profiles.normal_scene.is_some())&&self.mode!=AuthorityMode::NormalSolo
             ||bridge.economy().is_none_or(|e|e.sandbox()
                 ||e.configured_heat_enabled()!=self.profiles.configured_heat||e.research_heat_factors()!=expected_heat)
             ||bridge.surface().is_none_or(|f|f.face_resolution()!=FINE_FACE_RESOLUTION

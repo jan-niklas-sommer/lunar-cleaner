@@ -385,6 +385,9 @@ impl NormalHomebasePlan{
         BASE_RESERVE.covers(local,radius_m)||BASE_RAMP.covers(local,radius_m)||self.yard.blocks_unrelated(local,radius_m)
             ||self.access.iter().any(|p|point.distance(*p)<=radius_m+0.85)
     }
+    pub fn matches_spawn(&self,t:&ForestTerrain,layout:&ForestLayout,start:DVec3)->bool{
+        self.matches(t,layout)&&self.start==start
+    }
     pub fn matches(&self,t:&ForestTerrain,layout:&ForestLayout)->bool{
         self.base.matches(t)&&layout.matches_terrain(t)&&self.layout==layout.settings()
             &&layout.villages().iter().any(|v|v.id==self.base.village&&v.is_homebase)

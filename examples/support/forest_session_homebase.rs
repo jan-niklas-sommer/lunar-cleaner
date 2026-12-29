@@ -8,6 +8,8 @@ use bevy::{math::Affine3A,mesh::VertexAttributeValues,
 use preview_world_support::{NormalHomebasePlan,HOMEBASE_MODEL_PATH,NORMAL_HOMEBASE_MODEL_BYTES,
     NORMAL_HOMEBASE_MODEL_FNV64};
 use replica::WorldIdentity;
+use global_extended_owner::ExtendedSessionOwner;
+use global_vegetation_icicles::owner_tree_bank::VerifiedOwnerTreeBank;
 use std::io::Read as _;
 const MAX_VERTICES:usize=500_000;
 const MAX_DESCENDANTS:usize=4096;
@@ -57,7 +59,7 @@ pub(super) struct SelectedNormalHomebase{world:WorldIdentity,prepared:PreparedNo
 struct NormalHomebaseRoot;
 #[derive(Resource)]
 struct NativeNormalHomebase{
-    world:WorldIdentity,plan:NormalHomebasePlan,scene:Handle<WorldAsset>,root:Option<Entity>,
+    world:WorldIdentity,plan:NormalHomebasePlan,homebase_selection:Vec<u8>,tree_profile:u64,scene:Handle<WorldAsset>,root:Option<Entity>,
     revealed:bool,ready:bool,visible_meshes:Vec<Entity>,
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
@@ -125,12 +127,17 @@ pub(super) fn install_selected(world:&mut World,selected:SelectedNormalHomebase)
     }
     let play=world.get_resource::<NativeSessionPlay>().ok_or("normal Homebase actual session missing")?;
     let view=world.get_resource::<WorldView>().ok_or("normal Homebase actual terrain missing")?;
+    let actual=world.get_resource::<ExtendedSessionOwner>().ok_or("actual selected extended owner missing")?;
+    let homebase_selection=selected.prepared.plan.frozen_selection_bytes();
+    let tree_profile=actual.normal_tree_profile_tag().ok_or("normal selected HD capability absent")?;
     if play.bridge.role()!=SessionRole::Solo||play.bridge.extended_world_identity()!=Some(selected.world)
+        ||actual.world_identity()!=selected.world||actual.normal_homebase_selection()!=Some(homebase_selection.as_slice())
+        ||world.get_resource::<VerifiedOwnerTreeBank>().and_then(VerifiedOwnerTreeBank::profile_tag)!=Some(tree_profile)
         ||play.bridge.fault().is_some()||!selected.prepared.plan.matches(&view.terrain,&view.layout){
-        return Err("normal Homebase selected live authority mismatch".into());
+        return Err("normal Homebase selected live authority/HD mismatch".into());
     }
-    world.insert_resource(NativeNormalHomebase{world:selected.world,plan:selected.prepared.plan,scene:selected.prepared.scene,
-        root:None,revealed:false,ready:false,visible_meshes:Vec::new()});Ok(())
+    world.insert_resource(NativeNormalHomebase{world:selected.world,plan:selected.prepared.plan,homebase_selection,tree_profile,
+        scene:selected.prepared.scene,root:None,revealed:false,ready:false,visible_meshes:Vec::new()});Ok(())
 }
 /// Check materialized original meshes before revealing. Ignore intentionally
 /// hidden authored helper descendants, not the staging root's blanket hide.
@@ -151,6 +158,12 @@ fn live_meshes_ready(world:&World,meshes:&[Entity])->bool{
         &&world.get::<InheritedVisibility>(e)==Some(&InheritedVisibility::VISIBLE)
         &&matches!(world.get::<SceneContactTag>(e),Some(SceneContactTag::SolidBlocker|SceneContactTag::SnowSurface(_)|SceneContactTag::ShaderVertexAlpha(_))))
 }
+fn binding_current(world:&World,s:&NativeNormalHomebase,bridge:&GlobalSessionBridge)->bool{
+    bridge.role()==SessionRole::Solo&&bridge.extended_world_identity()==Some(s.world)&&bridge.fault().is_none()
+        &&world.get_resource::<ExtendedSessionOwner>().is_some_and(|owner|owner.world_identity()==s.world
+            &&owner.normal_homebase_selection()==Some(s.homebase_selection.as_slice())&&owner.normal_tree_profile_tag()==Some(s.tree_profile))
+        &&world.get_resource::<VerifiedOwnerTreeBank>().and_then(VerifiedOwnerTreeBank::profile_tag)==Some(s.tree_profile)
+}
 /// Called after every actual `mirror_native_support` and before any allowed
 /// movement/heat. Keep the staging root hidden until the original geometry
 /// and actual loaded scene tags are ready; then wait one visibility phase
@@ -160,8 +173,7 @@ pub(super) fn sync(world:&mut World,view:&mut WorldView,frame:LocalFrame)->Resul
     world.resource_scope(|world,mut state:Mut<NativeNormalHomebase>|{
         let result=(||->Result<NormalHomebaseStatus,String>{
             let play=world.get_resource::<NativeSessionPlay>().ok_or("normal Homebase session disappeared")?;
-            if play.bridge.role()!=SessionRole::Solo||play.bridge.extended_world_identity()!=Some(state.world)
-                ||play.bridge.fault().is_some()||!state.plan.matches(&view.terrain,&view.layout)||world.contains_resource::<CompleteHomebase>(){
+            if !binding_current(world,&state,&play.bridge)||!state.plan.matches(&view.terrain,&view.layout)||world.contains_resource::<CompleteHomebase>(){
                 return Err("normal Homebase live world changed".into());
             }
             let loaded=world.resource::<AssetServer>().is_loaded_with_dependencies(state.scene.id());
@@ -197,10 +209,11 @@ pub(super) fn sync(world:&mut World,view:&mut WorldView,frame:LocalFrame)->Resul
             state.ready=true;Ok(NormalHomebaseStatus::Ready)
         })();
         if !matches!(&result,Ok(NormalHomebaseStatus::Ready)){
-            view.support.clear_normal_homebase(&state.plan)?;state.ready=false;
-            if result.is_err(){if let Some(root)=state.root.filter(|r|world.get_entity(*r).is_ok()){
+            let cleared=view.support.clear_normal_homebase(&state.plan);state.ready=false;
+            if result.is_err()||cleared.is_err(){if let Some(root)=state.root.filter(|r|world.get_entity(*r).is_ok()){
                 world.entity_mut(root).insert(Visibility::Hidden);
             }state.revealed=false;state.visible_meshes.clear();}
+            cleared?;
         }
         result
     })
@@ -209,13 +222,16 @@ pub(super) fn sync(world:&mut World,view:&mut WorldView,frame:LocalFrame)->Resul
 /// still requires actual imported/post/sweep/occupancy proof at this site.
 pub(super) fn ready_plan<'a>(world:&'a World,bridge:&GlobalSessionBridge)->Option<&'a NormalHomebasePlan>{
     let state=world.get_resource::<NativeNormalHomebase>()?;let root=state.root?;
-    (state.ready&&bridge.extended_world_identity()==Some(state.world)&&bridge.role()==SessionRole::Solo
-        &&bridge.fault().is_none()&&world.get::<NormalHomebaseRoot>(root).is_some()
-        &&world.get::<InheritedVisibility>(root)==Some(&InheritedVisibility::VISIBLE)).then_some(&state.plan)
+    (state.ready&&binding_current(world,state,bridge)&&world.get::<NormalHomebaseRoot>(root).is_some()
+        &&world.get::<InheritedVisibility>(root)==Some(&InheritedVisibility::VISIBLE)
+        &&world.get_resource::<AssetServer>().is_some_and(|server|server.is_loaded_with_dependencies(state.scene.id()))
+        &&world.get::<WorldInstance>(root).is_some_and(|id|world.get_resource::<WorldInstanceSpawner>().is_some_and(|s|s.instance_is_ready(**id)))
+        &&live_meshes_ready(world,&state.visible_meshes)).then_some(&state.plan)
 }
 pub(super) fn clear(world:&mut World,view:&mut WorldView)->Result<(),String>{
     if let Some(state)=world.remove_resource::<NativeNormalHomebase>(){
-        view.support.clear_normal_homebase(&state.plan)?;
+        let cleared=view.support.clear_normal_homebase(&state.plan);
         if let Some(root)=state.root{let _=world.despawn(root);}
+        cleared?;
     }Ok(())
 }
