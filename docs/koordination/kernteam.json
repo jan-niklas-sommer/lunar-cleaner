@@ -1672,6 +1672,16 @@
       ],
       "note": "4dabeb64 42 native PNG + actual WAV, Exit0; 24 reviewed; roof/object and acoustic gates remain, evidence fleet-audio.md.",
       "updated": "2026-12-29T14:10:47+00:00"
+    },
+    {
+      "task": "E250-QA-HD-V3",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E250-20261229-geometry-v3.md"
+      ],
+      "note": "Exact requested diagnostic pin 70380e6a, existing worktree, isolated owner tree assets 734 independently verified, actual CPU queued after current single native build. No source/production bank change.",
+      "updated": "2026-12-29T14:29:04+00:00"
     }
   ],
   "acks": [
@@ -1798,5 +1808,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:27:13+00:00"
+  "reported_at": "2026-12-29T14:29:05+00:00"
 }
