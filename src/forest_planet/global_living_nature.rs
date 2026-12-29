@@ -16,7 +16,7 @@ use crate::{
     preview_streaming_mesh::LocalFrame,
     thaw::FrostSurface,
 };
-use bevy::{animation::AnimationPlayer,asset::AssetId,gltf::GltfMeshName,math::DVec3,prelude::*,world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
+use bevy::{animation::AnimationPlayer,asset::AssetId,gltf::{GltfMaterialName,GltfMeshName},math::DVec3,mesh::{PrimitiveTopology,VertexAttributeValues},prelude::*,world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
 use std::{collections::{BTreeMap,BTreeSet},path::Path};
 
 const MAX_PLANTS: usize = 96;
@@ -161,7 +161,56 @@ struct PlantPart {
 struct PlantBranch {
     id:DecorId,root:Entity,slot:Entity,ground:Entity,
     scene_asset:AssetId<WorldAsset>,path:String,lod:crate::global_decor_stream::DecorLod,
-    parts:Vec<PlantPart>,
+    rig:PlantRig,parts:Vec<PlantPart>,
+}
+// Exact shipped old-bank art/vegetation GLB headers. Each of these seven
+// nonwoody sources has Ground -> one named original mesh node, not Laub/Holz.
+// All variants use identity node transforms and these exact Mesh0 primitives.
+// This is never permission to rotate an old-bank whole TREE/shrub trunk.
+#[derive(Clone,Copy)]
+struct LegacyPrimitive {name:&'static str,vertices:[usize;3],indices:[usize;3]}
+const fn primitive(name:&'static str,vertices:[usize;3],indices:[usize;3])->LegacyPrimitive{
+    LegacyPrimitive{name,vertices,indices}
+}
+#[derive(Clone,Copy)]
+struct LegacyPlant {stem:&'static str,node:&'static str,parts:&'static [LegacyPrimitive]}
+const LEGACY_PLANTS:[LegacyPlant;7]=[
+    LegacyPlant{stem:"groundcover/models/grass_a",node:"grass_a",parts:&[
+        primitive("grass_deep",[459,228,104],[918,360,144]),primitive("grass_jade",[459,228,104],[918,360,144]),
+        primitive("grass_tip",[289,204,136],[612,432,288])]},
+    LegacyPlant{stem:"groundcover/models/grass_sparse",node:"grass_sparse",parts:&[
+        primitive("sparse_dark",[133,65,52],[210,90,72]),primitive("sparse_light",[133,65,52],[210,90,72]),
+        primitive("sparse_tip",[119,85,68],[252,180,144])]},
+    LegacyPlant{stem:"groundcover/models/dry_tuft",node:"dry_tuft",parts:&[
+        primitive("dry_base",[165,99,65],[318,162,102]),primitive("dry_gold",[152,86,60],[264,126,90]),
+        primitive("dry_pale",[119,85,51],[252,180,108]),primitive("dry_seed",[25,21,21],[90,36,36])]},
+    LegacyPlant{stem:"groundcover/models/coastal_reed",node:"coastal_reed",parts:&[
+        primitive("reed_stem",[210,141,78],[504,270,132]),primitive("reed_head",[75,63,42],[270,108,72]),
+        primitive("reed_top",[57,63,42],[162,108,72]),primitive("reed_green",[114,39,26],[180,54,36]),
+        primitive("reed_tips",[102,51,34],[216,108,72])]},
+    LegacyPlant{stem:"groundcover/models/marsh_plant_low_a",node:"marsh_plant_low_a",parts:&[
+        primitive("marsh_base",[336,159,78],[810,306,132]),primitive("marsh_seed",[75,63,42],[270,108,72]),
+        primitive("marsh_tip",[195,114,76],[486,216,168]),primitive("marsh_leaf",[234,57,26],[486,90,36])]},
+    LegacyPlant{stem:"shrub-flower/fern",node:"fern",parts:&[
+        primitive("fern_dark",[2304,768,384],[2304,768,384]),primitive("fern_lime",[3312,1920,720],[3312,1920,720]),
+        primitive("fern_mid",[5328,3072,1008],[5328,3072,1008]),primitive("stem",[1980,1676,1328],[2016,1680,1344]),
+        primitive("twig",[66,42,34],[84,60,48])]},
+    LegacyPlant{stem:"shrub-flower/plant_flowering",node:"plant_flowering",parts:&[
+        primitive("calyx",[432,324,268],[432,324,270]),primitive("leaf_dark",[430,216,96],[432,216,96]),
+        primitive("leaf_mid",[432,216,96],[432,216,96]),primitive("leaf_sage",[430,216,96],[432,216,96]),
+        primitive("leaf_tip",[432,216,48],[432,216,48]),primitive("petal_coral",[480,360,192],[480,360,192]),
+        primitive("petal_cream",[478,360,192],[480,360,192]),primitive("petal_lilac",[480,360,192],[480,360,192]),
+        primitive("pollen",[432,322,270],[432,324,270]),primitive("stem",[436,315,230],[462,330,264])]},
+];
+#[derive(Clone,Copy)]
+enum PlantRig {Split,Legacy(LegacyPlant)}
+impl PlantRig {
+    fn node(self)->&'static str{match self{Self::Split=>"Laub",Self::Legacy(s)=>s.node}}
+    fn mesh(self)->&'static str{match self{Self::Split=>"Art / Laub",Self::Legacy(s)=>s.node}}
+}
+fn legacy_plant(anchor:&crate::layout::VegetationAnchor,tree:bool)->Option<LegacyPlant>{
+    if tree{return None;}
+    LEGACY_PLANTS.iter().copied().find(|s|s.stem==nature_species(anchor).stem)
 }
 struct Node {
     entity: Entity,
@@ -332,25 +381,36 @@ fn original_scene_asset(world:&World,scene:Entity,path:&str)->Option<AssetId<Wor
     {return None;}
     Some(handle.id())
 }
-fn original_leaf_mesh(world:&World,entity:Entity,path:&str)->Option<AssetId<Mesh>>{
+fn original_leaf_mesh(world:&World,entity:Entity,path:&str,rig:PlantRig,
+    lod:crate::global_decor_stream::DecorLod)->Option<AssetId<Mesh>>{
     let handle=&world.get::<Mesh3d>(entity)?.0;
     let actual=world.get_resource::<AssetServer>()?.get_path(handle.id())?;
+    let label=actual.label()?;
     if actual.source().as_str().is_some()||actual.path()!=Path::new(path)
-        ||actual.label().is_none_or(|s|!s.starts_with("Mesh")||!s.contains("/Primitive"))
-        ||world.get::<GltfMeshName>(entity).is_none_or(|m|m.0!="Art / Laub")
-        ||world.get_resource::<Assets<Mesh>>()?.get(handle).is_none(){return None;}
+        ||!label.starts_with("Mesh")||!label.contains("/Primitive")
+        ||world.get::<GltfMeshName>(entity).is_none_or(|m|m.0!=rig.mesh()){return None;}
+    let mesh=world.get_resource::<Assets<Mesh>>()?.get(handle)?;
+    if let PlantRig::Legacy(s)=rig{
+        let index=label.strip_prefix("Mesh0/Primitive")?.parse::<usize>().ok()?;
+        let source=s.parts.get(index)?;
+        let l=match lod {crate::global_decor_stream::DecorLod::Lod0=>0,
+            crate::global_decor_stream::DecorLod::Lod1=>1,crate::global_decor_stream::DecorLod::Lod2=>2};
+        let VertexAttributeValues::Float32x3(p)=mesh.try_attribute(Mesh::ATTRIBUTE_POSITION).ok()? else{return None;};
+        if mesh.primitive_topology()!=PrimitiveTopology::TriangleList||p.len()!=source.vertices[l]
+            ||mesh.try_indices().ok()?.len()!=source.indices[l]
+            ||world.get::<GltfMaterialName>(entity).is_none_or(|m|m.0!=source.name){return None;}
+    }
     Some(handle.id())
 }
 fn valid_local(p:Transform)->bool{
     p.translation.is_finite()&&p.rotation.is_finite()&&p.scale.is_finite()&&p.scale.min_element()>0.
 }
-/// Original Ground always holds separate Holz and Laub nodes, including the
-/// seven inspected flexible nonwoody families whose Holz is empty. Never
-/// rotate Ground itself: it is the real stable trunk/collision ancestor.
-fn plant_branch(world:&World,scene:Entity,branch:Entity,anchor:&crate::layout::VegetationAnchor,tree:bool)->Option<PlantBranch>{
+/// Real approved HD split foliage or the exact old-bank nonwoody source.
+/// Never rotate Ground itself or an old monolithic tree/shrub/trunk.
+fn plant_branch(world:&World,scene:Entity,branch:Entity,anchor:&crate::layout::VegetationAnchor,tree:bool,rig:PlantRig)->Option<PlantBranch>{
     let mark=*world.get::<DecorScene>(scene)?;
     let id=DecorId::Vegetation(anchor.id);
-    if mark.id!=id||mark.frost||!named(world,branch,"Laub"){return None;}
+    if mark.id!=id||mark.frost||!named(world,branch,rig.node()){return None;}
     let slot=world.get::<ChildOf>(scene)?.parent();
     let root=world.get::<ChildOf>(slot)?.parent();
     if world.get::<DecorBaseSlot>(slot)?.0!=id||world.get::<DecorIdentity>(root)?.0!=id
@@ -369,17 +429,29 @@ fn plant_branch(world:&World,scene:Entity,branch:Entity,anchor:&crate::layout::V
     }
     if at!=scene{return None;}
     let pair=children(world,ground);
-    if pair.len()!=2||!pair.contains(&branch){return None;}
-    let wood=*pair.iter().find(|&&e|named(world,e,"Holz"))?;
-    if wood==branch{return None;}
-    if !tree&&descendants(world,wood)?.into_iter().any(|e|world.get::<Mesh3d>(e).is_some()){return None;}
-    let mut parts=Vec::new();let mut mesh_count=0usize;
+    match rig{
+        PlantRig::Split=>{
+            if pair.len()!=2||!pair.contains(&branch){return None;}
+            let wood=*pair.iter().find(|&&e|named(world,e,"Holz"))?;
+            if wood==branch{return None;}
+            if !tree&&descendants(world,wood)?.into_iter().any(|e|world.get::<Mesh3d>(e).is_some()){return None;}
+        },
+        PlantRig::Legacy(s)=>{
+            if tree||legacy_plant(anchor,tree).is_none_or(|p|p.stem!=s.stem)
+                ||pair.len()!=1||!pair.contains(&branch)
+                ||world.get::<Transform>(branch)!=Some(&Transform::IDENTITY)
+                ||world.get::<Transform>(ground)!=Some(&Transform::IDENTITY){return None;}
+        },
+    }
+    let mut parts=Vec::new();let mut mesh_count=0usize;let mut unique=BTreeSet::new();
     for entity in descendants(world,branch)?{
         if entity!=branch&&(named(world,entity,"Holz")||named(world,entity,"Ground")||named(world,entity,"Laub")){return None;}
         let local=*world.get::<Transform>(entity)?;
-        if !valid_local(local)||!world.get::<GlobalTransform>(entity)?.affine().is_finite(){return None;}
+        if !valid_local(local)||!world.get::<GlobalTransform>(entity)?.affine().is_finite()
+            ||(matches!(rig,PlantRig::Legacy(_))&&local!=Transform::IDENTITY){return None;}
         let mesh=if world.get::<Mesh3d>(entity).is_some(){
-            let mesh=original_leaf_mesh(world,entity,&path)?;
+            let mesh=original_leaf_mesh(world,entity,&path,rig,mark.lod)?;
+            if matches!(rig,PlantRig::Legacy(_))&&!unique.insert(mesh){return None;}
             let geo=active_geometry(world,entity).ok()?;
             if geo.id!=id||geo.root!=root||geo.scene!=scene||geo.lod!=mark.lod||geo.surface!=ObjectSurface::VegetationSource
                 ||!matches!(world.get::<SceneContactTag>(entity),Some(SceneContactTag::SolidBlocker|SceneContactTag::Ignore))
@@ -390,7 +462,10 @@ fn plant_branch(world:&World,scene:Entity,branch:Entity,anchor:&crate::layout::V
         parts.push(PlantPart{entity,parent:world.get::<ChildOf>(entity)?.parent(),children:children(world,entity),
             local,mesh,tag:world.get::<SceneContactTag>(entity).copied()});
     }
-    (mesh_count>0).then_some(PlantBranch{id,root,slot,ground,scene_asset,path,lod:mark.lod,parts})
+    if let PlantRig::Legacy(s)=rig{
+        if mesh_count!=s.parts.len(){return None;}
+    }
+    (mesh_count>0).then_some(PlantBranch{id,root,slot,ground,scene_asset,path,lod:mark.lod,rig,parts})
 }
 fn same_global(a:GlobalTransform,b:GlobalTransform)->bool{
     let a=a.affine();let b=b.affine();
@@ -410,12 +485,15 @@ fn publish_plant_pose(world:&mut World,scene:Entity,node:&Node,proposed:Transfor
             ||world.get::<ChildOf>(scene)?.parent()!=plant.slot||world.get::<ChildOf>(plant.slot)?.parent()!=plant.root
             ||world.get::<DecorBaseSlot>(plant.slot)?.0!=plant.id||world.get::<DecorIdentity>(plant.root)?.0!=plant.id
             ||original_scene_asset(world,scene,&plant.path)?!=plant.scene_asset
-            ||world.get::<ChildOf>(node.entity)?.parent()!=plant.ground||!named(world,node.entity,"Laub")
+            ||world.get::<ChildOf>(node.entity)?.parent()!=plant.ground||!named(world,node.entity,plant.rig.node())
             ||!named(world,plant.ground,"Ground")||world.get::<Transform>(node.entity)!=Some(&node.last)
             ||world.get::<Visibility>(node.entity).copied()!=node.last_visibility||!valid_local(proposed)
             ||(current&&(world.get::<DecorCurrentLod>(plant.root)?.0!=plant.lod
                 ||!visibly_current(world,scene)||!visibly_current(world,plant.root)||!visibly_current(world,node.entity)))
         {return None;}
+        if matches!(plant.rig,PlantRig::Legacy(_))&&
+            (children(world,plant.ground)!=vec![node.entity]
+            ||world.get::<Transform>(plant.ground)!=Some(&Transform::IDENTITY)){return None;}
         let root_parent=*world.get::<GlobalTransform>(plant.ground)?;
         let mut old=BTreeMap::<Entity,GlobalTransform>::new();
         let mut new=BTreeMap::<Entity,GlobalTransform>::new();
@@ -427,7 +505,7 @@ fn publish_plant_pose(world:&mut World,scene:Entity,node:&Node,proposed:Transfor
                 ||world.get::<SceneContactTag>(part.entity).copied()!=part.tag||!valid_local(local)
                 ||(!is_root&&local!=part.local)
                 ||world.get::<Mesh3d>(part.entity).map(|m|m.0.id())!=part.mesh
-                ||part.mesh.is_some_and(|id|original_leaf_mesh(world,part.entity,&plant.path)!=Some(id)){return None;}
+                ||part.mesh.is_some_and(|id|original_leaf_mesh(world,part.entity,&plant.path,plant.rig,plant.lod)!=Some(id)){return None;}
             let (before,after)=if is_root{(root_parent,root_parent)}
                 else{(*old.get(&part.parent)?,*new.get(&part.parent)?)};
             let before=before.mul_transform(local);
@@ -456,7 +534,7 @@ fn bind(world: &World, scene: Entity, plant: Option<(bool, f64,&crate::layout::V
     for &entity in &descendants {
         let Some(name) = world.get::<Name>(entity).map(|name| name.as_str()) else { continue };
         let motion = match plant {
-            Some((tree, strength,_)) if name == "Laub" =>
+            Some((tree, strength,anchor)) if name == "Laub"||legacy_plant(anchor,tree).is_some_and(|p|p.node==name) =>
                 Motion::Plant { tree, flexibility: strength },
             None => {
                 let Some((i,_)) = cosmetics::smoke_node(world,scene,entity) else { continue; };
@@ -468,8 +546,9 @@ fn bind(world: &World, scene: Entity, plant: Option<(bool, f64,&crate::layout::V
         let original=if let Some((tree,_,anchor))=plant{
             // Original known topology and unique leaf branch, never a
             // similarly named imported mesh or the woody Ground ancestor.
-            if descendants.iter().filter(|&&e|named(world,e,"Laub")).count()!=1{return None;}
-            Some(plant_branch(world,scene,entity,anchor,tree)?)
+            let rig=if name=="Laub"{PlantRig::Split}else{PlantRig::Legacy(legacy_plant(anchor,tree)?)};
+            if descendants.iter().filter(|&&e|named(world,e,rig.node())).count()!=1{return None;}
+            Some(plant_branch(world,scene,entity,anchor,tree,rig)?)
         }else{
             if !cosmetic_only(world,entity){continue;}
             None

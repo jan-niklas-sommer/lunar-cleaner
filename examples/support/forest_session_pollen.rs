@@ -6,10 +6,10 @@ use bevy::{asset::{Asset,AssetId,RenderAssetUsages},camera::primitives::Aabb,
     gltf::{GltfMaterialName,GltfMeshName},light::NotShadowCaster,
     mesh::{PrimitiveTopology,VertexAttributeValues},
     world_serialization::{WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
-use global_decor_render::{DecorPresence,nature_path,nature_species};
+use global_decor_render::{DecorBodyPose,DecorPresence,nature_path,nature_species};
 use global_decor_runtime::GlobalDecorRuntime;
 use global_decor_stream::{DecorAnchor,DecorId,DecorLod};
-use global_object_frost::{ConfirmedObjectFrostRead,ObjectSurface,VegetationFrostAttachment,
+use global_object_frost::{ConfirmedObjectFrostRead,ObjectFrostSite,ObjectPresentationStamp,ObjectSurface,
     active_geometry,object_site_at_mesh_point};
 use global_vegetation_caps::GlobalVegetationCaps;
 use global_weather::{ForestWeatherFrame,sky::SkyPresentation};
@@ -23,17 +23,34 @@ const MAX_MOTES:usize=MAX_SOURCES*3;
 const MAX_VERTICES:usize=MAX_MOTES*8*3;
 const RANGE_M:f64=12.;
 const TAU:f64=std::f64::consts::TAU;
-const ORIGINAL_PIGMENT:Vec3=Vec3::new(0.67244316,0.33245154,0.07227185);
+const SPLIT_PIGMENT:Vec3=Vec3::new(0.67244316,0.33245154,0.07227185);
+const OLD_PIGMENT:Vec3=Vec3::new(0.57758044,0.30498731,0.09084171);
+const MAX_POINT_CACHE:usize=12;
 
 #[derive(Clone,Copy)]
-struct Original {stem:&'static str,mesh:&'static str,material:&'static str,vertices:usize,indices:usize}
-// Exact original GLB JSON headers; the pollen primitive is present at both
-// near LODs, with the same counts/bounds. LOD2 deliberately omits pollen.
-const ORIGINALS:[Original;3]=[
-    Original{stem:"shrub-flower/plant_flowering",mesh:"Mesh0/Primitive6",material:"Material6/std",vertices:248,indices:1440},
-    Original{stem:"shrub-flower/bush_flowering",mesh:"Mesh1/Primitive6",material:"Material7/std",vertices:930,indices:5400},
-    Original{stem:"shrub-flower/alpine_flower_carpet",mesh:"Mesh0/Primitive7",material:"Material7/std",vertices:1240,indices:7200},
+struct Original {
+    stem:&'static str,mesh_name:&'static str,mesh:&'static str,material:&'static str,
+    vertices:[usize;2],indices:[usize;2],pigment:Vec3,legacy:bool,
+}
+// Normal art/vegetation assets really have the original single Ground/name
+// mesh with pollen primitive 8 or 10; the optional Claude split sources have
+// different original labels and pigment. Both exact near LODs supported;
+// no far LOD pollen effect even when the primitive exists.
+const ORIGINALS:[Original;6]=[
+    Original{stem:"shrub-flower/plant_flowering",mesh_name:"plant_flowering",mesh:"Mesh0/Primitive8",material:"Material8/std",
+        vertices:[432,322],indices:[432,324],pigment:OLD_PIGMENT,legacy:true},
+    Original{stem:"shrub-flower/bush_flowering",mesh_name:"bush_flowering",mesh:"Mesh0/Primitive8",material:"Material8/std",
+        vertices:[1008,746],indices:[1008,756],pigment:OLD_PIGMENT,legacy:true},
+    Original{stem:"shrub-flower/alpine_flower_carpet",mesh_name:"alpine_flower_carpet",mesh:"Mesh0/Primitive10",material:"Material10/std",
+        vertices:[1006,746],indices:[1008,756],pigment:OLD_PIGMENT,legacy:true},
+    Original{stem:"shrub-flower/plant_flowering",mesh_name:"Art / Laub",mesh:"Mesh0/Primitive6",material:"Material6/std",
+        vertices:[248,248],indices:[1440,1440],pigment:SPLIT_PIGMENT,legacy:false},
+    Original{stem:"shrub-flower/bush_flowering",mesh_name:"Art / Laub",mesh:"Mesh1/Primitive6",material:"Material7/std",
+        vertices:[930,930],indices:[5400,5400],pigment:SPLIT_PIGMENT,legacy:false},
+    Original{stem:"shrub-flower/alpine_flower_carpet",mesh_name:"Art / Laub",mesh:"Mesh0/Primitive7",material:"Material7/std",
+        vertices:[1240,1240],indices:[7200,7200],pigment:SPLIT_PIGMENT,legacy:false},
 ];
+fn near_lod(lod:DecorLod)->Option<usize>{match lod{DecorLod::Lod0=>Some(0),DecorLod::Lod1=>Some(1),DecorLod::Lod2=>None}}
 #[derive(Clone,Copy)]
 struct SourceVertex {mesh:AssetId<Mesh>,index:usize,point:Vec3}
 #[derive(Clone)]
@@ -51,15 +68,12 @@ fn visible(world:&World,e:Entity)->bool{
     world.get::<Visibility>(e).is_some_and(|v|*v!=Visibility::Hidden)
         &&world.get::<InheritedVisibility>(e).is_some_and(|v|v.get())
 }
-fn exposed_cap(world:&World,caps:&GlobalVegetationCaps,id:DecorId,scene:Entity,frame:LocalFrame)->bool{
-    let Some(e)=caps.entity(id)else{return false;};
-    world.get::<VegetationFrostAttachment>(e)==Some(&VegetationFrostAttachment{id,source_scene:scene,produced_frame:frame})
-        &&world.get::<Visibility>(e)==Some(&Visibility::Hidden)
-        // Propagation may still contain the prior cap visibility on the frame
-        // it was hidden. Wait one frame rather than draw through residual snow.
-        &&world.get::<InheritedVisibility>(e).is_some_and(|v|!v.get())
+fn exposed_cap(world:&World,caps:&GlobalVegetationCaps,id:DecorId,scene:Entity,frame:LocalFrame,stamp:ObjectPresentationStamp)->bool{
+    // Same exact confirmed/settled source and current hidden/empty cap proof
+    // as actual native living foliage; absence/pending is not a clear cap.
+    caps.original_foliage_clear(world,id,scene,frame,stamp)
 }
-fn source_primitive(world:&World,p:DecorPresence,id:DecorId,path:&str,spec:Original)->Option<Entity>{
+fn source_primitive(world:&World,p:DecorPresence,id:DecorId,path:&str,stem:&str)->Option<(Entity,Original)>{
     let scene=p.active_main?;let lod=p.visible?;
     if lod==DecorLod::Lod2||!visible(world,scene)||!visible(world,p.root){return None;}
     let root=world.get::<WorldAssetRoot>(scene)?;
@@ -73,7 +87,9 @@ fn source_primitive(world:&World,p:DecorPresence,id:DecorId,path:&str,spec:Origi
             stack.extend(children.iter());
         }
         if world.get::<GltfMaterialName>(e).is_none_or(|n|n.0.as_str()!="pollen"){continue;}
-        if result.is_some()||!visible(world,e)||world.get::<GltfMeshName>(e).is_none_or(|n|n.0.as_str()!="Art / Laub"){return None;}
+        if result.is_some()||!visible(world,e){return None;}
+        let mesh_name=world.get::<GltfMeshName>(e)?.0.as_str();
+        let spec=ORIGINALS.iter().find(|s|s.stem==stem&&s.mesh_name==mesh_name).copied()?;
         let geometry=active_geometry(world,e).ok()?;
         if geometry.id!=id||geometry.root!=p.root||geometry.scene!=scene||geometry.lod!=lod
             ||geometry.surface!=ObjectSurface::VegetationSource{return None;}
@@ -83,11 +99,44 @@ fn source_primitive(world:&World,p:DecorPresence,id:DecorId,path:&str,spec:Origi
         let m=world.get_resource::<Assets<StandardMaterial>>()?.get(material.id())?;
         let rgb=m.base_color.to_linear();
         if m.alpha_mode!=AlphaMode::Opaque||m.base_color_texture.is_some()
-            ||(Vec3::new(rgb.red,rgb.green,rgb.blue)-ORIGINAL_PIGMENT).abs().max_element()>1e-4
+            ||(Vec3::new(rgb.red,rgb.green,rgb.blue)-spec.pigment).abs().max_element()>1e-4
             ||(rgb.alpha-1.).abs()>1e-4{return None;}
-        result=Some(e);
+        result=Some((e,spec));
     }
     result
+}
+/// Read the immutable rest point of the exact old Ground/name original
+/// source. Visual motes still follow its actual live transformed mesh point;
+/// wind cannot change which canonical coating location was just exposed.
+fn original_rest_site(world:&World,e:Entity,p:DecorPresence,spec:Original,point:Vec3,live:ObjectFrostSite)->Option<ObjectFrostSite>{
+    if !spec.legacy{return Some(live);}
+    let scene=p.active_main?;
+    let node=world.get::<ChildOf>(e)?.parent();
+    if world.get::<Name>(node)?.as_str()!=spec.mesh_name{return None;}
+    let ground=world.get::<ChildOf>(node)?.parent();
+    if world.get::<Name>(ground)?.as_str()!="Ground"||world.get::<Transform>(ground)!=Some(&Transform::IDENTITY)
+        ||world.get::<Children>(ground).is_none_or(|c|c.len()!=1||c.iter().next()!=Some(node))
+        ||world.get::<Transform>(e)!=Some(&Transform::IDENTITY){return None;}
+    let t=*world.get::<Transform>(node)?;
+    // The supplied old GLB actually has identity rest transform; the only
+    // permitted native lean is the small root-anchored plant presentation.
+    if t.translation!=Vec3::ZERO||t.scale!=Vec3::ONE||!t.rotation.is_finite()
+        ||(t.rotation.length_squared()-1.).abs()>1e-4
+        ||t.rotation.dot(Quat::IDENTITY).abs()<0.995{return None;}
+    let mut at=ground;
+    for _ in 0..16{
+        if at==scene{break;}
+        if world.get::<Transform>(at)!=Some(&Transform::IDENTITY){return None;}
+        at=world.get::<ChildOf>(at)?.parent();
+    }
+    if at!=scene||world.get::<Transform>(scene)!=Some(&Transform::IDENTITY){return None;}
+    let slot=world.get::<ChildOf>(scene)?.parent();
+    if world.get::<ChildOf>(slot)?.parent()!=p.root||world.get::<Transform>(slot)!=Some(&Transform::IDENTITY){return None;}
+    let pose=*world.get::<DecorBodyPose>(p.root)?;
+    if !pose.scale.is_finite()||pose.scale.min_element()<=0.{return None;}
+    let metre=point*pose.scale;
+    let body_point=pose.origin+pose.x*f64::from(metre.x)+pose.y*f64::from(metre.y)+pose.z*f64::from(metre.z);
+    body_point.is_finite().then_some(ObjectFrostSite{model_point:point.as_dvec3(),object_point_m:metre,body_point,..live})
 }
 fn owned(world:&World,s:&Slot)->bool{
     world.get::<FlowerMotes>(s.entity).is_some()&&world.get::<ChildOf>(s.entity).is_none()
@@ -117,12 +166,12 @@ fn gain(weather:&ForestWeatherFrame,input:&LivingNatureInput<'_>,sun:f32)->f64{
 #[derive(Default)]
 struct Batch {positions:Vec<[f32;3]>,normals:Vec<[f32;3]>,colors:Vec<[f32;4]>}
 impl Batch {
-    fn mote(&mut self,center:Vec3,right:Vec3,up:Vec3,radius:f32,alpha:f32){
+    fn mote(&mut self,center:Vec3,right:Vec3,up:Vec3,radius:f32,alpha:f32,pigment:Vec3){
         if self.positions.len()+24>MAX_VERTICES||!center.is_finite()||!radius.is_finite()||!alpha.is_finite()||alpha<=0.{return;}
         let normal=right.cross(up).normalize_or_zero();
         // One soft-edged tiny 3D world-space glint, not white snow or a light.
         // The approved pollen amber is lifted gently towards warm ivory.
-        let rgb=ORIGINAL_PIGMENT.lerp(Vec3::new(0.92,0.80,0.49),0.60);
+        let rgb=pigment.lerp(Vec3::new(0.92,0.80,0.49),0.60);
         for i in 0..8 {
             let a=i as f32*std::f32::consts::TAU/8.;let b=(i+1)as f32*std::f32::consts::TAU/8.;
             let edge=|t:f32|center+(right*t.cos()+up*t.sin())*radius;
@@ -147,18 +196,18 @@ impl FlowerPollen {
             world.entity_mut(s.entity).insert((Visibility::Hidden,InheritedVisibility::HIDDEN));
         }
     }
-    fn point(&mut self,world:&World,e:Entity,spec:Original)->Option<Vec3>{
+    fn point(&mut self,world:&World,e:Entity,spec:Original,lod:DecorLod)->Option<Vec3>{
         let id=world.get::<Mesh3d>(e)?.0.id();let mesh=world.get_resource::<Assets<Mesh>>()?.get(id)?;
         if mesh.primitive_topology()!=PrimitiveTopology::TriangleList{return None;}
         let VertexAttributeValues::Float32x3(p)=mesh.try_attribute(Mesh::ATTRIBUTE_POSITION).ok()? else{return None;};
         let idx=mesh.try_indices().ok()?;
-        if p.len()!=spec.vertices||idx.len()!=spec.indices{return None;}
+        let l=near_lod(lod)?;if p.len()!=spec.vertices[l]||idx.len()!=spec.indices[l]{return None;}
         if let Some(c)=self.sources.iter().find(|c|c.mesh==id){
             // No per-instance/full geometry scan, no cached world transform.
             // Original point must still exist in the actual CPU mesh.
             return (Vec3::from_array(*p.get(c.index)?)==c.point).then_some(c.point);
         }
-        if self.sources.len()>=ORIGINALS.len()*2{return None;}
+        if self.sources.len()>=MAX_POINT_CACHE{self.sources.remove(0);}
         if p.iter().any(|v|!Vec3::from_array(*v).is_finite()){return None;}
         let mut highest=None;
         for i in idx.iter(){let point=Vec3::from_array(*p.get(i)?);
@@ -197,8 +246,9 @@ impl FlowerPollen {
     /// No source is shown until actual ground AND original cap+point are clear.
     pub(super) fn sync(&mut self,world:&mut World,seed:u64,decor:&GlobalDecorRuntime,frost:&FrostSurface,
         caps:&GlobalVegetationCaps,marks:&dyn ConfirmedObjectFrostRead,input:LivingNatureInput<'_>,weather:&ForestWeatherFrame)->usize{
+        let Some(stamp)=marks.presentation_stamp()else{self.hide(world);return 0;};
         if input.reduced_motion||matches!(input.quality,LivingNatureQuality::Disabled|LivingNatureQuality::Low)
-            ||!input.observer_body.is_finite()||input.observer_body.length_squared()<=0.||marks.presentation_stamp().is_none(){self.hide(world);return 0;}
+            ||!input.observer_body.is_finite()||input.observer_body.length_squared()<=0.{self.hide(world);return 0;}
         let Some(sun)=world.get_resource::<SkyPresentation>().filter(|s|s.enabled&&!s.reduced_motion).map(|s|s.input.sun_elevation_deg)
             else{self.hide(world);return 0;};
         let climate=gain(weather,&input,sun);if climate<=0.001{self.hide(world);return 0;}
@@ -214,23 +264,24 @@ impl FlowerPollen {
         for resident in decor.residents(){
             visited+=1;if visited>MAX_RESIDENTS{self.hide(world);return 0;}
             let DecorAnchor::Vegetation(v)=&resident.anchor else{continue;};let id=resident.id();
-            let Some(spec)=ORIGINALS.iter().find(|o|o.stem==nature_species(v).stem).copied()else{continue;};
+            if !ORIGINALS.iter().any(|o|o.stem==nature_species(v).stem){continue;}
             let distance=v.ground_position.distance(input.observer_body);
             if !distance.is_finite()||distance>=RANGE_M||frost.frost_at(v.direction)!=Some(0){continue;}
             if !world.get_resource::<WorldView>().and_then(|view|view.terrain.sample(v.direction)).is_some_and(|s|s.water==terrain::WaterKind::Dry){continue;}
             let Some(p)=decor.presence(id)else{continue;};let(Some(scene),Some(lod))=(p.active_main,p.visible)else{continue;};
-            if lod==DecorLod::Lod2||!exposed_cap(world,caps,id,scene,input.frame){continue;}
-            let at=rows.partition_point(|(d,old,_,_,_):&(f64,DecorId,_,_,_)|d.total_cmp(&distance).then(old.cmp(&id)).is_le());
-            if at<cap+1{if rows.len()==cap+1{rows.pop();}rows.insert(at,(distance,id,*v,p,spec));}
+            if lod==DecorLod::Lod2||!exposed_cap(world,caps,id,scene,input.frame,stamp){continue;}
+            let at=rows.partition_point(|(d,old,_,_):&(f64,DecorId,_,_)|d.total_cmp(&distance).then(old.cmp(&id)).is_le());
+            if at<cap+1{if rows.len()==cap+1{rows.pop();}rows.insert(at,(distance,id,*v,p));}
         }
         let cutoff=rows.get(cap).map_or(f64::INFINITY,|r|r.0);rows.truncate(cap);
         let mut batch=Batch::default();
-        for (distance,id,v,p,spec) in rows{
+        for (distance,id,v,p) in rows{
             let Some(lod)=p.visible else{continue;};let path=nature_path(&v,lod);
-            let Some(e)=source_primitive(world,p,id,&path,spec)else{continue;};
-            let Some(point)=self.point(world,e,spec)else{continue;};
+            let Some((e,spec))=source_primitive(world,p,id,&path,nature_species(&v).stem)else{continue;};
+            let Some(point)=self.point(world,e,spec,lod)else{continue;};
             let Ok(site)=object_site_at_mesh_point(world,e,input.frame,point)else{continue;};
-            if site.id!=id||marks.scalar_at(&site)!=Some(0)||frost.frost_at(site.body_point.normalize_or_zero())!=Some(0){continue;}
+            let Some(rest)=original_rest_site(world,e,p,spec,point,site)else{continue;};
+            if site.id!=id||marks.scalar_at(&rest)!=Some(0)||frost.frost_at(site.body_point.normalize_or_zero())!=Some(0){continue;}
             let Some(radial)=site.body_point.try_normalize()else{continue;};
             let axis=if radial.y.abs()<0.9{DVec3::Y}else{DVec3::X};let east=radial.cross(axis).normalize_or_zero();let north=radial.cross(east).normalize_or_zero();
             let wind=wind_at(seed,site.body_point,&input).clamp_length_max(5.);
@@ -245,7 +296,7 @@ impl FlowerPollen {
                     +wind*(age*0.045)+(east*angle.cos()+north*angle.sin())*(0.05+age*0.075);
                 let center=input.frame.body_to_local(body).as_vec3();
                 let alpha=(0.60*envelope*fade)as f32;
-                batch.mote(center,right,up,(0.017+offset*0.012)as f32,alpha);
+                batch.mote(center,right,up,(0.017+offset*0.012)as f32,alpha,spec.pigment);
             }
         }
         self.upload(world,batch)
@@ -260,7 +311,7 @@ mod source_tests {
         assert_eq!(phase(95,18,1).to_bits(),phase(95,18,1).to_bits());
         assert_ne!(phase(95,18,1).to_bits(),phase(95,18,2).to_bits());
         let mut batch=Batch::default();
-        for _ in 0..MAX_MOTES+1{batch.mote(Vec3::ZERO,Vec3::X,Vec3::Y,0.02,0.4);}
+        for _ in 0..MAX_MOTES+1{batch.mote(Vec3::ZERO,Vec3::X,Vec3::Y,0.02,0.4,OLD_PIGMENT);}
         assert_eq!(batch.positions.len(),MAX_VERTICES);
         assert!(batch.colors.chunks_exact(3).all(|c|c[0][3]==0.4&&c[1][3]==0.&&c[2][3]==0.));
         assert_eq!(smooth(0.),0.);assert_eq!(smooth(1.),1.);
