@@ -417,8 +417,8 @@ def audit(repo, rev, stages, fleet=False):
         print("PREVIEW_EXCLUSIONS", sorted(exclusions))
         for prefix in (CLAUDE, CLAUDE_OLD):
             if not any(prefix.startswith(x) for x in exclusions): errors.append(f"Preview packager still permits competing bank {prefix}")
-        fleet = source_text(repo,target,"tools/forest_fleet_assets.py")
-        require("import forest_preview_assets as base" in fleet and "base.main()" in fleet, "Fleet no longer delegates audited preview packager")
+        fleet_source = source_text(repo,target,"tools/forest_fleet_assets.py")
+        require("import forest_preview_assets as base" in fleet_source and "base.main()" in fleet_source, "Fleet no longer delegates audited preview packager")
         for stage in stages:
             hash_stage(repo,target,stage,data,blobs,errors,fleet)
     try:

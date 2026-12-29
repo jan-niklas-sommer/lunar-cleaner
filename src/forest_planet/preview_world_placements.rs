@@ -470,9 +470,7 @@ pub fn place_village(
     terrain: &ForestTerrain,
     id: VillageId,
 ) -> Result<VillageBuildings, String> {
-    if layout.seed() != terrain.seed()
-        || layout.radius_m().to_bits() != terrain.radius_m().to_bits()
-    {
+    if !layout.matches_terrain(terrain) {
         return Err("village profile mismatch".into());
     }
     let anchor = *layout
@@ -580,6 +578,28 @@ mod tests {
             }
             assert!(approach(data, b).y < b.min.y);
         }
+    }
+
+    #[test]
+    fn village_rejects_moisture_only_profile_change() {
+        let terrain = ForestTerrain::new(42, 2000.).unwrap();
+        let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+        let anchor = layout.villages().iter().find(|v| v.is_homebase).unwrap();
+        let mut settings = terrain.settings();
+        settings.moisture_wavelength_m *= 1.1;
+        let foreign = ForestTerrain::with_settings(42, 2000., settings).unwrap();
+
+        // The previous seed/radius and anchor-height checks cannot detect
+        // this change to the water and ecology contract.
+        assert_eq!(
+            terrain.sample(anchor.direction).unwrap().ground_position(),
+            foreign.sample(anchor.direction).unwrap().ground_position()
+        );
+        assert!(!layout.matches_terrain(&foreign));
+        assert_eq!(
+            place_village(&layout, &foreign, anchor.id).unwrap_err(),
+            "village profile mismatch"
+        );
     }
 
     fn actual(seed: u64) {
