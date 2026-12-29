@@ -2,7 +2,8 @@
 [CmdletBinding()]param(
     [ValidateSet('local','trusted-lan')][string]$NetworkScope='local',
     [string]$HostIPv4,
-    [ValidateSet('solo','host')][string]$ContinueRole
+    [ValidateSet('solo','host')][string]$ContinueRole,
+    [switch]$VisualEffectsCandidate
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -87,6 +88,20 @@ try {
         No-Reparse $p
         if(!(Test-Path -LiteralPath $p -PathType Leaf)){throw "Candidate file missing: $p"}
     }
+    if($VisualEffectsCandidate){
+        # These are the existing original E176/E235 + water/wet/shimmer
+        # inputs required by the actual optional native registrations. The
+        # full package hash/URI proof is the separate offline verifier; this
+        # cheap startup check only refuses missing/redirected inputs.
+        foreach($relative in @('studio/e169/sky.wesl','studio/skybox-probe/painted.wesl','studio/skybox-probe/cloud-relief.png',
+            'studio/e176/precip.wesl','studio/e177/frost_edge.png','studio/ambience/ice_storm.wav','studio/ambience/hangar_air.wav',
+            'audio/world/motion_reserve.wav','forest_preview/global_ground.wesl','forest_preview/global_water.wesl',
+            'forest_preview/global_wet_mirror.wesl','forest_preview/global_heat_shimmer.wesl')){
+            $p=Join-Path $assets $relative;No-Reparse $p
+            if(!(Test-Path -LiteralPath $p -PathType Leaf) -or (Get-Item -LiteralPath $p).Length -lt 1){
+                throw "Selected visual candidate original input missing: $relative"}
+        }
+    }
     # The actual private slot path contract requires a real parent inside
     # USERPROFILE. Separate candidate ID and extension; never scan, migrate,
     # delete or reinterpret earlier personal saves or another package's slot.
@@ -160,6 +175,19 @@ try {
         if($NetworkScope -ceq 'trusted-lan' -and !$HostIPv4){Write-Host 'Trusted LAN guest: to host, relaunch with your explicit private HostIPv4.'}
         Write-Host "Private Host invitation target (not created until Host succeeds): $ticketPath"
         Write-Host 'Transfer only the current private invitation file to your intended guest privately. Never echo its contents.'
+    }
+    if($VisualEffectsCandidate){
+        # Fixed audited visual-only allowlist; never inherit arbitrary flags.
+        # Water owns the shared HDR transmission for wetness/shimmer; terrain
+        # fog requires actual volumetric weather. FOREST_WEATHER=1 and the
+        # actual E235 originals are already required. The initial Balanced
+        # profile is unchanged: the real in-game Settings selects High/Low.
+        foreach($key in @('FOREST_SSAO_CANDIDATE','FOREST_WATER_REFLECTION_CANDIDATE','FOREST_HEAT_SHIMMER_CANDIDATE',
+            'FOREST_OUTDOOR_IBL_CANDIDATE','FOREST_COLOR_GRADING_CANDIDATE','FOREST_CABIN_FILL_CANDIDATE',
+            'FOREST_VOLUMETRIC_FOG_CANDIDATE','FOREST_TERRAIN_FOG_CANDIDATE','FOREST_CLOUD_SHADE_CANDIDATE')){
+            $flags[$key]='1'
+        }
+        Write-Host 'Explicit visual candidate installed; initial Balanced. Use the existing Fieldbook graphics setting for High/Low. Device and scene gates still apply.'
     }
     $flags[$slotKey]=$slot
     $flags['FOREST_BOOK_LANGUAGE_FILE']=$languageFile
