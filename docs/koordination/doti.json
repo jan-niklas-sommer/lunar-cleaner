@@ -1978,6 +1978,30 @@
       ],
       "note": "Exact original E154 shader pack closure and explicit fixed visual candidate with original WearMaterial shader, preserve newly selected Jetpack and prior package profiles, central hook later",
       "updated": "2026-12-29T18:06:09+00:00"
+    },
+    {
+      "task": "E277-GLOBAL-DOOR-STATE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_door_state.rs",
+        "src/forest_planet/preview_world_support.rs",
+        "src/forest_planet/global_homebase.rs",
+        "docs/abnahme/E277-native-doors.md"
+      ],
+      "note": "One actual existing support owner with exact original door group/stable world and bounded conservative sweep, old fixed-open fallback, no renderer/second map or Host/Guest unreplicated state",
+      "updated": "2026-12-29T18:06:39+00:00"
+    },
+    {
+      "task": "E253-ACTUAL-HEAT-LIGHT-CORE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_heat_lighting.rs",
+        "docs/abnahme/E253-actual-object-effects.md"
+      ],
+      "note": "Exact typed genuine current source/contact observation and same existing positive receiver proof, four existing lamp pool/core, no duplicate actor, no fabricated ToolSubmission/receipt; native hook later",
+      "updated": "2026-12-29T18:06:40+00:00"
     }
   ],
   "acks": [
@@ -2040,5 +2064,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:06:10+00:00"
+  "reported_at": "2026-12-29T18:06:40+00:00"
 }
