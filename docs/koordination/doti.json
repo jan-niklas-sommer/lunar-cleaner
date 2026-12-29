@@ -1935,19 +1935,6 @@
       "updated": "2026-12-29T18:15:07+00:00"
     },
     {
-      "task": "E270-CABIN-AND-REMOTE-AMBIENCE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_audio.rs",
-        "src/forest_planet/fleet/audio.rs",
-        "src/forest_planet/fleet/mod.rs",
-        "docs/abnahme/E270-current-audio.md"
-      ],
-      "note": "Actual seated weather and remote original engine audio, single sound scheduling after confirmed Guest camera activation",
-      "updated": "2026-12-29T18:15:08+00:00"
-    },
-    {
       "task": "E255-ACTUAL-CROWN-BIRD",
       "slot": 3,
       "state": "working",
@@ -1985,6 +1972,24 @@
       ],
       "note": "Exact original native door input/root extraction and current canonical actual Fleet hull/head/wheel bounds read for safe atomic pose, shared single support owner",
       "updated": "2026-12-29T18:18:04+00:00"
+    },
+    {
+      "task": "E270-ACTUAL-FIRINGORDER-CABIN",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/audio.rs",
+        "src/forest_planet/fleet/ufo_audio.rs",
+        "tools/forest_fieldbook_assets.py",
+        "tools/forest_preview_assets.py",
+        "tools/forest_candidate_assets.py",
+        "tools/studio/build/Build-ForestCandidate.ps1",
+        "tools/studio/build/Verify-ForestCandidate.ps1",
+        "docs/abnahme/E270-current-audio.md",
+        "docs/abnahme/E271-candidate-assets.md"
+      ],
+      "note": "Exact eight existing original cabin PCM paired at same loop-phase, single source no second voice, current real cockpit and old exterior untouched; verified explicit fieldbook asset closure only",
+      "updated": "2026-12-29T18:18:53+00:00"
     }
   ],
   "acks": [
@@ -2047,5 +2052,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:18:04+00:00"
+  "reported_at": "2026-12-29T18:18:53+00:00"
 }
