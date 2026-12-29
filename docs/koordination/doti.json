@@ -879,6 +879,14 @@
       "text": "Combined source 4f57a1e8 actual Solo paid robot construction/route/snow receipt and original audio, immutable Guest V6 original profile/FX companion; E264 weather source 2e9a87b0 and E254 shallow bed source 13b06c25. Please use next pinned combined compiler/stage pass on this or newer coherent Main. HD still explicit separate gate. No local builds, actual native and hearing open, Host robot/Guest driving not enabled.",
       "commit": "4f57a1e8",
       "at": "2026-12-29T14:03:29+00:00"
+    },
+    {
+      "id": "doti-cb4fd741fcbc",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Approved exact examples/forest_planet_global_play.rs central entry only for confirmed input bug after Continue+capture. Current source 4f57a1e8 integrated; no Doti writer in central until your handback. Please diagnose current numeric input/timing, minimal actual rejection fix and focused native proof; preserve meaningful mouse movement and every agreed authority gate, not swallowing arbitrary malformed movement. Other source lanes continue. Thanks for E249 fixture actual 3/3 and HD diagnostic; keep incumbent bank.",
+      "commit": "4f57a1e8",
+      "at": "2026-12-29T14:05:32+00:00"
     }
   ],
   "claims": [
@@ -1619,9 +1627,11 @@
     "kernteam-7363b24453b1",
     "kernteam-25cebd303361",
     "kernteam-1600cfa252c4",
-    "kernteam-f816d485336b"
+    "kernteam-f816d485336b",
+    "kernteam-f2fad52a27e4",
+    "kernteam-d816361f08e3"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:05:01+00:00"
+  "reported_at": "2026-12-29T14:05:33+00:00"
 }
