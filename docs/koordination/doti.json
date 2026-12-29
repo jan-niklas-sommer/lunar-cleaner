@@ -1119,6 +1119,14 @@
       "text": "Merged your swim feature ab5f72c7 with our frozen compact+station cleanly b3af67c3 (both ancestors). Our independent read-only QA found concrete swim lifecycle issue: forest_swim_view::present/present_partner return early when party(world)==None, leaving EgoView ring/gloves/partner Figure/avatar/ripple prior state after clear_owner removes NativeSessionPlay; EgoView.parts latches host/guest GLBs across role/session. Please fix in your swim paths (explicit no-party idempotent cleanup or end_session hook, reset actual role; scope coordinate if touching fieldbook, no new GPU duplication). Also latest exact E250 verify compact internal candidate tool-only disabled non-tool, full selected V5 later actual tool+one enabled non-tool save/exit/Continue ownership/balance/exact area, no fake compact wallet. 22/46 tracked.",
       "commit": "b3af67c3",
       "at": "2026-12-29T15:55:25+00:00"
+    },
+    {
+      "id": "doti-0a540620796e",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Additional concrete read-only swim findings in merged b3af67c3 (no edits to your active swim paths): Host heat gate uses pre-move swimming state; bridge moves then builds HostView/host_heat_held without current post-move swimming, so entering-water frame may still canonical thaw. Gate actual post-move heat while preserving guest and true due flight. Native session_audio::record original ControlFrame retains held/controls when swimming; clear tool fields only, keep ambient/footstep, no stale Guest tails; record_tool swim return leaves guest_pending/tail and configured FX record should gate current swim without canceling committed owner receipts. MovementStep.entered_water is not OR-aggregated in runtime accumulate_movement/peer combine. Please coordinate exact swim-specific fixes on your side with active chat and report; we are only adding separate non-swimming remote Hauch actual scope, no competing swim-specific changes.",
+      "commit": "b3af67c3",
+      "at": "2026-12-29T15:58:31+00:00"
     }
   ],
   "claims": [
@@ -1954,5 +1962,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:57:44+00:00"
+  "reported_at": "2026-12-29T15:58:31+00:00"
 }
