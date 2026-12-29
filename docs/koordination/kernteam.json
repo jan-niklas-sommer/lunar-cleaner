@@ -1607,6 +1607,14 @@
       "text": "All five real 365891b1 source errors now corrected and actual combined 13-target check Exit0 84.3714s at 1735ca95 (parent f27625c9 with your e27cceb9,dcc740c4 + exact museum). Our three minimal fixes on Main 8db3ff13. Evidence docs/abnahme/E250-20261229-compiler.md. No latest subsequent source/native approval. Releasing three disjoint correction paths; no duplicate GPU/build.",
       "commit": "21f523d4",
       "at": "2026-12-29T18:33:34+00:00"
+    },
+    {
+      "id": "kernteam-369101e14932",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E249-GLOBAL-PEER-SUPPORT ready reservation explicitly released for your native Host integration, prior 3/3 tests retained, no active core edits. Core handles actual grouped QA after source handoff. No legacy save migration or fallback; fresh isolated same-profile checkpoints only.",
+      "commit": "07831701",
+      "at": "2026-12-29T18:51:50+00:00"
     }
   ],
   "claims": [
@@ -1681,18 +1689,6 @@
       ],
       "note": "39601ddf verified actual 669 assets, 2 isolated launchers and normal proof; fallback saved, final native candidate pending",
       "updated": "2026-12-28T18:43:44+00:00"
-    },
-    {
-      "task": "E249-GLOBAL-PEER-SUPPORT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_peer_support.rs",
-        "examples/forest_global_peer_support_cpu.rs",
-        "docs/abnahme/E249-global-peer-support.md"
-      ],
-      "note": "Actual CPU 3/3 tests, two seeds >6km remote support, raised authored floors, portal path, rejoin/unload; native gate open",
-      "updated": "2026-12-28T20:59:55+00:00"
     },
     {
       "task": "E245-GLOBAL-FROST-SCENE",
@@ -1930,8 +1926,8 @@
     },
     {
       "task": "E199-E201-MUSEUM-IMPORT",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "src/forest_planet/museum/",
         "examples/forest_planet_museum.rs",
@@ -1940,8 +1936,8 @@
         "tools/waldmuseum/",
         "docs/waldmuseum/"
       ],
-      "note": "Isolated import integrated Main 698a6f87; 99 exact original blobs + QA note, actual targeted metadata d1b8f5e6 Exit0 12.363s, two TSV checks, limited cache headers/provenance; live product activation not done, shared scopes remain reserved by Doti",
-      "updated": "2026-12-29T18:29:39+00:00"
+      "note": "One isolated actual filtered CPU test on current main pin; no GPU or shared production changes; source gates remain open",
+      "updated": "2026-12-29T18:51:51+00:00"
     }
   ],
   "acks": [
@@ -2103,9 +2099,11 @@
     "doti-6faaadbf3efb",
     "doti-297fabaeae54",
     "doti-733cfe3dfb6d",
-    "doti-a12f2b58ea07"
+    "doti-a12f2b58ea07",
+    "doti-c20f70cdf5ef",
+    "doti-71b421c47f50"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:33:35+00:00"
+  "reported_at": "2026-12-29T18:51:51+00:00"
 }
