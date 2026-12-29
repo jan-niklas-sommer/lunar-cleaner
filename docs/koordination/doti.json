@@ -1388,15 +1388,15 @@
     },
     {
       "task": "E255-COSMETIC-NATIVE-WITNESS",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_living_nature.rs",
         "src/forest_planet/global_decor_cosmetics.rs",
         "docs/abnahme/E255-cosmetics.md"
       ],
-      "note": "Exact authored cosmetic smoke/low vegetation tagging only if safe; inherited global_frost_scene.rs ready scope for source classification, no canopy/frost/collision changes or blanket retagging. Dev4 native entry owner, no shared edits. No tests.",
-      "updated": "2026-12-29T12:40:21+00:00"
+      "note": "Exact authored smoke/chimney source frozen, QA and real native hook pending.",
+      "updated": "2026-12-29T12:47:56+00:00"
     },
     {
       "task": "E249-NATIVE-EXTENDED-OWNER",
@@ -1429,6 +1429,19 @@
       ],
       "note": "Inherited sole global_session_bridge/controls/coop/preview_coop + preview_economy owner, validated actual extended constructors/typed external receipt+wallet callbacks, no arbitrary hash or old save migration; dev2 native ExtendedOwner, dev4 sole entry. No builds.",
       "updated": "2026-12-29T12:46:41+00:00"
+    },
+    {
+      "task": "E267-NATIVE-FLEET-OWNER",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_fleet.rs",
+        "src/forest_planet/fleet/authority.rs",
+        "src/forest_planet/fleet/mod.rs",
+        "docs/abnahme/E267-native-fleet.md"
+      ],
+      "note": "Actual native FleetAuthority against existing single extended bridge and current typed Garage ledger, actual scene/work receipts; dev1 core API, dev2 ExtendedOwner, dev4 central entry. No second world or old save migration; no tests.",
+      "updated": "2026-12-29T12:47:57+00:00"
     }
   ],
   "acks": [
@@ -1466,5 +1479,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:46:42+00:00"
+  "reported_at": "2026-12-29T12:47:58+00:00"
 }
