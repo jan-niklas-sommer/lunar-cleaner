@@ -75,6 +75,7 @@ fn gpu(
     terrain: Arc<ForestTerrain>,
     layout: Arc<ForestLayout>,
     frame: LocalFrame,
+    tracks: bool,
 ) -> App {
     let mut app = App::new();
     app.add_plugins(
@@ -214,8 +215,7 @@ fn gpu(
             staged_dirty: default(),
             frost_owner: None,
         });
-    let models = RobotModels::load(app.world().resource::<AssetServer>());
-    app.insert_resource(models);
+    install_models(&mut app, root, tracks);
     app
 }
 
@@ -315,7 +315,13 @@ fn measure(world: &World, frame: LocalFrame, eye: Entity, jet: Entity) -> (f64, 
 #[ignore = "offscreen GPU witness, requires FOREST_ASSET_ROOT and ROBOT_CAPTURE"]
 fn native_snow_run() {
     let root = PathBuf::from(std::env::var_os("FOREST_ASSET_ROOT").unwrap());
+    let root = bind_native_asset_root(&root).expect("native capture asset root");
     assert!(root.join("forest_preview/global_ground.wesl").is_file());
+    let tracks = match std::env::var("ROBOT_CAPTURE_SUPPORT").as_deref() {
+        Err(std::env::VarError::NotPresent) | Ok("radial") => false,
+        Ok("tracks") => true,
+        _ => panic!("ROBOT_CAPTURE_SUPPORT must be radial or tracks"),
+    };
     let out = PathBuf::from(std::env::var_os("ROBOT_CAPTURE").unwrap());
     std::fs::create_dir_all(&out).unwrap();
     assert!(
@@ -376,7 +382,7 @@ fn native_snow_run() {
         (start, if route == "gegenfahrt" { -along } else { along })
     };
     let frame = headed_frame(terrain.ground_position(start).unwrap(), heading).unwrap();
-    let mut app = gpu(&root, terrain.clone(), layout, frame);
+    let mut app = gpu(root, terrain.clone(), layout, frame, tracks);
     let (eye, target) = camera(&mut app, frame, width);
     let frost = &app.world().resource::<GlobePlay>().frost;
     let mut owner = GlobalAutomation::new(settings, frost).unwrap();
@@ -428,6 +434,7 @@ fn native_snow_run() {
     let shape = app.world().resource::<RobotPresentation>().rows[&id]
         .position
         .shape;
+    assert_eq!(shape.tracks.is_some(), tracks);
     assert!(app.world().resource::<GlobePlay>().snow_ready);
     let mut active = 0;
     for n in 0..FRAMES {
@@ -457,7 +464,10 @@ fn native_snow_run() {
         let row = &app.world().resource::<RobotPresentation>().rows[&id];
         assert!(row.pending.is_none());
         let metres = distance_m(ground.normalize(), row.position.ground.normalize());
-        assert!(distance_m(home, row.position.ground.normalize()) + shape.radius < YARD_M);
+        assert!(
+            distance_m(home, row.position.ground.normalize()) + row.position.radius().unwrap()
+                < YARD_M
+        );
         let at = app.world().get::<Transform>(row.root).unwrap().translation;
         let t = n as f32 / (FRAMES - 1) as f32;
         let angle = (34. + 130. * t * t * (3. - 2. * t)).to_radians();
@@ -514,7 +524,7 @@ fn native_snow_run() {
     }
     let play = app.world().resource::<GlobePlay>();
     println!(
-        "ROBOT_NATIVE_CAPTURE {kind:?} frames={FRAMES} active={active} confirmed={:.6} m²",
+        "ROBOT_NATIVE_CAPTURE {kind:?} tracks={tracks} frames={FRAMES} active={active} confirmed={:.6} m²",
         play.frost.thawed_area_m2()
     );
     assert!(active > 0 && play.frost.thawed_area_m2() > 0.);

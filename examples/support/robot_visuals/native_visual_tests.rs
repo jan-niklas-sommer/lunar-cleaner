@@ -56,6 +56,22 @@ impl GltfExtensionHandler for CpuMaterials {
     }
 }
 
+fn install_models(app: &mut App, root: &Path, selected: bool) {
+    let server = app.world().resource::<AssetServer>();
+    let models = if selected {
+        let source = VerifiedRobotTrackSource::verify(root).unwrap();
+        let bank = RobotModels::load_selected(server, root, source).unwrap();
+        app.add_systems(
+            PreUpdate,
+            RobotModels::watch_sources.before(RobotModels::refresh),
+        );
+        bank
+    } else {
+        RobotModels::load(server)
+    };
+    app.insert_resource(models);
+}
+
 fn native_app(root: &Path, selected: bool) -> App {
     let mut app = App::new();
     app.add_plugins((
@@ -106,19 +122,7 @@ fn native_app(root: &Path, selected: bool) -> App {
         .push(Box::new(CpuMaterials));
     app.finish();
     app.cleanup();
-    let server = app.world().resource::<AssetServer>();
-    let models = if selected {
-        let source = VerifiedRobotTrackSource::verify(root).unwrap();
-        let bank = RobotModels::load_selected(server, root, source).unwrap();
-        app.add_systems(
-            PreUpdate,
-            RobotModels::watch_sources.before(RobotModels::refresh),
-        );
-        bank
-    } else {
-        RobotModels::load(server)
-    };
-    app.insert_resource(models);
+    install_models(&mut app, root, selected);
     let timeout = Instant::now() + Duration::from_secs(30);
     while !RobotModels::ready(app.world()) {
         assert!(
@@ -154,11 +158,14 @@ fn supplied_step(
             &permits,
             1.,
             |_, _, _, dir, _| earth(view, dir),
-            |_, _, from, reached, f| {
+            |_, kind, from, reached, f| {
                 let up = reached.normalize();
                 let heading = tangent(-from.normalize(), up);
-                let snow = SNOW_M * f64::from(f.frost_at(up)?) / 255.;
-                let pose = headed_frame(reached + up * snow, heading)?;
+                // Keep the accepted fixture on the same contact plane as the
+                // native view, including the selected original track profile.
+                let position =
+                    Position::at(world, kind, reached, shape, heading, Some(f), false, true)?;
+                let pose = position.render_frame(f)?;
                 let origin = pose.local_to_body(shape.effect.as_dvec3());
                 let hit = global_heat::first_ground_contact(
                     &view.terrain,
@@ -166,7 +173,7 @@ fn supplied_step(
                     SNOW_M,
                     origin,
                     -origin.normalize(),
-                    shape.height + SNOW_M,
+                    position.heat_reach()?,
                     stop,
                 )?;
                 Some(hit.direction)
