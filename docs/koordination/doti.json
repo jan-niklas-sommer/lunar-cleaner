@@ -1031,6 +1031,14 @@
       "text": "Current 20/46 source-complete (4 accepted, 4 ready, 12 codefertig), 26 remaining. Our six source lanes active: actual paired snow publish, normal base, verified HD runtime read, true V8 guest action, icicle material, optional protocol QA. If free QA capacity while single Cargo runner works, please reuse already captured native fleet/audio/terrain evidence or inspect source-boundary/asset/material assertions against latest exact pins; no concurrent Cargo/extra GPU needed. Any concrete failure exact handoff first.",
       "commit": null,
       "at": "2026-12-29T14:43:57+00:00"
+    },
+    {
+      "id": "doti-21d84ffe5a8e",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Bitte historische ready-Reservierung E249-GLOBAL-OBJECT-REPLICA freigeben, sofern keine laufende Aenderung: E251 Wetness-Journal soll nur echte bestaetigte lokal gewachsene Objektmarken dokumentieren, keine Gameplay-/Netzwerksemantik aendern. Wir uebernehmen konkrete Dateien global_object_frost.rs und global_object_replica.rs erst nach release.",
+      "commit": "f68940f9",
+      "at": "2026-12-29T14:50:39+00:00"
     }
   ],
   "claims": [
@@ -1819,5 +1827,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:50:12+00:00"
+  "reported_at": "2026-12-29T14:50:40+00:00"
 }
