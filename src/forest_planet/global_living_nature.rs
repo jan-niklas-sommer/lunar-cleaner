@@ -16,7 +16,7 @@ use crate::{
     preview_streaming_mesh::LocalFrame,
     thaw::FrostSurface,
 };
-use bevy::{animation::AnimationPlayer,asset::AssetId,gltf::{GltfMaterialName,GltfMeshName},math::DVec3,mesh::{PrimitiveTopology,VertexAttributeValues},prelude::*,world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
+use bevy::{animation::AnimationPlayer,asset::AssetId,camera::primitives::Aabb,gltf::{GltfMaterialName,GltfMeshName},math::DVec3,mesh::{PrimitiveTopology,VertexAttributeValues},prelude::*,world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
 use std::{collections::{BTreeMap,BTreeSet},path::Path};
 
 // Same deterministic contact-bearing foliage set and pose at every playable
@@ -244,6 +244,112 @@ pub struct ReleasedForestRead {
     pub release:f32,
     pub visual_time_s:f64,
     pub sampled_at_s:f64,
+}
+
+/// One original split-crown source for the native bounded fauna presenter.
+/// The already existing full frost/geometry eligibility and accepted wind
+/// pose produced this record; it is never a new mark/heat or fauna owner.
+#[derive(Resource,Debug)]
+pub struct ReleasedCrownRead{
+    pub seed:u64,pub id:DecorId,pub root:Entity,pub scene:Entity,pub lod:crate::global_decor_stream::DecorLod,
+    pub ground_direction:DVec3,pub crown_top_body:DVec3,pub marks:ObjectPresentationStamp,
+    pub frame:LocalFrame,pub observer:DVec3,pub visual_time_s:f64,pub sampled_at_s:f64,
+    pub age:f64,pub elapsed:f64,pub scale:f32,
+    slot:Entity,ground:Entity,branch:Entity,source:AssetId<WorldAsset>,path:String,
+    branch_local:Transform,branch_global:GlobalTransform,meshes:Vec<CrownPrimitive>,
+}
+#[derive(Debug)]
+struct CrownPrimitive{geometry:crate::global_object_frost::ActiveObjectGeometry,mesh:AssetId<Mesh>,bounds:Aabb,pose:GlobalTransform}
+impl ReleasedCrownRead{
+    /// Late read at the same owner stamp. Every proof belongs to the exact
+    /// original visible split Laub branch and current loaded local AABB;
+    /// an absent/replaced/hidden primitive or changed actual pose is not an
+    /// eligible crown. No actual vertex/ray scan here or in construction.
+    pub fn current(&self,world:&World)->bool{
+        let Some(mark)=world.get::<DecorScene>(self.scene)else{return false;};
+        if mark.id!=self.id||mark.lod!=self.lod||mark.frost||!matches!(self.id,DecorId::Vegetation(_))
+            ||world.get::<DecorIdentity>(self.root).is_none_or(|v|v.0!=self.id)
+            ||world.get::<DecorCurrentLod>(self.root).is_none_or(|v|v.0!=self.lod)
+            ||world.get::<DecorBaseSlot>(self.slot).is_none_or(|v|v.0!=self.id)
+            ||world.get::<ChildOf>(self.scene).is_none_or(|v|v.parent()!=self.slot)
+            ||world.get::<ChildOf>(self.slot).is_none_or(|v|v.parent()!=self.root)
+            ||original_scene_asset(world,self.scene,&self.path)!=Some(self.source)
+            ||world.get::<ChildOf>(self.branch).is_none_or(|v|v.parent()!=self.ground)
+            ||!named(world,self.ground,"Ground")||!named(world,self.branch,"Laub")
+            ||world.get::<Transform>(self.branch)!=Some(&self.branch_local)
+            ||world.get::<GlobalTransform>(self.branch)!=Some(&self.branch_global)
+            ||![self.root,self.slot,self.scene,self.ground,self.branch].into_iter().all(|e|visibly_current(world,e))
+            ||self.meshes.is_empty()||self.meshes.len()>MAX_MOVING_MESHES{return false;}
+        let pair=children(world,self.ground);
+        if pair.len()!=2||!pair.contains(&self.branch)||!pair.iter().any(|&e|e!=self.branch&&named(world,e,"Holz")){return false;}
+        let Some(nodes)=descendants(world,self.branch)else{return false;};
+        let mut count=0;
+        for mesh in nodes.into_iter().filter(|&e|world.get::<Mesh3d>(e).is_some()){
+            count+=1;
+            let Some(proof)=self.meshes.iter().find(|p|p.geometry.mesh==mesh)else{return false;};
+            if !visibly_current(world,mesh)||active_geometry(world,mesh).ok()!=Some(proof.geometry)
+                ||original_leaf_mesh(world,mesh,&self.path,PlantRig::Split,self.lod)!=Some(proof.mesh)
+                ||world.get::<Aabb>(mesh)!=Some(&proof.bounds)||world.get::<GlobalTransform>(mesh)!=Some(&proof.pose){return false;}
+        }
+        count==self.meshes.len()
+    }
+}
+// One sparse deterministic visit in the very same weather visual phase.
+// Nearest actual eligible source is selected BEFORE visiting, not a scan of
+// windows until one happens to light up every rendered frame.
+fn crown_visit(seed:u64,id:DecorId,t:f64)->Option<(f64,f64,f32)>{
+    let DecorId::Vegetation(id)=id else{return None;};
+    let h=|salt|phase(seed,id.0^salt)/TAU;
+    let period=23.+12.*h(0x71d2_2550);
+    let duration=2.8+0.9*h(0x71d2_2551);
+    let elapsed=(t+period*h(0x71d2_2552)).rem_euclid(period);
+    if elapsed>=duration{return None;}
+    let age=elapsed/duration;let scale=(smooth(age/0.14)*smooth((1.-age)/0.17))as f32;
+    (scale>0.04).then_some((age,elapsed,scale))
+}
+fn crown_read(world:&World,seed:u64,scene:Entity,node:&Node,dir:DVec3,marks:ObjectPresentationStamp,
+    input:LivingNatureInput<'_>,sampled_at_s:f64)->Option<ReleasedCrownRead>{
+    let plant=node.plant.as_ref()?;
+    if !matches!(plant.rig,PlantRig::Split)||!matches!(node.motion,Motion::Plant{tree:true,..})
+        ||input.quality!=LivingNatureQuality::High||input.reduced_motion{return None;}
+    let (age,elapsed,scale)=crown_visit(seed,plant.id,input.visual_time_s)?;
+    let radial=dir.try_normalize()?;
+    let east=radial.cross(if radial.dot(DVec3::Y).abs()>0.9{DVec3::Z}else{DVec3::Y}).try_normalize()?;
+    let north=radial.cross(east).try_normalize()?;
+    let axes=[input.frame.vector_to_local(east),input.frame.vector_to_local(north),input.frame.vector_to_local(radial)];
+    let mut lo=[f64::INFINITY;3];let mut hi=[f64::NEG_INFINITY;3];
+    let mut meshes=Vec::new();
+    for part in plant.parts.iter().filter(|p|p.mesh.is_some()){
+        if meshes.len()>=MAX_MOVING_MESHES||!visibly_current(world,part.entity){return None;}
+        let mesh=part.mesh?;let g=active_geometry(world,part.entity).ok()?;
+        if g.id!=plant.id||g.scene!=scene||g.root!=plant.root||g.slot!=plant.slot||g.lod!=plant.lod||g.surface!=ObjectSurface::VegetationSource
+            ||original_leaf_mesh(world,part.entity,&plant.path,plant.rig,plant.lod)!=Some(mesh){return None;}
+        let bounds=*world.get::<Aabb>(part.entity)?;let pose=*world.get::<GlobalTransform>(part.entity)?;
+        let center=Vec3::from(bounds.center);let half=Vec3::from(bounds.half_extents);
+        if !center.is_finite()||!half.is_finite()||half.min_element()<0.||!pose.affine().is_finite(){return None;}
+        // Bounded support of the *actual* local AABB after its actual live
+        // affine transform. Exact extrema of all eight corners along each
+        // body-stable axis by a support sum, not a mesh vertex traversal.
+        let c=pose.transform_point(center).as_dvec3();let affine=pose.affine();
+        let edges=[Vec3::from(affine.matrix3.x_axis).as_dvec3()*f64::from(half.x),
+            Vec3::from(affine.matrix3.y_axis).as_dvec3()*f64::from(half.y),Vec3::from(affine.matrix3.z_axis).as_dvec3()*f64::from(half.z)];
+        for k in 0..3{
+            let at=c.dot(axes[k]);let extent=edges.iter().map(|edge|edge.dot(axes[k]).abs()).sum::<f64>();
+            if !at.is_finite()||!extent.is_finite(){return None;}
+            lo[k]=lo[k].min(at-extent);hi[k]=hi[k].max(at+extent);
+        }
+        meshes.push(CrownPrimitive{geometry:g,mesh,bounds,pose});
+    }
+    if meshes.is_empty()||hi.into_iter().zip(lo).any(|(hi,lo)|!hi.is_finite()||!lo.is_finite()||hi<lo||hi-lo>42.){return None;}
+    // Top of the conservative union over the real current exposed crown,
+    // not a guessed tree height or arbitrary trunk/camera-relative point.
+    let top_local=axes[0]*(0.5*(lo[0]+hi[0]))+axes[1]*(0.5*(lo[1]+hi[1]))+axes[2]*hi[2];
+    let crown_top_body=input.frame.local_to_body(top_local);
+    if !crown_top_body.is_finite()||crown_top_body.distance(input.observer_body)>20.{return None;}
+    Some(ReleasedCrownRead{seed,id:plant.id,root:plant.root,scene,lod:plant.lod,ground_direction:radial,crown_top_body,
+        marks,frame:input.frame,observer:input.observer_body,visual_time_s:input.visual_time_s,sampled_at_s,age,elapsed,scale,
+        slot:plant.slot,ground:plant.ground,branch:node.entity,source:plant.scene_asset,path:plant.path.clone(),
+        branch_local:*world.get::<Transform>(node.entity)?,branch_global:*world.get::<GlobalTransform>(node.entity)?,meshes})
 }
 
 /// The native existing audio owner consumes the read after this very sync.
@@ -638,6 +744,7 @@ impl GlobalLivingNature {
 
     pub fn clear(&mut self, world: &mut World) {
         world.remove_resource::<ReleasedForestRead>();
+        world.remove_resource::<ReleasedCrownRead>();
         for (_, binding) in std::mem::take(&mut self.bindings) {
             restore_binding(world, binding);
         }
@@ -672,11 +779,13 @@ impl GlobalLivingNature {
         }
         // A failed/replaced/empty sync never leaves a prior release read.
         world.remove_resource::<ReleasedForestRead>();
+        world.remove_resource::<ReleasedCrownRead>();
         let mut plants = Vec::with_capacity(plant_cap+1);
         let mut buildings = Vec::with_capacity(building_cap+1);
         let mut nearby_trees=0usize;
         let mut release_weight=0.0f64;
         let mut nearest_release:Option<(f64,DecorId,DVec3)>=None;
+        let mut nearest_crown:Option<(f64,DecorId,Entity,DVec3)>=None;
         for resident in decor.residents() {
             let id = resident.id();
             let position = match &resident.anchor {
@@ -733,6 +842,7 @@ impl GlobalLivingNature {
             }
             let mut failed = false;
             let mut released_crown=None;
+            let mut bird_branch=None;
             let sample = sample_plant(self.seed,anchor.id,anchor.ground_position,anchor.direction,frost,&input);
             // Fade before the common distance/admission cut, so changing the
             // nearby observer never removes a fully-tilted distant plant.
@@ -771,6 +881,9 @@ impl GlobalLivingNature {
                 if tree&&node.plant.as_ref().is_some_and(|p|p.parts.iter().any(|part|
                     part.mesh.is_some()&&visibly_current(world,part.entity))) {
                     released_crown=Some(leaf_anchor);
+                    if node.plant.as_ref().is_some_and(|p|matches!(p.rig,PlantRig::Split)){
+                        bird_branch=Some(node.entity);
+                    }
                 }
             }
             if failed {
@@ -784,7 +897,20 @@ impl GlobalLivingNature {
                         d.total_cmp(old).then(id.cmp(other)).is_lt()){
                         nearest_release=Some((d,id,crown));
                     }
+                    if let Some(branch)=bird_branch.filter(|_|input.quality==LivingNatureQuality::High&&!input.reduced_motion&&d<20.){
+                        if nearest_crown.as_ref().is_none_or(|(old,other,_,_)|d.total_cmp(old).then(id.cmp(other)).is_lt()){
+                            nearest_crown=Some((d,id,branch,anchor.direction));
+                        }
+                    }
                 }
+            }
+        }
+        // One nearest currently admitted split tree, one sparse same-clock
+        // visit. No second decor enumeration or geometry/vertex sweep.
+        if let (Some((_,id,branch,dir)),Some(stamp),Some(sampled))=(nearest_crown,marks.presentation_stamp(),
+            world.get_resource::<Time>().map(|t|t.elapsed_secs_f64())){
+            if let Some((binding,node))=self.bindings.get(&id).and_then(|b|b.nodes.iter().find(|n|n.entity==branch).map(|n|(b,n))){
+                if let Some(read)=crown_read(world,self.seed,binding.scene,node,dir,stamp,input,sampled){world.insert_resource(read);}
             }
         }
         // No second residency scan, no new clock, no weather/gameplay state.
