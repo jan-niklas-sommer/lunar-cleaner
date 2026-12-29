@@ -31,8 +31,8 @@ $commit=[string]$m.commit;$candidateKind=[string]$m.candidate_profile;$id=[strin
 if($m.schema -cne 'eisplanet.forest-candidate/v1' -or $m.world_family -cne 'ForestSurfaceV1' -or $m.project -cne 'Eisplanet' -or
    $m.locked -ne $true -or $m.source_clean_verified -ne $true -or $m.target -cne 'x86_64-pc-windows-msvc' -or
    $m.profile -cne 'release' -or $m.cargo_target_kind -cne 'example' -or $m.cargo_target -cne 'forest_planet_global_play' -or
-   $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $candidateKind -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd') -or
-   $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CompactExtendedIndustryV15|CompactExtendedHdNetworkV16|CombinedStationJetpackHd|CompactCombinedStationJetpackHd|CompactCombinedStationJetpackTracksHd|CompactCombinedStationJetpackTracksGeneratorHd)-[a-f0-9]{12}$' -or
+   $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $candidateKind -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CompactExtendedHdCombinedV17','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd') -or
+   $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CompactExtendedIndustryV15|CompactExtendedHdNetworkV16|CompactExtendedHdCombinedV17|CombinedStationJetpackHd|CompactCombinedStationJetpackHd|CompactCombinedStationJetpackTracksHd|CompactCombinedStationJetpackTracksGeneratorHd)-[a-f0-9]{12}$' -or
    !$id.StartsWith(('ForestCandidate-'+$commit.Substring(0,12)+'-'+$candidateKind+'-'),[StringComparison]::Ordinal) -or
    $m.source_lock_sha256 -cnotmatch '^[a-f0-9]{64}$' -or $m.release_approved -ne $false -or
    $m.native_gameplay_proof -ne $false -or $m.visual_audio_performance_proof -ne $false -or
@@ -70,10 +70,13 @@ $generator=$candidateKind -ceq 'CompactCombinedStationJetpackTracksGeneratorHd'
 $tracks=$generator -or $candidateKind -ceq 'CompactCombinedStationJetpackTracksHd'
 $v15=$candidateKind -ceq 'CompactExtendedIndustryV15'
 $v16=$candidateKind -ceq 'CompactExtendedHdNetworkV16'
-$network=$v15 -or $v16 -or $candidateKind -ceq 'CompactExtendedNetwork'
-$ownerTrees=!$network -or $v16
-$hostExtension=if($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}elseif($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
-$extension=if($v15 -or $v16){$hostExtension}elseif($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
+$v17=$candidateKind -ceq 'CompactExtendedHdCombinedV17'
+$network=$v15 -or $v16 -or $v17 -or $candidateKind -ceq 'CompactExtendedNetwork'
+$ownerTrees=!$network -or $v16 -or $v17
+$tracksAssets=$tracks -or $v17
+$jetpackAssets=$jetpack -or $v17
+$hostExtension=if($v17){'forest-globe-compact-extended-host-hd-combined-v17-checkpoint'}elseif($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}elseif($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
+$extension=if($v15 -or $v16 -or $v17){$hostExtension}elseif($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
 if($d.schema -cne 'eisplanet.forest-candidate-profile/v1' -or $d.source_commit -cne $commit -or $d.package_id -cne $id -or
    $d.profile -cne $candidateKind -or $d.checkpoint_extension -cne $extension -or $d.entrypoint -cne 'eisplanet.exe' -or
    $d.asset_root -cne 'runtime-assets' -or $d.solo_only -ne (!$network) -or $d.release_approved -ne $false){throw 'Explicit candidate launcher descriptor differs.'}
@@ -81,7 +84,7 @@ if($network){
     $cap=$d.network;$manifestCap=$m.network
     if($null -eq $cap -or $null -eq $manifestCap -or $d.solo_only -isnot [bool] -or
         $cap.host_checkpoint_extension -cne $hostExtension -or
-        $cap.guest_equipment -cnotin @('None','V9','V10') -or $cap.industry -ne $v15){throw 'Invalid Compact Extended candidate capability descriptor.'}
+        $cap.guest_equipment -cnotin @('None','V9','V10') -or $cap.industry -ne ($v15 -or $v17)){throw 'Invalid Compact Extended candidate capability descriptor.'}
     foreach($key in @('host_breath_v11','host_tools_v13','host_fleet_v6','industry')){
         if($cap[$key] -isnot [bool] -or $manifestCap[$key] -isnot [bool] -or $cap[$key] -ne $manifestCap[$key]){throw 'Candidate network capabilities differ.'}
     }
@@ -90,6 +93,7 @@ if($network){
     $expectedCaps=@('host_checkpoint_extension','guest_equipment','host_breath_v11','host_tools_v13','host_fleet_v6','industry')
     if($v15){$expectedCaps+='industry_topology_v15'}
     if($v16){$expectedCaps+='hd_network_v16'}
+    if($v17){$expectedCaps+=@('hd_combined_v17','host_slot_key','station','storage_power','jetpack_source','robot_track_recipe','topology_scope')}
     $capRemote=$cap.ContainsKey('hd_remote_movement_supported')
     $manifestRemote=$manifestCap.ContainsKey('hd_remote_movement_supported')
     if($capRemote -or $manifestRemote){
@@ -117,6 +121,17 @@ if($network){
         $manifestCap.hd_network_v16 -isnot [bool] -or !$manifestCap.hd_network_v16 -or
         $cap.guest_equipment -cne 'V10' -or $cap.host_fleet_v6 -or $cap.industry)){
         throw 'HD V16 requires same-bank on-foot configured V10 and no Fleet or Industry.'
+    }
+    if($v17){
+        foreach($row in @($cap,$manifestCap)){
+            foreach($key in @('hd_combined_v17','station','storage_power','jetpack_source')){
+                if($row[$key] -isnot [bool] -or !$row[$key]){throw 'V17 exact immutable combined capability missing.'}
+            }
+            if($row.host_slot_key -cne 'FOREST_BOOK_COMPACT_HD_COMBINED_V17_HOST_SLOT' -or
+                $row.robot_track_recipe -cne 'forest-original-tracked-robot-support-v1' -or
+                $row.topology_scope -cne 'mandatory-original-static' -or $row.guest_equipment -cne 'V10' -or
+                !$row.industry -or !$row.host_fleet_v6){throw 'V17 exact Host role/original source capability differs.'}
+        }
     }
 }elseif($d.ContainsKey('network') -or $m.ContainsKey('network')){throw 'Network descriptor requires its exact selected network profile.'}
 if($jetpack){
@@ -147,8 +162,8 @@ if($generator){
 $a=Read-Json 'runtime-assets/forest/asset-manifest.json' (16MB)
 $r=Read-Json 'asset-contract-report.json' (16MB)
 $c=$r.explicit_release_asset_contract
-$contract=if($generator){'normal-station-hd-tracks-gas-generator'}elseif($tracks){'normal-station-hd-tracks'}elseif($v16){'hd-network-v16'}elseif($network){'fieldbook'}else{'normal-station-hd'}
-$pinCount=if($v16){1}elseif($network){0}else{20}
+$contract=if($generator){'normal-station-hd-tracks-gas-generator'}elseif($tracksAssets){'normal-station-hd-tracks'}elseif($v16){'hd-network-v16'}elseif($network){'fieldbook'}else{'normal-station-hd'}
+$pinCount=if($v16){1}elseif($network -and !$v17){0}else{20}
 if(!$ownerTrees){
     # No HD alias or marker can accompany this actual historical-tree
     # collision profile. The existing independent fieldbook source verifier
@@ -156,7 +171,7 @@ if(!$ownerTrees){
     if($a.ContainsKey('nature_profile') -or $a.ContainsKey('tree_source_commit') -or $r.owner_trees_candidate -ne $false -or
         $c.inventory.pinned_aliases_previously_verified -ne 0){throw 'Compact Extended must use non-HD original nature.'}
 }else{if($a.nature_profile -cne 'owner-hd-candidate'){throw 'Selected original HD candidate requires exact HD nature selection.'}}
-if(($v16 -or $tracks) -and ($a.tree_source_commit -cne '0f0f728d541ad001b0a14cc68d0cc58eb628e73f' -or $r.owner_trees_candidate -ne $true -or
+if(($v16 -or $tracksAssets) -and ($a.tree_source_commit -cne '0f0f728d541ad001b0a14cc68d0cc58eb628e73f' -or $r.owner_trees_candidate -ne $true -or
     $c.inventory.pinned_aliases_previously_verified -ne 54)){throw 'Selected explicit HD profile requires the exact original pinned tree bank.'}
 if($a.source_commit -cne $commit -or $a.fieldbook_profile -cne 'forest-fieldbook-v1' -or
    $a.weather_profile -cne 'forest-weather-v1' -or $r.status -cne 'assets_verified_only' -or $r.verified.source_commit -cne $commit -or
@@ -230,7 +245,7 @@ if($combined -or $network){
         if($all[$relative].sha256 -cne $file.sha256 -or $all[$relative].bytes -ne $file.bytes){throw "Combined Station original runtime differs: $relative"}
     }
 }
-if($jetpack){
+if($jetpackAssets){
     # Actual source/runtime pairs in the selected commit, not a visual or
     # playable proof and not an additional duplicate art archive.
     $packPaths=@('ui/catalog/jetpack.png','audio/world/jetpack_ignite.wav','audio/world/jetpack_thrust.wav','audio/world/jetpack_cool.wav',
@@ -246,6 +261,25 @@ if($jetpack){
         if($all[$relative].sha256 -cne $file.sha256 -or $all[$relative].bytes -ne $file.bytes){throw "Original V7 Jetpack runtime differs: $relative"}
     }
 }
+if($v17){
+    foreach($pin in @(@{path='forest/claude/infrastructure/equipment/jetpack_lod0.glb';blob='4a8ff7f8e7066e921b25209c3c022befedbadeed';bytes=299648},
+        @{path='forest/claude/infrastructure/equipment/jetpack_lod1.glb';blob='7c66579632a1d73793fc72e4c83d9e89e0fbe0cc';bytes=176172},
+        @{path='forest/claude/infrastructure/equipment/jetpack_lod2.glb';blob='3eac614b7c305f68b224e50fdd6e89daeb03d52f';bytes=110240},
+        @{path='ui/catalog/jetpack.png';blob='c9a09a2ad31a0c9ae1b9119b660f30b095592c51';bytes=18887},
+        @{path='audio/world/jetpack_ignite.wav';blob='3d3cbd0387d836d4811d37f016660fb2542eae69';bytes=30764},
+        @{path='audio/world/jetpack_thrust.wav';blob='3e33dc17281ded2d8042858568f608e93025dbd8';bytes=134444},
+        @{path='audio/world/jetpack_cool.wav';blob='fb4f1ebc4cd0b9c3fed571b241766cd88a738056';bytes=16844})){
+        $source=if($pin.path.StartsWith('forest/claude/')){'art/claude-cozy/'+$pin.path.Substring('forest/claude/'.Length)}else{'assets/'+$pin.path}
+        $relative='runtime-assets/'+$pin.path;$file=$a.files[$source]
+        if(!$file -or $file.path -cne $pin.path -or $file.git_blob -cne $pin.blob -or $file.bytes -ne $pin.bytes){
+            throw "Selected V17 original Jetpack source pin differs: $source"
+        }
+        Require-File $relative
+        if($all[$relative].sha256 -cne $file.sha256 -or $all[$relative].bytes -ne $pin.bytes){
+            throw "Selected V17 original Jetpack runtime differs: $relative"
+        }
+    }
+}
 # Check the actual original pin inventory, independently require the exact
 # model paths, and compare the stored source rows to their packaged bytes.
 if($v16){
@@ -258,7 +292,7 @@ if($v16){
         $pin.bytes -lt 1 -or $file.bytes -ne $pin.bytes){throw 'Actual frozen original HD V16 Base pin differs.'}
     Require-File ('runtime-assets/'+$path)
 }
-if($v16 -or $tracks){
+if($v16 -or $tracksAssets){
     # The independent Git verifier validated exact source bytes and linked
     # textures. Offline, independently require every specific alias, not only
     # a count or marker, and forbid substituted old geometry at its key.
@@ -289,7 +323,7 @@ if($v16 -or $tracks){
         throw 'Unexpected additional selected original HD pinned alias.'
     }
 }
-if($network){
+if($network -and !$v17){
     foreach($stem in @('front/gelaendewagen','front/buschflugzeug','front/unimog','front/hovercraft','ufo/ufo')){
         foreach($lod in 0..2){
             $path="models/waldflotte/${stem}_lod$lod.glb";$source='assets/'+$path;$relative='runtime-assets/'+$path
@@ -318,7 +352,7 @@ if($network){
 }
 # Separate exact original tracked robot support source; historical V7 keeps
 # its old inventory/report and cannot acquire this profile by renaming it.
-if($tracks){
+if($tracksAssets){
     if(!$c.ContainsKey('immutable_original_robot_track_pins') -or @($c.immutable_original_robot_track_pins).Count -ne 2){
         throw 'Selected original tracked robot support source report incomplete.'}
     foreach($pin in @(@{path='models/bots/kleiner_roboter.glb';blob='2440b49d7d1b54fe91de3132a4932815370da08c';bytes=400220},
@@ -367,7 +401,7 @@ foreach($row in $noticeRows){
     Require-File $relative
     if($all[$relative].sha256 -cne $row.sha256 -or $all[$relative].bytes -ne $row.bytes){throw "Packaged original asset notice bytes differ: $relative"}
 }
-if($jetpack){
+if($jetpackAssets){
     foreach($notice in @('assets/ui/catalog/QUELLE.md','assets/models/jetpack/README.md','assets/audio/world/CREDITS.md','art/claude-cozy/infrastructure/README.md')){
         if(!$noticeNames.Contains('LICENSES/asset-sources/'+$commit+'/'+$notice)){throw "Missing original V7 Jetpack provenance: $notice"}}
 }

@@ -283,3 +283,71 @@ powershell.exe -NoProfile -File .\Start-ForestCandidate.ps1 -NetworkScope truste
 ```
 
 Der Host ist die echte alleinige Bewegungsautorität. Die explizite Option erlaubt den vorhandenen aktuellen authentifizierten und begrenzten Original-HD-Remote-Bewegungspfad auch ausserhalb der bisherigen 10-m-Nahregion; unklare/veraltete/fehlende Kontaktquelle hält nur den betroffenen Gast. Gast-Bezahlen, Gast-Werkzeugkauf, Gast-Hit/Wärme und sicherer Gast-Spawn/Rejoin bleiben durch die vorhandenen getrennten echten lokalen Near-Optics-/Spawn-Nachweise beschränkt. Keine Fernwärme-/Fernshop-/Fernspawn-Freigabe. Der private Host-Slot und seine eingefrorene Identität bleiben exakt `FOREST_BOOK_COMPACT_HD_V16_HOST_SLOT=host.forest-globe-compact-extended-host-hd-v16-checkpoint`. Option ohne bzw. mit Schalter benötigt deshalb **keine** neue Slotwahl; der Starter liest/schreibt keinen Spielstand. Die echten verzögerten/fehlenden Quellen, reguläre unbestätigte Spawn-Ablehnung ohne Host-Fault, Rückkehr zur Nahaktion und Zwei-PC-/Save-/Rejoin-/Bild-/Ton-/Performance-Nachweise sind ausdrücklich offen. Kein Build, Start, Paketerstellung, Verifizierungslauf, Socket oder Test ausgeführt.
+
+### Explizites CompactExtendedHdCombinedV17-Netzwerkpaket (E249/E271, Quellstand)
+
+Der neue Kandidat `CompactExtendedHdCombinedV17` ist **Host/Gast-only**
+mit der tatsächlich ausgewählten eigenstandigen kombinierten HD-Identitat,
+Originalstation, Industrie, Speicher, Host-Fleet, Jetpack-Originalquelle
+und originalem Track-Profil. Der Build verlangt die echten V17 nativen
+Start-/Continue-/Join-Fabriken, das tatsächliche aktuelle Composite aus
+Station, Industry, originalem HD-Body/Bank und lokalen Besitz-/Source-Gates,
+die getrennte Host-/Gast-Aktivierungsquarantane, die echten ACK/Grant/
+Revoke-Pfade und Live-Checkpoint-Witness. Die Quellprüfung ist kein
+Compiler-, Native-, visueller oder Zwei-PC-Beleg.
+
+Descriptor und Manifest fordern die gleichen konkreten Netzwerkkeys:
+`hd_combined_v17=true`, `station=true`, `storage_power=true`,
+`jetpack_source=true`, `robot_track_recipe=forest-original-tracked-robot-support-v1`,
+`topology_scope=mandatory-original-static` und
+`host_slot_key=FOREST_BOOK_COMPACT_HD_COMBINED_V17_HOST_SLOT`.
+V10 konfigurierte Gast-Werkzeuge und HostFleet V6 sind Pflicht; V11/V13
+folgen der bisherigen optionalen versiegelten Auswahl. Diese Bezeichnungen
+sind eingefrorene Auswahl und Quellnachweis, **keine** Behauptung, dass
+unbewiesene dynamische Roboter, Gast-Fahrersitze, Gast-Jetpack oder weit
+entfernte Interaktionen freigegeben seien. Kein V15/V16- oder Solo-Descriptor,
+kein Generator, keine optionale Fernbewegung.
+
+Der bisherige gemeinsame `normal-station-hd-tracks`-Assetvertrag liefert
+20 exakte ursprüngliche Base-/Station-/Fleet-Modellpins, 54 genehmigte
+HD-Baumaliase (39 GLBs/15 Texturen), die zwei exakten Originalrobotermodelle
+mit Track-Support und sieben Original-Jetpack-Modell-/Katalog-/PCM-Payloads
+samt ihren Lizenz-/Quellhinweisen. V17 prüft zusatzlich die sieben geladenen
+Jetpack-Originalpins gegen die festen Git-Blob-OIDs und Bytezahlen der
+nativen Source-Prüfung in `forest_session_jetpack.rs`; kein Austausch und
+keine zweite Assetkopie. Der Offline-Verifier verwendet dieselben
+konkreten Originalpfade, Hashes/Bytes und bestehende 19 Industrie-Payloads,
+originale Trims/Sounds und Notice-Inventar. Der Starter verlangt dieselbe
+eindeutige HD-Quellbank und den versiegelten Original-Assetmanifest-Pfad;
+die tatsächliche Laufzeit verifiziert die aktuellen Originale weiterhin.
+
+Der Child-Prozess setzt nur die tatsächlich ausgewählten V17
+`FOREST_FIELDBOOK_HD_COMBINED_V17=1`,
+`FOREST_FIELDBOOK_NORMAL_WORLD=1`, `FOREST_OWNER_TREE_BANK=1`,
+`FOREST_FIELDBOOK_EXTENDED=1`, `FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK=1`,
+`FOREST_FIELDBOOK_CONFIGURED_HEAT=1`, `FOREST_FIELDBOOK_INDUSTRY=1`,
+`FOREST_FIELDBOOK_HOST_FLEET=1`, `FOREST_FIELDBOOK_GUEST_CONFIGURED_V10=1`
+und die bestehenden expliziten gewählten Netzwerk-/Wetter-/Anzeigeoptionen.
+Die älteren Solo-Station-/Storage-/Jetpack-/Tracks-Selektoren bleiben aus;
+die V17 Owner-Identitat enthalt diese Begriffe als neue immutable Auswahl,
+nicht als gemischte lokale Altprofile. Keine geerbten FOREST-Variablen.
+
+Der einzige private Spielstands-Slot ist
+`FOREST_BOOK_COMPACT_HD_COMBINED_V17_HOST_SLOT=host.forest-globe-compact-extended-host-hd-combined-v17-checkpoint`
+im eigenen unverwechselbaren Paket-ID-Verzeichnis. Keine Solo-Slot-Erzeugung
+oder -Continue; kein Scan, Import, Migration, Überschreiben oder Fallback aus
+anderen Profilen. Gast bleibt ohne lokalen Spielstandseigentümer.
+
+Vorgesehener ausschliesslicher Aufruf auf dem vereinbarten Referenzrechner
+mit bestehendem Target-Cache, **nicht ausgeführt**:
+
+```powershell
+pwsh -NoProfile -File tools/studio/build/Build-ForestCandidate.ps1 -Profile CompactExtendedHdCombinedV17 -SourceCommit <full-commit> -OutputDirectory <separate-candidate-directory> -TargetDirectory <existing-target-cache> -Jobs 2
+```
+
+Dort erst nach erfolgreichem realem Package-Build und Offline-Verifier
+mit derselben konkreten Paket-ID Host/Gast-Bootstrap, Originale, F5/Continue,
+Recovery, echte aktuelle Topologie-ACK/Grant/Revocation, Tool-/Frost-/Wallet-/
+Host-Fleet-/Jetpack-/Industrie-Receipts sowie Bild/Ton/Performance im
+gemeinsamen E250 abnehmen. **Kein Build/Staging/Paket/Start/Test** ausgeführt,
+kein neues Produkt-Default, keine Release-Freigabe.

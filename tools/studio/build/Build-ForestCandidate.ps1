@@ -4,7 +4,7 @@
    the designated build/QA machine and use its existing target cache. #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][Alias('Profile')][ValidateSet('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')][string]$CandidateProfile,
+    [Parameter(Mandatory)][Alias('Profile')][ValidateSet('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CompactExtendedHdCombinedV17','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')][string]$CandidateProfile,
     [Parameter(Mandatory)][ValidatePattern('^(?:[a-f0-9]{40}|[a-f0-9]{64})$')][string]$SourceCommit,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [Parameter(Mandatory)][string]$TargetDirectory,
@@ -20,28 +20,42 @@ param(
 $PSNativeCommandUseErrorActionPreference=$false
 if(!$IsWindows){throw 'E271 builds a native Windows x64 local candidate only.'}
 # Match the exact ordinal profile identifiers used in the launcher and verifier.
-if($CandidateProfile -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')){throw 'Use an exact Forest candidate profile name.'}
+if($CandidateProfile -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CompactExtendedHdCombinedV17','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')){throw 'Use an exact Forest candidate profile name.'}
 $generator=$CandidateProfile -ceq 'CompactCombinedStationJetpackTracksGeneratorHd'
 $tracks=$generator -or $CandidateProfile -ceq 'CompactCombinedStationJetpackTracksHd'
 $v15=$CandidateProfile -ceq 'CompactExtendedIndustryV15'
 $v16=$CandidateProfile -ceq 'CompactExtendedHdNetworkV16'
-$network=$v15 -or $v16 -or $CandidateProfile -ceq 'CompactExtendedNetwork'
-$ownerTrees=!$network -or $v16
+$v17=$CandidateProfile -ceq 'CompactExtendedHdCombinedV17'
+$network=$v15 -or $v16 -or $v17 -or $CandidateProfile -ceq 'CompactExtendedNetwork'
+$ownerTrees=!$network -or $v16 -or $v17
+$tracksAssets=$tracks -or $v17
 if(!$network){foreach($option in @('GuestEquipment','NoHostBreathV11','NoHostToolsV13','NoHostFleet')){
     if($PSBoundParameters.ContainsKey($option)){throw 'Network capability options require an explicit Compact Extended network profile.'}
 }}
 if($network -and $GuestEquipment -cnotin @('None','V9','V10')){throw 'Use an exact network equipment profile name.'}
 if($v16 -and $GuestEquipment -cne 'V10'){throw 'HD V16 requires actual configured Guest equipment V10.'}
+if($v17 -and ($GuestEquipment -cne 'V10' -or $NoHostFleet)){
+    throw 'HD Combined V17 requires the actual configured V10 and Host Fleet V6 profile.'
+}
 if($v16 -and $PSBoundParameters.ContainsKey('NoHostFleet') -and !$NoHostFleet){throw 'HD V16 is on foot only; Host Fleet cannot be enabled.'}
 # Frozen optional network presentation/action terms in this one candidate.
 # Fleet V6 is the existing real Host rig / confirmed Guest presentation,
-# not a second driving authority. Only the distinct mandatory V15 profile
-# selects actual industry. V16 is the original HD on-foot network without
-# Fleet or Industry; paid Station/Storage/Jetpack stay disabled.
-$hostExtension=if($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}elseif($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
+# not a second driving authority. V15 selects its own non-HD industry;
+# V16 remains original HD on-foot only. V17 selects the independent full
+# HD combined source and mandatory actual static topology proof.
+$hostExtension=if($v17){'forest-globe-compact-extended-host-hd-combined-v17-checkpoint'}elseif($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}elseif($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
 $networkProfile=if($network){[ordered]@{host_checkpoint_extension=$hostExtension;
-    guest_equipment=$GuestEquipment;host_breath_v11=!$NoHostBreathV11;host_tools_v13=!$NoHostToolsV13;host_fleet_v6=(!$v16 -and !$NoHostFleet);industry=$v15}}else{$null}
+    guest_equipment=$GuestEquipment;host_breath_v11=!$NoHostBreathV11;host_tools_v13=!$NoHostToolsV13;host_fleet_v6=(!$v16 -and !$NoHostFleet);industry=($v15 -or $v17)}}else{$null}
 if($v15){$networkProfile['industry_topology_v15']=$true}
+if($v17){
+    $networkProfile['hd_combined_v17']=$true
+    $networkProfile['host_slot_key']='FOREST_BOOK_COMPACT_HD_COMBINED_V17_HOST_SLOT'
+    $networkProfile['station']=$true
+    $networkProfile['storage_power']=$true
+    $networkProfile['jetpack_source']=$true
+    $networkProfile['robot_track_recipe']='forest-original-tracked-robot-support-v1'
+    $networkProfile['topology_scope']='mandatory-original-static'
+}
 if($v16){
     $networkProfile['hd_network_v16']=$true
     # This proves source support, not an already selected launch option.
@@ -50,7 +64,7 @@ if($v16){
 }
 [string[]]$ownerTreeArgs=@(if($ownerTrees){'--owner-trees'})
 [string[]]$generatorArgs=@(if($generator){'--gas-generator'})
-$assetContract=if($generator){'normal-station-hd-tracks-gas-generator'}elseif($tracks){'normal-station-hd-tracks'}elseif($v16){'hd-network-v16'}elseif($network){'fieldbook'}else{'normal-station-hd'}
+$assetContract=if($generator){'normal-station-hd-tracks-gas-generator'}elseif($tracksAssets){'normal-station-hd-tracks'}elseif($v16){'hd-network-v16'}elseif($network){'fieldbook'}else{'normal-station-hd'}
 $repo=[IO.Path]::GetFullPath((Get-Git $PSScriptRoot @('rev-parse','--show-toplevel')))
 $sourceRoot=[IO.Path]::TrimEndingDirectorySeparator($repo)+[IO.Path]::DirectorySeparatorChar
 $out=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($OutputDirectory))
@@ -76,6 +90,7 @@ $entry=[IO.File]::ReadAllText((Join-Path $repo 'examples/forest_planet_global_pl
 $book=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_fieldbook_session.rs'))
 $compact=$CandidateProfile -cin @('CompactStationHd','CompactCombinedStationHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')
 $jetpack=$CandidateProfile -cin @('CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')
+$jetpackAssets=$jetpack -or $v17
 $combined=$CandidateProfile -cin @('CombinedStationHd','CompactCombinedStationHd','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')
 if($network){
     # Presence guards from the exact clean pinned source, not historical
@@ -83,7 +98,44 @@ if($network){
     $compactOwner=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_extended_owner.rs'))
     $compactCheckpoint=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_compact_extended_checkpoint.rs'))
     $bridge=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_session_bridge.rs'))
-    if($v16){
+    if($v17){
+        $combinedStart=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_session_hd_combined_start.rs'))
+        $combinedActivation=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_session_hd_combined_activation.rs'))
+        $combinedProduct=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_session_product.rs'))
+        $combinedIndustry=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_session_hd_combined_industry.rs'))
+        $combinedStation=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_session_hd_combined_station.rs'))
+        $combinedCoop=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_coop_adapter.rs'))
+        $combinedControls=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_session_controls.rs'))
+        $combinedPack=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_session_jetpack.rs'))
+        foreach($term in @('FOREST_FIELDBOOK_HD_COMBINED_V17','native_hd_combined_start','native_hd_combined_activation')){
+            if(!$entry.Contains($term)){throw "Selected V17 native entry missing: $term"}
+        }
+        foreach($term in @('FOREST_BOOK_COMPACT_HD_COMBINED_V17_HOST_SLOT','COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION',
+            'native_hd_combined_start::PendingStart::prepare','native_hd_combined_activation::advance_pending',
+            'native_hd_combined_activation::LiveCheckpointWitness::new','hd_combined_network_terms',
+            'VerifiedRobotTrackSource::verify')){
+            if(!$book.Contains($term)){throw "Selected V17 native role/activation/slot missing: $term"}
+        }
+        foreach($term in @('fresh_compact_hd_combined_host_scoped','resume_selected_compact_hd_combined_host_scoped',
+            'join_compact_hd_combined_guest','finish_hd_combined_quarantined')){
+            if(!$combinedStart.Contains($term) -or !$compactOwner.Contains("fn $term(")){throw "Selected V17 actual typed role missing: $term"}
+        }
+        foreach($term in @('advance_pending','maintain','current_static_ready','CombinedStaticRead','LiveCheckpointWitness',
+            'HdCombinedNativeSceneWitness','release_hd_combined_host_activation','grant_hd_combined_topology',
+            'acknowledge','release_hd_combined_guest_activation','revoke')){
+            if(!$combinedActivation.Contains($term)){throw "Selected V17 actual native composite/activation missing: $term"}
+        }
+        if(!$compactCheckpoint.Contains('"FRGLBC17"') -or !$compactCheckpoint.Contains($hostExtension) -or
+            !$combinedCoop.Contains('fn with_hd_combined_network_v17(') -or !$bridge.Contains('fn release_hd_combined_activation(') -or
+            !$bridge.Contains('fn ack_guest_hd_combined_topology(') -or !$bridge.Contains('fn revoke_host_hd_combined_topology(') -or
+            !$combinedControls.Contains('fn bind_hd_combined_peer_support(') -or !$combinedControls.Contains('fn release_hd_combined_activation(') -or
+            !$combinedProduct.Contains('native_jetpack::install_combined') -or !$combinedProduct.Contains('native_industry_runtime::install_with_robot_tracks') -or
+            !$combinedIndustry.Contains('fn current_host_live(') -or !$combinedIndustry.Contains('fn current_guest(') -or
+            !$combinedStation.Contains('fn sync_host_live(') -or !$combinedStation.Contains('fn sync_guest(') -or
+            !$combinedPack.Contains('fn combined_host_source_current(') -or !$combinedPack.Contains('fn combined_guest_source_current(')){
+            throw 'Selected V17 immutable original HD combined owner, source or mandatory scene activation/revocation missing.'
+        }
+    }elseif($v16){
         foreach($term in @('FOREST_FIELDBOOK_HD_NETWORK_V16','open_hd_network','fresh_compact_hd_network_host_scoped',
             'resume_selected_compact_hd_network_host_scoped','join_compact_hd_network_guest','finish_hd_network_quarantined','hd_network_scene_selection',
             'tick_scene_with_verified_peer_support')){
@@ -266,7 +318,7 @@ if($network){
             throw 'Actual selected original generator owner/geometry/paid fieldbook route missing.'}
     }
 }
-$extension=if($v15 -or $v16){$hostExtension}elseif($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
+$extension=if($v15 -or $v16 -or $v17){$hostExtension}elseif($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
 $jetpackProfile=if($jetpack){[ordered]@{schema=7;local_only=$true;slot_key=$jpSlot}}else{$null}
 $tracksProfile=if($tracks){[ordered]@{recipe='forest-original-tracked-robot-support-v1';local_only=$true;slot_key=$jpSlot}}else{$null}
 $generatorProfile=if($generator){[ordered]@{recipe='forest-stationary-gas-electric-v1';local_only=$true;slot_key=$jpSlot}}else{$null}
@@ -335,15 +387,15 @@ try {
        $assetReport.verified.source_commit -cne $commit -or !$assetReport.explicit_release_asset_contract.exact_asset_inventory_verified -or
        !$assetReport.explicit_release_asset_contract.ordinary_glb_uri_closure_verified -or
        $assetReport.explicit_release_asset_contract.selected_contract -cne $assetContract -or
-       @($assetReport.explicit_release_asset_contract.immutable_original_station_fleet_pins).Count -ne $(if($v16){1}elseif($network){0}else{20})){
+       @($assetReport.explicit_release_asset_contract.immutable_original_station_fleet_pins).Count -ne $(if($v16){1}elseif($network -and !$v17){0}else{20})){
         throw 'Exact explicit selected original asset/GLB closure failed.'}
     if(!$ownerTrees -and ($assetReport.owner_trees_candidate -ne $false -or $assetReport.explicit_release_asset_contract.inventory.pinned_aliases_previously_verified -ne 0)){
         throw 'Non-HD Compact Extended must use the exact ordinary original nature inventory.'}
-    if($v16 -and ($assetReport.owner_trees_candidate -ne $true -or $assetReport.explicit_release_asset_contract.inventory.pinned_aliases_previously_verified -ne 54)){
-        throw 'Selected HD V16 requires exactly the approved 39 tree GLBs and 15 texture aliases.'}
+    if(($v16 -or $v17) -and ($assetReport.owner_trees_candidate -ne $true -or $assetReport.explicit_release_asset_contract.inventory.pinned_aliases_previously_verified -ne 54)){
+        throw 'Selected HD network requires exactly the approved 39 tree GLBs and 15 texture aliases.'}
 
     # All selected profiles use the existing complete fieldbook + weather
-    # closure (HD for Station and V16). Mixed and mandatory V15 additionally
+    # closure (HD for Station, V16 and V17). Mixed and mandatory network additionally
     # use the ten original industry models,
     # seven original trim maps and two original robot audio cues. The source
     # contract verifies their immutable bytes and actual GLB dependencies.
@@ -366,8 +418,25 @@ try {
             if(!$row -or $row.path -cne $pin.path -or $row.git_blob -cne $pin.blob -or $row.bytes -ne $pin.bytes -or $row.sha256 -cne $pin.sha){throw "Original generator runtime pin differs: $($pin.path)"}
         }
     }
-    if($jetpack -and $assetReport.jetpack_original_payloads -ne 7){throw 'Exact original V7 Jetpack model/catalog/PCM closure failed.'}
-    if($tracks -and (@($assetReport.explicit_release_asset_contract.immutable_original_robot_track_pins).Count -ne 2 -or
+    if($jetpackAssets -and $assetReport.jetpack_original_payloads -ne 7){throw 'Exact original Jetpack model/catalog/PCM closure failed.'}
+    if($v17){
+        foreach($pin in @(@{path='forest/claude/infrastructure/equipment/jetpack_lod0.glb';blob='4a8ff7f8e7066e921b25209c3c022befedbadeed';bytes=299648},
+        @{path='forest/claude/infrastructure/equipment/jetpack_lod1.glb';blob='7c66579632a1d73793fc72e4c83d9e89e0fbe0cc';bytes=176172},
+        @{path='forest/claude/infrastructure/equipment/jetpack_lod2.glb';blob='3eac614b7c305f68b224e50fdd6e89daeb03d52f';bytes=110240},
+        @{path='ui/catalog/jetpack.png';blob='c9a09a2ad31a0c9ae1b9119b660f30b095592c51';bytes=18887},
+        @{path='audio/world/jetpack_ignite.wav';blob='3d3cbd0387d836d4811d37f016660fb2542eae69';bytes=30764},
+        @{path='audio/world/jetpack_thrust.wav';blob='3e33dc17281ded2d8042858568f608e93025dbd8';bytes=134444},
+        @{path='audio/world/jetpack_cool.wav';blob='fb4f1ebc4cd0b9c3fed571b241766cd88a738056';bytes=16844})){
+            $source=if($pin.path.StartsWith('forest/claude/')){'art/claude-cozy/'+$pin.path.Substring('forest/claude/'.Length)}else{'assets/'+$pin.path}
+            $row=$supplyManifest.files[$source]
+            if(!$row -or $row.path -cne $pin.path -or $row.git_blob -cne $pin.blob -or $row.bytes -ne $pin.bytes){
+                throw "Selected V17 original Jetpack runtime pin differs: $($pin.path)"
+            }
+        }
+        if($supplyManifest.ContainsKey('generator_profile') -or $supplyManifest.files.ContainsKey('assets/models/supply/gasgenerator.glb') -or
+            $supplyManifest.files.ContainsKey('assets/forest-gas-generator.toml')){throw 'The V17 network profile has no selected generator asset or terms.'}
+    }
+    if($tracksAssets -and (@($assetReport.explicit_release_asset_contract.immutable_original_robot_track_pins).Count -ne 2 -or
         $assetReport.explicit_release_asset_contract.inventory.pinned_aliases_previously_verified -ne 54 -or $assetReport.owner_trees_candidate -ne $true)){
         throw 'Exact selected original tracked robot support source/HD bank closure failed.'}
     if($assetReport.fleet_engine_cabin_cues -ne 8 -or @($assetReport.fleet_engine_cabin_original_pins).Count -ne 8){
@@ -437,12 +506,14 @@ These are provenance and available original documents, not a commercial redistri
     Write-Utf8 (Join-Path $stage 'candidate-profile.json') ($descriptor|ConvertTo-Json)
     $profileRole=if($generator){'original Compact Normal+HD+Station+Industry+Storage+Jetpack+tracked robot support+gas generator Solo schema-7'}elseif($tracks){'original Compact Normal+HD+Station+Industry+Storage+Jetpack+tracked robot support Solo schema-7'}elseif($jetpack){'original Normal+HD+Station+Industry+Storage+Jetpack Solo schema-7'}elseif($combined){'original Normal+HD+Station+Industry+Storage Solo schema-6'}else{'original Normal+HD+Station Solo schema-5'}
     if($network){
-        $roleIntro=if($v16){
+        $roleIntro=if($v17){
+            'Mandatory original same-bank HD Combined V17 Host/Guest only; real selected Station, Industry, Storage, Host Fleet, Jetpack source and tracked originals. Static topology needs current original proof/ACK/Grant. No Solo, old profile or far movement, no generator, no claim of unproven dynamic peer jobs/gear.'
+        }elseif($v16){
             'Mandatory same-bank HD V16 Compact Extended Host/Guest only; real original Normal Base, HD tree geometry and on-foot configured tools. Both current scene reads must pass native quarantine. No Solo, Fleet, Industry, Storage Power, paid Station, Jetpack or Sandbox.'
         }elseif($v15){
             'Mandatory V15 Compact Extended Host/Guest only; real original non-HD industry topology. No Solo fallback, HD Station, Storage Power or Jetpack. A guest remains gated until actual current physical scene/ACK/Grant proof.'
         }else{'Genuine Compact Extended Host/Guest and separate Solo routes, original non-HD nature, no HD Station or Industry/Storage capability.'}
-        $roleSlotRead=if($v15 -or $v16){
+        $roleSlotRead=if($v15 -or $v16 -or $v17){
             "Only Host has a private .$hostExtension role file. Continue Host with the intended scope (and actual HostIPv4 for Trusted-LAN hosting); -ContinueRole solo is not valid. Guest has no local save owner."
         }else{
             'Solo and Host use distinct private role files, .forest-globe-compact-extended-checkpoint and .forest-globe-compact-extended-host-checkpoint. When both actually exist, omit -ContinueRole to choose the role in the native Continue menu, or explicitly use -ContinueRole solo or host with the intended scope (and actual HostIPv4 for Trusted-LAN hosting).'
@@ -460,7 +531,7 @@ $(if($v16){'Optional -HdRemoteMovement on the explicit HD V16 launcher defaults 
 Choose Host/Join in the fieldbook. Host creates its actual private invitation only after the real session starts; launcher displays the chosen private output path, NEVER the token. Transfer only the current private invitation file to the intended guest privately; never put the invitation in the package, repository, chat or a public/cloud folder. A fresh launcher invocation provides a fresh path for the next Host lifetime. Existing private LAN is trusted, not encrypted. Never forward a public port; no firewall or interface discovery.
 $roleSlotRead Reuse this exact verified package and package ID for cold Continue; repacking the same source intentionally creates a different private candidate directory.
 Do not launch eisplanet.exe directly or use a legacy slot. No package upload, install or release; optional offline inventory/hash verification: pwsh -File Verify-ForestCandidate.ps1 -Directory .
-Real first start/save/Continue/Guest/Rejoin, accepted tool receipts, $(if(!$v16){'selected Fleet receipts, '})$(if($v16){'same-bank HD Base/tree contact and delayed/revoked physical activation, V16 profile and save isolation, '})$(if($v15){'original industry topology, delayed/revoked current proof, V15 profile and save isolation, '})visual/audio/input and two-PC/performance checks remain separate and have NOT run.
+Real first start/save/Continue/Guest/Rejoin, accepted tool receipts, $(if(!$v16){'selected Fleet receipts, '})$(if($v16){'same-bank HD Base/tree contact and delayed/revoked physical activation, V16 profile and save isolation, '})$(if($v15){'original industry topology, delayed/revoked current proof, V15 profile and save isolation, '})$(if($v17){'same original V17 Station/Industry/Fleet/Tracks/Jetpack source, real current static topology ACK/Grant and revocation, actual selected Host-only ownership and checkpoint isolation, '})visual/audio/input and two-PC/performance checks remain separate and have NOT run.
 "@
     }else{
     Write-Utf8 (Join-Path $stage 'START-HERE.txt') @"
