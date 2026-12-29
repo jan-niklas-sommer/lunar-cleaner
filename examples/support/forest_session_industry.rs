@@ -363,6 +363,17 @@ impl NativeSessionIndustry {
             &&bridge.source_sequence()==Some(read.source_sequence)&&bridge.confirmed_world_time().is_some_and(|t|t.confirmed_frame==read.confirmed_frame))
             .then_some(read.installed_power.as_slice())
     }
+    /// Presentation-only actual completed local owner flow. Guest topology
+    /// V15 has no authenticated live service-flow lane; never infer one.
+    pub(super) fn current_completed_flow(&self,bridge:&GlobalSessionBridge,owner:&ExtendedSessionOwner)->Option<&FlowRead>{
+        let read=self.flow.as_ref()?;
+        let industry=owner.industry()?;
+        (matches!(bridge.role(),SessionRole::Solo|SessionRole::Host)&&bridge.fault().is_none()&&owner.fault().is_none()
+            &&!owner.station_activation_pending()&&!industry.faulted()&&owner.world_identity()==read.world
+            &&bridge.extended_world_identity()==Some(read.world)&&bridge.source_sequence()==Some(read.source_sequence)
+            &&bridge.extended_active_frame().is_none()&&industry.last_tick()==Some(read.confirmed_frame)
+            &&bridge.confirmed_world_time().is_some_and(|t|t.confirmed_frame==read.confirmed_frame)).then_some(read)
+    }
     /// Exactly the still-open actual owner frame (including true zero-dt
     /// committed purchases), the caller's actual sunlight/scene, one domain
     /// tick. No wallclock or second receipt path. The caller closes the

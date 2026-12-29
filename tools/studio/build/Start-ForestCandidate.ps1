@@ -121,6 +121,12 @@ try {
         No-Reparse $p
         if(!(Test-Path -LiteralPath $p -PathType Leaf)){throw "Candidate file missing: $p"}
     }
+    # All selected candidates have the separate two original supply PCM
+    # inputs. No generated idle loop or asset fallback on launch.
+    foreach($pin in @(@{path='audio/world/charge.wav';bytes=144044},@{path='audio/world/gas.wav';bytes=115244})){
+        $p=Join-Path $assets $pin.path;No-Reparse $p
+        if(!(Test-Path -LiteralPath $p -PathType Leaf) -or (Get-Item -LiteralPath $p).Length -ne $pin.bytes){throw "Required original supply PCM missing or invalid: $($pin.path)"}
+    }
     if($v15){
         # Startup existence only; the separate offline verifier checks the
         # exact Git/source/runtime bytes and GLB/notice closure.

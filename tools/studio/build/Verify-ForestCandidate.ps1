@@ -157,6 +157,15 @@ foreach($path in $cabinPins.Keys){
         $rows[0].runtime_path -cne $path -or $rows[0].git_blob -cne $cabinPins[$path] -or $rows[0].bytes -ne 259244){
         throw "Missing or altered exact original cabin runtime cue: $path"}
 }
+# Separate exact original supply loops, never fold them into the historic
+# 19 industry model/trim/robot rows. Require real immutable runtime bytes.
+foreach($pin in @(@{path='audio/world/charge.wav';blob='05fb0ba474eedabbe5a0ed4952e67a00f5c01551';bytes=144044},
+                   @{path='audio/world/gas.wav';blob='cc6cdb2f9a7acda5a0ce37cdac5a329cc3c8368c';bytes=115244})){
+    $source='assets/'+$pin.path;$relative='runtime-assets/'+$pin.path;$file=$a.files[$source]
+    if(!$file -or $file.path -cne $pin.path -or $file.git_blob -cne $pin.blob -or $file.bytes -ne $pin.bytes){throw "Invalid original supply PCM: $source"}
+    Require-File $relative
+    if($all[$relative].sha256 -cne $file.sha256 -or $all[$relative].bytes -ne $pin.bytes){throw "Original supply PCM runtime differs: $relative"}
+}
 # The mixed profile uses the same verified fieldbook asset contract but its
 # actual industry closure is not optional. Independently require the concrete
 # runtime destinations and their immutable source rows, not just a count.

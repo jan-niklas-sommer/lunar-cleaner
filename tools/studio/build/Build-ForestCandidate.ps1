@@ -250,6 +250,15 @@ try {
     # seven original trim maps and two original robot audio cues. The source
     # contract verifies their immutable bytes and actual GLB dependencies.
     if(($combined -or $network) -and $assetReport.industry_original_payloads -ne 19){throw 'Exact selected fieldbook industry asset closure failed.'}
+    # Separate original supply PCM rows; keep the historic 19-payload
+    # industry model/trim/robot contract unchanged. The verified manifest
+    # already proves the exact source Git tree, runtime hashes and notices.
+    $supplyManifest=Get-Content -LiteralPath $assetManifest -Raw|ConvertFrom-Json -AsHashtable
+    foreach($pin in @(@{path='audio/world/charge.wav';blob='05fb0ba474eedabbe5a0ed4952e67a00f5c01551';bytes=144044},
+                       @{path='audio/world/gas.wav';blob='cc6cdb2f9a7acda5a0ce37cdac5a329cc3c8368c';bytes=115244})){
+        $row=$supplyManifest.files['assets/'+$pin.path]
+        if(!$row -or $row.path -cne $pin.path -or $row.git_blob -cne $pin.blob -or $row.bytes -ne $pin.bytes){throw "Required original supply PCM differs: $($pin.path)"}
+    }
     if($jetpack -and $assetReport.jetpack_original_payloads -ne 7){throw 'Exact original V7 Jetpack model/catalog/PCM closure failed.'}
     if($assetReport.fleet_engine_cabin_cues -ne 8 -or @($assetReport.fleet_engine_cabin_original_pins).Count -ne 8){
         throw 'Exact eight original Firing Order cabin PCM source rows missing.'}

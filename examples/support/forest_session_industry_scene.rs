@@ -834,6 +834,17 @@ impl IndustryPresentation{
                 self.network_fields.get(id).is_some_and(|(f,b)|f==frame&&b.min==*min&&b.max==*max)))
     }
     fn clear_network_fields(&mut self){self.network_fields.clear();}
+    /// Exact current paid original, propagated in this observer chart. The
+    /// authored connector is an audible position, never a service permit.
+    pub(super) fn audio_source_ready(&self,world:&World,building:&Building,pilot:LocalFrame)->Option<DVec3>{
+        let r=self.rows.get(&building.id)?;
+        if !r.prepared||r.b.id!=building.id||r.b.kind!=building.kind||r.b.ground!=building.ground||r.last_view!=pilot{return None;}
+        let source=world.get_resource::<IndustryModels>()?.entry(world,building.kind)?;
+        let expected=global_decor_render::DecorBodyPose::from_frame(r.frame).transform(pilot).compute_affine();
+        if !current_original_instance(world,r.root,&source.scene,expected,true,false){return None;}
+        let point=r.frame.local_to_body(r.shape.connector_center.as_dvec3());
+        point.is_finite().then_some(point)
+    }
     /// Movement's actual obstruction check must call this same paid-root
     /// envelope, including hidden/pending renderer rows; not a visual-only tag.
     pub(super) fn has_rows(&self)->bool{!self.rows.is_empty()||!self.network_fields.is_empty()}

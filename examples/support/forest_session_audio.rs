@@ -5,6 +5,8 @@ use bevy::{audio::{AudioSink,AudioSinkPlayback,GlobalVolume,Volume},input_focus:
 use global_session_audio::{MenuCue,SessionAudioBridge,SessionAudioRead,SessionMenuAudio,SessionMenuCues};
 #[path="forest_session_robot_audio.rs"]
 mod robot_audio;
+#[path="forest_session_supply_audio.rs"]
+mod supply_audio;
 #[path="forest_session_audio_groups.rs"]
 mod groups;
 pub(super) use groups::{AudioGroup,NativeAudioGroups,group_gain,apply_group,apply_master};
@@ -237,7 +239,11 @@ pub(super) fn install(app:&mut App,root:PathBuf,fieldbook:bool) {
         // leave its old wind/action/melt/foot entities in the actual game.
         .add_systems(PostUpdate,present_audio.after(native_object_scene).after(global_living_nature::LivingNatureReady));
     if fieldbook {
-        app.init_resource::<MenuQueue>()
+        app.init_resource::<MenuQueue>().init_resource::<supply_audio::SupplyAudioMix>()
+            // Same current session read and existing real camera, after
+            // propagated paid originals and actual loading visibility.
+            .add_systems(PostUpdate,supply_audio::present.after(native_book::NativeBookVisibilityReady)
+                .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate).before(present_audio))
             .add_observer(navigation_action)
             .add_systems(PostUpdate,(focus_cue,present_menu_audio).chain().after(native_object_scene));
     }
@@ -257,6 +263,10 @@ fn load_audio(mut commands:Commands,root:Res<AudioSourceRoot>,mut clips:ResMut<A
         match robot_audio::RobotAudioCues::original(&root.root,&mut clips){
             Ok(cues)=>{commands.insert_resource(cues);}
             Err(e)=>eprintln!("E268_NATIVE_ROBOT_AUDIO original bank unavailable: {e}"),
+        }
+        match supply_audio::SupplyAudioCues::original(&root.root,&mut clips){
+            Ok(cues)=>{commands.insert_resource(cues);}
+            Err(e)=>eprintln!("E270_NATIVE_SUPPLY_AUDIO original bank unavailable: {e}"),
         }
         match SessionMenuCues::load_originals(&root.root,&mut clips) {
             Ok(cues)=>{commands.insert_resource(cues);}
