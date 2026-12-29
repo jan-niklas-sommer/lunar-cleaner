@@ -5,14 +5,19 @@
 //! A future selected paid owner must validate its typed ledger and binding
 //! BEFORE supplying the checked reserve; current native mode never does.
 use super::MovementSettings;
-use serde::Deserialize;
+use serde::{Deserialize,Serialize};
 use std::{fs,path::Path};
 
 /// The exact existing legacy `[jetpack]` immutable selected TOML terms, not
 /// a second tuning table, reinterpreted in the real Forest movement units.
-#[derive(Clone,Copy,Debug,PartialEq,Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone,Copy,Debug,PartialEq)]
 pub(crate) struct FrozenJetpackProfile{
+    preis:f64,reserve_s:f64,regeneration_s_pro_s:f64,zuendverzoegerung_s:f64,
+    schub_m_pro_s2:f64,max_steigrate_m_pro_s:f64,lufttempo_m_pro_s:f64,luft_beschleunigung_m_pro_s2:f64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawJetpackTerms{
     preis:f64,reserve_s:f64,regeneration_s_pro_s:f64,zuendverzoegerung_s:f64,
     schub_m_pro_s2:f64,max_steigrate_m_pro_s:f64,lufttempo_m_pro_s:f64,luft_beschleunigung_m_pro_s2:f64,
 }
@@ -23,9 +28,13 @@ impl FrozenJetpackProfile{
         Self::from_toml(&source,movement).map_err(|e|format!("{}: {e}",path.display()))
     }
     pub(crate) fn from_toml(source:&str,movement:&MovementSettings)->Result<Self,String>{
-        #[derive(Deserialize)]struct Config{jetpack:FrozenJetpackProfile}
+        #[derive(Deserialize)]struct Config{jetpack:RawJetpackTerms}
         let cfg:Config=toml::from_str(source).map_err(|e|e.to_string())?;
-        cfg.jetpack.validate(movement).map_err(str::to_string)?;Ok(cfg.jetpack)
+        let r=cfg.jetpack;
+        let selected=Self{preis:r.preis,reserve_s:r.reserve_s,regeneration_s_pro_s:r.regeneration_s_pro_s,
+            zuendverzoegerung_s:r.zuendverzoegerung_s,schub_m_pro_s2:r.schub_m_pro_s2,max_steigrate_m_pro_s:r.max_steigrate_m_pro_s,
+            lufttempo_m_pro_s:r.lufttempo_m_pro_s,luft_beschleunigung_m_pro_s2:r.luft_beschleunigung_m_pro_s2};
+        selected.validate(movement).map_err(str::to_string)?;Ok(selected)
     }
     fn terms(self)->[f64;8]{[self.preis,self.reserve_s,self.regeneration_s_pro_s,self.zuendverzoegerung_s,
         self.schub_m_pro_s2,self.max_steigrate_m_pro_s,self.lufttempo_m_pro_s,self.luft_beschleunigung_m_pro_s2]}
@@ -46,9 +55,10 @@ impl FrozenJetpackProfile{
     }
     /// Typed future Extended identity must bind THESE exact immutable bits;
     /// never derive entitlement or price from the current reserve.
+    pub(crate) fn frozen_bits(self)->[u64;8]{self.terms().map(f64::to_bits)}
     pub(crate) fn frozen_bytes(self)->Vec<u8>{
         let mut bytes=b"ForestJetpackOriginalV1\0".to_vec();
-        for term in self.terms(){bytes.extend(term.to_bits().to_le_bytes());}bytes
+        for term in self.frozen_bits(){bytes.extend(term.to_le_bytes());}bytes
     }
     pub(crate) fn price(self)->f64{self.preis}
     pub(crate) fn reserve_capacity_s(self)->f64{self.reserve_s}
@@ -59,7 +69,7 @@ impl FrozenJetpackProfile{
 /// Durable subset only. Real ownership/payment and per-player identity are
 /// separate typed ledger requirements. No serde/default that could silently
 /// turn absent purchase or malformed old data into a full reserve.
-#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+#[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
 pub(crate) struct JetpackReserveRecord{pub reserve_bits:u64,pub ignition_sequence:u64}
 #[derive(Clone,Debug,PartialEq)]
 pub(crate) struct ConfirmedJetpackReserve{

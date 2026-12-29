@@ -140,7 +140,7 @@ impl FrozenFleetWireInputs{
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub(crate) struct ExtendedProfileIdentity { base:u64, digest:u64, world_time:bool, configured_heat:bool,research:bool,
     fleet_limits:Option<FleetWireLimits>,fleet_wire_inputs:Option<FrozenFleetWireInputs>,
-    normal_scene:bool,compact_solo_storage:bool,compact_network_storage:bool }
+    normal_scene:bool,compact_solo_storage:bool,compact_network_storage:bool,jetpack_solo:bool }
 impl ExtendedProfileIdentity {
     pub(crate) fn from_validated_frozen_terms(
         profile:&GlobalSaveProfile, economy:&ForestEconomy, settings:&StorySettings,
@@ -176,14 +176,14 @@ impl ExtendedProfileIdentity {
         let fleet_wire_inputs=fleet_wire_terms.map(|terms|FrozenFleetWireInputs::new(profile.identity().radius_m,terms));
         let fleet_limits=fleet_wire_inputs.as_ref().map(|inputs|inputs.rebound(digest)).transpose()?;
         Ok(Self{base,digest,world_time,configured_heat,research:research_enabled,fleet_limits,fleet_wire_inputs,
-            normal_scene:false,compact_solo_storage:false,compact_network_storage:false})
+            normal_scene:false,compact_solo_storage:false,compact_network_storage:false,jetpack_solo:false})
     }
     /// Only the explicit native selected Solo profile extends a fully
     /// validated existing immutable token with its distinct normal scene
     /// contract. No bytes change in historical/absent selection; no second
     /// network protocol or guessed profile identifier is introduced.
     pub(crate) fn with_normal_scene(mut self,scene_terms:&[u8])->Result<Self,String>{
-        if self.compact_solo_storage||self.compact_network_storage||self.normal_scene||!self.world_time||!self.research||self.fleet_limits.is_some()
+        if self.compact_solo_storage||self.compact_network_storage||self.normal_scene||self.jetpack_solo||!self.world_time||!self.research||self.fleet_limits.is_some()
             ||scene_terms.is_empty()||scene_terms.len()>16*1024{
             return Err("invalid explicit normal Solo scene terms".into());
         }
@@ -201,7 +201,7 @@ impl ExtendedProfileIdentity {
     /// Solo cannot publish the base Fleet wire limits under a new digest;
     /// the distinct normal-scene flag rejects every network constructor.
     pub(crate) fn with_normal_station_scene(mut self,scene_terms:&[u8],station_terms:&[u8])->Result<Self,String>{
-        if self.compact_solo_storage||self.compact_network_storage||self.normal_scene||!self.world_time||!self.research||self.fleet_limits.is_none()
+        if self.compact_solo_storage||self.compact_network_storage||self.normal_scene||self.jetpack_solo||!self.world_time||!self.research||self.fleet_limits.is_none()
             ||scene_terms.is_empty()||scene_terms.len()>16*1024
             ||station_terms.is_empty()||station_terms.len()>128*1024{
             return Err("invalid explicit normal Solo station terms".into());
@@ -214,6 +214,24 @@ impl ExtendedProfileIdentity {
         if digest==0||digest==old{return Err("invalid station scene authority fingerprint".into());}
         self.digest=digest;self.normal_scene=true;self.fleet_limits=None;self.fleet_wire_inputs=None;Ok(self)
     }
+    /// Explicit separately selected local Solo original Jetpack capability,
+    /// applied AFTER actual normal/Station terms, BEFORE any compact storage
+    /// selection. The caller supplies the actual independently validated
+    /// immutable eight-term profile bytes, never runtime reserve or price.
+    pub(crate) fn with_jetpack_solo_terms(mut self,terms:&[u8])->Result<Self,String>{
+        if self.jetpack_solo||self.compact_solo_storage||self.compact_network_storage||!self.world_time
+            ||terms.is_empty()||terms.len()>256{return Err("invalid explicit Solo jetpack identity".into());}
+        let old=self.digest;
+        let digest=b"ExplicitForestJetpackSoloV1\0".iter().copied()
+            .chain((terms.len() as u32).to_le_bytes()).chain(terms.iter().copied())
+            .fold(old,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+        if digest==old||digest==0{return Err("invalid selected Solo jetpack fingerprint".into());}
+        self.digest=digest;self.jetpack_solo=true;
+        // Fleet's actual local typed terms are already part of old digest;
+        // explicitly local selected pack never publishes a V6 wire table.
+        self.fleet_limits=None;self.fleet_wire_inputs=None;Ok(self)
+    }
+    pub(crate) fn jetpack_solo_enabled(&self)->bool{self.jetpack_solo}
     /// Explicit local compact storage over the exact already validated
     /// V3/V4/V5 immutable identity, including normal HD/station terms.
     /// No legacy bytes change and no network lane receives this profile.
@@ -234,7 +252,7 @@ impl ExtendedProfileIdentity {
     /// gets revalidated using the *original* immutable physical/economy terms
     /// and newly computed digest, never the old profile or a permissive table.
     pub(crate) fn with_compact_network_storage(mut self)->Result<Self,String>{
-        if self.compact_solo_storage||self.compact_network_storage||self.normal_scene
+        if self.compact_solo_storage||self.compact_network_storage||self.normal_scene||self.jetpack_solo
             ||self.fleet_limits.is_some()!=self.fleet_wire_inputs.is_some(){
             return Err("invalid explicit compact extended network selection".into());
         }
@@ -337,7 +355,7 @@ impl GlobalCoopWorld {
         network:WorldIdentity,identity:ExtendedProfileIdentity,
     )->Result<Self,String> {
         identity.validate_base(profile,economy,settings)?;
-        if identity.compact_solo_storage||identity.normal_scene||network.epoch==0 || network.profile!=identity.fingerprint() {
+        if identity.compact_solo_storage||identity.normal_scene||identity.jetpack_solo||network.epoch==0 || network.profile!=identity.fingerprint() {
             return Err("foreign or Solo-only extended globe coop world".into());
         }
         let compact_frost=identity.compact_network_storage();
@@ -393,7 +411,7 @@ impl GlobalCoopWorld {
         if let Some(identity)=&self.extended {
             let settings=self.story_settings.as_ref().ok_or("extended globe missing story settings")?;
             if profile.identity()!=&self.save_world || self.network.profile!=identity.fingerprint()
-                ||identity.compact_network_storage()!=self.compact_frost||identity.compact_solo_storage||identity.normal_scene
+                ||identity.compact_network_storage()!=self.compact_frost||identity.compact_solo_storage||identity.normal_scene||identity.jetpack_solo
                 ||identity.fleet_limits.as_ref().is_some_and(|limits|limits.profile_id()!=self.network.profile) {
                 return Err("foreign extended coop authority".into());
             }

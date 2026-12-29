@@ -50,7 +50,7 @@ pub(crate) fn validated_compact_extended_identity(
 pub(crate) fn validated_compact_extended_network_identity(
     context:&CheckpointContext<'_>,economy:&ForestEconomy,profiles:&ExtendedProfiles,
 )->Result<ExtendedProfileIdentity,String>{
-    if profiles.normal_scene.is_some()||profiles.station.is_some()||profiles.storage_power{
+    if profiles.normal_scene.is_some()||profiles.station.is_some()||profiles.storage_power||profiles.jetpack.is_some(){
         return Err("compact Extended network cannot select unreplicated normal/Station/storage terms".into());
     }
     validated_extended_identity(context,economy,profiles)?.with_compact_network_storage()
@@ -82,6 +82,7 @@ pub(crate) struct CompactExtendedLoaded{
     pub(crate) garage:Option<ValidatedGarageLedger>,
     pub(crate) stats:Option<GlobalProgressStats>,
     pub(crate) time:Option<crate::global_world_time::GlobalWorldTime>,
+    pub(crate) jetpack:Option<JetpackReserveRecord>,
 }
 
 /// Actual one live authority and whole-frame retained domain witness.
@@ -261,8 +262,8 @@ fn finish(cp:CompactExtendedCheckpoint,checked:CheckedRestore)->Result<CompactEx
         CompactExtendedRole::Solo=>global_checkpoint::finish_compact_extended_core(cp.core,economy)?,
         CompactExtendedRole::Host=>global_checkpoint::finish_compact_extended_host_core(cp.core,economy)?,
     };
-    let RestoredExtendedSections{ledger,industry,research,garage,stats,time}=domains;
-    Ok(CompactExtendedLoaded{core,ledger,industry,research,garage,stats,time})
+    let RestoredExtendedSections{ledger,industry,research,garage,stats,time,jetpack}=domains;
+    Ok(CompactExtendedLoaded{core,ledger,industry,research,garage,stats,time,jetpack})
 }
 fn read_checkpoint(
     path:&Path,context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,expectation:CheckpointExpectation,
@@ -338,7 +339,7 @@ pub(crate) fn load_compact_extended_host_checkpoint_successor(
 fn same_sections(a:ExtendedSectionsRead<'_>,b:ExtendedSectionsRead<'_>)->Result<bool,String>{
     // Exact canonical typed metadata roundtrip, bounded domain payloads
     // only; don't clone/re-encode the whole physical Frost to compare.
-    Ok(a.industry==b.industry&&a.research==b.research&&a.stats==b.stats&&a.station==b.station
+    Ok(a.industry==b.industry&&a.research==b.research&&a.stats==b.stats&&a.station==b.station&&a.jetpack==b.jetpack
         &&encode_required(a.ledger)?==encode_required(b.ledger)?
         &&encode_optional(a.garage)?==encode_optional(b.garage)?
         &&encode_optional(a.time.as_ref())?==encode_optional(b.time.as_ref())?

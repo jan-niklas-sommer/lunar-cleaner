@@ -24,6 +24,7 @@ use crate::{
     global_supply::{self,BuildKind,BuildQuote,Building,BuildingId,ConsumerId,GasFieldId,ServiceNeed,ServiceRequest,
         ConsumedServiceGrant,InstalledServiceGrant},
     global_world_time::{ConfirmedWorldFrame,WorldTimeSnapshot},global_object_frost::ObjectPresentationStamp,
+    global_movement::jetpack::{FrozenJetpackProfile,ConfirmedJetpackReserve,JetpackReserveRecord,JetpackStep},
     layout::ForestLayout,preview_coop::{JoinTicket,TransportScope},preview_economy::{ForestEconomy,ResearchHeatFactors},
     replica::WorldIdentity,save::ForestWorldIdentity,thaw::{FINE_FACE_RESOLUTION,FrostCell,FrostSurface,FrostTileSnapshot,FrostTileState,ThawDelta},
 };
@@ -82,7 +83,7 @@ fn load_profiles_with_storage(root:&Path,select:ExtendedSelection,storage_power:
     }).transpose()?;
     let fleet=select.fleet.then(||FleetProfiles::from_toml(&balance)?.for_global_field(FINE_FACE_RESOLUTION)).transpose()?;
     Ok(ExtendedProfiles{industry,industry_environment,research,fleet,progress_stats:select.progress_stats,world_time:select.world_time,
-        configured_heat:select.configured_heat,storage_power,normal_scene:None,station:None})
+        configured_heat:select.configured_heat,storage_power,normal_scene:None,station:None,jetpack:None})
 }
 fn load_normal_profiles(start:&SessionStart<'_>,selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank)
     ->Result<ExtendedProfiles,String>{
@@ -129,6 +130,14 @@ fn load_station_profiles_mode(start:&SessionStart<'_>,selection:ExtendedSelectio
 /// the one actual detached fresh/restore authority.
 pub(crate) struct PreparedStationProfile{profiles:ExtendedProfiles,forest:ForestWorldIdentity,root:PathBuf,plan:NormalHomebasePlan}
 impl PreparedStationProfile{
+    /// Explicit local Solo V7 over this exact already prepared normal
+    /// original Station/combined profile. Existing constructors opt out.
+    pub(crate) fn with_jetpack_selected(mut self,start:&SessionStart<'_>)->Result<Self,String>{
+        if start.sandbox||start.asset_root.canonicalize().map_err(|e|e.to_string())?!=self.root||start.profile.identity()!=&self.forest{
+            return Err("foreign prepared original Station Jetpack selection".into());
+        }
+        select_jetpack_profile(start,&mut self.profiles)?;Ok(self)
+    }
     pub(crate) fn station_selection(&self)->&FrozenStationSelection{self.profiles.station.as_ref().expect("actual prepared station selection")}
     pub(crate) fn fleet_profile(&self)->&FleetProfiles{self.profiles.fleet.as_ref().expect("actual prepared station Fleet")}
     pub(crate) fn combined_station_industry_enabled(&self)->bool{self.profiles.industry.is_some()&&self.profiles.storage_power}
@@ -139,8 +148,17 @@ impl PreparedStationProfile{
             ||self.profiles.normal_scene.as_ref()!=Some(&actual)||!self.station_selection().matches_plan(&self.plan)
             ||!self.station_selection().matches_verified_fleet_bank(start.asset_root,fleet_bank){
             return Err("foreign or changed actual prepared original station/HD Fleet context".into());
+        }
+        if let Some(selected)=self.profiles.jetpack{
+            if FrozenJetpackProfile::load(start.asset_root,&start.spawn.movement_settings)?!=selected{
+                return Err("changed actual prepared original Jetpack terms".into());
+            }
         }Ok(())
     }
+}
+fn select_jetpack_profile(start:&SessionStart<'_>,profiles:&mut ExtendedProfiles)->Result<(),String>{
+    if start.sandbox||!profiles.world_time||profiles.jetpack.is_some(){return Err("invalid explicit timed local Solo Jetpack selection".into());}
+    profiles.jetpack=Some(FrozenJetpackProfile::load(start.asset_root,&start.spawn.movement_settings)?);Ok(())
 }
 fn context<'a>(start:&SessionStart<'a>)->CheckpointContext<'a> {
     CheckpointContext{profile:start.profile,layout:start.layout,story_settings:start.story_settings,
@@ -381,6 +399,9 @@ pub(crate) struct ExtendedSessionOwner {
     compact_storage:bool,
     ledger:SharedExternalLedger,industry:Option<IndustryState>,research:Option<GlobalResearch>,
     stats:Option<GlobalProgressStats>,receipts:ProgressBatch,fault:Option<String>,station_activation_pending:bool,
+    // One actual selected local Solo reserve, owned by this same typed
+    // external/session owner. No mirrored bridge/vehicle/guest reserve.
+    jetpack:Option<ConfirmedJetpackReserve>,
 }
 /// Synchronous capture alternative; Compact borrows the same real mask
 /// and cannot escape through the historical owned leaf-checkpoint API.
@@ -395,6 +416,31 @@ impl ExtendedSessionOwner {
     }
     pub(crate) fn fresh_solo_with_storage_power(start:&SessionStart<'_>,selection:ExtendedSelection)->Result<PreparedExtendedSession,String>{
         Self::fresh_solo_selected(start,selection,true)
+    }
+    /// Explicit timed local Solo V7, existing original normal plan if
+    /// selected. Use PreparedStationProfile.with_jetpack_selected for the
+    /// separate actual original Station/combined scene. No native default.
+    pub(crate) fn fresh_solo_with_jetpack(start:&SessionStart<'_>,selection:ExtendedSelection,storage_power:bool,compact_storage:bool,
+        normal:Option<(&NormalHomebasePlan,&VerifiedOwnerTreeBank)>)->Result<PreparedExtendedSession,String>{
+        let mut profiles=match normal{
+            Some((plan,bank)) if !storage_power=>load_normal_profiles(start,selection,plan,bank)?,
+            Some(_)=>return Err("selected normal Jetpack with storage needs prepared combined Station".into()),
+            None=>load_profiles_with_storage(start.asset_root,selection,storage_power)?,
+        };
+        select_jetpack_profile(start,&mut profiles)?;
+        Self::fresh_solo_from_profiles_mode(start,profiles,compact_storage)
+    }
+    pub(crate) fn resume_selected_solo_with_jetpack(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,storage_power:bool,
+        compact_storage:bool,normal:Option<(&NormalHomebasePlan,&VerifiedOwnerTreeBank)>,minimum_source:u64,witness:&impl ExtendedSceneWitness)
+        ->Result<PreparedExtendedSession,String>{
+        let mut profiles=match normal{
+            Some((plan,bank)) if !storage_power=>load_normal_profiles(start,selection,plan,bank)?,
+            Some(_)=>return Err("selected normal Jetpack with storage needs prepared combined Station".into()),
+            None=>load_profiles_with_storage(start.asset_root,selection,storage_power)?,
+        };
+        select_jetpack_profile(start,&mut profiles)?;
+        if compact_storage{Self::resume_selected_compact_solo_from_profiles(start,path,profiles,minimum_source,witness)}
+        else{Self::resume_selected_solo_from_profiles(start,path,profiles,minimum_source,witness)}
     }
     fn fresh_solo_selected(start:&SessionStart<'_>,selection:ExtendedSelection,storage_power:bool)->Result<PreparedExtendedSession,String>{
         let profiles=load_profiles_with_storage(start.asset_root,selection,storage_power)?;
@@ -542,7 +588,7 @@ impl ExtendedSessionOwner {
         if bridge.compact_extended_network_selected()!=(compact_storage&&mode==AuthorityMode::NormalHost)
             ||frost.is_compact()!=compact_storage||economy.compact_paid_area_bits().is_some()!=compact_storage
             ||frontier!=0||economy.area()!=0.0||economy.sandbox()||economy.configured_heat_enabled()!=profiles.configured_heat
-            ||profiles.normal_scene.is_some()&&mode!=AuthorityMode::NormalSolo
+            ||(profiles.normal_scene.is_some()||profiles.jetpack.is_some())&&mode!=AuthorityMode::NormalSolo
             ||bridge.fault().is_some()
             ||profiles.world_time!=bridge.confirmed_world_time().is_some()
             ||bridge.confirmed_world_time().is_some_and(|t|t.confirmed_frame!=0) {
@@ -559,7 +605,7 @@ impl ExtendedSessionOwner {
         let research=profiles.research.as_ref().map(|p|GlobalResearch::new(p.clone(),&view)).transpose()?;
         let stats=profiles.progress_stats.then(||GlobalProgressStats::new(&view)).transpose()?;
         let station_activation_pending=profiles.station.is_some();
-        let state=Self{profiles,world,forest,mode,compact_storage,ledger,industry,research,stats,receipts:ProgressBatch::default(),fault:None,station_activation_pending};
+        let state=Self{profiles,world,forest,mode,compact_storage,ledger,industry,research,stats,receipts:ProgressBatch::default(),fault:None,station_activation_pending,jetpack:None};
         state.bind_research_consumers(bridge)?;state.check_bridge_binding(bridge)?;Ok(state)
     }
     pub(crate) fn resume_solo(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,world:WorldIdentity,
@@ -633,9 +679,9 @@ impl ExtendedSessionOwner {
         ->Result<PreparedExtendedSession,String>{
         let ctx=context(start);
         let identity=global_extended_checkpoint::validated_compact_extended_identity(&ctx,&loaded.core.economy,&profiles)?;
-        let CompactExtendedLoaded{core,ledger,industry,research,garage,stats,time}=loaded;
+        let CompactExtendedLoaded{core,ledger,industry,research,garage,stats,time,jetpack}=loaded;
         let mut bridge=GlobalSessionBridge::resume_compact_extended_solo(start,identity,world,core,time)?;
-        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats)?;
+        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats,jetpack)?;
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:garage})
     }
     fn resume_selected_solo_from_profiles(start:&SessionStart<'_>,path:&Path,profiles:ExtendedProfiles,
@@ -649,9 +695,9 @@ impl ExtendedSessionOwner {
         ->Result<PreparedExtendedSession,String> {
         let ctx=context(start);
         let identity=global_extended_checkpoint::validated_extended_identity(&ctx,&loaded.core.economy,&profiles)?;
-        let ExtendedLoaded{core,ledger,industry,research,garage,stats,time}=loaded;
+        let ExtendedLoaded{core,ledger,industry,research,garage,stats,time,jetpack}=loaded;
         let mut bridge=GlobalSessionBridge::resume_extended_solo(start,identity,world,core,time)?;
-        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats)?;
+        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats,jetpack)?;
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:garage})
     }
     pub(crate) fn resume_host_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
@@ -680,27 +726,35 @@ impl ExtendedSessionOwner {
         let(world,loaded)=global_extended_checkpoint::load_selected_compact_extended_host_checkpoint(path,&ctx,&profiles,
             expected_world,minimum_source,COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness)?;
         let identity=global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,&loaded.core.economy,&profiles)?;
-        let CompactExtendedLoaded{core,ledger,industry,research,garage,stats,time}=loaded;
+        let CompactExtendedLoaded{core,ledger,industry,research,garage,stats,time,jetpack}=loaded;
         let mut bridge=GlobalSessionBridge::resume_compact_extended_host_scoped(start,address,scope,identity,world,core,time)?;
         if !bridge.compact_extended_network_selected(){return Err("actual restored compact extended Host identity missing".into());}
-        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats)?;
+        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats,jetpack)?;
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:garage})
     }
     fn prepare_loaded_host(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,profiles:ExtendedProfiles,
         world:WorldIdentity,loaded:ExtendedLoaded)->Result<PreparedExtendedSession,String> {
         let ctx=context(start);
         let identity=global_extended_checkpoint::validated_extended_identity(&ctx,&loaded.core.economy,&profiles)?;
-        let ExtendedLoaded{core,ledger,industry,research,garage,stats,time}=loaded;
+        let ExtendedLoaded{core,ledger,industry,research,garage,stats,time,jetpack}=loaded;
         let mut bridge=GlobalSessionBridge::resume_extended_host_scoped(start,address,scope,identity,world,core,time)?;
-        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats)?;
+        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats,jetpack)?;
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:garage})
     }
     fn from_restored(bridge:&mut GlobalSessionBridge,profiles:ExtendedProfiles,world:WorldIdentity,ledger:SharedExternalLedger,
-        industry:Option<IndustryState>,research:Option<GlobalResearch>,stats:Option<GlobalProgressStats>)->Result<Self,String> {
+        industry:Option<IndustryState>,research:Option<GlobalResearch>,stats:Option<GlobalProgressStats>,jetpack:Option<JetpackReserveRecord>)->Result<Self,String> {
         let station_activation_pending=profiles.station.is_some();
-        let state=Self{profiles,world,forest:bridge.profile().identity().clone(),mode:role(bridge)?,
+        let mode=role(bridge)?;
+        if profiles.jetpack.is_some()&&mode!=AuthorityMode::NormalSolo||ledger.jetpack_owned()!=jetpack.is_some(){
+            return Err("restored selected Solo Jetpack role/paid reserve mismatch".into());
+        }
+        let jetpack=match (profiles.jetpack.as_ref(),jetpack){
+            (Some(p),Some(record))=>Some(ConfirmedJetpackReserve::from_confirmed_record(p,record).map_err(str::to_string)?),
+            (_,None)=>None,(None,Some(_))=>return Err("restored reserve without selected Jetpack".into()),
+        };
+        let state=Self{profiles,world,forest:bridge.profile().identity().clone(),mode,
             compact_storage:bridge.compact_extended_selected(),ledger,
-            industry,research,stats,receipts:ProgressBatch::default(),fault:None,station_activation_pending};
+            industry,research,stats,receipts:ProgressBatch::default(),fault:None,station_activation_pending,jetpack};
         state.bind_research_consumers(bridge)?;state.check_bridge_binding(bridge)?;Ok(state)
     }
     pub(crate) fn world_identity(&self)->WorldIdentity{self.world}
@@ -711,6 +765,27 @@ impl ExtendedSessionOwner {
         self.profiles.station.is_some()&&self.profiles.industry.is_some()&&self.profiles.storage_power
     }
     pub(crate) fn compact_storage_enabled(&self)->bool{self.compact_storage}
+    pub(crate) fn jetpack_selected(&self)->bool{self.profiles.jetpack.is_some()}
+    pub(crate) fn jetpack_owned(&self)->bool{self.jetpack.is_some()&&self.ledger.jetpack_owned()}
+    pub(crate) fn jetpack_profile(&self)->Option<&FrozenJetpackProfile>{self.profiles.jetpack.as_ref()}
+    pub(crate) fn jetpack_record(&self)->Option<JetpackReserveRecord>{self.jetpack.as_ref().map(ConfirmedJetpackReserve::record)}
+    pub(crate) fn jetpack_thrust(&self)->Option<f32>{self.jetpack.as_ref().map(ConfirmedJetpackReserve::thrust)}
+    pub(crate) fn jetpack_reserve_fraction(&self)->Option<f64>{Some(self.jetpack.as_ref()?.reserve_fraction(self.profiles.jetpack.as_ref()?))}
+    pub(crate) fn stop_jetpack(&mut self){if let Some(pack)=self.jetpack.as_mut(){pack.stop();}}
+    /// Actual selected Solo scope for the existing runtime. The native
+    /// caller must provide only current accepted controls and held-input
+    /// lease. Unknown scene, menu, seat or binding revokes the ephemeral
+    /// pack step without refilling its paid reserve.
+    pub(crate) fn jetpack_step<'a>(&'a mut self,bridge:&GlobalSessionBridge,controls_ready:bool,held:bool)->Result<Option<JetpackStep<'a>>,String>{
+        if let Err(e)=self.check_bridge(bridge){self.stop_jetpack();return Err(e);}
+        if self.mode!=AuthorityMode::NormalSolo||!controls_ready||bridge.station_solo_pending()||bridge.station_solo_seated(){
+            self.stop_jetpack();return Ok(None);
+        }
+        let Some(profile)=self.profiles.jetpack.as_ref()else{return Ok(None);};
+        profile.validate(bridge.runtime().settings()).map_err(str::to_string)?;
+        let Some(reserve)=self.jetpack.as_mut()else{return Ok(None);};
+        Ok(Some(JetpackStep::from_confirmed_owner(profile,reserve,held)))
+    }
     /// Read back actual selected immutable bytes, never copy a caller's
     /// placement into a previously created authority. The native presenter
     /// must bind its one visible root against these exact read-only terms.
@@ -782,7 +857,8 @@ impl ExtendedSessionOwner {
             ||bridge.compact_extended_selected()!=self.compact_storage
             ||bridge.compact_extended_network_selected()!=(self.compact_storage&&self.mode==AuthorityMode::NormalHost)
             ||role(bridge)?!=self.mode||self.profiles.storage_power!=self.industry.as_ref().and_then(IndustryState::storage_power_evidence).is_some()
-            ||(self.profiles.storage_power||self.profiles.normal_scene.is_some())&&self.mode!=AuthorityMode::NormalSolo
+            ||(self.profiles.storage_power||self.profiles.normal_scene.is_some()||self.profiles.jetpack.is_some())&&self.mode!=AuthorityMode::NormalSolo
+            ||self.ledger.jetpack_owned()!=self.jetpack.is_some()||self.jetpack.is_some()&&self.profiles.jetpack.is_none()
             ||bridge.economy().is_none_or(|e|e.sandbox()
                 ||e.compact_paid_area_bits().is_some()!=self.compact_storage
                 ||e.configured_heat_enabled()!=self.profiles.configured_heat||e.research_heat_factors()!=expected_heat)
@@ -884,7 +960,7 @@ impl ExtendedSessionOwner {
             let view=PassiveOwner{world,forest:&self.forest,mode:self.mode,frontier:story.last_source_sequence(),
                 frost,economy,ledger:&self.ledger,clock,receipts:&[]};
             let parts=ExtendedCapture{ledger:&self.ledger,industry:self.industry.as_ref(),
-                research:self.research.as_ref(),garage:garage.as_ref(),stats:self.stats.as_ref(),time};
+                research:self.research.as_ref(),garage:garage.as_ref(),stats:self.stats.as_ref(),time,jetpack:self.jetpack_record()};
             let cp=match (replica,self.compact_storage,self.mode){
                 (ExtendedReplicaCapture::Solo,true,AuthorityMode::NormalSolo)=>
                     CapturedExtended::Compact(global_extended_checkpoint::capture_compact_extended_checkpoint(ctx,&self.profiles,&view,
@@ -967,6 +1043,43 @@ impl ExtendedSessionOwner {
         // the still-held admission without minting money or reusing its ID.
         if let Some(GarageDebitKey::Purchase(token))=key {self.ledger.cancel_local(token)?;}
         result
+    }
+    /// Real local native purchase only, after the current actual shop/scene
+    /// witness has been checked by the existing UI owner. No numeric price
+    /// or raw reserve supplied by that caller. Real shared checkpoint ledger
+    /// and one actual wallet; denied orders never create ownership.
+    pub(crate) fn purchase_local_jetpack(&mut self,bridge:&mut GlobalSessionBridge,access:&impl NativeJetpackAccess)->Result<(),String>{
+        self.check_bridge(bridge)?;
+        if self.mode!=AuthorityMode::NormalSolo||bridge.station_solo_seated()||!access.local_jetpack_access(bridge){
+            return Err("actual local Solo Jetpack shop access denied".into());
+        }
+        let profile=self.profiles.jetpack.ok_or("actual selected Jetpack unavailable")?;
+        profile.validate(bridge.runtime().settings()).map_err(str::to_string)?;
+        if self.jetpack_owned(){return Err("Jetpack already purchased".into());}
+        let prerequisite=global_extended_checkpoint::jetpack_prerequisite(bridge.economy().ok_or("actual Jetpack wallet unavailable")?)
+            .ok_or("first acquire a real tool other than Atem")?;
+        let source=bridge.source_sequence().ok_or("actual Jetpack source missing")?;
+        let time=bridge.confirmed_world_time().ok_or("actual Jetpack confirmed time missing")?;
+        // If a real owner frame is open, use it; otherwise the existing
+        // wallet commit confirms exactly one zero-dt serial. Exclusive borrow
+        // means it cannot change between preflight and the actual confirmation.
+        let frame=match bridge.extended_active_frame(){Some(f) if f.frame==time.confirmed_frame=>f.frame,
+            Some(_)=>return Err("mixed actual Jetpack purchase frame".into()),
+            None=>time.confirmed_frame.checked_add(1).ok_or("Jetpack authority frame exhausted")?};
+        let world=self.world;let mut pending=Some(self.ledger.admit_jetpack(world,prerequisite,source,frame)?);
+        let ledger=&mut self.ledger;
+        let result=bridge.with_extended_wallet(world,|wallet|ledger.debit_jetpack(wallet,pending.take().expect("one actual Jetpack admission"),&profile,source,frame));
+        if let Some(token)=pending{self.ledger.cancel_local(token)?;}
+        let receipt=result?;
+        let (actual_world,_order,actual_source,actual_frame,record)=receipt.consume();
+        if actual_world!=world||actual_source!=source||actual_frame!=frame
+            ||bridge.extended_active_frame().is_none_or(|f|f.frame!=actual_frame)||bridge.source_sequence()!=Some(actual_source){
+            self.fault=Some("actual paid Jetpack receipt/frame mismatch".into());return Err("actual paid Jetpack receipt/frame mismatch".into());
+        }
+        // Install full reserve once only after the actual typed debit, never
+        // on restore/rejoin/retry. All validation was preflighted in ledger.
+        self.jetpack=Some(ConfirmedJetpackReserve::from_confirmed_record(&profile,record).map_err(|e|{self.fault=Some(e.into());e.to_string()})?);
+        Ok(())
     }
     pub(crate) fn research_quote(&self,bridge:&GlobalSessionBridge,node:ResearchNode)->Result<ResearchQuote,String> {
         self.check_bridge(bridge)?;
@@ -1265,6 +1378,9 @@ impl ExtendedSceneWitness for NoIndustrySceneWitness {
     fn confirmed_robot(&self,_:RobotId,_:RobotKind,_:DVec3)->bool{false}
 }
 
+/// Trusted native current local shop/scene check, not a Guest packet or
+/// mutable request-supplied position. No default that can buy.
+pub(crate) trait NativeJetpackAccess{fn local_jetpack_access(&self,bridge:&GlobalSessionBridge)->bool;}
 pub(crate) trait NativeResearchAccess {
     fn local_rank_access(&self,bridge:&GlobalSessionBridge,node:ResearchNode)->bool;
     fn scanner_ready(&self,_bridge:&GlobalSessionBridge)->bool{false}

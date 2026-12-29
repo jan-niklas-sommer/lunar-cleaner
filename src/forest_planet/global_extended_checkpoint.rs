@@ -44,8 +44,10 @@ pub(crate) use compact_extended::{CompactExtendedCheckpointRead,CompactExtendedL
     write_compact_extended_host_checkpoint,write_compact_extended_host_checkpoint_new};
 
 
+use crate::global_movement::jetpack::{FrozenJetpackProfile,ConfirmedJetpackReserve,JetpackReserveRecord};
 const LEDGER_SCHEMA:u16=2; // explicit persistent local external admissions; no old V3 import
-const MAX_ORDERS:usize=512+64+15+5+2; // at most Workshop + Hangar, no recurring stage rows
+const MAX_ORDERS:usize=512+64+15+5+2;
+const MAX_JETPACK_ORDERS:usize=MAX_ORDERS+1; // at most Workshop + Hangar, no recurring stage rows
 const MAX_LEDGER_BYTES:usize=512*1024;
 const MAX_GARAGE_BYTES:usize=4096;
 const MAX_TIME_BYTES:usize=1024;
@@ -54,12 +56,16 @@ pub const STORAGE_EXTENDED_SCHEMA:u16=4;
 pub const STATION_EXTENDED_SCHEMA:u16=5;
 /// Explicit selected normal station + industry + electrical Fleet storage.
 pub const COMBINED_STATION_EXTENDED_SCHEMA:u16=6;
+/// Explicit selected local Solo original Jetpack. This new frame has fixed
+/// optional storage/station slots plus mandatory selected-pack state.
+pub const JETPACK_EXTENDED_SCHEMA:u16=7;
+const MAX_JETPACK_BYTES:usize=256;
 const MAX_STATION_BYTES:usize=256;
 const MAX_STORAGE_POWER_BYTES:usize=128*1024;
 const FRAME_HEADER:usize=26;
 const SECTION_COUNT:usize=7;
 const SECTION_HEADER:usize=SECTION_COUNT*8;
-const MAX_EXTENDED_BYTES:usize=FRAME_HEADER+SECTION_HEADER+16+MAX_STORAGE_POWER_BYTES+MAX_STATION_BYTES+MAX_FILE_BYTES
+const MAX_EXTENDED_BYTES:usize=FRAME_HEADER+SECTION_HEADER+24+MAX_STORAGE_POWER_BYTES+MAX_STATION_BYTES+MAX_JETPACK_BYTES+MAX_FILE_BYTES
     +MAX_LEDGER_BYTES+MAX_INDUSTRY_BYTES+MAX_RESEARCH_BYTES+MAX_GARAGE_BYTES
     +MAX_STATS_BYTES+MAX_TIME_BYTES;
 
@@ -72,6 +78,9 @@ enum ExternalItem {
     Vehicle(u8),
     // Append only: existing V3/V4 postcard enum ordinals are unchanged.
     Station{target:StationStage,source:u64,frame:u64},
+    // New append-only schema-7 typed purchase. Existing postcard ordinals
+    // and old ledger field bytes are exactly unchanged.
+    Jetpack{prerequisite:u8,source:u64,frame:u64},
 }
 #[derive(Clone,Copy,Debug,Serialize,Deserialize)]
 struct PaidOrder {order:SharedOrderId,item:ExternalItem,euros:f64}
@@ -94,11 +103,12 @@ impl PaidOrder {
             ExternalItem::Research(n)=>ItemKey::Research(n),
             ExternalItem::Vehicle(i)=>ItemKey::Vehicle(i),
             ExternalItem::Station{target,..}=>ItemKey::Station(target),
+            ExternalItem::Jetpack{..}=>ItemKey::Jetpack,
         }
     }
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq,Ord,PartialOrd)]
-enum ItemKey {Building(u32),Robot(u32),Research(ResearchNode),Vehicle(u8),Station(StationStage)}
+enum ItemKey {Building(u32),Robot(u32),Research(ResearchNode),Vehicle(u8),Station(StationStage),Jetpack}
 #[derive(Clone,Copy,Debug,Default,PartialEq,Serialize,Deserialize)]
 struct ChargeFrontier {
     last_confirmed_frame:Option<u64>,
@@ -124,6 +134,23 @@ struct PendingAdmission {order:SharedOrderId,item:ExternalItem}
 /// ledger retains the pending admission until its exact debit/denial closes.
 pub(crate) struct LocalExternalAdmission {owner:Arc<()>,world:WorldIdentity,pending:PendingAdmission}
 impl LocalExternalAdmission {pub(crate) fn order(&self)->SharedOrderId {self.pending.order}}
+/// Sole actual paid Jetpack order receipt. The later selected owner consumes
+/// this once to install the *initial* reserve, not to refill a restored pack.
+/// No Clone/Copy/serde or public constructor.
+pub(crate) struct JetpackPurchaseReceipt{world:WorldIdentity,order:SharedOrderId,source:u64,frame:u64,initial:JetpackReserveRecord}
+impl JetpackPurchaseReceipt{
+    pub(crate) fn consume(self)->(WorldIdentity,SharedOrderId,u64,u64,JetpackReserveRecord){(self.world,self.order,self.source,self.frame,self.initial)}
+}
+/// Exact existing original purchase prerequisite (some genuinely owned
+/// non-Atem tool), using the selected actual Forest catalogue. No scanner,
+/// sandbox, guessed item, or unrelated external order grants ownership.
+pub(crate) fn jetpack_prerequisite(e:&ForestEconomy)->Option<u8>{
+    (!e.sandbox()).then(||(1..e.tools().len()).find(|&i|e.is_owned(i)&&e.tools()[i].supported&&e.tools()[i].id!="atem")
+        .and_then(|i|u8::try_from(i).ok())).flatten()
+}
+fn jetpack_prerequisite_valid(e:&ForestEconomy,owned:&[usize],index:u8)->bool{
+    let i=usize::from(index);i>0&&owned.contains(&i)&&e.tools().get(i).is_some_and(|t|t.supported&&t.id!="atem")
+}
 pub(crate) enum GarageDebitKey {
     Purchase(LocalExternalAdmission),
     Charge {confirmed_frame:u64},
@@ -142,7 +169,7 @@ struct LedgerSnapshot {
     garage_charge_total:f64,
 }
 fn bounded_orders<'de,D:Deserializer<'de>>(d:D)->Result<Vec<PaidOrder>,D::Error> {
-    bounded_rows::<D,PaidOrder,MAX_ORDERS>(d)
+    bounded_rows::<D,PaidOrder,MAX_JETPACK_ORDERS>(d)
 }
 fn rounding(a:f64,b:f64)->f64 {64.0*f64::EPSILON*a.abs().max(b.abs()).max(1.0)}
 fn near_money(a:f64,b:f64)->bool {
@@ -227,6 +254,7 @@ impl SharedExternalLedger {
             ExternalItem::Research(_)=>self.bindings.research.is_some(),
             ExternalItem::Vehicle(i)=>i<5&&self.bindings.fleet.is_some(),
             ExternalItem::Station{target,frame,..}=>target!=StationStage::Base&&frame>0&&self.bindings.station.is_some(),
+            ExternalItem::Jetpack{prerequisite,frame,..}=>prerequisite>0&&frame>0&&self.bindings.jetpack.is_some(),
         };
         if !supported {return Err("external admission capability unavailable".into());}
         let seq=self.admitted[0].unwrap_or(0).checked_add(1).ok_or("external admission serial exhausted")?;
@@ -245,6 +273,10 @@ impl SharedExternalLedger {
         let i=u8::try_from(tier).map_err(|_|"invalid vehicle admission tier")?;
         self.admit_local(world,ExternalItem::Vehicle(i))
     }
+    pub(crate) fn admit_jetpack(&mut self,world:WorldIdentity,prerequisite:u8,source:u64,frame:u64)->Result<LocalExternalAdmission,String>{
+        self.admit_local(world,ExternalItem::Jetpack{prerequisite,source,frame})
+    }
+    pub(crate) fn jetpack_owned(&self)->bool{self.orders.iter().any(|r|matches!(r.item,ExternalItem::Jetpack{..}))}
     /// The same live owner Arc used by every admitted external order. It
     /// is not serialized and changes on detached restore, including the
     /// case where a restored FrostSurface occupies the previous address.
@@ -285,7 +317,8 @@ impl SharedExternalLedger {
     fn check_record(&self,record:PaidOrder)->Result<(),String> {
         let i=usize::from(record.order.player);
         if i!=0||record.order.seq==0||self.admitted[i].is_none_or(|s|record.order.seq>s)
-            ||self.frontier[i].is_some_and(|s|record.order.seq<=s)|| self.orders.len()>=MAX_ORDERS||!record.euros.is_finite()||record.euros<=0.0
+            ||self.frontier[i].is_some_and(|s|record.order.seq<=s)|| self.orders.len()>=MAX_ORDERS+usize::from(self.bindings.jetpack.is_some())||!record.euros.is_finite()
+            ||matches!(record.item,ExternalItem::Jetpack{..})&&self.bindings.jetpack.is_none()||record.euros<=0.0
             || self.orders.iter().any(|r|r.order==record.order||r.item_key()==record.item_key())
             || !(self.orders.iter().map(|r|r.euros).sum::<f64>()+record.euros).is_finite()
         {
@@ -354,6 +387,26 @@ impl SharedExternalLedger {
             ||prior.last_paid_frame.is_some_and(|last|last>=frame){return Err("station purchase prerequisite/frontier mismatch".into());}
         self.commit(world,e,record)?;
         Ok(StationPurchaseReceipt::from_paid(world,order,target,source,frame,record.euros))
+    }
+    /// One actual shared-wallet checkout, same admitted order namespace and
+    /// exact captured local predecessor/source/frame. The selected owner
+    /// checks actual Solo role and current scene before admitting the token.
+    /// A rejected checkout settles the admission without creating a row.
+    pub(crate) fn debit_jetpack(&mut self,e:&mut ExternalWalletDebit<'_>,admission:LocalExternalAdmission,
+        profile:&FrozenJetpackProfile,source:u64,frame:u64)->Result<JetpackPurchaseReceipt,String>{
+        let world=e.world_identity();let order=admission.order();
+        let item=admission.pending.item;
+        let ExternalItem::Jetpack{prerequisite,source:quoted_source,frame:quoted_frame}=item else{return Err("not an actual admitted jetpack order".into());};
+        self.resolve_admission(admission,world,PendingAdmission{order,item})?;
+        if self.bindings.jetpack.as_deref()!=Some(profile.frozen_bytes().as_slice())||source!=quoted_source||frame!=quoted_frame||frame==0
+            ||!jetpack_prerequisite_valid(e.economy(),&tool_indices(e.economy()),prerequisite)||self.jetpack_owned(){
+            return Err("foreign/stale or unavailable actual Jetpack checkout".into());
+        }
+        // Preflight the full initial reserve before the one actual debit.
+        let initial=JetpackReserveRecord{reserve_bits:profile.reserve_capacity_s().to_bits(),ignition_sequence:0};
+        ConfirmedJetpackReserve::from_confirmed_record(profile,initial).map_err(str::to_string)?;
+        self.commit(world,e,PaidOrder{order,item,euros:profile.price()})?;
+        Ok(JetpackPurchaseReceipt{world,order,source,frame,initial})
     }
     pub fn confirmed_industry_order(&self,order:PaidIndustryOrder)->bool {
         self.orders.iter().any(|r|r.same(PaidOrder::industry(order)))
@@ -553,14 +606,40 @@ impl SharedExternalLedger {
         self.validated_station(Some(selection),Some(research),source,Some(frame))?
             .map(|s|s.stage).ok_or_else(||"station capability unavailable".into())
     }
+    fn validated_jetpack(&self,profile:Option<&FrozenJetpackProfile>,record:Option<JetpackReserveRecord>,
+        economy:&ForestEconomy,owned:&[usize],source:u64,frame:Option<u64>)->Result<Option<JetpackSnapshot>,String>{
+        if self.bindings.jetpack!=profile.map(|p|p.frozen_bytes()){return Err("foreign immutable selected Jetpack terms".into());}
+        let mut rows=self.orders.iter().filter(|r|matches!(r.item,ExternalItem::Jetpack{..}));
+        let row=rows.next();if rows.next().is_some(){return Err("duplicate actual Jetpack purchase".into());}
+        let Some(profile)=profile else{
+            if row.is_some()||record.is_some(){return Err("Jetpack ownership/reserve without selected profile".into());}return Ok(None);
+        };
+        let frame=frame.ok_or("actual selected Jetpack needs confirmed world time")?;
+        match (row,record){
+            (None,None)=>{}, // selected but not bought: no reserve
+            (Some(order),Some(record))=>{
+                let ExternalItem::Jetpack{prerequisite,source:paid_source,frame:paid_frame}=order.item else{unreachable!()};
+                ConfirmedJetpackReserve::from_confirmed_record(profile,record).map_err(str::to_string)?;
+                if order.euros.to_bits()!=profile.price().to_bits()||!jetpack_prerequisite_valid(economy,owned,prerequisite)
+                    ||paid_source>source||paid_frame==0||paid_frame>frame
+                    ||record.ignition_sequence>frame.saturating_sub(paid_frame).saturating_mul(4096)
+                    ||paid_frame==frame&&(record.reserve_bits!=profile.reserve_capacity_s().to_bits()||record.ignition_sequence!=0){
+                    return Err("invalid paid Jetpack amount/prerequisite/reserve/frontier".into());
+                }
+            }
+            _=>return Err("actual Jetpack owned state and its sole paid row differ".into()),
+        }
+        Ok(Some(JetpackSnapshot{version:1,terms:profile.frozen_bits(),local:record}))
+    }
     /// Mint a private full-spend proof only after every domain state agrees
     /// with the complete corresponding keyed paid records, not a subtotal
     /// asserted by the caller or a subset of the recorded purchases.
     fn prove(
         &self,industry:Option<&IndustryState>,research:Option<&GlobalResearch>,
         garage:Option<(&ValidatedGarageLedger,&FleetProfiles)>,station:Option<&FrozenStationSelection>,
+        jetpack_profile:Option<&FrozenJetpackProfile>,jetpack:Option<JetpackReserveRecord>,economy:&ForestEconomy,owned:&[usize],
         source:u64,frame:Option<u64>,
-    )->Result<(ValidatedExternalSpend,Option<StationSnapshot>),String> {
+    )->Result<(ValidatedExternalSpend,Option<StationSnapshot>,Option<JetpackSnapshot>),String> {
         if self.pending.is_some() {return Err("unsettled external admission cannot be checkpointed".into());}
         if let Some(state)=industry {self.check_domain_frontier(state.checkpoint_order_frontier())?;}
         if let Some(state)=research {self.check_domain_frontier(state.checkpoint_order_frontier())?;}
@@ -578,9 +657,10 @@ impl SharedExternalLedger {
         }
         self.reconcile_garage(garage,paid_research_machine_factors(research)?,industry.and_then(IndustryState::storage_power_evidence))?;
         let stage=self.validated_station(station,research,source,frame)?;
+        let jetpack=self.validated_jetpack(jetpack_profile,jetpack,economy,owned,source,frame)?;
         let total=self.orders.iter().map(|r|r.euros).sum::<f64>()+self.garage_charge_total;
         if !total.is_finite()||total<0.0 {return Err("external spend overflow".into());}
-        Ok((ValidatedExternalSpend {total,addition_count:self.charge_count()?.checked_add(self.orders.len() as u64+14).ok_or("external count overflow")?},stage))
+        Ok((ValidatedExternalSpend {total,addition_count:self.charge_count()?.checked_add(self.orders.len() as u64+14).ok_or("external count overflow")?},stage,jetpack))
     }
     fn snapshot(&self,source_frontier:u64)->Result<LedgerSnapshot,String> {
         if self.pending.is_some() {return Err("cannot persist unsettled external admission".into());}
@@ -589,7 +669,7 @@ impl SharedExternalLedger {
     }
     fn restore_snapshot(s:&LedgerSnapshot,world:WorldIdentity,forest:&ForestWorldIdentity,source:u64,profiles:&ExtendedProfiles)->Result<Self,String> {
         if s.schema!=LEDGER_SCHEMA||s.world!=world||&s.forest!=forest||s.source_frontier!=source
-            || s.orders.len()>MAX_ORDERS||!s.garage_charge_total.is_finite()||s.garage_charge_total<0.0
+            || s.orders.len()>MAX_ORDERS+usize::from(profiles.jetpack.is_some())||!s.garage_charge_total.is_finite()||s.garage_charge_total<0.0
         {
             return Err("foreign or invalid external ledger snapshot".into());
         }
@@ -816,16 +896,17 @@ pub struct ExtendedProfiles {
     pub(crate) storage_power:bool, // explicit new schema-4 Solo capability
     pub(crate) normal_scene:Option<FrozenNormalSceneTerms>, // immutable separate selected Solo profile
     pub(crate) station:Option<FrozenStationSelection>, // explicit schema-5 normal scene + actual Solo Fleet
+    pub(crate) jetpack:Option<FrozenJetpackProfile>, // explicit schema-7 selected Solo only
 }
 #[derive(PartialEq)]
 struct FrozenBindings {
     industry:Option<Vec<u8>>,industry_environment:Option<Vec<u8>>,research:Option<Vec<u8>>,fleet:Option<Vec<u8>>,
     progress_stats:bool,world_time:bool,configured_heat:bool,storage_power:bool,normal_scene:Option<Vec<u8>>,
-    station:Option<Vec<u8>>,
+    station:Option<Vec<u8>>,jetpack:Option<Vec<u8>>,
 }
 impl FrozenBindings {
     fn new(profiles:&ExtendedProfiles)->Result<Self,String> {
-        if (profiles.progress_stats || profiles.industry.is_some() || profiles.fleet.is_some() || profiles.configured_heat)
+        if (profiles.progress_stats || profiles.industry.is_some() || profiles.fleet.is_some() || profiles.configured_heat||profiles.jetpack.is_some())
             && !profiles.world_time {
             return Err("extended timed capabilities require confirmed world time".into());
         }
@@ -863,6 +944,7 @@ impl FrozenBindings {
             progress_stats:profiles.progress_stats,world_time:profiles.world_time,configured_heat:profiles.configured_heat,storage_power:profiles.storage_power,
             normal_scene:profiles.normal_scene.as_ref().map(FrozenNormalSceneTerms::frozen_bytes).transpose()?,
             station:profiles.station.as_ref().map(|s|s.frozen_bytes().to_vec()),
+            jetpack:profiles.jetpack.map(FrozenJetpackProfile::frozen_bytes),
         })
     }
 }
@@ -921,12 +1003,13 @@ pub(crate) fn validated_extended_identity(
         industry_identity.as_deref(),binding.research.as_deref(),binding.fleet.as_deref(),
         binding.progress_stats,binding.world_time,binding.configured_heat,fleet_wire_terms,
     )?;
-    match (binding.normal_scene.as_deref(),binding.station.as_deref()){
+    let identity=match (binding.normal_scene.as_deref(),binding.station.as_deref()){
         (Some(scene),Some(station))=>identity.with_normal_station_scene(scene,station),
         (Some(scene),None)=>identity.with_normal_scene(scene),
         (None,None)=>Ok(identity),
         _=>Err("station identity requires original selected normal scene".into()),
-    }
+    }?;
+    match binding.jetpack.as_deref(){Some(terms)=>identity.with_jetpack_solo_terms(terms),None=>Ok(identity)}
 }
 /// Redundant bounded stage marker: authoritative ownership/spend is the
 /// canonical shared ledger. This independent V5 section must exactly equal
@@ -958,6 +1041,11 @@ impl GarageSnapshot {
     }
 }
 /// One optional outer envelope. The core is the exact existing bounded
+/// Mandatory selected schema-7 section, also when the pack is unbought.
+/// Exact original frozen bits are redundant cross-check and support bounded
+/// reserve successor validation; local actor record is absent until paid.
+#[derive(Clone,Copy,Debug,Eq,PartialEq,Serialize,Deserialize)]
+struct JetpackSnapshot{version:u16,terms:[u64;8],local:Option<JetpackReserveRecord>}
 /// V1/V2 payload including the FULL actual wallet. Old public decode/write
 /// rejects schema 3; no downgrade strips the typed paid proofs.
 pub struct ExtendedCheckpoint {
@@ -969,7 +1057,7 @@ pub struct ExtendedCheckpoint {
     stats:Option<Vec<u8>>,
     time:Option<WorldTimeSnapshot>,
     storage_power:Option<StoragePowerSnapshot>,
-    station:Option<StationSnapshot>,
+    station:Option<StationSnapshot>,jetpack:Option<JetpackSnapshot>,
 }
 /// The one existing typed external domain payload, independent of the
 /// physical Frost storage representation. No second mutable authority.
@@ -981,7 +1069,7 @@ struct ExtendedSections {
     stats:Option<Vec<u8>>,
     time:Option<WorldTimeSnapshot>,
     storage_power:Option<StoragePowerSnapshot>,
-    station:Option<StationSnapshot>,
+    station:Option<StationSnapshot>,jetpack:Option<JetpackSnapshot>,
 }
 #[derive(Clone,Copy)]
 struct ExtendedSectionsRead<'a> {
@@ -992,24 +1080,24 @@ struct ExtendedSectionsRead<'a> {
     stats:Option<&'a [u8]>,
     time:Option<WorldTimeSnapshot>,
     storage_power:Option<&'a StoragePowerSnapshot>,
-    station:Option<StationSnapshot>,
+    station:Option<StationSnapshot>,jetpack:Option<JetpackSnapshot>,
 }
 impl ExtendedSections {
     fn read(&self)->ExtendedSectionsRead<'_>{
         ExtendedSectionsRead{ledger:&self.ledger,industry:self.industry.as_deref(),
             research:self.research.as_deref(),garage:self.garage.as_ref(),stats:self.stats.as_deref(),
-            time:self.time,storage_power:self.storage_power.as_ref(),station:self.station}
+            time:self.time,storage_power:self.storage_power.as_ref(),station:self.station,jetpack:self.jetpack}
     }
 }
 impl ExtendedCheckpoint {
     fn sections(&self)->ExtendedSectionsRead<'_>{
         ExtendedSectionsRead{ledger:&self.ledger,industry:self.industry.as_deref(),
             research:self.research.as_deref(),garage:self.garage.as_ref(),stats:self.stats.as_deref(),
-            time:self.time,storage_power:self.storage_power.as_ref(),station:self.station}
+            time:self.time,storage_power:self.storage_power.as_ref(),station:self.station,jetpack:self.jetpack}
     }
     fn from_sections(core:GlobalCheckpoint,sections:ExtendedSections)->Self{
-        let ExtendedSections{ledger,industry,research,garage,stats,time,storage_power,station}=sections;
-        Self{core,ledger,industry,research,garage,stats,time,storage_power,station}
+        let ExtendedSections{ledger,industry,research,garage,stats,time,storage_power,station,jetpack}=sections;
+        Self{core,ledger,industry,research,garage,stats,time,storage_power,station,jetpack}
     }
 }
 pub struct ExtendedLoaded {
@@ -1020,6 +1108,7 @@ pub struct ExtendedLoaded {
     pub garage:Option<ValidatedGarageLedger>,
     pub stats:Option<GlobalProgressStats>,
     pub time:Option<crate::global_world_time::GlobalWorldTime>,
+    pub(crate) jetpack:Option<JetpackReserveRecord>,
 }
 pub struct ExtendedCapture<'a> {
     pub ledger:&'a SharedExternalLedger,
@@ -1029,6 +1118,7 @@ pub struct ExtendedCapture<'a> {
     pub stats:Option<&'a GlobalProgressStats>,
     /// Live validated fixed time owner, not a guessed phase from wall clock.
     pub time:Option<&'a crate::global_world_time::GlobalWorldTime>,
+    pub(crate) jetpack:Option<JetpackReserveRecord>,
 }
 pub trait ExtendedCaptureAuthority: IndustryAuthority+ResearchAuthority+ProgressAuthority {}
 impl<T:IndustryAuthority+ResearchAuthority+ProgressAuthority> ExtendedCaptureAuthority for T {}
@@ -1087,7 +1177,7 @@ fn capture_extended_sections(
     let frontier=story.last_source_sequence();
     let expected_mode=if replica_world.is_some(){AuthorityMode::NormalHost}else{AuthorityMode::NormalSolo};
     if ResearchAuthority::mode(owner)!=expected_mode||ProgressAuthority::mode(owner)!=expected_mode
-        ||profiles.normal_scene.is_some()&&expected_mode!=AuthorityMode::NormalSolo
+        ||(profiles.normal_scene.is_some()||profiles.jetpack.is_some())&&expected_mode!=AuthorityMode::NormalSolo
         || !std::ptr::eq(IndustryAuthority::frost(owner),frost)
         || ResearchAuthority::available_team_balance(owner).to_bits()!=economy.balance().to_bits()
         || ProgressAuthority::available_team_balance(owner).to_bits()!=economy.balance().to_bits()
@@ -1141,8 +1231,8 @@ fn capture_extended_sections(
         return Err("storage power capture requires exact actual Solo capability".into());
     }
     let time=parts.time.map(|t|t.snapshot());
-    let (proof,station)=parts.ledger.prove(parts.industry,parts.research,parts.garage.zip(profiles.fleet.as_ref()),
-        profiles.station.as_ref(),frontier,time.map(|t|t.confirmed_frame))?;
+    let (proof,station,jetpack)=parts.ledger.prove(parts.industry,parts.research,parts.garage.zip(profiles.fleet.as_ref()),
+        profiles.station.as_ref(),profiles.jetpack.as_ref(),parts.jetpack,economy,&tool_indices(economy),frontier,time.map(|t|t.confirmed_frame))?;
     if let Some((stage,selection))=station.zip(profiles.station.as_ref()){
         if !witness.confirmed_saved_station(stage.stage,selection,frost){
             return Err("actual selected paid station geometry/neutral support witness unavailable".into());
@@ -1179,7 +1269,7 @@ fn capture_extended_sections(
         industry:parts.industry.map(|s|s.capture_chunk(owner)).transpose()?,
         research:parts.research.map(|s|s.capture_chunk(owner)).transpose()?,
         garage:parts.garage.zip(profiles.fleet.as_ref()).map(|(p,f)|GarageSnapshot::capture(p,f,machine)).transpose()?,
-        stats:parts.stats.map(|s|s.capture_chunk(owner)).transpose()?,time,storage_power,station,
+        stats:parts.stats.map(|s|s.capture_chunk(owner)).transpose()?,time,storage_power,station,jetpack,
     };
     Ok((sections,proof))
 }
@@ -1209,25 +1299,37 @@ fn encode_extended_frame(core:&[u8],cp:ExtendedSectionsRead<'_>,magic:[u8;8],max
     let time=encode_optional(cp.time.as_ref())?;
     let storage=encode_optional(cp.storage_power)?;
     let station=encode_optional(cp.station.as_ref())?;
+    let jetpack=encode_optional(cp.jetpack.as_ref())?;
     let mut sections:Vec<&[u8]>=vec![
         core,&ledger,cp.industry.unwrap_or(&[]),cp.research.unwrap_or(&[]),
         &garage,cp.stats.unwrap_or(&[]),&time,
     ];
     let mut limits=vec![max_core_bytes,MAX_LEDGER_BYTES,MAX_INDUSTRY_BYTES,MAX_RESEARCH_BYTES,
         MAX_GARAGE_BYTES,MAX_STATS_BYTES,MAX_TIME_BYTES];
-    let schema=match (cp.storage_power.is_some(),cp.station.is_some()){
+    let schema=if cp.jetpack.is_some(){JETPACK_EXTENDED_SCHEMA}else{match (cp.storage_power.is_some(),cp.station.is_some()){
         (true,true)=>COMBINED_STATION_EXTENDED_SCHEMA,
         (true,false)=>STORAGE_EXTENDED_SCHEMA,
         (false,true)=>STATION_EXTENDED_SCHEMA,
         (false,false)=>EXTENDED_SCHEMA,
-    };
-    if cp.storage_power.is_some(){
-        if storage.is_empty(){return Err("missing required storage evidence".into());}
-        sections.push(&storage);limits.push(MAX_STORAGE_POWER_BYTES);
-    }
-    if cp.station.is_some(){
-        if station.is_empty(){return Err("missing required station stage".into());}
-        sections.push(&station);limits.push(MAX_STATION_BYTES);
+    }};
+    if cp.jetpack.is_some(){
+        if jetpack.is_empty(){return Err("missing required selected Jetpack state".into());}
+        // New V7 uses fixed storage, station and Jetpack slots. Old V3-V6
+        // layouts, optional slots and bytes remain exactly as before.
+        sections.extend([storage.as_slice(),station.as_slice(),jetpack.as_slice()]);
+        limits.extend([MAX_STORAGE_POWER_BYTES,MAX_STATION_BYTES,MAX_JETPACK_BYTES]);
+    }else{
+        if cp.ledger.orders.len()>MAX_ORDERS||cp.ledger.orders.iter().any(|r|matches!(r.item,ExternalItem::Jetpack{..})){
+            return Err("old checkpoint cannot contain an actual Jetpack purchase".into());
+        }
+        if cp.storage_power.is_some(){
+            if storage.is_empty(){return Err("missing required storage evidence".into());}
+            sections.push(&storage);limits.push(MAX_STORAGE_POWER_BYTES);
+        }
+        if cp.station.is_some(){
+            if station.is_empty(){return Err("missing required station stage".into());}
+            sections.push(&station);limits.push(MAX_STATION_BYTES);
+        }
     }
     if sections[0].is_empty()||sections[1].is_empty()
         || sections.iter().zip(limits).any(|(b,max)|b.len()>max){
@@ -1256,20 +1358,26 @@ pub(crate) fn parse_extended(bytes:&[u8])->Result<ExtendedCheckpoint,String> {
 /// selected actual core before any typed domain allocations. Old decode
 /// order is retained.
 struct ExtendedFrameRead<'a>{
-    sections:[&'a [u8];SECTION_COUNT+2],
+    sections:[&'a [u8];SECTION_COUNT+3],
     storage:bool,
     station:bool,
+    jetpack:bool,
 }
 impl ExtendedFrameRead<'_>{
     fn core(&self)->&[u8]{self.sections[0]}
     fn decode_sections(self)->Result<ExtendedSections,String>{
-        let Self{sections,storage,station}=self;
+        let Self{sections,storage,station,jetpack}=self;
         let chunk=|i:usize|if sections[i].is_empty(){None}else{Some(sections[i].to_vec())};
+        let ledger:LedgerSnapshot=decode_required(sections[1])?;
+        if !jetpack&&(ledger.orders.len()>MAX_ORDERS||ledger.orders.iter().any(|r|matches!(r.item,ExternalItem::Jetpack{..}))){
+            return Err("old extended schema cannot carry a Jetpack order".into());
+        }
         Ok(ExtendedSections{
-            ledger:decode_required(sections[1])?,industry:chunk(2),research:chunk(3),
+            ledger,industry:chunk(2),research:chunk(3),
             garage:decode_optional(sections[4])?,stats:chunk(5),time:decode_optional(sections[6])?,
             storage_power:if storage{Some(decode_required(sections[7])?)}else{None},
-            station:if station{Some(decode_required(sections[7+storage as usize])?)}else{None},
+            station:if station{Some(decode_required(sections[if jetpack{8}else{7+storage as usize}])?)}else{None},
+            jetpack:if jetpack{Some(decode_required(sections[9])?)}else{None},
         })
     }
 }
@@ -1280,10 +1388,10 @@ fn parse_extended_frame(bytes:&[u8],magic:[u8;8],max_core_bytes:usize,max_total_
         return Err("not an explicit extended checkpoint".into());
     }
     let schema=u16::from_le_bytes(bytes[8..10].try_into().unwrap());
-    let (storage,station)=match schema{EXTENDED_SCHEMA=>(false,false),STORAGE_EXTENDED_SCHEMA=>(true,false),
-        STATION_EXTENDED_SCHEMA=>(false,true),COMBINED_STATION_EXTENDED_SCHEMA=>(true,true),
+    let (mut storage,mut station,jetpack)=match schema{EXTENDED_SCHEMA=>(false,false,false),STORAGE_EXTENDED_SCHEMA=>(true,false,false),
+        STATION_EXTENDED_SCHEMA=>(false,true,false),COMBINED_STATION_EXTENDED_SCHEMA=>(true,true,false),JETPACK_EXTENDED_SCHEMA=>(true,true,true),
         _=>return Err("unsupported extended checkpoint schema".into())};
-    let section_header=SECTION_HEADER+8*(storage as usize+station as usize);
+    let section_header=SECTION_HEADER+8*(storage as usize+station as usize+jetpack as usize);
     let payload=&bytes[FRAME_HEADER..];
     if payload.len()<section_header{return Err("truncated extended section header".into());}
     if u64_at(bytes,10)!=payload.len() as u64||u64_at(bytes,18)!=checksum(payload) {
@@ -1293,8 +1401,9 @@ fn parse_extended_frame(bytes:&[u8],magic:[u8;8],max_core_bytes:usize,max_total_
         MAX_GARAGE_BYTES,MAX_STATS_BYTES,MAX_TIME_BYTES];
     if storage{limits.push(MAX_STORAGE_POWER_BYTES);}
     if station{limits.push(MAX_STATION_BYTES);}
+    if jetpack{limits.push(MAX_JETPACK_BYTES);}
     let mut previous=section_header;
-    let mut sections:[&[u8];SECTION_COUNT+2]=[&[];SECTION_COUNT+2];
+    let mut sections:[&[u8];SECTION_COUNT+3]=[&[];SECTION_COUNT+3];
     for (i,max) in limits.into_iter().enumerate() {
         let n=u64_at(payload,i*8);
         if n>max as u64 {return Err("oversized extended checkpoint section".into());}
@@ -1305,10 +1414,13 @@ fn parse_extended_frame(bytes:&[u8],magic:[u8;8],max_core_bytes:usize,max_total_
     }
     if previous!=payload.len(){return Err("trailing extended checkpoint data".into());}
     if sections[0].is_empty(){return Err("missing required extended core section".into());}
-    if storage&&station&&(sections[7].is_empty()||sections[8].is_empty()){
+    if jetpack{
+        if sections[9].is_empty(){return Err("missing mandatory selected Jetpack section".into());}
+        storage=!sections[7].is_empty();station=!sections[8].is_empty();
+    }else if storage&&station&&(sections[7].is_empty()||sections[8].is_empty()){
         return Err("missing required combined station or storage section".into());
     }
-    Ok(ExtendedFrameRead{sections,storage,station})
+    Ok(ExtendedFrameRead{sections,storage,station,jetpack})
 }
 
 #[cfg(test)]
@@ -1321,6 +1433,23 @@ mod mixed_framing_regressions{
         let mut bytes=Vec::new();bytes.extend(magic);bytes.extend(schema.to_le_bytes());
         bytes.extend((payload.len() as u64).to_le_bytes());bytes.extend(checksum(&payload).to_le_bytes());
         bytes.extend(payload);bytes
+    }
+    #[test]
+    fn selected_jetpack_frame_is_separate_and_requires_its_fixed_section(){
+        for magic in [global_checkpoint::GLOBAL_CHECKPOINT_MAGIC,*b"FRGLBCEX"]{
+            let core:[&[u8];7]=[b"c",b"l",b"i",b"r",b"g",b"p",b"t"];
+            for storage in [false,true]{for station in [false,true]{
+                let mut sections=core.to_vec();
+                sections.push(if storage{b"S"}else{b""});sections.push(if station{b"W"}else{b""});sections.push(b"J");
+                let bytes=frame(magic,JETPACK_EXTENDED_SCHEMA,&sections);
+                let accepted=parse_extended_frame(&bytes,magic,1024,4096).unwrap();
+                assert_eq!((accepted.storage,accepted.station,accepted.jetpack),(storage,station,true));
+                assert_eq!(accepted.sections[9],b"J");
+                assert!(parse_extended_frame(&frame(magic,COMBINED_STATION_EXTENDED_SCHEMA,&sections),magic,1024,4096).is_err());
+                sections[9]=b"";
+                assert!(parse_extended_frame(&frame(magic,JETPACK_EXTENDED_SCHEMA,&sections),magic,1024,4096).is_err());
+            }}
+        }
     }
     #[test]
     fn distinct_legacy_and_combined_section_layouts(){
@@ -1529,8 +1658,8 @@ fn restore_extended_payload(
     let restored=finish_extended_domains(context,sections,expected_world,frontier,mode,&loaded.frost,&mut loaded.economy,
         domains,witness)?;
     let core=global_checkpoint::restore_checkpoint_structure(context,&cp.core,expectation,loaded,actual_profile)?;
-    let RestoredExtendedSections{ledger,industry,research,garage,stats,time}=restored;
-    Ok(ExtendedLoaded {core,ledger,industry,research,garage,stats,time})
+    let RestoredExtendedSections{ledger,industry,research,garage,stats,time,jetpack}=restored;
+    Ok(ExtendedLoaded {core,ledger,industry,research,garage,stats,time,jetpack})
 }
 
 /// Before allocating detached domains, bind exactly the selected outer role,
@@ -1542,7 +1671,8 @@ fn validate_extended_sections_binding(
     if context.sandbox||!sections_match(profiles,cp.industry.is_some(),cp.research.is_some(),
         cp.garage.is_some(),cp.stats.is_some(),cp.time.is_some())
         ||profiles.storage_power!=cp.storage_power.is_some()||profiles.station.is_some()!=cp.station.is_some()
-        ||(profiles.storage_power||profiles.normal_scene.is_some())&&!matches!(expectation.authority,AuthorityExpectation::Solo)
+        ||profiles.jetpack.is_some()!=cp.jetpack.is_some()
+        ||(profiles.storage_power||profiles.normal_scene.is_some()||profiles.jetpack.is_some())&&!matches!(expectation.authority,AuthorityExpectation::Solo)
         || cp.ledger.world!=expected_world||frontier<expectation.minimum_source_sequence
         || network_world.is_some_and(|w|w!=expected_world)
     {
@@ -1558,7 +1688,7 @@ fn validate_extended_sections_binding(
 struct ValidatedExtendedDomains {
     ledger:SharedExternalLedger,industry:Option<IndustryState>,research:Option<GlobalResearch>,
     garage:Option<ValidatedGarageLedger>,time:Option<crate::global_world_time::GlobalWorldTime>,
-    raw_time:Option<WorldTimeSnapshot>,proof:ValidatedExternalSpend,
+    raw_time:Option<WorldTimeSnapshot>,proof:ValidatedExternalSpend,jetpack:Option<JetpackReserveRecord>,
 }
 /// All original typed ledger/station/industry/research/garage checks run on
 /// the actual detached Frost and empty frozen catalogue before any wallet
@@ -1611,9 +1741,11 @@ fn restore_extended_domains(
     validate_scanner_rank(research.as_ref(),profiles,context.profile.identity(),witness)?;
     validate_robot_rank(research.as_ref(),profiles,mode,context.profile.identity(),witness)?;
     let garage=cp.garage.zip(profiles.fleet.as_ref()).map(|(g,f)|g.restore(f,machine)).transpose()?;
-    let (proof,station)=ledger.prove(industry.as_ref(),research.as_ref(),garage.as_ref().zip(profiles.fleet.as_ref()),
-        profiles.station.as_ref(),frontier,raw_time.map(|t|t.confirmed_frame))?;
+    let (proof,station,jetpack)=ledger.prove(industry.as_ref(),research.as_ref(),garage.as_ref().zip(profiles.fleet.as_ref()),
+        profiles.station.as_ref(),profiles.jetpack.as_ref(),cp.jetpack.and_then(|s|s.local),&prepared.economy,&prepared.owned,
+        frontier,raw_time.map(|t|t.confirmed_frame))?;
     if station!=cp.station{return Err("saved station stage differs from exact canonical paid orders".into());}
+    if jetpack!=cp.jetpack{return Err("saved Jetpack reserve/terms differ from actual selected paid order".into());}
     if let Some((stage,selection))=station.zip(profiles.station.as_ref()){
         if !witness.confirmed_detached_station_source(stage.stage,selection,&prepared.frost){
             return Err("detached original paid station geometry/source witness unavailable".into());
@@ -1628,12 +1760,12 @@ fn restore_extended_domains(
     }
     // Drop the detached pre-wallet view before restoring the complete spend.
     drop(old_owner);
-    Ok(ValidatedExtendedDomains{ledger,industry,research,garage,time,raw_time,proof})
+    Ok(ValidatedExtendedDomains{ledger,industry,research,garage,time,raw_time,proof,jetpack:jetpack.and_then(|s|s.local)})
 }
 struct RestoredExtendedSections {
     ledger:SharedExternalLedger,industry:Option<IndustryState>,research:Option<GlobalResearch>,
     garage:Option<ValidatedGarageLedger>,stats:Option<GlobalProgressStats>,
-    time:Option<crate::global_world_time::GlobalWorldTime>,
+    time:Option<crate::global_world_time::GlobalWorldTime>,jetpack:Option<JetpackReserveRecord>,
 }
 /// After restoring the actual detached wallet exactly once, apply only the
 /// genuinely purchased research factors and validate the actual stats.
@@ -1642,7 +1774,7 @@ fn finish_extended_domains(
     frontier:u64,mode:AuthorityMode,frost:&FrostSurface,economy:&mut ForestEconomy,
     domains:ValidatedExtendedDomains,witness:&impl ExtendedSceneWitness,
 )->Result<RestoredExtendedSections,String>{
-    let ValidatedExtendedDomains{ledger,industry,research,garage,time,raw_time,proof:_}=domains;
+    let ValidatedExtendedDomains{ledger,industry,research,garage,time,raw_time,proof:_,jetpack}=domains;
     // Only the detached actual wallet reconstructed above, AFTER all paid
     // research rows close. Never replay a purchase, alter the catalog or
     // publish a runtime with a paid heat rank's effect silently missing.
@@ -1652,7 +1784,7 @@ fn finish_extended_domains(
         frost,economy,ledger:&ledger,witness,time:raw_time};
     let stats=cp.stats.map(|b|GlobalProgressStats::restore_chunk(b,&stats_owner)).transpose()?;
     drop(stats_owner);
-    Ok(RestoredExtendedSections{ledger,industry,research,garage,stats,time})
+    Ok(RestoredExtendedSections{ledger,industry,research,garage,stats,time,jetpack})
 }
 
 /// Load only the bounded explicit same slot type and exact actual world.
@@ -1782,6 +1914,7 @@ fn validate_extended_sections_successor(old:ExtendedSectionsRead<'_>,new:Extende
         || old.time.is_some()!=new.time.is_some()
         ||old.storage_power.is_some()!=new.storage_power.is_some()
         ||old.station.is_some()!=new.station.is_some()
+        ||old.jetpack.is_some()!=new.jetpack.is_some()
         || old.ledger.orders.len()>new.ledger.orders.len()
         || !old.ledger.orders.iter().zip(&new.ledger.orders).all(|(a,b)|a.same(*b))
         || !paid_suffix_after_admission(old.ledger.admitted,&new.ledger.orders[old.ledger.orders.len()..])
@@ -1798,6 +1931,42 @@ fn validate_extended_sections_successor(old:ExtendedSectionsRead<'_>,new:Extende
             if let ExternalItem::Station{source,frame,..}=row.item{
                 if frame<=closed||source<prior_source{return Err("retroactive station purchase in closed prior checkpoint".into());}
             }
+        }
+    }
+    if let (Some(a),Some(b))=(old.jetpack,new.jetpack){
+        if a.version!=b.version||a.terms!=b.terms{return Err("selected Jetpack immutable terms rollback".into());}
+        let old_time=old.time.ok_or("old selected Jetpack missing confirmed time")?;
+        let new_time=new.time.ok_or("new selected Jetpack missing confirmed time")?;
+        old_time.validate_successor(new_time).map_err(str::to_string)?;
+        let frames=new_time.confirmed_frame-old_time.confirmed_frame;
+        let ticks=(new_time.phase_tick-old_time.phase_tick) as f64
+            +(f64::from_bits(new_time.carry_bits)-f64::from_bits(old_time.carry_bits));
+        let elapsed=ticks/f64::from(crate::global_world_time::WORLD_TICK_HZ);
+        let capacity=f64::from_bits(a.terms[1]);let regen=f64::from_bits(a.terms[2]);
+        if !elapsed.is_finite()||elapsed<0.||!capacity.is_finite()||capacity<=0.||!regen.is_finite()||regen<=0.{
+            return Err("invalid selected Jetpack successor time/terms".into());
+        }
+        match (a.local,b.local){
+            (Some(_),None)=>return Err("lost actual paid Jetpack reserve".into()),
+            (Some(x),Some(y))=>{
+                let before=f64::from_bits(x.reserve_bits);let after=f64::from_bits(y.reserve_bits);
+                let tolerance=1e-8_f64.max(capacity*128.*f64::EPSILON);
+                if !before.is_finite()||!after.is_finite()||before<0.||after<0.||before>capacity||after>capacity
+                    ||y.ignition_sequence<x.ignition_sequence||y.ignition_sequence-x.ignition_sequence>frames.saturating_mul(4096)
+                    ||elapsed==0.&&x!=y||after-before>elapsed*regen+tolerance||before-after>elapsed+tolerance{
+                    return Err("Jetpack successor invents reserve, burn or ignition outside actual confirmed time".into());
+                }
+            }
+            (None,Some(_))=>{
+                // A new bought record cannot appear in a previously closed
+                // actual source/frame, even if a stale order ID is replayed.
+                let paid=new.ledger.orders[old.ledger.orders.len()..].iter().find_map(|r|match r.item{
+                    ExternalItem::Jetpack{source,frame,..}=>Some((source,frame)),_=>None});
+                if paid.is_none_or(|(source,frame)|source<old.ledger.source_frontier||frame<=old_time.confirmed_frame){
+                    return Err("retroactive Jetpack purchase in closed checkpoint".into());
+                }
+            }
+            (None,None)=>{},
         }
     }
     validate_charge_frames(&old.ledger.charge)?;
