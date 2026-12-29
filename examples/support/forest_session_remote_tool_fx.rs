@@ -1,4 +1,4 @@
-//! E263 Host observing genuine accepted V9/V10 Guest actions. Read-only
+//! E263 genuine accepted remote V9/V10 Guest or V13 Host actions. Read-only
 //! original held outlet + current native scene + same shared E226 paint/cues.
 //! No remote input, duplicate heat, inferred payment, second camera or clock.
 use super::*;
@@ -6,10 +6,11 @@ use bevy::audio::{AudioSink,AudioSinkPlayback,GlobalVolume,Volume};
 use bevy::ecs::system::SystemState;
 use global_tool_presentation::{SharedToolEffects,SharedToolStroke};
 use heat_volume::RemotePaintVolume;
-use preview_coop::{HostEvent,RemoteAcceptedDirect};
+use preview_coop::{GuestEvent,HostEvent};
 use remote_player::OriginalHeldToolOutlets;
-use transport::{ActionContact,ActionRay,ConfiguredLaunchId,ConfiguredLifecycle,ConfiguredLifecyclePhase,
-    EquipmentActionOutcome,EquipmentWireMode,GuestEquipment,SessionBinding,DIRECT_COUNT,EQUIPMENT_IDS};
+use transport::{ActionContact,ActionRay,ConfiguredLaunchId,ConfiguredLifecyclePhase,
+    EquipmentActionOutcome,EquipmentWireMode,GuestEquipment,RemoteHostConfiguredLaunch,RemoteHostToolEquipment,
+    RemoteHostToolEvent,SessionBinding,DIRECT_COUNT,EQUIPMENT_IDS};
 use std::{collections::{BTreeMap,VecDeque},time::{Duration,Instant}};
 
 const MAX_INBOX:usize=16;
@@ -22,23 +23,54 @@ const MAX_FLIGHT_TAIL_M:f64=1.28;
 const IMPACT_S:f64=0.32;
 const FLIGHT_EXPIRY_S:f64=0.65;
 
+/// V13 Host's own selection/session is a different observation namespace,
+/// not a converted V9/V10 local Guest equipment or purchase token.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-struct Scope{binding:SessionBinding,equipped:GuestEquipment}
+enum Actor{Guest(GuestEquipment),Host{host_session:u64,equipped:RemoteHostToolEquipment}}
+impl Actor{fn index(self)->u8{match self{Self::Guest(e)=>e.index,Self::Host{equipped,..}=>equipped.index}}}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+struct Scope{binding:SessionBinding,actor:Actor}
+impl Scope{fn index(self)->usize{usize::from(self.actor.index())}}
 fn scope(play:&NativeSessionPlay)->Option<Scope>{
-    if play.bridge.role()!=SessionRole::Host||play.fatal_visual||play.bridge.fault().is_some(){return None;}
-    let h=play.controls.hud(&play.bridge).ok()?;let peer=h.authoritative_remote_pose?;let binding=peer.binding;
-    if binding.peer!=preview_coop::GUEST_PEER||h.guest_session!=Some(binding.session)||play.bridge.network_world()!=Some(binding.world)
-        ||h.confirmed_remote_pose!=Some(global_coop_adapter::body_pose_from_peer(&peer)){return None;}
-    let equipped=play.bridge.host_guest_equipment(binding)?;let i=usize::from(equipped.index);
-    let economy=play.bridge.economy()?;let tool=economy.tools().get(i)?;
-    let mode=if play.bridge.configured_heat_capability(){EquipmentWireMode::ConfiguredV10}else{EquipmentWireMode::DirectV9};
-    (i>0&&equipped.validate_for(mode)&&economy.is_owned(i)&&tool.supported&&tool.id==*EQUIPMENT_IDS.get(i)?
-        &&matches!(&tool.effect,preview_economy::ForestHeatEffect::Configured(_))==(i>=DIRECT_COUNT)).then_some(Scope{binding,equipped})
+    if play.fatal_visual||play.bridge.fault().is_some(){return None;}
+    let h=play.controls.hud(&play.bridge).ok()?;
+    let (binding,actor)=match play.bridge.role(){
+        SessionRole::Host=>{
+            let peer=h.authoritative_remote_pose?;let binding=peer.binding;
+            if h.confirmed_remote_pose!=Some(global_coop_adapter::body_pose_from_peer(&peer)){return None;}
+            let equipped=play.bridge.host_guest_equipment(binding)?;let i=usize::from(equipped.index);
+            let economy=play.bridge.economy()?;let tool=economy.tools().get(i)?;
+            let mode=if play.bridge.configured_heat_capability(){EquipmentWireMode::ConfiguredV10}else{EquipmentWireMode::DirectV9};
+            if i==0||!equipped.validate_for(mode)||!economy.is_owned(i)||!tool.supported||tool.id!=*EQUIPMENT_IDS.get(i)?
+                ||matches!(&tool.effect,preview_economy::ForestHeatEffect::Configured(_))!=(i>=DIRECT_COUNT){return None;}
+            (binding,Actor::Guest(equipped))
+        }
+        SessionRole::Guest=>{
+            let(binding,stamp)=play.bridge.remote_host_tool_stamp()?;let equipped=stamp.equipment()?;
+            // Same actual current Host selection lease, frozen catalog,
+            // fresh foot pose and V6 Foot (not Driver) as the actual mount.
+            play.controls.remote_host_display_tool(&play.bridge,binding,stamp)?;
+            (binding,Actor::Host{host_session:stamp.host_session,equipped})
+        }
+        SessionRole::Solo=>return None,
+    };
+    (binding.peer==preview_coop::GUEST_PEER&&h.guest_session==Some(binding.session)&&play.bridge.network_world()==Some(binding.world))
+        .then_some(Scope{binding,actor})
+}
+/// Native presentational read, created only after the actual typed V9/V10
+/// Host event or validated receiving V13 event. No command construction API.
+#[derive(Clone,Copy)]
+struct Direct{scope:Scope,source:u64,ray:ActionRay,contact:ActionContact,seen:Instant,fresh:bool}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum Launch{Guest(ConfiguredLaunchId),Host(RemoteHostConfiguredLaunch)}
+impl Launch{
+    fn serial(self)->u64{match self{Self::Guest(l)=>l.serial,Self::Host(l)=>l.serial}}
+    fn source(self)->u64{match self{Self::Guest(l)=>l.source_sequence,Self::Host(l)=>l.source_sequence}}
 }
 #[derive(Clone,Copy)]
-struct Direct{read:RemoteAcceptedDirect,seen:Instant,fresh:bool}
+struct Lifecycle{scope:Scope,launch:Launch,owner_now_s:f64,phase:ConfiguredLifecyclePhase}
 #[derive(Clone,Copy)]
-struct Flight{launch:ConfiguredLaunchId,origin:DVec3,end:DVec3,start:f64,due:f64,along:f64}
+struct Flight{launch:Launch,origin:DVec3,end:DVec3,start:f64,due:f64,along:f64}
 #[derive(Clone,Copy)]
 struct Receiver{point:DVec3,normal:DVec3,ground:bool,changed:bool,source:u64,revision:Option<u64>}
 #[derive(Clone,Copy)]
@@ -48,7 +80,7 @@ struct Voice{entity:Entity,until:Instant,looping:bool,gain:f32,at:DVec3}
 #[derive(Resource,Default)]
 struct RemoteToolFx{
     scope:Option<Scope>,direct_source:u64,direct_command:u64,configured_serial:u64,
-    observed:bool,ready:bool,reset:bool,direct:Option<Direct>,now:Option<f64>,pending:VecDeque<ConfiguredLifecycle>,
+    observed:bool,ready:bool,reset:bool,direct:Option<Direct>,now:Option<f64>,pending:VecDeque<Lifecycle>,
     flights:BTreeMap<u64,Flight>,impacts:VecDeque<Impact>,action:Option<Voice>,accent:Option<Voice>,
 }
 impl RemoteToolFx{
@@ -61,6 +93,27 @@ pub(super) fn install(app:&mut App){app.init_resource::<RemoteToolFx>();}
 pub(super) fn clear(w:&mut World){if w.contains_resource::<RemoteToolFx>(){w.resource_scope(|w,mut s:Mut<RemoteToolFx>|s.fresh_scope(w,None));}}
 pub(super) fn begin_frame(w:&mut World){if let Some(mut s)=w.get_resource_mut::<RemoteToolFx>(){s.observed=false;s.ready=false;}}
 pub(super) fn suspend_frame(w:&mut World){if let Some(mut s)=w.get_resource_mut::<RemoteToolFx>(){s.ready=false;}}
+fn record_direct(s:&mut RemoteToolFx,scope:Scope,command:u64,source:u64,ray:ActionRay,contact:ActionContact,frontier:u64){
+    if command<=s.direct_command||source<=s.direct_source||source>frontier{return;}
+    s.direct_command=command;s.direct_source=source;
+    s.direct=Some(Direct{scope,source,ray,contact,seen:Instant::now(),fresh:true});
+}
+fn record_lifecycle(s:&mut RemoteToolFx,event:Lifecycle,source:u64,now:f64){
+    if s.scope!=Some(event.scope)||event.owner_now_s>now||event.launch.source()>source{return;}
+    let seq=event.launch.serial();
+    if matches!(event.phase,ConfiguredLifecyclePhase::Started{..}|ConfiguredLifecyclePhase::ActivationOnly){
+        if seq<=s.configured_serial{return;}s.configured_serial=seq;
+    }else{
+        // Terminal-before-Started retires that actual serial; a later
+        // replay cannot create a path. Known active exact flights may end.
+        s.configured_serial=s.configured_serial.max(seq);
+    }
+    if s.pending.len()>=MAX_INBOX{s.pending.clear();s.reset=true;s.ready=false;}
+    if s.ready{s.pending.push_back(event);}
+}
+fn observed_clock(s:&mut RemoteToolFx,now:Option<f64>)->Option<f64>{
+    let now=now.filter(|n|n.is_finite()&&*n>=0.&&s.now.is_none_or(|old|*n>=old))?;s.now=Some(now);Some(now)
+}
 /// Actual session dispatch. Consume identities even when the observer's
 /// scene/book/focus will decline them; never replay a hidden accepted event.
 pub(super) fn record(w:&mut World,play:&NativeSessionPlay,tick:&ControlsTick,ready:bool){
@@ -70,37 +123,50 @@ pub(super) fn record(w:&mut World,play:&NativeSessionPlay,tick:&ControlsTick,rea
         s.observed=true;s.ready=ready&&tick.session.authority_fault.is_none();
         let Some(scope)=next else{return;};let Some(source)=play.bridge.source_sequence()else{s.ready=false;return;};
         if tick.session.authority_fault.is_some(){s.drop_views(w);return;}
-        let index=usize::from(scope.equipped.index);
-        let mode=if play.bridge.configured_heat_capability(){EquipmentWireMode::ConfiguredV10}else{EquipmentWireMode::DirectV9};
-        if index<DIRECT_COUNT{
-            if let SessionFrameAuthority::Host{network,..}=&tick.session.authority{
-                for e in network.network_events.iter().filter_map(|e|match e{HostEvent::Heat(a)=>a.remote_accepted_direct(),_=>None}){
-                    let d=e.decision;if e.binding!=scope.binding||d.equipped!=scope.equipped||d.validate_for(mode).is_err()
-                        ||!matches!(d.outcome,EquipmentActionOutcome::Accepted{..})||d.command_sequence<=s.direct_command
-                        ||d.source_sequence<=s.direct_source||d.source_sequence>source{continue;}
-                    s.direct_command=d.command_sequence;s.direct_source=d.source_sequence;
-                    s.direct=Some(Direct{read:e,seen:Instant::now(),fresh:true});
+        let index=scope.index();
+        match (scope.actor,&tick.session.authority){
+            (Actor::Guest(equipped),SessionFrameAuthority::Host{network,..})=>{
+                let mode=if play.bridge.configured_heat_capability(){EquipmentWireMode::ConfiguredV10}else{EquipmentWireMode::DirectV9};
+                if index<DIRECT_COUNT{
+                    for e in network.network_events.iter().filter_map(|e|match e{HostEvent::Heat(a)=>a.remote_accepted_direct(),_=>None}){
+                        let d=e.decision;if e.binding!=scope.binding||d.equipped!=equipped||d.validate_for(mode).is_err(){continue;}
+                        if let EquipmentActionOutcome::Accepted{ray,contact}=d.outcome{record_direct(&mut s,scope,d.command_sequence,d.source_sequence,ray,contact,source);}
+                    }
+                    return;
+                }
+                let b=&tick.session.configured_visual;
+                if b.world!=Some(scope.binding.world){s.ready=false;return;}
+                let Some(now)=observed_clock(&mut s,b.owner_now_s)else{s.ready=false;return;};
+                if b.reset{s.reset=true;s.pending.clear();}
+                for(binding,event)in b.guest_events.iter().copied(){
+                    if binding!=scope.binding||event.launch.equipped!=equipped||event.validate().is_err(){continue;}
+                    record_lifecycle(&mut s,Lifecycle{scope,launch:Launch::Guest(event.launch),owner_now_s:event.owner_now_s,phase:event.phase},source,now);
                 }
             }
-            return;
-        }
-        let b=&tick.session.configured_visual;
-        if b.world!=Some(scope.binding.world){s.ready=false;return;}
-        let Some(now)=b.owner_now_s.filter(|n|n.is_finite()&&*n>=0.&&s.now.is_none_or(|old|*n>=old))else{s.ready=false;return;};
-        s.now=Some(now);if b.reset{s.reset=true;s.pending.clear();}
-        for (binding,event) in b.guest_events.iter().copied(){
-            if binding!=scope.binding||event.launch.equipped!=scope.equipped||event.validate().is_err()
-                ||event.owner_now_s>now||event.launch.source_sequence>source{continue;}
-            let seq=event.launch.serial;
-            if matches!(event.phase,ConfiguredLifecyclePhase::Started{..}|ConfiguredLifecyclePhase::ActivationOnly){
-                if seq<=s.configured_serial{continue;}s.configured_serial=seq;
-            }else{
-                // Terminal-before-Started retires that actual serial; a later
-                // replay cannot create a path. Known active exact flights may end.
-                s.configured_serial=s.configured_serial.max(seq);
+            (Actor::Host{host_session,equipped},SessionFrameAuthority::Guest{network,..})=>{
+                let Some((binding,stamp))=play.bridge.remote_host_tool_stamp()else{s.ready=false;return;};
+                if binding!=scope.binding||stamp.host_session!=host_session||stamp.equipment()!=Some(equipped){s.ready=false;return;}
+                // Actual current authenticated V13 clock is the SAME queue
+                // clock that produced Started/due/terminal. No frame-count,
+                // V10 Guest clock, persisted weather phase or extrapolation.
+                let configured_now=if index>=DIRECT_COUNT{let Some(now)=observed_clock(&mut s,stamp.configured_owner_s())else{s.ready=false;return;};Some(now)}else{None};
+                for e in &network.events{let GuestEvent::RemoteHostTools{binding:received,frame}=e else{continue;};
+                    if *received!=binding||frame.stamp.host_session!=host_session||frame.stamp.equipment()!=Some(equipped)
+                        ||frame.stamp.confirmed_frame>stamp.confirmed_frame||frame.stamp.source_sequence>stamp.source_sequence||frame.validate().is_err(){continue;}
+                    for event in frame.events.into_iter().flatten(){
+                        if event.equipment()!=equipped||event.validate(frame.stamp).is_err(){continue;}
+                        match event{
+                            RemoteHostToolEvent::Direct{command_sequence,source_sequence,ray,contact,..} if index<DIRECT_COUNT
+                                &&!matches!(contact,ActionContact::NoContact(_))=>record_direct(&mut s,scope,command_sequence,source_sequence,ray,contact,source),
+                            RemoteHostToolEvent::Configured{launch,owner_now_s,phase,..}=>{
+                                if let Some(now)=configured_now{record_lifecycle(&mut s,Lifecycle{scope,launch:Launch::Host(launch),owner_now_s,phase},source,now);}
+                            }
+                            _=>{}, // no invented V13 dry or another actor's event
+                        }
+                    }
+                }
             }
-            if s.pending.len()>=MAX_INBOX{s.pending.clear();s.reset=true;s.ready=false;}
-            if s.ready{s.pending.push_back(event);}
+            _=>s.ready=false,
         }
     });
 }
@@ -108,7 +174,7 @@ pub(super) fn wants_late(w:&World)->bool{
     w.get_resource::<RemoteToolFx>().is_some_and(|s|s.observed&&s.ready&&s.scope.is_some()
         &&(s.direct.is_some()||!s.pending.is_empty()||!s.flights.is_empty()||!s.impacts.is_empty()))
 }
-struct Current{scope:Scope,source:u64,revision:u64,held:OriginalHeldToolOutlets,tool:preview_economy::ForestTool,listener:Vec3,master:f32,pilot:DVec3}
+struct Current{scope:Scope,source:u64,revision:u64,held:OriginalHeldToolOutlets,tool:preview_economy::ForestTool,listener:Vec3,master:f32,pilot:DVec3,host_configured_now:Option<f64>}
 fn current(w:&mut World,expected:Scope)->Option<Current>{
     let focused={let mut windows=w.query_filtered::<&Window,With<PrimaryWindow>>();windows.single(w).ok().is_some_and(|x|x.focused)};
     let listener={let mut cameras=w.query_filtered::<(&Camera,&GlobalTransform),With<GlobalCamera>>();
@@ -120,13 +186,23 @@ fn current(w:&mut World,expected:Scope)->Option<Current>{
         ||play.object_stamp!=Some(mark)||play.object_guest_session!=play.bridge.guest_session()||view.center!=Some(p.dir)||stream.frame()!=p.frame
         ||!stream.observers_ready()||w.get_resource::<cozy_menu::FieldState>().is_some_and(|s|!s.is_hidden())
         ||w.get_resource::<native_interface::NativeMapFrame>().is_some_and(|m|m.blocks_input()){return None;}
-    let held=remote_player::original_tool_outlets(w,expected.binding,expected.equipped)?;let point=held.outlets[0]?.point;
+    let (held,tool,host_configured_now)=match expected.actor{
+        Actor::Guest(equipped)=>(remote_player::original_tool_outlets(w,expected.binding,equipped)?,
+            play.bridge.economy()?.tools().get(expected.index())?.clone(),None),
+        Actor::Host{host_session,equipped}=>{
+            let(binding,stamp)=play.bridge.remote_host_tool_stamp()?;
+            if binding!=expected.binding||stamp.host_session!=host_session||stamp.equipment()!=Some(equipped)
+                ||play.guest_camera_frame!=Some(p.frame){return None;}
+            (remote_player::original_remote_host_tool_outlets(w,binding,host_session,equipped)?,
+                play.controls.remote_host_display_tool(&play.bridge,binding,stamp)?.clone(),stamp.configured_owner_s())
+        }
+    };
+    let point=held.outlets[0]?.point;
     if held.frame!=p.frame||listener.distance(point)>MAX_OBSERVER_M||!w.get_resource::<GlobalDecorBridge>()?.local_ready_current(w,p.dir,p.frame,
         f64::from(point.length())+16.){return None;}
-    let tool=play.bridge.economy()?.tools().get(usize::from(expected.equipped.index))?.clone();
     if tool.id!=held.id||!tool.pulse_s.is_finite()||tool.pulse_s<=0.||!tool.reach_m.is_finite()||tool.reach_m<=0.{return None;}
     let master=w.get_resource::<GlobalVolume>().map_or(1.,|v|v.volume.to_linear());
-    Some(Current{scope:expected,source:play.bridge.source_sequence()?,revision:mark.revision,held,tool,listener,master,pilot:p.dir})
+    Some(Current{scope:expected,source:play.bridge.source_sequence()?,revision:mark.revision,held,tool,listener,master,pilot:p.dir,host_configured_now})
 }
 fn ray_pose(c:&Current,origin:DVec3,forward:DVec3)->bool{
     let camera=global_coop_adapter::body_pose_camera(&c.held.body);
@@ -161,17 +237,16 @@ fn same_receiver(w:&World,q:&mut SystemState<SceneContactQuery>,budget:&mut usiz
     let now=receiver(w,q,budget,c,origin,forward,height,actual.point)?;
     (now.ground==actual.ground&&now.normal.dot(actual.normal)>=0.9995).then_some(actual)
 }
-fn direct_receiver(c:&Current,d:RemoteAcceptedDirect)->Option<Receiver>{
-    let EquipmentActionOutcome::Accepted{contact,..}=d.decision.outcome else{return None;};
-    let (point,normal,ground,changed,revision)=match contact{
+fn direct_receiver(c:&Current,d:Direct)->Option<Receiver>{
+    let (point,normal,ground,changed,revision)=match d.contact{
         ActionContact::Ground{point_body,normal_body,changed}=>(point_body,normal_body,true,changed,None),
         ActionContact::Object{point_body,normal_body,changed,revision}=>(point_body,normal_body,false,changed,Some(revision)),_=>return None,
     };
     let point=DVec3::from_array(point);let normal=DVec3::from_array(normal).try_normalize()?;
-    (point.is_finite()&&d.decision.source_sequence==c.source&&revision.is_none_or(|r|r==c.revision))
+    (point.is_finite()&&d.source==c.source&&revision.is_none_or(|r|r==c.revision))
         .then_some(Receiver{point,normal,ground,changed,source:c.source,revision})
 }
-fn terminal_receiver(c:&Current,e:ConfiguredLifecycle)->Option<Receiver>{
+fn terminal_receiver(c:&Current,e:Lifecycle)->Option<Receiver>{
     let (source,point,n,ground,changed,revision)=match e.phase{
         ConfiguredLifecyclePhase::Ground{source_sequence,point_body,normal_body,changed,..}=>(source_sequence,point_body,normal_body,true,changed,None),
         ConfiguredLifecyclePhase::Object{source_sequence,point_body,normal_body,changed,object_revision}=>(source_sequence,point_body,normal_body,false,changed,Some(object_revision)),
@@ -226,7 +301,7 @@ fn direct_audio(w:&mut World,s:&mut RemoteToolFx,c:&Current,hit:Option<Receiver>
     }
 }
 fn configured_cue(w:&mut World,s:&mut RemoteToolFx,c:&Current,at:DVec3,impact:bool,changed:bool){
-    if let Some(h)=native_configured_fx::original_remote_cue(w,usize::from(c.scope.equipped.index),impact){
+    if let Some(h)=native_configured_fx::original_remote_cue(w,c.scope.index(),impact){
         cue(w,c,if impact{&mut s.accent}else{&mut s.action},h,at,if impact&&!changed{0.075}else{0.12},false,0.);
     }
 }
@@ -246,7 +321,7 @@ fn paint(c:&Current,start:Vec3,end:Vec3,width:f32,phase:f32,opacity:f32,receiver
     Some(Paint{stroke:SharedToolStroke{id:c.held.id,start,end,width,phase,opacity},contact,volume})
 }
 fn neutral(c:&Current,point:Vec3,forward:Vec3,phase:f32,alpha:f32)->Option<Paint>{
-    let i=usize::from(c.scope.equipped.index);
+    let i=c.scope.index();
     let(span,width)=match i{
         1=>(0.12,0.055),2=>(0.23,0.070),3=>(0.22,0.060),4=>(0.29,0.078),5|6=>(0.34,0.082),
         7=>(0.50,0.105),8=>(0.58,0.128),9=>(0.40,0.085),_=>return None,
@@ -255,12 +330,12 @@ fn neutral(c:&Current,point:Vec3,forward:Vec3,phase:f32,alpha:f32)->Option<Paint
     paint(c,start,start+forward*span,width,phase,alpha,None,false)
 }
 fn direct_width(c:&Current,length:f32)->f32{
-    let k=match c.scope.equipped.index{1=>0.085,2=>0.053,3=>0.047,4=>0.056,5=>0.068,6=>0.045,7=>0.070,8=>0.079,_=>0.061};
+    let k=match c.scope.actor.index(){1=>0.085,2=>0.053,3=>0.047,4=>0.056,5=>0.068,6=>0.045,7=>0.070,8=>0.079,_=>0.061};
     (2.*(length*k).min(c.tool.width_m.map_or(0.16,|w|w*0.46))).clamp(0.02,0.34)
 }
 fn direct_paint(w:&World,q:&mut SystemState<SceneContactQuery>,budget:&mut usize,c:&Current,d:Direct,hit:Option<Receiver>,tail:f32)->Vec<Paint>{
     let age=d.seen.elapsed().as_secs_f32();let alpha=(1.-(age/tail).powi(3)).clamp(0.,1.);
-    let mut out=Vec::new();let i=c.scope.equipped.index;
+    let mut out=Vec::new();let i=c.scope.actor.index();
     for (n,o) in c.held.outlets.into_iter().enumerate(){let Some(o)=o else{continue;};let phase=age+n as f32*0.19;
         let grounded_stroke=(||->Option<Paint>{
             // No object-wall AABB exemption. The current exact object hit
@@ -278,21 +353,21 @@ fn direct_paint(w:&World,q:&mut SystemState<SceneContactQuery>,budget:&mut usize
 }
 fn current_direct(w:&mut World,q:&mut SystemState<SceneContactQuery>,budget:&mut usize,s:&mut RemoteToolFx,c:&Current)->Vec<Paint>{
     let Some(mut d)=s.direct.take()else{return Vec::new();};
-    let tail=if c.scope.equipped.index==1{0.24}else{(c.tool.pulse_s*2.5+0.1).clamp(0.10,0.35)};
-    let EquipmentActionOutcome::Accepted{ray:ActionRay{eye_body,forward_body},..}=d.read.decision.outcome else{return Vec::new();};
+    let tail=if c.scope.actor.index()==1{0.24}else{(c.tool.pulse_s*2.5+0.1).clamp(0.10,0.35)};
+    let ActionRay{eye_body,forward_body}=d.ray;
     let(origin,forward)=(DVec3::from_array(eye_body),DVec3::from_array(forward_body));
-    if d.read.binding!=c.scope.binding||d.read.decision.equipped!=c.scope.equipped||d.read.decision.source_sequence>c.source
+    if d.scope!=c.scope||d.source>c.source||matches!(c.scope.actor,Actor::Host{..})&&matches!(d.contact,ActionContact::NoContact(_))
         ||!ray_pose(c,origin,forward){s.silence(w);return Vec::new();}
     if d.seen.elapsed().as_secs_f32()>=tail{
         // A genuine short impulse/hiss may finish naturally within its real
         // clip lifetime. Only the continuous loop must stop on pulse expiry.
         if s.action.is_some_and(|v|v.looping){RemoteToolFx::stop(w,&mut s.action);}return Vec::new();
     }
-    let hit=direct_receiver(c,d.read).and_then(|r|same_receiver(w,q,budget,c,origin,forward,eye_height(c)?,r));
+    let hit=direct_receiver(c,d).and_then(|r|same_receiver(w,q,budget,c,origin,forward,eye_height(c)?,r));
     if d.fresh{d.fresh=false;direct_audio(w,s,c,hit,tail);}
     let paint=direct_paint(w,q,budget,c,d,hit,tail);s.direct=Some(d);paint
 }
-fn start_flight(w:&World,q:&mut SystemState<SceneContactQuery>,budget:&mut usize,c:&Current,e:ConfiguredLifecycle,origin:DVec3,end:DVec3,due:f64)->Option<Flight>{
+fn start_flight(w:&World,q:&mut SystemState<SceneContactQuery>,budget:&mut usize,c:&Current,e:Lifecycle,origin:DVec3,end:DVec3,due:f64)->Option<Flight>{
     let path=end-origin;let axis=path.try_normalize()?;let len=path.length();
     if !ray_pose(c,origin,axis)||!due.is_finite()||due<=e.owner_now_s||len>60.{return None;}
     let o=c.held.outlets[0]?;let actual=to_body(c,o.point)-origin;
@@ -308,7 +383,10 @@ fn start_flight(w:&World,q:&mut SystemState<SceneContactQuery>,budget:&mut usize
 fn ingest_configured(w:&mut World,q:&mut SystemState<SceneContactQuery>,budget:&mut usize,s:&mut RemoteToolFx,c:&Current,now:f64){
     let(mut action_cued,mut impact_cued)=(false,false);
     while let Some(e)=s.pending.pop_front(){
-        let l=e.launch;if e.validate().is_err()||l.equipped!=c.scope.equipped||l.source_sequence>c.source||e.owner_now_s>now
+        // The enclosing actual V9/V10 or V13 event was validated before
+        // conversion to this immutable internal optical read. Its actor and
+        // original launch namespace are still exact here.
+        let l=e.launch;if e.scope!=c.scope||l.source()>c.source||e.owner_now_s>now
             ||now-e.owner_now_s>FLIGHT_EXPIRY_S{continue;}
         let Some(o)=c.held.outlets[0]else{continue;};let at=to_body(c,o.point);
         match e.phase{
@@ -321,11 +399,11 @@ fn ingest_configured(w:&mut World,q:&mut SystemState<SceneContactQuery>,budget:&
                 let a=DVec3::from_array(origin_body);let b=DVec3::from_array(end_body);
                 if !(b-a).try_normalize().is_some_and(|f|ray_pose(c,a,f)){continue;}
                 if !action_cued{configured_cue(w,s,c,at,false,false);action_cued=true;}
-                if s.flights.len()<MAX_FLIGHTS{if let Some(f)=start_flight(w,q,budget,c,e,a,b,due_owner_s){s.flights.insert(l.serial,f);}}
+                if s.flights.len()<MAX_FLIGHTS{if let Some(f)=start_flight(w,q,budget,c,e,a,b,due_owner_s){s.flights.insert(l.serial(),f);}}
             }
             _=>{
-                let Some(f)=s.flights.get(&l.serial).copied().filter(|f|f.launch==l)else{continue;};
-                s.flights.remove(&l.serial);
+                let Some(f)=s.flights.get(&l.serial()).copied().filter(|f|f.launch==l)else{continue;};
+                s.flights.remove(&l.serial());
                 if e.owner_now_s<f.due{continue;}
                 let Some(r)=terminal_receiver(c,e).and_then(|r|same_receiver(w,q,budget,c,f.origin,(f.end-f.origin).try_normalize()?,0.,r))else{continue;};
                 if !impact_cued{configured_cue(w,s,c,r.point,true,r.changed);impact_cued=true;}
@@ -369,8 +447,9 @@ pub(super) fn present_late(w:&mut World,q:&mut SystemState<SceneContactQuery>,mu
         if s.reset{s.reset=false;s.flights.clear();s.impacts.clear();s.silence(w);}
         voice_current(w,&c,&mut s.action);voice_current(w,&c,&mut s.accent);
         let mut budget=MAX_RECEIVER_QUERIES;
-        let paints=if usize::from(sc.equipped.index)<DIRECT_COUNT{current_direct(w,q,&mut budget,&mut s,&c)}else{
-            let Some(now)=s.now else{s.drop_views(w);return;};ingest_configured(w,q,&mut budget,&mut s,&c,now);configured_paint(w,q,&mut budget,&mut s,&c,now)
+        let paints=if sc.index()<DIRECT_COUNT{current_direct(w,q,&mut budget,&mut s,&c)}else{
+            let now=if matches!(sc.actor,Actor::Host{..}){observed_clock(&mut s,c.host_configured_now)}else{s.now};
+            let Some(now)=now else{s.drop_views(w);return;};ingest_configured(w,q,&mut budget,&mut s,&c,now);configured_paint(w,q,&mut budget,&mut s,&c,now)
         };
         if paints.is_empty()||!global_tool_presentation::late_configured_paint_enabled(w){return;}
         let mut volumes=[None;2];for(i,p)in paints.iter().take(2).enumerate(){volumes[i]=Some(p.volume);}

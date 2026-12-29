@@ -679,10 +679,20 @@ fn heat_submit(world:&mut World) {
         }
     });
 }
-/// Only a real still-current accepted remote candidate moves the existing
-/// shared paint draw later. Host configured producers still run in Update.
+/// Only a real still-current accepted remote candidate (V11, V9/V10 or
+/// V13 in its distinct actual direction) moves the existing shared paint
+/// draw later. Host/local configured producers still run in Update.
 pub(super) fn remote_tools_want_late(world:&World)->bool{remote_breath::wants_late(world)||remote_tool_fx::wants_late(world)}
 fn present_remote_breath(world:&mut World){
+    // V11 and V13 can coexist, but an actually current non-Hauch Host
+    // selection must never retain an older Hauch cloud/voice. Conversely
+    // absent/None V13 equipment grants no other prop or optical effect. If
+    // independent optional packets arrive out of order, decline old media;
+    // V11 alone (no V13 lease) keeps its exact existing behavior.
+    if world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.bridge.role()==SessionRole::Guest
+        &&p.bridge.remote_host_tool_stamp().is_some_and(|(_,s)|s.equipment().is_some())){
+        remote_breath::suspend_frame(world);
+    }
     // The original avatar reader requires NativeVisualSession to be present
     // in the World. Scope its one cache ONLY inside the neutral volume proof,
     // after the exact current visible original scarf has been witnessed.

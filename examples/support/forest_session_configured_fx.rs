@@ -283,9 +283,9 @@ fn pending_guest_paint(world:&World)->bool{
 }
 /// Update always performs the original local/Host paint. A real V10 high
 /// Guest inbox is held until actual object/book/camera publication. An accepted
-/// remote Hauch or physically held Guest tool at Host also moves the same
-/// draw later, but must NOT delay/repeat the existing Host/local configured
-/// producer or its sound.
+/// remote Hauch or physically held actual Guest/Host tool in the opposite
+/// observer direction also moves the same draw later, but must NOT delay or
+/// repeat the existing Host/local configured producer or its sound.
 fn present_update(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
     let guest_late=pending_guest_paint(world);
     let remote_late=native_visuals::remote_tools_want_late(world);

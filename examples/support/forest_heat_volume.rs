@@ -155,7 +155,7 @@ impl HeatVolumeProbe {
             if !v.center.is_finite()||!v.radius.is_finite()||v.radius<=0.||v.radius>5.75{return None;}
             let s=if let Some((point,normal))=v.ground{Sphere::new(v.center,v.radius,point,normal)?}
                 else{Sphere{center:v.center,radius:v.radius+BOUND_MARGIN_M,receiver:None}};
-            neutral_scene_current(world,frame,s).then_some(s)
+            remote_tool_scene_current(world,frame,s).then_some(s)
         }));
         let mut open=solid_clearance(world,spheres);
         let mut build_budget=MAX_TERRAIN_TRIANGLES;let mut inspect_budget=MAX_TERRAIN_TRIANGLES;
@@ -187,7 +187,9 @@ impl HeatVolumeProbe {
         true
     }
 }
-fn neutral_scene_current(world:&World,frame:LocalFrame,s:Sphere)->bool{
+fn neutral_scene_current(world:&World,frame:LocalFrame,s:Sphere)->bool{remote_scene_current(world,frame,s,false)}
+fn remote_tool_scene_current(world:&World,frame:LocalFrame,s:Sphere)->bool{remote_scene_current(world,frame,s,true)}
+fn remote_scene_current(world:&World,frame:LocalFrame,s:Sphere,held_tools:bool)->bool{
     let Some(p)=world.get_resource::<Pilot>()else{return false;};
     let Some(play)=world.get_resource::<NativeSessionPlay>()else{return false;};
     let Some(view)=world.get_resource::<WorldView>()else{return false;};
@@ -197,8 +199,15 @@ fn neutral_scene_current(world:&World,frame:LocalFrame,s:Sphere)->bool{
     let Some(dir)=frame.local_to_body(s.center.as_dvec3()).try_normalize()else{return false;};
     let receiver_ready=match play.bridge.role(){
         SessionRole::Host=>true,
-        SessionRole::Guest=>play.bridge.remote_host_breath_v11_status()==(true,true,false)
-            &&play.guest_camera_frame==Some(frame)&&play.bridge.confirmed_guest_body_pose().is_some(),
+        SessionRole::Guest=>{
+            // V11 alone still owns Hauch. The V13 held-tool proof needs its
+            // own actual current authenticated Host selection/pose; a V11
+            // subscription does not grant another tool, nor vice versa.
+            let capable=if held_tools{play.bridge.remote_host_tool_stamp().is_some_and(|(b,s)|
+                play.controls.remote_host_display_tool(&play.bridge,b,s).is_some())}
+                else{play.bridge.remote_host_breath_v11_status()==(true,true,false)};
+            capable&&play.guest_camera_frame==Some(frame)&&play.bridge.confirmed_guest_body_pose().is_some()
+        },
         SessionRole::Solo=>false,
     };
     if p.frame!=frame||stream.frame()!=frame||!stream.observers_ready()||view.center!=Some(p.dir)
