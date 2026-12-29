@@ -1430,6 +1430,17 @@
       ],
       "note": "Actual native FleetAuthority against existing single extended bridge and current typed Garage ledger, actual scene/work receipts; dev1 core API, dev2 ExtendedOwner, dev4 central entry. No second world or old save migration; no tests.",
       "updated": "2026-12-29T12:47:57+00:00"
+    },
+    {
+      "task": "E265-NATIVE-PAD-INPUT",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_pad_input.rs",
+        "docs/abnahme/E265-native-pad.md"
+      ],
+      "note": "One real native gamepad sample into existing RuntimeInput/ControlFrame, safe arming after focus/modal, old E121 button conventions. No new gameplay/camera, no tests. Dev4 owns central final registration.",
+      "updated": "2026-12-29T12:51:10+00:00"
     }
   ],
   "acks": [
@@ -1467,5 +1478,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:50:36+00:00"
+  "reported_at": "2026-12-29T12:51:10+00:00"
 }
