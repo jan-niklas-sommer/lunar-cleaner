@@ -155,9 +155,19 @@ pub(super) fn ready_before_dispatch(world:&mut World,play:&NativeSessionPlay,pil
     let mut window=world.query_filtered::<&Window,With<PrimaryWindow>>();
     window.single(world).ok().is_some_and(|w|w.focused)
 }
+// Presentation-only gate: keep the actual read and its monotone receipts,
+// ambient/step data and authenticated Guest equipment identity. Disabling the
+// tool channels stops existing voices/tails without resetting their frontier.
+fn suppress_swimmer_tool_audio(read:&mut SessionAudioRead,occupied:bool) {
+    if occupied {read.controls_enabled=false;read.held=false;}
+}
 pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick,input:ControlFrame,ready:bool) {
+    if !world.get_resource::<NativeAudioClock>().is_some_and(|clock|clock.active) {return;}
+    // Dispatch owns a copy of the input and may have entered the water during
+    // this frame. Use the same confirmed body/hands witness as the native tool
+    // presenter, not the pre-dispatch key state or Guest prediction.
+    let occupied=tick.hud.confirmed_local_pose.as_ref().is_some_and(|body|native_swim::occupied_hands(world,body));
     let Some(mut clock)=world.get_resource_mut::<NativeAudioClock>() else {return;};
-    if !clock.active {return;}
     let binding=(play.bridge.role()==SessionRole::Guest).then(||(play.bridge.guest_session(),play.bridge.guest_object_generation()));
     if clock.guest_binding!=binding {
         if !clock.new_lifetime() {return;}
@@ -218,6 +228,9 @@ pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick
             }
         }
     }else{clock.guest_foot=None;}
+    // Last, after all Guest tool-mode overrides, so neither the original held
+    // input nor an authenticated pre-entry action can leave a swimming voice.
+    if let Some(r)=read.as_mut(){suppress_swimmer_tool_audio(r,occupied);}
     clock.read=read;
 }
 fn master_volume(volume:Option<&GlobalVolume>)->f32 {volume.map_or(1.,|v|v.volume.to_linear())}
@@ -310,4 +323,48 @@ fn present_menu_audio(
     else{audio.stop(&mut commands);}
     // FieldState.quiet is explicitly reduced motion, not an audio-mute alias.
     // Existing GlobalVolume owns real global mute/mix; no fake menu preference.
+}
+
+#[cfg(test)]
+mod swim_audio_tests {
+    use super::*;
+
+    #[test]
+    fn occupied_hands_gate_preserves_native_audio_read_and_guest_frontiers() {
+        let local=SessionAudioRead {
+            generation:3,serial:24,dt_s:0.02,direction:DVec3::Y,
+            grounded_distance_m:0.07,grounded:false,controls_enabled:true,held:true,
+            selected_index:2,tool_id:"feuerzeug".into(),pulse_s:0.1,supported:true,
+            local_confirmed_change:Some(19),guest_action_v8:false,
+            guest_equipment_v9:None,guest_confirmed_action:None,
+        };
+        let mut v8=local.clone();
+        v8.guest_action_v8=true;
+        v8.local_confirmed_change=None;
+        v8.guest_confirmed_action=Some((21,true));
+        v8.tool_id="atem".into();v8.selected_index=0;
+        let mut v9=local.clone();
+        v9.local_confirmed_change=None;
+        v9.guest_confirmed_action=Some((22,true));
+        v9.guest_equipment_v9=Some(transport::GuestEquipment{index:2,generation:7});
+        for original in [local,v8,v9] {
+            let mut r=original.clone();
+            suppress_swimmer_tool_audio(&mut r,false);
+            assert!(r.controls_enabled&&r.held);
+            suppress_swimmer_tool_audio(&mut r,true);
+            assert!(!r.controls_enabled&&!r.held);
+            assert_eq!((r.generation,r.serial,r.dt_s,r.direction),
+                (original.generation,original.serial,original.dt_s,original.direction));
+            assert_eq!((r.grounded_distance_m,r.grounded),(original.grounded_distance_m,original.grounded));
+            assert_eq!((r.selected_index,&r.tool_id,r.pulse_s,r.supported),
+                (original.selected_index,&original.tool_id,original.pulse_s,original.supported));
+            assert_eq!(r.local_confirmed_change,original.local_confirmed_change);
+            assert_eq!((r.guest_action_v8,r.guest_equipment_v9,r.guest_confirmed_action),
+                (original.guest_action_v8,original.guest_equipment_v9,original.guest_confirmed_action));
+            // Leaving the water cannot revive this already-disabled read; a
+            // subsequent actual dispatch supplies its own fresh state.
+            suppress_swimmer_tool_audio(&mut r,false);
+            assert!(!r.controls_enabled&&!r.held);
+        }
+    }
 }
