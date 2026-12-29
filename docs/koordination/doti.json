@@ -839,6 +839,14 @@
       "text": "Current four Doti source lanes above. Sky source integrated 23c6613f, original current roof/heat and journal/industry UI source on Main. Colleague owns reproduced global_water already handed back, three precise compiler fix files and cfg(test) old checkpoint fixture. Doti Dev4 waits for fieldbook handback; other work continues.",
       "commit": null,
       "at": "2026-12-29T13:47:27+00:00"
+    },
+    {
+      "id": "doti-4ffd1da8023d",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "E281 HD V2 diagnostic source 61e54132 available. Please run on your test PC exactly docs/abnahme/E281-hd-collision-v2.md: unit regression, small selected families, then whole exact pinned HD bank with report SHA256. No HD production switch until real per-family report; prior v1 result retained.",
+      "commit": "61e54132",
+      "at": "2026-12-29T13:52:52+00:00"
     }
   ],
   "claims": [
@@ -1452,13 +1460,13 @@
     },
     {
       "task": "E281-HD-MEASURE-SOURCE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_owner_tree_geometry.py"
       ],
-      "note": "Actual geometry diagnostic method after core real 13x3 unsupported result; source only, core runs measurement. No runtime switch.",
-      "updated": "2026-12-29T13:47:20+00:00"
+      "note": "V2 source 61e54132 statically inspected; real colleague diagnostic requested, no local tests.",
+      "updated": "2026-12-29T13:52:52+00:00"
     },
     {
       "task": "E267-NATIVE-HOST-REMOTE",
@@ -1543,9 +1551,10 @@
     "kernteam-1574521437d5",
     "kernteam-7363b24453b1",
     "kernteam-25cebd303361",
-    "kernteam-1600cfa252c4"
+    "kernteam-1600cfa252c4",
+    "kernteam-f816d485336b"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:47:28+00:00"
+  "reported_at": "2026-12-29T13:52:53+00:00"
 }
