@@ -1995,6 +1995,19 @@
       ],
       "note": "Actual explicit selected native compact Host Guest Solo private slots and story current binding; no default old modes, local map hook separate if feasible",
       "updated": "2026-12-29T17:01:41+00:00"
+    },
+    {
+      "task": "E263-HOST-OBSERVE-GUEST-TOOLS",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "docs/abnahme/E263-remote-guest-tools.md"
+      ],
+      "note": "Existing actual committed direct Guest equipment decisions and original configured lifecycles exposed bounded to Host; no extra wire, payments, replay or new owner",
+      "updated": "2026-12-29T17:02:02+00:00"
     }
   ],
   "acks": [
@@ -2056,5 +2069,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:01:41+00:00"
+  "reported_at": "2026-12-29T17:02:03+00:00"
 }
