@@ -40,6 +40,9 @@ pub struct VillagePresentationTick {
 struct Applied {
     root: Entity,
     light: Option<Entity>,
+    // One bounded check per actual active base LOD. A future authored light
+    // must not receive our additional generated interior lamp.
+    checked_base:Option<(Entity,bool)>,
 }
 /// Transient render-only ownership/lifecycle index, never serialized. Construct
 /// once from the same frozen profile as the canonical story partition.
@@ -61,6 +64,12 @@ impl GlobalVillagePresentation {
             world: partition.world(),
             applied: BTreeMap::new(),
         })
+    }
+    /// Native session startup already owns the exact validated story
+    /// partition. Reuse its identity instead of reloading a profile or
+    /// constructing a second RegionPartition for presentation.
+    pub(crate) fn from_confirmed_host(story:&GlobalStoryAdapter)->Self {
+        Self{world:story.world(),applied:BTreeMap::new()}
     }
     /// Call once after decor tick/activation and confirmed story callbacks.
     /// Rebase and LOD swaps preserve the stable root and its one light.
@@ -142,8 +151,9 @@ impl GlobalVillagePresentation {
             if status.progress.id != building.id.village.0 {
                 continue;
             }
+            let Some(scene)=p.active_main else{continue;};
             if desired
-                .insert(building.id, (building, p.root, status))
+                .insert(building.id, (building, p.root, scene, status))
                 .is_some()
             {
                 self.clear(world);
@@ -154,14 +164,14 @@ impl GlobalVillagePresentation {
         let stale: Vec<_> = self
             .applied
             .iter()
-            .filter(|(id, p)| desired.get(id).is_none_or(|(_, root, _)| *root != p.root))
+            .filter(|(id, p)| desired.get(id).is_none_or(|(_, root, _, _)| *root != p.root))
             .map(|(id, p)| (*id, *p))
             .collect();
         for (id, p) in stale {
             Self::clear_one(world, id, p);
             self.applied.remove(&id);
         }
-        for (id, (building, root, status)) in desired {
+        for (id, (building, root, scene, status)) in desired {
             stats.active_buildings += 1;
             let marker = VillageRestoreStatus {
                 building: id,
@@ -174,11 +184,15 @@ impl GlobalVillagePresentation {
             let entry = self
                 .applied
                 .entry(id)
-                .or_insert(Applied { root, light: None });
-            let position = status
-                .warm_lights
-                .then(|| interior_anchor(building.model))
-                .flatten();
+                .or_insert(Applied { root, light: None,checked_base:None });
+            let position = status.warm_lights.then(|| interior_anchor(building.model)).flatten();
+            if position.is_some()&&entry.checked_base.is_none_or(|(checked,_)|checked!=scene){
+                entry.checked_base=Some((scene,has_authored_light(world,scene)==Some(false)));
+            }
+            // Exact currently active original base scene; pending LODs are
+            // never checked/generated separately. Unknown/future authored
+            // lighting is left untouched, not doubled by this owner.
+            let position=position.filter(|_|entry.checked_base==Some((scene,true)));
             // No synthetic window emissive or shared material mutation. Use
             // actual authored interior floor bounds & fireplace activity point.
             // On a resource-only rejoin/reinitialisation, adopt the same
@@ -277,6 +291,21 @@ fn active(world: &World, id: PlacementId, p: DecorPresence) -> bool {
             .get::<ChildOf>(slot)
             .is_some_and(|x| x.parent() == p.root)
         && world.get::<Visibility>(slot) != Some(&Visibility::Hidden)
+}
+/// Original shipped cabin GLBs have no KHR punctual lights. This bounded
+/// live verification on LOD activation is an additional future-asset guard,
+/// not a full scene traversal per presentation frame.
+fn has_authored_light(world:&World,scene:Entity)->Option<bool>{
+    let mut stack=vec![scene];let mut seen=0usize;
+    while let Some(e)=stack.pop(){
+        seen+=1;if seen>8192||world.get_entity(e).is_err(){return None;}
+        if world.get::<PointLight>(e).is_some()||world.get::<SpotLight>(e).is_some()||world.get::<DirectionalLight>(e).is_some(){return Some(true);}
+        if let Some(children)=world.get::<Children>(e){
+            if seen+stack.len()+children.len()>8192{return None;}
+            stack.extend(children.iter());
+        }
+    }
+    Some(false)
 }
 fn interior_anchor(model: &str) -> Option<Vec3> {
     let cabin = building_data::CABIN_DATA
