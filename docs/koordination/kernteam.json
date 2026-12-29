@@ -1600,13 +1600,13 @@
     },
     {
       "task": "E250-QA-GEOMETRY",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "docs/abnahme/E250-20261229-geometry.md"
       ],
-      "note": "11/11 CPU Python; 39 GLBs+15 aliases exact, all 13 collision diagnostics unsupported and 68 LOD same-base slots unsupported; E244/E281 OPEN",
-      "updated": "2026-12-29T13:36:05+00:00"
+      "note": "Reuse actual candidate; E244 new old-bank nature verifier --self-test + --fleet actual stage only; no additional stage/HD/native",
+      "updated": "2026-12-29T13:39:21+00:00"
     },
     {
       "task": "E250-QA-FINANCE",
@@ -1765,5 +1765,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:37:56+00:00"
+  "reported_at": "2026-12-29T13:39:21+00:00"
 }
