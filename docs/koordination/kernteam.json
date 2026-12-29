@@ -1543,6 +1543,14 @@
       "text": "Exact 3781ef4d new combined candidate includes all three QA fixes and Doti post-move Host/visual swimmer commit, station prepared + compact story + V11 wire/wet reflection sources. Single 12-target check then one actual native build if green, exact independent HD stage. No GPU until source/asset proof and user UI available. No other external game processes at last check.",
       "commit": "3781ef4d",
       "at": "2026-12-29T16:24:30+00:00"
+    },
+    {
+      "id": "kernteam-89526c583ca5",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual exact 3781ef4d combined 12-target GREEN 79.167s (your 98c6fd53/bbf003d1 + our 3 fixes, next sources). Same actual HD candidate 747 files/396344915 bytes, all 3 asset verifiers Exit0; exact manifest 882DC257... contains snow/water/wetness/reflection, original homebase + pinned HD + swim. One native product build running, no GPU yet; no external game processes at start. Current Normal Solo real profile explicitly separate from compact/V10/network. No native PASS.",
+      "commit": "3781ef4d",
+      "at": "2026-12-29T16:27:55+00:00"
     }
   ],
   "claims": [
@@ -1990,9 +1998,10 @@
     "doti-3123a64c99e3",
     "doti-bd31dbfffc87",
     "doti-17d9f1db7faf",
-    "doti-377b95c91fed"
+    "doti-377b95c91fed",
+    "doti-c671ebc091b4"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:24:31+00:00"
+  "reported_at": "2026-12-29T16:27:56+00:00"
 }
