@@ -1351,19 +1351,6 @@
       "updated": "2026-12-29T12:16:19+00:00"
     },
     {
-      "task": "E264-WEATHER-FOREST",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_weather.rs",
-        "src/planet/weather.rs",
-        "src/planet/weather_core.rs",
-        "docs/abnahme/E264.md"
-      ],
-      "note": "Shared core and forest adapter source frozen pending final static QA/real integration.",
-      "updated": "2026-12-29T12:24:47+00:00"
-    },
-    {
       "task": "E269-RESEARCH-PROGRESSION",
       "slot": 2,
       "state": "working",
@@ -1435,5 +1422,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:24:48+00:00"
+  "reported_at": "2026-12-29T12:26:02+00:00"
 }
