@@ -1945,20 +1945,6 @@
       "updated": "2026-12-29T18:57:01+00:00"
     },
     {
-      "task": "E249-ACTUAL-HD-BOOTSTRAP",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "examples/support/forest_session_hd_network_activation.rs",
-        "docs/abnahme/E249-hd-network-geometry.md"
-      ],
-      "note": "Exact real opaque selected proof and confirmed read-only Guest bootstrap, distinct immutable profile and mutable quarantine, real Host spawn, no inputs/payout until actual proof; no central yet",
-      "updated": "2026-12-29T18:58:14+00:00"
-    },
-    {
       "task": "E268-ACTUAL-ROBOT-PLANE-NATIVE",
       "slot": 3,
       "state": "working",
@@ -1995,6 +1981,22 @@
       ],
       "note": "True selected quality plus actual current required Camera/device/scene optional effect read; no false active from env, no new settings or visual renderer",
       "updated": "2026-12-29T18:59:42+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-HD-BOOTSTRAP",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "examples/support/forest_session_hd_network_activation.rs",
+        "docs/abnahme/E249-hd-network-geometry.md"
+      ],
+      "note": "Exact real opaque selected proof and confirmed read-only Guest bootstrap, genuine in-progress lower recovery read to rearm quarantine, no stale input/payout; no central yet",
+      "updated": "2026-12-29T19:01:14+00:00"
     }
   ],
   "acks": [
@@ -2059,5 +2061,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:59:43+00:00"
+  "reported_at": "2026-12-29T19:01:15+00:00"
 }
