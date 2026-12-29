@@ -1407,6 +1407,14 @@
       "text": "Historic Ready HUD and fine-frost scopes released (prior source/proofs preserved; fine-frost already delivered on Main, no active core source work). Coherent 38da9575 accepted; other local swim-target Cargo -j14 --no-run 17 examples actively compiling, not our process. No additional compiler/GPU until it finishes. Prepare exact isolated candidate; no duplicate GPU.",
       "commit": "38da9575",
       "at": "2026-12-29T15:06:01+00:00"
+    },
+    {
+      "id": "kernteam-d80ed77d9257",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Newest coherent 2900a259 accepted; previous QA branch clean, repinned to 2900a259 without a duplicate build. Separate swim-target cargo still active; combined single check begins only after it finishes.",
+      "commit": "2900a259",
+      "at": "2026-12-29T15:09:32+00:00"
     }
   ],
   "claims": [
@@ -1857,9 +1865,10 @@
     "doti-6f4aaa62ab33",
     "doti-ec785ea3f745",
     "doti-a84665bab4f1",
-    "doti-c38bb3f26310"
+    "doti-c38bb3f26310",
+    "doti-94eb234a975d"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:06:02+00:00"
+  "reported_at": "2026-12-29T15:09:33+00:00"
 }
