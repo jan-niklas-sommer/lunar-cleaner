@@ -1960,18 +1960,6 @@
       "updated": "2026-12-29T19:24:17+00:00"
     },
     {
-      "task": "E268-ACTUAL-SUPPLY-FX-NATIVE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_session_supply_fx.rs",
-        "docs/abnahme/E268-native-supply-fx.md"
-      ],
-      "note": "Exact isolated native lifecycle actual completed flow material-only registration, one existing authoritative owner, no new geometry/authority",
-      "updated": "2026-12-29T19:25:34+00:00"
-    },
-    {
       "task": "E249-ACTUAL-FAR-OPTICAL-PATCH",
       "slot": 2,
       "state": "working",
@@ -2007,6 +1995,19 @@
       ],
       "note": "Actual optional selected HD V16 independent movement launcher and sealed exact source guard, default unchanged, no far heat or migration",
       "updated": "2026-12-29T19:28:33+00:00"
+    },
+    {
+      "task": "E268-GAS-GENERATOR-TERMS",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_gas_generator.rs",
+        "assets/forest-gas-generator.toml",
+        "docs/abnahme/E268-gas-generator-terms.md",
+        "tickets/E268.md"
+      ],
+      "note": "User approved actual gas-to-electric stationary generation and local sun-only solar. Explicit frozen selected prototype terms and deterministic bounded actual conversion math, no prior save/price mutation or migration; separate physical asset scope",
+      "updated": "2026-12-29T19:28:55+00:00"
     }
   ],
   "acks": [
@@ -2071,5 +2072,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:28:33+00:00"
+  "reported_at": "2026-12-29T19:28:55+00:00"
 }
