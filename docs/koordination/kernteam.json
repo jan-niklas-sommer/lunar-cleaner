@@ -1191,6 +1191,14 @@
       "text": "E249 cfg(test) fixture corrected exact e0d7878f, focused actual 3/3 PASS, no Prod edit. Docs E250-20261229-session.md. E281 v2 61e54132 units 9/9 and full real 39 GLBs exit0; Ground support 39/39, all 39 unsupported_open_sections, 13/13 LOD union fail-closed, masks unchanged. Detailed E250-20261229-geometry-v2.md; no HD switch. Native 4dabeb64 real Fieldbook startup / map / menu / locked price / schema3 Save + cold Continue / settings readback passed; after resume CUA click capture and W displayed invalid session control input or host frame time, still open. Need input boundary diagnostic and exact handoff before any shared source edit. No E250 closure.",
       "commit": "e0d7878f",
       "at": "2026-12-29T14:03:37+00:00"
+    },
+    {
+      "id": "kernteam-d816361f08e3",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Historic Ready scopes E247-UNIFIED-ENTRY, E249-SESSION-OBJECT-MARKS, E249-GLOBAL-STORY-WIRE-CODEC released as requested; provenance in already tracked docs/branches, no concurrent edits to central/transport. Actual Fieldbook after cold Continue, capture-click + W reproduced HUD invalid session control input or host frame time; no panic. Native_session_input passes raw accumulated mouse delta ×0.0025 even on capture/disabled frames, valid_motion rejects >pi; root cause plausible not proven numeric. Request short exact central file handoff for minimal input adapter fix after your current work, otherwise keep bug open. Do not pause unrelated lanes. E250 still open.",
+      "commit": "4dabeb64",
+      "at": "2026-12-29T14:04:52+00:00"
     }
   ],
   "claims": [
@@ -1277,17 +1285,6 @@
       "updated": "2026-12-28T18:43:44+00:00"
     },
     {
-      "task": "E247-UNIFIED-ENTRY",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "docs/abnahme/E247-unified-entry.md"
-      ],
-      "note": "Exact combined --gesamtprobe --fahrzeuge --probefahrt native check green, actual latest winter body/hands, original trees, new Homebase+LifePlugin, actual Cozy HUD, vehicles, safe isolated sandbox. Final one native build/launch now",
-      "updated": "2026-12-28T21:47:46+00:00"
-    },
-    {
       "task": "E267-FINE-FROST-EXTERNAL",
       "slot": null,
       "state": "ready",
@@ -1324,23 +1321,6 @@
       ],
       "note": "1/1 actual authored roof+original tree+moving standing ground shared runtime, 3/3 legacy path; exact 0 object income, 0.019953146 m2 ground/2 receipts, single clock; native binding ongoing",
       "updated": "2026-12-28T21:20:46+00:00"
-    },
-    {
-      "task": "E249-SESSION-OBJECT-MARKS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_checkpoint.rs",
-        "examples/forest_global_checkpoint_cpu.rs",
-        "examples/forest_global_session_cpu.rs",
-        "examples/forest_global_coop_cpu.rs",
-        "examples/forest_global_session_controls_cpu.rs",
-        "docs/abnahme/E249-global-session-bridge.md",
-        "docs/abnahme/E249-global-checkpoint.md"
-      ],
-      "note": "Scoped cfg(test) corrected and actual 3/3 PASS, Main integration; old provenance retained. No production path mutation. V3/native/2-PC still open.",
-      "updated": "2026-12-29T14:03:38+00:00"
     },
     {
       "task": "E249-HOST-POSE-REPLICATION",
@@ -1455,18 +1435,6 @@
       ],
       "note": "11/11 CPU focused, real roof live60.65mm vs rest .18um, ice38.98mm vs rest .43um, same marks, exact seeded restore helper; native gate open",
       "updated": "2026-12-28T21:34:00+00:00"
-    },
-    {
-      "task": "E249-GLOBAL-STORY-WIRE-CODEC",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_story_wire.rs",
-        "examples/forest_global_story_wire_cpu.rs",
-        "docs/abnahme/E249-global-story-wire.md"
-      ],
-      "note": "1/1 actual paid host+matched guest map, exact 973/981B framed, false/oversize/rejoin/no-repay; actual socket/entry separate",
-      "updated": "2026-12-28T21:39:41+00:00"
     },
     {
       "task": "E278-STANDING-STORY-RECEIPT",
@@ -1668,13 +1636,13 @@
     },
     {
       "task": "E250-QA-FLEET-AUDIO",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "docs/abnahme/E250-20261229-fleet-audio.md"
       ],
-      "note": "Evidence/targets prepared; single compiler runner active; native/GPU gate pending",
-      "updated": "2026-12-29T13:37:54+00:00"
+      "note": "Exact 4dabeb64 real fleet GPU proof complete Exit0 42 PNG and seat WAV, visual/technical audio evidence analysis running",
+      "updated": "2026-12-29T14:04:51+00:00"
     }
   ],
   "acks": [
@@ -1786,9 +1754,10 @@
     "doti-4ffd1da8023d",
     "doti-89c1bc39cc96",
     "doti-03398bc3a3d2",
-    "doti-7467ab1bd43e"
+    "doti-7467ab1bd43e",
+    "doti-debcbc6a6823"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:03:40+00:00"
+  "reported_at": "2026-12-29T14:04:52+00:00"
 }
