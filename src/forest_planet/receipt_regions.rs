@@ -808,6 +808,30 @@ impl RegionAccumulatorSnapshot {
         }
         Ok(())
     }
+    /// Read-only saved regional frontier monotonicity for compact checkpoint
+    /// replacement, after both snapshots passed actual physical projection.
+    /// Identical scalar mask means exact cumulative physical/remainder bits
+    /// and progression frontier across any subsequent zero-area commands.
+    pub fn validate_compact_successor(&self,next:&Self,same_mask:bool)->Result<(),RegionError>{
+        if self.version!=next.version||self.world!=next.world||self.rows.len()!=next.rows.len()
+            ||self.last_source_sequence>next.last_source_sequence
+            ||self.last_progression_sequence>next.last_progression_sequence
+            ||self.last_source_sequence==next.last_source_sequence&&self!=next
+            ||same_mask&&self.last_progression_sequence!=next.last_progression_sequence
+        {
+            return Err(RegionError::InvalidSnapshot("compact saved regional frontier rollback"));
+        }
+        for (&(owner,before),&(actual,after)) in self.rows.iter().zip(&next.rows){
+            if owner!=actual||before.scalar_steps>after.scalar_steps||before.credited.0>after.credited.0
+                ||same_mask&&(before.scalar_steps!=after.scalar_steps||before.credited!=after.credited
+                    ||before.sum.value.to_bits()!=after.sum.value.to_bits()
+                    ||before.sum.correction.to_bits()!=after.sum.correction.to_bits())
+            {
+                return Err(RegionError::InvalidSnapshot("compact saved regional state regressed or changed on zero area"));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

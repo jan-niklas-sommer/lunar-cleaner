@@ -51,6 +51,7 @@ pub(super) struct NativeBookController {
     host_fleet:bool,
     storage_power:bool,
     equipment_v9:bool,
+    equipment_v10:bool,
     normal_plan:Option<preview_world_support::NormalHomebasePlan>,
     direction: DVec3,
     heading: DVec3,
@@ -142,9 +143,15 @@ impl NativeBookController {
         // extended schema-3 identity remains the exact default.
         let storage_power=selected_extended_feature("FOREST_FIELDBOOK_STORAGE_POWER",extended,false)?;
         let equipment_v9=selected_extended_feature("FOREST_FIELDBOOK_GUEST_EQUIPMENT_V9",extended,false)?;
+        let equipment_v10=selected_extended_feature("FOREST_FIELDBOOK_GUEST_CONFIGURED_V10",extended,false)?;
         let action_v8=selected_extended_feature("FOREST_FIELDBOOK_GUEST_ACTION_V8",extended,false)?;
-        if equipment_v9&&action_v8{return Err("V8 and V9 Guest lanes are mutually exclusive; select one explicit compatible build on both peers".into());}
-        if equipment_v9&&(storage_power||normal_plan.is_some()){return Err("V9 is a network capability, not a local-only selected world".into());}
+        if u8::from(equipment_v9)+u8::from(equipment_v10)+u8::from(action_v8)>1{
+            return Err("V8, V9 and V10 Guest lanes are mutually exclusive; select one explicit compatible build on both peers".into());
+        }
+        if equipment_v10&&!configured_heat{return Err("V10 requires actual FOREST_FIELDBOOK_CONFIGURED_HEAT=1".into());}
+        if (equipment_v9||equipment_v10)&&(storage_power||normal_plan.is_some()){
+            return Err("V9/V10 are network capabilities, not a local-only selected world".into());
+        }
         if storage_power&&!industry{return Err("FOREST_FIELDBOOK_STORAGE_POWER=1 requires actual FOREST_FIELDBOOK_INDUSTRY=1 and local Solo Fleet".into());}
         if normal_plan.is_some()&&(!extended||industry||host_fleet||storage_power){
             return Err("FOREST_FIELDBOOK_NORMAL_WORLD=1 is an explicit on-foot Solo profile; industry, fleet and storage remain unselected until their real HD collision is integrated".into());
@@ -183,7 +190,7 @@ impl NativeBookController {
                 return Err("private host invitation output must not alias a checkpoint slot".into());
             }
         }
-        let mut owner=Self {root:root.to_owned(),extended,industry,configured_heat,host_fleet,storage_power,equipment_v9,normal_plan,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
+        let mut owner=Self {root:root.to_owned(),extended,industry,configured_heat,host_fleet,storage_power,equipment_v9,equipment_v10,normal_plan,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
             continue_candidate:None,host_ip,host_port,scope,ticket_out,issued_host_ticket:false,active_slot:None,waiting_guest:false,
             discard_confirm:false,suppress_input:true,purchase:None,purchase_in_flight:false,guest_queued:None,guest_pending:None,guest_queue_rejected:false,camera_layers:Some(None)};
         owner.refresh_candidate();
@@ -349,7 +356,7 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
         }).transpose()?;
         let prepared_home=normal.map(|(plan,_)|native_homebase::PreparedNormalHomebase::prepare(&owner.root,world.resource::<AssetServer>(),plan.clone())).transpose()?;
         let NativeExtendedPrepared {play,owner:extended,fleet,guest_fleet,ticket_out}=NativeSessionPlay::open_extended(request,&owner.root,&view.terrain,&view.layout,&view.support,
-            owner.direction,owner.heading,owner.industry,owner.configured_heat,owner.host_fleet,owner.storage_power,normal,owner.equipment_v9,&witness)?;
+            owner.direction,owner.heading,owner.industry,owner.configured_heat,owner.host_fleet,owner.storage_power,normal,owner.equipment_v9,owner.equipment_v10,&witness)?;
         let identity=extended.as_ref().map(global_extended_owner::ExtendedSessionOwner::world_identity);
         let selected_home=prepared_home.map(|prepared|->Result<_,String>{
             let actual=extended.as_ref().ok_or("normaler echter Sitzungsbesitzer fehlt")?;
@@ -404,7 +411,9 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
     owner.discard_confirm=false;
     owner.suppress_input=true;
     if let Some(mut wet)=world.get_resource_mut::<MeltWetness>() {wet.clear();}
-    if guest {present(world,Page::Invite,"Verbindung wird bestaetigt. Bitte warten.");}
+    if guest {present(world,Page::Invite,if owner.equipment_v10{
+        "Verbindung und V10-Host-Katalog werden bestaetigt. Bitte warten."
+    }else{"Verbindung wird bestaetigt. Bitte warten."});}
     else {hide_book(world,owner);}
     Ok(())
 }
@@ -577,7 +586,9 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
                 let binding=GuestShopBinding::current(play).ok_or("aktueller Gastbesitzer fehlt")?;
                 let read=play.controls.guest_equipment_read(&play.bridge).ok_or("bestaetigter Host-Katalog fehlt")?;
                 let (index,_)=read.tools.iter().enumerate().find(|(_,t)|t.id==id).ok_or("Unbekanntes Gast-Werkzeug.")?;
-                let offer=read.snapshot.offer(index).ok_or("Werkzeug im aktuellen V9-Direktkatalog nicht freigegeben.")?;
+                let offer=read.snapshot.offer(index).ok_or(if play.bridge.guest_equipment_v10_status().1{
+                    "Werkzeug im aktuellen V10-Host-Katalog nicht freigegeben."
+                }else{"Werkzeug im aktuellen V9-Direktkatalog nicht freigegeben."})?;
                 let owned=read.snapshot.owned(index);
                 if usize::from(read.snapshot.equipped.index)==index||!owned&&read.snapshot.balance<offer.price{
                     return Err("Werkzeug aktuell nicht kaufbar/ausruestbar.".into());
@@ -633,7 +644,7 @@ pub(super) fn book_intents(world:&mut World, readers:&mut SystemState<(MessageRe
         }
     });
 }
-/// Actual asynchronous V9 UI acknowledgement. Never synthesize a receipt
+/// Actual asynchronous V9/V10 UI acknowledgement. Never synthesize a receipt
 /// from sending, changing a shared read, timeout or unrelated host operation.
 fn guest_shop_feedback(world:&mut World,play:&mut NativeSessionPlay,notice:String,cue:Option<MenuCue>,from_book:bool){
     if !play.fatal_visual&&play.bridge.fault().is_none(){play.status=notice.clone();}
@@ -676,7 +687,7 @@ fn observe_guest_shop(world:&mut World,play:&mut NativeSessionPlay,tick:Option<&
             for (bound,result) in tick.received_guest_equipment_orders(){
                 let incoming=GuestShopBinding{world:bound.world,session:bound.session};
                 if Some(incoming)!=binding||!owner.guest_pending.is_some_and(|p|p.binding==incoming&&p.order==result.order){continue;}
-                let pending=owner.guest_pending.take().expect("matching actual V9 order");
+                let pending=owner.guest_pending.take().expect("matching actual equipment order");
                 let (notice,cue)=match result.outcome{
                     EquipmentOrderOutcome::Granted{purchased:true,..}=>("Kauf und Ausruestung vom Host bestaetigt.".into(),MenuCue::Purchase),
                     EquipmentOrderOutcome::Granted{..}=>("Ausruestung vom Host bestaetigt.".into(),MenuCue::Activate),
@@ -820,17 +831,22 @@ fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool)->Vec<CatalogIt
     if play.bridge.role()==SessionRole::Guest{
         let Some(read)=play.controls.guest_equipment_read(&play.bridge)else{return Vec::new();};
         let pending=guest_ui_pending||play.bridge.guest_equipment_pending().is_some();let ready=guest_shop_available(play);
+        let configured_v10=play.bridge.guest_equipment_v10_status().1;
         return read.tools.iter().enumerate().filter_map(|(i,tool)|{
             let illustration=global_cozy_hud::equipment_icon(&tool.id)?;
             let owned=read.snapshot.owned(i);let equipped=usize::from(read.snapshot.equipped.index)==i;
             let offer=read.snapshot.offer(i);let affordable=offer.is_some_and(|o|read.snapshot.balance>=o.price);
             Some(CatalogItem{id:tool.id.clone(),name:tool.name.clone(),illustration,
-                caption:offer.map_or_else(||"Gast: noch nicht freigegeben".into(),|o|format!("Max. {:.3} m²/s | {:.2} m",o.budget_m2/o.step_s,o.reach_m)),
+                caption:offer.map_or_else(||"Gast: noch nicht freigegeben".into(),|o|{
+                    if configured_v10&&i>=transport::DIRECT_COUNT{format!("Max. {:.3} m²/Impuls | {:.2} s",o.budget_m2,o.step_s)}
+                    else{format!("Max. {:.3} m²/s | {:.2} m",o.budget_m2/o.step_s,o.reach_m)}
+                }),
                 price_label:if equipped{"Ausgeruestet".into()}else if owned{"Gemeinsamer Besitz".into()}else if let Some(o)=offer{format!("Preis {:.2} €",o.price)}else{"Nicht freigegeben".into()},
                 action_label:if offer.is_none(){CatalogActionLabel::Unavailable}else if equipped{CatalogActionLabel::Equipped}
                     else if owned{CatalogActionLabel::Equip}else{CatalogActionLabel::PurchaseRequest},
                 available:ready&&!pending&&!equipped&&offer.is_some()&&(owned||affordable),
-                availability_label:if offer.is_none(){"Gast-Direktwerkzeug nicht verfuegbar".into()}else if pending{"Host-Bestaetigung steht aus".into()}
+                availability_label:if offer.is_none(){if configured_v10{"Gast-Werkzeug nicht verfuegbar".into()}else{"Gast-Direktwerkzeug nicht verfuegbar".into()}}
+                    else if pending{"Host-Bestaetigung steht aus".into()}
                     else if equipped{"Aktuell ausgeruestet".into()}else if !ready{"Aktueller Host-Katalog/Standort nicht bestaetigt".into()}
                     else if owned{"Ausruesten (kein Kauf)".into()}else if affordable{"Kauf beim Host anfragen".into()}else{"Bestaetigtes Guthaben reicht nicht".into()},
             })
@@ -865,11 +881,18 @@ pub(super) fn book_sync(world:&mut World) {
     world.resource_scope(|world,mut owner:Mut<NativeBookController>|{
         if let Some(play)=world.get_resource::<NativeSessionPlay>() {
             let read=play.controls.hud(&play.bridge).ok();
-            let failed=play.bridge.role()==SessionRole::Guest && read.as_ref().is_some_and(|h|
+            let guest=play.bridge.role()==SessionRole::Guest;
+            let failed=guest && read.as_ref().is_some_and(|h|
                 matches!(h.phase,global_session_controls::SessionPhase::GuestDisconnected|global_session_controls::SessionPhase::Faulted));
+            let selected_v10=guest&&owner.equipment_v10;
+            let(v10_opted,v10_ready,v10_unsupported)=play.bridge.guest_equipment_v10_status();
+            let incompatible=selected_v10&&(!v10_opted||v10_unsupported);
             let ready=owner.waiting_guest && read.as_ref().is_some_and(|h|h.confirmed_local_pose.is_some())
-                && play.bridge.confirmed_object_read().is_some() && play.snow_ready && play.object_scene_frame==Some(world.resource::<Pilot>().frame);
-            if failed {clear_owner(world,&mut owner);native_audio::menu_cue(world,MenuCue::ConnectionError);present(world,Page::Home,"Gastverbindung getrennt; private Einladung erneut waehlen.");}
+                && play.bridge.confirmed_object_read().is_some() && play.snow_ready && play.object_scene_frame==Some(world.resource::<Pilot>().frame)
+                && (!selected_v10||v10_ready&&!play.fatal_visual&&play.controls.guest_equipped_tool(&play.bridge).is_some());
+            if incompatible {clear_owner(world,&mut owner);native_audio::menu_cue(world,MenuCue::ConnectionError);
+                present(world,Page::Home,"V10-Host-Katalog nicht kompatibel. Beide Spieler brauchen dasselbe konfigurierte V10-Profil; kein V9-Ersatz.");}
+            else if failed {clear_owner(world,&mut owner);native_audio::menu_cue(world,MenuCue::ConnectionError);present(world,Page::Home,"Gastverbindung getrennt; private Einladung erneut waehlen.");}
             else if ready {owner.waiting_guest=false;hide_book(world,&mut owner);}
         }
         if world.contains_resource::<NativeSessionPlay>() && !owner.waiting_guest

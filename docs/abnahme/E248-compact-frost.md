@@ -171,9 +171,28 @@ gehören **nicht** in den Index. Kein zweiter sichtbarer/physischer Zustand.
    Schnittstelle integriert. Keine erfundene leere Legacy-Maske.
    Alte GlobalSave-/GlobalCheckpoint-Byteformate bleiben unverändert;
    Wallet-Metadaten/Config-Indexvalidation teilen die bereits
-   vorhandenen echten Validatoren. Neue Kern-API noch nicht in
-   produktiven Slot-/Netz-Owner oder atomaren Extended-V5-Datei-
-   Writer eingebunden. Native Profil- und Save-/Koop-Abnahme offen.
+   vorhandenen echten Validatoren.
+   **Quellimplementierte atomare Slot-API:** ausschließlich explizite
+   `.forest-globe-compact-checkpoint`-Endung + FRGLBCM1, alte
+   `.forest-globe-checkpoint`-Pfade bleiben unverändert. Ein einziges
+   vollständiges Save, keine parallele Legacy-Datei/Sidecar. Gemeinsame
+   bisherige bounded no-clobber/atomic Publish-Quelle akzeptiert die
+   ausdrücklich gewählte Codec-Endung; Kandidat wird aus tatsächlichem
+   Capture kodiert, vollständig detached dekodiert und exakt gegen die
+   Aufnahme geprüft; echter Tool-only-Wallet recapture ohne Replay.
+   Vor Überschreiben des alten Slots derselbe tatsächliche alte
+   Decode-/Wallet-Beleg, exakter monotone Clear/Mixed-Nachfolger,
+   Profile/World/Rolle/Epoch/Source/Owned/Spend/Catalog, Story-Regionen
+   und Progression, bestehender objektmarkierter sowie Peer-/Session-
+   Frontierschutz. Bei exakt gleicher physischer Maske bleiben
+   bezahlte Value/Korrektur-Bits und regionale kumulative Rest-Bits
+   selbst über neuere Null-Source-Commands identisch; gleiche Source
+   erlaubt keine neue Frost-/Story-Änderung. Warm-Resume vergleicht
+   den letzten vertrauenswürdigen tatsächlichen Capture, nicht eine
+   bloße Flächenanzeige. Kein alter Parser oder stilles Überschreiben.
+   Neue Kern-API noch nicht in produktiven Native-/Netz-Owner oder
+   atomaren Extended-V5-Datei-Writer eingebunden. Native Profil- und
+   Save-/Koop-Abnahme offen.
 7. Native Rendering-/History-Pfade separat auf tatsächliche lokal relevante
    Kacheln begrenzen: aktuell wird bei Guest-Deltas ein globales Snapshot-
    History-Budget von 16384 Kacheln getroffen; die kumulative Render-

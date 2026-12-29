@@ -973,10 +973,13 @@ impl NativeSessionPlay {
     /// schema-4 Solo storage power. No older-slot migration/fallback world.
     fn open_extended(request:NativeSessionRequest,root:&Path,terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,
         support:&WorldSupport,direction:DVec3,heading:DVec3,industry:bool,configured_heat:bool,host_fleet:bool,storage_power:bool,
-        normal:Option<(&preview_world_support::NormalHomebasePlan,&VerifiedOwnerTreeBank)>,equipment_v9:bool,
+        normal:Option<(&preview_world_support::NormalHomebasePlan,&VerifiedOwnerTreeBank)>,equipment_v9:bool,equipment_v10:bool,
         witness:&impl global_extended_checkpoint::ExtendedSceneWitness)->Result<NativeExtendedPrepared,String>{
         use global_extended_owner::{ExtendedSelection,ExtendedSessionOwner,ResearchProfileSource};
         let solo=matches!(&request,NativeSessionRequest::Solo {..});
+        if equipment_v10&&(equipment_v9||!configured_heat||storage_power||normal.is_some()){
+            return Err("V10 requires the explicit configured extended network capability without V9 or a Solo-only profile".into());
+        }
         if normal.is_some()&&(!solo||industry||host_fleet||storage_power){
             return Err("selected normal Homebase/HD world requires explicit local on-foot Solo without industry/fleet/storage".into());
         }
@@ -1026,11 +1029,12 @@ impl NativeSessionPlay {
                 (bridge,None,None,profile,None)
             }
         };
-        if equipment_v9&&bridge.role()!=SessionRole::Solo{
-            // Explicit optional compatible builds only. Actual V9 subscription
-            // and status must still complete with the authenticated peer.
-            // Do this before controls, first owner poll and private ticket publication.
-            bridge.enable_guest_equipment_v9()?;
+        if bridge.role()!=SessionRole::Solo{
+            // Exactly one explicit compatible mode, before controls, the first
+            // owner poll and private ticket publication. Negotiation still must
+            // complete with the authenticated peer; no V10-to-V9 fallback.
+            if equipment_v10{bridge.enable_guest_equipment_v10()?;}
+            else if equipment_v9{bridge.enable_guest_equipment_v9()?;}
         }
         // The selected standalone marker must come from the SAME immutable
         // actual normal owner as its original geometry and HD tree bank. Do
@@ -1223,6 +1227,8 @@ fn main() -> AppExit {
     let fieldbook=std::env::var("FOREST_FIELDBOOK").as_deref()==Ok("1");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_GUEST_EQUIPMENT_V9").is_none_or(|v|v=="0"),
         "V9 equipment requires explicit compatible extended fieldbook builds");
+    assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_GUEST_CONFIGURED_V10").is_none_or(|v|v=="0"),
+        "V10 equipment requires explicit compatible configured extended fieldbook builds");
     let normal_world=match std::env::var_os("FOREST_FIELDBOOK_NORMAL_WORLD"){
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_FIELDBOOK_NORMAL_WORLD must be 0 or 1"),
@@ -2044,14 +2050,27 @@ fn native_decor_tick(world: &mut World) {
         world.get_resource::<NativeSessionPlay>().and_then(|p| p.bridge.economy())
             .map_or(24., |e| 24_f64.max(f64::from(e.selected().reach_m) + 16.))
     }, |p| 24_f64.max(f64::from(p.economy.selected().reach_m) + 16.));
+    let mut remote_reach_valid=true;
     if let Some(play)=world.get_resource::<NativeSessionPlay>(){
         if let Some((_,_,offer))=play.controls.guest_equipped_tool(&play.bridge){reach=reach.max(f64::from(offer.reach_m)+16.);}
         if play.bridge.role()==SessionRole::Host{
             if let Some((peer,economy))=play.controls.hud(&play.bridge).ok().and_then(|h|h.authoritative_remote_pose).zip(play.bridge.economy()){
                 let offset=arc(peer.direction,observer);
                 if offset.is_finite()&&offset<=10.{
-                    if let Some((offer,_))=play.bridge.host_guest_equipment(peer.binding).and_then(|eq|economy.server_pulse_profile(usize::from(eq.index))){
-                        reach=reach.max(offset+f64::from(offer.reach_m)+16.);
+                    if let Some(eq)=play.bridge.host_guest_equipment(peer.binding){
+                        // Actual authenticated current equipment only. V9 and
+                        // V10 direct tools share the old lookup; a configured
+                        // high tool needs the exact V10 equipment generation.
+                        let index=usize::from(eq.index);
+                        let terms=if index<transport::DIRECT_COUNT{economy.server_pulse_profile(index)}
+                            else if play.bridge.host_guest_configured_equipment(peer.binding)==Some(eq){economy.server_configured_profile(index)}
+                            else{None};
+                        match terms {
+                            Some((offer,_))=>reach=reach.max(offset+f64::from(offer.reach_m)+16.),
+                            // Unknown selected terms are not a dry/unblocked
+                            // current scene; pause instead of sending a fake hit.
+                            None=>remote_reach_valid=false,
+                        }
                     }
                 }
             }
@@ -2100,7 +2119,7 @@ fn native_decor_tick(world: &mut World) {
                 }
             }
         } else { true };
-        view.center=(ready && home_ready).then_some(observer);
+        view.center=(ready && home_ready && remote_reach_valid).then_some(observer);
         if !tick.delta.is_empty(){
             println!("E244_NATIVE_DECOR villages={} homes_and_outbuildings={} vegetation={} roads={} source_cells={} stable_roots={}",view.villages.len(),view.support.buildings().count(),world.resource::<GlobalDecorBridge>().decor().residents().filter(|r|matches!(r.id(),global_decor_stream::DecorId::Vegetation(_))).count(),world.resource::<GlobalDecorBridge>().decor().roads().count(),world.resource::<NativeDecorRoad>().source_cells, tick.resident_roots);
         }
@@ -2482,10 +2501,12 @@ fn native_session_input(
                 shop:Some(ShopAction::Select(index)),..default()})
         }else if (pad.previous_tool||pad.next_tool)&&play.bridge.role()==SessionRole::Guest
             &&native_book::guest_shop_available(&play){
-            // V9 actual shared ownership/confirmed selected generation only;
-            // already-owned equipped direct tools, never a bumper debit.
+            // Real shared ownership/confirmed selected generation only. V9
+            // stays direct-only; negotiated V10 exposes the whole approved
+            // catalogue. Bumpers equip an owned offer, never debit.
             let next=play.controls.guest_equipment_read(&play.bridge).and_then(|read|{
-                let count=transport::DIRECT_COUNT;let current=usize::from(read.snapshot.equipped.index);
+                let count=if play.bridge.guest_equipment_v10_status().1{transport::EQUIPMENT_COUNT}else{transport::DIRECT_COUNT};
+                let current=usize::from(read.snapshot.equipped.index);
                 (current<count).then(||(1..count).map(|offset|if pad.previous_tool{(current+count-offset)%count}else{(current+offset)%count})
                     .find(|&index|read.snapshot.owned(index)&&read.snapshot.offer(index).is_some())).flatten()
             });

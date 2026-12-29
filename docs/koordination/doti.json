@@ -1767,20 +1767,6 @@
       "updated": "2026-12-29T15:25:02+00:00"
     },
     {
-      "task": "E249-COMPACT-CHECKPOINT",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_compact_checkpoint.rs",
-        "src/forest_planet/global_checkpoint.rs",
-        "src/forest_planet/global_save_adapter.rs",
-        "src/forest_planet/receipt_regions.rs",
-        "docs/abnahme/E248-compact-frost.md"
-      ],
-      "note": "Separate typed actual compact checkpoint with canonical metadata/physical projection/sole detached Frost, bounded fixed sections; legacy bytes and old validators unchanged, no productive activation",
-      "updated": "2026-12-29T15:30:20+00:00"
-    },
-    {
       "task": "E251-E253-CURRENT-VISUAL-GATE",
       "slot": null,
       "state": "ready",
@@ -1802,20 +1788,6 @@
       ],
       "note": "775f0ed0 exact same physical mask recovery paid bits guard",
       "updated": "2026-12-29T15:37:05+00:00"
-    },
-    {
-      "task": "E266-V10-NATIVE-PRESENT",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_configured_fx.rs",
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_session_audio.rs",
-        "src/forest_planet/global_tool_presentation.rs",
-        "docs/abnahme/E266-guest-configured-v10.md"
-      ],
-      "note": "Existing original fictional configured heating effect/audio, true current V10 launch/terminal lifecycle, exact contact and same confirmed owner clock; no prediction/second owner",
-      "updated": "2026-12-29T15:36:35+00:00"
     },
     {
       "task": "E266-V10-NATIVE-BOOK",
@@ -1867,6 +1839,35 @@
       ],
       "note": "Actual owner-bound HD vehicle swept hull for all movement/services/exit, legacy unchanged, unknown fail closed, no central activation yet",
       "updated": "2026-12-29T15:40:30+00:00"
+    },
+    {
+      "task": "E266-V10-NATIVE-PRESENT",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_configured_fx.rs",
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_audio.rs",
+        "src/forest_planet/global_tool_presentation.rs",
+        "src/forest_planet/tool_vfx/runtime.rs",
+        "docs/abnahme/E266-guest-configured-v10.md"
+      ],
+      "note": "Existing same fixed pool late actual current Guest V10 event paint after real PostUpdate visibility; old route remains Update; no duplicate source or owner",
+      "updated": "2026-12-29T15:43:57+00:00"
+    },
+    {
+      "task": "E249-COMPACT-SOLO-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "src/forest_planet/thaw.rs",
+        "src/forest_planet/frost_tile_store.rs",
+        "docs/abnahme/E248-compact-frost.md"
+      ],
+      "note": "Actual explicit internal tool-only compact Solo selected authority through existing runtime/controls, no legacy snapshot expansion, atomic writer, bounded proven clear prune; no normal HD/extended/default activation",
+      "updated": "2026-12-29T15:45:48+00:00"
     }
   ],
   "acks": [
@@ -1928,5 +1929,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:40:30+00:00"
+  "reported_at": "2026-12-29T15:45:50+00:00"
 }

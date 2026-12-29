@@ -402,6 +402,22 @@ pub(crate) fn submit_guest_equipment_idle_view(tracking:&mut GlobalToolFrame,vie
     let Some(input)=guest_equipment_input(tool,index,generation,input)else{*view=ToolView::default();tracking.reset=true;return false;};
     submit_tool_view_for(tracking,view,tool,index,input)
 }
+/// V10 actual configured ORIGINAL mount only. The specialized accepted
+/// owner lifecycle presenter exclusively owns all later effects/audio.
+fn guest_configured_idle_input(tool:&ForestTool,index:usize,generation:u64,mut input:ToolFrameInput)->Option<ToolFrameInput>{
+    if !(10..14).contains(&index)||generation==0||runtime::IDS.get(index).is_none_or(|id|*id!=tool.id.as_str())
+        ||!tool.supported||!matches!(&tool.effect,ForestHeatEffect::Configured(_)){return None;}
+    input.held=false;input.trigger=false;input.fresh_pulse=false;input.contact=ToolContact::Unavailable;
+    Some(input)
+}
+pub(crate) fn prepare_guest_configured_idle_view(tool:&ForestTool,index:usize,generation:u64,input:ToolFrameInput)->Option<ToolSubmission>{
+    prepare_tool_view_for(tool,index,guest_configured_idle_input(tool,index,generation,input)?)
+}
+pub(crate) fn submit_guest_configured_idle_view(tracking:&mut GlobalToolFrame,view:&mut ToolView,tool:&ForestTool,
+    index:usize,generation:u64,input:ToolFrameInput)->bool{
+    let Some(input)=guest_configured_idle_input(tool,index,generation,input)else{*view=ToolView::default();tracking.reset=true;return false;};
+    submit_tool_view_for(tracking,view,tool,index,input)
+}
 fn guest_equipment_action_input(tool:&ForestTool,index:usize,generation:u64,input:ToolFrameInput,
     command:u64,contact:ToolContact,changed:bool)->Option<ToolFrameInput>{
     if command==0{return None;}

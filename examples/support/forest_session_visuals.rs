@@ -28,14 +28,19 @@ use global_object_frost::ObjectPresentationStamp;
 use std::time::{Duration,Instant};
 const GUEST_PRESENT_AGE:Duration=Duration::from_millis(220);
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-enum GuestToolMode{V8,V9(GuestEquipment)}
+enum GuestToolMode{V8,V9(GuestEquipment),V10Configured(GuestEquipment)}
 #[derive(Clone,Copy)]
 struct GuestActionCandidate {binding:SessionBinding,mode:GuestToolMode,source:u64,command:u64,ray:ActionRay,contact:ActionContact,seen:Instant}
 #[derive(Clone,Copy)]
 struct GuestActionStamp {binding:SessionBinding,mode:GuestToolMode,source:u64,marks:ObjectPresentationStamp,frame:LocalFrame,eye:DVec3,forward:DVec3}
 fn local_guest_tool(play:&NativeSessionPlay)->Option<(GuestToolMode,&preview_economy::ForestTool)>{
     if play.bridge.guest_equipment_v9_status().0{
-        let(equipment,tool,_)=play.controls.guest_equipped_tool(&play.bridge)?;Some((GuestToolMode::V9(equipment),tool))
+        let(equipment,tool,_)=play.controls.guest_equipped_tool(&play.bridge)?;
+        let mode=if matches!(&tool.effect,preview_economy::ForestHeatEffect::Configured(_)){
+            if !play.bridge.guest_equipment_v10_status().1{return None;}
+            GuestToolMode::V10Configured(equipment)
+        }else{GuestToolMode::V9(equipment)};
+        Some((mode,tool))
     }else{play.controls.guest_idle_tool(&play.bridge).map(|t|(GuestToolMode::V8,t))}
 }
 #[derive(Clone,Copy)]
@@ -51,6 +56,9 @@ fn guest_binding_current(play:&NativeSessionPlay,mode:GuestToolMode,binding:Sess
         GuestToolMode::V8=>play.bridge.guest_action_v8_status().1&&play.controls.guest_idle_tool(&play.bridge).is_some(),
         GuestToolMode::V9(equipment)=>play.bridge.guest_equipment_v9_status().1&&play.bridge.guest_equipment_pending().is_none()
             &&play.controls.guest_equipped_tool(&play.bridge).is_some_and(|(current,_,_)|current==equipment),
+        GuestToolMode::V10Configured(equipment)=>play.bridge.guest_equipment_v10_status().1&&play.bridge.guest_equipment_pending().is_none()
+            &&play.controls.guest_equipped_tool(&play.bridge).is_some_and(|(current,tool,_)|current==equipment
+                &&matches!(&tool.effect,preview_economy::ForestHeatEffect::Configured(_))),
     };
     mode_current&&play.bridge.role()==SessionRole::Guest
         &&binding.peer==preview_coop::GUEST_PEER&&play.bridge.network_world()==Some(binding.world)
@@ -254,7 +262,13 @@ pub(super) fn begin_session(world:&mut World) {
             let result=(||->Result<(),String>{
                 let v8=flag("FOREST_FIELDBOOK_GUEST_ACTION_V8")?;
                 let v9=flag("FOREST_FIELDBOOK_GUEST_EQUIPMENT_V9")?;
-                if v8&&v9{return Err("V8 and V9 are mutually exclusive".into());}
+                let v10=flag("FOREST_FIELDBOOK_GUEST_CONFIGURED_V10")?;
+                if (v8 as u8)+(v9 as u8)+(v10 as u8)>1{return Err("V8, V9 and V10 are mutually exclusive".into());}
+                if v10{
+                    if !play.bridge.configured_heat_capability()||play.bridge.role()==SessionRole::Guest&&!play.bridge.guest_equipment_v10_status().0{
+                        return Err("V10 actual configured network capability was not prepared".into());}
+                    return Ok(()); // actual fieldbook enabled once, before attach
+                }
                 // The native fieldbook has already explicitly enabled V9 on
                 // the unstarted actual bridge, before publishing any ticket.
                 // Never enable it a second time here or silently use V8.
@@ -358,7 +372,8 @@ pub(super) fn record_tool(world:&mut World,play:&NativeSessionPlay,tick:&Control
             }
         }
     }
-    let configured=economy.is_some_and(|e|matches!(&e.selected().effect,preview_economy::ForestHeatEffect::Configured(_)));
+    let configured=economy.is_some_and(|e|matches!(&e.selected().effect,preview_economy::ForestHeatEffect::Configured(_)))
+        ||matches!(guest_mode,Some(GuestToolMode::V10Configured(_)));
     // Real configured launches/impacts are painted only from the accepted
     // event batch. This existing mount remains equipped, idle and visible.
     if configured {trigger=false;fresh=false;contact=ToolContact::Unavailable;}
@@ -463,7 +478,8 @@ fn submit_tool(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                         let tail_current=state.guest_tail.is_some_and(|stamp|stamp.mode==mode&&guest_stamp_current(stamp,&play,world.resource::<Pilot>(),world.resource::<GlobalStreamRender>(),world.resource::<WorldView>()));
                         if !tail_current&&state.guest_tail.take().is_some(){global_tool_presentation::cancel_guest_action_tail(&mut world.resource_mut::<GlobalToolFrame>());}
                         if state.guest_pending.is_some_and(|p|p.mode!=mode||!guest_binding_current(&play,p.mode,p.binding,p.source)){state.guest_pending=None;}
-                        let accepted=state.guest_pending.filter(|_|guest_focused).and_then(|candidate|{
+                        // V10 high tools cannot consume any direct-contact tail.
+                        let accepted=state.guest_pending.filter(|_|guest_focused&&!matches!(mode,GuestToolMode::V10Configured(_))).and_then(|candidate|{
                             let scene=contacts.get(world).ok()?;resolve_guest_presentation(world,&scene,&play,tool,input,candidate)
                         });
                         if let Some((accepted,contact))=accepted{
@@ -471,6 +487,7 @@ fn submit_tool(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                             state.prepared=match mode{
                                 GuestToolMode::V8=>global_tool_presentation::prepare_guest_action_view(tool,input,accepted.command,contact,accepted.changed),
                                 GuestToolMode::V9(eq)=>global_tool_presentation::prepare_guest_equipment_action_view(tool,usize::from(eq.index),eq.generation,input,accepted.command,contact,accepted.changed),
+                                GuestToolMode::V10Configured(_)=>None,
                             };
                             // Even an accepted dry/blocked cue has no surface;
                             // actual Steam/impact is tied to the prepared pulse.
@@ -483,6 +500,7 @@ fn submit_tool(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                                     let _=match mode{
                                         GuestToolMode::V8=>global_tool_presentation::submit_guest_action_view(&mut tracking,&mut view,tool,input,accepted.command,contact,accepted.changed),
                                         GuestToolMode::V9(eq)=>global_tool_presentation::submit_guest_equipment_action_view(&mut tracking,&mut view,tool,usize::from(eq.index),eq.generation,input,accepted.command,contact,accepted.changed),
+                                        GuestToolMode::V10Configured(_)=>false,
                                     };
                                 });
                             }
@@ -490,12 +508,14 @@ fn submit_tool(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
                             state.prepared=match mode{
                                 GuestToolMode::V8=>global_tool_presentation::prepare_guest_idle_view(tool,input),
                                 GuestToolMode::V9(eq)=>global_tool_presentation::prepare_guest_equipment_idle_view(tool,usize::from(eq.index),eq.generation,input),
+                                GuestToolMode::V10Configured(eq)=>global_tool_presentation::prepare_guest_configured_idle_view(tool,usize::from(eq.index),eq.generation,input),
                             };
                             world.resource_scope(|world,mut tracking:Mut<GlobalToolFrame>| {
                                 let mut view=world.resource_mut::<ToolView>();
                                 let _=match mode{
                                     GuestToolMode::V8=>global_tool_presentation::submit_guest_idle_view(&mut tracking,&mut view,tool,input),
                                     GuestToolMode::V9(eq)=>global_tool_presentation::submit_guest_equipment_idle_view(&mut tracking,&mut view,tool,usize::from(eq.index),eq.generation,input),
+                                    GuestToolMode::V10Configured(eq)=>global_tool_presentation::submit_guest_configured_idle_view(&mut tracking,&mut view,tool,usize::from(eq.index),eq.generation,input),
                                 };
                             });
                         }
