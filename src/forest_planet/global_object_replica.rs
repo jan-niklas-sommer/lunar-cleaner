@@ -434,4 +434,21 @@ impl ConfirmedObjectFrostRead for GuestObjectReplica {
             None
         }
     }
+    fn coverage_at(&self, site: &ObjectFrostSite) -> Option<f32> {
+        if self.ready() {
+            self.marks.as_ref()?.coverage_at(site)
+        } else {
+            None
+        }
+    }
+    fn presentation_stamp(&self) -> Option<crate::global_object_frost::ObjectPresentationStamp> {
+        if !self.ready() { return None; }
+        Some(crate::global_object_frost::ObjectPresentationStamp {
+            revision: self.revision(),
+            generation: self.generation,
+        })
+    }
+    fn visit_marks(&self, visit: &mut dyn FnMut(ObjectMarkEntry)) -> bool {
+        self.ready() && self.marks.as_ref().is_some_and(|marks| marks.visit_marks(visit))
+    }
 }

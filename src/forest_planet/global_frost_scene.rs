@@ -7,8 +7,9 @@ use crate::{
     global_decor_runtime::GlobalDecorRuntime,
     global_decor_stream::{DecorId, DecorLod},
     global_object_frost::{
-        ConfirmedObjectFrostRead, GlobalObjectMarks, MAX_OBJECT_VERTEX_SAMPLES, ObjectFrostError,
+        ConfirmedObjectFrostRead, MAX_OBJECT_VERTEX_SAMPLES, ObjectFrostError,
         ObjectSurface, ObjectVisualRead, active_geometry, frost_contact_tag, read_visual_mesh,
+        revoke_building_frost_contacts,
     },
     global_vegetation_caps::{CapStats, GlobalVegetationCaps},
     preview_scene_contact::SceneContactTag,
@@ -47,6 +48,7 @@ pub struct FrostSceneTick {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FrostSceneError {
+    UnconfirmedAuthority,
     InvalidInput,
     MissingAssets,
     ForeignDecorScene,
@@ -220,12 +222,17 @@ pub fn sync_frost_scene(
     world: &mut World,
     decor: &GlobalDecorRuntime,
     caps: &mut GlobalVegetationCaps,
-    marks: &GlobalObjectMarks,
+    marks: &dyn ConfirmedObjectFrostRead,
     input: FrostSceneInput,
     snow_material: &Handle<StandardMaterial>,
     mut wants_building_read: impl FnMut(DecorId, Entity, u64) -> bool,
     coverage: impl Fn(&World, Entity) -> Option<SnowCoverageMode>,
 ) -> Result<FrostSceneTick, FrostSceneError> {
+    let Some(stamp) = marks.presentation_stamp() else {
+        caps.clear(world);
+        revoke_building_frost_contacts(world);
+        return Err(FrostSceneError::UnconfirmedAuthority);
+    };
     let preflight = if !input.observer_body.is_finite()
         || input.observer_body.length_squared() <= 0.
         || !input.dt_s.is_finite()
@@ -248,7 +255,7 @@ pub fn sync_frost_scene(
             return Err(e);
         }
     };
-    let revision = marks.revision();
+    let revision = stamp.revision;
     let mut out = FrostSceneTick {
         marks_revision: revision,
         caps: caps.sync(
@@ -267,6 +274,11 @@ pub fn sync_frost_scene(
         unavailable_meshes: 0,
         registered_tags: 0,
     };
+    if !out.caps.authority_available || marks.presentation_stamp() != Some(stamp) {
+        caps.clear(world);
+        revoke_building_frost_contacts(world);
+        return Err(FrostSceneError::UnconfirmedAuthority);
+    }
     let max = input.building_vertex_budget.min(MAX_OBJECT_VERTEX_SAMPLES);
     let mut budget = max;
     for (id, scene) in buildings {
@@ -308,6 +320,7 @@ pub fn sync_frost_scene(
             match read_visual_mesh(world, mesh, input.frame, Some(marks), &mut budget) {
                 Ok(read)
                     if read.revision == Some(revision)
+                        && read.presentation_stamp == Some(stamp)
                         && read.samples.iter().all(Option::is_some) =>
                 {
                     out.building_reads.push(read);

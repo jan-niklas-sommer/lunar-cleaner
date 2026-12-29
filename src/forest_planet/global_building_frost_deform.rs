@@ -7,8 +7,8 @@ use crate::{
     global_decor_stream::DecorId,
     global_object_frost::{
         ActiveObjectGeometry, ConfirmedObjectFrostRead, DeformedObjectMesh, DeformedObjectRestMap,
-        GlobalObjectMarks, ObjectFrostSite, ObjectMarkEntry, ObjectSurface, ObjectVisualRead,
-        active_geometry, object_site_at_mesh_point,
+        ObjectFrostSite, ObjectMarkEntry, ObjectPresentationStamp, ObjectSurface, ObjectVisualRead,
+        active_geometry, object_site_at_mesh_point, revoke_building_frost_contacts,
     },
     preview_scene_contact::SceneContactTag,
     preview_streaming_mesh::LocalFrame,
@@ -138,11 +138,12 @@ struct Source {
 pub struct GlobalBuildingFrostDeform {
     sources: BTreeMap<Entity, Source>,
     ignored: BTreeSet<Entity>,
-    mark_revision: Option<u64>,
+    mark_revision: Option<ObjectPresentationStamp>,
     mark_cache: BTreeMap<DecorId, Vec<ObjectMarkEntry>>,
 }
 #[derive(Default, Debug, Clone, Copy)]
 pub struct BuildingDeformStats {
+    pub authority_available: bool,
     pub known: usize,
     pub roofs: usize,
     pub icicles: usize,
@@ -627,7 +628,7 @@ fn refine(s: &mut Source, marks: &[ObjectMarkEntry]) -> usize {
     support_vertices(s);
     s.vertices.len() - before
 }
-fn update_targets(s: &mut Source, marks: &GlobalObjectMarks) {
+fn update_targets(s: &mut Source, marks: &dyn ConfirmedObjectFrostRead) {
     let mut min = 1f32;
     for v in &mut s.vertices {
         v.target = marks.scalar_at(&v.site).map_or(1., |v| f32::from(v) / 255.);
@@ -834,15 +835,39 @@ impl GlobalBuildingFrostDeform {
         &mut self,
         w: &mut World,
         d: &GlobalDecorRuntime,
-        marks: &GlobalObjectMarks,
+        marks: &dyn ConfirmedObjectFrostRead,
         frame: LocalFrame,
         reads: &[ObjectVisualRead],
         dt_s: f32,
     ) -> BuildingDeformStats {
         let mut out = BuildingDeformStats::default();
+        let Some(stamp) = marks.presentation_stamp() else {
+            self.clear(w);
+            revoke_building_frost_contacts(w);
+            return out;
+        };
+        if self.mark_revision.is_some_and(|previous| stamp.replaces(previous)) {
+            // Callers should clear before requesting fresh source reads. This
+            // also invalidates stale geometry if that boundary was missed.
+            self.clear(w);
+            revoke_building_frost_contacts(w);
+        }
         if !dt_s.is_finite() || dt_s < 0. || !w.contains_resource::<Assets<Mesh>>() {
             return out;
         }
+        if self.mark_revision != Some(stamp) {
+            let mut cache: BTreeMap<DecorId, Vec<ObjectMarkEntry>> = BTreeMap::new();
+            if !marks.visit_marks(&mut |m| cache.entry(m.id).or_default().push(m))
+                || marks.presentation_stamp() != Some(stamp)
+            {
+                self.clear(w);
+                revoke_building_frost_contacts(w);
+                return out;
+            }
+            self.mark_cache = cache;
+            self.mark_revision = Some(stamp);
+        }
+        out.authority_available = true;
         let dead = self
             .sources
             .iter()
@@ -862,8 +887,9 @@ impl GlobalBuildingFrostDeform {
             .sum::<usize>();
         for read in reads {
             let e = read.geometry.mesh;
-            if read.revision != Some(marks.revision())
-                || !self.wants_source_read(read.geometry.id, e, marks.revision())
+            if read.revision != Some(stamp.revision)
+                || read.presentation_stamp != Some(stamp)
+                || !self.wants_source_read(read.geometry.id, e, stamp.revision)
             {
                 continue;
             }
@@ -887,13 +913,6 @@ impl GlobalBuildingFrostDeform {
                 }
                 Err(_) => out.deferred += 1,
             }
-        }
-        if self.mark_revision != Some(marks.revision()) {
-            self.mark_cache.clear();
-            for m in marks.snapshot().entries {
-                self.mark_cache.entry(m.id).or_default().push(m);
-            }
-            self.mark_revision = Some(marks.revision());
         }
         let mut frame_work = 0;
         for (&e, s) in &mut self.sources {

@@ -6,7 +6,7 @@ use crate::{
     global_decor_render::{DecorBodyPose, DecorCurrentLod, DecorIdentity, DecorScene},
     global_decor_stream::{DecorId, DecorLod},
     global_object_frost::{
-        ConfirmedObjectFrostRead, GlobalObjectMarks, ObjectFrostSite, ObjectSurface,
+        ConfirmedObjectFrostRead, ObjectFrostSite, ObjectPresentationStamp, ObjectSurface,
         VegetationFrostAttachment, active_geometry, frost_contact_tag, object_site_at_mesh_point,
     },
     preview_scene_contact::{SceneContactTag, TreeSurface},
@@ -90,7 +90,7 @@ pub struct GlobalVegetationCaps {
     caps: BTreeMap<DecorId, Cap>,
     /// Derived presentation-only cache, never mutation authority.
     mark_cache: BTreeMap<DecorId, Vec<(Vec3, f32)>>,
-    revision: Option<u64>,
+    revision: Option<ObjectPresentationStamp>,
     empty: BTreeMap<DecorId, Entity>,
     replacement_waiting: BTreeSet<DecorId>,
     elapsed: f32,
@@ -99,6 +99,7 @@ pub struct GlobalVegetationCaps {
 }
 #[derive(Default, Debug, Clone, Copy)]
 pub struct CapStats {
+    pub authority_available: bool,
     pub resident: usize,
     pub vertices: usize,
     pub built: usize,
@@ -276,7 +277,7 @@ fn derive(
 fn apply_targets(
     s: &mut Surface,
     source: &Source,
-    marks: &GlobalObjectMarks,
+    marks: &dyn ConfirmedObjectFrostRead,
     immediate: bool,
 ) -> bool {
     let mut animating = false;
@@ -364,12 +365,31 @@ impl GlobalVegetationCaps {
         &mut self,
         world: &mut World,
         frame: LocalFrame,
-        marks: &GlobalObjectMarks,
+        marks: &dyn ConfirmedObjectFrostRead,
         observer_body: DVec3,
         dt_s: f32,
         material: &Handle<StandardMaterial>,
     ) -> CapStats {
         let mut stats = CapStats::default();
+        let Some(stamp) = marks.presentation_stamp() else {
+            self.clear(world);
+            return stats;
+        };
+        if self.revision.is_some_and(|previous| stamp.replaces(previous)) {
+            self.clear(world);
+        }
+        if self.revision != Some(stamp) {
+            let mut cache: BTreeMap<DecorId, Vec<(Vec3, f32)>> = BTreeMap::new();
+            if !marks.visit_marks(&mut |m| {
+                cache.entry(m.id).or_default().push((m.point_m, m.radius_m));
+            }) || marks.presentation_stamp() != Some(stamp) {
+                self.clear(world);
+                return stats;
+            }
+            self.mark_cache = cache;
+            self.revision = Some(stamp);
+        }
+        stats.authority_available = true;
         self.frame_index = self.frame_index.saturating_add(1);
         if !observer_body.is_finite()
             || !dt_s.is_finite()
@@ -415,16 +435,6 @@ impl GlobalVegetationCaps {
                 && !self.retry.get(&s.scene).is_some_and(|&n| n > self.frame_index)
         }) {
             current[..=i].rotate_right(1);
-        }
-        if self.revision != Some(marks.revision()) {
-            self.mark_cache.clear();
-            for m in marks.snapshot().entries {
-                self.mark_cache
-                    .entry(m.id)
-                    .or_default()
-                    .push((m.point_m, m.radius_m));
-            }
-            self.revision = Some(marks.revision());
         }
         let mut vertices = self
             .caps

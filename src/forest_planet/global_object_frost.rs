@@ -713,12 +713,55 @@ pub fn projected_ground_only(
         .map(ProjectedGroundFrost)
 }
 
+/// Revoke object-hit tags on active authored building frost shells when the
+/// confirmed presentation is unavailable. Restored source geometry remains
+/// a physical blocker, not a heat target. The caller owns guest visibility.
+pub fn revoke_building_frost_contacts(world: &mut World) {
+    let entities: Vec<Entity> = world.query::<(Entity, &SceneContactTag)>().iter(world)
+        .filter(|(e, tag)| matches!(tag, SceneContactTag::SnowSurface(_) | SceneContactTag::ShaderVertexAlpha(_))
+            && active_geometry(world, *e).is_ok_and(|g| g.surface == ObjectSurface::BuildingShell))
+        .map(|(e, _)| e).collect();
+    for e in entities {
+        world.entity_mut(e).insert(SceneContactTag::SolidBlocker);
+    }
+}
+
 /// Shared confirmed object presentation reader. Ground FrostSurface remains
 /// separate; a caller without object authority uses None.
 /// A revision snapshot must remain stable for the entire presentation read.
 pub trait ConfirmedObjectFrostRead {
     fn revision(&self) -> u64;
     fn scalar_at(&self, site: &ObjectFrostSite) -> Option<u8>;
+    /// Exact thickness for existing continuous cap/cone animation. Scalar-only
+    /// readers retain their original quantized behavior; canonical readers
+    /// override this with the unchanged mask evaluation.
+    fn coverage_at(&self, site: &ObjectFrostSite) -> Option<f32> {
+        self.scalar_at(site).map(|v| f32::from(v) / 255.)
+    }
+    /// None means no enumerable confirmed mark set, not an empty set.
+    /// This O(1) readiness/revision check is safe on every render frame.
+    fn presentation_stamp(&self) -> Option<ObjectPresentationStamp> { None }
+    /// Visit canonical marks without allocating a snapshot. False means no
+    /// confirmed full enumeration; callers discard any temporary cache.
+    fn visit_marks(&self, _visit: &mut dyn FnMut(ObjectMarkEntry)) -> bool { false }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ObjectPresentationStamp {
+    pub revision: u64,
+    /// Host/solo uses zero. Guest uses the authenticated replica generation.
+    pub generation: u64,
+}
+impl ObjectPresentationStamp {
+    /// Ordinary monotone guest deltas advance both values and retain local
+    /// animation. A replacement at the same revision, role change, or guest
+    /// generation reset needs a fresh presentation. A new arbitrary session
+    /// must additionally clear at the caller's explicit readiness boundary.
+    pub fn replaces(self, previous: Self) -> bool {
+        (self.generation == 0) != (previous.generation == 0)
+            || (self.generation != previous.generation
+                && (self.generation < previous.generation || self.revision <= previous.revision))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -753,6 +796,7 @@ pub fn confirmed_sample(
 pub struct ObjectVisualRead {
     pub geometry: ActiveObjectGeometry,
     pub revision: Option<u64>,
+    pub presentation_stamp: Option<ObjectPresentationStamp>,
     /// One actual mesh vertex, in source order. None means unavailable, never
     /// a guessed zero or 255. The caller retains its existing appearance until
     /// the appropriate authority/visual owner has supplied confirmed data.
@@ -797,6 +841,7 @@ pub fn read_visual_mesh(
         .ok_or(ObjectFrostError::InvalidPose)?;
     let pose = validated_pose(world, geometry, frame)?;
     let revision = authority.map(|a| a.revision());
+    let presentation_stamp = authority.and_then(|a| a.presentation_stamp());
     let mut samples = Vec::with_capacity(positions.len());
     let mapped = world.get::<DeformedObjectRestMap>(mesh);
     if mapped.is_some() != world.get::<DeformedObjectMesh>(mesh).is_some() {
@@ -818,13 +863,16 @@ pub fn read_visual_mesh(
             samples.push(authority.and_then(|a| a.scalar_at(&site)));
         }
     }
-    if authority.map(|a| a.revision()) != revision {
+    if authority.map(|a| a.revision()) != revision
+        || authority.and_then(|a| a.presentation_stamp()) != presentation_stamp
+    {
         return Err(ObjectFrostError::AuthorityChanged);
     }
     *budget -= positions.len();
     Ok(ObjectVisualRead {
         geometry,
         revision,
+        presentation_stamp,
         samples,
     })
 }
@@ -1063,6 +1111,20 @@ impl ConfirmedObjectFrostRead for GlobalObjectMarks {
         self.revision
     }
     fn scalar_at(&self, site: &ObjectFrostSite) -> Option<u8> {
-        self.coverage_at(site).map(|v| (v * 255.).round() as u8)
+        GlobalObjectMarks::coverage_at(self, site).map(|v| (v * 255.).round() as u8)
+    }
+    fn coverage_at(&self, site: &ObjectFrostSite) -> Option<f32> {
+        GlobalObjectMarks::coverage_at(self, site)
+    }
+    fn presentation_stamp(&self) -> Option<ObjectPresentationStamp> {
+        Some(ObjectPresentationStamp { revision: self.revision, generation: 0 })
+    }
+    fn visit_marks(&self, visit: &mut dyn FnMut(ObjectMarkEntry)) -> bool {
+        for (&id, marks) in &self.marks {
+            for &(point_m, radius_m) in marks {
+                visit(ObjectMarkEntry { id, point_m, radius_m });
+            }
+        }
+        true
     }
 }

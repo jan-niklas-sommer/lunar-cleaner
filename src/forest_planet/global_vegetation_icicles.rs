@@ -10,7 +10,7 @@ use crate::{
     },
     global_decor_stream::{DecorId, DecorLod},
     global_object_frost::{
-        ConfirmedObjectFrostRead, GlobalObjectMarks, ObjectFrostSite, ObjectSurface,
+        ConfirmedObjectFrostRead, ObjectFrostSite, ObjectPresentationStamp, ObjectSurface,
         VegetationFrostAttachment, active_geometry, frost_contact_tag, object_site_at_mesh_point,
     },
     preview_scene_contact::SceneContactTag,
@@ -59,6 +59,7 @@ struct Tree {
 }
 #[derive(Default, Debug, Clone, Copy)]
 pub struct IcicleStats {
+    pub authority_available: bool,
     pub trees: usize,
     pub resident: usize,
     pub built: usize,
@@ -69,7 +70,7 @@ pub struct IcicleStats {
 #[derive(Resource, Default)]
 pub struct GlobalVegetationIcicles {
     trees: BTreeMap<DecorId, Tree>,
-    revision: Option<u64>,
+    revision: Option<ObjectPresentationStamp>,
     /// Presentation-only comparison cache, never an object-mark owner.
     mark_cache: BTreeMap<DecorId, Vec<(Vec3, f32)>>,
     mesh: Option<Handle<Mesh>>,
@@ -247,7 +248,7 @@ fn site(source: &Source, model: Vec3) -> ObjectFrostSite {
 fn confirmed_fraction(
     source: &Source,
     ice: GlobalTreeIcicle,
-    marks: &GlobalObjectMarks,
+    marks: &dyn ConfirmedObjectFrostRead,
 ) -> Option<f32> {
     // Read the immutable full cone axis (not a synthetic heat hit). Closely
     // spaced samples plus the measured radius are inside the actual cone
@@ -354,11 +355,31 @@ impl GlobalVegetationIcicles {
         &mut self,
         world: &mut World,
         frame: LocalFrame,
-        marks: &GlobalObjectMarks,
+        marks: &dyn ConfirmedObjectFrostRead,
         observer_body: DVec3,
         dt_s: f32,
     ) -> IcicleStats {
         let mut stats = IcicleStats::default();
+        let Some(stamp) = marks.presentation_stamp() else {
+            self.clear(world);
+            return stats;
+        };
+        if self.revision.is_some_and(|previous| stamp.replaces(previous)) {
+            self.clear(world);
+        }
+        let refresh_all = self.revision.is_none();
+        if self.revision != Some(stamp) {
+            let mut cache: BTreeMap<DecorId, Vec<(Vec3, f32)>> = BTreeMap::new();
+            if !marks.visit_marks(&mut |m| {
+                cache.entry(m.id).or_default().push((m.point_m, m.radius_m));
+            }) || marks.presentation_stamp() != Some(stamp) {
+                self.clear(world);
+                return stats;
+            }
+            self.mark_cache = cache;
+            self.revision = Some(stamp);
+        }
+        stats.authority_available = true;
         if !observer_body.is_finite()
             || !dt_s.is_finite()
             || dt_s < 0.
@@ -387,17 +408,6 @@ impl GlobalVegetationIcicles {
             .collect::<Vec<_>>();
         for id in stale {
             stats.removed += self.remove(world, id);
-        }
-        let refresh_all = self.revision.is_none();
-        if self.revision != Some(marks.revision()) {
-            self.mark_cache.clear();
-            for m in marks.snapshot().entries {
-                self.mark_cache
-                    .entry(m.id)
-                    .or_default()
-                    .push((m.point_m, m.radius_m));
-            }
-            self.revision = Some(marks.revision());
         }
         if !current.is_empty() {
             if self.mesh.is_none() {
