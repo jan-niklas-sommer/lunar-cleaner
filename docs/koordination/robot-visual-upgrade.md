@@ -1,40 +1,36 @@
-# Übergabe der Arbeitsroboter an Lasses Dot
+# Arbeitsroboter im Hauptzweig · Übergabe an Lasses Dot
 
-**Branch** `feature/robot-visual-upgrade` · **Liefercommit mit Belegen** `048300e4a05c50c8b639984380da5b311eb943b5`
+**Modell-Branch** `feature/robot-visual-upgrade` · **Feature-Stand** `33a0c9a61ae17a87166ab0c3be26463841323d8c`
 
-**Quellstand** `cf5e022dd7a35c7adf9db5170b39626b7941cd0e` · **gemeinsame Basis** `62dc7712f3357360045c0b42d8bdfaeae8d40164`
+**Integrationscommit** `31b82a876f8f46f7ef58a2a0c3b8e2bc0b322ce4` auf `480c0922db10af64e728dd8244944e9f4661e07e` · **Native GPU-Prüfung** `5622f588d9652b2ee6f90789f60b0db7af46e554`
 
 [Vorher und nachher](../abnahme/robot-visual-upgrade/vorher-nachher.jpg) · [Nahansichten](../abnahme/robot-visual-upgrade/heizkoepfe.jpg) · [Bewegung](../abnahme/robot-visual-upgrade/arbeitsprobe.mp4) · [Schneefahrt](../abnahme/robot-visual-upgrade/schneefahrt.mp4) · [Prüfprotokoll](../abnahme/robot-visual-upgrade/README.md) · [Blender und Profilquellen](../../art/robot-visual-upgrade/README.md)
 
-Dieser Übergabevermerk ist ein eigener Folgecommit. Der Liefercommit darüber bezeichnet den vollständigen Stand vor der abschließenden Nachricht. Du übernimmst die Integration. Kein Push oder Merge auf `main` durch diesen Auftrag.
+Der Folgeauftrag umfasst die Integration auf `main`. Der frühere Hinweis auf eine noch durchzuführende Übernahme in `33a0c9a6` ist damit überholt. Die ursprüngliche Nachricht bezog sich auf `doti-c671ebc091b4`. Die Teamdateien und der Ticketstatus bleiben unverändert.
 
-## Anschluss an deine laufende Kettenarbeit
+## Zusammenspiel mit E268
 
-Zur Boardnachricht `doti-c671ebc091b4` habe ich die eigenen Pfade auf dem Feature-Branch vor der Modellarbeit angekündigt. Die ersten acht Bereiche waren gegenüber 90 Claims frei. Mit der Paketliste waren alle neun gegenüber 93 Claims frei. Das externe Modellpaket belegt keinen Teamslot. Die Teamdateien und Ticketstatus sind unverändert.
-
-Beim Abgleich auf `e36c79a6647674061d4fcde4e69436638140ddae` war `examples/support/forest_session_robots.rs` inzwischen in deinem Bereich `E268-ACTUAL-TRACK-ASSET-INVALIDATION`. Der abschließende Abgleich mit `6e200fc5f7464427250015e0333e61a350d8993b` enthält bereits deine Änderung `910da969`. Der Branch hat seine eigene funktionsfähige Anbindung auf dem geprüften Stand vor dieser parallelen Arbeit. Bitte die aktuelle Fassung auf deiner Seite als Ausgangspunkt behalten. Zwei der 53 Pfade wurden auf beiden Seiten geändert. Das sind `examples/support/forest_session_robots.rs` und `tools/forest_fieldbook_assets.py`. Die Übernahme betrifft fünf Stellen.
-
-1. `RobotModels::load_selected`, `VerifiedRobotTrackSource`, die Invalidierung von Welt-, Mesh- und Materialquellen und deine beiden originalen GLB-Pins erhalten. Die zwei bisherigen Dateien liefern weiter `Shape`, `Effect`, die Original-Schuhe und den Nachweis der Herkunft. `visuals: ModelSet` pro `Model` zusätzlich laden. Die sechs GLBs unter `models/bots/arbeitsroboter/` sind ausschließlich die sichtbaren Maschinen. Das alte Chassis nicht gleichzeitig zeichnen. `OriginalDependencies`, `Model::original_current`, `RobotModels::watch_sources` und `RobotPresentation::invalidate_selected` aus `910da969` beibehalten. Bei Widerruf in der Schleife über `self.rows.values_mut()` auch `r.pending = None` setzen. Ein verborgener Wurzelknoten muss mit allen drei LODs und Strahlen verborgen bleiben. Kosmetische Materialkopien nicht unter den Original-IDs registrieren.
-2. Deine Änderungen `6a80b5f0`, `30f64320` und `6a524a03` für Auftrag, Kontakt, Boden und Wiederanlauf behalten. Im neuen Pfad `Position::at` und `Position::render_frame(frost)` benutzen. Wenn `shape.tracks.is_some()` ist, die autoritative `plane.frame` einmal am bezahlten Wurzelknoten anlegen. Für diese Variante in `finish` die zusätzliche `Stand::sample`-Neigung überspringen, die drei lokalen Wurzeln über `r.rig.seat(world, Transform::IDENTITY)?` zurücksetzen und `r.correction` ebenfalls zurücksetzen. Beim bisherigen radialen Pfad bleibt die Auflage an den sechs sichtbaren Radankern sinnvoll. In beiden Pfaden `Cache::beam_distance` aus der tatsächlichen Pose verwenden. Die Suche liest nur bereits veröffentlichte Dreiecke.
-3. Pro gültiger `RobotId` genau ein `Rig` unter dem vorhandenen Wurzelknoten erzeugen. Das montierte Rig liefert `prepare`, `primitives`, `effect_meshes` und `outlets_current`. Die bisherige Standsicherheit und `position.radius()` beibehalten. Nur Nahstufe 0 erhält `SceneContactTag::SolidBlocker`. Die beiden weiteren Stufen und alle Strahlteile sind `Ignore`. Im Stationsnachweis die Prüfungen von `Position::plane`, Hülle und Quelle behalten und die drei sichtbaren Szenen über `native_instances::current` prüfen. `RobotPresentation::clear` räumt alle Kinder beim Austausch des Besitzers auf.
-4. `Signal` übernimmt `Time::delta_secs()`, den bestätigten Bogenweg in Metern, `RobotActivity`, `last_confirmed_m2` und Sichtbarkeit. Keine Eingriffe in Route, Schmelzfläche, Versorgung, Zahlungen, Audio oder Netzwerk. `RobotPresentation::sync` setzt den Zustand vor der Veröffentlichung, `finish_robot_surface` erledigt die Anzeige in `PostUpdate` vor der Bevy-Transformation und Sichtbarkeit. Beim Verlassen des Sitzungsmodus die Darstellung wie bisher leeren. Ohne neue Synchronisierung bleibt das zuletzt veröffentlichte Bild stehen. Eine Pause als Status weiterreichen, damit der Strahl sofort erlischt.
-5. In `tools/forest_fieldbook_assets.py` die sechs zusätzlichen Pfade per `FIELDBOOK_INDUSTRY_MODELS` übernehmen. Deine neueren Audio-, Shader- und Modellpfade samt `FIELDBOOK_SUPPLY_AUDIO_PINS` bleiben im Paket. In der gemeinsamen Fehlermeldung unter `check_fieldbook_manifest` die sechs zusätzlichen LODs und deine neuen Versorgungstöne nennen. Das gesonderte V7-Profil auf deiner Seite einschließlich der beiden Originalquellen erneut versiegeln und prüfen.
+- `RobotModels::load_selected` prüft weiterhin beide Originalmodelle. `Shape`, die zehn gemessenen Kettenschuhe, `Effect`, die Hülle und die Quellüberwachung aus `910da969` bleiben maßgeblich. `ModelSet` lädt zusätzlich die drei sichtbaren Stufen je Roboter. Die frühere Karosserie wird nicht mitgezeichnet.
+- Pro bezahlter `RobotId` gibt es genau ein `Rig` unter der bisherigen Wurzel. `Position::at` und `Position::render_frame` liefern im V7-Profil die gemessene Ebene einschließlich Schnee. Die drei lokalen Wurzeln bleiben dabei auf `Transform::IDENTITY`. Nur die radiale Variante bekommt eine zusätzliche sichtbare Neigung aus den sechs Radankern.
+- `Position::heat_reach` liefert die bisherige Reichweite für Kontakt und Strahlprüfung. `Cache::beam_distance` liest ausschließlich veröffentlichte Dreiecke. `Signal` führt die Bilddauer, den bestätigten Weg, die Aktivität, `last_confirmed_m2` und die Sichtbarkeit. `finish_robot_surface` aktualisiert die Darstellung in `PostUpdate` vor Transformation und Sichtbarkeit. Der vorhandene Eigentümer entscheidet allein über Route, Schmelzfläche, Versorgung und Zahlungen.
+- Nur die Nahstufe ist ein `SolidBlocker`. Die weiteren Stufen und alle Strahlteile sind `Ignore`. `combined_rows_current` prüft die Position, den Körper und die drei Instanzen. `Resident::revoke` verwirft bei Verlust der Originalquelle auch einen ausstehenden Darstellungsauftrag. Der bezahlte Datensatz bleibt erhalten.
+- `FIELDBOOK_INDUSTRY_ORIGINALS` umfasst weiterhin 19 Originaldateien. `FIELDBOOK_ROBOT_VISUALS` macht die sechs zusätzlichen GLBs im Paket verpflichtend. `tools/forest_candidate_assets.py` meldet beide Zahlen getrennt. Die Audioquellen der Versorgung und die Original-Pins bleiben erhalten.
 
 ## Gelenke und Nachweise
 
 Die Gabel dreht mit `NozzleYaw` um Y. Der untergeordnete `NozzlePivot` kippt um X durch die Lagerzapfen. Der Schlauch dreht mit der Gabel und endet an der stationären Lagerseite. `HeatOutlet` trägt `HeatJet` und `HeatHalo` entlang der lokalen Achse −Z. Beim Großen folgen die beiden weiteren Ketten mit `_2` und `_3`. `Ground`, `Effect`, `Nozzle`, `Joint_Signal`, Radachsen und Statuspunkte bleiben im neutralen Modell erhalten. Für die Konstruktion war die [Gabel des Francis L300](https://francis.co.uk/wp-content/uploads/2018/11/L300.pdf) maßgeblich. Farbflächen und Kanten orientieren sich an [Garden of the Sea](https://store.steampowered.com/app/2887410/Garden_of_the_Sea/). Alle neuen Modelle und Texturen sind eigene Arbeiten.
 
-## Prüfergebnisse und Restarbeit
+## Prüfstand nach der Integration
 
-- Auf `cf5e022d` hat der Spielbuild abgeschlossen. Die drei Rust-Aufrufe lieferten 110, 45 und 20 bestandene Tests. Die gesonderte UFO-Abnahme blieb außen vor. Die Geometrieprüfung bestand alle 11 Selbsttests. Beide Blender-Dateien sind editierbar, alle sechs GLBs wurden importiert und vom Khronos-Validator ohne Fehler oder Warnung geprüft.
-- Beide Roboter fuhren und hielten auf der nativen Schneeoberfläche. Nach der Pause blieben 24 Bilder pro Roboter ohne Strahl und ohne Buchung. Die 47 aktiven Strahlen dieser zwei Fahrten endeten höchstens 0,00065 mm neben dem ersten sichtbaren Treffer. Auch die ununterbrochenen Fahrten im Inneren gelangen. Bei einer Mulde am Hof überbrückt das starre Band des Großen an einem Messpunkt 15,74 mm. Die beiden Seiten haben Bodenkontakt.
-- Insgesamt fünf von sieben GPU-Fahrten bestanden. Am Rand scheitern zwei Zusatzfahrten des Großen an `exact snow contour regression`. Bei `strecke` fehlt Dreieck 1873 in Chunk 409, bei `gegenfahrt` Dreieck 2033 in Chunk 354. Bitte mit dem Eigentümer der Schneefläche die [beiden Abbrüche](../abnahme/robot-visual-upgrade/README.md#offener-befund-an-der-chunkgrenze) prüfen. Die bestehende Sperre bleibt aktiv.
-- Das Industrieprofil öffnete das Spielfenster und endete regulär mit Exit 0. Das kombinierte HD-Stationsprofil endet vor dem Fenster bei `NormalHomebasePlan::place` mit `no fully verified normal Homebase + dry coherent side-wing yard on frozen seed`. Bitte die Hofplatzierung im Zielstand nachprüfen.
-- Nach dem Zusammenführen die neue V7-Auflage mit beiden Robotern und allen LODs prüfen, einschließlich Entfernen und Ersetzen der Originalquellen, Stillstand, Wiederanlauf und Ausblenden. Die [Testbefehle](../abnahme/robot-visual-upgrade/README.md#prüfung-wiederholen) und alle Messreihen liegen bei. Menükauf, tatsächlich abgebuchte Versorgung, regulärer Speicherstand und Koop sind nicht abgenommen. Keine Änderung der Solo-Beschränkung oder Freigabe von E250.
+Auf `31b82a87` liefen der Spielbuild sowie 111 Modell- und 46 Automationstests erfolgreich. Die Prüfung mit `5622f588` ergänzt 21 native Robotertests. Sie umfasst zwei unterschiedliche geneigte Auflagen, beide Modelle gleichzeitig, die sechs LOD-Wurzeln, die private Kettenmaterialkopie und den Widerruf beider Darstellungen durch eine Änderungsmeldung an einem Originalmesh.
+
+[Die neue V7-Fahrt](../abnahme/robot-visual-upgrade/v7-schneefahrt.mp4) zeigt beide Roboter in einer kontrollierten Szene auf echter Spieloberfläche. Bei 54 aktiven Strahlen lag der Endpunkt maximal 0,00068 mm neben dem ersten sichtbaren Treffer. Die [144 Messungen](../abnahme/robot-visual-upgrade/v7-schneefahrt.csv) enthalten auch je 24 Bilder Stillstand ohne weitere Buchung. Im Industrieprofil öffnete sich das Spiel und endete regulär. Die beiden Paketprüfungen bestätigen 754 bzw. 769 Dateien. Das Profil `normal-station-hd-tracks` bestätigt alle 20 Originalbindungen von Station und Flotte sowie beide zusätzlichen Kettenquellen.
+
+Die [ursprünglichen Belege und offenen Befunde](../abnahme/robot-visual-upgrade/README.md#offener-befund-an-der-chunkgrenze) bleiben nachvollziehbar. Die Schneeschutzprüfung des Großen brach bei zwei zusätzlichen Grenzfahrten in den Chunks 409 und 354 ab. Die Platzierung des kombinierten HD-Hofs scheitert noch vor der Roboterszene. Die [Testbefehle](../abnahme/robot-visual-upgrade/README.md#prüfung-wiederholen) sind dokumentiert. Menükauf, tatsächlich abgebuchte Versorgung, regulärer Speicherstand und Koop sind nicht abgenommen. Keine Änderung der Solo-Beschränkung oder Freigabe von E250.
 
 ## Geänderte Dateien
 
-Alle 53 Pfade im Vergleich von `62dc7712` zu `048300e4`. Der anschließende Übergabecommit aktualisiert ausschließlich die hier bereits aufgeführte Nachricht unter `docs/koordination/robot-visual-upgrade.md`.
+56 eigene Pfade gegenüber dem Hauptstand `480c0922`. Weitere zeitgleiche Hauptzweigänderungen gehören zu ihren jeweiligen Aufträgen.
 
 ```text
 art/robot-visual-upgrade/README.md
@@ -76,6 +72,8 @@ docs/abnahme/robot-visual-upgrade/schneefahrt.jpg
 docs/abnahme/robot-visual-upgrade/schneefahrt.mp4
 docs/abnahme/robot-visual-upgrade/sichtpruefung.mp4
 docs/abnahme/robot-visual-upgrade/spielansicht.jpg
+docs/abnahme/robot-visual-upgrade/v7-schneefahrt.csv
+docs/abnahme/robot-visual-upgrade/v7-schneefahrt.mp4
 docs/abnahme/robot-visual-upgrade/vorher-nachher.jpg
 docs/abnahme/robot-visual-upgrade/zuendung.png
 docs/koordination/robot-visual-upgrade.md
@@ -89,5 +87,6 @@ examples/support/robot_visuals/native_instances.rs
 examples/support/robot_visuals/native_visual_tests.rs
 examples/support/robot_visuals/planet_review.rs
 examples/support/robot_visuals/plume.rs
+tools/forest_candidate_assets.py
 tools/forest_fieldbook_assets.py
 ```

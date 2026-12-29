@@ -4,7 +4,7 @@
 
 ![Derselbe Blick auf das bisherige und das neue Modell, oben klein und unten groß](vorher-nachher.jpg)
 
-[Arbeitsprobe, 14 s](arbeitsprobe.mp4) · [Schneefahrt mit Flächenbelegen, 6 s](schneefahrt.mp4) · [Rundfahrt und Stufenwechsel, 12 s](sichtpruefung.mp4)
+[Arbeitsprobe, 14 s](arbeitsprobe.mp4) · [Schneefahrt mit V7-Kettenauflage, 6 s](v7-schneefahrt.mp4) · [Radiale Variante, 6 s](schneefahrt.mp4) · [Rundfahrt und Stufenwechsel, 12 s](sichtpruefung.mp4)
 
 [Nahansichten](heizkoepfe.jpg) · [Größenvergleich](groessenvergleich.jpg) · [Aus Spielerhöhe und von hinten](spielansicht.jpg) · [Gelenkgrenzen](anschlaege.jpg) · [Geländekontakt](boden.jpg)
 
@@ -103,7 +103,7 @@ Eine zusätzliche Diagnosekopie auf dem früheren Stand `aa011211` mit Protokoll
 
 Lasses Dot kann den Übergang in `src/forest_planet/global_frost_render.rs` bei `refined_vertex` und in `examples/forest_planet_global_play.rs` bei `build_snow_candidate` gemeinsam mit der Zuständigkeit für den Schneerenderer nachprüfen. Die Schutzprüfung bleibt aktiv. Schneekontur und Toleranz bleiben bei ihrem ursprünglichen Eigentümer.
 
-## Build und Prüfstand
+## Build und Prüfstand des Modell-Branches
 
 Der Lieferstand für die ausführbare Prüfung ist `cf5e022dd7a35c7adf9db5170b39626b7941cd0e`. Er enthält den offiziellen Compilerstand `62dc7712f3357360045c0b42d8bdfaeae8d40164`. Die Prüfungen liefen unter Windows, die Bevy-Aufnahmen über Vulkan auf einer GeForce RTX 2070 SUPER. Die Videos sind Einzelbildfolgen mit 24 Bildern/s. Sie sind stumm und ergeben keine Leistungsmessung. Die ursprünglichen Tonspuren und der Audiomix sind unverändert.
 
@@ -124,9 +124,32 @@ Beim HD-Start meldet `examples/forest_planet_global_play.rs` in Zeile 1421 den F
 
 Die Spielprüfung verwendet den Branch mit den offiziellen Korrekturen von `8db3ff13` und `dcc740c4`. Die zwischenzeitlich benötigten Typanpassungen einer separaten Prüfkopie entfallen. Die Bildvergleiche, Rundfahrt und Gelenkaufnahmen stammen aus der separaten Bevy-Modellprobe. Die Schneefahrt verwendet die native Erzeugung und Veröffentlichung der Schneefläche. Der Prüfaufbau enthält keine Stationsbauten oder Spielerkonten.
 
-Kauf über das Menü, Abbau von Vorräten, Laden eines echten Speicherstands und Koop sind offen. Geprüft wurde der Wiedereintritt in den sichtbaren Bereich inklusive unveränderter Roboter-ID, derselben drei GLB-Wurzeln, der Kontaktrollen und des Abschaltens bei ausbleibendem Fortschritt. Der später auf `origin/main` ergänzte, explizit ausgewählte V7-Kettenkontakt gehört zur [Übergabe](../../koordination/robot-visual-upgrade.md).
+Kauf über das Menü, Abbau von Vorräten, Laden eines echten Speicherstands und Koop sind offen. Geprüft wurde der Wiedereintritt in den sichtbaren Bereich inklusive unveränderter Roboter-ID, derselben drei GLB-Wurzeln, der Kontaktrollen und des Abschaltens bei ausbleibendem Fortschritt. Die [V7-Prüfung](#integration-der-v7-kettenauflage) ergänzt die ursprüngliche Modellabnahme.
 
-**Playtest-Feedback ausstehend.** Zuständig für Integration und Spielabnahme bleibt Lasses Dot. Ticketstatus und E250-Freigabe bleiben unverändert.
+**Playtest-Feedback ausstehend.** Ticketstatus und E250-Freigabe bleiben unverändert.
+
+## Integration der V7-Kettenauflage
+
+[Beide Fahrten mit der V7-Auflage, 6 s](v7-schneefahrt.mp4) · [Messwerte der 144 Bilder](v7-schneefahrt.csv)
+
+Der Integrationscommit `31b82a876f8f46f7ef58a2a0c3b8e2bc0b322ce4` verbindet die Modelle mit der aktuell ausgewählten Kettenauflage aus `480c0922`. Die erweiterte GPU-Prüfung in `5622f588d9652b2ee6f90789f60b0db7af46e554` verwendet das verifizierte HD-Paket dieses Integrationscommits. Sie bindet vor dem ersten Zugriff denselben kanonischen Asset-Pfad wie das Spiel. Der Kauf und die Freigabe der Bewegung bleiben kontrollierte Testeingaben. Die Kettengeometrie, die Neigung und die Schmelzbuchungen kommen aus dem Spiel. Die Probe setzt keine erfolgreiche Erzeugung des vollständigen Stationshofs voraus.
+
+| Messwert mit `ROBOT_CAPTURE_SUPPORT=tracks` | Kleiner Roboter | Großer Roboter |
+| --- | ---: | ---: |
+| Strecke vor dem Halt | 4 m | 8 m |
+| Neu bestätigte Fläche | 1,333330 m² | 7,499997 m² |
+| Aktive Strahlen über alle Bilder | 15 | 39 |
+| Größte gemessene Abweichung zum sichtbaren Treffer | 0,00065 mm | 0,00068 mm |
+| Kleinster gemessener Abstand des tiefsten Brennerpunkts | 67,59 mm | 213,23 mm |
+| Bilder nach Halt ohne Strahl und Buchung | 24 | 24 |
+
+Die V7-Auflage wird einmal an der bezahlten Wurzel angewendet. Alle drei lokalen Wurzeln bleiben in Neutralstellung. Beim kleinen Roboter ergibt die geänderte Lage des ursprünglichen `Effect`-Punkts eine andere bestätigte Fläche als bei radialer Ausrichtung. Die Schmelzberechnung selbst bleibt unverändert. Die beiden wiederholten radialen Fahrten stimmten in allen Messspalten und allen 144 Bildern mit den ursprünglichen Zahlen überein.
+
+Der Test `selected_tracks_seat_both_rigs_once_and_revoke_pending_visuals` prüft beide Maschinen gleichzeitig auf geneigtem Boden. Eine Änderung am privaten Kettenmaterial lässt die Quelle gültig. Nach einer Änderungsmeldung an einem gebundenen Originalmesh verwerfen beide Roboter ausstehende Darstellungsaufträge. Die sechs Wurzeln und alle Heizstrahlen sind anschließend ausgeblendet. Die bezahlten Daten bleiben erhalten.
+
+Die drei Testaufrufe lieferten bei der Integration 111, 46 und 21 bestandene Tests. Der Spielbuild startete das Industrieprofil und schloss es nach 25,2 Sekunden mit Exit 0. Das HD-Stationsprofil endet weiterhin vor dem Fenster bei `NormalHomebasePlan::place`, auf `31b82a87` in `examples/forest_planet_global_play.rs` Zeile 1515.
+
+Die Paketprüfungen für `fieldbook` und `normal-station-hd-tracks` bestätigten 754 und 769 Dateien. In beiden Paketen wurden 19 Industrieoriginale, sechs Roboter-GLBs und zwei Versorgungsgeräusche mit den Quelldateien verglichen. Das probeweise Weglassen jedes einzelnen der 27 Einträge führte in beiden Manifesten zur Ablehnung. Das HD-Profil bestätigte zusätzlich die 20 Originalbindungen der Station und Flotte und die beiden für die Kettenauflage verbindlichen GLBs.
 
 ## Prüfung wiederholen
 
@@ -162,6 +185,12 @@ foreach ($bauart in "klein","gross") {
     $env:ROBOT_CAPTURE = Join-Path (Get-Location) "target/schneefahrt-$bauart"
     cargo test --locked --example forest_planet_global_play native_capture::native_snow_run -- --ignored --nocapture
 }
+```
+
+Für die Aufnahmen mit der gemessenen V7-Auflage zusätzlich `$env:ROBOT_CAPTURE_SUPPORT = "tracks"` setzen. Ohne diesen Wert oder mit `"radial"` läuft die radiale Variante. Bei beiden Varianten für jeden Lauf ein neues Ausgabeverzeichnis wählen. Die HD-Paketprüfung verwendet den zuvor angelegten Ordner.
+
+```powershell
+python -B tools/forest_candidate_assets.py --repo . --source-commit $stand --manifest "$paket/forest/asset-manifest.json" --owner-trees --release-contract normal-station-hd-tracks
 ```
 
 Für die ununterbrochene Fahrt `ROBOT_ROUTE` auf `strecke` setzen. Bei `gegenfahrt` beginnt der Lauf am selben Punkt in entgegengesetzter Richtung. `innen` verwendet den getrennten Abschnitt innerhalb von Chunk 354. Für jeden Lauf `ROBOT_KIND` wählen und für `ROBOT_CAPTURE` einen neuen Ordner angeben. Anschließend den einzelnen `cargo test`-Aufruf wiederholen. Die Aufzeichnung prüft jede aktive Strahlachse gegen die veröffentlichten Dreiecke und bricht bei einem Fehler der Schneefläche ab.
