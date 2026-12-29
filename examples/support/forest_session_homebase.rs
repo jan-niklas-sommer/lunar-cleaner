@@ -241,12 +241,19 @@ pub(super) fn install_selected(world:&mut World,selected:SelectedNormalHomebase)
     }
     let play=world.get_resource::<NativeSessionPlay>().ok_or("normal Homebase actual session missing")?;
     let view=world.get_resource::<WorldView>().ok_or("normal Homebase actual terrain missing")?;
-    let actual=world.get_resource::<ExtendedSessionOwner>().ok_or("actual selected extended owner missing")?;
     let homebase_selection=selected.prepared.plan.frozen_selection_bytes();
-    let tree_profile=actual.normal_tree_profile_tag().ok_or("normal selected HD capability absent")?;
-    let station_vehicle=actual.station_selection().is_some();
-    if play.bridge.role()!=SessionRole::Solo||play.bridge.extended_world_identity()!=Some(selected.world)
-        ||actual.world_identity()!=selected.world||actual.normal_homebase_selection()!=Some(homebase_selection.as_slice())
+    // Sandbox has a separate real scene-only lifetime and no paid owner;
+    // the existing normal/station path still requires its ExtendedSessionOwner.
+    let (actual_world,actual_plan,tree_profile,station_vehicle)=if let Some(identity)=play.bridge.hd_sandbox_world(){
+        if world.contains_resource::<ExtendedSessionOwner>()||!play.bridge.economy().is_some_and(|e|e.sandbox()){
+            return Err("isolated HD Sandbox cannot own an extended station/economy".into());}
+        (identity,play.bridge.hd_sandbox_homebase_selection(),play.bridge.hd_sandbox_tree_profile_tag().ok_or("actual HD Sandbox bank tag missing")?,false)
+    }else{
+        let actual=world.get_resource::<ExtendedSessionOwner>().ok_or("actual selected extended owner missing")?;
+        (actual.world_identity(),actual.normal_homebase_selection(),actual.normal_tree_profile_tag().ok_or("normal selected HD capability absent")?,actual.station_selection().is_some())
+    };
+    if play.bridge.role()!=SessionRole::Solo||play.bridge.scene_world_identity()!=Some(selected.world)
+        ||actual_world!=selected.world||actual_plan!=Some(homebase_selection.as_slice())
         ||world.get_resource::<VerifiedOwnerTreeBank>().and_then(VerifiedOwnerTreeBank::profile_tag)!=Some(tree_profile)
         ||play.bridge.fault().is_some()||!selected.prepared.plan.matches(&view.terrain,&view.layout){
         return Err("normal Homebase selected live authority/HD mismatch".into());
@@ -369,7 +376,13 @@ fn binding_current_with_owner(world:&World,s:&NativeNormalHomebase,bridge:&Globa
         &&world.get_resource::<VerifiedOwnerTreeBank>().and_then(VerifiedOwnerTreeBank::profile_tag)==Some(s.tree_profile)
 }
 fn binding_current(world:&World,s:&NativeNormalHomebase,bridge:&GlobalSessionBridge)->bool{
-    world.get_resource::<ExtendedSessionOwner>().is_some_and(|owner|binding_current_with_owner(world,s,bridge,owner))
+    if bridge.hd_sandbox_world().is_some(){
+        bridge.role()==SessionRole::Solo&&bridge.hd_sandbox_world()==Some(s.world)&&bridge.scene_world_identity()==Some(s.world)
+            &&bridge.fault().is_none()&&bridge.economy().is_some_and(|e|e.sandbox())&&!world.contains_resource::<ExtendedSessionOwner>()
+            &&!s.station_vehicle&&bridge.hd_sandbox_homebase_selection()==Some(s.homebase_selection.as_slice())
+            &&bridge.hd_sandbox_tree_profile_tag()==Some(s.tree_profile)
+            &&world.get_resource::<VerifiedOwnerTreeBank>().and_then(VerifiedOwnerTreeBank::profile_tag)==Some(s.tree_profile)
+    }else{world.get_resource::<ExtendedSessionOwner>().is_some_and(|owner|binding_current_with_owner(world,s,bridge,owner))}
 }
 /// Called after every actual `mirror_native_support` and before any allowed
 /// movement/heat. Keep the staging root hidden until the original geometry
@@ -431,7 +444,12 @@ pub(super) fn sync(world:&mut World,view:&mut WorldView,frame:LocalFrame)->Resul
 /// Read-only actual original base availability. A future paid wing quote
 /// still requires actual imported/post/sweep/occupancy proof at this site.
 pub(super) fn ready_plan<'a>(world:&'a World,bridge:&GlobalSessionBridge)->Option<&'a NormalHomebasePlan>{
-    ready_plan_with_owner(world,bridge,world.get_resource::<ExtendedSessionOwner>()?)
+    if bridge.hd_sandbox_world().is_none(){return ready_plan_with_owner(world,bridge,world.get_resource::<ExtendedSessionOwner>()?);}
+    let state=world.get_resource::<NativeNormalHomebase>()?;let root=state.root?;let frame=world.get_resource::<Pilot>()?.frame;
+    (state.ready&&binding_current(world,state,bridge)
+        &&world.get_resource::<AssetServer>().is_some_and(|server|server.is_loaded_with_dependencies(state.scene.id()))
+        &&world.get::<WorldInstance>(root).is_some_and(|id|world.get_resource::<WorldInstanceSpawner>().is_some_and(|s|s.instance_is_ready(**id)))
+        &&base_presentation_current(world,state,root,frame).ok()==Some(true)).then_some(&state.plan)
 }
 /// The same actual readiness for a real owner borrowed out of the World
 /// through exclusive resource_scope. No fake second owner or resource

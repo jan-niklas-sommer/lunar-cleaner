@@ -149,8 +149,11 @@ pub(super) fn install_candidate(app:&mut App,bank:VerifiedOwnerTreeBank)->Result
 pub(super) fn bind_verified_solo(world:&mut World,identity:WorldIdentity,frozen_bank_tag:u64)->Result<(),String>{
     let bank=world.get_resource::<VerifiedOwnerTreeBank>().ok_or("missing verified HD bank")?;
     let play=world.get_resource::<NativeSessionPlay>().ok_or("missing native session")?;
+    let sandbox_current=if play.bridge.hd_sandbox_world().is_some(){play.bridge.hd_sandbox_tree_profile_tag()==Some(frozen_bank_tag)
+        &&play.bridge.economy().is_some_and(|e|e.sandbox())&&!world.contains_resource::<global_extended_owner::ExtendedSessionOwner>()}else{true};
     if bank.profile_tag()!=Some(frozen_bank_tag)||!bank.matches_root(&play.root)||play.bridge.role()!=SessionRole::Solo
-        ||play.bridge.extended_world_identity()!=Some(identity){return Err("owner tree candidate not bound to actual extended Solo world".into());}
+        ||play.normal_tree_tag!=Some(frozen_bank_tag)||play.bridge.scene_world_identity()!=Some(identity)||!sandbox_current{
+        return Err("owner tree candidate not bound to actual selected Solo scene".into());}
     let mut state=world.get_resource_mut::<NativeOwnerTreeCollision>().ok_or("missing HD tree read owner")?;
     if state.bank_tag!=frozen_bank_tag{return Err("owner tree profile changed".into());}
     state.bound_world=Some(identity);state.instances.clear();state.read=None;Ok(())
@@ -225,7 +228,9 @@ fn published_pose(world:&World,bridge:&GlobalDecorBridge,id:DecorId,anchor:Veget
 fn prepare_inner(world:&World,state:&mut NativeOwnerTreeCollision)->Option<NearRead>{
     let bank=world.get_resource::<VerifiedOwnerTreeBank>()?;if bank.profile_tag()!=Some(state.bank_tag){return None;}
     let identity=state.bound_world?;let play=world.get_resource::<NativeSessionPlay>()?;
-    if play.bridge.extended_world_identity()!=Some(identity)||play.bridge.role()!=SessionRole::Solo||!play.history_ready||!play.snow_ready||play.fatal_visual{return None;}
+    if play.bridge.scene_world_identity()!=Some(identity)||play.bridge.role()!=SessionRole::Solo||play.normal_tree_tag!=Some(state.bank_tag)
+        ||play.bridge.hd_sandbox_world().is_some()&&(play.bridge.hd_sandbox_tree_profile_tag()!=Some(state.bank_tag)||world.contains_resource::<global_extended_owner::ExtendedSessionOwner>())
+        ||!play.history_ready||!play.snow_ready||play.fatal_visual{return None;}
     if let Some(fleet)=world.get_resource::<fleet::Fleet>().filter(|f|f.seated()){
         // Only a genuinely attached explicit selected Solo HD Fleet may
         // replace the on-foot observer. A foreign/old/guest seat cannot

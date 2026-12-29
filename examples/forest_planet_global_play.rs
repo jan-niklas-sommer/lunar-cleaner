@@ -989,6 +989,24 @@ impl NativeSessionPlay {
     }
     /// Real explicit schema-3 fieldbook route or separately selected
     /// schema-4 Solo storage power. No older-slot migration/fallback world.
+    /// The actual original HD foot scene in a fresh-only isolated Sandbox.
+    /// No extended owner, Fleet, transport, resume or other career slot.
+    fn open_hd_sandbox(root:&Path,terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,support:&WorldSupport,
+        direction:DVec3,heading:DVec3,plan:&preview_world_support::NormalHomebasePlan,bank:&VerifiedOwnerTreeBank)->Result<Self,String>{
+        let terms=global_extended_checkpoint::FrozenNormalSceneTerms::verified(terrain,layout,direction,root,plan,bank)?;
+        let profile=global_save_adapter::global_save_profile(terrain,layout,SNOW_M)?;
+        let story_settings:preview_story::StorySettings=global_story_settings::load(root)?;
+        let context=SessionStart{profile:&profile,terrain,layout,support,
+            spawn:SessionSpawn{direction,heading,pitch:-0.07,movement_settings:movement_settings()},story_settings:&story_settings,asset_root:root,sandbox:true};
+        let bridge=GlobalSessionBridge::fresh_hd_sandbox(&context,plan,terms.tree_profile_tag(),bank.source_commit(),bank.original_other_commit())?;
+        let identity=bridge.hd_sandbox_world().ok_or("actual HD Sandbox lifetime missing")?;
+        if bridge.role()!=SessionRole::Solo||bridge.extended_world_identity().is_some()||bridge.scene_world_identity()!=Some(identity)
+            ||bridge.hd_sandbox_homebase_selection()!=Some(terms.homebase_selection())||bridge.hd_sandbox_tree_profile_tag()!=Some(terms.tree_profile_tag()){
+            return Err("actual selected HD Sandbox profile differs".into());}
+        let controls=GlobalSessionControls::attach(&context,&bridge)?;
+        let mut play=Self::from_pair(controls,bridge,root,terrain,layout,&story_settings,true,Some(plan))?;
+        play.normal_tree_tag=Some(terms.tree_profile_tag());Ok(play)
+    }
     fn open_extended(request:NativeSessionRequest,root:&Path,terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,
         support:&WorldSupport,direction:DVec3,heading:DVec3,industry:bool,configured_heat:bool,host_fleet:bool,storage_power:bool,
         normal:Option<(&preview_world_support::NormalHomebasePlan,&VerifiedOwnerTreeBank)>,equipment_v9:bool,equipment_v10:bool,remote_breath_v11:bool,
@@ -1264,8 +1282,14 @@ fn main() -> AppExit {
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_FIELDBOOK_NORMAL_WORLD must be 0 or 1"),
     };
-    assert!(!normal_world||(fieldbook&&std::env::var("FOREST_FIELDBOOK_EXTENDED").as_deref()==Ok("1")),
-        "normal original Homebase/HD requires explicit extended fieldbook");
+    let hd_sandbox=match std::env::var_os("FOREST_FIELDBOOK_HD_SANDBOX"){
+        None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
+        _=>panic!("FOREST_FIELDBOOK_HD_SANDBOX must be 0 or 1"),
+    };
+    assert!(!hd_sandbox||(fieldbook&&normal_world&&std::env::var_os("FOREST_FIELDBOOK_EXTENDED").is_none_or(|v|v=="0")),
+        "isolated fresh HD Sandbox requires the explicit nonextended original-bank fieldbook");
+    assert!(!normal_world||(fieldbook&&(hd_sandbox||std::env::var("FOREST_FIELDBOOK_EXTENDED").as_deref()==Ok("1"))),
+        "normal original Homebase/HD requires explicit extended fieldbook or separate fresh HD Sandbox");
     let compact_solo=match std::env::var_os("FOREST_FIELDBOOK_COMPACT_SOLO"){
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_FIELDBOOK_COMPACT_SOLO must be 0 or 1"),
@@ -1306,7 +1330,7 @@ fn main() -> AppExit {
         app.insert_resource(CompleteHomebase(base)).init_resource::<CompletePreview>();
     }
     if fieldbook {
-        let owner=native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo)
+        let owner=native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,hd_sandbox)
             .expect("invalid explicit fieldbook development setup");
         app.insert_resource(owner)
             .add_systems(Startup,setup_globe_gameplay)
@@ -2410,8 +2434,9 @@ fn selected_hd_view(play:&NativeSessionPlay,pilot:&Pilot,stream:&GlobalStreamRen
     bank:Option<&VerifiedOwnerTreeBank>,collision:Option<&native_owner_trees::NativeOwnerTreeCollision>)
     ->Option<(replica::WorldIdentity,global_decor_bridge::DecorBridgeView)> {
     let tag=play.normal_tree_tag?;
-    if play.bridge.role()!=SessionRole::Solo||bank?.profile_tag()!=Some(tag){return None;}
-    let identity=play.bridge.extended_world_identity()?;
+    if play.bridge.role()!=SessionRole::Solo||bank?.profile_tag()!=Some(tag)
+        ||play.bridge.hd_sandbox_world().is_some()&&play.bridge.hd_sandbox_tree_profile_tag()!=Some(tag){return None;}
+    let identity=play.bridge.scene_world_identity()?;
     let read=decor?.status().view?;
     if read.stream_tick!=stream.stats().ticks||read.frame!=pilot.frame
         ||pilot.dir.try_normalize()?.distance_squared(read.observer)>1e-20
@@ -4020,7 +4045,7 @@ fn read_snow<'a>(legacy:Option<&'a mut GlobePlay>,session:Option<&'a mut NativeS
     }else if let Some(session)=session{
         let NativeSessionPlay{bridge,controls,history_ready,pending,status,fatal_visual,snow_ready,..}=session;
         let Some(frost)=bridge.surface().filter(|_|*history_ready&&!*fatal_visual&&bridge.fault().is_none())else{*snow_ready=false;return None;};
-        let owner=SnowFrostOwner::Native{frontier:SessionWetnessFrontier::from_session(bridge),extended:bridge.extended_world_identity()};
+        let owner=SnowFrostOwner::Native{frontier:SessionWetnessFrontier::from_session(bridge),extended:bridge.scene_world_identity()};
         // Actual vehicle receipts route independently; parked foot aim does
         // not steer visible snow priority while the vehicle owns the seat.
         Some(SnowSyncRead{frost,pending,coverage:None,camera:if seated{None}else{controls.presentation_camera(bridge)},

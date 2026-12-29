@@ -49,7 +49,7 @@ use crate::{
     preview_scene_contact::SceneContactQuery,
     preview_story::{StoryHud, StoryReceiptOutcome, StorySettings},
     preview_streaming_mesh::LocalFrame,
-    preview_world_support::WorldSupport,
+    preview_world_support::{NormalHomebasePlan,WorldSupport},
     replica::WorldIdentity,
     terrain::ForestTerrain,
     thaw::{BeforeTiles,CompactFrostLimits,FINE_FACE_RESOLUTION, FrostSurface,ThawDelta},
@@ -853,6 +853,10 @@ impl SoloConfiguredEffects {
 /// Bevy entry installs this ONE Resource and calls tick once in the existing
 /// simulation order. Do not separately schedule solo runtime heat, host poll,
 /// wallet mutation or story tick. F5 calls save_checkpoint *after* tick.
+/// Ephemeral actual selected original HD Sandbox scene. This is only the
+/// physical scene lifetime/profile of the real Solo bridge; not an extended
+/// paid owner, network identity, save format, second economy or FrostSurface.
+struct HdSandboxScene{world:WorldIdentity,homebase:Vec<u8>,tree_profile:u64}
 #[derive(Resource)]
 pub struct GlobalSessionBridge {
     profile: GlobalSaveProfile,
@@ -884,6 +888,7 @@ pub struct GlobalSessionBridge {
     // Explicit standalone direct-tool Compact Solo authority profile.
     // None is every original legacy/extended/network construction.
     compact_tool_only_profile:Option<u64>,
+    hd_sandbox_scene:Option<HdSandboxScene>,
     guest_world_time_opt_in: bool,
     world_time_wire_error: Option<String>,
     // Optional read-only presentation braid. Identity is the actual typed
@@ -930,6 +935,7 @@ impl GlobalSessionBridge {
             authority_started: false,
             legacy_checkpoint_resume: false,
             compact_tool_only_profile:None,
+            hd_sandbox_scene:None,
             guest_world_time_opt_in: false,
             world_time_wire_error: None,
             story_wire_identity:None,story_context:None,story_inbox:None,
@@ -950,6 +956,41 @@ impl GlobalSessionBridge {
             },
         ))
     }
+    /// Native original-bank caller first verifies the actual typed same
+    /// plan/seed/root and bank; this constructor independently binds those
+    /// immutable bounded terms to the one real fresh Sandbox authority.
+    /// No career/legacy checkpoint (including Sandbox) is opened here.
+    pub(crate) fn fresh_hd_sandbox(start:&SessionStart<'_>,plan:&NormalHomebasePlan,tree_profile:u64,
+        tree_source:&str,other_source:&str)->Result<Self,String>{
+        if !start.sandbox||!plan.matches_spawn(start.terrain,start.layout,start.spawn.direction)||tree_profile==0
+            ||!([tree_source,other_source].iter().all(|s|s.len()==40&&s.as_bytes().iter().all(u8::is_ascii_hexdigit))){
+            return Err("explicit fresh HD Sandbox scene identity differs".into());}
+        let homebase=plan.frozen_selection_bytes();
+        if homebase.is_empty()||homebase.len()>12*1024{return Err("invalid bounded HD Sandbox Homebase terms".into());}
+        let runtime=start.runtime()?;
+        let (frost,economy,story)=start.empty_authority()?;
+        if !economy.sandbox()||economy.configured_heat_enabled()||economy.selected_index()!=0||!economy.is_owned(0)
+            ||(1..economy.tools().len()).any(|i|economy.is_owned(i))||economy.persistence_terms().2!=0.0||economy.area()!=0.0{
+            return Err("actual fresh Sandbox tool economy differs".into());}
+        let base=global_checkpoint::global_checkpoint_network_profile(start.profile,&economy,start.story_settings)?;
+        let digest=b"ForestSurfaceV1/ephemeral-original-hd-sandbox-v1\0".iter().copied()
+            .chain(base.to_le_bytes()).chain((homebase.len() as u32).to_le_bytes()).chain(homebase.iter().copied())
+            .chain(tree_profile.to_le_bytes()).chain(tree_source.as_bytes().iter().copied()).chain(other_source.as_bytes().iter().copied())
+            .fold(0xcbf2_9ce4_8422_2325u64,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+        if digest==0||digest==base{return Err("invalid ephemeral HD Sandbox fingerprint".into());}
+        // Actual unique lifetime identity only, no socket or network owner.
+        let world=crate::preview_coop::fresh_world(digest)?;
+        let mut bridge=Self::new(start,runtime,SessionAuthority::Solo{frost,economy,story,marks:GlobalObjectMarks::default()});
+        bridge.hd_sandbox_scene=Some(HdSandboxScene{world,homebase,tree_profile});Ok(bridge)
+    }
+    pub(crate) fn hd_sandbox_world(&self)->Option<WorldIdentity>{self.hd_sandbox_scene.as_ref().map(|s|s.world)}
+    pub(crate) fn hd_sandbox_homebase_selection(&self)->Option<&[u8]>{self.hd_sandbox_scene.as_ref().map(|s|s.homebase.as_slice())}
+    pub(crate) fn hd_sandbox_tree_profile_tag(&self)->Option<u64>{self.hd_sandbox_scene.as_ref().map(|s|s.tree_profile)}
+    /// Only actual physical scene/stream/HD readers use this. Persistence,
+    /// external paid owner, network routes and extended time keep their own
+    /// existing type-strict identity. Sandbox can never enter those lanes.
+    pub(crate) fn scene_world_identity(&self)->Option<WorldIdentity>{self.extended_authority.or_else(||self.hd_sandbox_world())}
+
     /// Explicit source candidate: same single Solo authority, direct tools
     /// and existing real story; no second game mode, fake extended owner,
     /// configured event route or imported legacy mask.
@@ -3106,6 +3147,7 @@ impl GlobalSessionBridge {
     /// Read-after-tick durable state from the real one live authority. Guest
     /// cannot write a checkpoint. Do not use a previous render/frame snapshot.
     pub fn capture_checkpoint(&self, layout: &ForestLayout) -> Result<GlobalCheckpoint, String> {
+        if self.hd_sandbox_scene.is_some(){return Err("ephemeral original HD Sandbox is never checkpointed".into());}
         if self.compact_tool_only_profile.is_some(){
             return Err("explicit compact authority requires compact checkpoint, never legacy leaf snapshot".into());
         }
