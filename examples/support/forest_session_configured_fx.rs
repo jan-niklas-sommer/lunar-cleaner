@@ -49,9 +49,9 @@ fn load_cues(mut commands:Commands,root:Res<ConfiguredRoot>,mut clips:ResMut<Ass
 struct GuestScope{binding:SessionBinding,equipped:GuestEquipment}
 #[derive(Clone,Copy,Debug,PartialEq)]
 struct GuestSceneStamp{source:u64,marks:ObjectPresentationStamp,frame:LocalFrame}
-struct GuestRead{scope:GuestScope,events:Vec<ConfiguredLifecycle>}
+struct GuestRead{scope:GuestScope,source:u64,events:Vec<ConfiguredLifecycle>}
 struct Read {
-    world:replica::WorldIdentity, now:Option<f64>, reset:bool,ready:bool,
+    world:replica::WorldIdentity, now:Option<f64>, reset:bool,ready:bool,swimming:bool,
     selected:Option<usize>,events:Vec<ConfiguredVisualEvent>,guest:Option<GuestRead>,
 }
 #[derive(Clone,Copy)]
@@ -110,6 +110,8 @@ pub(super) fn begin_frame(world:&mut World){
 /// Actual owner batch once per authoritative native tick, including same-world
 /// pause. ready is the real scene/history witness, NOT the held trigger.
 pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick,ready:bool){
+    let swimming=!world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated())
+        &&tick.hud.confirmed_local_pose.is_some_and(|body|native_swim::occupied_hands(world,&body));
     let Some(mut fx)=world.get_resource_mut::<NativeConfiguredFx>() else{return;};
     let batch=&tick.session.configured_visual;
     if !fx.active||!play.bridge.configured_heat_capability()
@@ -122,14 +124,14 @@ pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick
             if tool.id!=IDS[n]||!tool.supported||!matches!(&tool.effect,preview_economy::ForestHeatEffect::Configured(_)){return None;}
             let binding=SessionBinding{world:play.bridge.network_world()?,peer:preview_coop::GUEST_PEER,session:play.bridge.guest_session()?};
             if tick.hud.guest_session!=Some(binding.session)||tick.hud.confirmed_local_pose.is_none(){return None;}
-            let scope=GuestScope{binding,equipped};
+            let scope=GuestScope{binding,equipped};let source=play.bridge.source_sequence()?;
             let events=tick.received_guest_configured_lifecycles().filter_map(|(b,e)|
                 (b==binding&&e.launch.equipped==equipped).then_some(e)).take(MAX_GUEST_EVENT_INBOX).collect();
             Some(Read{world:binding.world,now:play.bridge.confirmed_guest_configured_clock().map(|c|c.owner_now_s),reset:false,
                 // The actual applied delta may have dirtied the snow earlier
                 // this dispatch. Recheck the installed scene in Paint, after
                 // sync_snow and actual mount, not a fictional prior-ready hit.
-                ready:ready&&play.history_ready&&!play.fatal_visual,selected:Some(selected),events:Vec::new(),guest:Some(GuestRead{scope,events})})
+                ready:ready&&play.history_ready&&!play.fatal_visual,swimming,selected:Some(selected),events:Vec::new(),guest:Some(GuestRead{scope,source,events})})
         })();
         fx.read=guest;return;
     }
@@ -139,7 +141,7 @@ pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick
         (e.selected().supported&&e.selected().id==IDS[n]&&matches!(&e.selected().effect,preview_economy::ForestHeatEffect::Configured(_))).then_some(i)
     });
     fx.read=Some(Read{world:identity,now:batch.owner_now_s,reset:batch.reset,ready:ready&&play.history_ready&&play.snow_ready&&!play.fatal_visual,
-        selected,events:batch.events.iter().copied().filter(|e|e.actor()==preview_coop::HOST_PEER).take(256).collect(),guest:None});
+        swimming,selected,events:batch.events.iter().copied().filter(|e|e.actor()==preview_coop::HOST_PEER).take(256).collect(),guest:None});
 }
 fn valid(a:ConfiguredVisualAction,observed:f64,now:f64)->bool{
     let distance=a.origin_body.distance(a.end_body);
@@ -290,12 +292,44 @@ fn present_update(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<
 fn present_late(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
     if global_tool_presentation::late_configured_paint_enabled(world)&&pending_guest_paint(world){present_frame(world,contacts);}
 }
+/// A confirmed swimming local actor has no mounted tool. Discard its old
+/// visual flights/impacts/voices and consume every actual validated local
+/// lifecycle serial (including terminal-before-Started in optional V10).
+/// No current receiving scene or clock is needed to DISCARD authenticated
+/// events. Neither the authority queue nor another actor's paint is touched.
+fn consume_swimming(fx:&mut NativeConfiguredFx,world:&mut World,r:&Read){
+    fx.drop_views(world);
+    if let Some(guest)=&r.guest{
+        for event in &guest.events{
+            let l=event.launch;
+            if row(usize::from(l.equipped.index)).is_some()&&l.equipped==guest.scope.equipped
+                &&l.source_sequence<=guest.source&&event.validate().is_ok(){fx.started=fx.started.max(l.serial);}
+        }
+    }
+    for &event in &r.events{
+        let serial=match event{
+            ConfiguredVisualEvent::ActivationOnly{actor,mount_generation,serial,tool_index,observed_owner_s}
+                if actor==preview_coop::HOST_PEER&&mount_generation>0&&serial>0&&row(tool_index).is_some()
+                    &&observed_owner_s.is_finite()&&observed_owner_s>=0.=>Some(serial),
+            ConfiguredVisualEvent::Path{action,stage,observed_owner_s}
+                if valid(action,observed_owner_s,observed_owner_s)
+                    &&(!matches!(stage,ConfiguredVisualStage::Started)||observed_owner_s==action.launched_owner_s)=>Some(action.serial),
+            _=>None,
+        };
+        if let Some(n)=serial{fx.started=fx.started.max(n);}
+    }
+    if let Some(now)=r.now.filter(|t|t.is_finite()&&*t>=0.&&fx.now.is_none_or(|old|*t>=old)){fx.now=Some(now);}
+}
 fn present_frame(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
     world.resource_scope(|world,mut fx:Mut<NativeConfiguredFx>|{
         let Some(r)=fx.read.take().filter(|_|fx.active) else{fx.drop_views(world);return;};
         let scope=r.guest.as_ref().map(|g|g.scope);
         if fx.world!=Some(r.world)||fx.guest_scope!=scope{fx.fresh(world,true);fx.world=Some(r.world);fx.guest_scope=scope;}
         if r.reset||fx.selected!=r.selected{fx.drop_views(world);fx.selected=r.selected;}
+        // Recheck the real current confirmed pose at paint time as well as
+        // the dispatch sample. Local swim is not a shared-pool reset: a Host
+        // may still legitimately observe the other actor's remote breath.
+        if r.swimming||native_visuals::local_swimming(world){consume_swimming(&mut fx,world,&r);return;}
         let Some(now)=r.now.filter(|t|t.is_finite()&&*t>=0.&&fx.now.is_none_or(|old|*t>=old)) else{fx.drop_views(world);return;};
         fx.now=Some(now);
         let frame=world.resource::<Pilot>().frame;

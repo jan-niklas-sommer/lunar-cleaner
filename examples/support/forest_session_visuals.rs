@@ -309,6 +309,37 @@ pub(super) fn begin_frame(world:&mut World) {
     remote_breath::begin_frame(world);
     if let Some(mut state)=world.get_resource_mut::<NativeVisualSession>() {state.tool_input=None;state.host_direct_source=None;state.guest_presented=None;state.prepared=None;state.prepared_ground=false;}
 }
+/// Real current on-foot owner pose only. A seated actor's parked foot is
+/// not a swimmer and cannot suppress another actor's accepted presentation.
+pub(super) fn local_swimming(world:&World)->bool{
+    if world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()){return false;}
+    world.get_resource::<NativeSessionPlay>().and_then(|play|play.controls.hud(&play.bridge).ok())
+        .and_then(|hud|hud.confirmed_local_pose).is_some_and(|body|native_swim::occupied_hands(world,&body))
+}
+/// A swimming local Guest may still receive a genuine previously accepted
+/// optional decision. Observe its authenticated identity without preparing
+/// a mount, ray, contact, sound or future replay. Older/foreign replies are
+/// never used to advance the current binding.
+fn swim_direct_frontier(play:&NativeSessionPlay,tick:&ControlsTick)->Option<(SessionBinding,u64)>{
+    let (mode,_)=local_guest_tool(play)?;
+    match mode{
+        GuestToolMode::V8=>tick.received_guest_action_decisions().filter_map(|(binding,d)|
+            (d.command_sequence>0&&matches!(d.outcome,ActionOutcome::Accepted{..})
+                &&guest_binding_current(play,mode,binding,d.source_sequence)).then_some((binding,d.command_sequence)))
+            .max_by_key(|(_,command)|*command),
+        GuestToolMode::V9(eq)=>tick.received_guest_equipment_actions().filter_map(|(binding,d)|
+            (d.command_sequence>0&&d.equipped==eq&&matches!(d.outcome,EquipmentActionOutcome::Accepted{..})
+                &&guest_binding_current(play,mode,binding,d.source_sequence)).then_some((binding,d.command_sequence)))
+            .max_by_key(|(_,command)|*command),
+        GuestToolMode::V10Configured(_)=>None,
+    }
+}
+fn discard_local_swim_tool(state:&mut NativeVisualSession){
+    state.guest_pending=None;state.guest_tail=None;state.guest_presented=None;
+    state.tool_input=None;state.host_direct_source=None;state.prepared=None;state.prepared_ground=false;
+    // Deliberately keep guest_frontier, the separate remote breath owner,
+    // and authoritative simulated actions/receipts unchanged.
+}
 /// Actual selected catalog, confirmed post-dispatch camera and current target.
 /// No second tool pulse clock, aim query, contact authority or borrowed receipt.
 pub(super) fn record_tool(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick,input:ControlFrame,frame:LocalFrame,ready:bool) {
@@ -321,6 +352,17 @@ pub(super) fn record_tool(world:&mut World,play:&NativeSessionPlay,tick:&Control
         if input.simulation_paused||!input.local.controls_enabled||input.local.shop_open {
             remote_breath::suspend_frame(world);
         }
+    }
+    // Check the actual confirmed local body even when the ordinary tool
+    // scene/readiness gate is closed. No old direct tail survives swimming.
+    if tick.hud.confirmed_local_pose.is_some_and(|body|native_swim::occupied_hands(world,&body)) {
+        let observed=if active&&play.bridge.role()==SessionRole::Guest{swim_direct_frontier(play,tick)}else{None};
+        let mut state=world.resource_mut::<NativeVisualSession>();
+        discard_local_swim_tool(&mut state);
+        if let Some((binding,command))=observed.filter(|(binding,command)|state.guest_frontier.is_none_or(|(old,n)|old!=*binding||*command>n)){
+            state.guest_frontier=Some((binding,command));
+        }
+        return;
     }
     if !active||!ready||input.simulation_paused||!input.local.controls_enabled||input.local.shop_open
         || play.fatal_visual||tick.session.authority_fault.is_some()||play.bridge.fault().is_some() {
@@ -336,7 +378,6 @@ pub(super) fn record_tool(world:&mut World,play:&NativeSessionPlay,tick:&Control
     let guest_idle=guest_mode.is_some();
     if economy.is_none()&&!guest_idle{return;}
     let Some(body)=tick.hud.confirmed_local_pose else{return;};
-    if native_swim::occupied_hands(world,&body) {return;}
     let eye=global_coop_adapter::body_pose_camera(&body);
     let view=world.resource::<WorldView>();
     let foot=DVec3::from_array(body.foot_body);
@@ -479,7 +520,9 @@ fn submit_tool(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
     global_tool_presentation::set_reduced_motion(world,reduced);
     world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {
         state.prepared=None;state.prepared_ground=false;state.guest_presented=None;
-        let visible=world.resource::<cozy_menu::FieldState>().is_hidden()&&!world.resource::<native_interface::NativeMapFrame>().blocks_input()
+        let swimmer=local_swimming(world);
+        if swimmer{discard_local_swim_tool(&mut state);}
+        let visible=!swimmer&&world.resource::<cozy_menu::FieldState>().is_hidden()&&!world.resource::<native_interface::NativeMapFrame>().blocks_input()
             && world.get_resource::<fleet::Fleet>().is_none_or(|f|!f.seated()&&!f.garage_open());
         let guest_focused={let mut windows=world.query_filtered::<&Window,With<PrimaryWindow>>();windows.single(world).ok().is_some_and(|w|w.focused)};
         if !visible||!guest_focused||state.guest_pending.is_some_and(|p|p.seen.elapsed()>GUEST_PRESENT_AGE){state.guest_pending=None;}
