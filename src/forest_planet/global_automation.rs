@@ -2,15 +2,15 @@
 //! volume model or payment replay. Real support and service policy are inputs;
 //! canonical Heat/Story/Wallet authority consumes each resulting work intent.
 use crate::{
-    global_supply::{OrderId, surface_distance},
+    global_supply::{OrderId, PaidOrder, bounded_rows, surface_distance},
     thaw::{FINE_FROST_VERSION, FROST_VERSION, FrostCell, FrostSurface, ThawDelta},
 };
 use bevy::math::DVec3;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::Arc};
 
 const MAX_ROBOTS: usize = 64;
-const MAX_ROUTE_CELLS: usize = 2048;
+pub(crate) const MAX_ROUTE_CELLS: usize = 2048;
 const SCANS_PER_TICK: usize = 16;
 const MAX_TICK_S: f64 = 1.0; // bounded frame work, not a balance rate
 const DISTANCE_EPS_M: f64 = 1e-7;
@@ -26,13 +26,13 @@ impl RobotKind {
         match self { Self::Small => "kleiner_roboter", Self::Large => "grosser_roboter" }
     }
 }
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct RobotProfile {
     pub preis: f64,
     pub breite_m: f64,
     pub tempo_m_pro_s: f64,
 }
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct RobotSettings {
     kleiner_roboter: RobotProfile,
     grosser_roboter: RobotProfile,
@@ -112,12 +112,51 @@ impl WorkIntent {
     pub fn radius_m(&self) -> f64 { self.radius_m }
     pub fn budget_m2(&self) -> f64 { self.budget_m2 }
 }
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct JobRow {
+    id: JobId,
+    #[serde(deserialize_with = "bounded_cells")]
+    route: Vec<FrostCell>,
+    #[serde(deserialize_with = "bounded_cells")]
+    remaining: Vec<FrostCell>,
+    cursor: u32,
+    reached_route: bool,
+    paused: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct RobotRow {
+    id: RobotId,
+    kind: RobotKind,
+    ground: DVec3,
+    paid: PaidOrder,
+    job: Option<JobRow>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct AutomationSnapshot {
+    settings: RobotSettings,
+    radius_m: f64,
+    face_resolution: u32,
+    #[serde(deserialize_with = "bounded_robots")]
+    robots: Vec<RobotRow>,
+    next_robot: u32,
+    next_job: u32,
+    orders: [Option<u32>; 2],
+    last_tick: Option<u64>,
+}
+fn bounded_cells<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<FrostCell>, D::Error> {
+    bounded_rows::<D, FrostCell, MAX_ROUTE_CELLS>(d)
+}
+fn bounded_robots<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<RobotRow>, D::Error> {
+    bounded_rows::<D, RobotRow, MAX_ROBOTS>(d)
+}
+
 pub struct GlobalAutomation {
     owner: Arc<()>, // no intent survives replacement of the host state
     settings: RobotSettings,
     radius_m: f64,
     face_resolution: u32,
     robots: BTreeMap<RobotId, Robot>,
+    paid: BTreeMap<RobotId, PaidOrder>,
     next_robot: u32,
     next_job: u32,
     orders: [Option<u32>; 2],
@@ -141,7 +180,7 @@ impl GlobalAutomation {
         settings.validate()?;
         Ok(Self {
             owner: Arc::new(()), settings, radius_m: frost.radius_m(), face_resolution: frost.face_resolution(),
-            robots: BTreeMap::new(), next_robot: 0, next_job: 0, orders: [None; 2],
+            robots: BTreeMap::new(), paid: BTreeMap::new(), next_robot: 0, next_job: 0, orders: [None; 2],
             pending: BTreeMap::new(), last_tick: None, faulted: false,
         })
     }
@@ -162,7 +201,7 @@ impl GlobalAutomation {
     ) -> Result<RobotId, String> {
         let i = usize::from(order.player);
         if self.faulted || self.robots.len() >= MAX_ROBOTS
-            || i >= self.orders.len() || self.orders[i].is_some_and(|seq| order.seq <= seq)
+            || order.seq == 0 || i >= self.orders.len() || self.orders[i].is_some_and(|seq| order.seq <= seq)
             || normalized(ground).is_none()
             || self.robots.values().any(|r| surface_distance(r.ground, ground, self.radius_m)
                 .is_none_or(|d| d < DISTANCE_EPS_M))
@@ -172,10 +211,12 @@ impl GlobalAutomation {
         }
         let id = RobotId(self.next_robot);
         let next = self.next_robot.checked_add(1).ok_or("robot id exhausted")?;
-        debit_once(order, self.settings.profile(kind).preis)?;
+        let euros = self.settings.profile(kind).preis;
+        debit_once(order, euros)?;
         self.robots.insert(id, Robot {
             id, kind, ground, activity: RobotActivity::Idle, last_confirmed_m2: 0.0, job: None,
         });
+        self.paid.insert(id, PaidOrder { order, euros });
         self.orders[i] = Some(order.seq);
         self.next_robot = next;
         Ok(id)
@@ -361,5 +402,109 @@ impl GlobalAutomation {
         robot.last_confirmed_m2 = area;
         robot.activity = if area > 0.0 { RobotActivity::Working } else { RobotActivity::Travelling };
         Ok(delta)
+    }
+
+    pub(crate) fn next_robot_id(&self) -> RobotId { RobotId(self.next_robot) }
+    pub(crate) fn last_tick(&self) -> Option<u64> { self.last_tick }
+    pub(crate) fn paid_rows(&self) -> impl Iterator<Item = (&Robot, PaidOrder)> {
+        self.robots.values().map(|r| (r,self.paid[&r.id]))
+    }
+
+    pub(crate) fn snapshot(&self) -> Result<AutomationSnapshot, String> {
+        if self.faulted || !self.pending.is_empty() || self.paid.len() != self.robots.len() {
+            return Err("unsettled automation or missing purchase cannot be checkpointed".into());
+        }
+        Ok(AutomationSnapshot {
+            settings: self.settings.clone(), radius_m: self.radius_m,
+            face_resolution: self.face_resolution,
+            robots: self.paid_rows().map(|(r,paid)| RobotRow {
+                id: r.id, kind: r.kind, ground: r.ground, paid,
+                job: r.job.as_ref().map(|j| JobRow {
+                    id: j.id, route: j.route.clone(), remaining: j.remaining.iter().copied().collect(),
+                    cursor: j.cursor as u32, reached_route: j.reached_route, paused: j.paused,
+                }),
+            }).collect(),
+            next_robot: self.next_robot, next_job: self.next_job,
+            orders: self.orders, last_tick: self.last_tick,
+        })
+    }
+
+    /// Reconstruct actual ownership, grounded positions and route progress
+    /// into a detached state, with a new ephemeral intent provenance token.
+    /// No purchase, work tick, area receipt, energy grant or payout is replayed.
+    pub(crate) fn restore_snapshot(
+        snap: AutomationSnapshot, expected: &RobotSettings, frost: &FrostSurface,
+        mut verified_robot: impl FnMut(RobotId, RobotKind, DVec3) -> bool,
+    ) -> Result<Self, String> {
+        if snap.settings != *expected || snap.radius_m.to_bits() != frost.radius_m().to_bits()
+            || snap.face_resolution != frost.face_resolution() || snap.robots.len() > MAX_ROBOTS
+            || snap.next_robot as usize != snap.robots.len()
+        {
+            return Err("foreign or oversized automation snapshot".into());
+        }
+        let mut state = Self::new(expected.clone(),frost)?;
+        let mut jobs = BTreeSet::new();
+        let mut reserved = BTreeSet::new();
+        for (index,row) in snap.robots.into_iter().enumerate() {
+            let i = usize::from(row.paid.order.player);
+            if row.id != RobotId(index as u32) || normalized(row.ground).is_none()
+                || row.paid.order.seq == 0 || i >= state.orders.len() || state.orders[i].is_some_and(|seq| row.paid.order.seq <= seq)
+                || row.paid.euros.to_bits() != expected.profile(row.kind).preis.to_bits()
+                || state.robots.values().any(|r| surface_distance(r.ground,row.ground,frost.radius_m())
+                    .is_none_or(|d| d < DISTANCE_EPS_M))
+                || !verified_robot(row.id,row.kind,row.ground)
+            {
+                return Err("invalid restored robot identity/order/ground".into());
+            }
+            let job = if let Some(j) = row.job {
+                if j.id.0 >= snap.next_job || !jobs.insert(j.id)
+                    || !(2..=MAX_ROUTE_CELLS).contains(&j.route.len())
+                    || j.remaining.is_empty() || j.remaining.len() > j.route.len()
+                    || j.cursor as usize >= j.route.len()
+                    || (!j.reached_route && j.cursor != 0)
+                {
+                    return Err("invalid restored job frontier".into());
+                }
+                let route: BTreeSet<_> = j.route.iter().copied().collect();
+                let remaining: BTreeSet<_> = j.remaining.iter().copied().collect();
+                if route.len() != j.route.len() || remaining.len() != j.remaining.len()
+                    || !remaining.is_subset(&route)
+                    || j.route.iter().any(|c| frost.frost_cell(*c).is_none())
+                    // The bounded scan may leave already-clear cells queued,
+                    // but no still-frozen route cell may have disappeared.
+                    || j.route.iter().any(|c| !remaining.contains(c) && frost.frost_cell(*c) != Some(0))
+                    || remaining.iter().any(|c| !reserved.insert(*c))
+                {
+                    return Err("invalid restored job frost cells/reservations".into());
+                }
+                for n in 0..j.route.len() {
+                    let a = frost.cell_direction(j.route[n]).ok_or("bad restored route cell")?;
+                    let b = frost.cell_direction(j.route[(n+1)%j.route.len()]).ok_or("bad restored route cell")?;
+                    if a.dot(b) <= -1.0 + f64::EPSILON {
+                        return Err("antipodal restored route".into());
+                    }
+                }
+                Some(Job { id: j.id, route: j.route, remaining: j.remaining.into(),
+                    cursor: j.cursor as usize, reached_route: j.reached_route, paused: j.paused })
+            } else { None };
+            let activity = match &job {
+                Some(j) if j.paused => RobotActivity::Paused,
+                Some(_) => RobotActivity::Travelling,
+                None => RobotActivity::Idle,
+            };
+            state.orders[i] = Some(row.paid.order.seq);
+            state.paid.insert(row.id,row.paid);
+            state.robots.insert(row.id,Robot {
+                id: row.id, kind: row.kind, ground: row.ground, activity,
+                last_confirmed_m2: 0.0, job,
+            });
+        }
+        if state.orders != snap.orders {
+            return Err("automation order frontier mismatch".into());
+        }
+        state.next_robot = snap.next_robot;
+        state.next_job = snap.next_job;
+        state.last_tick = snap.last_tick;
+        Ok(state)
     }
 }

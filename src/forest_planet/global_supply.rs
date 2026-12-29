@@ -3,12 +3,12 @@
 //! area payout. The native host supplies grounded scene witnesses and the
 //! existing authenticated purchase/receipt owner.
 use bevy::math::DVec3;
-use serde::{Deserialize, Serialize};
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use serde::{Deserialize, Deserializer, Serialize, de::{self, SeqAccess, Visitor}};
+use std::{collections::{BTreeMap, BTreeSet}, marker::PhantomData, sync::Arc};
 
 const MAX_BUILDINGS: usize = 512; // bounded topology/query work, not pricing
 const MAX_REQUESTS: usize = 128;
-const MAX_TICK_S: f64 = 1.0; // no unbounded offline catch-up
+pub(crate) const MAX_TICK_S: f64 = 1.0; // no unbounded offline catch-up
 const MIN_PIPE_M: f64 = 1.0; // existing supply/placement.rs route minimum
 
 macro_rules! id {
@@ -32,7 +32,7 @@ pub enum BuildKind {
     Solarzelle { speicher: BuildingId },
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct SupplySettings {
     pub gasanschluss_preis: f64,
     pub pipeline_preis_pro_m: f64,
@@ -78,11 +78,76 @@ pub(crate) fn surface_distance(a: DVec3, b: DVec3, radius_m: f64) -> Option<f64>
 fn valid_position(p: DVec3) -> bool {
     p.is_finite() && p.try_normalize().is_some()
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Building {
     pub id: BuildingId,
     pub kind: BuildKind,
     pub ground: DVec3,
+}
+
+/// Bounded serde visitor for optional checkpoint rows. Refuse an oversized
+/// length before allocating, including nested route vectors in automation.
+pub(crate) fn bounded_rows<'de, D, T, const LIMIT: usize>(d: D) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Rows<T, const LIMIT: usize>(PhantomData<T>);
+    impl<'de, T: Deserialize<'de>, const LIMIT: usize> Visitor<'de> for Rows<T, LIMIT> {
+        type Value = Vec<T>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            write!(f, "at most {LIMIT} checkpoint rows")
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Vec<T>, A::Error> {
+            if seq.size_hint().is_some_and(|n| n > LIMIT) {
+                return Err(de::Error::custom("checkpoint row count exceeds limit"));
+            }
+            let mut rows = Vec::new();
+            while let Some(row) = seq.next_element()? {
+                if rows.len() == LIMIT {
+                    return Err(de::Error::custom("checkpoint row count exceeds limit"));
+                }
+                rows.push(row);
+            }
+            Ok(rows)
+        }
+    }
+    d.deserialize_seq(Rows::<T, LIMIT>(PhantomData))
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub(crate) struct PaidOrder {
+    pub(crate) order: OrderId,
+    pub(crate) euros: f64,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct BuildingRow {
+    building: Building,
+    paid: PaidOrder,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct SupplySnapshot {
+    settings: SupplySettings,
+    radius_m: f64,
+    #[serde(deserialize_with = "bounded_buildings")]
+    buildings: Vec<BuildingRow>,
+    #[serde(deserialize_with = "bounded_fields")]
+    revealed: Vec<(GasFieldId, DVec3)>,
+    #[serde(deserialize_with = "bounded_stocks")]
+    stored_kwh: Vec<(BuildingId, f64)>,
+    next_id: u32,
+    revision: u64,
+    orders: [Option<u32>; 2],
+    last_tick: Option<u64>,
+}
+fn bounded_buildings<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<BuildingRow>, D::Error> {
+    bounded_rows::<D, BuildingRow, MAX_BUILDINGS>(d)
+}
+fn bounded_fields<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<(GasFieldId, DVec3)>, D::Error> {
+    bounded_rows::<D, (GasFieldId, DVec3), MAX_BUILDINGS>(d)
+}
+fn bounded_stocks<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<(BuildingId, f64)>, D::Error> {
+    bounded_rows::<D, (BuildingId, f64), MAX_BUILDINGS>(d)
 }
 
 /// One validated placement proposal. Consumed on purchase; obsolete topology
@@ -156,6 +221,7 @@ pub struct GlobalSupply {
     settings: SupplySettings,
     radius_m: f64,
     buildings: BTreeMap<BuildingId, Building>,
+    paid: BTreeMap<BuildingId, PaidOrder>,
     revealed: BTreeMap<GasFieldId, DVec3>,
     gas_roots: BTreeMap<BuildingId, BuildingId>,
     stored_kwh: BTreeMap<BuildingId, f64>,
@@ -163,6 +229,7 @@ pub struct GlobalSupply {
     revision: u64,
     orders: [Option<u32>; 2],
     last_tick: Option<u64>,
+    pending: BTreeSet<(ConsumerId, Commodity)>,
 }
 impl GlobalSupply {
     pub fn new(settings: SupplySettings, radius_m: f64) -> Result<Self, String> {
@@ -171,9 +238,9 @@ impl GlobalSupply {
             return Err("invalid supply sphere".into());
         }
         Ok(Self {
-            owner: Arc::new(()), settings, radius_m, buildings: BTreeMap::new(), revealed: BTreeMap::new(),
+            owner: Arc::new(()), settings, radius_m, buildings: BTreeMap::new(), paid: BTreeMap::new(), revealed: BTreeMap::new(),
             gas_roots: BTreeMap::new(), stored_kwh: BTreeMap::new(), next_id: 0,
-            revision: 0, orders: [None; 2], last_tick: None,
+            revision: 0, orders: [None; 2], last_tick: None, pending: BTreeSet::new(),
         })
     }
     pub fn buildings(&self) -> &BTreeMap<BuildingId, Building> { &self.buildings }
@@ -268,7 +335,7 @@ impl GlobalSupply {
         debit_once: impl FnOnce(OrderId, f64) -> Result<(), String>,
     ) -> Result<BuildingId, String> {
         let idx = usize::from(order.player);
-        if !Arc::ptr_eq(&quote.owner, &self.owner) || idx >= self.orders.len() || self.orders[idx].is_some_and(|n| order.seq <= n)
+        if !Arc::ptr_eq(&quote.owner, &self.owner) || order.seq == 0 || idx >= self.orders.len() || self.orders[idx].is_some_and(|n| order.seq <= n)
             || quote.revision != self.revision || quote.building.id != BuildingId(self.next_id)
             || self.buildings.contains_key(&quote.building.id)
         {
@@ -293,6 +360,7 @@ impl GlobalSupply {
         if let Some(root) = quote.gas_root { self.gas_roots.insert(id, root); }
         if quote.building.kind == BuildKind::Speicher { self.stored_kwh.insert(id, 0.0); }
         self.buildings.insert(id, quote.building);
+        self.paid.insert(id, PaidOrder { order, euros: quote.price });
         self.orders[idx] = Some(order.seq);
         self.next_id = next;
         self.revision = revision;
@@ -302,8 +370,10 @@ impl GlobalSupply {
     /// Consume a genuine grant from this exact supply owner/frame. Old or
     /// foreign grants fail closed; the canonical consumer must install the
     /// delivered unit once during the same confirmed host tick.
-    pub fn consume_grant(&self, grant: ServiceGrant) -> Result<(u64, ConsumerId, ServiceNeed), String> {
-        if !Arc::ptr_eq(&self.owner, &grant.owner) || self.last_tick != Some(grant.tick) {
+    pub fn consume_grant(&mut self, grant: ServiceGrant) -> Result<(u64, ConsumerId, ServiceNeed), String> {
+        if !Arc::ptr_eq(&self.owner, &grant.owner) || self.last_tick != Some(grant.tick)
+            || !self.pending.remove(&(grant.consumer, grant.delivered.parts().0))
+        {
             return Err("foreign or stale supply grant".into());
         }
         Ok((grant.tick, grant.consumer, grant.delivered))
@@ -315,7 +385,7 @@ impl GlobalSupply {
     pub fn tick(
         &mut self, tick: u64, dt_s: f64, sunlight: f64, requests: &[ServiceRequest],
     ) -> Result<SupplyFrame, String> {
-        if self.last_tick.is_some_and(|last| tick <= last)
+        if !self.pending.is_empty() || self.last_tick.is_some_and(|last| tick <= last)
             || !dt_s.is_finite() || !(0.0..=MAX_TICK_S).contains(&dt_s)
             || !sunlight.is_finite() || !(0.0..=1.0).contains(&sunlight)
             || requests.len() > MAX_REQUESTS
@@ -415,10 +485,144 @@ impl GlobalSupply {
                     ServiceNeed::PowerKwh(amount)
                 }
             };
+            self.pending.insert((r.consumer, commodity));
             frame.grants.push(ServiceGrant {
                 owner: Arc::clone(&self.owner), tick, consumer: r.consumer, source, tap, delivered,
             });
         }
         Ok(frame)
+    }
+
+    pub(crate) fn last_tick(&self) -> Option<u64> { self.last_tick }
+    pub(crate) fn paid_rows(&self) -> impl Iterator<Item = (&Building, PaidOrder)> {
+        self.buildings.values().map(|b| (b, self.paid[&b.id]))
+    }
+
+    pub(crate) fn snapshot(&self) -> Result<SupplySnapshot, String> {
+        if !self.pending.is_empty() {
+            return Err("unconsumed supply grants cannot be checkpointed".into());
+        }
+        if self.paid.len() != self.buildings.len() {
+            return Err("missing confirmed supply order identity".into());
+        }
+        Ok(SupplySnapshot {
+            settings: self.settings.clone(), radius_m: self.radius_m,
+            buildings: self.paid_rows().map(|(building, paid)| BuildingRow {
+                building: building.clone(), paid,
+            }).collect(),
+            revealed: self.revealed.iter().map(|(&id, &p)| (id,p)).collect(),
+            stored_kwh: self.stored_kwh.iter().map(|(&id, &v)| (id,v)).collect(),
+            next_id: self.next_id, revision: self.revision,
+            orders: self.orders, last_tick: self.last_tick,
+        })
+    }
+
+    /// Detached reconstruction only. No quote, reveal callback, purchase,
+    /// charging transfer, time catch-up or wallet mutation is replayed.
+    pub(crate) fn restore_snapshot(
+        snap: SupplySnapshot, expected: &SupplySettings, radius_m: f64,
+        mut verified_field: impl FnMut(GasFieldId, DVec3) -> bool,
+        mut verified_building: impl FnMut(&Building, Option<DVec3>) -> bool,
+    ) -> Result<Self, String> {
+        if snap.settings != *expected || snap.radius_m.to_bits() != radius_m.to_bits()
+            || snap.buildings.len() > MAX_BUILDINGS || snap.revealed.len() > MAX_BUILDINGS
+            || snap.stored_kwh.len() > MAX_BUILDINGS
+            || snap.next_id as usize != snap.buildings.len()
+            || snap.revision != (snap.buildings.len() + snap.revealed.len()) as u64
+        {
+            return Err("foreign or oversized supply snapshot".into());
+        }
+        let mut state = Self::new(expected.clone(), radius_m)?;
+        let mut last_field = None;
+        for (id, p) in snap.revealed {
+            if last_field.is_some_and(|old| id <= old) || !valid_position(p)
+                || !verified_field(id,p)
+            {
+                return Err("invalid restored gas field identity/anchor".into());
+            }
+            state.revealed.insert(id,p);
+            last_field = Some(id);
+        }
+        for (index, row) in snap.buildings.into_iter().enumerate() {
+            let b = row.building;
+            let order = row.paid.order;
+            let i = usize::from(order.player);
+            if b.id != BuildingId(index as u32) || !valid_position(b.ground)
+                || order.seq == 0 || i >= state.orders.len() || state.orders[i].is_some_and(|seq| order.seq <= seq)
+            {
+                return Err("invalid restored supply id/order".into());
+            }
+            let mut root = None;
+            let mut link = None;
+            let expected_price = match b.kind {
+                BuildKind::Gasanschluss { field } => {
+                    if state.revealed.get(&field) != Some(&b.ground)
+                        || state.buildings.values().any(|old| old.kind == b.kind)
+                    {
+                        return Err("invalid restored gas field connection".into());
+                    }
+                    root = Some(b.id);
+                    expected.gasanschluss_preis
+                }
+                BuildKind::Pipeline { from } => {
+                    let upstream = state.buildings.get(&from).ok_or("restored pipe lacks prior tap")?;
+                    root = Some(*state.gas_roots.get(&from).ok_or("restored pipe has no gas source")?);
+                    let length = surface_distance(upstream.ground,b.ground,radius_m).ok_or("invalid restored pipe")?;
+                    if length < MIN_PIPE_M || length > std::f64::consts::PI * radius_m - MIN_PIPE_M {
+                        return Err("invalid restored pipe length".into());
+                    }
+                    link = Some(upstream.ground);
+                    length * expected.pipeline_preis_pro_m
+                }
+                BuildKind::Speicher => expected.speicher_preis,
+                BuildKind::Solarzelle { speicher } => {
+                    let store = state.buildings.get(&speicher).ok_or("restored solar lacks prior store")?;
+                    if store.kind != BuildKind::Speicher
+                        || !surface_distance(store.ground,b.ground,radius_m).is_some_and(|d| d <= expected.kabel_max_m)
+                    {
+                        return Err("invalid restored solar connection".into());
+                    }
+                    link = Some(store.ground);
+                    expected.solarzelle_preis
+                }
+            };
+            let connected = match b.kind { BuildKind::Pipeline { from } => Some(from), _ => None };
+            if !expected_price.is_finite() || expected_price.to_bits() != row.paid.euros.to_bits()
+                || state.buildings.values().any(|old| Some(old.id) != connected
+                    && surface_distance(old.ground,b.ground,radius_m)
+                        .is_none_or(|d| d < expected.bauabstand_m))
+                || !verified_building(&b,link)
+            {
+                return Err("invalid restored building ground/paid terms".into());
+            }
+            if let Some(root) = root { state.gas_roots.insert(b.id,root); }
+            state.orders[i] = Some(order.seq);
+            state.paid.insert(b.id,row.paid);
+            state.buildings.insert(b.id,b);
+        }
+        if state.orders != snap.orders { return Err("supply order frontier mismatch".into()); }
+        let mut previous = None;
+        for (id, v) in snap.stored_kwh {
+            if previous.is_some_and(|last| id <= last)
+                || state.buildings.get(&id).map(|b| b.kind) != Some(BuildKind::Speicher)
+                || !v.is_finite() || !(0.0..=expected.speicher_kwh).contains(&v)
+                || (v > 0.0 && (snap.last_tick.is_none() || !state.buildings.values().any(|b| {
+                    b.kind == (BuildKind::Solarzelle { speicher: id })
+                })))
+            {
+                return Err("invalid stored supply energy".into());
+            }
+            state.stored_kwh.insert(id,v);
+            previous = Some(id);
+        }
+        if state.buildings.values().filter(|b| b.kind == BuildKind::Speicher).count()
+            != state.stored_kwh.len()
+        {
+            return Err("missing restored storage".into());
+        }
+        state.next_id = snap.next_id;
+        state.revision = snap.revision;
+        state.last_tick = snap.last_tick;
+        Ok(state)
     }
 }

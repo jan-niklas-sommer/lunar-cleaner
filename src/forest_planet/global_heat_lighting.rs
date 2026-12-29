@@ -1,0 +1,279 @@
+//! E253 local lights and thermal witnesses from E263's existing prepared view.
+//! No second particles, tool clock, target query, damage, sound or global light.
+use crate::{
+    global_tool_presentation::{Aim, ToolSubmission},
+    preview_streaming_mesh::LocalFrame,
+};
+use bevy::{math::DVec3, prelude::*};
+use std::collections::BTreeMap;
+
+const MAX_OWNERS: usize = 8;
+const MAX_LIGHTS: usize = 4;
+const MAX_VIEW_DISTANCE: f64 = 14.;
+const CONTACT_TIME_S: f32 = 0.32;
+const MAX_CONTACT_SHIFT_M: f64 = 0.002; // same contact tolerance as E263
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HeatQuality {
+    Off,
+    Low,
+    #[default]
+    Medium,
+    High,
+}
+impl HeatQuality {
+    fn lights(self) -> usize {
+        match self { Self::Off=>0,Self::Low=>1,Self::Medium=>2,Self::High=>MAX_LIGHTS }
+    }
+}
+
+/// Stable actor slot plus unique equipped device generation. A different
+/// generation is an immediate invalidation, not a lingering hot old tool.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord)]
+pub struct HeatOwner { pub actor: u64, pub mount: u64 }
+
+#[derive(Clone, Copy)]
+struct Plane { point: DVec3, normal: DVec3 }
+#[derive(Clone, Copy)]
+struct Art { color: Color, source_lm: f32, contact_lm: f32, range: f32, heat: f32 }
+fn art(id: &str) -> Option<Art> {
+    let (source_lm,contact_lm,range,heat,color) = match id {
+        "atem" => (0.,8.,0.19,0.0,Color::srgb(0.90,0.88,0.65)),
+        "feuerstock"|"feuerzeug" => (40.,45.,0.55,0.65,Color::srgb(1.,0.54,0.20)),
+        "sturmfeuerzeug"|"bunsenbrenner" => (80.,90.,0.75,0.8,Color::srgb(1.,0.56,0.24)),
+        "unkrautbrenner"|"doppel_unkrautbrenner" => (135.,140.,1.0,0.90,Color::srgb(1.,0.46,0.15)),
+        "flammenwerfer"|"grosser_flammenwerfer" => (300.,260.,1.45,1.0,Color::srgb(1.,0.48,0.18)),
+        "lava_gun"|"lavawerfer" => (230.,310.,1.35,1.0,Color::srgb(1.,0.35,0.09)),
+        "plasmapistole"|"plasmagewehr"|"plasmawerfer" => (170.,210.,1.15,0.60,Color::srgb(0.38,0.72,1.)),
+        _ => return None,
+    };
+    Some(Art{color,source_lm,contact_lm,range,heat})
+}
+
+/// Exact shared E263 view and optional rendered outlet. Outlet/opacity come
+/// from the actual mounted paint after its Mount/Animate stages. Without
+/// that exhibit there is no invented camera-centred nozzle light. Open
+/// flags require the caller's known unobstructed exposed light volume
+/// (E179's shadowless-light contract); default false for unknown geometry.
+pub struct HeatObservation {
+    owner: HeatOwner,
+    tool: &'static str,
+    outlet: Option<DVec3>,
+    emission: f32,
+    source_open: bool,
+    contact_open: bool,
+    contact: Option<Plane>,
+    fresh: bool,
+}
+impl HeatObservation {
+    pub fn from_tool(
+        owner: HeatOwner,
+        submission: &ToolSubmission,
+        frame: LocalFrame,
+        actual_outlet_local: Option<Vec3>,
+        actual_emission: f32,
+        source_open: bool,
+        contact_open: bool,
+    ) -> Option<Self> {
+        let s=&submission.sample;
+        if !s.equipped || (matches!(s.aim,Aim::Blocked) && submission.surface.is_none()) || art(s.id).is_none() || !actual_emission.is_finite()
+            || !(0. ..=1.).contains(&actual_emission) || !s.eye.translation.is_finite()
+        { return None; }
+        let outlet=actual_outlet_local.filter(|p| p.is_finite()
+            && p.distance_squared(s.eye.translation)<=16.)
+            .map(|p| frame.local_to_body(p.as_dvec3())).filter(|p|p.is_finite());
+        // A visible accepted target is still not a fresh receipt. E263's
+        // sampled pulse is the only permission to start a contact accent.
+        let contact=match (s.aim,submission.surface) {
+            (Aim::Contact(aim),Some((p,n))) if p.is_finite() && aim.is_finite()
+                && p.distance_squared(aim)<=0.002*0.002 => {
+                let n=n.try_normalize()?;
+                let n=if n.dot(p-s.eye.translation)>0. {-n}else{n};
+                let point=frame.local_to_body(p.as_dvec3());
+                let normal=(frame.local_to_body(n.as_dvec3())-frame.origin_body()).try_normalize()?;
+                point.is_finite().then_some(Plane{point,normal})
+            }
+            _=>None,
+        };
+        let fresh=s.pulse && contact.is_some();
+        Some(Self { owner, tool:s.id, outlet, emission:if outlet.is_some(){actual_emission}else{0.},
+            source_open, contact_open, contact, fresh })
+    }
+}
+
+/// Caller begins each frame in the current authoritative render frame. A
+/// missing begin/submission means unavailable, never reuse a stale hit/rig.
+#[derive(Resource,Default)]
+pub struct HeatLightFrame {
+    frame: Option<LocalFrame>,
+    epoch: u64,
+    observer: DVec3,
+    quality: HeatQuality,
+    reduce_flashes: bool,
+    observations: Vec<HeatObservation>,
+}
+impl HeatLightFrame {
+    pub fn begin(&mut self, epoch:u64, frame:LocalFrame, observer_body:DVec3,
+                 quality:HeatQuality, reduce_flashes:bool) {
+        self.observations.clear();
+        self.frame=observer_body.is_finite().then_some(frame);
+        self.epoch=epoch; self.observer=observer_body; self.quality=quality;
+        self.reduce_flashes=reduce_flashes;
+    }
+    pub fn submit(&mut self, sample:HeatObservation) -> bool {
+        if self.frame.is_none() || self.observations.len()>=MAX_OWNERS
+            || self.observations.iter().any(|o|o.owner.actor==sample.owner.actor)
+        {return false;}
+        self.observations.push(sample); true
+    }
+}
+#[derive(Clone,Copy)]
+struct ContactWarmth { plane:Plane, remaining:f32 }
+struct WarmState {
+    tool:&'static str, glow:f32, contact:Option<ContactWarmth>,
+    outlet:Option<DVec3>, source_open:bool, contact_open:bool,
+    flicker_phase:f32,
+}
+impl WarmState {
+    fn new(tool:&'static str)->Self {
+        Self { tool,glow:0.,contact:None,outlet:None,source_open:false,
+            contact_open:false,flicker_phase:0. }
+    }
+}
+/// Continuous scalar for the existing authored thermal-emission owner.
+/// No competing material copy or extra ember mesh.
+#[derive(Clone,Copy,Debug)]
+pub struct GlowSample { pub fraction:f32, pub tint:LinearRgba }
+#[derive(Resource,Default)]
+pub struct GlobalHeatLighting {
+    epoch:Option<u64>,
+    states:BTreeMap<HeatOwner,WarmState>,
+    pub visible_lights:usize,
+}
+impl GlobalHeatLighting {
+    pub fn glow(&self,owner:HeatOwner)->Option<GlowSample>{
+        let s=self.states.get(&owner)?;
+        let h=s.glow.clamp(0.,1.);
+        Some(GlowSample{fraction:h,tint:LinearRgba::new(
+            h, h*h*0.68, h*h*h*0.23,1.)})
+    }
+}
+#[derive(Component)]
+struct HeatLamp(usize);
+#[derive(SystemSet,Debug,Clone,Copy,Eq,PartialEq,Hash)]
+pub struct HeatLightingPresent;
+pub struct GlobalHeatLightingPlugin;
+impl Plugin for GlobalHeatLightingPlugin {
+    fn build(&self,app:&mut App) {
+        app.init_resource::<HeatLightFrame>()
+            .init_resource::<GlobalHeatLighting>()
+            .add_systems(Startup,setup)
+            .add_systems(Update,present.in_set(HeatLightingPresent));
+    }
+}
+fn setup(mut commands:Commands){
+    for i in 0..MAX_LIGHTS {
+        commands.spawn((Name::new("E253 bounded heat light"),HeatLamp(i),
+            PointLight{intensity:0.,range:0.1,radius:0.04,shadow_maps_enabled:false,..default()},
+            Transform::default(),Visibility::Hidden));
+    }
+}
+#[derive(Clone,Copy)]
+struct Candidate {
+    owner:HeatOwner,kind:u8,point:DVec3,color:Color,lm:f32,range:f32,distance2:f64,
+}
+fn present(
+    mut submission:ResMut<HeatLightFrame>,
+    mut state:ResMut<GlobalHeatLighting>,
+    time:Res<Time>,
+    mut lamps:Query<(&HeatLamp,&mut PointLight,&mut Transform,&mut Visibility)>,
+){
+    let frame=submission.frame.take();
+    let dt=time.delta_secs().clamp(0.,0.1); // visual envelope only
+    if state.epoch!=Some(submission.epoch) || frame.is_none() || !dt.is_finite()
+        || submission.quality==HeatQuality::Off
+    {
+        state.states.clear();
+    }
+    state.epoch=Some(submission.epoch);
+    let mut candidates=Vec::with_capacity(MAX_OWNERS*2);
+    if let Some(frame)=frame.filter(|_|dt.is_finite() && submission.quality!=HeatQuality::Off) {
+        state.states.retain(|owner,_|submission.observations.iter().any(|o|o.owner==*owner));
+        for o in &submission.observations {
+            let Some(a)=art(o.tool) else { continue; };
+            let s=state.states.entry(o.owner).or_insert_with(||WarmState::new(o.tool));
+            if s.tool!=o.tool { *s=WarmState::new(o.tool); }
+            s.outlet=o.outlet; s.source_open=o.source_open; s.contact_open=o.contact_open;
+            // Glow is continuous and independent of short contact accent.
+            // Device disappearance/selection change never carries old warmth.
+            if s.outlet.is_none() { s.glow=0.; }
+            else {
+                let target=o.emission*a.heat;
+                let rate=if target>s.glow{8.}else{1.8};
+                s.glow=target+(s.glow-target)*(-dt*rate).exp();
+                if s.glow<0.005 && target==0. { s.glow=0.; }
+            }
+            // A shadowless contact lamp requires the current open-volume
+            // witness at that same observed point. Occlusion/unknown volume
+            // cancels the accent; reopening cannot resurrect an old pulse.
+            s.contact=if !o.contact_open { None } else {
+                match (o.contact,s.contact) {
+                    (Some(plane),_) if o.fresh=>Some(ContactWarmth{plane,remaining:CONTACT_TIME_S}),
+                    (Some(current),Some(mut old))
+                        if current.point.distance(old.plane.point)<=MAX_CONTACT_SHIFT_M
+                            && current.normal.dot(old.plane.normal)>0.95 => {
+                        old.remaining-=dt;
+                        (old.remaining>0.).then_some(old)
+                    }
+                    _=>None, // air, blocker, unknown or release: no stale contact lamp
+                }
+            };
+            s.flicker_phase=(s.flicker_phase+dt*9.).rem_euclid(std::f32::consts::TAU);
+            let flicker=if submission.quality==HeatQuality::High && !submission.reduce_flashes {
+                0.96+0.04*s.flicker_phase.sin()
+            } else {1.};
+            let mut add=|kind,point:DVec3,lm:f32,range:f32,color:Color|{
+                let d=point.distance_squared(submission.observer);
+                if lm>0.5 && d<MAX_VIEW_DISTANCE*MAX_VIEW_DISTANCE && d.is_finite()
+                    && frame.body_to_local(point).as_vec3().is_finite()
+                { candidates.push(Candidate{owner:o.owner,kind,point,color,lm,range,distance2:d}); }
+            };
+            if s.source_open {
+                if let Some(outlet)=s.outlet {
+                    add(0,outlet,a.source_lm*s.glow*flicker,a.range,a.color);
+                }
+            }
+            if s.contact_open {
+                if let Some(hit)=s.contact {
+                    // Small offset toward the already observed exposed side.
+                    let point=hit.plane.point+hit.plane.normal*0.04;
+                    let fraction=(hit.remaining/CONTACT_TIME_S).clamp(0.,1.);
+                    add(1,point,a.contact_lm*fraction*flicker,a.range*0.72,a.color);
+                }
+            }
+        }
+        candidates.sort_by(|a,b| {
+            let priority=|v:&Candidate|v.lm/(1.+v.distance2 as f32);
+            priority(b).total_cmp(&priority(a)).then(a.owner.cmp(&b.owner)).then(a.kind.cmp(&b.kind))
+        });
+        candidates.truncate(submission.quality.lights());
+        if submission.reduce_flashes { candidates.truncate(1); }
+        for (slot,mut light,mut transform,mut visibility) in &mut lamps {
+            if let Some(candidate)=candidates.get(slot.0) {
+                transform.translation=frame.body_to_local(candidate.point).as_vec3();
+                light.color=candidate.color;
+                light.intensity=candidate.lm;
+                light.range=candidate.range;
+                *visibility=Visibility::Visible;
+            }else{
+                light.intensity=0.; *visibility=Visibility::Hidden;
+            }
+        }
+    } else {
+        for (_,mut light,_,mut visibility) in &mut lamps {
+            light.intensity=0.; *visibility=Visibility::Hidden;
+        }
+    }
+    state.visible_lights=candidates.len();
+    submission.observations.clear();
+}

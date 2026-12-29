@@ -1,0 +1,382 @@
+//! E268 optional single-host industry owner surface and bounded checkpoint
+//! chunk. Wire this into E249's actual authority, not a second local sim.
+//! No save file, alternate wallet, frost ownership or old-save migration.
+use crate::{
+    global_automation::{AutomationSnapshot, GlobalAutomation, JobId, Robot, RobotId, RobotKind,
+        RobotSettings, WorkIntent, WorkPermit, MAX_ROUTE_CELLS},
+    global_supply::{BuildKind, BuildQuote, Building, BuildingId, ConsumerId, GasFieldId,
+        GlobalSupply, OrderId, ServiceNeed, ServiceRequest, SupplySettings, SupplySnapshot, MAX_TICK_S},
+    replica::WorldIdentity,
+    save::ForestWorldIdentity,
+    thaw::{FINE_FACE_RESOLUTION, FrostCell, FrostSurface, ThawDelta},
+};
+use bevy::math::DVec3;
+use serde::{Deserialize, Serialize};
+use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}};
+
+pub const INDUSTRY_SCHEMA: u16 = 1;
+// Bound even the largest 64 x 2048 route/remaining arrays, building records
+// and nested snapshots. The outer checkpoint also owns length and checksum.
+pub const MAX_INDUSTRY_BYTES: usize = 8 * 1024 * 1024;
+
+#[derive(Clone, Debug)]
+pub struct IndustrySettings {
+    pub supply: SupplySettings,
+    pub robots: RobotSettings,
+}
+impl IndustrySettings {
+    pub fn from_toml(source: &str) -> Result<Self, String> {
+        Ok(Self {
+            supply: SupplySettings::from_toml(source)?,
+            robots: RobotSettings::from_toml(source)?,
+        })
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IndustryItem {
+    Building { id: BuildingId, kind: BuildKind },
+    Robot { id: RobotId, kind: RobotKind },
+}
+#[derive(Clone, Copy, Debug)]
+pub struct PaidIndustryOrder {
+    pub order: OrderId,
+    pub item: IndustryItem,
+    pub euros: f64,
+}
+
+/// Implement with the same actual E249 authority that owns frost, economy,
+/// story and authenticated orders. The trait must never mint extra income or
+/// use a guest's unverified position. The industry module does not construct
+/// any of these proofs from a local substitute economy.
+pub trait IndustryAuthority {
+    fn world_identity(&self) -> WorldIdentity;
+    fn forest_identity(&self) -> &ForestWorldIdentity;
+    /// Outer validated checkpoint/source frontier, not a render frame count.
+    fn confirmed_frontier(&self) -> u64;
+    fn frost(&self) -> &FrostSurface;
+    fn actor_ground(&self, player: u8) -> Option<DVec3>;
+    fn verified_field(&self, id: GasFieldId, ground: DVec3) -> bool;
+    fn verified_build(&self, ground: DVec3, kind: BuildKind, link: Option<DVec3>) -> bool;
+    /// Ground/scene witness for a previously accepted restored building.
+    fn verified_restored_build(&self, building: &Building, link: Option<DVec3>) -> bool;
+    fn verified_robot_ground(&self, id: Option<RobotId>, kind: RobotKind, ground: DVec3) -> bool;
+    /// Current authenticated actor's real robot purchase/station-reach policy.
+    fn authorized_robot_purchase(&self, player: u8, kind: RobotKind, ground: DVec3) -> bool;
+    fn authorize_robot_control(&self, player: u8, id: RobotId) -> bool;
+    fn verified_job_route(&self, player: u8, id: RobotId, route: &[FrostCell]) -> bool;
+
+    /// Existing host purchase/OrderId owner. Ok means the exact real receipt
+    /// was committed once; Err must not represent an uncertain partial debit.
+    fn debit_industry_once(&mut self, order: PaidIndustryOrder) -> Result<(), String>;
+    /// Read-only canonical paid-order proof, including exact item and price.
+    /// On restore this comes from the same validated outer ledger, never from
+    /// the industry snapshot's own claim or a replay of a purchase.
+    fn confirmed_industry_order(&self, order: PaidIndustryOrder) -> bool;
+    /// Count of ALL canonical accepted E268 purchases (not other categories).
+    /// Together with exact unique row proofs, this denies omitted purchases.
+    fn confirmed_industry_order_count(&self) -> usize;
+    /// Real current shortages/consumer anchors, not arbitrary client demands.
+    fn service_requests(&self, tick: u64, dt_s: f64) -> Result<Vec<ServiceRequest>, String>;
+    /// Install a single actual source-backed transfer in its consumer.
+    fn apply_service(
+        &mut self, tick: u64, consumer: ConsumerId, delivered: ServiceNeed,
+    ) -> Result<(), String>;
+    /// Actual permits after service transfers; no generic kWh-to-m² rule.
+    fn work_permits(
+        &self, tick: u64, dt_s: f64, robots: &BTreeMap<RobotId, Robot>,
+    ) -> Result<Vec<WorkPermit>, String>;
+    fn traverse_robot(
+        &self, id: RobotId, kind: RobotKind, from: DVec3, toward: DVec3, seconds: f64,
+    ) -> Option<DVec3>;
+    /// The *sole* canonical frost/area/wallet/story operation. Return its
+    /// real confirmed delta; never apply a second pulse on receiving it.
+    fn apply_robot_work(&mut self, intent: &WorkIntent) -> Result<ThawDelta, String>;
+}
+
+#[derive(Serialize, Deserialize)]
+struct IndustrySnapshot {
+    schema: u16,
+    world: WorldIdentity,
+    forest: ForestWorldIdentity,
+    source_frontier: u64,
+    order_frontier: [Option<u32>; 2],
+    last_tick: Option<u64>,
+    supply: SupplySnapshot,
+    robots: AutomationSnapshot,
+}
+
+pub struct IndustryFrame {
+    pub gas_flow: BTreeSet<BuildingId>,
+    pub solar_flow: BTreeSet<BuildingId>,
+    pub storage_flow: BTreeSet<BuildingId>,
+    pub receipts: Vec<ThawDelta>,
+}
+
+/// One optional member of the authoritative Session state. No mutable child
+/// resource escape, no duplicate wallet, no generic external debit exception.
+pub struct IndustryState {
+    world: WorldIdentity,
+    forest: ForestWorldIdentity,
+    supply: GlobalSupply,
+    robots: GlobalAutomation,
+    order_frontier: [Option<u32>; 2],
+    last_tick: Option<u64>,
+    faulted: bool,
+}
+impl IndustryState {
+    pub fn new(settings: IndustrySettings, owner: &impl IndustryAuthority) -> Result<Self, String> {
+        let world = owner.world_identity();
+        let forest = owner.forest_identity().clone();
+        forest.validate()?;
+        let frost = owner.frost();
+        if world.epoch == 0 || world.profile == 0
+            || frost.radius_m().to_bits() != forest.radius_m.to_bits()
+            || frost.face_resolution() != FINE_FACE_RESOLUTION
+        {
+            return Err("industry requires actual ForestSurfaceV1 world/profile identity".into());
+        }
+        Ok(Self {
+            world, forest,
+            supply: GlobalSupply::new(settings.supply, frost.radius_m())?,
+            robots: GlobalAutomation::new(settings.robots, frost)?,
+            order_frontier: [None; 2], last_tick: None, faulted: false,
+        })
+    }
+    fn check_owner(&self, owner: &impl IndustryAuthority) -> Result<(), String> {
+        if self.faulted || self.robots.faulted() || self.world != owner.world_identity()
+            || &self.forest != owner.forest_identity()
+            || owner.frost().radius_m().to_bits() != self.forest.radius_m.to_bits()
+            || owner.frost().face_resolution() != FINE_FACE_RESOLUTION
+        {
+            return Err("foreign or faulted industry authority".into());
+        }
+        Ok(())
+    }
+    pub fn supply(&self) -> &GlobalSupply { &self.supply }
+    pub fn robots(&self) -> &GlobalAutomation { &self.robots }
+    pub fn last_tick(&self) -> Option<u64> { self.last_tick }
+    pub fn faulted(&self) -> bool { self.faulted || self.robots.faulted() }
+    fn check_order(&self, order: OrderId) -> Result<(), String> {
+        let i = usize::from(order.player);
+        if i >= self.order_frontier.len() || order.seq == 0
+            || self.order_frontier[i].is_some_and(|seq| order.seq <= seq)
+        {
+            return Err("duplicate or stale industry order".into());
+        }
+        Ok(())
+    }
+    pub fn reveal_field(
+        &mut self, owner: &impl IndustryAuthority, id: GasFieldId, ground: DVec3,
+    ) -> Result<(), String> {
+        self.check_owner(owner)?;
+        if !owner.verified_field(id,ground) { return Err("gas field not confirmed by host".into()); }
+        self.supply.reveal_confirmed(id,ground)
+    }
+    pub fn quote_build(
+        &self, owner: &impl IndustryAuthority, player: u8, ground: DVec3, kind: BuildKind,
+    ) -> Result<BuildQuote, String> {
+        self.check_owner(owner)?;
+        let actor = owner.actor_ground(player).ok_or("missing authenticated builder position")?;
+        self.supply.quote(actor,ground,kind,|p,k,l| owner.verified_build(p,k,l))
+    }
+    pub fn buy_building<A: IndustryAuthority>(
+        &mut self, owner: &mut A, quote: BuildQuote, order: OrderId,
+    ) -> Result<BuildingId, String> {
+        self.check_owner(owner)?;
+        self.check_order(order)?;
+        let actor = owner.actor_ground(order.player).ok_or("missing authenticated builder position")?;
+        let item = IndustryItem::Building { id: quote.building().id, kind: quote.building().kind };
+        // The child validates placement first and invokes debit only after all
+        // fallible local checks. Sequential borrows of the same host only.
+        let owner = RefCell::new(owner);
+        let id = self.supply.confirm_purchase(
+            quote,order,actor,
+            |p,k,l| owner.borrow().verified_build(p,k,l),
+            |order,euros| owner.borrow_mut().debit_industry_once(PaidIndustryOrder { order,item,euros }),
+        )?;
+        self.order_frontier[usize::from(order.player)] = Some(order.seq);
+        Ok(id)
+    }
+    pub fn buy_robot<A: IndustryAuthority>(
+        &mut self, owner: &mut A, kind: RobotKind, ground: DVec3, order: OrderId,
+    ) -> Result<RobotId, String> {
+        self.check_owner(owner)?;
+        self.check_order(order)?;
+        // The actual host's purchase and spawn policy must also verify current
+        // station access/actor reach; no remote unsigned automated purchase.
+        if owner.actor_ground(order.player).is_none()
+            || !owner.authorized_robot_purchase(order.player,kind,ground)
+        {
+            return Err("robot purchase/station access not authorized".into());
+        }
+        let item = IndustryItem::Robot { id: self.robots.next_robot_id(), kind };
+        let owner = RefCell::new(owner);
+        let id = self.robots.buy_robot(
+            kind,ground,order,
+            |p,k| owner.borrow().verified_robot_ground(None,k,p),
+            |order,euros| owner.borrow_mut().debit_industry_once(PaidIndustryOrder { order,item,euros }),
+        )?;
+        self.order_frontier[usize::from(order.player)] = Some(order.seq);
+        Ok(id)
+    }
+    pub fn assign_robot(
+        &mut self, owner: &impl IndustryAuthority, player: u8, id: RobotId, route: Vec<FrostCell>,
+    ) -> Result<JobId, String> {
+        self.check_owner(owner)?;
+        if !(2..=MAX_ROUTE_CELLS).contains(&route.len())
+            || !owner.authorize_robot_control(player,id) || !owner.verified_job_route(player,id,&route)
+        {
+            return Err("robot job not authorized by host".into());
+        }
+        self.robots.assign(id,owner.frost(),route)
+    }
+    pub fn pause_robot(
+        &mut self, owner: &impl IndustryAuthority, player: u8, id: RobotId, paused: bool,
+    ) -> Result<(), String> {
+        self.check_owner(owner)?;
+        if !owner.authorize_robot_control(player,id) { return Err("robot control denied".into()); }
+        self.robots.pause(id,paused)
+    }
+    pub fn cancel_robot(
+        &mut self, owner: &impl IndustryAuthority, player: u8, id: RobotId,
+    ) -> Result<(), String> {
+        self.check_owner(owner)?;
+        if !owner.authorize_robot_control(player,id) { return Err("robot control denied".into()); }
+        self.robots.cancel(id)
+    }
+
+    /// The outer Session calls this once, at the same authority tick as actual
+    /// receipts and consumer updates. Fail closed if uncertainty arises after
+    /// any accepted transfer/heat; no replay, rollback, or later save.
+    pub fn tick(
+        &mut self, owner: &mut impl IndustryAuthority, tick: u64, dt_s: f64, sunlight: f64,
+    ) -> Result<IndustryFrame, String> {
+        self.check_owner(owner)?;
+        if !dt_s.is_finite() || !(0.0..=MAX_TICK_S).contains(&dt_s)
+            || !sunlight.is_finite() || !(0.0..=1.0).contains(&sunlight)
+            || self.last_tick.is_some_and(|last| tick <= last)
+            || self.last_tick != self.supply.last_tick()
+            || self.last_tick != self.robots.last_tick()
+        {
+            return Err("replayed or mixed industry tick frontier".into());
+        }
+        let requests = owner.service_requests(tick,dt_s)?;
+        let frame = self.supply.tick(tick,dt_s,sunlight,&requests)?;
+        // Supply has now changed: all subsequent errors fault this owner.
+        let result = (|| {
+            for grant in frame.grants {
+                let (t,consumer,delivered) = self.supply.consume_grant(grant)?;
+                owner.apply_service(t,consumer,delivered)?;
+            }
+            let permits = owner.work_permits(tick,dt_s,self.robots.robots())?;
+            let intents = self.robots.advance(
+                tick,dt_s,owner.frost(),&permits,
+                |id,kind,from,toward,seconds| owner.traverse_robot(id,kind,from,toward,seconds),
+            )?;
+            let mut receipts = Vec::new();
+            for intent in intents {
+                receipts.push(self.robots.dispatch_once(intent,|work| owner.apply_robot_work(work))?);
+            }
+            Ok(IndustryFrame {
+                gas_flow: frame.gas_flow, solar_flow: frame.solar_flow,
+                storage_flow: frame.storage_flow, receipts,
+            })
+        })();
+        if result.is_err() { self.faulted = true; }
+        else { self.last_tick = Some(tick); }
+        result
+    }
+
+    /// Exact persisted paid-order list for the shared typed wallet/ledger
+    /// validator. It is not a request to debit these purchases again.
+    pub fn paid_orders(&self) -> Vec<PaidIndustryOrder> {
+        let mut rows: Vec<_> = self.supply.paid_rows().map(|(b,p)| PaidIndustryOrder {
+            order: p.order, item: IndustryItem::Building { id: b.id, kind: b.kind }, euros: p.euros,
+        }).chain(self.robots.paid_rows().map(|(r,p)| PaidIndustryOrder {
+            order: p.order, item: IndustryItem::Robot { id: r.id, kind: r.kind }, euros: p.euros,
+        })).collect();
+        rows.sort_by_key(|r| r.order);
+        rows
+    }
+    fn validate_orders(&self, owner: &impl IndustryAuthority) -> Result<(), String> {
+        let mut seen = BTreeSet::new();
+        let mut frontier: [Option<u32>; 2] = [None; 2];
+        let rows = self.paid_orders();
+        if rows.len() != owner.confirmed_industry_order_count() {
+            return Err("industry snapshot omits or adds canonical purchases".into());
+        }
+        for row in rows {
+            let i = usize::from(row.order.player);
+            if i >= frontier.len() || row.order.seq == 0 || !seen.insert(row.order)
+                || !row.euros.is_finite() || row.euros <= 0.0
+                || !owner.confirmed_industry_order(row)
+            {
+                return Err("missing/duplicate canonical industry paid order".into());
+            }
+            frontier[i] = Some(frontier[i].unwrap_or(0).max(row.order.seq));
+        }
+        if frontier != self.order_frontier { return Err("industry order frontier mismatch".into()); }
+        Ok(())
+    }
+
+    /// Optional outer-checkpoint payload only. No pending grant, work intent,
+    /// mixed tick, foreign world or unconfirmed expense is saveable.
+    pub fn capture_chunk(&self, owner: &impl IndustryAuthority) -> Result<Vec<u8>, String> {
+        self.check_owner(owner)?;
+        self.validate_orders(owner)?;
+        if self.last_tick != self.supply.last_tick() || self.last_tick != self.robots.last_tick() {
+            return Err("mixed industry checkpoint tick frontier".into());
+        }
+        let snapshot = IndustrySnapshot {
+            schema: INDUSTRY_SCHEMA, world: self.world, forest: self.forest.clone(),
+            source_frontier: owner.confirmed_frontier(), order_frontier: self.order_frontier,
+            last_tick: self.last_tick, supply: self.supply.snapshot()?, robots: self.robots.snapshot()?,
+        };
+        let bytes = postcard::to_stdvec(&snapshot).map_err(|e| e.to_string())?;
+        if bytes.len() > MAX_INDUSTRY_BYTES { return Err("industry chunk too large".into()); }
+        Ok(bytes)
+    }
+
+    /// Detached reconstruction against the already validated *same* outer
+    /// world, frost, frozen settings, source frontier and actual paid ledger.
+    /// Install this state together with the other checkpoint components only
+    /// after every outer validation succeeds. Never synthesize a legacy chunk.
+    pub fn restore_chunk(
+        bytes: &[u8], settings: &IndustrySettings, owner: &impl IndustryAuthority,
+    ) -> Result<Self, String> {
+        if bytes.is_empty() || bytes.len() > MAX_INDUSTRY_BYTES {
+            return Err("empty or oversized industry checkpoint chunk".into());
+        }
+        let (snap, rest) =
+            postcard::take_from_bytes::<IndustrySnapshot>(bytes).map_err(|e| e.to_string())?;
+        if !rest.is_empty() || snap.schema != INDUSTRY_SCHEMA {
+            return Err("invalid industry schema/trailing bytes".into());
+        }
+        // Validate the actual expected WorldIdentity and ForestWorldIdentity,
+        // not just two frost masks with the same resolution and radius.
+        let mut state = Self::new(settings.clone(),owner)?;
+        if snap.world != state.world || snap.forest != state.forest
+            || postcard::to_stdvec(&snap.forest).map_err(|e| e.to_string())?
+                != postcard::to_stdvec(&state.forest).map_err(|e| e.to_string())?
+            || snap.source_frontier != owner.confirmed_frontier()
+        {
+            return Err("foreign or stale industry checkpoint".into());
+        }
+        state.supply = GlobalSupply::restore_snapshot(
+            snap.supply,&settings.supply,state.forest.radius_m,
+            |field,p| owner.verified_field(field,p),
+            |b,link| owner.verified_restored_build(b,link),
+        )?;
+        state.robots = GlobalAutomation::restore_snapshot(
+            snap.robots,&settings.robots,owner.frost(),
+            |id,k,p| owner.verified_robot_ground(Some(id),k,p),
+        )?;
+        state.order_frontier = snap.order_frontier;
+        state.last_tick = snap.last_tick;
+        if state.last_tick != state.supply.last_tick() || state.last_tick != state.robots.last_tick() {
+            return Err("mixed restored industry tick frontier".into());
+        }
+        state.validate_orders(owner)?;
+        Ok(state)
+    }
+}
