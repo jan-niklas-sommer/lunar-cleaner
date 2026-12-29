@@ -36,6 +36,8 @@ mod native_interface;
 mod native_audio;
 #[path = "support/forest_session_visuals.rs"]
 mod native_visuals;
+#[path = "support/forest_session_leaf_palette.rs"]
+mod native_leaf_palette;
 #[path = "support/forest_session_configured_fx.rs"]
 mod native_configured_fx;
 #[path = "../src/forest_planet/global_village_presentation.rs"]
@@ -1814,7 +1816,7 @@ fn install_native_decor(world: &mut World) {
 /// terrain, road or effects meshes, and preserve specific later frost tags.
 #[derive(Component)]
 struct NativeDecorPrepared;
-fn prepare_native_decor(world: &mut World) {
+fn prepare_native_decor(world: &mut World, terrain: &ForestTerrain) {
     let scenes: Vec<Entity> = world
         .query_filtered::<Entity, (With<DecorScene>, Without<NativeDecorPrepared>)>()
         .iter(world)
@@ -1860,6 +1862,10 @@ fn prepare_native_decor(world: &mut World) {
                 .get::<DecorScene>(scene)
                 .is_some_and(|desc| native_decor_gate(world, scene, desc))
         {
+            // Optional original leaf pigments are prepared exactly once on
+            // this already validated hidden pending import before activation.
+            // No per-frame or second material/scene-registration system.
+            native_leaf_palette::prepare_pending(world,scene,terrain);
             world.entity_mut(scene).insert(NativeDecorPrepared);
         }
     }
@@ -2212,10 +2218,10 @@ fn native_decor_tick(world: &mut World) {
     let result=world.resource_scope(|world,mut view:Mut<WorldView>|{
         // Gate pending descendants already instantiated from the real loader;
         // new roots this tick wait hidden until a subsequent preparation.
-        prepare_native_decor(world);
+        prepare_native_decor(world, &view.terrain);
         let tick=GlobalDecorBridge::tick_existing(world,&view.layout,&view.terrain,observer,frame,native_decor_gate);
         // Register newly spawned authored steps before next movement frame.
-        prepare_native_decor(world);
+        prepare_native_decor(world, &view.terrain);
         let tick=tick?;
         mirror_native_support(&mut view,world.resource::<GlobalDecorBridge>())?;
         if let Some(base) = world.get_resource::<CompleteHomebase>() {

@@ -1,6 +1,6 @@
 # E255 – Regionale Original-Blatt-/Blütenpigmente und günstige Lichtstreuung
 
-Status: isolierter Quellstand, zentraler einmaliger nativer Importanschluss noch ausstehend. Keine Kompilierung, CPU-, GPU-, Sicht-/Tonprüfung.
+Status: zentral angeschlossener Quellstand. Keine Kompilierung, CPU-, GPU-, Sicht-/Tonprüfung.
 
 ## Originalnachweis
 
@@ -18,6 +18,6 @@ Echter günstiger nativer Bevy 0.20.1 StandardMaterial-DiffuseTransmission-Term 
 
 ## Anschluss und E250
 
-Zentraler Anschluss: Modul forest_session_leaf_palette.rs in examples/forest_planet_global_play.rs deklarieren, den bestehenden prepare_native_decor(world, &view.terrain)-Importpfad (zwei bereits vorhandene Resource-Scope-Aufrufstellen) nach der normalen aktuellen Asset-/Kontaktfreigabe und vor NativeDecorPrepared einmal prepare_pending(world, scene, terrain) aufrufen. Nicht als neue separate Update-Suche betreiben. Diese Quelle allein ist noch kein produktiver Hook.
+Zentraler Anschluss umgesetzt: Modul forest_session_leaf_palette.rs in examples/forest_planet_global_play.rs deklariert, der bestehende prepare_native_decor(world, &view.terrain)-Importpfad (zwei vorhandene Resource-Scope-Aufrufstellen) ruft nach der normalen aktuellen Asset-/Kontaktfreigabe und vor NativeDecorPrepared einmal prepare_pending(world, scene, terrain) auf. Keine neue separate Update-Suche, kein zweiter Terrain-Read-Owner; die tatsächliche Native-Abnahme folgt in E250.
 
 E250: gleiche Originalszene in regional trockeneren/feuchten/hohen/tieferen Ankern, Wald mit ausgewählter HD-Natur und ursprünglichen niedrigen Gräsern/Blüten, Frost vor/nach realer Freilegung, Tageslicht/warme Gegenlichtquelle und Dämmerung, keine falsche Ast-/Rinden-/Pollenänderung, kein flackernder Material- oder LOD-Sprung, identische Mat-/Geo-/Collision-/Hit- und Save-Frostwerte, tatsächliche Low/Balanced/High-Kosten und sichtbares Shadow-Verhalten messen. Keine Native-Aussage aus statischen Headern. Echte Vogel-/Insekten-/Wimpel-Assets und tatsächliche räumliche Wolkenschatten sind weiterhin separate offene E255-Quellthemen; Vogelhaus ist kein Vogel.

@@ -350,7 +350,7 @@ pub(super) fn prepare_pending(world:&mut World,scene:Entity,terrain:&terrain::Fo
     world.init_resource::<LeafPalette>();
     world.resource_scope(|world,mut cache:Mut<LeafPalette>|{
         let key=|row:&Candidate|Key{original:row.original.id(),region,role:row.rule.role};
-        let missing: BTreeSet<_>=rows.iter().filter(|r|!cache.variants.contains_key(&key(r))).map(key).collect();
+        let missing: BTreeSet<_>=rows.iter().filter(|r|!cache.variants.contains_key(&key(r))).map(|r|key(r)).collect();
         if cache.variants.len()+missing.len()>MAX_VARIANTS{return;}
         // Preflight every original and any previously shared variant. No
         // partial material publication if an optional source is uncertain.
