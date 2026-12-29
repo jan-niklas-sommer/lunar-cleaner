@@ -1848,16 +1848,16 @@
     },
     {
       "task": "E266-V9-PURCHASE-LABEL",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/studio/cozy_menu/mod.rs",
         "examples/studio_cozy_menu.rs",
         "examples/support/forest_fieldbook_session.rs",
         "docs/abnahme/E266-V9-native.md"
       ],
-      "note": "Exact honest typed action label for actual shared-owned equip vs actual purchase request; existing menu unchanged otherwise",
-      "updated": "2026-12-29T15:15:40+00:00"
+      "note": "a0298af2 honest action labels native selected/owned/price",
+      "updated": "2026-12-29T15:19:38+00:00"
     },
     {
       "task": "E266-ALL14-SAVE-CATALOG",
@@ -1896,6 +1896,21 @@
       ],
       "note": "Exact actually applied delta tile keys and full recovery distinction, bounded; one configured host restore call to actual validated adapter as agreed",
       "updated": "2026-12-29T15:19:13+00:00"
+    },
+    {
+      "task": "E245-CANONICAL-RESIDENT-FROST",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_frost_render.rs",
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_session_fleet.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_industry_runtime.rs",
+        "docs/abnahme/E245-compact-resident.md"
+      ],
+      "note": "Bounded current canonical resident frost queries and actual applied key routing, no global snapshot/history and no false terrain coverage",
+      "updated": "2026-12-29T15:19:39+00:00"
     }
   ],
   "acks": [
@@ -1957,5 +1972,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:19:14+00:00"
+  "reported_at": "2026-12-29T15:19:39+00:00"
 }
