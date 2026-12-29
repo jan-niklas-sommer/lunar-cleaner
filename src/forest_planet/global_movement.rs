@@ -224,6 +224,25 @@ impl GlobalMovement {
         dt_s: f64,
         mut obstacle: impl FnMut(DVec3, f64) -> bool,
     ) -> Result<MovementStep, &'static str> {
+        // Legacy adapter: preserve the exact queried endpoint, call order,
+        // body height and authored-support short circuit.
+        self.step_with_sweep(terrain,support,settings,input,dt_s,|_,to,h|obstacle(to,h))
+    }
+
+    /// The one actual movement integrator with explicit trusted candidate
+    /// start/end body feet. Static stance/current-pose reads use from == to.
+    /// The caller must test the actual capsule across this segment (including
+    /// its radial orientation), not infer motion from preceding callback
+    /// invocations: rejected candidates do not advance the start.
+    pub(crate) fn step_with_sweep(
+        &mut self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        settings: &MovementSettings,
+        input: MovementInput,
+        dt_s: f64,
+        mut obstacle: impl FnMut(DVec3, DVec3, f64) -> bool,
+    ) -> Result<MovementStep, &'static str> {
         settings.validate()?;
         if terrain.radius_m().to_bits() != self.radius_m.to_bits()
             || terrain.seed() != self.seed
@@ -269,7 +288,8 @@ impl GlobalMovement {
         self.pitch =
             (self.pitch + input.pitch_rad).clamp(-settings.max_pitch_rad, settings.max_pitch_rad);
         // Standing up into extra native geometry is not allowed.
-        if input.crouch || !obstacle(self.foot_body(), settings.stand_body_m) {
+        let standing_foot = self.foot_body();
+        if input.crouch || !obstacle(standing_foot, standing_foot, settings.stand_body_m) {
             self.crouched = input.crouch;
         }
         let body = settings.body(self.crouched);
@@ -290,8 +310,10 @@ impl GlobalMovement {
             return Ok(result);
         }
         let h = dt / n as f64;
-        let blocked = |point: DVec3, obstacle: &mut dyn FnMut(DVec3, f64) -> bool| {
-            support.blocked(point) || obstacle(point, body)
+        let blocked = |from: DVec3, to: DVec3, obstacle: &mut dyn FnMut(DVec3, DVec3, f64) -> bool| {
+            // Authored cabin/support behavior is unchanged. The additional
+            // trusted body query alone now sees the entire candidate sweep.
+            support.blocked(to) || obstacle(from, to, body)
         };
         for i in 0..n {
             let Some(current_support) = dry_support(terrain, support, self.direction) else {
@@ -303,13 +325,13 @@ impl GlobalMovement {
             if self.grounded {
                 let dr = current_support - self.foot_radius_m;
                 if dr.abs() <= settings.step_height_m + EPS
-                    && !blocked(self.direction * current_support, &mut obstacle)
+                    && !blocked(self.foot_body(), self.direction * current_support, &mut obstacle)
                 {
                     self.foot_radius_m = current_support;
                 } else if dr < -settings.step_height_m {
                     self.grounded = false;
                     self.vertical_speed_m_s = 0.;
-                } else if dr > settings.step_height_m || blocked(self.foot_body(), &mut obstacle) {
+                } else if dr > settings.step_height_m || blocked(self.foot_body(), self.foot_body(), &mut obstacle) {
                     result.blocked = true;
                     break;
                 }
@@ -341,7 +363,7 @@ impl GlobalMovement {
                     } else {
                         rise > EPS
                     };
-                    if !too_high && !blocked(next * target_foot, &mut obstacle) {
+                    if !too_high && !blocked(self.foot_body(), next * target_foot, &mut obstacle) {
                         self.direction = next;
                         self.heading = next_heading;
                         self.foot_radius_m = target_foot;
@@ -366,7 +388,7 @@ impl GlobalMovement {
                 let next_v = v - settings.gravity_m_s2 * h;
                 let landing = next_v <= 0. && target <= floor;
                 let new_r = if landing { floor } else { target };
-                if blocked(self.direction * new_r, &mut obstacle) {
+                if blocked(self.foot_body(), self.direction * new_r, &mut obstacle) {
                     result.blocked = true;
                     // Stop rising at a ceiling or retain a safe last pose
                     // if an obstacle prevents landing. Never tunnel through.
@@ -427,6 +449,60 @@ mod tests {
     fn arc(a: DVec3, b: DVec3, r: f64) -> f64 {
         a.cross(b).length().atan2(a.dot(b)) * r
     }
+    #[test]
+    fn legacy_endpoint_adapter_preserves_queries_and_state() {
+        let t=flat();let support=WorldSupport::default();let cfg=settings();
+        let mut endpoint=GlobalMovement::new(&t,&support,DVec3::X,DVec3::Z,0.,&cfg).unwrap();
+        let mut swept=endpoint;
+        for input in [
+            MovementInput{forward:1.,..Default::default()},
+            MovementInput{forward:1.,crouch:true,..Default::default()},
+            MovementInput{jump_pressed:true,forward:1.,..Default::default()},
+            MovementInput::default(),
+        ] {
+            let (mut old_calls,mut new_calls)=(Vec::new(),Vec::new());
+            let old=endpoint.step(&t,&support,&cfg,input,0.1,|to,h|{
+                old_calls.push((to,h));to.z>0.28
+            }).unwrap();
+            let new=swept.step_with_sweep(&t,&support,&cfg,input,0.1,|_,to,h|{
+                new_calls.push((to,h));to.z>0.28
+            }).unwrap();
+            assert_eq!(old_calls,new_calls);assert_eq!(old,new);assert_eq!(endpoint,swept);
+        }
+    }
+
+    #[test]
+    fn actual_sweep_candidates_never_inherit_rejected_endpoints() {
+        let t=flat();let support=WorldSupport::default();let mut cfg=settings();
+        cfg.max_substep_distance_m=1.;cfg.max_substep_s=0.025;
+        let mut p=GlobalMovement::new(&t,&support,DVec3::X,DVec3::Z,0.,&cfg).unwrap();
+        let before=p.foot_body();
+        let input=MovementInput{forward:1.,..Default::default()};
+        let mut old=p;
+        let mut checked=0;
+        // A thin barrier at z=.03 lies between actual clear endpoints.
+        let old_step=old.step(&t,&support,&cfg,input,0.02,|to,_|(0.029..=0.031).contains(&to.z)).unwrap();
+        assert!(old_step.advanced_m>0.&&old.foot_body().z>0.031);
+        for _ in 0..2 {
+            let step=p.step_with_sweep(&t,&support,&cfg,input,0.02,|from,to,h|{
+                assert_eq!(from,before);assert_eq!(h,cfg.stand_body_m);
+                if from!=to {checked+=1;}
+                from.z<0.03&&to.z>0.03
+            }).unwrap();
+            assert!(step.blocked&&step.advanced_m==0.);
+            assert_eq!(p.foot_body(),before);
+        }
+        assert_eq!(checked,2);
+        // Vertical movement also passes a real start, not only landing
+        // endpoints. Rejecting the rise preserves the last safe foot.
+        let step=p.step_with_sweep(&t,&support,&cfg,MovementInput{jump_pressed:true,..Default::default()},0.02,|from,to,_|{
+            assert_eq!(from,before);to.length()>from.length()+0.01
+        }).unwrap();
+        assert!(step.jumped&&step.blocked);assert_eq!(p.foot_body(),before);
+        assert!(p.step_with_sweep(&t,&support,&cfg,MovementInput::default(),0.02,|_,_,_|false).unwrap().landed);
+        assert!(p.grounded());
+    }
+
     #[test]
     fn actual_spherical_720m_seam_and_pole_walk_parallel_transport() {
         let t = flat();

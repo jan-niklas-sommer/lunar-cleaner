@@ -589,6 +589,20 @@ impl GlobalPeerMovement {
         host_dt_s: f64,
         mut obstacle: impl FnMut(SessionBinding, DVec3, f64) -> bool,
     ) -> Result<Vec<PeerTick>, PeerMovementError> {
+        self.tick_with_sweep(terrain,support,host_tick,host_dt_s,|binding,_,to,h|obstacle(binding,to,h))
+    }
+
+    /// Same trusted host simulation, with the authenticated current body's
+    /// exact candidate sweep. Active and passive slices use the one staged
+    /// movement owner; the final pose/ground checkpoint query is stationary.
+    pub(crate) fn tick_with_sweep(
+        &mut self,
+        terrain:&ForestTerrain,
+        support:&WorldSupport,
+        host_tick:u64,
+        host_dt_s:f64,
+        mut obstacle:impl FnMut(SessionBinding,DVec3,DVec3,f64)->bool,
+    )->Result<Vec<PeerTick>,PeerMovementError>{
         self.require_terrain(terrain)?;
         if host_tick == 0 || self.last_tick.is_some_and(|old| host_tick <= old) {
             return Err(PeerMovementError::StaleHostTick);
@@ -631,13 +645,13 @@ impl GlobalPeerMovement {
                     };
                     let step = state
                         .movement
-                        .step(
+                        .step_with_sweep(
                             terrain,
                             support,
                             &self.settings,
                             input,
                             active_dt,
-                            |foot, h| obstacle(binding, foot, h),
+                            |from,to,h| obstacle(binding,from,to,h),
                         )
                         .map_err(PeerMovementError::Simulation)?;
                     combine(&mut result, step);
@@ -650,13 +664,13 @@ impl GlobalPeerMovement {
                     };
                     let step = state
                         .movement
-                        .step(
+                        .step_with_sweep(
                             terrain,
                             support,
                             &self.settings,
                             input,
                             passive_dt,
-                            |foot, h| obstacle(binding, foot, h),
+                            |from,to,h| obstacle(binding,from,to,h),
                         )
                         .map_err(PeerMovementError::Simulation)?;
                     combine(&mut result, step);
@@ -684,7 +698,7 @@ impl GlobalPeerMovement {
                     terrain,
                     support,
                     &self.settings,
-                    |foot, h| obstacle(binding, foot, h),
+                    |foot,h| obstacle(binding,foot,foot,h),
                 );
                 if state.pose_valid && state.movement.grounded() {
                     slot.checkpoint = Checkpoint::from_grounded(state.movement);
@@ -701,5 +715,35 @@ impl GlobalPeerMovement {
         self.peers = staged;
         self.last_tick = Some(host_tick);
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod swept_movement_regressions {
+    use super::*;
+    #[test]
+    fn authenticated_peer_sweeps_staged_body_and_keeps_rejected_pose() {
+        let terrain=ForestTerrain::with_settings(42,2000.,ForestTerrainSettings{
+            broad_amplitude_m:0.,hill_amplitude_m:0.,detail_amplitude_m:0.,mean_elevation_m:8.,..Default::default()
+        }).unwrap();
+        let settings=MovementSettings{walk_speed_m_s:3.5,sprint_speed_m_s:6.,crouch_speed_m_s:1.5,
+            stand_eye_m:1.68,crouch_eye_m:0.43,stand_body_m:1.74,crouch_body_m:0.65,
+            gravity_m_s2:9.81,jump_speed_m_s:4.5,step_height_m:0.25,max_dt_s:0.2,
+            max_substep_s:0.025,max_substep_distance_m:1.,max_pitch_rad:1.35};
+        let support=WorldSupport::default();let world=WorldIdentity{epoch:42,profile:7};
+        let binding=SessionBinding::new(world,1,1).unwrap();
+        let mut peer=GlobalPeerMovement::new(world,&terrain,settings,PeerMovementPolicy::default()).unwrap();
+        let spawn=HostSpawn{direction:DVec3::X,heading:DVec3::Z,pitch:0.};
+        let before=peer.connect(binding,&terrain,&support,spawn,|_,_,_|false).unwrap().snapshot.foot_body;
+        peer.submit(binding,PeerMovementIntent{sequence:1,movement:MovementInput{forward:1.,..Default::default()}}).unwrap();
+        let mut candidates=0;
+        let applied=peer.tick_with_sweep(&terrain,&support,1,0.02,|actual,from,to,h|{
+            assert_eq!(actual,binding);assert_eq!(from,before);assert_eq!(h,settings.stand_body_m);
+            if from!=to{candidates+=1;return true;}false
+        }).unwrap();
+        assert!(candidates>0);assert_eq!(applied.len(),1);
+        assert!(applied[0].movement.blocked);assert_eq!(applied[0].snapshot.foot_body,before);
+        assert_eq!(applied[0].snapshot.simulated_through,1);
+        assert_eq!(peer.snapshot(binding).unwrap().foot_body,before);
     }
 }
