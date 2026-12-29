@@ -1958,6 +1958,20 @@
       ],
       "note": "Exact one runtime movement input/lease and paid owner reserve with real existing single authoritative sweep, selected Solo only, exact world scoped pack reborrow, old profiles none, no free purchase or new default",
       "updated": "2026-12-29T17:50:14+00:00"
+    },
+    {
+      "task": "E268-PREPARED-INDUSTRY-TOPOLOGY",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry_topology.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "src/forest_planet/global_industry_view.rs",
+        "src/forest_planet/global_industry_state.rs",
+        "docs/abnahme/E268-network-industry.md"
+      ],
+      "note": "Exact immutable confirmed paid topology from current world/lease, reuse original physical model/seat/connector and existing IndustryRestore proof, bounded staged no spawn/collider/readiness activation; mandatory ACK gate later",
+      "updated": "2026-12-29T17:50:57+00:00"
     }
   ],
   "acks": [
@@ -2019,5 +2033,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:50:14+00:00"
+  "reported_at": "2026-12-29T17:50:58+00:00"
 }
