@@ -20,12 +20,13 @@ pub struct WorldTimeSnapshot {
 impl WorldTimeSnapshot {
     pub fn validate(self, expected_profile: u64) -> Result<(), &'static str> {
         let carry = f64::from_bits(self.carry_bits);
+        let max_phase = self.confirmed_frame.saturating_mul(u64::from(WORLD_TICK_HZ));
         if self.version != TIME_VERSION || expected_profile == 0
             || self.authority_profile != expected_profile
             || self.phase_tick > MAX_TICK
             || !carry.is_finite() || !(0.0..1.0).contains(&carry)
             || (carry == 0.0 && self.carry_bits != 0)
-            || self.phase_tick > self.confirmed_frame.saturating_mul(u64::from(WORLD_TICK_HZ))
+            || self.phase_tick > max_phase || (self.phase_tick == max_phase && carry != 0.0)
             || (self.confirmed_frame == 0 && (self.phase_tick != 0 || carry != 0.0))
         {
             return Err("invalid/foreign confirmed WorldTime snapshot");
@@ -42,9 +43,13 @@ impl WorldTimeSnapshot {
             || (next.phase_tick == self.phase_tick
                 && f64::from_bits(next.carry_bits) < f64::from_bits(self.carry_bits))
             || (next.confirmed_frame == self.confirmed_frame && next != self)
-            || next.phase_tick - self.phase_tick >
-                (next.confirmed_frame - self.confirmed_frame)
-                    .saturating_mul(u64::from(WORLD_TICK_HZ)).saturating_add(1)
+            || {
+                let whole = next.phase_tick - self.phase_tick;
+                let bounded = (next.confirmed_frame - self.confirmed_frame)
+                    .saturating_mul(u64::from(WORLD_TICK_HZ));
+                whole > bounded || (whole == bounded
+                    && f64::from_bits(next.carry_bits) > f64::from_bits(self.carry_bits))
+            }
         {
             return Err("confirmed WorldTime frontier rollback or impossible successor");
         }
@@ -97,10 +102,19 @@ impl GlobalWorldTime {
         {
             return Err("nonconsecutive or invalid confirmed WorldTime frame");
         }
-        let ticks = f64::from_bits(self.state.carry_bits)
-            + simulated_dt_s * f64::from(WORLD_TICK_HZ);
-        let whole = ticks.floor() as u64;
-        let carry = ticks - whole as f64;
+        let old_carry = f64::from_bits(self.state.carry_bits);
+        // Split the elapsed integral part before adding fractional carry. This
+        // avoids losing phase precision to a large sum at the maximum dt.
+        let ticks = simulated_dt_s * f64::from(WORLD_TICK_HZ);
+        let full = ticks.floor() as u64;
+        let fraction = old_carry + (ticks - full as f64);
+        let whole = full + fraction.floor() as u64;
+        let mut carry = fraction - fraction.floor();
+        if whole == u64::from(WORLD_TICK_HZ) {
+            // At the exact physical bound, sub-ULP addition rounding may not
+            // create elapsed fractional phase beyond the old carry.
+            carry = carry.min(old_carry);
+        }
         let phase_tick = self.state.phase_tick.checked_add(whole)
             .filter(|t| *t <= MAX_TICK).ok_or("world phase exhausted")?;
         let next = WorldTimeSnapshot {
@@ -144,6 +158,22 @@ mod tests {
         assert_eq!(clock.snapshot(),restored.snapshot());
         assert!(restored.snapshot().validate_successor(cp).is_err());
         assert!(GlobalWorldTime::restore(12,cp).is_err());
+    }
+    #[test]
+    fn rejects_fractional_elapsed_over_budget_even_with_valid_absolute_phase() {
+        let clock = GlobalWorldTime::fresh(5).unwrap();
+        let start = clock.snapshot();
+        let over_absolute = WorldTimeSnapshot { confirmed_frame: 1, phase_tick: 30,
+            carry_bits: 0.25f64.to_bits(), ..start };
+        assert!(over_absolute.validate(5).is_err());
+        let old = WorldTimeSnapshot { confirmed_frame: 2, phase_tick: 1,
+            carry_bits: 0.25f64.to_bits(), ..start };
+        let over = WorldTimeSnapshot { confirmed_frame: 3, phase_tick: 31,
+            carry_bits: 0.5f64.to_bits(), ..old };
+        assert!(over.validate(5).is_ok());
+        assert!(old.validate_successor(over).is_err());
+        assert!(old.validate_successor(WorldTimeSnapshot {phase_tick:32, ..over}).is_err());
+        assert!(old.validate_successor(WorldTimeSnapshot {carry_bits:old.carry_bits, ..over}).is_ok());
     }
     #[test]
     fn corrupted_and_invalid_dt_do_not_advance() {

@@ -7,6 +7,7 @@ use bevy::{camera::visibility::RenderLayers, ecs::system::SystemState,
 use bevy_lunex::prelude::UiLunexPlugins;
 use cozy_menu::{BookData, CatalogItem, FieldIntent, FieldState, ForestBookAccess, ForestBookIntent, Page};
 use preview_coop::TransportScope;
+use global_session_audio::MenuCue;
 use std::net::Ipv4Addr;
 
 struct OwnedSlot { path: PathBuf, already_owned: bool }
@@ -174,11 +175,12 @@ pub(super) fn install(app:&mut App) {
     app.world_mut().resource_mut::<FieldState>().quiet=quiet;
     native_interface::install(app);
 }
-fn open_book_key(keys:Res<ButtonInput<KeyCode>>,mut state:ResMut<FieldState>,mut owner:ResMut<NativeBookController>,play:Option<Res<NativeSessionPlay>>,map:Res<native_interface::NativeMapFrame>) {
+fn open_book_key(keys:Res<ButtonInput<KeyCode>>,mut state:ResMut<FieldState>,mut owner:ResMut<NativeBookController>,play:Option<Res<NativeSessionPlay>>,map:Res<native_interface::NativeMapFrame>,mut cues:ResMut<native_audio::MenuQueue>) {
     if !map.blocks_input() && state.is_hidden() && keys.just_pressed(KeyCode::KeyB)
         && play.as_ref().is_some_and(|p|p.bridge.economy().is_some()) {
         state.present(Page::Pause,"Werkbank im Feldbuch oeffnen.");
         owner.suppress_input=true;
+        cues.offer(MenuCue::Activate);
     }
 }
 fn release_capture(world:&mut World) {
@@ -211,6 +213,8 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
         owner.direction,owner.heading,false,true)?;
     if play.bridge.role()==SessionRole::Host {owner.issued_host_ticket=true;}
     world.insert_resource(play);
+    native_audio::begin_session(world);
+    native_audio::menu_cue(world,MenuCue::Activate);
     owner.active_slot=slot;
     owner.waiting_guest=guest;
     owner.discard_confirm=false;
@@ -235,6 +239,7 @@ fn save_active(world:&World,owner:&mut NativeBookController)->Result<(),String> 
     Ok(())
 }
 fn clear_owner(world:&mut World,owner:&mut NativeBookController) {
+    native_audio::end_session(world);
     native_interface::clear(world);
     if let Some(mut play)=world.remove_resource::<NativeSessionPlay>() {
         if play.bridge.role()==SessionRole::Guest {let _=play.controls.disconnect_guest(&mut play.bridge);}
@@ -309,14 +314,16 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
         }
         Intent::Forest(ForestBookIntent::Pause) if active&&hidden=>{
             owner.purchase=None;
-            present(world,Page::Pause,"Runde verlassen speichert bei Host/Solo zunaechst den eigenen Speicherplatz.");Ok(())
+            present(world,Page::Pause,"Runde verlassen speichert bei Host/Solo zunaechst den eigenen Speicherplatz.");
+            native_audio::menu_cue(world,MenuCue::Activate);Ok(())
         }
         Intent::Field(FieldIntent::Resume) if active&&!hidden&&page==Page::Pause&&!owner.waiting_guest=>{
-            hide_book(world,owner);Ok(())
+            hide_book(world,owner);native_audio::menu_cue(world,MenuCue::Back);Ok(())
         }
         Intent::Forest(ForestBookIntent::Save) if active&&!hidden&&page==Page::Pause=>{
             save_active(world,owner)?;
-            present(world,Page::Pause,"Bestaetigter Wald-Speicherstand gesichert.");Ok(())
+            present(world,Page::Pause,"Bestaetigter Wald-Speicherstand gesichert.");
+            native_audio::menu_cue(world,MenuCue::Activate);Ok(())
         }
         Intent::Forest(ForestBookIntent::Leave) if active&&!hidden&&page==Page::Pause=>{
             let guest=world.resource::<NativeSessionPlay>().bridge.role()==SessionRole::Guest;
@@ -324,11 +331,11 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
                 if let Err(e)=save_active(world,owner) {
                     owner.discard_confirm=true;
                     present(world,Page::Pause,format!("Speichern fehlgeschlagen: {e}. Erneut Verlassen = ungesicherten Stand verwerfen."));
-                    return Ok(());
+                    native_audio::menu_cue(world,MenuCue::Reject);return Ok(());
                 }
             }
             clear_owner(world,owner);
-            present(world,Page::Home,"Runde beendet.");Ok(())
+            present(world,Page::Home,"Runde beendet.");native_audio::menu_cue(world,MenuCue::Back);Ok(())
         }
         Intent::Field(FieldIntent::Purchase{id}) if active&&!hidden&&page==Page::Shop=>{
             if owner.purchase.is_some()||owner.purchase_in_flight {return Err("Kauf bereits in Arbeit.".into());}
@@ -344,7 +351,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
         }
         Intent::Field(FieldIntent::ReducedMotion(value))=>{
             if let Some(mut water)=world.get_resource_mut::<GlobalWaterSettings>() {water.reduced_motion=value;}
-            Ok(())
+            native_audio::menu_cue(world,MenuCue::Activate);Ok(())
         }
         // Never accept the isolated studio demo's visible 8-character invite.
         Intent::Field(FieldIntent::Join{..})=>Err("Nur die private E249-Einladungsdatei ist gueltig.".into()),
@@ -357,7 +364,9 @@ pub(super) fn book_intents(world:&mut World, readers:&mut SystemState<(MessageRe
     if intents.is_empty() {return;}
     world.resource_scope(|world,mut owner:Mut<NativeBookController>| {
         for intent in intents {
+            let connection=matches!(&intent,Intent::Forest(ForestBookIntent::JoinPrivateFile{..})|Intent::Field(FieldIntent::Host{..}));
             if let Err(e)=handle(world,&mut owner,intent) {
+                native_audio::menu_cue(world,if connection {MenuCue::ConnectionError}else{MenuCue::Reject});
                 let active=world.contains_resource::<NativeSessionPlay>();
                 owner.refresh_candidate();
                 present(world,if active {Page::Pause}else{Page::Home},e);
@@ -371,6 +380,8 @@ pub(super) fn accept_shop_result(world:&mut World,tick:&ControlsTick) {
     let result=match &tick.session.authority {
         SessionFrameAuthority::Solo(r)=>r.shop.as_ref(),SessionFrameAuthority::Host {shop,..}=>shop.as_ref(),_=>None,
     };
+    let cue=match result {Some(Ok(outcome)) if outcome.purchased=>MenuCue::Purchase,Some(Ok(_))=>MenuCue::Activate,_=>MenuCue::Reject};
+    native_audio::menu_cue(world,cue);
     let notice=match result {
         Some(Ok(_))=>"Werkzeug bestaetigt und ausgeruestet.".into(),
         Some(Err(e))=>e.clone(),None=>"Kauf nicht ausgefuehrt; bitte erneut anfragen.".into(),
@@ -379,7 +390,7 @@ pub(super) fn accept_shop_result(world:&mut World,tick:&ControlsTick) {
 }
 pub(super) fn reject_shop_result(world:&mut World) {
     let in_flight=world.get_resource_mut::<NativeBookController>().is_some_and(|mut owner|std::mem::take(&mut owner.purchase_in_flight));
-    if in_flight {present(world,Page::Pause,"Kauf nicht bestaetigt.");}
+    if in_flight {native_audio::menu_cue(world,MenuCue::Reject);present(world,Page::Pause,"Kauf nicht bestaetigt.");}
 }
 fn catalog(play:Option<&NativeSessionPlay>)->Vec<CatalogItem> {
     let Some(economy)=play.and_then(|p|p.bridge.economy()) else {return Vec::new()};
@@ -407,7 +418,7 @@ pub(super) fn book_sync(world:&mut World) {
                 matches!(h.phase,global_session_controls::SessionPhase::GuestDisconnected|global_session_controls::SessionPhase::Faulted));
             let ready=owner.waiting_guest && read.as_ref().is_some_and(|h|h.confirmed_local_pose.is_some())
                 && play.bridge.confirmed_object_read().is_some() && play.snow_ready && play.object_scene_frame==Some(world.resource::<Pilot>().frame);
-            if failed {clear_owner(world,&mut owner);present(world,Page::Home,"Gastverbindung getrennt; private Einladung erneut waehlen.");}
+            if failed {clear_owner(world,&mut owner);native_audio::menu_cue(world,MenuCue::ConnectionError);present(world,Page::Home,"Gastverbindung getrennt; private Einladung erneut waehlen.");}
             else if ready {owner.waiting_guest=false;hide_book(world,&mut owner);}
         }
         if world.contains_resource::<NativeSessionPlay>() && !owner.waiting_guest

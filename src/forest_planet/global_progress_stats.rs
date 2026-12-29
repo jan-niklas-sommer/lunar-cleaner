@@ -394,6 +394,37 @@ impl GlobalProgressStats {
         if bytes.len()>MAX_STATS_BYTES {return Err("progress stats chunk too large".into());}
         Ok(bytes)
     }
+    /// Both chunks have already passed the complete detached restore.
+    /// A valid successor cannot reset the original attribution origin,
+    /// rewrite an old actor's paid counters, or rewind an observed tick.
+    pub(crate) fn validate_checkpoint_successor(old:&[u8],new:&[u8])->Result<(),String> {
+        fn decode(bytes:&[u8])->Result<StatsSnapshot,String> {
+            if bytes.is_empty()||bytes.len()>MAX_STATS_BYTES {return Err("invalid stats successor size".into());}
+            let (s,rest)=postcard::take_from_bytes::<StatsSnapshot>(bytes).map_err(|e|e.to_string())?;
+            if !rest.is_empty()||s.schema!=PROGRESS_STATS_SCHEMA {return Err("invalid stats successor schema".into());}
+            Ok(s)
+        }
+        fn same(a:Sum,b:Sum)->bool {a.value.to_bits()==b.value.to_bits()&&a.correction.to_bits()==b.correction.to_bits()}
+        // A compensated sum stores value minus its rounding correction.
+        // With identical stored value, a larger correction would lower the
+        // retained total even when the displayed amount does not change.
+        fn monotone(a:Sum,b:Sum)->bool {
+            a.valid()&&b.valid()&&(b.value>a.value||(b.value==a.value&&b.correction<=a.correction))
+        }
+        let a=decode(old)?; let b=decode(new)?;
+        if a.world!=b.world||a.forest!=b.forest||a.role!=b.role
+            ||a.pre_observer_area_m2.to_bits()!=b.pre_observer_area_m2.to_bits()
+            ||a.source_sequence>b.source_sequence||a.paid_area_m2>b.paid_area_m2||a.last_tick>b.last_tick
+        {return Err("progress checkpoint attribution origin/frontier rollback".into());}
+        if a.source_sequence==b.source_sequence {
+            if a.paid_area_m2.to_bits()!=b.paid_area_m2.to_bits()
+                ||!a.counters.iter().zip(&b.counters).all(|(x,y)|same(x.area,y.area)&&same(x.euros,y.euros))
+            {return Err("progress attribution rewritten without a new receipt".into());}
+        } else if b.last_tick<=a.last_tick
+            ||!a.counters.iter().zip(&b.counters).all(|(x,y)|monotone(x.area,y.area)&&monotone(x.euros,y.euros))
+        {return Err("progress attribution or observed receipt time rollback".into());}
+        Ok(())
+    }
     pub fn restore_chunk(bytes:&[u8],owner:&impl ProgressAuthority)->Result<Self,String> {
         if bytes.is_empty()||bytes.len()>MAX_STATS_BYTES {return Err("invalid stats chunk size".into());}
         let (snap,rest)=postcard::take_from_bytes::<StatsSnapshot>(bytes).map_err(|e|e.to_string())?;

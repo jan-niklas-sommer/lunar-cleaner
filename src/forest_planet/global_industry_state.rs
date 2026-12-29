@@ -25,6 +25,9 @@ pub struct IndustrySettings {
     pub robots: RobotSettings,
 }
 impl IndustrySettings {
+    pub fn frozen_identity_bytes(&self) -> Result<Vec<u8>, String> {
+        postcard::to_stdvec(&(INDUSTRY_SCHEMA,&self.supply,&self.robots)).map_err(|e|e.to_string())
+    }
     pub fn from_toml(source: &str) -> Result<Self, String> {
         Ok(Self {
             supply: SupplySettings::from_toml(source)?,
@@ -32,7 +35,7 @@ impl IndustrySettings {
         })
     }
 }
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum IndustryItem {
     Building { id: BuildingId, kind: BuildKind },
     Robot { id: RobotId, kind: RobotKind },
@@ -42,6 +45,13 @@ pub struct PaidIndustryOrder {
     pub order: OrderId,
     pub item: IndustryItem,
     pub euros: f64,
+}
+
+/// One already checked canonical industry quote. Only IndustryState creates
+/// this token inside the validated purchase callback, not a guest payload.
+pub struct IndustryDebitQuote(WorldIdentity, Vec<u8>, PaidIndustryOrder);
+impl IndustryDebitQuote {
+    pub fn consume(self) -> (WorldIdentity, Vec<u8>, PaidIndustryOrder) { (self.0,self.1,self.2) }
 }
 
 /// Implement with the same actual E249 authority that owns frost, economy,
@@ -67,7 +77,7 @@ pub trait IndustryAuthority {
 
     /// Existing host purchase/OrderId owner. Ok means the exact real receipt
     /// was committed once; Err must not represent an uncertain partial debit.
-    fn debit_industry_once(&mut self, order: PaidIndustryOrder) -> Result<(), String>;
+    fn debit_industry_once(&mut self, quote: IndustryDebitQuote) -> Result<(), String>;
     /// Read-only canonical paid-order proof, including exact item and price.
     /// On restore this comes from the same validated outer ledger, never from
     /// the industry snapshot's own claim or a replay of a purchase.
@@ -117,6 +127,7 @@ pub struct IndustryFrame {
 pub struct IndustryState {
     world: WorldIdentity,
     forest: ForestWorldIdentity,
+    settings: IndustrySettings,
     supply: GlobalSupply,
     robots: GlobalAutomation,
     order_frontier: [Option<u32>; 2],
@@ -125,6 +136,12 @@ pub struct IndustryState {
 }
 impl IndustryState {
     pub fn new(settings: IndustrySettings, owner: &impl IndustryAuthority) -> Result<Self, String> {
+        if owner.confirmed_industry_order_count()!=0 {
+            return Err("fresh industry requires empty canonical industry ledger".into());
+        }
+        Self::new_detached(settings,owner)
+    }
+    fn new_detached(settings: IndustrySettings, owner: &impl IndustryAuthority) -> Result<Self, String> {
         let world = owner.world_identity();
         let forest = owner.forest_identity().clone();
         forest.validate()?;
@@ -137,6 +154,7 @@ impl IndustryState {
         }
         Ok(Self {
             world, forest,
+            settings: settings.clone(),
             supply: GlobalSupply::new(settings.supply, frost.radius_m())?,
             robots: GlobalAutomation::new(settings.robots, frost)?,
             order_frontier: [None; 2], last_tick: None, faulted: false,
@@ -152,6 +170,7 @@ impl IndustryState {
         }
         Ok(())
     }
+    pub fn frozen_identity_bytes(&self)->Result<Vec<u8>,String> { self.settings.frozen_identity_bytes() }
     pub fn supply(&self) -> &GlobalSupply { &self.supply }
     pub fn robots(&self) -> &GlobalAutomation { &self.robots }
     pub fn last_tick(&self) -> Option<u64> { self.last_tick }
@@ -184,17 +203,24 @@ impl IndustryState {
     ) -> Result<BuildingId, String> {
         self.check_owner(owner)?;
         self.check_order(order)?;
+        self.validate_orders(owner)?;
         let actor = owner.actor_ground(order.player).ok_or("missing authenticated builder position")?;
         let item = IndustryItem::Building { id: quote.building().id, kind: quote.building().kind };
         // The child validates placement first and invokes debit only after all
         // fallible local checks. Sequential borrows of the same host only.
+        let world=self.world;
+        let frozen=self.frozen_identity_bytes()?;
         let owner = RefCell::new(owner);
         let id = self.supply.confirm_purchase(
             quote,order,actor,
             |p,k,l| owner.borrow().verified_build(p,k,l),
-            |order,euros| owner.borrow_mut().debit_industry_once(PaidIndustryOrder { order,item,euros }),
+            |order,euros| owner.borrow_mut().debit_industry_once(IndustryDebitQuote(world,frozen,PaidIndustryOrder { order,item,euros })),
         )?;
         self.order_frontier[usize::from(order.player)] = Some(order.seq);
+        if let Err(error)=self.validate_orders(&**owner.borrow()) {
+            self.faulted=true;
+            return Err(error);
+        }
         Ok(id)
     }
     pub fn buy_robot<A: IndustryAuthority>(
@@ -202,6 +228,7 @@ impl IndustryState {
     ) -> Result<RobotId, String> {
         self.check_owner(owner)?;
         self.check_order(order)?;
+        self.validate_orders(owner)?;
         // The actual host's purchase and spawn policy must also verify current
         // station access/actor reach; no remote unsigned automated purchase.
         if owner.actor_ground(order.player).is_none()
@@ -210,13 +237,19 @@ impl IndustryState {
             return Err("robot purchase/station access not authorized".into());
         }
         let item = IndustryItem::Robot { id: self.robots.next_robot_id(), kind };
+        let world=self.world;
+        let frozen=self.frozen_identity_bytes()?;
         let owner = RefCell::new(owner);
         let id = self.robots.buy_robot(
             kind,ground,order,
             |p,k| owner.borrow().verified_robot_ground(None,k,p),
-            |order,euros| owner.borrow_mut().debit_industry_once(PaidIndustryOrder { order,item,euros }),
+            |order,euros| owner.borrow_mut().debit_industry_once(IndustryDebitQuote(world,frozen,PaidIndustryOrder { order,item,euros })),
         )?;
         self.order_frontier[usize::from(order.player)] = Some(order.seq);
+        if let Err(error)=self.validate_orders(&**owner.borrow()) {
+            self.faulted=true;
+            return Err(error);
+        }
         Ok(id)
     }
     pub fn assign_robot(
@@ -337,6 +370,23 @@ impl IndustryState {
         Ok(bytes)
     }
 
+    /// Both chunks have already passed complete detached restore. Keep the
+    /// immutable supply discoveries and confirmed topology across overwrite;
+    /// robot positions, jobs and energy stocks are real mutable state.
+    pub(crate) fn validate_checkpoint_successor(old:&[u8],new:&[u8])->Result<(),String> {
+        fn decode(bytes:&[u8])->Result<IndustrySnapshot,String> {
+            if bytes.is_empty()||bytes.len()>MAX_INDUSTRY_BYTES {return Err("invalid industry successor size".into());}
+            let (s,rest)=postcard::take_from_bytes::<IndustrySnapshot>(bytes).map_err(|e|e.to_string())?;
+            if !rest.is_empty()||s.schema!=INDUSTRY_SCHEMA {return Err("invalid industry successor schema".into());}
+            Ok(s)
+        }
+        let a=decode(old)?; let b=decode(new)?;
+        if a.world!=b.world||a.forest!=b.forest||a.source_frontier>b.source_frontier
+            ||a.last_tick>b.last_tick||a.order_frontier.iter().zip(b.order_frontier).any(|(x,y)|*x>y)
+        {return Err("industry checkpoint source/tick/order rollback".into());}
+        a.supply.validate_successor(&b.supply)
+    }
+
     /// Detached reconstruction against the already validated *same* outer
     /// world, frost, frozen settings, source frontier and actual paid ledger.
     /// Install this state together with the other checkpoint components only
@@ -354,7 +404,7 @@ impl IndustryState {
         }
         // Validate the actual expected WorldIdentity and ForestWorldIdentity,
         // not just two frost masks with the same resolution and radius.
-        let mut state = Self::new(settings.clone(),owner)?;
+        let mut state = Self::new_detached(settings.clone(),owner)?;
         if snap.world != state.world || snap.forest != state.forest
             || postcard::to_stdvec(&snap.forest).map_err(|e| e.to_string())?
                 != postcard::to_stdvec(&state.forest).map_err(|e| e.to_string())?

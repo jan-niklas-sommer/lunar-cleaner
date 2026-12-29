@@ -945,6 +945,9 @@ impl GlobalCoopHost {
     ) -> Result<bool, String> {
         self.network.publish_object_delta(binding, delta)
     }
+    pub(crate) fn publish_world_time(&mut self, state: crate::global_world_time::WorldTimeSnapshot, force_latest:bool) -> Result<bool, String> {
+        self.network.publish_world_time(state,force_latest)
+    }
     pub fn join_ticket(&self) -> JoinTicket {
         self.network.join_ticket()
     }
@@ -1270,6 +1273,13 @@ impl GlobalCoopGuest {
     pub fn session(&self) -> Option<u64> {
         self.surface()?;
         Some(self.network.binding()?.session)
+    }
+    pub(crate) fn enable_world_time_replication(&mut self) -> Result<(), String> {
+        self.network.enable_world_time_replication()
+    }
+    pub(crate) fn confirmed_world_time(&self) -> Option<crate::global_world_time::WorldTimeSnapshot> {
+        self.surface()?;
+        self.network.confirmed_world_time()
     }
     pub fn enable_object_replication(&mut self) -> Result<(), String> {
         self.network.enable_object_replication()

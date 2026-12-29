@@ -196,6 +196,12 @@ impl PaidRank {
         self.order==other.order && self.node==other.node && self.euros.to_bits()==other.euros.to_bits()
     }
 }
+/// Exact already-checked rank quote; no network deserializer or public
+/// constructor. The canonical external debit owner consumes it once.
+pub struct RankDebitQuote(WorldIdentity,Vec<u8>,PaidRank);
+impl RankDebitQuote {
+    pub fn consume(self)->(WorldIdentity,Vec<u8>,PaidRank) { (self.0,self.1,self.2) }
+}
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum DebitResult {
     Committed(PaidRank),
@@ -216,7 +222,7 @@ pub trait ResearchAuthority {
     fn confirmed_frontier(&self)->u64;
     fn available_team_balance(&self)->f64;
     fn authorize_rank_order(&self,order:OrderId,node:ResearchNode)->bool;
-    fn debit_rank_once(&mut self,record:PaidRank)->Result<DebitResult,String>;
+    fn debit_rank_once(&mut self,quote:RankDebitQuote)->Result<DebitResult,String>;
     fn confirmed_rank_order(&self,record:PaidRank)->bool;
     fn confirmed_rank_order_count(&self)->usize;
 }
@@ -295,6 +301,7 @@ impl GlobalResearch {
     }
     pub fn rank(&self,t:ResearchTrack)->u8 { self.levels[t.index()] }
     pub fn levels(&self)->[u8;5] { self.levels }
+    pub fn frozen_identity_bytes(&self)->Result<Vec<u8>,String> {self.profile.frozen_identity_bytes()}
     pub fn faulted(&self)->bool { self.faulted }
     pub fn effects(&self)->ResearchEffects {
         let r=|t| self.profile.curve(t).factor(self.rank(t));
@@ -364,7 +371,7 @@ impl GlobalResearch {
         }
         if self.paid_len>=MAX_PURCHASES { return Err("research record capacity exhausted".into()); }
         let proposed=PaidRank {order,node,euros:quote.price.ok_or("invalid research price")?};
-        let receipt=match owner.debit_rank_once(proposed) {
+        let receipt=match owner.debit_rank_once(RankDebitQuote(self.world,self.frozen_identity_bytes()?,proposed)) {
             Ok(DebitResult::Rejected)=> {
                 if owner.confirmed_rank_order(proposed) {
                     self.faulted=true;

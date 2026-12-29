@@ -20,6 +20,10 @@ mod cozy_menu;
 mod native_book;
 #[path = "support/forest_session_interface.rs"]
 mod native_interface;
+#[path = "support/forest_session_audio.rs"]
+mod native_audio;
+#[path = "../src/forest_planet/global_session_audio.rs"]
+mod global_session_audio;
 #[path = "../src/forest_planet/global_map_adapter.rs"]
 mod global_map_adapter;
 #[path = "../src/forest_planet/global_map_controller.rs"]
@@ -1066,6 +1070,7 @@ fn main() -> AppExit {
                     .after(GlobalStreamingRenderSet),
             );
     }
+    let native_audio_root=(session_role.is_some()||fieldbook).then(||PathBuf::from(&root));
     app.insert_resource(WorldView {
         terrain,
         layout,
@@ -1176,6 +1181,7 @@ fn main() -> AppExit {
                 .before(GlobalStreamingRenderSet),
         );
     }
+    if let Some(root)=native_audio_root {native_audio::install(&mut app,root,fieldbook);}
     if fieldbook { native_book::install(&mut app); }
     if vehicles {
         fleet::Fleet::install(&mut app);
@@ -2033,6 +2039,7 @@ fn native_session_dispatch(
     world: &mut World,
     contacts: &mut bevy::ecs::system::SystemState<SceneContactQuery>,
 ) {
+    native_audio::begin_frame(world);
     if !world.contains_resource::<NativeSessionPlay>() { return; }
     world.resource_scope(|world, mut play: Mut<NativeSessionPlay>| {
         let Some((mut input, dt)) = play.queued.take() else { return };
@@ -2046,6 +2053,7 @@ fn native_session_dispatch(
                     input.simulation_paused = true;
                     play.status = "Entwicklungs-Session: Gast ausserhalb der bestaetigten Nahregion; erneut verbinden.".into();
                 }
+                let ready_for_audio=native_audio::ready_before_dispatch(world,&play,&pilot,&stream,input);
                 let tick = {
                     let scene = contacts.get(world).expect("session native scene query");
                     let view = world.resource::<WorldView>();
@@ -2089,6 +2097,9 @@ fn native_session_dispatch(
                                 }
                             }
                         }
+                        // One real post-dispatch read; actual audio presentation
+                        // later validates the current scene and guest camera again.
+                        native_audio::record(world,&play,&tick,input,ready_for_audio);
                     }
                     Err(e) => {
                         native_book::reject_shop_result(world);

@@ -140,6 +140,31 @@ pub(crate) struct SupplySnapshot {
     orders: [Option<u32>; 2],
     last_tick: Option<u64>,
 }
+impl SupplySnapshot {
+    /// Both states are detached-restore validated. Discovered fields and
+    /// purchased stationary buildings cannot disappear or change location.
+    /// Stored energy may legitimately rise or fall across frames.
+    pub(crate) fn validate_successor(&self,new:&Self)->Result<(),String> {
+        fn same_ground(a:DVec3,b:DVec3)->bool {
+            a.x.to_bits()==b.x.to_bits()&&a.y.to_bits()==b.y.to_bits()&&a.z.to_bits()==b.z.to_bits()
+        }
+        if self.settings!=new.settings||self.radius_m.to_bits()!=new.radius_m.to_bits()
+            ||self.next_id>new.next_id||self.revision>new.revision||self.last_tick>new.last_tick
+            ||self.buildings.len()>new.buildings.len()||self.revealed.len()>new.revealed.len()
+            ||self.orders.iter().zip(new.orders).any(|(a,b)|*a>b)
+            ||!self.buildings.iter().zip(&new.buildings).all(|(a,b)|
+                a.building.id==b.building.id&&a.building.kind==b.building.kind
+                &&same_ground(a.building.ground,b.building.ground)
+                &&a.paid.order==b.paid.order&&a.paid.euros.to_bits()==b.paid.euros.to_bits())
+        {return Err("restored supply loses or changes accepted stationary topology".into());}
+        for (id,ground) in &self.revealed {
+            let i=new.revealed.binary_search_by_key(id,|(id,_)|*id)
+                .map_err(|_|"revealed gas field removed")?;
+            if !same_ground(*ground,new.revealed[i].1) {return Err("revealed gas field anchor rewritten".into());}
+        }
+        Ok(())
+    }
+}
 fn bounded_buildings<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<BuildingRow>, D::Error> {
     bounded_rows::<D, BuildingRow, MAX_BUILDINGS>(d)
 }

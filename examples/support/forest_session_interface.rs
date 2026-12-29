@@ -91,6 +91,7 @@ fn map_tick(world:&mut World) {
         focused,captured,competing_modal:menu||shop,fleet_owns_toggle:false,allow_map:active,
         heat_held:world.resource::<ButtonInput<MouseButton>>().pressed(MouseButton::Left)};
     let previous_rearm=world.resource::<NativeMapFrame>().decision.block_heat_until_release;
+    let was_open=world.get_resource::<GlobalMapUi>().is_some_and(|ui|ui.is_open());
     let dt_s=world.resource::<Time>().delta_secs();
     let mut decision=if has_adapter&&world.contains_resource::<GlobalMapUi>() {
         world.resource_scope(|world,mut controller:Mut<GlobalMapController>| {
@@ -127,7 +128,12 @@ fn map_tick(world:&mut World) {
         if decision.consumed_escape {keys.clear_just_pressed(KeyCode::Escape);}
     }
     if let Some(error)=decision.error.as_ref() {
+        if decision.consumed_toggle||decision.consumed_escape {native_audio::menu_cue(world,global_session_audio::MenuCue::Reject);}
         if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>() {play.status=error.clone();}
+    } else if decision.open&&!was_open {
+        native_audio::menu_cue(world,global_session_audio::MenuCue::Activate);
+    } else if was_open&&!decision.open&&(decision.consumed_toggle||decision.consumed_escape) {
+        native_audio::menu_cue(world,global_session_audio::MenuCue::Back);
     }
     *world.resource_mut::<NativeMapFrame>()=NativeMapFrame {decision,coherent_before_tick:ready};
 }

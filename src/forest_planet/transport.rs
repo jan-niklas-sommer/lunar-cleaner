@@ -15,6 +15,7 @@ use super::{
     },
     thaw::{FrostSnapshot, FrostSurface, FrostTileSnapshot, FrostTileState},
 };
+use crate::global_world_time::WorldTimeSnapshot;
 use bevy::math::DVec3;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -27,6 +28,9 @@ pub const MOVEMENT_WIRE_VERSION: u32 = 2;
 pub const POSE_WIRE_VERSION: u32 = 3;
 /// Opt-in, fixed-record host object coating replication (not postcard v1–3).
 pub const OBJECT_WIRE_VERSION: u32 = 4;
+/// Opt-in canonical world time, no new payment or pose sequence.
+pub const WORLD_TIME_WIRE_VERSION: u32 = 5;
+const MAX_WORLD_TIME_WIRE_BYTES: usize = 128;
 const MAX_POSE_WIRE_BYTES: usize = 512;
 /// Matches src/net/transport.rs MAX_MESSAGE: outer WebSocket message boundary.
 /// Includes this header; not a claim that the final whole-world snapshot fits.
@@ -107,6 +111,7 @@ pub enum GuestRequest {
     Movement(GuestMovementIntent),
     EnablePoseReplication,
     EnableObjectReplication,
+    EnableWorldTimeReplication,
 }
 
 /// Host-authored body/camera evidence. All vectors are body-space f64,
@@ -180,6 +185,7 @@ pub enum HostPacket {
         accepted_through: u64,
     },
     PoseSnapshot(HostPoseSnapshot),
+    WorldTimeSnapshot(WorldTimeSnapshot),
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -232,7 +238,7 @@ fn validate_guest(request: &GuestRequest) -> Result<(), WireError> {
                 return Err(malformed("invalid guest movement input sequence/axes/look"));
             }
         }
-        GuestRequest::EnablePoseReplication | GuestRequest::EnableObjectReplication => {}
+        GuestRequest::EnablePoseReplication | GuestRequest::EnableObjectReplication | GuestRequest::EnableWorldTimeReplication => {}
         GuestRequest::Resume { .. } => {} // Future/missing sequence checked by FrostHost::replay_after.
     }
     Ok(())
@@ -428,6 +434,7 @@ fn verify_host(packet: &HostPacket, binding: SessionBinding) -> Result<(), WireE
                 return Err(malformed("invalid movement ACK"));
             }
         }
+        HostPacket::WorldTimeSnapshot(state) => state.validate(binding.world.profile).map_err(malformed)?,
         HostPacket::ReplayComplete { .. } => {}
     }
     Ok(())
@@ -486,6 +493,7 @@ fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireE
         && version != MOVEMENT_WIRE_VERSION
         && version != POSE_WIRE_VERSION
         && version != OBJECT_WIRE_VERSION
+        && version != WORLD_TIME_WIRE_VERSION
     {
         return Err(WireError::WrongVersion { received: version });
     }
@@ -527,6 +535,7 @@ pub fn encode_guest(binding: SessionBinding, request: &GuestRequest) -> Result<V
         GuestRequest::Movement(_) => MOVEMENT_WIRE_VERSION,
         GuestRequest::EnablePoseReplication => POSE_WIRE_VERSION,
         GuestRequest::EnableObjectReplication => OBJECT_WIRE_VERSION,
+        GuestRequest::EnableWorldTimeReplication => WORLD_TIME_WIRE_VERSION,
         _ => FOREST_WIRE_VERSION,
     };
     bytes[8..12].copy_from_slice(&version.to_le_bytes());
@@ -545,6 +554,7 @@ pub fn decode_guest(
         GuestRequest::Movement(_) => MOVEMENT_WIRE_VERSION,
         GuestRequest::EnablePoseReplication => POSE_WIRE_VERSION,
         GuestRequest::EnableObjectReplication => OBJECT_WIRE_VERSION,
+        GuestRequest::EnableWorldTimeReplication => WORLD_TIME_WIRE_VERSION,
         _ => FOREST_WIRE_VERSION,
     };
     if u32::from_le_bytes(bytes[8..12].try_into().unwrap()) != version {
@@ -555,10 +565,17 @@ pub fn decode_guest(
 pub fn encode_host(binding: SessionBinding, packet: &HostPacket) -> Result<Vec<u8>, WireError> {
     binding.validate()?;
     verify_host(packet, binding)?;
+    if let HostPacket::WorldTimeSnapshot(state) = packet {
+        let mut bytes = frame(binding, HOST_ROLE, state)?;
+        if bytes.len() > MAX_WORLD_TIME_WIRE_BYTES { return Err(WireError::Oversize); }
+        bytes[8..12].copy_from_slice(&WORLD_TIME_WIRE_VERSION.to_le_bytes());
+        return Ok(bytes);
+    }
     let mut bytes = frame(binding, HOST_ROLE, packet)?;
     let version = match packet {
         HostPacket::MovementAck { .. } => MOVEMENT_WIRE_VERSION,
         HostPacket::PoseSnapshot(_) => POSE_WIRE_VERSION,
+        HostPacket::WorldTimeSnapshot(_) => WORLD_TIME_WIRE_VERSION,
         _ => FOREST_WIRE_VERSION,
     };
     if version == POSE_WIRE_VERSION && bytes.len() > MAX_POSE_WIRE_BYTES {
@@ -570,6 +587,13 @@ pub fn encode_host(binding: SessionBinding, packet: &HostPacket) -> Result<Vec<u
 pub fn decode_host(expected: SessionBinding, bytes: &[u8]) -> Result<HostPacket, WireError> {
     let (binding, body) = parse_header(bytes, HOST_ROLE)?;
     binding.ensure_expected(expected)?;
+    if u32::from_le_bytes(bytes[8..12].try_into().unwrap()) == WORLD_TIME_WIRE_VERSION {
+        // Decode only the small fixed-field status type, never a legacy Vec payload.
+        if bytes.len() > MAX_WORLD_TIME_WIRE_BYTES { return Err(WireError::Oversize); }
+        let state: WorldTimeSnapshot = body_decode(body)?;
+        state.validate(binding.world.profile).map_err(malformed)?;
+        return Ok(HostPacket::WorldTimeSnapshot(state));
+    }
     if is_object_frame(bytes) {
         return Err(WireError::UnexpectedPacket);
     }
@@ -583,6 +607,7 @@ pub fn decode_host(expected: SessionBinding, bytes: &[u8]) -> Result<HostPacket,
     let version = match packet {
         HostPacket::MovementAck { .. } => MOVEMENT_WIRE_VERSION,
         HostPacket::PoseSnapshot(_) => POSE_WIRE_VERSION,
+        HostPacket::WorldTimeSnapshot(_) => WORLD_TIME_WIRE_VERSION,
         _ => FOREST_WIRE_VERSION,
     };
     if u32::from_le_bytes(bytes[8..12].try_into().unwrap()) != version {
@@ -964,6 +989,28 @@ mod tests {
     const PEER: u64 = 2;
     fn binding(session: u64) -> SessionBinding {
         SessionBinding::new(WORLD, PEER, session).unwrap()
+    }
+    #[test]
+    fn world_time_opt_in_is_bounded_and_exactly_binding_scoped() {
+        let b = binding(1);
+        let request = encode_guest(b, &GuestRequest::EnableWorldTimeReplication).unwrap();
+        assert_eq!(u32::from_le_bytes(request[8..12].try_into().unwrap()), WORLD_TIME_WIRE_VERSION);
+        assert_eq!(*decode_guest(b,&request).unwrap().request(), GuestRequest::EnableWorldTimeReplication);
+        let mut clock = crate::global_world_time::GlobalWorldTime::fresh(WORLD.profile).unwrap();
+        clock.advance_confirmed(1,0.07).unwrap();
+        let state = clock.snapshot();
+        let packet = HostPacket::WorldTimeSnapshot(state);
+        let bytes = encode_host(b,&packet).unwrap();
+        assert!(bytes.len() <= MAX_WORLD_TIME_WIRE_BYTES);
+        assert_eq!(decode_host(b,&bytes).unwrap(),packet);
+        assert_eq!(decode_host(binding(2),&bytes).unwrap_err(),WireError::ForeignSession);
+        let foreign = SessionBinding::new(WorldIdentity{epoch:WORLD.epoch+1,..WORLD}, PEER,1).unwrap();
+        assert_eq!(decode_host(foreign,&bytes).unwrap_err(),WireError::ForeignWorld);
+        let invalid = WorldTimeSnapshot{authority_profile:WORLD.profile+1,..state};
+        assert!(encode_host(b,&HostPacket::WorldTimeSnapshot(invalid)).is_err());
+        // Existing v1 status stays v1; no opt-in changes its discriminant/codec.
+        let ack = encode_host(b,&HostPacket::Ack{accepted_through:1,host_sequence:1}).unwrap();
+        assert_eq!(u32::from_le_bytes(ack[8..12].try_into().unwrap()),FOREST_WIRE_VERSION);
     }
     fn host() -> FrostHost {
         let mut h = FrostHost::new(

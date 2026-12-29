@@ -9,7 +9,7 @@ use crate::{
         GlobalObjectMarks, MAX_OBJECT_MARKS, ObjectMarkEntry, ObjectMarkSnapshot,
         restore_object_marks_for_layout,
     },
-    global_save_adapter::{self, GlobalSaveProfile},
+    global_save_adapter::{self, GlobalSaveProfile, LoadedGlobal},
     global_story_adapter::GlobalStoryAdapter,
     layout::{ForestLayout, VegetationId, VillageId},
     preview_economy::ForestEconomy,
@@ -47,7 +47,7 @@ const MAX_PAYLOAD_BYTES: usize = OBJECT_CHUNK_HEADER_LEN
     + MAX_STORY_BYTES
     + MAX_NETWORK_BYTES
     + MAX_OBJECT_BYTES;
-const MAX_FILE_BYTES: usize = HEADER_LEN + MAX_PAYLOAD_BYTES;
+pub(crate) const MAX_FILE_BYTES: usize = HEADER_LEN + MAX_PAYLOAD_BYTES;
 const MAX_PEERS: usize = 64;
 
 pub struct CheckpointContext<'a> {
@@ -367,16 +367,37 @@ fn capture_global_checkpoint_inner(
     replica: Option<&ReplicaSnapshot>,
     object_marks: Option<ObjectMarkSnapshot>,
 ) -> Result<GlobalCheckpoint, String> {
-    if context.sandbox != economy.sandbox() {
-        return Err("checkpoint sandbox/normal role mismatch".into());
+    let profile =
+        global_checkpoint_network_profile(context.profile, economy, context.story_settings)?;
+    let checkpoint = capture_checkpoint_payload(
+        context, frost, economy, story, replica, object_marks, profile,
+    )?;
+    // The legacy route still proves its exact tool-only restore, with its
+    // immutable default identity and byte-for-byte V1/V2 codec.
+    restore_global_checkpoint(context, &checkpoint, checkpoint.expectation())?;
+    Ok(checkpoint)
+}
+
+/// Internal structural payload constructor for the explicit extended adapter.
+/// The caller must validate the typed external ledger before use; this
+/// function is deliberately NOT a file writer or a public save acceptance.
+pub(crate) fn capture_checkpoint_payload(
+    context: &CheckpointContext<'_>,
+    frost: &FrostSurface,
+    economy: &ForestEconomy,
+    story: &GlobalStoryAdapter,
+    replica: Option<&ReplicaSnapshot>,
+    object_marks: Option<ObjectMarkSnapshot>,
+    profile: u64,
+) -> Result<GlobalCheckpoint, String> {
+    if context.sandbox != economy.sandbox() || profile == 0 {
+        return Err("checkpoint sandbox/normal role or profile mismatch".into());
     }
     let forest = global_save_adapter::capture_global(context.profile, frost, economy)?;
     let story_snapshot = story
         .checkpoint(frost, economy.area())
         .map_err(|e| e.to_string())?;
     let story_sequence = story.last_source_sequence();
-    let profile =
-        global_checkpoint_network_profile(context.profile, economy, context.story_settings)?;
     let network = replica
         .map(|s| NetworkFrontier::from_snapshot(s, &forest, profile, story_sequence))
         .transpose()?;
@@ -388,9 +409,6 @@ fn capture_global_checkpoint_inner(
         network,
         object_marks,
     };
-    // Prove the captured combination really can be restored using the frozen
-    // expected settings and actual balancing, before returning it to writer.
-    restore_global_checkpoint(context, &checkpoint, checkpoint.expectation())?;
     Ok(checkpoint)
 }
 
@@ -398,6 +416,56 @@ pub fn restore_global_checkpoint(
     context: &CheckpointContext<'_>,
     checkpoint: &GlobalCheckpoint,
     expectation: CheckpointExpectation,
+) -> Result<LoadedGlobalCheckpoint, String> {
+    if checkpoint.source_sequence < expectation.minimum_source_sequence {
+        return Err("checkpoint older than trusted source frontier".into());
+    }
+    match (expectation.authority, checkpoint.network.as_ref()) {
+        (AuthorityExpectation::Solo, None) => {}
+        (AuthorityExpectation::Host(expected), Some(n))
+            if expected.is_none_or(|w| w == n.world) => {}
+        _ => return Err("checkpoint network/solo role or expected world/epoch mismatch".into()),
+    }
+    let loaded = global_save_adapter::restore_global_snapshot(
+        context.profile,
+        &checkpoint.forest,
+        context.asset_root,
+        context.sandbox,
+    )?;
+    let actual_profile = global_checkpoint_network_profile(
+        context.profile,
+        &loaded.economy,
+        context.story_settings,
+    )?;
+    restore_checkpoint_structure_inner(context, checkpoint, expectation, loaded, actual_profile)
+}
+
+/// Internal extended adapter bridge: accepts only a *detached*, already
+/// typed-ledger-validated load that exactly recaptures this ForestSave.
+/// The extended owner must compute its immutable profile independently.
+/// No raw spend parameter, file input/output API, second authoritative mask
+/// or relaxation of the public default V1/V2 tool-only loader.
+pub(crate) fn restore_checkpoint_structure(
+    context: &CheckpointContext<'_>,
+    checkpoint: &GlobalCheckpoint,
+    expectation: CheckpointExpectation,
+    loaded: LoadedGlobal,
+    actual_profile: u64,
+) -> Result<LoadedGlobalCheckpoint, String> {
+    if loaded.paid_area_m2.to_bits() != checkpoint.forest.wallet.paid_area_m2.to_bits()
+        || global_save_adapter::capture_global(context.profile, &loaded.frost, &loaded.economy)?
+            != checkpoint.forest
+    {
+        return Err("extended prepared state differs from exact checkpoint wallet/frost".into());
+    }
+    restore_checkpoint_structure_inner(context, checkpoint, expectation, loaded, actual_profile)
+}
+fn restore_checkpoint_structure_inner(
+    context: &CheckpointContext<'_>,
+    checkpoint: &GlobalCheckpoint,
+    expectation: CheckpointExpectation,
+    loaded: LoadedGlobal,
+    actual_profile: u64,
 ) -> Result<LoadedGlobalCheckpoint, String> {
     // Bind the caller's story layout to the actual existing GlobalSaveProfile,
     // not merely to a same-seed/radius world with a different layout recipe.
@@ -421,17 +489,6 @@ pub fn restore_global_checkpoint(
             if expected.is_none_or(|w| w == n.world) => {}
         _ => return Err("checkpoint network/solo role or expected world/epoch mismatch".into()),
     }
-    let loaded = global_save_adapter::restore_global_snapshot(
-        context.profile,
-        &checkpoint.forest,
-        context.asset_root,
-        context.sandbox,
-    )?;
-    let actual_profile = global_checkpoint_network_profile(
-        context.profile,
-        &loaded.economy,
-        context.story_settings,
-    )?;
     if checkpoint.authority_profile == 0 || checkpoint.authority_profile != actual_profile {
         return Err("checkpoint immutable authority profile differs".into());
     }
@@ -708,6 +765,11 @@ fn parse(bytes: &[u8]) -> Result<GlobalCheckpoint, String> {
         object_marks,
     })
 }
+/// Bounded structural read for the explicit extended wrapper. Never a
+/// restore or acceptance: all typed extension and base validators still run.
+pub(crate) fn decode_checkpoint_payload(bytes: &[u8]) -> Result<GlobalCheckpoint, String> {
+    parse(bytes)
+}
 pub fn decode_global_checkpoint(
     bytes: &[u8],
     context: &CheckpointContext<'_>,
@@ -730,16 +792,22 @@ fn explicit_path(path: &Path) -> Result<(), String> {
     Ok(())
 }
 fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    read_checkpoint_bytes(path, MAX_FILE_BYTES)
+}
+/// Shared bounded native slot input only. Each codec still requires its own
+/// complete schema/authority/profile validation before accepting bytes.
+pub(crate) fn read_checkpoint_bytes(path: &Path, max_bytes: usize) -> Result<Vec<u8>, String> {
+    explicit_path(path)?;
     let m = fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if !m.file_type().is_file() || m.file_type().is_symlink() || m.len() > MAX_FILE_BYTES as u64 {
+    if !m.file_type().is_file() || m.file_type().is_symlink() || m.len() > max_bytes as u64 {
         return Err("refusing nonregular/oversized checkpoint source".into());
     }
     let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut bytes = Vec::new();
-    file.take((MAX_FILE_BYTES + 1) as u64)
+    file.take((max_bytes.checked_add(1).ok_or("invalid checkpoint read bound")?) as u64)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    if bytes.len() > MAX_FILE_BYTES {
+    if bytes.len() > max_bytes {
         return Err("checkpoint stream exceeds codec limit".into());
     }
     Ok(bytes)
@@ -771,7 +839,7 @@ pub fn load_global_checkpoint_successor(
     Ok(loaded)
 }
 
-fn validate_successor(old: &GlobalCheckpoint, new: &GlobalCheckpoint) -> Result<(), String> {
+pub(crate) fn validate_successor(old: &GlobalCheckpoint, new: &GlobalCheckpoint) -> Result<(), String> {
     old.forest.validate_for_world(&new.forest.world)?;
     let a = &old.forest.wallet;
     let b = &new.forest.wallet;
@@ -954,6 +1022,23 @@ fn write_checkpoint_inner(
     explicit_path(path)?;
     restore_global_checkpoint(context, checkpoint, checkpoint.expectation())?;
     let bytes = frame(checkpoint)?;
+    publish_validated_checkpoint_bytes(path, &bytes, MAX_FILE_BYTES, allow_existing, |old_bytes| {
+        let old = parse(old_bytes)?;
+        restore_global_checkpoint(context, &old, checkpoint.expectation())?;
+        validate_successor(&old, checkpoint)
+    })
+}
+
+/// Shared *internal* file primitive only: the owning codec must first fully
+/// validate the new checkpoint and use its own complete old-schema restore
+/// plus monotone successor guard below. No gameplay or raw spend restore is
+/// exposed here. Trusted owner serializer remains mandatory.
+pub(crate) fn publish_validated_checkpoint_bytes(
+    path:&Path, bytes:&[u8], max_bytes:usize, allow_existing:bool,
+    validate_old:impl FnOnce(&[u8])->Result<(),String>,
+)->Result<(),String> {
+    explicit_path(path)?;
+    if bytes.is_empty()||bytes.len()>max_bytes {return Err("invalid checkpoint publication bound".into());}
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -964,10 +1049,8 @@ fn write_checkpoint_inner(
             if !m.file_type().is_file() || m.file_type().is_symlink() {
                 return Err("refusing nonregular checkpoint destination".into());
             }
-            let old_bytes = read_bytes(path)?;
-            let old = parse(&old_bytes)?;
-            restore_global_checkpoint(context, &old, checkpoint.expectation())?;
-            validate_successor(&old, checkpoint)?;
+            let old_bytes = read_checkpoint_bytes(path,max_bytes)?;
+            validate_old(&old_bytes)?;
             Some(old_bytes)
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
@@ -975,12 +1058,12 @@ fn write_checkpoint_inner(
     };
     let (temp, mut file) =
         create_temp(parent).map_err(|e| format!("reserve checkpoint temp: {e}"))?;
-    file.write_all(&bytes)
+    file.write_all(bytes)
         .and_then(|_| file.sync_all())
         .map_err(|e| format!("write/sync checkpoint temp: {e}"))?;
     drop(file);
     if let Some(old) = existing {
-        if read_bytes(path)? != old {
+        if read_checkpoint_bytes(path,max_bytes)? != old {
             return Err("checkpoint destination changed during atomic write".into());
         }
         fs::rename(&temp.0, path)

@@ -17,6 +17,7 @@ use super::{
         HostPoseSnapshot, ObjectHostPacket, ObjectWireDelta, ObjectWireSnapshot, SessionBinding,
     },
 };
+use crate::global_world_time::WorldTimeSnapshot;
 use bevy::{math::DVec3, prelude::Resource};
 use std::{
     fmt, io,
@@ -258,6 +259,8 @@ struct Link {
     tx: SyncSender<Outgoing>,
     pose_tx: SyncSender<Outgoing>,
     pose_budget: Arc<Budget>,
+    status_tx: SyncSender<Outgoing>,
+    status_budget: Arc<Budget>,
     rx: Mutex<Receiver<NetEvent>>,
     outbound: Arc<Budget>,
     stop: Arc<AtomicBool>,
@@ -268,6 +271,7 @@ struct Worker {
     tx: SyncSender<NetEvent>,
     rx: Receiver<Outgoing>,
     pose_rx: Receiver<Outgoing>,
+    status_rx: Receiver<Outgoing>,
     inbound: Arc<Budget>,
     stop: Arc<AtomicBool>,
     disconnect: Arc<AtomicU64>,
@@ -286,6 +290,7 @@ impl Drop for Link {
 fn link_pair() -> (Link, Worker) {
     let (to_worker, from_main) = mpsc::sync_channel(QUEUE_MESSAGES);
     let (pose_tx, pose_rx) = mpsc::sync_channel(1);
+    let (status_tx, status_rx) = mpsc::sync_channel(1);
     let (to_main, from_worker) = mpsc::sync_channel(QUEUE_MESSAGES);
     let stop = Arc::new(AtomicBool::new(false));
     let disconnect = Arc::new(AtomicU64::new(0));
@@ -295,6 +300,8 @@ fn link_pair() -> (Link, Worker) {
             tx: to_worker,
             pose_tx,
             pose_budget: Budget::new(),
+            status_tx,
+            status_budget: Budget::new(),
             rx: Mutex::new(from_worker),
             outbound: Budget::new(),
             stop: stop.clone(),
@@ -305,6 +312,7 @@ fn link_pair() -> (Link, Worker) {
             tx: to_main,
             rx: from_main,
             pose_rx,
+            status_rx,
             inbound: Budget::new(),
             stop,
             disconnect,
@@ -331,6 +339,14 @@ impl Link {
             self.pose_tx
                 .try_send(Outgoing { connection, frame })
                 .is_ok()
+        })
+    }
+    /// Separate one-slot tiny status reservation. This never borrows a paid
+    /// queue slot or the pose reservation, even when both are eligible in a
+    /// slow frame. Caller retries a newer confirmed snapshot on backpressure.
+    fn try_send_status(&self, connection: u64, bytes: Vec<u8>) -> bool {
+        self.status_budget.reserve(bytes).ok().is_some_and(|frame| {
+            self.status_tx.try_send(Outgoing {connection,frame}).is_ok()
         })
     }
     fn close(&self, connection: u64) {
@@ -423,14 +439,23 @@ fn connection_loop(
                 Err(TryRecvError::Disconnected) => return "Forest preview stopped".into(),
             }
         }
-        // Optional one-slot lane never consumes a reliable queue slot or byte
-        // reservation. Paid frost/ACK/recovery is always drained first.
+        // Both independently bounded optional slots are serviced only after
+        // paid frost/control/ACK/recovery. Pose first, then at most one time
+        // status: neither can starve the other at a low simulation frame rate.
         if reliable_drained {
             if let Ok(mut outgoing) = worker.pose_rx.try_recv() {
                 if outgoing.connection == connection {
                     let bytes = std::mem::take(&mut outgoing.frame.bytes);
                     if let Err(e) = ws.send(Message::Binary(bytes.into())) {
                         return format!("Forest pose send: {e}");
+                    }
+                }
+            }
+            if let Ok(mut outgoing) = worker.status_rx.try_recv() {
+                if outgoing.connection == connection {
+                    let bytes = std::mem::take(&mut outgoing.frame.bytes);
+                    if let Err(e) = ws.send(Message::Binary(bytes.into())) {
+                        return format!("Forest optional status send: {e}");
                     }
                 }
             }
@@ -952,6 +977,8 @@ pub struct PreviewCoopHost {
     pose_enabled: bool,
     object_enabled: bool,
     object_sent: Option<(u64, u64)>,
+    world_time_enabled: bool,
+    world_time_sent: Option<WorldTimeSnapshot>,
     pose_sequence: u64,
     last_pose_tick: u64,
     last_pose_at: Option<f64>,
@@ -1124,6 +1151,8 @@ impl PreviewCoopHost {
             pose_enabled: false,
             object_enabled: false,
             object_sent: None,
+            world_time_enabled: false,
+            world_time_sent: None,
             pose_sequence: 0,
             last_pose_tick: 0,
             last_pose_at: None,
@@ -1284,9 +1313,27 @@ impl PreviewCoopHost {
         self.send_object_active(id, current, ObjectHostPacket::Delta { sequence, delta })?;
         Ok(true)
     }
+    /// Existing authenticated presentation lane only. A blocked status queue
+    /// does not displace a paid message or mutate the world. The next eligible
+    /// confirmed snapshot can be sent without requiring all intervening frames.
+    pub fn publish_world_time(&mut self, state: WorldTimeSnapshot, force_latest:bool) -> Result<bool, String> {
+        let Some((id, binding)) = self.active else { return Ok(false); };
+        if !self.world_time_enabled { return Ok(false); }
+        state.validate(binding.world.profile).map_err(str::to_string)?;
+        if let Some(old) = self.world_time_sent {
+            old.validate_successor(state).map_err(str::to_string)?;
+            if old == state || (!force_latest && state.phase_tick - old.phase_tick < 3) { return Ok(false); }
+        }
+        let bytes = transport::encode_host(binding, &HostPacket::WorldTimeSnapshot(state)).map_err(error)?;
+        if !self.link.try_send_status(id, bytes) { return Ok(false); }
+        self.world_time_sent = Some(state);
+        Ok(true)
+    }
     fn close_current(&mut self) {
         self.object_enabled = false;
         self.object_sent = None;
+        self.world_time_enabled = false;
+        self.world_time_sent = None;
         if let Some((id, _)) = self.active.take() {
             self.link.close(id);
         }
@@ -1578,6 +1625,8 @@ impl PreviewCoopHost {
         self.pose_enabled = false;
         self.object_enabled = false;
         self.object_sent = None;
+        self.world_time_enabled = false;
+        self.world_time_sent = None;
         self.pose_sequence = 0;
         self.last_pose_tick = 0;
         self.last_pose_at = None;
@@ -1604,6 +1653,10 @@ impl PreviewCoopHost {
         match *request.request() {
             GuestRequest::EnableObjectReplication => {
                 self.object_enabled = true;
+                Ok(None)
+            }
+            GuestRequest::EnableWorldTimeReplication => {
+                self.world_time_enabled = true;
                 Ok(None)
             }
             GuestRequest::EnablePoseReplication => {
@@ -1814,6 +1867,11 @@ pub struct PreviewCoopGuest {
     pose_requested: bool,
     object_requested: bool,
     object_received: Option<(u64, u64)>,
+    world_time_requested: bool,
+    world_time_current: Option<(SessionBinding, WorldTimeSnapshot)>,
+    // Never displayed after binding loss; retained only to reject rollback
+    // on a later authenticated same-world rejoin.
+    world_time_frontier: Option<WorldTimeSnapshot>,
     confirmed_pose: Option<HostPoseSnapshot>,
     recovering: bool,
     dead_reported: bool,
@@ -1835,6 +1893,9 @@ impl PreviewCoopGuest {
             pose_requested: false,
             object_requested: false,
             object_received: None,
+            world_time_requested: false,
+            world_time_current: None,
+            world_time_frontier: None,
             confirmed_pose: None,
             recovering: false,
             dead_reported: false,
@@ -1861,6 +1922,8 @@ impl PreviewCoopGuest {
         self.pose_requested = false;
         self.object_requested = false;
         self.object_received = None;
+        self.world_time_requested = false;
+        self.world_time_current = None;
         self.confirmed_pose = None;
         self.recovering = false;
         self.dead_reported = false;
@@ -1874,6 +1937,8 @@ impl PreviewCoopGuest {
         self.pose_requested = false;
         self.object_requested = false;
         self.object_received = None;
+        self.world_time_requested = false;
+        self.world_time_current = None;
         self.confirmed_pose = None;
         self.last_heat = None;
         self.recovering = false;
@@ -1913,6 +1978,20 @@ impl PreviewCoopGuest {
             self.object_requested = true;
         }
         Ok(())
+    }
+    /// Explicit opt-in; callers only enable this on worlds that negotiated
+    /// the tick/status capability. A read never advances guest phase.
+    pub fn enable_world_time_replication(&mut self) -> Result<(), String> {
+        if !self.world_time_requested {
+            self.send(&GuestRequest::EnableWorldTimeReplication)?;
+            self.world_time_requested = true;
+        }
+        Ok(())
+    }
+    pub fn confirmed_world_time(&self) -> Option<WorldTimeSnapshot> {
+        let binding = self.binding?;
+        let (current, state) = self.world_time_current?;
+        (self.world_time_requested && !self.recovering && current == binding).then_some(state)
     }
     pub fn object_replication_enabled(&self) -> bool {
         self.binding.is_some() && self.object_requested
@@ -2017,6 +2096,8 @@ impl PreviewCoopGuest {
             self.pose_requested = false;
             self.object_requested = false;
             self.object_received = None;
+            self.world_time_requested = false;
+            self.world_time_current = None;
             self.confirmed_pose = None;
             self.recovering = false;
             return Ok(Some(GuestEvent::Ready(binding)));
@@ -2073,6 +2154,16 @@ impl PreviewCoopGuest {
                     );
                 }
                 Ok(Some(GuestEvent::Acknowledged { accepted_through }))
+            }
+            HostPacket::WorldTimeSnapshot(state) => {
+                if !self.world_time_requested { return Err("unsolicited world-time status".into()); }
+                state.validate(binding.world.profile).map_err(str::to_string)?;
+                if let Some(old) = self.world_time_frontier {
+                    old.validate_successor(state).map_err(str::to_string)?;
+                }
+                self.world_time_frontier = Some(state);
+                self.world_time_current = Some((binding,state));
+                Ok(None)
             }
             HostPacket::PoseSnapshot(p) => {
                 if !self.pose_requested || p.guest_accepted_through >= self.next_movement {
@@ -2172,6 +2263,8 @@ impl PreviewCoopGuest {
         if self.binding.is_none() {
             self.object_requested = false;
             self.object_received = None;
+            self.world_time_requested = false;
+            self.world_time_current = None;
             events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }));
         }
         events

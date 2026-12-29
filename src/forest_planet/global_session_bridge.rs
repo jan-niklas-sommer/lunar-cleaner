@@ -34,6 +34,7 @@ use crate::{
     },
     global_save_adapter::{GlobalSaveProfile, restart_global_runtime},
     global_story_adapter::GlobalStoryAdapter,
+    global_world_time::{ConfirmedWorldFrame, GlobalWorldTime, WorldTimeSnapshot},
     layout::ForestLayout,
     preview_aim::AimRay,
     preview_coop::{AcceptedConfiguredPulse, AcceptedObjectPulse, GuestEvent, HostEvent, JoinTicket, TransportScope},
@@ -185,6 +186,8 @@ pub struct SessionTick {
     /// A post-receipt observer/ledger failure cannot undo paid authoritative
     /// thaw. Return the actual resulting frame, stop all future gameplay/save.
     pub authority_fault: Option<String>,
+    /// New successful actual time step or committed zero-dt authority action.
+    pub confirmed_world_frame: Option<ConfirmedWorldFrame>,
 }
 
 /// Same authoritative solo session tick plus exact visible object-pulse
@@ -661,6 +664,11 @@ pub struct GlobalSessionBridge {
     object_wire_error: Option<String>,
     solo_configured: SoloConfiguredEffects,
     host_configured: HostConfiguredEffects,
+    world_time: Option<(WorldIdentity, GlobalWorldTime)>,
+    authority_started: bool,
+    legacy_checkpoint_resume: bool,
+    guest_world_time_opt_in: bool,
+    world_time_wire_error: Option<String>,
 }
 impl GlobalSessionBridge {
     fn new(
@@ -682,6 +690,11 @@ impl GlobalSessionBridge {
             object_wire_error: None,
             solo_configured: SoloConfiguredEffects::default(),
             host_configured: HostConfiguredEffects::default(),
+            world_time: None,
+            authority_started: false,
+            legacy_checkpoint_resume: false,
+            guest_world_time_opt_in: false,
+            world_time_wire_error: None,
         }
     }
     pub fn fresh_solo(start: &SessionStart<'_>) -> Result<Self, String> {
@@ -758,7 +771,7 @@ impl GlobalSessionBridge {
         let LoadedAuthority::Solo(frost) = loaded.authority else {
             return Err("not a solo checkpoint".into());
         };
-        Ok(Self::new(
+        let mut bridge = Self::new(
             start,
             runtime,
             SessionAuthority::Solo {
@@ -767,7 +780,9 @@ impl GlobalSessionBridge {
                 story: loaded.story,
                 marks: loaded.object_marks,
             },
-        ))
+        );
+        bridge.legacy_checkpoint_resume = true;
+        Ok(bridge)
     }
     pub fn resume_host(
         start: &SessionStart<'_>,
@@ -810,7 +825,7 @@ impl GlobalSessionBridge {
             loaded.economy,
             scope,
         )?;
-        Ok(Self::new(
+        let mut bridge = Self::new(
             start,
             runtime,
             SessionAuthority::Host {
@@ -818,7 +833,97 @@ impl GlobalSessionBridge {
                 story: loaded.story,
                 marks: loaded.object_marks,
             },
-        ))
+        );
+        bridge.legacy_checkpoint_resume = true;
+        Ok(bridge)
+    }
+    /// Explicit install gate for the NEW extended session constructor or its
+    /// validated schema-3 restore. The same constructor must have validated
+    /// `world` against the frozen ExtendedProfiles and actual owner ledger.
+    /// Legacy V1/2 resume and after-the-fact attachment never invent time.
+    pub(crate) fn install_extended_world_time(
+        &mut self, world: WorldIdentity, time: GlobalWorldTime,
+    ) -> Result<(), String> {
+        if self.world_time.is_some() || self.authority_started || self.legacy_checkpoint_resume
+            || self.fault.is_some() || world.epoch == 0
+        {
+            return Err("world time install requires an explicit unstarted extended owner".into());
+        }
+        match &self.authority {
+            SessionAuthority::Solo { .. } => {},
+            SessionAuthority::Host {host,..} if host.world().network()==world => {},
+            _ => return Err("foreign or nonauthoritative world time owner".into()),
+        }
+        time.snapshot().validate(world.profile).map_err(str::to_string)?;
+        self.world_time = Some((world,time));
+        Ok(())
+    }
+    /// Extended codec reads the exact live time owner; never a reconstructed
+    /// phase or a guest snapshot with an invented owner.
+    pub(crate) fn extended_world_time(&self) -> Option<(WorldIdentity,&GlobalWorldTime)> {
+        self.world_time.as_ref().map(|(world,time)|(*world,time))
+    }
+    /// Existing scene/sky/weather take this confirmed read. On a guest it is
+    /// hidden until the current authenticated binding provides a valid status.
+    pub fn confirmed_world_time(&self) -> Option<WorldTimeSnapshot> {
+        if self.fault.is_some() { return None; }
+        match &self.authority {
+            SessionAuthority::Guest {guest} => {
+                if self.world_time_wire_error.is_some() { None } else { guest.confirmed_world_time() }
+            }
+            _ => self.world_time.as_ref().map(|(_,time)|time.snapshot()),
+        }
+    }
+    pub fn world_time_wire_error(&self) -> Option<&str> { self.world_time_wire_error.as_deref() }
+    /// Only an explicitly extended guest opts in; the historic protocol guest
+    /// remains untouched. Requested before/after Welcome and reissued on rejoin.
+    pub fn enable_guest_world_time_replication(&mut self) -> Result<(), String> {
+        match &mut self.authority {
+            SessionAuthority::Guest {guest} => {
+                self.guest_world_time_opt_in = true;
+                if guest.surface().is_some() { guest.enable_world_time_replication()?; }
+                Ok(())
+            }
+            _ => Err("only guest may request confirmed world time".into()),
+        }
+    }
+    /// One commit after the ACTUAL successful owner simulation or accepted
+    /// state/order change. Zero dt never advances phase; idle paused frames
+    /// do not count as authority frames. No replay/ACK can create a serial.
+    fn commit_confirmed_world_time(&mut self, tick: &mut SessionTick, other_committed: bool) {
+        if self.fault.is_some() || tick.authority_fault.is_some() { return; }
+        let Some((_,time)) = self.world_time.as_mut() else { return; };
+        let dt = tick.movement.simulated_dt_s;
+        let committed = match &tick.authority {
+            SessionFrameAuthority::Solo(runtime) => !runtime.heat.receipts.is_empty()
+                || runtime.shop.as_ref().and_then(|r|r.as_ref().ok()).is_some_and(|s|s.purchased),
+            SessionFrameAuthority::Host {network,shop} => network.accepted_deltas().next().is_some()
+                || network.network_events.iter().any(|event| matches!(event,
+                    HostEvent::Connected(_) | HostEvent::Movement{..} | HostEvent::Disconnected(_)))
+                || shop.as_ref().and_then(|r|r.as_ref().ok()).is_some_and(|s|s.purchased),
+            SessionFrameAuthority::Guest{..} => false,
+        };
+        if dt > 0.0 || committed || other_committed {
+            let result = time.next_frame().and_then(|frame|time.advance_confirmed(frame,dt));
+            match result {
+                Ok(frame) => tick.confirmed_world_frame = Some(frame),
+                Err(e) => {
+                    let fault = format!("world time confirmation after owner frame: {e}");
+                    tick.authority_fault = Some(fault.clone()); self.fault = Some(fault);
+                    return;
+                }
+            }
+        }
+    }
+    /// Call after existing host pose publication. Dedicated bounded time
+    /// status and pose slots preserve both under a slow frame.
+    /// It never advances authoritative time and may be skipped on backpressure.
+    pub(crate) fn publish_confirmed_world_time_status(&mut self, force_latest:bool) {
+        if self.fault.is_some() { return; }
+        let Some((_,time)) = self.world_time.as_ref() else { return; };
+        if let SessionAuthority::Host {host,..} = &mut self.authority {
+            self.world_time_wire_error = host.publish_world_time(time.snapshot(),force_latest).err();
+        }
     }
     pub fn role(&self) -> SessionRole {
         match self.authority {
@@ -1161,6 +1266,9 @@ impl GlobalSessionBridge {
         obstacle: impl FnMut(DVec3, f64) -> bool,
     ) -> Result<SessionSceneTick, String> {
         self.validate_frame(terrain, dt_s)?;
+        // Extended identity/time can only be installed before gameplay.
+        self.authority_started = true;
+        let prior_selection = self.economy().map(ForestEconomy::selected_index);
         let SessionAuthority::Solo {
             frost,
             economy,
@@ -1304,18 +1412,23 @@ impl GlobalSessionBridge {
                 fault = Some(e.to_string());
             }
         }
+        let other_committed = prior_selection != Some(economy.selected_index())
+            || dispatched.consumed_pulses > 0 || completed_configured_pulses > 0
+            || dispatched.object_outcomes.iter().any(|mark|mark.changed);
         let runtime = dispatched.runtime;
-        let session = SessionTick {
+        let mut session = SessionTick {
             movement: runtime.movement,
             camera: runtime.camera,
             grounded_distance_m: runtime.grounded_distance_m,
             authority: SessionFrameAuthority::Solo(runtime),
             story_outcomes: outcomes,
             authority_fault: fault.clone(),
+            confirmed_world_frame: None,
         };
         if fault.is_some() {
             self.fault = fault;
         }
+        self.commit_confirmed_world_time(&mut session,other_committed);
         Ok(SessionSceneTick {
             session,
             target: dispatched.target,
@@ -1418,9 +1531,12 @@ impl GlobalSessionBridge {
         guest_scene: Option<(&World, &SceneContactQuery<'_, '_>, LocalFrame, &ForestTool)>,
     ) -> Result<SessionTick, String> {
         self.validate_frame(terrain, dt_s)?;
+        // Extended identity/time can only be installed before gameplay.
+        self.authority_started = true;
+        let prior_selection = self.economy().map(ForestEconomy::selected_index);
         let mut outcomes = Vec::new();
         let mut fault = None;
-        let frame = match &mut self.authority {
+        let mut frame = match &mut self.authority {
             SessionAuthority::Solo {
                 frost,
                 economy,
@@ -1464,6 +1580,7 @@ impl GlobalSessionBridge {
                     authority: SessionFrameAuthority::Solo(runtime),
                     story_outcomes: outcomes,
                     authority_fault: fault.clone(),
+                    confirmed_world_frame: None,
                 }
             }
             SessionAuthority::Host { host, story, marks } => {
@@ -1625,10 +1742,14 @@ impl GlobalSessionBridge {
                     authority: SessionFrameAuthority::Host { network, shop },
                     story_outcomes: outcomes,
                     authority_fault: fault.clone(),
+                    confirmed_world_frame: None,
                 }
             }
             SessionAuthority::Guest { guest } => {
                 let network = guest.poll();
+                if self.guest_world_time_opt_in && guest.surface().is_some() {
+                    self.world_time_wire_error = guest.enable_world_time_replication().err();
+                }
                 let object_result = (|| -> Result<(), String> {
                     for event in &network.events {
                         match event {
@@ -1760,12 +1881,15 @@ impl GlobalSessionBridge {
                     },
                     story_outcomes: outcomes,
                     authority_fault: None,
+                    confirmed_world_frame: None,
                 }
             }
         };
         if fault.is_some() {
             self.fault = fault;
         }
+        let other_committed = prior_selection != self.economy().map(ForestEconomy::selected_index);
+        self.commit_confirmed_world_time(&mut frame,other_committed);
         Ok(frame)
     }
 
@@ -1781,6 +1905,9 @@ impl GlobalSessionBridge {
     /// Read-after-tick durable state from the real one live authority. Guest
     /// cannot write a checkpoint. Do not use a previous render/frame snapshot.
     pub fn capture_checkpoint(&self, layout: &ForestLayout) -> Result<GlobalCheckpoint, String> {
+        if self.world_time.is_some() {
+            return Err("extended world time requires schema-3 capture; legacy checkpoint would discard it".into());
+        }
         if let Some(e) = &self.fault {
             return Err(format!("checkpoint blocked after authority fault: {e}"));
         }

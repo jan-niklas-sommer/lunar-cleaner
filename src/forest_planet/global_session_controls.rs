@@ -82,6 +82,7 @@ pub struct ControlsSceneFeedback {
     pub object_outcomes: Vec<ObjectMarkResult>,
     pub consumed_pulses: usize,
     pub no_change_pulses: usize,
+    pub completed_configured_pulses: usize,
 }
 #[derive(Debug)]
 pub struct ControlsTick {
@@ -623,6 +624,7 @@ impl GlobalSessionControls {
                         object_outcomes: routed.object_outcomes,
                         consumed_pulses: routed.consumed_pulses,
                         no_change_pulses: routed.no_change_pulses,
+                        completed_configured_pulses: routed.completed_configured_pulses,
                     });
                     routed.session
                 }
@@ -660,6 +662,10 @@ impl GlobalSessionControls {
                     if let Err(_) = bridge.publish_host_pose(self.host_tick, host_pose, snapshot) {
                         warning = Some("host pose publication rejected".into());
                     }
+                }
+                // Pose remains first; time uses its own bounded optional slot.
+                if self.fault.is_none() {
+                    bridge.publish_confirmed_world_time_status(tick.movement.simulated_dt_s == 0.0);
                 }
             }
             SessionFrameAuthority::Guest { network, .. } => {
