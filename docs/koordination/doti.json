@@ -1905,20 +1905,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E265-NATIVE-INDUSTRY-LANGUAGE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_industry.rs",
-        "examples/support/forest_session_industry_runtime.rs",
-        "examples/support/forest_session_station_runtime.rs",
-        "examples/support/forest_session_gas_sites.rs",
-        "docs/abnahme/E265-native-industry-language.md"
-      ],
-      "note": "Exact typed native dynamic labels from one selected resource; no auth/economy changes, native selection hook next",
-      "updated": "2026-12-29T17:08:12+00:00"
-    },
-    {
       "task": "E251-MELT-EDGE-RIVULETS",
       "slot": null,
       "state": "ready",
@@ -1996,6 +1982,19 @@
       ],
       "note": "Exact bounded typed read-only actual paid industry/robot view from existing closed authoritative owner, immutable actual terms, no guest mutation or bypass of Host admission/replication guards; independent codec source only",
       "updated": "2026-12-29T17:27:30+00:00"
+    },
+    {
+      "task": "E268-HD-STORAGE-POWER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_fleet.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_industry_runtime.rs",
+        "docs/abnahme/E268-HD-storage-power.md"
+      ],
+      "note": "Actual combined HD selected native collision witness used by existing storage energy grant, no second battery, ledger or bypass. Old original route unchanged",
+      "updated": "2026-12-29T17:28:39+00:00"
     }
   ],
   "acks": [
@@ -2057,5 +2056,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:27:33+00:00"
+  "reported_at": "2026-12-29T17:28:39+00:00"
 }
