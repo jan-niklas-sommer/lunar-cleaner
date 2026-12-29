@@ -60,7 +60,7 @@ struct NormalHomebaseRoot;
 #[derive(Resource)]
 struct NativeNormalHomebase{
     world:WorldIdentity,plan:NormalHomebasePlan,homebase_selection:Vec<u8>,tree_profile:u64,scene:Handle<WorldAsset>,root:Option<Entity>,
-    revealed:bool,ready:bool,visible_meshes:Vec<Entity>,
+    revealed:bool,ready:bool,visible_confirmed:bool,visible_meshes:Vec<Entity>,
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub(super) enum NormalHomebaseStatus{NotSelected,Loading,Ready}
@@ -137,7 +137,7 @@ pub(super) fn install_selected(world:&mut World,selected:SelectedNormalHomebase)
         return Err("normal Homebase selected live authority/HD mismatch".into());
     }
     world.insert_resource(NativeNormalHomebase{world:selected.world,plan:selected.prepared.plan,homebase_selection,tree_profile,
-        scene:selected.prepared.scene,root:None,revealed:false,ready:false,visible_meshes:Vec::new()});Ok(())
+        scene:selected.prepared.scene,root:None,revealed:false,ready:false,visible_confirmed:false,visible_meshes:Vec::new()});Ok(())
 }
 /// Check materialized original meshes before revealing. Ignore intentionally
 /// hidden authored helper descendants, not the staging root's blanket hide.
@@ -153,16 +153,72 @@ fn contact_meshes(world:&World,root:Entity)->Result<Option<Vec<Entity>>,String>{
         if let Some(children)=world.get::<Children>(e){work.extend(children.iter());}
     }Ok((!meshes.is_empty()).then_some(meshes))
 }
-fn live_meshes_ready(world:&World,meshes:&[Entity])->bool{
-    !meshes.is_empty()&&meshes.iter().all(|&e|world.get::<Mesh3d>(e).is_some()
-        &&world.get::<InheritedVisibility>(e)==Some(&InheritedVisibility::VISIBLE)
-        &&matches!(world.get::<SceneContactTag>(e),Some(SceneContactTag::SolidBlocker|SceneContactTag::SnowSurface(_)|SceneContactTag::ShaderVertexAlpha(_))))
+/// Same current rendered affine, with small bounded f32 propagation
+/// tolerance. Shared with the actual station root/mesh proof. A stale
+/// floating-origin transform is never a usable interaction/raycast pose.
+pub(super) fn propagated_affine_matches(actual:Affine3A,expected:Affine3A)->bool{
+    actual.is_finite()&&expected.is_finite()&&actual.translation.distance_squared(expected.translation)<=1e-6
+        &&actual.matrix3.x_axis.distance(expected.matrix3.x_axis)<=1e-4
+        &&actual.matrix3.y_axis.distance(expected.matrix3.y_axis)<=1e-4
+        &&actual.matrix3.z_axis.distance(expected.matrix3.z_axis)<=1e-4
+}
+fn relative_visible_pose(world:&World,mut e:Entity,root:Entity)->Option<Affine3A>{
+    let mut a=Affine3A::IDENTITY;
+    for _ in 0..64{
+        if e==root{return a.is_finite().then_some(a);}
+        if world.get::<Visibility>(e)==Some(&Visibility::Hidden){return None;}
+        if let Some(t)=world.get::<Transform>(e){a=t.compute_affine()*a;}
+        e=world.get::<ChildOf>(e)?.parent();
+    }None
+}
+fn base_root_current(world:&World,s:&NativeNormalHomebase,root:Entity)->bool{
+    let expected=actual_pose(&s.plan);
+    world.get::<NormalHomebaseRoot>(root).is_some()&&world.get::<SolidSceneRoot>(root).is_some()
+        &&world.get::<ChildOf>(root).is_none()&&world.get::<WorldAssetRoot>(root).is_some_and(|asset|asset.0==s.scene)
+        &&world.get::<BodyPose>(root).is_some_and(|p|p.origin==expected.origin&&p.x==expected.x&&p.y==expected.y&&p.z==expected.z&&p.scale==expected.scale)
+        &&world.get::<Visibility>(root)==Some(&if s.revealed{Visibility::Inherited}else{Visibility::Hidden})
+}
+/// False means current transform/visibility propagation has not settled;
+/// real already-confirmed entity, tag, materialized hierarchy or visibility
+/// loss is an error. Rebase alone must never be treated as disappeared art.
+fn base_presentation_current(world:&World,s:&NativeNormalHomebase,root:Entity,frame:LocalFrame)->Result<bool,String>{
+    if !base_root_current(world,s,root)||s.visible_meshes.is_empty(){return Err("actual normal Homebase original root/meshes lost".into());}
+    let root_pose=actual_pose(&s.plan).transform(frame).compute_affine();
+    if !world.get::<Transform>(root).is_some_and(|t|propagated_affine_matches(t.compute_affine(),root_pose)){
+        return Err("normal Homebase local root placement changed".into());
+    }
+    let mut pending=false;
+    let check_global=|e:Entity,expected:Affine3A|->Result<bool,String>{
+        match world.get::<GlobalTransform>(e){
+            Some(g) if g.affine().is_finite()=>Ok(propagated_affine_matches(g.affine(),expected)),
+            None if !s.visible_confirmed=>Ok(false),
+            _=>Err("actual normal Homebase propagated transform lost".into()),
+        }
+    };
+    pending|=!check_global(root,root_pose)?;
+    if world.get::<InheritedVisibility>(root)!=Some(&InheritedVisibility::VISIBLE){
+        if s.visible_confirmed{return Err("normal Homebase visible root disappeared".into());}pending=true;
+    }
+    for &e in &s.visible_meshes{
+        if world.get::<Mesh3d>(e).is_none()||!matches!(world.get::<SceneContactTag>(e),Some(SceneContactTag::SolidBlocker|SceneContactTag::SnowSurface(_)|SceneContactTag::ShaderVertexAlpha(_))){
+            return Err("normal Homebase visible mesh/contact tag lost".into());
+        }
+        let local=relative_visible_pose(world,e,root).ok_or("normal Homebase visible mesh hierarchy changed")?;
+        if world.get::<InheritedVisibility>(e)!=Some(&InheritedVisibility::VISIBLE){
+            if s.visible_confirmed{return Err("normal Homebase visible mesh disappeared".into());}pending=true;
+        }
+        pending|=!check_global(e,root_pose*local)?;
+    }
+    Ok(!pending)
+}
+fn binding_current_with_owner(world:&World,s:&NativeNormalHomebase,bridge:&GlobalSessionBridge,owner:&ExtendedSessionOwner)->bool{
+    bridge.role()==SessionRole::Solo&&bridge.extended_world_identity()==Some(s.world)&&bridge.fault().is_none()
+        &&owner.world_identity()==s.world&&owner.fault().is_none()
+        &&owner.normal_homebase_selection()==Some(s.homebase_selection.as_slice())&&owner.normal_tree_profile_tag()==Some(s.tree_profile)
+        &&world.get_resource::<VerifiedOwnerTreeBank>().and_then(VerifiedOwnerTreeBank::profile_tag)==Some(s.tree_profile)
 }
 fn binding_current(world:&World,s:&NativeNormalHomebase,bridge:&GlobalSessionBridge)->bool{
-    bridge.role()==SessionRole::Solo&&bridge.extended_world_identity()==Some(s.world)&&bridge.fault().is_none()
-        &&world.get_resource::<ExtendedSessionOwner>().is_some_and(|owner|owner.world_identity()==s.world
-            &&owner.normal_homebase_selection()==Some(s.homebase_selection.as_slice())&&owner.normal_tree_profile_tag()==Some(s.tree_profile))
-        &&world.get_resource::<VerifiedOwnerTreeBank>().and_then(VerifiedOwnerTreeBank::profile_tag)==Some(s.tree_profile)
+    world.get_resource::<ExtendedSessionOwner>().is_some_and(|owner|binding_current_with_owner(world,s,bridge,owner))
 }
 /// Called after every actual `mirror_native_support` and before any allowed
 /// movement/heat. Keep the staging root hidden until the original geometry
@@ -178,7 +234,7 @@ pub(super) fn sync(world:&mut World,view:&mut WorldView,frame:LocalFrame)->Resul
             }
             let loaded=world.resource::<AssetServer>().is_loaded_with_dependencies(state.scene.id());
             if !loaded{
-                if state.ready{return Err("loaded normal Homebase source disappeared".into());}
+                if state.visible_confirmed{return Err("loaded normal Homebase source disappeared".into());}
                 return Ok(NormalHomebaseStatus::Loading);
             }
             let pose=actual_pose(&state.plan);
@@ -190,23 +246,21 @@ pub(super) fn sync(world:&mut World,view:&mut WorldView,frame:LocalFrame)->Resul
                 state.root=Some(root);return Ok(NormalHomebaseStatus::Loading);
             }
             let root=state.root.ok_or("normal Homebase root missing")?;
-            if world.get::<NormalHomebaseRoot>(root).is_none()||world.get::<SolidSceneRoot>(root).is_none(){return Err("normal Homebase root lost actual collision tag".into());}
+            if !base_root_current(world,&state,root){return Err("normal Homebase root lost original identity/collision tag".into());}
             let ready=world.get::<WorldInstance>(root).is_some_and(|id|world.resource::<WorldInstanceSpawner>().instance_is_ready(**id));
             world.entity_mut(root).insert(pose.transform(frame));
-            if !ready{if state.ready{return Err("normal Homebase instance no longer ready".into());}return Ok(NormalHomebaseStatus::Loading);}
+            if !ready{if state.visible_confirmed{return Err("normal Homebase instance no longer ready".into());}return Ok(NormalHomebaseStatus::Loading);}
             if !state.revealed{
                 let Some(meshes)=contact_meshes(world,root)?else{return Ok(NormalHomebaseStatus::Loading);};
                 state.visible_meshes=meshes;
                 world.entity_mut(root).insert(Visibility::Inherited);state.revealed=true;
                 return Ok(NormalHomebaseStatus::Loading);
             }
-            if world.get::<InheritedVisibility>(root)!=Some(&InheritedVisibility::VISIBLE)||!live_meshes_ready(world,&state.visible_meshes){
-                if state.ready{return Err("normal Homebase visible root disappeared".into());}return Ok(NormalHomebaseStatus::Loading);
-            }
+            if !base_presentation_current(world,&state,root,frame)?{return Ok(NormalHomebaseStatus::Loading);}
             // Every support mirror gets the same actual selected original
             // base. The pure side-yard proof is NOT an installed wing.
             view.support.install_normal_homebase(&view.terrain,&view.layout,&state.plan)?;
-            state.ready=true;Ok(NormalHomebaseStatus::Ready)
+            state.ready=true;state.visible_confirmed=true;Ok(NormalHomebaseStatus::Ready)
         })();
         if !matches!(&result,Ok(NormalHomebaseStatus::Ready)){
             let cleared=view.support.clear_normal_homebase(&state.plan);state.ready=false;
@@ -221,12 +275,17 @@ pub(super) fn sync(world:&mut World,view:&mut WorldView,frame:LocalFrame)->Resul
 /// Read-only actual original base availability. A future paid wing quote
 /// still requires actual imported/post/sweep/occupancy proof at this site.
 pub(super) fn ready_plan<'a>(world:&'a World,bridge:&GlobalSessionBridge)->Option<&'a NormalHomebasePlan>{
-    let state=world.get_resource::<NativeNormalHomebase>()?;let root=state.root?;
-    (state.ready&&binding_current(world,state,bridge)&&world.get::<NormalHomebaseRoot>(root).is_some()
-        &&world.get::<InheritedVisibility>(root)==Some(&InheritedVisibility::VISIBLE)
+    ready_plan_with_owner(world,bridge,world.get_resource::<ExtendedSessionOwner>()?)
+}
+/// The same actual readiness for a real owner borrowed out of the World
+/// through exclusive resource_scope. No fake second owner or resource
+/// lookup can bypass that scoped authority, and no global pose lag is Ready.
+pub(super) fn ready_plan_with_owner<'a>(world:&'a World,bridge:&GlobalSessionBridge,owner:&ExtendedSessionOwner)->Option<&'a NormalHomebasePlan>{
+    let state=world.get_resource::<NativeNormalHomebase>()?;let root=state.root?;let frame=world.get_resource::<Pilot>()?.frame;
+    (state.ready&&binding_current_with_owner(world,state,bridge,owner)
         &&world.get_resource::<AssetServer>().is_some_and(|server|server.is_loaded_with_dependencies(state.scene.id()))
         &&world.get::<WorldInstance>(root).is_some_and(|id|world.get_resource::<WorldInstanceSpawner>().is_some_and(|s|s.instance_is_ready(**id)))
-        &&live_meshes_ready(world,&state.visible_meshes)).then_some(&state.plan)
+        &&base_presentation_current(world,state,root,frame).ok()==Some(true)).then_some(&state.plan)
 }
 pub(super) fn clear(world:&mut World,view:&mut WorldView)->Result<(),String>{
     if let Some(state)=world.remove_resource::<NativeNormalHomebase>(){

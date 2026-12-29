@@ -88,20 +88,23 @@ impl NativeStationInspection {
     /// WorldAssetRoot instance is staged hidden at the exact same base
     /// frame. No physical support, no heat/render blockers before eligible
     /// paid publication. Only the next or already paid stage may be staged.
-    pub(super) fn stage_hidden_original(&mut self,world:&mut World,play:&NativeSessionPlay,authority:&dyn StationAuthorityRead,target:StationStage)
+    pub(super) fn stage_hidden_original(&mut self,world:&mut World,play:&NativeSessionPlay,actual:&ExtendedSessionOwner,target:StationStage)
         ->Result<bool,String>{
         let idx=Self::index(target).ok_or("invalid actual station stage")?;
         let bridge=&play.bridge;
+        // Actual owner may be held by the caller's resource_scope while
+        // World must remain mutable. Read this exact owner once; never
+        // re-read a scoped-out resource or trust an unrelated authority.
+        let authority=actual.station_read(bridge)?;
         let stage=authority.paid_stage();
         if play.fatal_visual||bridge.role()!=SessionRole::Solo||bridge.extended_world_identity()!=Some(self.world)||bridge.fault().is_some()
             ||authority.world()!=self.world||authority.selected_station_terms()!=Some(self.selection.frozen_bytes())
             ||!Arc::ptr_eq(authority.authority_lifetime(),&self.authority_lifetime)
             ||target>stage&&target.predecessor()!=Some(stage){return Err("foreign or out-of-order hidden actual station".into());}
-        let actual=world.get_resource::<ExtendedSessionOwner>().ok_or("actual selected station owner missing")?;
         if actual.world_identity()!=self.world||actual.station_selection().map(FrozenStationSelection::frozen_bytes)!=Some(self.selection.frozen_bytes()){
             return Err("actual selected station profile differs".into());
         }
-        let plan=native_homebase::ready_plan(world,bridge).ok_or("actual original Homebase not ready")?.clone();
+        let Some(plan)=native_homebase::ready_plan_with_owner(world,bridge,actual).cloned()else{return Ok(false);};
         let frame=world.get_resource::<Pilot>().ok_or("actual station local frame missing")?.frame;
         if !self.selection.matches_plan(&plan){return Err("foreign original station placement".into());}
         if !self.refresh(world,target)?{return Ok(false);}
@@ -134,7 +137,11 @@ impl NativeStationInspection {
             }else{ent.insert(SceneContactTag::SolidBlocker);}}
             entry.live=Some(LiveStationModel{geometry:actual,meshes});
         }
-        if !live_station_ready(world,entry,self.world,&plan,frame,false){return Err("verified neutral station mesh/pose changed".into());}
+        if !live_station_local_ready(world,entry,self.world,&plan,frame){return Err("verified neutral station mesh/pose changed".into());}
+        if entry.published{
+            let visible=paid_station_presentation_current(world,entry,&plan,frame)?;
+            entry.visible_confirmed|=visible;return Ok(visible);
+        }
         Ok(true)
     }
     /// Actual selected original support guard after the current physical
@@ -144,7 +151,7 @@ impl NativeStationInspection {
         ->Result<PreparedNormalStationSupport<'a>,String>{
         let idx=Self::index(target).ok_or("invalid original station stage")?;let entry=&self.models[idx];
         if !self.selection.matches_plan(plan)||!plan.matches(&view.terrain,&view.layout)||self.terrain_fit[idx]!=Some(true)
-            ||!live_station_ready(world,entry,self.world,plan,frame,false){return Err("actual original station support not prepared".into());}
+            ||!live_station_local_ready(world,entry,self.world,plan,frame){return Err("actual original station support not prepared".into());}
         let support=entry.live.as_ref().ok_or("actual neutral station geometry unavailable")?.geometry.physical_support();
         view.support.prepare_normal_station_support(&view.terrain,&view.layout,plan,support)
     }
@@ -204,16 +211,23 @@ impl NativeStationInspection {
             if !entry.published||!root_binding(world,entry,self.world,plan){return Err("actual paid station original root missing".into());}
             let root=entry.root.ok_or("actual paid station instance missing")?;
             world.entity_mut(root).insert(station_pose(plan).transform(frame));
-            if !live_station_ready(world,entry,self.world,plan,frame,false){return Err("actual paid station neutral geometry/pose lost".into());}
-            let visible=live_station_ready(world,entry,self.world,plan,frame,true);
-            if !visible&&entry.visible_confirmed{return Err("previously visible paid station root disappeared".into());}
+            if !live_station_local_ready(world,entry,self.world,plan,frame){return Err("actual paid station neutral geometry/pose lost".into());}
+            let visible=paid_station_presentation_current(world,entry,plan,frame)?;
+            entry.visible_confirmed|=visible;ready&=visible;
+        }
+        // Respect ordinary propagation lag after a floating-origin rebase
+        // (also after the first actual paid reveal). Return Loading for the
+        // whole paid scene, never register a new invisible support or allow
+        // stale mesh-ray coordinates. Existing support is not permission
+        // to move: central must pause all movement/heat until this is true.
+        if !ready{return Ok(false);}
+        for entry in self.models.iter().filter(|e|e.target<=paid){
             let geometry=entry.live.as_ref().ok_or("actual paid station contact missing")?.geometry.physical_support();
             let (path,pin)=geometry.source();let wing=geometry.wing();
             if !view.support.normal_station_support_matches(plan,wing,path,pin){
                 view.support.prepare_normal_station_support(&view.terrain,&view.layout,plan,geometry)?.publish();
             }
-            entry.visible_confirmed|=visible;ready&=visible;
-        }Ok(ready)
+        }Ok(true)
     }
     /// Clear only roots belonging to this selected inspection; its support
     /// is cleared alongside the selected original base by the native owner.
@@ -274,7 +288,7 @@ impl NativeStationInspection {
             if f.seated()||f.garage_open(){return no(StationQuoteStatus::Occupied);}Some(f)}else{None};
         if !self.refresh(world,target)?{return no(StationQuoteStatus::AwaitingAsset);}
         let idx=Self::index(target).ok_or("invalid actual station target")?;
-        if self.models[idx].published||!live_station_ready(world,&self.models[idx],self.world,plan,pilot.frame,false){
+        if self.models[idx].published||!live_station_local_ready(world,&self.models[idx],self.world,plan,pilot.frame){
             return no(StationQuoteStatus::AwaitingAsset);
         }
         let reference=self.selection.reference(target).ok_or("actual selected station reference missing")?;
@@ -331,7 +345,7 @@ fn station_pose(plan:&NormalHomebasePlan)->BodyPose{
 fn root_binding(w:&World,entry:&ModelEntry,world:WorldIdentity,plan:&NormalHomebasePlan)->bool{
     let Some(root)=entry.root else{return false;};let expected=station_pose(plan);
     w.get::<NativeOriginalStationRoot>(root).is_some_and(|s|s.world==world&&s.target==entry.target)
-        &&w.get::<SolidSceneRoot>(root).is_some()&&w.get::<WorldAssetRoot>(root).is_some_and(|s|s.0==entry.scene)
+        &&w.get::<SolidSceneRoot>(root).is_some()&&w.get::<ChildOf>(root).is_none()&&w.get::<WorldAssetRoot>(root).is_some_and(|s|s.0==entry.scene)
         &&w.get::<BodyPose>(root).is_some_and(|p|p.origin==expected.origin&&p.x==expected.x&&p.y==expected.y&&p.z==expected.z&&p.scale==expected.scale)
         &&w.get::<Visibility>(root)==Some(&if entry.published{Visibility::Inherited}else{Visibility::Hidden})
 }
@@ -347,14 +361,16 @@ fn live_mesh_stamp(w:&World,root:Entity,role:MeasuredMeshRole)->Result<LiveStati
     }
     Ok(LiveStationMesh{entity,mesh,material,pose,collider:role.collider})
 }
-fn live_station_ready(w:&World,entry:&ModelEntry,world:WorldIdentity,plan:&NormalHomebasePlan,frame:LocalFrame,require_visible:bool)->bool{
+/// Structural/local proof also valid for an intentionally hidden staged
+/// instance. Published movement/ray readiness additionally requires its
+/// actual current propagated root and every measured mesh below.
+fn live_station_local_ready(w:&World,entry:&ModelEntry,world:WorldIdentity,plan:&NormalHomebasePlan,frame:LocalFrame)->bool{
     let Some(root)=entry.root else{return false;};let Some(live)=entry.live.as_ref()else{return false;};
     let expected=station_pose(plan).transform(frame);
     if !root_binding(w,entry,world,plan)||!instance_ready(w,root)||stamp(&entry.file).ok()!=Some(entry.stamp)
         ||!w.get_resource::<AssetServer>().is_some_and(|s|s.is_loaded_with_dependencies(entry.scene.id()))
         ||!w.get::<Transform>(root).is_some_and(|t|t.translation==expected.translation&&t.rotation==expected.rotation&&t.scale==expected.scale)
-        ||entry.geometry.as_ref().is_none_or(|g|!g.matches_loaded_original(&live.geometry))
-        ||require_visible&&(!entry.published||w.get::<InheritedVisibility>(root)!=Some(&InheritedVisibility::VISIBLE)){return false;}
+        ||entry.geometry.as_ref().is_none_or(|g|!g.matches_loaded_original(&live.geometry)){return false;}
     !live.meshes.is_empty()&&live.meshes.iter().all(|m|{
         w.get::<Mesh3d>(m.entity).is_some_and(|s|s.0.id()==m.mesh)
             &&w.get_resource::<Assets<Mesh>>().is_some_and(|a|a.get(m.mesh).is_some())
@@ -362,9 +378,40 @@ fn live_station_ready(w:&World,entry:&ModelEntry,world:WorldIdentity,plan:&Norma
             &&m.material.is_none_or(|id|w.get_resource::<Assets<StandardMaterial>>().is_some_and(|a|a.get(id).is_some()))
             &&local_pose(w,m.entity,Some(root))==Some(m.pose)
             &&if m.collider{w.get::<Visibility>(m.entity)==Some(&Visibility::Hidden)&&w.get::<SceneContactTag>(m.entity)==Some(&SceneContactTag::Ignore)}
-                else{visible(w,m.entity,Some(root))&&w.get::<SceneContactTag>(m.entity)==Some(&SceneContactTag::SolidBlocker)
-                    &&(!require_visible||w.get::<InheritedVisibility>(m.entity)==Some(&InheritedVisibility::VISIBLE))}
+                else{visible(w,m.entity,Some(root))&&w.get::<SceneContactTag>(m.entity)==Some(&SceneContactTag::SolidBlocker)}
     })
+}
+/// Independently check the ACTUAL propagated scene transforms used by the
+/// renderer and native ray queries. A correct local BodyPose alone is not
+/// sufficient directly after the floating-origin frame changes. Missing
+/// prior visible entities/tags/assets are already structural errors above;
+/// ordinary finite transform lag yields Loading, not a disappearance fault.
+fn paid_station_presentation_current(w:&World,entry:&ModelEntry,plan:&NormalHomebasePlan,frame:LocalFrame)->Result<bool,String>{
+    let root=entry.root.ok_or("actual paid station root missing")?;
+    let live=entry.live.as_ref().ok_or("actual paid station verified meshes missing")?;
+    if !entry.published{return Err("unpaid hidden station has no published scene readiness".into());}
+    let expected=station_pose(plan).transform(frame).compute_affine();
+    let check_global=|e:Entity,pose:Affine3A|->Result<bool,String>{
+        match w.get::<GlobalTransform>(e){
+            Some(g) if g.affine().is_finite()=>Ok(native_homebase::propagated_affine_matches(g.affine(),pose)),
+            None if !entry.visible_confirmed=>Ok(false),
+            _=>Err("actual paid station propagated transform lost".into()),
+        }
+    };
+    let mut pending=!check_global(root,expected)?;
+    if w.get::<InheritedVisibility>(root)!=Some(&InheritedVisibility::VISIBLE){
+        if entry.visible_confirmed{return Err("previously visible paid station root disappeared".into());}pending=true;
+    }
+    for mesh in &live.meshes{
+        pending|=!check_global(mesh.entity,expected*mesh.pose)?;
+        // COL remains a hidden physical helper, never an actual visible
+        // scene ray target. Its propagated visibility must also settle.
+        let wanted=!mesh.collider;
+        if w.get::<InheritedVisibility>(mesh.entity).map(|v|v.get())!=Some(wanted){
+            if entry.visible_confirmed{return Err("previously confirmed paid station mesh visibility changed".into());}pending=true;
+        }
+    }
+    Ok(!pending)
 }
 fn local_pose(w:&World,mut e:Entity,root:Option<Entity>)->Option<Affine3A>{let mut a=Affine3A::IDENTITY;
     for _ in 0..64{if Some(e)==root{return Some(a);}if let Some(t)=w.get::<Transform>(e){a=t.compute_affine()*a;}
