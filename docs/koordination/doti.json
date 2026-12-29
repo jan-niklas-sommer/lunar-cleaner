@@ -855,6 +855,14 @@
       "text": "Native integrated source ce46250e includes true E268 paid storage/solar/gas and E269 Engineering/Geology, exact original asset closure (+2 bot original models, shared trims), E248 real local story, real V6 Host fleet and remote guest rig (guest driving not implemented). Source-only/no local run; please use next single pinned compiler/stage pass after your current round; no parallel source fixes without exact path handoff. E281 requested separately.",
       "commit": "ce46250e",
       "at": "2026-12-29T13:53:47+00:00"
+    },
+    {
+      "id": "doti-03398bc3a3d2",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Please release or narrow historic E247-UNIFIED-ENTRY board reservation on examples/forest_planet_global_play.rs (our previously explicitly agreed sole Dev4 edit, current actual ce46250e already integrated); current robot integration needs same central file, no other central source edits. Also E248 guest story needs authenticated transport/bridge scope after your exact cfg(test) checkpoint fix: please narrow the E249-SESSION-OBJECT-MARKS claim to actual active paths only and let us know.",
+      "commit": null,
+      "at": "2026-12-29T13:55:59+00:00"
     }
   ],
   "claims": [
@@ -1477,50 +1485,62 @@
       "updated": "2026-12-29T13:52:52+00:00"
     },
     {
-      "task": "E267-NATIVE-HOST-REMOTE",
+      "task": "E264-WEATHER-NOTICE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_interface.rs",
+        "examples/support/forest_session_visuals.rs",
+        "src/forest_planet/global_weather.rs",
+        "examples/support/forest_session_sky.rs"
+      ],
+      "note": "Actual confirmed Blizzard/approaching notice + real roof witness, single UI. No tests.",
+      "updated": "2026-12-29T13:55:18+00:00"
+    },
+    {
+      "task": "E267-REMOTE-ORIGINAL-FX",
       "slot": 4,
       "state": "working",
       "scopes": [
-        "examples/support/forest_session_fleet.rs",
-        "examples/support/forest_session_remote_fleet.rs"
+        "examples/support/forest_session_remote_fleet.rs",
+        "src/forest_planet/fleet/joints.rs",
+        "src/forest_planet/fleet/effects.rs",
+        "src/forest_planet/fleet/art.rs",
+        "src/forest_planet/fleet/mod.rs"
       ],
-      "note": "Real Host owned Fleet and guest read-only actual GLB pose. Dev2 owns Fleet shared modules; explicit coordination on getter. No test.",
-      "updated": "2026-12-29T13:47:22+00:00"
+      "note": "Guest actual original rig joints and confirmed heat FX; no second fleet or authority. No tests.",
+      "updated": "2026-12-29T13:55:34+00:00"
     },
     {
-      "task": "E269-REAL-RESEARCH-CONSUMERS",
+      "task": "E268-ROBOT-CORE",
       "slot": 2,
       "state": "working",
       "scopes": [
+        "examples/support/forest_session_robots.rs",
+        "src/forest_planet/global_automation.rs",
+        "src/forest_planet/global_industry_state.rs",
         "src/forest_planet/global_extended_owner.rs",
         "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_supply.rs",
-        "src/forest_planet/global_industry_state.rs",
-        "src/forest_planet/fleet_profiles.rs",
-        "src/forest_planet/fleet/authority.rs",
-        "src/forest_planet/fleet/work.rs",
-        "src/forest_planet/fleet/drive.rs",
-        "src/forest_planet/fleet/mod.rs",
-        "src/forest_planet/fleet/service.rs",
-        "src/forest_planet/fleet/hud.rs",
-        "src/forest_planet/fleet/joints.rs"
+        "docs/abnahme/E268-industry.md",
+        "docs/abnahme/E269-research.md"
       ],
-      "note": "Actual paid Engineering capacity/consumption, bound gas/scanner and confirmed solar terms; no probe.rs (core QA handed off). No tests.",
-      "updated": "2026-12-29T13:47:24+00:00"
+      "note": "Paid native robots, original geometry/actual ground contact, strict saved topology and Robotics effect; no tests.",
+      "updated": "2026-12-29T13:55:35+00:00"
     },
     {
-      "task": "E268-NATIVE-INDUSTRY",
+      "task": "E268-ROBOT-NATIVE",
       "slot": 1,
       "state": "working",
       "scopes": [
+        "examples/support/forest_fieldbook_session.rs",
         "examples/support/forest_session_industry_runtime.rs",
-        "examples/support/forest_session_industry.rs",
         "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_session_gas_sites.rs",
-        "src/forest_planet/global_gas_sites.rs"
+        "examples/support/forest_session_industry.rs",
+        "docs/abnahme/E268-native-yard.md",
+        "docs/abnahme/E249-native-extended.md"
       ],
-      "note": "Actual bound industry native scene, configured/Story entry inherited sole writer; fieldbook file held for core exact compiler patch, no edits until handoff. No tests.",
-      "updated": "2026-12-29T13:47:26+00:00"
+      "note": "Actual native robot wiring, paid quote and confirmed route and receipt; central entry maintained by Doti per existing exclusive handoff, waiting board scope release. No tests.",
+      "updated": "2026-12-29T13:55:58+00:00"
     }
   ],
   "acks": [
@@ -1564,5 +1584,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:53:48+00:00"
+  "reported_at": "2026-12-29T13:56:00+00:00"
 }
