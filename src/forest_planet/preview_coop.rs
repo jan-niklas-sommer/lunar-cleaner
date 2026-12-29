@@ -679,6 +679,18 @@ impl AcceptedConfiguredPulse {
     pub fn aim(&self)->PeerAim { self.aim }
     pub fn pulse(&self)->HeatPulse { self.pulse }
 }
+/// One genuine accepted local no-contact configured action. No aim, target,
+/// delayed token or grant exists; only the consumed owner cadence/identity.
+#[derive(Debug)]
+pub struct AcceptedConfiguredActivation {
+    binding:SessionBinding,sequence:u64,tool_index:usize,pulse:HeatPulse,
+}
+impl AcceptedConfiguredActivation {
+    pub fn binding(&self)->SessionBinding{self.binding}
+    pub fn sequence(&self)->u64{self.sequence}
+    pub fn tool_index(&self)->usize{self.tool_index}
+    pub fn pulse(&self)->HeatPulse{self.pulse}
+}
 pub trait RoutedHostHeat {
     fn resolve(
         &mut self,
@@ -691,6 +703,14 @@ pub trait RoutedHostHeat {
         accepted: AcceptedObjectPulse,
         frost: &FrostSurface,
     ) -> Result<bool, String>;
+    /// Present only a successful trusted, current local scene read with no
+    /// eligible snow contact. A missing/invalid route or remote intent is not
+    /// this witness. The same local gate consumes it once before its callback.
+    fn local_configured_no_contact(&self,_binding:SessionBinding)->Option<usize>{None}
+    fn commit_configured_activation(&mut self,_accepted:AcceptedConfiguredActivation,
+        _economy:&ForestEconomy,_owner_now_s:f64)->Result<(),String>{
+        Err("configured no-contact owner route not installed".into())
+    }
     /// Distinct zero-area launch acknowledgement: no immediate direct hit.
     fn commit_configured(
         &mut self,
@@ -708,6 +728,7 @@ struct Grant {
     denial: Option<HeatDenial>,
     object: Option<(PeerAim, HeatPulse)>,
     configured: Option<(PeerAim, HeatPulse)>,
+    configured_activation:Option<(usize,HeatPulse)>,
     tool_index: Option<usize>,
 }
 fn denied(hint: DVec3, denial: HeatDenial) -> Grant {
@@ -721,6 +742,7 @@ fn denied(hint: DVec3, denial: HeatDenial) -> Grant {
         denial: Some(denial),
         object: None,
         configured: None,
+        configured_activation:None,
         tool_index:None,
     }
 }
@@ -803,6 +825,7 @@ fn grant_for_aim(
             denial: None,
             object: (kind==HeatRouteKind::Object).then_some((aim,pulse)),
             configured: (kind==HeatRouteKind::Configured).then_some((aim,pulse)),
+            configured_activation:None,
             tool_index:Some(aim.tool_index),
         }
     } else {
@@ -816,6 +839,7 @@ fn grant_for_aim(
             denial: None,
             object: None,
             configured: None,
+            configured_activation:None,
             tool_index:Some(aim.tool_index),
         }
     }
@@ -855,6 +879,15 @@ fn routed_grant(
         route.aim,
         Some((route.kind, route.permitted_reach_m)),
     )
+}
+/// Local-only accepted empty action. Its zero-sized canonical command carries
+/// no terrain contact; only the existing checked cooldown advances.
+fn configured_activation_grant(gate:&Gate,now:f64,economy:&ForestEconomy,index:usize)->Grant{
+    if index!=economy.selected_index(){return denied(DVec3::Y,HeatDenial::UnownedTool);}
+    let Some((pulse,step))=economy.server_configured_profile(index) else{return denied(DVec3::Y,HeatDenial::UnownedTool);};
+    if now+TIME_EPS<gate.ready_s{return denied(DVec3::Y,HeatDenial::Cooldown);}
+    Grant{heat:HostHeatGrant{center:DVec3::Y,radius_m:0.,budget_m2:0.},step_s:step,denial:None,
+        object:None,configured:None,configured_activation:Some((index,pulse)),tool_index:Some(index)}
 }
 // Freeze actual config identity for the running host, excluding legitimate
 // changes to ownership, selected tool, area and spending. Root must separately
@@ -1401,7 +1434,7 @@ impl PreviewCoopHost {
             initiating_peer:peer,
             tool_index:grant.tool_index,
             accepted_object: grant.object.is_some(),
-            accepted_configured: grant.configured.is_some(),
+            accepted_configured: grant.configured.is_some()||grant.configured_activation.is_some(),
             object_changed: false,
             denial: grant.denial,
             send_failure,
@@ -1460,6 +1493,16 @@ impl PreviewCoopHost {
         router: &mut Option<&mut dyn RoutedHostHeat>,
         economy: &ForestEconomy,
     ) -> Result<(), String> {
+        if let Some((tool_index,pulse))=grant.configured_activation {
+            let delta=action.delta.as_deref().ok_or("missing accepted configured activation")?;
+            if !action.accepted_configured||action.accepted_object||grant.configured.is_some()
+                ||delta.accepted.peer!=HOST_PEER||action.credited_m2!=0.||action.credited_euros!=0.
+                ||delta.frost.newly_thawed_m2!=0.||!delta.frost.changed_tiles.is_empty()
+            {return Err("configured activation unexpectedly mutated ground ledger".into());}
+            let binding=SessionBinding::new(delta.world,delta.accepted.peer,delta.accepted.session).map_err(error)?;
+            return router.as_deref_mut().ok_or("missing configured activation router")?
+                .commit_configured_activation(AcceptedConfiguredActivation{binding,sequence:delta.accepted.sequence,tool_index,pulse},economy,self.clock_s);
+        }
         if let Some((aim,pulse))=grant.configured {
             let delta=action.delta.as_deref().ok_or("missing accepted configured command")?;
             if !action.accepted_configured || action.accepted_object || action.credited_m2!=0.
@@ -1533,14 +1576,13 @@ impl PreviewCoopHost {
             SessionBinding::new(self.ticket.world, HOST_PEER, self.local_session).map_err(error)?;
         let route = router.resolve(binding, self.replica.surface(), economy)?;
         let hint = route.map_or(DVec3::Y, |r| r.aim.ground_direction);
-        let grant = routed_grant(
-            &self.local_gate,
-            self.clock_s,
-            self.replica.surface().radius_m(),
-            economy,
-            hint,
-            route,
-        );
+        let grant = if route.is_none() {
+            if let Some(index)=router.local_configured_no_contact(binding){
+                configured_activation_grant(&self.local_gate,self.clock_s,economy,index)
+            }else{routed_grant(&self.local_gate,self.clock_s,self.replica.surface().radius_m(),economy,hint,None)}
+        }else{
+            routed_grant(&self.local_gate,self.clock_s,self.replica.surface().radius_m(),economy,hint,route)
+        };
         self.submit_local_grant(economy, grant, &mut Some(&mut observe), &mut Some(router))
     }
     pub(crate) fn configured_owner_now_s(&self)->f64 { self.clock_s }
@@ -1575,7 +1617,7 @@ impl PreviewCoopHost {
         // the actor's cadence. This result is not another activation.
         let mut action=self.submit_local_grant(economy,Grant{
             heat:HostHeatGrant{center,radius_m:f64::from(canonical.radius_m),budget_m2:canonical.budget_m2},
-            step_s:0.,denial:None,object:None,configured:None,tool_index:Some(accepted.aim.tool_index),
+            step_s:0.,denial:None,object:None,configured:None,configured_activation:None,tool_index:Some(accepted.aim.tool_index),
         },&mut Some(&mut observe),&mut None)?;
         action.initiating_peer=binding.peer;
         Ok(action)
@@ -1592,7 +1634,7 @@ impl PreviewCoopHost {
             return Err("invalid consumed external ground offer".into());
         }
         let sequence=self.local_sequence.checked_add(1).ok_or("Forest host command exhausted")?;
-        let grant=Grant{heat:HostHeatGrant{center,radius_m,budget_m2},step_s:0.,denial:None,object:None,configured:None,tool_index:None};
+        let grant=Grant{heat:HostHeatGrant{center,radius_m,budget_m2},step_s:0.,denial:None,object:None,configured:None,configured_activation:None,tool_index:None};
         let command=AuthorizedThaw{world:self.ticket.world,id:CommandId{peer:HOST_PEER,session:self.local_session,sequence},center,radius_m,budget_m2};
         let (result,before)=self.apply_command(command,true).map_err(replica_error)?;
         let HostResult::Accepted{delta,receipt}=result else {return Err("external authority unexpectedly duplicated".into());};

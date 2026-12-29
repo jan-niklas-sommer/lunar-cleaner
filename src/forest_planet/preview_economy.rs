@@ -610,11 +610,16 @@ impl ForestEconomy {
         self.clock_s += dt;
         let active_dt = dt.min(MAX_ACTIVE_DT_S);
         let end = start + active_dt;
-        if !holding || !in_reach {
+        let tool = &self.tools[self.selected];
+        // Explicit new configured game tools consume their original cadence
+        // on an accepted activation even with no eligible snow contact. The
+        // scene owner then emits an activation-only cue, never a heat grant.
+        // Legacy direct cadence and contact accounting are unchanged.
+        let configured_activation=allow_configured&&matches!(&tool.effect,ForestHeatEffect::Configured(_));
+        if !holding || (!in_reach&&!configured_activation) {
             self.continuous_carry_s = 0.0;
             return Vec::new();
         }
-        let tool = &self.tools[self.selected];
         if !tool.supported || !self.owned[self.selected]
             || (!allow_configured && !matches!(&tool.effect, ForestHeatEffect::Direct))
         {

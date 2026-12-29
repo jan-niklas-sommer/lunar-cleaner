@@ -17,7 +17,7 @@ use crate::{
     global_save_adapter::{GlobalSaveProfile, LoadedGlobal, capture_global},
     layout::{VegetationId, VillageId},
     preview_coop::{
-        AcceptedConfiguredPulse, AcceptedObjectPulse, GUEST_PEER, GuestEvent, HOST_PEER, HeatRouteKind, HostAction,
+        AcceptedConfiguredActivation, AcceptedConfiguredPulse, AcceptedObjectPulse, GUEST_PEER, GuestEvent, HOST_PEER, HeatRouteKind, HostAction,
         HostEvent, JoinTicket, PeerAim, PreviewCoopGuest, PreviewCoopHost, RoutedHostHeat,
         RoutedPeerAim, TransportScope, fresh_world,
     },
@@ -137,7 +137,7 @@ impl ExtendedProfileIdentity {
             } else { bytes.push(0); }
         }
         bytes.push(u8::from(progress_stats)); bytes.push(u8::from(world_time));
-        if configured_heat {bytes.extend(b"ExplicitConfiguredHeatCapabilityV1\0");}
+        if configured_heat {bytes.extend(b"ExplicitConfiguredHeatCapabilityV2\0");}
         let digest=bytes.iter().fold(0xcbf2_9ce4_8422_2325u64,|h,&b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
         if digest==0 {return Err("zero extended authority profile".into());}
         Ok(Self{base,digest,world_time,configured_heat})
@@ -464,6 +464,9 @@ pub struct HostRouteQuery {
 pub enum RoutedHeatContact {
     Ground(GroundContact),
     Object(ObjectFrostContact),
+    /// Real local scene read with no eligible snow contact; never an aim or
+    /// surface. Only the explicit configured activation route may consume it.
+    ConfiguredNoContact,
 }
 /// Session owner's actual scene/mark bridge. The host calculates query camera
 /// and equipment from trusted simulation; NO client direction is supplied to
@@ -485,7 +488,15 @@ pub enum ConfiguredVisualStage {
     NoContact, Cancelled,
 }
 #[derive(Clone,Copy,Debug,PartialEq)]
-pub struct ConfiguredVisualEvent {pub action:ConfiguredVisualAction,pub stage:ConfiguredVisualStage,pub observed_owner_s:f64}
+pub enum ConfiguredVisualEvent {
+    Path{action:ConfiguredVisualAction,stage:ConfiguredVisualStage,observed_owner_s:f64},
+    /// A locally accepted cadence event with no eligible snow contact.
+    /// There is deliberately no position, arrival, surface or queued action.
+    ActivationOnly{actor:u64,mount_generation:u64,serial:u64,tool_index:usize,observed_owner_s:f64},
+}
+impl ConfiguredVisualEvent {
+    pub fn actor(self)->u64{match self{Self::Path{action,..}=>action.actor,Self::ActivationOnly{actor,..}=>actor}}
+}
 #[derive(Default,Debug)]
 pub struct ConfiguredVisualBatch {
     pub world:Option<WorldIdentity>,pub owner_now_s:Option<f64>,pub reset:bool,
@@ -522,6 +533,10 @@ pub trait GlobalRoutedHeat {
     )->Result<(),String> {
         Err("configured heat owner route not installed".into())
     }
+    fn commit_configured_activation(&mut self,_query:HostRouteQuery,_accepted:AcceptedConfiguredActivation,
+        _economy:&ForestEconomy,_owner_now_s:f64)->Result<(),String>{
+        Err("configured no-contact owner route not installed".into())
+    }
     /// Return the next owner-validated due action, after the current canonical
     /// scene has been read again. Ground completion is committed immediately
     /// before asking for the next (possibly overlapping) effect.
@@ -543,6 +558,8 @@ struct GlobalRouteBridge<'a> {
     owner: &'a mut dyn GlobalRoutedHeat,
     last_object: Option<(HostRouteQuery, ObjectFrostContact)>,
     last_configured: Option<(HostRouteQuery,RoutedHeatContact)>,
+    last_configured_no_contact:Option<HostRouteQuery>,
+    local_activation_enabled:bool,
     guest_ground: Option<GroundContact>,
     host_ground: Option<GroundContact>,
 }
@@ -555,6 +572,7 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
     ) -> Result<Option<RoutedPeerAim>, String> {
         self.last_object = None;
         self.last_configured = None;
+        self.last_configured_no_contact=None;
         if !self.world.surface_ok(frost) || binding.world != self.world.network {
             return Err("foreign routed heat world".into());
         }
@@ -606,6 +624,10 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
         };
         let base = f64::from(pulse.reach_m);
         let (point, reported, kind, reach) = match contact {
+            RoutedHeatContact::ConfiguredNoContact=>{
+                if local&&configured&&self.local_activation_enabled{self.last_configured_no_contact=Some(query);}
+                return Ok(None); // no point, aim or heat grant for this result
+            }
             RoutedHeatContact::Ground(g) => {
                 let reach = standing_ground_reach(
                     &tool.id,
@@ -684,6 +706,7 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
                 }
             }
             RoutedHeatContact::Object(o) => self.last_object = Some((query, o)),
+            RoutedHeatContact::ConfiguredNoContact=>return Ok(None),
         }}
         let kind=if configured{HeatRouteKind::Configured}else{kind};
         Ok(Some(RoutedPeerAim {
@@ -715,6 +738,18 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
         }
         self.owner.commit_object(query, accepted, contact, frost)
     }
+    fn local_configured_no_contact(&self,binding:SessionBinding)->Option<usize>{
+        self.last_configured_no_contact.filter(|q|q.binding==binding&&binding.peer==HOST_PEER)
+            .map(|q|q.tool_index)
+    }
+    fn commit_configured_activation(&mut self,accepted:AcceptedConfiguredActivation,
+        economy:&ForestEconomy,now:f64)->Result<(),String>{
+        let query=self.last_configured_no_contact.take().ok_or("accepted activation without real no-contact scene read")?;
+        if query.binding!=accepted.binding()||query.binding.peer!=HOST_PEER||query.tool_index!=accepted.tool_index(){
+            return Err("stale local configured no-contact witness".into());
+        }
+        self.owner.commit_configured_activation(query,accepted,economy,now)
+    }
     fn commit_configured(
         &mut self,
         accepted: AcceptedConfiguredPulse,
@@ -727,6 +762,7 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
         let point=match contact {
             RoutedHeatContact::Ground(g)=>g.point,
             RoutedHeatContact::Object(o)=>o.live_body_point,
+            RoutedHeatContact::ConfiguredNoContact=>return Err("no-contact activation has no path witness".into()),
         };
         if query.binding!=accepted.binding() || query.tool_index!=accepted.aim().tool_index
             || point.distance(accepted.aim().contact_m)>0.001 {
@@ -1223,6 +1259,8 @@ impl GlobalCoopHost {
             owner: &mut *owner,
             last_object: None,
             last_configured: None,
+            last_configured_no_contact:None,
+            local_activation_enabled:dt>0.,
             guest_ground: None,
             host_ground: None,
         };

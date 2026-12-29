@@ -103,7 +103,7 @@ pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick
         (e.selected().supported&&e.selected().id==IDS[n]&&matches!(&e.selected().effect,preview_economy::ForestHeatEffect::Configured(_))).then_some(i)
     });
     fx.read=Some(Read{world:identity,now:batch.owner_now_s,reset:batch.reset,ready:ready&&play.history_ready&&play.snow_ready&&!play.fatal_visual,
-        selected,events:batch.events.iter().copied().filter(|e|e.action.actor==preview_coop::HOST_PEER).take(256).collect()});
+        selected,events:batch.events.iter().copied().filter(|e|e.actor()==preview_coop::HOST_PEER).take(256).collect()});
 }
 fn valid(a:ConfiguredVisualAction,observed:f64,now:f64)->bool{
     let distance=a.origin_body.distance(a.end_body);
@@ -145,14 +145,30 @@ fn present(world:&mut World){
         let gain=world.get_resource::<GlobalVolume>().map_or(1.,|v|v.volume.to_linear());
         let audible=visible&&gain.is_finite()&&gain>0.;
         if !audible||fx.gain!=Some(gain){fx.stop_audio(world);fx.gain=Some(gain);}
+        // A hidden contact accent must not appear retrospectively on focus
+        // regain. Consume terminal identities even when we suppress its art.
+        if !visible{fx.impacts.clear();}
         if !r.ready{fx.drop_views(world);}
         let mut voices=0usize;
         for e in r.events {
-            let a=e.action;if !valid(a,e.observed_owner_s,now){continue;}
+            let (a,stage,observed)=match e {
+                ConfiguredVisualEvent::ActivationOnly{actor,mount_generation,serial,tool_index,observed_owner_s}=>{
+                    let Some(n)=row(tool_index) else{continue;};
+                    if actor!=preview_coop::HOST_PEER||mount_generation==0||serial<=fx.started
+                        ||!observed_owner_s.is_finite()||observed_owner_s<0.||observed_owner_s>now{continue;}
+                    fx.started=serial; // same monotone frontier as Started
+                    // Actual accepted dry/air activation: one original action
+                    // cue only. No path, active flight, contact or impact.
+                    if audible&&r.selected==Some(tool_index)&&voices<4{fx.cue(world,n,0.12);voices+=1;}
+                    continue;
+                }
+                ConfiguredVisualEvent::Path{action,stage,observed_owner_s}=>(action,stage,observed_owner_s),
+            };
+            if !valid(a,observed,now){continue;}
             let Some(n)=row(a.tool_index) else{continue;};
-            match e.stage {
+            match stage {
                 ConfiguredVisualStage::Started=>{
-                    if e.observed_owner_s!=a.launched_owner_s||a.serial<=fx.started{continue;}
+                    if observed!=a.launched_owner_s||a.serial<=fx.started{continue;}
                     fx.started=a.serial;
                     if !r.ready||r.selected!=Some(a.tool_index)||fx.flights.len()>=MAX_FLIGHTS{continue;}
                     let mounted_along_m=visible.then(||outlet_along(a,mounted,frame)).flatten();
@@ -162,15 +178,17 @@ fn present(world:&mut World){
                 stage=>{
                     if !fx.flights.get(&a.serial).is_some_and(|f|f.action==a){continue;}
                     fx.flights.remove(&a.serial); // terminal event exactly once
-                    if !r.ready||r.selected!=Some(a.tool_index)||e.observed_owner_s<a.due_owner_s{continue;}
+                    if !r.ready||r.selected!=Some(a.tool_index)||observed<a.due_owner_s{continue;}
                     let (point,normal,changed)=match stage {
                         ConfiguredVisualStage::Ground{point_body,normal_body,changed}|ConfiguredVisualStage::Object{point_body,normal_body,changed}=>(point_body,normal_body,changed),
                         _=>continue, // cancellation/miss is not contact or impact sound
                     };
                     if !point.is_finite(){continue;}
-                    if let Some(normal)=normal.and_then(|n|n.try_normalize()){
-                        if fx.impacts.len()>=MAX_IMPACTS{fx.impacts.pop_front();}
-                        fx.impacts.push_back(Impact{action:a,point,normal,changed,at:e.observed_owner_s});
+                    if visible {
+                        if let Some(normal)=normal.and_then(|n|n.try_normalize()){
+                            if fx.impacts.len()>=MAX_IMPACTS{fx.impacts.pop_front();}
+                            fx.impacts.push_back(Impact{action:a,point,normal,changed,at:observed});
+                        }
                     }
                     if audible&&voices<4{fx.cue(world,impact_cue(n),if changed{0.12}else{0.08});voices+=1;}
                 }

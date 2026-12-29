@@ -39,7 +39,7 @@ use crate::{
     global_world_time::{ConfirmedWorldFrame, GlobalWorldTime, WorldTimeSnapshot},
     layout::ForestLayout,
     preview_aim::AimRay,
-    preview_coop::{AcceptedConfiguredPulse, AcceptedObjectPulse, GuestEvent, HostEvent, JoinTicket, TransportScope},
+    preview_coop::{AcceptedConfiguredActivation, AcceptedConfiguredPulse, AcceptedObjectPulse, GuestEvent, HostEvent, JoinTicket, TransportScope},
     preview_economy::{ForestEconomy, ForestHeatEffect, ForestTool},
     preview_scene_contact::SceneContactQuery,
     preview_story::{StoryHud, StoryReceiptOutcome, StorySettings},
@@ -413,6 +413,9 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
         Ok(match target {
             SessionHeatTarget::Ground(g) => Some(RoutedHeatContact::Ground(g)),
             SessionHeatTarget::Object(h) => Some(RoutedHeatContact::Object(h)),
+            SessionHeatTarget::ExposedGround(_)|SessionHeatTarget::Blocked{..}|SessionHeatTarget::Miss
+                if q.binding.peer==crate::preview_coop::HOST_PEER&&matches!(&tool.effect,ForestHeatEffect::Configured(_))=>
+                    Some(RoutedHeatContact::ConfiguredNoContact),
             _ => None,
         })
     }
@@ -472,6 +475,15 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
         }
         Ok(result.changed)
     }
+    fn commit_configured_activation(&mut self,q:HostRouteQuery,accepted:AcceptedConfiguredActivation,
+        economy:&ForestEconomy,now:f64)->Result<(),String>{
+        if q.binding!=accepted.binding()||q.binding.peer!=crate::preview_coop::HOST_PEER
+            ||q.tool_index!=accepted.tool_index()||accepted.sequence()==0{return Err("foreign configured activation".into());}
+        let owner=self.configured.owner(q,now)?;
+        self.configured.serial=self.configured.serial.checked_add(1).ok_or("configured host action sequence exhausted")?;
+        self.configured.queue.note_activation_only(HostConfiguredEffects::EPOCH,now,owner,self.configured.serial,
+            q.tool_index,economy,accepted.pulse()).map_err(|e|format!("{e:?}"))
+    }
     fn commit_configured(
         &mut self,q:HostRouteQuery,accepted:AcceptedConfiguredPulse,
         contact:RoutedHeatContact,_frost:&FrostSurface,economy:&ForestEconomy,now:f64,
@@ -486,6 +498,7 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
         let (distance,visual_end)=match contact {
             RoutedHeatContact::Ground(g)=>(g.distance_m,g.point),
             RoutedHeatContact::Object(o)=>(f64::from(o.distance_m),o.live_body_point),
+            RoutedHeatContact::ConfiguredNoContact=>return Err("no-contact activation cannot be queued".into()),
         };
         let aim=RuntimeHeatAim{camera:q.view.view.camera,standing_eye_m:None,snow_depth_m:self.thickness};
         self.configured.queue.enqueue_accepted(HostConfiguredEffects::EPOCH,now,
@@ -1731,12 +1744,19 @@ impl GlobalSessionBridge {
                     let target = resolve_heat_target(
                         world,scene,terrain,f,e.selected(),body(a),a.snow_depth_m,
                     ).map_err(|err|format!("{err:?}"))?;
+                    let serial=configured.next_serial()?;
                     let (distance,visual_end) = match target {
                         SessionHeatTarget::Ground(g)=>(g.distance_m,g.point),
                         SessionHeatTarget::Object(o)=>(f64::from(o.distance_m),o.live_body_point),
-                        other=>return Ok(RuntimeRoutedPulse::NoChange(other)),
+                        other=>{
+                            // The explicit new configured cadence has genuinely
+                            // consumed this action even on bare ground/air.
+                            // No Pending, surface change, or receipt is made.
+                            configured.queue.note_activation_only(SoloConfiguredEffects::EPOCH,e.authority_time_s(),owner,serial,
+                                e.selected_index(),e,p).map_err(|err|format!("{err:?}"))?;
+                            return Ok(RuntimeRoutedPulse::NoChange(other));
+                        },
                     };
-                    let serial=configured.next_serial()?;
                     configured.queue.enqueue_accepted(
                         SoloConfiguredEffects::EPOCH,e.authority_time_s(),owner,serial,
                         e.selected_index(),e,p,a,distance,visual_end,

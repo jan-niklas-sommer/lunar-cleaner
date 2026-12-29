@@ -188,6 +188,18 @@ impl ConfiguredHeatQueue {
         self.note_visual(visual,ConfiguredVisualStage::Started,owner_now_s);
         Ok(())
     }
+    /// One actual consumed configured activation with no eligible contact.
+    /// Identity shares the same ordered visual frontier as accepted paths;
+    /// never install a Pending, hit position, paid area, or delayed action.
+    pub(crate) fn note_activation_only(&mut self,epoch:u64,now:f64,owner:ConfiguredHeatOwner,
+        serial:u64,tool_index:usize,economy:&ForestEconomy,pulse:HeatPulse)->Result<(),QueueError>{
+        self.check_clock(epoch,now)?;
+        self.claim(owner,serial)?;
+        installed_effect(economy,tool_index,pulse).ok_or(QueueError::InvalidOffer)?;
+        self.push_visual(ConfiguredVisualEvent::ActivationOnly{actor:owner.actor,mount_generation:owner.mount_generation,
+            serial,tool_index,observed_owner_s:now});
+        Ok(())
+    }
     fn store(&mut self,event:Pending)->Result<(),QueueError>{
         if self.pending.len()>=MAX_PENDING { return Err(QueueError::PendingLimit); }
         self.pending.push(event);
@@ -218,12 +230,15 @@ impl ConfiguredHeatQueue {
         for action in removed{self.note_visual(action,ConfiguredVisualStage::Cancelled,self.last_owner_s);}
     }
     pub(crate) fn note_visual(&mut self,action:ConfiguredVisualAction,stage:ConfiguredVisualStage,now:f64){
+        self.push_visual(ConfiguredVisualEvent::Path{action,stage,observed_owner_s:now});
+    }
+    fn push_visual(&mut self,event:ConfiguredVisualEvent){
         if self.visual_events.len()>=MAX_VISUAL_EVENTS {
             // Fail closed only in presentation: drop stale visible paths. The
             // accepted action/receipt queue and its deadlines are unchanged.
             self.visual_events.clear();self.visual_reset=true;
         }
-        self.visual_events.push(ConfiguredVisualEvent{action,stage,observed_owner_s:now});
+        self.visual_events.push(event);
     }
     pub(crate) fn current_owner_s(&self)->Option<f64>{self.epoch.map(|_|self.last_owner_s)}
     pub(crate) fn reset_visual(&mut self){self.visual_events.clear();self.visual_reset=true;}
