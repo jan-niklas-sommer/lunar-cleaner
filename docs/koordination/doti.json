@@ -1385,16 +1385,6 @@
       ],
       "note": "Inherited ready example entry sole writer plus scoped helper, one real Session, no main switch, no tests. Dev1 owns bridge controls and receives first-save wrapper.",
       "updated": "2026-12-29T12:23:19+00:00"
-    },
-    {
-      "task": "E249-NEW-SLOT-PUBLISH",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E249-new-slot.md"
-      ],
-      "note": "Coordinator owns inherited ready global_checkpoint.rs; explicit no-clobber first create wrapper, same canonical writer. Dev1 owns bridge/control wrapper, dev4 native caller. No tests or actual saves.",
-      "updated": "2026-12-29T12:23:20+00:00"
     }
   ],
   "acks": [
@@ -1432,5 +1422,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:23:22+00:00"
+  "reported_at": "2026-12-29T12:23:58+00:00"
 }
