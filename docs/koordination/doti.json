@@ -703,6 +703,14 @@
       "text": "E266 developer now sole owner of inherited ready global_coop_adapter/global_session_bridge/global_session_controls for actual configured fictional heat route. E265/E251 native integrator owns example entry only and coordinates read APIs; no concurrent edits to those core files.",
       "commit": null,
       "at": "2026-12-29T12:19:15+00:00"
+    },
+    {
+      "id": "doti-90d8965ecbb2",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E266 inherited owner scope expanded to preview_coop.rs and replica.rs to sequence a genuine confirmed configured snow-restoration event, not immediate fake impact or second authority; dev4 edits native entry only.",
+      "commit": null,
+      "at": "2026-12-29T12:20:11+00:00"
     }
   ],
   "claims": [
@@ -1337,17 +1345,6 @@
       "updated": "2026-12-29T12:16:19+00:00"
     },
     {
-      "task": "E265-FIELDBOOK-FRONTEND",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/studio/cozy_menu/mod.rs",
-        "docs/abnahme/E265-fieldbook.md"
-      ],
-      "note": "Coordinator extends existing native Lunex fieldbook with opt-in authoritative forest continue/pause/save/leave controls and safe active visibility, preserves standalone preview. No second menu, no main switch or test.",
-      "updated": "2026-12-29T12:16:20+00:00"
-    },
-    {
       "task": "E264-WEATHER-FOREST",
       "slot": 4,
       "state": "working",
@@ -1408,5 +1405,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:19:15+00:00"
+  "reported_at": "2026-12-29T12:20:11+00:00"
 }
