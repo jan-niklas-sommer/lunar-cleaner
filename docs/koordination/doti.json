@@ -1857,16 +1857,16 @@
     },
     {
       "task": "E249-NATIVE-COMPACT-SOLO",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_fieldbook_session.rs",
         "src/studio/cozy_menu/mod.rs",
         "docs/abnahme/E248-compact-frost.md"
       ],
-      "note": "Exact explicit internal tool-only compact Solo selected existing fieldbook and separate slot, no visible new main mode/legacy migration/network",
-      "updated": "2026-12-29T15:51:10+00:00"
+      "note": "b3af67c3 actual native tool-only candidate selected private compact slot, merged swim QA no lost compact behavior, no full career claim",
+      "updated": "2026-12-29T15:56:43+00:00"
     },
     {
       "task": "E267-HD-NATIVE-FLEET",
@@ -1955,5 +1955,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:55:46+00:00"
+  "reported_at": "2026-12-29T15:56:44+00:00"
 }
