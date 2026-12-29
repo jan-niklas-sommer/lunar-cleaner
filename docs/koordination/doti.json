@@ -2029,15 +2029,17 @@
       "updated": "2026-12-29T20:05:53+00:00"
     },
     {
-      "task": "E249-V17-JETPACK-SOURCE",
+      "task": "E271-V17-CANDIDATE",
       "slot": 6,
       "state": "working",
       "scopes": [
-        "examples/support/forest_session_jetpack.rs",
-        "docs/abnahme/E267-jetpack-native.md"
+        "tools/studio/build/Build-ForestCandidate.ps1",
+        "tools/studio/build/Start-ForestCandidate.ps1",
+        "tools/studio/build/Verify-ForestCandidate.ps1",
+        "docs/abnahme/E271-candidate-assets.md"
       ],
-      "note": "Actual selected V17 existing original Jetpack source+paid Host visual; no synthetic guest authority",
-      "updated": "2026-12-29T20:05:53+00:00"
+      "note": "Exact distinct explicit V17 package with normal-station-hd-tracks asset closure and separate Host slot; no default, no tests",
+      "updated": "2026-12-29T20:08:06+00:00"
     }
   ],
   "acks": [
@@ -2102,5 +2104,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T20:05:54+00:00"
+  "reported_at": "2026-12-29T20:08:06+00:00"
 }
