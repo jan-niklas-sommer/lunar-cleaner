@@ -1,11 +1,68 @@
 //! E270: one actual native session sound owner; no legacy GlobePlay, invented
 //! movement, new receipt authority, external audio or generated background music.
 use super::*;
-use bevy::{audio::GlobalVolume,input_focus::InputFocus,ui::InteractionDisabled,ui_widgets::Activate};
+use bevy::{audio::{AudioSink,AudioSinkPlayback,GlobalVolume,Volume},input_focus::InputFocus,ui::InteractionDisabled,ui_widgets::Activate};
 use global_session_audio::{MenuCue,SessionAudioBridge,SessionAudioRead,SessionMenuAudio,SessionMenuCues};
 
 #[derive(Resource)]
 struct AudioSourceRoot { root:PathBuf,fieldbook:bool }
+
+// One weather ambience owner instead of the ordinary preview wind when an
+// actual current E264 frame and original E180 bank both exist. Keep loops
+// alive through gain changes; no per-frame decoder restart or music.
+use global_weather::ambience::{AmbienceInput,AmbiencePlanner,Layer,AMBIENCE_BUS_BUDGET};
+#[derive(Resource)]
+struct WeatherAmbienceCues([Handle<pcm::PcmClip>;3]);
+const WEATHER_LAYERS:[Layer;3]=[Layer::Ice,Layer::Hangar,Layer::Storm];
+impl WeatherAmbienceCues {
+    fn original(root:&Path,clips:&mut Assets<pcm::PcmClip>)->Result<Self,String> {
+        let values=WEATHER_LAYERS.iter().map(|layer|{
+            let path=layer.def().asset;
+            let bytes=std::fs::read(root.join(path)).map_err(|e|format!("{path}: {e}"))?;
+            pcm::PcmClip::from_wav(&bytes).map_err(|e|format!("{path}: {e}"))
+        }).collect::<Result<Vec<_>,_>>()?;
+        let handles=values.into_iter().map(|clip|clips.add(clip)).collect::<Vec<_>>();
+        Ok(Self(handles.try_into().map_err(|_|"incomplete original weather ambience")?))
+    }
+}
+#[derive(Default)]
+struct WeatherAmbience {
+    planner:AmbiencePlanner,
+    voices:[Option<Entity>;3],
+    generation:Option<u64>,
+}
+impl WeatherAmbience {
+    fn clear(&mut self,commands:&mut Commands) {
+        for e in self.voices.iter_mut().filter_map(Option::take) {commands.entity(e).try_despawn();}
+        *self=Self::default();
+    }
+    fn present(&mut self,commands:&mut Commands,sinks:&mut Query<&mut AudioSink>,bank:Option<&WeatherAmbienceCues>,
+        weather:Option<&global_weather::ForestWeatherFrame>,generation:u64,dt:f32,master:f32) {
+        let (Some(bank),Some(weather))=(bank,weather) else {self.clear(commands);return;};
+        if generation==0||!master.is_finite()||!(0.0..=1.0).contains(&master)||!dt.is_finite()||dt<0. {
+            self.clear(commands);return;
+        }
+        if self.generation!=Some(generation) {self.clear(commands);self.generation=Some(generation);}
+        let mut input=AmbienceInput {epoch:generation,since_epoch_s:weather.visual_time_s,..default()};
+        // No guessed nature release, warning or interior source anchor.
+        weather.apply_ambience(&mut input);
+        let planned=self.planner.update(input,dt);
+        for (index,layer) in WEATHER_LAYERS.iter().copied().enumerate() {
+            let local_gain=(planned[layer.index()].gain*AMBIENCE_BUS_BUDGET).clamp(0.,AMBIENCE_BUS_BUDGET);
+            let absolute_gain=local_gain*master;
+            if let Some(e)=self.voices[index] {
+                // Bevy applies GlobalVolume to new sinks once; live changes use
+                // this absolute value only, with no second decoder multiplier.
+                if let Ok(mut sink)=sinks.get_mut(e) {if sink.volume().to_linear()!=absolute_gain {sink.set_volume(Volume::Linear(absolute_gain));}}
+                // A zero-gain loop retains its real playback phase until the
+                // actual weather lifetime ends, avoiding restart/click churn.
+            } else if local_gain>0.0001 {
+                self.voices[index]=Some(commands.spawn((AudioPlayer(bank.0[index].clone()),
+                    PlaybackSettings::LOOP.with_volume(Volume::Linear(local_gain)))).id());
+            }
+        }
+    }
+}
 #[derive(Resource,Default)]
 struct NativeAudioClock {
     generation:u64,
@@ -41,10 +98,16 @@ pub(super) fn install(app:&mut App,root:PathBuf,fieldbook:bool) {
             .add_systems(PostUpdate,(focus_cue,present_menu_audio).chain().after(native_object_scene));
     }
 }
-fn load_audio(mut commands:Commands,root:Res<AudioSourceRoot>,mut clips:ResMut<Assets<pcm::PcmClip>>) {
+fn load_audio(mut commands:Commands,root:Res<AudioSourceRoot>,mut clips:ResMut<Assets<pcm::PcmClip>>,visuals:Option<Res<native_visuals::NativeVisualSession>>) {
     match GlobalAudioCues::load_originals(&root.root,&mut clips) {
         Ok(cues)=>{commands.insert_resource(cues);}
         Err(e)=>{eprintln!("E270_NATIVE_AUDIO original bank unavailable: {e}");}
+    }
+    if visuals.as_ref().is_some_and(|v|v.selected_weather_audio()) {
+        match WeatherAmbienceCues::original(&root.root,&mut clips) {
+            Ok(cues)=>{commands.insert_resource(cues);}
+            Err(e)=>{eprintln!("E270_WEATHER_AUDIO original bank unavailable: {e}");}
+        }
     }
     if root.fieldbook {
         match SessionMenuCues::load_originals(&root.root,&mut clips) {
@@ -101,7 +164,10 @@ fn present_audio(
     camera:Single<&Camera,With<GlobalCamera>>,window:Single<&Window,With<PrimaryWindow>>,
     book:Option<Res<cozy_menu::FieldState>>,map:Option<Res<native_interface::NativeMapFrame>>,
     volume:Option<Res<GlobalVolume>>,mut last_gain:Local<Option<f32>>,mut audio:Local<SessionAudioBridge>,
+    weather_context:(Option<Res<WeatherAmbienceCues>>,Option<Res<native_visuals::NativeVisualSession>>,
+        Local<WeatherAmbience>,Query<&mut AudioSink>,Res<Time>),
 ) {
+    let (weather_bank,visuals,mut weather_bed,mut sinks,time)=weather_context;
     let gain=master_volume(volume.as_deref());
     // Bevy applies GlobalVolume to new sources itself, not existing sinks.
     // Stop owned voices on actual level change/mute, never double-multiply.
@@ -111,7 +177,14 @@ fn present_audio(
         && book.as_ref().is_none_or(|s|s.is_hidden()) && map.as_ref().is_none_or(|m|!m.blocks_input())
         && current_scene(p,&pilot,&stream,&view));
     let read=read.as_ref().filter(|r|r.generation==clock.generation&&gain.is_finite()&&gain>0.&&current.is_some());
-    audio.present(&mut commands,&clips,cues.as_deref(),current.and_then(|p|p.bridge.surface()),read,GlobalAudioConfig::default());
+    let weather=current.and_then(|p|p.bridge.confirmed_world_time()).and_then(|stamp|
+        visuals.as_deref().and_then(|v|v.current_weather(stamp.phase_tick)))
+        .filter(|_|weather_bank.is_some());
+    let mut cfg=GlobalAudioConfig::default();
+    // Do not layer the existing generic wind plus the weather mix.
+    if weather.is_some() {cfg.wind_gain=0.;}
+    audio.present(&mut commands,&clips,cues.as_deref(),current.and_then(|p|p.bridge.surface()),read,cfg);
+    weather_bed.present(&mut commands,&mut sinks,weather_bank.as_deref(),weather,clock.generation,time.delta_secs(),gain);
 }
 
 pub(super) fn menu_cue(world:&mut World,cue:MenuCue) {
@@ -148,6 +221,7 @@ fn present_menu_audio(
     mut audio:Local<SessionMenuAudio>,time:Res<Time>,window:Single<&Window,With<PrimaryWindow>>,
     volume:Option<Res<GlobalVolume>>,mut last_gain:Local<Option<f32>>,
 ) {
+    let (weather_bank,visuals,mut weather_bed,mut sinks,time)=weather_context;
     let gain=master_volume(volume.as_deref());
     if *last_gain!=Some(gain) {audio.stop(&mut commands);*last_gain=Some(gain);}
     let observed=std::mem::take(&mut queue.0);

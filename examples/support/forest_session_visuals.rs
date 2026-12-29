@@ -35,6 +35,10 @@ pub(super) struct NativeVisualSession {
 }
 impl NativeVisualSession {
     pub(super) fn rig(&self)->Option<CozyRig>{self.adjusted}
+    pub(super) fn selected_weather_audio(&self)->bool { self.weather_assets }
+    pub(super) fn current_weather(&self, phase_tick:u64)->Option<&ForestWeatherFrame> {
+        self.weather_frame.as_ref().filter(|w|self.active&&w.shared.tick==phase_tick)
+    }
 }
 /// Native settings are a readback of actually installed owners, not UI wishes.
 pub(super) fn settings_read(world:&World)->Option<cozy_menu::ForestBookSettings> {
