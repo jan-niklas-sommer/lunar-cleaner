@@ -1649,43 +1649,6 @@
       "updated": "2026-12-29T14:24:57+00:00"
     },
     {
-      "task": "E268-STORAGE-POWER-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_supply.rs",
-        "src/forest_planet/global_industry_state.rs",
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/fleet_profiles.rs",
-        "src/forest_planet/fleet/service.rs",
-        "src/forest_planet/fleet/mod.rs",
-        "src/forest_planet/fleet/work.rs",
-        "examples/support/forest_session_fleet.rs",
-        "examples/support/forest_session_robots.rs",
-        "docs/abnahme/E268-industry.md",
-        "docs/abnahme/E249-native-extended-owner.md",
-        "docs/abnahme/E249-extended-ledger.md"
-      ],
-      "note": "Actual typed V4 source, stock, installed proof and paid robot inverse statically reviewed. Real native/CPU proof pending.",
-      "updated": "2026-12-29T14:36:15+00:00"
-    },
-    {
-      "task": "E268-STORAGE-POWER-NATIVE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_session_industry_runtime.rs",
-        "examples/support/forest_session_industry.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/forest_planet_global_play.rs",
-        "docs/abnahme/E268-native-yard.md"
-      ],
-      "note": "Actual explicit Solo schema4 source and parked consumer, old false profile intact, separate slot; real native gate pending.",
-      "updated": "2026-12-29T14:36:16+00:00"
-    },
-    {
       "task": "E279-CONFIRMED-IMPACT",
       "slot": 5,
       "state": "working",
@@ -1725,6 +1688,20 @@
       ],
       "note": "Explicit actual authenticated peer activation V8 compatible-only, same reliable command sequence and real host camera/cadence, bounded optional decisions, no false contact/area or old protocol change. No tests.",
       "updated": "2026-12-29T14:35:57+00:00"
+    },
+    {
+      "task": "E245-PAIRED-SNOW-LOD",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_streaming_render.rs",
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_fleet.rs",
+        "docs/abnahme/E245-paired-shell.md"
+      ],
+      "note": "Actual paired staged Earth/snow publication fixes distant green-to-snow/LOD pop with bounded six builds, retained old pairs and exact source invalidation; no tests.",
+      "updated": "2026-12-29T14:37:09+00:00"
     }
   ],
   "acks": [
@@ -1781,5 +1758,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:36:53+00:00"
+  "reported_at": "2026-12-29T14:37:10+00:00"
 }
