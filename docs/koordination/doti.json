@@ -2011,10 +2011,11 @@
         "src/forest_planet/product_startup.rs",
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_session_product.rs",
+        "examples/support/forest_session_fleet.rs",
         "docs/abnahme/E265-E271-product-startup.md"
       ],
-      "note": "Exact shared native registration and approved typed role profile/common original bank world preparation. Existing candidate actually reuses one registration. No default, no V17 activation or fabricated proof; approval None",
-      "updated": "2026-12-29T19:43:11+00:00"
+      "note": "Exact shared native registration and approved typed role/common source prep; consume verified original Fleet token once, no duplicate scans, no default/activation",
+      "updated": "2026-12-29T19:43:44+00:00"
     }
   ],
   "acks": [
@@ -2079,5 +2080,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:43:12+00:00"
+  "reported_at": "2026-12-29T19:43:44+00:00"
 }
