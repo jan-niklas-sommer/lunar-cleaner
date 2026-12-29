@@ -235,16 +235,18 @@ pub(super) fn restore(
     let grid = streaming::ChunkGrid::new(streaming::StreamingSettings::default().graph_face_side)?;
     let mut coverage = BTreeSet::new();
     remember(&mut coverage, &frost, grid, &save.frost.tiles)?;
-    play.economy.restore_persisted_state(
+    let mut economy = play.economy.detached_tool_restore(
         save.paid_area_m2,
         save.tools_spent,
         &save.owned_tools,
         save.selected_tool,
     )?;
     // Existing slots record purchase and charging subtotals separately.
-    // Tools were restored above, so apply the fleet subtotal exactly once.
-    play.economy
-        .pay_vehicle(save.garage.paid + save.garage.charge_cost)?;
+    // Reconstruct that subtotal exactly once, on the detached wallet only.
+    // pay_vehicle can still reject after the gross-budget check; a failure
+    // must not replace the live tool ownership, balance or any world state.
+    economy.pay_vehicle(save.garage.paid + save.garage.charge_cost)?;
+    play.economy = economy;
     play.frost = frost;
     play.object_marks = object_marks;
     play.coverage = Some(coverage);

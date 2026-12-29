@@ -16,7 +16,7 @@ use crate::{
     thaw::{FINE_FACE_RESOLUTION, FINE_FROST_VERSION, FrostSurface, FrostTileState},
 };
 use bevy::math::DVec3;
-use std::{fs, path::Path};
+use std::{borrow::Cow, fs, path::Path};
 
 /// Separate filenames for globe, local prototype, and archived legacy saves.
 /// The format itself is still save::FOREST_SAVE_SCHEMA, not a second schema.
@@ -84,6 +84,111 @@ impl Recipe {
     }
 }
 
+// E244 strengthened the pre-placement validation and added a regression
+// without changing valid geometry. Keep the 7a705be1 recipe identity for that
+// exact non-geometric patch only. Future changes to these exact snippets or
+// any other bytes are still hashed as ordinary potentially physical changes.
+const E244_PLACEMENT_BEFORE: &str = r#"pub fn place_village(
+    layout: &ForestLayout,
+    terrain: &ForestTerrain,
+    id: VillageId,
+) -> Result<VillageBuildings, String> {
+    if layout.seed() != terrain.seed()
+        || layout.radius_m().to_bits() != terrain.radius_m().to_bits()
+    {
+        return Err("village profile mismatch".into());
+    }
+"#;
+
+const E244_PLACEMENT_AFTER: &str = r#"pub fn place_village(
+    layout: &ForestLayout,
+    terrain: &ForestTerrain,
+    id: VillageId,
+) -> Result<VillageBuildings, String> {
+    if !layout.matches_terrain(terrain) {
+        return Err("village profile mismatch".into());
+    }
+"#;
+
+const E244_VALIDATION_TEST: &str = r#"    #[test]
+    fn village_rejects_moisture_only_profile_change() {
+        let terrain = ForestTerrain::new(42, 2000.).unwrap();
+        let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+        let anchor = layout.villages().iter().find(|v| v.is_homebase).unwrap();
+        let mut settings = terrain.settings();
+        settings.moisture_wavelength_m *= 1.1;
+        let foreign = ForestTerrain::with_settings(42, 2000., settings).unwrap();
+
+        // The previous seed/radius and anchor-height checks cannot detect
+        // this change to the water and ecology contract.
+        assert_eq!(
+            terrain.sample(anchor.direction).unwrap().ground_position(),
+            foreign.sample(anchor.direction).unwrap().ground_position()
+        );
+        assert!(!layout.matches_terrain(&foreign));
+        assert_eq!(
+            place_village(&layout, &foreign, anchor.id).unwrap_err(),
+            "village profile mismatch"
+        );
+    }
+
+"#;
+
+fn settlement_recipe_bytes(source: &[u8]) -> Cow<'_, [u8]> {
+    let Ok(text) = std::str::from_utf8(source) else {
+        return Cow::Borrowed(source);
+    };
+    let normalized = text.replace("\r\n", "\n");
+    if normalized.matches(E244_PLACEMENT_AFTER).count() != 1
+        || normalized.matches(E244_VALIDATION_TEST).count() != 1
+    {
+        // Never best-effort strip arbitrary guards, comments or test code.
+        // Recipe::recipe still applies its existing CRLF normalization.
+        return Cow::Borrowed(source);
+    }
+    Cow::Owned(
+        normalized
+            .replacen(E244_PLACEMENT_AFTER, E244_PLACEMENT_BEFORE, 1)
+            .replacen(E244_VALIDATION_TEST, "", 1)
+            .into_bytes(),
+    )
+}
+
+#[cfg(test)]
+mod settlement_recipe_tests {
+    use super::*;
+
+    fn digest(source: &[u8]) -> [u8; 32] {
+        let mut h = Recipe::new();
+        h.recipe(b"settlement-placement", &settlement_recipe_bytes(source));
+        h.finish()
+    }
+
+    #[test]
+    fn exact_e244_validation_patch_preserves_old_placement_recipe() {
+        // Settlement-placement-only Recipe digest of exact Git blob
+        // 7a705be1:src/forest_planet/preview_world_placements.rs.
+        let expected = [
+            0x0d, 0xbb, 0xe4, 0xf4, 0x0a, 0x05, 0x6f, 0xe0,
+            0xba, 0xd9, 0x33, 0xbf, 0x61, 0x93, 0xcf, 0xeb,
+            0xc7, 0x7a, 0xf8, 0xf8, 0xfe, 0xd3, 0x2d, 0xe9,
+            0x7c, 0xa7, 0x98, 0x79, 0xbf, 0xf9, 0x26, 0x9c,
+        ];
+        let source = include_bytes!("preview_world_placements.rs");
+        assert_eq!(digest(source), expected);
+
+        let mut changed = source.to_vec();
+        changed.extend_from_slice(b"\n// any other recipe change stays hashed\n");
+        assert_ne!(digest(&changed), expected);
+
+        let changed_test = std::str::from_utf8(source).unwrap().replace(
+            "settings.moisture_wavelength_m *= 1.1;",
+            "settings.moisture_wavelength_m *= 1.2;",
+        );
+        assert_ne!(digest(changed_test.as_bytes()), expected);
+    }
+}
+
 /// Freeze the actual physical layout and fine mask recipe, independent of
 /// movement and presentation. Existing `FrozenLayoutSettings` names originate
 /// in the tangent patch preview: in this domain-separated global profile its
@@ -142,7 +247,7 @@ pub fn global_save_profile(
     h.recipe(b"layout", include_bytes!("layout.rs"));
     h.recipe(
         b"settlement-placement",
-        include_bytes!("preview_world_placements.rs"),
+        &settlement_recipe_bytes(include_bytes!("preview_world_placements.rs")),
     );
     h.recipe(
         b"cabin-physical-data",
@@ -285,15 +390,43 @@ pub struct LoadedGlobal {
     pub paid_area_m2: f64,
 }
 
-/// Restore from the same existing envelope, including an independently
-/// captured host snapshot. The caller does not mutate live resources until all
-/// validation succeeds. No session frontier is invented from the wallet save.
-pub fn restore_global_snapshot(
+/// The validated, detached frost and empty economy used by both restore
+/// paths. This does not authorize an external debit or publish any state.
+pub(crate) struct PreparedGlobalRestore {
+    pub(crate) frost: FrostSurface,
+    pub(crate) economy: ForestEconomy,
+    pub(crate) owned: Vec<usize>,
+    pub(crate) selected: usize,
+}
+
+impl PreparedGlobalRestore {
+    pub(crate) fn finish(
+        self,
+        profile: &GlobalSaveProfile,
+        snapshot: &ForestSave,
+    ) -> Result<LoadedGlobal, String> {
+        let w = &snapshot.wallet;
+        if !money_matches(self.economy.balance(), w.balance)
+            || capture_global(profile, &self.frost, &self.economy)? != *snapshot
+        {
+            return Err("globe economy direct restore failed exact snapshot recapture check".into());
+        }
+        Ok(LoadedGlobal {
+            frost: self.frost,
+            economy: self.economy,
+            paid_area_m2: w.paid_area_m2,
+        })
+    }
+}
+
+/// Validate the same world, fine raster and immutable wallet/catalog terms as
+/// the original restore, without restoring purchases yet.
+pub(crate) fn prepare_global_restore(
     profile: &GlobalSaveProfile,
     snapshot: &ForestSave,
     asset_root: &Path,
     sandbox: bool,
-) -> Result<LoadedGlobal, String> {
+) -> Result<PreparedGlobalRestore, String> {
     snapshot.validate_for_world(profile.identity())?;
     if snapshot.frost.version != FINE_FROST_VERSION
         || snapshot.frost.face_resolution != FINE_FACE_RESOLUTION
@@ -312,7 +445,7 @@ pub fn restore_global_snapshot(
     if !area_matches(w.paid_area_m2, frost.thawed_area_m2()) {
         return Err("globe save paid area differs from thaw ledger".into());
     }
-    let mut economy = ForestEconomy::load(asset_root, sandbox)?;
+    let economy = ForestEconomy::load(asset_root, sandbox)?;
     let (start, rate, _) = economy.persistence_terms();
     if start.to_bits() != w.starting_balance.to_bits() || rate.to_bits() != w.money_per_m2.to_bits()
     {
@@ -334,19 +467,33 @@ pub fn restore_global_snapshot(
         .iter()
         .position(|t| t.id == w.selected_tool)
         .ok_or("unknown selected globe tool")?;
-    // Existing economy hook validates the actual catalog price sum/ownership,
-    // restores exactly, and conservatively clears accrued heat/cooldowns.
-    economy.restore_persisted_state(w.paid_area_m2, w.spent, &owned, selected)?;
-    if !money_matches(economy.balance(), w.balance)
-        || capture_global(profile, &frost, &economy)? != *snapshot
-    {
-        return Err("globe economy direct restore failed exact snapshot recapture check".into());
-    }
-    Ok(LoadedGlobal {
+    Ok(PreparedGlobalRestore {
         frost,
         economy,
-        paid_area_m2: w.paid_area_m2,
+        owned,
+        selected,
     })
+}
+
+/// Restore from the same existing envelope, including an independently
+/// captured host snapshot. The caller does not mutate live resources until all
+/// validation succeeds. No session frontier is invented from the wallet save.
+pub fn restore_global_snapshot(
+    profile: &GlobalSaveProfile,
+    snapshot: &ForestSave,
+    asset_root: &Path,
+    sandbox: bool,
+) -> Result<LoadedGlobal, String> {
+    let mut prepared = prepare_global_restore(profile, snapshot, asset_root, sandbox)?;
+    let w = &snapshot.wallet;
+    // Unchanged tool-only hook: no external costs are admitted by this path.
+    prepared.economy.restore_persisted_state(
+        w.paid_area_m2,
+        w.spent,
+        &prepared.owned,
+        prepared.selected,
+    )?;
+    prepared.finish(profile, snapshot)
 }
 
 fn explicit_path(path: &Path) -> Result<(), String> {

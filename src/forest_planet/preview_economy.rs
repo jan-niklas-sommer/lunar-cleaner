@@ -289,18 +289,25 @@ impl ForestEconomy {
         (self.startgeld, self.money_per_m2, self.spent)
     }
 
-    /// Apply a fully validated isolated save ledger. Validate again locally
-    /// before changing the real economy, and do not replay money or purchases.
-    pub(crate) fn restore_persisted_state(
-        &mut self,
-        paid_area_m2: f64,
-        spent: f64,
+    /// Derive the already-booked tool-only subtotal with exactly the same
+    /// ownership checks and summation order as the legacy restore.
+    pub(crate) fn persisted_tool_subtotal(
+        &self,
         owned_indices: &[usize],
         selected_index: usize,
-    ) -> Result<(), String> {
-        if !paid_area_m2.is_finite() || paid_area_m2 < 0. || !spent.is_finite() || spent < 0. {
-            return Err("Ungültiger gespeicherter Wirtschaftsstand".into());
+    ) -> Result<f64, String> {
+        let (_, total) = self.validate_persisted_tools(owned_indices, selected_index)?;
+        if !total.is_finite() {
+            return Err("Gespeicherte Kaufbilanz stimmt nicht".into());
         }
+        Ok(total)
+    }
+
+    fn validate_persisted_tools(
+        &self,
+        owned_indices: &[usize],
+        selected_index: usize,
+    ) -> Result<(Vec<bool>, f64), String> {
         let mut owned = vec![false; self.tools.len()];
         let mut expected_spent = 0.;
         for &idx in owned_indices {
@@ -319,6 +326,23 @@ impl ForestEconomy {
         if !owned[0] || !owned.get(selected_index).copied().unwrap_or(false) {
             return Err("Gespeicherte Ausrüstung nicht vorhanden".into());
         }
+        Ok((owned, expected_spent))
+    }
+
+    /// Apply a fully validated isolated save ledger. Validate again locally
+    /// before changing the real economy, and do not replay money or purchases.
+    pub(crate) fn restore_persisted_state(
+        &mut self,
+        paid_area_m2: f64,
+        spent: f64,
+        owned_indices: &[usize],
+        selected_index: usize,
+    ) -> Result<(), String> {
+        if !paid_area_m2.is_finite() || paid_area_m2 < 0. || !spent.is_finite() || spent < 0. {
+            return Err("Ungültiger gespeicherter Wirtschaftsstand".into());
+        }
+        let (owned, expected_spent) =
+            self.validate_persisted_tools(owned_indices, selected_index)?;
         let income = self.startgeld + paid_area_m2 * self.money_per_m2;
         let tolerance = 64. * f64::EPSILON * spent.abs().max(expected_spent.abs()).max(1.);
         if !expected_spent.is_finite()
@@ -342,6 +366,40 @@ impl ForestEconomy {
             .map(|t| t.interval.unwrap_or(0.))
             .collect();
         Ok(())
+    }
+
+    /// Reconstruct tools in a detached economy with the existing frozen
+    /// catalog and balance terms. The caller may validate other already
+    /// booked state before publishing it; no live wallet can be changed
+    /// by a failed second validation. Never re-read balancing.toml here.
+    pub(crate) fn detached_tool_restore(
+        &self,
+        paid_area_m2: f64,
+        tool_spent: f64,
+        owned_indices: &[usize],
+        selected_index: usize,
+    ) -> Result<Self, String> {
+        let count = self.tools.len();
+        let mut detached = Self {
+            tools: self.tools.clone(),
+            owned: vec![false; count],
+            selected: 0,
+            sandbox: self.sandbox,
+            startgeld: self.startgeld,
+            money_per_m2: self.money_per_m2,
+            spent: 0.0,
+            area: 0.0,
+            clock_s: 0.0,
+            next_ready: vec![0.0; count],
+            continuous_carry_s: 0.0,
+        };
+        detached.restore_persisted_state(
+            paid_area_m2,
+            tool_spent,
+            owned_indices,
+            selected_index,
+        )?;
+        Ok(detached)
     }
 
     /// Shop purchase is idempotent and only direct thermal tools may be
