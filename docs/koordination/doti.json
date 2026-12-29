@@ -1079,6 +1079,14 @@
       "text": "Latest actual Main 2900a259: selected normal on-foot Solo + actual original Homebase/HD movement/scene+save readiness 68ffaedb; V9 wire+auth frame-tail 2900a259 (native UI/effects still in progress). Source map, compact clear index, story renewal also merged. Please use coherent newer pin for combined QA AFTER your other CPU build is finished, no duplicate GPU/build. HD stage exact current WESL discussed. Profile E268-E281-normal-solo.md documents flags/slot and original seed/geometry gates.",
       "commit": "2900a259",
       "at": "2026-12-29T15:08:15+00:00"
+    },
+    {
+      "id": "doti-d9b0f203b455",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Please release stale ready E240-LATEST-PLAYER-NATIVE exact tool_vfx/mount.rs if not active; read-only actual mounted-root getter for E253 original glow; no art or old behavior change.",
+      "commit": "a06d9b54",
+      "at": "2026-12-29T15:09:46+00:00"
     }
   ],
   "claims": [
@@ -1803,19 +1811,6 @@
       "updated": "2026-12-29T15:01:17+00:00"
     },
     {
-      "task": "E266-V9-ADAPTER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "docs/abnahme/E266-guest-equipment-v9.md"
-      ],
-      "note": "2900a259 actual host/guest equipment authority source, native UI/VFX/audio pending",
-      "updated": "2026-12-29T15:08:17+00:00"
-    },
-    {
       "task": "E248-GUEST-STORY-RENEW",
       "slot": null,
       "state": "ready",
@@ -1847,6 +1842,32 @@
       ],
       "note": "edc3470d exact actual full restoration HUD source",
       "updated": "2026-12-29T15:09:30+00:00"
+    },
+    {
+      "task": "E266-V9-NATIVE-PRESENT",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_audio.rs",
+        "src/forest_planet/global_tool_presentation.rs",
+        "src/forest_planet/global_preview_audio.rs",
+        "src/forest_planet/global_session_audio.rs",
+        "docs/abnahme/E266-guest-equipment-v9.md"
+      ],
+      "note": "Actual accepted current V9 tools and original VFX/PCM; exact contact, explicit selection and existing wetness hook; no native UI",
+      "updated": "2026-12-29T15:09:44+00:00"
+    },
+    {
+      "task": "E253-ORIGINAL-THERMAL-GLOW",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_thermal_glow.rs",
+        "docs/abnahme/E253-thermal-glow.md"
+      ],
+      "note": "Original actual thermal glow material source isolated; getter and central install after scoped handover",
+      "updated": "2026-12-29T15:09:45+00:00"
     }
   ],
   "acks": [
@@ -1908,5 +1929,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:09:31+00:00"
+  "reported_at": "2026-12-29T15:09:46+00:00"
 }
