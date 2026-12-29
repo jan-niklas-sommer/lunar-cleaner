@@ -1940,17 +1940,6 @@
       "updated": "2026-12-29T18:06:02+00:00"
     },
     {
-      "task": "E267-JETPACK-ORIGINAL-PRESENTATION",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_jetpack.rs",
-        "docs/abnahme/E267-jetpack-native.md"
-      ],
-      "note": "One original approved Cozy local paid Jetpack from existing actual confirmed pose/owner thrust and ignition, same master original PCM, no fake avatar/camera or gameplay authority, central hook later",
-      "updated": "2026-12-29T18:06:07+00:00"
-    },
-    {
       "task": "E277-GLOBAL-DOOR-STATE",
       "slot": 5,
       "state": "working",
@@ -1978,19 +1967,6 @@
       "updated": "2026-12-29T18:07:15+00:00"
     },
     {
-      "task": "E253-ACTUAL-LATE-EFFECT-LIGHTS",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_heat_volume.rs",
-        "examples/support/forest_session_configured_fx.rs",
-        "examples/support/forest_session_remote_tool_fx.rs",
-        "docs/abnahme/E253-actual-object-effects.md"
-      ],
-      "note": "Exact already current accepted local configured/remote effect positive source/terminal actual radius proof with existing bounded cache and typed HeatObservation, one actor candidate, no extra light/draw/audio/receipt, native submit later",
-      "updated": "2026-12-29T18:09:25+00:00"
-    },
-    {
       "task": "E270-CABIN-AND-REMOTE-AMBIENCE",
       "slot": 1,
       "state": "working",
@@ -2001,6 +1977,37 @@
       ],
       "note": "Exact current verified seated weather ambience and authenticated current visible V6 remote original Fleet sound, same original sole SeatSource/GlobalVolume, no fake wallet/seat/shelter or sound overloading",
       "updated": "2026-12-29T18:10:40+00:00"
+    },
+    {
+      "task": "E253-ACTUAL-LATE-EFFECT-LIGHTS",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_heat_volume.rs",
+        "examples/support/forest_session_configured_fx.rs",
+        "examples/support/forest_session_remote_tool_fx.rs",
+        "src/forest_planet/tool_vfx/strokes.rs",
+        "docs/abnahme/E253-actual-object-effects.md"
+      ],
+      "note": "Exact actual current accepted effect source/positive contact with separate radius proof; existing guaranteed visible shared paint prefix read only, no extra light/draw/audio/receipt, native submit later",
+      "updated": "2026-12-29T18:11:55+00:00"
+    },
+    {
+      "task": "E267-JETPACK-NATIVE-PACKAGE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_jetpack.rs",
+        "tools/studio/build/Build-ForestCandidate.ps1",
+        "tools/studio/build/Start-ForestCandidate.ps1",
+        "tools/studio/build/Verify-ForestCandidate.ps1",
+        "docs/abnahme/E267-jetpack-native.md",
+        "docs/abnahme/E271-candidate-assets.md"
+      ],
+      "note": "Actual single original Jetpack mount/PCM native registration, exact explicit V7 selected combined Solo candidate distinct private slot and immutable descriptor; no default switch/build/launch or old role/profile mutation",
+      "updated": "2026-12-29T18:11:56+00:00"
     }
   ],
   "acks": [
@@ -2063,5 +2070,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:10:40+00:00"
+  "reported_at": "2026-12-29T18:11:56+00:00"
 }
