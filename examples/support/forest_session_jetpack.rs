@@ -144,12 +144,14 @@ pub(super) struct OriginalJetpackVisualRead{pub world:WorldIdentity,pub frame:Lo
     pub confirmed_frame:u64,pub root:Entity,pub outlets:[Vec3;2],pub power:f32,pub ignition:u64}
 #[derive(Clone,Copy)]
 struct Seen{world:WorldIdentity,source:u64,clock:WorldTimeSnapshot,ignition:u64}
+#[derive(Clone,Copy)]
+struct TransientVoice{entity:Entity,base:f32}
 #[derive(Resource,Default)]
 struct Presentation{root:Option<(WorldIdentity,Entity)>,prepared:Option<Prepared>,seen:Option<Seen>,
-    loop_voice:Option<Entity>,transient:Option<Entity>,audible_power:bool,master:Option<f32>}
+    loop_voice:Option<Entity>,transient:Option<TransientVoice>,audible_power:bool,mix:Option<(f32,f32)>}
 fn despawn(world:&mut World,entity:Option<Entity>){if let Some(e)=entity{let _=world.despawn(e);}}
 impl Presentation{
-    fn stop_audio(&mut self,world:&mut World){despawn(world,self.loop_voice.take());despawn(world,self.transient.take());self.audible_power=false;}
+    fn stop_audio(&mut self,world:&mut World){despawn(world,self.loop_voice.take());despawn(world,self.transient.take().map(|v|v.entity));self.audible_power=false;}
     fn remove_pack(&mut self,world:&mut World){despawn(world,self.root.take().map(|(_,e)|e));self.prepared=None;}
     fn hide(&self,world:&mut World){
         let Some((_,root))=self.root else{return;};
@@ -212,40 +214,52 @@ fn current_window(world:&mut World)->bool{
     let active={let mut cameras=world.query_filtered::<&Camera,With<GlobalCamera>>();cameras.single(world).ok().is_some_and(|c|c.is_active)};
     focused&&active
 }
-fn pulse(world:&mut World,state:&mut Presentation,clip:Handle<pcm::PcmClip>,volume:f32){
-    despawn(world,state.transient.take());
-    state.transient=Some(world.spawn((AudioPlayer(clip),PlaybackSettings::DESPAWN.with_volume(Volume::Linear(volume)))).id());
+fn pulse(world:&mut World,state:&mut Presentation,clip:Handle<pcm::PcmClip>,base:f32,group:f32){
+    despawn(world,state.transient.take().map(|v|v.entity));
+    let entity=world.spawn((AudioPlayer(clip),PlaybackSettings::DESPAWN.with_volume(Volume::Linear(base*group)))).id();
+    state.transient=Some(TransientVoice{entity,base});
+}
+/// Actual existing owned source, normal Bevy creation vs live absolute sink.
+fn sync_voice(world:&mut World,e:Entity,local:f32,master:f32)->bool{
+    if world.get_entity(e).is_err(){return false;}
+    if let Some(mut sink)=world.get_mut::<AudioSink>(e){let absolute=local*master;
+        if sink.volume().to_linear()!=absolute{sink.set_volume(Volume::Linear(absolute));}
+    }else if let Some(mut settings)=world.get_mut::<PlaybackSettings>(e){
+        if settings.volume.to_linear()!=local{settings.volume=Volume::Linear(local);}
+    }
+    true
 }
 fn audio(world:&mut World,state:&mut Presentation,read:PaidRead,eligible:bool,cues:Option<&[Handle<pcm::PcmClip>;3]>){
     let gain=world.get_resource::<GlobalVolume>().map_or(1.,|v|v.volume.to_linear());
+    let group=native_audio::group_gain(world,native_audio::AudioGroup::Tools);
     let prior=state.seen.replace(Seen{world:read.world,source:read.source,clock:read.clock,ignition:read.ignition});
     let ordered=prior.is_some_and(|old|old.world==read.world&&old.source<=read.source&&old.ignition<=read.ignition
         &&old.clock.validate_successor(read.clock).is_ok());
     let advanced=ordered&&prior.is_some_and(|old|old.clock.confirmed_frame<read.clock.confirmed_frame);
     let new_ignition=advanced&&prior.is_some_and(|old|old.ignition<read.ignition);
-    let master_changed=state.master!=Some(gain);state.master=Some(gain);
-    if master_changed||!ordered{state.stop_audio(world);}
-    let Some(cues)=cues.filter(|_|eligible&&gain.is_finite()&&gain>0.)else{state.stop_audio(world);return;};
+    let mix_changed=state.mix!=Some((gain,group));state.mix=Some((gain,group));
+    if !ordered{state.stop_audio(world);}
+    let Some(cues)=cues.filter(|_|eligible&&gain.is_finite()&&gain>0.&&group.is_finite()&&group>0.)else{state.stop_audio(world);return;};
     // Observe real current record even when hidden, muted, or model missing.
     // Rejoin/restore and a non-advancing frame never replay ignition/release.
     if !ordered{state.stop_audio(world);return;}
+    if let Some(v)=state.transient{if !sync_voice(world,v.entity,v.base*group,gain){state.transient=None;}}
     let powered=read.power>0.&&!read.grounded;
     if powered{
-        if new_ignition{pulse(world,state,cues[0].clone(),0.20);}
-        let local=0.10+0.20*read.power;
+        if new_ignition{pulse(world,state,cues[0].clone(),0.20,group);}
+        let local=(0.10+0.20*read.power)*group;
         if let Some(e)=state.loop_voice.filter(|&e|world.get_entity(e).is_ok()){
-            if let Some(mut sink)=world.get_mut::<AudioSink>(e){let absolute=local*gain;
-                if sink.volume().to_linear()!=absolute{sink.set_volume(Volume::Linear(absolute));}}
+            let _=sync_voice(world,e,local,gain);
         }else if advanced{
-            // Bevy applies GlobalVolume to a new source itself; only live
-            // sink updates above use the absolute local*master product.
+            // Bevy applies the sole existing master to a new source. Only
+            // real World×Tools enters its local group gain at spawn.
             state.loop_voice=Some(world.spawn((AudioPlayer(cues[1].clone()),PlaybackSettings::LOOP.with_volume(Volume::Linear(local)))).id());
         }
         state.audible_power=state.loop_voice.is_some_and(|e|world.get_entity(e).is_ok());
     }else{
-        let release=advanced&&state.audible_power&&!master_changed;
+        let release=advanced&&state.audible_power&&!mix_changed;
         despawn(world,state.loop_voice.take());state.audible_power=false;
-        if release{pulse(world,state,cues[2].clone(),0.18);}
+        if release{pulse(world,state,cues[2].clone(),0.18,group);}
     }
 }
 fn present(world:&mut World){
@@ -272,7 +286,7 @@ fn present(world:&mut World){
 pub(super) fn clear(world:&mut World){
     world.remove_resource::<OriginalJetpackVisualRead>();
     if world.contains_resource::<Presentation>(){world.resource_scope(|world,mut state:Mut<Presentation>|{
-        state.remove_pack(world);state.stop_audio(world);state.seen=None;state.master=None;
+        state.remove_pack(world);state.stop_audio(world);state.seen=None;state.mix=None;
     });}
 }
 /// Register only on the explicit selected existing V7 Fieldbook. Apply before

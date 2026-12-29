@@ -3,7 +3,7 @@
 //! pose in the existing fixed pool and one accepted original remote cue.
 //! No impact, own cadence, predicted aim or heat authority.
 use super::*;
-use bevy::audio::{GlobalVolume,Volume};
+use bevy::audio::{AudioSink,AudioSinkPlayback,GlobalVolume,Volume};
 use global_tool_presentation::{SharedToolEffects,SharedToolStroke};
 use preview_coop::{GuestEvent,HostEvent,RemoteAcceptedBreath};
 use transport::{RemoteHostBreath,ActionContact,ActionRay,HostPresence};
@@ -39,23 +39,31 @@ impl AcceptedBreath{
 }
 #[derive(Clone,Copy)]
 struct Active{event:AcceptedBreath,seen:Instant,witness:Option<ScarfOutletWitness>,cue_consumed:bool}
-struct Voice{entity:Entity,identity:EventIdentity,gain:f32,started:Instant}
+struct Voice{entity:Entity,identity:EventIdentity,base:f32,started:Instant}
 #[derive(Resource,Default)]
 struct RemoteBreath{frontier:Option<(EventIdentity,u64)>,active:Option<Active>,voice:Option<Voice>,observed_frame:bool}
 impl RemoteBreath{
     fn stop_voice(&mut self,world:&mut World){
         if let Some(v)=self.voice.take(){if let Ok(e)=world.get_entity_mut(v.entity){e.despawn();}}
     }
-    fn cue(&mut self,world:&mut World,identity:EventIdentity,distance:f32,gain:f32){
+    fn cue(&mut self,world:&mut World,identity:EventIdentity,distance:f32,master:f32,group:f32){
         self.stop_voice(world);
-        if !gain.is_finite()||gain<=0.||!distance.is_finite()||!(0. ..=12.).contains(&distance){return;}
+        if !master.is_finite()||master<=0.||!group.is_finite()||group<=0.||!distance.is_finite()||!(0. ..=12.).contains(&distance){return;}
         let Some(handle)=world.get_resource::<GlobalAudioCues>().and_then(|b|b.tool("atem")).cloned()else{return;};
         if !world.get_resource::<Assets<pcm::PcmClip>>().is_some_and(|r|r.get(&handle).is_some()){return;}
-        let attenuation=1./(1.+0.20*distance*distance);
-        // Bevy already multiplies GlobalVolume on source creation. This gain
-        // is only the real observing camera's distance attenuation.
-        let entity=world.spawn((AudioPlayer(handle),PlaybackSettings::DESPAWN.with_volume(Volume::Linear(0.12*attenuation)))).id();
-        self.voice=Some(Voice{entity,identity,gain,started:Instant::now()});
+        let base=0.12/(1.+0.20*distance*distance);
+        // The real observing camera's admitted distance and World×Tools
+        // group only. Bevy applies the existing GlobalVolume on creation.
+        let entity=world.spawn((AudioPlayer(handle),PlaybackSettings::DESPAWN.with_volume(Volume::Linear(base*group)))).id();
+        self.voice=Some(Voice{entity,identity,base,started:Instant::now()});
+    }
+    fn sync_voice(&self,world:&mut World,master:f32,group:f32){
+        let Some(v)=self.voice.as_ref()else{return;};let local=v.base*group;
+        if let Some(mut sink)=world.get_mut::<AudioSink>(v.entity){let absolute=local*master;
+            if sink.volume().to_linear()!=absolute{sink.set_volume(Volume::Linear(absolute));}
+        }else if let Some(mut settings)=world.get_mut::<PlaybackSettings>(v.entity){
+            if settings.volume.to_linear()!=local{settings.volume=Volume::Linear(local);}
+        }
     }
 }
 
@@ -183,8 +191,9 @@ pub(super) fn present_late(world:&mut World,mut open:impl FnMut(&mut World,Local
     world.resource_scope(|world,mut s:Mut<RemoteBreath>|{
         let Some(mut active)=s.active.take().filter(|_|s.observed_frame)else{s.stop_voice(world);return;};
         let identity=active.event.identity();
-        let gain=world.get_resource::<GlobalVolume>().map_or(1.,|v|v.volume.to_linear());
-        if s.voice.as_ref().is_some_and(|v|v.identity!=identity||v.gain!=gain||!gain.is_finite()||gain<=0.
+        let master=world.get_resource::<GlobalVolume>().map_or(1.,|v|v.volume.to_linear());
+        let group=native_audio::group_gain(world,native_audio::AudioGroup::Tools);
+        if s.voice.as_ref().is_some_and(|v|v.identity!=identity||!master.is_finite()||master<=0.||!group.is_finite()||group<=0.
             ||v.started.elapsed()>=VOICE_LIMIT||world.get_entity(v.entity).is_err()){s.stop_voice(world);}
         let age=active.seen.elapsed();
         if age>=LIFE&&s.voice.is_none(){return;}
@@ -201,11 +210,15 @@ pub(super) fn present_late(world:&mut World,mut open:impl FnMut(&mut World,Local
         let start=outlet.point+outlet.forward*OUTSIDE_M;let end=start+outlet.forward*SPAN_M;
         let center=(start+end)*0.5;
         if !center.is_finite()||!open(world,frame,center,OPEN_RADIUS_M){s.stop_voice(world);return;}
+        // Current original receiver and focus were just proven again. A
+        // positive live mix change adjusts this same voice only, never replays
+        // an accepted Hauch after mute or fabricates a new event.
+        if master.is_finite()&&master>0.&&group.is_finite()&&group>0.{s.sync_voice(world,master,group);}
         if age<LIFE {
             // Exactly one admitted and re-proved remote activation cue, even
             // if the optional effect pool is full/off. Never restart on mute,
             // bank loss, an old event or an adjacent/fabricated contact.
-            if !active.cue_consumed{active.cue_consumed=true;s.cue(world,identity,listener.distance(outlet.point),gain);}
+            if !active.cue_consumed{active.cue_consumed=true;s.cue(world,identity,listener.distance(outlet.point),master,group);}
             if global_tool_presentation::late_configured_paint_enabled(world){
                 if let Some(mut pool)=world.get_resource_mut::<SharedToolEffects>(){
                     let _=pool.submit(SharedToolStroke{id:"atem",start,end,width:WIDTH_M,phase:age.as_secs_f32(),opacity:0.88});

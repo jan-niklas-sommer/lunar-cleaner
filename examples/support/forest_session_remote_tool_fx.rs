@@ -187,7 +187,7 @@ pub(super) fn wants_late(w:&World)->bool{
     w.get_resource::<RemoteToolFx>().is_some_and(|s|s.observed&&s.ready&&s.scope.is_some()
         &&(s.direct.is_some()||!s.pending.is_empty()||!s.flights.is_empty()||!s.impacts.is_empty()))
 }
-struct Current{scope:Scope,source:u64,revision:u64,marks:ObjectPresentationStamp,held:OriginalHeldToolOutlets,tool:preview_economy::ForestTool,listener:Vec3,look:Vec3,master:f32,pilot:DVec3,host_configured_now:Option<f64>}
+struct Current{scope:Scope,source:u64,revision:u64,marks:ObjectPresentationStamp,held:OriginalHeldToolOutlets,tool:preview_economy::ForestTool,listener:Vec3,look:Vec3,master:f32,tools_group:f32,pilot:DVec3,host_configured_now:Option<f64>}
 fn current(w:&mut World,expected:Scope)->Option<Current>{
     let focused={let mut windows=w.query_filtered::<&Window,With<PrimaryWindow>>();windows.single(w).ok().is_some_and(|x|x.focused)};
     let(listener,look)={let mut cameras=w.query_filtered::<(&Camera,&GlobalTransform),With<GlobalCamera>>();
@@ -217,7 +217,8 @@ fn current(w:&mut World,expected:Scope)->Option<Current>{
         f64::from(point.length())+16.){return None;}
     if tool.id!=held.id||!tool.pulse_s.is_finite()||tool.pulse_s<=0.||!tool.reach_m.is_finite()||tool.reach_m<=0.{return None;}
     let master=w.get_resource::<GlobalVolume>().map_or(1.,|v|v.volume.to_linear());
-    Some(Current{scope:expected,source:play.bridge.source_sequence()?,revision:mark.revision,marks:mark,held,tool,listener,look,master,pilot:p.dir,host_configured_now})
+    let tools_group=native_audio::group_gain(w,native_audio::AudioGroup::Tools);
+    Some(Current{scope:expected,source:play.bridge.source_sequence()?,revision:mark.revision,marks:mark,held,tool,listener,look,master,tools_group,pilot:p.dir,host_configured_now})
 }
 fn ray_pose(c:&Current,origin:DVec3,forward:DVec3)->bool{
     let camera=global_coop_adapter::body_pose_camera(&c.held.body);
@@ -294,13 +295,16 @@ fn duration_s(w:&World,h:&Handle<pcm::PcmClip>)->Option<f32>{
 }
 fn local_gain(c:&Current,at:DVec3,gain:f32)->Option<f32>{
     let distance=c.listener.distance(to_local(c,at));
-    (distance.is_finite()&&distance<=MAX_AUDIO_M&&c.master.is_finite()&&c.master>0.&&gain.is_finite()&&gain>0.)
-        .then_some(gain/(1.+0.20*distance*distance))
+    (distance.is_finite()&&distance<=MAX_AUDIO_M&&c.master.is_finite()&&c.master>0.&&c.tools_group.is_finite()&&c.tools_group>0.
+        &&gain.is_finite()&&gain>0.).then_some(gain*c.tools_group/(1.+0.20*distance*distance))
 }
 fn voice_current(w:&mut World,c:&Current,slot:&mut Option<Voice>){
     let Some(v)=*slot else{return;};let Some(gain)=local_gain(c,v.at,v.gain)else{RemoteToolFx::stop(w,slot);return;};
     if v.until<=Instant::now()||w.get_entity(v.entity).is_err(){RemoteToolFx::stop(w,slot);return;}
     if let Some(mut sink)=w.get_mut::<AudioSink>(v.entity){let actual=gain*c.master;if sink.volume().to_linear()!=actual{sink.set_volume(Volume::Linear(actual));}}
+    else if let Some(mut settings)=w.get_mut::<PlaybackSettings>(v.entity){
+        if settings.volume.to_linear()!=gain{settings.volume=Volume::Linear(gain);}
+    }
 }
 fn cue(w:&mut World,c:&Current,slot:&mut Option<Voice>,handle:Handle<pcm::PcmClip>,at:DVec3,gain:f32,looping:bool,tail:f32){
     let Some(seconds)=duration_s(w,&handle)else{return;};let Some(local)=local_gain(c,at,gain)else{return;};
@@ -309,7 +313,8 @@ fn cue(w:&mut World,c:&Current,slot:&mut Option<Voice>,handle:Handle<pcm::PcmCli
         if let Some(v)=slot.as_mut(){v.until=until;v.at=at;v.gain=gain;}return;
     }
     RemoteToolFx::stop(w,slot);
-    // Bevy already applies GlobalVolume to new sinks. The retained per-frame
+    // Bevy already applies GlobalVolume to new sinks. The new source gain
+    // includes actual World×Tools and distance only; the retained per-frame
     // sink correction uses the absolute master once, never a second mixer.
     let settings=if looping{PlaybackSettings::LOOP}else{PlaybackSettings::DESPAWN};
     let entity=w.spawn((AudioPlayer(handle),settings.with_volume(Volume::Linear(local)))).id();

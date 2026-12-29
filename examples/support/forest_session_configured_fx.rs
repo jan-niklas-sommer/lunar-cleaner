@@ -2,7 +2,7 @@
 //! E226 paint pool and original cue bank. Only read-only receiving-geometry
 //! rechecks, no heat grant or extra owner.
 use super::*;
-use bevy::audio::{GlobalVolume,Volume};
+use bevy::audio::{AudioSink,AudioSinkPlayback,GlobalVolume,Volume};
 use global_coop_adapter::{ConfiguredVisualAction,ConfiguredVisualEvent,ConfiguredVisualStage};
 use global_tool_presentation::{ConfiguredPaint,LateConfiguredPaint,MountedToolRead,SharedToolEffects,SharedToolStroke};
 use global_object_frost::{ObjectFrostContact,ObjectPresentationStamp};
@@ -93,25 +93,45 @@ struct GroundLightRead{stamp:ReceivingSceneStamp,point:DVec3,normal:DVec3}
 struct ContactLightCandidate{action:ConfiguredVisualAction,point:DVec3,normal:DVec3,fresh:bool,object:Option<ObjectPaintReceiver>,ground:Option<GroundLightRead>}
 struct RayReceiver{point:DVec3,normal:DVec3,object:Option<ObjectFrostContact>}
 struct Terminal{point:DVec3,normal:DVec3,changed:bool,is_object:bool,object:Option<ObjectImpact>,ground_light:Option<GroundLightRead>}
+#[derive(Clone,Copy)]
+struct ConfiguredVoice{entity:Entity,base:f32}
 #[derive(Resource,Default)]
 struct NativeConfiguredFx {
     active:bool, read:Option<Read>,world:Option<replica::WorldIdentity>,selected:Option<usize>,guest_scope:Option<GuestScope>,
     now:Option<f64>,started:u64,flights:BTreeMap<u64,Flight>,impacts:VecDeque<Impact>,
-    voices:VecDeque<Entity>,gain:Option<f32>,light:Option<EffectLightRequest>,
+    voices:VecDeque<ConfiguredVoice>,light:Option<EffectLightRequest>,
 }
 impl NativeConfiguredFx {
     fn stop_audio(&mut self,world:&mut World){
-        for e in self.voices.drain(..){if let Ok(entity)=world.get_entity_mut(e){entity.despawn();}}
+        for v in self.voices.drain(..){if let Ok(entity)=world.get_entity_mut(v.entity){entity.despawn();}}
+    }
+    /// Existing accepted voices only. Bevy multiplies the sole master when a
+    /// source starts, so pending settings stay group-only. Live sink values
+    /// are absolute, never compound a previous slider value into the mix.
+    fn sync_audio(&mut self,world:&mut World,master:f32,group:f32){
+        self.voices.retain(|v|{
+            if world.get_entity(v.entity).is_err(){return false;}
+            let local=v.base*group;
+            if let Some(mut sink)=world.get_mut::<AudioSink>(v.entity){let absolute=local*master;
+                if sink.volume().to_linear()!=absolute{sink.set_volume(Volume::Linear(absolute));}
+            }else if let Some(mut settings)=world.get_mut::<PlaybackSettings>(v.entity){
+                if settings.volume.to_linear()!=local{settings.volume=Volume::Linear(local);}
+            }
+            true
+        });
     }
     fn drop_views(&mut self,world:&mut World){self.flights.clear();self.impacts.clear();self.light=None;self.stop_audio(world);}
     fn fresh(&mut self,world:&mut World,active:bool){self.drop_views(world);*self=Self{active,..default()};}
     fn cue(&mut self,world:&mut World,index:usize,gain:f32){
+        let group=native_audio::group_gain(world,native_audio::AudioGroup::Tools);
+        if !group.is_finite()||group<=0.||!gain.is_finite()||gain<=0.{return;}
         let Some(handle)=world.get_resource::<ConfiguredCues>().map(|c|c.0[index].clone()) else{return;};
         if world.resource::<Assets<pcm::PcmClip>>().get(&handle).is_none(){return;}
         while self.voices.len()>=MAX_VOICES {
-            if let Some(e)=self.voices.pop_front(){if let Ok(entity)=world.get_entity_mut(e){entity.despawn();}}
+            if let Some(v)=self.voices.pop_front(){if let Ok(entity)=world.get_entity_mut(v.entity){entity.despawn();}}
         }
-        self.voices.push_back(world.spawn((AudioPlayer(handle),PlaybackSettings::DESPAWN.with_volume(Volume::Linear(gain)))).id());
+        let entity=world.spawn((AudioPlayer(handle),PlaybackSettings::DESPAWN.with_volume(Volume::Linear(gain*group)))).id();
+        self.voices.push_back(ConfiguredVoice{entity,base:gain});
     }
 }
 /// Install after the existing native E263 presenter. Its fixed slots, shader,
@@ -433,8 +453,11 @@ fn present_frame(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<S
             windows.single(world).ok().is_some_and(|w|w.focused)
         };
         let gain=world.get_resource::<GlobalVolume>().map_or(1.,|v|v.volume.to_linear());
-        let audible=visible&&gain.is_finite()&&gain>0.;
-        if !audible||fx.gain!=Some(gain){fx.stop_audio(world);fx.gain=Some(gain);}
+        let group=native_audio::group_gain(world,native_audio::AudioGroup::Tools);
+        let audible=visible&&gain.is_finite()&&gain>0.&&group.is_finite()&&group>0.;
+        if !audible{fx.stop_audio(world);}else{fx.sync_audio(world,gain,group);}
+        // Volumes only gate audio, never accepted lifecycles/frontiers. A
+        // hidden/muted launch is still consumed exactly once below.
         // A hidden contact accent must not appear retrospectively on focus
         // regain. Consume terminal identities even when we suppress its art.
         if !visible{fx.impacts.clear();}
