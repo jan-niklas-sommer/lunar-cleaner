@@ -1,15 +1,31 @@
 //! Native E268 robot yard. Exactly the already-paid GlobalAutomation rows,
 //! original imported geometry, current real scene and one owner frame.
 //! No new economy, frost raster, second clock or speculative heat receipts.
+#[path = "robot_visuals/native_ground.rs"]
+mod native_ground;
+#[path = "robot_visuals/native_instances.rs"]
+mod native_instances;
+#[cfg(test)]
+#[path = "robot_visuals/native_visual_tests.rs"]
+mod native_visual_tests;
+#[path = "robot_visuals.rs"]
+mod robot_visuals;
 use super::*;
-use bevy::{camera::primitives::Aabb,gltf::GltfAssetLabel,math::Affine3A,
-    mesh::VertexAttributeValues,world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
-use global_automation::{Robot,RobotActivity,RobotId,RobotKind,WorkPermit,MAX_ROUTE_CELLS};
-use global_session_bridge::{ExternalGroundCause,ExternalGroundRead};
+use bevy::{
+    camera::primitives::Aabb, gltf::GltfAssetLabel, math::Affine3A, mesh::VertexAttributeValues,
+    world_serialization::WorldAsset,
+};
+use global_automation::{MAX_ROUTE_CELLS, Robot, RobotActivity, RobotId, RobotKind, WorkPermit};
+use global_session_bridge::{ExternalGroundCause, ExternalGroundRead};
+use robot_visuals::{Activity, ModelSet, Rig, Signal};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    sync::Mutex,
+};
 use thaw::FrostCell;
 use preview_world_support::NormalHomebasePlan;
 use crate::global_extended_checkpoint::station::StationBounds;
-use std::{cell::RefCell,collections::{BTreeMap,BTreeSet},sync::Mutex};
 use std::path::Path;
 pub(super) use crate::global_extended_checkpoint::robot_contact_plane::{self as contact_plane,VerifiedRobotTrackSource};
 use contact_plane::{FrozenRobotTrackProfile,ImportedRobotHull,MatchedOriginalTracks,RobotContactPlane,RobotSupportEnvelope,RobotSupportTerms,ShoeBounds};
@@ -28,7 +44,14 @@ struct SelectedTracks{terms:RobotSupportTerms,source:MatchedOriginalTracks}
 struct Shape{radius:f64,height:f64,effect:Vec3,tracks:Option<SelectedTracks>}
 #[derive(Default)]
 struct OriginalDependencies{meshes:BTreeSet<AssetId<Mesh>>,materials:BTreeSet<AssetId<StandardMaterial>>}
-struct Model{asset:Handle<WorldAsset>,shape:Option<Shape>,sources:OriginalDependencies}
+// The original GLB is still the exact measured yard/save/contact contract.
+// Only the new presentation set is instantiated; no duplicate chassis.
+struct Model {
+    asset: Handle<WorldAsset>,
+    shape: Option<Shape>,
+    sources: OriginalDependencies,
+    visuals: ModelSet,
+}
 impl Model{
     fn original_current(&self,server:&AssetServer,scenes:&Assets<WorldAsset>,meshes:&Assets<Mesh>,materials:&Assets<StandardMaterial>)->bool{
         server.is_loaded_with_dependencies(self.asset.id())&&scenes.get(&self.asset).is_some()
@@ -45,13 +68,23 @@ struct SeededCache{terrain:Option<Arc<ForestTerrain>>,layout:Option<Arc<ForestLa
 #[derive(Resource)]
 pub(super) struct RobotModels{small:Model,large:Model,seeded:Mutex<SeededCache>,selected:Option<VerifiedRobotTrackSource>,selected_invalid:bool}
 impl RobotModels{
-    pub(super) fn load(server:&AssetServer)->Self{
-        let model=|path:&'static str|Model{asset:server.load(GltfAssetLabel::Scene(0).from_asset(path)),shape:None,sources:OriginalDependencies::default()};
-        Self{small:model("models/bots/kleiner_roboter.glb"),large:model("models/bots/grosser_roboter.glb"),seeded:Mutex::default(),selected:None,selected_invalid:false}
+    pub(super) fn load(server: &AssetServer) -> Self {
+        let model = |path: &'static str, large| Model {
+            asset: server.load(GltfAssetLabel::Scene(0).from_asset(path)),
+            shape: None,
+            sources: OriginalDependencies::default(),
+            visuals: ModelSet::load(server, large),
+        };
+        Self {
+            small: model("models/bots/kleiner_roboter.glb", false),
+            large: model("models/bots/grosser_roboter.glb", true),
+            seeded: Mutex::default(),
+            selected: None,
+            selected_invalid: false,
+        }
     }
-    /// Unregistered explicit-only source constructor. Existing install always
-    /// calls load; later profile integration must verify the exact same root,
-    /// term bits and pins before insertion. No in-place switch/hot reload.
+    /// Selected V7 contact always comes from the two verified originals.
+    /// The articulated models are visual children only.
     pub(super) fn load_selected(server:&AssetServer,asset_root:&Path,source:VerifiedRobotTrackSource)->Result<Self,String>{
         if !source.matches_root(asset_root)||!source.current(){return Err("verified original robot sources changed".into());}
         let mut out=Self::load(server);out.selected=Some(source);Ok(out)
@@ -70,6 +103,7 @@ impl RobotModels{
         let m=self.model(kind);
         if self.selected_invalid{return None;}
         if !world.resource::<AssetServer>().is_loaded_with_dependencies(m.asset.id())||world.resource::<Assets<WorldAsset>>().get(&m.asset).is_none(){return None;}
+        if !m.visuals.ready(world){return None;}
         Some((m,m.shape?))
     }
     pub(super) fn ready(world:&World)->bool{world.get_resource::<Self>().is_some_and(|s|
@@ -332,30 +366,171 @@ impl Position{
         let up=self.ground.try_normalize()?;let depth=SNOW_M*f64::from(frost.frost_at(up)?)/255.;
         headed_frame(self.ground+up*depth,self.heading).or_else(||radial_frame(self.ground+up*depth))
     }
+    // Both the existing contact query and the visual ray use the
+    // authoritative envelope of this position, including selected tilt.
+    fn heat_reach(self) -> Option<f64> {
+        let height = if self.shape.tracks.is_some() {
+            self.occupied()?.top_m.max(self.shape.height)
+        } else {
+            self.shape.height
+        };
+        Some(height + SNOW_M)
+    }
     fn blocker_sphere(self)->Option<(DVec3,f64)>{
         if self.shape.tracks.is_none(){return Some((self.ground+self.ground.normalize()*self.shape.height*0.5,(self.shape.radius*self.shape.radius+self.shape.height*self.shape.height*0.25).sqrt()));}
         let e=self.occupied()?;let half=(e.top_m-e.bottom_m)*0.5;
         Some((self.ground+self.ground.try_normalize()?*(e.bottom_m+half),(e.radius_m*e.radius_m+half*half).sqrt()))
     }
 }
-struct Resident{root:Entity,position:Position,prepared:bool,moved:bool}
-#[derive(Resource,Default)]
-pub(super) struct RobotPresentation{rows:BTreeMap<RobotId,Resident>}
-impl RobotPresentation{
-    fn invalidate_selected(&mut self,world:&mut World){
-        for r in self.rows.values_mut(){
-            if world.get::<Visibility>(r.root)!=Some(&Visibility::Hidden){
-                if let Ok(mut e)=world.get_entity_mut(r.root){e.insert(Visibility::Hidden);}
+struct Resident {
+    root: Entity,
+    position: Position,
+    prepared: bool,
+    moved: bool,
+    rig: Rig,
+    stand: native_ground::Stand,
+    correction: Transform,
+    pending: Option<(LocalFrame, Signal)>,
+}
+
+impl Resident {
+    // Drop the queued PostUpdate as well as the current physical witness.
+    // Keep ownership and the unknown/occupied envelope until revalidated.
+    fn revoke(&mut self, world: &mut World) {
+        self.pending = None;
+        self.position.ready = false;
+        self.position.plane = None;
+        self.moved = false;
+        for entity in std::iter::once(self.root).chain(self.rig.roots) {
+            if let Some(mut visibility) = world.get_mut::<Visibility>(entity) {
+                visibility.set_if_neq(Visibility::Hidden);
             }
-            r.position.ready=false;r.position.plane=None;r.moved=false;
         }
     }
-    pub(super) fn clear(&mut self,world:&mut World){
-        for (_,r) in std::mem::take(&mut self.rows){if let Ok(e)=world.get_entity_mut(r.root){e.despawn();}}
+}
+
+impl From<RobotActivity> for Activity {
+    fn from(a: RobotActivity) -> Self {
+        match a {
+            RobotActivity::Idle => Self::Idle,
+            RobotActivity::Paused => Self::Paused,
+            RobotActivity::WaitingSupply => Self::WaitingSupply,
+            RobotActivity::Blocked => Self::Blocked,
+            RobotActivity::Travelling => Self::Travelling,
+            RobotActivity::Working => Self::Working,
+            RobotActivity::Complete => Self::Complete,
+        }
     }
-    /// Current exact paid robot rows, actual imported root and the same
-    /// Frost-raised chassis transform used by presentation. A far original
-    /// robot may legitimately be hidden; it is still an actual paid row.
+}
+#[derive(Resource)]
+pub(super) struct RobotPresentation {
+    rows: BTreeMap<RobotId, Resident>,
+    ground: native_ground::Cache,
+}
+/// Installed once by the existing industry startup's init_resource call.
+/// The owner advances *before* globe streaming in Update. Resolve support
+/// and exact jet lengths only after the new visible snow has been published
+/// and before Bevy propagates transforms and visibility for this same frame.
+impl FromWorld for RobotPresentation {
+    fn from_world(world: &mut World) -> Self {
+        world.init_resource::<RobotSurfacePass>();
+        Self::empty()
+    }
+}
+
+#[derive(Resource)]
+struct RobotSurfacePass;
+
+impl FromWorld for RobotSurfacePass {
+    fn from_world(world: &mut World) -> Self {
+        use bevy::camera::visibility::VisibilitySystems;
+        use bevy::ecs::schedule::Schedules;
+        use bevy::transform::TransformSystems;
+        world.resource_mut::<Schedules>().add_systems(
+            PostUpdate,
+            finish_robot_surface
+                .before(TransformSystems::Propagate)
+                .before(VisibilitySystems::VisibilityPropagate),
+        );
+        Self
+    }
+}
+
+fn finish_robot_surface(world: &mut World) {
+    if !world
+        .get_resource::<RobotPresentation>()
+        .is_some_and(RobotPresentation::has_rows)
+    {
+        return;
+    }
+    let result = world.resource_scope(|w, mut view: Mut<RobotPresentation>| view.finish(w));
+    if let Err(message) = result {
+        error_once!("Arbeitsroboter: {message}");
+        if let Some(mut play) = world.get_resource_mut::<NativeSessionPlay>() {
+            play.fatal_visual = true;
+            play.status = format!("Roboter-Darstellung: {message}");
+        }
+    }
+}
+
+impl RobotPresentation {
+    fn empty() -> Self {
+        Self {
+            rows: default(),
+            ground: default(),
+        }
+    }
+
+    fn finish(&mut self, world: &mut World) -> Result<(), String> {
+        self.ground.begin();
+        for r in self.rows.values_mut() {
+            let Some((pose, signal)) = r.pending.take() else {
+                continue;
+            };
+            if r.position.shape.tracks.is_some() {
+                // V7 already placed the paid root on the measured track
+                // plane. Never apply the radial visual tilt a second time.
+                r.rig.seat(world, Transform::IDENTITY)?;
+                r.correction = Transform::IDENTITY;
+            } else if signal.visible && let Some(pads) = r.rig.pads() {
+                let correction = r
+                    .stand
+                    .sample(&mut self.ground, world, pose, pads)
+                    .unwrap_or(Transform::IDENTITY);
+                r.rig.seat(world, correction)?;
+                r.correction = correction;
+            }
+            let seat = r.correction;
+            let reach = r.position.heat_reach().ok_or("lost robot support envelope")? as f32;
+            r.rig.update_on_surface(world, signal, |world, from, forward| {
+                self.ground.beam_distance(
+                    world,
+                    pose,
+                    seat.transform_point(from),
+                    seat.rotation * forward,
+                    reach,
+                )
+            })?;
+        }
+        Ok(())
+    }
+
+    fn invalidate_selected(&mut self, world: &mut World) {
+        for r in self.rows.values_mut() {
+            r.revoke(world);
+        }
+    }
+
+    pub(super) fn clear(&mut self, world: &mut World) {
+        self.ground = default();
+        for (_, r) in std::mem::take(&mut self.rows) {
+            if let Ok(e) = world.get_entity_mut(r.root) {
+                e.despawn();
+            }
+        }
+    }
+    /// Check the paid pose, selected support and all three rendered LODs.
+    /// A far robot can be hidden while remaining a current paid row.
     pub(super) fn combined_rows_current(&self,world:&World,frame:LocalFrame,frost:&FrostSurface,
         robots:&BTreeMap<RobotId,Robot>,deep:bool)->bool{
         let Some(view)=world.get_resource::<WorldView>()else{return false;};
@@ -371,7 +546,8 @@ impl RobotPresentation{
             robot.id==id&&r.position.kind==robot.kind&&r.position.ground==robot.ground&&r.prepared&&r.position.ready
                 &&r.position.shape==shape
                 &&world.get::<RobotResident>(r.root).is_some_and(|q|q.0==id)
-                &&native_industry_scene::current_original_instance(world,r.root,&model.asset,expected,visible,deep)
+                &&(shape.tracks.is_none()||r.correction==Transform::IDENTITY)
+                &&native_instances::current(world, r, model, expected, visible, deep)
         })
     }
     /// Actual current paid chassis against the measured original station
@@ -428,52 +604,133 @@ impl RobotPresentation{
             &&distance_m(b.runtime().movement().foot_body(),r.position.ground)<=25.
             &&r.position.radius().is_some_and(|radius|distance_m(center,r.position.ground)+radius+1.<=READY_M))
     }
-    pub(super) fn sync(&mut self,world:&mut World,frame:LocalFrame,frost:&FrostSurface,robots:&BTreeMap<RobotId,Robot>)->Result<(),String>{
-        if robots.len()>MAX_ROBOTS||self.rows.keys().any(|id|!robots.contains_key(id)){return Err("robot owner replacement must clear original roots".into());}
-        if world.get_resource::<RobotModels>().is_some_and(|b|b.selected.is_some()&&!RobotModels::ready(world)){
+    pub(super) fn sync(
+        &mut self,
+        world: &mut World,
+        frame: LocalFrame,
+        frost: &FrostSurface,
+        robots: &BTreeMap<RobotId, Robot>,
+    ) -> Result<(), String> {
+        if robots.len() > MAX_ROBOTS || self.rows.keys().any(|id| !robots.contains_key(id)) {
+            return Err("robot owner replacement must clear original roots".into());
+        }
+        if world.get_resource::<RobotModels>().is_some_and(|b| b.selected.is_some() && !RobotModels::ready(world)) {
             self.invalidate_selected(world);
             return Err("selected original robot bank not ready or invalidated".into());
         }
-        for (&id,robot) in robots{
-            let (m,s)=world.get_resource::<RobotModels>().and_then(|b|b.entry(world,robot.kind)).ok_or("actual original robot art unavailable")?;
-            if !self.rows.contains_key(&id){
-                let asset=m.asset.clone();let f=radial_frame(robot.ground).ok_or("invalid paid robot ground")?;
-                let heading=-(f.local_to_body(DVec3::Z)-f.origin_body()).normalize();
-                let position=Position::at(world,robot.kind,robot.ground,s,heading,Some(frost),false,false).ok_or("actual paid robot original support missing")?;
-                let root=world.spawn((RobotResident(id),WorldAssetRoot(asset),global_decor_render::DecorBodyPose::from_frame(f).transform(frame),Visibility::Hidden)).id();
-                self.rows.insert(id,Resident{root,position,prepared:false,moved:false});
+        for (&id, robot) in robots {
+            let (m, s) = world
+                .get_resource::<RobotModels>()
+                .and_then(|b| b.entry(world, robot.kind))
+                .ok_or("actual original robot art unavailable")?;
+            if !self.rows.contains_key(&id) {
+                let visuals = m.visuals.clone();
+                let heading = initial_heading(robot.ground).ok_or("invalid paid robot ground")?;
+                let position = Position::at(world, robot.kind, robot.ground, s, heading, Some(frost), false, false)
+                    .ok_or("actual paid robot original support missing")?;
+                let f = position.render_frame(frost).ok_or("bad robot render pose")?;
+                let root = world
+                    .spawn((
+                        RobotResident(id),
+                        global_decor_render::DecorBodyPose::from_frame(f).transform(frame),
+                        Visibility::Hidden,
+                    ))
+                    .id();
+                let mut rig = visuals.spawn(world, root);
+                rig.stagger(id.0);
+                self.rows.insert(
+                    id,
+                    Resident {
+                        root,
+                        position,
+                        prepared: false,
+                        moved: false,
+                        rig,
+                        stand: default(),
+                        correction: Transform::IDENTITY,
+                        pending: None,
+                    },
+                );
             }
-            let r=self.rows.get_mut(&id).expect("inserted robot");
-            if r.position.kind!=robot.kind||world.get_entity(r.root).is_err(){return Err("lost or foreign paid robot root".into());}
-            let up=robot.ground.try_normalize().ok_or("invalid paid robot pose")?;
-            let old=r.position.ground.normalize();let travel=(up*up.dot(old)-old).try_normalize();
-            r.moved=distance_m(old,up)>1e-6;
-            let heading=if r.moved{travel.unwrap_or(r.position.heading)}else{r.position.heading};
-            // Exactly the reached world anchor and owner frost; the pure
-            // support solve also serves hidden cold rows. Near live motion
-            // additionally checks WorldSupport at every actual shoe sample.
-            let next=Position::at(world,robot.kind,robot.ground,s,heading,Some(frost),false,r.position.ready);
-            let Some(next)=next else{world.entity_mut(r.root).insert(Visibility::Hidden);r.position.ready=false;r.position.plane=None;return Err("actual paid robot original support missing".into());};
-            let pose=next.render_frame(frost).ok_or("bad robot render pose")?;
-            let transform=global_decor_render::DecorBodyPose::from_frame(pose).transform(frame);
-            if world.get::<Transform>(r.root)!=Some(&transform){world.entity_mut(r.root).insert(transform);}
-            r.position=next;
-            let imported=world.get::<WorldInstance>(r.root).is_some_and(|i|world.resource::<WorldInstanceSpawner>().instance_is_ready(**i));
-            if imported&&!r.prepared{
-                let mut stack=vec![r.root];let mut nodes=0;let mut count=0;
-                while let Some(e)=stack.pop(){
-                    nodes+=1;if nodes>8192{return Err("robot original scene exceeds node bound".into());}
-                    if world.get::<Mesh3d>(e).is_some(){world.entity_mut(e).insert(SceneContactTag::SolidBlocker);count+=1;}
-                    if let Some(children)=world.get::<Children>(e){stack.extend(children.iter());}
+            let r = self.rows.get_mut(&id).expect("inserted robot");
+            if r.position.kind != robot.kind || world.get_entity(r.root).is_err() {
+                return Err("lost or foreign paid robot root".into());
+            }
+            let up = robot
+                .ground
+                .try_normalize()
+                .ok_or("invalid paid robot pose")?;
+            let old = r.position.ground.normalize();
+            let travel = (up * up.dot(old) - old).try_normalize();
+            let travel_m = distance_m(old, up);
+            r.moved = travel_m > 1e-6;
+            let previous = r.position.heading;
+            let heading = if r.moved { travel.unwrap_or(previous) } else { previous };
+            // Recompute from the one owner frost surface, even for cold
+            // rows. Live traversal has its own check at every shoe sample.
+            let Some(next) = Position::at(world, robot.kind, robot.ground, s, heading, Some(frost), false, r.position.ready) else {
+                r.revoke(world);
+                return Err("actual paid robot original support missing".into());
+            };
+            let Some(pose) = next.render_frame(frost) else {
+                r.revoke(world);
+                return Err("bad robot render pose".into());
+            };
+            if r.moved {
+                // Signed turn on the planet tangent, independent of rebasing.
+                r.rig.heading_change(up.dot(previous.cross(heading)).atan2(previous.dot(heading)) as f32);
+            }
+            let transform = global_decor_render::DecorBodyPose::from_frame(pose).transform(frame);
+            if world.get::<Transform>(r.root) != Some(&transform) {
+                world.entity_mut(r.root).insert(transform);
+            }
+            r.position = next;
+            let imported = r.rig.prepare(world)?;
+            if imported && !r.prepared {
+                // One stable set of surface blockers for the existing mesh
+                // queries, independent of observer distance and LOD overlap.
+                for (lod, e) in r.rig.primitives() {
+                    world.entity_mut(e).insert(if lod == 0 {
+                        SceneContactTag::SolidBlocker
+                    } else {
+                        SceneContactTag::Ignore
+                    });
                 }
-                if count==0{return Err("actual paid robot original scene empty".into());}
-                r.prepared=true;
+                for e in r.rig.effect_meshes() {
+                    world.entity_mut(e).insert(SceneContactTag::Ignore);
+                }
+                r.prepared = true;
             }
-            r.position.ready=imported&&r.prepared;
-            let visible=r.position.ready&&world.get_resource::<WorldView>().and_then(|v|v.center).is_some_and(|c|r.position.radius().is_some_and(|radius|distance_m(c,up)+radius<=READY_M));
-            let v=if visible{Visibility::Inherited}else{Visibility::Hidden};
-            if world.get::<Visibility>(r.root)!=Some(&v){world.entity_mut(r.root).insert(v);}
-        }Ok(())
+            r.position.ready = imported && r.prepared;
+            let visible = r.position.ready
+                && world
+                    .get_resource::<WorldView>()
+                    .and_then(|v| v.center)
+                    .is_some_and(|c| r.position.radius().is_some_and(|radius| distance_m(c, up) + radius <= READY_M));
+            r.pending = r.position.ready.then(|| {
+                let signal = Signal {
+                    dt_s: world.resource::<Time>().delta_secs(),
+                    travel_m: if r.moved { travel_m as f32 } else { 0. },
+                    activity: robot.activity.into(),
+                    confirmed_m2: robot.last_confirmed_m2,
+                    visible,
+                };
+                (pose, signal)
+            });
+            let v = if visible {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+            // The station checks each individual imported scene root, including
+            // the actual, temporarily hidden instances outside the active yard.
+            for entity in std::iter::once(r.root).chain(r.rig.roots) {
+                if world.get::<Visibility>(entity) != Some(&v) {
+                    world.entity_mut(entity).insert(v);
+                }
+            }
+        }
+        Ok(())
     }
 }
 /// Short-lived coherent witness. Mutable reservation positions reflect only
@@ -676,7 +933,7 @@ impl<'a> RobotScene<'a>{
         };
         let origin=pose.local_to_body(p.shape.effect.as_dvec3());
         let down=-origin.try_normalize()?;
-        let reach=if p.shape.tracks.is_some(){p.occupied()?.top_m.max(p.shape.height)+SNOW_M}else{p.shape.height+SNOW_M};
+        let reach=p.heat_reach()?;
         let mut stop=None::<f64>;
         // Conservative current real sphere envelopes are occlusion only,
         // never the source of the accepted ground hit.
