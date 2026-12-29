@@ -732,7 +732,7 @@ fn finish_started(world:&mut World,owner:&mut NativeBookController,slot:Option<O
     owner.suppress_input=true;
     if let Some(mut wet)=world.get_resource_mut::<MeltWetness>() {wet.clear();}
     if guest {let lang=native_language::selected(world);present(world,Page::Invite,if owner.industry_topology_v15{
-        lang.text("Bestaetigte Koop-Welt und Original-Industrie-Kollision werden geladen. Bitte warten.","Confirming the co-op world and original industry collision. Please wait.")
+        lang.text("Bestaetigte Koop-Welt und Original-Industrie-Kollision werden geladen. Esc bricht ab.","Confirming the co-op world and original industry collision. Esc cancels.")
     }else if owner.compact_extended_network&&owner.equipment_v10{
         lang.text("Compact-Extended-Welt und V10-Host-Katalog werden bestaetigt. Bitte warten.","Confirming Compact Extended world and V10 host catalog. Please wait.")
     }else if owner.compact_extended_network{
@@ -1456,7 +1456,15 @@ pub(super) fn book_sync(world:&mut World) {
             let ready=owner.waiting_guest && topology_ready && read.as_ref().is_some_and(|h|h.confirmed_local_pose.is_some())
                 && play.bridge.confirmed_object_read().is_some() && play.snow_ready && play.object_scene_frame==Some(world.resource::<Pilot>().frame)
                 && (!selected_v10||v10_ready&&!play.fatal_visual&&play.controls.guest_equipped_tool(&play.bridge).is_some());
-            if incompatible_v15 {clear_owner(world,&mut owner);native_audio::menu_cue(world,MenuCue::ConnectionError);
+            // Busy Invite suppresses ordinary menu Back/Escape, but a
+            // genuinely pending mandatory V15 proof can remain unresolved.
+            // Explicit Escape cancels the real Guest before a same-frame
+            // Grant can hide the book. Never save a Guest or fall back.
+            let cancel_v15=selected_v15&&owner.waiting_guest
+                &&world.get_resource::<ButtonInput<KeyCode>>().is_some_and(|keys|keys.just_pressed(KeyCode::Escape));
+            if cancel_v15 {clear_owner(world,&mut owner);native_audio::menu_cue(world,MenuCue::Back);
+                present(world,Page::Home,lang.text("V15-Verbindung abgebrochen. Kein Spielstand veraendert.","V15 connection cancelled. No checkpoint changed."));}
+            else if incompatible_v15 {clear_owner(world,&mut owner);native_audio::menu_cue(world,MenuCue::ConnectionError);
                 present(world,Page::Home,lang.text("V15-Industrieprofil fehlt oder passt nicht; beide Spieler brauchen dieselbe explizite V15-Auswahl.","V15 industry profile missing or incompatible; both players need the same explicit V15 selection."));}
             else if incompatible {clear_owner(world,&mut owner);native_audio::menu_cue(world,MenuCue::ConnectionError);
                 present(world,Page::Home,lang.text("V10-Host-Katalog nicht kompatibel. Beide Spieler brauchen dasselbe konfigurierte V10-Profil; kein V9-Ersatz.","Incompatible V10 host catalog. Both players need the same configured V10 profile; no V9 fallback."));}
@@ -1465,7 +1473,7 @@ pub(super) fn book_sync(world:&mut World) {
             else if selected_v15&&owner.waiting_guest{
                 // Truthful waiting status, never a successful visual merely
                 // because the compact Frost/pose arrived before our Grant.
-                let pending=lang.text("Koop-Welt und Original-Industrie werden bestaetigt. Bitte warten.","Confirming co-op world and original industry. Please wait.");
+                let pending=lang.text("Koop-Welt und Original-Industrie werden bestaetigt. Esc bricht ab.","Confirming co-op world and original industry. Esc cancels.");
                 let message=play.bridge.industry_topology_wire_error().map_or_else(||pending.to_owned(),|e|format!("{pending} {e}"));
                 let mut state=world.resource_mut::<FieldState>();
                 if state.page==Page::Invite&&!state.is_hidden()&&state.notice!=message{state.notice=message;}

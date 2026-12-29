@@ -386,7 +386,10 @@ choices remain independent under their existing exact guards. The Guest
 loading screen requires the genuinely granted V15 control gate after
 actual Frost/pose/object readiness, not a received Offer or merely loaded
 GLB; reports pending actual topology error without displaying stale
-success. Runtime closes the exact grant on subsequent proof loss.
+success. Escape explicitly cancels the actual V15 Guest waiting session
+(and its real adjunct/bridge, no checkpoint write), even if the Grant
+arrives in that same frame. Older menu waiting behavior is unchanged.
+Runtime closes the exact grant on subsequent proof loss.
 
 Connected Host building quotes and unpaid confirmations show the actual
 localized co-op structural lock, are rejected before geometry, and any
