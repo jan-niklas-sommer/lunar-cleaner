@@ -1919,19 +1919,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E249-ACTUAL-HD-REMOTE-GEOMETRY",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/owner_tree_surface_collision.rs",
-        "src/forest_planet/preview_global_layout.rs",
-        "examples/support/forest_session_owner_trees.rs",
-        "docs/abnahme/E249-hd-network-geometry.md"
-      ],
-      "note": "Exact verified original scene source and canonical bounded actual remote actor patch and same loaded tree BVH, no second renderer or native profile activation; no save migration",
-      "updated": "2026-12-29T18:37:08+00:00"
-    },
-    {
       "task": "E269-ACTUAL-CURRENT-CAREER",
       "slot": 4,
       "state": "working",
@@ -1964,17 +1951,6 @@
       "updated": "2026-12-29T18:39:49+00:00"
     },
     {
-      "task": "E271-PRODUCT-TYPED-STARTUP",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/product_startup.rs",
-        "docs/abnahme/E265-E271-product-startup.md"
-      ],
-      "note": "Typed future actual exe-relative verified asset/role/source path, approval absent fail closed; no current default registration, no save scan/import/conversion",
-      "updated": "2026-12-29T18:39:51+00:00"
-    },
-    {
       "task": "E256-ACTUAL-TERRAIN-PAIR-PRESENT",
       "slot": 5,
       "state": "working",
@@ -1988,6 +1964,33 @@
       ],
       "note": "Exact paired old hidden shell transfer and actual selected pristine proof + one native complementary PBR phase, same stream owner/one canonical collision and incoming shadow, no renderer rebuild",
       "updated": "2026-12-29T18:44:55+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-HD-NETWORK-PROFILE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_compact_extended_checkpoint.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "docs/abnahme/E249-hd-network-geometry.md"
+      ],
+      "note": "Exact distinct verified immutable HD V16 scene profile, fresh isolated new Host/Gast own slot no old migration, same original bank/plan, actual typed quarantined factories; no unsafe native admission",
+      "updated": "2026-12-29T18:46:24+00:00"
+    },
+    {
+      "task": "E268-ROBOT-ACTUAL-REMAINDER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_robots.rs",
+        "src/forest_planet/global_automation.rs",
+        "docs/abnahme/E268-robot-remainder.md"
+      ],
+      "note": "Actual canonical real nozzle first ground contact and bounded positive outstanding assigned FrostCell inside same brush even dry center, one authorized receipt; no new balance or remote robot",
+      "updated": "2026-12-29T18:46:25+00:00"
     }
   ],
   "acks": [
@@ -2051,5 +2054,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:44:56+00:00"
+  "reported_at": "2026-12-29T18:46:25+00:00"
 }
