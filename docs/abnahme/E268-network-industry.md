@@ -269,7 +269,7 @@ Source regressions for independent queues, exact envelope/role/binding,
 source/frame, prior typed chronology, exact structure and comparison bounds
 added; no tests/builds executed.
 
-## Actual native original topology proof (source candidate, not scheduled yet)
+## Actual native original topology proof (source candidate)
 
 NetworkIndustryScene in the existing native_industry_scene child is the
 V15-only presentation coordinator; not a new domain or renderer. The same
@@ -318,8 +318,86 @@ Missing/too-large/invalid physical candidates never grant. Original loading
 can resume normally; a fully sourced rejected immutable candidate is not
 expensively rescanned at render FPS until a distinct offer/owner arrives.
 
-The actual central native scheduling, explicit matching V15 fieldbook
-selector/Guest adjunct installation, expected Host deferred-discovery
-handling and real two-machine proof remain open. No new Host purchases
+The native industry runtime and matching fieldbook selection now install
+this coordinator and its actual systems (below), on the distinct
+immutable V15 identity only. Real two-machine proof remains open. No new Host purchases
 while connected, no Host robot work, no paid robot scene, no shared
 Combined Station/HD/Storage activation. No local builds/tests executed.
+
+### Actual native runtime schedule and fail-closed reset
+
+The existing fieldbook industry runtime installs NetworkIndustryScene
+once and schedules a V15-only exclusive recheck BEFORE both native input
+and native session dispatch. Unselected old/optional routes are inert.
+Even missing/replaced native coordinator, missing cached role or false
+local proof with a genuinely live lower wire Grant OR already-sent Guest
+ACK closes that real current binding before dispatch; no missing witness
+is a successful control check. A Guest ACK still awaiting its Grant is
+also revoked on loss, including unexpected native latch reset, before an
+incoming Grant could be accepted by the next real socket poll. Reliable send failure cannot reopen the
+already locally closed lower gate.
+
+After the actual finish_native_extended_frame, before book_sync and
+GlobalStreamingRenderSet, the same settled Host owner can satisfy an
+idle pending Offer; the existing active-frame owner finalizer already
+does so and a sent offer is not duplicated. The real original sync then
+consumes current Guest mandatory data and maintains the existing actual
+Host/Guest presentation. PostUpdate proof is ordered after the actual
+native_object_scene and both Transform/Visibility propagation, before
+CheckVisibility. Missing/invalid proof stays pending; only a genuinely
+new ACK/Grant clears the native topology diagnostic. No extra physics,
+supply or time tick. During active V15 Host peer lifetime, automatic
+gas reveal is explicitly deferred (not a scene fault), while actual
+canonical Frost progression remains intact. Existing structural
+owner guards reject all new building purchases before debit.
+
+Existing native industry teardown revokes its real proof, removes only
+its adjunct and clears the original renderer rows as before. No old
+mode changes, no native build/testing performed. The exact selected profile salt/private Host envelope are independently
+typed, never inferred from an old save. Native selection below uses them.
+
+### Explicit matching V15 native Fieldbook selection (source candidate)
+
+Select on BOTH peers: FOREST_FIELDBOOK=1, FOREST_FIELDBOOK_EXTENDED=1,
+FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK=1,
+FOREST_FIELDBOOK_INDUSTRY=1, FOREST_FIELDBOOK_CONFIGURED_HEAT=1,
+FOREST_FIELDBOOK_INDUSTRY_TOPOLOGY_V15=1.
+Default absence/0 retains all prior selections. V15 is explicitly restricted
+to Host and Guest: no Solo/HD/Sandbox/Normal Station/Storage/Jetpack
+fallback. The existing Solo start action reports this restriction;
+Continue only discovers the actual selected private Host slot.
+Host fresh/resume requires FOREST_BOOK_COMPACT_INDUSTRY_V15_HOST_SLOT
+with .forest-globe-compact-extended-host-v15-checkpoint extension, and the
+existing private invitation output rules. Historical Compact Extended
+Solo/Host slot keys are rejected while V15 is selected; the V15 key is
+rejected without matching selection. The new extension is recognized as
+a checkpoint (cannot masquerade as invitation output). Guest owns no
+local checkpoint and derives exactly the same selected salted profile
+before its actual connection. No raw sibling save search or silent
+migration. Old Host and Solo envelopes/routes remain unchanged.
+
+The actual HostV15 fresh/resume factory already selects the mandatory
+wire on the opaque matching identity before returning a bridge. Native
+start verifies role, compact storage, actual selected V15 and actual
+Guest adjunct; the mandatory typed original topology read is installed
+alongside its actual session (no new local industry owner). V14 remains
+an independent optional panel only. Existing optional V6/V10/V11/V13
+choices remain independent under their existing exact guards. The Guest
+loading screen requires the genuinely granted V15 control gate after
+actual Frost/pose/object readiness, not a received Offer or merely loaded
+GLB; reports pending actual topology error without displaying stale
+success. Runtime closes the exact grant on subsequent proof loss.
+
+Connected Host building quotes and unpaid confirmations show the actual
+localized co-op structural lock, are rejected before geometry, and any
+prior still-unpaid building offer/click is canceled at native dispatch on
+peer arrival. Owner's actual before-debit structural guards remain the
+ultimate authority. Existing research, stock and local no-peer behavior
+remain unchanged. No new Host robot or connected building admission.
+
+No builds/tests run locally. Shared E250 two-machine check must show
+matching V15 invitation accepted, old profile/ticket rejected, old slot
+untouched, actual paid original roots/collision (including gas and pipes),
+no movement/heat/shop pregrant, same binding ACK-in-flight reset and
+postgrant root loss revoke, Host safe structural lock/no duplicate debit,
+and cold HostV15 save/load with exact topology and current frontier.

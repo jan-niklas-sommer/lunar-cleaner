@@ -375,32 +375,82 @@ impl NetworkIndustryScene{
             }
         })
     }
+    /// No actual granted binding (nor a Guest ACK awaiting its Grant) may
+    /// outlive its native witness, even if Resource/read/latch is reset.
+    /// Consult the real current wire ACK/grant, not our cached role.
+    fn revoke_unwitnessed_grant(world:&mut World)->Result<bool,String>{
+        let Some(play)=world.get_resource::<NativeSessionPlay>()else{return Ok(false);};
+        if !play.bridge.industry_topology_selected(){return Ok(false);}
+        let needs_revoke=match play.bridge.role(){
+            SessionRole::Host=>play.bridge.host_industry_topology_binding().is_some_and(|b|play.bridge.host_industry_topology_control_ready(b)),
+            SessionRole::Guest=>play.bridge.guest_industry_topology_acknowledged()||play.bridge.guest_industry_topology_control_ready(),
+            SessionRole::Solo=>false,
+        };
+        if !needs_revoke{return Ok(false);}
+        world.resource_scope(|w,mut play:Mut<NativeSessionPlay>|{
+            match play.bridge.role(){
+                SessionRole::Host=>{
+                    let binding=play.bridge.host_industry_topology_binding().ok_or("lost actual granted Host topology binding")?;
+                    let _=play.bridge.revoke_host_industry_topology(binding)?;Ok(true)
+                },
+                SessionRole::Guest=>{
+                    if w.contains_resource::<GuestIndustryTopologyRead>(){
+                        let _=w.resource_scope(|_,mut read:Mut<GuestIndustryTopologyRead>|read.revoke(&mut play.bridge))?;
+                    }else{let _=play.bridge.revoke_guest_industry_topology()?;}
+                    Ok(true)
+                },
+                SessionRole::Solo=>Ok(false),
+            }
+        })
+    }
     /// Call in the actual native pre-dispatch path while the previous
     /// propagated frame still describes the current observer. A lost
     /// original readiness after ACK/Grant immediately closes that binding;
     /// no stale command admission awaiting another render/receipt.
     pub(crate) fn recheck_before_dispatch(world:&mut World)->Result<bool,String>{
-        if !world.contains_resource::<Self>(){return Err("native V15 scene coordinator not installed".into());}
+        if !world.contains_resource::<Self>(){
+            let _=Self::revoke_unwitnessed_grant(world)?;
+            return Err("native V15 scene coordinator not installed".into());
+        }
         world.resource_scope(|w,mut state:Mut<Self>|{
-            if !state.proof_sent||state.current_originals(w,false){return Ok(true);}
+            if !state.proof_sent{
+                let result=Self::revoke_unwitnessed_grant(w);
+                match result{
+                    Ok(false)=>return Ok(true),Ok(true)=>{state.clear_views(w);return Ok(false);},
+                    Err(e)=>{state.clear_views(w);return Err(e);}
+                }
+            }
+            if state.current_originals(w,false){return Ok(true);}
             let result=if let Some(role)=state.prepared.as_ref().map(|p|p.role.clone()){state.revoke_role(w,&role)}else{Ok(false)};
-            state.clear_views(w);result?;Ok(false)
+            // If that cached role is stale, also close any different actual
+            // granted binding now present without our current proof. Both
+            // lower revoke paths locally close before attempting enqueue.
+            let unbacked=Self::revoke_unwitnessed_grant(w);
+            state.clear_views(w);result?;unbacked?;Ok(false)
         })
     }
     /// Actual AFTER Transform and Visibility propagation. Deep original
     /// drawable/pipe/cable check only for a new ACK/Grant; stable readiness
     /// is polled cheaply and fails closed before dispatch.
     pub(crate) fn prove_pending(world:&mut World)->Result<bool,String>{
-        if !world.contains_resource::<Self>(){return Err("native V15 scene coordinator not installed".into());}
+        if !world.contains_resource::<Self>(){
+            let _=Self::revoke_unwitnessed_grant(world)?;
+            return Err("native V15 scene coordinator not installed".into());
+        }
         world.resource_scope(|w,mut state:Mut<Self>|state.prove(w))
     }
     fn prove(&mut self,world:&mut World)->Result<bool,String>{
         if self.proof_sent{
             if !self.current_originals(world,false){
                 let result=if let Some(role)=self.prepared.as_ref().map(|p|p.role.clone()){self.revoke_role(world,&role)}else{Ok(false)};
-                self.clear_views(world);result?;
+                let unbacked=Self::revoke_unwitnessed_grant(world);
+                self.clear_views(world);result?;unbacked?;
             }
             return Ok(false);
+        }
+        match Self::revoke_unwitnessed_grant(world){
+            Ok(false)=>{},Ok(true)=>{self.clear_views(world);return Ok(false);},
+            Err(e)=>{self.clear_views(world);return Err(e);}
         }
         let Some(p)=self.prepared.as_ref()else{return Ok(false);};
         let role=p.role.clone();
@@ -435,7 +485,12 @@ impl NetworkIndustryScene{
         Ok(changed)
     }
     pub(crate) fn clear(world:&mut World){
-        if world.contains_resource::<Self>(){world.resource_scope(|w,mut state:Mut<Self>|{state.clear_views(w);state.rejected=None;});}
+        if world.contains_resource::<Self>(){world.resource_scope(|w,mut state:Mut<Self>|{
+            if let Some(role)=state.prepared.as_ref().map(|p|p.role.clone()){let _=state.revoke_role(w,&role);}
+            let _=Self::revoke_unwitnessed_grant(w);
+            state.clear_views(w);state.rejected=None;
+        });}
+        else{let _=Self::revoke_unwitnessed_grant(world);}
     }
 }
 #[cfg(test)]
