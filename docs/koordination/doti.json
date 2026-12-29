@@ -1795,15 +1795,15 @@
     },
     {
       "task": "E268-TRUE-HOMEBASE-MAP",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_map_adapter.rs",
         "src/forest_planet/global_map_ui.rs",
         "src/forest_planet/global_cozy_hud.rs"
       ],
-      "note": "Selected real original HomebasePlan direction as distinct map marker and actual HUD distance, preserve village story and old map behavior",
-      "updated": "2026-12-29T15:16:25+00:00"
+      "note": "4f8e0e38 actual separate selected Homebase marker/bearing source; central selected owner binding pending",
+      "updated": "2026-12-29T15:25:02+00:00"
     },
     {
       "task": "E249-COMPACT-REPLICA",
@@ -1878,6 +1878,18 @@
       ],
       "note": "Station typed immutable selection and actual one shared ledger atomic order/restore contract; no native purchase until real prepared scene/support+HD fleet proof",
       "updated": "2026-12-29T15:24:22+00:00"
+    },
+    {
+      "task": "E255-CURRENT-SMOKE-PUBLISH",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_decor_cosmetics.rs",
+        "src/forest_planet/global_living_nature.rs",
+        "docs/abnahme/E255-current-smoke.md"
+      ],
+      "note": "Reuse actual authored chimney rig, current visibility/transform publication only, no fake assets/clock/authority",
+      "updated": "2026-12-29T15:25:06+00:00"
     }
   ],
   "acks": [
@@ -1939,5 +1951,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:24:23+00:00"
+  "reported_at": "2026-12-29T15:25:07+00:00"
 }
