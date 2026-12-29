@@ -1669,30 +1669,6 @@
       "updated": "2026-12-29T14:30:19+00:00"
     },
     {
-      "task": "E249-REMOTE-PLAYER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_session_remote_player.rs",
-        "examples/support/forest_session_remote_fleet.rs"
-      ],
-      "note": "d8202cf3 actual original remote foot/Host seat presenter source; native clipping/LOD/crouch/guest seat open.",
-      "updated": "2026-12-29T14:30:20+00:00"
-    },
-    {
-      "task": "E251-GLOBAL-SNOW-PBR",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_snow_material.rs",
-        "assets/forest_preview/global_snow.wesl",
-        "docs/abnahme/E251-global-snow-pbr.md"
-      ],
-      "note": "Existing actual native opaque snow resident, one shared original PBR body-space material, no geometry/legacy mask edits, Low exact. No tests.",
-      "updated": "2026-12-29T14:27:21+00:00"
-    },
-    {
       "task": "E268-STORAGE-POWER-NATIVE",
       "slot": 1,
       "state": "working",
@@ -1718,6 +1694,19 @@
       ],
       "note": "Exact currently matched confirmed surface impact lifetime and rebase point/normal, no transfer to nearby unconfirmed ray; preserve protected 3D flames and no tests.",
       "updated": "2026-12-29T14:28:59+00:00"
+    },
+    {
+      "task": "E251-GLOBAL-SNOW-PBR",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_snow_material.rs",
+        "assets/forest_preview/global_snow.wesl",
+        "docs/abnahme/E251-global-snow-pbr.md",
+        "examples/support/forest_session_visuals.rs"
+      ],
+      "note": "Existing actual native opaque snow resident, one shared original PBR body-space material, one installer call, no geometry/legacy mask edits, Low exact. No tests.",
+      "updated": "2026-12-29T14:33:16+00:00"
     }
   ],
   "acks": [
@@ -1772,5 +1761,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:30:20+00:00"
+  "reported_at": "2026-12-29T14:33:17+00:00"
 }
