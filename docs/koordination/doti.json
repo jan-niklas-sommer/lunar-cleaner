@@ -1975,6 +1975,21 @@
       ],
       "note": "Reuse actual existing canonical bounded remote WorldSupport original geometry per authoritative current peer checkpoint/frame and exact same terrain/layout, no shared recipe/source changes, no fake clear or remote heat",
       "updated": "2026-12-29T18:53:37+00:00"
+    },
+    {
+      "task": "E256-FINITE-LIFETIME-RANGE-PALETTE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_fade_palette.rs",
+        "examples/support/forest_session_decor_fade.rs",
+        "examples/support/forest_session_terrain_fade.rs",
+        "docs/abnahme/E256-decor-dither.md",
+        "docs/abnahme/E256-terrain-dither.md"
+      ],
+      "note": "Exact stock Bevy 0.20.1 per-app range map nonfree, shared only32 immutable finite lifetime phase values for actual current paired source, verify full distance bound and exact complementary shader rounds; fail atomic on unknown",
+      "updated": "2026-12-29T18:56:35+00:00"
     }
   ],
   "acks": [
@@ -2039,5 +2054,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:54:08+00:00"
+  "reported_at": "2026-12-29T18:56:35+00:00"
 }
