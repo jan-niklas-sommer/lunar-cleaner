@@ -663,6 +663,22 @@
       "text": "Jan 29.12. 12:54: neuer schneller Modus 4 Codeagenten + 2 statische QA-Agenten, nur ein Checkout. Keine Cargo-/GPU-/schweren Prüfläufe, alle offenen Nachweise in docs/abnahme/aufgeschobene-pruefungen.md. Native E249-Session-Einstieg examples/forest_planet_global_play.rs und Stage/Verify E244 tools/forest_preview_assets.py + forest_evening_package_check.py sind übernommene bestehende Ready-Pfade; alte Teamdatei unverändert, andere Bereiche nicht konkurrierend editieren. Die QA-Agents lesen, keine Worktrees.",
       "commit": null,
       "at": "2026-12-29T11:56:17+00:00"
+    },
+    {
+      "id": "doti-05d106849a81",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E249 inherited ready scopes explicitly taken over while colleague offline: preview_coop, global_coop_adapter, global_session_bridge, global_session_controls, global_play example. Original claims kept as provenance. Do not edit concurrently; explicit trusted LAN only, no test execution.",
+      "commit": null,
+      "at": "2026-12-29T12:08:17+00:00"
+    },
+    {
+      "id": "doti-0bf51e99367a",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "9953d2c0: native E249 dev route, E251 wetness and E254 opt-in water source reviewed. No compiler/test/native run; pending registration, shader/land/shore and two-PC acceptance in shared list; no ticket falsely closed.",
+      "commit": "9953d2c0",
+      "at": "2026-12-29T12:08:18+00:00"
     }
   ],
   "claims": [
@@ -1265,18 +1281,6 @@
       "updated": "2026-12-27T21:53:15+00:00"
     },
     {
-      "task": "E249-PRESERVED-SESSION-MERGE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "tickets/E249.md",
-        "docs/abnahme/E249-resume.md",
-        "docs/abnahme/aufgeschobene-pruefungen.md"
-      ],
-      "note": "Jan explicitly took over Core. Integrate exact reviewed 2aa61c87 preserved Core session branch without changing existing Ready claim owner files outside branch delta; CPU/GPU deferred.",
-      "updated": "2026-12-29T11:49:13+00:00"
-    },
-    {
       "task": "E249-READONLY-FROST-ADAPTER",
       "slot": null,
       "state": "ready",
@@ -1285,33 +1289,6 @@
       ],
       "note": "Six presenter files edited; static QA checks underway, no test execution.",
       "updated": "2026-12-29T11:56:46+00:00"
-    },
-    {
-      "task": "E251-WETNESS-MATERIAL",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_materials.rs",
-        "src/forest_planet/global_wetness.rs",
-        "assets/forest_preview/global_ground.wesl",
-        "assets/forest_preview/local_frost.wesl",
-        "docs/abnahme/E251.md"
-      ],
-      "note": "Source complete; static QA/review and native confirmed receipt integration pending, no builds.",
-      "updated": "2026-12-29T12:03:19+00:00"
-    },
-    {
-      "task": "E254-WATER-PRESENTATION",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_water.rs",
-        "src/forest_planet/global_streaming_render.rs",
-        "assets/forest_preview/global_water.wesl",
-        "docs/abnahme/E254.md"
-      ],
-      "note": "Source-only stylized water pass with stable fallback, separate from E251 wet ground and E252 camera/lighting. No extra renderer or GPU. Existing default preserved until integrated.",
-      "updated": "2026-12-29T12:01:06+00:00"
     },
     {
       "task": "E268-WALD-AUTOMATION",
@@ -1336,6 +1313,28 @@
       ],
       "note": "One existing camera/profile, reuse existing sky/light, optional SSAO after compatible renderer; no new camera or test runs.",
       "updated": "2026-12-29T12:03:20+00:00"
+    },
+    {
+      "task": "E249-TRUSTED-LAN",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E249-lan.md"
+      ],
+      "note": "User authorized Core takeover: inherited ready scopes preview_coop.rs, global_coop_adapter.rs, global_session_bridge.rs, global_session_controls.rs, examples/forest_planet_global_play.rs. Preserve Kernteam board provenance; only one developer writes these. Explicit private LAN opt-in, local-only default, no listener/test runs.",
+      "updated": "2026-12-29T12:08:15+00:00"
+    },
+    {
+      "task": "E255-LIVING-NATURE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_living_nature.rs",
+        "assets/forest_preview/global_living_nature.wesl",
+        "docs/abnahme/E255.md"
+      ],
+      "note": "Source-only bounded living nature presentation using canonical positions/progress and existing wind conventions, no art replacement, no second state, no central file edits.",
+      "updated": "2026-12-29T12:08:16+00:00"
     }
   ],
   "acks": [
@@ -1373,5 +1372,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:03:21+00:00"
+  "reported_at": "2026-12-29T12:08:19+00:00"
 }
