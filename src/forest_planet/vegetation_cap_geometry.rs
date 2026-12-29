@@ -6,7 +6,7 @@ use bevy::{
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
 };
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 #[path = "object_frost_marks.rs"]
 mod object_frost_marks;
 use object_frost_marks::coat_radius;
@@ -314,6 +314,55 @@ pub(crate) fn surface(
     }
 }
 
+// Skirt vertices deliberately have different normals but coincide with the
+// top rim. Group a shared edge by its immutable base and full extrusion, not
+// by its current animated position or just its render-vertex indices.
+fn geometry_key(a: Anchor) -> [u32; 6] {
+    let p = a.base.to_array();
+    let e = (a.direction * a.depth).to_array();
+    [p[0], p[1], p[2], e[0], e[1], e[2]].map(|x| if x == 0. { 0 } else { x.to_bits() })
+}
+fn geometry_vertex(aliases: &mut HashMap<[u32; 6], u32>, a: Anchor) -> u32 {
+    let next = aliases.len() as u32;
+    *aliases.entry(geometry_key(a)).or_insert(next)
+}
+type EdgeKey = (u32, u32);
+type EdgeUsers = HashMap<EdgeKey, BTreeSet<(usize, usize)>>;
+fn edge_key(a: u32, b: u32) -> EdgeKey {
+    (a.min(b), a.max(b))
+}
+fn shared_edge(ids: [u32; 3], k: usize, logical: &[u32]) -> EdgeKey {
+    edge_key(logical[ids[k] as usize], logical[ids[(k + 1) % 3] as usize])
+}
+fn register_triangle(users: &mut EdgeUsers, logical: &[u32], i: usize, ids: [u32; 3]) {
+    for k in 0..3 {
+        users.entry(shared_edge(ids, k, logical)).or_default().insert((i, k));
+    }
+}
+fn unregister_triangle(users: &mut EdgeUsers, logical: &[u32], i: usize, ids: [u32; 3]) {
+    for k in 0..3 {
+        let key = shared_edge(ids, k, logical);
+        if let Some(incident) = users.get_mut(&key) {
+            incident.remove(&(i, k));
+            if incident.is_empty() {
+                users.remove(&key);
+            }
+        }
+    }
+}
+fn midpoint(l: Anchor, r: Anchor) -> Anchor {
+    let offset = (l.direction * l.depth + r.direction * r.depth) * 0.5;
+    Anchor {
+        base: (l.base + r.base) * 0.5,
+        normal: (l.normal + r.normal).normalize_or(l.normal),
+        depth: offset.length(),
+        direction: offset.normalize_or(l.direction),
+        color: std::array::from_fn(|i| (l.color[i] + r.color[i]) * 0.5),
+        shown: (l.shown + r.shown) * 0.5,
+        target: (l.target + r.target) * 0.5,
+    }
+}
+
 impl Surface {
     // Refine only where a real hit crosses a coarse cap. The centre of a
     // large triangle can thaw even if none of its original corners did.
@@ -329,61 +378,81 @@ impl Surface {
         if marks.is_empty() || allowance == 0 {
             return (0, !marks.is_empty());
         }
+        // Each split is a topology transaction: its entire edge fan (including
+        // duplicated rim vertices) is replaced together, or not at all. The
+        // next frame therefore cannot see an old unsplit edge beside a midpoint.
+        // Build incidence once per call, then update only affected triangles.
+        let mut aliases = HashMap::new();
+        let mut logical: Vec<u32> = self.anchors.iter().map(|&a| geometry_vertex(&mut aliases, a)).collect();
+        let mut triangles: Vec<Option<[u32; 3]>> = self.indices.chunks_exact(3)
+            .map(|t| Some([t[0], t[1], t[2]])).collect();
+        let mut users = EdgeUsers::new();
+        for (i, t) in triangles.iter().enumerate() {
+            register_triangle(&mut users, &logical, i, t.unwrap());
+        }
         let mut pending = false;
-        let mut split = HashMap::<(u32, u32), u32>::new();
-        let triangles = std::mem::take(&mut self.indices);
-        self.indices.reserve(triangles.len());
-        let mut stack = Vec::new();
-        for tri in triangles.chunks_exact(3) {
-            stack.push([tri[0], tri[1], tri[2]]);
-            while let Some(ids) = stack.pop() {
-                let [a, b, c] = ids.map(|i| self.anchors[i as usize].base);
-                let lo = a.min(b).min(c);
-                let hi = a.max(b).max(c);
-                let edge = [
-                    a.distance_squared(b),
-                    b.distance_squared(c),
-                    c.distance_squared(a),
-                ];
-                let k = if edge[0] >= edge[1] && edge[0] >= edge[2] {
-                    0
-                } else if edge[1] >= edge[2] {
-                    1
-                } else {
-                    2
-                };
-                let needed = marks.iter().any(|&(p, r)| {
-                    let step = (r * 0.46).min(0.20);
-                    edge[k] > step * step
-                        && ((p - p.clamp(lo, hi)) / (coat_radius(r) + Vec3::splat(0.075)))
-                            .length_squared()
-                            < 1.
-                });
-                if !needed || self.anchors.len() - start >= allowance {
-                    pending |= needed;
-                    self.indices.extend(ids);
-                    continue;
-                }
-                let (u, v, w) = (ids[k], ids[(k + 1) % 3], ids[(k + 2) % 3]);
-                let mid = *split.entry((u.min(v), u.max(v))).or_insert_with(|| {
-                    let l = self.anchors[u as usize];
-                    let r = self.anchors[v as usize];
-                    let offset = (l.direction * l.depth + r.direction * r.depth) * 0.5;
-                    let anchor = Anchor {
-                        base: (l.base + r.base) * 0.5,
-                        normal: (l.normal + r.normal).normalize_or(l.normal),
-                        depth: offset.length(),
-                        direction: offset.normalize_or(l.direction),
-                        color: std::array::from_fn(|i| (l.color[i] + r.color[i]) * 0.5),
-                        shown: (l.shown + r.shown) * 0.5,
-                        target: (l.target + r.target) * 0.5,
-                    };
-                    let idx = self.anchors.len() as u32;
-                    self.anchors.push(anchor);
-                    idx
-                });
-                stack.extend([[u, mid, w], [mid, v, w]]);
+        let mut cursor = 0;
+        while cursor < triangles.len() {
+            let active = triangles[cursor];
+            cursor += 1;
+            let Some(ids) = active else { continue };
+            let [a, b, c] = ids.map(|i| self.anchors[i as usize].base);
+            let lo = a.min(b).min(c);
+            let hi = a.max(b).max(c);
+            let edge = [a.distance_squared(b), b.distance_squared(c), c.distance_squared(a)];
+            let k = if edge[0] >= edge[1] && edge[0] >= edge[2] { 0 }
+                else if edge[1] >= edge[2] { 1 } else { 2 };
+            let needed = marks.iter().any(|&(p, r)| {
+                let step = (r * 0.46).min(0.20);
+                edge[k] > step * step
+                    && ((p - p.clamp(lo, hi)) / (coat_radius(r) + Vec3::splat(0.075))).length_squared() < 1.
+            });
+            if !needed { continue; }
+            let remaining = allowance - (self.anchors.len() - start);
+            if remaining == 0 { pending = true; break; }
+            let key = shared_edge(ids, k, &logical);
+            let fan: Vec<_> = users[&key].iter().copied().collect();
+            // A redundant edge in a degenerate triangle cannot be split as a
+            // normal manifold fan. Keep that geometry unchanged rather than
+            // applying a partial transaction.
+            if fan.windows(2).any(|p| p[0].0 == p[1].0) {
+                pending = true;
+                continue;
             }
+            // Separate normals/UV attributes of a skirt are retained: each
+            // distinct render-index edge needs one midpoint. Every incident
+            // triangle on that exact edge shares the very same new index.
+            let mut mids = BTreeMap::<EdgeKey, u32>::new();
+            for &(i, j) in &fan {
+                let t = triangles[i].unwrap();
+                mids.entry(edge_key(t[j], t[(j + 1) % 3])).or_insert(0);
+            }
+            if mids.len() > remaining {
+                pending = true;
+                continue;
+            }
+            for (&(u, v), mid) in &mut mids {
+                let a = midpoint(self.anchors[u as usize], self.anchors[v as usize]);
+                *mid = self.anchors.len() as u32;
+                self.anchors.push(a);
+                logical.push(geometry_vertex(&mut aliases, a));
+            }
+            for (i, j) in fan {
+                let t = triangles[i].take().unwrap();
+                unregister_triangle(&mut users, &logical, i, t);
+                let (u, v, w) = (t[j], t[(j + 1) % 3], t[(j + 2) % 3]);
+                let mid = mids[&edge_key(u, v)];
+                // Preserve winding. Both children are checked again by the
+                // deterministic forward cursor; retired triangles are skipped.
+                for child in [[u, mid, w], [mid, v, w]] {
+                    register_triangle(&mut users, &logical, triangles.len(), child);
+                    triangles.push(Some(child));
+                }
+            }
+        }
+        self.indices.clear();
+        for t in triangles.into_iter().flatten() {
+            self.indices.extend(t);
         }
         (self.anchors.len() - start, pending)
     }
@@ -423,16 +492,70 @@ pub(crate) fn mesh_from_anchors(anchors: &[Anchor], indices: &[u32]) -> Mesh {
 mod refinement_tests {
     use super::*;
 
+    fn count_edge(cap: &Surface, a: u32, b: u32) -> usize {
+        cap.indices.chunks_exact(3).filter(|t| {
+            (0..3).any(|k| edge_key(t[k], t[(k + 1) % 3]) == edge_key(a, b))
+        }).count()
+    }
+
+    fn count_geometric_edge(cap: &Surface, a: [u32; 6], b: [u32; 6]) -> usize {
+        cap.indices.chunks_exact(3).filter(|t| {
+            (0..3).any(|k| {
+                let u = geometry_key(cap.anchors[t[k] as usize]);
+                let v = geometry_key(cap.anchors[t[(k + 1) % 3] as usize]);
+                (u == a && v == b) || (u == b && v == a)
+            })
+        }).count()
+    }
+    #[test]
+    fn split_shared_diagonal_on_both_faces_before_budget_stops() {
+        let a = Face::new([Vec3::ZERO, Vec3::Z * 2., Vec3::X * 2.]).unwrap();
+        let b = Face::new([Vec3::X * 2., Vec3::Z * 2., (Vec3::X + Vec3::Z) * 2.]).unwrap();
+        let mut cap = surface(&[a, b], 0.06, |_, _| 1.);
+        let (u, v) = (cap.indices[1], cap.indices[2]);
+        let marks = [(Vec3::new(1., 0.02, 1.), 0.1)];
+        let mid = cap.anchors.len() as u32;
+        assert_eq!(count_edge(&cap, u, v), 2);
+        assert_eq!(cap.refine_progress(&marks, 1), (1, true));
+        assert_eq!(cap.anchors[mid as usize].base, Vec3::new(1., 0., 1.));
+        assert_eq!(count_edge(&cap, u, v), 0);
+        assert_eq!(count_edge(&cap, u, mid), 2);
+        assert_eq!(count_edge(&cap, mid, v), 2);
+        // A later frame may refine the halves, but cannot recreate the old edge
+        // or a second coincident midpoint of the retired full-length diagonal.
+        let (_, pending) = cap.refine_progress(&marks, 4096);
+        assert!(!pending);
+        assert_eq!(count_edge(&cap, u, v), 0);
+        let key = geometry_key(cap.anchors[mid as usize]);
+        assert_eq!(cap.anchors.iter().filter(|&&a| geometry_key(a) == key).count(), 1);
+        assert_eq!(cap.refine_progress(&marks, 4096), (0, false));
+    }
+
     #[test]
     fn deferred_cap_refines_after_budget_returns() {
         let face = Face::new([Vec3::ZERO, Vec3::Z * 2., Vec3::X * 2.]).unwrap();
         let mut cap = surface(&[face], 0.06, |_, _| 1.);
         let marks = [(Vec3::new(0.5, 0.02, 0.5), 0.1)];
         let count = cap.anchors.len();
+        let initial_indices = cap.indices.clone();
+        let u = geometry_key(cap.anchors[cap.indices[1] as usize]);
+        let v = geometry_key(cap.anchors[cap.indices[2] as usize]);
+        assert_eq!(count_geometric_edge(&cap, u, v), 2);
         assert_eq!(cap.refine_progress(&[], 0), (0, false));
         assert_eq!(cap.refine_progress(&marks, 0), (0, true));
         assert_eq!(cap.anchors.len(), count);
-        assert_eq!(cap.refine_progress(&marks, 1), (1, true));
+        // The rim and its separate-normal skirt both need a midpoint.
+        // With only one vertex left there must be no partial split.
+        assert_eq!(cap.refine_progress(&marks, 1), (0, true));
+        assert_eq!(cap.anchors.len(), count);
+        assert_eq!(cap.indices, initial_indices);
+        assert_eq!(cap.refine_progress(&marks, 2), (2, true));
+        let middle = geometry_key(cap.anchors[count]);
+        assert_eq!(middle, geometry_key(cap.anchors[count + 1]));
+        assert_ne!(cap.anchors[count].normal, cap.anchors[count + 1].normal);
+        assert_eq!(count_geometric_edge(&cap, u, v), 0);
+        assert_eq!(count_geometric_edge(&cap, u, middle), 2);
+        assert_eq!(count_geometric_edge(&cap, middle, v), 2);
         let (added, pending) = cap.refine_progress(&marks, 4096);
         assert!(added > 0 && !pending);
         assert!(cap.anchors.iter().any(|a| a.base.distance(marks[0].0) < 0.06));
