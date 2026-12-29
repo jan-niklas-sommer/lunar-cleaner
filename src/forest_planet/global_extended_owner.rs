@@ -781,10 +781,16 @@ impl ExtendedSessionOwner {
         if self.mode!=AuthorityMode::NormalSolo||!controls_ready||bridge.station_solo_pending()||bridge.station_solo_seated(){
             self.stop_jetpack();return Ok(None);
         }
-        let Some(profile)=self.profiles.jetpack.as_ref()else{return Ok(None);};
+        if self.profiles.jetpack.is_none(){return Ok(None);}
+        if !bridge.jetpack_solo_selected()||bridge.extended_active_frame().is_some(){
+            self.stop_jetpack();return Err("Jetpack lease requires current selected closed Solo authority frontier".into());
+        }
+        let Some(time)=bridge.confirmed_world_time()else{self.stop_jetpack();return Err("actual Jetpack lease time missing".into());};
+        let profile=self.profiles.jetpack.as_ref().ok_or("actual selected Jetpack terms unavailable")?;
         profile.validate(bridge.runtime().settings()).map_err(str::to_string)?;
         let Some(reserve)=self.jetpack.as_mut()else{return Ok(None);};
-        Ok(Some(JetpackStep::from_confirmed_owner(profile,reserve,held)))
+        Ok(Some(JetpackStep::from_confirmed_owner(profile,reserve,held)
+            .bind_authority(self.world.epoch,self.world.profile,time.confirmed_frame)))
     }
     /// Read back actual selected immutable bytes, never copy a caller's
     /// placement into a previously created authority. The native presenter
@@ -855,6 +861,7 @@ impl ExtendedSessionOwner {
             ||self.research.as_ref().is_some_and(GlobalResearch::faulted)||bridge.fault().is_some()
             ||bridge.extended_world_identity()!=Some(self.world)||bridge.profile().identity()!=&self.forest
             ||bridge.compact_extended_selected()!=self.compact_storage
+            ||bridge.jetpack_solo_selected()!=self.profiles.jetpack.is_some()
             ||bridge.compact_extended_network_selected()!=(self.compact_storage&&self.mode==AuthorityMode::NormalHost)
             ||role(bridge)?!=self.mode||self.profiles.storage_power!=self.industry.as_ref().and_then(IndustryState::storage_power_evidence).is_some()
             ||(self.profiles.storage_power||self.profiles.normal_scene.is_some()||self.profiles.jetpack.is_some())&&self.mode!=AuthorityMode::NormalSolo

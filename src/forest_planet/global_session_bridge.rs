@@ -33,7 +33,7 @@ use crate::{
         GlobalGameplayRuntime, RuntimeHeatAim, RuntimeInput, RuntimeResolvedTarget, RuntimeRoutedPulse,
         RuntimeTick, ShopAction, ShopOutcome,
     },
-    global_movement::{CameraPose, MovementInput, MovementSettings, MovementStep},
+    global_movement::{CameraPose, MovementInput, MovementSettings, MovementStep,jetpack::JetpackStep},
     global_object_frost::{
         ConfirmedObjectFrostRead, GlobalObjectMarks, GroundWitness, ObjectContactOutcome,
         ObjectFrostContact, ObjectMarkEntry, ObjectMarkResult, ObjectMarkSnapshot,
@@ -1551,7 +1551,8 @@ impl GlobalSessionBridge {
     fn install_extended_owner(&mut self,world:WorldIdentity,identity:ExtendedProfileIdentity,time:Option<GlobalWorldTime>)->Result<(),String> {
         if self.compact_tool_only_profile.is_some() || self.extended_authority.is_some() || self.world_time.is_some() || self.authority_started || self.legacy_checkpoint_resume
             || self.fault.is_some() || world.epoch==0 || world.profile!=identity.fingerprint()
-            || identity.world_time_enabled()!=time.is_some() {
+            || identity.world_time_enabled()!=time.is_some()
+            ||identity.jetpack_solo_enabled()&&(self.role()!=SessionRole::Solo||self.sandbox||time.is_none()) {
             return Err("extended identity install requires explicit unstarted owner".into());
         }
         let economy=self.economy().ok_or("read-only guest cannot install extended owner")?;
@@ -1578,6 +1579,14 @@ impl GlobalSessionBridge {
         Ok(())
     }
     pub(crate) fn extended_world_identity(&self)->Option<WorldIdentity>{ self.extended_authority }
+    /// Immutable actual selected local-only profile, not a held key or an
+    /// owned tool. A V7 pack never crosses the old network/ground-only path.
+    pub(crate) fn jetpack_solo_selected(&self)->bool{
+        let Some(world)=self.extended_authority else{return false;};
+        self.role()==SessionRole::Solo&&!self.sandbox
+            &&self.story_wire_identity.as_ref().is_some_and(|id|id.fingerprint()==world.profile&&id.jetpack_solo_enabled())
+            &&self.world_time.as_ref().is_some_and(|(id,_)|*id==world)
+    }
     /// Read the actual immutable installed extended token, never infer from
     /// a save filename, current visible snow, or a caller's requested flag.
     pub(crate) fn compact_extended_selected(&self)->bool{
@@ -2710,6 +2719,37 @@ impl GlobalSessionBridge {
         dt_s: f64,
         obstacle: impl FnMut(DVec3,DVec3,f64) -> bool,
     ) -> Result<SessionSceneTick, String> {
+        if self.jetpack_solo_selected(){return Err("selected local Jetpack requires its actual owner scene route".into());}
+        self.tick_solo_scene_with_sweep_inner(world,scene,frame,terrain,support,input,dt_s,obstacle,None)
+    }
+
+    /// The actual local selected owner supplies a short-lived paid reserve
+    /// capability only for this exact already installed epoch/profile and
+    /// prior confirmed frame. None is legitimate before purchase or on an
+    /// explicitly revoked controls lease, not an alternative authority.
+    pub(crate) fn tick_solo_scene_with_sweep_jetpack(
+        &mut self,world:&World,scene:&SceneContactQuery<'_, '_>,frame:LocalFrame,
+        terrain:&ForestTerrain,support:&WorldSupport,input:SessionFrameInput,dt_s:f64,
+        obstacle:impl FnMut(DVec3,DVec3,f64)->bool,mut jetpack:Option<&mut JetpackStep<'_>>,
+    )->Result<SessionSceneTick,String>{
+        let current=self.extended_authority.zip(self.confirmed_world_time());
+        if !self.jetpack_solo_selected()||current.is_none()||jetpack.as_ref().is_some_and(|pack|
+            current.is_none_or(|(id,time)|!pack.matches_authority(id.epoch,id.profile,time.confirmed_frame))) {
+            if let Some(pack)=jetpack.as_deref_mut(){pack.suppress_input();}
+            return Err("foreign/stale selected local Jetpack owner step".into());
+        }
+        let result=self.tick_solo_scene_with_sweep_inner(world,scene,frame,terrain,support,input,dt_s,obstacle,jetpack.as_deref_mut());
+        if result.as_ref().is_err()||result.as_ref().is_ok_and(|t|t.session.authority_fault.is_some())||self.fault.is_some(){
+            if let Some(pack)=jetpack.as_deref_mut(){pack.suppress_input();}
+        }
+        result
+    }
+
+    fn tick_solo_scene_with_sweep_inner(
+        &mut self,world:&World,scene:&SceneContactQuery<'_, '_>,frame:LocalFrame,
+        terrain:&ForestTerrain,support:&WorldSupport,input:SessionFrameInput,dt_s:f64,
+        obstacle:impl FnMut(DVec3,DVec3,f64)->bool,jetpack:Option<&mut JetpackStep<'_>>,
+    )->Result<SessionSceneTick,String>{
         if self.station_solo_pending{return Err("actual station Solo activation still pending, gameplay tick denied".into());}
         if self.station_solo_seated{return Err("actual station Solo seat owns this frame, parked foot tick denied".into());}
         self.validate_frame(terrain, dt_s)?;
@@ -2738,7 +2778,7 @@ impl GlobalSessionBridge {
         };
         let configured = &mut self.solo_configured;
         let owner = configured.owner(economy.authority_time_s(),economy.selected_index())?;
-        let mut dispatched = self.runtime.tick_dispatched_configured_with_sweep(
+        let mut dispatched = self.runtime.tick_dispatched_configured_with_sweep_jetpack(
             terrain,
             support,
             frost,
@@ -2746,6 +2786,7 @@ impl GlobalSessionBridge {
             input.local,
             dt_s,
             obstacle,
+            jetpack,
             |f, e, a| {
                 let target = resolve_heat_target(
                     world,
@@ -2938,6 +2979,7 @@ impl GlobalSessionBridge {
             self.invalidate_configured_scene();
             return Err("explicit configured world requires current native scene route".into());
         }
+        if self.jetpack_solo_selected(){return Err("selected local Jetpack requires its actual owner scene route".into());}
         self.solo_configured.queue.cancel_actor(SoloConfiguredEffects::ACTOR);
         self.host_configured.cancel_all();
         self.tick_inner(terrain, support, input, dt_s, obstacle, scene_blocker, None, None)

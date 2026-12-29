@@ -76,3 +76,42 @@ current actual motion/seat/scene and original pack sound/model remain genuine
 checks. E267 remains open. Next integrate **one** existing actual runtime
 tick and accepted native held lease with this same owned reserve, actual
 selected fieldbook purchase/HUD, original art/PCM and later real Host/Gast.
+
+
+## Actual one-runtime owner route (source only)
+
+* `GlobalSessionBridge::jetpack_solo_selected()` verifies the installed opaque
+  selected V7 identity, exact Solo world and confirmed WorldTime, not a held
+  input, file name or purchase assumption. Historical ground-only/scene
+  controls reject this selection; all historical callers retain `None`.
+* The selected native caller must obtain `owner.jetpack_step(&bridge,
+  controls_ready,accepted_held)` **before** the next actual scene frame (not
+  while a previous external owner frame is open). For an unbought pack or
+  revoked focus/scene/menu/seat lease the token is `None`; revocation clears
+  transient hold/thrust but never refills reserve. The token for an actually
+  owned pack is tied to the exact world epoch/profile and prior confirmed
+  frame, borrows the same one paid reserve, is not serializable and is not
+  stored in a native or network resource.
+* Invoke `controls.tick_scene_with_sweep_jetpack(&mut bridge,world,&scene,
+  frame,terrain,support,input,dt,actual_sweep,token)` only on the explicit
+  selected local Solo path. It is the existing controls cadence, same body
+  sweep, original runtime and canonical ground/object heat and story callbacks;
+  all external finalization and paid accounting remain unchanged. The actual
+  runtime outer partition reborrows the same reserve per already existing
+  movement slice, gated again by actual controls/shop. No second movement,
+  gravity, clock, heat, payment or separate atmosphere exists.
+* On failure/authority fault the transient thrust is suppressed; when a real
+  seat takes the frame or no scene tick is available, native must call
+  `owner.stop_jetpack()` instead. Real paused simulation never consumes or
+  regenerates reserve. The original owner frame finalizer still closes the
+  shared confirmed world frontier. Native reads real `jetpack_record()`,
+  `jetpack_thrust()` and `jetpack_reserve_fraction()` only after that actual
+  movement; no guessed ignition, hold or HUD refill.
+
+This completes the selected local Solo authority/runtime seam in source only;
+no native selection/UI/model/audio hookup yet and no real Host/Gast pack.
+Deferred E250: exact old None movement/receipt compatibility, one paid pack
+through all actual substeps, hold/short press/crouch/menu/focus/swim/ceiling/
+seat revocation, actual sweep/landing and dry recharge, stale/foreign token
+rejection, paused time and real V7 save/restore including the original pack
+visual and sound. No local test/build/native run was made.

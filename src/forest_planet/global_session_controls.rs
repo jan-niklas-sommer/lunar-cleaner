@@ -7,7 +7,7 @@ use crate::{
         body_pose_from_movement, body_pose_from_peer,
     },
     global_gameplay_runtime::RuntimeInput,
-    global_movement::{CameraPose, MovementInput},
+    global_movement::{CameraPose, MovementInput,jetpack::JetpackStep},
     global_object_frost::ObjectMarkResult,
     global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerMovementPolicy, PeerPoseSnapshot},
     global_session_bridge::{
@@ -629,7 +629,7 @@ impl GlobalSessionControls {
         obstacle:impl FnMut(ControlObstacleActor,DVec3,DVec3,f64)->bool,
         blocker:impl FnMut(CameraPose,f64)->Option<f64>,
     )->Result<ControlsTick,String>{
-        self.tick_inner(bridge,terrain,support,input,dt_s,obstacle,blocker,None)
+        self.tick_inner(bridge,terrain,support,input,dt_s,obstacle,blocker,None,false,None)
     }
     /// Native knows whether actual scene/stream/identity readiness was lost.
     /// Explicit revocation is separate from an ordinary same-world pause.
@@ -672,7 +672,23 @@ impl GlobalSessionControls {
         dt_s:f64,
         obstacle:impl FnMut(ControlObstacleActor,DVec3,DVec3,f64)->bool,
     )->Result<ControlsTick,String>{
-        self.tick_inner(bridge,terrain,support,input,dt_s,obstacle,|_,_|None,Some((world,scene,frame)))
+        self.tick_inner(bridge,terrain,support,input,dt_s,obstacle,|_,_|None,Some((world,scene,frame)),false,None)
+    }
+    /// Existing Solo scene/control owner with its optional real paid-pack
+    /// lease. Native passes the owner-acquired token synchronously, including
+    /// None on selected unbought/revoked frames. Existing raw inputs or network
+    /// MovementInput still cannot buy, refill, hold or invent a Jetpack.
+    pub(crate) fn tick_scene_with_sweep_jetpack(
+        &mut self,bridge:&mut GlobalSessionBridge,world:&World,scene:&SceneContactQuery<'_, '_>,
+        frame:LocalFrame,terrain:&ForestTerrain,support:&WorldSupport,input:ControlFrame,dt_s:f64,
+        obstacle:impl FnMut(ControlObstacleActor,DVec3,DVec3,f64)->bool,mut jetpack:Option<JetpackStep<'_>>,
+    )->Result<ControlsTick,String>{
+        let result=self.tick_inner(bridge,terrain,support,input,dt_s,obstacle,|_,_|None,
+            Some((world,scene,frame)),true,jetpack.as_mut());
+        if result.as_ref().is_err()||result.as_ref().is_ok_and(|t|t.session.authority_fault.is_some())||bridge.fault().is_some(){
+            if let Some(pack)=jetpack.as_mut(){pack.suppress_input();}
+        }
+        result
     }
     fn tick_inner(
         &mut self,
@@ -684,8 +700,13 @@ impl GlobalSessionControls {
         mut obstacle: impl FnMut(ControlObstacleActor,DVec3,DVec3,f64) -> bool,
         mut blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
         scene: Option<(&World, &SceneContactQuery<'_, '_>, LocalFrame)>,
+        jetpack_route:bool,
+        jetpack:Option<&mut JetpackStep<'_>>,
     ) -> Result<ControlsTick, String> {
         self.matches(bridge)?;
+        if jetpack_route!=bridge.jetpack_solo_selected()||jetpack_route&&(self.role!=SessionRole::Solo||scene.is_none()){
+            return Err("selected local Jetpack requires its actual Solo scene controls route".into());
+        }
         if self.fault.is_some() {
             return Err("session controls stopped after authority fault".into());
         }
@@ -889,10 +910,13 @@ impl GlobalSessionControls {
         let tick = if let Some((world, scene, frame)) = scene {
             match self.role {
                 SessionRole::Solo => {
-                    let routed = bridge.tick_solo_scene_with_sweep(
-                        world, scene, frame, terrain, support, input, dt,
-                        |from,to,h|obstacle(local_actor,from,to,h),
-                    )?;
+                    let routed = if jetpack_route {
+                        bridge.tick_solo_scene_with_sweep_jetpack(world,scene,frame,terrain,support,input,dt,
+                            |from,to,h|obstacle(local_actor,from,to,h),jetpack)?
+                    }else{
+                        bridge.tick_solo_scene_with_sweep(world,scene,frame,terrain,support,input,dt,
+                            |from,to,h|obstacle(local_actor,from,to,h))?
+                    };
                     solo_scene = Some(ControlsSceneFeedback {
                         target: routed.target,
                         object_outcomes: routed.object_outcomes,

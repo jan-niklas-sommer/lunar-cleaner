@@ -113,13 +113,33 @@ impl ConfirmedJetpackReserve{
 /// capability for its checked paid actor and accepted held input only. It
 /// never lives in MovementInput or wire data. Do not construct it from
 /// raw client requests, a filename, sandbox or an inferred jump press.
-pub(crate) struct JetpackStep<'a>{profile:&'a FrozenJetpackProfile,reserve:&'a mut ConfirmedJetpackReserve,held:bool}
+pub(crate) struct JetpackStep<'a>{
+    profile:&'a FrozenJetpackProfile,reserve:&'a mut ConfirmedJetpackReserve,held:bool,
+    // Raw epoch/profile/prior serial avoid imposing replica dependencies on
+    // the historical standalone pure movement fixtures. Only the actual
+    // selected paid Solo owner binds this local capability.
+    owner_frame:Option<(u64,u64,u64)>,
+}
 #[derive(Clone,Copy)]
 pub(super) struct JetpackSubstep{pub boost_m_s2:f64,pub horizontal_m_s:f64}
 impl<'a> JetpackStep<'a>{
     pub(crate) fn from_confirmed_owner(profile:&'a FrozenJetpackProfile,reserve:&'a mut ConfirmedJetpackReserve,held:bool)->Self{
-        Self{profile,reserve,held}
+        Self{profile,reserve,held,owner_frame:None}
     }
+    pub(crate) fn bind_authority(mut self,epoch:u64,profile:u64,prior_frame:u64)->Self{
+        self.owner_frame=Some((epoch,profile,prior_frame));self
+    }
+    pub(crate) fn matches_authority(&self,epoch:u64,profile:u64,prior_frame:u64)->bool{
+        epoch!=0&&profile!=0&&self.owner_frame==Some((epoch,profile,prior_frame))
+    }
+    /// A runtime slice borrows the same paid reserve, not a copied/refilled
+    /// pack. A suppressed control lease cannot ignite even if the original
+    /// caller had supplied a true hold before focus/menu was revoked.
+    pub(crate) fn reborrow(&mut self,controls_enabled:bool)->JetpackStep<'_>{
+        if !controls_enabled{self.suppress_input();}
+        JetpackStep{profile:self.profile,reserve:&mut *self.reserve,held:self.held&&controls_enabled,owner_frame:self.owner_frame}
+    }
+    pub(crate) fn suppress_input(&mut self){self.held=false;self.reserve.stop();}
     pub(super) fn validate(&self,movement:&MovementSettings)->Result<(),&'static str>{self.profile.validate(movement)?;self.reserve.validate(self.profile)}
     pub(super) fn horizontal_bound(&self,base:f64)->f64{base.max(self.profile.air_speed()).max(self.reserve.boost_speed_m_s.unwrap_or(0.))}
     pub(super) fn vertical_bound(&self)->f64{self.profile.max_climb()}
