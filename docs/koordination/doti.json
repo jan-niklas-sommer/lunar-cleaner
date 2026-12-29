@@ -1972,17 +1972,6 @@
       "updated": "2026-12-29T17:20:25+00:00"
     },
     {
-      "task": "E249-COMPACT-NETWORK-PROFILE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_coop_adapter.rs",
-        "docs/abnahme/E249-compact-network-profile.md"
-      ],
-      "note": "Actual typed separate network compact storage opaque identity with real immutable V6 terms re-bound, coordinate Dev6 outer",
-      "updated": "2026-12-29T17:20:25+00:00"
-    },
-    {
       "task": "E271-COMBINED-SOLO-PACKAGER",
       "slot": 1,
       "state": "working",
@@ -1993,6 +1982,18 @@
       ],
       "note": "Exact same four selected profile descriptor/verifier/private stage contract as launcher; no actual build or default switch",
       "updated": "2026-12-29T17:21:49+00:00"
+    },
+    {
+      "task": "E249-COMPACT-NETWORK-PROFILE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/preview_coop.rs",
+        "docs/abnahme/E249-compact-network-profile.md"
+      ],
+      "note": "Exact distinct opaque compact-network identity and real configured paid-frontier allowance restricted to separately typed selected extended route; preserve original direct and rebound V6; coordinate Dev6 outer",
+      "updated": "2026-12-29T17:22:05+00:00"
     }
   ],
   "acks": [
@@ -2054,5 +2055,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:21:49+00:00"
+  "reported_at": "2026-12-29T17:22:05+00:00"
 }
