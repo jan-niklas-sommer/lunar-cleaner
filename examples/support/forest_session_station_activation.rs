@@ -9,10 +9,22 @@ use crate::native_station::{DetachedStationCheckpointWitness,DetachedStationSour
 use crate::preview_world_support::NormalHomebasePlan;
 
 pub(super) struct PendingStationSource{profile:PreparedStationProfile,sources:DetachedStationSources,home:native_homebase::PreparedNormalHomebase,
-    resume:Option<(PathBuf,u64)>}
+    resume:Option<(PathBuf,u64)>,compact_station:bool}
 impl PendingStationSource{
     pub(super) fn prepare(world:&World,root:&Path,plan:&NormalHomebasePlan,direction:DVec3,heading:DVec3,configured_heat:bool,
         resume:Option<(PathBuf,u64)>)->Result<Self,String>{
+        Self::prepare_selected(world,root,plan,direction,heading,configured_heat,false,resume)
+    }
+    /// Explicit Compact selection, using precisely the same original station,
+    /// original model banks and detached proof source as legacy V5. Never
+    /// infer storage from a filename or retry the other loader on failure.
+    pub(super) fn prepare_selected(world:&World,root:&Path,plan:&NormalHomebasePlan,direction:DVec3,heading:DVec3,
+        configured_heat:bool,compact_station:bool,resume:Option<(PathBuf,u64)>)->Result<Self,String>{
+        let extension=if compact_station{global_extended_checkpoint::COMPACT_EXTENDED_CHECKPOINT_EXTENSION}
+            else{global_checkpoint::GLOBAL_CHECKPOINT_EXTENSION};
+        if resume.as_ref().is_some_and(|(path,_)|path.extension().and_then(|v|v.to_str())!=Some(extension)){
+            return Err("selected original station restore requires its exact explicit storage format".into());
+        }
         let view=world.resource::<WorldView>();let bank=world.get_resource::<VerifiedOwnerTreeBank>().ok_or("actual HD tree bank missing")?;
         let fleet_bank=world.get_resource::<VerifiedHdFleetModelBank>().ok_or("actual HD Fleet bank missing")?;
         let profile=global_save_adapter::global_save_profile(&view.terrain,&view.layout,SNOW_M)?;
@@ -23,7 +35,7 @@ impl PendingStationSource{
         let profile=ExtendedSessionOwner::prepare_station_profile(&start,select,plan,bank,fleet_bank)?;
         let sources=DetachedStationSources::prepare(root,world.resource::<AssetServer>(),profile.station_selection().clone(),plan.clone(),&view.terrain,&view.layout)?;
         let home=native_homebase::PreparedNormalHomebase::prepare(root,world.resource::<AssetServer>(),plan.clone())?;
-        Ok(Self{profile,sources,home,resume})
+        Ok(Self{profile,sources,home,resume,compact_station})
     }
     pub(super) fn refresh(&mut self,world:&World,root:&Path)->Result<bool,String>{
         let view=world.resource::<WorldView>();
@@ -33,7 +45,7 @@ impl PendingStationSource{
         Ok(sides&&native_fleet::originals_ready(world,root)?)
     }
     pub(super) fn finish(self,world:&World,root:&Path,plan:&NormalHomebasePlan,direction:DVec3,heading:DVec3)->Result<PreparedNativeStation,String>{
-        let Self{profile,sources,home,resume}=self;
+        let Self{profile,sources,home,resume,compact_station}=self;
         let view=world.resource::<WorldView>();let bank=world.get_resource::<VerifiedOwnerTreeBank>().ok_or("actual HD tree bank missing")?;
         let fleet_bank=world.get_resource::<VerifiedHdFleetModelBank>().ok_or("actual HD Fleet bank missing")?;
         if !native_fleet::originals_ready(world,root)?||!bank.matches_root(root)||home.plan()!=plan{return Err("actual selected station sources differ".into());}
@@ -44,8 +56,13 @@ impl PendingStationSource{
         let prepared=match resume{
             Some((path,minimum))=>{
                 let witness=DetachedStationCheckpointWitness{sources:&sources,world,terrain:&view.terrain,layout:&view.layout};
-                ExtendedSessionOwner::resume_selected_station_solo_prepared(&start,&path,profile,bank,fleet_bank,minimum,&witness)?
+                if compact_station{
+                    ExtendedSessionOwner::resume_selected_compact_station_solo_prepared(&start,&path,profile,bank,fleet_bank,minimum,&witness)?
+                }else{
+                    ExtendedSessionOwner::resume_selected_station_solo_prepared(&start,&path,profile,bank,fleet_bank,minimum,&witness)?
+                }
             },
+            None if compact_station=>ExtendedSessionOwner::fresh_compact_station_solo_prepared(&start,profile,bank,fleet_bank)?,
             None=>ExtendedSessionOwner::fresh_station_solo_prepared(&start,profile,bank,fleet_bank)?,
         };
         let fleet=native_fleet::prepare_for_profile(prepared.fleet_profile().ok_or("actual station Fleet profile missing")?,direction,heading)?;
@@ -53,6 +70,7 @@ impl PendingStationSource{
         let identity=owner.world_identity();let tree_tag=owner.normal_tree_profile_tag().ok_or("actual station HD tree profile missing")?;
         let bytes=owner.normal_homebase_selection().ok_or("actual station original Homebase profile missing")?;
         if bridge.role()!=SessionRole::Solo||bridge.extended_world_identity()!=Some(identity)||bridge.station_solo_world()!=Some(identity)
+            ||bridge.compact_extended_selected()!=compact_station||owner.compact_storage_enabled()!=compact_station
             ||!bridge.station_solo_pending()||!owner.station_activation_pending()||bank.profile_tag()!=Some(tree_tag)
             ||owner.station_fleet_model_tag()!=fleet_bank.profile_tag()||owner.station_fleet_model_terms()!=fleet_bank.frozen_bytes()
             ||bytes!=plan.frozen_selection_bytes().as_slice(){return Err("actual selected station owner readback differs".into());}
