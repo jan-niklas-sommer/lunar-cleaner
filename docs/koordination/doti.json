@@ -1924,21 +1924,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E271-ACTUAL-HD-V16-PACKAGE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "tools/studio/build/Build-ForestCandidate.ps1",
-        "tools/studio/build/Start-ForestCandidate.ps1",
-        "tools/studio/build/Verify-ForestCandidate.ps1",
-        "tools/forest_candidate_assets.py",
-        "tools/forest_release_asset_contract.py",
-        "docs/abnahme/E271-candidate-assets.md"
-      ],
-      "note": "Exact distinct explicit HD V16 network-only sealed profile and asset bank/Base pins, fresh own private Host slot and Guest no save, no old migration or default; source guards only after actual central phase",
-      "updated": "2026-12-29T19:06:34+00:00"
-    },
-    {
       "task": "E268-ACTUAL-ROBOT-TRACK-SELECT",
       "slot": 3,
       "state": "working",
@@ -1979,6 +1964,21 @@
       ],
       "note": "Opt-in real stable parked original full scene crossfade using finite palette and exact source/pose/material proof; unsupported states atomic fail closed, one owner collider and shadow, no tests",
       "updated": "2026-12-29T19:14:39+00:00"
+    },
+    {
+      "task": "E271-ACTUAL-TRACKED-SOLO-PACKAGE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "tools/studio/build/Build-ForestCandidate.ps1",
+        "tools/studio/build/Start-ForestCandidate.ps1",
+        "tools/studio/build/Verify-ForestCandidate.ps1",
+        "tools/forest_candidate_assets.py",
+        "tools/forest_release_asset_contract.py",
+        "docs/abnahme/E271-candidate-assets.md"
+      ],
+      "note": "Exact distinct explicit HD V7 original robot tracks Solo sealed profile, actual two immutable robot GLB source pins, exact native flag/private slot only, old V7/default unchanged",
+      "updated": "2026-12-29T19:15:30+00:00"
     }
   ],
   "acks": [
@@ -2043,5 +2043,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:14:40+00:00"
+  "reported_at": "2026-12-29T19:15:30+00:00"
 }
