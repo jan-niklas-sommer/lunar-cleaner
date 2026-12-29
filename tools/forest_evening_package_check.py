@@ -30,6 +30,15 @@ import unittest
 import wave
 from pathlib import Path, PurePosixPath
 
+import struct
+import posixpath
+from urllib.parse import unquote, urlsplit
+from forest_owner_tree_bank import (
+    OWNER_TREE_COMMIT, OWNER_TREE_SOURCE_LABEL, OWNER_TREE_RUNTIME,
+    OWNER_TREE_MATERIAL_RUNTIME, OWNER_TREE_STEMS, ORIGINAL_NATURE_SOURCE,
+    ORIGINAL_TREE_SOURCES, plan_owner_trees, collect_tree_dependencies,
+)
+
 SHA = re.compile(r"[0-9a-f]{64}")
 OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
@@ -136,14 +145,142 @@ def runtime_path(source: str) -> str:
     return source[len("assets/"):]
 
 
-def verify_assets(manifest:Path, repo:Path, source:str, approved_audio_commit:str|None=None) -> tuple[Path,dict]:
+OWNER_TREE_CANDIDATE = "owner-hd-candidate"
+_CLAUDE_NATURE_SOURCE = ("art/claude-cozy/nature/", "art/claude-cozy/vegetation/")
+_CLAUDE_NATURE_RUNTIME = ("forest/claude/nature/", "forest/claude/vegetation/")
+
+
+def candidate_mode(manifest, owner_trees):
+    if owner_trees:
+        require(manifest.get("nature_profile") == OWNER_TREE_CANDIDATE
+                and manifest.get("tree_source_commit") == OWNER_TREE_COMMIT,
+                "Explicit HD candidate profile or pinned revision mismatch")
+    else:
+        require("nature_profile" not in manifest and "tree_source_commit" not in manifest,
+                "Non-default nature manifest requires explicit --owner-trees")
+
+
+def verify_candidate_nature(root, manifest, entries, tree, plan):
+    """Independently derive the exact actual nature inventory and URI closure.
+
+    The Git inventory/pinned plan came from the verifier, not manifest claims;
+    all ordinary assets have already been checked against the requested Git
+    revision and all candidate payloads against the exact pinned revision.
+    """
+    originals = {p for p in tree if p.startswith(ORIGINAL_NATURE_SOURCE) and p.endswith(".glb")}
+    surviving = originals - ORIGINAL_TREE_SOURCES
+    require(len(surviving) == 93
+            and {p for p in entries if p.startswith(ORIGINAL_NATURE_SOURCE) and p.endswith(".glb")} == surviving,
+            "Candidate must preserve the other 93 exact original nature LODs")
+    by_key = {asset.manifest_key: asset for asset in plan.values()}
+    require(by_key.keys() <= entries.keys(), "Candidate manifest missing pinned models or textures")
+
+    def read_doc(asset):
+        data = safe_file(root, asset.runtime_path).read_bytes()
+        require(asset.manifest_record(data) == entries[asset.manifest_key],
+                f"Selected GLB changed during dependency verification: {asset.runtime_path}")
+        require(len(data) >= 20, f"Truncated selected GLB: {asset.source_path}")
+        magic, version, length, size, kind = struct.unpack_from("<4sIIII", data)
+        require(magic == b"glTF" and version == 2 and length == len(data)
+                and kind == 0x4E4F534A and 0 < size <= length - 20,
+                f"Invalid selected GLB JSON/header: {asset.source_path}")
+        doc = json.loads(data[20:20 + size], object_pairs_hook=unique_object)
+        require(isinstance(doc, dict) and doc.get("scenes"), f"No selected GLB scene: {asset.source_path}")
+        return doc
+
+    deps = collect_tree_dependencies(
+        plan, read_doc,
+        occupied_runtime_paths=(row["path"] for src, row in entries.items() if src not in by_key),
+    )
+    for asset in plan.values():
+        if asset.runtime_path.endswith(".png"):
+            with safe_file(root, asset.runtime_path).open("rb") as stream:
+                require(stream.read(8) == b"\x89PNG\r\n\x1a\n", f"Invalid pinned PNG: {asset.runtime_path}")
+
+    # Also close the unchanged model bank from its actual GLB metadata. A
+    # manifest must not use a fabricated dependency to hide leftover old art.
+    original_refs = {}
+    for src in sorted(surviving):
+        path = safe_file(root, entries[src]["path"])
+        with path.open("rb") as stream:
+            header = stream.read(20)
+            require(len(header) == 20, f"Truncated original GLB: {src}")
+            magic, version, length, size, kind = struct.unpack("<4sIIII", header)
+            require(magic == b"glTF" and version == 2 and length == entries[src]["bytes"]
+                    and kind == 0x4E4F534A and 0 < size <= length - 20,
+                    f"Malformed original GLB: {src}")
+            doc = json.loads(stream.read(size), object_pairs_hook=unique_object)
+        refs = set()
+        for row in doc.get("images", []) + doc.get("buffers", []):
+            uri = row.get("uri")
+            if not uri or uri.startswith("data:"):
+                continue
+            parsed = urlsplit(uri)
+            relative = unquote(parsed.path)
+            require(not (parsed.scheme or parsed.netloc or parsed.query or parsed.fragment
+                         or relative.startswith("/") or "\\" in relative),
+                    f"Invalid original GLB dependency: {src}: {uri}")
+            dep = posixpath.normpath(posixpath.join(posixpath.dirname(src), relative))
+            require(dep.startswith(ORIGINAL_NATURE_SOURCE) and dep in entries
+                    and dep not in ORIGINAL_TREE_SOURCES,
+                    f"Unclosed original GLB dependency: {src}: {uri}")
+            refs.add(dep)
+        original_refs[src] = sorted(refs)
+    expected_original_bank = surviving | {ref for refs in original_refs.values() for ref in refs}
+    require({src for src in entries if src.startswith(ORIGINAL_NATURE_SOURCE)} == expected_original_bank,
+            "Unreferenced or competing original nature asset")
+
+    stems = {p[len(ORIGINAL_NATURE_SOURCE):-len("_lod0.glb")] for p in originals
+             if p.endswith("_lod0.glb")}
+    families = manifest.get("nature_families")
+    require(isinstance(families, dict) and set(families) == stems and len(stems) == 44,
+            "Candidate nature family catalog mismatch")
+    require(manifest.get("nature_sources") ==
+            {"approved": 31, "claude": 0, OWNER_TREE_SOURCE_LABEL: 13},
+            "Candidate nature source counts mismatch")
+    for stem, family in families.items():
+        selected_tree = stem in OWNER_TREE_STEMS
+        require(family["selected_source"] == (OWNER_TREE_SOURCE_LABEL if selected_tree else "approved"),
+                f"Candidate source selection mismatch: {stem}")
+        rows = family["lods"]
+        require(isinstance(rows, list) and len(rows) == 3 and [row["lod"] for row in rows] == [0, 1, 2],
+                f"Candidate nature LOD chain mismatch: {stem}")
+        for row in rows:
+            suffix = stem + f"_lod{row['lod']}.glb"
+            runtime = OWNER_TREE_RUNTIME + suffix
+            asset = plan[runtime] if selected_tree else None
+            source = asset.source_path if asset else ORIGINAL_NATURE_SOURCE + suffix
+            meta = entries[asset.manifest_key if asset else source]
+            require(row["source_path"] == source and row["runtime_path"] == runtime
+                    and row["git_blob"] == meta["git_blob"] and row["sha256"] == meta["sha256"],
+                    f"Lying nature family record: {stem}:{row['lod']}")
+            if selected_tree:
+                require(row.get("source_commit") == OWNER_TREE_COMMIT
+                        and row["texture_dependencies"] == list(deps[runtime]),
+                        f"Pinned source/dependency record mismatch: {runtime}")
+            else:
+                refs = row["texture_dependencies"]
+                require("source_commit" not in row and refs == original_refs[source],
+                        f"Non-tree original dependency/provenance mismatch: {runtime}")
+    return {"nature_profile": OWNER_TREE_CANDIDATE, "tree_source_commit": OWNER_TREE_COMMIT,
+            "owner_tree_lods": 39, "owner_tree_texture_aliases": 15, "other_original_lods": 93}
+
+
+def verify_assets(manifest:Path, repo:Path, source:str, approved_audio_commit:str|None=None,
+                  *, owner_trees=False) -> tuple[Path,dict]:
     manifest=manifest.absolute()
     require(manifest.name=="asset-manifest.json" and manifest.parent.name=="forest",
             "Expected runtime-assets/forest/asset-manifest.json")
     root=manifest.parent.parent.resolve()
     require(not is_link(manifest.parent) and not is_link(manifest),"Manifest indirection rejected")
     m=load_json(manifest)
+    candidate_mode(m, owner_trees)
     commit,tree=git_tree(repo,source)
+    plan = None
+    if owner_trees:
+        pinned_commit, pinned = git_tree(repo, OWNER_TREE_COMMIT)
+        plan = plan_owner_trees(tree, pinned, source_commit=pinned_commit)
+    by_key = {asset.manifest_key: asset for asset in plan.values()} if plan else {}
     audio_commit,audio_tree=git_tree(repo,approved_audio_commit) if approved_audio_commit else (None,None)
     require(m.get("source_commit")==commit,"Manifest source_commit disagrees with specified tracked commit")
     entries=m.get("files")
@@ -153,7 +290,20 @@ def verify_assets(manifest:Path, repo:Path, source:str, approved_audio_commit:st
         safe_relative(src)
         require(isinstance(entry,dict),f"Invalid manifest record: {src}")
         rel=entry.get("path")
-        require(rel==runtime_path(src),f"Source/runtime mapping mismatch: {src}")
+        asset = by_key.get(src)
+        if asset:
+            require(rel == asset.runtime_path and entry.get("source_path") == asset.source_path
+                    and entry.get("source_commit") == OWNER_TREE_COMMIT,
+                    f"Selected tree/texture provenance mismatch: {src}")
+        else:
+            require(rel==runtime_path(src),f"Source/runtime mapping mismatch: {src}")
+            if owner_trees:
+                require(src not in ORIGINAL_TREE_SOURCES
+                        and not src.casefold().startswith(_CLAUDE_NATURE_SOURCE)
+                        and not rel.casefold().startswith((*_CLAUDE_NATURE_RUNTIME, OWNER_TREE_MATERIAL_RUNTIME))
+                        and (not rel.casefold().startswith(OWNER_TREE_RUNTIME) or src.startswith(ORIGINAL_NATURE_SOURCE))
+                        and "source_commit" not in entry and "source_path" not in entry,
+                        f"Competing tree bank/runtime alias: {src}")
         safe_relative(rel)
         require(rel.casefold() not in seen,f"Duplicate runtime path: {rel}")
         seen.add(rel.casefold())
@@ -161,7 +311,8 @@ def verify_assets(manifest:Path, repo:Path, source:str, approved_audio_commit:st
         require(type(expected_bytes) is int and expected_bytes>0 and isinstance(expected_sha,str)
                 and SHA.fullmatch(expected_sha) is not None and isinstance(blob,str)
                 and OID.fullmatch(blob) is not None,f"Malformed asset digest: {src}")
-        require(tree.get(src)==blob,f"Manifest Git blob differs from source commit: {src}")
+        expected_oid = asset.git_blob if asset else tree.get(src)
+        require(expected_oid==blob,f"Manifest Git blob differs from source commit: {src}")
         path=safe_file(root,rel)
         n,sha,computed=hashes(path,blob_length=len(blob))
         require((n,sha,computed)==(expected_bytes,expected_sha,blob),f"Runtime asset bytes/digest mismatch: {rel}")
@@ -188,9 +339,12 @@ def verify_assets(manifest:Path, repo:Path, source:str, approved_audio_commit:st
         if path.is_file(): actual.add(path.relative_to(root).as_posix().casefold())
     require(actual==seen|{"forest/asset-manifest.json"},
             f"Unlisted or missing runtime sources: {sorted(actual-seen-{'forest/asset-manifest.json'})[:6]}")
-    return root,{"source_commit":commit,"manifest_sha256":hashes(manifest)[1],"files":len(entries),
-                 "total_bytes":total,"tracked_blob_hashes_verified":True,"approved_foley_commit":audio_commit,
-                 "approved_step_cues":steps}
+    report={"source_commit":commit,"manifest_sha256":hashes(manifest)[1],"files":len(entries),
+            "total_bytes":total,"tracked_blob_hashes_verified":True,"approved_foley_commit":audio_commit,
+            "approved_step_cues":steps}
+    if owner_trees:
+        report.update(verify_candidate_nature(root, m, entries, tree, plan))
+    return root,report
 
 
 def launcher_value(raw:str,parent:Path)->Path:
@@ -304,7 +458,8 @@ def verify_proof(proof:Path,assets:Path,exe:Path,exe_sha:str,record:Path|None=No
 
 
 def verify(args)->dict:
-    root,assets=verify_assets(args.manifest,args.repo,args.source_commit,args.approved_audio_commit)
+    root,assets=verify_assets(args.manifest,args.repo,args.source_commit,args.approved_audio_commit,
+                              owner_trees=args.owner_trees)
     exe=args.exe.resolve();size,sha,_=hashes(exe)
     with exe.open("rb") as f:
         h=f.read(64)
@@ -359,6 +514,18 @@ if exist "%FOREST_SAVE_PATH%" set "FOREST_LOAD=1"
         self.assertEqual(result["approved_foley_commit"],self.commit)
         self.assertEqual(set(result["approved_step_cues"]),{"19","20"})
         self.assertTrue(verify_launcher(self.launcher,self.exe,self.assets,self.save,[self.old],"normal")["isolation_vs_supplied_roots"])
+    def test_candidate_requires_explicit_mode_and_exact_pin(self):
+        with self.assertRaisesRegex(CheckError,"candidate profile"):
+            verify_assets(self.manifest,self.repo,self.commit,owner_trees=True)
+        self.data.update(nature_profile=OWNER_TREE_CANDIDATE,tree_source_commit=OWNER_TREE_COMMIT)
+        self.write_manifest()
+        with self.assertRaisesRegex(CheckError,"explicit --owner-trees"):
+            verify_assets(self.manifest,self.repo,self.commit)
+        self.data["tree_source_commit"]="0"*40
+        self.write_manifest()
+        with self.assertRaisesRegex(CheckError,"pinned revision mismatch"):
+            verify_assets(self.manifest,self.repo,self.commit,owner_trees=True)
+
     def test_asset_corruption_and_wrong_git_identity(self):
         dst=self.assets/runtime_path(STEPS["19"]);dst.write_bytes(dst.read_bytes()+b"x")
         with self.assertRaisesRegex(CheckError,"bytes/digest mismatch"):verify_assets(self.manifest,self.repo,self.commit)
@@ -400,6 +567,7 @@ def main()->int:
     p.add_argument("--protected-save-root",type=Path,action="append",default=[])
     p.add_argument("--mode",choices=("normal","sandbox"),default="normal")
     p.add_argument("--proof",type=Path);p.add_argument("--run-record",type=Path)
+    p.add_argument("--owner-trees",action="store_true",help="Verify explicit owner-selected HD tree candidate")
     args=p.parse_args()
     if args.self_test:
         return 0 if unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(SelfTests)).wasSuccessful() else 1

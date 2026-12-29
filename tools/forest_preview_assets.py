@@ -16,6 +16,16 @@ from collections import Counter, deque
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
+from forest_owner_tree_bank import (
+    OWNER_TREE_COMMIT, OWNER_TREE_STEMS, OWNER_TREE_SOURCE_LABEL,
+    OWNER_TREE_RUNTIME, OWNER_TREE_MATERIAL_RUNTIME, ORIGINAL_TREE_SOURCES,
+    plan_owner_trees, collect_tree_dependencies,
+)
+
+# Explicit development-only mode until measured E281 anchors and runtime
+# verification permit the actual default to change.
+OWNER_TREE_CANDIDATE = "owner-hd-candidate"
+
 
 ROOTS = {"art/claude-cozy/": "forest/claude/", "art/vegetation/": "forest/nature/"}
 # Both historical Claude alias banks are intentionally excluded. The
@@ -251,18 +261,12 @@ def tree_catalog_text(layout, read_source):
     return read_source(SHARED_TREE_CATALOG)
 
 
-def nature_family_report(files, dependencies, layout, global_picker, local_picker, read_source=None):
-    """Prove the source, complete LOD chain and actual layout path selection.
-
-    This is not a second catalog: the names are extracted from the three Rust
-    placement constants at the requested revision. Every family must use the exact user-approved
-    art/vegetation pack, not Claude's rematerialized variation or the older
-    assets/nature/models runtime set.
-    """
+def nature_family_report(files, dependencies, layout, global_picker, local_picker,
+                         read_source=None, owner_plan=None):
+    """Prove the revision-bound Rust catalog and one canonical runtime bank."""
     choices = {}
     trees = tree_catalog_text(layout, read_source)
-    for constant, source in (("TREES", "approved"), ("UNDERSTORY_ACCENTS", "approved"),
-                             ("UNDERSTORY_APPROVED", "approved")):
+    for constant in ("TREES", "UNDERSTORY_ACCENTS", "UNDERSTORY_APPROVED"):
         text = trees if constant == "TREES" else layout
         match = re.search(r"const " + constant + r"\s*:[^=]+?=\s*&\[(.*?)\n\];", text, re.S)
         if match is None:
@@ -270,66 +274,175 @@ def nature_family_report(files, dependencies, layout, global_picker, local_picke
         for stem in re.findall(r'"([^"\n]+)"', match.group(1)):
             if stem in choices:
                 raise ValueError(f"Duplicate vegetation family: {stem}")
-            choices[stem] = source
+            choices[stem] = (OWNER_TREE_SOURCE_LABEL
+                             if owner_plan is not None and stem in OWNER_TREE_STEMS else "approved")
     if len(choices) != 44 or set(choices) != set(re.findall(r'species\(\s*"([^"\n]+)"', global_picker)):
         raise ValueError("Local and global approved vegetation catalogs differ")
     if '"forest/nature/{stem}_lod{lod}.glb"' not in local_picker or '"forest/nature/{}_lod{}.glb"' not in global_picker:
-        raise ValueError("Native vegetation picker does not request the approved original runtime root")
+        raise ValueError("Native vegetation picker does not request the canonical nature runtime root")
     prefix = "art/vegetation/"
-    delivered = {p[len(prefix):-len("_lod0.glb")] for p in files
-                 if p.startswith(prefix) and p.endswith("_lod0.glb")}
+    delivered = {entry["path"][len(OWNER_TREE_RUNTIME):-len("_lod0.glb")]
+                 for entry in files.values()
+                 if entry["path"].startswith(OWNER_TREE_RUNTIME) and entry["path"].endswith("_lod0.glb")}
     if delivered != choices.keys():
-        raise ValueError(f"Approved vegetation inventory differs from layout: missing={sorted(choices.keys()-delivered)}, extra={sorted(delivered-choices.keys())}")
-    if any(p.startswith(CLAUDE_NATURE_ROOTS) for p in files):
+        raise ValueError(f"Nature inventory differs from layout: missing={sorted(choices.keys()-delivered)}, extra={sorted(delivered-choices.keys())}")
+    allowed = {asset.manifest_key for asset in owner_plan.values()} if owner_plan else set()
+    if any(p.startswith(CLAUDE_NATURE_ROOTS) and p not in allowed for p in files):
         raise ValueError("Unapproved Claude vegetation alias staged")
     report = {}
     for stem, selected_source in sorted(choices.items()):
-        if selected_source != "approved" or stem not in delivered:
-            raise ValueError(f"Unapproved layout nature selection: {stem}: {selected_source}")
         lods = []
         for lod in range(3):
-            path = prefix + stem + f"_lod{lod}.glb"
+            suffix = stem + f"_lod{lod}.glb"
+            runtime = OWNER_TREE_RUNTIME + suffix
+            asset = owner_plan[runtime] if selected_source == OWNER_TREE_SOURCE_LABEL else None
+            path = asset.manifest_key if asset else prefix + suffix
             if path not in files:
                 raise ValueError(f"Missing selected LOD{lod} for {stem}: {path}")
             refs = sorted(dependencies.get(path, set()))
-            if files[path]["path"] != f"forest/nature/{stem}_lod{lod}.glb" or any(not ref.startswith(prefix) for ref in refs):
-                raise ValueError(f"Approved vegetation GLB or dependencies mapped outside original bank: {path}")
-            lods.append({"lod": lod, "source_path": path, "runtime_path": files[path]["path"],
-                         "git_blob": files[path]["git_blob"], "sha256": files[path]["sha256"],
-                         "texture_dependencies": refs})
+            if files[path]["path"] != runtime:
+                raise ValueError(f"Wrong canonical nature path: {path}")
+            if asset:
+                if prefix + suffix in files or any(
+                    not ref.startswith(OWNER_TREE_MATERIAL_RUNTIME) or ref not in owner_plan
+                    for ref in refs
+                ):
+                    raise ValueError(f"Competing tree or invalid selected texture alias: {path}")
+            elif any(not ref.startswith(prefix) for ref in refs):
+                raise ValueError(f"Approved vegetation dependencies outside original bank: {path}")
+            row = {"lod": lod, "source_path": asset.source_path if asset else path,
+                   "runtime_path": runtime, "git_blob": files[path]["git_blob"],
+                   "sha256": files[path]["sha256"], "texture_dependencies": refs}
+            if asset:
+                row["source_commit"] = asset.source_commit
+            lods.append(row)
         report[stem] = {"selected_source": selected_source, "lods": lods}
     return report
 
 
-def destination_path(out, path):
-    dest = (out / runtime_path(path)).resolve()
+def runtime_destination(out, runtime):
+    dest = (out / runtime).resolve()
     if not dest.is_relative_to(out):
-        raise ValueError(f"Destination escapes staging root: {path}")
+        raise ValueError(f"Destination escapes staging root: {runtime}")
     return dest
 
 
-def stage(repo, commit, out, verify_only=False):
+def candidate_namespace(out, files):
+    # Reuse of a tree package must not hide alternative model/texture files,
+    # even if those files are omitted from its manifest. Reject indirections.
+    forest = out / "forest"
+    if forest.is_symlink() or getattr(forest.lstat(), "st_file_attributes", 0) & 0x400:
+        raise ValueError(f"Indirect candidate asset parent: {forest}")
+    for prefix in (OWNER_TREE_RUNTIME, OWNER_TREE_MATERIAL_RUNTIME):
+        root = out / prefix
+        expected = {entry["path"] for entry in files.values() if entry["path"].startswith(prefix)}
+        actual = set()
+        for path in (root, *root.rglob("*")):
+            if not path.exists() and not path.is_symlink():
+                continue
+            if path.is_symlink() or getattr(path.lstat(), "st_file_attributes", 0) & 0x400:
+                raise ValueError(f"Indirect candidate asset: {path}")
+            if path.is_file():
+                actual.add(path.relative_to(out).as_posix())
+        if actual != expected:
+            raise ValueError(f"Missing or competing candidate nature files: {sorted(actual ^ expected)}")
+
+
+def reject_duplicate_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate manifest key: {key}")
+        result[key] = value
+    return result
+
+
+def nature_related(key, entry):
+    return (key.casefold().startswith(("art/vegetation/", *CLAUDE_NATURE_ROOTS, OWNER_TREE_MATERIAL_RUNTIME))
+            or entry.get("path", "").casefold().startswith((OWNER_TREE_RUNTIME, OWNER_TREE_MATERIAL_RUNTIME,
+                                                 "forest/claude/nature/", "forest/claude/vegetation/")))
+
+
+def check_nature_mode(manifest, owner_trees):
+    if owner_trees:
+        if (manifest.get("nature_profile") != OWNER_TREE_CANDIDATE
+                or manifest.get("tree_source_commit") != OWNER_TREE_COMMIT):
+            raise ValueError("--owner-trees requires exact pinned candidate mode and source commit")
+    elif "nature_profile" in manifest or "tree_source_commit" in manifest:
+        raise ValueError("Non-default nature manifest; select the explicit candidate mode in a fresh package")
+
+
+def write_or_verify(out, runtime, data, sha256, verify_only):
+    dest = runtime_destination(out, runtime)
+    if dest.is_file() and hashlib.sha256(dest.read_bytes()).hexdigest() == sha256:
+        return
+    if verify_only:
+        raise ValueError(f"Missing or altered staged file: {dest}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(data)
+    if hashlib.sha256(dest.read_bytes()).hexdigest() != sha256:
+        raise ValueError(f"Staged hash mismatch: {dest}")
+
+
+def stage(repo, commit, out, verify_only=False, *, owner_trees=False):
     # Never silently retain or erase alternate models in a previously staged
-    # directory. Ask the caller to choose a fresh isolated output instead.
+    # directory. The opt-in candidate starts from an empty output root.
     for alias in CLAUDE_NATURE_RUNTIME:
         stale = out / alias
         if stale.exists() or stale.is_symlink():
             raise ValueError(f"Unapproved vegetation runtime alias exists: {stale}; choose a fresh output directory")
+    manifest = runtime_destination(out, "forest/asset-manifest.json")
+    stored = None
+    if manifest.is_file():
+        stored = json.loads(manifest.read_text(encoding="utf-8"), object_pairs_hook=reject_duplicate_keys)
+        check_nature_mode(stored, owner_trees)
+    if verify_only and stored is None:
+        raise ValueError(f"Missing staged source manifest: {manifest}")
+    if owner_trees and not verify_only and out.exists() and any(out.iterdir()):
+        raise ValueError("--owner-trees must use a fresh, empty output directory")
+    if not owner_trees and (out / OWNER_TREE_MATERIAL_RUNTIME).exists():
+        raise ValueError("Candidate texture aliases are not allowed in the default nature package")
     inventory = blob_inventory(repo, commit)
     missing = EXTRA_FILES - inventory.keys()
     if missing:
         raise ValueError(f"Missing required ancillary assets: {sorted(missing)}")
-    queue = deque(sorted(p for p in inventory if selected(p)))
+    queue = deque(sorted(p for p in inventory if selected(p)
+                         and not (owner_trees and p in ORIGINAL_TREE_SOURCES)))
     files = {}
     refs = []
     counts = Counter()
+    owner_plan = None
     with GitBlobs(repo) as blobs:
+        if owner_trees:
+            owner_plan = plan_owner_trees(inventory, blob_inventory(repo, OWNER_TREE_COMMIT))
+            pinned_data = {}
+
+            def read_pinned_doc(asset):
+                data = blobs.read(asset.git_blob)
+                pinned_data[asset.runtime_path] = data
+                return glb_document(data, asset.source_path)
+
+            owner_deps = collect_tree_dependencies(
+                owner_plan, read_pinned_doc,
+                occupied_runtime_paths=(runtime_path(path) for path in queue),
+            )
+            # Do not let an ordinary transitive dependency resurrect a replaced
+            # tree or write to any pinned path, even after the initial preflight.
+            occupied = {path.casefold(): asset.manifest_key for path, asset in owner_plan.items()}
+        else:
+            occupied = {}
         while queue:
             source = queue.popleft()
             if source in files:
                 continue
-            if source.startswith(CLAUDE_NATURE_ROOTS):
-                raise ValueError(f"Unapproved Claude vegetation dependency requested: {source}")
+            if source.startswith(CLAUDE_NATURE_ROOTS) or (owner_trees and source in ORIGINAL_TREE_SOURCES):
+                raise ValueError(f"Unapproved vegetation dependency requested: {source}")
+            runtime = runtime_path(source)
+            if owner_trees:
+                key = runtime.casefold()
+                if key in occupied:
+                    raise ValueError(f"Duplicate runtime path: {occupied[key]} and {source}")
+                occupied[key] = source
             oid = inventory.get(source)
             if oid is None:
                 raise ValueError(f"Missing tracked dependency: {source}")
@@ -350,21 +463,29 @@ def stage(repo, commit, out, verify_only=False):
                     counts["glb_external_textures"] += 1
             else:
                 counts[PurePosixPath(source).suffix.lower().lstrip(".")] += 1
-            dest = destination_path(out, source)
             sha256 = hashlib.sha256(data).hexdigest()
-            if dest.is_file() and hashlib.sha256(dest.read_bytes()).hexdigest() == sha256:
-                pass
-            elif verify_only:
-                raise ValueError(f"Missing or altered staged file: {dest}")
-            else:
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(data)
-                if hashlib.sha256(dest.read_bytes()).hexdigest() != sha256:
-                    raise ValueError(f"Staged hash mismatch: {dest}")
-            files[source] = {"path": runtime_path(source), "git_blob": oid, "sha256": sha256, "bytes": len(data)}
+            write_or_verify(out, runtime, data, sha256, verify_only)
+            files[source] = {"path": runtime, "git_blob": oid, "sha256": sha256, "bytes": len(data)}
+        if owner_plan:
+            for runtime, asset in owner_plan.items():
+                data = pinned_data.pop(runtime) if runtime in pinned_data else blobs.read(asset.git_blob)
+                meta = asset.manifest_record(data)
+                if runtime.endswith(".png"):
+                    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+                        raise ValueError(f"Invalid pinned PNG: {asset.source_path}")
+                    counts["png"] += 1
+                else:
+                    counts["glb"] += 1
+                    dependencies = owner_deps[runtime]
+                    refs.extend((asset.manifest_key, owner_plan[dep].manifest_key) for dep in dependencies)
+                    counts["glb_external_textures"] += 1
+                write_or_verify(out, runtime, data, meta["sha256"], verify_only)
+                files[asset.manifest_key] = meta
     for model, dep in refs:
-        if dep not in files or not destination_path(out, dep).is_file():
+        if dep not in files or not runtime_destination(out, files[dep]["path"]).is_file():
             raise ValueError(f"Unclosed GLB dependency: {model}: {dep}")
+    if owner_plan:
+        candidate_namespace(out, files)
     dependency_map = {}
     for model, dep in refs:
         dependency_map.setdefault(model, set()).add(dep)
@@ -376,7 +497,7 @@ def stage(repo, commit, out, verify_only=False):
         read_source("src/forest_planet/preview_layout.rs"),
         read_source("src/forest_planet/global_decor_render.rs"),
         read_source("src/forest_planet/preview_nature_lod.rs"),
-        read_source=read_source,
+        read_source=read_source, owner_plan=owner_plan,
     )
     nature_sources = Counter(family["selected_source"] for family in selected_nature.values())
     nature_sources.setdefault("claude", 0)
@@ -391,17 +512,23 @@ def stage(repo, commit, out, verify_only=False):
         "total_bytes": sum(file["bytes"] for file in files.values()),
         "notes": "Exact tracked bytes, including source relative GLB image references. Stage/verify only; native rendering and all model visual gates are separate.",
     }
-    manifest = (out / "forest/asset-manifest.json").resolve()
-    if not manifest.is_relative_to(out):
-        raise ValueError("Manifest path escapes staging root")
+    if owner_plan:
+        report.update(nature_profile=OWNER_TREE_CANDIDATE, tree_source_commit=OWNER_TREE_COMMIT)
+        report["notes"] += " Explicit owner-selected HD tree candidate; E281 geometry/native acceptance pending."
     if verify_only:
-        if not manifest.is_file():
-            raise ValueError(f"Missing staged source manifest: {manifest}")
-        stored = json.loads(manifest.read_text(encoding="utf-8"))
         # A fleet wrapper can stage ancillary assets in addition to the base
         # bank; the requested files and all nature picks must still match.
-        if stored.get("source_commit") != commit or stored.get("nature_families") != selected_nature or stored.get("nature_sources") != report["nature_sources"] or any(stored.get("files", {}).get(p) != m for p,m in files.items()) or any(p.startswith(CLAUDE_NATURE_ROOTS) for p in stored.get("files", {})):
-            raise ValueError("Staged source manifest does not prove exact approved vegetation and requested asset bytes")
+        stored_files = stored.get("files", {})
+        if (stored.get("source_commit") != commit
+                or stored.get("nature_families") != selected_nature
+                or stored.get("nature_sources") != report["nature_sources"]
+                or any(stored_files.get(p) != m for p, m in files.items())
+                or any(nature_related(p, m) and p not in files for p, m in stored_files.items())):
+            raise ValueError("Staged source manifest does not prove exact selected vegetation and requested asset bytes")
+        if owner_plan:
+            paths = [entry["path"].casefold() for entry in stored_files.values()]
+            if len(set(paths)) != len(paths):
+                raise ValueError("Duplicate runtime destinations in candidate manifest")
     else:
         manifest.parent.mkdir(parents=True, exist_ok=True)
         manifest.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -415,10 +542,12 @@ def main():
     parser.add_argument("--out", required=True, type=Path, help="Isolated Bevy asset root")
     parser.add_argument("--rev", default="HEAD", help="Tracked source revision (default HEAD)")
     parser.add_argument("--verify-only", action="store_true", help="Verify staged bytes and dependencies without writes")
+    parser.add_argument("--owner-trees", action="store_true",
+                        help="Stage/verify explicit pinned HD tree candidate (default stays approved original)")
     args = parser.parse_args()
     repo = Path(__file__).resolve().parent.parent
     commit = run_git(repo, "rev-parse", "--verify", args.rev + "^{commit}").decode("ascii").strip()
-    stage(repo, commit, args.out.resolve(), args.verify_only)
+    stage(repo, commit, args.out.resolve(), args.verify_only, owner_trees=args.owner_trees)
 
 
 if __name__ == "__main__":

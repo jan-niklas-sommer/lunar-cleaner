@@ -306,6 +306,9 @@ def hash_stage(repo, target, root, source_data, blobhash, errors, fleet=False):
     root = root.resolve(strict=True)
     manifest_file = safe_file(root, "forest/asset-manifest.json")
     manifest = parse_json(manifest_file.read_text(encoding="utf-8-sig"))
+    require("nature_profile" not in manifest and "tree_source_commit" not in manifest,
+            "HD candidate is not the default approved nature bank; use the explicit "
+            "forest_evening_package_check.py --owner-trees evidence gate. E281 remains separate.")
     stage_rev = revision(repo, manifest["source_commit"])
     stage_tree = tree(repo, stage_rev, APPROVED, CLAUDE, CLAUDE_OLD)
     stage_paths = paths_at(repo, stage_rev)
