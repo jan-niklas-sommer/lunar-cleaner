@@ -1415,6 +1415,14 @@
       "text": "Newest coherent 2900a259 accepted; previous QA branch clean, repinned to 2900a259 without a duplicate build. Separate swim-target cargo still active; combined single check begins only after it finishes.",
       "commit": "2900a259",
       "at": "2026-12-29T15:09:32+00:00"
+    },
+    {
+      "id": "kernteam-faf145c689f9",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual exact 2900a259 owner HD candidate 735 files, 393815926 bytes, all 3 asset verifiers Exit0. Manifest BE241D59...; new global_snow.wesl SHA C9FFDF16..., water WESL changed only, snow original trio exact, 39+15 pinned and 93 originals unchanged. Assets_verified_only. Historic E240-LATEST-PLAYER-NATIVE released for requested mounted-root getter; historic proof preserved. One combined compiler starts after external build ended.",
+      "commit": "2900a259",
+      "at": "2026-12-29T15:12:37+00:00"
     }
   ],
   "claims": [
@@ -1563,19 +1571,6 @@
       "updated": "2026-12-28T21:38:16+00:00"
     },
     {
-      "task": "E240-LATEST-PLAYER-NATIVE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/tool_vfx/mount.rs",
-        "src/forest_planet/global_player_avatar.rs",
-        "examples/forest_global_player_avatar_cpu.rs",
-        "docs/abnahme/E240-latest-player-native.md"
-      ],
-      "note": "Exact latest 1e0cb67b winter figure, runtime alias 5.93MB body+2.29MB hands, actual CPU 1/1 latest plus prior proof; native entry binding next",
-      "updated": "2026-12-28T21:45:31+00:00"
-    },
-    {
       "task": "E247-UNIFIED-PLAYTEST-PACKAGE",
       "slot": null,
       "state": "ready",
@@ -1682,13 +1677,13 @@
     },
     {
       "task": "E250-QA-COMPILER",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "docs/abnahme/E250-20261229-compiler.md"
       ],
-      "note": "Exact 7d083e7f 12-target combined check and 2/2 V8 structural CPU pass. No active Cargo. Waiting coherent Doti freeze incl paired shell/swept controls/V8 HD. Native manual cold capture retest separate.",
-      "updated": "2026-12-29T14:55:21+00:00"
+      "note": "Exact Doti coherent 2900a259, external build finished; independently verified HD stage 735 assets; one combined 12-target check, no extra GPU",
+      "updated": "2026-12-29T15:12:03+00:00"
     },
     {
       "task": "E250-QA-ROOTS",
@@ -1866,9 +1861,10 @@
     "doti-ec785ea3f745",
     "doti-a84665bab4f1",
     "doti-c38bb3f26310",
-    "doti-94eb234a975d"
+    "doti-94eb234a975d",
+    "doti-d9b0f203b455"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:09:33+00:00"
+  "reported_at": "2026-12-29T15:12:37+00:00"
 }
