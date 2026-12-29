@@ -28,7 +28,7 @@ mod integration {
     use super::*;
     use bevy::math::DVec3;
     use global_movement::MovementSettings;
-    use global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerMovementPolicy, SpawnSource};
+    use global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerMovementPolicy, SpawnSource, PeerMovementError};
     use global_peer_support::{GlobalPeerSupport, PeerSupportPolicy};
     use layout::{ForestLayout, ForestLayoutSettings};
     use preview_world_placements::place_village;
@@ -364,5 +364,66 @@ mod integration {
         assert!(s.refresh(&movement).is_ok());
         assert!(s.support_for(&movement, b, -home.direction).is_err());
         assert!(s.support_for(&movement, b, home.direction).is_ok());
+    }
+    #[test]
+    fn actual_bound_owner_frame_rejects_foreign_source_unknown_sweep_and_stale_pose(){
+        let t=Arc::new(ForestTerrain::new(42,2000.).unwrap());
+        let l=Arc::new(ForestLayout::new(&t,ForestLayoutSettings::default()).unwrap());
+        let home=*l.villages().iter().find(|v|v.is_homebase).unwrap();
+        let spawn=HostSpawn{direction:home.direction,heading:home.access_heading,pitch:0.};
+        let b=binding(42,2,1);
+        let mut movement=GlobalPeerMovement::new(world(42),&t,settings(),PeerMovementPolicy::default()).unwrap();
+        let mut support=GlobalPeerSupport::new_bound(world(42),t.clone(),l.clone(),PeerSupportPolicy::default(),&movement).unwrap();
+        assert!(support.matches_actual_source(world(42),&t,&l,&movement));
+        let foreign=GlobalPeerMovement::new(world(42),&t,settings(),PeerMovementPolicy::default()).unwrap();
+        assert!(!support.matches_actual_source(world(42),&t,&l,&foreign));
+        assert!(support.prepare_authenticated_connect(&foreign,world(42),&t,&l,b,spawn).is_err());
+        let separate=ForestTerrain::new(42,2000.).unwrap();
+        assert!(!support.matches_actual_source(world(42),&separate,&l,&movement));
+        let prepared=support.prepare_authenticated_connect(&movement,world(42),&t,&l,b,spawn).unwrap();
+        movement.connect(b,&t,prepared,spawn,clear).unwrap();
+        support.finish_connect(b,&movement).unwrap();
+        let before=movement.snapshot(b).unwrap();
+        let old_checkpoint=movement.support_read(b).unwrap().retained();
+        assert_eq!(old_checkpoint.direction(),before.direction);
+        assert!(support.simulate_verified_frame(&mut movement,world(42),&t,&l,1,0.10,
+            |_,_,_,_|Err(PeerMovementError::Simulation("actual original external blocker coverage unknown"))).is_err());
+        assert_eq!(movement.last_tick(),None);
+        assert_eq!(movement.snapshot(b).unwrap(),before);
+        support.simulate_verified_frame(&mut movement,world(42),&t,&l,1,0.10,|_,_,_,_|Ok(false)).unwrap();
+        assert_eq!(movement.last_tick(),Some(1));
+        assert!(support.support_for(&movement,b,home.direction).is_ok());
+        // A genuine new neutral owner poll advances the owner tick but not the
+        // simulated pose. Old support must still be rejected until refreshed.
+        movement.tick(&t,support.refresh(&movement).unwrap(),2,0.,clear).unwrap();
+        assert!(support.support_for(&movement,b,home.direction).is_err());
+        support.refresh(&movement).unwrap();
+        assert!(support.support_for(&movement,b,home.direction).is_ok());
+        support.disconnect_authenticated(&mut movement,world(42),&t,&l,b).unwrap();
+        let b2=binding(42,2,2);
+        let retained=movement.support_checkpoint_for_reconnect(b2).unwrap().unwrap();
+        assert_eq!(retained.binding(),b);
+        let prepared=support.prepare_authenticated_connect(&movement,world(42),&t,&l,b2,spawn).unwrap();
+        movement.connect(b2,&t,prepared,spawn,clear).unwrap();
+        support.finish_connect(b2,&movement).unwrap();
+        assert!(support.support_for(&movement,b2,home.direction).is_ok());
+        assert!(support.support_for(&movement,b,home.direction).is_err());
+    }
+    #[test]
+    fn actual_frozen_movement_speed_rejects_too_small_coverage_before_owner_tick(){
+        let t=Arc::new(ForestTerrain::new(42,2000.).unwrap());
+        let l=Arc::new(ForestLayout::new(&t,ForestLayoutSettings::default()).unwrap());
+        let home=*l.villages().iter().find(|v|v.is_homebase).unwrap();
+        let spawn=HostSpawn{direction:home.direction,heading:home.access_heading,pitch:0.};
+        let b=binding(42,2,1);
+        let mut p=PeerSupportPolicy::default();p.query_radius_m=0.5;
+        let mut m=GlobalPeerMovement::new(world(42),&t,settings(),PeerMovementPolicy::default()).unwrap();
+        let mut s=GlobalPeerSupport::new_bound(world(42),t.clone(),l.clone(),p,&m).unwrap();
+        let prepared=s.prepare_authenticated_connect(&m,world(42),&t,&l,b,spawn).unwrap();
+        m.connect(b,&t,prepared,spawn,clear).unwrap();
+        s.finish_connect(b,&m).unwrap();
+        let before=m.snapshot(b).unwrap();
+        assert!(s.simulate_verified_frame(&mut m,world(42),&t,&l,1,0.20,|_,_,_,_|Ok(false)).is_err());
+        assert_eq!(m.last_tick(),None);assert_eq!(m.snapshot(b).unwrap(),before);
     }
 }

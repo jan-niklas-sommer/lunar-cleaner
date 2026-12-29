@@ -2,7 +2,7 @@
 //! holds the union of actual authored villages needed by active remote peers.
 //! No scene entities, asset handles, terrain replacement, client pose or save.
 use crate::{
-    global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerPoseSnapshot},
+    global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerGroundedCheckpoint, PeerMovementSource, PeerMovementSupportRead, PeerMovementError, PeerTick},
     layout::{ForestLayout, VillageId},
     preview_world_placements::place_village,
     preview_world_support::WorldSupport,
@@ -22,6 +22,10 @@ use std::{
 // never a new collider, placement, road or movement rule.
 const PORTAL_MARGIN_M: f64 = 20.;
 const MAX_PEERS: usize = 64;
+// Tiny numerical guard for normalized body/frame comparisons. This is
+// coverage uncertainty, not a physical radius, collider or movement buff.
+const CENTER_EPS_M:f64=0.00001;
+const FRAME_COVER_MARGIN_M:f64=0.001;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PeerSupportPolicy {
     pub max_active_peers: usize,
@@ -67,6 +71,7 @@ impl PeerSupportPolicy {
 struct Active {
     binding: SessionBinding,
     direction: DVec3,
+    read:PeerMovementSupportRead,
     villages: BTreeSet<VillageId>,
 }
 #[derive(Clone, Debug)]
@@ -78,7 +83,7 @@ struct Pending {
 #[derive(Clone, Copy, Debug)]
 struct Known {
     last_session: u64,
-    grounded_direction: Option<DVec3>,
+    retained:PeerGroundedCheckpoint,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PeerSupportStats {
@@ -95,6 +100,9 @@ pub struct GlobalPeerSupport {
     terrain: Arc<ForestTerrain>,
     layout: Arc<ForestLayout>,
     policy: PeerSupportPolicy,
+    source:Option<PeerMovementSource>,
+    explicit_source_bound:bool,
+    ended_or_faulted:bool,
     active: BTreeMap<u64, Active>,
     pending: BTreeMap<u64, Pending>,
     known: BTreeMap<u64, Known>,
@@ -131,6 +139,9 @@ impl GlobalPeerSupport {
             terrain,
             layout,
             policy,
+            source:None,
+            explicit_source_bound:false,
+            ended_or_faulted:false,
             active: BTreeMap::new(),
             pending: BTreeMap::new(),
             known: BTreeMap::new(),
@@ -139,6 +150,40 @@ impl GlobalPeerSupport {
             total_loaded: 0,
             total_unloaded: 0,
         })
+    }
+    /// Explicit native attachment to the actual sole movement owner and
+    /// canonical shared terrain/layout Arcs. No reconstructed equivalent
+    /// layout, alternate terrain or same-profile substitute simulator.
+    /// Existing standalone fixtures keep new()/their historical seam;
+    /// all explicit authenticated-frame methods require this bound source.
+    pub(crate) fn new_bound(
+        world:WorldIdentity,terrain:Arc<ForestTerrain>,layout:Arc<ForestLayout>,policy:PeerSupportPolicy,
+        movement:&GlobalPeerMovement,
+    )->Result<Self,String>{
+        if movement.active_count()!=0||!movement.matches_support_world(world,&terrain){
+            return Err("peer support must bind actual matching movement owner before peers connect".into());
+        }
+        let mut support=Self::new(world,terrain,layout,policy)?;
+        support.source=Some(movement.support_source());
+        support.explicit_source_bound=true;
+        Ok(support)
+    }
+    fn check_movement(&self,movement:&GlobalPeerMovement)->Result<(),String>{
+        if self.ended_or_faulted||!movement.matches_support_world(self.world,&self.terrain)
+            ||self.source.as_ref().is_some_and(|s|!movement.matches_support_source(s)){
+            return Err("foreign actual peer movement owner/terrain/profile".into());
+        }
+        Ok(())
+    }
+    fn bind_if_unbound(&mut self,movement:&GlobalPeerMovement){
+        if self.source.is_none(){self.source=Some(movement.support_source());}
+    }
+    pub(crate) fn matches_actual_source(&self,world:WorldIdentity,terrain:&ForestTerrain,layout:&ForestLayout,
+        movement:&GlobalPeerMovement)->bool {
+        self.explicit_source_bound&&!self.ended_or_faulted&&self.world==world
+            &&std::ptr::eq(self.terrain.as_ref(),terrain)&&std::ptr::eq(self.layout.as_ref(),layout)
+            &&self.source.as_ref().is_some_and(|s|movement.matches_support_source(s))
+            &&movement.matches_support_world(world,terrain)
     }
     pub fn stats(&self) -> PeerSupportStats {
         PeerSupportStats {
@@ -156,8 +201,8 @@ impl GlobalPeerSupport {
     fn require_binding(&self, b: SessionBinding) -> Result<(), String> {
         SessionBinding::new(b.world, b.peer, b.session)
             .map_err(|_| "invalid peer support binding")?;
-        if b.world != self.world {
-            return Err("foreign peer support world".into());
+        if self.ended_or_faulted||b.world != self.world {
+            return Err("foreign, ended or faulted peer support world".into());
         }
         Ok(())
     }
@@ -254,15 +299,21 @@ impl GlobalPeerSupport {
         self.pending = pending;
         Ok(())
     }
-    fn snapshot(
-        &self,
-        movement: &GlobalPeerMovement,
-        binding: SessionBinding,
-    ) -> Result<PeerPoseSnapshot, String> {
+    fn actual_read(&self,movement:&GlobalPeerMovement,binding:SessionBinding)->Result<PeerMovementSupportRead,String>{
         self.require_binding(binding)?;
-        movement
-            .snapshot(binding)
-            .map_err(|e| format!("host movement observer unavailable: {e:?}"))
+        self.check_movement(movement)?;
+        let read=movement.support_read(binding).map_err(|e|format!("host movement observer unavailable: {e:?}"))?;
+        if read.snapshot().binding!=binding||read.retained().binding()!=binding||read.owner_tick()!=movement.last_tick(){
+            return Err("foreign or stale actual movement support read".into());
+        }
+        Ok(read)
+    }
+    fn read_follows(old:PeerMovementSupportRead,next:PeerMovementSupportRead)->bool{
+        let a=old.snapshot();let b=next.snapshot();
+        a.binding==b.binding&&b.accepted_through>=a.accepted_through
+            &&b.simulated_through>=a.simulated_through&&b.simulated_through<=b.accepted_through
+            &&old.owner_tick().is_none_or(|t|next.owner_tick().is_some_and(|n|n>=t))
+            &&a.simulated_tick.is_none_or(|t|b.simulated_tick.is_some_and(|n|n>=t))
     }
     /// Authenticated host connection event only. Before GlobalPeerMovement's
     /// connect, load both its trusted host fallback and our last accepted
@@ -273,6 +324,39 @@ impl GlobalPeerSupport {
         binding: SessionBinding,
         fallback: HostSpawn,
     ) -> Result<&WorldSupport, String> {
+        let retained=self.known.get(&binding.peer).map(|k|k.retained);
+        self.prepare_with_checkpoint(binding,fallback,retained)
+    }
+    /// Explicit actual native join preparation: use the ONE movement owner's
+    /// real retained dry checkpoint, including when its last valid point was
+    /// a raised indoor floor and the later body became invalid or swam.
+    /// If residency/movement do not share the known session frontier, do not
+    /// synthesize support or choose a bare-earth spawn from the old cache.
+    pub(crate) fn prepare_authenticated_connect(&mut self,movement:&GlobalPeerMovement,
+        world:WorldIdentity,terrain:&ForestTerrain,layout:&ForestLayout,binding:SessionBinding,fallback:HostSpawn)
+        ->Result<&WorldSupport,String>{
+        if !self.matches_actual_source(world,terrain,layout,movement)||movement.active_count()!=self.active.len(){
+            return Err("actual peer support connection owner mismatch".into());
+        }
+        self.require_binding(binding)?;
+        if !self.pending.is_empty(){return Err("another actual peer support join pending".into());}
+        for observer in self.active.values(){
+            if !Self::read_follows(observer.read,self.actual_read(movement,observer.binding)?){
+                return Err("actual existing peer support frontier differs before join".into());
+            }
+        }
+        let retained=movement.support_checkpoint_for_reconnect(binding)
+            .map_err(|e|format!("actual retained peer checkpoint unavailable: {e:?}"))?;
+        match (self.known.get(&binding.peer),retained) {
+            (None,None)=>{},
+            (Some(known),Some(actual)) if known.last_session==actual.binding().session
+                &&actual.binding().peer==binding.peer&&actual.binding().world==binding.world=>{},
+            _=>return Err("actual retained checkpoint and support session frontier differ".into()),
+        }
+        self.prepare_with_checkpoint(binding,fallback,retained)
+    }
+    fn prepare_with_checkpoint(&mut self,binding:SessionBinding,fallback:HostSpawn,
+        retained:Option<PeerGroundedCheckpoint>)->Result<&WorldSupport,String>{
         self.require_binding(binding)?;
         if self.pending.contains_key(&binding.peer)
             || self
@@ -296,13 +380,15 @@ impl GlobalPeerSupport {
         let fallback_direction = unit(fallback.direction)?;
         let mut centers = vec![fallback_direction];
         let mut villages = self.select(fallback_direction, &BTreeSet::new())?;
-        if let Some(q) = self
-            .known
-            .get(&binding.peer)
-            .and_then(|k| k.grounded_direction)
-        {
+        if let Some(checkpoint)=retained{
+            let prior=checkpoint.binding();
+            if prior.world!=binding.world||prior.peer!=binding.peer||prior.session>=binding.session
+                ||self.known.get(&binding.peer).is_none_or(|k|k.last_session!=prior.session){
+                return Err("foreign or future retained peer support checkpoint".into());
+            }
+            let q=unit(checkpoint.direction())?;
             centers.push(q);
-            villages.extend(self.select(q, &BTreeSet::new())?);
+            villages.extend(self.select(q,&BTreeSet::new())?);
         }
         let mut pending = self.pending.clone();
         pending.insert(
@@ -330,13 +416,32 @@ impl GlobalPeerSupport {
             .get(&binding.peer)
             .filter(|p| p.binding == binding)
             .ok_or("unprepared peer support join")?;
-        let snap = self.snapshot(movement, binding)?;
-        let direction = unit(snap.direction)?;
+        let expected_count=self.active.len()+usize::from(!self.active.contains_key(&binding.peer));
+        if self.explicit_source_bound&&movement.active_count()!=expected_count{
+            return Err("actual peer support connection set differs at join finalization".into());
+        }
+        for observer in self.active.values().filter(|a|a.binding.peer!=binding.peer){
+            if !Self::read_follows(observer.read,self.actual_read(movement,observer.binding)?){
+                return Err("actual existing peer support frontier differs while finishing join".into());
+            }
+        }
+        let read=self.actual_read(movement,binding)?;
+        let snap=read.snapshot();
+        let direction=unit(snap.direction)?;
+        let retained=read.retained();
+        // Exactly the freshly accepted actual connect result, no simulated
+        // or already advanced ingress pose can finalize a prepared join.
+        if !read.pose_valid()||!snap.grounded||snap.simulated_tick.is_some()
+            ||snap.accepted_through!=0||snap.simulated_through!=0
+            ||arc_distance(unit(retained.direction())?,direction,self.terrain.radius_m())>=CENTER_EPS_M
+            ||(retained.foot_radius_m()-snap.foot_body.length()).abs()>CENTER_EPS_M{
+            return Err("actual freshly accepted grounded peer join no longer matches preparation".into());
+        }
         let villages = self.select(direction, &BTreeSet::new())?;
         if !proposal
             .centers
             .iter()
-            .any(|q| arc_distance(*q, direction, self.terrain.radius_m()) < 0.00001)
+            .any(|q| arc_distance(*q, direction, self.terrain.radius_m()) < CENTER_EPS_M)
             || !villages.is_subset(&proposal.villages)
         {
             return Err("accepted join outside prepared host support".into());
@@ -347,6 +452,7 @@ impl GlobalPeerSupport {
             Active {
                 binding,
                 direction,
+                read,
                 villages,
             },
         );
@@ -357,9 +463,10 @@ impl GlobalPeerSupport {
             binding.peer,
             Known {
                 last_session: binding.session,
-                grounded_direction: snap.grounded.then_some(direction),
+                retained,
             },
         );
+        self.bind_if_unbound(movement);
         Ok(())
     }
     /// Roll back an unsuccessful movement connect. An old active session, if
@@ -383,26 +490,86 @@ impl GlobalPeerSupport {
     /// host simulator's current snapshots. The single union is safe for the
     /// existing all-peer tick. Failure means DO NOT simulate using old support.
     pub fn refresh(&mut self, movement: &GlobalPeerMovement) -> Result<&WorldSupport, String> {
+        self.check_movement(movement)?;
         if !self.pending.is_empty() || movement.active_count() != self.active.len() {
             return Err("incomplete peer support connection set".into());
         }
         let mut active = self.active.clone();
         let mut known = self.known.clone();
         for observer in active.values_mut() {
-            let snap = self.snapshot(movement, observer.binding)?;
-            let direction = unit(snap.direction)?;
-            observer.villages = self.select(direction, &observer.villages)?;
-            observer.direction = direction;
-            if snap.grounded {
-                known
-                    .get_mut(&observer.binding.peer)
-                    .ok_or("missing peer support checkpoint")?
-                    .grounded_direction = Some(direction);
-            }
+            let read=self.actual_read(movement,observer.binding)?;
+            if !Self::read_follows(observer.read,read){return Err("actual peer support frame regressed".into());}
+            let direction=unit(read.snapshot().direction)?;
+            observer.villages=self.select(direction,&observer.villages)?;
+            observer.direction=direction;
+            observer.read=read;
+            let checkpoint=known.get_mut(&observer.binding.peer).ok_or("missing peer support checkpoint")?;
+            if checkpoint.last_session!=observer.binding.session{return Err("foreign peer support retained session".into());}
+            // This is the actual movement checkpoint; never overwrite it
+            // merely because the newest snapshot claims grounded.
+            checkpoint.retained=read.retained();
         }
         self.apply(active, self.pending.clone())?;
         self.known = known;
+        self.bind_if_unbound(movement);
         Ok(&self.support)
+    }
+    /// Actual fixed pre-frame support query for every reached candidate.
+    /// Values outside the certified canonical neighbourhood are UNKNOWN,
+    /// never silently simulated against empty WorldSupport.
+    fn covered_sweep(&self,binding:SessionBinding,from:DVec3,to:DVec3,height_m:f64,max_body_m:f64)->bool{
+        if binding.world!=self.world||!height_m.is_finite()||height_m<=0.||height_m>max_body_m
+            ||!from.is_finite()||!to.is_finite(){return false;}
+        let Some(observer)=self.active.get(&binding.peer).filter(|a|a.binding==binding&&a.read.pose_valid())else{return false;};
+        let radius=self.terrain.radius_m();
+        let (Ok(a),Ok(b))=(unit(from),unit(to))else{return false;};
+        [a,b].into_iter().all(|q|arc_distance(q,observer.direction,radius)<=self.policy.query_radius_m)
+    }
+    /// Strict future Host-owner integration: one actual authoritative staged
+    /// peer tick, using existing canonical union and actual frozen movement
+    /// speeds. Both active/passive slices and stationary validation share
+    /// this pre-frame proof. Over-budget even before moving, a stale/invalid
+    /// body, or an out-of-coverage substep fails closed. Native still supplies
+    /// separately actual tree/paid/body blocker source.
+    pub(crate) fn simulate_verified_frame(&mut self,movement:&mut GlobalPeerMovement,
+        world:WorldIdentity,terrain:&ForestTerrain,layout:&ForestLayout,host_tick:u64,host_dt_s:f64,
+        mut obstacle:impl FnMut(SessionBinding,DVec3,DVec3,f64)->Result<bool,PeerMovementError>)
+        ->Result<Vec<PeerTick>,String>{
+        if !self.matches_actual_source(world,terrain,layout,movement){
+            return Err("actual bound peer frame terrain/layout/movement owner differs".into());
+        }
+        let bound=movement.support_frame_arc_bound(host_tick,host_dt_s)
+            .map_err(|e|format!("actual peer frame bound: {e:?}"))?;
+        if bound+FRAME_COVER_MARGIN_M>self.policy.query_radius_m{
+            return Err("actual frozen peer travel exceeds certified support query coverage".into());
+        }
+        self.refresh(movement)?;
+        if self.active.values().any(|a|!a.read.pose_valid()||a.read.owner_tick()!=movement.last_tick()){
+            return Err("actual peer body is unverified before movement frame".into());
+        }
+        let body=movement.support_max_body_height();
+        let out=movement.tick_with_sweep_checked(terrain,&self.support,host_tick,host_dt_s,
+            |binding,from,to,height|{
+                if !self.covered_sweep(binding,from,to,height,body){
+                    return Err(PeerMovementError::Simulation("actual peer sweep outside prepared village support"));
+                }
+                obstacle(binding,from,to,height)
+            }).map_err(|e|format!("actual verified peer support frame: {e:?}"))?;
+        // The tick committed only inside the preceding exact coverage.
+        // Refresh from actual snapshots before any further query/pose/heat.
+        // Failure means no publication or new simulation with old support.
+        if let Err(error)=self.refresh(movement){
+            // A real movement frame already committed. No later retry may
+            // publish or advance this possibly unobserved body state.
+            self.ended_or_faulted=true;
+            return Err(error);
+        }
+        if movement.last_tick()!=Some(host_tick)||self.active.values().any(|a|
+            a.read.owner_tick()!=Some(host_tick)||!a.read.pose_valid()){
+            self.ended_or_faulted=true;
+            return Err("actual authoritative peer support frame did not close with valid bodies".into());
+        }
+        Ok(out)
     }
     /// For individual local contact/support consumers after refresh: deny
     /// stale binding or a query outside the covered host pose neighborhood.
@@ -413,17 +580,18 @@ impl GlobalPeerSupport {
         direction: DVec3,
     ) -> Result<&WorldSupport, String> {
         self.require_binding(binding)?;
-        if !self.pending.is_empty() {
-            return Err("pending peer support join".into());
+        if !self.pending.is_empty()||movement.active_count()!=self.active.len() {
+            return Err("pending or incomplete actual peer support connection set".into());
         }
         let observer = self
             .active
             .get(&binding.peer)
             .filter(|a| a.binding == binding)
             .ok_or("stale peer support observer")?;
-        let actual = unit(self.snapshot(movement, binding)?.direction)?;
-        if arc_distance(actual, observer.direction, self.terrain.radius_m()) > 0.00001 {
-            return Err("peer support snapshot changed; refresh first".into());
+        let actual=self.actual_read(movement,binding)?;
+        if actual!=observer.read||!actual.pose_valid()
+            ||arc_distance(unit(actual.snapshot().direction)?,observer.direction,self.terrain.radius_m())>CENTER_EPS_M{
+            return Err("actual peer support frame/pose changed or unverified; refresh first".into());
         }
         if arc_distance(
             unit(direction)?,
@@ -434,6 +602,18 @@ impl GlobalPeerSupport {
             return Err("remote support query outside trusted observer coverage".into());
         }
         Ok(&self.support)
+    }
+    /// Actual native disconnect wrapper. Preserve the movement owner's last
+    /// real dry checkpoint before removing its active binding; never read a
+    /// stale or guessed last grounded pose from a disconnected socket.
+    pub(crate) fn disconnect_authenticated(&mut self,movement:&mut GlobalPeerMovement,world:WorldIdentity,
+        terrain:&ForestTerrain,layout:&ForestLayout,binding:SessionBinding)->Result<(),String>{
+        if !self.matches_actual_source(world,terrain,layout,movement){return Err("foreign actual peer disconnect source".into());}
+        self.require_binding(binding)?;
+        self.refresh(movement)?;
+        self.actual_read(movement,binding)?;
+        movement.disconnect(binding).map_err(|e|format!("actual authenticated peer disconnect: {e:?}"))?;
+        self.disconnect(binding)
     }
     /// Call after the movement disconnect, which itself checks exact session.
     /// Evict unreferenced villages immediately; cached checkpoint is only a
@@ -454,6 +634,7 @@ impl GlobalPeerSupport {
     }
     /// End of this world/session owner, not a way to reuse a world epoch.
     pub fn clear(&mut self) {
+        self.ended_or_faulted=true;
         for id in std::mem::take(&mut self.resident) {
             self.support.unload(id);
             self.total_unloaded = self.total_unloaded.saturating_add(1);

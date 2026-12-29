@@ -10,7 +10,7 @@ use crate::{
     transport::SessionBinding,
 };
 use bevy::{math::DVec3, prelude::Resource};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap,sync::Arc};
 
 const MAX_PEERS: usize = 64;
 const MAX_HOST_SUBSTEPS: usize = 4096; // existing GlobalMovement per-frame work bound
@@ -89,6 +89,40 @@ pub struct PeerPoseSnapshot {
     pub distance_m: f64,
     pub grounded: bool,
     pub crouched: bool,
+}
+/// Opaque ephemeral provenance of the one actual movement owner. An
+/// independently constructed same-profile simulator is NOT a valid source.
+/// No token is persisted, serialized or derived from guest input.
+#[derive(Clone)]
+pub(crate) struct PeerMovementSource(Arc<()>);
+/// Exact last accepted dry/grounded checkpoint owned by GlobalPeerMovement,
+/// not a potentially invalid grounded flag from a newer public snapshot.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(crate) struct PeerGroundedCheckpoint {
+    binding:SessionBinding,
+    direction:DVec3,
+    foot_radius_m:f64,
+}
+impl PeerGroundedCheckpoint {
+    pub(crate) fn binding(self)->SessionBinding{self.binding}
+    pub(crate) fn direction(self)->DVec3{self.direction}
+    pub(crate) fn foot_radius_m(self)->f64{self.foot_radius_m}
+}
+/// Actual owner read for body-space support residency. The host frame ID
+/// is distinct from the possibly unchanged simulated_tick on a zero-dt
+/// poll. Retained checkpoint can legitimately be older than current pose.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(crate) struct PeerMovementSupportRead {
+    snapshot:PeerPoseSnapshot,
+    owner_tick:Option<u64>,
+    pose_valid:bool,
+    retained:PeerGroundedCheckpoint,
+}
+impl PeerMovementSupportRead {
+    pub(crate) fn snapshot(self)->PeerPoseSnapshot{self.snapshot}
+    pub(crate) fn owner_tick(self)->Option<u64>{self.owner_tick}
+    pub(crate) fn pose_valid(self)->bool{self.pose_valid}
+    pub(crate) fn retained(self)->PeerGroundedCheckpoint{self.retained}
 }
 /// Host-created camera witness, deliberately not deserializable or publicly
 /// constructible. It establishes a fresh pose, NOT contact/visibility/equipment.
@@ -258,6 +292,7 @@ struct PeerSlot {
 #[derive(Resource)]
 pub struct GlobalPeerMovement {
     world: WorldIdentity,
+    source:PeerMovementSource,
     seed: u64,
     radius_bits: u64,
     terrain_profile: ForestTerrainSettings,
@@ -351,6 +386,7 @@ impl GlobalPeerMovement {
         }
         Ok(Self {
             world,
+            source:PeerMovementSource(Arc::new(())),
             seed: terrain.seed(),
             radius_bits: terrain.radius_m().to_bits(),
             terrain_profile: terrain.settings(),
@@ -369,6 +405,58 @@ impl GlobalPeerMovement {
         }
         Ok(())
     }
+    pub(crate) fn support_source(&self)->PeerMovementSource{self.source.clone()}
+    pub(crate) fn matches_support_source(&self,source:&PeerMovementSource)->bool{
+        Arc::ptr_eq(&self.source.0,&source.0)
+    }
+    pub(crate) fn matches_support_world(&self,world:WorldIdentity,terrain:&ForestTerrain)->bool {
+        self.world==world&&self.require_terrain(terrain).is_ok()
+    }
+    fn checkpoint_read(&self,peer:u64,slot:&PeerSlot)->Result<PeerGroundedCheckpoint,PeerMovementError>{
+        let binding=SessionBinding::new(self.world,peer,slot.last_session).map_err(|_|PeerMovementError::InvalidBinding)?;
+        let direction=slot.checkpoint.spawn.direction;
+        let foot_radius_m=slot.checkpoint.foot_radius_m;
+        if !direction.is_finite()||(direction.length_squared()-1.).abs()>1e-8
+            ||!foot_radius_m.is_finite()||foot_radius_m<=0.{
+            return Err(PeerMovementError::Simulation("invalid retained grounded checkpoint"));
+        }
+        Ok(PeerGroundedCheckpoint{binding,direction,foot_radius_m})
+    }
+    /// Actual Host-approved historical checkpoint for the incoming newer
+    /// authenticated binding, before connect chooses retained or fallback.
+    /// No guest location, duplicate pose owner or persisted extra state.
+    pub(crate) fn support_checkpoint_for_reconnect(&self,incoming:SessionBinding)
+        ->Result<Option<PeerGroundedCheckpoint>,PeerMovementError>{
+        self.require_binding(incoming)?;
+        let Some(slot)=self.peers.get(&incoming.peer)else{return Ok(None);};
+        if incoming.session<=slot.last_session{return Err(PeerMovementError::StaleSession);}
+        self.checkpoint_read(incoming.peer,slot).map(Some)
+    }
+    pub(crate) fn support_read(&self,binding:SessionBinding)->Result<PeerMovementSupportRead,PeerMovementError>{
+        let state=*self.state(binding)?;
+        let slot=self.peers.get(&binding.peer).ok_or(PeerMovementError::UnknownPeer)?;
+        let retained=self.checkpoint_read(binding.peer,slot)?;
+        if retained.binding()!=binding{return Err(PeerMovementError::StaleSession);}
+        Ok(PeerMovementSupportRead{snapshot:state.snapshot(&self.settings),owner_tick:self.last_tick,
+            pose_valid:state.pose_valid,retained})
+    }
+    /// Actual frozen movement speed bound for a single proposed host frame.
+    /// Peer direction advances by travelled metres divided by fixed radius;
+    /// passive gravity contributes no additional horizontal travel. Include
+    /// all actual dry/water speeds, no guest-supplied dt or speed.
+    pub(crate) fn support_frame_arc_bound(&self,host_tick:u64,host_dt_s:f64)->Result<f64,PeerMovementError>{
+        if host_tick==0||self.last_tick.is_some_and(|old|host_tick<=old){return Err(PeerMovementError::StaleHostTick);}
+        if !host_dt_s.is_finite()||host_dt_s<0.{return Err(PeerMovementError::InvalidHostTime);}
+        let speed=self.settings.walk_speed_m_s.max(self.settings.sprint_speed_m_s).max(self.settings.crouch_speed_m_s);
+        let speed=self.settings.swim.map_or(speed,|s|speed.max(s.speed_m_s).max(s.sprint_speed_m_s));
+        let dt=host_dt_s.min(self.settings.max_dt_s);
+        let bound=if dt==0.{0.}else{(speed*dt).next_up()};
+        if !bound.is_finite()||bound<0.||bound>=f64::from_bits(self.radius_bits)*std::f64::consts::PI{
+            return Err(PeerMovementError::Simulation("peer movement exceeds support frame bound"));
+        }
+        Ok(bound)
+    }
+    pub(crate) fn support_max_body_height(&self)->f64{self.settings.stand_body_m}
     fn require_binding(&self, authenticated: SessionBinding) -> Result<(), PeerMovementError> {
         SessionBinding::new(
             authenticated.world,
@@ -614,6 +702,16 @@ impl GlobalPeerMovement {
         host_dt_s:f64,
         mut obstacle:impl FnMut(SessionBinding,DVec3,DVec3,f64)->bool,
     )->Result<Vec<PeerTick>,PeerMovementError>{
+        self.tick_with_sweep_checked(terrain,support,host_tick,host_dt_s,|binding,from,to,h|Ok(obstacle(binding,from,to,h)))
+    }
+    /// Same staged authoritative tick, but unknown/stale coverage aborts
+    /// BEFORE the actual staged movement/clock commit. The legacy bool
+    /// obstacle route wraps Ok, preserving original behavior. An Err is
+    /// neither a wall nor successful bare-terrain simulation.
+    pub(crate) fn tick_with_sweep_checked(
+        &mut self,terrain:&ForestTerrain,support:&WorldSupport,host_tick:u64,host_dt_s:f64,
+        mut checked:impl FnMut(SessionBinding,DVec3,DVec3,f64)->Result<bool,PeerMovementError>,
+    )->Result<Vec<PeerTick>,PeerMovementError>{
         self.require_terrain(terrain)?;
         if host_tick == 0 || self.last_tick.is_some_and(|old| host_tick <= old) {
             return Err(PeerMovementError::StaleHostTick);
@@ -623,6 +721,14 @@ impl GlobalPeerMovement {
         }
         let dt = host_dt_s.min(self.settings.max_dt_s);
         let stalled = host_dt_s > self.settings.max_dt_s;
+        let mut coverage_fault=None;
+        let mut obstacle=|binding,from,to,h|{
+            if coverage_fault.is_some(){return true;}
+            match checked(binding,from,to,h){
+                Ok(blocked)=>blocked,
+                Err(error)=>{coverage_fault=Some(error);true}
+            }
+        };
         let mut staged = self.peers.clone();
         let mut out = Vec::with_capacity(self.active_count());
         for slot in staged.values_mut() {
@@ -729,6 +835,8 @@ impl GlobalPeerMovement {
                 trusted_camera: state.trusted_camera(&self.settings, self.policy, Some(host_tick)),
             });
         }
+        drop(obstacle);
+        if let Some(error)=coverage_fault{return Err(error);}
         self.peers = staged;
         self.last_tick = Some(host_tick);
         Ok(out)
