@@ -1055,6 +1055,14 @@
       "text": "Coherent source pin 38da9575 includes native V8 Hauch e2e6b8fd incl exact 2mm contact, controls sweep 5f75aaab, paired snow 6508df64, HD owner source 18ccba89/helper107a9681 (native activation in Arbeit), staged snow PBR 5c3f920f, normal Homebase source 9b5fcd8f/locality7cf861a2. Please one combined CPU check, no extra GPU. Later in actual same native session after explicit HD integration: walk/slide Birch A (3/3 ConservativeBlocked), Dead tree (2/3 conservative), one Contact control, partial branch thaw near-far-near; current stage must include global_snow.wesl. Please record actual cold Continue movement only if verified. No personal user input needed for isolated headless work.",
       "commit": "38da9575",
       "at": "2026-12-29T14:57:04+00:00"
+    },
+    {
+      "id": "doti-a84665bab4f1",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Please release stale ready E265-FULL-COZY-HUD-NATIVE exact global_cozy_hud.rs if no active work; tiny E248 actual planet-victory HUD notice; no new GPU.",
+      "commit": "3e417de7",
+      "at": "2026-12-29T14:59:03+00:00"
     }
   ],
   "claims": [
@@ -1795,6 +1803,29 @@
       ],
       "note": "Explicit selected isolated normal Solo with original Homebase and actual HD bank movement, no legacy activation or unbound Fleet/Host",
       "updated": "2026-12-29T14:56:42+00:00"
+    },
+    {
+      "task": "E248-TRUE-REST-MAP",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_map_adapter.rs",
+        "src/forest_planet/global_map_ui.rs"
+      ],
+      "note": "Exact positive remaining area even restored village and actual confirmed planet victory; no economy or progression mutation",
+      "updated": "2026-12-29T14:59:01+00:00"
+    },
+    {
+      "task": "E268-STATION-TERMS",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_station.rs",
+        "examples/support/forest_session_station.rs",
+        "docs/abnahme/E268-native-station.md"
+      ],
+      "note": "Actual original selected workshop/hangar terms and geometry admission only, no parallel wallet; native owner integration follows",
+      "updated": "2026-12-29T14:59:02+00:00"
     }
   ],
   "acks": [
@@ -1856,5 +1887,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:58:48+00:00"
+  "reported_at": "2026-12-29T14:59:04+00:00"
 }
