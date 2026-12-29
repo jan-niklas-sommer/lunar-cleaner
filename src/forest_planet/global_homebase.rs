@@ -1,6 +1,6 @@
 //! Explicit opt-in globe showcase homebase; the approved authored local geometry
 //! is reused, not replaced by a fictitious cabin or terrain modification.
-use super::{BuildingFrame, DoorData, circle_rect as circle_rect64, door_blocks, earth_local};
+use super::{BuildingFrame, DoorData, circle_rect as circle_rect64, door_blocks_closed, earth_local};
 use crate::{
     layout::{ForestLayout, VillageId},
     preview_world_placements::place_village,
@@ -178,7 +178,13 @@ impl GlobalHomebase {
         }
         result
     }
-    pub fn blocked(&self, foot: DVec3) -> bool {
+    pub fn blocked(&self, foot: DVec3) -> bool {self.blocked_with_doors(foot,false,false)}
+    /// Three explicitly authored dynamic leaves; the paired front door is
+    /// one group, the bedroom another. Side doors without landing stay shut.
+    pub(super) fn native_door_leaves(&self,bedroom:bool)->&'static [DoorData]{
+        if bedroom{&authored::DOORS[2..]}else{&authored::DOORS[..2]}
+    }
+    pub(super) fn blocked_with_doors(&self,foot:DVec3,front_closed:bool,bedroom_closed:bool)->bool{
         let p = self.frame.to_local(foot);
         if p.x.abs() > 8. || p.z < -18. || p.z > 9. {
             return false;
@@ -197,9 +203,8 @@ impl GlobalHomebase {
         foundation
             || (walking && authored::blocked(at))
             || (p.y < 2.8 && support.is_none() && authored::blocked(at))
-            || authored::DOORS
-                .iter()
-                .any(|d| door_blocks(d, DVec2::new(p.x, p.z), p.y))
+            || authored::DOORS.iter().enumerate().any(|(i,d)|
+                door_blocks_closed(d,DVec2::new(p.x,p.z),p.y,if i<2{front_closed}else{bedroom_closed}))
     }
     pub fn contains_visual_envelope(&self, body: DVec3) -> bool {
         let p = self.frame.to_local(body);
