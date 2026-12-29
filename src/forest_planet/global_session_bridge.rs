@@ -1338,6 +1338,25 @@ impl GlobalSessionBridge {
             _=>Err("V10 equipment is only a network capability".into()),
         }
     }
+    /// Orthogonal optional V11 Host-Hauch observation. The actual native
+    /// entry selects it once on BOTH updated Extended network builds before
+    /// controls attach/poll. It is not a new V10 equipment or save mode.
+    pub(crate) fn enable_remote_host_breath_v11(&mut self)->Result<(),String>{
+        if self.extended_authority.is_none()||self.authority_started||self.fault.is_some(){
+            return Err("V11 observation requires a real unstarted extended session".into());
+        }
+        match &mut self.authority{
+            SessionAuthority::Host{host,..}=>host.enable_remote_host_breath_v11(),
+            SessionAuthority::Guest{guest}=>guest.enable_remote_host_breath_v11(),
+            _=>Err("V11 Host observation is only a network capability".into()),
+        }
+    }
+    pub(crate) fn remote_host_breath_v11_status(&self)->(bool,bool,bool){
+        match &self.authority{
+            SessionAuthority::Guest{guest}=>(guest.remote_host_breath_opted(),self.fault.is_none()&&guest.remote_host_breath_ready(),guest.remote_host_breath_unsupported()),
+            _=>(false,false,false),
+        }
+    }
     pub(crate) fn host_guest_configured_equipment(&self,binding:SessionBinding)->Option<GuestEquipment>{
         if self.fault.is_some(){return None;}
         match &self.authority{SessionAuthority::Host{host,..}=>host.guest_configured_equipment(binding),_=>None}
@@ -2802,6 +2821,9 @@ impl GlobalSessionBridge {
                 let mut network = guest.poll();
                 if guest.guest_action_opted(){guest.request_action_support()?;}
                 if guest.guest_equipment_opted(){guest.request_equipment_snapshot()?;}
+                // Optional V11 observation cannot interrupt the real owner
+                // frame or established V8-V10 commands if the read is lost.
+                if guest.remote_host_breath_opted(){let _=guest.request_remote_host_breath();}
                 if self.guest_world_time_opt_in && guest.surface().is_some() {
                     self.world_time_wire_error = guest.enable_world_time_replication().err();
                 }
@@ -2848,11 +2870,19 @@ impl GlobalSessionBridge {
                 }
                 // No low-level object packet alone vouches for a receiving
                 // mark. Only the same canonical validated object replica and
-                // current authenticated binding may expose configured events.
+                // current authenticated binding may expose configured or
+                // reverse Host Hauch observation events.
                 let mark_revision=self.guest_objects.as_ref().and_then(|state|state.current(guest,self.guest_binding)).and_then(|m|m.read()).map(|m|m.revision());
                 network.events.retain(|event|match event {
                     GuestEvent::ConfiguredLifecycle{binding,event}=>self.guest_binding==Some(*binding)&&mark_revision.is_some()
                         &&match event.phase{ConfiguredLifecyclePhase::Object{object_revision,..}=>mark_revision==Some(object_revision),_=>true},
+                    GuestEvent::RemoteHostBreath{binding,event}=>guest.remote_host_breath_ready()&&self.guest_binding==Some(*binding)
+                        &&mark_revision.is_some()&&guest.sequence().is_some_and(|s|s>=event.source_sequence)
+                        &&match event.contact{
+                            crate::transport::ActionContact::Ground{..}=>true,
+                            crate::transport::ActionContact::Object{revision,..}=>mark_revision==Some(revision),
+                            crate::transport::ActionContact::NoContact(_)=>false,
+                        },
                     _=>true,
                 });
                 let enabled = guest.surface().is_some()

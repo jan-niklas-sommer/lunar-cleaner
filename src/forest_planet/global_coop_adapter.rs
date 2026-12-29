@@ -640,6 +640,8 @@ struct GlobalRouteBridge<'a> {
     local_activation_enabled:bool,
     direct_action_selected:bool,
     last_guest_action:Option<(SessionBinding,usize,DirectActionRead)>,
+    host_observer_selected:bool,
+    last_host_action:Option<(SessionBinding,usize,DirectActionRead)>,
     equipment_selected:Option<(SessionBinding,GuestEquipment)>,
     equipment_configured:bool,
     guest_ground: Option<GroundContact>,
@@ -654,7 +656,7 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
     ) -> Result<Option<RoutedPeerAim>, String> {
         self.last_object = None;
         self.last_configured = None;
-        self.last_configured_no_contact=None;self.last_guest_action=None;
+        self.last_configured_no_contact=None;self.last_guest_action=None;self.last_host_action=None;
         if !self.world.surface_ok(frost) || binding.world != self.world.network {
             return Err("foreign routed heat world".into());
         }
@@ -711,6 +713,11 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
         let selected_v10=self.local_activation_enabled&&self.equipment_configured&&selected&&!local&&binding.peer==GUEST_PEER
             &&configured&&query.tool_index>=DIRECT_COUNT&&EQUIPMENT_IDS.get(query.tool_index).is_some_and(|id|tool.id==*id);
         let guest_action=self.local_activation_enabled&&!local&&binding.peer==GUEST_PEER&&!configured&&(selected_v8||selected_v9);
+        // Observe only the actual selected local Host Hauch on a positive
+        // current owner frame with the separate V11 subscriber. This is not
+        // a guest request, grant, local dry activation or configured lifecycle.
+        let host_action=self.local_activation_enabled&&local&&binding.peer==HOST_PEER&&self.host_observer_selected
+            &&!configured&&query.tool_index==0&&tool.id=="atem";
         let ray=ActionRay{eye_body:camera.origin_body.to_array(),forward_body:camera.forward.to_array()};
         let (point, reported, kind, reach) = match contact {
             RoutedHeatContact::GuestDirectNoContact(kind)=>{
@@ -788,7 +795,7 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
         let Some(direction) = point.try_normalize() else {
             return Ok(None);
         };
-        if guest_action{
+        if guest_action||host_action{
             let witness=match contact{
                 RoutedHeatContact::Ground(g)=>self.terrain.sample(g.direction).map(|t|ActionContact::Ground{
                     point_body:point.to_array(),normal_body:t.normal.to_array(),changed:false}),
@@ -796,7 +803,10 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
                     point_body:point.to_array(),normal_body:o.body_normal.to_array(),changed:false,revision}),
                 _=>None,
             };
-            if let Some(contact)=witness{self.last_guest_action=Some((binding,query.tool_index,DirectActionRead{ray,contact}));}
+            if let Some(contact)=witness{
+                let read=(binding,query.tool_index,DirectActionRead{ray,contact});
+                if host_action{self.last_host_action=Some(read);}else{self.last_guest_action=Some(read);}
+            }
         }
         if configured {
             self.last_configured=Some((query,contact));
@@ -840,6 +850,10 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
             return Err("stale/mismatched accepted object pulse witness".into());
         }
         self.owner.commit_object(query, accepted, contact, frost)
+    }
+    fn local_direct_action(&self,binding:SessionBinding,index:usize)->Option<DirectActionRead>{
+        if !self.host_observer_selected||!self.local_activation_enabled||binding.peer!=HOST_PEER||index!=0{return None;}
+        self.last_host_action.filter(|(b,i,_)|*b==binding&&*i==index).map(|(_,_,read)|read)
     }
     fn guest_direct_action(&self,binding:SessionBinding)->Option<DirectActionRead>{
         self.direct_action_selected.then_some(())?;
@@ -1165,6 +1179,10 @@ impl GlobalCoopHost {
             return Err("V10 requires actual configured extended Host".into());}
         self.network.install_guest_configured_equipment(self.world.network)
     }
+    pub(crate) fn enable_remote_host_breath_v11(&mut self)->Result<(),String>{
+        if self.world.extended.is_none(){return Err("V11 Host observation requires actual extended network world".into());}
+        self.network.install_remote_host_breath(self.world.network)
+    }
     pub(crate) fn guest_equipment(&self,binding:SessionBinding)->Option<GuestEquipment>{self.network.guest_equipment(binding)}
     pub(crate) fn guest_configured_equipment(&self,binding:SessionBinding)->Option<GuestEquipment>{
         self.network.guest_configured_equipment_supported().then_some(())?;
@@ -1471,6 +1489,7 @@ impl GlobalCoopHost {
             last_configured_no_contact:None,
             local_activation_enabled:dt>0.,
             direct_action_selected:self.network.guest_action_supported(),last_guest_action:None,
+            host_observer_selected:self.network.remote_host_breath_observing(),last_host_action:None,
             equipment_selected:input.guest.and_then(|g|self.network.guest_equipment(g.binding).map(|e|(g.binding,e))),
             equipment_configured:self.network.guest_configured_equipment_supported(),
             guest_ground: None,
@@ -1708,6 +1727,14 @@ impl GlobalCoopGuest {
             return Err("V10 requires actual configured extended Guest".into());}
         self.network.install_guest_configured_equipment(self.world.network)
     }
+    pub(crate) fn enable_remote_host_breath_v11(&mut self)->Result<(),String>{
+        if self.world.extended.is_none(){return Err("V11 Guest observation requires actual extended network world".into());}
+        self.network.install_remote_host_breath(self.world.network)
+    }
+    pub(crate) fn remote_host_breath_opted(&self)->bool{self.network.remote_host_breath_opted()}
+    pub(crate) fn remote_host_breath_ready(&self)->bool{self.surface().is_some()&&self.network.remote_host_breath_ready()}
+    pub(crate) fn remote_host_breath_unsupported(&self)->bool{self.network.remote_host_breath_unsupported()}
+    pub(crate) fn request_remote_host_breath(&mut self)->Result<(),String>{self.network.request_remote_host_breath()}
     pub(crate) fn guest_configured_equipment_opted(&self)->bool{self.network.configured_equipment_opted()}
     pub(crate) fn confirmed_configured_clock(&self)->Option<ConfiguredClock>{self.surface()?;self.network.confirmed_configured_clock()}
     pub(crate) fn guest_equipment_opted(&self)->bool{self.network.equipment_opted()}
@@ -1803,7 +1830,7 @@ impl GlobalCoopGuest {
             events.push(GuestEvent::Error("foreign global coop pose radius".into()));
         }
         if self.network.binding().is_none() {
-            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}|GuestEvent::EquipmentShop{..}|GuestEvent::EquipmentAction{..}|GuestEvent::ConfiguredLifecycle{..}));
+            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}|GuestEvent::EquipmentShop{..}|GuestEvent::EquipmentAction{..}|GuestEvent::ConfiguredLifecycle{..}|GuestEvent::RemoteHostBreath{..}));
         }
         let after = (self.session(), self.sequence());
         let frost_update = guest_frost_update(before, after, &events);
