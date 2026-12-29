@@ -67,6 +67,49 @@ fn visible(world:&World,e:Entity)->bool{
     world.get::<Visibility>(e).is_some_and(|v|*v!=Visibility::Hidden)
         &&world.get::<InheritedVisibility>(e).is_some_and(|v|v.get())
 }
+/// The actual combined Normal Station career is an Industry capability from
+/// its first Hauch, even before a single machine exists. Do not equate that
+/// selection with an active automation/contact author. Admit only its exact
+/// settled, still empty paid industry/garage and original HD foot scene;
+/// later jobs, chassis, pending/fault or unknown owners stay atomically off.
+fn combined_empty_foot(world:&World,play:&NativeSessionPlay,pilot:&Pilot,stream:&GlobalStreamRender,decor:&GlobalDecorBridge)->bool{
+    (||{
+        let identity=play.bridge.extended_world_identity()?;
+        let owner=world.get_resource::<global_extended_owner::ExtendedSessionOwner>()?;
+        let industry=owner.industry()?;
+        let time=play.bridge.confirmed_world_time()?;
+        if play.normal_tree_tag.is_none()||play.bridge.role()!=SessionRole::Solo
+            ||play.bridge.station_solo_world()!=Some(identity)||play.bridge.station_solo_pending()
+            ||play.bridge.station_solo_seated()||play.bridge.extended_active_frame().is_some()
+            ||owner.world_identity()!=identity||owner.fault().is_some()||owner.station_activation_pending()
+            ||!owner.combined_station_industry_enabled()||owner.station_selection().is_none()
+            ||industry.faulted()||industry.last_tick()!=Some(time.confirmed_frame)
+            ||!industry.robots().robots().is_empty()
+            // First supported combined route is empty Utility topology too;
+            // do not infer safety from an unmaterialized paid static object.
+            ||!industry.supply().buildings().is_empty()||!industry.supply().revealed_fields().is_empty()
+            ||world.get_resource::<native_robots::RobotPresentation>()?.has_rows()
+            ||world.get_resource::<native_industry_scene::IndustryPresentation>()?.has_rows()
+            ||owner.jetpack_thrust().is_some_and(|v|!v.is_finite()||v!=0.){return None;}
+        let fleet=world.get_resource::<fleet::Fleet>()?;
+        let gate=world.get_resource::<native_fleet::NativeFleetFrame>()?;
+        let bank=world.get_resource::<global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>()?;
+        let profile=owner.fleet_profile()?;
+        let machine=global_extended_checkpoint::paid_research_machine_factors(owner.research()).ok()?;
+        let garage=fleet.garage_ledger().ok()?;
+        if !gate.is_active(play)||!gate.station_attachment_current(play,fleet,bank)
+            ||fleet.hd_wood_world()!=Some(identity)||fleet.seated()||fleet.garage_open()||fleet.selected_profile().is_some()
+            ||fleet.research_machine_factors()!=machine||!garage.matches_researched_profile(profile,machine)
+            ||garage.owned().iter().any(|&v|v)||garage.battery_kwh().iter().any(|&v|v!=0.)
+            ||garage.purchase_spent()!=0.||garage.charge_spent()!=0.{return None;}
+        // Same actual current selected original base/foot/parked-pose proof
+        // used by ordinary native input. Not just a camera or profile label.
+        if !normal_body_current(play,pilot,stream,Some(decor),world.get_resource::<VerifiedOwnerTreeBank>(),
+            world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>(),Some(gate),Some(fleet),Some(bank),
+            world.get_resource::<native_fleet::NativeFleetOriginals>()){return None;}
+        Some(())
+    })().is_some()
+}
 fn current(world:&mut World)->Option<Current>{
     {let mut q=world.query_filtered::<&Window,With<PrimaryWindow>>();if !q.single(world).ok()?.focused{return None;}}
     let (camera,eye)={let mut q=world.query_filtered::<(Entity,&Camera,&Projection,&GlobalTransform,Has<GlobalCamera>,Option<&RenderLayers>),With<Camera3d>>();
@@ -80,7 +123,8 @@ fn current(world:&mut World)->Option<Current>{
     let book=world.get_resource::<cozy_menu::FieldState>()?;let controller=world.get_resource::<native_book::NativeBookController>()?;
     let frame=pilot.frame;let marks=play.bridge.confirmed_object_read()?.presentation_stamp()?;
     if !state.active||state.generation==0||play.bridge.role()!=SessionRole::Solo||!book.is_hidden()||book.quiet
-        ||controller.industry_enabled()||play.shop||play.fatal_visual||play.bridge.fault().is_some()
+        ||play.shop||play.fatal_visual||play.bridge.fault().is_some()
+        ||(controller.industry_enabled()&&!combined_empty_foot(world,play,pilot,stream,decor))
         ||play.bridge.surface().is_none()||!play.bridge.runtime().movement().grounded()
         ||!play.history_ready||!play.snow_ready||!stream.observers_ready()||stream.frame()!=frame
         ||view.center!=Some(pilot.dir)||play.object_scene_frame!=Some(frame)||play.object_stamp!=Some(marks)

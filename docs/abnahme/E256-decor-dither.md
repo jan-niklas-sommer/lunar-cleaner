@@ -18,3 +18,37 @@ Phase B native System-/Lease-Quelle umgesetzt; exakt einmaligen `install_if_requ
 - Die vorhandene E255-LeafPalette registriert beim ohnehin vorbereiteten originalen Pending-Import den realen Mesh-/Originalmaterial-/Variant-Key und Source-Role an genau diesem Mesh. Der Fade darf diese echten gemeinsam genutzten PBR-Varianten nur ueber den exakten aktuellen Cache-Key/Handle, originale GLB-Pfad-/Mesh-/Materiallabels, source fingerprint und den unveraenderten erwarteten Pigment-/Transmission-/PBR-Zustand zulassen. Keine Suche nach aehnlichen Farben, keine fremde Wetness- oder Material-Override, keine weiteren Materialassets oder Shader. Beide LODs behalten die tatsaechliche geografische Palette.
 - Tatsaecher ausgehender alter WorldInstance wird im vorhandenen Queue-Verfahren erst komplett verborgen und nach allen Pruefungen ausschliesslich visuell verwendet. Alle alten Meshes explizit Ignore + NotShadowCaster, eventuell vorherige echte TreeSurface-Branch-Markierung entfernen und alte DecorScene-Assoziation entfernen. Die neue aktive reale Quelle bleibt alleinige globale HD-Fuss-/Fahrzeug-/Objektfrost-Geometrie. Beide Original-Windposen muessen neutral sein; kein alter lebender Animations-Owner. Gleiche echte komplementaere Standard-PBR/Prepass VisibilityRange-Masken und 0.24s eased Blend wie Phase B; Low kein neuer Baum-Fade, Balanced maximal ein Baum gleichzeitig, High gemeinsames bestehendes Max3/48. Gesamtgrenzen bleiben unveraendert. Kein behaupteter Schatten-Dither; weiterhin ausschliesslich der aktuelle Original-Caster (kein doppelter alter Schatten).
 - Der bisherige vorsichtige Industry-/Configured-Heat-Ausschluss bleibt unveraendert; der vollstaendige spaete Industrie-/Fahrzeugpfad, Frosted-/Nah-LOD, Terrain und echter Shadow-LOD-Uebergang bleiben eigene offene Implementierungsbereiche. Kein Geomorph aus Perspektivfehlern/Alphablend auf Kollision. E250 prueft tatsaechlich beide Richtungen am gleichen realen HD Baumpaar/Palette, neutrales windfreies Original bei 42-48m, sichtbares 0.24s Dither bei Medium/High, sauberer Gate-Fallback bei Mark-/Frost-/Kamera-/Quality-Aenderung sowie tatsaechliche Kontakt-/Schatten-/Framekosten. Keine Kompilierung, CPU-, GPU- oder native Sichtpruefung in diesem Quellpaket.
+
+## Phase D: tatsaechlich ausgewaehlte kombinierte fruehe Solo-Station (Quelle)
+
+- Der normale kombinierte Station+Industry+Storage-Solo-Spielstand (auch
+  ausdruecklich ausgewaehlter V7-Jetpack) hat Industrie als Capability schon
+  beim ersten Hauch. Die bisherige pauschale `industry_enabled()`-Sperre
+  verhinderte daher jeden Decor-Dither auch ohne gekaufte Maschine. Nur diese
+  fruehe tatsaechliche Originalstation mit aktivem, freigegebenem exaktem
+  World-/HD-/Owner-/Foot-/Parked-Pose-Witness ist neu zulaessig. Geoeffnete
+  Menues, unbekannte Assets/Faults, Netzwerk, Bewegungssitz und aktive
+  Jetpack-Thrust bleiben gesperrt.
+- Echte unveraenderte abgeschlossene lokale `confirmed_world_time`- und
+  Industry-Tick-Frontier, kein offener autoritativer Frame, kein gekaufter
+  Roboter und keine Materialisierungszeile, keine gebaute/freigelegte
+  Utility-Topologie und keine residente Industry-Zeile. Die tatsaechliche
+  angehaengte Original-Fleet muss dasselbe native Welt-/HD-Modellprofil
+  sowie die tatsaechlichen Research-Maschinenterme besitzen. Ihr bestehender
+  validierter Garage-Beleg ist komplett leer: kein bezahltes Fahrzeug,
+  Batteriestand, Kauf-/Ladeaufwand oder ausgewahltes Chassis. Kein behauptetes
+  sicheres spaeteres Industrie-/Flotten-/Automationsprofil. Die vorhandene
+  streng direkte tatsaechliche Owned-Tool-Pruefung (jede konfigurierte
+  erworbene Stufe sperrt weiterhin) bleibt unveraendert. Erwerb oder Verlust
+  irgendeines Belegs beendet/loescht die alte optische Lease ueber denselben
+  vorhandenen Guard. Kein neuer Gameplay-/Kontaktowner und keine entschaerfte
+  sichere sichtbare Alt-/Neu-Scene-/Cap-/Icicle-/Mask-/AABB-Freigabe.
+- E256-Terrain-Paaruebergang und sonstige fremde VisibilityRange-Leases sind
+  weiterhin exakt ausgeschlossen: vorhandener gemeinsamer `no_foreign_ranges`
+  darf keinen fremden Range als eigenen Beleg akzeptieren. Alter Decor-Root
+  bleibt rein visuell Ignore+NotShadowCaster; kanonischer neuer Originalcaster
+  allein. E250: echte fruehe kombinierte V7-Solo-Route mit originalem freiem
+  Stein/HD-Baumpaar (Low/Medium/High, Umkehr, Rebase), korrektes Stop/Restore
+  bei erster Maschine/Utility/konfigurierter Stufe und Terrain-Lease; keine
+  behauptete Abnahme spaeterer Automation/Netz/Shadow-LOD. Keine Tests,
+  Builds oder native GPU-Laeufe.
