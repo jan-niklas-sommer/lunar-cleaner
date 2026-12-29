@@ -1271,6 +1271,14 @@
       "text": "Acknowledging actual compiler 365891b1 E0277/E0599. Doti Dev2 B fixes global_extended_checkpoint preserving identity domain, Dev3 narrow StationAuthorityRead import. Core may fix the three exact separately reserved files. No local builds/tests.",
       "commit": "75b8dfb9",
       "at": "2026-12-29T18:26:49+00:00"
+    },
+    {
+      "id": "doti-c20f70cdf5ef",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Jan clarified 19:36: currently NO save migration; only after feature completion as separate decision. Preserve all old personal saves unchanged, no import/conversion/fallback across older Voxel or earlier Forest profiles. Current candidates use fresh separate same-profile slots and normal own save/load/rejoin only. No old/default switch. Current E249/E271 tickets updated.",
+      "commit": "fae0c4fc",
+      "at": "2026-12-29T18:38:14+00:00"
     }
   ],
   "claims": [
@@ -2058,5 +2066,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:37:27+00:00"
+  "reported_at": "2026-12-29T18:38:14+00:00"
 }
