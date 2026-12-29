@@ -3,7 +3,7 @@
 //! No scene reveal, support registration, mutable stage/vehicle assignment,
 //! new balance, second authority or purchase before the shared V5 owner.
 use super::*;
-use crate::global_station::{self,ClearStationTiles,FrozenStationSelection,StationAssetPin,StationAuthorityRead,
+use crate::global_extended_checkpoint::station::{self as global_station,ClearStationTiles,FrozenStationSelection,StationAssetPin,StationAuthorityRead,
     StationBounds,StationFrostRead,StationFrostScan,StationImportMeasurement,StationPurchaseIntent,StationQuoteRead,
     StationQuoteStatus,StationReference,StationSiteWitness,StationStage,VerifiedStationGeometry};
 use bevy::{math::Affine3A,mesh::{PrimitiveTopology,VertexAttributeValues},world_serialization::WorldAsset};

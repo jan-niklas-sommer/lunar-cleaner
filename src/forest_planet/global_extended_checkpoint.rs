@@ -12,7 +12,7 @@ use crate::{
     global_object_frost::GlobalObjectMarks,
     global_progress_stats::{self, GlobalProgressStats, MAX_STATS_BYTES, ProgressAuthority},
     global_research::{self, AuthorityMode, DebitResult, FrozenResearchProfile, GlobalResearch,
-        MAX_RESEARCH_BYTES, PaidRank, RankDebitQuote, ResearchAuthority, ResearchNode},
+        MAX_RESEARCH_BYTES, PaidRank, RankDebitQuote, ResearchAuthority, ResearchNode, ResearchTrack},
     global_save_adapter::{self, LoadedGlobal},
     global_story_adapter::GlobalStoryAdapter,
     global_supply::{self,bounded_rows,StoragePowerSnapshot},
@@ -28,19 +28,24 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::{collections::BTreeSet,path::Path,sync::Arc};
 #[path="../planet/daylight_core.rs"]
 mod industry_daylight;
+#[path="global_station.rs"]
+pub(crate) mod station;
+use station::{FrozenStationSelection,StationAdmittedTerms,StationPurchaseReceipt,StationStage};
 
 const LEDGER_SCHEMA:u16=2; // explicit persistent local external admissions; no old V3 import
-const MAX_ORDERS:usize=512+64+15+5;
+const MAX_ORDERS:usize=512+64+15+5+2; // at most Workshop + Hangar, no recurring stage rows
 const MAX_LEDGER_BYTES:usize=512*1024;
 const MAX_GARAGE_BYTES:usize=4096;
 const MAX_TIME_BYTES:usize=1024;
 pub const EXTENDED_SCHEMA:u16=3;
 pub const STORAGE_EXTENDED_SCHEMA:u16=4;
+pub const STATION_EXTENDED_SCHEMA:u16=5;
+const MAX_STATION_BYTES:usize=256;
 const MAX_STORAGE_POWER_BYTES:usize=128*1024;
 const FRAME_HEADER:usize=26;
 const SECTION_COUNT:usize=7;
 const SECTION_HEADER:usize=SECTION_COUNT*8;
-const MAX_EXTENDED_BYTES:usize=FRAME_HEADER+SECTION_HEADER+8+MAX_STORAGE_POWER_BYTES+MAX_FILE_BYTES
+const MAX_EXTENDED_BYTES:usize=FRAME_HEADER+SECTION_HEADER+8+MAX_STORAGE_POWER_BYTES+MAX_STATION_BYTES+MAX_FILE_BYTES
     +MAX_LEDGER_BYTES+MAX_INDUSTRY_BYTES+MAX_RESEARCH_BYTES+MAX_GARAGE_BYTES
     +MAX_STATS_BYTES+MAX_TIME_BYTES;
 
@@ -51,6 +56,8 @@ enum ExternalItem {
     Industry(IndustryItem),
     Research(ResearchNode),
     Vehicle(u8),
+    // Append only: existing V3/V4 postcard enum ordinals are unchanged.
+    Station{target:StationStage,source:u64,frame:u64},
 }
 #[derive(Clone,Copy,Debug,Serialize,Deserialize)]
 struct PaidOrder {order:SharedOrderId,item:ExternalItem,euros:f64}
@@ -72,11 +79,12 @@ impl PaidOrder {
             ExternalItem::Industry(IndustryItem::Robot{id,..})=>ItemKey::Robot(id.0),
             ExternalItem::Research(n)=>ItemKey::Research(n),
             ExternalItem::Vehicle(i)=>ItemKey::Vehicle(i),
+            ExternalItem::Station{target,..}=>ItemKey::Station(target),
         }
     }
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq,Ord,PartialOrd)]
-enum ItemKey {Building(u32),Robot(u32),Research(ResearchNode),Vehicle(u8)}
+enum ItemKey {Building(u32),Robot(u32),Research(ResearchNode),Vehicle(u8),Station(StationStage)}
 #[derive(Clone,Copy,Debug,Default,PartialEq,Serialize,Deserialize)]
 struct ChargeFrontier {
     last_confirmed_frame:Option<u64>,
@@ -204,6 +212,7 @@ impl SharedExternalLedger {
             ExternalItem::Industry(_)=>self.bindings.industry.is_some(),
             ExternalItem::Research(_)=>self.bindings.research.is_some(),
             ExternalItem::Vehicle(i)=>i<5&&self.bindings.fleet.is_some(),
+            ExternalItem::Station{target,frame,..}=>target!=StationStage::Base&&frame>0&&self.bindings.station.is_some(),
         };
         if !supported {return Err("external admission capability unavailable".into());}
         let seq=self.admitted[0].unwrap_or(0).checked_add(1).ok_or("external admission serial exhausted")?;
@@ -221,6 +230,14 @@ impl SharedExternalLedger {
     pub(crate) fn admit_vehicle(&mut self,world:WorldIdentity,tier:usize)->Result<LocalExternalAdmission,String> {
         let i=u8::try_from(tier).map_err(|_|"invalid vehicle admission tier")?;
         self.admit_local(world,ExternalItem::Vehicle(i))
+    }
+    /// The same live owner Arc used by every admitted external order. It
+    /// is not serialized and changes on detached restore, including the
+    /// case where a restored FrostSurface occupies the previous address.
+    pub(crate) fn authority_lifetime(&self)->&Arc<()> {&self.owner}
+    pub(crate) fn admit_station(&mut self,terms:&StationAdmittedTerms)->Result<LocalExternalAdmission,String>{
+        if !terms.matches_lifetime(&self.owner){return Err("foreign station order lifetime".into());}
+        self.admit_local(terms.world(),ExternalItem::Station{target:terms.target(),source:terms.source(),frame:terms.frame()})
     }
     fn matches_admission(&self,token:&LocalExternalAdmission,world:WorldIdentity,record:PendingAdmission)->bool {
         Arc::ptr_eq(&self.owner,&token.owner)&&self.world==world&&token.world==world
@@ -302,6 +319,27 @@ impl SharedExternalLedger {
         if debit_actual(e,record.euros).is_err(){return Ok(DebitResult::Rejected);}
         self.insert_record(record);
         Ok(DebitResult::Committed(order))
+    }
+    /// A station advances this actual same wallet only once. The native
+    /// caller has already consumed its current physical intent and holds
+    /// the distinct prepared publication capability. No free-form price or
+    /// post-debit stage insertion callback is accepted here.
+    pub(crate) fn debit_station(&mut self,e:&mut ExternalWalletDebit<'_>,terms:StationAdmittedTerms,
+        admission:LocalExternalAdmission,selection:&FrozenStationSelection,research:&GlobalResearch,
+        source:u64,frame:u64)->Result<StationPurchaseReceipt,String>{
+        let world=terms.world();let target=terms.target();let order=admission.order();
+        let record=PaidOrder{order,item:ExternalItem::Station{target,source:terms.source(),frame:terms.frame()},euros:terms.euros()};
+        self.resolve_admission(admission,world,PendingAdmission{order,item:record.item})?;
+        if !terms.matches_lifetime(&self.owner)||terms.source()!=source||terms.frame()!=frame||frame==0
+            ||!selection.matches_research(research)?||selection.price(target).map(f64::to_bits)!=Some(record.euros.to_bits()){
+            return Err("foreign or stale actual station debit terms".into());
+        }
+        let prior=self.validated_station(Some(selection),Some(research),source,Some(frame))?
+            .ok_or("actual station capability unavailable")?;
+        if target.predecessor()!=Some(prior.stage)||research.rank(ResearchTrack::Engineering)<1
+            ||prior.last_paid_frame.is_some_and(|last|last>=frame){return Err("station purchase prerequisite/frontier mismatch".into());}
+        self.commit(world,e,record)?;
+        Ok(StationPurchaseReceipt::from_paid(world,order,target,source,frame,record.euros))
     }
     pub fn confirmed_industry_order(&self,order:PaidIndustryOrder)->bool {
         self.orders.iter().any(|r|r.same(PaidOrder::industry(order)))
@@ -458,13 +496,57 @@ impl SharedExternalLedger {
         }
     }
 
+    /// Station ownership is derived from the exact complete canonical paid
+    /// rows, not a second mutable unlock state. Validate rank purchase order,
+    /// selected frozen costs, sequence and actual source/time frontiers.
+    /// A stage byte in a checkpoint never grants ownership by itself.
+    fn validated_station(&self,selection:Option<&FrozenStationSelection>,research:Option<&GlobalResearch>,
+        source:u64,frame:Option<u64>)->Result<Option<StationSnapshot>,String>{
+        if self.bindings.station.as_deref()!=selection.map(FrozenStationSelection::frozen_bytes){
+            return Err("foreign immutable selected station terms".into());
+        }
+        let Some(selection)=selection else{
+            if self.orders.iter().any(|r|matches!(r.item,ExternalItem::Station{..})){
+                return Err("paid station rows require explicit schema-5 profile".into());
+            }
+            return Ok(None);
+        };
+        let research=research.ok_or("actual station research owner missing")?;
+        if !selection.matches_research(research)?{return Err("station prices differ from actual frozen research".into());}
+        let frame=frame.ok_or("actual station ownership needs persisted world time")?;
+        let mut state=StationSnapshot::base();
+        let mut engineering_paid=false;
+        for row in &self.orders{
+            match row.item{
+                ExternalItem::Research(n) if n==(ResearchNode{track:ResearchTrack::Engineering,level:1})=>{
+                    engineering_paid=true;
+                }
+                ExternalItem::Station{target,source:paid_source,frame:paid_frame}=>{
+                    if !engineering_paid||research.rank(ResearchTrack::Engineering)<1
+                        ||target.predecessor()!=Some(state.stage)||selection.price(target).map(f64::to_bits)!=Some(row.euros.to_bits())
+                        ||paid_source>source||paid_frame==0||paid_frame>frame
+                        ||state.last_paid_frame.is_some_and(|f|paid_frame<=f)
+                        ||state.last_paid_source.is_some_and(|s|paid_source<s){return Err("invalid paid station stage/order/terms/frontier".into());}
+                    state.stage=target;state.last_paid_frame=Some(paid_frame);state.last_paid_source=Some(paid_source);
+                }
+                _=>{}
+            }
+        }
+        Ok(Some(state))
+    }
+    pub(crate) fn station_stage(&self,selection:&FrozenStationSelection,research:&GlobalResearch,
+        source:u64,frame:u64)->Result<StationStage,String>{
+        self.validated_station(Some(selection),Some(research),source,Some(frame))?
+            .map(|s|s.stage).ok_or_else(||"station capability unavailable".into())
+    }
     /// Mint a private full-spend proof only after every domain state agrees
     /// with the complete corresponding keyed paid records, not a subtotal
     /// asserted by the caller or a subset of the recorded purchases.
     fn prove(
         &self,industry:Option<&IndustryState>,research:Option<&GlobalResearch>,
-        garage:Option<(&ValidatedGarageLedger,&FleetProfiles)>,
-    )->Result<ValidatedExternalSpend,String> {
+        garage:Option<(&ValidatedGarageLedger,&FleetProfiles)>,station:Option<&FrozenStationSelection>,
+        source:u64,frame:Option<u64>,
+    )->Result<(ValidatedExternalSpend,Option<StationSnapshot>),String> {
         if self.pending.is_some() {return Err("unsettled external admission cannot be checkpointed".into());}
         if let Some(state)=industry {self.check_domain_frontier(state.checkpoint_order_frontier())?;}
         if let Some(state)=research {self.check_domain_frontier(state.checkpoint_order_frontier())?;}
@@ -481,9 +563,10 @@ impl SharedExternalLedger {
             return Err("research state not equal to full canonical external order ledger".into());
         }
         self.reconcile_garage(garage,paid_research_machine_factors(research)?,industry.and_then(IndustryState::storage_power_evidence))?;
+        let stage=self.validated_station(station,research,source,frame)?;
         let total=self.orders.iter().map(|r|r.euros).sum::<f64>()+self.garage_charge_total;
         if !total.is_finite()||total<0.0 {return Err("external spend overflow".into());}
-        Ok(ValidatedExternalSpend {total,addition_count:self.charge_count()?.checked_add(self.orders.len() as u64+14).ok_or("external count overflow")?})
+        Ok((ValidatedExternalSpend {total,addition_count:self.charge_count()?.checked_add(self.orders.len() as u64+14).ok_or("external count overflow")?},stage))
     }
     fn snapshot(&self,source_frontier:u64)->Result<LedgerSnapshot,String> {
         if self.pending.is_some() {return Err("cannot persist unsettled external admission".into());}
@@ -703,11 +786,13 @@ pub struct ExtendedProfiles {
     pub configured_heat:bool, // explicit new E266 capability, never legacy migration
     pub(crate) storage_power:bool, // explicit new schema-4 Solo capability
     pub(crate) normal_scene:Option<FrozenNormalSceneTerms>, // immutable separate selected Solo profile
+    pub(crate) station:Option<FrozenStationSelection>, // explicit schema-5 normal scene + actual Solo Fleet
 }
 #[derive(PartialEq)]
 struct FrozenBindings {
     industry:Option<Vec<u8>>,industry_environment:Option<Vec<u8>>,research:Option<Vec<u8>>,fleet:Option<Vec<u8>>,
     progress_stats:bool,world_time:bool,configured_heat:bool,storage_power:bool,normal_scene:Option<Vec<u8>>,
+    station:Option<Vec<u8>>,
 }
 impl FrozenBindings {
     fn new(profiles:&ExtendedProfiles)->Result<Self,String> {
@@ -722,8 +807,16 @@ impl FrozenBindings {
             return Err("storage power needs actual timed industry and fleet".into());
         }
         if profiles.normal_scene.is_some()&&(!profiles.world_time||!profiles.progress_stats||profiles.research.is_none()
-            ||profiles.industry.is_some()||profiles.fleet.is_some()||profiles.storage_power){
-            return Err("selected normal scene initially needs timed Solo tools/research/stats only".into());
+            ||profiles.industry.is_some()||profiles.storage_power||profiles.fleet.is_some()!=profiles.station.is_some()){
+            return Err("selected normal scene requires exact timed Solo tools/research/stats or explicit station+Fleet".into());
+        }
+        if let Some(station)=profiles.station.as_ref(){
+            let normal=profiles.normal_scene.as_ref().ok_or("actual station requires original normal scene")?;
+            let research=profiles.research.as_ref().ok_or("actual station requires actual Engineering research")?;
+            if !station.matches_plan_bytes(normal.homebase_selection())||!station.matches_frozen_research(&research.frozen_identity_bytes()?)
+                ||profiles.fleet.is_none()||profiles.industry.is_some()||profiles.storage_power{
+                return Err("station requires exact original selected plan/prices and actual Solo Fleet consumer".into());
+            }
         }
         Ok(Self {
             industry:profiles.industry.as_ref().map(IndustrySettings::frozen_identity_bytes).transpose()?,
@@ -738,6 +831,7 @@ impl FrozenBindings {
             }).transpose()?,
             progress_stats:profiles.progress_stats,world_time:profiles.world_time,configured_heat:profiles.configured_heat,storage_power:profiles.storage_power,
             normal_scene:profiles.normal_scene.as_ref().map(FrozenNormalSceneTerms::frozen_bytes).transpose()?,
+            station:profiles.station.as_ref().map(|s|s.frozen_bytes().to_vec()),
         })
     }
 }
@@ -792,7 +886,22 @@ pub(crate) fn validated_extended_identity(
         industry_identity.as_deref(),binding.research.as_deref(),binding.fleet.as_deref(),
         binding.progress_stats,binding.world_time,binding.configured_heat,fleet_wire_terms,
     )?;
-    if let Some(scene)=binding.normal_scene.as_deref(){identity.with_normal_scene(scene)}else{Ok(identity)}
+    match (binding.normal_scene.as_deref(),binding.station.as_deref()){
+        (Some(scene),Some(station))=>identity.with_normal_station_scene(scene,station),
+        (Some(scene),None)=>identity.with_normal_scene(scene),
+        (None,None)=>Ok(identity),
+        _=>Err("station identity requires original selected normal scene".into()),
+    }
+}
+/// Redundant bounded stage marker: authoritative ownership/spend is the
+/// canonical shared ledger. This independent V5 section must exactly equal
+/// the derived paid stage and its last genuine source/frame. Currently the
+/// stage is only publishable at neutral original joint state; moving joint
+/// persistence is a later true native consumer, not guessed on restore.
+#[derive(Clone,Copy,Debug,Eq,PartialEq,Serialize,Deserialize)]
+struct StationSnapshot{version:u16,stage:StationStage,last_paid_source:Option<u64>,last_paid_frame:Option<u64>}
+impl StationSnapshot{
+    fn base()->Self{Self{version:1,stage:StationStage::Base,last_paid_source:None,last_paid_frame:None}}
 }
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct GarageSnapshot {
@@ -825,6 +934,7 @@ pub struct ExtendedCheckpoint {
     stats:Option<Vec<u8>>,
     time:Option<WorldTimeSnapshot>,
     storage_power:Option<StoragePowerSnapshot>,
+    station:Option<StationSnapshot>,
 }
 pub struct ExtendedLoaded {
     pub core:LoadedGlobalCheckpoint,
@@ -924,7 +1034,14 @@ pub fn capture_extended_checkpoint(
     if profiles.storage_power!=storage_power.is_some()||profiles.storage_power&&expected_mode!=AuthorityMode::NormalSolo{
         return Err("storage power capture requires exact actual Solo capability".into());
     }
-    let proof=parts.ledger.prove(parts.industry,parts.research,parts.garage.zip(profiles.fleet.as_ref()))?;
+    let time=parts.time.map(|t|t.snapshot());
+    let (proof,station)=parts.ledger.prove(parts.industry,parts.research,parts.garage.zip(profiles.fleet.as_ref()),
+        profiles.station.as_ref(),frontier,time.map(|t|t.confirmed_frame))?;
+    if let Some((stage,selection))=station.zip(profiles.station.as_ref()){
+        if !witness.confirmed_saved_station(stage.stage,selection,frost){
+            return Err("actual selected paid station geometry/neutral support witness unavailable".into());
+        }
+    }
     if economy.research_heat_factors()!=paid_research_heat_factors(parts.research)? {
         return Err("actual effective heat does not match the confirmed paid research ranks".into());
     }
@@ -939,7 +1056,6 @@ pub fn capture_extended_checkpoint(
     };
     let loaded=restore_wallet(context,core.forest(),&proof,profiles.configured_heat)?;
     global_checkpoint::restore_checkpoint_structure(context,&core,expected,loaded,actual_profile)?;
-    let time=parts.time.map(|t|t.snapshot());
     if let Some(t)=time {
         t.validate(actual_profile).map_err(str::to_string)?;
         if let Some(industry)=parts.industry {
@@ -961,7 +1077,7 @@ pub fn capture_extended_checkpoint(
         industry:parts.industry.map(|s|s.capture_chunk(owner)).transpose()?,
         research:parts.research.map(|s|s.capture_chunk(owner)).transpose()?,
         garage:parts.garage.zip(profiles.fleet.as_ref()).map(|(p,f)|GarageSnapshot::capture(p,f,machine)).transpose()?,
-        stats:parts.stats.map(|s|s.capture_chunk(owner)).transpose()?,time,storage_power,
+        stats:parts.stats.map(|s|s.capture_chunk(owner)).transpose()?,time,storage_power,station,
     })
 }
 
@@ -986,6 +1102,8 @@ pub fn encode_extended_checkpoint(cp:&ExtendedCheckpoint)->Result<Vec<u8>,String
     let garage=encode_optional(cp.garage.as_ref())?;
     let time=encode_optional(cp.time.as_ref())?;
     let storage=encode_optional(cp.storage_power.as_ref())?;
+    let station=encode_optional(cp.station.as_ref())?;
+    if cp.storage_power.is_some()&&cp.station.is_some(){return Err("unsupported mixed storage/station checkpoint".into());}
     let mut sections:Vec<&[u8]>=vec![
         &core,&ledger,cp.industry.as_deref().unwrap_or(&[]),cp.research.as_deref().unwrap_or(&[]),
         &garage,cp.stats.as_deref().unwrap_or(&[]),&time,
@@ -995,6 +1113,9 @@ pub fn encode_extended_checkpoint(cp:&ExtendedCheckpoint)->Result<Vec<u8>,String
     let schema=if cp.storage_power.is_some(){
         if storage.is_empty(){return Err("missing required schema-4 storage evidence".into());}
         sections.push(&storage);limits.push(MAX_STORAGE_POWER_BYTES);STORAGE_EXTENDED_SCHEMA
+    }else if cp.station.is_some(){
+        if station.is_empty(){return Err("missing required schema-5 station stage".into());}
+        sections.push(&station);limits.push(MAX_STATION_BYTES);STATION_EXTENDED_SCHEMA
     }else{EXTENDED_SCHEMA};
     if sections[0].is_empty()||sections[1].is_empty()
         || sections.iter().zip(limits).any(|(b,max)|b.len()>max){
@@ -1020,9 +1141,9 @@ pub(crate) fn parse_extended(bytes:&[u8])->Result<ExtendedCheckpoint,String> {
         return Err("not an explicit extended checkpoint".into());
     }
     let schema=u16::from_le_bytes(bytes[8..10].try_into().unwrap());
-    let storage=match schema{EXTENDED_SCHEMA=>false,STORAGE_EXTENDED_SCHEMA=>true,
-        _=>return Err("unsupported extended checkpoint schema".into())};
-    let section_header=SECTION_HEADER+if storage{8}else{0};
+    let (storage,station)=match schema{EXTENDED_SCHEMA=>(false,false),STORAGE_EXTENDED_SCHEMA=>(true,false),
+        STATION_EXTENDED_SCHEMA=>(false,true),_=>return Err("unsupported extended checkpoint schema".into())};
+    let section_header=SECTION_HEADER+if storage||station{8}else{0};
     let payload=&bytes[FRAME_HEADER..];
     if payload.len()<section_header{return Err("truncated extended section header".into());}
     if u64_at(bytes,10)!=payload.len() as u64||u64_at(bytes,18)!=checksum(payload) {
@@ -1031,6 +1152,7 @@ pub(crate) fn parse_extended(bytes:&[u8])->Result<ExtendedCheckpoint,String> {
     let mut limits=vec![MAX_FILE_BYTES,MAX_LEDGER_BYTES,MAX_INDUSTRY_BYTES,MAX_RESEARCH_BYTES,
         MAX_GARAGE_BYTES,MAX_STATS_BYTES,MAX_TIME_BYTES];
     if storage{limits.push(MAX_STORAGE_POWER_BYTES);}
+    if station{limits.push(MAX_STATION_BYTES);}
     let mut previous=section_header;
     let mut sections:[&[u8];SECTION_COUNT+1]=[&[];SECTION_COUNT+1];
     for (i,max) in limits.into_iter().enumerate() {
@@ -1048,6 +1170,7 @@ pub(crate) fn parse_extended(bytes:&[u8])->Result<ExtendedCheckpoint,String> {
         ledger:decode_required(sections[1])?,industry:chunk(2),research:chunk(3),
         garage:decode_optional(sections[4])?,stats:chunk(5),time:decode_optional(sections[6])?,
         storage_power:if storage{Some(decode_required(sections[7])?)}else{None},
+        station:if station{Some(decode_required(sections[7])?)}else{None},
     })
 }
 
@@ -1069,6 +1192,12 @@ pub trait ExtendedSceneWitness {
     /// fabricated hidden resource or a generic no-scene capability.
     fn confirmed_scanner_catalogue(&self,_forest:&ForestWorldIdentity)->bool{false}
     fn confirmed_robot_consumer(&self,_forest:&ForestWorldIdentity)->bool{false}
+    /// A paid Workshop/Hangar requires real exact original model geometry,
+    /// current neutral mechanical support/occupancy and the SAME detached
+    /// candidate frost. A tools-only witness cannot grant a paid stage.
+    fn confirmed_saved_station(&self,stage:StationStage,_selection:&FrozenStationSelection,_frost:&FrostSurface)->bool{
+        stage==StationStage::Base
+    }
     /// Full original candidate robot/paid-building topology, including
     /// persisted assigned route waypoints. No trust in current rendered roots.
     fn confirmed_saved_robot_topology(&self,robots:&std::collections::BTreeMap<crate::global_automation::RobotId,crate::global_automation::Robot>,
@@ -1175,7 +1304,7 @@ fn restore_extended_payload(
 )->Result<ExtendedLoaded,String> {
     if context.sandbox||!sections_match(profiles,cp.industry.is_some(),cp.research.is_some(),
         cp.garage.is_some(),cp.stats.is_some(),cp.time.is_some())
-        ||profiles.storage_power!=cp.storage_power.is_some()
+        ||profiles.storage_power!=cp.storage_power.is_some()||profiles.station.is_some()!=cp.station.is_some()
         ||(profiles.storage_power||profiles.normal_scene.is_some())&&!matches!(expectation.authority,AuthorityExpectation::Solo)
         || cp.ledger.world!=expected_world||cp.core.source_sequence()<expectation.minimum_source_sequence
         || cp.core.network().is_some_and(|n|n.world!=expected_world)
@@ -1243,7 +1372,14 @@ fn restore_extended_payload(
     validate_scanner_rank(research.as_ref(),profiles,context.profile.identity(),witness)?;
     validate_robot_rank(research.as_ref(),profiles,mode,context.profile.identity(),witness)?;
     let garage=cp.garage.as_ref().zip(profiles.fleet.as_ref()).map(|(g,f)|g.restore(f,machine)).transpose()?;
-    let proof=ledger.prove(industry.as_ref(),research.as_ref(),garage.as_ref().zip(profiles.fleet.as_ref()))?;
+    let (proof,station)=ledger.prove(industry.as_ref(),research.as_ref(),garage.as_ref().zip(profiles.fleet.as_ref()),
+        profiles.station.as_ref(),frontier,raw_time.map(|t|t.confirmed_frame))?;
+    if station!=cp.station{return Err("saved station stage differs from exact canonical paid orders".into());}
+    if let Some((stage,selection))=station.zip(profiles.station.as_ref()){
+        if !witness.confirmed_saved_station(stage.stage,selection,&prepared.frost){
+            return Err("detached original paid station geometry/neutral support witness unavailable".into());
+        }
+    }
     // Drop the detached pre-wallet view before restoring the complete spend.
     drop(old_owner);
     let mut loaded=restore_prepared_wallet(context,cp.core.forest(),&proof,prepared)?;
@@ -1383,11 +1519,25 @@ pub fn validate_extended_successor(old:&ExtendedCheckpoint,new:&ExtendedCheckpoi
         || old.stats.is_some()!=new.stats.is_some()
         || old.time.is_some()!=new.time.is_some()
         ||old.storage_power.is_some()!=new.storage_power.is_some()
+        ||old.station.is_some()!=new.station.is_some()
         || old.ledger.orders.len()>new.ledger.orders.len()
         || !old.ledger.orders.iter().zip(&new.ledger.orders).all(|(a,b)|a.same(*b))
         || !paid_suffix_after_admission(old.ledger.admitted,&new.ledger.orders[old.ledger.orders.len()..])
         || old.ledger.garage_charge_total>new.ledger.garage_charge_total
     {return Err("extended checkpoint loses/reorders accepted purchases or capability".into());}
+    if let (Some(a),Some(b))=(old.station,new.station){
+        if a.version!=b.version||a.stage>b.stage||a.last_paid_frame>b.last_paid_frame||a.last_paid_source>b.last_paid_source
+            ||a.stage==b.stage&&a!=b{return Err("station stage or prior paid frontier rollback".into());}
+        let closed=old.time.ok_or("old station checkpoint misses actual world time")?.confirmed_frame;
+        let prior_source=old.ledger.source_frontier;
+        // Cannot insert a stage purchase in a previously closed frame or
+        // earlier source history, including previously denied serials.
+        for row in &new.ledger.orders[old.ledger.orders.len()..]{
+            if let ExternalItem::Station{source,frame,..}=row.item{
+                if frame<=closed||source<prior_source{return Err("retroactive station purchase in closed prior checkpoint".into());}
+            }
+        }
+    }
     validate_charge_frames(&old.ledger.charge)?;
     validate_charge_frames(&new.ledger.charge)?;
     let old_latest=old.ledger.charge.iter().filter_map(|c|c.last_confirmed_frame).max().unwrap_or(0)

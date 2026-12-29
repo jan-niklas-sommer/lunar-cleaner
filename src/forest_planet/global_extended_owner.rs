@@ -7,7 +7,8 @@ use crate::{
     global_automation::{JobId,Robot,RobotId,RobotKind,RobotQuote,WorkIntent,WorkPermit},
     global_checkpoint::{CheckpointContext,CheckpointExpectation},
     global_extended_checkpoint::{self,ExtendedCapture,ExtendedCheckpoint,ExtendedLoaded,ExtendedProfiles,
-        ExtendedSceneWitness,FrozenIndustryEnvironment,FrozenNormalSceneTerms,GarageDebitKey,LocalExternalAdmission,SharedExternalLedger},
+        ExtendedSceneWitness,FrozenIndustryEnvironment,FrozenNormalSceneTerms,GarageDebitKey,LocalExternalAdmission,SharedExternalLedger,
+        station::{FrozenStationSelection,PreparedStationPublication,StationAuthorityRead,StationPurchaseIntent,StationPurchaseReceipt,StationStage}},
     global_vegetation_icicles::owner_tree_bank::VerifiedOwnerTreeBank,
     preview_world_support::NormalHomebasePlan,
     global_industry_state::{IndustryAuthority,IndustryDebitQuote,IndustryFrame,IndustryItem,IndustrySettings,
@@ -25,7 +26,7 @@ use crate::{
     replica::WorldIdentity,save::ForestWorldIdentity,thaw::{FINE_FACE_RESOLUTION,FrostCell,FrostSurface,FrostTileSnapshot,FrostTileState,ThawDelta},
 };
 use bevy::{math::DVec3,prelude::Resource};
-use std::{collections::BTreeMap,fs,net::SocketAddrV4,path::Path};
+use std::{collections::BTreeMap,fs,net::SocketAddrV4,path::Path,sync::Arc};
 
 /// Explicit new-game capabilities, no fallback on archived/legacy saves.
 #[derive(Clone,Copy,Debug)]
@@ -79,7 +80,7 @@ fn load_profiles_with_storage(root:&Path,select:ExtendedSelection,storage_power:
     }).transpose()?;
     let fleet=select.fleet.then(||FleetProfiles::from_toml(&balance)?.for_global_field(FINE_FACE_RESOLUTION)).transpose()?;
     Ok(ExtendedProfiles{industry,industry_environment,research,fleet,progress_stats:select.progress_stats,world_time:select.world_time,
-        configured_heat:select.configured_heat,storage_power,normal_scene:None})
+        configured_heat:select.configured_heat,storage_power,normal_scene:None,station:None})
 }
 fn load_normal_profiles(start:&SessionStart<'_>,selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank)
     ->Result<ExtendedProfiles,String>{
@@ -89,6 +90,29 @@ fn load_normal_profiles(start:&SessionStart<'_>,selection:ExtendedSelection,plan
     let mut profiles=load_profiles(start.asset_root,selection)?;
     profiles.normal_scene=Some(FrozenNormalSceneTerms::verified(start.terrain,start.layout,start.spawn.direction,start.asset_root,plan,bank)?);
     Ok(profiles)
+}
+/// New explicit normal station profile; existing selected tools-only
+/// Normal is not broadened. Engineering1 must have its actual local Fleet
+/// capacity/drive consumer, no free rank or invented station price.
+fn load_station_profiles(start:&SessionStart<'_>,selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank)
+    ->Result<ExtendedProfiles,String>{
+    if start.sandbox||selection.industry||!selection.fleet||!selection.world_time||!selection.progress_stats||selection.research.is_none(){
+        return Err("explicit normal station requires timed Solo research/tools and actual Fleet; no industry/storage yet".into());
+    }
+    let mut profiles=load_profiles(start.asset_root,selection)?;
+    profiles.normal_scene=Some(FrozenNormalSceneTerms::verified(start.terrain,start.layout,start.spawn.direction,start.asset_root,plan,bank)?);
+    let campaign=match selection.research.ok_or("actual station research profile missing")?{
+        ResearchProfileSource::Balancing=>start.asset_root.join("balancing.toml"),
+        ResearchProfileSource::Standard=>start.asset_root.join("campaign-profiles/standard.toml"),
+        ResearchProfileSource::PlaytestKompakt=>start.asset_root.join("campaign-profiles/playtest_kompakt.toml"),
+    };
+    let source=fs::read_to_string(&campaign).map_err(|e|format!("{}: {e}",campaign.display()))?;
+    let station=FrozenStationSelection::for_plan(plan,&source)?;
+    let research=profiles.research.as_ref().ok_or("actual station research profile missing")?;
+    if !station.matches_frozen_research(&research.frozen_identity_bytes()?)||station.profile_id()!=research.id(){
+        return Err("station campaign prices do not match actual selected frozen research".into());
+    }
+    profiles.station=Some(station);Ok(profiles)
 }
 fn context<'a>(start:&SessionStart<'a>)->CheckpointContext<'a> {
     CheckpointContext{profile:start.profile,layout:start.layout,story_settings:start.story_settings,
@@ -109,7 +133,17 @@ impl PreparedExtendedSession {
     pub(crate) fn fleet_profile(&self)->Option<&FleetProfiles>{self.owner.fleet_profile()}
     pub(crate) fn normal_homebase_selection(&self)->Option<&[u8]>{self.owner.normal_homebase_selection()}
     pub(crate) fn normal_tree_profile_tag(&self)->Option<u64>{self.owner.normal_tree_profile_tag()}
+    pub(crate) fn station_selection(&self)->Option<&FrozenStationSelection>{self.owner.station_selection()}
+    pub(crate) fn station_stage(&self)->Result<Option<StationStage>,String>{
+        if self.station_selection().is_none(){return Ok(None);}
+        Ok(Some(self.owner.station_read(&self.bridge)?.paid_stage()))
+    }
     pub(crate) fn finish(self,fleet:Option<&mut Fleet>)->Result<(GlobalSessionBridge,ExtendedSessionOwner),String> {
+        // A selected paid station/Fleet+HD scene must finish only with its
+        // real prepared native support/publication transaction. The old
+        // Fleet-only finish cannot publish restored paid geometry or even
+        // unlock the as-yet unproven combined HD vehicle path.
+        if self.station_selection().is_some(){return Err("selected original station requires actual prepared Fleet+HD scene publication".into());}
         let Self{bridge,owner,saved_garage}=self;
         match (owner.fleet_profile(),fleet,saved_garage) {
             (None,None,None)=>{},
@@ -127,6 +161,25 @@ impl PreparedExtendedSession {
             _=>return Err("actual native fleet/capability mismatch".into()),
         }
         Ok((bridge,owner))
+    }
+}
+/// One read of the actual selected canonical ledger, rank, balance and
+/// active frame. No independent stage state or station-local owner epoch.
+pub(crate) struct StationOwnerRead<'a,'p>{
+    world:WorldIdentity,lifetime:&'a Arc<()>,selection:&'a FrozenStationSelection,stage:StationStage,
+    source:u64,frame:u64,rank:u8,balance:f64,publication:Option<&'a PreparedStationPublication<'p>>,
+}
+impl StationAuthorityRead for StationOwnerRead<'_,'_>{
+    fn authority_lifetime(&self)->&Arc<()>{self.lifetime}
+    fn world(&self)->WorldIdentity{self.world}
+    fn source_sequence(&self)->u64{self.source}
+    fn confirmed_frame(&self)->u64{self.frame}
+    fn selected_station_terms(&self)->Option<&[u8]>{Some(self.selection.frozen_bytes())}
+    fn paid_stage(&self)->StationStage{self.stage}
+    fn engineering_rank(&self)->u8{self.rank}
+    fn balance(&self)->f64{self.balance}
+    fn support_and_checkpoint_ready(&self,target:StationStage)->bool{
+        self.publication.is_some_and(|p|p.matches(self.selection,target,self))
     }
 }
 #[derive(Resource)]
@@ -151,6 +204,14 @@ impl ExtendedSessionOwner {
     pub(crate) fn fresh_normal_solo(start:&SessionStart<'_>,selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank)
         ->Result<PreparedExtendedSession,String>{
         let profiles=load_normal_profiles(start,selection,plan,bank)?;
+        Self::fresh_solo_from_profiles(start,profiles)
+    }
+    /// Explicit separately selected schema-5 source. Native must install
+    /// actual original HD+Fleet support/scene before enabling this route;
+    /// the existing production Normal constructor stays unchanged.
+    pub(crate) fn fresh_station_solo(start:&SessionStart<'_>,selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank)
+        ->Result<PreparedExtendedSession,String>{
+        let profiles=load_station_profiles(start,selection,plan,bank)?;
         Self::fresh_solo_from_profiles(start,profiles)
     }
     fn fresh_solo_from_profiles(start:&SessionStart<'_>,profiles:ExtendedProfiles)->Result<PreparedExtendedSession,String>{
@@ -239,6 +300,11 @@ impl ExtendedSessionOwner {
     pub(crate) fn resume_selected_normal_solo(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,plan:&NormalHomebasePlan,
         bank:&VerifiedOwnerTreeBank,minimum_source:u64,witness:&impl ExtendedSceneWitness)->Result<PreparedExtendedSession,String>{
         let profiles=load_normal_profiles(start,selection,plan,bank)?;
+        Self::resume_selected_solo_from_profiles(start,path,profiles,minimum_source,witness)
+    }
+    pub(crate) fn resume_selected_station_solo(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,plan:&NormalHomebasePlan,
+        bank:&VerifiedOwnerTreeBank,minimum_source:u64,witness:&impl ExtendedSceneWitness)->Result<PreparedExtendedSession,String>{
+        let profiles=load_station_profiles(start,selection,plan,bank)?;
         Self::resume_selected_solo_from_profiles(start,path,profiles,minimum_source,witness)
     }
     fn resume_selected_solo_from_profiles(start:&SessionStart<'_>,path:&Path,profiles:ExtendedProfiles,
@@ -365,6 +431,51 @@ impl ExtendedSessionOwner {
             return Err("foreign or faulted native extended owner".into());
         }
         Ok(())
+    }
+    pub(crate) fn station_selection(&self)->Option<&FrozenStationSelection>{self.profiles.station.as_ref()}
+    pub(crate) fn station_read<'a>(&'a self,bridge:&GlobalSessionBridge)->Result<StationOwnerRead<'a,'a>,String>{
+        self.station_read_for_publication(bridge,None)
+    }
+    pub(crate) fn station_read_for_publication<'a,'p>(&'a self,bridge:&GlobalSessionBridge,publication:Option<&'a PreparedStationPublication<'p>>)
+        ->Result<StationOwnerRead<'a,'p>,String>{
+        self.check_bridge(bridge)?;
+        if self.mode!=AuthorityMode::NormalSolo{return Err("actual station is local Solo only".into());}
+        let selection=self.station_selection().ok_or("explicit actual station capability unavailable")?;
+        let research=self.research.as_ref().ok_or("actual station research unavailable")?;
+        let source=bridge.source_sequence().ok_or("missing actual station source")?;
+        let clock=bridge.confirmed_world_time().ok_or("actual station needs confirmed authority time")?;
+        let stage=self.ledger.station_stage(selection,research,source,clock.confirmed_frame)?;
+        let frame=bridge.extended_active_frame().map_or(0,|f|f.frame);
+        if frame!=0&&frame!=clock.confirmed_frame{return Err("mixed station authority frame".into());}
+        let balance=bridge.economy().ok_or("actual station wallet unavailable")?.balance();
+        Ok(StationOwnerRead{world:self.world,lifetime:self.ledger.authority_lifetime(),selection,stage,
+            source,frame,rank:research.rank(ResearchTrack::Engineering),balance,publication})
+    }
+    /// Canonical paid station transaction. As long as native source is only
+    /// inspected (no paid original physical support prepared), there is no
+    /// PreparedStationPublication to pass: UI remains explicitly disabled.
+    /// Confirm the actual same-frame intent before allocating its unique
+    /// shared order, debit the existing bridge wallet exactly once, then
+    /// release the already-prepared infallible native publication. A declined
+    /// wallet command consumes its admitted serial but creates no paid row.
+    pub(crate) fn purchase_local_station(&mut self,bridge:&mut GlobalSessionBridge,intent:StationPurchaseIntent,
+        publication:PreparedStationPublication<'_>)->Result<StationPurchaseReceipt,String>{
+        let (terms,source,frame)={
+            let read=self.station_read_for_publication(bridge,Some(&publication))?;
+            if !publication.matches(read.selection,publication.target(),&read){return Err("foreign prepared station publication".into());}
+            let terms=intent.confirm(read.selection,&read)?;
+            if terms.target()!=publication.target(){return Err("prepared publication differs from actual station intent".into());}
+            (terms,read.source,read.frame)
+        };
+        let mut admission=Some(self.ledger.admit_station(&terms)?);
+        let selection=self.profiles.station.as_ref().expect("validated selected station");
+        let research=self.research.as_ref().expect("validated actual station research");
+        let result=bridge.with_extended_wallet(self.world,|wallet|self.ledger.debit_station(wallet,terms,
+            admission.take().expect("single actual station admission"),selection,research,source,frame));
+        if let Some(token)=admission.take(){self.ledger.cancel_local(token)?;}
+        let receipt=result?;
+        publication.publish(receipt);
+        Ok(receipt)
     }
     /// Capture one single authoritative frame and pass its validated bound
     /// checkpoint to the requested synchronous native publication operation.
