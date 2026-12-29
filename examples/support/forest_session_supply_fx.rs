@@ -16,15 +16,18 @@ struct Desired{surface:SupplyFlowSurface,cue:Cue}
 struct Attachment{surface:SupplyFlowSurface,own:Handle<StandardMaterial>}
 struct Variant{original:Handle<StandardMaterial>,cue:Cue,own:Handle<StandardMaterial>}
 #[derive(Resource,Default)]
-struct SupplyFx{lifetime:Option<(u64,replica::WorldIdentity)>,attached:BTreeMap<Entity,Attachment>,variants:Vec<Variant>}
+struct SupplyFx{lifetime:Option<(u64,replica::WorldIdentity)>,seen_frame:Option<u64>,blocked_through:Option<u64>,
+    frame_surfaces:BTreeSet<Entity>,attached:BTreeMap<Entity,Attachment>,variants:Vec<Variant>}
 
 /// The existing fieldbook visual owner calls these in its actual lifetime.
 /// No standalone game, new clock, per-particle system or second renderer.
 pub(super) fn install(app:&mut App){app.init_resource::<SupplyFx>();}
 fn restore(world:&mut World,a:Attachment){
     let e=a.surface.entity;
-    if world.get::<Mesh3d>(e).is_some_and(|m|m.0.id()==a.surface.mesh)
-        &&world.get::<MeshMaterial3d<StandardMaterial>>(e).is_some_and(|m|m.0==a.own){
+    // This private derived material is our exact lease. A scene/mesh swap
+    // may leave it installed on the same entity; remove our emissive override
+    // even then, never overwrite a different current material handle.
+    if world.get::<MeshMaterial3d<StandardMaterial>>(e).is_some_and(|m|m.0==a.own){
         world.entity_mut(e).insert(MeshMaterial3d(a.surface.original));
     }
 }
@@ -35,7 +38,20 @@ impl SupplyFx{
         if let Some(mut assets)=world.get_resource_mut::<Assets<StandardMaterial>>(){
             for v in std::mem::take(&mut self.variants){assets.remove(v.own.id());}
         }else{self.variants.clear();}
-        self.lifetime=None;
+        self.lifetime=None;self.seen_frame=None;self.blocked_through=None;self.frame_surfaces.clear();
+    }
+    fn block(&mut self,world:&mut World,context:Option<((u64,replica::WorldIdentity),u64)>){
+        self.restore_all(world);self.frame_surfaces.clear();
+        // Observe the actual confirmed frame even while focus/Book/model
+        // proof is unavailable. Re-entry into that same closed flow is not
+        // a new positive transfer. If no current context exists, suppress
+        // our last actually observed frame until a newer one is confirmed.
+        if let Some((lifetime,frame))=context{
+            if self.lifetime!=Some(lifetime){self.clear(world);self.lifetime=Some(lifetime);}
+            self.blocked_through=Some(frame.max(self.seen_frame.unwrap_or(0)).max(self.blocked_through.unwrap_or(0)));
+        }else if let Some(frame)=self.seen_frame{
+            self.blocked_through=Some(frame.max(self.blocked_through.unwrap_or(0)));
+        }
     }
     fn variant(&mut self,world:&mut World,original:&Handle<StandardMaterial>,cue:Cue,phase:u64)->Option<Handle<StandardMaterial>>{
         let mut assets=world.get_resource_mut::<Assets<StandardMaterial>>()?;
@@ -47,7 +63,7 @@ impl SupplyFx{
         material.emissive=LinearRgba::new(e.red+g.red,e.green+g.green,e.blue+g.blue,e.alpha);
         if let Some(v)=self.variants.iter_mut().find(|v|&v.original==original&&v.cue==cue){
             if assets.get(&v.own).is_some_and(|m|m.emissive==material.emissive){return Some(v.own.clone());}
-            if let Some(m)=assets.get_mut(&v.own){*m=material;return Some(v.own.clone());}
+            if let Some(mut m)=assets.get_mut(&v.own){*m=material;return Some(v.own.clone());}
             v.own=assets.add(material);return Some(v.own.clone());
         }
         if self.variants.len()>=MAX_VARIANTS{return None;}
@@ -61,7 +77,17 @@ fn glow(cue:Cue,phase:u64)->LinearRgba{
     let quantized=(phase/3)%16;let pulse=0.52+0.18*(quantized as f32*std::f32::consts::TAU/16.).sin();
     match cue{Cue::Power=>LinearRgba::new(0.12*pulse,0.80*pulse,0.53*pulse,1.),Cue::Gas=>LinearRgba::new(0.9*pulse,0.38*pulse,0.09*pulse,1.)}
 }
-struct Current{lifetime:(u64,replica::WorldIdentity),phase:u64,desired:Vec<Desired>}
+struct Current{lifetime:(u64,replica::WorldIdentity),confirmed_frame:u64,phase:u64,desired:Vec<Desired>}
+/// Minimal source context read even for an unavailable visual. No guessed
+/// flow or world clock: only the same actual local/Host extended owner.
+fn confirmed_context(world:&World)->Option<((u64,replica::WorldIdentity),u64)>{
+    let generation=world.get_resource::<NativeVisualSession>()?.fleet_visual_generation()?;
+    let bridge=&world.get_resource::<NativeSessionPlay>()?.bridge;
+    let owner=world.get_resource::<global_extended_owner::ExtendedSessionOwner>()?;
+    let identity=owner.world_identity();
+    if !matches!(bridge.role(),SessionRole::Solo|SessionRole::Host)||bridge.extended_world_identity()!=Some(identity){return None;}
+    Some(((generation,identity),bridge.confirmed_world_time()?.confirmed_frame))
+}
 fn current(world:&World)->Option<Current>{
     let generation=world.get_resource::<NativeVisualSession>()?.fleet_visual_generation()?;
     if world.get_resource::<cozy_menu::FieldState>().is_none_or(|s|!s.is_hidden())
@@ -114,7 +140,7 @@ fn current(world:&World)->Option<Current>{
             if let Some(s)=presentation.flow_surfaces(world,target,None,pilot.frame){append(s,Cue::Power);}
         }
     }
-    Some(Current{lifetime:(generation,owner.world_identity()),phase:time.phase_tick,desired})
+    Some(Current{lifetime:(generation,owner.world_identity()),confirmed_frame:flow.confirmed_frame,phase:time.phase_tick,desired})
 }
 /// After actual native object scene and Transform/Visibility propagation,
 /// after owner frame close, before render extraction. Only material handles
@@ -122,23 +148,39 @@ fn current(world:&World)->Option<Current>{
 pub(super) fn present(world:&mut World){
     if !world.contains_resource::<SupplyFx>(){return;}
     world.resource_scope(|world,mut fx:Mut<SupplyFx>|{
-        let Some(Current{lifetime,phase,desired})=current(world)else{fx.restore_all(world);return;};
+        let Some(Current{lifetime,confirmed_frame,phase,desired})=current(world)else{
+            let context=confirmed_context(world);fx.block(world,context);return;
+        };
         if fx.lifetime!=Some(lifetime){fx.clear(world);fx.lifetime=Some(lifetime);}
-        let keep:BTreeSet<_>=desired.iter().map(|d|d.surface.entity).collect();
+        if fx.blocked_through.is_some_and(|f|confirmed_frame<=f)||fx.seen_frame.is_some_and(|f|confirmed_frame<f){
+            // No replay of a previously hidden confirmed positive frame.
+            // Keep normal uninterrupted same-frame display until a new tick.
+            fx.block(world,Some((lifetime,confirmed_frame)));return;
+        }
+        let new_frame=fx.seen_frame!=Some(confirmed_frame);
+        let available:BTreeSet<_>=desired.iter().map(|d|d.surface.entity).collect();
+        if new_frame{fx.frame_surfaces=available;}
+        else{fx.frame_surfaces.retain(|e|available.contains(e));}
+        // A single lost connector/cable proof is also irreversible for this
+        // confirmed frame, even when other sources remain continuously valid.
+        fx.seen_frame=Some(confirmed_frame);fx.blocked_through=None;
+        let keep=fx.frame_surfaces.clone();
         let stale:Vec<_>=fx.attached.keys().copied().filter(|e|!keep.contains(e)).collect();
         for e in stale{if let Some(a)=fx.attached.remove(&e){restore(world,a);}}
         for d in desired{
             let e=d.surface.entity;
-            if world.get::<Mesh3d>(e).is_none_or(|m|m.0.id()!=d.surface.mesh){if let Some(a)=fx.attached.remove(&e){restore(world,a);}continue;}
+            if !keep.contains(&e){continue;}
+            if world.get::<Mesh3d>(e).is_none_or(|m|m.0.id()!=d.surface.mesh){fx.frame_surfaces.remove(&e);if let Some(a)=fx.attached.remove(&e){restore(world,a);}continue;}
             if fx.attached.get(&e).is_some_and(|a|a.surface.mesh!=d.surface.mesh||a.surface.original!=d.surface.original||a.surface.cable!=d.surface.cable){
                 if let Some(a)=fx.attached.remove(&e){restore(world,a);}
+                if !new_frame{fx.frame_surfaces.remove(&e);continue;}
             }
             let expected=fx.attached.get(&e).map(|a|&a.own).unwrap_or(&d.surface.original);
-            if world.get::<MeshMaterial3d<StandardMaterial>>(e).is_none_or(|m|&m.0!=expected){fx.attached.remove(&e);continue;}
+            if world.get::<MeshMaterial3d<StandardMaterial>>(e).is_none_or(|m|&m.0!=expected){fx.frame_surfaces.remove(&e);fx.attached.remove(&e);continue;}
             let own=if d.surface.cable{
                 world.resource_scope(|w,mut p:Mut<IndustryPresentation>|p.flow_cable_material(w,glow(Cue::Power,phase)))
             }else{fx.variant(world,&d.surface.original,d.cue,phase)};
-            let Some(own)=own else{if let Some(a)=fx.attached.remove(&e){restore(world,a);}continue;};
+            let Some(own)=own else{fx.frame_surfaces.remove(&e);if let Some(a)=fx.attached.remove(&e){restore(world,a);}continue;};
             if world.get::<MeshMaterial3d<StandardMaterial>>(e).is_some_and(|m|m.0!=own){world.entity_mut(e).insert(MeshMaterial3d(own.clone()));}
             fx.attached.insert(e,Attachment{surface:d.surface,own});
         }

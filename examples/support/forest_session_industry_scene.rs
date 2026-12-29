@@ -930,7 +930,7 @@ impl IndustryPresentation{
         let mut original=assets.get(idle)?.clone();original.emissive=glow;
         if let Some(active)=self.flow_cable.as_ref(){
             if assets.get(active).is_some_and(|m|m.emissive==glow){return Some(active.clone());}
-            if let Some(m)=assets.get_mut(active){*m=original;return Some(active.clone());}
+            if let Some(mut m)=assets.get_mut(active){*m=original;return Some(active.clone());}
         }
         let handle=assets.add(original);self.flow_cable=Some(handle.clone());Some(handle)
     }
