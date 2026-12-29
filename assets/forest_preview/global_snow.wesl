@@ -28,21 +28,54 @@ fn layer(uv:vec2<f32>,dx:vec2<f32>,dy:vec2<f32>)->SnowLayer {
     slope=slope/max(1.0,length(slope)/0.85);
     return SnowLayer(color,orm,slope);
 }
+// Tiny physical-space angular aggregates, not animated bright dots. One
+// bounded integer seed per signed chart cell; when the footprint cannot
+// resolve the facets this whole additional branch costs nothing.
+struct CrystalFacet {slope:vec2<f32>,amount:f32,}
+fn crystal_hash(cell:vec2<i32>,salt:u32)->u32 {
+    var h=bitcast<u32>(cell.x)*0x9e3779b9u;
+    h^=bitcast<u32>(cell.y)*0x85ebca6bu;
+    h^=salt;
+    h^=h>>16u;h*=0x7feb352du;h^=h>>15u;
+    return h;
+}
+fn crystal_facet(chart:vec2<f32>,aa:f32,salt:u32)->CrystalFacet {
+    let xy=chart/0.042; // 4.2 cm aggregate scale on the actual curved surface
+    let cell=vec2<i32>(floor(xy));
+    let seed=crystal_hash(cell,salt);
+    let local=fract(xy)-vec2<f32>(0.5);
+    let jitter=(vec2<f32>(f32(seed&255u),f32((seed>>8u)&255u))/255.0-vec2<f32>(0.5))*0.16;
+    // Seeded grain orientation, no sine/no time/no view-dependent seed.
+    let direction=normalize(vec2<f32>(f32((seed>>16u)&255u),f32((seed>>24u)&255u))/127.5-vec2<f32>(1.0));
+    let across=vec2<f32>(-direction.y,direction.x);
+    let xy_rotated=vec2<f32>(dot(local-jitter,direction),dot(local-jitter,across));
+    let diamond=0.90*abs(xy_rotated.x)+1.16*abs(xy_rotated.y);
+    let border=1.0-smoothstep(0.34,0.48,max(abs(local.x),abs(local.y)));
+    // Strictly zero on integer cell borders before the hash changes. Smooth
+    // coverage and angular creases at the conservative screen footprint.
+    let edge=(1.0-smoothstep(0.27-aa,0.27+aa,diamond))*border;
+    let crease_x=2.0*smoothstep(-aa,aa,xy_rotated.x)-1.0;
+    let crease_y=2.0*smoothstep(-aa,aa,xy_rotated.y)-1.0;
+    let slope=(direction*crease_x*0.20+across*crease_y*0.16)*edge;
+    let amount=edge*(0.62+0.38*f32((seed>>7u)&255u)/255.0);
+    return CrystalFacet(slope,amount);
+}
 @fragment
 fn fragment(in:VertexOutput,@builtin(front_facing) is_front:bool)->FragmentOutput {
-    @if(VISIBILITY_RANGE_DITHER)
-    visibility_range_dither(in.position,in.visibility_range_dither);
-    var input=pbr_input_from_standard_material(in,is_front);
     // Actual streamed-world origin and rotation (not camera position or per
     // chunk UV). Both sides of a streaming seam see the same body coordinates.
     let p=origin_and_detail.xyz+body_from_world*in.world_position.xyz;
-    // Differentiate the small local positions rather than subtracting large
-    // absolute coordinates at each neighboring pixel.
+    // Differentiate small local positions before dither/nonuniform branches,
+    // rather than subtracting large absolute coordinates at nearby pixels.
     let dx=body_from_world*dpdx(in.world_position.xyz);
     let dy=body_from_world*dpdy(in.world_position.xyz);
     let span=max(length(dx),length(dy));
+    @if(VISIBILITY_RANGE_DITHER)
+    visibility_range_dither(in.position,in.visibility_range_dither);
+    var input=pbr_input_from_standard_material(in,is_front);
     let strength=origin_and_detail.w;
     let fade=(1.0-smoothstep(0.035*strength,0.16*strength,span))*strength;
+    var scatter=0.0;
     if fade>0.0 {
         let n=normalize(body_from_world*input.N);
         let sign_n=vec3<f32>(select(-1.0,1.0,n.x>=0.0),select(-1.0,1.0,n.y>=0.0),select(-1.0,1.0,n.z>=0.0));
@@ -71,10 +104,47 @@ fn fragment(in:VertexOutput,@builtin(front_facing) is_front:bool)->FragmentOutpu
             +vec3<f32>(sign_n.z*c.slope.x,c.slope.y,0.0)*weights.z;
         let tangent=slope-n*dot(n,slope);
         input.N=normalize(input.N+transpose(body_from_world)*tangent*(0.30*fade));
+        // Existing material contract: Balanced=0.62, High=1. Only High adds
+        // resolved microfacets; low/far uses the exact original mip-filtered
+        // pigment and normal. The finest relief is fully gone well before a
+        // cell reaches a pixel, preventing glitter and cross-LOD moire.
+        if strength>0.95 {
+            let microfade=1.0-smoothstep(0.006,0.017,span);
+            if microfade>0.0 {
+                let aa=clamp(0.70*span/0.042,0.025,0.29);
+                let ca=crystal_facet(vec2<f32>(-sign_n.x*p.z,p.y),aa,0x68bc21ebu);
+                let cb=crystal_facet(vec2<f32>(p.x,-sign_n.y*p.z),aa,0x02e5be93u);
+                let cc=crystal_facet(vec2<f32>(sign_n.z*p.x,p.y),aa,0x967a889bu);
+                let amount=(ca.amount*weights.x+cb.amount*weights.y+cc.amount*weights.z)*microfade;
+                let micro_slope=vec3<f32>(0.0,ca.slope.y,-sign_n.x*ca.slope.x)*weights.x
+                    +vec3<f32>(cb.slope.x,0.0,-sign_n.y*cb.slope.y)*weights.y
+                    +vec3<f32>(sign_n.z*cc.slope.x,cc.slope.y,0.0)*weights.z;
+                let micro_tangent=micro_slope-n*dot(n,micro_slope);
+                input.N=normalize(input.N+transpose(body_from_world)*micro_tangent*(0.58*microfade));
+                // Restrict local smoothness to the actual inherited roughness;
+                // never make a coarse original smoother than 0.48 or turn an
+                // already finer material rougher. No added metallic/emissive.
+                let rough=input.material.perceptual_roughness;
+                input.material.perceptual_roughness=max(min(0.48,rough),rough-0.13*amount);
+            }
+            // Low-cost optical edge-scatter surrogate using actual geometric
+            // normal/view and original AO/roughness. No second light loop or
+            // depth/SSS buffer; later modulate existing *lit* radiance only.
+            let grazing=1.0-clamp(abs(dot(input.world_normal,input.V)),0.0,1.0);
+            scatter=smoothstep(0.35,0.90,grazing)*fade*clamp(orm.r,0.45,1.0)
+                *clamp(input.material.perceptual_roughness,0.0,1.0);
+        }
     }
     input.material.base_color=alpha_discard(input.material.flags,input.material.alpha_cutoff,input.material.base_color);
     apply_decals(&input);
     var out:FragmentOutput;
-    out.color=main_pass_post_lighting_processing(input,apply_pbr_lighting(input));
+    var lit=apply_pbr_lighting(input);
+    if scatter>0.0 {
+        // Preserve the actual light colour and black/shadowed response. Soft
+        // slightly cooler grazing fill, at most 9.5%, never white emissive
+        // snow dots or invented sunlight in an unlit scene.
+        lit=vec4<f32>(lit.rgb*(vec3<f32>(1.0)+vec3<f32>(0.045,0.070,0.095)*scatter),lit.a);
+    }
+    out.color=main_pass_post_lighting_processing(input,lit);
     return out;
 }
