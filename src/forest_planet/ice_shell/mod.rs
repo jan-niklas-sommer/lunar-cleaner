@@ -1,0 +1,485 @@
+//! Frost presenter for the active, paired E244 scene. Cold meshes are shared
+//! by exact GLB and LOD. Only a confirmed edit gets a private, disposable skin.
+//! No save state, instrument budget, currency, collider or ground writes here.
+use super::{BuildingVertexWitness, CLEAR, positions, visible_node};
+use crate::{
+    global_decor_render::{
+        DecorBodyPose,
+        ice_material::{IcePalette, IceSettings},
+        nature_species,
+    },
+    global_decor_runtime::GlobalDecorRuntime,
+    global_decor_stream::{DecorAnchor, DecorId},
+    global_object_frost::{
+        ActiveObjectGeometry, ConfirmedObjectFrostRead, DeformedObjectMesh, DeformedObjectRestMap,
+        IceFrostAttachment, ObjectMarkEntry, ObjectPresentationStamp, active_geometry,
+        current_vegetation_root, frost_contact_tag,
+    },
+    preview_scene_contact::{SceneContactTag, TreeSurface},
+    preview_snow_coverage::SnowCoverageMode,
+    preview_streaming_mesh::LocalFrame,
+};
+use bevy::{
+    camera::primitives::{Aabb, MeshAabb},
+    light::NotShadowCaster,
+    mesh::Indices,
+    prelude::*,
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+mod geometry;
+use geometry::{Family, Skin};
+#[cfg(test)]
+mod clearance_tests;
+
+/// These authored pieces were previously solid even after their surroundings
+/// thawed. Feed them to the *existing* Y-normal presenter. Never select
+/// lights, moving parts, base materials or the separately certified chimney.
+pub(super) fn authored_deposit(w: &World, mesh: Entity, name: &str) -> bool {
+    let Some((role, serial)) = name.rsplit_once('_') else {
+        return false;
+    };
+    if serial.parse::<u16>().is_err() {
+        return false;
+    }
+    let material = match role {
+        "Frost_Fenstereis" | "Frost_Fluegel_Fenstereis" => "Ice",
+        "Frost_Bank" | "Frost_Fluegel_Bank" | "Frost_Gelaender" | "Frost_Veranda"
+        | "Frost_Stufe" | "Frost_Fass" | "Frost_Gaube" | "Frost_Holz" | "Frost_Topf"
+        | "Frost_Balkon" | "Frost_Ofen" | "Frost_Ofenrohr" | "Frost_Kiste" | "Frost_Schild" => {
+            "Snow"
+        }
+        _ => return false,
+    };
+    w.contains_resource::<IcePalette>()
+        && w.get::<bevy::gltf::GltfMaterialName>(mesh)
+            .is_some_and(|m| m.0 == material)
+}
+
+fn family(anchor: &DecorAnchor) -> Option<Family> {
+    match anchor {
+        DecorAnchor::Building(b) => Some(Family::House(b.model)),
+        DecorAnchor::Vegetation(v) => nature_family(nature_species(v).stem),
+        DecorAnchor::Road(_) => None,
+    }
+}
+
+fn nature_family(stem: &str) -> Option<Family> {
+    if stem.starts_with("trees/")
+        || stem.starts_with("conifers/")
+        || stem.starts_with("shrub-flower/bush")
+        || stem.ends_with("/berry_bush")
+        || stem.ends_with("/fallen_log")
+        || stem.ends_with("/root_stump")
+    {
+        Some(Family::Wood)
+    } else if stem.starts_with("rocks-deadwood/") {
+        Some(Family::Rock)
+    } else {
+        None // no inflated alpha cards, blades of grass or tiny flowers
+    }
+}
+
+struct Template {
+    skin: Skin,
+    mesh: Handle<Mesh>,
+    bounds: Aabb,
+}
+struct Draw {
+    near: Entity,
+    far: Entity,
+    level: usize,
+    geometry: ActiveObjectGeometry,
+}
+struct Coat {
+    root: Entity,
+    base: Entity,
+    paired: Option<Entity>,
+    pose: DecorBodyPose,
+    frame: LocalFrame,
+    template: Arc<Template>,
+    draw: Option<Draw>,
+    local: Option<Skin>,
+    owned: Option<Handle<Mesh>>,
+    applied: Vec<ObjectMarkEntry>,
+    moving: bool,
+}
+
+impl Coat {
+    fn spawn(&mut self, w: &mut World, id: DecorId, palette: &IcePalette) -> Option<()> {
+        let tr = self.pose.transform(self.frame);
+        let mut spawn = |far| {
+            w.spawn((
+                Mesh3d(self.template.mesh.clone()),
+                MeshMaterial3d(if far {
+                    palette.distant.clone()
+                } else {
+                    palette.near.clone()
+                }),
+                palette.range(far),
+                tr,
+                GlobalTransform::from(tr),
+                self.template.bounds,
+                Visibility::Inherited,
+                InheritedVisibility::VISIBLE,
+                NotShadowCaster,
+            ))
+            .id()
+        };
+        let near = spawn(false);
+        let far = spawn(true);
+        // Both views use the exact same mesh and transform. One token, even
+        // inside the dither transition. A cleared triangle belongs to neither.
+        w.entity_mut(near).insert(IceFrostAttachment {
+            id,
+            base: self.base,
+            paired_frost: self.paired,
+            produced_frame: self.frame,
+        });
+        let Some((geometry, tag)) = active_geometry(w, near).ok().zip(
+            frost_contact_tag(w, near, SnowCoverageMode::ShaderVertexAlpha)
+                .ok()
+                .flatten(),
+        ) else {
+            w.despawn(near);
+            w.despawn(far);
+            return None;
+        };
+        w.entity_mut(near).insert((
+            tag,
+            TreeSurface::Caps(vec![(self.template.skin.tris.len(), None)]),
+        ));
+        self.draw = Some(Draw {
+            near,
+            far,
+            level: palette.level,
+            geometry,
+        });
+        Some(())
+    }
+
+    fn remove_render(&mut self, w: &mut World) {
+        if let Some(draw) = self.draw.take() {
+            for e in [draw.near, draw.far] {
+                if w.get_entity(e).is_ok() {
+                    w.despawn(e);
+                }
+            }
+        }
+        if let Some(h) = self.owned.take() {
+            w.resource_mut::<Assets<Mesh>>().remove(h.id());
+        }
+        self.local = None;
+        self.moving = false;
+    }
+
+    fn publish(&mut self, w: &mut World) -> Option<()> {
+        let skin = self.local.as_ref()?;
+        let Some(mesh) = skin.mesh() else {
+            self.remove_render(w);
+            return Some(());
+        };
+        let draw = self.draw.as_ref()?;
+        let live = positions(&mesh)?.to_vec();
+        let Some(Indices::U32(idx)) = mesh.indices() else {
+            return None;
+        };
+        let indices = idx.clone();
+        let count = indices.len() / 3;
+        let bounds = mesh.get_aabb()?;
+        let mut assets = w.resource_mut::<Assets<Mesh>>();
+        let handle = if let Some(h) = &self.owned {
+            *assets.get_mut(h)? = mesh;
+            h.clone()
+        } else {
+            let h = assets.add(mesh);
+            self.owned = Some(h.clone());
+            h
+        };
+        let map = DeformedObjectRestMap::new(
+            draw.geometry,
+            self.template.mesh.id(),
+            handle.id(),
+            skin.vertices.iter().map(|v| v.rest().as_dvec3()).collect(),
+            live,
+            indices,
+        )?;
+        w.entity_mut(draw.near).insert((
+            DeformedObjectMesh,
+            map,
+            TreeSurface::Caps(vec![(count, None)]),
+        ));
+        for e in [draw.near, draw.far] {
+            w.entity_mut(e).insert((Mesh3d(handle.clone()), bounds));
+        }
+        Some(())
+    }
+
+    fn update(
+        &mut self,
+        w: &mut World,
+        palette: &IcePalette,
+        frame: LocalFrame,
+        marks: &dyn ConfirmedObjectFrostRead,
+        entries: &[ObjectMarkEntry],
+        step: f32,
+        fresh: bool,
+    ) -> Option<()> {
+        if self.draw.is_none() {
+            // A completely retracted skin has no draw transforms or picker
+            // tokens. Retain its proof only for this exact confirmed source.
+            self.frame = frame;
+            return Some(());
+        }
+        let draw = self.draw.as_mut()?;
+        if self.frame != frame {
+            let tr = self.pose.transform(frame);
+            for e in [draw.near, draw.far] {
+                w.entity_mut(e).insert((tr, GlobalTransform::from(tr)));
+            }
+            w.get_mut::<IceFrostAttachment>(draw.near)?.produced_frame = frame;
+            self.frame = frame;
+        }
+        if draw.level != palette.level {
+            w.entity_mut(draw.near).insert(palette.range(false));
+            w.entity_mut(draw.far).insert(palette.range(true));
+            draw.level = palette.level;
+        }
+        let dirty = self.applied != entries;
+        if dirty {
+            let changed: Vec<_> = entries
+                .iter()
+                .enumerate()
+                .filter_map(|(i, m)| (self.applied.get(i) != Some(m)).then_some(m))
+                .collect();
+            let skin = self.local.get_or_insert_with(|| self.template.skin.clone());
+            skin.confirm(draw.geometry, self.pose, marks, &changed, fresh)?;
+            self.applied = entries.to_vec();
+        }
+        if dirty || self.moving {
+            self.moving = self.local.as_mut()?.advance(step);
+            self.publish(w)?;
+        }
+        Some(())
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Coatings {
+    templates: BTreeMap<String, Arc<Template>>,
+    rejected: BTreeSet<String>,
+    active: BTreeMap<DecorId, Coat>,
+    owners: BTreeMap<Entity, DecorId>,
+    presented: Option<LocalFrame>,
+    exempt: Vec<(DecorId, Entity)>,
+}
+
+impl super::GlobalBuildingFrostDeform {
+    /// Conjunct for wind, pollen and outgoing visual-only LOD admission.
+    /// A vanished snow cap says nothing about ice on the original foliage.
+    /// Missing, stale, unsupported or still retreating skins never certify it.
+    pub(crate) fn original_ice_clear(
+        &self,
+        world: &World,
+        id: DecorId,
+        scene: Entity,
+        frame: LocalFrame,
+        stamp: ObjectPresentationStamp,
+    ) -> bool {
+        let c = &self.coatings;
+        if self.mark_revision != Some(stamp) || c.presented != Some(frame) {
+            return false;
+        }
+        let Some(root) = current_vegetation_root(world, id, scene) else {
+            return false;
+        };
+        let Some(coat) = c.active.get(&id) else {
+            // Only a known, explicitly excluded species such as grass.
+            // A failed GLB, missing scene or unloaded shader is not an exemption.
+            return c.exempt.contains(&(id, scene));
+        };
+        coat.root == root
+            && coat.base == scene
+            && coat.frame == frame
+            && coat.draw.is_none()
+            && coat.owned.is_none()
+            && !coat.moving
+            && !coat.applied.is_empty()
+            && self.mark_cache.get(&id) == Some(&coat.applied)
+    }
+}
+impl Coatings {
+    pub(super) fn clear(&mut self, w: &mut World) {
+        for (_, mut c) in std::mem::take(&mut self.active) {
+            c.remove_render(w);
+        }
+        self.owners.clear();
+        self.presented = None;
+        self.exempt.clear();
+        // Last strong handle releases every shared Bevy asset on session reset.
+        self.templates.clear();
+        self.rejected.clear();
+    }
+    pub(super) fn witness(&self, e: Entity, i: usize) -> Option<BuildingVertexWitness> {
+        let c = self.active.get(self.owners.get(&e)?)?;
+        if c.draw.as_ref()?.near != e {
+            return None;
+        }
+        let v = c
+            .local
+            .as_ref()
+            .unwrap_or(&c.template.skin)
+            .vertices
+            .get(i)?;
+        Some(BuildingVertexWitness {
+            rest_mesh: v.rest(),
+            current_mesh: v.live(),
+            rest_plane: v.rest(),
+            current_plane: v.live(),
+            support_y: v.base.y,
+            shown: v.shown,
+        })
+    }
+
+    pub(super) fn sync(
+        &mut self,
+        w: &mut World,
+        d: &GlobalDecorRuntime,
+        marks: &dyn ConfirmedObjectFrostRead,
+        frame: LocalFrame,
+        cache: &BTreeMap<DecorId, Vec<ObjectMarkEntry>>,
+        dt: f32,
+    ) {
+        self.presented = None;
+        self.exempt.clear();
+        let Some(palette) = w.get_resource::<IcePalette>().cloned() else {
+            if !self.active.is_empty() {
+                self.clear(w);
+            }
+            return;
+        };
+        if !w.resource::<Assets<Shader>>().contains(&palette.shader) {
+            if !self.active.is_empty() {
+                self.clear(w);
+            }
+            return;
+        }
+        let step = dt.min(0.1) / palette.settings.schmelze_s;
+        self.active.retain(|&id, c| {
+            let valid = d.presence(id).is_some_and(|p| {
+                p.visible.is_some()
+                    && p.root == c.root
+                    && p.active_main == Some(c.base)
+                    && p.active_frost == c.paired
+            }) && visible_node(w, c.root)
+                && visible_node(w, c.base)
+                && c.paired.is_none_or(|e| visible_node(w, e))
+                && match c.draw.as_ref() {
+                    Some(dr) => w.get_entity(dr.near).is_ok() && w.get_entity(dr.far).is_ok(),
+                    // Re-sample a completed object if its own confirmed marks
+                    // change, even if a different frost attachment took the hit.
+                    None => cache.get(&id) == Some(&c.applied),
+                };
+            if !valid {
+                if let Some(draw) = &c.draw {
+                    self.owners.remove(&draw.near);
+                }
+                c.remove_render(w);
+            }
+            valid
+        });
+        for r in d.residents() {
+            let id = r.id();
+            let entries = cache.get(&id).map_or(&[][..], Vec::as_slice);
+            let fresh = !self.active.contains_key(&id);
+            if fresh {
+                let Some(family) = family(&r.anchor) else {
+                    if matches!(r.anchor, DecorAnchor::Vegetation(_))
+                        && let Some(p) = d.presence(id)
+                        && p.visible.is_some()
+                        && let Some(scene) = p.active_main
+                    {
+                        self.exempt.push((id, scene));
+                    }
+                    continue;
+                };
+                let Some(p) = d.presence(id) else {
+                    continue;
+                };
+                let (Some(base), Some(_)) = (p.active_main, p.visible) else {
+                    continue;
+                };
+                if !visible_node(w, p.root)
+                    || !visible_node(w, base)
+                    || matches!(family, Family::House(_))
+                        && p.active_frost.is_none_or(|e| !visible_node(w, e))
+                {
+                    continue;
+                }
+                let Some(&pose) = w.get::<DecorBodyPose>(p.root) else {
+                    continue;
+                };
+                let Some(path) = w.get::<Name>(base).map(Name::as_str) else {
+                    continue;
+                };
+                if self.rejected.contains(path) {
+                    continue;
+                }
+                let template = if let Some(t) = self.templates.get(path) {
+                    t.clone()
+                } else {
+                    let Some(skin) = Skin::from_scene(w, p.root, base, family, palette.settings)
+                    else {
+                        warn!("ICE_SHELL: no supported exposed triangles in {path}");
+                        self.rejected.insert(path.to_owned());
+                        continue;
+                    };
+                    let path = path.to_owned();
+                    let mesh = skin.mesh().expect("nonempty frozen surface");
+                    let bounds = mesh.get_aabb().expect("frozen surface has vertices");
+                    let mesh = w.resource_mut::<Assets<Mesh>>().add(mesh);
+                    let t = Arc::new(Template { skin, mesh, bounds });
+                    self.templates.insert(path, t.clone());
+                    t
+                };
+                let mut coat = Coat {
+                    root: p.root,
+                    base,
+                    paired: p.active_frost,
+                    pose,
+                    frame,
+                    template,
+                    draw: None,
+                    local: None,
+                    owned: None,
+                    applied: Vec::new(),
+                    moving: false,
+                };
+                if coat.spawn(w, id, &palette).is_none() {
+                    continue;
+                }
+                self.owners.insert(coat.draw.as_ref().unwrap().near, id);
+                self.active.insert(id, coat);
+            }
+            let c = self.active.get_mut(&id).unwrap();
+            let token = c.draw.as_ref().map(|dr| dr.near);
+            let valid = c
+                .update(w, &palette, frame, marks, entries, step, fresh)
+                .is_some();
+            if !valid || c.draw.is_none() {
+                if let Some(e) = token {
+                    self.owners.remove(&e);
+                }
+                if !valid {
+                    warn!("ICE_SHELL: rejected unconfirmed or invalid geometry on {id:?}");
+                    c.remove_render(w);
+                    self.active.remove(&id);
+                }
+            }
+        }
+        self.templates.retain(|_, t| Arc::strong_count(t) > 1);
+        self.presented = Some(frame);
+    }
+}
