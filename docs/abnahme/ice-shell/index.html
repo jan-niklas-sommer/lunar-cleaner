@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Eisplanet · Eis und Tauwetter</title>
+<style>
+:root{color-scheme:dark;--ink:#f7f5ea;--muted:#a9c2c8;--edge:#37525c;--ice:#a6e2f1;--warm:#f6cb97;--bg:#10232b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",sans-serif}
+main{width:min(94%,1600px);margin:auto;padding:clamp(16px,3vh,36px) 0}
+header,footer,.brand,.controls,.films,button,.switches{display:flex;align-items:center;gap:12px}
+header,footer,.controls{justify-content:space-between}
+header{margin-bottom:clamp(18px,3.2vh,36px)}
+svg{display:block;flex-shrink:0}
+.brand svg{color:var(--ice)}
+small{display:block;letter-spacing:.16em;text-transform:uppercase;font-size:11px;font-weight:650;color:var(--ice)}
+h1,h2,p{margin:0}
+h1,h2{font:500 clamp(26px,2.4vw,36px)/1.2 Georgia,serif;letter-spacing:-.02em}
+button,select{background:transparent;border:1px solid var(--edge);color:inherit;border-radius:8px;cursor:pointer;font:inherit}
+button,select,.original{padding:9px 14px;font-weight:550;font-size:14px}
+button:hover,select:hover,.original:hover{border-color:var(--ice);background:#243d46}
+.films button:first-child{background:var(--warm);color:#232e33;border-color:var(--warm)}
+.films button:first-child:hover{background:#ffdfb8}
+a{color:var(--ice);text-underline-offset:4px}
+:focus-visible{outline:3px solid var(--warm);outline-offset:3px}
+.workspace{display:grid;grid-template-columns:clamp(195px,17vw,244px) minmax(0,1fr);gap:clamp(14px,2.4vw,42px)}
+nav{display:flex;flex-direction:column;gap:4px}
+nav button{padding:7px;gap:12px;text-align:left;border-color:transparent;line-height:1.28}
+nav button[aria-pressed=true]{background:#24404a;color:var(--ice);border-color:#4e737e}
+nav img{display:block;width:60px;height:38px;object-fit:cover;border-radius:4px}
+article{min-width:0}
+figure{margin:0;position:relative;overflow:hidden;border-radius:10px;background:#1f363f;aspect-ratio:16/9;isolation:isolate;--cut:50%}
+figure img,figure input{position:absolute;inset:0;width:100%;height:100%;margin:0;user-select:none;pointer-events:none}
+#right{clip-path:inset(0 0 0 var(--cut))}
+figure input{opacity:0;pointer-events:auto;cursor:ew-resize;z-index:3;touch-action:pan-y}
+figure:focus-within{outline:3px solid var(--warm);outline-offset:4px}
+.line{position:absolute;left:var(--cut);top:0;bottom:0;width:2px;transform:translateX(-1px);background:white;box-shadow:0 0 6px #08233099;pointer-events:none}
+.line svg{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);filter:drop-shadow(0 2px 6px #10232b55)}
+.labels{display:flex;justify-content:space-between;position:absolute;inset:14px 14px auto;pointer-events:none;gap:5px}
+.labels span{padding:5px 11px;background:#0e202bd9;color:white;font-size:13px;border-radius:5px}
+.controls{margin:15px 0 12px}
+.switches{gap:7px}
+select{max-width:100%;min-width:0;background:var(--bg)}
+.original{text-decoration:none;border:1px solid var(--edge);border-radius:8px}
+#swap{padding:9px 12px}
+#detail{color:var(--muted);max-width:90ch;font-size:15px}
+footer{border-top:1px solid var(--edge);margin-top:24px;padding-top:14px;font-size:13px;color:var(--muted)}
+dialog{background:var(--bg);color:var(--ink);border:1px solid var(--edge);border-radius:14px;width:min(94vw,1400px);padding:16px}
+dialog::backdrop{background:#061218e8}
+dialog header{margin-bottom:14px}
+video{display:block;width:100%;max-height:76vh;background:#08151b}
+@media(min-width:1000px){main{max-width:min(1600px,calc(167vh + 30px))}}
+@media(max-width:920px){
+ .workspace{display:block}
+ nav{flex-direction:row;overflow-x:auto;margin-bottom:12px;padding:4px}
+ nav button{white-space:nowrap;gap:8px}
+ nav img{width:45px;height:30px}
+ .films{gap:6px}
+ .original{display:none}
+}
+@media(max-width:650px){
+ main{width:94%}
+ header{flex-wrap:wrap;margin-bottom:8px}
+ .films{width:100%}
+ .films button{flex:1;justify-content:center}
+ .controls{gap:4px;margin:12px 0}
+ button,select,.original{font-size:13px;padding:8px}
+ .switches{min-width:0;flex:1}
+ select{width:100%}
+ #swap{padding:8px}
+ .labels{inset:8px 8px auto}
+ .labels span{font-size:11px;padding:3px 7px}
+ footer{flex-wrap:wrap}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div class="brand">
+  <svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+   <g id="arm"><path d="M24 3V45 M18 8L24 13L30 8 M18 40L24 35L30 40"/></g>
+   <use href="#arm" transform="rotate(60 24 24)"/><use href="#arm" transform="rotate(120 24 24)"/>
+   <path d="M24 17L30 20.5V27.5L24 31L18 27.5V20.5Z" fill="#10232b"/>
+  </svg>
+  <div><small>Eisplanet · Waldplanet</small><h1>Eis und Tauwetter</h1></div>
+ </div>
+ <div class="films">
+  <button data-film="freilegen"><svg width="14" height="14" fill="currentColor" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 1L13 7 2 13Z"/></svg>Schmelzfilm</button>
+  <button data-film="entfernung">Kamerafahrt</button>
+ </div>
+</header>
+<div class="workspace">
+ <nav id="scenes" aria-label="Motiv"></nav>
+ <article>
+  <figure>
+   <img id="left" alt="">
+   <img id="right" alt="">
+   <div class="line"><svg width="42" height="42" viewBox="0 0 42 42" aria-hidden="true"><circle cx="21" cy="21" r="19.5" stroke="white" stroke-width="2" fill="#10232bd9"/><path d="M17 15L11 21L17 27 M25 15L31 21L25 27" stroke="white" stroke-width="2" fill="none"/></svg></div>
+   <div class="labels" aria-hidden="true"><span id="labelA"></span><span id="labelB"></span></div>
+   <input type="range" min="0" max="100" value="50" id="position" aria-label="Bildgrenze verschieben" aria-describedby="hint">
+  </figure>
+  <div class="controls">
+   <div class="switches"><select id="a" aria-label="Linkes Bild"></select><a class="original" id="linkA" target="_blank" rel="noopener" aria-label="Linkes Bild in Originalgröße öffnen">1 ∶ 1 ↗</a></div>
+   <button id="swap" title="Seiten tauschen" aria-label="Seiten tauschen"><svg width="23" height="19" viewBox="0 0 23 19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6H21L16 1 M21 13H2L7 18"/></svg></button>
+   <div class="switches"><a class="original" id="linkB" target="_blank" rel="noopener" aria-label="Rechtes Bild in Originalgröße öffnen">1 ∶ 1 ↗</a><select id="b" aria-label="Rechtes Bild"></select></div>
+  </div>
+  <p id="detail" aria-live="polite"></p>
+ </article>
+</div>
+<footer><span id="hint">Trennlinie ziehen oder mit den Pfeiltasten verschieben.</span><span>Spielaufnahmen · Seed 42 · 1920 × 1080 · <a href="messwerte.csv" download>Messwerte ↓</a></span></footer>
+<noscript>Der Bildvergleich braucht JavaScript. Alle Einzelaufnahmen stehen auch in der README.md.</noscript>
+</main>
+<dialog aria-labelledby="filmTitle"><header><h2 id="filmTitle"></h2><button id="close">Schließen</button></header><video controls playsinline preload="none"></video></dialog>
+<script>
+const $ = id => document.getElementById(id);
+const view = [
+ ['Försterhütte','cabin','Beim Auftauen kommen die Holzmaserung und die roten Schindeln zurück. Das Nachbarhaus rechts bleibt gefroren.','vftp'],
+ ['Fenster','facade','Rechts vom Fenster öffnet ein einzelner Atemstoß eine kleine Stelle. Der nächste vereiste Balken liegt nur 13 cm daneben.','vfstp'],
+ ['Kiefer','pine','Die freigelegten unteren Zweige zeigen bereits ihr Grün. Oben bleiben Schnee, Schicht und Zapfen sichtbar.','ftp'],
+ ['Stamm','bark','Die kleine Schmelzstelle bleibt nach einem Wechsel durch alle drei Detailstufen und dem Ausladen am selben Stamm.','vfstpr'],
+ ['Fels','rock','Der erste Treffer legt den Stein direkt an der Grenze zur Schneekappe frei. Auch die Schicht darunter zieht sich lokal zurück.','vfstp'],
+ ['Abendlicht','hollow','Die linke Hütte, der Fels im Vordergrund und die Kiefer rechts werden in derselben Einstellung freigelegt. Die mittlere Hütte bleibt kalt.','ftp'],
+ ['Zweige','bough','An den Zweigspitzen lässt sich die zusätzliche Dicke gegen die ursprüngliche Silhouette ablesen. Schnee und Zapfen bleiben darüber.','vh'],
+ ['Traufe','eaves','Der Frost liegt unter dem Dachschnee. Die Eiszapfen verwenden weiterhin ihre eigenen Anker.','vh'],
+ ['Lichtung','grove','Dieselben Originale bei Tageslicht. In dieser Einstellung verwenden 363 Eisschichten 53 gemeinsame Meshes und zwei Materialien.','vh'],
+ ['Grafikstufen','distance','Bei diesem Abstand zeichnen Low und Medium die Hütte nur mit gerasterter Deckung. High liegt noch im Übergang.','lmh']
+];
+const state = {v:'Ausgangsstand',f:'Eingefroren',s:'Ein Atemstoß',t:'Teilweise frei',p:'Freigelegt',r:'Rückkehr',l:'Low',m:'Medium',h:'High'};
+function path(key,k){
+ const name = {v:'vor-'+key,f:key+'-frozen',s:key+'-spot',t:key+'-part',p:key+'-clear',r:'pine-revisit',l:'low-'+key,m:'balanced-'+key,h:'high-'+key};
+ return 'bilder/'+name[k]+'.webp';
+}
+let scene=0;
+function refresh(){
+ const [title,key,detail,keys]=view[scene];
+ for (const [select,photo,label,link] of [['a','left','labelA','linkA'],['b','right','labelB','linkB']]){
+   const k=$(select).value;
+   $(photo).src=$(link).href=path(key,k);
+   $(photo).alt=title+' · '+state[k];
+   $(label).textContent=keys==='vh' && k==='h' ? 'Mit Eisschicht' : state[k];
+ }
+ $('detail').textContent=detail;
+}
+function selectScene(i){
+ scene=i;
+ const keys=view[i][3];
+ for(const select of [$('a'),$('b')]) select.replaceChildren(...Array.from(keys,k=>new Option(keys==='vh'&&k==='h'?'Mit Eisschicht':state[k],k)));
+ $('a').value=keys.includes('f')?'f':keys[0];
+ $('b').value=keys.includes('s')?'s':keys.includes('t')?(i===0?'p':'t'):'h';
+ Array.from($('scenes').children).forEach((el,j)=>el.setAttribute('aria-pressed',j===i));
+ $('position').value=50;split();refresh();
+}
+function split(){
+ const v=$('position').value;
+ document.querySelector('figure').style.setProperty('--cut',v+'%');
+ $('position').setAttribute('aria-valuetext',v+' Prozent links, '+(100-v)+' Prozent rechts');
+}
+view.forEach(([title,key,,keys],i)=>{
+ const btn=document.createElement('button'), photo=new Image();
+ photo.alt='';photo.src=path(key,keys.includes('f')?'f':'h');
+ btn.append(photo,title);btn.onclick=()=>selectScene(i);
+ $('scenes').append(btn);
+});
+$('a').onchange=$('b').onchange=refresh;
+$('position').oninput=split;
+$('swap').onclick=()=>{[$('a').value,$('b').value]=[$('b').value,$('a').value];refresh()};
+const player=document.querySelector('video'), box=document.querySelector('dialog');
+document.querySelectorAll('[data-film]').forEach(btn=>btn.onclick=()=>{
+ $('filmTitle').textContent=btn.textContent;
+ player.src='videos/'+btn.dataset.film+'.mp4';
+ box.showModal();
+ player.play().catch(()=>{});
+});
+$('close').onclick=()=>box.close();
+box.onclose=()=>{player.pause();player.removeAttribute('src');player.load()};
+selectScene(0);
+</script>
+</body>
+</html>
