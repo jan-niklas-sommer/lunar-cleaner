@@ -223,7 +223,7 @@ impl ForestWallet {
         // Sort, but deliberately do not erase duplicate purchases silently.
         self.owned_tools.sort();
     }
-    fn validate_catalog(&self, thawed:f64, bonus:f64,catalog:ForestWalletCatalog) -> Result<(),String>{
+    pub(crate) fn validate_catalog(&self, thawed:f64, bonus:f64,catalog:ForestWalletCatalog) -> Result<(),String>{
         if ForestWalletCatalog::validate_wallet(self,catalog==ForestWalletCatalog::ConfiguredV2)?!=catalog{
             return Err("unsupported Forest tool catalog version".into());
         }

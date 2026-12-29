@@ -11,6 +11,11 @@ use std::{collections::BTreeMap, f64::consts::PI, fs, path::Path};
 #[path = "global_research_heat.rs"]
 mod research_heat;
 pub(crate) use research_heat::ResearchHeatFactors;
+// Same pure compensated arithmetic as the replica. Nested because the
+// standalone asset-testfield deliberately has no frost/transport module.
+#[path = "compact_paid_area.rs"]
+mod compact_paid_area;
+use compact_paid_area::CompactPaidArea;
 
 // Catalog identity/order mirrors the existing game. This only describes the
 // current preview's known UI names, not prices, strength or range.
@@ -135,6 +140,9 @@ pub struct ForestEconomy {
     money_per_m2: f64,
     spent: f64,
     area: f64,
+    // None is the original exact f64 ledger. Some stores only the compact
+    // rounding remainder beside this same canonical earning area.
+    compact_area_correction: Option<f64>,
     // Mutable derived paid-rank effects ONLY. The actual ForestTool terms,
     // pricing, immutable world hash, clock and cooldowns never change.
     research_heat: ResearchHeatFactors,
@@ -324,6 +332,7 @@ impl ForestEconomy {
             money_per_m2,
             spent: 0.0,
             area: 0.0,
+            compact_area_correction:None,
             research_heat:ResearchHeatFactors::default(),
             clock_s: 0.0,
             next_ready: vec![0.0; count],
@@ -371,6 +380,49 @@ impl ForestEconomy {
     }
     pub fn area(&self) -> f64 {
         self.area
+    }
+    /// Explicit new Normal compact selection, before any authority work.
+    /// No switch of an already progressed/direct save; that requires the
+    /// separate detached compact checkpoint restore and wallet proof.
+    pub(crate) fn enable_compact_paid_area(&mut self)->Result<(),String>{
+        if self.sandbox||self.compact_area_correction.is_some()||self.area.to_bits()!=0
+            ||self.clock_s!=0.||self.continuous_carry_s!=0.||self.selected!=0
+            ||self.owned.first()!=Some(&true)||self.owned.iter().skip(1).any(|&v|v)
+            ||self.tools.first().is_none_or(|t|t.price.to_bits()!=self.spent.to_bits()){
+            return Err("compact paid area requires pristine selected Normal wallet".into());
+        }
+        self.compact_area_correction=Some(0.);
+        Ok(())
+    }
+    /// Exact selected compact value/correction bits; no second income ledger.
+    pub(crate) fn compact_paid_area_bits(&self)->Option<(u64,u64)>{
+        self.compact_area_correction.map(|c|(self.area.to_bits(),c.to_bits()))
+    }
+    /// True positive accepted compact Host receipt only. Its actual replica
+    /// exposes the exact before/after bits; the one wallet verifies its own
+    /// current frontier and the shared arithmetic before writing once.
+    /// Never call with a pending/duplicate/ACK or untrusted UI offer.
+    pub(crate) fn record_compact_confirmed_receipt(
+        &mut self,area:f64,before:(u64,u64),after:(u64,u64),
+    )->Result<(),String>{
+        if !area.is_finite()||area<=0.||self.compact_paid_area_bits()!=Some(before){
+            return Err("stale or invalid actual compact wallet receipt".into());
+        }
+        let current=CompactPaidArea::from_bits(before)?;
+        let expected=current.after_receipt(area)?;
+        let supplied=CompactPaidArea::from_bits(after)?;
+        if !expected.same_bits(supplied){
+            return Err("actual compact wallet/replica receipt frontier mismatch".into());
+        }
+        self.install_compact_area(expected)
+    }
+    fn install_compact_area(&mut self,area:CompactPaidArea)->Result<(),String>{
+        if self.compact_area_correction.is_none()||area.value()<self.area
+            ||!(self.startgeld+area.value()*self.money_per_m2).is_finite(){
+            return Err("invalid actual compact wallet area".into());
+        }
+        self.area=area.value();self.compact_area_correction=Some(area.correction());
+        Ok(())
     }
     pub fn sandbox(&self) -> bool {
         self.sandbox
@@ -434,6 +486,9 @@ impl ForestEconomy {
         owned_indices: &[usize],
         selected_index: usize,
     ) -> Result<(), String> {
+        if self.compact_area_correction.is_some(){
+            return Err("legacy wallet restore cannot reset compact rounding frontier".into());
+        }
         if !paid_area_m2.is_finite() || paid_area_m2 < 0. || !spent.is_finite() || spent < 0. {
             return Err("Ungültiger gespeicherter Wirtschaftsstand".into());
         }
@@ -475,6 +530,27 @@ impl ForestEconomy {
         owned_indices: &[usize],
         selected_index: usize,
     ) -> Result<Self, String> {
+        if self.compact_area_correction.is_some(){
+            return Err("compact wallet requires explicit detached compact restore".into());
+        }
+        self.detached_tools(paid_area_m2,tool_spent,owned_indices,selected_index)
+    }
+    /// Separate detached wallet construction from a physically validated
+    /// compact save's exact compensation frontier. Existing tool subtotal
+    /// proof is unchanged; future extended typed external-spend proof still
+    /// runs before publishing any loaded wallet. No raw external debit here.
+    pub(crate) fn detached_compact_tool_restore(
+        &self,paid_area_bits:(u64,u64),tool_spent:f64,owned_indices:&[usize],selected_index:usize,
+    )->Result<Self,String>{
+        if self.sandbox{return Err("compact wallet requires Normal authority".into());}
+        let paid=CompactPaidArea::from_bits(paid_area_bits)?;
+        let mut detached=self.detached_tools(paid.value(),tool_spent,owned_indices,selected_index)?;
+        detached.compact_area_correction=Some(paid.correction());
+        Ok(detached)
+    }
+    fn detached_tools(
+        &self,paid_area_m2:f64,tool_spent:f64,owned_indices:&[usize],selected_index:usize,
+    )->Result<Self,String>{
         let count = self.tools.len();
         let mut detached = Self {
             tools: self.tools.clone(),
@@ -485,6 +561,7 @@ impl ForestEconomy {
             money_per_m2: self.money_per_m2,
             spent: 0.0,
             area: 0.0,
+            compact_area_correction:None,
             research_heat:self.research_heat,
             clock_s: 0.0,
             next_ready: vec![0.0; count],
@@ -557,6 +634,16 @@ impl ForestEconomy {
         if new_m2 <= 0.0 || !new_m2.is_finite() {
             return;
         }
+        if let Some(bits)=self.compact_paid_area_bits(){
+            // Solo/existing actual canonical receipt callers use the same
+            // compensated arithmetic. Host uses the checked exact receipt
+            // seam above. No second area sum or separately accumulated money.
+            if let Ok(next)=CompactPaidArea::from_bits(bits).and_then(|p|p.after_receipt(new_m2)){
+                let _=self.install_compact_area(next);
+            }
+            return;
+        }
+        // Original legacy arithmetic and conditions unchanged.
         let area = self.area + new_m2;
         if area.is_finite() && (self.startgeld + area * self.money_per_m2).is_finite() {
             self.area = area;
@@ -912,6 +999,49 @@ plasma={flaeche_m2=3.0, tempo_m_pro_s=1.0}
         assert!(!sandbox.is_owned(999));
         near(sandbox.balance(), 0.01);
     }
+    #[test]
+    fn compact_wallet_exact_receipt_and_detached_restore_no_legacy_reset(){
+        let mut wallet=new(false);
+        let mut solo=new(false);
+        assert!(new(true).enable_compact_paid_area().is_err());
+        let mut active=new(false);
+        active.record_area(0.01);
+        assert!(active.enable_compact_paid_area().is_err());
+        wallet.enable_compact_paid_area().unwrap();
+        solo.enable_compact_paid_area().unwrap();
+        assert!(wallet.enable_compact_paid_area().is_err());
+        let mut agreed=CompactPaidArea::zero();
+        for area in [0.35,0.12,0.01,0.00000000001]{
+            let before=agreed;agreed=agreed.after_receipt(area).unwrap();
+            let balance=wallet.balance();
+            assert!(wallet.record_compact_confirmed_receipt(area,before.bits(),before.bits()).is_err());
+            assert_eq!(wallet.balance().to_bits(),balance.to_bits());
+            wallet.record_compact_confirmed_receipt(area,before.bits(),agreed.bits()).unwrap();
+            solo.record_area(area);
+            assert_eq!(wallet.compact_paid_area_bits(),Some(agreed.bits()));
+            assert_eq!(wallet.compact_paid_area_bits(),solo.compact_paid_area_bits());
+            assert_eq!(wallet.balance().to_bits(),solo.balance().to_bits());
+            assert!(wallet.record_compact_confirmed_receipt(area,before.bits(),agreed.bits()).is_err());
+        }
+        let before=wallet.compact_paid_area_bits();let balance=wallet.balance();
+        wallet.record_area(0.);wallet.record_area(f64::NAN);wallet.record_area(-1.);
+        assert_eq!(wallet.compact_paid_area_bits(),before);
+        assert_eq!(wallet.balance().to_bits(),balance.to_bits());
+        let price=wallet.persistence_terms().2;
+        assert!(wallet.restore_persisted_state(wallet.area(),price,&[0],0).is_err());
+        assert!(wallet.detached_tool_restore(wallet.area(),price,&[0],0).is_err());
+        assert!(wallet.detached_compact_tool_restore((agreed.bits().0,1f64.to_bits()),price,&[0],0).is_err());
+        let mut restored=wallet.detached_compact_tool_restore(agreed.bits(),price,&[0],0).unwrap();
+        assert_eq!(restored.compact_paid_area_bits(),before);
+        assert_eq!(restored.balance().to_bits(),balance.to_bits());
+        restored.record_area(0.07);wallet.record_area(0.07);
+        assert_eq!(restored.compact_paid_area_bits(),wallet.compact_paid_area_bits());
+        assert_eq!(restored.balance().to_bits(),wallet.balance().to_bits());
+        let mut legacy=new(false);legacy.record_area(0.35);
+        assert_eq!(legacy.compact_paid_area_bits(),None);
+        assert_eq!(legacy.area().to_bits(),0.35f64.to_bits());
+    }
+
     #[test]
     fn persisted_economy_restores_only_valid_booked_state_and_no_free_pulse() {
         let mut e = new(false);
