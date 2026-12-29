@@ -105,8 +105,9 @@ pub struct GlobalMapFrame {
     pub current_frost: MapFrostPoint,
     pub villages: Vec<MapVillage>,
     pub homebase: MapBearing,
-    /// Nearest unsettled village with positive remaining confirmed story area.
-    /// Not a claim that the rest of the planet is already clear.
+    /// Nearest village with positive remaining confirmed story area, even
+    /// after its restored milestone. Not a claim that the rest of the planet
+    /// is already clear: outside-region snow is accounted by planet total.
     pub nearest_remaining_village: Option<MapBearing>,
 }
 #[derive(Resource)]
@@ -282,7 +283,10 @@ impl GlobalMapAdapter {
                 bearing: bearing(player, anchor, self.radius_m),
             });
         }
-        if villages.iter().filter(|v| v.presentation.restored).count() != story.villages_restored
+        let village_remaining=villages.iter().try_fold(0u64,|sum,v|sum.checked_add(v.remaining.0))
+            .ok_or("map village remaining area overflow")?;
+        if story.planet_restored!=(remaining==AreaUnits::ZERO)||village_remaining>remaining.0
+            ||villages.iter().filter(|v| v.presentation.restored).count() != story.villages_restored
             || story
                 .nearby
                 .is_some_and(|p| !villages.iter().any(|v| v.presentation == p))
@@ -296,7 +300,7 @@ impl GlobalMapAdapter {
             .bearing;
         let nearest_remaining_village = villages
             .iter()
-            .filter(|v| v.remaining != AreaUnits::ZERO && !v.presentation.restored)
+            .filter(|v| v.remaining != AreaUnits::ZERO)
             .map(|v| v.bearing)
             .min_by(|a, b| {
                 a.distance_m
@@ -611,7 +615,9 @@ mod map_tests {
         let terrain = ForestTerrain::new(17, 2000.).unwrap();
         let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
         let mut frost = FrostSurface::new(2000., 2048).unwrap();
-        let settings = settings();
+        let mut settings = settings();
+        // Actual game milestone (98%), independent from complete thaw.
+        settings.village_milestones.last_mut().unwrap().threshold_ppm=980_000;
         let mut story = GlobalStoryAdapter::new(&layout, &frost, &settings).unwrap();
         let adapter = GlobalMapAdapter::new(&layout, &frost, &settings, 64).unwrap();
         assert_eq!(adapter.frost_probes(&frost).unwrap().len(), MAX_MAP_PROBES);
@@ -650,10 +656,25 @@ mod map_tests {
                 .is_err()
         );
         let (delta, before) = frost
-            .apply_disc_with_before(home.direction, home.clearing_radius_m + 4., 255)
+            .apply_disc_with_before(home.direction, home.clearing_radius_m + 4., 250)
             .unwrap();
         let event = story.accept_host_delta(1, &frost, &delta, &before).unwrap();
         assert_eq!(event.new_rewards.len(), 3);
+        let home_pose=MapPlayerPose::new(home.direction,home.access_heading).unwrap();
+        let partial=adapter.host_frame(&frost,&story,home_pose).unwrap();
+        let home_partial=partial.villages.iter().find(|v|v.anchor.id==home.id).unwrap();
+        assert!(home_partial.presentation.restored&&home_partial.remaining>AreaUnits::ZERO);
+        assert_eq!(partial.nearest_remaining_village.unwrap().target,home.id);
+        assert!(!partial.story.planet_restored);
+        // Actual confirmed guest read retains the same restored-but-not-clear target.
+        let snapshot=story.checkpoint(&frost,frost.thawed_area_m2()).unwrap();
+        let replica=FrostSurface::from_snapshot(frost.snapshot()).unwrap();
+        let guest=GlobalStoryView::from_host_snapshot(&layout,&replica,&settings,snapshot).unwrap();
+        assert_eq!(adapter.guest_frame(&replica,&guest,home_pose).unwrap(),partial);
+        // Finish only the existing remaining five frost levels, no new reward.
+        let (delta,before)=frost.apply_disc_with_before(home.direction,home.clearing_radius_m+4.,5).unwrap();
+        let event=story.accept_host_delta(2,&frost,&delta,&before).unwrap();
+        assert!(event.new_rewards.is_empty());
         let after = adapter
             .host_frame(
                 &frost,
