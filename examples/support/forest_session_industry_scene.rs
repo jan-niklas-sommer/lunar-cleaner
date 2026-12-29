@@ -18,6 +18,31 @@ use std::collections::BTreeMap;
 mod paid_topology;
 pub(super) use paid_topology::{PreparedIndustryTopology,NetworkIndustryScene};
 pub(crate) use paid_topology::{NativeHostIndustryTopologyRead,NativeGuestIndustryTopologyRead};
+#[path="forest_session_gas_generator_geometry.rs"]
+mod generator_geometry;
+use generator_geometry::GeneratorOriginal;
+
+/// Only the future explicitly selected actual generator profile calls this
+/// source installer. The historical IndustryModels::ALL, default package,
+/// ordinary industry loader and sole paid renderer remain untouched.
+pub(super) fn install_generator_source(app:&mut App,actual_root:&Path)->Result<(),String>{
+    if app.world().contains_resource::<GeneratorOriginal>()||!app.world().contains_resource::<IndustryModels>(){
+        return Err("missing or duplicate actual selected supply source owner".into());
+    }
+    let source=GeneratorOriginal::prepare(app.world().resource::<AssetServer>(),actual_root)?;
+    app.insert_resource(source).add_systems(PreUpdate,(GeneratorOriginal::watch_sources,refresh_generator_source).chain()
+        .run_if(resource_exists::<GeneratorOriginal>));
+    Ok(())
+}
+fn refresh_generator_source(world:&mut World){
+    if !world.get_resource::<GeneratorOriginal>().is_some_and(GeneratorOriginal::pending){return;}
+    world.resource_scope(|w,mut source:Mut<GeneratorOriginal>|{
+        if let Err(e)=source.refresh(w){warn!("selected original generator source: {e}");}
+    });
+}
+pub(super) fn generator_source_ready(world:&World,actual_root:&Path)->bool{
+    world.get_resource::<GeneratorOriginal>().and_then(|b|b.read(world,actual_root)).is_some()
+}
 
 // Initial explicit near-home yard. Cold restore can certify the same loaded
 // region before installing a saved owner; no far-off fictitious clearance.
@@ -52,7 +77,11 @@ impl Bounds{
 enum Model{Storage,Solar,GasTap,Pipeline,Pipe,Sleeve,Saddle}
 impl Model{
     const ALL:[Self;7]=[Self::Storage,Self::Solar,Self::GasTap,Self::Pipeline,Self::Pipe,Self::Sleeve,Self::Saddle];
-    fn from_kind(k:BuildKind)->Option<Self>{Some(match k{BuildKind::Speicher=>Self::Storage,BuildKind::Solarzelle{..}=>Self::Solar,BuildKind::Gasanschluss{..}=>Self::GasTap,BuildKind::Pipeline{..}=>Self::Pipeline})}
+    fn from_kind(k:BuildKind)->Option<Self>{Some(match k{BuildKind::Speicher=>Self::Storage,BuildKind::Solarzelle{..}=>Self::Solar,BuildKind::Gasanschluss{..}=>Self::GasTap,BuildKind::Pipeline{..}=>Self::Pipeline,
+        // The separate original selected source and actual two-link
+        // geometry are not a legacy single-connector model entry.
+        BuildKind::GasGenerator{..}=>return None,
+    })}
     fn path(self)->&'static str{match self{Self::Storage=>"models/supply/speicher.glb",Self::Solar=>"models/supply/solarzelle.glb",Self::GasTap=>"models/supply/gasanschluss.glb",Self::Pipeline=>"models/supply/pipeline.glb",Self::Pipe=>"models/supply/pipe.glb",Self::Sleeve=>"models/supply/coupling.glb",Self::Saddle=>"models/supply/pipe_support.glb"}}
     fn connector(self)->&'static str{match self{Self::Storage=>"Sealed cable entry skirt",Self::Solar=>"Cable boot at mast",Self::GasTap=>"Lower rotary manifold",Self::Pipeline=>"Rotary lower junction",Self::Pipe=>"Pipe barrel",Self::Sleeve=>"Connection sleeve",Self::Saddle=>"Embedded foot"}}
     fn rotary(self)->bool{matches!(self,Self::GasTap|Self::Pipeline)}
@@ -208,8 +237,11 @@ fn vegetation_clear(world:&World,body_points:&[DVec3],radius:f64)->bool{
     }}true
 }
 fn ground_frame(world:&World,home:DVec3,ground:DVec3,bounds:Bounds,kind:BuildKind,live:bool)->Option<LocalFrame>{
-    let view=world.get_resource::<WorldView>()?;let dir=ground.try_normalize()?;let radius=footprint_radius(bounds)+0.12;
     let gas=match kind{BuildKind::Gasanschluss{field}=>{if native_gas::NativeGasSites::field_at(world,ground)!=Some(field){return None;}Some(field)},_=>None};
+    ground_frame_for(world,home,ground,bounds,gas,live)
+}
+fn ground_frame_for(world:&World,home:DVec3,ground:DVec3,bounds:Bounds,gas:Option<GasFieldId>,live:bool)->Option<LocalFrame>{
+    let view=world.get_resource::<WorldView>()?;let dir=ground.try_normalize()?;let radius=footprint_radius(bounds)+0.12;
     if arc(home,dir)>INDUSTRY_YARD_M || !view.layout.matches_terrain(&view.terrain)
         ||view.layout.road_near(dir,radius).is_some()||view.layout.village_near(dir,radius).is_some()
         ||!native_gas::NativeGasSites::clear_of_reserved_except(world,ground,radius,gas)||!vegetation_clear(world,&[ground],radius){return None;}
@@ -305,6 +337,13 @@ fn cable_path(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:DVec3,ski
     let solar=shape(world,kind)?;let storage=shape(world,BuildKind::Speicher)?;
     let a=connector_approach(solar,model_frame(ground)?,link)?;
     let b=connector_approach(storage,model_frame(link)?,ground)?;
+    cable_path_with_endpoints(world,home,ground,link,speicher,a,b,skip,frost,live,fleet_required)
+}
+/// Same existing grounded round cable and exact current obstruction owner,
+/// with separately verified physical endpoints. No substitute connector.
+fn cable_path_with_endpoints(world:&World,home:DVec3,ground:DVec3,link:DVec3,speicher:BuildingId,
+    a:DVec3,b:DVec3,skip:Option<BuildingId>,frost:Option<&FrostSurface>,live:bool,fleet_required:bool)->Option<Vec<DVec3>>{
+    if arc(ground.normalize(),link.normalize())>MAX_LINK_M||arc(home,link.normalize())>INDUSTRY_YARD_M{return None;}
     let view=world.get_resource::<WorldView>()?;let n=(a.distance(b)/0.30).ceil().clamp(2.,64.) as usize;
     let mut path=vec![a];for i in 1..n{
         let dir=a.lerp(b,i as f64/n as f64).try_normalize()?;let s=view.terrain.sample(dir)?;
@@ -353,11 +392,22 @@ fn pipe_piece(world:&World,model:Model,local:Transform)->Option<PipePiece>{
 /// and rendering. Unit original barrels and sleeves are aligned along +Y,
 /// with gaps inside sleeves; V-saddles stand on sampled immutable ground.
 fn pipe_geometry(world:&World,frame:LocalFrame,ground:DVec3,link:DVec3)->Option<Vec<PipePiece>>{
+    let distance=arc(ground.try_normalize()?,link.try_normalize()?);
+    if !(1.0..=MAX_LINK_M).contains(&distance){return None;}
+    let upstream=shape(world,upstream_gas_kind(world,link))?;
+    let end=shape(world,BuildKind::Pipeline{from:BuildingId(0)})?;
+    let a=manifold_port(upstream,model_frame(link)?,ground)?;
+    let z=manifold_port(end,frame,link)?;
+    pipe_geometry_with_endpoints(world,frame,ground,link,upstream.bounds,end.bounds,a,z)
+}
+/// Same original unit barrels, real sleeves and supported V-saddles.
+/// Actual endpoints and end envelopes are supplied by their own original
+/// measured sources. No change of legacy topology or scene registration.
+fn pipe_geometry_with_endpoints(world:&World,frame:LocalFrame,ground:DVec3,link:DVec3,
+    upstream:Bounds,end:Bounds,a:DVec3,z:DVec3)->Option<Vec<PipePiece>>{
     let view=world.get_resource::<WorldView>()?;
     let distance=arc(ground.try_normalize()?,link.try_normalize()?);
     if !(1.0..=MAX_LINK_M).contains(&distance){return None;}
-    let a=manifold_port(shape(world,upstream_gas_kind(world,link))?,model_frame(link)?,ground)?;
-    let z=manifold_port(shape(world,BuildKind::Pipeline{from:BuildingId(0)})?,frame,link)?;
     let n=(distance/PIPE_SPAN_M).ceil().clamp(2.,16.) as usize;
     let mut points=vec![a];
     for i in 1..n{
@@ -396,10 +446,9 @@ fn pipe_geometry(world:&World,frame:LocalFrame,ground:DVec3,link:DVec3)->Option<
     // Real V-saddles stand under barrel midspans, not the larger coupling
     // sleeve at a joint. Short endpoint sections are held by their original
     // grounded manifolds; never drive a new saddle through their footing.
-    let upstream=shape(world,upstream_gas_kind(world,link))?;let end=shape(world,BuildKind::Pipeline{from:BuildingId(0)})?;
     for i in 0..n{
         let center=points[i].lerp(points[i+1],0.5);let q=center.try_normalize()?;let sample=view.terrain.sample(q)?;let foot=sample.ground_position();
-        if arc(q,link.normalize())<footprint_radius(upstream.bounds)+0.40||arc(q,ground.normalize())<footprint_radius(end.bounds)+0.40{continue;}
+        if arc(q,link.normalize())<footprint_radius(upstream)+0.40||arc(q,ground.normalize())<footprint_radius(end)+0.40{continue;}
         if sample.water!=terrain::WaterKind::Dry||(center.length()-foot.length()-PIPE_HEIGHT_M).abs()>0.035{return None;}
         let up=frame.vector_to_local(q).as_vec3().try_normalize()?;
         let axis=(p[i+1]-p[i]).try_normalize()?;let forward=(axis-up*axis.dot(up)).try_normalize()?;
@@ -413,8 +462,14 @@ fn pipe_plan(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:DVec3,skip
     let BuildKind::Pipeline{from}=kind else{return None;};
     if arc(home,link.try_normalize()?)>INDUSTRY_YARD_M{return None;}
     let frame=model_frame(ground)?;let pieces=pipe_geometry(world,frame,ground,link)?;
-    let view=world.get_resource::<WorldView>()?;
     let gas=match upstream_gas_kind(world,link){BuildKind::Gasanschluss{field}=>Some(field),_=>None};
+    pipe_plan_with_parts(world,home,frame,from,gas,pieces,skip,frost,live,fleet_required)
+}
+/// Real existing whole original pipe-piece placement/terrain/Frost check.
+/// Only the specific actual connected upstream body is exempt at its joint.
+fn pipe_plan_with_parts(world:&World,home:DVec3,frame:LocalFrame,from:BuildingId,gas:Option<GasFieldId>,pieces:Vec<PipePiece>,
+    skip:Option<BuildingId>,frost:Option<&FrostSurface>,live:bool,fleet_required:bool)->Option<Vec<PipePiece>>{
+    let view=world.get_resource::<WorldView>()?;
     let mut checks=Vec::with_capacity(pieces.len());
     for part in &pieces{
         let center=frame.local_to_body(part.bounds.center().as_dvec3());let dir=center.try_normalize()?;let earth=view.terrain.sample(dir)?.ground_position();let local=model_frame(earth)?;
@@ -456,6 +511,7 @@ fn valid_site(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:Option<DV
             &&frost.is_none_or(|f|world.get_resource::<native_gas::NativeGasSites>().is_some_and(|g|g.confirms_saved(world,field,ground,f))),
         BuildKind::Pipeline{..}=>link.and_then(|l|pipe_plan(world,home,ground,kind,l,skip,frost,live,fleet_required)).is_some(),
         BuildKind::Solarzelle{..}=>link.and_then(|l|cable_path(world,home,ground,kind,l,skip,frost,live,fleet_required)).is_some(),
+        BuildKind::GasGenerator{..}=>false, // must use actual selected two-link proof
     }
 }
 /// One original selected Base/side-wing/access reservation, never a collider.
@@ -466,6 +522,89 @@ fn station_bounds_clear(plan:&NormalHomebasePlan,frame:LocalFrame,bounds:Bounds)
     let c=bounds.center();let h=(bounds.max-bounds.min)*0.5;
     let p=frame.local_to_body(DVec3::new(f64::from(c.x),0.,f64::from(c.z)));
     !plan.blocks_unrelated(p,f64::from(Vec2::new(h.x,h.z).length())+0.12)
+}
+/// Actual two-link geometry plan, not an accepted order, paid authority
+/// or permission to create a model root. The later selected owner supplies
+/// its genuine current canonical paid rows or validated detached candidate.
+struct GeneratorSitePlan{
+    scene:Handle<WorldAsset>,frame:LocalFrame,bounds:Bounds,gas_from:BuildingId,storage:BuildingId,
+    pipe:Vec<PipePiece>,cable:Vec<DVec3>,
+}
+/// Resolve the actual existing paid upstream chain, never infer a pipeline
+/// by a position alone. The field/root still needs its own real canonical
+/// catalogue and Frost witness, even if the inlet attaches farther along.
+fn generator_feed_root(world:&World,rows:&BTreeMap<BuildingId,Building>,mut id:BuildingId,frost:&FrostSurface)->Option<BuildingId>{
+    for _ in 0..rows.len().min(512){
+        let row=rows.get(&id)?;if row.id!=id{return None;}
+        match row.kind{
+            BuildKind::Pipeline{from} if from<id=>id=from,
+            BuildKind::Gasanschluss{field}=>{
+                let gas=world.get_resource::<native_gas::NativeGasSites>()?;
+                return (native_gas::NativeGasSites::field_at(world,row.ground)==Some(field)
+                    &&gas.confirms_saved(world,field,row.ground,frost)).then_some(id);
+            },
+            _=>return None,
+        }
+    }
+    None
+}
+fn plan_generator_links(world:&World,actual_root:&Path,home:DVec3,ground:DVec3,
+    gas_from:BuildingId,storage:BuildingId,rows:&BTreeMap<BuildingId,Building>,skip:Option<BuildingId>,
+    frost:&FrostSurface,live:bool,fleet_required:bool,station_plan:Option<&NormalHomebasePlan>)->Option<GeneratorSitePlan>{
+    let view=world.get_resource::<WorldView>()?;
+    if rows.len()>512||gas_from==storage||skip==Some(gas_from)||skip==Some(storage)
+        ||frost.radius_m().to_bits()!=view.terrain.radius_m().to_bits()||frost.face_resolution()!=thaw::FINE_FACE_RESOLUTION{return None;}
+    let feed=rows.get(&gas_from)?;let target=rows.get(&storage)?;
+    if feed.id!=gas_from||target.id!=storage||target.kind!=BuildKind::Speicher
+        ||!matches!(feed.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}){return None;}
+    generator_feed_root(world,rows,gas_from,frost)?;
+    // No exemption for the cabinet near a gas field, even when it has a
+    // real pipeline link. The exact direct gas joint is route-only below.
+    let actual=world.get_resource::<GeneratorOriginal>()?.read(world,actual_root)?;
+    let model=actual.bounds();
+    let frame=ground_frame_for(world,home,ground,model,None,live)?;
+    if !all_frost_clear(frost,frame,model)||live&&!actual_clear(world,frame,conservative(model),skip,None,None,Some(frost),fleet_required){return None;}
+    if arc(home,feed.ground.try_normalize()?)>INDUSTRY_YARD_M
+        ||arc(home,target.ground.try_normalize()?)>INDUSTRY_YARD_M{return None;}
+    let upstream=shape(world,feed.kind)?;let store=shape(world,target.kind)?;
+    let ports=actual.ports(frame,feed.ground,target.ground)?;
+    let upstream_port=manifold_port(upstream,model_frame(feed.ground)?,ground)?;
+    let storage_port=connector_approach(store,model_frame(target.ground)?,ground)?;
+    let pipe=pipe_geometry_with_endpoints(world,frame,ground,feed.ground,upstream.bounds,model,upstream_port,ports.inlet())?;
+    let gas=match feed.kind{BuildKind::Gasanschluss{field}=>Some(field),_=>None};
+    let pipe=pipe_plan_with_parts(world,home,frame,gas_from,gas,pipe,skip,Some(frost),live,fleet_required)?;
+    let cable=cable_path_with_endpoints(world,home,ground,target.ground,storage,ports.outlet(),storage_port,skip,Some(frost),live,fleet_required)?;
+    if !ports.allows_paths(&pipe,&cable){return None;}
+    let gas_boxes:Vec<_>=pipe.iter().map(|p|conservative(p.bounds)).collect();
+    let power_boxes=cable_boxes(frame,&cable);
+    if gas_boxes.is_empty()||power_boxes.is_empty(){return None;}
+    // New two-link path additionally checks the full actual round cable
+    // segment footprint even on detached restore, not only its samples.
+    for b in &power_boxes{
+        let center=frame.local_to_body(b.center().as_dvec3());let dir=center.try_normalize()?;
+        let ground=view.terrain.sample(dir)?.ground_position();let local=model_frame(ground)?;
+        if !all_frost_clear(frost,local,mapped_bounds(frame,*b,local)){return None;}
+    }
+    // Check true existing candidate roots in detached topology as well.
+    // Own housing has NO connected-row exception; each distinct route
+    // shares only its own original paid endpoint, never the opposite ID.
+    for (&id,b) in rows{
+        if b.id!=id{return None;}
+        if Some(id)==skip{continue;}
+        let other=shape(world,b.kind)?;
+        let mapped=mapped_bounds(model_frame(b.ground)?,conservative(other.bounds),frame);
+        if !mapped.valid()||conservative(model).overlap(mapped)
+            ||id!=gas_from&&gas_boxes.iter().any(|q|q.overlap(mapped))
+            ||id!=storage&&power_boxes.iter().any(|q|q.overlap(mapped)){return None;}
+    }
+    if let Some(plan)=station_plan{
+        if !plan.matches(&view.terrain,&view.layout)||!station_bounds_clear(plan,frame,conservative(model))
+            ||gas_boxes.iter().chain(&power_boxes).any(|b|!station_bounds_clear(plan,frame,*b)){return None;}
+    }
+    // Other detached route-to-route comparisons, actual actor/source,
+    // immutable paid ledger and new BuildingId allocation remain in the
+    // existing owner/capture/restore transaction, not this geometry helper.
+    Some(GeneratorSitePlan{scene:actual.scene(),frame,bounds:model,gas_from,storage,pipe,cable})
 }
 fn station_build_clear(world:&World,plan:&NormalHomebasePlan,home:DVec3,ground:DVec3,kind:BuildKind,link:Option<DVec3>)->bool{
     let Some(frame)=model_frame(ground)else{return false;};let Some(model)=shape(world,kind)else{return false;};
@@ -495,6 +634,7 @@ pub(super) fn combined_station_topology(world:&World,plan:&NormalHomebasePlan,re
             BuildKind::Pipeline{from}=>match read.buildings.get(&from){Some(q) if matches!(q.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..})=>Some(q.ground),_=>return false},
             BuildKind::Gasanschluss{field}=>{if read.fields.get(&field)!=Some(&b.ground){return false;}None},
             BuildKind::Speicher=>None,
+            BuildKind::GasGenerator{..}=>return false, // no old single-link station proof
         };
         if !station_build_clear(world,plan,home,b.ground,b.kind,link){return false;}
     }
@@ -813,6 +953,7 @@ impl IndustryPresentation{
             if id!=b.id||r.b.id!=id||r.b.ground!=b.ground||r.b.kind!=b.kind||r.frame!=frame||r.last_view!=pilot||!r.prepared
                 ||world.get::<IndustryResident>(r.root).is_none_or(|q|q.0!=id)||!current_original_instance(world,r.root,&model.scene,expected,true,deep){return false;}
             match b.kind{
+                BuildKind::GasGenerator{..}=>return false, // selected combined renderer not yet registered
                 BuildKind::Solarzelle{speicher}=>{
                     let Some(link)=buildings.get(&speicher).filter(|q|q.kind==BuildKind::Speicher)else{return false;};
                     let Some((entity,mesh))=&r.cable else{return false;};
@@ -964,6 +1105,11 @@ impl IndustryPresentation{
     /// Exact canonical paid rows, no persisted second topology. One original
     /// scene root and one optional route mesh per accepted BuildingId.
     pub(super) fn sync(&mut self,world:&mut World,home:DVec3,pilot:LocalFrame,buildings:&BTreeMap<BuildingId,Building>)->Result<(),String>{
+        // Do not partially publish a mixed unsupported new paid topology
+        // through the historical single-link original scene owner.
+        if buildings.values().any(|b|matches!(b.kind,BuildKind::GasGenerator{..})){
+            return Err("selected actual generator two-link publication not registered".into());
+        }
         if self.rows.keys().any(|id|!buildings.contains_key(id)){return Err("industry owner replacement must clear prior presentation".into());}
         for (id,b) in buildings{
             if self.rows.get(id).is_some_and(|r|r.b.kind!=b.kind||r.b.ground!=b.ground){return Err("paid building identity moved".into());}

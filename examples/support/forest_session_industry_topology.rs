@@ -163,6 +163,7 @@ impl PreparedIndustryTopology{
                     }None
                 },
                 BuildKind::Speicher=>None,
+                BuildKind::GasGenerator{..}=>return Err("generator two-link topology is not part of the selected V15 network profile".into()),
             };
             // Same original support, authored mesh envelope and actual
             // canonical Frost/cable/pipe route proof as cold restore.

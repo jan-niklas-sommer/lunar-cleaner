@@ -197,6 +197,7 @@ impl GeneratorOriginal{
         Ok(Self{pin,scene,geometry:None,invalid:false})
     }
     fn invalidate(&mut self){self.invalid=true;self.geometry=None;}
+    pub(super) fn pending(&self)->bool{!self.invalid&&self.geometry.is_none()}
     pub(super) fn refresh(&mut self,world:&World)->Result<bool,String>{
         if self.invalid||!self.pin.unchanged(){self.invalidate();return Err("selected original generator source changed".into());}
         let server=world.get_resource::<AssetServer>().ok_or("actual generator AssetServer missing")?;
