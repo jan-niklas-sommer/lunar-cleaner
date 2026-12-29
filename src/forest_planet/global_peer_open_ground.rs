@@ -28,6 +28,8 @@ mod cap_recipe;
 mod ice_recipe;
 #[path="global_peer_structure_envelopes.rs"]
 pub(crate) mod structures;
+#[path="global_peer_open_ground_patch.rs"]
+pub(crate) mod patch;
 
 // These exact reviewed native motion kernels define the only dynamic
 // interpretation of the imported rest graphs below. Source-only revision

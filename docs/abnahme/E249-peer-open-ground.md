@@ -102,3 +102,80 @@ Schneeboden darf später denselben vorhandenen Router/Raster-/Ledgerweg
 verwenden. Objekt- und verzögerte Effekte bleiben separat gesperrt.
 Keine Native-Registrierung, keine Profilumschaltung, keine
 Spielstandsmigration, keine Tests/Kompilation/Native-Lauf ausgeführt.
+
+## Kanonischer Body-Space-Korridor (Quellstand)
+
+`global_peer_open_ground_patch.rs` ergänzt eine eigenständige
+**unverbindliche Terrain-Positive-Leseprüfung** für die tatsächlich
+authentifizierte Host-Position des Gasts. Noch keine produktive
+Strahl- oder Heat-Freigabe.
+
+1. `OriginalWorldStructureBuilder` prüft denselben echten ausgewählten
+   originalen HD-Netzwerk-Host, Original-Base-Plan, Terrain-/Layout-Arcs
+   und Quellprofil. Die vorhandenen kanonischen Platzierungen werden
+   inkrementell berechnet: je Aufruf ein echtes `place_village` plus
+   die unveränderte `SupportedBuilding::new`-Stützkonstruktion (wie in
+   `WorldSupport::load`), inklusive realer Fundamentanhebung und
+   Zugangsstufen. Alle gültigen, auch tatsächlich leeren Dörfer müssen
+   berücksichtigt sein. Maximal 128 Dörfer × 4 Gebäude + Original-Base,
+   nur kleine statische Body-Space-Metadaten. Keine Dorf-Neuberechnung
+   je Strahl, keine Ersatzwelt oder zweite Kollisionsregistrierung.
+   Vor Verwendung wird die vollständige gepinnte Strukturquellenhälle
+   und die tatsächlich verwendete Familienmetadatenmenge erneut
+   gegen den aktuellen Index abgeglichen.
+2. `OriginalPeerOpticalPatch::prepare` benötigt die echte aktuelle
+   Host-`GlobalPeerMovement` und die dazu gebundene verifizierte
+   `GlobalPeerSupport`. `camera_for_aim` und deren erneute Validierung
+   liefern nur die akzeptierte **post-peer** Kamera, keine Guest-
+   Eingabeposition. Der Host-/Peer-Tick, Eingangs-/Simulationsfrontier,
+   Frost-Source, ObjectMarkStamp, vorhandene WorldTime und aktuelle
+   echte authentifizierte V9-Direktwaffenauswahl/-Pulse sind exakt
+   gepaart. Für diese erste zukünftige Teilstrecke weder unnegotiated
+   Hauch-Fallback noch konfigurierte/verzögerte Effekte. Die getypte
+   aktuelle Original-HD-Owner-Auswahl muss tatsächlich frei von
+   Fleet, Industrie, Station/Storage/Jetpack sein; ein fehlendes
+   Renderentity ist keine Topologie-Abwesenheitsbehauptung.
+3. Der vollständige mögliche Kamera-/Steh-/Körper-Korridor bestimmt aus
+   der realen minimalen Terrainradiusgrenze, dem tatsächlich möglichen
+   Direkt-Reach und der verifizierten größten dynamischen
+   Original-Pflanzenhülle einen konservativen sphärischen Winkelbereich.
+   Das ihn vollständig enthaltende gnomonische Chart-Quadrat wird von
+   der vorhandenen exakten `project_vegetation_only`-Zellenauswahl
+   abgetastet. 128 Quellzellen / 2048 Anker, kein abgeschnittener
+   Trefferprefix. Jeder wirkliche kanonische Anker aller Vegetationsarten
+   wird mit demselben `DecorBodyPose::plant` und tatsächlicher
+   Original-Familie/Skalierung umhüllt, alle LODs, volle Kappen/Eis und
+   alle möglichen überprüften festen Pivots. Dazu werden alle
+   tatsächlichen Struktursphären und die reale andere physische
+   Host-Kapsel konservativ abgefragt. Die Patch-Leseprüfung borgt die
+   aktuellen tatsächlichen Besitzer; sie ist kein wiederverwendbarer
+   alter Generationstoken.
+4. Eine erweiterte Steh-Reichweite kommt nur aus der bestehenden
+   `standing_scene_eye_height`-/`standing_ground_reach`-Funktion,
+   falls wirklicher gestützter Fuß und konservativ freies stehendes
+   Körpervolumen belegt sind. Die vorhandene kanonische
+   `first_ground_contact`-Funktion berechnet den tatsächlichen ersten
+   Bodenübergang auf genau dem vorhandenen FrostSurface; erforderlich
+   sind echter positiver Frost, gültiger trockener Untergrund und
+   tatsächliche Reichweite. Prüfung der gesamten geschlossenen Strecke
+   Kamera→gemessener Bodenkontakt plus konservative Abstandstoleranz:
+   Jede mögliche Original-Kollision/Quelle/andere Körperüberlappung
+   bleibt „unverfügbar“, keine behauptete Objekt-/Blocker-/Miss-
+   Kontaktposition. Der Radius ist nur ein Ausschlussvolumen,
+   niemals ein Collider oder zusätzlicher Heat-Reach.
+
+`PositiveTerrainCorridorRead` ist absichtlich nur ein geborgtes
+konditionales Source-Readback (Bindings/Pose/Source/Marks/WorldTime/
+Equipment/Pulse/Kontakt); kein `RoutedHeatContact`, kein Pulsverbrauch,
+kein Wallet-/Schmelz-/Wire-/Save-Zugriff. Die reale aktuelle native
+Registrierung des Original-Banks, unveränderte asset events,
+zugelassene Original-Rigbewegung ohne unbegrenzte authored Clips,
+keine unbekannten bewegten/erzeugten Kontaktgeometrien, tatsächliche
+andere Actor-/Held-Art-Kontaktregistrierung und neue exakt ausgewählte
+optische Profilidentität müssen separat die aktuellen Hüllannahmen
+bestätigen. Der reale Router muss denselben kanonischen Boden vor
+dem **einzigen** vorhandenen Verbrauch/Rezeptbeleg nochmals auflösen.
+Bis dahin bleibt sämtliche Fernwärme deaktiviert; keine falsche
+Sicht-/Objekt-/Konfigurationsfreigabe. Kein Native-Modul angebunden,
+keine bestehenden Profil-/Spielstandbytes geändert, keine Migration,
+keine Tests, Kompilation oder Native-Abnahme ausgeführt.
