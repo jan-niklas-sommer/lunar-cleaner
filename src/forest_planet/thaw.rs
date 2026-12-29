@@ -114,6 +114,15 @@ impl BeforeTiles {
     pub fn is_empty(&self) -> bool {
         self.tiles.is_empty()
     }
+    pub fn face_resolution(&self) -> u32 { self.face_resolution }
+    /// Exact changed-tile witness, not a query against the live mask. None is
+    /// outside this operation's witness; Some(true) is the stored pristine
+    /// state (omission), Some(false) is an actual old mixed/clear tile.
+    pub fn was_pristine_tile(&self, key: FrostTileKey) -> Option<bool> {
+        let count = self.face_resolution / self.face_resolution.min(TILE_EDGE);
+        if key.x >= count || key.y >= count { return None; }
+        self.tiles.get(&key).map(Option::is_none)
+    }
     /// Exact pre-operation scalar, including unchanged cells in changed tiles.
     /// None means invalid cell or a tile outside this operation's witness.
     pub fn frost_cell(&self, cell: FrostCell) -> Option<u8> {
@@ -147,12 +156,24 @@ pub struct FrostSurface {
 // every actual removal still checks the current monotonic tile scalar.
 const MAX_CACHED_PARTIAL_CELLS: usize = 262_144;
 const MAX_CACHED_PARTIAL_TILES: usize = 16_384;
+/// Conservative radial bounds for a wide, partial cap's real candidate tile.
+/// Lower/upper use the same normalized cube-chart Lipschitz bound as collection.
+#[derive(Clone, Copy, Debug)]
+struct WideTileBand {
+    key: FrostTileKey,
+    full: bool,
+    lower: f64,
+    upper: f64,
+}
 #[derive(Debug)]
 struct PartialCapCache {
     center: DVec3,
     chord: f64,
     tiles: Vec<(FrostTileKey, bool)>,
     originals: BTreeMap<FrostTileKey, bool>,
+    /// Ephemeral wide path. Never retained across pulses: identical live frost
+    /// after clone/save/merge must have the same finite work allowance.
+    wide_bands: Option<Vec<WideTileBand>>,
     cutoff: f64,
     previous_squared: f64,
     finished: bool,
@@ -170,9 +191,9 @@ impl PartialCapCache {
             && self.chord.to_bits() == chord.to_bits()
     }
     fn can_retain(&self) -> bool {
-        self.exhausted
+        self.wide_bands.is_none() && (self.exhausted
             || (self.tiles.len() <= MAX_CACHED_PARTIAL_TILES
-                && self.pending.capacity() <= MAX_CACHED_PARTIAL_CELLS)
+                && self.pending.capacity() <= MAX_CACHED_PARTIAL_CELLS))
     }
 }
 impl Clone for FrostSurface {
@@ -300,6 +321,15 @@ impl FrostSurface {
             return None;
         }
         Some(self.square_area_m2(cell.x, cell.y, 1))
+    }
+    /// Exact spherical integral of a canonical complete tile, irrespective of
+    /// frost state. No allocation: this is the same whole-tile area formula
+    /// used when a real whole tile becomes a Clear marker.
+    pub fn tile_area_m2(&self, key: FrostTileKey) -> Option<f64> {
+        let edge = self.tile_edge();
+        let count = self.face_resolution / edge;
+        if key.x >= count || key.y >= count { return None; }
+        Some(self.square_area_m2(key.x * edge, key.y * edge, edge))
     }
     fn square_area_m2(&self, x: u32, y: u32, edge: u32) -> f64 {
         let u0 = self.grid_uv(f64::from(x));
@@ -732,6 +762,7 @@ impl FrostSurface {
         chord: f64,
         budget: f64,
         tiles: Vec<(FrostTileKey, bool)>,
+        bounded_wide: bool,
     ) -> PartialCapCache {
         let min_quantum = self.minimum_cap_quantum(&tiles);
         let tiles = if min_quantum.is_infinite() {
@@ -746,10 +777,26 @@ impl FrostSurface {
             .iter()
             .filter_map(|(k, f)| (!*f).then_some(*k))
             .collect();
+        let wide_bands = bounded_wide.then(|| {
+            let edge = self.tile_edge();
+            // Include the same guard as collect_tiles, with a conservative
+            // margin on both bounds for squared-distance ordering below.
+            let bound = 2.0_f64.sqrt() * f64::from(edge) / f64::from(self.face_resolution) + 1e-14;
+            let mut bands: Vec<_> = tiles.iter().map(|&(key, full)| {
+                let midpoint = key.face.direction(
+                    self.grid_uv(f64::from(key.x * edge) + f64::from(edge) * 0.5),
+                    self.grid_uv(f64::from(key.y * edge) + f64::from(edge) * 0.5));
+                let d = midpoint.distance(center);
+                WideTileBand { key, full, lower: (d - bound).max(0.), upper: d + bound }
+            }).collect();
+            bands.sort_unstable_by(|a, b| a.lower.total_cmp(&b.lower).then_with(|| a.key.cmp(&b.key)));
+            bands
+        });
         PartialCapCache {
             center,
             chord,
             originals: tiles.iter().copied().collect(),
+            wide_bands,
             tiles,
             cutoff,
             previous_squared: -1.0,
@@ -763,11 +810,59 @@ impl FrostSurface {
             pulse_count: 0,
         }
     }
-    fn populate_partial_annulus(&self, cache: &mut PartialCapCache, remaining: f64) {
+    /// Scan a *complete* radial prefix, not an arbitrary first N tiles. If
+    /// the requested annulus cannot fit the remaining work, reduce only the
+    /// search frontier below the lower bound of the first omitted tile. The
+    /// actual heat cap/chord/coverage and global distance order never change.
+    /// A pulse can stop with a smaller real receipt; no pending work is owed.
+    fn bounded_annulus(&self, cache: &PartialCapCache, scan_left: usize)
+        -> Option<(f64, Vec<(FrostTileKey, bool)>)> {
+        let bands = cache.wide_bands.as_ref()?;
+        let cells = (self.tile_edge() * self.tile_edge()) as usize;
+        let allowed = scan_left / cells;
+        if allowed == 0 { return None; }
+        let requested = cache.cutoff;
+        let final_requested = requested >= cache.chord;
+        let mut scan = Vec::<WideTileBand>::with_capacity(allowed.min(bands.len()));
+        let mut cutoff = requested;
+        for &band in bands {
+            if !final_requested && band.lower > requested { break; }
+            if band.upper * band.upper <= cache.previous_squared
+                || matches!(self.tiles.get(&band.key), Some(FrostTileState::Clear)) { continue; }
+            if scan.len() == allowed {
+                // Omit ties as a group too. No unknown tile can contain a
+                // centre closer than this complete, strictly lower frontier.
+                if band.lower <= 0. { return None; }
+                cutoff = f64::from_bits(band.lower.to_bits() - 1).min(requested);
+                // The true final annulus includes boundary cells with centres
+                // outside the actual chord. Never label a truncated scan final,
+                // even if the first omitted tile's lower bound exceeds chord.
+                if cutoff >= cache.chord {
+                    cutoff = f64::from_bits(cache.chord.to_bits() - 1);
+                }
+                if cutoff * cutoff <= cache.previous_squared { return None; }
+                scan.retain(|b| b.lower <= cutoff);
+                break;
+            }
+            scan.push(band);
+        }
+        Some((cutoff, scan.into_iter().map(|b| (b.key, b.full)).collect()))
+    }
+
+    fn populate_partial_annulus(&self, cache: &mut PartialCapCache, remaining: f64,
+        scan_left: &mut usize) -> bool {
+        let bounded = cache.wide_bands.is_some();
+        let mut search = Vec::new();
+        if bounded {
+            let Some((cutoff, tiles)) = self.bounded_annulus(cache, *scan_left) else { return false; };
+            cache.cutoff = cutoff;
+            search = tiles;
+            let tile_cells = (self.tile_edge() * self.tile_edge()) as usize;
+            *scan_left -= search.len() * tile_cells;
+        }
         let final_annulus = cache.cutoff >= cache.chord;
         let cutoff_squared = cache.cutoff * cache.cutoff;
-        let mut search = Vec::new();
-        if !final_annulus {
+        if !bounded && !final_annulus {
             let mut ok = true;
             for face in FrostFace::ALL {
                 ok &= self.collect_tiles(
@@ -788,7 +883,7 @@ impl FrostSurface {
                 search.clone_from(&cache.tiles);
             }
         }
-        let scan = if final_annulus { &cache.tiles } else { &search };
+        let scan = if final_annulus && !bounded { &cache.tiles } else { &search };
         let edge = self.tile_edge();
         let mut next = Vec::new();
         for (key, _) in scan {
@@ -835,7 +930,7 @@ impl FrostSurface {
         cache.pending.extend(next);
         if final_annulus {
             cache.finished = true;
-            return;
+            return true;
         }
         cache.previous_squared = cutoff_squared;
         // If a former stroke cleared this annulus, expand rapidly. Otherwise
@@ -851,6 +946,7 @@ impl FrostSurface {
                 .max(cache.cutoff + 2.0 * 2.0_f64.sqrt() / f64::from(self.face_resolution))
         };
         cache.cutoff = next_cutoff.min(cache.chord);
+        true
     }
     /// A large exact held cap ultimately reaches the expensive fractional
     /// perimeter. Spread geometry-only coverage of those tiles across repeated
@@ -858,7 +954,7 @@ impl FrostSurface {
     /// prefetch cost. The bounded number of tiles and bytes is not simulation
     /// state, and may be dropped without changing any receipt.
     fn prefetch_partial_boundary(&self, cache: &mut PartialCapCache, budget: f64) {
-        if cache.finished
+        if cache.wide_bands.is_some() || cache.finished
             || cache.exhausted
             || cache.pulse_count < 2
             || cache.tiles.len() > MAX_CACHED_PARTIAL_TILES
@@ -909,11 +1005,14 @@ impl FrostSurface {
         delta: &mut ThawDelta,
         changed: &mut BTreeSet<FrostTileKey>,
         before: &mut Option<BeforeTiles>,
-    ) {
+        scan_allowance: usize,
+    ) -> usize {
         if cache.exhausted {
-            return;
+            return 0;
         }
         cache.pulse_count = cache.pulse_count.saturating_add(1);
+        let bounded = cache.wide_bands.is_some();
+        let mut scan_left = scan_allowance;
         let mut cursor = 0;
         loop {
             if delta.newly_thawed_m2 >= budget
@@ -925,7 +1024,15 @@ impl FrostSurface {
                 if cache.finished {
                     break;
                 }
-                self.populate_partial_annulus(cache, (budget - delta.newly_thawed_m2).max(0.0));
+                if bounded {
+                    // Every item in this completed annulus has already been
+                    // considered in the exact order. No later annulus or next
+                    // pulse inherits a deferred thermal/payment opportunity.
+                    cache.pending.clear();
+                    cursor = 0;
+                }
+                if !self.populate_partial_annulus(cache,
+                    (budget - delta.newly_thawed_m2).max(0.0), &mut scan_left) { break; }
                 continue;
             }
             let (_, cell, cover) = cache.pending[cursor];
@@ -938,9 +1045,12 @@ impl FrostSurface {
         // authority means they can never become payable on any later pulse.
         // Keep partially consumed/skipped cells in their original order so
         // future budgets always revisit them before any farther candidate.
-        cache
-            .pending
-            .retain(|&(_, c, cover)| self.frost_cell(c).unwrap() > FULL_FROST - cover);
+        if bounded {
+            // Wide work is rebuilt from the live authoritative state next
+            // time, independent of any previous local renderer/cache history.
+            return scan_allowance - scan_left;
+        }
+        cache.pending.retain(|&(_, c, cover)| self.frost_cell(c).unwrap() > FULL_FROST - cover);
         if cache.finished && cache.pending.is_empty() {
             cache.exhausted = true;
             cache.tiles = Vec::new();
@@ -950,6 +1060,7 @@ impl FrostSurface {
             cache.boundary_coverage.clear();
         }
         self.prefetch_partial_boundary(cache, budget);
+        0
     }
     /// Authoritative area-budgeted local heat. Coverage is conservative and
     /// deterministic across all six charts; the same cap never grants the
@@ -1028,6 +1139,7 @@ impl FrostSurface {
                 &mut delta,
                 &mut changed,
                 before,
+                MAX_FINE_SCAN_CELLS,
             );
             if cache.can_retain() {
                 self.partial_cache = Some(cache);
@@ -1048,16 +1160,25 @@ impl FrostSurface {
                     return Err("budgeted frost brush exceeds sparse tile work cap".into());
                 }
             }
-            self.check_scan_work(&candidates, whole_cap)?;
+            let bounded_wide = if !whole_cap && self.face_resolution == FINE_FACE_RESOLUTION {
+                // Existing valid partial strokes retain the original eager
+                // preflight+cache path. Only previously rejected wide partial
+                // operations on this exact fine field get a bounded frontier.
+                self.check_scan_work(&candidates, false).is_err()
+            } else {
+                self.check_scan_work(&candidates, whole_cap)?;
+                false
+            };
             let edge = self.tile_edge();
             if !whole_cap {
-                let mut cache = self.prepare_partial_cap(center, chord, budget_m2, candidates);
+                let mut cache = self.prepare_partial_cap(center, chord, budget_m2, candidates, bounded_wide);
                 self.run_partial_cap::<WITNESS>(
                     &mut cache,
                     budget_m2,
                     &mut delta,
                     &mut changed,
                     before,
+                    MAX_FINE_SCAN_CELLS,
                 );
                 if cache.can_retain() {
                     self.partial_cache = Some(cache);
@@ -1661,10 +1782,14 @@ mod tests {
         before: &BeforeTiles,
     ) {
         assert_eq!(before.len(), delta.changed_tiles.len());
+        assert_eq!(before.face_resolution(), after.face_resolution());
         let edge = after.tile_edge();
         let mut count = 0;
         let mut area = 0.0;
         for tile in &delta.changed_tiles {
+            assert_eq!(before.was_pristine_tile(tile.key), Some(!old.tiles.contains_key(&tile.key)));
+            assert_eq!(after.tile_is_clear(tile.key), Some(tile.state == FrostTileState::Clear));
+            assert_eq!(after.tile_area_m2(tile.key), Some(after.square_area_m2(tile.key.x * edge, tile.key.y * edge, edge)));
             for y in tile.key.y * edge..(tile.key.y + 1) * edge {
                 for x in tile.key.x * edge..(tile.key.x + 1) * edge {
                     let c = FrostCell {
@@ -1692,6 +1817,109 @@ mod tests {
             }),
             None
         );
+    }
+
+    #[test]
+    fn wide_fine_vehicle_caps_accept_small_budget_and_same_state_repeats() {
+        // Actual old rejected radii, with small budgets to keep this a focused
+        // functional regression. Fleet-rate stress is a separate explicit test.
+        for (center, reach) in [(DVec3::Y, 20.), (DVec3::ONE, 9.)] {
+            let mut s = FrostSurface::new(2000., FINE_FACE_RESOLUTION).unwrap();
+            let center = unit(center).unwrap();
+            let chord = 2. * ((reach / s.radius_m) * 0.5_f64).sin();
+            let mut candidates = Vec::new();
+            for face in FrostFace::ALL {
+                assert!(s.collect_tiles(face, 0, 0, s.face_resolution, center, chord,
+                    &mut candidates, MAX_FINE_BRUSH_TILES));
+            }
+            assert!(s.check_scan_work(&candidates, false).is_err());
+            let budget = 0.01;
+            for _ in 0..2 {
+                let old = s.clone();
+                let mut same = old.clone();
+                let (d, before) = s.apply_budgeted_disc_with_before(center, reach, budget).unwrap();
+                let repeat = same.apply_budgeted_disc(center, reach, budget).unwrap();
+                assert_eq!(repeat, d);
+                assert_eq!(same.snapshot(), s.snapshot());
+                assert!(d.newly_thawed_m2 > 0. && d.newly_thawed_m2 <= budget);
+                assert!(budget - d.newly_thawed_m2 < 0.000002);
+                assert!(s.partial_cache.is_none());
+                verify_before(&old, &s, &d, &before);
+            }
+        }
+    }
+
+    #[test]
+    fn bounded_annulus_only_consumes_complete_ordered_prefix_and_returns_real_witness() {
+        // An artificially small allowance on a small test planet exercises a
+        // work cutoff without a multi-million-cell CI scan. The production
+        // caller passes the unchanged MAX_FINE_SCAN_CELLS constant.
+        let mut s = FrostSurface::new(2000., 128).unwrap();
+        let center = DVec3::Y;
+        let reach = 1200.;
+        let budget = 1_000_000.;
+        let chord = 2. * ((reach / s.radius_m) * 0.5_f64).sin();
+        let mut candidates = Vec::new();
+        for face in FrostFace::ALL {
+            assert!(s.collect_tiles(face, 0, 0, s.face_resolution, center, chord,
+                &mut candidates, MAX_FINE_BRUSH_TILES));
+        }
+        let old = s.clone();
+        let mut cache = s.prepare_partial_cap(center, chord, budget, candidates, true);
+        let allowance = (s.tile_edge() * s.tile_edge()) as usize * 4;
+        let mut before = Some(BeforeTiles::new(s.face_resolution));
+        let mut d = ThawDelta {version: FINE_FROST_VERSION, radius_m: s.radius_m,
+            face_resolution: s.face_resolution, newly_thawed_m2: 0., changed_cells: 0,
+            changed_tiles: Vec::new()};
+        d.version = s.wire_version();
+        let mut changed = BTreeSet::new();
+        let used = s.run_partial_cap::<true>(&mut cache, budget, &mut d, &mut changed,
+            &mut before, allowance);
+        assert!(used > 0 && used <= allowance);
+        assert!(d.changed_cells > 0 && d.changed_cells <= used as u64);
+        assert!(d.newly_thawed_m2 > 0. && d.newly_thawed_m2 < budget);
+        assert!(!cache.finished && !cache.can_retain());
+        for key in changed {
+            let state = s.tiles.get_mut(&key).unwrap();
+            if matches!(state, FrostTileState::Mixed(v) if v.iter().all(|&f| f==0)) {
+                *state = FrostTileState::Clear;
+            }
+            d.changed_tiles.push(FrostTileSnapshot { key, state: state.clone() });
+        }
+        verify_before(&old, &s, &d, &before.unwrap());
+        let mut reference = old;
+        let expected = eager_partial_reference(&mut reference, center, reach, d.newly_thawed_m2);
+        assert_eq!(expected, d);
+        assert_eq!(reference.snapshot(), s.snapshot());
+    }
+
+    #[test]
+    fn truncated_final_annulus_never_claims_fractional_perimeter_finished() {
+        let s = FrostSurface::new(2000., 128).unwrap();
+        let center = DVec3::Y;
+        let chord = 0.5;
+        let mut tiles = Vec::new();
+        for face in FrostFace::ALL {
+            assert!(s.collect_tiles(face, 0, 0, s.face_resolution, center, chord,
+                &mut tiles, MAX_FINE_BRUSH_TILES));
+        }
+        let mut cache = s.prepare_partial_cap(center, chord, 10., tiles, true);
+        cache.cutoff = chord;
+        // Force a small complete-prefix allowance. When the complete final
+        // band set cannot fit, no partial perimeter is exposed as final.
+        let allowance = (s.tile_edge() * s.tile_edge()) as usize * 4;
+        let (cutoff, _) = s.bounded_annulus(&cache, allowance).unwrap();
+        assert!(cutoff < chord);
+    }
+
+    #[test]
+    #[ignore = "fleet-scale receipt probe: run in E250 controlled CPU acceptance"]
+    fn ufo_actual_100_square_metre_fine_pulse_has_real_receipt() {
+        let mut s = FrostSurface::new(2000., FINE_FACE_RESOLUTION).unwrap();
+        let before_state = s.clone();
+        let (delta, before) = s.apply_budgeted_disc_with_before(DVec3::Y, 20., 100.).unwrap();
+        assert!(delta.newly_thawed_m2 > 99.999 && delta.newly_thawed_m2 <= 100.);
+        verify_before(&before_state, &s, &delta, &before);
     }
 
     #[test]

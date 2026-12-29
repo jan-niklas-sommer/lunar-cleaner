@@ -8,9 +8,9 @@ use crate::progression::{
     ProgressionSnapshot, RewardAmount, VillageMilestone, VillageStatus, VillageView,
 };
 use crate::receipt_regions::{
-    RegionAccumulator, RegionAccumulatorSnapshot, RegionError, RegionOwner, RegionPartition,
+    RegionAccumulator, RegionAccumulatorSnapshot, RegionError, RegionOwner, RegionPartition, RegionalDelta,
 };
-use crate::thaw::{FrostCell, FrostSurface, ThawDelta};
+use crate::thaw::{BeforeTiles, FrostCell, FrostSurface, ThawDelta};
 use bevy::math::DVec3;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -245,6 +245,42 @@ impl PreviewStory {
         delta: &ThawDelta,
         previous_frost: impl FnMut(FrostCell) -> Option<u8>,
     ) -> Result<StoryReceiptOutcome, StoryError> {
+        self.accept_partitioned(sequence, delta, |regions| {
+            regions.partition().partition_delta(after, delta, previous_frost)
+        })
+    }
+
+    /// Native receipt path with actual E243 tile preimages, not an arbitrary
+    /// closure claiming they were pristine. Historical V1 snapshots retained
+    /// their exact cell-summed last delta; accept its genuine latest replay
+    /// only by reproducing the old exact calculation if the fast bits differ.
+    pub(crate) fn accept_authority_with_before(
+        &mut self,
+        sequence: u64,
+        after: &FrostSurface,
+        delta: &ThawDelta,
+        before: &BeforeTiles,
+    ) -> Result<StoryReceiptOutcome, StoryError> {
+        self.accept_partitioned(sequence, delta, |regions| {
+            let local = regions.partition().partition_delta_with_before(after, delta, before)?;
+            if sequence == regions.last_source_sequence()
+                && !regions.matches_latest_delta(sequence, &local)
+            {
+                // No fuzzy replay matching or ledger change. RegionAccumulator
+                // still compares the old receipt exactly, or rejects it.
+                regions.partition().partition_delta(after, delta, |c| before.frost_cell(c))
+            } else {
+                Ok(local)
+            }
+        })
+    }
+
+    fn accept_partitioned(
+        &mut self,
+        sequence: u64,
+        delta: &ThawDelta,
+        partition: impl FnOnce(&RegionAccumulator) -> Result<RegionalDelta, RegionError>,
+    ) -> Result<StoryReceiptOutcome, StoryError> {
         if sequence == 0 {
             return Err(RegionError::InvalidSequence.into());
         }
@@ -260,10 +296,7 @@ impl PreviewStory {
             out.replay = true;
             return Ok(out);
         }
-        let local = self
-            .regions
-            .partition()
-            .partition_delta(after, delta, previous_frost)?;
+        let local = partition(&self.regions)?;
         // Bounded O(number of regions/milestones), not a frost-cell copy.
         let mut regions =
             RegionAccumulator::restore(self.regions.partition().clone(), self.regions.snapshot())?;
@@ -452,6 +485,38 @@ mod tests {
             "STORY_EXACT_WIN_OK {} units, 7 distinct rewards",
             p.planet_total_units().0
         );
+    }
+    #[test]
+    fn paired_full_tile_receipt_replays_exact_old_or_new_latest_ledger() {
+        let mut frost = FrostSurface::new(20., 32).unwrap();
+        let p = make(&frost);
+        let old = frost.clone();
+        let (delta, before) = frost.apply_budgeted_disc_with_before(
+            DVec3::X, std::f64::consts::PI * 20., old.total_area_m2() + 1.,
+        ).unwrap();
+        // Old snapshots contain the original cell-summed last receipt.
+        let mut legacy = PreviewStory::new_partition(p.clone(), &settings()).unwrap();
+        let old_outcome = legacy.accept_authority(1, &frost, &delta, |c| old.frost_cell(c)).unwrap();
+        assert!(old_outcome.planet_restored_now);
+        let legacy_bytes = postcard::to_stdvec(&legacy.snapshot()).unwrap();
+        let mut restored = PreviewStory::restore_partition(p.clone(), &frost, &settings(),
+            postcard::from_bytes(&legacy_bytes).unwrap()).unwrap();
+        let replay = restored.accept_authority_with_before(1, &frost, &delta, &before).unwrap();
+        assert!(replay.replay && replay.new_rewards.is_empty() && replay.authority_new_area_m2 == 0.);
+        assert_eq!(postcard::to_stdvec(&restored.snapshot()).unwrap(), legacy_bytes);
+        // New receipts and their replays use the same paired tile arithmetic.
+        let mut fast = PreviewStory::new_partition(p.clone(), &settings()).unwrap();
+        let out = fast.accept_authority_with_before(1, &frost, &delta, &before).unwrap();
+        assert!(out.planet_restored_now);
+        assert_eq!(out.authority_new_area_m2, delta.newly_thawed_m2);
+        assert_eq!(fast.hud(DVec3::X).planet_thawed, p.planet_total_units());
+        let snap = fast.snapshot();
+        assert!(fast.accept_authority_with_before(1, &frost, &delta, &before).unwrap().replay);
+        assert_eq!(fast.snapshot(), snap);
+        let mut wrong = delta.clone();
+        wrong.changed_cells += 1;
+        assert!(fast.accept_authority_with_before(1, &frost, &wrong, &before).is_err());
+        assert_eq!(fast.snapshot(), snap);
     }
     #[test]
     fn errors_atomic_and_tampered_snapshot_rejected() {

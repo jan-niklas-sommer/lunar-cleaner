@@ -237,7 +237,7 @@ impl GlobalStoryAdapter {
             ));
         }
         // Existing PreviewStory validates source gaps and exact latest replay,
-        // partitions each changed scalar cell and publishes ledgers atomically.
+        // uses exact paired tile/cell evidence and publishes ledgers atomically.
         // A newly labelled duplicate cannot grow the mirrored paid frontier.
         let fresh = sequence > self.last_source_sequence();
         if fresh {
@@ -251,7 +251,7 @@ impl GlobalStoryAdapter {
         }
         let outcome = self
             .story
-            .accept_authority(sequence, after, delta, |cell| before.frost_cell(cell))?;
+            .accept_authority_with_before(sequence, after, delta, before)?;
         if !outcome.replay {
             self.paid_frontier = paid_after_m2;
         }
