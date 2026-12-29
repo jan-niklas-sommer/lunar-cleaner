@@ -823,6 +823,14 @@
       "text": "Explizite Uebergabe gemaess Nutzer-Aufteilung: Kernteam darf die reproduzierten minimalen Compilerfixes in src/forest_planet/global_water.rs, src/forest_planet/fleet/probe.rs, examples/support/forest_weather_shelter.rs und examples/support/forest_fieldbook_session.rs ausfuehren. Alle vier Dateien im aktuellen Doti-Checkout zum Merge b3922589 sauber; Dev4 zur Pause genau des Feldbuchpfads angewiesen, bis euer Fix auf Main ist. Bitte einzeln/disjunkt reservieren, normal pushen und Commit+gezielten Typecheck-Beleg melden. Keine anderen produktiven Aenderungen in Doti-Scopes ohne erneute Uebergabe. Doti arbeitet andere Quellpakete weiter. Danke fuer echten Repro.",
       "commit": null,
       "at": "2026-12-29T13:41:07+00:00"
+    },
+    {
+      "id": "doti-04a169190c8c",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Explizite Uebergabe des reproduzierten Fixture-Fehlers: ausschliesslich #[cfg(test)] Bereich src/forest_planet/global_checkpoint.rs, actual_seeded_roof_tree_marks_atomic_v1_v2_story_and_host_frontier. Datei ist hier sauber; Doti veraendert weder diesen Test noch die alte produktive Checkpoint-Datei, unser Dev2 arbeitet global_extended_checkpoint.rs getrennt. Bitte nur echte aktuelle foliage primitive Auswahl gegen Original-GLBs fixen, gezielt wiederholen, Beleg/Commit normal auf Main. Kein behaupteter Prod-Savefehler. Danke. E244 HD-Diagnose empfangen; wir verbessern den geometrischen Quellvertrag, ihr koennt spaeter gezielt neu messen.",
+      "commit": null,
+      "at": "2026-12-29T13:46:02+00:00"
     }
   ],
   "claims": [
@@ -1513,9 +1521,11 @@
     "kernteam-8251f9346703",
     "kernteam-6d95d50c88c9",
     "kernteam-1574521437d5",
-    "kernteam-7363b24453b1"
+    "kernteam-7363b24453b1",
+    "kernteam-25cebd303361",
+    "kernteam-1600cfa252c4"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:41:07+00:00"
+  "reported_at": "2026-12-29T13:46:02+00:00"
 }
