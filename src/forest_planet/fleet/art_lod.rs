@@ -137,7 +137,10 @@ fn original_shape(world:&World,key:OwnedArt,asset:&WorldAssetRoot)->Option<Entit
 fn same_neutral_node(s:&World,a:Entity,w:&World,b:Entity)->bool{
     neutral_node(w,b)&&s.get::<Name>(a).map(Name::as_str)==w.get::<Name>(b).map(Name::as_str)
         &&s.get::<Transform>(a)==w.get::<Transform>(b)
-        &&s.get::<Visibility>(a)==w.get::<Visibility>(b)
+        // Standalone glTF scene worlds do not register the main-world
+        // Mesh3d required Visibility. Absent source means the authored default,
+        // but the concrete instantiated child must actually be Inherited.
+        &&w.get::<Visibility>(b)==Some(&s.get::<Visibility>(a).copied().unwrap_or(Visibility::Inherited))
         &&mesh_material(s,a)==mesh_material(w,b)
 }
 fn children(world:&World,e:Entity)->Vec<Entity>{world.get::<Children>(e).map(|c|c.iter().collect()).unwrap_or_default()}
@@ -199,14 +202,16 @@ fn seal_current(world:&World,root:Entity,key:OwnedArt,asset:&WorldAssetRoot,seal
     seal.nodes.iter().all(|row|{
         let e=row.entity;
         if world.get::<ChildOf>(e).map(ChildOf::parent)!=Some(row.parent)||!neutral_node(world,e)
+            ||world.get::<Visibility>(e)!=Some(&Visibility::Inherited)
             ||world.get::<GlobalTransform>(e).is_none_or(|t|!t.affine().is_finite())
             ||pending&&world.get::<InheritedVisibility>(e)!=Some(&InheritedVisibility::HIDDEN){return false;}
-        match (row.mesh,mesh_material(world,e)){
-            (None,Some(None))=>true,
-            (Some((mesh,original)),Some(Some((actual,material))))=>actual==mesh&&meshes.get(mesh).is_some()&&materials.get(material).is_some()
-                &&if pending{material==original&&world.get::<SceneContactTag>(e).is_none()}
-                  else{matches!(world.get::<SceneContactTag>(e),Some(SceneContactTag::SolidBlocker|SceneContactTag::Ignore))},
-            _=>false,
+        match row.mesh{
+            None=>mesh_material(world,e)==Some(None),
+            Some((mesh,original))=>world.get::<Mesh3d>(e).is_some_and(|m|m.0.id()==mesh)
+                &&meshes.get(mesh).is_some()&&materials.get(original).is_some()
+                &&if pending{mesh_material(world,e)==Some(Some((mesh,original)))&&world.get::<SceneContactTag>(e).is_none()}
+                  else{matches!(world.get::<SceneContactTag>(e),Some(SceneContactTag::SolidBlocker|SceneContactTag::Ignore))
+                      &&crate::native_visuals::fleet_original_material_current(world,root,key.tier,key.lod,e,mesh,original)},
         }
     })
 }

@@ -250,6 +250,31 @@ fn still_exact(world:&World,a:&Attachment,scope:Scope)->bool{
         &&original_material(world,&a.variant.original,term)
         &&world.get_resource::<Assets<WearMaterial>>().is_some_and(|m|m.get(a.variant.own.id()).is_some())
 }
+/// Immutable material ownership read for the actual selected original Fleet
+/// handover. Never treats an arbitrary ExtendedMaterial as a valid original.
+/// The already published root may carry its own verified dry-wear variant;
+/// the pending rest scene still requires the exact source StandardMaterial.
+pub(crate) fn fleet_original_material_current(world:&World,root:Entity,tier:usize,lod:u8,entity:Entity,
+    mesh:AssetId<Mesh>,original:AssetId<StandardMaterial>)->bool{
+    if let Some(m)=world.get::<MeshMaterial3d<StandardMaterial>>(entity){
+        return m.0.id()==original&&world.get::<MeshMaterial3d<WearMaterial>>(entity).is_none()
+            &&world.get::<Bound>(entity).is_none();
+    }
+    (||{
+        let state=world.get_resource::<DryWear>()?;
+        let session=world.get_resource::<NativeVisualSession>()?;
+        if state.revoked||!session.active{return None;}
+        let scope=scope(world,Owner::Fleet{tier,lod},root,session.generation,0)?;
+        if state.current[1]!=Some(scope){return None;}
+        let mut rows=state.attached.iter().filter(|a|a.owner==1&&a.entity==entity);
+        let a=rows.next()?;
+        if rows.next().is_some()||a.marker.root!=root||a.marker.mesh!=mesh||a.variant.original.id()!=original{return None;}
+        let term=TERMS.get(a.marker.slot)?;
+        let cached=state.slots.get(a.marker.slot)?.as_ref()?;
+        if term.owner!=scope.owner||cached.original.id()!=original||cached.own.id()!=a.variant.own.id(){return None;}
+        still_exact(world,a,scope).then_some(())
+    })().is_some()
+}
 fn detach(world:&mut World,a:Attachment){
     let Ok(mut e)=world.get_entity_mut(a.entity)else{return;};
     if e.get::<Bound>()!=Some(&a.marker){return;}

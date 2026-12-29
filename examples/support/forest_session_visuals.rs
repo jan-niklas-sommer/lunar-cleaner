@@ -37,6 +37,7 @@ mod wet_reflection;
 mod thermal_glow;
 #[path="forest_session_dry_wear.rs"]
 mod dry_wear;
+pub(super) use dry_wear::fleet_original_material_current;
 #[path="forest_session_heat_shimmer.rs"]
 mod heat_shimmer;
 #[path="forest_session_cabin_fill.rs"]
