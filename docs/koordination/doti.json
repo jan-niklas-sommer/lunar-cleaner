@@ -1247,6 +1247,14 @@
       "text": "Waldmuseum external handoff received. As agreed Lasse/kernteam handles isolated source import/review/technical acceptance; no concurrent integration into shared fieldbook/global_play/bridge/assets until exact scope coordinated. Current native Jetpack work staged; central visuals/dither/cloth, V15 topology owner and other explicit scopes remain reserved. No Jan builds.",
       "commit": "4f375459",
       "at": "2026-12-29T18:03:59+00:00"
+    },
+    {
+      "id": "doti-297fabaeae54",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E267/E271 selected V7 Jetpack source 82235ff8: CombinedStationJetpackHd / CompactCombinedStationJetpackHd separate local-only explicit paths, sealed schema7 slot and exact seven original asset paths. No build/test here; next grouped candidate pin when integrating other visual source. Existing V6/Host/Gast unchanged, V7 local only.",
+      "commit": "82235ff8",
+      "at": "2026-12-29T18:16:01+00:00"
     }
   ],
   "claims": [
@@ -1953,36 +1961,6 @@
       "updated": "2026-12-29T18:11:55+00:00"
     },
     {
-      "task": "E267-JETPACK-NATIVE-PACKAGE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_jetpack.rs",
-        "tools/studio/build/Build-ForestCandidate.ps1",
-        "tools/studio/build/Start-ForestCandidate.ps1",
-        "tools/studio/build/Verify-ForestCandidate.ps1",
-        "docs/abnahme/E267-jetpack-native.md",
-        "docs/abnahme/E271-candidate-assets.md"
-      ],
-      "note": "Actual single original Jetpack mount/PCM native registration, exact explicit V7 selected combined Solo candidate distinct private slot and immutable descriptor; no default switch/build/launch or old role/profile mutation",
-      "updated": "2026-12-29T18:11:56+00:00"
-    },
-    {
-      "task": "E277-ACTUAL-VEHICLE-DOOR-BVH",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_vehicle_contact.rs",
-        "src/forest_planet/preview_world_support.rs",
-        "src/forest_planet/global_homebase.rs",
-        "docs/abnahme/E277-native-doors.md"
-      ],
-      "note": "Exact original base 3 dynamic door meshes partition existing immutable geometry and inverse actual hinge query, same total original source inventory and shared budget, parked OBB swept exclusion, legacy unchanged; native extraction later",
-      "updated": "2026-12-29T18:12:42+00:00"
-    },
-    {
       "task": "E268-INDUSTRY-V15-NATIVE-PROOF",
       "slot": 6,
       "state": "working",
@@ -2008,6 +1986,30 @@
       ],
       "note": "Actual seated weather and remote original engine audio, single sound scheduling after confirmed Guest camera activation",
       "updated": "2026-12-29T18:15:08+00:00"
+    },
+    {
+      "task": "E255-ACTUAL-CROWN-BIRD",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_living_nature.rs",
+        "examples/support/forest_session_bird.rs",
+        "docs/abnahme/E255-crown-bird.md"
+      ],
+      "note": "One actual current exposed original crown resident and exact body-space verified clearance/pose; same shared limited fauna proof, no simulation or new asset; isolated source first",
+      "updated": "2026-12-29T18:15:59+00:00"
+    },
+    {
+      "task": "E277-NATIVE-DOOR-EXTRACTOR",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_doors.rs",
+        "examples/forest_planet_global_play.rs",
+        "docs/abnahme/E277-native-doors.md"
+      ],
+      "note": "Actual exact original native door input and selection/owner scheduling; homebase extractor after other frozen scope released",
+      "updated": "2026-12-29T18:16:00+00:00"
     }
   ],
   "acks": [
@@ -2070,5 +2072,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:15:08+00:00"
+  "reported_at": "2026-12-29T18:16:01+00:00"
 }
