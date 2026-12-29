@@ -116,3 +116,23 @@ Voraussetzung: konkrete Funktionen integriert, A soweit für den Produktbuild er
 **29.12. E249/E266/E269 Owner und Profil:** `a9aacd2f` explizite Schema3-Freischaltung vier konfigurierter Spieleffekte, native-only ExtendedOwner, typed externe Admissions, 8 MiB / 512 Datensaetze Statistik-Kopie vorab begrenzt. `639622ef` Host-Mount-Cancel bei echtem Werkzeugwechsel im selben Frame und sieben Original-Audio-Assets im neuen Feldbuch-Paket. Block A/B/D: Versions-/Profil-/Admission-/Save-Negative, echte Laufzeit aller vier zusaetzlichen Effekte inkl. spaetem Due, Scene-Verlust, Host/Gast, Leerlauf/Objekt/Boden/Overlap und Audio/Hold; realer Verbrauch/Kauf/Statistik mit Kappen, keine gemessene Leistung. Native Entry, volle Industry/Fleet Interaktion und konfigurierte Darstellung werden separat angebunden.
 
 **29.12. E256/E267/E265:** `6fc6aa42` realer Grafik-/Master-Readback und Host-Nassheit; `5f96fee4` lokaler Fahrzeug-Owner mit laufender echter Master-Mute/Restore und Fehlergate; `04b9fa6b` nativer Pad-Sample, neutraler Map-Rearm und einframe Modaltransition-Lock. Block A/B/D: tatsaechlicher Typecheck, Grafikwechsel/Audio-Mute in laufendem Fahrzeug, physische Station/Abstellen/Lade- und Fahrproof, echtes Pad mit simultanen Tasten und Map/Shop/Pause sowie getrennte Solo/Host/Gast-Replikation. Keine native Schaltung/Koop-Abnahme behaupten, ehe sie im realen Gesamtpfad angeschlossen und verifiziert sind.
+## Quellfortschritt und verbindliche gemeinsame Abnahme (29.12.)
+
+Der Auftraggeber hat die ressourcenschonende Bündelung ausdrücklich bestätigt.
+`python tools/tickets.py --gesamt` zählt auch das isolierte E286-Testfeld,
+`--alle` das Produktziel E250, `--abnahme` erzeugt die konkrete aktuelle
+Sammelliste direkt aus den Ticketköpfen. `codefertig` bedeutet vollständig
+implementierter und statisch geprüfter Quellumfang, **kein** bestandener
+Compiler-/CPU-/GPU-/Sicht-/Hör-/Koop-Test. `abnahmebereit` besitzt zusätzlich
+eigene echte lokale Belege. Neue Bugs oder konkrete Featurelücken führen zurück
+zu `offen`. `erledigt` bleibt ausschließlich vollständig nachgewiesenen Tickets
+vorbehalten. E286 wird als eigene isolierte Prüfgruppe geführt und erzeugt
+keinen künstlichen Produktblocker.
+
+Erste erneute Einstufung auf Main-Stand `6618c731` nach zwei unabhängigen
+Quellaudits: 4 erledigt, 4 abnahmebereit (E257/E258/E261/E282), 10 codefertig
+(E245/E272/E273/E274/E276/E278/E283/E284/E285/E286), 28 offene Umsetzung oder
+Gesamtintegration. Alle 14 Restnachweise sind im Originalticketkopf benannt
+und werden nach Freigabe mit den vorhandenen Blöcken A/B/C/D wiederverwendet.
+Die separat zuständigen Gesamtpakete E247/E249/E256/E263/E267–E271 bleiben
+offen; eine Fertigmeldung einzelner Bausteine ersetzt diese Integration nicht.

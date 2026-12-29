@@ -26,6 +26,7 @@ def collection_for(key):
 
 def load():
     cards, needs, states, owners, deferred = {}, {}, {}, {}, {}
+    isolated_review = set()
     for path in sorted((ROOT / "tickets").glob("E[0-9][0-9]*.md")):
         key = path.stem
         text = path.read_text(encoding="utf-8")
@@ -46,6 +47,10 @@ def load():
             if not fields.get("Restnachweis") or not fields.get("Featurebeleg"):
                 raise SystemExit(f"{path.name} - Featurebeleg und konkreter Restnachweis erforderlich")
             deferred[key] = collection
+            if fields.get("Pruefgruppe") == "isoliertes-testfeld":
+                if key != "E286" or collection != ACTIVE_COLLECTION:
+                    raise SystemExit(f"{path.name} - isolierte Testfeldpruefung nur E286")
+                isolated_review.add(key)
         if states[key] == "offen":
             for name in re.findall(r"`([^`]+)`", fields["Dateien"]):
                 owner_key = (is_historical(key), name)
@@ -55,7 +60,7 @@ def load():
     for collection in set(deferred.values()):
         if collection not in cards or states[collection] == "erledigt":
             raise SystemExit(f"{collection} muss fuer delegierte Pflichtnachweise offen bleiben")
-        needs[collection] = sorted(set(needs[collection]) | {key for key, c in deferred.items() if c == collection})
+        needs[collection] = sorted(set(needs[collection]) | {key for key, c in deferred.items() if c == collection and key not in isolated_review})
     for key, deps in needs.items():
         if missing := set(deps) - cards.keys():
             raise SystemExit(f"{key} – unbekannte Abhängigkeiten {sorted(missing)}")
@@ -97,13 +102,14 @@ def main():
     if args.abnahme:
         if args.historisch or args.alle:
             parser.error("--abnahme ist die aktuelle Wald-Sammelliste")
-        scope = dependency_scope(ACTIVE_COLLECTION, needs)
+        scope = {key for key in cards if not is_historical(key)}
         waiting = [key for key in sorted(scope, key=lambda x: int(x[1:]))
                    if states[key] in {"codefertig", "abnahmebereit"}]
         print(f"Sammelabnahme E250 - {len(waiting)} implementierte Tickets mit Pflichtpruefungen; kein PASS")
         for key in waiting:
             fields = dict(re.findall(r"^- \*\*(\w+)\*\* (.+)$", cards[key], re.M))
-            print(f"{key} [{states[key]}] {fields['Featurebeleg']}: {fields['Restnachweis']}")
+            group = " / isolierte Probe" if fields.get("Pruefgruppe") == "isoliertes-testfeld" else ""
+            print(f"{key} [{states[key]}{group}] {fields['Featurebeleg']}: {fields['Restnachweis']}")
         print("Gemeinsamer Ablauf: docs/abnahme/aufgeschobene-pruefungen.md")
         return
 
