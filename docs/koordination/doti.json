@@ -1792,6 +1792,19 @@
       ],
       "note": "Exact immutable explicit Solo normal scene profile and real owner readback; legacy versions byte-identical; no central edits",
       "updated": "2026-12-29T14:55:24+00:00"
+    },
+    {
+      "task": "E266-V9-WIRE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_equipment_wire.rs",
+        "src/forest_planet/transport.rs",
+        "src/forest_planet/preview_coop.rs",
+        "docs/abnahme/E266-guest-equipment-v9.md"
+      ],
+      "note": "Phase A only isolated V9 fixed bounded encoding, transport negotiation and authenticated queue, no shared adapter or controls until handoff",
+      "updated": "2026-12-29T14:55:38+00:00"
     }
   ],
   "acks": [
@@ -1853,5 +1866,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:55:25+00:00"
+  "reported_at": "2026-12-29T14:55:39+00:00"
 }
