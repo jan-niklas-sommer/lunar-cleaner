@@ -4,6 +4,7 @@
 use super::*;
 use bevy::ecs::system::SystemState;
 use cozy_menu::{ForestBookIndustry,ForestIndustryCommand as Command,ForestIndustryOption};
+use crate::locale::Language;
 use global_extended_owner::{ExtendedSessionOwner,NativeResearchAccess};
 use global_research::{ResearchNode,ResearchTrack};
 use global_supply::{BuildKind,BuildingId,GasFieldId};
@@ -157,8 +158,11 @@ fn current_robots<'a>(world:&'a World,play:&NativeSessionPlay,home:DVec3)->Optio
     if world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()){return None;}
     RobotScene::current(world,play,home)
 }
+fn local_language(world:&World)->Language{world.get_resource::<cozy_menu::ForestBookLanguage>().map_or(Language::De,|l|l.0)}
 fn notice(world:&mut World,result:Result<String,String>,purchase:bool){
-    let (text,cue)=match result{Ok(s)=>(s,if purchase{global_session_audio::MenuCue::Purchase}else{global_session_audio::MenuCue::Activate}),Err(s)=>(s,global_session_audio::MenuCue::Reject)};
+    let lang=local_language(world);
+    let (text,cue)=match result{Ok(s)=>(s,if purchase{global_session_audio::MenuCue::Purchase}else{global_session_audio::MenuCue::Activate}),
+        Err(s)=>(if lang==Language::De{s}else{format!("Not confirmed: {s}")},global_session_audio::MenuCue::Reject)};
     if world.resource::<cozy_menu::FieldState>().page==cozy_menu::Page::Industry{
         world.resource_mut::<cozy_menu::FieldState>().present_industry(text);
     }
@@ -166,10 +170,11 @@ fn notice(world:&mut World,result:Result<String,String>,purchase:bool){
 }
 fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut ExtendedSessionOwner,adapter:&mut NativeSessionIndustry,
     input:&mut IndustryInput,command:Command,contacts:&mut SystemState<SceneContactQuery>)->Result<(String,bool),String>{
+    let lang=local_language(world);
     if world.resource::<cozy_menu::FieldState>().is_hidden()||world.resource::<cozy_menu::FieldState>().page!=cozy_menu::Page::Industry
-        ||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()){return Err("Lokaler Feldbuch-Zugang nicht bestaetigt.".into());}
+        ||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()){return Err(lang.text("Lokaler Feldbuch-Zugang nicht bestaetigt.","Local fieldbook access not confirmed.").into());}
     match command{
-        Command::QuoteStation{..}|Command::ConfirmStation{..}=>Err("Originalstation braucht den aktuellen exklusiven Stationsauftrag.".into()),
+        Command::QuoteStation{..}|Command::ConfirmStation{..}=>Err(lang.text("Originalstation braucht den aktuellen exklusiven Stationsauftrag.","The original station requires its current exclusive order.").into()),
         Command::QuoteStorage|Command::QuoteSolar{..}|Command::QuoteGasTap{..}|Command::QuotePipeline{..}=>{
             let kind=match command{Command::QuoteStorage=>BuildKind::Speicher,Command::QuoteSolar{storage_id}=>BuildKind::Solarzelle{speicher:BuildingId(storage_id)},
                 Command::QuoteGasTap{field_id}=>BuildKind::Gasanschluss{field:GasFieldId(field_id)},Command::QuotePipeline{from_id}=>BuildKind::Pipeline{from:BuildingId(from_id)},_=>unreachable!()};
@@ -177,7 +182,7 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
             let candidate={let scene=contacts.get(world).map_err(|_|"Keine native Bauzielabfrage.")?;placement(world,play,owner,kind,&scene)?};
             let mut scene=IndustryScene::current(world,play,owner,input.home,Some(candidate)).ok_or("Keine echte aktuelle Bauplatzpruefung.")?;
             let offer=adapter.quote_build(&mut play.bridge,owner,&mut scene,kind,candidate.ground)?;
-            input.offer=Some((offer.id,Candidate::Building(candidate)));Ok((format!("Geprueftes Angebot: {:.2} EUR. Bitte ausdruecklich bestaetigen.",offer.euros),false))
+            input.offer=Some((offer.id,Candidate::Building(candidate)));Ok((format!("{}: {} EUR. {}",lang.text("Geprueftes Angebot","Verified offer"),lang.plain_decimal(offer.euros,2),lang.text("Bitte ausdruecklich bestaetigen.","Please confirm explicitly.")),false))
         }
         Command::QuoteRobot{large}=>{
             let kind=if large{RobotKind::Large}else{RobotKind::Small};
@@ -186,7 +191,7 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
             let robot=current_robots(world,play,input.home).ok_or("Echte lokale Roboter-Szene noch nicht bereit.")?;
             let mut scene=IndustryScene::current(world,play,owner,input.home,None).ok_or("Keine aktuelle Industrie-Szene.")?.with_robots(Some(robot));
             let offer=adapter.quote_robot(&mut play.bridge,owner,&mut scene,kind,ground)?;
-            input.offer=Some((offer.id,Candidate::Robot{kind,ground}));Ok((format!("Geprueftes Roboter-Angebot: {:.2} EUR. Bitte bestaetigen.",offer.euros),false))
+            input.offer=Some((offer.id,Candidate::Robot{kind,ground}));Ok((format!("{}: {} EUR. {}",lang.text("Geprueftes Roboter-Angebot","Verified robot offer"),lang.plain_decimal(offer.euros,2),lang.text("Bitte bestaetigen.","Please confirm.")),false))
         }
         Command::ConfirmOffer{..}|Command::PurchaseRank{..}|Command::AssignRobot{..}|Command::PauseRobot{..}|Command::CancelRobot{..}=>{
             let (action,candidate)=match command {
@@ -231,12 +236,12 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
                 adapter.dispatch_pending_with_fleet(&mut play.bridge,owner,scene.as_mut().map(|s|s as &mut dyn global_extended_owner::NativeIndustryScene),Some(&access),None)
             }.ok_or("Kein bestaetigter Industrieauftrag.")?;
             match result.outcome?{
-                ActionOutcome::Built(id)=>Ok((format!("Anlage {} verbindlich gebaut.",id.0),true)),
-                ActionOutcome::Rank(r)=>{if r.status==global_research::PurchaseStatus::Purchased{Ok((format!("Forschung Rang {} bestaetigt.",r.rank),true))}else{Err(format!("Forschung nicht gekauft: {:?}",r.status))}},
-                ActionOutcome::RobotPurchased(id)=>Ok((format!("Roboter {} verbindlich gekauft.",id.0),true)),
-                ActionOutcome::Assigned(id)=>Ok((format!("Arbeitsauftrag {} bestaetigt.",id.0),false)),
-                ActionOutcome::Paused=>Ok(("Roboterbefehl bestaetigt.".into(),false)),
-                ActionOutcome::Cancelled=>Ok(("Arbeitsauftrag beendet.".into(),false))
+                ActionOutcome::Built(id)=>Ok((format!("{} {} {}",lang.text("Anlage","Facility"),id.0,lang.text("verbindlich gebaut.","construction confirmed.")),true)),
+                ActionOutcome::Rank(r)=>{if r.status==global_research::PurchaseStatus::Purchased{Ok((format!("{} {} {}",lang.text("Forschung Rang","Research rank"),r.rank,lang.text("bestaetigt.","confirmed.")),true))}else{Err(format!("{}: {:?}",lang.text("Forschung nicht gekauft","Research not purchased"),r.status))}},
+                ActionOutcome::RobotPurchased(id)=>Ok((format!("{} {} {}",lang.text("Roboter","Robot"),id.0,lang.text("verbindlich gekauft.","purchase confirmed.")),true)),
+                ActionOutcome::Assigned(id)=>Ok((format!("{} {} {}",lang.text("Arbeitsauftrag","Job"),id.0,lang.text("bestaetigt.","confirmed.")),false)),
+                ActionOutcome::Paused=>Ok((lang.text("Roboterbefehl bestaetigt.","Robot command confirmed.").into(),false)),
+                ActionOutcome::Cancelled=>Ok((lang.text("Arbeitsauftrag beendet.","Job cancelled.").into(),false))
             }
         }
     }
@@ -333,7 +338,7 @@ pub(super) fn dispatch(world:&mut World,contacts:&mut SystemState<SceneContactQu
                     if let Some(proof)=gas{
                         if let Some(scene)=IndustryScene::current(world,&play,&owner,input.home,None){
                             match scene.with_gas(&play.bridge,proof).and_then(|mut s|adapter.confirmed_field_discovery(&mut play.bridge,&mut owner,&mut s,proof.id,proof.ground)){
-                                Ok(())=>play.status="Gasvorkommen bestaetigt freigelegt.".into(),Err(e)=>{play.fatal_visual=true;play.status=format!("Gasnachweis: {e}");return;}
+                                Ok(())=>play.status=local_language(world).text("Gasvorkommen bestaetigt freigelegt.","Gas deposit uncovered and confirmed.").into(),Err(e)=>{play.fatal_visual=true;play.status=format!("Gasnachweis: {e}");return;}
                             }
                         }
                     }
@@ -364,76 +369,96 @@ pub(super) fn sync_presentations(world:&mut World)->Result<(),String>{
         })
     })
 }
-fn availability(a:&Availability)->String{match a{Availability::Ready=>"Verfuegbar".into(),Availability::Disabled(reason)=>reason.label_de()}}
-fn build_title(kind:BuildKind)->String{match kind{BuildKind::Speicher=>"Speicher".into(),BuildKind::Solarzelle{speicher}=>format!("Solarzelle an Speicher {}",speicher.0),BuildKind::Gasanschluss{field}=>format!("Gasanschluss {}",field.0),BuildKind::Pipeline{from}=>format!("Leitung ab {}",from.0)}}
+fn availability(a:&Availability,lang:Language)->String{match a{Availability::Ready=>lang.text("Verfuegbar","Available").into(),Availability::Disabled(reason)=>reason.label(lang)}}
+fn build_title(kind:BuildKind,lang:Language)->String{match kind{
+    BuildKind::Speicher=>lang.text("Speicher","Storage").into(),
+    BuildKind::Solarzelle{speicher}=>format!("{} {}",lang.text("Solarzelle an Speicher","Solar panel for storage"),speicher.0),
+    BuildKind::Gasanschluss{field}=>format!("{} {}",lang.text("Gasanschluss","Gas connection"),field.0),
+    BuildKind::Pipeline{from}=>format!("{} {}",lang.text("Leitung ab","Pipeline from"),from.0)}}
+fn activity_name(activity:RobotActivity,lang:Language)->&'static str{match activity{
+    RobotActivity::Idle=>lang.text("Bereit","Ready"),RobotActivity::Paused=>lang.text("Pausiert","Paused"),
+    RobotActivity::WaitingSupply=>lang.text("Wartet auf Einsatzfreigabe","Waiting for work clearance"),
+    RobotActivity::Blocked=>lang.text("Weg blockiert","Path blocked"),RobotActivity::Travelling=>lang.text("Faehrt zum Ziel","Travelling"),
+    RobotActivity::Working=>lang.text("Arbeitet","Working"),RobotActivity::Complete=>lang.text("Abgeschlossen","Complete")}}
+fn research_track_name(track:ResearchTrack,lang:Language)->&'static str{match track{
+    ResearchTrack::Thermodynamics=>lang.text("Thermodynamik","Thermodynamics"),ResearchTrack::Geology=>lang.text("Geologie","Geology"),
+    ResearchTrack::Engineering=>lang.text("Maschinenbau","Engineering"),ResearchTrack::Robotics=>lang.text("Robotik","Robotics"),
+    ResearchTrack::Plasma=>lang.text("Plasmatechnologie","Plasma technology")}}
 fn read_ui(world:&World)->Option<ForestBookIndustry>{
     let state=world.get_resource::<cozy_menu::FieldState>()?;
     if state.is_hidden()||state.page!=cozy_menu::Page::Industry{return None;}
-    let Some(input)=world.get_resource::<IndustryInput>() else{return Some(ForestBookIndustry{world:None,summary:"Nur im expliziten erweiterten Spielstand verfuegbar.".into(),options:vec![]});};
+    let lang=local_language(world);let t=|de:&'static str,en:&'static str|lang.text(de,en);
+    let Some(input)=world.get_resource::<IndustryInput>() else{return Some(ForestBookIndustry{world:None,summary:t("Nur im expliziten erweiterten Spielstand verfuegbar.","Only available in an explicit extended save.").into(),options:vec![]});};
     let play=world.get_resource::<NativeSessionPlay>();let owner=world.get_resource::<ExtendedSessionOwner>();
     if play.zip(owner).is_some_and(|(p,o)|!current_home_matches(world,p,o,input)||o.station_activation_pending()){
-        return Some(ForestBookIndustry{world:None,summary:"Industriebasis wird bestaetigt.".into(),options:vec![]});}
+        return Some(ForestBookIndustry{world:None,summary:t("Industriebasis wird bestaetigt.","Confirming industrial base.").into(),options:vec![]});}
     let scene=play.zip(owner).and_then(|(p,o)|IndustryScene::current(world,p,o,input.home,None));let access=play.map(|p|ResearchAccess::current(world,p,input.home,owner));
     let data=world.get_resource::<NativeSessionIndustry>()?.snapshot(play.map(|p|&p.bridge),owner,world.get_resource::<WorldView>().map(|v|v.layout.as_ref()),
         scene.as_ref().map(|s|s as &dyn global_extended_owner::NativeIndustryScene),access.as_ref().map(|s|s as &dyn NativeResearchAccess));
-    let Some(stamp)=data.stamp else{return Some(ForestBookIndustry{world:None,summary:availability(&data.supply.access),options:vec![]});};
+    let Some(stamp)=data.stamp else{return Some(ForestBookIndustry{world:None,summary:availability(&data.supply.access,lang),options:vec![]});};
     let storage_count=data.supply.buildings.iter().filter(|b|b.stored_kwh.is_some()).count();
     let stored:f64=data.supply.buildings.iter().filter_map(|b|b.stored_kwh).sum();
-    let mut summary=format!("{:.2} EUR | {} Anlagen\n{} Speicher: {:.2} kWh | Gas {}",data.confirmed_wallet_euros?,data.supply.buildings.len(),storage_count,stored,data.supply.fields.len());
+    let stock_line=format!("{} {}: {} kWh | Gas {}",storage_count,t("Speicher","Storage units"),lang.plain_decimal(stored,2),data.supply.fields.len());
+    let mut summary=format!("{} EUR | {} {}\n{}",lang.plain_decimal(data.confirmed_wallet_euros?,2),data.supply.buildings.len(),t("Anlagen","Facilities"),stock_line);
     let scanner=if let (Some(p),Some(o))=(play,owner){
         o.actual_gas_scanner_range(&p.bridge).ok().map(|range|{
             let result=world.get_resource::<native_gas::NativeGasSites>().zip(o.industry()).map(|(g,industry)|
                 g.scanner_hint(world,p,range,industry.supply().revealed_fields()));
-            match result{Some(Ok(Some((distance,bearing))))=>format!("Scanner: {:.1} m {}",distance,bearing),
-                Some(Ok(None))=>"Scanner: kein Signal".into(),_=>"Scanner nicht bestaetigt".into()}
+            match result{Some(Ok(Some((distance,bearing))))=>format!("Scanner: {} m {}",lang.plain_decimal(distance,1),bearing.label(lang)),
+                Some(Ok(None))=>t("Scanner: kein Signal","Scanner: no signal").into(),_=>t("Scanner nicht bestaetigt","Scanner not confirmed").into()}
         })
     }else{None};
     let actual_charge=data.supply.flow.as_ref().and_then(|f|f.installed_power.iter().find_map(|r|{
         let global_supply::ConsumerId::Vehicle(tier)=r.consumer else{return None;};
-        let wh=r.installed_kwh*1000.;let amount=if wh<0.01{"<0.01 Wh".into()}else{format!("{:.2} Wh",wh)};
-        Some(format!("Speicher {} -> Fzg. {}: +{}",r.source.0,tier+1,amount))
+        let wh=r.installed_kwh*1000.;let amount=if wh<0.01{format!("<{} Wh",lang.plain_decimal(0.01,2))}else{format!("{} Wh",lang.plain_decimal(wh,2))};
+        Some(format!("{} {} -> {} {}: +{}",t("Speicher","Storage"),r.source.0,t("Fzg.","Vehicle"),tier+1,amount))
     }));
-    summary.push('\n');summary.push_str(actual_charge.as_deref().or(scanner.as_deref()).unwrap_or("Gasnetz: kein Gasverbraucher"));
+    let detail_line=actual_charge.as_deref().or(scanner.as_deref()).unwrap_or(t("Gasnetz: kein Gasverbraucher","Gas network: no consumer"));
+    summary.push('\n');summary.push_str(detail_line);
     let mut options=Vec::new();
     let selected_station=owner.is_some_and(|o|o.station_selection().is_some());
     let combined=owner.is_some_and(|o|o.combined_station_industry_enabled());
     if selected_station{if let Some((station_summary,station_options))=station_runtime::options(world){
         if combined{
-            // Preserve the actual station tier PLUS storage/actual flow or
-            // scanner in the existing three compact header rows.
-            summary=format!("{}\n{} Speicher: {:.2} kWh | Gas {}\n{}",station_summary.lines().next().unwrap_or("Station nicht bestaetigt"),
-                storage_count,stored,data.supply.fields.len(),actual_charge.as_deref().or(scanner.as_deref()).unwrap_or("Gasnetz: kein Gasverbraucher"));
+            // Same actual station tier PLUS storage/actual flow or scanner,
+            // within the existing three compact header rows.
+            summary=format!("{}\n{}\n{}",station_summary.lines().next().unwrap_or(t("Station nicht bestaetigt","Station not confirmed")),stock_line,detail_line);
         }else{summary=station_summary;}
         options.extend(station_options);}}
     for &kind in &data.supply.build_targets{let (command,detail)=match kind{
-        BuildKind::Speicher=>(Command::QuoteStorage,if owner.is_some_and(|o|o.storage_power_enabled()){"Freien Boden anvisieren; versorgt spaeter geparkte Fahrzeuge."}else{"Auf freien Bodenplatz zielen; echtes Angebot pruefen."}),
-        BuildKind::Solarzelle{speicher}=>(Command::QuoteSolar{storage_id:speicher.0},"Auf freien Bodenplatz zielen; Solarkabel wird geprueft."),
-        BuildKind::Gasanschluss{field}=>(Command::QuoteGasTap{field_id:field.0},"Freigelegtes Gasfeld auswaehlen; echte Bodenpruefung."),
-        BuildKind::Pipeline{from}=>(Command::QuotePipeline{from_id:from.0},"Auf freien Bodenplatz zielen; physische Rohrstrecke pruefen."),
+        BuildKind::Speicher=>(Command::QuoteStorage,if owner.is_some_and(|o|o.storage_power_enabled()){
+            t("Freien Boden anvisieren; versorgt spaeter geparkte Fahrzeuge.","Aim at clear ground; later supplies parked vehicles.")}
+            else{t("Auf freien Bodenplatz zielen; echtes Angebot pruefen.","Aim at clear ground; review the actual offer.")}),
+        BuildKind::Solarzelle{speicher}=>(Command::QuoteSolar{storage_id:speicher.0},t("Auf freien Bodenplatz zielen; Solarkabel wird geprueft.","Aim at clear ground; solar cable will be checked.")),
+        BuildKind::Gasanschluss{field}=>(Command::QuoteGasTap{field_id:field.0},t("Freigelegtes Gasfeld auswaehlen; echte Bodenpruefung.","Select uncovered gas field; actual ground check.")),
+        BuildKind::Pipeline{from}=>(Command::QuotePipeline{from_id:from.0},t("Auf freien Bodenplatz zielen; physische Rohrstrecke pruefen.","Aim at clear ground; physical pipe route check.")),
     };
-        options.push(ForestIndustryOption{title:build_title(kind),detail:detail.into(),availability:availability(&data.supply.access),enabled:data.supply.access.enabled()&&input.pending.is_none(),command});
+        options.push(ForestIndustryOption{title:build_title(kind,lang),detail:detail.into(),availability:availability(&data.supply.access,lang),enabled:data.supply.access.enabled()&&input.pending.is_none(),command});
     }
     let robots_available=play.is_some_and(|p|p.bridge.role()==SessionRole::Solo&&RobotModels::ready(world))&&data.robotics.access.enabled();
-    for (large,title) in [(false,"Kleiner Roboter"),(true,"Grosser Roboter")].into_iter().filter(|_|!selected_station||combined){
-        options.push(ForestIndustryOption{title:title.into(),detail:"Auf einen freien Bodenplatz zielen; echtes Angebot pruefen.".into(),
-            availability:if robots_available{availability(&data.robotics.access)}else{"Nur echter Solo-Roboterbetrieb".into()},enabled:robots_available&&input.pending.is_none(),command:Command::QuoteRobot{large}});
+    for (large,title) in [(false,t("Kleiner Roboter","Small robot")),(true,t("Grosser Roboter","Large robot"))].into_iter().filter(|_|!selected_station||combined){
+        options.push(ForestIndustryOption{title:title.into(),detail:t("Auf einen freien Bodenplatz zielen; echtes Angebot pruefen.","Aim at clear ground; review the actual offer.").into(),
+            availability:if robots_available{availability(&data.robotics.access,lang)}else{t("Nur echter Solo-Roboterbetrieb","Actual Solo robot operation only").into()},enabled:robots_available&&input.pending.is_none(),command:Command::QuoteRobot{large}});
     }
     for robot in data.robotics.robots.iter(){
         let enabled=play.is_some_and(|p|RobotPresentation::control_available(world,p,robot.id))&&input.pending.is_none();
-        let availability=if enabled{"Bestaetigter lokaler Zugang"}else{"Roboter nicht aktuell lokal erreichbar"};
-        options.push(ForestIndustryOption{title:format!("Roboter {}: neuer Auftrag",robot.id.0),detail:format!("{} | Neues verschneites Ziel anvisieren",match robot.activity{RobotActivity::Idle=>"Bereit",RobotActivity::Paused=>"Pausiert",RobotActivity::WaitingSupply=>"Wartet auf Einsatzfreigabe",RobotActivity::Blocked=>"Weg blockiert",RobotActivity::Travelling=>"Faehrt zum Ziel",RobotActivity::Working=>"Arbeitet",RobotActivity::Complete=>"Abgeschlossen"}),availability:availability.into(),enabled,command:Command::AssignRobot{robot_id:robot.id.0}});
+        let access_label=if enabled{t("Bestaetigter lokaler Zugang","Confirmed local access")}else{t("Roboter nicht aktuell lokal erreichbar","Robot not currently locally reachable")};
+        let robot_name=t("Roboter","Robot");
+        options.push(ForestIndustryOption{title:format!("{robot_name} {}: {}",robot.id.0,t("neuer Auftrag","new job")),
+            detail:format!("{} | {}",activity_name(robot.activity,lang),t("Neues verschneites Ziel anvisieren","Aim at a new snowy target")),availability:access_label.into(),enabled,command:Command::AssignRobot{robot_id:robot.id.0}});
         if robot.job.is_some(){let paused=robot.activity!=RobotActivity::Paused;
-            options.push(ForestIndustryOption{title:format!("Roboter {}: {}",robot.id.0,if paused{"Pause"}else{"Fortsetzen"}),detail:"Tatsaechlichen Arbeitsauftrag steuern.".into(),availability:availability.into(),enabled,command:Command::PauseRobot{robot_id:robot.id.0,paused}});
-            options.push(ForestIndustryOption{title:format!("Roboter {}: Auftrag beenden",robot.id.0),detail:"Roboter bleibt bezahlt und vorhanden.".into(),availability:availability.into(),enabled,command:Command::CancelRobot{robot_id:robot.id.0}});
+            options.push(ForestIndustryOption{title:format!("{robot_name} {}: {}",robot.id.0,if paused{t("Pause","Pause")}else{t("Fortsetzen","Resume")}),detail:t("Tatsaechlichen Arbeitsauftrag steuern.","Control the actual job.").into(),availability:access_label.into(),enabled,command:Command::PauseRobot{robot_id:robot.id.0,paused}});
+            options.push(ForestIndustryOption{title:format!("{robot_name} {}: {}",robot.id.0,t("Auftrag beenden","cancel job")),detail:t("Roboter bleibt bezahlt und vorhanden.","The robot remains paid and present.").into(),availability:access_label.into(),enabled,command:Command::CancelRobot{robot_id:robot.id.0}});
         }
     }
     if let Some(offer)=data.offer.filter(|o|input.offer.is_some_and(|(id,_)|id==o.id)){
-        let title=match offer.target{OfferTarget::Build{kind,..}=>build_title(kind),OfferTarget::Robot(quote)=>if quote.kind==RobotKind::Large{"Grosser Roboter".into()}else{"Kleiner Roboter".into()}};
-        options.push(ForestIndustryOption{title:format!("{} bestaetigen",title),detail:format!("Bestaetigtes Angebot: {:.2} EUR",offer.euros),availability:availability(&offer.access),enabled:offer.access.enabled()&&input.pending.is_none(),command:Command::ConfirmOffer{serial:offer.id.serial()}});
+        let title=match offer.target{OfferTarget::Build{kind,..}=>build_title(kind,lang),OfferTarget::Robot(quote)=>if quote.kind==RobotKind::Large{t("Grosser Roboter","Large robot").into()}else{t("Kleiner Roboter","Small robot").into()}};
+        let title=if lang==Language::De{format!("{title} bestaetigen")}else{format!("Confirm {title}")};
+        options.push(ForestIndustryOption{title,detail:format!("{}: {} EUR",t("Bestaetigtes Angebot","Confirmed offer"),lang.plain_decimal(offer.euros,2)),availability:availability(&offer.access,lang),enabled:offer.access.enabled()&&input.pending.is_none(),command:Command::ConfirmOffer{serial:offer.id.serial()}});
     }
     for r in data.research.ranks.iter().filter(|r|r.node.level==r.confirmed_rank+1){
-        let price=r.quote.as_ref().and_then(|q|q.price).map_or("Kein Angebot.".into(),|p|format!("{:.2} EUR",p));
-        options.push(ForestIndustryOption{title:format!("{} Rang {}",r.node.track.key(),r.node.level),detail:price,availability:availability(&r.access),enabled:r.access.enabled()&&input.pending.is_none(),command:Command::PurchaseRank{track:r.node.track as u8,rank:r.node.level}});
+        let price=r.quote.as_ref().and_then(|q|q.price).map_or_else(||t("Kein Angebot.","No offer.").into(),|p|format!("{} EUR",lang.plain_decimal(p,2)));
+        options.push(ForestIndustryOption{title:format!("{} {} {}",research_track_name(r.node.track,lang),t("Rang","rank"),r.node.level),detail:price,availability:availability(&r.access,lang),enabled:r.access.enabled()&&input.pending.is_none(),command:Command::PurchaseRank{track:r.node.track as u8,rank:r.node.level}});
     }
     Some(ForestBookIndustry{world:Some((stamp.world.epoch,stamp.world.profile)),summary,options})
 }

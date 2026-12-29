@@ -17,7 +17,7 @@ pub(super) fn clear(world:&mut World){if let Some(mut ui)=world.get_resource_mut
 pub(super) fn is_command(c:Command)->bool{matches!(c,Command::QuoteStation{..}|Command::ConfirmStation{..})}
 fn stage(v:u8)->Option<StationStage>{match v{1=>Some(StationStage::Workshop),2=>Some(StationStage::Hangar),_=>None}}
 fn wire(v:StationStage)->u8{match v{StationStage::Base=>0,StationStage::Workshop=>1,StationStage::Hangar=>2}}
-fn name(v:StationStage)->&'static str{match v{StationStage::Base=>"Basis",StationStage::Workshop=>"Werkstatt",StationStage::Hangar=>"Hangar"}}
+fn name(v:StationStage,lang:Language)->&'static str{match v{StationStage::Base=>lang.text("Basis","Base"),StationStage::Workshop=>lang.text("Werkstatt","Workshop"),StationStage::Hangar=>"Hangar"}}
 fn next(v:StationStage)->Option<StationStage>{match v{StationStage::Base=>Some(StationStage::Workshop),StationStage::Workshop=>Some(StationStage::Hangar),StationStage::Hangar=>None}}
 fn current_stamp(world:&World,target:StationStage)->Result<ReviewStamp,String>{
     let play=world.get_resource::<NativeSessionPlay>().ok_or("Keine echte Station-Sitzung.")?;
@@ -69,6 +69,7 @@ fn refresh(world:&mut World,target:StationStage)->Result<NativeStationQuote,Stri
     })
 }
 fn confirm(world:&mut World,review:Review,target:StationStage,serial:u64,identity:replica::WorldIdentity)->Result<String,String>{
+    let lang=local_language(world);
     let (shown,quote)=review.preview.ok_or("Originalstationsangebot noch nicht geprueft.")?;
     if review.world!=identity||review.target!=target||review.serial!=serial||!quote.physical_ready||quote.quote.status!=StationQuoteStatus::AwaitingSupportAndCheckpoint
         ||current_stamp(world,target)?!=shown||!local_ready(world){return Err("Originalstationsangebot nicht mehr aktuell; erneut pruefen.");}
@@ -97,18 +98,23 @@ fn confirm(world:&mut World,review:Review,target:StationStage,serial:u64,identit
             play.object_scene_frame=None;play.object_stamp=None;
             Ok::<_,String>(receipt)
         }))))?;
-    Ok(format!("{} verbindlich gekauft: {:.2} EUR. Originalmodell und Kontakte werden bestaetigt.",name(receipt.target()),receipt.euros()))
+    Ok(format!("{} {}: {} EUR. {}",name(receipt.target(),lang),lang.text("verbindlich gekauft","purchase confirmed"),lang.plain_decimal(receipt.euros(),2),lang.text("Originalmodell und Kontakte werden bestaetigt.","Confirming original model and contacts.")))
 }
-fn status_text(q:NativeStationQuote)->String{
+fn status_text(q:NativeStationQuote,lang:Language)->String{
     use StationQuoteStatus::*;
+    let t=|de:&'static str,en:&'static str|lang.text(de,en);
     match q.quote.status{
-        AuthorityUnavailable|ForeignSelection|InvalidTarget=>"Originalstation nicht aktuell".into(),AlreadyOwned=>"Bereits gebaut".into(),MissingWorkshop=>"Werkstatt zuerst".into(),
-        MissingEngineering=>"Engineering Rang 1 noetig".into(),InsufficientFunds=>"Zu wenig Guthaben".into(),AwaitingActualFrame=>"Echte Spielrunde abwarten".into(),
-        AwaitingBase=>"Auf der freien Basis stehen".into(),AwaitingAsset=>"Originalmodell laedt".into(),AwaitingTerrainFit=>"Originalfundament passt hier nicht".into(),
-        RetainedSnow=>"Bauflaeche ganz freischmelzen".into(),CheckingSnow=>"Echte Schneeflaeche wird geprueft".into(),Occupied=>"Bauflaeche oder Basis belegt".into(),
-        AwaitingSupportAndCheckpoint if q.physical_ready=>"Bauplatz geprueft; Kauf bestaetigen".into(),
-        AwaitingSupportAndCheckpoint=>"Aktueller Stuetznachweis fehlt".into(),Ready=>"Bestaetigte echte Transaktion".into(),
-    }
+        AuthorityUnavailable|ForeignSelection|InvalidTarget=>t("Originalstation nicht aktuell","Original station not current"),
+        AlreadyOwned=>t("Bereits gebaut","Already built"),MissingWorkshop=>t("Werkstatt zuerst","Build workshop first"),
+        MissingEngineering=>t("Engineering Rang 1 noetig","Engineering rank 1 required"),InsufficientFunds=>t("Zu wenig Guthaben","Insufficient funds"),
+        AwaitingActualFrame=>t("Echte Spielrunde abwarten","Waiting for confirmed gameplay frame"),
+        AwaitingBase=>t("Auf der freien Basis stehen","Stand on the clear base"),AwaitingAsset=>t("Originalmodell laedt","Loading original model"),
+        AwaitingTerrainFit=>t("Originalfundament passt hier nicht","Original foundation does not fit here"),
+        RetainedSnow=>t("Bauflaeche ganz freischmelzen","Thaw the entire footprint"),CheckingSnow=>t("Echte Schneeflaeche wird geprueft","Checking actual snow footprint"),
+        Occupied=>t("Bauflaeche oder Basis belegt","Footprint or base occupied"),
+        AwaitingSupportAndCheckpoint if q.physical_ready=>t("Bauplatz geprueft; Kauf bestaetigen","Site verified; confirm purchase"),
+        AwaitingSupportAndCheckpoint=>t("Aktueller Stuetznachweis fehlt","Current support proof unavailable"),Ready=>t("Bestaetigte echte Transaktion","Actual transaction confirmed"),
+    }.into()
 }
 fn update_review(world:&mut World,ui:&mut NativeStationUi)->Result<(),String>{
     let Some(review)=ui.review else{return Ok(());};let current=current_stamp(world,review.target)?;
@@ -129,10 +135,11 @@ fn update_review(world:&mut World,ui:&mut NativeStationUi)->Result<(),String>{
 /// second input queue or purchase callback is introduced here.
 pub(super) fn dispatch(world:&mut World,pending:Option<(replica::WorldIdentity,Command)>,other_command:bool){
     if !world.contains_resource::<NativeStationUi>(){return;}
+    let lang=local_language(world);
     let allowed=world.get_resource::<ExtendedSessionOwner>().is_some_and(|o|o.station_selection().is_some()&&!o.station_activation_pending())
         &&world.get_resource::<NativeSessionPlay>().is_some_and(|p|!p.bridge.station_solo_pending())
         &&world.get_resource::<cozy_menu::FieldState>().is_some_and(|p|!p.is_hidden()&&p.page==cozy_menu::Page::Industry);
-    if !allowed||other_command{clear(world);if pending.is_some(){notice(world,Err("Originalstation nicht aktuell verfuegbar.".into()),false);}return;}
+    if !allowed||other_command{clear(world);if pending.is_some(){notice(world,Err(lang.text("Originalstation nicht aktuell verfuegbar.","Original station not currently available.").into()),false);}return;}
     world.resource_scope(|world,mut ui:Mut<NativeStationUi>|{
         if let Some((identity,command))=pending{
             match command{
@@ -143,7 +150,7 @@ pub(super) fn dispatch(world:&mut World,pending:Option<(replica::WorldIdentity,C
                         ui.next_review=ui.next_review.checked_add(1).ok_or("Originalstations-Angebotsgrenze erreicht")?;
                         ui.review=Some(Review{world:identity,target,serial:ui.next_review,preview:None});Ok(())})();
                     if let Err(e)=result{ui.clear();notice(world,Err(e),false);return;}
-                    notice(world,Ok("Originalbauplatz wird geprueft. Erst ein eigener bestaetigter Klick kann kaufen.".into()),false);
+                    notice(world,Ok(lang.text("Originalbauplatz wird geprueft. Erst ein eigener bestaetigter Klick kann kaufen.","Checking original construction site. Only a separate confirmation can purchase.").into()),false);
                 },
                 Command::ConfirmStation{target,review}=>{
                     let result=ui.review.take().ok_or("Kein aktuelles Originalstationsangebot.".to_owned()).and_then(|current|
@@ -158,9 +165,10 @@ pub(super) fn dispatch(world:&mut World,pending:Option<(replica::WorldIdentity,C
 /// Same existing menu resource. Actual canonical paid stage and exact frozen
 /// price; a physically reviewed UI option is only an invitation to recheck.
 pub(super) fn options(world:&World)->Option<(String,Vec<ForestIndustryOption>)>{
+    let lang=local_language(world);
     let play=world.get_resource::<NativeSessionPlay>()?;let owner=world.get_resource::<ExtendedSessionOwner>()?;
     let selection=owner.station_selection()?;let paid=owner.station_read(&play.bridge).ok()?.paid_stage();
-    let summary=format!("Station: {} | {:.2} EUR\nAuf der Originalbasis kaufen.\nWerkstatt/Hangar: echte Bauflaechen.",name(paid),play.bridge.economy()?.balance());
+    let summary=format!("Station: {} | {} EUR\n{}\n{}",name(paid,lang),lang.plain_decimal(play.bridge.economy()?.balance(),2),lang.text("Auf der Originalbasis kaufen.","Purchase at the original base."),lang.text("Werkstatt/Hangar: echte Bauflaechen.","Workshop/hangar: actual footprints."));
     let Some(target)=next(paid) else{return Some((summary,Vec::new()));};let stamp=current_stamp(world,target).ok();
     let preliminary=prelim(world,target).ok()?;let requested=world.get_resource::<NativeStationUi>()?.review.filter(|r|r.world==owner.world_identity()&&r.target==target);
     let current=requested.and_then(|r|r.preview.filter(|(shown,_)|Some(*shown)==stamp).map(|(_,q)|(r,q)));
@@ -169,7 +177,9 @@ pub(super) fn options(world:&World)->Option<(String,Vec<ForestIndustryOption>)>{
     let pending=world.get_resource::<IndustryInput>().is_some_and(|i|i.pending.is_some());
     let enabled=!pending&&stamp.is_some()&&(confirm.is_some()||matches!(preliminary.quote.status,StationQuoteStatus::AwaitingActualFrame|StationQuoteStatus::AwaitingAsset));
     let price=selection.price(target)?;
-    let detail=match shown.checked_tiles{Some((done,total))=>format!("{price:.2} EUR | {done}/{total} Schneefelder"),None=>format!("{price:.2} EUR | Originale Erweiterung")};
+    let price_label=lang.plain_decimal(price,2);
+    let detail=match shown.checked_tiles{Some((done,total))=>format!("{price_label} EUR | {done}/{total} {}",lang.text("Schneefelder","snow tiles")),None=>format!("{price_label} EUR | {}",lang.text("Originale Erweiterung","Original extension"))};
     let command=confirm.map_or(Command::QuoteStation{target:wire(target)},|(r,_)|Command::ConfirmStation{target:wire(target),review:r.serial});
-    Some((summary,vec![ForestIndustryOption{title:format!("{} bauen",name(target)),detail,availability:status_text(shown),enabled,command}]))
+    let title=if lang==Language::De{format!("{} bauen",name(target,lang))}else{format!("Build {}",name(target,lang))};
+    Some((summary,vec![ForestIndustryOption{title,detail,availability:status_text(shown,lang),enabled,command}]))
 }

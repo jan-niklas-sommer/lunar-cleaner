@@ -14,6 +14,7 @@ use crate::{
     replica::WorldIdentity,thaw::{FrostCell,FrostSurface},
 };
 use bevy::{math::DVec3,prelude::Resource};
+use crate::locale::Language;
 use std::collections::{BTreeMap,BTreeSet};
 
 #[derive(Clone,Debug,Eq,PartialEq)]
@@ -23,22 +24,27 @@ pub(super) enum DisabledReason {
     InsufficientFunds,QuoteDenied(QuoteStatus),EffectConsumerMissing(&'static str),OwnerRejected(String),
 }
 impl DisabledReason {
-    pub(super) fn label_de(&self)->String {
+    pub(super) fn label_de(&self)->String {self.label(Language::De)}
+    /// A typed reason selects its localized presentation, never a parsed
+    /// diagnostic or changed access/price. Unknown owner text remains exact.
+    pub(super) fn label(&self,lang:Language)->String {
+        let t=|de:&'static str,en:&'static str|lang.text(de,en);
         match self {
-            Self::NoSession=>"Kein aktiver Spielstand".into(),Self::ReadOnlyGuest=>"Gast: nur bestätigte Anzeige".into(),
-            Self::LegacySession=>"Nur im neuen Waldglobus verfügbar".into(),
-            Self::ForeignOrFaultedOwner=>"Autorität nicht verfügbar".into(),
-            Self::CapabilityNotSelected=>"Funktion in diesem Spielstand nicht aktiviert".into(),
-            Self::MissingActualScene=>"Echte Stations-/Bodenprüfung fehlt".into(),
-            Self::LocalAccessDenied=>"Kein bestätigter lokaler Zugang".into(),
-            Self::NoNativeWorkshop=>"Werkstatt-/Hangar-Kauf und Geometrie noch nicht angebunden".into(),
-            Self::NoHomeAnchor=>"Keine bestätigte Basis".into(),Self::InsufficientFunds=>"Zu wenig Guthaben".into(),
-            Self::QuoteDenied(QuoteStatus::AlreadyOwned)=>"Bereits erforscht".into(),
-            Self::QuoteDenied(QuoteStatus::OutOfSequence)=>"Erst vorherigen Rang erforschen".into(),
-            Self::QuoteDenied(QuoteStatus::MissingPrerequisite)=>"Voraussetzungen fehlen".into(),
-            Self::QuoteDenied(QuoteStatus::InsufficientFunds)=>"Zu wenig Guthaben".into(),
-            Self::QuoteDenied(_)=>"Forschungsangebot nicht verfügbar".into(),
-            Self::EffectConsumerMissing(reason)=>(*reason).into(),Self::OwnerRejected(e)=>e.clone(),
+            Self::NoSession=>t("Kein aktiver Spielstand","No active session").into(),Self::ReadOnlyGuest=>t("Gast: nur bestätigte Anzeige","Guest: confirmed read only").into(),
+            Self::LegacySession=>t("Nur im neuen Waldglobus verfügbar","Only available in the new forest world").into(),
+            Self::ForeignOrFaultedOwner=>t("Autorität nicht verfügbar","Game authority unavailable").into(),
+            Self::CapabilityNotSelected=>t("Funktion in diesem Spielstand nicht aktiviert","Feature not enabled in this save").into(),
+            Self::MissingActualScene=>t("Echte Stations-/Bodenprüfung fehlt","Actual station/ground check missing").into(),
+            Self::LocalAccessDenied=>t("Kein bestätigter lokaler Zugang","No confirmed local access").into(),
+            Self::NoNativeWorkshop=>t("Werkstatt-/Hangar-Kauf und Geometrie noch nicht angebunden","Workshop/hangar purchase and geometry not connected").into(),
+            Self::NoHomeAnchor=>t("Keine bestätigte Basis","No confirmed base").into(),Self::InsufficientFunds=>t("Zu wenig Guthaben","Insufficient funds").into(),
+            Self::QuoteDenied(QuoteStatus::AlreadyOwned)=>t("Bereits erforscht","Already researched").into(),
+            Self::QuoteDenied(QuoteStatus::OutOfSequence)=>t("Erst vorherigen Rang erforschen","Research the previous rank first").into(),
+            Self::QuoteDenied(QuoteStatus::MissingPrerequisite)=>t("Voraussetzungen fehlen","Requirements not met").into(),
+            Self::QuoteDenied(QuoteStatus::InsufficientFunds)=>t("Zu wenig Guthaben","Insufficient funds").into(),
+            Self::QuoteDenied(_)=>t("Forschungsangebot nicht verfügbar","Research offer unavailable").into(),
+            Self::EffectConsumerMissing(reason)=>if lang==Language::De{(*reason).into()}else{format!("Required feature unavailable: {reason}")},
+            Self::OwnerRejected(e)=>if lang==Language::De{e.clone()}else{format!("Not confirmed: {e}")},
         }
     }
 }

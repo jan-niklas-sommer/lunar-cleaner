@@ -10,6 +10,15 @@ use thaw::FrostTileKey;
 use preview_world_support::NormalHomebasePlan;
 use std::collections::BTreeMap;
 
+/// Direction is the real existing scanner result, not a localised string
+/// used for game logic. Only its final UI caption depends on language.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(super) enum ScannerBearing{Ahead,Behind,Right,Left}
+impl ScannerBearing{
+    pub(super) fn label(self,lang:crate::locale::Language)->&'static str{match self{
+        Self::Ahead=>lang.text("voraus","ahead"),Self::Behind=>lang.text("hinter dir","behind you"),
+        Self::Right=>lang.text("rechts","right"),Self::Left=>lang.text("links","left"),}}
+}
 const PATH:&str="models/supply/gasfeld.glb";
 const MAX_VERTICES:usize=250_000;
 const CERTIFIED_RADIUS:f64=40.;
@@ -157,7 +166,7 @@ impl NativeGasSites{
     /// Read-only actual scanner consumer: exact paid frozen range supplied
     /// by the owner; no revealed-resource mutation. Deterministic closest
     /// physical distance, stable source ID tie break, no guest prediction.
-    pub(super) fn scanner_hint(&self,world:&World,play:&NativeSessionPlay,range:f64,revealed:&BTreeMap<GasFieldId,DVec3>)->Result<Option<(f64,&'static str)>,String>{
+    pub(super) fn scanner_hint(&self,world:&World,play:&NativeSessionPlay,range:f64,revealed:&BTreeMap<GasFieldId,DVec3>)->Result<Option<(f64,ScannerBearing)>,String>{
         let pilot=world.get_resource::<Pilot>().ok_or("Scanner: kein bestaetigter lokaler Beobachter")?;
         if !self.confirms_catalogue(world,play.bridge.profile().identity())||play.bridge.role()==SessionRole::Guest||play.bridge.fault().is_some()||play.fatal_visual
             ||!play.history_ready||!play.snow_ready||play.object_scene_frame!=Some(pilot.frame)||play.object_stamp.is_none()
@@ -176,7 +185,7 @@ impl NativeGasSites{
             .min_by(|(a,ad),(b,bd)|ad.total_cmp(bd).then_with(||a.id.cmp(&b.id))) else{return Ok(None);};
         let direction=(site.direction-observer*site.direction.dot(observer)).try_normalize().unwrap_or(heading);
         let forward=heading.dot(direction);let right=heading.cross(observer).dot(direction);
-        let bearing=if forward.abs()>=right.abs(){if forward>=0.{"voraus"}else{"hinter dir"}}else if right>=0.{"rechts"}else{"links"};
+        let bearing=if forward.abs()>=right.abs(){if forward>=0.{ScannerBearing::Ahead}else{ScannerBearing::Behind}}else if right>=0.{ScannerBearing::Right}else{ScannerBearing::Left};
         Ok(Some((distance,bearing)))
     }
     /// Current exact revealed catalogue and real resident roots. Connected
