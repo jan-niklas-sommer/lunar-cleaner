@@ -43,7 +43,47 @@ pub(crate) struct IcePalette {
     pub level: usize,
     pub shader: Handle<Shader>,
 }
+// These are permanent passes on the shell itself, never a lease on the
+// underlying GLB. Three profiles use at most six distinct uniform slots in
+// addition to the 32 fixed E256 phases, regardless of the instance count.
+#[derive(Component)]
+struct IcePass {
+    entity: Entity,
+    distant: bool,
+}
+
+/// Only admit the exact issued pass, current material and current margins.
+/// An unrelated entity with an identical distance or a copied material must
+/// still fail the native terrain, decor and fleet lease checks.
+pub(crate) fn owns_ice_range(world: &World, e: Entity, range: &VisibilityRange) -> bool {
+    let Some(pass) = world.get::<IcePass>(e) else {
+        return false;
+    };
+    let Some(palette) = world.get_resource::<IcePalette>() else {
+        return false;
+    };
+    let material = if pass.distant {
+        &palette.distant
+    } else {
+        &palette.near
+    };
+    pass.entity == e
+        && *range == palette.range(pass.distant)
+        && world
+            .get::<MeshMaterial3d<IceMaterial>>(e)
+            .is_some_and(|m| &m.0 == material)
+}
+
 impl IcePalette {
+    pub(crate) fn bind_pass(&self, world: &mut World, entity: Entity, distant: bool) {
+        let handle = if distant { &self.distant } else { &self.near };
+        world.entity_mut(entity).insert((
+            MeshMaterial3d(handle.clone()),
+            self.range(distant),
+            IcePass { entity, distant },
+        ));
+    }
+
     pub(crate) fn new(
         server: &AssetServer,
         materials: &mut Assets<IceMaterial>,

@@ -80,15 +80,6 @@ pub(crate) fn ground_wet_atlas(ground:&Ground)->&Handle<Image> {
 pub struct GlobeMaterials;
 impl Plugin for GlobeMaterials {
     fn build(&self, app: &mut App) {
-        // CPU-only bridge tests and the historical material route have no
-        // paired native object scene. They must not acquire an ice asset set.
-        if app.get_sub_app(bevy::render::RenderApp).is_some()
-            && std::env::var_os("FOREST_GLOBAL_PROOF").is_none()
-        {
-            app.add_plugins(MaterialPlugin::<IceMaterial>::default())
-                .add_systems(Startup, ice_palette)
-                .add_systems(Update, ice_quality);
-        }
         app.add_plugins(MaterialPlugin::<Ground>::default())
             .init_resource::<MeltWetness>()
             .add_systems(Startup, palette)
@@ -109,14 +100,23 @@ fn ice_level(graphics: Option<&GlobalWaterSettings>) -> usize {
         GlobalWaterQuality::High => 2,
     }
 }
-fn ice_palette(
-    mut commands: Commands, server: Res<AssetServer>,
-    mut materials: ResMut<Assets<IceMaterial>>, graphics: Option<Res<GlobalWaterSettings>>,
-) {
-    let root = std::env::var_os("FOREST_ASSET_ROOT")
-        .map_or_else(|| std::path::PathBuf::from("runtime-assets"), std::path::PathBuf::from);
-    let settings = IceSettings::load(&root).expect("Waldplanet: [eishaut]");
-    commands.insert_resource(IcePalette::new(&server, &mut materials, settings, ice_level(graphics.as_deref())));
+/// Native entry only. Use its already bound root, including for the first
+/// material palette. CPU bridge tests never load the visual asset package.
+pub(crate) fn install_ice(app: &mut App, root: &std::path::Path) {
+    let settings = IceSettings::load(root).expect("Waldplanet: [eishaut]");
+    app.add_plugins(MaterialPlugin::<IceMaterial>::default())
+        .add_systems(
+            Startup,
+            move |mut commands: Commands,
+                  server: Res<AssetServer>,
+                  mut materials: ResMut<Assets<IceMaterial>>,
+                  graphics: Option<Res<GlobalWaterSettings>>| {
+                commands.insert_resource(IcePalette::new(
+                    &server, &mut materials, settings, ice_level(graphics.as_deref()),
+                ));
+            },
+        )
+        .add_systems(Update, ice_quality);
 }
 fn ice_quality(graphics: Option<Res<GlobalWaterSettings>>, palette: Option<ResMut<IcePalette>>) {
     let Some(mut palette) = palette else { return; };

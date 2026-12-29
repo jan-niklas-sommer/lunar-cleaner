@@ -1232,6 +1232,7 @@ fn living_tick(world:&mut World) {
                             _=>play.bridge.story().and_then(|story|story.village(id)),
                         },|world,id,scene,tree|marks.presentation_stamp().is_some_and(|stamp|
                             visuals.caps.original_foliage_clear(world,id,scene,frame,stamp)
+                                &&visuals.buildings.original_ice_clear(world,id,scene,frame,stamp)
                                 &&(!tree||visuals.icicles.original_foliage_clear(world,id,scene,frame,stamp))),
                         &visuals.buildings,marks);
                     // Same E255 lifetime/current scene and exactly the same
@@ -1244,7 +1245,7 @@ fn living_tick(world:&mut World) {
                     // remains unchanged; a seated observer does not claim it.
                     if let Some(weather)=weather.filter(|_|living.is_ok()&&foot_current) {
                         let _=state.pollen.sync(world,play.bridge.profile().identity().seed,
-                            decor.decor(),frost,&visuals.caps,marks,input,weather);
+                            decor.decor(),frost,&visuals.caps,&visuals.buildings,marks,input,weather);
                     }else{state.pollen.clear(world);}
                 });
             });

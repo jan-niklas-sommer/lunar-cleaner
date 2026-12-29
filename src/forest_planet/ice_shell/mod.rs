@@ -111,22 +111,19 @@ impl Coat {
     fn spawn(&mut self, w: &mut World, id: DecorId, palette: &IcePalette) -> Option<()> {
         let tr = self.pose.transform(self.frame);
         let mut spawn = |far| {
-            w.spawn((
-                Mesh3d(self.template.mesh.clone()),
-                MeshMaterial3d(if far {
-                    palette.distant.clone()
-                } else {
-                    palette.near.clone()
-                }),
-                palette.range(far),
-                tr,
-                GlobalTransform::from(tr),
-                self.template.bounds,
-                Visibility::Inherited,
-                InheritedVisibility::VISIBLE,
-                NotShadowCaster,
-            ))
-            .id()
+            let e = w
+                .spawn((
+                    Mesh3d(self.template.mesh.clone()),
+                    tr,
+                    GlobalTransform::from(tr),
+                    self.template.bounds,
+                    Visibility::Inherited,
+                    InheritedVisibility::VISIBLE,
+                    NotShadowCaster,
+                ))
+                .id();
+            palette.bind_pass(w, e, far);
+            e
         };
         let near = spawn(false);
         let far = spawn(true);

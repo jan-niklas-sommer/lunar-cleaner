@@ -272,7 +272,8 @@ impl FlowerPollen {
     /// gate as existing E255 smoke). Pass the SAME owner phase/wind/input.
     /// No source is shown until actual ground AND original cap+point are clear.
     pub(super) fn sync(&mut self,world:&mut World,seed:u64,decor:&GlobalDecorRuntime,frost:&FrostSurface,
-        caps:&GlobalVegetationCaps,marks:&dyn ConfirmedObjectFrostRead,input:LivingNatureInput<'_>,weather:&ForestWeatherFrame)->usize{
+        caps:&GlobalVegetationCaps,buildings:&crate::global_building_frost_deform::GlobalBuildingFrostDeform,
+        marks:&dyn ConfirmedObjectFrostRead,input:LivingNatureInput<'_>,weather:&ForestWeatherFrame)->usize{
         // Always invalidate the old flight before reading the new source.
         // No butterfly is enabled by the flower scan itself.
         self.butterfly.clear(world);
@@ -299,7 +300,8 @@ impl FlowerPollen {
             if !distance.is_finite()||distance>=RANGE_M||frost.frost_at(v.direction)!=Some(0){continue;}
             if !world.get_resource::<WorldView>().and_then(|view|view.terrain.sample(v.direction)).is_some_and(|s|s.water==terrain::WaterKind::Dry){continue;}
             let Some(p)=decor.presence(id)else{continue;};let(Some(scene),Some(lod))=(p.active_main,p.visible)else{continue;};
-            if lod==DecorLod::Lod2||!exposed_cap(world,caps,id,scene,input.frame,stamp){continue;}
+            if lod==DecorLod::Lod2||!exposed_cap(world,caps,id,scene,input.frame,stamp)
+                ||!buildings.original_ice_clear(world,id,scene,input.frame,stamp){continue;}
             let at=rows.partition_point(|(d,old,_,_):&(f64,DecorId,_,_)|d.total_cmp(&distance).then(old.cmp(&id)).is_le());
             if at<cap+1{if rows.len()==cap+1{rows.pop();}rows.insert(at,(distance,id,*v,p));}
         }
