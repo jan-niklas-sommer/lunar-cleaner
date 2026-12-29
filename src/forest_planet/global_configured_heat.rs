@@ -5,11 +5,13 @@
 //! execution. No old read-only surface hint authorizes future area.
 use crate::{
     global_gameplay_runtime::RuntimeHeatAim,
+    global_coop_adapter::{ConfiguredVisualAction,ConfiguredVisualEvent,ConfiguredVisualStage},
     preview_economy::{ConfiguredHeatEffect, ForestEconomy, ForestHeatEffect, HeatPulse},
 };
 use std::collections::BTreeMap;
 
 const MAX_PENDING: usize = 64;
+const MAX_VISUAL_EVENTS:usize=256;
 const MAX_ACTORS: usize = 8;
 const PATH_TOL_M: f64 = 0.001;
 
@@ -42,7 +44,19 @@ struct Pending {
     pulse: HeatPulse,
     aim: RuntimeHeatAim,
     observed_path_m: f64,
+    // Actual admitted initial scene endpoint is presentation only, never a
+    // later contact/area authorization.
+    visual_end_body:bevy::math::DVec3,
+    launched_s:f64,
     due_s: f64,
+}
+impl Pending {
+    fn visual(&self)->ConfiguredVisualAction {
+        ConfiguredVisualAction{actor:self.owner.actor,mount_generation:self.owner.mount_generation,serial:self.serial,
+            tool_index:self.tool_index,origin_body:self.aim.camera.origin_body,
+            end_body:self.visual_end_body,
+            launched_owner_s:self.launched_s,due_owner_s:self.due_s}
+    }
 }
 
 /// One-shot owner handoff. Intentionally non-Clone/non-Copy. The queue
@@ -52,6 +66,7 @@ struct Pending {
 pub struct DueConfiguredHeat(Pending);
 impl DueConfiguredHeat {
     pub fn owner(&self) -> ConfiguredHeatOwner { self.0.owner }
+    pub(crate) fn visual(&self)->ConfiguredVisualAction{self.0.visual()}
     pub fn serial(&self) -> u64 { self.0.serial }
     pub fn tool_index(&self) -> usize { self.0.tool_index }
     pub fn pulse(&self) -> HeatPulse { self.0.pulse }
@@ -100,6 +115,8 @@ pub struct ConfiguredHeatQueue {
     // cancelled or rejected already-accepted action cannot be replayed.
     frontier:BTreeMap<u64,u64>,
     pending:Vec<Pending>,
+    visual_events:Vec<ConfiguredVisualEvent>,
+    visual_reset:bool,
 }
 impl ConfiguredHeatQueue {
     /// Explicit new authority session. Never clear a same/older epoch's
@@ -111,12 +128,14 @@ impl ConfiguredHeatQueue {
         self.last_owner_s=owner_now_s;
         self.frontier.clear();
         self.pending.clear();
+        self.visual_events.clear();self.visual_reset=true;
         Ok(())
     }
     fn check_clock(&mut self,epoch:u64,now:f64)->Result<(),QueueError> {
         if self.epoch!=Some(epoch) { return Err(QueueError::StaleEpoch); }
         if !now.is_finite() || now<self.last_owner_s {
             self.pending.clear(); // unusable clock cannot later grant stale heat
+            self.visual_events.clear();self.visual_reset=true;
             return Err(QueueError::InvalidClock);
         }
         self.last_owner_s=now;
@@ -130,7 +149,7 @@ impl ConfiguredHeatQueue {
             return Err(QueueError::ActorLimit);
         }
         self.frontier.insert(owner.actor,serial);
-        self.pending.retain(|p|p.owner.actor!=owner.actor || p.owner==owner);
+        self.cancel_where(|p|p.owner.actor==owner.actor && p.owner!=owner);
         Ok(())
     }
     /// Call ONLY after the same canonical session/economy cadence has
@@ -144,7 +163,7 @@ impl ConfiguredHeatQueue {
     pub fn enqueue_accepted(
         &mut self,epoch:u64,owner_now_s:f64,owner:ConfiguredHeatOwner,
         serial:u64,tool_index:usize,economy:&ForestEconomy,pulse:HeatPulse,
-        aim:RuntimeHeatAim,observed_path_m:f64,
+        aim:RuntimeHeatAim,observed_path_m:f64,visual_end_body:bevy::math::DVec3,
     )->Result<(),QueueError>{
         self.check_clock(epoch,owner_now_s)?;
         self.claim(owner,serial)?;
@@ -153,6 +172,8 @@ impl ConfiguredHeatQueue {
         if !observed_path_m.is_finite() || observed_path_m<=0.
             || observed_path_m>f64::from(pulse.reach_m)
             || !aim.camera.origin_body.is_finite() || !aim.camera.forward.is_finite()
+            || !visual_end_body.is_finite()
+            || ((visual_end_body-aim.camera.origin_body).length()-observed_path_m).abs() > 0.005 // existing scene contact conversion tolerance
             || !aim.snow_depth_m.is_finite() || aim.snow_depth_m<0.
         { return Err(QueueError::InvalidSceneWitness); }
         // This is the existing configured cosmetic travel duration in game
@@ -161,7 +182,11 @@ impl ConfiguredHeatQueue {
         if !due_s.is_finite() || due_s<=owner_now_s {
             return Err(QueueError::InvalidSceneWitness);
         }
-        self.store(Pending{epoch,owner,serial,tool_index,effect,pulse,aim,observed_path_m,due_s})
+        let event=Pending{epoch,owner,serial,tool_index,effect,pulse,aim,observed_path_m,visual_end_body,launched_s:owner_now_s,due_s};
+        let visual=event.visual();
+        self.store(event)?;
+        self.note_visual(visual,ConfiguredVisualStage::Started,owner_now_s);
+        Ok(())
     }
     fn store(&mut self,event:Pending)->Result<(),QueueError>{
         if self.pending.len()>=MAX_PENDING { return Err(QueueError::PendingLimit); }
@@ -186,8 +211,24 @@ impl ConfiguredHeatQueue {
     }
     /// Explicit scene/owner/equipment readiness invalidation. Retain the
     /// frontier: even a cancelled heat effect cannot replay that action ID.
-    pub fn cancel_actor(&mut self,actor:u64) {
-        self.pending.retain(|p|p.owner.actor!=actor);
+    pub fn cancel_actor(&mut self,actor:u64) {self.cancel_where(|p|p.owner.actor==actor);}
+    fn cancel_where(&mut self,mut cancel:impl FnMut(&Pending)->bool){
+        let mut removed=Vec::new();
+        self.pending.retain(|p|{if cancel(p){removed.push(p.visual());false}else{true}});
+        for action in removed{self.note_visual(action,ConfiguredVisualStage::Cancelled,self.last_owner_s);}
+    }
+    pub(crate) fn note_visual(&mut self,action:ConfiguredVisualAction,stage:ConfiguredVisualStage,now:f64){
+        if self.visual_events.len()>=MAX_VISUAL_EVENTS {
+            // Fail closed only in presentation: drop stale visible paths. The
+            // accepted action/receipt queue and its deadlines are unchanged.
+            self.visual_events.clear();self.visual_reset=true;
+        }
+        self.visual_events.push(ConfiguredVisualEvent{action,stage,observed_owner_s:now});
+    }
+    pub(crate) fn current_owner_s(&self)->Option<f64>{self.epoch.map(|_|self.last_owner_s)}
+    pub(crate) fn reset_visual(&mut self){self.visual_events.clear();self.visual_reset=true;}
+    pub(crate) fn take_visual(&mut self)->(bool,Vec<ConfiguredVisualEvent>,Option<f64>){
+        (std::mem::take(&mut self.visual_reset),std::mem::take(&mut self.visual_events),self.epoch.map(|_|self.last_owner_s))
     }
     pub fn pending_count(&self)->usize { self.pending.len() }
 }
@@ -208,7 +249,7 @@ mod tests {
             pulse:HeatPulse{budget_m2:1.,reach_m:2.,radius_m:0.5},
             aim:RuntimeHeatAim{camera:CameraPose{origin_body:DVec3::Y,forward:DVec3::X,
                 up:DVec3::Y,right:DVec3::Z},standing_eye_m:None,snow_depth_m:0.3},
-            observed_path_m:1.,due_s,
+            observed_path_m:1.,visual_end_body:DVec3::Y+DVec3::X,launched_s:0.,due_s,
         }
     }
     #[test]

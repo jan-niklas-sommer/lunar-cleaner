@@ -427,6 +427,18 @@ pub(crate) fn prepare_global_restore(
     asset_root: &Path,
     sandbox: bool,
 ) -> Result<PreparedGlobalRestore, String> {
+    prepare_global_restore_inner(profile,snapshot,asset_root,sandbox,false)
+}
+/// Only explicit schema-3 restore after the caller selected frozen capability.
+/// Legacy tool-only save loaders always use the old locked catalog.
+pub(crate) fn prepare_global_restore_for_extended(
+    profile:&GlobalSaveProfile,snapshot:&ForestSave,asset_root:&Path,configured_heat:bool,
+)->Result<PreparedGlobalRestore,String>{
+    prepare_global_restore_inner(profile,snapshot,asset_root,false,configured_heat)
+}
+fn prepare_global_restore_inner(
+    profile:&GlobalSaveProfile,snapshot:&ForestSave,asset_root:&Path,sandbox:bool,configured_heat:bool,
+)->Result<PreparedGlobalRestore,String>{
     snapshot.validate_for_world(profile.identity())?;
     if snapshot.frost.version != FINE_FROST_VERSION
         || snapshot.frost.face_resolution != FINE_FACE_RESOLUTION
@@ -445,7 +457,8 @@ pub(crate) fn prepare_global_restore(
     if !area_matches(w.paid_area_m2, frost.thawed_area_m2()) {
         return Err("globe save paid area differs from thaw ledger".into());
     }
-    let economy = ForestEconomy::load(asset_root, sandbox)?;
+    let economy = if configured_heat {ForestEconomy::load_for_extended(asset_root,true)?}
+        else {ForestEconomy::load(asset_root,sandbox)?};
     let (start, rate, _) = economy.persistence_terms();
     if start.to_bits() != w.starting_balance.to_bits() || rate.to_bits() != w.money_per_m2.to_bits()
     {

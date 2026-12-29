@@ -12,7 +12,7 @@ use crate::{
     global_save_adapter::{self, GlobalSaveProfile, LoadedGlobal},
     global_story_adapter::GlobalStoryAdapter,
     layout::{ForestLayout, VegetationId, VillageId},
-    preview_economy::ForestEconomy,
+    preview_economy::{ForestEconomy,ForestHeatEffect},
     preview_story::{StorySettings, StorySnapshot},
     preview_world_placements::{PlacementId, place_village},
     receipt_regions::{RegionAccumulator, RegionOwner, RegionPartition},
@@ -243,6 +243,18 @@ pub fn global_checkpoint_network_profile(
         chunk(&[u8::from(t.width_m.is_some())]);
         chunk(&t.width_m.map(f32::to_bits).unwrap_or(0).to_le_bytes());
         chunk(&[u8::from(t.supported)]);
+        // Legacy direct-only digest remains byte-identical. An explicitly
+        // installed schema-3 configured route binds exact actual terms.
+        if t.supported {
+            if let ForestHeatEffect::Configured(effect)=&t.effect {
+                let (_,interval)=t.configured_heat_terms().ok_or("invalid configured fingerprint terms")?;
+                chunk(b"ConfiguredHeatV1\0");
+                chunk(effect.profile_id.as_bytes());
+                chunk(&effect.area_per_activation_m2.to_bits().to_le_bytes());
+                chunk(&effect.visual_travel_m_per_s.to_bits().to_le_bytes());
+                chunk(&interval.to_bits().to_le_bytes());
+            }
+        }
     }
     let h = checksum(&bytes);
     if h == 0 {

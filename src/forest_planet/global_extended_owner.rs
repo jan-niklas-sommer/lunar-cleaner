@@ -1,0 +1,605 @@
+//! Native-only ownership adjunct for the actual E249 GlobalSessionBridge.
+//! Optional domains and admission/payment proofs only: NO second FrostSurface,
+//! ForestEconomy, Story, transport, world clock or live Garage.
+use crate::{
+    fleet::{Fleet, Garage, GarageSpend, GarageSpendKind},
+    fleet_profiles::{FleetProfiles,ValidatedGarageLedger},
+    global_automation::{JobId,Robot,RobotId,RobotKind,WorkIntent,WorkPermit},
+    global_checkpoint::{CheckpointContext,CheckpointExpectation},
+    global_extended_checkpoint::{self,ExtendedCapture,ExtendedCheckpoint,ExtendedLoaded,ExtendedProfiles,
+        ExtendedSceneWitness,GarageDebitKey,LocalExternalAdmission,SharedExternalLedger},
+    global_industry_state::{IndustryAuthority,IndustryDebitQuote,IndustryFrame,IndustryItem,IndustrySettings,
+        IndustryState,PaidIndustryOrder},
+    global_progress_stats::{FrameClock,GlobalProgressStats,ObserveResult,ProgressAuthority,ProgressReport,
+        ReceiptAttribution,ReceiptRef,Scope,StatsActor},
+    global_research::{self,AuthorityMode,DebitResult,FrozenResearchProfile,GlobalResearch,PaidRank,
+        RankDebitQuote,ResearchAuthority,ResearchEffects,ResearchNode,ResearchQuote,ResearchReceipt},
+    global_session_bridge::{ConsumedLocalGroundOffer,ExternalGroundCause,ExternalGroundRead,GlobalSessionBridge,
+        SessionRole,SessionStart,SessionTick},
+    global_supply::{self,BuildKind,BuildQuote,Building,BuildingId,ConsumerId,GasFieldId,ServiceNeed,ServiceRequest},
+    global_world_time::ConfirmedWorldFrame,
+    layout::ForestLayout,preview_coop::{JoinTicket,TransportScope},preview_economy::ForestEconomy,
+    replica::WorldIdentity,save::ForestWorldIdentity,thaw::{FINE_FACE_RESOLUTION,FrostCell,FrostSurface,FrostTileSnapshot,FrostTileState,ThawDelta},
+};
+use bevy::{math::DVec3,prelude::Resource};
+use std::{collections::BTreeMap,fs,net::SocketAddrV4,path::Path};
+
+/// Explicit new-game capabilities, no fallback on archived/legacy saves.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct ExtendedSelection {
+    pub industry:bool,pub research:Option<ResearchProfileSource>,pub fleet:bool,
+    pub progress_stats:bool,pub world_time:bool,pub configured_heat:bool,
+}
+#[derive(Clone,Copy,Debug)]
+pub(crate) enum ResearchProfileSource { Balancing, Standard, PlaytestKompakt }
+fn load_profiles(root:&Path,select:ExtendedSelection)->Result<ExtendedProfiles,String> {
+    if !(select.world_time||select.research.is_some())
+        ||(select.industry||select.fleet||select.progress_stats||select.configured_heat)&&!select.world_time {
+        return Err("explicit extended selection needs its actual timed capabilities".into());
+    }
+    // A native caller selecting stats must wire note_direct_receipts and
+    // the exact external receipt/end-of-frame hooks below, not a local rate.
+    let path=root.join("balancing.toml");
+    let balance=fs::read_to_string(&path).map_err(|e|format!("{}: {e}",path.display()))?;
+    let industry=select.industry.then(||IndustrySettings::from_toml(&balance)).transpose()?;
+    let research=select.research.map(|which|match which {
+        ResearchProfileSource::Balancing=>FrozenResearchProfile::from_toml(&balance),
+        ResearchProfileSource::Standard|ResearchProfileSource::PlaytestKompakt=>{
+            let (file,id)=match which {
+                ResearchProfileSource::Standard=>("standard.toml","standard"),
+                ResearchProfileSource::PlaytestKompakt=>("playtest_kompakt.toml","playtest_kompakt"),_=>unreachable!(),
+            };
+            let path=root.join("campaign-profiles").join(file);
+            let source=fs::read_to_string(&path).map_err(|e|format!("{}: {e}",path.display()))?;
+            let profile=FrozenResearchProfile::from_toml(&source)?;
+            if profile.id()!=id {return Err("selected frozen research profile ID mismatch".into());}
+            Ok(profile)
+        }
+    }).transpose()?;
+    let fleet=select.fleet.then(||FleetProfiles::from_toml(&balance)?.for_global_field(FINE_FACE_RESOLUTION)).transpose()?;
+    Ok(ExtendedProfiles{industry,research,fleet,progress_stats:select.progress_stats,world_time:select.world_time,
+        configured_heat:select.configured_heat})
+}
+fn context<'a>(start:&SessionStart<'a>)->CheckpointContext<'a> {
+    CheckpointContext{profile:start.profile,layout:start.layout,story_settings:start.story_settings,
+        asset_root:start.asset_root,sandbox:start.sandbox}
+}
+fn role(bridge:&GlobalSessionBridge)->Result<AuthorityMode,String> {
+    match bridge.role(){SessionRole::Solo=>Ok(AuthorityMode::NormalSolo),SessionRole::Host=>Ok(AuthorityMode::NormalHost),
+        SessionRole::Guest=>Err("read-only guest has no extended owner".into())}
+}
+
+/// Do not expose a fresh/restored pair until the ACTUAL native Fleet has
+/// accepted its matching garage. Failed installation drops the new bridge;
+/// restoring the real wallet never replays a purchase or vehicle charge.
+pub(crate) struct PreparedExtendedSession {
+    bridge:GlobalSessionBridge,owner:ExtendedSessionOwner,saved_garage:Option<ValidatedGarageLedger>,
+}
+impl PreparedExtendedSession {
+    pub(crate) fn fleet_profile(&self)->Option<&FleetProfiles>{self.owner.fleet_profile()}
+    pub(crate) fn finish(self,fleet:Option<&mut Fleet>)->Result<(GlobalSessionBridge,ExtendedSessionOwner),String> {
+        let Self{bridge,owner,saved_garage}=self;
+        match (owner.fleet_profile(),fleet,saved_garage) {
+            (None,None,None)=>{},
+            (Some(profile),Some(fleet),saved)=>{
+                let initial=fleet.garage_ledger()?;
+                if !initial.matches_profile(profile)||initial.owned().iter().any(|&v|v)
+                    ||initial.battery_kwh().iter().any(|&v|v!=0.0)
+                    ||initial.purchase_spent()!=0.0||initial.charge_spent()!=0.0 {
+                    return Err("schema-3 owner requires actual pristine matching normal fleet".into());
+                }
+                if let Some(proof)=saved {fleet.restore_unified_garage(&proof)?;}
+            }
+            _=>return Err("actual native fleet/capability mismatch".into()),
+        }
+        Ok((bridge,owner))
+    }
+}
+#[derive(Resource)]
+pub(crate) struct ExtendedSessionOwner {
+    profiles:ExtendedProfiles,world:WorldIdentity,forest:ForestWorldIdentity,mode:AuthorityMode,
+    ledger:SharedExternalLedger,industry:Option<IndustryState>,research:Option<GlobalResearch>,
+    stats:Option<GlobalProgressStats>,receipts:ProgressBatch,fault:Option<String>,
+}
+impl ExtendedSessionOwner {
+    pub(crate) fn fresh_solo(start:&SessionStart<'_>,selection:ExtendedSelection)->Result<PreparedExtendedSession,String> {
+        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let bridge=GlobalSessionBridge::fresh_extended_solo_with_configured(start,profiles.configured_heat,|actual|
+            global_extended_checkpoint::validated_extended_identity(&ctx,actual,&profiles))?;
+        let owner=Self::from_fresh(&bridge,profiles)?;
+        Ok(PreparedExtendedSession{bridge,owner,saved_garage:None})
+    }
+    pub(crate) fn fresh_host_scoped(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
+        selection:ExtendedSelection)->Result<PreparedExtendedSession,String> {
+        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let bridge=GlobalSessionBridge::fresh_extended_host_scoped_with_configured(start,address,scope,profiles.configured_heat,|actual|
+            global_extended_checkpoint::validated_extended_identity(&ctx,actual,&profiles))?;
+        let owner=Self::from_fresh(&bridge,profiles)?;
+        Ok(PreparedExtendedSession{bridge,owner,saved_garage:None})
+    }
+    /// Guest authenticates profile only, never creates a native owner.
+    pub(crate) fn join_guest(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection)->Result<GlobalSessionBridge,String> {
+        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        GlobalSessionBridge::join_extended_guest_with_configured(start,ticket,profiles.configured_heat,|actual|
+            global_extended_checkpoint::validated_extended_identity(&ctx,actual,&profiles))
+    }
+    fn from_fresh(bridge:&GlobalSessionBridge,profiles:ExtendedProfiles)->Result<Self,String> {
+        let world=bridge.extended_world_identity().ok_or("missing actual extended world")?;
+        let mode=role(bridge)?;let forest=bridge.profile().identity().clone();
+        let economy=bridge.economy().ok_or("missing actual normal wallet")?;
+        let frost=bridge.surface().ok_or("missing actual fine frost")?;
+        let frontier=bridge.source_sequence().ok_or("missing canonical source frontier")?;
+        if frontier!=0||economy.area()!=0.0||economy.sandbox()||economy.configured_heat_enabled()!=profiles.configured_heat
+            ||bridge.fault().is_some()
+            ||profiles.world_time!=bridge.confirmed_world_time().is_some()
+            ||bridge.confirmed_world_time().is_some_and(|t|t.confirmed_frame!=0) {
+            return Err("fresh extension requires actual unstarted normal bridge".into());
+        }
+        let ledger=SharedExternalLedger::fresh(world,&forest,economy,&profiles)?;
+        let view=PassiveOwner{world,forest:&forest,mode,frontier,frost,economy,ledger:&ledger,
+            clock:FrameClock{tick:0,elapsed_s:0.0},receipts:&[]};
+        let industry=profiles.industry.as_ref().map(|p|IndustryState::new(p.clone(),&view)).transpose()?;
+        let research=profiles.research.as_ref().map(|p|GlobalResearch::new(p.clone(),&view)).transpose()?;
+        let stats=profiles.progress_stats.then(||GlobalProgressStats::new(&view)).transpose()?;
+        Ok(Self{profiles,world,forest,mode,ledger,industry,research,stats,receipts:ProgressBatch::default(),fault:None})
+    }
+    pub(crate) fn resume_solo(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,world:WorldIdentity,
+        minimum_source:u64,witness:&impl ExtendedSceneWitness)->Result<PreparedExtendedSession,String> {
+        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let loaded=global_extended_checkpoint::load_extended_checkpoint(path,&ctx,&profiles,world,
+            CheckpointExpectation{minimum_source_sequence:minimum_source,..CheckpointExpectation::solo()},witness)?;
+        Self::prepare_loaded_solo(start,profiles,world,loaded)
+    }
+    pub(crate) fn resume_selected_solo(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,
+        minimum_source:u64,witness:&impl ExtendedSceneWitness)->Result<PreparedExtendedSession,String> {
+        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let (world,loaded)=global_extended_checkpoint::load_selected_extended_checkpoint(path,&ctx,&profiles,
+            CheckpointExpectation{minimum_source_sequence:minimum_source,..CheckpointExpectation::solo()},witness)?;
+        Self::prepare_loaded_solo(start,profiles,world,loaded)
+    }
+    fn prepare_loaded_solo(start:&SessionStart<'_>,profiles:ExtendedProfiles,world:WorldIdentity,loaded:ExtendedLoaded)
+        ->Result<PreparedExtendedSession,String> {
+        let ctx=context(start);
+        let identity=global_extended_checkpoint::validated_extended_identity(&ctx,&loaded.core.economy,&profiles)?;
+        let ExtendedLoaded{core,ledger,industry,research,garage,stats,time}=loaded;
+        let bridge=GlobalSessionBridge::resume_extended_solo(start,identity,world,core,time)?;
+        let owner=Self::from_restored(&bridge,profiles,world,ledger,industry,research,stats)?;
+        Ok(PreparedExtendedSession{bridge,owner,saved_garage:garage})
+    }
+    pub(crate) fn resume_host_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
+        selection:ExtendedSelection,world:WorldIdentity,minimum_source:u64,witness:&impl ExtendedSceneWitness)
+        ->Result<PreparedExtendedSession,String> {
+        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let loaded=global_extended_checkpoint::load_extended_checkpoint(path,&ctx,&profiles,world,
+            CheckpointExpectation::host(Some(world),minimum_source),witness)?;
+        Self::prepare_loaded_host(start,address,scope,profiles,world,loaded)
+    }
+    pub(crate) fn resume_selected_host_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
+        selection:ExtendedSelection,minimum_source:u64,witness:&impl ExtendedSceneWitness)
+        ->Result<PreparedExtendedSession,String> {
+        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let (world,loaded)=global_extended_checkpoint::load_selected_extended_checkpoint(path,&ctx,&profiles,
+            CheckpointExpectation::host(None,minimum_source),witness)?;
+        Self::prepare_loaded_host(start,address,scope,profiles,world,loaded)
+    }
+    fn prepare_loaded_host(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,profiles:ExtendedProfiles,
+        world:WorldIdentity,loaded:ExtendedLoaded)->Result<PreparedExtendedSession,String> {
+        let ctx=context(start);
+        let identity=global_extended_checkpoint::validated_extended_identity(&ctx,&loaded.core.economy,&profiles)?;
+        let ExtendedLoaded{core,ledger,industry,research,garage,stats,time}=loaded;
+        let bridge=GlobalSessionBridge::resume_extended_host_scoped(start,address,scope,identity,world,core,time)?;
+        let owner=Self::from_restored(&bridge,profiles,world,ledger,industry,research,stats)?;
+        Ok(PreparedExtendedSession{bridge,owner,saved_garage:garage})
+    }
+    fn from_restored(bridge:&GlobalSessionBridge,profiles:ExtendedProfiles,world:WorldIdentity,ledger:SharedExternalLedger,
+        industry:Option<IndustryState>,research:Option<GlobalResearch>,stats:Option<GlobalProgressStats>)->Result<Self,String> {
+        let state=Self{profiles,world,forest:bridge.profile().identity().clone(),mode:role(bridge)?,ledger,
+            industry,research,stats,receipts:ProgressBatch::default(),fault:None};
+        state.check_bridge(bridge)?;Ok(state)
+    }
+    pub(crate) fn world_identity(&self)->WorldIdentity{self.world}
+    pub(crate) fn fleet_profile(&self)->Option<&FleetProfiles>{self.profiles.fleet.as_ref()}
+    pub(crate) fn industry(&self)->Option<&IndustryState>{self.industry.as_ref()}
+    pub(crate) fn research(&self)->Option<&GlobalResearch>{self.research.as_ref()}
+    pub(crate) fn research_effects(&self)->Option<ResearchEffects>{self.research.as_ref().map(GlobalResearch::effects)}
+    pub(crate) fn fault(&self)->Option<&str>{self.fault.as_deref()}
+    fn check_bridge(&self,bridge:&GlobalSessionBridge)->Result<(),String> {
+        if self.fault.is_some()||self.industry.as_ref().is_some_and(IndustryState::faulted)
+            ||self.research.as_ref().is_some_and(GlobalResearch::faulted)||bridge.fault().is_some()
+            ||bridge.extended_world_identity()!=Some(self.world)||bridge.profile().identity()!=&self.forest
+            ||role(bridge)?!=self.mode||bridge.economy().is_none_or(|e|e.sandbox()
+                ||e.configured_heat_enabled()!=self.profiles.configured_heat)
+            ||bridge.surface().is_none_or(|f|f.face_resolution()!=FINE_FACE_RESOLUTION
+                ||f.radius_m().to_bits()!=self.forest.radius_m.to_bits()) {
+            return Err("foreign or faulted native extended owner".into());
+        }
+        Ok(())
+    }
+    /// Capture one single authoritative frame and pass its validated bound
+    /// checkpoint to the requested synchronous native publication operation.
+    fn with_capture<T>(&self,bridge:&GlobalSessionBridge,layout:&ForestLayout,fleet:Option<&Fleet>,
+        f:impl FnOnce(&CheckpointContext<'_>,ExtendedCheckpoint)->Result<T,String>)->Result<T,String> {
+        self.check_bridge(bridge)?;
+        if bridge.extended_active_frame().is_some()||!self.receipts.rows.is_empty(){return Err("finish actual extended frame before checkpoint".into());}
+        if fleet.is_some_and(Fleet::seated){return Err("land and dismount the actual fleet before checkpoint".into());}
+        let garage=match (self.fleet_profile(),fleet) {
+            (None,None)=>None,
+            (Some(p),Some(actual))=>{
+                let proof=actual.garage_ledger()?;
+                if !proof.matches_profile(p){return Err("actual fleet profile mismatch".into());}Some(proof)
+            }
+            _=>return Err("actual fleet/capability mismatch".into()),
+        };
+        bridge.with_extended_capture(layout,|ctx,frost,economy,story,replica,marks,world,time|{
+            let clock=FrameClock{tick:time.map_or(0,|t|t.snapshot().confirmed_frame),elapsed_s:0.0};
+            let view=PassiveOwner{world,forest:&self.forest,mode:self.mode,frontier:story.last_source_sequence(),
+                frost,economy,ledger:&self.ledger,clock,receipts:&[]};
+            let cp=global_extended_checkpoint::capture_extended_checkpoint(ctx,&self.profiles,&view,
+                frost,economy,story,replica,marks,ExtendedCapture{ledger:&self.ledger,industry:self.industry.as_ref(),
+                    research:self.research.as_ref(),garage:garage.as_ref(),stats:self.stats.as_ref(),time})?;
+            f(ctx,cp)
+        })
+    }
+    pub(crate) fn capture(&self,bridge:&GlobalSessionBridge,layout:&ForestLayout,fleet:Option<&Fleet>)->Result<ExtendedCheckpoint,String> {
+        self.with_capture(bridge,layout,fleet,|_,cp|Ok(cp))
+    }
+    pub(crate) fn save(&self,bridge:&GlobalSessionBridge,layout:&ForestLayout,fleet:Option<&Fleet>,path:&Path,
+        witness:&impl ExtendedSceneWitness)->Result<(),String> {
+        self.with_capture(bridge,layout,fleet,|ctx,cp|global_extended_checkpoint::write_extended_checkpoint(path,ctx,&self.profiles,&cp,witness))
+    }
+    pub(crate) fn save_new(&self,bridge:&GlobalSessionBridge,layout:&ForestLayout,fleet:Option<&Fleet>,path:&Path,
+        witness:&impl ExtendedSceneWitness)->Result<(),String> {
+        self.with_capture(bridge,layout,fleet,|ctx,cp|global_extended_checkpoint::write_extended_checkpoint_new(path,ctx,&self.profiles,&cp,witness))
+    }
+    /// Native Fleet invokes after actual local station/owner admission but
+    /// before purchase validation. A declined request still consumes ID.
+    pub(crate) fn begin_local_garage_purchase(&mut self,bridge:&GlobalSessionBridge,tier:usize)->Result<LocalExternalAdmission,String> {
+        self.check_bridge(bridge)?;self.ledger.admit_vehicle(self.world,tier)
+    }
+    pub(crate) fn finish_local_garage_purchase(&mut self,admission:LocalExternalAdmission)->Result<(),String> {
+        self.ledger.cancel_local(admission)
+    }
+    /// Real checked GarageSpend callback; the actual Fleet updates Garage
+    /// after this succeeds, never replays the payment on the other side.
+    pub(crate) fn debit_local_garage(&mut self,bridge:&mut GlobalSessionBridge,profiles:&FleetProfiles,
+        before:&Garage,offer:GarageSpend,frame:Option<ConfirmedWorldFrame>,admission:Option<LocalExternalAdmission>)->Result<(),String> {
+        if let Err(e)=self.check_bridge(bridge) {
+            if let Some(token)=admission {self.ledger.cancel_local(token)?;}return Err(e);
+        }
+        let key=match (offer.kind(),admission) {
+            (GarageSpendKind::Purchase,Some(token))=>GarageDebitKey::Purchase(token),
+            (GarageSpendKind::Charge{..},None)=>{
+                let actual=bridge.extended_active_frame().filter(|f|f.simulated_dt_s>0.0)
+                    .ok_or("charge requires actual positive confirmed owner frame")?;
+                if frame!=Some(actual){return Err("foreign vehicle charge frame".into());}
+                GarageDebitKey::Charge{confirmed_frame:actual.frame}
+            }
+            (_,Some(token))=>{self.ledger.cancel_local(token)?;return Err("vehicle purchase token applied to charge".into());}
+            _=>return Err("vehicle checkout missing admitted local order".into()),
+        };
+        let world=self.world;let mut key=Some(key);
+        let result=bridge.with_extended_wallet(world,|wallet|self.ledger.debit_garage(world,wallet,profiles,before,offer,
+            key.take().expect("one actual garage checkout")));
+        // If the actual bridge rejected before entering callback, close
+        // the still-held admission without minting money or reusing its ID.
+        if let Some(GarageDebitKey::Purchase(token))=key {self.ledger.cancel_local(token)?;}
+        result
+    }
+    pub(crate) fn research_quote(&self,bridge:&GlobalSessionBridge,node:ResearchNode)->Result<ResearchQuote,String> {
+        self.check_bridge(bridge)?;
+        self.research.as_ref().ok_or("research capability unavailable")?.quote(&self.read(bridge)?,node)
+    }
+    /// Actual native local station/UI authorization, not a guest packet.
+    /// Accepted local command uses one serial even when rank is declined.
+    pub(crate) fn purchase_local_rank(&mut self,bridge:&mut GlobalSessionBridge,node:ResearchNode,
+        access:&impl NativeResearchAccess)->Result<ResearchReceipt,String> {
+        self.check_bridge(bridge)?;
+        if !access.local_rank_access(bridge,node){return Err("local research access denied".into());}
+        let research=self.research.as_mut().ok_or("research capability unavailable")?;
+        let admission=self.ledger.admit_research(self.world,node)?;let order=admission.order();
+        let mut view=ResearchLive{bridge,ledger:&mut self.ledger,world:self.world,forest:&self.forest,mode:self.mode,admission:Some(admission)};
+        let result=research.purchase(&mut view,global_research::OrderId{player:order.player,seq:order.seq},node);
+        if let Some(token)=view.admission.take(){view.ledger.cancel_local(token)?;}result
+    }
+    fn read<'a>(&'a self,bridge:&'a GlobalSessionBridge)->Result<PassiveOwner<'a>,String> {
+        Ok(PassiveOwner{world:self.world,forest:&self.forest,mode:self.mode,
+            frontier:bridge.source_sequence().ok_or("missing actual source")?,
+            frost:bridge.surface().ok_or("missing actual frost")?,economy:bridge.economy().ok_or("missing actual wallet")?,
+            ledger:&self.ledger,clock:FrameClock{tick:bridge.confirmed_world_time().map_or(0,|t|t.confirmed_frame),elapsed_s:0.0},receipts:&[]})
+    }
+    pub(crate) fn progress_report(&self,bridge:&GlobalSessionBridge,scope:Scope,remaining:Option<f64>,price:Option<f64>)->Result<ProgressReport,String> {
+        self.check_bridge(bridge)?;
+        self.stats.as_ref().ok_or("progress stats unavailable")?.report(&self.read(bridge)?,scope,remaining,price)
+    }
+    /// Capture the exact direct foot and authenticated peer receipts already
+    /// committed by the one bridge. Call before external fleet/robot work,
+    /// then finish_confirmed_frame once after all actual operations.
+    pub(crate) fn note_direct_receipts(&mut self,bridge:&GlobalSessionBridge,tick:&SessionTick)->Result<(),String> {
+        self.check_bridge(bridge)?;
+        if self.stats.is_none(){return Ok(());}
+        let result=(|| {
+            let direct=tick.confirmed_direct_receipts()?;
+            let Some(frame)=tick.confirmed_world_frame else {
+                if direct.is_empty(){return Ok(());}return Err("direct receipt lacks actual confirmed frame".into());
+            };
+            if bridge.extended_active_frame()!=Some(frame)||!self.receipts.rows.is_empty(){return Err("foreign or reordered direct receipt batch".into());}
+            if direct.len()>MAX_PROGRESS_RECEIPTS{return Err("oversized direct receipt batch".into());}
+            for r in direct {
+                self.receipts.push(frame.frame,r.sequence,r.delta,StatsActor::Player(r.player),r.paid_after_m2,r.credited_euros)?;
+            }
+            Ok(())
+        })();
+        if let Err(e)=&result {self.fault=Some(format!("actual direct progress receipt observation failed: {e}"));}
+        result
+    }
+    /// Canonical external callback supplies preimage/actual after-state and
+    /// actual credited metadata before a later operation touches its tile.
+    pub(crate) fn note_external_ground(&mut self,frame:ConfirmedWorldFrame,read:&ExternalGroundRead<'_>)->Result<(),String> {
+        if self.stats.is_none(){return Ok(());}
+        let result=self.receipts.push_external(frame,read);
+        if let Err(e)=&result{self.fault=Some(format!("actual external progress receipt observation failed: {e}"));}
+        result
+    }
+    /// All actual core/vehicle/robot ground receipts for this completed owner
+    /// frame must already be in the bounded batch. No guessed attribution.
+    pub(crate) fn observe_confirmed_frame(&mut self,bridge:&GlobalSessionBridge,frame:ConfirmedWorldFrame)->Result<Option<ObserveResult>,String> {
+        self.check_bridge(bridge)?;
+        if self.stats.is_none(){return Ok(None);}
+        if bridge.extended_active_frame()!=Some(frame)||bridge.confirmed_world_time().is_none_or(|t|t.confirmed_frame!=frame.frame){
+            return Err("foreign progress observation frame".into());
+        }
+        let view=PassiveOwner{world:self.world,forest:&self.forest,mode:self.mode,
+            frontier:bridge.source_sequence().ok_or("missing actual source")?,frost:bridge.surface().ok_or("missing actual frost")?,
+            economy:bridge.economy().ok_or("missing actual wallet")?,ledger:&self.ledger,
+            clock:FrameClock{tick:frame.frame,elapsed_s:frame.simulated_dt_s},receipts:&self.receipts.rows};
+        let refs:Vec<_>=self.receipts.rows.iter().map(|r|ReceiptRef{sequence:r.sequence,delta:&r.delta}).collect();
+        match self.stats.as_mut().expect("selected stats").observe_frame(&view,&refs) {
+            Ok(result)=>{self.receipts.clear();Ok(Some(result))},
+            Err(e)=>{self.fault=Some(format!("actual progress observation missing canonical evidence: {e}"));Err(e)},
+        }
+    }
+    /// End exactly the one real frame after Fleet/robot/services/observers.
+    /// Even purchase-only zero-dt events finish this serial once. No new tick.
+    pub(crate) fn finish_confirmed_frame(&mut self,bridge:&mut GlobalSessionBridge,frame:ConfirmedWorldFrame)->Result<(),String> {
+        self.check_bridge(bridge)?;
+        if self.industry.as_ref().is_some_and(|s|s.last_tick()!=Some(frame.frame)) {
+            return Err("industry not advanced on actual confirmed frame".into());
+        }
+        self.observe_confirmed_frame(bridge,frame)?;
+        bridge.end_extended_frame(self.world,frame.frame)
+    }
+    /// Split the actual industry state from the one bridge/ledger; the real
+    /// scene supplies station/placement/consumer/link witnesses.
+    fn industry_view<'a,S:NativeIndustryScene>(&'a mut self,bridge:&'a mut GlobalSessionBridge,scene:&'a mut S)
+        ->Result<(&'a mut IndustryState,IndustryLive<'a,S>),String> {
+        self.check_bridge(bridge)?;
+        let industry=self.industry.as_mut().ok_or("industry capability unavailable")?;
+        let view=IndustryLive{world:self.world,forest:&self.forest,bridge,ledger:&mut self.ledger,scene,
+            receipts:self.stats.is_some().then_some(&mut self.receipts),admission:None};
+        Ok((industry,view))
+    }
+    pub(crate) fn reveal_field(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
+        id:GasFieldId,ground:DVec3)->Result<(),String> {
+        let (industry,view)=self.industry_view(bridge,scene)?;industry.reveal_field(&view,id,ground)
+    }
+    pub(crate) fn quote_build(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
+        kind:BuildKind,ground:DVec3)->Result<BuildQuote,String> {
+        let (industry,view)=self.industry_view(bridge,scene)?;industry.quote_build(&view,0,ground,kind)
+    }
+    pub(crate) fn buy_building(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
+        quote:BuildQuote)->Result<BuildingId,String> {
+        let (industry,mut view)=self.industry_view(bridge,scene)?;
+        let item=IndustryItem::Building{id:quote.building().id,kind:quote.building().kind};
+        let token=view.ledger.admit_industry(view.world,item)?;let order=token.order(); view.admission=Some(token);
+        let result=industry.buy_building(&mut view,quote,global_supply::OrderId{player:order.player,seq:order.seq});
+        view.settle_denial()?;result
+    }
+    pub(crate) fn buy_robot(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
+        kind:RobotKind,ground:DVec3)->Result<RobotId,String> {
+        let (industry,mut view)=self.industry_view(bridge,scene)?;
+        let token=view.ledger.admit_industry(view.world,IndustryItem::Robot{id:industry.robots().next_robot_id(),kind})?;
+        let order=token.order();view.admission=Some(token);
+        let result=industry.buy_robot(&mut view,kind,ground,global_supply::OrderId{player:order.player,seq:order.seq});
+        view.settle_denial()?;result
+    }
+    pub(crate) fn assign_robot(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
+        id:RobotId,route:Vec<FrostCell>)->Result<JobId,String>{
+        let(industry,view)=self.industry_view(bridge,scene)?;industry.assign_robot(&view,0,id,route)
+    }
+    pub(crate) fn pause_robot(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
+        id:RobotId,paused:bool)->Result<(),String>{
+        let(industry,view)=self.industry_view(bridge,scene)?;industry.pause_robot(&view,0,id,paused)
+    }
+    pub(crate) fn cancel_robot(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
+        id:RobotId)->Result<(),String>{
+        let(industry,view)=self.industry_view(bridge,scene)?;industry.cancel_robot(&view,0,id)
+    }
+    pub(crate) fn tick_industry(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
+        frame:ConfirmedWorldFrame,sunlight:f64)->Result<Option<IndustryFrame>,String> {
+        self.check_bridge(bridge)?;
+        if self.industry.is_none(){return Ok(None);}
+        if bridge.extended_active_frame()!=Some(frame)||bridge.confirmed_world_time().is_none_or(|t|t.confirmed_frame!=frame.frame){
+            return Err("industry tick requires actual current confirmed authority frame".into());
+        }
+        let (industry,mut view)=self.industry_view(bridge,scene)?;
+        if industry.last_tick()==Some(frame.frame){return Ok(None);}
+        industry.tick(&mut view,frame.frame,frame.simulated_dt_s,sunlight).map(Some)
+    }
+}
+
+/// Only for an explicitly selected capability set WITHOUT industry.
+/// Any attempted industry restore through this witness fails closed.
+pub(crate) struct NoIndustrySceneWitness;
+impl ExtendedSceneWitness for NoIndustrySceneWitness {
+    fn confirmed_field(&self,_:GasFieldId,_:DVec3)->bool{false}
+    fn confirmed_building(&self,_:&Building,_:Option<DVec3>)->bool{false}
+    fn confirmed_robot(&self,_:RobotId,_:RobotKind,_:DVec3)->bool{false}
+}
+
+pub(crate) trait NativeResearchAccess {
+    fn local_rank_access(&self,bridge:&GlobalSessionBridge,node:ResearchNode)->bool;
+}
+/// Real native ground/collision/station/consumer witnesses. No blanket true
+/// implementation or fake heat/power/receipt path is supplied here.
+pub(crate) trait NativeIndustryScene:ExtendedSceneWitness {
+    fn local_actor_ground(&self,bridge:&GlobalSessionBridge)->Option<DVec3>;
+    fn verified_build(&self,ground:DVec3,kind:BuildKind,link:Option<DVec3>)->bool;
+    fn verified_robot_ground(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3)->bool;
+    fn local_robot_purchase(&self,bridge:&GlobalSessionBridge,kind:RobotKind,ground:DVec3)->bool;
+    fn local_robot_control(&self,bridge:&GlobalSessionBridge,id:RobotId)->bool;
+    fn verified_job_route(&self,bridge:&GlobalSessionBridge,id:RobotId,route:&[FrostCell])->bool;
+    fn service_requests(&self,bridge:&GlobalSessionBridge,tick:u64,dt:f64)->Result<Vec<ServiceRequest>,String>;
+    fn apply_service(&mut self,tick:u64,consumer:ConsumerId,delivered:ServiceNeed)->Result<(),String>;
+    fn work_permits(&self,bridge:&GlobalSessionBridge,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>;
+    fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,toward:DVec3,seconds:f64)->Option<DVec3>;
+    fn observe_ground(&mut self,read:&ExternalGroundRead<'_>)->Result<(),String>;
+}
+struct ResearchLive<'a>{bridge:&'a mut GlobalSessionBridge,ledger:&'a mut SharedExternalLedger,world:WorldIdentity,
+    forest:&'a ForestWorldIdentity,mode:AuthorityMode,admission:Option<LocalExternalAdmission>}
+impl ResearchAuthority for ResearchLive<'_>{
+    fn mode(&self)->AuthorityMode{self.mode}
+    fn world_identity(&self)->WorldIdentity{self.world}
+    fn forest_identity(&self)->&ForestWorldIdentity{self.forest}
+    fn confirmed_frontier(&self)->u64{self.bridge.source_sequence().expect("validated owner")}
+    fn available_team_balance(&self)->f64{self.bridge.economy().expect("validated owner").balance()}
+    fn authorize_rank_order(&self,order:global_research::OrderId,node:ResearchNode)->bool{
+        self.admission.as_ref().is_some_and(|a|self.ledger.permits_rank(a,self.world,order,node))
+    }
+    fn debit_rank_once(&mut self,quote:RankDebitQuote)->Result<DebitResult,String>{
+        let ledger=&mut self.ledger;let admission=&mut self.admission;
+        self.bridge.with_extended_wallet(self.world,|wallet|ledger.debit_research(wallet,quote,
+            admission.take().ok_or("missing local research admission")?))
+    }
+    fn confirmed_rank_order(&self,order:PaidRank)->bool{self.ledger.confirmed_rank_order(order)}
+    fn confirmed_rank_order_count(&self)->usize{self.ledger.confirmed_rank_order_count()}
+}
+struct IndustryLive<'a,S>{world:WorldIdentity,forest:&'a ForestWorldIdentity,bridge:&'a mut GlobalSessionBridge,
+    ledger:&'a mut SharedExternalLedger,scene:&'a mut S,receipts:Option<&'a mut ProgressBatch>,admission:Option<LocalExternalAdmission>}
+impl<S> IndustryLive<'_,S>{
+    fn settle_denial(&mut self)->Result<(),String>{if let Some(token)=self.admission.take(){self.ledger.cancel_local(token)?;}Ok(())}
+}
+impl ConsumedLocalGroundOffer for &WorkIntent {
+    fn into_ground_terms(self)->(ExternalGroundCause,DVec3,f64,f64){
+        let id=self.id();(ExternalGroundCause::Automation{tick:id.tick,robot:id.robot.0,job:id.job.0},self.center(),self.radius_m(),self.budget_m2())
+    }
+}
+impl<S:NativeIndustryScene> IndustryAuthority for IndustryLive<'_,S>{
+    fn world_identity(&self)->WorldIdentity{self.world}
+    fn forest_identity(&self)->&ForestWorldIdentity{self.forest}
+    fn confirmed_frontier(&self)->u64{self.bridge.source_sequence().expect("validated owner")}
+    fn frost(&self)->&FrostSurface{self.bridge.surface().expect("validated owner")}
+    fn actor_ground(&self,player:u8)->Option<DVec3>{if player==0{self.scene.local_actor_ground(self.bridge)}else{None}}
+    fn verified_field(&self,id:GasFieldId,ground:DVec3)->bool{self.scene.confirmed_field(id,ground)}
+    fn verified_build(&self,ground:DVec3,kind:BuildKind,link:Option<DVec3>)->bool{self.scene.verified_build(ground,kind,link)}
+    fn verified_restored_build(&self,b:&Building,link:Option<DVec3>)->bool{self.scene.confirmed_building(b,link)}
+    fn verified_robot_ground(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3)->bool{self.scene.verified_robot_ground(id,kind,ground)}
+    fn authorized_robot_purchase(&self,player:u8,kind:RobotKind,ground:DVec3)->bool{player==0&&self.scene.local_robot_purchase(self.bridge,kind,ground)}
+    fn authorize_robot_control(&self,player:u8,id:RobotId)->bool{player==0&&self.scene.local_robot_control(self.bridge,id)}
+    fn verified_job_route(&self,player:u8,id:RobotId,route:&[FrostCell])->bool{player==0&&self.scene.verified_job_route(self.bridge,id,route)}
+    fn debit_industry_once(&mut self,quote:IndustryDebitQuote)->Result<(),String>{
+        let ledger=&mut self.ledger;let admission=&mut self.admission;
+        self.bridge.with_extended_wallet(self.world,|wallet|ledger.debit_industry(wallet,quote,
+            admission.take().ok_or("missing local industry admission")?))
+    }
+    fn confirmed_industry_order(&self,order:PaidIndustryOrder)->bool{self.ledger.confirmed_industry_order(order)}
+    fn confirmed_industry_order_count(&self)->usize{self.ledger.confirmed_industry_order_count()}
+    fn service_requests(&self,tick:u64,dt:f64)->Result<Vec<ServiceRequest>,String>{self.scene.service_requests(self.bridge,tick,dt)}
+    fn apply_service(&mut self,tick:u64,consumer:ConsumerId,delivered:ServiceNeed)->Result<(),String>{self.scene.apply_service(tick,consumer,delivered)}
+    fn work_permits(&self,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{self.scene.work_permits(self.bridge,tick,dt,robots)}
+    fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,toward:DVec3,seconds:f64)->Option<DVec3>{self.scene.traverse_robot(id,kind,from,toward,seconds)}
+    fn apply_robot_work(&mut self,intent:&WorkIntent)->Result<ThawDelta,String>{
+        let frame=self.bridge.extended_active_frame().ok_or("missing confirmed robot frame")?;
+        let scene=&mut self.scene;let receipts=&mut self.receipts;
+        let receipt=self.bridge.apply_external_ground(self.world,intent,|read|{
+            if let Some(batch)=receipts.as_deref_mut(){batch.push_external(frame,&read)?;}
+            scene.observe_ground(&read)
+        })?;
+        if let Some(e)=receipt.authority_fault.as_ref(){return Err(e.clone());}Ok(receipt.into_delta())
+    }
+}
+// Passive local frame view: fresh/capture/display only, no mutations.
+struct PassiveOwner<'a>{world:WorldIdentity,forest:&'a ForestWorldIdentity,mode:AuthorityMode,frontier:u64,
+    frost:&'a FrostSurface,economy:&'a ForestEconomy,ledger:&'a SharedExternalLedger,
+    clock:FrameClock,receipts:&'a [ObservedReceipt]}
+impl IndustryAuthority for PassiveOwner<'_>{
+    fn world_identity(&self)->WorldIdentity{self.world}
+    fn forest_identity(&self)->&ForestWorldIdentity{self.forest}
+    fn confirmed_frontier(&self)->u64{self.frontier}
+    fn frost(&self)->&FrostSurface{self.frost}
+    fn actor_ground(&self,_:u8)->Option<DVec3>{None}
+    fn verified_field(&self,_:GasFieldId,_:DVec3)->bool{false}
+    fn verified_build(&self,_:DVec3,_:BuildKind,_:Option<DVec3>)->bool{false}
+    fn verified_restored_build(&self,_:&Building,_:Option<DVec3>)->bool{false}
+    fn verified_robot_ground(&self,_:Option<RobotId>,_:RobotKind,_:DVec3)->bool{false}
+    fn authorized_robot_purchase(&self,_:u8,_:RobotKind,_:DVec3)->bool{false}
+    fn authorize_robot_control(&self,_:u8,_:RobotId)->bool{false}
+    fn verified_job_route(&self,_:u8,_:RobotId,_:&[FrostCell])->bool{false}
+    fn debit_industry_once(&mut self,_:IndustryDebitQuote)->Result<(),String>{Err("read-only extended frame".into())}
+    fn confirmed_industry_order(&self,order:PaidIndustryOrder)->bool{self.ledger.confirmed_industry_order(order)}
+    fn confirmed_industry_order_count(&self)->usize{self.ledger.confirmed_industry_order_count()}
+    fn service_requests(&self,_:u64,_:f64)->Result<Vec<ServiceRequest>,String>{Err("read-only extended frame".into())}
+    fn apply_service(&mut self,_:u64,_:ConsumerId,_:ServiceNeed)->Result<(),String>{Err("read-only extended frame".into())}
+    fn work_permits(&self,_:u64,_:f64,_:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{Err("read-only extended frame".into())}
+    fn traverse_robot(&self,_:RobotId,_:RobotKind,_:DVec3,_:DVec3,_:f64)->Option<DVec3>{None}
+    fn apply_robot_work(&mut self,_:&WorkIntent)->Result<ThawDelta,String>{Err("read-only extended frame".into())}
+}
+impl ResearchAuthority for PassiveOwner<'_>{
+    fn mode(&self)->AuthorityMode{self.mode}
+    fn world_identity(&self)->WorldIdentity{self.world}
+    fn forest_identity(&self)->&ForestWorldIdentity{self.forest}
+    fn confirmed_frontier(&self)->u64{self.frontier}
+    fn available_team_balance(&self)->f64{self.economy.balance()}
+    fn authorize_rank_order(&self,_:global_research::OrderId,_:ResearchNode)->bool{false}
+    fn debit_rank_once(&mut self,_:RankDebitQuote)->Result<DebitResult,String>{Err("read-only extended frame".into())}
+    fn confirmed_rank_order(&self,order:PaidRank)->bool{self.ledger.confirmed_rank_order(order)}
+    fn confirmed_rank_order_count(&self)->usize{self.ledger.confirmed_rank_order_count()}
+}
+impl ProgressAuthority for PassiveOwner<'_>{
+    fn mode(&self)->AuthorityMode{self.mode}
+    fn world_identity(&self)->WorldIdentity{self.world}
+    fn forest_identity(&self)->&ForestWorldIdentity{self.forest}
+    fn frame_clock(&self)->FrameClock{self.clock}
+    fn confirmed_source_sequence(&self)->u64{self.frontier}
+    fn paid_area_m2(&self)->f64{self.economy.area()}
+    fn available_team_balance(&self)->f64{self.economy.balance()}
+    fn confirmed_receipt(&self,sequence:u64,delta:&ThawDelta)->Option<ReceiptAttribution>{
+        self.receipts.iter().find(|r|r.sequence==sequence&&&r.delta==delta).map(|r|r.info)
+    }
+}
+struct ObservedReceipt{sequence:u64,delta:ThawDelta,info:ReceiptAttribution}
+const MAX_PROGRESS_RECEIPTS:usize=512;
+// Copy only bounded changed-tile witnesses and only when statistics are
+// selected. The actual authoritative receipt itself has already committed;
+// hitting the bound fails the observer/owner rather than discarding a row
+// and displaying an invented rate. Conservative allocator/Vec overhead.
+const MAX_PROGRESS_COPY_BYTES:usize=8*1024*1024;
+const ALLOCATION_MARGIN:usize=32;
+#[derive(Default)]
+struct ProgressBatch{rows:Vec<ObservedReceipt>,copied_bytes:usize}
+impl ProgressBatch{
+    fn clear(&mut self){self.rows.clear();self.copied_bytes=0;}
+    fn receipt_copy_bytes(delta:&ThawDelta)->Option<usize>{
+        let rows=delta.changed_tiles.len().checked_mul(std::mem::size_of::<FrostTileSnapshot>()+ALLOCATION_MARGIN)?;
+        let base=2usize.checked_mul(std::mem::size_of::<ObservedReceipt>())?.checked_add(ALLOCATION_MARGIN)?.checked_add(rows)?;
+        delta.changed_tiles.iter().try_fold(base,|bytes,tile|match &tile.state {
+            FrostTileState::Clear=>Some(bytes),FrostTileState::Mixed(values)=>bytes.checked_add(values.len()),
+        })
+    }
+    fn push_external(&mut self,frame:ConfirmedWorldFrame,read:&ExternalGroundRead<'_>)->Result<(),String>{
+        let actor=match read.cause{
+            ExternalGroundCause::LocalFleet=>StatsActor::Player(0),
+            ExternalGroundCause::Automation{tick,..} if tick==frame.frame=>StatsActor::Automation,
+            _=>return Err("external ground attribution not in actual frame".into()),
+        };
+        self.push(frame.frame,read.sequence,read.delta,actor,read.paid_after_m2,read.credited_euros)
+    }
+    fn push(&mut self,tick:u64,sequence:u64,delta:&ThawDelta,actor:StatsActor,paid_after_m2:f64,credited_euros:f64)->Result<(),String>{
+        if self.rows.len()>=MAX_PROGRESS_RECEIPTS||self.rows.last().is_some_and(|r|r.sequence.checked_add(1)!=Some(sequence)){
+            return Err("missing or oversized canonical progress receipt batch".into());
+        }
+        let next=Self::receipt_copy_bytes(delta).and_then(|bytes|self.copied_bytes.checked_add(bytes))
+            .filter(|&bytes|bytes<=MAX_PROGRESS_COPY_BYTES).ok_or("actual progress receipt-copy frame budget exhausted")?;
+        self.rows.push(ObservedReceipt{sequence,delta:delta.clone(),info:ReceiptAttribution{actor,confirmed_tick:tick,paid_after_m2,credited_euros}});
+        self.copied_bytes=next;Ok(())
+    }
+}

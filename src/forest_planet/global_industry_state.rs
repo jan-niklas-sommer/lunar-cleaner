@@ -174,6 +174,7 @@ impl IndustryState {
     pub fn supply(&self) -> &GlobalSupply { &self.supply }
     pub fn robots(&self) -> &GlobalAutomation { &self.robots }
     pub fn last_tick(&self) -> Option<u64> { self.last_tick }
+    pub(crate) fn checkpoint_order_frontier(&self)->[Option<u32>;2] {self.order_frontier}
     pub fn faulted(&self) -> bool { self.faulted || self.robots.faulted() }
     fn check_order(&self, order: OrderId) -> Result<(), String> {
         let i = usize::from(order.player);

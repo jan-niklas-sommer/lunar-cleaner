@@ -888,6 +888,7 @@ fn economy_profile(economy: &ForestEconomy) -> u64 {
                 add(&[0]);
                 add(&effect.area_per_activation_m2.to_bits().to_le_bytes());
                 add(&effect.visual_travel_m_per_s.to_bits().to_le_bytes());
+                if let Some((_,interval))=t.configured_heat_terms(){add(&interval.to_bits().to_le_bytes());}
             }
         }
     }

@@ -303,6 +303,7 @@ impl GlobalResearch {
     pub fn levels(&self)->[u8;5] { self.levels }
     pub fn frozen_identity_bytes(&self)->Result<Vec<u8>,String> {self.profile.frozen_identity_bytes()}
     pub fn faulted(&self)->bool { self.faulted }
+    pub(crate) fn checkpoint_order_frontier(&self)->[Option<u32>;2] {self.order_frontier}
     pub fn effects(&self)->ResearchEffects {
         let r=|t| self.profile.curve(t).factor(self.rank(t));
         ResearchEffects {
@@ -418,6 +419,21 @@ impl GlobalResearch {
         let bytes=postcard::to_stdvec(&snap).map_err(|e|e.to_string())?;
         if bytes.len()>MAX_RESEARCH_BYTES {return Err("research chunk too large".into());}
         Ok(bytes)
+    }
+    /// Full old/new restore and paid-prefix comparison are performed by
+    /// the outer owner. Also preserve the domain's rejected-order frontier.
+    pub(crate) fn validate_checkpoint_successor(old:&[u8],new:&[u8])->Result<(),String> {
+        fn decode(bytes:&[u8])->Result<ResearchSnapshot,String> {
+            if bytes.is_empty()||bytes.len()>MAX_RESEARCH_BYTES {return Err("invalid research successor size".into());}
+            let (s,rest)=postcard::take_from_bytes::<ResearchSnapshot>(bytes).map_err(|e|e.to_string())?;
+            if !rest.is_empty()||s.schema!=RESEARCH_SCHEMA {return Err("invalid research successor schema".into());}
+            Ok(s)
+        }
+        let a=decode(old)?; let b=decode(new)?;
+        if a.world!=b.world||a.forest!=b.forest||a.canonical_frontier>b.canonical_frontier
+            ||a.order_frontier.iter().zip(b.order_frontier).any(|(x,y)|*x>y)
+        {return Err("research checkpoint loses confirmed or denied request frontier".into());}
+        Ok(())
     }
     pub fn restore_chunk(
         bytes:&[u8],profile:&FrozenResearchProfile,owner:&impl ResearchAuthority,

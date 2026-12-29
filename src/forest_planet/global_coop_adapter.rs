@@ -101,6 +101,7 @@ fn profile_id(world: &ForestWorldIdentity, economy: &ForestEconomy) -> Result<u6
                 add(&[0]);
                 add(&effect.area_per_activation_m2.to_bits().to_le_bytes());
                 add(&effect.visual_travel_m_per_s.to_bits().to_le_bytes());
+                if let Some((_,interval))=t.configured_heat_terms(){add(&interval.to_bits().to_le_bytes());}
             }
         }
     }
@@ -115,14 +116,15 @@ fn profile_id(world: &ForestWorldIdentity, economy: &ForestEconomy) -> Result<u6
 /// validated typed FrozenBindings bytes. This keeps old standalone examples
 /// independent of fleet/industry module declarations.
 #[derive(Clone,Debug,PartialEq,Eq)]
-pub(crate) struct ExtendedProfileIdentity { base:u64, digest:u64, world_time:bool }
+pub(crate) struct ExtendedProfileIdentity { base:u64, digest:u64, world_time:bool, configured_heat:bool }
 impl ExtendedProfileIdentity {
     pub(crate) fn from_validated_frozen_terms(
         profile:&GlobalSaveProfile, economy:&ForestEconomy, settings:&StorySettings,
         industry:Option<&[u8]>, research:Option<&[u8]>, fleet:Option<&[u8]>,
-        progress_stats:bool, world_time:bool,
+        progress_stats:bool, world_time:bool,configured_heat:bool,
     )->Result<Self,String> {
-        if economy.sandbox() || ((industry.is_some() || fleet.is_some() || progress_stats) && !world_time) {
+        if economy.sandbox() || economy.configured_heat_enabled()!=configured_heat
+            || ((industry.is_some() || fleet.is_some() || progress_stats || configured_heat) && !world_time) {
             return Err("invalid normal extended authority capabilities".into());
         }
         let base=global_checkpoint_network_profile(profile,economy,settings)?;
@@ -135,14 +137,17 @@ impl ExtendedProfileIdentity {
             } else { bytes.push(0); }
         }
         bytes.push(u8::from(progress_stats)); bytes.push(u8::from(world_time));
+        if configured_heat {bytes.extend(b"ExplicitConfiguredHeatCapabilityV1\0");}
         let digest=bytes.iter().fold(0xcbf2_9ce4_8422_2325u64,|h,&b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
         if digest==0 {return Err("zero extended authority profile".into());}
-        Ok(Self{base,digest,world_time})
+        Ok(Self{base,digest,world_time,configured_heat})
     }
     pub(crate) fn fingerprint(&self)->u64 { self.digest }
     pub(crate) fn world_time_enabled(&self)->bool { self.world_time }
+    pub(crate) fn configured_heat_enabled(&self)->bool {self.configured_heat}
     pub(crate) fn validate_base(&self,profile:&GlobalSaveProfile,economy:&ForestEconomy,settings:&StorySettings)->Result<(),String> {
-        if economy.sandbox() || self.base!=global_checkpoint_network_profile(profile,economy,settings)? {
+        if economy.sandbox() || self.configured_heat!=economy.configured_heat_enabled()
+            || self.base!=global_checkpoint_network_profile(profile,economy,settings)? {
             Err("extended authority base profile mismatch".into())
         } else {Ok(())}
     }
@@ -465,8 +470,28 @@ pub enum RoutedHeatContact {
 /// `resolve`. `commit_object` is called exactly once only for a newly accepted
 /// zero-ground-area pulse. Recheck real object geometry on that current ray;
 /// the immutable frost and canonical consumed pulse are the only data granted.
+/// Accepted fictional game-effect visual lifecycle. These fields contain no
+/// budget, area grant, mutable scene authority or second timing source.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct ConfiguredVisualAction {
+    pub actor:u64,pub mount_generation:u64,pub serial:u64,pub tool_index:usize,
+    pub origin_body:DVec3,pub end_body:DVec3,pub launched_owner_s:f64,pub due_owner_s:f64,
+}
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub enum ConfiguredVisualStage {
+    Started, Ground{point_body:DVec3,changed:bool}, Object{point_body:DVec3,changed:bool},
+    NoContact, Cancelled,
+}
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct ConfiguredVisualEvent {pub action:ConfiguredVisualAction,pub stage:ConfiguredVisualStage,pub observed_owner_s:f64}
+#[derive(Default,Debug)]
+pub struct ConfiguredVisualBatch {
+    pub world:Option<WorldIdentity>,pub owner_now_s:Option<f64>,pub reset:bool,
+    pub events:Vec<ConfiguredVisualEvent>,
+}
+
 pub enum HostConfiguredCompletion {
-    Ground { accepted: AcceptedConfiguredPulse, contact: GroundContact },
+    Ground { accepted: AcceptedConfiguredPulse, contact: GroundContact, visual:ConfiguredVisualAction },
     /// Discarded or visual-only object completion. No ground credit.
     NoGround,
 }
@@ -505,6 +530,9 @@ pub trait GlobalRoutedHeat {
         _economy: &ForestEconomy,
         _owner_now_s:f64,
     )->Result<Option<HostConfiguredCompletion>,String> { Ok(None) }
+    /// Presentation callback only AFTER the actual host canonical ground
+    /// result committed; no new grant or reuse of the initial scene contact.
+    fn configured_ground_committed(&mut self,_visual:ConfiguredVisualAction,_contact:GroundContact,_changed:bool,_owner_now_s:f64){}
 }
 struct GlobalRouteBridge<'a> {
     world: &'a GlobalCoopWorld,
@@ -1215,7 +1243,7 @@ impl GlobalCoopHost {
         let host_contact=router.host_ground;
         drop(router);
         let mut configured_due_actions=Vec::new();
-        if !events.iter().any(|e|matches!(e,HostEvent::Error(_)))
+        if dt>0.0 && !events.iter().any(|e|matches!(e,HostEvent::Error(_)))
             && !local_action.as_ref().is_some_and(Result::is_err)
         {
             // Same host clock and immutable owner scene read. Commit each due
@@ -1228,10 +1256,11 @@ impl GlobalCoopHost {
                 let Some(completion)=owner.next_configured_due(
                     due_input,self.network.surface(),&self.economy,self.network.configured_owner_now_s(),
                 )? else {break;};
-                if let HostConfiguredCompletion::Ground{accepted,contact}=completion {
+                if let HostConfiguredCompletion::Ground{accepted,contact,visual}=completion {
                     let action=self.network.commit_due_configured_ground(
                         &mut self.economy,accepted,contact.direction,&mut observe,
                     )?;
+                    owner.configured_ground_committed(visual,contact,action.credited_m2>0.,self.network.configured_owner_now_s());
                     configured_due_actions.push(action);
                 }
             }
@@ -1250,6 +1279,7 @@ impl GlobalCoopHost {
         &self,
         profile: &GlobalSaveProfile,
     ) -> Result<(ForestSave, GlobalCoopResume), String> {
+        if self.world.extended.is_some(){return Err("extended authority requires schema-3 capture".into());}
         self.world.profile_ok(profile, &self.economy)?;
         let save = capture_global(profile, self.surface(), &self.economy)?;
         let replica = self.snapshot();
@@ -1276,6 +1306,7 @@ impl GlobalCoopHost {
         resume: GlobalCoopResume,
         loaded: LoadedGlobal,
     ) -> Result<Self, String> {
+        if world.extended.is_some(){return Err("legacy resume cannot migrate extended authority".into());}
         world.profile_ok(profile, &loaded.economy)?;
         if !world.terrain_ok(terrain)
             || !world.surface_ok(&loaded.frost)

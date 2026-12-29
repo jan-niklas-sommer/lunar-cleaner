@@ -155,7 +155,8 @@ impl GlobalSessionControls {
             None
         };
         // Read immutable Hauch catalog terms only. No guest wallet retained.
-        let config = ForestEconomy::load(start.asset_root, start.sandbox)?;
+        let config = if bridge.configured_heat_capability(){ForestEconomy::load_for_extended(start.asset_root,true)?}
+            else {ForestEconomy::load(start.asset_root,start.sandbox)?};
         let (pulse, period) = config
             .server_pulse_profile(0)
             .ok_or("missing supported initial tool")?;
@@ -427,6 +428,13 @@ impl GlobalSessionControls {
         blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
     ) -> Result<ControlsTick, String> {
         self.tick_inner(bridge, terrain, support, input, dt_s, obstacle, blocker, None)
+    }
+    /// Native knows whether actual scene/stream/identity readiness was lost.
+    /// Explicit revocation is separate from an ordinary same-world pause.
+    pub fn invalidate_configured_scene(&self,bridge:&mut GlobalSessionBridge)->Result<(),String>{
+        self.matches(bridge)?;
+        bridge.invalidate_configured_scene();
+        Ok(())
     }
     /// Actual native scene route. The same controls cadence calls exactly one
     /// session authority tick for each role. A guest must opt into the bridge's

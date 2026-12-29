@@ -167,6 +167,37 @@ impl ForestEconomy {
         Self::from_toml(&source, sandbox).map_err(|e| format!("{}: {e}", path.display()))
     }
 
+    /// Explicit new normal schema-3 catalog capability. Existing load/toml
+    /// defaults remain direct-only and cannot silently migrate a legacy save.
+    /// Call ONLY from extended new/restore/negotiated guest configuration.
+    pub(crate) fn load_for_extended(asset_root:&Path,configured_heat:bool)->Result<Self,String>{
+        let mut economy=Self::load(asset_root,false)?;
+        if configured_heat {
+            let mut configured=0usize;
+            for (index,tool) in economy.tools.iter_mut().enumerate() {
+                let expected=match index {10=>Some("lava"),11|12=>Some("plasma"),13=>Some("plasmaball"),_=>None};
+                match (&tool.effect,expected) {
+                    (ForestHeatEffect::Direct,None)=>{},
+                    (ForestHeatEffect::Configured(effect),Some(id)) if effect.profile_id==id && tool.configured_heat_terms().is_some()=>{
+                        tool.supported=true;configured+=1;
+                    },
+                    _=>return Err("explicit configured capability does not match the reviewed catalog identities".into()),
+                }
+            }
+            if configured!=4||economy.tools.len()!=14||!economy.configured_heat_enabled(){return Err("unexpected explicit configured catalog shape".into());}
+        }
+        Ok(economy)
+    }
+    pub(crate) fn configured_heat_enabled(&self)->bool {
+        let mut configured=0;
+        for tool in &self.tools {
+            if matches!(&tool.effect,ForestHeatEffect::Configured(_)) {
+                if !tool.supported{return false;} configured+=1;
+            }
+        }
+        configured==4
+    }
+
     fn from_toml(source: &str, sandbox: bool) -> Result<Self, String> {
         let mut cfg: PreviewBalance = toml::from_str(source).map_err(|e| e.to_string())?;
         let startgeld = positive("wirtschaft.startgeld", cfg.wirtschaft.startgeld)?;

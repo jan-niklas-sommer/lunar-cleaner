@@ -6,6 +6,7 @@ use crate::{
     fleet_profiles::{FleetProfiles, ValidatedGarageLedger},
     global_checkpoint::{self, AuthorityExpectation, CheckpointContext, CheckpointExpectation,
         GlobalCheckpoint, LoadedGlobalCheckpoint, MAX_FILE_BYTES},
+    global_coop_adapter::{ExternalWalletDebit, ExtendedProfileIdentity},
     global_industry_state::{IndustryAuthority, IndustryDebitQuote, IndustryItem, IndustrySettings,
         IndustryState, MAX_INDUSTRY_BYTES, PaidIndustryOrder},
     global_object_frost::GlobalObjectMarks,
@@ -22,9 +23,9 @@ use crate::{
     thaw::{FINE_FACE_RESOLUTION, FrostSurface},
 };
 use serde::{Deserialize, Deserializer, Serialize};
-use std::{collections::BTreeSet,path::Path};
+use std::{collections::BTreeSet,path::Path,sync::Arc};
 
-const LEDGER_SCHEMA:u16=1;
+const LEDGER_SCHEMA:u16=2; // explicit persistent local external admissions; no old V3 import
 const MAX_ORDERS:usize=512+64+15+5;
 const MAX_LEDGER_BYTES:usize=512*1024;
 const MAX_GARAGE_BYTES:usize=4096;
@@ -88,8 +89,15 @@ impl ChargeFrontier {
             && self.last_confirmed_frame.is_none_or(|frame|self.count<=frame)
     }
 }
-pub enum GarageDebitKey {
-    Purchase(SharedOrderId),
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+struct PendingAdmission {order:SharedOrderId,item:ExternalItem}
+/// One trusted local Solo/Host request, never supplied by a guest or wire.
+/// Dropping an unsettled token does not allow saving: the authoritative
+/// ledger retains the pending admission until its exact debit/denial closes.
+pub(crate) struct LocalExternalAdmission {owner:Arc<()>,world:WorldIdentity,pending:PendingAdmission}
+impl LocalExternalAdmission {pub(crate) fn order(&self)->SharedOrderId {self.pending.order}}
+pub(crate) enum GarageDebitKey {
+    Purchase(LocalExternalAdmission),
     Charge {confirmed_frame:u64},
 }
 #[derive(Serialize,Deserialize)]
@@ -98,6 +106,7 @@ struct LedgerSnapshot {
     world:WorldIdentity,
     forest:ForestWorldIdentity,
     source_frontier:u64,
+    admitted:[Option<u32>;2],
     #[serde(deserialize_with="bounded_orders")]
     orders:Vec<PaidOrder>,
     charge:[ChargeFrontier;5],
@@ -124,12 +133,22 @@ fn accumulated_rounding(a:f64,b:f64,count:u64)->f64 {
 fn accumulated_match(a:f64,b:f64,count:u64)->bool {
     a.is_finite()&&b.is_finite()&&(a-b).abs()<=accumulated_rounding(a,b,count)
 }
-fn debit_actual(e:&mut ForestEconomy,cost:f64)->Result<(),String> {
+fn validate_representable_debit(e:&ForestEconomy,cost:f64)->Result<(),String> {
     let before=e.persistence_terms().2;
     let after=before+cost;
     if !cost.is_finite()||cost<=0.0||!after.is_finite()||after<=before {
         return Err("external debit cannot advance actual wallet spend".into());
     }
+    Ok(())
+}
+fn debit_actual(e:&mut ExternalWalletDebit<'_>,cost:f64)->Result<(),String> {
+    validate_representable_debit(e.economy(),cost)?;
+    e.debit_checked(cost)
+}
+// Restore is an independent detached reconstruction, never a live bridge
+// debit or an unrestricted expense on a caller's active economy.
+fn restore_detached_debit(e:&mut ForestEconomy,cost:f64)->Result<(),String> {
+    validate_representable_debit(e,cost)?;
     e.pay_vehicle(cost)
 }
 fn tool_indices(e:&ForestEconomy)->Vec<usize> {
@@ -142,10 +161,13 @@ fn tool_indices(e:&ForestEconomy)->Vec<usize> {
 /// or owns a second wallet. The active Session passes its one actual
 /// ForestEconomy into the non-replayable debit methods.
 pub struct SharedExternalLedger {
+    owner:Arc<()>, // nonpersisted live admission identity, fresh after restore
     world:WorldIdentity,
     forest:ForestWorldIdentity,
     orders:Vec<PaidOrder>,
     frontier:[Option<u32>;2],
+    admitted:[Option<u32>;2],
+    pending:Option<PendingAdmission>,
     bindings:FrozenBindings,
     charge:[ChargeFrontier;5],
     garage_charge_total:f64,
@@ -153,7 +175,8 @@ pub struct SharedExternalLedger {
 impl SharedExternalLedger {
     pub fn fresh(world:WorldIdentity,forest:&ForestWorldIdentity,economy:&ForestEconomy,profiles:&ExtendedProfiles)->Result<Self,String> {
         let tools=economy.persisted_tool_subtotal(&tool_indices(economy),economy.selected_index())?;
-        if economy.sandbox() || !near_money(economy.persistence_terms().2,tools) {
+        if economy.sandbox() || economy.configured_heat_enabled()!=profiles.configured_heat
+            || !near_money(economy.persistence_terms().2,tools) {
             return Err("fresh external ledger requires actual tool-only normal wallet".into());
         }
         Self::empty(world,forest,profiles)
@@ -162,20 +185,70 @@ impl SharedExternalLedger {
         forest.validate()?;
         if world.epoch==0||world.profile==0 {return Err("invalid external ledger world".into());}
         Ok(Self {
-            world,forest:forest.clone(),orders:Vec::new(),frontier:[None;2],
-            bindings:FrozenBindings::new(profiles)?,charge:[ChargeFrontier::default();5],garage_charge_total:0.0,
+            owner:Arc::new(()),world,forest:forest.clone(),orders:Vec::new(),frontier:[None;2],
+            admitted:[None;2],pending:None,bindings:FrozenBindings::new(profiles)?,charge:[ChargeFrontier::default();5],garage_charge_total:0.0,
         })
     }
-    fn check(&self,world:WorldIdentity,e:&ForestEconomy)->Result<(),String> {
-        if self.world!=world||e.sandbox()||!e.balance().is_finite() {
+    /// One shared persisted external order namespace for actual trusted
+    /// local requests. No guest admission until its authenticated native
+    /// request protocol exists. Failed commands still consume their serial.
+    fn admit_local(&mut self,world:WorldIdentity,item:ExternalItem)->Result<LocalExternalAdmission,String> {
+        if self.world!=world||self.pending.is_some() {return Err("foreign or unsettled external admission".into());}
+        let supported=match item {
+            ExternalItem::Industry(_)=>self.bindings.industry.is_some(),
+            ExternalItem::Research(_)=>self.bindings.research.is_some(),
+            ExternalItem::Vehicle(i)=>i<5&&self.bindings.fleet.is_some(),
+        };
+        if !supported {return Err("external admission capability unavailable".into());}
+        let seq=self.admitted[0].unwrap_or(0).checked_add(1).ok_or("external admission serial exhausted")?;
+        let pending=PendingAdmission{order:SharedOrderId{player:0,seq},item};
+        self.admitted[0]=Some(seq);
+        self.pending=Some(pending);
+        Ok(LocalExternalAdmission{owner:self.owner.clone(),world,pending})
+    }
+    pub(crate) fn admit_industry(&mut self,world:WorldIdentity,item:IndustryItem)->Result<LocalExternalAdmission,String> {
+        self.admit_local(world,ExternalItem::Industry(item))
+    }
+    pub(crate) fn admit_research(&mut self,world:WorldIdentity,node:ResearchNode)->Result<LocalExternalAdmission,String> {
+        self.admit_local(world,ExternalItem::Research(node))
+    }
+    pub(crate) fn admit_vehicle(&mut self,world:WorldIdentity,tier:usize)->Result<LocalExternalAdmission,String> {
+        let i=u8::try_from(tier).map_err(|_|"invalid vehicle admission tier")?;
+        self.admit_local(world,ExternalItem::Vehicle(i))
+    }
+    fn matches_admission(&self,token:&LocalExternalAdmission,world:WorldIdentity,record:PendingAdmission)->bool {
+        Arc::ptr_eq(&self.owner,&token.owner)&&self.world==world&&token.world==world
+            &&token.pending==record&&self.pending==Some(record)
+    }
+    pub(crate) fn permits_rank(&self,token:&LocalExternalAdmission,world:WorldIdentity,order:global_research::OrderId,node:ResearchNode)->bool {
+        self.matches_admission(token,world,PendingAdmission{order:SharedOrderId{player:order.player,seq:order.seq},item:ExternalItem::Research(node)})
+    }
+    fn resolve_admission(&mut self,token:LocalExternalAdmission,world:WorldIdentity,record:PendingAdmission)->Result<(),String> {
+        if !self.matches_admission(&token,world,record) {return Err("paid checkout does not match the live admitted request".into());}
+        self.pending=None;
+        Ok(())
+    }
+    pub(crate) fn cancel_local(&mut self,token:LocalExternalAdmission)->Result<(),String> {
+        let record=token.pending;
+        self.resolve_admission(token,self.world,record)
+    }
+    fn check_domain_frontier(&self,frontier:[Option<u32>;2])->Result<(),String> {
+        if frontier.iter().zip(self.admitted).any(|(a,b)|*a==Some(0)||*a>b) {
+            return Err("domain contains a request beyond the canonical admitted frontier".into());
+        }
+        Ok(())
+    }
+    fn check(&self,world:WorldIdentity,e:&ExternalWalletDebit<'_>)->Result<(),String> {
+        if self.world!=world||e.world_identity()!=world||e.economy().sandbox()
+            ||e.economy().configured_heat_enabled()!=self.bindings.configured_heat||!e.economy().balance().is_finite() {
             return Err("foreign or sandbox external debit authority".into());
         }
         Ok(())
     }
     fn check_record(&self,record:PaidOrder)->Result<(),String> {
         let i=usize::from(record.order.player);
-        if i>=self.frontier.len()||record.order.seq==0||self.frontier[i].is_some_and(|s|record.order.seq<=s)
-            || self.orders.len()>=MAX_ORDERS||!record.euros.is_finite()||record.euros<=0.0
+        if i!=0||record.order.seq==0||self.admitted[i].is_none_or(|s|record.order.seq>s)
+            ||self.frontier[i].is_some_and(|s|record.order.seq<=s)|| self.orders.len()>=MAX_ORDERS||!record.euros.is_finite()||record.euros<=0.0
             || self.orders.iter().any(|r|r.order==record.order||r.item_key()==record.item_key())
             || !(self.orders.iter().map(|r|r.euros).sum::<f64>()+record.euros).is_finite()
         {
@@ -187,7 +260,7 @@ impl SharedExternalLedger {
         self.frontier[usize::from(record.order.player)]=Some(record.order.seq);
         self.orders.push(record);
     }
-    fn commit(&mut self,world:WorldIdentity,e:&mut ForestEconomy,record:PaidOrder)->Result<(),String> {
+    fn commit(&mut self,world:WorldIdentity,e:&mut ExternalWalletDebit<'_>,record:PaidOrder)->Result<(),String> {
         self.check(world,e)?;
         self.check_record(record)?;
         // Exactly the existing wallet spend operation. All fallible local
@@ -196,23 +269,26 @@ impl SharedExternalLedger {
         self.insert_record(record);
         Ok(())
     }
-    pub fn debit_industry(
-        &mut self,e:&mut ForestEconomy,quote:IndustryDebitQuote,
+    pub(crate) fn debit_industry(
+        &mut self,e:&mut ExternalWalletDebit<'_>,quote:IndustryDebitQuote,admission:LocalExternalAdmission,
     )->Result<(),String> {
         let (world,frozen,order)=quote.consume();
+        let record=PaidOrder::industry(order);
+        self.resolve_admission(admission,world,PendingAdmission{order:record.order,item:record.item})?;
         if self.bindings.industry.as_ref()!=Some(&frozen) {
             return Err("industry checkout from wrong frozen profile".into());
         }
-        self.commit(world,e,PaidOrder::industry(order))
+        self.commit(world,e,record)
     }
-    pub fn debit_research(
-        &mut self,e:&mut ForestEconomy,quote:RankDebitQuote,
+    pub(crate) fn debit_research(
+        &mut self,e:&mut ExternalWalletDebit<'_>,quote:RankDebitQuote,admission:LocalExternalAdmission,
     )->Result<DebitResult,String> {
         let (world,frozen,order)=quote.consume();
+        let record=PaidOrder::research(order);
+        self.resolve_admission(admission,world,PendingAdmission{order:record.order,item:record.item})?;
         if self.bindings.research.as_ref()!=Some(&frozen) {
             return Err("research checkout from wrong frozen profile".into());
         }
-        let record=PaidOrder::research(order);
         self.check(world,e)?;
         self.check_record(record)?;
         // pay_vehicle is fail-before-mutation. A declined debit is explicit
@@ -240,27 +316,39 @@ impl SharedExternalLedger {
     /// receipts. On success Fleet updates Garage exactly once as already
     /// defined; no second payment or synthetic fleet purchase is needed.
     pub(crate) fn debit_garage(
-        &mut self,world:WorldIdentity,e:&mut ForestEconomy,profiles:&FleetProfiles,
+        &mut self,world:WorldIdentity,e:&mut ExternalWalletDebit<'_>,profiles:&FleetProfiles,
         before:&Garage,offer:GarageSpend,key:GarageDebitKey,
     )->Result<(),String> {
+        // A valid typed purchase command settles its admission even when
+        // subsequent affordability/profile checks decline before payment.
+        let (purchase,charge_frame)=match (offer.kind(),key) {
+            (GarageSpendKind::Purchase,GarageDebitKey::Purchase(token))=>{
+                let order=token.order();
+                let tier=u8::try_from(offer.tier()).map_err(|_|"invalid vehicle tier")?;
+                self.resolve_admission(token,world,PendingAdmission{order,item:ExternalItem::Vehicle(tier)})?;
+                (Some(order),None)
+            }
+            (GarageSpendKind::Charge{..},GarageDebitKey::Charge{confirmed_frame})=>(None,Some(confirmed_frame)),
+            _=>return Err("vehicle checkout key does not match the real offer".into()),
+        };
         self.check(world,e)?;
         if profiles.face_resolution!=FINE_FACE_RESOLUTION
             || self.bindings.fleet.as_ref()!=Some(&postcard::to_stdvec(profiles).map_err(|e|e.to_string())?)
         {
             return Err("extended garage requires the exact frozen fine fleet profile".into());
         }
-        offer.validate(profiles,before,e.balance())?;
+        offer.validate(profiles,before,e.economy().balance())?;
         let proof=profiles.validate_normal_garage_ledger(
             profiles.version,profiles.face_resolution,before.owned,before.battery,before.paid,before.charge_cost,
         )?;
         self.reconcile_garage(Some((&proof,profiles)))?;
         let i=offer.tier();
         let cost=offer.cost();
-        match (offer.kind(),key) {
-            (GarageSpendKind::Purchase,GarageDebitKey::Purchase(order))=>{
+        match (offer.kind(),purchase,charge_frame) {
+            (GarageSpendKind::Purchase,Some(order),None)=>{
                 self.commit(world,e,PaidOrder {order,item:ExternalItem::Vehicle(i as u8),euros:cost})
             }
-            (GarageSpendKind::Charge{delivered_kwh,..},GarageDebitKey::Charge{confirmed_frame})=>{
+            (GarageSpendKind::Charge{delivered_kwh,..},None,Some(confirmed_frame))=>{
                 let old=self.charge[i];
                 if confirmed_frame==0||self.charge.iter().any(|c|c.last_confirmed_frame.is_some_and(|f|confirmed_frame<=f)) {
                     return Err("duplicate or stale vehicle charge frame".into());
@@ -337,6 +425,9 @@ impl SharedExternalLedger {
         &self,industry:Option<&IndustryState>,research:Option<&GlobalResearch>,
         garage:Option<(&ValidatedGarageLedger,&FleetProfiles)>,
     )->Result<ValidatedExternalSpend,String> {
+        if self.pending.is_some() {return Err("unsettled external admission cannot be checkpointed".into());}
+        if let Some(state)=industry {self.check_domain_frontier(state.checkpoint_order_frontier())?;}
+        if let Some(state)=research {self.check_domain_frontier(state.checkpoint_order_frontier())?;}
         let industry_rows=industry.map(IndustryState::paid_orders).unwrap_or_default();
         if industry_rows.len()!=self.confirmed_industry_order_count()
             || industry_rows.iter().any(|&r|!self.confirmed_industry_order(r))
@@ -354,9 +445,10 @@ impl SharedExternalLedger {
         if !total.is_finite()||total<0.0 {return Err("external spend overflow".into());}
         Ok(ValidatedExternalSpend {total,addition_count:self.charge_count()?.checked_add(self.orders.len() as u64+14).ok_or("external count overflow")?})
     }
-    fn snapshot(&self,source_frontier:u64)->LedgerSnapshot {
-        LedgerSnapshot {schema:LEDGER_SCHEMA,world:self.world,forest:self.forest.clone(),
-            source_frontier,orders:self.orders.clone(),charge:self.charge,garage_charge_total:self.garage_charge_total}
+    fn snapshot(&self,source_frontier:u64)->Result<LedgerSnapshot,String> {
+        if self.pending.is_some() {return Err("cannot persist unsettled external admission".into());}
+        Ok(LedgerSnapshot {schema:LEDGER_SCHEMA,world:self.world,forest:self.forest.clone(),
+            source_frontier,admitted:self.admitted,orders:self.orders.clone(),charge:self.charge,garage_charge_total:self.garage_charge_total})
     }
     fn restore_snapshot(s:&LedgerSnapshot,world:WorldIdentity,forest:&ForestWorldIdentity,source:u64,profiles:&ExtendedProfiles)->Result<Self,String> {
         if s.schema!=LEDGER_SCHEMA||s.world!=world||&s.forest!=forest||s.source_frontier!=source
@@ -364,7 +456,11 @@ impl SharedExternalLedger {
         {
             return Err("foreign or invalid external ledger snapshot".into());
         }
+        if s.admitted[0]==Some(0)||s.admitted[1].is_some() {
+            return Err("invalid or unauthenticated external admission frontier".into());
+        }
         let mut ledger=Self::empty(world,forest,profiles)?;
+        ledger.admitted=s.admitted;
         for &order in &s.orders {
             ledger.check_record(order)?;
             ledger.insert_record(order);
@@ -403,10 +499,10 @@ struct ValidatedExternalSpend {total:f64,addition_count:u64}
 /// chronological live wallet can differ by roundoff from separate sums;
 /// preserve exact saved bits while validating both independently.
 fn restore_wallet(
-    context:&CheckpointContext<'_>,forest:&ForestSave,proof:&ValidatedExternalSpend,
+    context:&CheckpointContext<'_>,forest:&ForestSave,proof:&ValidatedExternalSpend,configured_heat:bool,
 )->Result<LoadedGlobal,String> {
-    let prepared=global_save_adapter::prepare_global_restore(
-        context.profile,forest,context.asset_root,false,
+    let prepared=global_save_adapter::prepare_global_restore_for_extended(
+        context.profile,forest,context.asset_root,configured_heat,
     )?;
     restore_prepared_wallet(context,forest,proof,prepared)
 }
@@ -434,7 +530,7 @@ fn restore_prepared_wallet(
         let Ok(mut detached)=prepared.economy.detached_tool_restore(
             forest.wallet.paid_area_m2,tool_part,&prepared.owned,prepared.selected,
         ) else {continue;};
-        if external_part>0.0 && debit_actual(&mut detached,external_part).is_err(){continue;}
+        if external_part>0.0 && restore_detached_debit(&mut detached,external_part).is_err(){continue;}
         if detached.persistence_terms().2.to_bits()!=total.to_bits(){continue;}
         prepared.economy=detached;
         return prepared.finish(context.profile,forest);
@@ -451,15 +547,16 @@ pub struct ExtendedProfiles {
     pub fleet:Option<FleetProfiles>,
     pub progress_stats:bool,
     pub world_time:bool,
+    pub configured_heat:bool, // explicit new E266 capability, never legacy migration
 }
 #[derive(PartialEq)]
 struct FrozenBindings {
     industry:Option<Vec<u8>>, research:Option<Vec<u8>>, fleet:Option<Vec<u8>>,
-    progress_stats:bool, world_time:bool,
+    progress_stats:bool, world_time:bool, configured_heat:bool,
 }
 impl FrozenBindings {
     fn new(profiles:&ExtendedProfiles)->Result<Self,String> {
-        if (profiles.progress_stats || profiles.industry.is_some() || profiles.fleet.is_some())
+        if (profiles.progress_stats || profiles.industry.is_some() || profiles.fleet.is_some() || profiles.configured_heat)
             && !profiles.world_time {
             return Err("extended timed capabilities require confirmed world time".into());
         }
@@ -473,7 +570,7 @@ impl FrozenBindings {
                 }
                 postcard::to_stdvec(fleet).map_err(|e|e.to_string())
             }).transpose()?,
-            progress_stats:profiles.progress_stats,world_time:profiles.world_time,
+            progress_stats:profiles.progress_stats,world_time:profiles.world_time,configured_heat:profiles.configured_heat,
         })
     }
 }
@@ -486,24 +583,20 @@ fn checksum(bytes:&[u8])->u64 {
 pub fn extended_network_profile(
     context:&CheckpointContext<'_>,economy:&ForestEconomy,profiles:&ExtendedProfiles,
 )->Result<u64,String> {
+    Ok(validated_extended_identity(context,economy,profiles)?.fingerprint())
+}
+/// Build the same opaque immutable identity the real bridge/transport
+/// rechecks against its actual wallet and base-world terms. One digest
+/// implementation, no independently guessed extended profile integer.
+pub(crate) fn validated_extended_identity(
+    context:&CheckpointContext<'_>,economy:&ForestEconomy,profiles:&ExtendedProfiles,
+)->Result<ExtendedProfileIdentity,String> {
     let binding=FrozenBindings::new(profiles)?;
-    let base=global_checkpoint::global_checkpoint_network_profile(
+    ExtendedProfileIdentity::from_validated_frozen_terms(
         context.profile,economy,context.story_settings,
-    )?;
-    let mut bytes=b"ForestSurfaceV1/extended-checkpoint-profile-v3\0".to_vec();
-    bytes.extend(base.to_le_bytes());
-    for block in [binding.industry,binding.research,binding.fleet] {
-        if let Some(block)=block {
-            bytes.push(1);
-            bytes.extend((block.len() as u64).to_le_bytes());
-            bytes.extend(block);
-        } else {bytes.push(0);}
-    }
-    bytes.push(u8::from(binding.progress_stats));
-    bytes.push(u8::from(binding.world_time));
-    let profile=checksum(&bytes);
-    if profile==0 {return Err("zero extended authority profile".into());}
-    Ok(profile)
+        binding.industry.as_deref(),binding.research.as_deref(),binding.fleet.as_deref(),
+        binding.progress_stats,binding.world_time,binding.configured_heat,
+    )
 }
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct GarageSnapshot {
@@ -619,7 +712,7 @@ pub fn capture_extended_checkpoint(
         Some(_)=>CheckpointExpectation::host(Some(world),frontier),
         None=>CheckpointExpectation {authority:AuthorityExpectation::Solo,minimum_source_sequence:frontier},
     };
-    let loaded=restore_wallet(context,core.forest(),&proof)?;
+    let loaded=restore_wallet(context,core.forest(),&proof,profiles.configured_heat)?;
     global_checkpoint::restore_checkpoint_structure(context,&core,expected,loaded,actual_profile)?;
     let time=parts.time.map(|t|t.snapshot());
     if let Some(t)=time {
@@ -639,7 +732,7 @@ pub fn capture_extended_checkpoint(
         return Err("extended charging requires persisted actual frame frontier".into());
     }
     Ok(ExtendedCheckpoint {
-        core,ledger:parts.ledger.snapshot(frontier),
+        core,ledger:parts.ledger.snapshot(frontier)?,
         industry:parts.industry.map(|s|s.capture_chunk(owner)).transpose()?,
         research:parts.research.map(|s|s.capture_chunk(owner)).transpose()?,
         garage:parts.garage.zip(profiles.fleet.as_ref()).map(|(p,f)|GarageSnapshot::capture(p,f)).transpose()?,
@@ -820,8 +913,8 @@ fn restore_extended_payload(
         (AuthorityExpectation::Host(expected),Some(_)) if expected.is_none_or(|w|w==expected_world)=>{},
         _=>return Err("extended checkpoint authority mismatch".into()),
     }
-    let prepared=global_save_adapter::prepare_global_restore(
-        context.profile,cp.core.forest(),context.asset_root,false,
+    let prepared=global_save_adapter::prepare_global_restore_for_extended(
+        context.profile,cp.core.forest(),context.asset_root,profiles.configured_heat,
     )?;
     let actual_profile=extended_network_profile(context,&prepared.economy,profiles)?;
     if expected_world.profile!=actual_profile||cp.core.authority_profile()!=actual_profile{
@@ -878,6 +971,25 @@ pub fn load_extended_checkpoint(
 )->Result<ExtendedLoaded,String> {
     let bytes=global_checkpoint::read_checkpoint_bytes(path,MAX_EXTENDED_BYTES)?;
     restore_extended_checkpoint(&bytes,context,profiles,expected_world,expectation,witness)
+}
+
+/// Cold startup of an explicitly selected new-format slot. Adopt only its
+/// actual stored candidate epoch after full detached validation against the
+/// caller's real scene, frozen profile, authority role and source bound. No
+/// sidecar, inferred seed epoch, or legacy migration. Known-world callers
+/// must use the exact-world loader instead.
+pub(crate) fn load_selected_extended_checkpoint(
+    path:&Path,context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,
+    expectation:CheckpointExpectation,witness:&impl ExtendedSceneWitness,
+)->Result<(WorldIdentity,ExtendedLoaded),String> {
+    if matches!(expectation.authority,AuthorityExpectation::Host(Some(_))){
+        return Err("known world requires exact extended checkpoint loader".into());
+    }
+    let bytes=global_checkpoint::read_checkpoint_bytes(path,MAX_EXTENDED_BYTES)?;
+    let cp=parse_extended(&bytes)?;
+    let world=cp.ledger.world;
+    let loaded=restore_extended_payload(&cp,context,profiles,world,expectation,witness)?;
+    Ok((world,loaded))
 }
 
 /// Warm resume: never accept a newer-looking core that silently loses any
@@ -943,6 +1055,23 @@ impl ExtendedCheckpoint {
     pub fn source_sequence(&self)->u64 {self.core.source_sequence()}
 }
 
+/// Previously admitted IDs (even denied/unpaid) are closed for good. A
+/// coherent fresh ledger may still not retroactively change their outcome.
+fn paid_suffix_after_admission(old:[Option<u32>;2],suffix:&[PaidOrder])->bool {
+    suffix.iter().all(|r|old.get(usize::from(r.order.player)).is_some_and(|old|r.order.seq>old.unwrap_or(0)))
+}
+#[cfg(test)]
+mod admission_successor_regressions {
+    use super::*;
+    #[test]
+    fn previously_denied_ids_cannot_become_paid_in_checkpoint_successor() {
+        let row=|seq|PaidOrder{order:SharedOrderId{player:0,seq},item:ExternalItem::Vehicle(0),euros:1.0};
+        assert!(!paid_suffix_after_admission([Some(10),None],&[row(8)]));
+        assert!(!paid_suffix_after_admission([Some(10),None],&[row(10)]));
+        assert!(paid_suffix_after_admission([Some(10),None],&[row(11)]));
+    }
+}
+
 /// Before atomic replacement of an existing explicitly extended slot,
 /// validate BOTH snapshots through restore_extended_checkpoint with their
 /// trusted expectations and then this monotone successor relation.
@@ -950,6 +1079,7 @@ pub fn validate_extended_successor(old:&ExtendedCheckpoint,new:&ExtendedCheckpoi
     global_checkpoint::validate_successor(&old.core,&new.core)?;
     if old.ledger.world!=new.ledger.world||old.ledger.forest!=new.ledger.forest
         || old.ledger.source_frontier>new.ledger.source_frontier
+        || old.ledger.admitted.iter().zip(new.ledger.admitted).any(|(a,b)|*a>b)
         || old.industry.is_some()!=new.industry.is_some()
         || old.research.is_some()!=new.research.is_some()
         || old.garage.is_some()!=new.garage.is_some()
@@ -957,11 +1087,13 @@ pub fn validate_extended_successor(old:&ExtendedCheckpoint,new:&ExtendedCheckpoi
         || old.time.is_some()!=new.time.is_some()
         || old.ledger.orders.len()>new.ledger.orders.len()
         || !old.ledger.orders.iter().zip(&new.ledger.orders).all(|(a,b)|a.same(*b))
+        || !paid_suffix_after_admission(old.ledger.admitted,&new.ledger.orders[old.ledger.orders.len()..])
         || old.ledger.garage_charge_total>new.ledger.garage_charge_total
     {return Err("extended checkpoint loses/reorders accepted purchases or capability".into());}
     validate_charge_frames(&old.ledger.charge)?;
     validate_charge_frames(&new.ledger.charge)?;
-    let old_latest=old.ledger.charge.iter().filter_map(|c|c.last_confirmed_frame).max().unwrap_or(0);
+    let old_latest=old.ledger.charge.iter().filter_map(|c|c.last_confirmed_frame).max().unwrap_or(0)
+        .max(old.time.map_or(0,|t|t.confirmed_frame));
     let mut increments=Vec::new();
     for (a,b) in old.ledger.charge.iter().zip(new.ledger.charge.iter()) {
         if a.last_confirmed_frame>b.last_confirmed_frame||a.delivered_kwh>b.delivered_kwh
@@ -989,6 +1121,9 @@ pub fn validate_extended_successor(old:&ExtendedCheckpoint,new:&ExtendedCheckpoi
     {return Err("vehicle charge total not a monotone append".into());}
     if let (Some(a),Some(b))=(&old.industry,&new.industry) {
         IndustryState::validate_checkpoint_successor(a,b)?;
+    }
+    if let (Some(a),Some(b))=(&old.research,&new.research) {
+        GlobalResearch::validate_checkpoint_successor(a,b)?;
     }
     if let (Some(a),Some(b))=(&old.stats,&new.stats) {
         GlobalProgressStats::validate_checkpoint_successor(a,b)?;
