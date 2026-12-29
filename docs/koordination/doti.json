@@ -1856,19 +1856,6 @@
       "updated": "2026-12-29T15:50:16+00:00"
     },
     {
-      "task": "E249-NATIVE-COMPACT-SOLO",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "src/studio/cozy_menu/mod.rs",
-        "docs/abnahme/E248-compact-frost.md"
-      ],
-      "note": "b3af67c3 actual native tool-only candidate selected private compact slot, merged swim QA no lost compact behavior, no full career claim",
-      "updated": "2026-12-29T15:56:43+00:00"
-    },
-    {
       "task": "E267-HD-NATIVE-FLEET",
       "slot": 1,
       "state": "working",
@@ -1894,6 +1881,17 @@
       ],
       "note": "Two concrete QA corrections: scoped real owner read without World resource alias, and actual current propagated station/root transform proof before support/heat, no fake visibility",
       "updated": "2026-12-29T15:55:45+00:00"
+    },
+    {
+      "task": "E249-COMPACT-EXTENDED-COMMON",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "docs/abnahme/E248-compact-frost.md"
+      ],
+      "note": "Factor actual existing typed extended authority ledger/domain preflight for compact unified future, preserve exact V3/V4/V5 old bytes/wrappers, no fake legacy frost",
+      "updated": "2026-12-29T15:57:09+00:00"
     }
   ],
   "acks": [
@@ -1955,5 +1953,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:56:44+00:00"
+  "reported_at": "2026-12-29T15:57:10+00:00"
 }
