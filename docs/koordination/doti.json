@@ -1853,15 +1853,15 @@
     },
     {
       "task": "E260-REMOTE-ORIGINAL-OUTLET",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_remote_player.rs",
         "examples/support/forest_session_remote_breath.rs",
         "docs/abnahme/E260-remote-original-outlet.md"
       ],
-      "note": "Verified actual current original remote avatar visible ready LOD and measured scarf outlet read, bounded neutral actual accepted Hauch helper; no invented mouth or hold; central pool hook later",
-      "updated": "2026-12-29T15:50:16+00:00"
+      "note": "472c48e4 actual dry original avatar surface and bounded neutral helper, native hook pending",
+      "updated": "2026-12-29T15:58:45+00:00"
     },
     {
       "task": "E268-STATION-LIVE-OWNER-PROOF",
@@ -1901,6 +1901,16 @@
       ],
       "note": "Exact original 15 GLB source/readiness token and actual seated native vehicle/foot exit/quote proof, one read-only actual existing model pose accessor; no central activation",
       "updated": "2026-12-29T15:57:43+00:00"
+    },
+    {
+      "task": "E260-NEUTRAL-CLEARANCE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_heat_volume.rs"
+      ],
+      "note": "Reuse actual existing bounded scene cache neutral open sphere proof with no contact plane exemption, no authority or swimming edits",
+      "updated": "2026-12-29T15:58:46+00:00"
     }
   ],
   "acks": [
@@ -1962,5 +1972,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:58:31+00:00"
+  "reported_at": "2026-12-29T15:58:47+00:00"
 }
