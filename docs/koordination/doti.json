@@ -1909,18 +1909,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E267-JETPACK-MOVEMENT",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_jetpack.rs",
-        "src/forest_planet/global_movement.rs",
-        "docs/abnahme/E267-jetpack.md"
-      ],
-      "note": "Actual versioned original jetpack terms, verified movement substep in existing terrain/solid/HD sweep+swim gate, old None unchanged; no purchase bypass, native integration later",
-      "updated": "2026-12-29T17:35:47+00:00"
-    },
-    {
       "task": "E255-FOREST-CALLS",
       "slot": 5,
       "state": "working",
@@ -1967,6 +1955,20 @@
       ],
       "note": "Actual closed owner publication + explicit negotiated V14 read-only transport, exact real source/clock current binding, no Guest wallet/write/collider or new Host admission; native UI next",
       "updated": "2026-12-29T17:40:07+00:00"
+    },
+    {
+      "task": "E267-JETPACK-LEDGER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_compact_extended_checkpoint.rs",
+        "src/forest_planet/global_jetpack.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "docs/abnahme/E267-jetpack-ledger.md"
+      ],
+      "note": "Exact explicit selected original Jetpack Solo profile/version and actual typed ledger/reserve checkpoint, old bytes unchanged; owner bridge later coordinated, never free reserve or Guest write",
+      "updated": "2026-12-29T17:40:27+00:00"
     }
   ],
   "acks": [
@@ -2028,5 +2030,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:40:08+00:00"
+  "reported_at": "2026-12-29T17:40:28+00:00"
 }
