@@ -1916,42 +1916,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E268-ACTUAL-ROBOT-PLANE-SOURCE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/robot_contact_plane.rs",
-        "docs/abnahme/E268-robot-support-plane.md"
-      ],
-      "note": "Exact currently authored six wheel pivots and existing typed support values, bounded true bare-ground support plane, no activation or changed save/profile/robot burn; original external asset replacement separately validated",
-      "updated": "2026-12-29T18:49:53+00:00"
-    },
-    {
-      "task": "E249-ACTUAL-HD-NATIVE-READ",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_homebase.rs",
-        "examples/support/forest_session_owner_trees.rs",
-        "examples/support/forest_session_hd_network_activation.rs",
-        "docs/abnahme/E249-hd-network-geometry.md"
-      ],
-      "note": "Exact selected actual original same-bank homebase and tree native current local/confirmed Guest proof, deterministic actual verified spawn capsule, no old mode or central activation",
-      "updated": "2026-12-29T18:51:13+00:00"
-    },
-    {
-      "task": "E265-ACTUAL-FRESH-ROLE-ACCESS",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/studio/cozy_menu/mod.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "docs/abnahme/E265-native-menu-pad.md"
-      ],
-      "note": "Real selected role and current fresh private save slot availability in menu, disable unsupported or occupied role actions with truthful reason and keep Continue path, no old files scan/migration/delete",
-      "updated": "2026-12-29T18:51:15+00:00"
-    },
-    {
       "task": "E256-ACTUAL-LOW-SNOW-MATERIAL",
       "slot": 4,
       "state": "working",
@@ -1991,6 +1955,44 @@
       ],
       "note": "Exact stock Bevy 0.20.1 per-app range map nonfree, shared only32 immutable finite lifetime phase values and remove unsupported Debug derive from VisibilityRange wrapper; actual canonical paired source and fail closed",
       "updated": "2026-12-29T18:57:01+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-HD-BOOTSTRAP",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "examples/support/forest_session_hd_network_activation.rs",
+        "docs/abnahme/E249-hd-network-geometry.md"
+      ],
+      "note": "Exact real opaque selected proof and confirmed read-only Guest bootstrap, distinct immutable profile and mutable quarantine, real Host spawn, no inputs/payout until actual proof; no central yet",
+      "updated": "2026-12-29T18:58:14+00:00"
+    },
+    {
+      "task": "E268-ACTUAL-ROBOT-PLANE-NATIVE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_robots.rs",
+        "src/forest_planet/robot_contact_plane.rs",
+        "src/forest_planet/owner_tree_bank.rs",
+        "docs/abnahme/E268-robot-support-plane-native.md"
+      ],
+      "note": "Actual exact original imported track shoe source and one current confirmed terrain support pose across native contact/collisions/render/cold preflight, future typed selected token only, no old saves/profile activation",
+      "updated": "2026-12-29T18:58:15+00:00"
+    },
+    {
+      "task": "E270-ACTUAL-SPATIAL-REBASE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_supply_audio.rs",
+        "docs/abnahme/E270-current-audio.md"
+      ],
+      "note": "Actual spatial audio update ordering after Transform propagate: move existing current emitter from retained verified body connector before propagation, preserve existing confirmed flow and one master/listener",
+      "updated": "2026-12-29T18:58:16+00:00"
     }
   ],
   "acks": [
@@ -2055,5 +2057,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:57:02+00:00"
+  "reported_at": "2026-12-29T18:58:17+00:00"
 }
