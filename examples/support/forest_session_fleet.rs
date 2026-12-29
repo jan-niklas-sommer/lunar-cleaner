@@ -220,16 +220,13 @@ pub(super) fn availability(world:&World)->Option<crate::fleet::FleetAvailability
     Some(fleet.availability(view,pilot,play.bridge.economy()?,play.bridge.surface()?,paid.query(),true,ready,play.bridge.runtime().movement().grounded()))
 }
 
-/// The exact native dirty history merge used for both accepted session and
-/// fleet deltas; no second frost or cloned receipt list. Caller supplies the
-/// true paired ExternalGroundRead and this existing streamer.
-pub(super) fn notice_delta_history(dirty:&mut Option<DirtyFrostTiles>, pending:&mut BTreeSet<ChunkId>,
-    delta:&ThawDelta, stream:&GlobalStreamRender)->Result<(),String> {
-    if delta.changed_cells==0 {return Ok(());}
+/// Exact operation-local routing for all actual session/vehicle/robot
+/// receipts. Only current active + staged chunks; no retained global key
+/// history or copied receipt payload to exhaust as the planet melts.
+pub(super) fn notice_delta_visible(pending:&mut BTreeSet<ChunkId>,delta:&ThawDelta,stream:&GlobalStreamRender)->Result<(),String> {
+    if delta.changed_cells==0{return Ok(());}
     let changed=DirtyFrostTiles::from_delta(delta)?;
-    pending.extend(changed.dirty_visible_chunks(stream.state().grid(),&NativeSessionPlay::snow_candidate_chunks(stream))?);
-    if let Some(history)=dirty { history.merge_delta(delta)?; }
-    else {*dirty=Some(changed);}
+    pending.extend(changed.dirty_visible_chunks(stream.state().grid(),&stream.snow_candidate_chunks())?);
     Ok(())
 }
 
@@ -314,7 +311,7 @@ impl FleetAuthority for Authority<'_> {
         self.owner.debit_local_garage(&mut self.play.bridge,profiles,before,spend,Some(self.frame),admission)
     }
     fn accept_ground(&mut self,stream:&GlobalStreamRender,disc:GroundDisc)->Result<f64,String> {
-        let NativeSessionPlay {bridge,dirty,pending,history_ready,..}=&mut *self.play;
+        let NativeSessionPlay {bridge,pending,history_ready,..}=&mut *self.play;
         let owner=&mut *self.owner;
         let frame=self.frame;
         let id=owner.world_identity();
@@ -323,7 +320,7 @@ impl FleetAuthority for Authority<'_> {
             // Bridge has applied the actual canonical paid area/story receipt
             // and lends its exact resulting state and before/delta here.
             if !*history_ready {return Err("Flotte: keine bestätigte Schneehistorie".into());}
-            notice_delta_history(dirty,pending,read.delta,stream)?;
+            notice_delta_visible(pending,read.delta,stream)?;
             if let Some(wet)=wet.as_deref_mut() {notice_confirmed_wetness(wet,read.delta,read.before);}
             owner.note_external_ground(frame,&read)?;
             Ok(())

@@ -11,7 +11,7 @@ use crate::{
     terrain::ForestTerrain,
     thaw::{
         FINE_FACE_RESOLUTION, FINE_FROST_VERSION, FROST_VERSION, FULL_FROST, FrostCell, FrostFace,
-        FrostSurface, FrostTileKey, ThawDelta,
+        ClearSquare, FrostSurface, FrostTileKey, ThawDelta,
     },
 };
 use bevy::{
@@ -157,6 +157,99 @@ fn chunk_rects(grid: ChunkGrid, id: ChunkId, n: u32) -> Result<Vec<FrostCellRect
     Ok(result)
 }
 
+// Exact rectangle reads of the existing canonical scalar storage. Bounds
+// are tile-space half-open and cover the original cell rect conservatively.
+#[derive(Clone,Copy)]
+struct LocalTileRect{face:FrostFace,x0:u32,x1:u32,y0:u32,y1:u32}
+impl LocalTileRect{
+    fn new(frost:&FrostSurface,rect:FrostCellRect)->Result<Self,()> {
+        let n=frost.face_resolution();let edge=frost.tile_edge();
+        if rect.x0>=rect.x1||rect.y0>=rect.y1||rect.x1>n||rect.y1>n||edge==0{return Err(());}
+        let (x0,x1,y0,y1)=rect.tile_bounds(edge);
+        Ok(Self{face:rect.face,x0,x1:x1+1,y0,y1:y1+1})
+    }
+    fn overlaps(self,s:ClearSquare)->bool {
+        self.face==s.face&&self.x0<s.x+s.span&&self.x1>s.x&&self.y0<s.y+s.span&&self.y1>s.y
+    }
+    fn contains(self,s:ClearSquare)->bool {
+        self.face==s.face&&self.x0<=s.x&&self.x1>=s.x+s.span&&self.y0<=s.y&&self.y1>=s.y+s.span
+    }
+    // Minimal power-of-two root coverage (at most four aligned squares),
+    // never scan the whole face merely to ask about one local triangle.
+    fn roots(self)->impl Iterator<Item=ClearSquare>{
+        let span=(self.x1-self.x0).max(self.y1-self.y0).next_power_of_two();
+        let (sx,sy)=(self.x0/span*span,self.y0/span*span);
+        (sy..self.y1).step_by(span as usize).flat_map(move|y|
+            (sx..self.x1).step_by(span as usize).map(move|x|ClearSquare{face:self.face,x,y,span}))
+    }
+}
+fn local_children(s:ClearSquare)->[ClearSquare;4]{
+    let span=s.span/2;
+    std::array::from_fn(|i|ClearSquare{face:s.face,x:s.x+(i as u32%2)*span,y:s.y+(i as u32/2)*span,span})
+}
+const MAX_RESIDENT_LOOKUP_WORK:usize=131_072;
+const MAX_RESIDENT_LOOKUP_CACHE:usize=8192;
+/// Ephemeral one-shell query cache, never a lifetime change history or a
+/// copied FrostSurface. Both actual encodings support the exact aligned
+/// square query. Account legacy x-column range work as well as compact
+/// Morton lookups; any exhausted local query explicitly remains unknown.
+pub struct ResidentFrostLookup<'a>{
+    frost:&'a FrostSurface,work_left:usize,cache:BTreeMap<(FrostFace,u32,u32,u32),bool>,
+}
+impl<'a> ResidentFrostLookup<'a>{
+    pub fn new(frost:&'a FrostSurface)->Self{Self{frost,work_left:MAX_RESIDENT_LOOKUP_WORK,cache:BTreeMap::new()}}
+    fn square(&mut self,s:ClearSquare)->Result<Option<bool>,String>{
+        if self.work_left==0{return Ok(None);}
+        self.work_left-=1; // bound traversal even if the answer is cached
+        let key=(s.face,s.x,s.y,s.span);
+        if let Some(&v)=self.cache.get(&key){return Ok(Some(v));}
+        let cost=if self.frost.is_compact(){1}else{s.span as usize};
+        if self.work_left<cost{return Ok(None);}
+        self.work_left-=cost;
+        let v=self.frost.nonpristine_square(s).ok_or("invalid canonical local frost square")?;
+        if self.cache.len()<MAX_RESIDENT_LOOKUP_CACHE{self.cache.insert(key,v);}
+        Ok(Some(v))
+    }
+    fn visit(&mut self,rect:LocalTileRect,s:ClearSquare)->Result<Option<bool>,String>{
+        if !rect.overlaps(s){return Ok(Some(false));}
+        match self.square(s)?{
+            None=>return Ok(None),Some(false)=>return Ok(Some(false)),Some(true)=>{},
+        }
+        if rect.contains(s)||s.span==1{return Ok(Some(true));}
+        let mut unknown=false;
+        for child in local_children(s){match self.visit(rect,child)?{
+            Some(true)=>return Ok(Some(true)),Some(false)=>{},None=>unknown=true,
+        }}
+        Ok((!unknown).then_some(false))
+    }
+    fn rect(&mut self,r:FrostCellRect)->Result<Option<bool>,String>{
+        let rect=LocalTileRect::new(self.frost,r).map_err(|_|"invalid canonical local Frost rect")?;
+        if self.frost.stored_tiles()==0{return Ok(Some(false));}
+        let mut unknown=false;
+        for s in rect.roots(){match self.visit(rect,s)?{
+            Some(true)=>return Ok(Some(true)),Some(false)=>{},None=>unknown=true,
+        }}
+        Ok((!unknown).then_some(false))
+    }
+    /// None means bounded local work was exhausted, never pristine. The
+    /// caller conservatively chooses the existing refinement path.
+    pub fn intersects_chunk(&mut self,grid:ChunkGrid,id:ChunkId)->Result<Option<bool>,String>{
+        let mut unknown=false;
+        for r in chunk_rects(grid,id,self.frost.face_resolution())?{match self.rect(r)?{
+            Some(true)=>return Ok(Some(true)),Some(false)=>{},None=>unknown=true,
+        }}
+        Ok((!unknown).then_some(false))
+    }
+    pub fn intersects_refinement(&mut self,t:&RefinementTriangle)->Result<bool,RefinementError>{
+        if t.face_resolution!=self.frost.face_resolution()||t.radius_m.to_bits()!=self.frost.radius_m().to_bits(){return Err(RefinementError::InvalidInput);}
+        let mut unknown=false;
+        for r in t.shoulder_rects()?{match self.rect(r).map_err(|_|RefinementError::InvalidInput)?{
+            Some(true)=>return Ok(true),Some(false)=>{},None=>unknown=true,
+        }}
+        if unknown{Err(RefinementError::WorkLimit)}else{Ok(false)}
+    }
+}
+
 /// Sparse dirty routing from host-issued changed tile keys only. No global
 /// FrostSurface snapshot/clone, no enumeration of hidden chunks or dense mask.
 #[derive(Clone, Debug)]
@@ -194,6 +287,19 @@ impl DirtyFrostTiles {
             count: 0,
         };
         out.merge_delta(delta)?;
+        Ok(out)
+    }
+    /// Only actual authenticated applied Guest keys from the current canonical
+    /// replica; no scalar payload copy and no historic key enumeration.
+    pub fn from_applied_keys(frost:&FrostSurface,keys:&[FrostTileKey])->Result<Self,String>{
+        if keys.len()>MAX_DIRTY_KEYS{return Err("too many applied guest keys; use bounded visible rebuild".into());}
+        let n=frost.face_resolution();
+        let version=if n>8192{FINE_FROST_VERSION}else{FROST_VERSION};
+        let mut out=Self{radius_m:frost.radius_m(),resolution:n,edge:frost.tile_edge(),version,rows:BTreeMap::new(),count:0};
+        for &k in keys{
+            if !matches!(frost.tile_state(k),Some(Some(_))){return Err("applied guest key absent from actual canonical Frost".into());}
+            if out.rows.entry((k.face,k.x)).or_default().insert(k.y){out.count+=1;}
+        }
         Ok(out)
     }
     pub fn merge_delta(&mut self, delta: &ThawDelta) -> Result<(), String> {
@@ -1095,8 +1201,27 @@ enum ClearProof {
     NonClear { point: DVec2, depth: u8 },
     Unresolved,
 }
+// Positive proof for a compact *whole bounding tile rectangle*, not an
+// estimate from sampled corners. Failed or exhausted queries fall through
+// to the preexisting clipped cell proof; never clear a mixed/unknown cell.
+fn compact_cleared_rect(frost:&FrostSurface,r:FrostCellRect,budget:&mut usize)->bool{
+    fn visit(frost:&FrostSurface,rect:LocalTileRect,s:ClearSquare,left:&mut usize)->bool{
+        if !rect.overlaps(s){return true;}
+        if *left==0{return false;}
+        *left-=1;
+        if frost.compact_covers_square(s)==Some(true){return true;}
+        if rect.contains(s)||s.span==1{return false;}
+        local_children(s).into_iter().all(|child|visit(frost,rect,child,left))
+    }
+    if !frost.is_compact(){return false;}
+    let Ok(rect)=LocalTileRect::new(frost,r)else{return false;};
+    let cap=(*budget).min(256);let mut left=cap;
+    let clear=rect.roots().all(|s|visit(frost,rect,s,&mut left));
+    *budget-=cap-left;clear
+}
 fn prove_clear(t: &RefinementTriangle, frost: &FrostSurface, budget: &mut usize) -> ClearProof {
     let r = t.cell_rect;
+    if compact_cleared_rect(frost,r,budget){return ClearProof::Clear;}
     let edge = frost.tile_edge();
     let (tx0, tx1, ty0, ty1) = r.tile_bounds(edge);
     for tx in tx0..=tx1 {

@@ -202,7 +202,7 @@ use global_decor_bridge::GlobalDecorBridge;
 use global_decor_render::{DecorApproachStep, DecorMaterials, DecorScene};
 use global_decor_runtime::DecorPresentationKey;
 use global_decor_stream::DecorSettings;
-use global_frost_render::{DirtyFrostTiles, GlobalFrostShell, refine_exact};
+use global_frost_render::{DirtyFrostTiles, GlobalFrostShell, ResidentFrostLookup, refine_exact};
 use global_gameplay_runtime::{
     GlobalGameplayRuntime, RuntimeHeatAim, RuntimeInput, RuntimeResolvedTarget, RuntimeRoutedPulse,
     ShopAction,
@@ -269,7 +269,6 @@ struct GlobePlay {
     object_scene_frame: Option<LocalFrame>,
     visual_change_sequence: u64,
     exposed_ground_frames: u64,
-    dirty: Option<DirtyFrostTiles>,
     // Large vehicle tracks retain only touched render chunks, never the whole tile history.
     coverage: Option<BTreeSet<ChunkId>>,
     pending: BTreeSet<ChunkId>,
@@ -383,17 +382,9 @@ impl GlobePlay {
         if delta.changed_cells == 0 {
             return Ok(());
         }
-        let changed = DirtyFrostTiles::from_delta(delta)?;
-        let grid = stream.state().grid();
-        let active = stream.snow_candidate_chunks();
-        self.pending
-            .extend(changed.dirty_visible_chunks(grid, &active)?);
+        native_fleet::notice_delta_visible(&mut self.pending,delta,stream)?;
         if let Some(chunks) = &mut self.coverage {
-            fleet::remember(chunks, &self.frost, grid, &delta.changed_tiles)?;
-        } else if let Some(history) = &mut self.dirty {
-            history.merge_delta(delta)?;
-        } else {
-            self.dirty = Some(changed);
+            fleet::remember(chunks, &self.frost, stream.state().grid(), &delta.changed_tiles)?;
         }
         self.revision = self
             .revision
@@ -838,7 +829,6 @@ struct NativeSessionPlay {
     guest_camera_frame: Option<LocalFrame>,
     wetness_frontier: Option<SessionWetnessFrontier>,
     history_ready: bool,
-    dirty: Option<DirtyFrostTiles>,
     pending: BTreeSet<ChunkId>,
     snow_ready: bool,
     fatal_visual: bool,
@@ -1036,7 +1026,7 @@ impl NativeSessionPlay {
             mouse_look: NativeMouseLook::default(),
             object_stamp: None, object_guest_session: None, guest_camera_frame: None,
             wetness_frontier: None,
-            history_ready: false, dirty: None, pending: BTreeSet::new(), snow_ready: false,
+            history_ready: false, pending: BTreeSet::new(), snow_ready: false,
             fatal_visual: false, status: map_status, shop: false, shop_cursor: 0,
         })
     }
@@ -1067,54 +1057,44 @@ impl NativeSessionPlay {
     fn snow_candidate_chunks(stream: &GlobalStreamRender) -> Vec<ChunkId> {
         stream.snow_candidate_chunks()
     }
-    fn refresh_snapshot_history(&mut self, stream: &GlobalStreamRender) -> Result<(), String> {
-        let Some(frost) = self.bridge.surface() else {
-            self.history_ready = false;
-            self.dirty = None;
-            self.pending.clear();
-            self.snow_ready = false;
-            return Ok(());
-        };
-        // The guest adapter currently only signals a changed full replica.
-        // Bound the temporary snapshot read on this development route. This
-        // is not a receipt or a new saved mask; only the renderer consumes keys.
-        if frost.stored_tiles() > 16_384 || frost.allocated_frost_bytes() > 32 * 1024 * 1024 {
-            return Err("session preview snapshot exceeds bounded render-history budget".into());
-        }
-        let snap = frost.snapshot();
-        let addresses = ThawDelta { version: snap.version, radius_m: snap.radius_m,
-            face_resolution: snap.face_resolution, newly_thawed_m2: 0., changed_cells: 0,
-            changed_tiles: snap.tiles };
-        self.dirty = if addresses.changed_tiles.is_empty() { None } else {
-            Some(DirtyFrostTiles::from_delta(&addresses)?)
-        };
+    fn refresh_resident_frost(&mut self, stream: &GlobalStreamRender) -> Result<(), String> {
+        self.pending.clear();self.snow_ready=false;
+        let Some(frost)=self.bridge.surface() else{self.history_ready=false;return Ok(());};
+        if frost.radius_m().to_bits()!=stream.terrain().radius_m().to_bits(){return Err("foreign current frost render profile".into());}
+        // Ready means that the actual authority/replica is present and valid,
+        // not that the entire world was copied into a lifetime dirty history.
+        // On initial/restore/real recovery, only current visible and hidden
+        // staged Earth need work. Future residency queries the live scalar.
         self.pending.extend(Self::snow_candidate_chunks(stream));
-        self.history_ready = true;
-        self.snow_ready = false;
+        self.history_ready=true;
         Ok(())
     }
     fn notice_delta(&mut self, delta: &ThawDelta, stream: &GlobalStreamRender) -> Result<(), String> {
-        if delta.changed_cells == 0 { return Ok(()); }
-        let changed = DirtyFrostTiles::from_delta(delta)?;
-        self.pending.extend(changed.dirty_visible_chunks(stream.state().grid(), &Self::snow_candidate_chunks(stream))?);
-        if let Some(history) = &mut self.dirty { history.merge_delta(delta)?; }
-        else { self.dirty = Some(changed); }
-        Ok(())
+        native_fleet::notice_delta_visible(&mut self.pending,delta,stream)
     }
     fn update_history(&mut self, tick: &ControlsTick, stream: &GlobalStreamRender) -> Result<(), String> {
-        if self.bridge.surface().is_none() || !self.history_ready
-            || matches!(&tick.session.authority, SessionFrameAuthority::Guest { network, .. } if network.refresh_visible_frost)
-        {
-            return self.refresh_snapshot_history(stream);
-        }
+        if self.bridge.surface().is_none()||!self.history_ready{return self.refresh_resident_frost(stream);}
         match &tick.session.authority {
-            SessionFrameAuthority::Solo(runtime) => {
-                for receipt in &runtime.heat.receipts { self.notice_delta(&receipt.delta, stream)?; }
+            SessionFrameAuthority::Solo(runtime)=>{
+                for receipt in &runtime.heat.receipts{self.notice_delta(&receipt.delta,stream)?;}
             }
-            SessionFrameAuthority::Host { network, .. } => {
-                for delta in network.accepted_deltas() { self.notice_delta(&delta.frost, stream)?; }
+            SessionFrameAuthority::Host{network,..}=>{
+                for delta in network.accepted_deltas(){self.notice_delta(&delta.frost,stream)?;}
             }
-            SessionFrameAuthority::Guest { .. } => {}
+            SessionFrameAuthority::Guest{network,..}=>{
+                use global_coop_adapter::GuestFrostUpdate;
+                match &network.frost_update{
+                    GuestFrostUpdate::Unchanged=>{},
+                    GuestFrostUpdate::Full=>return self.refresh_resident_frost(stream),
+                    GuestFrostUpdate::ChangedKeys(keys)=>{
+                        if !keys.is_empty(){
+                            let frost=self.bridge.surface().ok_or("current authenticated Guest Frost is absent")?;
+                            let changed=DirtyFrostTiles::from_applied_keys(frost,keys)?;
+                            self.pending.extend(changed.dirty_visible_chunks(stream.state().grid(),&Self::snow_candidate_chunks(stream))?);
+                        }
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -1265,7 +1245,6 @@ fn main() -> AppExit {
             object_scene_frame: None,
             visual_change_sequence: 0,
             exposed_ground_frames: 0,
-            dirty: None,
             coverage: None,
             pending: BTreeSet::new(),
             snow_ready: false,
@@ -2982,7 +2961,6 @@ fn native_foot_dispatch_consumes_queue_once_and_respects_blocker() {
             object_scene_frame: Some(frame),
             visual_change_sequence: 0,
             exposed_ground_frames: 0,
-            dirty: None,
             coverage: None,
             pending: BTreeSet::new(),
             snow_ready: true,
@@ -3649,7 +3627,6 @@ impl SnowFrostOwner{
 }
 struct SnowSyncRead<'a> {
     frost: &'a FrostSurface,
-    dirty: &'a Option<DirtyFrostTiles>,
     pending: &'a mut BTreeSet<ChunkId>,
     coverage: Option<&'a BTreeSet<ChunkId>>,
     camera: Option<CameraPose>,
@@ -3667,18 +3644,15 @@ fn build_snow_candidate(stream:&GlobalStreamRender,world:&WorldView,play:&SnowSy
     let grid=stream.state().grid();let terrain=stream.terrain();
     let mut geometry =
         build_chunk_mesh(terrain, grid, request.spec).map_err(str::to_owned)?;
-    let history = play.dirty.as_ref();
-    let dirty = if let Some(h) = history {
-        h.intersects_chunk(grid, id)?
-    } else {
-        false
-    };
+    let prior_refined=prior.filter(|r|r.request==request).map(|r|r.refined_original.as_slice()).unwrap_or_default();
+    let mut actual=ResidentFrostLookup::new(play.frost);
+    // The historical fleet coverage-mask route remains deliberately coarse.
+    // Every actual native shell otherwise derives the refinement candidates
+    // from current canonical Frost, not a lifetime list of changed keys.
+    let dirty=play.coverage.is_none()&&(!prior_refined.is_empty()||actual.intersects_chunk(grid,id)?!=Some(false));
     let mut order = (0..geometry.earth.indices.len() / 3).collect::<Vec<_>>();
 
     if dirty {
-        let prior = prior.filter(|r| r.request == request)
-            .map(|r| r.refined_original.as_slice())
-            .unwrap_or_default();
         // Select the real currently aimed base triangle (if any),
         // without mutating frost/contact or payout. Near the immutable
         // support, its radial intersection is the canonical visual
@@ -3707,7 +3681,7 @@ fn build_snow_candidate(stream:&GlobalStreamRender,world:&WorldView,play:&SnowSy
                 .iter()
                 .all(|x| *x >= -1e-18)
             });
-            let old = prior.iter().position(|&n| n == i);
+            let old = prior_refined.iter().position(|&n| n == i);
             match (old, target_hit) {
                 (Some(n), true) => (0, n),
                 (Some(n), false) => (1, n),
@@ -3739,9 +3713,10 @@ fn build_snow_candidate(stream:&GlobalStreamRender,world:&WorldView,play:&SnowSy
             &play.frost,
             SNOW_M,
             |t, frost, cap| {
-                if !history.expect("dirty history").intersects_refinement(t)? {
-                    return Ok(None);
-                }
+                // Prior exact same-source refinements get their original
+                // priority and actual scalar work, even if a later local
+                // candidate query exhausts its separate search budget.
+                if !prior_refined.contains(&order[t.triangle_index])&&!actual.intersects_refinement(t)?{return Ok(None);}
                 let idx =
                     &geometry.earth.indices[t.triangle_index * 3..t.triangle_index * 3 + 3];
                 let preserve = std::array::from_fn(|i| {
@@ -3855,16 +3830,16 @@ fn spawn_snow_candidate(commands:&mut Commands,meshes:&mut Assets<Mesh>,images:&
 }
 fn read_snow<'a>(legacy:Option<&'a mut GlobePlay>,session:Option<&'a mut NativeSessionPlay>,seated:bool)->Option<SnowSyncRead<'a>>{
     if let Some(legacy)=legacy{
-        let GlobePlay{runtime,frost,economy,dirty,pending,coverage,status,fatal_visual,snow_ready,revision,..}=legacy;
-        Some(SnowSyncRead{frost,dirty,pending,coverage:coverage.as_ref(),camera:Some(runtime.camera()),
+        let GlobePlay{runtime,frost,economy,pending,coverage,status,fatal_visual,snow_ready,revision,..}=legacy;
+        Some(SnowSyncRead{frost,pending,coverage:coverage.as_ref(),camera:Some(runtime.camera()),
             reach:Some(f64::from(economy.selected().reach_m)),status,fatal_visual,snow_ready,strict_session:false,owner:SnowFrostOwner::Legacy{revision:*revision}})
     }else if let Some(session)=session{
-        let NativeSessionPlay{bridge,controls,history_ready,dirty,pending,status,fatal_visual,snow_ready,..}=session;
+        let NativeSessionPlay{bridge,controls,history_ready,pending,status,fatal_visual,snow_ready,..}=session;
         let Some(frost)=bridge.surface().filter(|_|*history_ready&&!*fatal_visual&&bridge.fault().is_none())else{*snow_ready=false;return None;};
         let owner=SnowFrostOwner::Native{frontier:SessionWetnessFrontier::from_session(bridge),extended:bridge.extended_world_identity()};
         // Actual vehicle receipts route independently; parked foot aim does
         // not steer visible snow priority while the vehicle owns the seat.
-        Some(SnowSyncRead{frost,dirty,pending,coverage:None,camera:if seated{None}else{controls.presentation_camera(bridge)},
+        Some(SnowSyncRead{frost,pending,coverage:None,camera:if seated{None}else{controls.presentation_camera(bridge)},
             reach:if seated{None}else{bridge.economy().map(|e|f64::from(e.selected().reach_m))
                 .or_else(||controls.guest_equipped_tool(bridge).map(|(_,_,offer)|f64::from(offer.reach_m)))},status,fatal_visual,snow_ready,strict_session:true,owner})
     }else{None}
@@ -4021,7 +3996,10 @@ fn sync_snow(
         return;
     }
     // Historical opt-out preserves existing mesh timing and proof contract.
+    // Unloaded pending IDs need no history: future residency reads the actual
+    // current Frost again, so this set is bounded by the current streamer.
     prune_snow_rows(&mut commands,&mut meshes,&mut snow.resident,&wanted);
+    play.pending.retain(|id|wanted.contains_key(id));
     let material=snow.material.clone();
     for (id,parent,request) in active_snow_jobs(&wanted,&snow,&play,&stream,&pilot).into_iter().take(SNOW_BUILDS_PER_FRAME){
         let result=build_snow_candidate(&stream,&world,&play,id,request,snow.resident.get(&id))
@@ -4555,7 +4533,6 @@ fn actual_globe_play_receipt_rebuilds_resident_opaque_snow_not_earth() {
             object_scene_frame: None,
             visual_change_sequence: 0,
             exposed_ground_frames: 0,
-            dirty: None,
             coverage: None,
             pending: BTreeSet::new(),
             snow_ready: false,
