@@ -1199,6 +1199,14 @@
       "text": "External Codex ice-shell + rest-snow scanner handoff: read active global_object_frost.rs:frost_contact_tag and E245-global-frost-scene.md. Visual alpha/distant dither must remain separate from actual active authored frost coverage and original solid blockers; do not infer target eligibility from material colour. In existing cabin/tree/rock pilot test one partly cleared wall/branch: intact supported frost heats, immediately adjacent exposed solid blocks without phantom frost or a through-wall ground receipt; near/far/near + profile switch preserve actual coverage, marks, hit order and payout. Rock is presentation-only unless current object owner proves genuinely addressable coverage. Scanner targets only genuinely addressable confirmed sites. Reuse planned proof slot, no extra native campaign, no changes to central source until scoped branch handoff.",
       "commit": "74e9350e",
       "at": "2026-12-29T16:56:12+00:00"
+    },
+    {
+      "id": "doti-422c35073644",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Coherent combined actual Schema6 selected Normal Station + Industry + Storage native source and actual original/detached/live physical witness 45493b6a, plus DE/EN menu/HUD core. Combined only explicit selected Solo with own slot, no default switch. Compact network bridge source 74e9350e native selector pending. E254 codefertig bcf88dd6, current rain/contact and native optics source. af21d62e existing painted sky IBL candidate source, no native hook yet. Please include newest coherent source in grouped compiler lane and preserve exact private slot; no local builds.",
+      "commit": "45493b6a",
+      "at": "2026-12-29T17:01:14+00:00"
     }
   ],
   "claims": [
@@ -1905,8 +1913,8 @@
     },
     {
       "task": "E268-COMBINED-PHYSICAL-WITNESS",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_homebase.rs",
         "examples/support/forest_session_industry_scene.rs",
@@ -1915,8 +1923,8 @@
         "examples/support/forest_session_station.rs",
         "docs/abnahme/E268-combined-station-industry-witness.md"
       ],
-      "note": "Actual combined original selected Homebase measured reservation and paid regional structures/robots/pipe/gas current and detached proof, no extra collider/ledger",
-      "updated": "2026-12-29T16:52:26+00:00"
+      "note": "45493b6a actual combined paid roots and true placement/cold proof; E250 native and compiler gates",
+      "updated": "2026-12-29T17:01:11+00:00"
     },
     {
       "task": "E249-COMPACT-NETWORK-V12-BRIDGE",
@@ -1935,8 +1943,8 @@
     },
     {
       "task": "E265-LOCALIZATION-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/studio/locale.rs",
         "src/ui/locale.rs",
@@ -1946,13 +1954,13 @@
         "examples/forest_global_cozy_hud_cpu.rs",
         "docs/abnahme/E265-localization.md"
       ],
-      "note": "One existing locale typed UI/EN language state, original actions/IDs and German default preserved. Central/native preference binding separately coordinated",
-      "updated": "2026-12-29T16:54:46+00:00"
+      "note": "45493b6a actual DE/EN menu and HUD typed catalogue; native selected preference hook pending",
+      "updated": "2026-12-29T17:01:11+00:00"
     },
     {
       "task": "E252-OUTDOOR-IBL",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/studio/sky/mod.rs",
         "src/studio/sky/painted.rs",
@@ -1960,8 +1968,8 @@
         "examples/support/forest_session_outdoor_ibl.rs",
         "docs/abnahme/E252-outdoor-ibl.md"
       ],
-      "note": "Existing actual approved sky optics low-frequency diffuse/spec cube, transfer bounded existing ambient budget camera-only; no new renderer camera/key or invented GI",
-      "updated": "2026-12-29T16:56:52+00:00"
+      "note": "af21d62e actual bounded existing sky cube plus ambient transfer source; native hook pending",
+      "updated": "2026-12-29T17:01:12+00:00"
     },
     {
       "task": "E255-ORIGINAL-WIND",
@@ -1989,20 +1997,15 @@
       "updated": "2026-12-29T16:59:21+00:00"
     },
     {
-      "task": "E268-COMBINED-NATIVE",
+      "task": "E265-NATIVE-LANGUAGE-HELPER",
       "slot": 1,
       "state": "working",
       "scopes": [
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_station_activation.rs",
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_session_industry_runtime.rs",
-        "docs/abnahme/E268-combined-native.md",
         "examples/support/forest_session_language.rs",
         "docs/abnahme/E265-native-language.md"
       ],
-      "note": "Frozen combined central candidate plus independent optional local language helper source; no central locale hook until coherent batch",
-      "updated": "2026-12-29T16:59:22+00:00"
+      "note": "Independent selected local language helper; combined central candidate 45493b6a frozen and on Main",
+      "updated": "2026-12-29T17:01:13+00:00"
     }
   ],
   "acks": [
@@ -2064,5 +2067,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:59:22+00:00"
+  "reported_at": "2026-12-29T17:01:14+00:00"
 }
