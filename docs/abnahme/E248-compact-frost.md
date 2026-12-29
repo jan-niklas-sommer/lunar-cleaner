@@ -86,10 +86,39 @@ gehören **nicht** in den Index. Kein zweiter sichtbarer/physischer Zustand.
    `RegionAccumulator::apply`, keine Auszahlung. Save-/Story-Consumer
    müssen diese Projektion mit ihren echten gespeicherten Frontiers und
    tatsächlichen Wallet/Story-Werten vergleichen.
-5. Transportbegrenzungen, Guest-Story-/Checkpoint-Verifikation und
-   Restore/Superset-Prüfung auf die tatsächlich ausgewählte kompakte
-   Darstellung umstellen; alte V1–V2 und bestehende V6–V8 Zusatzkanäle
-   nicht implizit überschreiben. Optionaler Story-Blick bei veraltetem
+5. **Quellimplementierter Replica-Unterbau, ohne aktuelles Einschalten:**
+   `replica.rs` benutzt dieselbe einzelne tatsächliche Host-Apply-,
+   Command-/Peer-Frontier-, History- und Blatt-Delta-/AreaReceipt-Route.
+   Der Legacy-Flächenwert bleibt exakt das bisherige f64-Addieren. Nur
+   der ausdrücklich gewählte Compact-Host/Gast benutzt die versionierte
+   kompensierte PaidArea-Frontier (Wert+Korrektur) aus
+   `compact_paid_area.rs`; positive tatsächliche Rezepte fortschreiben,
+   echte Nullbefehle lassen beide Bits unverändert. Kein Rechnen eines
+   zweiten Payouts, keine neue Fach-Quittung. Echte neue positive
+   `AreaReceipt` enthält optional das gebundene Before/After hierfür.
+   Legacy-Host-Konstruktor und Snapshot-/Join-/Resync-Aufrufer können
+   Compact nicht still benutzen. Neuer Compact-Host nur aus echter
+   unberührter FrostSurface; fortgeschrittene Authority nur aus
+   exaktem gebundenem Restore, keine gespeicherte Fläche bei Source 0.
+   Compact-Gast verifiziert dieselbe Rechnung vor tatsächlichem Leaf-Merge;
+   Duplicate/ACK zahlt nie. Compact-Rejoin prüft exakten monotonen
+   Clear-/Mixed-Nachfolger (gleiche Sequenz auch umgekehrt plus identische
+   PaidArea-Bits), neue Sequenz erlaubt keinen erneuten Frost.
+   `compact_replica_codec.rs` ist der separate feste FRCREP01-Frame:
+   72-Byte-Kopf mit World/Epoch/Source/Wert/Korrektur/Peer-Count/Frost-Länge
+   und Checksumme, höchstens 64 feste 24-Byte-Peerfrontiers, danach der
+   bereits begrenzte tatsächliche FRCMP001-Frostframe. Vor variabler
+   Allokation echte erwartete WorldIdentity, Shape, Counts, Länge,
+   Checksumme, monotone Peerfrontiers und Source-Summe; derselbe
+   validierte Frost wird detached konsumiert. Keine zweite mutable
+   FrostSurface, kein ReplicaSnapshot mit ausgedehnten Leafs.
+   **Offen:** ausdrückliche unveränderliche neue Compact-World-Profile/
+   Native-Session-Auswahl und authentifizierter Transport, tatsächliche
+   gemeinsame Wallet-Verknüpfung an diese positiv akzeptierte Frontiers-
+   Änderung mit persistierter Korrektur (Solo/Host eine bestehende
+   Wirtschaft), atomarer äußerer Save-/Extended-Checkpoint-Codec,
+   GuestStory-Stamp/Validierung. Alte V1–V9 bleiben unverändert,
+   keine automatische Migration. Optionaler Story-Blick bei veraltetem
    Frost bleibt verborgen.
 6. Native Rendering-/History-Pfade separat auf tatsächliche lokal relevante
    Kacheln begrenzen: aktuell wird bei Guest-Deltas ein globales Snapshot-
@@ -113,7 +142,7 @@ der Speicher/Scalaranschluss in thaw.rs ist jetzt quellimplementiert.
 Zusätzliche Quellregressionen vergleichen echte Legacy-/Compact-Quittungen
 und Vorher-Witnesses, Merge/Overlap, Restore/Overlap-Abweisung sowie
 sechs Vollflächen bei echter Fine-Auflösung ohne globale Blattallokation,
-94-Byte-Fixed-Codec, strukturelle Raw-Decode-Fehler, exakte kompakte
+94-Byte-Fixed-Codec, strukturelle Raw-Decode-Fehler, tatsächliche Leaf-Replica-/Receipt-/Duplicate-/Zero-/Rejoin-Regressionsquelle und exakte kompakte
 Regionsprojektion gegen kleinen unabhängigen Scalar-Oracle und analytische
 Fine-Vollkugel mit echter kleiner Regionsgrenze.
 Ausführung, äußere Codec-/Profileinbindung und vollständige Produktprüfung
