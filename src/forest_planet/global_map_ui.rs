@@ -403,7 +403,7 @@ pub fn labels(frame: &GlobalMapFrame, lang: MapUiLanguage) -> MapUiLabels {
             .find(|v| v.anchor.id == b.target)
             .map(|v| (b, v.remaining))
     });
-    MapUiLabels{header:if german{"WALDPLANET / KARTE"}else{"FOREST PLANET / MAP"}.into(),metrics:if german{format!("{thaw} m² aufgetaut · {remaining} m² Rest · {}/{} Dörfer wiederhergestellt",frame.story.villages_restored,frame.story.villages_total)}else{format!("{thaw} m² thawed · {remaining} m² remaining · {}/{} villages restored",frame.story.villages_restored,frame.story.villages_total)},front:if german{"VORNE · BLICKRICHTUNG"}else{"FRONT · HEADING"}.into(),back:if german{"GEGENSEITE"}else{"OPPOSITE SIDE"}.into(),legend:if german{"● Mint: wiederhergestellt   ○ Rost: Restfläche   □ Heimatbasis   Goldring: nächstes Dorf"}else{"● Mint: restored   ○ Rust: remaining   □ Homebase   Gold ring: next village"}.into(),home:format!("{} · {}",if german{"Heimatbasis"}else{"Homebase"},bearing_label(frame.homebase,lang)),nearest:if let Some((b,left))=nearest{format!("{} {} · {} · {} m² {}",if german{"Nächstes Dorf"}else{"Next village"},b.target.0,bearing_label(b,lang),exact_area(left,lang),if german{"Rest"}else{"remaining"})}else{if german{"Keine verbleibende Dorfregion"}else{"No remaining village region"}.into()},footer:if german{"Frostpunkte sind Stichproben, keine Flächenabdeckung."}else{"Frost dots are individual samples, not area coverage."}.into()}
+    MapUiLabels{header:if german{"WALDPLANET / KARTE"}else{"FOREST PLANET / MAP"}.into(),metrics:if german{format!("{thaw} m² aufgetaut · {remaining} m² Rest · {}/{} Dörfer wiederhergestellt",frame.story.villages_restored,frame.story.villages_total)}else{format!("{thaw} m² thawed · {remaining} m² remaining · {}/{} villages restored",frame.story.villages_restored,frame.story.villages_total)},front:if german{"VORNE · BLICKRICHTUNG"}else{"FRONT · HEADING"}.into(),back:if german{"GEGENSEITE"}else{"OPPOSITE SIDE"}.into(),legend:if german{"Mint: fertig · Rostring: Rest · Quadrat: Heimatbasis · Goldring: nächstes Dorf"}else{"Mint: restored · Rust ring: remaining · Square: homebase · Gold ring: next village"}.into(),home:format!("{} · {}",if german{"Heimatbasis"}else{"Homebase"},bearing_label(frame.homebase,lang)),nearest:if let Some((b,left))=nearest{format!("{} {} · {} · {} m² {}",if german{"Nächstes Dorf"}else{"Next village"},b.target.0,bearing_label(b,lang),exact_area(left,lang),if german{"Rest"}else{"remaining"})}else{if german{"Keine verbleibende Dorfregion"}else{"No remaining village region"}.into()},footer:if german{"Frostpunkte sind Stichproben, keine Flächenabdeckung."}else{"Frost dots are individual samples, not area coverage."}.into()}
 }
 /// Real required asset load gate. Handles alone are not loaded assets. The
 /// overlay is hidden until all three existing icons and both fonts are ready.
@@ -1012,6 +1012,14 @@ mod map_ui_tests {
         assert!(german.footer.contains("keine Flächenabdeckung"));
         let english = labels(&frame, MapUiLanguage::English);
         assert!(english.metrics.contains("1/24 villages restored"));
+        assert_eq!(
+            german.legend,
+            "Mint: fertig · Rostring: Rest · Quadrat: Heimatbasis · Goldring: nächstes Dorf"
+        );
+        assert_eq!(
+            english.legend,
+            "Mint: restored · Rust ring: remaining · Square: homebase · Gold ring: next village"
+        );
         let safe = MapOverlayLayout::for_viewport(Vec2::new(1280., 720.)).unwrap();
         let wide = MapOverlayLayout::for_viewport(Vec2::new(3440., 1440.)).unwrap();
         for (v, l) in [
@@ -1083,6 +1091,7 @@ mod map_ui_tests {
         );
         assert_eq!(w.get::<Node>(ui.root).unwrap().display, Display::Flex);
         assert_eq!(w.get::<Text>(ui.texts[1]).unwrap().0, german.metrics);
+        assert_eq!(w.get::<Text>(ui.texts[4]).unwrap().0, german.legend);
         assert_eq!(
             w.resource::<Assets<Image>>()
                 .get(&ui.image)
@@ -1113,6 +1122,7 @@ mod map_ui_tests {
             .unwrap()
         );
         assert_eq!(w.get::<Text>(ui.texts[1]).unwrap().0, english.metrics);
+        assert_eq!(w.get::<Text>(ui.texts[4]).unwrap().0, english.legend);
         assert_eq!(ui.layout(), Some(wide));
         let icon_entities = check_loaded_assets(w, &ui, &asset_root);
         ui.set_open(w, false);
