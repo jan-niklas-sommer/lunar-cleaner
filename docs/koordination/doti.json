@@ -1305,14 +1305,14 @@
     },
     {
       "task": "E252-COZY-LIGHTING",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_lighting.rs",
         "docs/abnahme/E252.md"
       ],
-      "note": "One existing camera/profile, reuse existing sky/light, optional SSAO after compatible renderer; no new camera or test runs.",
-      "updated": "2026-12-29T12:03:20+00:00"
+      "note": "Source frozen for static QA; native registration and test remain.",
+      "updated": "2026-12-29T12:08:51+00:00"
     },
     {
       "task": "E249-TRUSTED-LAN",
@@ -1335,6 +1335,17 @@
       ],
       "note": "Source-only bounded living nature presentation using canonical positions/progress and existing wind conventions, no art replacement, no second state, no central file edits.",
       "updated": "2026-12-29T12:08:16+00:00"
+    },
+    {
+      "task": "E253-LOCAL-HEAT-LIGHT",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_heat_lighting.rs",
+        "docs/abnahme/E253.md"
+      ],
+      "note": "Bounded local heat illumination and contact/glow presentation adapter to existing canonical signals and E263 VFX. No central entry, no second logic, no tests/compiles.",
+      "updated": "2026-12-29T12:08:52+00:00"
     }
   ],
   "acks": [
@@ -1372,5 +1383,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:08:19+00:00"
+  "reported_at": "2026-12-29T12:08:53+00:00"
 }
