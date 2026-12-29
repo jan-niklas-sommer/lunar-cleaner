@@ -1760,18 +1760,6 @@
       "updated": "2026-12-29T15:07:12+00:00"
     },
     {
-      "task": "E268-STATION-TERMS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_station.rs",
-        "examples/support/forest_session_station.rs",
-        "docs/abnahme/E268-native-station.md"
-      ],
-      "note": "372acf57 original selected station proof and real lifetime; actual paid owner integration open",
-      "updated": "2026-12-29T15:16:08+00:00"
-    },
-    {
       "task": "E251-WET-OBJECT-MATERIAL",
       "slot": null,
       "state": "ready",
@@ -1804,21 +1792,6 @@
       ],
       "note": "202104b4 original mount and actual thermal source, native hook 7d33cf42; E250 native proof pending",
       "updated": "2026-12-29T15:16:23+00:00"
-    },
-    {
-      "task": "E266-ALL14-SAVE-CATALOG",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/save.rs",
-        "src/forest_planet/global_save_adapter.rs",
-        "src/forest_planet/global_checkpoint.rs",
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "docs/abnahme/E249-configured-wallet.md"
-      ],
-      "note": "Exact extended-only configured wallet catalogue fix for 14 actual IDs; preserve valid historical V1/V3/V4 reads and direct serialized bytes, no second balance",
-      "updated": "2026-12-29T15:16:09+00:00"
     },
     {
       "task": "E268-TRUE-HOMEBASE-MAP",
@@ -1890,6 +1863,21 @@
       ],
       "note": "Actual resident-only canonical frost; two historical fixture literals updated only for removed field, no behavior",
       "updated": "2026-12-29T15:23:02+00:00"
+    },
+    {
+      "task": "E268-STATION-AUTHORITY",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_station.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "examples/support/forest_session_station.rs",
+        "docs/abnahme/E268-native-station.md"
+      ],
+      "note": "Station typed immutable selection and actual one shared ledger atomic order/restore contract; no native purchase until real prepared scene/support+HD fleet proof",
+      "updated": "2026-12-29T15:24:22+00:00"
     }
   ],
   "acks": [
@@ -1951,5 +1939,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:23:03+00:00"
+  "reported_at": "2026-12-29T15:24:23+00:00"
 }
