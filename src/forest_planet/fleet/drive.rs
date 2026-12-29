@@ -35,6 +35,50 @@ pub(super) fn allowed(
     }
     !world.support.blocked(s.ground_position())
 }
+/// Ground support samples for the original four wheeled contact positions.
+/// All three authored LODs have the same axle pivots and Rubber transverse
+/// POSITION extrema; coordinates are actual metres, not bumper or heat width.
+/// A tread's centre and both lateral edges follow the candidate chassis
+/// heading. This is a bounded shoreline support check, not a second wheel
+/// sim, steering-joint controller, or a full continuous tyre collision proof.
+fn ground_tread_clear(i:usize,q:DVec3,heading:DVec3,mut land:impl FnMut(DVec3)->bool)->bool{
+    let (track,axle,half_tread)=match i{
+        0=>(0.93,1.42,0.155), // G-Class front/rear original joints/Rubber
+        2=>(1.22,1.55,0.190), // Unimog original joints/Rubber
+        _=>return true, // preserve aircraft, hovercraft and UFO
+    };
+    if !q.is_normalized()||!heading.is_normalized()||heading.dot(q).abs()>1e-6{return false;}
+    let right=heading.cross(q);
+    for z in [-axle,axle]{
+        let row=step_dir(q,heading,z);
+        for side in [-track,track]{
+            for x in [side-half_tread,side,side+half_tread]{
+                if !land(step_dir(row,right,x)){return false;}
+            }
+        }
+    }
+    true
+}
+/// Same authoritative Lake predicate as ForestTerrain::sample: ground below
+/// the existing frozen lake level. Use the existing height-only query (no
+/// repeated normal/moisture calculation for the extra tread locations).
+/// If additive radius rounding could decide a near equality, defer to the
+/// actual complete terrain classifier, never a different water threshold.
+fn nonlake_ground(terrain:&terrain::ForestTerrain,q:DVec3)->bool{
+    let Some(ground)=terrain.ground_radius_m(q)else{return false;};
+    let level=terrain.radius_m()+terrain.settings().lake_level_m;
+    if !ground.is_finite()||!level.is_finite(){return false;}
+    let roundoff=64.*f64::EPSILON*ground.abs().max(level.abs()).max(1.);
+    if (ground-level).abs()<=roundoff{
+        terrain.sample(q).is_some_and(|s|s.water!=terrain::WaterKind::Lake)
+    }else{ground>level}
+}
+/// The already active unified Fleet owns both the movement candidate and
+/// this cheap support read. The historical standalone demonstration keeps
+/// its prior rule; no wetland policy change and no effect on other classes.
+fn unified_tread_clear(unified:bool,world:&WorldView,i:usize,q:DVec3,heading:DVec3)->bool{
+    !unified||ground_tread_clear(i,q,heading,|point|nonlake_ground(&world.terrain,point))
+}
 /// Same original physical chassis/suspension basis for art and paid-body
 /// overlap. UFO bob and Cessna banking are presentation-only offsets.
 #[derive(Clone,Copy)]
@@ -223,7 +267,9 @@ impl Fleet {
             };
             let yaw = input.steer * p.turn_rad_s * h * authority;
             let heading=tangent(self.heading*yaw.cos()+self.heading.cross(self.dir)*yaw.sin(),self.dir);
-            let turn=if yaw==0.{Ok(())}else{self.motion_status(world,play.frost(),play.paid_obstacles(),wood,i,
+            let turn=if yaw==0.{Ok(())}
+                else if !unified_tread_clear(self.unified,world,i,self.dir,heading){Err(FieldService::Wet)}
+                else{self.motion_status(world,play.frost(),play.paid_obstacles(),wood,i,
                 (self.dir,self.heading,self.altitude),(self.dir,heading,self.altitude))};
             match turn {
                 Ok(())=>{
@@ -246,7 +292,8 @@ impl Fleet {
                 };
                 let next_heading=tangent(self.heading,next);
                 let motion=if allowed(world,next,self.altitude,i,p,&self.profiles,wood.is_legacy())
-                    && allowed(world,step_dir(next,self.heading,leading),self.altitude,i,p,&self.profiles,wood.is_legacy()){
+                    && allowed(world,step_dir(next,self.heading,leading),self.altitude,i,p,&self.profiles,wood.is_legacy())
+                    && unified_tread_clear(self.unified,world,i,next,next_heading){
                     self.motion_status(world,play.frost(),play.paid_obstacles(),wood,i,
                         (self.dir,self.heading,self.altitude),(next,next_heading,self.altitude))
                 }else{Err(FieldService::Blocked)};
@@ -499,4 +546,31 @@ pub(super) fn driver_view(
         at = parent.parent();
     }
     **camera = f.seat_view(pose.mul_transform(local));
+}
+
+#[cfg(test)]
+mod shore_support_source_tests{
+    use super::*;
+    #[test]
+    fn original_side_tread_catches_lake_despite_dry_center_and_pivot(){
+        let q=DVec3::Y;let h=DVec3::NEG_Z;
+        let inland=|d:DVec3|d.x*RADIUS<=1.0;
+        assert!(inland(q));assert!(inland(step_dir(q,h,2.50)));
+        assert!(inland(step_dir(q,DVec3::X,0.93))); // wheel pivot still dry
+        assert!(!ground_tread_clear(0,q,h,inland)); // outer Rubber edge isn't
+        assert!(!ground_tread_clear(2,q,h,|d|d.x*RADIUS<=1.30));
+        assert!(!ground_tread_clear(0,q,-h,inland)); // reverse heading
+    }
+    #[test]
+    fn actual_candidate_turn_checks_both_axles_and_other_classes_are_unchanged(){
+        let q=DVec3::Y;
+        let side_lake=|d:DVec3|d.x*RADIUS<=1.20;
+        assert!(ground_tread_clear(0,q,DVec3::NEG_Z,side_lake));
+        assert!(!ground_tread_clear(0,q,DVec3::X,side_lake));
+        assert!(!ground_tread_clear(0,q,DVec3::NEG_Z,|d|d.z*RADIUS<1.30)); // rear only
+        let mut count=0;
+        assert!(ground_tread_clear(2,q,DVec3::NEG_Z,|_|{count+=1;true}));assert_eq!(count,12);
+        for tier in [PLANE,HOVER,UFO]{assert!(ground_tread_clear(tier,q,DVec3::NEG_Z,|_|panic!("other vehicle must not query tread")));}
+        assert!(!ground_tread_clear(0,q,q,|_|true));
+    }
 }
