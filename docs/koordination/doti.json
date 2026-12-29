@@ -743,6 +743,14 @@
       "text": "E267 Dev3 now sole inherited fine thaw.rs writer for real wide fine cap; prior ready provenance retained. No lowered raster or fake smaller beam, no tests. Dev1 reads canonical API only.",
       "commit": null,
       "at": "2026-12-29T12:33:23+00:00"
+    },
+    {
+      "id": "doti-2a7c2f2375e7",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E265 existing native menu owner now binds actual HUD/map. E249 dev1 binds fixed time to actual Solo/Host frame in inherited core files; extended checkpoint dev2. No conflicting old claims touched.",
+      "commit": null,
+      "at": "2026-12-29T12:33:54+00:00"
     }
   ],
   "claims": [
@@ -1355,29 +1363,6 @@
       "updated": "2026-12-29T11:56:46+00:00"
     },
     {
-      "task": "E266-TOOL-AREA-CATALOG",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_economy.rs",
-        "src/forest_planet/global_configured_heat.rs",
-        "docs/abnahme/E266.md"
-      ],
-      "note": "Source typed configured fictional restoration effects; inherited E278 ready GlobalHeat/runtime only if needed. No unlocking before canonical owner wiring; no shared native entry edits, no test execution.",
-      "updated": "2026-12-29T12:16:19+00:00"
-    },
-    {
-      "task": "E265-NATIVE-SESSION-FIELDBOOK",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_fieldbook_session.rs",
-        "docs/abnahme/E265-native.md"
-      ],
-      "note": "Inherited ready example entry sole writer plus scoped helper, one real Session, no main switch, no tests. Dev1 owns bridge controls and receives first-save wrapper.",
-      "updated": "2026-12-29T12:23:19+00:00"
-    },
-    {
       "task": "E249-EXTENDED-LEDGER",
       "slot": 2,
       "state": "working",
@@ -1399,6 +1384,29 @@
       ],
       "note": "Inherited ready E267 thaw.rs canonical fine frost (explicit user Core takeover); bounded real partial-cap work, single BeforeTiles/budget, preserve old small and whole paths; no CPU/GPU runs.",
       "updated": "2026-12-29T12:33:22+00:00"
+    },
+    {
+      "task": "E265-NATIVE-HUD-MAP",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_interface.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "docs/abnahme/E265-native-hud.md"
+      ],
+      "note": "Inherited ready example entry sole writer; actual existing Cozy HUD and map using confirmed SessionHud, no fake guest state. No tests/main switch.",
+      "updated": "2026-12-29T12:33:52+00:00"
+    },
+    {
+      "task": "E249-AUTHORITY-TIME",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_world_time.rs",
+        "docs/abnahme/E249-authority-time.md"
+      ],
+      "note": "Inherited ready GlobalSessionBridge/Controls/Coop/transport sole dev1; attach one confirmed WorldTime at real authority frame, extended checkpoint owner Dev2. No second clock or old save inference, no tests.",
+      "updated": "2026-12-29T12:33:53+00:00"
     }
   ],
   "acks": [
@@ -1436,5 +1444,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:33:23+00:00"
+  "reported_at": "2026-12-29T12:33:54+00:00"
 }
