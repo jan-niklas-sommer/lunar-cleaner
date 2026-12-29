@@ -1949,19 +1949,6 @@
       "updated": "2026-12-29T18:28:25+00:00"
     },
     {
-      "task": "E267-ACTUAL-LOCAL-DRIVER",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_remote_player.rs",
-        "examples/support/forest_session_fleet.rs",
-        "src/forest_planet/fleet/mod.rs",
-        "docs/abnahme/E267-local-driver.md"
-      ],
-      "note": "Actual local selected original occupied LOD0 third-person driver from real existing seated original avatar/Seat_Driver; narrow real exterior camera read, hide cockpit/manual roof/seat-loss, no fake passenger",
-      "updated": "2026-12-29T18:29:11+00:00"
-    },
-    {
       "task": "E270-ACTUAL-MIXER-UI",
       "slot": 1,
       "state": "working",
@@ -1986,6 +1973,17 @@
       ],
       "note": "Exact distinct explicit CompactExtendedIndustryV15 network-only candidate and sealed identity/slot/extension/real assets, optional private audio settings path, old/default unchanged",
       "updated": "2026-12-29T18:32:53+00:00"
+    },
+    {
+      "task": "E267-ACTUAL-WHEEL-SHORE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/drive.rs",
+        "docs/abnahme/E267-wheel-shore.md"
+      ],
+      "note": "Exact original G/Unimog wheel centers/tread lateral samples in real candidate turn/translation, same canonical terrain classification, bounded no extra authority or legacy/Hover/Plane/UFO change",
+      "updated": "2026-12-29T18:34:14+00:00"
     }
   ],
   "acks": [
@@ -2049,5 +2047,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:32:53+00:00"
+  "reported_at": "2026-12-29T18:34:15+00:00"
 }
