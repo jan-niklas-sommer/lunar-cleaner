@@ -215,6 +215,23 @@ impl GlobalHomebase {
         let p=self.frame.to_local(body);
         p.is_finite()&&p.x.abs()<=8.&&(-18. ..=9.).contains(&p.z)&&(-3. ..=16.).contains(&p.y)
     }
+    /// Genuine selected authored room candidate, not the broad visual
+    /// envelope, porch, ramp, cellar, gallery or an invented sealed room.
+    /// Sources: preview_homebase wall plates/deck and original base/build.py:
+    /// main deck H=2.8, inner side/front/back walls 5.64/-5.12/6.64,
+    /// main wall top about 5.4; original roof midpoint 10.35 - .8*abs(x).
+    /// Opening the authored front doors is not changed by the weather read.
+    pub(super) fn original_weather_roof_band(&self,eye:DVec3)->Option<(f64,f64)>{
+        if !self.contains_normal_body_envelope(eye){return None;}
+        let p=self.frame.to_local(eye);const INSET:f64=0.65;
+        if p.x.abs()>=5.64-INSET||p.z<=-5.12+INSET||p.z>=6.64-INSET
+            ||p.y<=f64::from(authored::DECK)+0.15||p.y>=5.30{return None;}
+        // Bound the *actual* roof triangle search to its authored slope,
+        // tolerating the original planks/shingles, not furniture or gallery.
+        let roof=10.35-0.8*p.x.abs();
+        if !(roof.is_finite()&&roof-0.30>p.y+0.20){return None;}
+        Some((roof-0.30,roof+0.65))
+    }
 }
 
 

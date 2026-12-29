@@ -2,7 +2,7 @@
 //! stage authority, World or renderer dependency here. The selected native
 //! source must obtain this shape from already verified original COL meshes.
 //! Physical support and station publication remain separate from ownership.
-use super::{BuildingFrame,NormalHomebasePlan,VehicleContactBox,VehicleContactRead,VehicleContactStatus};
+use super::{BuildingFrame,NormalHomebasePlan,OriginalShelterCandidate,OriginalShelterKind,VehicleContactBox,VehicleContactRead,VehicleContactStatus};
 use super::vehicle_contact::wedge_box;
 use bevy::math::DVec3;
 use std::collections::{BTreeMap,BTreeSet};
@@ -230,6 +230,40 @@ impl StationPhysicalGeometry{
         }
         out
     }
+    /// Installed original roof slab/actual posts only, no Zone/corridor or
+    /// broad structure AABB. Both station wings are open-sided in the verified
+    /// authored neutral state; a covered point can be partial protection only.
+    fn original_weather_roof_band(&self,frame:BuildingFrame,eye:DVec3)->Option<(f64,f64)>{
+        let p=frame.to_local(eye);if !p.is_finite(){return None;}
+        let roof=self.solids.iter().find(|s|s.name=="COL_Roof")?;
+        // Conservative inner roof core excludes side overhangs/open edges.
+        const INSET:f64=0.65;
+        if p.x<=roof.min.x+INSET||p.x>=roof.max.x-INSET
+            ||p.z<=roof.min.z+INSET||p.z>=roof.max.z-INSET{return None;}
+        let bottom=roof.at(p.z,roof.bottom);let top=roof.at(p.z,roof.top);
+        if !bottom.is_finite()||!top.is_finite()||bottom>=top||p.y>=bottom-0.25{return None;}
+        match self.wing{
+            NormalStationWing::Workshop=>{
+                let deck=self.solids.iter().find(|s|s.name=="COL_Deck")?;
+                // The actual deck is the only admitted workshop floor here;
+                // ramp, underneath the deck and elevated outside are excluded.
+                if p.x<=deck.min.x+INSET||p.x>=deck.max.x-INSET
+                    ||p.z<=deck.min.z+INSET||p.z>=deck.max.z-INSET{return None;}
+                let floor=deck.at(p.z,deck.top);
+                if !floor.is_finite()||p.y<=floor+0.15||p.y>=floor+2.25{return None;}
+            }
+            NormalStationWing::Hangar=>{
+                // Hangar has no original authored COL_Deck: use only the
+                // actual measured post bases as a conservative lower locality
+                // bound. Native later requires real ground/driver pose; this
+                // never installs a floor or claims a sealed hangar.
+                let base=self.solids.iter().filter(|s|s.name.starts_with("COL_Post_")).flat_map(|s|s.bottom)
+                    .reduce(f64::max)?;
+                if !base.is_finite()||p.y<=base+0.15{return None;}
+            }
+        }
+        Some((bottom-0.15,top+0.65))
+    }
     pub(crate) fn near_roof(&self,frame:BuildingFrame,eye:DVec3)->bool{
         let p=frame.to_local(eye);self.solids.iter().filter(|s|s.name=="COL_Roof").any(|s|
             p.x>=s.min.x&&p.x<=s.max.x&&p.z>=s.min.z&&p.z<=s.max.z&&p.y>=-1.&&p.y<=s.max.y+0.1)
@@ -249,5 +283,13 @@ impl BoundStationPhysicalSupport{
     pub(crate) fn floor_below(&self,dir:DVec3,foot:f64,step:f64)->Option<f64>{self.geometry.floor_below(self.frame,dir,foot,step)}
     pub(crate) fn blocks_sweep(&self,from:DVec3,to:DVec3,radius:f64,height:f64,step:f64)->bool{self.geometry.blocks_sweep(self.frame,from,to,radius,height,step)}
     pub(super) fn vehicle_box(&self,query:VehicleContactBox,remaining:usize)->VehicleContactRead{self.geometry.vehicle_box(self.frame,query,remaining)}
+    pub(crate) fn original_shelter_candidate(&self,eye:DVec3)->Option<OriginalShelterCandidate>{
+        let (roof_min_y,roof_max_y)=self.geometry.original_weather_roof_band(self.frame,eye)?;
+        let (source_path,source_fnv64)=self.geometry.source();let wing=self.geometry.wing();
+        Some(OriginalShelterCandidate{kind:OriginalShelterKind::StationWing(wing),frame:self.frame,
+            source_path,source_fnv64,roof_min_y,roof_max_y,coverage_cap:match wing{
+                NormalStationWing::Workshop=>0.35,NormalStationWing::Hangar=>0.45,
+            }})
+    }
     pub(crate) fn near_roof(&self,eye:DVec3)->bool{self.geometry.near_roof(self.frame,eye)}
 }

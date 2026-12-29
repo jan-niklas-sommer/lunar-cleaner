@@ -387,6 +387,20 @@ pub enum WeatherSupportSite {
     InteriorCandidate { id:PlacementId, frame:BuildingFrame, roof_min_y:f64 },
     Uncertain,
 }
+/// Auxiliary original structure only. Unlike a visible roof witness, a
+/// geometry candidate proves neither cover nor payment or a closed room.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) enum OriginalShelterKind{NormalBase,StationWing(NormalStationWing)}
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(crate) struct OriginalShelterCandidate{
+    pub kind:OriginalShelterKind,pub frame:BuildingFrame,
+    pub source_path:&'static str,pub source_fnv64:u64,
+    /// Original roof-height band at this exact local eye projection; native
+    /// must still intersect a current actual visible original roof triangle.
+    pub roof_min_y:f64,pub roof_max_y:f64,
+    /// Conservative partial optical attenuation ceiling, never sealed.
+    pub coverage_cap:f32,
+}
 #[derive(Default)]
 pub struct WorldSupport {
     villages: BTreeMap<VillageId, Vec<SupportedBuilding>>,
@@ -601,6 +615,28 @@ impl WorldSupport {
             } else if matches!(result,WeatherSupportSite::Exterior) {result=WeatherSupportSite::Uncertain;}
         }
         result
+    }
+    /// Auxiliary candidate for the selected normal original base and already
+    /// installed original station solids ONLY. The existing Exterior/Uncertain
+    /// contract above remains unchanged until the native roof presenter can
+    /// positively prove current visible source/ownership/roof geometry. No
+    /// uninstalled planned wing, historical Complete base or ambiguous overlap.
+    pub(crate) fn original_shelter_candidate(&self,eye_body:DVec3)->Option<OriginalShelterCandidate>{
+        if !self.normal_homebase||!eye_body.is_finite()||eye_body.try_normalize().is_none(){return None;}
+        let base=self.homebase.as_ref()?;
+        let mut candidate=base.original_weather_roof_band(eye_body).map(|(roof_min_y,roof_max_y)|OriginalShelterCandidate{
+            kind:OriginalShelterKind::NormalBase,frame:base.frame,source_path:HOMEBASE_MODEL_PATH,
+            source_fnv64:NORMAL_HOMEBASE_MODEL_FNV64,roof_min_y,roof_max_y,coverage_cap:0.85,
+        });
+        for wing in self.station_supports.iter().flatten(){
+            // Installed physical support is a candidate, not another paid
+            // station flag. Native must additionally read the actual owner.
+            if let Some(next)=wing.original_shelter_candidate(eye_body){
+                if next.frame!=base.frame||candidate.is_some(){return None;}
+                candidate=Some(next);
+            }
+        }
+        candidate
     }
     pub fn village(&self, id: VillageId) -> Option<&[SupportedBuilding]> {
         self.villages.get(&id).map(Vec::as_slice)
