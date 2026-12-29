@@ -141,7 +141,7 @@ impl Mounts {
 }
 
 fn draw(
-    f: Res<Fleet>,
+    f: Option<Res<Fleet>>,
     remote: Option<Res<RemoteFleetArtRead>>,
     time: Res<Time>,
     pilot: Res<Pilot>,
@@ -164,7 +164,7 @@ fn draw(
     // Existing two reusable world-space outlets/material/meshes. Guest has
     // no actual local Fleet index and its own read-only authored rig. Never
     // start a simulated Work, Garage, physics or a second particle system.
-    if f.index.is_none(){
+    if f.as_deref().is_none_or(|f|f.index.is_none()){
         if let Some((profiles,row))=remote.as_deref().and_then(RemoteFleetArtRead::read){
             let i=row.rig.tier.index();let p=&profiles.tiers[i];
             let active=row.driven&&row.rig.work.active&&has_devices(i);
@@ -190,7 +190,7 @@ fn draw(
             return;
         }
     }
-    let Some(play) = play.view() else {
+    let (Some(f),Some(play)) = (f,play.view()) else {
         for (_, _, mut v, _) in &mut slots { *v = Visibility::Hidden; }
         return;
     };

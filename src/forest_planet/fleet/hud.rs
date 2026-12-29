@@ -478,7 +478,7 @@ fn selected_price_eta(f:&Fleet,a:&FleetAvailability,session:Option<&NativeSessio
 }
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn paint(
-    f: Res<Fleet>,
+    f: Option<Res<Fleet>>,
     play: PlayRead,
     pilot: Res<Pilot>,
     world: Res<WorldView>,
@@ -497,7 +497,7 @@ pub(super) fn paint(
         Option<Res<crate::native_fleet::NativeFleetFrame>>,Option<Res<crate::global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>>,
         Option<Res<crate::cozy_menu::ForestBookLanguage>>,Local<LanguagePaintCache>),
 ) {
-    let Some(play) = play.view() else {
+    let (Some(f),Some(play)) = (f,play.view()) else {
         for (_, _, mut vis, _) in &mut cards { *vis = Visibility::Hidden; }
         *progression.5=LanguagePaintCache::default();return;
     };

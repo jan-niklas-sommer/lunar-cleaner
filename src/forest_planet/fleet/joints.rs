@@ -152,12 +152,13 @@ fn apply_joints(root:Entity,p:&VehicleProfile,motion:&Motion,r:JointRead,childre
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn animate(
-    f:Res<Fleet>,time:Res<Time>,mut motion:Local<Motion>,mut remote_motion:Local<RemoteMotion>,
+    f:Option<Res<Fleet>>,time:Res<Time>,mut motion:Local<Motion>,mut remote_motion:Local<RemoteMotion>,
     pilot:Res<Pilot>,world:Res<WorldView>,play:PlayRead,remote:Option<Res<RemoteFleetArtRead>>,
     roots:Query<(Entity,&Transform),Or<(With<Rig>,With<art::lod::ReadyPendingRig>,With<art::lod::fade::RetiredRig>)>>,children:Query<&Children>,mut joints:Query<(&Name,&mut Transform),(Without<Rig>,Without<art::lod::ReadyPendingRig>,Without<art::lod::fade::RetiredRig>)>,
 ){
-    if f.index.is_none(){
+    if f.as_deref().is_none_or(|f|f.index.is_none()){
         if let Some((profiles,row))=remote.as_deref().and_then(RemoteFleetArtRead::read){
+            *motion=Motion::default();
             let r=row.rig;let i=r.tier.index();let p=&profiles.tiers[i];
             remote_motion.sample(row,p,time.delta_secs_f64());
             let head=if p.can_heat()&&p.aim_m>0.{row.aim.or(row.auxiliary).map(|point|Head::solve(p,&row.pose,point)).unwrap_or_default()}else{Head::default()};
@@ -168,6 +169,7 @@ pub(super) fn animate(
         }
     }
     *remote_motion=RemoteMotion::default();
+    let Some(f)=f else{*motion=Motion::default();return;};
     let Some(play)=play.view()else{return;};
     let Some(i)=f.index else{*motion=Motion::default();return;};
     let p=&f.profiles.tiers[i];motion.sample(&f,i,time.delta_secs_f64());

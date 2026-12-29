@@ -130,7 +130,7 @@ pub(super) fn setup(
 pub(super) fn present(
     mut commands: Commands,
     assets: Res<AssetServer>,
-    f: Res<Fleet>,
+    f: Option<Res<Fleet>>,
     play: PlayRead,
     pilot: Res<Pilot>,
     world: Res<WorldView>,
@@ -140,7 +140,12 @@ pub(super) fn present(
     mut pending: Local<Option<(usize, u8, WorldAssetRoot)>>,
     mut failures: MessageReader<UntypedAssetLoadFailedEvent>,
 ) {
-    // Selected HD Solo owns its staged original instance exclusively.
+    let Some(f)=f else{
+        *pending=None;
+        for (entity,_,_) in &mut rigs{commands.entity(entity).try_despawn();}
+        return;
+    };
+    // Selected HD owns its staged original instance exclusively.
     // The historical asset-request swap remains unchanged for every other route.
     if f.hd_wood_world().is_some() {
         *pending = None;
@@ -287,14 +292,14 @@ fn laser_pose(
 }
 
 fn laser(
-    f: Res<Fleet>,
+    f: Option<Res<Fleet>>,
     pilot: Res<Pilot>,
     camera: Single<(&Camera, &Transform, &Projection), With<GlobalCamera>>,
     mut marker: Single<(&mut Transform, &mut Visibility), (With<Laser>, Without<GlobalCamera>)>,
 ) {
     let (pose, visible) = &mut *marker;
     let (camera, eye, projection) = *camera;
-    let next = if f.manual_roof() && !f.menu {
+    let next = f.as_deref().filter(|f| f.manual_roof()&&!f.menu).and_then(|f|{
         f.work.aim_body.and_then(|target| {
             let Projection::Perspective(lens) = projection else {
                 return None;
@@ -309,9 +314,7 @@ fn laser(
                     .map(|n| pilot.frame.vector_to_local(n).as_vec3()),
             )
         })
-    } else {
-        None
-    };
+    });
     if let Some(next) = next {
         **pose = next;
         visible.set_if_neq(Visibility::Inherited);
@@ -518,7 +521,7 @@ impl Strip {
     }
 }
 pub(super) fn effects(
-    f: Res<Fleet>,
+    f: Option<Res<Fleet>>,
     remote: Option<Res<RemoteFleetArtRead>>,
     time: Res<Time>,
     pilot: Res<Pilot>,
@@ -533,7 +536,7 @@ pub(super) fn effects(
     light.intensity = 0.;
     let (handle, vis) = &mut *layer;
     **vis = Visibility::Hidden;
-    if f.index.is_none(){
+    if f.as_deref().is_none_or(|f|f.index.is_none()){
         if let Some((profiles,row))=remote.as_deref().and_then(RemoteFleetArtRead::read){
             // Same original single saucer column/additive mesh. The visual
             // width is the real selected device aperture/work swath, not a
@@ -555,7 +558,7 @@ pub(super) fn effects(
             return;
         }
     }
-    let Some(play) = play.view() else { return; };
+    let (Some(f),Some(play)) = (f,play.view()) else { return; };
     let Some(i) = f.index.filter(|&i| i == UFO && f.driven && !f.menu) else {
         return;
     };

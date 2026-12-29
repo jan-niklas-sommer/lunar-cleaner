@@ -490,7 +490,7 @@ impl Fleet {
 /// previous GlobalTransform here would shake when the streamed origin moves.
 #[allow(clippy::type_complexity)]
 pub(super) fn driver_view(
-    f: Res<Fleet>,
+    f: Option<Res<Fleet>>,
     rigs: Query<(Entity, &Transform), (With<Rig>, Without<GlobalCamera>)>,
     nodes: Query<(&Name, &Transform, &ChildOf), (Without<Rig>, Without<GlobalCamera>)>,
     children: Query<&Children>,
@@ -499,7 +499,7 @@ pub(super) fn driver_view(
     mut lens: Single<&mut Projection, With<GlobalCamera>>,
     mut original: Local<Option<f32>>,
 ) {
-    let inside = f.driven && f.cockpit && !f.menu;
+    let inside = f.as_deref().is_some_and(|f| f.driven&&f.cockpit&&!f.menu);
     if let Projection::Perspective(current) = &**lens {
         let fov = if inside {
             original.get_or_insert(current.fov);
@@ -514,6 +514,7 @@ pub(super) fn driver_view(
             next.fov = fov;
         }
     }
+    let Some(f)=f else{*cached=None;return;};
     if !inside || f.manual_roof() {
         return;
     }

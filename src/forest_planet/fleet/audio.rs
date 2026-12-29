@@ -158,7 +158,7 @@ fn remote_seat_audio(play:&NativeSessionPlay,art:&RemoteFleetArtRead,pilot:&Pilo
 #[allow(clippy::too_many_arguments)]
 pub(super) fn sound(
     mut commands: Commands,
-    f: Res<Fleet>,
+    f: Option<Res<Fleet>>,
     play: PlayRead,
     pilot: Res<Pilot>,
     time: Res<Time<Real>>,
@@ -185,7 +185,7 @@ pub(super) fn sound(
     let (camera_state,camera)=*camera;
     let (native,remote_art,stream,book,map,windows,roots,groups)=remote_context;
     let local=play.view();
-    let local_seat=local.as_ref().and_then(|play|f.index.filter(|&i|{
+    let local_seat=local.as_ref().zip(f.as_deref()).and_then(|(play,f)|f.index.filter(|&i|{
         f.driven&&pilot.captured&&!f.menu&&!f.charging&&f.recall==0.
             &&!play.shop&&!play.fatal_visual&&f.garage.battery[i]>0.
     }));
@@ -217,7 +217,7 @@ pub(super) fn sound(
         mix.load = 0.;
     }
     let mut target = Target::default();
-    if let (Some(i),Some(play)) = (local_seat,local.as_ref()) {
+    if let (Some(i),Some(play),Some(f)) = (local_seat,local.as_ref(),f.as_deref()) {
         let p = &f.profiles.tiers[i];
         let speed = (f.speed.abs() / p.travel_speed_m_s).clamp(0., 1.) as f32;
         mix.load += (speed - mix.load) * (1. - (-time.delta_secs() / 0.12).exp());

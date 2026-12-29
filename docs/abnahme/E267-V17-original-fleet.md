@@ -36,7 +36,30 @@ source/object/clock and immutable bank. The actual Host paid-body read is
 available for same-world peer/paid obstacle consumers; Guest read does not
 simulate or pay anything. Existing V6 limits remain unchanged and continue to
 reject nonidentity Engineering until the real authenticated rank-aware lane
-exists. The actual V17 central lifecycle, Guest presentation without dormant
-Fleet, mutual dynamic collision, seated single-owner Host timing, rank-aware
+exists. The actual V17 central lifecycle invoking the Guest/Home methods
+below, mutual dynamic collision, seated single-owner Host timing, rank-aware
 wire and final release are separate mandatory technical gates, not claimed by
 this source. No build/test/native run, no save or connection action.
+
+## One shared native presentation, no mutable Guest Fleet
+
+The native install retains only an immutable original Home catalogue/template
+alongside its existing inactive Startup shell. After the real quarantined V17
+Guest bridge is installed, `take_dormant_hd_guest_catalog` checks the exact
+inactive catalogue, no V17 owner, no active gate, no owned/selected/restored
+Garage or prior paid/charge state. It removes that shell and any retired
+local-only rig; the existing immutable HD Guest art binding is separate.
+The same native render, joint, outlet, laser/light and single SeatMix systems
+accept the actual absence of Fleet, and consume only confirmed remote art for
+Guest. Local HUD/camera/contact/FirstGround gates hide/reset without creating
+a Garage or restarting the audio source. No simulation or local driver
+controls can run without the actual Fleet and the actual ExtendedSessionOwner.
+
+The combined session teardown clears shared presentation and attachment,
+removes the closing V17 Fleet (if any), and only after the actual session
+and owner are dropped may `restore_dormant_catalog` recreate the original
+empty Home template. It rejects a remaining live/foreign owner or catalogue.
+Existing historical/local candidate behavior is preserved. The central role
+transition must invoke the explicit remove/restore methods; this source alone
+does not release V17 or prove dynamic reciprocal collision/rank limits.
+No compile, runtime, native, network or audio acceptance was run.

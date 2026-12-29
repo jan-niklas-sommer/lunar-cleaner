@@ -483,16 +483,30 @@ pub(super) fn local_exterior_driver(world:&World,prior:Option<LocalExteriorDrive
     }None
 }
 
+/// Immutable source for the inactive Home catalogue. This owns neither a
+/// Garage nor a selected chassis and survives an explicitly read-only Guest.
+#[derive(Resource)]
+struct DormantFleetCatalogue{profiles:FleetProfiles,home:DVec3,heading:DVec3}
+impl DormantFleetCatalogue{
+    fn matches(&self,fleet:&Fleet)->bool{
+        fleet.pristine_unified_catalog()&&fleet.home_pose()==(self.home,self.heading)
+            &&postcard::to_stdvec(&self.profiles).ok().zip(postcard::to_stdvec(fleet.profiles()).ok())
+                .is_some_and(|(a,b)|a==b)
+    }
+}
+
 /// Register the existing native fleet presentation once with its immutable
 /// real catalog, before Startup. The empty inactive Fleet only gives the HUD
 /// its original tier labels; without an attached extended Solo role it has no
 /// ownership, seat, rig, selected vehicle or input authority. No old slot.
 pub(super) fn install(app:&mut App, asset_root:&Path, home:DVec3,heading:DVec3)->Result<(),String> {
-    if app.world().contains_resource::<Fleet>() || app.world().contains_resource::<NativeFleetFrame>() {
+    if app.world().contains_resource::<Fleet>() || app.world().contains_resource::<NativeFleetFrame>()
+        ||app.world().contains_resource::<DormantFleetCatalogue>() {
         return Err("unified fleet already installed".into());
     }
     let profiles=FleetProfiles::load_for_global(asset_root,FINE_FACE_RESOLUTION)?;
-    app.insert_resource(Fleet::new_unified(profiles,home,heading,false)?)
+    app.insert_resource(Fleet::new_unified(profiles.clone(),home,heading,false)?)
+        .insert_resource(DormantFleetCatalogue{profiles,home,heading})
         .init_resource::<NativeFleetFrame>();
     Fleet::install_unified_presentation(app);
     remote::install(app);
@@ -500,6 +514,7 @@ pub(super) fn install(app:&mut App, asset_root:&Path, home:DVec3,heading:DVec3)-
     app.add_systems(Update,(control_confirmed,dispatch_confirmed).chain()
         .run_if(resource_exists::<NativeSessionPlay>)
         .run_if(resource_exists::<ExtendedSessionOwner>)
+        .run_if(resource_exists::<Fleet>)
         .after(native_session_dispatch).before(GlobalStreamingRenderSet))
         .add_systems(PostUpdate,prepare_hd_seat.in_set(NativeFleetWoodReady)
             .after(native_owner_trees::NativeOwnerTreeReadReady).before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
@@ -512,6 +527,44 @@ pub(super) fn install(app:&mut App, asset_root:&Path, home:DVec3,heading:DVec3)-
 /// Network seats remain unavailable on the standing BodyPose wire lane.
 pub(super) fn prepare_for_profile(profiles:&FleetProfiles,home:DVec3,heading:DVec3)->Result<Fleet,String> {
     Fleet::new_unified(profiles.clone(),home,heading,false)
+}
+
+/// Remove the catalogue-only mutable shell after the actual V17 Guest
+/// bridge has joined, before any Guest scene proof or read-only art binding.
+pub(super) fn take_dormant_hd_guest_catalog(world:&mut World)->Result<(),String>{
+    let play=world.get_resource::<NativeSessionPlay>().ok_or("actual combined Guest missing")?;
+    let gate=world.get_resource::<NativeFleetFrame>().ok_or("native Fleet gate missing")?;
+    let catalogue=world.get_resource::<DormantFleetCatalogue>().ok_or("actual Home Fleet catalogue missing")?;
+    let fleet=world.get_resource::<Fleet>().ok_or("inactive Fleet catalogue missing")?;
+    if play.bridge.role()!=SessionRole::Guest||play.bridge.hd_combined_network_terms().is_none()
+        ||!play.bridge.hd_network_quarantined()||play.bridge.fault().is_some()
+        ||world.contains_resource::<ExtendedSessionOwner>()||gate.active.is_some()
+        ||gate.hd_model_tag.is_some()||!catalogue.matches(fleet){
+        return Err("cannot remove a live or foreign Fleet for combined Guest".into());}
+    Fleet::clear_selected_hd_art(world);
+    // Retire any local-only rig still awaiting the ordinary presentation
+    // update. Remote read-only roots have a separate marker.
+    let local=world.query_filtered::<Entity,With<fleet::Rig>>().iter(world).collect::<Vec<_>>();
+    for root in local{world.despawn(root);}
+    world.remove_resource::<Fleet>();
+    Fleet::reset_unified_ground(world);
+    Ok(())
+}
+/// Only after the previous session/owner is dropped, allow the same original
+/// empty Home catalogue back for a future actual local owner. No Guest
+/// Garage or local chassis may be created by presentation teardown.
+pub(super) fn restore_dormant_catalog(world:&mut World)->Result<(),String>{
+    if world.contains_resource::<NativeSessionPlay>()||world.contains_resource::<ExtendedSessionOwner>(){
+        return Err("cannot restore inactive Fleet catalogue with a live session".into());}
+    let gate=world.get_resource::<NativeFleetFrame>().ok_or("native Fleet gate missing")?;
+    let catalogue=world.get_resource::<DormantFleetCatalogue>().ok_or("actual Home Fleet catalogue missing")?;
+    if gate.active.is_some()||gate.hd_model_tag.is_some(){return Err("live Fleet attachment during Home restoration".into());}
+    if let Some(fleet)=world.get_resource::<Fleet>(){
+        return if catalogue.matches(fleet){Ok(())}else{Err("foreign Fleet during Home restoration".into())};}
+    let empty=Fleet::new_unified(catalogue.profiles.clone(),catalogue.home,catalogue.heading,false)?;
+    world.insert_resource(empty);
+    Fleet::reset_unified_ground(world);
+    Ok(())
 }
 
 /// Commit only the freshly prepared one real fleet at the same native start
@@ -653,10 +706,21 @@ pub(super) fn detach(world:&mut World) -> Result<(),String> {
     let mut gate=world.resource_mut::<NativeFleetFrame>();
     gate.reset_frame();gate.reset_wire();gate.active=None;gate.hd_model_tag=None;
     drop(gate);
-    let f=world.resource::<Fleet>();
-    let (home,heading)=f.home_pose();
-    let empty=Fleet::new_unified(f.profiles().clone(),home,heading,false)?;
-    world.insert_resource(empty);
+    if let Some(f)=world.get_resource::<Fleet>(){
+        if let Some(role)=world.get_resource::<NativeSessionPlay>().and_then(|p|
+            p.bridge.hd_combined_network_terms().map(|_|p.bridge.role())){
+            // A failed Guest start may not yet have removed the pristine
+            // shell. A closing Host may have a different actual station
+            // home. Neither publishes a new owner until the session is gone.
+            if role==SessionRole::Guest&&!world.get_resource::<DormantFleetCatalogue>().is_some_and(|c|c.matches(f)){
+                return Err("unexpected mutable Fleet during combined Guest teardown".into());}
+            world.remove_resource::<Fleet>();
+        }else{
+            let (home,heading)=f.home_pose();
+            let empty=Fleet::new_unified(f.profiles().clone(),home,heading,false)?;
+            world.insert_resource(empty);
+        }
+    }
     Fleet::reset_unified_ground(world);
     Ok(())
 }

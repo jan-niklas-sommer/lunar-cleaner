@@ -40,21 +40,20 @@ pub(super) fn install(app: &mut App) {
 /// Never reuse a previous world's render-thread acknowledgement. A delayed
 /// extraction may still set the retired Arc, but cannot open the new gate.
 pub(super) fn reset(world: &mut World) {
-    if world.contains_resource::<FirstGround>() {
-        world.insert_resource(FirstGround::default());
-        world.resource_mut::<Fleet>().ready = false;
-    } else {
-        // Same intentional no-render-app path as install (headless only).
-        world.resource_mut::<Fleet>().ready = true;
-    }
+    let headless = !world.contains_resource::<FirstGround>();
+    if !headless { world.insert_resource(FirstGround::default()); }
+    // A V17 Guest has no mutable Fleet, so also retire the old ACK without
+    // constructing a local Garage solely to receive it.
+    if let Some(mut f) = world.get_resource_mut::<Fleet>() { f.ready = headless; }
 }
 fn request(
     mut target: ResMut<FirstGround>,
-    mut f: ResMut<Fleet>,
+    f: Option<ResMut<Fleet>>,
     play: PlayRead,
     camera: Single<Entity, With<GlobalCamera>>,
     ground: Query<(Entity, &GlobalStreamChunkPart), With<MeshMaterial3d<global_materials::Ground>>>,
 ) {
+    let Some(mut f) = f else { return; };
     let Some(play) = play.view() else { return; };
     if f.ready || !play.snow_ready {
         return;

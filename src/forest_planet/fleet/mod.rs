@@ -340,6 +340,18 @@ impl Fleet {
     pub fn profiles(&self) -> &FleetProfiles { &self.profiles }
     pub fn selected_profile(&self)->Option<&VehicleProfile>{self.index.and_then(|i|self.profiles.tiers.get(i))}
     pub fn home_pose(&self) -> (DVec3,DVec3) { (self.home,self.home_heading) }
+    /// Inactive catalogue-only native shell, never a paid or restored owner.
+    /// The Guest transition may remove only this exact empty state.
+    pub(super) fn pristine_unified_catalog(&self)->bool{
+        self.unified&&!self.restore_pending&&!self.unified_garage_restored&&self.hd_wood_world.is_none()
+            &&self.field_pad.is_none()&&self.index.is_none()&&!self.driven&&!self.menu&&!self.charging
+            &&self.demo.is_none()&&!self.dirty&&self.research_machine==FleetResearchFactors::default()
+            &&!self.garage.owned.iter().any(|&v|v)&&self.garage.battery.iter().all(|&v|v==0.)
+            &&self.garage.paid==0.&&self.garage.charge_cost==0.
+            &&self.dir==self.home&&self.heading==self.home_heading
+            &&self.speed==0.&&self.altitude==0.&&self.recall==0.
+            &&!self.work.active&&self.work.contacts.is_empty()&&self.work.pending.is_empty()
+    }
     /// Both local and authenticated read-only guest chassis use exactly the
     /// original fleet-art registry path. No new rig catalogue.
     pub(super) fn wire_model_path(tier:crate::transport::FleetTier,lod:u8)->Option<String>{

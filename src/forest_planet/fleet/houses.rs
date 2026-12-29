@@ -35,12 +35,12 @@ pub(super) fn install(app: &mut App) {
 // While seated, the tank and bonnet are part of the mount, never valid
 // targets. Parked vehicles regain their normal on-foot occlusion.
 fn own_vehicle(
-    f: Res<Fleet>,
+    f: Option<Res<Fleet>>,
     roots: Query<Entity, With<Rig>>,
     children: Query<&Children>,
     mut meshes: Query<&mut SceneContactTag, With<Mesh3d>>,
 ) {
-    let desired = if f.driven {
+    let desired = if f.as_deref().is_none_or(|f|f.driven) {
         SceneContactTag::Ignore
     } else {
         SceneContactTag::SolidBlocker
