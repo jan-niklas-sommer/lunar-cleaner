@@ -375,6 +375,8 @@ impl HdCombinedGuestTerms{
     pub(crate) fn robot_track_profile(&self)->&FrozenRobotTrackProfile{self.profiles.robot_track_profile().expect("validated combined track source")}
     pub(crate) fn jetpack_profile(&self)->&FrozenJetpackProfile{self.profiles.jetpack.as_ref().expect("validated combined Jetpack")}
     pub(crate) fn industry_settings(&self)->&IndustrySettings{self.profiles.industry.as_ref().expect("validated combined industry")}
+    pub(crate) fn product_profile_switches(&self)->(bool,bool,bool,bool){(self.profiles.research.is_some(),self.profiles.progress_stats,self.profiles.world_time,self.profiles.storage_power)}
+    pub(crate) fn generator_terms(&self)->Option<FrozenGasGeneratorTerms>{self.profiles.generator_terms()}
 }
 /// Own the single actual prepared bridge/owner/Fleet until native takes
 /// them together into its non-live quarantine (not a temporary sidecar
@@ -1077,6 +1079,7 @@ impl ExtendedSessionOwner {
     pub(crate) fn hd_network_scene_selection(&self)->Option<(&[u8],u64)>{
         self.profiles.network_hd_scene.as_ref().map(|s|(s.homebase_selection(),s.tree_profile_tag()))
     }
+    pub(crate) fn product_profile_switches(&self)->(bool,bool,bool){(self.profiles.research.is_some(),self.profiles.progress_stats,self.profiles.world_time)}
     pub(crate) fn research(&self)->Option<&GlobalResearch>{self.research.as_ref()}
     pub(crate) fn research_effects(&self)->Option<ResearchEffects>{self.research.as_ref().map(GlobalResearch::effects)}
     /// Same frozen terms as actual per-building solar generation. Native
@@ -1221,13 +1224,18 @@ impl ExtendedSessionOwner {
             ||bridge.station_solo_world().is_some()&&!bridge.station_solo_pending()){
             return Err("quarantined actual station owner is read-only for staging".into());
         }
-        // V17 owner can continue reading its exact already paid stage at a
-        // closed live frame for normal floating-origin support maintenance
+        // V17 owner can continue reading its exact already paid stage in
+        // current live active/closed frames for physical support maintenance
         // and checkpoint proof. Publication/purchase remains separate, never
         // inferred from a live station read or a connected Guest offer.
         let combined_read_only=self.profiles.hd_combined_network_selected()&&self.mode==AuthorityMode::NormalHost
-            &&self.station_activation_pending==bridge.hd_network_quarantined()&&publication.is_none()&&bridge.extended_active_frame().is_none();
-        if self.mode!=AuthorityMode::NormalSolo&&!combined_read_only{return Err("actual station requires local Solo publication or closed combined Host read".into());}
+            &&self.station_activation_pending==bridge.hd_network_quarantined()&&publication.is_none()
+            &&(!self.station_activation_pending||bridge.extended_active_frame().is_none());
+        let combined_publication=self.profiles.hd_combined_network_selected()&&self.mode==AuthorityMode::NormalHost
+            &&!self.station_activation_pending&&!bridge.hd_network_quarantined()&&publication.is_some()&&bridge.extended_active_frame().is_some()
+            &&bridge.host_industry_topology_binding().is_none()&&!bridge.host_industry_topology_locked()&&bridge.hd_combined_station_rebind_pending().is_none();
+        if self.mode!=AuthorityMode::NormalSolo&&!combined_read_only&&!combined_publication{
+            return Err("actual Station requires local Solo or current selected no-peer Host publication".into());}
         let selection=self.station_selection().ok_or("explicit actual station capability unavailable")?;
         let research=self.research.as_ref().ok_or("actual station research unavailable")?;
         let source=bridge.source_sequence().ok_or("missing actual station source")?;
@@ -1264,7 +1272,20 @@ impl ExtendedSessionOwner {
         if let Some(token)=admission.take(){self.ledger.cancel_local(token)?;}
         let receipt=result?;
         publication.publish(receipt);
+        if self.profiles.hd_combined_network_selected(){bridge.require_hd_combined_station_rebind(receipt.target().paid_wings().len());}
         Ok(receipt)
+    }
+    /// Native calls after the actual published paid original stage is fully
+    /// propagated. Holds the owner at the same closed frame until the same
+    /// canonical peer structure union mirrors the real paid support.
+    pub(crate) fn refresh_hd_combined_station_support(&self,bridge:&mut GlobalSessionBridge,controls:&mut GlobalSessionControls,
+        station:&crate::native_station::CombinedStationPhysicalRead,plan:&NormalHomebasePlan,support:&crate::preview_world_support::WorldSupport)->Result<bool,String>{
+        let Some(wings)=bridge.hd_combined_station_rebind_pending()else{return Ok(false);};
+        self.check_bridge(bridge)?;
+        if !self.profiles.hd_combined_network_selected()||!station.matches_host_live(bridge,self)||station.stage().paid_wings().len()!=wings
+            ||!self.station_selection().is_some_and(|s|s.matches_plan(plan)&&s.frozen_bytes()==station.terms()){
+            return Err("actual paid original Station physical mirror proof missing".into());}
+        controls.refresh_hd_combined_station_support(bridge,plan,support,wings)?;Ok(true)
     }
     /// Capture one single authoritative frame and pass its validated bound
     /// checkpoint to the requested synchronous native publication operation.
@@ -1567,11 +1588,40 @@ impl ExtendedSessionOwner {
         }
         Ok(Some(HostHdCombinedTopologyRequest{binding,challenge:c,current,view,clock,lifetime:self.ledger.authority_lifetime().clone()}))
     }
+    /// One actual closed Host dynamic source. Native supplies only its
+    /// genuinely current original Robot pose/heading and pack source; every
+    /// paid row and actual confirmed receipt is independently compared to
+    /// the canonical typed owner read, never to a renderer-only estimate.
+    pub(crate) fn publish_hd_combined_dynamic(&self,bridge:&mut GlobalSessionBridge,native:&impl HdCombinedNativeDynamicWitness)->Result<bool,String>{
+        let Some((binding,c))=bridge.offered_host_hd_combined_topology()else{return Ok(false);};
+        let(b,offered)=self.offered_hd_combined_topology(bridge).ok_or("actual combined offered rows missing")?;
+        let(_,view,current,clock)=self.confirmed_hd_combined_topology(bridge)?;
+        if b!=binding||!offered.matches_challenge(c)||!offered.same_topology(&current){return Err("actual combined dynamic paid roster differs".into());}
+        let rows=native.host_rows(bridge,self,&current)?;
+        if rows.len()!=view.robots().len()||rows.iter().zip(view.robots()).any(|(r,v)|r.id!=v.id.0||r.kind!=dynamic_robot_kind(v.kind)
+            ||r.ground.to_array().map(f64::to_bits)!=v.ground.to_array().map(f64::to_bits)||r.activity!=dynamic_robot_activity(v.activity)
+            ||r.confirmed_m2.to_bits()!=v.last_confirmed_m2.to_bits()){
+            return Err("actual native combined robot rows differ from confirmed paid owner".into());
+        }
+        let pack=match (self.jetpack_owned(),self.jetpack_record(),self.jetpack_thrust(),self.jetpack_profile()){
+            (false,None,None,Some(_))=>None,
+            (true,Some(record),Some(thrust),Some(profile))=>{
+                let reserve_s=f64::from_bits(record.reserve_bits);
+                if reserve_s>profile.reserve_capacity_s(){return Err("actual combined pack reserve exceeds frozen terms".into());}
+                Some(crate::transport::CombinedDynamicJetpackRead{reserve_s,thrust,ignition:record.ignition_sequence})
+            },_=>return Err("actual combined pack ownership/readback differs".into()),
+        };
+        if !native.host_pack_matches(bridge,self,pack){return Err("actual combined native pack source not current".into());}
+        let frame=crate::transport::HdCombinedDynamicFrame::new(binding,c,current.source,clock,rows,pack).map_err(|e|e.to_string())?;
+        bridge.publish_host_hd_combined_dynamic(frame)
+    }
     /// Exact current actual local scene plus typed original Station proof;
     /// no raw ACK, hash-only comparison or missing dynamic robots accepted.
     pub(crate) fn grant_hd_combined_topology(&self,bridge:&mut GlobalSessionBridge,station:&crate::native_station::CombinedStationPhysicalRead,
         native:&impl HdCombinedNativeSceneWitness)->Result<bool,String>{
         let current=self.pending_hd_combined_topology_native_request(bridge)?.ok_or("actual current V17 Host request missing")?;
+        if !bridge.host_hd_combined_dynamic_acknowledged(current.binding,current.challenge)
+            ||bridge.host_hd_combined_dynamic_current_sent().is_none_or(|p|p.binding()!=current.binding||p.frontier().challenge!=current.challenge){return Ok(false);}
         if current.structural().requires_dynamic_robot_proof()||!station.matches_host_request(bridge,&current)
             ||!native.matches_host_request(bridge,&current,station){return Err("actual combined Host native static/dynamic proof incomplete".into());}
         bridge.grant_host_hd_combined_topology(current.binding,current.challenge,current.current.source,current.clock,current.current.revision,current.current.stamp)
@@ -1874,6 +1924,80 @@ impl GuestHdCombinedTopologyCandidate{
     pub(crate) fn structural(&self)->&HdCombinedStaticRead{&self.structural}
     pub(crate) fn view(&self)->&IndustryView{&self.view}
 }
+fn dynamic_robot_kind(k:RobotKind)->crate::transport::CombinedDynamicRobotKind{match k{
+    RobotKind::Small=>crate::transport::CombinedDynamicRobotKind::Small,RobotKind::Large=>crate::transport::CombinedDynamicRobotKind::Large,
+}}
+fn dynamic_robot_activity(a:crate::global_automation::RobotActivity)->crate::transport::CombinedDynamicRobotActivity{
+    use crate::{global_automation::RobotActivity as A,transport::CombinedDynamicRobotActivity as D};match a{
+        A::Idle=>D::Idle,A::Paused=>D::Paused,A::WaitingSupply=>D::WaitingSupply,A::Blocked=>D::Blocked,
+        A::Travelling=>D::Travelling,A::Working=>D::Working,A::Complete=>D::Complete,
+    }
+}
+/// Native-only actual dynamic witness. Wrong-role methods fail closed by
+/// default. No raw wire, GUI state or synthetic pose can confirm geometry.
+pub(crate) trait HdCombinedNativeDynamicWitness{
+    fn host_rows(&self,_bridge:&GlobalSessionBridge,_owner:&ExtendedSessionOwner,_static_read:&HdCombinedStaticRead)
+        ->Result<Vec<crate::transport::CombinedDynamicRobotRead>,String>{Err("actual native combined Host robot rows unavailable".into())}
+    fn host_pack_matches(&self,_bridge:&GlobalSessionBridge,_owner:&ExtendedSessionOwner,_pack:Option<crate::transport::CombinedDynamicJetpackRead>)->bool{false}
+    fn matches_guest_dynamic(&self,_bridge:&GlobalSessionBridge,_static_read:&GuestHdCombinedTopologyRead,_frame:&crate::transport::HdCombinedDynamicFrame)->bool{false}
+}
+/// Actual selected Guest immutable dynamic read. No local mutable robot or
+/// paid pack resource, no position prediction, grant or actor control.
+#[derive(Resource)]
+pub(crate) struct GuestHdCombinedDynamicRead{
+    world:WorldIdentity,robot_max:[f64;2],pack_capacity:f64,candidate:Option<crate::transport::HdCombinedDynamicFrame>,
+}
+impl GuestHdCombinedDynamicRead{
+    pub(crate) fn new(terms:&HdCombinedGuestTerms,bridge:&GlobalSessionBridge)->Result<Self,String>{
+        if bridge.role()!=SessionRole::Guest||bridge.extended_world_identity()!=Some(terms.world)||!matches_hd_combined_terms(&terms.profiles,bridge)?{
+            return Err("foreign actual combined Guest dynamic immutable terms".into());}
+        let robot_max=[RobotKind::Small,RobotKind::Large].map(|kind|{let p=terms.industry_settings().robots.profile(kind);p.breite_m*p.tempo_m_pro_s*crate::global_automation::MAX_TICK_S});
+        if robot_max.iter().any(|v|!v.is_finite()||*v<=0.){return Err("invalid actual combined Guest frozen robot terms".into());}
+        Ok(Self{world:terms.world,robot_max,pack_capacity:terms.jetpack_profile().reserve_capacity_s(),candidate:None})
+    }
+    pub(crate) fn sync(&mut self,bridge:&mut GlobalSessionBridge,static_read:&GuestHdCombinedTopologyRead)->Result<(),String>{
+        let Some(packet)=bridge.guest_hd_combined_dynamic_current().cloned()else{self.candidate=None;bridge.clear_guest_hd_combined_dynamic_native();return Ok(());};
+        let Some(current)=static_read.candidate(bridge)else{self.candidate=None;bridge.clear_guest_hd_combined_dynamic_native();return Ok(());};
+        let f=packet.frontier();let roster=current.structural().robots();
+        let mut valid=packet.binding()==current.binding()&&packet.binding().world==self.world&&f.challenge==current.challenge()
+            &&packet.robots().len()==roster.len()&&packet.robots().iter().zip(roster).all(|(r,(id,kind))|{
+                let max=self.robot_max[if *kind==RobotKind::Small{0}else{1}];
+                r.id==id.0&&r.kind==dynamic_robot_kind(*kind)&&r.confirmed_m2<=max+(max*1e-10).max(1e-10)
+                    &&(r.confirmed_m2>0.)==(r.activity==crate::transport::CombinedDynamicRobotActivity::Working)
+            })&&packet.jetpack().is_none_or(|p|p.reserve_s<=self.pack_capacity);
+        // If this is exactly the captured static offer frame, its separate
+        // authenticated FRINDVW1 read must agree with the same actual data.
+        if f.source==current.structural().source()&&f.frame==current.structural().frame(){
+            valid&=packet.robots().iter().zip(current.view().robots()).all(|(r,v)|r.id==v.id.0&&r.kind==dynamic_robot_kind(v.kind)
+                &&r.ground.to_array().map(f64::to_bits)==v.ground.to_array().map(f64::to_bits)&&r.activity==dynamic_robot_activity(v.activity)
+                &&r.confirmed_m2.to_bits()==v.last_confirmed_m2.to_bits());
+        }
+        if !valid{self.candidate=None;bridge.clear_guest_hd_combined_dynamic_native();let _=bridge.revoke_guest_hd_combined_topology();
+            return Err("foreign current combined dynamic paid roster/terms".into());}
+        if self.candidate.as_ref().is_none_or(|old|old.binding()!=packet.binding()||old.frontier()!=f){bridge.clear_guest_hd_combined_dynamic_native();}
+        self.candidate=Some(packet);Ok(())
+    }
+    pub(crate) fn candidate(&self,bridge:&GlobalSessionBridge,static_read:&GuestHdCombinedTopologyRead)->Option<&crate::transport::HdCombinedDynamicFrame>{
+        let stored=self.candidate.as_ref()?;let actual=bridge.guest_hd_combined_dynamic_current()?;let s=static_read.candidate(bridge)?;
+        (stored.binding()==actual.binding()&&stored.frontier()==actual.frontier()&&stored.binding()==s.binding()
+            &&stored.frontier().challenge==s.challenge()).then_some(stored)
+    }
+    pub(crate) fn initial_candidate(&self,bridge:&GlobalSessionBridge,static_read:&GuestHdCombinedTopologyRead)->Option<&crate::transport::HdCombinedDynamicFrame>{
+        self.candidate(bridge,static_read) // exact current only; never stale bootstrap geometry
+    }
+    pub(crate) fn confirm_native_current(&self,bridge:&mut GlobalSessionBridge,static_read:&GuestHdCombinedTopologyRead,native:&impl HdCombinedNativeDynamicWitness)->Result<bool,String>{
+        let Some(frame)=self.candidate(bridge,static_read)else{bridge.clear_guest_hd_combined_dynamic_native();return Ok(false);};
+        if !native.matches_guest_dynamic(bridge,static_read,frame){bridge.clear_guest_hd_combined_dynamic_native();return Ok(false);}
+        let(b,c,_,_,lease)=bridge.guest_hd_combined_topology_frontier().ok_or("actual combined Guest dynamic lease missing")?;
+        if (b,c)!=(frame.binding(),frame.frontier().challenge){return Err("actual combined dynamic proof changed".into());}
+        bridge.confirm_guest_hd_combined_dynamic_native(b,frame.frontier(),&lease)
+    }
+    pub(crate) fn acknowledge(&self,bridge:&mut GlobalSessionBridge,static_read:&GuestHdCombinedTopologyRead,native:&impl HdCombinedNativeDynamicWitness)->Result<bool,String>{
+        self.confirm_native_current(bridge,static_read,native)
+    }
+    pub(crate) fn clear(&mut self,bridge:&mut GlobalSessionBridge){self.candidate=None;bridge.clear_guest_hd_combined_dynamic_native();}
+}
+
 /// Actual native-only composite read; implementations must independently
 /// certify the visible original Industry root/geometry, exact current
 /// paid obstacles and local modality sources. Station is a separate opaque

@@ -578,6 +578,22 @@ impl GlobalSessionControls {
         self.hd_peer_support=Some(HdPeerSupportBinding{support,activation:Some(proof.hd_activation_frontier().clone()),spawn});
         Ok(())
     }
+    /// Same already bound peer structure owner, only after actual paid
+    /// original support has been published and propagated. No current peer
+    /// may move or connect through an outdated paid wing mirror.
+    pub(crate) fn refresh_hd_combined_station_support(&mut self,bridge:&mut GlobalSessionBridge,plan:&NormalHomebasePlan,
+        actual:&WorldSupport,wings:usize)->Result<(),String>{
+        self.matches(bridge)?;
+        let (_,selected_plan,_)=bridge.hd_network_scene_selection().ok_or("actual combined Station plan missing")?;
+        if self.role!=SessionRole::Host||self.fault.is_some()||self.active_peer.is_some()||bridge.host_industry_topology_binding().is_some()
+            ||bridge.hd_combined_station_rebind_pending()!=Some(wings)||bridge.extended_active_frame().is_some()||bridge.hd_network_quarantined()
+            ||plan.frozen_selection_bytes().as_slice()!=selected_plan{return Err("foreign current combined paid Station mirror".into());}
+        let peer=self.peer_movement.as_ref().ok_or("actual peer movement owner missing")?;
+        let bound=self.hd_peer_support.as_mut().ok_or("actual combined peer support missing")?;
+        if bound.activation.is_some(){return Err("actual combined Host still pending".into());}
+        bound.support.mirror_combined_station(peer,plan,actual,wings)?;
+        bridge.finish_hd_combined_station_rebind(wings)
+    }
     pub(crate) fn hd_selected_host_spawn(&self)->Option<HostSpawn>{
         let bound=self.hd_peer_support.as_ref()?;
         (self.role==SessionRole::Host&&self.hd_network_world.is_some()&&bound.activation.is_none()
@@ -1020,6 +1036,9 @@ impl GlobalSessionControls {
         }
         let selected_hd_host=self.role==SessionRole::Host&&self.hd_network_world.is_some();
         let combined=bridge.hd_combined_network_terms().is_some();
+        if selected_hd_host&&combined&&bridge.hd_combined_station_rebind_pending().is_some(){
+            return Err("actual newly paid Station support mirror is still pending".into());
+        }
         // Old V16 remote tree-only patch cannot certify V17 paid geometry.
         // A combined Host must explicitly supply the actual composite near
         // route, not silently convert an unrelated old callback.

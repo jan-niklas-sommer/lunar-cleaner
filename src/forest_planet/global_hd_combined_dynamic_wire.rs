@@ -12,7 +12,7 @@ const SCHEMA:u16=1;
 const FRONTIER_BYTES:usize=8*8;
 const FIXED_BYTES:usize=HEADER_LEN+1+FRONTIER_BYTES;
 const BODY_HEADER_BYTES:usize=56;
-const ROBOT_BYTES:usize=56;
+const ROBOT_BYTES:usize=64;
 pub(crate) const MAX_HD_COMBINED_DYNAMIC_HOST_BYTES:usize=FIXED_BYTES+BODY_HEADER_BYTES+MAX_HD_COMBINED_DYNAMIC_ROBOTS*ROBOT_BYTES;
 pub(crate) const MAX_HD_COMBINED_DYNAMIC_GUEST_BYTES:usize=FIXED_BYTES;
 
@@ -40,27 +40,34 @@ impl CombinedDynamicRobotActivity{
 pub(crate) struct CombinedDynamicRobotRead{
     pub id:u32,pub kind:CombinedDynamicRobotKind,pub activity:CombinedDynamicRobotActivity,pub moved:bool,
     pub ground:DVec3,pub heading:DVec3,
+    // Actual accepted canonical per-frame robot receipt, never inferred
+    // from activity. The owner also checks its exact frozen profile cap.
+    pub confirmed_m2:f64,
 }
 impl CombinedDynamicRobotRead{
     fn validate(self)->Result<(),WireError>{
         let len=self.ground.length_squared();let h=self.heading.length_squared();
         if !self.ground.is_finite()||!len.is_finite()||len<=0.||!self.heading.is_finite()||!h.is_finite()
-            ||(h-1.).abs()>1e-5||self.ground.try_normalize().is_none_or(|up|up.dot(self.heading).abs()>1e-5){
+            ||(h-1.).abs()>1e-5||self.ground.try_normalize().is_none_or(|up|up.dot(self.heading).abs()>1e-5)
+            ||!self.confirmed_m2.is_finite()||self.confirmed_m2<0.||self.confirmed_m2==0.&&self.confirmed_m2.to_bits()!=0
+            ||(self.confirmed_m2>0.)!=(self.activity==CombinedDynamicRobotActivity::Working){
             return Err(malformed("invalid combined dynamic robot body or tangent heading"));
         }
         Ok(())
     }
     fn same_exact(self,next:Self)->bool{self.id==next.id&&self.kind==next.kind&&self.activity==next.activity&&self.moved==next.moved
         &&self.ground.to_array().map(f64::to_bits)==next.ground.to_array().map(f64::to_bits)
-        &&self.heading.to_array().map(f64::to_bits)==next.heading.to_array().map(f64::to_bits)}
+        &&self.heading.to_array().map(f64::to_bits)==next.heading.to_array().map(f64::to_bits)
+        &&self.confirmed_m2.to_bits()==next.confirmed_m2.to_bits()}
     fn put(self,bytes:&mut Vec<u8>){bytes.extend(self.id.to_le_bytes());bytes.extend([self.kind.tag(),self.activity.tag(),u8::from(self.moved),0]);
-        for v in self.ground.to_array().into_iter().chain(self.heading.to_array()){bytes.extend(v.to_bits().to_le_bytes());}}
+        for v in self.ground.to_array().into_iter().chain(self.heading.to_array()){bytes.extend(v.to_bits().to_le_bytes());}
+        bytes.extend(self.confirmed_m2.to_bits().to_le_bytes());}
     fn read(bytes:&[u8])->Result<Self,WireError>{
         if bytes.len()!=ROBOT_BYTES||bytes[7]!=0||bytes[6]>1{return Err(malformed("invalid combined dynamic robot row flags or width"));}
         let v=|offset:usize|f64::from_bits(at_u64(bytes,offset));
         let r=Self{id:u32::from_le_bytes(bytes[..4].try_into().unwrap()),kind:CombinedDynamicRobotKind::read(bytes[4])?,
             activity:CombinedDynamicRobotActivity::read(bytes[5])?,moved:bytes[6]==1,
-            ground:DVec3::new(v(8),v(16),v(24)),heading:DVec3::new(v(32),v(40),v(48))};
+            ground:DVec3::new(v(8),v(16),v(24)),heading:DVec3::new(v(32),v(40),v(48)),confirmed_m2:v(56)};
         r.validate()?;Ok(r)
     }
 }

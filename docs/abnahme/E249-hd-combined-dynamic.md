@@ -11,14 +11,16 @@ Ein gebundener Host-Frame enthält den exakten authentifizierten
 Frost-Sequenz und den bestehenden bestätigten V5-WorldTime-Stand (Frame,
 Phase, Fraction). Maximal 64 sortierte eindeutige bezahlte Robot-ID/Kind-Zeilen:
 kanonische tatsächliche Bodenkoordinate und tatsächlich gemessene tangentiale
-Ausrichtung, Aktivität und das aktuelle native Bewegungsmerkmal. Keine Routen,
-Geschwindigkeitsextrapolation, Arbeits-/Kaufbefehle oder fremde Autorität.
+Ausrichtung, Aktivität, aktuelles natives Bewegungsmerkmal und ausschließlich
+die tatsächlich bestätigte Schmelzfläche des Owner-Frames. Keine abgeleitete
+Arbeit anhand von Aktivität, Routen, Geschwindigkeitsextrapolation,
+Arbeits-/Kaufbefehle oder fremde Autorität.
 Optional nur der tatsächlich bezahlte Host-Jetpack-Reserve-/Schub-/Zündstand;
 fehlend ist kein Besitz und kein erfundener voller Akku. Native tatsächliche
 Pack-Entitlement-/Kapazitätsprüfung sowie Bindung an gültige aktuelle Host-
 Körperpose und Nicht-Sitz-Zustand bleiben beim ausgewählten Owner/Presenter.
 
-Feste äußere Rollen und Tags, 117 Byte ACK/Revoke, höchstens 3757 Byte Host
+Feste äußere Rollen und Tags, 117 Byte ACK/Revoke, höchstens 4269 Byte Host
 mit 64 dynamischen Robotern und Pack (kein unbeschränkter Vec-Decoder).
 Feste Zeilenlängen, Zähler, reserved bytes, finite body/heading/pack-Werte,
 exakte statische Challenge/aktueller Frontier und Inhaltsstamp werden vor
@@ -44,14 +46,21 @@ nachweisbar späteren gleichen Weltstand ohne Verlust alter bezahlter IDs.
    Beobachtung. Die alten Nonzero-Robot-Guards dürfen erst fallen, wenn das
    echte native dynamische Read und die geprüfte Kollisions-/Pose-Freigabe
    in beide Richtungen tatsächlich angeschlossen sind.
-3. Native Robot-Quelle: dieselbe eine originale Host-`RobotPresentation`,
-   tatsächliche bezahlte Bodenposition, gemessene Heading/Track-Support,
-   current WorldTime/Frost und Original-Asset-/Scene-Read. Read-only Guest
-   muss denselben Original-Support anhand seiner realen Welt neu prüfen und
-   dieselbe sichtbare Pose/Kollisionshülle bereitstellen; kein aus Drahtform
-   fabrizierter mutable Robot. Host-Roboterarbeit bleibt kanonisch und muss
-   reale aktuelle Peer-/Fleet-/Foot-Kollision berücksichtigen. Keine stale
-   Roboterhülle als Freigabe und kein neues Arbeiten durch fehlende Quelle.
+3. Die eine vorhandene `RobotPresentation` hat einen gemeinsamen unveränderlichen
+   View-Input für lokale tatsächliche Owner-Zeilen und den expliziten, typisiert
+   authentifizierten Guest-Read. `combined_host_dynamic_rows` liest erst nach
+   exakter Original-Quell-/Track-/Pose-/Sichtbarkeitsprüfung die tatsächliche
+   bezahlte kanonische Robot-Position, native Heading/Bewegung und bestätigte
+   Owner-Schmelzfläche. `sync_combined_guest` und `combined_guest_rows_current`
+   verlangen die tatsächliche aktuelle dynamische Kandidaten-Lease des Core,
+   gleiche V17-Roster-IDs/Typen, exakte V5-/Frost-Frontier, dasselbe ausgewählte
+   Track-Profil und neu geprüfte lokale/propagierte Original-Root-/Support-
+   Pose. Keine mutable Guest-Robot-Kopie, kein zweiter Renderer. Auf Verlust
+   werden sichtbare/pending Zeilen und alte Effekte geschlossen; erst realer
+   neuer Frame kann positiv anzeigen. Die eigentliche zentrale Installation,
+   Host-/Guest-Read-Publikation und native Gate-Verknüpfung bleiben offen.
+   Host-Roboterarbeit muss zusätzlich reale aktuelle Peer-/Fleet-/Foot-
+   Kollision berücksichtigen, nicht bloß eine sichtbare Beobachtung.
 4. Host-Jetpack muss tatsächlich in der bestehenden autoritativen Bewegung
    nach Kauf laufen; V18 liest nur dessen echten bestätigten Zustand und die
    separate echte korrespondierende Host-Body-/Vehicle-Pose, kein Guest-Boost.

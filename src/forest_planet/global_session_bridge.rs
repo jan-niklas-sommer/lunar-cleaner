@@ -1020,6 +1020,9 @@ pub struct GlobalSessionBridge {
     hd_sandbox_scene:Option<HdSandboxScene>,
     hd_network_lifetime:Option<Arc<()>>,
     hd_network_released:bool,
+    // Native original paid-wing publication already committed; same actual
+    // peer structure mirror must catch up before the next owner tick/join.
+    hd_combined_station_rebind:Option<usize>,
     guest_world_time_opt_in: bool,
     world_time_wire_error: Option<String>,
     // Optional read-only presentation braid. Identity is the actual typed
@@ -1043,6 +1046,8 @@ pub struct GlobalSessionBridge {
     // The native typed read/root proof remains outside this portable bridge.
     industry_topology_enabled:bool,
     industry_topology_lease:Arc<()>,
+    // Exact current native V18 geometry read, not a received wire grant.
+    guest_hd_dynamic_native:Option<(SessionBinding,Arc<()>,crate::transport::HdCombinedDynamicFrontier)>,
     industry_topology_wire_error:Option<String>,
 }
 impl GlobalSessionBridge {
@@ -1077,13 +1082,13 @@ impl GlobalSessionBridge {
             authority_started: false,
             legacy_checkpoint_resume: false,
             compact_tool_only_profile:None,
-            hd_sandbox_scene:None,hd_network_lifetime:None,hd_network_released:false,
+            hd_sandbox_scene:None,hd_network_lifetime:None,hd_network_released:false,hd_combined_station_rebind:None,
             guest_world_time_opt_in: false,
             world_time_wire_error: None,
             story_wire_identity:None,story_context:None,story_inbox:None,
             guest_story_interest:false,story_wire_error:None,guest_story_context_failure:None,host_story_cache:None,
             industry_view_enabled:false,industry_view_lease:Arc::new(()),industry_view_wire_error:None,
-            industry_topology_enabled:false,industry_topology_lease:Arc::new(()),industry_topology_wire_error:None,
+            industry_topology_enabled:false,industry_topology_lease:Arc::new(()),guest_hd_dynamic_native:None,industry_topology_wire_error:None,
         }
     }
     pub fn fresh_solo(start: &SessionStart<'_>) -> Result<Self, String> {
@@ -1693,6 +1698,20 @@ impl GlobalSessionBridge {
     pub(crate) fn hd_combined_host_jetpack_selected(&self)->bool{
         self.role()==SessionRole::Host&&self.hd_combined_network_terms().is_some()
     }
+    pub(crate) fn hd_combined_station_rebind_pending(&self)->Option<usize>{self.hd_combined_station_rebind}
+    /// Actual typed owner calls only after its one infallible paid original
+    /// publication. This lifecycle barrier is not a second paid ledger.
+    pub(crate) fn require_hd_combined_station_rebind(&mut self,wings:usize){
+        debug_assert!(self.hd_combined_host_jetpack_selected()&&self.host_industry_topology_binding().is_none()&&(1..=2).contains(&wings));
+        self.hd_combined_station_rebind=Some(wings);
+    }
+    pub(crate) fn finish_hd_combined_station_rebind(&mut self,wings:usize)->Result<(),String>{
+        if !self.hd_combined_host_jetpack_selected()||self.hd_network_quarantined()||self.fault.is_some()
+            ||self.extended_active_frame.is_some()||self.host_industry_topology_binding().is_some()||self.hd_combined_station_rebind!=Some(wings){
+            return Err("foreign current combined paid Station rebind".into());}
+        self.hd_combined_station_rebind=None;Ok(())
+    }
+
 
     /// Distinct immutable selection and mutable native physical admission.
     /// Missing selected lifetime cannot become Ready, and old modes never
@@ -1929,8 +1948,11 @@ impl GlobalSessionBridge {
             if self.fault.is_none()&&host.industry_topology_control_ready(binding))
     }
     pub(crate) fn guest_industry_topology_control_ready(&self)->bool{
-        !self.industry_topology_enabled||matches!(&self.authority,SessionAuthority::Guest{guest}
-            if self.fault.is_none()&&guest.industry_topology_control_ready())
+        let base=!self.industry_topology_enabled||matches!(&self.authority,SessionAuthority::Guest{guest}
+            if self.fault.is_none()&&guest.industry_topology_control_ready());
+        if !base||self.hd_combined_network_terms().is_none(){return base;}
+        let Some((b,lease,f))=self.guest_hd_dynamic_native.as_ref()else{return false;};
+        self.guest_hd_combined_dynamic_current().is_some_and(|p|p.binding()==*b&&p.frontier()==*f&&Arc::ptr_eq(lease,&self.industry_topology_lease))
     }
     /// Distinct combined mandatory reliable challenge. A Host must first
     /// have its eventual actual native activation; this source phase has no
@@ -1958,9 +1980,27 @@ impl GlobalSessionBridge {
         host.publish_world_time(clock,true)?;
         host.publish_hd_combined_topology_offer(binding,source,clock.confirmed_frame,revision,stamp,station,industry)
     }
+    pub(crate) fn publish_host_hd_combined_dynamic(&mut self,frame:crate::transport::HdCombinedDynamicFrame)->Result<bool,String>{
+        let f=frame.frontier();let b=frame.binding();let clock=frame.clock();
+        if self.hd_combined_network_terms().is_none()||self.offered_host_hd_combined_topology()!=Some((b,f.challenge))
+            ||self.source_sequence()!=Some(f.source)||self.confirmed_world_time()!=Some(clock)||self.extended_active_frame.is_some(){
+            return Err("foreign actual current closed combined Host dynamic frame".into());}
+        let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("actual Host required for combined dynamic source".into());};
+        host.publish_world_time(clock,true)?;host.publish_hd_combined_dynamic(frame)
+    }
+    pub(crate) fn host_hd_combined_dynamic_current_sent(&self)->Option<&crate::transport::HdCombinedDynamicFrame>{
+        self.hd_combined_network_terms()?;
+        let SessionAuthority::Host{host,..}=&self.authority else{return None;};let p=host.hd_combined_dynamic_current_sent()?;
+        (self.extended_active_frame.is_none()&&self.source_sequence()==Some(p.frontier().source)&&self.confirmed_world_time()==Some(p.clock())).then_some(p)
+    }
+    pub(crate) fn host_hd_combined_dynamic_acknowledged(&self,b:SessionBinding,c:crate::transport::HdCombinedTopologyChallenge)->bool{
+        self.offered_host_hd_combined_topology()==Some((b,c))&&matches!(&self.authority,SessionAuthority::Host{host,..} if host.hd_combined_dynamic_acknowledged(b,c))
+    }
     pub(crate) fn grant_host_hd_combined_topology(&mut self,binding:SessionBinding,c:crate::transport::HdCombinedTopologyChallenge,
         source:u64,clock:WorldTimeSnapshot,revision:u64,stamp:u64)->Result<bool,String>{
         if self.hd_combined_network_terms().is_none()||self.pending_host_hd_combined_topology_ack()!=Some((binding,c))
+            ||!self.host_hd_combined_dynamic_acknowledged(binding,c)
+            ||self.host_hd_combined_dynamic_current_sent().is_none_or(|p|p.binding()!=binding||p.frontier().challenge!=c)
             ||self.extended_world_identity()!=Some(binding.world)||self.source_sequence()!=Some(source)||self.confirmed_world_time()!=Some(clock)
             ||revision!=c.industry_revision||stamp!=c.static_stamp{return Err("combined HD Grant lacks exact current closed Host proof".into());}
         let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("combined HD Grant requires actual Host".into());};
@@ -1987,6 +2027,26 @@ impl GlobalSessionBridge {
         let SessionAuthority::Guest{guest}=&mut self.authority else{return None;};
         guest.take_hd_combined_topology_offer()
     }
+    pub(crate) fn guest_hd_combined_dynamic_current(&self)->Option<&crate::transport::HdCombinedDynamicFrame>{
+        let(b,c,source,clock,_)=self.guest_hd_combined_topology_frontier()?;
+        let SessionAuthority::Guest{guest}=&self.authority else{return None;};let p=guest.hd_combined_dynamic_current()?;
+        (p.binding()==b&&p.frontier().challenge==c&&p.frontier().source==source&&p.clock()==clock).then_some(p)
+    }
+    pub(crate) fn guest_hd_combined_dynamic_acknowledged(&self)->bool{
+        self.guest_hd_combined_topology_frontier().is_some()
+            &&matches!(&self.authority,SessionAuthority::Guest{guest} if guest.hd_combined_dynamic_acknowledged())
+    }
+    /// Typed native dynamic consumer only. Native original geometry proof
+    /// is scoped to the exact current binding, source, full clock and lease.
+    pub(crate) fn confirm_guest_hd_combined_dynamic_native(&mut self,b:SessionBinding,f:crate::transport::HdCombinedDynamicFrontier,lease:&Arc<()>)->Result<bool,String>{
+        let Some((binding,c,_,_,l))=self.guest_hd_combined_topology_frontier()else{return Err("actual combined Guest dynamic lease missing".into());};
+        if b!=binding||f.challenge!=c||!Arc::ptr_eq(lease,&l)||self.guest_hd_combined_dynamic_current().is_none_or(|p|p.frontier()!=f||p.binding()!=b){
+            return Err("foreign/stale actual combined Guest native dynamic proof".into());}
+        let SessionAuthority::Guest{guest}=&mut self.authority else{return Err("actual Guest required for combined dynamic ACK".into());};
+        let sent=guest.ack_hd_combined_dynamic(b,f)?;
+        self.guest_hd_dynamic_native=Some((b,l,f));Ok(sent)
+    }
+    pub(crate) fn clear_guest_hd_combined_dynamic_native(&mut self){self.guest_hd_dynamic_native=None;}
     pub(crate) fn guest_hd_combined_topology_acknowledged(&self)->bool{
         self.guest_hd_combined_topology_frontier().is_some()
             &&matches!(&self.authority,SessionAuthority::Guest{guest} if guest.hd_combined_topology_acknowledged())
@@ -2001,7 +2061,7 @@ impl GlobalSessionBridge {
     pub(crate) fn revoke_guest_hd_combined_topology(&mut self)->Result<bool,String>{
         if self.hd_combined_network_terms().is_none(){return Err("foreign combined Guest revoke".into());}
         let SessionAuthority::Guest{guest}=&mut self.authority else{return Err("combined topology revoke requires actual Guest".into());};
-        self.industry_topology_lease=Arc::new(());guest.revoke_hd_combined_topology()
+        self.industry_topology_lease=Arc::new(());self.guest_hd_dynamic_native=None;guest.revoke_hd_combined_topology()
     }
     // No raw V17 ACK/grant seam. A distinct actual native physical and
     // dynamic readiness witness must be implemented before either exists.
@@ -2884,7 +2944,7 @@ impl GlobalSessionBridge {
         }
     }
     pub fn join_ticket(&self) -> Option<JoinTicket> {
-        if self.hd_network_quarantined(){return None;}
+        if self.hd_network_quarantined()||self.hd_combined_station_rebind.is_some(){return None;}
         if let SessionAuthority::Host { host, .. } = &self.authority {
             Some(host.join_ticket())
         } else {
@@ -2943,7 +3003,7 @@ impl GlobalSessionBridge {
     /// Native authenticated input cadence, before the matching heat intent.
     /// No client position; pass the same focus/shop-gated motion used by tick.
     pub fn send_guest_movement(&mut self, movement: MovementInput) -> Result<u64, String> {
-        if self.hd_network_quarantined(){return Err("selected original HD network scene is still quarantined".into());}
+        if (self.hd_network_quarantined()||self.hd_combined_network_terms().is_some()&&!self.guest_industry_topology_control_ready()){return Err("selected original HD network scene is still quarantined".into());}
         if let SessionAuthority::Guest { guest } = &mut self.authority {
             if guest.surface().is_none() {
                 return Err("guest movement requires a current replica".into());
@@ -3470,7 +3530,7 @@ impl GlobalSessionBridge {
         mut jetpack:Option<&mut JetpackStep<'_>>,
     )->Result<SessionTick,String>{
         let current=self.extended_authority.zip(self.confirmed_world_time());
-        if !self.hd_combined_host_jetpack_selected()||self.hd_network_quarantined()||input.trusted_guest.is_some()
+        if !self.hd_combined_host_jetpack_selected()||self.hd_network_quarantined()||self.hd_combined_station_rebind.is_some()||input.trusted_guest.is_some()
             ||self.extended_active_frame.is_some()||current.is_none()||driver_direction.is_some_and(|d|!d.is_finite()||!d.is_normalized())
             ||driver_direction.is_some()&&(jetpack.is_some()||input.local.controls_enabled||input.local.heat_held||input.local.shop.is_some())
             ||jetpack.as_ref().is_some_and(|p|current.is_none_or(|(w,t)|!p.matches_authority(w.epoch,w.profile,t.confirmed_frame))){
@@ -3705,8 +3765,12 @@ impl GlobalSessionBridge {
         // A selected HD recovery may revoke the native source during this
         // exact poll. Return only received authenticated data: no new
         // predicted step, outgoing heat/equipment or stale physical read.
-        if self.hd_network_quarantined()&&self.role()==SessionRole::Guest{
-            return Ok(self.hd_network_guest_read_tick(guest_network.take().ok_or("actual recovered Guest read missing")?));
+        if self.role()==SessionRole::Guest&&(self.hd_network_quarantined()
+            ||self.hd_combined_network_terms().is_some()&&!self.guest_industry_topology_control_ready()){
+            // V18 pose/Frost/time can arrive independently. Hold prediction
+            // and heat until the actual native current dynamic read agrees;
+            // never revoke a stable authenticated grant for mere skew.
+            return Ok(self.hd_network_guest_read_tick(guest_network.take().ok_or("actual recovered/current Guest read missing")?));
         }
         let mut frame = match &mut self.authority {
             SessionAuthority::Solo {

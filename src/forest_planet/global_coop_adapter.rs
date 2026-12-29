@@ -1544,6 +1544,16 @@ impl GlobalCoopHost {
         if self.hd_combined_topology_offer_needed()!=Some(binding){return Err("foreign current selected combined Host offer".into());}
         self.network.publish_hd_combined_topology_offer(binding,source,frame,revision,stamp,station,industry)
     }
+    pub(crate) fn publish_hd_combined_dynamic(&mut self,frame:crate::transport::HdCombinedDynamicFrame)->Result<bool,String>{
+        if self.world.extended.as_ref().is_none_or(|i|i.hd_combined_network_terms().is_none()){return Err("foreign actual combined Host dynamic source".into());}
+        self.network.publish_hd_combined_dynamic(frame)
+    }
+    pub(crate) fn hd_combined_dynamic_current_sent(&self)->Option<&crate::transport::HdCombinedDynamicFrame>{
+        self.world.extended.as_ref()?.hd_combined_network_terms()?;self.network.hd_combined_dynamic_current_sent()
+    }
+    pub(crate) fn hd_combined_dynamic_acknowledged(&self,binding:SessionBinding,c:crate::transport::HdCombinedTopologyChallenge)->bool{
+        self.world.extended.as_ref().is_some_and(|i|i.hd_combined_network_terms().is_some())&&self.network.hd_combined_dynamic_acknowledged(binding,c)
+    }
     pub(crate) fn grant_hd_combined_topology(&mut self,binding:SessionBinding,c:crate::transport::HdCombinedTopologyChallenge,revision:u64,stamp:u64)->Result<bool,String>{
         if self.world.extended.as_ref().is_none_or(|i|i.hd_combined_network_terms().is_none()){return Err("foreign current combined Host Grant".into());}
         self.network.grant_hd_combined_topology(binding,c,revision,stamp)
@@ -2172,6 +2182,16 @@ impl GlobalCoopGuest {
     }
     pub(crate) fn take_hd_combined_topology_offer(&mut self)->Option<crate::transport::HdCombinedTopologyOffer>{
         self.hd_combined_topology_challenge()?;self.network.take_hd_combined_topology_offer()
+    }
+    pub(crate) fn hd_combined_dynamic_current(&self)->Option<&crate::transport::HdCombinedDynamicFrame>{
+        self.hd_combined_topology_challenge()?;self.surface()?;self.network.hd_combined_dynamic_current()
+    }
+    pub(crate) fn hd_combined_dynamic_acknowledged(&self)->bool{
+        self.hd_combined_topology_challenge().is_some()&&self.network.hd_combined_dynamic_acknowledged()
+    }
+    pub(crate) fn ack_hd_combined_dynamic(&mut self,binding:SessionBinding,f:crate::transport::HdCombinedDynamicFrontier)->Result<bool,String>{
+        if self.hd_combined_dynamic_current().is_none_or(|p|p.binding()!=binding||p.frontier()!=f){return Err("foreign actual combined Guest dynamic ACK".into());}
+        self.network.ack_hd_combined_dynamic(binding,f)
     }
     pub(crate) fn hd_combined_topology_acknowledged(&self)->bool{
         self.hd_combined_topology_challenge().is_some()&&self.network.hd_combined_topology_acknowledged()

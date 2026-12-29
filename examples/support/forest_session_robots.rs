@@ -17,11 +17,14 @@ use bevy::{
 };
 use global_automation::{MAX_ROUTE_CELLS, Robot, RobotActivity, RobotId, RobotKind, WorkPermit};
 use global_session_bridge::{ExternalGroundCause, ExternalGroundRead};
+use global_extended_owner::{HdCombinedGuestTerms,GuestHdCombinedTopologyRead,GuestHdCombinedDynamicRead};
+use crate::transport::{CombinedDynamicRobotKind,CombinedDynamicRobotActivity,CombinedDynamicRobotRead,
+    HdCombinedDynamicFrame,HdCombinedDynamicFrontier,SessionBinding};
 use robot_visuals::{Activity, ModelSet, Rig, Signal};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
-    sync::Mutex,
+    sync::{Arc,Mutex},
 };
 use thaw::FrostCell;
 use preview_world_support::NormalHomebasePlan;
@@ -422,10 +425,57 @@ impl From<RobotActivity> for Activity {
         }
     }
 }
+/// Immutable view input; never a Robot/job/ledger. None heading retains the
+/// exact existing actual local renderer; an observed row supplies the Host's
+/// real explicit orientation rather than deriving it from skipped packets.
+#[derive(Clone,Copy)]
+struct RobotRenderRow{id:RobotId,kind:RobotKind,ground:DVec3,activity:RobotActivity,confirmed_m2:f64,observed:Option<(DVec3,bool)>}
+fn native_dynamic_kind(k:CombinedDynamicRobotKind)->RobotKind{match k{CombinedDynamicRobotKind::Small=>RobotKind::Small,CombinedDynamicRobotKind::Large=>RobotKind::Large}}
+fn wire_dynamic_kind(k:RobotKind)->CombinedDynamicRobotKind{match k{RobotKind::Small=>CombinedDynamicRobotKind::Small,RobotKind::Large=>CombinedDynamicRobotKind::Large}}
+fn native_dynamic_activity(a:CombinedDynamicRobotActivity)->RobotActivity{match a{
+    CombinedDynamicRobotActivity::Idle=>RobotActivity::Idle,CombinedDynamicRobotActivity::Paused=>RobotActivity::Paused,CombinedDynamicRobotActivity::WaitingSupply=>RobotActivity::WaitingSupply,
+    CombinedDynamicRobotActivity::Blocked=>RobotActivity::Blocked,CombinedDynamicRobotActivity::Travelling=>RobotActivity::Travelling,
+    CombinedDynamicRobotActivity::Working=>RobotActivity::Working,CombinedDynamicRobotActivity::Complete=>RobotActivity::Complete}}
+fn wire_dynamic_activity(a:RobotActivity)->CombinedDynamicRobotActivity{match a{
+    RobotActivity::Idle=>CombinedDynamicRobotActivity::Idle,RobotActivity::Paused=>CombinedDynamicRobotActivity::Paused,RobotActivity::WaitingSupply=>CombinedDynamicRobotActivity::WaitingSupply,
+    RobotActivity::Blocked=>CombinedDynamicRobotActivity::Blocked,RobotActivity::Travelling=>CombinedDynamicRobotActivity::Travelling,
+    RobotActivity::Working=>CombinedDynamicRobotActivity::Working,RobotActivity::Complete=>CombinedDynamicRobotActivity::Complete}}
+struct GuestRobotScope{binding:SessionBinding,lease:Arc<()>,frontier:HdCombinedDynamicFrontier,blocked_through:Option<u64>}
+impl GuestRobotScope{
+    fn same_lease(&self,read:&HdCombinedDynamicFrame,lease:&Arc<()>)->bool{
+        self.binding==read.binding()&&self.frontier.challenge==read.frontier().challenge&&Arc::ptr_eq(&self.lease,lease)
+    }
+}
+/// Accept only the actual typed authenticated candidate owned by the current
+/// selected V17 Guest read, independently match the static roster and real
+/// current Frost/clock, not an arbitrary frame constructed by native code.
+fn current_combined_guest_read<'a>(world:&World,bridge:&GlobalSessionBridge,terms:&HdCombinedGuestTerms,
+    static_read:&'a GuestHdCombinedTopologyRead,dynamic:&'a GuestHdCombinedDynamicRead)->Option<(&'a HdCombinedDynamicFrame,&'a Arc<()>)>{
+    if bridge.role()!=SessionRole::Guest||bridge.fault().is_some()||bridge.hd_combined_network_terms().is_none()
+        ||bridge.extended_world_identity()!=Some(terms.world())||!RobotModels::matches_support_profile(world,Some(terms.robot_track_profile())){return None;}
+    let candidate=static_read.candidate(bridge)?;
+    let read=dynamic.candidate(bridge,static_read).or_else(||dynamic.initial_candidate(bridge,static_read))?;
+    let f=read.frontier();let roster=candidate.structural().robots();
+    if read.binding()!=candidate.binding()||f.challenge!=candidate.challenge()||bridge.source_sequence()!=Some(f.source)
+        ||bridge.confirmed_world_time()!=Some(read.clock())||read.robots().len()!=roster.len()
+        ||read.robots().iter().zip(roster).any(|(r,(id,kind))|{
+            let profile=terms.industry_settings().robots.profile(*kind);
+            let max=profile.breite_m*profile.tempo_m_pro_s*global_automation::MAX_TICK_S;
+            r.id!=id.0||native_dynamic_kind(r.kind)!=*kind||!r.confirmed_m2.is_finite()||r.confirmed_m2<0.
+                ||r.confirmed_m2>max+(max*1e-10).max(1e-10)
+                ||(r.confirmed_m2>0.)!=(native_dynamic_activity(r.activity)==RobotActivity::Working)
+        })||read.jetpack().is_some_and(|pack|pack.reserve_s>terms.jetpack_profile().reserve_capacity_s()){return None;}
+    Some((read,candidate.lease()))
+}
+fn dynamic_robot_chart_current(world:&World,frame:LocalFrame)->bool{
+    world.get_resource::<Pilot>().zip(world.get_resource::<WorldView>()).is_some_and(|(p,v)|p.frame==frame&&v.center==Some(p.dir))
+        &&world.get_resource::<GlobalStreamRender>().is_some_and(|s|s.observers_ready())
+}
 #[derive(Resource)]
 pub(super) struct RobotPresentation {
     rows: BTreeMap<RobotId, Resident>,
     ground: native_ground::Cache,
+    guest_scope:Option<GuestRobotScope>,
 }
 /// Installed once by the existing industry startup's init_resource call.
 /// The owner advances *before* globe streaming in Update. Resolve support
@@ -489,6 +539,7 @@ impl RobotPresentation {
         Self {
             rows: default(),
             ground: default(),
+            guest_scope:None,
         }
     }
 
@@ -527,13 +578,27 @@ impl RobotPresentation {
     }
 
     fn invalidate_selected(&mut self, world: &mut World) {
+        if let Some(scope)=self.guest_scope.as_mut(){scope.blocked_through=Some(scope.frontier.frame.max(scope.blocked_through.unwrap_or(0)));}
         for r in self.rows.values_mut() {
             r.revoke(world);
         }
     }
 
+    /// A dynamic lease/read can disappear after normal propagation. Close
+    /// exactly the existing Guest-owned roots and bound mesh/effect leaves
+    /// immediately as well, even in that late stage; retain the unknown
+    /// physical envelope so absent proof cannot become an empty collision.
+    pub(super) fn invalidate_combined_guest(&mut self,world:&mut World){
+        if self.guest_scope.is_none(){return;}
+        self.invalidate_selected(world);
+        for r in self.rows.values(){
+            for e in std::iter::once(r.root).chain(r.rig.roots).chain(r.rig.primitives().map(|(_,e)|e)).chain(r.rig.effect_meshes()){
+                if let Some(mut visibility)=world.get_mut::<InheritedVisibility>(e){visibility.set_if_neq(InheritedVisibility::HIDDEN);}
+            }
+        }
+    }
     pub(super) fn clear(&mut self, world: &mut World) {
-        self.ground = default();
+        self.ground = default();self.guest_scope=None;
         for (_, r) in std::mem::take(&mut self.rows) {
             if let Ok(e) = world.get_entity_mut(r.root) {
                 e.despawn();
@@ -544,22 +609,69 @@ impl RobotPresentation {
     /// A far robot can be hidden while remaining a current paid row.
     pub(super) fn combined_rows_current(&self,world:&World,frame:LocalFrame,frost:&FrostSurface,
         robots:&BTreeMap<RobotId,Robot>,deep:bool)->bool{
+        if self.guest_scope.is_some()||!RobotModels::ready(world)||self.rows.len()!=robots.len(){return false;}
+        robots.iter().all(|(&id,robot)|robot.id==id&&self.current_resident(world,frame,frost,id,robot.kind,robot.ground,None,deep))
+    }
+    fn current_resident(&self,world:&World,frame:LocalFrame,frost:&FrostSurface,id:RobotId,kind:RobotKind,ground:DVec3,heading:Option<DVec3>,deep:bool)->bool{
         let Some(view)=world.get_resource::<WorldView>()else{return false;};
-        if !RobotModels::ready(world)||self.rows.len()!=robots.len(){return false;}
-        robots.iter().all(|(&id,robot)|{
-            let Some(r)=self.rows.get(&id)else{return false;};let Some((model,shape))=world.get_resource::<RobotModels>().and_then(|b|b.entry(world,robot.kind))else{return false;};
-            let Some(up)=robot.ground.try_normalize()else{return false;};
-            let Some(p)=Position::at(world,robot.kind,robot.ground,shape,r.position.heading,Some(frost),false,r.position.ready)else{return false;};
-            let Some(pose)=p.render_frame(frost)else{return false;};let Some(radius)=p.radius()else{return false;};
-            if shape.tracks.is_some()&&p.plane.map(|s|(s.frame,s.envelope))!=r.position.plane.map(|s|(s.frame,s.envelope)){return false;}
-            let expected=global_decor_render::DecorBodyPose::from_frame(pose).transform(frame).compute_affine();
-            let visible=view.center.is_some_and(|c|distance_m(c,up)+radius<=READY_M);
-            robot.id==id&&r.position.kind==robot.kind&&r.position.ground==robot.ground&&r.prepared&&r.position.ready
-                &&r.position.shape==shape
-                &&world.get::<RobotResident>(r.root).is_some_and(|q|q.0==id)
-                &&(shape.tracks.is_none()||r.correction==Transform::IDENTITY)
-                &&native_instances::current(world, r, model, expected, visible, deep)
-        })
+        let Some(r)=self.rows.get(&id)else{return false;};let Some((model,shape))=world.get_resource::<RobotModels>().and_then(|b|b.entry(world,kind))else{return false;};
+        if heading.is_some_and(|h|h.to_array().map(f64::to_bits)!=r.position.heading.to_array().map(f64::to_bits)){return false;}
+        let Some(up)=ground.try_normalize()else{return false;};
+        let Some(p)=Position::at(world,kind,ground,shape,r.position.heading,Some(frost),false,r.position.ready)else{return false;};
+        let Some(pose)=p.render_frame(frost)else{return false;};let Some(radius)=p.radius()else{return false;};
+        if shape.tracks.is_some()&&p.plane.map(|s|(s.frame,s.envelope))!=r.position.plane.map(|s|(s.frame,s.envelope)){return false;}
+        let expected=global_decor_render::DecorBodyPose::from_frame(pose).transform(frame).compute_affine();
+        let visible=view.center.is_some_and(|c|distance_m(c,up)+radius<=READY_M);
+        r.position.kind==kind&&r.position.ground.to_array().map(f64::to_bits)==ground.to_array().map(f64::to_bits)&&r.prepared&&r.position.ready
+            &&r.position.shape==shape&&world.get::<RobotResident>(r.root).is_some_and(|q|q.0==id)
+            &&(shape.tracks.is_none()||r.correction==Transform::IDENTITY)
+            &&native_instances::current(world,r,model,expected,visible,deep)
+    }
+    /// Existing sole native Host renderer: all actual canonical paid rows
+    /// must match their current propagated original track-body proof before
+    /// a bounded read can be offered for the same closed owner frame.
+    pub(super) fn combined_host_dynamic_rows(&self,world:&World,frame:LocalFrame,frost:&FrostSurface,
+        robots:&BTreeMap<RobotId,Robot>,expected:&FrozenRobotTrackProfile,deep:bool)->Option<Vec<CombinedDynamicRobotRead>>{
+        if robots.len()>MAX_ROBOTS||!dynamic_robot_chart_current(world,frame)||!RobotModels::matches_support_profile(world,Some(expected))
+            ||!self.combined_rows_current(world,frame,frost,robots,deep){return None;}
+        robots.iter().map(|(&id,robot)|{let r=self.rows.get(&id)?;
+            Some(CombinedDynamicRobotRead{id:id.0,kind:wire_dynamic_kind(robot.kind),activity:wire_dynamic_activity(robot.activity),moved:r.moved,
+                ground:robot.ground,heading:r.position.heading,confirmed_m2:robot.last_confirmed_m2})}).collect()
+    }
+    /// Same existing renderer, no Guest-owned Robot or simulation. Stage
+    /// authenticated current immutable rows before propagation; any loss
+    /// closes known geometry and prior presentation, never a new ready grant.
+    pub(super) fn sync_combined_guest(&mut self,world:&mut World,frame:LocalFrame,bridge:&GlobalSessionBridge,terms:&HdCombinedGuestTerms,
+        static_read:&GuestHdCombinedTopologyRead,dynamic:&GuestHdCombinedDynamicRead)->Result<bool,String>{
+        let Some((read,lease))=current_combined_guest_read(world,bridge,terms,static_read,dynamic)else{
+            self.invalidate_combined_guest(world);return Ok(false);
+        };
+        let Some(frost)=bridge.surface()else{self.invalidate_combined_guest(world);return Ok(false);};
+        if !dynamic_robot_chart_current(world,frame){self.invalidate_combined_guest(world);return Ok(false);}
+        if self.guest_scope.as_ref().is_some_and(|s|!s.same_lease(read,lease)){self.clear(world);}
+        if self.guest_scope.is_none(){
+            if !self.rows.is_empty(){return Err("actual RobotPresentation owner replacement must clear prior roots".into());}
+            self.guest_scope=Some(GuestRobotScope{binding:read.binding(),lease:Arc::clone(lease),frontier:read.frontier(),blocked_through:None});
+        }
+        let scope=self.guest_scope.as_mut().expect("guest scope installed");
+        if read.frontier().frame<scope.frontier.frame||read.frontier().frame==scope.frontier.frame&&read.frontier()!=scope.frontier{
+            self.invalidate_combined_guest(world);return Err("actual native dynamic robot frontier changed or rolled back".into());
+        }
+        scope.frontier=read.frontier();
+        let suppress=scope.blocked_through.is_some_and(|f|read.frontier().frame<=f);
+        let rows:Vec<_>=read.robots().iter().map(|r|RobotRenderRow{id:RobotId(r.id),kind:native_dynamic_kind(r.kind),ground:r.ground,
+            activity:native_dynamic_activity(r.activity),confirmed_m2:if suppress{0.}else{r.confirmed_m2},observed:Some((r.heading,r.moved))}).collect();
+        if let Err(e)=self.sync_rows(world,frame,frost,&rows){self.invalidate_combined_guest(world);return Err(e);}
+        Ok(true) // staged; readiness requires post-propagation proof below
+    }
+    pub(super) fn combined_guest_rows_current(&self,world:&World,frame:LocalFrame,bridge:&GlobalSessionBridge,terms:&HdCombinedGuestTerms,
+        static_read:&GuestHdCombinedTopologyRead,dynamic:&GuestHdCombinedDynamicRead,deep:bool)->bool{
+        let Some((read,lease))=current_combined_guest_read(world,bridge,terms,static_read,dynamic)else{return false;};
+        let Some(frost)=bridge.surface()else{return false;};
+        dynamic_robot_chart_current(world,frame)
+            &&self.guest_scope.as_ref().is_some_and(|s|s.same_lease(read,lease)&&s.frontier==read.frontier())
+            &&self.rows.len()==read.robots().len()&&read.robots().iter().all(|r|
+                self.current_resident(world,frame,frost,RobotId(r.id),native_dynamic_kind(r.kind),r.ground,Some(r.heading),deep))
     }
     /// Actual current paid chassis against the measured original station
     /// sweeps, not an all-robots-exist veto. Same reserved ground clearance
@@ -622,21 +734,29 @@ impl RobotPresentation {
         frost: &FrostSurface,
         robots: &BTreeMap<RobotId, Robot>,
     ) -> Result<(), String> {
-        if robots.len() > MAX_ROBOTS || self.rows.keys().any(|id| !robots.contains_key(id)) {
+        if self.guest_scope.is_some()||robots.len()>MAX_ROBOTS{return Err("robot owner replacement must clear original roots".into());}
+        let rows:Vec<_>=robots.iter().map(|(&id,r)|RobotRenderRow{id,kind:r.kind,ground:r.ground,activity:r.activity,
+            confirmed_m2:r.last_confirmed_m2,observed:None}).collect();
+        self.sync_rows(world,frame,frost,&rows)
+    }
+    fn sync_rows(&mut self,world:&mut World,frame:LocalFrame,frost:&FrostSurface,robots:&[RobotRenderRow])->Result<(),String>{
+        if robots.len()>MAX_ROBOTS||robots.windows(2).any(|p|p[0].id>=p[1].id)
+            ||self.rows.keys().any(|id|robots.binary_search_by_key(id,|r|r.id).is_err()){
             return Err("robot owner replacement must clear original roots".into());
         }
         if world.get_resource::<RobotModels>().is_some_and(|b| b.selected.is_some() && !RobotModels::ready(world)) {
             self.invalidate_selected(world);
             return Err("selected original robot bank not ready or invalidated".into());
         }
-        for (&id, robot) in robots {
+        for robot in robots {
+            let id=robot.id;
             let (m, s) = world
                 .get_resource::<RobotModels>()
                 .and_then(|b| b.entry(world, robot.kind))
                 .ok_or("actual original robot art unavailable")?;
             if !self.rows.contains_key(&id) {
                 let visuals = m.visuals.clone();
-                let heading = initial_heading(robot.ground).ok_or("invalid paid robot ground")?;
+                let heading=robot.observed.map(|(heading,_)|heading).or_else(||initial_heading(robot.ground)).ok_or("invalid paid robot ground")?;
                 let position = Position::at(world, robot.kind, robot.ground, s, heading, Some(frost), false, false)
                     .ok_or("actual paid robot original support missing")?;
                 let f = position.render_frame(frost).ok_or("bad robot render pose")?;
@@ -674,9 +794,9 @@ impl RobotPresentation {
             let old = r.position.ground.normalize();
             let travel = (up * up.dot(old) - old).try_normalize();
             let travel_m = distance_m(old, up);
-            r.moved = travel_m > 1e-6;
-            let previous = r.position.heading;
-            let heading = if r.moved { travel.unwrap_or(previous) } else { previous };
+            r.moved=robot.observed.map_or(travel_m>1e-6,|(_,moved)|moved);
+            let previous=r.position.heading;
+            let heading=robot.observed.map_or_else(||if r.moved{travel.unwrap_or(previous)}else{previous},|(heading,_)|heading);
             // Recompute from the one owner frost surface, even for cold
             // rows. Live traversal has its own check at every shoe sample.
             let Some(next) = Position::at(world, robot.kind, robot.ground, s, heading, Some(frost), false, r.position.ready) else {
@@ -687,7 +807,7 @@ impl RobotPresentation {
                 r.revoke(world);
                 return Err("bad robot render pose".into());
             };
-            if r.moved {
+            if r.moved||robot.observed.is_some()&&heading!=previous {
                 // Signed turn on the planet tangent, independent of rebasing.
                 r.rig.heading_change(up.dot(previous.cross(heading)).atan2(previous.dot(heading)) as f32);
             }
@@ -723,7 +843,7 @@ impl RobotPresentation {
                     dt_s: world.resource::<Time>().delta_secs(),
                     travel_m: if r.moved { travel_m as f32 } else { 0. },
                     activity: robot.activity.into(),
-                    confirmed_m2: robot.last_confirmed_m2,
+                    confirmed_m2: robot.confirmed_m2,
                     visible,
                 };
                 (pose, signal)

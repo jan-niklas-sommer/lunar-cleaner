@@ -295,6 +295,7 @@ struct Link {
     industry_view_tx:SyncSender<Outgoing>,
     industry_view_budget:Arc<Budget>,
     industry_view_inbound_rx:Mutex<Receiver<NetEvent>>,
+    dynamic_tx:SyncSender<Outgoing>,dynamic_budget:Arc<Budget>,dynamic_inbound_rx:Mutex<Receiver<NetEvent>>,
     outbound: Arc<Budget>,
     stop: Arc<AtomicBool>,
     disconnect: Arc<AtomicU64>,
@@ -319,6 +320,7 @@ struct Worker {
     industry_view_rx:Receiver<Outgoing>,
     industry_view_inbound_tx:SyncSender<NetEvent>,
     industry_view_inbound_budget:Arc<Budget>,
+    dynamic_rx:Receiver<Outgoing>,dynamic_inbound_tx:SyncSender<NetEvent>,dynamic_inbound_budget:Arc<Budget>,
     stop: Arc<AtomicBool>,
     disconnect: Arc<AtomicU64>,
     running: Arc<AtomicBool>,
@@ -348,6 +350,7 @@ fn link_pair() -> (Link, Worker) {
     let (story_inbound_tx,story_inbound_rx)=mpsc::sync_channel(1);
     let (industry_view_tx,industry_view_rx)=mpsc::sync_channel(1);
     let (industry_view_inbound_tx,industry_view_inbound_rx)=mpsc::sync_channel(1);
+    let (dynamic_tx,dynamic_rx)=mpsc::sync_channel(1);let (dynamic_inbound_tx,dynamic_inbound_rx)=mpsc::sync_channel(1);
     let stop = Arc::new(AtomicBool::new(false));
     let disconnect = Arc::new(AtomicU64::new(0));
     let running = Arc::new(AtomicBool::new(true));
@@ -366,6 +369,7 @@ fn link_pair() -> (Link, Worker) {
             story_inbound_rx:Mutex::new(story_inbound_rx),
             industry_view_tx,industry_view_budget:Budget::new(),
             industry_view_inbound_rx:Mutex::new(industry_view_inbound_rx),
+            dynamic_tx,dynamic_budget:Budget::new(),dynamic_inbound_rx:Mutex::new(dynamic_inbound_rx),
             outbound: Budget::new(),
             stop: stop.clone(),
             disconnect: disconnect.clone(),
@@ -382,6 +386,7 @@ fn link_pair() -> (Link, Worker) {
             inbound: Budget::new(),
             story_inbound_tx,story_inbound_budget:Budget::new(),
             industry_view_rx,industry_view_inbound_tx,industry_view_inbound_budget:Budget::new(),
+            dynamic_rx,dynamic_inbound_tx,dynamic_inbound_budget:Budget::new(),
             stop,
             disconnect,
             running,
@@ -455,6 +460,10 @@ impl Link {
     fn close(&self, connection: u64) {
         self.disconnect.store(connection, Ordering::Release);
     }
+    fn try_send_hd_dynamic(&self,connection:u64,bytes:Vec<u8>)->bool{
+        transport::is_hd_combined_dynamic_observation(&bytes)&&self.dynamic_budget.reserve(bytes).ok().is_some_and(|frame|
+            self.dynamic_tx.try_send(Outgoing{connection,frame}).is_ok())
+    }
     fn event(&self) -> Option<NetEvent> {
         // Never allow an optional story frame to consume a reliable inbound
         // slot or precede a buffered authoritative delta/connection event.
@@ -463,7 +472,8 @@ impl Link {
         if let Ok(event)=self.story_inbound_rx.lock().ok()?.try_recv(){return Some(event);}
         if let Ok(event)=self.breath_inbound_rx.lock().ok()?.try_recv(){return Some(event);}
         if let Ok(event)=self.tools_inbound_rx.lock().ok()?.try_recv(){return Some(event);}
-        self.industry_view_inbound_rx.lock().ok()?.try_recv().ok()
+        if let Ok(event)=self.industry_view_inbound_rx.lock().ok()?.try_recv(){return Some(event);}
+        self.dynamic_inbound_rx.lock().ok()?.try_recv().ok()
     }
     fn alive(&self) -> bool {
         self.running.load(Ordering::Acquire)
@@ -503,6 +513,10 @@ impl Worker {
         transport::industry_view_frame_size_ok(bytes)
             &&self.industry_view_inbound_budget.reserve(bytes.to_vec()).ok().is_some_and(|frame|
                 self.industry_view_inbound_tx.try_send(NetEvent::Packet(connection,frame)).is_ok())
+    }
+    fn try_hd_dynamic_event(&self,connection:u64,bytes:&[u8])->bool{
+        transport::is_hd_combined_dynamic_observation(bytes)&&self.dynamic_inbound_budget.reserve(bytes.to_vec()).ok().is_some_and(|frame|
+            self.dynamic_inbound_tx.try_send(NetEvent::Packet(connection,frame)).is_ok())
     }
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::Acquire)
@@ -640,6 +654,12 @@ fn connection_loop(
                     if let Err(e)=ws.send(Message::Binary(bytes.into())){return format!("Forest optional industry view send: {e}");}
                 }
             }
+            if let Ok(mut outgoing)=worker.dynamic_rx.try_recv(){
+                if outgoing.connection==connection{
+                    let bytes=std::mem::take(&mut outgoing.frame.bytes);
+                    if let Err(e)=ws.send(Message::Binary(bytes.into())){return format!("Forest optional combined dynamic send: {e}");}
+                }
+            }
         }
         match ws.read() {
             Ok(Message::Binary(bytes)) => {
@@ -664,6 +684,12 @@ fn connection_loop(
                 if transport::is_industry_view_frame(&bytes){
                     if bytes.len()<=receive_limit{let _=worker.try_industry_view_event(connection,&bytes);}
                     continue;
+                }
+                if transport::is_hd_combined_dynamic_frame(&bytes){
+                    if !transport::hd_combined_dynamic_frame_size_ok(&bytes){return "Forest combined dynamic frame exceeds exact role/shape bound".into();}
+                    if transport::is_hd_combined_dynamic_observation(&bytes){
+                        if bytes.len()<=receive_limit{let _=worker.try_hd_dynamic_event(connection,&bytes);}continue;
+                    }
                 }
                 if transport::is_industry_topology_frame(&bytes)&&!transport::industry_topology_frame_size_ok(&bytes){
                     return "Forest mandatory industry topology frame exceeds exact role/shape bound".into();
@@ -1508,11 +1534,23 @@ struct HostHdCombinedTopology{
     offer:Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>,
     ack:Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>,
     grant:Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>,
+    dynamic_sent:VecDeque<transport::HdCombinedDynamicFrame>,dynamic_ack:Option<transport::HdCombinedDynamicFrontier>,
+    dynamic_retired:Option<transport::HdCombinedDynamicFrame>,
 }
 impl HostHdCombinedTopology{
-    fn clear(&mut self){self.offer=None;self.ack=None;self.grant=None;}
+    fn clear(&mut self){
+        if let Some(last)=self.dynamic_sent.pop_back(){self.dynamic_retired=Some(last);}
+        self.dynamic_sent.clear();self.dynamic_ack=None;self.offer=None;self.ack=None;self.grant=None;
+    }
     fn ready(&self,binding:SessionBinding)->bool{
-        self.selected&&self.grant.is_some_and(|(b,c)|b==binding&&self.offer==Some((b,c))&&self.ack==Some((b,c)))
+        self.selected&&self.grant.is_some_and(|(b,c)|b==binding&&self.offer==Some((b,c))&&self.ack==Some((b,c))
+            &&self.dynamic_ack.is_some_and(|f|f.challenge==c))
+    }
+    fn dynamic_known(&self,frontier:transport::HdCombinedDynamicFrontier)->bool{
+        self.dynamic_ack==Some(frontier)||self.dynamic_sent.iter().any(|r|r.frontier()==frontier)
+    }
+    fn accept_dynamic_ack(&mut self,b:SessionBinding,frontier:transport::HdCombinedDynamicFrontier){
+        if self.selected&&self.offer==Some((b,frontier.challenge))&&self.dynamic_known(frontier)&&self.dynamic_ack.is_none(){self.dynamic_ack=Some(frontier);}
     }
     fn accept_ack(&mut self,b:SessionBinding,c:transport::HdCombinedTopologyChallenge){
         if self.selected&&self.offer==Some((b,c)){self.ack=Some((b,c));}
@@ -2030,10 +2068,43 @@ impl PreviewCoopHost {
         revision:u64,stamp:u64)->Result<bool,String>{
         let Some((id,current))=self.active else{return Ok(false);};
         if current!=binding||self.pending_hd_combined_topology_ack()!=Some((binding,c))
+            ||self.hd_combined_topology.dynamic_ack.is_none_or(|f|f.challenge!=c)
             ||revision!=c.industry_revision||stamp!=c.static_stamp||self.sequence()<c.source
             ||self.world_time_sent.is_none_or(|t|t.confirmed_frame<c.frame){return Err("combined HD Grant lacks exact current acknowledged challenge".into());}
         self.link.send(id,transport::encode_hd_combined_topology_host_message(binding,transport::HdCombinedTopologyHostMessage::Grant(c)).map_err(error)?)?;
         self.hd_combined_topology.grant=Some((binding,c));Ok(true)
+    }
+    pub(crate) fn hd_combined_dynamic_current_sent(&self)->Option<&transport::HdCombinedDynamicFrame>{
+        let p=self.hd_combined_topology.dynamic_sent.back()?;
+        (self.offered_hd_combined_topology()==Some((p.binding(),p.frontier().challenge))
+            &&self.sequence()==p.frontier().source&&self.world_time_sent==Some(p.clock())).then_some(p)
+    }
+    pub(crate) fn hd_combined_dynamic_acknowledged(&self,binding:SessionBinding,c:transport::HdCombinedTopologyChallenge)->bool{
+        self.offered_hd_combined_topology()==Some((binding,c))&&self.hd_combined_topology.dynamic_ack.is_some_and(|f|f.challenge==c)
+    }
+    /// A bounded actual successfully queued frontier history admits a delayed
+    /// exact initial ACK without freezing the owner clock. No perpetual ACK
+    /// stream, and no changing duplicate or retained old binding can grant.
+    pub(crate) fn publish_hd_combined_dynamic(&mut self,frame:transport::HdCombinedDynamicFrame)->Result<bool,String>{
+        let Some((id,binding))=self.active else{return Ok(false);};let f=frame.frontier();
+        if frame.binding()!=binding||self.offered_hd_combined_topology()!=Some((binding,f.challenge))
+            ||self.sequence()!=f.source||self.world_time_sent!=Some(frame.clock()){
+            return Ok(false);
+        }
+        let mut distinct=true;
+        if let Some(old)=self.hd_combined_topology.dynamic_sent.back(){distinct=old.accept_same_lease_successor(&frame).map_err(error)?;}
+        else if let Some(old)=self.hd_combined_topology.dynamic_retired.as_ref(){
+            if f.frame<=old.frontier().frame{return Ok(false);}
+            old.accept_rebound_successor(&frame).map_err(error)?;
+        }
+        if !distinct&&self.hd_combined_topology.dynamic_ack.is_some(){return Ok(false);}
+        let bytes=transport::encode_hd_combined_dynamic_host_message(binding,&transport::HdCombinedDynamicHostMessage::Frame(frame.clone())).map_err(error)?;
+        if !self.link.try_send_hd_dynamic(id,bytes){return Ok(false);}
+        if distinct{
+            const RECENT:usize=32;
+            if self.hd_combined_topology.dynamic_sent.len()>=RECENT{self.hd_combined_topology.dynamic_sent.pop_front();}
+            self.hd_combined_topology.dynamic_sent.push_back(frame);
+        }Ok(true)
     }
     pub(crate) fn revoke_hd_combined_topology(&mut self,binding:SessionBinding)->Result<bool,String>{
         let Some((id,current))=self.active else{return Ok(false);};
@@ -2773,6 +2844,15 @@ impl PreviewCoopHost {
                 }
             }return Ok(None);
         }
+        if transport::is_hd_combined_dynamic_frame(bytes){
+            if !self.hd_combined_topology.selected{return Err("unsolicited combined dynamic Guest message".into());}
+            match transport::decode_hd_combined_dynamic_guest_message(binding,bytes).map_err(error)?{
+                transport::HdCombinedDynamicGuestMessage::Ack(f)=>self.hd_combined_topology.accept_dynamic_ack(binding,f),
+                transport::HdCombinedDynamicGuestMessage::Revoke(f)=>{
+                    if self.hd_combined_topology.offer==Some((binding,f.challenge))&&self.hd_combined_topology.dynamic_known(f){self.reset_industry_topology();}
+                }
+            }return Ok(None);
+        }
         if transport::is_hd_combined_topology_frame(bytes){
             if !self.hd_combined_topology.selected{return Err("unsolicited combined HD topology message".into());}
             match transport::decode_hd_combined_topology_guest_message(binding,bytes).map_err(error)?{
@@ -3497,14 +3577,29 @@ struct GuestHdCombinedTopology{
     packet:Option<transport::HdCombinedTopologyOffer>,
     ack:Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>,
     grant:Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>,
+    dynamic:Option<transport::HdCombinedDynamicFrame>,dynamic_ack:Option<transport::HdCombinedDynamicFrontier>,dynamic_ack_at:Option<Instant>,
+    dynamic_retired:Option<transport::HdCombinedDynamicFrame>,
 }
 impl GuestHdCombinedTopology{
-    fn clear(&mut self){self.offer=None;self.packet=None;self.ack=None;self.grant=None;}
+    fn clear(&mut self){
+        if let Some(last)=self.dynamic.take(){self.dynamic_retired=Some(last);}
+        self.dynamic_ack=None;self.dynamic_ack_at=None;self.offer=None;self.packet=None;self.ack=None;self.grant=None;
+    }
     fn ready(&self,binding:Option<SessionBinding>)->bool{
-        self.selected&&self.grant.is_some_and(|(b,c)|binding==Some(b)&&self.offer==Some((b,c))&&self.ack==Some((b,c)))
+        self.selected&&self.grant.is_some_and(|(b,c)|binding==Some(b)&&self.offer==Some((b,c))&&self.ack==Some((b,c))
+            &&self.dynamic_ack.is_some_and(|f|f.challenge==c))
     }
     fn accept_grant(&mut self,b:SessionBinding,c:transport::HdCombinedTopologyChallenge){
-        if self.selected&&self.offer==Some((b,c))&&self.ack==Some((b,c)){self.grant=Some((b,c));}
+        if self.selected&&self.offer==Some((b,c))&&self.ack==Some((b,c))&&self.dynamic_ack.is_some_and(|f|f.challenge==c){self.grant=Some((b,c));}
+    }
+    fn accept_dynamic(&mut self,p:transport::HdCombinedDynamicFrame)->Result<(),String>{
+        if !self.selected||self.offer!=Some((p.binding(),p.frontier().challenge)){return Ok(());}
+        if let Some(old)=self.dynamic.as_ref(){if !old.accept_same_lease_successor(&p).map_err(error)?{return Ok(());}}
+        else if let Some(old)=self.dynamic_retired.as_ref(){
+            if p.frontier().frame<=old.frontier().frame{return Ok(());}
+            old.accept_rebound_successor(&p).map_err(error)?;
+        }
+        self.dynamic=Some(p);Ok(())
     }
     fn accept_offer(&mut self,p:transport::HdCombinedTopologyOffer){
         let b=p.binding();let c=p.challenge();
@@ -3997,7 +4092,8 @@ impl PreviewCoopGuest {
     }
     pub(crate) fn industry_topology_selected(&self)->bool{self.industry_topology.selected||self.hd_combined_topology.selected}
     pub(crate) fn industry_topology_control_ready(&self)->bool{
-        if self.hd_combined_topology.selected{return !self.recovering&&self.replica.is_some()&&self.hd_combined_topology.ready(self.binding);}
+        if self.hd_combined_topology.selected{return !self.recovering&&self.replica.is_some()&&self.hd_combined_topology.ready(self.binding)
+            &&self.hd_combined_dynamic_current().is_some();}
         if !self.industry_topology.selected{return true;}
         !self.recovering&&self.replica.is_some()&&self.industry_topology.ready(self.binding)
     }
@@ -4012,6 +4108,25 @@ impl PreviewCoopGuest {
         let packet=self.hd_combined_topology.packet.as_ref()?;
         if row!=(packet.binding(),packet.challenge()){self.hd_combined_topology.packet=None;return None;}
         self.hd_combined_topology.packet.take()
+    }
+    pub(crate) fn hd_combined_dynamic_current(&self)->Option<&transport::HdCombinedDynamicFrame>{
+        let p=self.hd_combined_topology.dynamic.as_ref()?;let f=p.frontier();
+        (self.hd_combined_topology_challenge()==Some((p.binding(),f.challenge))&&self.sequence()==Some(f.source)
+            &&self.confirmed_world_time()==Some(p.clock())).then_some(p)
+    }
+    pub(crate) fn hd_combined_dynamic_acknowledged(&self)->bool{
+        self.hd_combined_topology_challenge().is_some_and(|(_,c)|self.hd_combined_topology.dynamic_ack.is_some_and(|f|f.challenge==c))
+    }
+    pub(crate) fn ack_hd_combined_dynamic(&mut self,binding:SessionBinding,f:transport::HdCombinedDynamicFrontier)->Result<bool,String>{
+        if self.hd_combined_dynamic_current().is_none_or(|p|p.binding()!=binding||p.frontier()!=f){return Err("combined dynamic ACK needs exact current applied read".into());}
+        // Retry only while the initial reliable Grant is pending; a long
+        // delayed ACK outside the bounded Host recent window may otherwise
+        // strand admission. No per-render reliable live ACK stream.
+        if self.hd_combined_topology.grant.is_some()||self.hd_combined_topology.dynamic_ack_at.is_some_and(|at|at.elapsed()<Duration::from_millis(250)){
+            return Ok(false);
+        }
+        self.link.send(1,transport::encode_hd_combined_dynamic_guest_message(binding,transport::HdCombinedDynamicGuestMessage::Ack(f)).map_err(error)?)?;
+        self.hd_combined_topology.dynamic_ack=Some(f);self.hd_combined_topology.dynamic_ack_at=Some(Instant::now());Ok(true)
     }
     pub(crate) fn hd_combined_topology_acknowledged(&self)->bool{
         self.hd_combined_topology_challenge().is_some_and(|row|self.hd_combined_topology.ack==Some(row))
@@ -4352,7 +4467,7 @@ impl PreviewCoopGuest {
     }
     fn incoming(&mut self, bytes: &[u8]) -> Result<Option<GuestEvent>, String> {
         let Some(binding) = self.binding else {
-            if transport::is_industry_topology_frame(bytes)||transport::is_hd_combined_topology_frame(bytes){return Err("mandatory industry topology before actual Welcome".into());}
+            if transport::is_industry_topology_frame(bytes)||transport::is_hd_combined_topology_frame(bytes)||transport::is_hd_combined_dynamic_frame(bytes){return Err("mandatory industry topology before actual Welcome".into());}
             if transport::is_any_story_host_frame(bytes)||transport::is_story_request(bytes)||transport::is_action_frame(bytes)||transport::is_equipment_frame(bytes)
                 ||transport::is_remote_host_breath_frame(bytes)||transport::is_remote_host_tools_frame(bytes)||transport::is_industry_view_frame(bytes){return Ok(None);}
             let binding=if let Some((radius,resolution))=self.compact_shape{
@@ -4401,6 +4516,19 @@ impl PreviewCoopGuest {
         if transport::is_remote_host_tools_frame(bytes){return Ok(self.incoming_remote_host_tools(binding,bytes));}
         if transport::is_action_frame(bytes){return Ok(self.incoming_action_reply(binding,bytes));}
         if transport::is_equipment_frame(bytes){return Ok(self.incoming_equipment_reply(binding,bytes));}
+        if transport::is_hd_combined_dynamic_frame(bytes){
+            if !self.hd_combined_topology.selected{return Err("unsolicited combined HD dynamic observation".into());}
+            let message=transport::decode_hd_combined_dynamic_host_message(binding,bytes).map_err(error)?;
+            if self.recovering{return Ok(None);}
+            match message{
+                transport::HdCombinedDynamicHostMessage::Frame(p)=>self.hd_combined_topology.accept_dynamic(p)?,
+                transport::HdCombinedDynamicHostMessage::Revoke(f)=>{
+                    if self.hd_combined_topology.offer==Some((binding,f.challenge)){
+                        self.hd_combined_topology.clear();
+                    }
+                }
+            }return Ok(None);
+        }
         if transport::is_hd_combined_topology_frame(bytes){
             if !self.hd_combined_topology.selected{return Err("unsolicited combined HD topology offer".into());}
             let message=transport::decode_hd_combined_topology_host_message(binding,bytes).map_err(error)?;
