@@ -1278,13 +1278,13 @@
     },
     {
       "task": "E249-READONLY-FROST-ADAPTER",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_vegetation_caps.rs"
       ],
-      "note": "Jan core takeover: adapt existing presenters to immutable confirmed marks, exact float host and guest, no second owner; other touched ready scopes remain Core provenance and are explicitly noted.",
-      "updated": "2026-12-29T11:53:20+00:00"
+      "note": "Six presenter files edited; static QA checks underway, no test execution.",
+      "updated": "2026-12-29T11:56:46+00:00"
     },
     {
       "task": "E249-COMMON-CHECKPOINT",
@@ -1307,6 +1307,20 @@
       ],
       "note": "Actual optional owner-tree packaging candidate in old Ready packager paths under Jan core takeover, preserves old default until E281 geometry; static QA only.",
       "updated": "2026-12-29T11:56:16+00:00"
+    },
+    {
+      "task": "E251-WETNESS-MATERIAL",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_materials.rs",
+        "src/forest_planet/global_wetness.rs",
+        "assets/forest_preview/global_ground.wesl",
+        "assets/forest_preview/local_frost.wesl",
+        "docs/abnahme/E251.md"
+      ],
+      "note": "Disjoint material-only implementation in single checkout. Existing approved earth/snow render paths, confirmed thaw delta visual state, no gameplay/economy modification or GPU.",
+      "updated": "2026-12-29T11:56:47+00:00"
     }
   ],
   "acks": [
@@ -1344,5 +1358,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T11:56:17+00:00"
+  "reported_at": "2026-12-29T11:56:48+00:00"
 }
