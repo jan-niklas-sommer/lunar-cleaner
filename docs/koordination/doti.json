@@ -1394,18 +1394,6 @@
       ],
       "note": "One canonical external spend ledger and explicit extended checkpoint; use real typed fleet/industry/research proofs, validated world/profile/frontier and exact total. No raw arbitrary spend bypass, no silent migration, no native shared edits. GlobalCheckpoint inherited ready access only when coordinated.",
       "updated": "2026-12-29T12:26:33+00:00"
-    },
-    {
-      "task": "E265-FIELDBOOK-MARKER",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "assets/studio/cozy/menus/fieldbook-profile.txt",
-        "assets/studio/cozy/menus/.gitattributes",
-        "tools/forest_fieldbook_assets.py"
-      ],
-      "note": "Exact LF text marker tracked and verified as eighteenth menu file. Native reads marker without new Rust dependency. No package staging.",
-      "updated": "2026-12-29T12:29:32+00:00"
     }
   ],
   "acks": [
@@ -1443,5 +1431,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:29:33+00:00"
+  "reported_at": "2026-12-29T12:30:25+00:00"
 }
