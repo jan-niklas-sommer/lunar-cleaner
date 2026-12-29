@@ -1823,15 +1823,15 @@
     },
     {
       "task": "E252-REAL-CABIN-FILL",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_cabin_fill.rs",
         "src/forest_planet/preview_world_support.rs",
         "docs/abnahme/E252-cabin-fill.md"
       ],
-      "note": "Single existing actual covered cabin+warm original lamp diffuse indoor probe; tiny read-only exact supported building bounds getter, no second source",
-      "updated": "2026-12-29T15:39:58+00:00"
+      "note": "59a04da0 bounded actual source, hook 8ccbe796, static QA no blocker, native E250 proof pending",
+      "updated": "2026-12-29T16:05:46+00:00"
     },
     {
       "task": "E249-COMPACT-EXTENDED-COMMON",
@@ -1894,6 +1894,25 @@
       ],
       "note": "Existing shared late pool actual accepted original dry remote Hauch with exact neutral clearance; no competing swim-specific edits or fake impact",
       "updated": "2026-12-29T16:01:57+00:00"
+    },
+    {
+      "task": "E254-WET-REFLECTION-SOURCE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_water.rs",
+        "src/forest_planet/global_streaming_render.rs",
+        "src/forest_planet/global_materials.rs",
+        "src/forest_planet/global_wet_mirror.rs",
+        "assets/forest_preview/global_water.wesl",
+        "assets/forest_preview/global_reflection.wesl",
+        "assets/forest_preview/global_ground.wesl",
+        "assets/forest_preview/global_melt_wetness.wesl",
+        "assets/forest_preview/global_wet_mirror.wesl",
+        "docs/abnahme/E254-wet-reflection.md"
+      ],
+      "note": "Exact shared existing real water HDR/depth ray helper and opt-in same-depth wet Ground material only, no second camera/geometry, no native activation; bounded fallback",
+      "updated": "2026-12-29T16:05:47+00:00"
     }
   ],
   "acks": [
@@ -1955,5 +1974,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:04:19+00:00"
+  "reported_at": "2026-12-29T16:05:47+00:00"
 }
