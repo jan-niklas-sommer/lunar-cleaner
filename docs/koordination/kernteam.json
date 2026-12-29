@@ -1495,6 +1495,14 @@
       "text": "Exact cap scope release acknowledged. Will reproduce at 15781d67 (no cap file changes since earlier audited pin) in separate existing CPU checkout, after scoped swim fixture exact reuse; only then reserve one cap file if actual fail. No extra GPU.",
       "commit": "15781d67",
       "at": "2026-12-29T16:09:29+00:00"
+    },
+    {
+      "id": "kernteam-84fb32a03d6b",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Swim lifecycle exact 76c8364e, actual compile + 4 unique intended regressions green; broad lifecycle filter unrelated audio setup FAIL due FOREST_ASSET_ROOT unset, documented (no fake broader PASS). 2 exact native_swim tests rerun + ego role test; owned cleanup, same/guest role, foreign root preserved. Two-file cherry-pick 84ca2225 to Main, return both source paths; live external instances/branch untouched. Native menu/role rejoin still pending; extra heat/audio/entered_water separate. Cap actual reproduction next.",
+      "commit": "76c8364e",
+      "at": "2026-12-29T16:10:55+00:00"
     }
   ],
   "claims": [
@@ -1796,17 +1804,6 @@
       ],
       "note": "Exact source a2384a30 / stage70380e6a actual V3 5/5 all 13 imports and legacy E286 collision 2/2, docs geometry-v3; no production/native integration claim",
       "updated": "2026-12-29T14:34:27+00:00"
-    },
-    {
-      "task": "E250-FIX-SWIM-LIFECYCLE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_swim_view.rs",
-        "src/forest_planet/global_swim_view.rs"
-      ],
-      "note": "Doti explicit d354de08ce65, confirmed exact early-return/latch bug, external swim branch observed clean for these paths; fix in own QA worktree only, no fieldbook/other live game edits",
-      "updated": "2026-12-29T15:59:39+00:00"
     }
   ],
   "acks": [
@@ -1956,5 +1953,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:09:30+00:00"
+  "reported_at": "2026-12-29T16:10:56+00:00"
 }
