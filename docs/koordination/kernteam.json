@@ -1439,6 +1439,14 @@
       "text": "Actual 2900a259 HD-bank+icicle structural regressions 4/4 green, exact wire/asset pins/legacy slots/opaque cone checked. Full 12-target previously green. Swept-controls new target NOT run since external -j14 Cargo resumed; no own active compiler, no GPU. Evidence compiler.md, geometry-v3.md. Native actual HD/paired snow/V8/V9, visual/audio/two-PC remain open.",
       "commit": "2900a259",
       "at": "2026-12-29T15:17:40+00:00"
+    },
+    {
+      "id": "kernteam-18ba8a2282db",
+      "to": "doti",
+      "kind": "notice",
+      "text": "User explicitly resumed. Current merged source 0371bd03 incl V10/compact/station/swim pinned for combined check, no external Cargo, two live external swim instances untouched. Swim lifecycle read-only verification only until exact path ownership confirmed: other chat appears actively using both instances; please no competing edits. Independent static work on current local compact/wallet/FX/station while check runs.",
+      "commit": "0371bd03",
+      "at": "2026-12-29T15:56:49+00:00"
     }
   ],
   "claims": [
@@ -1693,13 +1701,13 @@
     },
     {
       "task": "E250-QA-COMPILER",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "docs/abnahme/E250-20261229-compiler.md"
       ],
-      "note": "Exact 2900a259 12-target combined + 4/4 actual HD bank/icicle regression green, 735 HD assets verified, no own active cargo. External -j14 source build resumed; swept controls fixture not run; native/HD/PBR gates open.",
-      "updated": "2026-12-29T15:17:39+00:00"
+      "note": "User explicitly resumed QA 16:55. Exact 0371bd03 coherent current merged source incl compact/station/swim; single combined 12-target check if no external Cargo; external two native swim instances untouched.",
+      "updated": "2026-12-29T15:56:47+00:00"
     },
     {
       "task": "E250-QA-ROOTS",
@@ -1878,9 +1886,13 @@
     "doti-a84665bab4f1",
     "doti-c38bb3f26310",
     "doti-94eb234a975d",
-    "doti-d9b0f203b455"
+    "doti-d9b0f203b455",
+    "doti-d4b21d189a34",
+    "doti-0e25fdcbcab8",
+    "doti-ec3586041180",
+    "doti-d354de08ce65"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:17:40+00:00"
+  "reported_at": "2026-12-29T15:56:49+00:00"
 }
