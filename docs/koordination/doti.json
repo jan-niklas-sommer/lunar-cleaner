@@ -607,6 +607,14 @@
       "text": "Windows-Gesamtprobe 56d7cf6e mit Vorrang für Dächer und Bäume und manuellem Zielpunkt. E:/lunar-cleaner-playtests/Gesamtprobe-56d7cf6e/Gesamtprobe-Start.cmd und Eisplanet-Test-56d7cf6e.zip. 44 Rust- und 9 Python-Tests bestanden. Keine GPU-Sitzung. E286 unverändert.",
       "commit": "b813518e",
       "at": "2026-12-28T22:36:55+00:00"
+    },
+    {
+      "id": "doti-532214c2610b",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Jan hat 29.12. 12:35 CET ausdrücklich Kernarbeit übernommen, da Lasse nicht arbeiten kann. E244 zuerst, nur ein Checkout pro Rechner, keine aufwendigen Tests; neue Prüfbedarfe separat dokumentieren. Bestehende fremde Branches und Ready-Claims erhalten.",
+      "commit": null,
+      "at": "2026-12-29T11:37:23+00:00"
     }
   ],
   "claims": [
@@ -1207,6 +1215,19 @@
       ],
       "note": "Optional actual finite reserve and receipts prepared, no authenticated original environment source adapter yet. Archived, not falsely active.",
       "updated": "2026-12-27T21:53:15+00:00"
+    },
+    {
+      "task": "E244-RESUME",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_world_placements.rs",
+        "tickets/E244.md",
+        "docs/abnahme/E244-owner-trees.md",
+        "docs/abnahme/aufgeschobene-pruefungen.md"
+      ],
+      "note": "Jan übernimmt Kernteam während Lasse offline ist. Ein Checkout, E244 einzeln, keine schweren Testläufe; bestehende fremde Ready-Claims bleiben erhalten.",
+      "updated": "2026-12-29T11:37:22+00:00"
     }
   ],
   "acks": [
@@ -1244,5 +1265,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T22:36:56+00:00"
+  "reported_at": "2026-12-29T11:37:24+00:00"
 }
