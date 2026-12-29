@@ -10,7 +10,6 @@ use std::collections::{BTreeMap,BTreeSet};
 
 const MAX_PRIOR:usize=4;
 const FADE_S:f64=0.24;
-const BAND_M:f32=4.;
 #[derive(Clone,Copy,Debug,PartialEq)]
 struct Key{world:replica::WorldIdentity,generation:u64,source:u64,marks:global_object_frost::ObjectPresentationStamp,camera:Entity,quality:CozyQuality}
 #[derive(Clone,Copy)]
@@ -215,10 +214,9 @@ fn old_current(world:&World,p:&RetiredTerrainPair,expected_old:&Transform,expect
         &&source_components(world,old,expected_new,c)
 }
 fn range_pair(pose:&Transform,c:Current,progress:f32)->Option<(VisibilityRange,VisibilityRange)>{
-    let d=pose.translation.distance(c.eye);if !d.is_finite()||d<BAND_M+1.{return None;}
-    let low=d-BAND_M*progress;let high=low+BAND_M;
-    Some((VisibilityRange{start_margin:0. ..0.01,end_margin:low..high,use_aabb:false},
-        VisibilityRange{start_margin:low..high,end_margin:10000. ..10001.,use_aabb:false}))
+    // Both actual Earth/snow pairs were proven to use precisely this
+    // propagated mesh origin. Same fixed cache-safe palette as decor.
+    fade_palette::pair(pose.translation.distance(c.eye),progress)
 }
 fn publish(world:&mut World,p:&RetiredTerrainPair,c:Current,previous:Option<&Active>)->Option<Active>{
     let marker=p.marker();let id=p.new.request.spec.id;
@@ -242,13 +240,23 @@ fn publish(world:&mut World,p:&RetiredTerrainPair,c:Current,previous:Option<&Act
     // fully opaque after the core's exact incoming-range restoration.
     if !world.resource_mut::<GlobalStreamRender>().terrain_fade_presented(marker){return None;}
     for e in [p.old.earth,p.old.shell]{
+        let lease=TerrainFadeRangeLease{owner:marker,range:outgoing.clone()};
+        let changed=world.get::<VisibilityRange>(e)!=Some(&outgoing)||world.get::<TerrainFadeRangeLease>(e)!=Some(&lease);
         let mut x=world.entity_mut(e);
-        x.insert((SceneContactTag::Ignore,NotShadowCaster,InheritedVisibility::VISIBLE,
-            GlobalTransform::from(pose),outgoing.clone(),TerrainFadeRangeLease{owner:marker,range:outgoing.clone()}));
+        if previous.is_none(){x.insert((SceneContactTag::Ignore,NotShadowCaster,InheritedVisibility::VISIBLE));}
+        x.get_mut::<GlobalTransform>().expect("preflighted old paired global pose").set_if_neq(GlobalTransform::from(pose));
+        if changed{x.insert((outgoing.clone(),lease));}
     }
-    world.entity_mut(p.old.earth).insert((pose,Visibility::Visible));
+    {
+        let mut old=world.entity_mut(p.old.earth);
+        old.get_mut::<Transform>().expect("preflighted old paired local pose").set_if_neq(pose);
+        if previous.is_none(){old.insert(Visibility::Visible);}
+    }
     for e in [p.new.earth,p.new.shell]{
-        world.entity_mut(e).insert((incoming.clone(),TerrainFadeRangeLease{owner:marker,range:incoming.clone()}));
+        let lease=TerrainFadeRangeLease{owner:marker,range:incoming.clone()};
+        if world.get::<VisibilityRange>(e)!=Some(&incoming)||world.get::<TerrainFadeRangeLease>(e)!=Some(&lease){
+            world.entity_mut(e).insert((incoming.clone(),lease));
+        }
     }
     Some(Active{marker,key:c.key,started,last_pose:pose})
 }

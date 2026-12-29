@@ -49,7 +49,7 @@ impl RetiredTerrainVisual{
 /// Exact native presentation-owned ranges. Core can immediately restore
 /// the canonical incoming meshes if the stream or Frost owner revokes a
 /// pair before the late native presenter gets another tick.
-#[derive(Component,Clone,Debug,PartialEq)]
+#[derive(Component,Clone,PartialEq)]
 pub(crate) struct TerrainFadeRangeLease{pub owner:RetiredTerrainVisual,pub range:VisibilityRange}
 #[derive(Clone,Debug)]
 pub(crate) struct RetiredTerrainPair{
@@ -167,8 +167,11 @@ fn source_actual(world:&World,s:&TerrainFadeSource,staged:bool)->bool{
 /// stays owned by GlobeSnow until claim; a never-claimed row removes its
 /// own shell handle in the already existing native adoption/clear path.
 fn restore_incoming(world:&mut World,owner:RetiredTerrainVisual){
-    for (entity,mesh) in [(owner.new_earth,owner.new_earth_mesh),(owner.new_shell,owner.new_shell_mesh)]{
-        if world.get::<Mesh3d>(entity).is_none_or(|m|m.0.id()!=mesh){continue;}
+    for entity in [owner.new_earth,owner.new_shell]{
+        // The exact Entity generation + this owner's actual lease marker
+        // is the range ownership, even if its Mesh3d was replaced in the
+        // same frame. Never strand our old partial range on a new mesh,
+        // never remove an independently replaced/foreign range.
         let Some(lease)=world.get::<TerrainFadeRangeLease>(entity).filter(|l|l.owner.same_source(owner))else{continue;};
         let exact=world.get::<VisibilityRange>(entity)==Some(&lease.range);
         let mut e=world.entity_mut(entity);

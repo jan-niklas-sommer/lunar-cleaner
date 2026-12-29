@@ -20,7 +20,6 @@ const MAX_RANGE_MESHES:usize=48;
 const MAX_PRIOR:usize=12;
 const MAX_ACTIVE:usize=3;
 const FADE_S:f64=0.24;
-const BAND_M:f32=4.;
 #[derive(Clone,Copy,Debug,PartialEq)]
 struct Key{world:replica::WorldIdentity,generation:u64,source:u64,marks:ObjectPresentationStamp,camera:Entity,quality:CozyQuality}
 #[derive(Clone,Copy)]
@@ -317,14 +316,11 @@ fn exact_pair(world:&World,pair:RetiredDecorPair,p:DecorPresence)->bool{
 }
 fn range(world:&World,entity:Entity,pair:RetiredDecorPair,outgoing:bool,c:Current,progress:f32)->Option<RangeLease>{
     let pos=world.get::<GlobalTransform>(entity)?.translation();let d=pos.distance(c.eye);
-    if !d.is_finite()||d<BAND_M+1.{return None;}
-    // Pinned PBR computes distance from this exact mesh local origin (not its
-    // bounding box). Center EACH primitive's common-width margins on that
-    // distance with the same eased phase. Positive outgoing and negative
-    // incoming Bayer thresholds complement despite different primitive origins.
-    let low=d-BAND_M*progress;let high=low+BAND_M;
-    let (start_margin,end_margin)=if outgoing{(0. ..0.01,low..high)}else{(low..high,10000. ..10001.)};
-    Some(RangeLease{entity,marker:DitherMesh{pair,outgoing},range:VisibilityRange{start_margin,end_margin,use_aabb:false}})
+    // The pinned render range table caches unique values for the ENTIRE
+    // lifetime of the app. Actual current mesh origins must all fit the
+    // shared fixed 32-value palette; no per-frame camera-derived margins.
+    let (out,inc)=fade_palette::pair(d,progress)?;
+    Some(RangeLease{entity,marker:DitherMesh{pair,outgoing},range:if outgoing{out}else{inc}})
 }
 fn make_ranges(world:&World,pair:RetiredDecorPair,old:&SceneRead,new:&SceneRead,c:Current,progress:f32)->Option<Vec<RangeLease>>{
     if old.meshes.len()+new.meshes.len()>MAX_RANGE_MESHES{return None;}
@@ -346,7 +342,7 @@ fn no_foreign_ranges(world:&mut World,owned:&[Active])->bool{
     true
 }
 fn install_ranges(world:&mut World,rows:&[RangeLease]){
-    for l in rows{world.entity_mut(l.entity).insert((l.marker,l.range.clone()));}
+    for l in rows{if !exact_lease(world,l){world.entity_mut(l.entity).insert((l.marker,l.range.clone()));}}
 }
 fn restore(world:&mut World,active:Active){
     for l in active.ranges{

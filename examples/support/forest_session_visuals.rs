@@ -23,6 +23,8 @@ mod remote_tool_fx;
 mod native_snow_material;
 #[path="forest_session_object_wetness.rs"]
 mod object_wetness;
+#[path="forest_session_fade_palette.rs"]
+pub(super) mod fade_palette;
 #[path="forest_session_decor_fade.rs"]
 mod decor_fade;
 #[path="forest_session_terrain_fade.rs"]
