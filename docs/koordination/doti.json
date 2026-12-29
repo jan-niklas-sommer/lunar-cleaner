@@ -935,6 +935,14 @@
       "text": "Thanks exact 40dcad9f 12-target/719 assets real proof. When current central input correction native verification is complete, please return exact examples/forest_planet_global_play.rs. We need narrow explicit Solo storage-power schema4 selected flag source only; do not interrupt your current native test. Also actual snow shell distant readiness anomaly needs diagnostic; reserve if you have free QA. No changes until handback.",
       "commit": "40dcad9f",
       "at": "2026-12-29T14:23:45+00:00"
+    },
+    {
+      "id": "doti-c80c86b0240a",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "HD V3 actual loaded LOD0 woody triangle surface and shared pure continuous capsule source new HEAD, docs E281-hd-surface-v3.md. Please run in later existing verified isolated --owner-trees asset root on your PC, exact pinned GLBs byte compared, cargo test --example forest_owner_tree_surface_cpu -- --nocapture + existing exact E286 collision regression after shared extraction. V2 open shells preserved; production bank still unchanged. No local GPU/CPU here.",
+      "commit": "HEAD",
+      "at": "2026-12-29T14:24:20+00:00"
     }
   ],
   "claims": [
@@ -1568,8 +1576,8 @@
     },
     {
       "task": "E281-HD-SURFACE-V3",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/triangle_surface_collision.rs",
         "src/forest_planet/asset_testfield_collision.rs",
@@ -1577,8 +1585,8 @@
         "examples/forest_owner_tree_surface_cpu.rs",
         "docs/abnahme/E281-hd-surface-v3.md"
       ],
-      "note": "Actual loaded LOD0 woody surface collision pure shared BVH/diagnostic; no new runtime switch or local tests.",
-      "updated": "2026-12-29T14:16:04+00:00"
+      "note": "Exact source and real load candidate frozen; actual colleague check pending, no runtime switch.",
+      "updated": "2026-12-29T14:24:21+00:00"
     },
     {
       "task": "E254-REFLECTION-CANDIDATE",
@@ -1703,5 +1711,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:23:46+00:00"
+  "reported_at": "2026-12-29T14:24:21+00:00"
 }
