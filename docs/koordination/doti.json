@@ -1852,22 +1852,6 @@
       "updated": "2026-12-29T15:37:05+00:00"
     },
     {
-      "task": "E268-NORMAL-STATION-ACTIVATION",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_interface.rs",
-        "examples/support/forest_session_fleet.rs",
-        "examples/support/forest_session_industry_runtime.rs",
-        "examples/support/forest_session_station_activation.rs",
-        "docs/abnahme/E268-normal-station-native.md"
-      ],
-      "note": "67f82668 actual selected original V5 station, real seat and clearance, private slot; central purchase and QA remain",
-      "updated": "2026-12-29T16:33:20+00:00"
-    },
-    {
       "task": "E268-NATIVE-STATION-PROOF",
       "slot": null,
       "state": "ready",
@@ -1966,6 +1950,17 @@
       ],
       "note": "Exact immutable current staged candidate required real assets/license closure, no production switch or build",
       "updated": "2026-12-29T16:33:51+00:00"
+    },
+    {
+      "task": "E249-COMPACT-STATION-NATIVE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_station_activation.rs",
+        "docs/abnahme/E249-compact-station-native.md"
+      ],
+      "note": "Exact explicit selected compact station pending/original guard and cold restore; no central selector until coordinated",
+      "updated": "2026-12-29T16:34:33+00:00"
     }
   ],
   "acks": [
@@ -2027,5 +2022,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:33:51+00:00"
+  "reported_at": "2026-12-29T16:34:33+00:00"
 }
