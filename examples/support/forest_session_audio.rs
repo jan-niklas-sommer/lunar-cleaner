@@ -198,7 +198,11 @@ pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick
             // identical accepted native visual decision, if current there.
             r.controls_enabled=false;r.held=false;r.supported=false;r.local_confirmed_change=None;
             if v9_guest{
-                if let Some((eq,tool,offer))=play.controls.guest_equipped_tool(&play.bridge){
+                // Configured V10 uses the one specialized original cue bank
+                // and exact owner lifecycle. Keep only ambient/grounded steps
+                // in the generic direct controller; no duplicate activation.
+                if let Some((eq,tool,offer))=play.controls.guest_equipped_tool(&play.bridge)
+                    .filter(|(_,t,_)|matches!(&t.effect,preview_economy::ForestHeatEffect::Direct)){
                     r.guest_equipment_v9=Some(eq);r.controls_enabled=input.local.controls_enabled&&!input.local.shop_open
                         &&!input.simulation_paused&&play.bridge.guest_equipment_pending().is_none();
                     // Held is only a release/stop gate for a real existing
