@@ -15,7 +15,7 @@ Voxel-/Volumenwelt als Produkt verworfen; nur historische Referenz, kein zweiter
 | [E247 · Spielbarer Waldplanet-Vertical-Slice statt Voxelkrater](E247.md) | E244 E245 E246 E276 E277 E278 E280 E281 |
 | [E248 · Story, Siedlungs-Erwachen und flächenbasierte Progression](E248.md) | E247 |
 | [E249 · Versioniertes Waldplanet-Save, Host-Deltas und Rejoin](E249.md) | E247 E248 |
-| [E250 · Waldplanet: Gesamtspiel und Performance auf Referenzhardware](E250.md) | E248 E249 E256 E271 E287 |
+| [E250 · Waldplanet: Gesamtspiel und Performance auf Referenzhardware](E250.md) | E248 E249 E256 E271 E287 E288 |
 
 ### Waldplanet · Cozy-Art-Pass und Grafik-Polishing (Auftraggeber 28.12.2026)
 
@@ -87,6 +87,7 @@ G-Klasse nur Transport; sichtbare einzigartige Schneeschmelzgeräte mit 3D-Effek
 | [E284 · Waldplanet: Fahrzeug-Schneeschmelze: echte 3D-VFX und sichtbares Kontaktfeedback](E284.md) | E273 E283 |
 | [E285 · Waldplanet: UFO: charakteristischer wabernder Sci-Fi-Klang](E285.md) | E274 |
 | [E287 · Waldplanet: GTA-artige Luftsteuerung und spaßiges Fahrzeugfahrwerk](E287.md) | E267 |
+| [E288 · Waldplanet: Spielerfahrzeuge ohne Energieverbrauch, Energie ausschließlich für autonome Roboter](E288.md) | E267 |
 
 
 **Abnahme für alle Tickets** · Der Hauptagent entscheidet nach [AGENTS.md](../AGENTS.md#abnahme-vor-dem-merge). Persönliches Playtest-Feedback blockiert weder Abschluss noch Folgeaufträge. Fehlende Pflichtnachweise und Mängel bleiben Blocker.
