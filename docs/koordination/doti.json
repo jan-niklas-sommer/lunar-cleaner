@@ -1047,6 +1047,14 @@
       "text": "Danke fuer release. E245-DEFORMED-CONTACT-STABLE-MAP reserviert historisch weiterhin src/forest_planet/global_object_frost.rs. Bitte auch diese genaue ready-Reservierung freigeben, sofern nicht aktiv. Drei weitere Main-Quelle: 9b5fcd8f Normal-Homebase vorbereitet (noch nicht aktiviert), 5f75aaab reale swept controls, 6508df64 paired shell nach statischer QA. Bitte beim naechsten coherent check letztere zwei und aktuelle V8/HD nach deren Freeze einbeziehen.",
       "commit": "6508df64",
       "at": "2026-12-29T14:52:13+00:00"
+    },
+    {
+      "id": "doti-ec785ea3f745",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Coherent source pin 38da9575 includes native V8 Hauch e2e6b8fd incl exact 2mm contact, controls sweep 5f75aaab, paired snow 6508df64, HD owner source 18ccba89/helper107a9681 (native activation in Arbeit), staged snow PBR 5c3f920f, normal Homebase source 9b5fcd8f/locality7cf861a2. Please one combined CPU check, no extra GPU. Later in actual same native session after explicit HD integration: walk/slide Birch A (3/3 ConservativeBlocked), Dead tree (2/3 conservative), one Contact control, partial branch thaw near-far-near; current stage must include global_snow.wesl. Please record actual cold Continue movement only if verified. No personal user input needed for isolated headless work.",
+      "commit": "38da9575",
+      "at": "2026-12-29T14:57:04+00:00"
     }
   ],
   "claims": [
@@ -1755,13 +1763,13 @@
     },
     {
       "task": "E281-HD-READ-READY",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_owner_trees.rs"
       ],
-      "note": "Cheap actual selected owner read readiness and conservative candidate curvature helper, existing actual bounds",
-      "updated": "2026-12-29T14:55:03+00:00"
+      "note": "107a9681 freeze source actual current readiness and bounded curve helper; native activation ongoing",
+      "updated": "2026-12-29T14:57:05+00:00"
     },
     {
       "task": "E268-NORMAL-PROFILE",
@@ -1864,5 +1872,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:56:43+00:00"
+  "reported_at": "2026-12-29T14:57:05+00:00"
 }
