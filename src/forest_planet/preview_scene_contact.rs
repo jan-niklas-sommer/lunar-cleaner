@@ -127,6 +127,13 @@ impl SceneContactQuery<'_, '_> {
         &self,
         aim: AimRay,
     ) -> Result<Vec<SurfaceHit>, SceneContactError> {
+        self.collect_with_surfaces_filtered(aim, |_| true)
+    }
+    /// Cosmetic callers may restrict the existing exact contact query to a
+    /// bounded, currently verified authored scene hierarchy. No change to
+    /// canonical thaw queries, ray math, surface coverage, or heat authority.
+    pub(crate) fn collect_with_surfaces_filtered(&self,aim:AimRay,mut include:impl FnMut(Entity)->bool)
+        ->Result<Vec<SurfaceHit>,SceneContactError> {
         let ray = Ray3d::new(
             aim.origin(),
             Dir3::new(aim.direction()).expect("validated AimRay"),
@@ -134,6 +141,7 @@ impl SceneContactQuery<'_, '_> {
         let mut budget = MAX_CONTACT_TRIANGLES;
         let mut hits = Vec::new();
         for (entity, mesh3d, global, visibility, aabb, tag, tree) in &self.tagged {
+            if !include(entity) {continue;}
             let Some(kind) = tag.kind() else {
                 continue;
             };

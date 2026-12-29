@@ -330,6 +330,14 @@ impl SupportedBuilding {
     }
 }
 
+/// Conservative scene-candidate classification for cosmetic weather only.
+/// Being inside the authored floor/walls is NOT a roof or closed-door proof.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum WeatherSupportSite {
+    Exterior,
+    InteriorCandidate { id:PlacementId, frame:BuildingFrame, roof_min_y:f64 },
+    Uncertain,
+}
 #[derive(Default)]
 pub struct WorldSupport {
     villages: BTreeMap<VillageId, Vec<SupportedBuilding>>,
@@ -414,6 +422,32 @@ impl WorldSupport {
     }
     pub fn buildings(&self) -> impl Iterator<Item = &SupportedBuilding> {
         self.villages.values().flatten()
+    }
+    /// Existing authored collision/support only. Excludes remote buildings
+    /// without assuming that a resident building makes the whole valley indoors.
+    /// An actual active roof triangle is required by the weather presenter.
+    pub fn weather_support_site(&self,eye_body:DVec3)->WeatherSupportSite {
+        let Some(direction)=eye_body.try_normalize().filter(|d|d.is_finite()) else {return WeatherSupportSite::Uncertain;};
+        // Separately installed showcase homebase has its own roof/door contract;
+        // never infer that exterior or an ordinary cabin from its absence here.
+        if self.homebase.is_some() {return WeatherSupportSite::Uncertain;}
+        let mut result=WeatherSupportSite::Exterior;
+        for b in self.buildings().filter(|b|b.nearby(direction)) {
+            let q=b.frame.to_local(eye_body);
+            let Some(floor)=b.data.boxes.iter().find(|x|x.name=="Boden").map(bounds) else{return WeatherSupportSite::Uncertain;};
+            // Fixed authored wall plates, not an inferred room size from a GLB name.
+            let wall_top=b.data.boxes.iter().filter(|x|x.name.starts_with("Wand_")).map(|x|bounds(x)[3]).reduce(f64::min);
+            let Some(top)=wall_top else{return WeatherSupportSite::Uncertain;};
+            // E246 wall envelopes are 0.44m or less; 0.65m conservative inset
+            // also avoids claiming shelter on the threshold/open portal.
+            let inside=q.x>floor[0]+0.65&&q.x<floor[1]-0.65&&q.z>floor[4]+0.65&&q.z<floor[5]-0.65
+                &&q.y>floor[3]+0.15&&q.y<top-0.10;
+            if inside {
+                if matches!(result,WeatherSupportSite::InteriorCandidate{..}) {return WeatherSupportSite::Uncertain;}
+                result=WeatherSupportSite::InteriorCandidate{id:b.id,frame:b.frame,roof_min_y:top-0.15};
+            } else if matches!(result,WeatherSupportSite::Exterior) {result=WeatherSupportSite::Uncertain;}
+        }
+        result
     }
     pub fn village(&self, id: VillageId) -> Option<&[SupportedBuilding]> {
         self.villages.get(&id).map(Vec::as_slice)

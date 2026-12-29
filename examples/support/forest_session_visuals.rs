@@ -2,6 +2,8 @@
 //! E263 mounted tool, one E253 bounded pool, current E255/E264 owner reads.
 //! No invented outlet/open volume, sky clock, shelter or frost authority.
 use super::*;
+#[path="forest_weather_shelter.rs"]
+mod weather_shelter;
 use global_heat_lighting::{GlobalHeatLightingPlugin,HeatLightFrame,HeatLightingPresent,HeatObservation,HeatOwner,HeatQuality};
 use global_living_nature::{GlobalLivingNature,LivingNatureInput,LivingNatureQuality};
 use global_tool_presentation::{MountedToolRead,ToolSubmission};
@@ -102,11 +104,13 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     app.insert_resource(NativeVisualSession {generation:0,active:false,mount_generation:0,mounted_id:None,
         tool_input:None,prepared:None,weather_assets,weather:None,weather_frame:None,adjusted:None,wind:None,
         guest_binding:None,reset_living:false,living:GlobalLivingNature::new(seed),visor:None})
+        .init_resource::<weather_shelter::RoofWitnessState>()
         .add_plugins((global_tool_presentation::ToolPresentation(root),GlobalHeatLightingPlugin))
         .add_systems(PostStartup,close_global_tool_view)
         .add_systems(Update,submit_tool.after(native_book::book_sync).after(sync_snow).before(ToolPresent))
         .add_systems(Update,heat_submit.after(ToolPresent).before(HeatLightingPresent))
         .add_systems(Update,weather_tick.after(native_book::book_sync).after(sync_snow).before(apply_native_visual_rig))
+        .add_systems(PostUpdate,weather_shelter::tick.after(native_object_scene).before(living_tick))
         .add_systems(PostUpdate,living_tick.after(native_object_scene).before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
     if weather_assets {
         let radius=RADIUS as f32;
@@ -257,6 +261,7 @@ fn weather_tick(
     view:Res<WorldView>,pilot:Res<Pilot>,camera:Single<&Transform,With<GlobalCamera>>,time:Res<Time>,
     book:Res<cozy_menu::FieldState>,map:Res<native_interface::NativeMapFrame>,mut decorative:Option<ResMut<WeatherPresentation>>,
     fleet:Option<Res<fleet::Fleet>>,
+    roof:Res<weather_shelter::RoofWitnessState>,decor:Option<Res<GlobalDecorBridge>>,
 ) {
     let Some(play)=play.as_deref().filter(|p|state.active&&book.is_hidden()&&!map.blocks_input()&&p.history_ready&&p.snow_ready
         && fleet.as_ref().is_none_or(|f|!f.seated()&&!f.garage_open())
@@ -281,22 +286,23 @@ fn weather_tick(
     // Same confirmed E127 wind/phase for actual safe cosmetics, even if a
     // decorative weather profile cannot yet claim an interior/exterior read.
     state.wind=Some((sample.weather.wind_world_mps*(0.65+0.75*f64::from(sample.weather.wind)),stamp.phase_tick as f64/hz));
-    // Only the verified current support/decor region with no authored building
-    // offers a conservative outdoor witness. No guessed roof distance/door.
-    let outside=view.center==Some(pilot.dir)&&view.support.buildings().next().is_none();
-    if !state.weather_assets||!outside {
+    // Real current decor readiness, not whole-valley building residency. In an
+    // uncertain portal/LOD transition, keep the same confirmed weather phase
+    // and smoothly remove shelter credit. No indoor flakes or invented seal.
+    if !state.weather_assets||view.center!=Some(pilot.dir) {
         state.weather_frame=None;state.adjusted=None;
         if let Some(existing)=state.weather.as_mut(){existing.presenter.clear();}
         if let Some(w)=decorative.as_deref_mut(){w.enabled=false;}
         return;
     }
+    let coverage=roof.coverage(state.generation,view.support.weather_support_site(observer),observer,decor.as_deref());
     let weather_quality=if profile.options.quality==CozyQuality::High {WeatherQuality::VolumeHigh}else{WeatherQuality::GroundLow};
-    let options=ForestWeatherOptions {quality:weather_quality,flakes:true,decorative_fog:false,
+    let options=ForestWeatherOptions {quality:weather_quality,flakes:coverage==Some(0.),decorative_fog:false,
         visor_frost:true,reduced_motion:book.quiet,reduce_flashes:true};
     // Existing distance fog owns whiteout; no additional unverified volumetric
     // camera flag/sky/key or shelter guessed in an authored building region.
     let result=state.weather.as_mut().expect("weather presenter").presenter.present(&sample,pilot.frame,**camera,
-        LocalShelter {coverage:0.,sealed:false,boxes:&[]},options,time.delta_secs());
+        LocalShelter {coverage:coverage.unwrap_or(0.),sealed:false,boxes:&[]},options,time.delta_secs());
     let Ok(frame)=result else{no_weather(&mut state,decorative.as_deref_mut());return;};
     state.adjusted=frame.adjust_rig(profile.rig).ok();
     if let Some(w)=decorative.as_deref_mut() {
