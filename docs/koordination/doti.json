@@ -1932,19 +1932,6 @@
       "updated": "2026-12-29T17:27:30+00:00"
     },
     {
-      "task": "E268-HD-STORAGE-POWER",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_fleet.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_session_industry_runtime.rs",
-        "docs/abnahme/E268-HD-storage-power.md"
-      ],
-      "note": "Actual combined HD selected native collision witness used by existing storage energy grant, no second battery, ledger or bypass. Old original route unchanged",
-      "updated": "2026-12-29T17:28:39+00:00"
-    },
-    {
       "task": "E255-LEAF-NATIVE-HOOK",
       "slot": 5,
       "state": "working",
@@ -1980,6 +1967,17 @@
       ],
       "note": "Exact distinct fifth non-HD CompactExtendedNetwork real role profiles, existing original fieldbook asset and notice inventory, sealed private slots and explicit trusted-LAN only options; no actual build or default switch",
       "updated": "2026-12-29T17:30:54+00:00"
+    },
+    {
+      "task": "E275-OBSERVED-WORK-TIME",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/drive.rs",
+        "docs/abnahme/E275-time-read.md"
+      ],
+      "note": "Exact actual work substep elapsed/observed m2/s, no canonical heat/energy or balance changes",
+      "updated": "2026-12-29T17:32:29+00:00"
     }
   ],
   "acks": [
@@ -2041,5 +2039,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:30:55+00:00"
+  "reported_at": "2026-12-29T17:32:30+00:00"
 }
