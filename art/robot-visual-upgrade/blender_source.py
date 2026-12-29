@@ -99,16 +99,23 @@ def belt_socket():
     tree = bpy.data.materials["Tread"].node_tree
     tex = [n for n in tree.nodes if n.type == "TEX_IMAGE"]
     assert len(tex) == 2
-    uv = tree.nodes.new("ShaderNodeTexCoord")
+    # glTF uses REPEAT in U only. Keep the importer's per-map U wrap and
+    # clamped V, otherwise the running track freezes at the last texel.
+    splits = [n for n in tree.nodes if n.type == "SEPXYZ"]
+    assert len(splits) == 2 and all(n.extension == "EXTEND" for n in tex)
+    uv, duplicate = (n.inputs[0].links[0].from_node for n in splits)
+    assert uv.type == duplicate.type == "UVMAP" and uv.uv_map == duplicate.uv_map
+    tree.nodes.remove(duplicate)
     offset = tree.nodes.new("ShaderNodeVectorMath")
     offset.operation = "ADD"
     offset.label = "Kettenweg · gemeinsame U-Verschiebung"
     x = min(n.location.x for n in tree.nodes)
-    uv.location = (x - 470, 240)
-    offset.location = (x - 230, 240)
+    y = sum(n.location.y for n in splits) / len(splits)
+    uv.location = (x - 230, y)
+    offset.location = (x, y)
     tree.links.new(uv.outputs["UV"], offset.inputs[0])
-    for n in tex:
-        tree.links.new(offset.outputs[0], n.inputs["Vector"])
+    for n in splits:
+        tree.links.new(offset.outputs[0], n.inputs[0])
     return offset.inputs[1]
 
 
@@ -229,9 +236,22 @@ def verify(path, rows):
         if img.type == "IMAGE" and img.source == "FILE":
             assert img.packed_file, img.name
     assert scene.render.fps == 24 and scene.frame_end == max(rows)
+    nodes = bpy.data.materials["Tread"].node_tree.nodes
+    scroll = next(n for n in nodes if n.type == "VECT_MATH" and n.label.startswith("Kettenweg"))
+    textures = [n for n in nodes if n.type == "TEX_IMAGE"]
+    assert len(textures) == 2
+    for tex in textures:
+        join = tex.inputs["Vector"].links[0].from_node
+        assert join.type == "COMBXYZ" and tex.extension == "EXTEND"
+        wrap = join.inputs[0].links[0].from_node
+        split = join.inputs[1].links[0].from_node
+        assert wrap.operation == "WRAP" and wrap.inputs[0].links[0].from_node == split
+        assert split.inputs[0].links[0].from_node == scroll
     max_deviation = 0
     for frame, poses in rows.items():
         scene.frame_set(frame)
+        delta_u = scroll.inputs[1].default_value[0] - float(poses["Root"]["tread_u"])
+        assert abs(delta_u - round(delta_u)) < 0.00001, (path, frame, delta_u)
         for name, row in poses.items():
             obj = bpy.data.objects["Studiofahrt" if name == "Root" else name]
             p, q, scale = obj.matrix_local.decompose()
@@ -267,7 +287,9 @@ def create(key, rows, out):
     platform.empty_display_size = 0.04 * unit
     bpy.data.objects["Ground"].parent = platform
     cam, aim, lens = studio.CAMERAS["front"]
-    scene.camera.data.lens = lens
+    scene.render.resolution_y = 900
+    scene.camera.data.lens = lens * (0.90 if large else 0.93)
+    scene.camera.data.shift_y = -0.031 if large else -0.011
     scene.camera.location = Vector((-cam[0], -cam[1], cam[2])) * unit
     studio.point_at(scene.camera, Vector((-aim[0], -aim[1], aim[2])) * unit)
     scene.camera.parent = platform

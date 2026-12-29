@@ -6,11 +6,11 @@ Der kleine Roboter trägt eine Druckflasche, eine seitliche Werkzeugtasche und e
 
 ## Bearbeiten
 
-[Der Kleine](kleiner_roboter.blend) und [der Große](grosser_roboter.blend) öffnen in Blender 4.5 LTS mit gepackten Texturen. Die Leertaste spielt die 168 Einzelbilder der Arbeitsprobe bei 24 Bildern/s ab. Die Kamera und die drei Flächenleuchten folgen `Studiofahrt`. Für die freie Ansicht die Kamerasicht verlassen. Im Arbeitsbereich **Animation** sind die Achsen eingeblendet. **F12** rendert die aktuelle Pose. Die Textdatei **Lies mich** steckt auch in jeder Blender-Datei.
+[Der Kleine](kleiner_roboter.blend) und [der Große](grosser_roboter.blend) öffnen in Blender 4.5 LTS mit gepackten Texturen. Die Leertaste spielt die 168 Einzelbilder der Arbeitsprobe bei 24 Bildern/s ab. Die Kamera und die drei Flächenleuchten folgen `Studiofahrt`. Für die freie Ansicht die Kamerasicht verlassen. Im Arbeitsbereich **Animation** sind die Achsen eingeblendet. **F12** rendert die aktuelle Pose mit 1.600 × 900 Pixeln. Die Kamera lässt in allen 168 Bildern Platz um die äußersten Teile der Maschinen. Die Textdatei **Lies mich** steckt auch in jeder Blender-Datei.
 
 - Die Sammlungen 10 bis 30 enthalten Fahrwerk, Heizbaugruppen und Aufbau. Einzelteile haben eigene Ursprünge und beschreibende Namen. Gleiche Gussteile können gemeinsame Mesh-Daten nutzen. Für eine Einzeländerung lässt sich die Datenverknüpfung in Blender lösen.
 - `NozzleYaw` schwenkt in Blender um das lokale Z, `NozzlePivot` neigt um X. Die mechanischen Anschläge sind als lokale Rotationsgrenzen eingerichtet. In der Zeitleiste liegen Marken für Anfahrt, Heizen, Abbremsen, Abschalten und Halt.
-- Die Kurven stammen aus den lokalen Transformationen der Bevy-Aufnahme. Der Bandweg verschiebt die U-Koordinate von Farb- und Normaltextur gemeinsam. Radwinkel und Bandweg sind über ihre Umlaufgrenzen hinweg stetig. Die Laufzeit steuert die Zustandslampen und erzeugt das heiße Luftvolumen an der Mündung.
+- Die Kurven stammen aus den lokalen Transformationen der Bevy-Aufnahme. Der Bandweg verschiebt die U-Koordinate von Farb- und Normaltextur gemeinsam. Die U-Koordinate läuft in beiden Texturen zyklisch durch. V bleibt zum Bandrand hin begrenzt. Radwinkel und Bandweg sind über ihre Umlaufgrenzen hinweg stetig. Die Laufzeit steuert die Zustandslampen und erzeugt das heiße Luftvolumen an der Mündung.
 - Maßgeblich für den wiederholbaren Spiel-Export sind die Python-Profile. Freie Bearbeitungen in einer `.blend` bleiben in dieser Blender-Datei. Wer Änderungen an allen Stufen übernehmen will, überträgt sie in die Profile und erstellt die drei LODs erneut. Der Blender-Generator schreibt ohne `--out` die beiden Quelldateien neu.
 
 ## Koordinaten und Vertrag
@@ -42,7 +42,7 @@ blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python ar
 
 [`drive.py`](drive.py) konstruiert Laufwerk und Wanne, [`heater.py`](heater.py) den Weg vom Träger bis zum Heizeinsatz, [`cabins.py`](cabins.py) die beiden individuellen Aufbauten. [`forge.py`](forge.py) enthält Profile und Werkstoffe. [`export_glb.py`](export_glb.py) teilt identische Geometriepuffer zwischen Baugruppen, bündelt feste Teile je Gelenk und Material und erzeugt die beiden eingebetteten 1024 × 128 px großen Profiltexturen. PBR-Oberflächen behalten UV0, Tangenten und lineare RGBA8-Farben für die Weiterbearbeitung. Die Laufzeit setzt die Gelenke in jeder Stufe direkt. Die GLBs enthalten deshalb keine automatisch abzuspielenden Bewegungsclips.
 
-Zum Erzeugen einer eigenen editierbaren Aufnahme müssen die Ausgabeordner der beiden Aufrufe leer oder neu sein. `--verify-only` prüft vorhandene Blender-Dateien gegen die beiden Aufnahmen.
+Zum Erzeugen einer eigenen editierbaren Aufnahme müssen die Ausgabeordner der beiden Aufrufe leer oder neu sein. `--verify-only` prüft vorhandene Blender-Dateien gegen die beiden Aufnahmen, einschließlich der Gelenkgrenzen, der U-Verschiebung und der Texturverbindungen.
 
 ```sh
 cargo run --locked --example robot_visual_review -- klein arbeit target/robot-k 1920
