@@ -5,7 +5,7 @@ use super::*;
 use bevy::{camera::visibility::RenderLayers, ecs::system::SystemState,
     input_focus::{InputFocus, tab_navigation::TabNavigationPlugin}};
 use bevy_lunex::prelude::UiLunexPlugins;
-use cozy_menu::{BookData, CatalogActionLabel, CatalogItem, FieldIntent, FieldState, ForestBookAccess, ForestBookIntent, Page};
+use cozy_menu::{BookData, CatalogActionLabel, CatalogItem, FieldIntent, FieldState, ForestBookAccess, ForestBookIntent, ForestContinueRole, Page};
 use preview_coop::TransportScope;
 use crate::locale::Language;
 use global_session_audio::MenuCue;
@@ -73,6 +73,8 @@ pub(super) struct NativeBookController {
     host_slot: Option<PathBuf>,
     continue_preference: Option<SessionRole>,
     continue_candidate: Option<(SessionRole,PathBuf)>,
+    continue_choice_available:bool,continue_choice_generation:u64,continue_choice_open:Option<u64>,
+    continue_choice_checked_at:Option<Instant>,
     host_ip: Ipv4Addr,
     host_port: u16,
     scope: TransportScope,
@@ -286,7 +288,7 @@ impl NativeBookController {
             }
         }
         let mut owner=Self {root:root.to_owned(),extended,industry,configured_heat,host_fleet,storage_power,equipment_v9,equipment_v10,remote_breath_v11,remote_tools_v13,normal_plan,normal_station,compact_station,combined_industry,station_wait:None,compact_solo,compact_network,compact_extended_network,hd_sandbox,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
-            continue_candidate:None,host_ip,host_port,scope,ticket_out,issued_host_ticket:false,active_slot:None,waiting_guest:false,
+            continue_candidate:None,continue_choice_available:false,continue_choice_generation:0,continue_choice_open:None,continue_choice_checked_at:None,host_ip,host_port,scope,ticket_out,issued_host_ticket:false,active_slot:None,waiting_guest:false,
             discard_confirm:false,suppress_input:true,purchase:None,purchase_in_flight:false,guest_queued:None,guest_pending:None,guest_queue_rejected:false,camera_layers:Some(None)};
         owner.refresh_candidate();
         Ok(owner)
@@ -330,9 +332,28 @@ impl NativeBookController {
             &&(!self.normal_station||actual.station_selection().is_some()&&actual.storage_power_enabled()==self.combined_industry
                 &&actual.industry().is_some()==self.combined_industry)
     }
+    /// Read only the already selected actual private path, not all saves or a
+    /// second owner. Availability is a filesystem witness, NOT a decoded
+    /// checkpoint claim: the original typed loader validates the one chosen
+    /// save/role/profile before any actual owner can be exposed.
+    fn available_continue_slot(&self,role:SessionRole)->Option<PathBuf>{
+        let selected=match role{SessionRole::Solo=>self.solo_slot.as_ref(),SessionRole::Host if !self.solo_only()=>self.host_slot.as_ref(),_=>None}?;
+        let path=unambiguous_private_path(selected).ok()?;
+        if !same_private_path(selected,&path){return None;}
+        let meta=std::fs::symlink_metadata(&path).ok()?;
+        if !meta.file_type().is_file()||meta.file_type().is_symlink()||meta.len()==0{return None;}
+        let slot=OwnedSlot{path,already_owned:true};
+        if self.compact_enabled()&&!self.selected_compact_slot(&slot,role)
+            ||self.compact_extended_network&&!self.selected_compact_extended_network_slot(&slot,role)
+            ||self.normal_station&&!self.selected_station_slot(&slot){return None;}
+        Some(slot.path)
+    }
+    fn can_continue(&self)->bool{self.continue_candidate.is_some()||self.continue_choice_available}
     fn refresh_candidate(&mut self) {
-        let solo=self.solo_slot.as_ref().filter(|p|regular_slot(p)).cloned();
-        let host=self.host_slot.as_ref().filter(|p|regular_slot(p)).cloned();
+        let solo=self.available_continue_slot(SessionRole::Solo);
+        let host=self.available_continue_slot(SessionRole::Host);
+        self.continue_choice_available=solo.is_some()&&host.is_some()&&self.continue_preference.is_none();
+        if !self.continue_choice_available{self.continue_choice_open=None;self.continue_choice_checked_at=None;}
         self.continue_candidate=match (solo,host) {
             (Some(p),None)=>Some((SessionRole::Solo,p)),
             (None,Some(p))=>Some((SessionRole::Host,p)),
@@ -393,7 +414,7 @@ impl NativeBookController {
 pub(super) fn install(app:&mut App) {
     native_language::install(app).expect("invalid explicit private Forest language preference");
     let owner=app.world().resource::<NativeBookController>();
-    let initial=ForestBookAccess {can_continue:owner.continue_candidate.is_some(),can_host:!owner.solo_only(),can_join_file:!owner.solo_only(),..default()};
+    let initial=ForestBookAccess {can_continue:owner.can_continue(),can_host:!owner.solo_only(),can_join_file:!owner.solo_only(),..default()};
     let data=BookData {port_suggestion:owner.host_port.to_string(),..default()};
     app.insert_resource(initial).insert_resource(data)
         .init_resource::<cozy_menu::ForestPadTransitionLock>()
@@ -779,6 +800,20 @@ fn clear_owner(world:&mut World,owner:&mut NativeBookController) {
 }
 
 enum Intent { Field(FieldIntent), Forest(ForestBookIntent) }
+fn resume_selected_slot(world:&mut World,owner:&mut NativeBookController,role:SessionRole,path:PathBuf)->Result<(),String>{
+    // Revalidate the exact configured private role slot at command admission;
+    // never fall back to another role or an unrelated save on load failure.
+    let lang=native_language::selected(world);
+    if !owner.available_continue_slot(role).is_some_and(|p|same_private_path(&p,&path)){
+        return Err(lang.text("Der gewählte private Spielstand ist nicht mehr verfügbar.","The selected private save is no longer available.").into());}
+    owner.continue_choice_open=None;
+    let request=match role{
+        SessionRole::Solo=>NativeSessionRequest::Solo{resume:Some((path.clone(),0))},
+        SessionRole::Host=>owner.host_request(owner.host_port,Some((path.clone(),0)))?,
+        SessionRole::Guest=>return Err("Gast kann keinen lokalen Speicherplatz fortsetzen.".into()),
+    };
+    start(world,owner,request,Some(OwnedSlot{path,already_owned:true}),false)
+}
 fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Result<(),String> {
     // Actual original-source/scene quarantine accepts no gameplay intent.
     // Esc cancels the exact pending start in book_sync, without a write.
@@ -808,13 +843,29 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
         Intent::Forest(ForestBookIntent::Continue) if !active&&!hidden&&page==Page::Home=>{
             if owner.hd_sandbox{return Err("Die HD Sandbox ist ausschliesslich frisch startbar.".into());}
             owner.refresh_candidate();
-            let (role,path)=owner.continue_candidate.clone().ok_or("Kein eindeutiger expliziter Wald-Speicherplatz.")?;
-            let request=match role {
-                SessionRole::Solo=>NativeSessionRequest::Solo {resume:Some((path.clone(),0))},
-                SessionRole::Host=>owner.host_request(owner.host_port,Some((path.clone(),0)))?,
-                SessionRole::Guest=>return Err("Gast kann keinen lokalen Speicherplatz fortsetzen.".into()),
-            };
-            start(world,owner,request,Some(OwnedSlot {path,already_owned:true}),false)
+            if owner.continue_choice_available{
+                owner.continue_choice_generation=owner.continue_choice_generation.checked_add(1).ok_or("Continue choice generation exhausted")?;
+                owner.continue_choice_open=Some(owner.continue_choice_generation);
+                owner.continue_choice_checked_at=Some(Instant::now());
+                world.resource_mut::<FieldState>().present_continue_choice();
+                native_audio::menu_cue(world,MenuCue::Activate);return Ok(());
+            }
+            // Exactly one actual slot, or the user's explicit existing
+            // -ContinueRole preference when both exist: retain direct flow.
+            let (role,path)=owner.continue_candidate.clone().ok_or(lang.text("Kein privater Wald-Spielstand verfügbar.","No private forest save is available."))?;
+            resume_selected_slot(world,owner,role,path)
+        }
+        Intent::Forest(ForestBookIntent::ContinueRole{role,choice}) if !active&&!hidden&&page==Page::Continue=>{
+            // Consume only the exact current UI lifetime. A delayed or
+            // repeated old click can neither pick another slot nor start it.
+            if owner.continue_choice_open!=Some(choice){return Ok(());}
+            owner.continue_choice_open=None;
+            owner.refresh_candidate();
+            if !owner.continue_choice_available{
+                return Err(lang.text("Die Speicherplatzauswahl hat sich geändert. Bitte erneut Fortsetzen wählen.","The save slot choices changed. Please select Continue again.").into());}
+            let role=match role{ForestContinueRole::Solo=>SessionRole::Solo,ForestContinueRole::Host=>SessionRole::Host};
+            let path=owner.available_continue_slot(role).ok_or(lang.text("Der gewählte Spielstand ist nicht mehr verfügbar.","The selected save is no longer available."))?;
+            resume_selected_slot(world,owner,role,path)
         }
         Intent::Forest(ForestBookIntent::JoinPrivateFile{path}) if !active&&!hidden&&page==Page::Invite=>{
             if owner.compact_solo{return Err("Compact-Solo-Kandidat: Beitreten nicht verfuegbar.".into());}
@@ -1241,6 +1292,15 @@ pub(super) fn book_sync(world:&mut World) {
             && !world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Home {
             present(world,Page::Pause,lang.text("Runde laeuft bereits.","Session already running."));
         }
+        // Cheap bounded refresh only while the actual role selector is
+        // visible. No per-frame filesystem work, file content read or loading
+        // both candidate checkpoints; click checks again immediately.
+        if !world.contains_resource::<NativeSessionPlay>()&&owner.station_wait.is_none()&&owner.continue_choice_open.is_some()
+            &&{let state=world.resource::<FieldState>();!state.is_hidden()&&state.page==Page::Continue}
+            &&owner.continue_choice_checked_at.is_none_or(|t|t.elapsed()>=Duration::from_secs(1)){
+            owner.continue_choice_checked_at=Some(Instant::now());owner.refresh_candidate();
+            if !owner.continue_choice_available{present(world,Page::Home,lang.text("Die Speicherplatzauswahl hat sich geändert. Bitte erneut Fortsetzen wählen.","The save slot choices changed. Please select Continue again."));}
+        }
         let play=world.get_resource::<NativeSessionPlay>();
         let active=play.is_some();
         let fleet_owns=world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open());
@@ -1255,7 +1315,11 @@ pub(super) fn book_sync(world:&mut World) {
         let guest=play.is_some_and(|p|p.bridge.role()==SessionRole::Guest);
         let guest_ui_pending=owner.guest_queued.is_some()||owner.guest_pending.is_some()||owner.purchase_in_flight;
         let station_loading=owner.station_wait.is_some();
-        let access=ForestBookAccess {can_continue:!active&&!station_loading&&owner.continue_candidate.is_some(),can_save:can_save&&!station_loading,
+        let choosing=!active&&!station_loading&&owner.continue_choice_available&&{
+            let state=world.resource::<FieldState>();!state.is_hidden()&&state.page==Page::Continue
+        };
+        if !choosing{owner.continue_choice_open=None;owner.continue_choice_checked_at=None;}
+        let access=ForestBookAccess {can_continue:!active&&!station_loading&&owner.can_continue(),continue_choice:owner.continue_choice_open,can_save:can_save&&!station_loading,
             can_leave:active&&!station_loading,can_host:!owner.solo_only(),can_join_file:!active&&!owner.solo_only(),busy:station_loading||owner.waiting_guest||!guest&&(owner.purchase.is_some()||owner.purchase_in_flight)};
         let current_catalog=if !fleet_owns&&!world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Shop {catalog(play,guest_ui_pending,native_language::selected(world))}else{Vec::new()};
         if *world.resource::<ForestBookAccess>()!=access { *world.resource_mut::<ForestBookAccess>()=access; }

@@ -71,6 +71,7 @@ impl Art {
 pub enum Page {
     #[default]
     Home,
+    Continue,
     Invite,
     Settings,
     Pause,
@@ -101,6 +102,9 @@ pub enum FieldIntent {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ForestBookAccess {
     pub can_continue: bool,
+    /// Real native owner opens this exact bounded choice only when both
+    /// private role slots are present and no explicit preference was given.
+    pub continue_choice: Option<u64>,
     pub can_save: bool,
     pub can_leave: bool,
     pub can_host: bool,
@@ -133,11 +137,16 @@ pub struct ForestBookLanguage(pub Language);
 /// pad edge must not become another raw menu action before release/next frame.
 #[derive(Resource,Default)]
 pub struct ForestPadTransitionLock(pub bool);
+/// Only the role, never a path, checkpoint, or authority. The native owner
+/// must revalidate both actual selected slots and the current menu lifetime.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum ForestContinueRole { Solo, Host }
 /// These commands contain no world authority or join token. The caller must
 /// validate private ticket paths, selected slots, role and generation itself.
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub enum ForestBookIntent {
     Continue,
+    ContinueRole{role:ForestContinueRole,choice:u64},
     Pause,
     Save,
     Leave,
@@ -246,6 +255,8 @@ pub enum Action {
     Resume,
     StartHost,
     Continue,
+    ContinueSolo,
+    ContinueHost,
     Save,
     Leave,
     Graphics,
@@ -681,8 +692,14 @@ fn activated(
                 forest.write(ForestBookIntent::SetLanguage(language.0.other()));
             }
         }
-        Action::Continue if access.as_ref().is_some_and(|a| a.can_continue) => {
+        Action::Continue if state.page==Page::Home&&access.as_ref().is_some_and(|a| a.can_continue) => {
             forest.write(ForestBookIntent::Continue);
+        }
+        Action::ContinueSolo|Action::ContinueHost if state.page==Page::Continue=>{
+            if let Some(choice)=access.as_ref().and_then(|a|a.continue_choice){
+                let role=if *a==Action::ContinueSolo{ForestContinueRole::Solo}else{ForestContinueRole::Host};
+                forest.write(ForestBookIntent::ContinueRole{role,choice});
+            }
         }
         Action::Save if access.as_ref().is_some_and(|a| a.can_save) => {
             forest.write(ForestBookIntent::Save);
@@ -755,6 +772,11 @@ fn activated(
     }
 }
 impl FieldState {
+    /// Only the actual native owner opens the role chooser after refreshing
+    /// its private saves. Keep existing Back/Esc/East focus restoration.
+    pub fn present_continue_choice(&mut self){
+        if !self.hidden&&self.page==Page::Home{visit(self,Page::Continue,Action::Continue);}
+    }
     /// Explicit handoff for accepted/failed commands. The renderer never starts rounds, pays, or saves.
     pub fn present(&mut self, page: Page, notice: impl Into<String>) {
         self.page = page;
@@ -872,6 +894,8 @@ fn rebuild(
             lang.text("Aufbrechen. Auftauen. Zusammen.","Explore. Thaw. Together."),
             Action::Solo,
         ),
+        Page::Continue => ("10",lang.text("Fortsetzen","Continue"),
+            lang.text("Welchen Spielstand möchtest du fortsetzen?","Which saved world would you like to continue?"),Action::ContinueSolo),
         Page::Invite => (
             "02",
             lang.text("Einladung","Invitation"),
@@ -998,6 +1022,18 @@ fn rebuild(
                 ));
             }
             }
+        }
+        Page::Continue=>{
+            let enabled=access.as_ref().is_some_and(|a|a.continue_choice.is_some());
+            for (i,(key,label,icon)) in [
+                (Action::ContinueSolo,lang.text("Solo-Spielstand","Solo save"),"icon-solo"),
+                (Action::ContinueHost,lang.text("Host-Spielstand","Host save"),"icon-duo"),
+            ].into_iter().enumerate(){
+                let e=action(&mut c,p,&a,key,label,icon,277.+i as f32*84.,i==0&&enabled,i as i32);
+                if enabled{buttons.push((key,e));}else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
+            }
+            text(&mut c,p,&a,lang.text("Die beiden Spielstände bleiben getrennt.","The two save slots remain separate."),83.,480.,430.,21.,false,SECONDARY);
+            buttons.push((Action::Back,action(&mut c,p,&a,Action::Back,lang.text("Zurück","Back"),"icon-back",560.,false,2)));
         }
         Page::Invite => {
             if let Some(access) = access.as_ref() {
