@@ -57,7 +57,7 @@ pub(crate) use remote_breath_wire::{RemoteHostBreath,RemoteHostBreathRequest,Rem
 #[path = "global_compact_frost_wire.rs"]
 mod compact_frost_wire;
 pub(crate) use compact_frost_wire::{COMPACT_FROST_WIRE_VERSION,COMPACT_WIRE_FROST_LIMITS,
-    CompactReplicaBootstrap,CompactResumeRequest,is_compact_frost_frame,
+    CompactReplicaBootstrap,CompactResumeRequest,is_compact_frost_frame,CompactHostFrostKind,compact_host_frost_kind,
     encode_compact_welcome,decode_compact_welcome,encode_compact_resume_request,decode_compact_resume_request,
     encode_compact_resync_snapshot,decode_compact_resync_snapshot,
     encode_compact_confirmed_delta,accept_compact_confirmed_delta};
@@ -644,6 +644,22 @@ pub fn encode_host(binding: SessionBinding, packet: &HostPacket) -> Result<Vec<u
     }
     bytes[8..12].copy_from_slice(&version.to_le_bytes());
     Ok(bytes)
+}
+/// A selected compact peer can still receive the existing small fixed
+/// control ACK/pose/time lanes. Reject the old paid snapshot/delta/replay
+/// discriminants BEFORE postcard (and thus before any leaf allocation).
+/// This is only a routing guard; decode_host checks binding and semantics.
+pub(crate) fn is_compact_legacy_host_control(bytes:&[u8])->bool{
+    if bytes.len()<=HEADER_LEN||bytes[..8]!=FOREST_WIRE_MAGIC||bytes[12]!=HOST_ROLE{return false;}
+    let v=u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+    // Existing postcard enum discriminants are intentionally unchanged.
+    match (v,bytes[HEADER_LEN]){
+        (FOREST_WIRE_VERSION,3)|(MOVEMENT_WIRE_VERSION,5)=>bytes.len()<=HEADER_LEN+32,
+        (POSE_WIRE_VERSION,6)=>bytes.len()<=MAX_POSE_WIRE_BYTES,
+        // v5 carries the direct fixed WorldTimeSnapshot, not an enum tag.
+        (WORLD_TIME_WIRE_VERSION,_)=>bytes.len()<=MAX_WORLD_TIME_WIRE_BYTES,
+        _=>false,
+    }
 }
 pub fn decode_host(expected: SessionBinding, bytes: &[u8]) -> Result<HostPacket, WireError> {
     let (binding, body) = parse_header(bytes, HOST_ROLE)?;
@@ -1292,6 +1308,20 @@ mod tests {
     const PEER: u64 = 2;
     fn binding(session: u64) -> SessionBinding {
         SessionBinding::new(WORLD, PEER, session).unwrap()
+    }
+    #[test]
+    fn compact_control_preflight_refuses_old_paid_discriminants(){
+        let b=binding(1);
+        let ack=encode_host(b,&HostPacket::Ack{accepted_through:1,host_sequence:1}).unwrap();
+        assert!(is_compact_legacy_host_control(&ack));
+        let m=encode_host(b,&HostPacket::MovementAck{accepted_through:1}).unwrap();
+        assert!(is_compact_legacy_host_control(&m));
+        let old=encode_host(b,&HostPacket::ReplayComplete{host_sequence:1}).unwrap();
+        assert!(!is_compact_legacy_host_control(&old));
+        let mut bad=ack.clone();bad[HEADER_LEN]=1;
+        assert!(!is_compact_legacy_host_control(&bad));
+        bad=ack;bad[HEADER_LEN]=2;
+        assert!(!is_compact_legacy_host_control(&bad));
     }
     #[test]
     fn story_request_is_separate_and_exactly_bound(){

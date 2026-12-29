@@ -28,6 +28,15 @@ pub(crate) fn is_compact_frost_frame(bytes:&[u8])->bool{
     bytes.len()>=12&&bytes[..8]==FOREST_WIRE_MAGIC
         &&u32::from_le_bytes(bytes[8..12].try_into().unwrap())==COMPACT_FROST_WIRE_VERSION
 }
+/// Header routing only. Each selected decoder still validates role, exact
+/// binding, length, checksum and its entire typed payload before mutation.
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub(crate) enum CompactHostFrostKind{Welcome,Snapshot,Delta}
+pub(crate) fn compact_host_frost_kind(bytes:&[u8])->Option<CompactHostFrostKind>{
+    if !is_compact_frost_frame(bytes)||bytes.len()<WRAP_BYTES||bytes[12]!=HOST_ROLE{return None;}
+    match bytes[HEADER_LEN]{WELCOME=>Some(CompactHostFrostKind::Welcome),
+        SNAPSHOT=>Some(CompactHostFrostKind::Snapshot),DELTA=>Some(CompactHostFrostKind::Delta),_=>None}
+}
 fn word64(b:&[u8],i:usize)->u64{u64::from_le_bytes(b[i..i+8].try_into().expect("bounded V12 u64"))}
 fn word32(b:&[u8],i:usize)->u32{u32::from_le_bytes(b[i..i+4].try_into().expect("bounded V12 u32"))}
 fn word16(b:&[u8],i:usize)->u16{u16::from_le_bytes(b[i..i+2].try_into().expect("bounded V12 u16"))}

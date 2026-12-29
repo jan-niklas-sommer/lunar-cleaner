@@ -62,3 +62,30 @@ FRSTORC1-StoryView erst am wirklich akzeptierten Compact-FrostGuest-
 Frontier. Historische V1--11-Varianten und die bestehenden lokalen
 V5/Compact-Station-Profile bleiben unveraendert. Keine Netzaktivierung
 oder Freigabe mit diesem Commit; E249/E250 bleiben offen.
+
+### Phase B: actual selected socket/replica owner
+
+Source candidate only; the two-computer build, authenticated welcome/resync,
+native selected launch/save/rejoin and visual/CPU acceptance have not run here.
+
+- Explicit GlobalCoopWorld fresh_compact_with_story / for_compact_network_with_story
+  select the independently frozen compact-checkpoint world profile, only Normal
+  direct tool-only/no-reward story. Old constructors retain the historical
+  profile and leaf protocol. Mere packet contents never select compact.
+- Actual Host owns the same FrostHost and ForestEconomy, restores the exact
+  already validated compact state with renewed local/guest session frontiers,
+  and consumes each positive accepted compensated AreaReceipt exactly once.
+  Zero commands, bootstrap, resync, duplicates and ACK never pay. Compact
+  wallet/source checks precede socket start and each authoritative mutation.
+- Host connection sends V12 actual compact Welcome; actual authenticated
+  guest recovery asks with its own sequence and both paid bits; current Host
+  replies with one reliable bounded compact snapshot, not historical replay.
+  Existing socket authentication and reliable queue are reused; no extra
+  network owner. The guest binds only after fully validated expected world,
+  session and shape, consumes actual V12 deltas with same renderer/proof event,
+  and rejects old leaf/replay before postcard allocation. Existing fixed
+  control movement/pose/time/ack frames remain valid.
+- GlobalCoopHost::compact_authority is the actual borrowed selected authority
+  for subsequent bridge checkpoint capture. Historical snapshot/restore
+  entrypoints are not the compact mode. Native/bridge selector still separate;
+  compact Extended/V5 remains Solo-only, compact story view not activated.

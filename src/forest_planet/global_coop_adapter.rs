@@ -231,6 +231,8 @@ pub struct GlobalCoopWorld {
     save_world: ForestWorldIdentity,
     story_settings: Option<StorySettings>,
     extended: Option<ExtendedProfileIdentity>,
+    // Explicit independent compact Normal tool-only network selection.
+    compact_frost:bool,
 }
 impl GlobalCoopWorld {
     pub fn fresh(profile: &GlobalSaveProfile, economy: &ForestEconomy) -> Result<Self, String> {
@@ -255,6 +257,7 @@ impl GlobalCoopWorld {
             save_world: profile.identity().clone(),
             story_settings: None,
             extended: None,
+            compact_frost:false,
         })
     }
     /// New checkpoint-compatible globe; legacy isolated preview epochs remain separate.
@@ -284,6 +287,7 @@ impl GlobalCoopWorld {
             save_world: profile.identity().clone(),
             story_settings: Some(settings.clone()),
             extended: None,
+            compact_frost:false,
         })
     }
     pub(crate) fn for_extended_network(
@@ -294,8 +298,27 @@ impl GlobalCoopWorld {
         if identity.compact_solo_storage||identity.normal_scene||network.epoch==0 || network.profile!=identity.fingerprint() {
             return Err("foreign or Solo-only extended globe coop world".into());
         }
-        Ok(Self{network,save_world:profile.identity().clone(),story_settings:Some(settings.clone()),extended:Some(identity)})
+        Ok(Self{network,save_world:profile.identity().clone(),story_settings:Some(settings.clone()),extended:Some(identity),compact_frost:false})
     }
+    fn compact_profile(profile:&GlobalSaveProfile,economy:&ForestEconomy,settings:&StorySettings)->Result<u64,String>{
+        if economy.sandbox()||economy.configured_heat_enabled()||settings.planet_completion_reward!=0
+            ||settings.village_milestones.iter().any(|m|m.reward!=0){
+            return Err("compact network requires explicit Normal direct tool-only/no-reward story profile".into());
+        }
+        crate::global_checkpoint::compact_checkpoint_profile(global_checkpoint_network_profile(profile,economy,settings)?)
+    }
+    pub(crate) fn fresh_compact_with_story(profile:&GlobalSaveProfile,economy:&ForestEconomy,settings:&StorySettings)->Result<Self,String>{
+        let network=fresh_world(Self::compact_profile(profile,economy,settings)?)?;
+        Self::for_compact_network_with_story(profile,economy,settings,network)
+    }
+    pub(crate) fn for_compact_network_with_story(profile:&GlobalSaveProfile,economy:&ForestEconomy,settings:&StorySettings,
+        network:WorldIdentity)->Result<Self,String>{
+        if network.epoch==0||network.profile!=Self::compact_profile(profile,economy,settings)?{
+            return Err("foreign explicit compact network profile/epoch".into());
+        }
+        Ok(Self{network,save_world:profile.identity().clone(),story_settings:Some(settings.clone()),extended:None,compact_frost:true})
+    }
+    pub(crate) fn compact_frost_enabled(&self)->bool{self.compact_frost}
     fn fleet_limits(&self)->Option<&FleetWireLimits>{self.extended.as_ref()?.fleet_limits.as_ref()}
     pub fn network(&self) -> WorldIdentity {
         self.network
@@ -314,6 +337,7 @@ impl GlobalCoopWorld {
     fn surface_ok(&self, frost: &FrostSurface) -> bool {
         frost.radius_m().to_bits() == self.save_world.radius_m.to_bits()
             && frost.face_resolution() == FINE_FACE_RESOLUTION
+            && frost.is_compact()==self.compact_frost
     }
     fn profile_ok(
         &self,
@@ -329,6 +353,7 @@ impl GlobalCoopWorld {
         }
         if profile.identity() != &self.save_world
             || match &self.story_settings {
+                Some(settings) if self.compact_frost=>Self::compact_profile(profile,economy,settings)?,
                 Some(settings) => global_checkpoint_network_profile(profile, economy, settings)?,
                 None => profile_id(profile.identity(), economy)?,
             } != self.network.profile
@@ -1084,6 +1109,21 @@ pub struct GlobalCoopHost {
     economy: ForestEconomy,
 }
 impl GlobalCoopHost {
+    /// The already validated actual compact wallet is the same one used by
+    /// checkpoint capture and new receipts. No external spend/extended state
+    /// can silently enter this direct tool-only network profile.
+    fn validate_compact_wallet(frost:&FrostSurface,economy:&ForestEconomy)->Result<(),String>{
+        if !frost.is_compact()||economy.compact_paid_area_bits().is_none()||economy.sandbox()||economy.configured_heat_enabled(){
+            return Err("actual selected compact Host frost/wallet required".into());
+        }
+        let (wallet,catalog)=crate::global_save_adapter::capture_wallet_metadata(economy,false)?;
+        wallet.validate_catalog(frost.thawed_area_m2(),0.,catalog)?;
+        let owned:Vec<_>=(0..economy.tools().len()).filter(|&i|economy.is_owned(i)).collect();
+        let subtotal=economy.persisted_tool_subtotal(&owned,economy.selected_index())?;
+        let tolerance=64.*f64::EPSILON*wallet.spent.abs().max(subtotal.abs()).max(1.);
+        if (wallet.spent-subtotal).abs()>tolerance{return Err("external spend cannot enter compact tool-only Host".into());}
+        Ok(())
+    }
     /// New session only. Transfers the sole authoritative fresh surface and
     /// economy into transport. Never silently reset a previously played/save
     /// epoch's command frontiers; use restore_resume for that.
@@ -1110,7 +1150,10 @@ impl GlobalCoopHost {
         {
             return Err("fresh global coop needs exact unplayed canonical globe authority".into());
         }
-        let mut network = PreviewCoopHost::bind_scoped(address, world.network, frost, &economy, scope)?;
+        let mut network=if world.compact_frost{
+            Self::validate_compact_wallet(&frost,&economy)?;
+            PreviewCoopHost::bind_compact_scoped(address,world.network,frost,&economy,scope)?
+        }else{PreviewCoopHost::bind_scoped(address,world.network,frost,&economy,scope)?};
         if let Some(limits)=world.fleet_limits(){network.install_fleet_pose(limits.clone())?;}
         // Explicit v7 requests are accepted only on actual typed extended
         // hosts; old peers never request/receive optional stories.
@@ -1138,14 +1181,22 @@ impl GlobalCoopHost {
     ) -> Result<Self,String> {
         scope.validate_bind(address)?;
         world.profile_ok(profile, &economy)?;
-        let snapshot = host.snapshot();
-        if world.story_settings.is_none()
-            || !world.terrain_ok(terrain)
-            || !world.surface_ok(host.surface())
-            || snapshot.world != world.network
-        {
+        if world.story_settings.is_none()||!world.terrain_ok(terrain)||!world.surface_ok(host.surface()){
             return Err("foreign checkpoint globe coop authority".into());
         }
+        if world.compact_frost{
+            let meta=host.compact_metadata().map_err(|e|format!("compact Host metadata: {e:?}"))?;
+            // restore_compact_host_scoped also validates the real detached
+            // physical/correction frontier before opening the listener.
+            if meta.world!=world.network||economy.compact_paid_area_bits()!=Some(meta.area.bits()){
+                return Err("foreign compact checkpoint Host exact paid/world frontier".into());
+            }
+            Self::validate_compact_wallet(host.surface(),&economy)?;
+            let network=PreviewCoopHost::restore_compact_host_scoped(address,host,&economy,scope)?;
+            return Ok(Self{world,network,economy});
+        }
+        let snapshot = host.snapshot();
+        if snapshot.world!=world.network{return Err("foreign checkpoint globe coop authority".into());}
         let save = crate::global_save_adapter::capture_global_for_extended(
             profile, host.surface(), &economy,
             world.extended.as_ref().is_some_and(ExtendedProfileIdentity::configured_heat_enabled),
@@ -1339,8 +1390,14 @@ impl GlobalCoopHost {
     pub fn sequence(&self) -> u64 {
         self.network.sequence()
     }
+    /// Historical leaf snapshot API. Selected compact consumers must use the
+    /// borrowed exact compact authority instead of expanding clear tiles.
     pub fn snapshot(&self) -> ReplicaSnapshot {
         self.network.snapshot()
+    }
+    pub(crate) fn compact_authority(&self)->Option<&FrostHost>{
+        self.world.compact_frost.then_some(())?;
+        self.network.compact_authority()
     }
     /// Every peer earns into this actual host wallet. Only a trusted host-side
     /// shop permission can debit it. Guest selection is separate host-managed
@@ -1551,6 +1608,7 @@ impl GlobalCoopHost {
         &self,
         profile: &GlobalSaveProfile,
     ) -> Result<(ForestSave, GlobalCoopResume), String> {
+        if self.world.compact_frost{return Err("compact authority requires typed compact checkpoint capture".into());}
         if self.world.extended.is_some(){return Err("extended authority requires schema-3 capture".into());}
         self.world.profile_ok(profile, &self.economy)?;
         let save = capture_global(profile, self.surface(), &self.economy)?;
@@ -1578,6 +1636,7 @@ impl GlobalCoopHost {
         resume: GlobalCoopResume,
         loaded: LoadedGlobal,
     ) -> Result<Self, String> {
+        if world.compact_frost{return Err("legacy resume cannot migrate compact authority".into());}
         if world.extended.is_some(){return Err("legacy resume cannot migrate extended authority".into());}
         world.profile_ok(profile, &loaded.economy)?;
         if !world.terrain_ok(terrain)
@@ -1672,7 +1731,9 @@ impl GlobalCoopGuest {
         if world.network != ticket.world {
             return Err("foreign global coop join ticket".into());
         }
-        let mut network=PreviewCoopGuest::connect(ticket)?;
+        let mut network=if world.compact_frost{
+            PreviewCoopGuest::connect_compact(ticket,world.save_world.radius_m,FINE_FACE_RESOLUTION)?
+        }else{PreviewCoopGuest::connect(ticket)?};
         if let Some(limits)=world.fleet_limits(){network.install_fleet_pose(limits.clone())?;}
         Ok(Self {world,network})
     }
