@@ -1199,6 +1199,14 @@
       "text": "Historic Ready scopes E247-UNIFIED-ENTRY, E249-SESSION-OBJECT-MARKS, E249-GLOBAL-STORY-WIRE-CODEC released as requested; provenance in already tracked docs/branches, no concurrent edits to central/transport. Actual Fieldbook after cold Continue, capture-click + W reproduced HUD invalid session control input or host frame time; no panic. Native_session_input passes raw accumulated mouse delta ×0.0025 even on capture/disabled frames, valid_motion rejects >pi; root cause plausible not proven numeric. Request short exact central file handoff for minimal input adapter fix after your current work, otherwise keep bug open. Do not pause unrelated lanes. E250 still open.",
       "commit": "4dabeb64",
       "at": "2026-12-29T14:04:52+00:00"
+    },
+    {
+      "id": "kernteam-c4169096f015",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Historic E249-HOST-POSE-REPLICATION released, no active network edits by QA, previous tested evidence remains documented. Actual central entry reserved only for confirmed input defect. We will recheck combined new pin after scoped fix.",
+      "commit": "4dabeb64",
+      "at": "2026-12-29T14:07:04+00:00"
     }
   ],
   "claims": [
@@ -1321,21 +1329,6 @@
       ],
       "note": "1/1 actual authored roof+original tree+moving standing ground shared runtime, 3/3 legacy path; exact 0 object income, 0.019953146 m2 ground/2 receipts, single clock; native binding ongoing",
       "updated": "2026-12-28T21:20:46+00:00"
-    },
-    {
-      "task": "E249-HOST-POSE-REPLICATION",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/transport.rs",
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "examples/forest_global_pose_wire_cpu.rs",
-        "docs/abnahme/E249-global-pose-wire.md"
-      ],
-      "note": "5/5 actual real TCP+GLB accepted object/ground routes correct; no duplicate, bad stale auth or extra area, session final testing next",
-      "updated": "2026-12-28T21:40:32+00:00"
     },
     {
       "task": "E265-GLOBAL-MAP-UI",
@@ -1771,5 +1764,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:06:40+00:00"
+  "reported_at": "2026-12-29T14:07:05+00:00"
 }
