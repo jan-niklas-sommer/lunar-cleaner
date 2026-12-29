@@ -1530,21 +1530,6 @@
       "updated": "2026-12-29T14:03:30+00:00"
     },
     {
-      "task": "E268-ROBOT-NATIVE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_industry_runtime.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_session_industry.rs",
-        "docs/abnahme/E268-native-yard.md",
-        "docs/abnahme/E249-native-extended.md"
-      ],
-      "note": "4f57a1e8 actual native robot buy/route/controls/receipt and immutable Guest V6 companion integrated; runtime gates open.",
-      "updated": "2026-12-29T14:03:32+00:00"
-    },
-    {
       "task": "E251-CAP-PBR",
       "slot": null,
       "state": "ready",
@@ -1580,6 +1565,20 @@
       ],
       "note": "Real paid machine/robot collision and vehicle exit/drive/landing/service through existing owner authority only; no tests.",
       "updated": "2026-12-29T14:01:38+00:00"
+    },
+    {
+      "task": "E268-GAS-NATIVE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry_runtime.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_industry.rs",
+        "examples/support/forest_session_gas_sites.rs",
+        "docs/abnahme/E268-native-yard.md"
+      ],
+      "note": "Real paid source/pipe hookup and exact original physical path, no invented resource consumer. No tests.",
+      "updated": "2026-12-29T14:04:08+00:00"
     }
   ],
   "acks": [
@@ -1623,5 +1622,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:03:34+00:00"
+  "reported_at": "2026-12-29T14:04:08+00:00"
 }
