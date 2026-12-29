@@ -12,6 +12,8 @@ mod native_sky;
 mod native_ssao;
 #[path="forest_session_remote_player.rs"]
 pub(super) mod remote_player;
+#[path="forest_session_snow_material.rs"]
+mod native_snow_material;
 use global_heat_lighting::{GlobalHeatLightingPostUpdatePlugin,HeatLightFrame,HeatLightingPresent,HeatObservation,HeatOwner,HeatQuality};
 use global_living_nature::{GlobalLivingNature,LivingNatureInput,LivingNatureQuality};
 use global_tool_presentation::{MountedToolRead,ToolSubmission};
@@ -116,6 +118,7 @@ pub(super) fn weather_requested(root:&Path)->Result<bool,String> {
 pub(super) struct NativeWeatherReady;
 
 pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
+    native_snow_material::install(app,&root);
     let sky=native_sky::install(app,&root).expect("valid existing original native sky");
     app.insert_resource(NativeVisualSession {generation:0,active:false,mount_generation:0,mounted_id:None,
         tool_input:None,host_direct_source:None,prepared:None,prepared_ground:false,heat_volume:heat_volume::HeatVolumeProbe::default(),weather_assets,weather:None,sky,weather_frame:None,adjusted:None,wind:None,
