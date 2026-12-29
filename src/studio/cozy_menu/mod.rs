@@ -160,6 +160,8 @@ pub enum ForestBookIntent {
 /// The real caller must check the same actual world and command/offer serial.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum ForestIndustryCommand {
+    // Presentation-only paged row. Never a dispatchable industry order.
+    ReadOnly,
     QuoteStorage,
     QuoteSolar{storage_id:u32},
     QuoteGasTap{field_id:u32},
@@ -734,7 +736,7 @@ fn activated(
                 // that created it; never reinterpret an old click after the
                 // native owner's offers have changed or reordered.
                 if data.world==Some(binding.world)&&data.options.get(state.industry_index)
-                    .is_some_and(|o|o.enabled&&o.command==binding.command) {
+                    .is_some_and(|o|o.enabled&&o.command==binding.command&&o.command!=ForestIndustryCommand::ReadOnly) {
                     let (world_epoch,world_profile)=binding.world;
                     forest.write(ForestBookIntent::Industry{world_epoch,world_profile,command:binding.command});
                 }
@@ -1353,12 +1355,18 @@ fn rebuild(
                     text(&mut c,p,&a,&option.title,83.,323.,426.,27.,true,INK);
                     let e=text(&mut c,p,&a,&option.detail,83.,364.,426.,19.,false,INK);c.entity(e).insert(IndustryValue::Detail);
                     let e=text(&mut c,p,&a,&option.availability,83.,417.,426.,18.,false,SECONDARY);c.entity(e).insert(IndustryValue::Availability);
+                    if option.command==ForestIndustryCommand::ReadOnly{
+                        // A Guest read row has no order button, no command
+                        // binding and no focus/picker action to mutate it.
+                        text(&mut c,p,&a,lang.text("Nur Ansicht","Read only"),83.,477.,426.,18.,false,SECONDARY);
+                    }else{
                     let caption=match option.command {ForestIndustryCommand::ConfirmOffer{..}|ForestIndustryCommand::ConfirmStation{..}=>lang.text("Kauf bestätigen","Confirm purchase"),
                         ForestIndustryCommand::PurchaseRank{..}=>lang.text("Rang erforschen","Research rank"), ForestIndustryCommand::AssignRobot{..}=>lang.text("Route zuweisen","Assign route"), ForestIndustryCommand::PauseRobot{paused:true,..}=>lang.text("Pausieren","Pause"), ForestIndustryCommand::PauseRobot{paused:false,..}=>lang.text("Fortsetzen","Continue"), ForestIndustryCommand::CancelRobot{..}=>lang.text("Auftrag beenden","Cancel job"),_=>lang.text("Angebot prüfen","Review offer")};
                     let e=action_sized(&mut c,p,&a,Action::IndustryOrder,caption,"icon-settings",463.,true,0,55.);
                                         if let Some(world)=data.world.filter(|_|option.enabled) {
                         c.entity(e).insert(IndustryButtonBinding{world,command:option.command});buttons.push((Action::IndustryOrder,e));
                     }else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
+                    }
                     let e=action_sized(&mut c,p,&a,Action::IndustryNext,lang.text("Weiterblättern","Next page"),"icon-solo",522.,false,1,55.);
                     if data.options.len()>1 {buttons.push((Action::IndustryNext,e));}else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
                 }else{text(&mut c,p,&a,lang.text("Noch keine bestätigten Angebote.","No confirmed offers yet."),83.,335.,426.,23.,false,INK);}

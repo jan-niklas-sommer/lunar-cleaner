@@ -87,10 +87,42 @@ authenticated Frost/WorldTime is absent. Thus old data cannot reappear
 after resync merely because the same source/frame happens to match.
 The local typed read validates that exact lease alongside current
 binding/source and bounded as-of clock frame. These source-level hooks
-are ready, no automatic native selector/panel installation yet.
+are now bound through the existing explicit native fieldbook as follows.
 
-Next: native explicit selector/Guest read-only panel.
-Structural paid obstacles require real scene/collision readiness including
+## Native matching-build read-only candidate
+
+On BOTH updated peers select the existing fieldbook, Extended and compact
+Extended network profile, configured tools and actual industry:
+FOREST_FIELDBOOK=1, FOREST_FIELDBOOK_EXTENDED=1,
+FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK=1,
+FOREST_FIELDBOOK_CONFIGURED_HEAT=1, FOREST_FIELDBOOK_INDUSTRY=1,
+and FOREST_FIELDBOOK_INDUSTRY_VIEW_V14=1. Use the existing exact same
+compatible frozen profile settings and explicit private
+FOREST_BOOK_COMPACT_EXTENDED_HOST_SLOT / invitation flow. V14 default
+is OFF; no legacy/default/HD/Station/Storage or direct-tool V12 endpoint
+is implicitly sent a V14 packet. The existing compact Solo career remains
+local and receives no V14 lane. Existing role-specific Continue and private
+slot codecs are unchanged. Host enables through its actual owner before
+controls and invitation; Guest connects through the typed read factory
+and attaches only its read-only Resource to the same actual session.
+
+The existing Industry fieldbook page, after native dispatch/book_sync,
+requests only while actually open and live. It shows actual as-of Host
+frame, confirmed counts, storage stock and the real bounded paged rows:
+revealed field IDs, paid buildings/kind/link and paid EUR/storage,
+robots/kind/paid EUR/activity/job/last confirmed receipt. There is no
+flow estimate, guessed consumer, research result, client quote or
+geometry/payout assertion. The explicit ReadOnly row has no order button,
+no command-binding or focus-to-order action, and is refused independently
+by the native command boundary. Real zero rows show a truthful confirmed
+empty state; missing/stale binding/source/time/lease shows waiting instead
+of recycled values. Rows are formatted once per actual world/source/frame
+and language, not at render FPS; closing/leaving invalidates and removes
+the optional read presentation. Normal existing Solo and Host UI/write
+permissions are unchanged. The actual closed Host finalizer handles
+requests even on an already-closed idle frame, with no new tick.
+
+Structural paid obstacles still require real scene/collision readiness including
 actual Guest body in Host movement/robot routes and genuine Guest original
 scene geometry; optional panel freshness alone never authorizes collision.
 Only then enable the explicitly denied Host robot admission/work/restore

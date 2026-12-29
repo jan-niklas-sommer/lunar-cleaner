@@ -62,7 +62,7 @@ pub(super) struct NativeBookController {
     host_fleet:bool,
     storage_power:bool,
     equipment_v9:bool,
-    equipment_v10:bool,remote_breath_v11:bool,remote_tools_v13:bool,
+    equipment_v10:bool,remote_breath_v11:bool,remote_tools_v13:bool,industry_view_v14:bool,
     normal_plan:Option<preview_world_support::NormalHomebasePlan>,
     normal_station:bool,compact_station:bool,combined_industry:bool,station_wait:Option<StationStartWait>,
     compact_solo:bool,compact_network:bool,compact_extended_network:bool,hd_sandbox:bool,
@@ -210,6 +210,10 @@ impl NativeBookController {
         let action_v8=selected_extended_feature("FOREST_FIELDBOOK_GUEST_ACTION_V8",extended,false)?;
         let remote_breath_v11=selected_extended_feature("FOREST_FIELDBOOK_HOST_BREATH_V11",extended,false)?;
         let remote_tools_v13=selected_extended_feature("FOREST_FIELDBOOK_HOST_TOOLS_V13",extended,false)?;
+        let industry_view_v14=selected_extended_feature("FOREST_FIELDBOOK_INDUSTRY_VIEW_V14",extended,false)?;
+        if industry_view_v14&&(!compact_extended_network||!industry||!configured_heat||storage_power||normal_plan.is_some()||hd_sandbox){
+            return Err("V14 read-only industry requires matching Compact Extended configured industry builds".into());
+        }
         let normal_station=selected_extended_feature("FOREST_FIELDBOOK_NORMAL_STATION",extended,false)?;
         let compact_station=selected_extended_feature("FOREST_FIELDBOOK_NORMAL_STATION_COMPACT",extended,false)?;
         let combined_industry=selected_extended_feature("FOREST_FIELDBOOK_NORMAL_STATION_INDUSTRY",extended,false)?;
@@ -287,7 +291,7 @@ impl NativeBookController {
                 return Err("private host invitation output must not alias a checkpoint slot".into());
             }
         }
-        let mut owner=Self {root:root.to_owned(),extended,industry,configured_heat,host_fleet,storage_power,equipment_v9,equipment_v10,remote_breath_v11,remote_tools_v13,normal_plan,normal_station,compact_station,combined_industry,station_wait:None,compact_solo,compact_network,compact_extended_network,hd_sandbox,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
+        let mut owner=Self {root:root.to_owned(),extended,industry,configured_heat,host_fleet,storage_power,equipment_v9,equipment_v10,remote_breath_v11,remote_tools_v13,industry_view_v14,normal_plan,normal_station,compact_station,combined_industry,station_wait:None,compact_solo,compact_network,compact_extended_network,hd_sandbox,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
             continue_candidate:None,continue_choice_available:false,continue_choice_generation:0,continue_choice_open:None,continue_choice_checked_at:None,host_ip,host_port,scope,ticket_out,issued_host_ticket:false,active_slot:None,waiting_guest:false,
             discard_confirm:false,suppress_input:true,purchase:None,purchase_in_flight:false,guest_queued:None,guest_pending:None,guest_queue_rejected:false,camera_layers:Some(None)};
         owner.refresh_candidate();
@@ -590,11 +594,11 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
             Ok((plan,bank))
         }).transpose()?;
         let prepared_home=normal.map(|(plan,_)|native_homebase::PreparedNormalHomebase::prepare(&owner.root,world.resource::<AssetServer>(),plan.clone())).transpose()?;
-        let NativeExtendedPrepared {play,owner:extended,fleet,guest_fleet,ticket_out}=NativeSessionPlay::open_extended(request,&owner.root,&view.terrain,&view.layout,&view.support,
-            owner.direction,owner.heading,owner.industry,owner.configured_heat,owner.host_fleet,owner.storage_power,normal,owner.equipment_v9,owner.equipment_v10,owner.remote_breath_v11,owner.remote_tools_v13,owner.compact_extended_network,&witness)?;
+        let NativeExtendedPrepared {play,owner:extended,fleet,guest_fleet,guest_industry,ticket_out}=NativeSessionPlay::open_extended(request,&owner.root,&view.terrain,&view.layout,&view.support,
+            owner.direction,owner.heading,owner.industry,owner.configured_heat,owner.host_fleet,owner.storage_power,normal,owner.equipment_v9,owner.equipment_v10,owner.remote_breath_v11,owner.remote_tools_v13,owner.compact_extended_network,owner.industry_view_v14,&witness)?;
         if !owner.matching_compact_selection(&play)||guest!=(play.bridge.role()==SessionRole::Guest)
             ||(!guest&&!extended.as_ref().is_some_and(|actual|owner.matching_extended_selection(actual)))
-            ||(guest&&extended.is_some()){
+            ||(guest&&extended.is_some())||guest_industry.is_some()!=(guest&&owner.industry_view_v14){
             return Err("Actual extended profile/role/owner differs from selected fieldbook".into());}
         let identity=extended.as_ref().map(global_extended_owner::ExtendedSessionOwner::world_identity);
         let selected_home=prepared_home.map(|prepared|->Result<_,String>{
@@ -608,6 +612,7 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
         let is_host=play.bridge.role()==SessionRole::Host;
         world.insert_resource(play);
         if let Some(extended)=extended {world.insert_resource(extended);}
+        if let Some(read)=guest_industry{world.insert_resource(read);}
         if let Some((selected,identity,tag))=selected_home{
             let installed=native_homebase::install_selected(world,selected)
                 .and_then(|_|native_owner_trees::bind_verified_solo(world,identity,tag));

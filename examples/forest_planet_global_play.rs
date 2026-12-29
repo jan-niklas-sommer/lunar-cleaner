@@ -894,6 +894,7 @@ struct NativeExtendedPrepared {
     owner:Option<global_extended_owner::ExtendedSessionOwner>,
     fleet:Option<fleet::Fleet>,
     guest_fleet:Option<fleet_profiles::FleetProfiles>,
+    guest_industry:Option<global_extended_owner::GuestIndustryRead>,
     ticket_out:Option<PathBuf>,
 }
 impl NativeSessionPlay {
@@ -1020,7 +1021,7 @@ impl NativeSessionPlay {
     }
     fn open_extended(request:NativeSessionRequest,root:&Path,terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,
         support:&WorldSupport,direction:DVec3,heading:DVec3,industry:bool,configured_heat:bool,host_fleet:bool,storage_power:bool,
-        normal:Option<(&preview_world_support::NormalHomebasePlan,&VerifiedOwnerTreeBank)>,equipment_v9:bool,equipment_v10:bool,remote_breath_v11:bool,remote_tools_v13:bool,compact_extended_network:bool,
+        normal:Option<(&preview_world_support::NormalHomebasePlan,&VerifiedOwnerTreeBank)>,equipment_v9:bool,equipment_v10:bool,remote_breath_v11:bool,remote_tools_v13:bool,compact_extended_network:bool,industry_view_v14:bool,
         witness:&impl global_extended_checkpoint::ExtendedSceneWitness)->Result<NativeExtendedPrepared,String>{
         use global_extended_owner::{ExtendedSelection,ExtendedSessionOwner,ResearchProfileSource};
         let expected_role=match &request{NativeSessionRequest::Solo{..}=>SessionRole::Solo,
@@ -1030,6 +1031,8 @@ impl NativeSessionPlay {
             return Err("Optional Host tool observation requires an explicit network-compatible extended profile".into());}
         if compact_extended_network&&(storage_power||normal.is_some()||!configured_heat){
             return Err("Compact Extended requires its own configured network-compatible profile, not a local-only world".into());}
+        if industry_view_v14&&(!compact_extended_network||!industry||storage_power||normal.is_some()||!configured_heat){
+            return Err("V14 read-only industry requires matching Compact Extended industry builds".into());}
         if equipment_v10&&(equipment_v9||!configured_heat||storage_power||normal.is_some()){
             return Err("V10 requires the explicit configured extended network capability without V9 or a Solo-only profile".into());
         }
@@ -1044,7 +1047,7 @@ impl NativeSessionPlay {
         let context=SessionStart {profile:&profile,terrain,layout,support,
             spawn:SessionSpawn {direction,heading,pitch:-0.07,movement_settings:movement_settings()},
             story_settings:&story_settings,asset_root:root,sandbox:false};
-        let (mut bridge,owner,fleet,guest_fleet,ticket_out)=match request {
+        let (mut bridge,owner,fleet,guest_fleet,guest_industry,ticket_out)=match request {
             NativeSessionRequest::Solo {resume}=>{
                 let prepared=if let Some((plan,bank))=normal {
                     match resume {
@@ -1065,7 +1068,7 @@ impl NativeSessionPlay {
                 }else{Some(native_fleet::prepare_for_profile(prepared.fleet_profile().ok_or("missing selected real fleet profile")?,direction,heading)?)};
                 let (bridge,owner)=prepared.finish(fleet.as_mut())?;
                 if owner.storage_power_enabled()!=storage_power{return Err("selected Solo storage capability differs from actual owner".into());}
-                (bridge,Some(owner),fleet,None,None)
+                (bridge,Some(owner),fleet,None,None,None)
             }
             NativeSessionRequest::Host {address,scope,resume,ticket_out}=>{
                 scope.validate_bind(address)?;
@@ -1079,21 +1082,30 @@ impl NativeSessionPlay {
                 }};
                 let mut fleet=if host_fleet {Some(native_fleet::prepare_for_profile(prepared.fleet_profile().ok_or("missing selected real Host fleet profile")?,direction,heading)?)}else{None};
                 let (bridge,owner)=prepared.finish(fleet.as_mut())?;
-                (bridge,Some(owner),fleet,None,ticket_out)
+                (bridge,Some(owner),fleet,None,None,ticket_out)
             }
             NativeSessionRequest::Guest {ticket}=>{
-                let (mut bridge,profile)=if compact_extended_network{ExtendedSessionOwner::join_compact_guest_with_fleet_profile(&context,ticket,selection)?}
-                    else{ExtendedSessionOwner::join_guest_with_fleet_profile(&context,ticket,selection)?};
+                let (mut bridge,profile,industry_read)=if industry_view_v14{
+                    let(bridge,profile,read)=ExtendedSessionOwner::join_compact_guest_with_industry_read(&context,ticket,selection)?;
+                    (bridge,profile,Some(read))
+                }else if compact_extended_network{
+                    let(bridge,profile)=ExtendedSessionOwner::join_compact_guest_with_fleet_profile(&context,ticket,selection)?;
+                    (bridge,profile,None)
+                }else{
+                    let(bridge,profile)=ExtendedSessionOwner::join_guest_with_fleet_profile(&context,ticket,selection)?;
+                    (bridge,profile,None)
+                };
                 if profile.is_some()!=host_fleet{return Err("selected Guest fleet profile mismatch".into());}
                 bridge.enable_guest_world_time_replication()?;
-                (bridge,None,None,profile,None)
+                (bridge,None,None,profile,industry_read,None)
             }
         };
         // The real installed typed identity, not a filename/flag, distinguishes
         // compact Extended Solo storage from compact Extended Host/Guest wire.
         if bridge.role()!=expected_role||bridge.compact_extended_selected()!=compact_extended_network
             ||bridge.compact_extended_network_selected()!=(compact_extended_network&&!solo)
-            ||owner.as_ref().is_some_and(|actual|actual.compact_storage_enabled()!=compact_extended_network){
+            ||owner.as_ref().is_some_and(|actual|actual.compact_storage_enabled()!=compact_extended_network)
+            ||guest_industry.is_some()!=(industry_view_v14&&expected_role==SessionRole::Guest){
             return Err("Actual Compact Extended role/profile differs from explicit selection".into());}
         if bridge.role()!=SessionRole::Solo{
             // Exactly one explicit compatible mode, before controls, the first
@@ -1109,6 +1121,12 @@ impl NativeSessionPlay {
             // owns Hauch (index zero). Both may be explicitly selected without
             // replacing V8/V9/V10 commands or creating a second authority.
             if remote_tools_v13{bridge.enable_remote_host_tools_v13()?;}
+            // The typed Guest factory already installed its actual read
+            // lane. Host only opts in through its actual installed owner.
+            // No new permission for building/robot/Guest actions.
+            if industry_view_v14&&bridge.role()==SessionRole::Host{
+                owner.as_ref().ok_or("V14 requires actual local Host industry owner")?.enable_industry_view_v14(&mut bridge)?;
+            }
         }
         // The selected standalone marker must come from the SAME immutable
         // actual normal owner as its original geometry and HD tree bank. Do
@@ -1134,7 +1152,7 @@ impl NativeSessionPlay {
         play.normal_tree_tag=actual_tag;
         // The fieldbook publishes the private capability only AFTER actual
         // native owner, fleet and industry presentation have attached.
-        Ok(NativeExtendedPrepared {play,owner,fleet,guest_fleet,ticket_out})
+        Ok(NativeExtendedPrepared {play,owner,fleet,guest_fleet,guest_industry,ticket_out})
     }
     fn from_pair(controls:GlobalSessionControls,mut bridge:GlobalSessionBridge,root:&Path,
         terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,story_settings:&preview_story::StorySettings,
@@ -1308,6 +1326,8 @@ fn main() -> AppExit {
         "V11 Host breath requires explicit compatible extended fieldbook builds");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_HOST_TOOLS_V13").is_none_or(|v|v=="0"),
         "V13 Host tool observation requires explicit compatible extended fieldbook builds");
+    assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_INDUSTRY_VIEW_V14").is_none_or(|v|v=="0"),
+        "V14 read-only industry requires explicit matching Compact Extended fieldbook builds");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_NORMAL_STATION").is_none_or(|v|v=="0"),
         "selected normal station requires its explicit fieldbook profile");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_NORMAL_STATION_COMPACT").is_none_or(|v|v=="0"),
@@ -2845,10 +2865,16 @@ fn finish_native_extended_frame(world:&mut World) {
     // idle/paused Host update. Never publish a parked foot while in the seat.
     if let Err(e)=native_fleet::publish_host_frame(world){if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>(){play.fatal_visual=true;play.status=format!("Host-Fahrzeugzustand: {e}");}}
     world.resource_scope(|world,mut play:Mut<NativeSessionPlay>|{
-        let Some(frame)=play.bridge.extended_active_frame() else{return;};
+        let frame=play.bridge.extended_active_frame();
         world.resource_scope(|_,mut owner:Mut<global_extended_owner::ExtendedSessionOwner>|{
-            if let Err(e)=owner.finish_confirmed_frame(&mut play.bridge,frame) {
-                play.fatal_visual=true;play.status=format!("Erweiterter Session-Abschluss: {e}");
+            if let Some(frame)=frame{
+                if let Err(e)=owner.finish_confirmed_frame(&mut play.bridge,frame) {
+                    play.fatal_visual=true;play.status=format!("Erweiterter Session-Abschluss: {e}");
+                }
+            }else if !play.fatal_visual{
+                // Read demand may arrive during a real idle/paused Host.
+                // No new frame is opened; same settled owner publication.
+                let _=owner.sync_confirmed_industry_publication(&mut play.bridge);
             }
         });
     });

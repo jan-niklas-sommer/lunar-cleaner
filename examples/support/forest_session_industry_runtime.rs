@@ -5,7 +5,7 @@ use super::*;
 use bevy::ecs::system::SystemState;
 use cozy_menu::{ForestBookIndustry,ForestIndustryCommand as Command,ForestIndustryOption};
 use crate::locale::Language;
-use global_extended_owner::{ExtendedSessionOwner,NativeResearchAccess};
+use global_extended_owner::{ExtendedSessionOwner,GuestIndustryRead,NativeResearchAccess};
 use global_research::{ResearchNode,ResearchTrack};
 use global_supply::{BuildKind,BuildingId,GasFieldId};
 use native_industry::{NativeSessionIndustry,OfferId,BookAction,Availability,ActionOutcome,OfferTarget};
@@ -20,6 +20,10 @@ enum Candidate{Building(BuildCandidate),Robot{kind:RobotKind,ground:DVec3}}
 #[derive(Resource)]
 struct IndustryInput{home:DVec3,legacy_home:DVec3,combined_world:Option<replica::WorldIdentity>,pending:Option<(replica::WorldIdentity,Command)>,offer:Option<(OfferId,Candidate)>}
 impl IndustryInput{fn clear(&mut self){self.pending=None;self.offer=None;}}
+/// Presentation cache key only. Keep the actual typed read in its sole
+/// Guest adjunct; don't allocate/reformat every bounded row at render FPS.
+#[derive(Resource,Clone,Copy,Debug,PartialEq,Eq)]
+struct GuestIndustryPanelStamp{world:replica::WorldIdentity,source:u64,frame:u64,lang:Language}
 
 pub(super) fn home_direction(world:&World)->Result<DVec3,String>{
     let view=world.get_resource::<WorldView>().ok_or("actual forest layout missing")?;
@@ -71,9 +75,12 @@ pub(super) fn clear(world:&mut World){
     if world.contains_resource::<IndustryPresentation>(){world.resource_scope(|w,mut p:Mut<IndustryPresentation>|p.clear(w));}
     if world.contains_resource::<RobotPresentation>(){world.resource_scope(|w,mut p:Mut<RobotPresentation>|p.clear(w));}
     if world.contains_resource::<native_gas::NativeGasSites>(){world.resource_scope(|w,mut p:Mut<native_gas::NativeGasSites>|p.clear(w));}
+    world.remove_resource::<GuestIndustryRead>();
+    world.remove_resource::<GuestIndustryPanelStamp>();
     world.remove_resource::<ForestBookIndustry>();
 }
 pub(super) fn queue(world:&mut World,epoch:u64,profile:u64,command:Command)->Result<(),String>{
+    if command==Command::ReadOnly{return Err("Eine Nur-Ansicht-Zeile ist keine Industrieaktion.".into());}
     let state=world.resource::<cozy_menu::FieldState>();
     if state.is_hidden()||state.page!=cozy_menu::Page::Industry{return Err("Industrie-Feldbuch nicht aktiv.".into());}
     let expected=replica::WorldIdentity{epoch,profile};let play=world.get_resource::<NativeSessionPlay>().ok_or("Keine echte Runde.")?;
@@ -174,6 +181,7 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
     if world.resource::<cozy_menu::FieldState>().is_hidden()||world.resource::<cozy_menu::FieldState>().page!=cozy_menu::Page::Industry
         ||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()){return Err(lang.text("Lokaler Feldbuch-Zugang nicht bestaetigt.","Local fieldbook access not confirmed.").into());}
     match command{
+        Command::ReadOnly=>Err(lang.text("Nur Ansicht: keine Aktion.","Read only: no action.").into()),
         Command::QuoteStation{..}|Command::ConfirmStation{..}=>Err(lang.text("Originalstation braucht den aktuellen exklusiven Stationsauftrag.","The original station requires its current exclusive order.").into()),
         Command::QuoteStorage|Command::QuoteSolar{..}|Command::QuoteGasTap{..}|Command::QuotePipeline{..}=>{
             let kind=match command{Command::QuoteStorage=>BuildKind::Speicher,Command::QuoteSolar{storage_id}=>BuildKind::Solarzelle{speicher:BuildingId(storage_id)},
@@ -466,4 +474,92 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
     }
     Some(ForestBookIndustry{world:Some((stamp.world.epoch,stamp.world.profile)),summary,options})
 }
-fn present_ui(world:&mut World){let value=read_ui(world);match value{Some(v)=>{if let Some(mut old)=world.get_resource_mut::<ForestBookIndustry>(){old.set_if_neq(v);}else{world.insert_resource(v);}},None=>{world.remove_resource::<ForestBookIndustry>();}}}
+fn set_ui(world:&mut World,value:Option<ForestBookIndustry>){
+    match value{Some(v)=>{if let Some(mut old)=world.get_resource_mut::<ForestBookIndustry>(){old.set_if_neq(v);}else{world.insert_resource(v);}},
+        None=>{world.remove_resource::<ForestBookIndustry>();}}
+}
+fn guest_read_row(title:String,detail:String,availability:String)->ForestIndustryOption{
+    ForestIndustryOption{title,detail,availability,enabled:false,command:Command::ReadOnly}
+}
+fn guest_industry_ui(view:&global_industry_state::IndustryView,lang:Language)->ForestBookIndustry{
+    let t=|de:&'static str,en:&'static str|lang.text(de,en);
+    let read_only=t("Host-bestaetigt / nur Ansicht","Host confirmed / read only");
+    let storage_count=view.buildings().iter().filter(|b|b.stored_kwh.is_some()).count();
+    let stored:f64=view.buildings().iter().filter_map(|b|b.stored_kwh).sum();
+    let summary=format!("{} {} | {} {} | {} {}\n{} {}: {} kWh\n{} #{}",
+        view.buildings().len(),t("Anlagen","Facilities"),view.fields().len(),t("Felder","Fields"),
+        view.robots().len(),t("Roboter","Robots"),storage_count,t("Speicher","Storage"),
+        lang.plain_decimal(stored,2),t("Host-Stand","Host frame"),view.confirmed_frame());
+    let mut options=Vec::with_capacity(view.fields().len()+view.buildings().len()+view.robots().len());
+    for field in view.fields(){
+        options.push(guest_read_row(format!("{} #{}",t("Gasfeld","Gas field"),field.id.0),
+            t("Tatsaechlich freigelegt; kein Durchflusswert.","Confirmed uncovered; no flow data.").into(),read_only.into()));
+    }
+    for building in view.buildings(){
+        let mut detail=format!("{}: {} EUR",t("Bezahlt","Paid"),lang.plain_decimal(building.paid_euros,2));
+        if let Some(stock)=building.stored_kwh{
+            detail.push_str(&format!(" | {} kWh",lang.plain_decimal(stock,2)));
+        }
+        options.push(guest_read_row(format!("{} #{}",build_title(building.kind,lang),building.id.0),
+            detail,read_only.into()));
+    }
+    for robot in view.robots(){
+        let title=if robot.kind==RobotKind::Large{t("Grosser Roboter","Large robot")}else{t("Kleiner Roboter","Small robot")};
+        let job=robot.job.map_or_else(||t("Kein Auftrag","No job").into(),|id|format!("{} #{}",t("Auftrag","Job"),id.0));
+        let detail=format!("{} EUR | {}\n{} | {} {} m2",lang.plain_decimal(robot.paid_euros,2),
+            activity_name(robot.activity,lang),job,t("Zuletzt","Last"),lang.plain_decimal(robot.last_confirmed_m2,3));
+        options.push(guest_read_row(format!("{title} #{}",robot.id.0),detail,read_only.into()));
+    }
+    if options.is_empty(){
+        options.push(guest_read_row(t("Noch keine Eintraege","No entries yet").into(),
+            t("Host hat keine bezahlten Anlagen, Roboter oder freigelegten Felder bestaetigt.",
+                "Host confirmed no paid facilities, robots or uncovered fields.").into(),read_only.into()));
+    }
+    let world=view.world();
+    ForestBookIndustry{world:Some((world.epoch,world.profile)),summary,options}
+}
+/// Runs after the real session dispatch, owner finalizer and book_sync.
+/// Open panel only requests the actual selected V14 snapshot. Loss of
+/// source/clock/binding/lease hides it immediately; never reconstruct an
+/// IndustryState, GasSites, robot/collider or flow visualization on Guest.
+fn present_guest_industry(world:&mut World)->bool{
+    if !world.contains_resource::<GuestIndustryRead>(){return false;}
+    let page_open=world.get_resource::<cozy_menu::FieldState>()
+        .is_some_and(|s|!s.is_hidden()&&s.page==cozy_menu::Page::Industry);
+    if world.contains_resource::<NativeSessionPlay>(){
+        world.resource_scope(|world,mut play:Mut<NativeSessionPlay>|{
+            world.resource_scope(|_,mut read:Mut<GuestIndustryRead>|{
+                let interested=page_open&&play.bridge.role()==SessionRole::Guest&&!play.fatal_visual&&play.bridge.fault().is_none();
+                // Optional presentation failure never interrupts gameplay.
+                let _=read.sync(&mut play.bridge,interested);
+            });
+        });
+    }
+    if !page_open{
+        world.remove_resource::<GuestIndustryPanelStamp>();set_ui(world,None);return true;
+    }
+    let lang=local_language(world);
+    let view=world.get_resource::<NativeSessionPlay>()
+        .filter(|p|p.bridge.role()==SessionRole::Guest&&!p.fatal_visual)
+        .and_then(|p|world.get_resource::<GuestIndustryRead>()?.view(&p.bridge));
+    if let Some(view)=view{
+        let stamp=GuestIndustryPanelStamp{world:view.world(),source:view.source_sequence(),frame:view.confirmed_frame(),lang};
+        if world.get_resource::<GuestIndustryPanelStamp>()==Some(&stamp)&&world.contains_resource::<ForestBookIndustry>(){return true;}
+        let data=guest_industry_ui(view,lang);
+        world.insert_resource(stamp);set_ui(world,Some(data));
+    }else{
+        world.remove_resource::<GuestIndustryPanelStamp>();
+        let t=|de:&'static str,en:&'static str|lang.text(de,en);
+        set_ui(world,Some(ForestBookIndustry{world:None,
+            summary:t("Host-Industrie aktuell nicht bestaetigt.","Current Host industry unavailable.").into(),
+            options:vec![guest_read_row(t("Warte auf Host","Waiting for Host").into(),
+                t("Kein aktueller bestaetigter Lesestand; keine Anzeige alter Werte.",
+                    "No current confirmed snapshot; stale data is hidden.").into(),t("Nur Ansicht","Read only").into())]}));
+    }
+    true
+}
+fn present_ui(world:&mut World){
+    if present_guest_industry(world){return;}
+    world.remove_resource::<GuestIndustryPanelStamp>();
+    let value=read_ui(world);set_ui(world,value);
+}
