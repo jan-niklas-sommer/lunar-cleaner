@@ -1988,18 +1988,6 @@
       "updated": "2026-12-29T20:11:18+00:00"
     },
     {
-      "task": "E268-V17-NATIVE-INDUSTRY",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_industry_runtime.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "docs/abnahme/E268-V17-native-industry.md"
-      ],
-      "note": "Mandatory existing V17 current Host industry native pending and real parked vehicle storage service, one owner one receipt, no fake robot/Engineering access",
-      "updated": "2026-12-29T20:13:26+00:00"
-    },
-    {
       "task": "E271-ACTUAL-PRODUCT-ROLE",
       "slot": 3,
       "state": "working",
@@ -2043,6 +2031,19 @@
       ],
       "note": "Mandatory V18 bound dynamic transport + actual selected Host robot ledger capture/restore, current verified owner no false grants or new rank system",
       "updated": "2026-12-29T20:21:04+00:00"
+    },
+    {
+      "task": "E268-V17-NATIVE-INDUSTRY",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry_runtime.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_industry.rs",
+        "docs/abnahme/E268-V17-native-industry.md"
+      ],
+      "note": "Existing actual Host robot source forwarding and one canonical real industry frame; no fake research rank",
+      "updated": "2026-12-29T20:22:03+00:00"
     }
   ],
   "acks": [
@@ -2107,5 +2108,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T20:21:05+00:00"
+  "reported_at": "2026-12-29T20:22:03+00:00"
 }
