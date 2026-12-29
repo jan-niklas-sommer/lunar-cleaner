@@ -1916,19 +1916,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E268-ACTUAL-ROBOT-PLANE-NATIVE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_robots.rs",
-        "src/forest_planet/robot_contact_plane.rs",
-        "src/forest_planet/owner_tree_bank.rs",
-        "docs/abnahme/E268-robot-support-plane-native.md"
-      ],
-      "note": "Actual exact original imported track shoe source and one current confirmed terrain support pose across native contact/collisions/render/cold preflight, future typed selected token only, no old saves/profile activation",
-      "updated": "2026-12-29T18:58:15+00:00"
-    },
-    {
       "task": "E256-ACTUAL-STAGED-FLEET-LOD",
       "slot": 5,
       "state": "working",
@@ -1996,6 +1983,25 @@
       ],
       "note": "Exact distinct explicit HD V16 network-only sealed profile and asset bank/Base pins, fresh own private Host slot and Guest no save, no old migration or default; source guards only after actual central phase",
       "updated": "2026-12-29T19:06:34+00:00"
+    },
+    {
+      "task": "E268-ACTUAL-ROBOT-TRACK-PROFILE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/robot_contact_plane.rs",
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_compact_extended_checkpoint.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "examples/support/forest_session_robots.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_industry.rs",
+        "examples/support/forest_session_industry_runtime.rs",
+        "examples/support/forest_session_station.rs",
+        "docs/abnahme/E268-robot-support-plane-profile.md"
+      ],
+      "note": "Exact distinct explicit fresh Solo immutable current track source terms original pins, old None exact profile bytes preserved, one actual owner live Frost forwarding and native pose/restore validation; central selector later; no migration",
+      "updated": "2026-12-29T19:08:43+00:00"
     }
   ],
   "acks": [
@@ -2060,5 +2066,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:06:35+00:00"
+  "reported_at": "2026-12-29T19:08:44+00:00"
 }
