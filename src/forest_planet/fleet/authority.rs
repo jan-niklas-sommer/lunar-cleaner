@@ -2,6 +2,8 @@
 //! one physical vehicle and paid pulse queue, not a second world ledger.
 use super::*;
 use crate::global_object_frost::{GroundWitness, ObjectMarkResult};
+use crate::native_owner_trees::{OwnerTreeFootRead,OwnerTreeVehicleSweep};
+use crate::replica::WorldIdentity;
 use bevy::ecs::system::SystemParam;
 
 /// The exact, already-consumed fleet pulse's checked ground footprint.
@@ -85,6 +87,43 @@ pub(crate) trait FleetPaidRead {
         self.blocks_body(foot+up*height_m*0.5,0.30,height_m*0.5)
     }
 }
+/// Read-only same-current-world native HD geometry. The actual adapter owns
+/// the verified prior scene stamp and one bounded local query budget; this
+/// interface cannot move a body, submit heat or spend the wallet.
+pub(crate) trait FleetWoodRead {
+    /// Actual original measured model/dependencies available. Native HD
+    /// cannot reserve a seat/debit using a not-yet-loaded or replaced rig.
+    /// Old adapters cannot synthesize readiness by omission.
+    fn vehicle_ready(&self,_tier:usize)->bool{false}
+    fn sweep_hull(&self,hull:&OwnerTreeVehicleSweep)->OwnerTreeFootRead;
+    fn foot_at(&self,foot:DVec3,height_m:f64)->OwnerTreeFootRead;
+}
+/// Legacy circles are allowed ONLY on the historical unbound Fleet. A
+/// selected HD owner with missing/mismatched read remains Unavailable, never
+/// a fallback to circles or a fabricated positive clearance.
+#[derive(Clone,Copy)]
+pub(crate) enum FleetWoodMode<'a>{
+    Legacy,
+    Verified{world:WorldIdentity,read:&'a dyn FleetWoodRead},
+    Unavailable,
+}
+impl FleetWoodMode<'_>{
+    pub(crate) fn is_legacy(self)->bool{matches!(self,Self::Legacy)}
+    pub(crate) fn is_available(self)->bool{!matches!(self,Self::Unavailable)}
+    pub(crate) fn foot_at(self,foot:DVec3,height_m:f64)->OwnerTreeFootRead{
+        match self {Self::Legacy=>OwnerTreeFootRead::Clear,Self::Verified{read,..}=>read.foot_at(foot,height_m),
+            Self::Unavailable=>OwnerTreeFootRead::Unavailable}
+    }
+}
+
+pub(super) fn resolve_wood_binding(expected:Option<WorldIdentity>,offered:FleetWoodMode<'_>)->FleetWoodMode<'_>{
+    match (expected,offered){
+        (None,FleetWoodMode::Legacy)=>FleetWoodMode::Legacy,
+        (Some(expected),FleetWoodMode::Verified{world,read}) if world==expected=>FleetWoodMode::Verified{world,read},
+        _=>FleetWoodMode::Unavailable,
+    }
+}
+
 /// No mutable frost/economy/mark references may leave the authority.
 /// Implementations must synchronously publish each successful before/delta
 /// to the same receipt/area/story/history chain before returning, not queue
@@ -92,6 +131,9 @@ pub(crate) trait FleetPaidRead {
 pub(crate) trait FleetAuthority {
     /// Historical standalone route has no paid native industry/robot rows.
     fn paid_obstacles(&self)->Option<&dyn FleetPaidRead>{None}
+    /// Legacy default is additionally checked against Fleet's immutable HD
+    /// world binding. No missing native adapter can reopen selected HD work.
+    fn wood_mode(&self)->FleetWoodMode<'_>{FleetWoodMode::Legacy}
     fn frost(&self) -> &FrostSurface;
     fn economy(&self) -> &ForestEconomy;
     fn object_marks(&self) -> &dyn ConfirmedObjectFrostRead;
@@ -206,5 +248,26 @@ impl PlayRead<'_> {
                 foot_grounded:p.bridge.runtime().movement().grounded() }),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod hd_wood_binding_source_tests {
+    use super::*;
+    struct Read;
+    impl FleetWoodRead for Read {
+        fn sweep_hull(&self,_:&OwnerTreeVehicleSweep)->OwnerTreeFootRead{OwnerTreeFootRead::Clear}
+        fn foot_at(&self,_:DVec3,_:f64)->OwnerTreeFootRead{OwnerTreeFootRead::Clear}
+    }
+    #[test]
+    fn selected_hd_never_reenters_legacy_or_foreign_world(){
+        let world=WorldIdentity{epoch:3,profile:7};let read=Read;
+        let selected=FleetWoodMode::Verified{world,read:&read};
+        assert!(resolve_wood_binding(None,FleetWoodMode::Legacy).is_legacy());
+        assert!(!resolve_wood_binding(None,selected).is_available());
+        assert!(!resolve_wood_binding(Some(world),FleetWoodMode::Legacy).is_available());
+        assert!(!resolve_wood_binding(Some(world),FleetWoodMode::Unavailable).is_available());
+        assert!(!resolve_wood_binding(Some(WorldIdentity{epoch:4,..world}),selected).is_available());
+        assert!(resolve_wood_binding(Some(world),selected).is_available());
     }
 }

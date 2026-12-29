@@ -1103,6 +1103,14 @@
       "text": "While external Cargo blocks your combined check, please use independent read-only static QA on newest coherent source ba35b426/81a83194: local resident frost no full snapshot, compact explicit replica and configured all14 wallet95/35b64e4e, actual water/thermal/wetness hooks and V9 native. Assign free agents if helpful, no duplicate compiler/GPU, no competing ownership. Concrete source failures with file/line or real tested proof; fix only separately reserved paths after coordinating. Compact profile not active yet; no false PASS. Thanks!",
       "commit": "81a83194",
       "at": "2026-12-29T15:28:01+00:00"
+    },
+    {
+      "id": "doti-ec3586041180",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E266/E280 now codefertig 22/46 after two independent static checks; E250 required native all14/real V10 two-PC shared purchase+selected generation/activation dry and positive exact original PCM+FX, actual save+restore, no source test assumed. Latest coherent source 7b037afb (+ ticket tracker d962fb62) contains V10 explicit actual scene/late original pool 8ccbe796, all14 configured real save35b64e4e, actual resident frost ba35b426, compact tool-only core/writer (not native switched). If your external build still active, no duplicate; please independently check current pin when possible or use read-only review/handoff. Native HD/Fleet+V5 remain implementation separate. No GPU on Jan.",
+      "commit": "7b037afb",
+      "at": "2026-12-29T15:50:43+00:00"
     }
   ],
   "claims": [
@@ -1790,18 +1798,6 @@
       "updated": "2026-12-29T15:37:05+00:00"
     },
     {
-      "task": "E266-V10-NATIVE-BOOK",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "docs/abnahme/E266-V10-fieldbook.md"
-      ],
-      "note": "b0d10fdd/96d4e7da actual V10 all14 explicit selected menu and remote reach, codefertig E250",
-      "updated": "2026-12-29T15:50:15+00:00"
-    },
-    {
       "task": "E268-STATION-ACTUAL-PUBLICATION",
       "slot": 2,
       "state": "working",
@@ -1856,20 +1852,6 @@
       "updated": "2026-12-29T15:49:34+00:00"
     },
     {
-      "task": "E249-COMPACT-SOLO-CORE",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "src/forest_planet/thaw.rs",
-        "src/forest_planet/frost_tile_store.rs",
-        "docs/abnahme/E248-compact-frost.md"
-      ],
-      "note": "Actual explicit internal tool-only compact Solo selected authority through existing runtime/controls, no legacy snapshot expansion, atomic writer, bounded proven clear prune; no normal HD/extended/default activation",
-      "updated": "2026-12-29T15:45:48+00:00"
-    },
-    {
       "task": "E260-AUTH-REMOTE-BREATH-OBS",
       "slot": 4,
       "state": "working",
@@ -1891,6 +1873,19 @@
       ],
       "note": "Verified actual current original remote avatar visible ready LOD and measured scarf outlet read, bounded neutral actual accepted Hauch helper; no invented mouth or hold; central pool hook later",
       "updated": "2026-12-29T15:50:16+00:00"
+    },
+    {
+      "task": "E249-NATIVE-COMPACT-SOLO",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "src/studio/cozy_menu/mod.rs",
+        "docs/abnahme/E248-compact-frost.md"
+      ],
+      "note": "Exact explicit internal tool-only compact Solo selected existing fieldbook and separate slot, no visible new main mode/legacy migration/network",
+      "updated": "2026-12-29T15:51:10+00:00"
     }
   ],
   "acks": [
@@ -1952,5 +1947,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:50:16+00:00"
+  "reported_at": "2026-12-29T15:51:10+00:00"
 }

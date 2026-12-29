@@ -12,6 +12,7 @@ pub(super) fn allowed(
     i: usize,
     p: &VehicleProfile,
     cfg: &FleetProfiles,
+    legacy_trees:bool,
 ) -> bool {
     let Some(s) = world.terrain.sample(q) else {
         return false;
@@ -25,7 +26,7 @@ pub(super) fn allowed(
         return false;
     }
     let half = p.front_width_m / 2.;
-    if world
+    if legacy_trees&&world
         .woody
         .iter()
         .any(|tree| tree.distance_squared(q) * RADIUS.powi(2) < half.powi(2))
@@ -115,12 +116,27 @@ impl Fleet {
             self.work.switch(Mode::Off);
         }
         self.work.pending.clear();
+        let wood=self.resolve_wood_mode(play.wood_mode());
+        if !wood.is_available(){
+            self.speed=0.;self.steer=0.;self.charging=false;self.work.stop();self.msg="HD-Baumkontakt wird geladen".into();
+            return Ok(());
+        }
+        // An actual stationary selected HD hull must already be clear before
+        // any motor/heat/charge work. A lost read cannot become a new pulse
+        // even on a frame without a requested translation.
+        if !wood.is_legacy(){
+            if let Err(why)=service::wood_service(self.selected_wood_pose_status(world,play.frost(),wood)){
+                self.speed=0.;self.steer=0.;self.charging=false;self.work.stop();
+                self.msg=if why==FieldService::Loading{"HD-Baumkontakt wird geladen".into()}else{"Fahrzeugkarosserie versperrt".into()};
+                return Ok(());
+            }
+        }
 
         if self.charging {
             if input.drive != 0. || input.climb != 0. || self.work.mode != Mode::Off {
                 self.charging = false;
             } else {
-                let access=if self.unified {self.field_charge(world,play.frost(),play.paid_obstacles())}
+                let access=if self.unified {self.field_charge(world,play.frost(),play.paid_obstacles(),wood)}
                     else if self.station(self.dir,play){Ok(())}else{Err(FieldService::Outside)};
                 match access {
                     Ok(())=>{
@@ -162,9 +178,9 @@ impl Fleet {
                 self.speed = 0.;
                 self.work.switch(Mode::Off);
                 let descent=(self.altitude-p.climb_m_s*h).max(0.);
-                if (!self.unified || descent>self.profiles.clearance_m || self.groundable(world,i,self.dir,self.heading))
-                    && (descent==self.altitude||self.paid_sweep_clear(world,play.frost(),play.paid_obstacles(),i,
-                        (self.dir,self.heading,self.altitude),(self.dir,self.heading,descent))) {self.altitude=descent;}
+                if (!self.unified || descent>self.profiles.clearance_m || self.groundable(world,i,self.dir,self.heading,wood))
+                    && (descent==self.altitude||self.motion_status(world,play.frost(),play.paid_obstacles(),wood,i,
+                        (self.dir,self.heading,self.altitude),(self.dir,self.heading,descent)).is_ok()) {self.altitude=descent;}
                 self.msg = "Akku leer • R zur Basis halten, dann L zum Laden".into();
                 continue;
             }
@@ -188,11 +204,15 @@ impl Fleet {
                 if (self.altitude - p.work_altitude_m) * (next - p.work_altitude_m) < 0. {
                     next = p.work_altitude_m
                 }
-                if (next >= self.altitude || (allowed(world,self.dir,next,i,p,&self.profiles)
-                    && (next>self.profiles.clearance_m || self.groundable(world,i,self.dir,self.heading))))
-                    && (next==self.altitude||self.paid_sweep_clear(world,play.frost(),play.paid_obstacles(),i,
-                        (self.dir,self.heading,self.altitude),(self.dir,self.heading,next))) {
-                    self.altitude = next
+                if next >= self.altitude || (allowed(world,self.dir,next,i,p,&self.profiles,wood.is_legacy())
+                    && (next>self.profiles.clearance_m || self.groundable(world,i,self.dir,self.heading,wood))) {
+                    let motion=if next==self.altitude{Ok(())}else{self.motion_status(world,play.frost(),play.paid_obstacles(),wood,i,
+                        (self.dir,self.heading,self.altitude),(self.dir,self.heading,next))};
+                    match motion {
+                        Ok(())=>self.altitude=next,
+                        Err(FieldService::Loading)=>self.msg="HD-Baumkontakt wird geladen".into(),
+                        Err(_)=>{},
+                    }
                 }
             }
             self.steer = input.steer;
@@ -203,12 +223,16 @@ impl Fleet {
             };
             let yaw = input.steer * p.turn_rad_s * h * authority;
             let heading=tangent(self.heading*yaw.cos()+self.heading.cross(self.dir)*yaw.sin(),self.dir);
-            if yaw==0.||self.paid_sweep_clear(world,play.frost(),play.paid_obstacles(),i,
-                (self.dir,self.heading,self.altitude),(self.dir,heading,self.altitude)) {
-                if p.aim_m>0.&&yaw!=0.{self.work.compensate_turn(yaw);}
-                self.heading=heading;
-            }else{
-                self.speed=0.;self.steer=0.;self.msg="Fahrzeugkarosserie versperrt".into();
+            let turn=if yaw==0.{Ok(())}else{self.motion_status(world,play.frost(),play.paid_obstacles(),wood,i,
+                (self.dir,self.heading,self.altitude),(self.dir,heading,self.altitude))};
+            match turn {
+                Ok(())=>{
+                    if p.aim_m>0.&&yaw!=0.{self.work.compensate_turn(yaw);}
+                    self.heading=heading;
+                }
+                Err(why)=>{
+                    self.speed=0.;self.steer=0.;self.msg=if why==FieldService::Loading{"HD-Baumkontakt wird geladen".into()}else{"Fahrzeugkarosserie versperrt".into()};
+                }
             }
             let length = self.speed * h;
             if length != 0. {
@@ -221,17 +245,12 @@ impl Fleet {
                     -p.wheel_base_m / 2.
                 };
                 let next_heading=tangent(self.heading,next);
-                if allowed(world, next, self.altitude, i, p, &self.profiles)
-                    && allowed(
-                        world,
-                        step_dir(next, self.heading, leading),
-                        self.altitude,
-                        i,
-                        p,
-                        &self.profiles,
-                    )&&self.paid_sweep_clear(world,play.frost(),play.paid_obstacles(),i,
+                let motion=if allowed(world,next,self.altitude,i,p,&self.profiles,wood.is_legacy())
+                    && allowed(world,step_dir(next,self.heading,leading),self.altitude,i,p,&self.profiles,wood.is_legacy()){
+                    self.motion_status(world,play.frost(),play.paid_obstacles(),wood,i,
                         (self.dir,self.heading,self.altitude),(next,next_heading,self.altitude))
-                {
+                }else{Err(FieldService::Blocked)};
+                if motion.is_ok() {
                     self.dir = next;
                     self.heading = next_heading;
                     self.travel += length.abs();
@@ -239,7 +258,7 @@ impl Fleet {
                     self.msg.clear();
                 } else {
                     self.speed = 0.;
-                    self.msg = "Hindernis • zurücksetzen oder abdrehen".into()
+                    self.msg = if motion==Err(FieldService::Loading){"HD-Baumkontakt wird geladen".into()}else{"Hindernis • zurücksetzen oder abdrehen".into()};
                 }
             }
             self.work.altitude_m = self.altitude;

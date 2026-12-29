@@ -3,7 +3,7 @@
 use super::*;
 use crate::{layout::RoadId,global_supply::{ConsumerId,ServiceNeed,ServiceRequest},
     global_world_time::ConfirmedWorldFrame,replica::WorldIdentity,
-    native_owner_trees::{BodyTreeBox,OwnerTreeVehicleSweep}};
+    native_owner_trees::{BodyTreeBox,OwnerTreeFootRead,OwnerTreeVehicleSweep}};
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) enum FieldService {
@@ -18,6 +18,13 @@ impl FieldService {
         Self::Moving=>"Erst anhalten", Self::NoPad=>"Kein freier Stellplatz fuer diese Klasse",
         Self::Full=>"Akku voll", Self::Funds=>"Guthaben reicht nicht",
     }}
+}
+/// A missing current HD proof is loading, not physical clearance or a
+/// fabricated collision. Conservative actual hull/wood overlap is blocked.
+pub(super) fn wood_service(result:OwnerTreeFootRead)->Result<(),FieldService>{
+    match result {OwnerTreeFootRead::Clear=>Ok(()),
+        OwnerTreeFootRead::Contact|OwnerTreeFootRead::ConservativeBlocked=>Err(FieldService::Blocked),
+        OwnerTreeFootRead::Unavailable|OwnerTreeFootRead::Invalid|OwnerTreeFootRead::BudgetExceeded=>Err(FieldService::Loading)}
 }
 /// A real native authored-station capability requires loaded exact anchors,
 /// actual collision/door/berth proof and authority. Not supplied by a road
@@ -88,12 +95,12 @@ fn field_point(world:&WorldView,q:DVec3,grade:f64)->Result<(),FieldService> {
     if (foot.length()-t.ground_radius_m).abs()>0.06{return Err(FieldService::Blocked);}
     Ok(())
 }
-fn footprint(world:&WorldView,q:DVec3,h:DVec3,i:usize,grade:f64)->Result<(),FieldService> {
+fn footprint(world:&WorldView,q:DVec3,h:DVec3,i:usize,grade:f64,legacy_trees:bool)->Result<(),FieldService> {
     let e=ENVELOPES.get(i).ok_or(FieldService::NoPad)?;
     let right=h.cross(q);
     // Full tier-dependent rectangle against actual resident woody instances,
     // not the bumper clearance used for ordinary low-speed driving.
-    if world.woody.iter().any(|tree| {
+    if legacy_trees&&world.woody.iter().any(|tree| {
         let d=*tree-q;
         let x=d.dot(right)*RADIUS;
         let z=d.dot(h)*RADIUS;
@@ -129,6 +136,16 @@ fn body_cell(pose:drive::MechanicalPose,center:DVec3,half:DVec3,pad:f64)->Option
 fn moving_head_bounds(i:usize)->&'static [(f64,f64,f64)]{
     match i{2=>&[(3.27,1.15,1.52),(4.45,1.15,1.17)],
         HOVER=>&[(2.85,1.65,1.36),(3.97,1.65,1.33)],_=>&[]}
+}
+/// Actual all-LOD front-wheel POSITION extrema under the existing joints
+/// full X spin and +/-0.42-rad steering. Unlike the historic resting bound,
+/// these low pivot enclosures cover the original visible steered wheels.
+fn steered_wheel_bounds(i:usize)->Option<(f64,f64,f64,DVec3)>{
+    match i{
+        0=>Some((0.93,0.48,1.42,DVec3::new(0.340,0.483,0.507))),
+        2=>Some((1.22,0.70,1.55,DVec3::new(0.463,0.705,0.731))),
+        _=>None,
+    }
 }
 fn envelope_overlap(pose:drive::MechanicalPose,i:usize,pad:f64,blocked:&dyn Fn(DVec3,f64,f64)->bool)->bool{
     // A real turret can swing outside the resting hull, bound each actual
@@ -201,14 +218,46 @@ fn swept_wood_box(from:drive::MechanicalPose,to:drive::MechanicalPose,
 /// Actual selected paid mechanical hull, copied once from the current real
 /// terrain/frost pose for reverse collision checks. No independent vehicle.
 #[derive(Clone,Copy)]
-pub(crate) struct FleetBodyRead{pose:drive::MechanicalPose,tier:usize,pad:f64}
+pub(crate) struct FleetBodyRead{pose:drive::MechanicalPose,tier:usize,pad:f64,hd_wood:bool}
 impl FleetBodyRead{
+    /// Conservative swept radial foot capsule in the exact stationary
+    /// mechanical vehicle basis. A local box is tighter at a door/side exit
+    /// than the historic broad radial cylinders. Uses the same original hull
+    /// + actual articulated/steered positions, not a second chassis model.
+    pub(crate) fn blocks_hd_foot_sweep(&self,from:DVec3,to:DVec3,height_m:f64,radius_m:f64,curve_margin_m:f64)->bool{
+        if !self.hd_wood||!height_m.is_finite()||!radius_m.is_finite()||radius_m<=0.||height_m<2.*radius_m
+            ||!curve_margin_m.is_finite()||!(0. ..=0.002).contains(&curve_margin_m){return true;}
+        let local=|v:DVec3|{let v=v-self.pose.origin;DVec3::new(v.dot(self.pose.right),v.dot(self.pose.up),v.dot(self.pose.forward))};
+        let mut lo=DVec3::splat(f64::INFINITY);let mut hi=DVec3::splat(f64::NEG_INFINITY);
+        for foot in [from,to]{
+            let Some(up)=foot.try_normalize()else{return true;};
+            for d in [radius_m,height_m-radius_m]{let p=local(foot+up*d);if !p.is_finite(){return true;}lo=lo.min(p);hi=hi.max(p);}
+        }
+        let inflate=DVec3::splat(radius_m+curve_margin_m+self.pad);lo-=inflate;hi+=inflate;
+        let blocks=|center:DVec3,half:DVec3|lo.cmple(center+half).all()&&hi.cmpge(center-half).all();
+        let Some(e)=ENVELOPES.get(self.tier)else{return true;};
+        let c=DVec3::new(0.,(e.top+e.bottom)*0.5,(e.front-e.rear)*0.5);
+        let h=DVec3::new(e.half_x,(e.top-e.bottom)*0.5,(e.front+e.rear)*0.5);
+        if blocks(c,h){return true;}
+        for &(y,z,r)in moving_head_bounds(self.tier){if blocks(DVec3::new(0.,y,z),DVec3::splat(r+0.005)){return true;}}
+        if let Some((x,y,z,half))=steered_wheel_bounds(self.tier){for side in [-1.,1.]{
+            if blocks(DVec3::new(side*x,y,z),half){return true;}
+        }}
+        false
+    }
     pub(crate) fn blocks_body(&self,point:DVec3,r:f64,y:f64)->bool{
         let Some(q)=point.try_normalize()else{return true;};
         if !r.is_finite()||r<0.||!y.is_finite()||y<0.{return true;}
-        envelope_overlap(self.pose,self.tier,self.pad,&|center,a,h|{
-            arc(center.normalize(),q)<=a+r&&(center.length()-point.length()).abs()<=h+y
-        })
+        let blocked=|center:DVec3,a:f64,h:f64|arc(center.normalize(),q)<=a+r&&(center.length()-point.length()).abs()<=h+y;
+        if envelope_overlap(self.pose,self.tier,self.pad,&blocked){return true;}
+        // Selected HD inverse foot/paid body includes the same actual low
+        // steered wheel envelope. Old parked/paid ledger paths stay unchanged.
+        if self.hd_wood{
+            if let Some((x,y,z,half))=steered_wheel_bounds(self.tier){for side in [-1.,1.]{
+                if body_cell(self.pose,DVec3::new(side*x,y,z),half,self.pad).is_none_or(|(c,a,h)|blocked(c,a,h)){return true;}
+            }}
+        }
+        false
     }
 }
 /// One local actual selected parked fleet demand. Private original battery
@@ -267,24 +316,48 @@ impl Fleet {
         // joints.rs full X spin and +/-0.42-rad steering. The measured wheel
         // envelope can extend beyond resting x (G 1.268m, Unimog 1.681m).
         // Cover only those two actual low wheel pivots, not fake wider roofs.
-        let steering=match i{
-            0=>Some((0.93,0.48,1.42,DVec3::new(0.340,0.483,0.507))),
-            2=>Some((1.22,0.70,1.55,DVec3::new(0.463,0.705,0.731))),
-            _=>None,
-        };
-        if let Some((x,y,z,half))=steering{for side in [-1.,1.]{
+        if let Some((x,y,z,half))=steered_wheel_bounds(i){for side in [-1.,1.]{
             appendages.push(swept_wood_box(a,b,DVec3::new(side*x,y,z),half,art_pad)?);
         }}
         // The actual Cessna/Hover propeller and UFO halo complete rotation
         // extents remain inside their original measured whole body boxes.
         OwnerTreeVehicleSweep::new(broad,body_cells,appendages)
     }
+    /// One actual prospective selected HD candidate. The historical branch
+    /// does not build/query any hull; only its own old collision path remains.
+    pub(crate) fn wood_motion_status(&self,world:&WorldView,frost:&FrostSurface,offered:FleetWoodMode<'_>,i:usize,
+        from:(DVec3,DVec3,f64),to:(DVec3,DVec3,f64))->OwnerTreeFootRead {
+        match self.resolve_wood_mode(offered){
+            FleetWoodMode::Legacy=>OwnerTreeFootRead::Clear,
+            FleetWoodMode::Unavailable=>OwnerTreeFootRead::Unavailable,
+            FleetWoodMode::Verified{read,..}=>{
+                if !read.vehicle_ready(i){return OwnerTreeFootRead::Unavailable;}
+                match self.wood_sweep(world,frost,i,from,to){
+                    Ok(hull)=>read.sweep_hull(&hull),Err(_)=>OwnerTreeFootRead::Invalid,
+                }
+            },
+        }
+    }
+    pub(crate) fn wood_pose_status(&self,world:&WorldView,frost:&FrostSurface,wood:FleetWoodMode<'_>,i:usize,
+        pose:(DVec3,DVec3,f64))->OwnerTreeFootRead{self.wood_motion_status(world,frost,wood,i,pose,pose)}
+    pub(crate) fn selected_wood_pose_status(&self,world:&WorldView,frost:&FrostSurface,wood:FleetWoodMode<'_>)->OwnerTreeFootRead{
+        let Some((i,q,h,a))=self.wood_pose_key()else{return OwnerTreeFootRead::Unavailable;};
+        self.wood_pose_status(world,frost,wood,i,(q,h,a))
+    }
     pub(super) fn paid_clear(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,i:usize,q:DVec3,h:DVec3,a:f64,pad:f64)->bool{
         let Some(paid)=paid.filter(|_|self.unified)else{return true;};
         let Some(p)=self.profiles.tiers.get(i)else{return false;};
         if !q.is_normalized()||!h.is_normalized()||!a.is_finite()||a<0.{return false;}
         let pose=drive::mechanical_pose(world,frost,i,p,q,h,a);
-        !envelope_overlap(pose,i,pad+self.art_collision_pad(i,a),&|point,r,y|paid.blocks_body(point,r,y))
+        let pad=pad+self.art_collision_pad(i,a);
+        let blocked=|point,r,y|paid.blocks_body(point,r,y);
+        if envelope_overlap(pose,i,pad,&blocked){return false;}
+        if self.hd_wood_world.is_some(){
+            if let Some((x,y,z,half))=steered_wheel_bounds(i){for side in [-1.,1.]{
+                if body_cell(pose,DVec3::new(side*x,y,z),half,pad).is_none_or(|(c,r,y)|blocked(c,r,y)){return false;}
+            }}
+        }
+        true
     }
     /// A bounded sweep using the existing real chassis pose, not a second
     /// simulation. Half-sample spacing pads each interval to avoid tunnelling
@@ -307,6 +380,11 @@ impl Fleet {
         }
         self.paid_clear(world,frost,paid,i,to.0,to.1,to.2,0.03)
     }
+    pub(super) fn motion_status(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,wood:FleetWoodMode<'_>,i:usize,
+        from:(DVec3,DVec3,f64),to:(DVec3,DVec3,f64))->Result<(),FieldService> {
+        if !self.paid_sweep_clear(world,frost,paid,i,from,to){return Err(FieldService::Blocked);}
+        wood_service(self.wood_motion_status(world,frost,wood,i,from,to))
+    }
     /// Read the actual selected owned, parked/occupied chassis for other paid
     /// placement/movement checks. No independent persisted collider or heat
     /// state. Caller supplies its real authoritative body dimensions/point.
@@ -322,7 +400,7 @@ impl Fleet {
         if !pose.origin.is_finite()||pose.origin.length_squared()<=0.||!pose.forward.is_normalized()||!pose.up.is_normalized()||!pose.right.is_normalized(){
             return Err("invalid actual paid mechanical hull".into());
         }
-        Ok(Some(FleetBodyRead{pose,tier:i,pad:0.03+self.art_collision_pad(i,self.altitude)}))
+        Ok(Some(FleetBodyRead{pose,tier:i,pad:0.03+self.art_collision_pad(i,self.altitude),hd_wood:self.hd_wood_world.is_some()}))
     }
     pub(crate) fn blocks_paid_body(&self,world:&WorldView,frost:&FrostSurface,point:DVec3,r:f64,y:f64)->bool{
         self.paid_body_read(world,frost).map_or(true,|body|body.is_some_and(|b|b.blocks_body(point,r,y)))
@@ -332,14 +410,21 @@ impl Fleet {
     /// source rate/range (GlobalSupply) and vehicle charge rate both cap it.
     pub(crate) fn prepare_storage_power(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,
         identity:WorldIdentity,frame:ConfirmedWorldFrame)->Result<Option<FleetStorageDemand>,String>{
+        self.prepare_storage_power_with_wood(world,frost,paid,FleetWoodMode::Legacy,identity,frame)
+    }
+    pub(crate) fn prepare_storage_power_with_wood(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,offered:FleetWoodMode<'_>,
+        identity:WorldIdentity,frame:ConfirmedWorldFrame)->Result<Option<FleetStorageDemand>,String>{
         if identity.epoch==0||identity.profile==0||frame.frame==0||!frame.simulated_dt_s.is_finite()
             ||!(0.0..=1.0).contains(&frame.simulated_dt_s){return Err("invalid actual storage demand frame".into());}
         let Some(i)=self.index.filter(|&i|self.unified&&self.garage.owned.get(i).copied()==Some(true))else{return Ok(None);};
         if !self.speed.is_finite()||!self.altitude.is_finite()||!self.recall.is_finite(){return Err("invalid actual parked storage pose".into());}
+        let wood=self.resolve_wood_mode(offered);
         if self.driven||self.menu||self.charging||self.recall>0.||self.speed.abs()>STOP_EPS||self.altitude>STOP_EPS
+            ||!wood.is_available()||self.hd_wood_world.is_some_and(|id|id!=identity)
             ||frame.simulated_dt_s==0.||!self.ready||world.center.is_none_or(|c|arc(c,self.dir)+8.>FIELD_SERVICE_READY_RADIUS_M)
-            ||footprint(world,self.dir,self.heading,i,self.profiles.max_grade).is_err()
-            ||!self.paid_clear(world,frost,paid,i,self.dir,self.heading,self.altitude,0.03){return Ok(None);}
+            ||footprint(world,self.dir,self.heading,i,self.profiles.max_grade,wood.is_legacy()).is_err()
+            ||!self.paid_clear(world,frost,paid,i,self.dir,self.heading,self.altitude,0.03)
+            ||wood_service(self.wood_pose_status(world,frost,wood,i,(self.dir,self.heading,self.altitude))).is_err(){return Ok(None);}
         let p=&self.profiles.tiers[i];let before=self.garage.battery[i];let capacity=self.research_machine.capacity_kwh(p);
         if !before.is_finite()||before<0.||!capacity.is_finite()||before>capacity{return Err("actual storage target battery invalid".into());}
         let wanted=(capacity-before).min(p.charge_kw*frame.simulated_dt_s/3600.);
@@ -374,8 +459,10 @@ impl Fleet {
         field_point(world,pos,self.profiles.max_grade)?;
         Ok(road)
     }
-    pub(super) fn board_pad(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,pos:DVec3,i:usize)->Result<FieldPad,FieldService> {
-        let road=self.field_access(world,pos)?;
+    pub(super) fn board_pad(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,offered:FleetWoodMode<'_>,pos:DVec3,i:usize)->Result<FieldPad,FieldService> {
+        let wood=self.resolve_wood_mode(offered);
+        if !wood.is_available(){return Err(FieldService::Loading);}
+        let road=self.field_access(world,pos)?;let mut unknown=false;
         // Prefer unchanged actual start. A small bounded ordered fallback on
         // the SAME home road may accommodate larger authored tiers.
         for delta in [0.,5.,-5.,10.,-10.] {
@@ -383,26 +470,35 @@ impl Fleet {
             let h=tangent(self.home_heading,q);
             if arc(self.home,q)>self.profiles.service_radius_m ||
                 world.layout.road_proximity(road,q).is_none_or(|p|p.centerline_distance_m>p.half_width_m) {continue;}
-            if footprint(world,q,h,i,self.profiles.max_grade).is_ok()&&self.paid_clear(world,frost,paid,i,q,h,0.,0.03) {
-                return Ok(FieldPad{direction:q,heading:h,road,seed:world.terrain.seed(),tier:i});
+            if footprint(world,q,h,i,self.profiles.max_grade,wood.is_legacy()).is_ok()&&self.paid_clear(world,frost,paid,i,q,h,0.,0.03) {
+                match wood_service(self.wood_pose_status(world,frost,wood,i,(q,h,0.))){
+                    Ok(())=>return Ok(FieldPad{direction:q,heading:h,road,seed:world.terrain.seed(),tier:i}),
+                    Err(FieldService::Loading)=>unknown=true,Err(_)=>{},
+                }
             }
         }
-        Err(FieldService::NoPad)
+        Err(if unknown{FieldService::Loading}else{FieldService::NoPad})
     }
     /// Existing emergency recall can return to the exact earlier checked
     /// stationary pad of this actual vehicle, even when that static district
     /// is not currently streamed. Recheck road/terrain identity; the normal
     /// streamer must confirm the new scene before any subsequent input/debit.
     /// No new far away support/asset clearance is pretended.
-    pub(super) fn recall_pad(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,i:usize)->Result<FieldPad,FieldService> {
+    pub(super) fn recall_pad(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,offered:FleetWoodMode<'_>,i:usize)->Result<FieldPad,FieldService> {
+        let wood=self.resolve_wood_mode(offered);
+        if !wood.is_available(){return Err(FieldService::Loading);}
         let pad=self.field_pad.filter(|p|p.tier==i&&p.seed==world.terrain.seed())
             .ok_or(FieldService::NoPad)?;
         if self.home_road(world)?!=pad.road || arc(self.home,pad.direction)>self.profiles.service_radius_m {
             return Err(FieldService::NoHomeRoad);
         }
         if world.center.is_some_and(|center|arc(center,pad.direction)+8.<=FIELD_SERVICE_READY_RADIUS_M) {
-            footprint(world,pad.direction,pad.heading,i,self.profiles.max_grade)?;
+            footprint(world,pad.direction,pad.heading,i,self.profiles.max_grade,wood.is_legacy())?;
         } else {
+            // Old emergency recall may use static terrain fallback. Selected
+            // HD requires the actual destination witness and never teleports
+            // into unstreamed geometry or reconstructs a legacy circle.
+            if !wood.is_legacy(){return Err(FieldService::Loading);}
             let e=ENVELOPES[i];
             for x in [-e.half_x,0.,e.half_x] {for z in [-e.rear,0.,e.front] {
                 let q=at(pad.direction,pad.heading,x,z);
@@ -413,14 +509,17 @@ impl Fleet {
         }
         // Paid rows have canonical body poses even outside current rendering.
         if !self.paid_clear(world,frost,paid,i,pad.direction,pad.heading,0.,0.03){return Err(FieldService::Blocked);}
+        wood_service(self.wood_pose_status(world,frost,wood,i,(pad.direction,pad.heading,0.)))?;
         Ok(pad)
     }
-    pub(super) fn field_charge(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>)->Result<(),FieldService> {
+    pub(super) fn field_charge(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,offered:FleetWoodMode<'_>)->Result<(),FieldService> {
+        let wood=self.resolve_wood_mode(offered);
+        if !wood.is_available(){return Err(FieldService::Loading);}
         let i=self.index.filter(|&i|self.driven&&self.garage.owned[i]).ok_or(FieldService::Unavailable)?;
         self.field_access(world,self.dir)?;
-        footprint(world,self.dir,self.heading,i,self.profiles.max_grade)?;
+        footprint(world,self.dir,self.heading,i,self.profiles.max_grade,wood.is_legacy())?;
         if !self.paid_clear(world,frost,paid,i,self.dir,self.heading,self.altitude,0.03){return Err(FieldService::Blocked);}
-        Ok(())
+        wood_service(self.wood_pose_status(world,frost,wood,i,(self.dir,self.heading,self.altitude)))
     }
     pub(super) fn exit_extent(&self,i:usize,side:usize)->f64 {
         if !self.unified {return self.profiles.entry_radius_m;}
@@ -441,24 +540,29 @@ impl Fleet {
         let dz=(z-e.front).max(-z-e.rear).max(0.);
         (dx>0.||dz>0.) && dx.hypot(dz)<=self.profiles.entry_radius_m+movement_settings().max_substep_distance_m
     }
-    pub(super) fn groundable(&self,world:&WorldView,i:usize,q:DVec3,h:DVec3)->bool {
+    pub(super) fn groundable(&self,world:&WorldView,i:usize,q:DVec3,h:DVec3,wood:FleetWoodMode<'_>)->bool {
         // The fixed landing envelope is checked only when touching down, not
         // per flight tick at cruise altitude. Hovercraft keeps its existing
         // genuine water surface path and cannot charge there.
-        !self.unified || i==HOVER || footprint(world,q,h,i,self.profiles.max_grade).is_ok()
+        let wood=self.resolve_wood_mode(wood);
+        wood.is_available()&&(!self.unified || i==HOVER || footprint(world,q,h,i,self.profiles.max_grade,wood.is_legacy()).is_ok())
     }
     /// Immutable display read from actual paid Garage + same authoritative
     /// wallet. No cached purchase/charge claim. Caller supplies the actual
     /// active scene/owner gate, never a pre-session or guest resource.
     pub(crate) fn availability(&self,world:&WorldView,pilot:&Pilot,e:&ForestEconomy,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,active:bool,ready:bool,foot_grounded:bool)->FleetAvailability {
+        self.availability_with_wood(world,pilot,e,frost,paid,FleetWoodMode::Legacy,active,ready,foot_grounded)
+    }
+    pub(crate) fn availability_with_wood(&self,world:&WorldView,pilot:&Pilot,e:&ForestEconomy,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,offered:FleetWoodMode<'_>,active:bool,ready:bool,foot_grounded:bool)->FleetAvailability {
+        let wood=self.resolve_wood_mode(offered);
         let enabled=self.unified&&active&&!e.sandbox();
-        let ready=ready&&self.ready;
+        let ready=ready&&self.ready&&wood.is_available();
         let field=if !enabled {FieldService::Unavailable} else if !ready {FieldService::Loading}
             else if !self.driven&&!foot_grounded {FieldService::Airborne}
             else {self.field_access(world,pilot.dir).map_or_else(|e|e,|_|FieldService::Ready)};
         let selected=self.choice;
         let selected_pad=if field!=FieldService::Ready {field} else {
-            self.board_pad(world,frost,paid,pilot.dir,selected).map_or_else(|e|e,|_|FieldService::Ready)
+            self.board_pad(world,frost,paid,wood,pilot.dir,selected).map_or_else(|e|e,|_|FieldService::Ready)
         };
         let balance=e.balance();
         let tiers=std::array::from_fn(|i|{
@@ -471,7 +575,7 @@ impl Fleet {
             FleetTierRead{ownership,battery_kwh:self.garage.battery[i],capacity_kwh:self.research_machine.capacity_kwh(p),price:p.price}
         });
         let charge_reason=if !enabled{FieldService::Unavailable}else if !ready{FieldService::Loading}
-            else{match self.field_charge(world,frost,paid) {
+            else{match self.field_charge(world,frost,paid,wood) {
                 Err(why)=>why,
                 Ok(()) if self.index.is_some_and(|i|self.garage.battery[i]>=self.research_machine.capacity_kwh(&self.profiles.tiers[i]))=>FieldService::Full,
                 Ok(()) if !balance.is_finite()||balance<=0.=>FieldService::Funds,
