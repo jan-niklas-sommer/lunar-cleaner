@@ -70,7 +70,7 @@ pub(crate) fn original_robot_pin(kind:RobotKind)->OriginalRobotPin{match kind{
 pub(crate) struct ShoeBounds{pub min:DVec3,pub max:DVec3}
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub(crate) struct ImportedRobotHull{pub horizontal_radius_m:f64,pub bottom_m:f64,pub top_m:f64}
-#[derive(Clone,Copy,Debug)]
+#[derive(Clone,Copy,Debug,PartialEq)]
 pub(crate) struct MatchedOriginalTracks{kind:RobotKind,shoes:[ShoeBounds;SHOES],hull:ImportedRobotHull}
 fn expected_shoes(kind:RobotKind)->[ShoeBounds;SHOES]{
     let scale=match kind{RobotKind::Small=>1.,RobotKind::Large=>3.};
@@ -124,18 +124,19 @@ fn dry_earth(terrain:&ForestTerrain,dir:DVec3)->Option<DVec3>{
     if radius>dry_limit+roundoff{return Some(d*radius);}
     let sample=terrain.sample(d)?;(sample.water==WaterKind::Dry).then(||sample.ground_position())
 }
-fn surface_at(terrain:&ForestTerrain,frost:&FrostSurface,point:DVec3,thickness_m:f64)->Option<(DVec3,DVec3)>{
+fn surface_at(terrain:&ForestTerrain,frost:Option<&FrostSurface>,point:DVec3,thickness_m:f64,verify_earth:&impl Fn(DVec3)->bool)->Option<(DVec3,DVec3)>{
     let dir=point.try_normalize()?;let earth=dry_earth(terrain,dir)?;
-    let snow=thickness_m*f64::from(frost.frost_at(dir)?)/255.;Some((earth,earth+dir*snow))
+    if !verify_earth(earth){return None;}
+    let snow=match frost{Some(f)=>thickness_m*f64::from(f.frost_at(dir)?)/255.,None=>0.};Some((earth,earth+dir*snow))
 }
-fn track_residuals(terrain:&ForestTerrain,frost:&FrostSurface,frame:LocalFrame,normal:DVec3,shoes:&[ShoeBounds;SHOES],thickness_m:f64)->Option<(f64,f64,f64)> {
+fn track_residuals(terrain:&ForestTerrain,frost:Option<&FrostSurface>,frame:LocalFrame,normal:DVec3,shoes:&[ShoeBounds;SHOES],thickness_m:f64,verify_earth:&impl Fn(DVec3)->bool)->Option<(f64,f64,f64)> {
     // All four bottom footprint corners of all ten actual shoes. No whole
     // mesh/terrain scan. The support Ground-plane offset for an actual shoe
     // is its own imported bottom_y, not a guessed decorative wheel radius.
     let (mut raise,mut low,mut high)=(f64::NEG_INFINITY,f64::INFINITY,f64::NEG_INFINITY);
     for shoe in shoes{for x in [shoe.min.x,shoe.max.x]{for z in [shoe.min.z,shoe.max.z]{
         let point=frame.local_to_body(DVec3::new(x,shoe.min.y,z));
-        let (earth,surface)=surface_at(terrain,frost,point,thickness_m)?;
+        let (earth,surface)=surface_at(terrain,frost,point,thickness_m,verify_earth)?;
         let base=shoe.min.y+(earth-point).dot(normal);
         let req=shoe.min.y+(surface-point).dot(normal);
         if !req.is_finite()||!base.is_finite(){return None;}
@@ -151,14 +152,21 @@ fn track_residuals(terrain:&ForestTerrain,frost:&FrostSurface,frame:LocalFrame,n
 /// elevation can place the tilted Ground pose. No nearest free teleport.
 pub(crate) fn fit_original_robot_contact(terrain:&ForestTerrain,frost:&FrostSurface,ground:DVec3,heading:DVec3,
     terms:RobotSupportTerms,tracks:&MatchedOriginalTracks,thickness_m:f64)->Option<RobotContactPlane>{
+    fit_original_robot_contact_checked(terrain,Some(frost),ground,heading,terms,tracks,thickness_m,|_|true)
+}
+/// Same actual support solve, with native current support verification for
+/// every sampled earth point. None is ONLY a bare-terrain historical anchor
+/// preflight; actual movement, frost clearance and presentation pass Some.
+pub(crate) fn fit_original_robot_contact_checked(terrain:&ForestTerrain,frost:Option<&FrostSurface>,ground:DVec3,heading:DVec3,
+    terms:RobotSupportTerms,tracks:&MatchedOriginalTracks,thickness_m:f64,verify_earth:impl Fn(DVec3)->bool)->Option<RobotContactPlane>{
     terms.validate().ok()?;
     // Existing standard support/model pairs only; a new model needs separate
     // verification of imported source, terms and frozen profile.
     let expected_width:f64=match tracks.kind{RobotKind::Small=>1.,RobotKind::Large=>3.};
-    if terms.modell_breite_m.to_bits()!=expected_width.to_bits()||frost.radius_m().to_bits()!=terrain.radius_m().to_bits()
+    if terms.modell_breite_m.to_bits()!=expected_width.to_bits()||frost.is_some_and(|f|f.radius_m().to_bits()!=terrain.radius_m().to_bits())
         ||!thickness_m.is_finite()||!(0.0..=1.).contains(&thickness_m)||!ground.is_finite()||!heading.is_finite(){return None;}
     let up=ground.try_normalize()?;let center=terrain.sample(up)?;
-    if center.water!=WaterKind::Dry||center.ground_position().distance(ground)>GEOMETRY_EPS_M{return None;}
+    if center.water!=WaterKind::Dry||center.ground_position().distance(ground)>GEOMETRY_EPS_M||!verify_earth(ground){return None;}
     let normal=center.normal.try_normalize()?;let cos=normal.dot(up);
     if !cos.is_finite()||cos<=0.{return None;}
     let slope_deg=cos.clamp(-1.,1.).acos().to_degrees();
@@ -174,7 +182,7 @@ pub(crate) fn fit_original_robot_contact(terrain:&ForestTerrain,frost:&FrostSurf
     let (mut ring_low,mut ring_high)=(0f64,0f64);
     for r in [tracks.hull.horizontal_radius_m*0.5,tracks.hull.horizontal_radius_m]{for i in 0..8{
         let a=i as f64*std::f64::consts::TAU/8.;let direction=radial.local_to_body(DVec3::new(r*a.cos(),0.,r*a.sin())).try_normalize()?;
-        let earth=dry_earth(terrain,direction)?;let residual=(earth-ground).dot(normal);
+        let earth=dry_earth(terrain,direction)?;if !verify_earth(earth){return None;}let residual=(earth-ground).dot(normal);
         if !residual.is_finite(){return None;}ring_low=ring_low.min(residual);ring_high=ring_high.max(residual);
     }}
     if ring_high-ring_low>terms.unebenheit_m{return None;}
@@ -182,12 +190,12 @@ pub(crate) fn fit_original_robot_contact(terrain:&ForestTerrain,frost:&FrostSurf
     // corners, never a nominal hover distance. Recheck all actual corners at
     // the final lifted pose; fail closed if a changing radial projection
     // still requires a rise beyond the same small numerical tolerance.
-    let (first,lo,hi)=track_residuals(terrain,frost,base,normal,&tracks.shoes,thickness_m)?;
+    let (first,lo,hi)=track_residuals(terrain,frost,base,normal,&tracks.shoes,thickness_m,&verify_earth)?;
     if hi-lo>terms.unebenheit_m{return None;}
     let lift=first.max(0.);
     if !lift.is_finite()||lift>terms.unebenheit_m+thickness_m+CONTACT_EPS_M{return None;}
     let frame=base.with_origin(ground+normal*lift).ok()?;
-    let (remaining,lo2,hi2)=track_residuals(terrain,frost,frame,normal,&tracks.shoes,thickness_m)?;
+    let (remaining,lo2,hi2)=track_residuals(terrain,frost,frame,normal,&tracks.shoes,thickness_m,&verify_earth)?;
     // Check actual original shoe clearance at the lifted position. Negative
     // remaining means the lowest current requirement is already below the
     // chosen support plane, bounded by the real allowed terrain/snow relief.
@@ -204,6 +212,19 @@ pub(crate) fn fit_original_robot_contact(terrain:&ForestTerrain,frost:&FrostSurf
     if !horizontal.is_finite()||!low.is_finite()||!high.is_finite()||low>high{return None;}
     Some(RobotContactPlane{ground,frame,envelope:RobotSupportEnvelope{radius_m:horizontal,bottom_m:low,top_m:high},slope_deg,lift_m:lift})
 }
+/// Conservative horizontal bound for every admissible original support
+/// heading/lift, useful when checking the immutable reserved station corridor
+/// along a retained route without re-solving all current shoe supports at
+/// every historical waypoint. NOT a ground/route/contact witness.
+pub(crate) fn original_route_radius_bound(terms:RobotSupportTerms,tracks:&MatchedOriginalTracks,thickness_m:f64)->Option<f64>{
+    terms.validate().ok()?;
+    if !thickness_m.is_finite()||!(0.0..=1.).contains(&thickness_m){return None;}
+    let h=tracks.hull;let extent=h.bottom_m.abs().max(h.top_m.abs());
+    let lift=terms.unebenheit_m+thickness_m+CONTACT_EPS_M;
+    let r=h.horizontal_radius_m+(extent+lift)*terms.neigung_grad.to_radians().sin()+BODY_PAD_M;
+    (r.is_finite()&&r>0.).then_some(r)
+}
+
 /// Optional adjacent actual sample check for the original step limit. The
 /// caller must obtain both poses in the SAME terrain/frost source with its
 /// own canonical bounded sweep. The existing shallow snow is not a solid

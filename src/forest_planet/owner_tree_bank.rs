@@ -126,6 +126,23 @@ impl VerifiedOwnerTreeBank {
     pub(crate) fn invalidate(&mut self){self.valid=false;}
 }
 
+/// Small immutable source proof reused by independently selected original
+/// geometry. It shares the exact bounded Git-blob verifier (not a second
+/// hash/manifest). The caller must bind the proof to its real AssetServer.
+pub(crate) struct VerifiedPinnedAsset{root:PathBuf,pin:ExpectedFile,stamp:FileStamp}
+impl VerifiedPinnedAsset{
+    pub(crate) fn verify(root:&Path,path:&'static str,bytes:u64,oid:&'static str)->Result<Self,String>{
+        let root=root.canonicalize().map_err(|e|format!("actual asset root: {e}"))?;
+        let pin=ExpectedFile{path,bytes,oid};let stamp=verify_file(&root,&pin)?;
+        Ok(Self{root,pin,stamp})
+    }
+    pub(crate) fn matches_root(&self,root:&Path)->bool{root.canonicalize().is_ok_and(|p|p==self.root)}
+    pub(crate) fn unchanged(&self)->bool{
+        canonical_file(&self.root,self.pin.path).and_then(|p|fs::metadata(p).map_err(|e|e.to_string()))
+            .and_then(|m|stamp(&m)).is_ok_and(|s|s==self.stamp)
+    }
+}
+
 fn verify_file(root:&Path,p:&ExpectedFile)->Result<FileStamp,String>{
     if p.bytes==0||p.bytes>MAX_FILE_BYTES{return Err(format!("invalid pinned file size: {}",p.path));}
     let path=canonical_file(root,p.path)?;
