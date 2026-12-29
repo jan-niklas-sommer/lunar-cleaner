@@ -112,14 +112,33 @@ gehören **nicht** in den Index. Kein zweiter sichtbarer/physischer Zustand.
    Checksumme, monotone Peerfrontiers und Source-Summe; derselbe
    validierte Frost wird detached konsumiert. Keine zweite mutable
    FrostSurface, kein ReplicaSnapshot mit ausgedehnten Leafs.
+   **Quellimplementierter Wallet-Unterbau:** `ForestEconomy` speichert
+   weiterhin nur einen tatsächlichen Area-Wert als einzige Einnahmebasis.
+   Optionale Compact-Korrektur ist ausschließlich die numerische
+   Rundungsrest-Metadaten derselben Summe; der Legacy-Default addiert
+   weiterhin exakt wie bisher. Expliziter neuer Compact-Normal-Wallet
+   nur im unberührten Startzustand. Solo `record_area` benutzt dieselbe
+   kompensierte Rechenquelle wie die Replica. Der neue Host-Adapter
+   `record_compact_confirmed_receipt` verlangt echten positiven
+   Receipt und exakt passende Before-/After-Frontier-Bits, prüft dieselbe
+   Rechenformel, schreibt den einen Wallet nur einmal; Zero/Duplicate/ACK
+   bleiben keine Zahlung. Compact-Restore nur detached mit tatsächlicher
+   unveränderter Tool-Subtotal-Prüfung und exact persistierter Korrektur,
+   alter Restore kann keine laufende frische Korrektur zurücksetzen.
+   Für kleine positive Receipts wird eine vorhandene positive
+   Aufwärtsrundung gegebenenfalls erst abgetragen, ohne den angezeigten
+   bereits gezahlten Wert rückwärts zu bewegen. Keine absolute
+   Rest-Toleranz, die winzige fremde Fortschrittswerte überschreiben
+   könnte. Der unveränderte tatsächliche `ForestWallet::validate_catalog`
+   Validator ist lediglich für künftige getrennte Compact-Metadaten
+   crate-intern zugänglich (kein synthetisches Legacy-FrostSnapshot).
    **Offen:** ausdrückliche unveränderliche neue Compact-World-Profile/
    Native-Session-Auswahl und authentifizierter Transport, tatsächliche
-   gemeinsame Wallet-Verknüpfung an diese positiv akzeptierte Frontiers-
-   Änderung mit persistierter Korrektur (Solo/Host eine bestehende
-   Wirtschaft), atomarer äußerer Save-/Extended-Checkpoint-Codec,
-   GuestStory-Stamp/Validierung. Alte V1–V9 bleiben unverändert,
-   keine automatische Migration. Optionaler Story-Blick bei veraltetem
-   Frost bleibt verborgen.
+   produktive Host-/Solo-Owner-Aufrufe und atomarer äußerer
+   Save-/Extended-Checkpoint-Codec einschließlich bereits bezahlter
+   externer Ledger-Belege; GuestStory-Stamp/Validierung. Alte V1–V9 bleiben
+   unverändert, keine automatische Migration. Optionaler Story-Blick bei
+   veraltetem Frost bleibt verborgen.
 6. Native Rendering-/History-Pfade separat auf tatsächliche lokal relevante
    Kacheln begrenzen: aktuell wird bei Guest-Deltas ein globales Snapshot-
    History-Budget von 16384 Kacheln getroffen; die kumulative Render-
@@ -142,7 +161,7 @@ der Speicher/Scalaranschluss in thaw.rs ist jetzt quellimplementiert.
 Zusätzliche Quellregressionen vergleichen echte Legacy-/Compact-Quittungen
 und Vorher-Witnesses, Merge/Overlap, Restore/Overlap-Abweisung sowie
 sechs Vollflächen bei echter Fine-Auflösung ohne globale Blattallokation,
-94-Byte-Fixed-Codec, strukturelle Raw-Decode-Fehler, tatsächliche Leaf-Replica-/Receipt-/Duplicate-/Zero-/Rejoin-Regressionsquelle und exakte kompakte
+94-Byte-Fixed-Codec, strukturelle Raw-Decode-Fehler, tatsächliche Leaf-Replica-/Receipt-/Duplicate-/Zero-/Rejoin-Regressionsquelle, numerischer Rest-Randfall und exakte Wallet-/Detached-Restore-Quellregressionen sowie exakte kompakte
 Regionsprojektion gegen kleinen unabhängigen Scalar-Oracle und analytische
 Fine-Vollkugel mit echter kleiner Regionsgrenze.
 Ausführung, äußere Codec-/Profileinbindung und vollständige Produktprüfung

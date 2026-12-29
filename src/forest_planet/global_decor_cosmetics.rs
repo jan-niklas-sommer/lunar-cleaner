@@ -183,20 +183,61 @@ pub fn smoke_node(world: &World, scene: Entity, node: Entity) -> Option<(u8, Tra
     is_smoke_primitive(world, rig.primitives[i]).then_some((i as u8, rig.rest[i]))
 }
 
+/// Same original two-node smoke subtree, after the existing cosmetic owner
+/// chose its local pose in PostUpdate. Publish only those exact two propagated
+/// components from the already current original parent. This is not a second
+/// animation or generic hierarchy propagation, and never modifies a collider.
+pub(crate) fn publish_smoke_pose(world:&mut World,scene:Entity,node:Entity)->bool{
+    let prepared=(||{
+        let rig=world.get::<SmokeRig>(scene)?;
+        let i=rig.nodes.iter().position(|&e|e==node)?;let mesh=rig.primitives[i];
+        if !is_smoke_primitive(world,mesh){return None;}
+        let parent=world.get::<ChildOf>(node)?.parent();
+        let parent_visible=world.get::<InheritedVisibility>(parent)?.get();
+        let parent_pose=world.get::<GlobalTransform>(parent)?;
+        let node_local=*world.get::<Transform>(node)?;
+        let mesh_local=*world.get::<Transform>(mesh)?;
+        let node_vis=*world.get::<Visibility>(node)?;
+        let mesh_vis=*world.get::<Visibility>(mesh)?;
+        // The existing owner only uses Hidden/Inherited. A forced-visible
+        // primitive or an unknown parent is not its cosmetic publication.
+        if node_vis==Visibility::Visible||mesh_vis==Visibility::Visible
+            ||(node_vis==Visibility::Inherited&&(!parent_visible||mesh_vis!=Visibility::Inherited)){return None;}
+        let node_global=parent_pose.mul_transform(node_local);
+        let mesh_global=node_global.mul_transform(mesh_local);
+        if !node_global.affine().is_finite()||!mesh_global.affine().is_finite()
+            ||(node_vis==Visibility::Inherited&&node_local.scale.min_element()<=0.){return None;}
+        // All four exact components must exist before either entity is edited.
+        world.get::<GlobalTransform>(node)?;world.get::<GlobalTransform>(mesh)?;
+        world.get::<InheritedVisibility>(node)?;world.get::<InheritedVisibility>(mesh)?;
+        let show_node=node_vis==Visibility::Inherited&&parent_visible;
+        let show_mesh=show_node&&mesh_vis==Visibility::Inherited;
+        Some((mesh,node_global,mesh_global,show_node,show_mesh))
+    })();
+    let Some((mesh,node_global,mesh_global,show_node,show_mesh))=prepared else{return false;};
+    let inherit=|show|if show{InheritedVisibility::VISIBLE}else{InheritedVisibility::HIDDEN};
+    world.get_mut::<GlobalTransform>(node).unwrap().set_if_neq(node_global);
+    world.get_mut::<GlobalTransform>(mesh).unwrap().set_if_neq(mesh_global);
+    world.get_mut::<InheritedVisibility>(node).unwrap().set_if_neq(inherit(show_node));
+    world.get_mut::<InheritedVisibility>(mesh).unwrap().set_if_neq(inherit(show_mesh));
+    true
+}
+
 /// On loss of confirmed authority/scene eligibility, ensure that our exact
-/// original cosmetic node cannot remain visible. Transform ownership remains
-/// separate (an authored AnimationPlayer may have legitimately started).
+/// original cosmetic node AND its original primitive cannot remain visible in
+/// the current render frame. Local transform ownership remains separate (an
+/// authored AnimationPlayer may have legitimately started).
 pub fn hide_smoke_if_owned(world: &mut World, scene: Entity, node: Entity) -> bool {
-    let owned = world.get::<SmokeRig>(scene).and_then(|r| {
+    let mesh = world.get::<SmokeRig>(scene).and_then(|r| {
         let i = r.nodes.iter().position(|&e| e == node)?;
         Some(r.primitives[i])
-    }).is_some_and(|mesh| proved_smoke_primitive(world, mesh));
-    if owned {
-        if let Some(mut visibility) = world.get_mut::<Visibility>(node) {
-            *visibility = Visibility::Hidden;
-        }
-    }
-    owned
+    }).filter(|&mesh| proved_smoke_primitive(world, mesh));
+    let Some(mesh)=mesh else{return false;};
+    if let Some(mut visibility)=world.get_mut::<Visibility>(node){visibility.set_if_neq(Visibility::Hidden);}
+    for e in [node,mesh]{if let Some(mut actual)=world.get_mut::<InheritedVisibility>(e){
+        actual.set_if_neq(InheritedVisibility::HIDDEN);
+    }}
+    true
 }
 
 /// Both actual base/frost GLBs must be the same inspected cabin and LOD,

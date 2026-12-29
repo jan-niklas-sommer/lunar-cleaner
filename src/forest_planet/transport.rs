@@ -44,7 +44,8 @@ pub(crate) use action_wire::{ActionHint,GuestActionRequest,DirectNoContact,Actio
 mod equipment_wire;
 pub(crate) use equipment_wire::{GuestEquipment,EquipmentOrderKind,EquipmentOrder,EquipmentDenial,EquipmentOrderOutcome,
     EquipmentOrderResult,EquipmentOffer,EquipmentSnapshot,GuestEquipmentRequest,EquipmentActionOutcome,EquipmentActionDecision,
-    HostEquipmentReply,EQUIPMENT_WIRE_VERSION,MAX_EQUIPMENT_GUEST_WIRE_BYTES,MAX_EQUIPMENT_HOST_WIRE_BYTES,
+    HostEquipmentReply,EquipmentWireMode,ConfiguredLaunchId,ConfiguredLifecycle,ConfiguredLifecyclePhase,ConfiguredClock,
+    EQUIPMENT_WIRE_VERSION,CONFIGURED_EQUIPMENT_WIRE_VERSION,MAX_EQUIPMENT_GUEST_WIRE_BYTES,MAX_EQUIPMENT_HOST_WIRE_BYTES,
     EQUIPMENT_COUNT,DIRECT_COUNT,EQUIPMENT_IDS};
 pub const FOREST_WIRE_MAGIC: [u8; 8] = *b"FSTNET01";
 pub const FOREST_WIRE_VERSION: u32 = 1;
@@ -529,6 +530,7 @@ fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireE
         && version != STORY_REQUEST_WIRE_VERSION
         && version != ACTION_WIRE_VERSION
         && version != EQUIPMENT_WIRE_VERSION
+        && version != CONFIGURED_EQUIPMENT_WIRE_VERSION
     {
         return Err(WireError::WrongVersion { received: version });
     }
@@ -743,29 +745,43 @@ pub(crate) fn decode_action_request(expected:SessionBinding,bytes:&[u8])->Result
     let r:GuestActionRequest=body_decode(action_body(expected,bytes,GUEST_ROLE,MAX_ACTION_GUEST_WIRE_BYTES)?)?;
     r.validate().map_err(malformed)?;Ok(VerifiedGuestAction{binding:expected,request:r})
 }
-pub(crate) fn is_equipment_frame(bytes:&[u8])->bool{
-    bytes.len()>=12&&bytes[..8]==FOREST_WIRE_MAGIC&&u32::from_le_bytes(bytes[8..12].try_into().unwrap())==EQUIPMENT_WIRE_VERSION
+pub(crate) fn equipment_wire_mode(bytes:&[u8])->Option<EquipmentWireMode>{
+    if bytes.len()<12||bytes[..8]!=FOREST_WIRE_MAGIC{return None;}
+    match u32::from_le_bytes(bytes[8..12].try_into().unwrap()){
+        EQUIPMENT_WIRE_VERSION=>Some(EquipmentWireMode::DirectV9),
+        CONFIGURED_EQUIPMENT_WIRE_VERSION=>Some(EquipmentWireMode::ConfiguredV10),_=>None,
+    }
 }
+pub(crate) fn is_equipment_frame(bytes:&[u8])->bool{equipment_wire_mode(bytes).is_some()}
 pub(crate) fn is_equipment_reply(bytes:&[u8])->bool{is_equipment_frame(bytes)&&bytes.get(12)==Some(&HOST_ROLE)}
-fn equipment_frame<T:Serialize>(binding:SessionBinding,role:u8,message:&T,limit:usize)->Result<Vec<u8>,WireError>{
+fn equipment_frame<T:Serialize>(binding:SessionBinding,mode:EquipmentWireMode,role:u8,message:&T,limit:usize)->Result<Vec<u8>,WireError>{
     let mut bytes=frame(binding,role,message)?;
     if bytes.len()>limit{return Err(WireError::Oversize);}
-    bytes[8..12].copy_from_slice(&EQUIPMENT_WIRE_VERSION.to_le_bytes());Ok(bytes)
+    bytes[8..12].copy_from_slice(&mode.version().to_le_bytes());Ok(bytes)
 }
-fn equipment_body<'a>(expected:SessionBinding,bytes:&'a [u8],role:u8,limit:usize)->Result<&'a[u8],WireError>{
+fn equipment_body<'a>(expected:SessionBinding,mode:EquipmentWireMode,bytes:&'a [u8],role:u8,limit:usize)->Result<&'a[u8],WireError>{
     if bytes.len()>limit{return Err(WireError::Oversize);}
-    if !is_equipment_frame(bytes){return Err(WireError::UnexpectedPacket);}
+    if equipment_wire_mode(bytes)!=Some(mode){return Err(WireError::UnexpectedPacket);}
     let(binding,body)=parse_header(bytes,role)?;binding.ensure_expected(expected)?;Ok(body)
 }
 pub(crate) fn encode_equipment_request(binding:SessionBinding,r:GuestEquipmentRequest)->Result<Vec<u8>,WireError>{
-    r.validate().map_err(malformed)?;equipment_frame(binding,GUEST_ROLE,&r,MAX_EQUIPMENT_GUEST_WIRE_BYTES)
+    encode_equipment_request_for(binding,EquipmentWireMode::DirectV9,r)
+}
+pub(crate) fn encode_equipment_request_for(binding:SessionBinding,mode:EquipmentWireMode,r:GuestEquipmentRequest)->Result<Vec<u8>,WireError>{
+    r.validate_for(mode).map_err(malformed)?;equipment_frame(binding,mode,GUEST_ROLE,&r,MAX_EQUIPMENT_GUEST_WIRE_BYTES)
 }
 pub(crate) fn encode_equipment_reply(binding:SessionBinding,r:HostEquipmentReply)->Result<Vec<u8>,WireError>{
-    r.validate().map_err(malformed)?;equipment_frame(binding,HOST_ROLE,&r,MAX_EQUIPMENT_HOST_WIRE_BYTES)
+    encode_equipment_reply_for(binding,EquipmentWireMode::DirectV9,r)
+}
+pub(crate) fn encode_equipment_reply_for(binding:SessionBinding,mode:EquipmentWireMode,r:HostEquipmentReply)->Result<Vec<u8>,WireError>{
+    r.validate_for(mode).map_err(malformed)?;equipment_frame(binding,mode,HOST_ROLE,&r,MAX_EQUIPMENT_HOST_WIRE_BYTES)
 }
 pub(crate) fn decode_equipment_reply(expected:SessionBinding,bytes:&[u8])->Result<HostEquipmentReply,WireError>{
-    let r:HostEquipmentReply=body_decode(equipment_body(expected,bytes,HOST_ROLE,MAX_EQUIPMENT_HOST_WIRE_BYTES)?)?;
-    r.validate().map_err(malformed)?;Ok(r)
+    decode_equipment_reply_for(expected,EquipmentWireMode::DirectV9,bytes)
+}
+pub(crate) fn decode_equipment_reply_for(expected:SessionBinding,mode:EquipmentWireMode,bytes:&[u8])->Result<HostEquipmentReply,WireError>{
+    let r:HostEquipmentReply=body_decode(equipment_body(expected,mode,bytes,HOST_ROLE,MAX_EQUIPMENT_HOST_WIRE_BYTES)?)?;
+    r.validate_for(mode).map_err(malformed)?;Ok(r)
 }
 pub(crate) struct VerifiedEquipmentRequest{binding:SessionBinding,request:GuestEquipmentRequest}
 impl VerifiedEquipmentRequest{
@@ -773,14 +789,17 @@ impl VerifiedEquipmentRequest{
     pub(crate) fn authorize(self,grant:HostHeatGrant)->Result<AuthorizedThaw,WireError>{
         let GuestEquipmentRequest::Activate{sequence,..}=self.request else{return Err(WireError::UnexpectedPacket);};
         if !unit_direction(grant.center)||!grant.radius_m.is_finite()||grant.radius_m<0.||!grant.budget_m2.is_finite()||grant.budget_m2<0.{
-            return Err(WireError::HostAuthorization("invalid trusted V9 direct grant".into()));}
+            return Err(WireError::HostAuthorization("invalid trusted equipment grant".into()));}
         Ok(AuthorizedThaw{world:self.binding.world,id:CommandId{peer:self.binding.peer,session:self.binding.session,sequence},
             center:grant.center,radius_m:grant.radius_m,budget_m2:grant.budget_m2})
     }
 }
 pub(crate) fn decode_equipment_request(expected:SessionBinding,bytes:&[u8])->Result<VerifiedEquipmentRequest,WireError>{
-    let request:GuestEquipmentRequest=body_decode(equipment_body(expected,bytes,GUEST_ROLE,MAX_EQUIPMENT_GUEST_WIRE_BYTES)?)?;
-    request.validate().map_err(malformed)?;Ok(VerifiedEquipmentRequest{binding:expected,request})
+    decode_equipment_request_for(expected,EquipmentWireMode::DirectV9,bytes)
+}
+pub(crate) fn decode_equipment_request_for(expected:SessionBinding,mode:EquipmentWireMode,bytes:&[u8])->Result<VerifiedEquipmentRequest,WireError>{
+    let request:GuestEquipmentRequest=body_decode(equipment_body(expected,mode,bytes,GUEST_ROLE,MAX_EQUIPMENT_GUEST_WIRE_BYTES)?)?;
+    request.validate_for(mode).map_err(malformed)?;Ok(VerifiedEquipmentRequest{binding:expected,request})
 }
 fn encode_fleet<T:Serialize>(binding:SessionBinding,role:u8,message:&T,limit:usize)->Result<Vec<u8>,WireError>{
     // Same existing framing and complete WebSocket message boundary. The

@@ -19,6 +19,7 @@ use super::{
         ActionHint,GuestActionRequest,ActionRay,ActionContact,ActionDenial,ActionOutcome,GuestActionDecision,HostActionReply,
         GuestEquipment,EquipmentOrderKind,EquipmentOrder,EquipmentDenial,EquipmentOrderOutcome,EquipmentOrderResult,
         EquipmentOffer,EquipmentSnapshot,GuestEquipmentRequest,EquipmentActionOutcome,EquipmentActionDecision,HostEquipmentReply,
+        EquipmentWireMode,ConfiguredLifecycle,ConfiguredLifecyclePhase,ConfiguredClock,
         EQUIPMENT_COUNT,DIRECT_COUNT,EQUIPMENT_IDS,
     },
 };
@@ -51,6 +52,8 @@ const MAX_POLL_BYTES: usize = 4 << 20;
 const STORY_INTERVAL:Duration=Duration::from_secs(2);
 const ACTION_REPLY_SLOTS:usize=8;
 const ACTION_PROOF_SLOTS:usize=16;
+const CONFIGURED_REPLY_PROOFS:usize=64; // existing owner's bounded outstanding effects
+const CONFIGURED_CLOCK_INTERVAL:Duration=Duration::from_millis(100);
 const ACTION_PROOF_AGE:Duration=Duration::from_millis(650);
 const ACTION_SUBSCRIBE_INTERVAL:Duration=Duration::from_secs(1);
 const IO_TICK: Duration = Duration::from_millis(10);
@@ -774,12 +777,16 @@ impl AcceptedObjectPulse {
 pub struct AcceptedConfiguredPulse {
     binding: SessionBinding,
     sequence: u64,
+    source_sequence:u64,
+    guest_equipment:Option<GuestEquipment>,
     aim: PeerAim,
     pulse: HeatPulse,
 }
 impl AcceptedConfiguredPulse {
     pub fn binding(&self)->SessionBinding { self.binding }
     pub fn sequence(&self)->u64 { self.sequence }
+    pub(crate) fn source_sequence(&self)->u64{self.source_sequence}
+    pub(crate) fn guest_equipment(&self)->Option<GuestEquipment>{self.guest_equipment}
     pub fn aim(&self)->PeerAim { self.aim }
     pub fn pulse(&self)->HeatPulse { self.pulse }
 }
@@ -787,11 +794,13 @@ impl AcceptedConfiguredPulse {
 /// delayed token or grant exists; only the consumed owner cadence/identity.
 #[derive(Debug)]
 pub struct AcceptedConfiguredActivation {
-    binding:SessionBinding,sequence:u64,tool_index:usize,pulse:HeatPulse,
+    binding:SessionBinding,sequence:u64,source_sequence:u64,guest_equipment:Option<GuestEquipment>,tool_index:usize,pulse:HeatPulse,
 }
 impl AcceptedConfiguredActivation {
     pub fn binding(&self)->SessionBinding{self.binding}
     pub fn sequence(&self)->u64{self.sequence}
+    pub(crate) fn source_sequence(&self)->u64{self.source_sequence}
+    pub(crate) fn guest_equipment(&self)->Option<GuestEquipment>{self.guest_equipment}
     pub fn tool_index(&self)->usize{self.tool_index}
     pub fn pulse(&self)->HeatPulse{self.pulse}
 }
@@ -799,6 +808,10 @@ impl AcceptedConfiguredActivation {
 /// Any hit carries actual normal/point; a dry/air read carries no point.
 #[derive(Clone,Copy,Debug)]
 pub(crate) struct DirectActionRead {pub ray:ActionRay,pub contact:ActionContact}
+/// Real positive-time current scene witness, not a client target or an
+/// authorization to invent a delayed game effect.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) enum ConfiguredGuestRead{Contact,NoContact}
 pub trait RoutedHostHeat {
     fn resolve(
         &mut self,
@@ -820,6 +833,7 @@ pub trait RoutedHostHeat {
     /// adapter must verify the exact binding/index and positive owner frame;
     /// historical routers cannot create a V9 permit by merely resolving aim.
     fn guest_equipment_action(&self,_binding:SessionBinding,_index:usize)->Option<DirectActionRead>{None}
+    fn guest_configured_action(&self,_binding:SessionBinding,_equipped:GuestEquipment)->Option<ConfiguredGuestRead>{None}
     fn guest_action_object_revision(&self)->Option<u64>{None}
     fn commit_configured_activation(&mut self,_accepted:AcceptedConfiguredActivation,
         _economy:&ForestEconomy,_owner_now_s:f64)->Result<(),String>{
@@ -1003,6 +1017,15 @@ fn configured_activation_grant(gate:&Gate,now:f64,economy:&ForestEconomy,index:u
     Grant{heat:HostHeatGrant{center:DVec3::Y,radius_m:0.,budget_m2:0.},step_s:step,denial:None,
         object:None,configured:None,configured_activation:Some((index,pulse)),tool_index:Some(index)}
 }
+/// Only the explicitly negotiated guest's verified current configured scene
+/// may consume a dry action; never select the Host's tool or grant area.
+fn configured_guest_activation(gate:&Gate,now:f64,economy:&ForestEconomy,index:usize)->Grant{
+    if !(DIRECT_COUNT..EQUIPMENT_COUNT).contains(&index)||!economy.configured_heat_enabled(){return denied(DVec3::Y,HeatDenial::UnownedTool);}
+    let Some((pulse,step))=economy.server_configured_profile(index) else{return denied(DVec3::Y,HeatDenial::UnownedTool);};
+    if now+TIME_EPS<gate.ready_s{return denied(DVec3::Y,HeatDenial::Cooldown);}
+    Grant{heat:HostHeatGrant{center:DVec3::Y,radius_m:0.,budget_m2:0.},step_s:step,denial:None,
+        object:None,configured:None,configured_activation:Some((index,pulse)),tool_index:Some(index)}
+}
 // Freeze actual config identity for the running host, excluding legitimate
 // changes to ownership, selected tool, area and spending. Root must separately
 // match the saved WorldIdentity when restoring a joint frost/economy save.
@@ -1141,6 +1164,9 @@ pub enum GuestEvent {
     ActionDecision { binding:SessionBinding, decision:GuestActionDecision },
     EquipmentShop {binding:SessionBinding,result:EquipmentOrderResult},
     EquipmentAction {binding:SessionBinding,decision:EquipmentActionDecision},
+    /// A one-shot V10 actual accepted queue event matched to this binding's
+    /// own applied launch and (for ground) the canonical applied due receipt.
+    ConfiguredLifecycle{binding:SessionBinding,event:ConfiguredLifecycle},
     Disconnected(String),
     Error(String),
 }
@@ -1160,14 +1186,24 @@ pub struct PreviewCoopResume {
 
 /// Binding-local equipment and exactly-once UI-order identity. Ownership,
 /// spending and heat still belong to the single existing actual economy.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+struct ConfiguredDueProof{source:u64,session:u64,command:u64,changed:bool}
+struct ConfiguredLaunchProof{command:u64,source:u64,equipped:GuestEquipment,path:bool,
+    started:Option<ConfiguredLifecycle>,due:Option<ConfiguredDueProof>}
 struct HostEquipmentState{
-    binding:SessionBinding,equipped:GuestEquipment,serial:u64,refresh:bool,
+    binding:SessionBinding,mode:EquipmentWireMode,equipped:GuestEquipment,serial:u64,refresh:bool,
     pending:Option<EquipmentOrder>,last_order:Option<EquipmentOrderResult>,
     pending_object_actions:VecDeque<EquipmentActionDecision>,
+    configured_launches:VecDeque<ConfiguredLaunchProof>,clock_sent_at:Option<Instant>,
 }
 impl HostEquipmentState{
-    fn new(binding:SessionBinding)->Self{Self{binding,equipped:GuestEquipment::initial(),serial:0,refresh:true,
-        pending:None,last_order:None,pending_object_actions:VecDeque::new()}}
+    fn new(binding:SessionBinding,mode:EquipmentWireMode)->Self{Self{binding,mode,equipped:GuestEquipment::initial(),serial:0,refresh:true,
+        pending:None,last_order:None,pending_object_actions:VecDeque::new(),configured_launches:VecDeque::new(),clock_sent_at:None}}
+    fn note_configured(&mut self,command:u64,source:u64,equipped:GuestEquipment,path:bool){
+        if !self.mode.configured()||self.equipped!=equipped{return;}
+        if self.configured_launches.len()>=CONFIGURED_REPLY_PROOFS{self.configured_launches.pop_front();}
+        self.configured_launches.push_back(ConfiguredLaunchProof{command,source,equipped,path,started:None,due:None});
+    }
     fn queue(&mut self,order:EquipmentOrder)->Result<(),String>{
         if self.serial==0{return Err("V9 catalogue not ready".into());}
         let complete=self.last_order.map_or(0,|r|r.order.sequence);
@@ -1181,21 +1217,21 @@ impl HostEquipmentState{
         self.pending=Some(order);Ok(())
     }
     fn snapshot(&self,economy:&ForestEconomy,source:u64)->Result<EquipmentSnapshot,String>{
-        if economy.sandbox()||economy.tools().len()!=EQUIPMENT_COUNT||economy.tools().iter().zip(EQUIPMENT_IDS).any(|(t,id)|t.id!=id){
+        if economy.sandbox()||self.mode.configured()&&!economy.configured_heat_enabled()||economy.tools().len()!=EQUIPMENT_COUNT||economy.tools().iter().zip(EQUIPMENT_IDS).any(|(t,id)|t.id!=id){
             return Err("foreign V9 actual catalogue".into());
         }
         let mut owned_mask=0u16;let mut direct_mask=0u16;let mut offers=[None;EQUIPMENT_COUNT];
         for (i,t) in economy.tools().iter().enumerate(){
             if economy.is_owned(i){owned_mask|=1<<i;}
-            if i>=DIRECT_COUNT{continue;}
-            if let Some((pulse,step,false))=economy.catalog_heat_terms(i){
+            if !self.mode.allows(i){continue;}
+            if let Some((pulse,step,configured))=economy.catalog_heat_terms(i).filter(|(_,_,c)|*c==(i>=DIRECT_COUNT)){
                 offers[i]=Some(EquipmentOffer{price:t.price,budget_m2:pulse.budget_m2,reach_m:pulse.reach_m,radius_m:pulse.radius_m,step_s:step});
-                direct_mask|=1<<i;
+                if !configured{direct_mask|=1<<i;}
             }
         }
         let snapshot=EquipmentSnapshot{serial:self.serial.checked_add(1).ok_or("V9 status sequence exhausted")?,source_sequence:source,
             equipped:self.equipped,owned_mask,direct_mask,balance:economy.balance(),offers,last_order:self.last_order};
-        snapshot.validate().map_err(str::to_owned)?;Ok(snapshot)
+        snapshot.validate_for(self.mode).map_err(str::to_owned)?;Ok(snapshot)
     }
     fn complete(&mut self,economy:&mut ForestEconomy,allowed:bool){
         let Some(order)=self.pending.take()else{return;};
@@ -1204,8 +1240,9 @@ impl HostEquipmentState{
             if order.expected_generation!=self.equipped.generation{return Err(EquipmentDenial::StaleEquipment);}
             let index=usize::from(order.index);
             let tool=economy.tools().get(index).ok_or(EquipmentDenial::Unavailable)?;
-            if index>=DIRECT_COUNT||tool.id!=EQUIPMENT_IDS[index]||!tool.supported
-                ||!matches!(&tool.effect,ForestHeatEffect::Direct)||economy.catalog_heat_terms(index).is_none(){return Err(EquipmentDenial::Unavailable);}
+            if !self.mode.allows(index)||tool.id!=EQUIPMENT_IDS[index]||!tool.supported
+                ||economy.catalog_heat_terms(index).is_none_or(|(_,_,c)|c!=(index>=DIRECT_COUNT))
+                ||(index>=DIRECT_COUNT&&!economy.configured_heat_enabled()){return Err(EquipmentDenial::Unavailable);}
             let equip=order.kind!=EquipmentOrderKind::Purchase;
             let buy=order.kind!=EquipmentOrderKind::Equip;
             // Preflight every possible failure before the one actual debit.
@@ -1213,7 +1250,9 @@ impl HostEquipmentState{
                 else{self.equipped.generation};
             if !buy&&!economy.is_owned(index){return Err(EquipmentDenial::NotOwned);}
             let purchased=if buy{economy.purchase(index).map_err(|_|EquipmentDenial::EconomyRejected)?}else{false};
-            if equip{self.equipped=GuestEquipment{index:order.index,generation};self.pending_object_actions.clear();}
+            if equip{let next=GuestEquipment{index:order.index,generation};
+                if next!=self.equipped{self.configured_launches.clear();}
+                self.equipped=next;self.pending_object_actions.clear();}
             // The one shared tool purchase never selects the Host's equipment.
             Ok(EquipmentOrderOutcome::Granted{purchased,equipped:self.equipped})
         })().unwrap_or_else(EquipmentOrderOutcome::Denied);
@@ -1242,7 +1281,7 @@ pub struct PreviewCoopHost {
     story_supported:bool,
     action_supported:bool,
     action_requested:bool,
-    equipment_supported:bool,equipment:Option<HostEquipmentState>,
+    equipment_supported:bool,equipment_mode:EquipmentWireMode,equipment:Option<HostEquipmentState>,
     pending_object_actions:VecDeque<GuestActionDecision>,
     story_requested:bool,
     story_attempt:Option<Instant>,
@@ -1424,7 +1463,7 @@ impl PreviewCoopHost {
             world_time_sent: None,
             story_supported:false,story_requested:false,story_attempt:None,
             action_supported:false,action_requested:false,pending_object_actions:VecDeque::new(),
-            equipment_supported:false,equipment:None,
+            equipment_supported:false,equipment_mode:EquipmentWireMode::DirectV9,equipment:None,
             pose_sequence: 0,
             last_pose_tick: 0,
             last_pose_at: None,
@@ -1471,6 +1510,12 @@ impl PreviewCoopHost {
             return Err("foreign or already active V9 equipment capability".into());}
         self.equipment_supported=true;Ok(())
     }
+    /// Only the actual frozen configured extended adapter may select this
+    /// before the first network owner poll. V9 and V8 remain disjoint.
+    pub(crate) fn install_guest_configured_equipment(&mut self,world:WorldIdentity)->Result<(),String>{
+        self.install_guest_equipment(world)?;self.equipment_mode=EquipmentWireMode::ConfiguredV10;Ok(())
+    }
+    pub(crate) fn guest_configured_equipment_supported(&self)->bool{self.equipment_supported&&self.equipment_mode.configured()}
     pub(crate) fn guest_equipment_supported(&self)->bool{self.equipment_supported}
     pub(crate) fn guest_equipment(&self,binding:SessionBinding)->Option<GuestEquipment>{
         let lane=self.equipment.as_ref().filter(|e|e.binding==binding&&e.serial>0)?;
@@ -1494,7 +1539,7 @@ impl PreviewCoopHost {
         if economy.selected_index()!=selected{return Err("V9 purchase altered Host mount".into());}
         if lane.refresh{
             let snapshot=lane.snapshot(economy,source)?;
-            if let Ok(bytes)=transport::encode_equipment_reply(binding,HostEquipmentReply::Snapshot(snapshot)){
+            if let Ok(bytes)=transport::encode_equipment_reply_for(binding,lane.mode,HostEquipmentReply::Snapshot(snapshot)){
                 if self.link.try_send_action_reply(id,bytes){lane.serial=snapshot.serial;lane.refresh=false;}
             }
         }
@@ -1811,6 +1856,13 @@ impl PreviewCoopHost {
         }
     }
 
+    fn configured_guest_token(&self,delta:&ReplicaDelta,index:usize)->Option<GuestEquipment>{
+        let lane=self.equipment.as_ref()?;
+        (self.guest_configured_equipment_supported()&&delta.accepted.peer==GUEST_PEER
+            &&delta.world==lane.binding.world&&delta.accepted.session==lane.binding.session
+            &&self.active_binding()==Some(lane.binding)&&lane.pending.is_none()
+            &&usize::from(lane.equipped.index)==index&&index>=DIRECT_COUNT).then_some(lane.equipped)
+    }
     fn commit_routed_object(
         &self,
         action: &mut HostAction,
@@ -1820,13 +1872,14 @@ impl PreviewCoopHost {
     ) -> Result<(), String> {
         if let Some((tool_index,pulse))=grant.configured_activation {
             let delta=action.delta.as_deref().ok_or("missing accepted configured activation")?;
+            let guest_equipment=self.configured_guest_token(delta,tool_index);
             if !action.accepted_configured||action.accepted_object||grant.configured.is_some()
-                ||delta.accepted.peer!=HOST_PEER||action.credited_m2!=0.||action.credited_euros!=0.
+                ||(delta.accepted.peer!=HOST_PEER&&guest_equipment.is_none())||action.credited_m2!=0.||action.credited_euros!=0.
                 ||delta.frost.newly_thawed_m2!=0.||!delta.frost.changed_tiles.is_empty()
             {return Err("configured activation unexpectedly mutated ground ledger".into());}
             let binding=SessionBinding::new(delta.world,delta.accepted.peer,delta.accepted.session).map_err(error)?;
             return router.as_deref_mut().ok_or("missing configured activation router")?
-                .commit_configured_activation(AcceptedConfiguredActivation{binding,sequence:delta.accepted.sequence,tool_index,pulse},economy,self.clock_s);
+                .commit_configured_activation(AcceptedConfiguredActivation{binding,sequence:delta.accepted.sequence,source_sequence:delta.sequence,guest_equipment,tool_index,pulse},economy,self.clock_s);
         }
         if let Some((aim,pulse))=grant.configured {
             let delta=action.delta.as_deref().ok_or("missing accepted configured command")?;
@@ -1835,9 +1888,14 @@ impl PreviewCoopHost {
             { return Err("configured command unexpectedly mutated ground ledger".into()); }
             let binding=SessionBinding::new(delta.world,delta.accepted.peer,delta.accepted.session)
                 .map_err(error)?;
+            let guest_equipment=self.configured_guest_token(delta,aim.tool_index);
+            if binding.peer==GUEST_PEER&&self.guest_configured_equipment_supported()&&guest_equipment.is_none(){
+                return Err("configured guest launch has no current exact equipment witness".into());
+            }
             return router.as_deref_mut().ok_or("missing configured heat router")?
                 .commit_configured(AcceptedConfiguredPulse{
-                    binding,sequence:delta.accepted.sequence,aim,pulse
+                    binding,sequence:delta.accepted.sequence,source_sequence:delta.sequence,
+                    guest_equipment,aim,pulse
                 },self.replica.surface(),economy,self.clock_s);
         }
         let Some((aim, pulse)) = grant.object else {
@@ -1933,6 +1991,7 @@ impl PreviewCoopHost {
             return Err("unavailable due configured profile".into());
         };
         if !live || !unit(center) || accepted.sequence==0
+            || accepted.guest_equipment.is_some_and(|eq|!self.guest_configured_equipment_supported()||self.guest_equipment(binding)!=Some(eq))
             || canonical.budget_m2.to_bits()!=accepted.pulse.budget_m2.to_bits()
             || canonical.reach_m.to_bits()!=accepted.pulse.reach_m.to_bits()
             || canonical.radius_m.to_bits()!=accepted.pulse.radius_m.to_bits()
@@ -1945,6 +2004,13 @@ impl PreviewCoopHost {
             step_s:0.,denial:None,object:None,configured:None,configured_activation:None,tool_index:Some(accepted.aim.tool_index),
         },&mut Some(&mut observe),&mut None)?;
         action.initiating_peer=binding.peer;
+        if let (Some(eq),Some(d),Some(lane))=(accepted.guest_equipment,action.delta.as_deref(),self.equipment.as_mut()){
+            if lane.binding==binding&&lane.mode.configured()&&lane.equipped==eq {
+                if let Some(proof)=lane.configured_launches.iter_mut().find(|p|p.command==accepted.sequence&&p.source==accepted.source_sequence&&p.equipped==eq&&p.path){
+                    proof.due=Some(ConfiguredDueProof{source:d.sequence,session:d.accepted.session,command:d.accepted.sequence,changed:!d.frost.changed_tiles.is_empty()});
+                }
+            }
+        }
         Ok(action)
     }
     /// The bridge has consumed one real current local fleet/automation offer.
@@ -2225,9 +2291,56 @@ impl PreviewCoopHost {
                     lane.pending_object_actions.push_back(decision);return;}
             }
         }
-        if let Ok(bytes)=transport::encode_equipment_reply(binding,HostEquipmentReply::Decision(decision)){
+        if let Ok(bytes)=transport::encode_equipment_reply_for(binding,lane.mode,HostEquipmentReply::Decision(decision)){
             let _=self.link.try_send_action_reply(id,bytes);
         }
+    }
+    /// Optional V10 observation only, called by the existing queue owner after
+    /// successful authoritative dispatch and reliable object publication.
+    /// A valid admitted launch, exact queue identity and real due proof must
+    /// exist; loss or congestion cannot retry a consumed effect or alter pay.
+    pub(crate) fn publish_guest_configured_lifecycle(&mut self,binding:SessionBinding,event:ConfiguredLifecycle)->bool{
+        let Some((id,current))=self.active else{return false;};
+        if current!=binding||event.validate().is_err()||event.owner_now_s>self.clock_s+TIME_EPS
+            ||event.launch.source_sequence>self.sequence(){return false;}
+        let source=self.sequence();let sent=self.object_sent;let object_enabled=self.object_enabled;
+        let Some(lane)=self.equipment.as_mut().filter(|l|l.binding==binding&&l.mode.configured()&&l.equipped==event.launch.equipped&&l.serial>0)else{return false;};
+        let Some(at)=lane.configured_launches.iter().position(|p|p.command==event.launch.command_sequence
+            &&p.source==event.launch.source_sequence&&p.equipped==event.launch.equipped)else{return false;};
+        let p=&mut lane.configured_launches[at];
+        let terminal=match event.phase{
+            ConfiguredLifecyclePhase::ActivationOnly if !p.path&&p.started.is_none()=>true,
+            ConfiguredLifecyclePhase::Started{..} if p.path&&p.started.is_none()=>{p.started=Some(event);false}
+            phase if p.path=>{
+                let Some(start)=p.started.filter(|s|s.launch==event.launch&&event.owner_now_s>=s.owner_now_s)else{return false;};
+                let ConfiguredLifecyclePhase::Started{due_owner_s,..}=start.phase else{return false;};
+                if !matches!(phase,ConfiguredLifecyclePhase::Cancelled)&&event.owner_now_s<due_owner_s{return false;}
+                match phase{
+                    ConfiguredLifecyclePhase::Ground{source_sequence,receipt_session,receipt_command,changed,..} if source_sequence<=source
+                        &&p.due==Some(ConfiguredDueProof{source:source_sequence,session:receipt_session,command:receipt_command,changed})=>{},
+                    ConfiguredLifecyclePhase::Object{source_sequence,object_revision,..} if source_sequence<=source&&object_enabled
+                        &&sent.is_some_and(|(_,rev)|rev==object_revision)=>{},
+                    ConfiguredLifecyclePhase::NoContact|ConfiguredLifecyclePhase::Cancelled=>{},
+                    _=>return false,
+                }
+                true
+            }
+            _=>return false,
+        };
+        if terminal{lane.configured_launches.remove(at);}
+        transport::encode_equipment_reply_for(binding,lane.mode,HostEquipmentReply::ConfiguredLifecycle(event)).ok()
+            .is_some_and(|bytes|self.link.try_send_action_reply(id,bytes))
+    }
+    /// Existing configured owner time, never an advancing guest simulation
+    /// clock. Coalesced bounded optical status after real owner dispatch.
+    pub(crate) fn publish_guest_configured_clock(&mut self)->bool{
+        let Some((id,binding))=self.active else{return false;};
+        let clock=ConfiguredClock{source_sequence:self.sequence(),owner_now_s:self.clock_s};
+        let Some(lane)=self.equipment.as_mut().filter(|l|l.binding==binding&&l.mode.configured()&&l.serial>0)else{return false;};
+        if lane.clock_sent_at.is_some_and(|t|t.elapsed()<CONFIGURED_CLOCK_INTERVAL){return false;}
+        lane.clock_sent_at=Some(Instant::now());
+        transport::encode_equipment_reply_for(binding,lane.mode,HostEquipmentReply::ConfiguredClock(clock)).ok()
+            .is_some_and(|bytes|self.link.try_send_action_reply(id,bytes))
     }
     fn flush_equipment_action_replies(&mut self,id:u64,binding:SessionBinding,revision:u64){
         let Some(lane)=self.equipment.as_mut().filter(|e|e.binding==binding)else{return;};
@@ -2242,17 +2355,18 @@ impl PreviewCoopHost {
     fn incoming_equipment(&mut self,id:u64,binding:SessionBinding,bytes:&[u8],economy:&mut ForestEconomy,
         observe:&mut Option<&mut dyn FnMut(&FrostSurface,&ReplicaDelta,&BeforeTiles)>,
         router:&mut Option<&mut dyn RoutedHostHeat>)->Result<Option<HostEvent>,String>{
-        let request=transport::decode_equipment_request(binding,bytes).map_err(error)?;
+        let mode=transport::equipment_wire_mode(bytes).ok_or("foreign equipment format")?;
+        let request=transport::decode_equipment_request_for(binding,mode,bytes).map_err(error)?;
         if request.request()==GuestEquipmentRequest::Subscribe{
-            if !self.equipment_supported{
-                if let Ok(bytes)=transport::encode_equipment_reply(binding,HostEquipmentReply::Unsupported){let _=self.link.try_send_action_reply(id,bytes);}
+            if !self.equipment_supported||mode!=self.equipment_mode||mode.configured()&&!economy.configured_heat_enabled(){
+                if let Ok(bytes)=transport::encode_equipment_reply_for(binding,mode,HostEquipmentReply::Unsupported){let _=self.link.try_send_action_reply(id,bytes);}
             }else{
-                let lane=self.equipment.get_or_insert_with(||HostEquipmentState::new(binding));
+                let lane=self.equipment.get_or_insert_with(||HostEquipmentState::new(binding,mode));
                 if lane.binding!=binding{return Err("foreign V9 equipment binding".into());}lane.refresh=true;
             }
             return Ok(None);
         }
-        let lane=self.equipment.as_mut().filter(|e|e.binding==binding&&e.serial>0).ok_or("V9 equipment not negotiated/ready")?;
+        let lane=self.equipment.as_mut().filter(|e|e.binding==binding&&e.mode==mode&&e.serial>0).ok_or("equipment capability not negotiated/ready")?;
         match request.request(){
             GuestEquipmentRequest::Refresh=>{lane.refresh=true;return Ok(None);}
             GuestEquipmentRequest::Shop(order)=>{lane.queue(order)?;return Ok(None);}
@@ -2264,14 +2378,24 @@ impl PreviewCoopHost {
         self.assert_ledger(economy)?;
         let index=usize::from(equipped.index);
         let hint_dir=match hint{ActionHint::NoEligible=>DVec3::Y,ActionHint::EligibleDirection(d)=>DVec3::from_array(d)};
-        let(route,read)=if !pending&&!stale{
+        let configured=mode.configured()&&index>=DIRECT_COUNT;
+        let(route,read,configured_read)=if !pending&&!stale{
             if let Some(router)=router.as_deref_mut(){match router.resolve(binding,self.replica.surface(),economy){
-                Ok(route)=>(route,router.guest_equipment_action(binding,index)),Err(_)=>(None,None),
-            }}else{(None,None)}
-        }else{(None,None)};
+                Ok(route)=>(route,router.guest_equipment_action(binding,index),if configured{router.guest_configured_action(binding,equipped)}else{None}),
+                Err(_)=>(None,None,None),
+            }}else{(None,None,None)}
+        }else{(None,None,None)};
         // A shop order cannot authorize a different mount mid-poll. Its real
         // mutation is deferred until the Host frame tail, so old input denies.
-        let grant=if pending||stale{denied(hint_dir,HeatDenial::UnownedTool)}else{match(route,read,hint){
+        let grant=if pending||stale{denied(hint_dir,HeatDenial::UnownedTool)}else if configured{
+            match(route,configured_read,hint){
+                (None,Some(ConfiguredGuestRead::NoContact),_)=>configured_guest_activation(&self.guest_gate,self.clock_s,economy,index),
+                (Some(route),Some(ConfiguredGuestRead::Contact),ActionHint::EligibleDirection(_)) if route.kind==HeatRouteKind::Configured&&route.aim.tool_index==index=>
+                    routed_grant(&self.guest_gate,self.clock_s,self.replica.surface().radius_m(),economy,hint_dir,Some(route)),
+                (Some(_),Some(ConfiguredGuestRead::Contact),ActionHint::NoEligible)=>denied(hint_dir,HeatDenial::WrongAim),
+                _=>denied(hint_dir,HeatDenial::NoTrustedContact),
+            }
+        }else{match(route,read,hint){
             (None,Some(DirectActionRead{contact:ActionContact::NoContact(_),..}),_)=>direct_equipment_activation(&self.guest_gate,self.clock_s,economy,index),
             (Some(route),Some(read),ActionHint::EligibleDirection(_)) if route.aim.tool_index==index&&matches!((route.kind,read.contact),
                 (HeatRouteKind::Ground,ActionContact::Ground{..})|(HeatRouteKind::Object,ActionContact::Object{..}))=>
@@ -2288,8 +2412,15 @@ impl PreviewCoopHost {
                 let mut action=self.finish_accepted(delta,receipt,&grant,economy,GUEST_PEER)?;
                 self.observe_accepted(&action,before,observe);self.commit_routed_object(&mut action,&grant,router,economy)?;
                 if action.send_failure.is_none(){
+                    // The actual configured callback already consumed its
+                    // one canonical zero-area token. Do not send a direct hit.
+                    if configured&&action.accepted_configured&&action.denial.is_none(){
+                        if let (Some(d),Some(lane))=(action.delta.as_deref(),self.equipment.as_mut()){
+                            lane.note_configured(d.accepted.sequence,d.sequence,equipped,grant.configured.is_some());
+                        }
+                    }
                     let outcome=if stale{Some(EquipmentActionOutcome::StaleEquipment)}else if pending{Some(EquipmentActionOutcome::ShopPending)}
-                        else if let Some(d)=action.denial{Some(EquipmentActionOutcome::Denied(wire_denial(d)))}else{read.and_then(|r|{
+                        else if let Some(d)=action.denial{Some(EquipmentActionOutcome::Denied(wire_denial(d)))}else if configured{None}else{read.and_then(|r|{
                             let contact=match r.contact{
                                 ActionContact::Ground{point_body,normal_body,..}=>ActionContact::Ground{point_body,normal_body,changed:action.credited_m2>0.},
                                 ActionContact::Object{point_body,normal_body,..}=>ActionContact::Object{point_body,normal_body,changed:action.object_changed,
@@ -2488,9 +2619,14 @@ struct GuestEquipmentState{
     next_order:u64,pending:Option<(EquipmentOrder,Instant)>,last_result:Option<EquipmentOrderResult>,
     last_action:Option<GuestEquipmentRequest>,sent:VecDeque<(u64,GuestEquipment)>,
     proofs:VecDeque<AppliedEquipmentProof>,consumed:u64,
+    configured_flights:VecDeque<ConfiguredLifecycle>,due_proofs:VecDeque<ConfiguredDueProof>,configured_clock:Option<(ConfiguredClock,Instant)>,
+}
+impl GuestEquipmentState{
+    fn clear_configured(&mut self){self.configured_flights.clear();self.due_proofs.clear();self.configured_clock=None;}
 }
 impl Default for GuestEquipmentState{fn default()->Self{Self{snapshot:None,snapshot_at:None,request_at:None,requested:false,unsupported:false,
-    next_order:1,pending:None,last_result:None,last_action:None,sent:VecDeque::new(),proofs:VecDeque::new(),consumed:0}}}
+    next_order:1,pending:None,last_result:None,last_action:None,sent:VecDeque::new(),proofs:VecDeque::new(),consumed:0,
+    configured_flights:VecDeque::new(),due_proofs:VecDeque::new(),configured_clock:None}}}
 #[derive(Resource)]
 pub struct PreviewCoopGuest {
     link: Link,
@@ -2503,7 +2639,7 @@ pub struct PreviewCoopGuest {
     action_opted:bool,action_ready:bool,action_unsupported:bool,
     action_subscribe_at:Option<Instant>,action_subscribe_sent:bool,last_action:Option<GuestActionRequest>,
     action_proofs:VecDeque<AppliedActionProof>,action_consumed:u64,
-    equipment_opted:bool,equipment:GuestEquipmentState,
+    equipment_opted:bool,equipment_mode:EquipmentWireMode,equipment:GuestEquipmentState,
     last_movement: Option<GuestRequest>,
     next_movement: u64,
     movement_acked: u64,
@@ -2537,7 +2673,7 @@ impl PreviewCoopGuest {
             last_heat: None,
             action_opted:false,action_ready:false,action_unsupported:false,
             action_subscribe_at:None,action_subscribe_sent:false,last_action:None,action_proofs:VecDeque::new(),action_consumed:0,
-            equipment_opted:false,equipment:GuestEquipmentState::default(),
+            equipment_opted:false,equipment_mode:EquipmentWireMode::DirectV9,equipment:GuestEquipmentState::default(),
             last_movement: None,
             next_movement: 1,
             movement_acked: 0,
@@ -2578,6 +2714,15 @@ impl PreviewCoopGuest {
             return Err("foreign or already active V9 equipment capability".into());}
         self.equipment_opted=true;Ok(())
     }
+    pub(crate) fn install_guest_configured_equipment(&mut self,world:WorldIdentity)->Result<(),String>{
+        self.install_guest_equipment(world)?;self.equipment_mode=EquipmentWireMode::ConfiguredV10;Ok(())
+    }
+    pub(crate) fn configured_equipment_opted(&self)->bool{self.equipment_opted&&self.equipment_mode.configured()}
+    pub(crate) fn confirmed_configured_clock(&self)->Option<ConfiguredClock>{
+        if !self.configured_equipment_opted()||self.recovering||self.binding.is_none(){return None;}
+        let(c,at)=self.equipment.configured_clock?;
+        (at.elapsed()<=ACTION_PROOF_AGE&&c.source_sequence<=self.sequence()?).then_some(c)
+    }
     pub(crate) fn equipment_opted(&self)->bool{self.equipment_opted}
     pub(crate) fn equipment_unsupported(&self)->bool{self.equipment_opted&&self.equipment.unsupported&&self.binding.is_some()}
     pub(crate) fn equipment_snapshot(&self)->Option<&EquipmentSnapshot>{
@@ -2594,7 +2739,7 @@ impl PreviewCoopGuest {
         let Some(binding)=self.binding else{return Ok(());};
         if let Some((order,at))=self.equipment.pending{
             if at.elapsed()>=ACTION_SUBSCRIBE_INTERVAL{
-                let bytes=transport::encode_equipment_request(binding,GuestEquipmentRequest::Shop(order)).map_err(error)?;
+                let bytes=transport::encode_equipment_request_for(binding,self.equipment_mode,GuestEquipmentRequest::Shop(order)).map_err(error)?;
                 // Attempt rate is bounded even when the reliable queue is full.
                 self.equipment.pending=Some((order,Instant::now()));let _=self.link.try_send_equipment_read(1,bytes);
             }
@@ -2602,19 +2747,19 @@ impl PreviewCoopGuest {
         if self.equipment.request_at.is_some_and(|t|t.elapsed()<ACTION_SUBSCRIBE_INTERVAL){return Ok(());}
         self.equipment.request_at=Some(Instant::now());
         let request=if self.equipment.snapshot.is_some(){GuestEquipmentRequest::Refresh}else{GuestEquipmentRequest::Subscribe};
-        let bytes=transport::encode_equipment_request(binding,request).map_err(error)?;
+        let bytes=transport::encode_equipment_request_for(binding,self.equipment_mode,request).map_err(error)?;
         if self.link.try_send_equipment_read(1,bytes){self.equipment.requested=true;}
         Ok(())
     }
     pub(crate) fn send_equipment_order(&mut self,kind:EquipmentOrderKind,index:usize)->Result<u64,String>{
         if self.equipment.pending.is_some(){return Err("V9 shop order already pending".into());}
         let snapshot=*self.equipment_snapshot().ok_or("V9 catalogue not ready")?;
-        if index>=DIRECT_COUNT||snapshot.offer(index).is_none(){return Err("V9 direct tool unavailable".into());}
+        if !self.equipment_mode.allows(index)||snapshot.offer(index).is_none(){return Err("equipment tool unavailable".into());}
         let binding=self.binding.ok_or("V9 missing current binding")?;
         let sequence=self.equipment.next_order;
         let next=sequence.checked_add(1).ok_or("V9 shop sequence exhausted")?;
         let order=EquipmentOrder{sequence,expected_generation:snapshot.equipped.generation,index:index as u8,kind};
-        let bytes=transport::encode_equipment_request(binding,GuestEquipmentRequest::Shop(order)).map_err(error)?;
+        let bytes=transport::encode_equipment_request_for(binding,self.equipment_mode,GuestEquipmentRequest::Shop(order)).map_err(error)?;
         self.link.send(1,bytes)?;
         self.equipment.next_order=next;self.equipment.pending=Some((order,Instant::now()));Ok(sequence)
     }
@@ -2625,12 +2770,12 @@ impl PreviewCoopGuest {
         let binding=self.binding.ok_or("V9 missing current binding")?;
         let sequence=self.next_sequence;let next=sequence.checked_add(1).ok_or("Forest guest command sequence exhausted")?;
         let request=GuestEquipmentRequest::Activate{sequence,equipped:snapshot.equipped,hint};
-        self.link.send(1,transport::encode_equipment_request(binding,request).map_err(error)?)?;
+        self.link.send(1,transport::encode_equipment_request_for(binding,self.equipment_mode,request).map_err(error)?)?;
         self.next_sequence=next;self.equipment.last_action=Some(request);self.equipment.sent.push_back((sequence,snapshot.equipped));Ok(sequence)
     }
     fn incoming_equipment_reply(&mut self,binding:SessionBinding,bytes:&[u8])->Option<GuestEvent>{
         if !self.equipment_opted||self.recovering||!self.equipment.requested{return None;}
-        match transport::decode_equipment_reply(binding,bytes).ok()?{
+        match transport::decode_equipment_reply_for(binding,self.equipment_mode,bytes).ok()?{
             HostEquipmentReply::Unsupported if self.equipment.snapshot.is_none()=>{self.equipment.unsupported=true;None}
             HostEquipmentReply::Snapshot(snapshot) if !self.equipment.unsupported=>{
                 if snapshot.source_sequence>self.sequence()?||self.equipment.snapshot.is_some_and(|old|!snapshot.successor(old)){return None;}
@@ -2662,6 +2807,7 @@ impl PreviewCoopGuest {
                         }
                     }else if snapshot.equipped!=old.equipped{return None;}
                 }else if snapshot.equipped!=GuestEquipment::initial(){return None;}
+                if self.equipment.snapshot.is_some_and(|old|old.equipped!=snapshot.equipped){self.equipment.clear_configured();}
                 self.equipment.snapshot=Some(snapshot);self.equipment.snapshot_at=Some(Instant::now());
                 if let Some(result)=completed{
                     self.equipment.pending=None;self.equipment.last_result=Some(result);
@@ -2679,8 +2825,66 @@ impl PreviewCoopGuest {
                 self.equipment.consumed=decision.command_sequence;self.equipment.proofs.retain(|p|p.proof.command>decision.command_sequence);
                 Some(GuestEvent::EquipmentAction{binding,decision})
             }
+            HostEquipmentReply::ConfiguredLifecycle(event)=>self.incoming_configured_lifecycle(binding,event),
+            HostEquipmentReply::ConfiguredClock(clock)=>{self.note_configured_clock(clock);None}
             _=>None,
         }
+    }
+    fn note_configured_clock(&mut self,clock:ConfiguredClock){
+        if self.configured_equipment_opted()&&self.sequence().is_some_and(|s|s>=clock.source_sequence)
+            &&self.equipment.configured_clock.is_none_or(|(old,_)|clock.source_sequence>=old.source_sequence&&clock.owner_now_s>=old.owner_now_s){
+            self.equipment.configured_clock=Some((clock,Instant::now()));
+        }
+    }
+    fn incoming_configured_lifecycle(&mut self,binding:SessionBinding,event:ConfiguredLifecycle)->Option<GuestEvent>{
+        let l=event.launch;
+        if !self.configured_equipment_opted()||self.binding!=Some(binding)||self.equipment_snapshot()?.equipped!=l.equipped
+            ||l.command_sequence>=self.next_sequence||l.source_sequence>self.sequence()?{return None;}
+        let source=self.sequence()?;
+        match event.phase{
+            ConfiguredLifecyclePhase::ActivationOnly|ConfiguredLifecyclePhase::Started{..}=>{
+                if l.command_sequence<=self.equipment.consumed{return None;}
+                self.equipment.proofs.retain(|p|p.proof.received.elapsed()<=ACTION_PROOF_AGE);
+                let p=self.equipment.proofs.iter().find(|p|p.equipped==l.equipped&&p.proof.command==l.command_sequence&&p.proof.source==l.source_sequence)?;
+                if p.proof.ground_changed{return None;}
+                self.equipment.consumed=l.command_sequence;
+                self.equipment.proofs.retain(|p|p.proof.command>l.command_sequence);
+                if matches!(event.phase,ConfiguredLifecyclePhase::Started{..}){
+                    if self.equipment.configured_flights.len()>=CONFIGURED_REPLY_PROOFS{self.equipment.configured_flights.pop_front();}
+                    self.equipment.configured_flights.push_back(event);
+                }
+            }
+            phase=>{
+                let at=self.equipment.configured_flights.iter().position(|p|p.launch==l)?;
+                let start=self.equipment.configured_flights[at];
+                let ConfiguredLifecyclePhase::Started{due_owner_s,..}=start.phase else{return None;};
+                if event.owner_now_s<start.owner_now_s||!matches!(phase,ConfiguredLifecyclePhase::Cancelled)&&event.owner_now_s<due_owner_s{return None;}
+                match phase{
+                    ConfiguredLifecyclePhase::Ground{source_sequence,receipt_session,receipt_command,changed,..}=>{
+                        if source_sequence>source{return None;}
+                        let proof=ConfiguredDueProof{source:source_sequence,session:receipt_session,command:receipt_command,changed};
+                        let position=self.equipment.due_proofs.iter().position(|p|*p==proof)?;
+                        self.equipment.due_proofs.remove(position);
+                    }
+                    ConfiguredLifecyclePhase::Object{source_sequence,object_revision,..}=>{
+                        if source_sequence>source||self.object_received.is_none_or(|(_,revision)|revision!=object_revision){return None;}
+                    }
+                    ConfiguredLifecyclePhase::NoContact|ConfiguredLifecyclePhase::Cancelled=>{},
+                    _=>return None,
+                }
+                self.equipment.configured_flights.remove(at);
+            }
+        }
+        // The lifecycle only certifies its own actual source, not a later
+        // unrelated locally applied frontier. Terminal miss/cancel has no new
+        // ground source and relies on the separate actual Host clock status.
+        let event_source=match event.phase{
+            ConfiguredLifecyclePhase::Started{..}|ConfiguredLifecyclePhase::ActivationOnly=>Some(l.source_sequence),
+            ConfiguredLifecyclePhase::Ground{source_sequence,..}|ConfiguredLifecyclePhase::Object{source_sequence,..}=>Some(source_sequence),
+            _=>None,
+        };
+        if let Some(source_sequence)=event_source{self.note_configured_clock(ConfiguredClock{source_sequence,owner_now_s:event.owner_now_s});}
+        Some(GuestEvent::ConfiguredLifecycle{binding,event})
     }
     pub(crate) fn action_opted(&self)->bool{self.action_opted}
     pub(crate) fn action_ready(&self)->bool{self.action_opted&&self.action_ready&&!self.recovering&&self.binding.is_some()}
@@ -2888,7 +3092,7 @@ impl PreviewCoopGuest {
             let binding=self.binding.ok_or("V9 guest missing binding")?;
             if self.equipment_snapshot().is_none(){return Err("V9 equipment not ready".into());}
             let request=self.equipment.last_action.ok_or("no V9 action to retry")?;
-            return self.link.send(1,transport::encode_equipment_request(binding,request).map_err(error)?);
+            return self.link.send(1,transport::encode_equipment_request_for(binding,self.equipment_mode,request).map_err(error)?);
         }
         if self.action_opted{
             let binding=self.binding.ok_or("V8 guest missing binding")?;
@@ -2937,7 +3141,7 @@ impl PreviewCoopGuest {
             .sequence()
             .ok_or("Forest guest has no authoritative replica")?;
         self.send(&GuestRequest::Resume { after_sequence })?;
-        self.recovering = true;self.action_proofs.clear();self.equipment.proofs.clear();self.equipment.sent.clear();
+        self.recovering = true;self.action_proofs.clear();self.equipment.proofs.clear();self.equipment.sent.clear();self.equipment.clear_configured();
         Ok(())
     }
     fn incoming(&mut self, bytes: &[u8]) -> Result<Option<GuestEvent>, String> {
@@ -3013,6 +3217,7 @@ impl PreviewCoopGuest {
             HostPacket::Snapshot(snapshot) => {
                 let replica = self.replica.as_mut().unwrap();
                 replica.resync(snapshot).map_err(replica_error)?;
+                self.equipment.clear_configured();
                 Ok(Some(GuestEvent::Recovered {
                     sequence: replica.sequence(),
                 }))
@@ -3034,6 +3239,11 @@ impl PreviewCoopGuest {
                                 self.equipment.proofs.push_back(AppliedEquipmentProof{equipped,proof:AppliedActionProof{
                                     command,source:delta.sequence,ground_changed:delta.frost.newly_thawed_m2>0.,received:Instant::now()}});
                             }
+                        }
+                        if self.equipment_opted&&self.equipment_mode.configured()&&!self.recovering&&delta.accepted.peer==HOST_PEER{
+                            if self.equipment.due_proofs.len()>=CONFIGURED_REPLY_PROOFS{self.equipment.due_proofs.pop_front();}
+                            self.equipment.due_proofs.push_back(ConfiguredDueProof{source:delta.sequence,session:delta.accepted.session,
+                                command:delta.accepted.sequence,changed:!delta.frost.changed_tiles.is_empty()});
                         }
                         // The wire codec bounds this tile vector; FrostGuest
                         // has just verified shape/ordering and merged it. Copy
@@ -3181,10 +3391,11 @@ impl PreviewCoopGuest {
             self.world_time_current = None;
             self.story_opted=false;self.story_request_at=None;self.story_received=None;
             self.reset_action_binding();
-            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}|GuestEvent::EquipmentShop{..}|GuestEvent::EquipmentAction{..}));
+            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}|GuestEvent::EquipmentShop{..}|GuestEvent::EquipmentAction{..}|GuestEvent::ConfiguredLifecycle{..}));
         }
         if self.recovering||events.iter().any(|e|matches!(e,GuestEvent::Recovered{..})){
-            events.retain(|e| !matches!(e,GuestEvent::ActionDecision{..}|GuestEvent::EquipmentAction{..}));
+            self.equipment.clear_configured();
+            events.retain(|e| !matches!(e,GuestEvent::ActionDecision{..}|GuestEvent::EquipmentAction{..}|GuestEvent::ConfiguredLifecycle{..}));
         }
         events
     }

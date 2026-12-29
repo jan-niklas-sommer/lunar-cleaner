@@ -1,0 +1,9 @@
+# E268 – Normale Original-Homebase in Karte und HUD (Quellkandidat)
+
+Der explizit gewählte normale Original-Homebase/HD-Solo-Pfad liest beim Aufbau die exakten unveränderlichen Homebase-Auswahlbytes, Weltidentität und HD-Bankkennung des tatsächlichen erweiterten Besitzers zurück. Nur dieselbe vorbereitete Platzierung darf Kartenmarkierung und Funkentfernung liefern; ein abweichender Quellbesitzer bricht den Aufbau vor Veröffentlichung ab. Kein zweiter Standortwurf, keine zusätzliche Welt/Frost-Instanz, kein Save-Umbau.
+
+Die vorhandene einzelne GlobalMapAdapter-Instanz verwendet im normalen Pfad den eigenständigen Original-Homebase-Marker, ohne neue VillageId und ohne Verschiebung der Story-Dorfpartition. Normale Funkentfernung wird weiterhin vom bestätigten Körperzustand zur exakt gewählten Homebase berechnet, auch wenn der optionale Kartenraster-Aufbau scheitert. Ein fehlender normaler Anker wird nie durch das ältere Heimatdorf ersetzt. Legacy-, Host-, Gast-, Sandbox- und bisherige erweiterte Nicht-Normalprofile bleiben beim bisherigen Marker.
+
+Die vorhandene aktuelle Stationär-/Szenenfreigabe bleibt der Karteneingang; das HUD verlangt im normalen Pfad zusätzlich den aktuellen `WorldView.center` (native Homebase-/Support-Synchronisierung), damit gerade verlorene Szenenbereitschaft kein altes Funksignal sichtbar hält. Keine neue Kamera, Kollisionsabfrage oder Karteninstanz je Frame.
+
+**Nur Quellintegration und statischer Diff geprüft. Keine Ausführung oder Bild-/CPU-/GPU-Abnahme.** Gemeinsame E250-Prüfung: normale Solo frisch/Restore auf repräsentativen Seeds, tatsächlicher eigenständiger Marker am sichtbaren Originalmodell und Funkentfernung (0/nahe, Entfernen, Rückkehr), Dorfmarkierung und Story-Fortschritt bleiben unverändert, Lade-/Verlust-/Abbruchzustand, historischer Marker im bisherigen Profil.

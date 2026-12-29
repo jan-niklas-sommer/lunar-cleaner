@@ -334,6 +334,9 @@ fn hud_snapshot(
         notice:Some(NoticeView{id:0xe249_0700,text:"Gastkarte: bestaetigte Story laedt ... (M/Esc abbrechen)".into()}),..default()}}
     else if let Some(play)=play.as_deref().filter(|p|fleet.as_ref().is_none_or(|f|!f.seated()&&!f.garage_open())&&state.is_hidden()&&!map.decision.open
         && !map.decision.block_local_input && map.coherent_before_tick && p.history_ready && p.snow_ready
+        // Current native decor mirrors the actual selected original Homebase
+        // and publishes center only when that scene/support is really ready.
+        && (p.normal_tree_tag.is_none()||view.center.is_some())
         && !p.fatal_visual && p.bridge.fault().is_none() && art.loaded(&assets)) {
         let read=play.controls.hud(&play.bridge).ok();
         if let Some((read,body))=read.and_then(|h|h.confirmed_local_pose.map(|b|(h,b))) {
@@ -367,13 +370,16 @@ fn hud_snapshot(
                     }
                 } else {Some(NoticeView {id:1,text:"B: Werkbank | M: Karte | Esc: Pause".into()})};
                 let guest_tool=play.controls.guest_equipped_tool(&play.bridge).map(|(_,tool,_)|tool);
-                let mut snapshot=global_cozy_hud::snapshot(global_cozy_hud::GlobalHudRead {
+                let hud_read=global_cozy_hud::GlobalHudRead {
                     active:true,vehicle_mode:false,economy:play.bridge.economy(),selected_tool:guest_tool,
                     story:play.bridge.story_hud(direction).or_else(||play.bridge.guest_story_view().map(|s|s.hud(direction))),
                     surface:play.bridge.surface(),layout:&view.layout,
                     direction,scan_direction:None, // exact canonical frost beneath confirmed foot, not an unconfirmed ray
                     reticle:window.focused&&pilot.captured,reduced_motion:state.quiet,notice,
-                });
+                };
+                let mut snapshot=if play.normal_tree_tag.is_some(){
+                    global_cozy_hud::snapshot_with_homebase(hud_read,play.normal_homebase_direction)
+                }else{global_cozy_hud::snapshot(hud_read)};
                 if guest&&play.bridge.guest_equipment_v9_status().0 {
                     // Last actually confirmed Host wallet is read-only. No
                     // displayed local balance deduction, price quote or fake
