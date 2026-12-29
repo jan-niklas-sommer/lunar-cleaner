@@ -821,7 +821,9 @@ fn living_tick(world:&mut World) {
                             // inferred habitability or duplicate story owner.
                             SessionRole::Guest=>play.bridge.guest_story_view().and_then(|story|story.village(id)),
                             _=>play.bridge.story().and_then(|story|story.village(id)),
-                        },|_|false,
+                        },|world,id,scene,tree|marks.presentation_stamp().is_some_and(|stamp|
+                            visuals.caps.original_foliage_clear(world,id,scene,frame,stamp)
+                                &&(!tree||visuals.icicles.original_foliage_clear(world,id,scene,frame,stamp))),
                         &visuals.buildings,marks);
                     // Same E255 lifetime/current scene and exactly the same
                     // weather input; a lost confirmed time hides the tiny

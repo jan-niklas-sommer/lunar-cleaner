@@ -84,6 +84,9 @@ struct Cap {
     animating: bool,
     refresh: bool,
     refine_pending: bool,
+    // Only the existing complete target loop can attest exact zero. A
+    // missing read must not masquerade as an exposed foliage witness.
+    targets_clear: bool,
 }
 #[derive(Resource, Default)]
 pub struct GlobalVegetationCaps {
@@ -279,23 +282,28 @@ fn apply_targets(
     source: &Source,
     marks: &dyn ConfirmedObjectFrostRead,
     immediate: bool,
-) -> bool {
+) -> (bool,bool) {
+    // Second value is purely an optical consumer witness. The existing
+    // animation/coverage actions, including incomplete-read behavior, are
+    // unchanged and the additional bit is accumulated in this same loop.
     let mut animating = false;
+    let mut targets_clear = !s.anchors.is_empty();
     for a in &mut s.anchors {
         let full = a.base + a.direction * a.depth;
         let Some(a0) = marks.coverage_at(&source.site(a.base)) else {
-            return false;
+            return (false,false);
         };
         let Some(a1) = marks.coverage_at(&source.site(full)) else {
-            return false;
+            return (false,false);
         };
         a.target = a0.min(a1);
         if immediate {
             a.shown = a.target;
         }
         animating |= a.shown != a.target;
+        targets_clear &= a.target == 0.;
     }
-    animating
+    (animating,targets_clear)
 }
 fn bounds(s: &Surface) -> Aabb {
     let mut lo = Vec3::splat(f32::INFINITY);
@@ -329,6 +337,26 @@ fn publish_geometry(world: &mut World, cap: &Cap) {
 impl GlobalVegetationCaps {
     pub fn entity(&self, id: DecorId) -> Option<Entity> {
         self.caps.get(&id).map(|c| c.entity)
+    }
+    /// Read-only current E255 original-foliage eligibility. No secondary
+    /// mark, coverage, geometry or vertex scan. An explicitly completed
+    /// empty source differs from missing/pending cap geometry.
+    pub(crate) fn original_foliage_clear(&self,world:&World,id:DecorId,scene:Entity,
+        frame:LocalFrame,stamp:ObjectPresentationStamp)->bool {
+        if self.revision!=Some(stamp)||self.replacement_waiting.contains(&id)
+            ||self.retry.get(&scene).is_some_and(|&n|n>self.frame_index){return false;}
+        if self.empty.get(&id)==Some(&scene)&&!self.caps.contains_key(&id){
+            return true; // actual derive completed with no cap, never absent-as-clear
+        }
+        let Some(cap)=self.caps.get(&id)else{return false;};
+        let expected=VegetationFrostAttachment{id,source_scene:scene,produced_frame:frame};
+        cap.source.scene==scene&&cap.targets_clear&&!cap.animating&&!cap.refresh&&!cap.refine_pending
+            &&cap.applied.as_slice()==self.mark_cache.get(&id).map_or(&[][..],Vec::as_slice)
+            &&world.get::<VegetationFrostAttachment>(cap.entity)==Some(&expected)
+            &&world.get::<Mesh3d>(cap.entity).is_some_and(|m|m.0.id()==cap.mesh.id())
+            &&world.get_resource::<Assets<Mesh>>().is_some_and(|meshes|meshes.get(&cap.mesh).is_some())
+            &&world.get::<Visibility>(cap.entity)==Some(&Visibility::Hidden)
+            &&world.get::<InheritedVisibility>(cap.entity).is_some_and(|v|!v.get())
     }
     pub fn clear(&mut self, world: &mut World) {
         let ids = self.caps.keys().copied().collect::<Vec<_>>();
@@ -484,8 +512,9 @@ impl GlobalVegetationCaps {
                         let (added, pending) = cap.surface.refine_progress(mark_slice, allowance);
                         vertices += added;
                         cap.refine_pending = pending;
-                        cap.animating =
-                            apply_targets(&mut cap.surface, &source, marks, cap.refresh);
+                        let (animating,targets_clear)=apply_targets(&mut cap.surface, &source, marks, cap.refresh);
+                        cap.animating=animating;
+                        cap.targets_clear=targets_clear;
                         if dirty {
                             cap.refresh = false;
                             cap.applied = mark_slice.to_vec();
@@ -547,7 +576,7 @@ impl GlobalVegetationCaps {
                 .saturating_sub(vertices + s.anchors.len())
                 .min(MAX_CAP_VERTICES.saturating_sub(s.anchors.len()));
             let (_, refine_pending) = s.refine_progress(mark_slice, allowance);
-            apply_targets(&mut s, &source, marks, true);
+            let (_,targets_clear)=apply_targets(&mut s, &source, marks, true);
             vertices += s.anchors.len();
             let mesh = world
                 .resource_mut::<Assets<Mesh>>()
@@ -589,6 +618,7 @@ impl GlobalVegetationCaps {
                         animating: false,
                         refresh: false,
                         refine_pending,
+                        targets_clear,
                     },
                 );
                 self.replacement_waiting.remove(&id);
