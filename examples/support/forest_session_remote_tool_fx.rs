@@ -5,7 +5,8 @@ use super::*;
 use bevy::audio::{AudioSink,AudioSinkPlayback,GlobalVolume,Volume};
 use bevy::ecs::system::SystemState;
 use global_tool_presentation::{SharedToolEffects,SharedToolStroke};
-use heat_volume::RemotePaintVolume;
+use heat_volume::{ObjectPaintReceiver,RemotePaintVolume};
+use global_object_frost::ObjectFrostSite;
 use preview_coop::{GuestEvent,HostEvent};
 use remote_player::OriginalHeldToolOutlets;
 use transport::{ActionContact,ActionRay,ConfiguredLaunchId,ConfiguredLifecyclePhase,
@@ -72,7 +73,8 @@ struct Lifecycle{scope:Scope,launch:Launch,owner_now_s:f64,phase:ConfiguredLifec
 #[derive(Clone,Copy)]
 struct Flight{launch:Launch,origin:DVec3,end:DVec3,start:f64,due:f64,along:f64}
 #[derive(Clone,Copy)]
-struct Receiver{point:DVec3,normal:DVec3,ground:bool,changed:bool,source:u64,revision:Option<u64>}
+struct Receiver{point:DVec3,normal:DVec3,ground:bool,changed:bool,source:u64,revision:Option<u64>,
+    object:Option<(ObjectPaintReceiver,ObjectFrostSite)>}
 #[derive(Clone,Copy)]
 struct Impact{flight:Flight,receiver:Receiver,at:f64}
 #[derive(Clone,Copy)]
@@ -224,18 +226,29 @@ fn receiver(w:&World,queries:&mut SystemState<SceneContactQuery>,budget:&mut usi
     let q=queries.get(w).ok()?;
     let target=resolve_heat_target(w,&q,&view.terrain,play.bridge.surface()?,&c.tool,BodyHeatAim{
         frame:c.held.frame,origin,forward:forward.try_normalize()?,eye_height_m:height},SNOW_M).ok()?;
-    let (point,normal,ground)=match target{
-        HeatTarget::Ground(g)|HeatTarget::ExposedGround(g)=>(g.point,view.terrain.sample(g.direction)?.normal,true),
-        HeatTarget::Object(o)=>(o.live_body_point,o.body_normal,false),_=>return None,
+    let (point,normal,ground,object)=match target{
+        HeatTarget::Ground(g)|HeatTarget::ExposedGround(g)=>(g.point,view.terrain.sample(g.direction)?.normal,true,None),
+        HeatTarget::Object(o)=>(o.live_body_point,o.body_normal,false,
+            Some((ObjectPaintReceiver::from_contact(w,c.held.frame,o,c.source,c.revision)?,o.site))),_=>return None,
     };
     let n=normal.try_normalize()?;
     if point.distance(expected)>0.002{return None;}
-    Some(Receiver{point,normal:n,ground,changed:false,source:c.source,revision:(!ground).then_some(c.revision)})
+    Some(Receiver{point,normal:n,ground,changed:false,source:c.source,revision:(!ground).then_some(c.revision),object})
 }
 fn same_receiver(w:&World,q:&mut SystemState<SceneContactQuery>,budget:&mut usize,c:&Current,origin:DVec3,forward:DVec3,height:f64,actual:Receiver)->Option<Receiver>{
     if actual.source!=c.source||actual.revision.is_some_and(|r|r!=c.revision){return None;}
-    let now=receiver(w,q,budget,c,origin,forward,height,actual.point)?;
-    (now.ground==actual.ground&&now.normal.dot(actual.normal)>=0.9995).then_some(actual)
+    let mut now=receiver(w,q,budget,c,origin,forward,height,actual.point)?;
+    if now.ground!=actual.ground||now.normal.dot(actual.normal)<0.9995{return None;}
+    if actual.ground{return Some(actual);} // unchanged ground receiver semantics
+    let(current,site)=now.object?;
+    if let Some((before,stable))=actual.object{
+        if !current.same_geometry(before)||site.id!=stable.id||site.surface!=stable.surface
+            ||site.object_point_m.distance(stable.object_point_m)>0.003{return None;}
+    }
+    // First bind the accepted wire position to the actual winning rendered
+    // object. A further original outlet/terminal ray must still be that same
+    // model, active LOD, source and physical hit; use its current live plane.
+    now.changed=actual.changed;Some(now)
 }
 fn direct_receiver(c:&Current,d:Direct)->Option<Receiver>{
     let (point,normal,ground,changed,revision)=match d.contact{
@@ -244,7 +257,7 @@ fn direct_receiver(c:&Current,d:Direct)->Option<Receiver>{
     };
     let point=DVec3::from_array(point);let normal=DVec3::from_array(normal).try_normalize()?;
     (point.is_finite()&&d.source==c.source&&revision.is_none_or(|r|r==c.revision))
-        .then_some(Receiver{point,normal,ground,changed,source:c.source,revision})
+        .then_some(Receiver{point,normal,ground,changed,source:c.source,revision,object:None})
 }
 fn terminal_receiver(c:&Current,e:Lifecycle)->Option<Receiver>{
     let (source,point,n,ground,changed,revision)=match e.phase{
@@ -253,7 +266,7 @@ fn terminal_receiver(c:&Current,e:Lifecycle)->Option<Receiver>{
         _=>return None,
     };
     let point=DVec3::from_array(point);let normal=DVec3::from_array(n?).try_normalize()?;
-    (source==c.source&&revision.is_none_or(|r|r==c.revision)&&point.is_finite()).then_some(Receiver{point,normal,ground,changed,source,revision})
+    (source==c.source&&revision.is_none_or(|r|r==c.revision)&&point.is_finite()).then_some(Receiver{point,normal,ground,changed,source,revision,object:None})
 }
 fn to_body(c:&Current,p:Vec3)->DVec3{c.held.frame.local_to_body(p.as_dvec3())}
 fn to_local(c:&Current,p:DVec3)->Vec3{c.held.frame.body_to_local(p).as_vec3()}
@@ -316,7 +329,14 @@ fn paint(c:&Current,start:Vec3,end:Vec3,width:f32,phase:f32,opacity:f32,receiver
     // envelope; no heat reach/radius is derived from these cosmetic terms.
     let margin=width*3.4;let radius=len*0.5+margin;
     if radius>5.75{return None;}
-    let volume=RemotePaintVolume{center:(start+end)*0.5,radius,ground:receiver.filter(|r|r.ground).zip(normal).map(|(r,n)|(to_local(c,r.point),n))};
+    // The existing Sculpt clips against its impact end/normal. An object
+    // proof must describe that very plane and face the source (no reversal
+    // by submit_impact); an unproven, unchanged object is not a paint target.
+    let object=receiver.filter(|r|!r.ground&&r.changed).and_then(|r|r.object.map(|(o,_)|o));
+    if let Some(r)=receiver.filter(|r|!r.ground){
+        if object.is_none()||end!=to_local(c,r.point)||normal.is_none_or(|n|n.dot(end-start)>=0.){return None;}
+    }
+    let volume=RemotePaintVolume{center:(start+end)*0.5,radius,ground:receiver.filter(|r|r.ground).zip(normal).map(|(r,n)|(to_local(c,r.point),n)),object};
     let contact=receiver.zip(normal).map(|(r,n)|(n,if flash&&r.changed{opacity}else{0.}));
     Some(Paint{stroke:SharedToolStroke{id:c.held.id,start,end,width,phase,opacity},contact,volume})
 }
@@ -338,14 +358,16 @@ fn direct_paint(w:&World,q:&mut SystemState<SceneContactQuery>,budget:&mut usize
     let mut out=Vec::new();let i=c.scope.actor.index();
     for (n,o) in c.held.outlets.into_iter().enumerate(){let Some(o)=o else{continue;};let phase=age+n as f32*0.19;
         let grounded_stroke=(||->Option<Paint>{
-            // No object-wall AABB exemption. The current exact object hit
-            // can be audible, but only a real open ground receiving volume
-            // may get a surface stroke with this first conservative proof.
-            let hit=hit.filter(|r|r.ground&&i!=1)?;let end=to_local(c,hit.point);let dir=(end-o.point).try_normalize()?;
+            // Retain the original Feuerstein neutral pulse. A positive
+            // object otherwise needs both actual receiving rays and the
+            // strict exact-object volume proof; no dry-object impact.
+            let hit=hit.filter(|r|(r.ground||r.changed&&r.object.is_some())&&i!=1)?;
+            let end=to_local(c,hit.point);let dir=(end-o.point).try_normalize()?;
             if o.forward.dot(dir)<0.68{return None;}
             let start=o.point+dir*0.012;let origin=to_body(c,start);let f=(hit.point-origin).try_normalize()?;
-            same_receiver(w,q,budget,c,origin,f,0.,hit)?;
-            paint(c,start,end,direct_width(c,start.distance(end)),phase,alpha,Some(hit),n==0)
+            let verified=same_receiver(w,q,budget,c,origin,f,0.,hit)?;
+            let end=to_local(c,verified.point);
+            paint(c,start,end,direct_width(c,start.distance(end)),phase,alpha,Some(verified),n==0)
         })();
         if let Some(p)=grounded_stroke.or_else(||neutral(c,o.point,o.forward,phase,alpha)){out.push(p);}
     }
@@ -407,7 +429,7 @@ fn ingest_configured(w:&mut World,q:&mut SystemState<SceneContactQuery>,budget:&
                 if e.owner_now_s<f.due{continue;}
                 let Some(r)=terminal_receiver(c,e).and_then(|r|same_receiver(w,q,budget,c,f.origin,(f.end-f.origin).try_normalize()?,0.,r))else{continue;};
                 if !impact_cued{configured_cue(w,s,c,r.point,true,r.changed);impact_cued=true;}
-                if r.ground{if s.impacts.len()>=MAX_IMPACTS{s.impacts.pop_front();}s.impacts.push_back(Impact{flight:f,receiver:r,at:e.owner_now_s});}
+                if r.ground||r.changed&&r.object.is_some(){if s.impacts.len()>=MAX_IMPACTS{s.impacts.pop_front();}s.impacts.push_back(Impact{flight:f,receiver:r,at:e.owner_now_s});}
             }
         }
     }
@@ -417,9 +439,9 @@ fn configured_paint(w:&World,q:&mut SystemState<SceneContactQuery>,budget:&mut u
     let mut out=Vec::new();
     for i in s.impacts.iter().rev(){
         let axis=(i.flight.end-i.flight.origin).normalize_or_zero();
-        if same_receiver(w,q,budget,c,i.flight.origin,axis,0.,i.receiver).is_none(){continue;}
-        let age=now-i.at;let alpha=(1.-age/IMPACT_S).clamp(0.,1.) as f32;let start=i.receiver.point-axis*0.38;
-        if let Some(p)=paint(c,to_local(c,start),to_local(c,i.receiver.point),0.18,age as f32,alpha,Some(i.receiver),true){out.push(p);}
+        let Some(hit)=same_receiver(w,q,budget,c,i.flight.origin,axis,0.,i.receiver)else{continue;};
+        let age=now-i.at;let alpha=(1.-age/IMPACT_S).clamp(0.,1.) as f32;let start=hit.point-axis*0.38;
+        if let Some(p)=paint(c,to_local(c,start),to_local(c,hit.point),0.18,age as f32,alpha,Some(hit),true){out.push(p);}
         if out.len()>=2{return out;}
     }
     for f in s.flights.values().rev(){

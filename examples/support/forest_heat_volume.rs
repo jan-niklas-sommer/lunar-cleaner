@@ -6,6 +6,8 @@ use bevy::{asset::AssetId,camera::primitives::{Aabb,MeshAabb},math::Affine3A,
 use global_heat_lighting::required_open_radius;
 use global_tool_presentation::{MountedToolRead,ToolSubmission};
 use preview_scene_contact::TreeSurface;
+use global_object_frost::{ActiveObjectGeometry,ObjectFrostContact,ObjectSurface,VegetationFrostAttachment};
+use global_decor_render::{DecorBaseSlot,DecorBodyPose,DecorCurrentLod,DecorFrostSlot,DecorIdentity};
 use std::collections::VecDeque;
 
 const MAX_TAGGED_MESHES:usize=12_288;
@@ -16,15 +18,50 @@ const MAX_TERRAIN_TRIANGLES:usize=32_768;
 const TERRAIN_CACHE_SLOTS:usize=6;
 const TRIANGLES_PER_BLOCK:usize=64;
 const RECEIVER_TOL_M:f32=0.02;
+// The shared Sculpt projects impact vertices >= 1 mm in front of its
+// plane. Only the exact receiver's own proven geometry below 0.5 mm may
+// use this tighter exemption; no generic decorative-object tolerance.
+const OBJECT_RECEIVER_TOL_M:f32=0.0005;
+const MAX_OBJECT_TRIANGLES:usize=32_768;
 // Old same-point contact accent may differ by the presenter's allowed 2 mm
 // point/normal offset. Cover that whole existing visual envelope as well.
 const BOUND_MARGIN_M:f32=0.025;
 
-/// A bounded optical envelope for a genuine remote event. `ground` is used
-/// only after its exact actual first ground receiver/normal was re-proven by
-/// the remote presenter. Object/air volumes have no terrain exemption.
+/// Actual first-hit, current rendered per-object geometry. Not derivable
+/// from wire coordinates, a DecorId alone, or a guessed receiving plane.
 #[derive(Clone,Copy)]
-pub(super) struct RemotePaintVolume{pub center:Vec3,pub radius:f32,pub ground:Option<(Vec3,Vec3)>}
+pub(super) struct ObjectPaintReceiver{geometry:ActiveObjectGeometry,mesh:AssetId<Mesh>,frame:LocalFrame,
+    point:Vec3,normal:Vec3,source:u64,revision:u64}
+impl ObjectPaintReceiver{
+    pub(super) fn from_contact(world:&World,frame:LocalFrame,hit:ObjectFrostContact,source:u64,revision:u64)->Option<Self>{
+        let geometry=hit.geometry;
+        if hit.site.id!=geometry.id||hit.site.surface!=geometry.surface||geometry.surface==ObjectSurface::VegetationSource{return None;}
+        let point=frame.body_to_local(hit.live_body_point).as_vec3();
+        let normal=frame.vector_to_local(hit.body_normal).as_vec3().try_normalize()?;
+        let value=Self{geometry,mesh:world.get::<Mesh3d>(geometry.mesh)?.0.id(),frame,point,normal,source,revision};
+        value.current(world,frame).then_some(value)
+    }
+    pub(super) fn same_geometry(self,other:Self)->bool{
+        self.geometry==other.geometry&&self.mesh==other.mesh&&self.frame==other.frame&&self.source==other.source&&self.revision==other.revision
+    }
+    fn current(self,world:&World,frame:LocalFrame)->bool{
+        let e=self.geometry.mesh;let expected=e.to_bits();
+        self.frame==frame&&self.point.is_finite()&&self.normal.is_finite()
+            &&global_object_frost::active_geometry(world,e).ok()==Some(self.geometry)
+            &&world.get::<Mesh3d>(e).is_some_and(|h|h.0.id()==self.mesh)
+            &&matches!(world.get::<SceneContactTag>(e),Some(SceneContactTag::SnowSurface(token)|SceneContactTag::ShaderVertexAlpha(token)) if *token==expected)
+            &&world.get::<InheritedVisibility>(e).is_some_and(|v|v.get())&&actual_ancestor_visibility(world,e)==Some(true)
+            &&current_transform(world,e).is_some()
+            &&world.get::<VegetationFrostAttachment>(e).is_none_or(|a|a.id==self.geometry.id&&a.source_scene==self.geometry.scene&&a.produced_frame==frame)
+            &&world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.bridge.source_sequence()==Some(self.source)
+                &&p.object_stamp.is_some_and(|m|m.revision==self.revision))
+    }
+}
+/// A bounded optical envelope for a genuine remote event. Only an exact
+/// re-proven ground receiver permits terrain exclusion. An actual object
+/// receiver permits its own strict behind-plane geometry, never terrain.
+#[derive(Clone,Copy)]
+pub(super) struct RemotePaintVolume{pub center:Vec3,pub radius:f32,pub ground:Option<(Vec3,Vec3)>,pub object:Option<ObjectPaintReceiver>}
 #[derive(Default,Clone,Copy)]
 pub(super) struct OpenHeatVolumes {pub source_open:bool,pub contact_open:bool,pub source_region:Option<OpenSourceRegion>}
 /// Exact exposed portion of the already proven source sphere. Do not treat
@@ -59,18 +96,18 @@ impl Box3 {
     fn max_plane(self,p:Vec3,n:Vec3)->f32{let center=(self.lo+self.hi)*0.5;let half=(self.hi-self.lo)*0.5;(center-p).dot(n)+half.dot(n.abs())}
 }
 #[derive(Clone,Copy)]
-struct Sphere {center:Vec3,radius:f32,receiver:Option<(Vec3,Vec3)>}
+struct Sphere {center:Vec3,radius:f32,receiver:Option<(Vec3,Vec3)>,object:Option<ObjectPaintReceiver>}
 impl Sphere {
     fn new(center:Vec3,radius:f32,receiver:Vec3,normal:Vec3)->Option<Self>{
         let normal=normal.try_normalize()?;
         (center.is_finite()&&receiver.is_finite()&&radius.is_finite()&&radius>0.
-            && (center-receiver).dot(normal)>RECEIVER_TOL_M).then_some(Self{center,radius:radius+BOUND_MARGIN_M,receiver:Some((receiver,normal))})
+            && (center-receiver).dot(normal)>RECEIVER_TOL_M).then_some(Self{center,radius:radius+BOUND_MARGIN_M,receiver:Some((receiver,normal)),object:None})
     }
     /// A short neutral original breath cloud has no receiver at all. Never
     /// insert a fictitious plane just to make a surrounding obstacle clear.
     fn neutral(center:Vec3,radius:f32)->Option<Self>{
         (center.is_finite()&&radius.is_finite()&&radius>0.&&radius<=0.30)
-            .then_some(Self{center,radius:radius+BOUND_MARGIN_M,receiver:None})
+            .then_some(Self{center,radius:radius+BOUND_MARGIN_M,receiver:None,object:None})
     }
     fn overlaps_ground_bound(self,bound:Box3)->bool{
         bound.overlaps(self)&&self.receiver.is_none_or(|(p,n)|bound.max_plane(p,n)>RECEIVER_TOL_M)
@@ -144,17 +181,23 @@ impl HeatVolumeProbe {
         self.terrain_clearance(world,frame,s,&mut build_budget,&mut inspect_budget)
     }
     /// The at-most-two actual remote outlet/path/accent envelopes share the
-    /// existing solid scan and terrain budget. No receiver-plane exemption
-    /// for a decorative object, dry-air miss or an unknown ray. Large/obscured
-    /// paths may be suppressed; no fallback treats a blocked area as open.
+    /// existing solid scan and terrain budget. Actual object reception uses
+    /// only its own current geometry, a stricter plane and bounded triangles.
+    /// Dry-air/unknown paths get no exemption; unknown is never open.
     pub(super) fn prove_remote_paint(&mut self,world:&mut World,generation:u64,frame:LocalFrame,
         volumes:[Option<RemotePaintVolume>;2])->[bool;2]{
         if generation==0{return [false;2];}
         if self.generation!=Some(generation){self.clear();self.generation=Some(generation);}
         let spheres=volumes.map(|v|v.and_then(|v|{
             if !v.center.is_finite()||!v.radius.is_finite()||v.radius<=0.||v.radius>5.75{return None;}
-            let s=if let Some((point,normal))=v.ground{Sphere::new(v.center,v.radius,point,normal)?}
-                else{Sphere{center:v.center,radius:v.radius+BOUND_MARGIN_M,receiver:None}};
+            let s=match(v.ground,v.object){
+                (Some((point,normal)),None)=>Sphere::new(v.center,v.radius,point,normal)?,
+                (None,Some(object)) if object.current(world,frame)
+                    &&(v.center-object.point).dot(object.normal)>RECEIVER_TOL_M=>
+                    Sphere{center:v.center,radius:v.radius+BOUND_MARGIN_M,receiver:None,object:Some(object)},
+                (None,None)=>Sphere{center:v.center,radius:v.radius+BOUND_MARGIN_M,receiver:None,object:None},
+                _=>return None,
+            };
             remote_tool_scene_current(world,frame,s).then_some(s)
         }));
         let mut open=solid_clearance(world,spheres);
@@ -303,10 +346,79 @@ fn solid_root(world:&World,mut e:Entity)->Option<bool>{
         let Some(parent)=world.get::<ChildOf>(e) else{return Some(false);};e=parent.parent();
     }None
 }
+/// A named root is not an exemption. Require the exact currently selected
+/// authored scene and slot under this receiver's actual root. Other object
+/// roots, detached caps, arbitrary descendants and pending LODs stay solid.
+fn authored_receiver_part(world:&World,e:Entity,receiver:ObjectPaintReceiver)->bool{
+    let g=receiver.geometry;
+    if e==g.mesh{return true;}
+    if world.get::<VegetationFrostAttachment>(e).is_some(){return false;}
+    if let Ok(part)=global_object_frost::active_geometry(world,e){
+        return part.id==g.id&&part.lod==g.lod&&part.root==g.root
+            &&part.surface!=ObjectSurface::VegetationSnow&&part.scene==g.scene&&part.slot==g.slot;
+    }
+    // Building base primitives are not frost contacts. They may still be
+    // the same actual authored shell's base, under the exact active base
+    // slot (not a guessed opposite wall or a nearby decor object).
+    if g.surface!=ObjectSurface::BuildingShell{return false;}
+    let mut at=e;
+    for _ in 0..MAX_PARENT_DEPTH{
+        if world.get::<DecorIdentity>(at).is_some(){return false;}
+        if let Some(scene)=world.get::<DecorScene>(at){
+            if scene.id!=g.id||scene.lod!=g.lod||scene.frost{return false;}
+            let Some(slot)=world.get::<ChildOf>(at).map(ChildOf::parent)else{return false;};
+            return world.get::<DecorBaseSlot>(slot).is_some_and(|s|s.0==g.id)
+                &&world.get::<ChildOf>(slot).is_some_and(|r|r.parent()==g.root)
+                &&world.get::<DecorIdentity>(g.root).is_some_and(|id|id.0==g.id)
+                &&world.get::<DecorCurrentLod>(g.root).is_some_and(|lod|lod.0==g.lod)
+                &&world.get::<DecorBodyPose>(g.root).is_some()
+                &&world.get::<DecorFrostSlot>(g.slot).is_some_and(|f|f.0==g.id);
+        }
+        let Some(parent)=world.get::<ChildOf>(at)else{return false;};at=parent.parent();
+    }
+    false
+}
+/// Only geometry of the exact owning receiver may be behind the impact
+/// plane. A mixed cap batch is never a single-object proof. A face reaching
+/// in front of that plane and overlapping our conservative sphere blocks it.
+fn object_mesh_behind(world:&World,e:Entity,mesh:&Mesh,tree:Option<&TreeSurface>,s:Sphere,a:Box3,b:Box3,budget:&mut usize)->bool{
+    let Some(receiver)=s.object else{return false;};
+    if !authored_receiver_part(world,e,receiver)||actual_ancestor_visibility(world,e)!=Some(true)
+        ||!world.get::<InheritedVisibility>(e).is_some_and(|v|v.get()){return false;}
+    let Some(affine)=current_transform(world,e)else{return false;};
+    if mesh.primitive_topology()!=PrimitiveTopology::TriangleList{return false;}
+    let Ok(VertexAttributeValues::Float32x3(positions))=mesh.try_attribute(Mesh::ATTRIBUTE_POSITION)else{return false;};
+    let Ok(indices)=mesh.try_indices_option()else{return false;};
+    let len=indices.map_or(positions.len(),|i|i.len());
+    if len==0||len%3!=0{return false;}
+    let count=len/3;
+    match tree{
+        // Current global cap publication binds exactly one actual plant by
+        // VegetationFrostAttachment and one None (mesh-tag) triangle range.
+        Some(TreeSurface::Caps(ranges)) if e!=receiver.geometry.mesh||ranges.as_slice()!=[(count,None)]=>return false,
+        Some(TreeSurface::Branch(token)) if *token!=e.to_bits()=>return false,
+        _=>{},
+    }
+    let(p,n)=(receiver.point,receiver.normal);
+    if a.max_plane(p,n)<=OBJECT_RECEIVER_TOL_M&&b.max_plane(p,n)<=OBJECT_RECEIVER_TOL_M{return true;}
+    if count>*budget{return false;}*budget-=count;
+    let mut indexed=indices.map(|i|i.iter());
+    for t in 0..count{
+        let points=(||->Option<[Vec3;3]>{
+            let mut xyz=[Vec3::ZERO;3];
+            for(j,out)in xyz.iter_mut().enumerate(){let i=match indexed.as_mut(){Some(i)=>i.next()?,None=>t*3+j};
+                *out=affine.transform_point3(Vec3::from_array(*positions.get(i)?));}
+            Some(xyz)
+        })();
+        let Some(points)=points else{return false;};let Some(bound)=Box3::points(points)else{return false;};
+        if bound.overlaps(s)&&points.iter().any(|q|(*q-p).dot(n)>OBJECT_RECEIVER_TOL_M){return false;}
+    }
+    true
+}
 fn solid_clearance(world:&mut World,spheres:[Option<Sphere>;2])->[bool;2]{
     let mut result=spheres.map(|s|s.is_some());if !result.iter().any(|x|*x){return result;}
     let mut query=world.query::<(Entity,&Mesh3d,Option<&GlobalTransform>,Option<&Aabb>,Option<&SceneContactTag>,Option<&TreeSurface>,Option<&InheritedVisibility>)>();
-    let meshes=world.resource::<Assets<Mesh>>();let mut seen=0usize;let mut scanned=0usize;let mut fallback=MAX_FALLBACK_VERTICES;
+    let meshes=world.resource::<Assets<Mesh>>();let mut seen=0usize;let mut scanned=0usize;let mut fallback=MAX_FALLBACK_VERTICES;let mut object_budget=MAX_OBJECT_TRIANGLES;
     for (e,h,global,bounds,tag,tree,visibility) in query.iter(world){
         scanned+=1;if scanned>MAX_SCANNED_MESHES{return [false;2];}
         if tag==Some(&SceneContactTag::Ignore){continue;}
@@ -335,7 +447,10 @@ fn solid_clearance(world:&mut World,spheres:[Option<Sphere>;2])->[bool;2]{
         let (Some(a),Some(b))=(bound.transformed(actual),bound.transformed(global))else{return [false;2];};
         // Includes both current hierarchy and actual propagated render bound
         // during post-scene changes. No trust in old world-space AABBs/cache.
-        for (i,s) in spheres.into_iter().enumerate(){if s.is_some_and(|s|a.overlaps(s)||b.overlaps(s)){result[i]=false;}}
+        for(i,s)in spheres.into_iter().enumerate(){
+            if !result[i]{continue;}let Some(s)=s else{continue;};
+            if (a.overlaps(s)||b.overlaps(s))&&!object_mesh_behind(world,e,mesh,tree,s,a,b,&mut object_budget){result[i]=false;}
+        }
         if !result.iter().any(|x|*x){break;}
     }
     result
