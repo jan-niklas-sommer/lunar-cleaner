@@ -1947,19 +1947,6 @@
       "updated": "2026-12-29T18:15:59+00:00"
     },
     {
-      "task": "E253-NATIVE-LIGHT-OWNER",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_heat_volume.rs",
-        "docs/abnahme/E253-actual-object-effects.md",
-        "tools/studio/build/Start-ForestCandidate.ps1"
-      ],
-      "note": "One real native light frame even without local tool; qualified actual independent source/contact proof/consume after original effect producers and before existing present, plus exact original DryWear opt-in integration no extra renderer",
-      "updated": "2026-12-29T18:16:47+00:00"
-    },
-    {
       "task": "E277-NATIVE-DOOR-EXTRACTOR",
       "slot": 5,
       "state": "working",
@@ -2003,6 +1990,19 @@
       ],
       "note": "One actual existing occupied current original LOD0 physical camera/seat and original bounded roof/lateral triangle read, partial only, no fake chase/collider/weather; central weather hook later",
       "updated": "2026-12-29T18:19:06+00:00"
+    },
+    {
+      "task": "E264-VISOR-REAL-SETTING",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/studio/cozy_menu/mod.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_visuals.rs",
+        "docs/abnahme/E264-original-shelter.md"
+      ],
+      "note": "Actual optional native visor owner only, real fieldbook settings row/readback and clear on disable, default preserved; no gameplay or duplicate config",
+      "updated": "2026-12-29T18:21:06+00:00"
     }
   ],
   "acks": [
@@ -2065,5 +2065,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:19:06+00:00"
+  "reported_at": "2026-12-29T18:21:06+00:00"
 }
