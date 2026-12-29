@@ -1858,25 +1858,6 @@
       "updated": "2026-12-29T16:06:12+00:00"
     },
     {
-      "task": "E254-WET-REFLECTION-SOURCE",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_water.rs",
-        "src/forest_planet/global_streaming_render.rs",
-        "src/forest_planet/global_materials.rs",
-        "src/forest_planet/global_wet_mirror.rs",
-        "assets/forest_preview/global_water.wesl",
-        "assets/forest_preview/global_reflection.wesl",
-        "assets/forest_preview/global_ground.wesl",
-        "assets/forest_preview/global_melt_wetness.wesl",
-        "assets/forest_preview/global_wet_mirror.wesl",
-        "docs/abnahme/E254-wet-reflection.md"
-      ],
-      "note": "Exact shared existing real water HDR/depth ray helper and opt-in same-depth wet Ground material only, no second camera/geometry, no native activation; bounded fallback",
-      "updated": "2026-12-29T16:05:47+00:00"
-    },
-    {
       "task": "E249-COMPACT-EXTENDED-CODEC",
       "slot": 6,
       "state": "working",
@@ -1927,6 +1908,20 @@
       ],
       "note": "One actual existing same-frame living_tick hookup to confirmed original clear flora pollen state; no extra owner or swim-specific changes",
       "updated": "2026-12-29T16:14:41+00:00"
+    },
+    {
+      "task": "E254-NATIVE-WET-REFLECTION",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_wetness.rs",
+        "src/forest_planet/global_materials.rs",
+        "examples/support/forest_session_wet_reflection.rs",
+        "assets/forest_preview/global_ground.wesl",
+        "docs/abnahme/E254-wet-reflection.md"
+      ],
+      "note": "At most4 actual current wet Earth draw proxies reusing exact original Mesh3d, actual published atlas/camera, stable palette fallback, no extra camera/geometry/physics; native hook follows",
+      "updated": "2026-12-29T16:15:00+00:00"
     }
   ],
   "acks": [
@@ -1988,5 +1983,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:14:42+00:00"
+  "reported_at": "2026-12-29T16:15:00+00:00"
 }
