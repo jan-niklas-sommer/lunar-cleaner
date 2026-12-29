@@ -1940,21 +1940,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E249-ACTUAL-HD-COMBINED-AUTHORITY",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_compact_extended_checkpoint.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "docs/abnahme/E249-hd-combined-authority.md"
-      ],
-      "note": "Exact distinct actual same-bank combined Host/Guest role identity and private checkpoint proof, existing original source terms and owner ledger, no old migration or unproved active network registration; gas profile serialization separate",
-      "updated": "2026-12-29T19:32:13+00:00"
-    },
-    {
       "task": "E268-GAS-GENERATOR-EVIDENCE",
       "slot": 3,
       "state": "working",
@@ -2004,6 +1989,18 @@
       ],
       "note": "Exact isolated explicit generator source and true two-link physical route planner reusing paid existing pipe/cable/terrain/frost/support; no new kind/ledger or default until core ready",
       "updated": "2026-12-29T19:39:08+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-HD-COMBINED-TOPOLOGY-WIRE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_hd_combined_topology_wire.rs",
+        "src/forest_planet/transport.rs",
+        "docs/abnahme/E249-hd-combined-topology.md"
+      ],
+      "note": "Exact isolated distinct bounded V17 static topology message challenge and real original Station/Fleet/Industry nested typed body; no dynamic proof or active grant until actual source, old wire unchanged",
+      "updated": "2026-12-29T19:39:29+00:00"
     }
   ],
   "acks": [
@@ -2068,5 +2065,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:39:08+00:00"
+  "reported_at": "2026-12-29T19:39:29+00:00"
 }
