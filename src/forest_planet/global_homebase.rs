@@ -205,6 +205,16 @@ impl GlobalHomebase {
         let p = self.frame.to_local(body);
         p.x.abs() <= 8. && p.z >= -18. && p.z <= 9.
     }
+    /// Spatial locality for the newly selected normal original base only.
+    /// The original verified art lies between -0.36 and 13.55 m vertically;
+    /// this conservative -3..16 m local interval also includes the existing
+    /// standing envelope below/above it. A distant/antipodal body may share
+    /// local XZ coordinates but never this actual physical volume. This is
+    /// not a new collider or proof of shelter.
+    pub(super) fn contains_normal_body_envelope(&self,body:DVec3)->bool{
+        let p=self.frame.to_local(body);
+        p.is_finite()&&p.x.abs()<=8.&&(-18. ..=9.).contains(&p.z)&&(-3. ..=16.).contains(&p.y)
+    }
 }
 
 
@@ -375,6 +385,9 @@ impl NormalHomebasePlan{
         BASE_RESERVE.covers(local,radius_m)||BASE_RAMP.covers(local,radius_m)||self.yard.blocks_unrelated(local,radius_m)
             ||self.access.iter().any(|p|point.distance(*p)<=radius_m+0.85)
     }
+    pub fn matches_spawn(&self,t:&ForestTerrain,layout:&ForestLayout,start:DVec3)->bool{
+        self.matches(t,layout)&&self.start==start
+    }
     pub fn matches(&self,t:&ForestTerrain,layout:&ForestLayout)->bool{
         self.base.matches(t)&&layout.matches_terrain(t)&&self.layout==layout.settings()
             &&layout.villages().iter().any(|v|v.id==self.base.village&&v.is_homebase)
@@ -466,4 +479,35 @@ fn normal_access(layout:&ForestLayout,t:&ForestTerrain,f:BuildingFrame,existing:
     }
     let joined=layout.road_proximity(road.road,end)?;
     (joined.centerline_distance_m<=joined.half_width_m).then_some((road.road,result))
+}
+
+#[cfg(test)]
+mod normal_locality_regressions {
+    use super::*;
+    use super::super::{WeatherSupportSite,WorldSupport};
+    #[test]
+    fn selected_normal_base_does_not_block_antipode_or_hide_unrelated_weather() {
+        // This tests spatial locality of the original authored collision
+        // contract, not candidate placement or native asset readiness.
+        let base=GlobalHomebase{frame:BuildingFrame{origin:DVec3::Y*2000.,right:DVec3::X,up:DVec3::Y,back:DVec3::Z},
+            village:VillageId(0),seed:42,profile:(2000_f64.to_bits(),crate::terrain::ForestTerrainSettings::default())};
+        let rail=base.frame.to_body(DVec3::new(2.10,1.3,-12.));
+        let antipode=base.frame.to_body(DVec3::new(2.10,-4000.,-12.));
+        let above=base.frame.to_body(DVec3::new(0.,80.,0.));
+        let outside=base.frame.to_body(DVec3::new(80.,1.7,0.));
+        // Existing XZ-only legacy blocking sees the original handrail at
+        // either projected point. The normal-specific radial locality gate
+        // must not change the actual rail or the old Complete behavior.
+        assert!(base.blocked(rail)&&base.blocked(antipode));
+        let mut support=WorldSupport::default();support.homebase=Some(base);
+        assert!(support.blocked(antipode));
+        assert_eq!(support.weather_support_site(outside),WeatherSupportSite::Uncertain);
+        support.normal_homebase=true;
+        assert!(support.blocked(rail));assert!(!support.blocked(antipode));
+        assert_eq!(support.weather_support_site(rail),WeatherSupportSite::Uncertain);
+        for point in [above,antipode,outside]{
+            assert_eq!(support.weather_support_site(point),WeatherSupportSite::Exterior);
+            assert!(!support.blocked(point));
+        }
+    }
 }

@@ -17,6 +17,8 @@ use crate::{
     global_story_adapter::GlobalStoryAdapter,
     global_supply::{self,bounded_rows,StoragePowerSnapshot},
     global_world_time::WorldTimeSnapshot,
+    global_vegetation_icicles::owner_tree_bank::VerifiedOwnerTreeBank,
+    preview_world_support::NormalHomebasePlan,
     preview_economy::{ForestEconomy,ResearchHeatFactors},
     replica::{ReplicaSnapshot, WorldIdentity},
     save::{ForestSave, ForestWorldIdentity},
@@ -661,6 +663,36 @@ impl FrozenIndustryEnvironment {
         Ok(range)
     }
 }
+/// Actual immutable selected normal scene. Created only from the same
+/// deterministic terrain/starting plot and the real verified original HD
+/// bank token from the actual runtime asset root. These are frozen profile
+/// terms, NOT new mutable checkpoint state or a second scene owner.
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub(crate) struct FrozenNormalSceneTerms {
+    homebase:Vec<u8>,tree_profile:u64,tree_source:&'static str,other_source:&'static str,
+}
+impl FrozenNormalSceneTerms {
+    pub(crate) fn verified(terrain:&crate::terrain::ForestTerrain,layout:&crate::layout::ForestLayout,
+        start:bevy::math::DVec3,asset_root:&Path,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank)->Result<Self,String>{
+        if !plan.matches_spawn(terrain,layout,start)||!bank.matches_root(asset_root){
+            return Err("foreign normal Homebase placement or verified HD asset root".into());
+        }
+        let tree_profile=bank.profile_tag().filter(|v|*v!=0).ok_or("actual HD bank is not valid")?;
+        let tree_source=bank.source_commit();let other_source=bank.original_other_commit();
+        let homebase=plan.frozen_selection_bytes();
+        if homebase.is_empty()||homebase.len()>12*1024||tree_source.len()!=40||other_source.len()!=40{
+            return Err("invalid bounded frozen normal scene terms".into());
+        }
+        Ok(Self{homebase,tree_profile,tree_source,other_source})
+    }
+    pub(crate) fn homebase_selection(&self)->&[u8]{&self.homebase}
+    pub(crate) fn tree_profile_tag(&self)->u64{self.tree_profile}
+    fn frozen_bytes(&self)->Result<Vec<u8>,String>{
+        postcard::to_stdvec(&("forest-original-homebase-owner-hd-v1",self.homebase.as_slice(),self.tree_profile,
+            self.tree_source,self.other_source)).map_err(|e|e.to_string())
+    }
+}
+#[derive(Clone)]
 pub struct ExtendedProfiles {
     pub industry:Option<IndustrySettings>,
     pub(crate) industry_environment:Option<FrozenIndustryEnvironment>,
@@ -670,11 +702,12 @@ pub struct ExtendedProfiles {
     pub world_time:bool,
     pub configured_heat:bool, // explicit new E266 capability, never legacy migration
     pub(crate) storage_power:bool, // explicit new schema-4 Solo capability
+    pub(crate) normal_scene:Option<FrozenNormalSceneTerms>, // immutable separate selected Solo profile
 }
 #[derive(PartialEq)]
 struct FrozenBindings {
     industry:Option<Vec<u8>>,industry_environment:Option<Vec<u8>>,research:Option<Vec<u8>>,fleet:Option<Vec<u8>>,
-    progress_stats:bool,world_time:bool,configured_heat:bool,storage_power:bool,
+    progress_stats:bool,world_time:bool,configured_heat:bool,storage_power:bool,normal_scene:Option<Vec<u8>>,
 }
 impl FrozenBindings {
     fn new(profiles:&ExtendedProfiles)->Result<Self,String> {
@@ -688,6 +721,10 @@ impl FrozenBindings {
         if profiles.storage_power&&(!profiles.world_time||profiles.industry.is_none()||profiles.fleet.is_none()){
             return Err("storage power needs actual timed industry and fleet".into());
         }
+        if profiles.normal_scene.is_some()&&(!profiles.world_time||!profiles.progress_stats||profiles.research.is_none()
+            ||profiles.industry.is_some()||profiles.fleet.is_some()||profiles.storage_power){
+            return Err("selected normal scene initially needs timed Solo tools/research/stats only".into());
+        }
         Ok(Self {
             industry:profiles.industry.as_ref().map(IndustrySettings::frozen_identity_bytes).transpose()?,
             industry_environment:profiles.industry_environment.as_ref().map(FrozenIndustryEnvironment::frozen_bytes).transpose()?,
@@ -700,6 +737,7 @@ impl FrozenBindings {
                 postcard::to_stdvec(fleet).map_err(|e|e.to_string())
             }).transpose()?,
             progress_stats:profiles.progress_stats,world_time:profiles.world_time,configured_heat:profiles.configured_heat,storage_power:profiles.storage_power,
+            normal_scene:profiles.normal_scene.as_ref().map(FrozenNormalSceneTerms::frozen_bytes).transpose()?,
         })
     }
 }
@@ -749,11 +787,12 @@ pub(crate) fn validated_extended_identity(
         environment.effective_scanner_range(1.0,context.profile.identity())?;
         environment.sun_direction(context.profile.identity(),0)?;
     }
-    ExtendedProfileIdentity::from_validated_frozen_terms(
+    let identity=ExtendedProfileIdentity::from_validated_frozen_terms(
         context.profile,economy,context.story_settings,
         industry_identity.as_deref(),binding.research.as_deref(),binding.fleet.as_deref(),
         binding.progress_stats,binding.world_time,binding.configured_heat,fleet_wire_terms,
-    )
+    )?;
+    if let Some(scene)=binding.normal_scene.as_deref(){identity.with_normal_scene(scene)}else{Ok(identity)}
 }
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct GarageSnapshot {
@@ -832,6 +871,7 @@ pub fn capture_extended_checkpoint(
     let frontier=story.last_source_sequence();
     let expected_mode=if replica.is_some(){AuthorityMode::NormalHost}else{AuthorityMode::NormalSolo};
     if ResearchAuthority::mode(owner)!=expected_mode||ProgressAuthority::mode(owner)!=expected_mode
+        ||profiles.normal_scene.is_some()&&expected_mode!=AuthorityMode::NormalSolo
         || !std::ptr::eq(IndustryAuthority::frost(owner),frost)
         || ResearchAuthority::available_team_balance(owner).to_bits()!=economy.balance().to_bits()
         || ProgressAuthority::available_team_balance(owner).to_bits()!=economy.balance().to_bits()
@@ -1136,7 +1176,7 @@ fn restore_extended_payload(
     if context.sandbox||!sections_match(profiles,cp.industry.is_some(),cp.research.is_some(),
         cp.garage.is_some(),cp.stats.is_some(),cp.time.is_some())
         ||profiles.storage_power!=cp.storage_power.is_some()
-        ||profiles.storage_power&&!matches!(expectation.authority,AuthorityExpectation::Solo)
+        ||(profiles.storage_power||profiles.normal_scene.is_some())&&!matches!(expectation.authority,AuthorityExpectation::Solo)
         || cp.ledger.world!=expected_world||cp.core.source_sequence()<expectation.minimum_source_sequence
         || cp.core.network().is_some_and(|n|n.world!=expected_world)
     {

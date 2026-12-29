@@ -22,3 +22,22 @@ Neues Modul `examples/support/forest_session_homebase.rs`:
 - Erst danach Werkstatt/Hangar mit tatsächlichen Original-COL-Körpern, exakten Stützenfüßen, realen bewegten Türen/Hebebühne, tatsächlichen Fahr-/Roboterberths/Korridoren und gemeinsamer kanonischer Kauf-/Save-Order (vorhandene eingefrorene Stationpreise, keine zweite Inventarquelle). Native Coop- und Performanceprüfung gemeinsam.
 
 Keine Builds, Tests, GPU-Läufe oder künstliche Beweise in diesem Quellblock gestartet. Normale Profil-/Central-Entry-Aktivierung und reale Abnahme bleiben offen.
+
+## Normal-Homebase: planetenweite Lokalitätskorrektur
+
+Nur im explizit ausgewählten Normalpfad prüft `WorldSupport` zusätzlich die
+physische lokale Original-Base-Hülle (bisheriger XZ-Rahmen, konservativ
+-3..16 m vertikal inkl. bestehendem Körpermaß). Die tatsächliche alte
+Ramp-/Tür-/Sockel-Kollision bleibt unverändert; die Normalkorrektur verhindert
+lediglich XZ-Projektionen einer weit entfernten/antipodalen Körperposition.
+E264-Wetter zeigt nur in diesem tatsächlichen Basisvolumen noch `Uncertain`,
+bis eine echte Dachprüfung angebunden ist. Unabhängige Außenwelt/andere
+Dörfer durchlaufen weiterhin den bestehenden Außen-/Dachkandidatenpfad;
+kein erfundener Basisschutz. Der historische Complete-Modus behält seine
+vorherige konservative Behandlung exakt. Quellregression gegen den
+antipodalen Handrail-Falschblock, tatsächlichen lokalen Railblock und
+Außen-/Oben-/Antipoden-Wetter; keine Tests auf Jans Rechner durchgeführt.
+
+
+## Tatsächlich gebundene neue normale Profilwahl
+`ExtendedSessionOwner::fresh_normal_solo` / `resume_selected_normal_solo` bauen ausschließlich auf dem echten vorhandenen Solo-Bridge/Tool-/Research-/Stats-Owner auf. `FrozenNormalSceneTerms::verified` verlangt den tatsächlichen gewählten Spawn und denselben Terrain/Layout-Plan, die reale `VerifiedOwnerTreeBank` am aktuellen Assetroot und deren tatsächlichen Pin-Tag, beide konkreten Source-Commits sowie exakte Homebase-Auswahlbytes. Die bereits validierte Profilidentität wird nur für diese Option mit eigener Domain und Längenrahmen erweitert. Alte V3/V4-Aufrufer/Bytes bleiben unverändert, keine neuen mutable Station-Savefelder und keine stille Migration. Netzwerk-Host/Gast sind für diese neue Auswahl explizit abgelehnt; zunächst kein Fleet-/Industry-/Storage-Adapter. Der tatsächliche Owner gibt nur die gebundenen Homebase-Auswahlbytes/HD-Profile zurück, Native-Installation/Sync/Ready lesen diese zusammen mit dem noch gültigen tatsächlichen Bank-Resource zurück. Keine frei behauptete Auswahl über einen bestehenden historischen Owner. Teardown entfernt die eigene Root auch bei einem fremden Support-Fehler, ohne fremden Support zu überschreiben. Zentrale Native-Entry-Registrierung und echte Prüfung bleiben separat, keine Tests ausgeführt.

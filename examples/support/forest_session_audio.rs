@@ -165,7 +165,11 @@ pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick
     }
     let Some(serial)=clock.serial.checked_add(1) else {clock.read=None;clock.active=false;clock.guest_foot=None;return;};
     clock.serial=serial;
-    let ready=ready&&play.history_ready&&play.snow_ready&&!play.fatal_visual;
+    // A matched direct Guest delta may dirty the snow during this dispatch.
+    // Capture only the actual prior-ready scene/camera policy; PostUpdate
+    // must recheck the current installed scene before any sound is played.
+    let v8_guest=play.bridge.role()==SessionRole::Guest&&play.bridge.guest_action_v8_status().1;
+    let ready=ready&&play.history_ready&&(play.snow_ready||v8_guest)&&!play.fatal_visual;
     let mut read=SessionAudioRead::from_confirmed(clock.generation,serial,ready,&play.bridge,tick,input);
     if play.bridge.role()==SessionRole::Guest{
         let current=if ready&&read.is_some()&&input.local.controls_enabled&&!input.local.shop_open&&!input.simulation_paused
@@ -188,9 +192,16 @@ pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick
                     r.grounded_distance_m=distance;
                 }
             }
-            // Current wire ACK can include a denied/no-effect action. Even
-            // if an intent was acknowledged, no Guest heat trigger or hiss.
+            // Legacy Guest keeps ambient/confirmed steps only. V8 still
+            // contains no predicted/held activation. PostUpdate fills the
+            // identical accepted native visual decision, if current there.
             r.controls_enabled=false;r.held=false;r.supported=false;r.local_confirmed_change=None;
+            if v8_guest{
+                if let Some(tool)=play.controls.guest_idle_tool(&play.bridge){
+                    r.guest_action_v8=true;r.controls_enabled=input.local.controls_enabled&&!input.local.shop_open&&!input.simulation_paused;
+                    r.supported=tool.supported;r.tool_id=tool.id.clone();r.selected_index=0;r.pulse_s=tool.pulse_s;
+                }
+            }
         }
     }else{clock.guest_foot=None;}
     clock.read=read;
@@ -211,11 +222,14 @@ fn present_audio(
     // Bevy applies GlobalVolume to new sources itself, not existing sinks.
     // Stop owned voices on actual level change/mute, never double-multiply.
     if *last_gain!=Some(gain) {audio.clear(&mut commands);*last_gain=Some(gain);}
-    let read=clock.read.take();
+    let mut read=clock.read.take();
     let current=play.as_deref().filter(|p|clock.active&&camera.is_active&&window.focused&&!p.shop
         && fleet.as_ref().is_none_or(|f|!f.seated()&&!f.garage_open())
         && book.as_ref().is_none_or(|s|s.is_hidden()) && map.as_ref().is_none_or(|m|!m.blocks_input())
         && current_scene(p,&pilot,&stream,&view));
+    if let Some(r)=read.as_mut().filter(|r|r.guest_action_v8){
+        r.guest_confirmed_action=current.and_then(|p|visuals.as_deref().and_then(|v|v.guest_action_audio(p,&pilot,&stream,&view)));
+    }
     let read=read.as_ref().filter(|r|r.generation==clock.generation&&gain.is_finite()&&gain>0.&&current.is_some());
     // Never accumulate hidden/muted/disconnected movement for later replay.
     if read.is_none(){clock.guest_foot=None;}

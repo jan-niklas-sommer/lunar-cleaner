@@ -7,6 +7,7 @@ use crate::{
     global_object_frost::{
         ConfirmedObjectFrostRead, GlobalObjectMarks, MAX_MARKS_PER_OBJECT, MAX_OBJECT_MARKS,
         ObjectFrostError, ObjectFrostSite, ObjectMarkEntry, ObjectMarkSnapshot,
+        ObjectWetChange, ObjectWetRowChange, MAX_OBJECT_WET_CHANGES,
     },
     layout::{ForestLayout, NodeId, VegetationId, VillageId},
     preview_world_placements::{PlacementId, place_village},
@@ -370,6 +371,11 @@ impl GuestObjectReplica {
             groups.entry(row.id).or_default().push(row);
         }
         let mut last = None;
+        // Only a bounded, detached cosmetic witness. An oversized delta
+        // still updates canonical marks normally but establishes a fresh
+        // wetness baseline; never replay some arbitrary transaction prefix.
+        let mut wet_rows = (delta.edits.len() <= MAX_OBJECT_WET_CHANGES)
+            .then(|| Vec::with_capacity(delta.edits.len()));
         for edit in delta.edits {
             if last.is_some_and(|k| k >= (edit.id, edit.index)) {
                 return Err(ObjectReplicaError::InvalidDelta);
@@ -377,6 +383,7 @@ impl GuestObjectReplica {
             last = Some((edit.id, edit.index));
             let group = groups.entry(edit.id).or_default();
             let index = usize::from(edit.index);
+            let old_radius_m = group.get(index).map_or(0., |r| r.radius_m);
             if index < group.len() {
                 let prior = &mut group[index];
                 if !same_point(prior.point_m, edit.point_m) || !(edit.radius_m > prior.radius_m) {
@@ -397,13 +404,22 @@ impl GuestObjectReplica {
             } else {
                 return Err(ObjectReplicaError::InvalidDelta);
             }
+            if let Some(rows) = &mut wet_rows {
+                rows.push(ObjectWetRowChange {id: edit.id,index,old_radius_m});
+            }
         }
         let replacement = ObjectMarkSnapshot {
             revision: delta.revision,
             entries: groups.into_values().flatten().collect(),
         };
-        let (marks, ids) =
+        let (mut marks, ids) =
             validate_world_snapshot(replacement, &self.layout, &self.terrain, &self.known_ids)?;
+        // All canonical validation and fallible work completed. Move only
+        // ephemeral history from the previously confirmed marks immediately
+        // before publishing the replacement. Snapshot/rejoin uses its own
+        // empty baseline and never enters here.
+        let previous = self.marks.as_mut().expect("validated ready marks");
+        marks.retain_replica_wetness(previous,wet_rows.as_deref());
         self.marks = Some(marks);
         self.known_ids = ids;
         self.accepted_sequence = Some(sequence);
@@ -447,6 +463,15 @@ impl ConfirmedObjectFrostRead for GuestObjectReplica {
             revision: self.revision(),
             generation: self.generation,
         })
+    }
+    fn visit_wet_changes_since(
+        &self, revision: u64, visit: &mut dyn FnMut(&ObjectWetChange),
+    ) -> Option<u64> {
+        if self.ready() {
+            self.marks.as_ref()?.visit_wet_changes_since(revision,visit)
+        } else {
+            None
+        }
     }
     fn visit_marks(&self, visit: &mut dyn FnMut(ObjectMarkEntry)) -> bool {
         self.ready() && self.marks.as_ref().is_some_and(|marks| marks.visit_marks(visit))

@@ -38,6 +38,14 @@ pub(crate) use action_wire::{ActionHint,GuestActionRequest,DirectNoContact,Actio
     ActionRay,ActionContact,ActionOutcome,GuestActionDecision,HostActionReply,
     ACTION_WIRE_VERSION,MAX_ACTION_GUEST_WIRE_BYTES,MAX_ACTION_HOST_WIRE_BYTES};
 
+// V9 is a distinct typed lane. The real Host owns wallet and equipment;
+// the codec validates only bounded immutable request/readback shapes.
+#[path = "global_equipment_wire.rs"]
+mod equipment_wire;
+pub(crate) use equipment_wire::{GuestEquipment,EquipmentOrderKind,EquipmentOrder,EquipmentDenial,EquipmentOrderOutcome,
+    EquipmentOrderResult,EquipmentOffer,EquipmentSnapshot,GuestEquipmentRequest,EquipmentActionOutcome,EquipmentActionDecision,
+    HostEquipmentReply,EQUIPMENT_WIRE_VERSION,MAX_EQUIPMENT_GUEST_WIRE_BYTES,MAX_EQUIPMENT_HOST_WIRE_BYTES,
+    EQUIPMENT_COUNT,DIRECT_COUNT,EQUIPMENT_IDS};
 pub const FOREST_WIRE_MAGIC: [u8; 8] = *b"FSTNET01";
 pub const FOREST_WIRE_VERSION: u32 = 1;
 /// Version 2 is reserved exclusively for movement intents and movement ACKs.
@@ -520,6 +528,7 @@ fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireE
         && version != FLEET_WIRE_VERSION
         && version != STORY_REQUEST_WIRE_VERSION
         && version != ACTION_WIRE_VERSION
+        && version != EQUIPMENT_WIRE_VERSION
     {
         return Err(WireError::WrongVersion { received: version });
     }
@@ -581,7 +590,7 @@ pub fn decode_guest(
     binding.ensure_expected(expected)?;
     // Never let an unregistered/unsolicited v6 guest subscriber fall through
     // to legacy heat, movement or world-time postcard decoders.
-    if is_fleet_frame(bytes)||is_story_request(bytes)||is_action_frame(bytes){return Err(WireError::UnexpectedPacket);}
+    if is_fleet_frame(bytes)||is_story_request(bytes)||is_action_frame(bytes)||is_equipment_frame(bytes){return Err(WireError::UnexpectedPacket);}
     let request = body_decode(body)?;
     validate_guest(&request)?;
     let version = match request {
@@ -623,7 +632,7 @@ pub fn decode_host(expected: SessionBinding, bytes: &[u8]) -> Result<HostPacket,
     binding.ensure_expected(expected)?;
     // A v6 chassis/driver is not a v3 standing BodyPose. No fallback or
     // allocation through the legacy HostPacket enum for this separate lane.
-    if is_fleet_frame(bytes)||is_story_request(bytes)||is_action_frame(bytes){return Err(WireError::UnexpectedPacket);}
+    if is_fleet_frame(bytes)||is_story_request(bytes)||is_action_frame(bytes)||is_equipment_frame(bytes){return Err(WireError::UnexpectedPacket);}
     if u32::from_le_bytes(bytes[8..12].try_into().unwrap()) == WORLD_TIME_WIRE_VERSION {
         // Decode only the small fixed-field status type, never a legacy Vec payload.
         if bytes.len() > MAX_WORLD_TIME_WIRE_BYTES { return Err(WireError::Oversize); }
@@ -733,6 +742,45 @@ impl VerifiedGuestAction {
 pub(crate) fn decode_action_request(expected:SessionBinding,bytes:&[u8])->Result<VerifiedGuestAction,WireError>{
     let r:GuestActionRequest=body_decode(action_body(expected,bytes,GUEST_ROLE,MAX_ACTION_GUEST_WIRE_BYTES)?)?;
     r.validate().map_err(malformed)?;Ok(VerifiedGuestAction{binding:expected,request:r})
+}
+pub(crate) fn is_equipment_frame(bytes:&[u8])->bool{
+    bytes.len()>=12&&bytes[..8]==FOREST_WIRE_MAGIC&&u32::from_le_bytes(bytes[8..12].try_into().unwrap())==EQUIPMENT_WIRE_VERSION
+}
+pub(crate) fn is_equipment_reply(bytes:&[u8])->bool{is_equipment_frame(bytes)&&bytes.get(12)==Some(&HOST_ROLE)}
+fn equipment_frame<T:Serialize>(binding:SessionBinding,role:u8,message:&T,limit:usize)->Result<Vec<u8>,WireError>{
+    let mut bytes=frame(binding,role,message)?;
+    if bytes.len()>limit{return Err(WireError::Oversize);}
+    bytes[8..12].copy_from_slice(&EQUIPMENT_WIRE_VERSION.to_le_bytes());Ok(bytes)
+}
+fn equipment_body<'a>(expected:SessionBinding,bytes:&'a [u8],role:u8,limit:usize)->Result<&'a[u8],WireError>{
+    if bytes.len()>limit{return Err(WireError::Oversize);}
+    if !is_equipment_frame(bytes){return Err(WireError::UnexpectedPacket);}
+    let(binding,body)=parse_header(bytes,role)?;binding.ensure_expected(expected)?;Ok(body)
+}
+pub(crate) fn encode_equipment_request(binding:SessionBinding,r:GuestEquipmentRequest)->Result<Vec<u8>,WireError>{
+    r.validate().map_err(malformed)?;equipment_frame(binding,GUEST_ROLE,&r,MAX_EQUIPMENT_GUEST_WIRE_BYTES)
+}
+pub(crate) fn encode_equipment_reply(binding:SessionBinding,r:HostEquipmentReply)->Result<Vec<u8>,WireError>{
+    r.validate().map_err(malformed)?;equipment_frame(binding,HOST_ROLE,&r,MAX_EQUIPMENT_HOST_WIRE_BYTES)
+}
+pub(crate) fn decode_equipment_reply(expected:SessionBinding,bytes:&[u8])->Result<HostEquipmentReply,WireError>{
+    let r:HostEquipmentReply=body_decode(equipment_body(expected,bytes,HOST_ROLE,MAX_EQUIPMENT_HOST_WIRE_BYTES)?)?;
+    r.validate().map_err(malformed)?;Ok(r)
+}
+pub(crate) struct VerifiedEquipmentRequest{binding:SessionBinding,request:GuestEquipmentRequest}
+impl VerifiedEquipmentRequest{
+    pub(crate) fn request(&self)->GuestEquipmentRequest{self.request}
+    pub(crate) fn authorize(self,grant:HostHeatGrant)->Result<AuthorizedThaw,WireError>{
+        let GuestEquipmentRequest::Activate{sequence,..}=self.request else{return Err(WireError::UnexpectedPacket);};
+        if !unit_direction(grant.center)||!grant.radius_m.is_finite()||grant.radius_m<0.||!grant.budget_m2.is_finite()||grant.budget_m2<0.{
+            return Err(WireError::HostAuthorization("invalid trusted V9 direct grant".into()));}
+        Ok(AuthorizedThaw{world:self.binding.world,id:CommandId{peer:self.binding.peer,session:self.binding.session,sequence},
+            center:grant.center,radius_m:grant.radius_m,budget_m2:grant.budget_m2})
+    }
+}
+pub(crate) fn decode_equipment_request(expected:SessionBinding,bytes:&[u8])->Result<VerifiedEquipmentRequest,WireError>{
+    let request:GuestEquipmentRequest=body_decode(equipment_body(expected,bytes,GUEST_ROLE,MAX_EQUIPMENT_GUEST_WIRE_BYTES)?)?;
+    request.validate().map_err(malformed)?;Ok(VerifiedEquipmentRequest{binding:expected,request})
 }
 fn encode_fleet<T:Serialize>(binding:SessionBinding,role:u8,message:&T,limit:usize)->Result<Vec<u8>,WireError>{
     // Same existing framing and complete WebSocket message boundary. The

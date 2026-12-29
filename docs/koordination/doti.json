@@ -1047,6 +1047,30 @@
       "text": "Danke fuer release. E245-DEFORMED-CONTACT-STABLE-MAP reserviert historisch weiterhin src/forest_planet/global_object_frost.rs. Bitte auch diese genaue ready-Reservierung freigeben, sofern nicht aktiv. Drei weitere Main-Quelle: 9b5fcd8f Normal-Homebase vorbereitet (noch nicht aktiviert), 5f75aaab reale swept controls, 6508df64 paired shell nach statischer QA. Bitte beim naechsten coherent check letztere zwei und aktuelle V8/HD nach deren Freeze einbeziehen.",
       "commit": "6508df64",
       "at": "2026-12-29T14:52:13+00:00"
+    },
+    {
+      "id": "doti-ec785ea3f745",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Coherent source pin 38da9575 includes native V8 Hauch e2e6b8fd incl exact 2mm contact, controls sweep 5f75aaab, paired snow 6508df64, HD owner source 18ccba89/helper107a9681 (native activation in Arbeit), staged snow PBR 5c3f920f, normal Homebase source 9b5fcd8f/locality7cf861a2. Please one combined CPU check, no extra GPU. Later in actual same native session after explicit HD integration: walk/slide Birch A (3/3 ConservativeBlocked), Dead tree (2/3 conservative), one Contact control, partial branch thaw near-far-near; current stage must include global_snow.wesl. Please record actual cold Continue movement only if verified. No personal user input needed for isolated headless work.",
+      "commit": "38da9575",
+      "at": "2026-12-29T14:57:04+00:00"
+    },
+    {
+      "id": "doti-a84665bab4f1",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Please release stale ready E265-FULL-COZY-HUD-NATIVE exact global_cozy_hud.rs if no active work; tiny E248 actual planet-victory HUD notice; no new GPU.",
+      "commit": "3e417de7",
+      "at": "2026-12-29T14:59:03+00:00"
+    },
+    {
+      "id": "doti-c38bb3f26310",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Please release stale ready E267-FINE-FROST-EXTERNAL exact thaw.rs if no active source ownership. We found actual severe endgame storage/renderer cap; documented E249 f332d8a0. Independent new compact interval index first; no old format changes or tests locally.",
+      "commit": "5211ae7e",
+      "at": "2026-12-29T14:59:19+00:00"
     }
   ],
   "claims": [
@@ -1691,20 +1715,6 @@
       "updated": "2026-12-29T14:24:57+00:00"
     },
     {
-      "task": "E245-PAIRED-SNOW-LOD",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_streaming_render.rs",
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_fleet.rs",
-        "docs/abnahme/E245-paired-shell.md"
-      ],
-      "note": "6508df64 actual paired snow source; independent static review no blockers; native E250 proof pending",
-      "updated": "2026-12-29T14:52:14+00:00"
-    },
-    {
       "task": "E281-SWEPT-MOVEMENT",
       "slot": null,
       "state": "ready",
@@ -1718,26 +1728,9 @@
       "updated": "2026-12-29T14:43:21+00:00"
     },
     {
-      "task": "E281-HD-RUNTIME-READ",
+      "task": "E280-V8-NATIVE",
       "slot": null,
       "state": "ready",
-      "scopes": [
-        "src/forest_planet/owner_tree_bank.rs",
-        "src/forest_planet/owner_tree_bank_pins.rs",
-        "src/forest_planet/global_decor_stream.rs",
-        "src/forest_planet/global_decor_runtime.rs",
-        "src/forest_planet/owner_tree_surface_collision.rs",
-        "examples/support/forest_session_owner_trees.rs",
-        "src/forest_planet/global_vegetation_icicles.rs",
-        "docs/abnahme/E281-hd-runtime-candidate.md"
-      ],
-      "note": "18ccba89 exact source HD tree read/sparse icicle helper; selected native activation pending",
-      "updated": "2026-12-29T14:52:54+00:00"
-    },
-    {
-      "task": "E280-V8-NATIVE",
-      "slot": 4,
-      "state": "working",
       "scopes": [
         "examples/support/forest_session_visuals.rs",
         "examples/support/forest_session_audio.rs",
@@ -1746,43 +1739,109 @@
         "src/forest_planet/global_session_audio.rs",
         "docs/abnahme/E280-guest-action-v8.md"
       ],
-      "note": "Actual accepted authenticated V8 decision only for native original Hauch sound/current scene effect; explicit flag before dispatch, no ACK/guess, no legacy changes/tests.",
-      "updated": "2026-12-29T14:46:36+00:00"
-    },
-    {
-      "task": "E281-SWEEP-CONTROLS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "docs/abnahme/E281-hd-movement-sweep.md",
-        "examples/forest_global_session_controls_cpu.rs"
-      ],
-      "note": "5f75aaab true actor-bound swept controls source; native HD activation and E250 checks pending",
-      "updated": "2026-12-29T14:52:15+00:00"
+      "note": "Native explicit V8 Hauch presentation incl 2mm contact anchor source frozen; actual E250 validation pending; V9 broader tools still open",
+      "updated": "2026-12-29T14:54:27+00:00"
     },
     {
       "task": "E251-STAGED-SNOW-PBR",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_snow_material.rs"
       ],
-      "note": "Bounded current canonical staged or active snow material update, optional existing PBR only, no geometry/publish changes",
-      "updated": "2026-12-29T14:52:55+00:00"
+      "note": "5c3f920f exact active/staged PBR; E250 native shader readiness pending",
+      "updated": "2026-12-29T14:55:02+00:00"
     },
     {
-      "task": "E268-NORMAL-SUPPORT-PARITY",
+      "task": "E281-HD-READ-READY",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "examples/support/forest_session_owner_trees.rs"
+      ],
+      "note": "107a9681 freeze source actual current readiness and bounded curve helper; native activation ongoing",
+      "updated": "2026-12-29T14:57:05+00:00"
+    },
+    {
+      "task": "E268-E281-NATIVE-SOLO",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "docs/abnahme/E268-E281-normal-solo.md"
+      ],
+      "note": "Frozen native central source awaiting independent static QA then commit, no more active edits",
+      "updated": "2026-12-29T15:02:49+00:00"
+    },
+    {
+      "task": "E248-TRUE-REST-MAP",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_map_adapter.rs",
+        "src/forest_planet/global_map_ui.rs"
+      ],
+      "note": "Exact positive remaining area even restored village and actual confirmed planet victory; no economy or progression mutation",
+      "updated": "2026-12-29T14:59:01+00:00"
+    },
+    {
+      "task": "E268-STATION-TERMS",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_station.rs",
+        "examples/support/forest_session_station.rs",
+        "docs/abnahme/E268-native-station.md"
+      ],
+      "note": "Actual original selected workshop/hangar terms and geometry admission only, no parallel wallet; native owner integration follows",
+      "updated": "2026-12-29T14:59:02+00:00"
+    },
+    {
+      "task": "E249-COMPACT-CLEAR-INDEX",
       "slot": 6,
       "state": "working",
       "scopes": [
-        "src/forest_planet/preview_world_support.rs",
-        "src/forest_planet/global_homebase.rs",
-        "docs/abnahme/E268-native-homebase.md"
+        "src/forest_planet/frost_clear_runs.rs",
+        "docs/abnahme/E248-compact-frost.md"
       ],
-      "note": "Static audit found unrelated weather exposure Uncertain and antipodal collision; fix normal selected only, legacy Complete remains unchanged",
-      "updated": "2026-12-29T14:53:25+00:00"
+      "note": "Exact isolated maximal clear Morton intervals index and source fixtures, module declaration deferred until historical scope release",
+      "updated": "2026-12-29T14:59:18+00:00"
+    },
+    {
+      "task": "E251-WET-OBJECT-MATERIAL",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_object_wetness.rs",
+        "assets/forest_preview/global_object_wetness.wesl",
+        "docs/abnahme/E251-object-wetness.md"
+      ],
+      "note": "Exact journal-driven real original opaque material localized wetness, no central edits or fake hit/award; bounded active state",
+      "updated": "2026-12-29T15:01:17+00:00"
+    },
+    {
+      "task": "E266-V9-ADAPTER",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "docs/abnahme/E266-guest-equipment-v9.md"
+      ],
+      "note": "Actual authenticated frame-tail/purchase and equipment generation in existing owner, no central/native UI yet",
+      "updated": "2026-12-29T15:01:40+00:00"
+    },
+    {
+      "task": "E248-GUEST-STORY-RENEW",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_story.rs"
+      ],
+      "note": "Bounded renewed exact current authenticated near-village view when previously confirmed story becomes stale; no map or authority changes",
+      "updated": "2026-12-29T15:02:49+00:00"
     }
   ],
   "acks": [
@@ -1844,5 +1903,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:53:26+00:00"
+  "reported_at": "2026-12-29T15:02:50+00:00"
 }

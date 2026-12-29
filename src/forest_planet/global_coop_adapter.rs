@@ -118,7 +118,7 @@ fn profile_id(world: &ForestWorldIdentity, economy: &ForestEconomy) -> Result<u6
 /// independent of fleet/industry module declarations.
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub(crate) struct ExtendedProfileIdentity { base:u64, digest:u64, world_time:bool, configured_heat:bool,research:bool,
-    fleet_limits:Option<FleetWireLimits> }
+    fleet_limits:Option<FleetWireLimits>,normal_scene:bool }
 impl ExtendedProfileIdentity {
     pub(crate) fn from_validated_frozen_terms(
         profile:&GlobalSaveProfile, economy:&ForestEconomy, settings:&StorySettings,
@@ -152,7 +152,23 @@ impl ExtendedProfileIdentity {
         // same real immutable FleetProfiles as the already hashed fleet bytes.
         // Presentation adds no new hash terms or dynamic ownership/clock.
         let fleet_limits=fleet_wire_terms.map(|terms|FleetWireLimits::from_frozen_terms(digest,profile.identity().radius_m,terms)).transpose()?;
-        Ok(Self{base,digest,world_time,configured_heat,research:research_enabled,fleet_limits})
+        Ok(Self{base,digest,world_time,configured_heat,research:research_enabled,fleet_limits,normal_scene:false})
+    }
+    /// Only the explicit native selected Solo profile extends a fully
+    /// validated existing immutable token with its distinct normal scene
+    /// contract. No bytes change in historical/absent selection; no second
+    /// network protocol or guessed profile identifier is introduced.
+    pub(crate) fn with_normal_scene(mut self,scene_terms:&[u8])->Result<Self,String>{
+        if self.normal_scene||!self.world_time||!self.research||self.fleet_limits.is_some()
+            ||scene_terms.is_empty()||scene_terms.len()>16*1024{
+            return Err("invalid explicit normal Solo scene terms".into());
+        }
+        let len=(scene_terms.len() as u32).to_le_bytes();
+        let old=self.digest;
+        let digest=b"ExplicitNormalForestSceneV1\0".iter().copied().chain(len).chain(scene_terms.iter().copied())
+            .fold(old,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+        if digest==0||digest==old{return Err("invalid normal scene authority fingerprint".into());}
+        self.digest=digest;self.normal_scene=true;Ok(self)
     }
     pub(crate) fn fingerprint(&self)->u64 { self.digest }
     pub(crate) fn world_time_enabled(&self)->bool { self.world_time }
@@ -238,8 +254,8 @@ impl GlobalCoopWorld {
         network:WorldIdentity,identity:ExtendedProfileIdentity,
     )->Result<Self,String> {
         identity.validate_base(profile,economy,settings)?;
-        if network.epoch==0 || network.profile!=identity.fingerprint() {
-            return Err("foreign extended globe coop world".into());
+        if identity.normal_scene||network.epoch==0 || network.profile!=identity.fingerprint() {
+            return Err("foreign or Solo-only extended globe coop world".into());
         }
         Ok(Self{network,save_world:profile.identity().clone(),story_settings:Some(settings.clone()),extended:Some(identity)})
     }

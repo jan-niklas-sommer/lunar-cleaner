@@ -446,9 +446,14 @@ impl WorldSupport {
     /// An actual active roof triangle is required by the weather presenter.
     pub fn weather_support_site(&self,eye_body:DVec3)->WeatherSupportSite {
         let Some(direction)=eye_body.try_normalize().filter(|d|d.is_finite()) else {return WeatherSupportSite::Uncertain;};
-        // Separately installed showcase homebase has its own roof/door contract;
-        // never infer that exterior or an ordinary cabin from its absence here.
-        if self.homebase.is_some() {return WeatherSupportSite::Uncertain;}
+        // Historical Complete showcase keeps its previous conservative
+        // unknown weather contract. A real selected normal Homebase may
+        // only withhold exposure classification in its physical volume.
+        // Unrelated terrain and ordinary cabin queries keep their existing
+        // real exterior/InteriorCandidate path. A base roof is not inferred.
+        if self.homebase.as_ref().is_some_and(|h|!self.normal_homebase||h.contains_normal_body_envelope(eye_body)){
+            return WeatherSupportSite::Uncertain;
+        }
         let mut result=WeatherSupportSite::Exterior;
         for b in self.buildings().filter(|b|b.nearby(direction)) {
             let q=b.frame.to_local(eye_body);
@@ -492,7 +497,8 @@ impl WorldSupport {
         !foot_body.is_finite()
             || foot_body.length_squared() <= 0.
             || self.buildings().any(|b| b.blocked(foot_body))
-            || self.homebase.as_ref().is_some_and(|h| h.blocked(foot_body))
+            || self.homebase.as_ref().is_some_and(|h|
+                (!self.normal_homebase||h.contains_normal_body_envelope(foot_body))&&h.blocked(foot_body))
     }
     pub fn walkable_ground(&self, terrain: &ForestTerrain, dir: DVec3) -> Option<DVec3> {
         let dir = dir.try_normalize()?;

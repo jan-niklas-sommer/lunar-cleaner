@@ -17,6 +17,9 @@ use super::{
         HostPoseSnapshot, ObjectHostPacket, ObjectWireDelta, ObjectWireSnapshot, SessionBinding,
         FleetPoseFrame,FleetWireLimits,GuestFleetLane,HostFleetLane,
         ActionHint,GuestActionRequest,ActionRay,ActionContact,ActionDenial,ActionOutcome,GuestActionDecision,HostActionReply,
+        GuestEquipment,EquipmentOrderKind,EquipmentOrder,EquipmentDenial,EquipmentOrderOutcome,EquipmentOrderResult,
+        EquipmentOffer,EquipmentSnapshot,GuestEquipmentRequest,EquipmentActionOutcome,EquipmentActionDecision,HostEquipmentReply,
+        EQUIPMENT_COUNT,DIRECT_COUNT,EQUIPMENT_IDS,
     },
 };
 use crate::global_world_time::WorldTimeSnapshot;
@@ -365,6 +368,10 @@ impl Link {
         bytes.len()<=transport::MAX_ACTION_GUEST_WIRE_BYTES&&self.outbound.reserve(bytes).ok().is_some_and(|frame|
             self.tx.try_send(Outgoing{connection,frame}).is_ok())
     }
+    fn try_send_equipment_read(&self,connection:u64,bytes:Vec<u8>)->bool{
+        bytes.len()<=transport::MAX_EQUIPMENT_GUEST_WIRE_BYTES&&self.outbound.reserve(bytes).ok().is_some_and(|frame|
+            self.tx.try_send(Outgoing{connection,frame}).is_ok())
+    }
     /// Optional presentation does not displace/close an already queued paid
     /// frost frame. No sequence is consumed if this bounded enqueue is full.
     fn try_send_presentation(&self, connection: u64, bytes: Vec<u8>) -> bool {
@@ -391,7 +398,8 @@ impl Link {
     /// Optional tiny host replies only. A full lane drops the presentation
     /// witness, never a paid command or delta. Requests use reliable send.
     fn try_send_action_reply(&self,connection:u64,bytes:Vec<u8>)->bool{
-        transport::is_action_reply(&bytes)&&bytes.len()<=transport::MAX_ACTION_HOST_WIRE_BYTES
+        ((transport::is_action_reply(&bytes)&&bytes.len()<=transport::MAX_ACTION_HOST_WIRE_BYTES)
+            ||(transport::is_equipment_reply(&bytes)&&bytes.len()<=transport::MAX_EQUIPMENT_HOST_WIRE_BYTES))
             &&self.action_budget.reserve(bytes).ok().is_some_and(|frame|
                 self.action_tx.try_send(Outgoing{connection,frame}).is_ok())
     }
@@ -424,7 +432,8 @@ impl Worker {
             self.story_inbound_tx.try_send(NetEvent::Packet(connection,frame)).is_ok())
     }
     fn try_action_reply_event(&self,connection:u64,bytes:&[u8])->bool{
-        transport::is_action_reply(bytes)&&bytes.len()<=transport::MAX_ACTION_HOST_WIRE_BYTES
+        ((transport::is_action_reply(bytes)&&bytes.len()<=transport::MAX_ACTION_HOST_WIRE_BYTES)
+            ||(transport::is_equipment_reply(bytes)&&bytes.len()<=transport::MAX_EQUIPMENT_HOST_WIRE_BYTES))
             &&self.action_inbound_budget.reserve(bytes.to_vec()).ok().is_some_and(|frame|
                 self.action_inbound_tx.try_send(NetEvent::Packet(connection,frame)).is_ok())
     }
@@ -549,7 +558,7 @@ fn connection_loop(
             Ok(Message::Binary(bytes)) => {
                 // Only the host-role V8 reply is optional. Guest V8 requests
                 // remain reliable, ordered with legacy controls/commands.
-                if transport::is_action_reply(&bytes){
+                if transport::is_action_reply(&bytes)||transport::is_equipment_reply(&bytes){
                     if bytes.len()<=receive_limit{let _=worker.try_action_reply_event(connection,&bytes);}
                     continue;
                 }
@@ -807,6 +816,10 @@ pub trait RoutedHostHeat {
     /// this witness. The same local gate consumes it once before its callback.
     fn local_configured_no_contact(&self,_binding:SessionBinding)->Option<usize>{None}
     fn guest_direct_action(&self,_binding:SessionBinding)->Option<DirectActionRead>{None}
+    /// V9 independently resolved current equipped direct tool. The actual
+    /// adapter must verify the exact binding/index and positive owner frame;
+    /// historical routers cannot create a V9 permit by merely resolving aim.
+    fn guest_equipment_action(&self,_binding:SessionBinding,_index:usize)->Option<DirectActionRead>{None}
     fn guest_action_object_revision(&self)->Option<u64>{None}
     fn commit_configured_activation(&mut self,_accepted:AcceptedConfiguredActivation,
         _economy:&ForestEconomy,_owner_now_s:f64)->Result<(),String>{
@@ -1002,6 +1015,13 @@ fn direct_guest_activation(gate:&Gate,now:f64,economy:&ForestEconomy)->Grant{
     Grant{heat:HostHeatGrant{center:DVec3::Y,radius_m:0.,budget_m2:0.},step_s:step,denial:None,
         object:None,configured:None,configured_activation:None,tool_index:Some(0)}
 }
+fn direct_equipment_activation(gate:&Gate,now:f64,economy:&ForestEconomy,index:usize)->Grant{
+    if index>=DIRECT_COUNT{return denied(DVec3::Y,HeatDenial::UnownedTool);}
+    let Some((_,step))=economy.server_pulse_profile(index) else{return denied(DVec3::Y,HeatDenial::UnownedTool);};
+    if now+TIME_EPS<gate.ready_s{return denied(DVec3::Y,HeatDenial::Cooldown);}
+    Grant{heat:HostHeatGrant{center:DVec3::Y,radius_m:0.,budget_m2:0.},step_s:step,denial:None,
+        object:None,configured:None,configured_activation:None,tool_index:Some(index)}
+}
 fn wire_denial(d:HeatDenial)->ActionDenial{match d{
     HeatDenial::NoTrustedContact=>ActionDenial::NoTrustedContact,
     HeatDenial::StalePose=>ActionDenial::StalePose,
@@ -1115,6 +1135,8 @@ pub enum GuestEvent {
     /// Only an actual authenticated V8 reply matched against this binding's
     /// own *applied* canonical delta. Never produced from cumulative ACKs.
     ActionDecision { binding:SessionBinding, decision:GuestActionDecision },
+    EquipmentShop {binding:SessionBinding,result:EquipmentOrderResult},
+    EquipmentAction {binding:SessionBinding,decision:EquipmentActionDecision},
     Disconnected(String),
     Error(String),
 }
@@ -1132,6 +1154,68 @@ pub struct PreviewCoopResume {
     economy_profile: u64,
 }
 
+/// Binding-local equipment and exactly-once UI-order identity. Ownership,
+/// spending and heat still belong to the single existing actual economy.
+struct HostEquipmentState{
+    binding:SessionBinding,equipped:GuestEquipment,serial:u64,refresh:bool,
+    pending:Option<EquipmentOrder>,last_order:Option<EquipmentOrderResult>,
+    pending_object_actions:VecDeque<EquipmentActionDecision>,
+}
+impl HostEquipmentState{
+    fn new(binding:SessionBinding)->Self{Self{binding,equipped:GuestEquipment::initial(),serial:0,refresh:true,
+        pending:None,last_order:None,pending_object_actions:VecDeque::new()}}
+    fn queue(&mut self,order:EquipmentOrder)->Result<(),String>{
+        if self.serial==0{return Err("V9 catalogue not ready".into());}
+        let complete=self.last_order.map_or(0,|r|r.order.sequence);
+        if order.sequence<complete{return Ok(());}
+        if order.sequence==complete{
+            if self.last_order.is_none_or(|r|r.order!=order){return Err("conflicting V9 retry".into());}
+            self.refresh=true;return Ok(());
+        }
+        if self.pending.is_some_and(|o|o==order){return Ok(());}
+        if self.pending.is_some()||complete.checked_add(1)!=Some(order.sequence){return Err("V9 shop order gap/conflict".into());}
+        self.pending=Some(order);Ok(())
+    }
+    fn snapshot(&self,economy:&ForestEconomy,source:u64)->Result<EquipmentSnapshot,String>{
+        if economy.sandbox()||economy.tools().len()!=EQUIPMENT_COUNT||economy.tools().iter().zip(EQUIPMENT_IDS).any(|(t,id)|t.id!=id){
+            return Err("foreign V9 actual catalogue".into());
+        }
+        let mut owned_mask=0u16;let mut direct_mask=0u16;let mut offers=[None;EQUIPMENT_COUNT];
+        for (i,t) in economy.tools().iter().enumerate(){
+            if economy.is_owned(i){owned_mask|=1<<i;}
+            if i>=DIRECT_COUNT{continue;}
+            if let Some((pulse,step,false))=economy.catalog_heat_terms(i){
+                offers[i]=Some(EquipmentOffer{price:t.price,budget_m2:pulse.budget_m2,reach_m:pulse.reach_m,radius_m:pulse.radius_m,step_s:step});
+                direct_mask|=1<<i;
+            }
+        }
+        let snapshot=EquipmentSnapshot{serial:self.serial.checked_add(1).ok_or("V9 status sequence exhausted")?,source_sequence:source,
+            equipped:self.equipped,owned_mask,direct_mask,balance:economy.balance(),offers,last_order:self.last_order};
+        snapshot.validate().map_err(str::to_owned)?;Ok(snapshot)
+    }
+    fn complete(&mut self,economy:&mut ForestEconomy,allowed:bool){
+        let Some(order)=self.pending.take()else{return;};
+        let result=(||->Result<EquipmentOrderOutcome,EquipmentDenial>{
+            if !allowed{return Err(EquipmentDenial::Access);}
+            if order.expected_generation!=self.equipped.generation{return Err(EquipmentDenial::StaleEquipment);}
+            let index=usize::from(order.index);
+            let tool=economy.tools().get(index).ok_or(EquipmentDenial::Unavailable)?;
+            if index>=DIRECT_COUNT||tool.id!=EQUIPMENT_IDS[index]||!tool.supported
+                ||!matches!(&tool.effect,ForestHeatEffect::Direct)||economy.catalog_heat_terms(index).is_none(){return Err(EquipmentDenial::Unavailable);}
+            let equip=order.kind!=EquipmentOrderKind::Purchase;
+            let buy=order.kind!=EquipmentOrderKind::Equip;
+            // Preflight every possible failure before the one actual debit.
+            let generation=if equip&&self.equipped.index!=order.index{self.equipped.generation.checked_add(1).ok_or(EquipmentDenial::Exhausted)?}
+                else{self.equipped.generation};
+            if !buy&&!economy.is_owned(index){return Err(EquipmentDenial::NotOwned);}
+            let purchased=if buy{economy.purchase(index).map_err(|_|EquipmentDenial::EconomyRejected)?}else{false};
+            if equip{self.equipped=GuestEquipment{index:order.index,generation};self.pending_object_actions.clear();}
+            // The one shared tool purchase never selects the Host's equipment.
+            Ok(EquipmentOrderOutcome::Granted{purchased,equipped:self.equipped})
+        })().unwrap_or_else(EquipmentOrderOutcome::Denied);
+        self.last_order=Some(EquipmentOrderResult{order,outcome:result});self.refresh=true;
+    }
+}
 #[derive(Resource)]
 pub struct PreviewCoopHost {
     link: Link,
@@ -1154,6 +1238,7 @@ pub struct PreviewCoopHost {
     story_supported:bool,
     action_supported:bool,
     action_requested:bool,
+    equipment_supported:bool,equipment:Option<HostEquipmentState>,
     pending_object_actions:VecDeque<GuestActionDecision>,
     story_requested:bool,
     story_attempt:Option<Instant>,
@@ -1335,6 +1420,7 @@ impl PreviewCoopHost {
             world_time_sent: None,
             story_supported:false,story_requested:false,story_attempt:None,
             action_supported:false,action_requested:false,pending_object_actions:VecDeque::new(),
+            equipment_supported:false,equipment:None,
             pose_sequence: 0,
             last_pose_tick: 0,
             last_pose_at: None,
@@ -1370,12 +1456,46 @@ impl PreviewCoopHost {
         self.active.map(|(_, b)| b)
     }
     pub(crate) fn install_guest_action_support(&mut self,world:WorldIdentity)->Result<(),String>{
-        if world!=self.ticket.world||self.active.is_some()||self.action_supported||self.clock_s!=0.{
+        if world!=self.ticket.world||self.active.is_some()||self.action_supported||self.equipment_supported||self.clock_s!=0.{
             return Err("foreign or already active V8 activation support".into());
         }
         self.action_supported=true;Ok(())
     }
     pub(crate) fn guest_action_supported(&self)->bool{self.action_supported}
+    pub(crate) fn install_guest_equipment(&mut self,world:WorldIdentity)->Result<(),String>{
+        if world!=self.ticket.world||self.active.is_some()||self.equipment_supported||self.action_supported||self.clock_s!=0.{
+            return Err("foreign or already active V9 equipment capability".into());}
+        self.equipment_supported=true;Ok(())
+    }
+    pub(crate) fn guest_equipment_supported(&self)->bool{self.equipment_supported}
+    pub(crate) fn guest_equipment(&self,binding:SessionBinding)->Option<GuestEquipment>{
+        let lane=self.equipment.as_ref().filter(|e|e.binding==binding&&e.serial>0)?;
+        (self.active_binding()==Some(binding)).then_some(lane.equipped)
+    }
+    /// Called only at the actual Host frame tail, after all heat/story/mark
+    /// and local shop checks. `allowed` must be the genuine current trusted
+    /// Host guest-scene binding, not any guest-supplied shop flag/position.
+    /// Pending commands are consumed even on denial. Snapshot delivery loss
+    /// cannot replay a debited order: its exact immutable result remains.
+    pub(crate) fn commit_guest_equipment_frame(&mut self,economy:&mut ForestEconomy,allowed:Option<SessionBinding>)->Result<(),String>{
+        let Some((id,binding))=self.active else{return Ok(());};
+        if !self.equipment_supported||self.equipment.as_ref().is_none_or(|e|e.binding!=binding){return Ok(());}
+        self.assert_ledger(economy)?;
+        let source=self.replica.sequence();
+        let selected=economy.selected_index();
+        let lane=self.equipment.as_mut().expect("actual active equipment lane");
+        // Preflight catalogue/serial before any potential purchase.
+        if lane.pending.is_some()||lane.refresh{let _=lane.snapshot(economy,source)?;}
+        lane.complete(economy,allowed==Some(binding));
+        if economy.selected_index()!=selected{return Err("V9 purchase altered Host mount".into());}
+        if lane.refresh{
+            let snapshot=lane.snapshot(economy,source)?;
+            if let Ok(bytes)=transport::encode_equipment_reply(binding,HostEquipmentReply::Snapshot(snapshot)){
+                if self.link.try_send_action_reply(id,bytes){lane.serial=snapshot.serial;lane.refresh=false;}
+            }
+        }
+        self.assert_ledger(economy)
+    }
     pub(crate) fn install_story_support(&mut self,world:WorldIdentity)->Result<(),String>{
         if world!=self.ticket.world||self.active.is_some()||self.story_supported{return Err("foreign or already active story support".into());}
         self.story_supported=true;Ok(())
@@ -1503,6 +1623,7 @@ impl PreviewCoopHost {
         // The real mark packet is now in the reliable queue. Optional object
         // feedback follows it; a superseded mark is never presented as current.
         self.flush_object_action_replies(id,binding,frontier.1);
+        self.flush_equipment_action_replies(id,binding,frontier.1);
         Ok(())
     }
     pub fn publish_object_snapshot(
@@ -1577,7 +1698,7 @@ impl PreviewCoopHost {
         self.object_sent = None;
         self.world_time_enabled = false;
         self.world_time_sent = None;
-        self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();
+        self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;
         if let Some((id, _)) = self.active.take() {
             self.link.close(id);
         }
@@ -1916,7 +2037,7 @@ impl PreviewCoopHost {
         self.object_sent = None;
         self.world_time_enabled = false;
         self.world_time_sent = None;
-        self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();
+        self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;
         self.pose_sequence = 0;
         self.last_pose_tick = 0;
         self.last_pose_at = None;
@@ -1939,7 +2060,8 @@ impl PreviewCoopHost {
         if id != active {
             return Ok(None);
         }
-        if transport::is_action_reply(bytes){return Ok(None);}
+        if transport::is_action_reply(bytes)||transport::is_equipment_reply(bytes){return Ok(None);}
+        if transport::is_equipment_frame(bytes){return self.incoming_equipment(id,binding,bytes,economy,observe,router);}
         if transport::is_action_frame(bytes){
             return self.incoming_action(id,binding,bytes,economy,observe,router);
         }
@@ -1960,7 +2082,7 @@ impl PreviewCoopHost {
             &&matches!(*request.request(),GuestRequest::Movement(_)|GuestRequest::Heat(_)) {
             return Err("fleet world requires authenticated v6 pose subscription before controls".into());
         }
-        if self.action_requested&&matches!(*request.request(),GuestRequest::Heat(_)){
+        if (self.action_requested||self.equipment.is_some())&&matches!(*request.request(),GuestRequest::Heat(_)){
             return Err("V8 guest action negotiated; legacy heat is not a fallback".into());
         }
         match *request.request() {
@@ -2086,6 +2208,100 @@ impl PreviewCoopHost {
             if let ActionOutcome::Accepted{contact:ActionContact::Object{revision:needed,..},..}=decision.outcome{
                 if needed==revision{self.try_action_decision(id,binding,decision);}
                 else if needed>revision{self.pending_object_actions.push_back(decision);}
+            }
+        }
+    }
+    fn try_equipment_decision(&mut self,id:u64,binding:SessionBinding,decision:EquipmentActionDecision){
+        let Some(lane)=self.equipment.as_mut().filter(|e|e.binding==binding)else{return;};
+        if let EquipmentActionOutcome::Accepted{contact:ActionContact::Object{revision,..},..}=decision.outcome{
+            if !self.object_enabled{return;}
+            match self.object_sent{
+                Some((_,sent)) if sent>revision=>return,Some((_,sent)) if sent==revision=>{},
+                _=>{if lane.pending_object_actions.len()==ACTION_REPLY_SLOTS{lane.pending_object_actions.pop_front();}
+                    lane.pending_object_actions.push_back(decision);return;}
+            }
+        }
+        if let Ok(bytes)=transport::encode_equipment_reply(binding,HostEquipmentReply::Decision(decision)){
+            let _=self.link.try_send_action_reply(id,bytes);
+        }
+    }
+    fn flush_equipment_action_replies(&mut self,id:u64,binding:SessionBinding,revision:u64){
+        let Some(lane)=self.equipment.as_mut().filter(|e|e.binding==binding)else{return;};
+        let pending=std::mem::take(&mut lane.pending_object_actions);
+        for decision in pending{
+            if let EquipmentActionOutcome::Accepted{contact:ActionContact::Object{revision:needed,..},..}=decision.outcome{
+                if needed==revision{self.try_equipment_decision(id,binding,decision);}
+                else if needed>revision{if let Some(lane)=self.equipment.as_mut(){lane.pending_object_actions.push_back(decision);}}
+            }
+        }
+    }
+    fn incoming_equipment(&mut self,id:u64,binding:SessionBinding,bytes:&[u8],economy:&mut ForestEconomy,
+        observe:&mut Option<&mut dyn FnMut(&FrostSurface,&ReplicaDelta,&BeforeTiles)>,
+        router:&mut Option<&mut dyn RoutedHostHeat>)->Result<Option<HostEvent>,String>{
+        let request=transport::decode_equipment_request(binding,bytes).map_err(error)?;
+        if request.request()==GuestEquipmentRequest::Subscribe{
+            if !self.equipment_supported{
+                if let Ok(bytes)=transport::encode_equipment_reply(binding,HostEquipmentReply::Unsupported){let _=self.link.try_send_action_reply(id,bytes);}
+            }else{
+                let lane=self.equipment.get_or_insert_with(||HostEquipmentState::new(binding));
+                if lane.binding!=binding{return Err("foreign V9 equipment binding".into());}lane.refresh=true;
+            }
+            return Ok(None);
+        }
+        let lane=self.equipment.as_mut().filter(|e|e.binding==binding&&e.serial>0).ok_or("V9 equipment not negotiated/ready")?;
+        match request.request(){
+            GuestEquipmentRequest::Refresh=>{lane.refresh=true;return Ok(None);}
+            GuestEquipmentRequest::Shop(order)=>{lane.queue(order)?;return Ok(None);}
+            _=>{}
+        }
+        let GuestEquipmentRequest::Activate{equipped,hint,..}=request.request()else{return Err("invalid V9 activation".into());};
+        let pending=lane.pending.is_some();let stale=lane.equipped!=equipped;
+        if self.fleet_pose_capability()&&!self.fleet_peer_ready(){return Err("V9 requires current v6 pose subscriber".into());}
+        self.assert_ledger(economy)?;
+        let index=usize::from(equipped.index);
+        let hint_dir=match hint{ActionHint::NoEligible=>DVec3::Y,ActionHint::EligibleDirection(d)=>DVec3::from_array(d)};
+        let(route,read)=if !pending&&!stale{
+            if let Some(router)=router.as_deref_mut(){match router.resolve(binding,self.replica.surface(),economy){
+                Ok(route)=>(route,router.guest_equipment_action(binding,index)),Err(_)=>(None,None),
+            }}else{(None,None)}
+        }else{(None,None)};
+        // A shop order cannot authorize a different mount mid-poll. Its real
+        // mutation is deferred until the Host frame tail, so old input denies.
+        let grant=if pending||stale{denied(hint_dir,HeatDenial::UnownedTool)}else{match(route,read,hint){
+            (None,Some(DirectActionRead{contact:ActionContact::NoContact(_),..}),_)=>direct_equipment_activation(&self.guest_gate,self.clock_s,economy,index),
+            (Some(route),Some(read),ActionHint::EligibleDirection(_)) if route.aim.tool_index==index&&matches!((route.kind,read.contact),
+                (HeatRouteKind::Ground,ActionContact::Ground{..})|(HeatRouteKind::Object,ActionContact::Object{..}))=>
+                    routed_grant(&self.guest_gate,self.clock_s,self.replica.surface().radius_m(),economy,hint_dir,Some(route)),
+            (Some(_),Some(_),ActionHint::NoEligible)=>denied(hint_dir,HeatDenial::WrongAim),
+            _=>denied(hint_dir,HeatDenial::NoTrustedContact),
+        }};
+        let command=request.authorize(grant.heat).map_err(error)?;
+        let(result,before)=self.apply_command(command,observe.is_some()).map_err(replica_error)?;
+        match result{
+            HostResult::Duplicate{accepted_through}=>{self.send_active(&HostPacket::Ack{accepted_through,host_sequence:self.replica.sequence()})?;
+                Ok(Some(HostEvent::Duplicate{accepted_through}))}
+            HostResult::Accepted{delta,receipt}=>{
+                let mut action=self.finish_accepted(delta,receipt,&grant,economy,GUEST_PEER)?;
+                self.observe_accepted(&action,before,observe);self.commit_routed_object(&mut action,&grant,router,economy)?;
+                if action.send_failure.is_none(){
+                    let outcome=if stale{Some(EquipmentActionOutcome::StaleEquipment)}else if pending{Some(EquipmentActionOutcome::ShopPending)}
+                        else if let Some(d)=action.denial{Some(EquipmentActionOutcome::Denied(wire_denial(d)))}else{read.and_then(|r|{
+                            let contact=match r.contact{
+                                ActionContact::Ground{point_body,normal_body,..}=>ActionContact::Ground{point_body,normal_body,changed:action.credited_m2>0.},
+                                ActionContact::Object{point_body,normal_body,..}=>ActionContact::Object{point_body,normal_body,changed:action.object_changed,
+                                    revision:router.as_deref()?.guest_action_object_revision()?},
+                                ActionContact::NoContact(kind)=>{
+                                    if action.credited_m2!=0.||action.credited_euros!=0.||action.accepted_object||action.accepted_configured{return None;}
+                                    ActionContact::NoContact(kind)
+                                }
+                            };Some(EquipmentActionOutcome::Accepted{ray:r.ray,contact})
+                        })};
+                    if let(Some(outcome),Some(delta),Some((current_id,current_binding)))=(outcome,action.delta.as_deref(),self.active){
+                        if (current_id,current_binding)==(id,binding){self.try_equipment_decision(id,binding,EquipmentActionDecision{
+                            command_sequence:delta.accepted.sequence,source_sequence:delta.sequence,equipped,outcome});}
+                    }
+                }
+                Ok(Some(HostEvent::Heat(action)))
             }
         }
     }
@@ -2218,7 +2434,7 @@ impl PreviewCoopHost {
                     Err(e) => {
                         self.link.close(id);
                         self.active = None;
-                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();
+                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;
                         events.push(HostEvent::Error(e));
                     }
                 },
@@ -2236,7 +2452,7 @@ impl PreviewCoopHost {
                 NetEvent::Closed(id, reason) => {
                     if self.active.is_some_and(|(active, _)| active == id) {
                         self.active = None;
-                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();
+                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;
                         self.guest_gate.aim = None;
                         events.push(HostEvent::Disconnected(reason));
                     }
@@ -2261,6 +2477,16 @@ impl PreviewCoopHost {
 
 #[derive(Clone,Copy)]
 struct AppliedActionProof{command:u64,source:u64,ground_changed:bool,received:Instant}
+#[derive(Clone,Copy)]
+struct AppliedEquipmentProof{proof:AppliedActionProof,equipped:GuestEquipment}
+struct GuestEquipmentState{
+    snapshot:Option<EquipmentSnapshot>,snapshot_at:Option<Instant>,request_at:Option<Instant>,requested:bool,unsupported:bool,
+    next_order:u64,pending:Option<(EquipmentOrder,Instant)>,last_result:Option<EquipmentOrderResult>,
+    last_action:Option<GuestEquipmentRequest>,sent:VecDeque<(u64,GuestEquipment)>,
+    proofs:VecDeque<AppliedEquipmentProof>,consumed:u64,
+}
+impl Default for GuestEquipmentState{fn default()->Self{Self{snapshot:None,snapshot_at:None,request_at:None,requested:false,unsupported:false,
+    next_order:1,pending:None,last_result:None,last_action:None,sent:VecDeque::new(),proofs:VecDeque::new(),consumed:0}}}
 #[derive(Resource)]
 pub struct PreviewCoopGuest {
     link: Link,
@@ -2273,6 +2499,7 @@ pub struct PreviewCoopGuest {
     action_opted:bool,action_ready:bool,action_unsupported:bool,
     action_subscribe_at:Option<Instant>,action_subscribe_sent:bool,last_action:Option<GuestActionRequest>,
     action_proofs:VecDeque<AppliedActionProof>,action_consumed:u64,
+    equipment_opted:bool,equipment:GuestEquipmentState,
     last_movement: Option<GuestRequest>,
     next_movement: u64,
     movement_acked: u64,
@@ -2306,6 +2533,7 @@ impl PreviewCoopGuest {
             last_heat: None,
             action_opted:false,action_ready:false,action_unsupported:false,
             action_subscribe_at:None,action_subscribe_sent:false,last_action:None,action_proofs:VecDeque::new(),action_consumed:0,
+            equipment_opted:false,equipment:GuestEquipmentState::default(),
             last_movement: None,
             next_movement: 1,
             movement_acked: 0,
@@ -2332,14 +2560,123 @@ impl PreviewCoopGuest {
     }
     pub(crate) fn fleet_pose_capability(&self)->bool{self.fleet_limits.is_some()}
     pub(crate) fn install_guest_action_support(&mut self,world:WorldIdentity)->Result<(),String>{
-        if world!=self.ticket.world||self.binding.is_some()||self.replica.is_some()||self.action_opted{
+        if world!=self.ticket.world||self.binding.is_some()||self.replica.is_some()||self.action_opted||self.equipment_opted{
             return Err("foreign or already active V8 guest activation".into());
         }
         self.action_opted=true;Ok(())
     }
     fn reset_action_binding(&mut self){
         self.action_ready=false;self.action_unsupported=false;self.action_subscribe_at=None;self.action_subscribe_sent=false;
-        self.last_action=None;self.action_proofs.clear();self.action_consumed=0;
+        self.last_action=None;self.action_proofs.clear();self.action_consumed=0;self.equipment=GuestEquipmentState::default();
+    }
+    pub(crate) fn install_guest_equipment(&mut self,world:WorldIdentity)->Result<(),String>{
+        if world!=self.ticket.world||self.binding.is_some()||self.replica.is_some()||self.action_opted||self.equipment_opted{
+            return Err("foreign or already active V9 equipment capability".into());}
+        self.equipment_opted=true;Ok(())
+    }
+    pub(crate) fn equipment_opted(&self)->bool{self.equipment_opted}
+    pub(crate) fn equipment_unsupported(&self)->bool{self.equipment_opted&&self.equipment.unsupported&&self.binding.is_some()}
+    pub(crate) fn equipment_snapshot(&self)->Option<&EquipmentSnapshot>{
+        if !self.equipment_opted||self.recovering||self.binding.is_none()||self.equipment.unsupported
+            ||self.equipment.snapshot_at.is_none_or(|t|t.elapsed()>Duration::from_secs(5)){return None;}
+        self.equipment.snapshot.as_ref().filter(|s|self.sequence().is_some_and(|v|s.source_sequence<=v))
+    }
+    pub(crate) fn equipment_pending(&self)->Option<EquipmentOrder>{self.equipment.pending.map(|(order,_)|order)}
+    /// Real async requests, never speculative local ownership/selection. A
+    /// read/retry on the reliable queue is bounded and does not close merely
+    /// because its enqueue is full. Same shop op ID on retry.
+    pub(crate) fn request_equipment_snapshot(&mut self)->Result<(),String>{
+        if !self.equipment_opted||self.equipment.unsupported||self.recovering||self.replica.is_none(){return Ok(());}
+        let Some(binding)=self.binding else{return Ok(());};
+        if let Some((order,at))=self.equipment.pending{
+            if at.elapsed()>=ACTION_SUBSCRIBE_INTERVAL{
+                let bytes=transport::encode_equipment_request(binding,GuestEquipmentRequest::Shop(order)).map_err(error)?;
+                // Attempt rate is bounded even when the reliable queue is full.
+                self.equipment.pending=Some((order,Instant::now()));let _=self.link.try_send_equipment_read(1,bytes);
+            }
+        }
+        if self.equipment.request_at.is_some_and(|t|t.elapsed()<ACTION_SUBSCRIBE_INTERVAL){return Ok(());}
+        self.equipment.request_at=Some(Instant::now());
+        let request=if self.equipment.snapshot.is_some(){GuestEquipmentRequest::Refresh}else{GuestEquipmentRequest::Subscribe};
+        let bytes=transport::encode_equipment_request(binding,request).map_err(error)?;
+        if self.link.try_send_equipment_read(1,bytes){self.equipment.requested=true;}
+        Ok(())
+    }
+    pub(crate) fn send_equipment_order(&mut self,kind:EquipmentOrderKind,index:usize)->Result<u64,String>{
+        if self.equipment.pending.is_some(){return Err("V9 shop order already pending".into());}
+        let snapshot=*self.equipment_snapshot().ok_or("V9 catalogue not ready")?;
+        if index>=DIRECT_COUNT||snapshot.offer(index).is_none(){return Err("V9 direct tool unavailable".into());}
+        let binding=self.binding.ok_or("V9 missing current binding")?;
+        let sequence=self.equipment.next_order;
+        let next=sequence.checked_add(1).ok_or("V9 shop sequence exhausted")?;
+        let order=EquipmentOrder{sequence,expected_generation:snapshot.equipped.generation,index:index as u8,kind};
+        let bytes=transport::encode_equipment_request(binding,GuestEquipmentRequest::Shop(order)).map_err(error)?;
+        self.link.send(1,bytes)?;
+        self.equipment.next_order=next;self.equipment.pending=Some((order,Instant::now()));Ok(sequence)
+    }
+    pub(crate) fn send_equipment_action(&mut self,hint:ActionHint)->Result<u64,String>{
+        if self.equipment.pending.is_some(){return Err("V9 shop selection pending".into());}
+        let snapshot=*self.equipment_snapshot().ok_or("V9 equipment not ready")?;
+        if self.equipment.sent.len()>=ACTION_PROOF_SLOTS{return Err("V9 action backpressure".into());}
+        let binding=self.binding.ok_or("V9 missing current binding")?;
+        let sequence=self.next_sequence;let next=sequence.checked_add(1).ok_or("Forest guest command sequence exhausted")?;
+        let request=GuestEquipmentRequest::Activate{sequence,equipped:snapshot.equipped,hint};
+        self.link.send(1,transport::encode_equipment_request(binding,request).map_err(error)?)?;
+        self.next_sequence=next;self.equipment.last_action=Some(request);self.equipment.sent.push_back((sequence,snapshot.equipped));Ok(sequence)
+    }
+    fn incoming_equipment_reply(&mut self,binding:SessionBinding,bytes:&[u8])->Option<GuestEvent>{
+        if !self.equipment_opted||self.recovering||!self.equipment.requested{return None;}
+        match transport::decode_equipment_reply(binding,bytes).ok()?{
+            HostEquipmentReply::Unsupported if self.equipment.snapshot.is_none()=>{self.equipment.unsupported=true;None}
+            HostEquipmentReply::Snapshot(snapshot) if !self.equipment.unsupported=>{
+                if snapshot.source_sequence>self.sequence()?||self.equipment.snapshot.is_some_and(|old|!snapshot.successor(old)){return None;}
+                // Reject invented/foreign operation results even from a
+                // malformed optional status. One actual pending exact request.
+                let mut completed=None;
+                if let Some(result)=snapshot.last_order{
+                    if result.order.sequence>=self.equipment.next_order{return None;}
+                    if let Some((pending,_))=self.equipment.pending{
+                        if result.order.sequence==pending.sequence{
+                            if result.order!=pending{return None;}completed=Some(result);
+                        }else if self.equipment.last_result!=Some(result){return None;}
+                    }else if self.equipment.last_result!=Some(result){return None;}
+                }else if self.equipment.last_result.is_some(){return None;}
+                if let Some(old)=self.equipment.snapshot{
+                    if let Some(result)=completed{
+                        if result.order.expected_generation!=old.equipped.generation{return None;}
+                        match result.outcome{
+                            EquipmentOrderOutcome::Denied(_) if snapshot.equipped!=old.equipped=>return None,
+                            EquipmentOrderOutcome::Granted{purchased,equipped}=>{
+                                let index=usize::from(result.order.index);
+                                let expected=if result.order.kind==EquipmentOrderKind::Purchase{old.equipped}else{
+                                    let generation=if old.equipped.index!=result.order.index{old.equipped.generation.checked_add(1)?}else{old.equipped.generation};
+                                    GuestEquipment{index:result.order.index,generation}
+                                };
+                                if equipped!=expected||snapshot.equipped!=expected||!snapshot.owned(index)||(purchased&&old.owned(index)){return None;}
+                            }
+                            _=>{}
+                        }
+                    }else if snapshot.equipped!=old.equipped{return None;}
+                }else if snapshot.equipped!=GuestEquipment::initial(){return None;}
+                self.equipment.snapshot=Some(snapshot);self.equipment.snapshot_at=Some(Instant::now());
+                if let Some(result)=completed{
+                    self.equipment.pending=None;self.equipment.last_result=Some(result);
+                    return Some(GuestEvent::EquipmentShop{binding,result});
+                }
+                None
+            }
+            HostEquipmentReply::Decision(decision)=>{
+                if self.equipment_snapshot()?.equipped!=decision.equipped||decision.command_sequence<=self.equipment.consumed
+                    ||decision.command_sequence>=self.next_sequence{return None;}
+                self.equipment.proofs.retain(|p|p.proof.received.elapsed()<=ACTION_PROOF_AGE);
+                let proof=self.equipment.proofs.iter().find(|p|p.equipped==decision.equipped&&p.proof.command==decision.command_sequence
+                    &&p.proof.source==decision.source_sequence)?;
+                if proof.proof.ground_changed!=decision.ground_changed(){return None;}
+                self.equipment.consumed=decision.command_sequence;self.equipment.proofs.retain(|p|p.proof.command>decision.command_sequence);
+                Some(GuestEvent::EquipmentAction{binding,decision})
+            }
+            _=>None,
+        }
     }
     pub(crate) fn action_opted(&self)->bool{self.action_opted}
     pub(crate) fn action_ready(&self)->bool{self.action_opted&&self.action_ready&&!self.recovering&&self.binding.is_some()}
@@ -2523,7 +2860,7 @@ impl PreviewCoopGuest {
         self.binding.is_some() && self.pose_requested
     }
     pub fn send_heat(&mut self, direction: DVec3) -> Result<u64, String> {
-        if self.action_opted{return Err("V8 guest cannot fall back to legacy heat".into());}
+        if self.action_opted||self.equipment_opted{return Err("V8/V9 guest cannot fall back to legacy heat".into());}
         if self.recovering {
             return Err("Forest guest is recovering authoritative state".into());
         }
@@ -2543,6 +2880,12 @@ impl PreviewCoopGuest {
     /// Retries the same immutable heat command ID. Does not advance a frontier
     /// or invent a new budget; authoritative ACK/dedupe handles lost response.
     pub fn retry_last_heat(&self) -> Result<(), String> {
+        if self.equipment_opted{
+            let binding=self.binding.ok_or("V9 guest missing binding")?;
+            if self.equipment_snapshot().is_none(){return Err("V9 equipment not ready".into());}
+            let request=self.equipment.last_action.ok_or("no V9 action to retry")?;
+            return self.link.send(1,transport::encode_equipment_request(binding,request).map_err(error)?);
+        }
         if self.action_opted{
             let binding=self.binding.ok_or("V8 guest missing binding")?;
             if !self.action_ready(){return Err("V8 guest action not negotiated".into());}
@@ -2590,12 +2933,12 @@ impl PreviewCoopGuest {
             .sequence()
             .ok_or("Forest guest has no authoritative replica")?;
         self.send(&GuestRequest::Resume { after_sequence })?;
-        self.recovering = true;self.action_proofs.clear();
+        self.recovering = true;self.action_proofs.clear();self.equipment.proofs.clear();self.equipment.sent.clear();
         Ok(())
     }
     fn incoming(&mut self, bytes: &[u8]) -> Result<Option<GuestEvent>, String> {
         let Some(binding) = self.binding else {
-            if transport::is_story_host_frame(bytes)||transport::is_story_request(bytes)||transport::is_action_frame(bytes){return Ok(None);}
+            if transport::is_story_host_frame(bytes)||transport::is_story_request(bytes)||transport::is_action_frame(bytes)||transport::is_equipment_frame(bytes){return Ok(None);}
             let (binding, snapshot) =
                 transport::decode_welcome(self.ticket.world, bytes).map_err(error)?;
             if binding.peer != GUEST_PEER || binding.session <= self.last_session {
@@ -2625,6 +2968,7 @@ impl PreviewCoopGuest {
             return Ok(Some(GuestEvent::Ready(binding)));
         };
         if transport::is_action_frame(bytes){return Ok(self.incoming_action_reply(binding,bytes));}
+        if transport::is_equipment_frame(bytes){return Ok(self.incoming_equipment_reply(binding,bytes));}
         if transport::is_story_request(bytes){return Ok(None);}
         if transport::is_story_host_frame(bytes){
             // Superseded, malformed, unsolicited or future optional story is
@@ -2679,6 +3023,14 @@ impl PreviewCoopGuest {
                             self.action_proofs.push_back(AppliedActionProof{command:delta.accepted.sequence,source:delta.sequence,
                                 ground_changed:delta.frost.newly_thawed_m2>0.,received:Instant::now()});
                         }
+                        if self.equipment_opted&&!self.recovering&&delta.accepted.peer==binding.peer&&delta.accepted.session==binding.session{
+                            if let Some(at)=self.equipment.sent.iter().position(|(command,_)|*command==delta.accepted.sequence){
+                                let(command,equipped)=self.equipment.sent.remove(at).expect("known sent V9 command");
+                                if self.equipment.proofs.len()==ACTION_PROOF_SLOTS{self.equipment.proofs.pop_front();}
+                                self.equipment.proofs.push_back(AppliedEquipmentProof{equipped,proof:AppliedActionProof{
+                                    command,source:delta.sequence,ground_changed:delta.frost.newly_thawed_m2>0.,received:Instant::now()}});
+                            }
+                        }
                         Ok(Some(GuestEvent::Delta{sequence:replica.sequence(),area_m2:replica.area_m2()}))
                     },
                     Ok(GuestResult::Duplicate) => Ok(Some(GuestEvent::Duplicate {
@@ -2699,6 +3051,7 @@ impl PreviewCoopGuest {
                         "Forest acknowledgement exceeds locally sent command sequence".into(),
                     );
                 }
+                if self.equipment_opted{self.equipment.sent.retain(|(command,_)|*command>accepted_through);}
                 Ok(Some(GuestEvent::Acknowledged { accepted_through }))
             }
             HostPacket::WorldTimeSnapshot(state) => {
@@ -2817,10 +3170,10 @@ impl PreviewCoopGuest {
             self.world_time_current = None;
             self.story_opted=false;self.story_request_at=None;self.story_received=None;
             self.reset_action_binding();
-            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}));
+            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}|GuestEvent::EquipmentShop{..}|GuestEvent::EquipmentAction{..}));
         }
         if self.recovering||events.iter().any(|e|matches!(e,GuestEvent::Recovered{..})){
-            events.retain(|e| !matches!(e,GuestEvent::ActionDecision{..}));
+            events.retain(|e| !matches!(e,GuestEvent::ActionDecision{..}|GuestEvent::EquipmentAction{..}));
         }
         events
     }

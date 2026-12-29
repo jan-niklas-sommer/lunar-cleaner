@@ -66,6 +66,7 @@ pub struct MapUiMarker {
     pub id: VillageId,
     pub pixel: Vec2,
     pub restored: bool,
+    pub has_remaining:bool,
     pub homebase: bool,
     pub nearest: bool,
 }
@@ -253,6 +254,9 @@ pub fn rasterize(
             }
             let center = h.project(anchor.direction);
             let restored = v.presentation.restored;
+            // A restored village may still have the final 2% of snow. Fill
+            // is the discrete milestone; the ring is independent exact area.
+            let has_remaining=v.remaining!=AreaUnits::ZERO;
             let nearest = frame
                 .nearest_remaining_village
                 .is_some_and(|n| n.target == anchor.id);
@@ -261,7 +265,7 @@ pub fn rasterize(
                 ring(&mut data, center, 11, GOLD);
             }
             disk(&mut data, center, 7, if restored { MINT } else { PAPER });
-            ring(&mut data, center, 7, if restored { INK } else { RUST });
+            ring(&mut data, center, 7, if has_remaining { RUST } else { INK });
             // Homebase is square-in-circle: shape distinguishes from ordinary
             // villages even without color; existing nav-homebase icon labels navigation.
             if base {
@@ -280,6 +284,7 @@ pub fn rasterize(
                 id: anchor.id,
                 pixel: center.as_vec2(),
                 restored,
+                has_remaining,
                 homebase: base,
                 nearest,
             });
@@ -403,7 +408,25 @@ pub fn labels(frame: &GlobalMapFrame, lang: MapUiLanguage) -> MapUiLabels {
             .find(|v| v.anchor.id == b.target)
             .map(|v| (b, v.remaining))
     });
-    MapUiLabels{header:if german{"WALDPLANET / KARTE"}else{"FOREST PLANET / MAP"}.into(),metrics:if german{format!("{thaw} m² aufgetaut · {remaining} m² Rest · {}/{} Dörfer wiederhergestellt",frame.story.villages_restored,frame.story.villages_total)}else{format!("{thaw} m² thawed · {remaining} m² remaining · {}/{} villages restored",frame.story.villages_restored,frame.story.villages_total)},front:if german{"VORNE · BLICKRICHTUNG"}else{"FRONT · HEADING"}.into(),back:if german{"GEGENSEITE"}else{"OPPOSITE SIDE"}.into(),legend:if german{"Mint: fertig · Rostring: Rest · Quadrat: Heimatbasis · Goldring: nächstes Dorf"}else{"Mint: restored · Rust ring: remaining · Square: homebase · Gold ring: next village"}.into(),home:format!("{} · {}",if german{"Heimatbasis"}else{"Homebase"},bearing_label(frame.homebase,lang)),nearest:if let Some((b,left))=nearest{format!("{} {} · {} · {} m² {}",if german{"Nächstes Dorf"}else{"Next village"},b.target.0,bearing_label(b,lang),exact_area(left,lang),if german{"Rest"}else{"remaining"})}else{if german{"Keine verbleibende Dorfregion"}else{"No remaining village region"}.into()},footer:if german{"Frostpunkte sind Stichproben, keine Flächenabdeckung."}else{"Frost dots are individual samples, not area coverage."}.into()}
+    let nearest=if let Some((b,left))=nearest{
+        format!("{} {} · {} · {} m² {}",if german{"Dorfrest"}else{"Village remaining"},b.target.0,bearing_label(b,lang),exact_area(left,lang),if german{"Rest"}else{"remaining"})
+    }else if frame.story.planet_restored&&frame.remaining==AreaUnits::ZERO{
+        // This is the existing confirmed planet-completion flag, never a
+        // victory inferred from all restored village milestones or rounding.
+        if german{"Planet vollständig eisfrei"}else{"Planet completely thawed"}.into()
+    }else if frame.remaining!=AreaUnits::ZERO&&frame.villages.iter().all(|v|v.remaining==AreaUnits::ZERO){
+        if german{format!("Dorfregionen eisfrei · {remaining} m² außerhalb")}else{format!("Village regions clear · {remaining} m² outside")}
+    }else{
+        if german{"Kein Dorfrestziel bestätigt"}else{"No village remaining target confirmed"}.into()
+    };
+    MapUiLabels{
+        header:if german{"WALDPLANET / KARTE"}else{"FOREST PLANET / MAP"}.into(),
+        metrics:if german{format!("{thaw} m² aufgetaut · {remaining} m² Rest · {}/{} Dörfer wiederhergestellt",frame.story.villages_restored,frame.story.villages_total)}else{format!("{thaw} m² thawed · {remaining} m² remaining · {}/{} villages restored",frame.story.villages_restored,frame.story.villages_total)},
+        front:if german{"VORNE · BLICKRICHTUNG"}else{"FRONT · HEADING"}.into(),back:if german{"GEGENSEITE"}else{"OPPOSITE SIDE"}.into(),
+        legend:if german{"Mint: wiederhergestellt · Rostring: Restfläche · Quadrat: Basis · Goldring: nächster Rest"}else{"Mint: restored · Rust ring: remaining · Square: homebase · Gold ring: next remaining"}.into(),
+        home:format!("{} · {}",if german{"Heimatbasis"}else{"Homebase"},bearing_label(frame.homebase,lang)),nearest,
+        footer:if german{"Frostpunkte sind Stichproben, keine Flächenabdeckung."}else{"Frost dots are individual samples, not area coverage."}.into(),
+    }
 }
 /// Real required asset load gate. Handles alone are not loaded assets. The
 /// overlay is hidden until all three existing icons and both fonts are ready.
@@ -932,7 +955,7 @@ mod map_ui_tests {
                 },
                 VillageMilestone {
                     id: 10,
-                    threshold_ppm: 1000000,
+                    threshold_ppm: 980000,
                     status: VillageStatus::Restored,
                     reward: 7,
                 },
@@ -957,14 +980,27 @@ mod map_ui_tests {
                 .len(),
             layout.villages().len()
         );
-        // Real canonical cap/witness restores a whole actual village. A second
-        // actual cap at a probe centre proves positive individual dot routing.
+        // Real 98% milestone still has actual remaining frost. Mint and
+        // rust ring coexist and this very same village stays the target.
         let (delta, prior) = frost
-            .apply_disc_with_before(home.direction, home.clearing_radius_m + 4., 255)
+            .apply_disc_with_before(home.direction, home.clearing_radius_m + 4., 250)
             .unwrap();
         story.accept_host_delta(1, &frost, &delta, &prior).unwrap();
+        let partial=adapter.host_frame(&frost,&story,pose).unwrap();
+        assert_eq!(partial.story.villages_restored,1);
+        assert_eq!(partial.nearest_remaining_village.unwrap().target,home.id);
+        let partial_raster=rasterize(&adapter,&partial,&adapter.frost_probes(&frost).unwrap()).unwrap();
+        let partial_marker=partial_raster.markers.iter().find(|m|m.homebase).unwrap();
+        assert!(partial_marker.restored&&partial_marker.has_remaining&&partial_marker.nearest);
+        let x=partial_marker.pixel.x.round() as usize+7;let y=partial_marker.pixel.y.round() as usize;
+        let pixel=4*(y*W as usize+x);
+        assert_eq!(&partial_raster.pixels[pixel..pixel+4],&RUST);
+        assert!(labels(&partial,MapUiLanguage::German).nearest.contains("Dorfrest"));
+        // Actual final five frost levels, then probe cap for dot rendering.
+        let (delta,prior)=frost.apply_disc_with_before(home.direction,home.clearing_radius_m+4.,5).unwrap();
+        story.accept_host_delta(2,&frost,&delta,&prior).unwrap();
         let (delta, prior) = frost.apply_disc_with_before(DVec3::Y, 8., 255).unwrap();
-        story.accept_host_delta(2, &frost, &delta, &prior).unwrap();
+        story.accept_host_delta(3, &frost, &delta, &prior).unwrap();
         let frame = adapter.host_frame(&frost, &story, pose).unwrap();
         assert_eq!(frame.story.villages_restored, 1);
         assert_ne!(frame.nearest_remaining_village.unwrap().target, home.id);
@@ -975,7 +1011,7 @@ mod map_ui_tests {
         assert_ne!(after.pixels, before.pixels);
         assert_eq!(after.pixels.len(), W as usize * H as usize * 4);
         let home_marker = after.markers.iter().find(|m| m.homebase).unwrap();
-        assert!(home_marker.restored);
+        assert!(home_marker.restored&&!home_marker.has_remaining&&!home_marker.nearest);
         assert_eq!(
             after.marker_at(home_marker.pixel / Vec2::new(W as f32, H as f32)),
             Some(home.id)
@@ -1014,12 +1050,21 @@ mod map_ui_tests {
         assert!(english.metrics.contains("1/24 villages restored"));
         assert_eq!(
             german.legend,
-            "Mint: fertig · Rostring: Rest · Quadrat: Heimatbasis · Goldring: nächstes Dorf"
+            "Mint: wiederhergestellt · Rostring: Restfläche · Quadrat: Basis · Goldring: nächster Rest"
         );
         assert_eq!(
             english.legend,
-            "Mint: restored · Rust ring: remaining · Square: homebase · Gold ring: next village"
+            "Mint: restored · Rust ring: remaining · Square: homebase · Gold ring: next remaining"
         );
+        // Isolated UI label branches only: do not present these synthetic
+        // snapshots as a real planet thaw run or feed them back to story.
+        let mut outside=frame.clone();outside.nearest_remaining_village=None;
+        for v in &mut outside.villages{v.remaining=AreaUnits::ZERO;}
+        assert!(labels(&outside,MapUiLanguage::German).nearest.contains("außerhalb"));
+        assert!(!labels(&outside,MapUiLanguage::English).nearest.contains("completely thawed"));
+        outside.remaining=AreaUnits::ZERO;outside.story.planet_thawed=outside.story.planet_total;outside.story.planet_restored=true;
+        assert_eq!(labels(&outside,MapUiLanguage::German).nearest,"Planet vollständig eisfrei");
+        assert_eq!(labels(&outside,MapUiLanguage::English).nearest,"Planet completely thawed");
         let safe = MapOverlayLayout::for_viewport(Vec2::new(1280., 720.)).unwrap();
         let wide = MapOverlayLayout::for_viewport(Vec2::new(3440., 1440.)).unwrap();
         for (v, l) in [
