@@ -1993,14 +1993,27 @@ fn native_decor_tick(world: &mut World) {
         world.get_resource::<NativeSessionPlay>().and_then(|p| p.bridge.economy())
             .map_or(24., |e| 24_f64.max(f64::from(e.selected().reach_m) + 16.))
     }, |p| 24_f64.max(f64::from(p.economy.selected().reach_m) + 16.));
+    let mut remote_reach_valid=true;
     if let Some(play)=world.get_resource::<NativeSessionPlay>(){
         if let Some((_,_,offer))=play.controls.guest_equipped_tool(&play.bridge){reach=reach.max(f64::from(offer.reach_m)+16.);}
         if play.bridge.role()==SessionRole::Host{
             if let Some((peer,economy))=play.controls.hud(&play.bridge).ok().and_then(|h|h.authoritative_remote_pose).zip(play.bridge.economy()){
                 let offset=arc(peer.direction,observer);
                 if offset.is_finite()&&offset<=10.{
-                    if let Some((offer,_))=play.bridge.host_guest_equipment(peer.binding).and_then(|eq|economy.server_pulse_profile(usize::from(eq.index))){
-                        reach=reach.max(offset+f64::from(offer.reach_m)+16.);
+                    if let Some(eq)=play.bridge.host_guest_equipment(peer.binding){
+                        // Actual authenticated current equipment only. V9 and
+                        // V10 direct tools share the old lookup; a configured
+                        // high tool needs the exact V10 equipment generation.
+                        let index=usize::from(eq.index);
+                        let terms=if index<transport::DIRECT_COUNT{economy.server_pulse_profile(index)}
+                            else if play.bridge.host_guest_configured_equipment(peer.binding)==Some(eq){economy.server_configured_profile(index)}
+                            else{None};
+                        match terms {
+                            Some((offer,_))=>reach=reach.max(offset+f64::from(offer.reach_m)+16.),
+                            // Unknown selected terms are not a dry/unblocked
+                            // current scene; pause instead of sending a fake hit.
+                            None=>remote_reach_valid=false,
+                        }
                     }
                 }
             }
@@ -2049,7 +2062,7 @@ fn native_decor_tick(world: &mut World) {
                 }
             }
         } else { true };
-        view.center=(ready && home_ready).then_some(observer);
+        view.center=(ready && home_ready && remote_reach_valid).then_some(observer);
         if !tick.delta.is_empty(){
             println!("E244_NATIVE_DECOR villages={} homes_and_outbuildings={} vegetation={} roads={} source_cells={} stable_roots={}",view.villages.len(),view.support.buildings().count(),world.resource::<GlobalDecorBridge>().decor().residents().filter(|r|matches!(r.id(),global_decor_stream::DecorId::Vegetation(_))).count(),world.resource::<GlobalDecorBridge>().decor().roads().count(),world.resource::<NativeDecorRoad>().source_cells, tick.resident_roots);
         }

@@ -30,6 +30,11 @@ typisierte Anfrage und exakte Host-Antwort; keine Gast-Zahlung. Controller-Bumpe
 waehlen nur tatsaechlich besessene freigegebene Angebote, in bestaetigtem V10 bis 14,
 in V9 unveraendert zehn. Beim V10-Beitritt bleibt das Feldbuch bis zur real bestaetigten
 Ausruestung, Pose, Objekt-/Schneesicht offen; Inkompatibilitaet bricht sichtbar ab.
+Die bestehende Host-Dekorfreigabe beruecksichtigt innerhalb der echten 10-m-
+Nahregion auch das aktuelle authentifizierte V10-Werkzeug: direkte Angebote via
+`server_pulse_profile`, konfigurierte ausschliesslich mit derselben bestaetigten
+V10-Ausruestgeneration via `server_configured_profile`. Fehlende reale Terme
+sperren die Nahszene statt einen unbestaetigten Freiluft-/Bodenkontakt zu behaupten.
 
 Gemeinsame technische/visuelle Abnahme (Kollegen-Rechner, nicht hier ausgefuehrt):
 - V8/V9/Legacy separat wie bisher; V10-Flag-/Konfigurationskonflikte abweisen.
