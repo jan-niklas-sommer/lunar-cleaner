@@ -1924,31 +1924,6 @@
       "updated": "2026-12-29T17:43:18+00:00"
     },
     {
-      "task": "E263-LOCAL-OBJECT-AUDIO",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_session_audio.rs",
-        "src/forest_planet/global_preview_audio.rs",
-        "examples/support/forest_session_audio.rs",
-        "docs/abnahme/E263-local-contact.md"
-      ],
-      "note": "Exact positive current local Solo/Host direct object mark and selection source, independent monotone revision into existing one original ice hiss voice, no replay/receipt/wire changes",
-      "updated": "2026-12-29T17:43:47+00:00"
-    },
-    {
-      "task": "E256-DECOR-DITHER-CORE",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_decor_render.rs",
-        "src/forest_planet/global_decor_lod_fade.rs",
-        "docs/abnahme/E256-decor-dither.md"
-      ],
-      "note": "Exact bounded prepared previous/new native decor scene retirement queue, canonical one active scene/LOD, old hidden until true visual-only native proof; ordinary/default path untouched",
-      "updated": "2026-12-29T17:44:02+00:00"
-    },
-    {
       "task": "E255-BUTTERFLY-NATIVE",
       "slot": 5,
       "state": "working",
@@ -1975,6 +1950,19 @@
       ],
       "note": "Exact explicit matching selected V14 real native profile and read-only current paged confirmed industry view; actual owner publication, no fake flow/collider or new Host admission",
       "updated": "2026-12-29T17:44:52+00:00"
+    },
+    {
+      "task": "E256-DECOR-DITHER-NATIVE-SOURCE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_decor_fade.rs",
+        "src/forest_planet/global_decor_render.rs",
+        "src/forest_planet/global_decor_lod_fade.rs",
+        "docs/abnahme/E256-decor-dither.md"
+      ],
+      "note": "Exact original native current mark/clear/geometry proof, bounded real complementary VisibilityRange, old visual-only Ignore and one active canonical; central hook later",
+      "updated": "2026-12-29T17:46:12+00:00"
     }
   ],
   "acks": [
@@ -2036,5 +2024,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:44:52+00:00"
+  "reported_at": "2026-12-29T17:46:13+00:00"
 }
