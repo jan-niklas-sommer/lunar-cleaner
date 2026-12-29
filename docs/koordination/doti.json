@@ -1932,31 +1932,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E249-ACTUAL-HD-FAR-NATIVE",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_hd_network_activation.rs",
-        "docs/abnahme/E249-hd-network-geometry.md"
-      ],
-      "note": "Exact isolated explicit optional HD independent guest movement activation; actual scheduler and same authenticated frontier, strict near optical/shop; no legacy/default/migration",
-      "updated": "2026-12-29T19:18:03+00:00"
-    },
-    {
-      "task": "E271-ACTUAL-PRODUCT-TYPED-BOOTSTRAP",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/product_startup.rs",
-        "src/forest_planet/product_platform_folders.rs",
-        "docs/abnahme/E265-E271-product-startup.md"
-      ],
-      "note": "Exact isolated typed Windows known-folder and actual role-specific profile contract (Solo tracks current Host/Guest HD same-world), no approval/default/old mode activation or user access",
-      "updated": "2026-12-29T19:19:18+00:00"
-    },
-    {
       "task": "E256-ACTUAL-SHADOW-START-PHASE",
       "slot": 5,
       "state": "working",
@@ -2007,6 +1982,31 @@
       ],
       "note": "Exact isolated bounded real canonical terrain-positive frost corridor, all original conservative installed geometry/actors and stable source; unknown or occlusion reject; no current grant or activation",
       "updated": "2026-12-29T19:25:35+00:00"
+    },
+    {
+      "task": "E268-GAS-GENERATOR-ORIGINAL-ASSET",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "art/claude-cozy/infrastructure/supply/gasgenerator.py",
+        "assets/models/supply/gasgenerator.glb",
+        "docs/abnahme/E268-gas-generator.md"
+      ],
+      "note": "User approved stationary gas-electric generator; original own editable source and real Cozy housing/physical gas and electrical outlet anchors; no existing Claude overrides; lightweight generation only, no GPU/build",
+      "updated": "2026-12-29T19:28:32+00:00"
+    },
+    {
+      "task": "E271-ACTUAL-HD-REMOTE-OPTION",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "tools/studio/build/Start-ForestCandidate.ps1",
+        "tools/studio/build/Build-ForestCandidate.ps1",
+        "tools/studio/build/Verify-ForestCandidate.ps1",
+        "docs/abnahme/E271-candidate-assets.md"
+      ],
+      "note": "Actual optional selected HD V16 independent movement launcher and sealed exact source guard, default unchanged, no far heat or migration",
+      "updated": "2026-12-29T19:28:33+00:00"
     }
   ],
   "acks": [
@@ -2071,5 +2071,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:25:36+00:00"
+  "reported_at": "2026-12-29T19:28:33+00:00"
 }
