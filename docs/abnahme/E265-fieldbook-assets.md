@@ -1,0 +1,16 @@
+# E265 – native Feldbuch-Assetabschluss
+
+Die isolierte Wald-Stage-CLI erhält ausdrücklich --fieldbook. Für diese
+Variante werden genau die 17 getrackten Original-PNGs aus
+assets/studio/cozy/menus/ zusätzlich zum bestehenden Assetabschluss vorgesehen
+(Fonts waren bereits Pflicht). Der Manifestmarker forest-fieldbook-v1
+bindet diese Auswahl; Staging und unabhängiger Paketprüfer verweigern fehlende,
+teilweise oder unangekündigte Feldbuchquellen. Alte Standardmanifeste bleiben
+ohne Feldbuch unverändert, neuer Modus benötigt frisches Zielverzeichnis.
+Feldbuch- und HD-Baum-Opt-in sind unabhängig. Fleet-CLI delegiert bestehende
+Base.main() und übernimmt somit den Schalter.
+
+Erst nach Freigabe CPU-/Paket-Sammelrunde: stage mit --fieldbook --rev <commit>
+in ein neues isoliertes Ziel, verify-only mit demselben Modus. Den unabhängigen
+Paketprüfer mit --fieldbook und passenden echten Native-Belegen aufrufen.
+Keine Dateien kopiert, kein Paket gebaut, keine Tests ausgeführt.

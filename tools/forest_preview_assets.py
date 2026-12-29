@@ -16,6 +16,7 @@ from collections import Counter, deque
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
+from forest_fieldbook_assets import FIELDBOOK_ROOT, FIELDBOOK_PROFILE, FIELDBOOK_ASSETS, check_fieldbook_manifest
 from forest_owner_tree_bank import (
     OWNER_TREE_COMMIT, OWNER_TREE_STEMS, OWNER_TREE_SOURCE_LABEL,
     OWNER_TREE_RUNTIME, OWNER_TREE_MATERIAL_RUNTIME, ORIGINAL_TREE_SOURCES,
@@ -83,6 +84,7 @@ EXTRA_ROOTS = (
     "assets/studio/ambience/",
     "assets/studio/skybox-probe/",
     "assets/studio/cozy/hud/",
+    FIELDBOOK_ROOT,
     "assets/forest_preview/",
 )
 EXTRA_FILES = TOOL_ASSETS | MAP_ICONS | HUD_EQUIPMENT_ICONS | PLAYER_MODELS | PLAYER_TEXTURES | {
@@ -143,7 +145,7 @@ def runtime_path(source):
     raise ValueError(f"Not a supported asset path: {source}")
 
 
-def selected(path):
+def selected(path, *, fieldbook=False):
     extension = PurePosixPath(path).suffix.lower()
     # Owner explicitly chose the overnight approved original nature package,
     # not Claude's rematerialization. Do not stage a second nature variant:
@@ -156,7 +158,7 @@ def selected(path):
             and path.startswith(("art/claude-cozy/texturen/", "art/claude-cozy/effekte/"))
             and "/review/" not in path
         )
-    return (path in EXTRA_FILES
+    return (path in EXTRA_FILES or (fieldbook and path in FIELDBOOK_ASSETS)
             or (path.startswith("assets/studio/cozy/hud/") and extension == ".png")
             or (path.startswith("assets/forest_preview/") and extension in (".wesl", ".wgsl")))
 
@@ -384,7 +386,7 @@ def write_or_verify(out, runtime, data, sha256, verify_only):
         raise ValueError(f"Staged hash mismatch: {dest}")
 
 
-def stage(repo, commit, out, verify_only=False, *, owner_trees=False):
+def stage(repo, commit, out, verify_only=False, *, owner_trees=False, fieldbook=False):
     # Never silently retain or erase alternate models in a previously staged
     # directory. The opt-in candidate starts from an empty output root.
     for alias in CLAUDE_NATURE_RUNTIME:
@@ -396,17 +398,21 @@ def stage(repo, commit, out, verify_only=False, *, owner_trees=False):
     if manifest.is_file():
         stored = json.loads(manifest.read_text(encoding="utf-8"), object_pairs_hook=reject_duplicate_keys)
         check_nature_mode(stored, owner_trees)
+        check_fieldbook_manifest(stored, fieldbook)
     if verify_only and stored is None:
         raise ValueError(f"Missing staged source manifest: {manifest}")
+    if fieldbook and not verify_only and out.exists() and any(out.iterdir()):
+        raise ValueError("--fieldbook must use a fresh, empty output directory")
     if owner_trees and not verify_only and out.exists() and any(out.iterdir()):
         raise ValueError("--owner-trees must use a fresh, empty output directory")
     if not owner_trees and (out / OWNER_TREE_MATERIAL_RUNTIME).exists():
         raise ValueError("Candidate texture aliases are not allowed in the default nature package")
     inventory = blob_inventory(repo, commit)
-    missing = EXTRA_FILES - inventory.keys()
+    required = EXTRA_FILES | (FIELDBOOK_ASSETS if fieldbook else set())
+    missing = required - inventory.keys()
     if missing:
         raise ValueError(f"Missing required ancillary assets: {sorted(missing)}")
-    queue = deque(sorted(p for p in inventory if selected(p)
+    queue = deque(sorted(p for p in inventory if selected(p, fieldbook=fieldbook)
                          and not (owner_trees and p in ORIGINAL_TREE_SOURCES)))
     files = {}
     refs = []
@@ -512,6 +518,9 @@ def stage(repo, commit, out, verify_only=False, *, owner_trees=False):
         "total_bytes": sum(file["bytes"] for file in files.values()),
         "notes": "Exact tracked bytes, including source relative GLB image references. Stage/verify only; native rendering and all model visual gates are separate.",
     }
+    if fieldbook:
+        report["fieldbook_profile"] = FIELDBOOK_PROFILE
+    check_fieldbook_manifest(report, fieldbook)
     if owner_plan:
         report.update(nature_profile=OWNER_TREE_CANDIDATE, tree_source_commit=OWNER_TREE_COMMIT)
         report["notes"] += (" Explicit owner-selected HD tree candidate; remaining 93 nature LODs from requested Git revision."
@@ -545,10 +554,11 @@ def main():
     parser.add_argument("--verify-only", action="store_true", help="Verify staged bytes and dependencies without writes")
     parser.add_argument("--owner-trees", action="store_true",
                         help="Stage/verify explicit pinned HD tree candidate (default stays approved original; E281 and historical gallery gates separate)")
+    parser.add_argument("--fieldbook", action="store_true", help="Stage/verify exact original Lunex menu asset closure in a fresh root")
     args = parser.parse_args()
     repo = Path(__file__).resolve().parent.parent
     commit = run_git(repo, "rev-parse", "--verify", args.rev + "^{commit}").decode("ascii").strip()
-    stage(repo, commit, args.out.resolve(), args.verify_only, owner_trees=args.owner_trees)
+    stage(repo, commit, args.out.resolve(), args.verify_only, owner_trees=args.owner_trees, fieldbook=args.fieldbook)
 
 
 if __name__ == "__main__":

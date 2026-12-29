@@ -33,6 +33,7 @@ from pathlib import Path, PurePosixPath
 import struct
 import posixpath
 from urllib.parse import unquote, urlsplit
+from forest_fieldbook_assets import check_fieldbook_manifest
 from forest_owner_tree_bank import (
     OWNER_TREE_COMMIT, OWNER_TREE_SOURCE_LABEL, OWNER_TREE_RUNTIME,
     OWNER_TREE_MATERIAL_RUNTIME, OWNER_TREE_STEMS, ORIGINAL_NATURE_SOURCE,
@@ -286,7 +287,7 @@ def verify_candidate_nature(repo, root, manifest, entries, tree, plan):
 
 
 def verify_assets(manifest:Path, repo:Path, source:str, approved_audio_commit:str|None=None,
-                  *, owner_trees=False) -> tuple[Path,dict]:
+                  *, owner_trees=False, fieldbook=False) -> tuple[Path,dict]:
     manifest=manifest.absolute()
     require(manifest.name=="asset-manifest.json" and manifest.parent.name=="forest",
             "Expected runtime-assets/forest/asset-manifest.json")
@@ -294,6 +295,8 @@ def verify_assets(manifest:Path, repo:Path, source:str, approved_audio_commit:st
     require(not is_link(manifest.parent) and not is_link(manifest),"Manifest indirection rejected")
     m=load_json(manifest)
     candidate_mode(m, owner_trees)
+    try: check_fieldbook_manifest(m, fieldbook)
+    except ValueError as exc: raise CheckError(str(exc)) from exc
     commit,tree=git_tree(repo,source)
     plan = None
     if owner_trees:
@@ -478,7 +481,7 @@ def verify_proof(proof:Path,assets:Path,exe:Path,exe_sha:str,record:Path|None=No
 
 def verify(args)->dict:
     root,assets=verify_assets(args.manifest,args.repo,args.source_commit,args.approved_audio_commit,
-                              owner_trees=args.owner_trees)
+                              owner_trees=args.owner_trees, fieldbook=args.fieldbook)
     exe=args.exe.resolve();size,sha,_=hashes(exe)
     with exe.open("rb") as f:
         h=f.read(64)
@@ -588,6 +591,7 @@ def main()->int:
     p.add_argument("--proof",type=Path);p.add_argument("--run-record",type=Path)
     p.add_argument("--owner-trees",action="store_true",
                    help="Verify explicit pinned HD candidate and original survivor chains; E281/default all-44 gallery and native acceptance stay separate")
+    p.add_argument("--fieldbook",action="store_true",help="Require exact original Lunex fieldbook closure (no native UI proof implied)")
     args=p.parse_args()
     if args.self_test:
         return 0 if unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(SelfTests)).wasSuccessful() else 1
