@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
 from forest_weather_assets import WEATHER_PROFILE, WEATHER_ASSETS, check_weather_manifest
-from forest_fieldbook_assets import FIELDBOOK_ROOT, FIELDBOOK_PROFILE, FIELDBOOK_ASSETS, check_fieldbook_manifest
+from forest_fieldbook_assets import FIELDBOOK_ROOT, FIELDBOOK_PROFILE, FIELDBOOK_ASSETS, FIELDBOOK_MARKER, FIELDBOOK_MARKER_BYTES, check_fieldbook_manifest
 from forest_owner_tree_bank import (
     OWNER_TREE_COMMIT, OWNER_TREE_STEMS, OWNER_TREE_SOURCE_LABEL,
     OWNER_TREE_RUNTIME, OWNER_TREE_MATERIAL_RUNTIME, ORIGINAL_TREE_SOURCES,
@@ -459,6 +459,8 @@ def stage(repo, commit, out, verify_only=False, *, owner_trees=False, fieldbook=
             if oid is None:
                 raise ValueError(f"Missing tracked dependency: {source}")
             data = blobs.read(oid)
+            if source == FIELDBOOK_MARKER and data != FIELDBOOK_MARKER_BYTES:
+                raise ValueError("Invalid exact fieldbook marker bytes")
             if source.endswith(".glb"):
                 if source in TOOL_MODELS:
                     names = {node.get("name") for node in glb_document(data, source)["nodes"]}

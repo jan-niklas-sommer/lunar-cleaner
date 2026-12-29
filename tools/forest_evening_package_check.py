@@ -34,7 +34,7 @@ import struct
 import posixpath
 from urllib.parse import unquote, urlsplit
 from forest_weather_assets import check_weather_manifest
-from forest_fieldbook_assets import check_fieldbook_manifest
+from forest_fieldbook_assets import FIELDBOOK_MARKER, FIELDBOOK_MARKER_BYTES, check_fieldbook_manifest
 from forest_owner_tree_bank import (
     OWNER_TREE_COMMIT, OWNER_TREE_SOURCE_LABEL, OWNER_TREE_RUNTIME,
     OWNER_TREE_MATERIAL_RUNTIME, OWNER_TREE_STEMS, ORIGINAL_NATURE_SOURCE,
@@ -339,6 +339,8 @@ def verify_assets(manifest:Path, repo:Path, source:str, approved_audio_commit:st
         expected_oid = asset.git_blob if asset else tree.get(src)
         require(expected_oid==blob,f"Manifest Git blob differs from source commit: {src}")
         path=safe_file(root,rel)
+        if src == FIELDBOOK_MARKER:
+            require(expected_bytes == len(FIELDBOOK_MARKER_BYTES) and path.stat().st_size == len(FIELDBOOK_MARKER_BYTES) and path.read_bytes() == FIELDBOOK_MARKER_BYTES, "Invalid exact fieldbook marker bytes")
         n,sha,computed=hashes(path,blob_length=len(blob))
         require((n,sha,computed)==(expected_bytes,expected_sha,blob),f"Runtime asset bytes/digest mismatch: {rel}")
         total+=n

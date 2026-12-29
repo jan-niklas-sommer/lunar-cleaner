@@ -14,3 +14,5 @@ Erst nach Freigabe CPU-/Paket-Sammelrunde: stage mit --fieldbook --rev <commit>
 in ein neues isoliertes Ziel, verify-only mit demselben Modus. Den unabhängigen
 Paketprüfer mit --fieldbook und passenden echten Native-Belegen aufrufen.
 Keine Dateien kopiert, kein Paket gebaut, keine Tests ausgeführt.
+
+Korrektur: zusaetzlich ein getrackter 18. Asset-Eintrag, fieldbook-profile.txt mit exakt forest-fieldbook-v1 + LF, um das native Assetprofil ohne neue serde_json-Abhaengigkeit zu belegen. Stage und unabhängiger Prüfer vergleichen dessen exakte Bytes. Originale 17 PNGs unveraendert.
