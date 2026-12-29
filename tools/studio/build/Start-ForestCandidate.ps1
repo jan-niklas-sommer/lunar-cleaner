@@ -96,7 +96,7 @@ try {
         foreach($relative in @('studio/e169/sky.wesl','studio/skybox-probe/painted.wesl','studio/skybox-probe/cloud-relief.png',
             'studio/e176/precip.wesl','studio/e177/frost_edge.png','studio/ambience/ice_storm.wav','studio/ambience/hangar_air.wav',
             'audio/world/motion_reserve.wav','forest_preview/global_ground.wesl','forest_preview/global_water.wesl',
-            'forest_preview/global_wet_mirror.wesl','forest_preview/global_heat_shimmer.wesl')){
+            'forest_preview/global_wet_mirror.wesl','forest_preview/global_heat_shimmer.wesl','shaders/e154_wear_surface.wesl')){
             $p=Join-Path $assets $relative;No-Reparse $p
             if(!(Test-Path -LiteralPath $p -PathType Leaf) -or (Get-Item -LiteralPath $p).Length -lt 1){
                 throw "Selected visual candidate original input missing: $relative"}
@@ -182,6 +182,9 @@ try {
         # fog requires actual volumetric weather. FOREST_WEATHER=1 and the
         # actual E235 originals are already required. The initial Balanced
         # profile is unchanged: the real in-game Settings selects High/Low.
+        # Exact E154 shader/source is sealed in the new Fieldbook inventory.
+        # Do NOT enable FOREST_DRY_WEAR_CANDIDATE until its actual native
+        # installer is registered in the same successor source batch.
         foreach($key in @('FOREST_SSAO_CANDIDATE','FOREST_WATER_REFLECTION_CANDIDATE','FOREST_HEAT_SHIMMER_CANDIDATE',
             'FOREST_OUTDOOR_IBL_CANDIDATE','FOREST_COLOR_GRADING_CANDIDATE','FOREST_CABIN_FILL_CANDIDATE',
             'FOREST_VOLUMETRIC_FOG_CANDIDATE','FOREST_TERRAIN_FOG_CANDIDATE','FOREST_CLOUD_SHADE_CANDIDATE','FOREST_GRAPHICS_PROFILE_CANDIDATE')){
