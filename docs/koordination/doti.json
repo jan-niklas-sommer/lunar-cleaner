@@ -1925,33 +1925,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E268-CONFIRMED-INDUSTRY-VIEW",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_industry_view.rs",
-        "src/forest_planet/global_industry_state.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_supply.rs",
-        "src/forest_planet/global_automation.rs",
-        "docs/abnahme/E268-network-industry.md"
-      ],
-      "note": "Exact bounded typed read-only actual paid industry/robot view from existing closed authoritative owner, immutable actual terms, no guest mutation or bypass of Host admission/replication guards; independent codec source only",
-      "updated": "2026-12-29T17:27:30+00:00"
-    },
-    {
-      "task": "E255-LEAF-NATIVE-HOOK",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_session_leaf_palette.rs",
-        "docs/abnahme/E255-regional-leaf-palette.md"
-      ],
-      "note": "One existing hidden pending import event, same actual terrain, before native decor prepared; no new renderer or timing",
-      "updated": "2026-12-29T17:30:32+00:00"
-    },
-    {
       "task": "E263-LOCAL-CONTACT-PRESENTATION",
       "slot": 2,
       "state": "working",
@@ -1974,6 +1947,43 @@
       ],
       "note": "Explicit fixed reviewed effect flag allowlist for existing native graphic setting, starts Balanced; no arbitrary inherited env, no default switch or change to profile and role",
       "updated": "2026-12-29T17:35:27+00:00"
+    },
+    {
+      "task": "E268-INDUSTRY-V14-READ",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/transport.rs",
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_industry_view.rs",
+        "docs/abnahme/E268-network-industry.md"
+      ],
+      "note": "Exact optional bounded confirmed read-only V14 on existing real binding/worker and FRINDVW1 opaque verified view; no guest write/robot admission or default route",
+      "updated": "2026-12-29T17:35:47+00:00"
+    },
+    {
+      "task": "E267-JETPACK-MOVEMENT",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_jetpack.rs",
+        "src/forest_planet/global_movement.rs",
+        "docs/abnahme/E267-jetpack.md"
+      ],
+      "note": "Actual versioned original jetpack terms, verified movement substep in existing terrain/solid/HD sweep+swim gate, old None unchanged; no purchase bypass, native integration later",
+      "updated": "2026-12-29T17:35:47+00:00"
+    },
+    {
+      "task": "E255-FOREST-CALLS",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_audio.rs",
+        "docs/abnahme/E255-forest-calls.md"
+      ],
+      "note": "Actual original CC0 forest call audio, same current released crown exterior/weather and existing bounded ambience voice, actual deterministic phase and no fake bird",
+      "updated": "2026-12-29T17:35:48+00:00"
     }
   ],
   "acks": [
@@ -2035,5 +2045,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:35:29+00:00"
+  "reported_at": "2026-12-29T17:35:48+00:00"
 }
