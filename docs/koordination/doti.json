@@ -1719,18 +1719,6 @@
       "updated": "2026-12-29T14:03:33+00:00"
     },
     {
-      "task": "E254-REFLECTION-CANDIDATE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_water.rs",
-        "assets/forest_preview/global_water.wesl",
-        "docs/abnahme/E254-reflection-candidate.md"
-      ],
-      "note": "Exact source frozen; GPU/shader/visual proof required, default disabled.",
-      "updated": "2026-12-29T14:24:57+00:00"
-    },
-    {
       "task": "E281-SWEPT-MOVEMENT",
       "slot": null,
       "state": "ready",
@@ -1788,15 +1776,15 @@
     },
     {
       "task": "E251-WET-OBJECT-MATERIAL",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_object_wetness.rs",
         "assets/forest_preview/global_object_wetness.wesl",
         "docs/abnahme/E251-object-wetness.md"
       ],
-      "note": "Exact journal-driven real original opaque material localized wetness, no central edits or fake hit/award; bounded active state",
-      "updated": "2026-12-29T15:01:17+00:00"
+      "note": "65dc0056 original localized journal-driven wetness source; native declaration being attached by V9 visual owner",
+      "updated": "2026-12-29T15:12:36+00:00"
     },
     {
       "task": "E248-GUEST-STORY-RENEW",
@@ -1869,6 +1857,19 @@
       ],
       "note": "Actual host-confirmed V9 async purchase/equip and read-only catalog/wallet through existing fieldbook; no double enable, no new owner",
       "updated": "2026-12-29T15:10:03+00:00"
+    },
+    {
+      "task": "E254-ACTUAL-WATER-RINGS",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_water.rs",
+        "assets/forest_preview/global_water.wesl",
+        "examples/support/forest_session_water_rings.rs",
+        "docs/abnahme/E254-water-rings.md"
+      ],
+      "note": "Actual confirmed shallow submerged heat receipt only, bounded local radial water ring material, existing water clipped surfaces; no false shore splash",
+      "updated": "2026-12-29T15:12:37+00:00"
     }
   ],
   "acks": [
@@ -1930,5 +1931,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:10:04+00:00"
+  "reported_at": "2026-12-29T15:12:38+00:00"
 }
