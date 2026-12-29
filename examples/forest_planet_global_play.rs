@@ -991,10 +991,11 @@ impl NativeSessionPlay {
     /// schema-4 Solo storage power. No older-slot migration/fallback world.
     fn open_extended(request:NativeSessionRequest,root:&Path,terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,
         support:&WorldSupport,direction:DVec3,heading:DVec3,industry:bool,configured_heat:bool,host_fleet:bool,storage_power:bool,
-        normal:Option<(&preview_world_support::NormalHomebasePlan,&VerifiedOwnerTreeBank)>,equipment_v9:bool,equipment_v10:bool,
+        normal:Option<(&preview_world_support::NormalHomebasePlan,&VerifiedOwnerTreeBank)>,equipment_v9:bool,equipment_v10:bool,remote_breath_v11:bool,
         witness:&impl global_extended_checkpoint::ExtendedSceneWitness)->Result<NativeExtendedPrepared,String>{
         use global_extended_owner::{ExtendedSelection,ExtendedSessionOwner,ResearchProfileSource};
         let solo=matches!(&request,NativeSessionRequest::Solo {..});
+        if remote_breath_v11&&(storage_power||normal.is_some()){return Err("V11 Host breath requires an explicit network-compatible extended profile".into());}
         if equipment_v10&&(equipment_v9||!configured_heat||storage_power||normal.is_some()){
             return Err("V10 requires the explicit configured extended network capability without V9 or a Solo-only profile".into());
         }
@@ -1053,6 +1054,10 @@ impl NativeSessionPlay {
             // complete with the authenticated peer; no V10-to-V9 fallback.
             if equipment_v10{bridge.enable_guest_equipment_v10()?;}
             else if equipment_v9{bridge.enable_guest_equipment_v9()?;}
+            // V11 is an independently negotiated read-only accepted Host
+            // Hauch presentation lane. Never replace V8/V9/V10 or authorize
+            // a new action; opt in before controls/first poll/invitation.
+            if remote_breath_v11{bridge.enable_remote_host_breath_v11()?;}
         }
         // The selected standalone marker must come from the SAME immutable
         // actual normal owner as its original geometry and HD tree bank. Do
@@ -1247,6 +1252,14 @@ fn main() -> AppExit {
         "V9 equipment requires explicit compatible extended fieldbook builds");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_GUEST_CONFIGURED_V10").is_none_or(|v|v=="0"),
         "V10 equipment requires explicit compatible configured extended fieldbook builds");
+    assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_HOST_BREATH_V11").is_none_or(|v|v=="0"),
+        "V11 Host breath requires explicit compatible extended fieldbook builds");
+    assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_NORMAL_STATION").is_none_or(|v|v=="0"),
+        "selected normal station requires its explicit fieldbook profile");
+    assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_NORMAL_STATION_COMPACT").is_none_or(|v|v=="0"),
+        "Compact V5 station requires its explicit fieldbook profile");
+    assert!(fieldbook||std::env::var_os("FOREST_BOOK_COMPACT_STATION_SOLO_SLOT").is_none(),
+        "Compact V5 station slot requires explicit fieldbook profile");
     let normal_world=match std::env::var_os("FOREST_FIELDBOOK_NORMAL_WORLD"){
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_FIELDBOOK_NORMAL_WORLD must be 0 or 1"),

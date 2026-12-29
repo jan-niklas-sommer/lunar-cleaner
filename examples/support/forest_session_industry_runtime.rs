@@ -11,6 +11,8 @@ use native_industry::{NativeSessionIndustry,OfferId,BookAction,Availability,Acti
 use native_industry_scene::{IndustryModels,IndustryPresentation,IndustryScene,BuildCandidate};
 use native_robots::{RobotModels,RobotPresentation,RobotScene};
 use global_automation::{RobotId,RobotKind,RobotActivity};
+#[path="forest_session_station_runtime.rs"]
+mod station_runtime;
 
 #[derive(Clone,Copy)]
 enum Candidate{Building(BuildCandidate),Robot{kind:RobotKind,ground:DVec3}}
@@ -27,7 +29,8 @@ pub(super) fn home_direction(world:&World)->Result<DVec3,String>{
 pub(super) fn install(app:&mut App,industry:bool)->Result<(),String>{
     let home=home_direction(app.world())?;
     app.insert_resource(IndustryInput{home,pending:None,offer:None})
-        .init_resource::<NativeSessionIndustry>().init_resource::<IndustryPresentation>().init_resource::<RobotPresentation>();
+        .init_resource::<NativeSessionIndustry>().init_resource::<IndustryPresentation>().init_resource::<RobotPresentation>()
+        .init_resource::<station_runtime::NativeStationUi>();
     if industry{
         let bank=IndustryModels::load(app.world().resource::<AssetServer>());app.insert_resource(bank);
         let robots=RobotModels::load(app.world().resource::<AssetServer>());app.insert_resource(robots);
@@ -40,6 +43,7 @@ pub(super) fn install(app:&mut App,industry:bool)->Result<(),String>{
 }
 pub(super) fn originals_ready(world:&World)->bool{IndustryModels::ready(world)&&native_gas::NativeGasSites::ready(world)&&RobotModels::ready(world)}
 pub(super) fn clear(world:&mut World){
+    station_runtime::clear(world);
     if let Some(mut input)=world.get_resource_mut::<IndustryInput>(){input.clear();}
     if let Some(mut industry)=world.get_resource_mut::<NativeSessionIndustry>(){industry.clear();}
     if world.contains_resource::<IndustryPresentation>(){world.resource_scope(|w,mut p:Mut<IndustryPresentation>|p.clear(w));}
@@ -142,6 +146,7 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
     if world.resource::<cozy_menu::FieldState>().is_hidden()||world.resource::<cozy_menu::FieldState>().page!=cozy_menu::Page::Industry
         ||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()){return Err("Lokaler Feldbuch-Zugang nicht bestaetigt.".into());}
     match command{
+        Command::QuoteStation{..}|Command::ConfirmStation{..}=>Err("Originalstation braucht den aktuellen exklusiven Stationsauftrag.".into()),
         Command::QuoteStorage|Command::QuoteSolar{..}|Command::QuoteGasTap{..}|Command::QuotePipeline{..}=>{
             let kind=match command{Command::QuoteStorage=>BuildKind::Speicher,Command::QuoteSolar{storage_id}=>BuildKind::Solarzelle{speicher:BuildingId(storage_id)},
                 Command::QuoteGasTap{field_id}=>BuildKind::Gasanschluss{field:GasFieldId(field_id)},Command::QuotePipeline{from_id}=>BuildKind::Pipeline{from:BuildingId(from_id)},_=>unreachable!()};
@@ -258,6 +263,13 @@ fn tick_with_optional_storage(world:&mut World,play:&mut NativeSessionPlay,owner
 /// accepted tick. Root's same frame finalizer always runs afterwards.
 pub(super) fn dispatch(world:&mut World,contacts:&mut SystemState<SceneContactQuery>){
     if !world.contains_resource::<NativeSessionPlay>()||!world.contains_resource::<ExtendedSessionOwner>(){return;}
+    // The station physical inspection uses the actual installed owner and
+    // same canonical frame. Consume only its exact command from this one
+    // existing pending slot before ordinary industry owner resource scopes.
+    let pending=world.resource::<IndustryInput>().pending;
+    let station=pending.filter(|(_,c)|station_runtime::is_command(*c));
+    if station.is_some(){world.resource_mut::<IndustryInput>().pending=None;}
+    station_runtime::dispatch(world,station,pending.is_some()&&station.is_none());
     world.resource_scope(|world,mut play:Mut<NativeSessionPlay>|{
         world.resource_scope(|world,mut owner:Mut<ExtendedSessionOwner>|{
             world.resource_scope(|world,mut adapter:Mut<NativeSessionIndustry>|{
@@ -341,6 +353,8 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
     }));
     summary.push('\n');summary.push_str(actual_charge.as_deref().or(scanner.as_deref()).unwrap_or("Gasnetz: kein Gasverbraucher"));
     let mut options=Vec::new();
+    let selected_station=owner.is_some_and(|o|o.station_selection().is_some());
+    if selected_station{if let Some((station_summary,station_options))=station_runtime::options(world){summary=station_summary;options.extend(station_options);}}
     for &kind in &data.supply.build_targets{let (command,detail)=match kind{
         BuildKind::Speicher=>(Command::QuoteStorage,if owner.is_some_and(|o|o.storage_power_enabled()){"Freien Boden anvisieren; versorgt spaeter geparkte Fahrzeuge."}else{"Auf freien Bodenplatz zielen; echtes Angebot pruefen."}),
         BuildKind::Solarzelle{speicher}=>(Command::QuoteSolar{storage_id:speicher.0},"Auf freien Bodenplatz zielen; Solarkabel wird geprueft."),
@@ -350,7 +364,7 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
         options.push(ForestIndustryOption{title:build_title(kind),detail:detail.into(),availability:availability(&data.supply.access),enabled:data.supply.access.enabled()&&input.pending.is_none(),command});
     }
     let robots_available=play.is_some_and(|p|p.bridge.role()==SessionRole::Solo&&RobotModels::ready(world))&&data.robotics.access.enabled();
-    for (large,title) in [(false,"Kleiner Roboter"),(true,"Grosser Roboter")]{
+    for (large,title) in [(false,"Kleiner Roboter"),(true,"Grosser Roboter")].into_iter().filter(|_|!selected_station){
         options.push(ForestIndustryOption{title:title.into(),detail:"Auf einen freien Bodenplatz zielen; echtes Angebot pruefen.".into(),
             availability:if robots_available{availability(&data.robotics.access)}else{"Nur echter Solo-Roboterbetrieb".into()},enabled:robots_available&&input.pending.is_none(),command:Command::QuoteRobot{large}});
     }

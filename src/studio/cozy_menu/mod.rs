@@ -153,6 +153,8 @@ pub enum ForestIndustryCommand {
     PauseRobot{robot_id:u32,paused:bool},
     CancelRobot{robot_id:u32},
     ConfirmOffer{serial:u64},
+    QuoteStation{target:u8},
+    ConfirmStation{target:u8,review:u64},
     PurchaseRank{track:u8,rank:u8},
 }
 #[derive(Clone,Debug,PartialEq,Eq)]
@@ -1289,7 +1291,7 @@ fn rebuild(
                     text(&mut c,p,&a,&option.title,83.,323.,426.,27.,true,INK);
                     let e=text(&mut c,p,&a,&option.detail,83.,364.,426.,19.,false,INK);c.entity(e).insert(IndustryValue::Detail);
                     let e=text(&mut c,p,&a,&option.availability,83.,417.,426.,18.,false,SECONDARY);c.entity(e).insert(IndustryValue::Availability);
-                    let caption=match option.command {ForestIndustryCommand::ConfirmOffer{..}=>"Kauf bestätigen",
+                    let caption=match option.command {ForestIndustryCommand::ConfirmOffer{..}|ForestIndustryCommand::ConfirmStation{..}=>"Kauf bestätigen",
                         ForestIndustryCommand::PurchaseRank{..}=>"Rang erforschen", ForestIndustryCommand::AssignRobot{..}=>"Route zuweisen", ForestIndustryCommand::PauseRobot{paused:true,..}=>"Pausieren", ForestIndustryCommand::PauseRobot{paused:false,..}=>"Fortsetzen", ForestIndustryCommand::CancelRobot{..}=>"Auftrag beenden",_=>"Angebot prüfen"};
                     let e=action_sized(&mut c,p,&a,Action::IndustryOrder,caption,"icon-settings",463.,true,0,55.);
                                         if let Some(world)=data.world.filter(|_|option.enabled) {

@@ -137,7 +137,7 @@ pub(super) struct NativeStationInspection {
     frost_scan:Option<StationFrostScan>,
 }
 #[derive(Clone,Copy,Debug)]
-pub(super) struct NativeStationQuote {pub quote:StationQuoteRead,pub checked_tiles:Option<(u64,u64)>}
+pub(super) struct NativeStationQuote {pub quote:StationQuoteRead,pub checked_tiles:Option<(u64,u64)>,pub physical_ready:bool}
 /// Opaque actual prepared paid-root/readiness half of the future combined
 /// station activation proof. Not a Fleet/tree-collision proof by itself;
 /// must remain bound to the exact quarantined owner and unchanged guard.
@@ -441,9 +441,13 @@ impl NativeStationInspection {
     pub(super) fn quote(&mut self,world:&World,play:&NativeSessionPlay,authority:Option<&dyn StationAuthorityRead>,target:StationStage)
         ->Result<NativeStationQuote,String>{
         let preliminary=global_station::quote_station(&self.selection,target,authority,None,StationQuoteStatus::AwaitingAsset);
-        if preliminary.status!=StationQuoteStatus::AwaitingAsset{return Ok(NativeStationQuote{quote:preliminary,checked_tiles:None});}
+        if preliminary.status!=StationQuoteStatus::AwaitingAsset{return Ok(NativeStationQuote{quote:preliminary,checked_tiles:None,physical_ready:false});}
         let (status,checked_tiles,witness)=self.inspect_actual(world,play,authority.ok_or("actual station owner unavailable")?,target)?;
-        Ok(NativeStationQuote{quote:global_station::quote_station(&self.selection,target,authority,witness.as_ref(),status),checked_tiles})
+        let quote=global_station::quote_station(&self.selection,target,authority,witness.as_ref(),status);
+        // Explicit physical witness only. A generic blocked support/checkpoint
+        // status alone is not a real reviewed worksite or a purchase button.
+        let physical_ready=witness.is_some()&&quote.status==StationQuoteStatus::AwaitingSupportAndCheckpoint;
+        Ok(NativeStationQuote{quote,checked_tiles,physical_ready})
     }
     /// Recompute physical/authorization witness on the actual confirmed
     /// click, not a held UI preview. Produces no debit; caller must use the
