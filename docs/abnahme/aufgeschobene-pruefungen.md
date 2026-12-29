@@ -155,3 +155,5 @@ Die pauschale Aussage im historischen Kopf ueber nicht gestartete Prueflaeufe be
 
 
 **29.12. E254 source-complete (f0651dcf, 182b507b):** current actual water optics, bounded water/wet-ground reflection and sky fallback, real heat/swim/confirmed weather contact rings in same pool. E250 real High candidate opt-in vs Medium/Low, actual day/evening/near/LOD and wet/ice transitions, unchanged frost/physics/payment, measured GPU/VRAM; E256 default selection only after supported native proof. No native PASS.
+
+**29.12. E251 source-complete (de5cba6c, 50cb5964, 5743a210):** original actual snow/cap C/N/ORM, analytical icicle PBR, paid ground and bounded authored roof/bark contact wetness, exact dry restoration, bounded visual drips, inner edges and rivulets. E250 real camera/LOD/seed Hauch and wet/dry cases, High/Low and GPU/CPU/payout unchanged; no wet unsupported interior/foliage; E255 leaf scatter separate. No native PASS.
