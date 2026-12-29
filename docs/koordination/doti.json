@@ -1916,19 +1916,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E249-ACTUAL-REMOTE-STRUCTURE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_peer_support.rs",
-        "src/forest_planet/global_peer_movement.rs",
-        "examples/forest_global_peer_support_cpu.rs",
-        "docs/abnahme/E249-native-peer-structure-support.md"
-      ],
-      "note": "Reuse actual existing canonical bounded remote WorldSupport original geometry per authoritative current peer checkpoint/frame and exact same terrain/layout, no shared recipe/source changes, no fake clear or remote heat",
-      "updated": "2026-12-29T18:53:37+00:00"
-    },
-    {
       "task": "E268-ACTUAL-ROBOT-PLANE-NATIVE",
       "slot": 3,
       "state": "working",
@@ -1967,22 +1954,6 @@
       "updated": "2026-12-29T18:59:42+00:00"
     },
     {
-      "task": "E249-ACTUAL-HD-BOOTSTRAP",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "examples/support/forest_session_hd_network_activation.rs",
-        "docs/abnahme/E249-hd-network-geometry.md"
-      ],
-      "note": "Exact real opaque selected proof and confirmed read-only Guest bootstrap, genuine in-progress lower recovery read to rearm quarantine, no stale input/payout; no central yet",
-      "updated": "2026-12-29T19:01:14+00:00"
-    },
-    {
       "task": "E256-ACTUAL-STAGED-FLEET-LOD",
       "slot": 5,
       "state": "working",
@@ -1996,6 +1967,19 @@
       ],
       "note": "One exact original hidden PendingRig verified complete ready source before actual old canonical Rig promotion, same motion, fixed hysteresis and seated LOD0, no old despawn hole or duplicate collision/shadow/audio; fade separate",
       "updated": "2026-12-29T19:01:59+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-PEER-HOST-CONTROLS",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_peer_support.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "docs/abnahme/E249-native-peer-structure-support.md"
+      ],
+      "note": "Exact selected actual same verified original normal Homebase plan+layout union, one host controls bound support and authenticated ordered connection/movement cycle, strict near actual proof, no central/native side changes or remote heat claim",
+      "updated": "2026-12-29T19:04:03+00:00"
     }
   ],
   "acks": [
@@ -2060,5 +2044,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:01:59+00:00"
+  "reported_at": "2026-12-29T19:04:04+00:00"
 }
