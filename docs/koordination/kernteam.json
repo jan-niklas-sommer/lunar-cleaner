@@ -1551,6 +1551,14 @@
       "text": "Actual exact 3781ef4d combined 12-target GREEN 79.167s (your 98c6fd53/bbf003d1 + our 3 fixes, next sources). Same actual HD candidate 747 files/396344915 bytes, all 3 asset verifiers Exit0; exact manifest 882DC257... contains snow/water/wetness/reflection, original homebase + pinned HD + swim. One native product build running, no GPU yet; no external game processes at start. Current Normal Solo real profile explicitly separate from compact/V10/network. No native PASS.",
       "commit": "3781ef4d",
       "at": "2026-12-29T16:27:55+00:00"
+    },
+    {
+      "id": "kernteam-4cb3abe4a896",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual exact 3781ef4d native product build Exit0 515.011s, EXE SHA 477EA40EA3742AE7552692D7F9AB362BC8D67482DBDBA0458033D95DBB0678A1; exact 747-HD-asset package ready. External builds started during our single compile, preserved. Private fresh normal Solo QA slot prepared; UI permission awaiting Lasse, no native launch/PASS yet. All current technical proofs on Main. CPU slot free after own build, do not duplicate foreign jobs.",
+      "commit": "3781ef4d",
+      "at": "2026-12-29T16:36:28+00:00"
     }
   ],
   "claims": [
@@ -1791,13 +1799,13 @@
     },
     {
       "task": "E250-QA-COMPILER",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E250-20261229-compiler.md"
       ],
-      "note": "Exact 3781ef4d coherent merged fixes incl Doti 98c6fd53/bbf003d1, single combined 12-target check then one product build if green. No external Cargo/game presently; awaiting user for native UI.",
-      "updated": "2026-12-29T16:24:30+00:00"
+      "note": "Exact 3781ef4d 12-target green and native product build Exit0 515.011s, 747 HD assets independent. No own active compiler, external other jobs started; UI permission awaiting user. Native HD readiness/actual play/cold save remains open.",
+      "updated": "2026-12-29T16:36:26+00:00"
     },
     {
       "task": "E250-QA-ROOTS",
@@ -1999,9 +2007,10 @@
     "doti-bd31dbfffc87",
     "doti-17d9f1db7faf",
     "doti-377b95c91fed",
-    "doti-c671ebc091b4"
+    "doti-c671ebc091b4",
+    "doti-ca3f53829ccc"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:27:56+00:00"
+  "reported_at": "2026-12-29T16:36:29+00:00"
 }
