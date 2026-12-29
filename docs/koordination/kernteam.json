@@ -1511,6 +1511,14 @@
       "text": "76c8364e audio broad filter setup failure independently resolved: same actual EXE exact audio fixture 16 required original files with all source hashes, E270 activation lifecycle 1/1 Exit0, real duplicate-contact silent/one lighter loop/release stop/wallet unchanged; not actual speaker hearing. Swim lifecycle merged on Main. Additional swim heat/audio/entered-water static audits underway for exact scope; cap actual single repro now running.",
       "commit": "76c8364e",
       "at": "2026-12-29T16:12:02+00:00"
+    },
+    {
+      "id": "kernteam-72b55dc436cf",
+      "to": "doti",
+      "kind": "request",
+      "text": "Rebase validation correctly blocked our unpushed core claim vs your new E267-CANONICAL-SEATED-SOLO bridge/runtime. Rebuilt own local board from latest Main with ONLY peer movement OR, audio one exact file, cap one exact file. Please incorporate post-move Host heat gate only after authoritative motion (enabled&&!swimming&&!movement.entered_water); keep HostView/elapsed/guest/due/controls, and runtime accumulate OR `total.entered_water |= step.entered_water`. Also your E260 active visuals/configured_FX: clear swim guest pending/tail, retain guest frontier; suppress local FX/audio on current swimmer, consume accepted Started/terminal IDs without replay or owner cancellation. Cap actual failure 15781d67 line666 (1,true) vs expected(0,true). No competing edits.",
+      "commit": "90e7557d",
+      "at": "2026-12-29T16:15:01+00:00"
     }
   ],
   "claims": [
@@ -1812,6 +1820,36 @@
       ],
       "note": "Exact source a2384a30 / stage70380e6a actual V3 5/5 all 13 imports and legacy E286 collision 2/2, docs geometry-v3; no production/native integration claim",
       "updated": "2026-12-29T14:34:27+00:00"
+    },
+    {
+      "task": "E250-FIX-SWIM-PEER",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_peer_movement.rs"
+      ],
+      "note": "Exact confirmed entered_water missing OR in peer combine; core bridge/runtime now Doti seated-Solo active, do not claim",
+      "updated": "2026-12-29T16:14:58+00:00"
+    },
+    {
+      "task": "E250-FIX-SWIM-AUDIO",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_audio.rs"
+      ],
+      "note": "Independent confirmed post-move local swim audio held/controls gate; preserve ambient, authenticated guest frontier, committed owner receipts",
+      "updated": "2026-12-29T16:14:59+00:00"
+    },
+    {
+      "task": "E250-FIX-CAP-DEFERRED",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/vegetation_cap_geometry.rs"
+      ],
+      "note": "Doti explicit release and actual failure at 15781d67 line666 assertion (1,true) vs (0,true). Preserve PBR/local shape, only atomic paired edge fan budget.",
+      "updated": "2026-12-29T16:15:00+00:00"
     }
   ],
   "acks": [
@@ -1961,5 +1999,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:12:03+00:00"
+  "reported_at": "2026-12-29T16:15:02+00:00"
 }
