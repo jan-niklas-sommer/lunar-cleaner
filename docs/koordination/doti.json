@@ -1754,13 +1754,13 @@
     },
     {
       "task": "E281-HD-READ-READY",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "examples/support/forest_session_owner_trees.rs"
       ],
-      "note": "107a9681 freeze source actual current readiness and bounded curve helper; native activation ongoing",
-      "updated": "2026-12-29T14:57:05+00:00"
+      "note": "One exact system set for post-update normal camera/readiness ordering, no other changes",
+      "updated": "2026-12-29T15:05:12+00:00"
     },
     {
       "task": "E268-E281-NATIVE-SOLO",
@@ -1776,14 +1776,14 @@
     },
     {
       "task": "E248-TRUE-REST-MAP",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_map_adapter.rs",
         "src/forest_planet/global_map_ui.rs"
       ],
-      "note": "Exact positive remaining area even restored village and actual confirmed planet victory; no economy or progression mutation",
-      "updated": "2026-12-29T14:59:01+00:00"
+      "note": "80a1a3c6 correct exact remaining area, milestone and final map label; E250 native test pending",
+      "updated": "2026-12-29T15:05:11+00:00"
     },
     {
       "task": "E268-STATION-TERMS",
@@ -1903,5 +1903,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:02:50+00:00"
+  "reported_at": "2026-12-29T15:05:13+00:00"
 }
