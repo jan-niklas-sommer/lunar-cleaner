@@ -219,7 +219,27 @@ fn swept_wood_box(from:drive::MechanicalPose,to:drive::MechanicalPose,
 /// terrain/frost pose for reverse collision checks. No independent vehicle.
 #[derive(Clone,Copy)]
 pub(crate) struct FleetBodyRead{pose:drive::MechanicalPose,tier:usize,pad:f64,hd_wood:bool}
+fn vehicle_art_pad(i:usize,altitude:f64,clearance:f64)->f64{
+    if i==PLANE&&altitude>clearance{let e=ENVELOPES[i];2.*e.half_x.hypot(e.top)*0.09_f64.sin()}
+    else if i==UFO{0.22}else{0.}
+}
 impl FleetBodyRead{
+    /// Geometry-only counterpart of the same selected original hull. Native
+    /// must first validate the exact authenticated current V17 wire/profile
+    /// and original model bank. This read never creates a Guest Fleet or
+    /// grants movement, seat, heat, Garage or payment authority.
+    pub(crate) fn from_confirmed_hd_wire(rig:crate::transport::FleetRigPose,profiles:&FleetProfiles)->Result<Self,String>{
+        let i=rig.tier.index();let p=profiles.tiers.get(i).ok_or("actual remote original tier missing")?;
+        let origin=DVec3::from_array(rig.origin_body);let forward=DVec3::from_array(rig.forward);let up=DVec3::from_array(rig.up);
+        if rig.generation==0||crate::transport::FleetTier::from_profile_id(&p.id)!=Some(rig.tier)
+            ||!origin.is_finite()||origin.length_squared()<=1.||!forward.is_normalized()||!up.is_normalized()
+            ||forward.dot(up).abs()>1e-6||up.dot(origin.normalize())<=0.
+            ||!rig.altitude_m.is_finite()||!(0. ..=p.max_altitude_m).contains(&rig.altitude_m){
+            return Err("invalid confirmed remote original mechanical basis".into());}
+        let right=forward.cross(up).try_normalize().ok_or("actual remote chassis right basis missing")?;
+        Ok(Self{pose:drive::MechanicalPose{origin,forward,up,right},tier:i,pad:0.03+vehicle_art_pad(i,rig.altitude_m,profiles.clearance_m),hd_wood:true})
+    }
+
     /// Same actual stationary combined original hull and articulation bound
     /// already owned by FleetBodyRead. Door operations consume these exact
     /// body-space OBBs only; no pose, wallet, collision or drive mutation.
@@ -299,9 +319,7 @@ impl Fleet {
     // pose remains unchanged; a visible wing or bobbing saucer cannot clip
     // a paid model merely because the angle/phase is cosmetic.
     fn art_collision_pad(&self,i:usize,altitude:f64)->f64{
-        if i==PLANE&&altitude>self.profiles.clearance_m{
-            let e=ENVELOPES[i];2.*e.half_x.hypot(e.top)*0.09_f64.sin()
-        }else if i==UFO{0.22}else{0.}
+        vehicle_art_pad(i,altitude,self.profiles.clearance_m)
     }
     /// One actual prospective mechanic substep/standstill from an explicit
     /// unified HD movement owner. No old tree probes or profile activation

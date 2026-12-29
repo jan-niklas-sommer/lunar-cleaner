@@ -84,10 +84,10 @@ impl FleetCabinRead<'_, '_>{
         let gate=self.live.gate.as_deref()?;let owner=self.live.owner.as_deref()?;let bank=self.live.bank.as_deref()?;let models=self.live.models.as_deref()?;
         let stream=self.live.stream.as_deref()?;let world=play.bridge.extended_world_identity()?;let (tier,dir,_,_)=fleet.wood_pose_key()?;
         let path=VerifiedHdFleetModelBank::model_path(tier,0)?;
-        if play.bridge.role()!=SessionRole::Solo||!fleet.cabined_cockpit_selected()||!gate.is_active(play)||!gate.owns_seat(play,fleet)
-            ||fleet.hd_wood_world()!=Some(world)||owner.world_identity()!=world||owner.station_selection().is_none()||owner.station_activation_pending()
-            ||owner.fault().is_some()||owner.station_fleet_model_tag()!=bank.profile_tag()||owner.station_fleet_model_terms()!=bank.frozen_bytes()
-            ||owner.normal_tree_profile_tag()!=play.normal_tree_tag||play.normal_tree_tag.is_none()
+        if !fleet.cabined_cockpit_selected()||!gate.is_active(play)||!gate.owns_seat(play,fleet)||!gate.station_attachment_current(play,fleet,bank)
+            ||fleet.hd_wood_world()!=Some(world)||owner.station_activation_pending()
+            ||!play.normal_tree_tag.is_some_and(|tag|hd_station_owner_matches(play,owner,world,tag))
+            ||owner.station_fleet_model_tag()!=bank.profile_tag()||owner.station_fleet_model_terms()!=bank.frozen_bytes()
             ||self.live.trees.as_deref()?.profile_tag()!=play.normal_tree_tag||!models.tier_ready(bank,tier)
             ||!stream.observers_ready()||stream.stats().last_error.is_some()||stream.frame()!=pilot.frame
             ||pilot.dir.distance_squared(dir)>1e-20||view.center.is_none_or(|d|d.distance_squared(dir)>1e-20)

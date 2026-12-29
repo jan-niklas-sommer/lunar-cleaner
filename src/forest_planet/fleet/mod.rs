@@ -36,6 +36,7 @@ pub(super) enum FleetArtSet {Joints,DriverView}
 #[derive(Resource,Default)]
 pub(super) struct RemoteFleetArtRead {
     binding:Option<(replica::WorldIdentity,FleetProfiles)>,
+    hd_model_terms:Option<(u64,Vec<u8>)>,
     frame:Option<RemoteFleetArtFrame>,
 }
 #[derive(Clone,Copy)]
@@ -61,7 +62,14 @@ impl RemoteFleetArtRead {
         }
         self.binding=Some((world,profiles));self.frame=None;Ok(())
     }
-    pub(super) fn clear(&mut self){self.binding=None;self.frame=None;}
+    pub(super) fn bind_hd(&mut self,world:replica::WorldIdentity,profiles:FleetProfiles,tag:u64,terms:&[u8])->Result<(),String>{
+        if tag==0||terms.is_empty(){return Err("actual remote original HD Fleet terms missing".into());}
+        self.bind(world,profiles)?;self.hd_model_terms=Some((tag,terms.to_vec()));Ok(())
+    }
+    pub(super) fn matches_hd_bank(&self,world:replica::WorldIdentity,tag:Option<u64>,terms:Option<&[u8]>)->bool{
+        self.profiles_for(world).is_some()&&self.hd_model_terms.as_ref().is_some_and(|(t,b)|tag==Some(*t)&&terms==Some(b.as_slice()))
+    }
+    pub(super) fn clear(&mut self){self.binding=None;self.hd_model_terms=None;self.frame=None;}
     pub(super) fn hide(&mut self){self.frame=None;}
     pub(super) fn profiles_for(&self,world:replica::WorldIdentity)->Option<&FleetProfiles>{
         self.binding.as_ref().and_then(|(id,p)|(*id==world).then_some(p))
@@ -355,18 +363,22 @@ impl Fleet {
             return Err("unowned/foreign/researched Host fleet wire state".into());
         }
         let tier=FleetTier::from_profile_id(&p.id).ok_or("unknown actual fleet wire tier")?;
-        let mut pose=self.pose(world,frame,frost,0.);
-        // Local Cessna art banks cosmetically with current steering. A modal
-        // stop can zero steering without advancing the authoritative frame;
-        // the mechanical wire basis must therefore exclude that art offset.
-        if i==PLANE&&self.altitude>self.profiles.clearance_m{
-            pose.rotate_local_z(self.steer as f32*0.18);
-        }
-        let to_body_vec=|v:Vec3|(frame.local_to_body(v.as_dvec3())-frame.origin_body()).try_normalize();
-        let origin=frame.local_to_body(pose.translation.as_dvec3());
-        let forward=to_body_vec(pose.rotation*(-Vec3::Z)).ok_or("invalid actual chassis forward")?;
-        let up=to_body_vec(pose.rotation*Vec3::Y).ok_or("invalid actual chassis up")?;
-        if !origin.is_finite(){return Err("invalid actual chassis origin".into());}
+        let (origin,forward,up)=if self.hd_wood_world.is_some(){
+            // V17 original chassis uses the exact same mechanical body as its
+            // local paid hull and peer-foot collision, not cosmetic UFO lift
+            // or f32 roundtrip of a rebased displayed transform.
+            let body=drive::mechanical_pose(world,frost,i,p,self.dir,self.heading,self.altitude);
+            (body.origin,body.forward,body.up)
+        }else{
+            // Existing V6 path retains its previous exact representation.
+            let mut pose=self.pose(world,frame,frost,0.);
+            if i==PLANE&&self.altitude>self.profiles.clearance_m{pose.rotate_local_z(self.steer as f32*0.18);}
+            let to_body_vec=|v:Vec3|(frame.local_to_body(v.as_dvec3())-frame.origin_body()).try_normalize();
+            (frame.local_to_body(pose.translation.as_dvec3()),
+             to_body_vec(pose.rotation*(-Vec3::Z)).ok_or("invalid actual chassis forward")?,
+             to_body_vec(pose.rotation*Vec3::Y).ok_or("invalid actual chassis up")?)
+        };
+        if !origin.is_finite()||!forward.is_normalized()||!up.is_normalized(){return Err("invalid actual chassis origin/basis".into());}
         let work=if p.can_heat(){
             if !self.driven&&self.work.active{return Err("parked Host vehicle has active device".into());}
             let mode=match self.work.mode{Mode::Off=>FleetVisualMode::Off,Mode::Auto=>FleetVisualMode::Auto,Mode::Manual=>FleetVisualMode::Manual};

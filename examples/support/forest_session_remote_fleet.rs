@@ -133,6 +133,10 @@ fn art_row(play:&NativeSessionPlay,view:&WorldView,pilot:&Pilot,key:RigKey,root:
 
 fn current(play:&NativeSessionPlay,view:&WorldView,pilot:&Pilot)->Option<(RigKey,FleetRigPose,RemoteFleetWorkRead)> {
     if play.bridge.role()!=SessionRole::Guest||!play.bridge.fleet_pose_capability()||play.fatal_visual||play.bridge.fault().is_some(){return None;}
+    if play.bridge.hd_combined_network_terms().is_some()&&(play.bridge.hd_network_quarantined()
+        ||!play.bridge.guest_industry_topology_control_ready()||!play.history_ready||!play.snow_ready||view.center!=Some(pilot.dir)
+        ||play.object_scene_frame!=Some(pilot.frame)||play.object_guest_session!=play.bridge.guest_session()
+        ||play.object_stamp.is_none()||play.bridge.confirmed_object_read().and_then(|r|r.presentation_stamp())!=play.object_stamp){return None;}
     let hud=play.controls.hud(&play.bridge).ok()?;
     let snapshot=hud.confirmed_remote_fleet?;
     let rig=snapshot.vehicle?;
@@ -143,17 +147,28 @@ fn current(play:&NativeSessionPlay,view:&WorldView,pilot:&Pilot)->Option<(RigKey
 
 #[allow(clippy::too_many_arguments)]
 fn present(mut commands:Commands,assets:Res<AssetServer>,play:Option<Res<NativeSessionPlay>>,view:Res<WorldView>,pilot:Res<Pilot>,
-    mut roots:Query<(Entity,&RemoteFleetRig,&mut Transform,&mut Visibility,Option<&RemoteFleetAssetReady>,&mut RemoteFleetWorkRead)>,
-    mut pending:Local<Option<(RigKey,u8,WorldAssetRoot)>>,mut art:ResMut<RemoteFleetArtRead>,mut seat_read:Option<ResMut<RemoteFleetSeatRead>>){
+    mut roots:Query<(Entity,&RemoteFleetRig,&mut Transform,&mut Visibility,Option<&RemoteFleetAssetReady>,&mut RemoteFleetWorkRead,&WorldAssetRoot,Option<&WorldInstance>)>,
+    mut pending:Local<Option<(RigKey,u8,WorldAssetRoot)>>,mut art:ResMut<RemoteFleetArtRead>,mut seat_read:Option<ResMut<RemoteFleetSeatRead>>,
+    originals:(Option<Res<VerifiedHdFleetModelBank>>,Option<Res<NativeFleetOriginals>>,Res<Assets<WorldAsset>>,Res<WorldInstanceSpawner>)) {
     art.hide();
     if let Some(s)=seat_read.as_deref_mut(){s.current=None;}
+    let hd=play.as_deref().is_some_and(|p|p.bridge.hd_combined_network_terms().is_some());
+    let original=|tier:FleetTier,lod:u8,stamp:bool|->Option<WorldAssetRoot>{
+        originals.1.as_deref()?.original_source(originals.0.as_deref()?,&assets,&originals.2,tier.index(),lod,stamp)
+    };
     let read=play.as_deref().and_then(|p|current(p,&view,&pilot)).and_then(|(key,rig,work)|{
         let profiles=art.profiles_for(key.world)?;
+        if hd{
+            let bank=originals.0.as_deref()?;
+            if !art.matches_hd_bank(key.world,bank.profile_tag(),bank.frozen_bytes())||!originals.1.as_deref()?.tier_ready(bank,key.tier.index()){
+                return None;
+            }
+        }
         transform(pilot.frame,rig,profiles).map(|pose|(key,rig,work,pose))
     });
     let Some((key,rig,work,pose))=read else{
         *pending=None;
-        for (entity,_,_,_,_,_) in &mut roots {commands.entity(entity).try_despawn();}
+        for (entity,_,_,_,_,_,_,_) in &mut roots {commands.entity(entity).try_despawn();}
         return;
     };
     let d=arc(DVec3::from_array(rig.origin_body).normalize(),pilot.dir);
@@ -162,14 +177,16 @@ fn present(mut commands:Commands,assets:Res<AssetServer>,play:Option<Res<NativeS
     // loading of the same original chassis. A different generation/tier or
     // connection never retains old art. No double-render/z-fighting swap.
     let mut wanted_ready=None;let mut fallback=None;let mut wanted_exists=false;
-    for (entity,r,_,_,ready,_) in roots.iter(){
-        if r.key!=key{continue;}
-        if r.lod==lod {wanted_exists=true;if ready.is_some(){wanted_ready=Some(entity);}}
-        else if ready.is_some(){fallback=Some(entity);}
+    for (entity,r,_,_,ready,_,asset,instance) in roots.iter(){
+        if r.key!=key||hd&&original(key.tier,r.lod,false).is_none_or(|want|want.0.id()!=asset.0.id()){continue;}
+        let visible_ready=ready.is_some()&&(!hd||instance.is_some_and(|i|originals.3.instance_is_ready(**i)));
+        if r.lod==lod {wanted_exists=true;if visible_ready{wanted_ready=Some(entity);}}
+        else if visible_ready{fallback=Some(entity);}
     }
     let shown=wanted_ready.or(fallback);
-    for (entity,r,mut t,mut visibility,_,mut state) in &mut roots {
-        if r.key!=key || Some(entity)!=shown && !(wanted_ready.is_none()&&r.lod==lod) {
+    for (entity,r,mut t,mut visibility,_,mut state,asset,_) in &mut roots {
+        if r.key!=key||hd&&original(key.tier,r.lod,false).is_none_or(|want|want.0.id()!=asset.0.id())
+            ||Some(entity)!=shown && !(wanted_ready.is_none()&&r.lod==lod) {
             commands.entity(entity).try_despawn();continue;
         }
         *t=pose;*state=work;
@@ -178,7 +195,7 @@ fn present(mut commands:Commands,assets:Res<AssetServer>,play:Option<Res<NativeS
     if let Some((entity,play))=shown.zip(play.as_deref()){
         art.show(art_row(play,&view,&pilot,key,entity,rig,work,pose));
         if work.driven{
-            if let (Some(s),Ok((_,_,_,_,Some(ready),_)))=(seat_read.as_deref_mut(),roots.get(entity)){
+            if let (Some(s),Ok((_,_,_,_,Some(ready),_,_,_)))=(seat_read.as_deref_mut(),roots.get(entity)){
                 // Only this actual ready visible chassis generation and its
                 // unique imported Seat_Driver can present the Host pelvis.
                 s.current=Some(DriverSeatFrame{world:key.world,session:key.session,generation:key.generation,
@@ -190,11 +207,12 @@ fn present(mut commands:Commands,assets:Res<AssetServer>,play:Option<Res<NativeS
     if !matches!(pending.as_ref(),Some((k,l,_)) if *k==key&&*l==lod){
         // Same immutable owner asset path as actual local Fleet art, never a
         // generated substitute or a different rig catalogue.
-        let Some(path)=Fleet::wire_model_path(key.tier,lod) else{return;};
-        *pending=Some((key,lod,scene(&assets,path)));
+        let model=if hd{let Some(model)=original(key.tier,lod,true)else{return;};model}
+            else{let Some(path)=Fleet::wire_model_path(key.tier,lod)else{return;};scene(&assets,path)};
+        *pending=Some((key,lod,model));
     }
     let Some((_,_,model))=pending.as_ref() else{return;};
-    if !assets.is_loaded_with_dependencies(model.0.id()){return;}
+    if !assets.is_loaded_with_dependencies(model.0.id())||hd&&original(key.tier,lod,true).is_none_or(|want|want.0.id()!=model.0.id()){return;}
     commands.spawn((Name::new(format!("E267 Host vehicle {:?} lod{lod}",key.tier)),RemoteFleetRig{key,lod},
         work,model.clone(),pose,Visibility::Hidden,SceneContactTag::Ignore)).observe(loaded);
     *pending=None;
