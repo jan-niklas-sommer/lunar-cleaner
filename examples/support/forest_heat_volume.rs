@@ -42,14 +42,29 @@ impl Box3 {
     fn max_plane(self,p:Vec3,n:Vec3)->f32{let center=(self.lo+self.hi)*0.5;let half=(self.hi-self.lo)*0.5;(center-p).dot(n)+half.dot(n.abs())}
 }
 #[derive(Clone,Copy)]
-struct Sphere {center:Vec3,radius:f32,receiver:Vec3,normal:Vec3}
+struct Sphere {center:Vec3,radius:f32,receiver:Option<(Vec3,Vec3)>}
 impl Sphere {
     fn new(center:Vec3,radius:f32,receiver:Vec3,normal:Vec3)->Option<Self>{
         let normal=normal.try_normalize()?;
         (center.is_finite()&&receiver.is_finite()&&radius.is_finite()&&radius>0.
-            && (center-receiver).dot(normal)>RECEIVER_TOL_M).then_some(Self{center,radius:radius+BOUND_MARGIN_M,receiver,normal})
+            && (center-receiver).dot(normal)>RECEIVER_TOL_M).then_some(Self{center,radius:radius+BOUND_MARGIN_M,receiver:Some((receiver,normal))})
+    }
+    /// A short neutral original breath cloud has no receiver at all. Never
+    /// insert a fictitious plane just to make a surrounding obstacle clear.
+    fn neutral(center:Vec3,radius:f32)->Option<Self>{
+        (center.is_finite()&&radius.is_finite()&&radius>0.&&radius<=0.30)
+            .then_some(Self{center,radius:radius+BOUND_MARGIN_M,receiver:None})
+    }
+    fn overlaps_ground_bound(self,bound:Box3)->bool{
+        bound.overlaps(self)&&self.receiver.is_none_or(|(p,n)|bound.max_plane(p,n)>RECEIVER_TOL_M)
+    }
+    fn overlaps_ground_triangle(self,bound:Box3,points:[Vec3;3])->bool{
+        bound.overlaps(self)&&self.receiver.is_none_or(|(p,n)|points.iter().any(|q|(*q-p).dot(n)>RECEIVER_TOL_M))
     }
 }
+// Pinned Bevy may have extracted CPU attributes/indices from MAIN_WORLD.
+// A missing live mesh witness is unknown, not an accessor panic or open air.
+fn checked_vertex_count(mesh:&Mesh)->Option<usize>{mesh.try_attributes().ok()?.map(|(_,v)|v.len()).min()}
 struct TerrainBlock {bound:Box3,triangles:Vec<[Vec3;3]>}
 struct TerrainMesh {id:AssetId<Mesh>,vertices:usize,indices:usize,blocks:Vec<TerrainBlock>}
 /// Only native stream/snow owner immutable meshes are cached. Their handles are
@@ -60,14 +75,14 @@ pub(super) struct HeatVolumeProbe {generation:Option<u64>,terrain:VecDeque<Terra
 impl HeatVolumeProbe {
     pub(super) fn clear(&mut self){*self=Self::default();}
     fn terrain_mesh(&mut self,mesh:&Mesh,id:AssetId<Mesh>,budget:&mut usize)->Option<&TerrainMesh>{
-        let vertices=mesh.count_vertices();let indices=mesh.indices()?.len();
+        let vertices=checked_vertex_count(mesh)?;let source_indices=mesh.try_indices().ok()?;let indices=source_indices.len();
         if let Some(i)=self.terrain.iter().position(|c|c.id==id&&c.vertices==vertices&&c.indices==indices){return self.terrain.get(i);}
         if mesh.primitive_topology()!=PrimitiveTopology::TriangleList||indices%3!=0||indices==0{return None;}
         let count=indices/3;
         if count>MAX_TERRAIN_TRIANGLES||count>*budget{return None;}*budget-=count;
         let VertexAttributeValues::Float32x3(positions)=mesh.try_attribute(Mesh::ATTRIBUTE_POSITION).ok()? else{return None;};
         let mut blocks=Vec::new();let mut triangles=Vec::with_capacity(TRIANGLES_PER_BLOCK);
-        let mut ids=mesh.indices()?.iter();
+        let mut ids=source_indices.iter();
         for _ in 0..count {
             let t=[Vec3::from_array(*positions.get(ids.next()?)?),Vec3::from_array(*positions.get(ids.next()?)?),Vec3::from_array(*positions.get(ids.next()?)?)];
             if t.iter().any(|p|!p.is_finite()){return None;}
@@ -98,6 +113,18 @@ impl HeatVolumeProbe {
         }
         OpenHeatVolumes{source_open:open[0],contact_open:open[1]}
     }
+    /// Current neutral (no-hit) Hauch volume only. Reuses this exact same
+    /// bounded solid scan and earth/snow mesh cache after the actual native
+    /// Host object's/book visibility; there is no receiver-plane exemption.
+    pub(super) fn prove_neutral(&mut self,world:&mut World,generation:u64,frame:LocalFrame,center:Vec3,radius:f32)->bool {
+        if generation==0{return false;}
+        if self.generation!=Some(generation){self.clear();self.generation=Some(generation);}
+        let Some(s)=Sphere::neutral(center,radius)else{return false;};
+        if !neutral_scene_current(world,frame,s){return false;}
+        if !solid_clearance(world,[Some(s),None])[0]{return false;}
+        let mut build_budget=MAX_TERRAIN_TRIANGLES;let mut inspect_budget=MAX_TERRAIN_TRIANGLES;
+        self.terrain_clearance(world,frame,s,&mut build_budget,&mut inspect_budget)
+    }
     fn terrain_clearance(&mut self,world:&World,frame:LocalFrame,s:Sphere,build:&mut usize,inspect:&mut usize)->bool {
         let Some(parts)=terrain_parts(world,frame,s) else{return false;};
         let meshes=world.resource::<Assets<Mesh>>();
@@ -108,19 +135,37 @@ impl HeatVolumeProbe {
             let Some(cache)=self.terrain_mesh(mesh,handle.0.id(),build) else{return false;};
             for block in &cache.blocks {
                 let Some(bound)=block.bound.transformed(affine) else{return false;};
-                if !bound.overlaps(s)||bound.max_plane(s.receiver,s.normal)<=RECEIVER_TOL_M{continue;}
+                if !s.overlaps_ground_bound(bound){continue;}
                 if block.triangles.len()>*inspect{return false;}*inspect-=block.triangles.len();
                 for t in &block.triangles {
                     let points=t.map(|p|affine.transform_point3(p));
                     let Some(b)=Box3::points(points)else{return false;};
-                    // Triangle is linear; all vertices behind the actual
-                    // receiver plane means no terrain wall above that plane.
-                    if b.overlaps(s)&&points.iter().any(|p|(*p-s.receiver).dot(s.normal)>RECEIVER_TOL_M){return false;}
+                    // Only the pre-existing proven receiver permits the
+                    // plane exemption. Neutral cloud uses the full enclosing
+                    // triangle AABB (conservative), even behind any aim plane.
+                    if s.overlaps_ground_triangle(b,points){return false;}
                 }
             }
         }
         true
     }
+}
+fn neutral_scene_current(world:&World,frame:LocalFrame,s:Sphere)->bool{
+    let Some(p)=world.get_resource::<Pilot>()else{return false;};
+    let Some(play)=world.get_resource::<NativeSessionPlay>()else{return false;};
+    let Some(view)=world.get_resource::<WorldView>()else{return false;};
+    let Some(bridge)=world.get_resource::<GlobalDecorBridge>()else{return false;};
+    let Some(stream)=world.get_resource::<GlobalStreamRender>()else{return false;};
+    let Some(frost)=play.bridge.surface()else{return false;};
+    let Some(dir)=frame.local_to_body(s.center.as_dvec3()).try_normalize()else{return false;};
+    if p.frame!=frame||stream.frame()!=frame||!stream.observers_ready()||view.center!=Some(p.dir)
+        ||play.bridge.role()!=SessionRole::Host||play.shop||play.fatal_visual||!play.history_ready||!play.snow_ready
+        ||play.bridge.fault().is_some()||play.object_scene_frame!=Some(frame)||play.object_stamp.is_none()
+        ||play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())!=play.object_stamp
+        ||play.bridge.guest_session()!=play.object_guest_session||!world.contains_resource::<Assets<Mesh>>()
+        ||view.terrain.sample(dir).is_none_or(|g|g.water!=terrain::WaterKind::Dry)||frost.frost_at(dir).is_none(){return false;}
+    let reach=f64::from(s.center.length()+s.radius)+16.;
+    reach.is_finite()&&bridge.local_ready_current(world,p.dir,frame,reach)
 }
 fn scene_spheres(world:&World,frame:LocalFrame,prepared:&ToolSubmission,mounted:MountedToolRead,direct_ground:bool,
     vol:global_heat_lighting::HeatOpenVolume)->Option<(Option<Sphere>,Option<Sphere>)>{
@@ -229,7 +274,8 @@ fn solid_clearance(world:&mut World,spheres:[Option<Sphere>;2])->[bool;2]{
         // Everything else must derive its actual current mesh bound within a
         // bounded work budget; a failure is never interpreted as open space.
         let aabb=if authored_bound&&bounds.is_some(){bounds.copied()}else{
-            if mesh.count_vertices()>fallback{return [false;2];}fallback-=mesh.count_vertices();mesh.get_aabb()
+            let Some(vertices)=checked_vertex_count(mesh)else{return [false;2];};
+            if vertices>fallback{return [false;2];}fallback-=vertices;mesh.get_aabb()
         };
         let Some(bound)=aabb.and_then(Box3::from_aabb)else{return [false;2];};
         let Some(actual)=actual_transform(world,e)else{return [false;2];};
@@ -241,4 +287,21 @@ fn solid_clearance(world:&mut World,spheres:[Option<Sphere>;2])->[bool;2]{
         if !result.iter().any(|x|*x){break;}
     }
     result
+}
+
+#[cfg(test)]
+mod neutral_volume_source_tests {
+    use super::*;
+    #[test]
+    fn neutral_never_uses_receiver_plane_exemption() {
+        let center=Vec3::new(0.,0.08,0.);
+        let points=[Vec3::new(-0.02,-0.01,0.),Vec3::new(0.02,-0.01,0.),Vec3::new(0.,-0.01,0.02)];
+        let bound=Box3::points(points).unwrap();
+        let old=Sphere::new(center,0.10,Vec3::ZERO,Vec3::Y).unwrap();
+        let neutral=Sphere::neutral(center,0.10).unwrap();
+        assert!(!old.overlaps_ground_bound(bound)&&!old.overlaps_ground_triangle(bound,points));
+        assert!(neutral.overlaps_ground_bound(bound)&&neutral.overlaps_ground_triangle(bound,points));
+        assert!(Sphere::neutral(center,0.31).is_none());
+        assert!(Sphere::neutral(Vec3::splat(f32::NAN),0.10).is_none());
+    }
 }
