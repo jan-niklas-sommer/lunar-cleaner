@@ -5,9 +5,11 @@ use crate::{global_decor_bridge::DecorBridgeView,
     global_decor_render::{approved_species,nature_species,DecorBaseSlot,DecorBodyPose,DecorCurrentLod,DecorIdentity},
     global_decor_stream::{DecorAnchor,DecorId,DecorLod},
     global_vegetation_icicles::owner_tree_bank::{MeasuredFamily,VerifiedOwnerTreeBank},
-    layout::VegetationAnchor,replica::WorldIdentity};
-use bevy::{asset::AssetEvent,world_serialization::WorldAsset};
-use std::collections::{BTreeMap,BTreeSet};
+    layout::{VegetationAnchor,VegetationId},replica::WorldIdentity,
+    global_peer_movement::PeerPoseSnapshot,transport::SessionBinding,
+    preview_global_layout::{PatchBasis,PatchBounds,project_vegetation_only}};
+use bevy::{asset::AssetEvent,gltf::GltfAssetLabel,world_serialization::WorldAsset};
+use std::{collections::{BTreeMap,BTreeSet},sync::Arc};
 #[path="../../src/forest_planet/owner_tree_surface_collision.rs"]
 mod surface;
 use surface::{OwnerTreePose,OwnerTreeSurface,OwnerTreeSurfaceCache,PublishedWoodWitness,SurfaceSweepStatus};
@@ -17,10 +19,41 @@ const MAX_NEAR_TREES:usize=96;
 const MAX_QUERIED_TREES:usize=32;
 const PAD_M:f64=0.003; // conservative f32/model-query uncertainty; not a collider radius
 const MAX_CURVE_MARGIN_M:f64=0.002; // V3 measured sweep tolerance in world metres
+const REMOTE_REACH_M:f64=18.;
+const REMOTE_REFRESH_M:f64=6.;
+const MAX_REMOTE_COVER_M:f64=60.;
+const MAX_REMOTE_TREE_ROWS:usize=128;
+const MAX_REMOTE_SOURCE_CELLS:usize=64;
+const MAX_REMOTE_ANCHORS:usize=1024;
+
 
 struct NearTree {stem:&'static str,direction:DVec3,extent_m:f64,radial_m:[f64;2],pose:Option<OwnerTreePose>}
 struct NearRead {world:WorldIdentity,view:DecorBridgeView,radius_m:f64,cover_m:f64,max_tree_extent_m:f64,max_tree_radius_m:f64,trees:Vec<NearTree>}
 struct InstanceWitness {anchor:VegetationAnchor,pose:DecorBodyPose,root:Entity,scene:Entity,wood:PublishedWoodWitness}
+/// Body-space canonical remote patch, independent of the Host's current
+/// visible local LOD0 residents. Same immutable terrain/layout and original
+/// tree bank. Actual source-family readiness is checked separately.
+struct RemoteTreePatch{
+    terrain:Arc<ForestTerrain>,layout:Arc<ForestLayout>,observer:DVec3,
+    radius_m:f64,cover_m:f64,max_tree_extent_m:f64,trees:Vec<NearTree>,
+    ids:Vec<VegetationId>,
+}
+struct RemoteTreeRead{binding:SessionBinding,source:u64,peer:PeerPoseSnapshot,patch:RemoteTreePatch}
+#[derive(Clone,Copy)]
+struct RemotePeerFrontier{binding:SessionBinding,source:u64,peer_tick:Option<u64>,accepted:u64,simulated:u64}
+impl RemotePeerFrontier{
+    fn follows(self,previous:Self)->bool{
+        self.binding!=previous.binding||(self.source>=previous.source
+            &&previous.peer_tick.is_none_or(|old|self.peer_tick.is_some_and(|new|new>=old))
+            &&self.accepted>=previous.accepted&&self.simulated>=previous.simulated)
+    }
+}
+
+/// Exact prior Host-owned peer snapshot/sequence associated with the
+/// prepared read. Private fields: no guessed client pose or raw region.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(super) struct AuthenticatedOwnerTreeRead{binding:SessionBinding,source:u64,peer:PeerPoseSnapshot}
+
 #[derive(Resource)]
 pub(super) struct NativeOwnerTreeCollision {
     cache:OwnerTreeSurfaceCache,
@@ -28,6 +61,11 @@ pub(super) struct NativeOwnerTreeCollision {
     bound_world:Option<WorldIdentity>,
     instances:BTreeMap<DecorId,InstanceWitness>,
     read:Option<NearRead>,
+    remote_read:Option<RemoteTreeRead>,
+    remote_frontier:Option<RemotePeerFrontier>,
+    remote_sources:BTreeMap<&'static str,Handle<WorldAsset>>,
+    remote_verified:BTreeSet<&'static str>,
+    remote_failed:BTreeSet<&'static str>,
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(super) enum OwnerTreeFootRead {Clear,Contact,ConservativeBlocked,Unavailable,Invalid,BudgetExceeded}
@@ -135,7 +173,8 @@ pub(super) fn install_candidate(app:&mut App,bank:VerifiedOwnerTreeBank)->Result
         return Err("competing HD tree bank/read".into());
     }
     app.insert_resource(bank).insert_resource(NativeOwnerTreeCollision{cache:OwnerTreeSurfaceCache::new(tag)?,bank_tag:tag,
-        bound_world:None,instances:BTreeMap::new(),read:None})
+        bound_world:None,instances:BTreeMap::new(),read:None,remote_read:None,remote_frontier:None,remote_sources:BTreeMap::new(),
+        remote_verified:BTreeSet::new(),remote_failed:BTreeSet::new()})
         .add_systems(PreUpdate,invalidate_changed_assets)
         .add_systems(PostUpdate,prepare_read.in_set(NativeOwnerTreeReadReady).after(native_object_scene)
             .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
@@ -156,21 +195,23 @@ pub(super) fn bind_verified_solo(world:&mut World,identity:WorldIdentity,frozen_
         return Err("owner tree candidate not bound to actual selected Solo scene".into());}
     let mut state=world.get_resource_mut::<NativeOwnerTreeCollision>().ok_or("missing HD tree read owner")?;
     if state.bank_tag!=frozen_bank_tag{return Err("owner tree profile changed".into());}
-    state.bound_world=Some(identity);state.instances.clear();state.read=None;Ok(())
+    state.bound_world=Some(identity);state.instances.clear();state.read=None;state.remote_read=None;state.remote_frontier=None;Ok(())
 }
-pub(super) fn clear_binding(world:&mut World){if let Some(mut s)=world.get_resource_mut::<NativeOwnerTreeCollision>(){s.bound_world=None;s.instances.clear();s.read=None;}}
+pub(super) fn clear_binding(world:&mut World){if let Some(mut s)=world.get_resource_mut::<NativeOwnerTreeCollision>(){s.bound_world=None;s.instances.clear();s.read=None;s.remote_read=None;s.remote_frontier=None;}}
 
 fn invalidate_changed_assets(mut bank:ResMut<VerifiedOwnerTreeBank>,mut state:ResMut<NativeOwnerTreeCollision>,server:Res<AssetServer>,
     mut worlds:MessageReader<AssetEvent<WorldAsset>>,mut meshes:MessageReader<AssetEvent<Mesh>>,mut images:MessageReader<AssetEvent<Image>>) {
     let mut changed=false;
     for ev in worlds.read(){match *ev{
         AssetEvent::Modified{id}=>changed|=state.cache.owns_scene(id)||server.get_path(id).is_some_and(|p|VerifiedOwnerTreeBank::known_path(p.path())),
-        AssetEvent::Removed{id}=>changed|=state.cache.owns_scene(id),_=>{},}}
+        AssetEvent::Removed{id}=>changed|=state.cache.owns_scene(id)||state.remote_sources.values().any(|h|h.id()==id),_=>{},}}
     for ev in meshes.read(){match *ev{
         AssetEvent::Modified{id}=>changed|=state.cache.owns_mesh(id)||server.get_path(id).is_some_and(|p|VerifiedOwnerTreeBank::known_path(p.path())),
         AssetEvent::Removed{id}=>changed|=state.cache.owns_mesh(id),_=>{},}}
     for ev in images.read(){if let AssetEvent::Modified{id}=*ev{changed|=server.get_path(id).is_some_and(|p|VerifiedOwnerTreeBank::known_path(p.path()));}}
-    if changed {bank.invalidate();state.bound_world=None;state.instances.clear();state.read=None;warn!("HD owner tree asset changed: explicit fresh verified session required");}
+    if changed {bank.invalidate();state.bound_world=None;state.instances.clear();state.read=None;state.remote_read=None;state.remote_frontier=None;
+        state.remote_sources.clear();state.remote_verified.clear();state.remote_failed.clear();
+        warn!("HD owner tree asset changed: explicit fresh verified session required");}
 }
 fn arc(a:DVec3,b:DVec3,r:f64)->f64{a.cross(b).length().atan2(a.dot(b))*r}
 fn same_pose(a:DecorBodyPose,b:DecorBodyPose)->bool{a.origin==b.origin&&a.x==b.x&&a.y==b.y&&a.z==b.z&&a.scale==b.scale}
@@ -286,6 +327,59 @@ fn prepare_inner(world:&World,state:&mut NativeOwnerTreeCollision)->Option<NearR
     state.instances.retain(|id,_|keep.contains(id));
     Some(NearRead{world:identity,view,radius_m:radius,cover_m:cover,max_tree_extent_m:max_tree_extent,max_tree_radius_m:max_tree_radius,trees:entries})
 }
+/// Canonical immutable body-space vegetation query. The same renderer
+/// recipe selects actual stable anchor, yaw, upright tree basis and f32
+/// scale cap. Every woody row in conservative coverage is included or the
+/// entire read is unavailable; no clipped arbitrary prefix.
+fn remote_tree_patch(world:&World,bank:&VerifiedOwnerTreeBank,observer:DVec3)->Result<RemoteTreePatch,String>{
+    let view=world.get_resource::<WorldView>().ok_or("actual forest terrain/layout missing")?;
+    let observer=observer.try_normalize().filter(|v|v.is_finite()).ok_or("invalid actual peer observer")?;
+    let radius=view.terrain.radius_m();
+    let lowest_ground=radius+view.terrain.settings().elevation_bounds_m().0;
+    let max_tree_extent=bank.families().ok_or("actual verified tree bank missing")?.iter().try_fold(0_f64,|maximum,f|{
+        let cap=f64::from(approved_species().find(|s|s.stem==f.stem)?.scale_cap);
+        Some(maximum.max(extent(f,cap,lowest_ground,radius)?))
+    }).ok_or("actual measured family extent missing")?;
+    let cover=REMOTE_REACH_M+max_tree_extent;
+    if !cover.is_finite()||cover>MAX_REMOTE_COVER_M||cover>=radius*std::f64::consts::FRAC_PI_2{
+        return Err("measured remote wood coverage exceeds bounded query".into());
+    }
+    let basis=PatchBasis::new(observer,radius).ok_or("invalid peer canonical chart")?;
+    let width=radius*(cover/radius).tan()+0.001;
+    let bounds=PatchBounds::symmetric(width).ok_or("invalid bounded peer vegetation chart")?;
+    let anchors=project_vegetation_only(&view.layout,&view.terrain,basis,bounds,MAX_REMOTE_SOURCE_CELLS,MAX_REMOTE_ANCHORS)?;
+    let mut trees=Vec::new();let mut ids=Vec::new();
+    for anchor in anchors{
+        if !anchor.direction.is_finite()||(anchor.direction.length_squared()-1.).abs()>1e-8||!anchor.ground_position.is_finite()
+            ||!anchor.scale_hint.is_finite(){return Err("invalid actual canonical remote anchor".into());}
+        if arc(observer,anchor.direction,radius)>cover{continue;}
+        let species=nature_species(&anchor);
+        let Some(f)=bank.family(species.stem)else{
+            if species.stem.starts_with("trees/")||species.stem.starts_with("conifers/"){return Err("unverified actual remote woody family".into());}
+            continue;
+        };
+        if trees.len()>=MAX_REMOTE_TREE_ROWS{return Err("actual canonical remote woody row bound exceeded".into());}
+        let pose=DecorBodyPose::plant(&anchor,&view.terrain)?;
+        if pose.scale!=Vec3::splat(pose.scale.x)||!pose.scale.is_finite()||pose.scale.x<=0.{return Err("invalid original remote tree scale".into());}
+        let scale=f64::from(pose.scale.x);
+        let row_extent=extent(f,scale,anchor.ground_position.length(),radius).ok_or("invalid actual measured remote extent")?;
+        let radial_m=radial_bounds(f,scale,anchor.ground_position.length()).ok_or("invalid measured remote radial bounds")?;
+        if row_extent>max_tree_extent+1e-8{return Err("remote row exceeds measured complete patch extent".into());}
+        let body=OwnerTreePose::new(pose.origin,pose.x,pose.y,pose.z,scale)?;
+        trees.push(NearTree{stem:f.stem,direction:anchor.direction,extent_m:row_extent,radial_m,pose:Some(body)});
+        ids.push(anchor.id);
+    }
+    Ok(RemoteTreePatch{terrain:view.terrain.clone(),layout:view.layout.clone(),observer,radius_m:radius,
+        cover_m:cover,max_tree_extent_m:max_tree_extent,trees,ids})
+}
+
+/// Future explicit HD-network caller invokes only after its actual
+/// authenticated peer poll and immutable selected world/bank bind. No
+/// registration/activation here; current Solo path cannot enter it.
+pub(super) fn prepare_authenticated_peer(world:&mut World)->Result<bool,String>{
+    if !world.contains_resource::<NativeOwnerTreeCollision>(){return Err("actual HD tree owner missing".into());}
+    world.resource_scope(|w,mut state:Mut<NativeOwnerTreeCollision>|state.prepare_peer(w))
+}
 fn prepare_read(world:&mut World){
     world.resource_scope(|world,mut state:Mut<NativeOwnerTreeCollision>|{
         state.read=None;state.read=prepare_inner(world,&mut state);
@@ -315,6 +409,88 @@ pub(super) fn curve_margin(from:DVec3,to:DVec3,height_m:f64,settings:&MovementSe
     (margin.is_finite()&&(0. ..=MAX_CURVE_MARGIN_M).contains(&margin)).then_some(margin)
 }
 impl NativeOwnerTreeCollision {
+    fn prepare_peer(&mut self,world:&World)->Result<bool,String>{
+        let prior=self.remote_read.take();
+        let Some(play)=world.get_resource::<NativeSessionPlay>()else{return Ok(false);};
+        let bank=world.get_resource::<VerifiedOwnerTreeBank>().ok_or("actual verified peer tree bank missing")?;
+        let Some(identity)=self.bound_world else{return Ok(false);};
+        if play.bridge.role()!=SessionRole::Host||play.bridge.scene_world_identity()!=Some(identity)
+            ||play.normal_tree_tag!=Some(self.bank_tag)||bank.profile_tag()!=Some(self.bank_tag)
+            ||play.bridge.fault().is_some()||play.fatal_visual{return Ok(false);}
+        let hud=play.controls.hud(&play.bridge)?;
+        let Some(peer)=hud.authoritative_remote_pose else{return Ok(false);};
+        let binding=peer.binding;
+        let source=play.bridge.source_sequence().ok_or("actual Host Frost source unavailable")?;
+        if binding.world!=identity||hud.guest_session!=Some(binding.session)
+            ||peer.simulated_through>peer.accepted_through
+            ||!peer.foot_body.is_finite()||!peer.direction.is_finite()
+            ||peer.foot_body.try_normalize().is_none_or(|n|n.distance_squared(peer.direction)>1e-16){
+            return Err("foreign or invalid actual authoritative peer pose".into());
+        }
+        let frontier=RemotePeerFrontier{binding,source,peer_tick:peer.simulated_tick,accepted:peer.accepted_through,simulated:peer.simulated_through};
+        if self.remote_frontier.is_some_and(|old|!frontier.follows(old)){
+            return Err("regressed same-binding authoritative remote tree frontier".into());
+        }
+        // Keep monotone same-binding frontier even when the subsequent
+        // physical patch/source is unavailable; a retry cannot roll it back.
+        self.remote_frontier=Some(frontier);
+        let view=world.get_resource::<WorldView>().ok_or("actual remote terrain/layout missing")?;
+        let reuse=prior.filter(|r|r.binding==binding&&source>=r.source
+            &&r.peer.simulated_tick.is_none_or(|old|peer.simulated_tick.is_some_and(|new|new>=old))
+            &&Arc::ptr_eq(&r.patch.terrain,&view.terrain)&&Arc::ptr_eq(&r.patch.layout,&view.layout)
+            &&arc(r.patch.observer,peer.direction,r.patch.radius_m)<REMOTE_REFRESH_M);
+        let patch=if let Some(r)=reuse{r.patch}else{
+            if !bank.matches_root(&play.root){return Err("foreign remote original asset root".into());}
+            remote_tree_patch(world,bank,peer.direction)?
+        };
+        let families: BTreeSet<_>=patch.trees.iter().map(|t|t.stem).collect();
+        let loader=world.get_resource::<AssetServer>().ok_or("actual source asset server missing")?;
+        // Request only actual source handles for families in this bounded
+        // patch. One expensive source capture per real preparation call,
+        // streaming rest conservatively unresolved; no second scene root.
+        let mut captured=false;
+        for stem in families{
+            if self.remote_verified.contains(stem)||self.remote_failed.contains(stem){continue;}
+            if !self.remote_sources.contains_key(stem){
+                let path=surface::runtime_lod0(stem)?;
+                if !bank.unchanged_file(Path::new(&path)){self.remote_failed.insert(stem);continue;}
+                let handle=loader.load(GltfAssetLabel::Scene(0).from_asset(path));
+                self.remote_sources.insert(stem,handle);
+            }
+            let handle=self.remote_sources.get(stem).ok_or("actual remote source handle absent")?;
+            if captured||!loader.is_loaded_with_dependencies(handle.id()){continue;}
+            let path=surface::runtime_lod0(stem)?;
+            let family=bank.family(stem).ok_or("actual remote measured family missing")?;
+            if !bank.unchanged_file(Path::new(&path)){self.remote_failed.insert(stem);continue;}
+            captured=true;
+            match self.cache.capture_loaded_source(world,handle,stem,self.bank_tag){
+                Ok(shape) if shape_matches(shape,family)=>{self.remote_verified.insert(stem);},
+                _=>{self.remote_failed.insert(stem);}
+            }
+        }
+        self.remote_read=Some(RemoteTreeRead{binding,source,peer,patch});
+        Ok(true) // prepared patch, NOT a global clear or all-source readiness
+    }
+    /// Consume the current exact prior actual Host-owned snapshot, not an
+    /// arbitrary body/position received from the Guest. Future native call
+    /// must supply it from the real controls owner before candidate step.
+    pub(super) fn authenticated_read(&self,peer:PeerPoseSnapshot,source:u64)->Option<AuthenticatedOwnerTreeRead>{
+        let r=self.remote_read.as_ref()?;
+        (self.bound_world==Some(peer.binding.world)&&r.binding==peer.binding&&r.peer==peer&&r.source==source)
+            .then_some(AuthenticatedOwnerTreeRead{binding:r.binding,source,peer})
+    }
+    /// Distinct authenticated-peer candidate, same exact surface-narrow
+    /// query as the local visible-owner body. Unloaded/failing possible
+    /// wood overlap cannot yield Clear; actual native support/scene and
+    /// trusted spawn admission remain separate future gates.
+    pub(super) fn sweep_authenticated_peer(&self,read:AuthenticatedOwnerTreeRead,binding:SessionBinding,
+        from:DVec3,to:DVec3,height_m:f64,radius_m:f64,curve_margin_m:f64)->OwnerTreeFootRead{
+        let Some(r)=self.remote_read.as_ref()else{return OwnerTreeFootRead::Unavailable;};
+        if binding!=read.binding||self.authenticated_read(read.peer,read.source)!=Some(read){return OwnerTreeFootRead::Unavailable;}
+        let p=&r.patch;
+        if p.ids.len()!=p.trees.len(){return OwnerTreeFootRead::Invalid;}
+        self.sweep_foot_rows(p.observer,p.radius_m,p.cover_m,p.max_tree_extent_m,&p.trees,true,from,to,height_m,radius_m,curve_margin_m)
+    }
     /// Cheap exact previous-publication readiness. A current complete prefix
     /// read may contain an unavailable *specific* near tree; sweep_foot must
     /// still test each candidate and deny possible overlap with that row.
@@ -399,24 +575,31 @@ impl NativeOwnerTreeCollision {
         use OwnerTreeFootRead as R;
         if !self.read_ready(world,view){return R::Unavailable;}
         let Some(read)=self.read.as_ref()else{return R::Unavailable;};
+        self.sweep_foot_rows(read.view.observer,read.radius_m,read.cover_m,read.max_tree_extent_m,&read.trees,false,
+            from,to,height_m,radius_m,curve_margin_m)
+    }
+    fn sweep_foot_rows(&self,observer:DVec3,planet_radius:f64,cover_m:f64,max_tree_extent_m:f64,trees:&[NearTree],
+        source_only:bool,from:DVec3,to:DVec3,height_m:f64,radius_m:f64,curve_margin_m:f64)->OwnerTreeFootRead{
+        use OwnerTreeFootRead as R;
         if !from.is_finite()||!to.is_finite()||!height_m.is_finite()||!radius_m.is_finite()||radius_m<=0.||height_m<2.*radius_m
             ||!curve_margin_m.is_finite()||!(0. ..=MAX_CURVE_MARGIN_M).contains(&curve_margin_m){return R::Invalid;}
         let (Some(a),Some(b))=(from.try_normalize(),to.try_normalize())else{return R::Invalid;};
         let radial=from.length().min(to.length())-radius_m-curve_margin_m-PAD_M;
         if !radial.is_finite()||radial<=0.{return R::Invalid;}
-        let body_extent=read.radius_m*(radius_m+curve_margin_m+PAD_M).atan2(radial);
-        let motion=arc(a,b,read.radius_m);
+        let body_extent=planet_radius*(radius_m+curve_margin_m+PAD_M).atan2(radial);
+        let motion=arc(a,b,planet_radius);
         // Strict coverage over entire possible swept path, not endpoints
         // alone. Any omitted/non-LOD0 tree outside the cover cannot touch it.
-        let reach=arc(read.view.observer,a,read.radius_m).max(arc(read.view.observer,b,read.radius_m))+motion+body_extent+read.max_tree_extent_m;
-        if !reach.is_finite()||reach>=read.cover_m{return R::Unavailable;}
+        let reach=arc(observer,a,planet_radius).max(arc(observer,b,planet_radius))+motion+body_extent+max_tree_extent_m;
+        if !reach.is_finite()||reach>=cover_m{return R::Unavailable;}
         let (mut queried,mut nodes,mut triangles,mut intervals)=(0usize,0usize,0usize,0usize);
         let mut uncertain=false;
-        for tree in &read.trees{
-            let lower=arc(tree.direction,a,read.radius_m).min(arc(tree.direction,b,read.radius_m))-motion;
+        for tree in trees{
+            let lower=arc(tree.direction,a,planet_radius).min(arc(tree.direction,b,planet_radius))-motion;
             if lower>tree.extent_m+body_extent{continue;}
             queried+=1;if queried>MAX_QUERIED_TREES{return R::BudgetExceeded;}
             let Some(pose)=tree.pose else{return R::Unavailable;};
+            if source_only&&(!self.remote_verified.contains(tree.stem)||!self.cache.source_verified(tree.stem)){return R::Unavailable;}
             let Some(shape)=self.cache.get(tree.stem)else{return R::Unavailable;};
             let Ok(result)=shape.sweep_body(pose,from,to,height_m,radius_m,curve_margin_m)else{return R::Invalid;};
             nodes=nodes.saturating_add(result.visited_nodes);triangles=triangles.saturating_add(result.tested_triangles);intervals=intervals.saturating_add(result.interval_tests);

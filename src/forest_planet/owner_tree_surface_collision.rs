@@ -58,6 +58,36 @@ fn subtree(world:&World,root:Entity)->Result<BTreeSet<Entity>,String>{
     }
     Ok(set)
 }
+/// Actual immutable Scene(0) asset graph, without spawning a second tree
+/// renderer or a hidden entity instance. Include every source root's local
+/// transform exactly as the live WorldAssetRoot holder would include it.
+fn source_frames(graph:&World)->Result<BTreeMap<Entity,Affine3A>,String>{
+    let mut query=graph.try_query::<(Entity,Option<&ChildOf>)>().ok_or("actual source scene graph unavailable")?;
+    let mut roots=Vec::new();let mut count=0usize;
+    for (entity,parent) in query.iter(graph){
+        count=count.checked_add(1).ok_or("source tree node overflow")?;
+        if count>MAX_SCENE_NODES{return Err("source tree node budget".into());}
+        if parent.is_none(){roots.push(entity);}
+    }
+    if roots.is_empty(){return Err("actual source tree has no roots".into());}
+    let mut frames=BTreeMap::new();
+    let mut stack:Vec<_>=roots.into_iter().map(|e|(e,None)).collect();
+    while let Some((e,parent))=stack.pop(){
+        if frames.contains_key(&e)||frames.len()>=MAX_SCENE_NODES{return Err("repeated/budgeted source tree transform".into());}
+        if graph.get::<ChildOf>(e).map(ChildOf::parent)!=parent{return Err("foreign source tree parent".into());}
+        let t=graph.get::<Transform>(e).ok_or("missing loaded source tree node transform")?;
+        if !t.translation.is_finite()||!t.rotation.is_finite()||!t.scale.is_finite()||t.scale.min_element()<=0.{
+            return Err("invalid actual source woody transform".into());
+        }
+        let prior=parent.map_or(Affine3A::IDENTITY,|p|frames[&p]);
+        let affine=prior*t.compute_affine();
+        if !affine.is_finite(){return Err("nonfinite actual tree source transform".into());}
+        frames.insert(e,affine);stack.extend(children(graph,e).into_iter().map(|c|(c,Some(e))));
+    }
+    if frames.len()!=count{return Err("disconnected source tree transform graph".into());}
+    Ok(frames)
+}
+
 fn local_frames(world:&World,root:Entity)->Result<BTreeMap<Entity,Affine3A>,String>{
     let mut frames=BTreeMap::new();frames.insert(root,Affine3A::IDENTITY);
     let mut stack=children(world,root).into_iter().map(|e|(e,root)).collect::<Vec<_>>();
@@ -93,29 +123,42 @@ pub(crate) struct OwnerTreeSurface {
     pub inventory:SurfaceInventory,
     geometry:Geometry,
 }
-fn capture(world:&World,instance:Entity,stem:&'static str,scene:AssetId<WorldAsset>)->Result<OwnerTreeSurface,String>{
-    let frames=local_frames(world,instance)?;
-    let mut roots=frames.keys().copied().filter(|&e|named(world,e,"Ground"));
+// Graph identity and actual woody subtree are shared by the existing live
+// instance capture and the independently loaded immutable source graph.
+fn woody_graph(graph:&World,frames:&BTreeMap<Entity,Affine3A>)->Result<(Entity,BTreeSet<Entity>),String>{
+    let mut roots=frames.keys().copied().filter(|&e|named(graph,e,"Ground"));
     let ground=roots.next().ok_or("actual GLB Ground absent")?;
     if roots.next().is_some(){return Err("ambiguous Ground node".into());}
-    let pair=children(world,ground);
+    let pair=children(graph,ground);
     if pair.len()!=2{return Err("expected exact Ground Holz/Laub children".into());}
-    let wood=*pair.iter().find(|&&e|named(world,e,"Holz")).ok_or("actual Holz branch absent")?;
-    let leaves=*pair.iter().find(|&&e|named(world,e,"Laub")).ok_or("actual Laub branch absent")?;
+    let wood=*pair.iter().find(|&&e|named(graph,e,"Holz")).ok_or("actual Holz branch absent")?;
+    let leaves=*pair.iter().find(|&&e|named(graph,e,"Laub")).ok_or("actual Laub branch absent")?;
     if wood==leaves{return Err("ambiguous wood/foliage subtree".into());}
-    let woody=subtree(world,wood)?;let foliage=subtree(world,leaves)?;
+    let woody=subtree(graph,wood)?;let foliage=subtree(graph,leaves)?;
     if woody.iter().any(|e|foliage.contains(e)) {return Err("overlapping wood and foliage hierarchy".into());}
-    if frames.keys().any(|&e|world.get::<Mesh3d>(e).is_some()&&!woody.contains(&e)&&!foliage.contains(&e)){
+    if frames.keys().any(|&e|graph.get::<Mesh3d>(e).is_some()&&!woody.contains(&e)&&!foliage.contains(&e)){
         return Err("unexpected mesh outside actual Ground wood/foliage".into());
     }
-    let meshes=world.get_resource::<Assets<Mesh>>().ok_or("missing loaded mesh assets")?;
-    let loader=world.get_resource::<AssetServer>().ok_or("missing loaded mesh paths")?;
+    if woody.iter().chain(&foliage).any(|e|!frames.contains_key(e)){return Err("foreign wood/foliage source node".into());}
+    Ok((wood,woody))
+}
+fn capture(world:&World,instance:Entity,stem:&'static str,scene:AssetId<WorldAsset>)->Result<OwnerTreeSurface,String>{
+    let frames=local_frames(world,instance)?;
+    let handle=world.get::<WorldAssetRoot>(instance).ok_or("actual tree source lost")?.0.clone();
+    if handle.id()!=scene{return Err("foreign actual tree scene".into());}
+    capture_graph(world,world,&frames,stem,handle)
+}
+fn capture_graph(asset_world:&World,graph:&World,frames:&BTreeMap<Entity,Affine3A>,
+    stem:&'static str,scene_handle:Handle<WorldAsset>)->Result<OwnerTreeSurface,String>{
+    let (_,woody)=woody_graph(graph,frames)?;
+    let meshes=asset_world.get_resource::<Assets<Mesh>>().ok_or("missing loaded mesh assets")?;
+    let loader=asset_world.get_resource::<AssetServer>().ok_or("missing loaded mesh paths")?;
     let scene_path=GltfAssetLabel::Scene(0).from_asset(runtime_lod0(stem)?);
     let mut inventory=SurfaceInventory{meshes:0,vertices:0,source_triangles:0,zero_area_triangles:0};
     let mut triangles=Vec::new();let mut signature=Vec::new();
     for &e in &woody {
-        if world.get::<Visibility>(e)==Some(&Visibility::Hidden){return Err("unexpected hidden woody subtree".into());}
-        let Some(h)=world.get::<Mesh3d>(e)else{continue;};
+        if graph.get::<Visibility>(e)==Some(&Visibility::Hidden){return Err("unexpected hidden woody subtree".into());}
+        let Some(h)=graph.get::<Mesh3d>(e)else{continue;};
         let path=loader.get_path(h.0.id()).ok_or("wood mesh path absent")?;
         if path.path()!=scene_path.path()||path.source()!=scene_path.source()||path.label().is_none(){
             return Err("foreign loaded wood primitive".into());
@@ -145,9 +188,40 @@ fn capture(world:&World,instance:Entity,stem:&'static str,scene:AssetId<WorldAss
     }
     let geometry=Geometry::new(triangles).ok_or("no actual collision wood triangles")?;
     signature.sort_unstable();
-    let scene_handle=world.get::<WorldAssetRoot>(instance).ok_or("actual tree source lost")?.0.clone();
-    Ok(OwnerTreeSurface{scene,_scene_handle:scene_handle,signature,stem,inventory,geometry})
+    Ok(OwnerTreeSurface{scene:scene_handle.id(),_scene_handle:scene_handle,signature,stem,inventory,geometry})
 }
+
+/// Source-specific visible ancestor proof and exact shared mesh/model
+/// transforms. A previously captured native BVH is reused only when the
+/// actual loaded original source has the same complete woody signature.
+fn loaded_source_signature(asset_world:&World,graph:&World,frames:&BTreeMap<Entity,Affine3A>,
+    stem:&'static str)->Result<Vec<WoodPart>,String>{
+    let (wood,woody)=woody_graph(graph,frames)?;
+    let mut ancestor=Some(wood);let mut depth=0usize;
+    while let Some(e)=ancestor{
+        depth+=1;if depth>MAX_SCENE_NODES||!frames.contains_key(&e)||graph.get::<Visibility>(e)==Some(&Visibility::Hidden){
+            return Err("hidden or foreign original woody ancestor".into());
+        }
+        ancestor=graph.get::<ChildOf>(e).map(ChildOf::parent);
+    }
+    let meshes=asset_world.get_resource::<Assets<Mesh>>().ok_or("missing loaded source meshes")?;
+    let loader=asset_world.get_resource::<AssetServer>().ok_or("missing source mesh paths")?;
+    let path=GltfAssetLabel::Scene(0).from_asset(runtime_lod0(stem)?);
+    let mut signature=Vec::new();
+    for &e in &woody{
+        if graph.get::<Visibility>(e)==Some(&Visibility::Hidden){return Err("hidden original source woody subtree".into());}
+        let Some(mesh)=graph.get::<Mesh3d>(e)else{continue;};
+        let actual=loader.get_path(mesh.0.id()).ok_or("source woody primitive path absent")?;
+        if actual.path()!=path.path()||actual.source()!=path.source()||actual.label().is_none()
+            ||meshes.get(&mesh.0).is_none_or(|m|m.primitive_topology()!=PrimitiveTopology::TriangleList){
+            return Err("foreign or unavailable actual source woody primitive".into());
+        }
+        signature.push(wood_part(mesh.0.id(),*frames.get(&e).ok_or("source woody transform missing")?));
+    }
+    if signature.is_empty(){return Err("actual source has no wood mesh".into());}
+    signature.sort_unstable();Ok(signature)
+}
+
 
 // A real native instance may share the same family BVH only if its actual
 // immutable woody mesh handles + model-space transforms exactly match the
@@ -216,11 +290,12 @@ fn published_witness(world:&World,instance:Entity,stem:&str,scene:AssetId<WorldA
 
 /// Scope one independently verified immutable bank generation. Discard/rebuild
 /// on real asset reload or ownership/bank change; no proof from an AssetId alone.
-pub(crate) struct OwnerTreeSurfaceCache {generation:u64,shapes:BTreeMap<&'static str,OwnerTreeSurface>}
+pub(crate) struct OwnerTreeSurfaceCache {generation:u64,shapes:BTreeMap<&'static str,OwnerTreeSurface>,
+    source_verified:BTreeSet<&'static str>}
 impl OwnerTreeSurfaceCache {
     pub(crate) fn new(generation:u64)->Result<Self,String>{
         if generation==0{return Err("missing verified bank generation".into());}
-        Ok(Self{generation,shapes:BTreeMap::new()})
+        Ok(Self{generation,shapes:BTreeMap::new(),source_verified:BTreeSet::new()})
     }
     pub(crate) fn capture_ready(&mut self,world:&World,instance:Entity,stem:&'static str,generation:u64)->Result<&OwnerTreeSurface,String>{
         if generation!=self.generation{return Err("foreign verified bank generation".into());}
@@ -229,6 +304,37 @@ impl OwnerTreeSurfaceCache {
         else{let geometry=capture(world,instance,stem,scene)?;self.shapes.insert(stem,geometry);}
         Ok(self.shapes.get(stem).expect("actual family installed"))
     }
+    /// Same original Scene(0) handle and actual loaded CPU mesh source,
+    /// without requiring a second scene instance at a remote observer.
+    /// The caller still proves exact current bank file/measurement and
+    /// immutable generation, and never enables a legacy/foreign role.
+    pub(crate) fn capture_loaded_source(&mut self,world:&World,handle:&Handle<WorldAsset>,
+        stem:&'static str,generation:u64)->Result<&OwnerTreeSurface,String>{
+        if generation!=self.generation{return Err("foreign verified source bank generation".into());}
+        let loader=world.get_resource::<AssetServer>().ok_or("missing source asset server")?;
+        let actual=loader.get_path(handle.id()).ok_or("source scene path missing")?;
+        let expected=GltfAssetLabel::Scene(0).from_asset(runtime_lod0(stem)?);
+        if actual.path()!=expected.path()||actual.label()!=expected.label()||actual.source()!=expected.source()
+            ||!loader.is_loaded_with_dependencies(handle.id()){
+            return Err("foreign or pending actual original tree source".into());
+        }
+        let asset=world.get_resource::<Assets<WorldAsset>>().and_then(|a|a.get(handle)).ok_or("actual original tree source absent")?;
+        if let Some(old)=self.shapes.get(stem){if old.scene!=handle.id(){return Err("changed source family asset".into());}}
+        if !self.source_verified.contains(stem){
+            let frames=source_frames(&asset.world)?;
+            let signature=loaded_source_signature(world,&asset.world,&frames,stem)?;
+            if let Some(old)=self.shapes.get(stem){
+                if old.signature!=signature{return Err("original source differs from existing published woody surface".into());}
+            }else{
+                let geometry=capture_graph(world,&asset.world,&frames,stem,handle.clone())?;
+                if geometry.signature!=signature{return Err("inconsistent original source woody signature".into());}
+                self.shapes.insert(stem,geometry);
+            }
+            self.source_verified.insert(stem);
+        }
+        self.shapes.get(stem).ok_or("actual source family cache missing".into())
+    }
+    pub(crate) fn source_verified(&self,stem:&str)->bool{self.source_verified.contains(stem)&&self.shapes.contains_key(stem)}
     pub(crate) fn len(&self)->usize{self.shapes.len()}
     pub(crate) fn get(&self,stem:&str)->Option<&OwnerTreeSurface>{self.shapes.get(stem)}
     pub(crate) fn owns_mesh(&self,id:AssetId<Mesh>)->bool{self.shapes.values().any(|s|s.signature.iter().any(|p|p.mesh==id))}
@@ -292,5 +398,33 @@ impl OwnerTreeSurface {
         let s=CapsuleSweep{start:axis(from)?,end:axis(to)?,radius:(radius_m/pose.scale) as f32,
             curve_margin:(curve_margin_m/pose.scale) as f32,tolerance:(BODY_TOLERANCE_M/pose.scale) as f32};
         Ok(self.sweep_model(s))
+    }
+}
+
+#[cfg(test)]
+mod original_source_graph_tests{
+    use super::*;
+    #[test]
+    fn source_root_transform_matches_live_identity_holder_without_extra_scene(){
+        let mut graph=World::new();
+        let root_transform=Transform::from_xyz(0.5,1.25,-0.75).with_rotation(Quat::from_rotation_y(0.25));
+        let child_transform=Transform::from_xyz(0.25,0.5,1.0).with_scale(Vec3::splat(1.2));
+        let root=graph.spawn(root_transform).id();
+        let child=graph.spawn((child_transform,ChildOf(root))).id();
+        let source=source_frames(&graph).unwrap();
+        assert_eq!(source[&root],root_transform.compute_affine());
+        assert_eq!(source[&child],root_transform.compute_affine()*child_transform.compute_affine());
+        let holder=graph.spawn(Transform::IDENTITY).id();
+        graph.entity_mut(root).insert(ChildOf(holder));
+        let live=local_frames(&graph,holder).unwrap();
+        assert_eq!(source[&root],live[&root]);
+        assert_eq!(source[&child],live[&child]);
+    }
+    #[test]
+    fn source_graph_rejects_missing_actual_transform(){
+        let mut graph=World::new();
+        let root=graph.spawn(Transform::IDENTITY).id();
+        graph.spawn(ChildOf(root));
+        assert!(source_frames(&graph).is_err());
     }
 }

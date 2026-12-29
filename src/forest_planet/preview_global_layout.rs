@@ -440,6 +440,44 @@ fn cube_raw(face: usize, u: f64, v: f64) -> DVec3 {
     }
 }
 
+/// Exact existing coarse cube-cell selection and anchor recipe without
+/// constructing local roads, village models or a second decor renderer.
+/// Used by an independently bounded remote physical query. No truncated
+/// prefix can masquerade as full coverage. The chart and vegetation
+/// inclusion are identical to project_patch.
+pub(crate) fn project_vegetation_only(layout:&ForestLayout,terrain:&ForestTerrain,basis:PatchBasis,
+    bounds:PatchBounds,max_source_cells:usize,max_anchors:usize)->Result<Vec<VegetationAnchor>,String>{
+    const MAX_CANDIDATE_CELLS:usize=98_304; // 6 * 128^2, hard coarse scan bound
+    const MAX_SELECTED_CELLS:usize=128;
+    const MAX_EXAMINED_SLOTS:usize=32_768;
+    const MAX_ANCHORS:usize=2048;
+    if max_source_cells==0||max_source_cells>MAX_SELECTED_CELLS||max_anchors==0||max_anchors>MAX_ANCHORS
+        ||layout.coarse_cell_count()>MAX_CANDIDATE_CELLS||!bounds.valid()
+        ||PatchBasis::new(basis.up,basis.radius_m).is_none_or(|expected|expected.up.distance(basis.up)>1e-10
+            ||expected.east.distance(basis.east)>1e-10||expected.south.distance(basis.south)>1e-10)
+        ||!layout.matches_terrain(terrain)||layout.radius_m().to_bits()!=basis.radius_m.to_bits(){
+        return Err("invalid bounded canonical vegetation patch".into());
+    }
+    if bounds.corners().into_iter().any(|p|basis.direction(p).is_none()){return Err("invalid vegetation patch corner".into());}
+    let cells=candidate_cells(layout,basis,bounds);
+    let sub=usize::from(layout.settings().vegetation_subdivisions);
+    if cells.len()>max_source_cells||cells.len().checked_mul(sub).and_then(|v|v.checked_mul(sub)).is_none_or(|v|v>MAX_EXAMINED_SLOTS){
+        return Err("canonical vegetation patch exceeds cell/slot work bound".into());
+    }
+    let mut anchors=Vec::new();
+    for cell in cells{
+        for anchor in layout.vegetation_for_cell(terrain,cell){
+            let Some(position)=basis.ground_position(anchor.ground_position)else{continue;};
+            if !bounds.contains(DVec2::new(position.x,position.z)){continue;}
+            if anchors.len()>=max_anchors{return Err("canonical vegetation patch exceeds anchor bound".into());}
+            anchors.push(anchor);
+        }
+    }
+    anchors.sort_by_key(|v|v.id);
+    if anchors.windows(2).any(|p|p[0].id==p[1].id){return Err("duplicate canonical vegetation identity".into());}
+    Ok(anchors)
+}
+
 fn candidate_cells(layout: &ForestLayout, basis: PatchBasis, bounds: PatchBounds) -> Vec<NodeId> {
     let n = layout.settings().graph_face_side as usize;
     let planes = planes(basis, bounds);
@@ -516,6 +554,27 @@ mod tests {
         assert!(clip_arc(-a, -b, basis, bounds).is_none());
         let far = basis.east - basis.up * 0.2;
         assert!(clip_arc(a, far.normalize(), basis, bounds).is_some());
+    }
+
+    #[test]
+    fn remote_vegetation_only_uses_exact_existing_recipe_and_rejects_caps(){
+        let terrain=ForestTerrain::new(95,2000.).unwrap();
+        let layout=ForestLayout::new(&terrain,ForestLayoutSettings::default()).unwrap();
+        for observer in [DVec3::Y,DVec3::new(1.,1.,0.),DVec3::new(1.,1.,1.)]{
+            let basis=PatchBasis::new(observer,2000.).unwrap();
+            let bounds=PatchBounds::symmetric(36.).unwrap();
+            let full=project_patch(&layout,&terrain,basis,bounds).unwrap();
+            let exact=project_vegetation_only(&layout,&terrain,basis,bounds,64,1024).unwrap();
+            let expected:Vec<_>=full.vegetation.into_iter().map(|v|v.anchor).collect();
+            assert_eq!(exact,expected);
+            if expected.len()>1{
+                assert!(project_vegetation_only(&layout,&terrain,basis,bounds,64,1).is_err());
+            }
+        }
+        let basis=PatchBasis::new(DVec3::Y,2000.).unwrap();
+        assert!(project_vegetation_only(&layout,&terrain,basis,PatchBounds::symmetric(140.).unwrap(),1,1024).is_err());
+        let foreign=ForestTerrain::new(96,2000.).unwrap();
+        assert!(project_vegetation_only(&layout,&foreign,basis,PatchBounds::symmetric(36.).unwrap(),64,1024).is_err());
     }
 
     fn check_seed(seed: u64, seam: DVec3) {
