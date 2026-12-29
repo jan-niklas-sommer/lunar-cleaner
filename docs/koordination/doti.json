@@ -1898,19 +1898,6 @@
       "updated": "2026-12-29T16:38:08+00:00"
     },
     {
-      "task": "E249-COMPACT-NETWORK-V12-WIRE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_compact_frost_wire.rs",
-        "src/forest_planet/transport.rs",
-        "src/forest_planet/replica.rs",
-        "docs/abnahme/E249-compact-network.md"
-      ],
-      "note": "06783a7f bounded actual V12 wire source; selected preview/adapter integration pending",
-      "updated": "2026-12-29T16:45:18+00:00"
-    },
-    {
       "task": "E255-NATIVE-TRACK-HELPER",
       "slot": 5,
       "state": "working",
@@ -1979,6 +1966,20 @@
       ],
       "note": "Explicit new combined canonical station/industry/storage safe identity/schema with actual original topology proof and one wallet. Existing V3/4/5/compact unchanged. No native activation",
       "updated": "2026-12-29T16:45:22+00:00"
+    },
+    {
+      "task": "E249-COMPACT-NETWORK-V12-OWNER",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_compact_frost_wire.rs",
+        "src/forest_planet/transport.rs",
+        "docs/abnahme/E249-compact-network.md"
+      ],
+      "note": "Explicit actual compact selected tool-only Host/Guest bootstrap and recovery, one exact canonical compensated receipt, legacy unmodified. Bridge and native entry stay separate",
+      "updated": "2026-12-29T16:47:25+00:00"
     }
   ],
   "acks": [
@@ -2040,5 +2041,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:45:25+00:00"
+  "reported_at": "2026-12-29T16:47:27+00:00"
 }
