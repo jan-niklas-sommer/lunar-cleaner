@@ -1884,17 +1884,6 @@
       "updated": "2026-12-29T16:27:22+00:00"
     },
     {
-      "task": "E268-FLEET-STATION-SWEEP",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_owner_trees.rs",
-        "docs/abnahme/E268-fleet-station-collision.md"
-      ],
-      "note": "Exact shared native hull support sweep source; final base/Fleet hookup pending",
-      "updated": "2026-12-29T16:29:33+00:00"
-    },
-    {
       "task": "E263-HOST-BREATH-V11-NATIVE",
       "slot": 4,
       "state": "working",
@@ -1908,6 +1897,18 @@
       ],
       "note": "Shared canonical neutral Host-at-Guest puff and original sound from actual accepted typed V11 event and current authenticated dry foot, no new pool or gameplay",
       "updated": "2026-12-29T16:29:34+00:00"
+    },
+    {
+      "task": "E268-FLEET-COLD-PLACEMENT",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/authority.rs",
+        "src/forest_planet/fleet/service.rs",
+        "docs/abnahme/E268-fleet-station-collision.md"
+      ],
+      "note": "Exact separate cold initial/recall placement, same actual swept hull and no debit before verified exterior; warm motion unchanged, coordinate native adapter",
+      "updated": "2026-12-29T16:30:06+00:00"
     }
   ],
   "acks": [
@@ -1969,5 +1970,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:29:34+00:00"
+  "reported_at": "2026-12-29T16:30:06+00:00"
 }
