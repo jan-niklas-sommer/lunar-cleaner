@@ -1231,6 +1231,21 @@
       ],
       "note": "Optional actual finite reserve and receipts prepared, no authenticated original environment source adapter yet. Archived, not falsely active.",
       "updated": "2026-12-27T21:53:15+00:00"
+    },
+    {
+      "task": "E281-CAP-REFINE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_vegetation_caps.rs",
+        "src/forest_planet/vegetation_cap_geometry.rs",
+        "examples/forest_global_vegetation_caps_cpu.rs",
+        "docs/abnahme/E281-resume.md",
+        "tickets/E281.md",
+        "docs/abnahme/aufgeschobene-pruefungen.md"
+      ],
+      "note": "Core takeover: retry budget-deferred real confirmed cap refinement, no stale proxy; single checkout, tests deferred.",
+      "updated": "2026-12-29T11:44:23+00:00"
     }
   ],
   "acks": [
@@ -1268,5 +1283,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T11:42:04+00:00"
+  "reported_at": "2026-12-29T11:44:23+00:00"
 }
