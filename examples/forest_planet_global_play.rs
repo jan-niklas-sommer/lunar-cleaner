@@ -488,18 +488,37 @@ fn movement_settings() -> MovementSettings {
         }),
     }
 }
-/// One read of the actual asset root per process, shared by host, guest and
-/// figure. A faulty profile stops the start with its key instead of a default.
+/// The resolved actual native asset root is bound once before the same
+/// runtime, scene loader, movement terms or presentation may consume it.
+/// The future approved entry supplies its own typed exact installed root;
+/// the current development wrapper still chooses its existing runtime root.
+static NATIVE_ASSET_ROOT:std::sync::OnceLock<PathBuf>=std::sync::OnceLock::new();
+fn bind_native_asset_root(root:&Path)->Result<&'static Path,String>{
+    let canonical=root.canonicalize().map_err(|e|format!("actual native asset root: {e}"))?;
+    if !canonical.is_dir(){return Err("actual native asset root must be a directory".into());}
+    let selected=NATIVE_ASSET_ROOT.get_or_init(||canonical.clone());
+    if selected!=&canonical{return Err("cannot replace the already bound native asset root".into());}
+    Ok(selected.as_path())
+}
+// Unit-test crate only: preserve the historical real fixture source. Native
+// executable (including legacy review/proof) never takes this repo fallback.
+#[cfg(test)]
+fn fixture_asset_root()->PathBuf{
+    std::env::var_os("FOREST_ASSET_ROOT").map(PathBuf::from)
+        .unwrap_or_else(||PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets"))
+}
+/// One lazy read of the actual bound asset root per process, shared by host,
+/// guest and figure. A faulty profile stops the actual caller with its key,
+/// never another env/repo root. Silent visual-only proofs need not load it.
 fn swim_profile() -> global_swim_settings::SwimProfile {
     static PROFILE: std::sync::OnceLock<global_swim_settings::SwimProfile> =
         std::sync::OnceLock::new();
-    *PROFILE.get_or_init(|| {
-        let root = std::env::var_os("FOREST_ASSET_ROOT").map_or_else(
-            || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"),
-            std::path::PathBuf::from,
-        );
-        global_swim_settings::SwimProfile::load(&root).unwrap_or_else(|e| panic!("Schwimmen: {e}"))
-    })
+    #[cfg(test)]
+    if NATIVE_ASSET_ROOT.get().is_none(){
+        bind_native_asset_root(&fixture_asset_root()).expect("actual movement fixture asset root");
+    }
+    let root=NATIVE_ASSET_ROOT.get().expect("actual native asset root must be bound before movement/profile reads");
+    *PROFILE.get_or_init(||global_swim_settings::SwimProfile::load(root).unwrap_or_else(|e|panic!("Schwimmen: {e}")))
 }
 #[derive(Resource)]
 struct WorldView {
@@ -1339,13 +1358,12 @@ impl NativeSessionPlay {
     }
 }
 fn main() -> AppExit {
-    let root = std::env::var("FOREST_ASSET_ROOT").unwrap_or_else(|_| {
-        std::env::current_dir()
-            .unwrap()
-            .join("runtime-assets")
-            .to_string_lossy()
-            .into_owned()
-    });
+    let requested_root=std::env::var_os("FOREST_ASSET_ROOT").map(PathBuf::from)
+        .unwrap_or_else(||std::env::current_dir().expect("actual native working directory").join("runtime-assets"));
+    // Exactly the same resolved root goes to the existing AssetServer,
+    // original banks, owner factories and the single lazy swim profile.
+    let root=bind_native_asset_root(&requested_root).expect("actual native asset root")
+        .to_str().expect("actual AssetServer root must be valid UTF-8").to_owned();
     let proof = std::env::var_os("FOREST_GLOBAL_PROOF").map(PathBuf::from);
     if let Some(p) = &proof {
         std::fs::create_dir_all(p).expect("proof folder");
@@ -3525,6 +3543,8 @@ fn native_foot_dispatch_consumes_queue_once_and_respects_blocker() {
     let frame =
         LocalFrame::from_radial(terrain.ground_position(direction).unwrap(), direction).unwrap();
     let heading = tangent(endpoint, direction);
+    let root=fixture_asset_root();
+    bind_native_asset_root(&root).expect("actual movement fixture asset root");
     let runtime = GlobalGameplayRuntime::new(
         &terrain,
         &WorldSupport::default(),
@@ -3535,9 +3555,6 @@ fn native_foot_dispatch_consumes_queue_once_and_respects_blocker() {
         SNOW_M,
     )
     .unwrap();
-    let root = std::env::var_os("FOREST_ASSET_ROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets"));
     let economy = ForestEconomy::load(&root, false).unwrap();
     let mut stream = GlobalStreamRender::new(
         1,
@@ -5124,6 +5141,8 @@ fn actual_globe_play_receipt_rebuilds_resident_opaque_snow_not_earth() {
     let foot = terrain.ground_position(start).unwrap();
     let frame = LocalFrame::from_radial(foot, start).unwrap();
     let heading = tangent(home.direction, start);
+    let root=fixture_asset_root();
+    bind_native_asset_root(&root).expect("actual movement fixture asset root");
     let runtime = GlobalGameplayRuntime::new(
         &terrain,
         &WorldSupport::default(),
@@ -5134,9 +5153,6 @@ fn actual_globe_play_receipt_rebuilds_resident_opaque_snow_not_earth() {
         SNOW_M,
     )
     .unwrap();
-    let root = std::env::var_os("FOREST_ASSET_ROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets"));
     let economy = ForestEconomy::load(&root, false).expect("actual balancing");
     let mut mats = Assets::<StandardMaterial>::default();
     let material = mats.add(StandardMaterial::default());

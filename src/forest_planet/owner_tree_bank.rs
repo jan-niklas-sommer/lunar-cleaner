@@ -80,14 +80,21 @@ impl VerifiedOwnerTreeBank {
     /// known HD package's unique aliases/manifest even without opt-in, so old
     /// bank physics/anchors cannot accidentally run on these replacement GLBs.
     pub(crate) fn requested(root:&Path,explicit_fieldbook:bool)->Result<Option<Self>,String>{
-        let root=root.canonicalize().map_err(|e|format!("actual asset root: {e}"))?;
-        let (mode,commit)=marker(&root)?;
-        let aliases=pins::PINS.iter().filter(|p|p.path.starts_with("forest/texturen/"));
-        let has_aliases=aliases.clone().any(|p|fs::symlink_metadata(root.join(p.path)).is_ok());
         let explicit=match std::env::var_os("FOREST_OWNER_TREE_BANK"){
             None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
             _=>return Err("FOREST_OWNER_TREE_BANK must be 0 or 1".into()),
         };
+        Self::verify_selected(root,explicit_fieldbook,explicit)
+    }
+    /// Typed selection for the future actual approved entry and the existing
+    /// development wrapper. The bool selects a verification request, NOT a
+    /// manufactured verified bank or permission to activate it. Both routes
+    /// use this exact same pinned original file and manifest/alias proof.
+    pub(crate) fn verify_selected(root:&Path,explicit_fieldbook:bool,explicit:bool)->Result<Option<Self>,String>{
+        let root=root.canonicalize().map_err(|e|format!("actual asset root: {e}"))?;
+        let (mode,commit)=marker(&root)?;
+        let aliases=pins::PINS.iter().filter(|p|p.path.starts_with("forest/texturen/"));
+        let has_aliases=aliases.clone().any(|p|fs::symlink_metadata(root.join(p.path)).is_ok());
         if !explicit {
             if mode.is_some()||commit.is_some()||has_aliases{return Err("non-default nature package requires explicit verified owner tree bank; no legacy collision/anchors on HD bytes".into());}
             return Ok(None);
@@ -105,6 +112,7 @@ impl VerifiedOwnerTreeBank {
         Ok(Some(Self{root,stamps,valid:true}))
     }
     pub(crate) fn profile_tag(&self)->Option<u64>{self.valid.then_some(pins::HD_PROFILE_TAG)}
+    pub(crate) fn verified_root(&self)->Option<&Path>{self.valid.then_some(self.root.as_path())}
     pub(crate) fn source_commit(&self)->&'static str{OWNER_TREE_SOURCE_COMMIT}
     pub(crate) fn original_other_commit(&self)->&'static str{ORIGINAL_NATURE_COMMIT}
     pub(crate) fn matches_root(&self,root:&Path)->bool{self.valid&&root.canonicalize().is_ok_and(|p|p==self.root)}

@@ -74,6 +74,22 @@ pub(crate) enum ProductSlot{Fresh(PathBuf),Continue(PathBuf),GuestOnly}
 #[derive(Debug)]
 pub(crate) struct ProductPreferences{pub language:PathBuf,pub audio:PathBuf}
 
+/// Borrowed exact root/selected original bank terms from the already approved
+/// installed cohort. This is not a verified asset bank itself. The actual
+/// native constructor must run its existing verify_selected() on this root
+/// and compare the current verified_root()/profile_tag() readback.
+#[derive(Clone,Copy)]
+pub(crate) struct ProductAssetInputs<'a>{root:&'a Path,tree_tag:u64}
+impl<'a> ProductAssetInputs<'a>{
+    pub(crate) fn root(self)->&'a Path{self.root}
+    pub(crate) fn check_hd_bank_read(self,actual_root:Option<&Path>,actual_tag:Option<u64>)->Result<(),String>{
+        if actual_root!=Some(self.root)||actual_tag!=Some(self.tree_tag){
+            return Err("actual verified original HD bank differs from approved install root/terms".into());
+        }
+        Ok(())
+    }
+}
+
 fn lowercase_hex_commit(s:&str)->bool{
     matches!(s.len(),40|64)&&s.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))
 }
@@ -200,6 +216,9 @@ impl ProductStartup{
     }
     pub(crate) fn installation(&self)->&Path{&self.installation}
     pub(crate) fn asset_root(&self)->&Path{&self.asset_root}
+    pub(crate) fn asset_inputs(&self)->ProductAssetInputs<'_>{
+        ProductAssetInputs{root:&self.asset_root,tree_tag:self.approved.solo.capabilities.tree_tag}
+    }
     pub(crate) fn user_profile(&self)->&Path{&self.user_profile}
     /// Existing future Host invite and preference owners may use this one
     /// private root. No invitation creation, discovery or token read here.

@@ -41,7 +41,11 @@ factory or authority proof in place of the real E249/HD constructors.
   digest, no claim of full installed asset hash verification by this small
   read. Existing build/offline SHA256 inventory, licenses, and the actual
   native original asset bank verifiers still have to establish and bind the
-  full source closure to this root. The current example's environment readers
+  full source closure to this root. `ProductStartup::asset_inputs()` now
+  returns a borrowed opaque approved root/common original tree tag. The real
+  native bank must verify this exact root and compare its current verified
+  root/tag read with `check_hd_bank_read`; a root string or a marker is not
+  an owner/bank proof. The current development wrapper's environment readers
   cannot be used to configure the future normal entry.
 - Private product files are under the actual OS platform LocalAppData folder
   in the actual user profile, `Eisplanet/ForestSurfaceV1/ProductData-v1/`.
@@ -93,3 +97,33 @@ release, real m2/economy/Save/Continue/Rejoin, full original asset/UI/audio
 and performance proof, and E271 actual archive and verified sole product
 entry. This contract does not make the current V16 near-only network a complete
 product or enable the distinct selected track candidate by itself.
+
+
+### Typed original bank and one actual runtime root (source prerequisite)
+
+`VerifiedOwnerTreeBank::verify_selected(root,explicit_fieldbook,explicit)` is
+now the shared exact immutable source verifier. The existing development
+`requested()` env adapter delegates to it and keeps its strict 0/1 selection;
+ordinary selection still refuses HD markers/aliases, explicit HD still checks
+all existing 147 original pinned payloads and the same exact manifest and
+actual root. `verified_root()` disappears with invalidation just like the
+profile tag. No second loader, activation, geometry, save or wire authority.
+The unapproved future product may pass its exact `ProductAssetInputs::root()`
+only after real approval and independently compare the actual verified
+root/tag; this prerequisite itself cannot approve or activate it.
+
+The existing native example's one development entry resolves its historically
+selected `FOREST_ASSET_ROOT` or current-dir `runtime-assets` to one actual
+canonical directory before any Profile/MovementSettings consumption, and
+passes that exact root to the existing AssetServer, bank and session paths.
+The shared `swim_profile()` no longer makes a hidden second environment read
+or silently opens compile-time repository `assets`; it lazily consumes only
+the one bound actual root and refuses a different subsequent binding. Legacy
+review/gameplay routes use their same selected runtime root; unrelated
+visual-only proof paths do not gain an eager swim-file read. Only `cfg(test)`
+unit fixtures retain their historical explicit env-or-repo assets source,
+including the two existing direct native fixture economy readers. No source
+profile default changed. Existing real production authorization remains
+absent; neither Cargo targets, menu role selection nor the normal product
+entry/default were changed or executed. No OS personal folder call, build,
+test, launch, asset staging or save operation.
