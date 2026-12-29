@@ -1559,22 +1559,6 @@
       "updated": "2026-12-29T14:03:33+00:00"
     },
     {
-      "task": "E248-GUEST-STORY",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_story_wire.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/transport.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "examples/forest_global_story_wire_cpu.rs",
-        "docs/abnahme/E249-global-story-wire.md"
-      ],
-      "note": "dfe674ef authenticated optional V7 story transport statically reviewed; actual UI/native hook and Two-PC gate pending.",
-      "updated": "2026-12-29T14:19:29+00:00"
-    },
-    {
       "task": "E281-HD-SURFACE-V3",
       "slot": 3,
       "state": "working",
@@ -1587,19 +1571,6 @@
       ],
       "note": "Actual loaded LOD0 woody surface collision pure shared BVH/diagnostic; no new runtime switch or local tests.",
       "updated": "2026-12-29T14:16:04+00:00"
-    },
-    {
-      "task": "E263-HOST-GUEST-TOOL-READ",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_tool_presentation.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_session_audio.rs"
-      ],
-      "note": "Host actual direct contact/receipt visibility, guest initial immutable tool on confirmed pose, true activation only; no ambiguous ACK sounds. No local tests.",
-      "updated": "2026-12-29T14:16:05+00:00"
     },
     {
       "task": "E254-REFLECTION-CANDIDATE",
@@ -1647,6 +1618,32 @@
       ],
       "note": "Actual native parked vehicle power consumption and real pre-scope body read; explicit profile flag callsites pending central handback. No tests.",
       "updated": "2026-12-29T14:19:57+00:00"
+    },
+    {
+      "task": "E248-NATIVE-GUEST-VIEW",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_interface.rs",
+        "examples/support/forest_session_story.rs",
+        "src/forest_planet/global_village_presentation.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "docs/abnahme/E249-story-wire-native.md"
+      ],
+      "note": "Explicit actual compatible V7 guest map demand and real authenticated view, native village same current story, no central edit or tests.",
+      "updated": "2026-12-29T14:22:06+00:00"
+    },
+    {
+      "task": "E249-REMOTE-PLAYER",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_remote_player.rs",
+        "examples/support/forest_session_remote_fleet.rs"
+      ],
+      "note": "Authentic remote original player body and read-only confirmed seat presentation, actual source/binding and atomic LOD, no duplicate gameplay. No tests.",
+      "updated": "2026-12-29T14:22:07+00:00"
     }
   ],
   "acks": [
@@ -1696,5 +1693,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:19:58+00:00"
+  "reported_at": "2026-12-29T14:22:08+00:00"
 }
