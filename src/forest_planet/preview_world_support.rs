@@ -24,7 +24,7 @@ pub(crate) use station_contact::{NormalStationWing,StationContactSolid,StationPh
 #[path="preview_vehicle_contact.rs"]
 mod vehicle_contact;
 pub(crate) use vehicle_contact::{VehicleContactBox,VehicleContactRead,VehicleContactStatus,NormalBaseVehicleSurface,
-    BASE_SURFACE_PRIMITIVES,BASE_SURFACE_VERTICES,BASE_SURFACE_TRIANGLES};
+    BASE_SURFACE_PRIMITIVES,BASE_SURFACE_VERTICES,BASE_SURFACE_TRIANGLES,BASE_STATIC_SURFACE_TRIANGLES,BASE_DOOR_SURFACE_TRIANGLES};
 use std::sync::Arc;
 
 // Same existing preview walking envelope and stair geometry contract.
@@ -487,6 +487,10 @@ impl WorldSupport {
         if !current.same(group)||current.blocks_toggle_body(foot,height,radius){
             return Err("native door changed or actual body obstructs full swing".into());
         }
+        if matches!(current.key,NativeDoorKey::BaseFront|NativeDoorKey::BaseBedroom)
+            &&self.normal_base_vehicle.as_ref().is_some_and(|g|!g.doors_partitioned()){
+            return Err("actual original Base vehicle geometry still contains immutable open doors".into());
+        }
         let state=self.native_doors.as_mut().ok_or("actual native door lifetime unavailable")?;
         let next=state.next(group.key).ok_or("native door closed-state/revision budget reached")?;
         Ok(PreparedNativeDoorToggle::new(state,current,next))
@@ -565,6 +569,14 @@ impl WorldSupport {
     /// Cold/fresh placement only: broad original surface envelope proves
     /// definite exterior. An overlap is not a collision; a surface-only
     /// structural aggregate cannot prove interior occupancy for a teleport.
+    /// Actual parked chassis occupancy before a Base toggle. Conservative
+    /// original continuous sweep bound only; this cannot grant a toggle or
+    /// represent a motion collider. Missing/nonpartitioned real source denies.
+    pub(crate) fn native_base_door_vehicle_sweep_clear(&self,group:NativeDoorGroup,query:VehicleContactBox)->Option<bool>{
+        let current=self.native_door_group(group.key)?;
+        if !current.same(group)||!self.normal_homebase{return None;}
+        self.normal_base_vehicle.as_ref()?.door_sweep_clear(self.homebase.as_ref()?.frame,query,group.key)
+    }
     pub(crate) fn normal_base_vehicle_exterior(&self,query:VehicleContactBox)->Option<bool>{
         if !self.normal_homebase{return None;}
         self.normal_base_vehicle.as_ref()?.exterior(self.homebase.as_ref()?.frame,query)
@@ -579,7 +591,12 @@ impl WorldSupport {
         if !query.valid(){return VehicleContactRead::new(S::Invalid);}
         if !self.normal_homebase||self.station_supports[1].is_some()&&self.station_supports[0].is_none(){return VehicleContactRead::new(S::Unavailable);}
         let (Some(base),Some(geometry))=(self.homebase.as_ref(),self.normal_base_vehicle.as_ref())else{return VehicleContactRead::new(S::Unavailable);};
-        let mut result=geometry.box_surface(base.frame,query,remaining);
+        let closed=match self.native_doors.as_ref(){
+            Some(state) if state.world().seed==base.seed=>[state.is_closed(NativeDoorKey::BaseFront),state.is_closed(NativeDoorKey::BaseBedroom)],
+            Some(_)=>return VehicleContactRead::new(S::Unavailable),
+            None=>[false,false],
+        };
+        let mut result=geometry.box_surface_with_doors(base.frame,query,remaining,closed);
         if result.status!=S::Clear{return result;}
         for station in self.station_supports.iter().flatten(){
             result.add(station.vehicle_box(query,result.remaining(remaining)[2]));

@@ -22,6 +22,9 @@ fn circle_rect(p: Vec2, x0: f32, x1: f32, z0: f32, z1: f32, r: f32) -> bool {
 #[path = "preview_homebase.rs"]
 mod authored;
 pub const HOMEBASE_MODEL_PATH: &str = "forest/claude/infrastructure/base/models/homebase_lod0.glb";
+/// Same exact original open/closed hinge data as the foot controller and GLB
+/// selector. Index 0/1: front pair, index 2: bedroom. No duplicate geometry.
+pub(super) fn native_base_door_sources()->&'static [DoorData]{authored::DOORS}
 #[derive(Clone, Debug, PartialEq)]
 pub struct GlobalHomebase {
     pub frame: BuildingFrame,
