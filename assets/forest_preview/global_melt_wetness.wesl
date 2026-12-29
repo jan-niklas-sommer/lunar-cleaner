@@ -88,9 +88,16 @@ fn wet_neighbor(face: u32, cell: vec2<u32>, offset: vec2<i32>, resolution: u32, 
     let other = wet_grid_cell(wet_grid(wet_uv(adjacent,crossing),resolution),resolution);
     return wet_cell(adjacent,other,edge,count);
 }
-fn melt_wetness(p: vec3<f32>, span: f32) -> f32 {
+struct MeltWetOptics { wet:f32, inside_rim:f32, }
+// Only the already sampled current inside edge. A dry/unknown neighbour
+// cannot itself become wet or provide a new melt/runoff witness.
+fn wet_rim(distance_in_cell:f32, wet:f32, neighbour:f32)->f32 {
+    let lack=1.0-min(1.0,neighbour/wet);
+    return lack*smoothstep(0.0,0.055,distance_in_cell)*(1.0-smoothstep(0.07,0.17,distance_in_cell));
+}
+fn melt_wet_optics(p:vec3<f32>,span:f32,detail:bool)->MeltWetOptics {
     let wet_header = wet_bytes(0u,0u);
-    if wet_header.y==0u || wet_header.y>64u || wet_header.z==0u || wet_header.z>16u || wet_header.x>18u || span>=0.25 { return 0.0; }
+    if wet_header.y==0u || wet_header.y>64u || wet_header.z==0u || wet_header.z>16u || wet_header.x>18u || span>=0.25 { return MeltWetOptics(0.0,0.0); }
     let face = wet_face(p);
     let resolution = 1u << wet_header.x;
     let grid = wet_grid(wet_uv(face,p),resolution);
@@ -99,22 +106,41 @@ fn melt_wetness(p: vec3<f32>, span: f32) -> f32 {
     // Absolutely no interpolation outside a confirmed wet cell. Soften its
     // inside edge only against dry/unavailable neighbors, including at a cube
     // seam, not every grid line. A neighbor cannot create a wet cell itself.
-    if wet<=0.0 { return 0.0; }
+    if wet<=0.0 { return MeltWetOptics(0.0,0.0); }
     let f = clamp(grid-vec2<f32>(cell),vec2<f32>(0.0),vec2<f32>(1.0));
     var soft = 1.0;
+    var rim=0.0;
     if f.x<0.17 {
         let neighbor=wet_neighbor(face,cell,vec2<i32>(-1,0),resolution,wet_header.z,wet_header.y);
         soft=min(soft,mix(smoothstep(0.0,0.17,f.x),1.0,min(1.0,neighbor/wet)));
+        if detail {rim=max(rim,wet_rim(f.x,wet,neighbor));}
     } else if f.x>0.83 {
         let neighbor=wet_neighbor(face,cell,vec2<i32>(1,0),resolution,wet_header.z,wet_header.y);
         soft=min(soft,mix(smoothstep(0.0,0.17,1.0-f.x),1.0,min(1.0,neighbor/wet)));
+        if detail {rim=max(rim,wet_rim(1.0-f.x,wet,neighbor));}
     }
     if f.y<0.17 {
         let neighbor=wet_neighbor(face,cell,vec2<i32>(0,-1),resolution,wet_header.z,wet_header.y);
         soft=min(soft,mix(smoothstep(0.0,0.17,f.y),1.0,min(1.0,neighbor/wet)));
+        if detail {rim=max(rim,wet_rim(f.y,wet,neighbor));}
     } else if f.y>0.83 {
         let neighbor=wet_neighbor(face,cell,vec2<i32>(0,1),resolution,wet_header.z,wet_header.y);
         soft=min(soft,mix(smoothstep(0.0,0.17,1.0-f.y),1.0,min(1.0,neighbor/wet)));
+        if detail {rim=max(rim,wet_rim(1.0-f.y,wet,neighbor));}
     }
-    return smoothstep(0.0,1.0,wet)*soft*(1.0-smoothstep(0.07,0.25,span));
+    // Exactly the previous published mask, including its inside-only
+    // smoothing and distance fade, for every existing caller.
+    let amount=smoothstep(0.0,1.0,wet)*soft*(1.0-smoothstep(0.07,0.25,span));
+    if detail && rim>0.0 {
+        // Conservative shortest physical cell scale on a cube-sphere chart
+        // (also covers a corner). Never paint unresolved sub-pixel rims.
+        let cell_min=2.0*length(p)/(3.0*f32(resolution));
+        rim*=amount*(1.0-smoothstep(cell_min*0.055,cell_min*0.16,span));
+    }
+    return MeltWetOptics(amount,rim);
+}
+// All existing reflection/other callers receive the exact old scalar, with
+// no extra detail computation, texture fetch or altered mask semantics.
+fn melt_wetness(p:vec3<f32>,span:f32)->f32 {
+    return melt_wet_optics(p,span,false).wet;
 }
