@@ -1948,20 +1948,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E249-ACTUAL-ICE-OPTICAL-COMPAT",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_peer_open_ground.rs",
-        "src/forest_planet/global_peer_structure_envelopes.rs",
-        "src/forest_planet/ice_shell/mod.rs",
-        "examples/support/forest_session_peer_optical_sources.rs",
-        "docs/abnahme/E249-native-peer-optical-sources.md"
-      ],
-      "note": "Exact necessary real new active ice conservative source envelope and private actual current coating source read for direct remote heat, no disable current ice or broad grant; prior source hashes reviewed",
-      "updated": "2026-12-29T19:52:14+00:00"
-    },
-    {
       "task": "E268-GAS-GENERATOR-ACTUAL-SELECT",
       "slot": 3,
       "state": "working",
@@ -2033,6 +2019,18 @@
       ],
       "note": "Exact explicit actual generator selected Solo package flag/private slot, source guards and already selected original asset closure; old packages unchanged, no actual build or default",
       "updated": "2026-12-29T19:57:46+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-HD-COMBINED-NATIVE-WITNESS",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_hd_combined_activation.rs",
+        "examples/support/forest_session_hd_network_activation.rs",
+        "docs/abnahme/E249-hd-combined-native-activation.md"
+      ],
+      "note": "Exact necessary actual native same-world V17 activation and ongoing real station/industry/Fleet/source/role witness, reuse existing actual warm/body/Host spawn, no second renderer or fake dynamic grant",
+      "updated": "2026-12-29T20:02:09+00:00"
     }
   ],
   "acks": [
@@ -2097,5 +2095,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:57:46+00:00"
+  "reported_at": "2026-12-29T20:02:10+00:00"
 }
