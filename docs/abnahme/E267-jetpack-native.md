@@ -99,3 +99,39 @@ source asset or actual runtime output was changed. Colleague E250/E271 must
 stage a fresh root with the existing explicit --fieldbook profile, verify
 actual manifest/bytes and inspect real model/audio presentation after native
 hook; no staging, build or validation execution on this machine.
+
+
+## Original wearable and PCM helper (source only, registration pending)
+
+`examples/support/forest_session_jetpack.rs` is the isolated actual selected
+local V7 reader. The normal native Fieldbook is first-person and does not have
+a visible local avatar mesh (the separate CompletePreview does). Therefore the
+same accepted Solo body foot/heading and current radial LocalFrame place the
+actual original approved Cozy LOD0 wearable at the existing E84 decorative
+back mount `(0,1.18,0.29)` behind the accepted body. No duplicate/imaginary
+avatar, extra camera, placeholder box, body blocker or physics is created. The
+actual GLB instance must prove unique Back_Mount, both original joint/nozzle
+pairs, their exact local markers and drawable descendants; actual meshes are
+explicitly presentation-only Ignore. The helper verifies current propagated
+root and both real nozzle outlet positions before publishing even a visual
+read. Real visible general third-person and remote pack/flight effects are a
+separate proof/feature, not established by this first-person wearable.
+
+The same original three bounded PCM clips use the existing Bevy PcmClip and
+GlobalVolume, one thrust loop plus at most one short ignition/release voice.
+Actual world/source/confirmed frame and ignition record drive only observed
+new events. Hide/rejoin/scene/focus/menu/seat/swim/mute loss stops voices and
+consumes the frontier without replaying ignition, stale loop or a fake cooldown.
+A real positive current owner thrust drives the loop gain; actual landing or
+released propulsion in a still-current eligible advancing frame can release
+it. New sinks get existing master once; live sink gains use local*master once.
+The model read has no authority to alter reserve, gravity, melt or audio input.
+
+Integration call: declare the helper in the existing native entry, call
+`native_jetpack::install(app,root.clone())` only on the selected actual V7
+fieldbook, and `native_jetpack::clear(world)` on existing book teardown before
+any same-world cold restore. The helper contains its own bounded schedule
+ordering across the existing finalizer, sync_snow, Transform/Visibility and
+NativeBookVisibilityReady. No central registration or test run here. Actual
+native build/visual mounted body, original PCM and no replay/overlap/seat/hide
+checks remain grouped E250; E267 remains open for all role/feature acceptance.
