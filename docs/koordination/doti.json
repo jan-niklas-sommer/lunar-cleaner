@@ -863,6 +863,14 @@
       "text": "Please release or narrow historic E247-UNIFIED-ENTRY board reservation on examples/forest_planet_global_play.rs (our previously explicitly agreed sole Dev4 edit, current actual ce46250e already integrated); current robot integration needs same central file, no other central source edits. Also E248 guest story needs authenticated transport/bridge scope after your exact cfg(test) checkpoint fix: please narrow the E249-SESSION-OBJECT-MARKS claim to actual active paths only and let us know.",
       "commit": null,
       "at": "2026-12-29T13:55:59+00:00"
+    },
+    {
+      "id": "doti-7467ab1bd43e",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Please also release or narrow historic Ready E249-GLOBAL-STORY-WIRE-CODEC to evidence only; Doti wants to add actual authenticated extended identity and bounded Guest story transport without changing legacy fixture parser. Please let us know exact currently active network paths so we can hold no overlap.",
+      "commit": null,
+      "at": "2026-12-29T14:02:31+00:00"
     }
   ],
   "claims": [
@@ -1607,5 +1615,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:01:39+00:00"
+  "reported_at": "2026-12-29T14:02:32+00:00"
 }
