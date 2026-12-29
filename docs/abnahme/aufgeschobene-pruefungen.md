@@ -78,3 +78,5 @@ Voraussetzung: konkrete Funktionen integriert, A soweit für den Produktbuild er
 **29.12. E251/E252/E254 nativer Anschluss:** explizite FOREST_VISUAL_PROFILE Auswahl. Echter Solo Vorher-/Nachher-Receipt, eine Kamera/eine Sonne/ein vorhandenes Wassermesh. Keine Host-/Gast-/Fahrzeugnaesse ohne echte Zeugen; Native- und Shader-/Audio-/Performance-Pruefung Block A/B/D, historische Proofs unveraendert. Siehe E251-E254-native.md.
 
 **29.12. E265 Assetabschluss:** expliziter --fieldbook Stage-/Verify-Modus, Marker und genaue 17 getrackte Original-Menue-PNGs. Nur Python-AST und Git-Pfadbestand gelesen. Erst Block A/B freigegebene isolierte Stage/Verify + native Feldbuch-Route; kein Paket bisher. Siehe E265-fieldbook-assets.md.
+
+**29.12. E249/E265 Erstspeicherung:** bestehender Checkpoint-Writer mit explizitem No-Clobber-Fresh-API; bestehende kompatible Slots bei New ablehnen, atomarer Hardlink gegen Race. Regression im vorhandenen CPU-Fixture geschrieben, nicht ausgefuehrt. Keine Spielstanddatei erzeugt. Siehe E249-new-slot.md.

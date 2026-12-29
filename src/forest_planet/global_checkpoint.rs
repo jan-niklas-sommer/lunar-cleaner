@@ -931,6 +931,26 @@ pub fn write_global_checkpoint(
     context: &CheckpointContext<'_>,
     checkpoint: &GlobalCheckpoint,
 ) -> Result<(), String> {
+    write_checkpoint_inner(path, context, checkpoint, true)
+}
+
+/// The first save of an explicitly new slot is never a successor write.
+/// Even an existing valid compatible checkpoint is protected. The same
+/// synced sibling temp and atomic no-clobber hard link protect races.
+pub fn write_global_checkpoint_new(
+    path: &Path,
+    context: &CheckpointContext<'_>,
+    checkpoint: &GlobalCheckpoint,
+) -> Result<(), String> {
+    write_checkpoint_inner(path, context, checkpoint, false)
+}
+
+fn write_checkpoint_inner(
+    path: &Path,
+    context: &CheckpointContext<'_>,
+    checkpoint: &GlobalCheckpoint,
+    allow_existing: bool,
+) -> Result<(), String> {
     explicit_path(path)?;
     restore_global_checkpoint(context, checkpoint, checkpoint.expectation())?;
     let bytes = frame(checkpoint)?;
@@ -939,6 +959,7 @@ pub fn write_global_checkpoint(
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     let existing = match fs::symlink_metadata(path) {
+        Ok(_) if !allow_existing => return Err("new checkpoint slot already exists".into()),
         Ok(m) => {
             if !m.file_type().is_file() || m.file_type().is_symlink() {
                 return Err("refusing nonregular checkpoint destination".into());
@@ -1642,7 +1663,12 @@ mod tests {
         }
         let root = TempRoot::new();
         let path = root.slot();
-        write_global_checkpoint(&path, &ctx, &v1).unwrap();
+        write_global_checkpoint_new(&path, &ctx, &v1).unwrap();
+        let initial_bytes = fs::read(&path).unwrap();
+        // An explicitly new world must not replace an already compatible slot,
+        // even when normal successor validation would accept the write.
+        assert!(write_global_checkpoint_new(&path, &ctx, &v2).is_err());
+        assert_eq!(fs::read(&path).unwrap(), initial_bytes);
         write_global_checkpoint(&path, &ctx, &v2).unwrap();
         assert_eq!(fs::read(&path).unwrap(), bytes);
         let mut grown = snapshot.clone();
