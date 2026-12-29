@@ -102,3 +102,44 @@ trees, existing paid bodies and routes, station reserves, actor reach,
 source and quote receipt. No new BuildKind, menu, renderer, debit, save
 or connected-peer admission is implemented here. Native actual GLB
 import, placement/route and persistence proof remain required.
+
+## Shared existing physical route planner
+
+The existing industry_scene now declares the private generator source
+module. An explicit selected source installer is prepared; it is not
+called by historical/default or current native startup. It requires the
+existing IndustryModels resource and installs only the selected source's
+asset watch and pending-once measurement, not a second renderer. All
+legacy Model::ALL entries and previous loaded shapes remain unchanged.
+
+The old pipeline and solar wrappers use the same old output formulas,
+original models and placement checks, now through the existing common
+endpoint/parts functions. The new private two-link GeneratorSitePlan
+resolves both real BuildingIds in the caller's candidate row set and the
+whole actual upstream chain ending in a catalogue/Frost-confirmed gas
+field. No invented source inferred from location or opposite-link
+clearance exception. Using the pinned actual read, both real physical
+connector endpoints enter the existing deterministic pipe/sleeve/saddle
+and grounded cable builders. The candidate must satisfy actual whole
+model terrain/Frost, live original local source and occupancy checks,
+separate route bounds, self-route noncrossing, the full cable segment
+Frost footprint even in detached mode, actual other candidate housing
+envelopes and selected original station reservations. Live checks use
+the same actual existing industry/robot/Fleet/terrain source, not a new
+collider. Legacy ordinary solar and pipeline wrapper behavior is retained.
+
+This is a geometry plan only. The new actual BuildKind and immutable
+two-link owner/ledger are not yet integrated. Future selected capture,
+restore and admission must use the actual row/source/frontier and also
+perform complete detached route-to-route comparisons; the real sole
+resident publication must instantiate these exact parts and collider
+envelopes. No generator mutation, price, wallclock, stock, menu,
+default profile, save migration or native test added by this phase.
+
+The additive core BuildKind::GasGenerator is explicitly rejected by
+the legacy single-link model registry, old station closure and old V15
+mandatory topology. The historical paid scene sync rejects an unsupported
+generator row before any mixed native publication, rather than treating
+it as a connectorless root or spawning only part of its topology. No
+network or old save/profile generator activation follows from the added
+enum variant.

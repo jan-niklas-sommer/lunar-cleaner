@@ -18,6 +18,10 @@ mod cozy_hud;
 mod cozy_menu;
 #[path = "../src/studio/locale.rs"]
 mod locale;
+#[path = "../src/forest_planet/product_startup.rs"]
+mod product_startup;
+#[path = "support/forest_session_product.rs"]
+mod native_product;
 #[path = "support/forest_session_language.rs"]
 mod native_language;
 #[path = "support/forest_fieldbook_session.rs"]
@@ -656,8 +660,29 @@ fn private_join_path(path: &Path) -> Result<PathBuf,String> {
         .ok_or("invalid private join file name")?;
     Ok(parent.join(name))
 }
+/// The current candidate still resolves its explicit env/user-home path
+/// exactly as before. Future approved product files never use that resolver.
+enum NativePreferencePath {
+    Candidate(PathBuf),Product(product_startup::ProductPreferenceFile),
+}
+impl NativePreferencePath {
+    fn path(&self)->&Path{match self{Self::Candidate(path)=>path,Self::Product(file)=>file.path()}}
+    fn revalidate(&self,kind:product_startup::ProductPreferenceKind,candidate:fn(&std::ffi::OsStr)->Result<PathBuf,String>)->Result<PathBuf,String>{
+        match self{Self::Candidate(path)=>candidate(path.as_os_str()),Self::Product(file)=>Ok(file.revalidate(kind)?.to_path_buf())}
+    }
+}
 fn write_private_join_ticket(path:&Path,ticket:preview_coop::JoinTicket) -> Result<(),String> {
-    let path=private_join_path(path)?;
+    write_join_ticket_at(&private_join_path(path)?,ticket)
+}
+/// Only the approved product's typed target can use this future route. No
+/// raw path, env fallback, different product profile or overwrite authority.
+fn write_product_join_ticket(target:product_startup::ProductInviteTarget,ticket:preview_coop::JoinTicket)->Result<PathBuf,String>{
+    if ticket.world.profile!=target.profile(){return Err("private invitation belongs to another product profile".into());}
+    let path=target.revalidate()?.to_path_buf();
+    write_join_ticket_at(&path,ticket)?;
+    Ok(path) // Only the successfully created filename, never its secret contents.
+}
+fn write_join_ticket_at(path:&Path,ticket:preview_coop::JoinTicket)->Result<(),String>{
     let mut options=std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.mode(0o600); }
@@ -672,11 +697,35 @@ fn read_private_join_ticket(path:&Path, scope:preview_coop::TransportScope) -> R
     // home). No automatic file discovery, and never echo any file contents.
     let resolved=std::fs::canonicalize(&path).map_err(|_|"private join file unavailable")?;
     if resolved!=path { return Err("private join file must not be a redirected path".into()); }
-    let mut contents=String::new();
     let file=std::fs::File::open(&resolved).map_err(|_|"private join file unavailable")?;
     if !file.metadata().map_err(|_|"private join file metadata unavailable")?.is_file() {
         return Err("private join path must be a regular file".into());
     }
+    read_join_ticket_from(&file,scope)
+}
+/// Explicit already selected product invitation, never scan/download/guess a
+/// file. The same real scope/token parser is used; expected Host profile is
+/// checked before a future role owner can connect.
+fn read_product_join_ticket(source:&product_startup::ProductJoinSource,scope:preview_coop::TransportScope)->Result<preview_coop::JoinTicket,String>{
+    let path=source.revalidate()?;
+    let before=std::fs::symlink_metadata(path).map_err(|_|"private join file unavailable")?;
+    source.check_metadata(&before)?;
+    let mut options=std::fs::OpenOptions::new();options.read(true);
+    #[cfg(windows)] {use std::os::windows::fs::OpenOptionsExt; options.custom_flags(0x0020_0000);}
+    let file=options.open(path).map_err(|_|"private join file unavailable")?;
+    let opened=file.metadata().map_err(|_|"private join file metadata unavailable")?;
+    source.check_metadata(&opened)?;
+    let stamp=before.modified().map_err(|_|"private join file timestamp unavailable")?;
+    if opened.len()!=before.len()||opened.modified().ok()!=Some(stamp){return Err("private join file changed before read".into());}
+    let ticket=read_join_ticket_from(&file,scope)?;
+    let after=std::fs::symlink_metadata(source.revalidate()?).map_err(|_|"private join file unavailable")?;
+    source.check_metadata(&after)?;
+    if after.len()!=before.len()||after.modified().ok()!=Some(stamp){return Err("private join file changed during read".into());}
+    if ticket.world.profile!=source.profile(){return Err("private invitation belongs to another product profile".into());}
+    Ok(ticket)
+}
+fn read_join_ticket_from(file:&std::fs::File,scope:preview_coop::TransportScope)->Result<preview_coop::JoinTicket,String>{
+    let mut contents=String::new();
     file.take(513).read_to_string(&mut contents).map_err(|_|"invalid private join file")?;
     if contents.len()>512 { return Err("private join file exceeds size limit".into()); }
     let lines=contents.lines().collect::<Vec<_>>();
@@ -1368,28 +1417,8 @@ fn main() -> AppExit {
     if let Some(p) = &proof {
         std::fs::create_dir_all(p).expect("proof folder");
     }
-    let terrain = Arc::new(ForestTerrain::new(42, RADIUS).unwrap());
-    let layout = Arc::new(
-        ForestLayout::new(&terrain, ForestLayoutSettings::default()).expect("actual world layout"));
-    let home = *layout
-        .villages()
-        .iter()
-        .find(|v| v.is_homebase)
-        .expect("home anchor");
-    let endpoint = layout
-        .roads()
-        .iter()
-        .find_map(|r| {
-            if r.from == home.node {
-                Some(r.end)
-            } else if r.to == home.node {
-                Some(r.start)
-            } else {
-                None
-            }
-        })
-        .expect("home-connected road");
-    let mut start = step_dir(home.direction, tangent(endpoint, home.direction), 10.);
+    let native_product::NativeWorldSource{terrain,layout,home,endpoint,mut start}=
+        native_product::world_source().expect("actual native world source");
     let swim_proof = native_swim_proof::requested();
     let mut swim_lake = None;
     let swim_shore = swim_proof.as_ref().map(|_| if std::env::var_os("FOREST_SESSION_ROLE").is_some() {
@@ -1646,12 +1675,6 @@ fn main() -> AppExit {
                     .after(GlobalStreamingRenderSet),
             );
     }
-    let native_audio_root=(session_role.is_some()||fieldbook).then(||PathBuf::from(&root));
-    let native_visual_root=fieldbook.then(||PathBuf::from(&root));
-    let native_jetpack_root=app.world().get_resource::<native_book::NativeBookController>()
-        .filter(|book|book.jetpack_enabled()).map(|_|PathBuf::from(&root));
-    let native_fleet_root=app.world().get_resource::<native_book::NativeBookController>()
-        .filter(|book|book.extended_enabled()&&!book.hd_network_enabled()).map(|_|PathBuf::from(&root));
     let visual_seed=terrain.seed();
     let weather_assets=if fieldbook {native_visuals::weather_requested(Path::new(&root)).expect("invalid explicit weather asset profile")}else{false};
     app.insert_resource(WorldView {
@@ -1780,28 +1803,14 @@ fn main() -> AppExit {
                 .before(GlobalStreamingRenderSet),
         );
     }
-    if let Some(root)=native_audio_root {native_audio::install(&mut app,root,fieldbook);}
-    if let Some(root)=native_visual_root {
-        native_visuals::install(&mut app,root.clone(),visual_seed,weather_assets);
-        native_configured_fx::install(&mut app,root);
-    }
-    if session_role.is_some()||fieldbook {native_story::install(&mut app);}
-    if fieldbook { native_book::install(&mut app); }
-    if let Some(root)=native_jetpack_root{native_jetpack::install(&mut app,root);}
-    if let Some(root)=native_fleet_root {
-        native_fleet::install(&mut app,&root,start,initial_heading).expect("actual unified fleet presentation/catalog");
-        let (station,industry,robot_source)={let mut book=app.world_mut().resource_mut::<native_book::NativeBookController>();
-            (book.normal_station_enabled(),book.industry_enabled(),book.take_robot_track_source().expect("actual explicit original robot track source"))};
-        if station{native_fleet::install_hd_originals(&mut app,&root).expect("actual selected station original HD Fleet bank");}
-        match robot_source{
-            Some(source)=>native_industry_runtime::install_with_robot_tracks(&mut app,industry,Some((root.as_path(),source))),
-            None=>native_industry_runtime::install(&mut app,industry),
-        }.expect("actual native industry originals/catalogue");
-        app.add_systems(Update,finish_native_extended_frame.after(native_industry_runtime::dispatch).after(native_fleet::dispatch_confirmed).before(GlobalStreamingRenderSet));
-    }else if hd_network{
-        // On-foot HD intentionally installs no dormant Fleet/industry. The
-        // one real timed Extended Host still has its exact source finalizer.
-        app.add_systems(Update,finish_native_extended_frame.after(native_session_dispatch).before(GlobalStreamingRenderSet));
+    if fieldbook {
+        native_product::install_fieldbook_session(&mut app,PathBuf::from(&root),start,initial_heading,visual_seed,weather_assets,
+            native_product::FieldbookPreferences::Candidate).expect("actual native fieldbook presentation/authority registration");
+    } else if session_role.is_some() {
+        // Bare explicit development session: same audio/story, no book or
+        // selected Fleet/industry/Jetpack presentation consumers.
+        native_audio::install(&mut app,PathBuf::from(&root),false);
+        native_story::install(&mut app);
     }
     if vehicles {
         fleet::Fleet::install(&mut app);

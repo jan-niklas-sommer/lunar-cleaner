@@ -521,6 +521,7 @@ pub(crate) struct ExtendedSessionOwner {
     // Exact previously queued V15 immutable row set. Read-only handshake
     // history, not another industry owner, wallet or saved checkpoint.
     host_industry_topology_offer:Option<(crate::transport::SessionBinding,IndustryStructuralRead)>,
+    host_hd_combined_topology_offer:Option<(crate::transport::SessionBinding,HdCombinedStaticRead)>,
 }
 /// Synchronous capture alternative; Compact borrows the same real mask
 /// and cannot escape through the historical owned leaf-checkpoint API.
@@ -809,7 +810,7 @@ impl ExtendedSessionOwner {
         let research=profiles.research.as_ref().map(|p|GlobalResearch::new(p.clone(),&view)).transpose()?;
         let stats=profiles.progress_stats.then(||GlobalProgressStats::new(&view)).transpose()?;
         let station_activation_pending=profiles.station.is_some();
-        let state=Self{profiles,world,forest,mode,compact_storage,ledger,industry,research,stats,receipts:ProgressBatch::default(),fault:None,station_activation_pending,jetpack:None,host_industry_topology_offer:None};
+        let state=Self{profiles,world,forest,mode,compact_storage,ledger,industry,research,stats,receipts:ProgressBatch::default(),fault:None,station_activation_pending,jetpack:None,host_industry_topology_offer:None,host_hd_combined_topology_offer:None};
         state.bind_research_consumers(bridge)?;state.check_bridge_binding(bridge)?;Ok(state)
     }
     pub(crate) fn resume_solo(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,world:WorldIdentity,
@@ -999,7 +1000,7 @@ impl ExtendedSessionOwner {
         };
         let state=Self{profiles,world,forest:bridge.profile().identity().clone(),mode,
             compact_storage:bridge.compact_extended_selected(),ledger,
-            industry,research,stats,receipts:ProgressBatch::default(),fault:None,station_activation_pending,jetpack,host_industry_topology_offer:None};
+            industry,research,stats,receipts:ProgressBatch::default(),fault:None,station_activation_pending,jetpack,host_industry_topology_offer:None,host_hd_combined_topology_offer:None};
         state.bind_research_consumers(bridge)?;state.check_bridge_binding(bridge)?;Ok(state)
     }
     pub(crate) fn world_identity(&self)->WorldIdentity{self.world}
@@ -1200,6 +1201,7 @@ impl ExtendedSessionOwner {
     /// wallet command consumes its admitted serial but creates no paid row.
     pub(crate) fn purchase_local_station(&mut self,bridge:&mut GlobalSessionBridge,intent:StationPurchaseIntent,
         publication:PreparedStationPublication<'_>)->Result<StationPurchaseReceipt,String>{
+        if bridge.host_industry_topology_locked(){return Err("paid station topology frozen while authenticated peer connected".into());}
         let (terms,source,frame)={
             let read=self.station_read_for_publication(bridge,Some(&publication))?;
             if !publication.matches(read.selection,publication.target(),&read){return Err("foreign prepared station publication".into());}
@@ -1444,6 +1446,7 @@ impl ExtendedSessionOwner {
     /// The typed immutable full row set stays for subsequent equality check,
     /// not a stale optional V14 view nor a hash-only ACK.
     pub(crate) fn sync_industry_topology_offer(&mut self,bridge:&mut GlobalSessionBridge)->bool{
+        if self.profiles.hd_combined_network_selected(){return self.sync_hd_combined_topology_offer(bridge);}
         if !bridge.host_industry_topology_locked(){self.host_industry_topology_offer=None;return false;}
         let Some(binding)=bridge.host_industry_topology_offer_needed()else{return false;};
         let result=(||->Result<bool,String>{
@@ -1459,6 +1462,62 @@ impl ExtendedSessionOwner {
             Ok(sent)=>{if sent{bridge.note_industry_topology_wire_error(None);}sent}
             Err(error)=>{bridge.note_industry_topology_wire_error(Some(error));false}
         }
+    }
+    /// Actual one canonical owner, closed source/time, exact immutable
+    /// selected Stage/industry and paid robot identity set. Dynamic tracks
+    /// and body positions are explicitly NOT proven by this static read.
+    fn confirmed_hd_combined_topology(&self,bridge:&GlobalSessionBridge)->Result<(IndustryViewTerms,IndustryView,HdCombinedStaticRead,WorldTimeSnapshot),String>{
+        if !self.profiles.hd_combined_network_selected()||self.mode!=AuthorityMode::NormalHost{
+            return Err("actual selected combined HD Host required".into());
+        }
+        if self.industry.as_ref().is_none_or(|i|i.supply().generator_enabled()){
+            return Err("combined HD generator network topology explicitly unsupported".into());
+        }
+        let(terms,view)=self.confirmed_industry_view(bridge)?.ok_or("actual combined industry view missing")?;
+        let clock=bridge.confirmed_world_time().ok_or("actual combined clock missing")?;
+        let selection=self.station_selection().ok_or("actual original combined station missing")?;
+        let research=self.research.as_ref().ok_or("actual combined research missing")?;
+        let(stage,paid)=self.ledger.station_topology_frontier(selection,research,view.source_sequence(),clock.confirmed_frame)?;
+        let station=crate::transport::CombinedStationRead{
+            terms_stamp:crate::transport::hd_combined_station_terms_stamp(selection.frozen_bytes()).map_err(|e|e.to_string())?,
+            fleet_model_tag:selection.fleet_model_tag(),stage:match stage{
+                StationStage::Base=>crate::transport::CombinedStationStage::Base,
+                StationStage::Workshop=>crate::transport::CombinedStationStage::Workshop,
+                StationStage::Hangar=>crate::transport::CombinedStationStage::Hangar,
+            },paid:paid.map(|(source,frame)|crate::transport::CombinedStationPaidFrontier{source,frame}),
+        };
+        let read=HdCombinedStaticRead::from_view(station,&view)?;
+        if bridge.source_sequence()!=Some(read.source)||clock.confirmed_frame!=read.frame||read.world!=self.world{
+            return Err("actual combined closed Frost/time differs".into());
+        }
+        Ok((terms,view,read,clock))
+    }
+    pub(crate) fn sync_hd_combined_topology_offer(&mut self,bridge:&mut GlobalSessionBridge)->bool{
+        if !bridge.host_industry_topology_locked(){self.host_hd_combined_topology_offer=None;return false;}
+        let Some(binding)=bridge.host_hd_combined_topology_offer_needed()else{return false;};
+        let result=(||->Result<bool,String>{
+            let(terms,view,read,clock)=self.confirmed_hd_combined_topology(bridge)?;
+            if binding.world!=read.world{return Err("foreign current combined guest binding".into());}
+            let sent=bridge.publish_host_hd_combined_topology_offer(binding,read.source,clock,read.revision,read.stamp,read.station,view.encode(&terms)?)?;
+            if sent{self.host_hd_combined_topology_offer=Some((binding,read));}Ok(sent)
+        })();
+        match result{Ok(sent)=>{if sent{bridge.note_industry_topology_wire_error(None);}sent},Err(e)=>{bridge.note_industry_topology_wire_error(Some(e));false}}
+    }
+    pub(crate) fn offered_hd_combined_topology(&self,bridge:&GlobalSessionBridge)->Option<(crate::transport::SessionBinding,&HdCombinedStaticRead)>{
+        self.check_bridge(bridge).ok()?;let(b,read)=self.host_hd_combined_topology_offer.as_ref()?;
+        let(binding,c)=bridge.offered_host_hd_combined_topology()?;
+        (*b==binding&&read.matches_challenge(c)).then_some((*b,read))
+    }
+    /// ACK alone yields a pending read for the future actual native
+    /// physical proof producer. No grant function exists in this phase.
+    pub(crate) fn pending_hd_combined_topology_native_request(&self,bridge:&GlobalSessionBridge)->Result<Option<HostHdCombinedTopologyRequest>,String>{
+        let Some((binding,c))=bridge.pending_host_hd_combined_topology_ack()else{return Ok(None);};
+        let(b,offered)=self.offered_hd_combined_topology(bridge).ok_or("actual combined offer rows missing")?;
+        let(_,view,current,clock)=self.confirmed_hd_combined_topology(bridge)?;
+        if b!=binding||!offered.matches_challenge(c)||!offered.same_topology(&current)||current.source<c.source||current.frame<c.frame{
+            return Err("actual combined paid topology differs from exact offered rows".into());
+        }
+        Ok(Some(HostHdCombinedTopologyRequest{binding,challenge:c,current,view,clock,lifetime:self.ledger.authority_lifetime().clone()}))
     }
     /// Actual typed current Host rows for the exact pending peer ACK. Only
     /// use this request to check original native roots/paid collision;
@@ -1686,6 +1745,114 @@ impl ExtendedSessionOwner {
             let up=building.ground.try_normalize().ok_or("invalid actual solar radial")?;
             Ok(up.dot(sun).clamp(0.0,1.0))
         }).map(Some)
+    }
+}
+
+/// V17 exact immutable structural subset. Source/time may advance, but
+/// exact stationary rows, Stage purchase frontier, and paid dynamic identity
+/// inventory must remain equal throughout this actual challenge lease.
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub(crate) struct HdCombinedStaticRead{
+    world:WorldIdentity,source:u64,frame:u64,revision:u64,stamp:u64,station:crate::transport::CombinedStationRead,
+    fields:Vec<(GasFieldId,[u64;3])>,buildings:Vec<(BuildingId,BuildKind,[u64;3])>,robots:Vec<(RobotId,RobotKind)>,
+}
+impl HdCombinedStaticRead{
+    fn from_view(station:crate::transport::CombinedStationRead,view:&IndustryView)->Result<Self,String>{
+        // Generator has its own new explicit Solo source/profile. Never
+        // accept a new link/asset tag through the old FRINDVW1 topology.
+        if view.buildings().iter().any(|b|!matches!(b.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}|BuildKind::Speicher|BuildKind::Solarzelle{..})){
+            return Err("combined HD generator/new topology kind unsupported".into());
+        }
+        let world=view.world();let source=view.source_sequence();let frame=view.confirmed_frame();let revision=view.topology_revision();
+        let fields:Vec<_>=view.fields().iter().map(|f|(f.id,f.ground.to_array().map(f64::to_bits))).collect();
+        let buildings:Vec<_>=view.buildings().iter().map(|b|(b.id,b.kind,b.ground.to_array().map(f64::to_bits))).collect();
+        let robots:Vec<_>=view.robots().iter().map(|r|(r.id,r.kind)).collect();
+        let stage=match station.stage{crate::transport::CombinedStationStage::Base=>0u8,crate::transport::CombinedStationStage::Workshop=>1,crate::transport::CombinedStationStage::Hangar=>2};
+        let paid=station.paid.map(|p|(p.source,p.frame));
+        let bytes=postcard::to_stdvec(&(world.epoch,world.profile,station.terms_stamp,station.fleet_model_tag,stage,paid,revision,&fields,&buildings,&robots)).map_err(|e|e.to_string())?;
+        let stamp=b"ForestHDCombinedTopology/static-v1".iter().chain(&bytes).fold(0xcbf2_9ce4_8422_2325,|h,&v|(h^u64::from(v)).wrapping_mul(0x0000_0100_0000_01b3));
+        if stamp==0{return Err("zero actual combined static stamp".into());}
+        Ok(Self{world,source,frame,revision,stamp,station,fields,buildings,robots})
+    }
+    fn matches_challenge(&self,c:crate::transport::HdCombinedTopologyChallenge)->bool{
+        (self.source,self.frame,self.revision,self.stamp)==(c.source,c.frame,c.industry_revision,c.static_stamp)
+    }
+    pub(crate) fn same_topology(&self,next:&Self)->bool{
+        self.world==next.world&&self.revision==next.revision&&self.stamp==next.stamp&&self.station==next.station
+            &&self.fields==next.fields&&self.buildings==next.buildings&&self.robots==next.robots
+    }
+    pub(crate) fn world(&self)->WorldIdentity{self.world}
+    pub(crate) fn source(&self)->u64{self.source}
+    pub(crate) fn frame(&self)->u64{self.frame}
+    pub(crate) fn station(&self)->crate::transport::CombinedStationRead{self.station}
+    pub(crate) fn requires_dynamic_robot_proof(&self)->bool{!self.robots.is_empty()}
+    pub(crate) fn fields(&self)->&[(GasFieldId,[u64;3])]{&self.fields}
+    pub(crate) fn buildings(&self)->&[(BuildingId,BuildKind,[u64;3])]{&self.buildings}
+    pub(crate) fn robots(&self)->&[(RobotId,RobotKind)]{&self.robots}
+}
+pub(crate) struct HostHdCombinedTopologyRequest{
+    binding:crate::transport::SessionBinding,challenge:crate::transport::HdCombinedTopologyChallenge,
+    current:HdCombinedStaticRead,view:IndustryView,clock:WorldTimeSnapshot,lifetime:Arc<()>,
+}
+impl HostHdCombinedTopologyRequest{
+    pub(crate) fn binding(&self)->crate::transport::SessionBinding{self.binding}
+    pub(crate) fn challenge(&self)->crate::transport::HdCombinedTopologyChallenge{self.challenge}
+    pub(crate) fn structural(&self)->&HdCombinedStaticRead{&self.current}
+    pub(crate) fn view(&self)->&IndustryView{&self.view}
+    pub(crate) fn clock(&self)->WorldTimeSnapshot{self.clock}
+    pub(crate) fn lifetime(&self)->&Arc<()>{&self.lifetime}
+}
+pub(crate) struct GuestHdCombinedTopologyCandidate{
+    binding:crate::transport::SessionBinding,challenge:crate::transport::HdCombinedTopologyChallenge,
+    lease:Arc<()>,structural:HdCombinedStaticRead,view:IndustryView,
+}
+impl GuestHdCombinedTopologyCandidate{
+    pub(crate) fn binding(&self)->crate::transport::SessionBinding{self.binding}
+    pub(crate) fn challenge(&self)->crate::transport::HdCombinedTopologyChallenge{self.challenge}
+    pub(crate) fn lease(&self)->&Arc<()>{&self.lease}
+    pub(crate) fn structural(&self)->&HdCombinedStaticRead{&self.structural}
+    pub(crate) fn view(&self)->&IndustryView{&self.view}
+}
+/// Guest typed read preparation. No writable local station/robot/industry,
+/// ACK sender, Grant producer, or native control installation is exposed.
+#[derive(Resource)]
+pub(crate) struct GuestHdCombinedTopologyRead{
+    world:WorldIdentity,terms:IndustryViewTerms,station_stamp:u64,fleet_model_tag:u64,candidate:Option<GuestHdCombinedTopologyCandidate>,
+}
+impl GuestHdCombinedTopologyRead{
+    pub(crate) fn new(terms:&HdCombinedGuestTerms,bridge:&GlobalSessionBridge)->Result<Self,String>{
+        if bridge.role()!=SessionRole::Guest||bridge.extended_world_identity()!=Some(terms.world)||!matches_hd_combined_terms(&terms.profiles,bridge)?{
+            return Err("foreign actual combined Guest frozen source".into());
+        }
+        let station=terms.station_selection();
+        Ok(Self{world:terms.world,terms:IndustryViewTerms::new(terms.world,bridge.profile().identity(),terms.industry_settings())?,
+            station_stamp:crate::transport::hd_combined_station_terms_stamp(station.frozen_bytes()).map_err(|e|e.to_string())?,
+            fleet_model_tag:station.fleet_model_tag(),candidate:None})
+    }
+    pub(crate) fn sync(&mut self,bridge:&mut GlobalSessionBridge)->Result<(),String>{
+        let Some((binding,c,source,clock,lease))=bridge.guest_hd_combined_topology_frontier()else{self.candidate=None;return Ok(());};
+        if self.candidate.as_ref().is_some_and(|p|p.binding!=binding||p.challenge!=c||!Arc::ptr_eq(&p.lease,&lease)){self.candidate=None;}
+        let Some(packet)=bridge.take_guest_hd_combined_topology_offer()else{return Ok(());};
+        let result=(||->Result<GuestHdCombinedTopologyCandidate,String>{
+            clock.validate(binding.world.profile).map_err(str::to_string)?;
+            if binding.world!=self.world||packet.binding()!=binding||packet.challenge()!=c||source<c.source||clock.confirmed_frame<c.frame{
+                return Err("foreign current combined Guest offer frontier".into());
+            }
+            let station=packet.station();
+            if station.terms_stamp!=self.station_stamp||station.fleet_model_tag!=self.fleet_model_tag{return Err("combined original station immutable terms mismatch".into());}
+            let view=IndustryView::decode(&self.terms,c.source,c.frame,packet.industry_body())?;
+            let structural=HdCombinedStaticRead::from_view(station,&view)?;
+            if !structural.matches_challenge(c)||usize::from(packet.robot_count())!=structural.robots.len()
+                ||packet.requires_dynamic_robot_proof()!=structural.requires_dynamic_robot_proof(){return Err("combined exact static/dynamic inventory mismatch".into());}
+            Ok(GuestHdCombinedTopologyCandidate{binding,challenge:c,lease,structural,view})
+        })();
+        match result{Ok(candidate)=>{self.candidate=Some(candidate);Ok(())},Err(error)=>{
+            self.candidate=None;let _=bridge.revoke_guest_hd_combined_topology();Err(error)
+        }}
+    }
+    pub(crate) fn candidate(&self,bridge:&GlobalSessionBridge)->Option<&GuestHdCombinedTopologyCandidate>{
+        let p=self.candidate.as_ref()?;let(b,c,_,_,lease)=bridge.guest_hd_combined_topology_frontier()?;
+        (p.binding==b&&p.challenge==c&&Arc::ptr_eq(&p.lease,&lease)).then_some(p)
     }
 }
 

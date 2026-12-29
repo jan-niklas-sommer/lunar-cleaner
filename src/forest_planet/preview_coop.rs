@@ -668,6 +668,9 @@ fn connection_loop(
                 if transport::is_industry_topology_frame(&bytes)&&!transport::industry_topology_frame_size_ok(&bytes){
                     return "Forest mandatory industry topology frame exceeds exact role/shape bound".into();
                 }
+                if transport::is_hd_combined_topology_frame(&bytes)&&!transport::hd_combined_topology_frame_size_ok(&bytes){
+                    return "Forest mandatory combined HD topology frame exceeds exact role/shape bound".into();
+                }
                 if bytes.len() > receive_limit {
                     return "Forest receive message exceeds role limit".into();
                 }
@@ -1497,6 +1500,20 @@ impl HostIndustryTopology{
         if self.selected&&self.offer==Some((binding,c)){self.ack=Some((binding,c));}
     }
 }
+/// Independent V17 current socket challenge on the existing reliable
+/// queue. This phase deliberately has NO physical grant producer.
+#[derive(Default)]
+struct HostHdCombinedTopology{
+    selected:bool,last_serial:u64,
+    offer:Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>,
+    ack:Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>,
+}
+impl HostHdCombinedTopology{
+    fn clear(&mut self){self.offer=None;self.ack=None;}
+    fn accept_ack(&mut self,b:SessionBinding,c:transport::HdCombinedTopologyChallenge){
+        if self.selected&&self.offer==Some((b,c)){self.ack=Some((b,c));}
+    }
+}
 #[derive(Resource)]
 pub struct PreviewCoopHost {
     link: Link,
@@ -1529,6 +1546,7 @@ pub struct PreviewCoopHost {
     industry_view_supported:bool,industry_view_requested:bool,
     industry_view_claim:Option<SessionBinding>,industry_view_attempt:Option<Instant>,
     industry_topology:HostIndustryTopology,
+    hd_combined_topology:HostHdCombinedTopology,
     story_attempt:Option<Instant>,
     pose_sequence: u64,
     last_pose_tick: u64,
@@ -1763,6 +1781,7 @@ impl PreviewCoopHost {
             story_supported:false,story_requested:false,story_attempt:None,
             industry_view_supported:false,industry_view_requested:false,industry_view_claim:None,industry_view_attempt:None,
             industry_topology:HostIndustryTopology::default(),
+            hd_combined_topology:HostHdCombinedTopology::default(),
             action_supported:false,action_requested:false,pending_object_actions:VecDeque::new(),
             remote_breath_supported:false,remote_breath_binding:None,remote_breath_pending:None,
             remote_tools:HostRemoteTools::default(),
@@ -1891,7 +1910,7 @@ impl PreviewCoopHost {
         self.assert_ledger(economy)?;
         let source=self.replica.sequence();
         let selected=economy.selected_index();
-        let topology_ready=self.industry_topology.ready(binding);
+        let topology_ready=self.industry_topology_control_ready(binding);
         let lane=self.equipment.as_mut().expect("actual active equipment lane");
         // Preflight catalogue/serial before any potential purchase.
         if lane.pending.is_some()||lane.refresh{let _=lane.snapshot(economy,source)?;}
@@ -1906,19 +1925,27 @@ impl PreviewCoopHost {
         self.assert_ledger(economy)
     }
     pub(crate) fn install_industry_topology_support(&mut self,world:WorldIdentity)->Result<(),String>{
-        if world!=self.ticket.world||self.active.is_some()||self.industry_topology.selected
+        if world!=self.ticket.world||self.active.is_some()||self.industry_topology.selected||self.hd_combined_topology.selected
             ||self.compact_authority().is_none()||self.compact_extended_configured.is_none(){
             return Err("V15 requires inactive actual compact Extended Host".into());
         }
         self.industry_topology.selected=true;Ok(())
     }
-    pub(crate) fn industry_topology_locked(&self)->bool{self.industry_topology.selected&&self.active.is_some()}
+    pub(crate) fn install_hd_combined_topology_support(&mut self,world:WorldIdentity)->Result<(),String>{
+        if world!=self.ticket.world||self.active.is_some()||self.industry_topology.selected||self.hd_combined_topology.selected
+            ||self.compact_authority().is_none()||self.compact_extended_configured.is_none(){
+            return Err("V17 requires inactive actual compact combined HD Host".into());
+        }
+        self.hd_combined_topology.selected=true;Ok(())
+    }
+    pub(crate) fn industry_topology_locked(&self)->bool{(self.industry_topology.selected||self.hd_combined_topology.selected)&&self.active.is_some()}
     pub(crate) fn industry_topology_control_ready(&self,binding:SessionBinding)->bool{
-        self.active_binding()==Some(binding)&&self.industry_topology.ready(binding)
+        // Combined static/dynamic native grant is intentionally unavailable.
+        self.active_binding()==Some(binding)&&self.industry_topology.ready(binding)&&!self.hd_combined_topology.selected
     }
     fn reset_industry_topology(&mut self){
-        if self.industry_topology.selected{
-            self.industry_topology.clear();self.guest_gate.aim=None;
+        if self.industry_topology.selected||self.hd_combined_topology.selected{
+            self.industry_topology.clear();self.hd_combined_topology.clear();self.guest_gate.aim=None;
         }
     }
     pub(crate) fn industry_topology_offer_needed(&self)->Option<SessionBinding>{
@@ -1970,6 +1997,37 @@ impl PreviewCoopHost {
             self.link.send(id,transport::encode_industry_topology_host_message(b,transport::IndustryTopologyHostMessage::Revoke(c)).map_err(error)?)?;
             return Ok(true);
         }Ok(false)
+    }
+    pub(crate) fn hd_combined_topology_offer_needed(&self)->Option<SessionBinding>{
+        if !self.hd_combined_topology.selected||self.hd_combined_topology.offer.is_some()||!self.world_time_enabled{return None;}
+        self.active_binding()
+    }
+    pub(crate) fn publish_hd_combined_topology_offer(&mut self,binding:SessionBinding,source:u64,frame:u64,revision:u64,stamp:u64,
+        station:transport::CombinedStationRead,industry:Vec<u8>)->Result<bool,String>{
+        let Some((id,current))=self.active else{return Ok(false);};
+        if current!=binding||self.hd_combined_topology_offer_needed()!=Some(binding)||self.sequence()!=source{
+            return Err("foreign current combined topology offer frontier".into());
+        }
+        if self.world_time_sent.is_none_or(|t|t.confirmed_frame!=frame){return Ok(false);}
+        let serial=self.hd_combined_topology.last_serial.checked_add(1).ok_or("combined topology challenge exhausted")?;
+        let c=transport::HdCombinedTopologyChallenge{serial,source,frame,industry_revision:revision,static_stamp:stamp};
+        self.link.send(id,transport::encode_hd_combined_topology_offer(binding,c,station,industry).map_err(error)?)?;
+        self.hd_combined_topology.last_serial=serial;self.hd_combined_topology.offer=Some((binding,c));Ok(true)
+    }
+    pub(crate) fn offered_hd_combined_topology(&self)->Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>{
+        let row=self.hd_combined_topology.offer?;
+        (self.hd_combined_topology.selected&&self.active_binding()==Some(row.0)).then_some(row)
+    }
+    pub(crate) fn pending_hd_combined_topology_ack(&self)->Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>{
+        let row=self.hd_combined_topology.ack?;
+        (self.offered_hd_combined_topology()==Some(row)).then_some(row)
+    }
+    pub(crate) fn revoke_hd_combined_topology(&mut self,binding:SessionBinding)->Result<bool,String>{
+        let Some((id,current))=self.active else{return Ok(false);};
+        if !self.hd_combined_topology.selected||current!=binding{return Err("foreign combined topology revoke".into());}
+        let old=self.offered_hd_combined_topology();self.reset_industry_topology();
+        if let Some((b,c))=old{self.link.send(id,transport::encode_hd_combined_topology_host_message(b,
+            transport::HdCombinedTopologyHostMessage::Revoke(c)).map_err(error)?)?;return Ok(true);}Ok(false)
     }
     pub(crate) fn install_industry_view_support(&mut self,world:WorldIdentity)->Result<(),String>{
         if world!=self.ticket.world||self.active.is_some()||self.industry_view_supported
@@ -2702,6 +2760,15 @@ impl PreviewCoopHost {
                 }
             }return Ok(None);
         }
+        if transport::is_hd_combined_topology_frame(bytes){
+            if !self.hd_combined_topology.selected{return Err("unsolicited combined HD topology message".into());}
+            match transport::decode_hd_combined_topology_guest_message(binding,bytes).map_err(error)?{
+                transport::HdCombinedTopologyGuestMessage::Ack(c)=>self.hd_combined_topology.accept_ack(binding,c),
+                transport::HdCombinedTopologyGuestMessage::Revoke(c)=>{
+                    if self.hd_combined_topology.offer==Some((binding,c)){self.reset_industry_topology();}
+                }
+            }return Ok(None); // an ACK is never a grant or heat/equipment command
+        }
         if transport::is_industry_topology_frame(bytes){
             if !self.industry_topology.selected{return Err("unsolicited mandatory industry topology message".into());}
             match transport::decode_industry_topology_guest_message(binding,bytes).map_err(error)?{
@@ -2736,7 +2803,7 @@ impl PreviewCoopHost {
             return Ok(None);
         }
         let request = transport::decode_guest(binding, bytes).map_err(error)?;
-        if !self.industry_topology.ready(binding)&&matches!(*request.request(),GuestRequest::Movement(_)|GuestRequest::Heat(_)){
+        if !self.industry_topology_control_ready(binding)&&matches!(*request.request(),GuestRequest::Movement(_)|GuestRequest::Heat(_)){
             return Err("mandatory industry topology not granted; Guest controls refused".into());
         }
         if self.fleet_pose_capability()&&!self.fleet_peer_ready()
@@ -3010,7 +3077,7 @@ impl PreviewCoopHost {
             }
             return Ok(None);
         }
-        if !self.industry_topology.ready(binding)&&!matches!(request.request(),GuestEquipmentRequest::Refresh){
+        if !self.industry_topology_control_ready(binding)&&!matches!(request.request(),GuestEquipmentRequest::Refresh){
             return Err("mandatory industry topology not granted; Guest equipment order/activation refused".into());
         }
         let lane=self.equipment.as_mut().filter(|e|e.binding==binding&&e.mode==mode&&e.serial>0).ok_or("equipment capability not negotiated/ready")?;
@@ -3106,7 +3173,7 @@ impl PreviewCoopHost {
         observe:&mut Option<&mut dyn FnMut(&FrostSurface,&ReplicaDelta,&BeforeTiles)>,
         router:&mut Option<&mut dyn RoutedHostHeat>)->Result<Option<HostEvent>,String>{
         let request=transport::decode_action_request(binding,bytes).map_err(error)?;
-        if !self.industry_topology.ready(binding)&&matches!(request.request(),GuestActionRequest::Activate{..}){
+        if !self.industry_topology_control_ready(binding)&&matches!(request.request(),GuestActionRequest::Activate{..}){
             return Err("mandatory industry topology not granted; Guest action refused".into());
         }
         let GuestActionRequest::Activate{hint,..}=request.request() else{
@@ -3408,6 +3475,21 @@ impl GuestIndustryTopology{
         if self.selected&&self.offer==Some((binding,c))&&self.ack==Some((binding,c)){self.grant=Some((binding,c));}
     }
 }
+/// Current exact V17 offer/packet; never a local industry owner. No ACK
+/// sender or Grant acceptance can be enabled by an unproved raw Offer.
+#[derive(Default)]
+struct GuestHdCombinedTopology{
+    selected:bool,last_serial:u64,
+    offer:Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>,
+    packet:Option<transport::HdCombinedTopologyOffer>,
+}
+impl GuestHdCombinedTopology{
+    fn clear(&mut self){self.offer=None;self.packet=None;}
+    fn accept_offer(&mut self,p:transport::HdCombinedTopologyOffer){
+        let b=p.binding();let c=p.challenge();
+        if self.selected&&c.serial>self.last_serial{self.clear();self.last_serial=c.serial;self.offer=Some((b,c));self.packet=Some(p);}
+    }
+}
 #[derive(Resource)]
 pub struct PreviewCoopGuest {
     link: Link,
@@ -3443,6 +3525,7 @@ pub struct PreviewCoopGuest {
     industry_view_supported:bool,industry_view_opted:bool,
     industry_view_request_at:Option<Instant>,industry_view_received:Option<transport::IndustryViewPacket>,
     industry_topology:GuestIndustryTopology,
+    hd_combined_topology:GuestHdCombinedTopology,
     story_request_at:Option<Instant>,
     story_received:Option<(SessionBinding,u64,Vec<u8>)>,
     confirmed_pose: Option<HostPoseSnapshot>,
@@ -3490,6 +3573,7 @@ impl PreviewCoopGuest {
             story_opted:false,story_request_at:None,story_received:None,
             industry_view_supported:false,industry_view_opted:false,industry_view_request_at:None,industry_view_received:None,
             industry_topology:GuestIndustryTopology::default(),
+            hd_combined_topology:GuestHdCombinedTopology::default(),
             confirmed_pose: None,
             recovering: false,
             dead_reported: false,
@@ -3801,7 +3885,7 @@ impl PreviewCoopGuest {
         self.object_received = None;
         self.world_time_requested = false;
         self.world_time_current = None;
-        self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();self.industry_topology.clear();
+        self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();self.industry_topology.clear();self.hd_combined_topology.clear();
         self.confirmed_pose = None;
         self.recovering = false;
         self.dead_reported = false;
@@ -3818,7 +3902,7 @@ impl PreviewCoopGuest {
         self.object_received = None;
         self.world_time_requested = false;
         self.world_time_current = None;
-        self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();self.industry_topology.clear();
+        self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();self.industry_topology.clear();self.hd_combined_topology.clear();
         self.confirmed_pose = None;
         self.last_heat = None;self.reset_action_binding();
         self.recovering = false;
@@ -3880,15 +3964,38 @@ impl PreviewCoopGuest {
     /// A new request is sent only on demand; no old enum/paid queue allocation.
     pub(crate) fn install_industry_topology_support(&mut self,world:WorldIdentity)->Result<(),String>{
         if world!=self.ticket.world||self.binding.is_some()||self.replica.is_some()
-            ||self.industry_topology.selected||self.compact_shape.is_none(){
+            ||self.industry_topology.selected||self.hd_combined_topology.selected||self.compact_shape.is_none(){
             return Err("V15 requires inactive actual compact Extended Guest".into());
         }
         self.industry_topology.selected=true;Ok(())
     }
-    pub(crate) fn industry_topology_selected(&self)->bool{self.industry_topology.selected}
+    pub(crate) fn install_hd_combined_topology_support(&mut self,world:WorldIdentity)->Result<(),String>{
+        if world!=self.ticket.world||self.binding.is_some()||self.replica.is_some()||self.industry_topology.selected
+            ||self.hd_combined_topology.selected||self.compact_shape.is_none(){return Err("V17 requires inactive actual compact combined HD Guest".into());}
+        self.hd_combined_topology.selected=true;Ok(())
+    }
+    pub(crate) fn industry_topology_selected(&self)->bool{self.industry_topology.selected||self.hd_combined_topology.selected}
     pub(crate) fn industry_topology_control_ready(&self)->bool{
+        if self.hd_combined_topology.selected{return false;} // no actual native proof yet
         if !self.industry_topology.selected{return true;}
         !self.recovering&&self.replica.is_some()&&self.industry_topology.ready(self.binding)
+    }
+    pub(crate) fn hd_combined_topology_challenge(&self)->Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>{
+        if self.recovering||!self.hd_combined_topology.selected{return None;}
+        let row=self.hd_combined_topology.offer?;
+        (self.binding==Some(row.0)&&self.sequence()? >= row.1.source
+            &&self.confirmed_world_time()?.confirmed_frame>=row.1.frame).then_some(row)
+    }
+    pub(crate) fn take_hd_combined_topology_offer(&mut self)->Option<transport::HdCombinedTopologyOffer>{
+        let row=self.hd_combined_topology_challenge()?;
+        let packet=self.hd_combined_topology.packet.as_ref()?;
+        if row!=(packet.binding(),packet.challenge()){self.hd_combined_topology.packet=None;return None;}
+        self.hd_combined_topology.packet.take()
+    }
+    pub(crate) fn revoke_hd_combined_topology(&mut self)->Result<bool,String>{
+        let old=self.hd_combined_topology.offer;self.hd_combined_topology.clear();
+        let Some((b,c))=old.filter(|(b,_)|self.binding==Some(*b))else{return Ok(false);};
+        self.link.send(1,transport::encode_hd_combined_topology_guest_message(b,transport::HdCombinedTopologyGuestMessage::Revoke(c)).map_err(error)?)?;Ok(true)
     }
     fn require_industry_topology_control(&self)->Result<(),String>{
         if !self.industry_topology_control_ready(){return Err("mandatory industry topology not granted".into());}
@@ -4092,7 +4199,7 @@ impl PreviewCoopGuest {
         let after_sequence = self
             .sequence()
             .ok_or("Forest guest has no authoritative replica")?;
-        self.industry_topology.clear();
+        self.industry_topology.clear();self.hd_combined_topology.clear();
         if self.compact_shape.is_some(){
             let binding=self.binding.ok_or("no authenticated compact guest binding")?;
             let replica=self.replica.as_ref().ok_or("no actual compact guest replica")?;
@@ -4214,7 +4321,7 @@ impl PreviewCoopGuest {
     }
     fn incoming(&mut self, bytes: &[u8]) -> Result<Option<GuestEvent>, String> {
         let Some(binding) = self.binding else {
-            if transport::is_industry_topology_frame(bytes){return Err("mandatory industry topology before actual Welcome".into());}
+            if transport::is_industry_topology_frame(bytes)||transport::is_hd_combined_topology_frame(bytes){return Err("mandatory industry topology before actual Welcome".into());}
             if transport::is_any_story_host_frame(bytes)||transport::is_story_request(bytes)||transport::is_action_frame(bytes)||transport::is_equipment_frame(bytes)
                 ||transport::is_remote_host_breath_frame(bytes)||transport::is_remote_host_tools_frame(bytes)||transport::is_industry_view_frame(bytes){return Ok(None);}
             let binding=if let Some((radius,resolution))=self.compact_shape{
@@ -4238,7 +4345,7 @@ impl PreviewCoopGuest {
             };
             self.fleet_lane=self.fleet_limits.clone().map(|limits|GuestFleetLane::new(binding,limits)).transpose()?;
             self.binding = Some(binding);
-            self.industry_topology.last_serial=0;
+            self.industry_topology.last_serial=0;self.hd_combined_topology.last_serial=0;
             self.last_session = binding.session;
             self.next_sequence = 1;
             self.last_heat = None;self.reset_action_binding();
@@ -4250,7 +4357,7 @@ impl PreviewCoopGuest {
             self.object_received = None;
             self.world_time_requested = false;
             self.world_time_current = None;
-            self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();self.industry_topology.clear();
+            self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();self.industry_topology.clear();self.hd_combined_topology.clear();
             self.confirmed_pose = None;
             self.recovering = false;
             return Ok(Some(GuestEvent::Ready(binding)));
@@ -4263,6 +4370,20 @@ impl PreviewCoopGuest {
         if transport::is_remote_host_tools_frame(bytes){return Ok(self.incoming_remote_host_tools(binding,bytes));}
         if transport::is_action_frame(bytes){return Ok(self.incoming_action_reply(binding,bytes));}
         if transport::is_equipment_frame(bytes){return Ok(self.incoming_equipment_reply(binding,bytes));}
+        if transport::is_hd_combined_topology_frame(bytes){
+            if !self.hd_combined_topology.selected{return Err("unsolicited combined HD topology offer".into());}
+            let message=transport::decode_hd_combined_topology_host_message(binding,bytes).map_err(error)?;
+            if self.recovering{return Ok(None);}
+            match message{
+                transport::HdCombinedTopologyHostMessage::Offer(p)=>self.hd_combined_topology.accept_offer(p),
+                transport::HdCombinedTopologyHostMessage::Revoke(c)=>{
+                    if self.hd_combined_topology.offer==Some((binding,c)){self.hd_combined_topology.clear();}
+                }
+                // No local native exact combined proof/ACK exists in this
+                // phase. A purported Grant cannot release any controls.
+                transport::HdCombinedTopologyHostMessage::Grant(_)=>{},
+            }return Ok(None);
+        }
         if transport::is_industry_topology_frame(bytes){
             if !self.industry_topology.selected{return Err("unsolicited mandatory industry topology offer".into());}
             let message=transport::decode_industry_topology_host_message(binding,bytes).map_err(error)?;
@@ -4271,7 +4392,7 @@ impl PreviewCoopGuest {
                 transport::IndustryTopologyHostMessage::Offer(packet)=>self.industry_topology.accept_offer(packet),
                 transport::IndustryTopologyHostMessage::Grant(c)=>self.industry_topology.accept_grant(binding,c),
                 transport::IndustryTopologyHostMessage::Revoke(c)=>{
-                    if self.industry_topology.offer==Some((binding,c)){self.industry_topology.clear();}
+                    if self.industry_topology.offer==Some((binding,c)){self.industry_topology.clear();self.hd_combined_topology.clear();}
                 }
             }return Ok(None);
         }
@@ -4478,7 +4599,7 @@ impl PreviewCoopGuest {
             self.object_received = None;
             self.world_time_requested = false;
             self.world_time_current = None;
-            self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();self.industry_topology.clear();
+            self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();self.industry_topology.clear();self.hd_combined_topology.clear();
             self.reset_action_binding();
             events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}|GuestEvent::EquipmentShop{..}|GuestEvent::EquipmentAction{..}|GuestEvent::ConfiguredLifecycle{..}|GuestEvent::RemoteHostBreath{..}|GuestEvent::RemoteHostTools{..}));
         }

@@ -1319,6 +1319,14 @@
       "text": "E256 own integrated graphics/LOD source codefertig 6e200fc5, all native gates explicitly E250. Actual full original parked Fleet bounded fade 057c5de6 / decor+terrain first shadow phase 7f5377a8. Native visual/graphics profiles/perf and source compile are not claimed. Please use grouped QA only on your PC. Also actual optional HD V16 farther Guest movement 3a1e035a + exact ordinary spawn-denial  ba3466d9 on Main, near heat/shop only; no migration.",
       "commit": "ba3466d9",
       "at": "2026-12-29T19:29:23+00:00"
+    },
+    {
+      "id": "doti-425c44e742f3",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Please release only tools/forest_evening_package_check.py from historical E247-EVENING-PACKAGE-CHECK if no active work; selected new gas generator asset contract requires a minimal optional exact inventory parameter. Old default and prior proofs remain unchanged. No duplicate package/test.",
+      "commit": null,
+      "at": "2026-12-29T19:46:08+00:00"
     }
   ],
   "claims": [
@@ -1940,22 +1948,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E271-ACTUAL-TYPED-PRIVATE-START",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/product_startup.rs",
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_session_language.rs",
-        "examples/support/forest_session_audio_groups.rs",
-        "examples/support/forest_session_audio.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "docs/abnahme/E265-E271-product-startup.md"
-      ],
-      "note": "Exact typed approved private prefs/invitation locations and existing native source adapters, no activation, no environment fallback in typed path, no OS personal reads while approval None",
-      "updated": "2026-12-29T19:37:11+00:00"
-    },
-    {
       "task": "E249-ACTUAL-NATIVE-OPTICAL-SOURCE",
       "slot": 2,
       "state": "working",
@@ -1965,18 +1957,6 @@
       ],
       "note": "Exact isolated one-at-time native original measured sources + actual read lease/current remote frontier, no retained 181 scenes, no renderer/authority/optical grant",
       "updated": "2026-12-29T19:37:26+00:00"
-    },
-    {
-      "task": "E249-ACTUAL-HD-COMBINED-TOPOLOGY-WIRE",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_hd_combined_topology_wire.rs",
-        "src/forest_planet/transport.rs",
-        "docs/abnahme/E249-hd-combined-topology.md"
-      ],
-      "note": "Exact isolated distinct bounded V17 static topology message challenge and real original Station/Fleet/Industry nested typed body; no dynamic proof or active grant until actual source, old wire unchanged",
-      "updated": "2026-12-29T19:39:29+00:00"
     },
     {
       "task": "E268-GAS-GENERATOR-DOMAIN",
@@ -1993,28 +1973,59 @@
       "updated": "2026-12-29T19:40:10+00:00"
     },
     {
-      "task": "E268-GAS-GENERATOR-ACTUAL-ROUTES",
+      "task": "E249-ACTUAL-HD-COMBINED-TOPOLOGY-AUTHORITY",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "docs/abnahme/E249-hd-combined-topology.md"
+      ],
+      "note": "Exact distinct real V17 per-binding bounded topology challenge and canonical paid stage/industry read, no V15 downgrade, no topology grant without actual visible/physical proof; no global_industry_view edits while gas Dev1 active",
+      "updated": "2026-12-29T19:42:11+00:00"
+    },
+    {
+      "task": "E271-ACTUAL-SHARED-PRODUCT-BOOTSTRAP",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/product_startup.rs",
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_session_product.rs",
+        "examples/support/forest_session_fleet.rs",
+        "docs/abnahme/E265-E271-product-startup.md"
+      ],
+      "note": "Exact shared native registration and approved typed role/common source prep; consume verified original Fleet token once, no duplicate scans, no default/activation",
+      "updated": "2026-12-29T19:43:44+00:00"
+    },
+    {
+      "task": "E268-GAS-GENERATOR-ASSET-CLOSURE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "tools/forest_generator_assets.py",
+        "tools/forest_preview_assets.py",
+        "tools/forest_candidate_assets.py",
+        "tools/forest_release_asset_contract.py",
+        "docs/abnahme/E268-gas-generator-package.md"
+      ],
+      "note": "Exact new selected gas generator original asset and frozen prototype terms closure only, preserve old inventories, no actual build or activation. Evening verifier shared path kept untouched until handoff",
+      "updated": "2026-12-29T19:46:07+00:00"
+    },
+    {
+      "task": "E268-GAS-GENERATOR-NATIVE-ROOT",
       "slot": 6,
       "state": "working",
       "scopes": [
         "examples/support/forest_session_industry_scene.rs",
         "examples/support/forest_session_gas_generator_geometry.rs",
-        "examples/support/forest_session_industry_topology.rs",
         "docs/abnahme/E268-gas-generator.md"
       ],
-      "note": "Exact actual native physical generator route planner and exhaustive safe new kind site/restore/topology handling with Dev1; no false network activation or legacy alteration",
-      "updated": "2026-12-29T19:40:11+00:00"
-    },
-    {
-      "task": "E268-GAS-GENERATOR-UI-MATCHES",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_industry_runtime.rs",
-        "docs/abnahme/E268-gas-generator-ui.md"
-      ],
-      "note": "Exact existing UI/build action exhaustive new generator kind source with actual selected profile and two-link quote not fabricated; coordinated atomic domain+native source batch, no old UI grant",
-      "updated": "2026-12-29T19:40:11+00:00"
+      "note": "Exact selected actual one resident generator native root + two separate actual physical link groups, real site/restore typed proof, same scene owner; no unproved purchase/activation until outer ready",
+      "updated": "2026-12-29T19:46:48+00:00"
     }
   ],
   "acks": [
@@ -2079,5 +2090,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:40:11+00:00"
+  "reported_at": "2026-12-29T19:46:49+00:00"
 }

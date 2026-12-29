@@ -11,6 +11,8 @@ use std::{collections::{BTreeMap, BTreeSet}, marker::PhantomData, sync::Arc};
 pub(crate) mod gas_generator;
 #[path = "global_generator_power.rs"]
 pub(crate) mod generator_power;
+use self::gas_generator::FrozenGasGeneratorTerms;
+use self::generator_power::{GeneratorLink,GeneratorPowerSnapshot};
 
 pub(crate) const GAS_CATALOG_VERSION:u32=1; // shared actual immutable seeded catalogue recipe
 pub(crate) const MAX_BUILDINGS: usize = 512; // bounded topology/query work, not pricing
@@ -37,6 +39,15 @@ pub enum BuildKind {
     Pipeline { from: BuildingId },
     Speicher,
     Solarzelle { speicher: BuildingId },
+    // Append only: original enum tags 0..3 retain their exact old bytes.
+    GasGenerator { from: BuildingId, speicher: BuildingId },
+}
+/// Exact actual resolved ground anchors. Old witness callbacks deliberately
+/// cannot accept a generator by silently dropping one of its connections.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub enum BuildLinks{None,One(DVec3),Generator{gas_from:DVec3,storage:DVec3}}
+impl BuildLinks{
+    pub(crate) fn legacy(self)->Option<Option<DVec3>>{match self{Self::None=>Some(None),Self::One(p)=>Some(Some(p)),Self::Generator{..}=>None}}
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -191,6 +202,7 @@ pub struct BuildQuote {
     building: Building,
     price: f64,
     gas_root: Option<BuildingId>,
+    generator_link:Option<GeneratorLink>,
 }
 impl BuildQuote {
     pub fn price(&self) -> f64 { self.price }
@@ -365,7 +377,8 @@ impl StoragePowerSnapshot{
                 &&r.last_gen<=tick&&r.last_out<=tick&&r.gen_count<=r.last_gen.saturating_mul(panels)
                 &&(r.generated==0.)==(r.gen_count==0)&&(r.gen_count==0)==(r.last_gen==0)
                 &&(r.withdrawn==0.)==(r.out_count==0)&&(r.out_count==0)==(r.last_out==0);
-            let operations=r.gen_count.checked_add(r.out_count).ok_or("storage evidence count overflow")?;
+            let generator=supply.generator_power.as_ref().map(|g|g.generated_for_storage(*id)).transpose()?.unwrap_or_default();
+            let operations=r.gen_count.checked_add(r.out_count).and_then(|n|n.checked_add(generator.count)).ok_or("storage evidence count overflow")?;
             let max_generated=supply.settings.solarzelle_kw*MAX_TICK_S/3600.*r.gen_count as f64;
             let max_withdrawn=supply.settings.ladeleistung_kw*MAX_TICK_S/3600.*r.out_count as f64;
             // Initially all stores are empty. No solar panel => no generation;
@@ -373,12 +386,13 @@ impl StoragePowerSnapshot{
             // must close against the genuine delivered stock.
             if !terms_valid||!max_generated.is_finite()||r.generated>max_generated&&!energy_close(r.generated,max_generated,r.gen_count)
                 ||!max_withdrawn.is_finite()||r.withdrawn>max_withdrawn&&!energy_close(r.withdrawn,max_withdrawn,r.out_count)
-                ||!energy_close(r.generated,r.withdrawn+stock,operations){
-                return Err("invalid actual stored solar energy closure".into());
+                ||!energy_close(r.generated+generator.installed_kwh,r.withdrawn+stock,operations){
+                return Err("invalid actual stored solar/generator energy closure".into());
             }
         }
         for (&id,&stock) in &supply.stored_kwh{
-            if stock>0.&&self.sources.binary_search_by_key(&id,|(id,_)|*id).is_err(){
+            let generated=supply.generator_power.as_ref().map(|g|g.generated_for_storage(id)).transpose()?.unwrap_or_default();
+            if (stock>0.||generated.count>0)&&self.sources.binary_search_by_key(&id,|(id,_)|*id).is_err(){
                 return Err("stored energy misses source evidence".into());
             }
         }Ok(())
@@ -436,13 +450,21 @@ impl StoragePowerSnapshot{
         Ok(())
     }
 }
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct GeneratorDeliveryRead{pub generator:BuildingId,pub gas_from:BuildingId,pub root:BuildingId,pub storage:BuildingId,
+    pub consumed_l:f64,pub installed_kwh:f64,pub frame:u64}
 pub struct SupplyFrame {
+    pub generator_flow:Vec<GeneratorDeliveryRead>,
     pub grants: Vec<ServiceGrant>,
     pub gas_flow: BTreeSet<BuildingId>,
     pub solar_flow: BTreeSet<BuildingId>,
     pub storage_flow: BTreeSet<BuildingId>,
 }
 
+struct GeneratorProduction{
+    stocks:BTreeMap<BuildingId,f64>,storage:StoragePowerSnapshot,generators:GeneratorPowerSnapshot,
+    solar_flow:BTreeSet<BuildingId>,gas_flow:BTreeSet<BuildingId>,gas_used:BTreeMap<BuildingId,f64>,receipts:Vec<GeneratorDeliveryRead>,
+}
 /// Only the host owns this state. Read-only render/replica adapters consume
 /// the actual accepted topology and flow, not an extra simulated supply net.
 pub struct GlobalSupply {
@@ -460,23 +482,56 @@ pub struct GlobalSupply {
     last_tick: Option<u64>,
     pending:BTreeSet<(ConsumerId,Commodity)>,
     storage_power:Option<StoragePowerSnapshot>,
+    generator_terms:Option<FrozenGasGeneratorTerms>,
+    generator_power:Option<GeneratorPowerSnapshot>,
     awaiting_power:Option<(u64,ConsumerId,BuildingId,u64)>,
 }
 impl GlobalSupply {
     pub fn new(settings: SupplySettings, radius_m: f64) -> Result<Self, String> {
+        Self::new_with_generator(settings,radius_m,None)
+    }
+    pub(crate) fn new_with_generator(settings:SupplySettings,radius_m:f64,generator_terms:Option<FrozenGasGeneratorTerms>)->Result<Self,String>{
         settings.validate()?;
         if !radius_m.is_finite() || radius_m <= 0.0 {
             return Err("invalid supply sphere".into());
         }
+        let generator_power=generator_terms.map(|t|GeneratorPowerSnapshot::fresh(t,settings.gas_l_pro_s,settings.speicher_kwh)).transpose()?;
         Ok(Self {
             owner: Arc::new(()), settings, radius_m, buildings: BTreeMap::new(), paid: BTreeMap::new(), revealed: BTreeMap::new(),
             gas_roots: BTreeMap::new(), stored_kwh: BTreeMap::new(), next_id: 0,
             revision:0,orders:[None;2],last_tick:None,pending:BTreeSet::new(),
-            storage_power:None,awaiting_power:None,
+            storage_power:None,generator_terms,generator_power,awaiting_power:None,
         })
     }
     pub fn buildings(&self) -> &BTreeMap<BuildingId, Building> { &self.buildings }
     pub(crate) fn storage_power_enabled(&self)->bool{self.storage_power.is_some()}
+    pub(crate) fn generator_enabled(&self)->bool{self.generator_terms.is_some()&&self.generator_power.is_some()&&self.storage_power.is_some()}
+    fn generator_links(&self)->Result<Vec<GeneratorLink>,String>{
+        self.buildings.values().filter_map(|b|match b.kind{
+            BuildKind::GasGenerator{from,speicher}=>Some((b.id,from,speicher)),_=>None}).map(|(generator,gas_from,storage)|{
+                let root=*self.gas_roots.get(&gas_from).ok_or("generator actual upstream gas root absent")?;
+                if self.buildings.get(&storage).is_none_or(|b|b.kind!=BuildKind::Speicher){return Err("generator actual storage absent".into());}
+                Ok(GeneratorLink{generator,gas_from,root,storage})
+            }).collect()
+    }
+    pub(crate) fn generator_snapshot(&self)->Result<Option<&GeneratorPowerSnapshot>,String>{
+        if self.awaiting_power.is_some()||!self.pending.is_empty(){return Err("unsettled generator/storage transfer".into());}
+        match (self.generator_terms,self.generator_power.as_ref()){
+            (None,None)=>Ok(None),
+            (Some(t),Some(proof)) if self.storage_power.is_some()=>{
+                proof.validate(t,self.settings.gas_l_pro_s,self.settings.speicher_kwh,&self.generator_links()?,self.last_tick.unwrap_or(0))?;
+                self.storage_power.as_ref().ok_or("selected storage proof missing")?.validate(self)?;Ok(Some(proof))
+            },_=>Err("generator requires actual typed storage capability".into()),
+        }
+    }
+    pub(crate) fn resolved_build_links(&self,kind:BuildKind)->Result<BuildLinks,String>{
+        let ground=|id:&BuildingId|self.buildings.get(id).map(|b|b.ground).ok_or("missing actual supply link ground");
+        Ok(match kind{
+            BuildKind::Pipeline{from}|BuildKind::Solarzelle{speicher:from}=>BuildLinks::One(ground(&from)?),
+            BuildKind::GasGenerator{from,speicher}=>BuildLinks::Generator{gas_from:ground(&from)?,storage:ground(&speicher)?},
+            _=>BuildLinks::None,
+        })
+    }
     pub(crate) fn storage_power_evidence(&self)->Option<&StoragePowerSnapshot>{self.storage_power.as_ref()}
     pub(crate) fn enable_storage_power(&mut self)->Result<(),String>{
         if self.storage_power.is_some()||self.last_tick.is_some()||!self.buildings.is_empty(){return Err("storage power needs fresh actual industry".into());}
@@ -516,6 +571,10 @@ impl GlobalSupply {
         &self, player_ground: DVec3, requested: DVec3, kind: BuildKind,
         verified_placement: impl FnOnce(DVec3, BuildKind, Option<DVec3>) -> bool,
     ) -> Result<BuildQuote, String> {
+        self.quote_links(player_ground,requested,kind,|p,k,l|l.legacy().is_some_and(|legacy|verified_placement(p,k,legacy)))
+    }
+    pub(crate) fn quote_links(&self,player_ground:DVec3,requested:DVec3,kind:BuildKind,
+        verified_placement:impl FnOnce(DVec3,BuildKind,BuildLinks)->bool)->Result<BuildQuote,String>{
         if self.buildings.len() >= MAX_BUILDINGS
             || !valid_position(player_ground) || !valid_position(requested)
         {
@@ -524,7 +583,8 @@ impl GlobalSupply {
         let id = BuildingId(self.next_id);
         let mut ground = requested;
         let mut source = None;
-        let mut link = None;
+        let mut link = BuildLinks::None;
+        let mut generator_link=None;
         let price = match kind {
             BuildKind::Gasanschluss { field } => {
                 ground = *self.revealed.get(&field).ok_or("gas field not exposed")?;
@@ -541,7 +601,7 @@ impl GlobalSupply {
                 if length < MIN_PIPE_M || length > std::f64::consts::PI * self.radius_m - MIN_PIPE_M {
                     return Err("invalid pipe length".into());
                 }
-                link = Some(b.ground);
+                link = BuildLinks::One(b.ground);
                 length * self.settings.pipeline_preis_pro_m
             }
             BuildKind::Speicher => self.settings.speicher_preis,
@@ -553,8 +613,22 @@ impl GlobalSupply {
                 {
                     return Err("invalid solar connection".into());
                 }
-                link = Some(b.ground);
+                link = BuildLinks::One(b.ground);
                 self.settings.solarzelle_preis
+            }
+            BuildKind::GasGenerator{from,speicher}=>{
+                let terms=self.generator_terms.filter(|_|self.generator_enabled()).ok_or("selected actual generator/storage capability unavailable")?;
+                let upstream=self.buildings.get(&from).ok_or("generator upstream gas connection missing")?;
+                let root=*self.gas_roots.get(&from).ok_or("generator upstream is not an actual gas source")?;
+                let store=self.buildings.get(&speicher).filter(|b|b.kind==BuildKind::Speicher).ok_or("generator paid storage missing")?;
+                let length=surface_distance(upstream.ground,ground,self.radius_m).ok_or("invalid gas generator tie-in length")?;
+                if length<MIN_PIPE_M||length>std::f64::consts::PI*self.radius_m-MIN_PIPE_M
+                    ||surface_distance(store.ground,ground,self.radius_m).is_none_or(|d|d>self.settings.kabel_max_m){
+                    return Err("invalid generator actual gas/cable span".into());
+                }
+                link=BuildLinks::Generator{gas_from:upstream.ground,storage:store.ground};
+                generator_link=Some(GeneratorLink{generator:id,gas_from:from,root,storage:speicher});
+                terms.quote(length,self.settings.pipeline_preis_pro_m)?
             }
         };
         let connected = match kind { BuildKind::Pipeline { from } => Some(from), _ => None };
@@ -571,7 +645,7 @@ impl GlobalSupply {
         {
             return Err("unverified or obstructed supply placement".into());
         }
-        Ok(BuildQuote { owner: Arc::clone(&self.owner), revision: self.revision, building: Building { id, kind, ground }, price, gas_root: source })
+        Ok(BuildQuote { owner: Arc::clone(&self.owner), revision: self.revision, building: Building { id, kind, ground }, price, gas_root: source,generator_link })
     }
 
     /// After rechecking the quote's topology frontier, call the authenticated
@@ -583,6 +657,11 @@ impl GlobalSupply {
         verified_placement: impl FnOnce(DVec3, BuildKind, Option<DVec3>) -> bool,
         debit_once: impl FnOnce(OrderId, f64) -> Result<(), String>,
     ) -> Result<BuildingId, String> {
+        self.confirm_purchase_links(quote,order,current_player_ground,|p,k,l|l.legacy().is_some_and(|legacy|verified_placement(p,k,legacy)),debit_once)
+    }
+    pub(crate) fn confirm_purchase_links(&mut self,quote:BuildQuote,order:OrderId,current_player_ground:DVec3,
+        verified_placement:impl FnOnce(DVec3,BuildKind,BuildLinks)->bool,
+        debit_once:impl FnOnce(OrderId,f64)->Result<(),String>)->Result<BuildingId,String>{
         let idx = usize::from(order.player);
         if !Arc::ptr_eq(&quote.owner, &self.owner) || order.seq == 0 || idx >= self.orders.len() || self.orders[idx].is_some_and(|n| order.seq <= n)
             || quote.revision != self.revision || quote.building.id != BuildingId(self.next_id)
@@ -593,18 +672,23 @@ impl GlobalSupply {
         // Scene occupancy and actor reach can change without altering this
         // supply topology. Recheck the same proposal against the currently
         // authenticated actor and actual geometry, before charging anything.
-        let current = self.quote(
+        let current = self.quote_links(
             current_player_ground, quote.building.ground, quote.building.kind,
             verified_placement,
         )?;
         if current.building.ground != quote.building.ground
-            || current.gas_root != quote.gas_root || current.price.to_bits() != quote.price.to_bits()
+            || current.gas_root != quote.gas_root ||current.generator_link!=quote.generator_link|| current.price.to_bits() != quote.price.to_bits()
         {
             return Err("supply purchase quote changed".into());
         }
         let next = self.next_id.checked_add(1).ok_or("supply id exhausted")?;
         let revision = self.revision.checked_add(1).ok_or("supply revision exhausted")?;
+        // The fallible append is checked before the one canonical paid debit.
+        let generator=if let Some(link)=quote.generator_link{
+            let mut proof=self.generator_power.clone().ok_or("missing actual generator purchase evidence")?;proof.append_link(link)?;Some(proof)
+        }else{None};
         debit_once(order, quote.price)?;
+        if let Some(proof)=generator{self.generator_power=Some(proof);}
         let id = quote.building.id;
         if let Some(root) = quote.gas_root { self.gas_roots.insert(id, root); }
         if quote.building.kind == BuildKind::Speicher { self.stored_kwh.insert(id, 0.0); }
@@ -655,6 +739,59 @@ impl GlobalSupply {
         self.storage_power.as_mut().ok_or("storage capability missing")?.installed(read)?;
         self.awaiting_power=None;Ok(read)
     }
+    /// One selected preflight over the same actual solar-first stock and all
+    /// real generator offers. No live mutation until all exact cumulative
+    /// records and physical paid root links are checked. Storage mode only.
+    fn selected_generation(&self,tick:u64,dt_s:f64,gas_cap:f64,solar_inputs:&BTreeMap<BuildingId,f64>)->Result<Option<GeneratorProduction>,String>{
+        let Some(terms)=self.generator_terms else{return Ok(None);};
+        let original=self.generator_power.as_ref().ok_or("generator evidence unavailable")?;
+        let storage=self.storage_power.as_ref().ok_or("generator needs actual typed storage capability")?;
+        let links=original.links();
+        if dt_s<=0.||links.is_empty()||!links.iter().any(|l|self.stored_kwh.get(&l.storage).is_some_and(|s|*s<self.settings.speicher_kwh)){
+            return Ok(None);
+        }
+        let mut next=GeneratorProduction{stocks:self.stored_kwh.clone(),storage:storage.clone(),generators:original.clone(),
+            solar_flow:BTreeSet::new(),gas_flow:BTreeSet::new(),gas_used:BTreeMap::new(),receipts:Vec::new()};
+        // Preserve actual local-light solar ordering and solar v1 evidence.
+        for b in self.buildings.values(){
+            if let BuildKind::Solarzelle{speicher}=b.kind{
+                let stock=next.stocks.get_mut(&speicher).ok_or("actual solar storage missing")?;
+                let after=(*stock+solar_inputs[&b.id]).min(self.settings.speicher_kwh);
+                if after>*stock{next.storage.generation(speicher,tick,after-*stock)?;*stock=after;next.solar_flow.insert(b.id);}
+            }
+        }
+        // Stable sorted paid IDs, rotating just once per confirmed frame.
+        // All generators sharing a root consume the same actual gas budget.
+        let offset=(tick%links.len() as u64)as usize;
+        for i in 0..links.len(){
+            let link=links[(offset+i)%links.len()];
+            if self.buildings.get(&link.generator).is_none_or(|b|b.kind!=(BuildKind::GasGenerator{from:link.gas_from,speicher:link.storage}))
+                ||self.gas_roots.get(&link.gas_from)!=Some(&link.root){return Err("actual paid generator gas topology changed".into());}
+            let stock=next.stocks.get_mut(&link.storage).ok_or("actual generator store missing")?;
+            let used=next.gas_used.get(&link.root).copied().unwrap_or(0.);
+            let Some(transfer)=terms.plan(dt_s,used,gas_cap,*stock,self.settings.speicher_kwh)? else{continue;};
+            let accepted=transfer.consume(used,*stock)?;
+            next.generators.record(terms,tick,dt_s,link,accepted)?;
+            // Old SourcePower remains solar-only; actual generator stock comes
+            // from the separately validated actual generator evidence.
+            next.storage.source_mut(link.storage)?;
+            *stock=accepted.storage_after_kwh;
+            next.gas_used.insert(link.root,accepted.root_after_l);
+            next.receipts.push(GeneratorDeliveryRead{generator:link.generator,gas_from:link.gas_from,root:link.root,
+                storage:link.storage,consumed_l:accepted.consumed_l(),installed_kwh:accepted.installed_kwh(),frame:tick});
+            let mut id=link.gas_from;let mut found=false;
+            for _ in 0..self.buildings.len(){
+                next.gas_flow.insert(id);
+                match self.buildings.get(&id).map(|b|b.kind){
+                    Some(BuildKind::Pipeline{from})=>id=from,
+                    Some(BuildKind::Gasanschluss{..}) if id==link.root=>{found=true;break;},
+                    _=>break,
+                }
+            }
+            if !found{return Err("actual generator flow cannot reach paid gas root".into());}
+        }
+        Ok(Some(next))
+    }
     /// One bounded host tick: solar input and shared per-source/per-storage
     /// budgets. Rotate sorted consumers across ticks to avoid fixed ID
     /// preference; choose maximum actual transfer, then distance, then ID.
@@ -669,6 +806,7 @@ impl GlobalSupply {
     pub(crate) fn tick_with_local_sunlight(&mut self,tick:u64,dt_s:f64,requests:&[ServiceRequest],
         mut sunlight:impl FnMut(&Building)->Result<f64,String>)->Result<SupplyFrame,String>{
         if !self.pending.is_empty()||self.awaiting_power.is_some()||self.last_tick.is_some_and(|last|tick<=last)
+            ||self.generator_terms.is_some()&&!self.generator_enabled()
             || !dt_s.is_finite() || !(0.0..=MAX_TICK_S).contains(&dt_s)
             || requests.len() > MAX_REQUESTS
         {
@@ -705,7 +843,8 @@ impl GlobalSupply {
         }
         // Preflight exact retained stock additions/cumulative evidence in
         // the same ordered solar loop before any actual mutation.
-        let actual_solar_addition=solar_inputs.values().any(|&v|v>0.)
+        let selected=self.selected_generation(tick,dt_s,gas_cap,&solar_inputs)?;
+        let actual_solar_addition=selected.is_none()&&solar_inputs.values().any(|&v|v>0.)
             &&self.stored_kwh.values().any(|&v|v<self.settings.speicher_kwh);
         if let Some(existing)=self.storage_power.as_ref().filter(|_|actual_solar_addition){
             let mut proof=existing.clone();let mut projected=self.stored_kwh.clone();
@@ -721,8 +860,13 @@ impl GlobalSupply {
         self.last_tick = Some(tick);
         let mut frame = SupplyFrame {
             grants: Vec::new(), gas_flow: BTreeSet::new(),
-            solar_flow: BTreeSet::new(), storage_flow: BTreeSet::new(),
+            solar_flow: BTreeSet::new(), storage_flow: BTreeSet::new(),generator_flow:Vec::new(),
         };
+        let mut gas_used: BTreeMap<BuildingId, f64> = BTreeMap::new();
+        if let Some(selected)=selected{
+            self.stored_kwh=selected.stocks;self.storage_power=Some(selected.storage);self.generator_power=Some(selected.generators);
+            frame.solar_flow=selected.solar_flow;frame.gas_flow=selected.gas_flow;frame.generator_flow=selected.receipts;gas_used=selected.gas_used;
+        }else{
         for b in self.buildings.values() {
             if let BuildKind::Solarzelle { speicher } = b.kind {
                 if let Some(stock) = self.stored_kwh.get_mut(&speicher) {
@@ -734,7 +878,7 @@ impl GlobalSupply {
                 }
             }
         }
-        let mut gas_used: BTreeMap<BuildingId, f64> = BTreeMap::new();
+        }
         let mut power_used: BTreeMap<BuildingId, f64> = BTreeMap::new();
         let n = sorted.len();
         let offset = if n == 0 { 0 } else { (tick % n as u64) as usize };
@@ -846,9 +990,15 @@ impl GlobalSupply {
     /// charging transfer, time catch-up or wallet mutation is replayed.
     pub(crate) fn restore_snapshot(
         snap: SupplySnapshot, expected: &SupplySettings, radius_m: f64,
-        mut verified_field: impl FnMut(GasFieldId, DVec3) -> bool,
+        verified_field: impl FnMut(GasFieldId, DVec3) -> bool,
         mut verified_building: impl FnMut(&Building, Option<DVec3>) -> bool,
     ) -> Result<Self, String> {
+        Self::restore_snapshot_links(snap,expected,radius_m,None,verified_field,
+            |b,l|l.legacy().is_some_and(|legacy|verified_building(b,legacy)))
+    }
+    pub(crate) fn restore_snapshot_links(snap:SupplySnapshot,expected:&SupplySettings,radius_m:f64,
+        generator:Option<(FrozenGasGeneratorTerms,GeneratorPowerSnapshot)>,mut verified_field:impl FnMut(GasFieldId,DVec3)->bool,
+        mut verified_building:impl FnMut(&Building,BuildLinks)->bool)->Result<Self,String>{
         if snap.settings != *expected || snap.radius_m.to_bits() != radius_m.to_bits()
             || snap.buildings.len() > MAX_BUILDINGS || snap.revealed.len() > MAX_BUILDINGS
             || snap.stored_kwh.len() > MAX_BUILDINGS
@@ -857,7 +1007,7 @@ impl GlobalSupply {
         {
             return Err("foreign or oversized supply snapshot".into());
         }
-        let mut state = Self::new(expected.clone(), radius_m)?;
+        let mut state = Self::new_with_generator(expected.clone(),radius_m,generator.as_ref().map(|(t,_)|*t))?;
         let mut last_field = None;
         for (id, p) in snap.revealed {
             if last_field.is_some_and(|old| id <= old) || !valid_position(p)
@@ -878,7 +1028,7 @@ impl GlobalSupply {
                 return Err("invalid restored supply id/order".into());
             }
             let mut root = None;
-            let mut link = None;
+            let mut link = BuildLinks::None;
             let expected_price = match b.kind {
                 BuildKind::Gasanschluss { field } => {
                     if state.revealed.get(&field) != Some(&b.ground)
@@ -896,7 +1046,7 @@ impl GlobalSupply {
                     if length < MIN_PIPE_M || length > std::f64::consts::PI * radius_m - MIN_PIPE_M {
                         return Err("invalid restored pipe length".into());
                     }
-                    link = Some(upstream.ground);
+                    link = BuildLinks::One(upstream.ground);
                     length * expected.pipeline_preis_pro_m
                 }
                 BuildKind::Speicher => expected.speicher_preis,
@@ -907,8 +1057,21 @@ impl GlobalSupply {
                     {
                         return Err("invalid restored solar connection".into());
                     }
-                    link = Some(store.ground);
+                    link = BuildLinks::One(store.ground);
                     expected.solarzelle_preis
+                }
+                BuildKind::GasGenerator{from,speicher}=>{
+                    let terms=state.generator_terms.ok_or("unselected restored generator")?;
+                    let upstream=state.buildings.get(&from).ok_or("restored generator gas upstream missing")?;
+                    state.gas_roots.get(&from).ok_or("restored generator lacks actual upstream gas root")?;
+                    let store=state.buildings.get(&speicher).filter(|q|q.kind==BuildKind::Speicher).ok_or("restored generator storage missing")?;
+                    let length=surface_distance(upstream.ground,b.ground,radius_m).ok_or("invalid restored generator gas tie")?;
+                    if length<MIN_PIPE_M||length>std::f64::consts::PI*radius_m-MIN_PIPE_M
+                        ||surface_distance(store.ground,b.ground,radius_m).is_none_or(|d|d>expected.kabel_max_m){
+                        return Err("restored generator connection distance invalid".into());
+                    }
+                    link=BuildLinks::Generator{gas_from:upstream.ground,storage:store.ground};
+                    terms.quote(length,expected.pipeline_preis_pro_m)?
                 }
             };
             let connected = match b.kind { BuildKind::Pipeline { from } => Some(from), _ => None };
@@ -932,7 +1095,7 @@ impl GlobalSupply {
                 || state.buildings.get(&id).map(|b| b.kind) != Some(BuildKind::Speicher)
                 || !v.is_finite() || !(0.0..=expected.speicher_kwh).contains(&v)
                 || (v > 0.0 && (snap.last_tick.is_none() || !state.buildings.values().any(|b| {
-                    b.kind == (BuildKind::Solarzelle { speicher: id })
+                    matches!(b.kind,BuildKind::Solarzelle{speicher}|BuildKind::GasGenerator{speicher,..} if speicher==id)
                 })))
             {
                 return Err("invalid stored supply energy".into());
@@ -948,6 +1111,10 @@ impl GlobalSupply {
         state.next_id = snap.next_id;
         state.revision = snap.revision;
         state.last_tick = snap.last_tick;
+        if let Some((terms,proof))=generator{
+            proof.validate(terms,expected.gas_l_pro_s,expected.speicher_kwh,&state.generator_links()?,state.last_tick.unwrap_or(0))?;
+            state.generator_power=Some(proof);
+        }
         Ok(state)
     }
 }
@@ -967,5 +1134,45 @@ mod storage_power_rounding_tests {
             assert_eq!(next.to_bits(),again.to_bits());assert_eq!(exact,delivered);
             stock=next;
         }
+    }
+}
+
+#[cfg(test)]
+mod generator_domain_source_regressions{
+    use super::*;
+    fn ground(m:f64)->DVec3{let angle=m/2000.;DVec3::new(angle.sin(),angle.cos(),0.)*2000.}
+    #[test]
+    fn actual_paid_one_owner_gas_to_stock_and_detached_restore(){
+        let settings=SupplySettings::from_toml(include_str!("../../assets/balancing.toml")).unwrap();
+        let terms=FrozenGasGeneratorTerms::from_toml(include_str!("../../assets/forest-gas-generator.toml")).unwrap();
+        let mut supply=GlobalSupply::new_with_generator(settings.clone(),2000.,Some(terms)).unwrap();supply.enable_storage_power().unwrap();
+        supply.reveal_confirmed(GasFieldId(0),ground(0.)).unwrap();
+        let mut debit_count=0;
+        let mut buy=|s:&mut GlobalSupply,seq,kind,at|{
+            let q=s.quote_links(ground(0.),ground(at),kind,|_,k,l|matches!(k,BuildKind::GasGenerator{..})==matches!(l,BuildLinks::Generator{..})).unwrap();
+            s.confirm_purchase_links(q,OrderId{player:0,seq},ground(0.),|_,k,l|matches!(k,BuildKind::GasGenerator{..})==matches!(l,BuildLinks::Generator{..}),
+                |_,_|{debit_count+=1;Ok(())}).unwrap()
+        };
+        let root=buy(&mut supply,1,BuildKind::Gasanschluss{field:GasFieldId(0)},0.);
+        let store=buy(&mut supply,2,BuildKind::Speicher,10.);
+        let kind=BuildKind::GasGenerator{from:root,speicher:store};
+        assert!(supply.quote(ground(0.),ground(20.),kind,|_,_,_|true).is_err());
+        for (i,at) in [20.,30.,40.].into_iter().enumerate(){buy(&mut supply,3+i as u32,kind,at);}
+        assert_eq!(debit_count,5);assert_eq!(supply.stored_kwh(store),Some(0.));
+        let first=supply.tick(1,1.,0.,&[]).unwrap();
+        assert_eq!(first.generator_flow.len(),3);assert!(first.gas_flow.contains(&root));assert!(first.solar_flow.is_empty());
+        let gas=first.generator_flow.iter().map(|r|r.consumed_l).sum::<f64>();
+        let installed=first.generator_flow.iter().map(|r|r.installed_kwh).sum::<f64>();
+        assert!(gas<=settings.gas_l_pro_s+1e-12&&installed>0.);assert!(energy_close(installed,supply.stored_kwh(store).unwrap(),3));
+        let generator=supply.generator_snapshot().unwrap().unwrap().clone();let storage=supply.storage_power_snapshot().unwrap().unwrap();
+        let snapshot=supply.snapshot().unwrap();
+        assert!(GlobalSupply::restore_snapshot(snapshot.clone(),&settings,2000.,|_,_|true,|_,_|true).is_err());
+        let mut restored=GlobalSupply::restore_snapshot_links(snapshot,&settings,2000.,Some((terms,generator.clone())),|_,_|true,
+            |b,l|matches!(b.kind,BuildKind::GasGenerator{..})==matches!(l,BuildLinks::Generator{..})).unwrap();
+        restored.restore_storage_power(storage).unwrap();assert_eq!(restored.stored_kwh(store),supply.stored_kwh(store));
+        assert!(restored.tick(1,1.,0.,&[]).is_err());
+        let next=restored.tick(2,1.,0.,&[]).unwrap();assert_ne!(next.generator_flow[0].generator,first.generator_flow[0].generator);
+        generator.validate_successor(restored.generator_snapshot().unwrap().unwrap(),1).unwrap();
+        let paused=restored.tick(3,0.,0.,&[]).unwrap();assert!(paused.generator_flow.is_empty()&&paused.gas_flow.is_empty());
     }
 }

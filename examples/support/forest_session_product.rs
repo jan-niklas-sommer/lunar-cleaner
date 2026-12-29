@@ -1,0 +1,123 @@
+//! E265/E271 one shared native world/session presentation registration and
+//! typed future approved product source prerequisites. The candidate actually
+//! uses world_source and install_fieldbook_session; no approved product role
+//! constructor, second App, active mode or release is installed here.
+use super::*;
+use crate::global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank;
+use crate::global_extended_checkpoint::robot_contact_plane::VerifiedRobotTrackSource;
+use crate::product_startup::{ProductStartup,ProductRole,ProductRoleProfiles,ProductPreferences};
+
+pub(super) struct NativeWorldSource{
+    pub(super) terrain:Arc<ForestTerrain>,pub(super) layout:Arc<ForestLayout>,
+    pub(super) home:layout::VillageAnchor,pub(super) endpoint:DVec3,pub(super) start:DVec3,
+}
+/// Preserve the actual deterministic current native world seed, existing
+/// layout settings, connected home road and ten-metre spawn. The historical
+/// explicit swim/proof adapter may still change its own start downstream.
+pub(super) fn world_source()->Result<NativeWorldSource,String>{
+    let terrain=Arc::new(ForestTerrain::new(42,RADIUS)?);
+    let layout=Arc::new(ForestLayout::new(&terrain,ForestLayoutSettings::default())?);
+    let home=*layout.villages().iter().find(|v|v.is_homebase).ok_or("actual home anchor missing")?;
+    let endpoint=layout.roads().iter().find_map(|r|{
+        if r.from==home.node{Some(r.end)}else if r.to==home.node{Some(r.start)}else{None}
+    }).ok_or("actual home-connected road missing")?;
+    let start=step_dir(home.direction,tangent(endpoint,home.direction),10.);
+    Ok(NativeWorldSource{terrain,layout,home,endpoint,start})
+}
+
+/// One future approved setup before a real role is chosen. These are the
+/// actual immutable original tokens, moved to existing owners/presenters
+/// when the eventual typed product entry exists (no duplicate verification,
+/// world, wallet, network, garage, checkpoint or second App here).
+/// In particular the V17 matching frozen core source is not proof of actual
+/// V17 native role/peer release; approval must stay absent until that real
+/// complete shared product path and E250/E271 are accepted.
+pub(super) struct NativeProductSources{
+    pub(super) startup:ProductStartup,pub(super) roles:ProductRoleProfiles,
+    pub(super) world:NativeWorldSource,pub(super) plan:preview_world_support::NormalHomebasePlan,
+    pub(super) heading:DVec3,pub(super) frame:LocalFrame,
+    pub(super) tree_bank:VerifiedOwnerTreeBank,pub(super) fleet_bank:VerifiedHdFleetModelBank,
+    pub(super) tracks:VerifiedRobotTrackSource,
+}
+impl NativeProductSources{
+    pub(super) fn prepare()->Result<Self,String>{
+        // First immutable approval; None today. No paths, env, private user
+        // folders, original files, world/banks or preference reads before it.
+        let startup=ProductStartup::prepare()?;
+        let roles=startup.role_profiles();
+        roles.check_owner_codec(ProductRole::Solo,global_extended_checkpoint::COMPACT_EXTENDED_CHECKPOINT_EXTENSION)?;
+        roles.check_owner_codec(ProductRole::Host,global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION)?;
+        let root=startup.asset_inputs().root();
+        let tree_bank=VerifiedOwnerTreeBank::verify_selected(root,true,true)?.ok_or("actual approved HD original tree bank missing")?;
+        startup.asset_inputs().check_hd_bank_read(tree_bank.verified_root(),tree_bank.profile_tag())?;
+        let fleet_bank=VerifiedHdFleetModelBank::verify(root)?;
+        let tracks=VerifiedRobotTrackSource::verify(root)?;
+        if !fleet_bank.matches_root(root)||!tracks.matches_root(root)||!tracks.current(){return Err("actual original product bank root changed".into());}
+        let track_terms=tracks.profile().frozen_bytes()?;
+        roles.check_original_models(tree_bank.profile_tag().ok_or("actual tree profile unavailable")?,
+            fleet_bank.profile_tag().ok_or("actual Fleet profile unavailable")?,&track_terms)?;
+        let world=world_source()?;
+        let plan=preview_world_support::NormalHomebasePlan::place(&world.layout,&world.terrain,world.start)?;
+        let heading=tangent(plan.base().frame.origin.normalize(),world.start);
+        let first=world.terrain.ground_position(world.start).ok_or("actual product spawn ground missing")?;
+        let frame=LocalFrame::from_radial(first,world.start)?;
+        // Same previously shared lazy movement/asset root; do this only
+        // after actual approval, bank/role and world-source validation.
+        if bind_native_asset_root(root)?!=root{return Err("actual product runtime asset root differs".into());}
+        Ok(Self{startup,roles,world,plan,heading,frame,tree_bank,fleet_bank,tracks})
+    }
+}
+
+pub(super) enum FieldbookPreferences{
+    Candidate,
+    Product{files:ProductPreferences,fleet_bank:VerifiedHdFleetModelBank},
+}
+/// The already existing native consumer registration. Current dev Fieldbook
+/// actually calls this with Candidate; the typed future product preferences
+/// wrapper can share it only AFTER the genuine typed product controller and
+/// its verified selected banks have been installed. Do not equate V16's
+/// on-foot controller with that full product; no product role is created or
+/// promoted here. Same existing registration order and one frame finalizer.
+pub(super) fn install_fieldbook_session(app:&mut App,root:PathBuf,start:DVec3,heading:DVec3,seed:u64,
+    weather_assets:bool,preferences:FieldbookPreferences)->Result<(),String>{
+    let (jetpack,fleet,hd_network,station,industry)={let book=app.world().get_resource::<native_book::NativeBookController>()
+        .ok_or("actual selected fieldbook controller missing")?;
+        (book.jetpack_enabled(),book.extended_enabled()&&!book.hd_network_enabled(),book.hd_network_enabled(),
+            book.normal_station_enabled(),book.industry_enabled())};
+    let (product_language,product_fleet_bank)=match preferences{
+        FieldbookPreferences::Candidate=>{native_audio::install(app,root.clone(),true);(None,None)},
+        FieldbookPreferences::Product{files,fleet_bank}=>{
+            // Never install a partial current V16 on-foot presentation as
+            // the future full package; a real multi-role product controller
+            // and its actual role release integration are still required.
+            if !jetpack||!fleet||!station||!industry||!fleet_bank.matches_root(&root){
+                return Err("actual full product fieldbook presentation selection unavailable".into());}
+            native_audio::install_product(app,root.clone(),files.audio)?;
+            (Some(files.language),Some(fleet_bank))
+        },
+    };
+    native_visuals::install(app,root.clone(),seed,weather_assets);
+    native_configured_fx::install(app,root.clone());
+    native_story::install(app);
+    if let Some(file)=product_language{native_book::install_product(app,file)?;}else{native_book::install(app);}
+    if jetpack{native_jetpack::install(app,root.clone());}
+    if fleet{
+        native_fleet::install(app,&root,start,heading).map_err(|e|format!("actual unified fleet presentation/catalog: {e}"))?;
+        let robot_source=app.world_mut().resource_mut::<native_book::NativeBookController>().take_robot_track_source()?;
+        if product_fleet_bank.is_some()&&robot_source.is_none(){return Err("actual original product robot tracks missing".into());}
+        if station{
+            if let Some(bank)=product_fleet_bank{native_fleet::install_hd_originals_verified(app,&root,bank)?;}
+            else{native_fleet::install_hd_originals(app,&root)?;}
+        }
+        match robot_source{
+            Some(source)=>native_industry_runtime::install_with_robot_tracks(app,industry,Some((root.as_path(),source))),
+            None=>native_industry_runtime::install(app,industry),
+        }?;
+        app.add_systems(Update,finish_native_extended_frame.after(native_industry_runtime::dispatch).after(native_fleet::dispatch_confirmed).before(GlobalStreamingRenderSet));
+    }else if hd_network{
+        // Selected actual on-foot HD candidate has no dormant Fleet/industry.
+        // Its one actual timed Extended Host still needs the exact finalizer.
+        app.add_systems(Update,finish_native_extended_frame.after(native_session_dispatch).before(GlobalStreamingRenderSet));
+    }
+    Ok(())
+}

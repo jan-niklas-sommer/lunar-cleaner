@@ -1,7 +1,10 @@
 # E265/E271 - one normal product bootstrap contract (source preparation)
 
-**Not registered, not approved, and not a second playable mode.** The current
-native example/Fieldbook and all candidate scripts/slots remain unchanged.
+**No registered product startup, not approved, and not a second playable mode.**
+The current native example/Fieldbook entry and all candidate scripts/slots
+keep their existing behavior. The native source now declares the isolated
+typed product prerequisite and shares its existing private file owners with
+future approved typed calls; those calls are not currently selected.
 Normal ForestSurfaceV1 is the one future sole product. The selected compact
 normal HD V7 tracked Solo and actual same-bank HD V16 on-foot Host/Guest remain
 separate review profiles, not an equal complete gameplay cohort. V16 is not a
@@ -71,9 +74,10 @@ factory or authority proof in place of the real E249/HD constructors.
   file is a hard error, never a fresh slot. Existing regular selected file
   yields a Continue path, still requiring the existing actual typed loader;
   Fresh is only an absent path, with the actual E249 no-clobber create-new
-  writer. The exact approved private data root can be passed to the existing
-  future Host invitation owner, but this preparation creates/reads no token
-  or invitation and writes no checkpoint/preference contents.
+  writer. The exact approved private data root can mint typed future Host invitation
+  targets and selected private Join/preference paths, but this preparation
+  creates/reads no token or invitation and writes no checkpoint/preference
+  contents.
 
 Future remaining actual integration after full compatible authority: pass this
 one typed start configuration to existing fieldbook, asset server, verified
@@ -89,7 +93,7 @@ not register legacy gameplay or a mode-selection UI. This source is not a
 product PASS, compilation, native run, test, build or save migration.
 
 
-Static preparation only: no Cargo target/central entry/default change, no
+Static preparation only: no Cargo target/active central entry/default change, no
 Windows folder/API invocation, real file read, test, build, game start, user
 save or installation action. E250 still requires actual approved same-bank
 full Solo and Host/Guest capabilities/physics, no stale/incomplete peer
@@ -127,3 +131,92 @@ profile default changed. Existing real production authorization remains
 absent; neither Cargo targets, menu role selection nor the normal product
 entry/default were changed or executed. No OS personal folder call, build,
 test, launch, asset staging or save operation.
+
+### Typed private preferences and invite prerequisites
+
+`ProductStartup::private_root()` mints the opaque `ProductPrivateRoot` from
+only the actual approved Known Folder profile and fixed private product root,
+along with the actual expected Host profile. No env or candidate descriptor
+can mint that token. `preferences()` selects only the two exact local files
+as `ProductPreferenceFile` with the immutable `Language`/`Audio` kind; every
+use revalidates the actual plain directories, exact filename/type, and the
+regular-or-absent target (including canonical nonredirected occupied leaf).
+The existing one `ForestBookLanguage` and native audio groups/GlobalVolume
+owners now have typed `native_book::install_product` and
+`native_audio::install_product` wrappers, reusing their exact marker readers,
+unchanged compare-before-publication/pending-file/durable readback writers,
+and actual presentation system registrations. The current explicit env
+candidate path and no-file default stay unchanged. No product file or state
+is selected by these additions unless a future actual approved entry calls
+the typed wrappers; language/audio remain local preferences, not world state.
+
+`new_invite_target()` generates at most 16 cryptographically random names of
+the exact `invite-<32 lowercase hexadecimal>.forest-join` form in that same
+fixed product root. It does not create, discover, enumerate or read any
+invitation/token; it is an opaque create-new target only. The actual existing
+Host writer accepts a typed target via `write_product_join_ticket`, checks
+its exact expected Host profile, revalidates the absent target and uses the
+same original create-new (no overwrite) writer, returning only the actual
+successfully created file path for the future explicit sharing UI. Guest selection is one
+explicit existing regular `.forest-join` file within the actual Known Folder
+profile, no symlink/reparse/alternate-stream or parent alias. The typed
+`read_product_join_ticket` wrapper revalidates the selected file and bounded
+regular opened source (Windows open-reparse-point flag), checks its metadata
+before/after the shared existing bounded V1/scope/token parser and checks the
+actual Host profile. No logs contain the token or file contents. Authenticated
+connection/real role admission remain the existing session owner's task.
+The current native typed role request/launch/pending world path is deliberately
+unchanged until actual same-world full capability is available. `APPROVED_PRODUCT`
+remains `None`; no private data, OS folders, invitations, preference files or
+saves have been accessed, created or changed by this source-only handoff. No
+build, compile, test or native run was performed.
+
+
+### Shared native registration and approved role/source preparation
+
+The existing native candidate now calls the same `world_source()` for its
+actual seed42, ForestLayoutSettings, existing home-connected road and 10-metre
+spawn. Historical explicit swim/proof start overrides are still applied only
+by their old adapter. `install_fieldbook_session` is the actual common
+Fieldbook registration, called by today's candidate with its unchanged
+explicit preference route: same native audio, visuals/configured FX, Story,
+Fieldbook, selected Jetpack and original Fleet/industry/robot consumers in the
+same order, and the same one actual timed Extended finalizer. The bare E249
+development session keeps only its old audio/Story consumers, the older proof
+and fleet branches remain separate, and no new App, camera or authority is
+constructed.
+
+`ProductStartup::role_profiles()` exposes only the immutable **expected**
+approved Solo and Host/Guest role terms, not an actual owner or peer. Approval
+requires complete/equal capabilities, distinct exact role profile digests and
+distinct owner codec extensions. `NativeProductSources::prepare` is an
+unselected prerequisite: immutable approval first, then the actual existing
+compact tracked Station V7 Solo codec and original combined-HD V17 compact
+Host codec are compared to those expected terms. Guest matches only the Host
+role; no Guest owner codec/slot. The actual verified HD tree, Fleet and original
+robot-track support banks are constructed once from that approved install root,
+including exact frozen robot terms, and compared to both role cohorts. One
+actual shared deterministic layout/Homebase plan, spawn frame/heading and the
+same immutable bank tokens are retained; the same already shared lazy native
+movement asset root is bound only after approval and source checks, **not** an owner, connected peer, save, second authority
+or prepared live world. No `ForestEconomy` or bridge is created to guess the
+role profile hash. The existing actual detached/peer owner must eventually
+present its exact role identity and selected capability readback to
+`check_actual_role` before release.
+
+The shared native consumer install supports the typed product language/audio
+preferences and moves the actual preverified original Fleet bank into the one
+existing original-art installer (no repeat hash verification or duplicate
+loader; inexpensive original file stamps rechecked before asset request). The verified original robot token is consumed by the existing
+controller/industry registration; current candidate verification remains once
+and unchanged. Product wrapper refuses the currently incomplete on-foot
+presentation. It does not construct a product controller or select, release
+or advertise any new role: the actual complete V17 native role, topology,
+dynamic collision/replication and authenticated release plus the actual
+role-specific fieldbook/pending/save/teardown wiring still have to exist.
+Do not call this wrapper with a candidate-only controller or infer an active
+mode by unioning candidate flags. Typed fieldbook role choices and typed
+visual/weather settings remain future actual integration work. The currently
+compiled approval remains None; no product startup/private file/folder access,
+asset verification, socket, compilation, build, launch or test performed for
+this source prerequisite.

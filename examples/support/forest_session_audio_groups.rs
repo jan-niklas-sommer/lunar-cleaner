@@ -52,7 +52,7 @@ fn parse_marker(bytes:&[u8])->Result<Saved,String>{
     Ok(saved)
 }
 #[derive(Resource)]
-struct NativeAudioPreference{path:Option<PathBuf>,expected:Option<Marker>}
+struct NativeAudioPreference{path:Option<NativePreferencePath>,expected:Option<Marker>}
 fn same_path(a:&Path,b:&Path)->bool{
     #[cfg(windows)] {return a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy());}
     #[cfg(not(windows))] {a==b}
@@ -104,14 +104,16 @@ fn create_pending(path:&Path)->Result<(PathBuf,File),String>{
         }
     }Err("private audio preference pending-name limit reached".into())
 }
-fn persist(path:&Path,expected:Option<Marker>,wanted:Marker)->Result<(),String>{
-    if !same_path(&selected_path(path.as_os_str())?,path){return Err("private audio preference location changed".into());}
+fn persist(selection:&NativePreferencePath,expected:Option<Marker>,wanted:Marker)->Result<(),String>{
+    let path=selection.path();
+    let kind=product_startup::ProductPreferenceKind::Audio;
+    if !same_path(&selection.revalidate(kind,selected_path)?,path){return Err("private audio preference location changed".into());}
     if read_marker(path)?!=expected{return Err("private audio preference changed; restart or choose a separate file".into());}
     let (pending,mut file)=create_pending(path)?;
     let write=file.write_all(&wanted).and_then(|_|file.sync_all());drop(file);
     let mut moved=false;
     let result=write.map_err(|_|"private audio preference write failed".to_owned()).and_then(|_|{
-        if !same_path(&selected_path(path.as_os_str())?,path)||read_marker(path)?!=expected{return Err("private audio preference changed before publication".into());}
+        if !same_path(&selection.revalidate(kind,selected_path)?,path)||read_marker(path)?!=expected{return Err("private audio preference changed before publication".into());}
         if expected.is_none(){fs::hard_link(&pending,path).map_err(|_|"private audio preference could not be published without overwrite".to_owned())?;}
         else{fs::rename(&pending,path).map_err(|_|"private audio preference replacement failed".to_owned())?;moved=true;}
         if read_marker(path)?!=Some(wanted){return Err("published audio preference readback changed".into());}
@@ -126,10 +128,16 @@ fn actual_master(world:&World)->Result<u8,String>{
     Ok((gain*100.).round() as u8)
 }
 pub(crate) fn install(app:&mut App)->Result<(),String>{
+    install_selected(app,||std::env::var_os(PATH_KEY).map(|p|selected_path(&p).map(NativePreferencePath::Candidate)).transpose())
+}
+pub(super) fn install_product(app:&mut App,file:product_startup::ProductPreferenceFile)->Result<(),String>{
+    install_selected(app,||{file.revalidate(product_startup::ProductPreferenceKind::Audio)?;Ok(Some(NativePreferencePath::Product(file)))})
+}
+fn install_selected(app:&mut App,choose:impl FnOnce()->Result<Option<NativePreferencePath>,String>)->Result<(),String>{
     if app.world().contains_resource::<NativeAudioGroups>()||app.world().contains_resource::<NativeAudioPreference>(){
         return Err("duplicate actual native audio groups".into());}
-    let path=std::env::var_os(PATH_KEY).map(|p|selected_path(&p)).transpose()?;
-    let expected=path.as_deref().map(read_marker).transpose()?.flatten();
+    let path=choose()?;
+    let expected=path.as_ref().map(|p|read_marker(p.path())).transpose()?.flatten();
     actual_master(app.world())?;
     let saved=expected.as_ref().map(|b|parse_marker(b)).transpose()?;
     let groups=saved.map_or_else(NativeAudioGroups::default,|s|s.groups);
@@ -139,7 +147,7 @@ pub(crate) fn install(app:&mut App)->Result<(),String>{
 }
 fn persist_selected(world:&mut World,saved:Saved)->Result<(),String>{
     let p=world.get_resource::<NativeAudioPreference>().ok_or("local audio preference not connected")?;
-    if let Some(path)=p.path.as_deref(){
+    if let Some(path)=p.path.as_ref(){
         let wanted=marker(saved);persist(path,p.expected,wanted)?;
         world.resource_mut::<NativeAudioPreference>().expected=Some(wanted);
     }Ok(())

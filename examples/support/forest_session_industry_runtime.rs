@@ -231,11 +231,18 @@ fn placement(world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,ki
     let supply=owner.industry().ok_or("Keine echte Versorgung.")?.supply();
     // A selected revealed field uses its exact canonical ground, never a
     // cursor approximation. The owner still verifies actor reach and price.
-    let ground=match kind{BuildKind::Gasanschluss{field}=>*supply.revealed_fields().get(&field).ok_or("Bestaetigtes Gasvorkommen fehlt.")?,_=>placement_ground(world,play,scene)?};
+    let ground=match kind{
+        BuildKind::GasGenerator{..}=>return Err("Gasgenerator braucht den echten Bauplatznachweis fuer Gas UND Strom.".into()),
+        BuildKind::Gasanschluss{field}=>*supply.revealed_fields().get(&field).ok_or("Bestaetigtes Gasvorkommen fehlt.")?,
+        _=>placement_ground(world,play,scene)?,
+    };
     let link=match kind{
         BuildKind::Speicher|BuildKind::Gasanschluss{..}=>None,
         BuildKind::Solarzelle{speicher}=>Some(supply.buildings().get(&speicher).filter(|s|s.kind==BuildKind::Speicher).ok_or("Bestaetigter Speicher fehlt.")?.ground),
         BuildKind::Pipeline{from}=>Some(supply.buildings().get(&from).filter(|s|matches!(s.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..})).ok_or("Bestaetigter Gasanschluss fehlt.")?.ground),
+        // The historical native candidate has only one link. Never truncate
+        // the actual typed Generator{gas_from,storage} to one of its anchors.
+        BuildKind::GasGenerator{..}=>return Err("Zwei bestaetigte Generatoranschluesse erforderlich.".into()),
     };
     Ok(BuildCandidate{ground,kind,link})
 }
@@ -286,6 +293,9 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
             let (action,candidate)=match command {
                 Command::ConfirmOffer{serial}=>{let (id,c)=input.offer.take().ok_or("Kein aktuelles Bauangebot.")?;
                     if id.serial()!=serial{input.offer=Some((id,c));return Err("Bauangebot nicht mehr aktuell.".into());}
+                    if matches!(c,Candidate::Building(BuildCandidate{kind:BuildKind::GasGenerator{..},..})){
+                        adapter.cancel_offer(id);return Err("Gasgenerator-Bauangebot braucht den echten Zweifachanschluss.".into());
+                    }
                     (BookAction::ConfirmOffer(id),Some(c))},
                 Command::PurchaseRank{track,rank}=>{let track=ResearchTrack::ALL.get(track as usize).copied().ok_or("Unbekannter Forschungszweig.")?;
                     (BookAction::PurchaseRank(ResearchNode::new(track,rank)),None)},
@@ -485,7 +495,8 @@ fn build_title(kind:BuildKind,lang:Language)->String{match kind{
     BuildKind::Speicher=>lang.text("Speicher","Storage").into(),
     BuildKind::Solarzelle{speicher}=>format!("{} {}",lang.text("Solarzelle an Speicher","Solar panel for storage"),speicher.0),
     BuildKind::Gasanschluss{field}=>format!("{} {}",lang.text("Gasanschluss","Gas connection"),field.0),
-    BuildKind::Pipeline{from}=>format!("{} {}",lang.text("Leitung ab","Pipeline from"),from.0)}}
+    BuildKind::Pipeline{from}=>format!("{} {}",lang.text("Leitung ab","Pipeline from"),from.0),
+    BuildKind::GasGenerator{from,speicher}=>format!("{} {} -> {} {}",lang.text("Gasgenerator ab","Gas generator from"),from.0,lang.text("Speicher","storage"),speicher.0)}}
 fn activity_name(activity:RobotActivity,lang:Language)->&'static str{match activity{
     RobotActivity::Idle=>lang.text("Bereit","Ready"),RobotActivity::Paused=>lang.text("Pausiert","Paused"),
     RobotActivity::WaitingSupply=>lang.text("Wartet auf Einsatzfreigabe","Waiting for work clearance"),
@@ -524,7 +535,11 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
         let wh=r.installed_kwh*1000.;let amount=if wh<0.01{format!("<{} Wh",lang.plain_decimal(0.01,2))}else{format!("{} Wh",lang.plain_decimal(wh,2))};
         Some(format!("{} {} -> {} {}: +{}",t("Speicher","Storage"),r.source.0,t("Fzg.","Vehicle"),tier+1,amount))
     }));
-    let detail_line=actual_charge.as_deref().or(scanner.as_deref()).unwrap_or(t("Gasnetz: kein Gasverbraucher","Gas network: no consumer"));
+    // An actual paid generator row is topology, not a confirmed delivery.
+    let gas_status=if data.supply.buildings.iter().any(|b|matches!(b.kind,BuildKind::GasGenerator{..})){
+        t("Gasgenerator: aktueller Fluss nicht bestaetigt","Gas generator: current flow unconfirmed")
+    }else{t("Gasnetz: kein Gasverbraucher","Gas network: no consumer")};
+    let detail_line=actual_charge.as_deref().or(scanner.as_deref()).unwrap_or(gas_status);
     summary.push('\n');summary.push_str(detail_line);
     let mut options=Vec::new();
     let selected_station=owner.is_some_and(|o|o.station_selection().is_some());
@@ -537,6 +552,7 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
         }else{summary=station_summary;}
         options.extend(station_options);}}
     let topology_locked=play.is_some_and(|p|p.bridge.host_industry_topology_locked());
+    let generator_unavailable=t("Echter Bauplatz- und Zweifachanschluss-Nachweis fehlt","Actual placement and dual-connection proof unavailable");
     for &kind in &data.supply.build_targets{let (command,detail)=match kind{
         BuildKind::Speicher=>(Command::QuoteStorage,if owner.is_some_and(|o|o.storage_power_enabled()){
             t("Freien Boden anvisieren; versorgt spaeter geparkte Fahrzeuge.","Aim at clear ground; later supplies parked vehicles.")}
@@ -544,10 +560,12 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
         BuildKind::Solarzelle{speicher}=>(Command::QuoteSolar{storage_id:speicher.0},t("Auf freien Bodenplatz zielen; Solarkabel wird geprueft.","Aim at clear ground; solar cable will be checked.")),
         BuildKind::Gasanschluss{field}=>(Command::QuoteGasTap{field_id:field.0},t("Freigelegtes Gasfeld auswaehlen; echte Bodenpruefung.","Select uncovered gas field; actual ground check.")),
         BuildKind::Pipeline{from}=>(Command::QuotePipeline{from_id:from.0},t("Auf freien Bodenplatz zielen; physische Rohrstrecke pruefen.","Aim at clear ground; physical pipe route check.")),
+        BuildKind::GasGenerator{..}=>(Command::ReadOnly,generator_unavailable),
     };
+        let selectable=command!=Command::ReadOnly;
         options.push(ForestIndustryOption{title:build_title(kind,lang),detail:detail.into(),
-            availability:if topology_locked{topology_locked_label(lang).into()}else{availability(&data.supply.access,lang)},
-            enabled:!topology_locked&&data.supply.access.enabled()&&input.pending.is_none(),command});
+            availability:if !selectable{generator_unavailable.into()}else if topology_locked{topology_locked_label(lang).into()}else{availability(&data.supply.access,lang)},
+            enabled:selectable&&!topology_locked&&data.supply.access.enabled()&&input.pending.is_none(),command});
     }
     let robots_available=play.is_some_and(|p|p.bridge.role()==SessionRole::Solo&&RobotModels::ready(world))&&data.robotics.access.enabled();
     for (large,title) in [(false,t("Kleiner Roboter","Small robot")),(true,t("Grosser Roboter","Large robot"))].into_iter().filter(|_|!selected_station||combined){
@@ -565,7 +583,8 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
             options.push(ForestIndustryOption{title:format!("{robot_name} {}: {}",robot.id.0,t("Auftrag beenden","cancel job")),detail:t("Roboter bleibt bezahlt und vorhanden.","The robot remains paid and present.").into(),availability:access_label.into(),enabled,command:Command::CancelRobot{robot_id:robot.id.0}});
         }
     }
-    if let Some(offer)=data.offer.filter(|o|input.offer.is_some_and(|(id,_)|id==o.id)){
+    if let Some(offer)=data.offer.filter(|o|input.offer.is_some_and(|(id,_)|id==o.id)
+        &&!matches!(o.target,OfferTarget::Build{kind:BuildKind::GasGenerator{..},..})){
         let title=match offer.target{OfferTarget::Build{kind,..}=>build_title(kind,lang),OfferTarget::Robot(quote)=>if quote.kind==RobotKind::Large{t("Grosser Roboter","Large robot").into()}else{t("Kleiner Roboter","Small robot").into()}};
         let title=if lang==Language::De{format!("{title} bestaetigen")}else{format!("Confirm {title}")};
         let build_locked=topology_locked&&matches!(&offer.target,OfferTarget::Build{..});

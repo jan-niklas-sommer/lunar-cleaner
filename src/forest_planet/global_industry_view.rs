@@ -43,6 +43,7 @@ pub(crate) struct IndustryViewTerms{
 impl IndustryViewTerms{
     pub(crate) fn new(world:WorldIdentity,forest:&ForestWorldIdentity,settings:&IndustrySettings)->Result<Self,String>{
         forest.validate()?;
+        if settings.generator_terms().is_some(){return Err("selected generator not supported by historical industry network read".into());}
         if world.epoch==0||world.profile==0{return Err("invalid actual industry view world".into());}
         let s=&settings.supply;
         if [s.gasanschluss_preis,s.pipeline_preis_pro_m,s.speicher_preis,s.speicher_kwh,s.solarzelle_preis,s.kabel_max_m]
@@ -122,7 +123,8 @@ impl IndustryStructuralRead{
         for f in &self.fields{bytes.extend(f.id.0.to_le_bytes());put_body(&mut bytes,f.ground);}
         for b in &self.buildings{
             let(tag,link)=match b.kind{BuildKind::Gasanschluss{field}=>(0,field.0),BuildKind::Pipeline{from}=>(1,from.0),
-                BuildKind::Speicher=>(2,0),BuildKind::Solarzelle{speicher}=>(3,speicher.0)};
+                BuildKind::Speicher=>(2,0),BuildKind::Solarzelle{speicher}=>(3,speicher.0),
+                BuildKind::GasGenerator{..}=>return 0}; // structural_read rejects this unsupported legacy kind
             bytes.extend(b.id.0.to_le_bytes());bytes.extend([tag,0,0,0]);bytes.extend(link.to_le_bytes());put_body(&mut bytes,b.ground);
         }
         hash(b"ForestIndustryTopology/immutable-v1",&bytes)
@@ -145,6 +147,7 @@ impl IndustryView{
     /// unsupported until actual network motion, collision and work-authority
     /// proofs exist; never replace a present paid robot with empty space.
     pub(crate) fn structural_read(&self)->Result<IndustryStructuralRead,String>{
+        if self.buildings.iter().any(|b|matches!(b.kind,BuildKind::GasGenerator{..})){return Err("network generator structural readiness is not implemented".into());}
         if !self.robots.is_empty(){return Err("network paid robot structural readiness is not implemented".into());}
         Ok(IndustryStructuralRead{world:self.world,terms:self.terms,source:self.source,frame:self.frame,
             revision:self.supply_revision,fields:self.fields.clone(),buildings:self.buildings.iter().map(|b|
@@ -228,6 +231,7 @@ impl IndustryView{
                         return Err("invalid actual solar cable span".into());}
                     terms.solarzelle_preis
                 }
+                BuildKind::GasGenerator{..}=>return Err("network generator read is not selected/supported".into()),
             };
             if !price.is_finite()||price.to_bits()!=b.paid_euros.to_bits(){
                 return Err("paid industry price differs from frozen actual terms".into());
@@ -302,7 +306,8 @@ impl IndustryView{
         for f in &self.fields{out.extend(f.id.0.to_le_bytes());put_body(&mut out,f.ground);}
         for b in &self.buildings{
             let(tag,link)=match b.kind{BuildKind::Gasanschluss{field}=>(0,field.0),BuildKind::Pipeline{from}=>(1,from.0),
-                BuildKind::Speicher=>(2,0),BuildKind::Solarzelle{speicher}=>(3,speicher.0)};
+                BuildKind::Speicher=>(2,0),BuildKind::Solarzelle{speicher}=>(3,speicher.0),
+                BuildKind::GasGenerator{..}=>return Err("network generator encoding unavailable".into())};
             out.extend(b.id.0.to_le_bytes());out.extend([tag,0,0,0]);out.extend(link.to_le_bytes());put_body(&mut out,b.ground);
             out.extend(b.paid_euros.to_bits().to_le_bytes());out.extend(b.stored_kwh.unwrap_or(0.).to_bits().to_le_bytes());
         }
