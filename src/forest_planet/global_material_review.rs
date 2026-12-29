@@ -37,6 +37,13 @@ pub fn trace(path: &str) {
 pub struct MaterialReview;
 impl Plugin for MaterialReview {
     fn build(&self, app: &mut App) {
+        // The first confirmed hit replaces a shared Mesh3d with a private mesh.
+        // Publish the asset in that same frame, before the renderer extracts
+        // the new handle. Otherwise the entire coating can blink off for a frame.
+        app.configure_sets(
+            PostUpdate,
+            bevy::asset::AssetEventSystems.after(crate::native_object_scene),
+        );
         ice_review::install(app);
         if std::env::var_os("FOREST_GLOBAL_PROOF").is_none()
             || std::env::var_os("FOREST_MATERIAL_GLOBE").is_none()
