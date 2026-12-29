@@ -1015,6 +1015,14 @@
       "text": "Please narrow/release historic E281-GLOBAL-TREE-ICICLES scopes global_vegetation_icicles.rs and vegetation_icicle_anchors.rs only. Need actual stable sparse HD LOD masks from measured V2 plus conservative native ice material (old legacy unchanged). Prior proven historical source evidence remains in docs. Actual measured data request doti-9d965261a30b pending.",
       "commit": null,
       "at": "2026-12-29T14:39:28+00:00"
+    },
+    {
+      "id": "doti-a9248f4cf9d0",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "HD true movement from/to callback source now on Main (no runtime switch yet), legacy endpoint wrappers preserved; docs E281-hd-movement-sweep.md. Add focused movement CPU parity/sweep to next already planned headless test, no duplicate visual.",
+      "commit": null,
+      "at": "2026-12-29T14:43:22+00:00"
     }
   ],
   "claims": [
@@ -1706,16 +1714,16 @@
     },
     {
       "task": "E281-SWEPT-MOVEMENT",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_movement.rs",
         "src/forest_planet/global_gameplay_runtime.rs",
         "src/forest_planet/global_peer_movement.rs",
         "docs/abnahme/E281-swept-movement.md"
       ],
-      "note": "Existing movement algorithm with true explicit from/to trusted capsule adapter; legacy endpoint wrappers unchanged, no central/bridge/controls edits or tests.",
-      "updated": "2026-12-29T14:40:04+00:00"
+      "note": "Exact shared movement source APIs and standalone regressions frozen; actual HD caller and CPU tests pending.",
+      "updated": "2026-12-29T14:43:21+00:00"
     },
     {
       "task": "E268-NORMAL-HOMEBASE",
@@ -1800,5 +1808,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:42:51+00:00"
+  "reported_at": "2026-12-29T14:43:22+00:00"
 }
