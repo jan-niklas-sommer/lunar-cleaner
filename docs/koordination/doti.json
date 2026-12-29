@@ -1392,16 +1392,6 @@
       "updated": "2026-12-29T12:26:33+00:00"
     },
     {
-      "task": "E267-FINE-WIDE-BRUSH",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "docs/abnahme/E267-fine-wide-brush.md"
-      ],
-      "note": "Source frozen pending static QA and shared regional receipt fastpath; no tests.",
-      "updated": "2026-12-29T12:40:20+00:00"
-    },
-    {
       "task": "E249-AUTHORITY-TIME",
       "slot": 3,
       "state": "working",
@@ -1411,16 +1401,6 @@
       ],
       "note": "Inherited ready GlobalSessionBridge/Controls/Coop/transport sole dev1; attach one confirmed WorldTime at real authority frame, extended checkpoint owner Dev2. No second clock or old save inference, no tests.",
       "updated": "2026-12-29T12:33:53+00:00"
-    },
-    {
-      "task": "E267-REGION-RECEIPT-FASTPATH",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E267-region-receipt.md"
-      ],
-      "note": "Inherited ready E248 region/story scopes: QA2 owns receipt_regions.rs/preview_story.rs/global_story_adapter.rs exact paired BeforeTiles uniform pristine Clear fast path, current canonical totals and proof; Dev3 owns thaw read APIs. No tests. Core takeover explicit.",
-      "updated": "2026-12-29T12:35:49+00:00"
     },
     {
       "task": "E270-NATIVE-AUDIO-HOOK",
@@ -1483,5 +1463,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:40:22+00:00"
+  "reported_at": "2026-12-29T12:41:00+00:00"
 }
