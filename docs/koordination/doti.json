@@ -1743,19 +1743,6 @@
       "updated": "2026-12-29T14:54:27+00:00"
     },
     {
-      "task": "E281-SWEEP-CONTROLS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "docs/abnahme/E281-hd-movement-sweep.md",
-        "examples/forest_global_session_controls_cpu.rs"
-      ],
-      "note": "5f75aaab true actor-bound swept controls source; native HD activation and E250 checks pending",
-      "updated": "2026-12-29T14:52:15+00:00"
-    },
-    {
       "task": "E251-STAGED-SNOW-PBR",
       "slot": null,
       "state": "ready",
@@ -1774,19 +1761,6 @@
       ],
       "note": "107a9681 freeze source actual current readiness and bounded curve helper; native activation ongoing",
       "updated": "2026-12-29T14:57:05+00:00"
-    },
-    {
-      "task": "E266-V9-WIRE",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_equipment_wire.rs",
-        "src/forest_planet/transport.rs",
-        "src/forest_planet/preview_coop.rs",
-        "docs/abnahme/E266-guest-equipment-v9.md"
-      ],
-      "note": "Phase A only isolated V9 fixed bounded encoding, transport negotiation and authenticated queue, no shared adapter or controls until handoff",
-      "updated": "2026-12-29T14:55:38+00:00"
     },
     {
       "task": "E268-E281-NATIVE-SOLO",
@@ -1845,6 +1819,19 @@
       ],
       "note": "Exact journal-driven real original opaque material localized wetness, no central edits or fake hit/award; bounded active state",
       "updated": "2026-12-29T15:01:17+00:00"
+    },
+    {
+      "task": "E266-V9-ADAPTER",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "docs/abnahme/E266-guest-equipment-v9.md"
+      ],
+      "note": "Actual authenticated frame-tail/purchase and equipment generation in existing owner, no central/native UI yet",
+      "updated": "2026-12-29T15:01:40+00:00"
     }
   ],
   "acks": [
@@ -1906,5 +1893,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:01:20+00:00"
+  "reported_at": "2026-12-29T15:01:41+00:00"
 }
