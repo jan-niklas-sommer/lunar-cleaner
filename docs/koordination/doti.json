@@ -1207,6 +1207,14 @@
       "text": "Coherent combined actual Schema6 selected Normal Station + Industry + Storage native source and actual original/detached/live physical witness 45493b6a, plus DE/EN menu/HUD core. Combined only explicit selected Solo with own slot, no default switch. Compact network bridge source 74e9350e native selector pending. E254 codefertig bcf88dd6, current rain/contact and native optics source. af21d62e existing painted sky IBL candidate source, no native hook yet. Please include newest coherent source in grouped compiler lane and preserve exact private slot; no local builds.",
       "commit": "45493b6a",
       "at": "2026-12-29T17:01:14+00:00"
+    },
+    {
+      "id": "doti-d80e704348d1",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "New coherent source 91b2e3f0: E252 actual terrain fog 5eccc737, E265 Fleet localization/private candidate preference ee6fec6a, E263 actual remote guest effects source 2389acc8 and V13 Host owner observer 91b2e3f0 (native FX hook arriving), E251 roof drops de5cba6c. Please group next compile/native acceptance on your PC; no native PASS; V13 is optional until real native selector. Actual Compact Extended Host outer not yet committed pending opaque identity.",
+      "commit": "91b2e3f0",
+      "at": "2026-12-29T17:20:27+00:00"
     }
   ],
   "claims": [
@@ -1915,74 +1923,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E251-ROOF-DRIPS",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_building_frost_deform.rs",
-        "examples/support/forest_session_object_wetness.rs",
-        "examples/support/forest_session_roof_drips.rs",
-        "docs/abnahme/E251-roof-drips.md"
-      ],
-      "note": "Read-only existing actual authored cleared roof triangle and positive local wet journal, bounded surface-attached droplets, no deform/material/coverage edits",
-      "updated": "2026-12-29T17:10:51+00:00"
-    },
-    {
-      "task": "E263-HOST-TOOLS-V13-OWNER",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_remote_tools_wire.rs",
-        "src/forest_planet/transport.rs",
-        "docs/abnahme/E263-remote-host-tools.md"
-      ],
-      "note": "Actual optional selected Host tools and accepted direct/configured original current source and Guest applied proof; retain V11/12; no extra gameplay, native entry later",
-      "updated": "2026-12-29T17:12:31+00:00"
-    },
-    {
-      "task": "E263-REMOTE-GUEST-FX-SOURCE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_remote_tool_fx.rs",
-        "examples/support/forest_session_configured_fx.rs",
-        "examples/support/forest_heat_volume.rs",
-        "docs/abnahme/E263-remote-held-tools.md"
-      ],
-      "note": "Actual accepted current original held tool outlet and true current contact proof, bounded same shared late pool and original cue handles; visuals hook follows separately",
-      "updated": "2026-12-29T17:12:58+00:00"
-    },
-    {
-      "task": "E252-TERRAIN-FOG",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/studio/weather_fx/density.rs",
-        "src/studio/weather_fx/mod.rs",
-        "examples/support/forest_session_volumetric.rs",
-        "docs/abnahme/E252-volumetric.md"
-      ],
-      "note": "Existing one E176 density/volume real local terrain-aware low fog with bounded cached 5x5 actual sample, no extra volume/world scan/clock",
-      "updated": "2026-12-29T17:13:51+00:00"
-    },
-    {
-      "task": "E265-FLEET-LANGUAGE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet/hud.rs",
-        "src/forest_planet/fleet/hud_locale.rs",
-        "tools/studio/build/Start-ForestCandidate.ps1",
-        "docs/abnahme/E265-native-language.md",
-        "docs/abnahme/E271-candidate-assets.md"
-      ],
-      "note": "Actual selected same language Fleet readout typed values and optional exact private candidate language path, no change to vehicle state or normal user saves/launch",
-      "updated": "2026-12-29T17:14:24+00:00"
-    },
-    {
       "task": "E249-COMPACT-EXTENDED-HOST-OUTER",
       "slot": 6,
       "state": "working",
@@ -1993,6 +1933,65 @@
       ],
       "note": "Explicit separate Host outer compact frame and actual validated canonical domain ledger witnesses; future opaque selected profile coordinated, no bridge/adapter edits until freeze",
       "updated": "2026-12-29T17:17:31+00:00"
+    },
+    {
+      "task": "E255-ORIGINAL-BANK-NATURE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_living_nature.rs",
+        "examples/support/forest_session_pollen.rs",
+        "docs/abnahme/E255-original-bank-nature.md"
+      ],
+      "note": "Exact original nonwoody art bank wind and real pollen primitive metadata; no whole legacy tree movement or invented resources",
+      "updated": "2026-12-29T17:20:23+00:00"
+    },
+    {
+      "task": "E252-NIGHT-KEY",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_sky.rs",
+        "examples/support/forest_session_outdoor_ibl.rs",
+        "docs/abnahme/E252-night-key.md"
+      ],
+      "note": "Use same actual scene shadow-key and phase, moonlike artistic night directional light, no new clock, celestial claim or GPU runs",
+      "updated": "2026-12-29T17:20:24+00:00"
+    },
+    {
+      "task": "E263-REMOTE-FX-NATIVE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_remote_tool_fx.rs",
+        "examples/support/forest_session_configured_fx.rs",
+        "docs/abnahme/E263-remote-held-tools.md"
+      ],
+      "note": "Real existing native lifecycle hook for shared bounded remote Guest effects, no second renderer",
+      "updated": "2026-12-29T17:20:25+00:00"
+    },
+    {
+      "task": "E249-COMPACT-NETWORK-PROFILE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_coop_adapter.rs",
+        "docs/abnahme/E249-compact-network-profile.md"
+      ],
+      "note": "Actual typed separate network compact storage opaque identity with real immutable V6 terms re-bound, coordinate Dev6 outer",
+      "updated": "2026-12-29T17:20:25+00:00"
+    },
+    {
+      "task": "E271-COMBINED-SOLO-CANDIDATE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "tools/studio/build/Start-ForestCandidate.ps1",
+        "docs/abnahme/E271-candidate-assets.md"
+      ],
+      "note": "Existing explicit real Solo CombinedStationHd and CompactCombinedStationHd private candidate profile launcher; no legacy save read, build or launch",
+      "updated": "2026-12-29T17:20:26+00:00"
     }
   ],
   "acks": [
@@ -2054,5 +2053,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:17:32+00:00"
+  "reported_at": "2026-12-29T17:20:28+00:00"
 }
