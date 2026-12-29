@@ -2755,8 +2755,24 @@ impl GlobalSessionBridge {
         }
     }
     pub fn reconnect_guest(&mut self, ticket: JoinTicket) -> Result<(), String> {
-        if self.hd_network_quarantined(){return Err("selected original HD network scene is still quarantined".into());}
+        let pending_hd=self.hd_network_quarantined();
+        let selected_hd=self.hd_network_scene_selection().is_some();
         if let SessionAuthority::Guest { guest } = &mut self.authority {
+            // A selected HD disconnect invalidates the physical lifetime.
+            // Reconnection is only another authenticated read bootstrap, not
+            // a gameplay release. Use the LOWER current replica/session read
+            // (never the deliberately masked bridge presentation during
+            // recovery). Its binding is installed only with an accepted
+            // Welcome and validated replica; an in-flight resync stays bound.
+            if selected_hd&&(self.fault.is_some()||self.hd_network_lifetime.is_none()){
+                return Err("selected original HD Guest reconnect has no valid authority lifetime".into());
+            }
+            if pending_hd&&(!selected_hd||guest.session().is_some()||guest.recovering()){
+                return Err("selected original HD Guest is still bound or recovering; disconnect before reconnect".into());
+            }
+            // Existing exact same world/epoch/profile and scope checks remain
+            // in the actual lower reconnect. A failed ticket leaves this
+            // bridge's lifetime and admission unchanged.
             guest.reconnect(ticket)?;
             if self.hd_network_lifetime.is_some(){self.hd_network_lifetime=Some(Arc::new(()));self.hd_network_released=false;}
             self.guest_binding = None;
