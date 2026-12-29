@@ -1482,6 +1482,10 @@ pub struct PreviewCoopHost {
     guest_gate: Gate,
     dead_reported: bool,
     profile: u64,
+    // None is every historical mode (compact tool-only remains direct only).
+    // Some is the explicitly selected, typed adapter's compact Extended
+    // configured capability, frozen for the lifetime of this actual owner.
+    compact_extended_configured:Option<bool>,
 }
 impl PreviewCoopHost {
     pub fn bind(
@@ -1501,22 +1505,43 @@ impl PreviewCoopHost {
         replica
             .authorize_session(HOST_PEER, 1)
             .map_err(replica_error)?;
-        Self::start(address, world, replica, 1, 0, economy, false, scope)
+        Self::start(address, world, replica, 1, 0, economy, false, scope,None)
     }
     /// Explicit separately selected compact Normal tool-only fresh owner.
     pub(crate) fn bind_compact_scoped(
         address:SocketAddrV4,world:WorldIdentity,surface:FrostSurface,
         economy:&ForestEconomy,scope:TransportScope,
     )->Result<Self,String>{
+        Self::bind_selected_compact_scoped(address,world,surface,economy,scope,None)
+    }
+    /// Called only by the explicit opaque typed Extended world adapter. The
+    /// old compact tool-only path above never passes this capability.
+    pub(crate) fn bind_compact_extended_scoped(
+        address:SocketAddrV4,world:WorldIdentity,surface:FrostSurface,economy:&ForestEconomy,
+        scope:TransportScope,configured:bool,
+    )->Result<Self,String>{Self::bind_selected_compact_scoped(address,world,surface,economy,scope,Some(configured))}
+    fn bind_selected_compact_scoped(
+        address:SocketAddrV4,world:WorldIdentity,surface:FrostSurface,economy:&ForestEconomy,
+        scope:TransportScope,selected:Option<bool>,
+    )->Result<Self,String>{
         scope.validate_bind(address)?;
         let mut replica=FrostHost::new_compact(world,surface).map_err(replica_error)?;
         replica.authorize_session(HOST_PEER,1).map_err(replica_error)?;
-        Self::start(address,world,replica,1,0,economy,false,scope)
+        Self::start(address,world,replica,1,0,economy,false,scope,selected)
     }
     /// Consume the exact already validated compact Host, never an expanded
     /// legacy snapshot or replayed receipt. New session frontier as before.
     pub(crate) fn restore_compact_host_scoped(
-        address:SocketAddrV4,mut replica:FrostHost,economy:&ForestEconomy,scope:TransportScope,
+        address:SocketAddrV4,replica:FrostHost,economy:&ForestEconomy,scope:TransportScope,
+    )->Result<Self,String>{Self::restore_selected_compact_host(address,replica,economy,scope,None)}
+    /// Explicit already validated compact Extended detached Host. Exact
+    /// opaque world/profile selection is checked in the typed adapter before
+    /// this transport receives its sole real compensated replica and wallet.
+    pub(crate) fn restore_compact_extended_host_scoped(
+        address:SocketAddrV4,replica:FrostHost,economy:&ForestEconomy,scope:TransportScope,configured:bool,
+    )->Result<Self,String>{Self::restore_selected_compact_host(address,replica,economy,scope,Some(configured))}
+    fn restore_selected_compact_host(address:SocketAddrV4,mut replica:FrostHost,economy:&ForestEconomy,
+        scope:TransportScope,selected:Option<bool>,
     )->Result<Self,String>{
         scope.validate_bind(address)?;
         let meta=replica.compact_metadata().map_err(replica_error)?;
@@ -1525,7 +1550,7 @@ impl PreviewCoopHost {
             .map_or(Ok(1),|p|p.session.checked_add(1).ok_or("Forest host session exhausted"))?;
         let last_guest_session=meta.peers.iter().find(|p|p.peer==GUEST_PEER).map_or(0,|p|p.session);
         replica.authorize_session(HOST_PEER,local_session).map_err(replica_error)?;
-        Self::start(address,meta.world,replica,local_session,last_guest_session,economy,true,scope)
+        Self::start(address,meta.world,replica,local_session,last_guest_session,economy,true,scope,selected)
     }
     /// Restore the persisted replica frontier from the *same* authority save
     /// as the already-restored economy. Never combine with an older wallet.
@@ -1570,6 +1595,7 @@ impl PreviewCoopHost {
             economy,
             true,
             scope,
+            None,
         )
     }
     /// Capture both durable records from one immutable host tick. The caller
@@ -1642,8 +1668,9 @@ impl PreviewCoopHost {
         economy: &ForestEconomy,
         restored: bool,
         scope: TransportScope,
+        compact_extended_configured:Option<bool>,
     ) -> Result<Self, String> {
-        if !Self::paid_frontier_matches(&replica,economy) {
+        if !Self::paid_frontier_matches(&replica,economy,compact_extended_configured) {
             return Err("Forest host wallet is not the matching paid authority ledger".into());
         }
         let (link, ticket) = spawn_host_socket(address, world, scope)?;
@@ -1654,7 +1681,9 @@ impl PreviewCoopHost {
                 .tools()
                 .iter()
                 .enumerate()
-                .filter_map(|(i, _)| economy.server_pulse_profile(i).map(|(_, step)| step))
+                .filter_map(|(i, _)| economy.server_pulse_profile(i).or_else(||{
+                    (compact_extended_configured==Some(true)).then(||economy.server_configured_profile(i)).flatten()
+                }).map(|(_,step)|step))
                 .fold(0.0_f64, f64::max)
         } else {
             0.0
@@ -1679,6 +1708,7 @@ impl PreviewCoopHost {
             action_supported:false,action_requested:false,pending_object_actions:VecDeque::new(),
             remote_breath_supported:false,remote_breath_binding:None,remote_breath_pending:None,
             remote_tools:HostRemoteTools::default(),
+            compact_extended_configured,
             equipment_supported:false,equipment_mode:EquipmentWireMode::DirectV9,equipment:None,
             pose_sequence: 0,
             last_pose_tick: 0,
@@ -2038,11 +2068,11 @@ impl PreviewCoopHost {
         }
         result
     }
-    fn paid_frontier_matches(replica:&FrostHost,economy:&ForestEconomy)->bool{
+    fn paid_frontier_matches(replica:&FrostHost,economy:&ForestEconomy,compact_extended_configured:Option<bool>)->bool{
         match (replica.compact_paid_area(),economy.compact_paid_area_bits()){
-            (Some(area),Some(bits))=>!economy.sandbox()&&!economy.configured_heat_enabled()
+            (Some(area),Some(bits))=>!economy.sandbox()&&economy.configured_heat_enabled()==compact_extended_configured.unwrap_or(false)
                 &&replica.surface().is_compact()&&area.bits()==bits,
-            (None,None)=>!replica.surface().is_compact()&&area_matches(replica.area_m2(),economy.area()),
+            (None,None)=>compact_extended_configured.is_none()&&!replica.surface().is_compact()&&area_matches(replica.area_m2(),economy.area()),
             _=>false,
         }
     }
@@ -2059,7 +2089,7 @@ impl PreviewCoopHost {
         if self.profile != economy_profile(economy) {
             return Err("Forest host economy profile/mode changed during session".into());
         }
-        if Self::paid_frontier_matches(&self.replica,economy) {
+        if Self::paid_frontier_matches(&self.replica,economy,self.compact_extended_configured) {
             Ok(())
         } else {
             Err("Forest host economy/frost ledger diverged; independent heat or wrong wallet must not be mixed".into())
