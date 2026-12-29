@@ -1916,19 +1916,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E263-HOST-OBSERVE-GUEST-TOOLS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "docs/abnahme/E263-remote-guest-tools.md"
-      ],
-      "note": "b4206770 actual Host canonical accepted Guest direct/configured observer only; native art/presentation pending",
-      "updated": "2026-12-29T17:05:58+00:00"
-    },
-    {
       "task": "E265-NATIVE-INDUSTRY-LANGUAGE",
       "slot": null,
       "state": "ready",
@@ -1980,18 +1967,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E263-HOST-TOOLS-V13-WIRE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_remote_tools_wire.rs",
-        "src/forest_planet/transport.rs",
-        "docs/abnahme/E263-remote-host-tools.md"
-      ],
-      "note": "Separate optional authenticated read-only v13 actual Host equipment/accepted direct/configured observer framing; no game effects, no old protocol changes",
-      "updated": "2026-12-29T17:07:46+00:00"
-    },
-    {
       "task": "E265-NATIVE-LANGUAGE-HOOK",
       "slot": 1,
       "state": "working",
@@ -2020,14 +1995,29 @@
     },
     {
       "task": "E252-CAMERA-GRADING",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_grading.rs",
         "docs/abnahme/E252-camera-grading.md"
       ],
-      "note": "Existing camera actual confirmed optical sky/time and one bounded ColorGrading owner; no extra camera/pass/automatic exposure",
-      "updated": "2026-12-29T17:10:52+00:00"
+      "note": "Exact selected current camera source; native hook pending",
+      "updated": "2026-12-29T17:12:28+00:00"
+    },
+    {
+      "task": "E263-HOST-TOOLS-V13-OWNER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_remote_tools_wire.rs",
+        "src/forest_planet/transport.rs",
+        "docs/abnahme/E263-remote-host-tools.md"
+      ],
+      "note": "Actual optional selected Host tools and accepted direct/configured original current source and Guest applied proof; retain V11/12; no extra gameplay, native entry later",
+      "updated": "2026-12-29T17:12:31+00:00"
     }
   ],
   "acks": [
@@ -2089,5 +2079,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:10:52+00:00"
+  "reported_at": "2026-12-29T17:12:31+00:00"
 }
