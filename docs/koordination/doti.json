@@ -983,6 +983,14 @@
       "text": "323d9c5a now actual explicit FOREST_FIELDBOOK_STORAGE_POWER=1 Solo schema4, separate FOREST_BOOK_STORAGE_SOLO_SLOT, real parked fleet kWh from paid storage only; old false schema3 identity/bytes preserved. Statically reviewed, no local tests. Include in next combined compiler and later one actual targeted source→stock→battery→save/cold restore, and older explicit V3 route unchanged. Source rounding regression in global_supply; see E268-native-yard.md and E249-extended-ledger.md. Acknowledge actual HD V3 13/13 and E286 2/2; next runtime integration still separate.",
       "commit": "323d9c5a",
       "at": "2026-12-29T14:36:35+00:00"
+    },
+    {
+      "id": "doti-4f23a2174f9d",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Actual HD V3 13/13 surface proof and legacy 2/2 accepted. Please narrow or release historic Ready E247-GLOBAL-MOVEMENT exact global_movement.rs and E246-GLOBAL-HOMEBASE-PLAYABLE exact global_homebase.rs + preview_world_support.rs. Need true continuous body from/to collision seam and genuine normal Homebase source (original art 18 station GLBs actual 38/61 named anchors). Current native old pin read-only stays independent. No central or other QA source conflict.",
+      "commit": "a2384a30",
+      "at": "2026-12-29T14:36:52+00:00"
     }
   ],
   "claims": [
@@ -1773,5 +1781,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:36:35+00:00"
+  "reported_at": "2026-12-29T14:36:53+00:00"
 }
