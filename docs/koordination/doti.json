@@ -1007,6 +1007,14 @@
       "text": "Both exact reproduced E251 lines fixed by Doti: loader builder 2839cadd, actual mut wrapper 82c25335. No other changes to your pinned test. Please include in next combined compile; no local run here.",
       "commit": "82c25335",
       "at": "2026-12-29T14:38:21+00:00"
+    },
+    {
+      "id": "doti-4a4d43ae7704",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Please narrow/release historic E281-GLOBAL-TREE-ICICLES scopes global_vegetation_icicles.rs and vegetation_icicle_anchors.rs only. Need actual stable sparse HD LOD masks from measured V2 plus conservative native ice material (old legacy unchanged). Prior proven historical source evidence remains in docs. Actual measured data request doti-9d965261a30b pending.",
+      "commit": null,
+      "at": "2026-12-29T14:39:28+00:00"
     }
   ],
   "claims": [
@@ -1639,20 +1647,6 @@
       "updated": "2026-12-29T14:03:33+00:00"
     },
     {
-      "task": "E281-HD-SURFACE-V3",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/triangle_surface_collision.rs",
-        "src/forest_planet/asset_testfield_collision.rs",
-        "src/forest_planet/owner_tree_surface_collision.rs",
-        "examples/forest_owner_tree_surface_cpu.rs",
-        "docs/abnahme/E281-hd-surface-v3.md"
-      ],
-      "note": "Exact source and real load candidate frozen; actual colleague check pending, no runtime switch.",
-      "updated": "2026-12-29T14:24:21+00:00"
-    },
-    {
       "task": "E254-REFLECTION-CANDIDATE",
       "slot": null,
       "state": "ready",
@@ -1675,19 +1669,6 @@
       ],
       "note": "Exact currently matched confirmed surface impact lifetime and rebase point/normal, no transfer to nearby unconfirmed ray; preserve protected 3D flames and no tests.",
       "updated": "2026-12-29T14:28:59+00:00"
-    },
-    {
-      "task": "E251-GLOBAL-SNOW-PBR",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_snow_material.rs",
-        "assets/forest_preview/global_snow.wesl",
-        "docs/abnahme/E251-global-snow-pbr.md",
-        "examples/support/forest_session_visuals.rs"
-      ],
-      "note": "Existing actual native opaque snow resident, one shared original PBR body-space material, one installer call, no geometry/legacy mask edits, Low exact. No tests.",
-      "updated": "2026-12-29T14:33:16+00:00"
     },
     {
       "task": "E280-GUEST-ACTION-V8",
@@ -1718,6 +1699,22 @@
       ],
       "note": "Actual paired staged Earth/snow publication fixes distant green-to-snow/LOD pop with bounded six builds, retained old pairs and exact source invalidation; no tests.",
       "updated": "2026-12-29T14:37:09+00:00"
+    },
+    {
+      "task": "E281-HD-RUNTIME-READ",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/owner_tree_bank.rs",
+        "src/forest_planet/owner_tree_bank_pins.rs",
+        "src/forest_planet/global_decor_stream.rs",
+        "src/forest_planet/global_decor_runtime.rs",
+        "src/forest_planet/owner_tree_surface_collision.rs",
+        "examples/support/forest_session_owner_trees.rs",
+        "docs/abnahme/E281-hd-runtime-candidate.md"
+      ],
+      "note": "Verified explicit candidate asset bank, actual published near-tree complete LOD0 immutable surface read and safe missing evidence; no activation, no controls, no tests.",
+      "updated": "2026-12-29T14:39:26+00:00"
     }
   ],
   "acks": [
@@ -1775,5 +1772,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:38:22+00:00"
+  "reported_at": "2026-12-29T14:39:30+00:00"
 }
