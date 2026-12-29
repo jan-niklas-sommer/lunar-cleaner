@@ -1188,7 +1188,7 @@ fn main() -> AppExit {
     assert!(!fieldbook || (!complete && !vehicles && proof.is_none() && game_proof.is_none()
         && std::env::var("FOREST_SANDBOX").as_deref()!=Ok("1")),
         "fieldbook is an explicit non-sandbox Forest development session; no fleet or proof combination");
-    let visuals=NativeVisualRig::requested(frame,fieldbook||native_swim_proof::book_view()).expect("invalid native visual profile");
+    let visuals=NativeVisualRig::requested(frame,fieldbook).expect("invalid native visual profile");
     assert!(visuals.is_none() || (proof.is_none() && game_proof.is_none()),
         "development visual profile must not alter historical proof routes");
     let mut initial_support = WorldSupport::default();
@@ -1313,7 +1313,7 @@ fn main() -> AppExit {
             );
     }
     let native_audio_root=(session_role.is_some()||fieldbook).then(||PathBuf::from(&root));
-    let native_visual_root=(fieldbook||native_swim_proof::book_view()).then(||PathBuf::from(&root));
+    let native_visual_root=fieldbook.then(||PathBuf::from(&root));
     let native_fleet_root=app.world().get_resource::<native_book::NativeBookController>()
         .filter(|book|book.extended_enabled()).map(|_|PathBuf::from(&root));
     let visual_seed=terrain.seed();

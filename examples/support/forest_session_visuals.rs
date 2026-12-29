@@ -117,12 +117,20 @@ pub(super) fn weather_requested(root:&Path)->Result<bool,String> {
 #[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
 pub(super) struct NativeWeatherReady;
 
+fn session_state(seed:u64,weather_assets:bool,sky:Option<native_sky::NativeSkyProjection>)->NativeVisualSession {
+    NativeVisualSession {generation:0,active:false,mount_generation:0,mounted_id:None,
+        tool_input:None,host_direct_source:None,prepared:None,prepared_ground:false,heat_volume:heat_volume::HeatVolumeProbe::default(),weather_assets,weather:None,sky,weather_frame:None,adjusted:None,wind:None,
+        guest_binding:None,reset_living:false,living:GlobalLivingNature::new(seed),visor:None}
+}
+/// Swim proof only: this owner's remote player body in a plain session.
+pub(super) fn install_remote_player_only(app:&mut App,seed:u64) {
+    app.insert_resource(session_state(seed,false,None)).add_systems(PostStartup,begin_session);
+    remote_player::install(app);
+}
 pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     native_snow_material::install(app,&root);
     let sky=native_sky::install(app,&root).expect("valid existing original native sky");
-    app.insert_resource(NativeVisualSession {generation:0,active:false,mount_generation:0,mounted_id:None,
-        tool_input:None,host_direct_source:None,prepared:None,prepared_ground:false,heat_volume:heat_volume::HeatVolumeProbe::default(),weather_assets,weather:None,sky,weather_frame:None,adjusted:None,wind:None,
-        guest_binding:None,reset_living:false,living:GlobalLivingNature::new(seed),visor:None})
+    app.insert_resource(session_state(seed,weather_assets,sky))
         .init_resource::<weather_shelter::RoofWitnessState>()
         .add_plugins((global_tool_presentation::ToolPresentation(root),GlobalHeatLightingPostUpdatePlugin))
         .add_systems(PostStartup,close_global_tool_view)
