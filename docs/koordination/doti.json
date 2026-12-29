@@ -1933,33 +1933,6 @@
       "updated": "2026-12-29T17:39:15+00:00"
     },
     {
-      "task": "E268-INDUSTRY-V14-OWNER",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_industry_view.rs",
-        "docs/abnahme/E268-network-industry.md"
-      ],
-      "note": "Actual closed owner publication + explicit negotiated V14 read-only transport, exact real source/clock current binding, no Guest wallet/write/collider or new Host admission; native UI next",
-      "updated": "2026-12-29T17:40:07+00:00"
-    },
-    {
-      "task": "E267-JETPACK-LEDGER",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_compact_extended_checkpoint.rs",
-        "src/forest_planet/global_jetpack.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "docs/abnahme/E267-jetpack-ledger.md"
-      ],
-      "note": "Exact explicit selected original Jetpack Solo profile/version and actual typed ledger/reserve checkpoint, old bytes unchanged; owner bridge later coordinated, never free reserve or Guest write",
-      "updated": "2026-12-29T17:40:27+00:00"
-    },
-    {
       "task": "E255-BUTTERFLY-SOURCE",
       "slot": 5,
       "state": "working",
@@ -1970,6 +1943,21 @@
       ],
       "note": "One original small hand-crafted cozy butterfly from genuine current exposed flower anchor and confirmed phase, bounded geometry, no population or new clock; actual neutral-clearance proof and native hook later",
       "updated": "2026-12-29T17:40:54+00:00"
+    },
+    {
+      "task": "E267-JETPACK-LEDGER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_compact_extended_checkpoint.rs",
+        "src/forest_planet/global_jetpack.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "docs/abnahme/E267-jetpack-ledger.md"
+      ],
+      "note": "Exact explicit selected original Jetpack Solo profile/version and actual typed ledger/reserve checkpoint/owner, old bytes unchanged; bridge movement later, never free reserve or Guest write",
+      "updated": "2026-12-29T17:43:18+00:00"
     }
   ],
   "acks": [
@@ -2031,5 +2019,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:40:54+00:00"
+  "reported_at": "2026-12-29T17:43:19+00:00"
 }
