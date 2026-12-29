@@ -1960,21 +1960,6 @@
       "updated": "2026-12-29T19:46:48+00:00"
     },
     {
-      "task": "E256-ACTUAL-ROBOT-LOD-COMPAT",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "examples/support/robot_visuals.rs",
-        "examples/support/forest_session_robots.rs",
-        "examples/support/forest_session_decor_fade.rs",
-        "examples/support/forest_session_terrain_fade.rs",
-        "src/forest_planet/fleet/art_lod_fade.rs",
-        "docs/abnahme/E256-fleet-lod.md"
-      ],
-      "note": "Exact concrete regression after real special robot merge: preserve actual six fixed robot ranges and only exact owned primitive lease exempt from three existing dither admission checks, no new ranges",
-      "updated": "2026-12-29T19:51:52+00:00"
-    },
-    {
       "task": "E249-ACTUAL-ICE-OPTICAL-COMPAT",
       "slot": 2,
       "state": "working",
@@ -2033,6 +2018,22 @@
       ],
       "note": "Exact necessary V17 actual same current source station/static paid physical support and authenticated challenge ACK/Grant core, original bound physical support mirror, no old V16 relaxation or unproved grant",
       "updated": "2026-12-29T19:56:19+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-V17-FLEET-ORIGINALS",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_fleet.rs",
+        "examples/support/forest_session_remote_fleet.rs",
+        "src/forest_planet/fleet/mod.rs",
+        "src/forest_planet/fleet/service.rs",
+        "src/forest_planet/fleet/art_lod_fade.rs",
+        "examples/support/forest_session_fleet_weather.rs",
+        "docs/abnahme/E267-V17-original-fleet.md"
+      ],
+      "note": "Exact necessary actual V17 Host Fleet/typed Guest observed original source, reused actual body/collider/seat/frame and no Guest mutable owner or fake legacy model; core release separate",
+      "updated": "2026-12-29T19:56:36+00:00"
     }
   ],
   "acks": [
@@ -2097,5 +2098,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:56:19+00:00"
+  "reported_at": "2026-12-29T19:56:36+00:00"
 }
