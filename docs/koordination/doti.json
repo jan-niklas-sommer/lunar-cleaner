@@ -1844,16 +1844,6 @@
       "updated": "2026-12-29T15:37:05+00:00"
     },
     {
-      "task": "E260-NEUTRAL-CLEARANCE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_heat_volume.rs"
-      ],
-      "note": "37e6d408 exact current neutral scene clearance proof",
-      "updated": "2026-12-29T16:06:12+00:00"
-    },
-    {
       "task": "E268-NORMAL-STATION-ACTIVATION",
       "slot": 1,
       "state": "working",
@@ -1868,17 +1858,6 @@
       ],
       "note": "One explicit quarantined actual normal Solo V5 native pair and paid scene/Fleet proof; no activation without real collision evidence",
       "updated": "2026-12-29T16:23:57+00:00"
-    },
-    {
-      "task": "E254-WET-MIRROR-HOOK",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs",
-        "docs/abnahme/E254-wet-reflection.md"
-      ],
-      "note": "Native visual hook in actual owner; E250 native optics and performance proof pending",
-      "updated": "2026-12-29T16:25:42+00:00"
     },
     {
       "task": "E268-NATIVE-STATION-PROOF",
@@ -1906,14 +1885,29 @@
     },
     {
       "task": "E268-FLEET-STATION-SWEEP",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_owner_trees.rs",
         "docs/abnahme/E268-fleet-station-collision.md"
       ],
-      "note": "Existing measured body sweep uses exact support geometry and same bounded budget; cold exterior proof with no default activation",
-      "updated": "2026-12-29T16:28:31+00:00"
+      "note": "Exact shared native hull support sweep source; final base/Fleet hookup pending",
+      "updated": "2026-12-29T16:29:33+00:00"
+    },
+    {
+      "task": "E263-HOST-BREATH-V11-NATIVE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_remote_player.rs",
+        "examples/support/forest_session_remote_breath.rs",
+        "examples/support/forest_heat_volume.rs",
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_configured_fx.rs",
+        "docs/abnahme/E263-remote-host-breath.md"
+      ],
+      "note": "Shared canonical neutral Host-at-Guest puff and original sound from actual accepted typed V11 event and current authenticated dry foot, no new pool or gameplay",
+      "updated": "2026-12-29T16:29:34+00:00"
     }
   ],
   "acks": [
@@ -1975,5 +1969,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:28:31+00:00"
+  "reported_at": "2026-12-29T16:29:34+00:00"
 }
