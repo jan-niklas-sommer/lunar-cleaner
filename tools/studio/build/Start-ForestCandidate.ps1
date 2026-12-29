@@ -63,6 +63,12 @@ try {
     $slot=Join-Path $saveDir ('world.'+$extension)
     No-Reparse $slot
     if((Test-Path -LiteralPath $slot) -and !(Test-Path -LiteralPath $slot -PathType Leaf)){throw 'Candidate private slot is nonregular.'}
+    # Separate local language preference from the save itself. The native
+    # fieldbook alone validates/creates this exact private marker, and only
+    # after an accepted language action; launcher never writes its contents.
+    $languageFile=Join-Path $saveDir 'language.forest-language'
+    No-Reparse $languageFile
+    if((Test-Path -LiteralPath $languageFile) -and !(Test-Path -LiteralPath $languageFile -PathType Leaf)){throw 'Candidate private language preference is nonregular.'}
     # Only mutate the child environment. Remove EVERY inherited FOREST_*
     # development/proof/network/save override, and supply one sealed route.
     $psi=[System.Diagnostics.ProcessStartInfo]::new()
@@ -82,6 +88,7 @@ try {
         FOREST_FIELDBOOK_HOST_BREATH_V11='0';FOREST_SESSION_NETWORK_SCOPE='local';FOREST_VISUAL_PROFILE='balanced'
     }
     $flags[$slotKey]=$slot
+    $flags['FOREST_BOOK_LANGUAGE_FILE']=$languageFile
     foreach($key in $flags.Keys){$psi.EnvironmentVariables[$key]=[string]$flags[$key]}
     $proc=[Diagnostics.Process]::Start($psi)
     if($null -eq $proc){throw 'Actual candidate process could not start.'}

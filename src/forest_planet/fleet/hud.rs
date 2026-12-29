@@ -1,6 +1,9 @@
 //! Read-only fleet instruments. Lunex supplies the safe rectangle for every card.
 use super::*;
 use bevy_lunex::prelude::{Ab, Dimension, Rl, UiLayout, UiLayoutRoot};
+use crate::locale::Language;
+#[path="hud_locale.rs"]
+mod hud_locale;
 
 const INK: Color = Color::srgb_u8(25, 62, 65);
 const PAPER: Color = Color::srgb_u8(255, 242, 207);
@@ -46,7 +49,13 @@ pub(super) enum Label {
     Selection,
     Comparison,
     Status(usize),
+    // Existing static garage rows now have presentation-only labels so an
+    // actual language selection can refresh them in place.
+    GarageTitle,GarageHeader(usize),TierName(usize),TierDevice(usize),TierWidth(usize),TierArea(usize),TierPrice(usize),
 }
+impl Label{fn static_garage(&self)->bool{matches!(self,Self::GarageTitle|Self::GarageHeader(_)|Self::TierName(_)|Self::TierDevice(_)|Self::TierWidth(_)|Self::TierArea(_)|Self::TierPrice(_))}}
+#[derive(Default)]
+pub(super) struct LanguagePaintCache{open:bool,language:Option<Language>}
 #[derive(Component)]
 pub(super) enum Tint {
     Battery,
@@ -267,7 +276,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
     font.line(
         &mut c,
         p,
-        None,
+        Some(Label::GarageTitle),
         if f.unified {"Feldservice"} else {"Fahrzeughalle"},
         [29., 19., 342.],
         30.,
@@ -284,14 +293,14 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
         true,
         GOLD,
     );
-    for (x, w, s) in [
+    for (i,(x, w, s)) in [
         (31., 232., "STUFE   /   FAHRZEUG"),
         (309., 96., "SPUR"),
         (412., 114., "MAX. FLÄCHE"),
         (553., 114., "PREIS"),
         (696., 154., if f.unified {"BESITZ"} else {"GARAGE"}),
-    ] {
-        font.line(&mut c, p, None, s, [x, 74., w], 13., true, MINT);
+    ].into_iter().enumerate() {
+        font.line(&mut c, p, Some(Label::GarageHeader(i)), s, [x, 74., w], 13., true, MINT);
     }
     for (i, tier) in f.profiles.tiers.iter().enumerate() {
         let row = swatch(&mut c, p, [16., 99. + i as f32 * 64., 852., 59.], PAPER);
@@ -310,7 +319,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
         font.line(
             &mut c,
             row,
-            None,
+            Some(Label::TierName(i)),
             &tier.name,
             [62., 6., 221.],
             20.,
@@ -320,7 +329,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
         font.line(
             &mut c,
             row,
-            None,
+            Some(Label::TierDevice(i)),
             &tier.device,
             [63., 31., 226.],
             14.,
@@ -330,7 +339,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
         font.line(
             &mut c,
             row,
-            None,
+            Some(Label::TierWidth(i)),
             &if tier.can_heat() {
                 format!("{:.1} m", tier.width_m).replace('.', ",")
             } else {
@@ -344,7 +353,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
         font.line(
             &mut c,
             row,
-            None,
+            Some(Label::TierArea(i)),
             &format!("{:.0} m²/s",tier.area_m2_s()),
             [396., 17., 135.],
             18.,
@@ -354,7 +363,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
         font.line(
             &mut c,
             row,
-            None,
+            Some(Label::TierPrice(i)),
             &format!("{:.2} €",tier.price),
             [537., 17., 133.],
             18.,
@@ -445,7 +454,7 @@ fn notice(f: &Fleet, play: &authority::Presentation, pilot: &Pilot, ready: bool)
 /// selected next-tier price ETA. This is financial, not a berth permit;
 /// any actual service obstacle remains independently visible in Selection.
 fn selected_price_eta(f:&Fleet,a:&FleetAvailability,session:Option<&NativeSessionPlay>,
-    owner:Option<&crate::global_extended_owner::ExtendedSessionOwner>)->Option<String>{
+    owner:Option<&crate::global_extended_owner::ExtendedSessionOwner>,language:Option<Language>)->Option<String>{
     use crate::global_progress_stats::{Eta,Scope};
     let row=a.tiers.get(a.selected)?;
     if !matches!(row.ownership,TierAvailability::Buy|TierAvailability::Funds){return None;}
@@ -457,6 +466,7 @@ fn selected_price_eta(f:&Fleet,a:&FleetAvailability,session:Option<&NativeSessio
     if proof.owned()[a.selected]||!proof.matches_researched_profile(profile,research)
         ||profile.tiers.get(a.selected)?.price.to_bits()!=row.price.to_bits(){return None;}
     let report=owner.progress_report(&session.bridge,Scope::Team,None,Some(row.price)).ok()?;
+    if language==Some(Language::En){return Some(hud_locale::price_eta(report.team_next_purchase_eta));}
     Some(match report.team_next_purchase_eta{
         Eta::Complete=>"Preis gedeckt".into(),
         Eta::Estimate{seconds} if seconds.is_finite()&&seconds>=0.=>{
@@ -483,13 +493,25 @@ pub(super) fn paint(
     mut cards: Query<(&Dock, &mut Node, &mut Visibility, &mut UiTransform), Without<Tint>>,
     mut tints: Query<(&Tint, &mut Node, &mut BackgroundColor), Without<Dock>>,
     mut lines: Query<(&Label, &mut Text)>,
-    progression:(Option<Res<NativeSessionPlay>>,Option<Res<crate::global_extended_owner::ExtendedSessionOwner>>,
-        Option<Res<crate::native_fleet::NativeFleetFrame>>,Option<Res<crate::global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>>),
+    mut progression:(Option<Res<NativeSessionPlay>>,Option<Res<crate::global_extended_owner::ExtendedSessionOwner>>,
+        Option<Res<crate::native_fleet::NativeFleetFrame>>,Option<Res<crate::global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>>,
+        Option<Res<crate::cozy_menu::ForestBookLanguage>>,Local<LanguagePaintCache>),
 ) {
     let Some(play) = play.view() else {
         for (_, _, mut vis, _) in &mut cards { *vis = Visibility::Hidden; }
-        return;
+        *progression.5=LanguagePaintCache::default();return;
     };
+    // Historical/preview paths never change their old German labels even if
+    // an unrelated Resource exists. The native fieldbook has one actual
+    // current local language choice, not a Fleet-specific preference.
+    let language=if play.legacy{None}else{progression.4.as_deref().map(|l|l.0)};
+    let english=language==Some(Language::En);
+    let refresh_static=f.menu&&(!progression.5.open||progression.5.language!=language);
+    // A nonlegacy presentation without its optional actual language uses
+    // German on the next real menu open as well. Historical layouts retain
+    // their exact originally spawned captions.
+    let static_language=(!play.legacy).then_some(language.unwrap_or_default());
+    *progression.5=LanguagePaintCache{open:f.menu,language};
     for parent in &old {
         if !play.legacy { break; }
         if let Ok(mut n) = original.get_mut(parent.parent()) {
@@ -505,7 +527,7 @@ pub(super) fn paint(
     }
     let size = Vec2::new(window.width(), window.height()) / scale.0.max(0.01);
     if size.min_element() <= 0. {
-        return;
+        *progression.5=LanguagePaintCache::default();return;
     }
     if ***viewport != size {
         ***viewport = size;
@@ -518,12 +540,8 @@ pub(super) fn paint(
     };
     let usable = size - 2. * margin;
     let zoom = (usable.x / 884.).min(usable.y / 665.).clamp(0.1, 1.65);
-    let msg = notice(
-        &f,
-        &play,
-        &pilot,
-        f.ready && stream.observers_ready() && play.snow_ready,
-    );
+    let ready=f.ready && stream.observers_ready() && play.snow_ready;
+    let msg=if english{hud_locale::notice(&f,&play,&pilot,ready)}else{notice(&f,&play,&pilot,ready)};
     for (d, mut node, mut vis, mut transform) in &mut cards {
         let show = !play.shop && (play.legacy || f.driven || f.menu)
             && match d {
@@ -556,7 +574,7 @@ pub(super) fn paint(
         transform.set_if_neq(UiTransform::from_scale(Vec2::splat(zoom)));
     }
     if play.shop {
-        return;
+        *progression.5=LanguagePaintCache::default();return;
     }
     let i = f.index.unwrap_or(f.choice);
     let t = &f.profiles.tiers[i];
@@ -578,7 +596,7 @@ pub(super) fn paint(
         f.availability(&world,&pilot,play.economy,play.frost,paid.query(),!play.fatal_visual,
             f.ready&&stream.observers_ready()&&play.snow_ready,play.foot_grounded)
     });
-    let price_eta=availability.as_ref().and_then(|a|selected_price_eta(&f,a,progression.0.as_deref(),progression.1.as_deref()));
+    let price_eta=availability.as_ref().and_then(|a|selected_price_eta(&f,a,progression.0.as_deref(),progression.1.as_deref(),language));
     let fraction = (f.garage.battery[i]/f.research_machine.capacity_kwh(t)).clamp(0.,1.);
     for (k, mut node, mut bg) in &mut tints {
         let color = match k {
@@ -602,12 +620,21 @@ pub(super) fn paint(
         }
     }
     let key = |kb: &'static str, pad: &'static str| if f.gamepad { pad } else { kb };
-    let wallet = if play.economy.sandbox() {
+    let wallet = if english{hud_locale::wallet(&play)}else if play.economy.sandbox() {
         "Freies Spiel".into()
     } else {
         format!("{:.2} €", play.economy.balance()).replace('.', ",")
     };
+    let english_choice=(english&&f.menu).then(||hud_locale::model_name(choice,Language::En));
     for (k, mut text) in &mut lines {
+        if k.static_garage(){
+            // No per-frame formatting of immutable rows. Reopening or an
+            // actual language change refreshes them from the real profile.
+            if refresh_static{if let Some(value)=static_language.and_then(|lang|hud_locale::static_value(k,&f,lang)){
+                if text.0!=value{text.0=value;}
+            }}
+            continue;
+        }
         let garage = matches!(
             k,
             Label::Status(_) | Label::Selection | Label::Comparison | Label::Action | Label::Account
@@ -615,7 +642,9 @@ pub(super) fn paint(
         if garage != f.menu {
             continue;
         }
-        let value=match k {
+        let value=if english{
+            hud_locale::value(k,&f,&play,availability.as_ref(),price_eta.as_deref(),fraction,&msg,english_choice.as_deref().unwrap_or(""),&wallet)
+        }else{match k {
             Label::Wallet=>wallet.clone(),
             Label::Area if f.driven && i==PLANE=>format!("{:.0} m geflogen", f.travel),
             Label::Area if f.driven && !t.can_heat()=>format!("{:.0} m gefahren", f.travel),
@@ -718,8 +747,10 @@ pub(super) fn paint(
                 let climb=if t.climb_m_s>0.{key("  ·  Leertaste/Strg Höhe","  ·  RB/LB Höhe")}else{""};
                 format!("{}{}  ·  {} Sicht  ·  {} laden  ·  {} aussteigen  ·  {} Garage  ·  {} zur Basis",
                     key("WASD","L-Stick"),climb,key("V","Kreuz rechts"),key("L","Kreuz hoch"),key("F","X"),key("G","Start"),key("R","Select"))
-            }
-        };
+            },
+            // Static rows are handled before this existing dynamic match.
+            _=>continue,
+        }};
         if text.0 != value {
             text.0 = value;
         }
