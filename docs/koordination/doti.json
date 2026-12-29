@@ -1291,19 +1291,6 @@
       "updated": "2026-12-29T11:56:46+00:00"
     },
     {
-      "task": "E268-WALD-AUTOMATION",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_automation.rs",
-        "src/forest_planet/global_supply.rs",
-        "examples/forest_global_automation_cpu.rs",
-        "docs/abnahme/E268.md"
-      ],
-      "note": "Source-only automation/job and supply logic on canonical ForestSurfaceV1 state; reuse existing balancing and contracts, no second payout or old Voxel.",
-      "updated": "2026-12-29T12:02:46+00:00"
-    },
-    {
       "task": "E249-TRUSTED-LAN",
       "slot": 1,
       "state": "working",
@@ -1347,6 +1334,19 @@
       ],
       "note": "Coordinator source-only scenario planning on current ForestSurfaceV1 TOML; separate from historical volume/hex sim; explicitly not calibrated game proof; no tests/builds.",
       "updated": "2026-12-29T12:11:18+00:00"
+    },
+    {
+      "task": "E268-INDUSTRY-PERSISTENCE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_automation.rs",
+        "src/forest_planet/global_supply.rs",
+        "src/forest_planet/global_industry_state.rs",
+        "docs/abnahme/E268-industry.md"
+      ],
+      "note": "Reuse host supply and automation owner. Add validated snapshot/restore and detached state adapter bound to real WorldIdentity, shared wallet and receipt; coordinate native registration later. No actual tests/build.",
+      "updated": "2026-12-29T12:11:38+00:00"
     }
   ],
   "acks": [
@@ -1384,5 +1384,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:11:19+00:00"
+  "reported_at": "2026-12-29T12:11:38+00:00"
 }
