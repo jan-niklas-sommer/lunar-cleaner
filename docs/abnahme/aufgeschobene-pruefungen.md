@@ -40,3 +40,5 @@ Voraussetzung: konkrete Funktionen integriert, A soweit für den Produktbuild er
 ## Neue Einträge
 
 `Datum | Ticket/Commit | bestehender Belegpfad | ergänzter/geänderter Vertrag | konkrete ausstehende Prüfung | Block A/B/C/D | Status/Beleg nach Ausführung`. Neue Prüfungen hier zuerst einordnen, vorhandene Einträge referenzieren statt duplizieren. Bei verschobenem Nachweis keine stillschweigende Behauptung ,bestanden' und keine schon belegten historisch obsoleten Pfade neu ausführen.
+
+**Ergänzung E244-Quellvertrag (29.12.):** `python -B tools/test_forest_owner_tree_bank.py` ist geschrieben, noch nicht ausgeführt (Block A, keine GPU/Assetkopie). Erst nach E281-Anker-/Kollisionsanpassung und gemeinsamem produktivem Stage/Verify prüfen: exakt 39/15 gepinnte Pfade, 93 Original-GLBs unverändert, veränderte Quellen und Alias-Kollisionen ablehnen. Alter und neuer Manifestmodus müssen fehlende oder falsche Freigaben verweigern. Keine neue Gesamtprobe gestartet.
