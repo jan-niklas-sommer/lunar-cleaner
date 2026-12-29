@@ -1071,6 +1071,14 @@
       "text": "Please release stale ready E267-FINE-FROST-EXTERNAL exact thaw.rs if no active source ownership. We found actual severe endgame storage/renderer cap; documented E249 f332d8a0. Independent new compact interval index first; no old format changes or tests locally.",
       "commit": "5211ae7e",
       "at": "2026-12-29T14:59:19+00:00"
+    },
+    {
+      "id": "doti-94eb234a975d",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Latest actual Main 2900a259: selected normal on-foot Solo + actual original Homebase/HD movement/scene+save readiness 68ffaedb; V9 wire+auth frame-tail 2900a259 (native UI/effects still in progress). Source map, compact clear index, story renewal also merged. Please use coherent newer pin for combined QA AFTER your other CPU build is finished, no duplicate GPU/build. HD stage exact current WESL discussed. Profile E268-E281-normal-solo.md documents flags/slot and original seed/geometry gates.",
+      "commit": "2900a259",
+      "at": "2026-12-29T15:08:15+00:00"
     }
   ],
   "claims": [
@@ -1771,8 +1779,8 @@
         "examples/support/forest_fieldbook_session.rs",
         "docs/abnahme/E268-E281-normal-solo.md"
       ],
-      "note": "Frozen native central source awaiting independent static QA then commit, no more active edits",
-      "updated": "2026-12-29T15:02:49+00:00"
+      "note": "68ffaedb actual native explicit Solo integration after static QA corrections; true seed/render/save/geometry proof pending E250",
+      "updated": "2026-12-29T15:08:16+00:00"
     },
     {
       "task": "E248-TRUE-REST-MAP",
@@ -1811,26 +1819,26 @@
     },
     {
       "task": "E266-V9-ADAPTER",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_coop_adapter.rs",
         "src/forest_planet/global_session_bridge.rs",
         "src/forest_planet/global_session_controls.rs",
         "docs/abnahme/E266-guest-equipment-v9.md"
       ],
-      "note": "Actual authenticated frame-tail/purchase and equipment generation in existing owner, no central/native UI yet",
-      "updated": "2026-12-29T15:01:40+00:00"
+      "note": "2900a259 actual host/guest equipment authority source, native UI/VFX/audio pending",
+      "updated": "2026-12-29T15:08:17+00:00"
     },
     {
       "task": "E248-GUEST-STORY-RENEW",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_story.rs"
       ],
-      "note": "Bounded renewed exact current authenticated near-village view when previously confirmed story becomes stale; no map or authority changes",
-      "updated": "2026-12-29T15:02:49+00:00"
+      "note": "dbeb1bb2 scope actual confirmed near-visit stale renewal source",
+      "updated": "2026-12-29T15:08:18+00:00"
     },
     {
       "task": "E249-COMPACT-TILE-STORE",
@@ -1915,5 +1923,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:07:13+00:00"
+  "reported_at": "2026-12-29T15:08:18+00:00"
 }
