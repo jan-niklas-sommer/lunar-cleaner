@@ -1690,6 +1690,18 @@
       ],
       "note": "Actual native parked vehicle power consumption/current witness plus narrow explicit schema4 profile selection only after colleague central handback. No tests.",
       "updated": "2026-12-29T14:27:54+00:00"
+    },
+    {
+      "task": "E279-CONFIRMED-IMPACT",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/tool_vfx/runtime.rs",
+        "src/forest_planet/tool_vfx/strokes.rs",
+        "docs/abnahme/E279.md"
+      ],
+      "note": "Exact currently matched confirmed surface impact lifetime, no transfer to nearby unconfirmed ray; preserve protected 3D flames and no tests.",
+      "updated": "2026-12-29T14:28:48+00:00"
     }
   ],
   "acks": [
@@ -1739,9 +1751,10 @@
     "kernteam-e905f1898a29",
     "kernteam-70f582fb34f5",
     "kernteam-ee63db7d6055",
-    "kernteam-86cbb7121697"
+    "kernteam-86cbb7121697",
+    "kernteam-f72aa76c5330"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:27:55+00:00"
+  "reported_at": "2026-12-29T14:28:48+00:00"
 }
