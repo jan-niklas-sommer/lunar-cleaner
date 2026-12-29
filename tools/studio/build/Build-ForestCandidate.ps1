@@ -4,7 +4,7 @@
    the designated build/QA machine and use its existing target cache. #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][Alias('Profile')][ValidateSet('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CombinedStationJetpackHd','CompactCombinedStationJetpackHd')][string]$CandidateProfile,
+    [Parameter(Mandatory)][Alias('Profile')][ValidateSet('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CombinedStationJetpackHd','CompactCombinedStationJetpackHd')][string]$CandidateProfile,
     [Parameter(Mandatory)][ValidatePattern('^(?:[a-f0-9]{40}|[a-f0-9]{64})$')][string]$SourceCommit,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [Parameter(Mandatory)][string]$TargetDirectory,
@@ -20,17 +20,21 @@ param(
 $PSNativeCommandUseErrorActionPreference=$false
 if(!$IsWindows){throw 'E271 builds a native Windows x64 local candidate only.'}
 # Match the exact ordinal profile identifiers used in the launcher and verifier.
-if($CandidateProfile -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CombinedStationJetpackHd','CompactCombinedStationJetpackHd')){throw 'Use an exact Forest candidate profile name.'}
-$network=$CandidateProfile -ceq 'CompactExtendedNetwork'
+if($CandidateProfile -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CombinedStationJetpackHd','CompactCombinedStationJetpackHd')){throw 'Use an exact Forest candidate profile name.'}
+$v15=$CandidateProfile -ceq 'CompactExtendedIndustryV15'
+$network=$v15 -or $CandidateProfile -ceq 'CompactExtendedNetwork'
 if(!$network){foreach($option in @('GuestEquipment','NoHostBreathV11','NoHostToolsV13','NoHostFleet')){
-    if($PSBoundParameters.ContainsKey($option)){throw 'Network capability options require the explicit CompactExtendedNetwork profile.'}
+    if($PSBoundParameters.ContainsKey($option)){throw 'Network capability options require an explicit Compact Extended network profile.'}
 }}
 if($network -and $GuestEquipment -cnotin @('None','V9','V10')){throw 'Use an exact network equipment profile name.'}
 # Frozen optional network presentation/action terms in this one candidate.
 # Fleet V6 is the existing real Host rig / confirmed Guest presentation,
-# not a second driving authority. Industry/storage/HD station stay disabled.
-$networkProfile=if($network){[ordered]@{host_checkpoint_extension='forest-globe-compact-extended-host-checkpoint';
-    guest_equipment=$GuestEquipment;host_breath_v11=!$NoHostBreathV11;host_tools_v13=!$NoHostToolsV13;host_fleet_v6=!$NoHostFleet;industry=$false}}else{$null}
+# not a second driving authority. Only the distinct mandatory V15 profile
+# selects actual industry; storage/HD station/Jetpack stay disabled.
+$hostExtension=if($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
+$networkProfile=if($network){[ordered]@{host_checkpoint_extension=$hostExtension;
+    guest_equipment=$GuestEquipment;host_breath_v11=!$NoHostBreathV11;host_tools_v13=!$NoHostToolsV13;host_fleet_v6=!$NoHostFleet;industry=$v15}}else{$null}
+if($v15){$networkProfile['industry_topology_v15']=$true}
 [string[]]$ownerTreeArgs=@(if(!$network){'--owner-trees'})
 $assetContract=if($network){'fieldbook'}else{'normal-station-hd'}
 $repo=[IO.Path]::GetFullPath((Get-Git $PSScriptRoot @('rev-parse','--show-toplevel')))
@@ -75,6 +79,34 @@ if($network){
     if(!$compactOwner.Contains('fn resume_selected_compact_host_scoped(') -or !$compactOwner.Contains('fn join_compact_guest_with_fleet_profile(') -or
         !$compactCheckpoint.Contains('forest-globe-compact-extended-host-checkpoint') -or !$compactCheckpoint.Contains('validated_compact_extended_network_identity') -or
         !$bridge.Contains('fn compact_extended_network_selected(')){throw 'Actual typed Compact Extended Host/Guest owner/checkpoint missing.'}
+    if($v15){
+        # Explicit mandatory physical topology profile, NOT merely optional V14
+        # presentation. Refuse to build this candidate before the actual sealed
+        # source includes the selected role, profile, slot, current proof and
+        # fail-closed dispatch wiring. Still source presence, not native proof.
+        foreach($term in @('FOREST_FIELDBOOK_INDUSTRY_TOPOLOGY_V15','fresh_compact_host_v15_scoped',
+            'resume_selected_compact_host_v15_scoped','join_compact_guest_with_industry_topology','industry_topology_selected')){
+            if(!$entry.Contains($term)){throw "Selected V15 native owner missing: $term"}
+        }
+        foreach($term in @('FOREST_FIELDBOOK_INDUSTRY_TOPOLOGY_V15','FOREST_BOOK_COMPACT_INDUSTRY_V15_HOST_SLOT',
+            'COMPACT_EXTENDED_HOST_V15_CHECKPOINT_EXTENSION','guest_industry_topology_control_ready')){
+            if(!$book.Contains($term)){throw "Selected V15 native role/control gate missing: $term"}
+        }
+        foreach($term in @('fn fresh_compact_host_v15_scoped(','fn resume_selected_compact_host_v15_scoped(','fn join_compact_guest_with_industry_topology(')){
+            if(!$compactOwner.Contains($term)){throw "Selected V15 immutable owner factory missing: $term"}
+        }
+        if(!$compactCheckpoint.Contains('"FRGLBCTP"') -or !$compactCheckpoint.Contains($hostExtension) -or
+            !$bridge.Contains('fn guest_industry_topology_acknowledged(') -or !$bridge.Contains('fn industry_topology_selected(')){
+            throw 'Selected V15 distinct Host checkpoint or current ACK proof missing.'
+        }
+        $v15Coop=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_coop_adapter.rs'))
+        $v15Runtime=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_session_industry_runtime.rs'))
+        $v15Scene=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_session_industry_topology.rs'))
+        if(!$v15Coop.Contains('fn with_industry_topology_v15(') -or !$v15Runtime.Contains('NetworkIndustryScene::recheck_before_dispatch') -or
+            !$v15Runtime.Contains('NetworkIndustryScene::prove_pending') -or !$v15Scene.Contains('guest_industry_topology_acknowledged()')){
+            throw 'Selected V15 immutable profile or actual physical scene/ACK proof missing.'
+        }
+    }
     if(($GuestEquipment -ceq 'V10' -and !$entry.Contains('enable_guest_equipment_v10')) -or
         ($GuestEquipment -ceq 'V9' -and !$entry.Contains('enable_guest_equipment_v9')) -or
         ($networkProfile.host_breath_v11 -and !$entry.Contains('enable_remote_host_breath_v11')) -or
@@ -141,7 +173,7 @@ if($network){
             throw 'Actual selected V7 Jetpack combined checkpoint owner missing.'}
     }
 }
-$extension=if($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
+$extension=if($v15){$hostExtension}elseif($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
 $jetpackProfile=if($jetpack){[ordered]@{schema=7;local_only=$true;slot_key=$jpSlot}}else{$null}
 $lockHash=Get-Sha (Join-Path $repo 'Cargo.lock')
 $triple='x86_64-pc-windows-msvc'
@@ -212,11 +244,12 @@ try {
         throw 'Exact explicit selected original asset/GLB closure failed.'}
     if($network -and ($assetReport.owner_trees_candidate -ne $false -or $assetReport.explicit_release_asset_contract.inventory.pinned_aliases_previously_verified -ne 0)){
         throw 'Compact Extended must use the exact non-HD original nature inventory.'}
-    # Both profiles use the existing complete fieldbook + weather + HD
-    # closure. Combined specifically needs the ten original industry models,
+    # All selected profiles use the existing complete fieldbook + weather
+    # closure (HD only for Station). Mixed and mandatory V15 additionally
+    # use the ten original industry models,
     # seven original trim maps and two original robot audio cues. The source
     # contract verifies their immutable bytes and actual GLB dependencies.
-    if(($combined -or $network) -and $assetReport.industry_original_payloads -ne 19){throw 'Exact combined Station industry asset closure failed.'}
+    if(($combined -or $network) -and $assetReport.industry_original_payloads -ne 19){throw 'Exact selected fieldbook industry asset closure failed.'}
     if($jetpack -and $assetReport.jetpack_original_payloads -ne 7){throw 'Exact original V7 Jetpack model/catalog/PCM closure failed.'}
     if($assetReport.fleet_engine_cabin_cues -ne 8 -or @($assetReport.fleet_engine_cabin_original_pins).Count -ne 8){
         throw 'Exact eight original Firing Order cabin PCM source rows missing.'}
@@ -283,19 +316,27 @@ These are provenance and available original documents, not a commercial redistri
     Write-Utf8 (Join-Path $stage 'candidate-profile.json') ($descriptor|ConvertTo-Json)
     $profileRole=if($jetpack){'original Normal+HD+Station+Industry+Storage+Jetpack Solo schema-7'}elseif($combined){'original Normal+HD+Station+Industry+Storage Solo schema-6'}else{'original Normal+HD+Station Solo schema-5'}
     if($network){
+        $roleIntro=if($v15){
+            'Mandatory V15 Compact Extended Host/Guest only; real original non-HD industry topology. No Solo fallback, HD Station, Storage Power or Jetpack. A guest remains gated until actual current physical scene/ACK/Grant proof.'
+        }else{'Genuine Compact Extended Host/Guest and separate Solo routes, original non-HD nature, no HD Station or Industry/Storage capability.'}
+        $roleSlotRead=if($v15){
+            "Only Host has a private .$hostExtension role file. Continue Host with the intended scope (and actual HostIPv4 for Trusted-LAN hosting); -ContinueRole solo is not valid. Guest has no local save owner."
+        }else{
+            'Solo and Host use distinct private role files, .forest-globe-compact-extended-checkpoint and .forest-globe-compact-extended-host-checkpoint. When both actually exist, omit -ContinueRole to choose the role in the native Continue menu, or explicitly use -ContinueRole solo or host with the intended scope (and actual HostIPv4 for Trusted-LAN hosting).'
+        }
         Write-Utf8 (Join-Path $stage 'START-HERE.txt') @"
 EISPLANET | ForestSurfaceV1 local/Trusted-LAN candidate | Windows x64 | $version
 Selected profile: $CandidateProfile | $commit
 Guest equipment: $GuestEquipment | V11 Host breath: $($networkProfile.host_breath_v11) | V13 Host tools: $($networkProfile.host_tools_v13) | V6 Host Fleet: $($networkProfile.host_fleet_v6)
 
-Start-ForestCandidate.cmd starts the exact local-only candidate by default. It includes the genuine Compact Extended Host/Guest and separate Solo routes, original non-HD nature, no HD Station or Industry/Storage capability.
+Start-ForestCandidate.cmd starts the exact LocalOnly network scope by default. $roleIntro
 For explicit Trusted-LAN testing on two computers with the same package:
 Host: powershell.exe -NoProfile -File .\Start-ForestCandidate.ps1 -NetworkScope trusted-lan -HostIPv4 <your actual RFC1918 IPv4>
 Guest: powershell.exe -NoProfile -File .\Start-ForestCandidate.ps1 -NetworkScope trusted-lan
 Choose Host/Join in the fieldbook. Host creates its actual private invitation only after the real session starts; launcher displays the chosen private output path, NEVER the token. Transfer only the current private invitation file to the intended guest privately; never put the invitation in the package, repository, chat or a public/cloud folder. A fresh launcher invocation provides a fresh path for the next Host lifetime. Existing private LAN is trusted, not encrypted. Never forward a public port; no firewall or interface discovery.
-Solo and Host use distinct private role files, .forest-globe-compact-extended-checkpoint and .forest-globe-compact-extended-host-checkpoint. When both actually exist, omit -ContinueRole to choose the role in the native Continue menu, or explicitly use -ContinueRole solo or host with the intended scope (and actual HostIPv4 for Trusted-LAN hosting). Reuse this exact verified package and package ID for cold Continue; repacking the same source intentionally creates a different private candidate directory.
+$roleSlotRead Reuse this exact verified package and package ID for cold Continue; repacking the same source intentionally creates a different private candidate directory.
 Do not launch eisplanet.exe directly or use a legacy slot. No package upload, install or release; optional offline inventory/hash verification: pwsh -File Verify-ForestCandidate.ps1 -Directory .
-Real first start/save/Continue/Guest/Rejoin, accepted tool and Fleet receipts, visual/audio/input and two-PC/performance checks remain separate and have NOT run.
+Real first start/save/Continue/Guest/Rejoin, accepted tool and Fleet receipts, $(if($v15){'original industry topology, delayed/revoked current proof, V15 profile and save isolation, '})visual/audio/input and two-PC/performance checks remain separate and have NOT run.
 "@
     }else{
     Write-Utf8 (Join-Path $stage 'START-HERE.txt') @"

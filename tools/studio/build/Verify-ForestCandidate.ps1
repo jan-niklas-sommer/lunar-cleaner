@@ -31,8 +31,8 @@ $commit=[string]$m.commit;$candidateKind=[string]$m.candidate_profile;$id=[strin
 if($m.schema -cne 'eisplanet.forest-candidate/v1' -or $m.world_family -cne 'ForestSurfaceV1' -or $m.project -cne 'Eisplanet' -or
    $m.locked -ne $true -or $m.source_clean_verified -ne $true -or $m.target -cne 'x86_64-pc-windows-msvc' -or
    $m.profile -cne 'release' -or $m.cargo_target_kind -cne 'example' -or $m.cargo_target -cne 'forest_planet_global_play' -or
-   $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $candidateKind -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CombinedStationJetpackHd','CompactCombinedStationJetpackHd') -or
-   $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CombinedStationJetpackHd|CompactCombinedStationJetpackHd)-[a-f0-9]{12}$' -or
+   $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $candidateKind -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CombinedStationJetpackHd','CompactCombinedStationJetpackHd') -or
+   $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CompactExtendedIndustryV15|CombinedStationJetpackHd|CompactCombinedStationJetpackHd)-[a-f0-9]{12}$' -or
    !$id.StartsWith(('ForestCandidate-'+$commit.Substring(0,12)+'-'+$candidateKind+'-'),[StringComparison]::Ordinal) -or
    $m.source_lock_sha256 -cnotmatch '^[a-f0-9]{64}$' -or $m.release_approved -ne $false -or
    $m.native_gameplay_proof -ne $false -or $m.visual_audio_performance_proof -ne $false -or
@@ -66,22 +66,39 @@ $d=Read-Json 'candidate-profile.json' 65536
 $compact=$candidateKind -cin @('CompactStationHd','CompactCombinedStationHd','CompactCombinedStationJetpackHd')
 $jetpack=$candidateKind -cin @('CombinedStationJetpackHd','CompactCombinedStationJetpackHd')
 $combined=$candidateKind -cin @('CombinedStationHd','CompactCombinedStationHd','CombinedStationJetpackHd','CompactCombinedStationJetpackHd')
-$network=$candidateKind -ceq 'CompactExtendedNetwork'
-$extension=if($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
+$v15=$candidateKind -ceq 'CompactExtendedIndustryV15'
+$network=$v15 -or $candidateKind -ceq 'CompactExtendedNetwork'
+$hostExtension=if($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
+$extension=if($v15){$hostExtension}elseif($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
 if($d.schema -cne 'eisplanet.forest-candidate-profile/v1' -or $d.source_commit -cne $commit -or $d.package_id -cne $id -or
    $d.profile -cne $candidateKind -or $d.checkpoint_extension -cne $extension -or $d.entrypoint -cne 'eisplanet.exe' -or
    $d.asset_root -cne 'runtime-assets' -or $d.solo_only -ne (!$network) -or $d.release_approved -ne $false){throw 'Explicit candidate launcher descriptor differs.'}
 if($network){
     $cap=$d.network;$manifestCap=$m.network
     if($null -eq $cap -or $null -eq $manifestCap -or $d.solo_only -isnot [bool] -or
-        $cap.host_checkpoint_extension -cne 'forest-globe-compact-extended-host-checkpoint' -or
-        $cap.guest_equipment -cnotin @('None','V9','V10') -or $cap.industry -ne $false){throw 'Invalid Compact Extended candidate capability descriptor.'}
+        $cap.host_checkpoint_extension -cne $hostExtension -or
+        $cap.guest_equipment -cnotin @('None','V9','V10') -or $cap.industry -ne $v15){throw 'Invalid Compact Extended candidate capability descriptor.'}
     foreach($key in @('host_breath_v11','host_tools_v13','host_fleet_v6','industry')){
         if($cap[$key] -isnot [bool] -or $manifestCap[$key] -isnot [bool] -or $cap[$key] -ne $manifestCap[$key]){throw 'Candidate network capabilities differ.'}
     }
     if($manifestCap.host_checkpoint_extension -cne $cap.host_checkpoint_extension -or $manifestCap.guest_equipment -cne $cap.guest_equipment){
         throw 'Candidate network role/offer descriptor differs.'}
-}
+    $expectedCaps=@('host_checkpoint_extension','guest_equipment','host_breath_v11','host_tools_v13','host_fleet_v6','industry')
+    if($v15){$expectedCaps+='industry_topology_v15'}
+    foreach($row in @($cap,$manifestCap)){
+        $actualCaps=@($row.Keys)
+        if($actualCaps.Count -ne $expectedCaps.Count -or @($actualCaps|Where-Object {$_ -cnotin $expectedCaps}).Count){
+            throw 'Unknown or missing sealed network capability key.'
+        }
+    }
+    $capV15=$cap.ContainsKey('industry_topology_v15');$manifestV15=$manifestCap.ContainsKey('industry_topology_v15')
+    if($v15){
+        if(!$capV15 -or !$manifestV15 -or $cap.industry_topology_v15 -isnot [bool] -or !$cap.industry_topology_v15 -or
+            $manifestCap.industry_topology_v15 -isnot [bool] -or !$manifestCap.industry_topology_v15){
+            throw 'Mandatory V15 physical topology descriptor missing or different.'
+        }
+    }elseif($capV15 -or $manifestV15){throw 'V15 capability requires its exact selected network profile.'}
+}elseif($d.ContainsKey('network') -or $m.ContainsKey('network')){throw 'Network descriptor requires its exact selected network profile.'}
 if($jetpack){
     $slotKey=if($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}
     if(!$d.ContainsKey('jetpack') -or !$m.ContainsKey('jetpack') -or $null -eq $d.jetpack -or $null -eq $m.jetpack){throw 'Missing exact selected V7 Jetpack descriptor.'}
