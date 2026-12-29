@@ -3,6 +3,9 @@
 //! prediction, second controller, collision, economy or contact authority.
 use super::*;
 use crate::transport::{BodyPose as WireBodyPose,HostPresence};
+#[path="forest_session_remote_tools.rs"]
+mod held_tools;
+pub(super) use held_tools::{OriginalHeldToolOutlets,original_tool_outlets};
 use bevy::{asset::AssetId,gltf::{GltfMaterialName,GltfMeshName},mesh::{VertexAttributeValues,
     skinning::{SkinnedMesh,SkinnedMeshInverseBindposes}},world_serialization::WorldInstanceReady};
 
@@ -34,7 +37,7 @@ const JOINTS:[&str;7]=["Joint_Head","Joint_Shoulder_L","Joint_Shoulder_R","Joint
 #[derive(Clone,Copy)]
 struct BreathNodes{ground:Entity,camera:Entity,scarf:Entity}
 #[derive(Component,Clone,Copy)]
-struct AvatarReady{joints:[RestJoint;JOINTS.len()],breath:Option<BreathNodes>}
+struct AvatarReady{joints:[RestJoint;JOINTS.len()],breath:Option<BreathNodes>,arms:Option<held_tools::ArmRig>}
 #[derive(Clone,Copy)]
 struct Resident{root:Entity,key:Key,lod:u8}
 struct Pending{key:Key,lod:u8,asset:WorldAssetRoot,root:Option<Entity>}
@@ -73,7 +76,7 @@ impl StepMotion{
     }
 }
 fn loaded(ready:On<WorldInstanceReady>,roots:Query<&AvatarRoot>,children:Query<&Children>,nodes:Query<(Option<&Name>,&Transform,Has<Mesh3d>)>,
-    scarf_names:Query<(&GltfMeshName,&GltfMaterialName),With<Mesh3d>>,mut commands:Commands){
+    scarf_names:Query<(&GltfMeshName,&GltfMaterialName),With<Mesh3d>>,parents:Query<&ChildOf>,mut commands:Commands){
     let Ok(root)=roots.get(ready.entity)else{return;};
     let mut anchors=[0usize;3];let mut anchor_entities=[None;3];let mut drawable=0usize;let mut valid=true;
     let mut joints=[None;JOINTS.len()];let mut scarf=None;let mut scarf_count=0;
@@ -106,7 +109,8 @@ fn loaded(ready:On<WorldInstanceReady>,roots:Query<&AvatarRoot>,children:Query<&
         let breath=if !root.key.kind.seated()&&scarf_count==1{
             anchor_entities[0].zip(anchor_entities[1]).zip(scarf).map(|((ground,camera),scarf)|BreathNodes{ground,camera,scarf})
         }else{None};
-        commands.entity(ready.entity).insert(AvatarReady{joints:joints.map(|j|j.expect("validated original joint")),breath});
+        let arms=if root.key.kind.seated(){None}else{held_tools::ArmRig::bind(ready.entity,&children,&nodes,&parents)};
+        commands.entity(ready.entity).insert(AvatarReady{joints:joints.map(|j|j.expect("validated original joint")),breath,arms});
     }else{error!("E249 remote player original asset lacks unique feet/pelvis/camera/joints/drawable anchors; hidden");}
 }
 fn foot_target(key:Key,frame:LocalFrame,observer:DVec3,body:WireBodyPose,serial:u64,accepted_distance:Option<f64>)->Option<Target>{
@@ -373,14 +377,19 @@ pub(crate) fn foot_body(world:&World)->Option<Option<Entity>>{
     Some(p.active.filter(|a|!a.key.kind.seated()).map(|a|a.root))
 }
 pub(crate) fn present(world:&mut World){
+    // Restore only the original joints we posed last frame before ordinary
+    // gait and the independent swim presentation read their land rest pose.
+    held_tools::restore_previous(world);
     let target=current(world);
     world.resource_scope(|world,mut p:Mut<Presentation>|p.tick(world,target));
 }
 pub(super) fn clear(world:&mut World){
+    held_tools::clear(world);
     if world.contains_resource::<Presentation>(){world.resource_scope(|world,mut p:Mut<Presentation>|p.clear(world));}
     if let Some(mut s)=world.get_resource_mut::<RemoteFleetSeatRead>(){s.current=None;}
 }
 pub(super) fn install(app:&mut App){
+    held_tools::install(app);
     app.init_resource::<Presentation>().init_resource::<RemoteFleetSeatRead>()
         .add_systems(Update,present.after(sync_snow).after(RemoteSeatPresent).after(crate::fleet::FleetArtSet::Joints));
 }
