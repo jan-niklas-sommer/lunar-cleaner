@@ -479,7 +479,9 @@ pub struct ConfiguredVisualAction {
 }
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub enum ConfiguredVisualStage {
-    Started, Ground{point_body:DVec3,changed:bool}, Object{point_body:DVec3,changed:bool},
+    Started,
+    Ground{point_body:DVec3,normal_body:Option<DVec3>,changed:bool},
+    Object{point_body:DVec3,normal_body:Option<DVec3>,changed:bool},
     NoContact, Cancelled,
 }
 #[derive(Clone,Copy,Debug,PartialEq)]

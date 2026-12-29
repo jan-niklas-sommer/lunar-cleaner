@@ -10,6 +10,10 @@ use crate::{
 };
 use bevy::{math::DVec3, prelude::*};
 pub use runtime::{Aim, Present, ToolView};
+// One fixed native paint pool for all supplied game-only effect poses.
+pub use runtime::strokes::{Extra as SharedToolEffects, Stroke as SharedToolStroke};
+#[derive(SystemSet, Debug, Eq, PartialEq, Clone, Copy, Hash)]
+pub struct ConfiguredPaint;
 use std::path::PathBuf;
 
 /// Installs the existing original models, hands, paint, depth and animations.
@@ -20,7 +24,8 @@ impl Plugin for ToolPresentation {
         app.add_plugins(runtime::ToolPresentation(self.0.clone()))
             .init_resource::<GlobalToolFrame>()
             .init_resource::<MountedToolRead>()
-            .add_systems(Update,publish_mounted_read.after(runtime::Stage::Mount).before(runtime::Stage::Paint).in_set(Present))
+            .configure_sets(Update,ConfiguredPaint.after(runtime::Stage::Mount).before(runtime::Stage::Paint).in_set(Present))
+            .add_systems(Update,publish_mounted_read.after(runtime::Stage::Mount).before(ConfiguredPaint).in_set(Present))
             .add_systems(
                 Update,
                 rebase_before_animate

@@ -536,14 +536,14 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
                 ).map_err(|e|format!("{e:?}"))?;
                 let ObjectContactOutcome::Object(hit)=result.outcome else {return Err("due configured object no longer matched actual surface".into());};
                 if hit.site!=contact.site{return Err("due configured object no longer matched actual surface".into());}
-                self.configured.queue.note_visual(visual,ConfiguredVisualStage::Object{point_body:hit.live_body_point,changed:result.changed},now);
+                self.configured.queue.note_visual(visual,ConfiguredVisualStage::Object{point_body:hit.live_body_point,normal_body:hit.body_normal.try_normalize(),changed:result.changed},now);
                 Ok(Some(HostConfiguredCompletion::NoGround))
             }
             _=>{self.configured.queue.note_visual(visual,ConfiguredVisualStage::NoContact,now);Ok(Some(HostConfiguredCompletion::NoGround))},
         }
     }
     fn configured_ground_committed(&mut self,visual:ConfiguredVisualAction,contact:crate::global_heat::GroundContact,changed:bool,now:f64){
-        self.configured.queue.note_visual(visual,ConfiguredVisualStage::Ground{point_body:contact.point,changed},now);
+        self.configured.queue.note_visual(visual,ConfiguredVisualStage::Ground{point_body:contact.point,normal_body:self.terrain.sample(contact.direction).and_then(|s|s.normal.try_normalize()),changed},now);
     }
 }
 
@@ -1796,7 +1796,7 @@ impl GlobalSessionBridge {
                 completed_configured_pulses+=1;
                 match result {
                     Ok(PulseOutcome::Ground(receipt))=>{
-                        configured.queue.note_visual(visual,ConfiguredVisualStage::Ground{point_body:receipt.contact.point,changed:receipt.delta.newly_thawed_m2>0.},now);
+                        configured.queue.note_visual(visual,ConfiguredVisualStage::Ground{point_body:receipt.contact.point,normal_body:terrain.sample(receipt.contact.direction).and_then(|s|s.normal.try_normalize()),changed:receipt.delta.newly_thawed_m2>0.},now);
                         match story.next_source_sequence().and_then(|sequence|
                             story.accept_global_receipt_with_frontier(sequence,frost,&receipt,receipt.paid_after_m2).map(|outcome|(sequence,outcome))
                         ){
@@ -1808,7 +1808,7 @@ impl GlobalSessionBridge {
                         dispatched.runtime.heat.receipts.push(receipt);
                     }
                     Ok(PulseOutcome::Object(result))=>{
-                        let stage=match result.outcome {ObjectContactOutcome::Object(hit)=>ConfiguredVisualStage::Object{point_body:hit.live_body_point,changed:result.changed},_=>ConfiguredVisualStage::NoContact};
+                        let stage=match result.outcome {ObjectContactOutcome::Object(hit)=>ConfiguredVisualStage::Object{point_body:hit.live_body_point,normal_body:hit.body_normal.try_normalize(),changed:result.changed},_=>ConfiguredVisualStage::NoContact};
                         configured.queue.note_visual(visual,stage,now);dispatched.object_outcomes.push(result);
                     },
                     Ok(PulseOutcome::NoChange(_))=>configured.queue.note_visual(visual,ConfiguredVisualStage::NoContact,now),
