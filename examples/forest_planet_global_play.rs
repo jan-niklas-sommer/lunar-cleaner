@@ -875,6 +875,8 @@ struct NativeSessionPlay {
     normal_foot_ready:Option<NativeNormalFootStamp>,
     normal_station_parked:Option<NativeStationParkedStamp>,
     queued: Option<(ControlFrame, f64)>,
+    // Current physical held lease only, never inventory, reserve or authority.
+    jetpack_held:bool,jetpack_hold_armed:bool,
     mouse_look: NativeMouseLook,
     object_scene_frame: Option<LocalFrame>,
     object_stamp: Option<global_object_frost::ObjectPresentationStamp>,
@@ -898,6 +900,7 @@ struct NativeExtendedPrepared {
     ticket_out:Option<PathBuf>,
 }
 impl NativeSessionPlay {
+    fn revoke_jetpack_input(&mut self){self.jetpack_held=false;self.jetpack_hold_armed=false;}
     fn open(
         role: SessionRole, root: &Path, terrain: &Arc<ForestTerrain>,
         layout: &Arc<ForestLayout>, support: &WorldSupport, direction: DVec3,
@@ -1021,12 +1024,14 @@ impl NativeSessionPlay {
     }
     fn open_extended(request:NativeSessionRequest,root:&Path,terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,
         support:&WorldSupport,direction:DVec3,heading:DVec3,industry:bool,configured_heat:bool,host_fleet:bool,storage_power:bool,
-        normal:Option<(&preview_world_support::NormalHomebasePlan,&VerifiedOwnerTreeBank)>,equipment_v9:bool,equipment_v10:bool,remote_breath_v11:bool,remote_tools_v13:bool,compact_extended_network:bool,industry_view_v14:bool,
+        normal:Option<(&preview_world_support::NormalHomebasePlan,&VerifiedOwnerTreeBank)>,equipment_v9:bool,equipment_v10:bool,remote_breath_v11:bool,remote_tools_v13:bool,compact_extended_network:bool,industry_view_v14:bool,jetpack:bool,
         witness:&impl global_extended_checkpoint::ExtendedSceneWitness)->Result<NativeExtendedPrepared,String>{
         use global_extended_owner::{ExtendedSelection,ExtendedSessionOwner,ResearchProfileSource};
         let expected_role=match &request{NativeSessionRequest::Solo{..}=>SessionRole::Solo,
             NativeSessionRequest::Host{..}=>SessionRole::Host,NativeSessionRequest::Guest{..}=>SessionRole::Guest};
         let solo=expected_role==SessionRole::Solo;
+        if jetpack&&(!solo||host_fleet||equipment_v9||equipment_v10||remote_breath_v11||remote_tools_v13||compact_extended_network||industry_view_v14){
+            return Err("V7 Jetpack has only its explicit actual local Solo route".into());}
         if (remote_breath_v11||remote_tools_v13)&&(storage_power||normal.is_some()){
             return Err("Optional Host tool observation requires an explicit network-compatible extended profile".into());}
         if compact_extended_network&&(storage_power||normal.is_some()||!configured_heat){
@@ -1049,7 +1054,12 @@ impl NativeSessionPlay {
             story_settings:&story_settings,asset_root:root,sandbox:false};
         let (mut bridge,owner,fleet,guest_fleet,guest_industry,ticket_out)=match request {
             NativeSessionRequest::Solo {resume}=>{
-                let prepared=if let Some((plan,bank))=normal {
+                let prepared=if jetpack{
+                    match resume{
+                        Some((path,minimum))=>ExtendedSessionOwner::resume_selected_solo_with_jetpack(&context,&path,selection,storage_power,false,normal,minimum,witness)?,
+                        None=>ExtendedSessionOwner::fresh_solo_with_jetpack(&context,selection,storage_power,false,normal)?,
+                    }
+                }else if let Some((plan,bank))=normal {
                     match resume {
                         Some((path,minimum))=>ExtendedSessionOwner::resume_selected_normal_solo(&context,&path,selection,plan,bank,minimum,witness)?,
                         None=>ExtendedSessionOwner::fresh_normal_solo(&context,selection,plan,bank)?,
@@ -1067,7 +1077,7 @@ impl NativeSessionPlay {
                     if prepared.fleet_profile().is_some(){return Err("selected on-foot world must not admit unverified vehicle collision".into());}None
                 }else{Some(native_fleet::prepare_for_profile(prepared.fleet_profile().ok_or("missing selected real fleet profile")?,direction,heading)?)};
                 let (bridge,owner)=prepared.finish(fleet.as_mut())?;
-                if owner.storage_power_enabled()!=storage_power{return Err("selected Solo storage capability differs from actual owner".into());}
+                if owner.storage_power_enabled()!=storage_power||owner.jetpack_selected()!=jetpack{return Err("selected Solo storage/Jetpack capability differs from actual owner".into());}
                 (bridge,Some(owner),fleet,None,None,None)
             }
             NativeSessionRequest::Host {address,scope,resume,ticket_out}=>{
@@ -1176,7 +1186,7 @@ impl NativeSessionPlay {
             }
         }else{(None,String::new())};
         Ok(Self {
-            map_adapter,controls, bridge, root: root.to_owned(), normal_tree_tag:None, normal_homebase_direction, normal_foot_ready:None, normal_station_parked:None, queued: None, object_scene_frame: None,
+            map_adapter,controls, bridge, root: root.to_owned(), normal_tree_tag:None, normal_homebase_direction, normal_foot_ready:None, normal_station_parked:None, queued: None, jetpack_held:false,jetpack_hold_armed:false,object_scene_frame: None,
             mouse_look: NativeMouseLook::default(),
             object_stamp: None, object_guest_session: None, guest_camera_frame: None,
             wetness_frontier: None,
@@ -1328,6 +1338,10 @@ fn main() -> AppExit {
         "V13 Host tool observation requires explicit compatible extended fieldbook builds");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_INDUSTRY_VIEW_V14").is_none_or(|v|v=="0"),
         "V14 read-only industry requires explicit matching Compact Extended fieldbook builds");
+    assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_JETPACK").is_none_or(|v|v=="0"),
+        "V7 Jetpack requires explicit local extended fieldbook profile");
+    assert!(fieldbook||["FOREST_BOOK_JETPACK_SOLO_SLOT","FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT"].iter().all(|key|std::env::var_os(key).is_none()),
+        "V7 Jetpack private slots require explicit fieldbook profile");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_NORMAL_STATION").is_none_or(|v|v=="0"),
         "selected normal station requires its explicit fieldbook profile");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_NORMAL_STATION_COMPACT").is_none_or(|v|v=="0"),
@@ -2568,7 +2582,7 @@ fn native_session_input(
         Option<Res<native_fleet::NativeFleetOriginals>>),
 ) {
     // Real selected quarantine never feeds even a zero-dt foot tick.
-    if play.bridge.station_solo_pending(){play.queued=None;play.mouse_look.disarm();pilot.captured=false;cursor.visible=true;cursor.grab_mode=CursorGrabMode::None;return;}
+    if play.bridge.station_solo_pending(){play.queued=None;play.revoke_jetpack_input();play.mouse_look.disarm();pilot.captured=false;cursor.visible=true;cursor.grab_mode=CursorGrabMode::None;return;}
     let current_stamp=play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp());
     let read_current=current_stamp.is_some()&&current_stamp==play.object_stamp&&play.bridge.guest_session()==play.object_guest_session;
     let scene_ready=stream.observers_ready()&&world.center.is_some()&&play.history_ready&&play.snow_ready
@@ -2588,6 +2602,7 @@ fn native_session_input(
     }else{false};
     if let (Some(state),Some(book))=(book_state.as_deref(),book.as_deref_mut()) {
         if book_block {
+            play.revoke_jetpack_input();
             play.mouse_look.sample(motion.delta, false);
             pilot.captured=false;
             cursor.visible=true;
@@ -2597,12 +2612,18 @@ fn native_session_input(
             let shop=if scene_ready&&!fleet_owns&&state.page==cozy_menu::Page::Shop&&(!guest||window.focused){book.take_purchase(&play)}else{
                 if state.page!=cozy_menu::Page::Shop||guest&&!window.focused{book.cancel_unsent_guest_purchase();}None
             };
-            let local=RuntimeInput {controls_enabled:false,shop_open:true,shop_allowed:shop.is_some(),shop,..default()};
+            let jetpack_purchase=if scene_ready&&!fleet_owns&&state.page==cozy_menu::Page::Shop&&window.focused&&!guest{
+                book.take_jetpack_purchase(&play)
+            }else{
+                if state.page!=cozy_menu::Page::Shop||!window.focused||fleet_owns{book.cancel_unsent_jetpack_purchase();}false
+            };
+            let local=RuntimeInput {controls_enabled:false,shop_open:true,shop_allowed:shop.is_some()||jetpack_purchase,shop,..default()};
             play.queued=Some((ControlFrame {local,simulation_paused:!scene_ready},time.delta_secs_f64()));
             return;
         }
     }
     if fleet_owns {
+        play.revoke_jetpack_input();
         play.mouse_look.sample(motion.delta, false);
         // Same sole canonical tick supplies confirmed authority time to the
         // subsequent real vehicle work path; no simultaneous local foot offer.
@@ -2684,6 +2705,17 @@ fn native_session_input(
         }else{input}
     }else{input};
     let input=map_frame.as_ref().map_or(input,|map|map.filter(input));
+    // A held physical key belongs only to the same accepted foot controls
+    // lease. The accepted gamepad already passed central neutral/modal gates;
+    // don't reinterpret an arbitrary connected pad or a menu edge. Require
+    // release after scene, map, focus, seat or crouch/swim revocation.
+    if play.bridge.jetpack_solo_selected()&&scene_ready&&input.controls_enabled&&!input.shop_open&&!map_blocks
+        &&!input.movement.crouch&&!play.bridge.runtime().movement().crouched()&&!play.bridge.runtime().movement().swimming(){
+        let pad_held=pad.is_some()&&accepted_pad.is_some_and(|(_,p)|p.pressed(bevy::input::gamepad::GamepadButton::South));
+        let held=keys.pressed(KeyCode::Space)||pad_held;
+        if !held{play.jetpack_hold_armed=true;}
+        play.jetpack_held=play.jetpack_hold_armed&&held;
+    }else{play.revoke_jetpack_input();}
     // Even while loading, poll the sole session once; no gameplay authority
     // advances without a real current scene and snow presentation.
     play.queued = Some((ControlFrame { local: input, simulation_paused: !scene_ready }, time.delta_secs_f64()));
@@ -2697,8 +2729,16 @@ fn native_session_dispatch(
     native_configured_fx::begin_frame(world);
     if !world.contains_resource::<NativeSessionPlay>() { return; }
     world.resource_scope(|world, mut play: Mut<NativeSessionPlay>| {
-        if play.bridge.station_solo_pending(){play.queued=None;return;}
-        let Some((mut input, dt)) = play.queued.take() else { return };
+        if play.bridge.station_solo_pending(){
+            play.queued=None;play.revoke_jetpack_input();
+            if let Some(mut owner)=world.get_resource_mut::<global_extended_owner::ExtendedSessionOwner>(){owner.stop_jetpack();}
+            return;
+        }
+        let Some((mut input, dt)) = play.queued.take() else {
+            play.revoke_jetpack_input();
+            if let Some(mut owner)=world.get_resource_mut::<global_extended_owner::ExtendedSessionOwner>(){owner.stop_jetpack();}
+            return;
+        };
         world.resource_scope(|world, mut pilot: Mut<Pilot>| {
             world.resource_scope(|world, mut stream: Mut<GlobalStreamRender>| {
                 let fleet_pair=world.get_resource::<native_fleet::NativeFleetFrame>().zip(world.get_resource::<fleet::Fleet>());
@@ -2746,7 +2786,21 @@ fn native_session_dispatch(
                     && play.object_scene_frame==Some(pilot.frame)&&play.object_stamp.is_some()
                     && play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())==play.object_stamp
                     && play.bridge.guest_session()==play.object_guest_session&&!play.fatal_visual&&stationary_clear;
-                let tick = {
+                let selected_jetpack=play.bridge.jetpack_solo_selected();
+                if selected_jetpack&&!scene_before{
+                    input.simulation_paused=true;input.local.controls_enabled=false;play.revoke_jetpack_input();
+                }
+                // Move no resource outside its existing Bevy owner scope.
+                // The selected path borrows only the actual paid reserve for
+                // this same scene tick; all other roles execute once with None.
+                let mut run_tick=|world:&mut World,play:&mut NativeSessionPlay,owner:Option<&mut global_extended_owner::ExtendedSessionOwner>|->Result<ControlsTick,String>{
+                    let token=if selected_jetpack{
+                        let owner=owner.ok_or("actual selected local Jetpack owner unavailable")?;
+                        if seated{owner.stop_jetpack();None}else{
+                            let ready=scene_before&&!input.simulation_paused&&input.local.controls_enabled&&!input.local.shop_open;
+                            owner.jetpack_step(&play.bridge,ready,play.jetpack_held)?
+                        }
+                    }else{None};
                     let scene = contacts.get(world).expect("session native scene query");
                     let view = world.resource::<WorldView>();
                     let industry=world.get_resource::<native_industry_scene::IndustryPresentation>();
@@ -2759,7 +2813,7 @@ fn native_session_dispatch(
                         // dispatch, never a parked-foot gravity or heat tick.
                         controls.tick_station_solo_seat(bridge,&view.terrain,input.simulation_paused||!scene_before,dt)
                     }else if selected_hd {
-                        controls.tick_scene_with_sweep(bridge,world,&scene,pilot.frame,&view.terrain,&view.support,input,dt,|actor,from,to,height|{
+                        let sweep=|actor,from,to,height|{
                             if actor!=ControlObstacleActor::Local(SessionRole::Solo){return true;}
                             let Some((identity,read))=hd_view else{return true;};
                             let Some(collision)=hd else{return true;};
@@ -2769,11 +2823,25 @@ fn native_session_dispatch(
                             collision.sweep_foot(identity,read,from,to,height,0.30,margin).blocked()
                                 ||station&&parked.as_ref().is_none_or(|b|b.blocks_hd_foot_sweep(from,to,height,0.30,margin))
                                 ||industry.is_some_and(|p|p.blocks_ground(to,0.30))||robots.is_some_and(|p|p.blocks_ground(to,0.30))
-                        })
+                        };
+                        if selected_jetpack{controls.tick_scene_with_sweep_jetpack(bridge,world,&scene,pilot.frame,&view.terrain,&view.support,input,dt,sweep,token)}
+                        else{controls.tick_scene_with_sweep(bridge,world,&scene,pilot.frame,&view.terrain,&view.support,input,dt,sweep)}
+                    }else if selected_jetpack{
+                        // Non-HD selection retains the historical exact
+                        // endpoint scene/support checks, now in the same
+                        // existing swept movement boundary. No new collider.
+                        controls.tick_scene_with_sweep_jetpack(bridge,world,&scene,pilot.frame,&view.terrain,&view.support,input,dt,
+                            |actor,_,foot,_|actor!=ControlObstacleActor::Local(SessionRole::Solo)||view.woody.iter().any(|q|arc(*q,foot.normalize()) < 0.55)
+                                ||industry.is_some_and(|p|p.blocks_ground(foot,0.30))||robots.is_some_and(|p|p.blocks_ground(foot,0.30)),token)
                     }else{controls.tick_scene(bridge, world, &scene, pilot.frame, &view.terrain, &view.support,
                         input, dt, |foot,_| view.woody.iter().any(|q|arc(*q,foot.normalize()) < 0.55)
                             ||industry.is_some_and(|p|p.blocks_ground(foot,0.30))||robots.is_some_and(|p|p.blocks_ground(foot,0.30)))}
                 };
+                let tick=if selected_jetpack{
+                    if !world.contains_resource::<global_extended_owner::ExtendedSessionOwner>(){Err("selected V7 Jetpack owner unavailable".into())}
+                    else{world.resource_scope(|world,mut owner:Mut<global_extended_owner::ExtendedSessionOwner>|run_tick(world,&mut play,Some(&mut *owner)))}
+                }else{run_tick(world,&mut play,None)};
+                drop(run_tick);
                 let mut camera_pose = None;
                 match tick {
                     Ok(tick) => {
@@ -2783,6 +2851,7 @@ fn native_session_dispatch(
                             }
                         }
                         if let Some(mut gate)=world.get_resource_mut::<native_fleet::NativeFleetFrame>() {gate.record_confirmed(&tick);}
+                        native_book::accept_jetpack_shop_result(world,&mut play,&tick,scene_before&&!seated&&!input.simulation_paused&&input.local.shop_open&&input.local.shop_allowed);
                         native_book::accept_shop_result(world,&mut play,&tick);
                         if let Err(e) = play.update_history(&tick, &stream) {
                             play.fatal_visual = true;

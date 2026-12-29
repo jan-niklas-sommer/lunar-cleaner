@@ -61,6 +61,7 @@ pub(super) struct NativeBookController {
     configured_heat:bool,
     host_fleet:bool,
     storage_power:bool,
+    jetpack:bool,
     equipment_v9:bool,
     equipment_v10:bool,remote_breath_v11:bool,remote_tools_v13:bool,industry_view_v14:bool,
     normal_plan:Option<preview_world_support::NormalHomebasePlan>,
@@ -86,6 +87,7 @@ pub(super) struct NativeBookController {
     suppress_input: bool,
     purchase: Option<ShopAction>,
     purchase_in_flight: bool,
+    jetpack_queued:Option<replica::WorldIdentity>,jetpack_in_flight:Option<replica::WorldIdentity>,
     guest_queued:Option<GuestQueuedShop>,guest_pending:Option<GuestPendingShop>,guest_queue_rejected:bool,
     // None means no menu override. Some(None) means original default layers.
     camera_layers: Option<Option<RenderLayers>>,
@@ -217,6 +219,19 @@ impl NativeBookController {
         let normal_station=selected_extended_feature("FOREST_FIELDBOOK_NORMAL_STATION",extended,false)?;
         let compact_station=selected_extended_feature("FOREST_FIELDBOOK_NORMAL_STATION_COMPACT",extended,false)?;
         let combined_industry=selected_extended_feature("FOREST_FIELDBOOK_NORMAL_STATION_INDUSTRY",extended,false)?;
+        let jetpack=selected_extended_feature("FOREST_FIELDBOOK_JETPACK",extended,false)?;
+        if jetpack&&(compact||compact_extended_network||hd_sandbox||host_fleet||action_v8||equipment_v9||equipment_v10||remote_breath_v11||remote_tools_v13||industry_view_v14){
+            return Err("The selected V7 Jetpack is explicitly local Solo, never a network/Sandbox/legacy candidate".into());}
+        if jetpack&&["FOREST_BOOK_SOLO_SLOT","FOREST_BOOK_HOST_SLOT","FOREST_BOOK_EXTENDED_SOLO_SLOT","FOREST_BOOK_EXTENDED_HOST_SLOT",
+            "FOREST_BOOK_STORAGE_SOLO_SLOT","FOREST_BOOK_NORMAL_SOLO_SLOT","FOREST_BOOK_NORMAL_STATION_SOLO_SLOT","FOREST_BOOK_COMPACT_SOLO_SLOT",
+            "FOREST_BOOK_COMPACT_HOST_SLOT","FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT","FOREST_BOOK_COMPACT_EXTENDED_HOST_SLOT",
+            "FOREST_BOOK_COMPACT_STATION_SOLO_SLOT","FOREST_BOOK_COMBINED_STATION_SOLO_SLOT","FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT",
+            "FOREST_SESSION_RESUME","FOREST_BOOK_TICKET_OUT"].iter().any(|key|std::env::var_os(key).is_some()){
+            return Err("V7 Jetpack requires its own explicit private slot; no historical slot or invitation fallback".into());}
+        for (key,selected) in [("FOREST_BOOK_JETPACK_SOLO_SLOT",jetpack&&!compact_station),
+            ("FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT",jetpack&&compact_station)]{
+            if !selected&&std::env::var_os(key).is_some(){return Err(format!("{key} does not match the explicitly selected V7 Jetpack profile"));}}
+        if jetpack&&!root.join("ui/catalog/jetpack.png").is_file(){return Err("Selected V7 Jetpack requires its original catalogue illustration".into());}
         if compact_station&&(!normal_station||compact_solo){return Err("Compact Station requires the separately selected original station Solo profile".into());}
         if compact_extended_network&&(!configured_heat||storage_power||normal_station||compact_station||combined_industry){
             return Err("Compact Extended selects actual configured tools and network-compatible terms, not Normal/Station/Storage".into());}
@@ -253,10 +268,13 @@ impl NativeBookController {
         }
         // Explicit distinct slots, never silently interpret the old V1/V2
         // fieldbook checkpoint as a schema-3 owner or overwrite it.
-        let solo_slot=if hd_sandbox{None}else if compact_extended_network{
+        let solo_slot=if jetpack{
+            configured_slot_with_extension(if compact_station{"FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT"}else{"FOREST_BOOK_JETPACK_SOLO_SLOT"},
+                selected_slot_extension(false,compact_station))?
+        }else if hd_sandbox{None}else if compact_extended_network{
             configured_slot_with_extension("FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT",global_extended_checkpoint::COMPACT_EXTENDED_CHECKPOINT_EXTENSION)?
         }else{configured_slot(if compact{"FOREST_BOOK_COMPACT_SOLO_SLOT"}else if combined_industry&&compact_station{"FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT"}else if combined_industry{"FOREST_BOOK_COMBINED_STATION_SOLO_SLOT"}else if compact_station{"FOREST_BOOK_COMPACT_STATION_SOLO_SLOT"}else if normal_station{"FOREST_BOOK_NORMAL_STATION_SOLO_SLOT"}else if normal_plan.is_some(){"FOREST_BOOK_NORMAL_SOLO_SLOT"}else if storage_power{"FOREST_BOOK_STORAGE_SOLO_SLOT"}else if extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT"}else{"FOREST_BOOK_SOLO_SLOT"},compact,compact_station)?};
-        let host_slot=if compact_solo||storage_power||normal_plan.is_some(){None}else if compact_extended_network{
+        let host_slot=if jetpack||compact_solo||storage_power||normal_plan.is_some(){None}else if compact_extended_network{
             configured_slot_with_extension("FOREST_BOOK_COMPACT_EXTENDED_HOST_SLOT",global_extended_checkpoint::COMPACT_EXTENDED_HOST_CHECKPOINT_EXTENSION)?
         }else{
             configured_slot(if compact_network{"FOREST_BOOK_COMPACT_HOST_SLOT"}else if extended{"FOREST_BOOK_EXTENDED_HOST_SLOT"}
@@ -270,12 +288,12 @@ impl NativeBookController {
             Some(v)=>Some(match v.to_str(){Some("solo")=>SessionRole::Solo,Some("host")=>SessionRole::Host,
                 _=>return Err("FOREST_BOOK_CONTINUE_ROLE must be solo or host".into())}),
         };
-        if (compact_solo||storage_power||normal_plan.is_some())&&continue_preference==Some(SessionRole::Host){return Err("The explicitly selected Solo profile only continues its own Solo slot".into());}
+        if (jetpack||compact_solo||storage_power||normal_plan.is_some())&&continue_preference==Some(SessionRole::Host){return Err("The explicitly selected Solo profile only continues its own Solo slot".into());}
         let scope=match std::env::var_os("FOREST_SESSION_NETWORK_SCOPE") {
             None=>TransportScope::LocalOnly,
             Some(value)=>TransportScope::from_label(value.to_str().ok_or("invalid network scope text")?)?,
         };
-        if (compact_solo||normal_station||hd_sandbox)&&scope!=TransportScope::LocalOnly{
+        if (jetpack||compact_solo||normal_station||hd_sandbox)&&scope!=TransportScope::LocalOnly{
             return Err("explicit Compact/Station Solo does not select a network scope".into());
         }
         let host_ip=match std::env::var_os("FOREST_BOOK_HOST_IP") {
@@ -285,22 +303,26 @@ impl NativeBookController {
         };
         let host_port=std::env::var("FOREST_BOOK_HOST_PORT").unwrap_or_else(|_|"0".into()).parse().map_err(|_|"invalid fieldbook host port")?;
         let ticket_out=std::env::var_os("FOREST_BOOK_TICKET_OUT").map(|v|unambiguous_private_path(Path::new(&v))).transpose()?;
-        if (compact_solo||normal_station)&&ticket_out.is_some(){return Err("explicit Compact/Station Solo cannot publish a host invitation".into());}
+        if (jetpack||compact_solo||normal_station)&&ticket_out.is_some(){return Err("explicit Compact/Station Solo cannot publish a host invitation".into());}
         if let Some(path)=&ticket_out {
             if checkpoint_extension(path)||[solo_slot.as_deref(),host_slot.as_deref()].into_iter().flatten().any(|slot|same_private_path(slot,path)) {
                 return Err("private host invitation output must not alias a checkpoint slot".into());
             }
         }
-        let mut owner=Self {root:root.to_owned(),extended,industry,configured_heat,host_fleet,storage_power,equipment_v9,equipment_v10,remote_breath_v11,remote_tools_v13,industry_view_v14,normal_plan,normal_station,compact_station,combined_industry,station_wait:None,compact_solo,compact_network,compact_extended_network,hd_sandbox,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
+        let mut owner=Self {root:root.to_owned(),extended,industry,configured_heat,host_fleet,storage_power,jetpack,equipment_v9,equipment_v10,remote_breath_v11,remote_tools_v13,industry_view_v14,normal_plan,normal_station,compact_station,combined_industry,station_wait:None,compact_solo,compact_network,compact_extended_network,hd_sandbox,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
             continue_candidate:None,continue_choice_available:false,continue_choice_generation:0,continue_choice_open:None,continue_choice_checked_at:None,host_ip,host_port,scope,ticket_out,issued_host_ticket:false,active_slot:None,waiting_guest:false,
-            discard_confirm:false,suppress_input:true,purchase:None,purchase_in_flight:false,guest_queued:None,guest_pending:None,guest_queue_rejected:false,camera_layers:Some(None)};
+            discard_confirm:false,suppress_input:true,purchase:None,purchase_in_flight:false,jetpack_queued:None,jetpack_in_flight:None,guest_queued:None,guest_pending:None,guest_queue_rejected:false,camera_layers:Some(None)};
         owner.refresh_candidate();
         Ok(owner)
     }
     pub(super) fn extended_enabled(&self)->bool {self.extended}
     pub(super) fn industry_enabled(&self)->bool {self.industry}
     pub(super) fn normal_station_enabled(&self)->bool{self.normal_station}
-    fn solo_only(&self)->bool{self.hd_sandbox||self.compact_solo||self.storage_power||self.normal_plan.is_some()}
+    fn solo_only(&self)->bool{self.jetpack||self.hd_sandbox||self.compact_solo||self.storage_power||self.normal_plan.is_some()}
+    fn selected_jetpack_slot(&self,slot:&OwnedSlot,role:SessionRole)->bool{
+        self.jetpack&&role==SessionRole::Solo&&slot.path.extension().and_then(|v|v.to_str())==Some(selected_slot_extension(false,self.compact_station))
+            &&self.solo_slot.as_deref().is_some_and(|p|same_private_path(p,&slot.path))
+    }
     fn compact_enabled(&self)->bool{self.compact_solo||self.compact_network}
     fn selected_compact_slot(&self,slot:&OwnedSlot,role:SessionRole)->bool{
         self.compact_enabled()&&slot.path.extension().and_then(|v|v.to_str())==Some(selected_slot_extension(true,false))
@@ -323,6 +345,7 @@ impl NativeBookController {
     fn matching_compact_selection(&self,play:&NativeSessionPlay)->bool{
         play.bridge.compact_tool_only_profile().is_some()==self.compact_enabled()
             &&play.bridge.compact_network_selected()==(self.compact_network&&play.bridge.role()!=SessionRole::Solo)
+            &&play.bridge.jetpack_solo_selected()==self.jetpack
             &&play.bridge.compact_extended_selected()==self.compact_extended_enabled()
             &&play.bridge.compact_extended_network_selected()==(self.compact_extended_network&&play.bridge.role()!=SessionRole::Solo)
             &&(!self.compact_solo||play.bridge.role()==SessionRole::Solo)
@@ -333,6 +356,7 @@ impl NativeBookController {
     }
     fn matching_extended_selection(&self,actual:&global_extended_owner::ExtendedSessionOwner)->bool{
         actual.compact_storage_enabled()==self.compact_extended_enabled()&&actual.combined_station_industry_enabled()==self.combined_industry
+            &&actual.jetpack_selected()==self.jetpack
             &&(!self.normal_station||actual.station_selection().is_some()&&actual.storage_power_enabled()==self.combined_industry
                 &&actual.industry().is_some()==self.combined_industry)
     }
@@ -349,7 +373,8 @@ impl NativeBookController {
         let slot=OwnedSlot{path,already_owned:true};
         if self.compact_enabled()&&!self.selected_compact_slot(&slot,role)
             ||self.compact_extended_network&&!self.selected_compact_extended_network_slot(&slot,role)
-            ||self.normal_station&&!self.selected_station_slot(&slot){return None;}
+            ||self.normal_station&&!self.selected_station_slot(&slot)
+            ||self.jetpack&&!self.selected_jetpack_slot(&slot,role){return None;}
         Some(slot.path)
     }
     fn can_continue(&self)->bool{self.continue_candidate.is_some()||self.continue_choice_available}
@@ -382,10 +407,19 @@ impl NativeBookController {
         self.purchase_in_flight=action.is_some();
         action
     }
+    pub(super) fn take_jetpack_purchase(&mut self,play:&NativeSessionPlay)->bool{
+        let requested=self.jetpack_queued.take();
+        let current=play.bridge.extended_world_identity();
+        if !self.jetpack||requested.is_none()||requested!=current||!play.bridge.jetpack_solo_selected()
+            ||self.jetpack_in_flight.is_some()||self.purchase_in_flight||play.bridge.fault().is_some()||play.fatal_visual{return false;}
+        self.jetpack_in_flight=requested;true
+    }
+    pub(super) fn cancel_unsent_jetpack_purchase(&mut self){self.jetpack_queued=None;}
     pub(super) fn cancel_unsent_guest_purchase(&mut self){
         if self.guest_queued.take().is_some(){self.purchase=None;}
     }
     fn host_request(&self, port:u16, resume:Option<(PathBuf,u64)>)->Result<NativeSessionRequest,String> {
+        if self.jetpack{return Err("Selected V7 Jetpack: local Solo only".into());}
         if self.compact_solo{return Err("Compact-Solo-Kandidat: kein Host/Koop-Profil.".into());}
         if self.normal_plan.is_some(){return Err("Original-Homebase/HD-Welt: aktuell nur lokales Solo zu Fuss; Host erst mit eigener bestaetigter HD-Kollision.".into());}
         if self.storage_power{return Err("Speicherstrom-Profil: nur lokales Solo; Host mit explizitem STORAGE_POWER=0 neu starten.".into());}
@@ -456,7 +490,7 @@ pub(super) fn pad_modal(world:&mut World,pause:bool,shop:bool)->bool {
     let Some(play)=world.get_resource::<NativeSessionPlay>() else{return false;};
     if !pause&&(!workbench_available(play)||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open())){return false;}
     world.resource_scope(|world,mut owner:Mut<NativeBookController>| {
-        owner.purchase=None;owner.guest_queued=None;
+        owner.purchase=None;owner.guest_queued=None;owner.jetpack_queued=None;
         owner.suppress_input=true;
         world.resource_mut::<cozy_menu::ForestPadTransitionLock>().0=true;
         release_capture(world);
@@ -474,6 +508,7 @@ fn release_capture(world:&mut World) {
     if let Some(mut focus)=world.get_resource_mut::<InputFocus>() {focus.clear();}
     if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>() {
         play.queued=None;
+        play.revoke_jetpack_input();
         play.shop=false;
     }
 }
@@ -484,7 +519,7 @@ fn present(world:&mut World,page:Page,notice:impl Into<String>) {
 fn hide_book(world:&mut World,owner:&mut NativeBookController) {
     release_capture(world);
     owner.suppress_input=true;
-    owner.purchase=None;owner.guest_queued=None;
+    owner.purchase=None;owner.guest_queued=None;owner.jetpack_queued=None;owner.jetpack_in_flight=None;
     owner.purchase_in_flight=false;
     // A genuinely sent network order is still owned by the core even after
     // closing the book; do not silently cancel it or its later result cue.
@@ -493,6 +528,13 @@ fn hide_book(world:&mut World,owner:&mut NativeBookController) {
 fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionRequest,slot:Option<OwnedSlot>,guest:bool) -> Result<(),String> {
     let lang=native_language::selected(world);
     if world.contains_resource::<NativeSessionPlay>()||world.contains_resource::<global_extended_owner::ExtendedSessionOwner>()||owner.station_wait.is_some() {return Err("Eine Runde laeuft oder laedt bereits.".into());}
+    if owner.jetpack{
+        let NativeSessionRequest::Solo{resume}=&request else{return Err("V7 Jetpack requires local Solo".into());};
+        let selected=slot.as_ref().filter(|s|owner.selected_jetpack_slot(s,SessionRole::Solo)).ok_or("Exact private V7 Jetpack slot required")?;
+        if guest{return Err("V7 Jetpack has no Guest role".into());}
+        match resume{None if !selected.already_owned=>absent_slot(&selected.path)?,Some((path,_)) if selected.already_owned&&same_private_path(path,&selected.path)&&regular_slot(path)=>{},
+            _=>return Err("V7 Jetpack slot/start intent mismatch".into())}
+    }
     if owner.compact_enabled(){
         if owner.extended||owner.normal_plan.is_some()||owner.hd_sandbox{
             return Err("Compact-Auswahl stimmt nicht mit der Sitzung ueberein.".into());}
@@ -574,7 +616,7 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
             return Err("Fremder Originalstations-Speicherplatz".into());}
         match &resume{None if !slot.already_owned=>absent_slot(&slot.path)?,Some((path,_)) if slot.already_owned&&same_private_path(path,&slot.path)&&regular_slot(path)=>{},
             _=>return Err("Originalstations-Speicherplatz und Startabsicht stimmen nicht ueberein.".into())}
-        let source=native_station_activation::PendingStationSource::prepare_selected_profile(world,&owner.root,plan,owner.direction,owner.heading,owner.configured_heat,owner.compact_station,owner.combined_industry,resume)?;
+        let source=native_station_activation::PendingStationSource::prepare_selected_profile_with_jetpack(world,&owner.root,plan,owner.direction,owner.heading,owner.configured_heat,owner.compact_station,owner.combined_industry,owner.jetpack,resume)?;
         owner.station_wait=Some(StationStartWait::Sources{source,slot,deadline:Instant::now()+STATION_LOAD_LIMIT});
         owner.suppress_input=true;present(world,Page::Home,if owner.combined_industry{lang.text("Originalstation, Fahrzeug- und Industrie-Modelle laden ... Esc bricht ab (kein Speichern).","Loading original station, vehicle and industry models ... Esc to cancel (no save).")}
             else{lang.text("Originalstation und 15 Fahrzeugmodelle laden ... Esc bricht ab (kein Speichern).","Loading original station and 15 vehicle models ... Esc to cancel (no save).") });
@@ -595,7 +637,7 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
         }).transpose()?;
         let prepared_home=normal.map(|(plan,_)|native_homebase::PreparedNormalHomebase::prepare(&owner.root,world.resource::<AssetServer>(),plan.clone())).transpose()?;
         let NativeExtendedPrepared {play,owner:extended,fleet,guest_fleet,guest_industry,ticket_out}=NativeSessionPlay::open_extended(request,&owner.root,&view.terrain,&view.layout,&view.support,
-            owner.direction,owner.heading,owner.industry,owner.configured_heat,owner.host_fleet,owner.storage_power,normal,owner.equipment_v9,owner.equipment_v10,owner.remote_breath_v11,owner.remote_tools_v13,owner.compact_extended_network,owner.industry_view_v14,&witness)?;
+            owner.direction,owner.heading,owner.industry,owner.configured_heat,owner.host_fleet,owner.storage_power,normal,owner.equipment_v9,owner.equipment_v10,owner.remote_breath_v11,owner.remote_tools_v13,owner.compact_extended_network,owner.industry_view_v14,owner.jetpack,&witness)?;
         if !owner.matching_compact_selection(&play)||guest!=(play.bridge.role()==SessionRole::Guest)
             ||(!guest&&!extended.as_ref().is_some_and(|actual|owner.matching_extended_selection(actual)))
             ||(guest&&extended.is_some())||guest_industry.is_some()!=(guest&&owner.industry_view_v14){
@@ -706,6 +748,7 @@ fn save_active(world:&World,owner:&mut NativeBookController)->Result<(),String> 
         return Err("Falscher privater Compact-Rollenspeicherplatz.".into());
     }
     if owner.normal_station&&!owner.active_slot.as_ref().is_some_and(|s|owner.selected_station_slot(s)){return Err("Falscher privater Originalstationsspeicherplatz.".into());}
+    if owner.jetpack&&!owner.active_slot.as_ref().is_some_and(|s|owner.selected_jetpack_slot(s,play.bridge.role())){return Err("Foreign private V7 Jetpack slot".into());}
     if owner.extended&&!world.get_resource::<global_extended_owner::ExtendedSessionOwner>().is_some_and(|actual|owner.matching_extended_selection(actual)){
         return Err("Erweiterter Speicherbesitzer hat ein anderes exaktes Format oder Profil.".into());}
     let compact_extended=owner.compact_extended_enabled();
@@ -772,6 +815,7 @@ fn clear_owner(world:&mut World,owner:&mut NativeBookController) {
     owner.waiting_guest=false;
     owner.purchase=None;
     owner.purchase_in_flight=false;
+    owner.jetpack_queued=None;owner.jetpack_in_flight=None;
     owner.guest_queued=None;owner.guest_pending=None;owner.guest_queue_rejected=false;
     owner.discard_confirm=false;
     owner.suppress_input=true;
@@ -831,7 +875,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
     match intent {
         Intent::Field(FieldIntent::StartSolo) if !active&&!hidden&&page==Page::Home=>{
             if owner.hd_sandbox{return start(world,owner,NativeSessionRequest::Solo{resume:None},None,false);}
-            let path=owner.solo_slot.clone().ok_or(if owner.compact_extended_network{"FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT: eigenen privaten Compact-Extended-Solo-Speicherplatz waehlen."}else if owner.compact_enabled(){"FOREST_BOOK_COMPACT_SOLO_SLOT: expliziten privaten Compact-Solo-Speicherplatz waehlen."}else if owner.combined_industry&&owner.compact_station{"FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT: eigenen privaten Compact-V6-Solo-Speicherplatz waehlen."}else if owner.combined_industry{"FOREST_BOOK_COMBINED_STATION_SOLO_SLOT: eigenen privaten V6-Solo-Speicherplatz waehlen."}else if owner.compact_station{"FOREST_BOOK_COMPACT_STATION_SOLO_SLOT: separaten privaten Compact-V5-Originalstations-Solo-Speicherplatz waehlen."}else if owner.normal_station{"FOREST_BOOK_NORMAL_STATION_SOLO_SLOT: separaten privaten V5-Originalstations-Solo-Speicherplatz waehlen."}else if owner.normal_plan.is_some(){"FOREST_BOOK_NORMAL_SOLO_SLOT: separaten privaten Original-Homebase/HD-Solo-Speicherplatz waehlen."}else if owner.storage_power{"FOREST_BOOK_STORAGE_SOLO_SLOT: eigenen privaten Schema-4-Speicherplatz waehlen."}else if owner.extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."}else{"FOREST_BOOK_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."})?;
+            let path=owner.solo_slot.clone().ok_or(if owner.jetpack&&owner.compact_station{"FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT: private V7 Compact Solo slot required."}else if owner.jetpack{"FOREST_BOOK_JETPACK_SOLO_SLOT: private V7 Solo slot required."}else if owner.compact_extended_network{"FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT: eigenen privaten Compact-Extended-Solo-Speicherplatz waehlen."}else if owner.compact_enabled(){"FOREST_BOOK_COMPACT_SOLO_SLOT: expliziten privaten Compact-Solo-Speicherplatz waehlen."}else if owner.combined_industry&&owner.compact_station{"FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT: eigenen privaten Compact-V6-Solo-Speicherplatz waehlen."}else if owner.combined_industry{"FOREST_BOOK_COMBINED_STATION_SOLO_SLOT: eigenen privaten V6-Solo-Speicherplatz waehlen."}else if owner.compact_station{"FOREST_BOOK_COMPACT_STATION_SOLO_SLOT: separaten privaten Compact-V5-Originalstations-Solo-Speicherplatz waehlen."}else if owner.normal_station{"FOREST_BOOK_NORMAL_STATION_SOLO_SLOT: separaten privaten V5-Originalstations-Solo-Speicherplatz waehlen."}else if owner.normal_plan.is_some(){"FOREST_BOOK_NORMAL_SOLO_SLOT: separaten privaten Original-Homebase/HD-Solo-Speicherplatz waehlen."}else if owner.storage_power{"FOREST_BOOK_STORAGE_SOLO_SLOT: eigenen privaten Schema-4-Speicherplatz waehlen."}else if owner.extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."}else{"FOREST_BOOK_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."})?;
             absent_slot(&path)?;
             start(world,owner,NativeSessionRequest::Solo {resume:None},Some(OwnedSlot {path,already_owned:false}),false)
         }
@@ -873,6 +917,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             resume_selected_slot(world,owner,role,path)
         }
         Intent::Forest(ForestBookIntent::JoinPrivateFile{path}) if !active&&!hidden&&page==Page::Invite=>{
+            if owner.jetpack{return Err("V7 Jetpack has no Guest role".into());}
             if owner.compact_solo{return Err("Compact-Solo-Kandidat: Beitreten nicht verfuegbar.".into());}
             if owner.normal_plan.is_some(){return Err("Original-Homebase/HD-Welt: Beitreten erst nach echter Koop-HD-Kollision; aktuell nur lokales Solo.".into());}
             if owner.storage_power{return Err("Speicherstrom-Profil: nur lokales Solo; Beitreten mit STORAGE_POWER=0 neu starten.".into());}
@@ -880,7 +925,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             start(world,owner,NativeSessionRequest::Guest {ticket},None,true)
         }
         Intent::Forest(ForestBookIntent::Pause) if active&&hidden=>{
-            owner.purchase=None;owner.guest_queued=None;
+            owner.purchase=None;owner.guest_queued=None;owner.jetpack_queued=None;
             present(world,Page::Pause,if owner.hd_sandbox{lang.text("HD Sandbox: Werkzeuge kostenlos ausprobieren; Verlassen verwirft diese Runde.","HD sandbox: try tools free; leaving discards this session.")}else{lang.text("Runde verlassen speichert bei Host/Solo zunaechst den eigenen Speicherplatz.","Leaving first saves the host/Solo owner’s current slot.")});
             native_audio::menu_cue(world,MenuCue::Activate);Ok(())
         }
@@ -907,10 +952,19 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             present(world,Page::Home,if sandbox{lang.text("HD Sandbox beendet; kein Spielstand gelesen oder geschrieben.","HD sandbox ended; no save read or written.")}else{lang.text("Runde beendet.","Session ended.")});native_audio::menu_cue(world,MenuCue::Back);Ok(())
         }
         Intent::Field(FieldIntent::Purchase{id}) if active&&!hidden&&page==Page::Shop=>{
-            if owner.purchase.is_some()||owner.purchase_in_flight {return Err("Kauf bereits in Arbeit.".into());}
+            if owner.purchase.is_some()||owner.purchase_in_flight||owner.jetpack_queued.is_some()||owner.jetpack_in_flight.is_some(){return Err("Kauf bereits in Arbeit.".into());}
             if world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()){return Err("Fahrzeug zuerst verlassen.".into());}
             let play=world.resource::<NativeSessionPlay>();
             if !play.snow_ready||play.fatal_visual {return Err("Wald laedt; Werkbank noch nicht bereit.".into());}
+            if id=="jetpack"{
+                let actual=world.get_resource::<global_extended_owner::ExtendedSessionOwner>().ok_or("actual paid Jetpack owner unavailable")?;
+                if !owner.jetpack||!jetpack_shop_ready(world,owner,play,actual)||actual.jetpack_owned(){return Err(lang.text("Jetpack: Werkbank oder Freischaltung nicht bestaetigt.","Jetpack: workbench or entitlement not confirmed.").into());}
+                let economy=play.bridge.economy().ok_or("actual Jetpack wallet unavailable")?;
+                let price=actual.jetpack_profile().ok_or("actual Jetpack terms unavailable")?.price();
+                if global_extended_checkpoint::jetpack_prerequisite(economy).is_none()||economy.balance()<price{
+                    return Err(lang.text("Zuerst ein Werkzeug kaufen und Jetpack-Preis erreichen.","Buy a tool first and reach the Jetpack price.").into());}
+                owner.jetpack_queued=play.bridge.extended_world_identity();return Ok(());
+            }
             if play.bridge.role()==SessionRole::Guest{
                 if !guest_shop_available(play)||owner.guest_pending.is_some(){return Err("Gast-Werkbank: aktueller Host-Katalog oder Bestätigung noch nicht verfügbar.".into());}
                 let binding=GuestShopBinding::current(play).ok_or("aktueller Gastbesitzer fehlt")?;
@@ -1054,6 +1108,42 @@ fn observe_guest_shop(world:&mut World,play:&mut NativeSessionPlay,tick:Option<&
         // the whole menu (including Leave) merely because it awaits a result.
     });
 }
+/// One actual local shop/scene confirmation in the already accepted owner
+/// frame. The private DTO cannot be cloned from an arbitrary catalogue price,
+/// remote request or merely a displayed/held tool.
+struct JetpackShopWitness{world:replica::WorldIdentity,source:u64,frame:global_world_time::ConfirmedWorldFrame}
+impl global_extended_owner::NativeJetpackAccess for JetpackShopWitness{
+    fn local_jetpack_access(&self,bridge:&GlobalSessionBridge)->bool{
+        bridge.jetpack_solo_selected()&&bridge.extended_world_identity()==Some(self.world)
+            &&bridge.source_sequence()==Some(self.source)&&bridge.extended_active_frame()==Some(self.frame)
+            &&bridge.confirmed_world_time().is_some_and(|t|t.confirmed_frame==self.frame.frame)
+            &&self.frame.simulated_dt_s>0.&&bridge.fault().is_none()&&!bridge.station_solo_pending()&&!bridge.station_solo_seated()
+            &&bridge.runtime().movement().grounded()&&!bridge.runtime().movement().swimming()
+    }
+}
+/// Consume once after the actual native scene tick and before its existing
+/// shared finalizer. No independent wallet, unconfirmed frame, free equipment
+/// or new ShopAction/tool index is introduced.
+pub(super) fn accept_jetpack_shop_result(world:&mut World,play:&mut NativeSessionPlay,tick:&ControlsTick,current_shop_scene:bool){
+    let in_flight=world.get_resource_mut::<NativeBookController>().and_then(|mut book|book.jetpack_in_flight.take());
+    let Some(identity)=in_flight else{return;};
+    let result=(||->Result<(),String>{
+        if !current_shop_scene||!play.bridge.jetpack_solo_selected()||play.fatal_visual||tick.session.authority_fault.is_some()
+            ||!world.get_resource::<FieldState>().is_some_and(|s|!s.is_hidden()&&s.page==Page::Shop)
+            ||!world.contains_resource::<global_extended_owner::ExtendedSessionOwner>(){
+            return Err("Actual Jetpack shop scene no longer available".into());}
+        let frame=tick.session.confirmed_world_frame.ok_or("actual Jetpack shop frame unavailable")?;
+        let witness=JetpackShopWitness{world:identity,source:play.bridge.source_sequence().ok_or("actual Jetpack source unavailable")?,frame};
+        world.resource_scope(|_,mut owner:Mut<global_extended_owner::ExtendedSessionOwner>|owner.purchase_local_jetpack(&mut play.bridge,&witness))
+    })();
+    play.revoke_jetpack_input();
+    let lang=native_language::selected(world);
+    let notice=match result{Ok(())=>{
+        native_audio::menu_cue(world,MenuCue::Purchase);
+        lang.text("Jetpack gekauft. Zum Fliegen Sprung halten.","Jetpack purchased. Hold jump to fly.").to_owned()
+    },Err(e)=>{native_audio::menu_cue(world,MenuCue::Reject);e}};
+    present(world,Page::Pause,notice);
+}
 pub(super) fn accept_shop_result(world:&mut World,play:&mut NativeSessionPlay,tick:&ControlsTick) {
     if play.bridge.role()==SessionRole::Guest&&play.bridge.guest_equipment_v9_status().0{
         observe_guest_shop(world,play,Some(tick));return;
@@ -1083,6 +1173,10 @@ pub(super) fn accept_shop_result(world:&mut World,play:&mut NativeSessionPlay,ti
     present(world,Page::Pause,notice);
 }
 pub(super) fn reject_shop_result(world:&mut World,play:&mut NativeSessionPlay) {
+    if world.get_resource_mut::<NativeBookController>().is_some_and(|mut book|book.jetpack_in_flight.take().is_some()){
+        let lang=native_language::selected(world);native_audio::menu_cue(world,MenuCue::Reject);
+        present(world,Page::Pause,lang.text("Jetpack-Kauf nicht bestaetigt.","Jetpack purchase not confirmed."));
+    }
     if play.bridge.role()==SessionRole::Guest&&play.bridge.guest_equipment_v9_status().0{observe_guest_shop(world,play,None);return;}
     let in_flight=world.get_resource_mut::<NativeBookController>().is_some_and(|mut owner|std::mem::take(&mut owner.purchase_in_flight));
     if in_flight {let lang=native_language::selected(world);native_audio::menu_cue(world,MenuCue::Reject);present(world,Page::Pause,lang.text("Kauf nicht bestaetigt.","Purchase not confirmed."));}
@@ -1180,7 +1274,21 @@ fn journal_read(world:&World)->Option<cozy_menu::ForestBookJournal> {
         (t("Dorf-ETA (Team dort)","Village ETA (team there)").into(),region_label),
     ]})
 }
-fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool,lang:Language)->Vec<CatalogItem> {
+fn jetpack_shop_ready(world:&World,book:&NativeBookController,play:&NativeSessionPlay,actual:&global_extended_owner::ExtendedSessionOwner)->bool{
+    // Current selected owner, actual published scene, no seat, no stale shop.
+    let current=play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp());
+    book.jetpack&&actual.jetpack_selected()&&actual.fault().is_none()&&play.bridge.jetpack_solo_selected()
+        &&play.bridge.extended_world_identity()==Some(actual.world_identity())&&play.bridge.fault().is_none()&&!play.fatal_visual
+        &&play.history_ready&&play.snow_ready&&current.is_some()&&current==play.object_stamp
+        &&world.get_resource::<Pilot>().is_some_and(|p|play.object_scene_frame==Some(p.frame))
+        &&world.get_resource::<WorldView>().is_some_and(|v|v.center.is_some())
+        &&world.get_resource::<GlobalStreamRender>().is_some_and(|s|s.observers_ready())
+        &&!play.bridge.station_solo_pending()&&!play.bridge.station_solo_seated()
+        &&play.bridge.runtime().movement().grounded()&&!play.bridge.runtime().movement().swimming()
+        &&world.get_resource::<fleet::Fleet>().is_none_or(|f|!f.seated()&&!f.garage_open())
+        &&normal_save_ready(world,book,play)
+}
+fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool,actual:Option<&global_extended_owner::ExtendedSessionOwner>,jetpack_ready:bool,jetpack_pending:bool,lang:Language)->Vec<CatalogItem> {
     let Some(play)=play else{return Vec::new();};
     let t=|de:&'static str,en:&'static str|lang.text(de,en);
     let price=|p:f64|format!("{} {} €",t("Preis","Price"),lang.plain_decimal(p,2));
@@ -1214,7 +1322,7 @@ fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool,lang:Language)-
     }
     let Some(economy)=play.bridge.economy() else {return Vec::new()};
     let hd_sandbox=play.bridge.hd_sandbox_world().is_some()&&economy.sandbox();
-    economy.tools().iter().enumerate().filter_map(|(i,tool)|{
+    let mut items:Vec<_>=economy.tools().iter().enumerate().filter_map(|(i,tool)|{
         let illustration=global_cozy_hud::equipment_icon(&tool.id)?;
         let owned=economy.is_owned(i);
         let terms=economy.catalog_heat_terms(i);
@@ -1233,7 +1341,24 @@ fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool,lang:Language)-
                 else if hd_sandbox{t("Kostenlos freischalten (kein Spielstand)","Unlock free (no save)").into()}
                 else if economy.sandbox()||economy.balance()>=tool.price {t("Kauf moeglich","Purchase available").into()}else{t("Guthaben reicht nicht","Insufficient funds").into()},
         })
-    }).collect()
+    }).collect();
+    if let Some(owner)=actual.filter(|o|o.jetpack_selected()&&play.bridge.jetpack_solo_selected()&&play.bridge.extended_world_identity()==Some(o.world_identity())){
+        if let Some(profile)=owner.jetpack_profile(){
+            let owned=owner.jetpack_owned();let prerequisite=global_extended_checkpoint::jetpack_prerequisite(economy).is_some();
+            let affordable=economy.balance()>=profile.price();
+            items.push(CatalogItem{id:"jetpack".into(),name:"Jetpack".into(),illustration:"ui/catalog/jetpack.png".into(),
+                caption:format!("{} s | {}",lang.plain_decimal(profile.reserve_capacity_s(),1),t("Sprung halten","Hold jump")),
+                price_label:if owned{t("Im Besitz","Owned").into()}else{price(profile.price())},
+                action_label:if owned{CatalogActionLabel::Equipped}else{CatalogActionLabel::PurchaseRequest},
+                available:jetpack_ready&&!jetpack_pending&&!owned&&prerequisite&&affordable,
+                availability_label:if owned{t("Automatisch getragen","Always equipped").into()}else if jetpack_pending{t("Kauf wird bestaetigt","Confirming purchase").into()}
+                    else if !jetpack_ready{t("Werkbank noch nicht bestaetigt","Workbench not confirmed").into()}
+                    else if !prerequisite{t("Zuerst ein Werkzeug kaufen","Buy a tool first").into()}
+                    else if !affordable{t("Guthaben reicht nicht","Insufficient funds").into()}else{t("Kauf moeglich","Purchase available").into()},
+            });
+        }
+    }
+    items
 }
 fn catalog_same(a:&[CatalogItem],b:&[CatalogItem])->bool {
     a.len()==b.len()&&a.iter().zip(b).all(|(a,b)|a.id==b.id&&a.name==b.name&&a.caption==b.caption
@@ -1316,6 +1441,7 @@ pub(super) fn book_sync(world:&mut World) {
             &&(!owner.compact_extended_network||owner.active_slot.as_ref().is_some_and(|s|owner.selected_compact_extended_network_slot(s,p.bridge.role())))
             &&(!owner.compact_enabled()||owner.active_slot.as_ref().is_some_and(|s|owner.selected_compact_slot(s,p.bridge.role())))
             &&(!owner.normal_station||owner.active_slot.as_ref().is_some_and(|s|owner.selected_station_slot(s)))
+            &&(!owner.jetpack||owner.active_slot.as_ref().is_some_and(|s|owner.selected_jetpack_slot(s,p.bridge.role())))
             &&p.controls.hud(&p.bridge).ok().is_some_and(|h|h.checkpoint_available));
         let guest=play.is_some_and(|p|p.bridge.role()==SessionRole::Guest);
         let guest_ui_pending=owner.guest_queued.is_some()||owner.guest_pending.is_some()||owner.purchase_in_flight;
@@ -1325,8 +1451,12 @@ pub(super) fn book_sync(world:&mut World) {
         };
         if !choosing{owner.continue_choice_open=None;owner.continue_choice_checked_at=None;}
         let access=ForestBookAccess {can_continue:!active&&!station_loading&&owner.can_continue(),continue_choice:owner.continue_choice_open,can_save:can_save&&!station_loading,
-            can_leave:active&&!station_loading,can_host:!owner.solo_only(),can_join_file:!active&&!owner.solo_only(),busy:station_loading||owner.waiting_guest||!guest&&(owner.purchase.is_some()||owner.purchase_in_flight)};
-        let current_catalog=if !fleet_owns&&!world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Shop {catalog(play,guest_ui_pending,native_language::selected(world))}else{Vec::new()};
+            can_leave:active&&!station_loading,can_host:!owner.solo_only(),can_join_file:!active&&!owner.solo_only(),busy:station_loading||owner.waiting_guest||!guest&&(owner.purchase.is_some()||owner.purchase_in_flight||owner.jetpack_queued.is_some()||owner.jetpack_in_flight.is_some())};
+        let actual=world.get_resource::<global_extended_owner::ExtendedSessionOwner>();
+        let jetpack_ready=play.zip(actual).is_some_and(|(p,a)|jetpack_shop_ready(world,&owner,p,a));
+        let current_catalog=if !fleet_owns&&!world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Shop {
+            catalog(play,guest_ui_pending,actual,jetpack_ready,owner.jetpack_queued.is_some()||owner.jetpack_in_flight.is_some(),native_language::selected(world))
+        }else{Vec::new()};
         if *world.resource::<ForestBookAccess>()!=access { *world.resource_mut::<ForestBookAccess>()=access; }
         if !catalog_same(&world.resource::<BookData>().catalog,&current_catalog) {world.resource_mut::<BookData>().catalog=current_catalog;}
         let journal=(!world.resource::<FieldState>().is_hidden()&&world.resource::<FieldState>().page==Page::Journal)

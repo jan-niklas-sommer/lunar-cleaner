@@ -27,6 +27,10 @@ impl PendingStationSource{
     /// Industry readiness/restore/publication cannot use the V5 witness.
     pub(super) fn prepare_selected_profile(world:&World,root:&Path,plan:&NormalHomebasePlan,direction:DVec3,heading:DVec3,
         configured_heat:bool,compact_station:bool,combined_industry:bool,resume:Option<(PathBuf,u64)>)->Result<Self,String>{
+        Self::prepare_selected_profile_with_jetpack(world,root,plan,direction,heading,configured_heat,compact_station,combined_industry,false,resume)
+    }
+    pub(super) fn prepare_selected_profile_with_jetpack(world:&World,root:&Path,plan:&NormalHomebasePlan,direction:DVec3,heading:DVec3,
+        configured_heat:bool,compact_station:bool,combined_industry:bool,jetpack:bool,resume:Option<(PathBuf,u64)>)->Result<Self,String>{
         let extension=if compact_station{global_extended_checkpoint::COMPACT_EXTENDED_CHECKPOINT_EXTENSION}
             else{global_checkpoint::GLOBAL_CHECKPOINT_EXTENSION};
         if resume.as_ref().is_some_and(|(path,_)|path.extension().and_then(|v|v.to_str())!=Some(extension)){
@@ -41,6 +45,7 @@ impl PendingStationSource{
         let select=ExtendedSelection{industry:combined_industry,research:Some(ResearchProfileSource::Balancing),fleet:true,progress_stats:true,world_time:true,configured_heat};
         let profile=if combined_industry{ExtendedSessionOwner::prepare_combined_station_profile(&start,select,plan,bank,fleet_bank)?}
             else{ExtendedSessionOwner::prepare_station_profile(&start,select,plan,bank,fleet_bank)?};
+        let profile=if jetpack{profile.with_jetpack_selected(&start)?}else{profile};
         if profile.combined_station_industry_enabled()!=combined_industry{return Err("selected original station/industry profile differs".into());}
         let sources=DetachedStationSources::prepare(root,world.resource::<AssetServer>(),profile.station_selection().clone(),plan.clone(),&view.terrain,&view.layout)?;
         let home=native_homebase::PreparedNormalHomebase::prepare(root,world.resource::<AssetServer>(),plan.clone())?;

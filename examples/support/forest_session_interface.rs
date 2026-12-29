@@ -396,6 +396,7 @@ fn hud_snapshot(
     mut hud:ResMut<HudSnapshot>,mut viewport:ResMut<HudViewport>,fleet:Option<Res<fleet::Fleet>>,
     weather:Option<Res<native_visuals::NativeVisualSession>>,
     language:Option<Res<cozy_menu::ForestBookLanguage>>,
+    extended:Option<Res<global_extended_owner::ExtendedSessionOwner>>,
 ) {
     let lang=language.as_deref().map_or(Language::De,|v|v.0);
     let size=Vec2::new(window.width(),window.height());
@@ -460,6 +461,22 @@ fn hud_snapshot(
                 let mut snapshot=if play.normal_tree_tag.is_some(){
                     global_cozy_hud::snapshot_with_homebase_language(hud_read,play.normal_homebase_direction,lang)
                 }else{global_cozy_hud::snapshot_with_language(hud_read,lang)};
+                // Keep the existing selected heat tool and ground scan card.
+                // A genuinely bought local pack uses the existing device meter
+                // for its actual confirmed reserve, never a held-key guess or
+                // an additional overlay, and never during a vehicle seat/menu.
+                if !guest&&play.bridge.jetpack_solo_selected()&&play.bridge.extended_active_frame().is_none(){
+                    if let Some(owner)=extended.as_deref().filter(|o|o.jetpack_owned()&&o.fault().is_none()
+                        &&play.bridge.extended_world_identity()==Some(o.world_identity())) {
+                        if let Some((device,profile,record,fraction))=snapshot.device.as_mut().zip(owner.jetpack_profile())
+                            .zip(owner.jetpack_record()).zip(owner.jetpack_reserve_fraction()).map(|(((d,p),r),f)|(d,p,r,f)){
+                            let reserve=f64::from_bits(record.reserve_bits);let capacity=profile.reserve_capacity_s();
+                            if reserve.is_finite()&&capacity.is_finite()&&(0.0..=capacity).contains(&reserve)&&fraction.is_finite(){
+                                device.meter=Some(cozy_hud::MeterView{label:format!("Jetpack {} / {} s",lang.plain_decimal(reserve,1),lang.plain_decimal(capacity,1)),fraction:fraction as f32});
+                            }
+                        }
+                    }
+                }
                 if guest&&play.bridge.guest_equipment_v9_status().0 {
                     // Last actually confirmed Host wallet is read-only. No
                     // displayed local balance deduction, price quote or fake
