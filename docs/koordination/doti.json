@@ -1590,6 +1590,33 @@
       ],
       "note": "Actual frozen selected vehicle tier terms, honest Max and measured current rate; read-only HUD no tests.",
       "updated": "2026-12-29T14:13:33+00:00"
+    },
+    {
+      "task": "E281-HD-SURFACE-V3",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/triangle_surface_collision.rs",
+        "src/forest_planet/asset_testfield_collision.rs",
+        "src/forest_planet/owner_tree_surface_collision.rs",
+        "examples/forest_owner_tree_surface_cpu.rs",
+        "docs/abnahme/E281-hd-surface-v3.md"
+      ],
+      "note": "Actual loaded LOD0 woody surface collision pure shared BVH/diagnostic; no new runtime switch or local tests.",
+      "updated": "2026-12-29T14:16:04+00:00"
+    },
+    {
+      "task": "E263-HOST-GUEST-TOOL-READ",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_tool_presentation.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_audio.rs"
+      ],
+      "note": "Host actual direct contact/receipt visibility, guest initial immutable tool on confirmed pose, true activation only; no ambiguous ACK sounds. No local tests.",
+      "updated": "2026-12-29T14:16:05+00:00"
     }
   ],
   "acks": [
@@ -1634,9 +1661,10 @@
     "kernteam-d816361f08e3",
     "kernteam-c4169096f015",
     "kernteam-e5693330aef2",
-    "kernteam-5436d38289e7"
+    "kernteam-5436d38289e7",
+    "kernteam-fc28793bec9e"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:15:09+00:00"
+  "reported_at": "2026-12-29T14:16:05+00:00"
 }
