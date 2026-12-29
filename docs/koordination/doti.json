@@ -1247,6 +1247,16 @@
       ],
       "note": "Exact source/alias policy for the 13 approved HD tree families, no package staging, existing E281 anchors remain separate.",
       "updated": "2026-12-29T11:38:33+00:00"
+    },
+    {
+      "task": "E244-AUDIT-BOOL",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "tools/test_forest_approved_nature.py"
+      ],
+      "note": "Fixes actual bool-shadow bug in nature manifest auditor; no test execution other than static syntax.",
+      "updated": "2026-12-29T11:38:58+00:00"
     }
   ],
   "acks": [
@@ -1284,5 +1294,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T11:38:35+00:00"
+  "reported_at": "2026-12-29T11:38:58+00:00"
 }
