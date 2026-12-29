@@ -269,19 +269,26 @@ fn ingest_guest(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sc
         }
     }
 }
-/// Update always performs the original local/Host paint. A real V10 high
-/// Guest inbox is held for this frame instead: dispatch intentionally disables
-/// its camera until native object marks and book visibility are authoritative.
-fn present_update(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
-    let late=world.get_resource::<NativeConfiguredFx>().is_some_and(|fx|fx.active&&fx.read.as_ref().is_some_and(|r|r.guest.is_some()));
-    global_tool_presentation::set_late_configured_paint(world,late);
-    if !late{present_frame(world,contacts);}
+fn pending_guest_paint(world:&World)->bool{
+    world.get_resource::<NativeConfiguredFx>().is_some_and(|fx|fx.active&&fx.read.as_ref().is_some_and(|r|r.guest.is_some()))
 }
-/// Consume once after actual current scene/body/camera publication, not a
-/// predicted next frame or the deliberately disabled Update camera. The same
-/// existing fixed draw is scheduled directly after this producer.
+/// Update always performs the original local/Host paint. A real V10 high
+/// Guest inbox is held until actual object/book/camera publication. An accepted
+/// remote Hauch at the Host also moves the same draw later, but must NOT delay
+/// or repeat the existing Host/local configured producer or its sound.
+fn present_update(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
+    let guest_late=pending_guest_paint(world);
+    let remote_late=native_visuals::remote_breath_wants_late(world);
+    global_tool_presentation::set_late_configured_paint(world,guest_late||remote_late);
+    if !guest_late{present_frame(world,contacts);}
+}
+/// Consume the actual V10 Guest inbox once after scene/body/camera publication.
+/// If only the Host's remote neutral puff deferred the shared draw, the Host
+/// already consumed its configured batch in Update; do not clear its flights
+/// by calling present_frame with an empty read. The single late draw follows
+/// both presentation producers.
 fn present_late(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
-    if global_tool_presentation::late_configured_paint_enabled(world){present_frame(world,contacts);}
+    if global_tool_presentation::late_configured_paint_enabled(world)&&pending_guest_paint(world){present_frame(world,contacts);}
 }
 fn present_frame(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
     world.resource_scope(|world,mut fx:Mut<NativeConfiguredFx>|{

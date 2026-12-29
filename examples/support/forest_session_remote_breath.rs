@@ -1,7 +1,8 @@
 //! E260 read-only Host view of a genuine remote Hauch action. One neutral
-//! original mist pose in the existing fixed pool; no contact impact, local
-//! sound, own cadence, predicted aim, remote mouth proxy or heat authority.
+//! original mist pose in the existing fixed pool and one original accepted
+//! remote PCM voice. No impact, own cadence, predicted aim or heat authority.
 use super::*;
+use bevy::audio::{GlobalVolume,Volume};
 use global_tool_presentation::{SharedToolEffects,SharedToolStroke};
 use preview_coop::{HostEvent,RemoteAcceptedBreath};
 use remote_player::ScarfOutletWitness;
@@ -16,13 +17,39 @@ const WIDTH_M:f32=0.15;
 // secondary displacement and depth (conservative, not collision/heat range).
 const OPEN_RADIUS_M:f32=0.255;
 const LIFE:Duration=Duration::from_millis(460);
+// The existing original mono PCM is 0.52s; allow its natural tail to finish
+// without forcing a second paint frame or retaining an indefinite voice.
+const VOICE_LIMIT:Duration=Duration::from_millis(600);
 #[derive(Clone,Copy)]
-struct Active{event:RemoteAcceptedBreath,seen:Instant,witness:Option<ScarfOutletWitness>}
+struct Active{event:RemoteAcceptedBreath,seen:Instant,witness:Option<ScarfOutletWitness>,cue_consumed:bool}
+struct Voice{entity:Entity,identity:(SessionBinding,u64),gain:f32,started:Instant}
 #[derive(Resource,Default)]
-struct RemoteBreath{frontier:Option<(SessionBinding,u64)>,active:Option<Active>}
+struct RemoteBreath{frontier:Option<(SessionBinding,u64)>,active:Option<Active>,voice:Option<Voice>,observed_frame:bool}
+impl RemoteBreath{
+    fn stop_voice(&mut self,world:&mut World){
+        if let Some(v)=self.voice.take(){if let Ok(e)=world.get_entity_mut(v.entity){e.despawn();}}
+    }
+    fn cue(&mut self,world:&mut World,identity:(SessionBinding,u64),distance:f32,gain:f32){
+        self.stop_voice(world);
+        if !gain.is_finite()||gain<=0.||!distance.is_finite()||!(0. ..=12.).contains(&distance){return;}
+        let Some(handle)=world.get_resource::<GlobalAudioCues>().and_then(|b|b.tool("atem")).cloned()else{return;};
+        if !world.get_resource::<Assets<pcm::PcmClip>>().is_some_and(|r|r.get(&handle).is_some()){return;}
+        let attenuation=1./(1.+0.20*distance*distance);
+        // Bevy already multiplies GlobalVolume on source creation. This gain
+        // is only the real observing camera's distance attenuation.
+        let entity=world.spawn((AudioPlayer(handle),PlaybackSettings::DESPAWN.with_volume(Volume::Linear(0.12*attenuation)))).id();
+        self.voice=Some(Voice{entity,identity,gain,started:Instant::now()});
+    }
+}
 
 pub(super) fn install(app:&mut App){app.init_resource::<RemoteBreath>();}
-pub(super) fn clear(world:&mut World){if let Some(mut s)=world.get_resource_mut::<RemoteBreath>(){*s=RemoteBreath::default();}}
+pub(super) fn clear(world:&mut World){
+    if world.contains_resource::<RemoteBreath>(){world.resource_scope(|w,mut s:Mut<RemoteBreath>|{s.stop_voice(w);*s=RemoteBreath::default();});}
+}
+pub(super) fn begin_frame(world:&mut World){
+    if let Some(mut s)=world.get_resource_mut::<RemoteBreath>(){s.observed_frame=false;}
+}
+pub(super) fn suspend_frame(world:&mut World){begin_frame(world);}
 
 /// The exact same currently simulated remote actor, never the observing host
 /// camera. A current actual equipped generation is mandatory for V9/V10;
@@ -49,6 +76,7 @@ fn pose_current(play:&NativeSessionPlay,event:RemoteAcceptedBreath)->Option<tran
 /// The event itself does not grant any gameplay or present a hit.
 pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick){
     let Some(mut s)=world.get_resource_mut::<RemoteBreath>()else{return;};
+    s.observed_frame=true;
     if play.bridge.role()!=SessionRole::Host||play.fatal_visual||play.bridge.fault().is_some()||tick.session.authority_fault.is_some(){s.active=None;return;}
     if s.active.is_some_and(|a|pose_current(play,a.event).is_none()){s.active=None;}
     let SessionFrameAuthority::Host{network,..}=&tick.session.authority else{return;};
@@ -56,14 +84,14 @@ pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick
         if s.frontier.is_some_and(|(b,n)|b==event.binding&&n>=event.command_sequence){continue;}
         // Observe once even if current art/scene later declines the puff.
         s.frontier=Some((event.binding,event.command_sequence));
-        if pose_current(play,event).is_some(){s.active=Some(Active{event,seen:Instant::now(),witness:None});}
+        if pose_current(play,event).is_some(){s.active=Some(Active{event,seen:Instant::now(),witness:None,cue_consumed:false});}
         else{s.active=None;}
     }
 }
 /// The existing shared draw must defer (not draw twice) while this Host has
 /// a current brief accepted-puff candidate. Late scene decides actual art.
 pub(super) fn wants_late(world:&World)->bool{
-    world.get_resource::<RemoteBreath>().and_then(|s|s.active)
+    world.get_resource::<RemoteBreath>().filter(|s|s.observed_frame).and_then(|s|s.active)
         .is_some_and(|a|a.seen.elapsed()<LIFE&&world.get_resource::<NativeSessionPlay>().is_some_and(|p|pose_current(p,a.event).is_some()))
 }
 fn current_frame(world:&World,active:Active)->Option<LocalFrame>{
@@ -86,21 +114,38 @@ fn current_frame(world:&World,active:Active)->Option<LocalFrame>{
 pub(super) fn present_late(world:&mut World,mut open:impl FnMut(&mut World,LocalFrame,Vec3,f32)->bool){
     if !world.contains_resource::<RemoteBreath>(){return;}
     world.resource_scope(|world,mut s:Mut<RemoteBreath>|{
-        let Some(mut active)=s.active.take()else{return;};
-        let age=active.seen.elapsed();if age>=LIFE{return;}
-        let visible={let mut cameras=world.query_filtered::<&Camera,With<GlobalCamera>>();cameras.single(world).ok().is_some_and(|c|c.is_active)}
-            &&{let mut windows=world.query_filtered::<&Window,With<PrimaryWindow>>();windows.single(world).ok().is_some_and(|w|w.focused)};
-        if !visible{return;}
-        let Some(frame)=current_frame(world,active)else{return;};
-        let Some(outlet)=remote_player::original_breath_outlet(world,active.event.binding,active.witness)else{return;};
+        let Some(mut active)=s.active.take().filter(|_|s.observed_frame)else{s.stop_voice(world);return;};
+        let identity=(active.event.binding,active.event.command_sequence);
+        let gain=world.get_resource::<GlobalVolume>().map_or(1.,|v|v.volume.to_linear());
+        if s.voice.as_ref().is_some_and(|v|v.identity!=identity||v.gain!=gain||!gain.is_finite()||gain<=0.
+            ||v.started.elapsed()>=VOICE_LIMIT||world.get_entity(v.entity).is_err()){s.stop_voice(world);}
+        let age=active.seen.elapsed();
+        if age>=LIFE&&s.voice.is_none(){return;}
+        let listener={let mut cameras=world.query_filtered::<(&Camera,&GlobalTransform),With<GlobalCamera>>();
+            cameras.single(world).ok().filter(|(c,_)|c.is_active).map(|(_,t)|t.translation()).filter(|p|p.is_finite())};
+        let Some(listener)=listener else{s.stop_voice(world);return;};
+        let focused={let mut windows=world.query_filtered::<&Window,With<PrimaryWindow>>();windows.single(world).ok().is_some_and(|w|w.focused)};
+        if !focused{s.stop_voice(world);return;}
+        let Some(frame)=current_frame(world,active)else{s.stop_voice(world);return;};
+        let Some(outlet)=remote_player::original_breath_outlet(world,active.event.binding,active.witness)else{s.stop_voice(world);return;};
         // Real original scarf surface, outward from this actual published
         // marker/body basis. The millimetre-scale offset avoids self clipping.
         // This is a short neutral breath cloud, NOT a ray to any accepted hit.
         let start=outlet.point+outlet.forward*OUTSIDE_M;let end=start+outlet.forward*SPAN_M;
         let center=(start+end)*0.5;
-        if !center.is_finite()||!open(world,frame,center,OPEN_RADIUS_M){return;}
-        let Some(mut pool)=world.get_resource_mut::<SharedToolEffects>()else{return;};
-        if !pool.submit(SharedToolStroke{id:"atem",start,end,width:WIDTH_M,phase:age.as_secs_f32(),opacity:0.88}){return;}
-        active.witness=Some(outlet.witness);s.active=Some(active);
+        if !center.is_finite()||!open(world,frame,center,OPEN_RADIUS_M){s.stop_voice(world);return;}
+        if age<LIFE {
+            // Exactly one admitted and re-proved remote activation cue, even
+            // if the optional effect pool is full/off. Never restart on mute,
+            // bank loss, an old event or an adjacent/fabricated contact.
+            if !active.cue_consumed{active.cue_consumed=true;s.cue(world,identity,listener.distance(outlet.point),gain);}
+            if global_tool_presentation::late_configured_paint_enabled(world){
+                if let Some(mut pool)=world.get_resource_mut::<SharedToolEffects>(){
+                    let _=pool.submit(SharedToolStroke{id:"atem",start,end,width:WIDTH_M,phase:age.as_secs_f32(),opacity:0.88});
+                }
+            }
+        }
+        active.witness=Some(outlet.witness);
+        if age<LIFE||s.voice.is_some(){s.active=Some(active);}
     });
 }

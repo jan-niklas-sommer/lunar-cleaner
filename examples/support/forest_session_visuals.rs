@@ -12,6 +12,8 @@ mod native_sky;
 mod native_ssao;
 #[path="forest_session_remote_player.rs"]
 pub(super) mod remote_player;
+#[path="forest_session_remote_breath.rs"]
+mod remote_breath;
 #[path="forest_session_snow_material.rs"]
 mod native_snow_material;
 #[path="forest_session_object_wetness.rs"]
@@ -221,6 +223,15 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
             .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
     native_ssao::install_if_requested(app).expect("valid explicit native SSAO candidate setting");
     remote_player::install(app);
+    remote_breath::install(app);
+    app.add_systems(PostUpdate,present_remote_breath.after(native_object_scene)
+        .after(native_book::NativeBookVisibilityReady)
+        .after(bevy::transform::TransformSystems::Propagate)
+        // Current neutral proof reads live native bounds/meshes itself. The
+        // same late paint must finish BEFORE AssetEventSystems, therefore
+        // cannot depend on Bevy's later global CalculateBounds set.
+        .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
+        .in_set(global_tool_presentation::LateConfiguredPaint));
     if weather_assets {
         let radius=RADIUS as f32;
         let half=(radius*0.29).clamp(8.,58.);
@@ -240,6 +251,7 @@ fn setup_visor(world:&mut World) {
 }
 fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
     remote_player::clear(world);
+    remote_breath::clear(world);
     state.tool_input=None;state.host_direct_source=None;state.guest_pending=None;state.guest_frontier=None;state.guest_tail=None;state.guest_presented=None;state.prepared=None;state.prepared_ground=false;state.heat_volume.clear();state.mounted_id=None;state.weather=None;
     state.weather_frame=None;state.adjusted=None;state.wind=None;state.guest_binding=None;state.reset_living=false;
     state.living.clear(world);
@@ -291,14 +303,23 @@ pub(super) fn end_session(world:&mut World) {
     world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {clear_owner_views(world,&mut state);state.active=false;});
 }
 pub(super) fn begin_frame(world:&mut World) {
+    remote_breath::begin_frame(world);
     if let Some(mut state)=world.get_resource_mut::<NativeVisualSession>() {state.tool_input=None;state.host_direct_source=None;state.guest_presented=None;state.prepared=None;state.prepared_ground=false;}
 }
 /// Actual selected catalog, confirmed post-dispatch camera and current target.
 /// No second tool pulse clock, aim query, contact authority or borrowed receipt.
 pub(super) fn record_tool(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick,input:ControlFrame,frame:LocalFrame,ready:bool) {
     water_rings::record(world,play,tick,input,frame,ready);
-    let Some(state)=world.get_resource::<NativeVisualSession>() else{return;};
-    if !state.active||!ready||input.simulation_paused||!input.local.controls_enabled||input.local.shop_open
+    let Some(active)=world.get_resource::<NativeVisualSession>().map(|state|state.active) else{return;};
+    // One actual post-dispatch Host event stream, independent of the observing
+    // player's local held/tool mount. Visibility is re-proved in PostUpdate.
+    if active {
+        remote_breath::record(world,play,tick);
+        if input.simulation_paused||!input.local.controls_enabled||input.local.shop_open {
+            remote_breath::suspend_frame(world);
+        }
+    }
+    if !active||!ready||input.simulation_paused||!input.local.controls_enabled||input.local.shop_open
         || play.fatal_visual||tick.session.authority_fault.is_some()||play.bridge.fault().is_some() {
         if input.simulation_paused||!input.local.controls_enabled||input.local.shop_open||play.fatal_visual||play.bridge.fault().is_some(){
             let mut state=world.resource_mut::<NativeVisualSession>();state.guest_pending=None;state.guest_tail=None;
@@ -558,6 +579,21 @@ fn heat_submit(world:&mut World) {
         heat.begin(generation,frame,observer,quality,true);
         if let Some(obs)=HeatObservation::from_tool(HeatOwner {actor:1,mount:state.mount_generation},&prepared,frame,
             current.then_some(mounted.outlet_local).flatten(),if current{mounted.opacity}else{0.},proof.source_open,proof.contact_open) {let _=heat.submit(obs);}
+    });
+}
+/// Only a real still-current accepted remote candidate moves the existing
+/// shared paint draw later. Host configured producers still run in Update.
+pub(super) fn remote_breath_wants_late(world:&World)->bool{remote_breath::wants_late(world)}
+fn present_remote_breath(world:&mut World){
+    // The original avatar reader requires NativeVisualSession to be present
+    // in the World. Scope its one cache ONLY inside the neutral volume proof,
+    // after the exact current visible original scarf has been witnessed.
+    remote_breath::present_late(world,|w,frame,center,radius|{
+        if !w.get_resource::<NativeVisualSession>().is_some_and(|s|s.active){return false;}
+        w.resource_scope(|w,mut state:Mut<NativeVisualSession>|{
+            let generation=state.generation;
+            state.heat_volume.prove_neutral(w,generation,frame,center,radius)
+        })
     });
 }
 fn no_weather(state:&mut NativeVisualSession,weather:Option<&mut WeatherPresentation>,sky:&mut native_sky::SkyTargets) {
