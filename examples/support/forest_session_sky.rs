@@ -121,9 +121,10 @@ impl NativeSkyProjection {
         let orbit=if existing_orbit_skybox {((height-FULL_ATMOSPHERE_M)/(FULL_ORBIT_M-FULL_ATMOSPHERE_M)).clamp(0.,1.) as f32}else{0.};
         let painted=PaintedSky::from_weather(input,weather.shared.cloud_cover,orbit).map_err(str::to_owned)?;
         // Approved E252 clear/evening/night palette in continuous solar time.
-        // The real solar vector replaces the reference fixture directions;
-        // below horizon the existing rig fades its key, not spawning a fake
-        // moon or second sun. Snow/front shading comes only from E264 once.
+        // One existing key, first actual solar direction and then the approved
+        // gentle moon-like night art key in its exact anti-solar direction.
+        // No new celestial orbit, moon disk, weather clock or second light.
+        // Snow/front shading comes only from E264 once.
         let base=unweathered_rig(frame,elevation,instant.direction_to_sun);
         let rig=weather.adjust_rig(base).map_err(str::to_owned)?;
         Ok(NativeSkyFrame{phase_tick:stamp.phase_tick,local_phase:instant.local_phase(up).map_err(str::to_owned)?,input,painted,rig})
@@ -139,10 +140,31 @@ fn blend(a:CozyRig,b:CozyRig,t:f32,key_direction_body:DVec3)->CozyRig{
         fill_color:color(a.fill_color,b.fill_color,t),fill_brightness:mix(a.fill_brightness,b.fill_brightness,t),
         horizon_color:color(a.horizon_color,b.horizon_color,t),fog_near_m:mix(a.fog_near_m,b.fog_near_m,t),fog_far_m:mix(a.fog_far_m,b.fog_far_m,t)}
 }
+/// Shared genuine one-key directional contract for current optical readers.
+/// The anti-solar direction is an artistic full-moon-like night fill from the
+/// same immutable actual solar cycle, not an astronomical lunar orbit.
+/// Switching occurs only in a band where the guaranteed key lux is zero.
+pub(super) fn key_direction_sign(solar_elevation_deg:f32)->f32{
+    if solar_elevation_deg < -3.0 {-1.0}else{1.0}
+}
 fn unweathered_rig(frame:LocalFrame,elevation:f32,sun:DVec3)->CozyRig{
     let evening=CozyRig::development(CozyMood::ApricotEvening,frame);
     let day=CozyRig::development(CozyMood::ClearIceDay,frame);
     let night=CozyRig::development(CozyMood::PolarNight,frame);
     let daytime=blend(evening,day,smooth(6.,47.,elevation),sun);
-    blend(daytime,night,1.-smooth(-19.,-3.,elevation),sun)
+    // The original approved global fill/horizon/weather transitions remain.
+    let mut rig=blend(daytime,night,1.-smooth(-19.,-3.,elevation),sun);
+    if key_direction_sign(elevation)<0.0{
+        rig.key_direction_body=-sun;
+        rig.key_color=night.key_color;
+        // Approved PolarNight cap 750 lx before the existing horizon/weather
+        // attenuation. No luminous dusk handover: dark through -3..-4 deg,
+        // soft anti-solar intensity ramp only in genuine darker conditions.
+        rig.key_lux=night.key_lux*(1.-smooth(-16.,-4.,elevation));
+    }else{
+        // Explicit zero at the direction-switch point independent of the
+        // tiny difference between observer radial and current render tangent.
+        rig.key_lux*=smooth(-3.,0.,elevation);
+    }
+    rig
 }
