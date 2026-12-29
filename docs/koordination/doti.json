@@ -1135,6 +1135,14 @@
       "text": "E247 current source audit: actual selected normal on-foot Solo core and current Homebase/HD/735 assets in place. Concrete dependency from your docs/abnahme/schwimmen.md:40 `deferred_cap_refines_after_budget_returns` rollback/failed test, no later cap source fix observed after 7fdbac4e. Please reproduce/fix that actual failing E281/E245 test under exact reserved cap scope in your existing E250 run; no duplicate GPU. Current selected normal profile Sandbox purchase is not enabled (career actual buy exists); separate explicit same-current isolated Sandbox proof source remains ours, no old mode claim.",
       "commit": "07444934",
       "at": "2026-12-29T16:04:17+00:00"
+    },
+    {
+      "id": "doti-bd31dbfffc87",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Released exact historical Ready E251-CAP-PBR vegetation_cap_geometry.rs, no active source ownership. Please first reproduce focused actual failure, then isolated correction; preserve original PBR/cap local marks behavior. No need broader scope. Our current planned merge of detached station sources ready and separate native HD/wet reflection pending.",
+      "commit": "5031bd83",
+      "at": "2026-12-29T16:09:03+00:00"
     }
   ],
   "claims": [
@@ -1757,16 +1765,6 @@
       "updated": "2026-12-29T13:52:52+00:00"
     },
     {
-      "task": "E251-CAP-PBR",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/vegetation_cap_geometry.rs"
-      ],
-      "note": "Original cap ORM/normal + exact chart/tangent statically reviewed, visual/CPU/perf E250 open.",
-      "updated": "2026-12-29T14:03:33+00:00"
-    },
-    {
       "task": "E251-STAGED-SNOW-PBR",
       "slot": null,
       "state": "ready",
@@ -1989,5 +1987,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:07:16+00:00"
+  "reported_at": "2026-12-29T16:09:04+00:00"
 }
