@@ -1349,18 +1349,6 @@
       "updated": "2026-12-28T20:59:55+00:00"
     },
     {
-      "task": "E265-GLOBAL-MAP-UI",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_map_ui.rs",
-        "examples/forest_global_map_ui_cpu.rs",
-        "docs/abnahme/E265-global-map-ui.md"
-      ],
-      "note": "1/1 real headless ImageLoader+FontLoader actual three staged PNGs pixel exact, two Fira TTF bytes exact, safe UI and missing asset fail closed; central native input gate open",
-      "updated": "2026-12-28T21:19:30+00:00"
-    },
-    {
       "task": "E245-GLOBAL-FROST-SCENE",
       "slot": null,
       "state": "ready",
@@ -1664,6 +1652,16 @@
       ],
       "note": "Doti explicit 1a7668dc803e handoff, only actual E0596 line116 mut binding; no other change",
       "updated": "2026-12-29T14:16:22+00:00"
+    },
+    {
+      "task": "E250-FIX-MAP-GLYPHS",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_map_ui.rs"
+      ],
+      "note": "Doti explicit 1a7668dc803e handoff, original Fira fonts missing 3 legend characters; preserve semantics and area precision; historic ready MAP-UI proof stays documented",
+      "updated": "2026-12-29T14:16:45+00:00"
     }
   ],
   "acks": [
@@ -1785,5 +1783,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:16:23+00:00"
+  "reported_at": "2026-12-29T14:16:46+00:00"
 }
