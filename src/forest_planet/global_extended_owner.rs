@@ -21,7 +21,8 @@ use crate::{
     global_research::{self,AuthorityMode,DebitResult,FrozenResearchProfile,GlobalResearch,PaidRank,
         RankDebitQuote,ResearchAuthority,ResearchEffects,ResearchNode,ResearchQuote,ResearchReceipt,ResearchTrack},
     global_session_bridge::{ConsumedLocalGroundOffer,ExternalGroundCause,ExternalGroundRead,GlobalSessionBridge,
-        ExtendedReplicaCapture,HdNetworkActivationWitness,SessionRole,SessionStart,SessionTick},
+        ExtendedReplicaCapture,HdCombinedActivationWitness,HdNetworkActivationWitness,SessionRole,SessionStart,SessionTick},
+    global_session_controls::GlobalSessionControls,
     global_supply::{self,BuildKind,BuildLinks,BuildQuote,Building,BuildingId,ConsumerId,GasFieldId,ServiceNeed,ServiceRequest,
         ConsumedServiceGrant,InstalledServiceGrant,gas_generator::FrozenGasGeneratorTerms},
     global_world_time::{ConfirmedWorldFrame,WorldTimeSnapshot},global_object_frost::ObjectPresentationStamp,
@@ -1170,6 +1171,24 @@ impl ExtendedSessionOwner {
             return Err("foreign actual selected HD network Host activation owner".into());}
         Ok(())
     }
+    /// Only the actual one quarantined V17 Host may consume its local
+    /// original source/foot/spawn and expanded stationary support proof.
+    /// No peer ticket or second clock is opened until both owner and bridge
+    /// have passed their real release. Dynamic robot admission is separate.
+    pub(crate) fn release_hd_combined_host_activation(&mut self,bridge:&mut GlobalSessionBridge,controls:&mut GlobalSessionControls,
+        proof:&impl HdCombinedActivationWitness,station:&crate::native_station::CombinedStationPhysicalRead,native:&impl HdCombinedNativeSceneWitness,
+        terrain:&Arc<crate::terrain::ForestTerrain>,layout:&Arc<ForestLayout>,support:&crate::preview_world_support::WorldSupport,
+        plan:&NormalHomebasePlan)->Result<(),String>{
+        self.check_bridge_binding(bridge)?;
+        if !self.profiles.hd_combined_network_selected()||self.mode!=AuthorityMode::NormalHost||!self.station_activation_pending
+            ||!bridge.matches_hd_combined_activation(proof)||!station.matches_host_pending(bridge,self)
+            ||proof.hd_combined_station_terms()!=station.terms()||proof.hd_combined_paid_wings()!=station.stage().paid_wings().len()
+            ||self.industry.as_ref().is_none_or(|i|!i.robots().robots().is_empty())
+            ||!native.matches_host_pending(bridge,self,station){return Err("actual V17 native combined Host scene/owner proof incomplete".into());}
+        controls.bind_hd_combined_peer_support(bridge,proof,terrain,layout,support,plan)?;
+        controls.release_hd_combined_activation(bridge,proof)?;
+        self.station_activation_pending=false;Ok(())
+    }
     pub(crate) fn station_selection(&self)->Option<&FrozenStationSelection>{self.profiles.station.as_ref()}
     pub(crate) fn station_fleet_model_tag(&self)->Option<u64>{self.station_selection().map(FrozenStationSelection::fleet_model_tag)}
     pub(crate) fn station_fleet_model_terms(&self)->Option<&[u8]>{self.station_selection().map(FrozenStationSelection::fleet_model_terms)}
@@ -1201,9 +1220,13 @@ impl ExtendedSessionOwner {
             ||bridge.station_solo_world().is_some()&&!bridge.station_solo_pending()){
             return Err("quarantined actual station owner is read-only for staging".into());
         }
+        // V17 owner can continue reading its exact already paid stage at a
+        // closed live frame for normal floating-origin support maintenance
+        // and checkpoint proof. Publication/purchase remains separate, never
+        // inferred from a live station read or a connected Guest offer.
         let combined_read_only=self.profiles.hd_combined_network_selected()&&self.mode==AuthorityMode::NormalHost
-            &&self.station_activation_pending&&bridge.hd_network_quarantined()&&publication.is_none()&&bridge.extended_active_frame().is_none();
-        if self.mode!=AuthorityMode::NormalSolo&&!combined_read_only{return Err("actual station is local Solo only until combined Host publication proof".into());}
+            &&self.station_activation_pending==bridge.hd_network_quarantined()&&publication.is_none()&&bridge.extended_active_frame().is_none();
+        if self.mode!=AuthorityMode::NormalSolo&&!combined_read_only{return Err("actual station requires local Solo publication or closed combined Host read".into());}
         let selection=self.station_selection().ok_or("explicit actual station capability unavailable")?;
         let research=self.research.as_ref().ok_or("actual station research unavailable")?;
         let source=bridge.source_sequence().ok_or("missing actual station source")?;
@@ -1529,10 +1552,10 @@ impl ExtendedSessionOwner {
     pub(crate) fn offered_hd_combined_topology(&self,bridge:&GlobalSessionBridge)->Option<(crate::transport::SessionBinding,&HdCombinedStaticRead)>{
         self.check_bridge(bridge).ok()?;let(b,read)=self.host_hd_combined_topology_offer.as_ref()?;
         let(binding,c)=bridge.offered_host_hd_combined_topology()?;
-        (*b==binding&&read.matches_challenge(c)).then_some((*b,read))
+        (*b==binding&&read.matches_challenge(c)&&self.industry.as_ref()?.supply().confirmed_topology_revision()==read.revision).then_some((*b,read))
     }
-    /// ACK alone yields a pending read for the future actual native
-    /// physical proof producer. No grant function exists in this phase.
+    /// ACK alone yields a pending read for the actual native physical
+    /// proof producer; exact current static rows must still match.
     pub(crate) fn pending_hd_combined_topology_native_request(&self,bridge:&GlobalSessionBridge)->Result<Option<HostHdCombinedTopologyRequest>,String>{
         let Some((binding,c))=bridge.pending_host_hd_combined_topology_ack()else{return Ok(None);};
         let(b,offered)=self.offered_hd_combined_topology(bridge).ok_or("actual combined offer rows missing")?;
@@ -1542,6 +1565,16 @@ impl ExtendedSessionOwner {
         }
         Ok(Some(HostHdCombinedTopologyRequest{binding,challenge:c,current,view,clock,lifetime:self.ledger.authority_lifetime().clone()}))
     }
+    /// Exact current actual local scene plus typed original Station proof;
+    /// no raw ACK, hash-only comparison or missing dynamic robots accepted.
+    pub(crate) fn grant_hd_combined_topology(&self,bridge:&mut GlobalSessionBridge,station:&crate::native_station::CombinedStationPhysicalRead,
+        native:&impl HdCombinedNativeSceneWitness)->Result<bool,String>{
+        let current=self.pending_hd_combined_topology_native_request(bridge)?.ok_or("actual current V17 Host request missing")?;
+        if current.structural().requires_dynamic_robot_proof()||!station.matches_host_request(bridge,&current)
+            ||!native.matches_host_request(bridge,&current,station){return Err("actual combined Host native static/dynamic proof incomplete".into());}
+        bridge.grant_host_hd_combined_topology(current.binding,current.challenge,current.current.source,current.clock,current.current.revision,current.current.stamp)
+    }
+
     /// Actual typed current Host rows for the exact pending peer ACK. Only
     /// use this request to check original native roots/paid collision;
     /// neither ACK nor request grants controls.
@@ -1839,8 +1872,18 @@ impl GuestHdCombinedTopologyCandidate{
     pub(crate) fn structural(&self)->&HdCombinedStaticRead{&self.structural}
     pub(crate) fn view(&self)->&IndustryView{&self.view}
 }
-/// Guest typed read preparation. No writable local station/robot/industry,
-/// ACK sender, Grant producer, or native control installation is exposed.
+/// Actual native-only composite read; implementations must independently
+/// certify the visible original Industry root/geometry, exact current
+/// paid obstacles and local modality sources. Station is a separate opaque
+/// concrete read and the canonical owner/Guest frontier is rechecked here.
+/// No wire/boolean payload is a substitute for this native source witness.
+pub(crate) trait HdCombinedNativeSceneWitness{
+    fn matches_host_pending(&self,bridge:&GlobalSessionBridge,owner:&ExtendedSessionOwner,station:&crate::native_station::CombinedStationPhysicalRead)->bool;
+    fn matches_host_request(&self,bridge:&GlobalSessionBridge,request:&HostHdCombinedTopologyRequest,station:&crate::native_station::CombinedStationPhysicalRead)->bool;
+    fn matches_guest(&self,bridge:&GlobalSessionBridge,read:&GuestHdCombinedTopologyRead,station:&crate::native_station::CombinedStationPhysicalRead)->bool;
+}
+/// Guest typed read preparation. No writable local station/robot/industry.
+/// Only its actual current concrete native proof may send the reliable ACK.
 #[derive(Resource)]
 pub(crate) struct GuestHdCombinedTopologyRead{
     world:WorldIdentity,terms:IndustryViewTerms,station_stamp:u64,fleet_model_tag:u64,candidate:Option<GuestHdCombinedTopologyCandidate>,
@@ -1880,6 +1923,28 @@ impl GuestHdCombinedTopologyRead{
         let p=self.candidate.as_ref()?;let(b,c,_,_,lease)=bridge.guest_hd_combined_topology_frontier()?;
         (p.binding==b&&p.challenge==c&&Arc::ptr_eq(&p.lease,&lease)).then_some(p)
     }
+    pub(crate) fn acknowledge(&self,bridge:&mut GlobalSessionBridge,station:&crate::native_station::CombinedStationPhysicalRead,
+        native:&impl HdCombinedNativeSceneWitness)->Result<bool,String>{
+        let candidate=self.candidate(bridge).ok_or("actual combined Guest current offer missing")?;
+        let (binding,c,source,clock,lease)=bridge.guest_hd_combined_topology_frontier().ok_or("actual combined Guest current frontier missing")?;
+        if candidate.structural().requires_dynamic_robot_proof()||!station.matches_guest(bridge,self)
+            ||!native.matches_guest(bridge,self,station){return Err("actual combined Guest native static/dynamic proof incomplete".into());}
+        bridge.ack_guest_hd_combined_topology(binding,c,source,clock,&lease)
+    }
+    pub(crate) fn release_hd_combined_guest_activation(&self,bridge:&mut GlobalSessionBridge,controls:&mut GlobalSessionControls,
+        proof:&impl HdCombinedActivationWitness,station:&crate::native_station::CombinedStationPhysicalRead,native:&impl HdCombinedNativeSceneWitness)->Result<(),String>{
+        let candidate=self.candidate(bridge).ok_or("actual combined Guest current offer missing")?;
+        if candidate.structural().requires_dynamic_robot_proof()||!bridge.guest_hd_combined_topology_acknowledged()
+            ||!bridge.guest_industry_topology_control_ready()||!bridge.matches_hd_combined_activation(proof)
+            ||!station.matches_guest(bridge,self)||proof.hd_combined_station_terms()!=station.terms()
+            ||proof.hd_combined_paid_wings()!=station.stage().paid_wings().len()||!native.matches_guest(bridge,self,station){
+            return Err("actual combined Guest current native scene/Grant incomplete".into());}
+        controls.release_hd_combined_activation(bridge,proof)
+    }
+    pub(crate) fn revoke(&mut self,bridge:&mut GlobalSessionBridge)->Result<bool,String>{
+        self.candidate=None;bridge.revoke_guest_hd_combined_topology()
+    }
+
 }
 
 /// Actual outstanding Host request for a future native physical proof.

@@ -1544,6 +1544,10 @@ impl GlobalCoopHost {
         if self.hd_combined_topology_offer_needed()!=Some(binding){return Err("foreign current selected combined Host offer".into());}
         self.network.publish_hd_combined_topology_offer(binding,source,frame,revision,stamp,station,industry)
     }
+    pub(crate) fn grant_hd_combined_topology(&mut self,binding:SessionBinding,c:crate::transport::HdCombinedTopologyChallenge,revision:u64,stamp:u64)->Result<bool,String>{
+        if self.world.extended.as_ref().is_none_or(|i|i.hd_combined_network_terms().is_none()){return Err("foreign current combined Host Grant".into());}
+        self.network.grant_hd_combined_topology(binding,c,revision,stamp)
+    }
     pub(crate) fn revoke_hd_combined_topology(&mut self,binding:SessionBinding)->Result<bool,String>{
         if self.world.extended.as_ref().is_none_or(|i|i.hd_combined_network_terms().is_none()){return Err("foreign current selected combined Host revoke".into());}
         self.network.revoke_hd_combined_topology(binding)
@@ -2168,6 +2172,13 @@ impl GlobalCoopGuest {
     }
     pub(crate) fn take_hd_combined_topology_offer(&mut self)->Option<crate::transport::HdCombinedTopologyOffer>{
         self.hd_combined_topology_challenge()?;self.network.take_hd_combined_topology_offer()
+    }
+    pub(crate) fn hd_combined_topology_acknowledged(&self)->bool{
+        self.hd_combined_topology_challenge().is_some()&&self.network.hd_combined_topology_acknowledged()
+    }
+    pub(crate) fn ack_hd_combined_topology(&mut self,binding:SessionBinding,c:crate::transport::HdCombinedTopologyChallenge)->Result<bool,String>{
+        if self.hd_combined_topology_challenge()!=Some((binding,c))||self.surface().is_none(){return Err("foreign actual combined Guest ACK".into());}
+        self.network.ack_hd_combined_topology(binding,c)
     }
     pub(crate) fn revoke_hd_combined_topology(&mut self)->Result<bool,String>{
         if self.world.extended.as_ref().is_none_or(|i|i.hd_combined_network_terms().is_none()){return Err("foreign selected combined Guest revoke".into());}

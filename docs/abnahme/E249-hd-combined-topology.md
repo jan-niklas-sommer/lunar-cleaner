@@ -162,3 +162,48 @@ von Build/Tests/GPU; statische Quell-/Diff-Prüfung.
   ACK/Grant/Owner-Tick, keine V17-Aktivierung und kein Ready-Versprechen.
 
 Nur statische Quell-/Diff-Pruefung. Keine lokalen Builds, Tests oder GPU.
+
+
+## B4 – echter gemeinsamer Autoritaets-/ACK-/Grant-Kern (Quellstand)
+
+- V17 besitzt jetzt echte getrennte Host-/Guest-ACK-/Grant-Frontier auf
+  derselben verlaesslichen authentifizierten Verbindung; eine Grant-Nachricht
+  darf nur auf exakt aktuelle vorher gesendete native ACK folgen, erst der
+  erfolgreiche Send verschiebt die Host-Freigabe. Disconnect/Resume/Revoke
+  entfernen Offer, ACK und Grant, kein altes V15/V16-Frame entsperrt V17.
+- `GlobalSessionBridge::matches_hd_combined_activation` separater V17
+  Native-Witness mit exakten Original-Station-Terms und tatsaechlicher
+  Paid-Closure; alter V16-Witness allein bleibt unzureichend. Realer
+  Host-Start: `ExtendedSessionOwner::release_hd_combined_host_activation`
+  konsumiert konkrete `CombinedStationPhysicalRead` + aktuelle originale
+  native Composite-Scene + echten lokalen Foot/Spawn-Frontier und bindet
+  denselben kanonischen Peer-Support mit tatsaechlich bereits bezahlter
+  Original-Wing- und Base-Fahrzeugoberflaeche. Erst danach die eine Bridge-
+  Freigabe und derselbe Owner aus Quarantaene. Kein zweiter Welt-/Wallet-
+  Owner, kein separat angenommener Guest-Spawn, kein neuer Save-Fallback.
+- `WorldSupport::mirror_normal_station_from` uebertraegt nur die echten
+  bereits gebundenen begrenzten statischen Station-Kontaktdaten (inkl.
+  bereits gemessener Base-Arc); keine Dorf-/Frost-/Door-/Ledger-Kopie.
+  `GlobalPeerSupport` behaelt diesen Satz ueber seine regulare Residency.
+- `ExtendedSessionOwner::grant_hd_combined_topology` revalidiert den echten
+  aktuellen typisierten Pending-Host-ACK/-Request und native Original-
+  Station/Industry-Read. `GuestHdCombinedTopologyRead::acknowledge` und
+  `release_hd_combined_guest_activation` pruefen exakt dieselbe aktuelle
+  Bindung, Lease, Source/Clock, native Originale und beim lokalen Release
+  zusaetzlich die echte authentifizierte Grant-Nachricht. Keine dynamische
+  Robot-Paid-Row kann mit dem statischen Proof freigegeben werden. Aktuell
+  weiter separate echte Robot-/Fleet-/Jetpack-Dynamic-Proofs und native
+  Composite-Scene-Registrierung notwendig; kein vollstaendiger Koop-Pass.
+- Nur explizite `tick_scene_with_verified_combined_peer_support`-Route
+  nimmt den neuen kombinierten lokalen Original-Tree-/Station-/Industry-
+  Blocker und Spawn-Callback entgegen. Alter V16 remote tree-only Patch
+  darf V17 nicht freigeben. Ferner Peer bleibt bis zu einer echten
+  kombinierten Remote-Coverage stehen, Host bleibt lokal handlungsfaehig;
+  ausserhalb tatsaechlicher Nahszene kein Heat-/Movement-Fallback. Geraet-
+  Pose-/Clock-Transport bleibt vorhandene echte V6-Owner-Frame-Publikation.
+- `station_read` fuer einen exakt selektierten geschlossenen live V17 Host
+  ist ausschliesslich aktuelle kanonische Paid-Stage-/Source-Lesung fuer
+  rebasierte physische Originale/Checkpoint; keine neue Host-
+  PreparedStationPublication oder Kaufberechtigung dadurch.
+
+Nur statische Quell-/Diff-Pruefung. Keine lokalen Builds, Tests oder GPU.

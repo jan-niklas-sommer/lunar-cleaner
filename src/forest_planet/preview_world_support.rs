@@ -566,6 +566,19 @@ impl WorldSupport {
                 if i<expected_paid_wings{s.as_ref().is_some_and(|s|s.matches_plan(plan))}else{s.is_none()}
             })
     }
+    /// Copy only the exact existing bounded immutable paid original contact
+    /// geometry into the same selected canonical peer union. No resident
+    /// village, dynamic door, Frost, stage or payment authority is copied.
+    /// Both source and destination must own the same real selected Base.
+    pub(crate) fn mirror_normal_station_from(&mut self,source:&WorldSupport,plan:&NormalHomebasePlan,paid_wings:usize)->Result<(),String>{
+        if !source.normal_vehicle_support_ready(plan,paid_wings)||source.native_doors.is_some()||self.native_doors.is_some()
+            ||!self.normal_homebase||self.homebase.as_ref()!=Some(plan.base())
+            ||self.station_supports.iter().flatten().any(|r|!r.matches_plan(plan)){
+            return Err("foreign actual combined peer Station support mirror".into());
+        }
+        self.station_supports=source.station_supports.clone();
+        self.normal_base_vehicle=source.normal_base_vehicle.clone();Ok(())
+    }
     /// Cold/fresh placement only: broad original surface envelope proves
     /// definite exterior. An overlap is not a collision; a surface-only
     /// structural aggregate cannot prove interior occupancy for a teleport.

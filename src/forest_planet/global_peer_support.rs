@@ -181,11 +181,22 @@ impl GlobalPeerSupport {
     pub(crate) fn new_bound_normal(world:WorldIdentity,terrain:Arc<ForestTerrain>,layout:Arc<ForestLayout>,
         policy:PeerSupportPolicy,movement:&GlobalPeerMovement,plan:&NormalHomebasePlan,
         selected_plan:&[u8],fallback:HostSpawn,local_foot:DVec3)->Result<Self,String>{
+        Self::new_bound_normal_with_station(world,terrain,layout,policy,movement,plan,selected_plan,fallback,local_foot,None)
+    }
+    pub(crate) fn new_bound_combined(world:WorldIdentity,terrain:Arc<ForestTerrain>,layout:Arc<ForestLayout>,
+        policy:PeerSupportPolicy,movement:&GlobalPeerMovement,plan:&NormalHomebasePlan,selected_plan:&[u8],fallback:HostSpawn,
+        local_foot:DVec3,actual:&WorldSupport,paid_wings:usize)->Result<Self,String>{
+        Self::new_bound_normal_with_station(world,terrain,layout,policy,movement,plan,selected_plan,fallback,local_foot,Some((actual,paid_wings)))
+    }
+    fn new_bound_normal_with_station(world:WorldIdentity,terrain:Arc<ForestTerrain>,layout:Arc<ForestLayout>,
+        policy:PeerSupportPolicy,movement:&GlobalPeerMovement,plan:&NormalHomebasePlan,selected_plan:&[u8],fallback:HostSpawn,
+        local_foot:DVec3,station:Option<(&WorldSupport,usize)>)->Result<Self,String>{
         if !plan.matches(&terrain,&layout)||plan.frozen_selection_bytes().as_slice()!=selected_plan{
             return Err("foreign actual selected normal peer Base plan".into());
         }
         let mut out=Self::new_bound(world,terrain,layout,policy,movement)?;
         out.support.install_normal_homebase(&out.terrain,&out.layout,plan)?;
+        if let Some((actual,wings))=station{out.support.mirror_normal_station_from(actual,plan,wings)?;}
         // Prove the same actual selected local fallback on the real
         // canonical union *before* opening the Host ticket. No fake
         // pending SessionBinding, second terrain, or guessed floor.
@@ -204,6 +215,15 @@ impl GlobalPeerSupport {
         out.total_loaded=out.resident.len() as u64;
         out.normal_plan=Some(plan.clone());
         Ok(out)
+    }
+    /// Same peer owner, no current peers while a new paid stationary wing
+    /// is installed. Subsequent residency changes retain this exact support.
+    pub(crate) fn mirror_combined_station(&mut self,movement:&GlobalPeerMovement,plan:&NormalHomebasePlan,actual:&WorldSupport,wings:usize)->Result<(),String>{
+        self.check_movement(movement)?;
+        if self.normal_plan.as_ref()!=Some(plan)||!self.active.is_empty()||!self.pending.is_empty()||movement.active_count()!=0{
+            return Err("combined paid Station support cannot change during authenticated peer movement".into());
+        }
+        self.support.mirror_normal_station_from(actual,plan,wings)
     }
     pub(crate) fn matches_normal_source(&self,world:WorldIdentity,terrain:&ForestTerrain,layout:&ForestLayout,
         movement:&GlobalPeerMovement,plan:&NormalHomebasePlan)->bool{

@@ -1501,15 +1501,19 @@ impl HostIndustryTopology{
     }
 }
 /// Independent V17 current socket challenge on the existing reliable
-/// queue. This phase deliberately has NO physical grant producer.
+/// queue. Only the exact native owner proof may produce its Grant.
 #[derive(Default)]
 struct HostHdCombinedTopology{
     selected:bool,last_serial:u64,
     offer:Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>,
     ack:Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>,
+    grant:Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>,
 }
 impl HostHdCombinedTopology{
-    fn clear(&mut self){self.offer=None;self.ack=None;}
+    fn clear(&mut self){self.offer=None;self.ack=None;self.grant=None;}
+    fn ready(&self,binding:SessionBinding)->bool{
+        self.selected&&self.grant.is_some_and(|(b,c)|b==binding&&self.offer==Some((b,c))&&self.ack==Some((b,c)))
+    }
     fn accept_ack(&mut self,b:SessionBinding,c:transport::HdCombinedTopologyChallenge){
         if self.selected&&self.offer==Some((b,c)){self.ack=Some((b,c));}
     }
@@ -1940,8 +1944,8 @@ impl PreviewCoopHost {
     }
     pub(crate) fn industry_topology_locked(&self)->bool{(self.industry_topology.selected||self.hd_combined_topology.selected)&&self.active.is_some()}
     pub(crate) fn industry_topology_control_ready(&self,binding:SessionBinding)->bool{
-        // Combined static/dynamic native grant is intentionally unavailable.
-        self.active_binding()==Some(binding)&&self.industry_topology.ready(binding)&&!self.hd_combined_topology.selected
+        self.active_binding()==Some(binding)&&if self.hd_combined_topology.selected{self.hd_combined_topology.ready(binding)}
+            else{self.industry_topology.ready(binding)}
     }
     fn reset_industry_topology(&mut self){
         if self.industry_topology.selected||self.hd_combined_topology.selected{
@@ -2020,7 +2024,16 @@ impl PreviewCoopHost {
     }
     pub(crate) fn pending_hd_combined_topology_ack(&self)->Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>{
         let row=self.hd_combined_topology.ack?;
-        (self.offered_hd_combined_topology()==Some(row)).then_some(row)
+        (self.offered_hd_combined_topology()==Some(row)&&self.hd_combined_topology.grant.is_none()).then_some(row)
+    }
+    pub(crate) fn grant_hd_combined_topology(&mut self,binding:SessionBinding,c:transport::HdCombinedTopologyChallenge,
+        revision:u64,stamp:u64)->Result<bool,String>{
+        let Some((id,current))=self.active else{return Ok(false);};
+        if current!=binding||self.pending_hd_combined_topology_ack()!=Some((binding,c))
+            ||revision!=c.industry_revision||stamp!=c.static_stamp||self.sequence()<c.source
+            ||self.world_time_sent.is_none_or(|t|t.confirmed_frame<c.frame){return Err("combined HD Grant lacks exact current acknowledged challenge".into());}
+        self.link.send(id,transport::encode_hd_combined_topology_host_message(binding,transport::HdCombinedTopologyHostMessage::Grant(c)).map_err(error)?)?;
+        self.hd_combined_topology.grant=Some((binding,c));Ok(true)
     }
     pub(crate) fn revoke_hd_combined_topology(&mut self,binding:SessionBinding)->Result<bool,String>{
         let Some((id,current))=self.active else{return Ok(false);};
@@ -3482,9 +3495,17 @@ struct GuestHdCombinedTopology{
     selected:bool,last_serial:u64,
     offer:Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>,
     packet:Option<transport::HdCombinedTopologyOffer>,
+    ack:Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>,
+    grant:Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>,
 }
 impl GuestHdCombinedTopology{
-    fn clear(&mut self){self.offer=None;self.packet=None;}
+    fn clear(&mut self){self.offer=None;self.packet=None;self.ack=None;self.grant=None;}
+    fn ready(&self,binding:Option<SessionBinding>)->bool{
+        self.selected&&self.grant.is_some_and(|(b,c)|binding==Some(b)&&self.offer==Some((b,c))&&self.ack==Some((b,c)))
+    }
+    fn accept_grant(&mut self,b:SessionBinding,c:transport::HdCombinedTopologyChallenge){
+        if self.selected&&self.offer==Some((b,c))&&self.ack==Some((b,c)){self.grant=Some((b,c));}
+    }
     fn accept_offer(&mut self,p:transport::HdCombinedTopologyOffer){
         let b=p.binding();let c=p.challenge();
         if self.selected&&c.serial>self.last_serial{self.clear();self.last_serial=c.serial;self.offer=Some((b,c));self.packet=Some(p);}
@@ -3976,7 +3997,7 @@ impl PreviewCoopGuest {
     }
     pub(crate) fn industry_topology_selected(&self)->bool{self.industry_topology.selected||self.hd_combined_topology.selected}
     pub(crate) fn industry_topology_control_ready(&self)->bool{
-        if self.hd_combined_topology.selected{return false;} // no actual native proof yet
+        if self.hd_combined_topology.selected{return !self.recovering&&self.replica.is_some()&&self.hd_combined_topology.ready(self.binding);}
         if !self.industry_topology.selected{return true;}
         !self.recovering&&self.replica.is_some()&&self.industry_topology.ready(self.binding)
     }
@@ -3991,6 +4012,16 @@ impl PreviewCoopGuest {
         let packet=self.hd_combined_topology.packet.as_ref()?;
         if row!=(packet.binding(),packet.challenge()){self.hd_combined_topology.packet=None;return None;}
         self.hd_combined_topology.packet.take()
+    }
+    pub(crate) fn hd_combined_topology_acknowledged(&self)->bool{
+        self.hd_combined_topology_challenge().is_some_and(|row|self.hd_combined_topology.ack==Some(row))
+    }
+    pub(crate) fn ack_hd_combined_topology(&mut self,binding:SessionBinding,c:transport::HdCombinedTopologyChallenge)->Result<bool,String>{
+        if self.hd_combined_topology_challenge()!=Some((binding,c))||self.hd_combined_topology.packet.is_some(){
+            return Err("combined HD ACK requires exact taken current structural offer".into());}
+        if self.hd_combined_topology.ack==Some((binding,c)){return Ok(false);}
+        self.link.send(1,transport::encode_hd_combined_topology_guest_message(binding,transport::HdCombinedTopologyGuestMessage::Ack(c)).map_err(error)?)?;
+        self.hd_combined_topology.ack=Some((binding,c));Ok(true)
     }
     pub(crate) fn revoke_hd_combined_topology(&mut self)->Result<bool,String>{
         let old=self.hd_combined_topology.offer;self.hd_combined_topology.clear();
@@ -4379,9 +4410,9 @@ impl PreviewCoopGuest {
                 transport::HdCombinedTopologyHostMessage::Revoke(c)=>{
                     if self.hd_combined_topology.offer==Some((binding,c)){self.hd_combined_topology.clear();}
                 }
-                // No local native exact combined proof/ACK exists in this
-                // phase. A purported Grant cannot release any controls.
-                transport::HdCombinedTopologyHostMessage::Grant(_)=>{},
+                // Exact authenticated prior native ACK only. A raw or stale
+                // Grant does not resurrect a revoked presentation.
+                transport::HdCombinedTopologyHostMessage::Grant(c)=>self.hd_combined_topology.accept_grant(binding,c),
             }return Ok(None);
         }
         if transport::is_industry_topology_frame(bytes){

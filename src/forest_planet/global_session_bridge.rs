@@ -979,6 +979,13 @@ pub(crate) trait HdNetworkActivationWitness{
     fn hd_activation_frontier(&self)->&HdNetworkActivationFrontier;
     fn hd_verified_guest_spawn(&self)->Option<crate::global_peer_movement::HostSpawn>;
 }
+/// Separate V17 actual native source read. The concrete owner consumer
+/// additionally requires the original Station and combined scene witness;
+/// old on-foot V16 alone can never implement this paid-stage proof.
+pub(crate) trait HdCombinedActivationWitness:HdNetworkActivationWitness{
+    fn hd_combined_station_terms(&self)->&[u8];
+    fn hd_combined_paid_wings(&self)->usize;
+}
 #[derive(Resource)]
 pub struct GlobalSessionBridge {
     profile: GlobalSaveProfile,
@@ -1725,6 +1732,9 @@ impl GlobalSessionBridge {
         // V16 proves only the original on-foot scene. It is not proof of
         // paid Station wings, real combined industry topology or Fleet.
         if self.hd_combined_network_terms().is_some(){return false;}
+        self.matches_hd_activation_body(proof)
+    }
+    fn matches_hd_activation_body(&self,proof:&impl HdNetworkActivationWitness)->bool{
         let Some(current)=self.hd_network_activation_frontier()else{return false;};
         if &current!=proof.hd_activation_frontier(){return false;}
         match (current.role,proof.hd_verified_guest_spawn()){
@@ -1739,6 +1749,16 @@ impl GlobalSessionBridge {
             (SessionRole::Guest,None)=>current.binding.is_some()&&current.pose_sequence.is_some(),
             _=>false,
         }
+    }
+    pub(crate) fn matches_hd_combined_activation(&self,proof:&impl HdCombinedActivationWitness)->bool{
+        let Some((_,station,_))=self.hd_combined_network_terms()else{return false;};
+        proof.hd_combined_station_terms()==station&&proof.hd_combined_paid_wings()<=2
+            &&self.matches_hd_activation_body(proof)
+            &&(self.role()==SessionRole::Host||self.guest_industry_topology_control_ready())
+    }
+    pub(crate) fn release_hd_combined_activation(&mut self,proof:&impl HdCombinedActivationWitness)->Result<(),String>{
+        if !self.matches_hd_combined_activation(proof){return Err("foreign/stale actual native combined HD activation proof".into());}
+        self.hd_network_released=true;Ok(())
     }
     /// Only actual typed native proof plus identical current canonical
     /// selected frontier may consume the pending lifetime. Controls installs
@@ -1934,6 +1954,14 @@ impl GlobalSessionBridge {
         host.publish_world_time(clock,true)?;
         host.publish_hd_combined_topology_offer(binding,source,clock.confirmed_frame,revision,stamp,station,industry)
     }
+    pub(crate) fn grant_host_hd_combined_topology(&mut self,binding:SessionBinding,c:crate::transport::HdCombinedTopologyChallenge,
+        source:u64,clock:WorldTimeSnapshot,revision:u64,stamp:u64)->Result<bool,String>{
+        if self.hd_combined_network_terms().is_none()||self.pending_host_hd_combined_topology_ack()!=Some((binding,c))
+            ||self.extended_world_identity()!=Some(binding.world)||self.source_sequence()!=Some(source)||self.confirmed_world_time()!=Some(clock)
+            ||revision!=c.industry_revision||stamp!=c.static_stamp{return Err("combined HD Grant lacks exact current closed Host proof".into());}
+        let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("combined HD Grant requires actual Host".into());};
+        host.grant_hd_combined_topology(binding,c,revision,stamp)
+    }
     pub(crate) fn revoke_host_hd_combined_topology(&mut self,binding:SessionBinding)->Result<bool,String>{
         if self.hd_combined_network_terms().is_none()||self.host_industry_topology_binding()!=Some(binding){return Err("foreign current combined Host revoke".into());}
         self.host_configured.cancel_actor(crate::preview_coop::GUEST_PEER);
@@ -1954,6 +1982,17 @@ impl GlobalSessionBridge {
         self.guest_hd_combined_topology_frontier()?;
         let SessionAuthority::Guest{guest}=&mut self.authority else{return None;};
         guest.take_hd_combined_topology_offer()
+    }
+    pub(crate) fn guest_hd_combined_topology_acknowledged(&self)->bool{
+        self.guest_hd_combined_topology_frontier().is_some()
+            &&matches!(&self.authority,SessionAuthority::Guest{guest} if guest.hd_combined_topology_acknowledged())
+    }
+    pub(crate) fn ack_guest_hd_combined_topology(&mut self,binding:SessionBinding,c:crate::transport::HdCombinedTopologyChallenge,
+        source:u64,clock:WorldTimeSnapshot,lease:&Arc<()>)->Result<bool,String>{
+        let Some((b,current,s,t,l))=self.guest_hd_combined_topology_frontier()else{return Err("actual combined Guest challenge unavailable".into());};
+        if (b,current,s,t)!=(binding,c,source,clock)||!Arc::ptr_eq(&l,lease){return Err("foreign/stale actual combined Guest native proof".into());}
+        let SessionAuthority::Guest{guest}=&mut self.authority else{return Err("combined HD ACK requires actual Guest".into());};
+        guest.ack_hd_combined_topology(binding,c)
     }
     pub(crate) fn revoke_guest_hd_combined_topology(&mut self)->Result<bool,String>{
         if self.hd_combined_network_terms().is_none(){return Err("foreign combined Guest revoke".into());}
