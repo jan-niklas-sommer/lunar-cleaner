@@ -5,7 +5,7 @@ use super::*;
 use bevy::{camera::visibility::RenderLayers, ecs::system::SystemState,
     input_focus::{InputFocus, tab_navigation::TabNavigationPlugin}};
 use bevy_lunex::prelude::UiLunexPlugins;
-use cozy_menu::{BookData, CatalogItem, FieldIntent, FieldState, ForestBookAccess, ForestBookIntent, Page};
+use cozy_menu::{BookData, CatalogActionLabel, CatalogItem, FieldIntent, FieldState, ForestBookAccess, ForestBookIntent, Page};
 use preview_coop::TransportScope;
 use global_session_audio::MenuCue;
 use std::net::Ipv4Addr;
@@ -823,6 +823,8 @@ fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool)->Vec<CatalogIt
             Some(CatalogItem{id:tool.id.clone(),name:tool.name.clone(),illustration,
                 caption:offer.map_or_else(||"Gast: noch nicht freigegeben".into(),|o|format!("Max. {:.3} m²/s | {:.2} m",o.budget_m2/o.step_s,o.reach_m)),
                 price_label:if equipped{"Ausgeruestet".into()}else if owned{"Gemeinsamer Besitz".into()}else if let Some(o)=offer{format!("Preis {:.2} €",o.price)}else{"Nicht freigegeben".into()},
+                action_label:if offer.is_none(){CatalogActionLabel::Unavailable}else if equipped{CatalogActionLabel::Equipped}
+                    else if owned{CatalogActionLabel::Equip}else{CatalogActionLabel::PurchaseRequest},
                 available:ready&&!pending&&!equipped&&offer.is_some()&&(owned||affordable),
                 availability_label:if offer.is_none(){"Gast-Direktwerkzeug nicht verfuegbar".into()}else if pending{"Host-Bestaetigung steht aus".into()}
                     else if equipped{"Aktuell ausgeruestet".into()}else if !ready{"Aktueller Host-Katalog/Standort nicht bestaetigt".into()}
@@ -844,6 +846,7 @@ fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool)->Vec<CatalogIt
         Some(CatalogItem {id:tool.id.clone(),name:tool.name.clone(),illustration,
             caption,
             price_label:if owned {"Im Besitz".into()}else{format!("Preis {:.2} €",tool.price)},
+            action_label:CatalogActionLabel::PurchaseRequest,
             available:supported&&(owned||economy.sandbox()||economy.balance()>=tool.price),
             availability_label:if !supported {"Nicht verfuegbar".into()}else if owned {"Ausruestbar".into()}
                 else if economy.sandbox()||economy.balance()>=tool.price {"Kauf moeglich".into()}else{"Guthaben reicht nicht".into()},
@@ -852,7 +855,7 @@ fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool)->Vec<CatalogIt
 }
 fn catalog_same(a:&[CatalogItem],b:&[CatalogItem])->bool {
     a.len()==b.len()&&a.iter().zip(b).all(|(a,b)|a.id==b.id&&a.name==b.name&&a.caption==b.caption
-        &&a.illustration==b.illustration&&a.price_label==b.price_label&&a.available==b.available&&a.availability_label==b.availability_label)
+        &&a.illustration==b.illustration&&a.price_label==b.price_label&&a.action_label==b.action_label&&a.available==b.available&&a.availability_label==b.availability_label)
 }
 pub(super) fn book_sync(world:&mut World) {
     world.resource_scope(|world,mut owner:Mut<NativeBookController>|{
