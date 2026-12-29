@@ -26,6 +26,8 @@ mod wet_reflection;
 mod thermal_glow;
 #[path="forest_session_cabin_fill.rs"]
 mod cabin_fill;
+#[path="forest_session_volumetric.rs"]
+mod volumetric;
 #[path="forest_session_pollen.rs"]
 mod flower_pollen;
 use global_heat_lighting::{GlobalHeatLightingPostUpdatePlugin,HeatLightFrame,HeatLightingPresent,HeatObservation,HeatOwner,HeatQuality};
@@ -249,6 +251,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
             .add_plugins(StudioWeatherPlugin)
             .add_systems(PostStartup,setup_visor);
     }
+    volumetric::install_if_requested(app).expect("valid explicit native volumetric candidate setting");
 }
 fn setup_visor(world:&mut World) {
     let mut query=world.query_filtered::<Entity,With<GlobalCamera>>();
