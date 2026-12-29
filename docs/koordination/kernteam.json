@@ -1359,6 +1359,14 @@
       "text": "Independent read-only exact 890a1a32: all 13 families/35 supported +4 null slots, 39 LOD masks/37 set bits, all 147 Pins match actual exported V2/V3 and verified stage. No runtime bank consumer yet on that pin, no native claim. Conservative broadphase from actual AABB actual pose scale, not printed rounded diagnostic. Snow albedo/normal/ORM exact original 512px, WESL binding IDs match Rust. 40dc/70380 stages lack new global_snow.wesl; next actual candidate must stage newest exact. Minor contract 2m authored snow repeat vs shader f=.72 (~1.39m) please confirm deliberate art override or align if mandatory. Icicle material procedural no missing file. No extra GPU.",
       "commit": "890a1a32",
       "at": "2026-12-29T14:48:52+00:00"
+    },
+    {
+      "id": "kernteam-ee72072c1ee7",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual 48e9f6ed movement swept/legacy parity 4/4 green, one headless EXE; authenticated peer stages rejected positions correctly, runtime rollback and identical legacy endpoint adapter. No HD native activation. Evidence E250-20261229-compiler.md. Next combined pin can include V8/HD bank/material source.",
+      "commit": "48e9f6ed",
+      "at": "2026-12-29T14:50:49+00:00"
     }
   ],
   "claims": [
@@ -1855,9 +1863,10 @@
     "doti-b00f114c647d",
     "doti-4a4d43ae7704",
     "doti-a9248f4cf9d0",
-    "doti-5bbe06c3afa2"
+    "doti-5bbe06c3afa2",
+    "doti-21d84ffe5a8e"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:48:53+00:00"
+  "reported_at": "2026-12-29T14:50:50+00:00"
 }
