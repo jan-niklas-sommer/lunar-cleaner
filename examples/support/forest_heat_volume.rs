@@ -21,7 +21,19 @@ const RECEIVER_TOL_M:f32=0.02;
 const BOUND_MARGIN_M:f32=0.025;
 
 #[derive(Default,Clone,Copy)]
-pub(super) struct OpenHeatVolumes {pub source_open:bool,pub contact_open:bool}
+pub(super) struct OpenHeatVolumes {pub source_open:bool,pub contact_open:bool,pub source_region:Option<OpenSourceRegion>}
+/// Exact exposed portion of the already proven source sphere. Do not treat
+/// its exempt ground half-space as open air for an optical effect.
+#[derive(Clone,Copy)]
+pub(super) struct OpenSourceRegion(Sphere);
+impl OpenSourceRegion {
+    pub(super) fn center(self)->Vec3 {self.0.center}
+    pub(super) fn radius(self)->f32 {self.0.radius-BOUND_MARGIN_M}
+    pub(super) fn contains(self,point:Vec3)->bool {
+        point.is_finite()&&point.distance_squared(self.0.center)<self.radius().powi(2)
+            &&self.0.receiver.is_some_and(|(p,n)|(point-p).dot(n)>RECEIVER_TOL_M+0.02)
+    }
+}
 #[derive(Clone,Copy)]
 struct Box3 {lo:Vec3,hi:Vec3}
 impl Box3 {
@@ -111,7 +123,7 @@ impl HeatVolumeProbe {
         for (i,s) in [source,contact].into_iter().enumerate(){
             if open[i]{open[i]=s.is_some_and(|s|self.terrain_clearance(world,frame,s,&mut build_budget,&mut inspect_budget));}
         }
-        OpenHeatVolumes{source_open:open[0],contact_open:open[1]}
+        OpenHeatVolumes{source_open:open[0],contact_open:open[1],source_region:if open[0]{source.map(OpenSourceRegion)}else{None}}
     }
     /// Current neutral (no-hit) Hauch volume only. Reuses this exact same
     /// bounded solid scan and earth/snow mesh cache after the actual native

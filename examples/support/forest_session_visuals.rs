@@ -24,6 +24,8 @@ mod water_rings;
 mod wet_reflection;
 #[path="forest_session_thermal_glow.rs"]
 mod thermal_glow;
+#[path="forest_session_heat_shimmer.rs"]
+mod heat_shimmer;
 #[path="forest_session_cabin_fill.rs"]
 mod cabin_fill;
 #[path="forest_session_volumetric.rs"]
@@ -220,8 +222,15 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
         .add_plugins((global_tool_presentation::ToolPresentation(root),GlobalHeatLightingPostUpdatePlugin))
         .add_systems(PostStartup,close_global_tool_view)
         .add_systems(Update,submit_tool.after(native_book::book_sync).after(sync_snow).before(ToolPresent))
+        // The existing heat proof reads current transforms and live mesh
+        // bounds with its own bounded fallback. CalculateBounds is AFTER
+        // AssetEventSystems in Bevy 0.20.1; putting it here makes the thermal
+        // material update (after HeatLightingPresent, before AssetEventSystems)
+        // form a real schedule cycle.
         .add_systems(PostUpdate,heat_submit.after(native_object_scene)
-            .after(bevy::camera::visibility::VisibilitySystems::CalculateBounds).before(HeatLightingPresent))
+            .after(native_book::NativeBookVisibilityReady)
+            .after(bevy::transform::TransformSystems::Propagate)
+            .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate).before(HeatLightingPresent))
         .add_systems(Update,weather_tick.after(native_book::book_sync).after(sync_snow).before(apply_native_visual_rig).in_set(NativeWeatherReady))
         .add_systems(PostUpdate,weather_shelter::tick.after(native_object_scene).before(living_tick))
         .add_systems(PostUpdate,living_tick.after(native_object_scene)
@@ -252,6 +261,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
             .add_systems(PostStartup,setup_visor);
     }
     volumetric::install_if_requested(app).expect("valid explicit native volumetric candidate setting");
+    heat_shimmer::install_if_requested(app).expect("valid explicit native heat shimmer candidate setting");
 }
 fn setup_visor(world:&mut World) {
     let mut query=world.query_filtered::<Entity,With<GlobalCamera>>();
@@ -610,6 +620,7 @@ fn submit_tool(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
     });
 }
 fn heat_submit(world:&mut World) {
+    heat_shimmer::clear_pending(world);
     // Current propagated frame, not last Update's potentially stale transforms.
     // The existing mounted read and canonical contact remain the only sources.
     world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {
@@ -632,8 +643,14 @@ fn heat_submit(world:&mut World) {
         let proof=state.heat_volume.prove(world,generation,frame,&prepared,mounted,direct_ground);
         let mut heat=world.resource_mut::<HeatLightFrame>();
         heat.begin(generation,frame,observer,quality,true);
-        if let Some(obs)=HeatObservation::from_tool(HeatOwner {actor:1,mount:state.mount_generation},&prepared,frame,
-            current.then_some(mounted.outlet_local).flatten(),if current{mounted.opacity}else{0.},proof.source_open,proof.contact_open) {let _=heat.submit(obs);}
+        let owner=HeatOwner {actor:1,mount:state.mount_generation};
+        let submitted=HeatObservation::from_tool(owner,&prepared,frame,
+            current.then_some(mounted.outlet_local).flatten(),if current{mounted.opacity}else{0.},proof.source_open,proof.contact_open)
+            .is_some_and(|obs|heat.submit(obs));
+        drop(heat);
+        if submitted&&quality==HeatQuality::High&&current {
+            heat_shimmer::record(world,generation,owner,frame,mounted,proof.source_region);
+        }
     });
 }
 /// Only a real still-current accepted remote candidate moves the existing

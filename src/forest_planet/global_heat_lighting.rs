@@ -154,13 +154,26 @@ impl WarmState {
 /// No competing material copy or extra ember mesh.
 #[derive(Clone,Copy,Debug)]
 pub struct GlowSample { pub fraction:f32, pub tint:LinearRgba }
+/// Only the current actually observed exposed source, not a held input or
+/// previous contact. The native optical adapter still checks real geometry.
+#[derive(Clone,Copy)]
+pub(crate) struct HeatSourceRead {pub id:&'static str,pub outlet_body:DVec3,pub strength:f32,pub phase:f32}
 #[derive(Resource,Default)]
 pub struct GlobalHeatLighting {
     epoch:Option<u64>,
+    high_frame:Option<LocalFrame>,
     states:BTreeMap<HeatOwner,WarmState>,
     pub visible_lights:usize,
 }
 impl GlobalHeatLighting {
+    pub(crate) fn exposed_source(&self,owner:HeatOwner,epoch:u64,frame:LocalFrame)->Option<HeatSourceRead>{
+        if self.high_frame!=Some(frame)||self.epoch!=Some(epoch){return None;}
+        let source=self.states.get(&owner)?;
+        let outlet_body=source.outlet?;
+        (source.source_open&&outlet_body.is_finite()&&source.glow.is_finite()&&source.glow>0.015
+            &&source.flicker_phase.is_finite()).then_some(HeatSourceRead{id:source.tool,outlet_body,
+                strength:source.glow.clamp(0.,1.),phase:source.flicker_phase})
+    }
     pub fn glow(&self,owner:HeatOwner)->Option<GlowSample>{
         let s=self.states.get(&owner)?;
         let h=s.glow.clamp(0.,1.);
@@ -218,6 +231,7 @@ fn present(
         state.states.clear();
     }
     state.epoch=Some(submission.epoch);
+    state.high_frame=frame.filter(|_|dt.is_finite()&&submission.quality==HeatQuality::High);
     let mut candidates=Vec::with_capacity(MAX_OWNERS*2);
     if let Some(frame)=frame.filter(|_|dt.is_finite() && submission.quality!=HeatQuality::Off) {
         state.states.retain(|owner,_|submission.observations.iter().any(|o|o.owner==*owner));
