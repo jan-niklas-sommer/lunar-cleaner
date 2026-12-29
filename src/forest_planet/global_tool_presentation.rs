@@ -93,9 +93,13 @@ fn rebase_animation(animated: &mut runtime::Frame, old: LocalFrame, new: LocalFr
     if let Some(eye) = eye.filter(|e| e.rotation.is_finite()) {
         animated.eye = eye;
         animated.end = animated.end.and_then(|p| rebase_point(old, new, p));
-        animated.splash = animated
-            .splash
-            .and_then(|(p, t)| rebase_point(old, new, p).map(|p| (p, t)));
+        animated.splash = animated.splash.and_then(|(p, n, t)| {
+            Some((
+                rebase_point(old, new, p)?,
+                rebase_vector(old, new, n)?.try_normalize()?,
+                t,
+            ))
+        });
         animated.surface = animated.surface.and_then(|(p, n)| {
             rebase_point(old, new, p).zip(rebase_vector(old, new, n)?.try_normalize())
         });
@@ -365,7 +369,7 @@ mod adapter_tests {
         animator.reduced = true;
         animator.eye = Transform::from_xyz(0.2, 1.68, 0.1).looking_to(Vec3::NEG_Z, Vec3::Y);
         animator.end = Some(p);
-        animator.splash = Some((p, 0.1));
+        animator.splash = Some((p, n, 0.1));
         animator.surface = Some((p, n));
         animator.active = true;
         animator.id = "feuerstock";
@@ -398,13 +402,18 @@ mod adapter_tests {
             assert_eq!(a.id, "feuerstock");
             assert!(a.active && a.reduced && a.hot && a.splash.is_some());
             assert_eq!((a.age, a.opacity, a.flash), (0.07, 0.75, 0.42));
-            assert_eq!(a.splash.unwrap().1, 0.1);
+            assert_eq!(a.splash.unwrap().2, 0.1);
             let error = f.local_to_body(a.end.unwrap().as_dvec3()).distance(body);
             max_error = max_error.max(error);
             assert!(error < 2e-5);
             assert!(
                 f.local_to_body(a.splash.unwrap().0.as_dvec3())
                     .distance(body)
+                    < 2e-5
+            );
+            assert!(
+                (f.local_to_body(a.splash.unwrap().1.as_dvec3()) - f.origin_body())
+                    .distance(normal_body)
                     < 2e-5
             );
             let (point, normal) = a.surface.unwrap();

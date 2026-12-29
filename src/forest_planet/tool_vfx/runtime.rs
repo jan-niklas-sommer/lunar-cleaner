@@ -73,7 +73,7 @@ pub(super) struct Frame {
     pub(super) age: f32,
     pub(super) opacity: f32,
     width: Option<f32>,
-    pub(super) splash: Option<(Vec3, f32)>,
+    pub(super) splash: Option<(Vec3, Vec3, f32)>,
     pub(super) surface: Option<(Vec3, Vec3)>,
     pub(super) hot: bool,
     pub(super) flash: f32,
@@ -282,20 +282,42 @@ impl Frame {
         let new_free = free && self.previous == Aim::Idle;
         let touch = matches!(s.aim, Aim::Contact(_));
         self.age += dt;
-        // A short world-space accent belongs only to a confirmed change.
-        // Moving to a wall, another branch, bare ground or air cancels it.
+        // Only a fresh receipt at a verified visible plane can start heat.
+        // Allow tiny render-origin roundoff, not a new aim target.
+        const CONTACT_EPS_M: f32 = 0.002;
+        const CONTACT_NORMAL_DOT: f32 = 0.9995;
+        const CONTACT_FADE_S: f32 = 0.32;
+        let same_point = |a: Vec3, b: Vec3| {
+            a.is_finite() && b.is_finite() && a.distance_squared(b) <= CONTACT_EPS_M.powi(2)
+        };
+        let plane = surface.and_then(|(p, n)| {
+            let normal = n.try_normalize()?;
+            match s.aim {
+                Aim::Contact(point) if same_point(p, point) => Some((p, normal)),
+                Aim::Exposed if p.is_finite() => Some((p, normal)),
+                _ => None,
+            }
+        });
         self.splash = match s.aim {
-            Aim::Contact(point) if s.pulse => Some((point, 0.)),
-            Aim::Contact(point) => self.splash.and_then(|(p, t)| {
-                (t + dt < 0.32 && p.distance_squared(point) <= 0.25 * 0.25).then_some((p, t + dt))
+            Aim::Contact(_) if s.pulse => plane.map(|(p, n)| (p, n, 0.)),
+            Aim::Contact(_) | Aim::Exposed => self.splash.and_then(|(p, n, t)| {
+                let (current_p, current_n) = plane?;
+                (t + dt < CONTACT_FADE_S
+                    && same_point(p, current_p)
+                    && n.dot(current_n) >= CONTACT_NORMAL_DOT)
+                    .then_some((p, n, t + dt))
             }),
-            Aim::Idle => self
-                .splash
-                .and_then(|(p, t)| (t + dt < 0.32).then_some((p, t + dt))),
+            Aim::Idle => self.splash.and_then(|(p, n, t)| {
+                (t + dt < CONTACT_FADE_S).then_some((p, n, t + dt))
+            }),
             _ => None,
         };
-        self.hot = touch && self.splash.is_some();
-        self.flash = self.splash.map_or(0., |(_, t)| 1. - t / 0.32);
+        self.hot = (touch || s.aim == Aim::Exposed) && self.splash.is_some();
+        self.flash = if self.hot {
+            self.splash.map_or(0., |(_, _, t)| 1. - t / CONTACT_FADE_S)
+        } else {
+            0.
+        };
         let start = match trigger {
             Some(fired) if impulse => fired,
             Some(_) => !self.active && (free || touch),
@@ -321,6 +343,16 @@ impl Frame {
             // Complete the visible puff or strike on a one-frame tap. A
             // release can never start another pulse or prolong a held loop.
             self.active = impulse && self.active && self.age < s.interval.min(0.64);
+        }
+        // The existing painter uses the stroke endpoint/plane for its impact
+        // geometry. A matched fade stays on the original confirmed plane, even
+        // when the surface is now exposed. Never move an old accent to new aim.
+        if self.hot
+            && self.end.is_some()
+            && let Some((point, normal, _)) = self.splash
+        {
+            self.end = Some(point);
+            self.surface = Some((point, normal));
         }
         self.previous = s.aim;
         let envelope = if self.active {
@@ -379,6 +411,90 @@ mod tests {
     }
 
     #[test]
+    fn confirmed_contact_fade_stays_on_original_plane_or_is_suppressed() {
+        let p = Vec3::NEG_Z;
+        let n = Vec3::Z;
+        for &id in &IDS[..10] {
+            let mut f = Frame::default();
+            let fire_at = |f: &mut Frame, point, normal| {
+                f.step_with_action(
+                    sample(id, Aim::Contact(point), true),
+                    0.03,
+                    Some((point, normal)),
+                    Some(true),
+                );
+                assert!(f.hot && f.flash == 1.);
+                assert_eq!(f.splash, Some((point, normal, 0.)));
+            };
+            fire_at(&mut f, p, n);
+            // A legal new nearby aim is not confirmation of another melt.
+            let nearby = p + Vec3::X * 0.02;
+            f.step_with_action(
+                sample(id, Aim::Contact(nearby), false),
+                0.03,
+                Some((nearby, n)),
+                Some(false),
+            );
+            assert!(!f.hot && f.flash == 0. && f.splash.is_none());
+            fire_at(&mut f, p, n);
+            // Same point but a different plane (e.g. another branch face).
+            f.step_with_action(
+                sample(id, Aim::Contact(p), false),
+                0.03,
+                Some((p, Vec3::Y)),
+                Some(false),
+            );
+            assert!(!f.hot && f.flash == 0. && f.splash.is_none());
+            fire_at(&mut f, p, n);
+            // Permit tiny reprojection roundoff without moving the accent.
+            f.step_with_action(
+                sample(id, Aim::Exposed, false),
+                0.05,
+                Some((p + Vec3::X * 0.001, n)),
+                Some(false),
+            );
+            assert!(f.hot && f.flash > 0. && f.flash < 1.);
+            assert_eq!(f.end, Some(p));
+            assert_eq!(f.surface, Some((p, n)));
+            assert_eq!(f.splash, Some((p, n, 0.05)));
+            f.step_with_action(
+                sample(id, Aim::Exposed, false),
+                0.03,
+                Some((nearby, n)),
+                Some(false),
+            );
+            assert!(!f.hot && f.flash == 0. && f.splash.is_none());
+            // Returning to the old dry point cannot replay a lost receipt.
+            f.step_with_action(
+                sample(id, Aim::Exposed, false),
+                0.03,
+                Some((p, n)),
+                Some(false),
+            );
+            assert!(!f.hot && f.flash == 0. && f.splash.is_none());
+            fire_at(&mut f, p, n);
+            f.step_with_action(
+                sample(id, Aim::Exposed, false),
+                0.33,
+                Some((p, n)),
+                Some(false),
+            );
+            assert!(!f.hot && f.flash == 0. && f.splash.is_none());
+            // Neither a receipt without its plane nor a mismatched point can
+            // create an impact, even though its primary stroke may still start.
+            f.step_with_action(sample(id, Aim::Contact(p), true), 0.03, None, Some(true));
+            assert!(!f.hot && f.flash == 0. && f.splash.is_none());
+            f.step_with_action(
+                sample(id, Aim::Contact(p), true),
+                0.03,
+                Some((nearby, n)),
+                Some(true),
+            );
+            assert!(!f.hot && f.flash == 0. && f.splash.is_none());
+        }
+    }
+
+    #[test]
     fn missing_view_drops_held_stroke_and_contact_on_the_next_update() {
         let mut app = App::new();
         app.insert_resource(Time::<()>::default())
@@ -393,6 +509,9 @@ mod tests {
             Aim::Contact(Vec3::NEG_Z),
             true,
         ));
+        app.world_mut()
+            .resource_mut::<ToolView>()
+            .set_surface(Some((Vec3::NEG_Z, Vec3::Z)));
         app.update();
         let f = app.world().resource::<Frame>();
         assert!(f.active && f.end.is_some() && f.splash.is_some());
@@ -439,9 +558,13 @@ mod tests {
     fn quick_repress_drops_the_old_point_before_a_new_receipt() {
         let mut f = Frame::default();
         let hit = Aim::Contact(Vec3::NEG_Z);
-        f.step(sample("lava_gun", hit, true), 0.07);
+        f.step_with_surface(
+            sample("lava_gun", hit, true),
+            0.07,
+            Some((Vec3::NEG_Z, Vec3::Z)),
+        );
         f.step(sample("lava_gun", Aim::Idle, false), 0.016);
-        assert!(f.opacity > 0. && f.splash.is_some());
+        assert!(f.opacity > 0. && f.splash.is_some() && !f.hot && f.flash == 0.);
         let mut next = sample("lava_gun", Aim::Contact(Vec3::X), false);
         next.eye.rotation = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2);
         f.step(next, 0.016);
@@ -485,7 +608,11 @@ mod tests {
         assert!(!f.active && f.end.is_none());
         f.step(sample("lava_gun", Aim::Free, true), 0.1);
         assert!(f.active && f.splash.is_none());
-        f.step(sample("lava_gun", target, true), 0.1);
+        f.step_with_surface(
+            sample("lava_gun", target, true),
+            0.1,
+            Some((Vec3::NEG_Z, Vec3::Z)),
+        );
         assert!(f.splash.is_some());
         f.step(sample("lava_gun", Aim::Blocked, false), 0.01);
         assert!(f.splash.is_none() && f.end.is_none());
