@@ -68,6 +68,15 @@ mod remote_tools_wire;
 pub(crate) use remote_tools_wire::{RemoteHostToolsRequest,RemoteHostToolsReply,RemoteHostToolsFrame,
     RemoteHostToolStamp,RemoteHostToolEquipment,RemoteHostToolEvent,RemoteHostConfiguredLaunch,
     REMOTE_TOOLS_WIRE_VERSION,MAX_REMOTE_TOOLS_GUEST_BYTES,MAX_REMOTE_TOOLS_HOST_BYTES,REMOTE_TOOLS_EVENT_SLOTS};
+// V15 mandatory authenticated structural handshake. Same reliable TCP
+// queue, separate fixed layout; V14 stays optional and unchanged.
+#[path="global_industry_topology_wire.rs"]
+mod industry_topology_wire;
+pub(crate) use industry_topology_wire::{IndustryTopologyChallenge,IndustryTopologyOffer,IndustryTopologyGuestMessage,
+    IndustryTopologyHostMessage,INDUSTRY_TOPOLOGY_WIRE_VERSION,MAX_INDUSTRY_TOPOLOGY_GUEST_BYTES,
+    MAX_INDUSTRY_TOPOLOGY_HOST_BYTES,is_industry_topology_frame,industry_topology_frame_size_ok,
+    encode_industry_topology_offer,encode_industry_topology_host_message,encode_industry_topology_guest_message,
+    decode_industry_topology_host_message,decode_industry_topology_guest_message,industry_topology_body_frontier};
 pub const FOREST_WIRE_MAGIC: [u8; 8] = *b"FSTNET01";
 pub const FOREST_WIRE_VERSION: u32 = 1;
 /// Version 2 is reserved exclusively for movement intents and movement ACKs.
@@ -563,6 +572,7 @@ fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireE
         && version != REMOTE_BREATH_WIRE_VERSION
         && version != REMOTE_TOOLS_WIRE_VERSION
         && version != INDUSTRY_VIEW_WIRE_VERSION
+        && version != INDUSTRY_TOPOLOGY_WIRE_VERSION
     {
         return Err(WireError::WrongVersion { received: version });
     }
@@ -575,6 +585,10 @@ fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireE
     if version==REMOTE_TOOLS_WIRE_VERSION&&bytes.len()>remote_tools_limit{return Err(WireError::Oversize);}
     if version==INDUSTRY_VIEW_WIRE_VERSION {
         let limit=if role==GUEST_ROLE{HEADER_LEN+1}else{MAX_INDUSTRY_VIEW_WIRE_BYTES};
+        if bytes.len()>limit{return Err(WireError::Oversize);}
+    }
+    if version==INDUSTRY_TOPOLOGY_WIRE_VERSION {
+        let limit=if role==GUEST_ROLE{MAX_INDUSTRY_TOPOLOGY_GUEST_BYTES}else{MAX_INDUSTRY_TOPOLOGY_HOST_BYTES};
         if bytes.len()>limit{return Err(WireError::Oversize);}
     }
     if bytes[12] != role {
@@ -631,7 +645,7 @@ pub fn decode_guest(
     // Never let an unregistered/unsolicited v6 guest subscriber fall through
     // to legacy heat, movement or world-time postcard decoders.
     if is_fleet_frame(bytes)||is_story_request(bytes)||is_action_frame(bytes)||is_equipment_frame(bytes)
-        ||is_remote_host_breath_frame(bytes)||is_remote_host_tools_frame(bytes)||is_industry_view_frame(bytes){return Err(WireError::UnexpectedPacket);}
+        ||is_remote_host_breath_frame(bytes)||is_remote_host_tools_frame(bytes)||is_industry_view_frame(bytes)||is_industry_topology_frame(bytes){return Err(WireError::UnexpectedPacket);}
     let request = body_decode(body)?;
     validate_guest(&request)?;
     let version = match request {
@@ -690,7 +704,7 @@ pub fn decode_host(expected: SessionBinding, bytes: &[u8]) -> Result<HostPacket,
     // A v6 chassis/driver is not a v3 standing BodyPose. No fallback or
     // allocation through the legacy HostPacket enum for this separate lane.
     if is_fleet_frame(bytes)||is_story_request(bytes)||is_action_frame(bytes)||is_equipment_frame(bytes)
-        ||is_remote_host_breath_frame(bytes)||is_remote_host_tools_frame(bytes)||is_industry_view_frame(bytes){return Err(WireError::UnexpectedPacket);}
+        ||is_remote_host_breath_frame(bytes)||is_remote_host_tools_frame(bytes)||is_industry_view_frame(bytes)||is_industry_topology_frame(bytes){return Err(WireError::UnexpectedPacket);}
     if u32::from_le_bytes(bytes[8..12].try_into().unwrap()) == WORLD_TIME_WIRE_VERSION {
         // Decode only the small fixed-field status type, never a legacy Vec payload.
         if bytes.len() > MAX_WORLD_TIME_WIRE_BYTES { return Err(WireError::Oversize); }

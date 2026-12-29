@@ -665,6 +665,9 @@ fn connection_loop(
                     if bytes.len()<=receive_limit{let _=worker.try_industry_view_event(connection,&bytes);}
                     continue;
                 }
+                if transport::is_industry_topology_frame(&bytes)&&!transport::industry_topology_frame_size_ok(&bytes){
+                    return "Forest mandatory industry topology frame exceeds exact role/shape bound".into();
+                }
                 if bytes.len() > receive_limit {
                     return "Forest receive message exceeds role limit".into();
                 }
@@ -1478,6 +1481,22 @@ fn local_remote_tool_event(local:SessionBinding,action:&HostAction,read:DirectAc
     };
     Some(RemoteHostToolEvent::Direct{equipment,command_sequence:command,source_sequence:source,ray:read.ray,contact})
 }
+#[derive(Default)]
+struct HostIndustryTopology{
+    selected:bool,last_serial:u64,
+    offer:Option<(SessionBinding,transport::IndustryTopologyChallenge)>,
+    ack:Option<(SessionBinding,transport::IndustryTopologyChallenge)>,
+    grant:Option<(SessionBinding,transport::IndustryTopologyChallenge)>,
+}
+impl HostIndustryTopology{
+    fn clear(&mut self){self.offer=None;self.ack=None;self.grant=None;}
+    fn ready(&self,binding:SessionBinding)->bool{
+        !self.selected||self.grant.is_some_and(|(b,c)|b==binding&&self.offer==Some((b,c))&&self.ack==Some((b,c)))
+    }
+    fn accept_ack(&mut self,binding:SessionBinding,c:transport::IndustryTopologyChallenge){
+        if self.selected&&self.offer==Some((binding,c)){self.ack=Some((binding,c));}
+    }
+}
 #[derive(Resource)]
 pub struct PreviewCoopHost {
     link: Link,
@@ -1509,6 +1528,7 @@ pub struct PreviewCoopHost {
     story_requested:bool,
     industry_view_supported:bool,industry_view_requested:bool,
     industry_view_claim:Option<SessionBinding>,industry_view_attempt:Option<Instant>,
+    industry_topology:HostIndustryTopology,
     story_attempt:Option<Instant>,
     pose_sequence: u64,
     last_pose_tick: u64,
@@ -1742,6 +1762,7 @@ impl PreviewCoopHost {
             world_time_sent: None,
             story_supported:false,story_requested:false,story_attempt:None,
             industry_view_supported:false,industry_view_requested:false,industry_view_claim:None,industry_view_attempt:None,
+            industry_topology:HostIndustryTopology::default(),
             action_supported:false,action_requested:false,pending_object_actions:VecDeque::new(),
             remote_breath_supported:false,remote_breath_binding:None,remote_breath_pending:None,
             remote_tools:HostRemoteTools::default(),
@@ -1870,10 +1891,11 @@ impl PreviewCoopHost {
         self.assert_ledger(economy)?;
         let source=self.replica.sequence();
         let selected=economy.selected_index();
+        let topology_ready=self.industry_topology.ready(binding);
         let lane=self.equipment.as_mut().expect("actual active equipment lane");
         // Preflight catalogue/serial before any potential purchase.
         if lane.pending.is_some()||lane.refresh{let _=lane.snapshot(economy,source)?;}
-        lane.complete(economy,allowed==Some(binding));
+        lane.complete(economy,allowed==Some(binding)&&topology_ready);
         if economy.selected_index()!=selected{return Err("V9 purchase altered Host mount".into());}
         if lane.refresh{
             let snapshot=lane.snapshot(economy,source)?;
@@ -1882,6 +1904,72 @@ impl PreviewCoopHost {
             }
         }
         self.assert_ledger(economy)
+    }
+    pub(crate) fn install_industry_topology_support(&mut self,world:WorldIdentity)->Result<(),String>{
+        if world!=self.ticket.world||self.active.is_some()||self.industry_topology.selected
+            ||self.compact_authority().is_none()||self.compact_extended_configured.is_none(){
+            return Err("V15 requires inactive actual compact Extended Host".into());
+        }
+        self.industry_topology.selected=true;Ok(())
+    }
+    pub(crate) fn industry_topology_locked(&self)->bool{self.industry_topology.selected&&self.active.is_some()}
+    pub(crate) fn industry_topology_control_ready(&self,binding:SessionBinding)->bool{
+        self.active_binding()==Some(binding)&&self.industry_topology.ready(binding)
+    }
+    fn reset_industry_topology(&mut self){
+        if self.industry_topology.selected{
+            self.industry_topology.clear();self.guest_gate.aim=None;
+        }
+    }
+    pub(crate) fn industry_topology_offer_needed(&self)->Option<SessionBinding>{
+        if !self.industry_topology.selected||self.industry_topology.offer.is_some()||!self.world_time_enabled{return None;}
+        self.active_binding()
+    }
+    /// Real owner/native proof producer supplies the existing exact bounded
+    /// FRINDVW1 read and its typed immutable structural stamp. Same actual
+    /// Frost source and prior queued real V5 frame required. Reliable queue.
+    pub(crate) fn publish_industry_topology_offer(&mut self,binding:SessionBinding,stamp:u64,body:Vec<u8>)->Result<bool,String>{
+        let Some((id,current))=self.active else{return Ok(false);};
+        if current!=binding||self.industry_topology_offer_needed()!=Some(binding){
+            return Err("foreign or already offered industry topology challenge".into());
+        }
+        let(source,frame,revision)=transport::industry_topology_body_frontier(binding,&body).map_err(error)?;
+        if self.sequence()!=source{return Err("industry topology offer needs actual current Host Frost".into());}
+        if self.world_time_sent.is_none_or(|t|t.confirmed_frame!=frame){return Ok(false);}
+        let serial=self.industry_topology.last_serial.checked_add(1).ok_or("industry topology challenge exhausted")?;
+        let c=transport::IndustryTopologyChallenge{serial,source,frame,revision,stamp};
+        let bytes=transport::encode_industry_topology_offer(binding,c,body).map_err(error)?;
+        self.link.send(id,bytes)?;
+        self.industry_topology.last_serial=serial;self.industry_topology.offer=Some((binding,c));Ok(true)
+    }
+    pub(crate) fn pending_industry_topology_ack(&self)->Option<(SessionBinding,transport::IndustryTopologyChallenge)>{
+        let row=self.industry_topology.ack?;
+        (self.industry_topology.selected&&self.active_binding()==Some(row.0)
+            &&self.industry_topology.offer==Some(row)&&self.industry_topology.grant.is_none()).then_some(row)
+    }
+    /// Native caller must independently verify exact current immutable
+    /// owner rows and actual propagated original Host geometry before grant.
+    /// No grant merely from receipt of a Guest ACK or optional V14 panel.
+    pub(crate) fn grant_industry_topology(&mut self,binding:SessionBinding,c:transport::IndustryTopologyChallenge,
+        current_revision:u64,current_stamp:u64)->Result<bool,String>{
+        let Some((id,current))=self.active else{return Ok(false);};
+        if current!=binding||self.pending_industry_topology_ack()!=Some((binding,c))
+            ||current_revision!=c.revision||current_stamp!=c.stamp||self.sequence()<c.source
+            ||self.world_time_sent.is_none_or(|t|t.confirmed_frame<c.frame){
+            return Err("industry topology grant lacks exact current acknowledged challenge".into());
+        }
+        self.link.send(id,transport::encode_industry_topology_host_message(binding,transport::IndustryTopologyHostMessage::Grant(c)).map_err(error)?)?;
+        self.industry_topology.grant=Some((binding,c));Ok(true)
+    }
+    pub(crate) fn revoke_industry_topology(&mut self,binding:SessionBinding)->Result<bool,String>{
+        let Some((id,current))=self.active else{return Ok(false);};
+        if !self.industry_topology.selected||current!=binding{return Err("foreign industry topology revoke".into());}
+        let old=self.industry_topology.offer;
+        self.reset_industry_topology();
+        if let Some((b,c))=old.filter(|(b,_)|*b==binding){
+            self.link.send(id,transport::encode_industry_topology_host_message(b,transport::IndustryTopologyHostMessage::Revoke(c)).map_err(error)?)?;
+            return Ok(true);
+        }Ok(false)
     }
     pub(crate) fn install_industry_view_support(&mut self,world:WorldIdentity)->Result<(),String>{
         if world!=self.ticket.world||self.active.is_some()||self.industry_view_supported
@@ -2123,7 +2211,7 @@ impl PreviewCoopHost {
         self.object_sent = None;
         self.world_time_enabled = false;
         self.world_time_sent = None;
-        self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
+        self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.reset_industry_topology();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
         if let Some((id, _)) = self.active.take() {
             self.link.close(id);
         }
@@ -2549,7 +2637,7 @@ impl PreviewCoopHost {
         self.object_sent = None;
         self.world_time_enabled = false;
         self.world_time_sent = None;
-        self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
+        self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.reset_industry_topology();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
         self.pose_sequence = 0;
         self.last_pose_tick = 0;
         self.last_pose_at = None;
@@ -2580,7 +2668,7 @@ impl PreviewCoopHost {
             if self.compact_authority().is_none(){return Err("unsolicited compact paid lane on historical authority".into());}
             self.assert_ledger(economy)?;
             let request=transport::decode_compact_resume_request(binding,bytes).map_err(error)?;
-            self.reset_industry_view_binding();
+            self.reset_industry_view_binding();self.reset_industry_topology();
             self.send_compact_active(|binding,host|transport::encode_compact_resync_snapshot(binding,host,&request,transport::COMPACT_WIRE_FROST_LIMITS))?;
             return Ok(None);
         }
@@ -2602,6 +2690,15 @@ impl PreviewCoopHost {
                     if self.link.try_send_remote_tools(id,bytes)&&self.remote_tools.supported{
                         self.remote_tools.binding=Some(binding);
                     }
+                }
+            }return Ok(None);
+        }
+        if transport::is_industry_topology_frame(bytes){
+            if !self.industry_topology.selected{return Err("unsolicited mandatory industry topology message".into());}
+            match transport::decode_industry_topology_guest_message(binding,bytes).map_err(error)?{
+                transport::IndustryTopologyGuestMessage::Ack(c)=>self.industry_topology.accept_ack(binding,c),
+                transport::IndustryTopologyGuestMessage::Revoke(c)=>{
+                    if self.industry_topology.offer==Some((binding,c)){self.reset_industry_topology();}
                 }
             }return Ok(None);
         }
@@ -2630,6 +2727,9 @@ impl PreviewCoopHost {
             return Ok(None);
         }
         let request = transport::decode_guest(binding, bytes).map_err(error)?;
+        if !self.industry_topology.ready(binding)&&matches!(*request.request(),GuestRequest::Movement(_)|GuestRequest::Heat(_)){
+            return Err("mandatory industry topology not granted; Guest controls refused".into());
+        }
         if self.fleet_pose_capability()&&!self.fleet_peer_ready()
             &&matches!(*request.request(),GuestRequest::Movement(_)|GuestRequest::Heat(_)) {
             return Err("fleet world requires authenticated v6 pose subscription before controls".into());
@@ -2901,6 +3001,9 @@ impl PreviewCoopHost {
             }
             return Ok(None);
         }
+        if !self.industry_topology.ready(binding)&&!matches!(request.request(),GuestEquipmentRequest::Refresh){
+            return Err("mandatory industry topology not granted; Guest equipment order/activation refused".into());
+        }
         let lane=self.equipment.as_mut().filter(|e|e.binding==binding&&e.mode==mode&&e.serial>0).ok_or("equipment capability not negotiated/ready")?;
         match request.request(){
             GuestEquipmentRequest::Refresh=>{lane.refresh=true;return Ok(None);}
@@ -2994,6 +3097,9 @@ impl PreviewCoopHost {
         observe:&mut Option<&mut dyn FnMut(&FrostSurface,&ReplicaDelta,&BeforeTiles)>,
         router:&mut Option<&mut dyn RoutedHostHeat>)->Result<Option<HostEvent>,String>{
         let request=transport::decode_action_request(binding,bytes).map_err(error)?;
+        if !self.industry_topology.ready(binding)&&matches!(request.request(),GuestActionRequest::Activate{..}){
+            return Err("mandatory industry topology not granted; Guest action refused".into());
+        }
         let GuestActionRequest::Activate{hint,..}=request.request() else{
             let response=if self.action_supported{self.action_requested=true;HostActionReply::Ready}else{HostActionReply::Unsupported};
             if let Ok(bytes)=transport::encode_action_reply(binding,response){let _=self.link.try_send_action_reply(id,bytes);}
@@ -3126,7 +3232,7 @@ impl PreviewCoopHost {
                     Err(e) => {
                         self.link.close(id);
                         self.active = None;
-                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
+                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.reset_industry_topology();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
                         events.push(HostEvent::Error(e));
                     }
                 },
@@ -3144,7 +3250,7 @@ impl PreviewCoopHost {
                 NetEvent::Closed(id, reason) => {
                     if self.active.is_some_and(|(active, _)| active == id) {
                         self.active = None;
-                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
+                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.reset_industry_topology();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
                         self.guest_gate.aim = None;
                         events.push(HostEvent::Disconnected(reason));
                     }
@@ -3270,6 +3376,29 @@ impl GuestEquipmentState{
 impl Default for GuestEquipmentState{fn default()->Self{Self{snapshot:None,snapshot_at:None,request_at:None,requested:false,unsupported:false,
     next_order:1,pending:None,last_result:None,last_action:None,sent:VecDeque::new(),proofs:VecDeque::new(),consumed:0,
     configured_flights:VecDeque::new(),due_proofs:VecDeque::new(),configured_clock:None}}}
+#[derive(Default)]
+struct GuestIndustryTopology{
+    selected:bool,last_serial:u64,
+    offer:Option<(SessionBinding,transport::IndustryTopologyChallenge)>,
+    packet:Option<transport::IndustryTopologyOffer>,
+    ack:Option<(SessionBinding,transport::IndustryTopologyChallenge)>,
+    grant:Option<(SessionBinding,transport::IndustryTopologyChallenge)>,
+}
+impl GuestIndustryTopology{
+    fn clear(&mut self){self.offer=None;self.packet=None;self.ack=None;self.grant=None;}
+    fn ready(&self,binding:Option<SessionBinding>)->bool{
+        !self.selected||self.grant.is_some_and(|(b,c)|binding==Some(b)&&self.offer==Some((b,c))&&self.ack==Some((b,c)))
+    }
+    fn accept_offer(&mut self,packet:transport::IndustryTopologyOffer){
+        let b=packet.binding();let c=packet.challenge();
+        if self.selected&&c.serial>self.last_serial{
+            self.clear();self.last_serial=c.serial;self.offer=Some((b,c));self.packet=Some(packet);
+        }
+    }
+    fn accept_grant(&mut self,binding:SessionBinding,c:transport::IndustryTopologyChallenge){
+        if self.selected&&self.offer==Some((binding,c))&&self.ack==Some((binding,c)){self.grant=Some((binding,c));}
+    }
+}
 #[derive(Resource)]
 pub struct PreviewCoopGuest {
     link: Link,
@@ -3304,6 +3433,7 @@ pub struct PreviewCoopGuest {
     story_opted:bool,
     industry_view_supported:bool,industry_view_opted:bool,
     industry_view_request_at:Option<Instant>,industry_view_received:Option<transport::IndustryViewPacket>,
+    industry_topology:GuestIndustryTopology,
     story_request_at:Option<Instant>,
     story_received:Option<(SessionBinding,u64,Vec<u8>)>,
     confirmed_pose: Option<HostPoseSnapshot>,
@@ -3350,6 +3480,7 @@ impl PreviewCoopGuest {
             world_time_frontier: None,
             story_opted:false,story_request_at:None,story_received:None,
             industry_view_supported:false,industry_view_opted:false,industry_view_request_at:None,industry_view_received:None,
+            industry_topology:GuestIndustryTopology::default(),
             confirmed_pose: None,
             recovering: false,
             dead_reported: false,
@@ -3446,7 +3577,7 @@ impl PreviewCoopGuest {
         if !self.equipment_opted||self.equipment.unsupported||self.recovering||self.replica.is_none(){return Ok(());}
         let Some(binding)=self.binding else{return Ok(());};
         if let Some((order,at))=self.equipment.pending{
-            if at.elapsed()>=ACTION_SUBSCRIBE_INTERVAL{
+            if self.industry_topology_control_ready()&&at.elapsed()>=ACTION_SUBSCRIBE_INTERVAL{
                 let bytes=transport::encode_equipment_request_for(binding,self.equipment_mode,GuestEquipmentRequest::Shop(order)).map_err(error)?;
                 // Attempt rate is bounded even when the reliable queue is full.
                 self.equipment.pending=Some((order,Instant::now()));let _=self.link.try_send_equipment_read(1,bytes);
@@ -3460,6 +3591,7 @@ impl PreviewCoopGuest {
         Ok(())
     }
     pub(crate) fn send_equipment_order(&mut self,kind:EquipmentOrderKind,index:usize)->Result<u64,String>{
+        self.require_industry_topology_control()?;
         if self.equipment.pending.is_some(){return Err("V9 shop order already pending".into());}
         let snapshot=*self.equipment_snapshot().ok_or("V9 catalogue not ready")?;
         if !self.equipment_mode.allows(index)||snapshot.offer(index).is_none(){return Err("equipment tool unavailable".into());}
@@ -3472,6 +3604,7 @@ impl PreviewCoopGuest {
         self.equipment.next_order=next;self.equipment.pending=Some((order,Instant::now()));Ok(sequence)
     }
     pub(crate) fn send_equipment_action(&mut self,hint:ActionHint)->Result<u64,String>{
+        self.require_industry_topology_control()?;
         if self.equipment.pending.is_some(){return Err("V9 shop selection pending".into());}
         let snapshot=*self.equipment_snapshot().ok_or("V9 equipment not ready")?;
         if self.equipment.sent.len()>=ACTION_PROOF_SLOTS{return Err("V9 action backpressure".into());}
@@ -3609,6 +3742,7 @@ impl PreviewCoopGuest {
         Ok(())
     }
     pub(crate) fn send_action(&mut self,hint:ActionHint)->Result<u64,String>{
+        self.require_industry_topology_control()?;
         if !self.action_ready(){return Err("V8 guest action not negotiated".into());}
         let binding=self.binding.ok_or("V8 guest missing binding")?;
         let sequence=self.next_sequence;
@@ -3658,7 +3792,7 @@ impl PreviewCoopGuest {
         self.object_received = None;
         self.world_time_requested = false;
         self.world_time_current = None;
-        self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();
+        self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();self.industry_topology.clear();
         self.confirmed_pose = None;
         self.recovering = false;
         self.dead_reported = false;
@@ -3675,7 +3809,7 @@ impl PreviewCoopGuest {
         self.object_received = None;
         self.world_time_requested = false;
         self.world_time_current = None;
-        self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();
+        self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();self.industry_topology.clear();
         self.confirmed_pose = None;
         self.last_heat = None;self.reset_action_binding();
         self.recovering = false;
@@ -3693,6 +3827,7 @@ impl PreviewCoopGuest {
         self.replica.as_ref().map(FrostGuest::area_m2)
     }
     fn send(&self, request: &GuestRequest) -> Result<(), String> {
+        if matches!(request,GuestRequest::Movement(_)|GuestRequest::Heat(_)){self.require_industry_topology_control()?;}
         let binding = self
             .binding
             .ok_or("Forest guest has not received trusted Welcome")?;
@@ -3732,6 +3867,59 @@ impl PreviewCoopGuest {
     }
     /// Explicit read-only coalesced request after actual Welcome and recovery.
     /// A new request is sent only on demand; no old enum/paid queue allocation.
+    pub(crate) fn install_industry_topology_support(&mut self,world:WorldIdentity)->Result<(),String>{
+        if world!=self.ticket.world||self.binding.is_some()||self.replica.is_some()
+            ||self.industry_topology.selected||self.compact_shape.is_none(){
+            return Err("V15 requires inactive actual compact Extended Guest".into());
+        }
+        self.industry_topology.selected=true;Ok(())
+    }
+    pub(crate) fn industry_topology_selected(&self)->bool{self.industry_topology.selected}
+    pub(crate) fn industry_topology_control_ready(&self)->bool{
+        if !self.industry_topology.selected{return true;}
+        !self.recovering&&self.replica.is_some()&&self.industry_topology.ready(self.binding)
+    }
+    fn require_industry_topology_control(&self)->Result<(),String>{
+        if !self.industry_topology_control_ready(){return Err("mandatory industry topology not granted".into());}
+        Ok(())
+    }
+    /// The actual reliable Offer stays pending until the current authenticated
+    /// monotone compact replica and real V5 clock reach its captured source.
+    /// Native then validates body/terms/topology and original geometry.
+    pub(crate) fn take_industry_topology_offer(&mut self)->Option<transport::IndustryTopologyOffer>{
+        if !self.industry_topology.selected||self.recovering{return None;}
+        let packet=self.industry_topology.packet.as_ref()?;let c=packet.challenge();
+        if self.binding!=Some(packet.binding())||self.industry_topology.offer!=Some((packet.binding(),c)){
+            self.industry_topology.packet=None;return None;
+        }
+        if self.sequence()?<c.source||self.confirmed_world_time()?.confirmed_frame<c.frame{return None;}
+        self.industry_topology.packet.take()
+    }
+    pub(crate) fn industry_topology_challenge(&self)->Option<(SessionBinding,transport::IndustryTopologyChallenge)>{
+        if self.recovering||!self.industry_topology.selected{return None;}
+        let row=self.industry_topology.offer?;
+        (self.binding==Some(row.0)&&self.sequence()? >= row.1.source
+            &&self.confirmed_world_time()?.confirmed_frame>=row.1.frame).then_some(row)
+    }
+    /// Caller only after actual original roots + physical collider readiness.
+    /// Receipt of Offer alone never ACKs or enables input.
+    pub(crate) fn ack_industry_topology(&mut self,binding:SessionBinding,c:transport::IndustryTopologyChallenge)->Result<bool,String>{
+        if self.industry_topology_challenge()!=Some((binding,c))||self.industry_topology.packet.is_some(){
+            return Err("industry ACK requires exact taken current structural offer".into());
+        }
+        if self.industry_topology.ack==Some((binding,c)){return Ok(false);}
+        self.link.send(1,transport::encode_industry_topology_guest_message(binding,transport::IndustryTopologyGuestMessage::Ack(c)).map_err(error)?)?;
+        self.industry_topology.ack=Some((binding,c));Ok(true)
+    }
+    pub(crate) fn revoke_industry_topology(&mut self)->Result<bool,String>{
+        let old=self.industry_topology.offer;
+        // Local controls stop BEFORE the reliable revoke is queued. A
+        // delayed old Grant cannot resurrect this removed challenge.
+        self.industry_topology.clear();
+        let Some((binding,c))=old.filter(|(b,_)|self.binding==Some(*b))else{return Ok(false);};
+        self.link.send(1,transport::encode_industry_topology_guest_message(binding,transport::IndustryTopologyGuestMessage::Revoke(c)).map_err(error)?)?;
+        Ok(true)
+    }
     pub(crate) fn install_industry_view_support(&mut self,world:WorldIdentity)->Result<(),String>{
         if world!=self.ticket.world||self.binding.is_some()||self.replica.is_some()
             ||self.industry_view_supported||self.compact_shape.is_none(){
@@ -3811,6 +3999,7 @@ impl PreviewCoopGuest {
         self.binding.is_some() && self.pose_requested
     }
     pub fn send_heat(&mut self, direction: DVec3) -> Result<u64, String> {
+        self.require_industry_topology_control()?;
         if self.action_opted||self.equipment_opted{return Err("V8/V9 guest cannot fall back to legacy heat".into());}
         if self.recovering {
             return Err("Forest guest is recovering authoritative state".into());
@@ -3831,6 +4020,7 @@ impl PreviewCoopGuest {
     /// Retries the same immutable heat command ID. Does not advance a frontier
     /// or invent a new budget; authoritative ACK/dedupe handles lost response.
     pub fn retry_last_heat(&self) -> Result<(), String> {
+        self.require_industry_topology_control()?;
         if self.equipment_opted{
             let binding=self.binding.ok_or("V9 guest missing binding")?;
             if self.equipment_snapshot().is_none(){return Err("V9 equipment not ready".into());}
@@ -3852,6 +4042,7 @@ impl PreviewCoopGuest {
     /// One independent ordered movement lane. Backpressure never advances the
     /// next sequence or drops already-enqueued heat/recovery commands.
     pub fn send_movement(&mut self, mut intent: GuestMovementIntent) -> Result<u64, String> {
+        self.require_industry_topology_control()?;
         if self.recovering {
             return Err("Forest guest is recovering authoritative state".into());
         }
@@ -3870,6 +4061,7 @@ impl PreviewCoopGuest {
         Ok(sequence)
     }
     pub fn retry_last_movement(&self) -> Result<(), String> {
+        self.require_industry_topology_control()?;
         self.send(
             self.last_movement
                 .as_ref()
@@ -3883,6 +4075,7 @@ impl PreviewCoopGuest {
         let after_sequence = self
             .sequence()
             .ok_or("Forest guest has no authoritative replica")?;
+        self.industry_topology.clear();
         if self.compact_shape.is_some(){
             let binding=self.binding.ok_or("no authenticated compact guest binding")?;
             let replica=self.replica.as_ref().ok_or("no actual compact guest replica")?;
@@ -4004,6 +4197,7 @@ impl PreviewCoopGuest {
     }
     fn incoming(&mut self, bytes: &[u8]) -> Result<Option<GuestEvent>, String> {
         let Some(binding) = self.binding else {
+            if transport::is_industry_topology_frame(bytes){return Err("mandatory industry topology before actual Welcome".into());}
             if transport::is_any_story_host_frame(bytes)||transport::is_story_request(bytes)||transport::is_action_frame(bytes)||transport::is_equipment_frame(bytes)
                 ||transport::is_remote_host_breath_frame(bytes)||transport::is_remote_host_tools_frame(bytes)||transport::is_industry_view_frame(bytes){return Ok(None);}
             let binding=if let Some((radius,resolution))=self.compact_shape{
@@ -4027,6 +4221,7 @@ impl PreviewCoopGuest {
             };
             self.fleet_lane=self.fleet_limits.clone().map(|limits|GuestFleetLane::new(binding,limits)).transpose()?;
             self.binding = Some(binding);
+            self.industry_topology.last_serial=0;
             self.last_session = binding.session;
             self.next_sequence = 1;
             self.last_heat = None;self.reset_action_binding();
@@ -4038,7 +4233,7 @@ impl PreviewCoopGuest {
             self.object_received = None;
             self.world_time_requested = false;
             self.world_time_current = None;
-            self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();
+            self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();self.industry_topology.clear();
             self.confirmed_pose = None;
             self.recovering = false;
             return Ok(Some(GuestEvent::Ready(binding)));
@@ -4051,6 +4246,18 @@ impl PreviewCoopGuest {
         if transport::is_remote_host_tools_frame(bytes){return Ok(self.incoming_remote_host_tools(binding,bytes));}
         if transport::is_action_frame(bytes){return Ok(self.incoming_action_reply(binding,bytes));}
         if transport::is_equipment_frame(bytes){return Ok(self.incoming_equipment_reply(binding,bytes));}
+        if transport::is_industry_topology_frame(bytes){
+            if !self.industry_topology.selected{return Err("unsolicited mandatory industry topology offer".into());}
+            let message=transport::decode_industry_topology_host_message(binding,bytes).map_err(error)?;
+            if self.recovering{return Ok(None);}
+            match message{
+                transport::IndustryTopologyHostMessage::Offer(packet)=>self.industry_topology.accept_offer(packet),
+                transport::IndustryTopologyHostMessage::Grant(c)=>self.industry_topology.accept_grant(binding,c),
+                transport::IndustryTopologyHostMessage::Revoke(c)=>{
+                    if self.industry_topology.offer==Some((binding,c)){self.industry_topology.clear();}
+                }
+            }return Ok(None);
+        }
         if transport::is_industry_view_frame(bytes){
             if self.industry_view_opted&&self.industry_view_binding()==Some(binding){
                 if let Ok((source,frame))=transport::industry_view_payload_frontier(binding,bytes){
@@ -4254,7 +4461,7 @@ impl PreviewCoopGuest {
             self.object_received = None;
             self.world_time_requested = false;
             self.world_time_current = None;
-            self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();
+            self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();self.industry_topology.clear();
             self.reset_action_binding();
             events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}|GuestEvent::EquipmentShop{..}|GuestEvent::EquipmentAction{..}|GuestEvent::ConfiguredLifecycle{..}|GuestEvent::RemoteHostBreath{..}|GuestEvent::RemoteHostTools{..}));
         }
@@ -4360,6 +4567,40 @@ mod tests {
         let mut paid=action_for(1);paid.credited_m2=0.01;
         paid.remember_remote_accepted_direct(binding,EquipmentWireMode::DirectV9,decision_for(1));
         assert!(paid.remote_accepted_direct().is_none());
+    }
+    #[test]
+    fn mandatory_industry_topology_needs_exact_offer_ack_grant_and_new_serial_after_reset(){
+        use super::*;
+        let b=SessionBinding::new(WorldIdentity{epoch:3,profile:7},GUEST_PEER,1).unwrap();
+        let other=SessionBinding::new(b.world,GUEST_PEER,2).unwrap();
+        let mut host=HostIndustryTopology::default();
+        let mut guest=GuestIndustryTopology::default();
+        assert!(host.ready(b)&&guest.ready(Some(b))); // historical default
+        host.selected=true;guest.selected=true;
+        assert!(!host.ready(b)&&!guest.ready(Some(b)));
+        let c=transport::IndustryTopologyChallenge{serial:1,source:8,frame:13,revision:0,stamp:97};
+        let mut raw=vec![0;80];raw[..8].copy_from_slice(b"FRINDVW1");raw[8..10].copy_from_slice(&1u16.to_le_bytes());
+        raw[12..20].copy_from_slice(&3u64.to_le_bytes());raw[20..28].copy_from_slice(&7u64.to_le_bytes());
+        raw[36..44].copy_from_slice(&8u64.to_le_bytes());raw[44..52].copy_from_slice(&13u64.to_le_bytes());
+        let make=|c|match transport::decode_industry_topology_host_message(b,
+            &transport::encode_industry_topology_offer(b,c,raw.clone()).unwrap()).unwrap(){
+            transport::IndustryTopologyHostMessage::Offer(o)=>o,_=>unreachable!()};
+        host.offer=Some((b,c));guest.accept_offer(make(c));
+        guest.accept_grant(b,c);host.accept_ack(other,c);
+        assert!(host.ack.is_none()&&!host.ready(b)&&!guest.ready(Some(b)));
+        // These are pure state-machine fixtures, not a native readiness
+        // witness: production sends ACK/grant only after actual proof.
+        guest.packet.take();guest.ack=Some((b,c));host.accept_ack(b,c);
+        assert!(!host.ready(b)&&!guest.ready(Some(b)));
+        host.grant=Some((b,c));guest.accept_grant(b,c);
+        assert!(host.ready(b)&&guest.ready(Some(b))&&!guest.ready(Some(other)));
+        host.clear();guest.clear();guest.accept_grant(b,c);host.accept_ack(b,c);
+        guest.accept_offer(make(c));
+        assert!(guest.offer.is_none()&&host.ack.is_none()&&!host.ready(b)&&!guest.ready(Some(b)));
+        let next=transport::IndustryTopologyChallenge{serial:2,..c};
+        guest.accept_offer(make(next));host.offer=Some((b,next));host.accept_ack(b,c);
+        assert_eq!(guest.offer,Some((b,next)));assert!(host.ack.is_none());
+        assert!(!host.ready(b)&&!guest.ready(Some(b)));
     }
     #[test]
     fn industry_view_has_independent_single_optional_queue(){

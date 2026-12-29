@@ -1395,6 +1395,32 @@ impl GlobalCoopHost {
     }
     /// V14 is an explicit matching-build opt-in for the actual compact
     /// Extended world only. It never grants Guest industry or wallet access.
+    /// V15 mandatory structural lane only on the exact selected compact
+    /// Extended world. No new default or implication from optional V14.
+    pub(crate) fn enable_industry_topology_v15(&mut self)->Result<(),String>{
+        if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()){
+            return Err("V15 requires actual compact Extended Host + WorldTime".into());
+        }
+        self.network.install_industry_topology_support(self.world.network)
+    }
+    pub(crate) fn industry_topology_locked(&self)->bool{self.network.industry_topology_locked()}
+    pub(crate) fn industry_topology_control_ready(&self,binding:SessionBinding)->bool{
+        self.network.industry_topology_control_ready(binding)
+    }
+    pub(crate) fn industry_topology_offer_needed(&self)->Option<SessionBinding>{self.network.industry_topology_offer_needed()}
+    pub(crate) fn publish_industry_topology_offer(&mut self,binding:SessionBinding,stamp:u64,body:Vec<u8>)->Result<bool,String>{
+        self.network.publish_industry_topology_offer(binding,stamp,body)
+    }
+    pub(crate) fn pending_industry_topology_ack(&self)->Option<(SessionBinding,crate::transport::IndustryTopologyChallenge)>{
+        self.network.pending_industry_topology_ack()
+    }
+    pub(crate) fn grant_industry_topology(&mut self,binding:SessionBinding,c:crate::transport::IndustryTopologyChallenge,
+        current_revision:u64,current_stamp:u64)->Result<bool,String>{
+        self.network.grant_industry_topology(binding,c,current_revision,current_stamp)
+    }
+    pub(crate) fn revoke_industry_topology(&mut self,binding:SessionBinding)->Result<bool,String>{
+        self.network.revoke_industry_topology(binding)
+    }
     pub(crate) fn enable_industry_view_v14(&mut self)->Result<(),String>{
         if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()){
             return Err("V14 requires actual compact Extended Host and canonical WorldTime".into());
@@ -1972,6 +1998,27 @@ impl GlobalCoopGuest {
         if self.guest_equipment_snapshot().is_none_or(|s|s.equipped!=expected)||self.guest_equipment_pending().is_some(){return Ok(None);}
         self.network.send_equipment_action(hint).map(Some)
     }
+    pub(crate) fn enable_industry_topology_v15(&mut self)->Result<(),String>{
+        if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()){
+            return Err("V15 requires actual compact Extended Guest + WorldTime".into());
+        }
+        self.network.install_industry_topology_support(self.world.network)
+    }
+    pub(crate) fn industry_topology_selected(&self)->bool{self.network.industry_topology_selected()}
+    pub(crate) fn industry_topology_control_ready(&self)->bool{
+        !self.industry_topology_selected()||self.surface().is_some()&&self.network.industry_topology_control_ready()
+    }
+    pub(crate) fn take_industry_topology_offer(&mut self)->Option<crate::transport::IndustryTopologyOffer>{
+        self.surface()?;self.network.take_industry_topology_offer()
+    }
+    pub(crate) fn industry_topology_challenge(&self)->Option<(SessionBinding,crate::transport::IndustryTopologyChallenge)>{
+        self.surface()?;self.network.industry_topology_challenge()
+    }
+    pub(crate) fn ack_industry_topology(&mut self,binding:SessionBinding,c:crate::transport::IndustryTopologyChallenge)->Result<bool,String>{
+        if self.surface().is_none(){return Err("V15 ACK requires current actual Guest Frost".into());}
+        self.network.ack_industry_topology(binding,c)
+    }
+    pub(crate) fn revoke_industry_topology(&mut self)->Result<bool,String>{self.network.revoke_industry_topology()}
     pub(crate) fn enable_industry_view_v14(&mut self)->Result<(),String>{
         if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()){
             return Err("V14 requires actual compact Extended Guest and canonical WorldTime".into());

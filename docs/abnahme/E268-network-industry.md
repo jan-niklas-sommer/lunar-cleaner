@@ -158,7 +158,52 @@ bounded comparison guard, not a measured runtime budget or native proof.
 Original geometry/placement validation itself remains the sole existing
 predicate, unchanged.
 
-Next mandatory structural exchange (separate selected negotiated capability):
+## Reliable mandatory V15 exchange (lower source candidate)
+
+V14 remains optional/drop-safe and is not repurposed as readiness.
+Explicit matching updated compact Extended builds can separately install
+V15 through the actual adapters (enable_industry_topology_v15); default
+OFF, no native activation in this package. The same FSTNET01 authenticated
+TCP socket and its existing ordered reliable queue carry a distinct fixed
+V15 role/header: Offer = exact serial/source/frame/revision/structural stamp
+challenge and bounded existing FRINDVW1 body (max 44,461 bytes total);
+Guest ACK/revoke and Host Grant/revoke are exact fixed 93-byte messages.
+The worker rejects malformed/oversize V15 before copying into the queue;
+no optional lane, silent drop or new socket. Historical V1-14 cannot decode
+it as a command; all prior formats/behaviors unchanged when unselected.
+Actual compact V12 Welcome and paid deltas precede the Offer in reliable
+order. Host sends only the exact current Frost source and already-queued
+actual V5 confirmed frame. Guest waits until the current same-binding
+monotone compact replica and real confirmed V5 clock reach captured
+source/frame. Present paid robots are refused before cloning the body.
+
+Host monotonic offer serial is allocated only after successful reliable
+enqueue; exact binding and five-field challenge retained in the lower
+lane. Guest takes one bounded actual Offer, independently must validate
+typed FRINDVW1 terms/rows and prepare native originals before it may call
+ACK. Host matches exact outstanding challenge; no readiness on ACK alone.
+Later actual owner/native caller independently validates its current exact
+frozen topology and original presentation before calling Grant, whose
+lower API also requires matching acknowledged revision/stamp/right binding.
+Guest enables its lower controls only after the actual matching Grant,
+never a prior ACK or optional V14. No acceptance on repeated/foreign grants.
+Local revoke invalidates readiness before enqueue; reliable peer revoke,
+new binding and same-binding V12 resync clear the previous lease and
+require a higher offer serial (reset serial only on actual new Welcome).
+Queue failure uses existing connection failure, not optional drop.
+
+Lower Host rejects V15 pre-grant movement, legacy heat, V8 activation and
+V9/10 Shop/Activate before command admission; pending shop frame completion
+cannot debit while revoked. Guest sends and retries of those same commands,
+including periodic V9 pending-order retry, are forbidden before actual
+Grant. Subscriptions, refresh, confirmed pose/object/time and recovery stay
+available for scene loading. No command sequence is granted by the
+structural lane. No new Host actual industry mutation or Guest controls
+selected yet: future bridge/controls must wire honest neutral/movement/shop
+suppression and cancel existing accepted configured guest effects/peer
+input on explicit structural loss. Do not silently resume from stale scene.
+
+Next actual structural exchange integration (mandatory native witness):
 Host freeze exact complete topology and actual binding before allowing
 Guest movement/heat; require Guest installation from the same existing
 IndustryPresentation original roots/connector paths and actual propagated
