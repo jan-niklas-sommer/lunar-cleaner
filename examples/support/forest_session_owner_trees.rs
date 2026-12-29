@@ -12,6 +12,7 @@ use std::collections::{BTreeMap,BTreeSet};
 mod surface;
 use surface::{OwnerTreePose,OwnerTreeSurface,OwnerTreeSurfaceCache,PublishedWoodWitness,SurfaceSweepStatus};
 pub(super) use surface::BodyTreeBox;
+use crate::preview_world_support::{VehicleContactBox,VehicleContactStatus,WorldSupport};
 const MAX_NEAR_TREES:usize=96;
 const MAX_QUERIED_TREES:usize=32;
 const PAD_M:f64=0.003; // conservative f32/model-query uncertainty; not a collider radius
@@ -55,6 +56,59 @@ impl OwnerTreeVehicleSweep {
             }}}
         }
         Ok(Self{broad,body_cells,appendages})
+    }
+    fn support_query(body:BodyTreeBox)->VehicleContactBox{
+        VehicleContactBox{center:body.center,axes:body.axes,half:body.half}
+    }
+    fn support_box(support:&WorldSupport,body:BodyTreeBox,budget:&mut OwnerTreeVehicleBudget)->OwnerTreeFootRead{
+        use OwnerTreeFootRead as R;
+        if !body.valid(){return R::Invalid;}
+        if budget.full(){return R::BudgetExceeded;}
+        budget.queries+=1;
+        let remaining=[8192-budget.nodes,8192-budget.triangles,65536-budget.intervals];
+        let result=support.normal_vehicle_box(Self::support_query(body),remaining);
+        budget.nodes=budget.nodes.saturating_add(result.visited_nodes);
+        budget.triangles=budget.triangles.saturating_add(result.tested_triangles);
+        budget.intervals=budget.intervals.saturating_add(result.interval_tests);
+        if budget.nodes>8192||budget.triangles>8192||budget.intervals>65536{return R::BudgetExceeded;}
+        match result.status{
+            VehicleContactStatus::Clear=>R::Clear,VehicleContactStatus::Blocked=>R::ConservativeBlocked,
+            VehicleContactStatus::Unavailable=>R::Unavailable,VehicleContactStatus::Invalid=>R::Invalid,
+            VehicleContactStatus::BudgetExceeded=>R::BudgetExceeded,
+        }
+    }
+    /// Real current normal Base/paid support: reuse exactly the same broad,
+    /// conservative subdivided cells and actual appendage enclosures as the
+    /// sole mechanical tree sweep. Only genuine broad overlap can be refined;
+    /// missing original/invalid/over-budget read must never become clear.
+    /// Caller must prove current live original source and exact paid support
+    /// prefix before this read, and share the SAME owner-frame sweep budget.
+    pub(super) fn sweep_support(&self,support:&WorldSupport,budget:&mut OwnerTreeVehicleBudget)->OwnerTreeFootRead{
+        use OwnerTreeFootRead as R;
+        match Self::support_box(support,self.broad,budget){
+            R::Clear=>{},R::ConservativeBlocked=>{
+                for &cell in &self.body_cells{
+                    let result=Self::support_box(support,cell,budget);if result.blocked(){return result;}
+                }
+            }
+            result=>return result,
+        }
+        for &part in &self.appendages{
+            let result=Self::support_box(support,part,budget);if result.blocked(){return result;}
+        }
+        R::Clear
+    }
+    /// Fresh/restore/recall placement ONLY: actual measured structural Base
+    /// surface envelope can prove definite exterior, not inferred watertight
+    /// interior. Broad overlap is not a movement collision, but without an
+    /// already collision-clear continuous predecessor no cold inside claim
+    /// is permitted. Every enclosing smaller cell/appendage must be outside.
+    /// Call in addition to the actual station/wood/terrain pose query.
+    pub(super) fn cold_base_exterior(&self,support:&WorldSupport)->bool{
+        let outside=|body:BodyTreeBox|support.normal_base_vehicle_exterior(Self::support_query(body));
+        let body=match outside(self.broad){Some(true)=>true,
+            Some(false)=>self.body_cells.iter().all(|&cell|outside(cell)==Some(true)),None=>false};
+        body&&self.appendages.iter().all(|&part|outside(part)==Some(true))
     }
 }
 /// The eventual sole Fleet input adapter keeps this one local budget across
