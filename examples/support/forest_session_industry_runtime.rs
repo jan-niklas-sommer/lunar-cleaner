@@ -48,10 +48,12 @@ pub(super) fn install_with_robot_tracks(app:&mut App,industry:bool,selected:Opti
     if industry{
         let bank=IndustryModels::load(app.world().resource::<AssetServer>());app.insert_resource(bank);
         let server=app.world().resource::<AssetServer>();
+        let watch_robot_sources=selected.is_some();
         let robots=match selected{Some((root,source))=>RobotModels::load_selected(server,root,source)?,None=>RobotModels::load(server)};
         app.insert_resource(robots);
         native_gas::NativeGasSites::install(app.world_mut())?;
         app.add_systems(PreUpdate,(IndustryModels::refresh,native_gas::NativeGasSites::refresh,RobotModels::refresh).chain());
+        if watch_robot_sources{app.add_systems(PreUpdate,RobotModels::watch_sources.before(RobotModels::refresh));}
     }
     // One existing native industry owner/presentation. The new systems are
     // inert for every unselected role/profile (including optional V14),

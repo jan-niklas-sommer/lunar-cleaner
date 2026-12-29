@@ -26,7 +26,16 @@ const BODY_PAD:f64=0.08;
 struct SelectedTracks{terms:RobotSupportTerms,source:MatchedOriginalTracks}
 #[derive(Clone,Copy,Debug,PartialEq)]
 struct Shape{radius:f64,height:f64,effect:Vec3,tracks:Option<SelectedTracks>}
-struct Model{asset:Handle<WorldAsset>,shape:Option<Shape>}
+#[derive(Default)]
+struct OriginalDependencies{meshes:BTreeSet<AssetId<Mesh>>,materials:BTreeSet<AssetId<StandardMaterial>>}
+struct Model{asset:Handle<WorldAsset>,shape:Option<Shape>,sources:OriginalDependencies}
+impl Model{
+    fn original_current(&self,server:&AssetServer,scenes:&Assets<WorldAsset>,meshes:&Assets<Mesh>,materials:&Assets<StandardMaterial>)->bool{
+        server.is_loaded_with_dependencies(self.asset.id())&&scenes.get(&self.asset).is_some()
+            &&self.sources.meshes.iter().all(|id|meshes.get(*id).is_some())
+            &&self.sources.materials.iter().all(|id|materials.get(*id).is_some())
+    }
+}
 /// Shared only immutable deterministic vegetation rows for the current
 /// actual terrain/layout. No regenerated cell vegetation per drive substep.
 /// Replacing either authoritative Arc clears the entire diagnostic cache.
@@ -37,7 +46,7 @@ struct SeededCache{terrain:Option<Arc<ForestTerrain>>,layout:Option<Arc<ForestLa
 pub(super) struct RobotModels{small:Model,large:Model,seeded:Mutex<SeededCache>,selected:Option<VerifiedRobotTrackSource>,selected_invalid:bool}
 impl RobotModels{
     pub(super) fn load(server:&AssetServer)->Self{
-        let model=|path:&'static str|Model{asset:server.load(GltfAssetLabel::Scene(0).from_asset(path)),shape:None};
+        let model=|path:&'static str|Model{asset:server.load(GltfAssetLabel::Scene(0).from_asset(path)),shape:None,sources:OriginalDependencies::default()};
         Self{small:model("models/bots/kleiner_roboter.glb"),large:model("models/bots/grosser_roboter.glb"),seeded:Mutex::default(),selected:None,selected_invalid:false}
     }
     /// Unregistered explicit-only source constructor. Existing install always
@@ -65,29 +74,65 @@ impl RobotModels{
     }
     pub(super) fn ready(world:&World)->bool{world.get_resource::<Self>().is_some_and(|s|
         [RobotKind::Small,RobotKind::Large].into_iter().all(|k|s.entry(world,k).is_some()))}
+    fn invalidate_selected(&mut self){
+        if self.selected.is_none(){return;}
+        self.selected_invalid=true;
+        self.small.shape=None;self.large.shape=None;
+    }
+    /// A runtime source edit is not equivalent to the pinned original even
+    /// when its file stamp has remained unchanged. Retain the exact read IDs
+    /// so a removed asset is recognised even after its path mapping vanished.
+    pub(super) fn watch_sources(mut bank:ResMut<Self>,server:Res<AssetServer>,
+        mut worlds:MessageReader<AssetEvent<WorldAsset>>,mut meshes:MessageReader<AssetEvent<Mesh>>,
+        mut materials:MessageReader<AssetEvent<StandardMaterial>>){
+        if bank.selected.is_none()||bank.selected_invalid{return;}
+        let pins=[RobotKind::Small,RobotKind::Large].map(contact_plane::original_robot_pin);
+        let mut changed=false;
+        for ev in worlds.read(){let id=match *ev{AssetEvent::Modified{id}|AssetEvent::Removed{id}=>id,_=>continue};
+            changed|=bank.small.asset.id()==id||bank.large.asset.id()==id
+                ||pins.iter().any(|p|native_homebase::roof_asset_path(&server,id,p.path,|l|l=="Scene0"));}
+        for ev in meshes.read(){let id=match *ev{AssetEvent::Modified{id}|AssetEvent::Removed{id}=>id,_=>continue};
+            changed|=bank.small.sources.meshes.contains(&id)||bank.large.sources.meshes.contains(&id)
+                ||pins.iter().any(|p|native_homebase::roof_asset_path(&server,id,p.path,|l|l.starts_with("Mesh")&&l.contains("/Primitive")));}
+        for ev in materials.read(){let id=match *ev{AssetEvent::Modified{id}|AssetEvent::Removed{id}=>id,_=>continue};
+            changed|=bank.small.sources.materials.contains(&id)||bank.large.sources.materials.contains(&id)
+                ||pins.iter().any(|p|native_homebase::roof_asset_path(&server,id,p.path,|l|l.starts_with("Material")&&l.ends_with("/std")));}
+        if changed{bank.invalidate_selected();}
+    }
     pub(super) fn refresh(world:&mut World){
         if !world.contains_resource::<Self>(){return;}
-        world.resource_scope(|w,mut models:Mut<Self>|{
+        let invalid=world.resource_scope(|w,mut models:Mut<Self>|{
             let server=w.resource::<AssetServer>();let scenes=w.resource::<Assets<WorldAsset>>();let meshes=w.resource::<Assets<Mesh>>();
-            let m=&mut *models;
+            let materials=w.get_resource::<Assets<StandardMaterial>>();let m=&mut *models;
             if m.selected.as_ref().is_some_and(|s|!s.current()){
-                m.selected_invalid=true;m.small.shape=None;m.large.shape=None;
+                m.invalidate_selected();
             }
-            if m.selected_invalid{return;}
-            let selected=m.selected.as_ref();
+            if m.selected_invalid{return true;}
+            let selected=m.selected.as_ref();let mut failed=false;
             for (model,kind) in [(&mut m.small,RobotKind::Small),(&mut m.large,RobotKind::Large)]{
+                if selected.is_some()&&model.shape.is_some()&&!materials.is_some_and(|materials|model.original_current(server,scenes,meshes,materials)){failed=true;break;}
                 if model.shape.is_none()&&server.is_loaded_with_dependencies(model.asset.id()){
                     let pin=contact_plane::original_robot_pin(kind);
-                    if selected.is_some()&&!native_homebase::roof_asset_path(server,model.asset.id(),pin.path,|l|l=="Scene0"){m.selected_invalid=true;return;}
+                    if selected.is_some()&&!native_homebase::roof_asset_path(server,model.asset.id(),pin.path,|l|l=="Scene0"){failed=true;break;}
                     if let Some(scene)=scenes.get(&model.asset){
-                        model.shape=source_shape(scene,meshes,kind,selected,server);
+                        let mut sources=OriginalDependencies::default();
+                        model.shape=source_shape(scene,meshes,materials,kind,selected,server,&mut sources);
                         // Dependencies are ready. A failed immutable selected
                         // import is not cured by rescanning the mesh each frame.
-                        if selected.is_some()&&model.shape.is_none(){m.selected_invalid=true;return;}
+                        if selected.is_some()&&model.shape.is_none(){failed=true;break;}
+                        model.sources=sources;
                     }
                 }
             }
+            if failed{m.invalidate_selected();}
+            m.selected_invalid
         });
+        if invalid&&world.contains_resource::<RobotPresentation>(){
+            // Revoke the current physical/read/audio witness before the next
+            // owner frame, even when normal paid presentation sync is gated.
+            // Keep canonical paid rows and conservative unknown occupancy.
+            world.resource_scope(|w,mut presentation:Mut<RobotPresentation>|presentation.invalidate_selected(w));
+        }
     }
 }
 fn local_pose(w:&World,mut e:Entity)->Option<Affine3A>{
@@ -98,7 +143,7 @@ fn local_pose(w:&World,mut e:Entity)->Option<Affine3A>{
         match w.get::<ChildOf>(e){Some(p)=>e=p.parent(),None=>return Some(mat)}
     }None
 }
-fn source_shape(scene:&WorldAsset,meshes:&Assets<Mesh>,kind:RobotKind,selected:Option<&VerifiedRobotTrackSource>,server:&AssetServer)->Option<Shape>{
+fn source_shape(scene:&WorldAsset,meshes:&Assets<Mesh>,materials:Option<&Assets<StandardMaterial>>,kind:RobotKind,selected:Option<&VerifiedRobotTrackSource>,server:&AssetServer,sources:&mut OriginalDependencies)->Option<Shape>{
     let w=&scene.world;let mut names=w.try_query::<(Entity,&Name)>()?;
     let mut anchor=|name:&str|{
         let mut rows=names.iter(w).filter(|(_,n)|n.as_str()==name).map(|(e,_)|e);
@@ -117,7 +162,9 @@ fn source_shape(scene:&WorldAsset,meshes:&Assets<Mesh>,kind:RobotKind,selected:O
         let Some(pose)=local_pose(w,e) else{continue;};
         let shoe=if selected.is_some(){
             if !native_homebase::roof_asset_path(server,m.0.id(),pin.path,|l|l.starts_with("Mesh")&&l.contains("/Primitive"))
-                ||!native_homebase::roof_asset_path(server,material.0.id(),pin.path,|l|l.starts_with("Material")&&l.ends_with("/std")){return None;}
+                ||!native_homebase::roof_asset_path(server,material.0.id(),pin.path,|l|l.starts_with("Material")&&l.ends_with("/std"))
+                ||materials.is_none_or(|a|a.get(&material.0).is_none()){return None;}
+            sources.meshes.insert(m.0.id());sources.materials.insert(material.0.id());
             let parent=w.get::<ChildOf>(e)?.parent();
             let name=w.get::<Name>(parent).map(Name::as_str)==Some("Track shoe");
             let label=server.get_path(m.0.id())?;
@@ -295,6 +342,14 @@ struct Resident{root:Entity,position:Position,prepared:bool,moved:bool}
 #[derive(Resource,Default)]
 pub(super) struct RobotPresentation{rows:BTreeMap<RobotId,Resident>}
 impl RobotPresentation{
+    fn invalidate_selected(&mut self,world:&mut World){
+        for r in self.rows.values_mut(){
+            if world.get::<Visibility>(r.root)!=Some(&Visibility::Hidden){
+                if let Ok(mut e)=world.get_entity_mut(r.root){e.insert(Visibility::Hidden);}
+            }
+            r.position.ready=false;r.position.plane=None;r.moved=false;
+        }
+    }
     pub(super) fn clear(&mut self,world:&mut World){
         for (_,r) in std::mem::take(&mut self.rows){if let Ok(e)=world.get_entity_mut(r.root){e.despawn();}}
     }
@@ -376,10 +431,7 @@ impl RobotPresentation{
     pub(super) fn sync(&mut self,world:&mut World,frame:LocalFrame,frost:&FrostSurface,robots:&BTreeMap<RobotId,Robot>)->Result<(),String>{
         if robots.len()>MAX_ROBOTS||self.rows.keys().any(|id|!robots.contains_key(id)){return Err("robot owner replacement must clear original roots".into());}
         if world.get_resource::<RobotModels>().is_some_and(|b|b.selected.is_some()&&!RobotModels::ready(world)){
-            for r in self.rows.values_mut(){
-                if let Ok(mut e)=world.get_entity_mut(r.root){e.insert(Visibility::Hidden);}
-                r.position.ready=false;r.position.plane=None;
-            }
+            self.invalidate_selected(world);
             return Err("selected original robot bank not ready or invalidated".into());
         }
         for (&id,robot) in robots{
