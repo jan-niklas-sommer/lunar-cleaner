@@ -118,7 +118,7 @@ Der neue Profile-Descriptor kennzeichnet `solo_only=false` ausschließlich für 
 - `FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT=solo.forest-globe-compact-extended-checkpoint`
 - `FOREST_BOOK_COMPACT_EXTENDED_HOST_SLOT=host.forest-globe-compact-extended-host-checkpoint`
 
-Ein Gast besitzt keinen lokalen Speicherowner. Beim Fortsetzen nach tatsächlichen Solo- **und** Host-Saves wählt ein Nutzer beim erneuten Starteraufruf `-ContinueRole solo` oder `-ContinueRole host` für die vorhandene native eindeutige Fortsetzen-Auswahl. Separate `language.forest-language` bleibt wie bisher. Kein alter Slot wird gesucht, migriert, überschrieben oder anders interpretiert.
+Ein Gast besitzt keinen lokalen Speicherowner. Beim Fortsetzen nach tatsächlichen Solo- **und** Host-Saves öffnet dieselbe verifizierte Kandidaten-ZIP ohne `-ContinueRole` die native Rollen-Auswahl (1b02a4f2). Optional erzwingt `-ContinueRole solo` oder `-ContinueRole host` die vorhandene direkte Fortsetzung. Derselbe Source-SHA allein genügt nicht: ein neu gepacktes Archiv erhält eine neue Kandidaten-ID und damit einen anderen privaten Ordner. Für E250 exakt dieselbe ZIP, Profil und ID aufbewahren und beide Rollen kalt aus dem normalen Menü fortsetzen; die spätere Produktiven-Save-Namespace darf nicht von einem Build-Nonce abhängen. Separate `language.forest-language` bleibt wie bisher. Kein alter Slot wird gesucht, migriert, überschrieben oder anders interpretiert.
 
 **LocalOnly bleibt Standard:** `Start-ForestCandidate.cmd` startet den expliziten lokalen Kandidaten. Für den ausdrücklich gewählten vertrauenswürdigen privaten LAN-Test auf zwei PCs wird derselbe Paket-Starter manuell mit validierter tatsächlicher privater IPv4 gewählt:
 
