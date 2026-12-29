@@ -180,6 +180,21 @@ impl HeatVolumeProbe {
         let mut build_budget=MAX_TERRAIN_TRIANGLES;let mut inspect_budget=MAX_TERRAIN_TRIANGLES;
         self.terrain_clearance(world,frame,s,&mut build_budget,&mut inspect_budget)
     }
+    /// E255 cosmetic neutral sphere: actual same-frame exposed flower and
+    /// confirmed local foot/exterior for Solo/Host/Guest. Independent of
+    /// remote tool/breath subscriptions and never grants a heat permission.
+    pub(super) fn prove_butterfly(&mut self,world:&mut World,generation:u64,
+        request:flower_pollen::ButterflyRequest,weather:&global_weather::ForestWeatherFrame)->bool {
+        if generation==0||request.radius>0.24{return false;}
+        if self.generation!=Some(generation){self.clear();self.generation=Some(generation);}
+        let Some(s)=Sphere::neutral(request.frame.body_to_local(request.center_body).as_vec3(),request.radius)else{return false;};
+        if !butterfly_scene_current(world,request,weather,s){return false;}
+        // Reuse the same bounded current solid/terrain witness. No receiver
+        // exception, no object-exemption or second scene query implementation.
+        if !solid_clearance(world,[Some(s),None])[0]{return false;}
+        let mut build_budget=MAX_TERRAIN_TRIANGLES;let mut inspect_budget=MAX_TERRAIN_TRIANGLES;
+        self.terrain_clearance(world,request.frame,s,&mut build_budget,&mut inspect_budget)
+    }
     /// The at-most-two actual remote outlet/path/accent envelopes share the
     /// existing solid scan and terrain budget. Actual object reception uses
     /// only its own current geometry, a stricter plane and bounded triangles.
@@ -229,6 +244,77 @@ impl HeatVolumeProbe {
         }
         true
     }
+}
+fn butterfly_scene_current(world:&World,r:flower_pollen::ButterflyRequest,w:&global_weather::ForestWeatherFrame,s:Sphere)->bool{
+    let Some(pilot)=world.get_resource::<Pilot>()else{return false;};
+    let Some(play)=world.get_resource::<NativeSessionPlay>()else{return false;};
+    let Some(view)=world.get_resource::<WorldView>()else{return false;};
+    let Some(decor)=world.get_resource::<GlobalDecorBridge>()else{return false;};
+    let Some(stream)=world.get_resource::<GlobalStreamRender>()else{return false;};
+    let Some(visuals)=world.get_resource::<NativeObjectVisuals>()else{return false;};
+    let Some(frost)=play.bridge.surface()else{return false;};
+    let Some(marks)=play.bridge.confirmed_object_read()else{return false;};
+    let Some(time)=play.bridge.confirmed_world_time()else{return false;};
+    let Ok(hud)=play.controls.hud(&play.bridge)else{return false;};
+    let Some(body)=hud.confirmed_local_pose else{return false;};
+    let foot=DVec3::from_array(body.foot_body);
+    let Some(foot_dir)=foot.try_normalize()else{return false;};
+    let Some(radial)=r.live.body_point.try_normalize()else{return false;};
+    let Some(dir)=r.center_body.try_normalize()else{return false;};
+    // Authenticated current *own* Guest pose; no V11/V13 tool lane and
+    // no guessed local render/predicted or remote other-body position.
+    let own_current=match play.bridge.role(){
+        SessionRole::Guest=>play.bridge.guest_session().is_some()&&hud.guest_session==play.bridge.guest_session()
+            &&play.guest_camera_frame==Some(r.frame)&&play.bridge.confirmed_guest_body_pose()==Some(&body),
+        SessionRole::Solo|SessionRole::Host=>true,
+    };
+    if !own_current||!body.grounded||native_swim::occupied_hands(world,&body)||DVec3::from_array(body.camera_origin)!=r.observer
+        ||pilot.frame!=r.frame||stream.frame()!=r.frame||!stream.observers_ready()||view.center!=Some(pilot.dir)
+        ||play.shop||play.fatal_visual||!play.history_ready||!play.snow_ready||play.bridge.fault().is_some()
+        ||play.object_scene_frame!=Some(r.frame)||play.object_stamp!=Some(r.stamp)||marks.presentation_stamp()!=Some(r.stamp)
+        ||play.bridge.guest_session()!=play.object_guest_session||play.bridge.profile().identity().seed!=r.seed
+        ||!world.contains_resource::<Assets<Mesh>>()
+        ||world.get_resource::<Time>().is_none_or(|t|t.elapsed_secs_f64().to_bits()!=r.sampled_at_s.to_bits())
+        ||world.get_resource::<cozy_menu::FieldState>().is_none_or(|book|!book.is_hidden()||book.quiet)
+        ||world.get_resource::<native_interface::NativeMapFrame>().is_none_or(|m|m.blocks_input())
+        ||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open())
+        ||world.get_resource::<NativeVisualRig>().is_none_or(|rig|rig.options.quality!=CozyQuality::High)
+        ||world.get_resource::<global_weather::sky::SkyPresentation>().is_none_or(|sky|!sky.enabled||sky.reduced_motion
+            ||!sky.input.sun_elevation_deg.is_finite()||sky.input.sun_elevation_deg<10.)
+        ||time.phase_tick!=w.shared.tick||w.visual_time_s.to_bits()!=r.visual_time_s.to_bits()
+        ||w.hud.confirmed_cover!=Some(0.)
+        ||!matches!(view.support.weather_support_site(r.observer),preview_world_support::WeatherSupportSite::Exterior)
+        ||!matches!(view.support.weather_support_site(r.center_body),preview_world_support::WeatherSupportSite::Exterior)
+        ||[w.shared.storm,w.shared.snow,w.shared.ice_rain,w.shared.fog].iter().any(|v|!v.is_finite())
+        ||w.shared.storm>0.05||w.shared.snow>0.02||w.shared.ice_rain>0.01||w.shared.fog>0.35
+        ||!w.nature_wind_body_mps.is_finite()||w.nature_wind_body_mps.length()>3.5
+        ||!r.center_body.is_finite()||r.center_body.distance_squared(r.live.body_point+radial*0.37)>1e-14
+        ||!r.observer.is_finite()||r.live.body_point.distance(r.observer)>=8.
+        ||view.terrain.sample(foot_dir).is_none_or(|g|g.water!=terrain::WaterKind::Dry)
+        ||view.terrain.sample(dir).is_none_or(|g|g.water!=terrain::WaterKind::Dry)
+        ||frost.frost_at(dir)!=Some(0)||frost.frost_at(radial)!=Some(0)
+        ||(play.normal_tree_tag.is_some()&&!normal_foot_is_current(play,pilot,stream,Some(decor),
+            world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>())){
+        return false;
+    }
+    let g=r.geometry;
+    // The exact accepted original source, not a decor ID-shaped guess.
+    // The source scan ran immediately before these resource scopes returned;
+    // revalidate actual mesh identity, live transform, cap and rest marking.
+    if g.surface!=ObjectSurface::VegetationSource||r.live.id!=g.id||r.rest.id!=g.id
+        ||r.live.surface!=g.surface||r.rest.surface!=g.surface||marks.scalar_at(&r.rest)!=Some(0)
+        ||global_object_frost::active_geometry(world,g.mesh).ok()!=Some(g)
+        ||world.get::<Mesh3d>(g.mesh).is_none_or(|m|m.0.id()!=r.mesh)
+        ||current_transform(world,g.mesh).is_none()
+        ||global_object_frost::object_site_at_mesh_point(world,g.mesh,r.frame,r.mesh_point).ok()!=Some(r.live)
+        ||!decor.decor().presence(g.id).is_some_and(|p|p.visible==Some(g.lod)&&p.active_main==Some(g.scene)&&p.root==g.root)
+        ||!visuals.caps.original_foliage_clear(world,g.id,g.scene,r.frame,r.stamp){
+        return false;
+    }
+    // Same exact local resident margin as the existing neutral proof. The
+    // whole sphere needs real currently applied terrain and decorated area.
+    let reach=f64::from(s.center.length()+s.radius)+16.;
+    reach.is_finite()&&decor.local_ready_current(world,pilot.dir,r.frame,reach)
 }
 fn neutral_scene_current(world:&World,frame:LocalFrame,s:Sphere)->bool{remote_scene_current(world,frame,s,false)}
 fn remote_tool_scene_current(world:&World,frame:LocalFrame,s:Sphere)->bool{remote_scene_current(world,frame,s,true)}

@@ -43,7 +43,7 @@ struct FlowerButterfly;
 #[derive(Clone)]
 struct Draw{entity:Entity,mesh:Handle<Mesh>,material:Handle<StandardMaterial>}
 #[derive(Default)]
-pub(super) struct Butterfly{candidate:Option<Candidate>,draw:Option<Draw>}
+pub(super) struct Butterfly{candidate:Option<Candidate>,draw:Option<Draw>,source_selected:bool}
 
 fn owned(world:&World,s:&Draw)->bool{
     world.get::<FlowerButterfly>(s.entity).is_some()&&world.get::<ChildOf>(s.entity).is_none()
@@ -68,7 +68,7 @@ fn visit(seed:u64,id:u64,time:f64)->Option<(f64,f64,f32)>{
 }
 impl Butterfly{
     pub(super) fn clear(&mut self,world:&mut World){
-        self.candidate=None;
+        self.candidate=None;self.source_selected=false;
         self.hide(world);
     }
     fn hide(&self,world:&mut World){
@@ -79,11 +79,15 @@ impl Butterfly{
             }
         }
     }
-    pub(super) fn consider(&mut self,seed:u64,id:u64,stamp:ObjectPresentationStamp,site:DVec3,
+    pub(super) fn consider(&mut self,seed:u64,id:u64,stamp:ObjectPresentationStamp,
+        geometry:global_object_frost::ActiveObjectGeometry,mesh:AssetId<Mesh>,mesh_point:Vec3,live:ObjectFrostSite,rest:ObjectFrostSite,
         radial:DVec3,east:DVec3,north:DVec3,input:&LivingNatureInput<'_>,sampled_at_s:f64){
-        if self.candidate.is_some()||!sampled_at_s.is_finite()||!site.is_finite(){return;}
+        if self.source_selected||!sampled_at_s.is_finite()||!live.body_point.is_finite(){return;}
+        // One already confirmed nearest flower BEFORE evaluating phase. Do
+        // not combine eight visit windows into near-continuous proof work.
+        self.source_selected=true;
         let Some((age,elapsed,scale))=visit(seed,id,input.visual_time_s)else{return;};
-        let center_body=site+radial*BODY_OFFSET;
+        let center_body=live.body_point+radial*BODY_OFFSET;
         let angle=TAU*(phase(seed,id,24)+age*0.78);
         let orbit=east*angle.cos()+north*angle.sin();
         let direction=(-east*angle.sin()+north*angle.cos()).normalize_or_zero();
@@ -94,7 +98,7 @@ impl Butterfly{
         let Some(right)=up.cross(forward).try_normalize()else{return;};
         let up=forward.cross(right).normalize_or_zero();
         let request=ButterflyRequest{seed,stamp,frame:input.frame,observer:input.observer_body,
-            center_body,radius:SAFE_RADIUS,visual_time_s:input.visual_time_s,sampled_at_s};
+            center_body,radius:SAFE_RADIUS,visual_time_s:input.visual_time_s,sampled_at_s,geometry,mesh,mesh_point,live,rest};
         let flap=0.36+0.64*(TAU32*(elapsed as f32*6.2+phase(seed,id,25)as f32)).sin();
         if !center.is_finite()||!up.is_finite()||!flap.is_finite(){return;}
         self.candidate=Some(Candidate{request,flight:Flight{center,right,up,forward,scale,flap}});

@@ -74,6 +74,11 @@ pub(super) struct ButterflyRequest {
     pub(super) radius:f32,
     pub(super) visual_time_s:f64,
     pub(super) sampled_at_s:f64,
+    pub(super) geometry:global_object_frost::ActiveObjectGeometry,
+    pub(super) mesh:AssetId<Mesh>,
+    pub(super) mesh_point:Vec3,
+    pub(super) live:ObjectFrostSite,
+    pub(super) rest:ObjectFrostSite,
 }
 
 fn asset<A:Asset>(world:&World,handle:&Handle<A>,path:&str,label:&str)->bool{
@@ -317,7 +322,9 @@ impl FlowerPollen {
                 &&input.contacts_body[0].is_finite()
                 &&site.body_point.distance(input.observer_body)<8.{
                 if let Some(sampled_at_s)=world.get_resource::<Time>().map(|t|t.elapsed_secs_f64()){
-                    self.butterfly.consider(seed,v.id.0,stamp,site.body_point,radial,east,north,&input,sampled_at_s);
+                    if let (Ok(geometry),Some(mesh))=(active_geometry(world,e),world.get::<Mesh3d>(e)){
+                        self.butterfly.consider(seed,v.id.0,stamp,geometry,mesh.0.id(),point,site,rest,radial,east,north,&input,sampled_at_s);
+                    }
                 }
             }
             let wind=wind_at(seed,site.body_point,&input).clamp_length_max(5.);

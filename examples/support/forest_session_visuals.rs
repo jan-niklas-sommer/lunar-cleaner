@@ -955,6 +955,16 @@ fn living_tick(world:&mut World) {
                 });
             });
         });
+        // All actual play/decor/object resources are restored now, inside
+        // this very exclusive PostUpdate. Only an independently confirmed
+        // complete neutral envelope may show the candidate once. Reuse this
+        // owner's same real bounded solid/terrain cache and existing clock.
+        let state=&mut *state;
+        let generation=state.generation;
+        let weather=state.weather_frame.as_ref();
+        let probe=&mut state.heat_volume;
+        let _=state.pollen.present_butterfly(world,|world,request|
+            weather.is_some_and(|w|probe.prove_butterfly(world,generation,request,w)));
         // Original smoke pairs publish the current propagated cosmetic pose
         // after the actual Frost and same-frame camera/HD readiness gates.
         // Pollen uses those same gates and additionally proves its own visible
