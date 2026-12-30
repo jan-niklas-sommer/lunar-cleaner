@@ -2049,8 +2049,8 @@
     },
     {
       "task": "E289-BRIDGE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs",
         "src/forest_planet/global_station.rs",
@@ -2059,8 +2059,8 @@
         "src/forest_planet/global_decor_runtime.rs",
         "src/forest_planet/global_map_adapter.rs"
       ],
-      "note": "Actual world-size canonical bridge, station/weather/render/map consumers, no fixed medium assumptions; no local tests.",
-      "updated": "2026-12-30T08:46:12+00:00"
+      "note": "Canonical bridge scope ready; runtime/GUI and identity integration pending. No local tests.",
+      "updated": "2026-12-30T08:51:30+00:00"
     },
     {
       "task": "E288-PROFILE",
@@ -2104,6 +2104,16 @@
       ],
       "note": "Explicit new robot-only source slot selection and coherent packager/launcher/verification. No existing slot migration or actual packaging.",
       "updated": "2026-12-30T08:48:33+00:00"
+    },
+    {
+      "task": "E289-MENU",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/studio/cozy_menu/mod.rs"
+      ],
+      "note": "Native fieldbook world-size UI intent, real profile readback; single runtime restart only after explicit fresh-world user selection, no local tests.",
+      "updated": "2026-12-30T08:51:31+00:00"
     }
   ],
   "acks": [
@@ -2168,5 +2178,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:48:34+00:00"
+  "reported_at": "2026-12-30T08:51:31+00:00"
 }
