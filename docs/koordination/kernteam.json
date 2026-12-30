@@ -1957,8 +1957,8 @@
     },
     {
       "task": "E250-RESTSCANNER-INTEGRATION",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/restscanner/",
         "docs/restscanner/",
@@ -1970,8 +1970,8 @@
         "examples/support/forest_session_industry_scene.rs",
         "docs/abnahme/E250-20261230-restscanner.md"
       ],
-      "note": "Original bbb16a96 ancestor of Main 5713ae5e with canonical hooks and compiler check 14 targets. Owner requests fresh actual playable candidate. Stage current original HD assets, one native build when compiler available; no release claim.",
-      "updated": "2026-12-30T15:31:05+00:00"
+      "note": "Main 5713ae5e original import, actual 14-target check; native EXE 1eaea12c compiled 945s. Compact fallback actually opened PID14956; HD/Paged blocked, no full PASS.",
+      "updated": "2026-12-30T15:59:07+00:00"
     },
     {
       "task": "E250-PAGED-COMPILER-FIX",
@@ -2035,8 +2035,8 @@
     },
     {
       "task": "E289-NORMAL-HOMEBASE-START-FIX",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "blocked",
       "scopes": [
         "src/forest_planet/global_homebase.rs",
         "examples/forest_global_homebase_cpu.rs",
@@ -2044,8 +2044,8 @@
         "tickets/E289.md",
         "tickets/E247.md"
       ],
-      "note": "Runtime 1eaea12c actual HD normal Homebase placement fails for selected small, medium and legacy seed. Investigate deterministic valid placement; no relaxing dry/support gates. No false product PASS.",
-      "updated": "2026-12-30T15:52:50+00:00"
+      "note": "a9c58362 isolated pushed candidate; all 4 actual native profiles fail at dry Homebase yard; E247/E289 reopened by 4e6e90bf. Await CPU all-profile evidence when other compilers and current playtest free.",
+      "updated": "2026-12-30T15:59:06+00:00"
     }
   ],
   "acks": [
@@ -2215,5 +2215,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T15:52:51+00:00"
+  "reported_at": "2026-12-30T15:59:08+00:00"
 }
