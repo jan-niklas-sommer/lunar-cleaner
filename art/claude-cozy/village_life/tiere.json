@@ -1,0 +1,1637 @@
+{
+ "schema": 1,
+ "units": "m",
+ "up": "+Y",
+ "forward": "-Z",
+ "origin": "Boden zwischen den Fuessen",
+ "hull_margin_m": 0.005,
+ "models": {
+  "hund": {
+   "shoulder_height_m": 0.5,
+   "speeds_mps": {},
+   "joint_names": [
+    "Wurzel",
+    "Huefte",
+    "Ruecken1",
+    "Ruecken2",
+    "Brust",
+    "Hals",
+    "Hals2",
+    "Kopf",
+    "Kiefer",
+    "Nase",
+    "Ohr_L",
+    "Ohrspitze_L",
+    "Ohr_R",
+    "Ohrspitze_R",
+    "Schwanz0",
+    "Schwanz1",
+    "Schwanz2",
+    "Schwanz3",
+    "Schwanz4",
+    "Schwanz5",
+    "Schulter_L",
+    "Oberarm_L",
+    "Unterarm_L",
+    "Mittelhand_L",
+    "Zehen_L",
+    "Schenkel_L",
+    "Bein_L",
+    "Lauf_L",
+    "Fuss_L",
+    "Schulter_R",
+    "Oberarm_R",
+    "Unterarm_R",
+    "Mittelhand_R",
+    "Zehen_R",
+    "Schenkel_R",
+    "Bein_R",
+    "Lauf_R",
+    "Fuss_R",
+    "Lid_L",
+    "Lid_R"
+   ],
+   "hull": [
+    -0.3854,
+    -0.0442,
+    -0.5158,
+    0.2226,
+    0.7266,
+    0.5944
+   ],
+   "lods": [
+    {
+     "file": "pets/hund_lod0.glb",
+     "sha256": "7580add942191dd71f2b5d4ffb76e2d6c03256b20cfe6acc2b8ad44348fe24af",
+     "bytes": 3581900,
+     "triangles": 36000,
+     "joints": 40,
+     "clips": {
+      "Liegen": {
+       "seconds": 8.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.2052,
+        -0.0157,
+        -0.5158,
+        0.2125,
+        0.3005,
+        0.5944
+       ]
+      },
+      "LiegenKopfHeben": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.2175,
+        -0.0157,
+        -0.5157,
+        0.2125,
+        0.4203,
+        0.5944
+       ]
+      },
+      "Aufstehen": {
+       "seconds": 1.7,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.2155,
+        -0.0398,
+        -0.5157,
+        0.2121,
+        0.7233,
+        0.5826
+       ]
+      },
+      "Hinlegen": {
+       "seconds": 2.0,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.2156,
+        -0.0399,
+        -0.5157,
+        0.2121,
+        0.7233,
+        0.5825
+       ]
+      },
+      "Stehen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1587,
+        -0.0066,
+        -0.4852,
+        0.154,
+        0.7265,
+        0.4536
+       ]
+      },
+      "Schlafen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.3854,
+        -0.0442,
+        -0.3417,
+        0.2226,
+        0.2913,
+        0.3368
+       ]
+      }
+     },
+     "hull": [
+      -0.3854,
+      -0.0442,
+      -0.5158,
+      0.2226,
+      0.7265,
+      0.5944
+     ]
+    },
+    {
+     "file": "pets/hund_lod1.glb",
+     "sha256": "08394686c1ca1a6068605dfd74cedf1635fb0e66c92f593170d86bd07885fee2",
+     "bytes": 2543008,
+     "triangles": 14500,
+     "joints": 40,
+     "clips": {
+      "Liegen": {
+       "seconds": 8.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.2052,
+        -0.0154,
+        -0.5158,
+        0.2125,
+        0.3005,
+        0.5935
+       ]
+      },
+      "LiegenKopfHeben": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.2175,
+        -0.0154,
+        -0.5157,
+        0.2125,
+        0.4202,
+        0.5935
+       ]
+      },
+      "Aufstehen": {
+       "seconds": 1.7,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.2146,
+        -0.0391,
+        -0.5157,
+        0.2122,
+        0.7235,
+        0.5819
+       ]
+      },
+      "Hinlegen": {
+       "seconds": 2.0,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.2148,
+        -0.0393,
+        -0.5157,
+        0.2122,
+        0.7235,
+        0.5819
+       ]
+      },
+      "Stehen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1587,
+        -0.0067,
+        -0.4853,
+        0.1537,
+        0.7266,
+        0.4536
+       ]
+      },
+      "Schlafen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.3851,
+        -0.0434,
+        -0.3411,
+        0.2224,
+        0.2911,
+        0.3366
+       ]
+      }
+     },
+     "hull": [
+      -0.3851,
+      -0.0434,
+      -0.5158,
+      0.2224,
+      0.7266,
+      0.5935
+     ]
+    },
+    {
+     "file": "pets/hund_lod2.glb",
+     "sha256": "120cd1f77ec037f935279152f498d6cd7381300180aff46a18fb32ef7460766a",
+     "bytes": 1321872,
+     "triangles": 6200,
+     "joints": 40,
+     "clips": {
+      "Liegen": {
+       "seconds": 8.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.2051,
+        -0.0162,
+        -0.5157,
+        0.2125,
+        0.3005,
+        0.5935
+       ]
+      },
+      "LiegenKopfHeben": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.2175,
+        -0.0162,
+        -0.5155,
+        0.2125,
+        0.4203,
+        0.5935
+       ]
+      },
+      "Aufstehen": {
+       "seconds": 1.7,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.215,
+        -0.0381,
+        -0.5155,
+        0.2122,
+        0.7235,
+        0.5819
+       ]
+      },
+      "Hinlegen": {
+       "seconds": 2.0,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.2152,
+        -0.0383,
+        -0.5155,
+        0.2122,
+        0.7235,
+        0.5819
+       ]
+      },
+      "Stehen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1508,
+        -0.0066,
+        -0.4853,
+        0.1535,
+        0.7266,
+        0.4535
+       ]
+      },
+      "Schlafen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.3851,
+        -0.0432,
+        -0.3413,
+        0.2222,
+        0.2911,
+        0.3366
+       ]
+      }
+     },
+     "hull": [
+      -0.3851,
+      -0.0432,
+      -0.5157,
+      0.2222,
+      0.7266,
+      0.5935
+     ]
+    }
+   ]
+  },
+  "fuchs": {
+   "shoulder_height_m": 0.38,
+   "speeds_mps": {
+    "walk": 1.16,
+    "flee": 3.61
+   },
+   "joint_names": [
+    "Wurzel",
+    "Huefte",
+    "Ruecken1",
+    "Ruecken2",
+    "Brust",
+    "Hals",
+    "Hals2",
+    "Kopf",
+    "Kiefer",
+    "Nase",
+    "Ohr_L",
+    "Ohrspitze_L",
+    "Ohr_R",
+    "Ohrspitze_R",
+    "Schwanz0",
+    "Schwanz1",
+    "Schwanz2",
+    "Schwanz3",
+    "Schwanz4",
+    "Schwanz5",
+    "Schulter_L",
+    "Oberarm_L",
+    "Unterarm_L",
+    "Mittelhand_L",
+    "Zehen_L",
+    "Schenkel_L",
+    "Bein_L",
+    "Lauf_L",
+    "Fuss_L",
+    "Schulter_R",
+    "Oberarm_R",
+    "Unterarm_R",
+    "Mittelhand_R",
+    "Zehen_R",
+    "Schenkel_R",
+    "Bein_R",
+    "Lauf_R",
+    "Fuss_R",
+    "Lid_L",
+    "Lid_R"
+   ],
+   "hull": [
+    -0.1404,
+    -0.0098,
+    -0.4852,
+    0.1384,
+    0.684,
+    0.6486
+   ],
+   "lods": [
+    {
+     "file": "wildlife/fuchs_lod0.glb",
+     "sha256": "8ad56386246cd4d60f8d6361f4207a3af85a5e05e7bbcf57eb95d3df23375d14",
+     "bytes": 3131008,
+     "triangles": 32000,
+     "joints": 40,
+     "clips": {
+      "Stehen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1404,
+        -0.0064,
+        -0.4363,
+        0.1312,
+        0.6358,
+        0.5191
+       ]
+      },
+      "Schnuppern": {
+       "seconds": 4.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1386,
+        -0.0064,
+        -0.4452,
+        0.1384,
+        0.3775,
+        0.6322
+       ]
+      },
+      "Aufmerken": {
+       "seconds": 1.2,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1117,
+        -0.0065,
+        -0.4389,
+        0.1103,
+        0.684,
+        0.5357
+       ]
+      },
+      "Traben": {
+       "seconds": 0.38,
+       "loop": true,
+       "stride_m": 0.44,
+       "hull": [
+        -0.1191,
+        -0.0065,
+        -0.4508,
+        0.1191,
+        0.6036,
+        0.6295
+       ]
+      },
+      "Rennen": {
+       "seconds": 0.36,
+       "loop": true,
+       "stride_m": 1.3,
+       "hull": [
+        -0.1076,
+        -0.0098,
+        -0.4852,
+        0.1076,
+        0.6096,
+        0.6486
+       ]
+      }
+     },
+     "hull": [
+      -0.1404,
+      -0.0098,
+      -0.4852,
+      0.1384,
+      0.684,
+      0.6486
+     ]
+    },
+    {
+     "file": "wildlife/fuchs_lod1.glb",
+     "sha256": "71b20e22d6f9ae13184ffebf9597c9616d2cd6195113ff09d6100cbe1bbf81e1",
+     "bytes": 2207860,
+     "triangles": 13000,
+     "joints": 40,
+     "clips": {
+      "Stehen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1404,
+        -0.0064,
+        -0.4364,
+        0.1312,
+        0.635,
+        0.5191
+       ]
+      },
+      "Schnuppern": {
+       "seconds": 4.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1386,
+        -0.0064,
+        -0.4444,
+        0.1384,
+        0.3775,
+        0.6315
+       ]
+      },
+      "Aufmerken": {
+       "seconds": 1.2,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1116,
+        -0.0065,
+        -0.439,
+        0.1092,
+        0.6831,
+        0.536
+       ]
+      },
+      "Traben": {
+       "seconds": 0.38,
+       "loop": true,
+       "stride_m": 0.44,
+       "hull": [
+        -0.119,
+        -0.0065,
+        -0.4508,
+        0.1188,
+        0.6027,
+        0.6286
+       ]
+      },
+      "Rennen": {
+       "seconds": 0.36,
+       "loop": true,
+       "stride_m": 1.3,
+       "hull": [
+        -0.1074,
+        -0.0098,
+        -0.4852,
+        0.1063,
+        0.6096,
+        0.6483
+       ]
+      }
+     },
+     "hull": [
+      -0.1404,
+      -0.0098,
+      -0.4852,
+      0.1384,
+      0.6831,
+      0.6483
+     ]
+    },
+    {
+     "file": "wildlife/fuchs_lod2.glb",
+     "sha256": "648f95dbc37cd1fb706bf6e71b1f8d4809f21ab0f8b4e81ed9c228eac4330eff",
+     "bytes": 1041244,
+     "triangles": 5400,
+     "joints": 40,
+     "clips": {
+      "Stehen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.127,
+        -0.0064,
+        -0.4364,
+        0.1231,
+        0.634,
+        0.5191
+       ]
+      },
+      "Schnuppern": {
+       "seconds": 4.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1363,
+        -0.0064,
+        -0.4445,
+        0.1362,
+        0.3776,
+        0.6315
+       ]
+      },
+      "Aufmerken": {
+       "seconds": 1.2,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1112,
+        -0.0065,
+        -0.439,
+        0.1092,
+        0.6819,
+        0.536
+       ]
+      },
+      "Traben": {
+       "seconds": 0.38,
+       "loop": true,
+       "stride_m": 0.44,
+       "hull": [
+        -0.1187,
+        -0.0065,
+        -0.4508,
+        0.1188,
+        0.6022,
+        0.6286
+       ]
+      },
+      "Rennen": {
+       "seconds": 0.36,
+       "loop": true,
+       "stride_m": 1.3,
+       "hull": [
+        -0.1044,
+        -0.0098,
+        -0.4852,
+        0.1061,
+        0.6095,
+        0.6468
+       ]
+      }
+     },
+     "hull": [
+      -0.1363,
+      -0.0098,
+      -0.4852,
+      0.1362,
+      0.6819,
+      0.6468
+     ]
+    }
+   ]
+  },
+  "hase": {
+   "shoulder_height_m": 0.28,
+   "speeds_mps": {
+    "walk": 0.49,
+    "flee": 3.83
+   },
+   "joint_names": [
+    "Wurzel",
+    "Huefte",
+    "Ruecken1",
+    "Ruecken2",
+    "Brust",
+    "Hals",
+    "Hals2",
+    "Kopf",
+    "Kiefer",
+    "Nase",
+    "Ohr_L",
+    "Ohrspitze_L",
+    "Ohr_R",
+    "Ohrspitze_R",
+    "Schwanz0",
+    "Schwanz1",
+    "Schwanz2",
+    "Schulter_L",
+    "Oberarm_L",
+    "Unterarm_L",
+    "Mittelhand_L",
+    "Zehen_L",
+    "Schenkel_L",
+    "Bein_L",
+    "Lauf_L",
+    "Fuss_L",
+    "Schulter_R",
+    "Oberarm_R",
+    "Unterarm_R",
+    "Mittelhand_R",
+    "Zehen_R",
+    "Schenkel_R",
+    "Bein_R",
+    "Lauf_R",
+    "Fuss_R",
+    "Lid_L",
+    "Lid_R"
+   ],
+   "hull": [
+    -0.1176,
+    -0.0102,
+    -0.3215,
+    0.1147,
+    0.7335,
+    0.3011
+   ],
+   "lods": [
+    {
+     "file": "wildlife/hase_lod0.glb",
+     "sha256": "2649e5af1c601d270f8b39daa1a13643416bccc34c4af79f908e4f6e616d8411",
+     "bytes": 3098792,
+     "triangles": 30000,
+     "joints": 37,
+     "clips": {
+      "Sitzen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1176,
+        -0.0055,
+        -0.288,
+        0.1147,
+        0.5338,
+        0.2548
+       ]
+      },
+      "Fressen": {
+       "seconds": 5.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0986,
+        -0.0072,
+        -0.3146,
+        0.0986,
+        0.4349,
+        0.2635
+       ]
+      },
+      "Aufmerken": {
+       "seconds": 0.9,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1004,
+        -0.0076,
+        -0.2909,
+        0.1004,
+        0.7335,
+        0.2569
+       ]
+      },
+      "Hoppeln": {
+       "seconds": 0.7,
+       "loop": true,
+       "stride_m": 0.34,
+       "hull": [
+        -0.1102,
+        -0.0075,
+        -0.3164,
+        0.1102,
+        0.4885,
+        0.3007
+       ]
+      },
+      "Rennen": {
+       "seconds": 0.3,
+       "loop": true,
+       "stride_m": 1.15,
+       "hull": [
+        -0.1056,
+        -0.0102,
+        -0.3214,
+        0.1082,
+        0.4818,
+        0.2887
+       ]
+      }
+     },
+     "hull": [
+      -0.1176,
+      -0.0102,
+      -0.3214,
+      0.1147,
+      0.7335,
+      0.3007
+     ]
+    },
+    {
+     "file": "wildlife/hase_lod1.glb",
+     "sha256": "cc4f5facd6d378a716e835ba3df799c65d574540fdcae486d94720d9366ff501",
+     "bytes": 2363600,
+     "triangles": 12500,
+     "joints": 37,
+     "clips": {
+      "Sitzen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.116,
+        -0.0055,
+        -0.2879,
+        0.1128,
+        0.5324,
+        0.2546
+       ]
+      },
+      "Fressen": {
+       "seconds": 5.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0986,
+        -0.0068,
+        -0.3146,
+        0.0986,
+        0.4329,
+        0.2638
+       ]
+      },
+      "Aufmerken": {
+       "seconds": 0.9,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1004,
+        -0.0072,
+        -0.2909,
+        0.1003,
+        0.7323,
+        0.2568
+       ]
+      },
+      "Hoppeln": {
+       "seconds": 0.7,
+       "loop": true,
+       "stride_m": 0.34,
+       "hull": [
+        -0.1101,
+        -0.0071,
+        -0.3163,
+        0.1098,
+        0.4857,
+        0.3011
+       ]
+      },
+      "Rennen": {
+       "seconds": 0.3,
+       "loop": true,
+       "stride_m": 1.15,
+       "hull": [
+        -0.1057,
+        -0.0098,
+        -0.3215,
+        0.1081,
+        0.4791,
+        0.2879
+       ]
+      }
+     },
+     "hull": [
+      -0.116,
+      -0.0098,
+      -0.3215,
+      0.1128,
+      0.7323,
+      0.3011
+     ]
+    },
+    {
+     "file": "wildlife/hase_lod2.glb",
+     "sha256": "3d65a0857523c7bf0cf79d9054075afc0516889028614c5d4b6cb5ec2948bf76",
+     "bytes": 1088636,
+     "triangles": 5000,
+     "joints": 37,
+     "clips": {
+      "Sitzen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1152,
+        -0.0055,
+        -0.2871,
+        0.1105,
+        0.5291,
+        0.2546
+       ]
+      },
+      "Fressen": {
+       "seconds": 5.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0977,
+        -0.0068,
+        -0.3143,
+        0.098,
+        0.4286,
+        0.2637
+       ]
+      },
+      "Aufmerken": {
+       "seconds": 0.9,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0996,
+        -0.0072,
+        -0.2909,
+        0.0998,
+        0.7289,
+        0.2568
+       ]
+      },
+      "Hoppeln": {
+       "seconds": 0.7,
+       "loop": true,
+       "stride_m": 0.34,
+       "hull": [
+        -0.1101,
+        -0.0072,
+        -0.3163,
+        0.1097,
+        0.4829,
+        0.301
+       ]
+      },
+      "Rennen": {
+       "seconds": 0.3,
+       "loop": true,
+       "stride_m": 1.15,
+       "hull": [
+        -0.1053,
+        -0.0097,
+        -0.3209,
+        0.1077,
+        0.4782,
+        0.2879
+       ]
+      }
+     },
+     "hull": [
+      -0.1152,
+      -0.0097,
+      -0.3209,
+      0.1105,
+      0.7289,
+      0.301
+     ]
+    }
+   ]
+  },
+  "reh": {
+   "shoulder_height_m": 0.7,
+   "speeds_mps": {
+    "walk": 0.84,
+    "flee": 4.33
+   },
+   "joint_names": [
+    "Wurzel",
+    "Huefte",
+    "Ruecken1",
+    "Ruecken2",
+    "Brust",
+    "Hals",
+    "Hals2",
+    "Kopf",
+    "Kiefer",
+    "Nase",
+    "Ohr_L",
+    "Ohrspitze_L",
+    "Ohr_R",
+    "Ohrspitze_R",
+    "Schwanz0",
+    "Schwanz1",
+    "Schwanz2",
+    "Schulter_L",
+    "Oberarm_L",
+    "Unterarm_L",
+    "Mittelhand_L",
+    "Zehen_L",
+    "Schenkel_L",
+    "Bein_L",
+    "Lauf_L",
+    "Fuss_L",
+    "Schulter_R",
+    "Oberarm_R",
+    "Unterarm_R",
+    "Mittelhand_R",
+    "Zehen_R",
+    "Schenkel_R",
+    "Bein_R",
+    "Lauf_R",
+    "Fuss_R",
+    "Lid_L",
+    "Lid_R"
+   ],
+   "hull": [
+    -0.1973,
+    -0.008,
+    -0.6359,
+    0.1962,
+    1.2088,
+    0.5405
+   ],
+   "lods": [
+    {
+     "file": "wildlife/reh_lod0.glb",
+     "sha256": "3f4a9d055e4bd4cc766a54552b03157dce421b4a353784fbb3ff91454ecd40f2",
+     "bytes": 3172696,
+     "triangles": 36000,
+     "joints": 37,
+     "clips": {
+      "Stehen": {
+       "seconds": 7.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1973,
+        -0.0057,
+        -0.5631,
+        0.1945,
+        1.073,
+        0.3687
+       ]
+      },
+      "Fressen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1966,
+        -0.0059,
+        -0.5888,
+        0.1962,
+        0.6904,
+        0.358
+       ]
+      },
+      "Aufmerken": {
+       "seconds": 1.0,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1642,
+        -0.006,
+        -0.5684,
+        0.1623,
+        1.1434,
+        0.3714
+       ]
+      },
+      "Gehen": {
+       "seconds": 1.05,
+       "loop": true,
+       "stride_m": 0.88,
+       "hull": [
+        -0.1708,
+        -0.0072,
+        -0.6027,
+        0.1731,
+        1.0494,
+        0.5404
+       ]
+      },
+      "Rennen": {
+       "seconds": 0.6,
+       "loop": true,
+       "stride_m": 2.6,
+       "hull": [
+        -0.1261,
+        -0.0078,
+        -0.6359,
+        0.1262,
+        1.2088,
+        0.491
+       ]
+      }
+     },
+     "hull": [
+      -0.1973,
+      -0.0078,
+      -0.6359,
+      0.1962,
+      1.2088,
+      0.5404
+     ]
+    },
+    {
+     "file": "wildlife/reh_lod1.glb",
+     "sha256": "0c1db1fe71cf37b4b371d9286451e371ac6c817edcb7de8e0d52f9ba33e56314",
+     "bytes": 2066624,
+     "triangles": 14500,
+     "joints": 37,
+     "clips": {
+      "Stehen": {
+       "seconds": 7.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1973,
+        -0.0059,
+        -0.563,
+        0.1917,
+        1.0725,
+        0.3683
+       ]
+      },
+      "Fressen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1966,
+        -0.006,
+        -0.5879,
+        0.1951,
+        0.6903,
+        0.3582
+       ]
+      },
+      "Aufmerken": {
+       "seconds": 1.0,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1642,
+        -0.0062,
+        -0.5683,
+        0.1601,
+        1.1434,
+        0.3714
+       ]
+      },
+      "Gehen": {
+       "seconds": 1.05,
+       "loop": true,
+       "stride_m": 0.88,
+       "hull": [
+        -0.1708,
+        -0.0073,
+        -0.6026,
+        0.1701,
+        1.0489,
+        0.5405
+       ]
+      },
+      "Rennen": {
+       "seconds": 0.6,
+       "loop": true,
+       "stride_m": 2.6,
+       "hull": [
+        -0.1257,
+        -0.008,
+        -0.6359,
+        0.1258,
+        1.2084,
+        0.4908
+       ]
+      }
+     },
+     "hull": [
+      -0.1973,
+      -0.008,
+      -0.6359,
+      0.1951,
+      1.2084,
+      0.5405
+     ]
+    },
+    {
+     "file": "wildlife/reh_lod2.glb",
+     "sha256": "bf8f6bd03f5a3c6302b8a3176740dc4f179c5ba2ae269391b09c165c50e5a99d",
+     "bytes": 1075652,
+     "triangles": 6200,
+     "joints": 37,
+     "clips": {
+      "Stehen": {
+       "seconds": 7.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.197,
+        -0.0058,
+        -0.5631,
+        0.1882,
+        1.0584,
+        0.3683
+       ]
+      },
+      "Fressen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1969,
+        -0.0059,
+        -0.5678,
+        0.189,
+        0.6905,
+        0.3582
+       ]
+      },
+      "Aufmerken": {
+       "seconds": 1.0,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1635,
+        -0.0061,
+        -0.5684,
+        0.1597,
+        1.1393,
+        0.3703
+       ]
+      },
+      "Gehen": {
+       "seconds": 1.05,
+       "loop": true,
+       "stride_m": 0.88,
+       "hull": [
+        -0.1709,
+        -0.0072,
+        -0.6026,
+        0.169,
+        1.0318,
+        0.5405
+       ]
+      },
+      "Rennen": {
+       "seconds": 0.6,
+       "loop": true,
+       "stride_m": 2.6,
+       "hull": [
+        -0.1258,
+        -0.0079,
+        -0.6353,
+        0.1259,
+        1.1862,
+        0.4908
+       ]
+      }
+     },
+     "hull": [
+      -0.197,
+      -0.0079,
+      -0.6353,
+      0.189,
+      1.1862,
+      0.5405
+     ]
+    }
+   ]
+  },
+  "vogel": {
+   "shoulder_height_m": 0.075,
+   "speeds_mps": {
+    "fly": 4.0,
+    "glide": 5.0
+   },
+   "joint_names": [
+    "Wurzel",
+    "Huefte",
+    "Brust",
+    "Hals",
+    "Kehle",
+    "Kopf",
+    "Kiefer",
+    "Schwanz",
+    "SchwanzL",
+    "SchwanzR",
+    "Ober_L",
+    "Unter_L",
+    "Hand_L",
+    "Schwinge0_L",
+    "Schwinge1_L",
+    "Schwinge2_L",
+    "Decke0_L",
+    "Decke1_L",
+    "Schenkel_L",
+    "Lauf_L",
+    "Zehen_L",
+    "Ober_R",
+    "Unter_R",
+    "Hand_R",
+    "Schwinge0_R",
+    "Schwinge1_R",
+    "Schwinge2_R",
+    "Decke0_R",
+    "Decke1_R",
+    "Schenkel_R",
+    "Lauf_R",
+    "Zehen_R",
+    "Lid_L",
+    "Lid_R"
+   ],
+   "hull": [
+    -0.1246,
+    -0.0305,
+    -0.0723,
+    0.1247,
+    0.1557,
+    0.0893
+   ],
+   "lods": [
+    {
+     "file": "birds/vogel_lod0.glb",
+     "sha256": "e425b4c8757ffbfe48c7cc95e75fea0de8e060fccef0d87e44eff881cb5777d9",
+     "bytes": 1263476,
+     "triangles": 8000,
+     "joints": 34,
+     "clips": {
+      "Sitzen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0326,
+        -0.0169,
+        -0.0612,
+        0.0326,
+        0.0956,
+        0.0736
+       ]
+      },
+      "Singen": {
+       "seconds": 3.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0328,
+        -0.0242,
+        -0.0612,
+        0.0328,
+        0.1008,
+        0.0703
+       ]
+      },
+      "Putzen": {
+       "seconds": 5.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0326,
+        -0.0171,
+        -0.0612,
+        0.0384,
+        0.0953,
+        0.0706
+       ]
+      },
+      "Abflug": {
+       "seconds": 0.6,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.124,
+        -0.0196,
+        -0.0718,
+        0.124,
+        0.1552,
+        0.0883
+       ]
+      },
+      "Fliegen": {
+       "seconds": 0.2,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.124,
+        -0.0109,
+        -0.0722,
+        0.124,
+        0.1366,
+        0.0885
+       ]
+      },
+      "Gleiten": {
+       "seconds": 1.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1242,
+        -0.0074,
+        -0.0723,
+        0.1243,
+        0.087,
+        0.088
+       ]
+      },
+      "Landen": {
+       "seconds": 0.7,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1238,
+        -0.0285,
+        -0.0719,
+        0.1238,
+        0.1291,
+        0.0875
+       ]
+      }
+     },
+     "hull": [
+      -0.1242,
+      -0.0285,
+      -0.0723,
+      0.1243,
+      0.1552,
+      0.0885
+     ]
+    },
+    {
+     "file": "birds/vogel_lod1.glb",
+     "sha256": "c0aa34ae7346624f3a67d5b40b7c3bf9453a3e50ccbcf18b65928c8cd06b2a39",
+     "bytes": 1057136,
+     "triangles": 3494,
+     "joints": 34,
+     "clips": {
+      "Sitzen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0328,
+        -0.0175,
+        -0.0608,
+        0.0328,
+        0.092,
+        0.0732
+       ]
+      },
+      "Singen": {
+       "seconds": 3.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0331,
+        -0.0248,
+        -0.0608,
+        0.0331,
+        0.1009,
+        0.0699
+       ]
+      },
+      "Putzen": {
+       "seconds": 5.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0329,
+        -0.0177,
+        -0.0608,
+        0.039,
+        0.0917,
+        0.0702
+       ]
+      },
+      "Abflug": {
+       "seconds": 0.6,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.124,
+        -0.0197,
+        -0.0714,
+        0.124,
+        0.1552,
+        0.0886
+       ]
+      },
+      "Fliegen": {
+       "seconds": 0.2,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.124,
+        -0.0109,
+        -0.0718,
+        0.124,
+        0.1366,
+        0.0887
+       ]
+      },
+      "Gleiten": {
+       "seconds": 1.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1242,
+        -0.0075,
+        -0.0719,
+        0.1243,
+        0.0829,
+        0.0883
+       ]
+      },
+      "Landen": {
+       "seconds": 0.7,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1238,
+        -0.029,
+        -0.0715,
+        0.1238,
+        0.1291,
+        0.0877
+       ]
+      }
+     },
+     "hull": [
+      -0.1242,
+      -0.029,
+      -0.0719,
+      0.1243,
+      0.1552,
+      0.0887
+     ]
+    },
+    {
+     "file": "birds/vogel_lod2.glb",
+     "sha256": "7a11ca3c4c75f06b13755e3841943ef67ac58bb707853e28c6e17c7c72e43e93",
+     "bytes": 602280,
+     "triangles": 1478,
+     "joints": 34,
+     "clips": {
+      "Sitzen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.035,
+        -0.019,
+        -0.0612,
+        0.035,
+        0.092,
+        0.0726
+       ]
+      },
+      "Singen": {
+       "seconds": 3.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0354,
+        -0.0262,
+        -0.0612,
+        0.0354,
+        0.1009,
+        0.0692
+       ]
+      },
+      "Putzen": {
+       "seconds": 5.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.035,
+        -0.0191,
+        -0.0612,
+        0.0409,
+        0.0917,
+        0.0694
+       ]
+      },
+      "Abflug": {
+       "seconds": 0.6,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1241,
+        -0.0196,
+        -0.0718,
+        0.1241,
+        0.1557,
+        0.0893
+       ]
+      },
+      "Fliegen": {
+       "seconds": 0.2,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1242,
+        -0.0109,
+        -0.0722,
+        0.1242,
+        0.1367,
+        0.0893
+       ]
+      },
+      "Gleiten": {
+       "seconds": 1.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1246,
+        -0.0074,
+        -0.0723,
+        0.1247,
+        0.0829,
+        0.0891
+       ]
+      },
+      "Landen": {
+       "seconds": 0.7,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1242,
+        -0.0305,
+        -0.0719,
+        0.1242,
+        0.1298,
+        0.0884
+       ]
+      }
+     },
+     "hull": [
+      -0.1246,
+      -0.0305,
+      -0.0723,
+      0.1247,
+      0.1557,
+      0.0893
+     ]
+    }
+   ]
+  }
+ }
+}

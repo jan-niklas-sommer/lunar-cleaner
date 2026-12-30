@@ -6,7 +6,7 @@ Schrittlaengen, Ereigniszeiten und Anker stammen aus den Manifesten.
 --entwurf fuellt fehlende Modelle mit Vertragswerten und setzt ENTWURF=true.
 --pruefen vergleicht nur, ob die eingecheckte Tabelle zu den Dateien passt.
 Braucht numpy."""
-import concurrent.futures as cf, json, os, struct, sys
+import concurrent.futures as cf, json, os, re, struct, sys
 import numpy as np
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
@@ -24,7 +24,7 @@ B, D = LEBEN+'residents/', 'villages/details/'
 LEUTE = ('holzhacker', 'anglerin', 'koechin', 'nachbar')
 # Name: (Stamm, Clips mit Vertragsdauer, Entwurfshuelle)
 MODELLE = {n.upper(): (B+n, MENSCH, (-1.1, 0, -1.6, 1.1, 2.4, 1.1)) for n in LEUTE}
-MODELLE |= {n.upper(): (B+n, {}, (-.5, -.5, -1.5, .5, .9, .5)) for n in ('axt', 'holzscheit', 'kochloeffel', 'angelrute', 'schwimmer', 'feuerstelle')}
+MODELLE |= {n.upper(): (B+n, {}, (-.5, -.5, -1.5, .5, .9, .5)) for n in ('axt', 'holzscheit', 'kochloeffel', 'angelrute', 'schwimmer', 'feuerstelle', 'holzscheit_halb')}
 MODELLE |= {n.upper(): (D+n, {}, None) for n in ('hackklotz', 'holzlager', 'bank', 'ruderboot')}
 MODELLE |= {
     'KATZE': ('tiere/katze', dict(Gehen=.84, Stehen=6, Sitzen=12, Putzen=5.2, Schlafen=4.4), None),
@@ -101,7 +101,7 @@ def messen(name):
     g = Glb(f'{pfad}_lod0.glb'); g.ibm = {}; netze = list(g.netze()); clips = []; ganz = [np.full(3, np.inf), np.full(3, -np.inf)]
     # Jeder dritte Punkt genuegt mit 2 cm Zugabe; so bleibt der Lauf kurz.
     duenn = [(i, P[::3], (h[0][::3], h[1][::3]) if h else None, s) for i, P, h, s in netze]
-    M = manifest(name.lower()); mc = M.get('clips', {}); mc = mc if isinstance(mc, dict) else {c['name']: c for c in mc}
+    M = manifest(name.lower()); mc = M.get('clips') or (M.get('lods') or [{}])[0].get('clips', {}); mc = mc if isinstance(mc, dict) else {c['name']: c for c in mc}
     anim = {a['name']: a for a in g.d.get('animations', [])}
     for c in soll:
         if c not in anim: raise SystemExit(f'{name}: Clip {c} fehlt in {pfad}_lod0.glb')
@@ -123,7 +123,7 @@ def messen(name):
             W = g.welt(w); l, h = g.huelle(W, duenn); lo = np.minimum(lo, l); hi = np.maximum(hi, h)
             if ding is not None:
                 griff = next(i for i, k in enumerate(g.k) if k.get('name') == 'Griff_R'); X = ding@W[griff].T[:, :3]; lo = np.minimum(lo, X.min(0)); hi = np.maximum(hi, X.max(0))
-        e = mc.get(c, {}); H = e.get('hull', e.get('huelle'))
+        e = mc.get(c, {}); H = e.get('huelle', e.get('hull'))
         if H: lo = np.minimum(lo, H[:3]); hi = np.maximum(hi, H[3:])
         schritt = SCHRITT.get((name, c), e.get('stride_m', 0)) or 0; er = None
         if c in EREIGNIS:
@@ -149,13 +149,28 @@ def tabelle(R, entwurf):
             o.append(f'    Clip {{ name: "{c}", seconds: {z(d)}, looped: {str(l).lower()}, stride_m: {z(s)}, hull: {H(h)}, event_s: {f"Some({z(e)})" if e is not None else "None"} }},')
         o.append('] };')
     o.append('pub static PEOPLE: [&Model; 4] = [&NACHBAR, &KOECHIN, &ANGLERIN, &HOLZHACKER];')
-    A = json.load(open(os.path.join(os.path.dirname(__file__), 'anker.json'), encoding='utf8'))
+    B = json.load(open(os.path.join(ART, LEBEN, 'residents', 'bewohner.json'), encoding='utf8')); a = B['anker']; W = lambda p: (p['pos'], np.radians(p['gier']))
+    A = dict(hackklotz=W(a['hackklotz']['plaetze'][0]), boot=W(a['ruderboot']['plaetze'][0]), bank=[W(p) for p in a['bank']['plaetze']])
+    herd = a['herd']['haeuser']; h = herd['huette_foerster']; A['topf'] = (0, h['topf_rand_y']-h['boden_y']-.06, -abs(h['topf_mitte'][2]-h['pos'][2]))
     v = lambda p: 'DVec3::new(' + ', '.join(z(x) for x in p) + ')'
     o.append('/// Where a figure stands or sits in the space of the prop: position and yaw.')
     for k in ('hackklotz', 'boot'): o.append(f'pub const ANKER_{k.upper()}: (DVec3, f64) = ({v(A[k][0])}, {z(A[k][1])});')
     o.append('pub const ANKER_BANK: [(DVec3, f64); 2] = [' + ', '.join(f'({v(p)}, {z(y)})' for p, y in A['bank']) + '];')
     fl = (R['FEUERSTELLE'] or {}).get('knoten', {}).get('Flamme', (0, .1, 0)); o.append(f'pub const ANKER_FLAMME: DVec3 = {v(fl)};')
     o.append(f'/// Steam above the pot, seen from the cook.\npub const ANKER_TOPF: DVec3 = {v(A["topf"])};')
+    o.append('/// Measured standing place at the worktop of every house that has one.')
+    q = open(os.path.join(REPO, 'src', 'forest_planet', 'preview_building_data.rs'), encoding='utf8').read(); rows = []
+    for x in herd.values():
+        # Standplatz aus der echten Kuechenzeile: vor der Schuessel, auf der Raumseite der langen Kante.
+        m = x['datei'].split('_lod')[0]; b = json.loads(re.search('model: "'+m+'".*?name: "Kueche", bounds: (\\[.*?\\])', q, re.S)[1]); t = x['topf_mitte']
+        if b[1]-b[0] >= b[5]-b[4]: s = -np.sign(b[4]+b[5]); pos, gier = (t[0], x['boden_y'], t[2]+s*.59), np.pi if s < 0 else 0
+        else: s = -np.sign(b[0]+b[1]); pos, gier = (t[0]+s*.59, x['boden_y'], t[2]), -np.pi/2 if s < 0 else np.pi/2
+        rows.append(f'("{m}", {v(pos)}, {z(gier)})')
+    o.append('pub const KUECHEN: &[(&str, DVec3, f64)] = &[' + ', '.join(rows) + '];')
+    q = B['requisiten']['holzscheit']; o.append(f'/// Log on the ground and on the block, in the space of the woodcutter.\npub const SCHEIT: [DVec3; 2] = [{v(q["start_figur"])}, {v(q["ziel_figur"])}];')
+    e = B['modelle']['holzhacker']['clips']['HolzGreifen']['ereignisse']; o.append(f'pub const SCHEIT_HAND_S: (f32, f32) = ({z(e["nimm"])}, {z(e["ablegen"])});')
+    e = B['modelle']['holzhacker']['clips']['Auswerfen']['ereignisse']; o.append(f'pub const WURF_S: f32 = {z(e["los"])};')
+    e = B['modelle']['holzhacker']['clips']['Einholen']['ereignisse']; o.append(f'pub const EINHOLEN_S: (f32, f32) = ({z(e["raus"])}, {z(e["gefasst"])});')
     return '\n'.join(o)+'\n'
 
 

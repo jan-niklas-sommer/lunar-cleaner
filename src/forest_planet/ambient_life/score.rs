@@ -129,6 +129,14 @@ impl Score {
         ]
     }
 
+    /// Running clip, time since it began (repeats included) and the one before.
+    pub fn beat(&self, t: f64) -> (usize, f32, usize) {
+        let t = t.rem_euclid(f64::from(self.seconds)) as f32;
+        let i = self.beats.partition_point(|b| b.start <= t).saturating_sub(1);
+        let last = &self.beats[(i + self.beats.len() - 1) % self.beats.len()];
+        (self.beats[i].clip, t - self.beats[i].start, last.clip)
+    }
+
     /// Did an authored moment pass between two readings of the same clock?
     pub fn struck(&self, clips: &[Clip], from: f64, to: f64) -> Option<usize> {
         if !(to > from && to - from < 0.5) {

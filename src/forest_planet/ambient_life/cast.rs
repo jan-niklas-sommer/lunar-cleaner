@@ -27,6 +27,16 @@ pub struct Held {
     pub model: &'static Model,
     /// Clips that use it; empty means always in the hand.
     pub during: Vec<usize>,
+    /// Only between these moments of the clip.
+    pub window: Option<(f32, f32)>,
+}
+/// Pieces of the log that is being split.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Wood {
+    /// Whole log standing on the block.
+    Whole,
+    /// Half that tumbles to the right (+1) or left (-1).
+    Half(f64),
 }
 #[derive(Clone, Debug)]
 pub struct Part {
@@ -34,10 +44,11 @@ pub struct Part {
     pub frame: Frame,
     pub score: Option<Score>,
     pub held: Vec<Held>,
+    pub wood: Option<Wood>,
 }
 impl Part {
     fn prop(model: &'static Model, frame: Frame) -> Self {
-        Self { model, frame, score: None, held: Vec::new() }
+        Self { model, frame, score: None, held: Vec::new(), wood: None }
     }
     /// Widest box over all poses, held tools included, that this part takes
     /// here. Animals and birds also move freely: every clip counts.
@@ -72,7 +83,7 @@ fn score(model: &Model, place: &Place, salt: u16, pieces: &[(u32, &[(&str, u32)]
     Score::from_pieces(model.clips, &rows, 9, id, 0.5)
 }
 fn held(model: &Model, node: &'static str, prop: &'static Model, names: &[&str]) -> Option<Held> {
-    Some(Held { node, model: prop, during: indices(model, names)? })
+    Some(Held { node, model: prop, during: indices(model, names)?, window: None })
 }
 
 /// `None` = a clip or model of the table does not fit: nobody is shown and
@@ -85,21 +96,34 @@ pub fn cast(place: &Place) -> Option<Vec<Part>> {
             let who = &m::HOLZHACKER;
             let (at, yaw) = m::ANKER_HACKKLOTZ;
             let axe = held(who, "Griff_R", &m::AXT, &["Hacken", "Ausruhen"])?;
-            let log = held(who, "Griff_R", &m::HOLZSCHEIT, &["HolzGreifen"])?;
-            vec![
+            let mut log = held(who, "Griff_R", &m::HOLZSCHEIT, &["HolzGreifen"])?;
+            log.window = Some(m::SCHEIT_HAND_S);
+            let body = f.child(at, yaw);
+            let mut out = vec![
                 Part::prop(&m::HACKKLOTZ, f),
                 Part::prop(&m::HOLZLAGER, f.child(DVec3::new(-1.9, 0., 1.35), 0.5)),
                 Part {
                     model: who,
-                    frame: f.child(at, yaw),
+                    frame: body,
                     score: Some(score(who, place, 1, &[
-                        (4, &[("Hacken", 4), ("Ausruhen", 1)]),
-                        (2, &[("Hacken", 2), ("Ausruhen", 2)]),
-                        (2, &[("HolzGreifen", 1), ("Hacken", 3), ("Ausruhen", 1)]),
+                        // One log, one good blow, then a breath.
+                        (4, &[("HolzGreifen", 1), ("Hacken", 1), ("Ausruhen", 1)]),
+                        (2, &[("HolzGreifen", 1), ("Hacken", 1), ("Umschauen", 1), ("Ausruhen", 1)]),
+                        (2, &[("HolzGreifen", 1), ("Hacken", 1)]),
                     ])?),
                     held: vec![axe, log],
+                    wood: None,
                 },
-            ]
+                // The next log always waits, the last halves always lie there:
+                // new ones come to rest exactly on top of them.
+                Part::prop(&m::HOLZSCHEIT, body.child(m::SCHEIT[0], 0.)),
+                Part::prop(&m::HOLZSCHEIT_HALB, tumble(&body, 1., 1.)),
+                Part::prop(&m::HOLZSCHEIT_HALB, tumble(&body, -1., 1.)),
+            ];
+            for (model, wood) in [(&m::HOLZSCHEIT, Wood::Whole), (&m::HOLZSCHEIT_HALB, Wood::Half(1.)), (&m::HOLZSCHEIT_HALB, Wood::Half(-1.))] {
+                out.push(Part { wood: Some(wood), ..Part::prop(model, body.child(m::SCHEIT[1], 0.)) });
+            }
+            out
         }
         Role::Bench => {
             let mut out = vec![Part::prop(&m::BANK, f)];
@@ -107,7 +131,7 @@ pub fn cast(place: &Place) -> Option<Vec<Part>> {
             let ids = |w: &Model, n: &[&str]| indices(w, n);
             let mut talk = conversation(a.clips, 2, place.id, &ids(a, &["SitzenReden"])?, &ids(a, &["Sitzen"])?, None)?.into_iter();
             for (who, (at, yaw)) in [a, b].into_iter().zip(m::ANKER_BANK) {
-                out.push(Part { model: who, frame: f.child(at, yaw), score: talk.next(), held: Vec::new() });
+                out.push(Part { model: who, frame: f.child(at, yaw), score: talk.next(), held: Vec::new(), wood: None });
             }
             out
         }
@@ -121,7 +145,7 @@ pub fn cast(place: &Place) -> Option<Vec<Part>> {
                 let r = if heads == 2 { 0.56 } else { 0.72 };
                 let at = DVec3::new(turn.sin() * r, 0., turn.cos() * r);
                 // A model looks along -Z: yaw `turn` looks from `at` to the centre.
-                Part { model: person(n as u64), frame: f.child(at, turn), score: Some(s), held: Vec::new() }
+                Part { model: person(n as u64), frame: f.child(at, turn), score: Some(s), held: Vec::new(), wood: None }
             }).collect()
         }
         Role::Fire => vec![Part::prop(&m::FEUERSTELLE, f)],
@@ -136,6 +160,7 @@ pub fn cast(place: &Place) -> Option<Vec<Part>> {
                     (1, &[("Umschauen", 1), ("Ruehren", 3)]),
                 ])?),
                 held: vec![held(who, "Griff_R", &m::KOCHLOEFFEL, &["Ruehren", "Abschmecken"])?],
+                wood: None,
             }]
         }
         Role::RoofCat { .. } => {
@@ -149,6 +174,7 @@ pub fn cast(place: &Place) -> Option<Vec<Part>> {
                     (1, &[("Sitzen", 1), ("Putzen", 2), ("Sitzen", 1)]),
                 ])?),
                 held: Vec::new(),
+                wood: None,
             }]
         }
         Role::Dog => {
@@ -162,6 +188,7 @@ pub fn cast(place: &Place) -> Option<Vec<Part>> {
                     (1, &[("Liegen", 1), ("Aufstehen", 1), ("Stehen", 2), ("Hinlegen", 1), ("Liegen", 2)]),
                 ])?),
                 held: Vec::new(),
+                wood: None,
             }]
         }
         Role::Bird { .. } => {
@@ -175,6 +202,7 @@ pub fn cast(place: &Place) -> Option<Vec<Part>> {
                     (2, &[("Sitzen", 1), ("Putzen", 1)]),
                 ])?),
                 held: Vec::new(),
+                wood: None,
             }]
         }
         Role::ShoreAngler | Role::BoatAngler => {
@@ -198,13 +226,49 @@ pub fn cast(place: &Place) -> Option<Vec<Part>> {
                     (2, &[(cast, 1), (wait, 8), (pull, 1)]),
                 ])?),
                 held: vec![held(who, "Griff_R", &m::ANGELRUTE, &[wait, cast, pull])?],
+                wood: None,
             });
             out
         }
         Role::Wild(species) => vec![Part {
-            model: animal(species), frame: f, score: Some(calm(species, place)?), held: Vec::new(),
+            model: animal(species), frame: f, score: Some(calm(species, place)?), held: Vec::new(), wood: None,
         }],
     })
+}
+
+/// One half between the block (`k` = 0) and its resting place (`k` = 1).
+fn tumble(body: &Frame, side: f64, k: f64) -> Frame {
+    let rest = DVec3::new(if side > 0. { 0.40 } else { -0.60 }, 0.012, if side > 0. { -0.70 } else { -0.66 });
+    let from = m::SCHEIT[1];
+    let mut at = from.lerp(rest, k);
+    at.y = from.y + (rest.y - from.y) * k * k + 0.10 * (1. - k) * k * 4. * 0.5;
+    // The split face (-X of the half) ends up on the ground.
+    let start = body.child(at, if side > 0. { 0. } else { std::f64::consts::PI });
+    let turn = |d: DVec3, a: f64| {
+        let axis = start.back;
+        d * a.cos() + axis.cross(d) * a.sin() + axis * axis.dot(d) * (1. - a.cos())
+    };
+    let a = std::f64::consts::FRAC_PI_2 * k;
+    Frame { origin: start.origin, right: turn(start.right, a), up: turn(start.up, a), back: start.back }
+}
+const FALL_S: f32 = 0.42;
+/// Where a loose piece is right now; `None` = not there.
+pub fn loose(figure: &Part, wood: Wood, t: f64) -> Option<Frame> {
+    let score = figure.score.as_ref()?;
+    let (clip, into, before) = score.beat(t);
+    let clips = figure.model.clips;
+    let on_block = || figure.frame.child(m::SCHEIT[1], 0.);
+    match (clips[clip].name, wood) {
+        ("HolzGreifen", Wood::Whole) if into >= m::SCHEIT_HAND_S.1 => Some(on_block()),
+        ("Hacken", wood) if clips[before].name == "HolzGreifen" => {
+            let after = into - clips[clip].event_s?;
+            match wood {
+                Wood::Whole => (after < 0.).then(on_block),
+                Wood::Half(side) => (0. ..FALL_S).contains(&after).then(|| tumble(&figure.frame, side, f64::from(after / FALL_S))),
+            }
+        }
+        _ => None,
+    }
 }
 
 pub fn animal(species: Species) -> &'static Model {
@@ -268,9 +332,9 @@ pub fn line_out(model: &Model, mix: super::score::Mix) -> f32 {
             n if n.starts_with("Angeln") => 1.,
             n if n.starts_with("Auswerfen") => {
                 let down = c.event_s.unwrap_or(c.seconds * 0.7);
-                ease((t - down + 0.55) / 0.55)
+                ease((t - m::WURF_S) / (down - m::WURF_S).max(0.2))
             }
-            n if n.starts_with("Einholen") => 1. - ease((t - 0.35) / 1.3),
+            n if n.starts_with("Einholen") => 1. - ease((t - m::EINHOLEN_S.0 * 0.6) / (m::EINHOLEN_S.1 - m::EINHOLEN_S.0)),
             _ => 0.,
         }
     }).sum::<f32>().clamp(0., 1.)
@@ -297,7 +361,7 @@ mod tests {
             for slot in 0..12 {
                 let parts = cast(&place(*role, slot)).unwrap_or_else(|| panic!("{role:?}"));
                 for p in &parts {
-                    assert!(p.score.is_some() || p.model.clips.is_empty(), "{role:?} stands still");
+                    assert!(p.score.is_some() || p.model.clips.is_empty() || p.wood.is_some(), "{role:?} stands still");
                     let h = p.hull();
                     assert!((0..3).all(|i| h[i] < h[i + 3]), "{role:?} {}", p.model.stem);
                 }
@@ -322,5 +386,30 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn a_log_is_carried_placed_split_and_never_gets_lost() {
+        let parts = cast(&place(Role::Woodyard, 3)).unwrap();
+        let who = parts.iter().find(|p| p.score.is_some()).unwrap();
+        let (grab, chop) = (who.model.clip("HolzGreifen").unwrap(), who.model.clip("Hacken").unwrap());
+        let (mut split, mut last) = (0, None);
+        for i in 0..40_000 {
+            let t = f64::from(i) / 100.;
+            let (clip, into, before) = who.score.as_ref().unwrap().beat(t);
+            let hand = clip == grab && (m::SCHEIT_HAND_S.0..m::SCHEIT_HAND_S.1).contains(&into);
+            let block = loose(who, Wood::Whole, t).is_some();
+            let half = [1., -1.].map(|s| loose(who, Wood::Half(s), t));
+            assert!(usize::from(hand) + usize::from(block) + usize::from(half[0].is_some()) <= 1, "{t}");
+            assert!(clip != chop || before == grab, "a blow without a log");
+            if let (Some(a), Some(b)) = (half[0], last) {
+                let _: (Frame, Frame) = (a, b);
+                assert!(a.origin.distance(b.origin) < 0.06, "{}", a.origin.distance(b.origin));
+            }
+            split += usize::from(half[0].is_some() && last.is_none());
+            last = half[0];
+        }
+        assert!(split > 15, "{split}");
+        let rest = tumble(&who.frame, 1., 1.);
+        assert!((rest.right.dot(DVec3::Y)).abs() > 0.999, "{rest:?}");
     }
 }

@@ -89,10 +89,12 @@ pub struct Plot {
     pub frame: Frame,
     pub min: DVec2,
     pub max: DVec2,
-    pub kitchen: Option<[f64; 6]>,
-    pub entry: Vec<DVec3>,
+        pub entry: Vec<DVec3>,
 }
 impl Plot {
+    fn has_kitchen(&self) -> bool {
+        super::models::KUECHEN.iter().any(|k| k.0 == self.model)
+    }
     /// Outline and worktop come from the same authored collider data as the
     /// walls the player bumps into.
     pub fn new(id: PlacementId, model: &'static str, frame: Frame, entry: Vec<DVec3>) -> Option<Self> {
@@ -103,8 +105,7 @@ impl Plot {
             min = min.min(DVec2::new(b[0], b[4]));
             max = max.max(DVec2::new(b[1], b[5]));
         }
-        let kitchen = data.boxes.iter().find(|b| b.name == "Kueche").map(|b| b.bounds.map(f64::from));
-        min.is_finite().then_some(Self { id, model, frame, min, max, kitchen, entry })
+        min.is_finite().then_some(Self { id, model, frame, min, max, entry })
     }
     fn distance(&self, body: DVec3) -> f64 {
         let d = body - self.frame.origin;
@@ -192,7 +193,7 @@ pub fn village(layout: &ForestLayout, terrain: &ForestTerrain, village: &Village
     let id = |slot| LifeId { seed: layout.seed(), place: u64::from(village.id.0), slot };
     let heart = plots.iter().map(|p| p.frame.origin).sum::<DVec3>().normalize();
     let heart = terrain.ground_position(heart).unwrap_or(village.ground_position);
-    let homes = || plots.iter().filter(|p| p.kitchen.is_some());
+    let homes = || plots.iter().filter(|p| p.has_kitchen());
     let mut stand = |slot: u16, role: Role, near: DVec3, from: f64, to: f64, r: f64, look: Option<DVec3>| {
         let id = id(slot);
         let at = survey.find(id, near, from, to, r, &taken)?;
@@ -207,7 +208,7 @@ pub fn village(layout: &ForestLayout, terrain: &ForestTerrain, village: &Village
     let fire = stand(0, Role::Fire, heart, 0., 16., 2.4, None);
     let square = fire.unwrap_or(heart);
     stand(1, Role::Bench, square, 3.5, 18., 1.7, Some(square));
-    let yard = plots.iter().find(|p| p.kitchen.is_none()).map_or(heart, |p| p.frame.origin);
+    let yard = plots.iter().find(|p| !p.has_kitchen()).map_or(heart, |p| p.frame.origin);
     stand(2, Role::Woodyard, yard, 4., 18., 2.1, Some(square));
     stand(3, Role::Talk { heads: 2 + (id(3).hash(5) % 2) as u8 }, square, 5., 20., 1.3, Some(square));
     if let Some(p) = homes().next() {
@@ -219,7 +220,7 @@ pub fn village(layout: &ForestLayout, terrain: &ForestTerrain, village: &Village
         thaw: Vec::new(), roof: Some((p.id, spot)), needs_warm_village: warm, water_m: None,
     };
     if let Some(p) = homes().max_by_key(|p| id(u16::from(p.id.slot)).hash(6)) {
-        if let Some((at, yaw)) = p.kitchen.and_then(cook_stand) {
+        if let Some((at, yaw)) = super::models::KUECHEN.iter().find(|k| k.0 == p.model).map(|k| (k.1, k.2)) {
             let mut cook = house(5, Role::Cook, p, p.frame.child(at, yaw), at, true);
             cook.roof = None;
             // The way to the door has to be open, not only the room.
@@ -259,27 +260,6 @@ pub fn village(layout: &ForestLayout, terrain: &ForestTerrain, village: &Village
     }
     out.extend(shore(layout, terrain, village, plots, &taken));
     out
-}
-
-/// In front of the worktop, facing it. `[x0, x1, y0, y1, z0, z1]`
-pub fn cook_stand(k: [f64; 6]) -> Option<(DVec3, f64)> {
-    let (w, d) = (k[1] - k[0], k[5] - k[4]);
-    let center = DVec3::new((k[0] + k[1]) * 0.5, k[2], (k[4] + k[5]) * 0.5);
-    let gap = 0.36;
-    if !(w > 0. && d > 0.) {
-        return None;
-    }
-    Some(if w >= d {
-        // Along the back wall, the room is towards -Z. Looks along +Z.
-        let side = -center.z.signum();
-        let z = if side < 0. { k[4] - gap } else { k[5] + gap };
-        (DVec3::new(center.x, k[2], z), if side < 0. { std::f64::consts::PI } else { 0. })
-    } else {
-        let side = -center.x.signum();
-        let x = if side < 0. { k[0] - gap } else { k[1] + gap };
-        // yaw -90 degrees looks along +X.
-        (DVec3::new(x, k[2], center.z), if side < 0. { -TAU / 4. } else { TAU / 4. })
-    })
 }
 
 /// Nearest honest lake shore within a short walk, if this village has one.
@@ -487,6 +467,9 @@ mod tests {
                 }
             }
         }
+        for role in ["Fire", "Bench", "Woodyard", "Talk", "Cook", "RoofCat", "Dog", "Bird", "ShoreAngler", "BoatAngler"] {
+            assert!(count.get(role).is_some_and(|n| *n > 0), "nobody plays {role}: {count:?}");
+        }
         println!("seed {seed} r {radius}: {} villages {count:?}", l.villages().len());
         for v in l.villages().iter().take(4) {
             let at = (v.ground_position + basis(v.direction).0 * 90.).normalize() * radius;
@@ -514,16 +497,17 @@ mod tests {
     fn seed_42_medium() { check(42, 2000.) }
     #[test]
     fn the_cook_stands_in_the_room_and_faces_the_worktop() {
-        for d in CABIN_DATA {
-            let Some(k) = d.boxes.iter().find(|x| x.name == "Kueche").map(|x| x.bounds.map(f64::from)) else { continue };
-            let (at, yaw) = cook_stand(k).unwrap();
+        for (model, at, yaw) in super::super::models::KUECHEN {
+            let d = CABIN_DATA.iter().find(|d| d.model == *model).unwrap_or_else(|| panic!("{model}"));
+            let k = d.boxes.iter().find(|x| x.name == "Kueche").unwrap().bounds.map(f64::from);
             let look = DVec2::new(-yaw.sin(), -yaw.cos());
-            let to = DVec2::new((k[0] + k[1]) * 0.5 - at.x, (k[4] + k[5]) * 0.5 - at.z).normalize();
-            assert!(look.dot(to) > 0.99, "{}", d.model);
+            // The bowl hangs over the worktop, right ahead.
+            let bowl = DVec2::new(at.x, at.z) + look * 0.59;
+            assert!(bowl.x > k[0] - 0.05 && bowl.x < k[1] + 0.05 && bowl.y > k[4] - 0.05 && bowl.y < k[5] + 0.05, "{model} {bowl} {k:?}");
             for b in d.boxes.iter().filter(|b| b.name != "Boden") {
                 let b = b.bounds.map(f64::from);
                 let gap = DVec2::new(b[0] - at.x, b[4] - at.z).max(DVec2::new(at.x - b[1], at.z - b[5])).max(DVec2::ZERO).length();
-                assert!(gap > 0.2 || b[2] > at.y + 1.9, "{} {:?} {gap}", d.model, b);
+                assert!(gap > 0.2 || b[2] > at.y + 1.9 || b[3] < at.y + 0.05, "{model} {b:?} {gap}");
             }
         }
     }

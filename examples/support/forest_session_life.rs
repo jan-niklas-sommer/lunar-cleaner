@@ -22,6 +22,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 mod ambient_life;
 #[path = "forest_session_life_fx.rs"]
 mod fx;
+#[path = "forest_session_life_proof.rs"]
+mod proof;
 use ambient_life::{
     bvh::Bvh,
     cast::{self, Model, Part},
@@ -48,6 +50,7 @@ struct HeldLive {
     /// One root per LOD of the person.
     roots: Vec<Entity>,
     during: Vec<usize>,
+    window: Option<(f32, f32)>,
 }
 struct Live {
     part: Part,
@@ -129,6 +132,7 @@ pub(super) fn install(app: &mut App, root: &Path) {
     });
     fx::install(app, root);
     app.add_systems(PostUpdate, tick.before(bevy::transform::TransformSystems::Propagate));
+    proof::install(app);
 }
 
 pub(super) fn clear(world: &mut World) {
@@ -400,6 +404,9 @@ fn tick(world: &mut World) {
                 world.resource_scope(|world, decor: Mut<GlobalDecorBridge>| {
                     let life = &mut *life;
                     life.survey(&play, &view, &decor, &watch, &settings);
+                    if proof::warm(world) {
+                        life.thawed = life.places.keys().map(|id| (*id, true)).collect();
+                    }
                     if let Some(frost) = play.bridge.surface() {
                         life.flee(&view, &decor, frost, &watch, &settings, dt);
                     }
@@ -691,7 +698,7 @@ fn bind(world: &mut World, live: &mut Live, n: usize) -> Result<(), String> {
     for held in 0..live.part.held.len() {
         let hand = &live.part.held[held];
         if live.held.len() <= held {
-            live.held.push(HeldLive { roots: Vec::new(), during: hand.during.clone() });
+            live.held.push(HeldLive { roots: Vec::new(), during: hand.during.clone(), window: hand.window });
         }
         if live.held[held].roots.len() <= n {
             let node = family.iter().copied().find(|e| world.get::<Name>(*e).is_some_and(|x| x.as_str() == hand.node))
@@ -800,7 +807,12 @@ impl Scene {
         }).fold(f64::INFINITY, f64::min);
         let mut out = 0.;
         for i in 0..self.parts.len() {
-            let at = local(frame, &self.stand(&self.parts[i], own));
+            let piece = self.parts[i].part.wood.map(|w| {
+                self.parts.iter().find(|p| p.part.score.is_some()).and_then(|p| cast::loose(&p.part, w, own))
+            });
+            let here = piece.is_none_or(|p| p.is_some());
+            let stand = piece.flatten().unwrap_or_else(|| self.stand(&self.parts[i], own));
+            let at = local(frame, &stand);
             let wild = self.animal.as_mut().map(|(a, blend)| (a, blend));
             let live = &mut self.parts[i];
             // A wide dead band: walking to and fro never flips the detail.
@@ -813,7 +825,7 @@ impl Scene {
             // The first look must not find a stale pose: hidden, loaded actors
             // are posed as well.
             for (n, lod) in live.lods.iter().enumerate() {
-                let seen = if self.shown && n == live.shown_lod { Visibility::Inherited } else { Visibility::Hidden };
+                let seen = if self.shown && here && n == live.shown_lod { Visibility::Inherited } else { Visibility::Hidden };
                 if let Some(mut v) = world.get_mut::<Visibility>(lod.root) {
                     v.set_if_neq(seen);
                 }
@@ -860,9 +872,9 @@ impl Scene {
                     }
                 }
             }
-            let lead = mix[usize::from(mix[1].2 > mix[0].2)].0;
+            let lead = mix[usize::from(mix[1].2 > mix[0].2)];
             for held in &live.held {
-                let seen = if held.during.is_empty() || held.during.contains(&lead) { Visibility::Inherited } else { Visibility::Hidden };
+                let seen = if held.during.is_empty() || held.during.contains(&lead.0) && held.window.is_none_or(|w| (w.0..w.1).contains(&lead.1)) { Visibility::Inherited } else { Visibility::Hidden };
                 for e in &held.roots {
                     if let Some(mut v) = world.get_mut::<Visibility>(*e) {
                         v.set_if_neq(seen);
