@@ -580,19 +580,29 @@ struct PendingSnowRefinement {
     parent: Entity,
     request: ChunkMeshRequest,
     cache: ExactRefinementCache,
+    attempts: usize,
 }
 impl PendingSnowRefinement {
     fn take(rows: &mut BTreeMap<ChunkId, Self>, id: ChunkId, parent: Entity, request: ChunkMeshRequest) -> Self {
         rows.remove(&id).filter(|r| r.parent == parent && r.request == request)
-            .unwrap_or_else(|| Self { parent, request, cache: ExactRefinementCache::default() })
+            .unwrap_or_else(|| Self { parent, request, cache: ExactRefinementCache::default(), attempts: 0 })
     }
     fn retain_live(rows: &mut BTreeMap<ChunkId, Self>, wanted: &BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>) {
         rows.retain(|id, r| wanted.get(id) == Some(&(r.parent, r.request)));
     }
-    fn defer(self, rows: &mut BTreeMap<ChunkId, Self>, id: ChunkId) {
+    fn defer(mut self, rows: &mut BTreeMap<ChunkId, Self>, id: ChunkId, detail: &str) {
+        self.attempts = self.attempts.saturating_add(1);
+        if self.attempts == 1 || self.attempts % 60 == 0 {
+            info!("E247_CONTOUR_RETRY id={id:?} attempt={} {detail}", self.attempts);
+        }
         // The first near jobs get persistent work; bounds survive arbitrarily
         // many newly dirty chunks. Remaining jobs take a freed slot later.
         if rows.len() < SNOW_BUILDS_PER_FRAME * 2 { rows.insert(id, self); }
+    }
+    fn completed(&self, id: ChunkId) {
+        if self.attempts > 0 {
+            info!("E247_CONTOUR_RECOVERED id={id:?} attempts={}", self.attempts);
+        }
     }
 }
 enum SnowCandidate {
@@ -5318,14 +5328,13 @@ fn prepare_paired_snow(
                 *play.status = format!("Schneedarstellung wird verfeinert: {id:?}");
                 *play.snow_ready = false;
                 play.pending.insert(id);
-                debug!("bounded snow retry: {detail}");
-                retry.defer(&mut snow.active_refinement,id);
+                retry.defer(&mut snow.active_refinement,id,&detail);
                 continue;
             }
             Err(e) => Err(e),
         };
         match result{
-            Ok(row)=>{if let Some(old)=snow.resident.insert(id,row){drop_snow(&mut commands,&mut meshes,old);}play.pending.remove(&id);},
+            Ok(row)=>{retry.completed(id);if let Some(old)=snow.resident.insert(id,row){drop_snow(&mut commands,&mut meshes,old);}play.pending.remove(&id);},
             Err(e)=>{snow_build_error(&mut play,id,e);break;},
         }
     }
@@ -5342,14 +5351,13 @@ fn prepare_paired_snow(
                 Ok(SnowCandidate::Ready(mesh,refined)) => spawn_snow_candidate(&mut commands,&mut meshes,&mut images,&mut materials,&stream,&world,&play,&material,id,parent,request,mesh,refined),
                 Ok(SnowCandidate::Deferred(detail)) => {
                     snow.staged_dirty.insert(id);
-                    debug!("bounded hidden snow retry: {detail}");
-                    retry.defer(&mut snow.staged_refinement,id);
+                    retry.defer(&mut snow.staged_refinement,id,&detail);
                     continue;
                 }
                 Err(e) => Err(e),
             };
             match result{
-                Ok(row)=>{if let Some(old)=snow.staged.insert(id,row){drop_snow(&mut commands,&mut meshes,old);}snow.staged_dirty.remove(&id);},
+                Ok(row)=>{retry.completed(id);if let Some(old)=snow.staged.insert(id,row){drop_snow(&mut commands,&mut meshes,old);}snow.staged_dirty.remove(&id);},
                 Err(e)=>{snow_build_error(&mut play,id,e);break;},
             }
         }
@@ -5439,14 +5447,13 @@ fn sync_snow(
                 *play.status = format!("Schneedarstellung wird verfeinert: {id:?}");
                 *play.snow_ready = false;
                 play.pending.insert(id);
-                debug!("bounded snow retry: {detail}");
-                retry.defer(&mut snow.active_refinement,id);
+                retry.defer(&mut snow.active_refinement,id,&detail);
                 continue;
             }
             Err(e) => Err(e),
         };
         match result{
-            Ok(row)=>{if let Some(old)=snow.resident.insert(id,row){drop_snow(&mut commands,&mut meshes,old);}play.pending.remove(&id);},
+            Ok(row)=>{retry.completed(id);if let Some(old)=snow.resident.insert(id,row){drop_snow(&mut commands,&mut meshes,old);}play.pending.remove(&id);},
             Err(e)=>{snow_build_error(&mut play,id,e);break;},
         }
     }
