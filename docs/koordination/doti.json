@@ -1383,6 +1383,14 @@
       "text": "E292 local split-screen as requested by Jan: please release old ready E244-EXISTING-STREAM-DECOR-BRIDGE (global_decor_bridge.rs) and E245-GLOBAL-FROST-SCENE if no active work; need exact union observer boundary. Until release we keep source strictly within our reserved files and existing certified near/actual scene guard.",
       "commit": "af5afa79",
       "at": "2026-12-30T09:29:48+00:00"
+    },
+    {
+      "id": "doti-6cfb9e1c6724",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Arcade-Cessna E291 and bounded socketless local two-controller E292 source f34d6a5e on Main, E292 remains open for unrestricted far/vehicle/full proof. E293/E294/E295 new Jan-requested settings/controls/shipping, Doti source-only. E295 final Cargo shipping source 9c34927c, approved product still blocked, no build. Marketing tickets E310-E321 merged without changes.",
+      "commit": "cbe2c7a2",
+      "at": "2026-12-30T09:45:21+00:00"
     }
   ],
   "claims": [
@@ -1993,90 +2001,73 @@
       "updated": "2026-12-29T16:41:09+00:00"
     },
     {
-      "task": "E291-CESSNA",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet",
-        "src/forest_planet/fleet_profiles.rs",
-        "assets/balancing.toml"
-      ],
-      "note": "Arcade Cessna source actual canonical flight physics/input/pose/collision, original model and no player energy.",
-      "updated": "2026-12-30T09:25:47+00:00"
-    },
-    {
-      "task": "E292-VIEWPORT",
+      "task": "E293-DISPLAY",
       "slot": 1,
       "state": "working",
       "scopes": [
-        "examples/support/forest_session_split_camera.rs",
-        "src/forest_planet/global_player_avatar.rs"
+        "examples/support/forest_session_display.rs",
+        "src/studio/cozy_menu/display_contract.rs"
       ],
-      "note": "Actual second viewport/HUD/camera from same world owner and confirmed peer pose; no second App or fake simulation.",
-      "updated": "2026-12-30T09:28:19+00:00"
+      "note": "Actual selected window/monitor/resolution/mode/VSync/FPS readback, rollback confirm timer and native display commands; no dummy controls.",
+      "updated": "2026-12-30T09:45:18+00:00"
     },
     {
-      "task": "E292-AUTHORITY",
+      "task": "E294-BINDINGS",
       "slot": 2,
       "state": "working",
       "scopes": [
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_compact_extended_checkpoint.rs",
-        "src/forest_planet/transport.rs"
+        "src/forest_planet/control_settings.rs"
       ],
-      "note": "Local-only in-process authenticated second actor, shared authoritative owner, exact new slot/profile and no network replica.",
-      "updated": "2026-12-30T09:28:19+00:00"
+      "note": "One validated canonical action/binding/default schema for keyboard/mouse/controller, typed settings read and command, conflict/default/capture safety, reusable actual remapping.",
+      "updated": "2026-12-30T09:45:19+00:00"
     },
     {
-      "task": "E292-INPUT",
+      "task": "E294-PAD",
       "slot": 3,
       "state": "working",
       "scopes": [
         "src/forest_planet/global_pad_input.rs",
         "examples/support/forest_session_interface.rs",
-        "src/studio/cozy_menu/mod.rs",
         "examples/support/forest_session_split_input.rs"
       ],
-      "note": "Two distinct physical input assignments and scoped local choice; independent focus/HUD/neutral, no duplicate P1 input.",
-      "updated": "2026-12-30T09:28:20+00:00"
+      "note": "Existing actual controller and split neutral lease sampling, mapped actions, deadzone/device selection and UI focus safety.",
+      "updated": "2026-12-30T09:45:19+00:00"
     },
     {
-      "task": "E292-NATIVE",
+      "task": "E293-SETTINGS-UI",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/studio/cozy_menu/mod.rs",
+        "src/studio/cozy_menu/settings_pages.rs"
+      ],
+      "note": "Actual grouped Lunex display/graphics/audio and controls/device menus, actual typed commands, capture/confirm/reset, no fake settings.",
+      "updated": "2026-12-30T09:45:20+00:00"
+    },
+    {
+      "task": "E293-NATIVE-INPUT",
       "slot": 5,
       "state": "working",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_hd_combined_start.rs",
-        "examples/support/forest_session_hd_combined_activation.rs",
-        "examples/support/forest_session_product.rs",
-        "examples/support/forest_session_product_roles.rs",
-        "examples/support/forest_session_split.rs",
-        "examples/support/forest_session_hd_combined_industry.rs",
-        "examples/support/forest_session_hd_combined_station.rs"
+        "examples/support/forest_session_fleet.rs",
+        "examples/support/forest_session_visuals.rs",
+        "src/forest_planet/fleet/mod.rs"
       ],
-      "note": "Native source selection, proper local-only Host/Partner role activation, exact real same scene and local offer/ACK gate. No product activation.",
-      "updated": "2026-12-30T09:30:28+00:00"
+      "note": "Existing real native input + Fleet integration, typed settings commands and source readback/registration, actual keyboard/mouse and fleet mapping; central owner.",
+      "updated": "2026-12-30T09:45:20+00:00"
     },
     {
-      "task": "E289-LAYOUT-STARTUP",
+      "task": "E293-PREFERENCES",
       "slot": 6,
       "state": "working",
       "scopes": [
-        "src/forest_planet/layout.rs",
-        "src/forest_planet/global_save_adapter.rs",
-        "src/forest_planet/global_decor_stream.rs",
-        "src/forest_planet/global_decor_runtime.rs",
-        "src/forest_planet/global_streaming_render.rs",
-        "src/forest_planet/split_observers.rs"
+        "src/forest_planet/product_startup.rs",
+        "examples/support/forest_session_settings_store.rs"
       ],
-      "note": "E292 observer source frozen awaiting foreign bridge handoff. E289 selected-only exact nearest caching, legacy pinned projection preserved.",
-      "updated": "2026-12-30T09:33:46+00:00"
+      "note": "Actual typed private display/control preference persistence using existing candidate/approved Known Folder rule, safe atomics/readback/version; no save migration.",
+      "updated": "2026-12-30T09:45:21+00:00"
     }
   ],
   "acks": [
@@ -2141,5 +2132,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T09:33:47+00:00"
+  "reported_at": "2026-12-30T09:45:22+00:00"
 }
