@@ -1,0 +1,62 @@
+[
+  {
+    "take": "zwei08",
+    "bytes": 8071985,
+    "sha256": "b8bc815435ffd322de08fc3686b8593387056465293d9a1cdc73f13224079368",
+    "frames": 971,
+    "fps": 30,
+    "horizontal": true,
+    "first_host": 440,
+    "first_guest": 274,
+    "last_host": 1410,
+    "last_guest": 1244,
+    "maximum_mean_bgr_error": 2.49654,
+    "world": "f8065bcb444c1efe518155b529c021474b97fc93df53f4a014e869acdd80da15",
+    "state_report": "2b6d3bf4df85f48ddf72e5cc37f3433254a48c46e7f6f198be072b5ebd762831"
+  },
+  {
+    "take": "zwei09",
+    "bytes": 12040936,
+    "sha256": "51a1ff90d70c2664982b97b5a2a7c54bbe986e5b86bef45f4f09f4efea258fcb",
+    "frames": 971,
+    "fps": 30,
+    "horizontal": true,
+    "first_host": 426,
+    "first_guest": 273,
+    "last_host": 1396,
+    "last_guest": 1243,
+    "maximum_mean_bgr_error": 2.50413,
+    "world": "0b746737d761499739b7ada88438ae4a0e4d1dc92e60e7264881b09a398b3a97",
+    "state_report": "51d26ea80d8111abe2be1e2b63d834dc88f10703a8b3d0323d1797c9ffda7610"
+  },
+  {
+    "take": "zwei10",
+    "bytes": 11381106,
+    "sha256": "30b0ee03cee6ba54fdad6ee0d07c4e8532e38bef5dacfcebc1e76724721367d5",
+    "frames": 971,
+    "fps": 30,
+    "horizontal": true,
+    "first_host": 433,
+    "first_guest": 265,
+    "last_host": 1403,
+    "last_guest": 1235,
+    "maximum_mean_bgr_error": 2.74894,
+    "world": "a4182d01ca4d466f69003d660f7572923892829970b2814c101d0afdf03bfeab",
+    "state_report": "40dbfd2484314885f2df6374df54b9e1177b94c187b439cebb2ccdc512a924d0"
+  },
+  {
+    "take": "zwei11",
+    "bytes": 13135411,
+    "sha256": "a77eac253ed8603cc5d9f8539fad7045d0042a7ccc88a66f08892f0432c134eb",
+    "frames": 971,
+    "fps": 30,
+    "horizontal": false,
+    "first_host": 409,
+    "first_guest": 267,
+    "last_host": 1379,
+    "last_guest": 1237,
+    "maximum_mean_bgr_error": 2.80543,
+    "world": "a236a7dcdd11a56e1641b27cf276778d2663b622b3577cc7620f247b9f7d8ddd",
+    "state_report": "d6f67d423e5161b1c46aa3382851067239e837ebadc71ba3ae78778d0a0bff85"
+  }
+]
