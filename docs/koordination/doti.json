@@ -2117,13 +2117,13 @@
     },
     {
       "task": "E268-SEATED-ROBOTS",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_industry_runtime.rs"
       ],
-      "note": "Resume prior core after new features; independent actual E288 robot scene while driver seated, no changes to purchase authority or collision proofs.",
-      "updated": "2026-12-30T08:57:07+00:00"
+      "note": "Exact E288 seated work source ready, actual test pending; no local builds.",
+      "updated": "2026-12-30T08:59:05+00:00"
     },
     {
       "task": "E290-LAYOUT",
@@ -2142,6 +2142,19 @@
       ],
       "note": "Selected biome independent desert runtime asset family preserves exact 44 historical model bank.",
       "updated": "2026-12-30T08:58:42+00:00"
+    },
+    {
+      "task": "E249-GENERATOR-WIRE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_industry_view.rs",
+        "src/forest_planet/global_industry_topology_wire.rs",
+        "src/forest_planet/global_hd_combined_topology_wire.rs",
+        "src/forest_planet/transport.rs"
+      ],
+      "note": "Prepare explicit generator-inclusive two-link readonly wire shape. Old V1/V17 unchanged; no active product without exact owner handshake.",
+      "updated": "2026-12-30T08:59:05+00:00"
     }
   ],
   "acks": [
@@ -2206,5 +2219,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:58:42+00:00"
+  "reported_at": "2026-12-30T08:59:06+00:00"
 }
