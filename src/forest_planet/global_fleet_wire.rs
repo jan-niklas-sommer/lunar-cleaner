@@ -51,9 +51,12 @@ pub(crate) struct FrozenTierTerms {
     pub front_z_m:f64,
     pub aux_y_m:f64,
     pub aux_z_m:f64,
+    /// Selected immutable E291 [pitch, bank, ground tilt, landing tilt].
+    /// None preserves every historical V6 acceptance rule and packet byte.
+    pub cessna_flight:Option<[f64;4]>,
 }
 #[derive(Clone,Copy,Debug,PartialEq)]
-struct TierLimit { speed:f64, altitude:f64, battery:f64, heating:bool, visual_span_m:f64 }
+struct TierLimit { speed:f64, altitude:f64, battery:f64, heating:bool, visual_span_m:f64, cessna_flight:Option<[f64;4]> }
 /// Immutable, per-profile checks for bounded host-authored data. This is
 /// intentionally not serialized; actual session construction must bind the
 /// same frozen-profile digest already negotiated by E249. No permissive
@@ -68,7 +71,7 @@ impl FleetWireLimits {
     pub(crate) fn from_frozen_terms(profile:u64,radius_m:f64,terms:[FrozenTierTerms;5])->Result<Self,String>{
         if profile==0||!radius_m.is_finite()||!(1.0..=1.0e12).contains(&radius_m) {return Err("fleet frozen world/profile invalid".into());}
         let energy_free=terms[0].capacity_kwh.to_bits()==0.0_f64.to_bits();
-        let mut tiers=[TierLimit{speed:0.,altitude:0.,battery:0.,heating:false,visual_span_m:0.};5];
+        let mut tiers=[TierLimit{speed:0.,altitude:0.,battery:0.,heating:false,visual_span_m:0.,cessna_flight:None};5];
         for (i,p) in terms.into_iter().enumerate(){
             if p.tier!=FleetTier::ALL[i] || !p.travel_speed_m_s.is_finite()||p.travel_speed_m_s<=0.
                 || (if energy_free {p.capacity_kwh.to_bits()!=0.0_f64.to_bits()}
@@ -81,6 +84,13 @@ impl FleetWireLimits {
                 ||p.can_heat!=matches!(p.tier,FleetTier::Unimog|FleetTier::Hovercraft|FleetTier::Ufo) {
                 return Err("invalid or reordered actual fleet tier terms".into());
             }
+            if let Some([pitch,bank,ground,landing])=p.cessna_flight {
+                if p.tier!=FleetTier::Cessna||!energy_free||p.can_heat
+                    ||![pitch,bank,ground,landing].into_iter().all(|v|v.is_finite()&&v>0.)
+                    ||pitch>0.50||bank>0.80||ground>pitch.min(bank)||landing>pitch.min(bank){
+                    return Err("invalid selected Cessna attitude envelope".into());
+                }
+            }
             // A conservative physical envelope for visual witnesses only.
             // It is never a contact radius, shot grant, terrain limit or
             // second heat calculation. Include real mount offsets and flight
@@ -88,7 +98,7 @@ impl FleetWireLimits {
             let span=p.aim_m+p.width_m*0.5+p.front_fan_m*0.5+p.front_lead_m+p.front_z_m.abs()+p.aux_y_m.abs()+p.aux_z_m.abs()+p.max_altitude_m;
             if !span.is_finite()||p.can_heat&&(p.width_m<=0.||span<=0.) {return Err("invalid actual fleet visual envelope".into());}
             tiers[i]=TierLimit{speed:p.travel_speed_m_s,altitude:p.max_altitude_m,battery:p.capacity_kwh,
-                heating:p.can_heat,visual_span_m:span};
+                heating:p.can_heat,visual_span_m:span,cessna_flight:p.cessna_flight};
         }
         Ok(Self{profile,radius_m,tiers})
     }
@@ -163,6 +173,22 @@ impl FleetRigPose {
             || (if p.battery==0. {self.battery_kwh.to_bits()!=0.0_f64.to_bits()}
                 else {!bounded(self.battery_kwh,0.,p.battery)}) {
             return Err("invalid actual fleet chassis/profile read".into());
+        }
+        if let Some([pitch_limit,bank_limit,ground_limit,_landing_limit])=p.cessna_flight {
+            // Same actual body basis sent by the authoritative selected
+            // aircraft. Reconstruct the local radial level basis, never
+            // trust cosmetic bank or introduce another movement integrator.
+            let radial=origin.normalize();
+            let pitch=forward.dot(radial).clamp(-1.,1.).asin();
+            let level_up=(radial-forward*forward.dot(radial)).try_normalize()
+                .ok_or("selected Cessna has no radial attitude basis")?;
+            let right=forward.cross(level_up).try_normalize().ok_or("selected Cessna right basis missing")?;
+            let bank=up.dot(right).atan2(up.dot(level_up));
+            let (pitch_cap,bank_cap)=if self.altitude_m<=SCALAR_EPS{(ground_limit,ground_limit)}else{(pitch_limit,bank_limit)};
+            if self.speed_m_s < -SCALAR_EPS||(!driven&&self.altitude_m>SCALAR_EPS)
+                ||pitch.abs()>pitch_cap+DIRECTION_EPS||bank.abs()>bank_cap+DIRECTION_EPS {
+                return Err("selected Cessna exceeds frozen flight attitude/speed envelope".into());
+            }
         }
         let work=self.work;
         if (!p.heating&&(work.mode!=FleetVisualMode::Off||!work.inactive()||work.aim_body.is_some()))
@@ -381,7 +407,7 @@ mod tests {
     fn binding(session:u64)->SessionBinding{SessionBinding::new(WorldIdentity{epoch:7,profile:11},2,session).unwrap()}
     fn terms()->[FrozenTierTerms;5]{std::array::from_fn(|i|FrozenTierTerms{
         tier:FleetTier::ALL[i],travel_speed_m_s:20.,max_altitude_m:if i==1||i==4{100.}else{0.},capacity_kwh:10.,
-        can_heat:i>=2,width_m:if i>=2{12.}else{0.},aim_m:if i>=2{25.}else{0.},front_fan_m:0.,front_lead_m:0.,front_z_m:0.,aux_y_m:0.,aux_z_m:0.,
+        can_heat:i>=2,width_m:if i>=2{12.}else{0.},aim_m:if i>=2{25.}else{0.},front_fan_m:0.,front_lead_m:0.,front_z_m:0.,aux_y_m:0.,aux_z_m:0.,cessna_flight:None,
     })}
     fn limits()->FleetWireLimits{FleetWireLimits::from_frozen_terms(11,2000.,terms()).unwrap()}
     fn foot()->BodyPose{BodyPose{foot_body:[0.,2000.,0.],heading:[0.,0.,-1.],camera_origin:[0.,2001.6,0.],
@@ -391,6 +417,22 @@ mod tests {
     fn rig(tier:FleetTier,generation:u64)->FleetRigPose{FleetRigPose{generation,tier,origin_body:[0.,2000.,0.],
         forward:[0.,0.,-1.],up:[0.,1.,0.],altitude_m:0.,speed_m_s:0.,steer:0.,battery_kwh:10.,work:default_work()}}
     fn default_work()->FleetVisualWork{FleetVisualWork::default()}
+    #[test]
+    fn selected_cessna_accepts_actual_attitude_and_rejects_reverse_overbank_and_parked_air() {
+        let mut rows=terms();for row in &mut rows{row.capacity_kwh=0.;}
+        rows[1].cessna_flight=Some([0.42,0.68,0.26,0.24]);
+        let selected=FleetWireLimits::from_frozen_terms(11,2000.,rows).unwrap();
+        let pose=|pitch:f64,bank:f64|{let f=DVec3::new(0.,pitch.sin(),-pitch.cos());
+            let u0=DVec3::new(0.,pitch.cos(),pitch.sin());let r=f.cross(u0);
+            FleetRigPose{origin_body:[0.,2010.,0.],forward:f.to_array(),up:(u0*bank.cos()+r*bank.sin()).to_array(),
+                altitude_m:10.,speed_m_s:15.,battery_kwh:0.,..rig(FleetTier::Cessna,1)}};
+        let good=pose(0.3,0.55);assert!(good.check(&selected,true).is_ok());
+        assert!(pose(0.48,0.2).check(&selected,true).is_err());
+        assert!(pose(0.2,0.72).check(&selected,true).is_err());
+        assert!(FleetRigPose{speed_m_s:-1.,..good}.check(&selected,true).is_err());
+        assert!(FleetRigPose{speed_m_s:0.,..good}.check(&selected,false).is_err());
+        assert!(FleetRigPose{altitude_m:0.,..good}.check(&selected,true).is_err());
+    }
     #[test]
     fn energy_free_wire_accepts_only_exact_zero_and_preserves_five_tiers() {
         let mut rows=terms();

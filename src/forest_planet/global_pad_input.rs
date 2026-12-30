@@ -25,6 +25,9 @@ pub struct NativePadFrame {
     pub open_shop:bool,
     pub interact:bool,
     pub back:bool,
+    /// Explicit second local actor membership edge, never produced by the
+    /// historical ordinary/menu/Fleet sample paths.
+    pub split_join_leave:bool,
     pub wants_capture:bool,
 }
 impl NativePadFrame {
@@ -97,20 +100,31 @@ impl NativePadInput {
         focused:bool, gameplay_ready:bool, modal_or_fleet:bool, dt_s:f64,
         deadzone:f32,
     )->Option<NativePadFrame>{
-        self.sample_inner(pads,focused,gameplay_ready,modal_or_fleet,dt_s,deadzone,false)
+        self.sample_inner(pads,focused,gameplay_ready,modal_or_fleet,dt_s,deadzone,false,false)
     }
     /// A real Fleet seat/service owns these raw edges, not the foot modal
     /// bindings. Reuse its same device/neutral gate without reinterpreting
     /// Start/DPad actions as Pause/Map/Shop or leaking foot movement.
     pub fn sample_fleet<'a>(&mut self,pads:impl IntoIterator<Item=(Entity,&'a Gamepad)>,
         focused:bool,ready:bool,modal:bool,dt_s:f64,deadzone:f32)->Option<NativePadFrame>{
-        self.sample_inner(pads,focused,ready,modal,dt_s,deadzone,true)
+        self.sample_inner(pads,focused,ready,modal,dt_s,deadzone,true,false)
+    }
+    /// Explicit actor input from exactly one independently assigned device.
+    /// Select requests membership and consumes the entire frame; held input
+    /// after reconnect/role transitions is neutral-gated as before.
+    pub fn sample_split_actor<'a>(&mut self,pad:Option<(Entity,&'a Gamepad)>,focused:bool,ready:bool,modal:bool,
+        dt_s:f64,deadzone:f32)->Option<NativePadFrame>{
+        self.sample_inner(pad,focused,ready,modal,dt_s,deadzone,false,true)
     }
     fn sample_inner<'a>(&mut self,pads:impl IntoIterator<Item=(Entity,&'a Gamepad)>,
-        focused:bool,gameplay_ready:bool,modal_or_fleet:bool,dt_s:f64,deadzone:f32,fleet:bool)->Option<NativePadFrame>{
+        focused:bool,gameplay_ready:bool,modal_or_fleet:bool,dt_s:f64,deadzone:f32,fleet:bool,split_actor:bool)->Option<NativePadFrame>{
         let (pad,activity)=self.select_armed(pads,focused,gameplay_ready,modal_or_fleet,dt_s,deadzone)?;
         if fleet {return Some(NativePadFrame::default());}
         use GamepadButton as B;
+        if split_actor&&pad.just_pressed(B::Select){
+            self.armed=false;
+            return Some(NativePadFrame{split_join_leave:true,..Default::default()});
+        }
         let l=radial(pad.left_stick(),deadzone);
         let r=radial(pad.right_stick(),deadzone);
         let pause=pad.just_pressed(B::Start);
@@ -132,7 +146,7 @@ impl NativePadInput {
             heat_held:pad.pressed(B::RightTrigger2),
             previous_tool:pad.just_pressed(B::LeftTrigger)&&!pad.just_pressed(B::RightTrigger),
             next_tool:pad.just_pressed(B::RightTrigger)&&!pad.just_pressed(B::LeftTrigger),
-            interact:pad.just_pressed(B::West),back:pad.just_pressed(B::East),
+            interact:pad.just_pressed(B::West),back:pad.just_pressed(B::East),split_join_leave:false,
             wants_capture:activity,
             ..Default::default()
         })

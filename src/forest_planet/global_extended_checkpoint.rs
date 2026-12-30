@@ -41,7 +41,7 @@ pub(crate) use compact_extended::{CompactExtendedCheckpointRead,CompactExtendedL
     validated_compact_extended_identity,capture_compact_extended_checkpoint,
     load_compact_extended_checkpoint,load_selected_compact_extended_checkpoint,load_compact_extended_checkpoint_successor,
     write_compact_extended_checkpoint,write_compact_extended_checkpoint_new,
-    COMPACT_EXTENDED_HOST_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_V15_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_V16_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_COMBINED_GENERATOR_V19_CHECKPOINT_EXTENSION,validated_compact_extended_network_identity,
+    COMPACT_EXTENDED_HOST_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_V15_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_V16_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_COMBINED_GENERATOR_V19_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_COMBINED_LOCAL_SPLIT_CHECKPOINT_EXTENSION,validated_compact_extended_network_identity,
     capture_compact_extended_host_checkpoint,load_selected_compact_extended_host_checkpoint,
     load_compact_extended_host_checkpoint_successor,
     write_compact_extended_host_checkpoint,write_compact_extended_host_checkpoint_new};
@@ -949,6 +949,7 @@ pub struct ExtendedProfiles {
     pub(crate) network_industry_topology_v15:bool,
     // Independently selected original HD on-foot compact network only.
     pub(crate) network_hd_scene:Option<FrozenNormalSceneTerms>,
+    pub(crate) local_split:bool,
 }
 /// One explicit selected actual source check, shared by prepared native
 /// selection and detached identity validation. No fallback to old models.
@@ -989,7 +990,7 @@ impl ExtendedProfiles{
 struct FrozenBindings {
     industry:Option<Vec<u8>>,industry_environment:Option<Vec<u8>>,research:Option<Vec<u8>>,fleet:Option<Vec<u8>>,
     progress_stats:bool,world_time:bool,configured_heat:bool,storage_power:bool,normal_scene:Option<Vec<u8>>,
-    station:Option<Vec<u8>>,jetpack:Option<Vec<u8>>,network_industry_topology_v15:bool,network_hd_scene:Option<Vec<u8>>,
+    station:Option<Vec<u8>>,jetpack:Option<Vec<u8>>,network_industry_topology_v15:bool,network_hd_scene:Option<Vec<u8>>,local_split:bool,
 }
 impl FrozenBindings {
     fn new(profiles:&ExtendedProfiles)->Result<Self,String> {
@@ -1001,6 +1002,7 @@ impl FrozenBindings {
             return Err("industry needs actual frozen gas/scanner/daylight profile".into());
         }
         let combined_network=profiles.hd_combined_network_selected();
+        if profiles.local_split&&!profiles.hd_combined_generator_network_selected(){return Err("local split requires exact generator-enabled combined source".into());}
         if !combined_network&&profiles.network_industry_topology_v15&&(!profiles.world_time||profiles.industry.is_none()
             ||profiles.normal_scene.is_some()||profiles.station.is_some()||profiles.storage_power||profiles.jetpack.is_some()){
             return Err("mandatory V15 requires actual non-HD timed network industry terms".into());
@@ -1057,7 +1059,7 @@ impl FrozenBindings {
             normal_scene:profiles.normal_scene.as_ref().map(FrozenNormalSceneTerms::frozen_bytes).transpose()?,
             station:profiles.station.as_ref().map(|s|s.frozen_bytes().to_vec()),
             jetpack:profiles.jetpack.map(FrozenJetpackProfile::frozen_bytes),network_industry_topology_v15:profiles.network_industry_topology_v15,
-            network_hd_scene:profiles.network_hd_scene.as_ref().map(FrozenNormalSceneTerms::frozen_bytes).transpose()?,
+            network_hd_scene:profiles.network_hd_scene.as_ref().map(FrozenNormalSceneTerms::frozen_bytes).transpose()?,local_split:profiles.local_split,
         })
     }
 }
@@ -1110,7 +1112,8 @@ fn validated_extended_identity_terms(
             let wire_clearance_m=fleet.road_suspension(tier.index()).map_or(p.max_altitude_m,|s|s.max_hop_m);
             terms.push(crate::transport::FrozenTierTerms{tier,travel_speed_m_s:p.travel_speed_m_s,max_altitude_m:wire_clearance_m,
                 capacity_kwh:if fleet.energy_free_players(){0.0}else{p.capacity_kwh},can_heat:p.can_heat(),width_m:p.width_m,aim_m:p.aim_m,
-                front_fan_m:p.front_fan_m,front_lead_m:p.front_lead_m,front_z_m:p.front_z_m,aux_y_m:p.aux_y_m,aux_z_m:p.aux_z_m});
+                front_fan_m:p.front_fan_m,front_lead_m:p.front_lead_m,front_z_m:p.front_z_m,aux_y_m:p.aux_y_m,aux_z_m:p.aux_z_m,
+                cessna_flight:if tier==crate::transport::FleetTier::Cessna{fleet.cessna_flight().map(|f|[f.pitch_limit_rad,f.bank_limit_rad,f.ground_tilt_limit_rad,f.landing_tilt_limit_rad])}else{None}});
         }
         terms.try_into().map_err(|_|"invalid frozen fleet wire tier count".into())
     }).transpose()?;
@@ -1327,7 +1330,7 @@ fn capture_extended_sections(
     let generator=profiles.generator_terms().filter(|_|profiles.hd_combined_generator_network_selected())
         .map(FrozenGasGeneratorTerms::frozen_identity_bytes).transpose()?;
     if identity.hd_combined_network_terms().is_some()!=combined_network
-        ||identity.hd_combined_generator_network_terms()!=generator.as_deref(){
+        ||identity.hd_combined_generator_network_terms()!=generator.as_deref()||identity.local_split_selected()!=profiles.local_split{
         return Err("foreign combined HD checkpoint profile/generator terms".into());
     }
     let hd_selection=profiles.network_hd_scene.as_ref().map(|s|(s.homebase_selection(),s.tree_profile_tag()));

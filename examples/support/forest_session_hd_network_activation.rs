@@ -77,7 +77,7 @@ fn body_read(world:&World,play:&NativeSessionPlay)->Option<LocalBodyRead>{
     let collision=world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>()?;
     let read=decor.status().view?;
     let dir=pilot.dir.try_normalize()?;
-    if !stream.observers_ready()||read.stream_tick!=stream.stats().ticks||read.frame!=pilot.frame
+    if !native_split::primary_scene_ready(&play.bridge,stream)||read.stream_tick!=stream.stats().ticks||read.frame!=pilot.frame
         ||dir.distance_squared(read.observer)>1e-20||view.center!=Some(pilot.dir)
         ||!collision.read_ready(identity,read)||!play.history_ready||!play.snow_ready||play.fatal_visual
         ||play.object_scene_frame!=Some(pilot.frame)||play.object_stamp.is_none()

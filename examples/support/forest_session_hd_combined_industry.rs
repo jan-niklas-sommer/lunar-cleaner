@@ -137,7 +137,7 @@ fn exact_frontier(bridge:&GlobalSessionBridge,s:&Subject)->bool{
         &&match &s.scope{Scope::HostPending(_)=>bridge.role()==SessionRole::Host&&bridge.hd_network_quarantined(),
             Scope::HostLive(_)=>bridge.role()==SessionRole::Host&&!bridge.hd_network_quarantined(),
             Scope::Host{binding,challenge,..}=>bridge.role()==SessionRole::Host&&!bridge.hd_network_quarantined()
-                &&bridge.pending_host_hd_combined_topology_ack()==Some((*binding,*challenge)),
+                &&bridge.host_hd_combined_native_request()==Some((*binding,*challenge)),
             Scope::Guest{binding,challenge,lease}=>bridge.role()==SessionRole::Guest&&bridge.guest_hd_combined_topology_frontier().is_some_and(|(b,c,source,clock,l)|
                 b==*binding&&c==*challenge&&Arc::ptr_eq(lease,&l)&&source==s.source&&clock.confirmed_frame==s.frame)}
 }
@@ -298,7 +298,7 @@ impl CombinedIndustryScene{
         let pilot=world.get_resource::<Pilot>()?;let view=world.get_resource::<WorldView>()?;
         if view.center.is_none()||play.object_scene_frame!=Some(pilot.frame)||play.object_stamp.is_none()
             ||bridge.confirmed_object_read().and_then(|r|r.presentation_stamp())!=play.object_stamp
-            ||bridge.guest_session()!=play.object_guest_session||!world.get_resource::<GlobalStreamRender>().is_some_and(|r|r.observers_ready()){return None;}
+            ||bridge.guest_session()!=play.object_guest_session||!world.get_resource::<GlobalStreamRender>().is_some_and(|r|native_split::primary_scene_ready(bridge,r)){return None;}
         let gas=world.get_resource::<native_gas::NativeGasSites>()?;
         let presentation=world.get_resource::<IndustryPresentation>()?;
         let frost=bridge.surface()?;

@@ -76,6 +76,7 @@ pub enum Page {
     Continue,
     Invite,
     ProductInvitation,
+    SplitReassign,
     Settings,
     Audio,
     Pause,
@@ -127,6 +128,17 @@ pub struct ForestProductNetworkRead{
     pub resume_choice:Option<u64>,
     /// Successful Host publication path only, never the invitation token.
     pub invitation_path:Option<String>,
+}
+/// Typed local two-player device choice (entity bits from the native owner,
+/// not a guessed controller number or a second local simulation).
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub enum ForestSplitPrimary{#[default] KeyboardMouse,Gamepad(u64)}
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub struct ForestSplitPadChoice{pub id:u64,pub label:String}
+#[derive(Resource,Clone,Debug,Default,PartialEq,Eq)]
+pub struct ForestLocalSplitRead{
+    pub can_choose:bool,pub resume_choice:Option<u64>,pub can_reassign_partner:bool,
+    pub active_primary:Option<ForestSplitPrimary>,pub pads:Vec<ForestSplitPadChoice>,
 }
 /// Optional Forest-native access snapshot. Omit in isolated studio use.
 /// The actual session owner updates this only from current validated state.
@@ -289,6 +301,8 @@ pub enum ForestBookIntent {
     JoinPrivateFile { path: String },
     ProductHost{scope:ForestProductNetworkScope,bind_ipv4:String,port:u16,resume_choice:Option<u64>},
     ProductJoinPrivateFile{scope:ForestProductNetworkScope,path:String},
+    StartLocalSplit{primary:ForestSplitPrimary,partner_pad:u64,resume_choice:Option<u64>},
+    ReassignLocalSplit{partner_pad:u64},
     SetGraphics(ForestGraphicsLevel),
     SetMasterVolume(u8),
     SetAudioGroup { group:ForestAudioGroup, percent:u8 },
@@ -368,6 +382,7 @@ pub struct FieldState {
     drawn_access: Option<ForestBookAccess>,
     drawn_size: Option<ForestSizeRead>,
     drawn_network:Option<ForestProductNetworkRead>,
+    drawn_split:Option<ForestLocalSplitRead>,split_primary:ForestSplitPrimary,split_partner:Option<u64>,
     product_scope:ForestProductNetworkScope,
     product_ipv4:String,
     drawn_settings: Option<ForestBookSettings>,
@@ -392,6 +407,7 @@ pub enum Action {
     Invite,
     ProductInvitation,
     ProductScope(ForestProductNetworkScope),
+    SplitPrimary,SplitPartner,StartSplit,SplitReassign,ConfirmSplitReassign,
     Settings,
     Back,
     Join,
@@ -715,6 +731,22 @@ fn product_scope_rows(c:&mut Commands,p:Entity,a:&Art,selected:ForestProductNetw
         if allowed{buttons.push((key,e));}else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
     }
 }
+fn short_device(label:&str)->String{label.chars().take(24).collect()}
+fn split_choices_valid(read:&ForestLocalSplitRead,primary:ForestSplitPrimary,partner:Option<u64>)->bool{
+    read.can_choose&&partner.is_some_and(|id|read.pads.iter().any(|p|p.id==id))
+        &&match primary{ForestSplitPrimary::KeyboardMouse=>true,
+            ForestSplitPrimary::Gamepad(id)=>partner!=Some(id)&&read.pads.iter().any(|p|p.id==id)}
+}
+fn cycle_split_primary(read:&ForestLocalSplitRead,current:ForestSplitPrimary,partner:Option<u64>)->ForestSplitPrimary{
+    let choices:Vec<_>=std::iter::once(ForestSplitPrimary::KeyboardMouse).chain(read.pads.iter()
+        .filter(|p|partner!=Some(p.id)).map(|p|ForestSplitPrimary::Gamepad(p.id))).collect();
+    choices[choices.iter().position(|v|*v==current).map_or(0,|i|(i+1)%choices.len())]
+}
+fn cycle_split_partner(read:&ForestLocalSplitRead,current:Option<u64>,primary:ForestSplitPrimary)->Option<u64>{
+    let choices:Vec<_>=read.pads.iter().filter(|p|primary!=ForestSplitPrimary::Gamepad(p.id)).map(|p|p.id).collect();
+    if choices.is_empty(){return None;}
+    Some(choices[current.and_then(|id|choices.iter().position(|v|*v==id)).map_or(0,|i|(i+1)%choices.len())])
+}
 fn product_host_ready(access:&ForestBookAccess,network:&ForestProductNetworkRead)->bool{
     network.can_choose&&!access.busy&&(access.fresh_host.ready()||network.resume_choice.is_some())
 }
@@ -866,14 +898,16 @@ fn forest_gamepad_navigation(
     }
 }
 fn visit(s: &mut FieldState, next: Page, via: Action) {
-    if matches!(next,Page::Host|Page::Invite){s.product_scope=ForestProductNetworkScope::LocalOnly;s.product_ipv4.clear();}
+    if matches!(next,Page::Host|Page::Invite){s.product_scope=ForestProductNetworkScope::LocalOnly;s.product_ipv4.clear();
+        s.split_primary=ForestSplitPrimary::KeyboardMouse;s.split_partner=None;}
     s.trail.push((s.page, via));
     s.page = next;
     s.restore = None;
     s.notice.clear();
 }
 fn go_back(s: &mut FieldState) {
-    if matches!(s.page,Page::Host|Page::Invite){s.product_scope=ForestProductNetworkScope::LocalOnly;s.product_ipv4.clear();}
+    if matches!(s.page,Page::Host|Page::Invite|Page::SplitReassign){s.product_scope=ForestProductNetworkScope::LocalOnly;s.product_ipv4.clear();
+        s.split_primary=ForestSplitPrimary::KeyboardMouse;s.split_partner=None;}
     if let Some((page, key)) = s.trail.pop() {
         s.page = page;
         s.restore = Some(key)
@@ -891,7 +925,7 @@ fn activated(
     data: Res<BookData>,
     access: Option<Res<ForestBookAccess>>,
     sizes:Option<Res<ForestSizeRead>>,
-    network:Option<Res<ForestProductNetworkRead>>,
+    (network,split):(Option<Res<ForestProductNetworkRead>>,Option<Res<ForestLocalSplitRead>>),
     (product_ip_edit,product_port_edit,product_path_edit):(Query<&EditableText,With<ProductIpv4>>,Query<&EditableText,With<Port>>,Query<&EditableText,With<Address>>),
     settings: Option<Res<ForestBookSettings>>,
     audio: Option<Res<ForestBookAudio>>,
@@ -906,11 +940,11 @@ fn activated(
     let Ok(a) = btn.get(ev.entity) else { return };
     let size_read=sizes.as_deref().copied().filter(|_|access.is_some());
     match *a {
-        Action::Solo if access.as_ref().is_none_or(|a|may_open_creation(a.fresh_solo,size_read)) => {
+        Action::Solo if split.is_none()&&access.as_ref().is_none_or(|a|may_open_creation(a.fresh_solo,size_read)) => {
             if size_read.is_some(){visit(&mut state,Page::NewWorld,*a);}
             else{intents.write(FieldIntent::StartSolo);}
         }
-        Action::StartSolo if state.page==Page::NewWorld&&access.as_ref().is_some_and(|a|a.fresh_solo.ready())
+        Action::StartSolo if split.is_none()&&state.page==Page::NewWorld&&access.as_ref().is_some_and(|a|a.fresh_solo.ready())
             &&size_read.is_some_and(ForestSizeRead::valid)=>{
             intents.write(FieldIntent::StartSolo);
         }
@@ -921,8 +955,39 @@ fn activated(
             state.restore=Some(*a);
             forest.write(ForestBookIntent::SelectPlanetSize(size));
         }
-        Action::Host if access.as_ref().is_none_or(|a|may_open_creation(a.fresh_host,size_read)) => visit(&mut state, Page::Host, *a),
-        Action::Invite if access.as_ref().is_none_or(|a|a.can_join_file) => visit(&mut state, Page::Invite, *a),
+        Action::Host if split.as_ref().is_some_and(|r|r.can_choose||size_read.is_some_and(|s|s.can_choose))=>visit(&mut state,Page::Host,*a),
+        Action::Host if split.is_none()&&access.as_ref().is_none_or(|a|may_open_creation(a.fresh_host,size_read)) => visit(&mut state, Page::Host, *a),
+        Action::Invite if split.is_none()&&access.as_ref().is_none_or(|a|a.can_join_file) => visit(&mut state, Page::Invite, *a),
+        Action::SplitPrimary if state.page==Page::Host&&split.as_ref().is_some_and(|r|r.can_choose)=>{
+            state.split_primary=cycle_split_primary(split.as_ref().unwrap(),state.split_primary,state.split_partner);
+            state.drawn=None;state.restore=Some(*a);
+        }
+        Action::SplitPartner if state.page==Page::Host&&split.as_ref().is_some_and(|r|r.can_choose)=>{
+            state.split_partner=cycle_split_partner(split.as_ref().unwrap(),state.split_partner,state.split_primary);
+            state.drawn=None;state.restore=Some(*a);
+        }
+        Action::SplitReassign if state.page==Page::Pause&&split.as_ref().is_some_and(|r|r.can_reassign_partner)=>{
+            visit(&mut state,Page::SplitReassign,*a);state.split_partner=None;
+        }
+        Action::SplitPartner if state.page==Page::SplitReassign&&split.as_ref().is_some_and(|r|r.can_reassign_partner)=>{
+            let read=split.as_ref().unwrap();
+            if let Some(primary)=read.active_primary{
+                state.split_partner=cycle_split_partner(read,state.split_partner,primary);state.drawn=None;state.restore=Some(*a);
+            }
+        }
+        Action::ConfirmSplitReassign if state.page==Page::SplitReassign=>{
+            if let (Some(read),Some(partner_pad))=(split.as_ref().filter(|r|r.can_reassign_partner),state.split_partner){
+                if read.active_primary.is_some_and(|p|p!=ForestSplitPrimary::Gamepad(partner_pad))
+                    &&read.pads.iter().any(|p|p.id==partner_pad){forest.write(ForestBookIntent::ReassignLocalSplit{partner_pad});}
+            }
+        }
+        Action::StartSplit if state.page==Page::Host=>{
+            if let Some(read)=split.as_ref().filter(|r|split_choices_valid(r,state.split_primary,state.split_partner)){
+                if let Some(partner_pad)=state.split_partner{
+                    forest.write(ForestBookIntent::StartLocalSplit{primary:state.split_primary,partner_pad,resume_choice:read.resume_choice});
+                }
+            }
+        }
         Action::ProductScope(scope) if matches!(state.page,Page::Host|Page::Invite)&&network.as_ref().is_some_and(|r|r.can_choose)=>{
             if state.product_scope!=scope{state.product_scope=scope;state.product_ipv4.clear();state.drawn=None;state.restore=Some(*a);}
         }
@@ -975,7 +1040,10 @@ fn activated(
                 forest.write(ForestBookIntent::SetLanguage(language.0.other()));
             }
         }
-        Action::Continue if state.page==Page::Home&&access.as_ref().is_some_and(|a| a.can_continue) => {
+        Action::Continue if split.as_ref().is_some_and(|r|r.can_choose&&r.resume_choice.is_some())&&state.page==Page::Home=>{
+            visit(&mut state,Page::Host,*a);
+        }
+        Action::Continue if split.is_none()&&state.page==Page::Home&&access.as_ref().is_some_and(|a| a.can_continue) => {
             forest.write(ForestBookIntent::Continue);
         }
         Action::ContinueSolo|Action::ContinueHost if state.page==Page::Continue=>{
@@ -1043,7 +1111,7 @@ fn activated(
             state.restore = Some(*a);
             state.notice.clear();
         }
-        Action::StartHost if state.page==Page::Host&&network.is_some()=>{
+        Action::StartHost if split.is_none()&&state.page==Page::Host&&network.is_some()=>{
             // The UI's synchronized drafts drive appearance only. Bind the
             // exact live input widget values on this activation, not a
             // previous-frame IP/port, and fail closed on missing controls.
@@ -1056,7 +1124,7 @@ fn activated(
                 if product_host_ready(a,n){forest.write(ForestBookIntent::ProductHost{scope:state.product_scope,bind_ipv4,port,resume_choice:n.resume_choice});}
             }
         }
-        Action::StartHost if state.page==Page::Host&&network.is_none()&&access.as_ref().is_none_or(|a|a.fresh_host.ready())
+        Action::StartHost if split.is_none()&&state.page==Page::Host&&network.is_none()&&access.as_ref().is_none_or(|a|a.fresh_host.ready())
             &&size_read.is_none_or(ForestSizeRead::valid) => {
             if let Some(port) = port_number(&state.port) {
                 intents.write(FieldIntent::Host { port });
@@ -1086,7 +1154,7 @@ impl FieldState {
     pub fn present(&mut self, page: Page, notice: impl Into<String>) {
         self.page = page;
         self.product_scope=ForestProductNetworkScope::LocalOnly;
-        self.product_ipv4.clear();
+        self.product_ipv4.clear();self.split_primary=ForestSplitPrimary::KeyboardMouse;self.split_partner=None;
         self.hidden = false;
         self.drawn = None;
         self.restore = None;
@@ -1123,7 +1191,7 @@ impl FieldState {
         self.address.clear();
         self.code.clear();
         self.product_scope=ForestProductNetworkScope::LocalOnly;
-        self.product_ipv4.clear();
+        self.product_ipv4.clear();self.split_primary=ForestSplitPrimary::KeyboardMouse;self.split_partner=None;
         self.notice.clear();
     }
     pub fn is_hidden(&self) -> bool { self.hidden }
@@ -1138,7 +1206,7 @@ fn rebuild(
     server: Res<AssetServer>,
     mut focus: ResMut<InputFocus>,
     access: Option<Res<ForestBookAccess>>,
-    (sizes,network):(Option<Res<ForestSizeRead>>,Option<Res<ForestProductNetworkRead>>),
+    (sizes,network,split):(Option<Res<ForestSizeRead>>,Option<Res<ForestProductNetworkRead>>,Option<Res<ForestLocalSplitRead>>),
     settings: Option<Res<ForestBookSettings>>,
     audio: Option<Res<ForestBookAudio>>,
     language:Option<Res<ForestBookLanguage>>,
@@ -1157,6 +1225,8 @@ fn rebuild(
     let actual_access=access.as_ref().map(|a|**a);
     let actual_size=sizes.as_deref().copied().filter(|_|actual_access.is_some());
     let actual_network=network.as_deref().cloned().filter(|_|actual_access.is_some());
+    let actual_split=split.as_deref().cloned().filter(|_|actual_access.is_some());
+    let split_changed=matches!(s.page,Page::Home|Page::Host|Page::Pause|Page::SplitReassign)&&s.drawn_split!=actual_split;
     let network_changed=matches!(s.page,Page::Host|Page::Invite|Page::Pause|Page::ProductInvitation)&&s.drawn_network!=actual_network;
     let size_changed=matches!(s.page,Page::Home|Page::NewWorld|Page::Host)&&s.drawn_size!=actual_size;
     let actual_settings=settings.as_ref().map(|v|**v);
@@ -1166,11 +1236,11 @@ fn rebuild(
     let lang=actual_language.unwrap_or_default();
     let language_changed=s.drawn_language!=actual_language;
     let home_access_changed=s.page==Page::Home&&s.drawn_access!=actual_access;
-    let previous_action=if language_changed||home_access_changed||size_changed||network_changed||s.page==Page::Audio&&audio_presence_changed{focus.get().and_then(|e|old_action.get(e).ok()).copied()}else{None};
+    let previous_action=if language_changed||home_access_changed||size_changed||network_changed||split_changed||s.page==Page::Audio&&audio_presence_changed{focus.get().and_then(|e|old_action.get(e).ok()).copied()}else{None};
     let actual_journal=journal.as_deref().map(|j|j.rows.iter().take(8).map(|(label,_)|label.clone()).collect::<Vec<_>>());
     let actual_industry=industry.as_deref().map(|j|(j.world,j.options.get(s.industry_index.min(j.options.len().saturating_sub(1)))
         .map(|o|(o.command,o.title.clone(),o.enabled)),j.options.len()>1));
-    let changed=language_changed||s.drawn_access!=actual_access||size_changed||network_changed
+    let changed=language_changed||s.drawn_access!=actual_access||size_changed||network_changed||split_changed
         || (s.page==Page::Settings && (s.drawn_settings!=actual_settings||audio_presence_changed))
         || (s.page==Page::Audio && audio_presence_changed)
         || (s.page==Page::Journal && s.drawn_journal!=actual_journal)
@@ -1181,7 +1251,7 @@ fn rebuild(
     s.drawn = Some(s.page);
     s.drawn_access=actual_access;
     s.drawn_size=actual_size;
-    s.drawn_network=actual_network.clone();
+    s.drawn_network=actual_network.clone();s.drawn_split=actual_split.clone();
     s.drawn_settings=actual_settings;
     s.drawn_audio=actual_audio;
     s.drawn_language=actual_language;
@@ -1242,6 +1312,9 @@ fn rebuild(
         ),
         Page::Audio => ("11",lang.text("Audio","Audio"),
             lang.text("Welt regelt alle Spieltöne zusammen.","World adjusts all in-game sounds."),Action::AudioMaster{raise:false}),
+        Page::SplitReassign=>("15",lang.text("P2-Gerät wählen","Choose P2 device"),lang.text("Ein anderes Gerät ausdrücklich zuweisen.","Explicitly assign a different device."),Action::SplitPartner),
+        Page::Host if actual_split.is_some()=>("14",lang.text("Lokaler Koop","Local co-op"),
+            lang.text("Zwei Geräte · eine gemeinsame Welt.","Two devices · one shared world."),Action::SplitPrimary),
         Page::Host => (
             "04",
             lang.text("Funkstation","Radio room"),
@@ -1309,7 +1382,8 @@ fn rebuild(
         focus.clear();
         return;
     }
-    let initial = if s.page==Page::Home {
+    let initial = if s.page==Page::Home&&actual_split.is_some(){Action::Host}
+    else if s.page==Page::Home {
         access.as_ref().map_or(first,|a|if a.can_continue{Action::Continue}else if may_open_creation(a.fresh_solo,actual_size){Action::Solo}
             else if may_open_creation(a.fresh_host,actual_size){Action::Host}else if a.can_join_file{Action::Invite}else{Action::Settings})
     }else{first};
@@ -1317,6 +1391,16 @@ fn rebuild(
     let mut buttons = vec![];
     let mut field_focus = None;
     match s.page {
+        Page::Home if actual_split.is_some()=>{
+            let read=actual_split.as_ref().unwrap();
+            let enabled=read.can_choose||actual_size.is_some_and(|s|s.can_choose);
+            let label=if read.resume_choice.is_some(){lang.text("Lokalen Koop fortsetzen","Continue local co-op")}else{lang.text("Lokalen Koop starten","Start local co-op")};
+            let e=action(&mut c,p,&a,Action::Host,label,"icon-duo",264.,enabled,0);
+            if enabled{buttons.push((Action::Host,e));}else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
+            text(&mut c,p,&a,lang.text("Tastatur/Maus + Controller oder zwei Controller.","Keyboard/mouse + controller, or two controllers."),83.,365.,430.,21.,false,SECONDARY);
+            text(&mut c,p,&a,lang.text("Gemeinsame Nähe · zum erneuten Beitreten zum Startpunkt zurück.","Stay together nearby · return to the start point to rejoin."),83.,431.,430.,19.,false,SECONDARY);
+            buttons.push((Action::Settings,action(&mut c,p,&a,Action::Settings,lang.text("Einstellungen","Settings"),"icon-settings",526.,false,1)));
+        }
         Page::Home => {
             if let Some(access) = access.as_ref() {
                 for (i,(key,label,icon,enabled,reason)) in [
@@ -1570,6 +1654,35 @@ fn rebuild(
             }
             buttons.push((Action::Back,action_sized(&mut c,p,&a,Action::Back,lang.text("Zurück","Back"),"icon-back",573.,false,12,52.)));
         }
+        Page::SplitReassign=>{
+            if let Some(read)=actual_split.as_ref(){
+                let selected=s.split_partner.and_then(|id|read.pads.iter().find(|p|p.id==id)).map_or_else(||lang.text("Controller wählen","Choose controller").to_owned(),|p|short_device(&p.label));
+                let choice=action(&mut c,p,&a,Action::SplitPartner,&format!("P2  ·  {selected}"),"icon-duo",272.,false,0);
+                if read.can_reassign_partner{buttons.push((Action::SplitPartner,choice));}else{c.entity(choice).insert(InteractionDisabled).remove::<TabIndex>();}
+                text(&mut c,p,&a,lang.text("Zur Rückkehr beide zum Startpunkt. P2 drückt Select, nachdem das Menü geschlossen wurde.","Return to the start point. P2 presses Select after closing the menu."),83.,364.,430.,20.,false,SECONDARY);
+                let valid=read.can_reassign_partner&&s.split_partner.is_some_and(|id|read.active_primary.is_some_and(|p|p!=ForestSplitPrimary::Gamepad(id))&&read.pads.iter().any(|p|p.id==id));
+                let confirm=action(&mut c,p,&a,Action::ConfirmSplitReassign,lang.text("Gerät zuweisen","Assign device"),"icon-duo",475.,valid,1);
+                if valid{buttons.push((Action::ConfirmSplitReassign,confirm));}else{c.entity(confirm).insert(InteractionDisabled).remove::<TabIndex>();}
+            }
+            buttons.push((Action::Back,action_sized(&mut c,p,&a,Action::Back,lang.text("Zurück","Back"),"icon-back",565.,false,2,51.)));
+        }
+        Page::Host if actual_split.is_some()=>{
+            let read=actual_split.as_ref().unwrap();
+            if let Some(size)=actual_size{planet_size_rows(&mut c,p,&a,size,lang,226.,54.,49.,&mut buttons);}
+            else{text(&mut c,p,&a,lang.text("Wähle die beiden Geräte eindeutig zu.","Assign a distinct device to each player."),83.,270.,430.,22.,false,SECONDARY);}
+            let primary=match s.split_primary{ForestSplitPrimary::KeyboardMouse=>lang.text("Tastatur/Maus","Keyboard/mouse").to_owned(),
+                ForestSplitPrimary::Gamepad(id)=>read.pads.iter().find(|p|p.id==id).map_or_else(||lang.text("Nicht verbunden","Disconnected").to_owned(),|p|short_device(&p.label))};
+            let partner=s.split_partner.and_then(|id|read.pads.iter().find(|p|p.id==id)).map_or_else(||lang.text("Controller wählen","Choose controller").to_owned(),|p|short_device(&p.label));
+            for (i,(key,caption)) in [(Action::SplitPrimary,format!("P1  ·  {primary}")),(Action::SplitPartner,format!("P2  ·  {partner}"))].into_iter().enumerate(){
+                let e=action_sized(&mut c,p,&a,key,&caption,"icon-duo",389.+i as f32*54.,false,3+i as i32,50.);
+                if read.can_choose{buttons.push((key,e));}else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
+            }
+            let valid=split_choices_valid(read,s.split_primary,s.split_partner)&&actual_size.is_none_or(ForestSizeRead::valid);
+            let label=if read.resume_choice.is_some(){lang.text("Zusammen fortsetzen","Continue together")}else{lang.text("Zusammen starten","Start together")};
+            let start=action_sized(&mut c,p,&a,Action::StartSplit,label,"icon-duo",504.,valid,5,55.);
+            if valid{buttons.push((Action::StartSplit,start));}else{c.entity(start).insert(InteractionDisabled).remove::<TabIndex>();}
+            buttons.push((Action::Back,action_sized(&mut c,p,&a,Action::Back,lang.text("Zurück","Back"),"icon-back",565.,false,6,51.)));
+        }
         Page::Host if actual_network.is_some()=>{
             let n=actual_network.as_ref().unwrap();
             product_scope_rows(&mut c,p,&a,s.product_scope,lang,n.can_choose,&mut buttons);
@@ -1700,6 +1813,9 @@ fn rebuild(
                 ];
                 if actual_network.as_ref().is_some_and(|r|r.invitation_path.is_some()){
                     rows.insert(3,(Action::ProductInvitation,lang.text("Private Einladung","Private invitation"),"icon-duo",true));
+                }
+                if actual_split.as_ref().is_some_and(|r|r.can_reassign_partner){
+                    rows.insert(3,(Action::SplitReassign,lang.text("P2-Gerät neu zuweisen","Reassign P2 device"),"icon-duo",true));
                 }
                 let compact=rows.len()>6;
                 for (i,(key,label,icon,enabled)) in rows.into_iter().enumerate() {
@@ -2018,13 +2134,13 @@ fn validate(
     data: Res<BookData>,
     access: Option<Res<ForestBookAccess>>,
     sizes:Option<Res<ForestSizeRead>>,
-    network:Option<Res<ForestProductNetworkRead>>,
+    (network,split):(Option<Res<ForestProductNetworkRead>>,Option<Res<ForestLocalSplitRead>>),
     language:Option<Res<ForestBookLanguage>>,
     mut hints: Query<(&mut Text, &mut TextColor), With<Hint>>,
     mut err: Query<&mut Visibility, With<ErrRing>>,
 ) {
     let lang=language.as_ref().map_or(Language::De,|v|v.0);
-    if s.hidden || !matches!(s.page, Page::Invite | Page::Host) {
+    if s.hidden || !matches!(s.page, Page::Invite | Page::Host) || split.is_some() {
         return;
     }
     if let Some(a) = access.as_ref() {

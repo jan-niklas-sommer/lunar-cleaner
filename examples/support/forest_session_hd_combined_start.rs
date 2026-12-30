@@ -62,7 +62,14 @@ impl PendingStart{
             if global_extended_checkpoint::load_verified_generator_terms(root)?!=terms{
                 return Err("actual selected V19 generator source/terms differ".into());}
         }
+        let local_split=matches!(&request,NativeSessionRequest::LocalSplit{..});
         if matches!(&request,NativeSessionRequest::Solo{..}){return Err("V17 requires Host or Guest".into());}
+        if let NativeSessionRequest::LocalSplit{resume}=&request{
+            if expected_generator.is_none()||product_invite.is_some()||resume.as_ref().is_some_and(|(path,_)|
+                path.extension().and_then(|v|v.to_str())!=Some(global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_LOCAL_SPLIT_CHECKPOINT_EXTENSION)){
+                return Err("local split requires typed generator selection and its own private slot".into());
+            }
+        }
         if let NativeSessionRequest::Host{address,scope,resume,ticket_out}=&request{
             scope.validate_bind(*address)?;
             if resume.as_ref().is_some_and(|(p,_)|p.extension().and_then(|v|v.to_str())!=Some(selected_checkpoint_extension(expected_generator))){
@@ -75,6 +82,7 @@ impl PendingStart{
         let tracks=world.get_resource::<native_robots::RobotModels>().and_then(native_robots::RobotModels::selected_source)
             .filter(|s|s.profile()==expected&&s.matches_root(root)).ok_or("V17 original Tracks selection differs")?;
         let save_profile=global_save_adapter::global_save_profile(&view.terrain,&view.layout,SNOW_M)?;
+        if local_split&&save_profile.selected_size().is_none(){return Err("local split requires actual selected E289 geometry".into());}
         let story=global_story_settings::load(root)?;
         let start=SessionStart{profile:&save_profile,terrain:&view.terrain,layout:&view.layout,support:&view.support,
             spawn:SessionSpawn{direction,heading,pitch:-0.07,movement_settings:movement_settings()},story_settings:&story,asset_root:root,sandbox:false};
@@ -114,6 +122,7 @@ impl PendingStart{
         if !self.refresh(world,root)?||world.contains_resource::<NativeSessionPlay>()||world.contains_resource::<ExtendedSessionOwner>(){
             return Err("actual original V17 start not current or another session exists".into());}
         let Self{request,plan,home,sources,profile,forest,tracks,generator,product_invite:_,direction,heading}=self;
+        let local_split=matches!(&request,NativeSessionRequest::LocalSplit{..});
         let (mut play,host,guest,ticket_out)={
             let view=world.resource::<WorldView>();
             let bank=world.get_resource::<VerifiedOwnerTreeBank>().ok_or("actual V17 tree bank missing")?;
@@ -147,6 +156,19 @@ impl PendingStart{
                     let (bridge,owner,fleet)=prepared.finish_hd_combined_quarantined(fleet,root,fleet_bank)?.into_quarantined();
                     let station=CombinedStationScene::prepare_host(world,root,&plan,&bridge,&owner)?;
                     (bridge,Some((owner,fleet,station)),None,Some(out))
+                },NativeSessionRequest::LocalSplit{resume}=>{
+                    let terms=generator.ok_or("actual local split generator profile missing")?;
+                    if save_profile.selected_size().is_none(){return Err("actual local split selected size unavailable".into());}
+                    let prepared=match resume{
+                        Some((path,minimum))=>{
+                            let witness=CombinedDetachedStationCheckpointWitness::new(&sources,world,&view.terrain,&view.layout,&plan)?;
+                            ExtendedSessionOwner::resume_selected_compact_hd_combined_local_split_host(&start,&path,selected_terms(),&plan,bank,fleet_bank,tracks,None,minimum,&witness,terms)?
+                        },None=>ExtendedSessionOwner::fresh_compact_hd_combined_local_split_host(&start,selected_terms(),&plan,bank,fleet_bank,tracks,terms)?,
+                    };
+                    let fleet=native_fleet::prepare_for_profile(prepared.fleet_profile().ok_or("actual local split Fleet terms missing")?,direction,heading)?;
+                    let (bridge,owner,fleet)=prepared.finish_hd_combined_quarantined(fleet,root,fleet_bank)?.into_quarantined();
+                    let station=CombinedStationScene::prepare_host(world,root,&plan,&bridge,&owner)?;
+                    (bridge,Some((owner,fleet,station)),None,None)
                 },NativeSessionRequest::Guest{ticket}=>{
                     let (mut bridge,terms)=match generator{
                         Some(terms)=>ExtendedSessionOwner::join_compact_hd_combined_generator_guest(&start,ticket,selected_terms(),&plan,bank,fleet_bank,tracks,terms)?,
@@ -163,7 +185,7 @@ impl PendingStart{
                 let size=save_profile.selected_size().ok_or("actual selected product Host size missing")?;
                 target.check_selected_world(size,save_profile.identity().seed,id.profile)?;
             }
-            if bridge.hd_combined_generator_terms()!=generator_bytes.as_deref()||!bridge.hd_network_quarantined()||!bridge.industry_topology_selected()||!bridge.fleet_pose_capability()
+            if bridge.local_split_selected()!=local_split||bridge.hd_combined_generator_terms()!=generator_bytes.as_deref()||!bridge.hd_network_quarantined()||!bridge.industry_topology_selected()||!bridge.fleet_pose_capability()
                 ||bridge.network_world()!=Some(id)||bridge.extended_world_identity()!=Some(id)||bank.profile_tag()!=Some(tree_tag)
                 ||plan_bytes!=plan.frozen_selection_bytes().as_slice()||station_bytes!=profile.station_selection().frozen_bytes()
                 ||host.as_ref().is_some_and(|(o,_,_)|o.world_identity()!=id||o.hd_network_scene_selection()!=Some((plan_bytes,tree_tag))
@@ -230,5 +252,7 @@ mod source_tests{
         assert_eq!(old,global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION);
         assert_eq!(selected,global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_GENERATOR_V19_CHECKPOINT_EXTENSION);
         assert_ne!(old,selected);
+        let local=global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_LOCAL_SPLIT_CHECKPOINT_EXTENSION;
+        assert_ne!(local,old);assert_ne!(local,selected);
     }
 }

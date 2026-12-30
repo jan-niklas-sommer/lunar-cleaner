@@ -7,6 +7,7 @@ use global_map_controller::{GlobalMapController, MapCaptureAction, MapConfirmedR
 use global_map_ui::{GlobalMapUi,MapUiLanguage};
 use crate::locale::Language;
 use global_pad_input::{NativePadFrame,NativePadInput,DEFAULT_FOREST_PAD_DEADZONE};
+use native_split_input::NativeSplitInput;
 use std::{hash::{Hash,Hasher},time::{Duration,Instant}};
 
 // Native map intent, NOT open UI state or a second map owner. Real controller
@@ -49,11 +50,12 @@ pub(super) fn install(app:&mut App) {
         .init_resource::<GlobalMapController>()
         .init_resource::<NativeMapFrame>()
         .init_resource::<NativePadInput>()
+        .init_resource::<native_split_input::NativeSplitInput>()
         .init_resource::<cozy_menu::ForestMenuPadRead>()
         .add_systems(PostStartup,setup_map)
         // Central consumed native key edges are cleared after actual input
         // collection and before the existing fieldbook's Escape/Update pass.
-        .add_systems(PreUpdate,map_tick.after(bevy::input::InputSystems).after(native_book::book_intents))
+        .add_systems(PreUpdate,(map_tick,native_split_input::sample).chain().after(bevy::input::InputSystems).after(native_book::book_intents))
         .add_systems(Update,hud_snapshot.after(native_book::book_sync).after(sync_snow)
             .after(native_visuals::NativeWeatherReady).before(FieldHudContentSet));
 }
@@ -90,6 +92,7 @@ pub(super) fn clear(world:&mut World) {
     release_or_restore(world,action,false);
     if world.contains_resource::<NativeMapFrame>() {world.insert_resource(NativeMapFrame::default());}
     if world.contains_resource::<GlobalMapController>() {world.insert_resource(GlobalMapController::default());}
+    native_split_input::clear(world);
     if let Some(mut pad)=world.get_resource_mut::<NativePadInput>() {pad.reset();}
     if let Some(mut read)=world.get_resource_mut::<cozy_menu::ForestMenuPadRead>(){*read=default();}
     if let Some(mut hud)=world.get_resource_mut::<HudSnapshot>() {*hud=HudSnapshot::default();}
@@ -98,7 +101,8 @@ fn coherent(world:&World,play:&NativeSessionPlay)->bool {
     let (Some(pilot),Some(view),Some(stream))=(world.get_resource::<Pilot>(),world.get_resource::<WorldView>(),world.get_resource::<GlobalStreamRender>()) else{return false};
     let stamp=play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp());
     stamp.is_some() && stamp==play.object_stamp && play.bridge.guest_session()==play.object_guest_session
-        && play.object_scene_frame==Some(pilot.frame) && view.center.is_some() && stream.observers_ready()
+        && play.object_scene_frame==Some(pilot.frame) && view.center.is_some()
+        &&(if play.bridge.local_split_selected(){stream.primary_observer_ready()}else{stream.observers_ready()})
         && play.history_ready && play.snow_ready && !play.fatal_visual && play.bridge.fault().is_none()
         && play.bridge.surface().is_some()&&!play.bridge.station_solo_pending()
         && normal_body_current(play,pilot,stream,world.get_resource::<GlobalDecorBridge>(),
@@ -227,9 +231,16 @@ fn map_tick(world:&mut World) {
         .zip(world.get_resource::<fleet::Fleet>()).map_or((false,false),|((play,gate),fleet)|{
             let garage=gate.is_active(play)&&fleet.garage_open();(gate.owns_seat(play,fleet)||garage,garage)
         });
+    let split_active=world.get_resource::<NativeSplitInput>().is_some_and(|s|s.assigned())
+        &&world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.bridge.local_split_selected());
+    let keyboard_allowed=!split_active||world.resource::<NativeSplitInput>().primary_keyboard_mouse_enabled();
     let keys=world.resource::<ButtonInput<KeyCode>>();
-    let key_map=keys.just_pressed(KeyCode::KeyM);
-    let key_escape=keys.just_pressed(KeyCode::Escape);
+    // Shared full-screen map/shop are intentionally not opened from either
+    // split foot-control context. The explicit shared session menu remains
+    // available via its separate native command (not actor pause).
+    let key_map=!split_active&&keys.just_pressed(KeyCode::KeyM);
+    let raw_escape=keyboard_allowed&&keys.just_pressed(KeyCode::Escape);
+    let key_escape=raw_escape&&!split_active;
     // Leave the actual physical Escape edge for the open Fleet garage.
     // The existing menu observer must not queue a simultaneous Pause.
     if key_escape&&fleet_garage&&!menu {world.resource_mut::<cozy_menu::ForestPadTransitionLock>().0=true;}
@@ -249,34 +260,50 @@ fn map_tick(world:&mut World) {
         &&world.get_resource::<cozy_menu::ForestBookAccess>().is_some_and(|a|!a.busy);
     let (pad,accepted_pad,pad_heat,menu_read)=world.resource_scope(|world,mut owner:Mut<NativePadInput>| {
         let mut pads=world.query::<(Entity,&Gamepad)>();
+        let assignment=world.get_resource::<NativeSplitInput>();
+        let eligible=|e:Entity|assignment.is_none_or(|s|s.primary_accepts_pad(e));
         if fleet_transition||menu_transition {owner.disarm();}
         if menu{
-            let read=owner.sample_menu_navigation(pads.iter(world),focused,menu_ready,f64::from(dt_s),DEFAULT_FOREST_PAD_DEADZONE)
+            let read=owner.sample_menu_navigation(pads.iter(world).filter(|(e,_)|eligible(*e)),focused,menu_ready,f64::from(dt_s),DEFAULT_FOREST_PAD_DEADZONE)
                 .map(|r|cozy_menu::ForestMenuPadRead{up:r.up,down:r.down,activate:r.activate,back:r.back}).unwrap_or_default();
             return (None,None,false,read);
         }
         let sampled=if fleet_context {
-            owner.sample_fleet(pads.iter(world),focused,ready,menu||shop,f64::from(dt_s),DEFAULT_FOREST_PAD_DEADZONE)
+            owner.sample_fleet(pads.iter(world).filter(|(e,_)|eligible(*e)),focused,ready,menu||shop,f64::from(dt_s),DEFAULT_FOREST_PAD_DEADZONE)
         }else if (was_open||was_pending)&&!menu&&!shop {
-            owner.sample_map_navigation(pads.iter(world),focused,ready,f64::from(dt_s),DEFAULT_FOREST_PAD_DEADZONE)
+            owner.sample_map_navigation(pads.iter(world).filter(|(e,_)|eligible(*e)),focused,ready,f64::from(dt_s),DEFAULT_FOREST_PAD_DEADZONE)
+        }else if split_active{
+            owner.sample_split_actor(pads.iter(world).find(|(e,_)|eligible(*e)),focused,ready,menu||shop,f64::from(dt_s),DEFAULT_FOREST_PAD_DEADZONE)
         }else{
-            owner.sample(pads.iter(world),focused,ready,menu||shop,f64::from(dt_s),DEFAULT_FOREST_PAD_DEADZONE)
+            owner.sample(pads.iter(world).filter(|(e,_)|eligible(*e)),focused,ready,menu||shop,f64::from(dt_s),DEFAULT_FOREST_PAD_DEADZONE)
         };
         let accepted=sampled.as_ref().and_then(|_|owner.accepted_entity());
         let heat=accepted.and_then(|e|pads.get(world,e).ok()).is_some_and(|(_,p)|p.pressed(GamepadButton::RightTrigger2));
         (sampled,accepted,heat,cozy_menu::ForestMenuPadRead::default())
     });
     *world.resource_mut::<cozy_menu::ForestMenuPadRead>()=menu_read;
-    let pad_pause=!fleet_context&&!was_open&&!was_pending&&pad.is_some_and(|p|p.pause);
+    let shared_sheet=split_active&&!menu&&!fleet_context&&!was_open&&!was_pending&&focused&&pad.is_some_and(|p|p.split_join_leave);
+    if shared_sheet&&native_book::pad_modal(world,true,false){
+        menu=true;world.resource_mut::<cozy_menu::ForestPadTransitionLock>().0=true;
+    }
+    let actor_pause=split_active&&!menu&&!fleet_context&&!was_open&&!was_pending&&focused
+        &&(raw_escape||pad.is_some_and(|p|p.pause));
+    if actor_pause {
+        world.resource_mut::<NativeSplitInput>().toggle_primary_pause();
+        world.resource_mut::<NativePadInput>().disarm();
+        world.resource_mut::<cozy_menu::ForestPadTransitionLock>().0=true;
+        if raw_escape{world.resource_mut::<ButtonInput<KeyCode>>().clear_just_pressed(KeyCode::Escape);}
+    }
+    let pad_pause=!split_active&&!fleet_context&&!was_open&&!was_pending&&pad.is_some_and(|p|p.pause);
     if pad_pause&&native_book::pad_modal(world,true,false) {
         menu=true;
         // Same Pause request cannot also trigger fieldbook Escape/Resume.
         if key_escape {world.resource_mut::<ButtonInput<KeyCode>>().clear_just_pressed(KeyCode::Escape);}
     }
-    let mut input=MapInputFrame {toggle_pressed:(!pad_pause&&key_map)||(!pad_pause&&pad.is_some_and(|p|p.open_map)),
+    let mut input=MapInputFrame {toggle_pressed:(!split_active&&!pad_pause&&key_map)||(!split_active&&!pad_pause&&pad.is_some_and(|p|p.open_map)),
         escape_pressed:(!pad_pause&&key_escape)||((was_open||was_pending)&&pad.is_some_and(|p|p.back)),
         focused,captured,competing_modal:menu||shop,fleet_owns_toggle:fleet_context,allow_map:active,
-        heat_held:pad_heat||world.resource::<ButtonInput<MouseButton>>().pressed(MouseButton::Left)};
+        heat_held:pad_heat||(keyboard_allowed&&world.resource::<ButtonInput<MouseButton>>().pressed(MouseButton::Left))};
     let key=world.get_resource::<NativeSessionPlay>().and_then(guest_map_key);
     let can_request=guest&&native_story::optional_story_enabled(world)&&key.is_some()
         &&focused&&!input.competing_modal&&!input.fleet_owns_toggle&&world.contains_resource::<GlobalMapUi>();
@@ -366,9 +393,10 @@ fn map_tick(world:&mut World) {
     } else if (was_open||was_pending)&&!decision.open&&pending.is_none()&&(decision.consumed_toggle||decision.consumed_escape) {
         native_audio::menu_cue(world,global_session_audio::MenuCue::Back);
     }
-    let pad_shop=!fleet_context&&!was_open&&!was_pending&&!pad_pause&&!key_escape&&!key_map&&pad.is_some_and(|p|p.open_shop);
+    let pad_shop=!split_active&&!fleet_context&&!was_open&&!was_pending&&!pad_pause&&!key_escape&&!key_map&&pad.is_some_and(|p|p.open_shop);
     if pad_shop&&!decision.open&&!decision.block_local_input&&native_book::pad_modal(world,false,true) {menu=true;}
-    let gameplay=!fleet_context&&!was_open&&!menu&&!decision.open&&!decision.block_local_input;
+    let gameplay=!fleet_context&&!was_open&&!menu&&!decision.open&&!decision.block_local_input&&!actor_pause
+        &&!world.get_resource::<NativeSplitInput>().is_some_and(|s|split_active&&s.primary_paused());
     let accepted_pad=accepted_pad.filter(|_|(fleet_context&&!menu&&!decision.open)||gameplay&&pad.is_some_and(|p|!p.pause&&!p.open_map&&!p.open_shop));
     let pad=pad.filter(|p|gameplay&&!p.pause&&!p.open_map&&!p.open_shop);
     let displayed_guest_frontier=if decision.open{world.get_resource::<NativeSessionPlay>().and_then(guest_map_frontier)}else{None};
@@ -406,20 +434,20 @@ fn hud_snapshot(
     state:Res<cozy_menu::FieldState>, map:Res<NativeMapFrame>,
     play:Option<Res<NativeSessionPlay>>,view:Res<WorldView>,pilot:Res<Pilot>,
     window:Single<&Window,With<PrimaryWindow>>,assets:Res<AssetServer>,art:Res<HudArt>,
-    mut hud:ResMut<HudSnapshot>,mut viewport:ResMut<HudViewport>,fleet:Option<Res<fleet::Fleet>>,
+    mut hud:ResMut<HudSnapshot>,mut viewport:ResMut<HudViewport>,(primary,split):(Single<&Camera,With<GlobalCamera>>,Option<Res<NativeSplitInput>>),fleet:Option<Res<fleet::Fleet>>,
     weather:Option<Res<native_visuals::NativeVisualSession>>,
     language:Option<Res<cozy_menu::ForestBookLanguage>>,
     extended:Option<Res<global_extended_owner::ExtendedSessionOwner>>,
 ) {
     let lang=language.as_deref().map_or(Language::De,|v|v.0);
-    let size=Vec2::new(window.width(),window.height());
+    let size=native_split_camera::primary_hud_size(*window,*primary);
     if viewport.0!=size {viewport.0=size;}
     // Loading is an actual outstanding local intent, not an invented map.
     // Show one existing notice with no fake scan/position/wallet/reticle even
     // while the actual scene/confirmed body is still being published.
     let loading=map.guest_pending.filter(|wait|play.as_deref().and_then(guest_map_key).is_some_and(|key|wait.matches(Some(key))))
         .filter(|_|state.is_hidden()&&!map.decision.open&&art.loaded(&assets));
-    let next=if loading.is_some(){HudSnapshot{active:true,reduced_motion:state.quiet,
+    let mut next=if loading.is_some(){HudSnapshot{active:true,reduced_motion:state.quiet,
         notice:Some(NoticeView{id:0xe249_0700,text:lang.text("Gastkarte: bestaetigte Story laedt ... (M/Esc abbrechen)","Guest map: loading confirmed story ... (M/Esc to cancel)").into()}),..default()}}
     else if let Some(play)=play.as_deref().filter(|p|fleet.as_ref().is_none_or(|f|!f.seated()&&!f.garage_open())&&state.is_hidden()&&!map.decision.open
         && !map.decision.block_local_input && map.coherent_before_tick && p.history_ready && p.snow_ready
@@ -502,6 +530,9 @@ fn hud_snapshot(
             }
         }else{HudSnapshot::default()}
     }else{HudSnapshot::default()};
+    if next.active&&split.as_ref().is_some_and(|s|s.primary_paused()){
+        next.reticle=false;next.notice=Some(NoticeView{id:0xe292_0010,text:lang.text("P1 pausiert · Start / Esc zum Weitermachen","P1 paused · Start / Esc to resume").into()});
+    }
     if *hud!=next {*hud=next;}
 }
 

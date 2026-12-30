@@ -63,7 +63,7 @@ impl CombinedStationPhysicalRead{
             &&Arc::ptr_eq(lifetime,request.lifetime())&&self.frontier.stage==stage(request.structural().station())
             &&self.frontier.source==request.structural().source()&&self.frontier.frame==request.clock().confirmed_frame
             &&bridge.source_sequence()==Some(self.frontier.source)&&bridge.confirmed_world_time()==Some(request.clock())
-            &&bridge.pending_host_hd_combined_topology_ack()==self.frontier.peer
+            &&bridge.host_hd_combined_native_request()==self.frontier.peer
             &&bridge.hd_combined_network_terms().is_some_and(|(_,s,_)|s==self.terms.as_slice())
     }
     pub(crate) fn matches_guest(&self,bridge:&GlobalSessionBridge,read:&GuestHdCombinedTopologyRead)->bool{
@@ -341,7 +341,7 @@ impl CombinedStationScene{
         let bridge=&play.bridge;let Some(lifetime)=self.host_lifetime.clone()else{return Err("foreign actual V17 Host station".into());};
         let r=request.structural();
         if self.role!=SessionRole::Host||owner.world_identity()!=self.world||owner.fault().is_some()||r.world()!=self.world
-            ||!Arc::ptr_eq(&lifetime,request.lifetime())||bridge.pending_host_hd_combined_topology_ack()!=Some((request.binding(),request.challenge()))
+            ||!Arc::ptr_eq(&lifetime,request.lifetime())||bridge.host_hd_combined_native_request()!=Some((request.binding(),request.challenge()))
             ||request.binding().world!=self.world||bridge.confirmed_world_time()!=Some(request.clock())
             ||bridge.source_sequence()!=Some(r.source())||r.frame()!=request.clock().confirmed_frame{
             return Err("stale actual V17 Host topology request".into());
@@ -356,7 +356,7 @@ impl CombinedStationScene{
         request:&HostHdCombinedTopologyRequest)->Option<CombinedStationPhysicalRead>{
         let bridge=&play.bridge;let live=self.host_live_frontier(play,owner).ok()?;
         if native_homebase::ready_plan_with_owner(world,bridge,owner)!=Some(&self.sources.plan)
-            ||bridge.pending_host_hd_combined_topology_ack()!=Some((request.binding(),request.challenge()))
+            ||bridge.host_hd_combined_native_request()!=Some((request.binding(),request.challenge()))
             ||bridge.confirmed_world_time()!=Some(request.clock())||request.structural().world()!=self.world
             ||request.structural().source()!=live.source||request.structural().frame()!=live.frame
             ||stage(request.structural().station())!=live.stage

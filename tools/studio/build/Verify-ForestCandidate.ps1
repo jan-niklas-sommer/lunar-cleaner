@@ -87,8 +87,8 @@ $commit=[string]$m.commit;$candidateKind=[string]$m.candidate_profile;$id=[strin
 if($m.schema -cne 'eisplanet.forest-candidate/v1' -or $m.world_family -cne 'ForestSurfaceV1' -or $m.project -cne 'Eisplanet' -or
    $m.locked -ne $true -or $m.source_clean_verified -ne $true -or $m.target -cne 'x86_64-pc-windows-msvc' -or
    $m.profile -cne 'release' -or $m.cargo_target_kind -cne 'example' -or $m.cargo_target -cne 'forest_planet_global_play' -or
-   $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $candidateKind -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CompactExtendedHdCombinedV17','CompactExtendedHdCombinedGeneratorV19','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd') -or
-   $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CompactExtendedIndustryV15|CompactExtendedHdNetworkV16|CompactExtendedHdCombinedV17|CompactExtendedHdCombinedGeneratorV19|CombinedStationJetpackHd|CompactCombinedStationJetpackHd|CompactCombinedStationJetpackTracksHd|CompactCombinedStationJetpackTracksGeneratorHd)-[a-f0-9]{12}$' -or
+   $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $candidateKind -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CompactExtendedHdCombinedV17','CompactExtendedHdCombinedGeneratorV19','CompactExtendedHdCombinedLocalSplit','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd') -or
+   $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CompactExtendedIndustryV15|CompactExtendedHdNetworkV16|CompactExtendedHdCombinedV17|CompactExtendedHdCombinedGeneratorV19|CompactExtendedHdCombinedLocalSplit|CombinedStationJetpackHd|CompactCombinedStationJetpackHd|CompactCombinedStationJetpackTracksHd|CompactCombinedStationJetpackTracksGeneratorHd)-[a-f0-9]{12}$' -or
    !$id.StartsWith(('ForestCandidate-'+$commit.Substring(0,12)+'-'+$candidateKind+'-'),[StringComparison]::Ordinal) -or
    $m.source_lock_sha256 -cnotmatch '^[a-f0-9]{64}$' -or $m.release_approved -ne $false -or
    $m.native_gameplay_proof -ne $false -or $m.visual_audio_performance_proof -ne $false -or
@@ -126,7 +126,8 @@ $generator=$candidateKind -ceq 'CompactCombinedStationJetpackTracksGeneratorHd'
 $tracks=$generator -or $candidateKind -ceq 'CompactCombinedStationJetpackTracksHd'
 $v15=$candidateKind -ceq 'CompactExtendedIndustryV15'
 $v16=$candidateKind -ceq 'CompactExtendedHdNetworkV16'
-$v19=$candidateKind -ceq 'CompactExtendedHdCombinedGeneratorV19'
+$localSplit=$candidateKind -ceq 'CompactExtendedHdCombinedLocalSplit'
+$v19=$localSplit -or $candidateKind -ceq 'CompactExtendedHdCombinedGeneratorV19'
 $v17=$v19 -or $candidateKind -ceq 'CompactExtendedHdCombinedV17'
 $generatorAssets=$generator -or $v19
 $network=$v15 -or $v16 -or $v17 -or $candidateKind -ceq 'CompactExtendedNetwork'
@@ -142,7 +143,7 @@ if($v19){
     if(!$robotPower){throw 'V19 requires the actual E288 robot-only power source.'}
     Assert-SelectedSizeTable $balanceText
 }
-$robotPowerSlotKey=if($v19){'FOREST_BOOK_COMPACT_ROBOT_POWER_V19_HOST_SLOT'}elseif($v17){'FOREST_BOOK_COMPACT_ROBOT_POWER_V17_HOST_SLOT'}else{'FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT'}
+$robotPowerSlotKey=if($localSplit){'FOREST_BOOK_COMPACT_LOCAL_SPLIT_SLOT'}elseif($v19){'FOREST_BOOK_COMPACT_ROBOT_POWER_V19_HOST_SLOT'}elseif($v17){'FOREST_BOOK_COMPACT_ROBOT_POWER_V17_HOST_SLOT'}else{'FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT'}
 if($robotPower){
     if((!$generator -and !$v17) -or !$d.ContainsKey('robot_only_power') -or !$m.ContainsKey('robot_only_power')){
         throw 'E288 fleet configuration needs its matching sealed Generator Solo or combined HD V17/V19 capability.'
@@ -157,7 +158,7 @@ if($robotPower){
     }
 }elseif($d.ContainsKey('robot_only_power') -or $m.ContainsKey('robot_only_power')){throw 'Archived charged profile cannot claim E288 role selection.'}
 $v17SlotKey=if($robotPower){$robotPowerSlotKey}else{'FOREST_BOOK_COMPACT_HD_COMBINED_V17_HOST_SLOT'}
-$hostExtension=if($v19){'forest-globe-compact-extended-host-hd-combined-generator-v19-checkpoint'}elseif($v17){'forest-globe-compact-extended-host-hd-combined-v17-checkpoint'}elseif($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}elseif($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
+$hostExtension=if($localSplit){'forest-globe-compact-extended-host-hd-combined-local-split-checkpoint'}elseif($v19){'forest-globe-compact-extended-host-hd-combined-generator-v19-checkpoint'}elseif($v17){'forest-globe-compact-extended-host-hd-combined-v17-checkpoint'}elseif($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}elseif($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
 $extension=if($v15 -or $v16 -or $v17){$hostExtension}elseif($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
 if($d.schema -cne 'eisplanet.forest-candidate-profile/v1' -or $d.source_commit -cne $commit -or $d.package_id -cne $id -or
    $d.profile -cne $candidateKind -or $d.checkpoint_extension -cne $extension -or $d.entrypoint -cne 'eisplanet.exe' -or
@@ -177,6 +178,7 @@ if($network){
     if($v16){$expectedCaps+='hd_network_v16'}
     if($v17){$expectedCaps+=@('hd_combined_v17','host_slot_key','station','storage_power','jetpack_source','robot_track_recipe','topology_scope')}
     if($v19){$expectedCaps+='hd_generator_v19'}
+    if($localSplit){$expectedCaps+='local_split'}
     $capRemote=$cap.ContainsKey('hd_remote_movement_supported')
     $manifestRemote=$manifestCap.ContainsKey('hd_remote_movement_supported')
     if($capRemote -or $manifestRemote){
@@ -210,7 +212,8 @@ if($network){
             foreach($key in @('hd_combined_v17','station','storage_power','jetpack_source')){
                 if($row[$key] -isnot [bool] -or !$row[$key]){throw 'V17 exact immutable combined capability missing.'}
             }
-            if($v19 -and ($row.hd_generator_v19 -isnot [bool] -or !$row.hd_generator_v19)){
+            if($localSplit -and ($row.local_split -isnot [bool] -or !$row.local_split)){throw 'Exact local-only split capability missing.'}
+                if($v19 -and ($row.hd_generator_v19 -isnot [bool] -or !$row.hd_generator_v19)){
                 throw 'V19 exact generator network capability missing.'
             }
             $topology=if($v19){'mandatory-original-static-generator-two-link'}else{'mandatory-original-static'}

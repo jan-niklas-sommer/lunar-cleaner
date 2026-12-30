@@ -1639,7 +1639,7 @@ mod tests {
             tier:FleetTier::ALL[i],travel_speed_m_s:20.,max_altitude_m:if i==1||i==4{100.}else{0.},capacity_kwh:10.,
             can_heat:i>=2,width_m:if i>=2{12.}else{0.},aim_m:if i>=2{25.}else{0.},front_fan_m:0.,front_lead_m:0.,
             front_z_m:0.,aux_y_m:0.,aux_z_m:0.,
-        });
+        cessna_flight:None,});
         let limits=FleetWireLimits::from_frozen_terms(WORLD.profile,2000.,terms).unwrap();
         let mut h=HostFleetLane::new(b,limits.clone()).unwrap();let mut g=GuestFleetLane::new(b,limits).unwrap();
         let r=encode_fleet_subscription(b,FleetSubscription::SubscribeHostFleetPose).unwrap();

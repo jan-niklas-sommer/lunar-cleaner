@@ -87,7 +87,7 @@ pub(super) struct NativeBookController {
     equipment_v10:bool,remote_breath_v11:bool,remote_tools_v13:bool,industry_view_v14:bool,industry_topology_v15:bool,
     normal_plan:Option<preview_world_support::NormalHomebasePlan>,
     normal_station:bool,compact_station:bool,combined_industry:bool,station_wait:Option<StationStartWait>,
-    compact_solo:bool,compact_network:bool,compact_extended_network:bool,hd_sandbox:bool,hd_network:bool,hd_combined_v17:bool,hd_combined_generator:bool,hd_remote_movement:bool,hd_wait:Option<HdNetworkWait>,
+    compact_solo:bool,compact_network:bool,compact_extended_network:bool,hd_sandbox:bool,hd_network:bool,hd_combined_v17:bool,hd_combined_generator:bool,local_split:bool,hd_remote_movement:bool,hd_wait:Option<HdNetworkWait>,
     direction: DVec3,
     heading: DVec3,
     spawn_frame: LocalFrame,
@@ -144,7 +144,8 @@ fn checkpoint_extension(path:&Path)->bool {
         ||v.eq_ignore_ascii_case(global_extended_checkpoint::COMPACT_EXTENDED_HOST_V15_CHECKPOINT_EXTENSION)
         ||v.eq_ignore_ascii_case(global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_V16_CHECKPOINT_EXTENSION)
         ||v.eq_ignore_ascii_case(global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION)
-        ||v.eq_ignore_ascii_case(global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_GENERATOR_V19_CHECKPOINT_EXTENSION))
+        ||v.eq_ignore_ascii_case(global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_GENERATOR_V19_CHECKPOINT_EXTENSION)
+        ||v.eq_ignore_ascii_case(global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_LOCAL_SPLIT_CHECKPOINT_EXTENSION))
 }
 fn selected_slot_extension(compact_solo:bool,compact_station:bool)->&'static str{
     if compact_station{global_extended_checkpoint::COMPACT_EXTENDED_CHECKPOINT_EXTENSION}
@@ -173,7 +174,7 @@ fn selected_extended_feature(key:&str,extended:bool,default_extended:bool)->Resu
     }
 }
 impl NativeBookController {
-    pub(super) fn configured(root:&Path,direction:DVec3,heading:DVec3,spawn_frame:LocalFrame,normal_plan:Option<preview_world_support::NormalHomebasePlan>,compact_solo:bool,compact_network:bool,compact_extended_network:bool,hd_sandbox:bool,hd_network:bool,hd_combined_v17:bool,hd_combined_generator:bool,hd_remote_movement:bool)->Result<Self,String> {
+    pub(super) fn configured(root:&Path,direction:DVec3,heading:DVec3,spawn_frame:LocalFrame,normal_plan:Option<preview_world_support::NormalHomebasePlan>,compact_solo:bool,compact_network:bool,compact_extended_network:bool,hd_sandbox:bool,hd_network:bool,hd_combined_v17:bool,hd_combined_generator:bool,local_split:bool,hd_remote_movement:bool)->Result<Self,String> {
         // Explicit packager contract; don't fall back to substitute menu art.
         const PROFILE:&[u8]=b"forest-fieldbook-v1\n";
         let marker=root.join("studio/cozy/menus/fieldbook-profile.txt");
@@ -377,7 +378,12 @@ impl NativeBookController {
         }else if hd_sandbox{None}else if compact_extended_network{
             configured_slot_with_extension("FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT",global_extended_checkpoint::COMPACT_EXTENDED_CHECKPOINT_EXTENSION)?
         }else{configured_slot(if compact{"FOREST_BOOK_COMPACT_SOLO_SLOT"}else if combined_industry&&compact_station{"FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT"}else if combined_industry{"FOREST_BOOK_COMBINED_STATION_SOLO_SLOT"}else if compact_station{"FOREST_BOOK_COMPACT_STATION_SOLO_SLOT"}else if normal_station{"FOREST_BOOK_NORMAL_STATION_SOLO_SLOT"}else if normal_plan.is_some(){"FOREST_BOOK_NORMAL_SOLO_SLOT"}else if storage_power{"FOREST_BOOK_STORAGE_SOLO_SLOT"}else if extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT"}else{"FOREST_BOOK_SOLO_SLOT"},compact,compact_station)?};
-        let host_slot=if hd_combined_generator{
+        let host_slot=if local_split{
+            if !hd_combined_generator||std::env::var_os("FOREST_BOOK_COMPACT_ROBOT_POWER_V19_HOST_SLOT").is_some(){
+                return Err("local split requires original generator selection and exclusive local slot".into());
+            }
+            configured_slot_with_extension("FOREST_BOOK_COMPACT_LOCAL_SPLIT_SLOT",global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_LOCAL_SPLIT_CHECKPOINT_EXTENSION)?
+        }else if hd_combined_generator{
             configured_slot_with_extension("FOREST_BOOK_COMPACT_ROBOT_POWER_V19_HOST_SLOT",
                 global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_GENERATOR_V19_CHECKPOINT_EXTENSION)?
         }else if hd_combined_v17{
@@ -426,7 +432,7 @@ impl NativeBookController {
         let robot_track_source=(robot_tracks||hd_combined_v17).then(||VerifiedRobotTrackSource::verify(root)).transpose()?;
         let robot_track_profile=robot_track_source.as_ref().map(|s|s.profile().clone());
         let generator_terms=(gas_generator||hd_combined_generator).then(||global_extended_checkpoint::load_verified_generator_terms(root)).transpose()?;
-        let mut owner=Self {root:root.to_owned(),product:None,product_host_resume:None,product_host_generation:0,product_invitation_path:None,extended,industry,configured_heat,host_fleet,storage_power,robot_power,jetpack,robot_track_profile,generator_terms,robot_track_source,equipment_v9,equipment_v10,remote_breath_v11,remote_tools_v13,industry_view_v14,industry_topology_v15,normal_plan,normal_station,compact_station,combined_industry,station_wait:None,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_combined_v17,hd_combined_generator,hd_remote_movement,hd_wait:None,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
+        let mut owner=Self {root:root.to_owned(),product:None,product_host_resume:None,product_host_generation:0,product_invitation_path:None,extended,industry,configured_heat,host_fleet,storage_power,robot_power,jetpack,robot_track_profile,generator_terms,robot_track_source,equipment_v9,equipment_v10,remote_breath_v11,remote_tools_v13,industry_view_v14,industry_topology_v15,normal_plan,normal_station,compact_station,combined_industry,station_wait:None,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_combined_v17,hd_combined_generator,local_split,hd_remote_movement,hd_wait:None,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
             continue_candidate:None,continue_choice_available:false,continue_choice_generation:0,continue_choice_open:None,slot_checked_at:None,fresh_solo:ForestFreshRole::Unavailable,fresh_host:ForestFreshRole::Unavailable,host_ip,host_port,scope,ticket_out,issued_host_ticket:false,active_slot:None,waiting_guest:false,
             discard_confirm:false,suppress_input:true,purchase:None,purchase_in_flight:false,jetpack_queued:None,jetpack_in_flight:None,guest_queued:None,guest_pending:None,guest_queue_rejected:false,camera_layers:Some(None)};
         owner.refresh_candidate();
@@ -446,7 +452,7 @@ impl NativeBookController {
             robot_track_profile:Some(tracks.profile().clone()),generator_terms:Some(generator),robot_track_source:Some(tracks),equipment_v9:false,equipment_v10:true,
             remote_breath_v11:true,remote_tools_v13:true,industry_view_v14:false,industry_topology_v15:false,normal_plan:Some(normal_plan),
             normal_station:false,compact_station:false,combined_industry:false,station_wait:None,compact_solo:false,compact_network:false,compact_extended_network:true,
-            hd_sandbox:false,hd_network:true,hd_combined_v17:true,hd_combined_generator:true,hd_remote_movement:false,hd_wait:None,direction,heading,spawn_frame,solo_slot,host_slot,
+            hd_sandbox:false,hd_network:true,hd_combined_v17:true,hd_combined_generator:true,local_split:false,hd_remote_movement:false,hd_wait:None,direction,heading,spawn_frame,solo_slot,host_slot,
             continue_preference:None,continue_candidate:None,continue_choice_available:false,continue_choice_generation:0,continue_choice_open:None,slot_checked_at:None,
             fresh_solo:ForestFreshRole::Unavailable,fresh_host:ForestFreshRole::Unavailable,host_ip:Ipv4Addr::LOCALHOST,host_port:0,scope:TransportScope::LocalOnly,
             ticket_out:None,issued_host_ticket:false,active_slot:None,waiting_guest:false,discard_confirm:false,suppress_input:true,purchase:None,
@@ -506,6 +512,7 @@ impl NativeBookController {
     fn selected_compact_extended_network_slot(&self,slot:&OwnedSlot,role:SessionRole)->bool{
         if !self.compact_extended_network{return false;}
         let (path,extension)=match role{
+            SessionRole::Host if self.local_split=>(self.host_slot.as_deref(),global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_LOCAL_SPLIT_CHECKPOINT_EXTENSION),
             SessionRole::Host if self.hd_combined_generator=>(self.host_slot.as_deref(),global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_GENERATOR_V19_CHECKPOINT_EXTENSION),
             SessionRole::Host if self.hd_combined_v17=>(self.host_slot.as_deref(),global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION),
             SessionRole::Host if self.hd_network=>(self.host_slot.as_deref(),global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_V16_CHECKPOINT_EXTENSION),
@@ -517,7 +524,7 @@ impl NativeBookController {
         slot.path.extension().and_then(|v|v.to_str())==Some(extension)&&path.is_some_and(|p|same_private_path(p,&slot.path))
     }
     fn matching_compact_selection(&self,play:&NativeSessionPlay)->bool{
-        play.bridge.compact_tool_only_profile().is_some()==self.compact_enabled()
+        play.bridge.local_split_selected()==self.local_split&&play.bridge.compact_tool_only_profile().is_some()==self.compact_enabled()
             &&play.bridge.compact_network_selected()==(self.compact_network&&play.bridge.role()!=SessionRole::Solo)
             &&play.bridge.jetpack_solo_selected()==self.jetpack
             &&play.bridge.compact_extended_selected()==self.compact_extended_enabled()
@@ -569,7 +576,7 @@ impl NativeBookController {
         let Some(selected)=selected else{return (R::Unconfigured,None);};
         // Missing explicit invitation configuration means Host cannot start
         // OR resume. Its private invitation contents are never polled/read.
-        if role==SessionRole::Host&&self.ticket_out.is_none(){return (R::InvitationMissing,None);}
+        if role==SessionRole::Host&&!self.local_split&&self.ticket_out.is_none(){return (R::InvitationMissing,None);}
         let Ok(path)=unambiguous_private_path(selected)else{return (R::Unavailable,None);};
         if !same_private_path(selected,&path){return (R::Unavailable,None);}
         let slot=OwnedSlot{path,already_owned:false};
@@ -632,6 +639,7 @@ impl NativeBookController {
         if self.guest_queued.take().is_some(){self.purchase=None;}
     }
     fn host_request(&mut self, port:u16, resume:Option<(PathBuf,u64)>)->Result<NativeSessionRequest,String> {
+        if self.local_split{return Err("local split never opens a LAN listener or issues an invitation".into());}
         if let Some(product)=self.product.as_mut(){return product.host_request(SocketAddrV4::new(self.host_ip,port),self.scope,resume);}
         if self.jetpack{return Err("Selected V7 Jetpack: local Solo only".into());}
         if self.compact_solo{return Err("Compact-Solo-Kandidat: kein Host/Koop-Profil.".into());}
@@ -678,9 +686,9 @@ fn register(app:&mut App) {
     let owner=app.world().resource::<NativeBookController>();
     let selected=app.world().get_resource::<NativePlanetSelection>();
     let guest_only=selected.is_some_and(|p|p.guest_bootstrap_only);
-    let initial=ForestBookAccess {can_continue:!guest_only&&owner.can_continue(),
+    let initial=ForestBookAccess {can_continue:!owner.local_split&&!guest_only&&owner.can_continue(),
         fresh_solo:if guest_only{ForestFreshRole::Unsupported}else{owner.fresh_solo},
-        fresh_host:if guest_only{ForestFreshRole::Unsupported}else{owner.fresh_host},can_join_file:!owner.solo_only(),..default()};
+        fresh_host:if guest_only{ForestFreshRole::Unsupported}else{owner.fresh_host},can_join_file:!owner.local_split&&!owner.solo_only(),..default()};
     let size_read=selected.map(|p|p.ui_read(true));
     let data=BookData {port_suggestion:owner.host_port.to_string(),..default()};
     if let Some(size)=size_read{app.insert_resource(size);}
@@ -704,6 +712,15 @@ fn register(app:&mut App) {
     native_interface::install(app);
 }
 fn open_book_key(keys:Res<ButtonInput<KeyCode>>,mut state:ResMut<FieldState>,mut owner:ResMut<NativeBookController>,play:Option<Res<NativeSessionPlay>>,map:Res<native_interface::NativeMapFrame>,mut cues:ResMut<native_audio::MenuQueue>,mut pad_lock:ResMut<cozy_menu::ForestPadTransitionLock>,fleet:Option<Res<fleet::Fleet>>,language:Res<cozy_menu::ForestBookLanguage>) {
+    if play.as_ref().is_some_and(|p|p.bridge.local_split_selected()) {
+        // Escape/Start belong to individual players; F10 opens the explicit
+        // shared save/leave/settings sheet. This does not grant P2 a shop or car.
+        if state.is_hidden()&&keys.just_pressed(KeyCode::F10){
+            state.present(Page::Pause,language.0.text("Gemeinsame Runde: speichern, fortsetzen oder verlassen.","Shared round: save, resume or leave."));
+            owner.suppress_input=true;pad_lock.0=true;cues.offer(MenuCue::Activate);
+        }
+        return;
+    }
     if !map.blocks_input() && state.is_hidden() && keys.just_pressed(KeyCode::KeyB)
         && fleet.as_ref().is_none_or(|f|!f.seated()&&!f.garage_open())
         && play.as_ref().is_some_and(|p|workbench_available(p)) {
@@ -762,8 +779,12 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
     if world.contains_resource::<NativeSessionPlay>()||world.contains_resource::<global_extended_owner::ExtendedSessionOwner>()
         ||world.contains_resource::<global_extended_owner::GuestIndustryTopologyRead>()||owner.station_wait.is_some()||owner.hd_wait.is_some(){
         return Err("Eine Runde laeuft oder laedt bereits.".into());}
+    if owner.local_split!=matches!(&request,NativeSessionRequest::LocalSplit{..}){
+        return Err("selected local split request/profile differs".into());
+    }
     if let Some(product)=&owner.product{
-        let role=match &request{NativeSessionRequest::Solo{..}=>SessionRole::Solo,NativeSessionRequest::Host{..}=>SessionRole::Host,NativeSessionRequest::Guest{..}=>SessionRole::Guest};
+        let role=match &request{NativeSessionRequest::Solo{..}=>SessionRole::Solo,NativeSessionRequest::Host{..}=>SessionRole::Host,NativeSessionRequest::Guest{..}=>SessionRole::Guest,
+            NativeSessionRequest::LocalSplit{..}=>return Err("local split product startup is not approved".into())};
         if product.selected()!=Some(role)||guest!=(role==SessionRole::Guest){return Err("actual product role selection differs".into());}
         let resume=match &request{NativeSessionRequest::Solo{resume}|NativeSessionRequest::Host{resume,..}=>resume.is_some(),_=>false};
         product.check_slot(role,slot.as_ref().map(|s|s.path.as_path()),resume)?;
@@ -805,7 +826,7 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
             return Err("Compact Extended selection does not match the actual network-compatible owner".into());}
         let (role,resume)=match &request{
             NativeSessionRequest::Solo{resume}=>(SessionRole::Solo,resume.as_ref()),
-            NativeSessionRequest::Host{resume,..}=>(SessionRole::Host,resume.as_ref()),
+            NativeSessionRequest::Host{resume,..}|NativeSessionRequest::LocalSplit{resume}=>(SessionRole::Host,resume.as_ref()),
             NativeSessionRequest::Guest{..}=>(SessionRole::Guest,None),
         };
         if guest!=(role==SessionRole::Guest){return Err("Compact Extended role mismatch".into());}
@@ -1112,6 +1133,8 @@ fn save_active(world:&World,owner:&mut NativeBookController)->Result<(),String> 
 }
 fn clear_owner(world:&mut World,owner:&mut NativeBookController) {
     owner.station_wait=None;owner.hd_wait=None;
+    native_split::clear(world);
+    native_split_input::clear(world);
     native_hd_combined_activation::clear(world);
     native_station_activation::clear(world);
     native_audio::end_session(world);
@@ -1273,7 +1296,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
     let book_busy=world.get_resource::<ForestBookAccess>().is_some_and(|access|access.busy);
     if !matches!(&intent,Intent::Forest(ForestBookIntent::Leave)) {owner.discard_confirm=false;}
     let guest_only=world.get_resource::<NativePlanetSelection>().is_some_and(|p|p.guest_bootstrap_only);
-    if guest_only&&matches!(&intent,Intent::Field(FieldIntent::StartSolo|FieldIntent::Host{..})|Intent::Forest(ForestBookIntent::Continue|ForestBookIntent::ContinueRole{..}|ForestBookIntent::ProductHost{..})){
+    if guest_only&&matches!(&intent,Intent::Field(FieldIntent::StartSolo|FieldIntent::Host{..})|Intent::Forest(ForestBookIntent::Continue|ForestBookIntent::ContinueRole{..}|ForestBookIntent::ProductHost{..}|ForestBookIntent::StartLocalSplit{..})){
         return Err("supervised Guest bootstrap carries no local career slot".into());
     }
     match intent {
@@ -1291,7 +1314,30 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             world.write_message(AppExit::from_code(code));
             Ok(())
         }
-        Intent::Field(FieldIntent::StartSolo) if !active&&!hidden&&(page==Page::Home||page==Page::NewWorld&&world.contains_resource::<NativePlanetSelection>())=>{
+        Intent::Forest(ForestBookIntent::ReassignLocalSplit{partner_pad}) if owner.local_split&&active&&!hidden&&!book_busy&&page==Page::SplitReassign=>{
+            native_split_input::reassign_partner(world,partner_pad)?;
+            native_split::cancel_initial_join(world);
+            owner.suppress_input=true;
+            present(world,Page::Pause,lang.text("Partner-Controller zugewiesen. Nach Fortsetzen: Select zum Beitreten.",
+                "Partner controller assigned. After resume: press Select to join."));
+            native_audio::menu_cue(world,MenuCue::Activate);Ok(())
+        }
+        Intent::Forest(ForestBookIntent::StartLocalSplit{primary,partner_pad,resume_choice}) if owner.local_split&&!active&&!hidden&&!book_busy&&page==Page::Host=>{
+            let read=world.get_resource::<cozy_menu::ForestLocalSplitRead>().ok_or("actual local split device selection unavailable")?;
+            if !read.can_choose||read.resume_choice!=resume_choice{return Err("stale local split save/device selection".into());}
+            let (fresh,selected)=owner.read_role_slot(SessionRole::Host);
+            let (path,already_owned)=match (fresh,selected,resume_choice){
+                (ForestFreshRole::Ready,None,None)=>(owner.host_slot.clone().ok_or("explicit private local split slot required")?,false),
+                (ForestFreshRole::Occupied,Some(path),Some(1))=>(path,true),
+                _=>return Err("local split checkpoint changed; choose again".into()),
+            };
+            native_split_input::assign(world,primary,partner_pad)?;
+            let resume=already_owned.then(||(path.clone(),0));
+            let result=start(world,owner,NativeSessionRequest::LocalSplit{resume},Some(OwnedSlot{path,already_owned}),false);
+            if result.is_err(){native_split_input::clear(world);native_split::clear(world);}
+            result
+        }
+        Intent::Field(FieldIntent::StartSolo) if !owner.local_split&&!active&&!hidden&&(page==Page::Home||page==Page::NewWorld&&world.contains_resource::<NativePlanetSelection>())=>{
             let fresh=owner.read_role_slot(SessionRole::Solo).0;
             if let Some(reason)=fresh.reason(lang){return Err(reason.into());}
             owner.select_product_role(SessionRole::Solo);
@@ -1323,7 +1369,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             let request=owner.host_request(port,resume)?;
             start(world,owner,request,Some(OwnedSlot{path,already_owned}),false)
         }
-        Intent::Field(FieldIntent::Host{port}) if !active&&!hidden&&page==Page::Host&&owner.product.is_none()=>{
+        Intent::Field(FieldIntent::Host{port}) if !owner.local_split&&!active&&!hidden&&page==Page::Host&&owner.product.is_none()=>{
             let fresh=owner.read_role_slot(SessionRole::Host).0;
             if let Some(reason)=fresh.reason(lang){return Err(reason.into());}
             owner.select_product_role(SessionRole::Host);
@@ -1336,7 +1382,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             owner.host_port=port;
             start(world,owner,request,Some(OwnedSlot {path,already_owned:false}),false)
         }
-        Intent::Forest(ForestBookIntent::Continue) if !active&&!hidden&&page==Page::Home=>{
+        Intent::Forest(ForestBookIntent::Continue) if !owner.local_split&&!active&&!hidden&&page==Page::Home=>{
             if owner.hd_sandbox{return Err("Die HD Sandbox ist ausschliesslich frisch startbar.".into());}
             owner.refresh_candidate();
             if owner.continue_choice_available{
@@ -1350,7 +1396,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             let (role,path)=owner.continue_candidate.clone().ok_or(lang.text("Kein privater Wald-Spielstand verfügbar.","No private forest save is available."))?;
             resume_selected_slot(world,owner,role,path)
         }
-        Intent::Forest(ForestBookIntent::ContinueRole{role,choice}) if !active&&!hidden&&page==Page::Continue=>{
+        Intent::Forest(ForestBookIntent::ContinueRole{role,choice}) if !owner.local_split&&!active&&!hidden&&page==Page::Continue=>{
             // Consume only the exact current UI lifetime. A delayed or
             // repeated old click can neither pick another slot nor start it.
             if owner.continue_choice_open!=Some(choice){return Ok(());}
@@ -1372,7 +1418,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             let request=owner.product.as_ref().ok_or("actual selected product role disappeared")?.join_request(Path::new(&path),scope,&actual)?;
             start(world,owner,request,None,true)
         }
-        Intent::Forest(ForestBookIntent::JoinPrivateFile{path}) if !active&&!hidden&&page==Page::Invite&&owner.product.is_none()=>{
+        Intent::Forest(ForestBookIntent::JoinPrivateFile{path}) if !owner.local_split&&!active&&!hidden&&page==Page::Invite&&owner.product.is_none()=>{
             owner.select_product_role(SessionRole::Guest);
             if owner.jetpack{return Err("V7 Jetpack has no Guest role".into());}
             if owner.compact_solo{return Err("Compact-Solo-Kandidat: Beitreten nicht verfuegbar.".into());}
@@ -1910,7 +1956,7 @@ fn advance_hd_network_wait(world:&mut World,owner:&mut NativeBookController)->Re
         let play=world.resource::<NativeSessionPlay>();
         if !owner.matching_compact_selection(play)||!play.bridge.hd_network_quarantined()
             ||wait.guest!=(play.bridge.role()==SessionRole::Guest)||wait.guest!=wait.slot.is_none()
-            ||wait.guest!=wait.ticket_out.is_none()
+            ||(!owner.local_split&&wait.guest!=wait.ticket_out.is_none())||owner.local_split&&wait.ticket_out.is_some()
             ||(wait.guest==world.contains_resource::<global_extended_owner::ExtendedSessionOwner>())
             ||world.get_resource::<global_extended_owner::ExtendedSessionOwner>().is_some_and(|o|!owner.matching_extended_selection(o)){
             return Err("actual selected V17 role/owner/slot mismatch".into());}
@@ -1932,6 +1978,7 @@ fn advance_hd_network_wait(world:&mut World,owner:&mut NativeBookController)->Re
         native_hd_network_activation::release(world,proof)?;
     }
     let wait=owner.hd_wait.take().ok_or("actual pending HD native transaction disappeared")?;
+    if owner.local_split&&!wait.recovery{native_split::begin(world)?;}
     owner.check_product_role(world,world.resource::<NativeSessionPlay>())?;
     if let Some(path)=wait.ticket_out{
         let play=world.resource::<NativeSessionPlay>();
@@ -2062,9 +2109,9 @@ pub(super) fn book_sync(world:&mut World) {
         let selected=world.get_resource::<NativePlanetSelection>();
         let guest_only=selected.is_some_and(|p|p.guest_bootstrap_only);
         let size_read=selected.map(|p|p.ui_read(!active&&!station_loading&&!owner.waiting_guest));
-        let access=ForestBookAccess {can_continue:!guest_only&&!active&&!station_loading&&owner.can_continue(),continue_choice:if guest_only{None}else{owner.continue_choice_open},can_save:can_save&&!station_loading,
+        let access=ForestBookAccess {can_continue:!owner.local_split&&!guest_only&&!active&&!station_loading&&owner.can_continue(),continue_choice:if guest_only{None}else{owner.continue_choice_open},can_save:can_save&&!station_loading,
             can_leave:active&&!station_loading,fresh_solo:if guest_only{ForestFreshRole::Unsupported}else if active||station_loading{ForestFreshRole::Unavailable}else{owner.fresh_solo},
-            fresh_host:if guest_only{ForestFreshRole::Unsupported}else if active||station_loading{ForestFreshRole::Unavailable}else{owner.fresh_host},can_join_file:!active&&!owner.solo_only(),busy:station_loading||owner.waiting_guest||!guest&&(owner.purchase.is_some()||owner.purchase_in_flight||owner.jetpack_queued.is_some()||owner.jetpack_in_flight.is_some())};
+            fresh_host:if guest_only{ForestFreshRole::Unsupported}else if active||station_loading{ForestFreshRole::Unavailable}else{owner.fresh_host},can_join_file:!owner.local_split&&!active&&!owner.solo_only(),busy:station_loading||owner.waiting_guest||!guest&&(owner.purchase.is_some()||owner.purchase_in_flight||owner.jetpack_queued.is_some()||owner.jetpack_in_flight.is_some())};
         let actual=world.get_resource::<global_extended_owner::ExtendedSessionOwner>();
         let jetpack_ready=play.zip(actual).is_some_and(|(p,a)|jetpack_shop_ready(world,&owner,p,a));
         let current_catalog=if !fleet_owns&&!world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Shop {
@@ -2075,6 +2122,11 @@ pub(super) fn book_sync(world:&mut World) {
             invitation_path:play.filter(|p|p.bridge.role()==SessionRole::Host&&!p.bridge.hd_network_quarantined()&&p.bridge.fault().is_none())
                 .and_then(|_|owner.product_invitation_path.as_ref()).map(|p|p.to_string_lossy().into_owned())});
         if *world.resource::<ForestBookAccess>()!=access { *world.resource_mut::<ForestBookAccess>()=access; }
+        if owner.local_split{
+            let (state,path)=owner.read_role_slot(SessionRole::Host);
+            let can_choose=!active&&!station_loading&&!guest_only&&(state==ForestFreshRole::Ready||state==ForestFreshRole::Occupied&&path.is_some());
+            native_split_input::set_offer(world,can_choose,(state==ForestFreshRole::Occupied&&path.is_some()).then_some(1));
+        }
         match network{
             Some(network)=>if let Some(mut old)=world.get_resource_mut::<ForestProductNetworkRead>(){old.set_if_neq(network);}
                 else{world.insert_resource(network);},
@@ -2124,7 +2176,7 @@ fn book_visibility(
         // individual near tree; admit the actual stationary capsule only on
         // positively Clear. Compute once, consume next dispatch/save.
         play.normal_foot_ready=None;play.normal_station_parked=None;
-        let source_ready=stream.observers_ready()&&view.center.is_some()&&play.history_ready&&play.snow_ready
+        let source_ready=native_split::primary_scene_ready(&play.bridge,&stream)&&view.center.is_some()&&play.history_ready&&play.snow_ready
             && !play.fatal_visual&&play.bridge.fault().is_none()&&play.object_scene_frame==Some(pilot.frame)&&play.object_stamp.is_some()
             && play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())==play.object_stamp
             && play.bridge.guest_session()==play.object_guest_session;

@@ -1456,21 +1456,29 @@ impl GlobalSessionBridge {
         start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,configured_heat:bool,
         identity_for:impl FnOnce(&ForestEconomy)->Result<ExtendedProfileIdentity,String>,
     )->Result<Self,String>{
+        Self::fresh_compact_extended_host_selected(start,address,scope,configured_heat,identity_for,false)
+    }
+    pub(crate) fn fresh_compact_extended_local_split(start:&SessionStart<'_>,identity_for:impl FnOnce(&ForestEconomy)->Result<ExtendedProfileIdentity,String>)->Result<Self,String>{
+        Self::fresh_compact_extended_host_selected(start,SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST,0),TransportScope::LocalOnly,true,identity_for,true)
+    }
+    fn fresh_compact_extended_host_selected(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,configured_heat:bool,
+        identity_for:impl FnOnce(&ForestEconomy)->Result<ExtendedProfileIdentity,String>,local:bool)->Result<Self,String>{
         Self::validate_compact_solo_start(start)?;
-        scope.validate_bind(address)?;
+        if !local{scope.validate_bind(address)?;}
         let runtime=start.runtime()?;
         let frost=start.profile.new_frost(true)?;
         let mut economy=ForestEconomy::load_for_extended(start.asset_root,configured_heat)?;
         economy.enable_compact_paid_area()?;
         let identity=identity_for(&economy)?;
-        if !identity.compact_network_storage()||identity.compact_solo_storage(){
-            return Err("explicit compact extended network identity missing".into());
+        if !identity.compact_network_storage()||identity.compact_solo_storage()||identity.local_split_selected()!=local{
+            return Err("explicit compact extended Host role identity missing".into());
         }
         let story=GlobalStoryAdapter::new(start.layout,&frost,start.story_settings).map_err(|e|e.to_string())?;
         let world=crate::preview_coop::fresh_world(identity.fingerprint())?;
         let time=identity.world_time_enabled().then(||GlobalWorldTime::fresh(world.profile)).transpose().map_err(str::to_string)?;
         let network=GlobalCoopWorld::for_extended_network(start.profile,&economy,start.story_settings,world,identity.clone())?;
-        let host=GlobalCoopHost::bind_fresh_scoped(address,network,start.profile,start.terrain,frost,economy,scope)?;
+        let host=if local{GlobalCoopHost::bind_fresh_local_split(network,start.profile,start.terrain,frost,economy)?}
+            else{GlobalCoopHost::bind_fresh_scoped(address,network,start.profile,start.terrain,frost,economy,scope)?};
         let mut bridge=Self::new(start,runtime,SessionAuthority::Host{host,story,marks:GlobalObjectMarks::default()});
         bridge.install_extended_owner(world,identity,time)?;
         Ok(bridge)
@@ -1536,10 +1544,18 @@ impl GlobalSessionBridge {
         start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,identity:ExtendedProfileIdentity,
         world:WorldIdentity,core:LoadedCompactGlobalCheckpoint,time:Option<GlobalWorldTime>,
     )->Result<Self,String>{
+        Self::resume_compact_extended_host_selected(start,address,scope,identity,world,core,time,false)
+    }
+    pub(crate) fn resume_compact_extended_local_split(start:&SessionStart<'_>,identity:ExtendedProfileIdentity,
+        world:WorldIdentity,core:LoadedCompactGlobalCheckpoint,time:Option<GlobalWorldTime>)->Result<Self,String>{
+        Self::resume_compact_extended_host_selected(start,SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST,0),TransportScope::LocalOnly,identity,world,core,time,true)
+    }
+    fn resume_compact_extended_host_selected(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,identity:ExtendedProfileIdentity,
+        world:WorldIdentity,core:LoadedCompactGlobalCheckpoint,time:Option<GlobalWorldTime>,local:bool)->Result<Self,String>{
         Self::validate_compact_solo_start(start)?;
-        scope.validate_bind(address)?;
+        if !local{scope.validate_bind(address)?;}
         identity.validate_base(start.profile,&core.economy,start.story_settings)?;
-        if !identity.compact_network_storage()||identity.compact_solo_storage()||world.epoch==0
+        if !identity.compact_network_storage()||identity.compact_solo_storage()||identity.local_split_selected()!=local||world.epoch==0
             ||world.profile!=identity.fingerprint()||core.authority_profile!=world.profile
             ||core.source_sequence!=core.story.last_source_sequence()||identity.world_time_enabled()!=time.is_some()
             ||core.economy.compact_paid_area_bits().is_none(){
@@ -1555,7 +1571,8 @@ impl GlobalSessionBridge {
         core.story.validate_confirmed_area(core.economy.area()).map_err(|e|e.to_string())?;
         let runtime=start.runtime()?;
         let network=GlobalCoopWorld::for_extended_network(start.profile,&core.economy,start.story_settings,world,identity.clone())?;
-        let host=GlobalCoopHost::restore_compact_extended_checkpoint_scoped(address,network,start.profile,start.terrain,actual,core.economy,scope)?;
+        let host=if local{GlobalCoopHost::restore_compact_extended_local_split(network,start.profile,start.terrain,actual,core.economy)?}
+            else{GlobalCoopHost::restore_compact_extended_checkpoint_scoped(address,network,start.profile,start.terrain,actual,core.economy,scope)?};
         let mut bridge=Self::new(start,runtime,SessionAuthority::Host{host,story:core.story,marks:core.object_marks});
         bridge.install_extended_owner(world,identity,time)?;
         Ok(bridge)
@@ -1588,6 +1605,7 @@ impl GlobalSessionBridge {
         let runtime=start.runtime()?;
         let config=ForestEconomy::load_for_extended(start.asset_root,configured_heat)?;
         let identity=identity_for(&config)?;
+        if identity.local_split_selected(){return Err("local split authority cannot be joined over network".into());}
         if identity.compact_solo_storage()||identity.compact_network_storage()!=compact_network{
             return Err("explicit extended Guest storage identity mismatch".into());}
         let world=GlobalCoopWorld::for_extended_network(start.profile,&config,start.story_settings,ticket.world,identity.clone())?;
@@ -1701,6 +1719,38 @@ impl GlobalSessionBridge {
         self.story_wire_identity.as_ref()?.hd_combined_generator_network_terms()
     }
     pub(crate) fn hd_combined_generator_terms(&self)->Option<&[u8]>{self.hd_combined_generator_network_terms()}
+    pub(crate) fn local_split_selected(&self)->bool{
+        self.story_wire_identity.as_ref().is_some_and(ExtendedProfileIdentity::local_split_selected)
+            &&matches!(&self.authority,SessionAuthority::Host{host,..} if host.local_split_selected())
+    }
+    pub(crate) fn local_partner_binding(&self)->Option<SessionBinding>{
+        if !self.local_split_selected(){return None;}self.host_industry_topology_binding()
+    }
+    pub(crate) fn local_partner_controls_ready(&self)->bool{
+        self.local_partner_binding().is_some_and(|b|self.host_industry_topology_control_ready(b)&&self.host_guest_equipment(b).is_some())
+            &&!self.hd_network_quarantined()&&self.fault.is_none()
+    }
+    pub(crate) fn queue_local_partner_join(&mut self)->Result<(),String>{
+        if !self.local_split_selected()||self.hd_network_quarantined()||self.fault.is_some()||self.extended_active_frame.is_some(){
+            return Err("actual local split original Host is not ready".into());}
+        let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("local split requires Host".into());};
+        host.queue_local_partner_join()
+    }
+    pub(crate) fn queue_local_partner_leave(&mut self)->Result<(),String>{
+        if !self.local_split_selected(){return Err("not a local split Host".into());}
+        let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("local split requires Host".into());};
+        host.queue_local_partner_leave()
+    }
+    pub(crate) fn submit_local_partner_input(&mut self,movement:MovementInput,heat:bool,shop:Option<(crate::transport::EquipmentOrderKind,usize)>)->Result<(),String>{
+        if !self.local_split_selected(){return Err("not a local split Host".into());}
+        let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("local split requires Host".into());};
+        host.queue_local_partner_input(movement,heat,shop)
+    }
+    pub(crate) fn local_partner_equipment(&self)->Option<GuestEquipment>{self.host_guest_equipment(self.local_partner_binding()?)}
+    pub(crate) fn local_partner_equipment_snapshot(&self)->Option<EquipmentSnapshot>{
+        if !self.local_split_selected()||self.fault.is_some(){return None;}
+        match &self.authority{SessionAuthority::Host{host,..}=>host.local_partner_equipment_snapshot(),_=>None}
+    }
     pub(crate) fn hd_combined_host_jetpack_selected(&self)->bool{
         self.role()==SessionRole::Host&&self.hd_combined_network_terms().is_some()
     }
@@ -1977,6 +2027,21 @@ impl GlobalSessionBridge {
     pub(crate) fn pending_host_hd_combined_topology_ack(&self)->Option<(SessionBinding,crate::transport::HdCombinedTopologyChallenge)>{
         self.offered_host_hd_combined_topology()?;
         match &self.authority{SessionAuthority::Host{host,..}=>host.pending_hd_combined_topology_ack(),_=>None}
+    }
+    /// LAN: actual remote ACK. Split: same-world offer still awaiting
+    /// the actual native station/industry/dynamic proof, NOT an ACK.
+    pub(crate) fn host_hd_combined_native_request(&self)->Option<(SessionBinding,crate::transport::HdCombinedTopologyChallenge)>{
+        if self.local_split_selected(){
+            let(b,c)=self.offered_host_hd_combined_topology()?;
+            (!self.host_industry_topology_control_ready(b)).then_some((b,c))
+        }else{self.pending_host_hd_combined_topology_ack()}
+    }
+    pub(crate) fn confirm_local_split_topology(&mut self,b:SessionBinding,c:crate::transport::HdCombinedTopologyChallenge,
+        dynamic:crate::transport::HdCombinedDynamicFrontier)->Result<(),String>{
+        if !self.local_split_selected()||self.host_hd_combined_native_request()!=Some((b,c))||self.extended_active_frame.is_some(){
+            return Err("foreign current local native topology proof".into());}
+        let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("local split requires Host".into());};
+        host.confirm_local_split_topology(b,c,dynamic)
     }
     pub(crate) fn publish_host_hd_combined_topology_offer(&mut self,binding:SessionBinding,source:u64,clock:WorldTimeSnapshot,
         revision:u64,stamp:u64,station:crate::transport::CombinedStationRead,industry:Vec<u8>)->Result<bool,String>{
@@ -2946,7 +3011,7 @@ impl GlobalSessionBridge {
         }
     }
     pub fn join_ticket(&self) -> Option<JoinTicket> {
-        if self.hd_network_quarantined()||self.hd_combined_station_rebind.is_some(){return None;}
+        if self.local_split_selected()||self.hd_network_quarantined()||self.hd_combined_station_rebind.is_some(){return None;}
         if let SessionAuthority::Host { host, .. } = &self.authority {
             Some(host.join_ticket())
         } else {

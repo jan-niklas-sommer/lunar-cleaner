@@ -120,16 +120,16 @@ fn profile_id(profile: &GlobalSaveProfile, economy: &ForestEconomy) -> Result<u6
 /// limits to its newly computed digest. Exact bits preserve the equality law;
 /// no derived visual span is reconstructed into guessed original terms.
 #[derive(Clone,Debug,PartialEq,Eq)]
-struct FrozenFleetWireInputs{radius_bits:u64,tiers:[(FleetTier,bool,[u64;10]);5]}
+struct FrozenFleetWireInputs{radius_bits:u64,tiers:[(FleetTier,bool,[u64;10],Option<[u64;4]>);5]}
 impl FrozenFleetWireInputs{
     fn new(radius:f64,terms:[FrozenTierTerms;5])->Self{
         Self{radius_bits:radius.to_bits(),tiers:terms.map(|p|(p.tier,p.can_heat,[p.travel_speed_m_s,p.max_altitude_m,
-            p.capacity_kwh,p.width_m,p.aim_m,p.front_fan_m,p.front_lead_m,p.front_z_m,p.aux_y_m,p.aux_z_m].map(f64::to_bits)))}
+            p.capacity_kwh,p.width_m,p.aim_m,p.front_fan_m,p.front_lead_m,p.front_z_m,p.aux_y_m,p.aux_z_m].map(f64::to_bits),p.cessna_flight.map(|v|v.map(f64::to_bits))))}
     }
     fn rebound(&self,digest:u64)->Result<FleetWireLimits,String>{
-        let terms=self.tiers.map(|(tier,can_heat,bits)|{
+        let terms=self.tiers.map(|(tier,can_heat,bits,plane)|{
             let [travel_speed_m_s,max_altitude_m,capacity_kwh,width_m,aim_m,front_fan_m,front_lead_m,front_z_m,aux_y_m,aux_z_m]=bits.map(f64::from_bits);
-            FrozenTierTerms{tier,travel_speed_m_s,max_altitude_m,capacity_kwh,can_heat,width_m,aim_m,front_fan_m,front_lead_m,front_z_m,aux_y_m,aux_z_m}
+            FrozenTierTerms{tier,travel_speed_m_s,max_altitude_m,capacity_kwh,can_heat,width_m,aim_m,front_fan_m,front_lead_m,front_z_m,aux_y_m,aux_z_m,cessna_flight:plane.map(|v|v.map(f64::from_bits))}
         });
         FleetWireLimits::from_frozen_terms(digest,f64::from_bits(self.radius_bits),terms)
     }
@@ -151,7 +151,7 @@ struct HdNetworkSceneIdentity{plan:Vec<u8>,tree_profile:u64,combined:Option<HdCo
 /// Exact independently verified original source contracts. No mutable
 /// station stage, vehicle ownership, reserve, rank or building enters this.
 #[derive(Clone,Debug,PartialEq,Eq)]
-struct HdCombinedNetworkTerms{scene:Vec<u8>,station:Vec<u8>,jetpack:Vec<u8>,generator:Option<Vec<u8>>}
+struct HdCombinedNetworkTerms{scene:Vec<u8>,station:Vec<u8>,jetpack:Vec<u8>,generator:Option<Vec<u8>>,local_split:bool}
 impl ExtendedProfileIdentity {
     pub(crate) fn from_validated_frozen_terms(
         profile:&GlobalSaveProfile, economy:&ForestEconomy, settings:&StorySettings,
@@ -340,7 +340,7 @@ impl ExtendedProfileIdentity {
         let rebound=self.fleet_wire_inputs.as_ref().map(|inputs|inputs.rebound(digest)).transpose()?;
         self.digest=digest;self.industry_topology_v15=true;self.fleet_limits=rebound;
         self.hd_network_scene=Some(HdNetworkSceneIdentity{plan:plan.to_vec(),tree_profile,
-            combined:Some(HdCombinedNetworkTerms{scene:scene.to_vec(),station:station.to_vec(),jetpack:jetpack.to_vec(),generator:None})});
+            combined:Some(HdCombinedNetworkTerms{scene:scene.to_vec(),station:station.to_vec(),jetpack:jetpack.to_vec(),generator:None,local_split:false})});
         Ok(self)
     }
     /// Generator-inclusive V19 is a distinct immutable matching-build
@@ -362,6 +362,20 @@ impl ExtendedProfileIdentity {
             .ok_or("actual combined generator source missing")?.generator=Some(generator.to_vec());
         selected.digest=digest;selected.fleet_limits=rebound;Ok(selected)
     }
+    /// Distinct socket-free two-local-player role over the exact generator
+    /// profile. Native LAN credentials never select this identity.
+    pub(crate) fn with_local_split(mut self)->Result<Self,String>{
+        if self.local_split_selected()||self.hd_combined_generator_network_terms().is_none(){return Err("local split requires original selected generator profile".into());}
+        let prior=self.digest;
+        let digest=b"ExplicitCompactExtendedLocalSplitV1\0".iter().copied().fold(prior,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+        if digest==prior||digest==0{return Err("invalid selected local split fingerprint".into());}
+        self.fleet_limits=self.fleet_wire_inputs.as_ref().map(|inputs|inputs.rebound(digest)).transpose()?;
+        self.hd_network_scene.as_mut().and_then(|s|s.combined.as_mut()).ok_or("actual local split original terms missing")?.local_split=true;
+        self.digest=digest;Ok(self)
+    }
+    pub(crate) fn local_split_selected(&self)->bool{
+        self.hd_network_scene.as_ref().and_then(|s|s.combined.as_ref()).is_some_and(|c|c.local_split)
+    }
     pub(crate) fn hd_combined_generator_network_terms(&self)->Option<&[u8]>{
         self.hd_network_scene.as_ref()?.combined.as_ref()?.generator.as_deref()
     }
@@ -378,7 +392,7 @@ impl ExtendedProfileIdentity {
                 Some(c)=>self.industry_topology_v15&&self.industry&&self.fleet_limits.is_some()&&self.fleet_wire_inputs.is_some()
                     &&!c.scene.is_empty()&&c.scene.len()<=16*1024&&!c.station.is_empty()&&c.station.len()<=128*1024
                     &&!c.jetpack.is_empty()&&c.jetpack.len()<=256
-                    &&c.generator.as_ref().is_none_or(|g|!g.is_empty()&&g.len()<=256),
+                    &&c.generator.as_ref().is_none_or(|g|!g.is_empty()&&g.len()<=256)&&(!c.local_split||c.generator.is_some()),
             }
         })
     }
@@ -1394,7 +1408,15 @@ impl GlobalCoopHost {
         address: SocketAddrV4, world: GlobalCoopWorld, profile: &GlobalSaveProfile,
         terrain: &ForestTerrain, frost: FrostSurface, economy: ForestEconomy, scope: TransportScope,
     ) -> Result<Self,String> {
-        scope.validate_bind(address)?;
+        Self::bind_fresh_selected(address,world,profile,terrain,frost,economy,scope,false)
+    }
+    pub(crate) fn bind_fresh_local_split(world:GlobalCoopWorld,profile:&GlobalSaveProfile,terrain:&ForestTerrain,frost:FrostSurface,economy:ForestEconomy)->Result<Self,String>{
+        Self::bind_fresh_selected(SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST,0),world,profile,terrain,frost,economy,TransportScope::LocalOnly,true)
+    }
+    fn bind_fresh_selected(address:SocketAddrV4,world:GlobalCoopWorld,profile:&GlobalSaveProfile,terrain:&ForestTerrain,
+        frost:FrostSurface,economy:ForestEconomy,scope:TransportScope,local:bool)->Result<Self,String>{
+        if !local{scope.validate_bind(address)?;}
+        if world.extended.as_ref().is_some_and(ExtendedProfileIdentity::local_split_selected)!=local{return Err("foreign local/network Host role".into());}
         world.profile_ok(profile, &economy)?;
         if !world.terrain_ok(terrain)
             || !world.surface_ok(&frost)
@@ -1406,7 +1428,8 @@ impl GlobalCoopHost {
         let mut network=if world.compact_frost{
             if let Some(identity)=world.extended.as_ref(){
                 Self::validate_compact_extended_wallet(&frost,&economy,identity,false)?;
-                PreviewCoopHost::bind_compact_extended_scoped(address,world.network,frost,&economy,scope,identity.configured_heat_enabled())?
+                if local{PreviewCoopHost::bind_local_split(world.network,frost,&economy)?}
+                else{PreviewCoopHost::bind_compact_extended_scoped(address,world.network,frost,&economy,scope,identity.configured_heat_enabled())?}
             }else{
                 Self::validate_compact_wallet(&frost,&economy)?;
                 PreviewCoopHost::bind_compact_scoped(address,world.network,frost,&economy,scope)?
@@ -1484,8 +1507,16 @@ impl GlobalCoopHost {
     pub(crate) fn restore_compact_extended_checkpoint_scoped(address:SocketAddrV4,world:GlobalCoopWorld,
         profile:&GlobalSaveProfile,terrain:&ForestTerrain,host:FrostHost,economy:ForestEconomy,scope:TransportScope,
     )->Result<Self,String>{
-        scope.validate_bind(address)?;world.profile_ok(profile,&economy)?;
-        let identity=world.extended.as_ref().filter(|i|i.compact_network_storage()).ok_or("missing actual compact Extended Host identity")?;
+        Self::restore_compact_extended_selected(address,world,profile,terrain,host,economy,scope,false)
+    }
+    pub(crate) fn restore_compact_extended_local_split(world:GlobalCoopWorld,profile:&GlobalSaveProfile,terrain:&ForestTerrain,
+        host:FrostHost,economy:ForestEconomy)->Result<Self,String>{
+        Self::restore_compact_extended_selected(SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST,0),world,profile,terrain,host,economy,TransportScope::LocalOnly,true)
+    }
+    fn restore_compact_extended_selected(address:SocketAddrV4,world:GlobalCoopWorld,profile:&GlobalSaveProfile,terrain:&ForestTerrain,
+        host:FrostHost,economy:ForestEconomy,scope:TransportScope,local:bool)->Result<Self,String>{
+        if !local{scope.validate_bind(address)?;}world.profile_ok(profile,&economy)?;
+        let identity=world.extended.as_ref().filter(|i|i.compact_network_storage()&&i.local_split_selected()==local).ok_or("missing actual compact Extended Host role identity")?;
         if !world.compact_frost||world.story_settings.is_none()||!world.terrain_ok(terrain)||!world.surface_ok(host.surface()){
             return Err("foreign compact Extended checkpoint Host authority".into());
         }
@@ -1494,10 +1525,27 @@ impl GlobalCoopHost {
             return Err("foreign compact Extended Host exact paid/world frontier".into());
         }
         Self::validate_compact_extended_wallet(host.surface(),&economy,identity,true)?;
-        let mut network=PreviewCoopHost::restore_compact_extended_host_scoped(address,host,&economy,scope,identity.configured_heat_enabled())?;
+        let mut network=if local{PreviewCoopHost::restore_local_split(host,&economy)?}
+            else{PreviewCoopHost::restore_compact_extended_host_scoped(address,host,&economy,scope,identity.configured_heat_enabled())?};
         if let Some(limits)=world.fleet_limits(){network.install_fleet_pose(limits.clone())?;}
         network.install_story_support(world.network)?;
         Ok(Self{world,network,economy})
+    }
+    pub(crate) fn local_split_selected(&self)->bool{
+        self.world.extended.as_ref().is_some_and(ExtendedProfileIdentity::local_split_selected)&&self.network.local_split_selected()
+    }
+    pub(crate) fn queue_local_partner_join(&mut self)->Result<(),String>{self.network.queue_local_partner_join()}
+    pub(crate) fn queue_local_partner_leave(&mut self)->Result<(),String>{self.network.queue_local_partner_leave()}
+    pub(crate) fn queue_local_partner_input(&mut self,movement:crate::global_movement::MovementInput,heat:bool,
+        shop:Option<(crate::transport::EquipmentOrderKind,usize)>)->Result<(),String>{
+        self.network.queue_local_partner_input(crate::transport::GuestMovementIntent{sequence:0,forward:movement.forward,right:movement.right,
+            sprint:movement.sprint,crouch:movement.crouch,jump_pressed:movement.jump_pressed,yaw_rad:movement.yaw_rad,pitch_rad:movement.pitch_rad},heat,shop)
+    }
+    pub(crate) fn local_partner_equipment_snapshot(&self)->Option<crate::transport::EquipmentSnapshot>{self.network.local_partner_equipment_snapshot(&self.economy)}
+    pub(crate) fn confirm_local_split_topology(&mut self,b:SessionBinding,c:crate::transport::HdCombinedTopologyChallenge,
+        dynamic:crate::transport::HdCombinedDynamicFrontier)->Result<(),String>{
+        if !self.local_split_selected(){return Err("foreign local split proof".into());}
+        self.network.confirm_local_split_topology(b,c,dynamic)
     }
     pub(crate) fn enable_guest_action_v8(&mut self)->Result<(),String>{
         if self.world.extended.is_none(){return Err("V8 guest action requires actual extended world".into());}
@@ -2117,8 +2165,8 @@ pub struct GlobalCoopGuest {
 }
 impl GlobalCoopGuest {
     pub fn connect(world: GlobalCoopWorld, ticket: JoinTicket) -> Result<Self, String> {
-        if world.network != ticket.world {
-            return Err("foreign global coop join ticket".into());
+        if world.network != ticket.world||world.extended.as_ref().is_some_and(ExtendedProfileIdentity::local_split_selected) {
+            return Err("foreign global coop join ticket/local-only authority".into());
         }
         let mut network=if world.compact_frost{
             PreviewCoopGuest::connect_compact(ticket,world.save_world.radius_m,world.face_resolution)?
@@ -2448,7 +2496,7 @@ mod combined_generator_identity_regressions{
         let inputs=FrozenFleetWireInputs::new(2000.,FleetTier::ALL.map(|tier|FrozenTierTerms{
             tier,travel_speed_m_s:20.,max_altitude_m:4.,capacity_kwh:0.,width_m:2.,aim_m:5.,
             can_heat:matches!(tier,FleetTier::Unimog|FleetTier::Hovercraft|FleetTier::Ufo),
-            front_fan_m:1.,front_lead_m:0.,front_z_m:0.,aux_y_m:0.,aux_z_m:0.,
+            front_fan_m:1.,front_lead_m:0.,front_z_m:0.,aux_y_m:0.,aux_z_m:0.,cessna_flight:None,
         }));
         let base=ExtendedProfileIdentity{base:2,digest:3,world_time:true,configured_heat:true,research:true,industry:true,
             compact_snapshot_version:1,requires_compact_frost:true,fleet_limits:Some(inputs.rebound(3).unwrap()),
@@ -2472,5 +2520,11 @@ mod combined_generator_identity_regressions{
         let changed=base.clone().with_hd_combined_network_v19(scene,plan,5,station,pack,b"changed-generator").unwrap();
         assert_ne!(new.fingerprint(),changed.fingerprint());
         assert!(base.with_hd_combined_network_v19(scene,plan,5,station,pack,b"").is_err());
+        let local=new.clone().with_local_split().unwrap();
+        assert!(local.local_split_selected()&&!new.local_split_selected());
+        assert_ne!(local.fingerprint(),new.fingerprint());
+        assert_eq!(local.fleet_limits.as_ref().unwrap().profile_id(),local.fingerprint());
+        assert_eq!(local.hd_combined_generator_network_terms(),new.hd_combined_generator_network_terms());
+        assert!(old.with_local_split().is_err());
     }
 }

@@ -94,16 +94,18 @@ try {
     $tracks=$generator -or $selected -ceq 'CompactCombinedStationJetpackTracksHd'
     $v15=$selected -ceq 'CompactExtendedIndustryV15'
     $v16=$selected -ceq 'CompactExtendedHdNetworkV16'
-    $v19=$selected -ceq 'CompactExtendedHdCombinedGeneratorV19'
+    $localSplit=$selected -ceq 'CompactExtendedHdCombinedLocalSplit'
+$v19=$localSplit -or $selected -ceq 'CompactExtendedHdCombinedGeneratorV19'
     $v17=$v19 -or $selected -ceq 'CompactExtendedHdCombinedV17'
+    if($localSplit -and ($NetworkScope -cne 'local' -or $PSBoundParameters.ContainsKey('HostIPv4') -or $ContinueRole -ceq 'solo')){throw 'Local split has no remote listener/invitation or Solo role.'}
     $generatorAssets=$generator -or $v19
     if($PSBoundParameters.ContainsKey('HdRemoteMovement') -and !$v16){throw 'Independent HD movement requires the selected HD V16 network candidate.'}
     $network=$v15 -or $v16 -or $v17 -or $selected -ceq 'CompactExtendedNetwork'
-    $hostExtension=if($v19){'forest-globe-compact-extended-host-hd-combined-generator-v19-checkpoint'}elseif($v17){'forest-globe-compact-extended-host-hd-combined-v17-checkpoint'}elseif($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}elseif($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
+    $hostExtension=if($localSplit){'forest-globe-compact-extended-host-hd-combined-local-split-checkpoint'}elseif($v19){'forest-globe-compact-extended-host-hd-combined-generator-v19-checkpoint'}elseif($v17){'forest-globe-compact-extended-host-hd-combined-v17-checkpoint'}elseif($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}elseif($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
     if($descriptor.schema -cne 'eisplanet.forest-candidate-profile/v1' -or $manifest.schema -cne 'eisplanet.forest-candidate/v1' -or
        $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $manifest.commit -cne $commit -or
-       $selected -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CompactExtendedHdCombinedV17','CompactExtendedHdCombinedGeneratorV19','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd') -or $manifest.candidate_profile -cne $selected -or
-       $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CompactExtendedIndustryV15|CompactExtendedHdNetworkV16|CompactExtendedHdCombinedV17|CompactExtendedHdCombinedGeneratorV19|CombinedStationJetpackHd|CompactCombinedStationJetpackHd|CompactCombinedStationJetpackTracksHd|CompactCombinedStationJetpackTracksGeneratorHd)-[a-f0-9]{12}$' -or
+       $selected -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CompactExtendedHdCombinedV17','CompactExtendedHdCombinedGeneratorV19','CompactExtendedHdCombinedLocalSplit','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd') -or $manifest.candidate_profile -cne $selected -or
+       $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CompactExtendedIndustryV15|CompactExtendedHdNetworkV16|CompactExtendedHdCombinedV17|CompactExtendedHdCombinedGeneratorV19|CompactExtendedHdCombinedLocalSplit|CombinedStationJetpackHd|CompactCombinedStationJetpackHd|CompactCombinedStationJetpackTracksHd|CompactCombinedStationJetpackTracksGeneratorHd)-[a-f0-9]{12}$' -or
        !$id.StartsWith(('ForestCandidate-'+$commit.Substring(0,12)+'-'+$selected+'-'),[StringComparison]::Ordinal) -or
        $manifest.package_id -cne $id -or $descriptor.release_approved -ne $false -or $manifest.release_approved -ne $false -or
        $descriptor.solo_only -ne (!$network) -or $descriptor.entrypoint -cne 'eisplanet.exe' -or $descriptor.asset_root -cne 'runtime-assets'){
@@ -143,7 +145,7 @@ try {
     }elseif($PSBoundParameters.ContainsKey('PlanetSize')){throw 'This archived candidate predates selectable planet sizes.'}
     if($PlanetSize -cnotin @('small','medium','large')){throw 'Use the exact planet size name.'}
 
-    $robotPowerSlotKey=if($v19){'FOREST_BOOK_COMPACT_ROBOT_POWER_V19_HOST_SLOT'}elseif($v17){'FOREST_BOOK_COMPACT_ROBOT_POWER_V17_HOST_SLOT'}else{'FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT'}
+    $robotPowerSlotKey=if($localSplit){'FOREST_BOOK_COMPACT_LOCAL_SPLIT_SLOT'}elseif($v19){'FOREST_BOOK_COMPACT_ROBOT_POWER_V19_HOST_SLOT'}elseif($v17){'FOREST_BOOK_COMPACT_ROBOT_POWER_V17_HOST_SLOT'}else{'FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT'}
     $dRobot=@($descriptor.PSObject.Properties.Name) -ccontains 'robot_only_power'
     $mRobot=@($manifest.PSObject.Properties.Name) -ccontains 'robot_only_power'
     if($robotPower){
@@ -177,6 +179,7 @@ try {
         if($v16){$expectedCaps+='hd_network_v16'}
         if($v17){$expectedCaps+=@('hd_combined_v17','host_slot_key','station','storage_power','jetpack_source','robot_track_recipe','topology_scope')}
         if($v19){$expectedCaps+='hd_generator_v19'}
+        if($localSplit){$expectedCaps+='local_split'}
         $capRemote=@($cap.PSObject.Properties.Name) -ccontains 'hd_remote_movement_supported'
         $manifestRemote=@($manifestCap.PSObject.Properties.Name) -ccontains 'hd_remote_movement_supported'
         if($capRemote -or $manifestRemote){
@@ -217,6 +220,7 @@ try {
                 foreach($key in @('hd_combined_v17','station','storage_power','jetpack_source')){
                     if($row.$key -isnot [bool] -or !$row.$key){throw 'V17 exact immutable combined capability missing.'}
                 }
+                if($localSplit -and ($row.local_split -isnot [bool] -or !$row.local_split)){throw 'Exact local-only split capability missing.'}
                 if($v19 -and ($row.hd_generator_v19 -isnot [bool] -or !$row.hd_generator_v19)){
                     throw 'V19 exact generator network capability missing.'
                 }
@@ -429,7 +433,7 @@ try {
     [IO.Directory]::CreateDirectory($roleDir)|Out-Null
     No-Reparse $roleDir
     $joinHandoff=$null
-    if($sizeEnabled -and $v17){
+    if($sizeEnabled -and $v17 -and !$localSplit){
         $joinHandoff=Join-Path $roleDir ('join-restart-'+[Guid]::NewGuid().ToString('N')+'.handoff')
         No-Reparse $joinHandoff
         if(Test-Path -LiteralPath $joinHandoff){throw 'Private Guest restart handoff already exists.'}
@@ -447,9 +451,11 @@ try {
         if((Test-Path -LiteralPath $hostSlot) -and !(Test-Path -LiteralPath $hostSlot -PathType Leaf)){throw 'Candidate private Host slot is nonregular.'}
         # Exactly one fresh target per process lifetime, not a discovery or
         # token operation. Only the actual native Host writes with create_new.
+        if(!$localSplit){
         $ticketPath=Join-Path $roleDir ('invite-'+[Guid]::NewGuid().ToString('N')+'.forest-join')
         No-Reparse $ticketPath
         if(Test-Path -LiteralPath $ticketPath){throw 'Candidate invitation target already exists; no overwrite.'}
+        }
     }
     # Separate local language preference from the save itself. The native
     # fieldbook alone validates/creates this exact private marker, and only
@@ -504,6 +510,7 @@ try {
         if($v15){$flags['FOREST_FIELDBOOK_INDUSTRY_TOPOLOGY_V15']='1'}
         if($v17){$flags['FOREST_FIELDBOOK_HD_COMBINED_V17']='1'}
         if($v19){$flags['FOREST_FIELDBOOK_HD_COMBINED_GENERATOR']='1'}
+        if($localSplit){$flags['FOREST_FIELDBOOK_LOCAL_SPLIT']='1'}
         if($v16){
             $flags['FOREST_FIELDBOOK_HD_NETWORK_V16']='1'
             if($HdRemoteMovement){
@@ -517,16 +524,18 @@ try {
         $flags['FOREST_FIELDBOOK_GUEST_CONFIGURED_V10']=$(if($cap.guest_equipment -ceq 'V10'){'1'}else{'0'})
         $flags['FOREST_FIELDBOOK_HOST_BREATH_V11']=$(if($cap.host_breath_v11){'1'}else{'0'})
         $flags['FOREST_FIELDBOOK_HOST_TOOLS_V13']=$(if($cap.host_tools_v13){'1'}else{'0'})
+        if(!$localSplit){
         $flags['FOREST_SESSION_NETWORK_SCOPE']=$NetworkScope
         if($HostIPv4){$flags['FOREST_BOOK_HOST_IP']=$HostIPv4}
+        }
         if($ContinueRole -and !$pendingJoin){$flags['FOREST_BOOK_CONTINUE_ROLE']=$ContinueRole}
         if(!$pendingJoin){
             if($v15 -or $v16 -or $v17){$flags[$slotKey]=$hostSlot}else{$flags['FOREST_BOOK_COMPACT_EXTENDED_HOST_SLOT']=$hostSlot}
-            $flags['FOREST_BOOK_TICKET_OUT']=$ticketPath
+            if(!$localSplit){$flags['FOREST_BOOK_TICKET_OUT']=$ticketPath}
         }
         if($NetworkScope -ceq 'trusted-lan' -and !$HostIPv4){Write-Host 'Trusted LAN guest: to host, relaunch with your explicit private HostIPv4.'}
-        if(!$pendingJoin){Write-Host "Private Host invitation target (not created until Host succeeds): $ticketPath"}
-        Write-Host 'Transfer only the current private invitation file to your intended guest privately. Never echo its contents.'
+        if(!$localSplit -and !$pendingJoin){Write-Host "Private Host invitation target (not created until Host succeeds): $ticketPath"}
+        if(!$localSplit){Write-Host 'Transfer only the current private invitation file to your intended guest privately. Never echo its contents.'}else{Write-Host 'Local split-screen: this process owns both local actors and one private save; no listener or invite.'}
     }
     if($VisualEffectsCandidate){
         # Fixed audited visual-only allowlist; never inherit arbitrary flags.
@@ -565,7 +574,7 @@ try {
         # Guest chooses a private invite in the actual fieldbook. The exited
         # child may request one matching-size relaunch, never another program,
         # external command, guessed role, token output or an endless retry.
-        if(!$v17 -or !$joinHandoff -or $launchedAutoJoin){throw 'Unexpected or repeated Guest size restart.'}
+        if($localSplit -or !$v17 -or !$joinHandoff -or $launchedAutoJoin){throw 'Unexpected or repeated Guest size restart.'}
         No-Reparse $joinHandoff
         $handoffFile=Get-Item -LiteralPath $joinHandoff -Force
         if($handoffFile.PSIsContainer -or $handoffFile.Length -lt 1 -or $handoffFile.Length -gt 4096){

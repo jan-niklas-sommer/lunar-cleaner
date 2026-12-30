@@ -30,6 +30,14 @@ mod native_language;
 mod native_book;
 #[path = "support/forest_session_size_invite.rs"]
 mod native_size_invite;
+#[path="support/forest_session_split.rs"]
+mod native_split;
+#[path="support/forest_session_split_input.rs"]
+mod native_split_input;
+#[path="support/forest_session_split_camera.rs"]
+mod native_split_camera;
+#[path="../src/forest_planet/split_observers.rs"]
+mod split_observers;
 #[path = "support/forest_session_homebase.rs"]
 mod native_homebase;
 #[path = "support/forest_session_doors.rs"]
@@ -974,6 +982,8 @@ enum NativeSessionRequest {
     Host { address:SocketAddrV4, scope:preview_coop::TransportScope,
         resume:Option<(PathBuf,u64)>, ticket_out:Option<PathBuf> },
     Guest { ticket:preview_coop::JoinTicket },
+    /// A distinct local-only Host constructor, with no socket or invitation.
+    LocalSplit { resume:Option<(PathBuf,u64)> },
 }
 /// Adapt only local OS mouse events to the existing authoritative motion
 /// contract. Input collected while a cursor is free, blocked, or transitioning
@@ -1179,6 +1189,7 @@ impl NativeSessionPlay {
                 if let Some(path)=ticket_out { write_private_join_ticket(&path,controls.private_join_ticket(&bridge)?)?; }
                 (controls,bridge)
             },
+            NativeSessionRequest::LocalSplit{..}=>return Err("local split requires its selected combined original-HD constructor".into()),
             NativeSessionRequest::Guest { ticket }=>if compact_network{
                 GlobalSessionControls::join_compact_guest(&context,ticket)?
             }else{GlobalSessionControls::join_guest(&context,ticket)?},
@@ -1211,7 +1222,8 @@ impl NativeSessionPlay {
         witness:&impl global_extended_checkpoint::ExtendedSceneWitness)->Result<NativeExtendedPrepared,String>{
         use global_extended_owner::{ExtendedSelection,ExtendedSessionOwner,ResearchProfileSource};
         let expected_role=match &request{NativeSessionRequest::Solo{..}=>SessionRole::Solo,
-            NativeSessionRequest::Host{..}=>SessionRole::Host,NativeSessionRequest::Guest{..}=>SessionRole::Guest};
+            NativeSessionRequest::Host{..}=>SessionRole::Host,NativeSessionRequest::Guest{..}=>SessionRole::Guest,
+            NativeSessionRequest::LocalSplit{..}=>return Err("local split requires its selected combined original-HD constructor".into())};
         let solo=expected_role==SessionRole::Solo;
         if industry_topology_v15&&(solo||!compact_extended_network||!industry||storage_power||normal.is_some()||!configured_heat||jetpack){
             return Err("V15 mandatory industry topology requires matching non-HD Compact Extended Host/Guest only".into());
@@ -1283,6 +1295,7 @@ impl NativeSessionPlay {
                 let (bridge,owner)=prepared.finish(fleet.as_mut())?;
                 (bridge,Some(owner),fleet,None,None,None,ticket_out)
             }
+            NativeSessionRequest::LocalSplit{..}=>return Err("local split requires its selected combined original-HD constructor".into()),
             NativeSessionRequest::Guest {ticket}=>{
                 let (mut bridge,profile,industry_read,topology_read)=if industry_topology_v15{
                     let(bridge,profile,panel,topology)=ExtendedSessionOwner::join_compact_guest_with_industry_topology(&context,ticket,selection,industry_view_v14)?;
@@ -1391,7 +1404,7 @@ impl NativeSessionPlay {
                 bridge.enable_guest_world_time_replication()?;
                 (bridge,None,None)
             },
-            NativeSessionRequest::Solo{..}=>return Err("selected original HD network is Host/Guest only".into()),
+            NativeSessionRequest::Solo{..}|NativeSessionRequest::LocalSplit{..}=>return Err("selected original HD network is Host/Guest only".into()),
         };
         let expected=plan.frozen_selection_bytes();
         let tag=bank.profile_tag().ok_or("actual original HD network bank unavailable")?;
@@ -1663,6 +1676,19 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_FIELDBOOK_HD_COMBINED_V17 must be 0 or 1"),
     };
+    let local_split=match std::env::var_os("FOREST_FIELDBOOK_LOCAL_SPLIT"){
+        None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
+        _=>panic!("FOREST_FIELDBOOK_LOCAL_SPLIT must be 0 or 1"),
+    };
+    assert!(!local_split||!product_selected&&hd_combined_generator&&fieldbook&&app.world().get_resource::<NativePlanetSelection>().is_some_and(|s|!s.guest_bootstrap_only),
+        "local split requires explicit original E289 generator-inclusive selected candidate; product remains unapproved");
+    assert!(local_split||std::env::var_os("FOREST_BOOK_COMPACT_LOCAL_SPLIT_SLOT").is_none(),
+        "private local split slot is exclusive to explicit local split");
+    assert!(!local_split||["FOREST_BOOK_COMPACT_ROBOT_POWER_V19_HOST_SLOT","FOREST_BOOK_TICKET_OUT","FOREST_BOOK_HOST_IP",
+        "FOREST_BOOK_HOST_PORT","FOREST_SESSION_TICKET_IN","FOREST_SESSION_TICKET_OUT","FOREST_SESSION_ROLE",
+        "FOREST_SESSION_RESUME","FOREST_PLANET_JOIN_FILE","FOREST_PLANET_JOIN_HANDOFF"].iter().all(|key|std::env::var_os(key).is_none())
+        &&std::env::var_os("FOREST_SESSION_NETWORK_SCOPE").is_none_or(|v|v=="local"),
+        "local split cannot select any LAN listener, invitation, or historical slot");
     assert!(!(hd_v16&&hd_combined_v17),"select exactly one original HD network profile");
     assert!(!hd_combined_generator||hd_combined_v17&&fieldbook&&normal_world&&compact_extended_network&&!hd_sandbox,
         "V19 generator requires the explicit common combined network lane and typed original fieldbook sources");
@@ -1737,7 +1763,7 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
             fieldbook_preferences=native_product::FieldbookPreferences::Product{files,fleet_bank};
             native_book::NativeBookController::configured_product(startup,start,heading,frame,plan,tracks,generator)
                 .expect("actual approved product role controller")
-        }else{native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_combined_v17,hd_combined_generator,hd_remote_movement)
+        }else{native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_combined_v17,hd_combined_generator,local_split,hd_remote_movement)
             .expect("invalid explicit fieldbook development setup")};
         app.insert_resource(owner)
             .add_systems(Startup,setup_globe_gameplay)
@@ -1992,6 +2018,14 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
         let generator=app.world().resource::<native_book::NativeBookController>().generator_terms();
         if let Some(expected)=generator{native_industry_scene::install_generator_source(&mut app,Path::new(&root),expected)
             .expect("actual selected generator source registration");}
+        if local_split{
+            native_split_camera::install(&mut app);
+            app.add_systems(Update,native_split::observe_pair.after(finish_native_extended_frame).before(GlobalStreamingRenderSet))
+                .add_systems(PostUpdate,native_split::sync_camera.after(native_object_scene).after(native_hd_combined_activation::maintain).after(native_book::NativeBookVisibilityReady)
+                    .before(bevy::camera::CameraUpdateSystems)
+                    .before(bevy::light::SimulationLightSystems::UpdateDirectionalLightCascades)
+                    .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
+        }
     } else if session_role.is_some() {
         // Bare explicit development session: same audio/story, no book or
         // selected Fleet/industry/Jetpack presentation consumers.
@@ -2550,7 +2584,10 @@ fn native_decor_tick(world: &mut World) {
         .is_some_and(|b|b.hd_remote_movement_enabled());
     if let Some(play)=world.get_resource::<NativeSessionPlay>(){
         if let Some((_,_,offer))=play.controls.guest_equipped_tool(&play.bridge){reach=reach.max(f64::from(offer.reach_m)+16.);}
-        if play.bridge.role()==SessionRole::Host{
+        // Local split independently validates the actual partner's loaded
+        // current observer and equipped reach in native_split::partner_scene_ready.
+        // Unknown/over-budget P2 terms must neutralize only P2, never P1's chart.
+        if play.bridge.role()==SessionRole::Host&&!play.bridge.local_split_selected(){
             if let Some((peer,economy))=play.controls.hud(&play.bridge).ok().and_then(|h|h.authoritative_remote_pose).zip(play.bridge.economy()){
                 let offset=arc(peer.direction,observer);
                 if offset.is_finite()&&offset<=10.{
@@ -2935,9 +2972,9 @@ fn native_session_input(
     map_frame: Option<Res<native_interface::NativeMapFrame>>,
     mut fleet_gate:Option<ResMut<native_fleet::NativeFleetFrame>>,
     mut fleet:Option<ResMut<fleet::Fleet>>,
-    (pads,decor,bank,hd,model_bank,models,combined_static):(Query<(Entity,&Gamepad)>,Option<Res<GlobalDecorBridge>>,Option<Res<VerifiedOwnerTreeBank>>,
+    (pads,decor,bank,hd,model_bank,models,combined_static,split):(Query<(Entity,&Gamepad)>,Option<Res<GlobalDecorBridge>>,Option<Res<VerifiedOwnerTreeBank>>,
         Option<Res<native_owner_trees::NativeOwnerTreeCollision>>,Option<Res<global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>>,
-        Option<Res<native_fleet::NativeFleetOriginals>>,Option<Res<native_hd_combined_activation::CombinedStaticRead>>),
+        Option<Res<native_fleet::NativeFleetOriginals>>,Option<Res<native_hd_combined_activation::CombinedStaticRead>>,Option<Res<native_split_input::NativeSplitInput>>),
 ) {
     // Never replay a physical E edge after a loading/modal/focus gap.
     play.door_offer=false;
@@ -2951,7 +2988,7 @@ fn native_session_input(
     if play.bridge.station_solo_pending(){play.queued=None;play.revoke_jetpack_input();play.mouse_look.disarm();pilot.captured=false;cursor.visible=true;cursor.grab_mode=CursorGrabMode::None;return;}
     let current_stamp=play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp());
     let read_current=current_stamp.is_some()&&current_stamp==play.object_stamp&&play.bridge.guest_session()==play.object_guest_session;
-    let scene_ready=stream.observers_ready()&&world.center.is_some()&&play.history_ready&&play.snow_ready
+    let scene_ready=native_split::primary_scene_ready(&play.bridge,&stream)&&world.center.is_some()&&play.history_ready&&play.snow_ready
         && play.object_scene_frame==Some(pilot.frame)&&read_current&&!play.fatal_visual&&play.bridge.fault().is_none()
         &&(play.bridge.hd_combined_network_terms().is_none()||combined_static.as_ref().is_some_and(|s|s.matches(&play,pilot.frame)))
         &&normal_body_current(&play,&pilot,&stream,decor.as_deref(),bank.as_deref(),hd.as_deref(),fleet_gate.as_deref(),fleet.as_deref(),model_bank.as_deref(),models.as_deref());
@@ -2962,10 +2999,19 @@ fn native_session_input(
     let book_block=if let (Some(state),Some(book))=(book_state.as_deref(),book.as_deref_mut()) {
         !state.is_hidden()||book.consume_input_barrier()
     }else{false};
-    let map_blocks=map_frame.as_ref().is_some_and(|map|map.blocks_input());
+    let local_split=play.bridge.local_split_selected();
+    let use_keyboard=!local_split||split.as_ref().is_some_and(|s|s.primary_keyboard_mouse_enabled());
+    let split_paused=local_split&&split.as_ref().is_none_or(|s|s.primary_paused());
+    let empty_keys=ButtonInput::<KeyCode>::default();let empty_mouse=ButtonInput::<MouseButton>::default();
+    let keys=if use_keyboard{&*keys}else{&empty_keys};
+    let mouse=if use_keyboard{&*mouse}else{&empty_mouse};
+    let map_blocks=map_frame.as_ref().is_some_and(|map|map.blocks_input())||split_paused;
     let accepted_pad=map_frame.as_ref().and_then(|map|map.accepted_pad()).and_then(|entity|pads.get(entity).ok());
     let fleet_owns=if let (Some(gate),Some(fleet))=(fleet_gate.as_deref_mut(),fleet.as_deref_mut()) {
-        gate.reserve_input(&play,fleet,&pilot,&keys,accepted_pad,!book_block&&!map_blocks&&window.focused,scene_ready)
+        // Initial split only has the proven paired foot envelope. No
+        // private vehicle path may outrun the actual partner or take P2 input.
+        gate.reserve_input(&play,fleet,&pilot,if local_split{&empty_keys}else{keys},
+            if local_split{None}else{accepted_pad},!local_split&&!book_block&&!map_blocks&&window.focused,scene_ready)
     }else{false};
     if let (Some(state),Some(book))=(book_state.as_deref(),book.as_deref_mut()) {
         if book_block {
@@ -3009,7 +3055,7 @@ fn native_session_input(
             cursor.grab_mode = CursorGrabMode::Locked;
         }
     }
-    if keys.just_pressed(KeyCode::Escape) || !window.focused {
+    if keys.just_pressed(KeyCode::Escape) || !window.focused || split_paused {
         play.shop = false;
         pilot.captured = false;
         cursor.visible = true;
@@ -3028,10 +3074,10 @@ fn native_session_input(
             if keys.just_pressed(KeyCode::Enter) { shop = Some(ShopAction::PurchaseAndSelect(play.shop_cursor)); }
         }
     }
-    let enabled = scene_ready && pilot.captured && window.focused;
-    let look_active = enabled && !play.shop && !map_blocks
+    let enabled = scene_ready && pilot.captured && window.focused && !split_paused;
+    let look_active = enabled && use_keyboard && !play.shop && !map_blocks
         && matches!(cursor.grab_mode, CursorGrabMode::Locked);
-    let (yaw_rad, pitch_rad) = play.mouse_look.sample(motion.delta, look_active);
+    let (yaw_rad, pitch_rad) = play.mouse_look.sample(if use_keyboard{motion.delta}else{Vec2::ZERO}, look_active);
     let input = RuntimeInput {
         movement: MovementInput {
             forward: (keys.pressed(KeyCode::KeyW) as i32 - keys.pressed(KeyCode::KeyS) as i32) as f64,
@@ -3072,6 +3118,7 @@ fn native_session_input(
         }else{input}
     }else{input};
     let input=map_frame.as_ref().map_or(input,|map|map.filter(input));
+    let input=if split_paused{RuntimeInput{controls_enabled:false,..default()}}else{input};
     // A held physical key belongs only to the same accepted foot controls
     // lease. The accepted gamepad already passed central neutral/modal gates;
     // don't reinterpret an arbitrary connected pad or a menu edge. Require
@@ -3119,6 +3166,7 @@ fn native_session_dispatch(
             if let Some(mut owner)=world.get_resource_mut::<global_extended_owner::ExtendedSessionOwner>(){owner.stop_jetpack();}
             return;
         }
+        let split_peer_ready=native_split::partner_scene_ready(world,&play);
         let Some((mut input, dt)) = play.queued.take() else {
             play.revoke_jetpack_input();
             if let Some(mut owner)=world.get_resource_mut::<global_extended_owner::ExtendedSessionOwner>(){owner.stop_jetpack();}
@@ -3170,7 +3218,7 @@ fn native_session_dispatch(
                     let NativeSessionPlay{controls,bridge,..}=&mut *play;
                     let _=controls.invalidate_configured_scene(bridge);
                 }else if selected_hd&&play.status.starts_with("HD-Weltaufbau:"){play.status.clear();}
-                let scene_before=stream.observers_ready()&&world.resource::<WorldView>().center.is_some()&&play.history_ready&&play.snow_ready
+                let scene_before=native_split::primary_scene_ready(&play.bridge,&stream)&&world.resource::<WorldView>().center.is_some()&&play.history_ready&&play.snow_ready
                     && play.object_scene_frame==Some(pilot.frame)&&play.object_stamp.is_some()
                     && play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())==play.object_stamp
                     && play.bridge.guest_session()==play.object_guest_session&&!play.fatal_visual&&stationary_clear&&combined_current;
@@ -3212,6 +3260,14 @@ fn native_session_dispatch(
                 let selected_jetpack=play.bridge.jetpack_solo_selected()||play.bridge.hd_combined_host_jetpack_selected();
                 if selected_jetpack&&!scene_before{
                     input.simulation_paused=true;input.local.controls_enabled=false;play.revoke_jetpack_input();
+                }
+                // P2 submits exactly one current typed local input into the
+                // existing Host authority tick below. No second update or world.
+                if play.bridge.local_split_selected(){
+                    let shared_menu=world.get_resource::<cozy_menu::FieldState>().is_some_and(|s|!s.is_hidden());
+                    if let Err(e)=native_split::queue_current(world,&mut play,dt,scene_before&&combined_dynamic_current&&!input.simulation_paused&&!shared_menu,split_peer_ready){
+                        play.status=format!("Local split: {e}");
+                    }
                 }
                 // Move no resource outside its existing Bevy owner scope.
                 // The selected path borrows only the actual paid reserve for
@@ -3399,7 +3455,10 @@ fn native_session_dispatch(
                                         pilot.pitch = pose.forward.dot(dir).clamp(-1.,1.).asin();
                                         pilot.frame = frame;
                                         stream.set_frame(frame);
-                                        stream.set_observers(&[dir]).expect("session sole local observer");
+                                        // The selected paired lane publishes both actual accepted
+                                        // observer directions after the same authority finalizer.
+                                        // Never briefly discard a valid unchanged P2 observer here.
+                                        if !play.bridge.local_split_selected(){stream.set_observers(&[dir]).expect("session sole local observer");}
                                         camera_pose = Some(Transform::from_translation(frame.body_to_local(pose.origin_body).as_vec3())
                                             .looking_to(frame.vector_to_local(pose.forward).as_vec3(),frame.vector_to_local(pose.up).as_vec3()));
                                     }
@@ -3417,6 +3476,7 @@ fn native_session_dispatch(
                         }
                     }
                     Err(e) => {
+                        if play.bridge.local_split_selected(){play.controls.discard_local_partner_input();}
                         native_book::reject_shop_result(world,&mut play);
                         play.status=e;
                         play.wetness_frontier=None;

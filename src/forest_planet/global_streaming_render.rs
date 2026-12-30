@@ -204,6 +204,8 @@ pub struct GlobalStreamRender {
     frame: LocalFrame,
     applied_frame: Option<LocalFrame>,
     observers: Vec<DVec3>,
+    prepared_observers: Option<Vec<DVec3>>,
+    published_observers: Option<Vec<DVec3>>,
     materials: GlobalStreamMaterials,
     materials_dirty: bool,
     budget: GlobalStreamBudget,
@@ -236,6 +238,8 @@ impl GlobalStreamRender {
             frame,
             applied_frame: None,
             observers: Vec::new(),
+            prepared_observers: None,
+            published_observers: None,
             materials,
             materials_dirty: false,
             budget,
@@ -344,6 +348,7 @@ impl GlobalStreamRender {
         self.refresh_stats();
     }
     pub(crate) fn request_snow_pair_reset(&mut self){
+        self.prepared_observers=None;self.published_observers=None;
         if let Some(pair)=self.snow_pairing.as_mut(){pair.reset_requested=true;pair.permits.clear();pair.source_current=false;}
     }
     pub fn staged_request(&self,id:ChunkId)->Option<ChunkMeshRequest>{self.staged.get(&id).map(|p|p.request)}
@@ -381,6 +386,22 @@ impl GlobalStreamRender {
     /// Native player may gate entry into a newly streamed region on this
     /// status. An instantaneous teleport cannot guarantee immediate GPU/CPU
     /// geometry under a deliberately small per-tick stage budget.
+    /// The primary observer is independent of whether the optional peer
+    /// chunk has reached its bounded publish budget. This is only the old
+    /// logical active check; exclusive caller must still inspect actual ECS.
+    pub(crate) fn primary_observer_ready(&self)->bool{
+        self.observers.first().and_then(|&q|self.state.grid().cell_for(q))
+            .is_some_and(|id|self.active.contains_key(&id))
+    }
+    /// A complete actual streaming publication for the exact requested
+    /// observer order/current frame. Changing either request revokes this
+    /// pair read until the next successful prepare+publish. This does not
+    /// imply every requested chunk or source contact is loaded.
+    pub(crate) fn published_observers(&self)->Option<&[DVec3]>{
+        let published=self.published_observers.as_deref()?;
+        (published==self.observers.as_slice() && self.applied_frame==Some(self.frame)
+            &&self.stats.ticks>0&&self.stats.last_error.is_none()).then_some(published)
+    }
     pub fn observers_ready(&self) -> bool {
         self.observers.iter().all(|&q| {
             self.state
@@ -444,11 +465,13 @@ impl GlobalStreamRender {
         {
             return Err("invalid stream observer");
         }
+        if self.observers.as_slice()!=dirs{self.prepared_observers=None;self.published_observers=None;}
         self.observers.clear();
         self.observers.extend_from_slice(dirs);
         Ok(())
     }
     pub fn set_frame(&mut self, frame: LocalFrame) {
+        if self.frame!=frame{self.prepared_observers=None;self.published_observers=None;}
         self.frame = frame;
     }
     pub fn set_materials(&mut self, materials: GlobalStreamMaterials) {
@@ -457,6 +480,7 @@ impl GlobalStreamRender {
     }
     /// Empty observers free all renderer-owned assets during the next tick.
     pub fn deactivate(&mut self) {
+        self.prepared_observers=None;self.published_observers=None;
         self.observers.clear();
     }
 
@@ -576,6 +600,7 @@ impl GlobalStreamRender {
     }
     fn prepare(&mut self, world:&mut World)->Result<(),&'static str>{
         self.stats.begin_tick();self.publish_order.clear();
+        self.prepared_observers=None;self.published_observers=None;
         let reset=if let Some(pair)=self.snow_pairing.as_mut(){
             pair.permits.clear();pair.source_current=false;pair.prepared_tick=None;std::mem::take(&mut pair.reset_requested)
         }else{false};
@@ -669,6 +694,7 @@ impl GlobalStreamRender {
         // Preserve the original pre-build priority order for publication,
         // including the historical unpaired proof route.
         self.publish_order=order;
+        self.prepared_observers=Some(self.observers.clone());
         if let Some(pair)=self.snow_pairing.as_mut(){pair.prepared_tick=Some(self.stats.ticks);}
         self.refresh_stats();
         Ok(())
@@ -706,6 +732,9 @@ impl GlobalStreamRender {
             }
         }
         self.refresh_stats();
+        if self.stats.last_error.is_none()&&self.applied_frame==Some(self.frame){
+            self.published_observers=self.prepared_observers.take().filter(|v|v==&self.observers);
+        }
         debug_assert!(self.active.len() <= self.state.settings().max_resident_chunks);
         debug_assert!(self.staged.len() <= self.state.settings().max_resident_chunks);
         debug_assert!(self.finished.len() <= self.state.settings().max_resident_chunks);
@@ -714,6 +743,7 @@ impl GlobalStreamRender {
     /// reconnect. Water and Earth remain paired, hidden, and bounded; no
     /// provider other than this stream owns their entity/mesh lifetime.
     fn revoke_active_pairs(&mut self,world:&mut World){
+        self.published_observers=None;
         self.clear_terrain_fade(world);
         for (id,parts) in std::mem::take(&mut self.active){
             if !parts.request.is_current(&self.state)||self.staged.contains_key(&id){

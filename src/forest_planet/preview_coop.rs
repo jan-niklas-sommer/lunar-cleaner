@@ -274,6 +274,7 @@ enum NetEvent {
     Fault(String),
 }
 struct Link {
+    local_events:Option<Mutex<VecDeque<NetEvent>>>,
     tx: SyncSender<Outgoing>,
     pose_tx: SyncSender<Outgoing>,
     pose_budget: Arc<Budget>,
@@ -356,6 +357,7 @@ fn link_pair() -> (Link, Worker) {
     let running = Arc::new(AtomicBool::new(true));
     (
         Link {
+            local_events:None,
             tx: to_worker,
             pose_tx,
             pose_budget: Budget::new(),
@@ -394,7 +396,20 @@ fn link_pair() -> (Link, Worker) {
     )
 }
 impl Link {
+    fn local_only()->Self{let(mut link,worker)=link_pair();drop(worker);link.running.store(true,Ordering::Release);
+        link.local_events=Some(Mutex::new(VecDeque::new()));link}
+    fn local_selected(&self)->bool{self.local_events.is_some()}
+    fn local_queue(&self,event:NetEvent)->Result<(),String>{
+        let mut q=self.local_events.as_ref().ok_or("not a local split endpoint")?.lock().map_err(error)?;
+        if q.len()>=16{return Err("local partner input queue full".into());}q.push_back(event);Ok(())
+    }
+    fn local_packet(&self,connection:u64,bytes:Vec<u8>)->Result<(),String>{
+        if bytes.len()>1024{return Err("local partner input exceeded bounded message".into());}
+        let frame=self.outbound.reserve(bytes)?;self.local_queue(NetEvent::Packet(connection,frame))
+    }
+    fn local_idle(&self)->bool{self.local_events.as_ref().is_some_and(|q|q.lock().is_ok_and(|q|q.is_empty()))}
     fn send(&self, connection: u64, bytes: Vec<u8>) -> Result<(), String> {
+        if self.local_selected(){return if connection>0{Ok(())}else{Err("foreign local split connection".into())};}
         let result = self.outbound.reserve(bytes).and_then(|frame| {
             self.tx
                 .try_send(Outgoing { connection, frame })
@@ -416,6 +431,7 @@ impl Link {
     /// Optional presentation does not displace/close an already queued paid
     /// frost frame. No sequence is consumed if this bounded enqueue is full.
     fn try_send_presentation(&self, connection: u64, bytes: Vec<u8>) -> bool {
+        if self.local_selected(){return connection>0;}
         self.pose_budget.reserve(bytes).ok().is_some_and(|frame| {
             self.pose_tx
                 .try_send(Outgoing { connection, frame })
@@ -426,6 +442,7 @@ impl Link {
     /// queue slot or the pose reservation, even when both are eligible in a
     /// slow frame. Caller retries a newer confirmed snapshot on backpressure.
     fn try_send_status(&self, connection: u64, bytes: Vec<u8>) -> bool {
+        if self.local_selected(){return connection>0;}
         self.status_budget.reserve(bytes).ok().is_some_and(|frame| {
             self.status_tx.try_send(Outgoing {connection,frame}).is_ok()
         })
@@ -433,26 +450,31 @@ impl Link {
     /// Optional story neither occupies/evicts a paid slot nor closes the
     /// socket on congestion. A full slot is retried at a bounded interval.
     fn try_send_story(&self,connection:u64,bytes:Vec<u8>)->bool {
+        if self.local_selected(){return connection>0;}
         bytes.len()<=transport::MAX_STORY_PACKET_BYTES&&self.story_budget.reserve(bytes).ok().is_some_and(|frame|
             self.story_tx.try_send(Outgoing{connection,frame}).is_ok())
     }
     /// Optional tiny host replies only. A full lane drops the presentation
     /// witness, never a paid command or delta. Requests use reliable send.
     fn try_send_action_reply(&self,connection:u64,bytes:Vec<u8>)->bool{
+        if self.local_selected(){return connection>0;}
         ((transport::is_action_reply(&bytes)&&bytes.len()<=transport::MAX_ACTION_HOST_WIRE_BYTES)
             ||(transport::is_equipment_reply(&bytes)&&bytes.len()<=transport::MAX_EQUIPMENT_HOST_WIRE_BYTES))
             &&self.action_budget.reserve(bytes).ok().is_some_and(|frame|
                 self.action_tx.try_send(Outgoing{connection,frame}).is_ok())
     }
     fn try_send_remote_breath(&self,connection:u64,bytes:Vec<u8>)->bool{
+        if self.local_selected(){return connection>0;}
         transport::remote_host_breath_frame_size_ok(&bytes)&&self.breath_budget.reserve(bytes).ok().is_some_and(|frame|
             self.breath_tx.try_send(Outgoing{connection,frame}).is_ok())
     }
     fn try_send_remote_tools(&self,connection:u64,bytes:Vec<u8>)->bool{
+        if self.local_selected(){return connection>0;}
         transport::remote_host_tools_frame_size_ok(&bytes)&&self.tools_budget.reserve(bytes).ok().is_some_and(|frame|
             self.tools_tx.try_send(Outgoing{connection,frame}).is_ok())
     }
     fn try_send_industry_view(&self,connection:u64,bytes:Vec<u8>)->bool{
+        if self.local_selected(){return connection>0;}
         transport::industry_view_frame_size_ok(&bytes)
             &&self.industry_view_budget.reserve(bytes).ok().is_some_and(|frame|
                 self.industry_view_tx.try_send(Outgoing{connection,frame}).is_ok())
@@ -461,10 +483,12 @@ impl Link {
         self.disconnect.store(connection, Ordering::Release);
     }
     fn try_send_hd_dynamic(&self,connection:u64,bytes:Vec<u8>)->bool{
+        if self.local_selected(){return connection>0;}
         transport::is_hd_combined_dynamic_observation(&bytes)&&self.dynamic_budget.reserve(bytes).ok().is_some_and(|frame|
             self.dynamic_tx.try_send(Outgoing{connection,frame}).is_ok())
     }
     fn event(&self) -> Option<NetEvent> {
+        if let Some(q)=self.local_events.as_ref(){return q.lock().ok()?.pop_front();}
         // Never allow an optional story frame to consume a reliable inbound
         // slot or precede a buffered authoritative delta/connection event.
         if let Ok(event)=self.rx.lock().ok()?.try_recv(){return Some(event);}
@@ -1566,6 +1590,7 @@ pub struct PreviewCoopHost {
     local_sequence: u64,
     last_guest_session: u64,
     guest_movement_sequence: u64,
+    local_partner_heat:bool,local_partner_action_sequence:u64,
     pose_enabled: bool,
     // Selected immutable extended profile and current authenticated v6 lane.
     // v3 and v6 share the same existing bounded presentation queue slot.
@@ -1786,10 +1811,18 @@ impl PreviewCoopHost {
         scope: TransportScope,
         compact_extended_configured:Option<bool>,
     ) -> Result<Self, String> {
+        Self::start_selected(address,world,replica,local_session,last_guest_session,economy,restored,scope,compact_extended_configured,false)
+    }
+    fn start_selected(address:SocketAddrV4,world:WorldIdentity,replica:FrostHost,local_session:u64,last_guest_session:u64,
+        economy:&ForestEconomy,restored:bool,scope:TransportScope,compact_extended_configured:Option<bool>,local:bool)->Result<Self,String>{
         if !Self::paid_frontier_matches(&replica,economy,compact_extended_configured) {
             return Err("Forest host wallet is not the matching paid authority ledger".into());
         }
-        let (link, ticket) = spawn_host_socket(address, world, scope)?;
+        let(link,ticket)=if local{
+            if scope!=TransportScope::LocalOnly||compact_extended_configured!=Some(true){return Err("local split requires explicit compact configured authority".into());}
+            // Internal identity only: no listener, external invitation or second replica.
+            (Link::local_only(),JoinTicket{address:SocketAddrV4::new(Ipv4Addr::LOCALHOST,0),world,scope,token:[0;16]})
+        }else{spawn_host_socket(address,world,scope)?};
         // Restore/restart cannot reset a pending cooldown early. Use maximum
         // actual owned configured tool period, no hardcoded heat interval.
         let ready = if restored {
@@ -1813,6 +1846,7 @@ impl PreviewCoopHost {
             local_sequence: 0,
             last_guest_session,
             guest_movement_sequence: 0,
+            local_partner_heat:false,local_partner_action_sequence:0,
             pose_enabled: false,
             fleet_limits:None,
             fleet_lane:None,
@@ -1844,6 +1878,61 @@ impl PreviewCoopHost {
             dead_reported: false,
             profile: economy_profile(economy),
         })
+    }
+    pub(crate) fn bind_local_split(world:WorldIdentity,surface:FrostSurface,economy:&ForestEconomy)->Result<Self,String>{
+        let mut replica=FrostHost::new_compact(world,surface).map_err(replica_error)?;
+        replica.authorize_session(HOST_PEER,1).map_err(replica_error)?;
+        Self::start_selected(SocketAddrV4::new(Ipv4Addr::LOCALHOST,0),world,replica,1,0,economy,false,TransportScope::LocalOnly,Some(true),true)
+    }
+    pub(crate) fn restore_local_split(mut replica:FrostHost,economy:&ForestEconomy)->Result<Self,String>{
+        let meta=replica.compact_metadata().map_err(replica_error)?;meta.validate(replica.surface(),meta.world).map_err(replica_error)?;
+        let local_session=meta.peers.iter().find(|p|p.peer==HOST_PEER).map_or(Ok(1),|p|p.session.checked_add(1).ok_or("Forest host session exhausted"))?;
+        let guest=meta.peers.iter().find(|p|p.peer==GUEST_PEER).map_or(0,|p|p.session);
+        replica.authorize_session(HOST_PEER,local_session).map_err(replica_error)?;
+        Self::start_selected(SocketAddrV4::new(Ipv4Addr::LOCALHOST,0),meta.world,replica,local_session,guest,economy,true,TransportScope::LocalOnly,Some(true),true)
+    }
+    pub(crate) fn local_split_selected(&self)->bool{self.link.local_selected()}
+    pub(crate) fn queue_local_partner_join(&mut self)->Result<(),String>{
+        if !self.local_split_selected()||self.active.is_some()||!self.link.local_idle()||!self.equipment_supported
+            ||!self.hd_combined_topology.selected{return Err("local partner cannot join current authority".into());}
+        let id=self.last_guest_session.checked_add(1).ok_or("local partner session exhausted")?;
+        self.link.local_queue(NetEvent::Connected(id))
+    }
+    pub(crate) fn queue_local_partner_leave(&mut self)->Result<(),String>{
+        if !self.local_split_selected(){return Err("not a local partner endpoint".into());}self.local_partner_heat=false;
+        if let Some((id,_))=self.active{self.link.local_queue(NetEvent::Closed(id,"Local partner left".into()))?;}Ok(())
+    }
+    pub(crate) fn queue_local_partner_input(&mut self,mut movement:transport::GuestMovementIntent,heat:bool,shop:Option<(EquipmentOrderKind,usize)>)->Result<(),String>{
+        if !self.local_split_selected(){return Err("not a local partner input endpoint".into());}self.local_partner_heat=false;
+        let Some((id,binding))=self.active else{return Ok(());};
+        if !self.industry_topology_control_ready(binding)||!self.fleet_peer_ready(){return Ok(());}
+        if !self.link.local_idle(){return Ok(()); /* queued leave/join takes priority */}
+        movement.sequence=self.guest_movement_sequence.checked_add(1).ok_or("local movement sequence exhausted")?;
+        let request=GuestRequest::Movement(movement);
+        let movement=transport::encode_guest(binding,&request).map_err(error)?;
+        let Some(lane)=self.equipment.as_ref().filter(|l|l.binding==binding&&l.serial>0)else{return Ok(());};
+        let order=if let Some((kind,index))=shop{
+            let index=u8::try_from(index).map_err(error)?;
+            if usize::from(index)>=EQUIPMENT_COUNT||lane.pending.is_some(){return Err("invalid current local equipment selection".into());}
+            let sequence=lane.last_order.map_or(0,|r|r.order.sequence).checked_add(1).ok_or("local order exhausted")?;
+            Some(transport::encode_equipment_request_for(binding,lane.mode,GuestEquipmentRequest::Shop(EquipmentOrder{sequence,expected_generation:lane.equipped.generation,index,kind})).map_err(error)?)
+        }else{None};
+        self.link.local_packet(id,movement)?;
+        if let Some(order)=order{self.link.local_packet(id,order)?;}else{self.local_partner_heat=heat;}Ok(())
+    }
+    pub(crate) fn local_partner_equipment_snapshot(&self,economy:&ForestEconomy)->Option<EquipmentSnapshot>{
+        if !self.local_split_selected(){return None;}
+        let lane=self.equipment.as_ref().filter(|l|self.active_binding()==Some(l.binding)&&l.serial>0)?;
+        let mut snapshot=lane.snapshot(economy,self.sequence()).ok()?;snapshot.serial=lane.serial;Some(snapshot)
+    }
+    /// Called only after same-world native station/industry AND dynamic proof.
+    pub(crate) fn confirm_local_split_topology(&mut self,binding:SessionBinding,c:transport::HdCombinedTopologyChallenge,
+        dynamic:transport::HdCombinedDynamicFrontier)->Result<(),String>{
+        if !self.local_split_selected()||self.offered_hd_combined_topology()!=Some((binding,c))||self.hd_combined_topology.grant.is_some()
+            ||self.hd_combined_dynamic_current_sent().is_none_or(|f|f.frontier()!=dynamic||f.binding()!=binding){
+            return Err("foreign current local topology proof".into());}
+        self.hd_combined_topology.accept_dynamic_ack(binding,dynamic);self.hd_combined_topology.accept_ack(binding,c);
+        if self.pending_hd_combined_topology_ack()!=Some((binding,c))||!self.hd_combined_dynamic_acknowledged(binding,c){return Err("local native proof not accepted".into());}Ok(())
     }
     pub fn join_ticket(&self) -> JoinTicket {
         self.ticket
@@ -2366,12 +2455,13 @@ impl PreviewCoopHost {
         if let Some((id, _)) = self.active.take() {
             self.link.close(id);
         }
-        self.guest_gate.aim = None;
+        self.guest_gate.aim = None;self.local_partner_heat=false;
     }
     fn send_active(&mut self, packet: &HostPacket) -> Result<(), String> {
         let Some((id, binding)) = self.active else {
             return Ok(());
         };
+        if self.local_split_selected(){return Ok(());}
         let result = transport::encode_host(binding, packet)
             .map_err(error)
             .and_then(|bytes| self.link.send(id, bytes));
@@ -2393,6 +2483,7 @@ impl PreviewCoopHost {
     }
     fn send_compact_active(&mut self,encode:impl FnOnce(SessionBinding,&FrostHost)->Result<Vec<u8>,transport::WireError>)->Result<(),String>{
         let Some((id,binding))=self.active else{return Ok(());};
+        if self.local_split_selected(){return Ok(());}
         let result=encode(binding,&self.replica).map_err(error).and_then(|b|self.link.send(id,b));
         if result.is_err(){self.close_current();}
         result
@@ -2792,7 +2883,13 @@ impl PreviewCoopHost {
         self.pose_sequence = 0;
         self.last_pose_tick = 0;
         self.last_pose_at = None;
-        self.guest_gate.aim = None;
+        self.guest_gate.aim = None;self.local_partner_heat=false;self.local_partner_action_sequence=0;
+        if self.local_split_selected(){
+            self.object_enabled=true;self.world_time_enabled=true;
+            if let Some(lane)=self.fleet_lane.as_mut(){lane.subscribe(binding,transport::FleetSubscription::SubscribeHostFleetPose)?;}
+            if !self.equipment_supported{return Err("local partner requires configured equipment lane".into());}
+            self.equipment=Some(HostEquipmentState::new(binding,self.equipment_mode));return Ok(binding);
+        }
         if self.compact_authority().is_some(){
             self.send_compact_active(|binding,host|transport::encode_compact_welcome(binding,host,transport::COMPACT_WIRE_FROST_LIMITS))?;
         }else{
@@ -3431,6 +3528,27 @@ impl PreviewCoopHost {
             }
             if bytes >= MAX_POLL_BYTES {
                 break;
+            }
+        }
+        if self.local_split_selected()&&std::mem::take(&mut self.local_partner_heat){
+            if let Some((id,binding))=self.active.filter(|(_,b)|self.industry_topology_control_ready(*b)){
+                if let Some((equipped,mode))=self.equipment.as_ref().filter(|l|l.serial>0&&l.pending.is_none()).map(|l|(l.equipped,l.mode)){
+                    if self.clock_s+TIME_EPS>=self.guest_gate.ready_s{
+                        // Only the actual shared Host router supplies this local aim.
+                        // Ordinary V10 command independently validates the real route again.
+                        let hint=router.as_deref_mut().and_then(|r|r.resolve(binding,self.replica.surface(),economy).ok())
+                            .map(|r|r.map_or(ActionHint::NoEligible,|r|ActionHint::EligibleDirection(r.aim.ground_direction.to_array())));
+                        if let Some(hint)=hint{
+                            let result=(||->Result<Option<HostEvent>,String>{
+                                let sequence=self.local_partner_action_sequence.checked_add(1).ok_or("local partner action exhausted")?;
+                                let packet=transport::encode_equipment_request_for(binding,mode,GuestEquipmentRequest::Activate{sequence,equipped,hint}).map_err(error)?;
+                                let event=self.incoming_equipment(id,binding,&packet,economy,observe,router)?;
+                                self.local_partner_action_sequence=sequence;Ok(event)
+                            })();
+                            match result{Ok(Some(event))=>events.push(event),Ok(None)=>{},Err(e)=>{self.close_current();events.push(HostEvent::Error(e));}}
+                        }
+                    }
+                }
             }
         }
         if drained && !self.link.alive() && !self.dead_reported {
@@ -5747,5 +5865,23 @@ mod tests {
         println!(
             "FOREST_PREVIEW_COOP_RESTORE old_session=1 new_session=2 area_unchanged={paid:.9} invalid_token_rejected=true"
         );
+    }
+}
+
+#[cfg(test)]
+mod local_split_source_regressions{
+    use super::*;
+    #[test]
+    fn in_process_link_has_bounded_ingress_and_no_outbound_worker(){
+        let link=Link::local_only();
+        assert!(link.local_selected()&&link.local_idle()&&link.alive());
+        // The channel receiver was dropped; local presentation returns
+        // without routing a paid/visual packet into a network worker.
+        assert!(link.send(1,vec![42]).is_ok());
+        for i in 1..=16{link.local_queue(NetEvent::Connected(i)).unwrap();}
+        assert!(link.local_queue(NetEvent::Connected(17)).is_err());
+        for i in 1..=16{assert!(matches!(link.event(),Some(NetEvent::Connected(x)) if x==i));}
+        assert!(link.local_idle());
+        assert!(link.local_packet(1,vec![0;1025]).is_err());
     }
 }

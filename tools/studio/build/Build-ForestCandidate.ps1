@@ -4,7 +4,7 @@
    the designated build/QA machine and use its existing target cache. #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][Alias('Profile')][ValidateSet('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CompactExtendedHdCombinedV17','CompactExtendedHdCombinedGeneratorV19','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')][string]$CandidateProfile,
+    [Parameter(Mandatory)][Alias('Profile')][ValidateSet('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CompactExtendedHdCombinedV17','CompactExtendedHdCombinedGeneratorV19','CompactExtendedHdCombinedLocalSplit','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')][string]$CandidateProfile,
     [Parameter(Mandatory)][ValidatePattern('^(?:[a-f0-9]{40}|[a-f0-9]{64})$')][string]$SourceCommit,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [Parameter(Mandatory)][string]$TargetDirectory,
@@ -76,12 +76,13 @@ function Assert-SelectedSizeTable([string]$Source) {
 }
 if(!$IsWindows){throw 'E271 builds a native Windows x64 local candidate only.'}
 # Match the exact ordinal profile identifiers used in the launcher and verifier.
-if($CandidateProfile -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CompactExtendedHdCombinedV17','CompactExtendedHdCombinedGeneratorV19','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')){throw 'Use an exact Forest candidate profile name.'}
+if($CandidateProfile -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CompactExtendedHdCombinedV17','CompactExtendedHdCombinedGeneratorV19','CompactExtendedHdCombinedLocalSplit','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')){throw 'Use an exact Forest candidate profile name.'}
 $generator=$CandidateProfile -ceq 'CompactCombinedStationJetpackTracksGeneratorHd'
 $tracks=$generator -or $CandidateProfile -ceq 'CompactCombinedStationJetpackTracksHd'
 $v15=$CandidateProfile -ceq 'CompactExtendedIndustryV15'
 $v16=$CandidateProfile -ceq 'CompactExtendedHdNetworkV16'
-$v19=$CandidateProfile -ceq 'CompactExtendedHdCombinedGeneratorV19'
+$localSplit=$CandidateProfile -ceq 'CompactExtendedHdCombinedLocalSplit'
+$v19=$localSplit -or $CandidateProfile -ceq 'CompactExtendedHdCombinedGeneratorV19'
 # V19 extends the existing actual combined HD lane, never the older Solo lane.
 $v17=$v19 -or $CandidateProfile -ceq 'CompactExtendedHdCombinedV17'
 $generatorAssets=$generator -or $v19
@@ -102,7 +103,7 @@ if($v16 -and $PSBoundParameters.ContainsKey('NoHostFleet') -and !$NoHostFleet){t
 # not a second driving authority. V15 selects its own non-HD industry;
 # V16 remains original HD on-foot only. V17 selects the independent full
 # HD combined source and mandatory actual static topology proof.
-$hostExtension=if($v19){'forest-globe-compact-extended-host-hd-combined-generator-v19-checkpoint'}elseif($v17){'forest-globe-compact-extended-host-hd-combined-v17-checkpoint'}elseif($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}elseif($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
+$hostExtension=if($localSplit){'forest-globe-compact-extended-host-hd-combined-local-split-checkpoint'}elseif($v19){'forest-globe-compact-extended-host-hd-combined-generator-v19-checkpoint'}elseif($v17){'forest-globe-compact-extended-host-hd-combined-v17-checkpoint'}elseif($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}elseif($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
 $networkProfile=if($network){[ordered]@{host_checkpoint_extension=$hostExtension;
     guest_equipment=$GuestEquipment;host_breath_v11=!$NoHostBreathV11;host_tools_v13=!$NoHostToolsV13;host_fleet_v6=(!$v16 -and !$NoHostFleet);industry=($v15 -or $v17)}}else{$null}
 if($v15){$networkProfile['industry_topology_v15']=$true}
@@ -115,6 +116,7 @@ if($v17){
     $networkProfile['robot_track_recipe']='forest-original-tracked-robot-support-v1'
     $networkProfile['topology_scope']=if($v19){'mandatory-original-static-generator-two-link'}else{'mandatory-original-static'}
     if($v19){$networkProfile['hd_generator_v19']=$true}
+    if($localSplit){$networkProfile['local_split']=$true}
 }
 if($v16){
     $networkProfile['hd_network_v16']=$true
@@ -154,7 +156,7 @@ if($v19){
     if(!$robotPower){throw 'V19 requires the actual E288 robot-only power source.'}
     Assert-SelectedSizeTable $sourceBalance
 }
-$robotPowerSlotKey=if($v19){'FOREST_BOOK_COMPACT_ROBOT_POWER_V19_HOST_SLOT'}elseif($v17){'FOREST_BOOK_COMPACT_ROBOT_POWER_V17_HOST_SLOT'}else{'FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT'}
+$robotPowerSlotKey=if($localSplit){'FOREST_BOOK_COMPACT_LOCAL_SPLIT_SLOT'}elseif($v19){'FOREST_BOOK_COMPACT_ROBOT_POWER_V19_HOST_SLOT'}elseif($v17){'FOREST_BOOK_COMPACT_ROBOT_POWER_V17_HOST_SLOT'}else{'FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT'}
 if($robotPower -and !$generator -and !$v17){throw 'This E288 source requires CompactCombinedStationJetpackTracksGeneratorHd (Solo) or CompactExtendedHdCombinedV17 or CompactExtendedHdCombinedGeneratorV19 (Host/Guest). Older save profiles require their archived source.'}
 if($robotPower -and $v17){$networkProfile['host_slot_key']=$robotPowerSlotKey}
 $robotPowerProfile=if($robotPower){[ordered]@{energy_free_players=$true;slot_key=$robotPowerSlotKey}}else{$null}
@@ -214,6 +216,7 @@ if($network){
         }
         if($v19){
             if(!$compactCheckpoint.Contains('"FRGLBC19"')){throw 'Selected V19 exact independent checkpoint magic missing.'}
+            if($localSplit -and (!$compactCheckpoint.Contains('"FRGLBCSL"') -or !$entry.Contains('FOREST_FIELDBOOK_LOCAL_SPLIT') -or !$book.Contains('FOREST_BOOK_COMPACT_LOCAL_SPLIT_SLOT') -or !$compactOwner.Contains('local_split_selected'))){throw 'Selected actual local split owner, entry or separate checkpoint missing.'}
             $combinedWire=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_hd_combined_topology_wire.rs'))
             $combinedTerms=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_extended_checkpoint.rs'))
             foreach($term in @('FOREST_FIELDBOOK_HD_COMBINED_GENERATOR','native_industry_scene::install_generator_source')){
@@ -613,7 +616,9 @@ These are provenance and available original documents, not a commercial redistri
     Write-Utf8 (Join-Path $stage 'candidate-profile.json') ($descriptor|ConvertTo-Json)
     $profileRole=if($generator){'original Compact Normal+HD+Station+Industry+Storage+Jetpack+tracked robot support+gas generator Solo schema-7'}elseif($tracks){'original Compact Normal+HD+Station+Industry+Storage+Jetpack+tracked robot support Solo schema-7'}elseif($jetpack){'original Normal+HD+Station+Industry+Storage+Jetpack Solo schema-7'}elseif($combined){'original Normal+HD+Station+Industry+Storage Solo schema-6'}else{'original Normal+HD+Station Solo schema-5'}
     if($network){
-        $roleIntro=if($v19){
+        $roleIntro=if($localSplit){
+            'Explicit local-only same-world split-screen candidate, two local input assignments, no listener, no invitation, no separate Guest save. Native proof and bounded coverage remain required.'
+        }elseif($v19){
             'Explicit same-bank HD Combined Generator V19 Host/Guest only; original Station, Industry, Storage, Host Fleet, Jetpack, tracked robots and exact gas generator terms. Host owns paid generator, gas pipe and power cable; Guest is read-only and requires current authenticated matching two-link topology proof. No Solo, old profile or far movement.'
         }elseif($v17){
             'Mandatory original same-bank HD Combined V17 Host/Guest only; real selected Station, Industry, Storage, Host Fleet, Jetpack source and tracked originals. Static topology needs current original proof/ACK/Grant. No Solo, old profile or far movement, no generator, no claim of unproven dynamic peer jobs/gear.'
@@ -634,10 +639,9 @@ Guest equipment: $GuestEquipment | V11 Host breath: $($networkProfile.host_breat
 
 Start-ForestCandidate.cmd starts the exact LocalOnly network scope by default. $roleIntro
 For explicit Trusted-LAN testing on two computers with the same package:
-Host: powershell.exe -NoProfile -File .\Start-ForestCandidate.ps1 -NetworkScope trusted-lan -HostIPv4 <your actual RFC1918 IPv4>
-Guest: powershell.exe -NoProfile -File .\Start-ForestCandidate.ps1 -NetworkScope trusted-lan
+$(if(!$localSplit){'Trusted LAN: run Start-ForestCandidate.ps1 with -NetworkScope trusted-lan and the actual private HostIPv4 on the Host; Guest uses the same scope.'}else{'Local split only: do not supply a network scope, HostIPv4, port or invitation. Select local split in the game and assign the second controller.'})
 $(if($v16){'Optional -HdRemoteMovement on the explicit HD V16 launcher defaults OFF. Add it on the Host and matching Guest for the independent verified on-foot movement candidate. Host remains the sole authority: far movement is not far heat, paid shop or far spawn/rejoin. Same private Host slot and world profile.'})
-Choose Host/Join in the fieldbook. Host creates its actual private invitation only after the real session starts; launcher displays the chosen private output path, NEVER the token. Transfer only the current private invitation file to the intended guest privately; never put the invitation in the package, repository, chat or a public/cloud folder. A fresh launcher invocation provides a fresh path for the next Host lifetime. Existing private LAN is trusted, not encrypted. Never forward a public port; no firewall or interface discovery.
+$(if(!$localSplit){'Choose Host/Join in the fieldbook. Host creates its actual private invitation only after the real session starts; launcher displays the path, NEVER the token. Transfer privately; no public port or interface discovery.'}else{'One private local split save, no external invitation or network listener.'})
 $(if($robotPower){'E288: player vehicles require no battery/tank; only robots consume power. This candidate uses a distinct private Host slot, never a charged-world slot. Guests have no local save owner.'})
 $(if($v19){'E289: -PlanetSize small, medium or large selects the actual immutable new-world recipe before owner construction. Host chooses its size; Join selection follows the authenticated matching Host invitation. Each size/role has a separate private slot. No import or migration.'})
 $roleSlotRead Reuse this exact verified package and package ID for cold Continue; repacking the same source intentionally creates a different private candidate directory.

@@ -38,10 +38,22 @@ const MAX_CONFIRMED_POSE_AGE_S: f64 = 0.50;
 // certified village residency radius or permission for remote heat.
 const HD_PEER_NEAR_M:f64=10.;
 const HD_SUPPORT_EPS_M:f64=0.00001;
-fn hd_peer_near(host:DVec3,point:DVec3,radius:f64)->bool{
-    let (Some(a),Some(b))=(host.try_normalize(),point.try_normalize())else{return false;};
+fn hd_peer_distance(host:DVec3,point:DVec3,radius:f64)->Option<f64>{
+    let (a,b)=(host.try_normalize()?,point.try_normalize()?);
     let d=a.cross(b).length().atan2(a.dot(b))*radius;
-    d.is_finite()&&d<=HD_PEER_NEAR_M
+    d.is_finite().then_some(d)
+}
+fn hd_peer_near(host:DVec3,point:DVec3,radius:f64)->bool{
+    hd_peer_distance(host,point,radius).is_some_and(|d|d<=HD_PEER_NEAR_M)
+}
+/// Local bounded scope can recover from an externally corrected contact
+/// slightly outside its near radius, only by a real physically proved sweep
+/// toward the current other body. No farther motion and no teleport.
+fn hd_local_recover(other:DVec3,from:DVec3,to:DVec3,radius:f64)->bool{
+    match(hd_peer_distance(other,from,radius),hd_peer_distance(other,to,radius)){
+        (Some(a),Some(b))=>b<=HD_PEER_NEAR_M||a>HD_PEER_NEAR_M&&b<a-1e-8,
+        _=>false,
+    }
 }
 struct HdPeerSupportBinding{
     support:GlobalPeerSupport,
@@ -223,6 +235,8 @@ pub struct GlobalSessionControls {
     peer_movement: Option<GlobalPeerMovement>,
     hd_peer_support:Option<HdPeerSupportBinding>,
     active_peer: Option<SessionBinding>,
+    local_partner_input:Option<(RuntimeInput,f64)>,
+    local_partner_was_enabled:bool,
     host_tick: u64,
     // Native presentation/input gate for the actual local seat, never a
     // simulated occupant. Updated by the real Fleet before and after tick.
@@ -291,6 +305,8 @@ impl GlobalSessionControls {
             peer_movement,
             hd_peer_support:None,
             active_peer: None,
+            local_partner_input:None,
+            local_partner_was_enabled:false,
             host_tick: 0,
             host_fleet_seated:false,
             station_solo_world:bridge.station_solo_world(),
@@ -689,6 +705,19 @@ impl GlobalSessionControls {
         bridge.publish_confirmed_world_time_status(true);
         result
     }
+    /// One actual independently sampled local input, consumed by the
+    /// same existing Host tick. The second player never owns a world clock.
+    pub(crate) fn queue_local_partner_input(&mut self,bridge:&GlobalSessionBridge,input:RuntimeInput,dt_s:f64)->Result<(),String>{
+        self.matches(bridge)?;
+        if !bridge.local_split_selected()||!Self::valid_motion(input.movement)||!dt_s.is_finite()||dt_s<0.
+            ||self.local_partner_input.is_some(){return Err("invalid or duplicate local partner frame".into());}
+        self.local_partner_input=Some((input,dt_s));Ok(())
+    }
+    pub(crate) fn discard_local_partner_input(&mut self){self.local_partner_input=None;}
+    pub(crate) fn local_partner_pose(&self,bridge:&GlobalSessionBridge)->Option<BodyPose>{
+        if !bridge.local_split_selected()||!bridge.local_partner_controls_ready(){return None;}
+        self.host_peer_body_read(bridge).ok()?.body()
+    }
     pub(crate) fn host_peer_body_read(&self,bridge:&GlobalSessionBridge)->Result<HostPeerBodyRead,String>{
         self.matches(bridge)?;
         if self.role!=SessionRole::Host||!bridge.hd_combined_host_jetpack_selected()||bridge.hd_network_quarantined()
@@ -1058,7 +1087,9 @@ impl GlobalSessionControls {
         let host_direction=driver_direction.unwrap_or_else(||bridge.runtime().movement().direction());
         let combined_far=combined&&self.active_peer.and_then(|b|self.peer_movement.as_ref()?.snapshot(b).ok())
             .is_some_and(|p|!hd_peer_near(host_direction,p.foot_body,terrain.radius_m()));
-        let hold_remote_peer=remote_motion&&self.active_peer.is_some()&&!remote_motion_ready||combined_far;
+        let local_recovery_enabled=bridge.local_split_selected()&&self.local_partner_input.as_ref()
+            .is_some_and(|(i,dt)|i.controls_enabled&&dt.to_bits()==dt_s.to_bits());
+        let hold_remote_peer=remote_motion&&self.active_peer.is_some()&&!remote_motion_ready||combined_far&&!local_recovery_enabled;
         if selected_hd_host!=hd_route.is_some(){
             return Err("selected HD Host requires its actual bound peer support scene route".into());
         }
@@ -1103,6 +1134,30 @@ impl GlobalSessionControls {
         if self.role!=SessionRole::Guest&&bridge.runtime().movement().swimming() {
             input.local.heat_held=false;
         }
+        let local_split=bridge.local_split_selected();
+        let local_partner_enabled=if local_split{
+            let queued=self.local_partner_input.take().filter(|(_,dt)|dt.to_bits()==dt_s.to_bits()).map(|(i,_)|i)
+                .unwrap_or(RuntimeInput{controls_enabled:false,..Default::default()});
+            let ready=!input.simulation_paused&&!hold_remote_peer&&bridge.local_partner_controls_ready();
+            let enabled=ready&&queued.controls_enabled&&!queued.shop_open;
+            let movement=if enabled{queued.movement}else{MovementInput::default()};
+            let shop=if ready&&queued.shop_allowed{
+                queued.shop.map(|s|match s{
+                    crate::global_gameplay_runtime::ShopAction::Purchase(i)=>(crate::transport::EquipmentOrderKind::Purchase,i),
+                    crate::global_gameplay_runtime::ShopAction::Select(i)=>(crate::transport::EquipmentOrderKind::Equip,i),
+                    crate::global_gameplay_runtime::ShopAction::PurchaseAndSelect(i)=>(crate::transport::EquipmentOrderKind::PurchaseAndEquip,i),
+                })
+            }else{None};
+            bridge.submit_local_partner_input(movement,enabled&&queued.heat_held,shop)?;
+            enabled
+        }else{self.local_partner_input=None;false};
+        // Stop previous held motion immediately on the transition, but
+        // allow a subsequently accepted neutral input to furnish the real
+        // current camera for an independently modal P2 equipment order.
+        // Repeatedly invalidating all neutral input would make the actual
+        // canonical shop readiness witness impossible.
+        let local_partner_neutralize=local_split&&self.local_partner_was_enabled&&!local_partner_enabled;
+        self.local_partner_was_enabled=local_partner_enabled;
         let local_actor=ControlObstacleActor::Local(self.role);
         let mut trusted_guest = None;
         let mut routed_guest = None;
@@ -1114,7 +1169,7 @@ impl GlobalSessionControls {
         let mut guest_equipped_for_scene=None;
         if let Some(peer) = self.peer_movement.as_mut() {
             let topology_ready=self.active_peer.is_none_or(|b|bridge.host_industry_topology_control_ready(b));
-            if let Some(binding)=self.active_peer.filter(|_|!topology_ready||hold_remote_peer||combined&&input.simulation_paused){
+            if let Some(binding)=self.active_peer.filter(|_|!topology_ready||hold_remote_peer||combined&&input.simulation_paused||local_partner_neutralize){
                 // Stop held/queued input before physics. Do not lose the
                 // already accepted reliable ingress sequence or actual body.
                 peer.suppress_authenticated_input(binding).map_err(|e|format!("peer topology input suppression: {e:?}"))?;
@@ -1142,8 +1197,9 @@ impl GlobalSessionControls {
                         |binding,from,to,h|{
                             // Actual remote structure support is not permission
                             // to move/aim beyond the existing shared near scene.
-                            if !hd_peer_near(host_direction,from,terrain.radius_m())
-                                ||!hd_peer_near(host_direction,to,terrain.radius_m()){return Ok(true);}
+                            let near=if local_split{hd_local_recover(host_direction,from,to,terrain.radius_m())}
+                                else{hd_peer_near(host_direction,from,terrain.radius_m())&&hd_peer_near(host_direction,to,terrain.radius_m())};
+                            if !near{return Ok(true);}
                             (route.sweep)(binding,from,to,h)
                         }).map(|_|())
                 }
@@ -1377,7 +1433,8 @@ impl GlobalSessionControls {
                 }
                 SessionRole::Host => if combined{
                     bridge.tick_host_scene_with_sweep_combined_motion(world,scene,frame,terrain,support,input,dt,
-                        |from,to,h|obstacle(local_actor,from,to,h),routed_guest,driver_direction,jetpack)?
+                        |from,to,h|(local_split&&hd_peer_after.is_some_and(|peer|!hd_local_recover(peer,from,to,terrain.radius_m())))
+                            ||obstacle(local_actor,from,to,h),routed_guest,driver_direction,jetpack)?
                 }else{bridge.tick_host_scene_with_sweep(
                     world, scene, frame, terrain, support, input, dt,
                     |from,to,h|hd_peer_after.is_some_and(|peer|!hd_peer_near(peer,to,terrain.radius_m()))
@@ -1490,5 +1547,20 @@ impl GlobalSessionControls {
             movement_warning: warning,
             solo_scene,
         })
+    }
+}
+
+#[cfg(test)]
+mod local_split_near_scope_regression{
+    use super::*;
+    #[test]
+    fn bounded_local_scope_allows_real_inward_recovery_not_outward_motion(){
+        let radius=2000.;
+        let q=|m:f64|DVec3::new((m/radius).sin(),(m/radius).cos(),0.);
+        assert!(hd_local_recover(q(0.),q(9.),q(9.5),radius));
+        assert!(!hd_local_recover(q(0.),q(9.),q(10.5),radius));
+        assert!(hd_local_recover(q(0.),q(10.5),q(10.4),radius));
+        assert!(!hd_local_recover(q(0.),q(10.5),q(10.6),radius));
+        assert!(!hd_local_recover(q(0.),q(10.5),q(10.5),radius));
     }
 }

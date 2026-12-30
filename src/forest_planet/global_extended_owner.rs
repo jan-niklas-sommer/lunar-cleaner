@@ -93,7 +93,7 @@ fn load_profiles_with_storage(start:&SessionStart<'_>,select:ExtendedSelection,s
         industry=Some(industry.take().ok_or("robot power needs actual industry")?.with_robot_power_terms(terms)?);
     }
     Ok(ExtendedProfiles{industry,industry_environment,research,fleet,progress_stats:select.progress_stats,world_time:select.world_time,
-        configured_heat:select.configured_heat,storage_power,normal_scene:None,station:None,jetpack:None,network_industry_topology_v15:false,network_hd_scene:None})
+        configured_heat:select.configured_heat,storage_power,normal_scene:None,station:None,jetpack:None,network_industry_topology_v15:false,network_hd_scene:None,local_split:false})
 }
 /// Trusted explicit selected compact matching-build Host/Guest topology
 /// factory; legacy/ordinary compact profiles remain false. Actual frozen
@@ -304,7 +304,7 @@ fn matches_hd_combined_terms(profiles:&ExtendedProfiles,bridge:&GlobalSessionBri
     let generator=profiles.generator_terms().filter(|_|profiles.hd_combined_generator_network_selected())
         .map(FrozenGasGeneratorTerms::frozen_identity_bytes).transpose()?;
     Ok(scene==hd.frozen_bytes()?.as_slice()&&station==selection.frozen_bytes()&&jetpack==pack.frozen_bytes().as_slice()
-        &&bridge.hd_combined_generator_network_terms()==generator.as_deref()
+        &&bridge.hd_combined_generator_network_terms()==generator.as_deref()&&bridge.local_split_selected()==profiles.local_split
         &&bridge.hd_network_scene_selection().is_some_and(|(_,plan,tag)|(plan,tag)==(hd.homebase_selection(),hd.tree_profile_tag())))
 }
 fn role(bridge:&GlobalSessionBridge)->Result<AuthorityMode,String> {
@@ -765,6 +765,15 @@ impl ExtendedSessionOwner {
         let profiles=load_hd_combined_generator_network_profiles(start,selection,plan,bank,fleet_bank,tracks,expected)?;
         Self::fresh_compact_host_from_profiles(start,address,scope,profiles)
     }
+    pub(crate) fn fresh_compact_hd_combined_local_split_host(start:&SessionStart<'_>,
+        selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,
+        tracks:&VerifiedRobotTrackSource,expected:FrozenGasGeneratorTerms)->Result<PreparedExtendedSession,String>{
+        let mut profiles=load_hd_combined_generator_network_profiles(start,selection,plan,bank,fleet_bank,tracks,expected)?;
+        profiles.local_split=true;let ctx=context(start);
+        let mut bridge=GlobalSessionBridge::fresh_compact_extended_local_split(start,|actual|
+            global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,actual,&profiles))?;
+        let owner=Self::from_fresh(&mut bridge,profiles)?;Ok(PreparedExtendedSession{bridge,owner,saved_garage:None})
+    }
     fn fresh_compact_host_from_profiles(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
         profiles:ExtendedProfiles)->Result<PreparedExtendedSession,String>{
         let ctx=context(start);
@@ -1098,6 +1107,20 @@ impl ExtendedSessionOwner {
         let profiles=load_hd_combined_generator_network_profiles(start,selection,plan,bank,fleet_bank,tracks,expected)?;
         Self::resume_compact_host_from_profiles(start,path,address,scope,profiles,expected_world,minimum_source,witness)
     }
+    pub(crate) fn resume_selected_compact_hd_combined_local_split_host(start:&SessionStart<'_>,path:&Path,
+        selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,
+        tracks:&VerifiedRobotTrackSource,expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness,
+        expected:FrozenGasGeneratorTerms)->Result<PreparedExtendedSession,String>{
+        let mut profiles=load_hd_combined_generator_network_profiles(start,selection,plan,bank,fleet_bank,tracks,expected)?;
+        profiles.local_split=true;let ctx=context(start);
+        let(world,loaded)=global_extended_checkpoint::load_selected_compact_extended_host_checkpoint(path,&ctx,&profiles,
+            expected_world,minimum_source,COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness)?;
+        let identity=global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,&loaded.core.economy,&profiles)?;
+        let CompactExtendedLoaded{core,ledger,industry,research,garage,stats,time,jetpack}=loaded;
+        let mut bridge=GlobalSessionBridge::resume_compact_extended_local_split(start,identity,world,core,time)?;
+        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats,jetpack)?;
+        Ok(PreparedExtendedSession{bridge,owner,saved_garage:garage})
+    }
     fn resume_compact_host_from_profiles(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
         profiles:ExtendedProfiles,expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness)
         ->Result<PreparedExtendedSession,String>{
@@ -1261,7 +1284,8 @@ impl ExtendedSessionOwner {
         // Exact immutable bytes were validated before the authority was
         // constructed. Recheck the selected domain on each owner access;
         // never infer generator capability from a live paid building.
-        if !combined_matches||bridge.hd_combined_generator_network_terms().is_some()!=self.profiles.hd_combined_generator_network_selected(){
+        if !combined_matches||bridge.hd_combined_generator_network_terms().is_some()!=self.profiles.hd_combined_generator_network_selected()
+            ||bridge.local_split_selected()!=self.profiles.local_split{
             return Err("foreign actual combined HD owner identity/generator mode".into());
         }
         if self.fault.is_some()||self.industry.as_ref().is_some_and(IndustryState::faulted)
@@ -1704,7 +1728,7 @@ impl ExtendedSessionOwner {
     /// ACK alone yields a pending read for the actual native physical
     /// proof producer; exact current static rows must still match.
     pub(crate) fn pending_hd_combined_topology_native_request(&self,bridge:&GlobalSessionBridge)->Result<Option<HostHdCombinedTopologyRequest>,String>{
-        let Some((binding,c))=bridge.pending_host_hd_combined_topology_ack()else{return Ok(None);};
+        let Some((binding,c))=bridge.host_hd_combined_native_request()else{return Ok(None);};
         let(b,offered)=self.offered_hd_combined_topology(bridge).ok_or("actual combined offer rows missing")?;
         let(_,view,current,clock)=self.confirmed_hd_combined_topology(bridge)?;
         if b!=binding||!offered.matches_challenge(c)||!offered.same_topology(&current)||current.source<c.source||current.frame<c.frame{
@@ -1744,11 +1768,18 @@ impl ExtendedSessionOwner {
     pub(crate) fn grant_hd_combined_topology(&self,bridge:&mut GlobalSessionBridge,station:&crate::native_station::CombinedStationPhysicalRead,
         native:&impl HdCombinedNativeSceneWitness)->Result<bool,String>{
         let current=self.pending_hd_combined_topology_native_request(bridge)?.ok_or("actual current V17 Host request missing")?;
-        if !bridge.host_hd_combined_dynamic_acknowledged(current.binding,current.challenge){return Ok(false);}
+        if !bridge.local_split_selected()&&!bridge.host_hd_combined_dynamic_acknowledged(current.binding,current.challenge){return Ok(false);}
         let Some(dynamic)=bridge.host_hd_combined_dynamic_current_sent()else{return Ok(false);};
         if dynamic.binding()!=current.binding||dynamic.frontier().challenge!=current.challenge||dynamic.frontier().source!=current.current.source||dynamic.clock()!=current.clock{return Ok(false);}
         if !station.matches_host_request(bridge,&current)||!native.matches_host_request(bridge,&current,station)
             ||!native.matches_host_request_dynamic(bridge,&current,station,dynamic){return Err("actual combined Host native static/dynamic proof incomplete".into());}
+        // Shared native geometry really is both local views' source. Admit
+        // the local challenge only AFTER the same typed static and dynamic
+        // proof, instead of inventing a remote ACK.
+        if bridge.local_split_selected(){
+            let frontier=dynamic.frontier();
+            bridge.confirm_local_split_topology(current.binding,current.challenge,frontier)?;
+        }
         bridge.grant_host_hd_combined_topology(current.binding,current.challenge,current.current.source,current.clock,current.current.revision,current.current.stamp)
     }
 
