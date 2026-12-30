@@ -461,6 +461,146 @@ fn place_thawed(play: &NativeSessionPlay, decor: &GlobalDecorBridge, p: &Place) 
     ground && roof && warm
 }
 
+/// Local presentation dependency of an authored place. The center and every
+/// existing thaw footprint sample select their actual stream chunks. A sample
+/// close to an edge also needs the adjacent chunk: the renderer's geometric
+/// shoulder may cross that edge. This never queries the entire planet.
+fn life_snow_chunks(
+    grid: crate::streaming::ChunkGrid,
+    radius: f64,
+    shoulder_margin_m: f64,
+    directions: impl IntoIterator<Item = DVec3>,
+) -> Option<BTreeSet<crate::streaming::ChunkId>> {
+    use crate::streaming::ChunkEdge;
+    if !radius.is_finite() || radius <= 0. || !shoulder_margin_m.is_finite() || shoulder_margin_m < 0. {
+        return None;
+    }
+    let mut ids = BTreeSet::new();
+    for q in directions {
+        let q = q.try_normalize()?;
+        let id = grid.cell_for(q)?;
+        ids.insert(id);
+        let c = grid.bounds(id)?.corners;
+        for (edge, a, b) in [
+            (ChunkEdge::UMin, 3, 0), (ChunkEdge::UMax, 1, 2),
+            (ChunkEdge::VMin, 0, 1), (ChunkEdge::VMax, 2, 3),
+        ] {
+            // Distance to the edge's great circle (a conservative lower
+            // bound on the actual finite edge). Cube seams and corner ties
+            // use the stream grid's own reciprocal neighbor mapping.
+            let normal = c[a].cross(c[b]).try_normalize()?;
+            if q.dot(normal).abs().min(1.).asin() * radius <= shoulder_margin_m {
+                ids.insert(grid.neighbor(id, edge)?);
+            }
+        }
+        // At a shared corner the diagonally adjacent chunk may also own the
+        // physical shoulder. Find only exact shared corners in the bounded
+        // two-hop neighborhood, including corners at a cube-face seam.
+        for corner in c {
+            if q.angle_between(corner) * radius > shoulder_margin_m {
+                continue;
+            }
+            for neighbor in grid.neighbors(id)? {
+                for candidate in grid.neighbors(neighbor)? {
+                    if grid.bounds(candidate)?.corners.iter().any(|d| d.distance_squared(corner) <= 1e-18) {
+                        ids.insert(candidate);
+                    }
+                }
+            }
+        }
+    }
+    (!ids.is_empty()).then_some(ids)
+}
+
+/// This does not decide whether snow is clear. That remains place_thawed,
+/// reading the canonical Frost. Only verify the existing resident visual
+/// records are current and that the renderer owns their actual visible pair.
+fn life_snow_presentation_current(world: &World, play: &NativeSessionPlay, p: &Place) -> bool {
+    let (Some(stream), Some(snow), Some(frost), Some(meshes)) = (
+        world.get_resource::<GlobalStreamRender>(), world.get_resource::<crate::GlobeSnow>(),
+        play.bridge.surface(), world.get_resource::<Assets<Mesh>>(),
+    ) else { return false };
+    let owner = crate::SnowFrostOwner::Native {
+        frontier: crate::SessionWetnessFrontier::from_session(&play.bridge),
+        extended: play.bridge.scene_world_identity(),
+    };
+    if snow.frost_owner.is_none_or(|old| owner.replaces(old) || old.replaces(owner)) {
+        return false;
+    }
+    let grid = stream.state().grid();
+    let radius = frost.radius_m();
+    // Same physical scale as the renderer's fourfold bevel-search margin,
+    // plus two actual canonical cell widths. Conservative only for visual
+    // dependency discovery, never changes heat or availability.
+    let margin = 4. * play.bridge.profile().identity().nominal_frost_thickness_m
+        + 4. * radius / f64::from(frost.face_resolution());
+    let directions = std::iter::once(p.frame.origin).chain(p.thaw.iter().copied());
+    let Some(required) = life_snow_chunks(grid, radius, margin, directions) else { return false };
+    required.into_iter().all(|id| {
+        if play.pending.contains(&id) || snow.staged_dirty.contains(&id)
+            || snow.active_refinement.contains_key(&id) || snow.staged_refinement.contains_key(&id)
+        {
+            return false; // includes explicit same-frontier blocked retries
+        }
+        let (Some(center), Some(request), Some((parent, _)), Some(row)) =
+            (grid.center(id), stream.active_request(id), stream.active_entities(id), snow.resident.get(&id))
+        else { return false };
+        if row.request != request || row.parent != parent || !stream.visible_earth_at(world, center) {
+            return false;
+        }
+        // None is an actual completed empty shell in the existing renderer,
+        // not an unstarted or missing job. Otherwise verify its actual asset,
+        // parent and visibility instead of trusting a detached row.
+        row.part.as_ref().is_none_or(|(e, handle)| {
+            world.get::<ChildOf>(*e).is_some_and(|p| p.parent() == parent)
+                && world.get::<Mesh3d>(*e).is_some_and(|m| m.0 == *handle)
+                && world.get::<Visibility>(*e) == Some(&Visibility::Inherited)
+                && meshes.get(handle).is_some()
+        })
+    })
+}
+
+#[cfg(test)]
+mod life_snow_dependency_tests {
+    use super::*;
+    use crate::streaming::{ChunkEdge, ChunkGrid, ChunkId};
+
+    #[test]
+    fn interior_footprint_does_not_depend_on_distant_chunks() {
+        let grid = ChunkGrid::new(12).unwrap();
+        let id = ChunkId(45);
+        let other = ChunkId(100);
+        let center = grid.center(id).unwrap();
+        let required = life_snow_chunks(grid, 2000., 0.8, [center]).unwrap();
+        assert_eq!(required, BTreeSet::from([id]));
+        assert!(!required.contains(&other));
+    }
+
+    #[test]
+    fn footprint_samples_and_shared_edge_reserve_real_neighbors() {
+        let grid = ChunkGrid::new(12).unwrap();
+        let left = ChunkId(45);
+        let right = grid.neighbor(left, ChunkEdge::UMax).unwrap();
+        let edge = grid.edge_vertex(left, ChunkEdge::UMax, 1, 2).unwrap();
+        let required = life_snow_chunks(grid, 2000., 0.8,
+            [grid.center(left).unwrap(), edge, grid.center(right).unwrap()]).unwrap();
+        assert_eq!(required, BTreeSet::from([left, right]));
+        assert!(life_snow_chunks(grid, 2000., 0.8, [DVec3::ZERO]).is_none());
+    }
+
+    #[test]
+    fn exact_corner_includes_diagonal_without_whole_neighborhood() {
+        let grid = ChunkGrid::new(12).unwrap();
+        let lower_left = ChunkId(45);
+        let right = grid.neighbor(lower_left, ChunkEdge::UMax).unwrap();
+        let top = grid.neighbor(lower_left, ChunkEdge::VMax).unwrap();
+        let diagonal = grid.neighbor(right, ChunkEdge::VMax).unwrap();
+        let corner = grid.vertex_direction(lower_left, 1, 1, 1).unwrap();
+        let required = life_snow_chunks(grid, 2000., 0.8, [corner]).unwrap();
+        assert_eq!(required, BTreeSet::from([lower_left, right, top, diagonal]));
+    }
+}
+
 impl NativeLife {
     /// Follow the confirmed world clock softly, so both players see the same
     /// beat, and never jump while somebody is in sight.
@@ -597,8 +737,13 @@ impl NativeLife {
         let mut solids: Option<Vec<Solid>> = None;
         self.cycle.tick(&readings, dt, timing, s.hoechstens_bewohner + s.hoechstens_wildtiere, s.pruefungen_pro_bild, |id, question| {
             let (true, Some(chart), Some(scene)) = (steady, drawn, scenes.get(&id)) else { return false };
-            if !scene.shown && !proof_warm && !place_thawed(play, decor, &scene.place) {
-                return false;
+            if !scene.shown {
+                if !life_snow_presentation_current(world, play, &scene.place) {
+                    return false;
+                }
+                if !proof_warm && !place_thawed(play, decor, &scene.place) {
+                    return false;
+                }
             }
             // Test the pose that will actually be drawn, not the last frame's
             // clock (boats, birds and loose wood can move between checks).
