@@ -2068,33 +2068,33 @@
     },
     {
       "task": "E247-RESTFROST-OBJECT-PRECISION",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/restscanner/objects.rs",
         "src/forest_planet/restscanner/object_tests.rs",
         "src/forest_planet/restscanner/sight.rs",
         "src/forest_planet/restscanner/sight_tests.rs"
       ],
-      "note": "User 21:50 explicit scanner improvement, existing Frostspuren system already integrated. Review and improve real local residual/LOD detection conservatively, no changes to authority or common UI; own isolated scanner branch only, no Main source merge",
-      "updated": "2026-12-30T20:51:51+00:00"
+      "note": "User-source followup on origin/feature/core-restfrost-assist-20261230 b0f790da, exact source 7e3ff5f4. Nine Rust parser/diff checks, Python11/11+hooks. Actual Rust/native gates pending due external Waldleben build; no Main feature merge. See docs/restscanner/followup-20261230.md",
+      "updated": "2026-12-30T20:57:17+00:00"
     },
     {
       "task": "E247-RESTFROST-HD-ROUTE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/restscanner/walk.rs",
         "src/forest_planet/restscanner/route.rs",
         "src/forest_planet/restscanner/route_tests.rs"
       ],
-      "note": "User 21:50 scanner improvement: reuse available exact normal-HD read for route without substituting historical collisions; conservative uncertainty when absent; own scanner branch only, no heavy GPU/CPU during user playtest",
-      "updated": "2026-12-30T20:51:53+00:00"
+      "note": "User-source followup on origin/feature/core-restfrost-assist-20261230 b0f790da, exact source 7e3ff5f4. Nine Rust parser/diff checks, Python11/11+hooks. Actual Rust/native gates pending due external Waldleben build; no Main feature merge. See docs/restscanner/followup-20261230.md",
+      "updated": "2026-12-30T20:57:19+00:00"
     },
     {
       "task": "E247-RESTFROST-UI-QA",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/restscanner/native.rs",
         "src/forest_planet/restscanner/book.rs",
@@ -2105,8 +2105,8 @@
         "src/forest_planet/restscanner/session_tests.rs",
         "docs/restscanner/followup-20261230.md"
       ],
-      "note": "User 21:50 existing scanner art, true uncertainty/status/route presentation and integration QA; no central gameplay alterations, no Main source merge",
-      "updated": "2026-12-30T20:51:54+00:00"
+      "note": "User-source followup on origin/feature/core-restfrost-assist-20261230 b0f790da, exact source 7e3ff5f4. Nine Rust parser/diff checks, Python11/11+hooks. Actual Rust/native gates pending due external Waldleben build; no Main feature merge. See docs/restscanner/followup-20261230.md",
+      "updated": "2026-12-30T20:57:21+00:00"
     }
   ],
   "acks": [
@@ -2289,5 +2289,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T20:51:55+00:00"
+  "reported_at": "2026-12-30T20:57:22+00:00"
 }
