@@ -3,12 +3,31 @@
 //! Only the completed CPU draw stands in for pixels. The opt-in review renders.
 use super::*;
 use crate::{global_extended_owner::ExtendedSessionOwner, global_peer_movement::HostSpawn};
+use crate::{
+    global_session_bridge::SessionFrameAuthority,
+    preview_coop::{GuestEvent, HostEvent},
+};
 use std::{net::Ipv4Addr, time::Duration};
 
 #[path = "entry.rs"]
 mod entry;
 #[path = "review_session.rs"]
 mod review_session;
+
+const STEP_S: f64 = 1. / WORLD_TICK_HZ as f64;
+
+// The sockets, acknowledgement window and IO worker use the real clock.
+// Simulating 33 ms every 2 ms can expire an otherwise valid guest camera
+// before the next packet arrives. Pace once per pair of simulated frames,
+// never once per endpoint. Slow machines simply finish a frame later.
+fn network_frame(f: impl FnOnce()) {
+    let start = Instant::now();
+    f();
+    let remaining = Duration::from_secs_f64(STEP_S).saturating_sub(start.elapsed());
+    if !remaining.is_zero() {
+        std::thread::sleep(remaining);
+    }
+}
 
 struct Session {
     w: World,
@@ -188,7 +207,7 @@ impl Session {
         Self::advance(&mut self.w, &mut self.query, key, false);
     }
     fn advance(w: &mut World, query: &mut ContactState, key: Option<KeyCode>, paint: bool) {
-        let dt = 1. / 30.;
+        let dt = STEP_S;
         if !paint {
             w.resource_mut::<Time>()
                 .advance_by(Duration::from_secs_f64(dt));
@@ -238,6 +257,30 @@ impl Session {
                     |_, _| false,
                 )
                 .unwrap();
+            // Report the first protocol error where it occurs, before a
+            // later empty page masks it as a missing gesture. Socket teardown
+            // during the explicit disconnect/rejoin remains expected.
+            match &result.session.authority {
+                SessionFrameAuthority::Host { network, .. } => {
+                    for event in &network.network_events {
+                        match event {
+                            HostEvent::Error(e) => panic!("host transport failed: {e}"),
+                            HostEvent::Disconnected(e) => eprintln!("host disconnect: {e}"),
+                            _ => (),
+                        }
+                    }
+                }
+                SessionFrameAuthority::Guest { network, .. } => {
+                    for event in &network.events {
+                        match event {
+                            GuestEvent::Error(e) => panic!("guest transport failed: {e}"),
+                            GuestEvent::Disconnected(e) => eprintln!("guest disconnect: {e}"),
+                            _ => (),
+                        }
+                    }
+                }
+                SessionFrameAuthority::Solo(_) => unreachable!(),
+            }
             if let Some(mut owner) = w.get_resource_mut::<ExtendedSessionOwner>() {
                 owner
                     .note_direct_receipts(&p.bridge, &result.session)
@@ -305,9 +348,10 @@ impl Two {
         )
     }
     fn tick(&mut self, host: Option<KeyCode>, guest: Option<KeyCode>) {
-        self.host.frame(host);
-        self.guest.frame(guest);
-        std::thread::sleep(Duration::from_millis(2));
+        network_frame(|| {
+            self.host.frame(host);
+            self.guest.frame(guest);
+        });
     }
     fn reconnect(self) -> Self {
         let Self { mut host, guest } = self;
@@ -316,11 +360,10 @@ impl Two {
         let (dir, heading) = (pilot.dir, pilot.heading);
         drop(guest);
         for _ in 0..250 {
-            host.frame(None);
+            network_frame(|| host.frame(None));
             if host.party().is_none() {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(2));
         }
         assert!(host.party().is_none() && host.page().is_none());
         let view = host.w.resource::<WorldView>();

@@ -152,8 +152,7 @@ fn round(ticket: &Path, host: bool) {
                 "timeout on {label}, page {:?}",
                 s.page()
             );
-            s.frame(None);
-            std::thread::sleep(Duration::from_millis(12));
+            network_frame(|| s.frame(None));
         }
     };
     if host {
@@ -165,7 +164,7 @@ fn round(ticket: &Path, host: bool) {
         // Reply with the actual location. An acknowledgement ending this
         // round must come back from the guest on the same connection.
         for key in [KeyP, ArrowRight, ArrowRight, ArrowRight, KeyP] {
-            s.frame(Some(key));
+            network_frame(|| s.frame(Some(key)));
         }
         wait(&mut s, "seen by guest", |s| {
             s.party()
@@ -180,7 +179,7 @@ fn round(ticket: &Path, host: bool) {
             s.sees_unarmed_host() && s.page() == Some(Page::Tab)
         });
         for _ in 0..2 {
-            s.frame(Some(KeyP));
+            network_frame(|| s.frame(Some(KeyP)));
         }
         wait(&mut s, "host meeting point", |s| {
             matches!(
@@ -193,7 +192,7 @@ fn round(ticket: &Path, host: bool) {
                 })
             )
         });
-        s.frame(Some(Enter));
+        network_frame(|| s.frame(Some(Enter)));
         wait(&mut s, "ack confirmed", |s| {
             s.party()
                 .is_some_and(|p| p.read.markers[0].is_some_and(|m| m.acknowledged))
