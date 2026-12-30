@@ -277,9 +277,10 @@ impl Painter<'_> {
     pub fn habitat(&mut self, local: &LocalLayout, terrain: &ForestTerrain) {
         let mut material = self.ground.get_mut(&self.palette.0).expect("globe palette");
         let pigment = &mut material.extension;
-        let mut mask = self.images.get_mut(&pigment.habitat).expect("habitat map");
-        pigment.chart = stamp(local, mask.data.as_mut().expect("rewritable habitat"));
-        drop(mask);
+        {
+            let mut mask = self.images.get_mut(&pigment.habitat).expect("habitat map");
+            pigment.chart = stamp(local, mask.data.as_mut().expect("rewritable habitat"));
+        }
         pigment.lake_radius = (terrain.radius_m() + terrain.settings().lake_level_m) as f32;
         let key=BiomePaletteKey::current(terrain);
         if self.palette.1!=key {
