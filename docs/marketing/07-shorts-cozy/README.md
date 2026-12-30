@@ -54,11 +54,26 @@ Die Bassflöte hält einen Ton über das Seeufer. Der Wind ist in der überarbei
 
 Sechs Filme unter `intern/welt-{a,b}-{de,en,clean}.mp4`, jeweils 630 Bilder. A misst −14,36 LUFS-I und −2,77 dBTP, B −14,34 und −2,76. Das [Titelbild 06](cover/README.md) zeigt den Ausblick in der Abendsonne. Die Wahl der Einstiege ist ein Gestaltungsurteil. Publikumsdaten liegen nicht vor.
 
+## Dorfpost · Hier fehlst nur du
+
+Eine langsame Runde durch drei Häuser, 20,2 Sekunden lang. Das geschnitzte Schneeflockenschild am Försterhaus führt zur Laterne. Hinter der nächsten Tür stehen schon die Tassen bereit. Die Schneeflocke kehrt am Kamin der Fischerhütte wieder. Zum letzten Klavierton hebt sich der Blick über die Dächer.
+
+| Bilder | Blick | Original |
+| --- | --- | --- |
+| 0–176 | Schild, Laterne und Bett | `wimpel03` 77–253 |
+| 177–330 | Kräuterbündel und Küche | `wimpel03` 264–417 |
+| 331–452 | Kamin aus der Gastperspektive | `zwei10-guest` 764–885 |
+| 453–605 | Rückseite des Kräuterhauses und Blick über das Dorf | `wimpel03` 445–597 |
+
+Die [Schnittliste](schnitt/dorfpost.json) verknüpft zwei Sitzungen in der Abendstimmung `apricot-evening`. Die Außenfahrt folgt der [Kamera im Dorf](../02-capture/scenes/dorfabend/rail.tsv) auf `cb182690` mit einer Kopie von `eisern16`. Der Gast blickt in einer normalen verbundenen Feldbuchpartie auf `546b4eb0` auf das Feuer. Die Regiekamera zeigt das Dorf. Aus der Fahrt ergibt sich keine Aussage über Hausbesitz oder frei steuerbare Flugkameras.
+
+Bei der ersten Anfahrt störte eine dunkle Spitze an der Tür. In der zweiten Fassung bleibt die Schwelle am unteren Bildrand. Die Musik aus `08-trailers/music/weg-im-schnee.wav` lässt dem Knistern im Türrahmen Platz und nimmt sich für den letzten Ton über den Dächern zurück. Alle 606 Bilder bei einfacher Spielgeschwindigkeit, Schrift beider Sprachen und Mischung in voller Länge geprüft. `intern/dorfpost-{de,en,clean}.mp4` mit je −14,27 LUFS-I und −2,06 dBTP. Drei vollständige Desktop-Wiedergaben und drei im simulierten Telefonfenster ohne verlorenes Bild. Die beiden Katzenfilme sind unverändert.
+
 ## Quellen, Schnitt und Prüfung
 
 - Ab `F:/Eisplanet-Marketing-20261230/Eisplanet-Intern/07-shorts-cozy/` öffnen. Die [Dateiliste](filme.csv) nennt Messungen, Berichte und Prüfsummen. Beide Pakete enthalten `projekte/` mit Bildzuordnung, EDL, Titelgrafiken und Tonspuren, `standbilder/` mit den Schlussbildern, SRT in Deutsch und Englisch neben den H.264-Filmen und `pruefung/` mit technischen Belegen. Jede Fassung ist 1080 × 1920 groß bei 30 fps mit Stereo-AAC bei 48 kHz. Die SRT sind für die textfreie Ausgabe bestimmt.
 - [Aufnahmebuch](../02-capture/README.md) und [Schnittanleitung](../02-capture/werkstatt.md). Originale in `02-capture/raw/` aus dem isolierten Kameraarchiv zu den genannten Main-Ständen, für 06 und die Wohnraumstudie `546b4eb0`. Getrennte Aufnahmesitzungen. [Modelle und Materialien](../02-capture/herkunft/README.md), [Originalgeräusche](../02-capture/audio/README.md), Fira Sans und Fira Mono unter SIL OFL in `02-capture/fonts/`, [eigene Wortmarke](../09-key-art/README.md).
 - Eigene Sound-Generierungen für diese Filme. `music/koerbchen.wav` trägt die Wohnstudie, `music/ufer.wav` trägt 06. `geraeusche/glut.wav` liefert das zusätzliche Kaminfeuer für 05 und den Einstieg B von 06. Die Aufträge stehen in den gleichnamigen JSON-Dateien. Die Nachvertonung kombiniert diese Quellen mit den Spiellauten. Jeder Einsatz ist im jeweiligen `ton/session.json` verzeichnet.
-- Die sechs Bildfolgen wurden in zeitlicher Folge gesichtet, der Exportton jeder eigenen Mischung bis zum Ende gehört. Die drei Sprachfassungen jedes Einstiegs verwenden die gleichen AAC-Pakete. Zusätzliche Sichtprüfung von Schrift, Wange, Korbrand, Pilz und Schlussbild in verkleinerter Ansicht. Alle achtzehn Filme vollständig dekodiert und im lokalen Browser in voller Länge am Desktop sowie stumm im simulierten Telefonfenster mit 390 × 844 Pixeln abgespielt. Kein verlorenes oder beschädigtes Bild im Browserbericht unter `pruefung/player/`. Keine Messung auf einem physischen Telefon.
+- Die sechs Bildfolgen der drei A/B-Paare wurden in zeitlicher Folge gesichtet, der Exportton jeder eigenen Mischung bis zum Ende gehört. Die drei Sprachfassungen jedes Einstiegs verwenden die gleichen AAC-Pakete. Zusätzliche Sichtprüfung von Schrift, Wange, Korbrand, Pilz und Schlussbild in verkleinerter Ansicht. Alle einundzwanzig Filme vollständig dekodiert und im lokalen Browser in voller Länge am Desktop sowie stumm im simulierten Telefonfenster mit 390 × 844 Pixeln abgespielt. Kein verlorenes oder beschädigtes Bild im Browserbericht unter `pruefung/player/`. Keine Messung auf einem physischen Telefon.
 
 **Offen** bleiben der [reguläre HD-Start](../02-capture/kernteam.md), integrierter Spielton, aktuelle Wald- und Wasserdarstellung und die tatsächliche Begegnung mit der Katze in einem wieder freigelegten Dorf im normalen Spiel. Vor jeder Produktverwendung neu drehen. Playtest-Feedback ausstehend.
