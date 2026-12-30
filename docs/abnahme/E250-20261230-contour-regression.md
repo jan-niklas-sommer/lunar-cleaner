@@ -199,3 +199,22 @@ Nutzerbeanstandung im selben Kompakt-Solo-Hund-Szenario, nicht
 vollständige E247-Freigabe. Echte Außenkanten-/LOD-Paarung,
 normale HD-Profile, starke Werkzeuge, visuell-akustische Koop-
 und E250-Abnahmen bleiben offen. Kein Main-Feature-Merge.
+
+
+### Längerer echter Lauf, 23:43 MEZ: neuer harter Mesh-Grenzfall
+
+Der visuelle Fix der Hundeszene bleibt tatsächlich belegt. Dieselbe
+ungeoptimierte Diagnose wurde weitergeführt, 18 echte Atem-Audio-Starts,
+zwei Orte kanonisch aufgetaut. Chunk 353 bei 10.63511832 m²: 50/50
+Originaldreiecke exakt, 223653 Vertices, 1000716 Indizes, 12
+Wiederholungen. Bei 13.68133884 m²: 62 gefordert, 61 exakt,
+`deferred_ids=[(831, Mesh)]`, 262518 Kandidaten-Vertices einschließlich
+coarse, 1175922 Indizes, 61 wiederverwendet, **kein** Nachbar-, Work-,
+Komplexitäts- oder Unknown-Defer, Chunk-Workbudget nicht erschöpft.
+Nach 64 unveränderten Versuchen `E247_CONTOUR_BLOCKED`; Prüflauf
+Exit 1 wegen tatsächlichem visuellen Gate, keine falsche Freigabe und
+kein prozessseitiger unbeabsichtigter Absturz. Beleg exakt
+`visual-proof-20261230-233539578/game-err.log` und `game-out.log`.
+Kein Erhöhen von Budgets als alleinige Lösung. Nächste technische
+Arbeit: skalierbare exakte Geometrie/Puffer, spätere Wärmestöße
+effizient aus unveränderten lokalen Belegen aktualisieren. E247 offen.
