@@ -1977,28 +1977,17 @@
       "updated": "2026-12-29T16:41:09+00:00"
     },
     {
-      "task": "E265-LOCAL-MAP-PING-CORE",
+      "task": "E249-V19-LAUNCH",
       "slot": null,
       "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_map_ui.rs",
-        "docs/abnahme/E265-local-map-ping.md"
-      ],
-      "note": "Exact local raster/body-space map marker source, native click pending",
-      "updated": "2026-12-29T17:01:30+00:00"
-    },
-    {
-      "task": "E249-V19-LAUNCH",
-      "slot": 1,
-      "state": "working",
       "scopes": [
         "tools/studio/build/Start-ForestCandidate.ps1",
         "tools/studio/build/Build-ForestCandidate.ps1",
         "tools/studio/build/Verify-ForestCandidate.ps1",
         "src/forest_planet/product_startup.rs"
       ],
-      "note": "Explicit V19 package/launcher and dormant selected product codec; no native approval.",
-      "updated": "2026-12-30T09:17:16+00:00"
+      "note": "Exact V19 package/launcher and dormant product codec source frozen; pending final source integration.",
+      "updated": "2026-12-30T09:22:49+00:00"
     },
     {
       "task": "E249-V19-CORE",
@@ -2064,6 +2053,16 @@
       ],
       "note": "Existing V19 native selection ready; actual dormant Product explicit trusted LAN Host and Join and Continue selection; no automatic public bind or approval.",
       "updated": "2026-12-30T09:21:37+00:00"
+    },
+    {
+      "task": "E289-LARGE-MAP",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_map_ui.rs"
+      ],
+      "note": "Bounded projection of all actual dense Large road segments using quantized projected dedup/byte mask and actual immutable cache; old small map unchanged.",
+      "updated": "2026-12-30T09:23:02+00:00"
     }
   ],
   "acks": [
@@ -2128,5 +2127,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T09:21:37+00:00"
+  "reported_at": "2026-12-30T09:23:02+00:00"
 }
