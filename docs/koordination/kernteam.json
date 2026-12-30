@@ -1984,19 +1984,9 @@
       "updated": "2026-12-30T15:25:31+00:00"
     },
     {
-      "task": "E271-GENERATOR-STAGE-FIX",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "tools/forest_preview_assets.py"
-      ],
-      "note": "1eaea12c actual runtime staging and independent candidate verifier Exit0; 779 files 409445674 bytes, manifest 9fedd33c. Default excludes generator, exact opt-in verifies. Native build pending.",
-      "updated": "2026-12-30T15:35:12+00:00"
-    },
-    {
       "task": "E289-NORMAL-HOMEBASE-START-FIX",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "blocked",
       "scopes": [
         "src/forest_planet/global_homebase.rs",
         "examples/forest_global_homebase_cpu.rs",
@@ -2004,8 +1994,8 @@
         "tickets/E289.md",
         "tickets/E247.md"
       ],
-      "note": "18:25 CET compiler lane free; bundled candidate 86d14a18 now in actual isolated CPU/build checks, no product merge before proof",
-      "updated": "2026-12-30T17:26:09+00:00"
+      "note": "Combined candidate 6420cc2b on own feature only; external E339 native compiler running, actual CPU 4-profile repeat required, no false proof",
+      "updated": "2026-12-30T20:36:43+00:00"
     },
     {
       "task": "E247-STARTER-HOMEBASE",
@@ -2056,15 +2046,25 @@
     },
     {
       "task": "E289-START-PLOT-VEGETATION",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/layout.rs",
         "examples/support/forest_session_product.rs",
         "src/forest_planet/global_save_adapter.rs"
       ],
-      "note": "Actual normal startup CPU 0/4 due vegetation; deterministic minimal pre-reservation design, preserve existing save identity and prior valid plans, agent isolated; no simultaneous build",
-      "updated": "2026-12-30T17:41:50+00:00"
+      "note": "1e483971 handed back, exact reservation source and static parse; combined native binding at 6420cc2b, actual CPU/start/save checks pending",
+      "updated": "2026-12-30T20:36:42+00:00"
+    },
+    {
+      "task": "E330-LIFE-STAGING",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "tools/forest_preview_assets.py"
+      ],
+      "note": "Claude owns narrow .wav path addition as 779a7b37. E271 verified 779 files earlier and released; all generators/defaults remain unchanged. Core consumes after final handoff and independent asset proof; no interim merge.",
+      "updated": "2026-12-30T20:36:46+00:00"
     }
   ],
   "acks": [
@@ -2247,5 +2247,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T17:41:50+00:00"
+  "reported_at": "2026-12-30T20:36:47+00:00"
 }
