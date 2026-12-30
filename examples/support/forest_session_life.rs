@@ -107,6 +107,9 @@ pub(super) fn install(app: &mut App, root: &Path) {
     if let Err(e) = &settings {
         error!("E330_LIFE balance unusable, nobody returns: {e}");
     }
+    if ambient_life::models::ENTWURF {
+        error!("E331_LIFE draft model table: missing residents stay away");
+    }
     app.insert_resource(NativeLife {
         settings,
         lifetime: None,

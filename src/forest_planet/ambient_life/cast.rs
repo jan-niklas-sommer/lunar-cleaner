@@ -279,7 +279,7 @@ pub fn line_out(model: &Model, mix: super::score::Mix) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ambient_life::lifecycle::LifeId;
+    use super::super::lifecycle::LifeId;
     fn place(role: Role, slot: u16) -> Place {
         Place {
             id: LifeId { seed: 5, place: 8, slot }, role, village: None, thaw: vec![], roof: None, needs_warm_village: false, water_m: None,
