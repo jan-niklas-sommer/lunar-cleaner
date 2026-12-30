@@ -149,6 +149,7 @@ impl Party {
             (clock.phase_tick as f64 + f64::from_bits(clock.carry_bits)).max(self.read.tick as f64);
         if self.me == Actor::Guest && self.previous_clock == Some(clock.confirmed_frame) {
             self.phase = (self.phase + dt * f64::from(WORLD_TICK_HZ))
+                .max(at)
                 .min(at + f64::from(WORLD_TICK_HZ) * 0.1);
         } else {
             self.phase = self.phase.max(at);

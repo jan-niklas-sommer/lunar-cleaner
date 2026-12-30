@@ -1,6 +1,6 @@
 //! Native CPU integration. Two real extended endpoints and original streamed
-//! terrain. Bevy input edges stand in for the keyboard and a completed draw
-//! stands in for pixels. The separate opt-in review covers actual rendering.
+//! terrain. Inject Bevy device edges into the game's own native input system.
+//! Only the completed CPU draw stands in for pixels. The opt-in review renders.
 use super::*;
 use crate::{global_extended_owner::ExtendedSessionOwner, global_peer_movement::HostSpawn};
 use std::{net::Ipv4Addr, time::Duration};
@@ -100,8 +100,23 @@ impl Session {
         w.init_resource::<native_interface::NativeMapFrame>();
         w.init_resource::<ButtonInput<KeyCode>>();
         w.init_resource::<ButtonInput<MouseButton>>();
+        w.init_resource::<AccumulatedMouseMotion>();
+        // A focused ECS input target only. Neither endpoint opens an OS window.
+        w.spawn((
+            PrimaryWindow,
+            Window {
+                focused: true,
+                visible: false,
+                ..default()
+            },
+            CursorOptions {
+                visible: false,
+                grab_mode: CursorGrabMode::Locked,
+                ..default()
+            },
+        ));
         w.init_resource::<Assets<Mesh>>();
-        if w.contains_resource::<ExtendedSessionOwner>() {
+        {
             w.init_resource::<Assets<StandardMaterial>>();
             let mut materials = w.resource_mut::<Assets<StandardMaterial>>();
             let earth = materials.add(StandardMaterial {
@@ -165,19 +180,12 @@ impl Session {
             w.resource_mut::<Time>()
                 .advance_by(Duration::from_secs_f64(dt));
         }
-        let mut controls = ControlFrame::default();
-        if key == Some(KeyCode::KeyW) {
-            controls.local.movement.forward = 1.;
-        } else if key == Some(KeyCode::KeyS) {
-            controls.local.movement.forward = -1.;
-        }
         if let Some(k) = key {
             w.resource_mut::<ButtonInput<KeyCode>>().press(k);
         }
         let frame = w.resource::<Pilot>().frame;
         {
             let mut p = w.resource_mut::<NativeSessionPlay>();
-            p.queued = Some((controls, dt));
             // No decorative objects in this streamed CPU fixture. Publish
             // only the stamp of the actual confirmed empty object read.
             p.object_stamp = p
@@ -187,6 +195,7 @@ impl Session {
             p.object_scene_frame = p.object_stamp.map(|_| frame);
             p.object_guest_session = p.bridge.guest_session();
         }
+        w.run_system_cached(crate::native_session_input).unwrap();
         step(w, query);
         if !paint {
             let mut p = w.resource_mut::<Pocket>();
@@ -195,9 +204,12 @@ impl Session {
             }
         }
         w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+        w.resource_mut::<ButtonInput<MouseButton>>().reset_all();
         w.resource_scope(|w, mut play: Mut<NativeSessionPlay>| {
             let p = &mut *play;
-            let (input, dt) = p.queued.take().unwrap();
+            // Advance both endpoints on the same fixed cadence even when
+            // the offscreen renderer needs longer for a particular shot.
+            let (input, _) = p.queued.take().unwrap();
             let view = w.resource::<WorldView>();
             let result = p
                 .controls
@@ -584,6 +596,47 @@ fn connected_papers() {
         [h, g]
             .into_iter()
             .all(|s| s.page() == Some(Page::Tab) && s.party().unwrap().read.solos == [None; 2])
+    });
+    // Both middle mouse edges go through the native input owner. Losing
+    // focus must release the cursor and cancel the arm before another draw.
+    for _ in 0..2 {
+        two.host
+            .w
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Middle);
+        two.tick(None, None);
+    }
+    two.until("mouse wave received", |h, g| {
+        [h, g]
+            .into_iter()
+            .all(|s| s.party().unwrap().read.solos[0].is_some())
+    });
+    let window = two
+        .host
+        .w
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(&two.host.w)
+        .unwrap();
+    two.host.w.get_mut::<Window>(window).unwrap().focused = false;
+    two.tick(Some(KeyP), None);
+    assert!(!two.host.w.resource::<Pilot>().captured);
+    assert!(two.host.w.get::<CursorOptions>(window).unwrap().visible);
+    assert!(two.host.page().is_none());
+    two.until("unfocused host released", |h, g| {
+        [h, g]
+            .into_iter()
+            .all(|s| s.party().unwrap().read.solos == [None; 2])
+    });
+    two.host.w.get_mut::<Window>(window).unwrap().focused = true;
+    two.host
+        .w
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    two.tick(None, None);
+    assert!(two.host.w.resource::<Pilot>().captured);
+    assert!(!two.host.w.get::<CursorOptions>(window).unwrap().visible);
+    two.until("normal input after focus returns", |h, g| {
+        h.page() == Some(Page::Tab) && g.page() == Some(Page::Tab)
     });
     assert_eq!(
         two.host

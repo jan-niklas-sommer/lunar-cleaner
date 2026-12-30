@@ -97,4 +97,16 @@ fn late_guest_clock_never_rewinds_the_contact_or_runs_through_a_stall() {
         0.01,
     );
     assert_eq!(party.phase, 124.);
+    // The V8 event can overtake a coalesced WorldTime update. Its tick is
+    // already confirmed, so do not spend the duet catching up to its start.
+    party.read.tick = 133;
+    party.time(
+        crate::global_world_time::WorldTimeSnapshot {
+            confirmed_frame: 81,
+            phase_tick: 123,
+            ..clock
+        },
+        0.,
+    );
+    assert_eq!(party.phase, 133.);
 }
