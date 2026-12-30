@@ -459,8 +459,8 @@ fn tick_actual_industry<'a>(world:&'a World,play:&'a mut NativeSessionPlay,owner
         },(Some(s),None)=>Some(s),(None,_)=>None,
     };
     let stream=world.resource::<GlobalStreamRender>();
-    let NativeSessionPlay{bridge,pending,history_ready,..}=play;
-    let mut scene=scene.map(|s|s.with_robots(bridge,owner,robots).with_robot_sink(pending,stream,*history_ready,wet));
+    let NativeSessionPlay{bridge,pending,history_ready,scanner_external,..}=play;
+    let mut scene=scene.map(|s|s.with_robots(bridge,owner,robots).with_robot_sink(pending,stream,*history_ready,wet,scanner_external));
     adapter.tick_industry(bridge,owner,scene.as_mut().map(|s|s as &mut dyn global_extended_owner::NativeIndustryScene))?;Ok(())
 }
 /// Isolated live mutable borrow for the single same-frame storage transfer.
