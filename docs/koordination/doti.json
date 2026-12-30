@@ -2178,13 +2178,13 @@
     },
     {
       "task": "E290-NOTICES",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_release_asset_contract.py"
       ],
-      "note": "Exact original separate desert asset source manifest and CC0 notice in release candidate, preserve older commits.",
-      "updated": "2026-12-30T09:03:59+00:00"
+      "note": "Exact conditional desert notice closure source ready.",
+      "updated": "2026-12-30T09:07:34+00:00"
     },
     {
       "task": "E290-CONTACT",
@@ -2221,6 +2221,17 @@
       ],
       "note": "Explicit selected generator-inclusive same original HD Host/Guest activation; exact typed proof, no default activation.",
       "updated": "2026-12-30T09:06:52+00:00"
+    },
+    {
+      "task": "E249-GENERATOR-PACKAGE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "tools/studio/build/Build-ForestCandidate.ps1",
+        "tools/studio/build/Verify-ForestCandidate.ps1"
+      ],
+      "note": "Explicit V19 generator-inclusive HD matching Host/Guest package, current old V17 solar-only preserved. No builds.",
+      "updated": "2026-12-30T09:07:35+00:00"
     }
   ],
   "acks": [
@@ -2285,5 +2296,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T09:06:53+00:00"
+  "reported_at": "2026-12-30T09:07:36+00:00"
 }
