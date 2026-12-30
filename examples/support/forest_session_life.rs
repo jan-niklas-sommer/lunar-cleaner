@@ -33,7 +33,7 @@ use ambient_life::{
     score::{Blend, Mix, stride},
     settings::LifeSettings,
     sight::{self, Hull, Observers, View},
-    wildlife::{Animal, Cover, Ground, Mood},
+    wildlife::{Animal, Cover, Ground},
 };
 
 #[derive(Component)]

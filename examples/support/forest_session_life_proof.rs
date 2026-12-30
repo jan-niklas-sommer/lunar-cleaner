@@ -97,7 +97,7 @@ fn film(world: &mut World) {
             if proof.frame % 150 == 0 {
                 let of = |f: fn(&Phase) -> bool| life.places.keys().filter(|id| f(&life.cycle.phase(**id))).count();
                 println!("E339_PROOF frame={} places={} thawed={} loading={} ready={} present={} ms={ms:.1}", proof.frame, life.places.len(),
-                    life.thawed.values().filter(|t| **t).count(), of(|p| matches!(p, Phase::Loading)), of(|p| matches!(p, Phase::Ready { .. })),
+                    life.thawed.values().filter(|t| **t).count(), of(|p| matches!(p, Phase::Queued)), of(|p| matches!(p, Phase::Ready { .. })),
                     life.scenes.values().filter(|s| s.shown).count());
             }
             if proof.shots.is_empty() {
