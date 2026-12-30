@@ -5121,10 +5121,14 @@ fn build_snow_candidate(stream:&GlobalStreamRender,world:&WorldView,play:&SnowSy
             .any(|i| !refined_original.contains(i))
         {
             return Err(format!(
-                "exact snow contour regression in {id:?}: previous {:?}, candidate {:?}, deferred {}",
+                "exact snow contour regression in {id:?}: previous {:?}, candidate {:?}, deferred {} (neighbor {}, work {}, mesh {}, chunk_budget_exhausted {})",
                 previous.refined_original,
                 refined_original,
-                shell.stats.deferred_refinements
+                shell.stats.deferred_refinements,
+                shell.stats.deferred_neighbour_refinements,
+                shell.stats.deferred_work_refinements,
+                shell.stats.deferred_mesh_refinements,
+                shell.stats.refinement_budget_exhausted
             ));
         }
     }

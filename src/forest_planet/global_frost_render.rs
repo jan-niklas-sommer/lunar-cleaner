@@ -1304,6 +1304,12 @@ pub struct GlobalFrostStats {
     pub unresolved_coarse_triangles: usize,
     pub refined_triangles: usize,
     pub deferred_refinements: usize,
+    /// Refinements whose exact edge contract requires a matching neighbour.
+    pub deferred_neighbour_refinements: usize,
+    /// Refinements that could not finish within the bounded per-triangle work.
+    pub deferred_work_refinements: usize,
+    /// Completed refinements that did not fit the aggregate output mesh cap.
+    pub deferred_mesh_refinements: usize,
     pub scanned_refinement_cells: usize,
     pub clear_probes: usize,
     pub refinement_budget_exhausted: bool,
@@ -1470,6 +1476,7 @@ impl GlobalFrostShell {
                                 || exact.mesh.indices.len() + extra_indices > MAX_REFINED_INDICES
                             {
                                 stats.deferred_refinements += 1;
+                                stats.deferred_mesh_refinements += 1;
                             } else {
                                 extra_vertices += exact.mesh.vertices.len();
                                 extra_indices += exact.mesh.indices.len();
@@ -1487,7 +1494,12 @@ impl GlobalFrostShell {
                             }
                         }
                         Ok(None) => {}
-                        Err(RefinementError::NeedRefinedNeighbor | RefinementError::WorkLimit) => {
+                        Err(error @ (RefinementError::NeedRefinedNeighbor | RefinementError::WorkLimit)) => {
+                            match error {
+                                RefinementError::NeedRefinedNeighbor => stats.deferred_neighbour_refinements += 1,
+                                RefinementError::WorkLimit => stats.deferred_work_refinements += 1,
+                                RefinementError::InvalidInput => unreachable!(),
+                            }
                             // A rejected exact attempt may already have scanned
                             // the complete shoulder. Charge its bounded search,
                             // not just the original triangle, even on failure.
@@ -2252,6 +2264,30 @@ mod tests {
             refine_exact(&tri, &frost, 1, [false; 3]).unwrap_err(),
             RefinementError::WorkLimit
         );
+    }
+
+    #[test]
+    fn deferred_exact_triangles_are_not_reported_as_refined_even_after_clear_proof() {
+        let t = terrain();
+        let grid = ChunkGrid::new(12).unwrap();
+        let id = grid.cell_for(up()).unwrap();
+        let g = geometry(&t, grid, id, 2);
+        let mut frost = FrostSurface::new(RADIUS, 64).unwrap();
+        frost.apply_disc(grid.center(id).unwrap(), 1000., FULL_FROST).unwrap();
+        let shell = GlobalFrostShell::build_with_refinement(&g, &t, &frost, NOMINAL, |tri, _, _| {
+            match tri.triangle_index {
+                0 => Err(RefinementError::NeedRefinedNeighbor),
+                1 => Err(RefinementError::WorkLimit),
+                _ => Ok(None),
+            }
+        }).unwrap();
+        assert_eq!(shell.stats.deferred_refinements, 2);
+        assert_eq!(shell.stats.deferred_neighbour_refinements, 1);
+        assert_eq!(shell.stats.deferred_work_refinements, 1);
+        assert_eq!(shell.stats.deferred_mesh_refinements, 0);
+        assert_eq!(shell.stats.omitted_clear_triangles, g.earth.triangle_count());
+        assert!(shell.refined_triangles.is_empty());
+        assert!(shell.shell.is_empty());
     }
 }
 
