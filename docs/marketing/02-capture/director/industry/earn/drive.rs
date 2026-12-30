@@ -1,10 +1,12 @@
 //! Native garage and vehicle input only. These window-scoped Bevy messages
 //! are consumed on the next PreUpdate, before NativeFleetFrame::reserve_input.
+mod tour;
 use super::*;
 use bevy::input::{ButtonState, keyboard::{Key, KeyboardInput}};
 
 #[derive(Default)]
 pub(super) struct Drive {
+    tour: tour::Tour,
     release: Option<(Entity,KeyCode,f64)>,
     pending: Option<(usize,f64,f64,f64,bool)>,
     ready_at: f64,
@@ -24,6 +26,13 @@ fn key(world:&mut World, window:Entity, code:KeyCode, state:ButtonState) {
         KeyCode::Enter => Key::Enter,
         KeyCode::KeyM => Key::Character("m".into()),
         KeyCode::KeyW => Key::Character("w".into()),
+        KeyCode::KeyA => Key::Character("a".into()),
+        KeyCode::KeyS => Key::Character("s".into()),
+        KeyCode::KeyD => Key::Character("d".into()),
+        KeyCode::KeyV => Key::Character("v".into()),
+        KeyCode::KeyC => Key::Character("c".into()),
+        KeyCode::Space => Key::Space,
+        KeyCode::ControlLeft => Key::Control,
         _ => return,
     };
     world.write_message(KeyboardInput { key_code:code, logical_key, state, window, text:None, repeat:false });
@@ -36,6 +45,7 @@ impl Drive {
     }
 
     pub(super) fn release(&mut self, world:&mut World, dt:f64) {
+        self.tour.guard(world);
         if let Some((window,code,mut delay)) = self.release.take() {
             delay -= dt;
             if delay <= 0. || !world.get::<Window>(window).is_some_and(|w| w.focused) {
@@ -83,6 +93,10 @@ impl Drive {
         let target = missing.unwrap_or(limit-1);
         let item = &f.profiles().tiers[target];
         if missing.is_none() && f.seated() && f.selected_profile().is_some_and(|p| p.id == item.id) {
+            if self.tour.enabled() {
+                self.tour.tick(world,window,clock,r,target);
+                return;
+            }
             let started = *self.show.get_or_insert(r.seconds);
             if !self.activated && item.can_heat() {
                 self.activated = true;
