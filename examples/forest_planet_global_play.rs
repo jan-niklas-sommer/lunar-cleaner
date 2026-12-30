@@ -4,6 +4,7 @@
 //! switch, not a released menu or fleet replacement. The canonical session
 //! owner replaces GlobePlay on that route; historical saves stay separate.
 #![allow(dead_code)]
+#![cfg_attr(all(windows, feature = "shipping"), windows_subsystem = "windows")]
 #[path = "../src/forest_planet/fleet/mod.rs"]
 mod fleet;
 #[path = "../src/forest_planet/fleet_profiles.rs"]

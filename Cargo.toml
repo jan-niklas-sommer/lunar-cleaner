@@ -25,6 +25,8 @@ planet-engine-comparison = ["dep:bevy-planet-engine"]
 # Niemals ausliefern damit (benötigt die Bevy-DLL neben der exe).
 dev-tools = []
 dev = ["dev-tools", "bevy/dynamic_linking"]
+# Explicit final Windows product binary only; never enable in development or candidate packages.
+shipping = []
 
 # Dependencies auch im Debug-Build optimieren; sonst ist Bevy unbenutzbar langsam.
 [profile.dev]
@@ -32,3 +34,15 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+
+# Final product, NOT the normal dev or release-candidate profile.
+# One LLVM codegen unit per crate + fat LTO favor runtime performance over
+# compilation time. Package tests / iterative release builds use --release.
+[profile.shipping]
+inherits = "release"
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+incremental = false
+debug = 0
+strip = "debuginfo"
