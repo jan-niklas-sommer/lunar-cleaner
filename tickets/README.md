@@ -138,6 +138,12 @@ Separates Folgepaket E330–E339, produktive Waldplanet-Integration: [verbindlic
 | [E338 · Waldplanet: schreckhafte Wildtiere mit sichtbarer Flucht und verdecktem Despawn](E338.md) | E330 E337 |
 | [E339 · Waldplanet: integrierter lebendiger Planet – Dorfleben und Wildtiere](E339.md) | E332 E333 E334 E335 E336 E338 |
 
+### Spielstart nach Playtest 30.12.2026
+
+| Ticket | Braucht |
+| --- | --- |
+| [E340 · Waldplanet: Main Base als bereits aufgetautes Zuhause](E340.md) | E246 |
+
 
 **Abnahme für alle Tickets** · Der Hauptagent entscheidet nach [AGENTS.md](../AGENTS.md#abnahme-vor-dem-merge). Persönliches Playtest-Feedback blockiert weder Abschluss noch Folgeaufträge. Fehlende Pflichtnachweise und Mängel bleiben Blocker.
 
