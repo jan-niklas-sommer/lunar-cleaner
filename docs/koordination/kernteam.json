@@ -1949,8 +1949,8 @@
     },
     {
       "task": "E250-RESTSCANNER-INTEGRATION",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/restscanner/",
         "docs/restscanner/",
@@ -1962,21 +1962,21 @@
         "examples/support/forest_session_industry_scene.rs",
         "docs/abnahme/E250-20261230-restscanner.md"
       ],
-      "note": "User authorized bbb16a96 source handoff; canonical read-only scanner hooks, preserve historical proof; grouped native/QA pending",
-      "updated": "2026-12-30T15:12:39+00:00"
+      "note": "Original bbb16a96 + native hooks integrated with compiler repairs in feature/core-restscanner-20261230 e8b8edde, 11/11 Python and hook verification. Await exact combined Cargo + actual E250 play, not Main.",
+      "updated": "2026-12-30T15:18:59+00:00"
     },
     {
       "task": "E250-PAGED-COMPILER-FIX",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "blocked",
       "scopes": [
         "examples/support/forest_session_industry_runtime.rs",
         "src/forest_planet/global_paged_replica.rs",
         "src/forest_planet/global_object_frost.rs",
         "src/forest_planet/global_materials.rs"
       ],
-      "note": "User authorized current concrete compiler repairs; one actual compiler lane when external marketing cargo finishes",
-      "updated": "2026-12-30T15:12:40+00:00"
+      "note": "Scoped fixes at 27e276d9 included in candidate e8b8edde. Single compiler lane awaits active marketing Cargo; no competing job, no actual Rust PASS yet.",
+      "updated": "2026-12-30T15:19:00+00:00"
     }
   ],
   "acks": [
@@ -2146,5 +2146,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T15:12:40+00:00"
+  "reported_at": "2026-12-30T15:19:01+00:00"
 }
