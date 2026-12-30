@@ -85,6 +85,7 @@ impl PendingStationSource{
         let home=native_homebase::PreparedNormalHomebase::prepare(root,world.resource::<AssetServer>(),plan.clone())?;
         Ok(Self{profile,sources,home,resume,compact_station,combined_industry,expected_forest})
     }
+    pub(super) fn robot_power_enabled(&self)->bool{self.profile.robot_power_enabled()}
     pub(super) fn robot_track_profile(&self)->Option<&FrozenRobotTrackProfile>{self.profile.robot_track_profile()}
     pub(super) fn generator_terms(&self)->Option<FrozenGasGeneratorTerms>{self.profile.generator_terms()}
     pub(super) fn refresh(&mut self,world:&World,root:&Path)->Result<bool,String>{

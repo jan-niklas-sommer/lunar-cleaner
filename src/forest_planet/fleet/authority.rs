@@ -61,7 +61,7 @@ impl GarageSpend {
                 && (i == 0 || garage.owned[i-1])
                 && self.cost.to_bits() == p.price.to_bits() => Ok(()),
             GarageSpendKind::Charge { delivered_kwh, elapsed_s }
-                if garage.owned[i] && elapsed_s.is_finite() && elapsed_s > 0.
+                if !profiles.energy_free_players() && garage.owned[i] && elapsed_s.is_finite() && elapsed_s > 0.
                 && delivered_kwh.is_finite() && delivered_kwh > 0. => {
                     let need = (research.capacity_kwh(p) - garage.battery[i]).max(0.);
                     let expected = (p.charge_kw * elapsed_s / 3600.).min(need)

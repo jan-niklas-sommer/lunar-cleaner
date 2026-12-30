@@ -623,6 +623,7 @@ final_max_covered_m2 = 1.0     # tatsächliche Referenzeisfläche; nicht aus Res
 # Fahrt und Heizung verbrauchen unabhängig kW. Ladepreis in Spielgeld je kWh.
 [waldflotte]
 version = 1
+energy_free_players = true  # E288: neue Spielerflotte ohne Tank/Akku
 face_resolution = 32768       # Kantenraster nur für neu erstellte Waldflottenwelten
 pulse_s = 0.1                 # Zeit zwischen zwei Wärmeaufträgen
 max_grade = 0.7               # Höhenunterschied je Meter horizontaler Weg
@@ -910,3 +911,9 @@ id = 10
 threshold_ppm = 980000
 status = "Restored"
 reward = 0
+
+
+# E288: vorlaeufige Betriebsleistung der autonomen Roboter, SI kW.
+[waldroboter_strom]
+kleiner_roboter_kw = 4.0
+grosser_roboter_kw = 18.0

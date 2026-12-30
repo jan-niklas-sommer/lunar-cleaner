@@ -17,6 +17,7 @@ class RobotTerms:
     price: float
     width: float
     speed: float
+    operating_kw: float | None = None  # None only for the historical profile
 
 @dataclass(frozen=True)
 class IndustryTerms:
@@ -40,16 +41,23 @@ class IndustryTerms:
     jetpack_climb_m_s: float
     jetpack_air_m_s: float
     robots: tuple[RobotTerms, ...]
+    energy_free_players: bool = False
 
 
 def parse_industry(data: dict) -> IndustryTerms:
     u=table(data,"versorgung"); a=table(data,"automatisierung"); j=table(data,"jetpack")
     n=lambda key:number(u,key,"versorgung")
-    robots=tuple(RobotTerms(k,number(table(a,k),"preis",k),number(table(a,k),"breite_m",k),number(table(a,k),"tempo_m_pro_s",k)) for k in ROBOT_IDS)
+    free=table(data,"waldflotte").get("energy_free_players",False)
+    if type(free) is not bool:raise ProfileError("waldflotte.energy_free_players must be bool")
+    power=table(data,"waldroboter_strom") if free else None
+    if power is not None and set(power)!={k+"_kw" for k in ROBOT_IDS}:
+        raise ProfileError("Unexpected E288 robot power terms")
+    robots=tuple(RobotTerms(k,number(table(a,k),"preis",k),number(table(a,k),"breite_m",k),number(table(a,k),"tempo_m_pro_s",k),
+                            number(power,k+"_kw","waldroboter_strom") if free else None) for k in ROBOT_IDS)
     terms=IndustryTerms(n("gasanschluss_preis"),n("pipeline_preis_pro_m"),n("gas_l_pro_s"),n("solarzelle_preis"),n("solarzelle_kw"),
         n("speicher_preis"),n("speicher_kwh"),n("ladeleistung_kw"),n("baureichweite_m"),n("versorgungsradius_m"),n("bauabstand_m"),n("kabel_max_m"),
         number(table(data,"eisschichten"),"scanner_reichweite_m","eisschichten"),number(j,"preis","jetpack"),number(j,"reserve_s","jetpack"),
-        number(j,"regeneration_s_pro_s","jetpack"),number(j,"zuendverzoegerung_s","jetpack",zero=True),number(j,"max_steigrate_m_pro_s","jetpack"),number(j,"lufttempo_m_pro_s","jetpack"),robots)
+        number(j,"regeneration_s_pro_s","jetpack"),number(j,"zuendverzoegerung_s","jetpack",zero=True),number(j,"max_steigrate_m_pro_s","jetpack"),number(j,"lufttempo_m_pro_s","jetpack"),robots,free)
     if any(not math.isfinite(16*r.width*r.width) or not math.isfinite(r.width*r.speed) for r in robots):
         raise ProfileError("Robot terms overflow")
     return terms
@@ -126,6 +134,56 @@ class Storage:
         amount=max(0.,min(self.stock,requested)); self.stock-=amount; self.delivered+=amount
         return amount
 
+    def no_stock_window_s(self,terms:IndustryTerms,s:IndustryScenario,day,start:float)->float:
+        """One conditional conservative generation window, at most one day.
+        No processing during this interval: solar is integrated only once the
+        elapsed interval has passed, then paid storage can fund the next event.
+        Skip whole polar nights or unavailable links rather than spinning on
+        zero-kWh events. This isn't a new native tick or weather simulation.
+        """
+        if not (self.owned and self.panel) or positive_solar_seconds(day,s.solar_lat_deg,s.solar_longitude_deg,start,start+day[0])<=1e-9:
+            return math.inf
+        step=day[0]/16.
+        for i in range(1,17):
+            end=start+i*step
+            produced=terms.solar_kw*positive_solar_seconds(day,s.solar_lat_deg,s.solar_longitude_deg,start,end)/3600.
+            if produced>1e-8:return end-start
+        return math.inf
+
+@dataclass(frozen=True)
+class RobotPowerPlan:
+    fractions: dict[str,float]
+    demand_kw: float
+    granted_kw: float
+    stock_until_s: float
+
+
+def plan_robot_power(terms:IndustryTerms, s:IndustryScenario, storage:Storage, robots:dict[str,RobotWork]) -> RobotPowerPlan:
+    """One shared storage/source budget, deterministic purchase order.
+    Only approach/work consumes energy and only from previously accepted
+    stock. `robot_permit` is the conditional fraction of elapsed time with a
+    geometry grant; rate and kWh both use that same fraction. This planner
+    is source accounting, not an actual runtime grant/receipt or a second
+    energy authority. Caller pays the grant before applying any movement.
+    """
+    fractions={}; demand=granted=0.
+    if not terms.energy_free_players:
+        return RobotPowerPlan({k:1. for k in robots},0.,0.,math.inf)
+    available=terms.source_kw if storage.owned and storage.stock>1e-9 else 0.
+    for key,robot in robots.items():
+        if robot.terms.operating_kw is None or not math.isfinite(robot.terms.operating_kw) or robot.terms.operating_kw<=0.:
+            raise ValueError("Missing or invalid E288 paid robot operating kW")
+        wanted=robot.operating_demand_kw(s)
+        demand+=wanted
+        if wanted==0.:
+            fractions[key]=1.  # manual retask/finished has no operating power
+            continue
+        actual=min(wanted,available)
+        available=max(0.,available-actual);granted+=actual
+        fractions[key]=actual/wanted
+    end=storage.stock*3600./granted if granted>0. else math.inf
+    return RobotPowerPlan(fractions,demand,granted,end)
+
 @dataclass
 class RobotWork:
     terms: RobotTerms
@@ -138,6 +196,11 @@ class RobotWork:
     @classmethod
     def start(cls,terms,s:IndustryScenario):
         return cls(terms,"approach",s.robot_approach_m,1) if s.robot_jobs_per_kind else cls(terms,"finished")
+
+    def operating_demand_kw(self,s:IndustryScenario)->float:
+        if self.phase not in ("approach","work") or self.terms.operating_kw is None:
+            return 0.
+        return self.terms.operating_kw*s.robot_permit
 
     def speed(self,s:IndustryScenario,route_factor:float)->float:
         if self.phase=="approach":return self.terms.speed*route_factor*s.robot_permit

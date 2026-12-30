@@ -25,6 +25,29 @@ function Safe-Relative([string]$Relative){
     if(!$full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){throw "Candidate path escaped: $Relative"}
     $full
 }
+# Read only the canonical [waldflotte] boolean. Reject duplicates or alternate
+# spellings rather than treating an unrecognised opt-in as an archived profile.
+# The complete TOML is also parsed and validated by the actual Rust owner.
+function Read-RobotPower([string]$Source) {
+    $inside=$false;$tables=0;$keys=0;$active=$false
+    foreach($line in ($Source -split '\r?\n')){
+        if($line -cmatch '^\s*#'){continue}
+        if($line -cmatch '^\s*\['){
+            $inside=$line -cmatch '^\s*\[waldflotte\]\s*(?:#.*)?$'
+            if($inside){$tables++}
+            continue
+        }
+        if($line -cmatch '^\s*(?:waldflotte\.)?["'']?energy_free_players["'']?\s*='){
+            $keys++
+            if(!$inside -or $keys -ne 1 -or $line -cnotmatch '^\s*energy_free_players\s*=\s*(true|false)\s*(?:#.*)?$'){
+                throw 'Malformed/duplicate canonical E288 fleet capability.'
+            }
+            $active=$line -cmatch '^\s*energy_free_players\s*=\s*true\s*(?:#.*)?$'
+        }
+    }
+    if($tables -ne 1){throw 'Expected one canonical waldflotte table.'}
+    return $active
+}
 No-Reparse $root
 $m=Read-Json 'manifest.json' (64MB)
 $commit=[string]$m.commit;$candidateKind=[string]$m.candidate_profile;$id=[string]$m.package_id
@@ -75,6 +98,25 @@ $network=$v15 -or $v16 -or $v17 -or $candidateKind -ceq 'CompactExtendedNetwork'
 $ownerTrees=!$network -or $v16 -or $v17
 $tracksAssets=$tracks -or $v17
 $jetpackAssets=$jetpack -or $v17
+Require-File 'runtime-assets/balancing.toml'
+$balancePath=Safe-Relative 'runtime-assets/balancing.toml'
+if($all['runtime-assets/balancing.toml'].bytes -lt 1 -or $all['runtime-assets/balancing.toml'].bytes -gt 2MB){throw 'Invalid sealed fleet configuration file.'}
+$robotPower=Read-RobotPower ([IO.File]::ReadAllText($balancePath,[Text.Encoding]::UTF8))
+$robotPowerSlotKey=if($v17){'FOREST_BOOK_COMPACT_ROBOT_POWER_V17_HOST_SLOT'}else{'FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT'}
+if($robotPower){
+    if((!$generator -and !$v17) -or !$d.ContainsKey('robot_only_power') -or !$m.ContainsKey('robot_only_power')){
+        throw 'E288 fleet configuration needs its matching sealed Generator Solo or V17 capability.'
+    }
+    foreach($row in @($d.robot_only_power,$m.robot_only_power)){
+        if($null -eq $row -or $row -isnot [System.Collections.IDictionary]){throw 'Missing sealed E288 role selection.'}
+        $keys=@($row.Keys)
+        if($keys.Count -ne 2 -or @($keys|Where-Object {$_ -cnotin @('energy_free_players','slot_key')}).Count -or
+           $row.energy_free_players -isnot [bool] -or !$row.energy_free_players -or $row.slot_key -cne $robotPowerSlotKey){
+            throw 'E288 sealed fleet rule/private role slot differs.'
+        }
+    }
+}elseif($d.ContainsKey('robot_only_power') -or $m.ContainsKey('robot_only_power')){throw 'Archived charged profile cannot claim E288 role selection.'}
+$v17SlotKey=if($robotPower){$robotPowerSlotKey}else{'FOREST_BOOK_COMPACT_HD_COMBINED_V17_HOST_SLOT'}
 $hostExtension=if($v17){'forest-globe-compact-extended-host-hd-combined-v17-checkpoint'}elseif($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}elseif($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
 $extension=if($v15 -or $v16 -or $v17){$hostExtension}elseif($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
 if($d.schema -cne 'eisplanet.forest-candidate-profile/v1' -or $d.source_commit -cne $commit -or $d.package_id -cne $id -or
@@ -127,7 +169,7 @@ if($network){
             foreach($key in @('hd_combined_v17','station','storage_power','jetpack_source')){
                 if($row[$key] -isnot [bool] -or !$row[$key]){throw 'V17 exact immutable combined capability missing.'}
             }
-            if($row.host_slot_key -cne 'FOREST_BOOK_COMPACT_HD_COMBINED_V17_HOST_SLOT' -or
+            if($row.host_slot_key -cne $v17SlotKey -or
                 $row.robot_track_recipe -cne 'forest-original-tracked-robot-support-v1' -or
                 $row.topology_scope -cne 'mandatory-original-static' -or $row.guest_equipment -cne 'V10' -or
                 !$row.industry -or !$row.host_fleet_v6){throw 'V17 exact Host role/original source capability differs.'}
@@ -135,7 +177,7 @@ if($network){
     }
 }elseif($d.ContainsKey('network') -or $m.ContainsKey('network')){throw 'Network descriptor requires its exact selected network profile.'}
 if($jetpack){
-    $slotKey=if($generator){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_GENERATOR_SOLO_SLOT'}elseif($tracks){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_SOLO_SLOT'}elseif($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}
+    $slotKey=if($robotPower){$robotPowerSlotKey}elseif($generator){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_GENERATOR_SOLO_SLOT'}elseif($tracks){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_SOLO_SLOT'}elseif($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}
     if(!$d.ContainsKey('jetpack') -or !$m.ContainsKey('jetpack') -or $null -eq $d.jetpack -or $null -eq $m.jetpack){throw 'Missing exact selected V7 Jetpack descriptor.'}
     foreach($v in @($d.jetpack,$m.jetpack)){
         if(($v.schema -isnot [int] -and $v.schema -isnot [long]) -or $v.schema -ne 7 -or $v.local_only -isnot [bool] -or !$v.local_only -or
@@ -180,6 +222,12 @@ if($a.source_commit -cne $commit -or $a.fieldbook_profile -cne 'forest-fieldbook
    !$c.ordinary_glb_uri_closure_verified -or $c.inventory.source_commit -cne $commit -or $c.inventory.exact_payload_count -ne $a.files.Count -or
    @($c.immutable_original_station_fleet_pins).Count -ne $pinCount -or $c.release_approved -ne $false -or !$c.notices.packaged_asset_notices_verified){
     throw 'Missing exact selected staged asset/notice source verification report.'
+}
+$balanceSource=$a.files['assets/balancing.toml']
+if(!$balanceSource -or $balanceSource.path -cne 'balancing.toml' -or
+   $balanceSource.sha256 -cne $all['runtime-assets/balancing.toml'].sha256 -or
+   $balanceSource.bytes -ne $all['runtime-assets/balancing.toml'].bytes){
+    throw 'Actual fleet configuration differs from sealed source inventory.'
 }
 $runtime=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 foreach($entry in $a.files.GetEnumerator()){

@@ -3,7 +3,7 @@
 //! area payout. The native host supplies grounded scene witnesses and the
 //! existing authenticated purchase/receipt owner.
 use bevy::math::DVec3;
-use serde::{Deserialize, Deserializer, Serialize, de::{self, SeqAccess, Visitor}};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, ser::SerializeTuple, de::{self, SeqAccess, Visitor}};
 use std::{collections::{BTreeMap, BTreeSet}, marker::PhantomData, sync::Arc};
 
 // Explicit next selected generator proof; historical supply/checkpoint types below are unchanged.
@@ -17,6 +17,7 @@ use self::generator_power::{GeneratorLink,GeneratorPowerSnapshot};
 pub(crate) const GAS_CATALOG_VERSION:u32=1; // shared actual immutable seeded catalogue recipe
 pub(crate) const MAX_BUILDINGS: usize = 512; // bounded topology/query work, not pricing
 const MAX_REQUESTS: usize = 128;
+pub(crate) const MAX_POWERED_ROBOTS:usize=64;
 pub(crate) const MAX_TICK_S: f64 = 1.0; // no unbounded offline catch-up
 pub(crate) const MIN_PIPE_M: f64 = 1.0; // existing supply/placement.rs route minimum
 
@@ -281,14 +282,63 @@ impl VehiclePowerFrontier{
 }
 #[derive(Clone,Copy,Debug,Default,PartialEq,Serialize,Deserialize)]
 struct SourcePower{generated:f64,withdrawn:f64,gen_count:u64,out_count:u64,last_gen:u64,last_out:u64}
-#[derive(Clone,Debug,Serialize,Deserialize)]
+#[derive(Clone,Debug)]
 pub(crate) struct StoragePowerSnapshot{
     schema:u16,
-    #[serde(deserialize_with="bounded_power_rows")]
     sources:Vec<(BuildingId,SourcePower)>,
-    #[serde(deserialize_with="bounded_solar_links")]
     solar_links:Vec<(BuildingId,BuildingId)>, // actual ordered paid panel -> storage IDs
     vehicles:[VehiclePowerFrontier;5],
+    // Only the explicit E288 schema adds a bounded, sorted robot receipt map.
+    // Zero legacy vehicle records are proof of no player-energy debit, not
+    // a battery value used by live movement or presentation.
+    robots:Vec<(u32,VehiclePowerFrontier)>,
+}
+#[derive(Deserialize)]
+struct PowerRows(#[serde(deserialize_with="bounded_power_rows")]Vec<(BuildingId,SourcePower)>);
+#[derive(Deserialize)]
+struct SolarLinks(#[serde(deserialize_with="bounded_solar_links")]Vec<(BuildingId,BuildingId)>);
+#[derive(Deserialize)]
+struct RobotPowerRows(#[serde(deserialize_with="bounded_robot_power_rows")]Vec<(u32,VehiclePowerFrontier)>);
+fn bounded_robot_power_rows<'de,D:Deserializer<'de>>(d:D)->Result<Vec<(u32,VehiclePowerFrontier)>,D::Error>{
+    bounded_rows::<D,(u32,VehiclePowerFrontier),MAX_POWERED_ROBOTS>(d)
+}
+// The actual checkpoint uses postcard (tuples have no length prefix).
+// Preserve the exact old four-field struct encoding for schema1 and add a
+// fifth field only for explicitly selected schema2. Reject unknown schemas
+// before attempting to interpret the remainder of an outer checkpoint.
+impl Serialize for StoragePowerSnapshot{
+    fn serialize<S:Serializer>(&self,s:S)->Result<S::Ok,S::Error>{
+        if self.schema!=1&&self.schema!=2{return Err(serde::ser::Error::custom("unknown storage receipt schema"));}
+        let mut seq=s.serialize_tuple(if self.schema==1{4}else{5})?;
+        seq.serialize_element(&self.schema)?;
+        seq.serialize_element(&self.sources)?;
+        seq.serialize_element(&self.solar_links)?;
+        seq.serialize_element(&self.vehicles)?;
+        if self.schema==2{seq.serialize_element(&self.robots)?;}
+        seq.end()
+    }
+}
+impl<'de> Deserialize<'de> for StoragePowerSnapshot{
+    fn deserialize<D:Deserializer<'de>>(d:D)->Result<Self,D::Error>{
+        struct PowerVisitor;
+        impl<'de> Visitor<'de> for PowerVisitor{
+            type Value=StoragePowerSnapshot;
+            fn expecting(&self,f:&mut std::fmt::Formatter)->std::fmt::Result{f.write_str("versioned storage receipt proof")}
+            fn visit_seq<A:SeqAccess<'de>>(self,mut seq:A)->Result<Self::Value,A::Error>{
+                let schema:u16=seq.next_element()?.ok_or_else(||de::Error::custom("missing storage schema"))?;
+                if schema!=1&&schema!=2{return Err(de::Error::custom("unknown storage receipt schema"));}
+                let PowerRows(sources)=seq.next_element()?.ok_or_else(||de::Error::custom("missing storage sources"))?;
+                let SolarLinks(solar_links)=seq.next_element()?.ok_or_else(||de::Error::custom("missing solar links"))?;
+                let vehicles=seq.next_element()?.ok_or_else(||de::Error::custom("missing historical vehicle receipts"))?;
+                let robots=if schema==2{
+                    let RobotPowerRows(rows)=seq.next_element()?.ok_or_else(||de::Error::custom("missing robot receipts"))?;
+                    rows
+                }else{Vec::new()};
+                Ok(StoragePowerSnapshot{schema,sources,solar_links,vehicles,robots})
+            }
+        }
+        d.deserialize_tuple(5,PowerVisitor)
+    }
 }
 fn bounded_power_rows<'de,D:Deserializer<'de>>(d:D)->Result<Vec<(BuildingId,SourcePower)>,D::Error>{
     bounded_rows::<D,(BuildingId,SourcePower),MAX_BUILDINGS>(d)
@@ -316,19 +366,45 @@ fn energy_close(a:f64,b:f64,n:u64)->bool{
     let eps=(n as f64+64.)*f64::EPSILON;
     a.is_finite()&&b.is_finite()&&eps<1e-4&&(a-b).abs()<=4.*eps/(1.-eps)*a.abs().max(b.abs()).max(1.)
 }
-fn deadline_count(mut rows:Vec<(u64,u64)>)->Result<u64,String>{
+fn deadline_count(mut rows:Vec<(u64,u64)>,capacity:u64)->Result<u64,String>{
     rows.sort_unstable();let mut count=0u64;let mut previous=0;
     for (frame,n) in rows{
         if n==0{continue;}
-        if frame==previous{return Err("duplicate storage delivery confirmed frame".into());}
+        if frame==0||capacity==1&&frame==previous{return Err("duplicate storage delivery confirmed frame".into());}
         count=count.checked_add(n).ok_or("storage delivery count overflow")?;
-        if count>frame{return Err("impossible storage delivery chronology".into());}
+        if count>frame.saturating_mul(capacity){return Err("impossible storage delivery chronology".into());}
         previous=frame;
     }Ok(count)
 }
+fn frontier_successor(a:VehiclePowerFrontier,b:VehiclePowerFrontier,old_frame:u64)->Result<Option<(u64,u64)>,String>{
+    if a.withdrawn>b.withdrawn||a.installed>b.installed||a.count>b.count{return Err("storage transfer rollback".into());}
+    if a.count==b.count{
+        if a.withdrawn.to_bits()!=b.withdrawn.to_bits()||a.installed.to_bits()!=b.installed.to_bits()||a.last_frame!=b.last_frame{
+            return Err("rewritten prior storage receipt".into());
+        }
+        return Ok(None);
+    }
+    if b.last_frame<=old_frame||b.withdrawn<=a.withdrawn||b.count-a.count>b.last_frame-old_frame{
+        return Err("retroactive storage delivery".into());
+    }
+    if b.installed-a.installed>b.withdrawn-a.withdrawn&&!energy_close(b.installed-a.installed,b.withdrawn-a.withdrawn,b.count){
+        return Err("storage installation exceeds new withdrawal".into());
+    }
+    Ok(Some((b.last_frame-old_frame,b.count-a.count)))
+}
 impl StoragePowerSnapshot{
-    fn fresh()->Self{Self{schema:1,sources:Vec::new(),solar_links:Vec::new(),vehicles:[VehiclePowerFrontier::default();5]}}
+    fn fresh()->Self{Self{schema:1,sources:Vec::new(),solar_links:Vec::new(),vehicles:[VehiclePowerFrontier::default();5],robots:Vec::new()}}
+    fn fresh_robot()->Self{Self{schema:2,..Self::fresh()}}
+    pub(crate) fn robot_only(&self)->bool{self.schema==2}
     pub(crate) fn vehicles(&self)->&[VehiclePowerFrontier;5]{&self.vehicles}
+    pub(crate) fn robot_rows(&self)->impl Iterator<Item=(u32,f64,u64)>+'_{
+        self.robots.iter().map(|(id,r)|(*id,r.installed,r.count))
+    }
+    fn accepts_power(&self,id:ConsumerId)->bool{
+        if self.robot_only(){matches!(id,ConsumerId::Robot(i) if i<MAX_POWERED_ROBOTS as u32)}
+        else{self.schema==1&&matches!(id,ConsumerId::Vehicle(0..=4))}
+    }
+    fn delivery_capacity(&self)->u64{if self.robot_only(){MAX_POWERED_ROBOTS as u64}else{1}}
     fn source_mut(&mut self,id:BuildingId)->Result<&mut SourcePower,String>{
         let i=match self.sources.binary_search_by_key(&id,|(id,_)|*id){
             Ok(i)=>i,Err(i)=>{if self.sources.len()>=MAX_BUILDINGS{return Err("storage source evidence full".into());}
@@ -341,10 +417,22 @@ impl StoragePowerSnapshot{
         r.generated=power_add(r.generated,delta)?;r.gen_count=power_count(r.gen_count)?;r.last_gen=tick;Ok(())
     }
     fn installed(&mut self,read:PowerDeliveryRead)->Result<(),String>{
-        let ConsumerId::Vehicle(tier)=read.consumer else{return Err("storage power needs actual fleet consumer".into());};
-        let i=usize::try_from(tier).map_err(|_|"invalid vehicle consumer")?;
-        if i>=5||read.frame==0||self.vehicles.iter().any(|r|r.last_frame>=read.frame){return Err("duplicate/old storage installation frame".into());}
-        let mut next=self.vehicles[i];
+        if !self.accepts_power(read.consumer)||read.frame==0{return Err("foreign typed storage consumer".into());}
+        let (mut next,robot_index)=match read.consumer{
+            ConsumerId::Vehicle(tier)=>{
+                if self.vehicles.iter().any(|r|r.last_frame>=read.frame){return Err("duplicate/old storage installation frame".into());}
+                (self.vehicles[tier as usize],None)
+            }
+            ConsumerId::Robot(id)=>{
+                if read.installed_kwh.to_bits()!=read.withdrawn_kwh.to_bits(){return Err("robot use must settle actual consumed energy".into());}
+                let at=self.robots.binary_search_by_key(&id,|(key,_)|*key);
+                let next=match at{Ok(i)=>self.robots[i].1,Err(_)=>VehiclePowerFrontier::default()};
+                if next.last_frame>=read.frame||at.is_err()&&self.robots.len()>=MAX_POWERED_ROBOTS{
+                    return Err("duplicate/old/full robot receipt".into());
+                }
+                (next,Some(at))
+            }
+        };
         next.withdrawn=power_add(next.withdrawn,read.withdrawn_kwh)?;
         next.installed=power_add(next.installed,read.installed_kwh)?;
         next.count=power_count(next.count)?;next.last_frame=read.frame;
@@ -352,18 +440,34 @@ impl StoragePowerSnapshot{
         let r=self.source_mut(read.source)?;
         let withdrawn=power_add(r.withdrawn,read.withdrawn_kwh)?;let count=power_count(r.out_count)?;
         r.withdrawn=withdrawn;r.out_count=count;r.last_out=read.frame;
-        self.vehicles[i]=next;Ok(())
+        match (read.consumer,robot_index){
+            (ConsumerId::Vehicle(tier),None)=>self.vehicles[tier as usize]=next,
+            (ConsumerId::Robot(_),Some(Ok(i)))=>self.robots[i].1=next,
+            (ConsumerId::Robot(id),Some(Err(i)))=>self.robots.insert(i,(id,next)),
+            _=>return Err("invalid storage consumer index".into()),
+        }
+        Ok(())
     }
     fn validate(&self,supply:&GlobalSupply)->Result<(),String>{
         let tick=supply.last_tick.unwrap_or(0);
-        if self.schema!=1||self.sources.len()>MAX_BUILDINGS||self.sources.windows(2).any(|p|p[0].0>=p[1].0)
-            ||self.vehicles.iter().any(|r|!r.valid(tick)){return Err("invalid storage power evidence".into());}
-        let source_count=deadline_count(self.sources.iter().map(|(_,r)|(r.last_out,r.out_count)).collect())?;
-        let vehicle_count=deadline_count(self.vehicles.iter().map(|r|(r.last_frame,r.count)).collect())?;
+        if self.schema!=1&&self.schema!=2||self.sources.len()>MAX_BUILDINGS||self.sources.windows(2).any(|p|p[0].0>=p[1].0)
+            ||self.vehicles.iter().any(|r|!r.valid(tick))
+            ||(!self.robot_only()&&!self.robots.is_empty())
+            ||(self.robot_only()&&(self.vehicles.iter().any(|r|*r!=VehiclePowerFrontier::default())
+                ||self.robots.len()>MAX_POWERED_ROBOTS||self.robots.windows(2).any(|r|r[0].0>=r[1].0)
+                ||self.robots.iter().any(|(id,r)|*id>=MAX_POWERED_ROBOTS as u32||!r.valid(tick)||r.count==0||r.withdrawn.to_bits()!=r.installed.to_bits()))){
+            return Err("invalid storage power evidence".into());
+        }
+        let capacity=self.delivery_capacity();
+        let source_count=deadline_count(self.sources.iter().map(|(_,r)|(r.last_out,r.out_count)).collect(),capacity)?;
+        let consumer_count=deadline_count(if self.robot_only(){
+            self.robots.iter().map(|(_,r)|(r.last_frame,r.count)).collect()
+        }else{self.vehicles.iter().map(|r|(r.last_frame,r.count)).collect()},capacity)?;
         let source_total=self.sources.iter().map(|(_,r)|r.withdrawn).sum::<f64>();
-        let vehicle_total=self.vehicles.iter().map(|r|r.withdrawn).sum::<f64>();
-        if source_count!=vehicle_count||!energy_close(source_total,vehicle_total,source_count){
-            return Err("unmatched real storage source and vehicle withdrawals".into());
+        let consumer_total=if self.robot_only(){self.robots.iter().map(|(_,r)|r.withdrawn).sum::<f64>()}
+            else{self.vehicles.iter().map(|r|r.withdrawn).sum::<f64>()};
+        if source_count!=consumer_count||!energy_close(source_total,consumer_total,source_count){
+            return Err("unmatched real storage source and consumer withdrawals".into());
         }
         let actual_links:Vec<_>=supply.buildings.values().filter_map(|b| match b.kind{
             BuildKind::Solarzelle{speicher}=>Some((b.id,speicher)),_=>None}).collect();
@@ -380,7 +484,7 @@ impl StoragePowerSnapshot{
             let generator=supply.generator_power.as_ref().map(|g|g.generated_for_storage(*id)).transpose()?.unwrap_or_default();
             let operations=r.gen_count.checked_add(r.out_count).and_then(|n|n.checked_add(generator.count)).ok_or("storage evidence count overflow")?;
             let max_generated=supply.settings.solarzelle_kw*MAX_TICK_S/3600.*r.gen_count as f64;
-            let max_withdrawn=supply.settings.ladeleistung_kw*MAX_TICK_S/3600.*r.out_count as f64;
+            let max_withdrawn=supply.settings.ladeleistung_kw*MAX_TICK_S/3600.*r.out_count.min(r.last_out) as f64;
             // Initially all stores are empty. No solar panel => no generation;
             // observed actual retained energy (not nominal solar output)
             // must close against the genuine delivered stock.
@@ -430,22 +534,25 @@ impl StoragePowerSnapshot{
             }
         }
         let mut suffix=Vec::new();
-        for (a,b) in self.vehicles.iter().zip(new.vehicles){
-            if a.withdrawn>b.withdrawn||a.installed>b.installed||a.count>b.count{return Err("fleet storage transfer rollback".into());}
-            if a.count==b.count{
-                if a.withdrawn.to_bits()!=b.withdrawn.to_bits()||a.installed.to_bits()!=b.installed.to_bits()||a.last_frame!=b.last_frame{
-                    return Err("rewritten prior storage receipt".into());
+        if self.robot_only(){
+            for (id,a) in &self.robots{
+                let b=new.robots.get(new.robots.binary_search_by_key(id,|(id,_)|*id).map_err(|_|"robot storage receipt removed")?)
+                    .ok_or("robot storage receipt missing")?.1;
+                if let Some(row)=frontier_successor(*a,b,old_frame)?{suffix.push(row);}
+            }
+            for (id,b) in &new.robots{
+                if self.robots.binary_search_by_key(id,|(id,_)|*id).is_err(){
+                    if let Some(row)=frontier_successor(VehiclePowerFrontier::default(),*b,old_frame)?{suffix.push(row);}
                 }
-            }else{
-                if b.last_frame<=old_frame||b.withdrawn<=a.withdrawn{return Err("retroactive storage delivery".into());}
-                if b.installed-a.installed>b.withdrawn-a.withdrawn&&!energy_close(b.installed-a.installed,b.withdrawn-a.withdrawn,b.count){
-                    return Err("storage installation exceeds new withdrawal".into());
-                }
-                suffix.push((b.last_frame-old_frame,b.count-a.count));
+            }
+        }else{
+            for (a,b) in self.vehicles.iter().zip(new.vehicles){
+                if let Some(row)=frontier_successor(*a,b,old_frame)?{suffix.push(row);}
             }
         }
-        if deadline_count(suffix)?!=deadline_count(source_suffix)?{
-            return Err("storage source/vehicle successor count mismatch".into());
+        let capacity=self.delivery_capacity();
+        if deadline_count(suffix,capacity)?!=deadline_count(source_suffix,capacity)?{
+            return Err("storage source/consumer successor count mismatch".into());
         }
         Ok(())
     }
@@ -537,8 +644,20 @@ impl GlobalSupply {
         if self.storage_power.is_some()||self.last_tick.is_some()||!self.buildings.is_empty(){return Err("storage power needs fresh actual industry".into());}
         self.storage_power=Some(StoragePowerSnapshot::fresh());Ok(())
     }
+    pub(crate) fn enable_robot_power(&mut self)->Result<(),String>{
+        if self.storage_power.is_some()||self.last_tick.is_some()||!self.buildings.is_empty(){return Err("robot power needs fresh actual industry".into());}
+        self.storage_power=Some(StoragePowerSnapshot::fresh_robot());Ok(())
+    }
     pub(crate) fn restore_storage_power(&mut self,snap:StoragePowerSnapshot)->Result<(),String>{
-        if self.storage_power.is_some()||self.awaiting_power.is_some()||!self.pending.is_empty(){return Err("storage proof needs detached installation".into());}
+        self.restore_selected_power(snap,false)
+    }
+    pub(crate) fn restore_robot_power(&mut self,snap:StoragePowerSnapshot)->Result<(),String>{
+        self.restore_selected_power(snap,true)
+    }
+    fn restore_selected_power(&mut self,snap:StoragePowerSnapshot,robot_only:bool)->Result<(),String>{
+        if self.storage_power.is_some()||self.awaiting_power.is_some()||!self.pending.is_empty()||snap.robot_only()!=robot_only{
+            return Err("storage proof needs matching explicit detached power profile".into());
+        }
         snap.validate(self)?;self.storage_power=Some(snap);Ok(())
     }
     pub(crate) fn storage_power_snapshot(&self)->Result<Option<StoragePowerSnapshot>,String>{
@@ -718,9 +837,9 @@ impl GlobalSupply {
     }
 
     pub(crate) fn consume_power_grant(&mut self,grant:ServiceGrant)->Result<ConsumedServiceGrant,String>{
-        let ServiceNeed::PowerKwh(amount)=grant.delivered else{return Err("only actual kWh grants may charge vehicles".into());};
-        if self.storage_power.is_none()||self.awaiting_power.is_some()||self.last_tick!=Some(grant.tick)
-            ||!Arc::ptr_eq(&self.owner,&grant.owner)||!matches!(grant.consumer,ConsumerId::Vehicle(0..=4))
+        let ServiceNeed::PowerKwh(amount)=grant.delivered else{return Err("only actual kWh grants may power consumers".into());};
+        if !self.storage_power.as_ref().is_some_and(|p|p.accepts_power(grant.consumer))||self.awaiting_power.is_some()||self.last_tick!=Some(grant.tick)
+            ||!Arc::ptr_eq(&self.owner,&grant.owner)
             ||grant.source!=grant.tap||!amount.is_finite()||amount<=0.
             ||!self.pending.remove(&(grant.consumer,Commodity::Power)){
             return Err("foreign or unsettled actual power grant".into());
@@ -822,9 +941,9 @@ impl GlobalSupply {
         {
             return Err("invalid or duplicate service demand".into());
         }
-        if self.storage_power.is_some()&&(tick==0||sorted.len()>1||sorted.iter().any(|r|
-            !matches!(r.consumer,ConsumerId::Vehicle(0..=4))||!matches!(r.need,ServiceNeed::PowerKwh(_)))){
-            return Err("storage mode accepts one actual typed vehicle power demand per frame".into());
+        if self.storage_power.as_ref().is_some_and(|p|tick==0||sorted.len()>p.delivery_capacity() as usize
+            ||sorted.iter().any(|r|!p.accepts_power(r.consumer)||!matches!(r.need,ServiceNeed::PowerKwh(_)))){
+            return Err("storage mode rejects demand outside selected typed consumer profile".into());
         }
         let power_cap = self.settings.ladeleistung_kw * dt_s / 3600.0;
         let gas_cap = self.settings.gas_l_pro_s * dt_s;
@@ -1174,5 +1293,70 @@ mod generator_domain_source_regressions{
         let next=restored.tick(2,1.,0.,&[]).unwrap();assert_ne!(next.generator_flow[0].generator,first.generator_flow[0].generator);
         generator.validate_successor(restored.generator_snapshot().unwrap().unwrap(),1).unwrap();
         let paused=restored.tick(3,0.,0.,&[]).unwrap();assert!(paused.generator_flow.is_empty()&&paused.gas_flow.is_empty());
+    }
+}
+
+
+#[cfg(test)]
+mod e288_robot_power_source_tests{
+    use super::*;
+    fn ground(m:f64)->DVec3{let angle=m/2000.;DVec3::new(angle.sin(),angle.cos(),0.)*2000.}
+    #[test]
+    fn legacy_storage_bytes_are_unchanged_in_nested_postcard_and_new_schema_is_distinct(){
+        let old=StoragePowerSnapshot::fresh();
+        let historical=postcard::to_stdvec(&(1u16,&old.sources,&old.solar_links,&old.vehicles,71u32)).unwrap();
+        let current=postcard::to_stdvec(&(&old,71u32)).unwrap();
+        assert_eq!(historical,current);
+        let (decoded,tail)=postcard::from_bytes::<(StoragePowerSnapshot,u32)>(&historical).unwrap();
+        assert!(!decoded.robot_only());assert_eq!(tail,71);
+        let new=StoragePowerSnapshot::fresh_robot();
+        let bytes=postcard::to_stdvec(&(&new,71u32)).unwrap();
+        assert_ne!(bytes,historical);
+        let (decoded,tail)=postcard::from_bytes::<(StoragePowerSnapshot,u32)>(&bytes).unwrap();
+        assert!(decoded.robot_only());assert_eq!(tail,71);
+    }
+    #[test]
+    fn two_paid_robot_demands_share_one_source_cap_and_never_admit_a_car(){
+        let mut settings=SupplySettings::from_toml(include_str!("../../assets/balancing.toml")).unwrap();
+        settings.ladeleistung_kw=36.;
+        let mut s=GlobalSupply::new(settings.clone(),2000.).unwrap();
+        s.enable_robot_power().unwrap();
+        let buy=|s:&mut GlobalSupply,seq,kind,at|{
+            let quote=s.quote(ground(0.),ground(at),kind,|_,_,_|true).unwrap();
+            s.confirm_purchase(quote,OrderId{player:0,seq},ground(0.),|_,_,_|true,|_,_|Ok(())).unwrap()
+        };
+        let store=buy(&mut s,1,BuildKind::Speicher,0.);
+        buy(&mut s,2,BuildKind::Solarzelle{speicher:store},10.);
+        let demand=|consumer|ServiceRequest{consumer,ground:ground(2.),need:ServiceNeed::PowerKwh(0.008)};
+        let requests=[demand(ConsumerId::Robot(0)),demand(ConsumerId::Robot(1))];
+        let night=s.tick(1,1.,0.,&requests).unwrap();
+        assert!(night.grants.is_empty()&&night.solar_flow.is_empty()&&night.storage_flow.is_empty());
+        assert_eq!(s.stored_kwh(store),Some(0.));
+        assert!(s.tick(2,1.,1.,&[demand(ConsumerId::Vehicle(0))]).is_err());
+        assert_eq!(s.last_tick(),Some(1));
+        let before=s.storage_power_snapshot().unwrap().unwrap();
+        let day=s.tick(2,1.,1.,&requests).unwrap();
+        assert_eq!(day.grants.len(),2);
+        let mut actual_total=0.;
+        for grant in day.grants{
+            let consumed=s.consume_power_grant(grant).unwrap();
+            let delivered=consumed.delivered_kwh();
+            let installed=consumed.confirm_installed(delivered).unwrap();
+            let read=s.confirm_power_install(installed).unwrap();
+            assert!(matches!(read.consumer,ConsumerId::Robot(_)));
+            actual_total+=read.withdrawn_kwh;
+        }
+        assert!(actual_total>0.008&&actual_total<=settings.ladeleistung_kw/3600.);
+        let proof=s.storage_power_snapshot().unwrap().unwrap();
+        assert!(proof.vehicles().iter().all(|r|*r==VehiclePowerFrontier::default()));
+        assert_eq!(proof.robot_rows().count(),2);
+        before.validate_successor(&proof,1).unwrap();
+        assert!(before.validate_successor(&proof,2).is_err());
+        let snapshot=s.snapshot().unwrap();
+        let mut restored=GlobalSupply::restore_snapshot(snapshot,&settings,2000.,|_,_|true,|_,_|true).unwrap();
+        assert!(restored.restore_storage_power(proof.clone()).is_err());
+        restored.restore_robot_power(proof).unwrap();
+        assert_eq!(s.stored_kwh(store),restored.stored_kwh(store));
+        assert!(restored.tick(2,1.,1.,&requests).is_err());
     }
 }

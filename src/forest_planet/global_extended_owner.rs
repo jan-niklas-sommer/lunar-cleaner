@@ -4,7 +4,7 @@
 use crate::{
     fleet::{Fleet, Garage, GarageSpend, GarageSpendKind},
     fleet_profiles::{FleetProfiles,FleetResearchFactors,ValidatedGarageLedger},
-    global_automation::{JobId,Robot,RobotId,RobotKind,RobotQuote,WorkIntent,WorkPermit},
+    global_automation::{JobId,Robot,RobotId,RobotKind,RobotPowerTerms,RobotQuote,WorkIntent,WorkPermit},
     global_checkpoint::{CheckpointContext,CheckpointExpectation},
     global_extended_checkpoint::{self,ExtendedCapture,ExtendedCheckpoint,ExtendedLoaded,ExtendedProfiles,
         CompactExtendedCheckpointRead,CompactExtendedLoaded,COMPACT_EXTENDED_FROST_LIMITS,
@@ -56,7 +56,7 @@ fn load_profiles_with_storage(root:&Path,select:ExtendedSelection,storage_power:
     // the exact external receipt/end-of-frame hooks below, not a local rate.
     let path=root.join("balancing.toml");
     let balance=fs::read_to_string(&path).map_err(|e|format!("{}: {e}",path.display()))?;
-    let industry=select.industry.then(||IndustrySettings::from_toml(&balance)).transpose()?;
+    let mut industry=select.industry.then(||IndustrySettings::from_toml(&balance)).transpose()?;
     let research=select.research.map(|which|match which {
         ResearchProfileSource::Balancing=>FrozenResearchProfile::from_toml(&balance),
         ResearchProfileSource::Standard|ResearchProfileSource::PlaytestKompakt=>{
@@ -84,6 +84,13 @@ fn load_profiles_with_storage(root:&Path,select:ExtendedSelection,storage_power:
         FrozenIndustryEnvironment::from_toml(&balance,day.as_deref().unwrap_or(&balance))
     }).transpose()?;
     let fleet=select.fleet.then(||FleetProfiles::from_toml(&balance)?.for_global_field(FINE_FACE_RESOLUTION)).transpose()?;
+    // E288: the selected current source root carries both the energy-free
+    // Fleet and robot-only allocation on the existing storage distribution.
+    // Absent historical capability retains its previous frozen identity.
+    if storage_power&&fleet.as_ref().is_some_and(FleetProfiles::energy_free_players){
+        let terms=RobotPowerTerms::from_toml(&balance)?;
+        industry=Some(industry.take().ok_or("robot power needs actual industry")?.with_robot_power_terms(terms)?);
+    }
     Ok(ExtendedProfiles{industry,industry_environment,research,fleet,progress_stats:select.progress_stats,world_time:select.world_time,
         configured_heat:select.configured_heat,storage_power,normal_scene:None,station:None,jetpack:None,network_industry_topology_v15:false,network_hd_scene:None})
 }
@@ -194,6 +201,7 @@ impl PreparedStationProfile{
     pub(crate) fn station_selection(&self)->&FrozenStationSelection{self.profiles.station.as_ref().expect("actual prepared station selection")}
     pub(crate) fn fleet_profile(&self)->&FleetProfiles{self.profiles.fleet.as_ref().expect("actual prepared station Fleet")}
     pub(crate) fn combined_station_industry_enabled(&self)->bool{self.profiles.industry.is_some()&&self.profiles.storage_power}
+    pub(crate) fn robot_power_enabled(&self)->bool{self.profiles.industry.as_ref().is_some_and(IndustrySettings::robot_power_enabled)}
     fn validate_context(&self,start:&SessionStart<'_>,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank)->Result<(),String>{
         let root=start.asset_root.canonicalize().map_err(|e|e.to_string())?;
         let mut actual=FrozenNormalSceneTerms::verified(start.terrain,start.layout,start.spawn.direction,start.asset_root,&self.plan,bank)?;
@@ -211,6 +219,20 @@ impl PreparedStationProfile{
         if let Some(selected)=self.profiles.jetpack{
             if FrozenJetpackProfile::load(start.asset_root,&start.spawn.movement_settings)?!=selected{
                 return Err("changed actual prepared original Jetpack terms".into());
+            }
+        }
+        if self.robot_power_enabled(){
+            // Revalidate the exact root terms before constructing fresh or
+            // restoring a checkpoint; never enable a new mode by save data.
+            let balance=fs::read_to_string(root.join("balancing.toml")).map_err(|e|e.to_string())?;
+            let terms=RobotPowerTerms::from_toml(&balance)?;
+            let current=FleetProfiles::from_toml(&balance)?.for_global_field(FINE_FACE_RESOLUTION)?;
+            let mut industry=IndustrySettings::from_toml(&balance)?.with_robot_power_terms(terms)?;
+            if let Some(generator)=self.generator_terms(){industry=industry.with_generator_terms(generator)?;}
+            if !current.energy_free_players()
+                ||postcard::to_stdvec(&current).map_err(|e|e.to_string())?!=postcard::to_stdvec(self.fleet_profile()).map_err(|e|e.to_string())?
+                ||industry.frozen_identity_bytes()?!=self.profiles.industry.as_ref().ok_or("selected robot power industry missing")?.frozen_identity_bytes()?{
+                return Err("changed selected E288 source terms".into());
             }
         }
         if let Some(selected)=self.generator_terms(){
@@ -1031,6 +1053,7 @@ impl ExtendedSessionOwner {
     pub(crate) fn world_identity(&self)->WorldIdentity{self.world}
     pub(crate) fn fleet_profile(&self)->Option<&FleetProfiles>{self.profiles.fleet.as_ref()}
     pub(crate) fn industry(&self)->Option<&IndustryState>{self.industry.as_ref()}
+    pub(crate) fn robot_power_enabled(&self)->bool{self.profiles.industry.as_ref().is_some_and(IndustrySettings::robot_power_enabled)}
     pub(crate) fn storage_power_enabled(&self)->bool{self.profiles.storage_power}
     pub(crate) fn combined_station_industry_enabled(&self)->bool{
         self.profiles.station.is_some()&&self.profiles.industry.is_some()&&self.profiles.storage_power
@@ -1375,6 +1398,7 @@ impl ExtendedSessionOwner {
         let key=match (offer.kind(),admission) {
             (GarageSpendKind::Purchase,Some(token))=>GarageDebitKey::Purchase(token),
             (GarageSpendKind::Charge{..},None)=>{
+                if self.fleet_profile().is_some_and(FleetProfiles::energy_free_players){return Err("E288 player vehicles have no charging".into());}
                 let actual=bridge.extended_active_frame().filter(|f|f.simulated_dt_s>0.0)
                     .ok_or("charge requires actual positive confirmed owner frame")?;
                 if frame!=Some(actual){return Err("foreign vehicle charge frame".into());}

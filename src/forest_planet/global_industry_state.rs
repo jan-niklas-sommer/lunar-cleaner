@@ -3,7 +3,7 @@
 //! No save file, alternate wallet, frost ownership or old-save migration.
 use crate::{
     global_automation::{AutomationSnapshot, GlobalAutomation, JobId, Robot, RobotId, RobotKind,
-        RobotQuote, RobotSettings, WorkIntent, WorkPermit, MAX_ROUTE_CELLS},
+        RobotQuote, RobotSettings, RobotPowerTerms, WorkIntent, WorkPermit, MAX_ROUTE_CELLS, MAX_ROBOTS},
     global_supply::{BuildKind,BuildLinks,BuildQuote, Building, BuildingId, ConsumerId, GasFieldId,
         GlobalSupply,OrderId,ServiceNeed,ServiceRequest,SupplySettings,SupplySnapshot,MAX_TICK_S,
         ConsumedServiceGrant,InstalledServiceGrant,PowerDeliveryRead,StoragePowerSnapshot,GeneratorDeliveryRead,
@@ -24,6 +24,7 @@ pub(crate) use industry_view::{IndustryView,IndustryViewTerms,IndustryBuildingRe
     IndustryStructuralRead,IndustryBuildingPlacement,MAX_INDUSTRY_VIEW_BYTES};
 pub const INDUSTRY_SCHEMA: u16 = 1;
 const GENERATOR_INDUSTRY_SCHEMA:u16=2;
+const ROBOT_POWER_IDENTITY_SCHEMA:u16=3;
 // Selected actual original source must also be verified by the outer profile
 // and native geometry. The immutable asset record is not an import proof.
 pub(crate) const GAS_GENERATOR_MODEL_PATH:&str="models/supply/gasgenerator.glb";
@@ -38,10 +39,17 @@ pub struct IndustrySettings {
     pub supply: SupplySettings,
     pub robots: RobotSettings,
     generator:Option<FrozenGasGeneratorTerms>,
+    robot_power:Option<RobotPowerTerms>,
 }
 impl IndustrySettings {
     pub fn frozen_identity_bytes(&self) -> Result<Vec<u8>, String> {
-        if let Some(generator)=self.generator{
+        if let Some(terms)=self.robot_power{
+            terms.validate()?;
+            let generator=self.generator.map(|g|g.frozen_identity_bytes()).transpose()?;
+            postcard::to_stdvec(&(ROBOT_POWER_IDENTITY_SCHEMA,&self.supply,&self.robots,terms,
+                generator.map(|bytes|(bytes,GAS_GENERATOR_MODEL_PATH,GAS_GENERATOR_MODEL_BYTES,GAS_GENERATOR_MODEL_GIT_BLOB))))
+                .map_err(|e|e.to_string())
+        }else if let Some(generator)=self.generator{
             postcard::to_stdvec(&(GENERATOR_INDUSTRY_SCHEMA,&self.supply,&self.robots,generator.frozen_identity_bytes()?,
                 GAS_GENERATOR_MODEL_PATH,GAS_GENERATOR_MODEL_BYTES,GAS_GENERATOR_MODEL_GIT_BLOB)).map_err(|e|e.to_string())
         }else{
@@ -52,7 +60,7 @@ impl IndustrySettings {
     pub fn from_toml(source: &str) -> Result<Self, String> {
         Ok(Self {
             supply: SupplySettings::from_toml(source)?,
-            robots: RobotSettings::from_toml(source)?,generator:None,
+            robots: RobotSettings::from_toml(source)?,generator:None,robot_power:None,
         })
     }
     /// Only an explicit selected outer profile may call this, after actual
@@ -62,6 +70,13 @@ impl IndustrySettings {
         terms.frozen_identity_bytes()?;self.generator=Some(terms);Ok(self)
     }
     pub(crate) fn generator_terms(&self)->Option<FrozenGasGeneratorTerms>{self.generator}
+    /// Select only on a fresh explicitly versioned outer world/slot. A TOML
+    /// table alone never powers an old save or testfield profile.
+    pub(crate) fn with_robot_power_terms(mut self,terms:RobotPowerTerms)->Result<Self,String>{
+        if self.robot_power.is_some(){return Err("robot power profile already selected".into());}
+        terms.validate()?;self.robot_power=Some(terms);Ok(self)
+    }
+    pub(crate) fn robot_power_enabled(&self)->bool{self.robot_power.is_some()}
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum IndustryItem {
@@ -220,10 +235,35 @@ impl IndustryState {
     pub fn supply(&self) -> &GlobalSupply { &self.supply }
     pub(crate) fn generator_enabled(&self)->bool{self.supply.generator_enabled()}
     pub(crate) fn generator_terms(&self)->Option<FrozenGasGeneratorTerms>{self.settings.generator_terms()}
-    pub(crate) fn enable_storage_power(&mut self)->Result<(),String>{self.supply.enable_storage_power()}
-    pub(crate) fn restore_storage_power(&mut self,snap:StoragePowerSnapshot)->Result<(),String>{self.supply.restore_storage_power(snap)}
+    pub(crate) fn robot_power_enabled(&self)->bool{self.settings.robot_power_enabled()}
+    pub(crate) fn enable_storage_power(&mut self)->Result<(),String>{
+        if self.robot_power_enabled(){self.supply.enable_robot_power()}else{self.supply.enable_storage_power()}
+    }
+    fn validate_robot_power_rows(&self,snap:&StoragePowerSnapshot)->Result<(),String>{
+        if self.robot_power_enabled()!=snap.robot_only(){return Err("foreign selected robot power snapshot".into());}
+        if let Some(terms)=self.settings.robot_power{
+            for (id,energy,count) in snap.robot_rows(){
+                let robot=self.robots.robots().get(&RobotId(id)).ok_or("robot power receipt missing actual paid robot")?;
+                let max=terms.kwh(robot.kind,MAX_TICK_S)*count as f64;
+                let eps=4.*(count as f64+64.)*f64::EPSILON;
+                if !energy.is_finite()||energy<=0.||!max.is_finite()||eps>=1e-4||energy-max>max*eps{
+                    return Err("robot power receipt exceeds frozen operating demand".into());
+                }
+            }
+        }
+        Ok(())
+    }
+    pub(crate) fn restore_storage_power(&mut self,snap:StoragePowerSnapshot)->Result<(),String>{
+        self.validate_robot_power_rows(&snap)?;
+        if self.robot_power_enabled(){self.supply.restore_robot_power(snap)}else{self.supply.restore_storage_power(snap)}
+    }
     pub(crate) fn storage_power_evidence(&self)->Option<&StoragePowerSnapshot>{self.supply.storage_power_evidence()}
-    pub(crate) fn storage_power_snapshot(&self)->Result<Option<StoragePowerSnapshot>,String>{self.supply.storage_power_snapshot()}
+    pub(crate) fn storage_power_snapshot(&self)->Result<Option<StoragePowerSnapshot>,String>{
+        let snap=self.supply.storage_power_snapshot()?;
+        if let Some(s)=snap.as_ref(){self.validate_robot_power_rows(s)?;}
+        else if self.robot_power_enabled(){return Err("selected robot power proof missing".into());}
+        Ok(snap)
+    }
     pub fn robots(&self) -> &GlobalAutomation { &self.robots }
     pub fn last_tick(&self) -> Option<u64> { self.last_tick }
     pub(crate) fn checkpoint_order_frontier(&self)->[Option<u32>;2] {self.order_frontier}
@@ -371,13 +411,54 @@ impl IndustryState {
         {
             return Err("replayed or mixed industry tick frontier".into());
         }
-        let requests = owner.service_requests(tick,dt_s)?;
+        // E288: use the *actual* scene-tested permits once as an upper
+        // bound, then fund those same paid robots, not a second list of
+        // arbitrary UI power requests. The existing scene also prepares
+        // the authoritative traverse/contact witnesses inside this call.
+        let mut robot_plan=if let Some(terms)=self.settings.robot_power{
+            if !self.supply.storage_power_evidence().is_some_and(|p|p.robot_only()){
+                return Err("selected robot operating power requires actual storage proof".into());
+            }
+            let geometry=owner.work_permits(tick,dt_s,self.robots.robots())?;
+            if geometry.len()>MAX_ROBOTS{return Err("too many robot geometry permits".into());}
+            let mut seen=BTreeSet::new();
+            let mut plan=BTreeMap::new();
+            for permit in geometry{
+                let robot=self.robots.robots().get(&permit.robot).ok_or("permit for unknown paid robot")?;
+                if !permit.seconds.is_finite()||!(0.0..=dt_s).contains(&permit.seconds)||!seen.insert(permit.robot){
+                    return Err("invalid or duplicate robot geometry permit".into());
+                }
+                let wanted=terms.kwh(robot.kind,permit.seconds);
+                if wanted>0.&&wanted.is_finite()&&robot.needs_operating_power(owner.frost()){
+                    plan.insert(permit.robot,(robot.kind,permit.seconds,
+                        ServiceRequest{consumer:ConsumerId::Robot(permit.robot.0),ground:robot.ground,need:ServiceNeed::PowerKwh(wanted)}));
+                }
+            }
+            Some(plan)
+        }else{None};
+        let requests=if let Some(plan)=robot_plan.as_ref(){plan.values().map(|(_,_,request)|*request).collect()}
+            else{owner.service_requests(tick,dt_s)?};
         let frame=self.supply.tick_with_local_sunlight(tick,dt_s,&requests,sunlight)?;
         // Supply has now changed: all subsequent errors fault this owner.
         let result = (|| {
             let mut installed_power=Vec::new();
+            let mut funded_permits=Vec::new();
             for grant in frame.grants{
-                if self.supply.storage_power_enabled(){
+                if let (Some(terms),Some(plan))=(self.settings.robot_power,robot_plan.as_mut()){
+                    let actual=self.supply.consume_power_grant(grant)?;
+                    let ConsumerId::Robot(id)=actual.consumer() else{return Err("player fleet may not draw storage power".into());};
+                    let (kind,seconds,_)=plan.remove(&RobotId(id)).ok_or("foreign/repeated robot operating grant")?;
+                    let used=actual.delivered_kwh();
+                    let funded=terms.seconds(kind,used,seconds);
+                    // The robot has no invisible accumulated battery. This
+                    // power is consumed by this frame's operating attempt;
+                    // any geometric block after the offer does not create
+                    // credit for a future frame or a second thaw receipt.
+                    let installed=actual.confirm_installed(used)?;
+                    let confirmed=self.supply.confirm_power_install(installed)?;
+                    installed_power.push(confirmed);
+                    if funded>0.{funded_permits.push(WorkPermit{robot:RobotId(id),seconds:funded});}
+                }else if self.supply.storage_power_enabled(){
                     let actual=self.supply.consume_power_grant(grant)?;
                     let installed=owner.apply_service_grant(actual)?;
                     let confirmed=self.supply.confirm_power_install(installed)?;
@@ -387,7 +468,7 @@ impl IndustryState {
                     owner.apply_service(t,consumer,delivered)?;
                 }
             }
-            let permits = owner.work_permits(tick,dt_s,self.robots.robots())?;
+            let permits=if robot_plan.is_some(){funded_permits}else{owner.work_permits(tick,dt_s,self.robots.robots())?};
             let intents=self.robots.advance_with_contact(
                 tick,dt_s,owner.frost(),&permits,route_factor,
                 |id,kind,from,toward,seconds|owner.traverse_robot(id,kind,from,toward,seconds),
@@ -483,6 +564,7 @@ impl IndustryState {
         if self.last_tick != self.supply.last_tick() || self.last_tick != self.robots.last_tick() {
             return Err("mixed industry checkpoint tick frontier".into());
         }
+        if self.robot_power_enabled(){self.storage_power_snapshot()?;}
         let generator=self.supply.generator_snapshot()?;
         if generator.is_some()!=self.settings.generator.is_some(){return Err("industry generator selection/evidence mismatch".into());}
         let snapshot = IndustrySnapshot {

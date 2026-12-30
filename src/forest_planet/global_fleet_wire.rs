@@ -67,9 +67,12 @@ impl FleetWireLimits {
     pub(crate) fn profile_id(&self)->u64{self.profile}
     pub(crate) fn from_frozen_terms(profile:u64,radius_m:f64,terms:[FrozenTierTerms;5])->Result<Self,String>{
         if profile==0||!radius_m.is_finite()||!(1.0..=1.0e12).contains(&radius_m) {return Err("fleet frozen world/profile invalid".into());}
+        let energy_free=terms[0].capacity_kwh.to_bits()==0.0_f64.to_bits();
         let mut tiers=[TierLimit{speed:0.,altitude:0.,battery:0.,heating:false,visual_span_m:0.};5];
         for (i,p) in terms.into_iter().enumerate(){
-            if p.tier!=FleetTier::ALL[i] || ![p.travel_speed_m_s,p.capacity_kwh].into_iter().all(|v|v.is_finite()&&v>0.)
+            if p.tier!=FleetTier::ALL[i] || !p.travel_speed_m_s.is_finite()||p.travel_speed_m_s<=0.
+                || (if energy_free {p.capacity_kwh.to_bits()!=0.0_f64.to_bits()}
+                    else {!p.capacity_kwh.is_finite()||p.capacity_kwh<=0.})
                 || ![p.max_altitude_m,p.width_m,p.aim_m,p.front_fan_m,p.front_lead_m].into_iter().all(|v|v.is_finite()&&v>=0.)
                 || !p.front_z_m.is_finite()||!p.aux_y_m.is_finite()||!p.aux_z_m.is_finite()
                 // Match current actual VehicleProfile::can_heat() exactly.
@@ -156,7 +159,9 @@ impl FleetRigPose {
         if self.generation==0||!l.body_point(self.origin_body)||!unit(forward)||!unit(up)
             ||forward.dot(up).abs()>DIRECTION_EPS||up.dot(origin.normalize())<=0.
             ||!bounded(self.altitude_m,0.,p.altitude)||!bounded(self.speed_m_s,-p.speed,p.speed)
-            ||!bounded(self.steer,-1.,1.)||!bounded(self.battery_kwh,0.,p.battery){
+            ||!bounded(self.steer,-1.,1.)
+            || (if p.battery==0. {self.battery_kwh.to_bits()!=0.0_f64.to_bits()}
+                else {!bounded(self.battery_kwh,0.,p.battery)}) {
             return Err("invalid actual fleet chassis/profile read".into());
         }
         let work=self.work;
@@ -386,6 +391,21 @@ mod tests {
     fn rig(tier:FleetTier,generation:u64)->FleetRigPose{FleetRigPose{generation,tier,origin_body:[0.,2000.,0.],
         forward:[0.,0.,-1.],up:[0.,1.,0.],altitude_m:0.,speed_m_s:0.,steer:0.,battery_kwh:10.,work:default_work()}}
     fn default_work()->FleetVisualWork{FleetVisualWork::default()}
+    #[test]
+    fn energy_free_wire_accepts_only_exact_zero_and_preserves_five_tiers() {
+        let mut rows=terms();
+        for row in &mut rows {row.capacity_kwh=0.;}
+        let l=FleetWireLimits::from_frozen_terms(11,2000.,rows).unwrap();
+        for tier in FleetTier::ALL {
+            let zero=FleetRigPose{battery_kwh:0.,..rig(tier,1)};
+            assert!(zero.check(&l,true).is_ok());
+            for value in [f64::NAN,-0.,-0.00000001,0.00000001,10.] {
+                assert!(FleetRigPose{battery_kwh:value,..zero}.check(&l,true).is_err());
+            }
+        }
+        rows[1].capacity_kwh=1.;
+        assert!(FleetWireLimits::from_frozen_terms(11,2000.,rows).is_err());
+    }
     #[test]
     fn subscription_and_failed_send_never_consume_pose_sequence(){
         let b=binding(1);let mut h=HostFleetLane::new(b,limits()).unwrap();let mut g=GuestFleetLane::new(b,limits()).unwrap();

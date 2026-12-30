@@ -9,7 +9,7 @@ use bevy::math::DVec3;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::Arc};
 
-pub(crate) const MAX_ROBOTS: usize = 64;
+pub(crate) const MAX_ROBOTS: usize = crate::global_supply::MAX_POWERED_ROBOTS;
 pub(crate) const MAX_ROUTE_CELLS: usize = 2048;
 const SCANS_PER_TICK: usize = 16;
 pub(crate) const MAX_TICK_S: f64 = 1.0; // bounded frame work, not a balance rate
@@ -81,6 +81,12 @@ pub struct Robot {
 impl Robot {
     pub fn job(&self) -> Option<JobId> { self.job.as_ref().map(|j| j.id) }
     pub(crate) fn route(&self)->Option<&[FrostCell]>{self.job.as_ref().map(|j|j.route.as_slice())}
+    /// Paid operating request only for a live unpaused job. When the same
+    /// bounded retirement scan will complete the route, no power is drawn.
+    pub(crate) fn needs_operating_power(&self,frost:&FrostSurface)->bool{
+        self.job.as_ref().is_some_and(|job|!job.paused&&!job.remaining.is_empty()&&
+            (job.remaining.len()>SCANS_PER_TICK||job.remaining.iter().any(|&cell|frost.frost_cell(cell)!=Some(0))))
+    }
 }
 /// Read-only current frozen price and exact proposed spawn; cannot authorize
 /// a payment or survive a changed spawn/ID/scene. Actual buy still validates.
@@ -88,6 +94,41 @@ impl Robot {
 pub(crate) struct RobotQuote {
     pub id:RobotId,pub kind:RobotKind,pub ground:DVec3,pub euros:f64,
     pub width_m:f64,pub speed_m_s:f64,
+}
+/// Explicit E288 fresh-profile terms. Kept outside the historical serialized
+/// RobotSettings/RobotRow so old saves cannot silently become powered jobs.
+/// kW is total operating draw while moving or melting, never a thaw rate.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RobotPowerTerms {
+    kleiner_roboter_kw: f64,
+    grosser_roboter_kw: f64,
+}
+impl RobotPowerTerms {
+    pub(crate) fn from_toml(source:&str)->Result<Self,String>{
+        #[derive(Deserialize)]
+        struct Config { waldroboter_strom:RobotPowerTerms }
+        let terms=toml::from_str::<Config>(source).map_err(|e|e.to_string())?.waldroboter_strom;
+        terms.validate()?;Ok(terms)
+    }
+    pub(crate) fn validate(self)->Result<(),String>{
+        if [self.kleiner_roboter_kw,self.grosser_roboter_kw].iter()
+            .any(|v|!v.is_finite()||*v<=0.||*v/3600.<=0.){
+            return Err("invalid actual robot operating kW in waldroboter_strom".into());
+        }
+        Ok(())
+    }
+    pub(crate) fn kw(self,kind:RobotKind)->f64{
+        match kind{RobotKind::Small=>self.kleiner_roboter_kw,RobotKind::Large=>self.grosser_roboter_kw}
+    }
+    pub(crate) fn kwh(self,kind:RobotKind,seconds:f64)->f64{(self.kw(kind)/3600.)*seconds}
+    pub(crate) fn seconds(self,kind:RobotKind,delivered:f64,requested_s:f64)->f64{
+        let rate=self.kw(kind)/3600.;
+        let mut seconds=(delivered/rate).min(requested_s);
+        // Keep representable permitted time strictly within the source grant.
+        if self.kwh(kind,seconds)>delivered && seconds>0.{seconds=f64::from_bits(seconds.to_bits()-1);}
+        if seconds.is_finite()&&seconds>=0.&&self.kwh(kind,seconds)<=delivered{seconds}else{0.}
+    }
 }
 /// Work duration accepted by the actual host service/operating policy for
 /// this robot in this frame. Old robot profiles expose NO robot kW/litre
@@ -609,5 +650,41 @@ mod remaining_brush_source_tests{
         assert_eq!(frost.frost_cell(inside),Some(0));
         assert!(!brush_has_work(&frost,center,0.5,&VecDeque::from([inside,outside])));
         assert!(frost.frost_cell(outside).unwrap()>0);
+    }
+}
+
+
+#[cfg(test)]
+mod e288_robot_operating_sources{
+    use super::*;
+    #[test]
+    fn explicit_kw_bounds_permit_and_empty_storage_waits_before_resume(){
+        let terms=RobotPowerTerms::from_toml("[waldroboter_strom]\nkleiner_roboter_kw=4.0\ngrosser_roboter_kw=18.0").unwrap();
+        assert!(RobotPowerTerms::from_toml("[waldroboter_strom]\nkleiner_roboter_kw=0.0\ngrosser_roboter_kw=18.0").is_err());
+        for kind in [RobotKind::Small,RobotKind::Large]{
+            let offered=terms.kwh(kind,0.25);
+            let seconds=terms.seconds(kind,offered,0.8);
+            assert!(seconds>0.249&&seconds<=0.25&&terms.kwh(kind,seconds)<=offered);
+            assert_eq!(terms.seconds(kind,0.,1.),0.);
+        }
+        let frost=FrostSurface::new(2000.,crate::thaw::FINE_FACE_RESOLUTION).unwrap();
+        let settings=RobotSettings::from_toml(include_str!("../../assets/balancing.toml")).unwrap();
+        let mut robots=GlobalAutomation::new(settings,&frost).unwrap();
+        let start=DVec3::Y;
+        let id=robots.buy_robot(RobotKind::Small,start,OrderId{player:0,seq:1},|_,_|true,|_,_|Ok(())).unwrap();
+        let route=[(start+DVec3::X*0.005).normalize(),(start+DVec3::X*0.01).normalize()]
+            .into_iter().map(|dir|frost.cell_at(dir).unwrap()).collect();
+        robots.assign(id,&frost,route).unwrap();
+        assert!(robots.robots()[&id].needs_operating_power(&frost));
+        assert!(robots.advance(1,1.,&frost,&[],|_,_,_,_,_|panic!("unfunded robot moved")).unwrap().is_empty());
+        assert_eq!(robots.robots()[&id].activity,RobotActivity::WaitingSupply);
+        assert_eq!(robots.robots()[&id].ground,start);
+        let granted=terms.seconds(RobotKind::Small,terms.kwh(RobotKind::Small,0.25),1.);
+        assert!(robots.advance(2,1.,&frost,&[WorkPermit{robot:id,seconds:granted}],|_,_,_,toward,_|Some(toward)).unwrap().is_empty());
+        let traveled=surface_distance(start,robots.robots()[&id].ground,2000.).unwrap();
+        assert!(traveled>0.&&traveled<=robots.profile(RobotKind::Small).tempo_m_pro_s*granted+1e-7);
+        assert_eq!(robots.robots()[&id].activity,RobotActivity::Travelling);
+        robots.pause(id,true).unwrap();
+        assert!(!robots.robots()[&id].needs_operating_power(&frost));
     }
 }

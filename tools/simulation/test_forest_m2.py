@@ -33,6 +33,20 @@ class ForestForecastTests(unittest.TestCase):
         self.assertEqual([x.rate for x in self.p.fleet[:2]], [0., 0.])
         self.assertEqual(len([x for x in self.p.tools if x.direct]), 10)
 
+    def test_e288_report_no_vehicle_charge_columns_and_robot_power_terms(self):
+        self.assertTrue(self.p.energy_free_players)
+        self.assertEqual([r.operating_kw for r in self.p.robots],[4.,18.])
+        r=report(self.p,seeds=1,goal=100.,duty=1.,jitter=0.,overlap=0.,planned=False,hours=1.)
+        for f in r["profiles"]["fleet_scenarios"]:
+            self.assertNotIn("scenario_area_per_charge_m2",f)
+            self.assertNotIn("refill_cost",f)
+            self.assertLessEqual(f["scenario_area_m2"],100.)
+        raw=DEFAULT_PROFILE.read_bytes()
+        import re
+        legacy=parse_profile(re.sub(rb"(?m)^energy_free_players\s*=.*$",b"",raw))
+        self.assertFalse(legacy.energy_free_players)
+        self.assertTrue(all(f.refill_seconds>0 for f in legacy.fleet))
+
     def test_seed_determinism(self):
         kw = dict(seeds=5, goal=1000., duty=.6, jitter=.1, overlap=.1, planned=False, hours=1.)
         self.assertEqual(report(self.p, **kw), report(self.p, **kw))

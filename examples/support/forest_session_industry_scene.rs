@@ -726,6 +726,9 @@ pub(super) struct IndustryScene<'a>{world:&'a World,home:DVec3,identity:replica:
 /// Host without a connected topology peer can use the same local route.
 /// A Guest or an unsupported connected dynamic body never enters it.
 pub(super) fn local_storage_role(play:&NativeSessionPlay,owner:&global_extended_owner::ExtendedSessionOwner)->bool{
+    // E288 never scopes out the player Fleet for a storage grant. The
+    // existing timed industry owner allocates to its paid robots directly.
+    if owner.robot_power_enabled(){return false;}
     let bridge=&play.bridge;
     match bridge.role(){
         SessionRole::Solo=>true,

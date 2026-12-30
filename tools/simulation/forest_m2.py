@@ -38,15 +38,16 @@ class Fleet:
     key: str
     price: float
     rate: float
-    work_seconds: float
-    refill_seconds: float
-    refill_cost: float
+    work_seconds: float | None
+    refill_seconds: float | None
+    refill_cost: float | None
 
 @dataclass(frozen=True)
 class Robot:
     key: str
     price: float
     rate: float
+    operating_kw: float | None = None
 
 @dataclass(frozen=True)
 class Profile:
@@ -57,6 +58,7 @@ class Profile:
     tools: tuple[Tool, ...]
     fleet: tuple[Fleet, ...]
     robots: tuple[Robot, ...]
+    energy_free_players: bool = False
 
 def parse_profile(raw: bytes) -> Profile:
     d = tomllib.loads(raw.decode("utf-8"))
@@ -91,6 +93,12 @@ def parse_profile(raw: bytes) -> Profile:
     rows = f["tiers"]
     if tuple(x.get("id") for x in rows if isinstance(x, dict)) != FLEET_IDS or len(rows) != len(FLEET_IDS):
         raise ProfileError("Unexpected Forest fleet IDs/order")
+    free = f.get("energy_free_players", False)
+    if type(free) is not bool:
+        raise ProfileError("waldflotte.energy_free_players: bool required")
+    robot_power = table(d, "waldroboter_strom") if free else None
+    if robot_power is not None and set(robot_power) != {"kleiner_roboter_kw", "grosser_roboter_kw"}:
+        raise ProfileError("Unexpected E288 robot operating-power profile")
     fleet = []
     for p in rows:
         key = p["id"]
@@ -103,10 +111,14 @@ def parse_profile(raw: bytes) -> Profile:
         capacity = number(p, "capacity_kwh", path)
         drive = number(p, "drive_kw", path)
         heat = number(p, "heat_kw", path, zero=True) if key in HEAT_FLEET else 0.0
-        work = capacity * 3600 / (drive + heat)
-        refill = capacity * 3600 / number(p, "charge_kw", path)
-        cost = capacity * number(p, "price_per_kwh", path, zero=True)
-        if not all(map(math.isfinite, (rate, work, refill, cost))):
+        charge = number(p, "charge_kw", path)
+        tariff = number(p, "price_per_kwh", path, zero=True)
+        # The tracked historical energy terms remain valid inputs for old
+        # profiles only. E288 has no battery capacity or refill scenario.
+        work = None if free else capacity * 3600 / (drive + heat)
+        refill = None if free else capacity * 3600 / charge
+        cost = None if free else capacity * tariff
+        if not all(math.isfinite(v) for v in (rate, work, refill, cost) if v is not None):
             raise ProfileError(path + ": nonfinite fleet estimate")
         fleet.append(Fleet(key, number(p, "price", path), rate, work, refill, cost))
     robots = []
@@ -115,13 +127,14 @@ def parse_profile(raw: bytes) -> Profile:
         rate = number(p, "breite_m", key) * number(p, "tempo_m_pro_s", key)
         if not math.isfinite(rate):
             raise ProfileError(key + ": invalid rate")
-        robots.append(Robot(key, number(p, "preis", key), rate))
+        kw = number(robot_power, key + "_kw", "waldroboter_strom") if free else None
+        robots.append(Robot(key, number(p, "preis", key), rate, kw))
     nominal_area = 4 * math.pi * number(w, "radius_m", "welt") ** 2
     if not math.isfinite(nominal_area):
         raise ProfileError("Nominal globe area nonfinite")
     return Profile(hashlib.sha256(raw).hexdigest(), number(e, "startgeld", "wirtschaft"),
                    number(e, "geld_pro_m2", "wirtschaft"), nominal_area, tuple(tools),
-                   tuple(fleet), tuple(robots))
+                   tuple(fleet), tuple(robots), free)
 
 def forecast(profile: Profile, *, seed: int, players: int, goal: float, strategy: str,
              duty: float, jitter: float, overlap: float, planned: bool, max_hours: float):
@@ -211,26 +224,36 @@ def report(p: Profile, *, seeds: int, goal: float, duty: float, jitter: float, o
                                              "max": max(first)} if first else None,
                          "first_upgrade_count": len(first),
                          "representative": runs[0]})
-    # Idealized full-battery stationary-route accounting; not automatic ownership.
+    # Idealized stationary route accounting; not automatic ownership.
     fleet = []
     for v in p.fleet:
-        area = v.rate*v.work_seconds*duty
-        fleet.append({**asdict(v), "scenario_area_per_charge_m2": area,
-                      "cycle_net": area*p.income-v.refill_cost,
-                      "cycle_rate_m2_s": area/(v.work_seconds+v.refill_seconds)})
+        if p.energy_free_players:
+            window_s = hours * 3600.
+            area = min(goal, v.rate * window_s * duty)
+            fleet.append({"key":v.key, "price":v.price, "rate":v.rate,
+                          "scenario_window_s":window_s, "scenario_area_m2":area,
+                          "scenario_net":area*p.income, "cycle_rate_m2_s":area/window_s})
+        else:
+            area = v.rate*v.work_seconds*duty
+            fleet.append({**asdict(v), "scenario_area_per_charge_m2": area,
+                          "cycle_net": area*p.income-v.refill_cost,
+                          "cycle_rate_m2_s": area/(v.work_seconds+v.refill_seconds)})
     return {"schema": "forest-m2-forecast/1", "profile_sha256": p.digest,
             "status": "uncalibrated_scenario_not_gameplay_proof",
             "assumptions": {"goal_m2": goal, "duty": duty, "jitter": jitter, "overlap": overlap,
                             "hours": hours, "planned_tools": planned, "seed_count": seeds,
                             "no_legacy_hex_bonus": True, "no_unconfirmed_story_bonus": True,
-                            "no_robot_or_vehicle_auto_purchase": True},
+                            "no_robot_or_vehicle_auto_purchase": True,
+                            "energy_free_players":p.energy_free_players},
             "limitations": ["Continuous rate; discrete pulses and exact frost receipts are not simulated.",
                             "Goal is hypothetical fresh area, not calculated walkable world area.",
-                            "Fleet cycles exclude access/repositioning, supply outages and target geometry.",
-                            "Robots list ideal motion rate only; actual operating permits/routes are required.",
+                            ("E288 fleet work windows exclude access/repositioning and target geometry, and require no energy."
+                             if p.energy_free_players else "Fleet cycles exclude access/repositioning, supply outages and target geometry."),
+                            ("Robots list nominal rate and source operating kW only; paid storage, real sunlight or gas, operating permits and routes are required. No free robot income."
+                             if p.energy_free_players else "Robots list ideal motion rate only; actual operating permits/routes are required."),
                             "Research, actual permit/route and checkpoint calibration pending."],
             "profiles": {"tools": [asdict(t) for t in p.tools], "fleet_scenarios": fleet,
-                         "robots": [asdict(r) for r in p.robots]},
+                         "robots": [asdict(r) if p.energy_free_players else {"key":r.key,"price":r.price,"rate":r.rate} for r in p.robots]},
             "comparisons": rows}
 
 def main(argv=None):

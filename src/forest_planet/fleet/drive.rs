@@ -340,6 +340,7 @@ impl Fleet {
             }
         }
 
+        if self.profiles.energy_free_players(){self.charging=false;}
         if self.charging {
             if input.drive != 0. || input.climb != 0. || self.work.mode != Mode::Off {
                 self.charging = false;
@@ -381,7 +382,7 @@ impl Fleet {
                 || input.climb != 0. && p.climb_m_s > 0.
                 || self.altitude > 0.
                 || input.steer != 0.;
-            let cost=self.research_machine.energy_kwh(p,h,moving,heating);
+            let cost=self.profiles.player_energy_kwh(i,self.research_machine,h,moving,heating);
             if cost > self.garage.battery[i] {
                 self.speed = 0.;
                 self.work.switch(Mode::Off);
@@ -400,8 +401,10 @@ impl Fleet {
                 self.msg = "Akku leer • R zur Basis halten, dann L zum Laden".into();
                 continue;
             }
-            self.garage.battery[i] -= cost;
-            self.dirty |= cost > 0.;
+            if !self.profiles.energy_free_players(){
+                self.garage.battery[i] -= cost;
+                self.dirty |= cost > 0.;
+            }
             if self.unified&&self.profiles.road_suspension(i).is_some(){
                 let candidate=self.road_offer(world,play.frost(),play.paid_obstacles(),wood,i,input,desired,h,false);
                 let failed=candidate.as_ref().err().copied();

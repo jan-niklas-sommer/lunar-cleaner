@@ -1080,9 +1080,10 @@ impl<'a> RobotScene<'a>{
         }
         drop(positions);
         let mut permits=Vec::new();
-        // Current frozen profiles specify no kW/litre burn requirement.
-        // No made-up supply conversion: active, loaded, supported and
-        // assigned robot receives only this owner frame's real seconds.
+        // This is a geometry/time upper bound, not an energy grant. For
+        // explicit E288 robot-power profiles the canonical IndustryState
+        // funds these exact permits once from real storage before moving
+        // or thawing; historical profiles retain their original policy.
         for (&id,r) in robots{
             if r.job().is_none()||r.activity==RobotActivity::Paused{continue;}
             let p=self.positions.borrow().get(&id).copied();

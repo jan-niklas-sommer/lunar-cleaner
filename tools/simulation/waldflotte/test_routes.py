@@ -102,6 +102,28 @@ class Routes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unimog.aux_pitch_limit_deg"):
             validate(self.data)
 
+    def test_e288_all_five_classes_ignore_tank_capacity_and_tariff(self):
+        self.assertIs(self.data["waldflotte"].get("energy_free_players"),True)
+        self.args.anfahrt_m=20000.
+        self.args.einsatz_s=1200.
+        for tier in (self.car,self.plane,self.truck,self.hover,self.ufo):
+            with self.subTest(tier=tier["id"]):
+                result=route([tier],self.pulse,1.,self.args,energy_free_players=True)
+                self.assertEqual(result.active_s,self.args.einsatz_s)
+                self.assertEqual((result.energy,result.cost,result.charge_s),(0.,0.,0.))
+                self.assertAlmostEqual(result.area,rate(tier)*self.args.einsatz_s)
+                if rate(tier):
+                    self.args.rest_m2=rate(tier)*self.pulse/2
+                    capped=route([tier],self.pulse,1.,self.args,energy_free_players=True)
+                    self.assertAlmostEqual(capped.area,self.args.rest_m2)
+                    self.args.rest_m2=None
+        # Explicit historical route default is not silently rewritten.
+        with self.assertRaises(ValueError):
+            route([self.car],self.pulse,1.,self.args)
+        self.data["waldflotte"]["energy_free_players"]="true"
+        with self.assertRaisesRegex(ValueError,"energy_free_players"):
+            validate(self.data)
+
     def test_overlap_costs_both_drivers(self):
         solo = route([self.ufo], self.pulse, 1, self.args)
         pair = route([self.ufo, self.hover], self.pulse, 1, self.args)

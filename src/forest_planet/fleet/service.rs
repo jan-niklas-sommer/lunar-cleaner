@@ -48,6 +48,7 @@ pub(crate) struct FleetAvailability {
     pub authored:AuthoredGarageAvailability,
     pub tiers:[FleetTierRead;5],
     pub selected:usize,
+    pub energy_free_players:bool,
     pub charge_available:bool,
     pub charge_reason:FieldService,
     pub balance:f64,
@@ -522,6 +523,7 @@ impl Fleet {
         identity:WorldIdentity,frame:ConfirmedWorldFrame)->Result<Option<FleetStorageDemand>,String>{
         if identity.epoch==0||identity.profile==0||frame.frame==0||!frame.simulated_dt_s.is_finite()
             ||!(0.0..=1.0).contains(&frame.simulated_dt_s){return Err("invalid actual storage demand frame".into());}
+        if self.profiles.energy_free_players(){return Ok(None);}
         let Some(i)=self.index.filter(|&i|self.unified&&self.garage.owned.get(i).copied()==Some(true))else{return Ok(None);};
         if !self.speed.is_finite()||!self.altitude.is_finite()||!self.recall.is_finite(){return Err("invalid actual parked storage pose".into());}
         let wood=self.resolve_wood_mode(offered);
@@ -619,6 +621,7 @@ impl Fleet {
         Ok(pad)
     }
     pub(super) fn field_charge(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,offered:FleetWoodMode<'_>)->Result<(),FieldService> {
+        if self.profiles.energy_free_players(){return Err(FieldService::Unavailable);}
         let wood=self.resolve_wood_mode(offered);
         if !wood.is_available(){return Err(FieldService::Loading);}
         let i=self.index.filter(|&i|self.driven&&self.garage.owned[i]).ok_or(FieldService::Unavailable)?;
@@ -678,9 +681,9 @@ impl Fleet {
                 else if i>0&&!self.garage.owned[i-1]{TierAvailability::Predecessor}
                 else if !balance.is_finite()||balance+64.*f64::EPSILON*balance.max(p.price).max(1.)<p.price{TierAvailability::Funds}
                 else{TierAvailability::Buy};
-            FleetTierRead{ownership,battery_kwh:self.garage.battery[i],capacity_kwh:self.research_machine.capacity_kwh(p),price:p.price}
+            FleetTierRead{ownership,battery_kwh:self.garage.battery[i],capacity_kwh:self.profiles.player_capacity_kwh(i,self.research_machine),price:p.price}
         });
-        let charge_reason=if !enabled{FieldService::Unavailable}else if !ready{FieldService::Loading}
+        let charge_reason=if self.profiles.energy_free_players()||!enabled{FieldService::Unavailable}else if !ready{FieldService::Loading}
             else{match self.field_charge(world,frost,paid,wood) {
                 Err(why)=>why,
                 Ok(()) if self.index.is_some_and(|i|self.garage.battery[i]>=self.research_machine.capacity_kwh(&self.profiles.tiers[i]))=>FieldService::Full,
@@ -689,7 +692,7 @@ impl Fleet {
             }};
         let charge_available=charge_reason==FieldService::Ready;
         FleetAvailability{field,selected_pad,authored:AuthoredGarageAvailability::NoRegisteredStation,
-            tiers,selected,charge_available,charge_reason,balance}
+            tiers,selected,energy_free_players:self.profiles.energy_free_players(),charge_available,charge_reason,balance}
     }
 }
 

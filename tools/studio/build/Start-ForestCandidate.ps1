@@ -24,6 +24,29 @@ function Read-SmallJson([string]$Path,[long]$Limit) {
     if($item.PSIsContainer -or $item.Length -lt 1 -or $item.Length -gt $Limit){throw "Invalid candidate metadata: $Path"}
     [IO.File]::ReadAllText($Path,[Text.Encoding]::UTF8)|ConvertFrom-Json
 }
+# Read only the canonical [waldflotte] boolean. Reject duplicates or alternate
+# spellings rather than treating an unrecognised opt-in as an archived profile.
+# The complete TOML is also parsed and validated by the actual Rust owner.
+function Read-RobotPower([string]$Source) {
+    $inside=$false;$tables=0;$keys=0;$active=$false
+    foreach($line in ($Source -split '\r?\n')){
+        if($line -cmatch '^\s*#'){continue}
+        if($line -cmatch '^\s*\['){
+            $inside=$line -cmatch '^\s*\[waldflotte\]\s*(?:#.*)?$'
+            if($inside){$tables++}
+            continue
+        }
+        if($line -cmatch '^\s*(?:waldflotte\.)?["'']?energy_free_players["'']?\s*='){
+            $keys++
+            if(!$inside -or $keys -ne 1 -or $line -cnotmatch '^\s*energy_free_players\s*=\s*(true|false)\s*(?:#.*)?$'){
+                throw 'Malformed/duplicate canonical E288 fleet capability.'
+            }
+            $active=$line -cmatch '^\s*energy_free_players\s*=\s*true\s*(?:#.*)?$'
+        }
+    }
+    if($tables -ne 1){throw 'Expected one canonical waldflotte table.'}
+    return $active
+}
 try {
     $root=[IO.Path]::GetFullPath($PSScriptRoot)
     No-Reparse $root
@@ -50,6 +73,37 @@ try {
        $descriptor.solo_only -ne (!$network) -or $descriptor.entrypoint -cne 'eisplanet.exe' -or $descriptor.asset_root -cne 'runtime-assets'){
         throw 'Invalid or non-local Forest candidate profile.'
     }
+    # Bind the actual package inventory and exact balancing flag before
+    # looking up any private save, including Continue.
+    $balancePath=Join-Path $root 'runtime-assets/balancing.toml'
+    No-Reparse $balancePath
+    $balanceFile=Get-Item -LiteralPath $balancePath -Force
+    if($balanceFile.PSIsContainer -or $balanceFile.Length -lt 1 -or $balanceFile.Length -gt 2MB){throw 'Invalid sealed fleet configuration file.'}
+    $balanceSha=(Get-FileHash -LiteralPath $balancePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $balanceRows=@($manifest.files|Where-Object {$_.path -ceq 'runtime-assets/balancing.toml'})
+    $balanceSourceManifest=Join-Path $root 'runtime-assets/forest/asset-manifest.json'
+    $balanceMeta=Read-SmallJson $balanceSourceManifest (16MB)
+    $balanceSource=$balanceMeta.files.PSObject.Properties['assets/balancing.toml']
+    if($balanceRows.Count -ne 1 -or $balanceRows[0].bytes -ne $balanceFile.Length -or $balanceRows[0].sha256 -cne $balanceSha -or
+       (Get-FileHash -LiteralPath $balanceSourceManifest -Algorithm SHA256).Hash.ToLowerInvariant() -cne $manifest.asset_manifest_sha256 -or
+       $balanceMeta.source_commit -cne $commit -or $null -eq $balanceSource -or $balanceSource.Value.path -cne 'balancing.toml' -or
+       $balanceSource.Value.sha256 -cne $balanceSha -or $balanceSource.Value.bytes -ne $balanceFile.Length){throw 'Actual fleet configuration differs from sealed package/source inventory.'}
+    $robotPower=Read-RobotPower ([IO.File]::ReadAllText($balancePath,[Text.Encoding]::UTF8))
+    $robotPowerSlotKey=if($v17){'FOREST_BOOK_COMPACT_ROBOT_POWER_V17_HOST_SLOT'}else{'FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT'}
+    $dRobot=@($descriptor.PSObject.Properties.Name) -ccontains 'robot_only_power'
+    $mRobot=@($manifest.PSObject.Properties.Name) -ccontains 'robot_only_power'
+    if($robotPower){
+        if((!$generator -and !$v17) -or !$dRobot -or !$mRobot){throw 'E288 fleet configuration needs its matching sealed Generator Solo or V17 capability.'}
+        foreach($row in @($descriptor.robot_only_power,$manifest.robot_only_power)){
+            if($null -eq $row){throw 'Missing sealed E288 role selection.'}
+            $keys=@($row.PSObject.Properties.Name)
+            if($keys.Count -ne 2 -or @($keys|Where-Object {$_ -cnotin @('energy_free_players','slot_key')}).Count -or
+               $row.energy_free_players -isnot [bool] -or !$row.energy_free_players -or $row.slot_key -cne $robotPowerSlotKey){
+                throw 'E288 sealed fleet rule/private role slot differs.'
+            }
+        }
+    }elseif($dRobot -or $mRobot){throw 'Archived charged profile cannot claim E288 role selection.'}
+    $v17SlotKey=if($robotPower){$robotPowerSlotKey}else{'FOREST_BOOK_COMPACT_HD_COMBINED_V17_HOST_SLOT'}
     # Optional capabilities originate only in the sealed descriptor, never
     # inherited environment. Actual local/LAN scope, own bind address and
     # an explicit supported HD V16 movement request can be chosen at launch;
@@ -108,7 +162,7 @@ try {
                 foreach($key in @('hd_combined_v17','station','storage_power','jetpack_source')){
                     if($row.$key -isnot [bool] -or !$row.$key){throw 'V17 exact immutable combined capability missing.'}
                 }
-                if($row.host_slot_key -cne 'FOREST_BOOK_COMPACT_HD_COMBINED_V17_HOST_SLOT' -or
+                if($row.host_slot_key -cne $v17SlotKey -or
                     $row.robot_track_recipe -cne 'forest-original-tracked-robot-support-v1' -or
                     $row.topology_scope -cne 'mandatory-original-static' -or $row.guest_equipment -cne 'V10' -or
                     !$row.industry -or !$row.host_fleet_v6){throw 'V17 exact Host role/original source capability differs.'}
@@ -142,7 +196,7 @@ try {
     $extension=if($v15 -or $v16 -or $v17){$hostExtension}elseif($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
     # The combined owner has a separate exact schema/profile and slot binding.
     # Do not resolve an earlier V5 key even when the file extension is shared.
-    $slotKey=if($v17){'FOREST_BOOK_COMPACT_HD_COMBINED_V17_HOST_SLOT'}elseif($v16){'FOREST_BOOK_COMPACT_HD_V16_HOST_SLOT'}elseif($v15){'FOREST_BOOK_COMPACT_INDUSTRY_V15_HOST_SLOT'}elseif($generator){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_GENERATOR_SOLO_SLOT'}elseif($tracks){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_SOLO_SLOT'}elseif($jetpack){if($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}}elseif($network){'FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT'}elseif($combined){
+    $slotKey=if($robotPower){$robotPowerSlotKey}elseif($v17){'FOREST_BOOK_COMPACT_HD_COMBINED_V17_HOST_SLOT'}elseif($v16){'FOREST_BOOK_COMPACT_HD_V16_HOST_SLOT'}elseif($v15){'FOREST_BOOK_COMPACT_INDUSTRY_V15_HOST_SLOT'}elseif($generator){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_GENERATOR_SOLO_SLOT'}elseif($tracks){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_SOLO_SLOT'}elseif($jetpack){if($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}}elseif($network){'FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT'}elseif($combined){
         if($compact){'FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT'}else{'FOREST_BOOK_COMBINED_STATION_SOLO_SLOT'}
     }elseif($compact){'FOREST_BOOK_COMPACT_STATION_SOLO_SLOT'}else{'FOREST_BOOK_NORMAL_STATION_SOLO_SLOT'}
     if($descriptor.checkpoint_extension -cne $extension){throw 'Candidate save extension/profile mismatch.'}
@@ -305,12 +359,12 @@ try {
     # V15, V16 and V17 never resolve or create a Solo slot, even if a historical
     # Compact Extended save happens to exist elsewhere in user-home.
     if(!$v15 -and !$v16 -and !$v17){
-        $slot=Join-Path $saveDir ($(if($generator){'world-tracks-generator.'}elseif($tracks){'world-tracks.'}elseif($network){'solo.'}else{'world.'})+$extension)
+        $slot=Join-Path $saveDir ($(if($robotPower){'world-robot-power.'}elseif($generator){'world-tracks-generator.'}elseif($tracks){'world-tracks.'}elseif($network){'solo.'}else{'world.'})+$extension)
         No-Reparse $slot
         if((Test-Path -LiteralPath $slot) -and !(Test-Path -LiteralPath $slot -PathType Leaf)){throw 'Candidate private slot is nonregular.'}
     }
     if($network){
-        $hostSlot=Join-Path $saveDir ('host.'+$cap.host_checkpoint_extension)
+        $hostSlot=Join-Path $saveDir ($(if($robotPower){'host-robot-power.'}else{'host.'})+$cap.host_checkpoint_extension)
         No-Reparse $hostSlot
         if((Test-Path -LiteralPath $hostSlot) -and !(Test-Path -LiteralPath $hostSlot -PathType Leaf)){throw 'Candidate private Host slot is nonregular.'}
         # Exactly one fresh target per process lifetime, not a discovery or
@@ -353,6 +407,7 @@ try {
     if($jetpack){$flags['FOREST_FIELDBOOK_JETPACK']='1'}
     if($tracks){$flags['FOREST_FIELDBOOK_ROBOT_TRACKS']='1'}
     if($generator){$flags['FOREST_FIELDBOOK_GAS_GENERATOR']='1'}
+    if($robotPower){$flags['FOREST_FIELDBOOK_ROBOT_POWER']='1'}
     if($network){
         $flags['FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK']='1'
         $flags['FOREST_FIELDBOOK_COMPACT_NETWORK']='0'

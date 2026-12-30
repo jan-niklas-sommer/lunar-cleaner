@@ -27,7 +27,7 @@ impl Motion {
             self.ground_m += f.spin - self.last_m;
         }
         self.last_m = f.spin;
-        if f.driven && f.garage.battery[i] > 0. {
+        if f.driven && f.profiles.player_motor_available(f.garage.battery[i]) {
             let load = f.speed.abs() / p.motion_reference_m_s();
             let angular = match i {
                 PLANE | HOVER => -TAU * p.turn_rad_s * (1. + load),
@@ -85,7 +85,7 @@ pub(super) struct RemoteMotion {
     motion:Motion,
 }
 impl RemoteMotion {
-    fn sample(&mut self,row:&RemoteFleetArtFrame,p:&VehicleProfile,dt:f64){
+    fn sample(&mut self,row:&RemoteFleetArtFrame,p:&VehicleProfile,powered:bool,dt:f64){
         let r=row.rig;let i=r.tier.index();
         let key=(row.world,row.session,r.generation,r.tier);let point=DVec3::from_array(r.origin_body);
         if self.key!=Some(key){*self=Self{key:Some(key),body:Some(point),confirmed:row.confirmed_frame,altitude_m:r.altitude_m,..default()};}
@@ -101,7 +101,7 @@ impl RemoteMotion {
             }
             self.body=Some(point);self.confirmed=row.confirmed_frame;self.altitude_m=r.altitude_m;
         }
-        if row.driven&&r.battery_kwh>0.{
+        if row.driven&&powered{
             // Exactly the original cosmetic rotor equation, with a bounded
             // local display delta; no world time, driving or gain authority.
             let load=r.speed_m_s.abs()/p.motion_reference_m_s();
@@ -112,9 +112,9 @@ impl RemoteMotion {
 }
 struct JointRead {
     tier:usize,steer:f64,speed_m_s:f64,altitude_m:f64,energy_fraction:f64,
-    active:bool,driven:bool,heating:bool,head:Head,road_offsets:Option<[f64;4]>,
+    active:bool,driven:bool,heating:bool,head:Head,road_offsets:Option<[f64;4]>,energy_free:bool,
 }
-fn apply_joints(root:Entity,p:&VehicleProfile,motion:&Motion,r:JointRead,children:&Query<&Children>,joints:&mut Query<(&Name,&mut Transform),(Without<Rig>,Without<art::lod::ReadyPendingRig>,Without<art::lod::fade::RetiredRig>)>){
+fn apply_joints(root:Entity,p:&VehicleProfile,motion:&Motion,r:JointRead,children:&Query<&Children>,joints:&mut Query<(&Name,&mut Transform,Option<&mut Visibility>),(Without<Rig>,Without<art::lod::ReadyPendingRig>,Without<art::lod::fade::RetiredRig>)>){
     let i=r.tier;
     let steer=if r.driven {r.steer.clamp(-1.,1.)}else{0.};
     let steering_input=if i==PLANE&&r.altitude_m>0.{0.}else{steer};
@@ -123,11 +123,17 @@ fn apply_joints(root:Entity,p:&VehicleProfile,motion:&Motion,r:JointRead,childre
     let axis=match i{0=>Vec3::new(0.,0.50,0.78).normalize(),PLANE=>Vec3::Z,_=>Vec3::new(0.,0.48,0.88).normalize()};
     let nose_radius=if i==PLANE{
         children.iter_descendants(root).find_map(|e|{
-            let(name,tr)=joints.get(e).ok()?;(name.as_str()=="Joint_Steer_N").then_some(tr.translation.y as f64)
+            let(name,tr,_)=joints.get(e).ok()?;(name.as_str()=="Joint_Steer_N").then_some(tr.translation.y as f64)
         })
     }else{None};
     for entity in children.iter_descendants(root){
-        let Ok((name,mut tr))=joints.get_mut(entity)else{continue;};
+        let Ok((name,mut tr,visible))=joints.get_mut(entity)else{continue;};
+        if name.as_str()=="Joint_Gauge_Energy" {
+            // Complete original gauge subtree, dial and needle, is absent
+            // rather than displaying 0 or a synthetic permanently full tank.
+            if let Some(mut vis)=visible {vis.set_if_neq(if r.energy_free{Visibility::Hidden}else{Visibility::Inherited});}
+            if r.energy_free{continue;}
+        }
         if let Some(w)=r.road_offsets{
             // Original front wheel is a child of Joint_Steer; rear wheel
             // is a direct Ground child. Displace precisely ONE pivot, from
@@ -166,13 +172,13 @@ fn apply_joints(root:Entity,p:&VehicleProfile,motion:&Motion,r:JointRead,childre
 pub(super) fn animate(
     f:Option<Res<Fleet>>,time:Res<Time>,mut motion:Local<Motion>,mut remote_motion:Local<RemoteMotion>,
     pilot:Res<Pilot>,world:Res<WorldView>,play:PlayRead,session:Option<Res<NativeSessionPlay>>,remote:Option<Res<RemoteFleetArtRead>>,
-    roots:Query<(Entity,&Transform),Or<(With<Rig>,With<art::lod::ReadyPendingRig>,With<art::lod::fade::RetiredRig>)>>,children:Query<&Children>,mut joints:Query<(&Name,&mut Transform),(Without<Rig>,Without<art::lod::ReadyPendingRig>,Without<art::lod::fade::RetiredRig>)>,
+    roots:Query<(Entity,&Transform),Or<(With<Rig>,With<art::lod::ReadyPendingRig>,With<art::lod::fade::RetiredRig>)>>,children:Query<&Children>,mut joints:Query<(&Name,&mut Transform,Option<&mut Visibility>),(Without<Rig>,Without<art::lod::ReadyPendingRig>,Without<art::lod::fade::RetiredRig>)>,
 ){
     if f.as_deref().is_none_or(|f|f.index.is_none()){
         if let Some((profiles,row))=remote.as_deref().and_then(RemoteFleetArtRead::read){
             *motion=Motion::default();
             let r=row.rig;let i=r.tier.index();let p=&profiles.tiers[i];
-            remote_motion.sample(row,p,time.delta_secs_f64());
+            remote_motion.sample(row,p,profiles.player_motor_available(r.battery_kwh),time.delta_secs_f64());
             let head=if p.can_heat()&&p.aim_m>0.{row.aim.or(row.auxiliary).map(|point|Head::solve(p,&row.pose,point)).unwrap_or_default()}else{Head::default()};
             // The Guest has no wallet/presentation owner. Read only the
             // confirmed replica surface, never simulate remote springs.
@@ -185,7 +191,7 @@ pub(super) fn animate(
                 Some(drive::confirmed_road_offsets(body,q,tangent(forward,q),&world,frost,i,c))
             });
             apply_joints(row.root,p,&remote_motion.motion,JointRead{tier:i,steer:r.steer,speed_m_s:r.speed_m_s,
-                altitude_m:r.altitude_m,energy_fraction:r.battery_kwh/p.capacity_kwh,active:r.work.active,driven:row.driven,
+                altitude_m:r.altitude_m,energy_fraction:if profiles.energy_free_players(){0.}else{r.battery_kwh/p.capacity_kwh},active:r.work.active,driven:row.driven,energy_free:profiles.energy_free_players(),
                 heating:r.work.active&&(row.front.is_some()||row.auxiliary.is_some()),head,road_offsets},&children,&mut joints);
             return;
         }
@@ -203,7 +209,7 @@ pub(super) fn animate(
             Head::solve(p,pose,target)
         }else{Head::default()};
         apply_joints(root,p,&motion,JointRead{tier:i,steer:f.steer,speed_m_s:f.speed,altitude_m:f.altitude,
-            energy_fraction:f.garage.battery[i]/f.research_machine.capacity_kwh(p),active:f.work.active,driven:f.driven,
+            energy_fraction:if f.profiles.energy_free_players(){0.}else{f.garage.battery[i]/f.research_machine.capacity_kwh(p)},active:f.work.active,driven:f.driven,energy_free:f.profiles.energy_free_players(),
             heating:f.work.active&&!f.work.contacts.is_empty(),head,road_offsets:f.road.map(|s|s.wheel).or_else(||f.unified.then_some([0.;4]).filter(|_|f.profiles.road_suspension(i).is_some()))},&children,&mut joints);
     }
 }

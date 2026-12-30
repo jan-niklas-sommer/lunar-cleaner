@@ -266,6 +266,47 @@ fn garage_never_skips_an_upgrade_or_refills_a_repeat_purchase() {
 }
 
 #[test]
+fn active_fleet_purchases_and_work_remain_paid_and_bounded_without_energy() {
+    let (mut cfg, mut wallet, mut frost) = setup();
+    cfg.energy_free_players=Some(true);
+    let mut garage=Garage::new(&cfg,false);
+    let prices=cfg.tiers.iter().map(|p|p.price).sum::<f64>();
+    assert!(garage.buy(&cfg,&mut wallet,UFO).is_err());
+    wallet.record_area(prices/wallet.persistence_terms().1+100.);
+    let start=wallet.balance();
+    for i in 0..5{
+        let p=&cfg.tiers[i];
+        garage.buy(&cfg,&mut wallet,i).unwrap();
+        let purchased=wallet.balance();
+        garage.buy(&cfg,&mut wallet,i).unwrap();
+        assert_eq!(wallet.balance(),purchased);
+        assert!(garage.charge(&cfg,&mut wallet,i,3600.).is_err());
+        assert_eq!(wallet.balance(),purchased);
+        let invalid=authority::GarageSpend{tier:i,kind:authority::GarageSpendKind::Charge{delivered_kwh:1.,elapsed_s:3600.},cost:p.price_per_kwh};
+        assert!(invalid.validate(&cfg,&garage,wallet.balance()).is_err());
+        assert_eq!(garage.battery,[0.;5]);
+    }
+    assert!((start-wallet.balance()-prices).abs()<1e-6);
+    assert_eq!(garage.charge_cost,0.);
+    let proof=garage.validated_normal_ledger(&cfg,cfg.version,cfg.face_resolution).unwrap();
+    assert_eq!(proof.purchase_spent(),prices);
+    assert_eq!(proof.charge_spent(),0.);
+    assert_eq!(Garage::new(&cfg,true).battery,[0.;5]);
+    // The existing one real pulse and idempotent frost receipts, not an
+    // energy-free substitute area algorithm or invented payout.
+    for i in [2,HOVER,UFO]{
+        let p=&cfg.tiers[i];
+        let mut work=Work::default();work.switch(Mode::Auto);
+        let before=wallet.area();
+        work.fire_test(p,DVec3::Y,DVec3::X,cfg.pulse_s,&mut frost,&mut wallet,|_,_,_|{},|_|true).unwrap();
+        let gained=wallet.area()-before;
+        assert!(gained>=0.&&gained<=p.area_m2_s()*cfg.pulse_s+1e-8);
+        assert_eq!(cfg.player_energy_kwh(i,FleetResearchFactors::default(),cfg.pulse_s,true,true),0.);
+    }
+    assert_eq!(garage.battery,[0.;5]);
+}
+
+#[test]
 fn vehicle_pulse_on_a_shared_surface_survives_reload() {
     let (cfg, mut money, mut frost) = setup();
     let p = &cfg.tiers[UFO];

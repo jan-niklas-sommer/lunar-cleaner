@@ -31,6 +31,10 @@ pub struct FleetProfiles {
     /// prior identity bytes. Present terms are part of the new world identity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub road_suspension_profiles: Option<RoadSuspensionProfiles>,
+    /// Explicit new-world rule. Absent archived profiles retain their frozen
+    /// purchase/charging semantics and encoded identity exactly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub energy_free_players: Option<bool>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -517,13 +521,29 @@ impl ValidatedGarageLedger {
             && self.face_resolution == profiles.face_resolution
             && profiles.tiers.iter().enumerate().all(|(i, tier)| {
                 self.vehicle_prices[i].to_bits() == tier.price.to_bits()
-                    && self.battery_capacities_kwh[i].to_bits() == tier.capacity_kwh.to_bits()
-                    && self.charge_prices_per_kwh[i].to_bits() == tier.price_per_kwh.to_bits()
+                    && self.battery_capacities_kwh[i].to_bits() == profiles.player_capacity_kwh(i,FleetResearchFactors::default()).to_bits()
+                    && self.charge_prices_per_kwh[i].to_bits() == profiles.player_charge_price(i).to_bits()
             })
     }
 }
 
 impl FleetProfiles {
+    pub fn energy_free_players(&self) -> bool { self.energy_free_players == Some(true) }
+    pub fn player_capacity_kwh(&self, i: usize, research: FleetResearchFactors) -> f64 {
+        if self.energy_free_players() { 0. } else { research.capacity_kwh(&self.tiers[i]) }
+    }
+    pub fn player_energy_kwh(&self, i: usize, research: FleetResearchFactors, dt: f64, moving: bool, heating: bool) -> f64 {
+        if self.energy_free_players() { 0. } else { research.energy_kwh(&self.tiers[i], dt, moving, heating) }
+    }
+    fn player_charge_price(&self, i: usize) -> f64 {
+        if self.energy_free_players() { 0. } else { self.tiers[i].price_per_kwh }
+    }
+    /// In the active profile a zero field is reserved/unused, not a depleted
+    /// or artificially full reserve. Legacy motor availability is unchanged.
+    pub fn player_motor_available(&self, battery_kwh: f64) -> bool {
+        if self.energy_free_players() { battery_kwh.to_bits() == 0.0_f64.to_bits() }
+        else { battery_kwh.is_finite() && battery_kwh > 0. }
+    }
     pub fn road_suspension(&self, i: usize) -> Option<&RoadSuspensionProfile> {
         let road = self.road_suspension_profiles.as_ref()?;
         match i { 0 => Some(&road.g_klasse), 2 => Some(&road.unimog), _ => None }
@@ -559,7 +579,8 @@ impl FleetProfiles {
                 }
                 purchase_total += tier.price;
             }
-            if !(0.0..=research.capacity_kwh(tier)).contains(&battery_kwh[i])
+            if !(0.0..=self.player_capacity_kwh(i,research)).contains(&battery_kwh[i])
+                || (self.energy_free_players() && battery_kwh[i].to_bits()!=0.0_f64.to_bits())
                 || (!owned[i] && battery_kwh[i] != 0.0)
             {
                 return Err(format!("Ungültiger Akkustand für {}", tier.name));
@@ -572,6 +593,7 @@ impl FleetProfiles {
             || !charge_spent.is_finite()
             || charge_spent < 0.0
             || (!owned[0] && charge_spent != 0.0)
+            || (self.energy_free_players() && charge_spent.to_bits()!=0.0_f64.to_bits())
             || !(purchase_spent + charge_spent).is_finite()
         {
             return Err("Fahrstand hat eine ungültige Kauf- oder Ladebilanz".into());
@@ -581,8 +603,8 @@ impl FleetProfiles {
             profile_version: self.version,
             face_resolution: self.face_resolution,
             vehicle_prices: std::array::from_fn(|i| self.tiers[i].price),
-            battery_capacities_kwh: std::array::from_fn(|i| self.tiers[i].capacity_kwh),
-            charge_prices_per_kwh: std::array::from_fn(|i| self.tiers[i].price_per_kwh),
+            battery_capacities_kwh: std::array::from_fn(|i| self.player_capacity_kwh(i,FleetResearchFactors::default())),
+            charge_prices_per_kwh: std::array::from_fn(|i| self.player_charge_price(i)),
             owned,
             battery_kwh,
             purchase_spent,
@@ -593,15 +615,20 @@ impl FleetProfiles {
     pub fn load(asset_root: &Path) -> Result<Self, String> {
         let path = asset_root.join("balancing.toml");
         let source = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        Self::from_toml(&source).map_err(|e| format!("{}: {e}", path.display()))
+        // Explicit archived standalone fleet loader. It never silently
+        // rewrites the old charged Garage save format into a new-world rule.
+        let mut profile=Self::from_toml(&source).map_err(|e| format!("{}: {e}", path.display()))?;
+        profile.energy_free_players=None;
+        Ok(profile)
     }
 
     /// Associate the unchanged vehicle catalog with the *existing* unified
     /// fine world field rather than creating a separate old fleet raster.
     /// Legacy FleetProfiles::load and historical slot validation remain exact.
     pub fn load_for_global(asset_root: &Path, existing_face_resolution: u32) -> Result<Self, String> {
-        let profiles = Self::load(asset_root)?;
-        profiles.for_global_field(existing_face_resolution)
+        let path=asset_root.join("balancing.toml");
+        let source=fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Self::from_toml(&source)?.for_global_field(existing_face_resolution)
     }
 
     pub fn for_global_field(mut self, existing_face_resolution: u32) -> Result<Self, String> {
@@ -690,6 +717,7 @@ mod tests {
     #[test]
     fn road_suspension_only_applies_to_original_ground_vehicles() {
         let mut fleet = FleetProfiles::from_toml(SOURCE).unwrap();
+        fleet.energy_free_players=None;
         assert_eq!(fleet.road_suspension(0).unwrap().pitch_up, RoadPitchKey::ShiftLeft);
         assert_eq!(fleet.road_suspension(2).unwrap().pitch_down, RoadPitchKey::ControlLeft);
         for i in [1, 3, 4, 5] { assert!(fleet.road_suspension(i).is_none()); }
@@ -703,8 +731,39 @@ mod tests {
     }
 
     #[test]
+    fn energy_free_world_binds_zero_reserves_and_no_charge_ledger_without_price_changes() {
+        let profile=FleetProfiles::from_toml(SOURCE).unwrap();
+        assert!(profile.energy_free_players());
+        let mut old=profile.clone();old.energy_free_players=None;
+        let old_bits=postcard::to_stdvec(&old).unwrap();
+        let new_bits=postcard::to_stdvec(&profile).unwrap();
+        assert!(new_bits.starts_with(&old_bits)&&new_bits.len()>old_bits.len());
+        let paid=profile.tiers.iter().map(|p|p.price).sum::<f64>();
+        let research=FleetResearchFactors::new(1.3,1.2).unwrap();
+        for i in 0..5 {
+            assert_eq!(profile.player_capacity_kwh(i,research),0.);
+            assert_eq!(profile.player_energy_kwh(i,research,3600.,true,true),0.);
+            assert!(profile.player_motor_available(0.));
+            assert!(!profile.player_motor_available(1.));
+            assert_eq!(profile.tiers[i].area_m2_s(),old.tiers[i].area_m2_s());
+        }
+        let prove=|p:&FleetProfiles,battery,charge|p.validate_normal_garage_ledger(
+            p.version,p.face_resolution,[true;5],battery,paid,charge);
+        let proof=prove(&profile,[0.;5],0.).unwrap();
+        assert!(!proof.matches_profile(&old));
+        assert!(proof.checkpoint_record().validate(&old).is_err());
+        let old_proof=prove(&old,[0.;5],0.).unwrap();
+        assert!(old_proof.checkpoint_record().validate(&profile).is_err());
+        assert!(prove(&profile,[1.;5],0.).is_err());
+        assert!(prove(&profile,[0.;5],1.).is_err());
+        assert!(prove(&profile,[-0.;5],0.).is_err());
+        assert_eq!(proof.purchase_spent(),paid);
+    }
+
+    #[test]
     fn garage_ledger_binds_paid_amounts_to_exact_fleet_terms() {
-        let fleet = FleetProfiles::from_toml(SOURCE).unwrap();
+        let mut fleet = FleetProfiles::from_toml(SOURCE).unwrap();
+        fleet.energy_free_players=None;
         let owned = [true, true, false, false, false];
         let battery = [
             fleet.tiers[0].capacity_kwh * 0.5,
@@ -758,7 +817,8 @@ mod tests {
 
     #[test]
     fn garage_ledger_rejects_invalid_tiers_battery_costs_and_profile() {
-        let fleet = FleetProfiles::from_toml(SOURCE).unwrap();
+        let mut fleet = FleetProfiles::from_toml(SOURCE).unwrap();
+        fleet.energy_free_players=None;
         let empty = [false; 5];
         let first = [true, false, false, false, false];
         let no_charge = [0.0; 5];

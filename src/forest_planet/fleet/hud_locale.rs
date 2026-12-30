@@ -73,6 +73,7 @@ pub(super) fn value(k:&Label,f:&Fleet,play:&authority::Presentation<'_>,availabi
     eta:Option<&str>,fraction:f64,msg:&str,choice_name:&str,wallet:&str)->String{
     let i=f.index.unwrap_or(f.choice);let t=&f.profiles.tiers[i];let choice=&f.profiles.tiers[f.choice];
     let lang=Language::En;
+    let energy_free=f.profiles.energy_free_players();
     match k{
         Label::Wallet=>wallet.to_owned(),
         Label::Area if f.driven&&i==PLANE=>format!("{} m flown",num(f.travel,0)),
@@ -80,11 +81,14 @@ pub(super) fn value(k:&Label,f:&Fleet,play:&authority::Presentation<'_>,availabi
         Label::Area=>format!("{} m² snow-free",num(play.economy.area(),1)),
         Label::Account=>format!("Balance     {wallet}"),Label::Speed=>num(f.speed.abs()*3.6,0),
         Label::Name=>format!("{} · {}",model_name(t,lang),if f.charging{"Charging"}else if t.can_heat(){mode(f.work.mode)}else{"Travel"}),
+        Label::Meter if energy_free && !t.can_heat()=>format!("{} m distance",num(f.travel,0)),
+        Label::Meter if energy_free=>format!("Actual {} m²/s",num(if f.work.active{f.rate}else{0.},1)),
         Label::Meter if !t.can_heat()=>format!("Battery {} %   ·   {} kWh",num(100.*fraction,0),num(f.garage.battery[i],1)),
         Label::Meter=>format!("Battery {} %   ·   Actual {} m²/s",num(100.*fraction,0),num(if f.work.active{f.rate}else{0.},1)),
         Label::Message=>msg.into(),
         Label::Status(j) if availability.is_some()=>{let row=availability.unwrap().tiers[*j];match row.ownership{
             TierAvailability::Owned if f.driven&&f.index==Some(*j)=>"In use".into(),
+            TierAvailability::Owned if energy_free=>"Owned".into(),
             TierAvailability::Owned=>format!("Owned / {}%",num(100.*(row.battery_kwh/row.capacity_kwh).clamp(0.,1.),0)),
             TierAvailability::Buy=>"Available".into(),TierAvailability::Predecessor=>"Locked".into(),
             TierAvailability::Funds=>"Insufficient funds".into(),TierAvailability::Unavailable=>"Unavailable".into(),}},
@@ -96,16 +100,20 @@ pub(super) fn value(k:&Label,f:&Fleet,play:&authority::Presentation<'_>,availabi
             let access=if a.selected_pad!=FieldService::Ready{service(a.selected_pad)}else{match row.ownership{
                 TierAvailability::Predecessor=>"Previous tier required",TierAvailability::Funds=>"Insufficient funds",
                 TierAvailability::Unavailable=>"Vehicles inactive",_=>"Field service ready"}};
-            if row.ownership==TierAvailability::Owned{format!("{choice_name} | Battery {}/{} kWh | {access} | {authored}",num(row.battery_kwh,1),num(row.capacity_kwh,1))}
+            if row.ownership==TierAvailability::Owned&&energy_free{format!("{choice_name} | Owned | {access} | {authored}")}
+            else if row.ownership==TierAvailability::Owned{format!("{choice_name} | Battery {}/{} kWh | {access} | {authored}",num(row.battery_kwh,1),num(row.capacity_kwh,1))}
             else{format!("{choice_name} | {} EUR | {access} | {authored}",num(row.price,2))}
         },
+        Label::Selection if energy_free&&!choice.can_heat()=>format!("{choice_name} · Transport only · Top speed {} km/h",num(choice.travel_speed_m_s*3.6,0)),
+        Label::Selection if energy_free=>format!("{choice_name} · Work speed {} km/h · Max {} m²/s",num(choice.work_speed_m_s*3.6,0),num(choice.area_m2_s(),1)),
         Label::Selection if !choice.can_heat()=>format!("{choice_name} · Transport only · Top speed {} km/h · Battery {} kWh",num(choice.travel_speed_m_s*3.6,0),num(f.research_machine.capacity_kwh(choice),1)),
         Label::Selection=>format!("{choice_name} · Work speed {} km/h · Battery {} kWh · Heat {} kW",num(choice.work_speed_m_s*3.6,0),num(f.research_machine.capacity_kwh(choice),1),num(choice.heat_kw,0)),
         Label::Comparison=>{
             let operation=if choice.can_heat(){format!("Work {} km/h",num(choice.work_speed_m_s*3.6,0))}else{"Transport only".into()};
             let demand=f.research_machine.energy_kwh(choice,3600.,true,choice.can_heat());let capacity=f.research_machine.capacity_kwh(choice);
-            let mut detail=format!("Travel {} km/h | {operation} | Battery {} kWh | Full load {} kW | {} €/kWh",
-                num(choice.travel_speed_m_s*3.6,0),num(capacity,1),num(demand,1),num(choice.price_per_kwh,2));
+            let mut detail=if energy_free{format!("Travel {} km/h | {operation} | Max {} m²/s",num(choice.travel_speed_m_s*3.6,0),num(choice.area_m2_s(),1))}
+            else{format!("Travel {} km/h | {operation} | Battery {} kWh | Full load {} kW | {} €/kWh",
+                num(choice.travel_speed_m_s*3.6,0),num(capacity,1),num(demand,1),num(choice.price_per_kwh,2))};
             if let Some(eta)=eta{detail.push_str(" | ");detail.push_str(eta);}detail
         },
         Label::Action if availability.is_some()=>{
@@ -122,8 +130,10 @@ pub(super) fn value(k:&Label,f:&Fleet,play:&authority::Presentation<'_>,availabi
         Label::Guide if !f.driven=>format!("{} · {} garage · {} board · hold {} to return",lang.equipment_name(&play.economy.selected().id,&play.economy.selected().name),key(f,"G","Start"),key(f,"F","X"),key(f,"R","Select")),
         Label::Keys if !f.driven=>key(f,"WASD walk · Left mouse heat · B tools · Esc release mouse","Start opens vehicle hall · D-pad select · A board").into(),
         Label::Guide if i==PLANE=>format!("Transport flight · {} m altitude · {} altitude · {} {}",num(f.altitude,1),key(f,"Space/Ctrl","RB/LB"),key(f,"V","D-pad right"),camera(f)),
+        Label::Keys if i==PLANE&&energy_free=>key(f,"WASD fly · F leave · G garage · hold R to base","L-stick fly · X leave · Start garage · Select return").into(),
         Label::Keys if i==PLANE=>key(f,"WASD fly · F leave · L charge · G garage · hold R to base","L-stick fly · X leave · D-pad Up charge · Start garage · Select return").into(),
         Label::Guide if !t.can_heat()=>format!("Transport only · {} drive · {} {} · {} leave",key(f,"WASD","L-stick"),key(f,"V","D-pad right"),camera(f),key(f,"F","X")),
+        Label::Keys if !t.can_heat()&&energy_free=>key(f,"C reset view · G garage · hold R to base","L3 reset view · Start garage · hold Select to base").into(),
         Label::Keys if !t.can_heat()=>key(f,"C reset view · L charge · G garage · hold R to base","L3 reset view · D-pad Up charge · Start garage · hold Select to base").into(),
         Label::Guide=>{
             let action=match (f.work.mode,i==UFO){
@@ -140,7 +150,8 @@ pub(super) fn value(k:&Label,f:&Fleet,play:&authority::Presentation<'_>,availabi
         },
         Label::Keys if f.manual_roof()=>key(f,"WASD drive · C forward · V aim view · M mode · F leave · G garage","L-stick drive · L3 forward · D-pad right view · Y mode · X leave").into(),
         Label::Keys=>{let climb=if t.climb_m_s>0.{key(f," · Space/Ctrl altitude"," · RB/LB altitude")}else{""};
-            format!("{}{} · {} view · {} charge · {} leave · {} garage · {} return",key(f,"WASD","L-stick"),climb,key(f,"V","D-pad right"),key(f,"L","D-pad up"),key(f,"F","X"),key(f,"G","Start"),key(f,"R","Select"))},
+            let charge=if energy_free{""}else{key(f," · L charge"," · D-pad up charge")};
+            format!("{}{} · {} view{} · {} leave · {} garage · {} return",key(f,"WASD","L-stick"),climb,key(f,"V","D-pad right"),charge,key(f,"F","X"),key(f,"G","Start"),key(f,"R","Select"))},
         // Static labels are independently handled by the same existing rows.
         _=>String::new(),
     }

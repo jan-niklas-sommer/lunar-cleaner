@@ -1502,6 +1502,10 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
         "Combined V6 Station requires explicit fieldbook profile");
     assert!(fieldbook||["FOREST_BOOK_COMBINED_STATION_SOLO_SLOT","FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT"].iter().all(|key|std::env::var_os(key).is_none()),
         "Combined V6 Station slot requires explicit fieldbook profile");
+    assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_ROBOT_POWER").is_none_or(|v|v=="0"),
+        "E288 robot-only power requires its explicit fieldbook and selected source root");
+    assert!(fieldbook||["FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT","FOREST_BOOK_COMPACT_ROBOT_POWER_V17_HOST_SLOT"].iter().all(|key|std::env::var_os(key).is_none()),
+        "E288 private role slots require their explicit fieldbook");
     let normal_world=product_selected||match std::env::var_os("FOREST_FIELDBOOK_NORMAL_WORLD"){
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_FIELDBOOK_NORMAL_WORLD must be 0 or 1"),

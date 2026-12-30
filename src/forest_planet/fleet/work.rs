@@ -264,6 +264,7 @@ impl Fleet{
     pub(crate) fn install_storage_power(&mut self,demand:FleetStorageDemand,grant:crate::global_supply::ConsumedServiceGrant)
         ->Result<crate::global_supply::InstalledServiceGrant,String>{
         use crate::global_supply::{ConsumerId,ServiceNeed};
+        if self.profiles.energy_free_players(){return Err("Spielerfahrzeuge benoetigen keine Speicherenergie".into());}
         let i=demand.tier;
         let p=self.profiles.tiers.get(i).ok_or("actual storage target tier missing")?;
         let ServiceNeed::PowerKwh(wanted)=demand.request().need else{return Err("not an actual kWh demand".into());};
@@ -327,7 +328,7 @@ impl Garage {
             owned: [sandbox; 5],
             battery: std::array::from_fn(|i| {
                 if sandbox {
-                    profiles.tiers[i].capacity_kwh
+                    profiles.player_capacity_kwh(i,FleetResearchFactors::default())
                 } else {
                     0.
                 }
@@ -366,7 +367,7 @@ impl Garage {
             self.paid += p.price;
         }
         self.owned[i] = true;
-        self.battery[i] = p.capacity_kwh;
+        self.battery[i] = profiles.player_capacity_kwh(i,FleetResearchFactors::default());
         Ok(())
     }
     pub fn charge(
@@ -386,6 +387,7 @@ impl Garage {
     fn charge_with(&mut self, profiles: &FleetProfiles, i: usize, dt: f64,
         sandbox:bool,balance:f64,research:FleetResearchFactors,mut pay:impl FnMut(&Garage,GarageSpend)->Result<(),String>,
     ) -> Result<(), String> {
+        if profiles.energy_free_players(){return Err("Spielerfahrzeuge werden nicht geladen".into());}
         if !dt.is_finite() || dt < 0. || !self.owned.get(i).copied().unwrap_or(false) {
             return Err("Ungültiger Ladevorgang".into());
         }

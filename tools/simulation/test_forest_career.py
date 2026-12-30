@@ -2,7 +2,7 @@
 import unittest
 from dataclasses import replace
 import math
-from forest_industry_career import IndustryScenario, RobotWork, Storage, positive_solar_seconds
+from forest_industry_career import IndustryScenario, RobotWork, Storage, positive_solar_seconds, plan_robot_power
 from forest_career import (DEFAULT_PROFILE, MODES, E, G, P, Scenario, capability,
                            effective_fleet, load_terms, prerequisites, run, report, render_html, validate_receipts,
                            State, R, current_hands, current_candidates)
@@ -30,6 +30,7 @@ class CareerTests(unittest.TestCase):
         self.assertAlmostEqual(out["drive_kw"],raw["drive_kw"]/1.28)
         self.assertAlmostEqual(out["heat_kw"],raw["heat_kw"]/1.28)
         self.assertEqual(out["width_m"],raw["width_m"]);self.assertEqual(out["work_speed_m_s"],raw["work_speed_m_s"])
+        self.assertEqual(effective_fleet(raw,1.28,energy_free_players=True),raw)
         self.assertEqual([v.rate for v in self.terms.forest.fleet[:2]],[0.,0.])
 
     def test_deterministic_exact_first_and_one_wallet(self):
@@ -114,19 +115,54 @@ class CurrentCareerTests(unittest.TestCase):
         self.assertEqual(storage.deliver(self.cfg.storage_kwh*2),self.cfg.storage_kwh)
         self.assertAlmostEqual(storage.incoming,storage.delivered+storage.stock)
 
+    def test_e288_only_funded_robot_operating_seconds_and_daylight(self):
+        s=IndustryScenario(robot_jobs_per_kind=1,robot_permit=1.,robot_fresh=.5)
+        self.assertTrue(self.cfg.energy_free_players)
+        self.assertEqual([x.operating_kw for x in self.cfg.robots],[4.,18.])
+        jobs={x.key:RobotWork.start(x,s) for x in self.cfg.robots}
+        empty=Storage(owned=True,panel=True)
+        plan=plan_robot_power(self.cfg,s,empty,jobs)
+        self.assertEqual(list(plan.fractions.values()),[0.,0.])
+        self.assertEqual(plan.granted_kw,0.)
+        self.assertEqual(sum(r.advance(s,1.,10.*plan.fractions[k]) for k,r in jobs.items()),0.)
+        day=(720.,0.,0.)
+        empty.advance(self.cfg,s,day,0.,180.)
+        self.assertAlmostEqual(empty.stock,0.)
+        self.assertGreater(empty.no_stock_window_s(self.cfg,s,day,0.),0.)
+        empty.advance(self.cfg,s,day,180.,360.)
+        self.assertGreater(empty.stock,0.)
+        limited=replace(self.cfg,source_kw=10.)
+        plan=plan_robot_power(limited,s,empty,jobs)
+        self.assertEqual(plan.granted_kw,10.)
+        self.assertEqual(list(plan.fractions.values()),[1.,6./18.])
+        requested=plan.granted_kw/3600.
+        self.assertAlmostEqual(empty.deliver(requested),requested)
+        self.assertAlmostEqual(empty.incoming,empty.stock+empty.delivered)
+        self.assertAlmostEqual(jobs["kleiner_roboter"].remaining,s.robot_approach_m)
+        jobs["kleiner_roboter"].advance(s,1.,plan.fractions["kleiner_roboter"])
+        self.assertLess(jobs["kleiner_roboter"].remaining,s.robot_approach_m)
+        polar=replace(s,solar_lat_deg=-90.)
+        self.assertTrue(math.isinf(Storage(owned=True,panel=True).no_stock_window_s(self.cfg,polar,(720.,23.,0.),0.)))
+
     def test_current_reproducibility_and_shared_cash_no_fake_observation(self):
         mode=MODES["combined_station_v7"]
         s=Scenario(goal=10000.,hours=6.,duty=1.,jitter=0.,old_share=0.)
         r=run(self.terms,self.actual,mode,s,3,1,"industry")
         self.assertEqual(r,run(self.terms,self.actual,mode,s,3,1,"industry"))
         self.assertTrue(r["current"]["jetpack_owned"])
-        self.assertGreater(r["current"]["robot_new_area_m2"],0.)
+        self.assertEqual(r["charging_spent"],0.)
+        self.assertEqual(r["current"]["player_vehicle_energy_kwh"],0.)
+        self.assertNotIn("fleet_battery_kwh",r["current"])
+        self.assertAlmostEqual(r["energy_kwh"],r["current"]["robot_energy_kwh"])
+        if r["current"]["robot_new_area_m2"]>0.:
+            self.assertGreater(r["current"]["robot_energy_kwh"],0.)
         bound=sum(16*x.width*x.width*s.current.robot_fresh*s.current.robot_jobs_per_kind for x in self.cfg.robots)
         self.assertLessEqual(r["current"]["robot_new_area_m2"],bound+1e-8)
         self.assertAlmostEqual(r["balance"],self.terms.forest.start+r["area_m2"]*self.terms.forest.income-r["purchase_spent"]-r["charging_spent"],places=5)
         self.assertAlmostEqual(r["current"]["storage"]["delivered"],r["current"]["solar_delivered_kwh"])
         rep=report(self.terms,replace(s,goal=100.),("combined_station_v7","compact_host_v15"),1)
         self.assertEqual(rep["receipt_samples"],[]);self.assertIn("current_conditional_profiles",rep)
+        self.assertTrue(all("capacity_kwh" not in row for row in rep["fleet_terms"]))
         self.assertIn("KEINE native Abnahme",render_html(rep))
         sample={"schema":"forest-career-receipts/1","samples":[{"balance_sha256":self.terms.forest.digest,
             "campaign_sha256":self.actual.digest,"mode":"compact_host_v15","players":2,"commit":"1234567"}]}

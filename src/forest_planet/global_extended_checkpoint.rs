@@ -452,6 +452,9 @@ impl SharedExternalLedger {
         {
             return Err("extended garage requires the exact frozen fine fleet profile".into());
         }
+        if profiles.energy_free_players() && charge_frame.is_some() {
+            return Err("energy-free player vehicles cannot accept a paid charge".into());
+        }
         offer.validate_researched(profiles,before,e.economy().balance(),research)?;
         let proof=profiles.validate_researched_garage_ledger(
             profiles.version,profiles.face_resolution,before.owned,before.battery,before.paid,before.charge_cost,research,
@@ -505,6 +508,12 @@ impl SharedExternalLedger {
     fn reconcile_garage(&self,garage:Option<(&ValidatedGarageLedger,&FleetProfiles)>,research:FleetResearchFactors,
         storage:Option<&StoragePowerSnapshot>)->Result<(),String>{
         if self.bindings.storage_power!=storage.is_some(){return Err("storage energy capability/evidence mismatch".into());}
+        if garage.is_some_and(|(_,profiles)|profiles.energy_free_players()) {
+            if self.garage_charge_total != 0.0 || self.charge.iter().any(|r|r.count!=0||r.last_confirmed_frame.is_some()||r.delivered_kwh!=0.0||r.euros!=0.0)
+                || storage.is_some_and(|s|s.vehicles().iter().any(|r|r.count!=0||r.last_frame!=0||r.withdrawn!=0.0||r.installed!=0.0)) {
+                return Err("energy-free player fleet has a foreign charge frontier".into());
+            }
+        }
         if let Some(power)=storage{
             let mut rows:Vec<_>=self.charge.iter().filter_map(|r|r.last_confirmed_frame.map(|f|(f,r.count))).collect();
             rows.extend(power.vehicles().iter().filter(|r|r.count>0).map(|r|(r.last_frame,r.count)));
@@ -552,7 +561,7 @@ impl SharedExternalLedger {
                 if !delivery_cap.is_finite()||supplied.withdrawn-delivery_cap>accumulated_rounding(supplied.withdrawn,delivery_cap,supplied.count){
                     return Err("storage transfer exceeds frozen vehicle charge rate".into());
                 }
-                let initial=if owned[i]{tier.capacity_kwh}else{0.0};
+                let initial=if owned[i]&&!profiles.energy_free_players(){tier.capacity_kwh}else{0.0};
                 let upper=initial+c.delivered_kwh+supplied.installed;
                 let count=c.count.checked_add(supplied.count).ok_or("fleet energy count overflow")?;
                 let battery=proof.battery_kwh()[i];
@@ -1085,7 +1094,7 @@ fn validated_extended_identity_terms(
             // supplies only the envelope for their real ballistic tyre gap.
             let wire_clearance_m=fleet.road_suspension(tier.index()).map_or(p.max_altitude_m,|s|s.max_hop_m);
             terms.push(crate::transport::FrozenTierTerms{tier,travel_speed_m_s:p.travel_speed_m_s,max_altitude_m:wire_clearance_m,
-                capacity_kwh:p.capacity_kwh,can_heat:p.can_heat(),width_m:p.width_m,aim_m:p.aim_m,
+                capacity_kwh:if fleet.energy_free_players(){0.0}else{p.capacity_kwh},can_heat:p.can_heat(),width_m:p.width_m,aim_m:p.aim_m,
                 front_fan_m:p.front_fan_m,front_lead_m:p.front_lead_m,front_z_m:p.front_z_m,aux_y_m:p.aux_y_m,aux_z_m:p.aux_z_m});
         }
         terms.try_into().map_err(|_|"invalid frozen fleet wire tier count".into())

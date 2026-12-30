@@ -18,6 +18,29 @@ param(
 )
 . (Join-Path $PSScriptRoot 'Package-Library.ps1')
 $PSNativeCommandUseErrorActionPreference=$false
+# Read only the canonical [waldflotte] boolean. Reject duplicates or alternate
+# spellings rather than treating an unrecognised opt-in as an archived profile.
+# The complete TOML is also parsed and validated by the actual Rust owner.
+function Read-RobotPower([string]$Source) {
+    $inside=$false;$tables=0;$keys=0;$active=$false
+    foreach($line in ($Source -split '\r?\n')){
+        if($line -cmatch '^\s*#'){continue}
+        if($line -cmatch '^\s*\['){
+            $inside=$line -cmatch '^\s*\[waldflotte\]\s*(?:#.*)?$'
+            if($inside){$tables++}
+            continue
+        }
+        if($line -cmatch '^\s*(?:waldflotte\.)?["'']?energy_free_players["'']?\s*='){
+            $keys++
+            if(!$inside -or $keys -ne 1 -or $line -cnotmatch '^\s*energy_free_players\s*=\s*(true|false)\s*(?:#.*)?$'){
+                throw 'Malformed/duplicate canonical E288 fleet capability.'
+            }
+            $active=$line -cmatch '^\s*energy_free_players\s*=\s*true\s*(?:#.*)?$'
+        }
+    }
+    if($tables -ne 1){throw 'Expected one canonical waldflotte table.'}
+    return $active
+}
 if(!$IsWindows){throw 'E271 builds a native Windows x64 local candidate only.'}
 # Match the exact ordinal profile identifiers used in the launcher and verifier.
 if($CandidateProfile -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CompactExtendedHdCombinedV17','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')){throw 'Use an exact Forest candidate profile name.'}
@@ -86,8 +109,20 @@ if((Test-Path -LiteralPath (Join-Path $out 'LATEST.json')) -or (Test-Path -Liter
 $commit=Get-Git $repo @('rev-parse','--verify',"$SourceCommit^{commit}")
 if($commit -cne $SourceCommit){throw 'Full immutable source commit required.'}
 Assert-Source $repo $commit
+# This rule belongs to the actual packed commit, not to an inherited env
+# variable or an operator silently switching a charged archive's slot.
+$robotPower=Read-RobotPower ((Get-Git $repo @('show',"$($commit):assets/balancing.toml")) -join [Environment]::NewLine)
+$robotPowerSlotKey=if($v17){'FOREST_BOOK_COMPACT_ROBOT_POWER_V17_HOST_SLOT'}else{'FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT'}
+if($robotPower -and !$generator -and !$v17){throw 'This E288 source requires CompactCombinedStationJetpackTracksGeneratorHd (Solo) or CompactExtendedHdCombinedV17 (Host/Guest). Older save profiles require their archived source.'}
+if($robotPower -and $v17){$networkProfile['host_slot_key']=$robotPowerSlotKey}
+$robotPowerProfile=if($robotPower){[ordered]@{energy_free_players=$true;slot_key=$robotPowerSlotKey}}else{$null}
 $entry=[IO.File]::ReadAllText((Join-Path $repo 'examples/forest_planet_global_play.rs'))
 $book=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_fieldbook_session.rs'))
+if($robotPower){
+    if(!$entry.Contains('FOREST_FIELDBOOK_ROBOT_POWER') -or !$book.Contains($robotPowerSlotKey)){
+        throw 'Selected E288 source is missing the actual robot-only power activation/private role slot.'
+    }
+}
 $compact=$CandidateProfile -cin @('CompactStationHd','CompactCombinedStationHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')
 $jetpack=$CandidateProfile -cin @('CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')
 $jetpackAssets=$jetpack -or $v17
@@ -270,7 +305,7 @@ if($network){
         # Explicit local-only schema-7 combined owner; old V5/V6 routes and
         # old shared-extension slots are not interchangeable. These are
         # pinned source presence checks, not a native/compile pass.
-        $jpSlot=if($generator){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_GENERATOR_SOLO_SLOT'}elseif($tracks){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_SOLO_SLOT'}elseif($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}
+        $jpSlot=if($robotPower){$robotPowerSlotKey}elseif($generator){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_GENERATOR_SOLO_SLOT'}elseif($tracks){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_SOLO_SLOT'}elseif($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}
         foreach($term in @('FOREST_FIELDBOOK_JETPACK','tick_scene_with_sweep_jetpack','native_jetpack::install')){
             if(!$entry.Contains($term)){throw "Selected V7 Jetpack native route missing: $term"}}
         foreach($term in @($jpSlot,'selected_jetpack_slot','matching_extended_selection','native_jetpack::clear','purchase_local_jetpack')){
@@ -381,6 +416,11 @@ try {
     $assets=Join-Path $stage 'runtime-assets'
     & python -X utf8 -B (Join-Path $repo 'tools/forest_fleet_assets.py') --rev $commit --out $assets --fieldbook --weather @ownerTreeArgs @generatorArgs
     if($LASTEXITCODE -ne 0){throw 'Actual selected original Forest asset staging failed.'}
+    $packedBalance=Join-Path $assets 'balancing.toml'
+    Assert-NoReparse $packedBalance
+    if((Read-RobotPower ([IO.File]::ReadAllText($packedBalance,[Text.Encoding]::UTF8))) -ne $robotPower){
+        throw 'Selected E288 world rule differs in actual staged balancing.'
+    }
     $assetManifest=Join-Path $assets 'forest/asset-manifest.json'
     $assetReport=Invoke-SourceJson (@((Join-Path $repo 'tools/forest_candidate_assets.py'),'--repo',$repo,'--source-commit',$commit,'--manifest',$assetManifest,'--release-contract',$assetContract)+$ownerTreeArgs)
     if($assetReport.status -cne 'assets_verified_only' -or $assetReport.release_approved -ne $false -or
@@ -503,6 +543,7 @@ These are provenance and available original documents, not a commercial redistri
     if($jetpack){$descriptor['jetpack']=$jetpackProfile}
     if($tracks){$descriptor['robot_tracks']=$tracksProfile}
     if($generator){$descriptor['gas_generator']=$generatorProfile}
+    if($robotPower){$descriptor['robot_only_power']=$robotPowerProfile}
     Write-Utf8 (Join-Path $stage 'candidate-profile.json') ($descriptor|ConvertTo-Json)
     $profileRole=if($generator){'original Compact Normal+HD+Station+Industry+Storage+Jetpack+tracked robot support+gas generator Solo schema-7'}elseif($tracks){'original Compact Normal+HD+Station+Industry+Storage+Jetpack+tracked robot support Solo schema-7'}elseif($jetpack){'original Normal+HD+Station+Industry+Storage+Jetpack Solo schema-7'}elseif($combined){'original Normal+HD+Station+Industry+Storage Solo schema-6'}else{'original Normal+HD+Station Solo schema-5'}
     if($network){
@@ -529,6 +570,7 @@ Host: powershell.exe -NoProfile -File .\Start-ForestCandidate.ps1 -NetworkScope 
 Guest: powershell.exe -NoProfile -File .\Start-ForestCandidate.ps1 -NetworkScope trusted-lan
 $(if($v16){'Optional -HdRemoteMovement on the explicit HD V16 launcher defaults OFF. Add it on the Host and matching Guest for the independent verified on-foot movement candidate. Host remains the sole authority: far movement is not far heat, paid shop or far spawn/rejoin. Same private Host slot and world profile.'})
 Choose Host/Join in the fieldbook. Host creates its actual private invitation only after the real session starts; launcher displays the chosen private output path, NEVER the token. Transfer only the current private invitation file to the intended guest privately; never put the invitation in the package, repository, chat or a public/cloud folder. A fresh launcher invocation provides a fresh path for the next Host lifetime. Existing private LAN is trusted, not encrypted. Never forward a public port; no firewall or interface discovery.
+$(if($robotPower){'E288: player vehicles require no battery/tank; only robots consume power. This candidate uses a distinct private Host slot, never a charged-world slot. Guests have no local save owner.'})
 $roleSlotRead Reuse this exact verified package and package ID for cold Continue; repacking the same source intentionally creates a different private candidate directory.
 Do not launch eisplanet.exe directly or use a legacy slot. No package upload, install or release; optional offline inventory/hash verification: pwsh -File Verify-ForestCandidate.ps1 -Directory .
 Real first start/save/Continue/Guest/Rejoin, accepted tool receipts, $(if(!$v16){'selected Fleet receipts, '})$(if($v16){'same-bank HD Base/tree contact and delayed/revoked physical activation, V16 profile and save isolation, '})$(if($v15){'original industry topology, delayed/revoked current proof, V15 profile and save isolation, '})$(if($v17){'same original V17 Station/Industry/Fleet/Tracks/Jetpack source, real current static topology ACK/Grant and revocation, actual selected Host-only ownership and checkpoint isolation, '})visual/audio/input and two-PC/performance checks remain separate and have NOT run.
@@ -542,7 +584,8 @@ Use Start-ForestCandidate.cmd (local Windows PowerShell, no execution-policy cha
 This deliberately selects the $profileRole route with locked original assets and a dedicated private $extension slot under your current user home. Different candidate profiles and packages never share their slot.
 $(if($jetpack){'V7 Jetpack is bought in the actual workbench after the first real tool. Hold jump after takeoff; the actual reserve meter reports paid remaining seconds. No network mode or previous save migration.'})
 $(if($tracks){'This distinct tracked robot profile additionally selects the exact original ten-shoe support source and its own private slot. No prior V7 or flat-support fallback.'})
-$(if($generator){'This distinct generator candidate selects the exact original gas-to-storage model and frozen terms, with its own world-tracks-generator slot. No old Tracks save migration; actual paid dual-link placement and positive consumption/production remain separate native acceptance.'})
+$(if($robotPower){'E288: player vehicles have no charge/tank requirements; only autonomous robots consume power. The robot-only-power Solo slot is new and cannot open or migrate a charged-world slot.'})
+$(if($generator){'This distinct generator candidate selects the exact original gas-to-storage model and frozen terms. Its private slot follows the sealed world rule; no old Tracks save migration. Actual paid dual-link placement and positive consumption/production remain separate native acceptance.'})
 Do not launch eisplanet.exe directly: this internal candidate executable also contains developer routes. No developer-mode options are offered by the packaged launcher.
 No existing player data, legacy mode migration, LAN/Guest feature claim, upload, update or public release.
 Optional offline inventory/hash verification: pwsh -File Verify-ForestCandidate.ps1 -Directory .
@@ -564,6 +607,7 @@ Real first start/Continue/checkpoint, vehicle/tool/industry progress, audio, GPU
     if($jetpack){$manifest['jetpack']=$jetpackProfile}
     if($tracks){$manifest['robot_tracks']=$tracksProfile}
     if($generator){$manifest['gas_generator']=$generatorProfile}
+    if($robotPower){$manifest['robot_only_power']=$robotPowerProfile}
     Write-Utf8 (Join-Path $stage 'manifest.json') ($manifest|ConvertTo-Json -Depth 10)
     & (Join-Path $stage 'Verify-ForestCandidate.ps1') -Directory $stage
     Assert-Source $repo $commit

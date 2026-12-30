@@ -15,8 +15,17 @@ def heat_kw(tier):
     return tier["heat_kw"] if can_heat(tier) else 0.0
 
 
+def player_energy_free(fleet):
+    """Strict explicit E288 policy. Missing marker selects historical estimates."""
+    value = fleet.get("energy_free_players", False)
+    if type(value) is not bool:
+        raise ValueError("waldflotte.energy_free_players muss boolesch sein")
+    return value
+
+
 def validate(data):
     fleet = table(data, "waldflotte")
+    player_energy_free(fleet)
     if type(fleet.get("version")) is not int or fleet["version"] != 1:
         raise ValueError("waldflotte.version muss 1 sein")
     n = fleet.get("face_resolution")
@@ -136,12 +145,21 @@ class Result:
     cycle_s: float
 
 
-def route(vehicles, pulse, duty, args, *, on_foot=None):
-    """Synchronized passes with a return reserve. No new credit for shared area."""
+def route(vehicles, pulse, duty, args, *, on_foot=None, energy_free_players=False):
+    """Synchronized modeled passes; shared area counted only once.
+    Legacy callers keep their historical battery/return reserve contract. A new
+    E288 fleet uses the same bounded work window and source pulses, but neither
+    journey, work nor return is gated by storage, a tank, tariff or battery.
+    The return leg remains a conservative route/reposition assumption only.
+    """
+    if type(energy_free_players) is not bool:
+        raise ValueError("energy_free_players must be bool")
     trips = [2 * travel_s(v, args.anfahrt_m) for v in vehicles]
     travel = max(trips)
     duration = args.einsatz_s
     for v, trip in zip(vehicles, trips, strict=True):
+        if energy_free_players:
+            continue
         remaining = v["capacity_kwh"] * 3600 - trip * v["drive_kw"]
         if remaining < 0:
             raise ValueError(f"{v['id']}.capacity_kwh reicht nicht für Hin- und Rückfahrt")
@@ -165,6 +183,8 @@ def route(vehicles, pulse, duty, args, *, on_foot=None):
         area = min(area, args.rest_m2)
     energy = cost = charge = 0.0
     for v, trip in zip(vehicles, trips, strict=True):
+        if energy_free_players:
+            continue
         kwh = ((trip + duration) * v["drive_kw"] + pulses * pulse * heat_kw(v)) / 3600
         energy += kwh
         cost += kwh * v["price_per_kwh"]
@@ -182,6 +202,7 @@ def bericht_waldflotte(data, args):
     economy = parse_profile(data)
     fleet = validate(data)
     tiers = fleet["tiers"]
+    free = player_energy_free(fleet)
     hand = max((t for t in economy.tools if "m2_pro_s" in data["werkzeuge"][t.key]), key=lambda t: t.rate)
     breath = next(t for t in economy.tools if t.key == "atem")
     print(f"Waldflotte v{fleet['version']}, Weltprofil {fleet['face_resolution']} je Würfelseite. "
@@ -202,10 +223,14 @@ def bericht_waldflotte(data, args):
             front, head = split_rate(tier)
             print(f"{tier['name']} · Frontfächer {tier['front_fan_m']:g} m · Ziel bis {tier['aim_m']:g} m · "
                   f"Front {front:g} + Dach {head:g} = {rate(tier):g} m²/s")
-    print("Zyklus enthält beide Wege und serielles Nachladen. Kaufzeit in ganzen Zyklen ab leerem Konto.")
+    if free:
+        print("E288: Spielerfahrzeuge ohne Lade- oder Tankstopp. Modellfenster plus beide Wege; keine Energie- oder Tarifkosten.")
+    else:
+        print("Zyklus enthält beide Wege und serielles Nachladen. Kaufzeit in ganzen Zyklen ab leerem Konto.")
     if args.rest_m2 is not None:
         print(f"Einmaliger Restflächenlauf mit höchstens {args.rest_m2:g} m².")
-    print("Fahrzeug    Modus Team Einsatz-s     Neu-m²   m²/min     kWh    Kosten Laden-s Zyklus-s  Kauf-s")
+    print("Fahrzeug    Modus Team Einsatz-s     Neu-m²   m²/min" +
+          (" Zyklus-s  Kauf-s" if free else "     kWh    Kosten Laden-s Zyklus-s  Kauf-s"))
     for idx, tier in enumerate(tiers):
         working = can_heat(tier)
         modes = (("Auto", 1.0), ("Hand", args.manuell_anteil), ("Aus", 0.0)) if working else (
@@ -218,12 +243,13 @@ def bericht_waldflotte(data, args):
                     vehicles.append(tiers[idx - 1])
                 elif duo:
                     foot = (hand.rate, economy.walk_speed)
-                run = route(vehicles, fleet["pulse_s"], duty, args, on_foot=foot)
+                run = route(vehicles, fleet["pulse_s"], duty, args, on_foot=foot, energy_free_players=free)
                 gain = run.area * economy.money_per_m2 - run.cost
                 buy = "–"
                 if idx + 1 < len(tiers) and gain > 0 and args.rest_m2 is None:
                     buy = f"{math.ceil(tiers[idx + 1]['price'] / gain) * run.cycle_s:.1f}"
                 per_min = 60 * run.area / run.cycle_s if run.cycle_s else 0
-                print(f"{tier['id']:<11} {mode:5} {'Duo' if duo else 'Solo':4} "
-                      f"{run.active_s:9.1f} {run.area:10.2f} {per_min:8.1f} {run.energy:7.2f} "
-                      f"{run.cost:9.2f} {run.charge_s:7.1f} {run.cycle_s:8.1f} {buy:>7}")
+                prefix = (f"{tier['id']:<11} {mode:5} {'Duo' if duo else 'Solo':4} "
+                          f"{run.active_s:9.1f} {run.area:10.2f} {per_min:8.1f}")
+                energy = "" if free else f" {run.energy:7.2f} {run.cost:9.2f} {run.charge_s:7.1f}"
+                print(f"{prefix}{energy} {run.cycle_s:8.1f} {buy:>7}")

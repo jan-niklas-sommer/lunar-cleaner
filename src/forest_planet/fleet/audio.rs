@@ -115,7 +115,7 @@ fn remote_seat_audio(play:&NativeSessionPlay,art:&RemoteFleetArtRead,pilot:&Pilo
     if play.object_stamp!=Some(marks){return None;}
     let source=bridge.source_sequence()?;
     let (profiles,row)=art.read()?;
-    if !row.driven||!row.rig.battery_kwh.is_finite()||row.rig.battery_kwh<=0.
+    if !row.driven||!profiles.player_motor_available(row.rig.battery_kwh)
         ||bridge.extended_world_identity()!=Some(row.world)||bridge.network_world()!=Some(row.world)
         ||bridge.guest_session()!=Some(row.session)||row.confirmed_frame==0{return None;}
     let hud=play.controls.hud(bridge).ok()?;
@@ -187,7 +187,7 @@ pub(super) fn sound(
     let local=play.view();
     let local_seat=local.as_ref().zip(f.as_deref()).and_then(|(play,f)|f.index.filter(|&i|{
         f.driven&&pilot.captured&&!f.menu&&!f.charging&&f.recall==0.
-            &&!play.shop&&!play.fatal_visual&&f.garage.battery[i]>0.
+            &&!play.shop&&!play.fatal_visual&&f.profiles.player_motor_available(f.garage.battery[i])
     }));
     // Guest has no ForestEconomy, so PlayRead::view() intentionally returns
     // None there. The read-only V6 visible chassis supplies its separate

@@ -597,6 +597,20 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
         let wh=r.installed_kwh*1000.;let amount=if wh<0.01{format!("<{} Wh",lang.plain_decimal(0.01,2))}else{format!("{} Wh",lang.plain_decimal(wh,2))};
         Some(format!("{} {} -> {} {}: +{}",t("Speicher","Storage"),r.source.0,t("Fzg.","Vehicle"),tier+1,amount))
     }));
+    // E288: delivered robot energy is consumed for this exact work/drive
+    // frame. It is not a vehicle charging event or an invented reserve.
+    let actual_robot_power = data.supply.flow.as_ref().and_then(|f| {
+        let mut count=0usize; let mut wh=0.0;
+        for r in &f.installed_power {
+            if matches!(r.consumer,global_supply::ConsumerId::Robot(_)) {
+                count+=1; wh+=r.installed_kwh*1000.0;
+            }
+        }
+        (count>0 && wh.is_finite() && wh>0.0).then(|| {
+            let amount=if wh<0.01{format!("<{}",lang.plain_decimal(0.01,2))}else{lang.plain_decimal(wh,2)};
+            format!("{}: {} / {} Wh",t("Roboterstrom","Robot power"),count,amount)
+        })
+    });
     // An actual paid generator row is topology, not a confirmed delivery.
     let gas_status=if data.supply.buildings.iter().any(|b|matches!(b.kind,BuildKind::GasGenerator{..})){
         t("Gasgenerator: aktueller Fluss nicht bestaetigt","Gas generator: current flow unconfirmed")
@@ -608,7 +622,7 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
         let amount=|value:f64|if value<0.01{format!("<{}",lang.plain_decimal(0.01,2))}else{lang.plain_decimal(value,2)};
         format!("{}: +{} Wh / {} L",t("Generator","Generator"),amount(wh),amount(litres))
     });
-    let detail_line=actual_generator.as_deref().or(actual_charge.as_deref()).or(scanner.as_deref()).unwrap_or(gas_status);
+    let detail_line=actual_robot_power.as_deref().or(actual_generator.as_deref()).or(actual_charge.as_deref()).or(scanner.as_deref()).unwrap_or(gas_status);
     summary.push('\n');summary.push_str(detail_line);
     let mut options=Vec::new();
     let selected_station=owner.is_some_and(|o|o.station_selection().is_some());

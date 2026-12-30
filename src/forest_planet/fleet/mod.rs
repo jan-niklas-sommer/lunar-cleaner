@@ -905,7 +905,7 @@ impl Fleet {
             self.work.switch(Mode::Off);
             self.msg.clear()
         }
-        if hit(KeyL, B::DPadUp) {
+        if !self.profiles.energy_free_players() && hit(KeyL, B::DPadUp) {
             if self.unified {
                 if self.charging {self.charging=false;self.msg.clear();}
                 else {match self.field_charge(world,play.frost(),play.paid_obstacles(),self.resolve_wood_mode(play.wood_mode())) {
