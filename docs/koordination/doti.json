@@ -2028,28 +2028,6 @@
       "updated": "2026-12-30T10:31:04+00:00"
     },
     {
-      "task": "E292-SECOND-VIEW",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/split_observers.rs",
-        "src/forest_planet/global_peer_open_ground.rs",
-        "src/forest_planet/global_peer_open_ground_patch.rs",
-        "src/forest_planet/global_peer_support.rs",
-        "src/forest_planet/global_peer_structure_envelopes.rs",
-        "src/forest_planet/global_peer_movement.rs",
-        "src/forest_planet/global_streaming_render.rs",
-        "src/forest_planet/global_decor_stream.rs",
-        "src/forest_planet/global_decor_runtime.rs",
-        "examples/support/forest_session_split.rs",
-        "examples/support/forest_session_split_camera.rs",
-        "examples/support/forest_session_split_input.rs",
-        "examples/support/forest_session_peer_optical_sources.rs"
-      ],
-      "note": "User authorized remaining source only; no builds; separate exact scopes",
-      "updated": "2026-12-30T10:31:07+00:00"
-    },
-    {
       "task": "E289-PAGED-GROUND",
       "slot": 1,
       "state": "working",
@@ -2137,6 +2115,30 @@
       ],
       "note": "User authorized source only; exact paging/control/identity integration",
       "updated": "2026-12-30T10:37:13+00:00"
+    },
+    {
+      "task": "E292-SECOND-VIEW",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/split_observers.rs",
+        "src/forest_planet/global_peer_open_ground.rs",
+        "src/forest_planet/global_peer_open_ground_patch.rs",
+        "src/forest_planet/global_peer_support.rs",
+        "src/forest_planet/global_peer_structure_envelopes.rs",
+        "src/forest_planet/global_peer_movement.rs",
+        "src/forest_planet/global_streaming_render.rs",
+        "src/forest_planet/global_decor_stream.rs",
+        "src/forest_planet/global_decor_runtime.rs",
+        "examples/support/forest_session_split.rs",
+        "examples/support/forest_session_split_camera.rs",
+        "examples/support/forest_session_split_input.rs",
+        "examples/support/forest_session_peer_optical_sources.rs",
+        "examples/support/forest_session_owner_trees.rs",
+        "src/forest_planet/global_session_controls.rs"
+      ],
+      "note": "User authorized local far source; actual verified owner-tree contact and controls",
+      "updated": "2026-12-30T10:41:52+00:00"
     }
   ],
   "acks": [
@@ -2201,5 +2203,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T10:37:14+00:00"
+  "reported_at": "2026-12-30T10:41:53+00:00"
 }
