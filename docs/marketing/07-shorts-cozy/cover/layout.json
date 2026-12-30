@@ -1,0 +1,149 @@
+{
+  "05-ofen": {
+    "title": "Ein Platz am Ofen.",
+    "type": "Wohnraumstudie · echtes Katzenmodell im nativen Innenraum der separaten Gesamtprobe",
+    "size": [
+      1080,
+      1920
+    ],
+    "safe": [
+      96,
+      269,
+      900,
+      1248
+    ],
+    "logo": [
+      "hell",
+      346,
+      842,
+      314
+    ],
+    "de": [
+      "Ein Platz",
+      "am Ofen."
+    ],
+    "en": [
+      "By the {fire.}"
+    ],
+    "lines": {
+      "de": [
+        [
+          464,
+          1061,
+          142,
+          708,
+          "#FFF1CF",
+          4
+        ],
+        [
+          516,
+          1202,
+          168,
+          702,
+          "#FFBC79",
+          -7
+        ]
+      ],
+      "en": [
+        [
+          500,
+          1106,
+          172,
+          751,
+          "#FFF1CF",
+          -12
+        ]
+      ]
+    },
+    "angle": -4,
+    "subjects": {
+      "Ohren, Gesicht und Pfote": [
+        338,
+        404,
+        745,
+        833
+      ]
+    }
+  },
+  "06-welt": {
+    "title": "Eine ganze kleine Welt.",
+    "type": "Waldplanet · Winterhang und Giebel",
+    "size": [
+      1080,
+      1920
+    ],
+    "safe": [
+      96,
+      269,
+      900,
+      1248
+    ],
+    "logo": [
+      "hell",
+      330,
+      306,
+      341
+    ],
+    "de": [
+      "Eine ganze",
+      "kleine Welt."
+    ],
+    "en": [
+      "A whole",
+      "little world."
+    ],
+    "lines": {
+      "de": [
+        [
+          487,
+          549,
+          136,
+          709,
+          "#FFF1CF",
+          -3
+        ],
+        [
+          513,
+          697,
+          138,
+          715,
+          "#FFD89B",
+          -6
+        ]
+      ],
+      "en": [
+        [
+          476,
+          564,
+          140,
+          717,
+          "#FFF1CF",
+          -4
+        ],
+        [
+          513,
+          697,
+          145,
+          711,
+          "#FFD89B",
+          -7
+        ]
+      ]
+    },
+    "angle": -3,
+    "subjects": {
+      "Front, Fenster und Dach": [
+        218,
+        751,
+        895,
+        1193
+      ],
+      "Schneeschatten": [
+        330,
+        1201,
+        842,
+        1244
+      ]
+    }
+  }
+}

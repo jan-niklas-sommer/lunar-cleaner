@@ -1,0 +1,84 @@
+{
+  "name": "wohnstudie-ofen-b",
+  "profile": "social",
+  "package": "07-shorts-cozy",
+  "size": [ 1080, 1920 ],
+  "frames": 600,
+  "cuts": [
+    [ "cat-fire-p02", 194, 60 ],
+    [ "cat-door-p02", 225, 120 ],
+    [ "cat-soup-p02", 313, 81 ],
+    [ "cat-fire-p02", 270, 128 ],
+    [ "cat-wash-p02", 205, 102 ],
+    [ "cat-nap-p02", 328, 109 ]
+  ],
+  "text": [
+    [
+      0,
+      60,
+      360,
+      "Bleib noch kurz.",
+      "Stay a little longer.",
+      {
+        "light": true
+      }
+    ],
+    [ 79, 165, 362, "Draußen liegt Schnee.", "A blanket of snow." ],
+    [
+      283,
+      365,
+      365,
+      "Drinnen knistert’s.",
+      "A soft crackle inside.",
+      {
+        "light": true
+      }
+    ],
+    [
+      504,
+      600,
+      464,
+      "Ein Platz am Ofen.",
+      "By the fire.",
+      {
+        "logo": "hell",
+        "brand_width": 527,
+        "size": 65
+      }
+    ]
+  ],
+  "sound": [
+    [
+      0,
+      "koerbchen",
+      -22,
+      600,
+      0,
+      1,
+      0.022,
+      0.21,
+      0,
+      "score",
+      [
+        [ 0, 2.4 ],
+        [ 133, 2.4 ],
+        [ 176, 0.2 ],
+        [ 367, 0.2 ],
+        [ 409, -1 ],
+        [ 439, -1.7 ],
+        [ 447, -8.8 ],
+        [ 470, -8.8 ],
+        [ 490, -1.4 ],
+        [ 509, 0 ],
+        [ 600, 0.7 ]
+      ]
+    ],
+    [ 0, "ice_wind", -48, 600, 0.08, 0.72, 0.24, 1.56, 0, "atmo" ],
+    [ 36, "ice_wind", -35, 163, -0.09, 0.92, 0.95, 1.23, 3, "atmo" ],
+    [ 0, "glut", -40, 83, -0.08, 0.97, 0.32, 1.17, 5.9, "foley" ],
+    [ 151, "glut", -40.6, 148, 0.26, 0.88, 1.2, 1.13, 3.8, "foley" ],
+    [ 248, "glut", -34.5, 162, -0.05, 1, 1.21, 1.09, 0.51, "foley" ],
+    [ 352, "glut", -40.5, 248, -0.27, 0.91, 0.98, 1.68, 13.07, "foley" ]
+  ],
+  "internal_only": "complete_internal"
+}
