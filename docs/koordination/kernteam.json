@@ -1984,8 +1984,8 @@
         "src/balancing.rs",
         "tools/waldleben"
       ],
-      "note": "UEBERGABE AN DOT (Zwischenstand, NICHT mergen): origin/feature/e330-lifecycle und origin/feature/e331-bewohner, Einstieg docs/abnahme/E339.md im ersten Branch. Spielbuild und native Pruefung noch offen. Claude im Auftrag Lasse: E330/E332-E336/E338 Laufzeit, Einbindung nur ueber forest_session_visuals.rs, forest_planet_global_play.rs bleibt unberuehrt. Kein Build waehrend Core-Compile. Zusaetzlich nur eigener Abschnitt [waldleben] in balancing.toml plus optionales Bundle-Feld. BITTE an Halter E271-GENERATOR-STAGE-FIX: selected() in tools/forest_preview_assets.py braucht .wav unter art/claude-cozy/village_life/klang/; Freigabe oder selbst eintragen.",
-      "updated": "2026-12-30T20:35:10+00:00"
+      "note": "Claude im Auftrag Lasse, origin/feature/e330-lifecycle 36ae36d0 (Zwischenstand, NICHT mergen). BEFUND zu E247-EXACT-CONTOUR-REGRESSION: deterministisch reproduziert, mit Zaehlern aus 1fffce4e: ChunkId(352) previous [700,701,702] candidate [700,701] deferred 3 (neighbor 0, work 3, mesh 0, chunk_budget_exhausted true) nach 4 Waermestoessen zu je 1 m2. Also Arbeitsbudget MAX_CHUNK_REFINEMENT_CELLS, kein Nachbar, keine Netzgrenze. Ablauf und Assets: docs/abnahme/E339.md im Branch, letzter Abschnitt. Ein lokaler Versuch mit groesserem Budget laeuft, Ergebnis folgt; der Fix bleibt beim Halter. E331-E338: alle Tiermodelle fertig, Bewohner in Nacharbeit. Splitscreen- und Anglerpruefung warten auf den Startfix der kleinen Welt.",
+      "updated": "2026-12-30T21:48:08+00:00"
     },
     {
       "task": "E331-LIFE-ASSETS",
@@ -2317,5 +2317,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T21:29:44+00:00"
+  "reported_at": "2026-12-30T21:48:08+00:00"
 }
