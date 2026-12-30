@@ -1647,6 +1647,22 @@
       "text": "E340 dry approved original Homebase asset ticket on Main ee583c93: Claude original variant needed, do not edit legacy approval or compete with life work. Core combined source 86d14a18 isolated feature branch only (spawn, tutorial, local railing interaction, placement search); all runtime gates open. Native user test ended; extern compilers still running.",
       "commit": "ee583c93",
       "at": "2026-12-30T16:54:48+00:00"
+    },
+    {
+      "id": "kernteam-e514abd03cda",
+      "to": "doti",
+      "kind": "notice",
+      "text": "22:12 CET: Lasse spielt ausdruecklich den E339-Zwischenstand 22:08:54 in separater, laufender nativer Instanz. Keine zweite GPU-/Spielprobe bis Nutzer beendet; Exe/Assets isoliert, keine Fremdprozesse beendet. E330/E339 echte Auftau-Freigabe bleibt offen. Claude-Build darf weiter kompilieren, keine konkurrierende native Probe.",
+      "commit": null,
+      "at": "2026-12-30T21:12:32+00:00"
+    },
+    {
+      "id": "kernteam-87df2b24ab64",
+      "to": "doti",
+      "kind": "notice",
+      "text": "22:17 CET Lasse E339 manueller Zwischenstand beendet. Echte erste Probe 36 Atemimpulse, marks_revision=4. Zweite isolierte Testbudget-Probe hat Flammenwerfer tatsaechlich benutzt, letzte Warnung 22:16:06 globe snow ChunkId(353): exact snow contour regression previous [276,214,215,216], candidate [214,215,216], deferred 2. PID beendet ohne normales Window-close/Panic im Log; kein passender Windows Application 1000/1001/1002 oder System Speicher-/Treiberfehler im engen Zeitfenster. Ursache ungeklaert, nicht als Schneeursache behaupten; E247/E339 test offen. Keine NPC-Abnahme. Eigene QA erst nach freier Compilerlane.",
+      "commit": null,
+      "at": "2026-12-30T21:18:04+00:00"
     }
   ],
   "claims": [
@@ -1984,19 +2000,9 @@
       "updated": "2026-12-30T15:25:31+00:00"
     },
     {
-      "task": "E271-GENERATOR-STAGE-FIX",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "tools/forest_preview_assets.py"
-      ],
-      "note": "1eaea12c actual runtime staging and independent candidate verifier Exit0; 779 files 409445674 bytes, manifest 9fedd33c. Default excludes generator, exact opt-in verifies. Native build pending.",
-      "updated": "2026-12-30T15:35:12+00:00"
-    },
-    {
       "task": "E289-NORMAL-HOMEBASE-START-FIX",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "blocked",
       "scopes": [
         "src/forest_planet/global_homebase.rs",
         "examples/forest_global_homebase_cpu.rs",
@@ -2004,8 +2010,8 @@
         "tickets/E289.md",
         "tickets/E247.md"
       ],
-      "note": "18:25 CET compiler lane free; bundled candidate 86d14a18 now in actual isolated CPU/build checks, no product merge before proof",
-      "updated": "2026-12-30T17:26:09+00:00"
+      "note": "Combined candidate 6420cc2b on own feature only; external E339 native compiler running, actual CPU 4-profile repeat required, no false proof",
+      "updated": "2026-12-30T20:36:43+00:00"
     },
     {
       "task": "E247-STARTER-HOMEBASE",
@@ -2056,15 +2062,79 @@
     },
     {
       "task": "E289-START-PLOT-VEGETATION",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/layout.rs",
         "examples/support/forest_session_product.rs",
         "src/forest_planet/global_save_adapter.rs"
       ],
-      "note": "Actual normal startup CPU 0/4 due vegetation; deterministic minimal pre-reservation design, preserve existing save identity and prior valid plans, agent isolated; no simultaneous build",
-      "updated": "2026-12-30T17:41:50+00:00"
+      "note": "1e483971 handed back, exact reservation source and static parse; combined native binding at 6420cc2b, actual CPU/start/save checks pending",
+      "updated": "2026-12-30T20:36:42+00:00"
+    },
+    {
+      "task": "E330-LIFE-STAGING",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "tools/forest_preview_assets.py"
+      ],
+      "note": "Claude owns narrow .wav path addition as 779a7b37. E271 verified 779 files earlier and released; all generators/defaults remain unchanged. Core consumes after final handoff and independent asset proof; no interim merge.",
+      "updated": "2026-12-30T20:36:46+00:00"
+    },
+    {
+      "task": "E247-RESTFROST-OBJECT-PRECISION",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/restscanner/objects.rs",
+        "src/forest_planet/restscanner/object_tests.rs",
+        "src/forest_planet/restscanner/sight.rs",
+        "src/forest_planet/restscanner/sight_tests.rs"
+      ],
+      "note": "User-source followup on origin/feature/core-restfrost-assist-20261230 b0f790da, exact source 7e3ff5f4. Nine Rust parser/diff checks, Python11/11+hooks. Actual Rust/native gates pending due external Waldleben build; no Main feature merge. See docs/restscanner/followup-20261230.md",
+      "updated": "2026-12-30T20:57:17+00:00"
+    },
+    {
+      "task": "E247-RESTFROST-HD-ROUTE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/restscanner/walk.rs",
+        "src/forest_planet/restscanner/route.rs",
+        "src/forest_planet/restscanner/route_tests.rs"
+      ],
+      "note": "User-source followup on origin/feature/core-restfrost-assist-20261230 b0f790da, exact source 7e3ff5f4. Nine Rust parser/diff checks, Python11/11+hooks. Actual Rust/native gates pending due external Waldleben build; no Main feature merge. See docs/restscanner/followup-20261230.md",
+      "updated": "2026-12-30T20:57:19+00:00"
+    },
+    {
+      "task": "E247-RESTFROST-UI-QA",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/restscanner/native.rs",
+        "src/forest_planet/restscanner/book.rs",
+        "src/forest_planet/restscanner/page.rs",
+        "src/forest_planet/restscanner/pulse.rs",
+        "src/forest_planet/restscanner/survey.rs",
+        "src/forest_planet/restscanner/session.rs",
+        "src/forest_planet/restscanner/session_tests.rs",
+        "docs/restscanner/followup-20261230.md"
+      ],
+      "note": "User-source followup on origin/feature/core-restfrost-assist-20261230 b0f790da, exact source 7e3ff5f4. Nine Rust parser/diff checks, Python11/11+hooks. Actual Rust/native gates pending due external Waldleben build; no Main feature merge. See docs/restscanner/followup-20261230.md",
+      "updated": "2026-12-30T20:57:21+00:00"
+    },
+    {
+      "task": "E247-EXACT-CONTOUR-REGRESSION",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_frost_render.rs",
+        "src/forest_planet/preview_micro_contour.rs",
+        "docs/abnahme/E250-20261230-contour-regression.md"
+      ],
+      "note": "Reproduced actual ChunkId353 exact snow contour regression in user playtest 22:16 and native E339 proof 22:23; investigate genuine refine/neighbor/work budget and preserve exact geometry; central entry already held by E247-STARTER-HOMEBASE, root exclusive. No GPU/CPU run during external Claude build.",
+      "updated": "2026-12-30T21:26:31+00:00"
     }
   ],
   "acks": [
@@ -2247,5 +2317,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T17:41:50+00:00"
+  "reported_at": "2026-12-30T21:26:32+00:00"
 }
