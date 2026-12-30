@@ -2036,10 +2036,13 @@
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_session_homebase.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_coop.rs",
+        "src/forest_planet/global_paged_frost.rs",
         "docs/abnahme/E247-starter-homebase.md"
       ],
-      "note": "Spawn at thawed real main base in fresh game. Preserve saves/Koop/ledger and coordinate placement candidate E289; separate from tutorial and heat.",
-      "updated": "2026-12-30T16:45:04+00:00"
+      "note": "Fresh canonical authority at real thawed Main Base; keep frozen identity, old saves/rejoin and no fake paid receipt. Separate placement candidate and tutorial/heat.",
+      "updated": "2026-12-30T16:46:41+00:00"
     }
   ],
   "acks": [
@@ -2222,5 +2225,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T16:45:04+00:00"
+  "reported_at": "2026-12-30T16:46:42+00:00"
 }
