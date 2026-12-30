@@ -2029,6 +2029,20 @@
       ],
       "note": "1eaea12c actual runtime staging and independent candidate verifier Exit0; 779 files 409445674 bytes, manifest 9fedd33c. Default excludes generator, exact opt-in verifies. Native build pending.",
       "updated": "2026-12-30T15:35:12+00:00"
+    },
+    {
+      "task": "E289-NORMAL-HOMEBASE-START-FIX",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_homebase.rs",
+        "examples/forest_global_homebase_cpu.rs",
+        "docs/abnahme/E250-20261230-homebase-start.md",
+        "tickets/E289.md",
+        "tickets/E247.md"
+      ],
+      "note": "Runtime 1eaea12c actual HD normal Homebase placement fails for selected small, medium and legacy seed. Investigate deterministic valid placement; no relaxing dry/support gates. No false product PASS.",
+      "updated": "2026-12-30T15:52:50+00:00"
     }
   ],
   "acks": [
@@ -2198,5 +2212,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T15:35:13+00:00"
+  "reported_at": "2026-12-30T15:52:51+00:00"
 }
