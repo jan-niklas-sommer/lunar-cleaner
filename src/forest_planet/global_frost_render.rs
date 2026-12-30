@@ -510,34 +510,43 @@ fn polygon_area(p: &[DVec2]) -> f64 {
         .sum::<f64>()
         * 0.5
 }
-fn clip(p: &[DVec2], value: impl Fn(DVec2) -> f64) -> Vec<DVec2> {
-    let mut out = Vec::new();
-    let Some(&last) = p.last() else {
-        return out;
-    };
-    let (mut prev, mut a) = (last, value(last));
+// Analytical intersection with an axis plane. The constrained coordinate
+// is the exact plane value, not the result of a floating-point lerp. When
+// the other axis is constant, preserve it exactly too. This gives adjacent
+// canonical rectangles the identical actual integer grid corner, rather
+// than a cloud of numerically distinct copies of that same point.
+fn axis_intersection(a: DVec2, b: DVec2, axis: usize, bound: f64) -> DVec2 {
+    let (lo, hi) = if a[axis] <= b[axis] { (a,b) } else { (b,a) };
+    let t = ((bound-lo[axis])/(hi[axis]-lo[axis])).clamp(0.,1.);
+    let mut point=lo+(hi-lo)*t;
+    point[axis]=bound;
+    let other=1-axis;
+    if lo[other]==hi[other] {point[other]=lo[other];}
+    point
+}
+
+fn clip_axis(p: &[DVec2], axis: usize, bound: f64, keep_above: bool) -> Vec<DVec2> {
+    let mut out=Vec::new();
+    let Some(&last)=p.last() else{return out;};
+    let inside=|v:DVec2| if keep_above {v[axis]>=bound}else{v[axis]<=bound};
+    let mut prev=last;
+    let mut a=inside(last);
     for &next in p {
-        let b = value(next);
-        if (a >= 0.0) != (b >= 0.0) {
-            out.push(prev.lerp(next, (a / (a - b)).clamp(0.0, 1.0)));
-        }
-        if b >= 0.0 {
-            out.push(next);
-        }
-        prev = next;
-        a = b;
+        let b=inside(next);
+        if a!=b {out.push(axis_intersection(prev,next,axis,bound));}
+        if b {out.push(next);}
+        prev=next;
+        a=b;
     }
     out
 }
 fn clip_rect(t: &[DVec2; 3], x0: f64, x1: f64, y0: f64, y1: f64) -> Vec<DVec2> {
-    let p = clip(t, |p| p.x - x0);
-    let p = clip(&p, |p| x1 - p.x);
-    let p = clip(&p, |p| p.y - y0);
-    let mut p = clip(&p, |p| y1 - p.y);
-    p.dedup_by(|a, b| a.distance_squared(*b) <= 1e-20);
-    if p.len() > 1 && p[0].distance_squared(*p.last().unwrap()) <= 1e-20 {
-        p.pop();
-    }
+    let p=clip_axis(t,0,x0,true);
+    let p=clip_axis(&p,0,x1,false);
+    let p=clip_axis(&p,1,y0,true);
+    let mut p=clip_axis(&p,1,y1,false);
+    p.dedup_by(|a,b|a.distance_squared(*b)<=1e-20);
+    if p.len()>1&&p[0].distance_squared(*p.last().unwrap())<=1e-20 {p.pop();}
     p
 }
 
@@ -758,6 +767,9 @@ pub struct ExactRefinement {
     pub scanned_cells: usize,
     pub clear_projected_cells2: f64,
     pub covered_projected_cells2: f64,
+    pub simplified_positive_quads: usize,
+    pub max_simplified_center_error_m: f64,
+    pub max_simplified_normal_error: f64,
     // Cache hits still carry their original exact coverage witness, but do
     // not charge the expensive shoulder generation budget a second time.
     reused: bool,
@@ -1214,7 +1226,7 @@ fn stitched_boundary(poly: &[DVec2]) -> Result<Vec<DVec2>, RefinementError> {
             continue;
         }
         out.push(a);
-        let mut crossings = Vec::<f64>::new();
+        let mut crossings = Vec::<(f64,usize,f64)>::new();
         for axis in 0..2 {
             if ab[axis].abs() <= EPS {
                 continue;
@@ -1230,16 +1242,28 @@ fn stitched_boundary(poly: &[DVec2]) -> Result<Vec<DVec2>, RefinementError> {
             for k in lo..=hi {
                 let t = (k as f64 - a[axis]) / ab[axis];
                 if t * len > STITCH_EPS_CELL && (1. - t) * len > STITCH_EPS_CELL {
-                    crossings.push(t);
+                    crossings.push((t,axis,k as f64));
                 }
             }
         }
-        crossings.sort_by(f64::total_cmp);
-        crossings.dedup_by(|a, b| (*a - *b).abs() * len <= STITCH_EPS_CELL);
+        crossings.sort_by(|a,b|a.0.total_cmp(&b.0).then_with(||a.1.cmp(&b.1)));
         if out.len() + crossings.len() > MAX_REFINED_VERTICES {
             return Err(RefinementError::ComplexityLimit);
         }
-        out.extend(crossings.into_iter().map(|t| a.lerp(b, t)));
+        let mut k=0;
+        while k<crossings.len() {
+            let (t,axis,value)=crossings[k];
+            let mut point=axis_intersection(a,b,axis,value);
+            k+=1;
+            // A shared integer-grid corner may be encountered from both
+            // axes. Keep the two known plane coordinates exactly.
+            while k<crossings.len()&&(crossings[k].0-t).abs()*len<=STITCH_EPS_CELL {
+                let (_,other_axis,other_value)=crossings[k];
+                point[other_axis]=other_value;
+                k+=1;
+            }
+            out.push(point);
+        }
     }
     Ok(out)
 }
@@ -1280,6 +1304,91 @@ fn intern_exact_vertex(
     out.mesh.vertices.push(vertex);
     intern.insert(key, index);
     Ok(index)
+}
+
+// Only an entirely positive quadrilateral may drop the interior fan
+// vertex. Its original center must lie on the proposed diagonal in the
+// canonical projection, and replacing that center by interpolation on the
+// diagonal must satisfy the following strict body-space error bounds.
+// Boundary samples and the actual opaque level-set footprint stay identical.
+const MAX_SIMPLIFIED_CENTER_ERROR_M: f64 = 1e-5; // 10 micrometres
+const MAX_SIMPLIFIED_NORMAL_ERROR: f64 = 1e-5;
+const MAX_SIMPLIFIED_DEPTH_RANGE: f64 = 0.005; // no steep/deep shoulder simplification
+
+fn fine_surface_vertex(
+    triangle: &RefinementTriangle,
+    rect: DepthRect,
+    p: DVec2,
+    h: f64,
+    slope: DVec3,
+    preserve: [bool;3],
+) -> Result<SurfaceVertex,RefinementError> {
+    let mut v=triangle.refined_vertex(p,rect.depth,h*255.,preserve)?;
+    if h>0.&&h<1. {
+        let tangent=slope-v.body_normal*slope.dot(v.body_normal);
+        let tilt=(tangent*(0.38*triangle.nominal_thickness_m)).clamp_length_max(0.30);
+        v.body_normal=(v.body_normal-tilt).normalize_or(v.body_normal);
+    }
+    Ok(v)
+}
+
+fn try_simplified_positive_quad(
+    triangle:&RefinementTriangle,
+    rect:DepthRect,
+    boundary:&[DVec2],
+    center:DVec2,
+    center_value:round::Sample,
+    sample:impl Fn(DVec2)->round::Sample,
+    preserve:[bool;3],
+    out:&mut ExactRefinement,
+    intern:&mut HashMap<VertexKey,u32>,
+) -> Result<bool,RefinementError> {
+    if boundary.len()!=4||center_value.level<=0. {return Ok(false);}
+    let values=[sample(boundary[0]),sample(boundary[1]),sample(boundary[2]),sample(boundary[3])];
+    if values.iter().any(|v|v.level<=0.) {return Ok(false);}
+    let low=values.iter().map(|v|v.depth).fold(center_value.depth,f64::min);
+    let high=values.iter().map(|v|v.depth).fold(center_value.depth,f64::max);
+    if high-low>MAX_SIMPLIFIED_DEPTH_RANGE {return Ok(false);}
+    let cv=fine_surface_vertex(triangle,rect,center,center_value.depth,center_value.slope,preserve)?;
+    let v=[
+        fine_surface_vertex(triangle,rect,boundary[0],values[0].depth,values[0].slope,preserve)?,
+        fine_surface_vertex(triangle,rect,boundary[1],values[1].depth,values[1].slope,preserve)?,
+        fine_surface_vertex(triangle,rect,boundary[2],values[2].depth,values[2].slope,preserve)?,
+        fine_surface_vertex(triangle,rect,boundary[3],values[3].depth,values[3].slope,preserve)?,
+    ];
+    if v.iter().any(|p|p.water_kind!=cv.water_kind) {return Ok(false);}
+    for (a,b,triangles) in [(0,2,[[0usize,1,2],[0,2,3]]),(1,3,[[0usize,1,3],[1,2,3]])] {
+        let diagonal=boundary[b]-boundary[a];
+        let q=(center-boundary[a]).dot(diagonal)/diagonal.length_squared();
+        if !(0.0..=1.0).contains(&q)
+            || center.distance(boundary[a]+diagonal*q)>1e-9 {continue;}
+        let pos_delta=v[b].body_position-v[a].body_position;
+        let t=(cv.body_position-v[a].body_position).dot(pos_delta)/pos_delta.length_squared();
+        if !(0.0..=1.0).contains(&t) {continue;}
+        let position_error=cv.body_position.distance(v[a].body_position+pos_delta*t);
+        let normal_error=cv.body_normal.distance(v[a].body_normal.lerp(v[b].body_normal,t));
+        let direction_error=cv.direction.distance(v[a].direction.lerp(v[b].direction,t));
+        let uv_error=(0..2).map(|i|{
+            (f64::from(cv.uv0[i])-(f64::from(v[a].uv0[i])*(1.-t)+f64::from(v[b].uv0[i])*t)).abs()
+        }).fold(0.,f64::max);
+        let elevation_error=(cv.support_elevation_m-(v[a].support_elevation_m*(1.-t)+v[b].support_elevation_m*t)).abs();
+        let moisture_error=(f64::from(cv.moisture)-(f64::from(v[a].moisture)*(1.-t)+f64::from(v[b].moisture)*t)).abs();
+        if position_error>MAX_SIMPLIFIED_CENTER_ERROR_M||normal_error>MAX_SIMPLIFIED_NORMAL_ERROR
+            || direction_error>1e-9||uv_error>2e-7||elevation_error>MAX_SIMPLIFIED_CENTER_ERROR_M||moisture_error>2e-7 {continue;}
+        // The original four triangles have the same vertices and edges as
+        // these two triangles subdivided at center. The only omitted
+        // vertex is bounded against that very diagonal; no contour point,
+        // zero crossing, or canonical area changes.
+        if out.mesh.indices.len()+6>MAX_REFINED_INDICES {return Err(RefinementError::ComplexityLimit);}
+        let mut ids=[0u32;4];
+        for i in 0..4 {ids[i]=intern_exact_vertex(out,intern,v[i])?;}
+        for tri in triangles {out.mesh.indices.extend(tri.map(|i|ids[i]));}
+        out.simplified_positive_quads+=1;
+        out.max_simplified_center_error_m=out.max_simplified_center_error_m.max(position_error);
+        out.max_simplified_normal_error=out.max_simplified_normal_error.max(normal_error);
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 fn emit_rect(
@@ -1332,6 +1441,10 @@ fn emit_rect(
             f.shoulder.at(d * f.radius_m)
         };
         let center_value = sample(center);
+        if try_simplified_positive_quad(triangle,rect,&boundary,center,center_value,sample,preserve,out,intern)? {
+            out.covered_projected_cells2+=area;
+            return Ok(());
+        }
         let mut covered = 0.;
         let mut previous = *boundary.last().ok_or(RefinementError::InvalidInput)?;
         let mut prior = sample(previous);
@@ -1360,15 +1473,9 @@ fn emit_rect(
             }
             let mut ids = [0u32; 4];
             for (i, &(p, h)) in cut[..count].iter().enumerate() {
-                let mut v = triangle.refined_vertex(p, rect.depth, h * 255., preserve)?;
-                if h > 0. && h < 1. {
-                    let slope = sample(p).slope;
-                    let tangent = slope - v.body_normal * slope.dot(v.body_normal);
-                    let tilt =
-                        (tangent * (0.38 * triangle.nominal_thickness_m)).clamp_length_max(0.30);
-                    v.body_normal = (v.body_normal - tilt).normalize_or(v.body_normal);
-                }
-                ids[i] = intern_exact_vertex(out, intern, v)?;
+                let slope=if h>0.&&h<1.{sample(p).slope}else{DVec3::ZERO};
+                let v=fine_surface_vertex(triangle,rect,p,h,slope,preserve)?;
+                ids[i]=intern_exact_vertex(out,intern,v)?;
             }
             for i in 2..count {
                 let piece = 0.5 * cross(cut[i - 1].0 - cut[0].0, cut[i].0 - cut[0].0).abs();
@@ -1489,6 +1596,9 @@ pub fn refine_exact(
         scanned_cells: count as usize,
         clear_projected_cells2: 0.,
         covered_projected_cells2: 0.,
+        simplified_positive_quads:0,
+        max_simplified_center_error_m:0.,
+        max_simplified_normal_error:0.,
         reused: false,
     };
     let mut intern = HashMap::new();
@@ -1628,6 +1738,9 @@ pub struct GlobalFrostStats {
     pub scanned_refinement_cells: usize,
     /// Exact triangles admitted from unchanged canonical local tile witnesses.
     pub reused_refinements: usize,
+    pub simplified_positive_quads:usize,
+    pub max_simplified_center_error_m:f64,
+    pub max_simplified_normal_error:f64,
     pub clear_probes: usize,
     pub refinement_budget_exhausted: bool,
     /// Measured largest actual base triangle edge, not a fine contour claim.
@@ -1916,6 +2029,9 @@ impl GlobalFrostShell {
                                     .indices
                                     .extend(exact.mesh.indices.into_iter().map(|i| first + i));
                                 stats.refined_triangles += 1;
+                                stats.simplified_positive_quads+=exact.simplified_positive_quads;
+                                stats.max_simplified_center_error_m=stats.max_simplified_center_error_m.max(exact.max_simplified_center_error_m);
+                                stats.max_simplified_normal_error=stats.max_simplified_normal_error.max(exact.max_simplified_normal_error);
                                 stats.reused_refinements += if exact.reused { 1 } else { 0 };
                                 refined_triangles.push(index);
                                 if exact.covered_projected_cells2 == 0.0 {
@@ -2983,7 +3099,7 @@ mod tests {
         let vertex = g.earth.vertices[0];
         let mut out = ExactRefinement {
             mesh: SurfaceMeshData::default(), scanned_cells:0, clear_projected_cells2:0.,
-            covered_projected_cells2:0., reused:false,
+            covered_projected_cells2:0., simplified_positive_quads:0, max_simplified_center_error_m:0., max_simplified_normal_error:0., reused:false,
         };
         let mut intern = HashMap::new();
         assert_eq!(intern_exact_vertex(&mut out,&mut intern,vertex).unwrap(),0);

@@ -91,3 +91,55 @@ all `global_frost_render` CPU tests plus exact E339 proof replay, including
 the stronger late trial and actual normal game action stream; record
 bounded recovery, eventual readiness, exact retained IDs and no visible
 contour regression. E247/E339/E250 remain open.
+
+## 23:32 CET follow-up: actual visual defect, no acceptance
+
+Reviewed native d99a9e1d proof PNGs `2-aufgetaut-hingesehen-leer.png` and
+`3-nach-echtem-auftauen.png` under proof-20261230-232425558. Dog lifecycle
+proof succeeded, but the snow shows large straight triangles and slits, not
+the intended local opaque curved/sinking shoulder. This is a separate
+visual failure despite a process that no longer fatal-exited.
+
+The previous native candidate guard checked only for loss of *already
+published* exact IDs. Newly selected triangles which deferred because of
+work, intrinsic complexity, unknown local selection or the output cap were
+therefore allowed to publish as coarse interpolants/wedges. This can
+expose or distort an entire coarse triangle. Also, only chunk outer edges
+were explicitly preserved; an exact triangle adjoining a newly
+uncertified or still-coarse interior member could use the curved exact
+edge against that member's coarse chord. The original proof log did not
+record selected/deferred IDs at each candidate acceptance, so the precise
+triangle(s) in the screenshot are not yet proven. Both source holes are
+corrected in this package:
+
+- A strict cached candidate preselects the whole actual Earth request.
+  Every selected or not-yet-certified-pristine triangle counts as
+  required, independent of previously published IDs. Coarse certification
+  with a contradictory actual non-full corner is explicitly unknown.
+  Actual indexed interior adjacency requires the original shared chord
+  against a certified-pristine coarse member; exact/unknown pairs do not
+  pretend the partner was published.
+- A conservative positive tile query now inspects only actual overlapping
+  canonical tile bytes within the shared local work budget. A nearby mixed
+  tile with no lower cell in the shoulder does not demand irrelevant exact
+  geometry. Unknown/exhausted selection remains explicit, not pristine.
+- `exact_candidate_complete()` requires all exact requests admitted. Any
+  unknown, neighbor, work, complexity or mesh defer makes it false.
+  `to_bevy_mesh` refuses incomplete strict candidates. Even the internal
+  incomplete candidate mesh avoids exposing a coarse wedge/slant and
+  retains full opaque fallback for its rejected member; that mesh is
+  diagnostic only, never native current. Native callers must retain the
+  last complete resident, keep pending, and withhold staged permission.
+- Exact clipped geometry, canonical frost, radius, economy and shoulder
+  remain unchanged. Actual outer chunk edge crossings still require a
+  compatible matching neighbor transaction (no arbitrary chord
+  relaxation). A genuine unresolved pair remains an open gate.
+
+New focused tests: a non-full corner in a strict newly deferred (or
+contradictorily announced pristine) request cannot yield a Bevy mesh;
+interior paired/coarse edge preservation; actual fine-disc heat crossing
+two adjacent coarse triangles converges with exact center clear and
+distant probes opaque. Existing progressive-cache test additionally
+requires non-publishable first pass and publishable complete second pass.
+Only Rust parser/diff checks executed by this worker; actual CPU/native
+replay and visual acceptance still required.
