@@ -1987,8 +1987,8 @@
     },
     {
       "task": "E289-NORMAL-HOMEBASE-START-FIX",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "blocked",
       "scopes": [
         "src/forest_planet/global_homebase.rs",
         "examples/forest_global_homebase_cpu.rs",
@@ -1996,8 +1996,8 @@
         "tickets/E289.md",
         "tickets/E247.md"
       ],
-      "note": "User playtest closed 17:42, external compiler lane now free; Core root CPU fixture a9c58362, one cache/build, exact all-profile verification. No GPU or new window.",
-      "updated": "2026-12-30T16:48:30+00:00"
+      "note": "User playtest ended 17:42. External compiler group restarted before launch, guard prevented extra job. Candidate a9c58362 unchanged; retry queued. No native PASS.",
+      "updated": "2026-12-30T16:49:19+00:00"
     },
     {
       "task": "E245-RAILING-HEAT-REGRESSION",
@@ -2226,5 +2226,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T16:48:30+00:00"
+  "reported_at": "2026-12-30T16:49:20+00:00"
 }
