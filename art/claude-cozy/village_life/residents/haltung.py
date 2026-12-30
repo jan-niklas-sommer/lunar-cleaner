@@ -104,7 +104,7 @@ class Haltung:
         h.R[ix[f'Oberarm_{n}']] = Re.T@Ga; h.R[ix[f'Unterarm_{n}']] = Ga.T@Gb; T = drehung(u, tw*.62); h.R[ix[f'Elle_{n}']] = T; h.R[ix[f'Hand_{n}']] = T.T@L; h.dreh = getattr(h, 'dreh', {}); h.dreh[n] = (tw, 2*math.acos(min(1, abs(aus(drehung(u, -tw)@L)[3])))); return h
     def haengen(h, n, seit=.10, vor=.05, beug=.30, dreh=0., pol=None):
         """lockerer Arm: seitliche und vordere Auslenkung des Oberarms, Beugung des Ellbogens (Bogenmass), relativ zum Brustkorb"""
-        s = h.s; q = 1 if n == 'R' else -1; S, E, H = s.__dict__[f'arm{n}']; Rb, Pb = h.kette('Brust'); u = lambda se, vo: A([q*math.sin(se), -math.cos(se)*math.cos(vo), -math.cos(se)*math.sin(vo)]); a = u(seit, vor)*laenge(E-S); b = u(seit*.35, vor+beug)*laenge(H-E); Rh = None
+        s = h.s; q = 1 if n == 'R' else -1; S, E, H = s.__dict__[f'arm{n}']; Rb, Pb = h.kette('Brust'); u = lambda se, vo: A([q*math.sin(se), -math.cos(se)*math.cos(vo), -math.cos(se)*math.sin(vo)]); w = s.m.get('weit', 0.); a = u(seit+w, vor)*laenge(E-S); b = u(seit*.35+w, vor+beug)*laenge(H-E); Rh = None
         z = Pb+Rb@(S-s.ruhe[s.ix['Brust']]+a+b); h.arm(n, z, None, pol or (q*.35, 0, 1.), folg=.0)
         if dreh: _, Rr = s.__dict__[f'hand{n}']; u_ = norm(H-E); h.R[s.ix[f'Elle_{n}']] = drehung(u_, q*dreh*.5); h.R[s.ix[f'Hand_{n}']] = h.R[s.ix[f'Hand_{n}']]@drehung(u_, q*dreh*.5)
         return h
