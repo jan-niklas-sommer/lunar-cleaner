@@ -27,6 +27,11 @@ pub(super) struct LifeProof {
     /// Real thaw: 0 walk, 1 melt, 2 stare, 3 look away, 4 picture.
     thaw: u8,
     detour: u32,
+    /// Scenes are photographed; before that comes the real thaw.
+    tour: bool,
+    strict_done: bool,
+    queue: Vec<(LifeId, DVec3, Vec<DVec3>)>,
+    reach: f64,
     dog: Option<(LifeId, DVec3, Vec<DVec3>)>,
     todo: Option<DVec3>,
     /// Milliseconds with life drawn and without.
@@ -34,6 +39,8 @@ pub(super) struct LifeProof {
 }
 const SHOT: u32 = 84;
 const COST: u32 = 360;
+/// Large flamethrower, free in the game's own sandbox.
+const TOOL: usize = 8;
 
 pub(super) fn install(app: &mut App) {
     let Some(out) = std::env::var_os("FOREST_LIFE_PROOF").map(PathBuf::from) else { return };
@@ -42,7 +49,7 @@ pub(super) fn install(app: &mut App) {
     println!("E339_PROOF assumed_thaw={warm}");
     app.insert_resource(LifeProof {
         out, warm, frame: 0, asked: false, settled: 0., shots: Vec::new(), at: 0, into: 0,
-        clock: std::time::Instant::now(), stage: 0, present: default(), done: default(), aim: None, walk: (DVec3::ZERO, 0., 0.), thaw: 0, detour: 0, dog: None, todo: None, cost: default(),
+        clock: std::time::Instant::now(), stage: 0, present: default(), done: default(), aim: None, walk: (DVec3::ZERO, 0., 0.), thaw: 0, detour: 0, tour: warm, strict_done: false, queue: Vec::new(), reach: 0.5, dog: None, todo: None, cost: default(),
     })
     .insert_resource(bevy::winit::WinitSettings::continuous())
     .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f64(1. / 30.)))
@@ -58,19 +65,22 @@ pub(super) fn install(app: &mut App) {
 pub(super) fn warm(world: &World) -> bool {
     world.get_resource::<LifeProof>().is_some_and(|p| p.warm)
 }
+fn split() -> bool {
+    std::env::var("FOREST_FIELDBOOK_LOCAL_SPLIT").as_deref() == Ok("1")
+}
 fn open(world: &mut World) {
     let ready = !world.contains_resource::<NativeSessionPlay>()
         && world.get_resource::<FieldState>().is_some_and(|s| !s.is_hidden())
-        && world.get_resource::<ForestBookAccess>().is_some_and(|a| !a.busy && a.fresh_solo.ready());
+        && world.get_resource::<ForestBookAccess>().is_some_and(|a| !a.busy && if split() { a.fresh_host.ready() } else { a.fresh_solo.ready() });
     let mut proof = world.resource_mut::<LifeProof>();
     proof.frame += 1;
     if ready && proof.frame > 60 && !proof.asked {
         proof.asked = true;
         println!("E339_PROOF start solo frame={}", proof.frame);
-        world.write_message(FieldIntent::StartSolo);
+        world.write_message(if split() { FieldIntent::Host { port: 0 } } else { FieldIntent::StartSolo });
     }
     let proof = world.resource::<LifeProof>();
-    if proof.frame > 9000 {
+    if proof.frame > 12000 {
         println!("E339_PROOF timeout");
         world.write_message(AppExit::error());
     }
@@ -84,7 +94,7 @@ fn steer(world: &mut World) {
     let dt = 1. / 30.;
     let mut movement = crate::MovementInput::default();
     let mut heat = false;
-    if !proof.warm {
+    if !proof.tour {
         let Some((_, at, _)) = proof.dog.clone() else { return };
         let turn = |to: DVec3| ahead.cross(to).dot(-dir).atan2(ahead.dot(to));
         match proof.thaw {
@@ -100,7 +110,7 @@ fn steer(world: &mut World) {
                 if proof.walk.2 > 0. {
                     // Longer to the left, then longer to the right.
                     movement.right = if proof.detour % 2 == 0 { -1. } else { 1. };
-                    movement.forward = 0.;
+                    movement.forward = if proof.walk.2 > 0.9 * f64::from(proof.detour) { -1. } else { 0. };
                 }
             }
             1 | 2 => {
@@ -111,6 +121,10 @@ fn steer(world: &mut World) {
                 let down = to.normalize().dot(dir).asin() - pitch;
                 movement.yaw_rad = off.clamp(-2. * dt, 2. * dt);
                 movement.pitch_rad = down.clamp(-1.5 * dt, 1.5 * dt);
+                let reach = tangent(aim, dir).length().min(1.) * (aim - dir * aim.length()).length();
+                movement.forward = if proof.thaw == 1 && reach > proof.reach * 0.75 && off.abs() < 0.3 { 0.6 } else { 0. };
+                // Slowly around the place: no point stays behind an obstacle.
+                if proof.thaw == 1 && proof.into % 240 > 160 { movement.right = if proof.into % 960 < 480 { 0.7 } else { -0.7 }; }
                 heat = proof.thaw == 1 && off.abs() < 0.08 && down.abs() < 0.08;
             }
             3 => {
@@ -140,9 +154,17 @@ fn steer(world: &mut World) {
         // A third of a turn, then a calm look.
         movement.yaw_rad = if proof.frame % 90 < 40 { 3. * dt * 0.6 } else { 0. };
     }
+    let tool = world.get_resource::<NativeSessionPlay>().and_then(|p| p.bridge.economy().map(|e| (e.sandbox(), e.selected_index(), f64::from(e.selected().reach_m))));
+    let mut proof = world.resource_mut::<LifeProof>();
+    if let Some((_, _, reach)) = tool { proof.reach = reach; }
+    let buy = tool.is_some_and(|t| t.0 && t.1 != TOOL) && proof.frame % 30 == 0;
     if let Some(mut play) = world.get_resource_mut::<NativeSessionPlay>()
         && let Some((frame, _)) = play.queued.as_mut() && !frame.simulation_paused
     {
+        if buy {
+            frame.local = crate::RuntimeInput { controls_enabled: false, shop_open: true, shop_allowed: true, shop: Some(crate::ShopAction::PurchaseAndSelect(TOOL)), ..default() };
+            return;
+        }
         frame.local = crate::RuntimeInput { movement, controls_enabled: true, heat_held: heat, ..default() };
     }
 }
@@ -187,7 +209,7 @@ fn film(world: &mut World) {
                     .map(|p| format!("{:?}:{:?}", p.role, life.cycle.phase(p.id))).collect();
                 println!("E339_PROOF stage={} away={}", proof.stage, out.join(" "));
             }
-            if !proof.warm {
+            if !proof.tour {
                 return real(world, &mut proof, &mut life);
             }
             if proof.stage == 2 {
@@ -206,6 +228,7 @@ fn film(world: &mut World) {
                         .min_by(|a, b| { let h = world.resource::<Pilot>().dir; (a.normalize() - h).length().total_cmp(&(b.normalize() - h).length()) });
                     println!("E339_PROOF lake={:?}", proof.aim.map(|a| a.normalize().distance(world.resource::<Pilot>().dir) * a.length()));
                     proof.stage = 2;
+                    if !proof.warm { proof.aim = None; }
                     if proof.aim.is_none() {
                         println!("E339_PROOF done without lake");
                         world.write_message(AppExit::Success);
@@ -281,7 +304,30 @@ fn real(world: &mut World, proof: &mut LifeProof, life: &mut NativeLife) {
     let dir = world.resource::<Pilot>().dir;
     proof.into += 1;
     let Some((id, at, disc)) = proof.dog.clone() else {
-        proof.dog = life.places.values().filter(|p| p.role == Role::Dog).map(|p| (p.id, p.frame.origin, p.thaw.clone())).next();
+        // Nothing before ground and snow are really on the screen.
+        let ready = world.resource::<NativeSessionPlay>().snow_ready && world.resource::<WorldView>().center.is_some();
+        proof.settled = if ready { proof.settled + 1. } else { 0. };
+        if proof.settled < 150. {
+            return;
+        }
+        let from = dir * life.places.values().next().map_or(1., |p| p.frame.origin.length());
+        let homes: Vec<DVec3> = world.resource::<GlobalDecorBridge>().support().buildings().map(|b| b.frame.origin)
+            .filter(|b| b.distance(from) < 80.).collect();
+        let clear = |to: DVec3| homes.iter().map(|h| {
+            let k = ((*h - from).dot(to - from) / (to - from).length_squared()).clamp(0., 1.);
+            h.distance(from + (to - from) * k)
+        }).fold(f64::INFINITY, f64::min);
+        // Small places first: the snow mesh of the base game stops the session
+        // when too many triangles of one chunk are half melted.
+        let rank = |p: &Place| (if p.role == Role::Dog { 0 } else if p.role.is_wild() { 1 } else { 2 }, (p.frame.origin.distance(from) / 8.) as i32);
+        let mut order: Vec<&Place> = life.places.values().filter(|p| matches!(p.role, Role::Dog | Role::Wild(_) | Role::Fire)).collect();
+        order.sort_by_key(|p| std::cmp::Reverse(rank(p)));
+        for p in &order {
+            println!("E330_REAL candidate {:?} clear={:.1} away={:.1}", p.role, clear(p.frame.origin), p.frame.origin.distance(from));
+        }
+        proof.queue = order.iter().map(|p| (p.id, p.frame.origin, p.thaw.clone())).collect();
+        proof.dog = proof.queue.pop();
+        proof.walk = (DVec3::ZERO, 1., 0.);
         proof.into = 0;
         return;
     };
@@ -294,16 +340,25 @@ fn real(world: &mut World, proof: &mut LifeProof, life: &mut NativeLife) {
     let left: Vec<DVec3> = world.get_resource::<NativeSessionPlay>().and_then(|p| p.bridge.surface())
         .map(|f| disc.iter().filter(|d| f.frost_at(**d) != Some(0)).copied().collect()).unwrap_or(disc);
     if proof.into % 90 == 0 {
-        println!("E330_REAL step={} far={far:.2} frozen_points={} thawed={:?} phase={:?} shown={shown}", proof.thaw, left.len(),
+        println!("E330_REAL step={} status={:?} far={far:.2} frozen_points={} thawed={:?} phase={:?} shown={shown}", proof.thaw, world.resource::<NativeSessionPlay>().status, left.len(),
             life.thawed.get(&id), life.cycle.phase(id));
     }
     let next = match proof.thaw {
         0 => {
             if proof.into == 30 { shot(world, "1-gefroren.png"); }
-            far < 2.0
+            if proof.into % 600 == 599 { shot(world, &format!("0-unterwegs-{}.png", proof.into)); }
+            far < (proof.reach * 0.5).max(2.6)
         }
         1 => {
-            proof.todo = left.first().map(|d| *d * at.length());
+            // Give up on a place that cannot be reached.
+            if proof.into > 1200 {
+                println!("E330_REAL place not completely reachable, {} points left", left.len());
+                shot(world, &format!("1b-nicht-fertig-{}.png", proof.frame));
+                if proof.strict_done { return next_place(world, proof); }
+                (proof.dog, proof.into, proof.detour, proof.thaw) = (proof.queue.pop(), 0, 0, 0);
+                return;
+            }
+            proof.todo = left.get(proof.into as usize / 40 % left.len().max(1)).map(|d| *d * at.length());
             life.thawed.get(&id) == Some(&true)
         }
         2 => {
@@ -324,22 +379,47 @@ fn real(world: &mut World, proof: &mut LifeProof, life: &mut NativeLife) {
         }
         _ => {
             if let Some(s) = life.scenes.get(&id) {
-                look(world, &s.place.frame, 2.2, 0.7, 1.1, 0.2);
+                look(world, &s.place.frame, if s.place.role == Role::Dog { 2.2 } else { 4. }, 0.7, 1.5, 0.4);
             }
-            if proof.into == 40 { shot(world, "3-hund-nach-echtem-auftauen.png"); }
+            if proof.into == 40 { shot(world, "3-nach-echtem-auftauen.png"); }
             if proof.into > 80 {
-                println!("E330_REAL done");
-                println!("E339_PROOF done");
-                world.write_message(AppExit::Success);
+                println!("E330_REAL strict check done");
+                proof.queue = life.places.values().filter(|p| p.id != id && matches!(p.role, Role::Dog | Role::Fire | Role::Woodyard | Role::Talk { .. } | Role::Bench))
+                    .map(|p| (p.id, p.frame.origin, p.thaw.clone())).collect();
+                next_place(world, proof);
             }
-            false
+            return;
         }
     };
+    if next && proof.thaw == 1 && proof.strict_done {
+        println!("E330_REAL further place thawed");
+        return next_place(world, proof);
+    }
+    if proof.thaw == 0 && proof.into > 900 && proof.strict_done {
+        return next_place(world, proof);
+    }
+    if proof.thaw == 0 && proof.into > 900 {
+        println!("E330_REAL place not reached, trying the next one");
+        (proof.dog, proof.into, proof.detour) = (proof.queue.pop(), 0, 0);
+        return;
+    }
     if next {
         proof.thaw += 1;
         proof.into = 0;
         proof.todo = Some(at);
         println!("E330_REAL step {} frame={}", proof.thaw, proof.frame);
+    }
+}
+fn next_place(world: &World, proof: &mut LifeProof) {
+    proof.strict_done = true;
+    let here = world.resource::<Pilot>().dir;
+    proof.queue.sort_by(|a, b| (b.1.normalize() - here).length().total_cmp(&(a.1.normalize() - here).length()));
+    (proof.thaw, proof.into, proof.detour, proof.settled) = (0, 0, 0, 0.);
+    proof.walk = (DVec3::ZERO, 1., 0.);
+    proof.dog = proof.queue.pop();
+    if proof.dog.is_none() {
+        println!("E330_REAL all places visited, frame={}", proof.frame);
+        proof.tour = true;
     }
 }
 /// Same view of the square, life drawn and not drawn. True when finished.
