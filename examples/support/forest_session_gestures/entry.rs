@@ -11,27 +11,35 @@ use bevy::{
     text::FontLoader,
 };
 
-fn controller(
-    dir: DVec3,
-    heading: DVec3,
-    frame: LocalFrame,
-) -> Result<NativeBookController, String> {
-    NativeBookController::configured(
-        &crate::fixture_asset_root(),
-        dir,
-        heading,
-        frame,
-        None,
-        false,
-        false,
-        true,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-    )
+// Both Fieldbook revisions run the same real menu test. The additional
+// Paged Ground parameter on E289 must stay off in this non-HD foot profile.
+// This adapter is test-only. Once E289 is the baseline, the long form alone
+// suffices. There is only one controller and one path through book_intents.
+type Opened = Result<NativeBookController, String>;
+trait FootProfile<Paging> {
+    fn open_foot(self, dir: DVec3, heading: DVec3, frame: LocalFrame) -> Opened;
+}
+
+macro_rules! foot_profile {
+    ($version:ty $(, $option:ty = $off:expr)?) => {
+        impl<F> FootProfile<$version> for F
+        where F: FnOnce(&Path, DVec3, DVec3, LocalFrame,
+            Option<crate::preview_world_support::NormalHomebasePlan>,
+            bool, bool, bool, bool, bool, bool, bool, bool, bool $(, $option)?) -> Opened,
+        {
+            fn open_foot(self, dir:DVec3, heading:DVec3, frame:LocalFrame) -> Opened {
+                self(&crate::fixture_asset_root(), dir, heading, frame, None,
+                    false, false, true, false, false, false, false, false, false $(, $off)?)
+            }
+        }
+    };
+}
+
+foot_profile!(());
+foot_profile!(bool, bool = false);
+
+fn controller(dir: DVec3, heading: DVec3, frame: LocalFrame) -> Opened {
+    NativeBookController::configured.open_foot(dir, heading, frame)
 }
 
 fn menu_session(ticket: &Path, host: bool) -> Session {
