@@ -2029,16 +2029,6 @@
       "updated": "2026-12-30T08:42:50+00:00"
     },
     {
-      "task": "E288-STATION",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_station_activation.rs"
-      ],
-      "note": "Explicit new robot-only source slot selection; no existing slot migration.",
-      "updated": "2026-12-30T08:43:58+00:00"
-    },
-    {
       "task": "E289-PROFILE",
       "slot": 6,
       "state": "working",
@@ -2101,6 +2091,19 @@
       ],
       "note": "Explicit selected-recipe biome habitat and approved existing nature/material presentation. No new model assumptions; no local tests.",
       "updated": "2026-12-30T08:48:15+00:00"
+    },
+    {
+      "task": "E288-STATION",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_station_activation.rs",
+        "tools/studio/build/Start-ForestCandidate.ps1",
+        "tools/studio/build/Build-ForestCandidate.ps1",
+        "tools/studio/build/Verify-ForestCandidate.ps1"
+      ],
+      "note": "Explicit new robot-only source slot selection and coherent packager/launcher/verification. No existing slot migration or actual packaging.",
+      "updated": "2026-12-30T08:48:33+00:00"
     }
   ],
   "acks": [
@@ -2165,5 +2168,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:48:16+00:00"
+  "reported_at": "2026-12-30T08:48:34+00:00"
 }
