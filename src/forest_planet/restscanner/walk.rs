@@ -1,16 +1,19 @@
-//! Read-only E247 walking probe. The generated entry takes both clearance
-//! values from its actual non-HD native_session_dispatch foot callback.
+//! Read-only E247 walking probe. The historical path uses its original foot
+//! clearances; the selected HD Solo path uses the same published native
+//! triangle sweep, never a fallback circle for unknown HD geometry.
 use super::{BODY_CLEARANCE_M, TREE_CLEARANCE_M};
 use crate::{
     NativeSessionPlay, Pilot, WorldView, active_world_radius_m, arc,
-    global_decor_bridge::GlobalDecorBridge,
+    global_decor_bridge::{DecorBridgeView, GlobalDecorBridge},
     global_decor_runtime::DecorPresentationKey,
     global_map_adapter::MapPlayerPose,
     native_industry_scene::IndustryPresentation,
     native_robots::RobotPresentation,
     preview_world_support::NativeDoorWorld,
     restscanner::{route, survey::arc_m},
-    selected_station_body_world,
+    native_owner_trees::{self, NativeOwnerTreeCollision},
+    normal_foot_is_current, selected_hd_view, selected_station_body_world,
+    replica::WorldIdentity, SessionRole, VerifiedOwnerTreeBank,
 };
 use bevy::{
     math::DVec3,
@@ -26,9 +29,39 @@ pub(super) struct Stamp {
     radius_m: f64,
     decor: DecorPresentationKey,
     tree_prefix_m: Option<f64>,
+    hd: Option<(WorldIdentity, u64)>,
     doors: Option<(NativeDoorWorld, u64)>,
     industry: Option<u32>,
     robots: Option<u32>,
+}
+
+// A route request can inspect substantially more candidate movements than a
+// normal gameplay tick. Limit expensive actual sweeps independently of the
+// cheap dry-walking step budget. One immutable publication throughout.
+const HD_STEPS: usize = 192;
+const HD_SWEEPS: usize = 256;
+
+fn hd_scene<'a>(world: &'a World, play: &NativeSessionPlay)
+    -> Option<(&'a NativeOwnerTreeCollision, WorldIdentity, DecorBridgeView)>
+{
+    let bridge = &play.bridge;
+    if bridge.role() != SessionRole::Solo || bridge.hd_network_scene_selection().is_some()
+        || bridge.hd_combined_network_terms().is_some() || bridge.local_split_selected()
+        || bridge.station_solo_pending() || selected_station_body_world(bridge).is_some()
+    { return None; }
+    let pilot = world.get_resource::<Pilot>()?;
+    let stream = world.get_resource::<crate::GlobalStreamRender>()?;
+    let decor = world.get_resource::<GlobalDecorBridge>()?;
+    let bank = world.get_resource::<VerifiedOwnerTreeBank>()?;
+    let collision = world.get_resource::<NativeOwnerTreeCollision>()?;
+    let (identity, read) = selected_hd_view(play, pilot, stream,
+        Some(decor), Some(bank), Some(collision))?;
+    // Same exact stationary body witness as native dispatch. No route from a
+    // guessed camera position, a held/unready body, or a stale scene stamp.
+    if !normal_foot_is_current(play, pilot, stream, Some(decor), Some(bank), Some(collision)) {
+        return None;
+    }
+    Some((collision, identity, read))
 }
 
 pub(super) fn current(
@@ -38,11 +71,12 @@ pub(super) fn current(
     radius_m: f64,
 ) -> Option<Stamp> {
     let bridge = &play.bridge;
-    // Neither an HD triangle sweep nor a parked station vehicle may be
-    // approximated by the historical foot circles when its read is missing.
-    if play.normal_tree_tag.is_some()
-        || bridge.hd_network_scene_selection().is_some()
-        || bridge.hd_sandbox_world().is_some()
+    // HD network/combined peer and parked station checks have different
+    // authoritative witnesses. Do not approximate those using Solo geometry.
+    if bridge.hd_network_scene_selection().is_some()
+        || bridge.hd_combined_network_terms().is_some()
+        || bridge.local_split_selected()
+        || (bridge.hd_sandbox_world().is_some() && play.normal_tree_tag.is_none())
         || bridge.station_solo_pending()
         || selected_station_body_world(bridge).is_some()
         || play.fatal_visual
@@ -75,11 +109,16 @@ pub(super) fn current(
     {
         return None;
     }
+    let hd = match play.normal_tree_tag {
+        Some(tag) => Some((hd_scene(world, play)?.1, tag)),
+        None => None,
+    };
     Some(Stamp {
         origin: pose.direction,
         radius_m,
         decor: decor.applied_presentation()?,
         tree_prefix_m: decor.decor().owner_tree_lod0_cover_m(pose.direction),
+        hd,
         doors: view
             .support
             .native_doors()
@@ -129,6 +168,38 @@ pub(super) fn plan(
             .is_none_or(|ground| ground.distance(foot) > tolerance_m)
     {
         return Vec::new();
+    }
+
+    if stamp.hd.is_some() {
+        let Some((collision, identity, read)) = hd_scene(world, play) else {
+            return Vec::new();
+        };
+        let industry = world.get_resource::<IndustryPresentation>();
+        let robots = world.get_resource::<RobotPresentation>();
+        let mut sweeps = HD_SWEEPS;
+        let mut blocked = |from: DVec3, to: DVec3, height: f64| -> Option<bool> {
+            let distance = arc_m(pose.direction, to.try_normalize()?, view.terrain.radius_m());
+            if !distance.is_finite() || distance > radius_m || sweeps == 0 {
+                return Some(true);
+            }
+            sweeps -= 1;
+            let margin = native_owner_trees::curve_margin(from, to, height, settings)?;
+            // Exactly the selected Solo swept-foot query in the native entry,
+            // with its real body radius and dynamic endpoint blockers. Every
+            // non-Clear result (including missing geometry) rejects the leg.
+            Some(collision.sweep_foot(identity, read, from, to, height, BODY_CLEARANCE_M, margin).blocked()
+                || industry.is_some_and(|p| p.blocks_ground(to, BODY_CLEARANCE_M))
+                || robots.is_some_and(|p| p.blocks_ground(to, BODY_CLEARANCE_M)))
+        };
+        // The temporary walker starts standing even if the actual player is
+        // crouched. Verify that same proposed standing clearance first.
+        if blocked(foot, foot, settings.stand_body_m) != Some(false) {
+            return Vec::new();
+        }
+        // The fieldbook treats the result as a tentative suggestion, because
+        // the scene can evolve after this on-demand verified sample.
+        return route::plan_strict_with_budget(&view.terrain, &view.support, settings,
+            pose.direction, targets, HD_STEPS, blocked);
     }
 
     // One bounded pass over the already published E247 woody selection.

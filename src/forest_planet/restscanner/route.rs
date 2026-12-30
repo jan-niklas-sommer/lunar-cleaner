@@ -65,7 +65,35 @@ pub fn plan_with_obstacles(
     targets: &[DVec3],
     blocked: impl FnMut(DVec3, DVec3, f64) -> Option<bool>,
 ) -> Vec<Leg> {
-    if settings.validate().is_err() || !unit(start) || targets.is_empty() {
+    plan_bounded(terrain, support, settings, start, targets, MAX_STEPS, blocked)
+}
+
+/// Stricter on-demand variant for expensive exact scene sweeps. Unknown
+/// coverage rejects a leg (never downgraded into guessed HD walkability).
+/// The caller can reduce the shared budget; it cannot exceed MAX_STEPS.
+pub fn plan_strict_with_budget(
+    terrain: &ForestTerrain,
+    support: &WorldSupport,
+    settings: &MovementSettings,
+    start: DVec3,
+    targets: &[DVec3],
+    step_budget: usize,
+    mut blocked: impl FnMut(DVec3, DVec3, f64) -> Option<bool>,
+) -> Vec<Leg> {
+    plan_bounded(terrain, support, settings, start, targets, step_budget.min(MAX_STEPS),
+        |from, to, height| Some(blocked(from, to, height).unwrap_or(true)))
+}
+
+fn plan_bounded(
+    terrain: &ForestTerrain,
+    support: &WorldSupport,
+    settings: &MovementSettings,
+    start: DVec3,
+    targets: &[DVec3],
+    step_budget: usize,
+    blocked: impl FnMut(DVec3, DVec3, f64) -> Option<bool>,
+) -> Vec<Leg> {
+    if step_budget == 0 || settings.validate().is_err() || !unit(start) || targets.is_empty() {
         return Vec::new();
     }
     // Restrict advice to the existing dry walking branch, even for a player
@@ -99,7 +127,7 @@ pub fn plan_with_obstacles(
         support,
         dry,
         blocked,
-        steps: MAX_STEPS,
+        steps: step_budget,
     };
     let mut legs = Vec::with_capacity(MAX_LEGS);
     let mut tentative = false;
