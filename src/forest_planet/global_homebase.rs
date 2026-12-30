@@ -336,10 +336,20 @@ impl NormalHomebasePlan{
     /// If neither exact side-wing reservation fits this seed, selection is
     /// unavailable rather than a floating model or a different world.
     pub fn place(layout:&ForestLayout,t:&ForestTerrain,start:DVec3)->Result<Self,String>{
+        Self::place_inner(layout,t,start,false)
+    }
+    /// A detached construction feasibility probe, before canonical plant
+    /// generation is reserved. NOT a publishable normal Homebase plan.
+    /// The caller must not install this probe in an actual authority.
+    #[doc(hidden)]
+    pub(crate) fn probe_unvegetated_plot(layout:&ForestLayout,t:&ForestTerrain,start:DVec3)->Result<Self,String>{
+        Self::place_inner(layout,t,start,true)
+    }
+    fn place_inner(layout:&ForestLayout,t:&ForestTerrain,start:DVec3,planning_only:bool)->Result<Self,String>{
         if !layout.matches_terrain(t)||!start.is_normalized(){return Err("invalid normal Homebase frozen layout/start".into());}
         let home=layout.villages().iter().find(|v|v.is_homebase).ok_or("missing actual home anchor")?;
         let existing=place_village(layout,t,home.id)?;
-        let vegetation=local_vegetation(layout,t,home.direction)?;
+        let vegetation=if planning_only{Vec::new()}else{local_vegetation(layout,t,home.direction)?};
         // Bounded exact local road-cap prefilter ONCE, not a whole-planet
         // road scan for thousands of fine reservation samples per plot.
         let roads:Vec<_>=layout.roads().iter().filter(|road|{

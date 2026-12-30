@@ -14,7 +14,7 @@ mod thaw;
 mod planet_size;
 
 // Same real frozen source and 10 m road heading as native_product::world_source.
-fn normal_start(size:Option<planet_size::PlanetSize>) -> Result<(),String> {
+fn normal_start(size:Option<planet_size::PlanetSize>,planning_only:bool) -> Result<(),String> {
     let profile=planet_size::PlanetSizeProfiles::from_toml(include_str!("../assets/balancing.toml"))?;
     let (t,settings)=if let Some(size)=size {
         let p=profile.get(size);(p.terrain(42)?,p.layout_settings())
@@ -28,7 +28,7 @@ fn normal_start(size:Option<planet_size::PlanetSize>) -> Result<(),String> {
     let angle=10./t.radius_m();
     let start=(v.direction*angle.cos()+tangent(heading,v.direction)*angle.sin()).normalize();
     let key=size.map_or("legacy",|s|s.key());
-    let h=NormalHomebasePlan::place(&l,&t,start).map_err(|e|format!("{key}: {e}"))?;
+    let h=if planning_only{NormalHomebasePlan::probe_unvegetated_plot(&l,&t,start)}else{NormalHomebasePlan::place(&l,&t,start)}.map_err(|e|format!("{key}: {e}"))?;
     let yard=h.yard();
     let (w,a)=yard.sampled_ground_ranges();
     assert!(w[0]>=-0.90&&w[1]<=0.90&&w[1]-w[0]<=1.35);
@@ -44,17 +44,17 @@ fn normal_start(size:Option<planet_size::PlanetSize>) -> Result<(),String> {
         let q=support.walkable_ground(&t,p.normalize()).ok_or("missing actual ramp support")?;
         assert!(p.distance(q)<0.065,"{key} ramp {i} {}",p.distance(q));
     }
-    let repeated=NormalHomebasePlan::place(&l,&t,start)?;
+    let repeated=if planning_only{NormalHomebasePlan::probe_unvegetated_plot(&l,&t,start)?}else{NormalHomebasePlan::place(&l,&t,start)?};
     assert_eq!(h.frozen_selection_bytes(),repeated.frozen_selection_bytes());
-    println!("NORMAL_HOMEBASE_OK size={key} seed=42 radius={} access={} origin={:?} workshop={:?} hangar={:?} ranges={:?}/{:?} deterministic=true elapsed_s={:.3}",t.radius_m(),h.access_ground().len(),h.base().frame.origin,yard.workshop(),yard.hangar(),w,a,clock.elapsed().as_secs_f64());
+    println!("NORMAL_HOMEBASE_OK planning_only={planning_only} size={key} seed=42 radius={} access={} origin={:?} workshop={:?} hangar={:?} ranges={:?}/{:?} deterministic=true elapsed_s={:.3}",t.radius_m(),h.access_ground().len(),h.base().frame.origin,yard.workshop(),yard.hangar(),w,a,clock.elapsed().as_secs_f64());
     Ok(())
 }
 
 fn main() {
     if let Some(size)=std::env::args().skip(1).find_map(|s|s.strip_prefix("--normal-start=").map(str::to_owned)) {
         let options:Vec<_>=if size=="all"{vec![None,Some(planet_size::PlanetSize::Small),Some(planet_size::PlanetSize::Medium),Some(planet_size::PlanetSize::Large)]}else if size=="legacy"{vec![None]}else{vec![Some(planet_size::PlanetSize::from_key(&size).expect("known size"))]};
-        let mut failed=false;
-        for size in options {if let Err(e)=normal_start(size){eprintln!("NORMAL_HOMEBASE_FAIL {e}");failed=true;}}
+        let mut failed=false;let planning_only=std::env::args().skip(1).any(|s|s=="--plan-only");
+        for size in options {if let Err(e)=normal_start(size,planning_only){eprintln!("NORMAL_HOMEBASE_FAIL {e}");failed=true;}}
         if failed {std::process::exit(1);}
         return;
     }
