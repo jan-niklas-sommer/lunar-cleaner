@@ -5,6 +5,8 @@ use super::*;
 use crate::{global_extended_owner::ExtendedSessionOwner, global_peer_movement::HostSpawn};
 use std::{net::Ipv4Addr, time::Duration};
 
+#[path = "entry.rs"]
+mod entry;
 #[path = "review_session.rs"]
 mod review_session;
 
@@ -67,7 +69,18 @@ impl Session {
         if let Some(owner) = prepared.owner {
             w.insert_resource(owner);
         }
-        let mut play = prepared.play;
+        Self::attach_running(w, prepared.play, terrain, layout, support, dir, heading);
+    }
+
+    fn attach_running(
+        w: &mut World,
+        mut play: NativeSessionPlay,
+        terrain: &Arc<ForestTerrain>,
+        layout: &Arc<ForestLayout>,
+        support: WorldSupport,
+        dir: DVec3,
+        heading: DVec3,
+    ) {
         let frame = LocalFrame::from_radial(terrain.ground_position(dir).unwrap(), dir).unwrap();
         play.snow_ready = true;
         play.history_ready = true;

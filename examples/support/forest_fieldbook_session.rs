@@ -282,10 +282,14 @@ impl NativeBookController {
         if hd_combined_generator!=requested_generator_network||hd_combined_generator&&(!hd_combined_v17||!robot_power||gas_generator){
             return Err("V19 needs explicit combined generator network, E288 robot-only source, and no Solo generator flag".into());
         }
-        // A current E288 source root may start ONLY the dedicated independently
-        // selected private Solo/Host role slots (Guest has no local slot).
-        // Historical roots without the selected term keep their old route.
-        let selects_fleet=extended&&(normal_plan.is_none()||normal_station||host_fleet);
+        // The on-foot V10 pair in open_extended has no Fleet on either peer.
+        // Keep it strictly Host/Guest: even a configured Solo slot would also
+        // select a Fleet. Every Fleet still requires its exact E288 source and
+        // private slot, including the HD and combined selections.
+        let foot_pair=compact_extended_network&&normal_plan.is_none()&&configured_heat&&equipment_v10
+            &&!host_fleet&&!industry&&!normal_station&&!storage_power&&!jetpack
+            &&std::env::var_os("FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT").is_none();
+        let selects_fleet=extended&&!foot_pair&&(normal_plan.is_none()||normal_station||host_fleet);
         let source_robot_power=selects_fleet&&crate::fleet_profiles::FleetProfiles::load_for_global(root,active_world_face_resolution())?.energy_free_players();
         if source_robot_power!=robot_power||robot_power&&!(gas_generator||hd_combined_v17){
             return Err("E288 needs matching robot-power root and explicit combined private Solo Generator or V17 Host/Guest role".into());
@@ -363,7 +367,7 @@ impl NativeBookController {
         }
         // Explicit distinct slots, never silently interpret the old V1/V2
         // fieldbook checkpoint as a schema-3 owner or overwrite it.
-        let solo_slot=if industry_topology_v15||hd_network{None}else if robot_power{
+        let solo_slot=if industry_topology_v15||hd_network||foot_pair{None}else if robot_power{
             Some(configured_slot_with_extension("FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT",global_extended_checkpoint::COMPACT_EXTENDED_CHECKPOINT_EXTENSION)?
                 .ok_or("E288 Solo requires explicit private robot-power slot")?)
         }else if gas_generator{
