@@ -1081,7 +1081,10 @@ fn validated_extended_identity_terms(
         let mut terms=Vec::with_capacity(5);
         for p in &fleet.tiers {
             let tier=crate::transport::FleetTier::from_profile_id(&p.id).ok_or("invalid frozen fleet wire tier")?;
-            terms.push(crate::transport::FrozenTierTerms{tier,travel_speed_m_s:p.travel_speed_m_s,max_altitude_m:p.max_altitude_m,
+            // Ground vehicles cannot climb under power. Optional road suspension
+            // supplies only the envelope for their real ballistic tyre gap.
+            let wire_clearance_m=fleet.road_suspension(tier.index()).map_or(p.max_altitude_m,|s|s.max_hop_m);
+            terms.push(crate::transport::FrozenTierTerms{tier,travel_speed_m_s:p.travel_speed_m_s,max_altitude_m:wire_clearance_m,
                 capacity_kwh:p.capacity_kwh,can_heat:p.can_heat(),width_m:p.width_m,aim_m:p.aim_m,
                 front_fan_m:p.front_fan_m,front_lead_m:p.front_lead_m,front_z_m:p.front_z_m,aux_y_m:p.aux_y_m,aux_z_m:p.aux_z_m});
         }

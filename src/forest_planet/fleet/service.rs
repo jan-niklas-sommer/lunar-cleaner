@@ -218,7 +218,7 @@ fn swept_wood_box(from:drive::MechanicalPose,to:drive::MechanicalPose,
 /// Actual selected paid mechanical hull, copied once from the current real
 /// terrain/frost pose for reverse collision checks. No independent vehicle.
 #[derive(Clone,Copy)]
-pub(crate) struct FleetBodyRead{pose:drive::MechanicalPose,tier:usize,pad:f64,hd_wood:bool}
+pub(crate) struct FleetBodyRead{pose:drive::MechanicalPose,tier:usize,pad:f64,hd_wood:bool,wheel_travel:f64}
 fn vehicle_art_pad(i:usize,altitude:f64,clearance:f64)->f64{
     if i==PLANE&&altitude>clearance{let e=ENVELOPES[i];2.*e.half_x.hypot(e.top)*0.09_f64.sin()}
     else if i==UFO{0.22}else{0.}
@@ -234,10 +234,10 @@ impl FleetBodyRead{
         if rig.generation==0||crate::transport::FleetTier::from_profile_id(&p.id)!=Some(rig.tier)
             ||!origin.is_finite()||origin.length_squared()<=1.||!forward.is_normalized()||!up.is_normalized()
             ||forward.dot(up).abs()>1e-6||up.dot(origin.normalize())<=0.
-            ||!rig.altitude_m.is_finite()||!(0. ..=p.max_altitude_m).contains(&rig.altitude_m){
+            ||!rig.altitude_m.is_finite()||!(0. ..=profiles.road_suspension(i).map_or(p.max_altitude_m,|c|c.max_hop_m)).contains(&rig.altitude_m){
             return Err("invalid confirmed remote original mechanical basis".into());}
         let right=forward.cross(up).try_normalize().ok_or("actual remote chassis right basis missing")?;
-        Ok(Self{pose:drive::MechanicalPose{origin,forward,up,right},tier:i,pad:0.03+vehicle_art_pad(i,rig.altitude_m,profiles.clearance_m),hd_wood:true})
+        Ok(Self{pose:drive::MechanicalPose{origin,forward,up,right},tier:i,pad:0.03+vehicle_art_pad(i,rig.altitude_m,profiles.clearance_m),hd_wood:true,wheel_travel:profiles.road_suspension(i).map_or(0.,|c|c.travel_m)})
     }
 
     /// Same actual stationary combined original hull and articulation bound
@@ -257,7 +257,8 @@ impl FleetBodyRead{
             DVec3::new(e.half_x,(e.top-e.bottom)*0.5,(e.front+e.rear)*0.5))?];
         for &(y,z,r) in moving_head_bounds(self.tier){boxes.push(make(DVec3::new(0.,y,z),DVec3::splat(r+0.005))?);}
         if let Some((x,y,z,half))=steered_wheel_bounds(self.tier){
-            for side in [-1.,1.]{boxes.push(make(DVec3::new(side*x,y,z),half)?);}
+            for side in [-1.,1.]{boxes.push(make(DVec3::new(side*x,y,z),half+DVec3::Y*self.wheel_travel)?);
+                if self.wheel_travel>0.{boxes.push(make(DVec3::new(side*x,y,-z),half+DVec3::Y*self.wheel_travel)?);}}
         }
         Some(boxes)
     }
@@ -284,7 +285,7 @@ impl FleetBodyRead{
         if blocks(c,h){return true;}
         for &(y,z,r)in moving_head_bounds(self.tier){if blocks(DVec3::new(0.,y,z),DVec3::splat(r+0.005)){return true;}}
         if let Some((x,y,z,half))=steered_wheel_bounds(self.tier){for side in [-1.,1.]{
-            if blocks(DVec3::new(side*x,y,z),half){return true;}
+            if blocks(DVec3::new(side*x,y,z),half+DVec3::Y*self.wheel_travel)||self.wheel_travel>0.&&blocks(DVec3::new(side*x,y,-z),half+DVec3::Y*self.wheel_travel){return true;}
         }}
         false
     }
@@ -297,7 +298,8 @@ impl FleetBodyRead{
         // steered wheel envelope. Old parked/paid ledger paths stay unchanged.
         if self.hd_wood{
             if let Some((x,y,z,half))=steered_wheel_bounds(self.tier){for side in [-1.,1.]{
-                if body_cell(self.pose,DVec3::new(side*x,y,z),half,self.pad).is_none_or(|(c,a,h)|blocked(c,a,h)){return true;}
+                let touches=|z|body_cell(self.pose,DVec3::new(side*x,y,z),half+DVec3::Y*self.wheel_travel,self.pad).is_none_or(|(c,a,h)|blocked(c,a,h));
+                    if touches(z)||self.wheel_travel>0.&&touches(-z){return true;}
             }}
         }
         false
@@ -327,19 +329,22 @@ impl Fleet {
     /// offsets are covered, not heat width or a fictitious bumper collider.
     pub(crate) fn wood_sweep(&self,world:&WorldView,frost:&FrostSurface,i:usize,
         from:(DVec3,DVec3,f64),to:(DVec3,DVec3,f64))->Result<OwnerTreeVehicleSweep,String>{
-        let e=*ENVELOPES.get(i).ok_or("unknown actual vehicle hull tier")?;
         let p=self.profiles.tiers.get(i).ok_or("unknown actual vehicle profile")?;
         let valid=|(q,h,a):(DVec3,DVec3,f64)|q.is_normalized()&&h.is_normalized()&&q.dot(h).abs()<=1e-8
-            &&a.is_finite()&&(0. ..=p.max_altitude_m).contains(&a)&&world.terrain.sample(q).is_some();
+            &&a.is_finite()&&(0. ..=self.profiles.road_suspension(i).map_or(p.max_altitude_m,|c|c.max_hop_m)).contains(&a)&&world.terrain.sample(q).is_some();
         if !self.unified||!valid(from)||!valid(to)||world.terrain.radius_m().to_bits()!=frost.radius_m().to_bits(){
             return Err("foreign or invalid actual selected vehicle hull".into());
         }
-        let a=drive::mechanical_pose(world,frost,i,p,from.0,from.1,from.2);
-        let b=drive::mechanical_pose(world,frost,i,p,to.0,to.1,to.2);
+        let a=self.body_at(world,frost,i,from.0,from.1,from.2);
+        let b=self.body_at(world,frost,i,to.0,to.1,to.2);
         let art_pad=self.art_collision_pad(i,from.2).max(self.art_collision_pad(i,to.2));
+        Self::wood_between(i,a,b,art_pad,self.profiles.road_suspension(i).map_or(0.,|c|c.travel_m))
+    }
+    fn wood_between(i:usize,a:drive::MechanicalPose,b:drive::MechanicalPose,art_pad:f64,wheel_travel:f64)->Result<OwnerTreeVehicleSweep,String>{
+        let e=*ENVELOPES.get(i).ok_or("unknown actual vehicle hull tier")?;
         let center=DVec3::new(0.,(e.top+e.bottom)*0.5,(e.front-e.rear)*0.5);
         let half=DVec3::new(e.half_x,(e.top-e.bottom)*0.5,(e.front+e.rear)*0.5);
-        let broad=swept_wood_box(a,b,center,half,art_pad)?;
+        let broad=swept_wood_box(a,b,center,half+DVec3::Y*wheel_travel,art_pad)?;
         // Same conservative original shape partition as the existing paid
         // collision; subdivision tightens the rotation envelope without
         // introducing additional colliders or losing any resting mesh region.
@@ -347,7 +352,10 @@ impl Fleet {
         for ix in 0..3{for iy in 0..2{for iz in 0..3{
             let c=center+tile*DVec3::new(2.*ix as f64-2.,2.*iy as f64-1.,2.*iz as f64-2.);
             if i==UFO&&(c.x.abs()-tile.x).max(0.).hypot((c.z.abs()-tile.z).max(0.))>e.half_x{continue;}
-            body_cells.push(swept_wood_box(a,b,c,tile,art_pad)?);
+            // Rear wheel jounce/droop lies inside these two outer lower
+            // hull cells; keep the existing 18-cell/4-appendage work budget.
+            let extra=if ix!=1&&iy==0&&iz==0{DVec3::Y*wheel_travel}else{DVec3::ZERO};
+            body_cells.push(swept_wood_box(a,b,c,tile+extra,art_pad)?);
         }}}
         let mut appendages=Vec::with_capacity(4);
         for &(y,z,r)in moving_head_bounds(i){
@@ -358,7 +366,7 @@ impl Fleet {
         // envelope can extend beyond resting x (G 1.268m, Unimog 1.681m).
         // Cover only those two actual low wheel pivots, not fake wider roofs.
         if let Some((x,y,z,half))=steered_wheel_bounds(i){for side in [-1.,1.]{
-            appendages.push(swept_wood_box(a,b,DVec3::new(side*x,y,z),half,art_pad)?);
+            appendages.push(swept_wood_box(a,b,DVec3::new(side*x,y,z),half+DVec3::Y*wheel_travel,art_pad)?);
         }}
         // The actual Cessna/Hover propeller and UFO halo complete rotation
         // extents remain inside their original measured whole body boxes.
@@ -410,15 +418,17 @@ impl Fleet {
     }
     pub(super) fn paid_clear(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,i:usize,q:DVec3,h:DVec3,a:f64,pad:f64)->bool{
         let Some(paid)=paid.filter(|_|self.unified)else{return true;};
-        let Some(p)=self.profiles.tiers.get(i)else{return false;};
+        if self.profiles.tiers.get(i).is_none(){return false;}
         if !q.is_normalized()||!h.is_normalized()||!a.is_finite()||a<0.{return false;}
-        let pose=drive::mechanical_pose(world,frost,i,p,q,h,a);
+        let pose=self.body_at(world,frost,i,q,h,a);
         let pad=pad+self.art_collision_pad(i,a);
         let blocked=|point,r,y|paid.blocks_body(point,r,y);
         if envelope_overlap(pose,i,pad,&blocked){return false;}
         if self.hd_wood_world.is_some(){
             if let Some((x,y,z,half))=steered_wheel_bounds(i){for side in [-1.,1.]{
-                if body_cell(pose,DVec3::new(side*x,y,z),half,pad).is_none_or(|(c,r,y)|blocked(c,r,y)){return false;}
+                let travel=self.profiles.road_suspension(i).map_or(0.,|c|c.travel_m);
+                let hits=|z|body_cell(pose,DVec3::new(side*x,y,z),half+DVec3::Y*travel,pad).is_none_or(|(c,r,y)|blocked(c,r,y));
+                if hits(z)||travel>0.&&hits(-z){return false;}
             }}
         }
         true
@@ -444,6 +454,38 @@ impl Fleet {
         }
         self.paid_clear(world,frost,paid,i,to.0,to.1,to.2,0.03)
     }
+    /// Full old -> new mechanical chassis hull and wheel travel are checked
+    /// before the owner can commit even a stationary landing or pitch change.
+    pub(super) fn checked_road_sweep(&self,paid:Option<&dyn FleetPaidRead>,offered:FleetWoodMode<'_>,i:usize,
+        a:drive::MechanicalPose,b:drive::MechanicalPose,wheel_travel:f64)->Result<(),FieldService>{
+        if let Some(paid)=paid{
+            let e=ENVELOPES.get(i).ok_or(FieldService::Blocked)?;
+            let angle=((a.forward.dot(b.forward)+a.up.dot(b.up)+a.right.dot(b.right)-1.)*0.5).clamp(-1.,1.).acos();
+            let radius=e.half_x.hypot(e.front.max(e.rear)).hypot(e.top.abs().max(e.bottom.abs())+wheel_travel);
+            let d=a.origin.distance(b.origin)+angle*radius;
+            if !d.is_finite()||d>8.{return Err(FieldService::Blocked);}
+            // Either endpoint is at most half a substep away. Padding both
+            // extrema by half the actual rotational + positional arc covers
+            // the entire sweep including rotation while standing still.
+            let pad=0.03+0.5*d;
+            let block=|point,r,y|paid.blocks_body(point,r,y);
+            for pose in [a,b]{
+                if envelope_overlap(pose,i,pad,&block){return Err(FieldService::Blocked);}
+                if let Some((x,y,z,half))=steered_wheel_bounds(i){for side in [-1.,1.]{for end in [-z,z]{
+                    if body_cell(pose,DVec3::new(side*x,y,end),half+DVec3::Y*wheel_travel,pad)
+                        .is_none_or(|(pt,r,y)|block(pt,r,y)){return Err(FieldService::Blocked);}
+                }}}
+            }
+        }
+        match self.resolve_wood_mode(offered){
+            FleetWoodMode::Legacy=>Ok(()),FleetWoodMode::Unavailable=>Err(FieldService::Loading),
+            FleetWoodMode::Verified{read,..}=>{
+                if !read.vehicle_ready(i){return Err(FieldService::Loading);}
+                let hull=Self::wood_between(i,a,b,0.,wheel_travel).map_err(|_|FieldService::Loading)?;
+                wood_service(read.sweep_hull(&hull))
+            }
+        }
+    }
     pub(super) fn motion_status(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,wood:FleetWoodMode<'_>,i:usize,
         from:(DVec3,DVec3,f64),to:(DVec3,DVec3,f64))->Result<(),FieldService> {
         if !self.paid_sweep_clear(world,frost,paid,i,from,to){return Err(FieldService::Blocked);}
@@ -455,16 +497,16 @@ impl Fleet {
     pub(crate) fn paid_body_read(&self,world:&WorldView,frost:&FrostSurface)->Result<Option<FleetBodyRead>,String>{
         if !self.unified{return Ok(None);}
         let Some(i)=self.index else{return Ok(None);};
-        let profile=self.profiles.tiers.get(i).ok_or("actual selected chassis tier changed")?;
+        self.profiles.tiers.get(i).ok_or("actual selected chassis tier changed")?;
         if !self.garage.owned[i]||!self.dir.is_normalized()||!self.heading.is_normalized()||!self.altitude.is_finite()
             ||self.altitude<0.||world.terrain.radius_m().to_bits()!=frost.radius_m().to_bits(){
             return Err("invalid actual paid vehicle pose".into());
         }
-        let pose=drive::mechanical_pose(world,frost,i,profile,self.dir,self.heading,self.altitude);
+        let pose=self.body_at(world,frost,i,self.dir,self.heading,self.altitude);
         if !pose.origin.is_finite()||pose.origin.length_squared()<=0.||!pose.forward.is_normalized()||!pose.up.is_normalized()||!pose.right.is_normalized(){
             return Err("invalid actual paid mechanical hull".into());
         }
-        Ok(Some(FleetBodyRead{pose,tier:i,pad:0.03+self.art_collision_pad(i,self.altitude),hd_wood:self.hd_wood_world.is_some()}))
+        Ok(Some(FleetBodyRead{pose,tier:i,pad:0.03+self.art_collision_pad(i,self.altitude),hd_wood:self.hd_wood_world.is_some(),wheel_travel:self.profiles.road_suspension(i).map_or(0.,|c|c.travel_m)}))
     }
     pub(crate) fn blocks_paid_body(&self,world:&WorldView,frost:&FrostSurface,point:DVec3,r:f64,y:f64)->bool{
         self.paid_body_read(world,frost).map_or(true,|body|body.is_some_and(|b|b.blocks_body(point,r,y)))

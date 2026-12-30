@@ -171,7 +171,7 @@ pub(super) fn sound(
     remote_context:(Option<Res<NativeSessionPlay>>,Option<Res<RemoteFleetArtRead>>,Option<Res<GlobalStreamRender>>,
         Option<Res<cozy_menu::FieldState>>,Option<Res<native_interface::NativeMapFrame>>,
         Query<&Window,With<PrimaryWindow>>,Query<(&Transform,&Visibility,&InheritedVisibility)>,
-        Option<Res<crate::native_audio::NativeAudioGroups>>),
+        Option<Res<crate::native_audio::NativeAudioGroups>>,Query<(&Rig,&Transform),Without<GlobalCamera>>),
 ) {
     // Bevy applies GlobalVolume to *new* sinks at creation. The streaming
     // seat source lives through seat changes, so set its actual sink to the
@@ -183,7 +183,7 @@ pub(super) fn sound(
         if sink.volume().to_linear() != gain { sink.set_volume(Volume::Linear(gain)); }
     }
     let (camera_state,camera)=*camera;
-    let (native,remote_art,stream,book,map,windows,roots,groups)=remote_context;
+    let (native,remote_art,stream,book,map,windows,roots,groups,local_rigs)=remote_context;
     let local=play.view();
     let local_seat=local.as_ref().zip(f.as_deref()).and_then(|(play,f)|f.index.filter(|&i|{
         f.driven&&pilot.captured&&!f.menu&&!f.charging&&f.recall==0.
@@ -230,7 +230,15 @@ pub(super) fn sound(
                 f.cockpit,
             )
         };
-        let seat = perspective(drive::surface(&world, play.frost, f.dir) + f.dir * f.altitude);
+        // A wheel contact gap is not the chassis height. Emit from the exact
+        // rendered road-car origin during compression, crest and landing;
+        // never run another suspension solve for the mixer. During the first
+        // asset frame the existing authoritative pose is the same art source.
+        let seat = if f.unified && matches!(i,0|2) {
+            let at=local_rigs.iter().find(|(rig,_)|rig.tier()==i).map(|(_,t)|t.translation)
+                .unwrap_or_else(||f.pose(&world,pilot.frame,play.frost,0.).translation);
+            Perspective::new(camera,at,p.camera_m as f32,f.cockpit)
+        } else { perspective(drive::surface(&world, play.frost, f.dir) + f.dir * f.altitude) };
         let layers = &mut target[i];
         let original_cabin=f.cockpit&&i!=UFO&&!play.legacy&&native.is_some()&&book.is_some();
         layers[0] = seat.engine_layer(0.085 * (1. - load).sqrt(), 0.96 + 0.11 * load,original_cabin);

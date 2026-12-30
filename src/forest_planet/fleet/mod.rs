@@ -116,6 +116,7 @@ pub(super) struct Fleet {
     steer: f64,
     spin: f64,
     altitude: f64,
+    road:Option<drive::RoadMotion>,
     menu: bool,
     choice: usize,
     recall: f64,
@@ -165,6 +166,7 @@ impl Fleet {
             steer: 0.,
             spin: 0.,
             altitude: 0.,
+            road:None,
             menu: false,
             choice: 0,
             recall: 0.,
@@ -379,7 +381,7 @@ impl Fleet {
             // V17 original chassis uses the exact same mechanical body as its
             // local paid hull and peer-foot collision, not cosmetic UFO lift
             // or f32 roundtrip of a rebased displayed transform.
-            let body=drive::mechanical_pose(world,frost,i,p,self.dir,self.heading,self.altitude);
+            let body=self.body_at(world,frost,i,self.dir,self.heading,self.altitude);
             (body.origin,body.forward,body.up)
         }else{
             // Existing V6 path retains its previous exact representation.
@@ -566,6 +568,7 @@ impl Fleet {
         Ok(())
     }
     fn reset(&mut self) {
+        self.road=None;
         self.speed = 0.;
         self.steer = 0.;
         self.work = Work::default();
@@ -581,7 +584,7 @@ impl Fleet {
     }
     fn dismount(&mut self, world: &WorldView, play: &mut dyn FleetAuthority) -> Result<(), String> {
         let i=self.index.filter(|&i|self.garage.owned.get(i).copied()==Some(true)).ok_or("Kein bestaetigtes Fahrzeug im Sitz")?;
-        if self.altitude > (if self.unified {0.01} else {self.profiles.clearance_m}) {
+        if self.road.is_some_and(|s|s.contact==0)||self.altitude > (if self.unified {0.01} else {self.profiles.clearance_m}) {
             return Err("Erst mit Strg landen • R zur Basis".into());
         }
         if self.speed.abs() > movement_settings().walk_speed_m_s {
@@ -619,7 +622,10 @@ impl Fleet {
             }
             play.replace_foot_runtime(runtime)?;
             self.driven = false;
-            self.reset();
+            // Keep the accepted parked chassis/tyre geometry, rather than
+            // swapping it back to the old rigid four-point pose on exit.
+            let parked_road=self.road;
+            self.reset();self.road=parked_road;
             self.choice = i;
             self.dirty = true;
             return Ok(());
@@ -943,7 +949,7 @@ impl Fleet {
         let mut input = Controls {
             drive: (axis(KeyW, KeyS) + l.y as f64).clamp(-1., 1.),
             steer: (axis(KeyD, KeyA) + l.x as f64).clamp(-1., 1.),
-            climb: (axis(Space, ControlLeft)
+            climb: (self.profiles.road_suspension(i).filter(|_|self.unified).map_or_else(||axis(Space,ControlLeft),|c|axis(c.pitch_up.key_code(),c.pitch_down.key_code()))
                 + f64::from(button(B::RightTrigger) as i32 - button(B::LeftTrigger) as i32))
             .clamp(-1., 1.),
             manual: can_heat

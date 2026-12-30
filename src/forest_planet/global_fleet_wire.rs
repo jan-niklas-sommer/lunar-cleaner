@@ -33,7 +33,9 @@ impl FleetTier {
 }
 /// Non-wire inputs from the *same* validated frozen FleetProfiles used by
 /// ExtendedProfileIdentity. The native typed caller maps actual profile.id,
-/// travel/max altitude/capacity, can_heat() and these real device dimensions.
+/// travel/maximum physical clearance/capacity, can_heat() and device dimensions.
+/// A road tier's optional suspension hop envelope is a validation bound for
+/// measured tyre clearance, not a flight capability or a motion command.
 /// Neither a guest nor a wire frame can supply/override this value.
 #[derive(Clone,Copy,Debug)]
 pub(crate) struct FrozenTierTerms {
@@ -159,7 +161,8 @@ impl FleetRigPose {
         }
         let work=self.work;
         if (!p.heating&&(work.mode!=FleetVisualMode::Off||!work.inactive()||work.aim_body.is_some()))
-            ||(!driven&&(self.speed_m_s.abs()>SCALAR_EPS||!work.inactive()))
+            ||(!driven&&(self.speed_m_s.abs()>SCALAR_EPS||!work.inactive()
+                ||matches!(self.tier,FleetTier::GClass|FleetTier::Unimog)&&self.altitude_m>SCALAR_EPS))
             ||(work.active&&work.mode==FleetVisualMode::Off)
             ||(!work.active&&(work.front.is_some()||work.auxiliary.is_some())){
             return Err("fleet parked/transport/heat-state mismatch".into());
@@ -405,6 +408,37 @@ mod tests {
         let confirmed=*g.confirmed(b).unwrap();assert_eq!(confirmed.host,HostPresence::Driver{rig_generation:1});
         assert_eq!(confirmed.guest,foot());assert_eq!(confirmed.vehicle.unwrap().tier,FleetTier::Ufo);
         assert!(g.accept(b,confirmed,0).is_err());
+    }
+    #[test]
+    fn road_crest_preserves_confirmed_chassis_and_still_requires_a_driver() {
+        let binding=binding(1);
+        for tier in [FleetTier::GClass,FleetTier::Unimog] {
+            let mut rows=terms();
+            rows[tier.index()].max_altitude_m=1.5;
+            let contracted=FleetWireLimits::from_frozen_terms(binding.world.profile,2000.,rows).unwrap();
+            let mut host=HostFleetLane::new(binding,contracted.clone()).unwrap();
+            let mut guest=GuestFleetLane::new(binding,contracted.clone()).unwrap();
+            guest.try_request(binding,|r|host.subscribe(binding,r)).unwrap();
+            let angle=0.24_f64;
+            let mut airborne=rig(tier,1);
+            airborne.origin_body=[0.,2000.8,0.];
+            airborne.forward=[0.,angle.sin(),-angle.cos()];
+            airborne.up=[0.,angle.cos(),angle.sin()];
+            airborne.altitude_m=0.8; airborne.speed_m_s=12.;
+            assert!(airborne.check(&limits(),true).is_err()); // old zero-hop profile
+            assert!(FleetRigPose{altitude_m:1.6,..airborne}.check(&contracted,true).is_err());
+            assert!(FleetRigPose{speed_m_s:0.,..airborne}.check(&contracted,false).is_err());
+            let mut offer=frame();offer.confirmed_frame=1;
+            offer.host=HostPresence::Driver{rig_generation:1};offer.vehicle=Some(airborne);
+            assert!(host.try_publish(binding,offer,0,|p|{
+                guest.accept(binding,decode_pose_payload(&encode_pose_payload(p)?)?,0)?; Ok(true)
+            }).unwrap());
+            assert_eq!(guest.confirmed(binding).unwrap().vehicle,Some(airborne));
+            let mut landing=offer;landing.host_tick+=1;landing.confirmed_frame+=1;
+            landing.vehicle=Some(rig(tier,1));
+            assert!(host.try_publish(binding,landing,0,|p| {guest.accept(binding,*p,0)?;Ok(true)}).unwrap());
+            assert_eq!(guest.confirmed(binding).unwrap().vehicle,landing.vehicle);
+        }
     }
     #[test]
     fn structural_bounds_and_no_unconfirmed_or_transport_heat(){

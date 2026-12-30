@@ -819,6 +819,38 @@ aux_clearance_deg = []
 wheel_base_m = 0.00
 wheel_radius_m = 0.00
 
+# E287 Radfederung / Luftsteuerung: pro Rad SI-Kennwerte, nur G und Unimog.
+# max_hop_m ist eine Plausibilitaetsgrenze, kein Flughoehenbefehl.
+[waldflotte.road_suspension_profiles.g_klasse]
+travel_m = 0.21
+mass_kg = 2450.0
+spring_n_m = 43000.0
+damper_ns_m = 8500.0
+gravity_m_s2 = 9.81
+pitch_limit_rad = 0.65
+air_pitch_accel_rad_s2 = 4.0
+air_yaw_accel_rad_s2 = 3.2
+air_rate_limit_rad_s = 1.65
+air_drag_s = 0.42
+max_hop_m = 8.0
+pitch_up = "shift_left"
+pitch_down = "control_left"
+
+[waldflotte.road_suspension_profiles.unimog]
+travel_m = 0.28
+mass_kg = 6300.0
+spring_n_m = 83000.0
+damper_ns_m = 15000.0
+gravity_m_s2 = 9.81
+pitch_limit_rad = 0.58
+air_pitch_accel_rad_s2 = 3.2
+air_yaw_accel_rad_s2 = 2.8
+air_rate_limit_rad_s = 1.25
+air_drag_s = 0.50
+max_hop_m = 10.0
+pitch_up = "shift_left"
+pitch_down = "control_left"
+
 # Waldplanet · Eishaut auf Originalmodellen. Die Werte steuern nur die Darstellung.
 # Maximale Grunddicke in Metern je Meter Modellmaß im jeweiligen Urmodellraum.
 # Die Skalierung des Originals gilt auch für das Eis.

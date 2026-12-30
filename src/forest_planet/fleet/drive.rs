@@ -129,6 +129,168 @@ pub(super) fn mechanical_pose(world:&WorldView,frost:&FrostSurface,i:usize,p:&Ve
     let forward=tangent(f,up);
     MechanicalPose{origin:ground+dir*altitude_m,forward,up,right:forward.cross(up).normalize()}
 }
+
+// Authored outer wheel pivots in metres (local +Z below is forward, not GLB Z).
+pub(super) fn road_axles(tier:usize)->Option<[(f64,f64);4]> {
+    let (x,z)=match tier {0=>(0.93,1.42),2=>(1.22,1.55),_=>return None};
+    Some([(-x,z),(x,z),(-x,-z),(x,-z)])
+}
+fn ground_heights(world:&WorldView,frost:&FrostSurface,q:DVec3,heading:DVec3,axles:&[(f64,f64);4])->[f64;4]{
+    let right=heading.cross(q);let radius=world.terrain.radius_m();
+    axles.map(|(x,z)|{
+        let at=(q+(heading*z+right*x)/radius).normalize();
+        surface(world,frost,at).dot(q)
+    })
+}
+/// One sprung chassis integrated inside the existing owner substep. Radius
+/// and vertical momentum are absolute, not silently reset to the next terrain
+/// sample. On a descending crest all tyres can therefore unload naturally.
+#[derive(Clone,Copy,Debug)]
+pub(super) struct RoadMotion{
+    radius:f64, vertical:f64, pitch:f64, roll:f64, pitch_rate:f64,roll_rate:f64,yaw_rate:f64,
+    pub(super) contact:u8, pub(super) wheel:[f64;4], grounds:[f64;4],
+    flight_bearing:DVec3,
+}
+impl RoadMotion{
+    fn start(terrain:[f64;4],a:&[(f64,f64);4],h:DVec3)->Self{
+        let [fl,fr,rl,rr]=terrain;
+        let pitch=((fl+fr-rl-rr)/(4.*a[0].1)).atan();
+        let roll=((fr+rr-fl-rl)/(4.*a[1].0)).atan();
+        Self{radius:(fl+fr+rl+rr)*0.25,vertical:0.,pitch,roll,pitch_rate:0.,roll_rate:0.,yaw_rate:0.,
+            contact:15,wheel:[0.;4],grounds:terrain,flight_bearing:h}
+    }
+    fn pose(&self,q:DVec3,h:DVec3)->MechanicalPose{
+        let base_right=h.cross(q).normalize();
+        let f=h*self.pitch.cos()+q*self.pitch.sin();let y=base_right.cross(f).normalize();
+        let right=base_right*self.roll.cos()+y*self.roll.sin();
+        MechanicalPose{origin:q*self.radius,forward:f,up:right.cross(f).normalize(),right}
+    }
+    // Wheel travel follows local chassis Y. Convert the radial height gap
+    // using the same actual pitch and roll, including near full droop.
+    fn tyre_height(&self,x:f64,z:f64)->f64{
+        self.radius+z*self.pitch.sin()+x*self.roll.sin()*self.pitch.cos()
+    }
+    fn advance(mut self,c:&crate::fleet_profiles::RoadSuspensionProfile,a:&[(f64,f64);4],
+        grounds:[f64;4],pitch_input:f64,steer:f64,dt:f64)->(Self,f64,f64){
+        let quarter=c.mass_kg*0.25;let sag=(quarter*c.gravity_m_s2/c.spring_n_m).min(c.travel_m);
+        let bump=c.travel_m-sag;
+        let mut force=0.;let mut front_moment=0.;let mut side_moment=0.;let mut touching=0u8;
+        let uz=(self.pitch.cos()*self.roll.cos()).max(0.1);
+        for (j,&(x,z)) in a.iter().enumerate(){
+            let displacement=(grounds[j]-self.tyre_height(x,z))/uz;
+            if displacement < -sag {continue;}
+            touching|=1<<j;
+            // Relative contact velocity on the real terrain, not a velocity
+            // inferred from the pitch-control button or repeated wheel pose.
+            let surface_v=(grounds[j]-self.grounds[j])/dt;
+            let hub_v=self.vertical+self.pitch_rate*(z*self.pitch.cos()-x*self.roll.sin()*self.pitch.sin())
+                +self.roll_rate*x*self.pitch.cos()*self.roll.cos();
+            let load=(c.spring_n_m*(sag+displacement).clamp(0.,c.travel_m)
+                    +c.damper_ns_m*(surface_v-hub_v)).max(0.);
+            force+=load;front_moment+=z*load;side_moment+=x*load;
+        }
+        let was_air=self.contact==0;
+        // A 4-corner body has pitch and roll inertias proportional to its
+        // actual squared half-wheelbase / half-track. Derive both from the
+        // same mass and pivots as the contact spring forces.
+        let angular=c.air_rate_limit_rad_s;
+        self.pitch_rate+=front_moment/(c.mass_kg*a[0].1.powi(2))*dt;
+        self.roll_rate+=side_moment/(c.mass_kg*a[0].0.powi(2))*dt;
+        let airborne=touching==0&&was_air;
+        let damping=(-c.air_drag_s*dt).exp();
+        self.yaw_rate=if was_air{(self.yaw_rate*damping+steer*c.air_yaw_accel_rad_s2*dt).clamp(-angular,angular)}else{0.};
+        if airborne{self.pitch_rate=self.pitch_rate*damping+pitch_input*c.air_pitch_accel_rad_s2*dt;}
+        self.pitch_rate=self.pitch_rate.clamp(-angular,angular);self.roll_rate=self.roll_rate.clamp(-angular,angular);
+        self.pitch=(self.pitch+self.pitch_rate*dt).clamp(-c.pitch_limit_rad,c.pitch_limit_rad);
+        self.roll=(self.roll+self.roll_rate*dt).clamp(-c.pitch_limit_rad,c.pitch_limit_rad);
+        if self.pitch*self.pitch_rate>0.&&self.pitch.abs()>=c.pitch_limit_rad{self.pitch_rate=0.;}
+        if self.roll*self.roll_rate>0.&&self.roll.abs()>=c.pitch_limit_rad{self.roll_rate=0.;}
+        self.vertical+=(force/c.mass_kg-c.gravity_m_s2)*dt;
+        self.radius+=self.vertical*dt;
+        let uz=(self.pitch.cos()*self.roll.cos()).max(0.1);
+        // Actual bump stop on compression, never stick a wheel through the
+        // terrain. Remove only downward momentum: no launch impulse.
+        let lift=a.iter().enumerate().map(|(j,&(x,z))|grounds[j]-self.tyre_height(x,z)-bump*uz).fold(0.,f64::max);
+        if lift>0.{self.radius+=lift;self.vertical=self.vertical.max(0.);}
+        let mut gap=f64::INFINITY;self.contact=0;
+        for (j,&(x,z)) in a.iter().enumerate(){
+            let dx=(grounds[j]-self.tyre_height(x,z))/uz;
+            self.wheel[j]=dx.clamp(-sag,bump);
+            let d=(-sag-dx)*uz;
+            if d<=1e-8{self.contact|=1<<j;}gap=gap.min(d.max(0.));
+        }
+        // This safety envelope is not a hover target. At its apex only outward
+        // velocity is removed, so gravity acts normally on the very next step.
+        if self.contact==0&&gap>c.max_hop_m{
+            self.radius-=gap-c.max_hop_m;self.vertical=self.vertical.min(0.);gap=c.max_hop_m;
+        }
+        self.grounds=grounds;
+        let yaw=self.yaw_rate*dt;
+        (self,if self.contact==0{gap}else{0.},yaw)
+    }
+}
+pub(super) fn confirmed_road_offsets(pose:MechanicalPose,q:DVec3,h:DVec3,world:&WorldView,frost:&FrostSurface,
+    tier:usize,c:&crate::fleet_profiles::RoadSuspensionProfile)->[f64;4]{
+    let Some(a)=road_axles(tier)else{return [0.;4]};
+    let ground=ground_heights(world,frost,q,h,&a);
+    let sag=(0.25*c.mass_kg*c.gravity_m_s2/c.spring_n_m).min(c.travel_m);
+    std::array::from_fn(|j|{
+        let(x,z)=a[j];
+        let hub=pose.origin+pose.right*x+pose.forward*z;
+        ((ground[j]-hub.dot(q))/pose.up.dot(q).max(0.1)).clamp(-sag,c.travel_m-sag)
+    })
+}
+
+struct RoadOffer{state:RoadMotion,q:DVec3,heading:DVec3,speed:f64,dist:f64,alt:f64,yaw:f64}
+impl Fleet{
+    /// Only actual selected chassis uses sprung pose, not dormant pad trials.
+    pub(super) fn body_at(&self,world:&WorldView,frost:&FrostSurface,i:usize,q:DVec3,h:DVec3,alt:f64)->MechanicalPose{
+        if self.unified&&self.index==Some(i)&&q==self.dir&&h==self.heading&&alt==self.altitude{
+            if let Some(state)=self.road{return state.pose(q,h);}
+        }
+        mechanical_pose(world,frost,i,&self.profiles.tiers[i],q,h,alt)
+    }
+    fn road_offer(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,wood:FleetWoodMode<'_>,
+        i:usize,input:Controls,desired:f64,h:f64,stationary:bool)->Result<RoadOffer,FieldService>{
+        let c=self.profiles.road_suspension(i).ok_or(FieldService::Blocked)?;
+        let p=&self.profiles.tiers[i];let a=road_axles(i).ok_or(FieldService::Blocked)?;
+        let old=self.road.unwrap_or_else(||RoadMotion::start(ground_heights(world,frost,self.dir,self.heading,&a),&a,self.heading));
+        let grounded=old.contact!=0;
+        let speed=if stationary{0.}else if grounded{
+            self.speed+(desired-self.speed).clamp(-p.acceleration_m_s2*h,p.acceleration_m_s2*h)
+        }else{self.speed}; // no airborne throttle, reverse or free acceleration
+        let travel=speed*h;
+        let ground_yaw=if grounded&&!stationary{
+            input.steer*p.turn_rad_s*h*(speed/movement_settings().walk_speed_m_s).clamp(-1.,1.)
+        }else{0.};
+        let turn=|f:DVec3,q:DVec3,angle:f64|tangent(f*angle.cos()+f.cross(q)*angle.sin(),q);
+        let heading=turn(self.heading,self.dir,ground_yaw);
+        let motion=if grounded{heading}else{tangent(old.flight_bearing,self.dir)};
+        let arc=travel/world.terrain.radius_m();let q=(self.dir*arc.cos()+motion*arc.sin()).normalize();
+        let next_heading=tangent(heading,q);
+        let air_rate=if old.contact==0{
+            (old.yaw_rate*(-c.air_drag_s*h).exp()+(if stationary{0.}else{input.steer})*c.air_yaw_accel_rad_s2*h).clamp(-c.air_rate_limit_rad_s,c.air_rate_limit_rad_s)
+        }else{0.};
+        let predicted_heading=turn(next_heading,q,air_rate*h);
+        let grounds=ground_heights(world,frost,q,predicted_heading,&a);
+        // Never pull the vehicle down to fit a cliff that moved under it:
+        // stop horizontal travel first and allow the vertical-only fallback.
+        if travel!=0.&&a.iter().enumerate().all(|(j,&(x,z))|
+            old.tyre_height(x,z)-grounds[j]-c.travel_m>c.max_hop_m){return Err(FieldService::Blocked);}
+        let (mut state,alt,air_yaw)=old.advance(c,&a,grounds,if stationary{0.}else{input.climb},if stationary{0.}else{input.steer},h);
+        let next_heading=turn(next_heading,q,air_yaw);
+        state.flight_bearing=tangent(motion,q);
+        if !allowed(world,q,alt,i,p,&self.profiles,wood.is_legacy())
+            ||!unified_tread_clear(true,world,i,q,next_heading)
+            ||!allowed(world,step_dir(q,next_heading,if speed>=0.{-p.front_z_m}else{-a[0].1}),alt,i,p,&self.profiles,wood.is_legacy())
+            ||!alt.is_finite()||alt>c.max_hop_m{return Err(FieldService::Blocked);}
+        let from=self.body_at(world,frost,i,self.dir,self.heading,self.altitude);
+        let to=state.pose(q,next_heading);
+        self.checked_road_sweep(paid,wood,i,from,to,c.travel_m)?;
+        Ok(RoadOffer{state,q,heading:next_heading,speed,dist:travel,alt,yaw:ground_yaw+air_yaw})
+    }
+}
+
 impl Work {
     /// Steering changes vehicle-relative bearings, not a held world direction.
     /// Rotate both ends of a tracked slew together, including across +/-pi.
@@ -152,6 +314,8 @@ impl Fleet {
         dt: f64,
     ) -> Result<(), String> {
         let i = self.index.ok_or("Kein Fahrzeug im Sitz")?;
+        if !dt.is_finite()||dt<0.{return Err("invalid fleet step duration".into());}
+        if dt==0.{return Ok(());}
         let p = &self.profiles.tiers[i];
         if !self.garage.owned[i] {
             return Err("Fahrzeug fehlt in der Garage".into());
@@ -221,6 +385,14 @@ impl Fleet {
             if cost > self.garage.battery[i] {
                 self.speed = 0.;
                 self.work.switch(Mode::Off);
+                if self.unified&&self.profiles.road_suspension(i).is_some(){
+                    // Gravity and landing spring forces do not run on the
+                    // traction battery. No paid drive, work or input torque.
+                    if let Ok(v)=self.road_offer(world,play.frost(),play.paid_obstacles(),wood,i,Controls::default(),0.,h,true){
+                        self.road=Some(v.state);self.altitude=v.alt;
+                    }
+                    self.msg="Akku leer".into();continue;
+                }
                 let descent=(self.altitude-p.climb_m_s*h).max(0.);
                 if (!self.unified || descent>self.profiles.clearance_m || self.groundable(world,i,self.dir,self.heading,wood))
                     && (descent==self.altitude||self.motion_status(world,play.frost(),play.paid_obstacles(),wood,i,
@@ -230,6 +402,24 @@ impl Fleet {
             }
             self.garage.battery[i] -= cost;
             self.dirty |= cost > 0.;
+            if self.unified&&self.profiles.road_suspension(i).is_some(){
+                let candidate=self.road_offer(world,play.frost(),play.paid_obstacles(),wood,i,input,desired,h,false);
+                let failed=candidate.as_ref().err().copied();
+                let candidate=candidate.or_else(|_|self.road_offer(world,play.frost(),play.paid_obstacles(),wood,i,input,desired,h,true));
+                if matches!(candidate,Err(FieldService::Blocked)){
+                    // Impact at the last accepted pose. Never re-offer the
+                    // same upward velocity forever against an overhead hull.
+                    if let Some(s)=self.road.as_mut(){s.vertical=s.vertical.min(0.);s.pitch_rate=0.;s.roll_rate=0.;s.yaw_rate=0.;}
+                }
+                if let Ok(v)=candidate{
+                    self.road=Some(v.state);self.speed=v.speed;self.steer=input.steer;
+                    self.altitude=v.alt;self.dir=v.q;self.heading=v.heading;
+                    self.travel+=v.dist.abs();if v.state.contact!=0{self.spin+=v.dist;}
+                    if p.aim_m>0.{self.work.compensate_turn(v.yaw);}
+                    self.msg.clear();
+                }
+                if let Some(why)=failed{self.speed=0.;self.steer=0.;self.msg=why.label().into();}
+            }else{
             let accel = p.acceleration_m_s2 * h;
             self.speed += (desired - self.speed).clamp(-accel, accel);
             if p.climb_m_s > 0. {
@@ -308,6 +498,7 @@ impl Fleet {
                     self.msg = if motion==Err(FieldService::Loading){"HD-Baumkontakt wird geladen".into()}else{"Hindernis • zurücksetzen oder abdrehen".into()};
                 }
             }
+            }
             self.work.altitude_m = self.altitude;
             if p.can_heat() {
                 self.work.aim(&self.profiles, p, input, h);
@@ -366,7 +557,7 @@ impl Fleet {
         now: f32,
     ) -> Transform {
         let i=self.index.unwrap();
-        let body=mechanical_pose(world,frost,i,&self.profiles.tiers[i],self.dir,self.heading,self.altitude);
+        let body=self.body_at(world,frost,i,self.dir,self.heading,self.altitude);
         let mut t=Transform::from_translation(frame.body_to_local(body.origin).as_vec3())
             .looking_to(frame.vector_to_local(body.forward).as_vec3(),frame.vector_to_local(body.up).as_vec3());
         if i == UFO && self.driven {
@@ -455,7 +646,8 @@ impl Fleet {
         let p = &self.profiles.tiers[i];
         let back = -target::bearing(self.dir, self.heading, self.orbit);
         let pitch = (if i == UFO { 0.34 } else { 0.40 } + self.tilt).clamp(0.08, 1.34);
-        let base = ground_at(self.dir);
+        let mut base = ground_at(self.dir);
+        if let Some(road)=self.road{base=self.dir*(road.radius-self.altitude);}
         let distance = if i == UFO {
             p.camera_m + self.altitude.min(p.work_altitude_m) * 0.78
         } else {
@@ -575,3 +767,6 @@ mod shore_support_source_tests{
         assert!(!ground_tread_clear(0,q,q,|_|true));
     }
 }
+
+#[cfg(test)]
+mod e287_regressions { include!("e287_regressions.rs"); }

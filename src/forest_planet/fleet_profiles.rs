@@ -27,6 +27,72 @@ pub struct FleetProfiles {
     pub service_radius_m: f64,
     #[serde(deserialize_with = "read_tiers")]
     pub tiers: [VehicleProfile; 5],
+    /// Append-only frozen terms: absent historical profiles produce the exact
+    /// prior identity bytes. Present terms are part of the new world identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub road_suspension_profiles: Option<RoadSuspensionProfiles>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoadSuspensionProfiles {
+    pub g_klasse: RoadSuspensionProfile,
+    pub unimog: RoadSuspensionProfile,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoadPitchKey { ShiftLeft, ShiftRight, ControlLeft, ControlRight, Space, KeyQ, KeyE }
+impl RoadPitchKey {
+    pub fn key_code(self) -> bevy::prelude::KeyCode {
+        use bevy::prelude::KeyCode;
+        match self {
+            Self::ShiftLeft => KeyCode::ShiftLeft, Self::ShiftRight => KeyCode::ShiftRight,
+            Self::ControlLeft => KeyCode::ControlLeft, Self::ControlRight => KeyCode::ControlRight,
+            Self::Space => KeyCode::Space, Self::KeyQ => KeyCode::KeyQ, Self::KeyE => KeyCode::KeyE,
+        }
+    }
+}
+
+/// Four authored wheel contacts, SI units, bounded angular actuation. The
+/// maximum hop is a validation bound, never a commanded flight altitude.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoadSuspensionProfile {
+    pub travel_m: f64,
+    pub mass_kg: f64,
+    pub spring_n_m: f64,
+    pub damper_ns_m: f64,
+    pub gravity_m_s2: f64,
+    pub pitch_limit_rad: f64,
+    pub air_pitch_accel_rad_s2: f64,
+    pub air_yaw_accel_rad_s2: f64,
+    pub air_rate_limit_rad_s: f64,
+    pub air_drag_s: f64,
+    pub max_hop_m: f64,
+    pub pitch_up: RoadPitchKey,
+    pub pitch_down: RoadPitchKey,
+}
+impl RoadSuspensionProfile {
+    fn validate(&self, id: &str, wheel_radius_m: f64) -> Result<(), String> {
+        let path = format!("waldflotte.road_suspension_profiles.{id}");
+        for (key, value) in [
+            ("travel_m", self.travel_m), ("mass_kg", self.mass_kg),
+            ("spring_n_m", self.spring_n_m), ("damper_ns_m", self.damper_ns_m),
+            ("gravity_m_s2", self.gravity_m_s2), ("pitch_limit_rad", self.pitch_limit_rad),
+            ("air_pitch_accel_rad_s2", self.air_pitch_accel_rad_s2),
+            ("air_yaw_accel_rad_s2", self.air_yaw_accel_rad_s2),
+            ("air_rate_limit_rad_s", self.air_rate_limit_rad_s),
+            ("air_drag_s", self.air_drag_s), ("max_hop_m", self.max_hop_m),
+        ] { positive(&path, key, value)?; }
+        if self.travel_m > wheel_radius_m || self.pitch_limit_rad >= std::f64::consts::FRAC_PI_2
+            || self.air_rate_limit_rad_s > std::f64::consts::TAU
+            || self.max_hop_m < self.travel_m || self.max_hop_m > 30.0
+            || self.pitch_up == self.pitch_down
+            || self.mass_kg * self.gravity_m_s2 / (4.0 * self.spring_n_m) >= self.travel_m
+        { return Err(format!("{path}: Federweg, statische Last, Luftgrenzen oder Tasten ungültig")); }
+        Ok(())
+    }
 }
 
 // TOML's tuple visitor can stop after five entries and ignore a sixth.
@@ -458,6 +524,10 @@ impl ValidatedGarageLedger {
 }
 
 impl FleetProfiles {
+    pub fn road_suspension(&self, i: usize) -> Option<&RoadSuspensionProfile> {
+        let road = self.road_suspension_profiles.as_ref()?;
+        match i { 0 => Some(&road.g_klasse), 2 => Some(&road.unimog), _ => None }
+    }
     /// Validate the complete normal-mode garage subtotal without mutating a
     /// wallet, replaying a purchase, or accepting a generic external debit.
     /// FleetProfiles::validate also fixes the five stable IDs and tier order.
@@ -593,6 +663,7 @@ impl FleetProfiles {
         }
         for (i, (tier, id)) in self.tiers.iter().zip(IDS).enumerate() {
             tier.validate(id, self)?;
+            if let Some(road) = self.road_suspension(i) { road.validate(id, tier.wheel_radius_m)?; }
             if i > 0 {
                 let previous = &self.tiers[i - 1];
                 if tier.price <= previous.price {
@@ -615,6 +686,21 @@ impl FleetProfiles {
 mod tests {
     use super::*;
     const SOURCE: &str = include_str!("../../assets/balancing.toml");
+
+    #[test]
+    fn road_suspension_only_applies_to_original_ground_vehicles() {
+        let mut fleet = FleetProfiles::from_toml(SOURCE).unwrap();
+        assert_eq!(fleet.road_suspension(0).unwrap().pitch_up, RoadPitchKey::ShiftLeft);
+        assert_eq!(fleet.road_suspension(2).unwrap().pitch_down, RoadPitchKey::ControlLeft);
+        for i in [1, 3, 4, 5] { assert!(fleet.road_suspension(i).is_none()); }
+        let new_bytes = postcard::to_stdvec(&fleet).unwrap();
+        fleet.road_suspension_profiles.as_mut().unwrap().g_klasse.travel_m = 0.001;
+        assert!(fleet.validate().is_err());
+        fleet.road_suspension_profiles = None;
+        assert!(fleet.validate().is_ok());
+        let old_bytes = postcard::to_stdvec(&fleet).unwrap();
+        assert!(new_bytes.starts_with(&old_bytes) && new_bytes.len() > old_bytes.len());
+    }
 
     #[test]
     fn garage_ledger_binds_paid_amounts_to_exact_fleet_terms() {

@@ -32,6 +32,7 @@ fn has_devices(i: usize) -> bool {
 
 #[derive(Component)]
 pub(crate) struct Rig(usize, u8);
+impl Rig { pub(super) fn tier(&self)->usize { self.0 } }
 #[derive(Component)]
 pub(super) struct LightSheet;
 #[derive(Component)]
