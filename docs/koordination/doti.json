@@ -1990,6 +1990,35 @@
       ],
       "note": "Exact frozen road-airborne envelope term only. No schema migration.",
       "updated": "2026-12-30T08:38:08+00:00"
+    },
+    {
+      "task": "E288-ROBOT",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_supply.rs",
+        "src/forest_planet/global_industry_state.rs",
+        "examples/support/forest_session_robots.rs",
+        "src/forest_planet/global_automation.rs"
+      ],
+      "note": "User authorized robot-only energy. Independent source paths, no local tests. No edits to E287 files.",
+      "updated": "2026-12-30T08:39:43+00:00"
+    },
+    {
+      "task": "E289-FROST",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/thaw.rs",
+        "src/forest_planet/frost_clear_runs.rs",
+        "src/forest_planet/frost_tile_store.rs",
+        "src/forest_planet/compact_frost_codec.rs",
+        "src/forest_planet/compact_paid_area.rs",
+        "src/forest_planet/receipt_regions.rs",
+        "src/forest_planet/global_wetness.rs"
+      ],
+      "note": "Independent sparse frost geometry and codec work, no local tests; preserve old exact byte format.",
+      "updated": "2026-12-30T08:39:44+00:00"
     }
   ],
   "acks": [
@@ -2054,5 +2083,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:38:08+00:00"
+  "reported_at": "2026-12-30T08:39:44+00:00"
 }
