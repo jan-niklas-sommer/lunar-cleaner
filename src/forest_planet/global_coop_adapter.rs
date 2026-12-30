@@ -30,6 +30,7 @@ use crate::{
     terrain::ForestTerrain,
     thaw::{BeforeTiles, FINE_FROST_VERSION, FrostSurface, FrostTileKey},
     transport::{
+        gesture_wire::{Command as GestureCommand, Snapshot as GestureSnapshot},
         BodyPose, GuestMovementIntent, HostPoseSnapshot,FleetPoseFrame,FleetRigPose,FleetWireLimits,
         FrozenTierTerms,FleetTier,HostPresence, MAX_OBJECT_WIRE_EDITS,
         MAX_OBJECT_WIRE_MARKS, ObjectWireDelta, ObjectWireEdit, ObjectWireId, ObjectWireMark,
@@ -43,7 +44,6 @@ use bevy::{
     prelude::{Resource, Vec3},
 };
 use std::{collections::BTreeSet, net::SocketAddrV4};
-use crate::transport::gesture_wire::{Command as GestureCommand, Snapshot as GestureSnapshot};
 /// Narrow borrow of the one actual normal-world economy. Native typed
 /// ledger code can check proven terms and debit, but cannot mint income,
 /// change selected equipment, thaw cells or extract mutable wallet ownership.

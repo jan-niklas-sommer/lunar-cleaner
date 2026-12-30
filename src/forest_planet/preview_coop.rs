@@ -3372,15 +3372,15 @@ impl PreviewCoopHost {
         observe:&mut Option<&mut dyn FnMut(&FrostSurface,&ReplicaDelta,&BeforeTiles)>,
         router:&mut Option<&mut dyn RoutedHostHeat>)->Result<Option<HostEvent>,String>{
         let request=transport::decode_action_request(binding,bytes).map_err(error)?;
-        // A gesture is neither a V8 Hauch subscription nor an activation.
-        if let GuestActionRequest::Gesture(command) = request.request() {
-            self.receive_gesture_command(binding, command);
-            return Ok(None);
-        }
         if !self.industry_topology_control_ready(binding)&&matches!(request.request(),GuestActionRequest::Activate{..}){
             return Err("mandatory industry topology not granted; Guest action refused".into());
         }
         let GuestActionRequest::Activate{hint,..}=request.request() else{
+            // Gesture traffic never subscribes to V8 Hauch or consumes a paid sequence.
+            if let GuestActionRequest::Gesture(command) = request.request() {
+                self.receive_gesture_command(binding, command);
+                return Ok(None);
+            }
             let response=if self.action_supported{self.action_requested=true;HostActionReply::Ready}else{HostActionReply::Unsupported};
             if let Ok(bytes)=transport::encode_action_reply(binding,response){let _=self.link.try_send_action_reply(id,bytes);}
             return Ok(None);
