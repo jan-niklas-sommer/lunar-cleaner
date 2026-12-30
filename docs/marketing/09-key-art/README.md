@@ -36,9 +36,9 @@ Die Tabellenlinks öffnen verkleinerte Sichtbelege. Der Stand davor und die beid
 
 | Enger Ausschnitt V1 | Kleinere Katze V3 | Zweite Kontrollgröße |
 | --- | --- | --- |
-| ![V1 bei 120 × 45](sichtung/v1-120.png) | ![V3 bei 120 × 45](sichtung/03-small-120.png) | ![V2 bei 184 × 69](sichtung/03-small-184.png) |
+| ![V1 bei 120 × 45](sichtung/v1-120.png) | ![V3 bei 120 × 45](sichtung/03-small-120.png) | ![V3 bei 184 × 69](sichtung/03-small-184.png) |
 
-Beide V2-Proben lassen sich als „Eisplanet“ lesen. Die gestapelte Kleinzeichnung trennt „Eis“ und „planet“. Der Keim über dem letzten Buchstaben bleibt ein Detail. Schon bei 120 Pixeln Breite lassen sich Gesicht, Figur und Richtung des Werkzeugs unterscheiden. Das Vorschaubild verspricht keine Katzensteuerung.
+Beide V3-Proben lassen sich als „Eisplanet“ lesen. Die gestapelte Kleinzeichnung trennt „Eis“ und „planet“. Der Keim über dem letzten Buchstaben bleibt ein Detail. Schon bei 120 Pixeln Breite lassen sich Gesicht, Figur und Richtung des Werkzeugs unterscheiden. Das Vorschaubild verspricht keine Katzensteuerung.
 
 ## Quellen, Rechte und Bearbeitung
 

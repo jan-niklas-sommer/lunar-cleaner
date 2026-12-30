@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import collections
 import csv
 import hashlib
@@ -21,11 +22,16 @@ HIER = Path(__file__).resolve().parent
 W = "546b4eb0593f4ee735841e65fee639b0b3eb05a2"
 R = "cb18269055c43aba87b0616dcf756e516700c02a"
 H = "0f0f728d541ad001b0a14cc68d0cc58eb628e73f"
+F = "1eaea12cb5c6d8ac5761a8cf4fc16d8e5343c874"
+HD = {"v19", "frost19"}
+FROST = {"frostwald": "wald", "frost19": "v19"}
 BANK = {
     "wald": (W, "1473b75d03c9d85d50d945910c918cde19454b0ed9c8dda6c33eca9382046def"),
     "bots": (R, "da33b72ba7e00ceddd5c7ee4c069920e11a13885ef19d2b70b04445ffed258bd"),
     "home": (W, "c608299155391be5fb94851fb85940db7d1e677d7fddae04ee6c097a10cf3770"),
     "v19": (W, "0a6a24b2edb3d0ffc860ec2120198bb5e2a2d8f87c7e24e70e19c2ab71b0c8eb"),
+    "frostwald": (F, "e053ac765781cf54d73e205b184aef26a80e50c663a8e75be4874af68c9114a0"),
+    "frost19": (F, "9fedd33c21489bd45c123f17ee9c0ad0bd7b0248385a5b216f8b091f9b88fa33"),
 }
 
 
@@ -62,17 +68,19 @@ def pfad(base, rel):
     return r
 
 
-def git(basis, *args, data=b""):
-    env = dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0")
+def git(basis, *args, data=b"", checkout="capture"):
+    env = dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0",
+               GIT_OPTIONAL_LOCKS="0", GIT_ALLOW_PROTOCOL="file")
     return subprocess.run(
-        ["git", "-C", str(basis / "capture"), *args],
+        ["git", "-C", str(basis / checkout), *args],
         env=env, input=data, check=True, stdout=subprocess.PIPE,
     ).stdout
 
 
 def gitbaum(basis, pin):
     tree = git(basis, "ls-tree", "-r", "-z", "--format=%(objectname) %(path)", pin,
-               "art", "assets", "src", "docs", "tools", "examples")
+               "art", "assets", "src", "docs", "tools", "examples",
+               checkout="frost-original" if pin == F else "capture")
     return {entry[41:].decode(): entry[:40].decode() for entry in tree.split(b"\0") if entry}
 
 
@@ -96,31 +104,84 @@ def glb(b, rel):
     return g, images
 
 
+def frostprotokolle(basis, bank, doc):
+    """Prüft die beiden lokalen Kurzprotokolle. Nur Prüfsummen und Befunde übernehmen."""
+    reports = {}
+    for kind in ("stage", "verify"):
+        rel = f"logs/{kind}-{bank}.log"
+        raw = pfad(basis, rel).read_bytes()
+        lines = [line for line in raw.decode("utf-8-sig").splitlines() if line.strip()]
+        muss(len(lines) == 2, rel)
+        selection = re.fullmatch(
+            r"FOREST_NATURE_SELECTION_OK families=(\d+) sources=(\{[^{}]+\}) exact_lods=(\d+)", lines[0])
+        muss(selection and int(selection[1]) == len(doc["nature_families"]) == 44
+             and ast.literal_eval(selection[2]) == doc["nature_sources"]
+             and int(selection[3]) == sum(len(v["lods"]) for v in doc["nature_families"].values()) == 132,
+             rel)
+        tag = f"FOREST_ASSET_{kind.upper()}_OK"
+        result = re.fullmatch(
+            tag + r" files=(\d+) bytes=(\d+) (\{[^{}]+\}) external_refs=(\d+) unique=(\d+) source=([0-9a-f]{40})",
+            lines[1])
+        muss(result and int(result[1]) == len(doc["files"]) and int(result[2]) == doc["total_bytes"]
+             and ast.literal_eval(result[3]) == doc["summary"]
+             and int(result[4]) == doc["external_dependencies"]
+             and int(result[5]) == doc["unique_dependencies"] and result[6] == doc["source_commit"] == F,
+             rel)
+        reports[kind] = dict(quelle=rel, sha256=sha(raw), ergebnis=tag)
+    return reports
+
+
+def frostarchiv(basis):
+    # Die Regie ist separat. Es werden nur die unveränderten assets/ des Archivs gelesen.
+    for name in ("film-frost", "film-frost2"):
+        folder = basis / name
+        marker = folder / "film-build.json"
+        if marker.is_file() and json.loads(marker.read_bytes())["revision"] == F:
+            return folder
+    raise ValueError("Kein Aufnahme-Archiv mit Assetbasis 1eaea12c")
+
+
+def frostvergleich(lauf, bank):
+    ref = FROST[bank]
+    a, b = lauf[ref], lauf[bank]
+    muss(a.keys() == b.keys(), bank)
+    diff = [path for path in a if a[path] != b[path]]
+    muss(diff == ["forest_preview/global_ground.wesl"], (bank, diff))
+    path = diff[0]
+    return dict(referenz=ref, gleiche_dateien=len(a)-1, geaenderte_datei=path,
+                sha256_alt=a[path][0], sha256_neu=b[path][0])
+
+
 def auswertung(basis, out, trees):
     ledger, links, analyse = [], [], {}
     stats, lauf = {}, {}
+    archive = frostarchiv(basis)
     for bank, (pin, digest) in BANK.items():
         m = (basis / bank / "forest/asset-manifest.json").read_bytes()
         muss(sha(m) == digest, bank)
         muss(m == (out.parent / "banken" / bank / "asset-manifest.json").read_bytes(), bank)
         doc = json.loads(m)
         muss(doc["source_commit"] == pin, bank)
-        if bank == "v19":
+        if bank in HD:
             muss(doc["tree_source_commit"] == H, bank)
         rows = doc["files"]
         alle = {v["path"]: v for v in rows.values()}
         muss(len(rows) == len(alle), bank)
         lauf[bank] = {rel: (v["sha256"], v["bytes"]) for rel, v in alle.items()}
         cnt, deps, fonds = collections.Counter(), [], collections.Counter()
+        archived_assets = 0
         for key, row in sorted(rows.items()):
             rel = row["path"]
             src, rev = row.get("source_path", key), row.get("source_commit", pin)
             name = gruppe(src)
-            muss(rev == (H if bank == "v19" and (src.startswith("art/claude-cozy/nature/") or
+            muss(rev == (H if bank in HD and (src.startswith("art/claude-cozy/nature/") or
                                                rel.startswith("forest/texturen/")) else pin), src)
             b = (basis / bank / rel).read_bytes()
             muss(len(b) == row["bytes"] and sha(b) == row["sha256"], rel)
             muss(blob(b) == row["git_blob"] == trees[rev][src], (bank, rev, src))
+            if bank in FROST and src.startswith("assets/"):
+                muss(rev == F and b == pfad(archive, src).read_bytes(), (bank, src))
+                archived_assets += 1
             cnt[name] += 1
             fonds[rev] += 1
             ledger.append(dict(bank=bank, gruppe=name, laufzeit=rel, quelle=src, commit=rev,
@@ -150,10 +211,16 @@ def auswertung(basis, out, trees):
             nach_commit=dict(sorted(fonds.items())), nach_gruppe=dict(sorted(cnt.items())),
             natur=doc["nature_sources"], glb_verweise=len(deps), glb_zieldateien=len(set(deps)),
         )
+        if bank in FROST:
+            stats[bank]["aufnahmeversuch"] = dict(
+                bildbeleg=any(row[2] == bank for row in SICHTUNG),
+                protokolle=frostprotokolle(basis, bank, doc),
+                archiv=archive.name, archiv_assets=archived_assets, vergleich=frostvergleich(lauf, bank),
+            )
         print(bank, len(rows), "Dateien vollständig geprüft.", flush=True)
     diff = []
     ref = lauf["wald"]
-    for bank in ("bots", "home", "v19"):
+    for bank in ("bots", "home", "v19", *FROST):
         dort = lauf[bank]
         gleich = 0
         for rel in sorted(ref.keys() | dort.keys()):
@@ -222,7 +289,7 @@ def quellen(basis, trees, out):
             docs[path].add(name)
     refs = {}
     for path in sorted(docs):
-        pins = [W]
+        pins = [W, F]
         if path in trees[R]:
             pins.append(R)
         if path in ("art/claude-cozy/nature/README.md", "art/claude-cozy/texturen/README.md"):
@@ -269,7 +336,9 @@ def sichtung(out):
         muss(sha(src.read_bytes()) == idx["source_sha256"], take)
         muss(facts["manifest_sha256"] == digest and facts["assets"] == bank, take)
         muss(facts["build"]["revision"] == pin and facts["build"]["original_build"] is False, take)
-        muss(facts["build"]["compatibility"] is True, take)
+        muss(facts["build"]["compatibility"] is (pin != F), take)
+        if pin == F:
+            muss(facts["build"].get("director"), take)
         muss((facts.get("extra") or []) == (["--gesamtprobe"] if bank == "home" else []), take)
         md = facts["director"]
         path = raw / f"f-{frame:07d}.png"
@@ -355,7 +424,7 @@ def familientabelle(stats, seen):
 
 
 def kern(basis, out):
-    trees = {pin: gitbaum(basis, pin) for pin in (W, R, H)}
+    trees = {pin: gitbaum(basis, pin) for pin in (W, R, H, F)}
     docs, n = quellen(basis, trees, out)
     seen = sichtung(out)
     stats, files = auswertung(basis, out, trees)
@@ -394,12 +463,32 @@ def paket(out):
             muss(sha((out.parent / "fonts" / p.name).read_bytes()) == doc["fonts_sha256"], p)
     ledger = list(csv.DictReader(io.StringIO((out / "dateien.csv").read_text("utf8"))))
     N = 0
+    details = json.loads((out / "befund.json").read_bytes())["banken"]
+    lauf = {}
     for bank, (pin, digest) in BANK.items():
         data = (out.parent / "banken" / bank / "asset-manifest.json").read_bytes()
         muss(sha(data) == digest, bank)
         doc = json.loads(data)
         muss(doc["source_commit"] == pin, bank)
         part = {r["laufzeit"]: r for r in ledger if r["bank"] == bank}
+        lauf[bank] = {rel: (r["sha256"], int(r["bytes"])) for rel, r in part.items()}
+        info = details[bank]
+        muss(info["manifest_sha256"] == digest and info["commit"] == pin
+             and info["dateien"] == len(part) and info["bytes"] == doc["total_bytes"]
+             and info["nach_commit"] == collections.Counter(row["commit"] for row in part.values()), bank)
+        if bank in HD:
+            muss(doc["tree_source_commit"] == H, bank)
+        if bank in FROST:
+            pilot = info["aufnahmeversuch"]
+            muss(pilot["vergleich"] == frostvergleich(lauf, bank)
+                 and pilot["bildbeleg"] == any(s["bank"] == bank for s in seen)
+                 and pilot["archiv_assets"] == sum(r["quelle"].startswith("assets/") for r in part.values()),
+                 bank)
+            for kind in ("stage", "verify"):
+                test = pilot["protokolle"][kind]
+                muss(test["quelle"] == f"logs/{kind}-{bank}.log"
+                     and test["ergebnis"] == f"FOREST_ASSET_{kind.upper()}_OK"
+                     and re.fullmatch("[0-9a-f]{64}", test["sha256"]), bank)
         N += len(part)
         muss(len(part) == len(doc["files"]), bank)
         for key, original in doc["files"].items():
@@ -415,7 +504,7 @@ def paket(out):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--basis", type=Path, help="Arbeitsordner mit capture, wald, bots, home, v19 und logs")
+    p.add_argument("--basis", type=Path, help="Arbeitsordner mit capture, frost-original, film-frost, sechs Bänken und logs")
     p.add_argument("--export", type=Path, help="Externer Ordner 02-capture/herkunft")
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--erstellen", action="store_true", help="Beide Ordner aus dem Quellprojekt aktualisieren")

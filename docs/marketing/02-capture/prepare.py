@@ -78,8 +78,14 @@ def run():
         inject("examples/forest_planet_global_play.rs","    app.run()",
             '    campaign::install(&mut app);\n    app.run()',
             "Attach the local capture systems to the original App before running it.")
-        inject("examples/forest_planet_global_play.rs","#![allow(dead_code)]",
-            '#![allow(dead_code)]\n#[path = "campaign/mod.rs"]\nmod campaign;',
+        # A newer Main places the Windows subsystem attribute after allow(dead_code).
+        # Preserve every crate attribute in its original position, before all items.
+        entry = "examples/forest_planet_global_play.rs"
+        lines = (out/entry).read_text(encoding="utf-8").splitlines()
+        head = lines.index("#![allow(dead_code)]")
+        while lines[head+1].startswith("#![") and lines[head+1].endswith("]"):
+            head += 1
+        inject(entry,lines[head],lines[head]+'\n#[path = "campaign/mod.rs"]\nmod campaign;',
             "Load the director in a separate module.")
     else:
         details = json.loads(manifest.read_text())

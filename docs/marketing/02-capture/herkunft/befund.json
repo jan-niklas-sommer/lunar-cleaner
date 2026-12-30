@@ -231,6 +231,174 @@
         "zusätzlich": 17,
         "andere Bytes": 39
       }
+    },
+    "frostwald": {
+      "manifest_sha256": "e053ac765781cf54d73e205b184aef26a80e50c663a8e75be4874af68c9114a0",
+      "commit": "1eaea12cb5c6d8ac5761a8cf4fc16d8e5343c874",
+      "dateien": 762,
+      "bytes": 392473968,
+      "nach_commit": {
+        "1eaea12cb5c6d8ac5761a8cf4fc16d8e5343c874": 762
+      },
+      "nach_gruppe": {
+        "boden": 12,
+        "bodendecker": 27,
+        "dorfdetail": 108,
+        "dorfhaus": 36,
+        "effekt": 21,
+        "feldbuch": 18,
+        "felsen": 30,
+        "figur-quelle": 23,
+        "funde": 21,
+        "geraet": 13,
+        "heim": 3,
+        "himmel": 3,
+        "hud": 8,
+        "kamin": 1,
+        "katalog": 1,
+        "katze": 6,
+        "kontakt": 2,
+        "laub": 24,
+        "marken": 24,
+        "material": 8,
+        "nadel": 15,
+        "nebenbau": 12,
+        "oberflaeche": 76,
+        "parka": 31,
+        "pilze": 18,
+        "roboter": 6,
+        "schrift": 3,
+        "steuerung": 1,
+        "strauch": 18,
+        "struktur": 72,
+        "symbol": 22,
+        "ton": 66,
+        "versorgung": 8,
+        "wagen": 3,
+        "weitere-flotte": 12,
+        "werkzeug-vfx": 2,
+        "wetter": 2,
+        "wueste": 6
+      },
+      "natur": {
+        "approved": 44,
+        "claude": 0
+      },
+      "glb_verweise": 3449,
+      "glb_zieldateien": 74,
+      "aufnahmeversuch": {
+        "bildbeleg": false,
+        "protokolle": {
+          "stage": {
+            "quelle": "logs/stage-frostwald.log",
+            "sha256": "363f589c6f6ae3faab76b6cac7608df320e974141362b5bff0516882a6e23daa",
+            "ergebnis": "FOREST_ASSET_STAGE_OK"
+          },
+          "verify": {
+            "quelle": "logs/verify-frostwald.log",
+            "sha256": "7d136c74e2937c202ff4e9fe0d36239de8a6a408a6c8f22d4d2ef2df2d3e8572",
+            "ergebnis": "FOREST_ASSET_VERIFY_OK"
+          }
+        },
+        "archiv": "film-frost",
+        "archiv_assets": 227,
+        "vergleich": {
+          "referenz": "wald",
+          "gleiche_dateien": 761,
+          "geaenderte_datei": "forest_preview/global_ground.wesl",
+          "sha256_alt": "599beddbf53fc7fe4bb331a04748aa75afdce83c00f4e32f3f50f95231501742",
+          "sha256_neu": "42d89cb2c2ddebc44595c6e9bd0d5fe324d9f2cd20eeeb8b0486ad77683e4b19"
+        }
+      },
+      "gegen_wald": {
+        "gleich": 761,
+        "andere Bytes": 1
+      }
+    },
+    "frost19": {
+      "manifest_sha256": "9fedd33c21489bd45c123f17ee9c0ad0bd7b0248385a5b216f8b091f9b88fa33",
+      "commit": "1eaea12cb5c6d8ac5761a8cf4fc16d8e5343c874",
+      "dateien": 779,
+      "bytes": 409445674,
+      "nach_commit": {
+        "0f0f728d541ad001b0a14cc68d0cc58eb628e73f": 54,
+        "1eaea12cb5c6d8ac5761a8cf4fc16d8e5343c874": 725
+      },
+      "nach_gruppe": {
+        "baum-hd": 39,
+        "boden": 12,
+        "bodendecker": 27,
+        "dorfdetail": 108,
+        "dorfhaus": 36,
+        "effekt": 21,
+        "feldbuch": 18,
+        "felsen": 30,
+        "figur-quelle": 23,
+        "funde": 21,
+        "geraet": 13,
+        "heim": 3,
+        "himmel": 3,
+        "hud": 8,
+        "kamin": 1,
+        "katalog": 1,
+        "katze": 6,
+        "kontakt": 2,
+        "marken": 24,
+        "material": 8,
+        "nebenbau": 12,
+        "oberflaeche": 91,
+        "parka": 31,
+        "pilze": 18,
+        "roboter": 6,
+        "schrift": 3,
+        "steuerung": 2,
+        "strauch": 18,
+        "struktur": 72,
+        "symbol": 22,
+        "ton": 66,
+        "versorgung": 9,
+        "wagen": 3,
+        "weitere-flotte": 12,
+        "werkzeug-vfx": 2,
+        "wetter": 2,
+        "wueste": 6
+      },
+      "natur": {
+        "approved": 31,
+        "claude": 0,
+        "owner-confirmed-high-detail-18-23": 13
+      },
+      "glb_verweise": 3626,
+      "glb_zieldateien": 89,
+      "aufnahmeversuch": {
+        "bildbeleg": false,
+        "protokolle": {
+          "stage": {
+            "quelle": "logs/stage-frost19.log",
+            "sha256": "14541a7ab2c35386dced11957939281ea4bb8d5546240a88e0751e03680d087d",
+            "ergebnis": "FOREST_ASSET_STAGE_OK"
+          },
+          "verify": {
+            "quelle": "logs/verify-frost19.log",
+            "sha256": "6100f3001358a05e2ee99c7e3a20725746f86848d17c958663b9df051fdf38dd",
+            "ergebnis": "FOREST_ASSET_VERIFY_OK"
+          }
+        },
+        "archiv": "film-frost",
+        "archiv_assets": 229,
+        "vergleich": {
+          "referenz": "v19",
+          "gleiche_dateien": 778,
+          "geaenderte_datei": "forest_preview/global_ground.wesl",
+          "sha256_alt": "599beddbf53fc7fe4bb331a04748aa75afdce83c00f4e32f3f50f95231501742",
+          "sha256_neu": "42d89cb2c2ddebc44595c6e9bd0d5fe324d9f2cd20eeeb8b0486ad77683e4b19"
+        }
+      },
+      "gegen_wald": {
+        "gleich": 722,
+        "zusätzlich": 17,
+        "andere Bytes": 40
+      }
     }
   },
   "bildbeispiele": 28,
@@ -253,7 +421,7 @@
   ],
   "gruppen": 39,
   "belegpfade": 65,
-  "textfassungen": 73,
+  "textfassungen": 77,
   "gebaeude": {
     "giebel02": {
       "marke": "LAKE ARRIVE ridge",

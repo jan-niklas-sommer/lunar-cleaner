@@ -29,7 +29,7 @@ def file(src,dst,link=False):
 
 def load_builds(out):
     index={}
-    for bank in ('wald','home','bots','v17','v19','source-baseline'):
+    for bank in ('wald','home','bots','v17','v19','source-baseline','frost19','frostwald'):
         source=Path(bank)/'forest/asset-manifest.json'
         if source.exists():
             file(source,out/'banken'/bank/source.name)
@@ -55,6 +55,7 @@ def notes(src,out,slug,director):
     keep=('CAT STUDY ','CAMERA MARK ','EARN BEGIN ','EARN STATE ','EARN OPEN ','EARN REVIEW ','EARN ORDER ',
           'EARN PURCHASE ','EARN INDUSTRY_PAID ','EARN COMMAND ','EARN ROBOT ','EARN ROBOT_BEGIN ','EARN ROBOT_HOLD ',
           'EARN VEHICLE_ORDER ','EARN VEHICLE ','EARN DRIVE ','EARN VEHICLE_HOLD ','EARN PARKED ',
+          'EARN TOUR_START ','EARN TOUR_POSE ','EARN TOUR_KEYS ','EARN TOUR_END ',
           'EARN HOLD ','EARN ROAD clock=','EARN SINGLE_WORKING ','EARN TWO_SMALL_WORKING ',
           'EARN VILLAGE_WALK ','EARN VILLAGE_WORK ','EARN BOTH_WORKING ',
           'TRAUFE HIT ','TRAUFE LIVE ','BILL ','DUO START ','CAMERA SLATE ')
@@ -68,7 +69,7 @@ def notes(src,out,slug,director):
     evidence=[]
     with src.open(encoding='utf-8',errors='replace') as f:
         for line in f:
-            if line.startswith(('CAMERA BLOCK ','EARN BLOCK ','DUO BLOCK ','CAT BLOCK ')):
+            if line.startswith(('CAMERA BLOCK ','EARN BLOCK ','DUO BLOCK ','CAT BLOCK ','EARN TOUR_STOP ')):
                 raise ValueError('capture was stopped by validation: '+slug)
             if line.startswith(keep):
                 evidence.append(safe(line.rstrip()))
@@ -116,7 +117,7 @@ def checkpoint(slug,out):
     info=read(out/'raw'/slug/'take.json')
     assert info['director']['MODE'] not in ('host','guest') and not info['extra']
     assert info.get('checkpoint_sha256') and info.get('source_sha256')!=info['checkpoint_sha256']
-    sub='world.forest-globe-compact'+('-extended' if info['assets']=='bots' else '')+'-checkpoint'
+    sub='world.forest-globe-compact'+('-extended' if info['assets'] in ('bots','frost19') else '')+'-checkpoint'
     src=Path.home()/'.eisplanet-film/private'/slug/sub
     assert h(src)==info['checkpoint_sha256']
     file(src,out/'solo'/slug/sub)

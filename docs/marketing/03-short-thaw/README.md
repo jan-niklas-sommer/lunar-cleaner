@@ -17,6 +17,16 @@ Ein einzelner Eiszapfen gibt nach. Zwischen den Nadeln zeigt sich Grün. Die Kam
 
 Mit A trägt bereits der erste Takt die ganze Idee. Beim zweiten Blick kann man den Umriss am Zweig verfolgen. B legt das warme Fenster gleich am Anfang an und greift es am Ende der Fahrt wieder auf. Die beiden Einstiege wechseln Bild und Geräusch in den ersten zwei Sekunden. Keine Interpolation, künstliche Schneemaske oder nachgemalte Vegetation. Das Herz ist eine kleine Geste aus fünfzehn gezielten Wärmeeinsätzen, keine Belohnung oder vorgefertigte Funktion des Spiels.
 
+## Der erste grüne Weg · zweite Geschichte
+
+Ein Kontakt lässt zunächst einen einzigen Zapfen am Zweig schrumpfen. Wer im Fenster mitzählt, entdeckt noch zwei. Doch die große Veränderung geschieht vor der Tür. Während die Kamera quer über den verschneiten Hang wandert, wird zwischen zwei aufeinanderfolgenden Bildern der tatsächliche Fortschritt sichtbar. Die Kamera gleitet über grünes Gras und die erdige Spur.
+
+- [Einstieg A](schnitt/tauweg-a.json) zeigt von Anfang an die Schneelast des ganzen Zweigs. In [B](schnitt/tauweg-b.json) taucht die Spitze des Eiszapfens hinter einem schrägen Ast auf. Eine neue [Nahfahrt](../02-capture/scenes/tropfenblick/rail.tsv) auf `546b4eb0` ersetzt die frühere Wiederholung des Fensters. In beiden Einstellungen ist der erste wirksame Kontakt Bild 295 der Quelle, Bild 29 im Film. Ab der zweiten Sekunde laufen die Bilder gleich.
+- Nach `ast04` 326–412 folgen die zwei Schmelzstellen in `holzweg01` 407–509. Dann `morgen06` 202–327. Der Wechsel zu `morgen05` 328–590 fällt exakt auf Filmbild 376. Eingaben und Kameradaten beider Fahrten sind bytegleich. Die Schlussansicht hält 81 weitere Bilder. Zwei Sekunden für den Einstieg, 24 Sekunden pro Film, normale Geschwindigkeit.
+- [Elf bestätigte Arbeitsschritte im Dorf](../04-short-incremental/schnitt/feierabend-beleg.json) trennen die Aufnahmen auf `cb182690`. Die Zeile „624 m² später …“ rundet 624,08589974 m² Gutschriften seit `eisern16` bis `wohn04`. Die Fläche bezieht sich auf den gesamten Spielabschnitt. Ein Teil der Umgebung bleibt unter Schnee. Beide Spielstände und die [Kamerafahrt](../02-capture/fahrten.md) sind in der Ablage nachprüfbar.
+- Sechs zusätzliche [Exporte](filme.csv) unter `intern/tauweg-{a,b}-{de,en,clean}.mp4`, einschließlich der zugehörigen DE/EN-SRT, der beiden Schnittprojekte mit EDL und Stems und der sechs Schlussbilder. Alle mit −14,28 LUFS-I und −2,05 dBTP. Die A- und B-Durchläufe nutzen absichtlich dieselbe Tonmischung. Nur der Blickwinkel variiert. Der hohe Glaston landet knapp vor dem Freiwerden der Spitze. Die Geige trägt über den Wechsel zum Grün.
+- Chronologische Sichtung der 720 Bilder und des zweiten Einstiegs, gesonderte Kontrolle der Schrift in beiden Sprachen und Abhören der kompletten identischen AAC-Spur. Die Filmdateien sind vollständig dekodiert und im Browser am Desktop sowie in der simulierten Telefonansicht zu Ende gespielt. Auf `pruefung/player/` liegen die Belege.
+
 ## Die Spitze bleibt im Bild
 
 ![Grün im Schnee, kleine und große Lesart](cover/herz/kontakt.jpg)

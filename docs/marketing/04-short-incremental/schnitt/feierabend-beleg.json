@@ -1,0 +1,87 @@
+{
+  "edit_sha256": "1c9ae930b63f47ce7f84dfd52357265062fb984fc1c46aab262530ea25b61747",
+  "frames_sha256": "2e9ddb265ea22dcc40cc05150b8a05e20e36a2ef2a26309e84e959a2d7d99ee1",
+  "builds": {
+    "zwei08-host": "546b4eb0593f4ee735841e65fee639b0b3eb05a2",
+    "zwei02-host": "546b4eb0593f4ee735841e65fee639b0b3eb05a2",
+    "eisern14b": "cb18269055c43aba87b0616dcf756e516700c02a",
+    "spur6sd": "cb18269055c43aba87b0616dcf756e516700c02a",
+    "kurve05": "cb18269055c43aba87b0616dcf756e516700c02a",
+    "duft12": "cb18269055c43aba87b0616dcf756e516700c02a",
+    "morgen06": "cb18269055c43aba87b0616dcf756e516700c02a",
+    "morgen05": "cb18269055c43aba87b0616dcf756e516700c02a"
+  },
+  "breaths": {
+    "take": "zwei02-host",
+    "tool": 0,
+    "first": 475,
+    "last": 506,
+    "count": 2,
+    "new_m2": "0.0155087042"
+  },
+  "burner": {
+    "clock": "322",
+    "frame": "5663",
+    "source": "5827",
+    "sim": "866.766666",
+    "id": "doppel_unkrautbrenner",
+    "index": "6",
+    "paid": "225.00000000",
+    "spent": "338.71000000",
+    "before": "228.12889140",
+    "after": "3.12889140",
+    "area_before": "341.82889140",
+    "area_after": "341.82889140",
+    "owned": "true",
+    "selected": "true"
+  },
+  "trail": {
+    "take": "spur6sd",
+    "tool": 6,
+    "first": 251,
+    "last": 297,
+    "count": 5,
+    "new_m2": "1.2499991885"
+  },
+  "car": {
+    "clock": "111",
+    "sim": "4687.999999",
+    "frame": "25185",
+    "source": "15029",
+    "tier": "1",
+    "id": "g_klasse",
+    "paid": "3600.00000000",
+    "garage_spent": "3600.00000000",
+    "balance": "3.87653783",
+    "selected": "true",
+    "owned": "true"
+  },
+  "sampled_arc_m": "12.004434",
+  "robot_purchase_clocks": [
+    352,
+    447
+  ],
+  "small_pair_positive_in_view": [
+    734,
+    760
+  ],
+  "camera": {
+    "controls.tsv": "33982d86ee26b6bb3a4d30f7b080ccb17c60816b96f14a2c3e5ec8b4eb1d2828",
+    "rail.tsv": "6b83cbd470579c03adad9cedc1dcf7cd3862132e34d7c23ddd796ed1fa96abab"
+  },
+  "progress_chain": [
+    "eisern16",
+    "angerdorf01",
+    "angerdorf01b",
+    "angerdorf01c",
+    "angerdorf02",
+    "angerdorf03",
+    "angerdorf02b",
+    "angerdorf03b",
+    "wohn01",
+    "wohn02",
+    "wohn03",
+    "wohn04"
+  ],
+  "credited_in_whole_run_m2": "624.08589974"
+}

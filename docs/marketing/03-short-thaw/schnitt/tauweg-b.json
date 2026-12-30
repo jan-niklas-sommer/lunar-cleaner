@@ -1,0 +1,127 @@
+{
+  "name": "tauweg-b",
+  "package": "03-short-thaw",
+  "profile": "social",
+  "size": [ 1080, 1920 ],
+  "frames": 720,
+  "cuts": [
+    [ "ast09", 266, 60 ],
+    [ "ast04", 326, 87 ],
+    [ "holzweg01", 407, 103 ],
+    [ "morgen06", 202, 126 ],
+    [ "morgen05", 328, 263 ],
+    [ "morgen05", 590, 81, 0 ]
+  ],
+  "text": [
+    [
+      67,
+      140,
+      1119,
+      "Einer weniger.",
+      "One down.",
+      {
+        "size": 69
+      }
+    ],
+    [
+      157,
+      227,
+      366,
+      "Noch zwei.",
+      "Two more.",
+      {
+        "size": 69,
+        "light": true
+      }
+    ],
+    [
+      260,
+      334,
+      1109,
+      "Und der Heimweg?",
+      "What about the|path home?",
+      {
+        "size": 68
+      }
+    ],
+    [
+      350,
+      460,
+      356,
+      "624 m² später …",
+      "624 m² later…",
+      {
+        "light": true,
+        "size": 72
+      }
+    ],
+    [
+      594,
+      720,
+      410,
+      "Vom Eis zum Frühling.",
+      "From frozen to flourishing.",
+      {
+        "logo": "dunkel",
+        "brand_width": 495,
+        "size": 57
+      }
+    ]
+  ],
+  "sound": [
+    [ 0, "schneesaum", -22, 720, 0, 1, 0.005, 0.22, 0, "score" ],
+    [
+      0,
+      "ice_wind",
+      -33,
+      703,
+      -0.06,
+      0.92,
+      0.19,
+      1.56,
+      0.1,
+      "atmo",
+      [
+        [ 0, 0 ],
+        [ 148, -2 ],
+        [ 249, -2.5 ],
+        [ 290, 0.8 ],
+        [ 367, 0 ],
+        [ 393, -4 ],
+        [ 559, -8 ],
+        [ 701, -9 ]
+      ]
+    ],
+    [ 29, "sturmfeuerzeug", -33, 3, 0.04, 1, 0.012, 0.025, 0, "werkzeug" ],
+    [ 30, "ice_hiss", -38, 0, 0.02, 1.01, 0.028, 0.22, 0, "werkzeug" ],
+    [ 60, "sturmfeuerzeug", -36, 85, 0, 1, 0.012, 0.068, 0, "werkzeug" ],
+    [ 61, "ice_hiss", -41, 0, 0, 1.01, 0.028, 0.22, 0, "werkzeug" ],
+    [ 212, "sturmfeuerzeug", -33.5, 3, 0.18, 1, 0.012, 0.025, 0, "werkzeug" ],
+    [ 213, "ice_hiss", -38.5, 0, 0.09, 1.01, 0.028, 0.22, 0, "werkzeug" ],
+    [ 227, "sturmfeuerzeug", -33.6, 3, -0.13, 1, 0.012, 0.025, 0, "werkzeug" ],
+    [ 228, "ice_hiss", -38.6, 0, -0.065, 1.01, 0.028, 0.22, 0, "werkzeug" ],
+    [
+      370,
+      "released_forest",
+      -34,
+      350,
+      0.08,
+      1,
+      1.05,
+      1.31,
+      0,
+      "atmo",
+      [
+        [ 0, -2 ],
+        [ 73, 0 ],
+        [ 149, 1.4 ],
+        [ 215, -1.7 ],
+        [ 268, -3 ],
+        [ 349, -10 ]
+      ]
+    ],
+    [ 414, "forest_call_0", -37.7, 0, 0.24, 0.98, 0.012, 0.075, 0, "foley" ],
+    [ 534, "forest_call_1", -38.8, 0, -0.33, 1, 0.015, 0.086, 0, "foley" ]
+  ],
+  "mastering": "lookahead"
+}

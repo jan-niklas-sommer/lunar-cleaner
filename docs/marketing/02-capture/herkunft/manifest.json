@@ -7,28 +7,28 @@
   "freigabe": false,
   "dateien": {
     "README.md": {
-      "bytes": 11323,
-      "sha256": "a9fc8d768bb99729b53e382ae270064b06c4276094ec7e1793e1fd84c979d79e"
+      "bytes": 13830,
+      "sha256": "8385d95177d3477ca8f26ccae201227acb130f87222e089983b8cacae302f1d4"
     },
     "abweichungen.csv": {
-      "bytes": 19286,
-      "sha256": "1b171ad0f24c59a7d04a6f2329d0c780d4482ffa064323dbe8f7b7b98f060344"
+      "bytes": 29295,
+      "sha256": "15eedcd697cc31dc34dbfb0b9c9bd988e1a031c621873731af991583fbe770f9"
     },
     "befund.json": {
-      "bytes": 7704,
-      "sha256": "798fb274556dc3f6df9eee5c32154838dbf061fd757673062af419df75f1c5a5"
+      "bytes": 12542,
+      "sha256": "039c1cee57e8fcc17c62f90f9c41fc7fbf42fad3afea4a1b290ad13c369b56d8"
     },
     "bildverweise.csv": {
-      "bytes": 2257960,
-      "sha256": "8636ee097dfba328429a204b2200a7941221d1a2cff96ab61dd0b1a32a528108"
+      "bytes": 3433128,
+      "sha256": "349da36bd103f5e8beaf38e9e38ddd479f5e5f6e68891a08196ea2996c9a9831"
     },
     "dateien.csv": {
-      "bytes": 779056,
-      "sha256": "84b326f658f7d4def1ebc562774701481ec8f049811e8f278df874d3ac6f792b"
+      "bytes": 1187703,
+      "sha256": "56ca6bb7069afdab2501c3c83d7e9fc39be1528db578415c2373aea00afffd47"
     },
     "gruppen.csv": {
-      "bytes": 8739,
-      "sha256": "32903a0ccae0ae0b9eee80d2e5893a315f542aae268a9aab52c38bb0c8517a41"
+      "bytes": 8988,
+      "sha256": "e2e79abd6bc4139c2a4fdc2489d77f2824b30efe2a6757c1107b353c48441bba"
     },
     "haus-und-katze.json": {
       "bytes": 61551,
@@ -51,16 +51,16 @@
       "sha256": "dc667c2077ff436567041e0784ccc93b10a7a44e32758263b75b3e29146632c7"
     },
     "pruefen.py": {
-      "bytes": 22218,
-      "sha256": "256756f1b0ffe2df51bebf4077421ec82b3b97bf183b3ad295d0fdca82709367"
+      "bytes": 26842,
+      "sha256": "b96a277680fe69a10b2c0cc4f59beb1d6bc5e1412a67d6d4a4ae3a7c1ede6952"
     },
     "textbelege.json": {
-      "bytes": 84493,
-      "sha256": "229a3833722eb20d39d27b71a71a056462ae5ff16647f245ec3f7f58a1728538"
+      "bytes": 89933,
+      "sha256": "1924377da14c990000e7fc2076b0e42bbb3763e53e56aa480b98027de66292c5"
     },
     "zuordnung.py": {
-      "bytes": 12391,
-      "sha256": "6b7103ffdd490f9ffce1b1bff613ba1504afdf0aea2b299be0182be650bbbca7"
+      "bytes": 12421,
+      "sha256": "ddb34b993d0f6812ec0117f0dc67ffbec3a3de3e9fb959aa8bf37f707ddb181c"
     }
   }
 }
