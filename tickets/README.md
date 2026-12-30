@@ -121,6 +121,24 @@ G-Klasse nur Transport; sichtbare einzigartige Schneeschmelzgeräte mit 3D-Effek
 | [E320 · Marketing: Steam-Coming-Soon-Seite, Store Copy und Kampagnenplan](E320.md) | E310 E318 E319 |
 | [E321 · Marketing: Kampagnen-Gesamtabnahme und exportfertiges Übergabepaket](E321.md) | E312 E313 E314 E315 E316 E317 E318 E319 E320 |
 
+### Waldplanet · Dorfleben und Wildtiere (Auftraggeber 30.12.2026)
+
+Separates Folgepaket E330–E339, produktive Waldplanet-Integration: [verbindliches Design, Bestandsabgleich und Teamgrenzen](../docs/waldplanet-leben.md). Vorhandene E248/E255/E246-Bausteine weiterverwenden. E250 und Marketing werden nicht automatisch umgeplant. Nur nach ausdrücklicher Zuteilung beginnen; `python tools/tickets.py --ziel E339`.
+
+| Ticket | Braucht |
+| --- | --- |
+| [E330 · Waldplanet: bestätigtes Auftauen, unsichtbare Rückkehr und gemeinsamer Lebenszyklus](E330.md) | E244 E245 E248 E249 E255 |
+| [E331 · Waldplanet: Dorfbewohner – Cozy-Originalmodelle, Rig und Handlungsanimationen](E331.md) | E246 |
+| [E332 · Waldplanet: Dorfbewohner am Holzplatz und kleine Gesprächsgruppen](E332.md) | E330 E331 |
+| [E333 · Waldplanet: Angler am Seeufer und auf dem Ruderboot](E333.md) | E330 E331 E254 |
+| [E334 · Waldplanet: Dorfplatzfeuer und kochende Bewohner in Blockhäusern](E334.md) | E330 E331 E253 |
+| [E335 · Waldplanet: entspannte Katzen auf Dächern und liegende Dorfhunde](E335.md) | E330 E246 |
+| [E336 · Waldplanet: friedliche singende, sitzende und fliegende Vögel](E336.md) | E330 E255 |
+| [E337 · Waldplanet: Cozy-Wildtier-Assets – Fuchs, Hase und Reh](E337.md) | E244 |
+| [E338 · Waldplanet: schreckhafte Wildtiere mit sichtbarer Flucht und verdecktem Despawn](E338.md) | E330 E337 |
+| [E339 · Waldplanet: integrierter lebendiger Planet – Dorfleben und Wildtiere](E339.md) | E332 E333 E334 E335 E336 E338 |
+
+
 **Abnahme für alle Tickets** · Der Hauptagent entscheidet nach [AGENTS.md](../AGENTS.md#abnahme-vor-dem-merge). Persönliches Playtest-Feedback blockiert weder Abschluss noch Folgeaufträge. Fehlende Pflichtnachweise und Mängel bleiben Blocker.
 
 ## Historischer Ticketindex E01–E240 (nur Referenz, keine Zuteilung)
