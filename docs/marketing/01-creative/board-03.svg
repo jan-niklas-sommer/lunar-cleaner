@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="1000" viewBox="0 0 1600 1000"><rect width="1600" height="1000" fill="#FFF8E6"/>
+<text x="70" y="67" letter-spacing="3" font-family="Fira Sans" font-size="20" font-weight="700" fill="#A44723">EISPLANET    /    FELDNOTIZEN</text>
+<text x="1284" y="67" letter-spacing="0" font-family="Fira Mono" font-size="19" font-weight="400" fill="#173D42">MOTIV     03   /   03</text>
+<path d="M70 88 Q715 90 1530 88" stroke="#B1C1AE" stroke-width="2" stroke-linecap="round" fill="none"/>
+<text x="66" y="196" letter-spacing="0" font-family="Fira Sans" font-size="104" font-weight="700" fill="#173D42">Spurwechsel</text>
+<text x="848" y="151" letter-spacing="0" font-family="Fira Sans" font-size="35" font-weight="700" fill="#173D42">Erst ein Fleck. Dann ein ganzer Weg.</text>
+<text x="849" y="194" letter-spacing="0" font-family="Fira Sans" font-size="28" font-weight="400" fill="#173D42">Halt den Blick auf dem Boden.</text>
+<defs><clipPath id="w0"><rect x="70" y="250" width="768" height="533" rx="7"/></clipPath></defs>
+<image clip-path="url(#w0)" x="-19.778" y="250.000" width="947.556" height="533.000" preserveAspectRatio="none" xlink:href="../../../docs/abnahme/robot-visual-upgrade/groessenvergleich.jpg"/>
+<text x="71" y="812" letter-spacing="0" font-family="Fira Mono" font-size="20" font-weight="700" fill="#A44723">A</text>
+<path d="M94 805 h19" stroke="#A44723" stroke-width="2" stroke-linecap="round" fill="none"/>
+<text x="124" y="812" letter-spacing="0" font-family="Fira Sans" font-size="21" font-weight="400" fill="#173D42">Klein und groß</text>
+<defs><clipPath id="w1"><rect x="858" y="250" width="326" height="258" rx="7"/></clipPath></defs>
+<image clip-path="url(#w1)" x="815.741" y="156.544" width="1207.407" height="463.449" preserveAspectRatio="none" xlink:href="../../../art/claude-cozy/figur/review/detail.jpg"/>
+<text x="859" y="537" letter-spacing="0" font-family="Fira Mono" font-size="20" font-weight="700" fill="#A44723">B</text>
+<path d="M882 530 h19" stroke="#A44723" stroke-width="2" stroke-linecap="round" fill="none"/>
+<text x="912" y="537" letter-spacing="0" font-family="Fira Sans" font-size="21" font-weight="400" fill="#173D42">Wolle und Leder</text>
+<defs><clipPath id="w2"><rect x="1204" y="250" width="326" height="258" rx="7"/></clipPath></defs>
+<image clip-path="url(#w2)" x="969.873" y="186.734" width="592.727" height="370.455" preserveAspectRatio="none" xlink:href="../../../docs/abnahme/E282/3-arbeit.jpg"/>
+<text x="1205" y="537" letter-spacing="0" font-family="Fira Mono" font-size="20" font-weight="700" fill="#A44723">C</text>
+<path d="M1228 530 h19" stroke="#A44723" stroke-width="2" stroke-linecap="round" fill="none"/>
+<text x="1258" y="537" letter-spacing="0" font-family="Fira Sans" font-size="21" font-weight="400" fill="#173D42">Wärme in Fahrtrichtung</text>
+<defs><clipPath id="w3"><rect x="858" y="562" width="672" height="221" rx="7"/></clipPath></defs>
+<image clip-path="url(#w3)" x="-196.667" y="349.152" width="1866.667" height="1142.574" preserveAspectRatio="none" xlink:href="../../../docs/abnahme/robot-visual-upgrade/heizkoepfe.jpg"/>
+<text x="859" y="812" letter-spacing="0" font-family="Fira Mono" font-size="20" font-weight="700" fill="#A44723">D</text>
+<path d="M882 805 h19" stroke="#A44723" stroke-width="2" stroke-linecap="round" fill="none"/>
+<text x="912" y="812" letter-spacing="0" font-family="Fira Sans" font-size="21" font-weight="400" fill="#173D42">Kupfer und Mint</text>
+<path d="M70 846 Q730 844 1530 846" stroke="#B1C1AE" stroke-width="2" stroke-linecap="round" fill="none"/>
+<path d="M70 879 q44 -2 72 0 l-2 49 -68 1Z" fill="#173D42" stroke="#B1C1AE" stroke-width="1"/>
+<text x="153" y="913" letter-spacing="0" font-family="Fira Mono" font-size="21" font-weight="400" fill="#173D42">#173D42</text>
+<path d="M285 879 q44 -2 72 0 l-2 49 -68 1Z" fill="#38999B" stroke="#B1C1AE" stroke-width="1"/>
+<text x="368" y="913" letter-spacing="0" font-family="Fira Mono" font-size="21" font-weight="400" fill="#173D42">#38999B</text>
+<path d="M500 879 q44 -2 72 0 l-2 49 -68 1Z" fill="#D5E8D9" stroke="#B1C1AE" stroke-width="1"/>
+<text x="583" y="913" letter-spacing="0" font-family="Fira Mono" font-size="21" font-weight="400" fill="#173D42">#D5E8D9</text>
+<path d="M715 879 q44 -2 72 0 l-2 49 -68 1Z" fill="#ECB24D" stroke="#B1C1AE" stroke-width="1"/>
+<text x="798" y="913" letter-spacing="0" font-family="Fira Mono" font-size="21" font-weight="400" fill="#173D42">#ECB24D</text>
+<path d="M930 879 q44 -2 72 0 l-2 49 -68 1Z" fill="#CA572D" stroke="#B1C1AE" stroke-width="1"/>
+<text x="1013" y="913" letter-spacing="0" font-family="Fira Mono" font-size="21" font-weight="400" fill="#173D42">#CA572D</text>
+<text x="1235" y="898" letter-spacing="1" font-family="Fira Sans" font-size="20" font-weight="700" fill="#173D42">REFERENZEN AUS DEM SPIEL</text>
+<text x="1235" y="928" letter-spacing="0" font-family="Fira Sans" font-size="20" font-weight="400" fill="#173D42">Art Direction  ·  intern</text>
+</svg>

@@ -1,0 +1,74 @@
+[
+  {
+    "board": "01",
+    "caption": "Das Gewicht des Winters",
+    "path": "docs/abnahme/ice-shell/bilder/high-eaves.webp",
+    "sha256": "b9108a05a2162a0f855865e52c590c475b4028604dac09fd1d9dde9d53fe54c5"
+  },
+  {
+    "board": "01",
+    "caption": "Unter der Kruste",
+    "path": "docs/abnahme/ice-shell/bilder/facade-part.webp",
+    "sha256": "152cadbaa193938f1fb99110f9fd4cdcba05621758ab3d63fbb0b7cf5465ad5d"
+  },
+  {
+    "board": "01",
+    "caption": "Die erste freie Stelle",
+    "path": "docs/abnahme/ice-shell/bilder/pine-part.webp",
+    "sha256": "1543fe7d72b2570c89c7a77cc03e1ed56b12cdbbe4c4d4a0f9f84074a236974c"
+  },
+  {
+    "board": "01",
+    "caption": "Ein Weg zum Haus",
+    "path": "docs/abnahme/global-materials/arch.jpg",
+    "sha256": "8101daad0b8ecd93a448eefb9ff5bed202b1026aca9206dab4089439e0f3ff88"
+  },
+  {
+    "board": "02",
+    "caption": "Am Kamin",
+    "path": "docs/abnahme/homebase-leben/katze.jpg",
+    "sha256": "49bed7f2f61146f084954b6719ef3ee47f8065a08f8535ef7bd5c293de9f114b"
+  },
+  {
+    "board": "02",
+    "caption": "Der rote Briefkasten",
+    "path": "docs/abnahme/global-materials/wellside.jpg",
+    "sha256": "b1f12940ff17df03b881757ae812c6c432bce4bb80e4be9cfd29ac4ed9dd80f2"
+  },
+  {
+    "board": "02",
+    "caption": "Die Fensterläden",
+    "path": "docs/abnahme/ice-shell/bilder/high-logs.webp",
+    "sha256": "b4741f2bb01e421fdc6a6b1c1e3f993815f370994af4b0c05618d47c8697841b"
+  },
+  {
+    "board": "02",
+    "caption": "Die kurze Katzenwäsche",
+    "path": "docs/abnahme/homebase-leben/katze.jpg",
+    "sha256": "49bed7f2f61146f084954b6719ef3ee47f8065a08f8535ef7bd5c293de9f114b"
+  },
+  {
+    "board": "03",
+    "caption": "Klein und groß",
+    "path": "docs/abnahme/robot-visual-upgrade/groessenvergleich.jpg",
+    "sha256": "310386ce32754e5c59aba0132863f124f03dcc565911f5cc0f567da873de23d5"
+  },
+  {
+    "board": "03",
+    "caption": "Wolle und Leder",
+    "path": "art/claude-cozy/figur/review/detail.jpg",
+    "sha256": "fb5fc4719bad8bd558de14314b5bdcf817b977616be39973b8eba1b9f0d501c2"
+  },
+  {
+    "board": "03",
+    "caption": "Wärme in Fahrtrichtung",
+    "path": "docs/abnahme/E282/3-arbeit.jpg",
+    "sha256": "38a6fe28a283e6a44e6e72da82bdbcbb0294a500ecc4e819113d4458140304da"
+  },
+  {
+    "board": "03",
+    "caption": "Kupfer und Mint",
+    "path": "docs/abnahme/robot-visual-upgrade/heizkoepfe.jpg",
+    "sha256": "e6e3a60534415127b328078d777386fe7e750b3c12af9fa52e71b16799b7de36"
+  }
+]

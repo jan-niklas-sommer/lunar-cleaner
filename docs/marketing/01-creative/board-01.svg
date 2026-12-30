@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="1000" viewBox="0 0 1600 1000"><rect width="1600" height="1000" fill="#FFF8E6"/>
+<text x="70" y="67" letter-spacing="3" font-family="Fira Sans" font-size="20" font-weight="700" fill="#A44723">EISPLANET    /    FELDNOTIZEN</text>
+<text x="1284" y="67" letter-spacing="0" font-family="Fira Mono" font-size="19" font-weight="400" fill="#173D42">MOTIV     01   /   03</text>
+<path d="M70 88 Q715 90 1530 88" stroke="#B1C1AE" stroke-width="2" stroke-linecap="round" fill="none"/>
+<text x="66" y="196" letter-spacing="0" font-family="Fira Sans" font-size="104" font-weight="700" fill="#173D42">Taupunkt</text>
+<text x="848" y="151" letter-spacing="0" font-family="Fira Sans" font-size="35" font-weight="700" fill="#173D42">Wo das erste Holz durchscheint.</text>
+<text x="849" y="194" letter-spacing="0" font-family="Fira Sans" font-size="28" font-weight="400" fill="#173D42">Hör erst das Eis. Dann die Vögel.</text>
+<defs><clipPath id="w0"><rect x="70" y="250" width="768" height="533" rx="7"/></clipPath></defs>
+<image clip-path="url(#w0)" x="-19.778" y="250.000" width="947.556" height="533.000" preserveAspectRatio="none" xlink:href="../../../docs/abnahme/ice-shell/bilder/high-eaves.webp"/>
+<text x="71" y="812" letter-spacing="0" font-family="Fira Mono" font-size="20" font-weight="700" fill="#A44723">A</text>
+<path d="M94 805 h19" stroke="#A44723" stroke-width="2" stroke-linecap="round" fill="none"/>
+<text x="124" y="812" letter-spacing="0" font-family="Fira Sans" font-size="21" font-weight="400" fill="#173D42">Das Gewicht des Winters</text>
+<defs><clipPath id="w1"><rect x="858" y="250" width="326" height="258" rx="7"/></clipPath></defs>
+<image clip-path="url(#w1)" x="782.493" y="250.000" width="458.667" height="258.000" preserveAspectRatio="none" xlink:href="../../../docs/abnahme/ice-shell/bilder/facade-part.webp"/>
+<text x="859" y="537" letter-spacing="0" font-family="Fira Mono" font-size="20" font-weight="700" fill="#A44723">B</text>
+<path d="M882 530 h19" stroke="#A44723" stroke-width="2" stroke-linecap="round" fill="none"/>
+<text x="912" y="537" letter-spacing="0" font-family="Fira Sans" font-size="21" font-weight="400" fill="#173D42">Unter der Kruste</text>
+<defs><clipPath id="w2"><rect x="1204" y="250" width="326" height="258" rx="7"/></clipPath></defs>
+<image clip-path="url(#w2)" x="1133.080" y="250.000" width="458.667" height="258.000" preserveAspectRatio="none" xlink:href="../../../docs/abnahme/ice-shell/bilder/pine-part.webp"/>
+<text x="1205" y="537" letter-spacing="0" font-family="Fira Mono" font-size="20" font-weight="700" fill="#A44723">C</text>
+<path d="M1228 530 h19" stroke="#A44723" stroke-width="2" stroke-linecap="round" fill="none"/>
+<text x="1258" y="537" letter-spacing="0" font-family="Fira Sans" font-size="21" font-weight="400" fill="#173D42">Die erste freie Stelle</text>
+<defs><clipPath id="w3"><rect x="858" y="562" width="672" height="221" rx="7"/></clipPath></defs>
+<image clip-path="url(#w3)" x="730.865" y="385.424" width="908.108" height="510.811" preserveAspectRatio="none" xlink:href="../../../docs/abnahme/global-materials/arch.jpg"/>
+<text x="859" y="812" letter-spacing="0" font-family="Fira Mono" font-size="20" font-weight="700" fill="#A44723">D</text>
+<path d="M882 805 h19" stroke="#A44723" stroke-width="2" stroke-linecap="round" fill="none"/>
+<text x="912" y="812" letter-spacing="0" font-family="Fira Sans" font-size="21" font-weight="400" fill="#173D42">Ein Weg zum Haus</text>
+<path d="M70 846 Q730 844 1530 846" stroke="#B1C1AE" stroke-width="2" stroke-linecap="round" fill="none"/>
+<path d="M70 879 q44 -2 72 0 l-2 49 -68 1Z" fill="#183E48" stroke="#B1C1AE" stroke-width="1"/>
+<text x="153" y="913" letter-spacing="0" font-family="Fira Mono" font-size="21" font-weight="400" fill="#173D42">#183E48</text>
+<path d="M285 879 q44 -2 72 0 l-2 49 -68 1Z" fill="#57788E" stroke="#B1C1AE" stroke-width="1"/>
+<text x="368" y="913" letter-spacing="0" font-family="Fira Mono" font-size="21" font-weight="400" fill="#173D42">#57788E</text>
+<path d="M500 879 q44 -2 72 0 l-2 49 -68 1Z" fill="#B5D9DF" stroke="#B1C1AE" stroke-width="1"/>
+<text x="583" y="913" letter-spacing="0" font-family="Fira Mono" font-size="21" font-weight="400" fill="#173D42">#B5D9DF</text>
+<path d="M715 879 q44 -2 72 0 l-2 49 -68 1Z" fill="#FFF4DB" stroke="#B1C1AE" stroke-width="1"/>
+<text x="798" y="913" letter-spacing="0" font-family="Fira Mono" font-size="21" font-weight="400" fill="#173D42">#FFF4DB</text>
+<path d="M930 879 q44 -2 72 0 l-2 49 -68 1Z" fill="#95B855" stroke="#B1C1AE" stroke-width="1"/>
+<text x="1013" y="913" letter-spacing="0" font-family="Fira Mono" font-size="21" font-weight="400" fill="#173D42">#95B855</text>
+<text x="1235" y="898" letter-spacing="1" font-family="Fira Sans" font-size="20" font-weight="700" fill="#173D42">REFERENZEN AUS DEM SPIEL</text>
+<text x="1235" y="928" letter-spacing="0" font-family="Fira Sans" font-size="20" font-weight="400" fill="#173D42">Art Direction  ·  intern</text>
+</svg>
