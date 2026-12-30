@@ -1964,8 +1964,8 @@
     },
     {
       "task": "E330-LIFE-RUNTIME",
-      "slot": null,
-      "state": "ready",
+      "slot": 5,
+      "state": "working",
       "scopes": [
         "src/forest_planet/ambient_life",
         "assets/forest_preview/ambient_life.toml",
@@ -1984,8 +1984,8 @@
         "src/balancing.rs",
         "tools/waldleben"
       ],
-      "note": "Lasse takeover: isolated remote feature/core-e339-takeover-20261230 48a8d132 includes 73/73 CPU (one ignored) on 72719e2b, runtime fe31748f and real-camera proof 412da796. Final combined four-target check Exit0 51.3s, stage/verify 809 files. Network shared authority and genuine native acceptance remain open, NOT main.",
-      "updated": "2026-12-30T22:10:40+00:00"
+      "note": "Native actual 23:24 proof: 4 thawed, dog offscreen after 200 direct frames; full Exit1 missing lake, no network accept. Add only relevant actual snow resident presentation admission gate for new actors, preserve canonical Frost and existing actors. Scope unchanged.",
+      "updated": "2026-12-30T22:29:10+00:00"
     },
     {
       "task": "E331-LIFE-ASSETS",
@@ -2133,8 +2133,8 @@
         "src/forest_planet/preview_micro_contour.rs",
         "docs/abnahme/E250-20261230-contour-regression.md"
       ],
-      "note": "cb729b99 exact persistent cached Frost witnesses, indexed bevel and dedup; central 48a8d132 keeps old admitted row pending, bounds retries. Four-target check Exit0; exact contour headless tests running then real replay. No Main feature merge yet.",
-      "updated": "2026-12-30T22:10:41+00:00"
+      "note": "User 23:26 confirms polygonal green slits/large triangular edges in actual proof. d99a9e1d native 84 real Atem starts without old crash; 13 exact CPU green. Repair strict initial dirty/next-LOD publication and exact/coarse neighbor contract, real screenshot recheck. No Main feature merge.",
+      "updated": "2026-12-30T22:29:09+00:00"
     }
   ],
   "acks": [
@@ -2317,5 +2317,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T22:10:42+00:00"
+  "reported_at": "2026-12-30T22:29:10+00:00"
 }
