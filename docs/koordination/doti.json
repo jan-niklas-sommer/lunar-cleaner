@@ -2090,8 +2090,8 @@
     },
     {
       "task": "E289-INDUSTRY",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_industry_state.rs",
         "examples/support/forest_session_robots.rs",
@@ -2099,8 +2099,8 @@
         "examples/support/forest_session_hd_combined_industry.rs",
         "examples/support/forest_session_industry_scene.rs"
       ],
-      "note": "Exact selected radius and frozen compact raster on actual robot and industry paths. Preserve existing source owner and E288 behavior.",
-      "updated": "2026-12-30T08:54:22+00:00"
+      "note": "Exact typed industry and robot size source ready; shared QA deferred.",
+      "updated": "2026-12-30T09:00:17+00:00"
     },
     {
       "task": "E289-SIM",
@@ -2167,6 +2167,16 @@
       ],
       "note": "Real selected arch physical contact only with original source silhouette, bounded actual support/LOD, legacy unchanged. Native mirror uses existing reserved E289-NATIVE files.",
       "updated": "2026-12-30T08:59:57+00:00"
+    },
+    {
+      "task": "E290-AUDIO",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_audio.rs"
+      ],
+      "note": "Selected biome ambiance through existing one native audio owner, preserve original audio sources/legacy.",
+      "updated": "2026-12-30T09:00:18+00:00"
     }
   ],
   "acks": [
@@ -2231,5 +2241,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:59:57+00:00"
+  "reported_at": "2026-12-30T09:00:18+00:00"
 }
