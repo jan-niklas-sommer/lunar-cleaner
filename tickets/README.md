@@ -102,6 +102,25 @@ G-Klasse nur Transport; sichtbare einzigartige Schneeschmelzgeräte mit 3D-Effek
 | [E295 · Waldplanet: optimierter finaler Shipping-Build ohne Windows-Konsole](E295.md) | E271 |
 
 
+### Separate Marketing-Kampagne · Ziel E321 (Auftraggeber 30.12.2026)
+
+**Nur separater Astra 6.3 Marketing-Chat nach ausdrücklicher Zuteilung.** Nicht Teil des Produktziels E250; keine automatische Übernahme durch Kernteam/Doti/Claude. Bewusst eigener Nummernblock E310–E321, um Überschneidungen mit der laufenden Produktentwicklung zu vermeiden. [Creative Brief und Übergabe](../docs/marketing/README.md). `python tools/tickets.py --ziel E321`.
+
+| Ticket | Braucht |
+| --- | --- |
+| [E310 · Marketing: Markenstrategie, Key Message und Creative Bible](E310.md) | - |
+| [E311 · Marketing: Reproduzierbare Gameplay-Capture und Medienpipeline](E311.md) | E310 |
+| [E312 · Marketing Short 01: satisfying thaw – Schnee zu Frühling](E312.md) | E310 E311 |
+| [E313 · Marketing Short 02: Incremental – vom ersten Atemzug zur großen Maschine](E313.md) | E310 E311 |
+| [E314 · Marketing Short 03: Zwei Spieler, eine gemeinsame Welt](E314.md) | E310 E311 |
+| [E315 · Marketing Short 04: Automation – kleine Helfer, große Wirkung](E315.md) | E310 E311 |
+| [E316 · Marketing Shorts 05 und 06: Katzen, Dörfer und Waldplanet](E316.md) | E310 E311 |
+| [E317 · Marketing: Steam-Gameplay-Trailer und Reveal-Teaser](E317.md) | E310 E311 E312 E313 E314 E315 E316 |
+| [E318 · Marketing: Premium Key Art, Logo und Steam-Capsule-Set](E318.md) | E310 |
+| [E319 · Marketing: Screenshot-Galerie, Social-Banner und Pressemotive](E319.md) | E310 E311 E318 |
+| [E320 · Marketing: Steam-Coming-Soon-Seite, Store Copy und Kampagnenplan](E320.md) | E310 E318 E319 |
+| [E321 · Marketing: Kampagnen-Gesamtabnahme und exportfertiges Übergabepaket](E321.md) | E312 E313 E314 E315 E316 E317 E318 E319 E320 |
+
 **Abnahme für alle Tickets** · Der Hauptagent entscheidet nach [AGENTS.md](../AGENTS.md#abnahme-vor-dem-merge). Persönliches Playtest-Feedback blockiert weder Abschluss noch Folgeaufträge. Fehlende Pflichtnachweise und Mängel bleiben Blocker.
 
 ## Historischer Ticketindex E01–E240 (nur Referenz, keine Zuteilung)
