@@ -11,14 +11,14 @@ use crate::{
     terrain::ForestTerrain,
     thaw::{
         FINE_FACE_RESOLUTION, LARGE_FACE_RESOLUTION, FINE_FROST_VERSION, FROST_VERSION, FULL_FROST, FrostCell, FrostFace,
-        ClearSquare, FrostSurface, FrostTileKey, ThawDelta,
+        ClearSquare, FrostSurface, FrostTileKey, FrostTileState, ThawDelta,
     },
 };
 use bevy::{
     math::{DVec2, DVec3},
     prelude::Mesh,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[path = "preview_round_contour.rs"]
 mod round;
@@ -27,6 +27,7 @@ const MAX_VISIBLE_CHUNKS: usize = 1024;
 const MAX_DIRTY_KEYS: usize = 400_000;
 const MAX_CLEAR_PROBES_PER_CHUNK: usize = 131_072;
 const MAX_REFINEMENT_CELLS: usize = 65_536;
+const MAX_CHUNK_REFINEMENT_CELLS: usize = 262_144;
 const MAX_REFINED_VERTICES: usize = 262_144;
 const MAX_REFINED_INDICES: usize = 1_572_864;
 const EPS: f64 = 1e-10;
@@ -696,7 +697,10 @@ impl RefinementTriangle {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RefinementError {
     InvalidInput,
+    /// The invocation's remaining cell/query budget was exhausted.
     WorkLimit,
+    /// Intrinsic single-triangle complexity exceeds its fixed hard bound.
+    ComplexityLimit,
     NeedRefinedNeighbor,
 }
 /// A complete replacement top surface for one selected coarse triangle.
@@ -706,16 +710,164 @@ pub enum RefinementError {
 /// Projected area is a geometric witness in cube-cell units, not paid m².
 /// No transparency or additional holes. Boundary policy prevents cracks
 /// against unrefined coarse neighbors.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ExactRefinement {
     mesh: SurfaceMeshData,
     pub scanned_cells: usize,
     pub clear_projected_cells2: f64,
     pub covered_projected_cells2: f64,
+    // Cache hits still carry their original exact coverage witness, but do
+    // not charge the expensive shoulder generation budget a second time.
+    reused: bool,
 }
 impl ExactRefinement {
     pub fn mesh(&self) -> &SurfaceMeshData {
         &self.mesh
+    }
+}
+
+// Store exact, local, immutable tile witnesses rather than a lossy hash or a
+// full-planet clone. A change anywhere in a retained tile invalidates that
+// exact triangle conservatively; the shoulder halo includes other charts.
+const MAX_CACHE_TILE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_CACHE_ENTRIES: usize = 8192;
+type TileWitness = (FrostTileKey, Option<FrostTileState>);
+
+#[derive(Debug)]
+struct CachedExactRefinement {
+    triangle: RefinementTriangle,
+    preserve: [bool; 3],
+    tiles: Vec<TileWitness>,
+    exact: ExactRefinement,
+    bytes: usize,
+}
+
+impl CachedExactRefinement {
+    fn matches(
+        &self,
+        triangle: &RefinementTriangle,
+        frost: &FrostSurface,
+        preserve: [bool; 3],
+    ) -> bool {
+        self.preserve == preserve
+            && self.triangle.chunk == triangle.chunk
+            && self.triangle.source == triangle.source
+            && self.triangle.cell_rect == triangle.cell_rect
+            && self.triangle.canonical_depth == triangle.canonical_depth
+            && self.triangle.face_resolution == triangle.face_resolution
+            && self.triangle.radius_m.to_bits() == triangle.radius_m.to_bits()
+            && self.triangle.nominal_thickness_m.to_bits()
+                == triangle.nominal_thickness_m.to_bits()
+            && self.tiles.iter().all(|(key, expected)| {
+                frost.tile_state(*key) == Some(expected.as_ref())
+            })
+    }
+}
+
+/// A bounded transient exact-candidate cache. Keys are original static Earth
+/// triangle IDs, not camera-priority indices. Callers must keep it exclusively
+/// for the same chunk request while a pending build retries; clear on world
+/// replacement or chunk eviction. No stale cache entry is ever admitted.
+#[derive(Debug, Default)]
+pub struct ExactRefinementCache {
+    entries: BTreeMap<usize, CachedExactRefinement>,
+    vertices: usize,
+    indices: usize,
+    tile_bytes: usize,
+}
+
+impl ExactRefinementCache {
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Retained owned mesh and immutable tile witness capacities. Tree/node
+    /// metadata is additionally bounded by MAX_CACHE_ENTRIES and the tile
+    /// witness budget. Useful for the native global transient cache policy.
+    pub fn allocated_payload_bytes(&self) -> usize {
+        self.vertices * std::mem::size_of::<SurfaceVertex>()
+            + self.indices * std::mem::size_of::<u32>()
+            + self.tile_bytes
+    }
+
+    fn remove(&mut self, id: usize) {
+        if let Some(old) = self.entries.remove(&id) {
+            self.vertices -= old.exact.mesh.vertices.capacity();
+            self.indices -= old.exact.mesh.indices.capacity();
+            self.tile_bytes -= old.bytes;
+        }
+    }
+
+    fn resolve(
+        &mut self,
+        original_index: usize,
+        triangle: &RefinementTriangle,
+        frost: &FrostSurface,
+        cap: usize,
+        preserve: [bool; 3],
+        later_priority: &[usize],
+    ) -> Result<ExactRefinement, RefinementError> {
+        if let Some(entry) = self.entries.get(&original_index) {
+            if entry.matches(triangle, frost, preserve) {
+                let mut exact = entry.exact.clone();
+                exact.reused = true;
+                return Ok(exact);
+            }
+        }
+        // Never allow an invalid witness to masquerade as an exact result.
+        self.remove(original_index);
+        let exact = refine_exact(triangle, frost, cap, preserve)?;
+        let mut keys = BTreeSet::new();
+        for r in triangle.shoulder_rects()? {
+            let (x0, x1, y0, y1) = r.tile_bounds(frost.tile_edge());
+            for x in x0..=x1 {
+                for y in y0..=y1 {
+                    keys.insert(FrostTileKey { face: r.face, x, y });
+                }
+            }
+        }
+        let mut tiles = Vec::with_capacity(keys.len());
+        let mut payload_bytes = 0usize;
+        for key in keys {
+            let state = frost.tile_state(key).ok_or(RefinementError::InvalidInput)?.cloned();
+            payload_bytes += match &state {
+                Some(FrostTileState::Mixed(v)) => v.capacity(),
+                _ => 0,
+            };
+            tiles.push((key, state));
+        }
+        let bytes = payload_bytes + std::mem::size_of::<TileWitness>() * tiles.capacity();
+        let cached = exact.clone();
+        let vertices = cached.mesh.vertices.capacity();
+        let indices = cached.mesh.indices.capacity();
+        let fits = |this: &Self| {
+            this.vertices + vertices <= MAX_REFINED_VERTICES
+                && this.indices + indices <= MAX_REFINED_INDICES
+                && this.tile_bytes + bytes <= MAX_CACHE_TILE_BYTES
+                && this.entries.len() < MAX_CACHE_ENTRIES
+        };
+        // A lower-priority new contour from the previous pass must not
+        // consume cache capacity required to reconstruct a published one.
+        for &lower in later_priority.iter().rev() {
+            if fits(self) { break; }
+            self.remove(lower);
+        }
+        if fits(self) {
+            self.vertices += vertices;
+            self.indices += indices;
+            self.tile_bytes += bytes;
+            self.entries.insert(
+                original_index,
+                CachedExactRefinement {
+                    triangle: triangle.clone(),
+                    preserve,
+                    tiles,
+                    exact: cached,
+                    bytes,
+                },
+            );
+        }
+        Ok(exact)
     }
 }
 #[derive(Clone, Copy)]
@@ -729,7 +881,7 @@ struct DepthRect {
 // A short physical shoulder is independent of the chart orientation. Search
 // adjacent cube faces too: two refined triangles see the same lower-cell
 // field at a seam, without adding a second FrostSurface or changing cell IDs.
-const MAX_BEVEL_REGIONS: usize = 512;
+const BEVEL_REGION_BIN_EDGE: u32 = 16;
 const MAX_BEVEL_PADDING: u32 = 128;
 const MAX_BEVEL_CHECKS: usize = 2_000_000;
 
@@ -846,23 +998,41 @@ struct BevelField {
     n: u32,
     radius_m: f64,
     lowers: Vec<BevelRegion>,
+    lower_bins: BTreeMap<FrostFace, BTreeMap<u32, BTreeMap<u32, Vec<usize>>>>,
     shoulder: round::Shoulder,
     checks: usize,
 }
 impl BevelField {
-    fn spend(&mut self, count: usize) -> Result<(), RefinementError> {
-        self.checks = self.checks.saturating_add(count);
-        if self.checks > MAX_BEVEL_CHECKS {
-            return Err(RefinementError::WorkLimit);
+    fn add_lower(&mut self, lower: BevelRegion) -> Result<(), RefinementError> {
+        // The rectangles partition disjoint, scanned canonical cells. Thus
+        // both region count and total bin memberships are <= the fixed cell
+        // budget; no arbitrary 512-region cutoff on a legitimate contour.
+        if self.lowers.len() >= MAX_REFINEMENT_CELLS {
+            return Err(RefinementError::ComplexityLimit);
         }
+        let id = self.lowers.len();
+        let r = lower.rect;
+        for x in r.x0 / BEVEL_REGION_BIN_EDGE..=(r.x1 - 1) / BEVEL_REGION_BIN_EDGE {
+            for y in r.y0 / BEVEL_REGION_BIN_EDGE..=(r.y1 - 1) / BEVEL_REGION_BIN_EDGE {
+                self.lower_bins.entry(lower.face).or_default().entry(x).or_default()
+                    .entry(y).or_default().push(id);
+            }
+        }
+        self.lowers.push(lower);
         Ok(())
     }
-    /// Conservative spherical bound: a rectangle's corner chord distances
-    /// bound the entire minor-arc rectangle as it lies in a single cube face.
+
+    /// The same conservative spherical reach as the original narrow phase,
+    /// but only visit bins which could contain a rectangle within it.
     fn affects(&mut self, face: FrostFace, rect: DepthRect) -> Result<bool, RefinementError> {
-        self.spend(self.lowers.len())?;
         if self.lowers.is_empty() {
             return Ok(false);
+        }
+        // Every canonical non-full rectangle (and every recursive child of
+        // it) is already covered by its own registered lower region. The
+        // original radius predicate necessarily succeeds at distance zero.
+        if rect.depth < FULL_FROST {
+            return Ok(true);
         }
         let corners = rect_corners(rect).map(|p| direction_at(face, p, self.n));
         let center = direction_at(
@@ -872,19 +1042,77 @@ impl BevelField {
                 * 0.5,
             self.n,
         );
-        // Triangle inequality; factor 2 makes the bound conservative even for
-        // off-centre gnomonic charts near an edge, at negligible near cost.
-        let reach = corners
-            .iter()
+        let reach = corners.iter()
             .map(|&p| p.distance(center) * self.radius_m)
-            .fold(0., f64::max)
-            * 2.0
-            + self.width_m;
-        Ok(self
-            .lowers
-            .iter()
-            .any(|&low| low.distance_m(center, self.n, self.radius_m) <= reach))
+            .fold(0., f64::max) * 2.0 + self.width_m;
+        // Count actual bin and region visits, not the whole scene for every
+        // leaf. The exact distance predicate and scalar reconstruction are
+        // unchanged. No bin miss is allowed to suppress an actual region.
+        let available = MAX_BEVEL_CHECKS.saturating_sub(self.checks);
+        let mut spent = 0usize;
+        let result = (|| {
+            let mut seen = BTreeSet::new();
+            for lower_face in FrostFace::ALL {
+                let Some((x0, x1, y0, y1)) = bevel_cap_bins(
+                    lower_face, center, reach / self.radius_m, self.n,
+                ) else { continue; };
+                let Some(rows) = self.lower_bins.get(&lower_face) else { continue; };
+                for (_, columns) in rows.range(x0..=x1) {
+                    spent = spent.saturating_add(1);
+                    if spent > available { return Err(RefinementError::ComplexityLimit); }
+                    for (_, ids) in columns.range(y0..=y1) {
+                        spent = spent.saturating_add(1);
+                        if spent > available { return Err(RefinementError::ComplexityLimit); }
+                        for &id in ids {
+                            spent = spent.saturating_add(1);
+                            if spent > available { return Err(RefinementError::ComplexityLimit); }
+                            if !seen.insert(id) { continue; }
+                            if self.lowers[id].distance_m(center, self.n, self.radius_m) <= reach {
+                                return Ok(true);
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(false)
+        })();
+        self.checks = self.checks.saturating_add(spent);
+        result
     }
+}
+
+/// Conservative chart interval for every unit vector q with
+/// |q-center| <= chord and q owned by the requested cube chart. On that
+/// chart a_q >= 1/sqrt(3), and
+/// |u(q)-u(c)| = |(q_u-c_u)-u(c)(a_q-a_c)| / a_q.
+/// Hence sqrt(3)*(1+|u(c)|)*chord bounds each ratio-coordinate difference.
+/// Add one grid cell for touching boundaries and floating-point roundoff.
+fn bevel_cap_bins(
+    face: FrostFace, center: DVec3, chord: f64, n: u32,
+) -> Option<(u32, u32, u32, u32)> {
+    let a = face_denom(face, center);
+    let chart_min = 1.0 / 3.0_f64.sqrt();
+    if chord + a < chart_min - 1e-12 { return None; }
+    let max_bin = (n - 1) / BEVEL_REGION_BIN_EDGE;
+    let Some(uv) = raw_face_uv(face, center) else {
+        return Some((0, max_bin, 0, max_bin));
+    };
+    let extent = (DVec2::ONE + uv.abs()) * (3.0_f64.sqrt() * chord + 1e-12);
+    let lo = uv - extent;
+    let hi = uv + extent;
+    if lo.x > 1. || lo.y > 1. || hi.x < -1. || hi.y < -1. {
+        return None;
+    }
+    let bins = |lo: f64, hi: f64| {
+        let start = (((lo.clamp(-1., 1.) + 1.) * 0.5 * n as f64).floor() as u32)
+            .saturating_sub(1).min(n - 1) / BEVEL_REGION_BIN_EDGE;
+        let end = (((hi.clamp(-1., 1.) + 1.) * 0.5 * n as f64).ceil() as u32)
+            .min(n - 1) / BEVEL_REGION_BIN_EDGE;
+        (start, end)
+    };
+    let (x0, x1) = bins(lo.x, hi.x);
+    let (y0, y1) = bins(lo.y, hi.y);
+    Some((x0, x1, y0, y1))
 }
 
 fn bevel_search_rects(t: &RefinementTriangle) -> Result<Vec<FrostCellRect>, RefinementError> {
@@ -896,7 +1124,7 @@ fn bevel_search_rects(t: &RefinementTriangle) -> Result<Vec<FrostCellRect>, Refi
         .ceil() as u32
         + 2;
     if padding > MAX_BEVEL_PADDING {
-        return Err(RefinementError::WorkLimit);
+        return Err(RefinementError::ComplexityLimit);
     }
     let mut out = Vec::new();
     let n = f64::from(t.face_resolution);
@@ -955,7 +1183,7 @@ fn stitched_boundary(poly: &[DVec2]) -> Result<Vec<DVec2>, RefinementError> {
                 continue;
             }
             if hi.saturating_sub(lo) as usize > MAX_REFINED_VERTICES {
-                return Err(RefinementError::WorkLimit);
+                return Err(RefinementError::ComplexityLimit);
             }
             for k in lo..=hi {
                 let t = (k as f64 - a[axis]) / ab[axis];
@@ -967,11 +1195,49 @@ fn stitched_boundary(poly: &[DVec2]) -> Result<Vec<DVec2>, RefinementError> {
         crossings.sort_by(f64::total_cmp);
         crossings.dedup_by(|a, b| (*a - *b).abs() * len <= STITCH_EPS_CELL);
         if out.len() + crossings.len() > MAX_REFINED_VERTICES {
-            return Err(RefinementError::WorkLimit);
+            return Err(RefinementError::ComplexityLimit);
         }
         out.extend(crossings.into_iter().map(|t| a.lerp(b, t)));
     }
     Ok(out)
+}
+
+// The old fan appended three/four new vertices for every clipped face.
+// Intern *identical complete vertex attributes* within this triangle only.
+// Do not merge approximately equal positions, seam normals, or water labels.
+type VertexKey = [u64; 12];
+fn exact_vertex_key(v: &SurfaceVertex) -> VertexKey {
+    let water = match v.water_kind {
+        crate::terrain::WaterKind::Dry => 0,
+        crate::terrain::WaterKind::Wetland => 1,
+        crate::terrain::WaterKind::Lake => 2,
+    };
+    [
+        v.body_position.x.to_bits(), v.body_position.y.to_bits(), v.body_position.z.to_bits(),
+        v.body_normal.x.to_bits(), v.body_normal.y.to_bits(), v.body_normal.z.to_bits(),
+        v.direction.x.to_bits(), v.direction.y.to_bits(), v.direction.z.to_bits(),
+        u64::from(v.uv0[0].to_bits()) | (u64::from(v.uv0[1].to_bits()) << 32),
+        v.support_elevation_m.to_bits(),
+        u64::from(v.moisture.to_bits()) | (water << 32),
+    ]
+}
+
+fn intern_exact_vertex(
+    out: &mut ExactRefinement,
+    intern: &mut HashMap<VertexKey, u32>,
+    vertex: SurfaceVertex,
+) -> Result<u32, RefinementError> {
+    let key = exact_vertex_key(&vertex);
+    if let Some(&index) = intern.get(&key) {
+        return Ok(index);
+    }
+    if out.mesh.vertices.len() >= MAX_REFINED_VERTICES {
+        return Err(RefinementError::ComplexityLimit);
+    }
+    let index = out.mesh.vertices.len() as u32;
+    out.mesh.vertices.push(vertex);
+    intern.insert(key, index);
+    Ok(index)
 }
 
 fn emit_rect(
@@ -980,6 +1246,7 @@ fn emit_rect(
     mut field: Option<&mut BevelField>,
     preserve: [bool; 3],
     out: &mut ExactRefinement,
+    intern: &mut HashMap<VertexKey, u32>,
 ) -> Result<(), RefinementError> {
     let poly = clip_rect(
         &triangle.cell_triangle,
@@ -1009,8 +1276,8 @@ fn emit_rect(
             let m = rect.y0 + h / 2;
             (DepthRect { y1: m, ..rect }, DepthRect { y0: m, ..rect })
         };
-        emit_rect(triangle, a, field.as_deref_mut(), preserve, out)?;
-        return emit_rect(triangle, b, field, preserve, out);
+        emit_rect(triangle, a, field.as_deref_mut(), preserve, out, intern)?;
+        return emit_rect(triangle, b, field, preserve, out, intern);
     }
     // A fan anchored at the *interior* retains every collinear stitched
     // boundary segment. A boundary-anchored fan would silently skip those
@@ -1046,13 +1313,11 @@ fn emit_rect(
             if count < 3 {
                 continue;
             }
-            if out.mesh.vertices.len() + count > MAX_REFINED_VERTICES
-                || out.mesh.indices.len() + 6 > MAX_REFINED_INDICES
-            {
-                return Err(RefinementError::WorkLimit);
+            if out.mesh.indices.len() + (count - 2) * 3 > MAX_REFINED_INDICES {
+                return Err(RefinementError::ComplexityLimit);
             }
-            let first = out.mesh.vertices.len() as u32;
-            for &(p, h) in &cut[..count] {
+            let mut ids = [0u32; 4];
+            for (i, &(p, h)) in cut[..count].iter().enumerate() {
                 let mut v = triangle.refined_vertex(p, rect.depth, h * 255., preserve)?;
                 if h > 0. && h < 1. {
                     let slope = sample(p).slope;
@@ -1061,7 +1326,7 @@ fn emit_rect(
                         (tangent * (0.38 * triangle.nominal_thickness_m)).clamp_length_max(0.30);
                     v.body_normal = (v.body_normal - tilt).normalize_or(v.body_normal);
                 }
-                out.mesh.vertices.push(v);
+                ids[i] = intern_exact_vertex(out, intern, v)?;
             }
             for i in 2..count {
                 let piece = 0.5 * cross(cut[i - 1].0 - cut[0].0, cut[i].0 - cut[0].0).abs();
@@ -1071,7 +1336,7 @@ fn emit_rect(
                 covered += piece;
                 out.mesh
                     .indices
-                    .extend([first, first + i as u32 - 1, first + i as u32]);
+                    .extend([ids[0], ids[i - 1], ids[i]]);
             }
         }
         out.covered_projected_cells2 += covered;
@@ -1091,19 +1356,18 @@ fn emit_rect(
     }
     out.covered_projected_cells2 += area;
     let triangle_count = polygon_len - 2;
-    if out.mesh.vertices.len() + verts.len() > MAX_REFINED_VERTICES
-        || out.mesh.indices.len() + triangle_count * 3 > MAX_REFINED_INDICES
-    {
-        return Err(RefinementError::WorkLimit);
+    if out.mesh.indices.len() + triangle_count * 3 > MAX_REFINED_INDICES {
+        return Err(RefinementError::ComplexityLimit);
     }
-    let first = out.mesh.vertices.len() as u32;
-    out.mesh.vertices.extend(verts);
+    let ids = verts.into_iter()
+        .map(|v| intern_exact_vertex(out, intern, v))
+        .collect::<Result<Vec<_>, _>>()?;
     {
         for i in 1..polygon_len - 1 {
             if cross(points[i] - points[0], points[i + 1] - points[0]).abs() > EPS {
                 out.mesh
                     .indices
-                    .extend([first, first + i as u32, first + i as u32 + 1]);
+                    .extend([ids[0], ids[i], ids[i + 1]]);
             }
         }
     }
@@ -1136,7 +1400,10 @@ pub fn refine_exact(
     let fine = frost.face_resolution() > 8192;
     let search = triangle.shoulder_rects()?;
     let count = search.iter().map(|q| q.cell_count()).sum::<u64>();
-    if max_cells == 0 || count > max_cells.min(MAX_REFINEMENT_CELLS) as u64 {
+    if count > MAX_REFINEMENT_CELLS as u64 {
+        return Err(RefinementError::ComplexityLimit);
+    }
+    if max_cells == 0 || count > max_cells as u64 {
         return Err(RefinementError::WorkLimit);
     }
     let mut rects = Vec::new();
@@ -1146,6 +1413,7 @@ pub fn refine_exact(
         n: triangle.face_resolution,
         radius_m: triangle.radius_m,
         lowers: Vec::new(),
+        lower_bins: BTreeMap::new(),
         checks: 0,
     };
     for search_rect in search {
@@ -1153,9 +1421,6 @@ pub fn refine_exact(
         if fine {
             for &rect in &found {
                 if rect.depth < FULL_FROST {
-                    if field.lowers.len() == MAX_BEVEL_REGIONS {
-                        return Err(RefinementError::WorkLimit);
-                    }
                     for y in rect.y0..rect.y1 {
                         for x in rect.x0..rect.x1 {
                             field.shoulder.add(
@@ -1169,9 +1434,7 @@ pub fn refine_exact(
                             );
                         }
                     }
-                    field
-                        .lowers
-                        .push(BevelRegion::new(search_rect.face, rect, field.n));
+                    field.add_lower(BevelRegion::new(search_rect.face, rect, field.n))?;
                 }
             }
         }
@@ -1184,7 +1447,9 @@ pub fn refine_exact(
         scanned_cells: count as usize,
         clear_projected_cells2: 0.,
         covered_projected_cells2: 0.,
+        reused: false,
     };
+    let mut intern = HashMap::new();
     for rect in rects {
         emit_rect(
             triangle,
@@ -1192,6 +1457,7 @@ pub fn refine_exact(
             if fine { Some(&mut field) } else { None },
             preserve_coarse_edges,
             &mut out,
+            &mut intern,
         )?;
     }
     Ok(out)
@@ -1308,9 +1574,13 @@ pub struct GlobalFrostStats {
     pub deferred_neighbour_refinements: usize,
     /// Refinements that could not finish within the bounded per-triangle work.
     pub deferred_work_refinements: usize,
+    /// A single exact triangle exceeded its hard cell/mesh/search bound.
+    pub deferred_complexity_refinements: usize,
     /// Completed refinements that did not fit the aggregate output mesh cap.
     pub deferred_mesh_refinements: usize,
     pub scanned_refinement_cells: usize,
+    /// Exact triangles admitted from unchanged canonical local tile witnesses.
+    pub reused_refinements: usize,
     pub clear_probes: usize,
     pub refinement_budget_exhausted: bool,
     /// Measured largest actual base triangle edge, not a fine contour claim.
@@ -1341,7 +1611,7 @@ impl GlobalFrostShell {
         frost: &FrostSurface,
         nominal: f64,
     ) -> Result<Self, String> {
-        Self::build_impl(geometry, terrain, frost, nominal, None)
+        Self::build_impl(geometry, terrain, frost, nominal, None, false, MAX_CHUNK_REFINEMENT_CELLS)
     }
     /// Caller can select exact near triangles by cell_rect, dirty tile keys,
     /// observer radius, or retain previous `refined_triangles`. The callback
@@ -1358,7 +1628,36 @@ impl GlobalFrostShell {
             usize,
         ) -> Result<Option<ExactRefinement>, RefinementError>,
     ) -> Result<Self, String> {
-        Self::build_impl(geometry, terrain, frost, nominal, Some(&mut refine))
+        Self::build_impl(geometry, terrain, frost, nominal, Some(&mut refine), false, MAX_CHUNK_REFINEMENT_CELLS)
+    }
+    /// Progressive exact candidate regeneration. The supplied stable original
+    /// order maps camera-prioritized Earth indices to their original IDs. Work
+    /// is bounded per invocation; completed exact tiles survive later retries
+    /// only when their actual canonical shoulder witnesses are unchanged.
+    /// The returned shell is still a CANDIDATE. Caller must retain an already
+    /// published exact resident until all of its previous refinements exist in
+    /// this candidate, and may never declare deferred work exact or current.
+    pub fn build_with_cached_refinement(
+        geometry: &ChunkGeometry,
+        terrain: &ForestTerrain,
+        frost: &FrostSurface,
+        nominal: f64,
+        cache: &mut ExactRefinementCache,
+        original_order: &[usize],
+        mut select: impl FnMut(&RefinementTriangle) -> Result<Option<[bool; 3]>, RefinementError>,
+    ) -> Result<Self, String> {
+        let n = geometry.earth.triangle_count();
+        if original_order.len() != n || original_order.iter().any(|&i| i >= n)
+            || original_order.iter().copied().collect::<BTreeSet<_>>().len() != n
+        {
+            return Err("invalid original exact frost triangle ordering".into());
+        }
+        let mut refine = |triangle: &RefinementTriangle, frost: &FrostSurface, cap| {
+            let Some(preserve) = select(triangle)? else { return Ok(None); };
+            cache.resolve(original_order[triangle.triangle_index], triangle, frost, cap, preserve, &original_order[triangle.triangle_index + 1..])
+                .map(Some)
+        };
+        Self::build_impl(geometry, terrain, frost, nominal, Some(&mut refine), true, MAX_CHUNK_REFINEMENT_CELLS)
     }
     fn build_impl(
         geometry: &ChunkGeometry,
@@ -1366,6 +1665,8 @@ impl GlobalFrostShell {
         frost: &FrostSurface,
         nominal: f64,
         mut refine: Option<&mut Refiner<'_>>,
+        permit_cache_hits: bool,
+        chunk_refinement_budget: usize,
     ) -> Result<Self, String> {
         if terrain.radius_m().to_bits() != frost.radius_m().to_bits() {
             return Err("Forest snow/terrain reference radius mismatch".into());
@@ -1428,8 +1729,7 @@ impl GlobalFrostShell {
         };
         let mut refined_triangles = Vec::new();
         let mut clear_budget = MAX_CLEAR_PROBES_PER_CHUNK;
-        const MAX_CHUNK_REFINEMENT_CELLS: usize = 262_144;
-        let mut remaining = MAX_CHUNK_REFINEMENT_CELLS;
+        let mut remaining = chunk_refinement_budget.min(MAX_CHUNK_REFINEMENT_CELLS);
         let (mut extra_vertices, mut extra_indices) = (0usize, 0usize);
         for (index, tri) in earth.indices.chunks_exact(3).enumerate() {
             let ids = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
@@ -1455,16 +1755,20 @@ impl GlobalFrostShell {
                 )?);
             }
             if let (Some(callback), Some(t)) = (refine.as_mut(), projected.as_ref()) {
-                if remaining > 0 {
+                if remaining > 0 || permit_cache_hits {
+                    if remaining == 0 {
+                        stats.refinement_budget_exhausted = true;
+                    }
                     match callback(t, frost, remaining.min(MAX_REFINEMENT_CELLS)) {
                         Ok(Some(exact)) => {
-                            if exact.scanned_cells > remaining.min(MAX_REFINEMENT_CELLS) {
+                            let charged = if exact.reused { 0 } else { exact.scanned_cells };
+                            if charged > remaining.min(MAX_REFINEMENT_CELLS) {
                                 return Err(
                                     "exact frost refinement exceeded provided chunk budget".into(),
                                 );
                             }
-                            remaining = remaining.saturating_sub(exact.scanned_cells);
-                            stats.scanned_refinement_cells += exact.scanned_cells;
+                            remaining = remaining.saturating_sub(charged);
+                            stats.scanned_refinement_cells += charged;
                             let area = polygon_area(&t.cell_triangle).abs();
                             let sum = exact.clear_projected_cells2 + exact.covered_projected_cells2;
                             if (sum - area).abs() > (area * 1e-8).max(1e-7)
@@ -1486,6 +1790,7 @@ impl GlobalFrostShell {
                                     .indices
                                     .extend(exact.mesh.indices.into_iter().map(|i| first + i));
                                 stats.refined_triangles += 1;
+                                stats.reused_refinements += if exact.reused { 1 } else { 0 };
                                 refined_triangles.push(index);
                                 if exact.covered_projected_cells2 == 0.0 {
                                     stats.omitted_clear_triangles += 1;
@@ -1494,10 +1799,11 @@ impl GlobalFrostShell {
                             }
                         }
                         Ok(None) => {}
-                        Err(error @ (RefinementError::NeedRefinedNeighbor | RefinementError::WorkLimit)) => {
+                        Err(error @ (RefinementError::NeedRefinedNeighbor | RefinementError::WorkLimit | RefinementError::ComplexityLimit)) => {
                             match error {
                                 RefinementError::NeedRefinedNeighbor => stats.deferred_neighbour_refinements += 1,
                                 RefinementError::WorkLimit => stats.deferred_work_refinements += 1,
+                                RefinementError::ComplexityLimit => stats.deferred_complexity_refinements += 1,
                                 RefinementError::InvalidInput => unreachable!(),
                             }
                             // A rejected exact attempt may already have scanned
@@ -1646,7 +1952,7 @@ impl GlobalFrostShell {
                 return Ok(false);
             }
         }
-        let next = Self::build_impl(geometry, terrain, frost, self.nominal, refine)?;
+        let next = Self::build_impl(geometry, terrain, frost, self.nominal, refine, false, MAX_CHUNK_REFINEMENT_CELLS)?;
         *self = next;
         Ok(true)
     }
@@ -2267,6 +2573,141 @@ mod tests {
     }
 
     #[test]
+    fn exact_pending_cache_advances_across_bounded_attempts_without_regression() {
+        let t = terrain();
+        let grid = ChunkGrid::new(12).unwrap();
+        let id = grid.cell_for(up()).unwrap();
+        let g = geometry(&t, grid, id, 2);
+        let mut frost = FrostSurface::new(RADIUS, 64).unwrap();
+        let center = grid.center(id).unwrap();
+        frost.apply_disc(center, 20., 127).unwrap();
+        let face = frost_face(grid.cell_coords(id).unwrap().0).unwrap();
+        let first = RefinementTriangle::new(id, 0, face, triangle_source(&g, 0), &frost, NOMINAL).unwrap();
+        let second = RefinementTriangle::new(id, 1, face, triangle_source(&g, 1), &frost, NOMINAL).unwrap();
+        let budget = first.cell_rect.cell_count().max(second.cell_rect.cell_count()) as usize;
+        assert!((budget as u64) < first.cell_rect.cell_count() + second.cell_rect.cell_count());
+        let mut cache = ExactRefinementCache::default();
+        let mut build = || {
+            let mut refine = |tri: &RefinementTriangle, frost: &FrostSurface, cap| {
+                if tri.triangle_index > 1 { return Ok(None); }
+                cache.resolve(tri.triangle_index, tri, frost, cap, [false; 3], &[]).map(Some)
+            };
+            GlobalFrostShell::build_impl(&g, &t, &frost, NOMINAL, Some(&mut refine), true, budget).unwrap()
+        };
+        let first_pass = build();
+        assert_eq!(first_pass.refined_triangles, vec![0]);
+        assert_eq!(first_pass.stats.deferred_work_refinements, 1);
+        assert!(first_pass.stats.scanned_refinement_cells <= budget);
+        let second_pass = build();
+        assert_eq!(second_pass.refined_triangles, vec![0, 1]);
+        assert_eq!(second_pass.stats.reused_refinements, 1);
+        assert_eq!(second_pass.stats.deferred_work_refinements, 0);
+        assert!(second_pass.stats.scanned_refinement_cells <= budget);
+        let third_pass = build();
+        assert_eq!(third_pass.refined_triangles, vec![0, 1]);
+        assert_eq!(third_pass.stats.reused_refinements, 2);
+        assert_eq!(third_pass.stats.scanned_refinement_cells, 0);
+        assert_eq!(third_pass.shell, second_pass.shell);
+        println!("GLOBAL_SNOW_BOUNDED_RETRY 1->2 exact stable mesh, fresh cells per pass <= {budget}");
+    }
+
+    #[test]
+    fn exact_cache_uses_original_ids_and_invalidates_only_actual_local_changed_tiles() {
+        let t = terrain();
+        let grid = ChunkGrid::new(56).unwrap();
+        let id = grid.cell_for(up()).unwrap();
+        let g = geometry(&t, grid, id, 32);
+        let index = g.earth.triangle_count() / 2;
+        let source = triangle_source(&g, index);
+        let center = source.iter().map(|v| v.body_position).sum::<DVec3>().normalize();
+        let face = frost_face(grid.cell_coords(id).unwrap().0).unwrap();
+        let mut frost = FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        frost.apply_budgeted_disc(center, (0.01 / std::f64::consts::PI).sqrt(), 0.01).unwrap();
+        let tri = RefinementTriangle::new(id, index, face, source, &frost, NOMINAL).unwrap();
+        let mut cache = ExactRefinementCache::default();
+        let first = cache.resolve(index, &tri, &frost, MAX_REFINEMENT_CELLS, [false; 3], &[]).unwrap();
+        let mut reordered = tri.clone();
+        reordered.triangle_index = 0;
+        let hit = cache.resolve(index, &reordered, &frost, 0, [false; 3], &[]).unwrap();
+        assert!(hit.reused);
+        assert_eq!(hit.mesh, first.mesh);
+        assert!(cache.allocated_payload_bytes() > 0);
+        frost.apply_budgeted_disc(-center, (0.01 / std::f64::consts::PI).sqrt(), 0.01).unwrap();
+        let far_hit = cache.resolve(index, &reordered, &frost, 0, [false; 3], &[]).unwrap();
+        assert!(far_hit.reused);
+        assert_eq!(far_hit.mesh, first.mesh);
+        frost.apply_budgeted_disc(center, (0.02 / std::f64::consts::PI).sqrt(), 0.02).unwrap();
+        let current = RefinementTriangle::new(id, index, face, source, &frost, NOMINAL).unwrap();
+        assert_eq!(cache.resolve(index, &current, &frost, 0, [false; 3], &[]).unwrap_err(), RefinementError::WorkLimit);
+        let fresh = cache.resolve(index, &current, &frost, MAX_REFINEMENT_CELLS, [false; 3], &[]).unwrap();
+        assert!(!fresh.reused);
+        assert_ne!(fresh.mesh, first.mesh);
+        cache.clear();
+        assert_eq!(cache.allocated_payload_bytes(), 0);
+    }
+
+    #[test]
+    fn bevel_region_index_preserves_exact_brute_force_decisions_across_cube_seams() {
+        let n = FINE_FACE_RESOLUTION;
+        let mut field = BevelField {
+            width_m: round::R,
+            n,
+            radius_m: RADIUS,
+            lowers: Vec::new(),
+            lower_bins: BTreeMap::new(),
+            shoulder: round::Shoulder::default(), checks: 0,
+        };
+        // Include sparse/highly fragmented canonical rectangles on all
+        // charts, including the edges and corners which share the sphere.
+        for face in FrostFace::ALL {
+            for i in 0..96u32 {
+                let x = if i % 2 == 0 { 0 } else { n - 1 };
+                let y = if i % 3 == 0 { n - 1 } else { n / 2 + i };
+                field.add_lower(BevelRegion::new(face, DepthRect { x0:x, x1:x+1, y0:y, y1:y+1, depth:0 }, n)).unwrap();
+            }
+        }
+        assert!(field.lowers.len() > 512);
+        let mut yes = 0;
+        let mut no = 0;
+        for face in FrostFace::ALL {
+            for x in [0, 8, 64, n/2, n-64, n-8, n-1] {
+                for y in [0, n/2-2, n/2+32, n/2+128, n-1] {
+                    let rect = DepthRect { x0:x, x1:x+1, y0:y, y1:y+1, depth:FULL_FROST };
+                    let corners = rect_corners(rect).map(|p| direction_at(face,p,n));
+                    let center = direction_at(face, DVec2::new(x as f64 + 0.5,y as f64 + 0.5), n);
+                    let reach = corners.iter().map(|p| p.distance(center)*RADIUS).fold(0., f64::max)*2. + round::R;
+                    let brute = field.lowers.iter().any(|r| r.distance_m(center,n,RADIUS) <= reach);
+                    let indexed = field.affects(face,rect).unwrap();
+                    assert_eq!(indexed, brute, "face {face:?}, rect ({x}, {y})");
+                    if indexed { yes+=1; } else { no+=1; }
+                }
+            }
+        }
+        assert!(yes > 0 && no > 0);
+        assert!(field.checks < MAX_BEVEL_CHECKS);
+        println!("GLOBAL_SNOW_BEVEL_REGION_INDEX regions={} affected={yes} unaffected={no} checks={}",field.lowers.len(),field.checks);
+    }
+
+    #[test]
+    fn exact_vertex_interning_does_not_merge_different_attributes() {
+        let t = terrain();
+        let grid = ChunkGrid::new(12).unwrap();
+        let g = geometry(&t, grid, grid.cell_for(up()).unwrap(), 2);
+        let vertex = g.earth.vertices[0];
+        let mut out = ExactRefinement {
+            mesh: SurfaceMeshData::default(), scanned_cells:0, clear_projected_cells2:0.,
+            covered_projected_cells2:0., reused:false,
+        };
+        let mut intern = HashMap::new();
+        assert_eq!(intern_exact_vertex(&mut out,&mut intern,vertex).unwrap(),0);
+        assert_eq!(intern_exact_vertex(&mut out,&mut intern,vertex).unwrap(),0);
+        let mut changed = vertex;
+        changed.moisture = if vertex.moisture==0. {1.} else {0.};
+        assert_eq!(intern_exact_vertex(&mut out,&mut intern,changed).unwrap(),1);
+        assert_eq!(out.mesh.vertices, vec![vertex,changed]);
+    }
+
+    #[test]
     fn deferred_exact_triangles_are_not_reported_as_refined_even_after_clear_proof() {
         let t = terrain();
         let grid = ChunkGrid::new(12).unwrap();
@@ -2278,12 +2719,14 @@ mod tests {
             match tri.triangle_index {
                 0 => Err(RefinementError::NeedRefinedNeighbor),
                 1 => Err(RefinementError::WorkLimit),
+                2 => Err(RefinementError::ComplexityLimit),
                 _ => Ok(None),
             }
         }).unwrap();
-        assert_eq!(shell.stats.deferred_refinements, 2);
+        assert_eq!(shell.stats.deferred_refinements, 3);
         assert_eq!(shell.stats.deferred_neighbour_refinements, 1);
         assert_eq!(shell.stats.deferred_work_refinements, 1);
+        assert_eq!(shell.stats.deferred_complexity_refinements, 1);
         assert_eq!(shell.stats.deferred_mesh_refinements, 0);
         assert_eq!(shell.stats.omitted_clear_triangles, g.earth.triangle_count());
         assert!(shell.refined_triangles.is_empty());

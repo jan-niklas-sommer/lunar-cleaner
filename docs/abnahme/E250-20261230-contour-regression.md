@@ -24,3 +24,70 @@ Do not treat `prove_clear` as proof that the fine displayed contour is empty: `p
 * `cargo test --lib deferred_exact_triangles_are_not_reported_as_refined_even_after_clear_proof` and `cargo test --lib exact_refinement_touching_coarse_edge_defers_until_neighbor_is_ready`, followed by the existing fine contour/chunk-seam tests.
 * Replay the exact E339 proof generating `ChunkId(353)` with its pinned source commit, same world seed/target/actions and a captured start-to-exit native log. Record prior/candidate IDs, individual deferral counts, exhausted flag, actual pending/ready state, mesh activation and seam evidence. Confirm no fatal exit, no loss of authoritative thaw, successful bounded convergence, no visible re-freeze/cracks, and no new authority increments for already cleared areas.
 * Repeat the manual chunk sequence with the original reproducible action stream where available. Do not close E247/E250 solely on a source check or lack of process crash: deferred pending state without eventual exact convergence remains a failing visual gate.
+
+## 23:04 CET corrective candidate (still unverified)
+
+Claude's pinned E339 handoff `36ae36d0` documents the deterministic
+`ChunkId(352)` reproduction with the new individual counters:
+previous `[700,701,702]`, candidate `[700,701]`, neighbor 0, work 3,
+mesh 0, budget exhausted true, four 1 m² heat actions. Its later
+local increased-budget attempt (`20261230-225340295-out.log` in the
+E339 playtest output) still failed: 16 prior IDs, candidate missing 820/821,
+neighbor 0, work 5, mesh 1, chunk budget not exhausted. Thus increasing
+one global cap is not the corrective design.
+
+Source package in the Core candidate:
+
+- Progressive exact candidate cache keyed by the original Earth triangle
+  IDs rather than aim-priority ordering. Each entry checks the same three
+  source vertices, model parameters and edge policy, canonical corner depths
+  and exact immutable tile values over the entire shoulder search (including
+  other cube charts). No digest collision, approximate tile classification,
+  historical lifetime list or continuation of a foreign world.
+- Cache hits preserve the original exact coverage witness, do not consume
+  the expensive fresh generation budget and are separately reported.
+  This permits a bounded multi-pass reconstruction without restarting every
+  already finished triangle every frame. Stamps are conservative whole-tile
+  witnesses; unrelated changes outside its tile set keep an entry valid,
+  any changed tile invalidates it. The original 262,144 fresh cells per chunk
+  pass and 65,536 per triangle remain fixed. Cache admission tracks actual
+  cloned vertex/index vector capacity, no more than existing aggregate
+  262,144/1,572,864 limits; tile witness payload/capacity <= 8 MiB with at most
+  8,192 metadata entries. Lower-priority candidate cache entries may be
+  evicted for published-priority ones. Transient cache is not canonical Frost.
+- Bit-exact complete vertex interning within each exact triangle eliminates
+  repeated fan vertices without positional quantization, normal smoothing,
+  triangle loss or material changes. Index/vertex hard limits remain.
+- The previous arbitrary 512 lower-region ceiling and exhaustive per-leaf
+  region scans are replaced by local 16-canonical-cell bin indexing across
+  all cube charts. The bin query is a conservative spherical cap projection;
+  the former exact region-distance narrow predicate is unchanged. Canonical
+  partial/clear rectangles already belong to a lower region. Lower rectangle
+  count and bin memberships are bounded by scanned cells, narrow query
+  work remains capped at 2,000,000 actual row/bin/region visits. This allows
+  larger legitimate contours without automatically spending the old full
+  region set for every leaf.
+- New diagnostic `deferred_complexity_refinements` distinguishes intrinsic
+  per-triangle hard limits from pass budget/query deferral. No failed,
+  unresolved, stale or coarse-clear result counts as exact. The central
+  pending path must ensure bounded retries and keep the last complete
+  resident until all already-published exact IDs can be recovered. The
+  remaining hard aggregate geometry cap or an actual intrinsic complexity
+  cap can still block convergence at pathological density; neither may be
+  ignored or reported as abnahmebereit.
+
+Four new focused regression tests: progressive two-triangle recovery
+(across a deliberately insufficient single-pass budget, stable final mesh),
+stable original-index cache and real local versus remote canonical changes,
+spatial index compared to the prior brute-force predicate at cube seams with
+>512 regions, and bit-exact attribute-aware vertex interning. The original
+deferred-exact test now distinguishes all counters including intrinsic
+complexity.
+
+Actual verification by this worker: Rust parser via rustfmt and git diff
+whitespace checks only; compiler lane is coordinated by the parent.
+No CPU test execution or native success claimed here. Required next checks:
+all `global_frost_render` CPU tests plus exact E339 proof replay, including
+the stronger late trial and actual normal game action stream; record
+bounded recovery, eventual readiness, exact retained IDs and no visible
+contour regression. E247/E339/E250 remain open.
