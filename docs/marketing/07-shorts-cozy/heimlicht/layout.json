@@ -1,0 +1,161 @@
+{
+  "05-heimlicht": {
+    "title": "Bei uns brennt noch Licht.",
+    "type": "Waldplanet · Durch die offene Tür der Fischerhütte",
+    "size": [
+      1080,
+      1920
+    ],
+    "safe": [
+      96,
+      269,
+      900,
+      1248
+    ],
+    "logo": [
+      "hell",
+      366,
+      298,
+      326
+    ],
+    "de": [
+      "Bei uns brennt",
+      "noch Licht."
+    ],
+    "en": [
+      "We left",
+      "a light on."
+    ],
+    "lines": {
+      "de": [
+        [
+          526,
+          527,
+          125,
+          699,
+          "#FFF1CF",
+          19
+        ],
+        [
+          530,
+          678,
+          161,
+          698,
+          "#FFB678",
+          26
+        ]
+      ],
+      "en": [
+        [
+          526,
+          535,
+          128,
+          536,
+          "#FFF1CF",
+          19
+        ],
+        [
+          529,
+          692,
+          155,
+          687,
+          "#FFB678",
+          26
+        ]
+      ]
+    },
+    "angle": 0,
+    "subjects": {
+      "Kaminfeuer und Holzscheite": [
+        391,
+        829,
+        710,
+        1120
+      ]
+    },
+    "take": "zwei10-guest",
+    "frame": 1025,
+    "sha256": "e6098dc2a09339da2089b1f983b90e836384c8c80233190d4592022f35bda68e"
+  },
+  "05-heimlicht-b": {
+    "title": "Bei uns brennt noch Licht.",
+    "type": "Waldplanet · Licht im Giebel an der Wegkreuzung",
+    "size": [
+      1080,
+      1920
+    ],
+    "safe": [
+      96,
+      269,
+      900,
+      1248
+    ],
+    "logo": [
+      "hell",
+      340,
+      293,
+      335
+    ],
+    "de": [
+      "Bei uns brennt",
+      "noch Licht."
+    ],
+    "en": [
+      "We left",
+      "a light on."
+    ],
+    "lines": {
+      "de": [
+        [
+          504,
+          519,
+          111,
+          697,
+          "#FFF1CF",
+          28
+        ],
+        [
+          506,
+          641,
+          132,
+          610,
+          "#FFB678",
+          48
+        ]
+      ],
+      "en": [
+        [
+          502,
+          523,
+          110,
+          440,
+          "#FFF1CF",
+          18
+        ],
+        [
+          504,
+          646,
+          128,
+          598,
+          "#FFB678",
+          37
+        ]
+      ]
+    },
+    "angle": 0,
+    "subjects": {
+      "Beide Rundfenster, Tür und Veranda": [
+        237,
+        714,
+        856,
+        1181
+      ]
+    },
+    "take": "spurabend2",
+    "frame": 407,
+    "sha256": "d0bca9f3888a95fb6b4a3d6c5afa9cabad0d296653d4fdb66e69223370003ae8",
+    "himmel": true,
+    "tinte": "#0B272B",
+    "erhalt_ab_zeile": 714
+  }
+}

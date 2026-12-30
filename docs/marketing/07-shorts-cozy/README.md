@@ -21,6 +21,23 @@ A macht das kleine Tier auf dem Telefon sofort erkennbar. B schenkt dem spätere
 
 Die separat gekennzeichnete Reihe steht unter `internal/homebase-study/`. Dort liegen sechs Filme als `intern/wohnstudie-ofen-{a,b}-{de,en,clean}.mp4`, jeweils 600 Bilder. Alle sechs messen −14,35 LUFS-I und −2,72 dBTP. Aufnahmen und Modellzustände tragen die Herkunft `complete_internal`. Das [Titelbild 05](cover/README.md) und seine Varianten unter `cover/intern/05-ofen-*.png` unterliegen derselben Sperre.
 
+## 05 · Bei uns brennt noch Licht
+
+**Eigenständige Dorfversion aus Feldbuch-Partien.** Für die Kampagnenvorschau ist diese Fassung vorgesehen. Die Putzszene oben bleibt davon getrennt. Das Feuer brennt bereits bei der Ankunft. Die Aufnahme verspricht weder Bewohner noch ein Entzünden des Kamins.
+
+![Blick über den frisch freigelegten Weg zum runden Fenster der Fischerhütte](heimlicht/kontakt-b.jpg)
+
+| Filmbilder | Szene |
+| --- | --- |
+| 0–59 | [A · Bei uns brennt noch Licht.](schnitt/heimlicht-a.json) eröffnet dicht am Kamin, `zwei10-guest` 963–1022. [B · Das Licht da hinten.](schnitt/heimlicht-b.json) zeigt dieselbe Fischerhütte von draußen, `glimmenp1` 150–209. |
+| 60–244 | `holzweg01` 322–506 führt in einem Zug um den Fensterrahmen. Erst verschwindet der linke Zapfen, dann der rechte. Das feine Knirschen kommt vor dem hellen Zischen. |
+| 245–379 | `spurabend1` 283–347 und `spurabend2` 348–417. Bei der zweiten Klavierphrase wechselt der Blick vom Schnee auf den braunen Weg zwischen den Grasflächen. Das ist ein Schnitt zwischen zwei Ständen der [Dorfstrecke](../04-short-incremental/nachweis/anschluss/dorf/kette.md). |
+| 380–569 | `zwei10-host` 746–814 und `zwei10-guest` 923–1043 wechseln zeitlich versetzt vom Fischschild über der Tür zum Kamin. Beide Kameras gehören zur selben V12-Partie. |
+
+In der ersten Fassung sprang der Blick mitten im Fenster auf einen anderen Winkel. Jetzt bleibt er am Holz, bis beide Zapfen geschmolzen sind. Das trockene Knacken war im ersten Mix zu hart. Drei Mischungen später lässt das Klavier lange Pausen für die beiden Schrittebenen, den Wind und die Vögel. Der Klavieranschlag und das Knistern behalten ihre eigene Lautstärkekurve. Eine gemeinsame Hüllkurve fängt nur die Spitzen der Stereosumme ab.
+
+Die sechs `intern/heimlicht-{a,b}-{de,en,clean}.mp4` dauern jeweils 19 Sekunden und messen −14,31 LUFS-I bei −2,05 dBTP. Die Ruhe am Fenster und bei der Hütte ist kein verlorenes Bild. Der Blick läuft auf der originalen Kameraachse weiter. Die beiden [Cover](heimlicht/README.md) verwenden das echte Feuer und die freigelegte Erde am Abend. `music/fenster.wav` und `geraeusche/glut.wav` sind eigens mit Sound erzeugt. Schritte, Wind, Vogelrufe und Werkzeug stammen aus dem Projekt. Die Dorfaufnahmen vor und nach dem Aufwärmen entstanden mit der Bank `bots` auf `cb182690`, die Fenster- und V12-Aufnahmen mit `wald` auf `546b4eb0`. Keine Montage der Katze ins Dorf.
+
 ## 06 · Eine ganze kleine Welt
 
 | 21 Sekunden | Blick | Originale |
@@ -40,8 +57,8 @@ Sechs Filme unter `intern/welt-{a,b}-{de,en,clean}.mp4`, jeweils 630 Bilder. A m
 ## Quellen, Schnitt und Prüfung
 
 - Ab `F:/Eisplanet-Marketing-20261230/Eisplanet-Intern/07-shorts-cozy/` öffnen. Die [Dateiliste](filme.csv) nennt Messungen, Berichte und Prüfsummen. Beide Pakete enthalten `projekte/` mit Bildzuordnung, EDL, Titelgrafiken und Tonspuren, `standbilder/` mit den Schlussbildern, SRT in Deutsch und Englisch neben den H.264-Filmen und `pruefung/` mit technischen Belegen. Jede Fassung ist 1080 × 1920 groß bei 30 fps mit Stereo-AAC bei 48 kHz. Die SRT sind für die textfreie Ausgabe bestimmt.
-- [Aufnahmebuch](../02-capture/README.md) und [Schnittanleitung](../02-capture/werkstatt.md). Originale in `02-capture/raw/` aus dem isolierten Kameraarchiv zum Main-Stand `546b4eb0`. Getrennte Aufnahmesitzungen. [Modelle und Materialien](../02-capture/herkunft/README.md), [Originalgeräusche](../02-capture/audio/README.md), Fira Sans und Fira Mono unter SIL OFL in `02-capture/fonts/`, [eigene Wortmarke](../09-key-art/README.md).
-- Eigene Sound-Generierungen für diese Filme. `music/koerbchen.wav` trägt 05, `music/ufer.wav` trägt 06. `geraeusche/glut.wav` liefert das zusätzliche Kaminfeuer für 05 und den Einstieg B von 06. Die Aufträge stehen in den gleichnamigen JSON-Dateien. Die Nachvertonung kombiniert diese Quellen mit den Spiellauten. Jeder Einsatz ist im jeweiligen `ton/session.json` verzeichnet.
-- Die vier Bildfolgen wurden in zeitlicher Folge gesichtet, der Exportton jeder eigenen Mischung bis zum Ende gehört. Die drei Sprachfassungen jedes Einstiegs verwenden die gleichen AAC-Pakete. Zusätzliche Sichtprüfung von Schrift, Wange, Korbrand, Pilz und Schlussbild in verkleinerter Ansicht. Alle zwölf Filme vollständig dekodiert und im lokalen Browser in voller Länge am Desktop sowie stumm im simulierten Telefonfenster mit 390 × 844 Pixeln abgespielt. Kein verlorenes oder beschädigtes Bild im Browserbericht unter `pruefung/player/`. Keine Messung auf einem physischen Telefon.
+- [Aufnahmebuch](../02-capture/README.md) und [Schnittanleitung](../02-capture/werkstatt.md). Originale in `02-capture/raw/` aus dem isolierten Kameraarchiv zu den genannten Main-Ständen, für 06 und die Wohnraumstudie `546b4eb0`. Getrennte Aufnahmesitzungen. [Modelle und Materialien](../02-capture/herkunft/README.md), [Originalgeräusche](../02-capture/audio/README.md), Fira Sans und Fira Mono unter SIL OFL in `02-capture/fonts/`, [eigene Wortmarke](../09-key-art/README.md).
+- Eigene Sound-Generierungen für diese Filme. `music/koerbchen.wav` trägt die Wohnstudie, `music/ufer.wav` trägt 06. `geraeusche/glut.wav` liefert das zusätzliche Kaminfeuer für 05 und den Einstieg B von 06. Die Aufträge stehen in den gleichnamigen JSON-Dateien. Die Nachvertonung kombiniert diese Quellen mit den Spiellauten. Jeder Einsatz ist im jeweiligen `ton/session.json` verzeichnet.
+- Die sechs Bildfolgen wurden in zeitlicher Folge gesichtet, der Exportton jeder eigenen Mischung bis zum Ende gehört. Die drei Sprachfassungen jedes Einstiegs verwenden die gleichen AAC-Pakete. Zusätzliche Sichtprüfung von Schrift, Wange, Korbrand, Pilz und Schlussbild in verkleinerter Ansicht. Alle achtzehn Filme vollständig dekodiert und im lokalen Browser in voller Länge am Desktop sowie stumm im simulierten Telefonfenster mit 390 × 844 Pixeln abgespielt. Kein verlorenes oder beschädigtes Bild im Browserbericht unter `pruefung/player/`. Keine Messung auf einem physischen Telefon.
 
 **Offen** bleiben der [reguläre HD-Start](../02-capture/kernteam.md), integrierter Spielton, aktuelle Wald- und Wasserdarstellung und die tatsächliche Begegnung mit der Katze in einem wieder freigelegten Dorf im normalen Spiel. Vor jeder Produktverwendung neu drehen. Playtest-Feedback ausstehend.

@@ -1,0 +1,1012 @@
+{
+  "auftrag": "E316 · Titelbild",
+  "status": "internal_only",
+  "title_final": false,
+  "ablage": "Eisplanet-Intern/07-shorts-cozy/heimlicht/cover",
+  "motive": {
+    "05-heimlicht": {
+      "titel": "Bei uns brennt noch Licht.",
+      "art": "Waldplanet · Durch die offene Tür der Fischerhütte",
+      "ebenen": [
+        "kamera",
+        "licht",
+        "grund",
+        "arbeitstitel",
+        "kante-de",
+        "titel-de",
+        "kante-en",
+        "titel-en"
+      ],
+      "textreserve": [
+        96,
+        269,
+        900,
+        1248
+      ],
+      "satzgrenzen": {
+        "arbeitstitel": [
+          371,
+          301,
+          687,
+          395
+        ],
+        "kante-de": [
+          171,
+          442,
+          883,
+          726
+        ],
+        "titel-de": [
+          176,
+          447,
+          878,
+          704
+        ],
+        "kante-en": [
+          178,
+          432,
+          877,
+          751
+        ],
+        "titel-en": [
+          185,
+          438,
+          870,
+          728
+        ]
+      },
+      "motivreserve": [
+        96,
+        269,
+        900,
+        1248
+      ],
+      "motivgrenzen_manuell": {
+        "Kaminfeuer und Holzscheite": [
+          391,
+          829,
+          710,
+          1120
+        ]
+      },
+      "pruefung": {
+        "clean": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.0,
+          "ora_max_rgb_abweichung_8bit": 0,
+          "motivfelder_pixelidentisch": true
+        },
+        "de": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.27751,
+          "ora_max_rgb_abweichung_8bit": 3,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 50110,
+            "min": 7.124,
+            "p01": 7.224,
+            "median": 11.319
+          }
+        },
+        "en": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.27909,
+          "ora_max_rgb_abweichung_8bit": 3,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 48906,
+            "min": 7.124,
+            "p01": 7.224,
+            "median": 10.769
+          }
+        },
+        "de-ohne-marke": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.281,
+          "ora_max_rgb_abweichung_8bit": 3,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 50110,
+            "min": 7.124,
+            "p01": 7.224,
+            "median": 11.319
+          }
+        },
+        "en-ohne-marke": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.28259,
+          "ora_max_rgb_abweichung_8bit": 3,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 48906,
+            "min": 7.124,
+            "p01": 7.224,
+            "median": 10.769
+          }
+        }
+      }
+    },
+    "05-heimlicht-b": {
+      "titel": "Bei uns brennt noch Licht.",
+      "art": "Waldplanet · Licht im Giebel an der Wegkreuzung",
+      "ebenen": [
+        "kamera",
+        "licht",
+        "grund",
+        "arbeitstitel",
+        "kante-de",
+        "titel-de",
+        "kante-en",
+        "titel-en"
+      ],
+      "textreserve": [
+        96,
+        269,
+        900,
+        1248
+      ],
+      "satzgrenzen": {
+        "arbeitstitel": [
+          345,
+          297,
+          670,
+          393
+        ],
+        "kante-de": [
+          147,
+          435,
+          863,
+          709
+        ],
+        "titel-de": [
+          152,
+          439,
+          858,
+          687
+        ],
+        "kante-en": [
+          204,
+          435,
+          797,
+          703
+        ],
+        "titel-en": [
+          209,
+          440,
+          792,
+          682
+        ]
+      },
+      "motivreserve": [
+        96,
+        269,
+        900,
+        1248
+      ],
+      "motivgrenzen_manuell": {
+        "Beide Rundfenster, Tür und Veranda": [
+          237,
+          714,
+          856,
+          1181
+        ]
+      },
+      "pruefung": {
+        "clean": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.0,
+          "ora_max_rgb_abweichung_8bit": 0,
+          "motivfelder_pixelidentisch": true
+        },
+        "de": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.04857,
+          "ora_max_rgb_abweichung_8bit": 3,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 43098,
+            "min": 7.585,
+            "p01": 7.691,
+            "median": 13.989
+          }
+        },
+        "en": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.04979,
+          "ora_max_rgb_abweichung_8bit": 3,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 34786,
+            "min": 7.585,
+            "p01": 7.691,
+            "median": 11.547
+          }
+        },
+        "de-ohne-marke": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.04885,
+          "ora_max_rgb_abweichung_8bit": 3,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 43098,
+            "min": 7.585,
+            "p01": 7.691,
+            "median": 13.989
+          }
+        },
+        "en-ohne-marke": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.05007,
+          "ora_max_rgb_abweichung_8bit": 3,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 34786,
+            "min": 7.585,
+            "p01": 7.691,
+            "median": 11.547
+          }
+        }
+      },
+      "pixelidentisch_ab_y": 714
+    }
+  },
+  "quellen": {
+    "auftrag": "E316 · Dorfmotiv intern",
+    "bildquellen": {
+      "bilder/05-heimlicht.png": {
+        "quelle": "captures/zwei10-guest/f-0001025.png",
+        "sha256": "e6098dc2a09339da2089b1f983b90e836384c8c80233190d4592022f35bda68e",
+        "bytes": 2305816,
+        "take": "zwei10-guest",
+        "frame": 1025,
+        "fps": 30,
+        "lokaler_beleg": "logs/zwei10-guest.log",
+        "aufnahme_sha256": "b684c606b0570ce9f5181f7b36aa27bd142d1e6542f0c4d5b5ece8ae2be8e0c2",
+        "bank": "wald",
+        "asset_manifest_sha256": "1473b75d03c9d85d50d945910c918cde19454b0ed9c8dda6c33eca9382046def",
+        "quellstand": "546b4eb0593f4ee735841e65fee639b0b3eb05a2",
+        "exe_sha256": "58265e77b64bb462a1e361e98c4b419a359e720eeb5e61b0f41513d7e99b08ee",
+        "kompatibilitaetsfassung": true,
+        "wohnstudie": false,
+        "modus": "guest",
+        "profil": "V12",
+        "start": 285,
+        "beide_takte": [
+          1020,
+          1049
+        ],
+        "welt_praefix": "85c25e6c9cee8308",
+        "buchung": 13,
+        "maske_praefix": "b299cb3db9ecb67b",
+        "archiv": "02-capture/raw/zwei10-guest/f-0001025.png",
+        "build": "korn",
+        "archiv_index_sha256": "fcc7ed708269f61daac716ab78d6d45be17807333d9e84a29881eb3840dcd582"
+      },
+      "bilder/05-heimlicht-b.png": {
+        "quelle": "captures/spurabend2/f-0000407.png",
+        "sha256": "d0bca9f3888a95fb6b4a3d6c5afa9cabad0d296653d4fdb66e69223370003ae8",
+        "bytes": 2421150,
+        "take": "spurabend2",
+        "frame": 407,
+        "fps": 30,
+        "lokaler_beleg": "logs/spurabend2.log",
+        "aufnahme_sha256": "e11c855ba0ea42a9344398d22d4b318d85cbb968f8be937b680c937413acf9d1",
+        "bank": "bots",
+        "asset_manifest_sha256": "da33b72ba7e00ceddd5c7ee4c069920e11a13885ef19d2b70b04445ffed258bd",
+        "quellstand": "cb18269055c43aba87b0616dcf756e516700c02a",
+        "exe_sha256": "2d0c24d50c6a44a23a2a5b849d764a1c3484528d274fa4201d30646709d61c29",
+        "kompatibilitaetsfassung": true,
+        "wohnstudie": false,
+        "modus": "rail",
+        "kameratakt": 355,
+        "buchung": 8916,
+        "fortsetzung": "angerdorf03b",
+        "spielstand_sha256": "bd6bc1ab69adb9c42583de69e983d0a7fd168b2b2e86687ca21a8635c8dcd5aa",
+        "dorfweg": {
+          "ab": "eisern16",
+          "erste_buchung": 7829,
+          "letzte_buchung": 8916,
+          "anzahl": 1088,
+          "letzte_flaeche_m2": "1383.7643797271",
+          "abschnitte": [
+            {
+              "take": "angerdorf01",
+              "uebernommen_von": "eisern16",
+              "eingang_sha256": "acf7c8ffcf91de50710a6463403df205f3ef74e367b6c42ecf3a06cf22e08a6e",
+              "ausgang_sha256": "ebe4e89ca6ffe7a7c90a4e4b58d7f7fc06224ce16903101c1c3432eed46ec817",
+              "erste_buchung": 7829,
+              "letzte_buchung": 8088
+            },
+            {
+              "take": "angerdorf01b",
+              "uebernommen_von": "angerdorf01",
+              "eingang_sha256": "ebe4e89ca6ffe7a7c90a4e4b58d7f7fc06224ce16903101c1c3432eed46ec817",
+              "ausgang_sha256": "12c7105911394b0f7580d0fd52d895de76f3991219050141140d12e0997c3df0",
+              "erste_buchung": 8089,
+              "letzte_buchung": 8188
+            },
+            {
+              "take": "angerdorf01c",
+              "uebernommen_von": "angerdorf01b",
+              "eingang_sha256": "12c7105911394b0f7580d0fd52d895de76f3991219050141140d12e0997c3df0",
+              "ausgang_sha256": "8a05a8a47d3d06b8874376cf0a6bde05f16e58245930a0f6e36277fd1590bd63",
+              "erste_buchung": 8189,
+              "letzte_buchung": 8239
+            },
+            {
+              "take": "angerdorf02",
+              "uebernommen_von": "angerdorf01c",
+              "eingang_sha256": "8a05a8a47d3d06b8874376cf0a6bde05f16e58245930a0f6e36277fd1590bd63",
+              "ausgang_sha256": "d629ecab13d694b8e667e5ece16184681bc01974cde199a13fe458f97b87f126",
+              "erste_buchung": 8240,
+              "letzte_buchung": 8504
+            },
+            {
+              "take": "angerdorf03",
+              "uebernommen_von": "angerdorf02",
+              "eingang_sha256": "d629ecab13d694b8e667e5ece16184681bc01974cde199a13fe458f97b87f126",
+              "ausgang_sha256": "0a59e6da2368b7f460bee56f1a450e30cefc8635f59901920f83ddbc21d76511",
+              "erste_buchung": 8505,
+              "letzte_buchung": 8750
+            },
+            {
+              "take": "angerdorf02b",
+              "uebernommen_von": "angerdorf03",
+              "eingang_sha256": "0a59e6da2368b7f460bee56f1a450e30cefc8635f59901920f83ddbc21d76511",
+              "ausgang_sha256": "dcdf0ab665115efde06fe3a2cfaa4af5cffb03a4c6dc210ee14ede5991ef146e",
+              "erste_buchung": 8751,
+              "letzte_buchung": 8853
+            },
+            {
+              "take": "angerdorf03b",
+              "uebernommen_von": "angerdorf02b",
+              "eingang_sha256": "dcdf0ab665115efde06fe3a2cfaa4af5cffb03a4c6dc210ee14ede5991ef146e",
+              "ausgang_sha256": "bd6bc1ab69adb9c42583de69e983d0a7fd168b2b2e86687ca21a8635c8dcd5aa",
+              "erste_buchung": 8854,
+              "letzte_buchung": 8916
+            }
+          ]
+        },
+        "archiv": "02-capture/raw/spurabend2/f-0000407.png",
+        "build": "hofbau",
+        "archiv_index_sha256": "df5d57886c778099168c0b94556d161a57e7d030846f55c5e756da073a653bcc"
+      },
+      "E318/eisplanet-breit-hell.svg": {
+        "quelle": "Eisplanet-Intern/09-key-art/lettering/eisplanet-breit-hell.svg",
+        "sha256": "f683d7a07c34f259b25f8ee48a3de3d394b8074ab85b1914c09e8f7b91a2646a",
+        "bytes": 9279,
+        "art": "SVG"
+      },
+      "schrift/FiraSans-Bold.ttf": {
+        "quelle": "capture/assets/fonts/FiraSans-Bold.ttf",
+        "sha256": "74b477a3e2b7c745e6dac8c01764c8fd82e53763b47ef1eccd24dce36d2ff71f",
+        "bytes": 473876,
+        "lizenz": "SIL OFL 1.1"
+      },
+      "schrift/FiraSans-License.txt": {
+        "quelle": "capture/assets/fonts/FiraSans-License.txt",
+        "sha256": "35ec788cc2563811b2c6547847233f64cf48a8af86f05de6316f431d74937300",
+        "bytes": 4465,
+        "lizenz": "SIL OFL 1.1"
+      },
+      "schrift/QUELLE.md": {
+        "quelle": "capture/assets/fonts/QUELLE.md",
+        "sha256": "54d2e64637c1e8953589140906861c18ad57968bfbed1fcacc975f818fe1358d",
+        "bytes": 507,
+        "lizenz": "SIL OFL 1.1"
+      }
+    }
+  },
+  "dateien": [
+    {
+      "pfad": "bearbeitung/beschnitt-b.jpg",
+      "bytes": 220141,
+      "sha256": "f967a7dffd87579b8ac9fb0ac8771fc8cbbb16c0248866835cb23d79945e9f48",
+      "pixel": [
+        960,
+        1109
+      ]
+    },
+    {
+      "pfad": "bearbeitung/beschnitt.jpg",
+      "bytes": 213297,
+      "sha256": "b3dd285ed211264d9e6886a5d2c2bad699662a2fc17eb6a28c093e142c562fab",
+      "pixel": [
+        960,
+        1109
+      ]
+    },
+    {
+      "pfad": "bearbeitung/cover.py",
+      "bytes": 5296,
+      "sha256": "ee2a91dc4a84d1373f37ed50c614ad1e722359d6af9407b965bc3065ac4cbdd0"
+    },
+    {
+      "pfad": "bearbeitung/gestaltung.py",
+      "bytes": 3215,
+      "sha256": "332c8a22f37f796e56fb6ac6e52cd97271fce317cddfe59fb05a670fb74dad64"
+    },
+    {
+      "pfad": "bearbeitung/kontakt-b.jpg",
+      "bytes": 187799,
+      "sha256": "28b4c399722fef3d3fbbfadaec64a832f2ce592326f02eea0a9ab64031de46dc",
+      "pixel": [
+        960,
+        1086
+      ]
+    },
+    {
+      "pfad": "bearbeitung/kontakt.jpg",
+      "bytes": 208387,
+      "sha256": "981aa1b1323f93939337ae0acf9f38d5391420cc89ccc5fd510535d306a7562d",
+      "pixel": [
+        960,
+        1086
+      ]
+    },
+    {
+      "pfad": "bearbeitung/layout.json",
+      "bytes": 2524,
+      "sha256": "4601cffefbada55dbceb2e60c770f461fb522b952fde03d35fadb2d6ee5ab8ed"
+    },
+    {
+      "pfad": "bearbeitung/pruefen.py",
+      "bytes": 14478,
+      "sha256": "ab3ce7fd8c26dbf5b7fa2643fdfe14c28804edf87768d4cbc682e7c5592da159"
+    },
+    {
+      "pfad": "bearbeitung/quellen.py",
+      "bytes": 9343,
+      "sha256": "f084c7b10c7bfebc873c38b84ca4cef94db32464c97c06cf4321f928939604f1"
+    },
+    {
+      "pfad": "bearbeitung/README.md",
+      "bytes": 7504,
+      "sha256": "afd9bd20783d78ba64d284fa55b99d274a6028c922c8a1b525d213c1db7c45ac"
+    },
+    {
+      "pfad": "bearbeitung/satz.py",
+      "bytes": 4725,
+      "sha256": "e5d80cafc0435d0f8508a0eee05af7ea639245434f0093936045c9b26e1dbda7"
+    },
+    {
+      "pfad": "quellen/bilder/05-heimlicht-b.png",
+      "bytes": 2421150,
+      "sha256": "d0bca9f3888a95fb6b4a3d6c5afa9cabad0d296653d4fdb66e69223370003ae8",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "quellen/bilder/05-heimlicht.png",
+      "bytes": 2305816,
+      "sha256": "e6098dc2a09339da2089b1f983b90e836384c8c80233190d4592022f35bda68e",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "quellen/E318/eisplanet-breit-hell.svg",
+      "bytes": 9279,
+      "sha256": "f683d7a07c34f259b25f8ee48a3de3d394b8074ab85b1914c09e8f7b91a2646a"
+    },
+    {
+      "pfad": "quellen/quellen.json",
+      "bytes": 6137,
+      "sha256": "e051e37e112bee83dd3fb431a7c218e62fd30eee7f1fc083805f3391c5483ab4"
+    },
+    {
+      "pfad": "quellen/schrift/FiraSans-Bold.ttf",
+      "bytes": 473876,
+      "sha256": "74b477a3e2b7c745e6dac8c01764c8fd82e53763b47ef1eccd24dce36d2ff71f"
+    },
+    {
+      "pfad": "quellen/schrift/FiraSans-License.txt",
+      "bytes": 4465,
+      "sha256": "35ec788cc2563811b2c6547847233f64cf48a8af86f05de6316f431d74937300"
+    },
+    {
+      "pfad": "quellen/schrift/QUELLE.md",
+      "bytes": 507,
+      "sha256": "54d2e64637c1e8953589140906861c18ad57968bfbed1fcacc975f818fe1358d"
+    },
+    {
+      "pfad": "master/05-heimlicht-b.ora",
+      "bytes": 4671948,
+      "sha256": "4abfc7464bcf4e5c2bfc87edbf2461993ea233c8a809d8a5db7f1ef0d6a5de13"
+    },
+    {
+      "pfad": "master/05-heimlicht-b.svg",
+      "bytes": 3290975,
+      "sha256": "024e2b8c95774a959a2abd467a2134ac5d540ccf10eda9c17ec07e5e2b92f1b7"
+    },
+    {
+      "pfad": "master/05-heimlicht.ora",
+      "bytes": 4649798,
+      "sha256": "10ee23b9557e45b0653338151c9c45ae7673126a1058a449e62e30b32bbc8c94"
+    },
+    {
+      "pfad": "master/05-heimlicht.svg",
+      "bytes": 3137415,
+      "sha256": "79bfe2931aa92b66261c3b699c43130d8e9584c4f3c98d8a8241ba834cf5b272"
+    },
+    {
+      "pfad": "intern/05-heimlicht-b-clean.png",
+      "bytes": 2421150,
+      "sha256": "d0bca9f3888a95fb6b4a3d6c5afa9cabad0d296653d4fdb66e69223370003ae8",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/05-heimlicht-b-de-ohne-marke.png",
+      "bytes": 1962289,
+      "sha256": "1b745eeccedab77f787e0815e4b25601246df6ba7b874da27b802500a17d2edd",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/05-heimlicht-b-de.png",
+      "bytes": 1983951,
+      "sha256": "e31d71f94a8601698af64bad051058e1bb2710ddf417ca95d2bbd79ca6688944",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/05-heimlicht-b-en-ohne-marke.png",
+      "bytes": 1958309,
+      "sha256": "4c8c458f40fe5be80deadce6ed6b7b455237dece0200394c1c0ad4c1dd18f83d",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/05-heimlicht-b-en.png",
+      "bytes": 1979917,
+      "sha256": "1a99f51f0333b0243d637806980171ea90109b60ab8586f8c59685751fb1cd92",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/05-heimlicht-clean.png",
+      "bytes": 2305816,
+      "sha256": "e6098dc2a09339da2089b1f983b90e836384c8c80233190d4592022f35bda68e",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/05-heimlicht-de-ohne-marke.png",
+      "bytes": 1919653,
+      "sha256": "5c29efb837974c1260c214c269aa22257d0fc338e0c33cd6e23c52ba8caeaf2e",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/05-heimlicht-de.png",
+      "bytes": 1924956,
+      "sha256": "244a1469ece1da5537b89e6fb3bbf1c64597d9a57176f1dc6c415512a061003b",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/05-heimlicht-en-ohne-marke.png",
+      "bytes": 1919410,
+      "sha256": "97bae50bcc532a42b4e7eb2dbdc585079c8cca1c4b5911fe6eeeaaf5b30b9b61",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/05-heimlicht-en.png",
+      "bytes": 1925054,
+      "sha256": "88a0504fc45c7bddf707eaea3a13271780032311ee4403966e04844206ebbdaa",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-b-clean-180.png",
+      "bytes": 56480,
+      "sha256": "715d05a71f13fbdde45f83d036c0b6022f02e72a413ca2a3b23c4cba8452d7b3",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-b-clean.png",
+      "bytes": 201710,
+      "sha256": "699ec8cc6f5287aa120d46ac5dc69468e210e8135c22e92e8bd8d1d30963371c",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-b-de-180.png",
+      "bytes": 67517,
+      "sha256": "0e28c5351ecbe57b64cde3931e94e43ffd31267d202030dbf50e7cb655387f50",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-b-de-ohne-marke-180.png",
+      "bytes": 65202,
+      "sha256": "f06b21e097a61ebed9110f0261c9c182790c86122707007efc5fa4f051040c03",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-b-de-ohne-marke.png",
+      "bytes": 232864,
+      "sha256": "a3e3690df10730fd3f5513c1652ec71f8b1ee1040fe3502553bc774382f68916",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-b-de.png",
+      "bytes": 239751,
+      "sha256": "7582bcb0b820b460e6a28340f36fe48ec6c7571b3d2968c97feb30950dc24980",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-b-en-180.png",
+      "bytes": 64781,
+      "sha256": "046ae4a9777445c28af2b1b97099c61b1ba98c85fd7332741179c74efd5f9455",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-b-en-ohne-marke-180.png",
+      "bytes": 62402,
+      "sha256": "358767f84a839ecaac3cfd0a10d0e94b6f4767c0bf8419f986765aa07c84b76a",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-b-en-ohne-marke.png",
+      "bytes": 224789,
+      "sha256": "81932145da625fbda5a0524628f9202df23da485b01bc66c213e4e78b3236b07",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-b-en.png",
+      "bytes": 231405,
+      "sha256": "d367fa872aa916919f4c471753c216154adaa53bc78216d701e2d27baddedf6c",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-clean-180.png",
+      "bytes": 78896,
+      "sha256": "3c96638af7471d5862306c64bc87a7f3236c031fde263b6f69053deebd123cc8",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-clean.png",
+      "bytes": 269831,
+      "sha256": "86ef8a322b2ddea0a9f590592595780c09a96024ba283f991f208949353bd22a",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-de-180.png",
+      "bytes": 81617,
+      "sha256": "dadc92b9824cb15c6f5e9f8d5d6327eac7df807465fea05696b5535da5323e8a",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-de-ohne-marke-180.png",
+      "bytes": 80508,
+      "sha256": "20dc50df324266fe9060fa1fbaf32648dcae85e43586b795137f9a316d9dcc86",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-de-ohne-marke.png",
+      "bytes": 270850,
+      "sha256": "c790ed058f6379e35e5720cec02fef5517b5864a986905d5b5c583794ae75790",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-de.png",
+      "bytes": 275316,
+      "sha256": "4d0b00235bed089c683af023249801d735ddb62ff70d93afbbe14b2a1a32b812",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-en-180.png",
+      "bytes": 81045,
+      "sha256": "1f89251d3d118b5e9a7dd82e967bdcabf95158f6274fe4454fe1c6e646eb08c1",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-en-ohne-marke-180.png",
+      "bytes": 79930,
+      "sha256": "cec4369e7cfd34bed4bcfb1a4bbf7a6172f49f97d56edb44af2df9f43337032e",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-en-ohne-marke.png",
+      "bytes": 269008,
+      "sha256": "3ac300dc587d102a1e1a40b649be12386f17b6d5cb613b6b6e05826cadffc91e",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/05-heimlicht-en.png",
+      "bytes": 273379,
+      "sha256": "780e68b883481f91304642fcf0c5813569f642e5b278f313b12a5afa945fc7b6",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/beschnitt-b.png",
+      "bytes": 949312,
+      "sha256": "94dc781179f39d3946cfca7615e968041744fa28fd22ed2392690e6f08124144",
+      "pixel": [
+        1264,
+        1460
+      ]
+    },
+    {
+      "pfad": "sichtung/beschnitt.png",
+      "bytes": 1064982,
+      "sha256": "7d3a21d8013924ce311b1d0db9d02fa953faf258e14021e8d30e8065b4b48427",
+      "pixel": [
+        1264,
+        1460
+      ]
+    },
+    {
+      "pfad": "sichtung/kontakt-b.png",
+      "bytes": 431775,
+      "sha256": "9e77beb25fb20fd5a7bf5bc82ffc4aaeb6dece06968bf24c7c4c1cab55af0b93",
+      "pixel": [
+        1176,
+        1330
+      ]
+    },
+    {
+      "pfad": "sichtung/kontakt.png",
+      "bytes": 720271,
+      "sha256": "c5645699542185947141cc986db9d31f957654b7d11f93ed5a4088a4fe62756c",
+      "pixel": [
+        1176,
+        1330
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-b-de-bedienung.png",
+      "bytes": 206957,
+      "sha256": "d4c257af664d16ea0b3f0d964cb7aa7ef96cdde2b156515ee6e1c16b109f1378",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-b-de-feed.png",
+      "bytes": 115612,
+      "sha256": "6c086d16c0be487a7f1e9c7166a1246eb7a8465044a13ff6921957e088a31b1d",
+      "pixel": [
+        270,
+        338
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-b-de-quadrat.png",
+      "bytes": 99436,
+      "sha256": "52dc18c2b29d8d57de1985e6d44e10db44674c069693ec6e6991b4cc5b8521ce",
+      "pixel": [
+        270,
+        270
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-b-de-raster.png",
+      "bytes": 119957,
+      "sha256": "701f1c5883cdc38a868a97d3e11ae1414daca1bf2273c340e5334f9e56c66ba9",
+      "pixel": [
+        270,
+        360
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-b-de-sichtfeld.png",
+      "bytes": 208652,
+      "sha256": "495b28c4c9f1cf7cb4d478a197b3b04878acf17c628a3417c5e85a6aff2e8994",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-b-en-bedienung.png",
+      "bytes": 198853,
+      "sha256": "c1fb58362c64ef4a3bd31588ba0c58881650bb240c66a26b39e6e8935ee59032",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-b-en-feed.png",
+      "bytes": 110562,
+      "sha256": "17cf9b1f6e950887b7cc40e5014a6ece1ce0d42c5b157916c1b50c4f741759d5",
+      "pixel": [
+        270,
+        338
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-b-en-quadrat.png",
+      "bytes": 94229,
+      "sha256": "4be295902e66d097fb14155fc3cad3d086053c3639a41b593ba21e25c73bf34a",
+      "pixel": [
+        270,
+        270
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-b-en-raster.png",
+      "bytes": 114911,
+      "sha256": "ec789cf374014b1724e05e23b97c90c6fc541643af147e4a819d2243f0cb77aa",
+      "pixel": [
+        270,
+        360
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-b-en-sichtfeld.png",
+      "bytes": 200574,
+      "sha256": "3366838c42db3123f3935e393ad0ef1eae9668de790b9e4a109b7cb113ef2551",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-de-bedienung.png",
+      "bytes": 230737,
+      "sha256": "ee4cd5860b32afc67fd1c4719a10a0ba5d0370431c1df2fa56f4ba8762eacb8e",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-de-feed.png",
+      "bytes": 130757,
+      "sha256": "9df985406a783ebaa2efd687d4bb392be8bc6600f7f4afb2836bb117b9fcc5c4",
+      "pixel": [
+        270,
+        338
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-de-quadrat.png",
+      "bytes": 105586,
+      "sha256": "c30b574e3af0706b4045147ca4628d25dc44ed27ebd448e1e9da9741e8c96ae6",
+      "pixel": [
+        270,
+        270
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-de-raster.png",
+      "bytes": 137835,
+      "sha256": "40ebbff61ecf2541c431d051cc2165ca8d4346899e8755c4c07a3279ecfd31da",
+      "pixel": [
+        270,
+        360
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-de-sichtfeld.png",
+      "bytes": 233358,
+      "sha256": "243885663b0070b153849e729a944da1190f5d473c4e999fec00baa15e45aa56",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-en-bedienung.png",
+      "bytes": 228922,
+      "sha256": "8a81e4a0d8e11296dce6d84c78934b2637d5e1fb41f7c636013774f8fb4383d6",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-en-feed.png",
+      "bytes": 129905,
+      "sha256": "0e4a30860b256637ab318cdec00407e77f68f875f34d7c976cbd255ec2e10755",
+      "pixel": [
+        270,
+        338
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-en-quadrat.png",
+      "bytes": 104761,
+      "sha256": "f1ba4aa731cb51e45cae8f0a1308b003e7f734972a28ad0134681cb781793dab",
+      "pixel": [
+        270,
+        270
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-en-raster.png",
+      "bytes": 136949,
+      "sha256": "6d6526c15dea39d06e246c8908de64f375ffe73ed2c253b5fe6db08efbbb428e",
+      "pixel": [
+        270,
+        360
+      ]
+    },
+    {
+      "pfad": "sicher/05-heimlicht-en-sichtfeld.png",
+      "bytes": 231398,
+      "sha256": "ed9edc97734b64fbcaf9e03e217b1e5708dcdf6ed45206daa9fdafd292eef12a",
+      "pixel": [
+        360,
+        640
+      ]
+    }
+  ]
+}
