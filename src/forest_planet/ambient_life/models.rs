@@ -117,43 +117,43 @@ pub static KATZE: Model = Model { stem: "forest/claude/tiere/katze", lods: 3, hu
     Clip { name: "Putzen", seconds: 5.2, looped: true, stride_m: 0., hull: [-0.1395, -0.0328, -0.1871, 0.2211, 0.5268, 0.2948], event_s: None },
     Clip { name: "Schlafen", seconds: 4.4, looped: true, stride_m: 0., hull: [-0.167, -0.0578, -0.2317, 0.2294, 0.2802, 0.2587], event_s: None },
 ] };
-pub static HUND: Model = Model { stem: "forest/claude/village_life/pets/hund", lods: 3, hull: [-0.4054, -0.0642, -0.5358, 0.2426, 0.7465, 0.6144], clips: &[
-    Clip { name: "Liegen", seconds: 8., looped: true, stride_m: 0., hull: [-0.2252, -0.0357, -0.5358, 0.2325, 0.3205, 0.6144], event_s: None },
-    Clip { name: "LiegenKopfHeben", seconds: 6., looped: true, stride_m: 0., hull: [-0.2375, -0.0357, -0.5357, 0.2325, 0.4403, 0.6144], event_s: None },
-    Clip { name: "Aufstehen", seconds: 1.7, looped: false, stride_m: 0., hull: [-0.2355, -0.0598, -0.5357, 0.2321, 0.7433, 0.6026], event_s: None },
-    Clip { name: "Hinlegen", seconds: 2., looped: false, stride_m: 0., hull: [-0.2356, -0.0599, -0.5357, 0.2321, 0.7433, 0.6025], event_s: None },
-    Clip { name: "Stehen", seconds: 6., looped: true, stride_m: 0., hull: [-0.1787, -0.0266, -0.5052, 0.174, 0.7465, 0.4736], event_s: None },
-    Clip { name: "Schlafen", seconds: 6., looped: true, stride_m: 0., hull: [-0.4054, -0.0642, -0.3617, 0.2426, 0.3113, 0.3568], event_s: None },
+pub static HUND: Model = Model { stem: "forest/claude/village_life/pets/hund", lods: 3, hull: [-0.3362, -0.0266, -0.5357, 0.2487, 0.7465, 0.6144], clips: &[
+    Clip { name: "Liegen", seconds: 8., looped: true, stride_m: 0., hull: [-0.2268, -0.0261, -0.5242, 0.233, 0.3092, 0.6144], event_s: None },
+    Clip { name: "LiegenKopfHeben", seconds: 6., looped: true, stride_m: 0., hull: [-0.2375, -0.0261, -0.5357, 0.233, 0.4514, 0.6144], event_s: None },
+    Clip { name: "Aufstehen", seconds: 1.7, looped: false, stride_m: 0., hull: [-0.2355, -0.0266, -0.5357, 0.2322, 0.7433, 0.6139], event_s: None },
+    Clip { name: "Hinlegen", seconds: 2., looped: false, stride_m: 0., hull: [-0.2356, -0.0266, -0.5357, 0.2322, 0.7433, 0.6139], event_s: None },
+    Clip { name: "Stehen", seconds: 6., looped: true, stride_m: 0., hull: [-0.1787, -0.0266, -0.5052, 0.1742, 0.7465, 0.4736], event_s: None },
+    Clip { name: "Schlafen", seconds: 6., looped: true, stride_m: 0., hull: [-0.3362, -0.0259, -0.3915, 0.2487, 0.3093, 0.4581], event_s: None },
 ] };
-pub static FUCHS: Model = Model { stem: "forest/claude/village_life/wildlife/fuchs", lods: 3, hull: [-0.1604, -0.0298, -0.5052, 0.1584, 0.704, 0.6686], clips: &[
-    Clip { name: "Stehen", seconds: 6., looped: true, stride_m: 0., hull: [-0.1604, -0.0264, -0.4563, 0.1512, 0.6558, 0.5391], event_s: None },
-    Clip { name: "Schnuppern", seconds: 4., looped: true, stride_m: 0., hull: [-0.1586, -0.0264, -0.4652, 0.1584, 0.3975, 0.6522], event_s: None },
-    Clip { name: "Aufmerken", seconds: 1.2, looped: false, stride_m: 0., hull: [-0.1317, -0.0265, -0.4589, 0.1303, 0.704, 0.5557], event_s: None },
-    Clip { name: "Traben", seconds: 0.38, looped: true, stride_m: 0.44, hull: [-0.1391, -0.0265, -0.4708, 0.1391, 0.6236, 0.6495], event_s: None },
-    Clip { name: "Rennen", seconds: 0.36, looped: true, stride_m: 1.3, hull: [-0.1276, -0.0298, -0.5052, 0.1276, 0.6296, 0.6686], event_s: None },
+pub static FUCHS: Model = Model { stem: "forest/claude/village_life/wildlife/fuchs", lods: 3, hull: [-0.1604, -0.0275, -0.5052, 0.1584, 0.7037, 0.6686], clips: &[
+    Clip { name: "Stehen", seconds: 6., looped: true, stride_m: 0., hull: [-0.1604, -0.0264, -0.4563, 0.1512, 0.6555, 0.5391], event_s: None },
+    Clip { name: "Schnuppern", seconds: 4., looped: true, stride_m: 0., hull: [-0.1586, -0.0264, -0.465, 0.1584, 0.3975, 0.6522], event_s: None },
+    Clip { name: "Aufmerken", seconds: 1.2, looped: false, stride_m: 0., hull: [-0.1317, -0.0265, -0.4589, 0.1303, 0.7037, 0.5557], event_s: None },
+    Clip { name: "Traben", seconds: 0.38, looped: true, stride_m: 0.44, hull: [-0.1391, -0.0265, -0.4708, 0.1391, 0.6233, 0.6495], event_s: None },
+    Clip { name: "Rennen", seconds: 0.36, looped: true, stride_m: 1.3, hull: [-0.1276, -0.0275, -0.5052, 0.1276, 0.6301, 0.6686], event_s: None },
 ] };
-pub static HASE: Model = Model { stem: "forest/claude/village_life/wildlife/hase", lods: 3, hull: [-0.1376, -0.0302, -0.3414, 0.1347, 0.7535, 0.3207], clips: &[
-    Clip { name: "Sitzen", seconds: 6., looped: true, stride_m: 0., hull: [-0.1376, -0.0255, -0.308, 0.1347, 0.5538, 0.2748], event_s: None },
-    Clip { name: "Fressen", seconds: 5., looped: true, stride_m: 0., hull: [-0.1186, -0.0272, -0.3346, 0.1186, 0.4549, 0.2835], event_s: None },
-    Clip { name: "Aufmerken", seconds: 0.9, looped: false, stride_m: 0., hull: [-0.1204, -0.0276, -0.3109, 0.1204, 0.7535, 0.2769], event_s: None },
+pub static HASE: Model = Model { stem: "forest/claude/village_life/wildlife/hase", lods: 3, hull: [-0.1378, -0.0302, -0.3414, 0.1354, 0.7525, 0.3207], clips: &[
+    Clip { name: "Sitzen", seconds: 6., looped: true, stride_m: 0., hull: [-0.1378, -0.0255, -0.308, 0.1354, 0.5532, 0.2748], event_s: None },
+    Clip { name: "Fressen", seconds: 5., looped: true, stride_m: 0., hull: [-0.1186, -0.0272, -0.3346, 0.1186, 0.4546, 0.2835], event_s: None },
+    Clip { name: "Aufmerken", seconds: 0.9, looped: false, stride_m: 0., hull: [-0.1204, -0.0276, -0.3109, 0.1204, 0.7525, 0.2769], event_s: None },
     Clip { name: "Hoppeln", seconds: 0.7, looped: true, stride_m: 0.34, hull: [-0.1302, -0.0275, -0.3364, 0.1302, 0.5085, 0.3207], event_s: None },
-    Clip { name: "Rennen", seconds: 0.3, looped: true, stride_m: 1.15, hull: [-0.1256, -0.0302, -0.3414, 0.1282, 0.5018, 0.3087], event_s: None },
+    Clip { name: "Rennen", seconds: 0.3, looped: true, stride_m: 1.15, hull: [-0.1256, -0.0302, -0.3414, 0.1282, 0.5017, 0.3087], event_s: None },
 ] };
-pub static REH: Model = Model { stem: "forest/claude/village_life/wildlife/reh", lods: 3, hull: [-0.2173, -0.0278, -0.6559, 0.2162, 1.2288, 0.5604], clips: &[
-    Clip { name: "Stehen", seconds: 7., looped: true, stride_m: 0., hull: [-0.2173, -0.0257, -0.5831, 0.2145, 1.093, 0.3887], event_s: None },
-    Clip { name: "Fressen", seconds: 6., looped: true, stride_m: 0., hull: [-0.2166, -0.0259, -0.6088, 0.2162, 0.7104, 0.378], event_s: None },
-    Clip { name: "Aufmerken", seconds: 1., looped: false, stride_m: 0., hull: [-0.1842, -0.026, -0.5884, 0.1823, 1.1634, 0.3914], event_s: None },
-    Clip { name: "Gehen", seconds: 1.05, looped: true, stride_m: 0.88, hull: [-0.1908, -0.0272, -0.6227, 0.1931, 1.0694, 0.5604], event_s: None },
-    Clip { name: "Rennen", seconds: 0.6, looped: true, stride_m: 2.6, hull: [-0.1461, -0.0278, -0.6559, 0.1462, 1.2288, 0.511], event_s: None },
+pub static REH: Model = Model { stem: "forest/claude/village_life/wildlife/reh", lods: 3, hull: [-0.2169, -0.0272, -0.656, 0.2164, 1.229, 0.5604], clips: &[
+    Clip { name: "Stehen", seconds: 7., looped: true, stride_m: 0., hull: [-0.2169, -0.0257, -0.5831, 0.2146, 1.093, 0.3887], event_s: None },
+    Clip { name: "Fressen", seconds: 6., looped: true, stride_m: 0., hull: [-0.2164, -0.0259, -0.6092, 0.2164, 0.7104, 0.378], event_s: None },
+    Clip { name: "Aufmerken", seconds: 1., looped: false, stride_m: 0., hull: [-0.1838, -0.026, -0.5884, 0.1834, 1.1632, 0.3914], event_s: None },
+    Clip { name: "Gehen", seconds: 1.05, looped: true, stride_m: 0.88, hull: [-0.1905, -0.0272, -0.6227, 0.1937, 1.0694, 0.5604], event_s: None },
+    Clip { name: "Rennen", seconds: 0.6, looped: true, stride_m: 2.6, hull: [-0.1461, -0.0264, -0.656, 0.1462, 1.229, 0.5114], event_s: None },
 ] };
-pub static VOGEL: Model = Model { stem: "forest/claude/village_life/birds/vogel", lods: 3, hull: [-0.1442, -0.0485, -0.0923, 0.1443, 0.1752, 0.1085], clips: &[
-    Clip { name: "Sitzen", seconds: 6., looped: true, stride_m: 0., hull: [-0.0526, -0.0369, -0.0812, 0.0526, 0.1156, 0.0936], event_s: None },
-    Clip { name: "Singen", seconds: 3., looped: true, stride_m: 0., hull: [-0.0528, -0.0442, -0.0812, 0.0528, 0.1208, 0.0903], event_s: Some(0.15) },
-    Clip { name: "Putzen", seconds: 5., looped: true, stride_m: 0., hull: [-0.0526, -0.0371, -0.0812, 0.0584, 0.1153, 0.0906], event_s: None },
-    Clip { name: "Abflug", seconds: 0.6, looped: false, stride_m: 0., hull: [-0.144, -0.0396, -0.0918, 0.144, 0.1752, 0.1083], event_s: None },
-    Clip { name: "Fliegen", seconds: 0.2, looped: true, stride_m: 0., hull: [-0.144, -0.0309, -0.0922, 0.144, 0.1566, 0.1085], event_s: None },
-    Clip { name: "Gleiten", seconds: 1., looped: true, stride_m: 0., hull: [-0.1442, -0.0274, -0.0923, 0.1443, 0.107, 0.108], event_s: None },
-    Clip { name: "Landen", seconds: 0.7, looped: false, stride_m: 0., hull: [-0.1438, -0.0485, -0.0919, 0.1438, 0.1491, 0.1075], event_s: None },
+pub static VOGEL: Model = Model { stem: "forest/claude/village_life/birds/vogel", lods: 3, hull: [-0.1442, -0.0277, -0.0923, 0.1443, 0.1812, 0.1085], clips: &[
+    Clip { name: "Sitzen", seconds: 6., looped: true, stride_m: 0., hull: [-0.0526, -0.025, -0.0812, 0.0526, 0.1156, 0.1009], event_s: None },
+    Clip { name: "Singen", seconds: 3., looped: true, stride_m: 0., hull: [-0.0528, -0.0265, -0.0812, 0.0528, 0.1208, 0.0989], event_s: Some(0.15) },
+    Clip { name: "Putzen", seconds: 5., looped: true, stride_m: 0., hull: [-0.0526, -0.0252, -0.0812, 0.0585, 0.1153, 0.0992], event_s: None },
+    Clip { name: "Abflug", seconds: 0.6, looped: false, stride_m: 0., hull: [-0.144, -0.0259, -0.0918, 0.144, 0.1812, 0.1083], event_s: None },
+    Clip { name: "Fliegen", seconds: 0.2, looped: true, stride_m: 0., hull: [-0.144, -0.0264, -0.0922, 0.144, 0.1566, 0.1085], event_s: None },
+    Clip { name: "Gleiten", seconds: 1., looped: true, stride_m: 0., hull: [-0.1442, -0.0116, -0.0923, 0.1443, 0.107, 0.108], event_s: None },
+    Clip { name: "Landen", seconds: 0.7, looped: false, stride_m: 0., hull: [-0.1438, -0.0277, -0.0919, 0.1438, 0.1554, 0.1075], event_s: None },
 ] };
 pub static PEOPLE: [&Model; 4] = [&NACHBAR, &KOECHIN, &ANGLERIN, &HOLZHACKER];
 /// Where a figure stands or sits in the space of the prop: position and yaw.

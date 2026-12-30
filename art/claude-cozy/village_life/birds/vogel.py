@@ -40,15 +40,15 @@ def blatt(fuss, winkel, L, breite, profil, wolb, hebung, nu, nv, dick, v, typ, n
     if v < 0: PP = PP*A([-1, 1, 1]); T = T[:, ::-1]; f = f*A([-1, 1, 1])
     N = np.zeros_like(PP); [np.add.at(N, T[:, i], f) for i in range(3)]; N[np.flatnonzero(R), 1] += np.abs(f).max(); return PP, nrm(N), T, XX
 class Vogel(Tier):
-    name = 'vogel'; ordner = 'birds'; zellen = .00125; glatt_w = .0024; runden = 6; ohren = None; knochen = knochen(); formen = formen(); gruppen = dict(rumpf=(260, 0), kopf=(420, .010), sL=(500, .008), sR=(500, .008)); strichmass = (.0010, .0070, .0042, .0130); fellkraft = .75; relief = .28; ao_mass = .22; netzmass = 12.; schulter_h = .075; dreiecke = (8000, 3000, 1100); fussrand = .004
+    name = 'vogel'; ordner = 'birds'; zellen = .00125; glatt_w = .0024; runden = 6; ohren = None; knochen = knochen(); formen = formen(); gruppen = dict(rumpf=(260, 0), kopf=(420, .010), sL=(500, .008), sR=(500, .008)); strichmass = (.0010, .0070, .0042, .0130); fellkraft = .75; relief = .28; ao_mass = .22; netzmass = 12.; schulter_h = .075; dreiecke = (8000, 3500, 1700); fussrand = .004
     augen = dict(x=.0118, y=C+.0190, z=-.0465, gier=1.02, kipp=.05, r=.0036, tief=.42, oben=.95, unten=-.85, suche=(-.0005, .02), rand='1C2224')
     def fluss(s, P, N, w): return A([0, -.25, 1.])+0*P
     def malen(s, P, N, w):
         x, y, z = P.T; y = y-C; ax = np.abs(x); wob = (rausch(P/.0045, 5)-.5)*2; wf = (rausch(P*A([1, 1, .3])/.0016, 8)-.5)*2; CO = np.tile(hx(SCHIEFER), (len(P), 1)); kopf = s.an(w, 'Kopf')
         def mix(c, k): nonlocal CO; CO = CO*(1-k[:, None])+hx(c)*k[:, None]
         mix(JADE, st(N[:, 1]+.2*wob, .2, 1.)*.65*(1-kopf)); mix(JADE, st(z, .018, .034)*.55)
-        kehle = st(.0145-y-.40*np.maximum(0, -z-.046)+.0007*wf+.0004*wob, 0, .0016)*st(-z-.35*np.maximum(0, y)+.0010*wf-.55*np.maximum(0, ax-.012), .008, .0135)*st(y-.95*(z+.022)*0+.022, .0, .004); kehle = kehle*np.where(z < -.03, 1, st(.0040-y+.0006*wf, 0, .002)); bauch = st(-.0040-y+.0008*wf-.0*z, 0, .0025)*st(z+.0010*wf+.0006*wob, -.0115, -.0060)
-        mix(CREME, bauch); mix(KUPFER, kehle); mix('C46F40', kehle*st(-z, .026, .046)*.45); kappe = kopf*st(y-.0205+.0009*wf*0+.45*np.maximum(0, z+.047)*-1+.0004*wob, -.0010, .0008); mix(TIEF, kappe); zuegel = kopf*st(.0021-np.abs(y-.0182-.10*(z+.047)), 0, .0009)*st(-z, .035, .041); mix('2C3B41', zuegel*.85)
+        kehle = st(.0145-y-.40*np.maximum(0, -z-.046)+.0007*wf+.0004*wob, 0, .0016)*st(-z-.35*np.maximum(0, y)+.0010*wf-.55*np.maximum(0, ax-.012), .008, .0135)*st(y-.95*(z+.022)*0+.022, .0, .004); kehle = kehle*np.where(z < -.03, 1, st(.0040-y+.0006*wf, 0, .002)); bauch = st(-.0040-y+.0008*wf-.0*z, 0, .0025)*st(z+.0010*wf+.0006*wob, -.0165, -.0110)
+        bauch = np.maximum(bauch, st(-.0070-y+.0006*wf, 0, .0030)*st(.030-z, 0, .01)); mix(CREME, bauch); mix(KUPFER, kehle); mix('C46F40', kehle*st(-z, .026, .046)*.45); kappe = kopf*st(y-.0205+.0009*wf*0+.45*np.maximum(0, z+.047)*-1+.0004*wob, -.0010, .0008); mix(TIEF, kappe); zuegel = kopf*st(.0021-np.abs(y-.0182-.10*(z+.047)), 0, .0009)*st(-z, .035, .041); mix('2C3B41', zuegel*.85)
         mix(GOLD, kopf*st(.0011-np.abs(y-.0225-.10*(z+.047)-.0010), 0, .0008)*st(-z, .036, .041)*st(.0535+z, 0, .003)*.75); mix(CREME, s.an(w, 'Schenkel')*.6); mix(CREME, st(.016-z*0-np.hypot(x*1.2, (z-.038)), 0, .004)*st(-N[:, 1], .1, .6)*.9); return np.clip(CO, 0, 1), np.full(len(P), .72), np.zeros(len(P))
     def auge_malen(s, q, p): return auge_standard(s, q, p, '3A2A20', pupille=.80)
     def teil_malen(s, art, aux, p, no):
@@ -64,21 +64,21 @@ class Vogel(Tier):
             CO[m] = k
         CO = CO*(1-.10*bart[:, None])*(1-.30*schaft[:, None]*(ty < 3)[:, None]); CO = CO*(.80+.20*st(v, 0, .3))[:, None]; unter = CO*.45+hx('C9CFC4')*.55; return np.clip(np.where(oben[:, None], CO, unter), 0, 1), np.full(len(p), .62)
     def beiwerk(s, lod):
-        L = Tier.beiwerk(s, lod); IX = s.IX; nu, nv = 2, (5, 3, 2)[lod]; n1 = (8, 8, 4)[lod]; n2 = (7, 7, 4)[lod]; n3 = (6, 6, 3)[lod]; n4 = (5, 4, 2)[lod]; n5 = (7, 5, 3)[lod]; e0 = np.zeros
+        L = Tier.beiwerk(s, lod+1); IX = s.IX; nu, nv = 2, (5, 3, 2)[lod]; n1 = (8, 8, 4)[lod]; n2 = (7, 7, 4)[lod]; n3 = (6, 6, 3)[lod]; n4 = (5, 4, 3)[lod]; n5 = (7, 5, 3)[lod]; e0 = np.zeros
         def dazu_(teil, g): P, N, T, X = teil; w = e0((len(P), len(s.K))); [w.__setitem__((slice(None), IX[k]), a) for k, a in g.items() if a > 0]; L.append(('feder', w, P, N, T, X))
         zw = lambda s_, n: {n(min(1, int(s_*2))): 1-(s_*2-min(1, int(s_*2))), n(min(1, int(s_*2))+1): s_*2-min(1, int(s_*2))}
         for v, q in ((-1, 'L'), (1, 'R')):
             hand = lambda s_: zw(s_, lambda i: f'Schwinge{i}_{q}'); arm = lambda s_: {f'Decke0_{q}': 1-min(1, s_), f'Decke1_{q}': min(1, s_)}
-            for i in range(n1): s_ = i/(n1-1); f, w, l = P_(s_); dazu_(blatt(f, w, l, .0052*8/n1*(1+.15*s_), (.45, .85, 1, 1, .85, .32), .05, -.0010-.00028*(8/n1)*(n1-1-i), nu, nv, .0005, v, 0), hand(s_))
-            for i in range(n2): s_ = 1.42*i/(n2-1); f, w, l = A_(s_); dazu_(blatt(f, w, l, .0056*7/n2, (.5, .9, 1, 1, .92, .50), .05, .0002+.00028*(7/n2)*i, nu, nv, .0005, v, 1), arm(s_))
-            for i in range(4 if lod < 2 else 2): s_ = i/(3 if lod < 2 else 1); f, w, l = P_(s_); dazu_(blatt(f-A([0, 0, .0010]), w, .019, .0052*(1 if lod < 2 else 1.7), (.6, 1, 1, .95, .5), .04, .0010+.00025*i, nu, max(2, nv-2), .0005, v, 3), hand(s_))
-            for i in range(n3): s_ = 1.40*i/(n3-1); f, w, l = A_(s_); dazu_(blatt(f-A([0, 0, .0012]), w, .0190, .0055*6/n3, (.6, 1, 1, .95, .5), .05, .0024+.00028*(6/n3)*i, nu, max(2, nv-2), .0005, v, 2), arm(s_))
-            for i in range(n4): s_ = 1.42*i/(n4-1); f, w, l = A_(s_); dazu_(blatt(f-A([0, 0, .0022]), w, .0125, .0062*5/n4, (.6, 1, 1, .95, .5), .05, .0040+.00028*(5/n4)*i, nu, max(2, nv-2), .0005, v, 3), arm(s_))
+            for i in range(n1): s_ = i/(n1-1); f, w, l = P_(s_); dazu_(blatt(f, w, l, .0052*(8/n1)**.78*(1+.15*s_), (.45, .85, 1, 1, .85, .32), .05, -.0010-.00028*(8/n1)*(n1-1-i), nu, nv, .0005, v, 0), hand(s_))
+            for i in range(n2): s_ = 1.42*i/(n2-1); f, w, l = A_(s_); dazu_(blatt(f, w, l, .0056*(7/n2)**.78, (.5, .9, 1, 1, .92, .50), .05, .0002+.00028*(7/n2)*i, nu, nv, .0005, v, 1), arm(s_))
+            for i in range(4 if lod < 2 else 2): s_ = i/(3 if lod < 2 else 1); f, w, l = P_(s_); dazu_(blatt(f-A([0, 0, .0010]), w, .019, .0052*(1 if lod < 2 else 1.35), (.6, 1, 1, .95, .5), .04, .0010+.00025*i, nu, max(2, nv-2), .0005, v, 3), hand(s_))
+            for i in range(n3): s_ = 1.40*i/(n3-1); f, w, l = A_(s_); dazu_(blatt(f-A([0, 0, .0012]), w, .0190, .0055*(6/n3)**.55, (.6, 1, 1, .95, .5), .05, .0024+.00028*(6/n3)*i, nu, max(2, nv-2), .0005, v, 2), arm(s_))
+            for i in range(n4): s_ = 1.42*i/(n4-1); f, w, l = A_(s_); dazu_(blatt(f-A([0, 0, .0022]), w, .0125, .0062*(5/n4)**.45, (.6, 1, 1, .95, .5), .05, .0040+.00028*(5/n4)*i, nu, max(2, nv-2), .0005, v, 3), arm(s_))
             for a, b, r, k in ((S_-A([.004, 0, 0]), E_, .0036, 'Ober'), (E_, W_, .0031, 'Unter'), (W_, H_, .0023, 'Hand')):
                 P, N, T = kugel(1., (12, 8, 5)[lod], (6, 5, 3)[lod]); d = b-a; l = np.linalg.norm(d); R = richte((0, 0, 1), d/l) if True else 0; Q_ = (P*A([r, r*.72, l*.56]))@R.T+(a+b)/2+A([0, .0012, 0]); n = nrm((P/A([r, r*.72, l*.56]))@R.T); Q_, n = Q_*A([v, 1, 1]), n*A([v, 1, 1]); T = T if v > 0 else T[:, ::-1]; w = e0((len(P), len(s.K))); w[:, IX[f'{k}_{q}']] = 1; L.append(('feder', w, Q_, n, T, np.tile((0., .5, 5.), (len(P), 1))))
             m = lambda n: A([v*abs(s.RUHE[IX[f'{n}_{q}']][0]), *s.RUHE[IX[f'{n}_{q}']][1:]]); n = (6, 5, 3)[lod]; z = m('Zehen'); L.append(('bein', f'Lauf_{q}', *rohr([m('Lauf')+A([0, .001, -.0003]), (m('Lauf')+z)/2, z], .00135, .00115, n)))
             for a, l in ((-.42, .0125), (0, .0140), (.42, .0125), (math.pi, .0095)): d = A([math.sin(a), 0, -math.cos(a)]); L.append(('bein', f'Zehen_{q}', *rohr([z+A([0, -.0002, 0])-d*.0008, A([z[0], .00125, z[2]])+d*l*.55, A([z[0], .0007, z[2]])+d*l], .00115, .0006, n if lod < 2 else 3)))
-        for i in range(n5): s_ = -1+2*i/(n5-1); a = abs(s_); dazu_(blatt(A([.0040*s_, C+.004-.0004*a, .034]), math.pi/2-.10*s_, .050-.004*(1-a), .0050*7/n5, (.55, .8, .95, 1, 1, .62), .02, .0016-.0003*(7/n5)*a*3+.00012*i, nu, nv, .0005, 1, 4), {'Schwanz': 1-a, 'SchwanzR' if s_ > 0 else 'SchwanzL': a})
+        for i in range(n5): s_ = -1+2*i/(n5-1); a = abs(s_); dazu_(blatt(A([.0040*s_, C+.004-.0004*a, .034]), math.pi/2-.10*s_, .050-.004*(1-a), .0050*(7/n5)**.2, (.55, .8, .95, 1, 1, .62), .02, .0016-.0003*(7/n5)*a*3+.00012*i, nu, nv, .0005, 1, 4), {'Schwanz': 1-a, 'SchwanzR' if s_ > 0 else 'SchwanzL': a})
         n = (12, 8, 6)[lod]
         for k, h, hoch in (('Kopf', .0040, 1), ('Kiefer', .0024, -1)):
             P, N, T = kugel(1., n, (8, 5, 4)[lod]); t_ = (P[:, 2]*-1+1)/2; b = (.0041 if hoch > 0 else .0034)*(1-.88*t_**1.3); y = np.where(P[:, 1]*hoch > 0, P[:, 1]*h*(1-.80*t_**1.5), P[:, 1]*.0004); Q_ = np.stack([P[:, 0]*b, y+C+.0126-(.0014*t_**3 if hoch > 0 else .0006*t_)+.00045*hoch, -.0525-(.0165 if hoch > 0 else .0148)*t_+.001], 1); f = np.cross(Q_[T[:, 1]]-Q_[T[:, 0]], Q_[T[:, 2]]-Q_[T[:, 0]]); N = np.zeros_like(Q_); [np.add.at(N, T[:, i], f) for i in range(3)]; L.append(('schnabel', k, Q_, nrm(N), T, np.stack([0*t_, t_, 0*t_], 1)))
@@ -102,10 +102,10 @@ class Vogel(Tier):
             R, P = s.lage(q, t); L = [I[f'{n}_{d}'] for n in ('Schenkel', 'Lauf', 'Zehen')]; H = s.RUHE; o = P[L[0]]; Re = R[s.ELTERN[L[0]]]; z = H[L[2]]+A([v*w.get(f'h{d}.x', 0), w.get(f'h{d}.y', 0), w.get(f'h{d}.z', 0)]); a0, b0 = H[L[1]]-H[L[0]], H[L[2]]-H[L[1]]; la, lb = np.linalg.norm(a0), np.linalg.norm(b0); u = z-o; l0 = np.linalg.norm(u); l = min(max(l0, abs(la-lb)*1.03+.004), (la+lb)*.998); u = u/l0; pol = A([0, .15, 1.]); vor = nrm(pol-u*(pol@u)); c = (la*la+l*l-lb*lb)/(2*la*l); k = o+u*la*c+vor*la*math.sqrt(max(0, 1-c*c)); en = o+u*l; p0 = A([0, 0, 1.])
             n0, n1 = nrm(np.cross(a0+b0, p0)), nrm(np.cross(u, vor)); a0, b0 = [x_-n0*(x_@n0) for x_ in (a0, b0)]
             def rahmen(a, n): a = nrm(a); return np.stack([a, np.cross(n, a), n], 1)
-            G = [rahmen(k-o, n1)@rahmen(a0, n0).T, rahmen(en-k, n1)@rahmen(b0, n0).T, np.eye(3)]; b = w.get('b', 0); frei = [eul(*x) for x in ((-.62, 0, 0), (-.72, 0, 0), (-.95, 0, 0))]; e_ = Re
+            G = [rahmen(k-o, n1)@rahmen(a0, n0).T, rahmen(en-k, n1)@rahmen(b0, n0).T, np.eye(3)]; b = w.get('b', 0); frei = [eul(*x) for x in ((-.92, 0, 0), (-.80, 0, 0), (-.95, 0, 0))]; e_ = Re
             for i, x, fr in zip(L, G, frei): r = aus(e_.T@x); fr = fr if fr@r >= 0 else -fr; q[i] = nrm(r*(1-b)+fr*b); e_ = x
         return q, t
-def sitz(): return {'hy': -.0105, 'hz': -.0010, 'Huefte.x': .62, 'Brust.x': .04, 'Hals.x': -.16, 'Kopf.x': -.46, 'Schwanz.x': .14, 'f': 1., 'hL.z': -.008, 'hR.z': -.008, 'hL.x': .0, 'hR.x': .0}
+def sitz(): return {'hy': -.0105, 'hz': -.0010, 'Huefte.x': .62, 'Brust.x': .04, 'Hals.x': -.16, 'Kopf.x': -.46, 'Schwanz.x': -.16, 'f': 1., 'hL.z': -.008, 'hR.z': -.008, 'hL.x': .0, 'hR.x': .0}
 def atem(w, t, n): a = .5-.5*math.cos(TAU*n*t); return dazu(w, hy=.0003*a, Brust__x=.014*a, Kehle__x=-.05*a, Kopf__x=-.014*a)
 def ruck(t, *k):
     """Vogelblick: schnelle Wendung, dann Halt"""
@@ -116,7 +116,7 @@ def sitzen(t):
     w = atem(sitz(), t, 5); b = ruck(t, (0, 0), (.13, .45), (.30, .15), (.47, -.55), (.62, -.20), (.78, .25), (.91, 0)); dazu(w, Kopf__y=.72*b, Hals__y=.28*b, Kopf__z=ruck(t, (0, 0), (.30, .22), (.47, 0), (.62, -.18), (.78, 0), (.9, 0)), Schwanz__x=-.10*(puls(t, .31, .014)+puls(t, .35, .014)), lid=min(1, sum(puls(t, m, .007) for m in (.13, .47, .70, .91)))); return w
 def singen(t):
     w = atem(sitz(), t, 0); e = rund(t, (0, 0), (.07, 0), (.14, 1), (.80, 1), (.90, 0)); tr = rund(t, (0, 0), (.12, 0), (.16, 1), (.24, .25), (.29, 1), (.37, .2), (.42, .9), (.46, .45), (.50, .95), (.54, .45), (.58, .95), (.62, .45), (.70, 1), (.79, .7), (.86, 0)); z = tr*(.86+.14*sin(27*t))
-    dazu(w, Huefte__x=.12*e, Hals__x=.10*e, Kopf__x=.16*e+.05*tr, Kopf__y=.12*sin(t)*e, Kiefer__x=-.46*z, Kehle__x=-.16*e-.24*z+.07*sin(27*t)*e, Schwanz__x=-.03*e+.05*z, hy=.0004*e, ab=-.03*e*z, lid=.35*e*(tr > 2)+min(1, puls(t, .93, .014))); return w
+    dazu(w, Huefte__x=.12*e, Hals__x=.10*e, Kopf__x=.16*e+.05*tr, Kopf__y=.12*sin(t)*e, Kiefer__x=-.46*z, Kehle__x=-.16*e-.24*z+.07*sin(27*t)*e, Schwanz__x=-.20*e+.05*z, hy=.0004*e, ab=-.03*e*z, lid=.35*e*(tr > 2)+min(1, puls(t, .93, .014))); return w
 def putzen(t):
     e = rund(t, (0, 0), (.06, 0), (.15, 1), (.42, 1), (.50, .15), (.56, .15), (.64, 1), (.86, 1), (.95, 0)); k = sin(18*t)*e; w = atem(sitz(), t, 4); o = rund(t, (0, 0), (.05, 0), (.14, 1), (.88, 1), (.96, 0)); tief = rund(t, (0, 0), (.16, .2), (.40, 1), (.62, .1), (.84, .9), (.96, 0))
     dazu(w, Hals__y=-.75*e, Hals__x=-.12*e, Kopf__y=-1.30*e-.05*k, Kopf__x=-.34*e-.25*tief*e+.07*k, Kopf__z=.25*e, Kiefer__x=-.10*e*(.5+.5*sin(18*t, .2)), Brust__y=-.12*e, fR=-.07*o, abR=-.16*o, Huefte__z=.05*o, lid=min(1., .45*e+puls(t, .53, .01))); return w
@@ -129,12 +129,12 @@ def abflug(t):
     a = lauf(t, (0, 0), (.16, 1), (.27, 0), (1, 0)); s_ = st(t, .20, .42); w = mischen(dazu(sitz(), hy=-.0050*a, Huefte__x=-.20*a, Hals__x=.08*a, Kopf__x=.12*a), flug(0), s_); o = st(t, .14, .34); w['f'] = 1-o
     ph = np.clip((t-.34)/.66, 0, 1)*2; F = flug(ph % 1 if ph < 2 else 0.); k = st(t, .30, .40)
     for n in ('auf', 'hand', 'dreh', 'f'): w[n] = {'auf': 1.25, 'hand': .05, 'dreh': .0, 'f': 1-o}[n]*(1-k)+F[n]*k*(1 if n != 'auf' else 1.)
-    w['hy'] = w['hy']+.012*math.sin(math.pi*st(t, .16, .60)); w['b'] = st(t, .30, .55); w['Huefte.x'] += .25*math.sin(math.pi*st(t, .2, .9)); w['Kopf.x'] -= .22*math.sin(math.pi*st(t, .2, .9)); w['faecher'] = .10+.25*math.sin(math.pi*st(t, .15, .7))+.04*k if t < 1 else F['faecher']; w['faecher'] *= st(t, .10, .2); w['lid'] = 0
+    w['hy'] = w['hy']+.020*math.sin(math.pi*st(t, .14, .66))+.007*math.sin(math.pi*st(t, .64, 1)); w['b'] = st(t, .30, .55); w['Huefte.x'] += .25*math.sin(math.pi*st(t, .2, .9)); w['Kopf.x'] -= .22*math.sin(math.pi*st(t, .2, .9)); w['faecher'] = .10+.25*math.sin(math.pi*st(t, .15, .7))+.04*k if t < 1 else F['faecher']; w['faecher'] *= st(t, .10, .2); w['lid'] = 0
     if t > .999: return flug(0)
     return w
 def landen(t):
-    a = st(t, 0, .30); s_ = st(t, .42, .62); G_ = gleiten(0); w = mischen(G_, sitz(), s_); auf = math.sin(math.pi*st(t, .0, .85)); w['Huefte.x'] = G_['Huefte.x']*(1-a)+a*.95+(.62-.95)*st(t, .50, .75); w['Kopf.x'] = -.08-.52*a+(-.46+.60)*st(t, .5, .8); w['hy'] = -.004+.010*math.sin(math.pi*st(t, .05, .55))-.0065*st(t, .45, .60)-.0040*math.sin(math.pi*st(t, .52, .78)); w['b'] = 1-st(t, .06, .36)
-    fl = st(t, .04, .16)*(1-st(t, .52, .62)); c = math.cos(TAU*(t-.14)/.20); w['auf'] = (.13+(.55+.62*c-.13)*fl)+.25*st(t, .56, .66); w['hand'] = .10*(1-fl)-.38*math.cos(TAU*(t-.175)/.20)*fl; w['dreh'] = .45*fl; w['f'] = .06+.94*st(t, .58, .86); w['faecher'] = .20+.35*auf*(1-st(t, .55, .85))-.20*st(t, .6, .9); w['spreiz'] = 1.2*(1-s_); w['Schwanz.x'] = .14*st(t, .5, .9)+.35*math.sin(math.pi*st(t, .1, .7)); w['Huefte.z'] = 0
+    a = st(t, 0, .30); s_ = st(t, .42, .62); G_ = gleiten(0); w = mischen(G_, sitz(), s_); auf = math.sin(math.pi*st(t, .0, .85)); w['Huefte.x'] = G_['Huefte.x']*(1-a)+a*.95+(.62-.95)*st(t, .50, .75); w['Kopf.x'] = -.08-.52*a+(-.46+.60)*st(t, .5, .8); w['hy'] = -.004+.021*math.sin(math.pi*st(t, .0, .60))-.0065*st(t, .45, .60)-.0040*math.sin(math.pi*st(t, .52, .78)); w['b'] = 1-st(t, .06, .36)
+    fl = st(t, .04, .16)*(1-st(t, .52, .62)); c = math.cos(TAU*(t-.14)/.20); w['auf'] = (.13+(.55+.62*c-.13)*fl)+.25*st(t, .56, .66); w['hand'] = .10*(1-fl)-.38*math.cos(TAU*(t-.175)/.20)*fl; w['dreh'] = .45*fl; w['f'] = .06+.94*st(t, .58, .86); w['faecher'] = .20+.35*auf*(1-st(t, .55, .85))-.20*st(t, .6, .9); w['spreiz'] = 1.2*(1-s_); w['Schwanz.x'] = -.16*st(t, .4, .7)-.42*math.sin(math.pi*st(t, .32, .82)); w['hy'] += .0025*math.sin(math.pi*st(t, .62, .92)); w['Huefte.z'] = 0
     if t < .001: return G_
     if t > .999: return sitzen(0)
     return w

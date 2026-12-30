@@ -1255,6 +1255,383 @@
      ]
     }
    ]
+  },
+  "vogel": {
+   "shoulder_height_m": 0.075,
+   "speeds_mps": {
+    "fly": 4.0,
+    "glide": 5.0
+   },
+   "joint_names": [
+    "Wurzel",
+    "Huefte",
+    "Brust",
+    "Hals",
+    "Kehle",
+    "Kopf",
+    "Kiefer",
+    "Schwanz",
+    "SchwanzL",
+    "SchwanzR",
+    "Ober_L",
+    "Unter_L",
+    "Hand_L",
+    "Schwinge0_L",
+    "Schwinge1_L",
+    "Schwinge2_L",
+    "Decke0_L",
+    "Decke1_L",
+    "Schenkel_L",
+    "Lauf_L",
+    "Zehen_L",
+    "Ober_R",
+    "Unter_R",
+    "Hand_R",
+    "Schwinge0_R",
+    "Schwinge1_R",
+    "Schwinge2_R",
+    "Decke0_R",
+    "Decke1_R",
+    "Schenkel_R",
+    "Lauf_R",
+    "Zehen_R",
+    "Lid_L",
+    "Lid_R"
+   ],
+   "hull": [
+    -0.1245,
+    -0.0078,
+    -0.0723,
+    0.1246,
+    0.1616,
+    0.0885
+   ],
+   "lods": [
+    {
+     "file": "birds/vogel_lod0.glb",
+     "sha256": "54744acea34e2777f8d21f42071c01b9d1cbddee0642a9095bcdbae5deb7adff",
+     "bytes": 2164524,
+     "triangles": 8000,
+     "joints": 34,
+     "clips": {
+      "Sitzen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0326,
+        -0.005,
+        -0.0612,
+        0.0326,
+        0.0956,
+        0.0809
+       ]
+      },
+      "Singen": {
+       "seconds": 3.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0328,
+        -0.0065,
+        -0.0612,
+        0.0328,
+        0.1008,
+        0.0789
+       ]
+      },
+      "Putzen": {
+       "seconds": 5.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0326,
+        -0.0052,
+        -0.0612,
+        0.0385,
+        0.0953,
+        0.0792
+       ]
+      },
+      "Abflug": {
+       "seconds": 0.6,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.124,
+        -0.0059,
+        -0.0718,
+        0.124,
+        0.1612,
+        0.0883
+       ]
+      },
+      "Fliegen": {
+       "seconds": 0.2,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.124,
+        -0.0064,
+        -0.0722,
+        0.124,
+        0.1366,
+        0.0885
+       ]
+      },
+      "Gleiten": {
+       "seconds": 1.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1242,
+        0.0084,
+        -0.0723,
+        0.1243,
+        0.087,
+        0.088
+       ]
+      },
+      "Landen": {
+       "seconds": 0.7,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1238,
+        -0.0077,
+        -0.0719,
+        0.1238,
+        0.1354,
+        0.0875
+       ]
+      }
+     },
+     "hull": [
+      -0.1242,
+      -0.0077,
+      -0.0723,
+      0.1243,
+      0.1612,
+      0.0885
+     ]
+    },
+    {
+     "file": "birds/vogel_lod1.glb",
+     "sha256": "6fc1779da7f1d93b3eef920082c7283cd6ec646196e4d398a75743e1cc053781",
+     "bytes": 1754380,
+     "triangles": 3500,
+     "joints": 34,
+     "clips": {
+      "Sitzen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0326,
+        -0.0054,
+        -0.0608,
+        0.0326,
+        0.0956,
+        0.0807
+       ]
+      },
+      "Singen": {
+       "seconds": 3.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0328,
+        -0.0069,
+        -0.0608,
+        0.0328,
+        0.1008,
+        0.0787
+       ]
+      },
+      "Putzen": {
+       "seconds": 5.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0326,
+        -0.0056,
+        -0.0608,
+        0.0384,
+        0.0953,
+        0.0789
+       ]
+      },
+      "Abflug": {
+       "seconds": 0.6,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.124,
+        -0.0059,
+        -0.0714,
+        0.124,
+        0.1612,
+        0.0883
+       ]
+      },
+      "Fliegen": {
+       "seconds": 0.2,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.124,
+        -0.0064,
+        -0.0718,
+        0.124,
+        0.1366,
+        0.0885
+       ]
+      },
+      "Gleiten": {
+       "seconds": 1.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1242,
+        0.0083,
+        -0.0719,
+        0.1243,
+        0.087,
+        0.088
+       ]
+      },
+      "Landen": {
+       "seconds": 0.7,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1238,
+        -0.0077,
+        -0.0715,
+        0.1238,
+        0.1354,
+        0.0875
+       ]
+      }
+     },
+     "hull": [
+      -0.1242,
+      -0.0077,
+      -0.0719,
+      0.1243,
+      0.1612,
+      0.0885
+     ]
+    },
+    {
+     "file": "birds/vogel_lod2.glb",
+     "sha256": "03fa74212453eaf9076a61eb7c53ff7d10cf9cc978283d06614f42e4f9674722",
+     "bytes": 974104,
+     "triangles": 1700,
+     "joints": 34,
+     "clips": {
+      "Sitzen": {
+       "seconds": 6.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0329,
+        -0.0062,
+        -0.0612,
+        0.0329,
+        0.0956,
+        0.0804
+       ]
+      },
+      "Singen": {
+       "seconds": 3.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0331,
+        -0.0078,
+        -0.0612,
+        0.0331,
+        0.1008,
+        0.0782
+       ]
+      },
+      "Putzen": {
+       "seconds": 5.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.0329,
+        -0.0065,
+        -0.0612,
+        0.0384,
+        0.0953,
+        0.0784
+       ]
+      },
+      "Abflug": {
+       "seconds": 0.6,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1241,
+        -0.0065,
+        -0.0718,
+        0.1241,
+        0.1616,
+        0.0884
+       ]
+      },
+      "Fliegen": {
+       "seconds": 0.2,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1241,
+        -0.007,
+        -0.0722,
+        0.1241,
+        0.1367,
+        0.0885
+       ]
+      },
+      "Gleiten": {
+       "seconds": 1.0,
+       "loop": true,
+       "stride_m": 0.0,
+       "hull": [
+        -0.1245,
+        0.0084,
+        -0.0723,
+        0.1246,
+        0.087,
+        0.0881
+       ]
+      },
+      "Landen": {
+       "seconds": 0.7,
+       "loop": false,
+       "stride_m": 0.0,
+       "hull": [
+        -0.124,
+        -0.0077,
+        -0.0719,
+        0.124,
+        0.136,
+        0.0875
+       ]
+      }
+     },
+     "hull": [
+      -0.1245,
+      -0.0078,
+      -0.0723,
+      0.1246,
+      0.1616,
+      0.0885
+     ]
+    }
+   ]
   }
  }
 }
