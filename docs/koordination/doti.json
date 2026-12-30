@@ -2071,27 +2071,6 @@
       "updated": "2026-12-30T10:35:42+00:00"
     },
     {
-      "task": "E249-PAGED-REPLICA",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/compact_replica_codec.rs",
-        "src/forest_planet/global_compact_frost_wire.rs",
-        "src/forest_planet/global_story_wire.rs",
-        "src/forest_planet/global_story_adapter.rs",
-        "src/forest_planet/global_object_replica.rs",
-        "src/forest_planet/object_frost_marks.rs",
-        "src/forest_planet/global_object_frost.rs",
-        "src/forest_planet/global_paged_replica.rs",
-        "src/forest_planet/receipt_regions.rs",
-        "examples/forest_global_story_wire_cpu.rs",
-        "examples/forest_global_object_replica_cpu.rs",
-        "examples/forest_global_pose_wire_cpu.rs"
-      ],
-      "note": "User authorized source only; exact paging/control/identity integration",
-      "updated": "2026-12-30T10:37:11+00:00"
-    },
-    {
       "task": "E249-COOP-ROLES",
       "slot": 4,
       "state": "working",
@@ -2139,6 +2118,28 @@
       ],
       "note": "User authorized local far source; actual verified owner-tree contact and controls",
       "updated": "2026-12-30T10:41:52+00:00"
+    },
+    {
+      "task": "E249-PAGED-REPLICA",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/compact_replica_codec.rs",
+        "src/forest_planet/global_compact_frost_wire.rs",
+        "src/forest_planet/global_story_wire.rs",
+        "src/forest_planet/global_story_adapter.rs",
+        "src/forest_planet/global_object_replica.rs",
+        "src/forest_planet/object_frost_marks.rs",
+        "src/forest_planet/global_object_frost.rs",
+        "src/forest_planet/global_paged_replica.rs",
+        "src/forest_planet/receipt_regions.rs",
+        "examples/forest_global_story_wire_cpu.rs",
+        "examples/forest_global_object_replica_cpu.rs",
+        "examples/forest_global_pose_wire_cpu.rs",
+        "src/forest_planet/replica.rs"
+      ],
+      "note": "User authorized source only; exact paging and regional delta receiver",
+      "updated": "2026-12-30T10:42:45+00:00"
     }
   ],
   "acks": [
@@ -2203,5 +2204,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T10:41:53+00:00"
+  "reported_at": "2026-12-30T10:42:46+00:00"
 }
