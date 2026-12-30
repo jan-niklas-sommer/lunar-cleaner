@@ -1995,8 +1995,8 @@
     },
     {
       "task": "E289-NORMAL-HOMEBASE-START-FIX",
-      "slot": null,
-      "state": "blocked",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_homebase.rs",
         "examples/forest_global_homebase_cpu.rs",
@@ -2004,8 +2004,8 @@
         "tickets/E289.md",
         "tickets/E247.md"
       ],
-      "note": "a9c58362 combined on 86d14a18 feature branch with all three playtest fixes. External compiler active; single bundled check/build and actual profile CPU repeat pending. No Main source merge before proof.",
-      "updated": "2026-12-30T16:54:53+00:00"
+      "note": "18:25 CET compiler lane free; bundled candidate 86d14a18 now in actual isolated CPU/build checks, no product merge before proof",
+      "updated": "2026-12-30T17:26:09+00:00"
     },
     {
       "task": "E247-STARTER-HOMEBASE",
@@ -2235,5 +2235,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T16:54:54+00:00"
+  "reported_at": "2026-12-30T17:26:10+00:00"
 }
