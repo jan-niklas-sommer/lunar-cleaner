@@ -24,8 +24,37 @@ fn topology_quote(command:Command,v17:bool)->bool{building_quote(command)||v17&&
 fn topology_locked_label(lang:Language)->&'static str{lang.text("Koop-Topologie gesperrt: Bau erst ohne verbundenen Gast.","Co-op topology locked: build after the guest disconnects.")}
 
 #[derive(Resource)]
-struct IndustryInput{home:DVec3,legacy_home:DVec3,combined_world:Option<replica::WorldIdentity>,pending:Option<(replica::WorldIdentity,Command)>,offer:Option<(OfferId,Candidate)>}
-impl IndustryInput{fn clear(&mut self){self.pending=None;self.offer=None;}}
+struct IndustryInput{home:DVec3,legacy_home:DVec3,combined_world:Option<replica::WorldIdentity>,pending:Option<(replica::WorldIdentity,Command)>,offer:Option<(OfferId,Candidate)>,
+    mutation:Option<(OfferId,global_session_bridge::TopologyMutationTarget,Instant)>,
+    field_mutation:Option<(GasFieldId,Instant)>}
+impl IndustryInput{fn clear(&mut self){self.pending=None;self.offer=None;self.mutation=None;self.field_mutation=None;}}
+const TOPOLOGY_ACK_TIMEOUT:Duration=Duration::from_secs(8);
+fn cancel_pending_mutation(input:&mut IndustryInput,adapter:&mut NativeSessionIndustry,bridge:&mut GlobalSessionBridge)->Result<(),String>{
+    if let Some((id,target,_))=input.mutation.take(){
+        // Retire the exact UI click even if network cancellation itself fails;
+        // never preserve a stale offer as a fresh no-peer command.
+        adapter.cancel_offer(id);input.offer=None;input.pending=None;
+        bridge.cancel_topology_mutation(target)?;
+    }
+    Ok(())
+}
+/// A single real local button may asynchronously retire the current peer
+/// lease. It must not be replayed as a no-peer purchase after disconnect,
+/// page close, expiry, changed offer or a different authenticated binding.
+fn confirm_topology_ready(input:&mut IndustryInput,adapter:&NativeSessionIndustry,bridge:&mut GlobalSessionBridge,
+    serial:u64)->Result<bool,String>{
+    use global_session_bridge::MutationProgress;
+    let (id,_)=input.offer.filter(|(id,_)|id.serial()==serial).ok_or("Aktuelles Bauangebot fehlt.")?;
+    let target=adapter.mutation_target(id).ok_or("Actual exact mutation quote missing")?;
+    if let Some((current,expected,deadline))=input.mutation{
+        if current!=id||expected!=target||Instant::now()>=deadline{return Err("Koop-Bestaetigung abgelaufen oder Angebot geaendert.".into());}
+        return bridge.topology_mutation_progress(target).map(|p|p==MutationProgress::Ready);
+    }
+    if !bridge.host_industry_topology_locked(){return Ok(true);}
+    bridge.begin_topology_mutation(target)?;
+    input.mutation=Some((id,target,Instant::now()+TOPOLOGY_ACK_TIMEOUT));
+    Ok(false)
+}
 /// Presentation cache key only. Keep the actual typed read in its sole
 /// Guest adjunct; don't allocate/reformat every bounded row at render FPS.
 #[derive(Resource,Clone,Copy,Debug,PartialEq,Eq)]
@@ -45,7 +74,7 @@ pub(super) fn install(app:&mut App,industry:bool)->Result<(),String>{install_wit
 pub(super) fn install_with_robot_tracks(app:&mut App,industry:bool,selected:Option<(&Path,VerifiedRobotTrackSource)>)->Result<(),String>{
     if selected.is_some()&&!industry{return Err("selected original robot tracks require actual industry".into());}
     let home=home_direction(app.world())?;
-    app.insert_resource(IndustryInput{home,legacy_home:home,combined_world:None,pending:None,offer:None})
+    app.insert_resource(IndustryInput{home,legacy_home:home,combined_world:None,pending:None,offer:None,mutation:None,field_mutation:None})
         .init_resource::<NativeSessionIndustry>().init_resource::<IndustryPresentation>().init_resource::<RobotPresentation>()
         .init_resource::<station_runtime::NativeStationUi>();
     if industry{
@@ -168,13 +197,13 @@ pub(super) fn queue(world:&mut World,epoch:u64,profile:u64,command:Command)->Res
     if world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()){return Err("Fahrzeug zuerst verlassen.".into());}
     if !world.get_resource::<IndustryInput>().is_some_and(|input|current_home_matches(world,play,owner,input)){
         return Err("Aktueller Industriebasis-Nachweis fehlt.".into());}
-    let locked=play.bridge.host_industry_topology_locked();let v17=play.bridge.hd_combined_network_terms().is_some();
+    let locked=play.bridge.host_industry_topology_locked()&&!play.bridge.topology_mutation_quote_allowed();let v17=play.bridge.hd_combined_network_terms().is_some();
     let lang=local_language(world);
     let mut input=world.get_resource_mut::<IndustryInput>().ok_or("Industrie-Feldbuch nicht verbunden.")?;
     if locked&&(topology_quote(command,v17)||matches!(command,Command::ConfirmOffer{serial} if input.offer.is_some_and(|(id,c)|id.serial()==serial&&c.changes_topology(v17)))){
         return Err(topology_locked_label(lang).into());
     }
-    if input.pending.is_some(){return Err("Eine Industrieaktion ist bereits offen.".into());}
+    if input.pending.is_some()||input.field_mutation.is_some(){return Err("Eine Industrieaktion ist bereits offen.".into());}
     input.pending=Some((expected,command));Ok(())
 }
 /// Local fieldbook research access, NOT an invented Workshop/Hangar station.
@@ -205,7 +234,10 @@ impl ResearchAccess{
             && !world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open());
         let expected=owner.and_then(ExtendedSessionOwner::robot_track_profile);
         Self{identity:bridge.extended_world_identity(),source:bridge.source_sequence(),allowed,scanner:world.get_resource::<native_gas::NativeGasSites>().is_some_and(|g|g.confirms_catalogue(world,bridge.profile().identity())),
-            robots:bridge.role()==SessionRole::Solo&&RobotModels::ready(world)&&RobotModels::matches_support_profile(world,expected),robot_tracks:expected.cloned()}
+            robots:(bridge.role()==SessionRole::Solo||bridge.role()==SessionRole::Host
+                &&owner.is_some_and(|o|o.robot_power_enabled())&&bridge.hd_combined_network_terms().is_some()
+                &&!bridge.hd_network_quarantined()&&!bridge.topology_mutation_pending())
+                &&RobotModels::ready(world)&&RobotModels::matches_support_profile(world,expected),robot_tracks:expected.cloned()}
     }
     fn bound(&self,b:&GlobalSessionBridge)->bool{self.allowed&&self.identity.is_some()&&b.extended_world_identity()==self.identity&&b.source_sequence()==self.source&&b.fault().is_none()}
 }
@@ -273,31 +305,15 @@ fn current_robots<'a>(world:&'a World,play:&NativeSessionPlay,home:DVec3)->Optio
     if world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()){return None;}
     RobotScene::current(world,play,home)
 }
-/// Operating an already accepted job is distinct from purchasing, assigning
-/// or issuing a new command. In the actual E288 power profile the robot
-/// continues when its owner drives, provided the same current real hull,
-/// local original scene and authoritative owner proof are available.
+/// Operating an already paid job is distinct from purchasing, assigning,
+/// or issuing a new command. E288 work derives exact original deterministic
+/// geometry/body/lease from its real owner even when the yard is offscreen.
 fn current_working_robots<'a>(world:&'a World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,home:DVec3)->Option<RobotScene<'a>>{
-    if let Some(fleet)=world.get_resource::<fleet::Fleet>(){
-        if fleet.garage_open(){return None;}
-        if fleet.seated(){
-            let bridge=&play.bridge;
-            // Do not infer a body from a parked foot or a missing selected
-            // model. Explicit same-frame local Solo/V17/V19 Host paid hull only.
-            if !owner.robot_power_enabled()||bridge.extended_world_identity()!=Some(owner.world_identity())
-                ||bridge.extended_active_frame().is_none()
-                ||fleet.hd_wood_world()!=Some(owner.world_identity())||fleet.wood_pose_key().is_none()
-                ||!world.get_resource::<native_fleet::NativeFleetFrame>().is_some_and(|gate|gate.is_active(play)&&gate.owns_seat(play,fleet)){
-                return None;
-            }
-            let body=native_fleet::NativeFleetBodyRead::current(world,play).ok()?;
-            if !body.matches(bridge){return None;}
-            // RobotScene rechecks actual streamed observer/decor/object,
-            // original paid robot position, reciprocal hull/peer collision,
-            // current station and the real bounded work contact. An absent
-            // scene or out-of-range/unready robot receives no permit.
-            return RobotScene::current_with_fleet_body(world,play,home,body);
-        }
+    if owner.robot_power_enabled(){
+        if world.get_resource::<fleet::Fleet>().is_some_and(|fleet|fleet.garage_open())
+            ||play.bridge.topology_mutation_pending(){return None;}
+        let body=native_fleet::NativeFleetBodyRead::current(world,play).ok()?;
+        return RobotScene::current_autonomous(world,play,owner,home,body);
     }
     current_robots(world,play,home)
 }
@@ -368,7 +384,7 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
                 Command::CancelRobot{robot_id}=>(BookAction::CancelRobot(RobotId(robot_id)),None),_=>unreachable!()};
             let robot_action=matches!(candidate,Some(Candidate::Robot{..}))||matches!(&action,BookAction::AssignRobot{..}|BookAction::PauseRobot{..}|BookAction::CancelRobot(_));
             let rank_action=matches!(&action,BookAction::PurchaseRank(_));
-            let fleet_selected=owner.fleet_profile().is_some();
+            let fleet_selected=owner.fleet_profile().is_some()&&!owner.paged_robot_research_enabled();
             if rank_action&&fleet_selected&&(!world.contains_resource::<fleet::Fleet>()
                 ||!world.get_resource::<native_fleet::NativeFleetFrame>().is_some_and(|gate|gate.is_active(play))){
                 return Err("Ausgewaehlte echte Fleet fuer Forschung nicht aktuell angebunden.".into());
@@ -414,7 +430,7 @@ fn tick_actual_industry<'a>(world:&'a World,play:&'a mut NativeSessionPlay,owner
     // this source; a mismatched bound owner cannot advance a paid frame.
     if (owner.hd_combined_generator_network_selected()||play.bridge.hd_combined_generator_network_terms().is_some())
         &&!generator_selected(play,owner){return Err("actual selected V19 generator/robot owner source incomplete".into());}
-    let working=allow_robot_work&&owner.industry().is_some_and(|s|s.robots().robots().values().any(|r|r.job().is_some()&&r.activity!=RobotActivity::Paused));
+    let working=allow_robot_work&&!play.bridge.topology_mutation_pending()&&owner.industry().is_some_and(|s|s.robots().robots().values().any(|r|r.job().is_some()&&r.activity!=RobotActivity::Paused));
     let robots=if working{
         match (fleet_power.as_deref(),fleet_body){
             // Same pre-scope paid mechanical-body witness for the inverse
@@ -424,7 +440,8 @@ fn tick_actual_industry<'a>(world:&'a World,play:&'a mut NativeSessionPlay,owner
                 &&play.bridge.extended_active_frame().is_some()
                 &&fleet.hd_wood_world()==Some(owner.world_identity())&&fleet.wood_pose_key().is_some()
                 &&world.get_resource::<native_fleet::NativeFleetFrame>().is_some_and(|gate|gate.is_active(play)&&gate.owns_seat(play,fleet))))
-                =>RobotScene::current_with_fleet_body(world,play,home,body),
+                =>if owner.robot_power_enabled(){RobotScene::current_autonomous(world,play,owner,home,body)}
+                    else{RobotScene::current_with_fleet_body(world,play,home,body)},
             (Some(_),_)=>None, // invalid, unproven seat or garage: no robot work permits
             (None,_)=>current_working_robots(world,play,owner,home),
         }
@@ -501,12 +518,15 @@ pub(super) fn dispatch(world:&mut World,contacts:&mut SystemState<SceneContactQu
                 world.resource_scope(|world,mut input:Mut<IndustryInput>|{
                     if play.fatal_visual||play.bridge.fault().is_some()||owner.fault().is_some(){input.clear();adapter.clear();return;}
                     let page=world.resource::<cozy_menu::FieldState>();
-                    if page.is_hidden()||page.page!=cozy_menu::Page::Industry{if let Some((id,_))=input.offer.take(){adapter.cancel_offer(id);}input.pending=None;}
+                    if page.is_hidden()||page.page!=cozy_menu::Page::Industry{
+                        if let Err(e)=cancel_pending_mutation(&mut input,&mut adapter,&mut play.bridge){play.status=e;}
+                        if let Some((id,_))=input.offer.take(){adapter.cancel_offer(id);}input.pending=None;
+                    }
                     // The actual authenticated peer can arrive after a
                     // local quote/click. Cancel the still-unpaid old build
                     // offer and queued quote/confirm before any geometry
                     // or debit. Research/stock and other roles unchanged.
-                    if play.bridge.host_industry_topology_locked(){
+                    if play.bridge.host_industry_topology_locked()&&!play.bridge.topology_mutation_quote_allowed()&&input.mutation.is_none(){
                         let canceled=input.offer.filter(|(_,c)|c.changes_topology(v17)).map(|(id,_)|id);
                         if let Some(id)=canceled{adapter.cancel_offer(id);input.offer=None;}
                         if input.pending.is_some_and(|(_,command)|topology_quote(command,v17)
@@ -520,32 +540,97 @@ pub(super) fn dispatch(world:&mut World,contacts:&mut SystemState<SceneContactQu
                     let mut allow_robot_work=!station_paid;
                     if let Some((identity,command))=input.pending.take(){
                         if !station_paid&&play.bridge.extended_world_identity()==Some(identity)&&owner.world_identity()==identity{
-                            let result=handle_command(world,&mut play,&mut owner,&mut adapter,&mut input,command,contacts);
-                            match result{Ok((text,paid))=>{allow_robot_work=!paid;notice(world,Ok(text),paid)},Err(error)=>notice(world,Err(error),false)}
-                        }
+                            let confirmed_topology=matches!(command,Command::ConfirmOffer{serial}
+                                if input.offer.is_some_and(|(id,c)|id.serial()==serial&&c.changes_topology(v17)));
+                            let readiness=if confirmed_topology{
+                                let Command::ConfirmOffer{serial}=command else{unreachable!()};
+                                confirm_topology_ready(&mut input,&adapter,&mut play.bridge,serial)
+                            }else{Ok(true)};
+                            match readiness{
+                                Ok(false)=>{
+                                    // Preserve the exact pending order and its opaque offer
+                                    // until actual authenticated native ACK; no debit now.
+                                    if input.mutation.is_some_and(|(_,_,deadline)|deadline.saturating_duration_since(Instant::now())>=TOPOLOGY_ACK_TIMEOUT-Duration::from_millis(100)){
+                                        let text=local_language(world).text("Koop: warte auf Freigabe des anderen Spielers.","Co-op: waiting for the other player's safe acknowledgement.");
+                                        world.resource_mut::<cozy_menu::FieldState>().present_industry(text);
+                                    }
+                                    input.pending=Some((identity,command));allow_robot_work=false;
+                                },
+                                Err(e)=>{
+                                    if let Err(cancel)=cancel_pending_mutation(&mut input,&mut adapter,&mut play.bridge){play.status=cancel;}
+                                    notice(world,Err(e),false);
+                                },
+                                Ok(true)=>{
+                                    let result=handle_command(world,&mut play,&mut owner,&mut adapter,&mut input,command,contacts);
+                                    // Owner claims/settles the one actual mutation. If the
+                                    // fresh physical/financial check failed before admission,
+                                    // drop the still waiting lease without ever paying it.
+                                    if let Some((_,target,_))=input.mutation.take(){
+                                        if play.bridge.topology_mutation_pending(){
+                                            if let Err(e)=play.bridge.cancel_topology_mutation(target){play.fatal_visual=true;play.status=e;return;}
+                                        }
+                                    }
+                                    match result{Ok((text,paid))=>{allow_robot_work=!paid;notice(world,Ok(text),paid)},Err(error)=>notice(world,Err(error),false)}
+                                }
+                            }
+                        }else if let Err(e)=cancel_pending_mutation(&mut input,&mut adapter,&mut play.bridge){play.status=e;}
                     }
                     if owner.industry().is_none()||play.bridge.extended_active_frame().is_none(){return;}
-                    // Actual newly clear deterministic source, not a scanner
-                    // hint or an arbitrary point. Revalidate exact stamp in
-                    // the same bridge before invoking the owner once.
-                    // V15's active authenticated peer freezes structural
-                    // admission until a dynamic barrier exists. The newly
-                    // clear field remains physically clear, but actual
-                    // reveal is deferred (expected, not a visual failure).
-                    let gas=if station_paid||play.bridge.host_industry_topology_locked(){None}else{
+                    // Automatic discovery uses the same exclusive barrier as
+                    // a paid topology mutation. Re-read the exact actual gas
+                    // site after ACK; never infer a cleared location from an
+                    // old hint, and never retry a disconnected old request.
+                    use global_session_bridge::{MutationProgress,TopologyMutationTarget as Target};
+                    let candidate=if station_paid||input.mutation.is_some()||input.pending.is_some(){None}else{
                         world.get_resource::<native_gas::NativeGasSites>().and_then(|g|g.next_reveal(world,&play,owner.industry().unwrap().supply().revealed_fields()))
                     };
-                    if let Some(proof)=gas{
-                        if let Some(scene)=IndustryScene::current(world,&play,&owner,input.home,None){
-                            match scene.with_gas(&play.bridge,proof).and_then(|mut s|adapter.confirmed_field_discovery(&mut play.bridge,&mut owner,&mut s,proof.id,proof.ground)){
-                                Ok(())=>{
-                                    // Newly revealed V17 physical field rows
-                                    // must be published before another actual
-                                    // parked hull demand can use that yard.
-                                    if v17{allow_robot_work=false;}
-                                    play.status=local_language(world).text("Gasvorkommen bestaetigt freigelegt.","Gas deposit uncovered and confirmed.").into();
-                                },Err(e)=>{play.fatal_visual=true;play.status=format!("Gasnachweis: {e}");return;}
+                    let gas=if let Some((id,deadline))=input.field_mutation{
+                        let target=Target::RevealField(id.0);
+                        match play.bridge.topology_mutation_progress(target){
+                            Ok(MutationProgress::Waiting) if Instant::now()<deadline&&candidate.is_some_and(|p|p.id==id)=>{
+                                allow_robot_work=false;None
+                            },
+                            Ok(MutationProgress::Ready) if Instant::now()<deadline&&candidate.is_some_and(|p|p.id==id)=>{
+                                allow_robot_work=false;candidate
+                            },
+                            _=>{
+                                if let Err(e)=play.bridge.cancel_topology_mutation(target){play.fatal_visual=true;play.status=e;return;}
+                                input.field_mutation=None;None
                             }
+                        }
+                    }else if play.bridge.host_industry_topology_locked(){
+                        if input.offer.is_none()&&!play.bridge.topology_mutation_pending()&&play.bridge.topology_mutation_quote_allowed(){
+                            if let Some(proof)=candidate{
+                                // Preflight the actual current combined Station reservation
+                                // and original gas root; still repeat all checks after ACK.
+                                let physical=IndustryScene::current(world,&play,&owner,input.home,None)
+                                    .is_some_and(|scene|scene.with_gas(&play.bridge,proof).is_ok());
+                                if physical&&play.bridge.begin_topology_mutation(Target::RevealField(proof.id.0)).is_ok(){
+                                    input.field_mutation=Some((proof.id,Instant::now()+TOPOLOGY_ACK_TIMEOUT));allow_robot_work=false;
+                                }
+                            }
+                        }
+                        None
+                    }else{candidate};
+                    if let Some(proof)=gas{
+                        let attempted=IndustryScene::current(world,&play,&owner,input.home,None)
+                            .ok_or("current gas scene unavailable".to_string())
+                            .and_then(|scene|scene.with_gas(&play.bridge,proof))
+                            .and_then(|mut scene|adapter.confirmed_field_discovery(&mut play.bridge,&mut owner,&mut scene,proof.id,proof.ground));
+                        let was_pending=input.field_mutation.take().is_some();
+                        if was_pending&&play.bridge.topology_mutation_pending(){
+                            if let Err(e)=play.bridge.cancel_topology_mutation(Target::RevealField(proof.id.0)){
+                                play.fatal_visual=true;play.status=e;return;
+                            }
+                        }
+                        match attempted{
+                            Ok(())=>{
+                                if v17{allow_robot_work=false;}
+                                play.status=local_language(world).text("Gasvorkommen bestaetigt freigelegt.","Gas deposit uncovered and confirmed.").into();
+                            },
+                            Err(e) if was_pending=>{play.status=format!("Koop-Gasnachweis: {e}");},
+                            Err(e) if e=="current gas scene unavailable"=>{}, // historical wait, no false proof
+                            Err(e)=>{play.fatal_visual=true;play.status=format!("Gasnachweis: {e}");return;}
                         }
                     }
                     // A successful original Station payment changed
@@ -676,7 +761,7 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
             summary=format!("{}\n{}\n{}",station_summary.lines().next().unwrap_or(t("Station nicht bestaetigt","Station not confirmed")),stock_line,detail_line);
         }else{summary=station_summary;}
         options.extend(station_options);}}
-    let topology_locked=play.is_some_and(|p|p.bridge.host_industry_topology_locked());
+    let topology_locked=play.is_some_and(|p|p.bridge.host_industry_topology_locked()&&!p.bridge.topology_mutation_quote_allowed());
     // Both combined network selections share the existing physical-topology
     // lock. Only the exact new selected generator role gets V19 presentation.
     let v17=play.is_some_and(|p|p.bridge.hd_combined_network_terms().is_some());
@@ -750,7 +835,13 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
             enabled:!build_locked&&(!v17||!matches!(&offer.target,OfferTarget::Robot(_))||combined_robot_current)&&offer.access.enabled()&&input.pending.is_none(),command:Command::ConfirmOffer{serial:offer.id.serial()}});
     }
     for r in data.research.ranks.iter().filter(|r|r.node.level==r.confirmed_rank+1){
-        let price=r.quote.as_ref().and_then(|q|q.price).map_or_else(||t("Kein Angebot.","No offer.").into(),|p|format!("{} EUR",lang.plain_decimal(p,2)));
+        let mut price=r.quote.as_ref().and_then(|q|q.price).map_or_else(||t("Kein Angebot.","No offer.").into(),|p|format!("{} EUR",lang.plain_decimal(p,2)));
+        if r.node.track==ResearchTrack::Engineering&&owner.is_some_and(|o|o.paged_robot_research_enabled()){
+            if let Some(q)=r.quote.as_ref(){if let Some(next)=q.target_factor.filter(|v|v.is_finite()&&*v>=q.current_factor&&q.current_factor>=1.){
+                let gain=(1.-q.current_factor/next)*100.;
+                price.push_str(&format!(" | {}: -{} % kWh",t("Roboter-Verbrauch","Robot operating use"),lang.plain_decimal(gain,1)));
+            }}
+        }
         options.push(ForestIndustryOption{title:format!("{} {} {}",research_track_name(r.node.track,lang),t("Rang","rank"),r.node.level),detail:price,availability:availability(&r.access,lang),enabled:r.access.enabled()&&input.pending.is_none(),command:Command::PurchaseRank{track:r.node.track as u8,rank:r.node.level}});
     }
     Some(ForestBookIndustry{world:Some((stamp.world.epoch,stamp.world.profile)),summary,options})

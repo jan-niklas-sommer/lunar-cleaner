@@ -46,12 +46,11 @@ pub(crate) fn growth(
         .iter()
         .position(|&(p, _)| p.distance_squared(point) < 0.065 * 0.065);
     let old = same.map_or(0., |i| marks[i].1);
-    let radius = if area == 0. {
-        limit
-    } else {
-        (old * old + (area / std::f64::consts::PI) as f32)
-            .sqrt()
-            .clamp(0.10, limit)
-    };
-    (radius > old).then_some((same, radius))
+    grow_radius(old,limit,area).map(|radius|(same,radius))
+}
+/// Exact existing scalar growth step, also used by the lossless paged
+/// canonical mark groups without assembling a contiguous object copy.
+pub(crate) fn grow_radius(old:f32,limit:f32,area:f64)->Option<f32>{
+    let radius=if area==0.{limit}else{(old*old+(area/std::f64::consts::PI)as f32).sqrt().clamp(0.10,limit)};
+    (radius>old).then_some(radius)
 }

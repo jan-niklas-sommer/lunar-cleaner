@@ -418,8 +418,25 @@ impl IndustryState {
         &mut self,owner:&mut impl IndustryAuthority,tick:u64,dt_s:f64,route_factor:f64,
         sunlight:impl FnMut(&Building)->Result<f64,String>,
     )->Result<IndustryFrame,String>{
+        self.tick_with_local_sunlight_and_robot_efficiency(owner,tick,dt_s,route_factor,1.,sunlight)
+    }
+    /// Existing paid Engineering rank now improves the actual robot-only
+    /// operating kWh rate in E288, never a removed player battery or heat
+    /// budget. Rank zero and all historical profiles keep their exact feed.
+    pub(crate) fn validate_robot_efficiency(&self,factor:f64)->Result<(),String>{
+        match self.settings.robot_power{
+            Some(terms)=>terms.validate_efficiency(factor),
+            None if factor==1.=>Ok(()),
+            None=>Err("robot efficiency requires selected robot-only power".into()),
+        }
+    }
+    pub(crate) fn tick_with_local_sunlight_and_robot_efficiency(
+        &mut self,owner:&mut impl IndustryAuthority,tick:u64,dt_s:f64,route_factor:f64,
+        robot_efficiency:f64,sunlight:impl FnMut(&Building)->Result<f64,String>,
+    )->Result<IndustryFrame,String>{
         self.check_owner(owner)?;
         self.validate_route_factor(route_factor)?;
+        self.validate_robot_efficiency(robot_efficiency)?;
         if !dt_s.is_finite() || !(0.0..=MAX_TICK_S).contains(&dt_s)
             || self.last_tick.is_some_and(|last| tick <= last)
             || self.last_tick != self.supply.last_tick()
@@ -431,10 +448,11 @@ impl IndustryState {
         // bound, then fund those same paid robots, not a second list of
         // arbitrary UI power requests. The existing scene also prepares
         // the authoritative traverse/contact witnesses inside this call.
+        let robot_coverage=if self.settings.robot_power.is_some(){
+            Some(self.supply.robot_power_coverage().ok_or("selected robot operating power requires actual paid storage topology")?)
+        }else{None};
         let mut robot_plan=if let Some(terms)=self.settings.robot_power{
-            if !self.supply.storage_power_evidence().is_some_and(|p|p.robot_only()){
-                return Err("selected robot operating power requires actual storage proof".into());
-            }
+            let coverage=robot_coverage.as_ref().ok_or("missing actual robot storage coverage")?;
             let geometry=owner.work_permits(tick,dt_s,self.robots.robots())?;
             if geometry.len()>MAX_ROBOTS{return Err("too many robot geometry permits".into());}
             let mut seen=BTreeSet::new();
@@ -444,8 +462,11 @@ impl IndustryState {
                 if !permit.seconds.is_finite()||!(0.0..=dt_s).contains(&permit.seconds)||!seen.insert(permit.robot){
                     return Err("invalid or duplicate robot geometry permit".into());
                 }
-                let wanted=terms.kwh(robot.kind,permit.seconds);
-                if wanted>0.&&wanted.is_finite()&&robot.needs_operating_power(owner.frost()){
+                let wanted=terms.kwh_with_efficiency(robot.kind,permit.seconds,robot_efficiency);
+                if wanted>0.&&wanted.is_finite()&&robot.needs_operating_power(owner.frost())
+                    &&coverage.covers(robot.ground)
+                    &&robot.planned_direction(owner.frost(),self.robots.profile(robot.kind),permit.seconds,route_factor)
+                        .is_some_and(|toward|coverage.covers_motion(robot.ground,toward)){
                     plan.insert(permit.robot,(robot.kind,permit.seconds,
                         ServiceRequest{consumer:ConsumerId::Robot(permit.robot.0),ground:robot.ground,need:ServiceNeed::PowerKwh(wanted)}));
                 }
@@ -465,7 +486,7 @@ impl IndustryState {
                     let ConsumerId::Robot(id)=actual.consumer() else{return Err("player fleet may not draw storage power".into());};
                     let (kind,seconds,_)=plan.remove(&RobotId(id)).ok_or("foreign/repeated robot operating grant")?;
                     let used=actual.delivered_kwh();
-                    let funded=terms.seconds(kind,used,seconds);
+                    let funded=terms.seconds_with_efficiency(kind,used,seconds,robot_efficiency);
                     // The robot has no invisible accumulated battery. This
                     // power is consumed by this frame's operating attempt;
                     // any geometric block after the offer does not create
@@ -487,7 +508,10 @@ impl IndustryState {
             let permits=if robot_plan.is_some(){funded_permits}else{owner.work_permits(tick,dt_s,self.robots.robots())?};
             let intents=self.robots.advance_with_contact(
                 tick,dt_s,owner.frost(),&permits,route_factor,
-                |id,kind,from,toward,seconds|owner.traverse_robot(id,kind,from,toward,seconds),
+                |id,kind,from,toward,seconds|{
+                    if robot_coverage.as_ref().is_some_and(|c|!c.covers_motion(from,toward)){return None;}
+                    owner.traverse_robot(id,kind,from,toward,seconds)
+                },
                 |id,kind,from,reached,frost|owner.robot_heat_contact(id,kind,from,reached,frost),
             )?;
             let mut receipts = Vec::new();

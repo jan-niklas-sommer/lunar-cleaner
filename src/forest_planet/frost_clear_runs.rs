@@ -4,7 +4,68 @@
 //! No world geometry, economy receipts or legacy snapshot codec are changed.
 use super::{FrostFace, FrostTileKey};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap,ops::{Bound,RangeBounds},sync::Arc};
+type MortonKey=(FrostFace,u64);
+/// At most 1024 occupied ordered shards per face; empty ones allocate
+/// nothing. Pinning clones only the root Arc; updating after a cut copies
+/// the touched index shard, not another planet or the whole scalar map.
+/// Mixed leaves themselves also carry an Arc in the actual TileStore.
+#[derive(Clone,Debug)]
+pub(super) struct MortonShards<V:Clone>{
+    span:u64,
+    buckets:Option<Arc<BTreeMap<u32,Arc<BTreeMap<MortonKey,V>>>>>,
+    len:usize,
+}
+impl<V:Clone> MortonShards<V>{
+    pub(super) fn new(side:u32)->Self{
+        Self{span:(u64::from(side)*u64::from(side)/1024).max(1),buckets:None,len:0}
+    }
+    fn bucket(&self,key:MortonKey)->u32{
+        let face=FrostFace::ALL.iter().position(|f|*f==key.0).expect("known frost face") as u32;
+        face*1024+(key.1/self.span).min(1023)as u32
+    }
+    pub(super) fn len(&self)->usize{self.len}
+    pub(super) fn get(&self,key:&MortonKey)->Option<&V>{self.buckets.as_ref()?.get(&self.bucket(*key))?.get(key)}
+    pub(super) fn iter(&self)->impl DoubleEndedIterator<Item=(&MortonKey,&V)>+'_{
+        self.buckets.iter().flat_map(|b|b.values().flat_map(|m|m.iter()))
+    }
+    pub(super) fn range<'a,R>(&'a self,bounds:R)->impl DoubleEndedIterator<Item=(&'a MortonKey,&'a V)>+'a
+        where R:RangeBounds<MortonKey>+Clone+'a{
+        let low=match bounds.start_bound(){Bound::Included(k)|Bound::Excluded(k)=>self.bucket(*k),Bound::Unbounded=>0};
+        let high=match bounds.end_bound(){Bound::Included(k)|Bound::Excluded(k)=>self.bucket(*k),Bound::Unbounded=>6*1024-1};
+        self.buckets.iter().flat_map(move |b|{
+            let bounds=bounds.clone();
+            b.range(low..=high).flat_map(move |(_,m)|m.range(bounds.clone()))
+        })
+    }
+    pub(super) fn insert(&mut self,key:MortonKey,value:V)->Option<V>{
+        let id=self.bucket(key);
+        let bucket=Arc::make_mut(self.buckets.get_or_insert_with(||Arc::new(BTreeMap::new()))).entry(id).or_insert_with(||Arc::new(BTreeMap::new()));
+        let old=Arc::make_mut(bucket).insert(key,value);
+        if old.is_none(){self.len+=1;}old
+    }
+    pub(super) fn get_or_insert_with(&mut self,key:MortonKey,f:impl FnOnce()->V)->&mut V{
+        let id=self.bucket(key);
+        let bucket=Arc::make_mut(self.buckets.get_or_insert_with(||Arc::new(BTreeMap::new()))).entry(id).or_insert_with(||Arc::new(BTreeMap::new()));
+        let map=Arc::make_mut(bucket);
+        if !map.contains_key(&key){self.len+=1;}
+        map.entry(key).or_insert_with(f)
+    }
+    pub(super) fn remove(&mut self,key:&MortonKey)->Option<V>{
+        let id=self.bucket(*key);
+        // Missing keys leave a pinned index wholly shared.
+        if self.get(key).is_none(){return None;}
+        let buckets=Arc::make_mut(self.buckets.as_mut()?);
+        let map=Arc::make_mut(buckets.get_mut(&id)?);
+        let old=map.remove(key);
+        if old.is_some(){self.len-=1;}
+        if map.is_empty(){buckets.remove(&id);}
+        if buckets.is_empty(){self.buckets=None;}
+        old
+    }
+    #[cfg(test)]
+    pub(super) fn shares_root(&self,other:&Self)->bool{match (&self.buckets,&other.buckets){(Some(a),Some(b))=>Arc::ptr_eq(a,b),(None,None)=>true,_=>false}}
+}
 
 /// Large frost uses 1048576 cells/face with 16-cell tiles.
 /// All 16-bit tile coordinates have valid u32 Morton codes, but an exclusive
@@ -31,7 +92,7 @@ pub struct ClearSquare {
 #[derive(Clone, Debug)]
 pub struct ClearRuns {
     side: u32,
-    runs: BTreeMap<(FrostFace, u64), u64>,
+    runs: MortonShards<u64>,
     // Cached exact count of the very same intervals, not a second frost view.
     tile_count: u64,
 }
@@ -43,7 +104,7 @@ impl ClearRuns {
         }
         Ok(Self {
             side,
-            runs: BTreeMap::new(),
+            runs: MortonShards::new(side),
             tile_count: 0,
         })
     }
@@ -70,10 +131,7 @@ impl ClearRuns {
     ) -> Result<Self, &'static str> {
         let count = Self::validate_rows(side, rows, max_rows)?;
         let mut result = Self::new(side)?;
-        result.runs = rows
-            .iter()
-            .map(|r| ((r.face, r.start_morton), r.end_morton_exclusive))
-            .collect();
+        for r in rows{result.runs.insert((r.face,r.start_morton),r.end_morton_exclusive);}
         result.tile_count = count;
         Ok(result)
     }
@@ -104,11 +162,13 @@ impl ClearRuns {
         Ok(count)
     }
 
-    pub fn rows(&self) -> impl Iterator<Item = ClearRun> + '_ {
-        self.runs.iter().map(|(&(face, start), &end)| ClearRun {
-            face,
-            start_morton: start,
-            end_morton_exclusive: end,
+    pub fn rows(&self) -> impl Iterator<Item = ClearRun> + '_ {self.rows_from(None)}
+    /// Resume strictly after one actual canonical row's key in O(log
+    /// shards + log rows), not by rescanning the already transmitted cut.
+    pub fn rows_from(&self,after:Option<MortonKey>)->impl Iterator<Item=ClearRun>+'_{
+        let lower=after.map_or(Bound::Unbounded,Bound::Excluded);
+        self.runs.range((lower,Bound::Unbounded)).map(|(&(face,start),&end)|ClearRun{
+            face,start_morton:start,end_morton_exclusive:end,
         })
     }
 

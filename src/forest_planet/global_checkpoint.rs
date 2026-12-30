@@ -33,7 +33,10 @@ pub(crate) use global_compact_checkpoint::{capture_compact_extended_core,encode_
     decode_compact_extended_core,finish_compact_extended_core,validate_compact_extended_core_successor,
     validate_compact_extended_read_successor,validate_compact_extended_encoded_capture,
     capture_compact_extended_host_core,encode_compact_extended_host_core,decode_compact_extended_host_core,
-    finish_compact_extended_host_core};
+    finish_compact_extended_host_core,
+    encode_paged_extended_core_metadata,decode_paged_extended_core,write_paged_extended_ground,
+    verify_paged_extended_ground,validate_compact_extended_previous_to_read,validate_paged_extended_read_successor,
+    attach_paged_extended_objects,paged_extended_objects,MAX_PAGED_CORE_METADATA_BYTES};
 
 use std::{
     fs::{self, File, OpenOptions},
@@ -1143,6 +1146,76 @@ pub(crate) fn publish_validated_checkpoint_bytes_for_extension(
     Ok(())
 }
 
+/// Explicit streamed slots only. No fallback to a bounded legacy reader
+/// and no total-file allocation or arbitrary progress byte ceiling.
+pub(crate) fn open_checkpoint_stream_for_extension(path:&Path,extension:&str)->Result<File,String>{
+    explicit_path_for_extension(path,extension)?;
+    let m=fs::symlink_metadata(path).map_err(|e|format!("{}: {e}",path.display()))?;
+    if !m.file_type().is_file()||m.file_type().is_symlink()||m.len()==0{
+        return Err("refusing nonregular/empty paged checkpoint source".into());
+    }
+    File::open(path).map_err(|e|format!("{}: {e}",path.display()))
+}
+struct StreamDigest<R>{inner:R,len:u64,sum:u64}
+impl<R:Read> StreamDigest<R>{
+    fn new(inner:R)->Self{Self{inner,len:0,sum:0xcbf2_9ce4_8422_2325}}
+    fn identity(&self)->(u64,u64){(self.len,self.sum)}
+}
+impl<R:Read> Read for StreamDigest<R>{
+    fn read(&mut self,buf:&mut[u8])->io::Result<usize>{
+        let n=self.inner.read(buf)?;
+        self.len=self.len.checked_add(n as u64).ok_or_else(||io::Error::other("paged file length overflow"))?;
+        for &b in &buf[..n]{self.sum=(self.sum^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);}
+        Ok(n)
+    }
+}
+/// Same trusted single owner/atomic private slot policy, but streaming.
+/// The old detached proof consumes its complete file once and hashes that
+/// exact sequence during decode. Candidate temp is synced then validated
+/// row-by-row against its existing immutable capture; a final bounded-buffer
+/// digest guards the unchanged actual previous file before OS replacement.
+pub(crate) fn publish_validated_checkpoint_stream_for_extension(
+    path:&Path,allow_existing:bool,extension:&str,
+    validate_old:impl FnOnce(&mut dyn Read)->Result<(),String>,
+    write:impl FnOnce(&mut dyn Write)->Result<(),String>,
+    verify:impl FnOnce(&mut dyn Read)->Result<(),String>,
+)->Result<(),String>{
+    explicit_path_for_extension(path,extension)?;
+    let parent=path.parent().filter(|p|!p.as_os_str().is_empty()).unwrap_or_else(||Path::new("."));
+    let old=match fs::symlink_metadata(path){
+        Ok(_)if !allow_existing=>return Err("new paged checkpoint slot already exists".into()),
+        Ok(_)=>{
+            let mut reader=StreamDigest::new(open_checkpoint_stream_for_extension(path,extension)?);
+            validate_old(&mut reader)?;
+            if reader.read(&mut[0;1]).map_err(|e|e.to_string())?!=0{return Err("trailing old paged checkpoint".into());}
+            Some(reader.identity())
+        },
+        Err(e)if e.kind()==io::ErrorKind::NotFound=>None,
+        Err(e)=>return Err(e.to_string()),
+    };
+    let (temp,mut file)=create_temp(parent).map_err(|e|format!("reserve paged checkpoint temp: {e}"))?;
+    write(&mut file)?;file.sync_all().map_err(|e|format!("sync paged checkpoint temp: {e}"))?;
+    drop(file);
+    {
+        let mut readback=File::open(&temp.0).map_err(|e|e.to_string())?;
+        verify(&mut readback)?;
+        if readback.read(&mut[0;1]).map_err(|e|e.to_string())?!=0{return Err("trailing candidate paged checkpoint".into());}
+    }
+    if let Some(old)=old{
+        let mut current=StreamDigest::new(open_checkpoint_stream_for_extension(path,extension)?);
+        io::copy(&mut current,&mut io::sink()).map_err(|e|e.to_string())?;
+        if current.identity()!=old{return Err("paged checkpoint destination changed during atomic write".into());}
+        drop(current);
+        fs::rename(&temp.0,path).map_err(|e|format!("atomic paged checkpoint replacement (old retained on failure): {e}"))?;
+    }else{
+        fs::hard_link(&temp.0,path).map_err(|e|format!("publish paged checkpoint without clobber: {e}"))?;
+    }
+    drop(temp);
+    #[cfg(unix)]
+    File::open(parent).and_then(|d|d.sync_all()).map_err(|e|format!("paged checkpoint published but parent sync failed: {e}"))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1310,6 +1383,7 @@ mod tests {
                 "legacy.forest-globe",
                 "foreign.forest-globe-checkpoint",
                 "corrupt.forest-globe-checkpoint",
+                "actual.paged-ground-regression",
             ] {
                 let _ = fs::remove_file(self.0.join(name));
             }
@@ -1317,6 +1391,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn new_paged_stream_publication_no_clobber_failed_seal_keeps_old(){
+        let root=TempRoot::new();
+        let path=root.0.join("actual.paged-ground-regression");
+        let surface=FrostSurface::new_compact(6250.,1_048_576).unwrap();
+        let binding=crate::thaw::PagedFrostBinding{epoch:3,profile:7,source:0,paid_value_bits:0,paid_correction_bits:0};
+        let write=|w:&mut dyn Write|crate::thaw::write_paged_frost(w,&surface,binding);
+        let verify=|r:&mut dyn Read|crate::thaw::verify_paged_frost_against(r,binding,&surface);
+        publish_validated_checkpoint_stream_for_extension(&path,false,"paged-ground-regression",verify,write,verify).unwrap();
+        let old=fs::read(&path).unwrap();
+        assert!(publish_validated_checkpoint_stream_for_extension(&path,false,"paged-ground-regression",verify,write,verify).is_err());
+        assert!(publish_validated_checkpoint_stream_for_extension(&path,true,"paged-ground-regression",verify,
+            |w|w.write_all(b"truncated").map_err(|e|e.to_string()),verify).is_err());
+        assert_eq!(fs::read(&path).unwrap(),old);
+        publish_validated_checkpoint_stream_for_extension(&path,true,"paged-ground-regression",verify,write,verify).unwrap();
+        assert_eq!(fs::read(&path).unwrap(),old);
+        assert!(open_checkpoint_stream_for_extension(&path,GLOBAL_CHECKPOINT_EXTENSION).is_err());
+    }
     #[test]
     fn actual_authority_paid_upgrade_story_single_checkpoint_and_rejoin() {
         let assets = assets();

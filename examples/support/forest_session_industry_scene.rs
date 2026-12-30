@@ -9,6 +9,7 @@ use global_automation::{Robot,RobotId,RobotKind,WorkPermit};
 use global_extended_checkpoint::{ExtendedSceneWitness,CombinedStationIndustryRead,station::{StationBounds,StationAuthorityRead},robot_contact_plane::FrozenRobotTrackProfile};
 use preview_world_support::NormalHomebasePlan;
 use global_extended_owner::NativeIndustryScene;
+use global_session_bridge::{TopologyMutationTarget,MutationProgress};
 use global_supply::{Building,BuildingId,BuildKind,BuildLinks,GasFieldId,ConsumerId,ServiceNeed,ServiceRequest,ConsumedServiceGrant,InstalledServiceGrant,
     gas_generator::FrozenGasGeneratorTerms};
 use thaw::{FrostCell,FrostTileKey};
@@ -220,6 +221,61 @@ pub(super) fn saved_clear_of_buildings(world:&World,buildings:&BTreeMap<Building
             }
         }true
     })
+}
+/// Actual paid original physical boxes, detached from render entity
+/// visibility/LOD. Built once for one authoritative robot dispatch from
+/// the real current paid map (including original pipe geometry). The
+/// existing tiny surface cables remain walkable as in blocks_body().
+pub(super) struct RobotStaticOccupancy{boxes:Vec<(LocalFrame,Bounds)>}
+impl RobotStaticOccupancy{
+    pub(super) fn clear(&self,ground:DVec3,clearance:f64)->bool{
+        ground.is_finite()&&clearance.is_finite()&&clearance>=0.
+            &&self.boxes.iter().all(|(frame,bounds)|!projected_overlap(*bounds,frame.body_to_local(ground).as_vec3(),clearance))
+    }
+}
+pub(super) fn robot_static_occupancy(world:&World,buildings:&BTreeMap<BuildingId,Building>,frost:&FrostSurface)->Option<RobotStaticOccupancy>{
+    let view=world.get_resource::<WorldView>()?;
+    if buildings.len()>512||!frost_matches_terrain(&view.terrain,frost)||!view.layout.matches_terrain(&view.terrain)
+        ||!IndustryModels::ready(world){return None;}
+    // One checked actual original generator source, never repeated per
+    // chassis/track shoe/path sample (the source read also validates files).
+    let generator=if buildings.values().any(|b|matches!(b.kind,BuildKind::GasGenerator{..})){
+        Some(world.get_resource::<GeneratorOriginal>()?.read_current(world)?)
+    }else{None};
+    let mut boxes=Vec::new();
+    for (&id,b) in buildings{
+        if id!=b.id||!b.ground.is_finite(){return None;}
+        let f=model_frame(b.ground)?;
+        let sample=view.terrain.sample(b.ground.try_normalize()?)?;
+        if sample.water!=terrain::WaterKind::Dry||sample.ground_position().distance(b.ground)>0.035{return None;}
+        if let BuildKind::GasGenerator{from,speicher}=b.kind{
+            let original=generator.as_ref()?;
+            let feed=buildings.get(&from).filter(|r|matches!(r.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}))?;
+            let storage=buildings.get(&speicher).filter(|r|r.kind==BuildKind::Speicher)?;
+            if from>=id||speicher>=id{return None;}
+            let bounds=original.bounds();
+            let ports=original.ports(f,feed.ground,storage.ground)?;
+            let upstream=shape(world,feed.kind)?;
+            let start=manifold_port(upstream,model_frame(feed.ground)?,b.ground)?;
+            let pipes=pipe_geometry_with_endpoints(world,f,b.ground,feed.ground,upstream.bounds,bounds,start,ports.inlet())?;
+            if pipes.is_empty(){return None;}
+            boxes.push((f,conservative(bounds)));
+            boxes.extend(pipes.into_iter().map(|piece|(f,conservative(piece.bounds))));
+        }else{
+            let model=shape(world,b.kind)?;
+            boxes.push((f,conservative(model.bounds)));
+            if let BuildKind::Pipeline{from}=b.kind{
+                let feed=buildings.get(&from)?;
+                if from>=id{return None;}
+                let pipes=pipe_geometry(world,f,b.ground,feed.ground)?;
+                if pipes.is_empty(){return None;}
+                boxes.extend(pipes.into_iter().map(|piece|(f,conservative(piece.bounds))));
+            }
+        }
+        // Bounded by real paid topology and original short pipe route.
+        if boxes.len()>32_768{return None;}
+    }
+    Some(RobotStaticOccupancy{boxes})
 }
 fn projected_overlap(bounds:Bounds,p:Vec3,radius:f64)->bool{
     let dx=(bounds.min.x-p.x).max(p.x-bounds.max.x).max(0.);let dz=(bounds.min.z-p.z).max(p.z-bounds.max.z).max(0.);
@@ -762,9 +818,57 @@ struct RobotGroundSink<'a>{pending:&'a mut BTreeSet<ChunkId>,
 /// Industry dispatch. The opaque demand was prepared by that Fleet itself;
 /// no battery copy, requested kWh from the UI or independent power clock.
 struct StoragePowerSink<'a>{fleet:&'a mut fleet::Fleet,demand:Option<fleet::FleetStorageDemand>,frame:global_world_time::ConfirmedWorldFrame,role:SessionRole}
+/// Actual currently simulated Host-owned peer body, captured in the same
+/// native candidate frame before the quiesce claim. No guest coordinate or
+/// retired render avatar supplies collision clearance.
+#[derive(Clone,Copy)]
+struct MutationPeerProof{
+    binding:crate::transport::SessionBinding,source:u64,frame:global_world_time::ConfirmedWorldFrame,
+    clock:global_world_time::WorldTimeSnapshot,center:DVec3,radius:f64,
+}
+impl MutationPeerProof{
+    fn current(play:&NativeSessionPlay)->Option<Self>{
+        let b=&play.bridge;
+        if !b.topology_mutation_supported()||!b.host_industry_topology_locked()||!b.topology_mutation_quote_allowed(){return None;}
+        let read=play.controls.host_peer_body_read(b).ok()?;
+        if !read.matches(b,&play.controls){return None;}
+        let binding=read.snapshot()?.binding;
+        if b.host_industry_topology_binding()!=Some(binding){return None;}
+        let body=read.body()?;let foot=DVec3::from_array(body.foot_body);let up=foot.try_normalize()?;
+        let height=b.runtime().settings().body(body.crouched);
+        if !height.is_finite()||height<0.6||!foot.is_finite(){return None;}
+        let center=foot+up*height*0.5;
+        let radius=(0.35f64.powi(2)+(height*0.5).powi(2)).sqrt();
+        Some(Self{binding,source:b.source_sequence()?,frame:b.extended_active_frame()?,
+            clock:b.confirmed_world_time()?,center,radius})
+    }
+    fn matches(self,b:&GlobalSessionBridge,target:TopologyMutationTarget)->bool{
+        b.topology_mutation_supported()&&b.host_industry_topology_binding()==Some(self.binding)
+            &&b.extended_world_identity()==Some(self.binding.world)&&b.source_sequence()==Some(self.source)
+            &&b.extended_active_frame()==Some(self.frame)&&b.confirmed_world_time()==Some(self.clock)
+            &&(b.topology_mutation_progress(target)==Ok(MutationProgress::Ready)||b.topology_mutation_claimed(target))
+    }
+    fn clear(self,frame:LocalFrame,bounds:Bounds)->bool{
+        !body_overlap(conservative(bounds),frame.body_to_local(self.center).as_vec3(),self.radius,self.radius)
+    }
+}
+fn ordinary_peer_clear(world:&World,home:DVec3,c:BuildCandidate,frost:&FrostSurface,fleet_required:bool,peer:MutationPeerProof)->bool{
+    let Some(frame)=model_frame(c.ground)else{return false;};
+    let Some(model)=shape(world,c.kind)else{return false;};
+    if !peer.clear(frame,model.bounds){return false;}
+    match c.kind{
+        BuildKind::Pipeline{..}=>c.link.and_then(|link|pipe_geometry(world,frame,c.ground,link))
+            .is_some_and(|parts|!parts.is_empty()&&parts.iter().all(|p|peer.clear(frame,p.bounds))),
+        BuildKind::Solarzelle{..}=>c.link.and_then(|link|cable_path(world,home,c.ground,c.kind,link,None,Some(frost),true,fleet_required))
+            .is_some_and(|path|path.len()>=2&&cable_boxes(frame,&path).into_iter().all(|b|peer.clear(frame,b))),
+        BuildKind::GasGenerator{..}=>false, // separately proven two-link geometry below
+        _=>c.link.is_none(),
+    }
+}
 pub(super) struct IndustryScene<'a>{world:&'a World,home:DVec3,identity:replica::WorldIdentity,forest:save::ForestWorldIdentity,source:u64,scene_ready:bool,actor:Option<DVec3>,candidate:Option<BuildCandidate>,gas:Option<native_gas::GasSiteProof>,
     station_plan:Option<&'a NormalHomebasePlan>,
     generator_expected:Option<FrozenGasGeneratorTerms>,generator_root:Option<PathBuf>,generator_candidate:Option<GeneratorBuildCandidate>,
+    mutation_peer:Option<MutationPeerProof>,peer_clear_build:Option<TopologyMutationTarget>,robot_target:Option<TopologyMutationTarget>,
     allow_robots:bool,combined_robot_tracks:Option<FrozenRobotTrackProfile>,robots:Option<native_robots::RobotScene<'a>>,robot_sink:Option<RobotGroundSink<'a>>,storage_power:Option<StoragePowerSink<'a>>}
 /// The existing parked electric Fleet consumes one real source-backed
 /// receipt. Old Solo remains unchanged; only the distinct released V17
@@ -844,9 +948,13 @@ impl<'a> IndustryScene<'a>{
             owner.robot_track_profile().cloned()
         }else{None};
         let allow_robots=bridge.role()==SessionRole::Solo||combined_robot_tracks.is_some();
+        let mutation_peer=MutationPeerProof::current(play);
+        let peer_clear_build=mutation_peer.zip(candidate).and_then(|(peer,c)|ordinary_peer_clear(world,home,c,frost,fleet_required,peer)
+            .then(||owner.industry().map(|i|TopologyMutationTarget::Building(i.supply().next_building_id().0))).flatten());
+        let robot_target=owner.industry().map(|i|TopologyMutationTarget::Robot(i.robots().next_robot_id().0));
         Some(Self{world,home,identity,forest:bridge.profile().identity().clone(),source,scene_ready:current,actor,candidate,gas:None,station_plan,
             generator_expected,generator_root:generator_expected.map(|_|play.root.clone()),generator_candidate:None,
-            allow_robots,combined_robot_tracks,robots:None,robot_sink:None,storage_power:None})
+            mutation_peer,peer_clear_build,robot_target,allow_robots,combined_robot_tracks,robots:None,robot_sink:None,storage_power:None})
     }
     /// The actual local selected owner prepares a fresh typed input at quote
     /// and confirm. The full actual geometry/paid-map check occurs inside
@@ -857,7 +965,19 @@ impl<'a> IndustryScene<'a>{
         if scene.generator_expected.is_none()||scene.actor.is_none()||!scene.scene_ready
             ||!matches!(request.kind,BuildKind::GasGenerator{..})
             ||!same_links(request.links,owner.industry()?.supply().resolved_build_links(request.kind).ok()?){return None;}
-        scene.generator_candidate=Some(request);Some(scene)
+        scene.generator_candidate=Some(request);
+        if let Some(peer)=scene.mutation_peer{
+            let BuildKind::GasGenerator{from,speicher}=request.kind else{return None;};
+            let industry=owner.industry()?;let frost=play.bridge.surface()?;
+            let plan=plan_generator_links(world,&play.root,scene.home,request.ground,from,speicher,
+                industry.supply().buildings(),None,frost,true,true,scene.station_plan);
+            if plan.is_some_and(|plan|peer.clear(plan.frame,plan.bounds)
+                &&plan.pipe.iter().all(|part|peer.clear(plan.frame,part.bounds))
+                &&cable_boxes(plan.frame,&plan.cable).into_iter().all(|bounds|peer.clear(plan.frame,bounds))){
+                scene.peer_clear_build=Some(TopologyMutationTarget::Building(industry.supply().next_building_id().0));
+            }
+        }
+        Some(scene)
     }
     pub(super) fn with_gas(mut self,bridge:&GlobalSessionBridge,proof:native_gas::GasSiteProof)->Result<Self,String>{
         if bridge.extended_world_identity()!=Some(self.identity)||bridge.source_sequence()!=Some(self.source)||!proof.matches(bridge,proof.id,proof.ground)
@@ -873,14 +993,27 @@ impl<'a> IndustryScene<'a>{
             // original paid support, current frame/source and the actual
             // native current Fleet+peer+RobotScene, never an old footprint.
             self.robots=robots.filter(|r|{
-                self.scene_ready&&bridge.extended_world_identity()==Some(self.identity)&&bridge.source_sequence()==Some(self.source)
-                    &&owner.world_identity()==self.identity&&owner.robot_track_profile()==Some(expected)
-                    &&self.station_plan.is_some_and(|plan|native_homebase::ready_plan_with_owner(self.world,bridge,owner)==Some(plan)
-                        &&owner.station_read(bridge).ok().is_some_and(|read|self.world.get_resource::<WorldView>().is_some_and(|view|
-                            view.support.normal_vehicle_support_ready(plan,read.paid_stage().paid_wings().len()))))
-                    &&r.combined_host_source(bridge,expected)
+                let bound=bridge.extended_world_identity()==Some(self.identity)&&bridge.source_sequence()==Some(self.source)
+                    &&owner.world_identity()==self.identity&&owner.robot_track_profile()==Some(expected);
+                if r.is_autonomous(){
+                    // A distinct ongoing paid job witness. Never substitute
+                    // this for actual local station/purchase/control proof.
+                    bound&&owner.robot_power_enabled()&&!owner.station_activation_pending()
+                        &&self.station_plan.is_some()&&owner.station_read(bridge).is_ok()
+                        &&r.autonomous_work_source(bridge,expected)
+                }else{
+                    bound&&self.scene_ready
+                        &&self.station_plan.is_some_and(|plan|native_homebase::ready_plan_with_owner(self.world,bridge,owner)==Some(plan)
+                            &&owner.station_read(bridge).ok().is_some_and(|read|self.world.get_resource::<WorldView>().is_some_and(|view|
+                                view.support.normal_vehicle_support_ready(plan,read.paid_stage().paid_wings().len()))))
+                        &&r.combined_host_source(bridge,expected)
+                }
             });
-        }else{self.robots=robots;}
+        }else{
+            self.robots=robots.filter(|r|!r.is_autonomous()||owner.robot_power_enabled()
+                &&owner.robot_track_profile().is_some_and(|expected|r.autonomous_work_source(bridge,expected)));
+        }
+        if let Some((r,target))=self.robots.as_ref().zip(self.robot_target){r.bind_purchase_target(target);}
         self
     }
     /// Optional explicit storage-power profile. The call site holds the
@@ -1090,9 +1223,30 @@ impl NativeIndustryScene for IndustryScene<'_>{
             &&self.combined_robot_tracks.as_ref()==Some(expected)&&self.scene_ready
             &&self.robots.as_ref().is_some_and(|r|r.combined_host_source(b,expected))
     }
+    fn combined_host_robot_work_source(&self,b:&GlobalSessionBridge,expected:&FrozenRobotTrackProfile)->bool{
+        b.role()==SessionRole::Host&&b.hd_combined_network_terms().is_some()&&!b.hd_network_quarantined()
+            &&!b.topology_mutation_pending()&&b.extended_world_identity()==Some(self.identity)
+            &&b.network_world()==Some(self.identity)&&b.source_sequence()==Some(self.source)
+            &&self.combined_robot_tracks.as_ref()==Some(expected)&&self.station_plan.is_some()
+            &&self.robots.as_ref().is_some_and(|r|r.autonomous_work_source(b,expected))
+    }
+    fn topology_mutation_peer_clear(&self,b:&GlobalSessionBridge,target:TopologyMutationTarget)->bool{
+        let Some(peer)=self.mutation_peer.filter(|p|p.matches(b,target))else{return false;};
+        let _=peer; // exact current binding, owner frame and quiesce claim proven above
+        match target{
+            TopologyMutationTarget::Building(_)=>self.peer_clear_build==Some(target),
+            TopologyMutationTarget::Robot(_)=>self.robot_target==Some(target)
+                &&self.robots.as_ref().is_some_and(|r|r.peer_purchase_clear(b,target)),
+            TopologyMutationTarget::RevealField(id)=>self.gas.is_some_and(|proof|proof.id.0==id&&proof.matches(b,proof.id,proof.ground)),
+            TopologyMutationTarget::Station(_)=>false, // no current peer station mirror rebind
+        }
+    }
     fn local_robot_purchase(&self,b:&GlobalSessionBridge,kind:RobotKind,ground:DVec3)->bool{
         self.actor.is_some()&&self.combined_robot_tracks.as_ref().is_none_or(|expected|
-            !b.host_industry_topology_locked()&&b.host_industry_topology_binding().is_none()&&self.combined_host_robot_source(b,expected))
+            self.combined_host_robot_source(b,expected)&&(
+                !b.host_industry_topology_locked()&&b.host_industry_topology_binding().is_none()
+                ||b.topology_mutation_supported()&&(b.topology_mutation_quote_allowed()
+                    ||self.robot_target.is_some_and(|target|b.topology_mutation_claimed(target)))))
             &&self.robots.as_ref().is_some_and(|r|r.purchase_access(b,kind,ground))
     }
     fn local_robot_control(&self,b:&GlobalSessionBridge,id:RobotId)->bool{self.robots.as_ref().is_some_and(|r|r.control(b,id))}
@@ -1124,10 +1278,12 @@ impl NativeIndustryScene for IndustryScene<'_>{
         sink.fleet.install_storage_power(demand,grant)
     }
     fn work_permits(&self,b:&GlobalSessionBridge,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{
-        // Missing actual loaded scene/seat collision witness pauses work, not
-        // confirmed time or ownership. Never fabricate a permit in its place.
+        // The separate E288 authority scene proves actual immutable paid
+        // terrain/Frost/original obstacle geometry and current body/lease
+        // even offscreen. Local purchase/assignment still use their original
+        // stronger near-field witness; neither grants work when absent.
         match &self.robots{Some(r) if self.robot_sink.is_some()&&self.combined_robot_tracks.as_ref().is_none_or(|expected|
-            self.combined_host_robot_source(b,expected))=>r.permits(b,tick,dt,robots),_=>Ok(Vec::new())}
+            self.combined_host_robot_source(b,expected)||self.combined_host_robot_work_source(b,expected))=>r.permits(b,tick,dt,robots),_=>Ok(Vec::new())}
     }
     fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,towards:DVec3,seconds:f64)->Option<DVec3>{self.robots.as_ref()?.traverse(id,kind,from,towards,seconds)}
     fn traverse_robot_with_frost(&self,id:RobotId,kind:RobotKind,from:DVec3,towards:DVec3,seconds:f64,frost:&FrostSurface)->Option<DVec3>{

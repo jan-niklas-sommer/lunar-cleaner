@@ -49,11 +49,17 @@ impl PendingStationSource{
     pub(super) fn prepare_selected_profile_with_generator(world:&World,root:&Path,plan:&NormalHomebasePlan,direction:DVec3,heading:DVec3,
         configured_heat:bool,compact_station:bool,combined_industry:bool,jetpack:bool,expected_tracks:Option<&FrozenRobotTrackProfile>,
         expected_generator:Option<FrozenGasGeneratorTerms>,resume:Option<(PathBuf,u64)>)->Result<Self,String>{
+        Self::prepare_selected_profile_paged(world,root,plan,direction,heading,configured_heat,compact_station,combined_industry,jetpack,expected_tracks,expected_generator,resume,false)
+    }
+    pub(super) fn prepare_selected_profile_paged(world:&World,root:&Path,plan:&NormalHomebasePlan,direction:DVec3,heading:DVec3,
+        configured_heat:bool,compact_station:bool,combined_industry:bool,jetpack:bool,expected_tracks:Option<&FrozenRobotTrackProfile>,
+        expected_generator:Option<FrozenGasGeneratorTerms>,resume:Option<(PathBuf,u64)>,paged_ground:bool)->Result<Self,String>{
+        if paged_ground&&expected_generator.is_none(){return Err("paged station Solo requires actual selected generator source".into());}
         if expected_generator.is_some()&&(!configured_heat||!compact_station||!combined_industry||!jetpack||expected_tracks.is_none()){
             return Err("selected original generator needs Compact Combined Tracks V7 Solo".into());}
         if expected_tracks.is_some()&&(!configured_heat||!compact_station||!combined_industry||!jetpack){return Err("selected original robot tracks need Compact Combined V7 Solo".into());}
         if expected_tracks.is_none()&&!native_robots::RobotModels::matches_support_profile(world,None){return Err("unselected original station cannot use selected robot tracks".into());}
-        let extension=if compact_station{global_extended_checkpoint::COMPACT_EXTENDED_CHECKPOINT_EXTENSION}
+        let extension=if paged_ground{global_extended_checkpoint::PAGED_EXTENDED_SOLO_EXTENSION}else if compact_station{global_extended_checkpoint::COMPACT_EXTENDED_CHECKPOINT_EXTENSION}
             else{global_checkpoint::GLOBAL_CHECKPOINT_EXTENSION};
         if resume.as_ref().is_some_and(|(path,_)|path.extension().and_then(|v|v.to_str())!=Some(extension)){
             return Err("selected original station restore requires its exact explicit storage format".into());
@@ -77,6 +83,7 @@ impl PendingStationSource{
             profile.with_robot_tracks_selected(&start,source)?
         }else{profile};
         let profile=if expected_generator.is_some(){profile.with_generator_selected(&start)?}else{profile};
+        let profile=if paged_ground{profile.with_paged_ground_selected(&start)?}else{profile};
         let expected_forest=start.profile.identity().clone();
         if profile.combined_station_industry_enabled()!=combined_industry||profile.robot_track_profile()!=expected_tracks||profile.generator_terms()!=expected_generator
             ||expected_generator.is_none()&&!native_industry_scene::generator_profile_matches(world,&expected_forest,None){

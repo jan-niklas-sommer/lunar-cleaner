@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+#[path = "../src/forest_planet/global_paged_replica.rs"]
+mod global_paged_replica;
 #[path = "../src/forest_planet/global_checkpoint.rs"]
 mod global_checkpoint;
 #[path = "../src/forest_planet/global_coop_adapter.rs"]

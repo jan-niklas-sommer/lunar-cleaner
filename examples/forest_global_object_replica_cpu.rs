@@ -1,6 +1,8 @@
 //! E249 pure replica tests over real frozen layout/typed marks; no GPU or
 //! network/wire/authority write claim. New integration tests use actual IDs.
 #![allow(dead_code)]
+#[path = "../src/forest_planet/global_paged_replica.rs"]
+mod global_paged_replica;
 #[path = "../src/forest_planet/global_decor_render.rs"]
 mod global_decor_render;
 #[path = "../src/forest_planet/global_decor_stream.rs"]
@@ -131,6 +133,28 @@ mod integration {
             point_m: p,
             radius_m: r,
         }
+    }
+    #[test]
+    fn selected_object_stream_exceeds_historic_per_object_cap_across_pages(){
+        use global_object_frost::{PagedObjectBuilder,PagedObjectMark,PagedObjectWorldValidator,ObjectDiskBinding,
+            write_paged_objects,read_paged_objects,verify_paged_objects_against,validate_paged_object_successor};
+        use terrain::{SelectedPlanetRecipe,ForestTerrainSettings};
+        let mut settings=ForestLayoutSettings::default();settings.graph_face_side=28;settings.village_count=6;settings.additional_links=2;
+        let recipe=SelectedPlanetRecipe{size_id:0,version:1,face_resolution:131_072,graph_face_side:28,village_count:6,additional_links:2,
+            vegetation_subdivisions:settings.vegetation_subdivisions,biome_version:terrain::biome::BIOME_RECIPE_VERSION};
+        let t=ForestTerrain::with_selected_recipe(42,1000.,ForestTerrainSettings::default(),recipe).unwrap();let l=ForestLayout::new(&t,settings).unwrap();
+        let home=l.villages().iter().find(|v|v.is_homebase).unwrap();let id=DecorId::Building(place_village(&l,&t,home.id).unwrap().buildings[0].id);
+        let count=8000u64;let mut builder=PagedObjectBuilder::new(count,count).unwrap();let mut known=PagedObjectWorldValidator::default();
+        // Exact storage/codec stress fixture on a real stable generated ID,
+        // not an asserted native contact/visible surface acceptance test.
+        for i in 0..count{builder.append(PagedObjectMark{id,index:i,point_m:Vec3::new((i%100)as f32*0.1,(i/100)as f32*0.1,0.),radius_m:0.1},|id|known.known(&l,&t,id)).unwrap();}
+        let marks=builder.finish().unwrap();let pin=marks.pin_paged_cut().unwrap();assert_eq!(pin.count(),count);
+        assert_eq!(pin.rows_after(Some((id,1023))).next().unwrap().index,1024);
+        assert!(GlobalObjectMarks::from_snapshot(marks.snapshot(),|id|id==pin.rows_after(None).next().unwrap().id).is_err());
+        let b=ObjectDiskBinding{world_epoch:42,world_profile:99,source_sequence:8};let mut bytes=Vec::new();write_paged_objects(&mut bytes,b,&marks).unwrap();assert!(bytes.len()>256*1024);
+        verify_paged_objects_against(bytes.as_slice(),b,&marks,&l,&t).unwrap();let loaded=read_paged_objects(bytes.as_slice(),b,&l,&t).unwrap();
+        validate_paged_object_successor(&marks,&loaded).unwrap();assert!(pin.rows_after(None).eq(loaded.pin_paged_cut().unwrap().rows_after(None)));
+        bytes.pop();assert!(read_paged_objects(bytes.as_slice(),b,&l,&t).is_err());
     }
     #[test]
     fn actual_typed_snapshot_sparse_delta_read_and_stale_packets() {

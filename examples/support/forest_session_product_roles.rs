@@ -4,10 +4,76 @@
 use super::*;
 use crate::product_startup::{ProductStartup,ProductRole,ProductSlot,ProductInviteTarget,ProductRoleProfiles,ActualProductIdentity,ProductCapabilities};
 use crate::global_supply::gas_generator::FrozenGasGeneratorTerms;
+use crate::forest_product_entry::NativeProductLaunch;
+use crate::product_startup::ProductStartChoice;
 use crate::global_extended_owner::ExtendedSessionOwner;
 use crate::global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank;
 
+/// Nonshipping selected-candidate evidence. Called only after the actual
+/// native role release. Emits the six owned-role cohort inputs during the
+/// already planned tests, plus a real Guest match, never a secret token or
+/// private path. This is a readback for review, NOT product approval.
+pub(super) fn report_paged_candidate_cohort(world:&World,play:&NativeSessionPlay)->Result<(),String>{
+    if !play.bridge.paged_ground_selected()||play.bridge.local_split_selected()||play.bridge.hd_network_quarantined()
+        ||play.bridge.station_solo_pending()||play.fatal_visual||play.bridge.fault().is_some(){
+        return Err("Not a released selected paged candidate role".into());
+    }
+    let identity=play.bridge.extended_world_identity().ok_or("actual candidate identity missing")?;
+    let actual=play.bridge.profile();let size=actual.selected_size().ok_or("actual candidate selected size missing")?;
+    let tree=world.get_resource::<VerifiedOwnerTreeBank>().ok_or("actual candidate tree bank missing")?;
+    let fleet=world.get_resource::<VerifiedHdFleetModelBank>().ok_or("actual candidate fleet bank missing")?;
+    let tree_tag=tree.profile_tag().filter(|v|Some(*v)==play.normal_tree_tag&&tree.matches_root(&play.root)).ok_or("actual candidate tree binding differs")?;
+    let fleet_tag=fleet.profile_tag().filter(|_|fleet.matches_root(&play.root)).ok_or("actual candidate fleet binding differs")?;
+    let (track_terms,generator_terms,station,industry,storage_power,jetpack,research,progress_stats,world_time,codec)=match play.bridge.role(){
+        SessionRole::Solo|SessionRole::Host=>{
+            let owner=world.get_resource::<ExtendedSessionOwner>().filter(|o|o.world_identity()==identity&&o.fault().is_none()&&o.paged_ground_enabled())
+                .ok_or("actual paged owned role source missing")?;
+            if !owner.robot_power_enabled()||owner.station_fleet_model_tag()!=Some(fleet_tag)||owner.station_fleet_model_terms()!=fleet.frozen_bytes(){
+                return Err("actual paged owner robot/fleet source differs".into());
+            }
+            if play.bridge.role()==SessionRole::Host&&!native_hd_combined_activation::current_static_ready(world,play){return Err("actual Host topology release missing".into());}
+            let tracks=owner.robot_track_profile().ok_or("actual selected robot tracks missing")?.frozen_bytes()?;
+            let generator=owner.generator_terms().ok_or("actual selected generator terms missing")?;
+            let (r,p,t)=owner.product_profile_switches();
+            (tracks,generator,owner.station_selection().is_some(),owner.industry().is_some(),owner.storage_power_enabled(),owner.jetpack_selected(),
+                r&&owner.research().is_some(),p&&owner.progress_report(&play.bridge,global_progress_stats::Scope::Team,None,None).is_ok(),
+                t&&play.bridge.confirmed_world_time().is_some(),
+                if play.bridge.role()==SessionRole::Solo{global_extended_checkpoint::PAGED_EXTENDED_SOLO_EXTENSION}else{global_extended_checkpoint::PAGED_EXTENDED_HOST_EXTENSION})
+        },
+        SessionRole::Guest=>{
+            if world.contains_resource::<ExtendedSessionOwner>()||world.contains_resource::<fleet::Fleet>()||play.bridge.economy().is_some()
+                ||!native_hd_combined_activation::current_static_ready(world,play)||!play.bridge.guest_industry_topology_control_ready(){
+                return Err("actual selected paged Guest has not proved its read-only role".into());
+            }
+            let terms=&world.get_resource::<native_hd_combined_activation::CombinedGuestTerms>().ok_or("actual Guest terms missing")?.0;
+            if terms.world()!=identity||!terms.station_selection().matches_verified_fleet_bank(&play.root,fleet){return Err("actual Guest original source differs".into());}
+            let (_,station_bytes,pack_bytes)=play.bridge.hd_combined_network_terms().ok_or("actual Guest combined terms missing")?;
+            let (r,p,t,storage)=terms.product_profile_switches();
+            (terms.robot_track_profile().frozen_bytes()?,terms.generator_terms().ok_or("actual Guest generator terms missing")?,
+                station_bytes==terms.station_selection().frozen_bytes(),true,storage,pack_bytes==terms.jetpack_profile().frozen_bytes().as_slice(),
+                r,p,t&&play.bridge.confirmed_world_time().is_some(),global_extended_checkpoint::PAGED_EXTENDED_HOST_EXTENSION)
+        }
+    };
+    if !native_industry_scene::generator_profile_matches(world,actual.identity(),Some(generator_terms))
+        ||!native_industry_scene::generator_source_ready(world,&play.root,generator_terms){return Err("actual original candidate generator source missing".into());}
+    let generator_bytes=generator_terms.frozen_identity_bytes()?;
+    let caps=ProductCapabilities{tree_tag,fleet_tag:Some(fleet_tag),robot_track_terms:Some(&track_terms),generator_terms:Some(&generator_bytes),
+        configured_heat:play.bridge.configured_heat_capability(),station,industry,storage_power,jetpack,research,progress_stats,world_time};
+    if !caps.configured_heat||!station||!industry||!storage_power||!jetpack||!research||!progress_stats||!world_time{
+        return Err("actual candidate required capabilities incomplete".into());
+    }
+    let hex=|bytes:&[u8]|bytes.iter().map(|b|format!("{b:02x}")).collect::<String>();
+    println!("E271_CANDIDATE_COHORT role={:?} size={} seed={} profile={:016x} codec={} tree={:016x} fleet={:016x} tracks={} generator={} capabilities=all_readback",
+        play.bridge.role(),size.size().key(),actual.identity().seed,identity.profile,codec,tree_tag,fleet_tag,hex(&track_terms),hex(&generator_bytes));
+    Ok(())
+}
 pub(super) fn role(value:SessionRole)->ProductRole{match value{SessionRole::Solo=>ProductRole::Solo,SessionRole::Host=>ProductRole::Host,SessionRole::Guest=>ProductRole::Guest}}
+/// Exact one-use native request for the already installed fieldbook owner;
+/// slot presence is rechecked and actual checkpoint decode remains in the
+/// same existing normal route. Guest never receives a local owner slot.
+pub(super) struct ProductNativeBootRequest{
+    pub(super) request:NativeSessionRequest,pub(super) slot:Option<PathBuf>,pub(super) already_owned:bool,pub(super) guest:bool,
+}
 pub(super) struct ProductRoles{
     startup:ProductStartup,roles:ProductRoleProfiles,generator:FrozenGasGeneratorTerms,
     selected:Option<SessionRole>,invite:Option<ProductInviteTarget>,
@@ -15,8 +81,8 @@ pub(super) struct ProductRoles{
 impl ProductRoles{
     pub(super) fn new(startup:ProductStartup,generator:FrozenGasGeneratorTerms)->Result<Self,String>{
         let roles=startup.role_profiles();roles.check_generator_terms(&generator.frozen_identity_bytes()?)?;
-        roles.check_owner_codec(ProductRole::Solo,global_extended_checkpoint::COMPACT_EXTENDED_CHECKPOINT_EXTENSION)?;
-        roles.check_owner_codec(ProductRole::Host,global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_GENERATOR_V19_CHECKPOINT_EXTENSION)?;
+        roles.check_owner_codec(ProductRole::Solo,global_extended_checkpoint::PAGED_EXTENDED_SOLO_EXTENSION)?;
+        roles.check_owner_codec(ProductRole::Host,global_extended_checkpoint::PAGED_EXTENDED_HOST_EXTENSION)?;
         Ok(Self{startup,roles,generator,selected:None,invite:None})
     }
     pub(super) fn slot(&self,which:SessionRole)->Result<ProductSlot,String>{self.startup.slot(role(which))}
@@ -33,6 +99,37 @@ impl ProductRoles{
             (ProductSlot::GuestOnly,None,false)=>Ok(()),
             (ProductSlot::Fresh(expected),Some(path),false)|(ProductSlot::Continue(expected),Some(path),true) if expected==path=>Ok(()),
             _=>Err("actual selected private product slot or role differs".into()),
+        }
+    }
+    /// Consumes the actual pre-world choice after the real menu/source is
+    /// ready. Caller sets the same native fieldbook role switches by
+    /// `launch.role()` first. No second authority, checkpoint decode or
+    /// network connection is created by this request adapter.
+    pub(super) fn prepare_boot_request(&mut self,launch:NativeProductLaunch,actual:&global_save_adapter::GlobalSaveProfile)->Result<ProductNativeBootRequest,String>{
+        let role=launch.role();if self.selected!=Some(role){return Err("selected product boot role changed".into());}
+        launch.verify_world(&self.startup,actual)?;
+        match launch{
+            NativeProductLaunch::Solo(slot)=>{
+                let path=slot.revalidate(&self.startup)?.to_path_buf();
+                let already_owned=slot.choice()==ProductStartChoice::Continue;
+                self.check_slot(SessionRole::Solo,Some(&path),already_owned)?;
+                let resume=already_owned.then(||(path.clone(),0));
+                Ok(ProductNativeBootRequest{request:NativeSessionRequest::Solo{resume},slot:Some(path),already_owned,guest:false})
+            },NativeProductLaunch::Host{slot,address,scope}=>{
+                let path=slot.revalidate(&self.startup)?.to_path_buf();
+                let already_owned=slot.choice()==ProductStartChoice::Continue;
+                self.check_slot(SessionRole::Host,Some(&path),already_owned)?;
+                let resume=already_owned.then(||(path.clone(),0));
+                let request=self.host_request(address,scope,resume)?;
+                Ok(ProductNativeBootRequest{request,slot:Some(path),already_owned,guest:false})
+            },NativeProductLaunch::Guest{hint,scope}=>{
+                self.check_slot(SessionRole::Guest,None,false)?;
+                let expected=replica::WorldIdentity{epoch:hint.claimed_world().epoch,profile:self.roles.expected_profile(ProductRole::Host)};
+                let ticket=hint.verify_world(actual,expected)?;
+                if ticket.scope()!=scope{return Err("selected product Guest scope changed".into());}
+                scope.validate_join(ticket.address)?;
+                Ok(ProductNativeBootRequest{request:NativeSessionRequest::Guest{ticket},slot:None,already_owned:false,guest:true})
+            },
         }
     }
     pub(super) fn host_request(&mut self,address:SocketAddrV4,scope:preview_coop::TransportScope,resume:Option<(PathBuf,u64)>)->Result<NativeSessionRequest,String>{
@@ -75,7 +172,7 @@ impl ProductRoles{
     /// read-only Guest cannot use a local owner as capability proof. If any
     /// expected selected domain is absent, actual cohort check rejects it.
     pub(super) fn check_actual(&self,world:&World,play:&NativeSessionPlay)->Result<(),String>{
-        if self.selected!=Some(play.bridge.role())||play.root.as_path()!=self.startup.asset_root()||play.bridge.fault().is_some()||play.fatal_visual||play.bridge.station_solo_pending()||play.bridge.hd_network_quarantined(){
+        if !play.bridge.paged_ground_selected()||self.selected!=Some(play.bridge.role())||play.root.as_path()!=self.startup.asset_root()||play.bridge.fault().is_some()||play.fatal_visual||play.bridge.station_solo_pending()||play.bridge.hd_network_quarantined(){
             return Err("actual product role/world/root differs".into());}
         let identity=play.bridge.extended_world_identity().ok_or("actual product role identity missing")?;
         let actual_profile=play.bridge.profile();

@@ -432,6 +432,14 @@ impl GlobalPeerMovement {
         if incoming.session<=slot.last_session{return Err(PeerMovementError::StaleSession);}
         self.checkpoint_read(incoming.peer,slot).map(Some)
     }
+    /// Only the one actual movement owner supplies a disconnected peer's
+    /// prior retained checkpoint for an explicit local rejoin observation.
+    /// Never a client pose or an active peer's independently guessed spawn.
+    pub(crate) fn disconnected_checkpoint(&self,peer:u64)->Result<Option<PeerGroundedCheckpoint>,PeerMovementError>{
+        let Some(slot)=self.peers.get(&peer)else{return Ok(None);};
+        if slot.active.is_some(){return Err(PeerMovementError::StaleSession);}
+        self.checkpoint_read(peer,slot).map(Some)
+    }
     pub(crate) fn support_read(&self,binding:SessionBinding)->Result<PeerMovementSupportRead,PeerMovementError>{
         let state=*self.state(binding)?;
         let slot=self.peers.get(&binding.peer).ok_or(PeerMovementError::UnknownPeer)?;
@@ -501,8 +509,21 @@ impl GlobalPeerMovement {
         terrain: &ForestTerrain,
         support: &WorldSupport,
         host_fallback: HostSpawn,
-        mut obstacle: impl FnMut(SessionBinding, DVec3, f64) -> bool,
+        obstacle: impl FnMut(SessionBinding, DVec3, f64) -> bool,
     ) -> Result<PeerSpawnResult, PeerMovementError> {
+        self.connect_inner(authenticated,terrain,support,host_fallback,false,obstacle)
+    }
+    /// Same actual authenticated movement owner, but a reconnecting local
+    /// controller never silently teleports to the original Base when its
+    /// retained physical checkpoint no longer has certified support.
+    pub(crate) fn connect_retained_only(&mut self,authenticated:SessionBinding,terrain:&ForestTerrain,
+        support:&WorldSupport,host_fallback:HostSpawn,obstacle:impl FnMut(SessionBinding,DVec3,f64)->bool)
+        ->Result<PeerSpawnResult,PeerMovementError>{
+        self.connect_inner(authenticated,terrain,support,host_fallback,true,obstacle)
+    }
+    fn connect_inner(&mut self,authenticated:SessionBinding,terrain:&ForestTerrain,
+        support:&WorldSupport,host_fallback:HostSpawn,strict_retained:bool,
+        mut obstacle:impl FnMut(SessionBinding,DVec3,f64)->bool)->Result<PeerSpawnResult,PeerMovementError>{
         self.require_binding(authenticated)?;
         self.require_terrain(terrain)?;
         let old = self.peers.get(&authenticated.peer).copied();
@@ -529,6 +550,7 @@ impl GlobalPeerMovement {
         let (movement, source) = if let Some(m) = retained {
             (m, SpawnSource::RetainedGroundedCheckpoint)
         } else {
+            if strict_retained&&old.is_some(){return Err(PeerMovementError::InvalidSpawn);}
             let m = spawn_on_support(
                 host_fallback,
                 terrain,
@@ -902,4 +924,43 @@ mod swept_movement_regressions {
         assert_eq!(applied[0].snapshot.simulated_through,1);
         assert_eq!(peer.snapshot(binding).unwrap().foot_body,before);
     }
+    #[test]
+    fn local_held_body_and_retained_rejoin_never_mint_aim_or_fallback(){
+        let terrain=ForestTerrain::with_settings(42,2000.,ForestTerrainSettings{
+            broad_amplitude_m:0.,hill_amplitude_m:0.,detail_amplitude_m:0.,mean_elevation_m:8.,..Default::default()
+        }).unwrap();
+        let settings=MovementSettings{walk_speed_m_s:3.5,sprint_speed_m_s:6.,crouch_speed_m_s:1.5,
+            stand_eye_m:1.68,crouch_eye_m:0.43,stand_body_m:1.74,crouch_body_m:0.65,
+            gravity_m_s2:9.81,jump_speed_m_s:4.5,step_height_m:0.25,max_dt_s:0.2,
+            max_substep_s:0.025,max_substep_distance_m:1.,max_pitch_rad:1.35,swim:None};
+        let support=WorldSupport::default();let world=WorldIdentity{epoch:42,profile:7};
+        let first=SessionBinding::new(world,1,1).unwrap();let next=SessionBinding::new(world,1,2).unwrap();
+        let mut peer=GlobalPeerMovement::new(world,&terrain,settings,PeerMovementPolicy::default()).unwrap();
+        let original=HostSpawn{direction:DVec3::X,heading:DVec3::Z,pitch:0.};
+        let fallback=HostSpawn{direction:DVec3::Y,heading:DVec3::Z,pitch:0.};
+        let accepted=peer.connect_retained_only(first,&terrain,&support,original,|_,_,_|false).unwrap();
+        assert_eq!(accepted.source,SpawnSource::Fresh);
+        peer.submit(first,PeerMovementIntent{sequence:1,movement:MovementInput::default()}).unwrap();
+        peer.tick_with_sweep(&terrain,&support,1,0.02,|_,_,_,_|false).unwrap();
+        let previous=peer.snapshot(first).unwrap();
+        peer.tick_with_sweep(&terrain,&support,2,0.,|_,_,_,_|panic!("held local body must not sweep")).unwrap();
+        let held=peer.support_read(first).unwrap();
+        assert!(held.pose_valid());assert_eq!(held.owner_tick(),Some(2));
+        assert_eq!(held.snapshot().foot_body,previous.foot_body);assert_eq!(held.snapshot().simulated_tick,previous.simulated_tick);
+        assert!(peer.camera_for_aim(first).is_none());
+        assert!(peer.disconnected_checkpoint(1).is_err());
+        peer.disconnect(first).unwrap();let retained=peer.disconnected_checkpoint(1).unwrap().unwrap();
+        let denied=peer.connect_retained_only(next,&terrain,&support,fallback,|_,foot,_|foot.normalize().distance(DVec3::X)<1e-8);
+        assert!(matches!(denied,Err(PeerMovementError::InvalidSpawn)));assert_eq!(peer.active_count(),0);
+        assert_eq!(peer.disconnected_checkpoint(1).unwrap(),Some(retained));
+        let actual=peer.connect_retained_only(next,&terrain,&support,fallback,|_,_,_|false).unwrap();
+        assert_eq!(actual.source,SpawnSource::RetainedGroundedCheckpoint);
+        assert_eq!(actual.snapshot.foot_body,previous.foot_body);
+        peer.disconnect(next).unwrap();
+        // Historical network/legacy admission retains its old fallback policy.
+        let third=SessionBinding::new(world,1,3).unwrap();
+        let legacy=peer.connect(third,&terrain,&support,fallback,|_,foot,_|foot.normalize().distance(DVec3::X)<1e-8).unwrap();
+        assert_eq!(legacy.source,SpawnSource::HostFallback);assert!(legacy.snapshot.direction.distance(DVec3::Y)<1e-8);
+    }
+
 }

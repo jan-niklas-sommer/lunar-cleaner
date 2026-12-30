@@ -382,6 +382,18 @@ pub(crate) fn encode_compact_confirmed_delta(binding:SessionBinding,host:&FrostH
 /// mutation. Duplicates produce no allocated delta and no state change.
 pub(crate) fn accept_compact_confirmed_delta(expected:SessionBinding,guest:&mut FrostGuest,bytes:&[u8])
     ->Result<Option<Arc<ReplicaDelta>>,WireError>{
+    accept_compact_confirmed_delta_inner(expected,guest,bytes,false).map(|r|r.map(|(delta,_)|delta))
+}
+/// Selected paged transport's contiguous catch-up path. Same historical
+/// compact delta bytes, but negotiated only by the explicit paged profile;
+/// return exact current pre-merge witness for incremental Story regions.
+pub(crate) fn accept_compact_confirmed_delta_with_before(expected:SessionBinding,guest:&mut FrostGuest,bytes:&[u8])
+    ->Result<Option<(Arc<ReplicaDelta>,crate::thaw::BeforeTiles)>,WireError>{
+    let result=accept_compact_confirmed_delta_inner(expected,guest,bytes,true)?;
+    result.map(|(delta,before)|before.map(|b|(delta,b)).ok_or_else(||malformed("selected compact delta missing exact before witness"))).transpose()
+}
+fn accept_compact_confirmed_delta_inner(expected:SessionBinding,guest:&mut FrostGuest,bytes:&[u8],witness:bool)
+    ->Result<Option<(Arc<ReplicaDelta>,Option<crate::thaw::BeforeTiles>)>,WireError>{
     if !guest.compact_world_matches(expected.world){return Err(WireError::ForeignWorld);}
     let(binding,kind,payload)=parse(bytes,HOST_ROLE)?;
     binding.ensure_expected(expected)?;
@@ -401,11 +413,12 @@ pub(crate) fn accept_compact_confirmed_delta(expected:SessionBinding,guest:&mut 
     if !h.before.same_bits(current){return Err(malformed("compact delta prior paid frontier mismatch"));}
     validate_physical_delta(h,rows,guest.surface())?;
     let delta=Arc::new(materialize_delta(h,rows,binding,guest.surface())?);
-    if guest.apply(&delta)?!=GuestResult::Applied{return Err(malformed("compact next delta unexpectedly duplicate"));}
+    let (applied,before)=if witness{guest.apply_with_before(&delta)?}else{(guest.apply(&delta)?,None)};
+    if applied!=GuestResult::Applied{return Err(malformed("compact next delta unexpectedly duplicate"));}
     if guest.sequence()!=h.sequence||guest.compact_paid_area().is_none_or(|a|!a.same_bits(h.after)){
         return Err(malformed("compact applied cumulative frontier mismatch"));
     }
-    Ok(Some(delta))
+    Ok(Some((delta,before)))
 }
 
 #[cfg(test)]

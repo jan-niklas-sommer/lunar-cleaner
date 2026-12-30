@@ -66,6 +66,15 @@ pub struct Pigment {
     biome_palette: Handle<Image>,
     #[uniform(113)]
     biome_enabled: f32,
+    // E292 shares one body-space pigment; a second local chart is only
+    // populated when both observers have actual published placement data.
+    #[texture(114)]
+    #[sampler(115)]
+    partner_habitat: Handle<Image>,
+    #[uniform(116)]
+    partner_chart: Mat3,
+    #[uniform(117)]
+    partner_chart_enabled: f32,
 }
 impl MaterialExtension for Pigment {
     fn fragment_shader() -> ShaderRef {
@@ -219,6 +228,9 @@ fn palette(
             wet_sky_zenith:Vec4::ZERO,
             biome_palette:images.add(biome_palette_image(None)),
             biome_enabled:0.,
+            partner_habitat:images.add(partner_habitat_image(1)),
+            partner_chart:Mat3::IDENTITY,
+            partner_chart_enabled:0.,
         },
     }),None));
 }
@@ -273,7 +285,44 @@ pub struct Painter<'w> {
     palette: ResMut<'w, Palette>,
 }
 
+fn partner_habitat_image(side: u32) -> Image {
+    let mut image = Image::new_fill(
+        Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+        TextureDimension::D2, &[0;4], TextureFormat::Rgba8Unorm,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    );
+    image.texture_descriptor.label = Some("E292_partner_habitat");
+    image.sampler = ImageSampler::linear();
+    image
+}
+
 impl Painter<'_> {
+    /// Called only with real published road/habitat placement charts.
+    /// Both views use exactly the same material; no second terrain state.
+    /// Passing None disables and releases the bounded partner mask.
+    pub fn partner_habitat(&mut self, local: Option<&LocalLayout>) -> Result<(),String> {
+        let mut material = self.ground.get_mut(&self.palette.0).ok_or("globe palette missing")?;
+        let pigment = &mut material.extension;
+        let mask = self.images.get_mut(&pigment.partner_habitat).ok_or("partner habitat image missing")?;
+        if let Some(local) = local {
+            let extent=local.bounds.max.x*2.;
+            if !extent.is_finite() || extent<=0. || !local.basis.radius_m.is_finite() || local.basis.radius_m<=0. {
+                return Err("invalid actual partner habitat chart".into());
+            }
+            if mask.texture_descriptor.size.width != SIDE as u32 {
+                *mask=partner_habitat_image(SIDE as u32);
+            }
+            let bytes=mask.data.as_mut().ok_or("rewritable partner habitat")?;
+            if bytes.len()!=SIDE*SIDE*4 { return Err("invalid partner habitat mask".into()); }
+            pigment.partner_chart=stamp(local,bytes);
+            pigment.partner_chart_enabled=1.;
+        } else if pigment.partner_chart_enabled!=0. {
+            pigment.partner_chart_enabled=0.;
+            pigment.partner_chart=Mat3::IDENTITY;
+            *mask=partner_habitat_image(1);
+        }
+        Ok(())
+    }
     pub fn habitat(&mut self, local: &LocalLayout, terrain: &ForestTerrain) {
         let mut material = self.ground.get_mut(&self.palette.0).expect("globe palette");
         let pigment = &mut material.extension;
@@ -294,6 +343,54 @@ impl Painter<'_> {
         paint_road(mesh, frame);
         MeshMaterial3d(self.palette.0.clone())
     }
+}
+
+/// Current optics-only dual chart publication: key and exact shared image
+/// handles/matrices from the actual stamped material. Never a collision
+/// or heat grant. Revalidate on every split chart witness.
+#[derive(Resource,Clone)]
+struct SplitHabitatPublication {
+    primary:crate::global_decor_runtime::DecorPresentationKey,
+    peer:crate::global_decor_runtime::DecorPresentationKey,
+    material:Handle<Ground>,
+    primary_image:Handle<Image>,peer_image:Handle<Image>,
+    primary_chart:Mat3,peer_chart:Mat3,
+}
+fn actual_chart(local:&LocalLayout)->Mat3{
+    let b=local.basis;let extent=local.bounds.max.x*2.;
+    Mat3::from_cols((b.east*(b.radius_m/extent)).as_vec3(),(b.south*(b.radius_m/extent)).as_vec3(),b.up.as_vec3()).transpose()
+}
+pub(crate) fn acknowledge_split_habitat(
+    world:&mut World,primary:&crate::global_decor_runtime::DecorPresentationPatch,
+    peer:&crate::global_decor_runtime::DecorPresentationPatch,
+)->Result<(),String>{
+    let handle=shared_ground_handle(world).ok_or("actual shared split ground missing")?;
+    let material=world.resource::<Assets<Ground>>().get(&handle).ok_or("actual split pigment missing")?;
+    let p=&material.extension;
+    if p.partner_chart_enabled!=1.||p.chart!=actual_chart(&primary.layout)||p.partner_chart!=actual_chart(&peer.layout)
+        ||p.habitat==p.partner_habitat{return Err("actual split habitat matrices or handles differ".into());}
+    let publication=SplitHabitatPublication{primary:primary.key,peer:peer.key,material:handle,
+        primary_image:p.habitat.clone(),peer_image:p.partner_habitat.clone(),primary_chart:p.chart,peer_chart:p.partner_chart};
+    world.insert_resource(publication);
+    if !split_habitat_is_current(world,primary.key,peer.key){
+        world.remove_resource::<SplitHabitatPublication>();
+        return Err("actual split habitat images not installed".into());
+    }
+    Ok(())
+}
+pub(crate) fn revoke_split_habitat(world:&mut World){world.remove_resource::<SplitHabitatPublication>();}
+pub(crate) fn split_habitat_is_current(world:&World,primary:crate::global_decor_runtime::DecorPresentationKey,
+    peer:crate::global_decor_runtime::DecorPresentationKey)->bool{
+    let Some(read)=world.get_resource::<SplitHabitatPublication>()else{return false;};
+    if primary!=read.primary||peer!=read.peer||shared_ground_handle(world).as_ref()!=Some(&read.material){return false;}
+    let Some(m)=world.get_resource::<Assets<Ground>>().and_then(|a|a.get(&read.material))else{return false;};
+    let p=&m.extension;
+    if p.partner_chart_enabled!=1.||p.habitat!=read.primary_image||p.partner_habitat!=read.peer_image
+        ||p.chart!=read.primary_chart||p.partner_chart!=read.peer_chart{return false;}
+    let Some(images)=world.get_resource::<Assets<Image>>()else{return false;};
+    [&read.primary_image,&read.peer_image].into_iter().all(|h|images.get(h).is_some_and(|i|
+        i.texture_descriptor.size.width==SIDE as u32&&i.texture_descriptor.size.height==SIDE as u32
+            &&i.data.as_ref().is_some_and(|d|d.len()==SIDE*SIDE*4)))
 }
 
 fn stamp(local: &LocalLayout, pixels: &mut [u8]) -> Mat3 {

@@ -24,7 +24,7 @@ use bevy::{
 
 #[path = "object_frost_marks.rs"]
 mod object_frost_marks;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::{collections::{BTreeMap, BTreeSet, VecDeque},ops::Bound::{Included,Unbounded},sync::Arc};
 
 const MAX_ANCESTORS: usize = 64;
 pub const MAX_OBJECT_VERTEX_SAMPLES: usize = 262_144;
@@ -1065,13 +1065,233 @@ impl ObjectWetJournal {
         Some(self.current)
     }
 }
-#[derive(Resource, Default)]
-pub struct GlobalObjectMarks {
-    marks: BTreeMap<DecorId, Vec<(Vec3, f32)>>,
-    count: usize,
-    revision: u64,
-    wet_journal: ObjectWetJournal,
+// Physical regional COW index. Stable object identity order first, then
+// insertion-order rows in fixed-size pages. A pinned transfer clones only
+// directory/Arc handles; an edit detaches one region, one object's page
+// directory and one touched scalar page, never the whole planet's marks.
+const OBJECT_PAGE_ROWS:usize=256;
+const OBJECT_COVER_PAD_M:f32=0.01; // conservative f32 bound at 4096m local coords
+const PAGED_OBJECT_RECENT_CHANGES:usize=256; // history window, NOT mark cap
+#[derive(Clone,Copy,Debug,Eq,PartialEq,Ord,PartialOrd)]
+struct ObjectRegion(u8,u64,u64);
+fn object_region(id:DecorId)->ObjectRegion{match id{
+    DecorId::Vegetation(id)=>ObjectRegion(0,id.0>>20,0), // stable coarse layout cell group
+    DecorId::Building(id)=>ObjectRegion(1,id.seed,u64::from(id.village.0)>>4),
+    DecorId::Road(id)=>ObjectRegion(2,u64::from(id.0),0), // invalid mark id, never inserted
+}}
+#[derive(Clone)]
+struct MarkPage{rows:Vec<(Vec3,f32)>,center_min:Vec3,center_max:Vec3,cover_min:Vec3,cover_max:Vec3}
+impl MarkPage{
+    fn new()->Self{Self{rows:Vec::new(),center_min:Vec3::splat(f32::INFINITY),center_max:Vec3::splat(f32::NEG_INFINITY),cover_min:Vec3::splat(f32::INFINITY),cover_max:Vec3::splat(f32::NEG_INFINITY)}}
+    fn expand(&mut self,p:Vec3,r:f32){let extent=object_frost_marks::coat_radius(r)+Vec3::splat(OBJECT_COVER_PAD_M);
+        self.center_min=self.center_min.min(p);self.center_max=self.center_max.max(p);self.cover_min=self.cover_min.min(p-extent);self.cover_max=self.cover_max.max(p+extent);}
+    fn contains_cover(&self,p:Vec3)->bool{!p.cmplt(self.cover_min).any()&&!p.cmpgt(self.cover_max).any()}
+    fn near_center(&self,p:Vec3)->bool{let e=Vec3::splat(0.065+OBJECT_COVER_PAD_M);!p.cmplt(self.center_min-e).any()&&!p.cmpgt(self.center_max+e).any()}
+    fn overlaps(&self,p:Vec3,extent:Vec3)->bool{!(p+extent).cmplt(self.cover_min).any()&&!(p-extent).cmpgt(self.cover_max).any()}
 }
+#[derive(Clone,Default)]
+struct MarkRows{pages:Vec<Arc<MarkPage>>,len:usize}
+impl MarkRows{
+    fn len(&self)->usize{self.len}
+    fn get(&self,index:usize)->Option<&(Vec3,f32)>{self.pages.get(index/OBJECT_PAGE_ROWS)?.rows.get(index%OBJECT_PAGE_ROWS)}
+    fn iter_from(&self,start:usize)->impl Iterator<Item=(usize,&(Vec3,f32))>+'_ {
+        self.pages.iter().enumerate().skip(start/OBJECT_PAGE_ROWS).flat_map(move |(page,rows)|{
+            rows.rows.iter().enumerate().skip(if page==start/OBJECT_PAGE_ROWS{start%OBJECT_PAGE_ROWS}else{0}).map(move |(i,row)|(page*OBJECT_PAGE_ROWS+i,row))})
+    }
+    fn push(&mut self,p:Vec3,r:f32){if self.len%OBJECT_PAGE_ROWS==0{self.pages.push(Arc::new(MarkPage::new()));}
+        let page=Arc::make_mut(self.pages.last_mut().expect("mark page"));page.rows.push((p,r));page.expand(p,r);self.len+=1;}
+    fn grow(&mut self,index:usize,r:f32){let pg=Arc::make_mut(&mut self.pages[index/OBJECT_PAGE_ROWS]);let row=&mut pg.rows[index%OBJECT_PAGE_ROWS];row.1=r;let p=row.0;pg.expand(p,r);}
+    fn coverage(&self,p:Vec3)->f32{let mut result=1f32;for page in &self.pages{if page.contains_cover(p){result=result.min(object_frost_marks::coverage(&page.rows,p));if result==0.{break;}}}result}
+    fn same(&self,p:Vec3)->Option<usize>{self.pages.iter().enumerate().filter(|(_,page)|page.near_center(p)).find_map(|(page,rows)|rows.rows.iter().position(|&(q,_)|q.distance_squared(p)<0.065*0.065).map(|i|page*OBJECT_PAGE_ROWS+i))}
+    fn growth(&self,p:Vec3,r:f32,area:f64)->Option<(Option<usize>,f32)>{
+        if !valid_radius(r)||!valid_point(p)||!area.is_finite()||area<0.||self.pages.iter().any(|page|page.contains_cover(p)&&!object_frost_marks::can_heat(&page.rows,p,r)){return None;}
+        let same=self.same(p);let old=same.and_then(|i|self.get(i)).map_or(0.,|row|row.1);
+        object_frost_marks::grow_radius(old,r.max(0.10),area).map(|r|(same,r))
+    }
+    fn overlapping(&self,p:Vec3,extent:Vec3)->impl Iterator<Item=(usize,&(Vec3,f32))>+'_ {
+        self.pages.iter().enumerate().filter(move |(_,page)|page.overlaps(p,extent)).flat_map(|(page,rows)|rows.rows.iter().enumerate().map(move |(i,row)|(page*OBJECT_PAGE_ROWS+i,row)))
+    }
+}
+#[derive(Clone,Default)]
+struct MarkStore{regions:BTreeMap<ObjectRegion,Arc<BTreeMap<DecorId,Arc<MarkRows>>>>}
+impl MarkStore{
+    fn get(&self,id:&DecorId)->Option<&MarkRows>{self.regions.get(&object_region(*id))?.get(id).map(Arc::as_ref)}
+    fn get_mut_or_insert(&mut self,id:DecorId)->&mut MarkRows{
+        let region=Arc::make_mut(self.regions.entry(object_region(id)).or_default());Arc::make_mut(region.entry(id).or_default())}
+    fn rows_after(&self,after:Option<(DecorId,u64)>)->impl Iterator<Item=PagedObjectMark>+'_ {
+        let region_start=after.map_or(Unbounded,|(id,_)|Included(object_region(id)));
+        let id_start=after.map_or(Unbounded,|(id,_)|Included(id));
+        self.regions.range((region_start,Unbounded)).flat_map(move |(_,region)|region.range((id_start,Unbounded)).flat_map(move |(&id,rows)|{
+            let start=after.filter(|(previous,_)|*previous==id).map_or(0,|(_,i)|usize::try_from(i.saturating_add(1)).unwrap_or(usize::MAX));
+            rows.iter_from(start).map(move |(i,&(point_m,radius_m))|PagedObjectMark{id,index:i as u64,point_m,radius_m})}))
+    }
+}
+/// Wide stable insertion index; never serialized by the old u16 edit codec.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct PagedObjectMark{pub id:DecorId,pub index:u64,pub point_m:Vec3,pub radius_m:f32}
+pub(crate) const PAGED_OBJECT_MARK_BYTES:usize=38;
+pub(crate) fn encode_paged_object_mark(row:PagedObjectMark,out:&mut Vec<u8>)->Result<(),ObjectFrostError>{
+    match row.id{
+        DecorId::Vegetation(id)=>{out.push(0);out.extend(id.0.to_le_bytes());out.extend([0;5]);}
+        DecorId::Building(id)=>{out.push(1);out.extend(id.seed.to_le_bytes());out.extend(id.village.0.to_le_bytes());out.push(id.slot);}
+        _=>return Err(ObjectFrostError::InvalidMark),
+    }out.extend(row.index.to_le_bytes());for x in [row.point_m.x,row.point_m.y,row.point_m.z,row.radius_m]{out.extend(x.to_bits().to_le_bytes());}Ok(())
+}
+pub(crate) fn decode_paged_object_mark(bytes:&[u8])->Result<PagedObjectMark,ObjectFrostError>{
+    if bytes.len()!=PAGED_OBJECT_MARK_BYTES{return Err(ObjectFrostError::InvalidMark);}
+    let q=|at|u64::from_le_bytes(bytes[at..at+8].try_into().expect("bounded object scalar"));
+    let d=|at|u32::from_le_bytes(bytes[at..at+4].try_into().expect("bounded object scalar"));
+    let id=match bytes[0]{0 if bytes[9..14]==[0;5]=>DecorId::Vegetation(VegetationId(q(1))),
+        1=>DecorId::Building(PlacementId{seed:q(1),village:VillageId(d(9)),slot:bytes[13]}),_=>return Err(ObjectFrostError::InvalidMark)};
+    Ok(PagedObjectMark{id,index:q(14),point_m:Vec3::new(f32::from_bits(d(22)),f32::from_bits(d(26)),f32::from_bits(d(30))),radius_m:f32::from_bits(d(34))})
+}
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct PagedObjectChange{pub revision:u64,pub row:PagedObjectMark,pub previous_radius_m:f32}
+/// Immutable full actual mark cut, borrowed one page at a time; sparse and
+/// lossless even when historic 262144/1024 caps are exceeded.
+pub struct PagedObjectCut{marks:MarkStore,revision:u64,count:u64}
+impl PagedObjectCut{
+    pub fn revision(&self)->u64{self.revision}pub fn count(&self)->u64{self.count}
+    pub fn rows_after(&self,after:Option<(DecorId,u64)>)->impl Iterator<Item=PagedObjectMark>+'_ {self.marks.rows_after(after)}
+}
+#[derive(Resource,Default)]
+pub struct GlobalObjectMarks{
+    marks:MarkStore,count:usize,revision:u64,wet_journal:ObjectWetJournal,
+    paged:bool,recent_changes:VecDeque<PagedObjectChange>,
+}
+/// The exact selected frozen layout validator caches only the current stable
+/// cell/village's generated identities, not every visited world's object ID.
+#[derive(Default)]
+pub struct PagedObjectWorldValidator{cell:Option<NodeId>,vegetation:BTreeSet<VegetationId>,village:Option<VillageId>,buildings:BTreeSet<PlacementId>}
+impl PagedObjectWorldValidator{
+    pub fn known(&mut self,layout:&ForestLayout,terrain:&ForestTerrain,id:DecorId)->bool{match id{
+        DecorId::Vegetation(id)=>{let Ok(cell)=u32::try_from(id.0>>16)else{return false;};let node=NodeId(cell);
+            if cell as usize>=layout.coarse_cell_count(){return false;}if self.cell!=Some(node){self.cell=Some(node);self.vegetation=layout.vegetation_for_cell(terrain,node).into_iter().map(|a|a.id).collect();}self.vegetation.contains(&id)}
+        DecorId::Building(id)=>{if id.seed!=layout.seed(){return false;}if self.village!=Some(id.village){self.village=Some(id.village);self.buildings=place_village(layout,terrain,id.village).map(|v|v.buildings.into_iter().map(|b|b.id).collect()).unwrap_or_default();}self.buildings.contains(&id)}
+        DecorId::Road(_)=>false,
+    }}
+}
+/// Detached ordered restoration, with no allocation based on claimed count.
+/// Every row preserves the exact original mark shape/spacing and identity.
+pub struct PagedObjectBuilder{marks:GlobalObjectMarks,expected:u64,last:Option<(DecorId,u64)>,failed:bool}
+impl PagedObjectBuilder{
+    pub fn new(revision:u64,count:u64)->Result<Self,ObjectFrostError>{
+        if revision<count||revision==u64::MAX||(count==0)!=(revision==0)||usize::try_from(count).is_err(){return Err(ObjectFrostError::InvalidMark);}
+        let marks=GlobalObjectMarks{revision,wet_journal:ObjectWetJournal::baseline(revision),paged:true,..default()};Ok(Self{marks,expected:count,last:None,failed:false})
+    }
+    pub fn append(&mut self,row:PagedObjectMark,known:impl FnMut(DecorId)->bool)->Result<(),ObjectFrostError>{
+        if self.failed{return Err(ObjectFrostError::InvalidMark);}let result=self.append_inner(row,known);if result.is_err(){self.failed=true;}result
+    }
+    fn append_inner(&mut self,row:PagedObjectMark,mut known:impl FnMut(DecorId)->bool)->Result<(),ObjectFrostError>{
+        if !valid_id(row.id)||!valid_point(row.point_m)||!valid_radius(row.radius_m)||row.radius_m<0.10||self.marks.count as u64>=self.expected
+            ||self.last.is_some_and(|last|(row.id,row.index)<=last){return Err(ObjectFrostError::InvalidMark);}
+        let new_id=self.last.is_none_or(|(id,_)|id!=row.id);if new_id&&(row.index!=0||!known(row.id)){return Err(ObjectFrostError::InvalidMark);}
+        let rows=self.marks.marks.get_mut_or_insert(row.id);
+        if row.index!=rows.len()as u64||rows.same(row.point_m).is_some(){return Err(ObjectFrostError::InvalidMark);}
+        rows.push(row.point_m,row.radius_m);self.marks.count+=1;self.last=Some((row.id,row.index));Ok(())
+    }
+    pub fn finish(self)->Result<GlobalObjectMarks,ObjectFrostError>{if self.failed||self.marks.count as u64!=self.expected{return Err(ObjectFrostError::InvalidMark);}Ok(self.marks)}
+}
+
+/// Distinct selected durable object section. No path/account/authority
+/// effects; the existing outer private checkpoint owner handles Sync/atomic
+/// replacement. Historical object snapshots and their bounds remain separate.
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub struct ObjectDiskBinding{pub world_epoch:u64,pub world_profile:u64,pub source_sequence:u64}
+const OBJECT_DISK_MAGIC:[u8;8]=*b"FRPGOB01";
+const OBJECT_DISK_HEADER:usize=64;
+const OBJECT_DISK_PAGE_HEADER:usize=48;
+const OBJECT_DISK_PAGE_MAX:usize=256*1024;
+const OBJECT_DISK_ROWS:usize=(OBJECT_DISK_PAGE_MAX-OBJECT_DISK_PAGE_HEADER)/PAGED_OBJECT_MARK_BYTES;
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+struct ObjectDiskDigest([u64;2]);
+fn disk_word(bytes:&[u8],at:usize)->u64{u64::from_le_bytes(bytes[at..at+8].try_into().expect("bounded object section header"))}
+fn disk_digest(bytes:&[u8],at:usize)->ObjectDiskDigest{ObjectDiskDigest([disk_word(bytes,at),disk_word(bytes,at+8)])}
+fn disk_put(out:&mut Vec<u8>,n:u64){out.extend(n.to_le_bytes());}
+impl ObjectDiskDigest{
+    fn hash(parts:&[&[u8]])->Self{let mut h=[0xcbf2_9ce4_8422_2325,0x8422_2325_cbf2_9ce4];for part in parts{for &v in *part{h[0]=(h[0]^u64::from(v)).wrapping_mul(0x100000001b3);h[1]=(h[1]^u64::from(v).rotate_left(17)).wrapping_mul(0x9e3779b185ebca87);}}Self(h)}
+    fn put(self,out:&mut Vec<u8>){disk_put(out,self.0[0]);disk_put(out,self.0[1]);}
+}
+fn disk_err(e:impl std::fmt::Display)->String{e.to_string()}
+fn disk_header(binding:ObjectDiskBinding,revision:u64,count:u64)->Result<Vec<u8>,String>{
+    if binding.world_epoch==0||binding.world_profile==0||revision<count||revision==u64::MAX||(count==0)!=(revision==0){return Err("invalid paged object disk frontier".into());}
+    let mut b=Vec::with_capacity(OBJECT_DISK_HEADER);b.extend(OBJECT_DISK_MAGIC);for n in [binding.world_epoch,binding.world_profile,binding.source_sequence,revision,count]{disk_put(&mut b,n);}
+    ObjectDiskDigest::hash(&[&b]).put(&mut b);Ok(b)
+}
+fn disk_page(mut out:impl std::io::Write,tag:u8,index:u64,chain:ObjectDiskDigest,body:&[u8])->Result<ObjectDiskDigest,String>{
+    if body.len()>OBJECT_DISK_PAGE_MAX-OBJECT_DISK_PAGE_HEADER{return Err("paged object frame exceeds bound".into());}
+    let mut h=Vec::with_capacity(OBJECT_DISK_PAGE_HEADER);h.extend([tag,0,0,0]);disk_put(&mut h,index);chain.put(&mut h);h.extend((body.len()as u32).to_le_bytes());
+    let digest=ObjectDiskDigest::hash(&[&h,body]);digest.put(&mut h);out.write_all(&h).map_err(disk_err)?;out.write_all(body).map_err(disk_err)?;Ok(digest)
+}
+/// Writes a lossless, bounded, ordered section from the actual selected
+/// mark store. The immutable pin shares scalar pages with the live owner.
+pub fn write_paged_objects(mut out:impl std::io::Write,binding:ObjectDiskBinding,marks:&GlobalObjectMarks)->Result<(),String>{
+    let cut=marks.pin_paged_cut().map_err(|e|format!("{e:?}"))?;let h=disk_header(binding,cut.revision(),cut.count())?;
+    let mut chain=disk_digest(&h,48);out.write_all(&h).map_err(disk_err)?;
+    let mut index=0u64;let mut seen=0u64;let mut body=Vec::with_capacity(OBJECT_DISK_ROWS*PAGED_OBJECT_MARK_BYTES);
+    for row in cut.rows_after(None){
+        encode_paged_object_mark(row,&mut body).map_err(|e|format!("{e:?}"))?;seen=seen.checked_add(1).ok_or("object count overflow")?;
+        if body.len()==OBJECT_DISK_ROWS*PAGED_OBJECT_MARK_BYTES{chain=disk_page(&mut out,1,index,chain,&body)?;index=index.checked_add(1).ok_or("object page index overflow")?;body.clear();}
+    }
+    if !body.is_empty(){chain=disk_page(&mut out,1,index,chain,&body)?;index=index.checked_add(1).ok_or("object page index overflow")?;body.clear();}
+    if seen!=cut.count(){return Err("paged object source count changed".into());}
+    disk_put(&mut body,cut.revision());disk_put(&mut body,seen);chain.put(&mut body);disk_page(&mut out,2,index,chain,&body)?;Ok(())
+}
+fn read_object_disk_header(mut input:impl std::io::Read,binding:ObjectDiskBinding)->Result<(u64,u64,ObjectDiskDigest),String>{
+    let mut h=[0;OBJECT_DISK_HEADER];input.read_exact(&mut h).map_err(disk_err)?;
+    let revision=disk_word(&h,32);let count=disk_word(&h,40);
+    if h.as_slice()!=disk_header(binding,revision,count)?.as_slice()||usize::try_from(count).is_err(){return Err("foreign/malformed paged object disk manifest".into());}
+    Ok((revision,count,disk_digest(&h,48)))
+}
+/// Parse the ordered stream with one frame buffer. No allocation from a
+/// claimed mark count. This also supports streaming comparison to the actual
+/// live canonical marks without reconstructing the previous object's world.
+fn read_object_disk_rows(mut input:impl std::io::Read,revision:u64,count:u64,mut chain:ObjectDiskDigest,mut visit:impl FnMut(PagedObjectMark)->Result<(),String>)->Result<(),String>{
+    let mut index=0u64;let mut seen=0u64;let mut last:Option<(DecorId,u64)>=None;
+    loop{
+        let mut h=[0;OBJECT_DISK_PAGE_HEADER];input.read_exact(&mut h).map_err(disk_err)?;
+        let len=u32::from_le_bytes(h[28..32].try_into().unwrap())as usize;
+        if h[1..4]!=[0;3]||disk_word(&h,4)!=index||disk_digest(&h,12)!=chain||len>OBJECT_DISK_PAGE_MAX-OBJECT_DISK_PAGE_HEADER{return Err("paged object frame order/size".into());}
+        let mut body=vec![0;len];input.read_exact(&mut body).map_err(disk_err)?;
+        let digest=ObjectDiskDigest::hash(&[&h[..32],&body]);if digest!=disk_digest(&h,32){return Err("paged object frame checksum".into());}
+        match h[0]{
+            1=>{
+                if body.is_empty()||body.len()%PAGED_OBJECT_MARK_BYTES!=0{return Err("invalid paged object rows".into());}
+                for bytes in body.chunks_exact(PAGED_OBJECT_MARK_BYTES){let row=decode_paged_object_mark(bytes).map_err(|e|format!("{e:?}"))?;
+                    if !valid_id(row.id)||!valid_point(row.point_m)||!valid_radius(row.radius_m)||row.radius_m<0.10
+                        ||last.is_some_and(|p|(row.id,row.index)<=p)||last.filter(|(id,_)|*id==row.id).map_or(Some(0),|(_,i)|i.checked_add(1))!=Some(row.index){return Err("noncanonical paged object row".into());}
+                    seen=seen.checked_add(1).ok_or("paged object count overflow")?;if seen>count{return Err("paged object row count exceeds manifest".into());}
+                    visit(row)?;last=Some((row.id,row.index));}
+            }
+            2=>{if body.len()!=32||disk_word(&body,0)!=revision||disk_word(&body,8)!=count||seen!=count||disk_digest(&body,16)!=chain{return Err("incomplete paged object seal".into());}return Ok(());}
+            _=>return Err("unknown paged object frame tag".into()),
+        }
+        chain=digest;index=index.checked_add(1).ok_or("paged object frame overflow")?;
+    }
+}
+/// Detached exact selected mark restore; caller may publish only after the
+/// complete object/ground/economy/story outer checkpoint seal also passes.
+pub fn read_paged_objects(mut input:impl std::io::Read,binding:ObjectDiskBinding,layout:&ForestLayout,terrain:&ForestTerrain)->Result<GlobalObjectMarks,String>{
+    if terrain.selected_planet_recipe().is_none()||!layout.matches_terrain(terrain){return Err("foreign paged object world layout".into());}
+    let(revision,count,chain)=read_object_disk_header(&mut input,binding)?;let mut builder=PagedObjectBuilder::new(revision,count).map_err(|e|format!("{e:?}"))?;
+    let mut known=PagedObjectWorldValidator::default();read_object_disk_rows(&mut input,revision,count,chain,|row|builder.append(row,|id|known.known(layout,terrain,id)).map_err(|e|format!("{e:?}")))?;
+    builder.finish().map_err(|e|format!("{e:?}"))
+}
+/// Exact same selected object state proof for a freshly written stream,
+/// bounded one frame, no entire prior-mask clone. The current live owner
+/// already holds all canonical positions; compare each exact old row.
+pub fn verify_paged_objects_against(mut input:impl std::io::Read,binding:ObjectDiskBinding,marks:&GlobalObjectMarks,layout:&ForestLayout,terrain:&ForestTerrain)->Result<(),String>{
+    if !marks.paged||terrain.selected_planet_recipe().is_none()||!layout.matches_terrain(terrain){return Err("foreign paged object verification profile".into());}
+    let(revision,count,chain)=read_object_disk_header(&mut input,binding)?;
+    if revision!=marks.revision||count!=marks.count as u64{return Err("paged object exact frontier mismatch".into());}
+    let mut known=PagedObjectWorldValidator::default();let mut last=None;
+    read_object_disk_rows(&mut input,revision,count,chain,|row|{
+        if last!=Some(row.id){if !known.known(layout,terrain,row.id){return Err("unknown paged object id".into());}last=Some(row.id);}
+        let current=marks.marks.get(&row.id).and_then(|rows|usize::try_from(row.index).ok().and_then(|i|rows.get(i))).ok_or("missing live object row")?;
+        if current.0.to_array().map(f32::to_bits)!=row.point_m.to_array().map(f32::to_bits)||current.1.to_bits()!=row.radius_m.to_bits(){return Err("paged object exact row mismatch".into());}Ok(())
+    })
+}
+pub fn validate_paged_object_successor(old:&GlobalObjectMarks,next:&GlobalObjectMarks)->Result<(),String>{old.paged_successor(next).map_err(|e|format!("{e:?}"))}
 fn valid_id(id: DecorId) -> bool {
     matches!(id, DecorId::Building(_) | DecorId::Vegetation(_))
 }
@@ -1082,23 +1302,56 @@ fn valid_radius(r: f32) -> bool {
     r.is_finite() && r > 0. && r <= MAX_MARK_RADIUS_M
 }
 impl GlobalObjectMarks {
-    pub fn snapshot(&self) -> ObjectMarkSnapshot {
-        ObjectMarkSnapshot {
-            revision: self.revision,
-            entries: self
-                .marks
-                .iter()
-                .flat_map(|(&id, marks)| {
-                    marks
-                        .iter()
-                        .map(move |&(point_m, radius_m)| ObjectMarkEntry {
-                            id,
-                            point_m,
-                            radius_m,
-                        })
-                })
-                .collect(),
+    pub fn new_paged()->Self{Self{paged:true,..default()}}
+    pub fn is_paged(&self)->bool{self.paged}
+    pub fn pin_paged_cut(&self)->Result<PagedObjectCut,ObjectFrostError>{
+        if !self.paged{return Err(ObjectFrostError::InvalidMark);}
+        Ok(PagedObjectCut{marks:self.marks.clone(),revision:self.revision,count:self.count as u64})
+    }
+    /// A finite recent delta window is independent of total progress. A gap
+    /// requires the selected paged cut, never a shortened/fake history.
+    pub fn paged_changes_since(&self,revision:u64)->Option<impl Iterator<Item=PagedObjectChange>+'_>{
+        if !self.paged||revision>self.revision||revision<self.revision&&self.recent_changes.front().is_none_or(|c|c.revision>revision.saturating_add(1)){return None;}
+        Some(self.recent_changes.iter().copied().filter(move |c|c.revision>revision))
+    }
+    pub fn paged_successor(&self,next:&Self)->Result<(),ObjectFrostError>{
+        if !self.paged||!next.paged||next.revision<self.revision||next.count<self.count{return Err(ObjectFrostError::InvalidMark);}
+        let mut changed=(next.count-self.count)as u64;
+        for row in self.marks.rows_after(None){
+            let p=next.marks.get(&row.id).and_then(|rows|usize::try_from(row.index).ok().and_then(|i|rows.get(i))).ok_or(ObjectFrostError::InvalidMark)?;
+            if p.0.to_array().map(f32::to_bits)!=row.point_m.to_array().map(f32::to_bits)||p.1<row.radius_m{return Err(ObjectFrostError::InvalidMark);}
+            if p.1.to_bits()!=row.radius_m.to_bits(){changed=changed.checked_add(1).ok_or(ObjectFrostError::MarkLimit)?;}
         }
+        if next.revision-self.revision<changed||(changed==0)!=(next.revision==self.revision){return Err(ObjectFrostError::InvalidMark);}Ok(())
+    }
+    /// Transactional selected guest extension of the exact prior mark
+    /// frontier. The caller has already checked authenticated accepted source
+    /// ordering; no synthetic contact, payout or hidden object teleport.
+    pub(crate) fn apply_paged_changes(&mut self,base:u64,changes:&[PagedObjectChange],layout:&ForestLayout,terrain:&ForestTerrain)->Result<(),ObjectFrostError>{
+        if !self.paged||base!=self.revision||!layout.matches_terrain(terrain){return Err(ObjectFrostError::InvalidMark);}
+        let mut next=GlobalObjectMarks{marks:self.marks.clone(),count:self.count,revision:self.revision,paged:true,..default()};
+        let mut validator=PagedObjectWorldValidator::default();let mut wet=BTreeMap::<(DecorId,usize),f32>::new();
+        for change in changes{
+            let row=change.row;let index=usize::try_from(row.index).map_err(|_|ObjectFrostError::MarkLimit)?;
+            if next.revision.checked_add(1)!=Some(change.revision)||change.revision==u64::MAX||!valid_id(row.id)||!valid_point(row.point_m)
+                ||!valid_radius(row.radius_m)||row.radius_m<0.10||!change.previous_radius_m.is_finite()||change.previous_radius_m<0.||row.radius_m<=change.previous_radius_m{return Err(ObjectFrostError::InvalidMark);}
+            if next.marks.get(&row.id).is_none()&&!validator.known(layout,terrain,row.id){return Err(ObjectFrostError::InvalidMark);}
+            let rows=next.marks.get_mut_or_insert(row.id);
+            if let Some(&(point,old))=rows.get(index){
+                if point.to_array().map(f32::to_bits)!=row.point_m.to_array().map(f32::to_bits)||old.to_bits()!=change.previous_radius_m.to_bits(){return Err(ObjectFrostError::InvalidMark);}
+                rows.grow(index,row.radius_m);
+            }else{
+                if index!=rows.len()||change.previous_radius_m.to_bits()!=0f32.to_bits()||rows.same(row.point_m).is_some(){return Err(ObjectFrostError::InvalidMark);}
+                next.count=next.count.checked_add(1).ok_or(ObjectFrostError::MarkLimit)?;rows.push(row.point_m,row.radius_m);
+            }
+            wet.entry((row.id,index)).or_insert(change.previous_radius_m);next.revision=change.revision;
+        }
+        if changes.is_empty(){return Ok(());}
+        let wet_rows=(wet.len()<=MAX_OBJECT_WET_CHANGES).then(||wet.into_iter().map(|((id,index),old_radius_m)|ObjectWetRowChange{id,index,old_radius_m}).collect::<Vec<_>>());
+        next.retain_replica_wetness(self,wet_rows.as_deref());*self=next;Ok(())
+    }
+    pub fn snapshot(&self) -> ObjectMarkSnapshot {
+        ObjectMarkSnapshot{revision:self.revision,entries:self.marks.rows_after(None).map(|row|ObjectMarkEntry{id:row.id,point_m:row.point_m,radius_m:row.radius_m}).collect()}
     }
     /// Build a replacement before publishing anything. The checkpoint owner
     /// must validate IDs against the *same* seeded world/layout and invalidate
@@ -1131,17 +1384,14 @@ impl GlobalObjectMarks {
                 return Err(ObjectFrostError::InvalidMark);
             }
             last = Some(entry.id);
-            let marks = result.marks.entry(entry.id).or_default();
+            let marks = result.marks.get_mut_or_insert(entry.id);
             if marks.len() >= MAX_MARKS_PER_OBJECT {
                 return Err(ObjectFrostError::MarkLimit);
             }
-            if marks
-                .iter()
-                .any(|&(p, _)| p.distance_squared(entry.point_m) < 0.065 * 0.065)
-            {
+            if marks.same(entry.point_m).is_some() {
                 return Err(ObjectFrostError::InvalidMark);
             }
-            marks.push((entry.point_m, entry.radius_m));
+            marks.push(entry.point_m,entry.radius_m);
             result.count += 1;
         }
         Ok(result)
@@ -1176,7 +1426,7 @@ impl GlobalObjectMarks {
                 overlap_count: 0,
             };
             let own_extent = object_frost_marks::coat_radius(new_radius_m);
-            for (index, &(other, radius)) in rows.iter().enumerate() {
+            for (index, &(other,radius)) in rows.overlapping(point_m,own_extent) {
                 if index == edit.index { continue; }
                 let extent = own_extent + object_frost_marks::coat_radius(radius);
                 // Old support is a subset of new, including the canonical
@@ -1215,10 +1465,7 @@ impl GlobalObjectMarks {
         if !valid_id(site.id) || !valid_point(site.object_point_m) {
             return None;
         }
-        Some(object_frost_marks::coverage(
-            self.marks.get(&site.id).map_or(&[], Vec::as_slice),
-            site.object_point_m,
-        ))
+        Some(self.marks.get(&site.id).map_or(1.,|rows|rows.coverage(site.object_point_m)))
     }
     /// The caller passes a *consumed* positive tool visual budget from the
     /// existing runtime cooldown/authority (NOT paid area). Re-resolve the
@@ -1249,9 +1496,8 @@ impl GlobalObjectMarks {
         if !valid_id(hit.site.id) || !valid_point(point) {
             return Err(ObjectFrostError::InvalidMark);
         }
-        let existing = self.marks.get(&hit.site.id).map_or(&[][..], Vec::as_slice);
-        let Some((same, radius)) =
-            object_frost_marks::growth(existing, point, radius_m, visual_budget_m2)
+        let empty=MarkRows::default();let existing=self.marks.get(&hit.site.id).unwrap_or(&empty);
+        let Some((same,radius))=existing.growth(point,radius_m,visual_budget_m2)
         else {
             return Ok(ObjectMarkResult {
                 outcome,
@@ -1259,7 +1505,7 @@ impl GlobalObjectMarks {
             });
         };
         if same.is_none()
-            && (self.count >= MAX_OBJECT_MARKS || existing.len() >= MAX_MARKS_PER_OBJECT)
+            && ((!self.paged&&(self.count>=MAX_OBJECT_MARKS||existing.len()>=MAX_MARKS_PER_OBJECT))||self.count.checked_add(1).is_none())
         {
             return Err(ObjectFrostError::MarkLimit);
         }
@@ -1268,17 +1514,16 @@ impl GlobalObjectMarks {
             .checked_add(1)
             .filter(|v| *v < u64::MAX)
             .ok_or(ObjectFrostError::MarkLimit)?;
-        let marks = self.marks.entry(hit.site.id).or_default();
+        let marks = self.marks.get_mut_or_insert(hit.site.id);
         let index = same.unwrap_or(marks.len());
         let old_radius_m = marks.get(index).map_or(0., |r| r.1);
-        if let Some(i) = same {
-            marks[i].1 = radius;
-        } else {
-            marks.push((point, radius));
-            self.count += 1;
+        if let Some(i) = same {marks.grow(i,radius);}else{marks.push(point,radius);self.count+=1;}
+        let actual_point=marks.get(index).expect("committed exact object row").0;
+        let base=self.revision;self.revision=revision;
+        if self.paged{
+            self.recent_changes.push_back(PagedObjectChange{revision,row:PagedObjectMark{id:hit.site.id,index:index as u64,point_m:actual_point,radius_m:radius},previous_radius_m:old_radius_m});
+            if self.recent_changes.len()>PAGED_OBJECT_RECENT_CHANGES{self.recent_changes.pop_front();}
         }
-        let base = self.revision;
-        self.revision = revision;
         self.record_wetness(base, Some(&[ObjectWetRowChange {
             id: hit.site.id, index, old_radius_m,
         }]));

@@ -42,7 +42,7 @@ use bevy::{
     math::DVec3,
     prelude::{Resource, Vec3},
 };
-use std::{collections::BTreeSet, net::SocketAddrV4};
+use std::{collections::BTreeSet, net::SocketAddrV4, sync::Arc};
 /// Narrow borrow of the one actual normal-world economy. Native typed
 /// ledger code can check proven terms and debit, but cannot mint income,
 /// change selected equipment, thaw cells or extract mutable wallet ownership.
@@ -143,7 +143,7 @@ pub(crate) struct ExtendedProfileIdentity { base:u64, digest:u64, world_time:boo
     compact_snapshot_version:u16,requires_compact_frost:bool,
     fleet_limits:Option<FleetWireLimits>,fleet_wire_inputs:Option<FrozenFleetWireInputs>,
     normal_scene:bool,compact_solo_storage:bool,compact_network_storage:bool,jetpack_solo:bool,industry_topology_v15:bool,
-    hd_network_scene:Option<HdNetworkSceneIdentity> }
+    hd_network_scene:Option<HdNetworkSceneIdentity>,paged_ground:bool }
 /// Exact independently verified original plan and HD bank readback. The
 /// salted token remains distinct from local NormalSolo and V15 industry.
 #[derive(Clone,Debug,PartialEq,Eq)]
@@ -188,7 +188,7 @@ impl ExtendedProfileIdentity {
         let fleet_limits=fleet_wire_inputs.as_ref().map(|inputs|inputs.rebound(digest)).transpose()?;
         Ok(Self{base,digest,world_time,configured_heat,research:research_enabled,industry:industry.is_some(),
             compact_snapshot_version:profile.compact_snapshot_version(),requires_compact_frost:profile.requires_compact_frost(),fleet_limits,fleet_wire_inputs,
-            normal_scene:false,compact_solo_storage:false,compact_network_storage:false,jetpack_solo:false,industry_topology_v15:false,hd_network_scene:None})
+            normal_scene:false,compact_solo_storage:false,compact_network_storage:false,jetpack_solo:false,industry_topology_v15:false,hd_network_scene:None,paged_ground:false})
     }
     /// Only the explicit native selected Solo profile extends a fully
     /// validated existing immutable token with its distinct normal scene
@@ -373,6 +373,17 @@ impl ExtendedProfileIdentity {
         self.hd_network_scene.as_mut().and_then(|s|s.combined.as_mut()).ok_or("actual local split original terms missing")?.local_split=true;
         self.digest=digest;Ok(self)
     }
+    /// Distinct explicitly selected durable sparse ground/transfer protocol.
+    /// Existing Solo/V17/V19/local split fingerprints remain byte-identical.
+    pub(crate) fn with_paged_ground(mut self)->Result<Self,String>{
+        if self.paged_ground||!self.requires_compact_frost||!(self.compact_solo_storage||self.compact_network_storage){return Err("paged ground requires actual selected compact authority".into());}
+        let prior=self.digest;let digest=b"ExplicitPagedGroundV1+TopologyMutationV23\0".iter().copied().fold(prior,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+        if digest==prior||digest==0{return Err("invalid selected paged ground fingerprint".into());}
+        self.fleet_limits=self.fleet_wire_inputs.as_ref().map(|inputs|inputs.rebound(digest)).transpose()?;
+        self.digest=digest;self.paged_ground=true;Ok(self)
+    }
+    pub(crate) fn paged_ground_selected(&self)->bool{self.paged_ground}
+    fn topology_mutation_selected(&self)->bool{self.paged_ground_selected()&&!self.local_split_selected()&&self.hd_combined_generator_network_terms().is_some()}
     pub(crate) fn local_split_selected(&self)->bool{
         self.hd_network_scene.as_ref().and_then(|s|s.combined.as_ref()).is_some_and(|c|c.local_split)
     }
@@ -1607,8 +1618,11 @@ impl GlobalCoopHost {
         if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()&&i.industry_topology_v15()){
             return Err("V15 requires actual immutable selected compact Extended Host topology profile".into());
         }
+        if self.world.extended.as_ref().is_some_and(|i|i.paged_ground_selected()&&!i.local_split_selected()){
+            self.network.install_paged_ground_support(self.world.network)?;
+        }
         if self.world.extended.as_ref().is_some_and(|i|i.hd_combined_network_terms().is_some()){
-            self.network.install_hd_combined_topology_support(self.world.network)
+            self.network.install_hd_combined_topology_support(self.world.network,self.world.extended.as_ref().is_some_and(ExtendedProfileIdentity::topology_mutation_selected))
         }else{self.network.install_industry_topology_support(self.world.network)}
     }
     pub(crate) fn industry_topology_locked(&self)->bool{self.network.industry_topology_locked()}
@@ -1656,6 +1670,29 @@ impl GlobalCoopHost {
     pub(crate) fn revoke_hd_combined_topology(&mut self,binding:SessionBinding)->Result<bool,String>{
         if self.world.extended.as_ref().is_none_or(|i|i.hd_combined_network_terms().is_none()){return Err("foreign current selected combined Host revoke".into());}
         self.network.revoke_hd_combined_topology(binding)
+    }
+    pub(crate) fn prepare_paged_ground(&mut self)->Result<bool,String>{self.network.prepare_paged_ground()}
+    pub(crate) fn abort_paged_aux(&mut self,binding:SessionBinding)->Result<(),String>{self.network.abort_paged_aux(binding)}
+    pub(crate) fn paged_sender(&self)->Option<&crate::transport::global_paged_replica::PagedReplicaSender>{self.network.paged_sender()}
+    pub(crate) fn paged_ground_seal(&self)->Option<crate::transport::global_paged_replica::PagedFrostSeal>{self.network.paged_ground_seal()}
+    pub(crate) fn take_paged_aux(&mut self)->Option<Vec<u8>>{self.network.take_paged_aux()}
+    pub(crate) fn send_paged_aux(&self,bytes:&[u8])->Result<bool,String>{self.network.send_paged_aux(bytes)}
+    pub(crate) fn release_paged_aux(&mut self,ground:crate::transport::global_paged_replica::PagedTransfer)->Result<(),String>{self.network.release_paged_aux(ground)}
+    pub(crate) fn paged_live(&self)->bool{self.network.paged_live()}
+    pub(crate) fn request_paged_resnapshot(&mut self)->Result<(),String>{self.network.request_paged_resnapshot()}
+    pub(crate) fn restart_paged_ground(&mut self)->Result<(),String>{self.network.request_paged_resnapshot()}
+    pub(crate) fn paged_active_binding(&self)->Option<SessionBinding>{self.network.paged_live().then(||self.network.active_binding()).flatten()}
+    pub(crate) fn send_paged_object_delta(&self,bytes:&[u8])->Result<bool,String>{self.network.send_paged_object_delta(bytes)}
+    pub(crate) fn begin_hd_combined_quiesce(&mut self,b:SessionBinding)->Result<crate::transport::HdCombinedQuiesce,String>{
+        if !self.world.extended.as_ref().is_some_and(ExtendedProfileIdentity::topology_mutation_selected){return Err("actual selected V23 Host mutation profile missing".into());}
+        self.network.begin_hd_combined_quiesce(b)
+    }
+    pub(crate) fn hd_combined_quiesce(&self)->Option<(SessionBinding,crate::transport::HdCombinedQuiesce,bool)>{
+        self.world.extended.as_ref().filter(|i|i.topology_mutation_selected())?;self.network.hd_combined_quiesce()
+    }
+    pub(crate) fn finish_hd_combined_quiesce(&mut self,b:SessionBinding,q:crate::transport::HdCombinedQuiesce,require_ack:bool)->Result<(),String>{
+        if !self.world.extended.as_ref().is_some_and(ExtendedProfileIdentity::topology_mutation_selected){return Err("actual selected V23 Host mutation profile missing".into());}
+        self.network.finish_hd_combined_quiesce(b,q,require_ack)
     }
     pub(crate) fn industry_topology_offer_needed(&self)->Option<SessionBinding>{self.network.industry_topology_offer_needed()}
     pub(crate) fn publish_industry_topology_offer(&mut self,binding:SessionBinding,stamp:u64,body:Vec<u8>)->Result<bool,String>{
@@ -2262,8 +2299,11 @@ impl GlobalCoopGuest {
         if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()&&i.industry_topology_v15()){
             return Err("V15 requires actual immutable selected compact Extended Guest topology profile".into());
         }
+        if self.world.extended.as_ref().is_some_and(|i|i.paged_ground_selected()&&!i.local_split_selected()){
+            self.network.install_paged_ground_support(self.world.network)?;
+        }
         if self.world.extended.as_ref().is_some_and(|i|i.hd_combined_network_terms().is_some()){
-            self.network.install_hd_combined_topology_support(self.world.network)
+            self.network.install_hd_combined_topology_support(self.world.network,self.world.extended.as_ref().is_some_and(ExtendedProfileIdentity::topology_mutation_selected))
         }else{self.network.install_industry_topology_support(self.world.network)}
     }
     pub(crate) fn industry_topology_selected(&self)->bool{self.network.industry_topology_selected()}
@@ -2300,6 +2340,19 @@ impl GlobalCoopGuest {
     pub(crate) fn revoke_hd_combined_topology(&mut self)->Result<bool,String>{
         if self.world.extended.as_ref().is_none_or(|i|i.hd_combined_network_terms().is_none()){return Err("foreign selected combined Guest revoke".into());}
         self.network.revoke_hd_combined_topology()
+    }
+    pub(crate) fn paged_completed(&self)->Option<&crate::transport::global_paged_replica::PagedReplicaCompleted>{self.network.paged_completed()}
+    pub(crate) fn take_paged_aux(&mut self)->Option<Vec<u8>>{self.network.take_paged_aux()}
+    pub(crate) fn send_paged_aux(&self,bytes:&[u8])->Result<bool,String>{self.network.send_paged_aux(bytes)}
+    pub(crate) fn release_paged_aux(&mut self,ground:crate::transport::global_paged_replica::PagedTransfer)->Result<(),String>{self.network.release_paged_aux(ground)}
+    pub(crate) fn take_paged_object_delta(&mut self)->Option<Vec<u8>>{self.network.take_paged_object_delta()}
+    pub(crate) fn take_paged_ground_delta(&mut self)->Option<(Arc<ReplicaDelta>,BeforeTiles,FrostSurface)>{self.network.take_paged_ground_delta()}
+    pub(crate) fn hd_combined_guest_quiesce(&self)->Option<(SessionBinding,crate::transport::HdCombinedQuiesce,bool)>{
+        self.world.extended.as_ref().filter(|i|i.topology_mutation_selected())?;self.network.hd_combined_guest_quiesce()
+    }
+    pub(crate) fn ack_hd_combined_guest_quiesce(&mut self,b:SessionBinding,q:crate::transport::HdCombinedQuiesce)->Result<bool,String>{
+        if !self.world.extended.as_ref().is_some_and(ExtendedProfileIdentity::topology_mutation_selected){return Err("actual selected V23 Guest mutation profile missing".into());}
+        self.network.ack_hd_combined_guest_quiesce(b,q)
     }
     pub(crate) fn take_industry_topology_offer(&mut self)->Option<crate::transport::IndustryTopologyOffer>{
         self.surface()?;self.network.take_industry_topology_offer()
@@ -2501,7 +2554,7 @@ mod combined_generator_identity_regressions{
         let base=ExtendedProfileIdentity{base:2,digest:3,world_time:true,configured_heat:true,research:true,industry:true,
             compact_snapshot_version:1,requires_compact_frost:true,fleet_limits:Some(inputs.rebound(3).unwrap()),
             fleet_wire_inputs:Some(inputs),normal_scene:false,compact_solo_storage:false,compact_network_storage:true,
-            jetpack_solo:false,industry_topology_v15:false,hd_network_scene:None};
+            jetpack_solo:false,industry_topology_v15:false,hd_network_scene:None,paged_ground:false};
         let (scene,plan,station,pack)=(&b"scene"[..],&b"plan"[..],&b"station"[..],&b"pack"[..]);
         let old=base.clone().with_hd_combined_network_v17(scene,plan,5,station,pack).unwrap();
         let mut old_bytes=b"ExplicitCompactExtendedHdCombinedNetworkV17\0".to_vec();

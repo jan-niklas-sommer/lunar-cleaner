@@ -8,6 +8,7 @@ use crate::{
         ConfirmedObjectFrostRead, GlobalObjectMarks, MAX_MARKS_PER_OBJECT, MAX_OBJECT_MARKS,
         ObjectFrostError, ObjectFrostSite, ObjectMarkEntry, ObjectMarkSnapshot,
         ObjectWetChange, ObjectWetRowChange, MAX_OBJECT_WET_CHANGES,
+        PagedObjectMark,PagedObjectChange,PagedObjectCut,PagedObjectBuilder,PagedObjectWorldValidator,PAGED_OBJECT_MARK_BYTES,encode_paged_object_mark,decode_paged_object_mark,
     },
     layout::{ForestLayout, NodeId, VegetationId, VillageId},
     preview_world_placements::{PlacementId, place_village},
@@ -15,6 +16,8 @@ use crate::{
     transport::SessionBinding,
 };
 use bevy::prelude::{Resource, Vec3};
+use super::global_paged_replica::{PageSender,PageReceiver,PagedFrame,PagedKind,PagedLane,PagedTransfer,PagedFrostSeal,
+    PagedReplicaSender,PagedReplicaCompleted,PAGED_FRAME_MAX};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -216,6 +219,126 @@ fn validate_world_snapshot(
     .map_err(ObjectReplicaError::InvalidMarks)?;
     Ok((marks, ids))
 }
+/// Explicit selected wide object row format. Exact actual marker geometry
+/// is preserved (not a synthetic whole-object cleared flag). Historical
+/// ObjectReplicaDelta and u16 indices remain byte-identical.
+const OBJECT_ROW:usize=PAGED_OBJECT_MARK_BYTES;
+const OBJECT_PAGE_BODY:usize=PAGED_FRAME_MAX-112;
+fn put_word(b:&mut Vec<u8>,n:u64){b.extend(n.to_le_bytes());}
+fn read_word(b:&[u8],i:usize)->u64{u64::from_le_bytes(b[i..i+8].try_into().expect("validated object row"))}
+fn read_dword(b:&[u8],i:usize)->u32{u32::from_le_bytes(b[i..i+4].try_into().expect("validated object row"))}
+fn put_row(b:&mut Vec<u8>,r:PagedObjectMark)->Result<(),ObjectReplicaError>{encode_paged_object_mark(r,b).map_err(ObjectReplicaError::InvalidMarks)}
+fn parse_row(b:&[u8])->Result<PagedObjectMark,ObjectReplicaError>{decode_paged_object_mark(b).map_err(ObjectReplicaError::InvalidMarks)}
+fn page_err(_:super::global_paged_replica::PagedError)->ObjectReplicaError{ObjectReplicaError::InvalidDelta}
+/// Capture the same actual ground-source cut's object marks during the
+/// authority tick, not once a long transfer happens to finish.
+pub struct PreparedPagedObjects{ground:PagedTransfer,cut:PagedObjectCut,base_revision:u64}
+impl PreparedPagedObjects{
+    pub fn capture(ground:&PagedReplicaSender,marks:&GlobalObjectMarks,base_revision:u64)->Result<Self,ObjectReplicaError>{
+        let cut=marks.pin_paged_cut().map_err(ObjectReplicaError::InvalidMarks)?;if base_revision>cut.revision(){return Err(ObjectReplicaError::RevisionMismatch);}
+        Ok(Self{ground:ground.transfer(),cut,base_revision})
+    }
+    pub fn start(self,ground:&PagedReplicaSender,transfer_id:u64)->Result<PagedObjectSender,ObjectReplicaError>{
+        if ground.transfer()!=self.ground{return Err(ObjectReplicaError::ForeignSession);}let seal=ground.seal().ok_or(ObjectReplicaError::NotReady)?;
+        let t=PagedTransfer::new(self.ground.binding,transfer_id,self.ground.base_sequence,self.ground.source_sequence,PagedLane::Object).map_err(page_err)?;
+        Ok(PagedObjectSender{pages:PageSender::new(t),ground:seal,cut:self.cut,base_revision:self.base_revision,after:None,emitted:0})
+    }
+}
+pub struct PagedObjectSender{pages:PageSender,ground:PagedFrostSeal,cut:PagedObjectCut,base_revision:u64,after:Option<(DecorId,u64)>,emitted:u64}
+impl PagedObjectSender{
+    pub fn frame(&mut self)->Result<Option<&[u8]>,ObjectReplicaError>{
+        if self.pages.frame().is_none()&&!self.pages.sealed(){
+            if self.pages.next_index()==0{let mut b=Vec::new();let d=self.ground.digest().words();for n in [self.ground.transfer().transfer_id,d[0],d[1],self.base_revision,self.cut.revision(),self.cut.count()]{put_word(&mut b,n);}self.pages.offer(PagedKind::Manifest,&b).map_err(page_err)?;}
+            else if self.emitted==self.cut.count(){let mut b=Vec::new();let d=self.pages.chain().words();for n in [self.cut.revision(),self.emitted,d[0],d[1]]{put_word(&mut b,n);}self.pages.offer(PagedKind::Seal,&b).map_err(page_err)?;}
+            else{
+                let mut b=Vec::with_capacity(OBJECT_PAGE_BODY);for row in self.cut.rows_after(self.after){if b.len()+OBJECT_ROW>OBJECT_PAGE_BODY{break;}
+                    put_row(&mut b,row)?;self.after=Some((row.id,row.index));self.emitted=self.emitted.checked_add(1).ok_or(ObjectReplicaError::Oversize)?;}
+                if b.is_empty()||self.emitted>self.cut.count(){return Err(ObjectReplicaError::InvalidDelta);}self.pages.offer(PagedKind::Data,&b).map_err(page_err)?;
+            }
+        }Ok(self.pages.frame())
+    }
+    pub fn acknowledge(&mut self,ack:&[u8])->Result<bool,ObjectReplicaError>{self.pages.acknowledge(ack).map_err(page_err)}
+    pub fn done(&self)->bool{self.pages.sealed()}
+}
+pub struct PagedObjectCompleted{binding:SessionBinding,sequence:u64,base_revision:u64,marks:GlobalObjectMarks}
+impl PagedObjectCompleted{
+    pub fn sequence(&self)->u64{self.sequence}pub fn marks(&self)->&GlobalObjectMarks{&self.marks}
+    /// Checkpoint owner consumes the exact validated selected mark state;
+    /// no old ObjectMarkSnapshot materialization.
+    pub fn into_marks(self)->GlobalObjectMarks{self.marks}
+}
+pub struct PagedObjectReceiver{pages:PageReceiver,ground:PagedFrostSeal,base_revision:u64,revision:Option<u64>,expected:u64,seen:u64,
+    terrain:Arc<ForestTerrain>,layout:Arc<ForestLayout>,builder:Option<PagedObjectBuilder>,validator:PagedObjectWorldValidator,complete:Option<PagedObjectCompleted>,failed:bool}
+impl PagedObjectReceiver{
+    pub fn new(ground:&PagedReplicaCompleted,transfer_id:u64,base_revision:u64,terrain:Arc<ForestTerrain>,layout:Arc<ForestLayout>)->Result<Self,ObjectReplicaError>{
+        if !layout.matches_terrain(&terrain)||terrain.selected_planet_recipe().is_none_or(|r|r.face_resolution()!=ground.surface().face_resolution())
+            ||layout.radius_m().to_bits()!=ground.surface().radius_m().to_bits(){return Err(ObjectReplicaError::ForeignProfile);}
+        let seal=*ground.seal();let t=seal.transfer();let transfer=PagedTransfer::new(t.binding,transfer_id,t.base_sequence,t.source_sequence,PagedLane::Object).map_err(page_err)?;
+        Ok(Self{pages:PageReceiver::new(transfer),ground:seal,base_revision,revision:None,expected:0,seen:0,terrain,layout,builder:None,validator:PagedObjectWorldValidator::default(),complete:None,failed:false})
+    }
+    pub fn accept(&mut self,bytes:&[u8])->Result<Vec<u8>,ObjectReplicaError>{
+        if self.failed{return Err(ObjectReplicaError::NotReady);}let f=PagedFrame::parse(bytes).map_err(page_err)?;
+        if !self.pages.inspect(&f).map_err(page_err)?{return self.pages.commit(&f).map_err(page_err);}
+        let result=self.accept_inner(&f);if result.is_err(){self.failed=true;self.builder=None;self.complete=None;}result
+    }
+    fn accept_inner(&mut self,f:&PagedFrame<'_>)->Result<Vec<u8>,ObjectReplicaError>{
+        match f.kind{
+            PagedKind::Manifest=>{
+                let d=self.ground.digest().words();if f.body.len()!=48||read_word(f.body,0)!=self.ground.transfer().transfer_id||[read_word(f.body,8),read_word(f.body,16)]!=d||read_word(f.body,24)!=self.base_revision{return Err(ObjectReplicaError::ForeignSession);}
+                let revision=read_word(f.body,32);self.expected=read_word(f.body,40);if revision<self.base_revision{return Err(ObjectReplicaError::NonMonotone);}
+                self.builder=Some(PagedObjectBuilder::new(revision,self.expected).map_err(ObjectReplicaError::InvalidMarks)?);self.revision=Some(revision);
+            }
+            PagedKind::Data=>{
+                if f.body.is_empty()||f.body.len()%OBJECT_ROW!=0{return Err(ObjectReplicaError::InvalidDelta);}
+                let builder=self.builder.as_mut().ok_or(ObjectReplicaError::NotReady)?;
+                let validator=&mut self.validator;let layout=&self.layout;let terrain=&self.terrain;
+                for bytes in f.body.chunks_exact(OBJECT_ROW){let row=parse_row(bytes)?;self.seen=self.seen.checked_add(1).ok_or(ObjectReplicaError::Oversize)?;
+                    if self.seen>self.expected{return Err(ObjectReplicaError::InvalidDelta);}
+                    builder.append(row,|id|validator.known(layout,terrain,id)).map_err(ObjectReplicaError::InvalidMarks)?;}
+            }
+            PagedKind::Seal=>{
+                if f.body.len()!=32||self.revision!=Some(read_word(f.body,0))||self.expected!=read_word(f.body,8)||self.seen!=self.expected
+                    ||[read_word(f.body,16),read_word(f.body,24)]!=f.previous.words(){return Err(ObjectReplicaError::InvalidDelta);}
+                let marks=self.builder.take().ok_or(ObjectReplicaError::NotReady)?.finish().map_err(ObjectReplicaError::InvalidMarks)?;
+                self.complete=Some(PagedObjectCompleted{binding:f.transfer.binding,sequence:f.transfer.source_sequence,base_revision:self.base_revision,marks});
+            }
+            PagedKind::Ack=>return Err(ObjectReplicaError::ForeignSession),
+        }self.pages.commit(f).map_err(page_err)
+    }
+    pub fn take_completed(&mut self)->Option<PagedObjectCompleted>{self.complete.take()}
+}
+// Live selected object deltas are finite contiguous per-change frontier rows,
+// not a replay of every mark in the whole world. On actual history gap return
+// None, the owner must start a fresh paged cut. No progress is discarded.
+const PAGED_OBJECT_DELTA_MAGIC:[u8;8]=*b"FRPODL01";
+const DELTA_HEADER:usize=88;
+const CHANGE_BYTES:usize=OBJECT_ROW+12;
+fn object_delta_checksum(b:&[u8])->u64{b[..80].iter().chain(&b[DELTA_HEADER..]).fold(0xcbf29ce484222325,|h,&v|(h^u64::from(v)).wrapping_mul(0x100000001b3))}
+pub fn is_paged_object_delta(bytes:&[u8])->bool{bytes.starts_with(&PAGED_OBJECT_DELTA_MAGIC)}
+/// None = recent contiguous history unavailable; do NOT drop a partial delta.
+/// Empty revision changes are legal and advance only the actual source frame.
+pub fn encode_paged_object_delta(binding:SessionBinding,base_source:u64,source:u64,base_revision:u64,marks:&GlobalObjectMarks)->Result<Option<Vec<u8>>,ObjectReplicaError>{
+    valid_binding(binding)?;if source<base_source||(source==base_source&&marks.revision()==base_revision){return Err(ObjectReplicaError::SequenceGap);}
+    let Some(rows)=marks.paged_changes_since(base_revision)else{return Ok(None);};let mut bytes=Vec::new();bytes.extend(PAGED_OBJECT_DELTA_MAGIC);
+    for n in [binding.world.epoch,binding.world.profile,binding.peer,binding.session,base_source,source,base_revision,marks.revision()]{put_word(&mut bytes,n);}bytes.extend([0;16]);
+    let mut count=0u64;for change in rows{if bytes.len()+CHANGE_BYTES>PAGED_FRAME_MAX{return Ok(None);}put_word(&mut bytes,change.revision);bytes.extend(change.previous_radius_m.to_bits().to_le_bytes());put_row(&mut bytes,change.row)?;count+=1;}
+    if marks.revision().checked_sub(base_revision)!=Some(count){return Err(ObjectReplicaError::RevisionMismatch);}
+    bytes[72..80].copy_from_slice(&count.to_le_bytes());let sum=object_delta_checksum(&bytes);bytes[80..88].copy_from_slice(&sum.to_le_bytes());Ok(Some(bytes))
+}
+/// Authenticated caller still verifies actual accepted ground frontier; this
+/// is a bounded only-parse read for queue ordering, not a proof of authority.
+pub fn paged_object_delta_source(binding:SessionBinding,bytes:&[u8])->Result<u64,ObjectReplicaError>{
+    if bytes.len()<DELTA_HEADER||bytes.len()>PAGED_FRAME_MAX||!is_paged_object_delta(bytes)||read_word(bytes,8)!=binding.world.epoch||read_word(bytes,16)!=binding.world.profile
+        ||read_word(bytes,24)!=binding.peer||read_word(bytes,32)!=binding.session||object_delta_checksum(bytes)!=read_word(bytes,80){return Err(ObjectReplicaError::ForeignSession);}Ok(read_word(bytes,48))
+}
+fn decode_paged_object_delta(binding:SessionBinding,base:u64,source:u64,revision:u64,bytes:&[u8])->Result<Vec<PagedObjectChange>,ObjectReplicaError>{
+    if bytes.len()<DELTA_HEADER||bytes.len()>PAGED_FRAME_MAX||!is_paged_object_delta(bytes)||read_word(bytes,8)!=binding.world.epoch||read_word(bytes,16)!=binding.world.profile
+        ||read_word(bytes,24)!=binding.peer||read_word(bytes,32)!=binding.session||read_word(bytes,40)!=base||read_word(bytes,48)!=source||source<base
+        ||read_word(bytes,56)!=revision||object_delta_checksum(bytes)!=read_word(bytes,80){return Err(ObjectReplicaError::ForeignSession);}
+    let next=read_word(bytes,64);let count=read_word(bytes,72);let rows=&bytes[DELTA_HEADER..];
+    if rows.len()%CHANGE_BYTES!=0||rows.len()/CHANGE_BYTES!=usize::try_from(count).map_err(|_|ObjectReplicaError::Oversize)?||next.checked_sub(revision)!=Some(count)||(source==base&&count==0){return Err(ObjectReplicaError::InvalidDelta);}
+    let mut changes=Vec::new();for row in rows.chunks_exact(CHANGE_BYTES){changes.push(PagedObjectChange{revision:read_word(row,0),previous_radius_m:f32::from_bits(read_dword(row,8)),row:parse_row(&row[12..])?});}Ok(changes)
+}
 #[derive(Resource)]
 pub struct GuestObjectReplica {
     binding: SessionBinding,
@@ -223,6 +346,7 @@ pub struct GuestObjectReplica {
     layout: Arc<ForestLayout>,
     marks: Option<GlobalObjectMarks>,
     known_ids: BTreeSet<DecorId>,
+    paged:bool,
     accepted_sequence: Option<u64>,
     /// Presentation cache invalidation includes session transitions, even if
     /// the canonical marks revision is unchanged at an exact rejoin.
@@ -250,10 +374,42 @@ impl GuestObjectReplica {
             terrain,
             layout,
             marks: None,
-            known_ids: BTreeSet::new(),
+            known_ids: BTreeSet::new(),paged:false,
             accepted_sequence: None,
             generation: 0,
         })
+    }
+    pub fn new_paged(binding:SessionBinding,terrain:Arc<ForestTerrain>,layout:Arc<ForestLayout>)->Result<Self,ObjectReplicaError>{
+        if terrain.selected_planet_recipe().is_none(){return Err(ObjectReplicaError::ForeignProfile);}
+        let mut result=Self::new(binding,terrain,layout)?;result.paged=true;Ok(result)
+    }
+    /// Only actual complete selected object seal, paired with the same
+    /// accepted Frost source, may establish/recover this view. Existing rows
+    /// must remain bit-exact/monotone even on a later authenticated session.
+    pub fn install_paged(&mut self,completed:PagedObjectCompleted,actual_sequence:u64)->Result<(),ObjectReplicaError>{
+        self.require_binding(completed.binding)?;
+        if !self.paged||completed.sequence!=actual_sequence||self.accepted_sequence.is_some_and(|s|s>actual_sequence){return Err(ObjectReplicaError::ForeignProfile);}
+        let generation=self.next_generation()?;
+        if let Some(previous)=&self.marks{
+            // Base zero explicitly requests a full fresh cut (Host need not
+            // guess the receiver's prior visual revision). The real retained
+            // previous canonical rows still MUST be monotone on replacement.
+            if completed.base_revision!=0&&completed.base_revision!=previous.revision(){return Err(ObjectReplicaError::RevisionMismatch);}
+            previous.paged_successor(&completed.marks).map_err(ObjectReplicaError::InvalidMarks)?;}
+        else if completed.base_revision!=0{return Err(ObjectReplicaError::RevisionMismatch);}
+        self.marks=Some(completed.marks);self.accepted_sequence=Some(actual_sequence);self.generation=generation;Ok(())
+    }
+    /// Caller supplies actual accepted world source frontier. A stale/gapped
+    /// or malformed object update never partially modifies the prior rows.
+    pub fn apply_paged_delta(&mut self,authenticated:SessionBinding,actual_sequence:u64,bytes:&[u8])->Result<(),ObjectReplicaError>{
+        self.require_binding(authenticated)?;if !self.paged{return Err(ObjectReplicaError::ForeignProfile);}
+        let base=self.accepted_sequence.ok_or(ObjectReplicaError::NotReady)?;if actual_sequence<base{return Err(ObjectReplicaError::StaleSequence);}
+        let result=(||{
+            let marks=self.marks.as_mut().ok_or(ObjectReplicaError::NotReady)?;let changes=decode_paged_object_delta(authenticated,base,actual_sequence,marks.revision(),bytes)?;
+            let generation=self.generation.checked_add(1).ok_or(ObjectReplicaError::GenerationExhausted)?;
+            marks.apply_paged_changes(marks.revision(),&changes,&self.layout,&self.terrain).map_err(ObjectReplicaError::InvalidMarks)?;
+            self.accepted_sequence=Some(actual_sequence);self.generation=generation;Ok(())
+        })();if result.is_err(){self.accepted_sequence=None;}result
     }
     pub fn binding(&self) -> SessionBinding {
         self.binding
@@ -311,6 +467,7 @@ impl GuestObjectReplica {
         snapshot: ObjectMarkSnapshot,
     ) -> Result<(), ObjectReplicaError> {
         self.require_binding(authenticated)?;
+        if self.paged{return Err(ObjectReplicaError::ForeignProfile);}
         if self.ready() {
             return Err(ObjectReplicaError::AlreadyReady);
         }
@@ -339,6 +496,7 @@ impl GuestObjectReplica {
         delta: ObjectReplicaDelta,
     ) -> Result<(), ObjectReplicaError> {
         self.require_binding(authenticated)?;
+        if self.paged{return Err(ObjectReplicaError::ForeignProfile);}
         let frontier = self.accepted_sequence.ok_or(ObjectReplicaError::NotReady)?;
         if sequence <= frontier {
             return Err(ObjectReplicaError::StaleSequence);
@@ -433,8 +591,7 @@ impl GuestObjectReplica {
             .then_some(self as &dyn ConfirmedObjectFrostRead)
     }
     pub fn snapshot(&self) -> Option<ObjectMarkSnapshot> {
-        self.ready()
-            .then(|| self.marks.as_ref().expect("ready marks").snapshot())
+        (!self.paged&&self.ready()).then(||self.marks.as_ref().expect("ready marks").snapshot())
     }
 }
 impl ConfirmedObjectFrostRead for GuestObjectReplica {

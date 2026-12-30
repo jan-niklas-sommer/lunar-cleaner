@@ -21,6 +21,8 @@ mod cozy_menu;
 mod locale;
 #[path = "../src/forest_planet/product_startup.rs"]
 mod product_startup;
+#[path = "../src/forest_product_entry.rs"]
+mod forest_product_entry;
 #[path = "support/forest_session_product.rs"]
 mod native_product;
 #[path = "support/forest_session_product_roles.rs"]
@@ -689,6 +691,8 @@ struct NativeObjectVisuals {
 struct NativeDecorRoad {
     applied: Option<DecorPresentationKey>,
     joined: Option<(Entity, Handle<Mesh>, LocalFrame)>,
+    peer_joined:Option<(Entity,Handle<Mesh>,LocalFrame)>,
+    peer_applied:Option<DecorPresentationKey>,
     last_frame: Option<LocalFrame>,
     last_error: Option<String>,
     source_cells: usize,
@@ -1670,12 +1674,33 @@ fn main() -> AppExit {run_native(None)}
 /// Dormant future normal entry: approval is currently absent, and no Cargo
 /// target or candidate launch switches reach this function. Same native App,
 /// renderer, fieldbook and authority, not a second runtime registration.
+/// The product route must never accidentally read a candidate proof, slot or
+/// development mode supplied by a launcher's environment. No values are logged.
+fn check_product_launch_isolation()->Result<(),String>{
+    if std::env::vars_os().any(|(key,_)|key.to_string_lossy().to_ascii_uppercase().starts_with("FOREST_")){
+        return Err("Normaler Produktstart akzeptiert keine FOREST_-Entwicklungsvariablen.".into());
+    }
+    if std::env::args_os().skip(1).next().is_some(){
+        return Err("Normaler Produktstart akzeptiert keine Entwicklerargumente.".into());
+    }
+    Ok(())
+}
+/// The pre-world Cozy presentation hands one typed selector result here.
+/// The approved native entry uses the same run_native function, so the real
+/// renderer/session owner is constructed exactly once for the chosen world.
+fn run_approved_product_selected(menu:&mut native_book::ProductPreWorldMenu,
+    selection:forest_product_entry::ProductLaunchSelection)->Result<AppExit,String>{
+    check_product_launch_isolation()?;
+    forest_product_entry::run_selected(menu.take_bootstrap()?,selection)
+}
 fn run_approved_product()->Result<AppExit,String>{
+    check_product_launch_isolation()?;
     let sources=native_product::NativeProductSources::prepare()?;
     Ok(run_native(Some(sources)))
 }
 fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit{
     let product_selected=product.is_some();
+    if product_selected { check_product_launch_isolation().expect("isolated normal product entry"); }
     let requested_root=if let Some(source)=&product{source.startup.asset_root().to_owned()}else{
         std::env::var_os("FOREST_ASSET_ROOT").map(PathBuf::from)
             .unwrap_or_else(||std::env::current_dir().expect("actual native working directory").join("runtime-assets"))};
@@ -1692,6 +1717,16 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
         _=>panic!("FOREST_FIELDBOOK_HD_COMBINED_GENERATOR must be 0 or 1"),
     };
     let selected_planet=NativePlanetSelection::requested(Path::new(&root),product_selected).expect("invalid selected native planet size");
+    // Deliberate new development-only domain; never reinterpret an old
+    // save/slot, old invitation, or activate from a rendered planet size.
+    let paged_ground=match std::env::var_os("FOREST_FIELDBOOK_PAGED_GROUND"){
+        None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
+        _=>panic!("FOREST_FIELDBOOK_PAGED_GROUND must be 0 or 1"),
+    };
+    assert!(!paged_ground||!product_selected&&selected_planet.is_some()&&std::env::var("FOREST_FIELDBOOK").as_deref()==Ok("1"),
+        "Paged candidate requires explicit typed selected Fieldbook world");
+    assert!(paged_ground||["FOREST_BOOK_PAGED_SOLO_SLOT","FOREST_BOOK_PAGED_HOST_SLOT","FOREST_BOOK_PAGED_LOCAL_SPLIT_SLOT"].iter().all(|k|std::env::var_os(k).is_none()),
+        "Paged slots require explicit new paged profile");
     assert!(!hd_combined_generator||product_selected||selected_planet.is_some(),
         "V19 generator-inclusive HD network requires explicit typed selected planet size");
     let native_product::NativeWorldSource{terrain,layout,home,endpoint,mut start}=if let Some(source)=&product{source.world.clone()}
@@ -1870,10 +1905,10 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
     // without the new explicit selected collision/profile is rejected outright.
     let (owner_bank,product_parts)=if let Some(s)=product.take(){
         assert_eq!(s.frame,frame,"actual approved product spawn frame differs");
-        (Some(s.tree_bank),Some((s.startup,s.plan,s.heading,s.tracks,s.fleet_bank,s.generator)))
+        (Some(s.tree_bank),Some((s.startup,s.plan,s.heading,s.tracks,s.fleet_bank,s.generator,s.launch)))
     }else{(VerifiedOwnerTreeBank::requested(Path::new(&root),fieldbook).expect("invalid explicit owner tree bank"),None)};
     assert_eq!(owner_bank.is_some(),normal_world,"normal Homebase and verified HD tree bank must be selected together");
-    let normal_plan=if let Some((_,plan,_,_,_,_))=&product_parts{Some(plan.clone())}else{normal_world.then(||preview_world_support::NormalHomebasePlan::place(&layout,&terrain,start)
+    let normal_plan=if let Some((_,plan,_,_,_,_,_))=&product_parts{Some(plan.clone())}else{normal_world.then(||preview_world_support::NormalHomebasePlan::place(&layout,&terrain,start)
         .expect("no actual deterministic dry normal Homebase/yard on this frozen world"))};
     let session_role = std::env::var("FOREST_SESSION_ROLE").ok().map(|value| match value.as_str() {
         "solo" => SessionRole::Solo, "host" => SessionRole::Host, "guest" => SessionRole::Guest,
@@ -1900,13 +1935,13 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
     }
     let mut fieldbook_preferences=native_product::FieldbookPreferences::Candidate;
     if fieldbook {
-        let owner=if let Some((startup,plan,heading,tracks,fleet_bank,generator))=product_parts{
+        let owner=if let Some((startup,plan,heading,tracks,fleet_bank,generator,launch))=product_parts{
             assert_eq!(heading,initial_heading,"actual approved product heading differs");
             let files=startup.preferences().expect("actual approved product preference paths");
             fieldbook_preferences=native_product::FieldbookPreferences::Product{files,fleet_bank};
-            native_book::NativeBookController::configured_product(startup,start,heading,frame,plan,tracks,generator)
+            native_book::NativeBookController::configured_product(startup,start,heading,frame,plan,tracks,generator,launch)
                 .expect("actual approved product role controller")
-        }else{native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_combined_v17,hd_combined_generator,local_split,hd_remote_movement)
+        }else{native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_combined_v17,hd_combined_generator,local_split,hd_remote_movement,paged_ground)
             .expect("invalid explicit fieldbook development setup")};
         app.insert_resource(owner)
             .add_systems(Startup,setup_globe_gameplay)
@@ -2165,7 +2200,7 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
         if local_split{
             native_split_camera::install(&mut app);
             app.add_systems(Update,native_split::observe_pair.after(finish_native_extended_frame).before(GlobalStreamingRenderSet))
-                .add_systems(PostUpdate,native_split::sync_camera.after(native_object_scene).after(native_hd_combined_activation::maintain).after(native_book::NativeBookVisibilityReady)
+                .add_systems(PostUpdate,native_split::sync_camera.after(native_object_scene).after(native_hd_combined_activation::maintain).after(native_book::NativeBookVisibilityReady).after(native_owner_trees::NativeOwnerTreeReadReady)
                     .before(bevy::camera::CameraUpdateSystems)
                     .before(bevy::light::SimulationLightSystems::UpdateDirectionalLightCascades)
                     .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
@@ -2515,24 +2550,107 @@ fn rebase_native_road(world: &mut World, pilot_frame: LocalFrame) {
         // Rebase the single previously installed road even when no revision
         // changed. Its immutable mesh is in its original chart frame.
         if caller.last_frame != Some(pilot_frame) {
-            if let Some((entity, _, frame)) = &caller.joined {
-                let pose = BodyPose::from_frame(*frame);
-                world
-                    .entity_mut(*entity)
-                    .insert(pose.transform(pilot_frame));
+            for (entity,_,frame) in caller.joined.iter().chain(caller.peer_joined.iter()) {
+                let pose=BodyPose::from_frame(*frame);
+                world.entity_mut(*entity).insert(pose.transform(pilot_frame));
             }
             caller.last_frame = Some(pilot_frame);
         }
     });
+}
+fn drop_native_road(world:&mut World,road:Option<(Entity,Handle<Mesh>,LocalFrame)>){
+    if let Some((entity,mesh,_))=road{
+        world.despawn(entity);world.resource_mut::<Assets<Mesh>>().remove(mesh.id());
+    }
+}
+fn install_split_road_patch(
+    world:&mut World,view:&WorldView,pilot_frame:LocalFrame,
+    primary_key:DecorPresentationKey,peer_key:DecorPresentationKey,
+)->Result<(),String>{
+    // Fast stable-frame path: no reprojection, CPU mesh rebuild or extra
+    // image upload just because either camera reorients or the origin rebases.
+    if world.get_resource::<NativeDecorRoad>().is_some_and(|r|r.applied==Some(primary_key)&&r.peer_applied==Some(peer_key)){
+        if split_observers::refresh_chart_pair(world,pilot_frame).is_ok(){return Ok(());}
+    }
+    let bundle=world.resource::<GlobalDecorBridge>().decor()
+        .project_presentation_bundle(&view.layout,&view.terrain)?
+        .ok_or("actual split decor charts absent")?;
+    let peer=bundle.peer.as_ref().ok_or("actual split peer chart absent")?;
+    if bundle.primary.key!=primary_key||peer.key!=peer_key{return Err("actual split decor revisions changed".into());}
+    // Preflight both joined road meshes before changing old visible geometry,
+    // pigment or acknowledging either view.
+    let mut meshes=[&bundle.primary,peer].map(|p|preview_global_roads::road_mesh(&view.terrain,&view.layout,&p.layout,p.frame));
+    for (patch,mesh) in [&bundle.primary,peer].into_iter().zip(&meshes){
+        if mesh.is_none()&&!patch.layout.roads.is_empty(){return Err("actual split joined roads missing".into());}
+    }
+    let mut state=bevy::ecs::system::SystemState::<global_materials::Painter>::new(world);
+    let materials={
+        let mut painter=state.get_mut(world).map_err(|e|format!("split shared pigment unavailable: {e:?}"))?;
+        painter.habitat(&bundle.primary.layout,&view.terrain);
+        painter.partner_habitat(Some(&peer.layout))?;
+        [meshes[0].as_mut().map(|m|painter.road(m,bundle.primary.frame)),
+         meshes[1].as_mut().map(|m|painter.road(m,peer.frame))]
+    };
+    state.apply(world);
+    global_materials::acknowledge_split_habitat(world,&bundle.primary,peer)?;
+    let mut next=meshes.into_iter().zip(materials).zip([
+        (&bundle.primary,split_observers::PRIMARY_ROAD_LAYER),
+        (peer,split_observers::PARTNER_ROAD_LAYER),
+    ]).map(|((mesh,material),(patch,layer))|mesh.zip(material).map(|(mesh,material)|{
+        let h=world.resource_mut::<Assets<Mesh>>().add(mesh);
+        let pose=BodyPose::from_frame(patch.frame);
+        let transform=pose.transform(pilot_frame);
+        let entity=world.spawn((
+            Name::new("Actual per-view spherical fieldway corridors"),
+            SceneContactTag::Ignore,bevy::light::NotShadowCaster,
+            Mesh3d(h.clone()),material,pose,transform,
+            bevy::camera::visibility::RenderLayers::layer(layer),Visibility::Inherited,
+        )).id();
+        (entity,h,patch.frame)
+    }));
+    let [a,b]=[next.next().flatten(),next.next().flatten()];
+    drop(next);
+    let witnesses=[a.as_ref().map(|(e,h,_)|(*e,h.id())),b.as_ref().map(|(e,h,_)|(*e,h.id()))];
+    world.resource_scope(|world,mut caller:Mut<NativeDecorRoad>|{
+        drop_native_road(world,caller.joined.take());
+        drop_native_road(world,caller.peer_joined.take());
+        caller.joined=a;caller.peer_joined=b;
+        caller.source_cells=bundle.primary.layout.source_cells.len()+peer.layout.source_cells.len();
+        caller.applied=Some(primary_key);caller.peer_applied=Some(peer_key);caller.last_frame=Some(pilot_frame);
+    });
+    if !world.resource_mut::<GlobalDecorBridge>().acknowledge_presentation(primary_key,pilot_frame){
+        split_observers::revoke_chart_pair(world);return Err("stale split primary road/habitat acknowledgement".into());
+    }
+    split_observers::acknowledge_chart_pair(world,&bundle,witnesses,pilot_frame)
 }
 fn install_native_road_patch(
     world: &mut World,
     view: &WorldView,
     pilot_frame: LocalFrame,
 ) -> Result<(), String> {
-    let patch = world
-        .resource::<GlobalDecorBridge>()
-        .pending_presentation(&view.layout, &view.terrain)?;
+    let keys={let d=world.resource::<GlobalDecorBridge>().decor();(d.presentation_key(),d.peer_presentation_key())};
+    if let (Some(a),Some(b))=keys{return install_split_road_patch(world,view,pilot_frame,a,b);}
+    if world.resource::<NativeDecorRoad>().peer_applied.is_some(){
+        // Return to the ordinary one-chart renderer when peer leaves or its
+        // actual second source is revoked. Do not retain a private road layer.
+        split_observers::revoke_chart_pair(world);
+        global_materials::revoke_split_habitat(world);
+        world.resource_scope(|world,mut caller:Mut<NativeDecorRoad>|{
+            drop_native_road(world,caller.peer_joined.take());
+            if let Some((entity,_,_))=&caller.joined{
+                world.entity_mut(*entity).remove::<bevy::camera::visibility::RenderLayers>();
+            }
+            caller.peer_applied=None;caller.applied=None;
+        });
+        let mut state=bevy::ecs::system::SystemState::<global_materials::Painter>::new(world);
+        state.get_mut(world).map_err(|e|format!("shared pigment unavailable: {e:?}"))?.partner_habitat(None)?;
+        state.apply(world);
+    }
+    let patch=if world.resource::<NativeDecorRoad>().applied.is_none(){
+        world.resource::<GlobalDecorBridge>().decor().project_presentation(&view.layout,&view.terrain)?
+    }else{
+        world.resource::<GlobalDecorBridge>().pending_presentation(&view.layout,&view.terrain)?
+    };
     world.resource_scope(|world, mut caller: Mut<NativeDecorRoad>| {
         let Some(patch) = patch else { return Ok(()) };
         let road_changed = caller
@@ -2714,6 +2832,9 @@ fn native_object_scene(world: &mut World) {
 }
 
 fn native_decor_tick(world: &mut World) {
+    // Runs after the authoritative terrain stage/publish. Only the exact
+    // current admitted local pair may change the existing decor owner.
+    split_observers::publish_decor_pair(world);
     let (observer, frame) = {
         let p = world.resource::<Pilot>();
         (p.dir, p.frame)
@@ -3325,7 +3446,9 @@ fn native_session_dispatch(
             if let Some(mut owner)=world.get_resource_mut::<global_extended_owner::ExtendedSessionOwner>(){owner.stop_jetpack();}
             return;
         }
-        let split_peer_ready=native_split::partner_scene_ready(world,&play);
+        let split_peer_witness=native_split::partner_scene_witness(world,&play);
+        let split_spawn_witness=native_split::partner_spawn_witness(world,&play);
+        let split_peer_ready=split_peer_witness.is_some();
         let Some((mut input, dt)) = play.queued.take() else {
             play.revoke_jetpack_input();
             if let Some(mut owner)=world.get_resource_mut::<global_extended_owner::ExtendedSessionOwner>(){owner.stop_jetpack();}
@@ -3424,7 +3547,7 @@ fn native_session_dispatch(
                 // existing Host authority tick below. No second update or world.
                 if play.bridge.local_split_selected(){
                     let shared_menu=world.get_resource::<cozy_menu::FieldState>().is_some_and(|s|!s.is_hidden());
-                    if let Err(e)=native_split::queue_current(world,&mut play,dt,scene_before&&combined_dynamic_current&&!input.simulation_paused&&!shared_menu,split_peer_ready){
+                    if let Err(e)=native_split::queue_current(world,&mut play,dt,scene_before&&combined_dynamic_current&&!input.simulation_paused&&!shared_menu,split_peer_ready,split_spawn_witness.is_some()){
                         play.status=format!("Local split: {e}");
                     }
                 }
@@ -3447,7 +3570,8 @@ fn native_session_dispatch(
                     let settings=*play.bridge.runtime().settings();
                     let role=play.bridge.role();
                     let (has_peer,waiting_spawn)=if selected_hd_network&&role==SessionRole::Host{
-                        (play.controls.hud(&play.bridge).ok().is_some_and(|h|h.authoritative_remote_pose.is_some()),
+                        (if play.bridge.local_split_selected(){play.bridge.local_partner_binding().is_some()}
+                            else{play.controls.hud(&play.bridge).ok().is_some_and(|h|h.authoritative_remote_pose.is_some())},
                             play.controls.hd_selected_host_spawn().map(|s|s.direction))
                     }else{(false,None)};
                     let NativeSessionPlay { controls, bridge, .. } = &mut *play;
@@ -3491,11 +3615,12 @@ fn native_session_dispatch(
                         // Before a binding, stay near the actual proved spawn.
                         // Once connected, the verified core checks the Host
                         // candidate against the actual post-peer-step body.
+                        let split_selected=bridge.local_split_selected();
                         let local=|from:DVec3,to:DVec3,height:f64|{
                             // Independent movement allows the local Host to
                             // return to the proved spawn after a disconnect.
                             // New/rejoin still requires actual near admission.
-                            (!independent_peer_movement&&!has_peer&&waiting_spawn.is_none_or(|center|!near(to,center)))
+                            (!split_selected&&!independent_peer_movement&&!has_peer&&waiting_spawn.is_none_or(|center|!near(to,center)))
                                 ||sweep(from,to,height).unwrap_or(true)
                         };
                         let peer=|binding:transport::SessionBinding,from:DVec3,to:DVec3,height:f64|{
@@ -3504,7 +3629,18 @@ fn native_session_dispatch(
                         };
                         let spawn=|binding:transport::SessionBinding,foot:DVec3,height:f64|{
                             if binding.world!=identity||binding.peer!=preview_coop::GUEST_PEER{return Err(E::InvalidBinding);}
-                            sweep(foot,foot,height)
+                            if !split_selected{return sweep(foot,foot,height);}
+                            let Some(witness)=split_spawn_witness else{return Ok(true);};
+                            if !witness.covers(binding,foot)||!combined_dynamic_current{return Ok(true);}
+                            let Some(margin)=native_owner_trees::curve_margin(foot,foot,height,&settings)else{return Ok(true);};
+                            let Some(up)=foot.try_normalize()else{return Ok(true);};
+                            let center=foot+up*(height*0.5);
+                            if industry.is_none_or(|p|p.blocks_body(center,0.30+margin,height*0.5+margin))
+                                ||robots.is_none_or(|p|p.blocks_body(center,0.30+margin,height*0.5+margin))
+                                ||parked.as_ref().is_none_or(|p|p.blocks_hd_foot_sweep(foot,foot,height,0.30,margin)){
+                                return Ok(true);
+                            }
+                            Ok(collision.sweep_split_spawn(witness.tree_read(),binding,foot,height,0.30,margin).blocked())
                         };
                         if independent_peer_movement{
                             // Remote geometry is physical movement only.
@@ -3535,8 +3671,34 @@ fn native_session_dispatch(
                         }else if selected_combined{
                             let driver=if seated{parked.as_ref().map(|p|p as &dyn global_session_controls::HdCombinedDriverWitness)}else{None};
                             if seated&&driver.is_none(){return Err("actual V17 driver source unavailable".into());}
-                            controls.tick_scene_with_verified_combined_motion(bridge,world,&scene,pilot.frame,&view.terrain,&view.layout,
-                                &view.support,plan,input,dt,driver,token,local,peer,spawn)
+                            if bridge.local_split_selected(){
+                                // Independent P2 original tree and actual paid-body
+                                // collision witness, never a camera or guessed distance.
+                                // A held/unready partner cannot advance any movement/heat.
+                                let split_peer=|binding:transport::SessionBinding,from:DVec3,to:DVec3,height:f64|->Result<bool,E>{
+                                    if binding.world!=identity||binding.peer!=preview_coop::GUEST_PEER{return Err(E::InvalidBinding);}
+                                    let Some(witness)=split_peer_witness else{return Ok(true);};
+                                    if !combined_dynamic_current||!from.is_finite()||!to.is_finite()||!height.is_finite(){return Ok(true);}
+                                    let Some(margin)=native_owner_trees::curve_margin(from,to,height,&settings)else{return Ok(true);};
+                                    let middle=(from+to)*0.5;
+                                    let Some(up)=middle.try_normalize()else{return Ok(true);};
+                                    let padding=from.distance(to)*0.5+margin;
+                                    let center=middle+up*(height*0.5);
+                                    if industry.is_none_or(|p|p.blocks_body(center,0.30+padding,height*0.5+padding))
+                                        ||robots.is_none_or(|p|p.blocks_body(center,0.30+padding,height*0.5+padding))
+                                        ||parked.as_ref().is_none_or(|p|p.blocks_hd_foot_sweep(from,to,height,0.30,margin)){
+                                        return Ok(true);
+                                    }
+                                    Ok(collision.sweep_split_foot(witness.tree_read(),binding,from,to,height,0.30,margin).blocked())
+                                };
+                                let split_optics=|binding:transport::SessionBinding,pose:global_peer_movement::PeerPoseSnapshot,reach:f64|
+                                    split_peer_witness.is_some_and(|w|w.covers(binding,pose,reach));
+                                controls.tick_scene_with_verified_local_split(bridge,world,&scene,pilot.frame,&view.terrain,&view.layout,
+                                    &view.support,plan,input,dt,driver,token,local,split_peer,split_optics,spawn)
+                            }else{
+                                controls.tick_scene_with_verified_combined_motion(bridge,world,&scene,pilot.frame,&view.terrain,&view.layout,
+                                    &view.support,plan,input,dt,driver,token,local,peer,spawn)
+                            }
                         }else{
                             controls.tick_scene_with_verified_peer_support(bridge,world,&scene,pilot.frame,&view.terrain,&view.layout,
                                 &view.support,plan,input,dt,local,peer,spawn)
@@ -4738,6 +4900,10 @@ struct SnowSyncRead<'a> {
     coverage: Option<&'a BTreeSet<ChunkId>>,
     camera: Option<CameraPose>,
     reach: Option<f64>,
+    // Priority only. A second actual selected local pose cannot affect
+    // canonical thaw, hit acceptance, payment or shell ownership.
+    partner_camera:Option<(CameraPose,f64)>,
+    partner_direction:Option<DVec3>,
     status: &'a mut String,
     fatal_visual: &'a mut bool,
     snow_ready: &'a mut bool,
@@ -4764,10 +4930,9 @@ fn build_snow_candidate(stream:&GlobalStreamRender,world:&WorldView,play:&SnowSy
         // without mutating frost/contact or payout. Near the immutable
         // support, its radial intersection is the canonical visual
         // address; this is purely a mesh-build priority.
-        let target = play.camera.zip(play.reach).and_then(|(camera,reach)|
-            global_heat::first_ground_contact(terrain, play.frost, SNOW_M,
-                camera.origin_body, camera.forward, reach, None))
-            .map(|hit| hit.direction);
+        let targets=[play.camera.zip(play.reach),play.partner_camera].map(|view|view.and_then(|(camera,reach)|
+            global_heat::first_ground_contact(terrain,play.frost,SNOW_M,
+                camera.origin_body,camera.forward,reach,None)).map(|hit|hit.direction));
         let vertices = &geometry.earth.vertices;
         let indices = &geometry.earth.indices;
         let key = |i: usize| {
@@ -4776,7 +4941,7 @@ fn build_snow_candidate(stream:&GlobalStreamRender,world:&WorldView,play:&SnowSy
             let b = vertices[t[1] as usize].direction;
             let c = vertices[t[2] as usize].direction;
             // The actual spherical triangle's oriented half-spaces.
-            let target_hit = target.is_some_and(|q| {
+            let target_hit = targets.into_iter().flatten().any(|q| {
                 let ab = a.cross(b);
                 let bc = b.cross(c);
                 let ca = c.cross(a);
@@ -4939,16 +5104,23 @@ fn read_snow<'a>(legacy:Option<&'a mut GlobePlay>,session:Option<&'a mut NativeS
     if let Some(legacy)=legacy{
         let GlobePlay{runtime,frost,economy,pending,coverage,status,fatal_visual,snow_ready,revision,..}=legacy;
         Some(SnowSyncRead{frost,pending,coverage:coverage.as_ref(),camera:Some(runtime.camera()),
-            reach:Some(f64::from(economy.selected().reach_m)),status,fatal_visual,snow_ready,strict_session:false,owner:SnowFrostOwner::Legacy{revision:*revision}})
+            reach:Some(f64::from(economy.selected().reach_m)),partner_camera:None,partner_direction:None,status,fatal_visual,snow_ready,strict_session:false,owner:SnowFrostOwner::Legacy{revision:*revision}})
     }else if let Some(session)=session{
         let NativeSessionPlay{bridge,controls,history_ready,pending,status,fatal_visual,snow_ready,..}=session;
         let Some(frost)=bridge.surface().filter(|_|*history_ready&&!*fatal_visual&&bridge.fault().is_none())else{*snow_ready=false;return None;};
         let owner=SnowFrostOwner::Native{frontier:SessionWetnessFrontier::from_session(bridge),extended:bridge.scene_world_identity()};
         // Actual vehicle receipts route independently; parked foot aim does
         // not steer visible snow priority while the vehicle owns the seat.
+        let partner_camera=if bridge.local_split_selected(){
+            controls.trusted_remote_camera().zip(bridge.local_partner_equipment_snapshot()).and_then(|(camera,equipment)|
+                equipment.offer(usize::from(equipment.equipped.index)).map(|offer|(camera,f64::from(offer.reach_m))))
+        }else{None};
+        let partner_direction=if bridge.local_split_selected(){
+            controls.local_partner_observer_pose(bridge).and_then(|p|DVec3::from_array(p.foot_body).try_normalize())
+        }else{None};
         Some(SnowSyncRead{frost,pending,coverage:None,camera:if seated{None}else{controls.presentation_camera(bridge)},
             reach:if seated{None}else{bridge.economy().map(|e|f64::from(e.selected().reach_m))
-                .or_else(||controls.guest_equipped_tool(bridge).map(|(_,_,offer)|f64::from(offer.reach_m)))},status,fatal_visual,snow_ready,strict_session:true,owner})
+                .or_else(||controls.guest_equipped_tool(bridge).map(|(_,_,offer)|f64::from(offer.reach_m)))},partner_camera,partner_direction,status,fatal_visual,snow_ready,strict_session:true,owner})
     }else{None}
 }
 fn clear_snow_rows(commands:&mut Commands,meshes:&mut Assets<Mesh>,snow:&mut GlobeSnow){
@@ -4982,7 +5154,9 @@ fn active_snow_jobs(wanted:&BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>,snow:&Gl
         .map(|(&id,&(parent,request))|(id,parent,request)).collect::<Vec<_>>();
     jobs.sort_by(|(a,_,_),(b,_,_)|{
         let rank=|id|if play.pending.contains(&id){0}else{1};
-        rank(*a).cmp(&rank(*b)).then_with(||arc(grid.center(*a).unwrap(),pilot.dir).total_cmp(&arc(grid.center(*b).unwrap(),pilot.dir)))
+        let distance=|id|{let center=grid.center(id).unwrap();let primary=arc(center,pilot.dir);
+            play.partner_direction.map_or(primary,|peer|primary.min(arc(center,peer)))};
+        rank(*a).cmp(&rank(*b)).then_with(||distance(*a).total_cmp(&distance(*b)))
     });jobs
 }
 fn snow_build_error(play:&mut SnowSyncRead<'_>,id:ChunkId,e:String){

@@ -6,7 +6,7 @@ use crate::{global_decor_bridge::DecorBridgeView,
     global_decor_stream::{DecorAnchor,DecorId,DecorLod},
     global_vegetation_icicles::owner_tree_bank::{MeasuredFamily,VerifiedOwnerTreeBank},
     layout::{VegetationAnchor,VegetationId},replica::WorldIdentity,
-    global_peer_movement::PeerPoseSnapshot,transport::SessionBinding,
+    global_peer_movement::PeerPoseSnapshot,global_session_controls::LocalSplitSpawnRead,transport::SessionBinding,
     preview_global_layout::{PatchBasis,PatchBounds,project_vegetation_only}};
 use bevy::{asset::AssetEvent,gltf::GltfAssetLabel,world_serialization::WorldAsset};
 use std::{collections::{BTreeMap,BTreeSet},sync::Arc};
@@ -30,6 +30,17 @@ const MAX_REMOTE_ANCHORS:usize=1024;
 struct NearTree {stem:&'static str,direction:DVec3,extent_m:f64,radial_m:[f64;2],pose:Option<OwnerTreePose>}
 struct NearRead {world:WorldIdentity,view:DecorBridgeView,radius_m:f64,cover_m:f64,max_tree_extent_m:f64,max_tree_radius_m:f64,trees:Vec<NearTree>}
 struct InstanceWitness {anchor:VegetationAnchor,pose:DecorBodyPose,root:Entity,scene:Entity,wood:PublishedWoodWitness}
+/// Exact independently published local partner original-tree read. The
+/// body is the one actual Host-owned snapshot, including a physically held
+/// previously valid body; this is never a fresh aim or heat grant.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(super) struct SplitOwnerTreeRead{peer:PeerPoseSnapshot,source:u64,view:DecorBridgeView}
+struct SplitNearRead{witness:SplitOwnerTreeRead,read:NearRead}
+/// Actual physically observed pending local spawn/checkpoint; not an active
+/// peer or movement lease. Same original tree cache and bounded scene rows.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(super) struct SplitSpawnTreeRead{spawn:LocalSplitSpawnRead,source:u64,view:DecorBridgeView}
+struct SplitSpawnNearRead{witness:SplitSpawnTreeRead,read:NearRead}
 /// Body-space canonical remote patch, independent of the Host's current
 /// visible local LOD0 residents. Same immutable terrain/layout and original
 /// tree bank. Actual source-family readiness is checked separately.
@@ -65,6 +76,9 @@ pub(super) struct NativeOwnerTreeCollision {
     bound_world:Option<WorldIdentity>,
     instances:BTreeMap<DecorId,InstanceWitness>,
     read:Option<NearRead>,
+    split_instances:BTreeMap<DecorId,InstanceWitness>,
+    split_read:Option<SplitNearRead>,
+    split_spawn_read:Option<SplitSpawnNearRead>,
     remote_read:Option<RemoteTreeRead>,
     remote_frontier:Option<RemotePeerFrontier>,
     remote_sources:BTreeMap<&'static str,Handle<WorldAsset>>,
@@ -177,7 +191,8 @@ pub(super) fn install_candidate(app:&mut App,bank:VerifiedOwnerTreeBank)->Result
         return Err("competing HD tree bank/read".into());
     }
     app.insert_resource(bank).insert_resource(NativeOwnerTreeCollision{cache:OwnerTreeSurfaceCache::new(tag)?,bank_tag:tag,
-        bound_world:None,instances:BTreeMap::new(),read:None,remote_read:None,remote_frontier:None,remote_sources:BTreeMap::new(),
+        bound_world:None,instances:BTreeMap::new(),read:None,split_instances:BTreeMap::new(),split_read:None,split_spawn_read:None,
+        remote_read:None,remote_frontier:None,remote_sources:BTreeMap::new(),
         remote_verified:BTreeSet::new(),remote_failed:BTreeSet::new()})
         .add_systems(PreUpdate,invalidate_changed_assets)
         .add_systems(PostUpdate,prepare_read.in_set(NativeOwnerTreeReadReady).after(native_object_scene)
@@ -199,7 +214,7 @@ pub(super) fn bind_verified_solo(world:&mut World,identity:WorldIdentity,frozen_
         return Err("owner tree candidate not bound to actual selected Solo scene".into());}
     let mut state=world.get_resource_mut::<NativeOwnerTreeCollision>().ok_or("missing HD tree read owner")?;
     if state.bank_tag!=frozen_bank_tag{return Err("owner tree profile changed".into());}
-    state.bound_world=Some(identity);state.instances.clear();state.read=None;state.remote_read=None;state.remote_frontier=None;Ok(())
+    state.bound_world=Some(identity);state.instances.clear();state.read=None;state.split_instances.clear();state.split_read=None;state.split_spawn_read=None;state.remote_read=None;state.remote_frontier=None;Ok(())
 }
 /// Bind a distinct actual selected HD compact network role while still
 /// quarantined. No existing Solo or historical scene can supply these
@@ -211,9 +226,9 @@ pub(super) fn bind_verified_network(world:&mut World)->Result<(),String>{
     if !play.bridge.hd_network_quarantined(){return Err("HD network preparation requires quarantined selected scene".into());}
     let mut state=world.get_resource_mut::<NativeOwnerTreeCollision>().ok_or("missing HD tree read owner")?;
     if state.bank_tag!=tag||state.bound_world.is_some(){return Err("foreign or competing selected HD network tree binding".into());}
-    state.bound_world=Some(identity);state.instances.clear();state.read=None;state.remote_read=None;state.remote_frontier=None;Ok(())
+    state.bound_world=Some(identity);state.instances.clear();state.read=None;state.split_instances.clear();state.split_read=None;state.split_spawn_read=None;state.remote_read=None;state.remote_frontier=None;Ok(())
 }
-pub(super) fn clear_binding(world:&mut World){if let Some(mut s)=world.get_resource_mut::<NativeOwnerTreeCollision>(){s.bound_world=None;s.instances.clear();s.read=None;s.remote_read=None;s.remote_frontier=None;}}
+pub(super) fn clear_binding(world:&mut World){if let Some(mut s)=world.get_resource_mut::<NativeOwnerTreeCollision>(){s.bound_world=None;s.instances.clear();s.read=None;s.split_instances.clear();s.split_read=None;s.split_spawn_read=None;s.remote_read=None;s.remote_frontier=None;}}
 
 fn invalidate_changed_assets(mut bank:ResMut<VerifiedOwnerTreeBank>,mut state:ResMut<NativeOwnerTreeCollision>,server:Res<AssetServer>,
     mut worlds:MessageReader<AssetEvent<WorldAsset>>,mut meshes:MessageReader<AssetEvent<Mesh>>,mut images:MessageReader<AssetEvent<Image>>) {
@@ -225,7 +240,7 @@ fn invalidate_changed_assets(mut bank:ResMut<VerifiedOwnerTreeBank>,mut state:Re
         AssetEvent::Modified{id}=>changed|=state.cache.owns_mesh(id)||server.get_path(id).is_some_and(|p|VerifiedOwnerTreeBank::known_path(p.path())),
         AssetEvent::Removed{id}=>changed|=state.cache.owns_mesh(id),_=>{},}}
     for ev in images.read(){if let AssetEvent::Modified{id}=*ev{changed|=server.get_path(id).is_some_and(|p|VerifiedOwnerTreeBank::known_path(p.path()));}}
-    if changed {bank.invalidate();state.bound_world=None;state.instances.clear();state.read=None;state.remote_read=None;state.remote_frontier=None;
+    if changed {bank.invalidate();state.bound_world=None;state.instances.clear();state.read=None;state.split_instances.clear();state.split_read=None;state.split_spawn_read=None;state.remote_read=None;state.remote_frontier=None;
         state.remote_sources.clear();state.remote_verified.clear();state.remote_failed.clear();
         warn!("HD owner tree asset changed: explicit fresh verified session required");}
 }
@@ -302,6 +317,14 @@ fn prepare_inner(world:&World,state:&mut NativeOwnerTreeCollision)->Option<NearR
     let world_view=world.get_resource::<WorldView>()?;if world_view.center.is_none(){return None;}
     let cover=bridge.decor().owner_tree_lod0_cover_m(view.observer)?;
     if !bridge.local_ready_current(world,view.observer,view.frame,cover){return None;}
+    prepare_actual_tree_prefix(world,bank,bridge,view,identity,cover,world_view,&mut state.cache,&mut state.instances,state.bank_tag)
+}
+/// Both views use this exact same real original scene/LOD0 root and authored
+/// wood cache validation. Each keeps only its bounded local witness rows; no
+/// second renderer, copied tree model or duplicated surface shape cache.
+fn prepare_actual_tree_prefix(world:&World,bank:&VerifiedOwnerTreeBank,bridge:&GlobalDecorBridge,view:DecorBridgeView,
+    identity:WorldIdentity,cover:f64,world_view:&WorldView,cache:&mut OwnerTreeSurfaceCache,
+    instances:&mut BTreeMap<DecorId,InstanceWitness>,bank_tag:u64)->Option<NearRead>{
     let radius=world_view.terrain.radius_m();let lowest_ground=radius+world_view.terrain.settings().elevation_bounds_m().0;
     let highest_ground=radius+world_view.terrain.settings().elevation_bounds_m().1;
     let (max_tree_extent,max_tree_radius)=bank.families()?.iter().try_fold((0_f64,0_f64),|(extent_max,radius_max),f|{
@@ -322,19 +345,19 @@ fn prepare_inner(world:&World,state:&mut NativeOwnerTreeCollision)->Option<NearR
         let row_radial=radial_bounds(f,scale,anchor.ground_position.length())?;
         if entries.len()>=MAX_NEAR_TREES{return None;}
         let id=resident.id();let mut confirmed=None;
-        if let Some((root,scene,pose,owner_pose))=published_pose(world,bridge,id,anchor,view.frame,state.instances.get(&id)){
-            let existing=state.instances.get(&id).is_some_and(|w|w.root==root&&w.scene==scene&&w.anchor==anchor&&same_pose(w.pose,pose)&&w.wood.still_current(world,f.stem));
+        if let Some((root,scene,pose,owner_pose))=published_pose(world,bridge,id,anchor,view.frame,instances.get(&id)){
+            let existing=instances.get(&id).is_some_and(|w|w.root==root&&w.scene==scene&&w.anchor==anchor&&same_pose(w.pose,pose)&&w.wood.still_current(world,f.stem));
             if !existing {
-                state.instances.remove(&id);
+                instances.remove(&id);
                 let file=surface::runtime_lod0(f.stem).ok()?;
                 if bank.unchanged_file(Path::new(&file)){
-                    if let Ok(wood)=state.cache.verify_published(world,scene,f.stem,state.bank_tag){
-                        state.instances.insert(id,InstanceWitness{anchor,pose,root,scene,wood});
+                    if let Ok(wood)=cache.verify_published(world,scene,f.stem,bank_tag){
+                        instances.insert(id,InstanceWitness{anchor,pose,root,scene,wood});
                     }
                 }
             }
-            if state.instances.get(&id).is_some_and(|w|w.root==root&&w.scene==scene)
-                &&state.cache.get(f.stem).is_some_and(|s|shape_matches(s,f)){
+            if instances.get(&id).is_some_and(|w|w.root==root&&w.scene==scene)
+                &&cache.get(f.stem).is_some_and(|s|shape_matches(s,f)){
                 keep.insert(id);confirmed=Some(owner_pose);
             }
         }
@@ -342,9 +365,48 @@ fn prepare_inner(world:&World,state:&mut NativeOwnerTreeCollision)->Option<NearR
         // clear hit. The future query denies physically possible overlap only.
         entries.push(NearTree{stem:f.stem,direction:anchor.direction,extent_m:row_extent,radial_m:row_radial,pose:confirmed});
     }
-    state.instances.retain(|id,_|keep.contains(id));
+    instances.retain(|id,_|keep.contains(id));
     Some(NearRead{world:identity,view,radius_m:radius,cover_m:cover,max_tree_extent_m:max_tree_extent,max_tree_radius_m:max_tree_radius,trees:entries})
 }
+fn prepare_split_inner(world:&World,state:&mut NativeOwnerTreeCollision)->Option<SplitNearRead>{
+    let bank=world.get_resource::<VerifiedOwnerTreeBank>()?;if bank.profile_tag()!=Some(state.bank_tag){return None;}
+    let identity=state.bound_world?;let play=world.get_resource::<NativeSessionPlay>()?;
+    if !play.bridge.local_split_selected()||play.bridge.role()!=SessionRole::Host||play.bridge.hd_network_quarantined()
+        ||play.bridge.fault().is_some()||play.fatal_visual||play.normal_tree_tag!=Some(state.bank_tag)
+        ||play.bridge.scene_world_identity()!=Some(identity)||!play.history_ready||!play.snow_ready{return None;}
+    let peer=play.controls.local_partner_observer_snapshot(&play.bridge)?;
+    let source=play.bridge.source_sequence()?;let binding=play.bridge.local_partner_binding()?;
+    if peer.binding!=binding||binding.world!=identity||binding.peer!=crate::preview_coop::GUEST_PEER{return None;}
+    let pilot=world.get_resource::<Pilot>()?;let direction=peer.foot_body.try_normalize().filter(|v|v.is_finite())?;
+    let bridge=world.get_resource::<GlobalDecorBridge>()?;let primary=bridge.status().view?;
+    let world_view=world.get_resource::<WorldView>()?;
+    let equipment=play.bridge.local_partner_equipment_snapshot()?;let offer=equipment.offer(usize::from(equipment.equipped.index))?;
+    // This precedes the authoritative peer sweep. Full current actual P2
+    // Frost/terrain and chart sources independently validated, including the
+    // near original-bank prefix; a missing/foreign root never becomes Clear.
+    if !split_observers::peer_ready(world,play,pilot.dir,direction,pilot.frame,f64::from(offer.reach_m)){return None;}
+    let cover=bridge.decor().peer_tree_lod0_cover_m(direction)?;
+    let view=DecorBridgeView{observer:direction,frame:primary.frame,stream_tick:primary.stream_tick};
+    let read=prepare_actual_tree_prefix(world,bank,bridge,view,identity,cover,world_view,&mut state.cache,&mut state.split_instances,state.bank_tag)?;
+    Some(SplitNearRead{witness:SplitOwnerTreeRead{peer,source,view},read})
+}
+fn prepare_split_spawn_inner(world:&World,state:&mut NativeOwnerTreeCollision)->Option<SplitSpawnNearRead>{
+    let bank=world.get_resource::<VerifiedOwnerTreeBank>()?;if bank.profile_tag()!=Some(state.bank_tag){return None;}
+    let identity=state.bound_world?;let play=world.get_resource::<NativeSessionPlay>()?;
+    if play.bridge.scene_world_identity()!=Some(identity)||play.normal_tree_tag!=Some(state.bank_tag)
+        ||!play.history_ready||!play.snow_ready||play.fatal_visual{return None;}
+    let spawn=native_split::pending_spawn_read(world,play)?;
+    if spawn.world()!=identity{return None;}
+    let direction=spawn.direction();let source=play.bridge.source_sequence()?;
+    let pilot=world.get_resource::<Pilot>()?;let bridge=world.get_resource::<GlobalDecorBridge>()?;let primary=bridge.status().view?;
+    let world_view=world.get_resource::<WorldView>()?;
+    if !split_observers::peer_ready(world,play,pilot.dir,direction,pilot.frame,0.){return None;}
+    let cover=bridge.decor().peer_tree_lod0_cover_m(direction)?;
+    let view=DecorBridgeView{observer:direction,frame:primary.frame,stream_tick:primary.stream_tick};
+    let read=prepare_actual_tree_prefix(world,bank,bridge,view,identity,cover,world_view,&mut state.cache,&mut state.split_instances,state.bank_tag)?;
+    Some(SplitSpawnNearRead{witness:SplitSpawnTreeRead{spawn,source,view},read})
+}
+
 /// Canonical immutable body-space vegetation query. The same renderer
 /// recipe selects actual stable anchor, yaw, upright tree basis and f32
 /// scale cap. Every woody row in conservative coverage is included or the
@@ -403,6 +465,10 @@ fn prepare_read(world:&mut World){
     world.resource_scope(|world,mut state:Mut<NativeOwnerTreeCollision>|{
         state.read=None;state.read=prepare_inner(world,&mut state);
         if state.read.is_none(){state.instances.clear();}
+        state.split_read=None;state.split_spawn_read=None;
+        state.split_read=prepare_split_inner(world,&mut state);
+        if state.split_read.is_none(){state.split_spawn_read=prepare_split_spawn_inner(world,&mut state);}
+        if state.split_read.is_none()&&state.split_spawn_read.is_none(){state.split_instances.clear();}
     });
 }
 /// Conservative bound on the actual candidate body-axis interpolation.
@@ -510,6 +576,41 @@ impl NativeOwnerTreeCollision {
         let p=&r.patch;
         if p.ids.len()!=p.trees.len(){return OwnerTreeFootRead::Invalid;}
         self.sweep_foot_rows(p.observer,p.radius_m,p.cover_m,p.max_tree_extent_m,&p.trees,true,from,to,height_m,radius_m,curve_margin_m)
+    }
+    /// Actual selected current local P2 read, exact accepted body/source and
+    /// real published chart/frame. The caller still proves current paid
+    /// supports and terrain/frost/contact before allowing this sweep.
+    pub(super) fn split_read_for(&self,peer:PeerPoseSnapshot,source:u64)->Option<SplitOwnerTreeRead>{
+        let actual=self.split_read.as_ref()?;
+        (self.bound_world==Some(peer.binding.world)&&actual.witness.peer==peer&&actual.witness.source==source)
+            .then_some(actual.witness)
+    }
+    pub(super) fn split_read_view(read:SplitOwnerTreeRead)->DecorBridgeView{read.view}
+    pub(super) fn sweep_split_foot(&self,read:SplitOwnerTreeRead,binding:SessionBinding,
+        from:DVec3,to:DVec3,height_m:f64,radius_m:f64,curve_margin_m:f64)->OwnerTreeFootRead{
+        let Some(actual)=self.split_read.as_ref()else{return OwnerTreeFootRead::Unavailable;};
+        if binding!=read.peer.binding||self.split_read_for(read.peer,read.source)!=Some(read){return OwnerTreeFootRead::Unavailable;}
+        let local=&actual.read;
+        self.sweep_foot_rows(local.view.observer,local.radius_m,local.cover_m,local.max_tree_extent_m,&local.trees,false,
+            from,to,height_m,radius_m,curve_margin_m)
+    }
+    /// Same actual pending owner spawn, current source and published original
+    /// tree rows. No invented binding until the authenticated admission.
+    pub(super) fn split_spawn_read_for(&self,spawn:LocalSplitSpawnRead,source:u64)->Option<SplitSpawnTreeRead>{
+        let actual=self.split_spawn_read.as_ref()?;
+        (self.bound_world==Some(spawn.world())&&actual.witness.spawn==spawn&&actual.witness.source==source)
+            .then_some(actual.witness)
+    }
+    pub(super) fn sweep_split_spawn_preview(&self,read:SplitSpawnTreeRead,foot:DVec3,height_m:f64,radius_m:f64,curve_margin_m:f64)->OwnerTreeFootRead{
+        let Some(actual)=self.split_spawn_read.as_ref()else{return OwnerTreeFootRead::Unavailable;};
+        if !read.spawn.matches_foot(foot)||self.split_spawn_read_for(read.spawn,read.source)!=Some(read){return OwnerTreeFootRead::Unavailable;}
+        let local=&actual.read;
+        self.sweep_foot_rows(local.view.observer,local.radius_m,local.cover_m,local.max_tree_extent_m,&local.trees,false,
+            foot,foot,height_m,radius_m,curve_margin_m)
+    }
+    pub(super) fn sweep_split_spawn(&self,read:SplitSpawnTreeRead,binding:SessionBinding,foot:DVec3,height_m:f64,radius_m:f64,curve_margin_m:f64)->OwnerTreeFootRead{
+        if !read.spawn.accepts(binding,foot){return OwnerTreeFootRead::Unavailable;}
+        self.sweep_split_spawn_preview(read,foot,height_m,radius_m,curve_margin_m)
     }
     /// Cheap exact previous-publication readiness. A current complete prefix
     /// read may contain an unavailable *specific* near tree; sweep_foot must

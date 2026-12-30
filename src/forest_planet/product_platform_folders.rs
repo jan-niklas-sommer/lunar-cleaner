@@ -25,6 +25,16 @@ mod windows{
     unsafe extern "system"{
         fn CoTaskMemFree(value:*mut c_void);
     }
+    #[link(name="user32")]
+    unsafe extern "system"{fn MessageBoxW(owner:*mut c_void,text:*const u16,caption:*const u16,kind:u32)->i32;}
+    pub(super) fn report_startup_error(message:&str){
+        // Bounded fatal local diagnosis, never path discovery, shell command
+        // or a persistent log before immutable product approval.
+        let text=message.chars().take(4000).filter(|c|*c!='\0').collect::<String>().encode_utf16().chain(std::iter::once(0)).collect::<Vec<_>>();
+        let title="Eisplanet".encode_utf16().chain(std::iter::once(0)).collect::<Vec<_>>();
+        // MB_OK | MB_ICONERROR | MB_SETFOREGROUND; actual GUI error surface.
+        unsafe{MessageBoxW(ptr::null_mut(),text.as_ptr(),title.as_ptr(),0x0001_0010);}
+    }
     struct ShellPath(*mut u16);
     impl Drop for ShellPath{
         fn drop(&mut self){
@@ -62,4 +72,10 @@ mod windows{
 pub(super) fn current_user()->Result<PlatformUserFolders,String>{
     #[cfg(windows)] {windows::current_user()}
     #[cfg(not(windows))] {Err("normal product Known Folder provider is Windows-only".into())}
+}
+
+/// Normal GUI product startup failures have a real visible local diagnosis.
+pub(super) fn report_startup_error(message:&str){
+    #[cfg(windows)] {windows::report_startup_error(message);}
+    #[cfg(not(windows))] {eprintln!("Eisplanet startup: {message}");}
 }

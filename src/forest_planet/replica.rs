@@ -517,6 +517,35 @@ pub enum GuestResult {
     Duplicate,
 }
 
+/// Independent exact changed-cell count/area proof on the actual current
+/// compact replica preimages. Full pristine->clear tiles retain the exact
+/// analytic area shortcut. No whole-mask clone, dummy payout or refreezing.
+fn validate_paged_physical_delta(surface:&FrostSurface,delta:&ThawDelta)->Result<(),ReplicaError>{
+    use super::thaw::{FrostCell,FULL_FROST};
+    let edge=surface.tile_edge();let mut previous=None;let mut changed=0u64;let mut total=0f64;let mut correction=0f64;
+    let invalid=||ReplicaError::Malformed("paged delta differs from actual prior scalar receipt".into());
+    let mut add=|area:f64|{let v=area-correction;let next=total+v;correction=(next-total)-v;total=next;};
+    for row in &delta.changed_tiles{
+        if previous.is_some_and(|p|p>=row.key){return Err(invalid());}previous=Some(row.key);
+        let prior=surface.tile_state(row.key).ok_or_else(invalid)?;
+        if prior.is_none()&&matches!(&row.state,FrostTileState::Clear){changed=changed.checked_add(u64::from(edge)*u64::from(edge)).ok_or(ReplicaError::Exhausted)?;
+            add(surface.tile_area_m2(row.key).ok_or_else(invalid)?);continue;}
+        if let FrostTileState::Mixed(v)=&row.state{if v.len()!=(edge*edge)as usize||v.iter().all(|&x|x==0)||v.iter().all(|&x|x==FULL_FROST){return Err(invalid());}}
+        let prior_changed=changed;
+        for y in 0..edge{for x in 0..edge{
+            let index=(y*edge+x)as usize;
+            let old=match prior{None=>FULL_FROST,Some(FrostTileState::Clear)=>0,Some(FrostTileState::Mixed(v))=>*v.get(index).ok_or_else(invalid)?};
+            let new=match &row.state{FrostTileState::Clear=>0,FrostTileState::Mixed(v)=>v[index]};
+            if new>old{return Err(invalid());}if new<old{
+                let c=FrostCell{face:row.key.face,x:row.key.x*edge+x,y:row.key.y*edge+y};
+                add(surface.cell_area_m2(c).ok_or_else(invalid)?*f64::from(old-new)/f64::from(FULL_FROST));changed=changed.checked_add(1).ok_or(ReplicaError::Exhausted)?;
+            }
+        }}if changed==prior_changed{return Err(invalid());}
+    }drop(add);
+    let epsilon=delta.changed_cells as f64*surface.radius_m().powi(2)*f64::EPSILON*8.;
+    let allowance=(2e-8+total.abs().max(delta.newly_thawed_m2.abs())*1e-10).max(epsilon);
+    if changed!=delta.changed_cells||!total.is_finite()||(total-delta.newly_thawed_m2).abs()>allowance{return Err(invalid());}Ok(())
+}
 impl FrostGuest {
     pub fn join_compact(meta:CompactReplicaMeta,surface:FrostSurface,expected:WorldIdentity)->Result<Self,ReplicaError>{
         meta.validate(&surface,expected)?;
@@ -548,7 +577,14 @@ impl FrostGuest {
 
     /// Accept only the next host packet. Lower sequences are duplicates; a
     /// missing packet or foreign epoch requires explicit recovery, not guessing.
-    pub fn apply(&mut self, delta: &ReplicaDelta) -> Result<GuestResult, ReplicaError> {
+    pub fn apply(&mut self,delta:&ReplicaDelta)->Result<GuestResult,ReplicaError>{self.apply_inner(delta,false).map(|(r,_)|r)}
+    /// Explicit selected guest path; capture only actual changed pre-merge
+    /// tiles after validating the contiguous authenticated physical delta.
+    /// Legacy apply remains byte/behavior compatible; duplicate gets no witness.
+    pub(crate) fn apply_with_before(&mut self,delta:&ReplicaDelta)->Result<(GuestResult,Option<BeforeTiles>),ReplicaError>{
+        if self.area.compact().is_none(){return Err(ReplicaError::ForeignWorld);}self.apply_inner(delta,true)
+    }
+    fn apply_inner(&mut self,delta:&ReplicaDelta,witness:bool)->Result<(GuestResult,Option<BeforeTiles>),ReplicaError>{
         if delta.version != REPLICA_VERSION || delta.world != self.world {
             return Err(ReplicaError::ForeignWorld);
         }
@@ -572,7 +608,7 @@ impl FrostGuest {
             return Err(ReplicaError::ForeignWorld);
         }
         if delta.sequence <= self.sequence {
-            return Ok(GuestResult::Duplicate);
+            return Ok((GuestResult::Duplicate,None));
         }
         let expected = self
             .sequence
@@ -597,12 +633,11 @@ impl FrostGuest {
                 "inconsistent authoritative area".into(),
             ));
         }
-        self.surface
-            .merge_delta(&delta.frost)
-            .map_err(ReplicaError::Malformed)?;
-        self.sequence = delta.sequence;
-        self.area = next_area;
-        Ok(GuestResult::Applied)
+        let before=if witness{
+            validate_paged_physical_delta(&self.surface,&delta.frost)?;
+            Some(self.surface.merge_delta_with_before(&delta.frost).map_err(ReplicaError::Malformed)?)
+        }else{self.surface.merge_delta(&delta.frost).map_err(ReplicaError::Malformed)?;None};
+        self.sequence=delta.sequence;self.area=next_area;Ok((GuestResult::Applied,before))
     }
 
     /// Same-world resync or late join; never allow an old snapshot to undo

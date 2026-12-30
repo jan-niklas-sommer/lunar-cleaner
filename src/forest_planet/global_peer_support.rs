@@ -386,7 +386,7 @@ impl GlobalPeerSupport {
         fallback: HostSpawn,
     ) -> Result<&WorldSupport, String> {
         let retained=self.known.get(&binding.peer).map(|k|k.retained);
-        self.prepare_with_checkpoint(binding,fallback,retained)
+        self.prepare_with_checkpoint(binding,fallback,retained,false)
     }
     /// Explicit actual native join preparation: use the ONE movement owner's
     /// real retained dry checkpoint, including when its last valid point was
@@ -395,6 +395,11 @@ impl GlobalPeerSupport {
     /// synthesize support or choose a bare-earth spawn from the old cache.
     pub(crate) fn prepare_authenticated_connect(&mut self,movement:&GlobalPeerMovement,
         world:WorldIdentity,terrain:&ForestTerrain,layout:&ForestLayout,binding:SessionBinding,fallback:HostSpawn)
+        ->Result<&WorldSupport,String>{
+        self.prepare_authenticated_connect_inner(movement,world,terrain,layout,binding,fallback,false)
+    }
+    fn prepare_authenticated_connect_inner(&mut self,movement:&GlobalPeerMovement,
+        world:WorldIdentity,terrain:&ForestTerrain,layout:&ForestLayout,binding:SessionBinding,fallback:HostSpawn,strict_retained:bool)
         ->Result<&WorldSupport,String>{
         if !self.matches_actual_source(world,terrain,layout,movement)||movement.active_count()!=self.active.len(){
             return Err("actual peer support connection owner mismatch".into());
@@ -414,10 +419,10 @@ impl GlobalPeerSupport {
                 &&actual.binding().peer==binding.peer&&actual.binding().world==binding.world=>{},
             _=>return Err("actual retained checkpoint and support session frontier differ".into()),
         }
-        self.prepare_with_checkpoint(binding,fallback,retained)
+        self.prepare_with_checkpoint(binding,fallback,retained,strict_retained)
     }
     fn prepare_with_checkpoint(&mut self,binding:SessionBinding,fallback:HostSpawn,
-        retained:Option<PeerGroundedCheckpoint>)->Result<&WorldSupport,String>{
+        retained:Option<PeerGroundedCheckpoint>,strict_retained:bool)->Result<&WorldSupport,String>{
         self.require_binding(binding)?;
         if self.pending.contains_key(&binding.peer)
             || self
@@ -438,9 +443,11 @@ impl GlobalPeerSupport {
         {
             return Err("known peer support capacity".into());
         }
-        let fallback_direction = unit(fallback.direction)?;
-        let mut centers = vec![fallback_direction];
-        let mut villages = self.select(fallback_direction, &BTreeSet::new())?;
+        let mut centers=Vec::new();let mut villages=BTreeSet::new();
+        if !strict_retained||retained.is_none(){
+            let fallback_direction=unit(fallback.direction)?;
+            centers.push(fallback_direction);villages.extend(self.select(fallback_direction,&BTreeSet::new())?);
+        }
         if let Some(checkpoint)=retained{
             let prior=checkpoint.binding();
             if prior.world!=binding.world||prior.peer!=binding.peer||prior.session>=binding.session
@@ -471,17 +478,32 @@ impl GlobalPeerSupport {
     /// fall back to another independently verified candidate.
     pub(crate) fn connect_authenticated(&mut self,movement:&mut GlobalPeerMovement,
         world:WorldIdentity,terrain:&ForestTerrain,layout:&ForestLayout,binding:SessionBinding,fallback:HostSpawn,
-        mut obstacle:impl FnMut(SessionBinding,DVec3,f64)->Result<bool,PeerMovementError>)->Result<PeerConnectAdmission,String>{
+        obstacle:impl FnMut(SessionBinding,DVec3,f64)->Result<bool,PeerMovementError>)->Result<PeerConnectAdmission,String>{
+        self.connect_authenticated_inner(movement,world,terrain,layout,binding,fallback,false,obstacle)
+    }
+    pub(crate) fn connect_authenticated_split(&mut self,movement:&mut GlobalPeerMovement,
+        world:WorldIdentity,terrain:&ForestTerrain,layout:&ForestLayout,binding:SessionBinding,fallback:HostSpawn,
+        local_support:&WorldSupport,obstacle:impl FnMut(SessionBinding,DVec3,f64)->Result<bool,PeerMovementError>)
+        ->Result<PeerConnectAdmission,String>{
+        if self.normal_plan.is_none()||local_support.native_doors().is_some(){return Err("actual selected local split spawn support unavailable".into());}
+        self.support.mirror_arid_rock_support(local_support);
+        self.connect_authenticated_inner(movement,world,terrain,layout,binding,fallback,true,obstacle)
+    }
+    fn connect_authenticated_inner(&mut self,movement:&mut GlobalPeerMovement,
+        world:WorldIdentity,terrain:&ForestTerrain,layout:&ForestLayout,binding:SessionBinding,fallback:HostSpawn,
+        strict_retained:bool,mut obstacle:impl FnMut(SessionBinding,DVec3,f64)->Result<bool,PeerMovementError>)->Result<PeerConnectAdmission,String>{
         let (connected,unknown)={
-            let support=self.prepare_authenticated_connect(movement,world,terrain,layout,binding,fallback)?;
+            let support=self.prepare_authenticated_connect_inner(movement,world,terrain,layout,binding,fallback,strict_retained)?;
             let mut unknown=None;
-            let connected=movement.connect(binding,terrain,support,fallback,|b,foot,h|{
+            let mut verify=|b,foot,h|{
                 if unknown.is_some(){return true;}
                 match obstacle(b,foot,h){
                     Ok(blocked)=>blocked,
                     Err(error)=>{unknown=Some(error);true}
                 }
-            });
+            };
+            let connected=if strict_retained{movement.connect_retained_only(binding,terrain,support,fallback,&mut verify)}
+                else{movement.connect(binding,terrain,support,fallback,&mut verify)};
             (connected,unknown)
         };
         match (connected,unknown){
@@ -658,6 +680,20 @@ impl GlobalPeerSupport {
         if self.normal_plan.is_none()||local_support.native_doors().is_some(){
             return Err("actual selected fixed original near support unavailable".into());
         }
+        self.simulate_verified_frame_inner(movement,world,terrain,layout,host_tick,host_dt_s,Some(local_support),obstacle)
+    }
+    /// Actual selected local splitscreen shares one published support source.
+    /// Both independent observer regions must still agree with canonical
+    /// structure support; immutable original arid-rock support is the very
+    /// same published Arc, not a separately guessed model/collision hull.
+    pub(crate) fn simulate_verified_split_frame(&mut self,movement:&mut GlobalPeerMovement,
+        world:WorldIdentity,terrain:&ForestTerrain,layout:&ForestLayout,host_tick:u64,host_dt_s:f64,
+        local_support:&WorldSupport,obstacle:impl FnMut(SessionBinding,DVec3,DVec3,f64)->Result<bool,PeerMovementError>)
+        ->Result<Vec<PeerTick>,String>{
+        if self.normal_plan.is_none()||local_support.native_doors().is_some(){
+            return Err("actual selected local split support unavailable".into());
+        }
+        self.support.mirror_arid_rock_support(local_support);
         self.simulate_verified_frame_inner(movement,world,terrain,layout,host_tick,host_dt_s,Some(local_support),obstacle)
     }
     fn simulate_verified_frame_inner(&mut self,movement:&mut GlobalPeerMovement,

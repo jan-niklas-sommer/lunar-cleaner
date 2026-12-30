@@ -15,7 +15,8 @@ use configured_heat::{ConfiguredHeatOwner, ConfiguredHeatQueue, DueConfiguredHea
 // do not need a new top-level dependency or a second story authority.
 #[path = "global_story_wire.rs"]
 mod session_story_wire;
-use session_story_wire::{GuestStoryInbox,StoryWireContext,encode_host_story,encode_compact_host_story};
+use session_story_wire::{GuestStoryInbox,StoryWireContext,encode_host_story,encode_compact_host_story,
+    PreparedPagedStory,PagedStorySender,PagedStoryReceiver,PagedStoryCompleted};
 use crate::{
     global_checkpoint::{
         self, AuthorityExpectation, CheckpointContext, CheckpointExpectation, GlobalCheckpoint,
@@ -70,12 +71,14 @@ mod session_object_replica;
 use object_heat_dispatch::{
     BodyHeatAim, PulseOutcome, dispatch_consumed_pulse, dispatch_due_configured_heat, resolve_heat_target,
 };
-use session_object_replica::{GuestObjectReplica, ObjectMarkEdit, ObjectReplicaDelta};
+use session_object_replica::{GuestObjectReplica,ObjectMarkEdit,ObjectReplicaDelta,PreparedPagedObjects,PagedObjectSender,PagedObjectReceiver,PagedObjectCompleted,
+    encode_paged_object_delta,paged_object_delta_source};
+use global_paged_replica::{PagedDigest,PagedFrame,PagedKind,PagedLane,PagedTransfer};
 use std::{
     collections::{BTreeMap,BTreeSet,VecDeque},
     net::SocketAddrV4,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::Arc,time::{Instant,Duration},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -785,6 +788,8 @@ impl HostObjectPublication {
         self.publish_current(host,marks)
     }
     fn publish_current(&mut self,host:&mut GlobalCoopHost,marks:&GlobalObjectMarks)->Result<(),String>{
+        // Selected paged state never materializes the historic full snapshot.
+        if marks.is_paged(){self.sent=None;return Ok(());}
         if !host.object_replication_requested() {
             self.sent = None;
             return Ok(());
@@ -841,6 +846,7 @@ struct GuestObjectState {
     terrain: Arc<ForestTerrain>,
     layout: Arc<ForestLayout>,
     replica: Option<GuestObjectReplica>,
+    paged:bool,
 }
 impl GuestObjectState {
     fn bind(&mut self, binding: SessionBinding) -> Result<(), String> {
@@ -852,7 +858,8 @@ impl GuestObjectState {
             }
         } else {
             self.replica = Some(
-                GuestObjectReplica::new(binding, self.terrain.clone(), self.layout.clone())
+                (if self.paged{GuestObjectReplica::new_paged(binding,self.terrain.clone(),self.layout.clone())}
+                    else{GuestObjectReplica::new(binding,self.terrain.clone(),self.layout.clone())})
                     .map_err(|e| format!("object replica binding: {e:?}"))?,
             );
         }
@@ -904,16 +911,139 @@ impl GuestObjectState {
         guest.surface()?;
         let replica = self.replica.as_ref()?;
         let confirmed = replica.read()?;
-        if binding != Some(replica.binding())
-            || guest.object_received_frontier()
-                != Some((replica.accepted_sequence()?, confirmed.revision()))
-        {
+        if binding!=Some(replica.binding())||if self.paged{
+            guest.recovering()||guest.sequence()!=replica.accepted_sequence()
+        }else{guest.object_received_frontier()!=Some((replica.accepted_sequence()?,confirmed.revision()))}{
             return None;
         }
         Some(replica)
     }
 }
 
+// Selected same-cut auxiliary lanes use one actual authoritative ground cut.
+// Host retains only one prepared Story and one pinned object cut. Guest must
+// install BOTH complete projections before lower recovery/control release.
+struct HostAuxCut{
+    transfer:PagedTransfer,object_revision:u64,story:Option<PreparedPagedStory>,objects:Option<PreparedPagedObjects>,
+    story_send:Option<PagedStorySender>,objects_send:Option<PagedObjectSender>,story_sent:Option<(u64,PagedDigest,Instant)>,objects_sent:Option<(u64,PagedDigest,Instant)>,released:bool,
+}
+#[derive(Default)]
+struct HostPagedAux{cut:Option<HostAuxCut>,last_objects:Option<(SessionBinding,u64,u64)>}
+fn due_aux(bytes:&[u8],last:Option<(u64,PagedDigest,Instant)>)->Result<Option<(u64,PagedDigest,Instant)>,String>{
+    let now=Instant::now();let f=PagedFrame::parse(bytes).map_err(|e|e.to_string())?;
+    if last.is_some_and(|(i,d,t)|i==f.index&&d==f.digest&&now.saturating_duration_since(t)<Duration::from_secs(1)){return Ok(None);}
+    Ok(Some((f.index,f.digest,now)))
+}
+impl HostPagedAux{
+    fn sync(&mut self,host:&mut GlobalCoopHost,story:&GlobalStoryAdapter,marks:&GlobalObjectMarks,ctx:&StoryWireContext)->Result<(),String>{
+        let Some(binding)=host.industry_topology_active_binding()else{*self=Self::default();return Ok(());};
+        if ctx.binding()!=binding||!marks.is_paged(){return Err("foreign selected paged Host auxiliary owner".into());}
+        host.prepare_paged_ground()?;
+        if let Some(ground)=host.paged_sender(){
+            let t=ground.transfer();
+            if self.cut.as_ref().is_none_or(|c|c.transfer!=t){
+                // Actual closed Host frame: never recapture later story or a
+                // mark snapshot from another source while paging is underway.
+                if t.binding!=binding||t.source_sequence!=story.last_source_sequence()||t.source_sequence!=host.sequence(){return Err("paged auxiliary source/cut mismatch".into());}
+                let prepared=PreparedPagedStory::capture(ctx,story,ground).map_err(|e|e.to_string())?;
+                let objects=PreparedPagedObjects::capture(ground,marks,0).map_err(|e|format!("{e:?}"))?;
+                self.cut=Some(HostAuxCut{transfer:t,object_revision:marks.revision(),story:Some(prepared),objects:Some(objects),story_send:None,objects_send:None,story_sent:None,objects_sent:None,released:false});
+                self.last_objects=None;
+            }
+        }
+        if let Some(cut)=self.cut.as_mut().filter(|c|!c.released){
+            if host.paged_ground_seal().is_some_and(|s|s.transfer()==cut.transfer){
+                if cut.story_send.is_none(){let ground=host.paged_sender().ok_or("actual sealed paged Host cut missing")?;
+                    cut.story_send=Some(cut.story.take().ok_or("prepared actual story missing")?.start(ground,cut.transfer.transfer_id).map_err(|e|e.to_string())?);
+                    cut.objects_send=Some(cut.objects.take().ok_or("prepared actual objects missing")?.start(ground,cut.transfer.transfer_id).map_err(|e|format!("{e:?}"))?);
+                }
+                while let Some(bytes)=host.take_paged_aux(){let f=PagedFrame::parse(&bytes).map_err(|e|e.to_string())?;
+                    if f.kind!=PagedKind::Ack||f.transfer.binding!=binding||f.transfer.transfer_id!=cut.transfer.transfer_id||f.transfer.base_sequence!=cut.transfer.base_sequence||f.transfer.source_sequence!=cut.transfer.source_sequence{return Err("foreign paged auxiliary ACK".into());}
+                    match f.transfer.lane{
+                        PagedLane::Story=>{cut.story_send.as_mut().ok_or("missing auxiliary story sender")?.acknowledge(&bytes).map_err(|e|e.to_string())?;}
+                        PagedLane::Object=>{cut.objects_send.as_mut().ok_or("missing auxiliary object sender")?.acknowledge(&bytes).map_err(|e|format!("{e:?}"))?;}
+                        _=>return Err("ground ACK routed into auxiliary owner".into()),
+                    }
+                }
+                let story_send=cut.story_send.as_mut().expect("actual prepared story sender");
+                if let Some(bytes)=story_send.frame().map_err(|e|e.to_string())?{if let Some(sent)=due_aux(bytes,cut.story_sent)?{if host.send_paged_aux(bytes)?{cut.story_sent=Some(sent);}}}
+                let objects_send=cut.objects_send.as_mut().expect("actual prepared object sender");
+                if let Some(bytes)=objects_send.frame().map_err(|e|format!("{e:?}"))?{if let Some(sent)=due_aux(bytes,cut.objects_sent)?{if host.send_paged_aux(bytes)?{cut.objects_sent=Some(sent);}}}
+                if story_send.done()&&objects_send.done(){
+                    host.release_paged_aux(cut.transfer)?;cut.released=true;
+                    self.last_objects=Some((binding,cut.transfer.source_sequence,cut.object_revision));
+                }
+            }
+            return Ok(());
+        }
+        // Lower ground catch-up comes first through the same authenticated
+        // socket; don't advertise an object frontier beyond it in the stream.
+        if !host.paged_live(){return Ok(());}
+        if let Some((b,base_source,base_revision))=self.last_objects{
+            if b!=binding{return Err("stale paged Host object frontier".into());}
+            let source=host.sequence();let revision=marks.revision();
+            if source!=base_source||revision!=base_revision{
+                let bytes=encode_paged_object_delta(binding,base_source,source,base_revision,marks).map_err(|e|format!("{e:?}"))?;
+                if let Some(bytes)=bytes{if host.send_paged_object_delta(&bytes)?{self.last_objects=Some((binding,source,revision));}}
+                else{host.restart_paged_ground()?;self.cut=None;self.last_objects=None;}
+            }
+        }Ok(())
+    }
+}
+struct GuestAuxCut{
+    transfer:PagedTransfer,story: PagedStoryReceiver,objects:PagedObjectReceiver,
+    story_ready:Option<PagedStoryCompleted>,objects_ready:Option<PagedObjectCompleted>,pending_ack:Option<Vec<u8>>,
+}
+#[derive(Default)]
+struct GuestPagedAux{cut:Option<GuestAuxCut>,released:Option<PagedTransfer>,pending_object:Option<Vec<u8>>}
+impl GuestPagedAux{
+    fn sync(&mut self,guest:&mut GlobalCoopGuest,ctx:&StoryWireContext,layout:&ForestLayout,state:&mut GuestObjectState,inbox:&mut GuestStoryInbox)->Result<(),String>{
+        let binding=ctx.binding();state.bind(binding)?;
+        if inbox.binding()!=binding{inbox.reset_binding(binding).map_err(|e|e.to_string())?;}
+        if let Some(ground)=guest.paged_completed(){let t=ground.seal().transfer();
+            if t.binding!=binding{return Err("foreign selected paged Guest ground cut".into());}
+            if self.released!=Some(t)&&self.cut.as_ref().is_none_or(|c|c.transfer!=t){
+                inbox.invalidate();self.pending_object=None;self.released=None;
+                let story=PagedStoryReceiver::new(ctx,ground,t.transfer_id).map_err(|e|e.to_string())?;
+                let objects=PagedObjectReceiver::new(ground,t.transfer_id,0,state.terrain.clone(),state.layout.clone()).map_err(|e|format!("{e:?}"))?;
+                self.cut=Some(GuestAuxCut{transfer:t,story,objects,story_ready:None,objects_ready:None,pending_ack:None});
+            }
+        }
+        if let Some(cut)=self.cut.as_mut(){
+            if let Some(ack)=cut.pending_ack.as_ref(){if guest.send_paged_aux(ack)?{cut.pending_ack=None;}else{return Ok(());}}
+            while let Some(bytes)=guest.take_paged_aux(){
+                let f=PagedFrame::parse(&bytes).map_err(|e|e.to_string())?;
+                if f.transfer.binding!=binding||f.transfer.transfer_id!=cut.transfer.transfer_id||f.transfer.base_sequence!=cut.transfer.base_sequence||f.transfer.source_sequence!=cut.transfer.source_sequence{return Err("foreign paged auxiliary cut".into());}
+                let ack=match f.transfer.lane{
+                    PagedLane::Story=>{let ground=guest.paged_completed().ok_or("actual detached ground cut expired before story seal")?;
+                        let ack=cut.story.accept(ctx,layout,ground,&bytes).map_err(|e|e.to_string())?;
+                        if let Some(ready)=cut.story.take_completed(){cut.story_ready=Some(ready);}ack}
+                    PagedLane::Object=>{let ack=cut.objects.accept(&bytes).map_err(|e|format!("{e:?}"))?;
+                        if let Some(ready)=cut.objects.take_completed(){cut.objects_ready=Some(ready);}ack}
+                    _=>return Err("ground frame routed into auxiliary owner".into()),
+                };
+                if !guest.send_paged_aux(&ack)?{cut.pending_ack=Some(ack);return Ok(());}
+            }
+            if cut.story_ready.is_some()&&cut.objects_ready.is_some(){
+                let source=cut.transfer.source_sequence;
+                inbox.install_paged(cut.story_ready.take().unwrap(),source).map_err(|e|e.to_string())?;
+                state.replica.as_mut().ok_or("actual selected object replica missing")?.install_paged(cut.objects_ready.take().unwrap(),source).map_err(|e|format!("{e:?}"))?;
+                guest.release_paged_aux(cut.transfer)?;self.released=Some(cut.transfer);self.cut=None;
+            }else{return Ok(());}
+        }
+        if self.released.is_some(){
+            // Exact intermediate accepted after-cut per delta, not the final
+            // after-state of an entire poll mislabeled as earlier source.
+            while let Some((delta,before,after))=guest.take_paged_ground_delta(){inbox.advance_paged(binding,delta.sequence,&after,&delta,&before).map_err(|e|e.to_string())?;}
+            loop{
+                let Some(bytes)=self.pending_object.take().or_else(||guest.take_paged_object_delta())else{break;};
+                let source=paged_object_delta_source(binding,&bytes).map_err(|e|format!("{e:?}"))?;
+                if guest.sequence().is_none_or(|s|s<source){self.pending_object=Some(bytes);break;}
+                state.replica.as_mut().ok_or("selected object replica missing")?.apply_paged_delta(binding,source,&bytes).map_err(|e|format!("{e:?}"))?;
+            }
+        }Ok(())
+    }
+}
 /// Transient accepted configured effects, owned by the solo session only.
 struct SoloConfiguredEffects {
     queue: ConfiguredHeatQueue,
@@ -986,6 +1116,17 @@ pub(crate) trait HdCombinedActivationWitness:HdNetworkActivationWitness{
     fn hd_combined_station_terms(&self)->&[u8];
     fn hd_combined_paid_wings(&self)->usize;
 }
+pub(crate) use crate::transport::global_paged_replica;
+
+/// One designated local canonical mutation, not a remote purchase request.
+/// Stable existing row identity is revalidated by the actual owner before debit.
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub(crate) enum TopologyMutationTarget{Building(u32),Robot(u32),Station(u8),RevealField(u32)}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub(crate) enum MutationProgress{Waiting,Ready}
+#[derive(Clone,Copy,Debug)]
+struct TopologyMutationLease{target:TopologyMutationTarget,binding:SessionBinding,request:crate::transport::HdCombinedQuiesce,claimed:bool}
+
 #[derive(Resource)]
 pub struct GlobalSessionBridge {
     profile: GlobalSaveProfile,
@@ -1036,6 +1177,8 @@ pub struct GlobalSessionBridge {
     // One bounded encoded optional frame (or proof failure) at exact source.
     // Retries of the same frontier never rescan the canonical sparse surface.
     host_story_cache:Option<(SessionBinding,u64,Result<Vec<u8>,String>)>,
+    paged_host_aux:HostPagedAux,
+    paged_guest_aux:GuestPagedAux,
     // Optional source-only E268 read. The typed IndustryView lives with the
     // native read adjunct, keeping standalone path-imported bridge consumers
     // independent of the industry domain.
@@ -1046,6 +1189,7 @@ pub struct GlobalSessionBridge {
     // The native typed read/root proof remains outside this portable bridge.
     industry_topology_enabled:bool,
     industry_topology_lease:Arc<()>,
+    topology_mutation:Option<TopologyMutationLease>,
     // Exact current native V18 geometry read, not a received wire grant.
     guest_hd_dynamic_native:Option<(SessionBinding,Arc<()>,crate::transport::HdCombinedDynamicFrontier)>,
     industry_topology_wire_error:Option<String>,
@@ -1086,9 +1230,9 @@ impl GlobalSessionBridge {
             guest_world_time_opt_in: false,
             world_time_wire_error: None,
             story_wire_identity:None,story_context:None,story_inbox:None,
-            guest_story_interest:false,story_wire_error:None,guest_story_context_failure:None,host_story_cache:None,
+            guest_story_interest:false,story_wire_error:None,guest_story_context_failure:None,host_story_cache:None,paged_host_aux:HostPagedAux::default(),paged_guest_aux:GuestPagedAux::default(),
             industry_view_enabled:false,industry_view_lease:Arc::new(()),industry_view_wire_error:None,
-            industry_topology_enabled:false,industry_topology_lease:Arc::new(()),guest_hd_dynamic_native:None,industry_topology_wire_error:None,
+            industry_topology_enabled:false,industry_topology_lease:Arc::new(()),topology_mutation:None,guest_hd_dynamic_native:None,industry_topology_wire_error:None,
         }
     }
     pub fn fresh_solo(start: &SessionStart<'_>) -> Result<Self, String> {
@@ -1420,7 +1564,7 @@ impl GlobalSessionBridge {
         let story=GlobalStoryAdapter::new(start.layout,&frost,start.story_settings).map_err(|e|e.to_string())?;
         let world=crate::preview_coop::fresh_world(identity.fingerprint())?;
         let time=identity.world_time_enabled().then(||GlobalWorldTime::fresh(world.profile)).transpose().map_err(str::to_string)?;
-        let mut bridge=Self::new(start,runtime,SessionAuthority::Solo{frost,economy,story,marks:GlobalObjectMarks::default()});
+        let mut bridge=Self::new(start,runtime,SessionAuthority::Solo{frost,economy,story,marks:if identity.paged_ground_selected(){GlobalObjectMarks::new_paged()}else{GlobalObjectMarks::default()}});
         bridge.install_extended_owner(world,identity,time)?;
         Ok(bridge)
     }
@@ -1479,7 +1623,7 @@ impl GlobalSessionBridge {
         let network=GlobalCoopWorld::for_extended_network(start.profile,&economy,start.story_settings,world,identity.clone())?;
         let host=if local{GlobalCoopHost::bind_fresh_local_split(network,start.profile,start.terrain,frost,economy)?}
             else{GlobalCoopHost::bind_fresh_scoped(address,network,start.profile,start.terrain,frost,economy,scope)?};
-        let mut bridge=Self::new(start,runtime,SessionAuthority::Host{host,story,marks:GlobalObjectMarks::default()});
+        let mut bridge=Self::new(start,runtime,SessionAuthority::Host{host,story,marks:if identity.paged_ground_selected(){GlobalObjectMarks::new_paged()}else{GlobalObjectMarks::default()}});
         bridge.install_extended_owner(world,identity,time)?;
         Ok(bridge)
     }
@@ -1506,7 +1650,7 @@ impl GlobalSessionBridge {
     )->Result<Self,String>{
         Self::validate_compact_solo_start(start)?;
         identity.validate_base(start.profile,&core.economy,start.story_settings)?;
-        if !identity.compact_solo_storage()||identity.compact_network_storage()||world.epoch==0||world.profile!=identity.fingerprint()
+        if core.object_marks.is_paged()!=identity.paged_ground_selected()||!identity.compact_solo_storage()||identity.compact_network_storage()||world.epoch==0||world.profile!=identity.fingerprint()
             ||core.authority_profile!=world.profile||core.source_sequence!=core.story.last_source_sequence()
             ||identity.world_time_enabled()!=time.is_some()||core.economy.compact_paid_area_bits().is_none(){
             return Err("compact extended core/authority identity mismatch".into());
@@ -1555,7 +1699,7 @@ impl GlobalSessionBridge {
         Self::validate_compact_solo_start(start)?;
         if !local{scope.validate_bind(address)?;}
         identity.validate_base(start.profile,&core.economy,start.story_settings)?;
-        if !identity.compact_network_storage()||identity.compact_solo_storage()||identity.local_split_selected()!=local||world.epoch==0
+        if core.object_marks.is_paged()!=identity.paged_ground_selected()||!identity.compact_network_storage()||identity.compact_solo_storage()||identity.local_split_selected()!=local||world.epoch==0
             ||world.profile!=identity.fingerprint()||core.authority_profile!=world.profile
             ||core.source_sequence!=core.story.last_source_sequence()||identity.world_time_enabled()!=time.is_some()
             ||core.economy.compact_paid_area_bits().is_none(){
@@ -1994,6 +2138,82 @@ impl GlobalSessionBridge {
     /// physical building and revealed-field topology throughout peer life.
     pub(crate) fn host_industry_topology_locked(&self)->bool{
         self.industry_topology_enabled&&matches!(&self.authority,SessionAuthority::Host{host,..} if host.industry_topology_locked())
+    }
+    pub(crate) fn paged_ground_selected(&self)->bool{
+        self.story_wire_identity.as_ref().is_some_and(ExtendedProfileIdentity::paged_ground_selected)
+    }
+    pub(crate) fn topology_mutation_supported(&self)->bool{
+        self.paged_ground_selected()&&!self.local_split_selected()&&self.hd_combined_generator_network_terms().is_some()
+            &&self.role()==SessionRole::Host&&!self.hd_network_quarantined()&&self.fault.is_none()
+    }
+    pub(crate) fn topology_mutation_pending(&self)->bool{self.topology_mutation.is_some()}
+    pub(crate) fn topology_mutation_claimed(&self,target:TopologyMutationTarget)->bool{
+        self.topology_mutation.is_some_and(|l|l.target==target&&l.claimed)
+    }
+    /// A price/placement quote changes no ledger or physical topology. Old
+    /// V17/V19 remain locked; new paged V19 permits current exact Host quote.
+    pub(crate) fn topology_mutation_quote_allowed(&self)->bool{
+        if !self.host_industry_topology_locked(){return self.topology_mutation.is_none();}
+        self.topology_mutation_supported()&&(self.host_industry_topology_binding().is_some_and(|b|self.host_industry_topology_control_ready(b))
+            ||self.topology_mutation.is_some_and(|l|self.topology_mutation_progress(l.target)==Ok(MutationProgress::Ready)))
+    }
+    pub(crate) fn begin_topology_mutation(&mut self,target:TopologyMutationTarget)->Result<MutationProgress,String>{
+        if matches!(target,TopologyMutationTarget::Station(_)){return Err("paid Station wing needs active-peer mirror proof; disconnect peer first".into());}
+        if self.topology_mutation.is_some(){return self.topology_mutation_progress(target);}
+        if !self.topology_mutation_supported()||self.hd_combined_station_rebind_pending().is_some(){return Err("selected mutable topology not ready".into());}
+        let binding=self.host_industry_topology_binding().ok_or("actual mutation peer no longer present")?;
+        let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("actual Host required for mutation".into());};
+        let request=host.begin_hd_combined_quiesce(binding)?;
+        self.host_configured.cancel_actor(crate::preview_coop::GUEST_PEER);
+        self.industry_topology_lease=Arc::new(());
+        self.topology_mutation=Some(TopologyMutationLease{target,binding,request,claimed:false});
+        Ok(MutationProgress::Waiting)
+    }
+    pub(crate) fn topology_mutation_progress(&self,target:TopologyMutationTarget)->Result<MutationProgress,String>{
+        let l=self.topology_mutation.ok_or("actual mutation request missing")?;
+        if l.target!=target||l.claimed||!self.topology_mutation_supported(){return Err("stale/foreign or already consumed mutation request".into());}
+        let SessionAuthority::Host{host,..}=&self.authority else{return Err("actual Host required for mutation".into());};
+        let Some((binding,q,acked))=host.hd_combined_quiesce()else{return Err("mutation peer disconnected or source retired".into());};
+        if (binding,q)!=(l.binding,l.request){return Err("foreign current mutation acknowledgement".into());}
+        Ok(if acked{MutationProgress::Ready}else{MutationProgress::Waiting})
+    }
+    /// Called only by the actual canonical owner after full physical and
+    /// financial revalidation. Returns false for the existing no-peer route.
+    /// A disconnected previously pending command is never silently admitted.
+    pub(crate) fn claim_topology_mutation(&mut self,target:TopologyMutationTarget)->Result<bool,String>{
+        if !self.host_industry_topology_locked()&&self.topology_mutation.is_none(){return Ok(false);}
+        if self.extended_active_frame.is_none()||self.topology_mutation_progress(target)?!=MutationProgress::Ready{return Err("mutation ACK/current authority frame missing".into());}
+        let lease=self.topology_mutation.as_mut().expect("validated mutation request");lease.claimed=true;Ok(true)
+    }
+    pub(crate) fn complete_topology_mutation(&mut self,target:TopologyMutationTarget)->Result<(),String>{
+        let l=self.topology_mutation.ok_or("claimed mutation missing")?;
+        if l.target!=target||!l.claimed{return Err("foreign unclaimed mutation completion".into());}
+        let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("actual Host required for mutation completion".into());};
+        host.finish_hd_combined_quiesce(l.binding,l.request,true)?;self.topology_mutation=None;Ok(())
+    }
+    pub(crate) fn cancel_topology_mutation(&mut self,target:TopologyMutationTarget)->Result<(),String>{
+        let Some(l)=self.topology_mutation else{return Ok(());};
+        if l.target!=target||l.claimed{return Err("foreign or already claimed mutation cancellation".into());}
+        if let SessionAuthority::Host{host,..}=&mut self.authority{
+            if host.hd_combined_quiesce().is_some_and(|(b,q,_)|(b,q)==(l.binding,l.request)){
+                host.finish_hd_combined_quiesce(l.binding,l.request,false)?;
+            }
+        }
+        self.topology_mutation=None;Ok(())
+    }
+    pub(crate) fn guest_topology_quiesce(&self)->Option<(SessionBinding,crate::transport::HdCombinedQuiesce,bool)>{
+        if !self.paged_ground_selected()||self.hd_combined_generator_network_terms().is_none(){return None;}
+        let SessionAuthority::Guest{guest}=&self.authority else{return None;};guest.hd_combined_guest_quiesce()
+    }
+    /// Native combined scene coordinator calls after actual retraction of
+    /// station/industry/robot roots and local input/camera grants. No packet
+    /// or speculative UI command can invoke this lower acknowledgement.
+    pub(crate) fn ack_guest_topology_quiesce(&mut self,b:SessionBinding,q:crate::transport::HdCombinedQuiesce)->Result<bool,String>{
+        if self.guest_topology_quiesce().is_none_or(|(expected,current,_)|(expected,current)!=(b,q))
+            ||self.guest_industry_topology_control_ready()||self.fault.is_some()||self.extended_active_frame.is_some(){return Err("foreign or live native mutation acknowledgement".into());}
+        self.industry_topology_lease=Arc::new(());self.guest_hd_dynamic_native=None;
+        let SessionAuthority::Guest{guest}=&mut self.authority else{return Err("actual Guest required for mutation ACK".into());};
+        guest.ack_hd_combined_guest_quiesce(b,q)
     }
     pub(crate) fn host_industry_topology_binding(&self)->Option<SessionBinding>{
         if !self.industry_topology_enabled||self.fault.is_some(){return None;}
@@ -2738,7 +2958,7 @@ impl GlobalSessionBridge {
         if self.hd_network_guest_recovering(){return None;}
         match &self.authority {
             SessionAuthority::Solo { marks, .. } | SessionAuthority::Host { marks, .. } => {
-                Some(marks.snapshot())
+                (!marks.is_paged()).then(||marks.snapshot())
             }
             SessionAuthority::Guest { guest } => self
                 .guest_objects
@@ -2762,7 +2982,7 @@ impl GlobalSessionBridge {
         let SessionAuthority::Host { host, .. } = &self.authority else {
             return None;
         };
-        host.object_sent_frontier()
+        if self.paged_ground_selected(){self.paged_host_aux.last_objects.map(|(_,source,rev)|(source,rev))}else{host.object_sent_frontier()}
     }
     pub fn object_wire_error(&self) -> Option<&str> {
         self.object_wire_error.as_deref()
@@ -2775,6 +2995,7 @@ impl GlobalSessionBridge {
         terrain: Arc<ForestTerrain>,
         layout: Arc<ForestLayout>,
     ) -> Result<(), String> {
+        let paged=self.paged_ground_selected();
         let SessionAuthority::Guest { guest } = &mut self.authority else {
             return Err("only guest may opt into object replication".into());
         };
@@ -2786,13 +3007,13 @@ impl GlobalSessionBridge {
             self.guest_objects = Some(GuestObjectState {
                 terrain,
                 layout,
-                replica: None,
+                replica: None,paged,
             });
         }
         if let Some(binding) = self.guest_binding {
             let state = self.guest_objects.as_mut().unwrap();
             state.bind(binding)?;
-            if guest.surface().is_some() && !guest.object_replication_enabled() {
+            if !paged&&guest.surface().is_some()&&!guest.object_replication_enabled(){
                 guest.enable_object_replication()?;
             }
         }
@@ -2863,7 +3084,7 @@ impl GlobalSessionBridge {
         if self.hd_network_quarantined()||self.hd_network_guest_recovering(){return None;}
         if self.fault.is_some(){return None;}
         let SessionAuthority::Guest{guest}=&self.authority else{return None;};
-        self.story_inbox.as_ref()?.view(guest.story_binding()?,guest.sequence()?)
+        self.story_inbox.as_ref()?.view(if self.paged_ground_selected(){self.guest_binding?}else{guest.story_binding()?},guest.sequence()?)
     }
     pub(crate) fn story_wire_error(&self)->Option<&str>{self.story_wire_error.as_deref()}
     /// Call from the native after-owner-finalizer / after Guest poll boundary
@@ -2871,7 +3092,54 @@ impl GlobalSessionBridge {
     /// from canonical gameplay, never a fatal bridge or paid transport error.
     /// No new tick, payout or trusted client request; one demand-coalesced
     /// full snapshot at most every two seconds, cached at an unchanged source.
+    fn sync_selected_paged_transport(&mut self,terrain:&ForestTerrain,layout:&ForestLayout)->Result<(),String>{
+        if self.local_split_selected()||self.role()==SessionRole::Solo{return Ok(());}
+        if self.fault.is_some()||self.extended_active_frame.is_some(){return Ok(());}
+        let identity=self.story_wire_identity.as_ref().ok_or("actual paged profile unavailable")?;
+        let binding=match &self.authority{
+            SessionAuthority::Host{host,..}=>host.industry_topology_active_binding(),
+            SessionAuthority::Guest{..}=>self.guest_binding,_=>None,
+        };
+        let Some(binding)=binding else{self.paged_host_aux=HostPagedAux::default();self.paged_guest_aux=GuestPagedAux::default();if let Some(inbox)=&mut self.story_inbox{inbox.invalidate();}return Ok(());};
+        if identity.fingerprint()!=binding.world.profile||!identity.compact_network_storage()||!identity.paged_ground_selected(){return Err("foreign selected paged authority".into());}
+        if self.story_context.as_ref().is_none_or(|c|c.binding()!=binding){
+            if let Some(old)=self.story_context.as_ref(){old.check_layout(layout).map_err(|e|e.to_string())?;self.story_context=Some(old.for_binding(binding).map_err(|e|e.to_string())?);}
+            else{
+                match &self.authority{
+                    SessionAuthority::Host{host,..}=>identity.validate_base(&self.profile,host.economy(),&self.story_settings)?,
+                    SessionAuthority::Guest{..}=>{let cfg=ForestEconomy::load_for_extended(&self.asset_root,self.extended_configured_heat)?;identity.validate_base(&self.profile,&cfg,&self.story_settings)?;},_=>{}
+                }
+                self.story_context=Some(StoryWireContext::new_paged_checked(binding,&self.profile,terrain,layout,&self.story_settings,identity.fingerprint()).map_err(|e|e.to_string())?);
+            }
+        }
+        let ctx=self.story_context.as_ref().ok_or("actual paged story context missing")?;
+        match &mut self.authority{
+            SessionAuthority::Host{host,story,marks}=>self.paged_host_aux.sync(host,story,marks,ctx),
+            SessionAuthority::Guest{guest}=>{
+                if self.story_inbox.is_none(){self.story_inbox=Some(GuestStoryInbox::new_paged(binding).map_err(|e|e.to_string())?);}
+                let state=self.guest_objects.as_mut().ok_or("selected paged Guest requires actual frozen object layout")?;
+                self.paged_guest_aux.sync(guest,ctx,layout,state,self.story_inbox.as_mut().expect("actual selected story inbox"))
+            },_=>Ok(())
+        }
+    }
     pub(crate) fn sync_story_transport(&mut self,terrain:&ForestTerrain,layout:&ForestLayout){
+        // Mandatory selected auxiliary recovery runs before HD scene release
+        // and independently of optional map/visit demand. No old parser fallback.
+        if self.paged_ground_selected(){
+            let result=self.sync_selected_paged_transport(terrain,layout);
+            self.story_wire_error=result.err();self.object_wire_error=self.story_wire_error.clone();
+            if self.story_wire_error.is_some(){
+                if let Some(inbox)=&mut self.story_inbox{inbox.invalidate();}
+                match &mut self.authority{
+                    SessionAuthority::Guest{guest}=>{guest.disconnect();self.guest_binding=None;self.hd_network_released=false;
+                        if self.hd_network_lifetime.is_some(){self.hd_network_lifetime=Some(Arc::new(()));}self.paged_guest_aux=GuestPagedAux::default();},
+                    SessionAuthority::Host{host,..}=>{if let Some(binding)=host.industry_topology_active_binding(){let _=host.abort_paged_aux(binding);}self.paged_host_aux=HostPagedAux::default();self.topology_mutation=None;},
+                    _=>{},
+                }
+                self.industry_topology_lease=Arc::new(());self.industry_view_lease=Arc::new(());
+            }
+            return;
+        }
         if self.hd_network_quarantined(){return;}
         if self.fault.is_some()||self.extended_active_frame.is_some(){
             if let Some(inbox)=&mut self.story_inbox{inbox.invalidate();}return;
@@ -3719,7 +3987,7 @@ impl GlobalSessionBridge {
                     _ => {}
                 }
             }
-            if self.guest_objects.is_some()
+            if self.guest_objects.as_ref().is_some_and(|s|!s.paged)
                 && self.guest_binding.is_some()
                 && guest.surface().is_some()
                 && !guest.object_replication_enabled()

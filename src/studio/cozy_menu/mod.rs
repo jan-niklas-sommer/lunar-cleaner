@@ -189,7 +189,7 @@ impl ForestSizeRead{
     }
 }
 fn may_open_creation(role:ForestFreshRole,size:Option<ForestSizeRead>)->bool{
-    role.ready()||role==ForestFreshRole::Occupied&&size.is_some_and(|r|r.valid()&&r.can_choose)
+    role.ready()||matches!(role,ForestFreshRole::Occupied|ForestFreshRole::Unavailable)&&size.is_some_and(|r|r.valid()&&r.can_choose)
 }
 /// Only actual applied graphics profile and master gain, supplied by the
 /// existing native visual/audio owner. Absent in the isolated Studio proof.

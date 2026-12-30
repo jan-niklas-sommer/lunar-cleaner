@@ -44,7 +44,11 @@ pub(crate) use compact_extended::{CompactExtendedCheckpointRead,CompactExtendedL
     COMPACT_EXTENDED_HOST_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_V15_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_V16_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_COMBINED_GENERATOR_V19_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_COMBINED_LOCAL_SPLIT_CHECKPOINT_EXTENSION,validated_compact_extended_network_identity,
     capture_compact_extended_host_checkpoint,load_selected_compact_extended_host_checkpoint,
     load_compact_extended_host_checkpoint_successor,
-    write_compact_extended_host_checkpoint,write_compact_extended_host_checkpoint_new};
+    write_compact_extended_host_checkpoint,write_compact_extended_host_checkpoint_new,
+    PagedExtendedMode,validated_paged_compact_extended_identity,capture_paged_compact_extended_checkpoint,
+    capture_paged_compact_extended_host_checkpoint,load_selected_paged_compact_extended_checkpoint,
+    load_paged_compact_extended_checkpoint_successor,write_paged_compact_extended_checkpoint,
+    PAGED_EXTENDED_SOLO_EXTENSION,PAGED_EXTENDED_HOST_EXTENSION,PAGED_EXTENDED_LOCAL_SPLIT_EXTENSION};
 
 
 use crate::global_movement::jetpack::{FrozenJetpackProfile,ConfirmedJetpackReserve,JetpackReserveRecord};
@@ -670,7 +674,7 @@ impl SharedExternalLedger {
     /// asserted by the caller or a subset of the recorded purchases.
     fn prove(
         &self,industry:Option<&IndustryState>,research:Option<&GlobalResearch>,
-        garage:Option<(&ValidatedGarageLedger,&FleetProfiles)>,station:Option<&FrozenStationSelection>,
+        garage:Option<(&ValidatedGarageLedger,&FleetProfiles)>,fleet_research:FleetResearchFactors,station:Option<&FrozenStationSelection>,
         jetpack_profile:Option<&FrozenJetpackProfile>,jetpack:Option<JetpackReserveRecord>,economy:&ForestEconomy,owned:&[usize],
         source:u64,frame:Option<u64>,
     )->Result<(ValidatedExternalSpend,Option<StationSnapshot>,Option<JetpackSnapshot>),String> {
@@ -689,7 +693,7 @@ impl SharedExternalLedger {
         {
             return Err("research state not equal to full canonical external order ledger".into());
         }
-        self.reconcile_garage(garage,paid_research_machine_factors(research)?,industry.and_then(IndustryState::storage_power_evidence))?;
+        self.reconcile_garage(garage,fleet_research,industry.and_then(IndustryState::storage_power_evidence))?;
         let stage=self.validated_station(station,research,source,frame)?;
         let jetpack=self.validated_jetpack(jetpack_profile,jetpack,economy,owned,source,frame)?;
         let total=self.orders.iter().map(|r|r.euros).sum::<f64>()+self.garage_charge_total;
@@ -753,6 +757,14 @@ pub(crate) fn paid_research_machine_factors(research:Option<&GlobalResearch>)->R
         None=>Ok(FleetResearchFactors::default()),
         Some(state)=>{let e=state.effects();FleetResearchFactors::new(e.machine_storage_capacity,e.machine_drive_efficiency)}
     }
+}
+/// In the separately selected paged robot-power domain, the existing paid
+/// Engineering factor reduces genuine robot draw rather than nonexistent
+/// player batteries. Vehicle ledger/pose terms remain rank-zero, including
+/// the Host/Gast V6 envelope. Historical profiles retain exact old semantics.
+pub(crate) fn paid_fleet_factors_for_profiles(profiles:&ExtendedProfiles,research:Option<&GlobalResearch>)->Result<FleetResearchFactors,String>{
+    if profiles.paged_robot_research_selected(){Ok(FleetResearchFactors::default())}
+    else{paid_research_machine_factors(research)}
 }
 /// V6 wire car terms are the immutable base range. Until ranks have their
 /// real peer-proven effect version, only an actual local Solo fleet may use
@@ -950,6 +962,7 @@ pub struct ExtendedProfiles {
     // Independently selected original HD on-foot compact network only.
     pub(crate) network_hd_scene:Option<FrozenNormalSceneTerms>,
     pub(crate) local_split:bool,
+    pub(crate) paged_ground:bool, // explicit separate durable/wire role only
 }
 /// One explicit selected actual source check, shared by prepared native
 /// selection and detached identity validation. No fallback to old models.
@@ -960,6 +973,10 @@ pub(crate) fn load_verified_generator_terms(root:&Path)->Result<FrozenGasGenerat
     Ok(terms)
 }
 impl ExtendedProfiles{
+    pub(crate) fn paged_robot_research_selected(&self)->bool{
+        self.paged_ground&&self.industry.as_ref().is_some_and(IndustrySettings::robot_power_enabled)
+            &&self.robot_track_profile().is_some()&&self.fleet.as_ref().is_some_and(FleetProfiles::energy_free_players)
+    }
     pub(crate) fn generator_terms(&self)->Option<FrozenGasGeneratorTerms>{self.industry.as_ref().and_then(IndustrySettings::generator_terms)}
     /// Original combined V17/V19 share the one HD scene, Station, Fleet,
     /// Tracks, Jetpack, compact storage and mandatory topology. A partial
@@ -1330,7 +1347,8 @@ fn capture_extended_sections(
     let generator=profiles.generator_terms().filter(|_|profiles.hd_combined_generator_network_selected())
         .map(FrozenGasGeneratorTerms::frozen_identity_bytes).transpose()?;
     if identity.hd_combined_network_terms().is_some()!=combined_network
-        ||identity.hd_combined_generator_network_terms()!=generator.as_deref()||identity.local_split_selected()!=profiles.local_split{
+        ||identity.hd_combined_generator_network_terms()!=generator.as_deref()||identity.local_split_selected()!=profiles.local_split
+        ||identity.paged_ground_selected()!=profiles.paged_ground{
         return Err("foreign combined HD checkpoint profile/generator terms".into());
     }
     let hd_selection=profiles.network_hd_scene.as_ref().map(|s|(s.homebase_selection(),s.tree_profile_tag()));
@@ -1389,7 +1407,11 @@ fn capture_extended_sections(
             return Err("captured research profile differs from extended immutable terms".into());
         }
     }
-    let machine=paid_research_machine_factors(parts.research)?;
+    let machine=paid_fleet_factors_for_profiles(profiles,parts.research)?;
+    if profiles.paged_robot_research_selected(){
+        parts.industry.ok_or("selected paid robot industry missing")?
+            .validate_robot_efficiency(parts.research.map_or(1.,|r|r.effects().machine_drive_efficiency))?;
+    }
     validate_machine_mode(expected_mode,profiles,machine)?;
     validate_scanner_rank(parts.research,profiles,context.profile.identity(),witness)?;
     validate_robot_rank(parts.research,profiles,expected_mode,context.profile.identity(),witness)?;
@@ -1398,7 +1420,7 @@ fn capture_extended_sections(
         return Err("storage power capture requires exact actual Solo capability".into());
     }
     let time=parts.time.map(|t|t.snapshot());
-    let (proof,station,jetpack)=parts.ledger.prove(parts.industry,parts.research,parts.garage.zip(profiles.fleet.as_ref()),
+    let (proof,station,jetpack)=parts.ledger.prove(parts.industry,parts.research,parts.garage.zip(profiles.fleet.as_ref()),machine,
         profiles.station.as_ref(),profiles.jetpack.as_ref(),parts.jetpack,economy,&tool_indices(economy),frontier,time.map(|t|t.confirmed_frame))?;
     if let Some((stage,selection))=station.zip(profiles.station.as_ref()){
         if !witness.confirmed_saved_station(stage.stage,selection,frost){
@@ -1818,8 +1840,11 @@ fn validate_robot_rank(research:Option<&GlobalResearch>,profiles:&ExtendedProfil
         ||!witness.confirmed_generator_profile(forest,profiles.generator_terms()){
         return Err("actual selected original gas generator profile/import or authority differs".into());
     }
-    if research.is_some_and(|r|r.rank(global_research::ResearchTrack::Robotics)>0)
-        &&(mode!=AuthorityMode::NormalSolo||profiles.industry.is_none()||!witness.confirmed_robot_consumer(forest)){
+    let actual_robot_rank=research.is_some_and(|r|r.rank(global_research::ResearchTrack::Robotics)>0
+        ||profiles.paged_robot_research_selected()&&r.rank(global_research::ResearchTrack::Engineering)>0);
+    if actual_robot_rank
+        &&(mode!=AuthorityMode::NormalSolo&&!profiles.paged_robot_research_selected()
+            ||profiles.industry.is_none()||!witness.confirmed_robot_consumer(forest)){
         return Err("paid Robotics requires actual native Solo robot consumer".into());
     }
     Ok(())
@@ -1936,12 +1961,16 @@ fn restore_extended_domains(
         .map(|(b,p)|GlobalResearch::restore_chunk(b,p,&old_owner)).transpose()?;
     // Derive the effective machine capacity from the validated paid rank;
     // no untrusted multiplier in the snapshot and no purchase/charge replay.
-    let machine=paid_research_machine_factors(research.as_ref())?;
+    let machine=paid_fleet_factors_for_profiles(profiles,research.as_ref())?;
+    if profiles.paged_robot_research_selected(){
+        industry.as_ref().ok_or("selected restored robot industry missing")?
+            .validate_robot_efficiency(research.as_ref().map_or(1.,|r|r.effects().machine_drive_efficiency))?;
+    }
     validate_machine_mode(mode,profiles,machine)?;
     validate_scanner_rank(research.as_ref(),profiles,context.profile.identity(),witness)?;
     validate_robot_rank(research.as_ref(),profiles,mode,context.profile.identity(),witness)?;
     let garage=cp.garage.zip(profiles.fleet.as_ref()).map(|(g,f)|g.restore(f,machine)).transpose()?;
-    let (proof,station,jetpack)=ledger.prove(industry.as_ref(),research.as_ref(),garage.as_ref().zip(profiles.fleet.as_ref()),
+    let (proof,station,jetpack)=ledger.prove(industry.as_ref(),research.as_ref(),garage.as_ref().zip(profiles.fleet.as_ref()),machine,
         profiles.station.as_ref(),profiles.jetpack.as_ref(),cp.jetpack.and_then(|s|s.local),&prepared.economy,&prepared.owned,
         frontier,raw_time.map(|t|t.confirmed_frame))?;
     if station!=cp.station{return Err("saved station stage differs from exact canonical paid orders".into());}

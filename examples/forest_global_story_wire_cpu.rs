@@ -1,5 +1,7 @@
 //! E249 focused host story wire and confirmed guest map CPU gate.
 #![allow(dead_code)]
+#[path = "../src/forest_planet/global_paged_replica.rs"]
+mod global_paged_replica;
 #[path = "../src/forest_planet/global_checkpoint.rs"]
 mod global_checkpoint;
 #[path = "../src/forest_planet/global_decor_render.rs"]

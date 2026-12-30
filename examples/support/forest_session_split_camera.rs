@@ -13,7 +13,8 @@ use std::collections::{BTreeMap,BTreeSet};
 const HOST_BODY_LAYER:usize=51;    // visible only to P2
 const PARTNER_BODY_LAYER:usize=52; // visible only to P1
 const PRIMARY_EGO_LAYER:usize=53;  // existing first-person hands/tools
-const SPLIT_LAYERS:[usize;3]=[HOST_BODY_LAYER,PARTNER_BODY_LAYER,PRIMARY_EGO_LAYER];
+use crate::split_observers::{PRIMARY_ROAD_LAYER,PARTNER_ROAD_LAYER};
+const SPLIT_LAYERS:[usize;5]=[HOST_BODY_LAYER,PARTNER_BODY_LAYER,PRIMARY_EGO_LAYER,PRIMARY_ROAD_LAYER,PARTNER_ROAD_LAYER];
 const MAX_LAYER_NODES:usize=32_768;
 
 #[derive(Component)]
@@ -156,7 +157,7 @@ impl SplitHud{
         let metrics=format!("{}: {:.2}   |   {}: {:.2} m²",
             lang.text("Gemeinsames Geld","Shared funds"),view.shared_balance,
             lang.text("Gemeinsam aufgetaut","Shared thawed"),view.shared_area_m2);
-        let near=lang.text("Lokaler Koop · innerhalb von 10 m bleiben · zu Fuß","Local co-op · stay within 10 m · on foot");
+        let near=lang.text("Lokaler Koop: eine gemeinsame Welt; Spieler 2 zu Fuß","Local co-op: one shared world; Player 2 on foot");
         let text=if shop_open{
             let quote=input.and_then(|i|i.partner_shop_read()).map_or_else(
                 ||lang.text("Werkzeugangebot wird bestätigt …","Awaiting confirmed tool offer …").to_owned(),
@@ -190,6 +191,18 @@ fn restore_layer(world:&mut World,entity:Entity,write:LayerWrite){
     if let Ok(mut e)=world.get_entity_mut(entity){
         if let Some(previous)=write.previous{e.insert(previous);}else{e.remove::<RenderLayers>();}
     }
+}
+/// The actual installed exclusive road may outlive a temporarily waiting
+/// or cleared P2 camera. Keep the primary mesh illuminated and visible in
+/// the ordinary primary world view until that exact road is replaced.
+fn actual_road_layer(world:&World,layer:usize)->bool{
+    let Some(roads)=world.get_resource::<NativeDecorRoad>()else{return false;};
+    let row=if layer==PRIMARY_ROAD_LAYER{roads.joined.as_ref()}else if layer==PARTNER_ROAD_LAYER{roads.peer_joined.as_ref()}else{return false;};
+    row.is_some_and(|(entity,mesh,_)|
+        world.get::<RenderLayers>(*entity)==Some(&RenderLayers::layer(layer))
+        &&world.get::<Mesh3d>(*entity).is_some_and(|m|m.0==*mesh)
+        &&world.get::<Visibility>(*entity)==Some(&Visibility::Inherited)
+        &&world.get_resource::<Assets<Mesh>>().is_some_and(|a|a.get(mesh).is_some()))
 }
 fn strip_split(layers:RenderLayers)->RenderLayers{
     SPLIT_LAYERS.into_iter().fold(layers,|value,layer|value.without(layer))
@@ -229,13 +242,17 @@ struct SplitState{
     host_avatar:Option<GlobalPlayerAvatar>,partner_avatar:Option<GlobalPlayerAvatar>,
     borrowed_host:Option<Entity>,borrowed_partner:Option<Entity>,
     layers:BTreeMap<Entity,LayerWrite>,
+    fallback_road_layers:BTreeMap<Entity,LayerWrite>,
 }
 impl SplitState{
     fn sync_layers(&mut self,world:&mut World,primary:Entity)->Result<(),String>{
         let mut desired=BTreeMap::new();
         let current=world.get::<RenderLayers>(primary).cloned().unwrap_or_default();
+        let primary_road=actual_road_layer(world,PRIMARY_ROAD_LAYER);
+        let peer_road=actual_road_layer(world,PARTNER_ROAD_LAYER);
         if current.intersects(&RenderLayers::layer(0)){
-            desired.insert(primary,current.with(PARTNER_BODY_LAYER).with(PRIMARY_EGO_LAYER));
+            let ordinary=current.without(PARTNER_ROAD_LAYER).without(PRIMARY_ROAD_LAYER).with(PARTNER_BODY_LAYER).with(PRIMARY_EGO_LAYER);
+            desired.insert(primary,if primary_road{ordinary.with(PRIMARY_ROAD_LAYER)}else{ordinary});
         }
         // Original P1-only viewmodels remain single-instance.
         let ego_roots={
@@ -254,7 +271,11 @@ impl SplitState{
             for (entity,layers) in query.iter(world){
                 let value=layers.cloned().unwrap_or_default();
                 if value.intersects(&RenderLayers::layer(0)){
-                    desired.insert(entity,SPLIT_LAYERS.into_iter().fold(value,RenderLayers::with));
+                    let mut value=value.without(PRIMARY_ROAD_LAYER).without(PARTNER_ROAD_LAYER)
+                        .with(HOST_BODY_LAYER).with(PARTNER_BODY_LAYER).with(PRIMARY_EGO_LAYER);
+                    if primary_road{value=value.with(PRIMARY_ROAD_LAYER);}
+                    if peer_road{value=value.with(PARTNER_ROAD_LAYER);}
+                    desired.insert(entity,value);
                 }
             }
         }
@@ -312,6 +333,41 @@ impl SplitState{
         update(world,&mut self.partner_avatar,GUEST_BODY_ASSET,PARTNER_BODY_LAYER,Some(view.pose),self.borrowed_partner)?;
         Ok(())
     }
+    fn clear_fallback_road_layers(&mut self,world:&mut World){
+        for (entity,write) in std::mem::take(&mut self.fallback_road_layers){restore_layer(world,entity,write);}
+    }
+    fn sync_fallback_road_layers(&mut self,world:&mut World){
+        let mut desired=BTreeMap::new();
+        if actual_road_layer(world,PRIMARY_ROAD_LAYER){
+            // Never make a hidden Fieldbook/menu camera render the world.
+            let visible_primary={
+                let mut cameras=world.query_filtered::<(Entity,&Camera,Option<&RenderLayers>),With<GlobalCamera>>();
+                cameras.single(world).ok().and_then(|(entity,camera,layer)|{
+                    let layer=layer.cloned().unwrap_or_default();
+                    (camera.is_active&&layer.intersects(&RenderLayers::layer(0))).then_some((entity,layer))
+                })
+            };
+            if let Some((entity,layer))=visible_primary{
+                desired.insert(entity,layer.with(PRIMARY_ROAD_LAYER));
+                let mut lights=world.query_filtered::<(Entity,Option<&RenderLayers>),Or<(With<DirectionalLight>,With<PointLight>,With<SpotLight>)>>();
+                for (e,layer) in lights.iter(world){
+                    let layer=layer.cloned().unwrap_or_default();
+                    if layer.intersects(&RenderLayers::layer(0)){desired.insert(e,layer.with(PRIMARY_ROAD_LAYER));}
+                }
+            }
+        }
+        let stale=self.fallback_road_layers.keys().filter(|e|!desired.contains_key(e)).copied().collect::<Vec<_>>();
+        for entity in stale{if let Some(write)=self.fallback_road_layers.remove(&entity){restore_layer(world,entity,write);}}
+        for (entity,written) in desired{
+            let current=world.get::<RenderLayers>(entity).cloned();
+            if current.as_ref()==Some(&written){continue;}
+            if let Some(write)=self.fallback_road_layers.get_mut(&entity){
+                if current.as_ref()!=Some(&write.written){write.previous=current;}
+                write.written=written.clone();
+            }else{self.fallback_road_layers.insert(entity,LayerWrite{previous:current,written:written.clone()});}
+            if let Ok(mut e)=world.get_entity_mut(entity){e.insert(written);}
+        }
+    }
     fn clear(&mut self,world:&mut World){
         if let Some(hud)=self.hud.take(){let _=world.despawn(hud.root);}
         if let Some(partner)=self.partner.take(){let _=world.despawn(partner);}
@@ -335,6 +391,7 @@ impl SplitState{
         }
     }
     fn reconcile(&mut self,world:&mut World,view:SplitPartnerView<'_>)->Result<(),String>{
+        self.clear_fallback_road_layers(world);
         let primary=PrimaryRead::actual(world)?;
         let (top,bottom)=split_viewports(primary.size).ok_or("local split viewport is too small")?;
         let frame=world.get_resource::<Pilot>().ok_or("local split actual rebase unavailable")?.frame;
@@ -343,7 +400,10 @@ impl SplitState{
         let partner_order=primary.order.checked_add(1).ok_or("local split camera order overflow")?;
         // A confirmed pose can outlive a temporarily unavailable matching
         // contact/scene frame. Keep targeted waiting UI, not stale 3D.
-        let partner_layers=if view.controls_ready{RenderLayers::from_layers(&[0,HOST_BODY_LAYER])}else{RenderLayers::none()};
+        let partner_layers=if view.controls_ready{
+            let ordinary=RenderLayers::from_layers(&[0,HOST_BODY_LAYER]);
+            if actual_road_layer(world,PARTNER_ROAD_LAYER){ordinary.with(PARTNER_ROAD_LAYER)}else{ordinary}
+        }else{RenderLayers::none()};
         if let Some(previous)=&mut self.primary{
             if previous.entity!=primary.entity||!same_viewport(primary.viewport.as_ref(),Some(&previous.applied_viewport)){
                 return Err("actual primary camera/viewport changed outside local split ownership".into());
@@ -407,7 +467,7 @@ pub(super) fn sync(world:&mut World,partner:Option<SplitPartnerView<'_>>,active:
     result
 }
 pub(super) fn clear(world:&mut World){
-    if world.contains_resource::<SplitState>(){world.resource_scope(|world,mut state:Mut<SplitState>|state.clear(world));}
+    if world.contains_resource::<SplitState>(){world.resource_scope(|world,mut state:Mut<SplitState>|{state.clear(world);state.sync_fallback_road_layers(world);});}
 }
 
 #[cfg(test)]
@@ -443,7 +503,7 @@ mod tests{
     fn removing_owned_view_bits_preserves_menu_and_unrelated_layer(){
         assert_eq!(strip_split(RenderLayers::none()),RenderLayers::none());
         let ordinary=RenderLayers::from_layers(&[0,29]);
-        let changed=ordinary.clone().with(PARTNER_BODY_LAYER).with(PRIMARY_EGO_LAYER);
+        let changed=ordinary.clone().with(PARTNER_BODY_LAYER).with(PRIMARY_EGO_LAYER).with(PRIMARY_ROAD_LAYER);
         assert_eq!(strip_split(changed),ordinary);
     }
 }

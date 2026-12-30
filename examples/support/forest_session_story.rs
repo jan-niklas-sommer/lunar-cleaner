@@ -61,7 +61,7 @@ pub(super) fn selected_story_world(play:&NativeSessionPlay)->Option<replica::Wor
 }
 pub(super) fn optional_story_enabled(world:&World)->bool{
     world.get_resource::<NativeStorySession>().zip(world.get_resource::<NativeSessionPlay>())
-        .is_some_and(|(s,p)|s.active&&(compact_story_selected(p)||s.v7&&p.bridge.extended_world_identity().is_some()))
+        .is_some_and(|(s,p)|p.bridge.paged_ground_selected()||s.active&&(compact_story_selected(p)||s.v7&&p.bridge.extended_world_identity().is_some()))
 }
 /// Install once on the unified native session entry. After actual accepted
 /// owner dispatch AND its frame close; no second tick, time or decor driver.
@@ -87,6 +87,16 @@ fn guest_binding(play:&NativeSessionPlay)->Option<(replica::WorldIdentity,u64)>{
 /// allow a bounded renewal without requiring a fake exit and re-entry. No
 /// indefinite retry if the new view never arrives. Map demand is independent.
 fn story_transport(world:&mut World,state:&mut NativeStorySession,play:&mut NativeSessionPlay){
+    if play.bridge.paged_ground_selected(){
+        // Mandatory actual selected auxiliary seals, independent of optional
+        // visit/map demand and current visual/HD recovery readiness. This is
+        // the one closed-frame call; no second owner tick or scene unlock.
+        if play.bridge.role()==SessionRole::Guest{
+            let binding=guest_binding(play);if binding!=state.guest_binding{state.clear_view(world);state.world=None;state.last_sequence=None;state.guest_binding=binding;state.clear_visit();}
+        }
+        if let Some(view)=world.get_resource::<WorldView>(){play.bridge.sync_story_transport(&view.terrain,&view.layout);}
+        return;
+    }
     if !compact_story_selected(play)&&(!state.v7||play.bridge.extended_world_identity().is_none()){return;}
     if play.bridge.role()==SessionRole::Guest {
         let binding=guest_binding(play);
@@ -128,9 +138,10 @@ fn story_transport(world:&mut World,state:&mut NativeStorySession,play:&mut Nati
 }
 fn present(world:&mut World){
     world.resource_scope(|world,mut state:Mut<NativeStorySession>|{
-        if !state.active||!world.contains_resource::<NativeSessionPlay>(){state.clear_view(world);return;}
+        if !world.contains_resource::<NativeSessionPlay>(){state.clear_view(world);return;}
         world.resource_scope(|world,mut play:Mut<NativeSessionPlay>|{
-            // Optional network proof must work even when decor is temporarily
+            if !state.active&&!play.bridge.paged_ground_selected(){state.clear_view(world);return;}
+            // Selected mandatory paged proof and optional legacy proof work even when decor is temporarily
             // loading or the map is open. It uses only actual owner/frame.
             story_transport(world,&mut state,&mut play);
             // Actual guest poll has now finished. Do not retain a map drawn

@@ -28,6 +28,14 @@ const PEER_BYTES:usize=24;
 const MAX_NET_BYTES:usize=NET_HEADER+MAX_PEERS*PEER_BYTES;
 pub const MAX_COMPACT_CHECKPOINT_BYTES:usize=HEADER+MAX_WALLET_META_BYTES+MAX_STORY_BYTES
     +MAX_NET_BYTES+MAX_OBJECT_BYTES+MAX_COMPACT_FROST_CODEC_BYTES;
+// New explicit metadata-only inner frame. Old compact FRCMEXT1/FRCMEXH1
+// parser sizes, bytes and caps are unchanged. The last header slot is the
+// actual epoch, NOT a total ground payload length. Ground follows as a
+// separate complete bounded-frame FRPGF001 stream in the selected file.
+const PAGED_SOLO_META_MAGIC:[u8;8]=*b"FRPGCM01";
+const PAGED_HOST_META_MAGIC:[u8;8]=*b"FRPGCH01";
+pub(crate) const MAX_PAGED_CORE_METADATA_BYTES:usize=HEADER+MAX_WALLET_META_BYTES+MAX_STORY_BYTES+MAX_NET_BYTES+MAX_OBJECT_BYTES;
+
 
 #[derive(Clone,Debug,PartialEq,Serialize,Deserialize)]
 struct WalletMetadata{world:ForestWorldIdentity,wallet:ForestWallet}
@@ -408,6 +416,109 @@ fn decode_compact_core(
     Ok(CompactGlobalCheckpoint{prepared,metadata,area,story,network,objects,profile,source,configured,extended})
 }
 
+fn paged_binding(read:&CompactCheckpointRead<'_>,world:WorldIdentity)->Result<crate::thaw::PagedFrostBinding,String>{
+    if !read.extended||world.epoch==0||world.profile!=read.profile
+        ||read.network.as_ref().is_some_and(|n|n.world!=world||n.sequence!=read.source){
+        return Err("paged core needs actual selected extended world/source".into());
+    }
+    let bits=read.area.bits();
+    Ok(crate::thaw::PagedFrostBinding{epoch:world.epoch,profile:world.profile,source:read.source,
+        paid_value_bits:bits.0,paid_correction_bits:bits.1})
+}
+/// Only bounded non-ground metadata. Wallet, original object/story rows and
+/// peer sequence retain all existing actual validation on read; no scalar
+/// snapshot or caller-authored raw amount is accepted here.
+pub(crate) fn encode_paged_extended_core_metadata(read:&CompactCheckpointRead<'_>,world:WorldIdentity)->Result<Vec<u8>,String>{
+    let binding=paged_binding(read,world)?;
+    if read.objects.is_some(){return Err("paged core requires separate actual paged object stream".into());}
+    let wallet=postcard::to_stdvec(&read.metadata).map_err(|e|e.to_string())?;
+    let story=postcard::to_stdvec(&read.story).map_err(|e|e.to_string())?;
+    let network=encode_net(read.network.as_ref())?;
+    let objects:Vec<u8>=Vec::new();
+    if wallet.is_empty()||wallet.len()>MAX_WALLET_META_BYTES||story.is_empty()||story.len()>MAX_STORY_BYTES
+        ||network.len()>MAX_NET_BYTES||objects.len()>MAX_OBJECT_BYTES{
+        return Err("paged core metadata bounds".into());
+    }
+    let total=HEADER+wallet.len()+story.len()+network.len()+objects.len();
+    let mut out=Vec::with_capacity(total);
+    out.extend(if read.network.is_some(){PAGED_HOST_META_MAGIC}else{PAGED_SOLO_META_MAGIC});
+    out.extend(SCHEMA.to_le_bytes());out.extend((read.configured as u16).to_le_bytes());
+    for v in [read.profile,read.source,binding.paid_correction_bits,wallet.len()as u64,story.len()as u64,
+        network.len()as u64,objects.len()as u64,world.epoch,0]{out.extend(v.to_le_bytes());}
+    out.extend(wallet);out.extend(story);out.extend(network);out.extend(objects);
+    let sum=frame_sum(&out);out[CHECKSUM_AT..HEADER].copy_from_slice(&sum.to_le_bytes());Ok(out)
+}
+pub(crate) fn write_paged_extended_ground(read:&CompactCheckpointRead<'_>,world:WorldIdentity,w:&mut dyn std::io::Write)->Result<(),String>{
+    crate::thaw::write_paged_frost(w,read.frost,paged_binding(read,world)?)
+}
+pub(crate) fn verify_paged_extended_ground(read:&CompactCheckpointRead<'_>,world:WorldIdentity,r:&mut dyn std::io::Read)->Result<(),String>{
+    crate::thaw::verify_paged_frost_against(r,paged_binding(read,world)?,read.frost)
+}
+/// Explicit new actual selected outer profile and role must have been
+/// chosen first. Decode each ground page into one detached sparse owner,
+/// then independently prove real physical ledger, regional/story/source,
+/// full object rows and paid bits before allowing typed external restore.
+pub(crate) fn decode_paged_extended_core(
+    bytes:&[u8],ground:&mut dyn std::io::Read,context:&CheckpointContext<'_>,configured:bool,
+    expectation:CheckpointExpectation,world:WorldIdentity,
+)->Result<CompactGlobalCheckpoint,String>{
+    let host=matches!(expectation.authority,AuthorityExpectation::Host(_));
+    let magic=if host{PAGED_HOST_META_MAGIC}else{PAGED_SOLO_META_MAGIC};
+    if world.epoch==0||world.profile==0||bytes.len()<HEADER||bytes.len()>MAX_PAGED_CORE_METADATA_BYTES
+        ||bytes[..8]!=magic||u16::from_le_bytes(bytes[8..10].try_into().unwrap())!=SCHEMA
+        ||u16::from_le_bytes(bytes[10..12].try_into().unwrap())!=configured as u16{
+        return Err("foreign paged core metadata/role/capability".into());
+    }
+    let(profile,source)=(at64(bytes,12),at64(bytes,20));
+    if profile!=world.profile||at64(bytes,68)!=world.epoch||source<expectation.minimum_source_sequence
+        ||matches!(expectation.authority,AuthorityExpectation::Host(Some(w))if w!=world){
+        return Err("foreign paged actual epoch/profile/source".into());
+    }
+    let mut ends=[HEADER;5];
+    for(i,limit) in [MAX_WALLET_META_BYTES,MAX_STORY_BYTES,MAX_NET_BYTES,MAX_OBJECT_BYTES].into_iter().enumerate(){
+        let n=usize::try_from(at64(bytes,36+8*i)).map_err(|_|"paged metadata size overflow")?;
+        if n>limit||i<2&&n==0{return Err("paged core metadata bounds".into());}
+        ends[i+1]=ends[i].checked_add(n).ok_or("paged metadata size overflow")?;
+    }
+    if ends[4]!=bytes.len()||at64(bytes,CHECKSUM_AT)!=frame_sum(bytes){
+        return Err("paged metadata exact length/checksum differs".into());
+    }
+    let _terrain=context_terrain(context)?;
+    let economy=ForestEconomy::load_for_extended(context.asset_root,configured)?;
+    let metadata:WalletMetadata=postcard_exact(&bytes[ends[0]..ends[1]],"paged wallet metadata")?;
+    metadata.world.validate()?;
+    if &metadata.world!=context.profile.identity()||metadata.wallet.sandbox{return Err("foreign paged wallet world/role".into());}
+    let _=ForestWalletCatalog::validate_wallet(&metadata.wallet,configured)?;
+    let area=CompactPaidArea::from_bits((metadata.wallet.paid_area_m2.to_bits(),at64(bytes,28)))?;
+    let network=decode_net(&bytes[ends[2]..ends[3]],source,profile,expectation)?;
+    if network.as_ref().is_some_and(|n|n.world!=world)||host!=network.is_some(){return Err("foreign paged network role/world".into());}
+    let snapshot:StorySnapshot=postcard_exact(&bytes[ends[1]..ends[2]],"paged story")?;
+    if ends[3]!=ends[4]{return Err("paged core cannot embed historical object snapshot".into());}
+    let bits=area.bits();
+    let frost=crate::thaw::read_paged_frost(ground,crate::thaw::PagedFrostBinding{epoch:world.epoch,profile,source,
+        paid_value_bits:bits.0,paid_correction_bits:bits.1},metadata.world.radius_m,context.profile.face_resolution())?;
+    validate_physical(context,&metadata,area,&frost,&snapshot,configured,source)?;
+    validate_network(network.as_ref(),profile,source,area,&frost,expectation)?;
+    let story=GlobalStoryAdapter::restore_host(context.layout,&frost,context.story_settings,snapshot,metadata.wallet.paid_area_m2).map_err(|e|e.to_string())?;
+    if story.last_source_sequence()!=source{return Err("paged story source frontier mismatch".into());}
+    let objects=GlobalObjectMarks::new_paged();
+    let prepared=prepare_compact_global_wallet(context.profile,frost,&metadata.wallet,economy,configured)?;
+    Ok(CompactGlobalCheckpoint{prepared,metadata,area,story,network,objects,profile,source,configured,extended:true})
+}
+
+/// Only the same detached paged envelope can install the separately
+/// sealed actual original object rows; old snapshot parsers cannot use it.
+pub(crate) fn attach_paged_extended_objects(cp:&mut CompactGlobalCheckpoint,objects:GlobalObjectMarks)->Result<(),String>{
+    let prior=cp.objects.pin_paged_cut().map_err(|e|format!("{e:?}"))?;
+    if !cp.extended||!objects.is_paged()||prior.count()!=0||prior.revision()!=0{
+        return Err("foreign or already attached actual paged object stream".into());
+    }
+    cp.objects=objects;Ok(())
+}
+pub(crate) fn paged_extended_objects(cp:&CompactGlobalCheckpoint)->Result<&GlobalObjectMarks,String>{
+    if !cp.extended||!cp.objects.is_paged(){return Err("actual paged object rows unavailable".into());}
+    Ok(&cp.objects)
+}
 fn detach_checked_wallet(checkpoint:&CompactGlobalCheckpoint)->Result<ForestEconomy,String>{
     if checkpoint.extended{return Err("compact external wallet requires actual typed ledger proof".into());}
     let p=&checkpoint.prepared;let w=&checkpoint.metadata.wallet;
@@ -507,6 +618,20 @@ fn compare_compact_core_successor(old:&CompactGlobalCheckpoint,new:&CompactGloba
 fn validate_read_successor(old:&CompactCheckpointRead<'_>,new:&CompactGlobalCheckpoint)->Result<(),String>{
     if old.extended||new.extended{return Err("compact extended successor also needs typed ledger monotonicity".into());}
     compare_read_successor(old,new)
+}
+/// Monotone previous actual file against the immutable live candidate.
+pub(crate) fn validate_compact_extended_previous_to_read(old:&CompactGlobalCheckpoint,new:&CompactCheckpointRead<'_>)->Result<(),String>{
+    if !old.extended||!new.extended{return Err("foreign paged extended core successor".into());}
+    if !old.objects.is_paged()||new.objects.is_some(){return Err("paged ground successor needs separate actual object proof".into());}
+    let story=checked_story(old)?;
+    compare_successor(detached_successor_read(old,&story,None),live_successor_read(new))
+}
+pub(crate) fn validate_paged_extended_read_successor(old:&CompactCheckpointRead<'_>,new:&CompactGlobalCheckpoint)->Result<(),String>{
+    if !old.extended||!new.extended||old.objects.is_some()||!new.objects.is_paged(){
+        return Err("foreign paged ground successor; object proof must remain separate".into());
+    }
+    let story=checked_story(new)?;
+    compare_successor(live_successor_read(old),detached_successor_read(new,&story,None))
 }
 pub(crate) fn validate_compact_extended_read_successor(old:&CompactCheckpointRead<'_>,new:&CompactGlobalCheckpoint)->Result<(),String>{
     if !old.extended||!new.extended{return Err("foreign compact extended live core successor".into());}
@@ -712,6 +837,21 @@ mod tests{
         economy.record_compact_confirmed_receipt(receipt.into_area_m2(),a.bits(),b.bits()).unwrap();
         story.accept_host_delta_with_frontier(delta.sequence,host.surface(),&delta.frost,&before.unwrap(),economy.area()).unwrap();
         let read=capture_compact_extended_host_core(&context,host.surface(),&economy,&story,&host,None,true,profile_token).unwrap();
+        // Same actual accepted Host receipt, wallet and regions through the
+        // new paged core (outer selected identity tested independently).
+        let metadata=encode_paged_extended_core_metadata(&read,world).unwrap();
+        let mut ground=Vec::new();
+        write_paged_extended_ground(&read,world,&mut ground).unwrap();
+        verify_paged_extended_ground(&read,world,&mut std::io::Cursor::new(&ground)).unwrap();
+        let paged=decode_paged_extended_core(&metadata,&mut std::io::Cursor::new(&ground),&context,true,
+            CheckpointExpectation::host(Some(world),host.sequence()),world).unwrap();
+        validate_compact_extended_encoded_capture(&read,&paged).unwrap();
+        validate_compact_extended_previous_to_read(&paged,&read).unwrap();
+        assert_eq!(paged.extended_host_core_parts().unwrap().5,world);
+        assert!(decode_compact_extended_host_core(&metadata,&context,true,CheckpointExpectation::host(Some(world),0),
+            limits(),MAX_COMPACT_CHECKPOINT_BYTES,profile_token).is_err());
+        assert!(decode_paged_extended_core(&metadata,&mut std::io::Cursor::new(&ground[..ground.len()-1]),&context,true,
+            CheckpointExpectation::host(Some(world),0),world).is_err());
         let bytes=encode_compact_extended_host_core(&read,limits(),MAX_COMPACT_CHECKPOINT_BYTES).unwrap();
         assert_eq!(&bytes[..8],&EXTENDED_HOST_CORE_MAGIC);
         assert!(encode_compact_extended_core(&read,limits(),MAX_COMPACT_CHECKPOINT_BYTES).is_err());

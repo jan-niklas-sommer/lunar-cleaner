@@ -485,6 +485,31 @@ fn publish_static(world:&mut World){
     })();
     if let Some(read)=read{world.insert_resource(read);}
 }
+/// V23 acknowledges only after actual native old paid scene retraction.
+/// Keep immutable original asset terms and single scene owners so the next
+/// monotone challenge can re-stage normally. Do not invent a local ACK.
+fn quiesce_guest_paid_scene(world:&mut World)->Result<bool,String>{
+    let Some((binding,q,acked))=world.get_resource::<NativeSessionPlay>().and_then(|p|p.bridge.guest_topology_quiesce())else{return Ok(false);};
+    if acked{return Ok(true);}
+    if !world.contains_resource::<WorldView>()||!world.contains_resource::<CombinedStationScene>()
+        ||!world.contains_resource::<CombinedIndustryScene>()||!world.contains_resource::<GuestHdCombinedTopologyRead>(){
+        return Err("actual old Guest paid scene retraction owners unavailable".into());
+    }
+    world.remove_resource::<CombinedStaticRead>();
+    world.resource_scope(|w,mut stations:Mut<CombinedStationScene>|w.resource_scope(|w,mut view:Mut<WorldView>|stations.clear(w,&mut view)))?;
+    world.resource_scope(|w,mut industry:Mut<CombinedIndustryScene>|industry.clear(w));
+    if world.contains_resource::<native_robots::RobotPresentation>(){world.resource_scope(|w,mut robots:Mut<native_robots::RobotPresentation>|robots.invalidate_combined_guest(w));}
+    world.resource_scope(|w,mut play:Mut<NativeSessionPlay>|{
+        if play.bridge.guest_topology_quiesce()!=Some((binding,q,false))||play.bridge.guest_industry_topology_control_ready(){return Err("actual selected retired Guest request changed".into());}
+        if w.contains_resource::<GuestHdCombinedDynamicRead>(){w.resource_scope(|_,mut read:Mut<GuestHdCombinedDynamicRead>|read.clear(&mut play.bridge));}
+        w.resource_scope(|_,mut read:Mut<GuestHdCombinedTopologyRead>|read.revoke(&mut play.bridge))?;
+        play.queued=None;play.door_offer=false;play.revoke_jetpack_input();play.mouse_look.disarm();
+        if let Some(mut pilot)=w.get_resource_mut::<Pilot>(){pilot.captured=false;}
+        let mut query=w.query_filtered::<&mut CursorOptions,With<PrimaryWindow>>();
+        if let Ok(mut cursor)=query.single_mut(w){cursor.visible=true;cursor.grab_mode=CursorGrabMode::None;}
+        play.bridge.ack_guest_topology_quiesce(binding,q)?;Ok::<_,String>(())
+    })?;Ok(true)
+}
 /// After the existing authority finalizer and real original mesh/visibility
 /// publication. Maintain the paid support, ACK/Grant only from the actual
 /// matching request. Quarantined paths are handled by advance_pending.
@@ -499,7 +524,7 @@ pub(super) fn maintain(world:&mut World){
             let request=world.get_resource::<ExtendedSessionOwner>().ok_or("actual V17 Host owner missing")?
                 .pending_hd_combined_topology_native_request(&world.resource::<NativeSessionPlay>().bridge)?;
             host_live(world,request.as_ref())
-        },SessionRole::Guest=>guest_step(world,false),SessionRole::Solo=>Err("foreign V17 runtime role".into()),
+        },SessionRole::Guest=>if quiesce_guest_paid_scene(world)?{Ok(false)}else{guest_step(world,false)},SessionRole::Solo=>Err("foreign V17 runtime role".into()),
     }})();
     match result{
         Ok(true)=>{

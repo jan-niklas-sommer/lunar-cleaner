@@ -27,6 +27,17 @@ use super::{
     },
 };
 use crate::global_world_time::WorldTimeSnapshot;
+use crate::transport::global_paged_replica::{self as paging,PagedFrame,PagedKind,PagedLane,PagedTransfer,PagedReplicaSender,PagedReplicaReceiver,PagedReplicaCompleted,PagedFrostSeal};
+const PAGED_CATCHUP_BYTES:usize=8*1024*1024;
+const PAGED_AUX_QUEUE:usize=4;
+fn same_cut(a:PagedTransfer,b:PagedTransfer)->bool{a.binding==b.binding&&a.transfer_id==b.transfer_id&&a.base_sequence==b.base_sequence&&a.source_sequence==b.source_sequence}
+fn paged_object_delta_binding(bytes:&[u8],binding:SessionBinding)->bool{
+    bytes.starts_with(b"FRPODL01")&&bytes.len()>=88&&bytes.len()<=paging::PAGED_FRAME_MAX
+        && [binding.world.epoch,binding.world.profile,binding.peer,binding.session].into_iter().enumerate()
+            .all(|(i,n)|bytes[8+i*8..16+i*8]==n.to_le_bytes())
+}
+struct PagedHostTransfer{sender:PagedReplicaSender,aux_released:bool,catchup:VecDeque<(u64,Vec<u8>)>,bytes:usize,overflow:bool,delivered:u64,last_send:Option<Instant>}
+
 use bevy::{math::DVec3, prelude::Resource};
 use std::{
     collections::VecDeque, fmt, io,
@@ -420,6 +431,11 @@ impl Link {
         }
         result
     }
+    /// Paged stop-and-wait retains exact pending bytes across temporary
+    /// reliable queue congestion; no optional/coalescing transport lane.
+    fn try_send_paged_reliable(&self,connection:u64,bytes:Vec<u8>)->bool{
+        !self.local_selected()&&self.outbound.reserve(bytes).ok().is_some_and(|frame|self.tx.try_send(Outgoing{connection,frame}).is_ok())
+    }
     fn try_send_action_subscription(&self,connection:u64,bytes:Vec<u8>)->bool{
         bytes.len()<=transport::MAX_ACTION_GUEST_WIRE_BYTES&&self.outbound.reserve(bytes).ok().is_some_and(|frame|
             self.tx.try_send(Outgoing{connection,frame}).is_ok())
@@ -721,6 +737,10 @@ fn connection_loop(
                 if transport::is_hd_combined_topology_frame(&bytes)&&!transport::hd_combined_topology_frame_size_ok(&bytes){
                     return "Forest mandatory combined HD topology frame exceeds exact role/shape bound".into();
                 }
+                if transport::is_hd_combined_quiesce_frame(&bytes)&&!transport::hd_combined_quiesce_frame_size_ok(&bytes){
+                    return "Forest V23 mutation frame exceeds exact role/shape bound".into();
+                }
+                if (paging::is_paged_frame(&bytes)||bytes.starts_with(b"FRPODL01"))&&bytes.len()>paging::PAGED_FRAME_MAX{return "Forest paged frame exceeds exact bounded page size".into();}
                 if bytes.len() > receive_limit {
                     return "Forest receive message exceeds role limit".into();
                 }
@@ -1554,7 +1574,8 @@ impl HostIndustryTopology{
 /// queue. Only the exact native owner proof may produce its Grant.
 #[derive(Default)]
 struct HostHdCombinedTopology{
-    selected:bool,last_serial:u64,
+    selected:bool,last_serial:u64,mutation_enabled:bool,last_mutation:u64,
+    quiesce:Option<(SessionBinding,transport::HdCombinedQuiesce,bool)>,
     offer:Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>,
     ack:Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>,
     grant:Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>,
@@ -1564,10 +1585,10 @@ struct HostHdCombinedTopology{
 impl HostHdCombinedTopology{
     fn clear(&mut self){
         if let Some(last)=self.dynamic_sent.pop_back(){self.dynamic_retired=Some(last);}
-        self.dynamic_sent.clear();self.dynamic_ack=None;self.offer=None;self.ack=None;self.grant=None;
+        self.dynamic_sent.clear();self.dynamic_ack=None;self.offer=None;self.ack=None;self.grant=None;self.quiesce=None;
     }
     fn ready(&self,binding:SessionBinding)->bool{
-        self.selected&&self.grant.is_some_and(|(b,c)|b==binding&&self.offer==Some((b,c))&&self.ack==Some((b,c))
+        self.selected&&self.quiesce.is_none()&&self.grant.is_some_and(|(b,c)|b==binding&&self.offer==Some((b,c))&&self.ack==Some((b,c))
             &&self.dynamic_ack.is_some_and(|f|f.challenge==c))
     }
     fn dynamic_known(&self,frontier:transport::HdCombinedDynamicFrontier)->bool{
@@ -1578,6 +1599,12 @@ impl HostHdCombinedTopology{
     }
     fn accept_ack(&mut self,b:SessionBinding,c:transport::HdCombinedTopologyChallenge){
         if self.selected&&self.offer==Some((b,c)){self.ack=Some((b,c));}
+    }
+    fn accept_quiesce_ack(&mut self,b:SessionBinding,q:transport::HdCombinedQuiesce){
+        if self.mutation_enabled&&self.quiesce==Some((b,q,false)){self.quiesce=Some((b,q,true));}
+    }
+    fn retired_mutation_controls(&self,b:SessionBinding)->bool{
+        self.mutation_enabled&&self.last_mutation>0&&!self.ready(b)
     }
 }
 #[derive(Resource)]
@@ -1614,6 +1641,7 @@ pub struct PreviewCoopHost {
     industry_view_claim:Option<SessionBinding>,industry_view_attempt:Option<Instant>,
     industry_topology:HostIndustryTopology,
     hd_combined_topology:HostHdCombinedTopology,
+    paged_enabled:bool,paged_start:Option<u64>,paged_serial:u64,paged_transfer:Option<PagedHostTransfer>,paged_last_sent:u64,paged_aux:VecDeque<Vec<u8>>,
     story_attempt:Option<Instant>,
     pose_sequence: u64,
     last_pose_tick: u64,
@@ -1858,6 +1886,7 @@ impl PreviewCoopHost {
             industry_view_supported:false,industry_view_requested:false,industry_view_claim:None,industry_view_attempt:None,
             industry_topology:HostIndustryTopology::default(),
             hd_combined_topology:HostHdCombinedTopology::default(),
+            paged_enabled:false,paged_start:None,paged_serial:0,paged_transfer:None,paged_last_sent:0,paged_aux:VecDeque::new(),
             action_supported:false,action_requested:false,pending_object_actions:VecDeque::new(),
             remote_breath_supported:false,remote_breath_binding:None,remote_breath_pending:None,
             remote_tools:HostRemoteTools::default(),
@@ -2062,16 +2091,16 @@ impl PreviewCoopHost {
         }
         self.industry_topology.selected=true;Ok(())
     }
-    pub(crate) fn install_hd_combined_topology_support(&mut self,world:WorldIdentity)->Result<(),String>{
+    pub(crate) fn install_hd_combined_topology_support(&mut self,world:WorldIdentity,mutation_enabled:bool)->Result<(),String>{
         if world!=self.ticket.world||self.active.is_some()||self.industry_topology.selected||self.hd_combined_topology.selected
             ||self.compact_authority().is_none()||self.compact_extended_configured.is_none(){
             return Err("V17 requires inactive actual compact combined HD Host".into());
         }
-        self.hd_combined_topology.selected=true;Ok(())
+        self.hd_combined_topology.selected=true;self.hd_combined_topology.mutation_enabled=mutation_enabled;Ok(())
     }
     pub(crate) fn industry_topology_locked(&self)->bool{(self.industry_topology.selected||self.hd_combined_topology.selected)&&self.active.is_some()}
     pub(crate) fn industry_topology_control_ready(&self,binding:SessionBinding)->bool{
-        self.active_binding()==Some(binding)&&if self.hd_combined_topology.selected{self.hd_combined_topology.ready(binding)}
+        self.active_binding()==Some(binding)&&(!self.paged_enabled||self.paged_live())&&if self.hd_combined_topology.selected{self.hd_combined_topology.ready(binding)}
             else{self.industry_topology.ready(binding)}
     }
     fn reset_industry_topology(&mut self){
@@ -2130,7 +2159,7 @@ impl PreviewCoopHost {
         }Ok(false)
     }
     pub(crate) fn hd_combined_topology_offer_needed(&self)->Option<SessionBinding>{
-        if !self.hd_combined_topology.selected||self.hd_combined_topology.offer.is_some()||!self.world_time_enabled{return None;}
+        if !self.hd_combined_topology.selected||self.paged_enabled&&!self.paged_live()||self.hd_combined_topology.quiesce.is_some()||self.hd_combined_topology.offer.is_some()||!self.world_time_enabled{return None;}
         self.active_binding()
     }
     pub(crate) fn publish_hd_combined_topology_offer(&mut self,binding:SessionBinding,source:u64,frame:u64,revision:u64,stamp:u64,
@@ -2198,9 +2227,33 @@ impl PreviewCoopHost {
     pub(crate) fn revoke_hd_combined_topology(&mut self,binding:SessionBinding)->Result<bool,String>{
         let Some((id,current))=self.active else{return Ok(false);};
         if !self.hd_combined_topology.selected||current!=binding{return Err("foreign combined topology revoke".into());}
+        if self.hd_combined_topology.quiesce.is_some(){return Ok(false);}
         let old=self.offered_hd_combined_topology();self.reset_industry_topology();
         if let Some((b,c))=old{self.link.send(id,transport::encode_hd_combined_topology_host_message(b,
             transport::HdCombinedTopologyHostMessage::Revoke(c)).map_err(error)?)?;return Ok(true);}Ok(false)
+    }
+    /// Only actual selected V19+ matching socket with a current old native
+    /// grant. Reliable request is enqueued before retiring that grant; no
+    /// paid command is admitted until exact ACK and native current recheck.
+    pub(crate) fn begin_hd_combined_quiesce(&mut self,b:SessionBinding)->Result<transport::HdCombinedQuiesce,String>{
+        let(id,current)=self.active.ok_or("actual mutation peer unavailable")?;
+        if !self.hd_combined_topology.mutation_enabled||self.local_split_selected()||current!=b||!self.hd_combined_topology.ready(b)
+            ||self.hd_combined_topology.quiesce.is_some(){return Err("current granted V19 mutation peer required".into());}
+        let(_,challenge)=self.hd_combined_topology.grant.ok_or("old topology grant unavailable")?;
+        let serial=self.hd_combined_topology.last_mutation.checked_add(1).ok_or("mutation serial exhausted")?;
+        let q=transport::HdCombinedQuiesce{challenge,serial};
+        self.link.send(id,transport::encode_hd_combined_quiesce_request(b,q).map_err(error)?)?;
+        self.reset_industry_topology();self.hd_combined_topology.last_mutation=serial;
+        self.hd_combined_topology.quiesce=Some((b,q,false));self.local_partner_heat=false;
+        Ok(q)
+    }
+    pub(crate) fn hd_combined_quiesce(&self)->Option<(SessionBinding,transport::HdCombinedQuiesce,bool)>{
+        let row=self.hd_combined_topology.quiesce?;(self.active_binding()==Some(row.0)).then_some(row)
+    }
+    pub(crate) fn finish_hd_combined_quiesce(&mut self,b:SessionBinding,q:transport::HdCombinedQuiesce,require_ack:bool)->Result<(),String>{
+        let Some((binding,current,acked))=self.hd_combined_quiesce()else{return Err("mutation binding retired before completion".into());};
+        if (binding,current)!=(b,q)||require_ack&&!acked{return Err("foreign or unacknowledged mutation completion".into());}
+        self.hd_combined_topology.quiesce=None;Ok(())
     }
     pub(crate) fn install_industry_view_support(&mut self,world:WorldIdentity)->Result<(),String>{
         if world!=self.ticket.world||self.active.is_some()||self.industry_view_supported
@@ -2445,6 +2498,7 @@ impl PreviewCoopHost {
         self.close_current();Ok(())
     }
     fn close_current(&mut self) {
+        self.paged_transfer=None;self.paged_start=None;self.paged_aux.clear();
         self.fleet_lane=None;
         self.pose_enabled=false;
         self.object_enabled = false;
@@ -2478,12 +2532,95 @@ impl PreviewCoopHost {
             _=>false,
         }
     }
+    pub(crate) fn install_paged_ground_support(&mut self,world:WorldIdentity)->Result<(),String>{
+        if self.paged_enabled||self.active.is_some()||self.local_split_selected()||world!=self.ticket.world||self.compact_authority().is_none(){return Err("explicit inactive actual compact paged Host required".into());}
+        self.paged_enabled=true;Ok(())
+    }
+    pub(crate) fn prepare_paged_ground(&mut self)->Result<bool,String>{
+        let Some(base)=self.paged_start else{return Ok(false);};
+        let binding=self.active_binding().ok_or("actual paged peer unavailable")?;
+        if !self.paged_enabled||self.paged_transfer.is_some(){return Err("foreign current paged cut creation".into());}
+        let id=self.paged_serial.checked_add(1).ok_or("paged cut serial exhausted")?;
+        let sender=PagedReplicaSender::new(binding,id,base,&self.replica).map_err(error)?;let delivered=sender.meta().sequence;
+        self.paged_serial=id;self.paged_start=None;self.paged_aux.clear();
+        self.paged_transfer=Some(PagedHostTransfer{sender,aux_released:false,catchup:VecDeque::new(),bytes:0,overflow:false,delivered,last_send:None});Ok(true)
+    }
+    /// Failure of a selected same-cut auxiliary transfer revokes only the
+    /// authenticated peer. The shared paid owner/listener remains available
+    /// for a fresh join; no silently substituted historical snapshot.
+    pub(crate) fn abort_paged_aux(&mut self,binding:SessionBinding)->Result<(),String>{
+        if !self.paged_enabled||self.active_binding()!=Some(binding){return Err("foreign selected paged peer abort".into());}
+        self.close_current();Ok(())
+    }
+    pub(crate) fn paged_sender(&self)->Option<&PagedReplicaSender>{self.paged_transfer.as_ref().map(|t|&t.sender)}
+    pub(crate) fn paged_ground_seal(&self)->Option<PagedFrostSeal>{self.paged_sender()?.seal()}
+    pub(crate) fn take_paged_aux(&mut self)->Option<Vec<u8>>{self.paged_aux.pop_front()}
+    pub(crate) fn send_paged_aux(&self,bytes:&[u8])->Result<bool,String>{
+        let (id,b)=self.active.ok_or("actual paged peer unavailable")?;let seal=self.paged_ground_seal().ok_or("actual paged ground ACK unavailable")?;
+        let f=PagedFrame::parse(bytes).map_err(error)?;
+        if f.transfer.binding!=b||!same_cut(f.transfer,seal.transfer())||f.transfer.lane==PagedLane::Frost||f.kind==PagedKind::Ack{return Err("foreign paged auxiliary offer".into());}
+        Ok(self.link.try_send_paged_reliable(id,bytes.to_vec()))
+    }
+    pub(crate) fn release_paged_aux(&mut self,ground:PagedTransfer)->Result<(),String>{
+        let t=self.paged_transfer.as_mut().ok_or("actual paged Host cut missing")?;
+        if t.sender.seal().is_none_or(|s|s.transfer()!=ground)||t.aux_released{return Err("foreign or repeated paged Host auxiliary release".into());}
+        t.aux_released=true;Ok(())
+    }
+    pub(crate) fn paged_live(&self)->bool{self.paged_enabled&&self.active.is_some()&&self.paged_start.is_none()&&self.paged_transfer.is_none()}
+    pub(crate) fn request_paged_resnapshot(&mut self)->Result<(),String>{
+        if !self.paged_live(){return Err("actual live paged peer required for new cut".into());}
+        let base=self.paged_last_sent;self.reset_industry_topology();self.paged_start=Some(base);Ok(())
+    }
+    pub(crate) fn send_paged_object_delta(&self,bytes:&[u8])->Result<bool,String>{
+        let(id,b)=self.active.ok_or("actual paged peer unavailable")?;
+        if !self.paged_enabled||!paged_object_delta_binding(bytes,b){return Err("foreign selected paged object delta".into());}
+        if !self.paged_live(){return Ok(false);}Ok(self.link.try_send_paged_reliable(id,bytes.to_vec()))
+    }
+    fn tick_paged_ground(&mut self)->Result<(),String>{
+        let Some((id,_))=self.active else{return Ok(());};let Some(t)=self.paged_transfer.as_mut()else{return Ok(());};
+        if t.sender.seal().is_none(){
+            if t.last_send.is_none_or(|at|at.elapsed()>=Duration::from_millis(250)){
+                if let Some(frame)=t.sender.frame().map_err(error)?{if self.link.try_send_paged_reliable(id,frame.to_vec()){t.last_send=Some(Instant::now());}}
+            }return Ok(());
+        }
+        if !t.aux_released{return Ok(());}
+        if t.overflow{
+            let base=t.delivered;self.paged_last_sent=base;self.paged_transfer=None;self.paged_aux.clear();self.paged_start=Some(base);return Ok(());
+        }
+        if let Some((seq,bytes))=t.catchup.front(){
+            if self.link.try_send_paged_reliable(id,bytes.clone()){t.delivered=*seq;t.bytes-=bytes.len();t.catchup.pop_front();}
+        }
+        if t.catchup.is_empty(){self.paged_last_sent=t.delivered;self.paged_transfer=None;self.paged_aux.clear();}
+        Ok(())
+    }
     pub(crate) fn compact_authority(&self)->Option<&FrostHost>{
         self.replica.compact_paid_area().map(|_|&self.replica)
     }
     fn send_compact_active(&mut self,encode:impl FnOnce(SessionBinding,&FrostHost)->Result<Vec<u8>,transport::WireError>)->Result<(),String>{
         let Some((id,binding))=self.active else{return Ok(());};
         if self.local_split_selected(){return Ok(());}
+        if self.paged_start.is_some(){return Ok(());} // next exact closed cut includes all meanwhile changes
+        if let Some(t)=self.paged_transfer.as_mut(){
+            if !t.overflow{match encode(binding,&self.replica){
+                Ok(bytes) if t.catchup.len()<512&&t.bytes.checked_add(bytes.len()).is_some_and(|n|n<=PAGED_CATCHUP_BYTES)=>{
+                    t.bytes+=bytes.len();t.catchup.push_back((self.replica.sequence(),bytes));
+                }
+                _=>{t.overflow=true;t.catchup.clear();t.bytes=0;}
+            }}
+            return Ok(());
+        }
+        if self.paged_enabled{
+            // A legal paid owner mutation may exceed the old compact delta
+            // envelope or encounter temporary reliable queue backpressure.
+            // Never drop it or close/mislabel the authoritative frontier: a
+            // fresh same-world cut includes every not-yet-delivered mutation.
+            if encode(binding,&self.replica).ok().is_some_and(|bytes|self.link.try_send_paged_reliable(id,bytes)){
+                self.paged_last_sent=self.replica.sequence();
+            }else{
+                self.request_paged_resnapshot()?;
+            }
+            return Ok(());
+        }
         let result=encode(binding,&self.replica).map_err(error).and_then(|b|self.link.send(id,b));
         if result.is_err(){self.close_current();}
         result
@@ -2884,6 +3021,8 @@ impl PreviewCoopHost {
         self.last_pose_tick = 0;
         self.last_pose_at = None;
         self.guest_gate.aim = None;self.local_partner_heat=false;self.local_partner_action_sequence=0;
+        self.hd_combined_topology.last_mutation=0;self.paged_transfer=None;self.paged_start=None;self.paged_aux.clear();self.paged_last_sent=0;
+        if self.paged_enabled{self.paged_start=Some(0);return Ok(binding);}
         if self.local_split_selected(){
             self.object_enabled=true;self.world_time_enabled=true;
             if let Some(lane)=self.fleet_lane.as_mut(){lane.subscribe(binding,transport::FleetSubscription::SubscribeHostFleetPose)?;}
@@ -2912,11 +3051,24 @@ impl PreviewCoopHost {
         if id != active {
             return Ok(None);
         }
+        if paging::is_paged_frame(bytes){
+            if !self.paged_enabled{return Err("unsolicited selected paged Host traffic".into());}
+            let frame=PagedFrame::parse(bytes).map_err(error)?;
+            if frame.transfer.binding!=binding||frame.kind!=PagedKind::Ack{return Err("foreign paged Host acknowledgement".into());}
+            let Some(t)=self.paged_transfer.as_mut()else{return Ok(None);};
+            if !same_cut(frame.transfer,t.sender.transfer()){return Ok(None);}
+            if frame.transfer.lane==PagedLane::Frost{if t.sender.acknowledge(bytes).map_err(error)?{t.last_send=None;}}
+            else if t.sender.seal().is_some()&&!t.aux_released&&!self.paged_aux.iter().any(|b|b==bytes){
+                if self.paged_aux.len()>=PAGED_AUX_QUEUE{return Err("paged auxiliary acknowledgement queue full".into());}self.paged_aux.push_back(bytes.to_vec());
+            }
+            return Ok(None);
+        }
         if transport::is_compact_frost_frame(bytes){
             if self.compact_authority().is_none(){return Err("unsolicited compact paid lane on historical authority".into());}
             self.assert_ledger(economy)?;
             let request=transport::decode_compact_resume_request(binding,bytes).map_err(error)?;
             self.reset_industry_view_binding();self.reset_industry_topology();
+            if self.paged_enabled{self.paged_transfer=None;self.paged_aux.clear();self.paged_start=Some(request.after_sequence());return Ok(None);}
             self.send_compact_active(|binding,host|transport::encode_compact_resync_snapshot(binding,host,&request,transport::COMPACT_WIRE_FROST_LIMITS))?;
             return Ok(None);
         }
@@ -2940,6 +3092,11 @@ impl PreviewCoopHost {
                     }
                 }
             }return Ok(None);
+        }
+        if transport::is_hd_combined_quiesce_frame(bytes){
+            if !self.hd_combined_topology.mutation_enabled{return Err("unsolicited V23 paid-topology acknowledgement".into());}
+            let q=transport::decode_hd_combined_quiesce_ack(binding,bytes).map_err(error)?;
+            self.hd_combined_topology.accept_quiesce_ack(binding,q);return Ok(None);
         }
         if transport::is_hd_combined_dynamic_frame(bytes){
             if !self.hd_combined_topology.selected{return Err("unsolicited combined dynamic Guest message".into());}
@@ -2993,7 +3150,8 @@ impl PreviewCoopHost {
             return Ok(None);
         }
         let request = transport::decode_guest(binding, bytes).map_err(error)?;
-        if !self.industry_topology_control_ready(binding)&&matches!(*request.request(),GuestRequest::Movement(_)|GuestRequest::Heat(_)){
+        let retired=self.hd_combined_topology.retired_mutation_controls(binding)||self.paged_enabled&&!self.paged_live();
+        if !self.industry_topology_control_ready(binding)&&!retired&&matches!(*request.request(),GuestRequest::Movement(_)|GuestRequest::Heat(_)){
             return Err("mandatory industry topology not granted; Guest controls refused".into());
         }
         if self.fleet_pose_capability()&&!self.fleet_peer_ready()
@@ -3031,6 +3189,9 @@ impl PreviewCoopHost {
                     accepted_through: intent.sequence,
                 })?;
                 self.guest_movement_sequence = intent.sequence;
+                // Reliable old input can precede the ACK. Preserve its exact
+                // ordered ingress frontier but retire every movement/look bit.
+                let intent=if retired{transport::GuestMovementIntent{forward:0.,right:0.,sprint:false,crouch:false,jump_pressed:false,yaw_rad:0.,pitch_rad:0.,..intent}}else{intent};
                 Ok(Some(HostEvent::Movement { binding, intent }))
             }
             GuestRequest::Resume { after_sequence } => {
@@ -3048,7 +3209,7 @@ impl PreviewCoopHost {
                 self.assert_ledger(economy)?;
                 let hint = DVec3::from_array(target_direction);
                 let mut resolution_error = None;
-                let grant = if let Some(router) = router.as_deref_mut() {
+                let grant = if retired{denied(hint,HeatDenial::NoTrustedContact)}else if let Some(router) = router.as_deref_mut() {
                     match router.resolve(binding, self.replica.surface(), economy) {
                         Ok(route) => routed_grant(
                             &self.guest_gate,
@@ -3267,7 +3428,8 @@ impl PreviewCoopHost {
             }
             return Ok(None);
         }
-        if !self.industry_topology_control_ready(binding)&&!matches!(request.request(),GuestEquipmentRequest::Refresh){
+        let retired=self.hd_combined_topology.retired_mutation_controls(binding)||self.paged_enabled&&!self.paged_live();
+        if !self.industry_topology_control_ready(binding)&&!retired&&!matches!(request.request(),GuestEquipmentRequest::Refresh){
             return Err("mandatory industry topology not granted; Guest equipment order/activation refused".into());
         }
         let lane=self.equipment.as_mut().filter(|e|e.binding==binding&&e.mode==mode&&e.serial>0).ok_or("equipment capability not negotiated/ready")?;
@@ -3283,7 +3445,7 @@ impl PreviewCoopHost {
         let index=usize::from(equipped.index);
         let hint_dir=match hint{ActionHint::NoEligible=>DVec3::Y,ActionHint::EligibleDirection(d)=>DVec3::from_array(d)};
         let configured=mode.configured()&&index>=DIRECT_COUNT;
-        let(route,read,configured_read)=if !pending&&!stale{
+        let(route,read,configured_read)=if !retired&&!pending&&!stale{
             if let Some(router)=router.as_deref_mut(){match router.resolve(binding,self.replica.surface(),economy){
                 Ok(route)=>(route,router.guest_equipment_action(binding,index),if configured{router.guest_configured_action(binding,equipped)}else{None}),
                 Err(_)=>(None,None,None),
@@ -3291,7 +3453,7 @@ impl PreviewCoopHost {
         }else{(None,None,None)};
         // A shop order cannot authorize a different mount mid-poll. Its real
         // mutation is deferred until the Host frame tail, so old input denies.
-        let grant=if pending||stale{denied(hint_dir,HeatDenial::UnownedTool)}else if configured{
+        let grant=if retired{denied(hint_dir,HeatDenial::NoTrustedContact)}else if pending||stale{denied(hint_dir,HeatDenial::UnownedTool)}else if configured{
             match(route,configured_read,hint){
                 (None,Some(ConfiguredGuestRead::NoContact),_)=>configured_guest_activation(&self.guest_gate,self.clock_s,economy,index),
                 (Some(route),Some(ConfiguredGuestRead::Contact),ActionHint::EligibleDirection(_)) if route.kind==HeatRouteKind::Configured&&route.aim.tool_index==index=>
@@ -3363,7 +3525,8 @@ impl PreviewCoopHost {
         observe:&mut Option<&mut dyn FnMut(&FrostSurface,&ReplicaDelta,&BeforeTiles)>,
         router:&mut Option<&mut dyn RoutedHostHeat>)->Result<Option<HostEvent>,String>{
         let request=transport::decode_action_request(binding,bytes).map_err(error)?;
-        if !self.industry_topology_control_ready(binding)&&matches!(request.request(),GuestActionRequest::Activate{..}){
+        let retired=self.hd_combined_topology.retired_mutation_controls(binding)||self.paged_enabled&&!self.paged_live();
+        if !self.industry_topology_control_ready(binding)&&!retired&&matches!(request.request(),GuestActionRequest::Activate{..}){
             return Err("mandatory industry topology not granted; Guest action refused".into());
         }
         let GuestActionRequest::Activate{hint,..}=request.request() else{
@@ -3376,7 +3539,7 @@ impl PreviewCoopHost {
         }
         self.assert_ledger(economy)?;
         let hint_dir=match hint{ActionHint::NoEligible=>DVec3::Y,ActionHint::EligibleDirection(d)=>DVec3::from_array(d)};
-        let (route,read)=if let Some(router)=router.as_deref_mut(){
+        let (route,read)=if retired{(None,None)}else if let Some(router)=router.as_deref_mut(){
             match router.resolve(binding,self.replica.surface(),economy){
                 Ok(route)=>(route,router.guest_direct_action(binding)),Err(_)=>(None,None),
             }
@@ -3498,6 +3661,7 @@ impl PreviewCoopHost {
                     Err(e) => {
                         self.link.close(id);
                         self.active = None;
+                        self.paged_transfer=None;self.paged_start=None;self.paged_aux.clear();
                         self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.reset_industry_topology();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
                         events.push(HostEvent::Error(e));
                     }
@@ -3516,6 +3680,7 @@ impl PreviewCoopHost {
                 NetEvent::Closed(id, reason) => {
                     if self.active.is_some_and(|(active, _)| active == id) {
                         self.active = None;
+                        self.paged_transfer=None;self.paged_start=None;self.paged_aux.clear();
                         self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.reset_industry_topology();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
                         self.guest_gate.aim = None;
                         events.push(HostEvent::Disconnected(reason));
@@ -3530,6 +3695,7 @@ impl PreviewCoopHost {
                 break;
             }
         }
+        if let Err(e)=self.tick_paged_ground(){self.close_current();events.push(HostEvent::Error(e));}
         if self.local_split_selected()&&std::mem::take(&mut self.local_partner_heat){
             if let Some((id,binding))=self.active.filter(|(_,b)|self.industry_topology_control_ready(*b)){
                 if let Some((equipped,mode))=self.equipment.as_ref().filter(|l|l.serial>0&&l.pending.is_none()).map(|l|(l.equipped,l.mode)){
@@ -3690,7 +3856,8 @@ impl GuestIndustryTopology{
 /// sender or Grant acceptance can be enabled by an unproved raw Offer.
 #[derive(Default)]
 struct GuestHdCombinedTopology{
-    selected:bool,last_serial:u64,
+    selected:bool,last_serial:u64,mutation_enabled:bool,last_mutation:u64,
+    quiesce:Option<(SessionBinding,transport::HdCombinedQuiesce,bool)>,
     offer:Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>,
     packet:Option<transport::HdCombinedTopologyOffer>,
     ack:Option<(SessionBinding,transport::HdCombinedTopologyChallenge)>,
@@ -3701,10 +3868,10 @@ struct GuestHdCombinedTopology{
 impl GuestHdCombinedTopology{
     fn clear(&mut self){
         if let Some(last)=self.dynamic.take(){self.dynamic_retired=Some(last);}
-        self.dynamic_ack=None;self.dynamic_ack_at=None;self.offer=None;self.packet=None;self.ack=None;self.grant=None;
+        self.dynamic_ack=None;self.dynamic_ack_at=None;self.offer=None;self.packet=None;self.ack=None;self.grant=None;self.quiesce=None;
     }
     fn ready(&self,binding:Option<SessionBinding>)->bool{
-        self.selected&&self.grant.is_some_and(|(b,c)|binding==Some(b)&&self.offer==Some((b,c))&&self.ack==Some((b,c))
+        self.selected&&self.quiesce.is_none()&&self.grant.is_some_and(|(b,c)|binding==Some(b)&&self.offer==Some((b,c))&&self.ack==Some((b,c))
             &&self.dynamic_ack.is_some_and(|f|f.challenge==c))
     }
     fn accept_grant(&mut self,b:SessionBinding,c:transport::HdCombinedTopologyChallenge){
@@ -3722,6 +3889,10 @@ impl GuestHdCombinedTopology{
     fn accept_offer(&mut self,p:transport::HdCombinedTopologyOffer){
         let b=p.binding();let c=p.challenge();
         if self.selected&&c.serial>self.last_serial{self.clear();self.last_serial=c.serial;self.offer=Some((b,c));self.packet=Some(p);}
+    }
+    fn accept_quiesce(&mut self,b:SessionBinding,q:transport::HdCombinedQuiesce)->bool{
+        if !self.mutation_enabled||q.serial<=self.last_mutation||self.offer!=Some((b,q.challenge))||!self.ready(Some(b)){return false;}
+        self.clear();self.last_mutation=q.serial;self.quiesce=Some((b,q,false));true
     }
 }
 #[derive(Resource)]
@@ -3760,6 +3931,9 @@ pub struct PreviewCoopGuest {
     industry_view_request_at:Option<Instant>,industry_view_received:Option<transport::IndustryViewPacket>,
     industry_topology:GuestIndustryTopology,
     hd_combined_topology:GuestHdCombinedTopology,
+    paged_enabled:bool,paged_transfer:Option<PagedTransfer>,paged_receiver:Option<PagedReplicaReceiver>,paged_completed:Option<PagedReplicaCompleted>,
+    paged_aux:VecDeque<Vec<u8>>,paged_object_deltas:VecDeque<Vec<u8>>,paged_ground_deltas:VecDeque<(Arc<ReplicaDelta>,BeforeTiles,FrostSurface)>,
+    paged_initial:bool,paged_recovered_event:bool,
     story_request_at:Option<Instant>,
     story_received:Option<(SessionBinding,u64,Vec<u8>)>,
     confirmed_pose: Option<HostPoseSnapshot>,
@@ -3808,6 +3982,8 @@ impl PreviewCoopGuest {
             industry_view_supported:false,industry_view_opted:false,industry_view_request_at:None,industry_view_received:None,
             industry_topology:GuestIndustryTopology::default(),
             hd_combined_topology:GuestHdCombinedTopology::default(),
+            paged_enabled:false,paged_transfer:None,paged_receiver:None,paged_completed:None,paged_aux:VecDeque::new(),paged_object_deltas:VecDeque::new(),paged_ground_deltas:VecDeque::new(),
+            paged_initial:false,paged_recovered_event:false,
             confirmed_pose: None,
             recovering: false,
             dead_reported: false,
@@ -4107,7 +4283,7 @@ impl PreviewCoopGuest {
         self.link.stop.store(true, Ordering::Release);
         self.link = link;
         self.ticket = ticket;
-        self.binding = None;
+        self.binding = None;self.clear_paged_guest();
         self.next_sequence = 1;
         self.last_heat = None;self.reset_action_binding();
         self.last_movement = None;
@@ -4127,7 +4303,7 @@ impl PreviewCoopGuest {
         Ok(())
     }
     pub fn disconnect(&mut self) {
-        self.explicitly_disconnected = true;
+        self.clear_paged_guest();self.explicitly_disconnected = true;
         self.link.stop.store(true, Ordering::Release);
         self.binding = None;
         self.pose_requested = false;
@@ -4203,10 +4379,10 @@ impl PreviewCoopGuest {
         }
         self.industry_topology.selected=true;Ok(())
     }
-    pub(crate) fn install_hd_combined_topology_support(&mut self,world:WorldIdentity)->Result<(),String>{
+    pub(crate) fn install_hd_combined_topology_support(&mut self,world:WorldIdentity,mutation_enabled:bool)->Result<(),String>{
         if world!=self.ticket.world||self.binding.is_some()||self.replica.is_some()||self.industry_topology.selected
             ||self.hd_combined_topology.selected||self.compact_shape.is_none(){return Err("V17 requires inactive actual compact combined HD Guest".into());}
-        self.hd_combined_topology.selected=true;Ok(())
+        self.hd_combined_topology.selected=true;self.hd_combined_topology.mutation_enabled=mutation_enabled;Ok(())
     }
     pub(crate) fn industry_topology_selected(&self)->bool{self.industry_topology.selected||self.hd_combined_topology.selected}
     pub(crate) fn industry_topology_control_ready(&self)->bool{
@@ -4256,7 +4432,18 @@ impl PreviewCoopGuest {
         self.link.send(1,transport::encode_hd_combined_topology_guest_message(binding,transport::HdCombinedTopologyGuestMessage::Ack(c)).map_err(error)?)?;
         self.hd_combined_topology.ack=Some((binding,c));Ok(true)
     }
+    pub(crate) fn hd_combined_guest_quiesce(&self)->Option<(SessionBinding,transport::HdCombinedQuiesce,bool)>{
+        let row=self.hd_combined_topology.quiesce?;(self.binding==Some(row.0)&&!self.recovering).then_some(row)
+    }
+    pub(crate) fn ack_hd_combined_guest_quiesce(&mut self,b:SessionBinding,q:transport::HdCombinedQuiesce)->Result<bool,String>{
+        let Some((current,request,ack))=self.hd_combined_guest_quiesce()else{return Err("actual selected mutation request unavailable".into());};
+        if (current,request)!=(b,q)||self.industry_topology_control_ready(){return Err("foreign or live mutation ACK".into());}
+        if ack{return Ok(false);}
+        self.link.send(1,transport::encode_hd_combined_quiesce_ack(b,q).map_err(error)?)?;
+        self.hd_combined_topology.quiesce=Some((b,q,true));Ok(true)
+    }
     pub(crate) fn revoke_hd_combined_topology(&mut self)->Result<bool,String>{
+        if self.hd_combined_topology.quiesce.is_some(){return Ok(false);}
         let old=self.hd_combined_topology.offer;self.hd_combined_topology.clear();
         let Some((b,c))=old.filter(|(b,_)|self.binding==Some(*b))else{return Ok(false);};
         self.link.send(1,transport::encode_hd_combined_topology_guest_message(b,transport::HdCombinedTopologyGuestMessage::Revoke(c)).map_err(error)?)?;Ok(true)
@@ -4556,12 +4743,72 @@ impl PreviewCoopGuest {
             changed_tiles: delta.frost.changed_tiles.iter().map(|t| t.key).collect(),
         }))
     }
+    pub(crate) fn install_paged_ground_support(&mut self,world:WorldIdentity)->Result<(),String>{
+        if self.paged_enabled||self.binding.is_some()||world!=self.ticket.world||self.compact_shape.is_none(){return Err("explicit inactive actual compact paged Guest required".into());}
+        self.paged_enabled=true;Ok(())
+    }
+    pub(crate) fn paged_completed(&self)->Option<&PagedReplicaCompleted>{self.paged_completed.as_ref()}
+    pub(crate) fn take_paged_aux(&mut self)->Option<Vec<u8>>{self.paged_aux.pop_front()}
+    pub(crate) fn take_paged_object_delta(&mut self)->Option<Vec<u8>>{self.paged_object_deltas.pop_front()}
+    pub(crate) fn take_paged_ground_delta(&mut self)->Option<(Arc<ReplicaDelta>,BeforeTiles,FrostSurface)>{self.paged_ground_deltas.pop_front()}
+    pub(crate) fn send_paged_aux(&self,bytes:&[u8])->Result<bool,String>{
+        let ground=self.paged_completed.as_ref().ok_or("actual paged Guest ground cut unavailable")?.seal().transfer();
+        let f=PagedFrame::parse(bytes).map_err(error)?;
+        if self.binding!=Some(ground.binding)||!same_cut(f.transfer,ground)||f.transfer.lane==PagedLane::Frost||f.kind!=PagedKind::Ack{return Err("foreign paged auxiliary acknowledgement".into());}
+        Ok(self.link.try_send_paged_reliable(1,bytes.to_vec()))
+    }
+    pub(crate) fn release_paged_aux(&mut self,ground:PagedTransfer)->Result<(),String>{
+        if !self.paged_enabled||!self.recovering||self.binding!=Some(ground.binding)||self.paged_completed.as_ref().is_none_or(|c|c.seal().transfer()!=ground)
+            ||self.sequence()!=Some(ground.source_sequence){return Err("foreign or repeated paged Guest auxiliary release".into());}
+        self.recovering=false;self.paged_recovered_event=true;self.paged_completed=None;self.paged_aux.clear();Ok(())
+    }
+    fn clear_paged_guest(&mut self){
+        self.paged_transfer=None;self.paged_receiver=None;self.paged_completed=None;self.paged_aux.clear();self.paged_object_deltas.clear();self.paged_ground_deltas.clear();
+        self.paged_initial=false;self.paged_recovered_event=false;
+    }
+    fn incoming_paged_ground(&mut self,bytes:&[u8])->Result<Option<GuestEvent>,String>{
+        if !self.paged_enabled{return Err("unsolicited actual selected paged Guest cut".into());}
+        let f=PagedFrame::parse(bytes).map_err(error)?;let t=f.transfer;
+        if t.binding.world!=self.ticket.world||t.binding.peer!=GUEST_PEER||f.kind==PagedKind::Ack{return Err("foreign paged Guest frame".into());}
+        if t.lane!=PagedLane::Frost{
+            let Some(ground)=self.paged_completed.as_ref().map(|c|c.seal().transfer()) else{return Ok(None);};
+            if self.binding!=Some(t.binding)||!same_cut(t,ground){return Ok(None);}
+            if !self.paged_aux.iter().any(|b|b==bytes){if self.paged_aux.len()>=PAGED_AUX_QUEUE{return Err("paged auxiliary data queue full".into());}self.paged_aux.push_back(bytes.to_vec());}
+            return Ok(None);
+        }
+        if self.paged_transfer!=Some(t){
+            if f.kind!=PagedKind::Manifest||f.index!=0{return Ok(None);}
+            let initial=self.binding.is_none();
+            if initial{if t.binding.session<=self.last_session||t.base_sequence!=0{return Err("stale or foreign selected paged welcome".into());}}
+            else if self.binding!=Some(t.binding)||self.sequence()!=Some(t.base_sequence)
+                ||self.paged_transfer.is_some_and(|old|t.transfer_id<=old.transfer_id){return Err("foreign current paged recovery base".into());}
+            let(radius,resolution)=self.compact_shape.ok_or("actual selected paged geometry missing")?;
+            self.paged_transfer=Some(t);self.paged_receiver=Some(PagedReplicaReceiver::new(t.binding,t.transfer_id,t.base_sequence,radius,resolution).map_err(error)?);
+            self.paged_completed=None;self.paged_aux.clear();self.paged_object_deltas.clear();self.paged_ground_deltas.clear();self.paged_initial=initial;
+            self.recovering=true;self.industry_topology.clear();self.hd_combined_topology.clear();
+        }
+        let receiver=self.paged_receiver.as_mut().ok_or("actual selected paged receiver missing")?;
+        let ack=receiver.accept(bytes).map_err(error)?;
+        // Retry same exact page on a full ACK queue; receiver retains its proof.
+        let _=self.link.try_send_paged_reliable(1,ack);
+        let Some(completed)=receiver.take_completed()else{return Ok(None);};
+        let surface=completed.surface().pin_compact_cut().map_err(error)?;let meta=completed.meta().clone();
+        if let Some(replica)=self.replica.as_mut(){replica.resync_compact(meta,surface).map_err(replica_error)?;}
+        else{self.replica=Some(FrostGuest::join_compact(meta,surface,self.ticket.world).map_err(replica_error)?);}
+        self.paged_completed=Some(completed);
+        if self.paged_initial{
+            let event=self.finish_welcome_binding(t.binding)?;self.recovering=true;return Ok(event);
+        }
+        self.equipment.clear_configured();self.remote_breath_proofs.clear();self.remote_tools.clear_visual();
+        Ok(None) // Actual aux seals must complete before Recovered/gameplay.
+    }
     fn incoming_compact(&mut self,binding:SessionBinding,bytes:&[u8],radius:f64,resolution:u32)->Result<Option<GuestEvent>,String>{
         use transport::CompactHostFrostKind as Kind;
         let kind=transport::compact_host_frost_kind(bytes).ok_or("unexpected compact Host packet kind")?;
         match kind{
             Kind::Welcome=>Err("unexpected repeated compact welcome".into()),
             Kind::Snapshot=>{
+                if self.paged_enabled{return Err("historical compact snapshot forbidden on selected paged Guest".into());}
                 if !self.recovering{return Err("unsolicited compact resync snapshot".into());}
                 let bootstrap=transport::decode_compact_resync_snapshot(binding,bytes,radius,resolution,
                     transport::COMPACT_WIRE_FROST_LIMITS).map_err(error)?;
@@ -4572,6 +4819,16 @@ impl PreviewCoopGuest {
                 Ok(Some(GuestEvent::Recovered{sequence:replica.sequence()}))
             }
             Kind::Delta=>{
+                if self.paged_enabled{
+                    if self.recovering{return Ok(None);}
+                    if self.paged_ground_deltas.len()>=32{self.request_resume()?;return Ok(None);}
+                    let result=transport::accept_compact_confirmed_delta_with_before(binding,self.replica.as_mut().ok_or("no actual paged replica")?,bytes);
+                    return match result{
+                        Ok(Some((delta,before)))=>{let after=self.replica.as_ref().ok_or("actual paged replica missing")?.surface().pin_compact_cut().map_err(error)?;
+                            let event=self.guest_delta_applied(binding,&delta)?;self.paged_ground_deltas.push_back((delta,before,after));Ok(event)},
+                        Ok(None)=>Ok(None),Err(transport::WireError::Replica(ReplicaError::DeltaGap{..}))=>{self.request_resume()?;Ok(None)},Err(e)=>Err(error(e)),
+                    };
+                }
                 let result=transport::accept_compact_confirmed_delta(binding,
                     self.replica.as_mut().ok_or("no actual compact replica")?,bytes);
                 match result{
@@ -4583,11 +4840,40 @@ impl PreviewCoopGuest {
             }
         }
     }
+    fn finish_welcome_binding(&mut self,binding:SessionBinding)->Result<Option<GuestEvent>,String>{
+        self.fleet_lane=self.fleet_limits.clone().map(|limits|GuestFleetLane::new(binding,limits)).transpose()?;
+        self.binding = Some(binding);
+        self.industry_topology.last_serial=0;self.hd_combined_topology.last_serial=0;self.hd_combined_topology.last_mutation=0;
+        self.last_session = binding.session;
+        self.next_sequence = 1;
+        self.last_heat = None;self.reset_action_binding();
+        self.last_movement = None;
+        self.next_movement = 1;
+        self.movement_acked = 0;
+        self.pose_requested = false;
+        self.object_requested = false;
+        self.object_received = None;
+        self.world_time_requested = false;
+        self.world_time_current = None;
+        self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();self.industry_topology.clear();self.hd_combined_topology.clear();
+        self.confirmed_pose = None;
+        self.recovering = false;
+        Ok(Some(GuestEvent::Ready(binding)))
+    }
     fn incoming(&mut self, bytes: &[u8]) -> Result<Option<GuestEvent>, String> {
+        if paging::is_paged_frame(bytes){return self.incoming_paged_ground(bytes);}
+        if bytes.starts_with(b"FRPODL01"){
+            let b=self.binding.ok_or("paged object delta before actual selected binding")?;
+            if !self.paged_enabled||!paged_object_delta_binding(bytes,b){return Err("foreign selected paged object delta".into());}
+            if self.recovering{return Ok(None);}
+            if self.paged_object_deltas.len()>=32{self.request_resume()?;return Ok(None);}
+            self.paged_object_deltas.push_back(bytes.to_vec());return Ok(None);
+        }
         let Some(binding) = self.binding else {
-            if transport::is_industry_topology_frame(bytes)||transport::is_hd_combined_topology_frame(bytes)||transport::is_hd_combined_dynamic_frame(bytes){return Err("mandatory industry topology before actual Welcome".into());}
+            if transport::is_industry_topology_frame(bytes)||transport::is_hd_combined_topology_frame(bytes)||transport::is_hd_combined_dynamic_frame(bytes)||transport::is_hd_combined_quiesce_frame(bytes){return Err("mandatory industry topology before actual Welcome".into());}
             if transport::is_any_story_host_frame(bytes)||transport::is_story_request(bytes)||transport::is_action_frame(bytes)||transport::is_equipment_frame(bytes)
                 ||transport::is_remote_host_breath_frame(bytes)||transport::is_remote_host_tools_frame(bytes)||transport::is_industry_view_frame(bytes){return Ok(None);}
+            if self.paged_enabled{return Err("historical bootstrap forbidden on selected paged Guest".into());}
             let binding=if let Some((radius,resolution))=self.compact_shape{
                 let bootstrap=transport::decode_compact_welcome(self.ticket.world,GUEST_PEER,
                     self.last_session,bytes,radius,resolution,transport::COMPACT_WIRE_FROST_LIMITS).map_err(error)?;
@@ -4607,24 +4893,7 @@ impl PreviewCoopGuest {
                 }
                 binding
             };
-            self.fleet_lane=self.fleet_limits.clone().map(|limits|GuestFleetLane::new(binding,limits)).transpose()?;
-            self.binding = Some(binding);
-            self.industry_topology.last_serial=0;self.hd_combined_topology.last_serial=0;
-            self.last_session = binding.session;
-            self.next_sequence = 1;
-            self.last_heat = None;self.reset_action_binding();
-            self.last_movement = None;
-            self.next_movement = 1;
-            self.movement_acked = 0;
-            self.pose_requested = false;
-            self.object_requested = false;
-            self.object_received = None;
-            self.world_time_requested = false;
-            self.world_time_current = None;
-            self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();self.industry_topology.clear();self.hd_combined_topology.clear();
-            self.confirmed_pose = None;
-            self.recovering = false;
-            return Ok(Some(GuestEvent::Ready(binding)));
+            return self.finish_welcome_binding(binding);
         };
         if transport::is_compact_frost_frame(bytes){
             let(radius,resolution)=self.compact_shape.ok_or("unsolicited compact paid lane on historical Guest")?;
@@ -4634,6 +4903,16 @@ impl PreviewCoopGuest {
         if transport::is_remote_host_tools_frame(bytes){return Ok(self.incoming_remote_host_tools(binding,bytes));}
         if transport::is_action_frame(bytes){return Ok(self.incoming_action_reply(binding,bytes));}
         if transport::is_equipment_frame(bytes){return Ok(self.incoming_equipment_reply(binding,bytes));}
+        if transport::is_hd_combined_quiesce_frame(bytes){
+            if !self.hd_combined_topology.mutation_enabled{return Err("unsolicited V23 paid-topology request".into());}
+            let q=transport::decode_hd_combined_quiesce_request(binding,bytes).map_err(error)?;
+            if !self.recovering&&self.hd_combined_topology.accept_quiesce(binding,q){
+                // Retire stale retry gestures, preserving authenticated sequence
+                // and pending receipt/order reconciliation.
+                self.last_heat=None;self.last_action=None;self.last_movement=None;self.equipment.last_action=None;
+            }
+            return Ok(None);
+        }
         if transport::is_hd_combined_dynamic_frame(bytes){
             if !self.hd_combined_topology.selected{return Err("unsolicited combined HD dynamic observation".into());}
             let message=transport::decode_hd_combined_dynamic_host_message(binding,bytes).map_err(error)?;
@@ -4821,6 +5100,7 @@ impl PreviewCoopGuest {
             return Vec::new();
         }
         let mut events = Vec::new();
+        if std::mem::take(&mut self.paged_recovered_event){if let Some(sequence)=self.sequence(){events.push(GuestEvent::Recovered{sequence});}}
         let mut bytes = 0;
         let mut drained = false;
         for _ in 0..MAX_POLL_EVENTS {
@@ -4844,14 +5124,14 @@ impl PreviewCoopGuest {
                 }
                 NetEvent::Closed(_, reason) => {
                     self.dead_reported = true;
-                    self.binding = None;
+                    self.binding = None;self.clear_paged_guest();
                     self.recovering = false;
                     self.last_heat = None;self.reset_action_binding();
                     events.push(GuestEvent::Disconnected(reason));
                 }
                 NetEvent::Fault(reason) => {
                     self.dead_reported = true;
-                    self.binding = None;
+                    self.binding = None;self.clear_paged_guest();
                     self.recovering = false;
                     events.push(GuestEvent::Error(reason));
                 }
@@ -4862,7 +5142,7 @@ impl PreviewCoopGuest {
         }
         if drained && !self.link.alive() && !self.dead_reported {
             self.dead_reported = true;
-            self.binding = None;
+            self.binding = None;self.clear_paged_guest();
             self.recovering = false;
             events.push(GuestEvent::Disconnected(
                 "Forest local guest worker stopped".into(),
@@ -4891,6 +5171,39 @@ impl PreviewCoopGuest {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn selected_paid_topology_quiesce_retires_exact_lease_and_rejects_replayed_ack(){
+        use super::*;
+        let b=SessionBinding::new(WorldIdentity{epoch:3,profile:7},GUEST_PEER,2).unwrap();
+        let foreign=SessionBinding::new(b.world,GUEST_PEER,3).unwrap();
+        let c=transport::HdCombinedTopologyChallenge{serial:1,source:8,frame:13,industry_revision:1,static_stamp:9};
+        let f=transport::HdCombinedDynamicFrontier{challenge:c,source:8,frame:13,stamp:19};
+        let q=transport::HdCombinedQuiesce{challenge:c,serial:1};
+        let mut guest=GuestHdCombinedTopology{selected:true,last_serial:c.serial,offer:Some((b,c)),ack:Some((b,c)),grant:Some((b,c)),dynamic_ack:Some(f),..Default::default()};
+        assert!(guest.ready(Some(b)));assert!(!guest.accept_quiesce(b,q)); // historical V17/V19 cannot opt in from traffic
+        guest.mutation_enabled=true;
+        assert!(!guest.accept_quiesce(foreign,q));assert!(guest.accept_quiesce(b,q));
+        assert!(!guest.ready(Some(b)));assert!(!guest.accept_quiesce(b,q));
+        assert_eq!(guest.quiesce,Some((b,q,false)));guest.accept_grant(b,c);assert!(!guest.ready(Some(b)));
+        let mut host=HostHdCombinedTopology{selected:true,mutation_enabled:true,last_serial:c.serial,last_mutation:q.serial,quiesce:Some((b,q,false)),..Default::default()};
+        assert!(host.retired_mutation_controls(b));host.accept_quiesce_ack(foreign,q);
+        host.accept_quiesce_ack(b,transport::HdCombinedQuiesce{serial:2,..q});assert_eq!(host.quiesce,Some((b,q,false)));
+        host.accept_quiesce_ack(b,q);assert_eq!(host.quiesce,Some((b,q,true)));assert!(!host.ready(b));
+        host.clear();host.accept_quiesce_ack(b,q);host.accept_ack(b,c);assert!(host.quiesce.is_none());assert!(!host.ready(b));
+        assert!(host.retired_mutation_controls(b)); // only a new actual offer + Grant can release input
+    }
+    #[test]
+    fn selected_paged_aux_identity_must_share_cut_not_just_planet(){
+        use super::*;
+        let b=SessionBinding::new(WorldIdentity{epoch:3,profile:7},GUEST_PEER,2).unwrap();
+        let ground=PagedTransfer::new(b,5,8,12,PagedLane::Frost).unwrap();
+        assert!(same_cut(ground,PagedTransfer{lane:PagedLane::Object,..ground}));
+        assert!(same_cut(ground,PagedTransfer{lane:PagedLane::Story,..ground}));
+        assert!(!same_cut(ground,PagedTransfer{transfer_id:6,lane:PagedLane::Story,..ground}));
+        assert!(!same_cut(ground,PagedTransfer{source_sequence:13,lane:PagedLane::Object,..ground}));
+        assert!(!same_cut(ground,PagedTransfer{base_sequence:9,..ground}));
+        assert!(!same_cut(ground,PagedTransfer{binding:SessionBinding::new(b.world,GUEST_PEER,3).unwrap(),..ground}));
+    }
     #[test]
     fn remote_host_tools_requires_applied_once_current_selection(){
         use super::*;

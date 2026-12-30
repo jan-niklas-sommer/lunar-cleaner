@@ -23,14 +23,26 @@ if($target -eq [IO.Path]::GetPathRoot($target) -or $target -eq $repo -or $target
     throw 'Use an existing, explicit build cache outside the checkout; no new cache.'
 }
 Assert-NoReparse $target
-# Fail closed BEFORE cargo metadata/build until the normal Forest product is
-# actually approved and the canonical crate root is switched (E271/E250).
+# Fail closed BEFORE cargo metadata/build until the actual common native
+# acceptance, normal Forest product approval and canonical crate root switch.
+# A source-only/codefertig ticket or the release profile itself is not approval.
+foreach($ticket in @('E271','E250')){
+    $text=[IO.File]::ReadAllText((Join-Path $repo "tickets/$ticket.md"))
+    if($text -cnotmatch '(?m)^-\s+\*\*Status\*\*\s+erledigt\s*$'){throw "$ticket actual acceptance is still open; shipping is deliberately blocked."}
+}
 $approval=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/product_startup.rs'))
 if($approval -cnotmatch 'static\s+APPROVED_PRODUCT\s*:\s*Option<ApprovedProduct>\s*=\s*Some\s*\('){throw 'Waldplanet normal product approval is absent; shipping is deliberately blocked.'}
 $entry=Join-Path $repo 'examples/forest_planet_global_play.rs'
 $source=[IO.File]::ReadAllText($entry)
-if($source -cnotmatch 'windows_subsystem\s*=\s*"windows"' -or $source -cnotmatch '(?s)fn\s+main\s*\([^)]*\)[^{]*\{\s*(?:match\s+)?run_approved_product\('){
-    throw 'Normal approved GUI product entry is not yet selected. Do not ship a legacy or example startup.'
+if($source -cnotmatch 'windows_subsystem\s*=\s*"windows"' -or $source -cnotmatch '(?s)fn\s+main\s*\([^)]*\)[^{]*\{\s*(?:match\s+)?run_approved_product\(' -or
+    $source -cnotmatch 'forest_product_entry::run_selected\s*\('){
+    throw 'Normal approved GUI product entry and actual typed pre-world selector are not yet selected. Do not ship a legacy or example startup.'
+}
+# The executable target below must still be the same native crate root; a
+# dormant prepare() call or independent second application cannot satisfy it.
+$entryAdapter=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_product_entry.rs'))
+if($entryAdapter -cnotmatch 'NativeProductSources::prepare_selected\s*\(' -or $entryAdapter -cnotmatch 'run_native\s*\(\s*Some\(sources\)\s*\)'){
+    throw 'Typed Forest product adapter does not invoke the shared actual native owner.'
 }
 $vars=@('RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','RUSTC','RUSTC_WRAPPER','RUSTC_WORKSPACE_WRAPPER','CARGO_BUILD_TARGET','CARGO_BUILD_RUSTFLAGS','CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER','CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS','CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER')
 $overrides=@($vars|Where-Object {[Environment]::GetEnvironmentVariable($_,'Process')})+@(Get-ChildItem Env:|Where-Object {$_.Name -match '^CARGO_PROFILE_(SHIPPING|RELEASE)_' -and $_.Value}|ForEach-Object {$_.Name})

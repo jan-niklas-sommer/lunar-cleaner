@@ -83,6 +83,33 @@ pub struct DecorPresentationPatch {
     pub layout: LocalLayout,
     pub frame: LocalFrame,
 }
+/// Two local presentation charts, one actual scene/support/anchor owner.
+/// Both charts can contain the same stable road ID near an overlapping seam;
+/// native caller must put their road meshes on separate view-exclusive
+/// layers, or otherwise prove a single nonoverlapping joined geometry.
+pub(crate) struct DecorPresentationBundle{
+    pub primary:DecorPresentationPatch,
+    pub peer:Option<DecorPresentationPatch>,
+}
+/// Explicit local split publisher installed from the ACTUAL current complete
+/// terrain stage/publish. No ordinary LAN/legacy caller can get a second
+/// observer merely by a camera existing. The native producer revalidates the
+/// immutable layout and accepted body/frame before constructing this source.
+#[derive(Resource,Clone,Copy)]
+pub(crate) struct SplitDecorObservers{
+    profile:Profile,primary:DVec3,peer:DVec3,frame:LocalFrame,
+}
+impl SplitDecorObservers{
+    pub(crate) fn from_published(layout:&ForestLayout,terrain:&ForestTerrain,primary:DVec3,peer:DVec3,frame:LocalFrame)->Result<Self,String>{
+        let profile=Profile::new(layout,terrain).ok_or("foreign split decor world")?;
+        let unit=|v:DVec3|v.try_normalize().filter(|v|v.is_finite()).ok_or("invalid published split observer");
+        Ok(Self{profile,primary:unit(primary)?,peer:unit(peer)?,frame})
+    }
+    fn current_peer(self,profile:Profile,primary:DVec3,frame:LocalFrame)->Option<DVec3>{
+        let primary=primary.try_normalize().filter(|v|v.is_finite())?;
+        (self.profile==profile&&self.frame==frame&&self.primary.distance_squared(primary)<1e-20).then_some(self.peer)
+    }
+}
 /// A published selection transition, not a second model or simulation owner.
 /// Road changes refer to whole E244 arc IDs; caller rebuilds its joined mesh
 /// only when `road_set_changed()` is true. Rebase is handled independently.
@@ -139,6 +166,9 @@ pub struct GlobalDecorRuntime {
     applied_direction: Option<DVec3>,
     applied_peer_direction: Option<DVec3>,
     presentation: Option<DecorPresentationKey>,
+    peer_presentation:Option<DecorPresentationKey>,
+    peer_road_revision:u64,
+    peer_habitat_revision:u64,
 }
 /// Complete source prefix AND a geodesic disk wholly contained in the
 /// inscribed circle of the actual gnomonic presentation square. No truncation
@@ -166,6 +196,7 @@ impl GlobalDecorRuntime {
             applied_direction: None,
             applied_peer_direction: None,
             presentation: None,
+            peer_presentation:None,peer_road_revision:0,peer_habitat_revision:0,
         })
     }
     pub fn support(&self) -> &WorldSupport {
@@ -186,6 +217,7 @@ impl GlobalDecorRuntime {
     pub fn presentation_key(&self) -> Option<DecorPresentationKey> {
         self.presentation
     }
+    pub(crate) fn peer_presentation_key(&self)->Option<DecorPresentationKey>{self.peer_presentation}
     /// Gate movement/heat near initial asynchronously loading authored solids.
     /// Old visible LOD remains valid during a pending replacement. Caller
     /// chooses radius including reach/body/authoring bounds (e.g. 20m plus tool
@@ -211,6 +243,11 @@ impl GlobalDecorRuntime {
             > self.settings.refresh_distance_m + 1e-8
         {
             return false;
+        }
+        if self.applied_peer_direction.is_some(){
+            let (Some(cover),Some(chart))=(self.stream.primary_cover_at_selection_m(),self.presentation)else{return false;};
+            let arc=|a:DVec3,b:DVec3|a.cross(b).length().atan2(a.dot(b))*planet_radius;
+            if !covered_view_disk(radius_m,arc(observer,selected),cover,arc(observer,chart.anchor),chart.half_width_m,planet_radius){return false;}
         }
         self.visible_roots_within(observer,radius_m,planet_radius)
     }
@@ -243,18 +280,20 @@ impl GlobalDecorRuntime {
         let da=arc(a,sa);
         if self.pending.is_some() || self.stream.last_direction()!=Some(sa)
             ||self.stream.last_peer_direction()!=self.applied_peer_direction
-            ||!radius_m.is_finite()||radius_m<0.||arc(a,b)>SPLIT_NEAR_OBSERVER_M
+            ||!radius_m.is_finite()||radius_m<0.
             ||da>self.settings.refresh_distance_m+1e-8{return false;}
         let (cover,offset)=if let Some(sb)=self.applied_peer_direction{
             let db=arc(b,sb);
             if db>self.settings.refresh_distance_m+1e-8{return false;}
+            if arc(a,b)>SPLIT_NEAR_OBSERVER_M&&self.peer_presentation.is_none(){return false;}
             (self.stream.split_cover_at_selection_m(),db)
         }else{
             // Physically conservative triangle-inequality prefix about the
             // actual primary selection, NOT a second fake resident disk.
+            if arc(a,b)>SPLIT_NEAR_OBSERVER_M{return false;}
             (self.stream.primary_cover_at_selection_m(),arc(b,sa))
         };
-        let (Some(cover),Some(chart))=(cover,self.presentation)else{return false;};
+        let (Some(cover),Some(chart))=(cover,self.peer_presentation.or(self.presentation))else{return false;};
         if !covered_view_disk(radius_m,offset,cover,arc(b,chart.anchor),chart.half_width_m,r){return false;}
         let Some(spawner)=world.get_resource::<bevy::world_serialization::WorldInstanceSpawner>()else{return false;};
         let Some(server)=world.get_resource::<AssetServer>()else{return false;};
@@ -289,66 +328,54 @@ impl GlobalDecorRuntime {
     /// IDs. The chart remains anchored through LOD swaps and small travel;
     /// old world-space mesh needs only a transform rebase between revisions.
     pub fn project_presentation(
-        &self,
-        layout: &ForestLayout,
-        terrain: &ForestTerrain,
-    ) -> Result<Option<DecorPresentationPatch>, String> {
-        self.verify_profile(layout, terrain)?;
-        let Some(key) = self.presentation else {
-            return Ok(None);
-        };
-        let basis = PatchBasis::new(key.anchor, layout.radius_m())
-            .ok_or("invalid decor presentation anchor")?;
-        let bounds =
-            PatchBounds::symmetric(key.half_width_m).ok_or("invalid decor presentation bounds")?;
-        let mut local = project_patch(layout, terrain, basis, bounds)?;
-        if !local.matches_layout(layout) {
-            return Err("foreign decor presentation layout".into());
+        &self,layout:&ForestLayout,terrain:&ForestTerrain,
+    )->Result<Option<DecorPresentationPatch>,String>{
+        // Never allow an old one-chart caller to silently acknowledge half a
+        // genuinely split publication. Native E292 calls the bundle API.
+        if self.peer_presentation.is_some(){return Err("actual split decor requires the complete two-chart presenter".into());}
+        Ok(self.project_presentation_bundle(layout,terrain)?.map(|p|p.primary))
+    }
+    pub(crate) fn project_presentation_bundle(&self,layout:&ForestLayout,terrain:&ForestTerrain)
+        ->Result<Option<DecorPresentationBundle>,String>{
+        self.verify_profile(layout,terrain)?;
+        let Some(key)=self.presentation else{return Ok(None);};
+        let primary=self.project_chart(layout,terrain,key)?;
+        let peer=self.peer_presentation.map(|key|self.project_chart(layout,terrain,key)).transpose()?;
+        let charts=std::iter::once(&primary).chain(peer.as_ref());
+        let mut plants=BTreeSet::new();let mut roads=BTreeSet::new();let mut villages=BTreeSet::new();
+        for p in charts{
+            plants.extend(p.layout.vegetation.iter().map(|v|v.anchor.id));
+            roads.extend(p.layout.roads.iter().map(|r|r.id));
+            villages.extend(p.layout.villages.iter().map(|v|v.anchor.id));
         }
-        local.vegetation.retain(|v| {
-            self.published
-                .contains_key(&DecorId::Vegetation(v.anchor.id))
-        });
-        local
-            .roads
-            .retain(|r| self.published.contains_key(&DecorId::Road(r.id)));
-        local
-            .villages
-            .retain(|v| self.villages.contains(&v.anchor.id));
-        let expected_plants = self
-            .published
-            .values()
-            .filter(|r| matches!(r.id(), DecorId::Vegetation(_)))
-            .count();
-        if local.vegetation.len() != expected_plants
-            || local.roads.len() != self.roads().count()
-            || local.villages.len() != self.villages.len()
-        {
-            return Err(format!(
-                "decor presentation missing published anchors: plants {}/{expected_plants}, roads {}/{}, villages {}/{}",
-                local.vegetation.len(),
-                local.roads.len(),
-                self.roads().count(),
-                local.villages.len(),
-                self.villages.len()
-            ));
+        let expected_plants=self.published.values().filter_map(|r|match r.id(){DecorId::Vegetation(id)=>Some(id),_=>None}).collect::<BTreeSet<_>>();
+        let expected_roads=self.roads().map(|r|r.id).collect::<BTreeSet<_>>();
+        if plants!=expected_plants||roads!=expected_roads||villages!=self.villages{
+            return Err(format!("decor presentation bundle missing published anchors: plants {}/{}, roads {}/{}, villages {}/{}",
+                plants.len(),expected_plants.len(),roads.len(),expected_roads.len(),villages.len(),self.villages.len()));
         }
-        let body = terrain
-            .ground_position(key.anchor)
-            .ok_or("decor presentation ground")?;
-        let frame = LocalFrame::from_radial(body, key.anchor).map_err(str::to_owned)?;
-        Ok(Some(DecorPresentationPatch {
-            key,
-            layout: local,
-            frame,
-        }))
+        Ok(Some(DecorPresentationBundle{primary,peer}))
+    }
+    fn project_chart(&self,layout:&ForestLayout,terrain:&ForestTerrain,key:DecorPresentationKey)->Result<DecorPresentationPatch,String>{
+        let basis=PatchBasis::new(key.anchor,layout.radius_m()).ok_or("invalid decor presentation anchor")?;
+        let bounds=PatchBounds::symmetric(key.half_width_m).ok_or("invalid decor presentation bounds")?;
+        let mut local=project_patch(layout,terrain,basis,bounds)?;
+        if !local.matches_layout(layout){return Err("foreign decor presentation layout".into());}
+        local.vegetation.retain(|v|self.published.contains_key(&DecorId::Vegetation(v.anchor.id)));
+        local.roads.retain(|r|self.published.contains_key(&DecorId::Road(r.id)));
+        local.villages.retain(|v|self.villages.contains(&v.anchor.id));
+        let body=terrain.ground_position(key.anchor).ok_or("decor presentation ground")?;
+        let frame=LocalFrame::from_radial(body,key.anchor).map_err(str::to_owned)?;
+        Ok(DecorPresentationPatch{key,layout:local,frame})
     }
     fn update_presentation(&mut self, observer: DVec3, delta: &DecorDelta) -> (bool, bool) {
         let radius = f64::from_bits(self.profile.radius);
-        // One chart is sufficient ONLY inside the existing certified nearby
-        // 10m envelope. Its extent covers both exit disks plus primary
-        // recenter margin; no remote full-world projection or extra painter.
-        let extent=if self.applied_peer_direction.is_some(){
+        // Near observers retain the established single chart with both exit
+        // disks covered. Remote observers get two bounded local charts;
+        // never project one world-spanning rectangle or tangent horizon.
+        let separation=self.applied_peer_direction.map_or(0.,|p|observer.cross(p).length().atan2(observer.dot(p))*radius);
+        let separate=self.applied_peer_direction.filter(|_|separation>SPLIT_NEAR_OBSERVER_M);
+        let extent=if self.applied_peer_direction.is_some()&&separate.is_none(){
             let exit=[self.settings.vegetation.exit_m,self.settings.roads.exit_m,self.settings.villages.exit_m]
                 .into_iter().fold(0.,f64::max);
             radius*((exit+self.settings.presentation_margin_m()+SPLIT_NEAR_OBSERVER_M)/radius).tan()+0.001
@@ -391,6 +418,24 @@ impl GlobalDecorRuntime {
             road_revision: previous.road_revision.saturating_add(u64::from(road)),
             habitat_revision: previous.habitat_revision.saturating_add(u64::from(habitat)),
         });
+        if let Some(peer)=separate{
+            let extent=self.settings.presentation_extent_m(radius);
+            let recenter=self.peer_presentation.is_none_or(|p|p.half_width_m.to_bits()!=extent.to_bits()
+                ||p.anchor.cross(peer).length().atan2(p.anchor.dot(peer))*radius>self.settings.presentation_margin_m());
+            // Shared ID-set changes may affect either chart; conservative
+            // revisions never acknowledge stale geometry. Stable movements
+            // and LOD-only replacements do not rebuild either chart.
+            let road=recenter||delta.added.iter().any(|r|matches!(r.id(),DecorId::Road(_)))||delta.removed.iter().any(|id|matches!(id,DecorId::Road(_)));
+            let habitat=recenter||delta.added.iter().any(|r|!matches!(r.id(),DecorId::Road(_)))||delta.removed.iter().any(|id|!matches!(id,DecorId::Road(_)));
+            self.peer_road_revision=self.peer_road_revision.saturating_add(u64::from(road));
+            self.peer_habitat_revision=self.peer_habitat_revision.saturating_add(u64::from(habitat));
+            let anchor=if recenter{peer}else{self.peer_presentation.expect("existing peer chart").anchor};
+            self.peer_presentation=Some(DecorPresentationKey{anchor,half_width_m:extent,road_revision:self.peer_road_revision,habitat_revision:self.peer_habitat_revision});
+        }else if self.peer_presentation.take().is_some(){
+            // Preserve a monotonically different generation across leave/rejoin.
+            self.peer_road_revision=self.peer_road_revision.saturating_add(1);
+            self.peer_habitat_revision=self.peer_habitat_revision.saturating_add(1);
+        }
         (road, habitat)
     }
     pub fn residents(&self) -> impl Iterator<Item = &DecorResident> {
@@ -434,6 +479,20 @@ impl GlobalDecorRuntime {
         let offset=selected.cross(observer).length().atan2(selected.dot(observer))*f64::from_bits(self.profile.radius);
         if !offset.is_finite()||offset>self.settings.refresh_distance_m+1e-8{return None;}
         let selected_cover=self.stream.vegetation_cover_at_selection_m()?;
+        let lod=self.settings.vegetation.lod0_m-self.settings.vegetation.lod_hysteresis_m;
+        let cover=(selected_cover.min(lod)-offset).max(0.);
+        (cover>0.).then_some(cover)
+    }
+    /// P2's independently selected LOD0 original-tree source prefix. The
+    /// caller still validates actual current scene instances, physical actor
+    /// body, collision/heat contacts and chart publication, as for primary.
+    pub(crate) fn peer_tree_lod0_cover_m(&self,observer:DVec3)->Option<f64>{
+        if self.pending.is_some()||self.stream.last_peer_direction()!=self.applied_peer_direction{return None;}
+        let selected=self.applied_peer_direction?;
+        let observer=observer.try_normalize().filter(|v|v.is_finite())?;
+        let offset=selected.cross(observer).length().atan2(selected.dot(observer))*f64::from_bits(self.profile.radius);
+        if !offset.is_finite()||offset>self.settings.refresh_distance_m+1e-8{return None;}
+        let selected_cover=self.stream.peer_vegetation_cover_at_selection_m()?;
         let lod=self.settings.vegetation.lod0_m-self.settings.vegetation.lod_hysteresis_m;
         let cover=(selected_cover.min(lod)-offset).max(0.);
         (cover>0.).then_some(cover)
@@ -507,11 +566,13 @@ impl GlobalDecorRuntime {
         step: impl FnMut(&mut World, DecorStepGeometry) -> Result<DecorStepVisual, String>,
         visual_gate: impl Fn(&World, Entity, &DecorScene) -> bool,
     ) -> Result<DecorRuntimeTick, String> {
-        self.tick_with_observers(world,layout,terrain,body_direction,None,frame,materials,step,visual_gate)
+        let peer=world.get_resource::<SplitDecorObservers>().copied()
+            .and_then(|token|token.current_peer(self.profile,body_direction,frame));
+        self.tick_with_observers(world,layout,terrain,body_direction,peer,frame,materials,step,visual_gate)
     }
-    /// Exact same scene/collision owner; second observer may reserve only the
-    /// bounded certified near union. Failed publication retains original roots
-    /// and exposes neither the new observer nor its collision as ready.
+    /// Exact same scene/collision owner; explicit pair gets a bounded union
+    /// and independent charts. Failed publication retains original roots and
+    /// exposes neither the new selection nor its collision as ready.
     pub(crate) fn tick_with_observers(
         &mut self,world:&mut World,layout:&ForestLayout,terrain:&ForestTerrain,
         body_direction:DVec3,peer_direction:Option<DVec3>,frame:LocalFrame,
@@ -520,13 +581,8 @@ impl GlobalDecorRuntime {
         visual_gate:impl Fn(&World,Entity,&DecorScene)->bool,
     )->Result<DecorRuntimeTick,String>{
         self.verify_profile(layout, terrain)?;
-        let primary=body_direction.try_normalize().filter(|v|v.is_finite()).ok_or("invalid decor observer")?;
-        if let Some(peer)=peer_direction{
-            let peer=peer.try_normalize().filter(|v|v.is_finite()).ok_or("invalid peer decor observer")?;
-            if primary.cross(peer).length().atan2(primary.dot(peer))*terrain.radius_m()>SPLIT_NEAR_OBSERVER_M{
-                return Err("peer decor observer outside certified near scope".into());
-            }
-        }
+        body_direction.try_normalize().filter(|v|v.is_finite()).ok_or("invalid decor observer")?;
+        if let Some(peer)=peer_direction{peer.try_normalize().filter(|v|v.is_finite()).ok_or("invalid peer decor observer")?;}
         let retried = self.pending.is_some();
         if self.pending.is_none() {
             let delta = self.stream.update_observers(layout, terrain, body_direction,peer_direction)?;

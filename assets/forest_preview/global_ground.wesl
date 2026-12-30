@@ -20,6 +20,10 @@ import package::forest_preview::global_melt_wetness::melt_wet_optics;
 @group(constants::MATERIAL_BIND_GROUP) @binding(111) var biome_palette: texture_cube<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(112) var biome_lookup: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(113) var<uniform> biome_enabled: f32;
+@group(constants::MATERIAL_BIND_GROUP) @binding(114) var partner_habitat: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(115) var partner_lookup: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(116) var<uniform> partner_chart: mat3x3<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(117) var<uniform> partner_chart_enabled: f32;
 
 // These axes rotate the large colour masses away from both the cube
 // tessellation and the three projections of the small painted marks.
@@ -43,7 +47,20 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let q = chart * p;
     let offset = q.xy/max(1.0,q.z);
     let habitat_fade = 1.0-smoothstep(0.35,0.48,max(abs(offset.x),abs(offset.y)));
-    let anchor = textureSampleLevel(habitat,lookup,offset+vec2<f32>(0.5),0.0)*habitat_fade;
+    var anchor = textureSampleLevel(habitat,lookup,offset+vec2<f32>(0.5),0.0)*habitat_fade;
+    if partner_chart_enabled>0.5 {
+        // A projected chart is valid only on its own hemisphere. Never
+        // mirror an island of vegetation on the antipode. Maxima combine
+        // overlap without double-darkening stable shared world anchors.
+        if q.z<=0.0 { anchor=vec4<f32>(0.0); }
+        let peer=partner_chart*p;
+        if peer.z>0.0 {
+            let peer_offset=peer.xy/max(1.0,peer.z);
+            let peer_fade=1.0-smoothstep(0.35,0.48,max(abs(peer_offset.x),abs(peer_offset.y)));
+            let peer_anchor=textureSampleLevel(partner_habitat,partner_lookup,peer_offset+vec2<f32>(0.5),0.0)*peer_fade;
+            anchor=max(anchor,peer_anchor);
+        }
+    }
 
     let t = vec3<f32>(dot(p,vec3<f32>(0.61,-0.74,0.28)),
         dot(p,vec3<f32>(0.76,0.40,-0.53)),dot(p,vec3<f32>(0.29,0.54,0.79)));

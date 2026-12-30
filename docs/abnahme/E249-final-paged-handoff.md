@@ -1,0 +1,61 @@
+# Waldplanet — letzte Quellwelle E249/E268/E271/E289/E292 (30.12.2026)
+
+Auftrag: Jan entwickelt im einzigen Checkout mit sechs Agenten, Lasse integriert/kompiliert und nimmt gebündelt auf seinem Rechner ab. Kein Cargo-Check/-Build/-Test, kein GPU-/Native-Lauf, kein alter Spielstand, kein Release auf Jans Rechner. Folgendes sind Quellen und geschriebene, nicht ausgeführte Regressionen. Frühere Nachweise und Profile bleiben historisch.
+
+## Neu implementiert (Quellstand)
+
+### E249 / E289 — ausgewähltes Paged-Profil
+
+- global_paged_frost.rs: FRPGF001, geordnete höchstens 256-KiB Abschnitte, echte kanonische Morton-Runs und Mixed-Tiles, COW-Cut statt kompletter Scalar-/Vollmatrixkopie. Exakte Reihenfolge, eindeutige Schlüssel, tatsächliche Welt/Profile, Source-/Paid-Frontier, Zähler und Seal; Detached Restore, kein Teilzustand bei beschädigter Datei.
+- global_paged_replica.rs und global_object_replica.rs: FRPAGE01 Ground/Story/Object, gebundener Stop-and-Wait mit tatsächlichem ACK, exakte Ground-Cut-Identität beider Auxiliary-Lanes. FRPGOB01 als tatsächlicher separat versiegelter Objektabschnitt im selben Save (kein zweiter Save), paged Objektmarken mit stabilen IDs und COW-Regionen, FRPODL01 live revisionsgebunden. Kein altes 1024/262144 Mark-Cap auf neuem Profil, keine pauschale Cap-Anhebung. Aus dem echten Ground-Delta werden Vorher-/Nachher-Zeugen für die Story-Fortschreibung abgeleitet.
+- global_compact_extended_checkpoint und global_extended_owner: ausdrücklich neuer PagedExtendedMode::{Solo,Host,LocalSplit}, FRGLPGS1/H1/L1, vollständige tatsächliche Wallet/Story/Industrie-/Fahrzeug-/Receipt- und Rollenvalidierung, atomare Veröffentlichung desselben temporären Files inklusive Sync, monotoner Detach-/Altslot-Vergleich. Keine Migration und keine alte Slotüberschreibung.
+- preview_coop/transport/global_coop_adapter/global_session_bridge: neue explizite profilgebundene Identität, Ground + Story + Object erst nach allen tatsächlichen Seals; Gap/Backpressure neue vollständige Cut-Session statt historischem Snapshot-Fallback. Fehler isolieren/entziehen tatsächlichen Peer; Host-Autorität bleibt erhalten. Inkrementelle Deltas und Journal danach.
+- Neuer V23-Quiesce ausschließlich in ausgewähltem Paged Generator Host (nicht alter V19, nicht LocalSplit). Genau ein echtes aktuelles lokales Angebot, Lease-Entzug, Native Guest Mirror-Rücknahme und ACK, erneuter tatsächlicher Körper-/Anlagen-/Link-/Kosten-Witness, genau ein kanonischer Kauf; Timeout/Abbruch/Disconnect verwerfen alte Klicks. Physischer Peer-Clearance für Gebäude, beide Generatorlinks, Rover-Kauf und tatsächliche Gasfreilegung. Alte Eingabeserien sind neutral/ohne falsche Auszahlung.
+
+### E268 — echte autonome Arbeit
+
+- global_automation, global_supply, global_industry_state, forest_session_robots/industry_scene: bezahlte bestehende Roboterjobs können ohne sichtbare Original-Renderroots im tatsächlich geprüften Homebase-Arbeitsgebiet über deterministische Boden-, Frost-, statische Originalgeometrie-/Track-/Kollisions-/Paid-Topology-Zeugen arbeiten. Reale Quelle, kWh und Arbeitszeitgrants; echter belegter Routenverlauf, keine fiktiven Offscreen-Treffer. Pause bei unversorgter Strecke, Fortsetzung bei tatsächlicher bezahlter Speicherausweitung; keine neue Spielerenergie.
+- Nur neues Paged-Robot-Power-Profil: bezahlte Engineering-Faktoren reduzieren tatsächlich Roboter-kW/kWh; unveränderte rank-zero Player-Fleet- und Wire-Garage-Terme, Research-Ledger/Restore/Preisprüfung, HUD/Vehicle/LOD-Leser angepasst; Robotics tatsächlicher vorhandener ausgewählter Owner. Alte Profile behalten alte Semantik.
+
+### E292 — unabhängig beobachteter lokaler Foot-Koop
+
+- Ein kanonischer Host/Clock/Frost/Wallet, kein TCP-Listener, keine zweite Welt. Zwei echte getrennte Terrain-/Decor-Observer einschließlich vorgemerktem echten Spawn/Retained-Körper; stabile ID-Union, aktuelle duale Road-/Habitat-Charts, exklusive View-Layer 54/55, gemeinsame Ground-Pigment-Textur plus zweite begrenzte optische Map, tatsächliche Readbacks. Kein zweiter Collider/Simulationsowner. Gemeinsames begrenztes Streaming- und Snow-Mesh-Budget, realer P2-Aim/Observer als Refinement-Priorität.
+- Lokaler P2-Sweep nutzt aktuelle originale LOD0-Baum- und tatsächliche Terrain-/Frost-/paid obstacle-/Chart-Nachweise plus maximal zugelassene Bewegung/Reach. Wenn P2-Quelle unvollständig, tatsächlichen zuletzt bestätigten Körper nur halten, keine alte Aim-Freigabe; P1 kann weiterlaufen. Echter weiter entfernter lokaler In-Session-Rejoin am belegten retained-Körper; niemals Ersatz-Teleport. Unveränderte historische LAN-Fallbackregeln.
+- GlobalSessionControls::tick_scene_with_verified_local_split + native SplitWitness, echte Kamera/UI/Controller und tatsächliche Peer-Körper-Route. P1/P2-Fahrzeugsteuerung und P2-Jetpack bleiben fail-closed (siehe echte Restimplementierung).
+
+### E271 — ausgewählter normaler Produkteinstieg vorbereitet
+
+- product_startup.rs, forest_product_entry.rs und ProductPreWorldMenu in forest_fieldbook_session.rs: tatsächlich typisierte kleine/mittlere/große Auswahl, Private-Slot-Metadaten Fresh/Continue, einmaliger ausgewählter Solo/Host/Guest. Guest liest die explizite private V2-Einladung vor der Welt und prüft unabhängig Größe/Seed/Profil vor tatsächlicher Rekonstruktion/Handshake. Kein Laden anderer lokaler Saves, keine Erraten-Defaults. UI-Gegenprüfung per Generation, maximal ein akzeptierter Intent je Frame durch zukünftigen Aufrufer, Quell-Refresh begrenzt auf 1s, Force-Refresh vor akzeptiertem Intent/Start.
+- NativeProductSources::prepare_selected → run_native(Some(sources)) → tatsächlicher Fieldbook-start nach Art-Ready, exakt derselbe Authority/Renderer. Eigene noch nie freigegebene ProductData-v3 und Paged-Extensions, kein V19-/Kandidaten-/Legacy-Slot. Product APPROVED_PRODUCT=None und normales Legacy-Bin unverändert; **kein Start/Release als Produkt behauptet**. Build-ForestShipping.ps1 verlangt tatsächliche E271/E250-Abnahme und genehmigte kanonische GUI-Bin, Shipping-Compilervertrag bleibt.
+- Für den tatsächlichen normalen Weg: vorhandene Cozy-Lunex-Auswahl vor World-Source auf ProductPreWorldMenu::{prepare,read,choose,take_bootstrap} hängen, echte angezeigte Generation durchreichen; run_approved_product_selected verwendet genau diese einmalige Auswahl. Den vorhandenen kanonischen Native-App-Aufbau konsumieren, kein zweiter Gameplay-App/Owner. Für die Abnahme einen getrennten, exakt gepinnten **nicht-shipping** normalen Produkt-Prüfkandidaten herstellen; keine Freigabewahrheit aus Testmarker konstruieren. Nach E271 tatsächliche normale Bin-/Cargo-/Paket-/GUI-Umstellung auf den kanonischen Waldplanet, anschließend E250 und E295.
+
+## Paged Kandidat für Lasses Integration/QA
+
+Auf Basis des vorhandenen Original-Banks/Generator/V19-Feldbuch-Kandidaten die explizite Zusatzselektion FOREST_FIELDBOOK_PAGED_GROUND=1 wählen. FOREST_PLANET_SIZE muss tatsächlich gesetzt sein (small/medium/large; keine Radius-Schätzung), alle bestehenden eingefrorenen Original- und Rollenterme bleiben Pflicht. Es ist **ein zusätzlicher neuer Quellkandidat, noch kein versiegeltes installierbares Paket**. Nicht die alten Launcher/Slots wiederverwenden. Neue private Pfade:
+
+| Auswahl | Variable | Erweiterung |
+| --- | --- | --- |
+| Solo Generator + Robot-Power | FOREST_BOOK_PAGED_SOLO_SLOT | .forest-globe-paged-extended-solo-checkpoint |
+| HD combined Generator Host | FOREST_BOOK_PAGED_HOST_SLOT | .forest-globe-paged-extended-host-checkpoint |
+| lokaler HD combined Generator Split | FOREST_BOOK_PAGED_LOCAL_SPLIT_SLOT | .forest-globe-paged-extended-local-split-checkpoint |
+
+Guest besitzt keinen lokalen Host-/Solo-Slot. Host/Gast derselbe tatsächliche Paged-Hash, explizite private V2-Einladung. Keine Defaultaktivierung durch Größe oder Dateiname. Getrennte Paket-ID, Staging/Verify/Launcher/Supervisor für alle drei Größen/Transportrollen erstellen und exakten Bin/Asset-/Lizenz-/Source-Hash prüfen. Die bestehende V19-Bin ist kein Nachweis für dieses Paged-Profil.
+
+## Wirklich noch offene Implementierung / Integrationsgrenzen
+
+1. E249/E268: Station-Werkstatt-/Hangar-Wings mit aktivem Peer bleiben bewußt gelockt, bis die neue tatsächliche Stütz-/Körper-/Scene-Topologie und Peer-Rebind samt aktuellem lokalen Witness implementiert sind; die aktuelle V23-Barriere deckt Gebäude/Gas/Robot-Roster ab, nicht alle Rollen. Gast eigenständiges Fahrzeug/Jetpack und unabhängige Seat-/Body-/Input-/Kamera-Authority in beiden Rollen fehlen. Keine künstliche Entsperrung.
+2. E268: separate mobile Roboterversorgung (kein Spielerfahrzeug-Tank, keine Spielerbatterie) benötigt tatsächliche versionierte Versorgungs-/Energiequelle und passende Original-Asset-/Balancingentscheidung. Aktuell echter stationärer Speicherbetrieb und abgedeckter Job-Stopp/Resume, kein erfundenes mobiles Inventar.
+3. E292: lokale P1/P2 unabhängige Fleet-/Jetpack-Rollen bleiben fail-closed; tatsächliche P2-Körperpose über vollständigen App-Neustart noch nicht im ausgewählten Checkpoint (gemeinsame Welt, Wirtschaft, Equipment bleiben erhalten; echter In-Session-Retained-Rejoin vorhanden). Original Objektcap-/Icicle-Priorisierung war P1-zentriert — tatsächlichen P2-Objektkontakt und Sichtqualität prüfen; keine unbewiesene Quelle als Treffer.
+4. E271: sichtbaren bestehenden Pre-World-Lunex-Selector wirklich als normalen App-Start verdrahten, genehmigten kanonischen Bin-/Assetpaket-Wechsel erst nach tatsächlichem Nachweis. E295 finaler Shipping-Build erst nach E271/E250 und tatsächlicher Freigabe. Kein Upload/Release.
+
+## E250 — einmal gepinnte gemeinsame Abnahme durch Lasse
+
+- Ein kombinierter Cargo-Metadaten-/Typecheck und gezielte reale CPU-Regressionen auf Lasses Rechner, darunter Paged Frost/Replica/Story/Object (mehr als zwei Pages; scharf fragmentierte 12.5-km-Welt; monotone private Save/Restore; Abbruch/Tamper/Truncation/Gap; alte Golden Bytes, keine Migration). Danach genau ein gepinnter neuer Paged Kandidaten-Build/Assetmanifest/Lizenzen.
+- Solo Fresh/Save/Load x drei Größen; tatsächlicher zwei-PC Host/Gast Cut mit >2 Pages, fortlaufende Ground/Object-Receipts während Übertragung, Disconnect/Rejoin; gleiche Fläche/Wallet/Story, keine doppelte Auszahlung, keine Legacy-Fallbacks. V23 Kauf/Quote/ACK/Timeout/Disconnect, neue echte Modelle/Links/Roboter und Wiederfreigabe. Keine Zahlung bei altem ACK oder abgebrochenem UI-Klick.
+- Realer Tag/Nacht-/Speicher-leer-voll-/Mehrrobotik-/Engineering-Replay, Offscreen-Job bei weggehendem Spieler; tatsächliche kWh, Ground/Track/Receipt, physische Hindernisse, Wiedereinstieg. Kein virtueller Mobilspeicher.
+- Zwei echte lokale Geräte, >10m und unterschiedliche regionale Observer, antipodale/weite Trennung innerhalb des tatsächlichen Streamingbudgets, simultane Schmelze und stabile Road/Habitat/Frost/Originalmodelle, Return/Join/Leave an tatsächlichen retained Körper, beide Viewports und Menü-Pause, Adapter/Input/Fokus/Audio und tatsächliche Performance. Unbewiesene Fahrzeugrollen nicht als Pass ausgeben.
+- Tatsächlich normaler Produktstart nach oben benannter Integration; installierter EXE-Direktstart ohne Konsole, richtige Paged Cohort, Einstellungen/Input/Sprachen, Save-Rejoin, endgültiger optimierter E295 Shipping PE-/SHA-/Toolchain-Nachweis. E250 bleibt offen bis echte gemeinsame Abnahme.
+
+### E271 reviewed cohort evidence during the same candidate pass
+
+On the actual released selected paged candidate, the role-release source emits E271_CANDIDATE_COHORT (role, size, seed, actual fingerprint, exact codec, original Tree/Fleet tags, frozen Track/Generator bytes, capability readbacks; no join secret/path). Capture six actual owned rows (Small/Medium/Large × Solo/Host) and a real Guest join matching its Host fingerprint. Record staged package manifest and balancing exact bytes from the same package and pinned compiler/build. A role readback is not approval; review all six rows plus real join, then prepare the separate normal product candidate proof with exact cohort inputs. Do not mark E250 or Shipping as passed to obtain that evidence; use the independently reviewed candidate phase, then actual normal EXE and final Shipping gates. If E271_CANDIDATE_COHORT is unavailable do not synthesize missing rows; capture the actual released role after readiness in the same planned run.

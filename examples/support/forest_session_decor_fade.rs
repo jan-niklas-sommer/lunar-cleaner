@@ -94,7 +94,7 @@ fn combined_empty_foot(world:&World,play:&NativeSessionPlay,pilot:&Pilot,stream:
         let gate=world.get_resource::<native_fleet::NativeFleetFrame>()?;
         let bank=world.get_resource::<global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>()?;
         let profile=owner.fleet_profile()?;
-        let machine=global_extended_checkpoint::paid_research_machine_factors(owner.research()).ok()?;
+        let machine=owner.paid_fleet_machine_factors().ok()?;
         let garage=fleet.garage_ledger().ok()?;
         if !gate.is_active(play)||!gate.station_attachment_current(play,fleet,bank)
             ||fleet.hd_wood_world()!=Some(identity)||fleet.seated()||fleet.garage_open()||fleet.selected_profile().is_some()

@@ -7,7 +7,7 @@ use crate::{
     global_automation::{JobId,Robot,RobotId,RobotKind,RobotPowerTerms,RobotQuote,WorkIntent,WorkPermit},
     global_checkpoint::{CheckpointContext,CheckpointExpectation},
     global_extended_checkpoint::{self,ExtendedCapture,ExtendedCheckpoint,ExtendedLoaded,ExtendedProfiles,
-        CompactExtendedCheckpointRead,CompactExtendedLoaded,COMPACT_EXTENDED_FROST_LIMITS,
+        CompactExtendedCheckpointRead,CompactExtendedLoaded,PagedExtendedMode,COMPACT_EXTENDED_FROST_LIMITS,
         MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,
         CombinedStationIndustryRead,ExtendedSceneWitness,FrozenIndustryEnvironment,FrozenNormalSceneTerms,GarageDebitKey,LocalExternalAdmission,SharedExternalLedger,
         robot_contact_plane::{FrozenRobotTrackProfile,VerifiedRobotTrackSource},
@@ -93,7 +93,7 @@ fn load_profiles_with_storage(start:&SessionStart<'_>,select:ExtendedSelection,s
         industry=Some(industry.take().ok_or("robot power needs actual industry")?.with_robot_power_terms(terms)?);
     }
     Ok(ExtendedProfiles{industry,industry_environment,research,fleet,progress_stats:select.progress_stats,world_time:select.world_time,
-        configured_heat:select.configured_heat,storage_power,normal_scene:None,station:None,jetpack:None,network_industry_topology_v15:false,network_hd_scene:None,local_split:false})
+        configured_heat:select.configured_heat,storage_power,normal_scene:None,station:None,jetpack:None,network_industry_topology_v15:false,network_hd_scene:None,local_split:false,paged_ground:false})
 }
 /// Trusted explicit selected compact matching-build Host/Guest topology
 /// factory; legacy/ordinary compact profiles remain false. Actual frozen
@@ -162,6 +162,17 @@ fn load_station_profiles_mode(start:&SessionStart<'_>,selection:ExtendedSelectio
 /// the one actual detached fresh/restore authority.
 pub(crate) struct PreparedStationProfile{profiles:ExtendedProfiles,forest:ForestWorldIdentity,root:PathBuf,plan:NormalHomebasePlan}
 impl PreparedStationProfile{
+    /// Explicit separately selected durable E289 Solo profile. Only the
+    /// already frozen original combined generator/robot scene may opt in.
+    /// No earlier compact save or role is implicitly reinterpreted.
+    pub(crate) fn with_paged_ground_selected(mut self,start:&SessionStart<'_>)->Result<Self,String>{
+        if self.profiles.paged_ground||start.sandbox||!start.profile.requires_compact_frost()||start.profile.selected_size().is_none()
+            ||start.profile.identity()!=&self.forest||start.asset_root.canonicalize().map_err(|e|e.to_string())?!=self.root
+            ||self.profiles.generator_terms().is_none()||!self.robot_power_enabled()||self.profiles.network_hd_scene.is_some(){
+            return Err("paged Solo requires actual selected generator/robot compact profile".into());
+        }
+        self.profiles.paged_ground=true;Ok(self)
+    }
     /// Explicit local Solo V7 over this exact already prepared normal
     /// original Station/combined profile. Existing constructors opt out.
     pub(crate) fn with_jetpack_selected(mut self,start:&SessionStart<'_>)->Result<Self,String>{
@@ -305,6 +316,7 @@ fn matches_hd_combined_terms(profiles:&ExtendedProfiles,bridge:&GlobalSessionBri
         .map(FrozenGasGeneratorTerms::frozen_identity_bytes).transpose()?;
     Ok(scene==hd.frozen_bytes()?.as_slice()&&station==selection.frozen_bytes()&&jetpack==pack.frozen_bytes().as_slice()
         &&bridge.hd_combined_generator_network_terms()==generator.as_deref()&&bridge.local_split_selected()==profiles.local_split
+        &&bridge.paged_ground_selected()==profiles.paged_ground
         &&bridge.hd_network_scene_selection().is_some_and(|(_,plan,tag)|(plan,tag)==(hd.homebase_selection(),hd.tree_profile_tag())))
 }
 fn role(bridge:&GlobalSessionBridge)->Result<AuthorityMode,String> {
@@ -405,7 +417,7 @@ fn install_prepared_garage(owner:&ExtendedSessionOwner,fleet:Option<&mut Fleet>,
                 ||initial.purchase_spent()!=0.0||initial.charge_spent()!=0.0{
                 return Err("schema-3 owner requires actual pristine matching normal fleet".into());
             }
-            let machine=global_extended_checkpoint::paid_research_machine_factors(owner.research.as_ref())?;
+            let machine=global_extended_checkpoint::paid_fleet_factors_for_profiles(&owner.profiles,owner.research.as_ref())?;
             fleet.install_research_machine(machine)?;
             if let Some(proof)=saved{fleet.restore_unified_garage(proof)?;}
         }
@@ -508,7 +520,7 @@ fn activation_wallet_stamp(bridge:&GlobalSessionBridge)->Result<Vec<u8>,String>{
 }
 fn activation_garage_stamp(owner:&ExtendedSessionOwner,fleet:&Fleet)->Result<Vec<u8>,String>{
     let profile=owner.fleet_profile().ok_or("actual station Fleet profile missing")?;
-    let machine=global_extended_checkpoint::paid_research_machine_factors(owner.research.as_ref())?;
+    let machine=global_extended_checkpoint::paid_fleet_factors_for_profiles(&owner.profiles,owner.research.as_ref())?;
     let proof=fleet.garage_ledger()?;
     if !proof.matches_researched_profile(profile,machine)||fleet.research_machine_factors()!=machine{
         return Err("actual station prepared Garage proof differs".into());
@@ -710,12 +722,13 @@ impl ExtendedSessionOwner {
         let ctx=context(start);
         let mut bridge=if compact_storage{
             GlobalSessionBridge::fresh_compact_extended_solo_with_configured(start,profiles.configured_heat,|actual|
-                global_extended_checkpoint::validated_compact_extended_identity(&ctx,actual,&profiles))?
+                if profiles.paged_ground{global_extended_checkpoint::validated_paged_compact_extended_identity(&ctx,actual,&profiles,PagedExtendedMode::Solo)}
+                else{global_extended_checkpoint::validated_compact_extended_identity(&ctx,actual,&profiles)})?
         }else{
             GlobalSessionBridge::fresh_extended_solo_with_configured(start,profiles.configured_heat,|actual|
                 global_extended_checkpoint::validated_extended_identity(&ctx,actual,&profiles))?
         };
-        if bridge.compact_extended_selected()!=compact_storage{return Err("actual extended storage identity differs from explicit selection".into());}
+        if bridge.compact_extended_selected()!=compact_storage||bridge.paged_ground_selected()!=profiles.paged_ground{return Err("actual extended storage identity differs from explicit selection".into());}
         let owner=Self::from_fresh(&mut bridge,profiles)?;
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:None})
     }
@@ -765,6 +778,25 @@ impl ExtendedSessionOwner {
         let profiles=load_hd_combined_generator_network_profiles(start,selection,plan,bank,fleet_bank,tracks,expected)?;
         Self::fresh_compact_host_from_profiles(start,address,scope,profiles)
     }
+    /// New explicitly selected paged network/slot domain. Product/candidate
+    /// selectors must supply this choice; it is not inferred from dimension,
+    /// filename, presence of the generator or an old V19 invitation.
+    pub(crate) fn fresh_paged_hd_combined_generator_host_scoped(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
+        selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,
+        tracks:&VerifiedRobotTrackSource,expected:FrozenGasGeneratorTerms)->Result<PreparedExtendedSession,String>{
+        let mut profiles=load_hd_combined_generator_network_profiles(start,selection,plan,bank,fleet_bank,tracks,expected)?;
+        profiles.paged_ground=true;
+        Self::fresh_compact_host_from_profiles(start,address,scope,profiles)
+    }
+    pub(crate) fn fresh_paged_hd_combined_local_split_host(start:&SessionStart<'_>,
+        selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,
+        tracks:&VerifiedRobotTrackSource,expected:FrozenGasGeneratorTerms)->Result<PreparedExtendedSession,String>{
+        let mut profiles=load_hd_combined_generator_network_profiles(start,selection,plan,bank,fleet_bank,tracks,expected)?;
+        profiles.local_split=true;profiles.paged_ground=true;let ctx=context(start);
+        let mut bridge=GlobalSessionBridge::fresh_compact_extended_local_split(start,|actual|
+            global_extended_checkpoint::validated_paged_compact_extended_identity(&ctx,actual,&profiles,PagedExtendedMode::LocalSplit))?;
+        let owner=Self::from_fresh(&mut bridge,profiles)?;Ok(PreparedExtendedSession{bridge,owner,saved_garage:None})
+    }
     pub(crate) fn fresh_compact_hd_combined_local_split_host(start:&SessionStart<'_>,
         selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,
         tracks:&VerifiedRobotTrackSource,expected:FrozenGasGeneratorTerms)->Result<PreparedExtendedSession,String>{
@@ -779,8 +811,10 @@ impl ExtendedSessionOwner {
         let ctx=context(start);
         let mut bridge=GlobalSessionBridge::fresh_compact_extended_host_scoped_with_configured(start,address,scope,
             profiles.configured_heat,|actual|
-                global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,actual,&profiles))?;
-        if !bridge.compact_extended_network_selected()||bridge.industry_topology_selected()!=profiles.network_industry_topology_v15{
+                if profiles.paged_ground{global_extended_checkpoint::validated_paged_compact_extended_identity(&ctx,actual,&profiles,PagedExtendedMode::Host)}
+                else{global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,actual,&profiles)})?;
+        if !bridge.compact_extended_network_selected()||bridge.industry_topology_selected()!=profiles.network_industry_topology_v15
+            ||bridge.paged_ground_selected()!=profiles.paged_ground{
             return Err("actual compact extended Host immutable topology identity missing".into());}
         let owner=Self::from_fresh(&mut bridge,profiles)?;
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:None})
@@ -917,6 +951,30 @@ impl ExtendedSessionOwner {
         let world=bridge.extended_world_identity().ok_or("actual combined V19 Guest world missing")?;
         Ok((bridge,HdCombinedGuestTerms{world,profiles}))
     }
+    pub(crate) fn join_paged_hd_combined_generator_guest(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection,
+        plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,tracks:&VerifiedRobotTrackSource,
+        expected:FrozenGasGeneratorTerms)->Result<(GlobalSessionBridge,HdCombinedGuestTerms),String>{
+        let mut profiles=load_hd_combined_generator_network_profiles(start,selection,plan,bank,fleet_bank,tracks,expected)?;
+        profiles.paged_ground=true;let ctx=context(start);
+        let bridge=GlobalSessionBridge::join_compact_extended_guest_with_configured(start,ticket,profiles.configured_heat,|actual|
+            global_extended_checkpoint::validated_paged_compact_extended_identity(&ctx,actual,&profiles,PagedExtendedMode::Host))?;
+        if !bridge.hd_network_quarantined()||bridge.role()!=SessionRole::Guest||!matches_hd_combined_terms(&profiles,&bridge)?{
+            return Err("foreign actual paged generator-inclusive Guest source".into());
+        }
+        let world=bridge.extended_world_identity().ok_or("actual paged Guest world missing")?;
+        Ok((bridge,HdCombinedGuestTerms{world,profiles}))
+    }
+    pub(crate) fn validate_selected_paged_hd_combined_guest_world(start:&SessionStart<'_>,claimed:WorldIdentity,
+        plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,
+        tracks:&VerifiedRobotTrackSource,expected:FrozenGasGeneratorTerms)->Result<WorldIdentity,String>{
+        let selection=ExtendedSelection{industry:true,research:Some(ResearchProfileSource::Balancing),fleet:true,
+            progress_stats:true,world_time:true,configured_heat:true};
+        let mut profiles=load_hd_combined_generator_network_profiles(start,selection,plan,bank,fleet_bank,tracks,expected)?;
+        profiles.paged_ground=true;
+        let config=ForestEconomy::load_for_extended(start.asset_root,profiles.configured_heat)?;
+        let identity=global_extended_checkpoint::validated_paged_compact_extended_identity(&context(start),&config,&profiles,PagedExtendedMode::Host)?;
+        Ok(crate::global_coop_adapter::GlobalCoopWorld::for_extended_network(start.profile,&config,start.story_settings,claimed,identity)?.network())
+    }
     fn from_fresh(bridge:&mut GlobalSessionBridge,profiles:ExtendedProfiles)->Result<Self,String> {
         let world=bridge.extended_world_identity().ok_or("missing actual extended world")?;
         let mode=role(bridge)?;let forest=bridge.profile().identity().clone();
@@ -1016,14 +1074,18 @@ impl ExtendedSessionOwner {
     fn resume_selected_compact_solo_from_profiles(start:&SessionStart<'_>,path:&Path,profiles:ExtendedProfiles,
         minimum_source:u64,witness:&impl ExtendedSceneWitness)->Result<PreparedExtendedSession,String>{
         let ctx=context(start);
-        let (world,loaded)=global_extended_checkpoint::load_selected_compact_extended_checkpoint(path,&ctx,&profiles,
-            minimum_source,COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness)?;
+        let (world,loaded)=if profiles.paged_ground{
+            global_extended_checkpoint::load_selected_paged_compact_extended_checkpoint(path,&ctx,&profiles,
+                PagedExtendedMode::Solo,None,minimum_source,witness)?
+        }else{global_extended_checkpoint::load_selected_compact_extended_checkpoint(path,&ctx,&profiles,
+            minimum_source,COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness)?};
         Self::prepare_loaded_compact_solo(start,profiles,world,loaded)
     }
     fn prepare_loaded_compact_solo(start:&SessionStart<'_>,profiles:ExtendedProfiles,world:WorldIdentity,loaded:CompactExtendedLoaded)
         ->Result<PreparedExtendedSession,String>{
         let ctx=context(start);
-        let identity=global_extended_checkpoint::validated_compact_extended_identity(&ctx,&loaded.core.economy,&profiles)?;
+        let identity=if profiles.paged_ground{global_extended_checkpoint::validated_paged_compact_extended_identity(&ctx,&loaded.core.economy,&profiles,PagedExtendedMode::Solo)?}
+            else{global_extended_checkpoint::validated_compact_extended_identity(&ctx,&loaded.core.economy,&profiles)?};
         let CompactExtendedLoaded{core,ledger,industry,research,garage,stats,time,jetpack}=loaded;
         let mut bridge=GlobalSessionBridge::resume_compact_extended_solo(start,identity,world,core,time)?;
         let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats,jetpack)?;
@@ -1121,13 +1183,38 @@ impl ExtendedSessionOwner {
         let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats,jetpack)?;
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:garage})
     }
+    pub(crate) fn resume_selected_paged_hd_combined_generator_host_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
+        selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,
+        tracks:&VerifiedRobotTrackSource,expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness,
+        expected:FrozenGasGeneratorTerms)->Result<PreparedExtendedSession,String>{
+        let mut profiles=load_hd_combined_generator_network_profiles(start,selection,plan,bank,fleet_bank,tracks,expected)?;
+        profiles.paged_ground=true;
+        Self::resume_compact_host_from_profiles(start,path,address,scope,profiles,expected_world,minimum_source,witness)
+    }
+    pub(crate) fn resume_selected_paged_hd_combined_local_split_host(start:&SessionStart<'_>,path:&Path,
+        selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,
+        tracks:&VerifiedRobotTrackSource,expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness,
+        expected:FrozenGasGeneratorTerms)->Result<PreparedExtendedSession,String>{
+        let mut profiles=load_hd_combined_generator_network_profiles(start,selection,plan,bank,fleet_bank,tracks,expected)?;
+        profiles.local_split=true;profiles.paged_ground=true;let ctx=context(start);
+        let(world,loaded)=global_extended_checkpoint::load_selected_paged_compact_extended_checkpoint(path,&ctx,&profiles,
+            PagedExtendedMode::LocalSplit,expected_world,minimum_source,witness)?;
+        let identity=global_extended_checkpoint::validated_paged_compact_extended_identity(&ctx,&loaded.core.economy,&profiles,PagedExtendedMode::LocalSplit)?;
+        let CompactExtendedLoaded{core,ledger,industry,research,garage,stats,time,jetpack}=loaded;
+        let mut bridge=GlobalSessionBridge::resume_compact_extended_local_split(start,identity,world,core,time)?;
+        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats,jetpack)?;
+        Ok(PreparedExtendedSession{bridge,owner,saved_garage:garage})
+    }
     fn resume_compact_host_from_profiles(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
         profiles:ExtendedProfiles,expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness)
         ->Result<PreparedExtendedSession,String>{
         let ctx=context(start);
-        let(world,loaded)=global_extended_checkpoint::load_selected_compact_extended_host_checkpoint(path,&ctx,&profiles,
-            expected_world,minimum_source,COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness)?;
-        let identity=global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,&loaded.core.economy,&profiles)?;
+        let(world,loaded)=if profiles.paged_ground{
+            global_extended_checkpoint::load_selected_paged_compact_extended_checkpoint(path,&ctx,&profiles,PagedExtendedMode::Host,expected_world,minimum_source,witness)?
+        }else{global_extended_checkpoint::load_selected_compact_extended_host_checkpoint(path,&ctx,&profiles,
+            expected_world,minimum_source,COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness)?};
+        let identity=if profiles.paged_ground{global_extended_checkpoint::validated_paged_compact_extended_identity(&ctx,&loaded.core.economy,&profiles,PagedExtendedMode::Host)?}
+            else{global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,&loaded.core.economy,&profiles)?};
         let CompactExtendedLoaded{core,ledger,industry,research,garage,stats,time,jetpack}=loaded;
         let mut bridge=GlobalSessionBridge::resume_compact_extended_host_scoped(start,address,scope,identity,world,core,time)?;
         if !bridge.compact_extended_network_selected()||bridge.industry_topology_selected()!=profiles.network_industry_topology_v15{
@@ -1218,6 +1305,9 @@ impl ExtendedSessionOwner {
     pub(crate) fn hd_network_scene_selection(&self)->Option<(&[u8],u64)>{
         self.profiles.network_hd_scene.as_ref().map(|s|(s.homebase_selection(),s.tree_profile_tag()))
     }
+    pub(crate) fn paged_ground_enabled(&self)->bool{self.profiles.paged_ground}
+    pub(crate) fn paid_fleet_machine_factors(&self)->Result<FleetResearchFactors,String>{global_extended_checkpoint::paid_fleet_factors_for_profiles(&self.profiles,self.research.as_ref())}
+    pub(crate) fn paged_robot_research_enabled(&self)->bool{self.profiles.paged_robot_research_selected()}
     pub(crate) fn product_profile_switches(&self)->(bool,bool,bool){(self.profiles.research.is_some(),self.profiles.progress_stats,self.profiles.world_time)}
     pub(crate) fn research(&self)->Option<&GlobalResearch>{self.research.as_ref()}
     pub(crate) fn research_effects(&self)->Option<ResearchEffects>{self.research.as_ref().map(GlobalResearch::effects)}
@@ -1242,10 +1332,11 @@ impl ExtendedSessionOwner {
             ResearchTrack::Thermodynamics=>None,
             ResearchTrack::Plasma if self.profiles.configured_heat=>None,
             ResearchTrack::Plasma=>Some("Konfigurierte Plasma-Werkzeuge nicht aktiviert"),
-            ResearchTrack::Robotics if self.industry.is_some()&&self.mode==AuthorityMode::NormalSolo=>None,
+            ResearchTrack::Robotics if self.industry.is_some()&&(self.mode==AuthorityMode::NormalSolo||self.profiles.paged_robot_research_selected())=>None,
             ResearchTrack::Robotics=>Some("Tatsächlicher lokaler Solo-Roboterowner fehlt"),
             ResearchTrack::Geology if self.industry.is_some()&&self.profiles.industry_environment.is_some()=>None,
             ResearchTrack::Geology=>Some("Tatsächlicher Gas-Scanner nicht aktiviert"),
+            ResearchTrack::Engineering if self.profiles.paged_robot_research_selected()=>None,
             ResearchTrack::Engineering if self.mode==AuthorityMode::NormalSolo&&self.profiles.fleet.is_some()=>None,
             ResearchTrack::Engineering=>Some("Maschinenforschung nur mit tatsächlicher Solo-Flotte"),
         }
@@ -1257,9 +1348,12 @@ impl ExtendedSessionOwner {
                 if let Some(reason)=self.research_consumer_issue(track){return Err(format!("paid rank has no actual consumer: {reason}"));}
             }
         }
-        if let Some(industry)=self.industry.as_ref(){industry.validate_route_factor(research.effects().autonomous_route_efficiency)?;}
+        if let Some(industry)=self.industry.as_ref(){
+            industry.validate_route_factor(research.effects().autonomous_route_efficiency)?;
+            if self.profiles.paged_robot_research_selected(){industry.validate_robot_efficiency(research.effects().machine_drive_efficiency)?;}
+        }
         if let Some(profile)=self.fleet_profile(){
-            global_extended_checkpoint::paid_research_machine_factors(Some(research))?.validate(profile)?;
+            global_extended_checkpoint::paid_fleet_factors_for_profiles(&self.profiles,Some(research))?.validate(profile)?;
         }
         if let Some(profile)=self.profiles.industry_environment.as_ref(){
             profile.effective_scanner_range(research.effects().scanner_range,&self.forest)?;
@@ -1285,7 +1379,7 @@ impl ExtendedSessionOwner {
         // constructed. Recheck the selected domain on each owner access;
         // never infer generator capability from a live paid building.
         if !combined_matches||bridge.hd_combined_generator_network_terms().is_some()!=self.profiles.hd_combined_generator_network_selected()
-            ||bridge.local_split_selected()!=self.profiles.local_split{
+            ||bridge.local_split_selected()!=self.profiles.local_split||bridge.paged_ground_selected()!=self.profiles.paged_ground{
             return Err("foreign actual combined HD owner identity/generator mode".into());
         }
         if self.fault.is_some()||self.industry.as_ref().is_some_and(IndustryState::faulted)
@@ -1443,7 +1537,7 @@ impl ExtendedSessionOwner {
             (None,None)=>None,
             (Some(p),Some(actual))=>{
                 let proof=actual.garage_ledger()?;
-                let machine=global_extended_checkpoint::paid_research_machine_factors(self.research.as_ref())?;
+                let machine=global_extended_checkpoint::paid_fleet_factors_for_profiles(&self.profiles,self.research.as_ref())?;
                 if !proof.matches_researched_profile(p,machine)||actual.research_machine_factors()!=machine{
                     return Err("actual fleet profile or paid Engineering mismatch".into());
                 }Some(proof)
@@ -1457,6 +1551,13 @@ impl ExtendedSessionOwner {
             let parts=ExtendedCapture{ledger:&self.ledger,industry:self.industry.as_ref(),
                 research:self.research.as_ref(),garage:garage.as_ref(),stats:self.stats.as_ref(),time,jetpack:self.jetpack_record()};
             let cp=match (replica,self.compact_storage,self.mode){
+                (ExtendedReplicaCapture::Solo,true,AuthorityMode::NormalSolo) if self.profiles.paged_ground=>
+                    CapturedExtended::Compact(global_extended_checkpoint::capture_paged_compact_extended_checkpoint(ctx,&self.profiles,&view,
+                        frost,economy,story,marks,parts,witness,PagedExtendedMode::Solo)?),
+                (ExtendedReplicaCapture::CompactHost(host),true,AuthorityMode::NormalHost) if self.profiles.paged_ground=>
+                    CapturedExtended::CompactHost(global_extended_checkpoint::capture_paged_compact_extended_host_checkpoint(ctx,&self.profiles,&view,
+                        frost,economy,story,host,marks,parts,witness,
+                        if self.profiles.local_split{PagedExtendedMode::LocalSplit}else{PagedExtendedMode::Host})?),
                 (ExtendedReplicaCapture::Solo,true,AuthorityMode::NormalSolo)=>
                     CapturedExtended::Compact(global_extended_checkpoint::capture_compact_extended_checkpoint(ctx,&self.profiles,&view,
                         frost,economy,story,marks,parts,witness)?),
@@ -1486,6 +1587,8 @@ impl ExtendedSessionOwner {
         witness:&impl ExtendedSceneWitness)->Result<(),String> {
         self.with_capture(bridge,layout,fleet,witness,|ctx,cp|match cp{
             CapturedExtended::Legacy(cp)=>global_extended_checkpoint::write_extended_checkpoint(path,ctx,&self.profiles,&cp,witness),
+            CapturedExtended::Compact(cp)|CapturedExtended::CompactHost(cp) if cp.paged_mode().is_some()=>
+                global_extended_checkpoint::write_paged_compact_extended_checkpoint(path,ctx,&self.profiles,&cp,cp.paged_mode().expect("checked paged mode"),witness,true),
             CapturedExtended::Compact(cp)=>global_extended_checkpoint::write_compact_extended_checkpoint(path,ctx,&self.profiles,&cp,
                 COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness),
             CapturedExtended::CompactHost(cp)=>global_extended_checkpoint::write_compact_extended_host_checkpoint(path,ctx,&self.profiles,&cp,
@@ -1496,6 +1599,8 @@ impl ExtendedSessionOwner {
         witness:&impl ExtendedSceneWitness)->Result<(),String> {
         self.with_capture(bridge,layout,fleet,witness,|ctx,cp|match cp{
             CapturedExtended::Legacy(cp)=>global_extended_checkpoint::write_extended_checkpoint_new(path,ctx,&self.profiles,&cp,witness),
+            CapturedExtended::Compact(cp)|CapturedExtended::CompactHost(cp) if cp.paged_mode().is_some()=>
+                global_extended_checkpoint::write_paged_compact_extended_checkpoint(path,ctx,&self.profiles,&cp,cp.paged_mode().expect("checked paged mode"),witness,false),
             CapturedExtended::Compact(cp)=>global_extended_checkpoint::write_compact_extended_checkpoint_new(path,ctx,&self.profiles,&cp,
                 COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness),
             CapturedExtended::CompactHost(cp)=>global_extended_checkpoint::write_compact_extended_host_checkpoint_new(path,ctx,&self.profiles,&cp,
@@ -1530,7 +1635,7 @@ impl ExtendedSessionOwner {
             _=>return Err("vehicle checkout missing admitted local order".into()),
         };
         let world=self.world;let mut key=Some(key);
-        let machine=global_extended_checkpoint::paid_research_machine_factors(self.research.as_ref());
+        let machine=global_extended_checkpoint::paid_fleet_factors_for_profiles(&self.profiles,self.research.as_ref());
         let storage=self.industry.as_ref().and_then(IndustryState::storage_power_evidence);
         let ledger=&mut self.ledger;
         let result=machine.and_then(|machine|bridge.with_extended_wallet(world,|wallet|
@@ -1591,7 +1696,8 @@ impl ExtendedSessionOwner {
         if node.track==ResearchTrack::Geology&&!access.scanner_ready(bridge){
             return Err("actual matching gas catalogue unavailable".into());
         }
-        if node.track==ResearchTrack::Robotics&&!access.robot_support_ready(bridge,self.robot_track_profile()){
+        if (node.track==ResearchTrack::Robotics||node.track==ResearchTrack::Engineering&&self.profiles.paged_robot_research_selected())
+            &&!access.robot_support_ready(bridge,self.robot_track_profile()){
             return Err("actual native robot models/consumer unavailable".into());
         }
         if let Some(reason)=self.research_consumer_issue(node.track){return Err(reason.into());}
@@ -1610,10 +1716,12 @@ impl ExtendedSessionOwner {
                 ResearchTrack::Robotics=>self.industry.as_ref().ok_or("actual robotics owner unavailable")?.validate_route_factor(target),
                 ResearchTrack::Geology=>self.profiles.industry_environment.as_ref().ok_or("actual gas scanner unavailable")?
                     .effective_scanner_range(target,&self.forest).map(|_|()),
+                ResearchTrack::Engineering if self.profiles.paged_robot_research_selected()=>
+                    self.industry.as_ref().ok_or("actual powered Robotics owner unavailable")?.validate_robot_efficiency(target),
                 ResearchTrack::Engineering=>{
                     let actual=fleet.as_deref().ok_or("actual Solo Fleet unavailable")?;
                     let profile=self.fleet_profile().ok_or("actual frozen fleet profile unavailable")?;
-                    let current=global_extended_checkpoint::paid_research_machine_factors(self.research.as_ref())?;
+                    let current=global_extended_checkpoint::paid_fleet_factors_for_profiles(&self.profiles,self.research.as_ref())?;
                     if actual.research_machine_factors()!=current||!actual.garage_ledger()?.matches_researched_profile(profile,current){
                         return Err("actual Fleet differs from paid Engineering terms".into());
                     }
@@ -1630,9 +1738,9 @@ impl ExtendedSessionOwner {
         if result.as_ref().is_ok_and(|r|r.status==global_research::PurchaseStatus::Purchased){
             let install=(||{
                 self.bind_research_consumers(bridge)?;
-                if node.track==ResearchTrack::Engineering{
+                if node.track==ResearchTrack::Engineering&&!self.profiles.paged_robot_research_selected(){
                     let actual=fleet.as_deref_mut().ok_or("paid Engineering missing actual Fleet")?;
-                    actual.install_research_machine(global_extended_checkpoint::paid_research_machine_factors(self.research.as_ref())?)?;
+                    actual.install_research_machine(global_extended_checkpoint::paid_fleet_factors_for_profiles(&self.profiles,self.research.as_ref())?)?;
                 }
                 Ok::<(),String>(())
             })();
@@ -1947,57 +2055,88 @@ impl ExtendedSessionOwner {
         if !scene.confirmed_generator_profile(&self.forest,self.generator_terms()){
             return Err("actual industry generator source binding unavailable or foreign".into());
         }
-        let robot_scene_ready=!self.profiles.hd_combined_network_selected()||self.local_robot_source_ready(bridge,scene);
+        let robot_mutation=self.industry.as_ref().is_some_and(|i|{
+            use crate::global_session_bridge::{TopologyMutationTarget as Target,MutationProgress};
+            let target=Target::Robot(i.robots().next_robot_id().0);
+            bridge.topology_mutation_claimed(target)
+                ||bridge.topology_mutation_progress(target)==Ok(MutationProgress::Ready)
+                    &&scene.topology_mutation_peer_clear(bridge,target)
+        });
+        let robot_scene_ready=!self.profiles.hd_combined_network_selected()||self.local_robot_source_ready(bridge,scene)
+            ||robot_mutation&&self.local_robot_exact_source(bridge,scene);
+        let robot_work_scene_ready=!self.profiles.hd_combined_network_selected()||!bridge.topology_mutation_pending()
+            &&(self.local_robot_source_ready(bridge,scene)||self.combined_robot_base_ready(bridge)
+                &&bridge.host_industry_topology_binding().is_none_or(|b|bridge.host_industry_topology_control_ready(b))
+                &&self.robot_track_profile().is_some_and(|p|scene.combined_host_robot_work_source(bridge,p)));
         let industry=self.industry.as_mut().ok_or("industry capability unavailable")?;
-        let view=IndustryLive{world:self.world,forest:&self.forest,bridge,ledger:&mut self.ledger,scene,robot_scene_ready,
+        let view=IndustryLive{world:self.world,forest:&self.forest,bridge,ledger:&mut self.ledger,scene,robot_scene_ready,robot_work_scene_ready,
             receipts:self.stats.is_some().then_some(&mut self.receipts),admission:None};
         Ok((industry,view))
     }
     pub(crate) fn reveal_field(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         id:GasFieldId,ground:DVec3)->Result<(),String> {
-        if bridge.host_industry_topology_locked(){return Err("physical field discovery deferred until V15 peer disconnects".into());}
-        let (industry,view)=self.industry_view(bridge,scene)?;industry.reveal_field(&view,id,ground)
+        let target=crate::global_session_bridge::TopologyMutationTarget::RevealField(id.0);
+        if bridge.host_industry_topology_locked()&&!scene.topology_mutation_peer_clear(bridge,target){return Err("actual quiesced peer field witness missing".into());}
+        let claimed=bridge.claim_topology_mutation(target)?;
+        let result=(||{let (industry,view)=self.industry_view(bridge,scene)?;industry.reveal_field(&view,id,ground)})();
+        if claimed{bridge.complete_topology_mutation(target)?;}result
     }
     pub(crate) fn quote_build(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         kind:BuildKind,ground:DVec3)->Result<BuildQuote,String> {
-        if bridge.host_industry_topology_locked(){return Err("physical topology purchases unavailable while V15 peer connected".into());}
+        if !bridge.topology_mutation_quote_allowed(){return Err("physical topology quote unavailable on current immutable peer lease".into());}
         let (industry,view)=self.industry_view(bridge,scene)?;industry.quote_build(&view,0,ground,kind)
     }
     pub(crate) fn buy_building(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         quote:BuildQuote)->Result<BuildingId,String> {
-        // Initial static co-op lease: reject before new paid-order
-        // admission/debit, even if a quote predated the peer connection.
-        if bridge.host_industry_topology_locked(){return Err("physical topology purchases unavailable while V15 peer connected".into());}
-        let (industry,mut view)=self.industry_view(bridge,scene)?;
-        let item=IndustryItem::Building{id:quote.building().id,kind:quote.building().kind};
-        let token=view.ledger.admit_industry(view.world,item)?;let order=token.order(); view.admission=Some(token);
-        let result=industry.buy_building(&mut view,quote,global_supply::OrderId{player:order.player,seq:order.seq});
-        view.settle_denial()?;result
+        let target=crate::global_session_bridge::TopologyMutationTarget::Building(quote.building().id.0);
+        if bridge.host_industry_topology_locked()&&!scene.topology_mutation_peer_clear(bridge,target){return Err("actual quiesced peer does not clear this exact current building/links".into());}
+        let claimed=bridge.claim_topology_mutation(target)?;
+        let result=(||{
+            let (industry,mut view)=self.industry_view(bridge,scene)?;
+            let item=IndustryItem::Building{id:quote.building().id,kind:quote.building().kind};
+            let token=view.ledger.admit_industry(view.world,item)?;let order=token.order();view.admission=Some(token);
+            let result=industry.buy_building(&mut view,quote,global_supply::OrderId{player:order.player,seq:order.seq});
+            view.settle_denial()?;result
+        })();
+        if claimed{bridge.complete_topology_mutation(target)?;}result
     }
-    fn local_robot_source_ready(&self,bridge:&GlobalSessionBridge,scene:&impl NativeIndustryScene)->bool{
-        if self.mode==AuthorityMode::NormalSolo{return true;}
+    fn combined_robot_base_ready(&self,bridge:&GlobalSessionBridge)->bool{
         self.mode==AuthorityMode::NormalHost&&self.profiles.hd_combined_network_selected()&&bridge.role()==SessionRole::Host
             &&!self.station_activation_pending&&!bridge.hd_network_quarantined()&&bridge.fault().is_none()
             &&bridge.hd_combined_station_rebind_pending().is_none()&&bridge.extended_world_identity()==Some(self.world)
             &&bridge.extended_active_frame().is_none_or(|f|bridge.confirmed_world_time().is_some_and(|t|t.confirmed_frame==f.frame))
-            &&bridge.host_industry_topology_binding().is_none_or(|b|bridge.host_industry_topology_control_ready(b))
+    }
+    fn local_robot_exact_source(&self,bridge:&GlobalSessionBridge,scene:&impl NativeIndustryScene)->bool{
+        self.mode==AuthorityMode::NormalSolo||self.combined_robot_base_ready(bridge)
             &&self.robot_track_profile().is_some_and(|p|scene.combined_host_robot_source(bridge,p))
+    }
+    fn local_robot_source_ready(&self,bridge:&GlobalSessionBridge,scene:&impl NativeIndustryScene)->bool{
+        self.local_robot_exact_source(bridge,scene)&&bridge.host_industry_topology_binding().is_none_or(|b|bridge.host_industry_topology_control_ready(b))
     }
     pub(crate) fn quote_robot(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         kind:RobotKind,ground:DVec3)->Result<RobotQuote,String> {
-        if !self.local_robot_source_ready(bridge,scene)||self.mode==AuthorityMode::NormalHost&&bridge.host_industry_topology_binding().is_some(){
-            return Err("actual local robot source required; paid robot roster frozen while authenticated peer connected".into());}
+        use crate::global_session_bridge::{TopologyMutationTarget as Target,MutationProgress};
+        let target=Target::Robot(self.industry.as_ref().ok_or("actual industry unavailable")?.robots().next_robot_id().0);
+        let exact_requote=bridge.topology_mutation_progress(target)==Ok(MutationProgress::Ready)
+            &&self.local_robot_exact_source(bridge,scene)&&scene.topology_mutation_peer_clear(bridge,target);
+        if !bridge.topology_mutation_quote_allowed()||!self.local_robot_source_ready(bridge,scene)&&!exact_requote{
+            return Err("actual local robot source/current quote lease unavailable".into());
+        }
         let(industry,view)=self.industry_view(bridge,scene)?;industry.quote_robot(&view,0,kind,ground)
     }
     pub(crate) fn buy_robot(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         kind:RobotKind,ground:DVec3)->Result<RobotId,String> {
-        if !self.local_robot_source_ready(bridge,scene)||self.mode==AuthorityMode::NormalHost&&bridge.host_industry_topology_binding().is_some(){
-            return Err("actual local robot source required; paid robot roster frozen while authenticated peer connected".into());}
-        let (industry,mut view)=self.industry_view(bridge,scene)?;
-        let token=view.ledger.admit_industry(view.world,IndustryItem::Robot{id:industry.robots().next_robot_id(),kind})?;
-        let order=token.order();view.admission=Some(token);
-        let result=industry.buy_robot(&mut view,kind,ground,global_supply::OrderId{player:order.player,seq:order.seq});
-        view.settle_denial()?;result
+        let target=crate::global_session_bridge::TopologyMutationTarget::Robot(self.industry.as_ref().ok_or("actual industry unavailable")?.robots().next_robot_id().0);
+        if !self.local_robot_exact_source(bridge,scene)||bridge.host_industry_topology_locked()&&!scene.topology_mutation_peer_clear(bridge,target){return Err("actual current robot source/quiesced peer spawn clearance missing".into());}
+        let claimed=bridge.claim_topology_mutation(target)?;
+        let result=(||{
+            let (industry,mut view)=self.industry_view(bridge,scene)?;
+            let token=view.ledger.admit_industry(view.world,IndustryItem::Robot{id:industry.robots().next_robot_id(),kind})?;
+            let order=token.order();view.admission=Some(token);
+            let result=industry.buy_robot(&mut view,kind,ground,global_supply::OrderId{player:order.player,seq:order.seq});
+            view.settle_denial()?;result
+        })();
+        if claimed{bridge.complete_topology_mutation(target)?;}result
     }
     pub(crate) fn assign_robot(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         id:RobotId,route:Vec<FrostCell>)->Result<JobId,String>{
@@ -2022,11 +2161,12 @@ impl ExtendedSessionOwner {
             return Err("industry tick requires actual current confirmed authority frame".into());
         }
         let route_factor=self.research_effects().map_or(1.0,|e|e.autonomous_route_efficiency);
+        let robot_efficiency=if self.profiles.paged_robot_research_selected(){self.research_effects().map_or(1.,|e|e.machine_drive_efficiency)}else{1.};
         let sun=self.profiles.industry_environment.as_ref().ok_or("actual frozen industry sunlight missing")?
             .sun_direction(&self.forest,frame.phase_tick)?;
         let (industry,mut view)=self.industry_view(bridge,scene)?;
         if industry.last_tick()==Some(frame.frame){return Ok(None);}
-        industry.tick_with_local_sunlight(&mut view,frame.frame,frame.simulated_dt_s,route_factor,|building|{
+        industry.tick_with_local_sunlight_and_robot_efficiency(&mut view,frame.frame,frame.simulated_dt_s,route_factor,robot_efficiency,|building|{
             let up=building.ground.try_normalize().ok_or("invalid actual solar radial")?;
             Ok(up.dot(sun).clamp(0.0,1.0))
         }).map(Some)
@@ -2489,6 +2629,11 @@ pub(crate) trait NativeIndustryScene:ExtendedSceneWitness {
     /// A concrete actual current V17 RobotScene proves its original tracked
     /// profile/body/peer/Frost source. No generic legacy scene can grant it.
     fn combined_host_robot_source(&self,_bridge:&GlobalSessionBridge,_expected:&FrozenRobotTrackProfile)->bool{false}
+    fn combined_host_robot_work_source(&self,_bridge:&GlobalSessionBridge,_expected:&FrozenRobotTrackProfile)->bool{false}
+    /// Real current native candidate placement and actual retired peer body.
+    /// Old isolated scene adapters cannot accidentally unlock peer mutation.
+    fn topology_mutation_peer_clear(&self,_bridge:&GlobalSessionBridge,_target:crate::global_session_bridge::TopologyMutationTarget)->bool{false}
+
     fn local_actor_ground(&self,bridge:&GlobalSessionBridge)->Option<DVec3>;
     fn verified_build(&self,ground:DVec3,kind:BuildKind,link:Option<DVec3>)->bool;
     /// Borrow the actual current paid topology and exact canonical Frost,
@@ -2538,7 +2683,7 @@ impl ResearchAuthority for ResearchLive<'_>{
     fn confirmed_rank_order_count(&self)->usize{self.ledger.confirmed_rank_order_count()}
 }
 struct IndustryLive<'a,S>{world:WorldIdentity,forest:&'a ForestWorldIdentity,bridge:&'a mut GlobalSessionBridge,
-    ledger:&'a mut SharedExternalLedger,scene:&'a mut S,robot_scene_ready:bool,receipts:Option<&'a mut ProgressBatch>,admission:Option<LocalExternalAdmission>}
+    ledger:&'a mut SharedExternalLedger,scene:&'a mut S,robot_scene_ready:bool,robot_work_scene_ready:bool,receipts:Option<&'a mut ProgressBatch>,admission:Option<LocalExternalAdmission>}
 impl<S> IndustryLive<'_,S>{
     fn settle_denial(&mut self)->Result<(),String>{if let Some(token)=self.admission.take(){self.ledger.cancel_local(token)?;}Ok(())}
 }
@@ -2582,7 +2727,7 @@ impl<S:NativeIndustryScene> IndustryAuthority for IndustryLive<'_,S>{
         // source-credit in a frame with a canonical paid tariff charge.
         if self.ledger.storage_power_enabled()&&self.ledger.paid_charge_at(tick){return Ok(Vec::new());}
         let mut requests=self.scene.service_requests(self.bridge,tick,dt)?;
-        if !self.robot_scene_ready{requests.retain(|r|!matches!(r.consumer,ConsumerId::Robot(_)));}Ok(requests)
+        if !self.robot_work_scene_ready{requests.retain(|r|!matches!(r.consumer,ConsumerId::Robot(_)));}Ok(requests)
     }
     fn apply_service(&mut self,tick:u64,consumer:ConsumerId,delivered:ServiceNeed)->Result<(),String>{self.scene.apply_service(tick,consumer,delivered)}
     fn apply_service_grant(&mut self,grant:ConsumedServiceGrant)->Result<InstalledServiceGrant,String>{
@@ -2592,19 +2737,19 @@ impl<S:NativeIndustryScene> IndustryAuthority for IndustryLive<'_,S>{
         self.scene.apply_grant(grant)
     }
     fn work_permits(&self,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{
-        if !self.robot_scene_ready{return Ok(Vec::new());}self.scene.work_permits(self.bridge,tick,dt,robots)
+        if !self.robot_work_scene_ready{return Ok(Vec::new());}self.scene.work_permits(self.bridge,tick,dt,robots)
     }
     fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,toward:DVec3,seconds:f64)->Option<DVec3>{
         // Borrow exactly the actual current immutable owner surface. The
         // subsequent canonical work intent is settled once by the same bridge.
-        if !self.robot_scene_ready{return None;}
+        if !self.robot_work_scene_ready{return None;}
         self.scene.traverse_robot_with_frost(id,kind,from,toward,seconds,self.bridge.surface()?)
     }
     fn robot_heat_contact(&self,id:RobotId,kind:RobotKind,from:DVec3,reached:DVec3,frost:&FrostSurface)->Option<DVec3>{
-        if !self.robot_scene_ready{return None;}self.scene.robot_heat_contact(id,kind,from,reached,frost)
+        if !self.robot_work_scene_ready{return None;}self.scene.robot_heat_contact(id,kind,from,reached,frost)
     }
     fn apply_robot_work(&mut self,intent:&WorkIntent)->Result<ThawDelta,String>{
-        if !self.robot_scene_ready{return Err("actual current native robot work source unavailable".into());}
+        if !self.robot_work_scene_ready{return Err("actual current native robot work source unavailable".into());}
         let frame=self.bridge.extended_active_frame().ok_or("missing confirmed robot frame")?;
         let scene=&mut self.scene;let receipts=&mut self.receipts;
         let receipt=self.bridge.apply_external_ground(self.world,intent,|read|{

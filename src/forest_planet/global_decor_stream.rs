@@ -227,8 +227,8 @@ pub struct GlobalDecorStream {
     world: WorldProfile,
     last_direction: Option<DVec3>,
     last_peer_direction: Option<DVec3>,
-    vegetation_cover_at_selection_m: f64,
-    all_cover_at_selection_m: f64,
+    vegetation_cover_at_selection_m: [f64;2],
+    all_cover_at_selection_m: [f64;2],
     residents: BTreeMap<DecorId, DecorResident>,
     villages: BTreeMap<VillageId, VillageBuildings>,
 }
@@ -276,6 +276,36 @@ fn ranked_with_cover<T: Copy + Ord>(
     rows.truncate(band.max_resident);
     (rows.into_iter().map(|(id, d, _)| (id, d)).collect(),cover)
 }
+/// One bounded global cap. Reserve a symmetric nearest prefix for both
+/// observers, deduplicate identical IDs, then fill leftover slots by the
+/// original deterministic minimum-distance/hysteresis rank. Separate
+/// complete cover witnesses use the first actual omitted distance for each
+/// observer; a dense primary can no longer consume the other's entire cap.
+fn ranked_for_views<T:Copy+Ord>(rows:impl Iterator<Item=(T,[f64;2],bool)>,band:DecorBand,split:bool)
+    ->(Vec<(T,f64)>,[f64;2]){
+    if !split{
+        let (ranked,cover)=ranked_with_cover(rows.map(|(id,d,old)|(id,d[0],old)),band);
+        return (ranked,[cover,0.]);
+    }
+    let mut rows=rows.filter(|(_,d,old)|d.iter().all(|v|v.is_finite()&&*v>=0.)
+        &&d[0].min(d[1])<=band.limit(*old)).collect::<Vec<_>>();
+    let rank=|d:f64,old:bool|band.rank(d,old);
+    let mut selected=BTreeSet::new();
+    for i in 0..2{
+        let mut own=rows.iter().filter(|(_,d,old)|d[i]<=band.limit(*old)).collect::<Vec<_>>();
+        own.sort_by(|(a,d,old),(b,e,prior)|rank(d[i],*old).total_cmp(&rank(e[i],*prior)).then(a.cmp(b)));
+        selected.extend(own.into_iter().take(band.max_resident/2).map(|row|row.0));
+    }
+    rows.sort_by(|(a,d,old),(b,e,prior)|rank(d[0].min(d[1]),*old)
+        .total_cmp(&rank(e[0].min(e[1]),*prior)).then(a.cmp(b)));
+    for (id,_,_) in &rows{if selected.len()==band.max_resident{break;}selected.insert(*id);}
+    let mut cover=[band.enter_m;2];let mut out=Vec::with_capacity(selected.len());
+    for (id,d,_) in rows{
+        if selected.contains(&id){out.push((id,d[0].min(d[1])));}
+        else{for i in 0..2{cover[i]=cover[i].min(d[i]);}}
+    }
+    (out,cover)
+}
 impl GlobalDecorStream {
     pub fn new(
         layout: &ForestLayout,
@@ -291,8 +321,8 @@ impl GlobalDecorStream {
             world,
             last_direction: None,
             last_peer_direction: None,
-            vegetation_cover_at_selection_m: 0.,
-            all_cover_at_selection_m: 0.,
+            vegetation_cover_at_selection_m: [0.;2],
+            all_cover_at_selection_m: [0.;2],
             residents: BTreeMap::new(),
             villages: BTreeMap::new(),
         })
@@ -310,21 +340,23 @@ impl GlobalDecorStream {
         self.last_direction
     }
     pub(crate) fn last_peer_direction(&self) -> Option<DVec3> { self.last_peer_direction }
-    /// A shared strictly covered prefix about EACH selected observer. The
-    /// first omitted rank is a lower bound for its distance to BOTH disks.
+    /// Complete independently selected P2 vegetation/road/village prefix.
     /// Does not by itself establish visible roots, road publication or contact.
     pub(crate) fn split_cover_at_selection_m(&self) -> Option<f64> {
-        self.last_peer_direction.map(|_|self.all_cover_at_selection_m)
+        self.last_peer_direction.map(|_|self.all_cover_at_selection_m[1])
     }
     /// Existing primary-only ranked selection. The same strict complete
     /// prefix is useful to certify a *nearby* second viewpoint when its
     /// whole requested region is still physically inside this one disk.
     pub(crate) fn primary_cover_at_selection_m(&self)->Option<f64>{
-        self.last_direction.map(|_|self.all_cover_at_selection_m)
+        self.last_direction.map(|_|self.all_cover_at_selection_m[0])
     }
     /// Complete selected vegetation prefix, not rendered/LOD0 readiness.
     pub fn vegetation_cover_at_selection_m(&self)->Option<f64>{
-        self.last_direction.map(|_|self.vegetation_cover_at_selection_m)
+        self.last_direction.map(|_|self.vegetation_cover_at_selection_m[0])
+    }
+    pub(crate) fn peer_vegetation_cover_at_selection_m(&self)->Option<f64>{
+        self.last_peer_direction.map(|_|self.vegetation_cover_at_selection_m[1])
     }
     pub fn update(
         &mut self,
@@ -334,8 +366,9 @@ impl GlobalDecorStream {
     ) -> Result<DecorDelta, String> {
         self.update_observers(layout, terrain, body_direction, None)
     }
-    /// One actual sparse world, max two close observers. All IDs are selected
-    /// against minimum distance, with original cap, tie order and hysteresis.
+    /// One actual sparse world, max two independent observers. The explicit
+    /// caller still must prove actual published charts/contacts before motion.
+    /// Original global cap, stable IDs, nearest fair prefixes and min LOD.
     pub(crate) fn update_observers(
         &mut self, layout:&ForestLayout, terrain:&ForestTerrain,
         body_direction:DVec3, peer_direction:Option<DVec3>,
@@ -350,9 +383,6 @@ impl GlobalDecorStream {
         let r = layout.radius_m();
         let peer = peer_direction.map(|q|q.try_normalize().filter(|d|d.is_finite())
             .ok_or("invalid second decor observer direction")).transpose()?;
-        if peer.is_some_and(|q|point_distance(dir,q,r)>SPLIT_NEAR_OBSERVER_M){
-            return Err("second decor observer outside certified near scope".into());
-        }
         let stable_peer=match (self.last_peer_direction,peer){
             (None,None)=>true,
             (Some(a),Some(b))=>point_distance(a,b,r)<=self.settings.refresh_distance_m+1e-8,
@@ -363,10 +393,9 @@ impl GlobalDecorStream {
         {
             return Ok(DecorDelta::default());
         }
-        let point_d=|q|peer.map_or(point_distance(dir,q,r),|p|
-            point_distance(dir,q,r).min(point_distance(p,q,r)));
-        let road_d=|road:&RoadSegment|peer.map_or(road_distance(dir,road,r),|p|
-            road_distance(dir,road,r).min(road_distance(p,road,r)));
+        let point_ds=|q|[point_distance(dir,q,r),peer.map_or(0.,|p|point_distance(p,q,r))];
+        let point_d=|q|{let d=point_ds(q);if peer.is_some(){d[0].min(d[1])}else{d[0]}};
+        let road_ds=|road:&RoadSegment|[road_distance(dir,road,r),peer.map_or(0.,|p|road_distance(p,road,r))];
         let mut next = BTreeMap::<DecorId, DecorResident>::new();
         let mut delta = DecorDelta::default();
         let lod = |id, d, band: DecorBand| band.lod(d, self.residents.get(&id).map(|p| p.lod));
@@ -387,15 +416,15 @@ impl GlobalDecorStream {
                 }
             }
         }
-        let (ranked_plants,vegetation_cover)=ranked_with_cover(
+        let (ranked_plants,vegetation_cover)=ranked_for_views(
             plants.iter().map(|(&id, v)| {
                 (
                     id,
-                    point_d(v.direction),
+                    point_ds(v.direction),
                     self.residents.contains_key(&DecorId::Vegetation(id)),
                 )
             }),
-            self.settings.vegetation,
+            self.settings.vegetation,peer.is_some(),
         );
         for (id,d) in ranked_plants {
             let key = DecorId::Vegetation(id);
@@ -409,15 +438,15 @@ impl GlobalDecorStream {
         }
         // Road anchor payload is full stable E244 segment, not a chart-clipped
         // polyline whose end geometry would churn as the camera moves.
-        let (road_ids,road_cover) = ranked_with_cover(
+        let (road_ids,road_cover) = ranked_for_views(
             layout.roads().iter().map(|road| {
                 (
                     road.id,
-                    road_d(road),
+                    road_ds(road),
                     self.residents.contains_key(&DecorId::Road(road.id)),
                 )
             }),
-            self.settings.roads,
+            self.settings.roads,peer.is_some(),
         );
         let selected = road_ids.into_iter().collect::<BTreeMap<_, _>>();
         for road in layout.roads() {
@@ -432,15 +461,15 @@ impl GlobalDecorStream {
                 );
             }
         }
-        let (villages,village_cover) = ranked_with_cover(
+        let (villages,village_cover) = ranked_for_views(
             layout.villages().iter().map(|v| {
                 (
                     v.id,
-                    (point_d(v.direction) - v.clearing_radius_m).max(0.),
+                    point_ds(v.direction).map(|d|(d-v.clearing_radius_m).max(0.)),
                     self.villages.contains_key(&v.id),
                 )
             }),
-            self.settings.villages,
+            self.settings.villages,peer.is_some(),
         );
         let selected = villages
             .into_iter()
@@ -496,7 +525,7 @@ impl GlobalDecorStream {
         self.residents = next;
         self.villages = next_villages;
         self.vegetation_cover_at_selection_m=vegetation_cover;
-        self.all_cover_at_selection_m=vegetation_cover.min(road_cover).min(village_cover);
+        self.all_cover_at_selection_m=std::array::from_fn(|i|vegetation_cover[i].min(road_cover[i]).min(village_cover[i]));
         self.last_direction = Some(dir);
         self.last_peer_direction = peer;
         Ok(delta)
@@ -562,6 +591,18 @@ mod tests {
         }
     }
     #[test]
+    fn independent_views_share_one_cap_fairly_and_have_exact_separate_omission_bounds(){
+        let band=DecorBand{max_resident:4,..settings().vegetation};
+        let rows=[(0,[1.,500.],false),(1,[2.,500.],false),(2,[3.,500.],false),
+            (3,[4.,500.],false),(4,[500.,14.],false),(5,[500.,15.],false),(6,[500.,16.],false)];
+        let (a,cover)=ranked_for_views(rows.into_iter(),band,true);
+        assert_eq!(a,vec![(0,1.),(1,2.),(4,14.),(5,15.)]);assert_eq!(cover,[3.,16.]);
+        let (b,inverse)=ranked_for_views(rows.into_iter().map(|(id,d,old)|(id,[d[1],d[0]],old)),band,true);
+        assert_eq!(a,b);assert_eq!(inverse,[16.,3.]);
+        let (both,_)=ranked_for_views([(1,[2.,3.],false),(2,[3.,2.],false),(3,[4.,4.],false)].into_iter(),band,true);
+        assert_eq!(both.len(),3); // overlapping ID appears once
+    }
+    #[test]
     fn split_selection_uses_real_union_and_retains_shared_anchors() {
         let terrain=ForestTerrain::new(42,2000.).unwrap();
         let layout=ForestLayout::new(&terrain,ForestLayoutSettings::default()).unwrap();
@@ -574,11 +615,15 @@ mod tests {
         assert!(split.last_peer_direction().is_some_and(|q|q.distance_squared(b)<1e-20));
         assert!(split.split_cover_at_selection_m().is_some());
         assert!(split.update_observers(&layout,&terrain,a,Some(b)).unwrap().is_empty());
-        assert!(split.update_observers(&layout,&terrain,a,Some(-a)).is_err());
+        assert!(split.update_observers(&layout,&terrain,a,Some(DVec3::ZERO)).is_err());
         assert!(split.last_peer_direction().is_some_and(|q|q.distance_squared(b)<1e-20));
         let mut inverse=GlobalDecorStream::new(&layout,&terrain,settings()).unwrap();
         inverse.update_observers(&layout,&terrain,b,Some(a)).unwrap();
         assert_eq!(initial,inverse.residents().map(|r|(r.id(),r.clone())).collect::<BTreeMap<_,_>>());
+        split.update_observers(&layout,&terrain,a,Some(-a)).unwrap();
+        assert!(split.last_peer_direction().is_some_and(|q|q.distance_squared(-a)<1e-20));
+        let far_counts=split.residents().fold([0usize;3],|mut n,r|{n[match r.id(){DecorId::Vegetation(_)=>0,DecorId::Road(_)=>1,DecorId::Building(_)=>2}]+=1;n});
+        assert!(far_counts[0]<=settings().vegetation.max_resident&&far_counts[1]<=settings().roads.max_resident&&far_counts[2]<=settings().villages.max_resident*4);
         split.update(&layout,&terrain,a).unwrap();
         assert!(split.last_peer_direction().is_none());
         for row in split.residents(){

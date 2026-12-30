@@ -5,7 +5,7 @@
 use crate::{
     global_save_adapter::{GlobalSaveProfile,planet_size::{PlanetSize,PlanetSizeProfile,PlanetSizeProfiles}},
     preview_coop::{JoinTicket,TransportScope},
-    product_startup::{ProductJoinSource,ProductInviteTarget},
+    product_startup::{ProductJoinSource,ProductInviteTarget,ProductPrebootstrapJoinSource},
     replica::WorldIdentity,
 };
 use std::{fs::{self,File,Metadata,OpenOptions},io::{Read,Write},path::{Path,PathBuf}};
@@ -177,10 +177,21 @@ pub(super) fn read_selected_join_ticket_from_assets(path:&Path,scope:TransportSc
 /// file discovery or V1 fallback is permitted. The invitation is still an
 /// untrusted capability hint until the existing canonical Guest constructor
 /// independently freezes the full world identity and authenticates Host.
-pub(super) fn read_product_selected_join_ticket(source:&ProductJoinSource,scope:TransportScope,
-    sizes:&PlanetSizeProfiles)->Result<SelectedJoinTicket,String>{
-    let required=source.size_profile();
-    if sizes.get(required.size())!=required{return Err("selected product invitation uses a foreign local size table".into());}
+// Sealed native reader: only the two actual typed approved private sources
+// can use this bounded envelope read. The ordinary candidate path stays apart.
+trait ExactProductInviteSource{
+    fn revalidate(&self)->Result<&Path,String>;
+    fn check_metadata(&self,meta:&Metadata)->Result<(),String>;
+}
+impl ExactProductInviteSource for ProductJoinSource{
+    fn revalidate(&self)->Result<&Path,String>{ProductJoinSource::revalidate(self)}
+    fn check_metadata(&self,meta:&Metadata)->Result<(),String>{ProductJoinSource::check_metadata(self,meta)}
+}
+impl ExactProductInviteSource for ProductPrebootstrapJoinSource{
+    fn revalidate(&self)->Result<&Path,String>{ProductPrebootstrapJoinSource::revalidate(self)}
+    fn check_metadata(&self,meta:&Metadata)->Result<(),String>{ProductPrebootstrapJoinSource::check_metadata(self,meta)}
+}
+fn read_approved_product_envelope(source:&impl ExactProductInviteSource)->Result<Vec<u8>,String>{
     let path=source.revalidate()?.to_path_buf();
     let before=fs::symlink_metadata(&path).map_err(|_|"private selected product join file unavailable")?;
     source.check_metadata(&before)?;
@@ -201,9 +212,25 @@ pub(super) fn read_product_selected_join_ticket(source:&ProductJoinSource,scope:
     if !same_file_stamp(&before,&after)||!same_file_stamp(&before,&opened_after)||bytes.len() as u64!=before.len(){
         return Err("private selected product join file changed during read".into());
     }
+    Ok(bytes)
+}
+pub(super) fn read_product_selected_join_ticket(source:&ProductJoinSource,scope:TransportScope,
+    sizes:&PlanetSizeProfiles)->Result<SelectedJoinTicket,String>{
+    let required=source.size_profile();
+    if sizes.get(required.size())!=required{return Err("selected product invitation uses a foreign local size table".into());}
+    let bytes=read_approved_product_envelope(source)?;
     let hint=parse_body(&bytes,scope,sizes)?.ok_or("selected product world requires V2 private invitation")?;
-    source.check_selected_world(hint.size(),hint.seed(),hint.claimed_world().profile)?;
-    Ok(hint)
+    source.check_selected_world(hint.size(),hint.seed(),hint.claimed_world().profile)?;Ok(hint)
+}
+/// Real normal pre-world route. Read the one explicit private bounded V2
+/// envelope before sampling any terrain; compare independently compiled
+/// size/seed and Host profile here. Keep this parsed capability across actual
+/// world generation; do not reread a potentially changed invitation to join.
+pub(super) fn read_product_prebootstrap_join_ticket(source:&ProductPrebootstrapJoinSource,scope:TransportScope,
+    sizes:&PlanetSizeProfiles)->Result<SelectedJoinTicket,String>{
+    let bytes=read_approved_product_envelope(source)?;
+    let hint=parse_body(&bytes,scope,sizes)?.ok_or("selected product world requires V2 private invitation")?;
+    source.check_selected_world(hint.size(),hint.seed(),hint.claimed_world().profile)?;Ok(hint)
 }
 
 /// Create the explicit selected-world invitation from current actual Host

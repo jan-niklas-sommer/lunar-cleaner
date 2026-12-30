@@ -333,6 +333,17 @@ impl GlobalStoryView {
     )->Result<Self,GlobalStoryError>{
         Ok(Self{story:PreviewStory::restore_compact_partition(partition,surface,settings,snapshot)?})
     }
+    /// Advance the detached/read-only selected StoryView using the exact
+    /// accepted canonical guest delta and its real pre-merge tile witness.
+    /// No wallet, payout or synthetic receipt; never scan all prior frost.
+    pub(crate) fn advance_paged_confirmed(&mut self,sequence:u64,after:&FrostSurface,
+        delta:&ThawDelta,before:&BeforeTiles)->Result<(),GlobalStoryError>{
+        if !after.is_compact()||self.last_source_sequence().checked_add(1)!=Some(sequence)
+            ||before.len()!=delta.changed_tiles.len(){return Err(GlobalStoryError::InvalidReceipt("paged Story frontier/witness"));}
+        let result=self.story.accept_authority_with_before(sequence,after,delta,before)?;
+        if result.replay{return Err(GlobalStoryError::InvalidReceipt("paged Story replay"));}
+        Ok(())
+    }
     pub fn world(&self) -> ProgressWorldId {
         self.story.world()
     }

@@ -22,3 +22,7 @@ Neuer expliziter Profil-/Slot-/Wire-Domain (V17/V19/alte Parser unverändert). C
 ## E250 gemeinsame Prüfung auf Kernteam-PC
 
 Gepinnter einmaliger Compiler/Paket-/Originalasset-/Lizenzlauf; V19 Host/Gast actual private endpoints, echte bezahlte Versorgung/Links, Tag/Nacht, leer/voll, Gas-Liter/kWh, robot-only Energie, aktuelle Aktivität, two-PC simultaneous melt, Save/Rejoin, alte Profile abweisen, Visual/Audio/Controller/Performance. Produkt bleibt nicht freigegeben bis tatsächlicher E265/E271/E250-Nachweis. E249/E268/E271 bleiben offen.
+
+### 30.12. Nachfolgende Paged-Quellwelle
+
+Die alte V19-Domain wird nicht umgedeutet. Neuer tatsächlich ausgewählter Paged Checkpoint/Ground/Story/Object-Transfer und V23-Quiesce sind im Quellcode integriert; die vorstehende Paged-Skizze ist für diese Domain durch die konkreten neuen Source-Adapter ersetzt. Aktueller [Quellstand, Integrationsgrenzen und Abnahme](E249-final-paged-handoff.md). E249 bleibt wegen Station-Wing-/unabhängiger Fahrzeug-/Jetpack-Rollen und wirklicher Endabnahme offen.

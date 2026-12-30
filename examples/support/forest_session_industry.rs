@@ -305,7 +305,7 @@ impl NativeSessionIndustry {
                             else if research_access.is_none(){Availability::Disabled(DisabledReason::MissingActualScene)}
                             else if !research_access.is_some_and(|a|a.local_rank_access(bridge,node)){Availability::Disabled(DisabledReason::LocalAccessDenied)}
                             else if node.track==global_research::ResearchTrack::Geology&&!research_access.is_some_and(|a|a.scanner_ready(bridge)){Availability::Disabled(DisabledReason::MissingActualScene)}
-                            else if node.track==global_research::ResearchTrack::Robotics&&!research_access.is_some_and(|a|a.robot_ready(bridge)){Availability::Disabled(DisabledReason::MissingActualScene)}
+                            else if (node.track==global_research::ResearchTrack::Robotics||node.track==global_research::ResearchTrack::Engineering&&owner.paged_robot_research_enabled())&&!research_access.is_some_and(|a|a.robot_support_ready(bridge,owner.robot_track_profile())){Availability::Disabled(DisabledReason::MissingActualScene)}
                             else if q.status==QuoteStatus::Ready{Availability::Ready}else{Availability::Disabled(DisabledReason::QuoteDenied(q.status))};
                         (Some(q),access)
                     }
@@ -324,7 +324,7 @@ impl NativeSessionIndustry {
         let stamp=self.checked(bridge,owner)?;
         if self.queued.is_some(){return Err("fieldbook command already queued".into());}
         self.offer=None;
-        if matches!(kind,BuildKind::GasGenerator{..})&&(!generator_owner_current(bridge,owner)||bridge.host_industry_topology_locked()){
+        if matches!(kind,BuildKind::GasGenerator{..})&&(!generator_owner_current(bridge,owner)||!bridge.topology_mutation_quote_allowed()){
             return Err("selected local generator source or unlocked paid topology unavailable".into());
         }
         let mut scene=SceneRef{inner:scene};
@@ -345,6 +345,15 @@ impl NativeSessionIndustry {
         let pending=PendingOffer::Robot{key,quote};
         let view=pending.view(bridge.economy().ok_or("actual wallet unavailable")?.balance(),Availability::Ready);
         self.offer=Some(pending);Ok(view)
+    }
+    /// Exact stable actual quoted row, not a UI-supplied ID or price.
+    pub(super) fn mutation_target(&self,id:OfferId)->Option<crate::global_session_bridge::TopologyMutationTarget>{
+        use crate::global_session_bridge::TopologyMutationTarget as Target;
+        let offer=self.offer.as_ref().filter(|o|o.key()==id)?;
+        Some(match offer{
+            PendingOffer::Build{quote,..}=>Target::Building(quote.building().id.0),
+            PendingOffer::Robot{quote,..}=>Target::Robot(quote.id.0),
+        })
     }
     pub(super) fn cancel_offer(&mut self,id:OfferId)->bool {
         if self.offer.as_ref().is_none_or(|q|q.key()!=id){return false;}
@@ -388,7 +397,7 @@ impl NativeSessionIndustry {
                     let mut scene=SceneRef{inner:scene.ok_or("actual placement scene missing")?};
                     match offer {
                         PendingOffer::Build{quote,..}=>{
-                            if matches!(quote.building().kind,BuildKind::GasGenerator{..})&&(!generator_owner_current(bridge,owner)||bridge.host_industry_topology_locked()){
+                            if matches!(quote.building().kind,BuildKind::GasGenerator{..})&&(!generator_owner_current(bridge,owner)||!bridge.topology_mutation_quote_allowed()){
                                 return Err("selected local generator source/topology changed; request a new offer".into());
                             }
                             owner.buy_building(bridge,&mut scene,quote).map(ActionOutcome::Built)
@@ -525,6 +534,8 @@ impl NativeIndustryScene for SceneRef<'_>{
     fn combined_host_robot_source(&self,bridge:&GlobalSessionBridge,expected:&FrozenRobotTrackProfile)->bool{
         self.inner.combined_host_robot_source(bridge,expected)
     }
+    fn combined_host_robot_work_source(&self,bridge:&GlobalSessionBridge,expected:&FrozenRobotTrackProfile)->bool{self.inner.combined_host_robot_work_source(bridge,expected)}
+    fn topology_mutation_peer_clear(&self,bridge:&GlobalSessionBridge,target:crate::global_session_bridge::TopologyMutationTarget)->bool{self.inner.topology_mutation_peer_clear(bridge,target)}
     fn local_robot_purchase(&self,bridge:&GlobalSessionBridge,kind:RobotKind,ground:DVec3)->bool{self.inner.local_robot_purchase(bridge,kind,ground)}
     fn local_robot_control(&self,bridge:&GlobalSessionBridge,id:RobotId)->bool{self.inner.local_robot_control(bridge,id)}
     fn verified_job_route(&self,bridge:&GlobalSessionBridge,id:RobotId,route:&[FrostCell])->bool{self.inner.verified_job_route(bridge,id,route)}

@@ -6,6 +6,7 @@ use super::*;
 use crate::global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank;
 use crate::global_extended_checkpoint::robot_contact_plane::VerifiedRobotTrackSource;
 use crate::product_startup::{ProductStartup,ProductRole,ProductRoleProfiles,ProductPreferences};
+use crate::forest_product_entry::NativeProductLaunch;
 
 #[derive(Clone)]
 pub(super) struct NativeWorldSource{
@@ -51,7 +52,7 @@ fn build_world_source(terrain:Arc<ForestTerrain>,settings:ForestLayoutSettings)-
 /// V17 native role/peer release; approval must stay absent until that real
 /// complete shared product path and E250/E271 are accepted.
 pub(super) struct NativeProductSources{
-    pub(super) startup:ProductStartup,pub(super) roles:ProductRoleProfiles,
+    pub(super) startup:ProductStartup,pub(super) roles:ProductRoleProfiles,pub(super) launch:NativeProductLaunch,
     pub(super) world:NativeWorldSource,pub(super) plan:preview_world_support::NormalHomebasePlan,
     pub(super) heading:DVec3,pub(super) frame:LocalFrame,
     pub(super) tree_bank:VerifiedOwnerTreeBank,pub(super) fleet_bank:VerifiedHdFleetModelBank,
@@ -60,12 +61,16 @@ pub(super) struct NativeProductSources{
 }
 impl NativeProductSources{
     pub(super) fn prepare()->Result<Self,String>{
-        // First immutable approval; None today. No paths, env, private user
-        // folders, original files, world/banks or preference reads before it.
-        let startup=ProductStartup::prepare()?;
+        // Never bootstrap a guessed Medium world or a default Solo role.
+        // This historical dormant shortcut is unavailable even when approval
+        // is later present; the actual typed Cozy selection is required.
+        let _=ProductStartup::prepare()?;
+        Err("typed product role and size selection required".into())
+    }
+    pub(super) fn prepare_selected(startup:ProductStartup,launch:NativeProductLaunch)->Result<Self,String>{
         let roles=startup.role_profiles();
-        roles.check_owner_codec(ProductRole::Solo,global_extended_checkpoint::COMPACT_EXTENDED_CHECKPOINT_EXTENSION)?;
-        roles.check_owner_codec(ProductRole::Host,global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_GENERATOR_V19_CHECKPOINT_EXTENSION)?;
+        roles.check_owner_codec(ProductRole::Solo,global_extended_checkpoint::PAGED_EXTENDED_SOLO_EXTENSION)?;
+        roles.check_owner_codec(ProductRole::Host,global_extended_checkpoint::PAGED_EXTENDED_HOST_EXTENSION)?;
         let root=startup.asset_inputs().root();
         let tree_bank=VerifiedOwnerTreeBank::verify_selected(root,true,true)?.ok_or("actual approved HD original tree bank missing")?;
         startup.asset_inputs().check_hd_bank_read(tree_bank.verified_root(),tree_bank.profile_tag())?;
@@ -86,6 +91,12 @@ impl NativeProductSources{
         // Future approved product uses the same actual typed source as the
         // candidate. Approval remains absent; no legacy-size substitution.
         let world=world_source_for_size(size,seed)?;
+        let actual=global_save_adapter::global_save_profile(&world.terrain,&world.layout,SNOW_M)?;
+        // Pre-world Guest hint is compared against actual rebuilt layout,
+        // frozen size/seed and independent approved Host fingerprint before
+        // any native App/owner is installed; the actual handshake still owns
+        // the authority. Local selected slots are rechecked here as well.
+        launch.verify_world(&startup,&actual)?;
         let plan=preview_world_support::NormalHomebasePlan::place(&world.layout,&world.terrain,world.start)?;
         let heading=tangent(plan.base().frame.origin.normalize(),world.start);
         let first=world.terrain.ground_position(world.start).ok_or("actual product spawn ground missing")?;
@@ -93,7 +104,7 @@ impl NativeProductSources{
         // Same previously shared lazy movement/asset root; do this only
         // after actual approval, bank/role and world-source validation.
         if bind_native_asset_root(root)?!=root{return Err("actual product runtime asset root differs".into());}
-        Ok(Self{startup,roles,world,plan,heading,frame,tree_bank,fleet_bank,tracks,generator})
+        Ok(Self{startup,roles,launch,world,plan,heading,frame,tree_bank,fleet_bank,tracks,generator})
     }
 }
 

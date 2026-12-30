@@ -35,7 +35,7 @@ pub(super) struct PendingStart{
     request:NativeSessionRequest,plan:NormalHomebasePlan,home:native_homebase::PreparedNormalHomebase,
     sources:DetachedStationSources,profile:PreparedStationProfile,
     forest:save::ForestWorldIdentity,tracks:FrozenRobotTrackProfile,generator:Option<FrozenGasGeneratorTerms>,
-    product_invite:bool,direction:DVec3,heading:DVec3,
+    product_invite:bool,paged_ground:bool,direction:DVec3,heading:DVec3,
 }
 impl PendingStart{
     pub(super) fn prepare(world:&World,root:&Path,plan:&NormalHomebasePlan,direction:DVec3,heading:DVec3,
@@ -55,6 +55,12 @@ impl PendingStart{
     pub(super) fn prepare_with_generator_and_invite(world:&World,root:&Path,plan:&NormalHomebasePlan,direction:DVec3,heading:DVec3,
         expected:&FrozenRobotTrackProfile,request:NativeSessionRequest,expected_generator:Option<FrozenGasGeneratorTerms>,
         product_invite:Option<&ProductInviteTarget>)->Result<Self,String>{
+        Self::prepare_selected_paged(world,root,plan,direction,heading,expected,request,expected_generator,product_invite,false)
+    }
+    pub(super) fn prepare_selected_paged(world:&World,root:&Path,plan:&NormalHomebasePlan,direction:DVec3,heading:DVec3,
+        expected:&FrozenRobotTrackProfile,request:NativeSessionRequest,expected_generator:Option<FrozenGasGeneratorTerms>,
+        product_invite:Option<&ProductInviteTarget>,paged_ground:bool)->Result<Self,String>{
+        if paged_ground&&expected_generator.is_none(){return Err("paged profile requires independently selected actual generator".into());}
         if product_invite.is_some()&&(expected_generator.is_none()||!matches!(&request,NativeSessionRequest::Host{..})){
             return Err("actual selected product invitation requires generator-inclusive Host".into());
         }
@@ -66,13 +72,13 @@ impl PendingStart{
         if matches!(&request,NativeSessionRequest::Solo{..}){return Err("V17 requires Host or Guest".into());}
         if let NativeSessionRequest::LocalSplit{resume}=&request{
             if expected_generator.is_none()||product_invite.is_some()||resume.as_ref().is_some_and(|(path,_)|
-                path.extension().and_then(|v|v.to_str())!=Some(global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_LOCAL_SPLIT_CHECKPOINT_EXTENSION)){
+                path.extension().and_then(|v|v.to_str())!=Some(if paged_ground{global_extended_checkpoint::PAGED_EXTENDED_LOCAL_SPLIT_EXTENSION}else{global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_LOCAL_SPLIT_CHECKPOINT_EXTENSION})){
                 return Err("local split requires typed generator selection and its own private slot".into());
             }
         }
         if let NativeSessionRequest::Host{address,scope,resume,ticket_out}=&request{
             scope.validate_bind(*address)?;
-            if resume.as_ref().is_some_and(|(p,_)|p.extension().and_then(|v|v.to_str())!=Some(selected_checkpoint_extension(expected_generator))){
+            if resume.as_ref().is_some_and(|(p,_)|p.extension().and_then(|v|v.to_str())!=Some(if paged_ground{global_extended_checkpoint::PAGED_EXTENDED_HOST_EXTENSION}else{selected_checkpoint_extension(expected_generator)})){
                 return Err("foreign selected combined Host checkpoint format".into());}
             let path=ticket_out.as_ref().ok_or("V17 Host requires new private invitation output")?;
             validate_invite_target(path,product_invite)?;
@@ -98,7 +104,7 @@ impl PendingStart{
             ||expected_generator.is_none()&&!generator_sources_ready(world,root,&forest,None){return Err("foreign actual selected combined original domain".into());}
         let sources=DetachedStationSources::prepare(root,world.resource::<AssetServer>(),profile.station_selection().clone(),plan.clone(),&view.terrain,&view.layout)?;
         let home=native_hd_network_activation::prepare_homebase(world,root,plan)?;
-        Ok(Self{request,plan:plan.clone(),home,sources,profile,forest,tracks:expected.clone(),generator:expected_generator,product_invite:product_invite.is_some(),direction,heading})
+        Ok(Self{request,plan:plan.clone(),home,sources,profile,forest,tracks:expected.clone(),generator:expected_generator,product_invite:product_invite.is_some(),paged_ground,direction,heading})
     }
     pub(super) fn refresh(&mut self,world:&World,root:&Path)->Result<bool,String>{
         let view=world.resource::<WorldView>();
@@ -121,7 +127,7 @@ impl PendingStart{
         if self.product_invite!=product_invite.is_some(){return Err("actual combined pending product invitation target differs".into());}
         if !self.refresh(world,root)?||world.contains_resource::<NativeSessionPlay>()||world.contains_resource::<ExtendedSessionOwner>(){
             return Err("actual original V17 start not current or another session exists".into());}
-        let Self{request,plan,home,sources,profile,forest,tracks,generator,product_invite:_,direction,heading}=self;
+        let Self{request,plan,home,sources,profile,forest,tracks,generator,product_invite:_,paged_ground,direction,heading}=self;
         let local_split=matches!(&request,NativeSessionRequest::LocalSplit{..});
         let (mut play,host,guest,ticket_out)={
             let view=world.resource::<WorldView>();
@@ -144,10 +150,12 @@ impl PendingStart{
                         Some((path,minimum))=>{
                             let witness=CombinedDetachedStationCheckpointWitness::new(&sources,world,&view.terrain,&view.layout,&plan)?;
                             match generator{
+                                Some(terms) if paged_ground=>ExtendedSessionOwner::resume_selected_paged_hd_combined_generator_host_scoped(&start,&path,address,scope,selected_terms(),&plan,bank,fleet_bank,tracks,None,minimum,&witness,terms)?,
                                 Some(terms)=>ExtendedSessionOwner::resume_selected_compact_hd_combined_generator_host_scoped(&start,&path,address,scope,selected_terms(),&plan,bank,fleet_bank,tracks,None,minimum,&witness,terms)?,
                                 None=>ExtendedSessionOwner::resume_selected_compact_hd_combined_host_scoped(&start,&path,address,scope,selected_terms(),&plan,bank,fleet_bank,tracks,None,minimum,&witness)?,
                             }
                         },None=>match generator{
+                            Some(terms) if paged_ground=>ExtendedSessionOwner::fresh_paged_hd_combined_generator_host_scoped(&start,address,scope,selected_terms(),&plan,bank,fleet_bank,tracks,terms)?,
                             Some(terms)=>ExtendedSessionOwner::fresh_compact_hd_combined_generator_host_scoped(&start,address,scope,selected_terms(),&plan,bank,fleet_bank,tracks,terms)?,
                             None=>ExtendedSessionOwner::fresh_compact_hd_combined_host_scoped(&start,address,scope,selected_terms(),&plan,bank,fleet_bank,tracks)?,
                         },
@@ -162,8 +170,10 @@ impl PendingStart{
                     let prepared=match resume{
                         Some((path,minimum))=>{
                             let witness=CombinedDetachedStationCheckpointWitness::new(&sources,world,&view.terrain,&view.layout,&plan)?;
-                            ExtendedSessionOwner::resume_selected_compact_hd_combined_local_split_host(&start,&path,selected_terms(),&plan,bank,fleet_bank,tracks,None,minimum,&witness,terms)?
-                        },None=>ExtendedSessionOwner::fresh_compact_hd_combined_local_split_host(&start,selected_terms(),&plan,bank,fleet_bank,tracks,terms)?,
+                            if paged_ground{ExtendedSessionOwner::resume_selected_paged_hd_combined_local_split_host(&start,&path,selected_terms(),&plan,bank,fleet_bank,tracks,None,minimum,&witness,terms)?}
+                            else{ExtendedSessionOwner::resume_selected_compact_hd_combined_local_split_host(&start,&path,selected_terms(),&plan,bank,fleet_bank,tracks,None,minimum,&witness,terms)?}
+                        },None if paged_ground=>ExtendedSessionOwner::fresh_paged_hd_combined_local_split_host(&start,selected_terms(),&plan,bank,fleet_bank,tracks,terms)?,
+                        None=>ExtendedSessionOwner::fresh_compact_hd_combined_local_split_host(&start,selected_terms(),&plan,bank,fleet_bank,tracks,terms)?,
                     };
                     let fleet=native_fleet::prepare_for_profile(prepared.fleet_profile().ok_or("actual local split Fleet terms missing")?,direction,heading)?;
                     let (bridge,owner,fleet)=prepared.finish_hd_combined_quarantined(fleet,root,fleet_bank)?.into_quarantined();
@@ -171,6 +181,7 @@ impl PendingStart{
                     (bridge,Some((owner,fleet,station)),None,None)
                 },NativeSessionRequest::Guest{ticket}=>{
                     let (mut bridge,terms)=match generator{
+                        Some(terms) if paged_ground=>ExtendedSessionOwner::join_paged_hd_combined_generator_guest(&start,ticket,selected_terms(),&plan,bank,fleet_bank,tracks,terms)?,
                         Some(terms)=>ExtendedSessionOwner::join_compact_hd_combined_generator_guest(&start,ticket,selected_terms(),&plan,bank,fleet_bank,tracks,terms)?,
                         None=>ExtendedSessionOwner::join_compact_hd_combined_guest(&start,ticket,selected_terms(),&plan,bank,fleet_bank,tracks)?,
                     };
@@ -185,7 +196,7 @@ impl PendingStart{
                 let size=save_profile.selected_size().ok_or("actual selected product Host size missing")?;
                 target.check_selected_world(size,save_profile.identity().seed,id.profile)?;
             }
-            if bridge.local_split_selected()!=local_split||bridge.hd_combined_generator_terms()!=generator_bytes.as_deref()||!bridge.hd_network_quarantined()||!bridge.industry_topology_selected()||!bridge.fleet_pose_capability()
+            if bridge.local_split_selected()!=local_split||bridge.paged_ground_selected()!=paged_ground||bridge.hd_combined_generator_terms()!=generator_bytes.as_deref()||!bridge.hd_network_quarantined()||!bridge.industry_topology_selected()||!bridge.fleet_pose_capability()
                 ||bridge.network_world()!=Some(id)||bridge.extended_world_identity()!=Some(id)||bank.profile_tag()!=Some(tree_tag)
                 ||plan_bytes!=plan.frozen_selection_bytes().as_slice()||station_bytes!=profile.station_selection().frozen_bytes()
                 ||host.as_ref().is_some_and(|(o,_,_)|o.world_identity()!=id||o.hd_network_scene_selection()!=Some((plan_bytes,tree_tag))

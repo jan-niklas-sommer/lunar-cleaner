@@ -12,6 +12,9 @@ mod clear_runs;
 mod tile_store;
 #[path = "compact_frost_codec.rs"]
 mod compact_frost_codec;
+#[path="global_paged_frost.rs"]
+mod paged_frost;
+pub use paged_frost::{PagedFrostBuilder,PagedFrostBinding,write_paged_frost,read_paged_frost,verify_paged_frost_against,MAX_PAGED_FROST_FRAME_BYTES};
 pub use compact_frost_codec::{decode_compact_frost, encode_compact_frost, MAX_COMPACT_FROST_CODEC_BYTES};
 pub use clear_runs::{ClearRun, ClearSquare};
 pub use tile_store::{CompactFrostLimits, CompactFrostSnapshot, CompactFrostStorage,
@@ -344,6 +347,20 @@ impl FrostSurface {
     pub fn compact_clear_run_rows(&self)->Option<impl Iterator<Item=ClearRun>+'_>{
         self.tiles.clear_run_rows()
     }
+    /// Immutable pinned compact cut: actual Morton index shards and mixed
+    /// leaves remain shared until a later authoritative scalar mutation.
+    /// No legacy leaf expansion, scalar copy, second wallet or work cache.
+    pub fn pin_compact_cut(&self)->Result<Self,String>{
+        if !self.is_compact(){return Err("only selected compact frost supports a paged cut".into());}
+        Ok(self.clone())
+    }
+    pub fn compact_clear_run_rows_from(&self,after:Option<(FrostFace,u64)>)->Option<impl Iterator<Item=ClearRun>+'_>{
+        self.tiles.clear_run_rows_from(after)
+    }
+    pub fn compact_mixed_rows_from(&self,after:Option<(FrostFace,u64)>)->Option<impl Iterator<Item=(FrostTileKey,&[u8])>+'_>{
+        self.tiles.mixed_rows_from(after)
+    }
+    pub fn compact_morton_key(&self,key:FrostTileKey)->Option<u64>{self.tiles.compact_morton_key(key)}
     /// Disjoint analytic blocks of the actual compact clear mask, never an
     /// expanded iterator over every cleared tile.
     pub fn compact_clear_squares(&self) -> Option<impl Iterator<Item = ClearSquare> + '_> {
@@ -1506,21 +1523,29 @@ impl FrostSurface {
         result.tiles = TileStore::from_legacy_rows(snapshot.tiles);
         Ok(result)
     }
+    fn validate_merge_delta(&self,delta:&ThawDelta)->Result<(),String>{
+        if delta.version!=self.wire_version()||delta.radius_m.to_bits()!=self.radius_m.to_bits()||delta.face_resolution!=self.face_resolution{
+            return Err("foreign frost delta".into());
+        }
+        self.validate_tiles(&delta.changed_tiles)
+    }
     /// Monotonic replica merge of already-authoritative tile states. Reject a
     /// foreign world shape or malformed batch before mutation; repeated or
     /// out-of-order state cannot refreeze a cell. Deliberately no payout.
     pub fn merge_delta(&mut self, delta: &ThawDelta) -> Result<(), String> {
-        if delta.version != self.wire_version()
-            || delta.radius_m.to_bits() != self.radius_m.to_bits()
-            || delta.face_resolution != self.face_resolution
-        {
-            return Err("foreign frost delta".into());
-        }
-        self.validate_tiles(&delta.changed_tiles)?;
-        for t in &delta.changed_tiles {
-            self.tiles.merge_validated_tile(t);
-        }
+        self.validate_merge_delta(delta)?;
+        for t in &delta.changed_tiles{self.tiles.merge_validated_tile(t);}
         Ok(())
+    }
+    /// Exact pre-merge witness for one already-validated authoritative
+    /// replica delta, enabling the selected incremental region projection.
+    /// No whole-cut copy or duplicate receipt; only actual changed leaves.
+    pub(crate) fn merge_delta_with_before(&mut self,delta:&ThawDelta)->Result<BeforeTiles,String>{
+        self.validate_merge_delta(delta)?;
+        let tiles=delta.changed_tiles.iter().map(|t|(t.key,self.tiles.get(&t.key).cloned())).collect();
+        let before=BeforeTiles{face_resolution:self.face_resolution,tiles};
+        for t in &delta.changed_tiles{self.tiles.merge_validated_tile(t);}
+        Ok(before)
     }
 }
 

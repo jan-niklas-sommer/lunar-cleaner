@@ -16,13 +16,13 @@ use bevy::{
     world_serialization::WorldAsset,
 };
 use global_automation::{MAX_ROUTE_CELLS, Robot, RobotActivity, RobotId, RobotKind, WorkPermit};
-use global_session_bridge::{ExternalGroundCause, ExternalGroundRead};
+use global_session_bridge::{ExternalGroundCause,ExternalGroundRead,TopologyMutationTarget,MutationProgress};
 use global_extended_owner::{HdCombinedGuestTerms,GuestHdCombinedTopologyRead,GuestHdCombinedDynamicRead};
 use crate::transport::{CombinedDynamicRobotKind,CombinedDynamicRobotActivity,CombinedDynamicRobotRead,
     HdCombinedDynamicFrame,HdCombinedDynamicFrontier,SessionBinding};
 use robot_visuals::{Activity, ModelSet, Rig, Signal};
 use std::{
-    cell::RefCell,
+    cell::{Cell,RefCell},
     collections::{BTreeMap, BTreeSet},
     sync::{Arc,Mutex},
 };
@@ -741,7 +741,7 @@ impl RobotPresentation {
     /// the complete current physical witness before any purchase/order.
     pub(super) fn control_available(world:&World,play:&NativeSessionPlay,id:RobotId)->bool{
         let b=&play.bridge;
-        let local=b.role()==SessionRole::Solo||host_robot_peer_current(play).is_some();
+        let local=b.role()==SessionRole::Solo||host_robot_peer_current(play,false).is_some();
         if !local||b.fault().is_some()||play.fatal_visual||!play.history_ready||!play.snow_ready
             ||!b.runtime().movement().grounded()||!RobotModels::ready(world)
             ||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()){return false;}
@@ -762,7 +762,9 @@ impl RobotPresentation {
     ) -> Result<(), String> {
         if self.guest_scope.is_some()||robots.len()>MAX_ROBOTS{return Err("robot owner replacement must clear original roots".into());}
         let rows:Vec<_>=robots.iter().map(|(&id,r)|RobotRenderRow{id,kind:r.kind,ground:r.ground,activity:r.activity,
-            confirmed_m2:r.last_confirmed_m2,observed:None}).collect();
+            confirmed_m2:r.last_confirmed_m2,observed:if world.get_resource::<RobotModels>().is_some_and(|m|m.selected.is_some()){
+                r.heading_body().map(|heading|{let moved=self.rows.get(&id).is_some_and(|old|old.position.ground.distance(r.ground)>1e-6);(heading,moved)})
+            }else{None}}).collect();
         self.sync_rows(world,frame,frost,&rows)
     }
     fn sync_rows(&mut self,world:&mut World,frame:LocalFrame,frost:&FrostSurface,robots:&[RobotRenderRow])->Result<(),String>{
@@ -905,27 +907,37 @@ fn robot_actor_body(foot:DVec3,height:f64)->Option<Blocker>{
 /// A valid explicit absence differs from missing or stale authenticated
 /// peer evidence. While a new topology lease is pending, the real robots
 /// remain known occupied bodies but no local control/work is authorized.
-fn host_robot_peer_current(play:&NativeSessionPlay)->Option<global_session_controls::HostPeerBodyRead>{
+fn host_robot_peer_current(play:&NativeSessionPlay,allow_quote_or_purchase:bool)->Option<global_session_controls::HostPeerBodyRead>{
     let b=&play.bridge;
     if b.role()!=SessionRole::Host||!b.hd_combined_host_jetpack_selected()||b.hd_network_quarantined()
         ||b.hd_combined_station_rebind_pending().is_some(){return None;}
     let read=play.controls.host_peer_body_read(b).ok()?;
     let same=match read.snapshot(){
         Some(p)=>b.host_industry_topology_locked()&&b.host_industry_topology_binding()==Some(p.binding)
-            &&b.host_industry_topology_control_ready(p.binding),
+            &&(b.host_industry_topology_control_ready(p.binding)
+                ||allow_quote_or_purchase&&b.topology_mutation_supported()&&b.topology_mutation_quote_allowed()),
         None=>!b.host_industry_topology_locked()&&b.host_industry_topology_binding().is_none(),
     };
     (same&&read.matches(b,&play.controls)).then_some(read)
+}
+/// Detached work-only source derived from the exact selected paid owner,
+/// not an independent sim, fake grant, or local purchase/control witness.
+struct AutonomousProof{
+    tracks:FrozenRobotTrackProfile,
+    occupancy:native_industry_scene::RobotStaticOccupancy,
 }
 /// Short-lived coherent witness. Mutable reservation positions reflect only
 /// the current canonical traversal proposals, never persisted robot ownership.
 pub(super) struct RobotScene<'a>{
     world:&'a World,home:DVec3,identity:replica::WorldIdentity,role:SessionRole,
-    source:u64,actor:Option<DVec3>,occupied_paid:bool,frame:Option<u64>,blocks:Vec<Blocker>,station_plan:Option<&'a NormalHomebasePlan>,world_radius_m:f64,
+    source:u64,actor:Option<DVec3>,occupied_paid:bool,frame:Option<u64>,blocks:Vec<Blocker>,
+    autonomous:Option<AutonomousProof>,local_scene_ready:bool,observer:DVec3,station_plan:Option<&'a NormalHomebasePlan>,world_radius_m:f64,
     fleet:native_fleet::NativeFleetBodyRead,
     host_peer:Option<global_session_controls::HostPeerBodyRead>,host_body:Option<Blocker>,peer_body:Option<Blocker>,
     positions:RefCell<BTreeMap<RobotId,Position>>,permitted:RefCell<BTreeSet<RobotId>>,
     observed:RefCell<BTreeSet<RobotId>>,
+    purchase_target:Cell<Option<TopologyMutationTarget>>,
+    purchase_verified:Cell<Option<(RobotKind,DVec3)>>,
 }
 impl<'a> RobotScene<'a>{
     pub(super) fn current(world:&'a World,play:&NativeSessionPlay,home:DVec3)->Option<Self>{
@@ -934,12 +946,43 @@ impl<'a> RobotScene<'a>{
     }
     pub(super) fn current_with_fleet_body(world:&'a World,play:&NativeSessionPlay,home:DVec3,
         fleet:native_fleet::NativeFleetBodyRead)->Option<Self>{
+        Self::current_impl(world,play,home,fleet,None)
+    }
+    /// Only ongoing already paid E288 jobs may use this independent
+    /// authoritative geometry. Fresh purchases/assign/control continue
+    /// through the original exact current local scene path above.
+    pub(super) fn current_autonomous(world:&'a World,play:&NativeSessionPlay,owner:&global_extended_owner::ExtendedSessionOwner,
+        home:DVec3,fleet:native_fleet::NativeFleetBodyRead)->Option<Self>{
+        let b=&play.bridge;
+        if !owner.robot_power_enabled()||owner.station_activation_pending()||owner.fault().is_some()
+            ||b.extended_world_identity()!=Some(owner.world_identity())||b.extended_active_frame().is_none()
+            ||b.hd_network_quarantined()||b.hd_combined_station_rebind_pending().is_some()||b.topology_mutation_pending(){return None;}
+        let expected=owner.robot_track_profile()?;
+        let source=world.get_resource::<RobotModels>()?.selected_source()?;
+        if !source.matches_root(&play.root)||!source.current()||!RobotModels::matches_support_profile(world,Some(expected)){return None;}
+        let plan=native_homebase::selected_station_reservation(world,b)?;
+        let owner_plan=match b.role(){
+            SessionRole::Solo=>owner.normal_homebase_selection(),
+            SessionRole::Host=>owner.hd_network_scene_selection().map(|(plan,_)|plan),
+            SessionRole::Guest=>None,
+        };
+        if owner_plan!=Some(plan.frozen_selection_bytes().as_slice())||owner.station_read(b).is_err(){return None;}
+        let industry=owner.industry()?;
+        let frost=b.surface()?;
+        let occupancy=native_industry_scene::robot_static_occupancy(world,industry.supply().buildings(),frost)?;
+        Self::current_impl(world,play,home,fleet,Some(AutonomousProof{tracks:expected.clone(),occupancy}))
+    }
+    fn current_impl(world:&'a World,play:&NativeSessionPlay,home:DVec3,
+        fleet:native_fleet::NativeFleetBodyRead,autonomous:Option<AutonomousProof>)->Option<Self>{
         let b=&play.bridge;
         let role=b.role();
-        let host_peer=match role{SessionRole::Solo=>None,SessionRole::Host=>Some(host_robot_peer_current(play)?),SessionRole::Guest=>return None};
-        if !fleet.matches(b)||b.fault().is_some()||play.fatal_visual||!play.history_ready||!play.snow_ready||!RobotModels::ready(world){return None;}
+        let host_peer=match role{SessionRole::Solo=>None,SessionRole::Host=>Some(host_robot_peer_current(play,autonomous.is_none())?),SessionRole::Guest=>return None};
+        if !fleet.matches(b)||b.fault().is_some()||play.fatal_visual||!play.history_ready
+            ||autonomous.is_none()&&!play.snow_ready||!RobotModels::ready(world){return None;}
         let occupied_paid=fleet.robot_occupied_body_current(b)?;
-        let station_plan=if b.station_solo_world().is_some()||host_peer.is_some(){Some(native_homebase::selected_station_reservation(world,b)?)}else{None};
+        let station_plan=if autonomous.is_some()||b.station_solo_world().is_some()||host_peer.is_some(){
+            Some(native_homebase::selected_station_reservation(world,b)?)
+        }else{None};
         let home=if let Some(plan)=station_plan{plan.base().frame.origin.try_normalize()?}else{home};
         let pilot=world.get_resource::<Pilot>()?;let view=world.get_resource::<WorldView>()?;let center=view.center?;
         let frost=b.surface()?;let profile=b.profile();
@@ -948,9 +991,9 @@ impl<'a> RobotScene<'a>{
             ||!view.layout.matches_terrain(&view.terrain){return None;}
         let world_radius_m=view.terrain.radius_m();
         let decor=world.get_resource::<GlobalDecorBridge>()?;
-        if play.object_scene_frame!=Some(pilot.frame)||play.object_stamp.is_none()
-            ||b.confirmed_object_read().and_then(|r|r.presentation_stamp())!=play.object_stamp
-            ||!decor.local_ready_current(world,center,pilot.frame,READY_M){return None;}
+        let mut local_scene_ready=play.snow_ready&&play.object_scene_frame==Some(pilot.frame)&&play.object_stamp.is_some()
+            &&b.confirmed_object_read().and_then(|r|r.presentation_stamp())==play.object_stamp
+            &&decor.local_ready_current(world,center,pilot.frame,READY_M);
         if host_peer.is_some(){
             // Same current original HD bank/geometry as the native foot and
             // peer inverse sweep. The real owner separately compares the exact
@@ -958,9 +1001,13 @@ impl<'a> RobotScene<'a>{
             let selected=world.get_resource::<RobotModels>()?.selected_source()?;
             if !selected.matches_root(&play.root)||!selected.current(){return None;}
             let stream=world.get_resource::<GlobalStreamRender>()?;
-            if !stream.observers_ready()||selected_hd_view(play,pilot,stream,Some(decor),world.get_resource::<VerifiedOwnerTreeBank>(),
-                world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>()).is_none_or(|(id,_)|Some(id)!=b.extended_world_identity()){return None;}
+            local_scene_ready=local_scene_ready&&stream.observers_ready()&&selected_hd_view(play,pilot,stream,Some(decor),world.get_resource::<VerifiedOwnerTreeBank>(),
+                world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>()).is_some_and(|(id,_)|Some(id)==b.extended_world_identity());
         }
+        let blocks=if local_scene_ready{
+            match blockers(world,home){Some(rows)=>rows,None=>{local_scene_ready=false;Vec::new()}}
+        }else{Vec::new()};
+        if autonomous.is_none()&&!local_scene_ready{return None;}
         let movement=b.runtime().movement();let settings=b.runtime().settings();
         // The parked foot is not the occupied driver's real body. Omit it
         // only after the private same-frame paid hull witness proved exactly
@@ -972,14 +1019,24 @@ impl<'a> RobotScene<'a>{
             let peer=match read.body(){Some(p)=>Some(robot_actor_body(DVec3::from_array(p.foot_body),settings.body(p.crouched))?),None=>None};
             (own,peer)
         }else{(None,None)};
-        let presentation=world.get_resource::<RobotPresentation>()?;
-        if presentation.guest_scope.is_some(){return None;}
-        let positions=presentation.rows.iter().map(|(id,r)|(*id,r.position)).collect();
+        let positions=if autonomous.is_some(){
+            // The canonical existing paid rows are installed by permits()
+            // below; no render root, LOD, visibility or previous clone
+            // determines whether a paid body exists.
+            BTreeMap::new()
+        }else{
+            let presentation=world.get_resource::<RobotPresentation>()?;
+            if presentation.guest_scope.is_some(){return None;}
+            presentation.rows.iter().map(|(id,r)|(*id,r.position)).collect()
+        };
         Some(Self{world,home,identity:b.extended_world_identity()?,role,source:b.source_sequence()?,actor,occupied_paid,world_radius_m,
-            frame:b.extended_active_frame().map(|f|f.frame),blocks:blockers(world,home)?,fleet,station_plan,host_peer,host_body,peer_body,
-            positions:RefCell::new(positions),permitted:RefCell::new(BTreeSet::new()),observed:RefCell::new(BTreeSet::new())})
+            frame:b.extended_active_frame().map(|f|f.frame),blocks,autonomous,local_scene_ready,observer:center,
+            fleet,station_plan,host_peer,host_body,peer_body,
+            positions:RefCell::new(positions),permitted:RefCell::new(BTreeSet::new()),observed:RefCell::new(BTreeSet::new()),
+            purchase_target:Cell::new(None),purchase_verified:Cell::new(None)})
     }
-    fn bound(&self,b:&GlobalSessionBridge)->bool{
+    fn bound(&self,b:&GlobalSessionBridge)->bool{self.bound_purchase(b,false)}
+    fn bound_purchase(&self,b:&GlobalSessionBridge,allow_quote_or_purchase:bool)->bool{
         if b.role()!=self.role||b.extended_world_identity()!=Some(self.identity)||b.source_sequence()!=Some(self.source)||b.fault().is_some()
             ||self.world_radius_m.to_bits()!=b.profile().identity().radius_m.to_bits()
             ||!b.surface().is_some_and(|f|b.profile().matches_frost_geometry(f))
@@ -990,7 +1047,9 @@ impl<'a> RobotScene<'a>{
                 b.hd_combined_host_jetpack_selected()&&!b.hd_network_quarantined()&&b.hd_combined_station_rebind_pending().is_none()
                     &&self.fleet.matches(b)&&match read.snapshot(){
                         Some(p)=>self.peer_body.is_some()&&b.host_industry_topology_locked()&&b.host_industry_topology_binding()==Some(p.binding)
-                            &&b.host_industry_topology_control_ready(p.binding),
+                            &&(b.host_industry_topology_control_ready(p.binding)
+                                ||allow_quote_or_purchase&&b.topology_mutation_supported()
+                                    &&(b.topology_mutation_quote_allowed()||self.purchase_target.get().is_some_and(|target|b.topology_mutation_claimed(target)))) ,
                         None=>self.peer_body.is_none()&&!b.host_industry_topology_locked()&&b.host_industry_topology_binding().is_none(),
                     }
             }),
@@ -1000,17 +1059,42 @@ impl<'a> RobotScene<'a>{
     /// Trait adapter for the exact selected V17 owner. Existing Solo and
     /// Legacy paths do not acquire a Host capability via this witness.
     pub(super) fn combined_host_source(&self,b:&GlobalSessionBridge,expected:&FrozenRobotTrackProfile)->bool{
-        self.role==SessionRole::Host&&self.station_plan.is_some()&&self.bound(b)
+        self.autonomous.is_none()&&self.role==SessionRole::Host&&self.station_plan.is_some()&&self.bound_purchase(b,true)
             &&(self.actor.is_some()&&self.host_body.is_some()&&!self.occupied_paid
                 ||self.actor.is_none()&&self.host_body.is_none()&&self.occupied_paid
                     &&self.fleet.robot_occupied_body_current(b)==Some(true))
             &&RobotModels::matches_support_profile(self.world,Some(expected))
     }
+    pub(super) fn is_autonomous(&self)->bool{self.autonomous.is_some()}
+    pub(super) fn autonomous_work_source(&self,b:&GlobalSessionBridge,expected:&FrozenRobotTrackProfile)->bool{
+        self.autonomous.as_ref().is_some_and(|proof|&proof.tracks==expected)
+            &&self.station_plan.is_some()&&self.frame.is_some()&&!b.topology_mutation_pending()&&self.bound(b)
+            &&RobotModels::matches_support_profile(self.world,Some(expected))
+    }
+    fn near(&self,ground:DVec3,radius:f64)->bool{
+        distance_at_radius_m(self.observer,ground,self.world_radius_m)+radius+1.<=READY_M
+    }
+    fn live_at(&self,ground:DVec3,radius:f64)->bool{
+        self.autonomous.is_none()||self.local_scene_ready&&self.near(ground,radius)
+    }
+    fn cold_clear(&self,ground:DVec3,radius:f64)->bool{
+        self.autonomous.as_ref().is_some_and(|proof|yard_pose(self.world,self.home,ground,radius,false)
+            &&seeded_clear(self.world,ground,radius)&&proof.occupancy.clear(ground,radius))
+    }
+    fn static_clear(&self,p:Position,radius:f64)->bool{
+        if self.autonomous.is_none(){return clear_static(self.world,self.home,p,&self.blocks);}
+        if !self.cold_clear(p.ground,radius){return false;}
+        // Preserve actual local ECS/support collision checks whenever the
+        // robot's entire body is in the current observed yard. A temporarily
+        // unready near scene pauses safely; a genuinely offscreen robot
+        // uses the deterministic source proof, never an omitted obstacle.
+        !self.near(p.ground,radius)||self.local_scene_ready&&clear_static(self.world,self.home,p,&self.blocks)
+    }
     fn clear(&self,skip:Option<RobotId>,position:Position)->bool{
         let Some(radius)=position.radius()else{return false;};let ground=position.ground;
         position.world_radius_m.to_bits()==self.world_radius_m.to_bits()
             &&self.station_plan.is_none_or(|p|!p.blocks_unrelated(ground,radius+SWEEP_STEP_M*0.5))
-            &&clear_static(self.world,self.home,position,&self.blocks)
+            &&self.static_clear(position,radius)
             &&self.actor.is_none_or(|actor|clear_pair(ground,radius,actor,0.35,self.world_radius_m))
             &&!robot_fleet_overlap(&self.fleet,position)
             &&self.host_body.into_iter().chain(self.peer_body).all(|body|position.blocker_sphere()
@@ -1018,25 +1102,41 @@ impl<'a> RobotScene<'a>{
             &&self.positions.borrow().iter().all(|(id,p)|Some(*id)==skip||p.world_radius_m.to_bits()==self.world_radius_m.to_bits()&&p.radius().is_some_and(|r|clear_pair(ground,radius,p.ground,r,self.world_radius_m)))
     }
     fn candidate(&self,kind:RobotKind,ground:DVec3,heading:DVec3,frost:Option<&FrostSurface>,ready:bool)->Option<Position>{
-        Position::at(self.world,kind,ground,shape(self.world,kind)?,heading,frost,true,ready)
+        let model=shape(self.world,kind)?;
+        Position::at(self.world,kind,ground,model,heading,frost,self.live_at(ground,model.radius),ready)
     }
     /// Existing no-frost callback is intentionally legacy only. The future
     /// selected owner must use the exact same actual FrostSurface reference.
     pub(super) fn spawn_available(&self,kind:RobotKind,ground:DVec3)->bool{
-        self.actor.is_some()&&!self.occupied_paid&&initial_heading(ground).and_then(|h|self.candidate(kind,ground,h,None,false)).is_some_and(|p|self.clear(None,p))
+        self.autonomous.is_none()&&self.actor.is_some()&&!self.occupied_paid&&initial_heading(ground).and_then(|h|self.candidate(kind,ground,h,None,false)).is_some_and(|p|self.clear(None,p))
     }
     pub(super) fn spawn_available_with_frost(&self,kind:RobotKind,ground:DVec3,frost:&FrostSurface)->bool{
-        self.actor.is_some()&&!self.occupied_paid&&initial_heading(ground).and_then(|h|self.candidate(kind,ground,h,Some(frost),false)).is_some_and(|p|self.clear(None,p))
+        self.autonomous.is_none()&&self.actor.is_some()&&!self.occupied_paid&&initial_heading(ground).and_then(|h|self.candidate(kind,ground,h,Some(frost),false)).is_some_and(|p|self.clear(None,p))
+    }
+    pub(super) fn bind_purchase_target(&self,target:TopologyMutationTarget){
+        if self.autonomous.is_none()&&matches!(target,TopologyMutationTarget::Robot(_)){self.purchase_target.set(Some(target));}
+    }
+    pub(super) fn peer_purchase_clear(&self,b:&GlobalSessionBridge,target:TopologyMutationTarget)->bool{
+        self.purchase_target.get()==Some(target)&&self.peer_body.is_some()
+            &&b.topology_mutation_progress(target)==Ok(MutationProgress::Ready)
+            &&self.purchase_verified.get().is_some_and(|(kind,ground)|self.purchase_access(b,kind,ground))
     }
     pub(super) fn purchase_access(&self,b:&GlobalSessionBridge,kind:RobotKind,ground:DVec3)->bool{
+        self.purchase_verified.set(None);
         let Some(actor)=self.actor else{return false;};
-        !self.occupied_paid&&self.bound(b)&&(self.role!=SessionRole::Host||!b.host_industry_topology_locked()&&self.peer_body.is_none())
+        let role_ok=self.role!=SessionRole::Host||!b.host_industry_topology_locked()&&self.peer_body.is_none()
+            ||self.peer_body.is_some()&&b.topology_mutation_supported()
+                &&(b.topology_mutation_quote_allowed()||self.purchase_target.get().is_some_and(|target|b.topology_mutation_claimed(target)));
+        let allowed=self.autonomous.is_none()&&!self.occupied_paid&&self.bound_purchase(b,true)&&role_ok
             &&b.runtime().movement().grounded()&&distance_at_radius_m(actor.normalize(),ground.normalize(),self.world_radius_m)<=25.
-            &&shape(self.world,kind).is_some_and(|m|if m.tracks.is_some(){b.surface().is_some_and(|f|self.spawn_available_with_frost(kind,ground,f))}else{self.spawn_available(kind,ground)})
+            &&shape(self.world,kind).is_some_and(|m|if m.tracks.is_some(){b.surface().is_some_and(|f|self.spawn_available_with_frost(kind,ground,f))}else{self.spawn_available(kind,ground)});
+        // Fresh, exact candidate plus actual peer sphere is revalidated by
+        // the owner just before the target's single paid quiesce claim.
+        if allowed{self.purchase_verified.set(Some((kind,ground)));}allowed
     }
     pub(super) fn control(&self,b:&GlobalSessionBridge,id:RobotId)->bool{
         let Some(actor)=self.actor else{return false;};
-        !self.occupied_paid&&self.bound(b)&&b.runtime().movement().grounded()&&self.positions.borrow().get(&id).is_some_and(|p|p.ready
+        self.autonomous.is_none()&&!self.occupied_paid&&!b.topology_mutation_pending()&&self.bound(b)&&b.runtime().movement().grounded()&&self.positions.borrow().get(&id).is_some_and(|p|p.ready
             &&distance_at_radius_m(actor.normalize(),p.ground.normalize(),self.world_radius_m)<=25.)
     }
     fn segment(&self,id:RobotId,shape:Shape,from:DVec3,towards:DVec3)->Option<DVec3>{
@@ -1060,13 +1160,15 @@ impl<'a> RobotScene<'a>{
         let a=start.ground.try_normalize()?;let b=towards.try_normalize()?;let dist=distance_at_radius_m(a,b,self.world_radius_m);
         if !dist.is_finite(){return None;}
         let n=(dist/SWEEP_STEP_M).ceil().max(1.) as usize;if n>128{return None;}
-        let mut last=Position::at(self.world,start.kind,start.ground,start.shape,start.heading,Some(frost),true,start.ready)?;
+        let mut last=Position::at(self.world,start.kind,start.ground,start.shape,start.heading,Some(frost),
+            self.live_at(start.ground,start.radius()?),start.ready)?;
         if !self.clear(Some(id),last){return None;}
         for i in 0..=n{
             let d=a.lerp(b,i as f64/n as f64).try_normalize()?;let p=earth(view,d)?;
             let actual_dir=p.try_normalize()?;
             let heading=if dist<=1e-6{start.heading}else if i==0{(b-a*a.dot(b)).try_normalize()?}else{(actual_dir*actual_dir.dot(a)-a).try_normalize()?};
-            let next=Position::at(self.world,start.kind,p,start.shape,heading,Some(frost),true,start.ready)?;
+            let next=Position::at(self.world,start.kind,p,start.shape,heading,Some(frost),
+                self.live_at(p,start.shape.radius),start.ready)?;
             if !contact_plane::support_step_allowed(terms,&last.plane?,&next.plane?)||!self.clear(Some(id),next){return None;}
             last=next;
         }Some(last)
@@ -1117,14 +1219,19 @@ impl<'a> RobotScene<'a>{
         // never allow other robots through them or grant work before import.
         let mut positions=self.positions.borrow_mut();
         if positions.keys().any(|id|!robots.contains_key(id)){return Err("foreign robot presentation state".into());}
+        if self.autonomous.is_some(){positions.clear();}
         for (&id,r) in robots{
-            let model=shape(self.world,r.kind).ok_or("actual paid robot model missing")?;
-            let ready=positions.get(&id).is_some_and(|p|p.kind==r.kind&&p.ready&&p.ground==r.ground);
-            let heading=positions.get(&id).map(|p|p.heading).or_else(||initial_heading(r.ground)).ok_or("actual paid robot heading missing")?;
-            // Every actual paid row still occupies its real envelope even
-            // when outside the live yard or not imported. Never manufacture
-            // an empty blocker on a failed selected physical support read.
-            let position=Position::at(self.world,r.kind,r.ground,model,heading,b.surface(),false,ready).ok_or("actual paid robot support missing")?;
+            let Some(model)=shape(self.world,r.kind)else{return if self.autonomous.is_some(){Ok(Vec::new())}else{Err("actual paid robot model missing".into())};};
+            let ready=self.autonomous.is_some()&&model.tracks.is_some()
+                ||positions.get(&id).is_some_and(|p|p.kind==r.kind&&p.ready&&p.ground==r.ground);
+            let heading=(if self.autonomous.is_some(){r.heading_body()}else{positions.get(&id).map(|p|p.heading)})
+                .or_else(||initial_heading(r.ground));
+            let Some(heading)=heading else{return if self.autonomous.is_some(){Ok(Vec::new())}else{Err("actual paid robot heading missing".into())};};
+            // Every paid row occupies a real original envelope independently
+            // from renderer distance. If ANY actual paid geometry is unknown,
+            // no other robot is allowed to pass through an invented gap.
+            let Some(position)=Position::at(self.world,r.kind,r.ground,model,heading,b.surface(),false,ready)
+                else{return if self.autonomous.is_some(){Ok(Vec::new())}else{Err("actual paid robot support missing".into())};};
             positions.insert(id,position);
         }
         drop(positions);
@@ -1173,7 +1280,7 @@ impl<'a> RobotScene<'a>{
             // frost; the accepted sweep's heading must match presentation.
             // A changed pose cannot improvise a replacement contact.
             if heading.dot(p.heading)<1.-1e-10{return None;}
-            let plane=selected_plane(self.world,reached,p.heading,p.shape,Some(frost),true)?;
+            let plane=selected_plane(self.world,reached,p.heading,p.shape,Some(frost),self.live_at(reached,p.radius()?))?;
             if p.plane?.frame!=plane.frame||p.plane?.envelope!=plane.envelope{return None;}
             plane.frame
         }else{
@@ -1210,6 +1317,12 @@ impl<'a> RobotScene<'a>{
         }
         if self.fleet.blocks_body(origin+down*reach*0.5,0.05,reach*0.5){return None;}
         let hit=global_heat::first_ground_contact(&view.terrain,frost,SNOW_M,origin,down,reach,stop)?;
+        if self.autonomous.is_some(){
+            let ground=earth(view,hit.direction)?;
+            if !self.cold_clear(ground,0.05)||self.station_plan.is_some_and(|plan|plan.blocks_unrelated(ground,0.05)){
+                return None;
+            }
+        }
         // A dry exact ground centre is not a fabricated thaw. Return it to
         // the canonical bounded job/brush predicate instead of suppressing
         // adjacent remaining assigned frost before the real payment owner.

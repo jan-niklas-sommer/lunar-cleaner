@@ -60,7 +60,7 @@ pub(crate) use compact_frost_wire::{COMPACT_FROST_WIRE_VERSION,COMPACT_WIRE_FROS
     CompactReplicaBootstrap,CompactResumeRequest,is_compact_frost_frame,CompactHostFrostKind,compact_host_frost_kind,
     encode_compact_welcome,decode_compact_welcome,encode_compact_resume_request,decode_compact_resume_request,
     encode_compact_resync_snapshot,decode_compact_resync_snapshot,
-    encode_compact_confirmed_delta,accept_compact_confirmed_delta};
+    encode_compact_confirmed_delta,accept_compact_confirmed_delta,accept_compact_confirmed_delta_with_before};
 // V13 is another optional read-only observation, never a V11 Hauch or V12
 // Compact Frost payload, and never an extension of a legacy command enum.
 #[path = "global_remote_tools_wire.rs"]
@@ -79,6 +79,9 @@ pub(crate) use industry_topology_wire::{IndustryTopologyChallenge,IndustryTopolo
     decode_industry_topology_host_message,decode_industry_topology_guest_message,industry_topology_body_frontier};
 // Independent mandatory combined original HD topology V17. V15 retains
 // its exact static-only body/role contract; no native authority here.
+// Shared actual paged codec type, also for standalone transport probes.
+#[path="global_paged_replica.rs"]
+pub(crate) mod global_paged_replica;
 #[path="global_hd_combined_topology_wire.rs"]
 mod hd_combined_topology_wire;
 pub(crate) use hd_combined_topology_wire::{CombinedStationStage,CombinedStationPaidFrontier,CombinedStationRead,HdCombinedTopologyChallenge,
@@ -86,7 +89,10 @@ pub(crate) use hd_combined_topology_wire::{CombinedStationStage,CombinedStationP
     MAX_HD_COMBINED_TOPOLOGY_HOST_BYTES,MAX_HD_COMBINED_TOPOLOGY_GUEST_BYTES,is_hd_combined_topology_frame,
     hd_combined_topology_frame_size_ok,hd_combined_station_terms_stamp,encode_hd_combined_topology_offer,
     encode_hd_combined_topology_host_message,encode_hd_combined_topology_guest_message,
-    decode_hd_combined_topology_host_message,decode_hd_combined_topology_guest_message};
+    decode_hd_combined_topology_host_message,decode_hd_combined_topology_guest_message,
+    HdCombinedQuiesce,HD_COMBINED_QUIESCE_WIRE_VERSION,HD_COMBINED_QUIESCE_BYTES,is_hd_combined_quiesce_frame,
+    hd_combined_quiesce_frame_size_ok,encode_hd_combined_quiesce_request,encode_hd_combined_quiesce_ack,
+    decode_hd_combined_quiesce_request,decode_hd_combined_quiesce_ack};
 #[path="global_hd_combined_dynamic_wire.rs"]
 mod hd_combined_dynamic_wire;
 pub(crate) use hd_combined_dynamic_wire::*;
@@ -595,6 +601,7 @@ fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireE
         && version != INDUSTRY_TOPOLOGY_WIRE_VERSION
         && version != HD_COMBINED_TOPOLOGY_WIRE_VERSION
         && version != HD_COMBINED_DYNAMIC_WIRE_VERSION
+        && version != HD_COMBINED_QUIESCE_WIRE_VERSION
     {
         return Err(WireError::WrongVersion { received: version });
     }
@@ -621,6 +628,7 @@ fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireE
         let limit=if role==GUEST_ROLE{MAX_HD_COMBINED_DYNAMIC_GUEST_BYTES}else{MAX_HD_COMBINED_DYNAMIC_HOST_BYTES};
         if bytes.len()>limit{return Err(WireError::Oversize);}
     }
+    if version==HD_COMBINED_QUIESCE_WIRE_VERSION && bytes.len()!=HD_COMBINED_QUIESCE_BYTES{return Err(WireError::UnexpectedPacket);}
     if bytes[12] != role {
         return Err(WireError::WrongDirection);
     }

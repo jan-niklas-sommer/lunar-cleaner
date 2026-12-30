@@ -413,11 +413,10 @@ impl GlobalStreamRender {
     /// Actual current ECS earth part rather than a logical reservation. Old
     /// compatible visible LOD remains usable while a replacement stages.
     pub fn visible_earth_at(&self, world: &World, direction: DVec3) -> bool {
-        self.state
-            .grid()
-            .cell_for(direction)
-            .and_then(|id| self.active.get(&id))
-            .is_some_and(|p| {
+        self.state.grid().cell_for(direction).is_some_and(|id|self.visible_earth_chunk(world,id))
+    }
+    fn visible_earth_chunk(&self,world:&World,id:ChunkId)->bool{
+        self.active.get(&id).is_some_and(|p| {
                 world
                     .get::<GlobalStreamChunkPart>(p.earth.entity)
                     .is_some_and(|mark| {
@@ -433,6 +432,32 @@ impl GlobalStreamRender {
                         .get_resource::<Assets<Mesh>>()
                         .is_some_and(|meshes| meshes.get(&p.earth.mesh).is_some())
             })
+    }
+    /// Actual contiguous local disk of currently published NEAR Earth
+    /// chunks. A conservative cube-cap lower bound visits all possibly
+    /// intersecting cells, including seams/corner neighbours. Missing, stale
+    /// or over-budget terrain returns None, never a partial ready witness.
+    /// Callers must also verify current paired Frost rows and scene contact.
+    pub(crate) fn visible_near_region(&self,world:&World,direction:DVec3,reach_m:f64)->Option<Vec<ChunkId>>{
+        let direction=direction.try_normalize().filter(|v|v.is_finite())?;
+        let r=self.terrain.radius_m();
+        if !reach_m.is_finite()||reach_m<0.||reach_m>self.state.settings().near_m{return None;}
+        let grid=self.state.grid();let origin=grid.cell_for(direction)?;
+        let mut visited=BTreeSet::new();let mut required=BTreeSet::new();let mut todo=vec![origin];
+        let query_cap=self.state.settings().max_query_chunks;
+        while let Some(id)=todo.pop(){
+            if !visited.insert(id){continue;}
+            if visited.len()>query_cap{return None;}
+            if grid.bounds(id)?.lower_distance_m(direction,r)>reach_m+0.001{continue;}
+            if !required.insert(id)||required.len()>self.state.settings().max_resident_chunks
+                ||!self.visible_earth_chunk(world,id)
+                ||self.active_request(id).is_none_or(|request|request.spec.lod!=ChunkLod::Near){return None;}
+            // Every intersecting spherical disk cell is connected to its
+            // center through cube-edge neighbours. Conservative cap/epsilon
+            // also admit both sides of exact seam/corner equality.
+            todo.extend(grid.neighbors(id)?);
+        }
+        (!required.is_empty()).then(||required.into_iter().collect())
     }
     /// Exclusive entry driver using the existing renderer and stats. Do not
     /// simultaneously install the standalone resource/plugin for this world.

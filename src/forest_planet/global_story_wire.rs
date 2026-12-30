@@ -20,6 +20,8 @@ use crate::{
 };
 use bevy::prelude::Resource;
 use std::fmt;
+use super::global_paged_replica::{PageSender,PageReceiver,PagedFrame,PagedKind,PagedLane,PagedTransfer,PagedFrostSeal,
+    PagedReplicaSender,PagedReplicaCompleted,PAGED_FRAME_MAX};
 
 pub const STORY_WIRE_MAGIC: [u8; 8] = *b"FRSTORY1";
 // Separate incomplete/opt-in compact representation. Old V7 transport
@@ -83,6 +85,7 @@ pub struct StoryWireContext {
     villages: usize,
     milestones: usize,
     compact:bool,
+    paged:bool,
 }
 impl StoryWireContext {
     pub fn new(
@@ -104,24 +107,31 @@ impl StoryWireContext {
     pub(super) fn new_checked(binding:SessionBinding,profile:&GlobalSaveProfile,
         terrain:&ForestTerrain,layout:&ForestLayout,settings:&StorySettings,
         verified_profile:u64)->Result<Self,StoryWireError>{
-        Self::new_selected(binding,profile,terrain,layout,settings,verified_profile,false)
+        Self::new_selected(binding,profile,terrain,layout,settings,verified_profile,false,false)
     }
     /// Explicit future compact lane; only a caller with the actual verified
     /// frozen profile can select it. No current network negotiator uses it.
     pub(crate) fn new_compact_checked(binding:SessionBinding,profile:&GlobalSaveProfile,
         terrain:&ForestTerrain,layout:&ForestLayout,settings:&StorySettings,
         verified_profile:u64)->Result<Self,StoryWireError>{
-        Self::new_selected(binding,profile,terrain,layout,settings,verified_profile,true)
+        Self::new_selected(binding,profile,terrain,layout,settings,verified_profile,true,false)
+    }
+    /// Only the explicit separately identified paged profile selects this
+    /// context. The old compact reference-mask cap/bytes remain unchanged.
+    pub(crate) fn new_paged_checked(binding:SessionBinding,profile:&GlobalSaveProfile,
+        terrain:&ForestTerrain,layout:&ForestLayout,settings:&StorySettings,
+        verified_profile:u64)->Result<Self,StoryWireError>{
+        if terrain.selected_planet_recipe().is_none(){return Err(StoryWireError::ForeignProfile);}
+        Self::new_selected(binding,profile,terrain,layout,settings,verified_profile,true,true)
     }
     fn new_selected(binding:SessionBinding,profile:&GlobalSaveProfile,
         terrain:&ForestTerrain,layout:&ForestLayout,settings:&StorySettings,
-        verified_profile:u64,compact:bool)->Result<Self,StoryWireError>{
+        verified_profile:u64,compact:bool,paged:bool)->Result<Self,StoryWireError>{
         let binding=checked_binding(binding)?;
         let villages = layout.villages().len();
         let milestones = settings.village_milestones.len();
-        if !(1..=MAX_VILLAGES).contains(&villages) || !(1..=MAX_MILESTONES).contains(&milestones) {
-            return Err(StoryWireError::Oversize);
-        }
+        if villages==0||milestones==0||(!paged&&(!(1..=MAX_VILLAGES).contains(&villages)||!(1..=MAX_MILESTONES).contains(&milestones)))
+            ||villages.checked_mul(milestones).and_then(|v|v.checked_add(1)).is_none(){return Err(StoryWireError::Oversize);}
         let actual = profile.rebuild(terrain,layout)
         .map_err(|_| StoryWireError::ForeignProfile)?;
         if actual != *profile || verified_profile!=binding.world.profile {
@@ -141,7 +151,7 @@ impl StoryWireContext {
             face_resolution: surface.face_resolution(),
             villages,
             milestones,
-            compact,
+            compact,paged,
         })
     }
     pub fn binding(&self) -> SessionBinding {
@@ -178,7 +188,7 @@ impl StoryWireContext {
     /// Hash the complete exact canonical compact shape by borrowed maximal
     /// intervals and mixed scalar rows. No legacy snapshot/leaf expansion.
     fn compact_stamp(&self,surface:&FrostSurface)->Result<Stamp,StoryWireError>{
-        if !self.compact||!surface.is_compact()||surface.radius_m().to_bits()!=self.radius_bits
+        if !self.compact||self.paged||!surface.is_compact()||surface.radius_m().to_bits()!=self.radius_bits
             ||surface.face_resolution()!=self.face_resolution{
             return Err(StoryWireError::ForeignSurface);
         }
@@ -550,7 +560,7 @@ impl<'a> Preflight<'a> {
         if self.tag(1)? == 1 {
             self.receipt()?;
         }
-        let max = self.villages * self.milestones + 1;
+        let max = self.villages.checked_mul(self.milestones).and_then(|v|v.checked_add(1)).ok_or(StoryWireError::Oversize)?;
         for _ in 0..self.count(max)? {
             if self.tag(1)? == 0 {
                 self.u32()?;
@@ -571,9 +581,21 @@ impl<'a> Preflight<'a> {
     }
 }
 fn preflight(ctx: &StoryWireContext, payload: &[u8]) -> Result<(), StoryWireError> {
-    if payload.len() > MAX_STORY_WIRE_BYTES - HEADER_LEN {
-        return Err(StoryWireError::Oversize);
-    }
+    if ctx.paged||payload.len()>MAX_STORY_WIRE_BYTES-HEADER_LEN{return Err(StoryWireError::Oversize);}
+    preflight_rows(ctx,payload)
+}
+/// Max bytes derived from the exact frozen region/milestone recipe, not from
+/// arbitrary frost fragmentation or a network-advertised allocation size.
+fn paged_story_limit(ctx:&StoryWireContext)->Result<usize,StoryWireError>{
+    let rows=ctx.villages.checked_add(1).ok_or(StoryWireError::Oversize)?;
+    let rewards=ctx.villages.checked_mul(ctx.milestones).and_then(|x|x.checked_add(1)).ok_or(StoryWireError::Oversize)?;
+    1024usize.checked_add(rows.checked_mul(256).ok_or(StoryWireError::Oversize)?)
+        .and_then(|x|x.checked_add(ctx.milestones.checked_mul(128)?)).and_then(|x|x.checked_add(rewards.checked_mul(40)?)).ok_or(StoryWireError::Oversize)
+}
+fn preflight_paged(ctx:&StoryWireContext,payload:&[u8])->Result<(),StoryWireError>{
+    if !ctx.paged||payload.len()>paged_story_limit(ctx)?{return Err(StoryWireError::Oversize);}preflight_rows(ctx,payload)
+}
+fn preflight_rows(ctx:&StoryWireContext,payload:&[u8])->Result<(),StoryWireError>{
     Preflight {
         bytes: payload,
         at: 0,
@@ -832,6 +854,85 @@ fn decode_compact_confirmed(
     }
     Ok((header,view))
 }
+/// Capture actual source StorySnapshot in the SAME frame as the pinned Frost
+/// cut. Story size scales only with immutable region/milestone count; no
+/// stricter full-mask scan cap. Do not recapture when the live Host advances.
+pub struct PreparedPagedStory{ground:PagedTransfer,payload:Vec<u8>}
+impl PreparedPagedStory{
+    pub fn capture(ctx:&StoryWireContext,story:&GlobalStoryAdapter,ground:&PagedReplicaSender)->Result<Self,StoryWireError>{
+        let t=ground.transfer();
+        if !ctx.paged||t.binding!=ctx.binding||story.world()!=ctx.partition.world(){return Err(StoryWireError::ForeignProfile);}
+        if story.last_source_sequence()!=t.source_sequence||ground.cut().radius_m().to_bits()!=ctx.radius_bits||ground.cut().face_resolution()!=ctx.face_resolution{return Err(StoryWireError::WrongSourceSequence);}
+        let saved=story.checkpoint(ground.cut(),ground.meta().area.value()).map_err(|e|StoryWireError::InvalidStory(e.to_string()))?;
+        let payload=postcard::to_stdvec(&saved).map_err(|_|StoryWireError::Malformed("paged story encoding"))?;
+        preflight_paged(ctx,&payload)?;Ok(Self{ground:t,payload})
+    }
+    /// Starts only after exact Frost seal ACK. The recipient validates the
+    /// same ground identity/chain before installing any StoryView.
+    pub fn start(self,ground:&PagedReplicaSender,transfer_id:u64)->Result<PagedStorySender,StoryWireError>{
+        if ground.transfer()!=self.ground{return Err(StoryWireError::ForeignProfile);}
+        let seal=ground.seal().ok_or(StoryWireError::WrongSourceSequence)?;
+        let t=PagedTransfer::new(self.ground.binding,transfer_id,self.ground.base_sequence,self.ground.source_sequence,PagedLane::Story).map_err(page_error)?;
+        Ok(PagedStorySender{pages:PageSender::new(t),ground:seal,payload:self.payload,offset:0})
+    }
+}
+fn page_error(e:impl ToString)->StoryWireError{StoryWireError::InvalidStory(e.to_string())}
+fn page_words(out:&mut Vec<u8>,words:impl IntoIterator<Item=u64>){for w in words{out.extend(w.to_le_bytes());}}
+fn page_word(b:&[u8],at:usize)->u64{u64::from_le_bytes(b[at..at+8].try_into().expect("validated story page words"))}
+const STORY_PAGE_BODY:usize=PAGED_FRAME_MAX-112;
+pub struct PagedStorySender{pages:PageSender,ground:PagedFrostSeal,payload:Vec<u8>,offset:usize}
+impl PagedStorySender{
+    pub fn frame(&mut self)->Result<Option<&[u8]>,StoryWireError>{
+        if self.pages.frame().is_none()&&!self.pages.sealed(){
+            if self.pages.next_index()==0{let mut b=Vec::new();let d=self.ground.digest().words();page_words(&mut b,[self.ground.transfer().transfer_id,d[0],d[1],self.payload.len()as u64]);self.pages.offer(PagedKind::Manifest,&b).map_err(page_error)?;}
+            else if self.offset==self.payload.len(){let mut b=Vec::new();let d=self.pages.chain().words();page_words(&mut b,[self.payload.len()as u64,d[0],d[1]]);self.pages.offer(PagedKind::Seal,&b).map_err(page_error)?;}
+            else{let end=self.offset.saturating_add(STORY_PAGE_BODY).min(self.payload.len());self.pages.offer(PagedKind::Data,&self.payload[self.offset..end]).map_err(page_error)?;self.offset=end;}
+        }Ok(self.pages.frame())
+    }
+    pub fn acknowledge(&mut self,ack:&[u8])->Result<bool,StoryWireError>{self.pages.acknowledge(ack).map_err(page_error)}
+    pub fn done(&self)->bool{self.pages.sealed()}
+}
+pub struct PagedStoryCompleted{binding:SessionBinding,sequence:u64,content_stamp:Stamp,view:GlobalStoryView}
+impl PagedStoryCompleted{pub fn sequence(&self)->u64{self.sequence}pub fn view(&self)->&GlobalStoryView{&self.view}}
+pub struct PagedStoryReceiver{pages:PageReceiver,ground:PagedFrostSeal,expected:Option<usize>,limit:usize,payload:Vec<u8>,complete:Option<PagedStoryCompleted>,failed:bool}
+impl PagedStoryReceiver{
+    pub fn new(ctx:&StoryWireContext,ground:&PagedReplicaCompleted,transfer_id:u64)->Result<Self,StoryWireError>{
+        let seal=*ground.seal();let t=seal.transfer();
+        if !ctx.paged||t.binding!=ctx.binding||seal.radius_bits()!=ctx.radius_bits||seal.resolution()!=ctx.face_resolution{return Err(StoryWireError::ForeignProfile);}
+        let story=PagedTransfer::new(t.binding,transfer_id,t.base_sequence,t.source_sequence,PagedLane::Story).map_err(page_error)?;
+        Ok(Self{pages:PageReceiver::new(story),ground:seal,expected:None,limit:paged_story_limit(ctx)?,payload:Vec::new(),complete:None,failed:false})
+    }
+    pub fn accept(&mut self,ctx:&StoryWireContext,layout:&ForestLayout,ground:&PagedReplicaCompleted,bytes:&[u8])->Result<Vec<u8>,StoryWireError>{
+        if self.failed||!ctx.paged||ctx.binding!=self.pages.transfer().binding||ground.seal()!=&self.ground{return Err(StoryWireError::ForeignProfile);}
+        let frame=PagedFrame::parse(bytes).map_err(page_error)?;
+        if !self.pages.inspect(&frame).map_err(page_error)?{return self.pages.commit(&frame).map_err(page_error);}
+        let result=self.accept_inner(ctx,layout,ground,&frame);if result.is_err(){self.failed=true;self.payload.clear();self.complete=None;}result
+    }
+    fn accept_inner(&mut self,ctx:&StoryWireContext,layout:&ForestLayout,ground:&PagedReplicaCompleted,f:&PagedFrame<'_>)->Result<Vec<u8>,StoryWireError>{
+        match f.kind{
+            PagedKind::Manifest=>{
+                let d=self.ground.digest().words();if f.body.len()!=32||page_word(f.body,0)!=self.ground.transfer().transfer_id||[page_word(f.body,8),page_word(f.body,16)]!=d{return Err(StoryWireError::ForeignSurface);}
+                let n=usize::try_from(page_word(f.body,24)).map_err(|_|StoryWireError::Oversize)?;if n==0||n>self.limit{return Err(StoryWireError::Oversize);}self.expected=Some(n);
+            }
+            PagedKind::Data=>{let n=self.expected.ok_or(StoryWireError::Malformed("story page before manifest"))?;
+                if f.body.is_empty()||self.payload.len().checked_add(f.body.len()).is_none_or(|v|v>n){return Err(StoryWireError::Oversize);}self.payload.extend_from_slice(f.body);}
+            PagedKind::Seal=>{
+                if f.body.len()!=24||self.expected!=Some(self.payload.len())||page_word(f.body,0)!=self.payload.len()as u64
+                    ||[page_word(f.body,8),page_word(f.body,16)]!=f.previous.words(){return Err(StoryWireError::Malformed("incomplete story seal"));}
+                ctx.check_layout(layout)?;preflight_paged(ctx,&self.payload)?;
+                let snapshot:StorySnapshot=postcard::from_bytes(&self.payload).map_err(|_|StoryWireError::Malformed("paged story decoding"))?;
+                // One full verified cut projection, borrowed canonical rows,
+                // never a scalar clone, synthetic payments or fixed tile cap.
+                let view=GlobalStoryView::from_compact_host_snapshot(ctx.partition.clone(),ground.surface(),&ctx.settings,snapshot).map_err(page_error)?;
+                if view.last_source_sequence()!=f.transfer.source_sequence||view.world()!=ctx.partition.world(){return Err(StoryWireError::WrongSourceSequence);}
+                let mut h=Digest::new();h.add(b"ForestStoryWire/paged-source-snapshot-v1\0");h.add(&self.payload);
+                self.complete=Some(PagedStoryCompleted{binding:ctx.binding,sequence:f.transfer.source_sequence,content_stamp:Stamp(h.0),view});self.payload.clear();
+            }
+            PagedKind::Ack=>return Err(StoryWireError::InvalidBinding),
+        }self.pages.commit(f).map_err(page_error)
+    }
+    pub fn take_completed(&mut self)->Option<PagedStoryCompleted>{self.complete.take()}
+}
 struct Confirmed {
     sequence: u64,
     view: GlobalStoryView,
@@ -843,21 +944,24 @@ struct Confirmed {
 pub struct GuestStoryInbox {
     binding: SessionBinding,
     compact:bool,
+    paged:bool,
+    paged_stamp:Option<(u64,Stamp)>,
     highwater: Option<u64>,
     accepted_checksum: Option<(u64, u64)>,
     confirmed: Option<Confirmed>,
 }
 impl GuestStoryInbox {
     pub fn new(binding: SessionBinding) -> Result<Self, StoryWireError> {
-        Self::new_selected(binding,false)
+        Self::new_selected(binding,false,false)
     }
     pub(crate) fn new_compact(binding:SessionBinding)->Result<Self,StoryWireError>{
-        Self::new_selected(binding,true)
+        Self::new_selected(binding,true,false)
     }
-    fn new_selected(binding:SessionBinding,compact:bool)->Result<Self,StoryWireError>{
+    pub(crate) fn new_paged(binding:SessionBinding)->Result<Self,StoryWireError>{Self::new_selected(binding,true,true)}
+    fn new_selected(binding:SessionBinding,compact:bool,paged:bool)->Result<Self,StoryWireError>{
         Ok(Self {
             binding: checked_binding(binding)?,
-            compact,
+            compact,paged,paged_stamp:None,
             highwater: None,
             accepted_checksum: None,
             confirmed: None,
@@ -877,7 +981,7 @@ impl GuestStoryInbox {
     }
     fn check_live_duplicate_selected(&mut self,binding:SessionBinding,sequence:u64,bytes:&[u8],compact:bool)->Result<(),StoryWireError>{
         let result=(||{
-            if self.compact!=compact{return Err(StoryWireError::ForeignProfile);}
+            if self.compact!=compact||self.paged{return Err(StoryWireError::ForeignProfile);}
             let (header,_)=parse_frame_selected(bytes,compact)?;
             if binding!=self.binding||header.binding!=binding{return Err(StoryWireError::InvalidBinding);}
             if header.sequence!=sequence||self.view(binding,sequence).is_none(){return Err(StoryWireError::WrongSourceSequence);}
@@ -891,7 +995,7 @@ impl GuestStoryInbox {
             self.highwater = None;
         }
         if b != self.binding {
-            self.accepted_checksum = None;
+            self.accepted_checksum = None;self.paged_stamp=None;
         }
         self.binding = b;
         Ok(())
@@ -927,6 +1031,7 @@ impl GuestStoryInbox {
         {
             self.accepted_checksum = None;
         }
+        if self.paged_stamp.is_some_and(|(s,_)|s!=actual_sequence){self.paged_stamp=None;}
         self.highwater = Some(actual_sequence);
         Ok(())
     }
@@ -951,13 +1056,37 @@ impl GuestStoryInbox {
     )->Result<&GlobalStoryView,StoryWireError>{
         self.accept_selected(ctx,layout,actual_sequence,surface,bytes,true)
     }
+    /// Installs only the opaque complete story from a verified same-source
+    /// paged ground + story seal. No view is exposed before this gate.
+    pub(crate) fn install_paged(&mut self,completed:PagedStoryCompleted,actual_sequence:u64)->Result<&GlobalStoryView,StoryWireError>{
+        self.confirmed=None;
+        if !self.paged||completed.binding!=self.binding||completed.sequence!=actual_sequence{return Err(StoryWireError::ForeignProfile);}
+        self.observe_frontier(completed.binding,actual_sequence)?;
+        if self.paged_stamp.is_some_and(|(s,h)|s==actual_sequence&&h!=completed.content_stamp){return Err(StoryWireError::Conflict);}
+        self.paged_stamp=Some((actual_sequence,completed.content_stamp));self.confirmed=Some(Confirmed{sequence:actual_sequence,view:completed.view});
+        Ok(&self.confirmed.as_ref().expect("installed complete story").view)
+    }
+    /// One actual authenticated, physically accepted contiguous guest delta
+    /// after a sealed cut. Caller supplies real pre-merge witness for just
+    /// its changed tiles. Do not call observe_frontier first: this advances
+    /// the exact currently confirmed projection, no global rescan or payout.
+    pub(crate) fn advance_paged(&mut self,binding:SessionBinding,actual_sequence:u64,after:&FrostSurface,
+        delta:&crate::replica::ReplicaDelta,before:&crate::thaw::BeforeTiles)->Result<(),StoryWireError>{
+        let result=(||{
+            if !self.paged||binding!=self.binding||delta.world!=binding.world||delta.sequence!=actual_sequence{return Err(StoryWireError::ForeignProfile);}
+            let current=self.confirmed.as_mut().ok_or(StoryWireError::WrongSourceSequence)?;
+            if current.sequence.checked_add(1)!=Some(actual_sequence)||self.highwater!=Some(current.sequence){return Err(StoryWireError::WrongSourceSequence);}
+            current.view.advance_paged_confirmed(actual_sequence,after,&delta.frost,before).map_err(page_error)?;
+            current.sequence=actual_sequence;self.highwater=Some(actual_sequence);self.paged_stamp=None;Ok(())
+        })();if result.is_err(){self.invalidate();}result
+    }
     fn accept_selected(
         &mut self,ctx:&StoryWireContext,layout:&ForestLayout,actual_sequence:u64,
         surface:&FrostSurface,bytes:&[u8],compact:bool,
     )->Result<&GlobalStoryView,StoryWireError>{
         self.observe_frontier(ctx.binding, actual_sequence)?;
         self.confirmed = None;
-        if self.compact!=compact||ctx.compact!=compact{return Err(StoryWireError::ForeignProfile);}
+        if self.compact!=compact||ctx.compact!=compact||self.paged||ctx.paged{return Err(StoryWireError::ForeignProfile);}
         let (header,view)=if compact{decode_compact_confirmed(ctx,layout,surface,actual_sequence,bytes)?}
             else{decode_confirmed(ctx,layout,surface,actual_sequence,bytes)?};
         if self
@@ -1175,6 +1304,35 @@ mod wire_tests {
         assert_eq!(physical.changed_cells(),6*u64::from(FINE_FACE_RESOLUTION)*u64::from(FINE_FACE_RESOLUTION));
         assert_eq!(physical.credited_units(),ctx.partition.planet_total_units());
         assert!(ctx.snapshot_surface(&full).is_err());
+    }
+    #[test]
+    fn selected_paged_story_seal_and_incremental_guest_receipt_match_actual_host(){
+        use crate::terrain::{SelectedPlanetRecipe,ForestTerrainSettings};
+        use super::super::global_paged_replica::{PagedReplicaSender,PagedReplicaReceiver};
+        let assets=PathBuf::from(std::env::var_os("FOREST_ASSET_ROOT").unwrap());let mut eco=ForestEconomy::load(&assets,false).unwrap();eco.enable_compact_paid_area().unwrap();
+        let mut ls=ForestLayoutSettings::default();ls.graph_face_side=28;ls.village_count=6;ls.additional_links=2;
+        let recipe=SelectedPlanetRecipe{size_id:0,version:1,face_resolution:131_072,graph_face_side:ls.graph_face_side,village_count:ls.village_count,
+            additional_links:ls.additional_links,vegetation_subdivisions:ls.vegetation_subdivisions,biome_version:crate::terrain::biome::BIOME_RECIPE_VERSION};
+        let terrain=ForestTerrain::with_selected_recipe(42,1000.,ForestTerrainSettings::default(),recipe).unwrap();let layout=ForestLayout::new(&terrain,ls).unwrap();
+        let home=*layout.villages().iter().find(|v|v.is_homebase).unwrap();let mut settings=settings();settings.planet_completion_reward=0;for m in &mut settings.village_milestones{m.reward=0;}
+        let profile=global_save_profile(&terrain,&layout,0.15).unwrap();let world=WorldIdentity{epoch:79,profile:0x504147454453544f};let binding=SessionBinding::new(world,1,1).unwrap();
+        let ctx=StoryWireContext::new_paged_checked(binding,&profile,&terrain,&layout,&settings,world.profile).unwrap();let initial=profile.new_frost(true).unwrap();
+        let mut story=GlobalStoryAdapter::new(&layout,&initial,&settings).unwrap();let mut host=FrostHost::new_compact(world,initial).unwrap();host.authorize_session(1,1).unwrap();
+        let mut ground=PagedReplicaSender::new(binding,1,0,&host).unwrap();let prepared=PreparedPagedStory::capture(&ctx,&story,&ground).unwrap();
+        let mut rx=PagedReplicaReceiver::new(binding,1,0,1000.,131_072).unwrap();while let Some(frame)=ground.frame().unwrap(){let bytes=frame.to_vec();let ack=rx.accept(&bytes).unwrap();ground.acknowledge(&ack).unwrap();}
+        let complete=rx.take_completed().unwrap();let mut send=prepared.start(&ground,2).unwrap();let mut recv=PagedStoryReceiver::new(&ctx,&complete,2).unwrap();
+        while let Some(frame)=send.frame().unwrap(){let bytes=frame.to_vec();let ack=recv.accept(&ctx,&layout,&complete,&bytes).unwrap();send.acknowledge(&ack).unwrap();}
+        let mut inbox=GuestStoryInbox::new_paged(binding).unwrap();inbox.install_paged(recv.take_completed().unwrap(),0).unwrap();
+        let(meta,surface,_)=complete.into_parts();let mut guest=FrostGuest::join_compact(meta,surface,world).unwrap();
+        let origin=terrain.ground_position(home.direction).unwrap()+home.direction*0.35;
+        let contact=first_ground_contact(&terrain,host.surface(),0.15,origin,-home.direction,f64::from(eco.selected().reach_m),None).unwrap();
+        let pulse=eco.tick_heat(1.,true,true)[0];let (actual,before)=host.apply_with_before(AuthorizedThaw{world,id:CommandId{peer:1,session:1,sequence:1},center:contact.direction,radius_m:f64::from(pulse.radius_m),budget_m2:pulse.budget_m2}).unwrap();
+        let HostResult::Accepted{delta,receipt:Some(receipt)}=actual else{panic!("actual selected positive receipt");};let (old,new)=receipt.compact_frontier().unwrap();eco.record_compact_confirmed_receipt(receipt.into_area_m2(),old.bits(),new.bits()).unwrap();
+        story.accept_host_delta_with_frontier(delta.sequence,host.surface(),&delta.frost,&before.unwrap(),eco.area()).unwrap();
+        let(applied,prior)=guest.apply_with_before(&delta).unwrap();assert_eq!(applied,crate::replica::GuestResult::Applied);
+        inbox.advance_paged(binding,guest.sequence(),guest.surface(),&delta,&prior.unwrap()).unwrap();
+        assert_eq!(inbox.view(binding,guest.sequence()).unwrap().hud(home.direction),story.hud(home.direction));
+        assert!(guest.apply_with_before(&delta).unwrap().1.is_none());
     }
     #[test]
     fn actual_host_wire_guest_map_replay_fault_and_rejoin() {

@@ -201,6 +201,39 @@ pub(crate) fn decode_hd_combined_topology_guest_message(expected:SessionBinding,
     match tag{0=>Ok(HdCombinedTopologyGuestMessage::Ack(c)),1=>Ok(HdCombinedTopologyGuestMessage::Revoke(c)),_=>Err(WireError::UnexpectedPacket)}
 }
 
+/// Distinct V23 reliable paid-topology quiesce/ack lane. This cannot select a
+/// V19+ role; selected endpoints must independently gate it by frozen terms.
+/// Both directions bind the exact old granted V17 challenge and a fresh
+/// monotone mutation serial. The Guest ACK is NOT a paid-command grant.
+pub(crate) const HD_COMBINED_QUIESCE_WIRE_VERSION:u32=23;
+pub(crate) const HD_COMBINED_QUIESCE_BYTES:usize=HEADER_LEN+CHALLENGE_BYTES+8;
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub(crate) struct HdCombinedQuiesce{pub challenge:HdCombinedTopologyChallenge,pub serial:u64}
+pub(crate) fn is_hd_combined_quiesce_frame(bytes:&[u8])->bool{
+    bytes.len()>=12&&bytes[..8]==FOREST_WIRE_MAGIC&&u32::from_le_bytes(bytes[8..12].try_into().unwrap())==HD_COMBINED_QUIESCE_WIRE_VERSION
+}
+pub(crate) fn hd_combined_quiesce_frame_size_ok(bytes:&[u8])->bool{
+    is_hd_combined_quiesce_frame(bytes)&&bytes.len()==HD_COMBINED_QUIESCE_BYTES&&matches!(bytes.get(12).copied(),Some(HOST_ROLE|GUEST_ROLE))
+}
+fn encode_quiesce(binding:SessionBinding,role:u8,q:HdCombinedQuiesce)->Result<Vec<u8>,WireError>{
+    q.challenge.validate()?;if q.serial==0{return Err(malformed("zero mutation serial"));}
+    let mut bytes=frame(binding,role,&0u8)?;bytes.truncate(HEADER_LEN);
+    bytes[8..12].copy_from_slice(&HD_COMBINED_QUIESCE_WIRE_VERSION.to_le_bytes());
+    q.challenge.put(&mut bytes);bytes.extend(q.serial.to_le_bytes());
+    bytes[48..52].copy_from_slice(&((CHALLENGE_BYTES+8)as u32).to_le_bytes());
+    if !hd_combined_quiesce_frame_size_ok(&bytes){return Err(WireError::UnexpectedPacket);}Ok(bytes)
+}
+fn decode_quiesce(expected:SessionBinding,role:u8,bytes:&[u8])->Result<HdCombinedQuiesce,WireError>{
+    if !hd_combined_quiesce_frame_size_ok(bytes){return Err(WireError::UnexpectedPacket);}
+    let(binding,body)=parse_header(bytes,role)?;binding.ensure_expected(expected)?;
+    let challenge=HdCombinedTopologyChallenge::read(body)?;let serial=u64::from_le_bytes(body[CHALLENGE_BYTES..].try_into().unwrap());
+    if serial==0{return Err(malformed("zero mutation serial"));}Ok(HdCombinedQuiesce{challenge,serial})
+}
+pub(crate) fn encode_hd_combined_quiesce_request(binding:SessionBinding,q:HdCombinedQuiesce)->Result<Vec<u8>,WireError>{encode_quiesce(binding,HOST_ROLE,q)}
+pub(crate) fn encode_hd_combined_quiesce_ack(binding:SessionBinding,q:HdCombinedQuiesce)->Result<Vec<u8>,WireError>{encode_quiesce(binding,GUEST_ROLE,q)}
+pub(crate) fn decode_hd_combined_quiesce_request(binding:SessionBinding,bytes:&[u8])->Result<HdCombinedQuiesce,WireError>{decode_quiesce(binding,HOST_ROLE,bytes)}
+pub(crate) fn decode_hd_combined_quiesce_ack(binding:SessionBinding,bytes:&[u8])->Result<HdCombinedQuiesce,WireError>{decode_quiesce(binding,GUEST_ROLE,bytes)}
+
 #[cfg(test)]
 mod tests{
     use super::*;
@@ -212,6 +245,18 @@ mod tests{
         b[12..20].copy_from_slice(&body.world.epoch.to_le_bytes());b[20..28].copy_from_slice(&body.world.profile.to_le_bytes());
         b[36..44].copy_from_slice(&c.source.to_le_bytes());b[44..52].copy_from_slice(&c.frame.to_le_bytes());
         b[52..60].copy_from_slice(&c.industry_revision.to_le_bytes());b[68..70].copy_from_slice(&robots.to_le_bytes());b
+    }
+    #[test]
+    fn quiesce_wire_exact_old_challenge_binding_and_direction(){
+        let binding=SessionBinding::new(WorldIdentity{epoch:3,profile:7},2,1).unwrap();
+        let other=SessionBinding::new(binding.world,2,2).unwrap();
+        let q=HdCombinedQuiesce{serial:9,challenge:HdCombinedTopologyChallenge{serial:2,source:8,frame:13,industry_revision:1,static_stamp:97}};
+        let request=encode_hd_combined_quiesce_request(binding,q).unwrap();assert_eq!(request.len(),HD_COMBINED_QUIESCE_BYTES);
+        assert_eq!(decode_hd_combined_quiesce_request(binding,&request).unwrap(),q);
+        assert!(decode_hd_combined_quiesce_ack(binding,&request).is_err());assert!(decode_hd_combined_quiesce_request(other,&request).is_err());
+        assert!(decode_hd_combined_topology_host_message(binding,&request).is_err());
+        let ack=encode_hd_combined_quiesce_ack(binding,q).unwrap();assert_eq!(decode_hd_combined_quiesce_ack(binding,&ack).unwrap(),q);
+        assert!(encode_hd_combined_quiesce_ack(binding,HdCombinedQuiesce{serial:0,..q}).is_err());
     }
     #[test]
     fn combined_wire_exact_binding_paid_stage_and_dynamic_count(){

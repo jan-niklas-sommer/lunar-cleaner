@@ -572,6 +572,38 @@ struct GeneratorProduction{
     stocks:BTreeMap<BuildingId,f64>,storage:StoragePowerSnapshot,generators:GeneratorPowerSnapshot,
     solar_flow:BTreeSet<BuildingId>,gas_flow:BTreeSet<BuildingId>,gas_used:BTreeMap<BuildingId,f64>,receipts:Vec<GeneratorDeliveryRead>,
 }
+/// Read-only geometric coverage of actual paid robot-only storage taps.
+/// Empty storage may later be replenished by real generation, but this
+/// geometry is NOT a kWh grant, battery, mobile vehicle or supply clock.
+/// No public constructor: only the current authoritative GlobalSupply.
+#[derive(Clone,Debug)]
+pub(crate) struct RobotPowerCoverage{
+    radius_m:f64,reach_m:f64,sources:Vec<(BuildingId,DVec3)>,
+}
+impl RobotPowerCoverage{
+    pub(crate) fn covers(&self,point:DVec3)->bool{
+        self.sources.iter().any(|(_,ground)|surface_distance(*ground,point,self.radius_m)
+            .is_some_and(|distance|distance<=self.reach_m))
+    }
+    /// A small geodesic subsegment whose endpoints share one convex storage
+    /// cap stays entirely covered. Do not jump across tiny gaps between
+    /// two sources just because the robot's endpoints both have a source.
+    pub(crate) fn covers_motion(&self,from:DVec3,towards:DVec3)->bool{
+        let Some(a)=from.try_normalize()else{return false;};
+        let Some(b)=towards.try_normalize()else{return false;};
+        let Some(distance)=surface_distance(a,b,self.radius_m)else{return false;};
+        let n=(distance/0.25).ceil().max(1.) as usize;
+        if n>128||self.reach_m>=std::f64::consts::FRAC_PI_2*self.radius_m{return false;}
+        let mut last=a;
+        for i in 1..=n{
+            let Some(next)=a.lerp(b,i as f64/n as f64).try_normalize()else{return false;};
+            if !self.sources.iter().any(|(_,source)|surface_distance(*source,last,self.radius_m)
+                .is_some_and(|d|d<=self.reach_m)&&surface_distance(*source,next,self.radius_m)
+                .is_some_and(|d|d<=self.reach_m)){return false;}
+            last=next;
+        }true
+    }
+}
 /// Only the host owns this state. Read-only render/replica adapters consume
 /// the actual accepted topology and flow, not an extra simulated supply net.
 pub struct GlobalSupply {
@@ -611,6 +643,7 @@ impl GlobalSupply {
         })
     }
     pub fn buildings(&self) -> &BTreeMap<BuildingId, Building> { &self.buildings }
+    pub(crate) fn next_building_id(&self)->BuildingId{BuildingId(self.next_id)}
     pub(crate) fn storage_power_enabled(&self)->bool{self.storage_power.is_some()}
     pub(crate) fn generator_enabled(&self)->bool{self.generator_terms.is_some()&&self.generator_power.is_some()&&self.storage_power.is_some()}
     fn generator_links(&self)->Result<Vec<GeneratorLink>,String>{
@@ -640,6 +673,19 @@ impl GlobalSupply {
         })
     }
     pub(crate) fn storage_power_evidence(&self)->Option<&StoragePowerSnapshot>{self.storage_power.as_ref()}
+    pub(crate) fn robot_power_coverage(&self)->Option<RobotPowerCoverage>{
+        if self.storage_power.as_ref().is_none_or(|p|!p.robot_only())||!self.pending.is_empty()
+            ||self.awaiting_power.is_some()||self.settings.versorgungsradius_m>=std::f64::consts::FRAC_PI_2*self.radius_m{return None;}
+        let mut sources=Vec::new();
+        for b in self.buildings.values().filter(|b|b.kind==BuildKind::Speicher){
+            let stock=*self.stored_kwh.get(&b.id)?;
+            if !self.paid.contains_key(&b.id)||!stock.is_finite()||stock<0.||stock>self.settings.speicher_kwh
+                ||!b.ground.is_finite()||b.ground.length_squared()<=0.{return None;}
+            sources.push((b.id,b.ground));
+        }
+        if sources.len()!=self.stored_kwh.len(){return None;}
+        Some(RobotPowerCoverage{radius_m:self.radius_m,reach_m:self.settings.versorgungsradius_m,sources})
+    }
     pub(crate) fn enable_storage_power(&mut self)->Result<(),String>{
         if self.storage_power.is_some()||self.last_tick.is_some()||!self.buildings.is_empty(){return Err("storage power needs fresh actual industry".into());}
         self.storage_power=Some(StoragePowerSnapshot::fresh());Ok(())
@@ -1314,6 +1360,32 @@ mod e288_robot_power_source_tests{
         assert_ne!(bytes,historical);
         let (decoded,tail)=postcard::from_bytes::<(StoragePowerSnapshot,u32)>(&bytes).unwrap();
         assert!(decoded.robot_only());assert_eq!(tail,71);
+    }
+    #[test]
+    fn paid_storage_coverage_never_crosses_unpowered_gap_and_expands_only_on_real_purchase(){
+        let settings=SupplySettings::from_toml(include_str!("../../assets/balancing.toml")).unwrap();
+        let reach=settings.versorgungsradius_m;
+        let mut s=GlobalSupply::new(settings,2000.).unwrap();
+        assert!(s.robot_power_coverage().is_none());
+        s.enable_robot_power().unwrap();
+        assert!(!s.robot_power_coverage().unwrap().covers(ground(0.)));
+        let buy=|s:&mut GlobalSupply,seq,at|{
+            let point=ground(at);
+            let quote=s.quote(point,point,BuildKind::Speicher,|_,_,_|true).unwrap();
+            s.confirm_purchase(quote,OrderId{player:0,seq},point,|_,_,_|true,|_,_|Ok(())).unwrap()
+        };
+        let first=buy(&mut s,1,0.);
+        buy(&mut s,2,reach*2.+0.10);
+        let from=ground(reach-0.10);let to=ground(reach+0.20);
+        let before=s.robot_power_coverage().unwrap();
+        assert!(before.covers(from)&&before.covers(to));
+        assert!(!before.covers_motion(from,to)); // both endpoints are covered, gap is not
+        assert_eq!(s.stored_kwh(first),Some(0.));
+        let night=s.tick(1,1.,0.,&[ServiceRequest{consumer:ConsumerId::Robot(0),ground:from,need:ServiceNeed::PowerKwh(0.001)}]).unwrap();
+        assert!(night.grants.is_empty()); // geometry is not energy
+        buy(&mut s,3,reach);
+        assert!(s.robot_power_coverage().unwrap().covers_motion(from,to));
+        assert!(!before.covers_motion(from,to)); // old detached read never grows
     }
     #[test]
     fn two_paid_robot_demands_share_one_source_cap_and_never_admit_a_car(){

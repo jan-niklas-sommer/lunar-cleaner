@@ -7,6 +7,8 @@ use crate::{
     global_checkpoint::{CompactCheckpointRead,CompactGlobalCheckpoint,LoadedCompactGlobalCheckpoint,
         MAX_COMPACT_CHECKPOINT_BYTES},
     replica::FrostHost,thaw::CompactFrostLimits,
+    global_object_frost::{ObjectDiskBinding,write_paged_objects,read_paged_objects,
+        verify_paged_objects_against,validate_paged_object_successor},
 };
 
 const MAGIC:[u8;8]=*b"FRGLBCEX";
@@ -23,6 +25,23 @@ pub(crate) const COMPACT_EXTENDED_HOST_HD_V16_CHECKPOINT_EXTENSION:&str="forest-
 pub(crate) const COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION:&str="forest-globe-compact-extended-host-hd-combined-v17-checkpoint";
 pub(crate) const COMPACT_EXTENDED_HOST_HD_COMBINED_GENERATOR_V19_CHECKPOINT_EXTENSION:&str="forest-globe-compact-extended-host-hd-combined-generator-v19-checkpoint";
 pub(crate) const COMPACT_EXTENDED_HOST_HD_COMBINED_LOCAL_SPLIT_CHECKPOINT_EXTENSION:&str="forest-globe-compact-extended-host-hd-combined-local-split-checkpoint";
+pub(crate) const PAGED_EXTENDED_SOLO_EXTENSION:&str="forest-globe-paged-extended-solo-checkpoint";
+pub(crate) const PAGED_EXTENDED_HOST_EXTENSION:&str="forest-globe-paged-extended-host-checkpoint";
+pub(crate) const PAGED_EXTENDED_LOCAL_SPLIT_EXTENSION:&str="forest-globe-paged-extended-local-split-checkpoint";
+/// Only the actual explicitly selected next candidate chooses this domain;
+/// the old V17/V19/LocalSplit and Solo slot parsers are never auto-upgraded.
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub(crate) enum PagedExtendedMode {Solo,Host,LocalSplit}
+impl PagedExtendedMode{
+    fn role(self)->CompactExtendedRole{match self{Self::Solo=>CompactExtendedRole::Solo,
+        Self::Host=>CompactExtendedRole::HostHdCombinedGeneratorV19,Self::LocalSplit=>CompactExtendedRole::HostHdCombinedLocalSplit}}
+    fn magic(self)->[u8;8]{match self{Self::Solo=>*b"FRGLPGS1",Self::Host=>*b"FRGLPGH1",Self::LocalSplit=>*b"FRGLPGL1"}}
+    pub(crate) fn extension(self)->&'static str{match self{Self::Solo=>PAGED_EXTENDED_SOLO_EXTENSION,Self::Host=>PAGED_EXTENDED_HOST_EXTENSION,Self::LocalSplit=>PAGED_EXTENDED_LOCAL_SPLIT_EXTENSION}}
+    fn expectation(self,world:Option<WorldIdentity>,minimum_source_sequence:u64)->CheckpointExpectation{
+        match self{Self::Solo=>CheckpointExpectation{minimum_source_sequence,..CheckpointExpectation::solo()},
+            _=>CheckpointExpectation::host(world,minimum_source_sequence)}
+    }
+}
 /// Explicit role from the already selected actual capture or caller's
 /// independent authority expectation, never inferred from untrusted bytes.
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
@@ -116,21 +135,38 @@ pub(crate) fn validated_compact_extended_network_identity(
     }
 }
 
+/// Immutable paged identity derives exclusively from the independently
+/// validated typed selected compact authority; no filename/geometry guess.
+pub(crate) fn validated_paged_compact_extended_identity(
+    context:&CheckpointContext<'_>,economy:&ForestEconomy,profiles:&ExtendedProfiles,mode:PagedExtendedMode,
+)->Result<ExtendedProfileIdentity,String>{
+    if !profiles.paged_ground||context.profile.selected_size().is_none(){return Err("paged ground requires actual explicitly selected E289 geometry/role".into());}
+    let role=CompactExtendedRole::expected_profiles(mode.expectation(None,0),profiles)?;
+    if role!=mode.role(){return Err("paged ground requires exact selected Solo/V19/LocalSplit role".into());}
+    let prior=if mode==PagedExtendedMode::Solo{validated_compact_extended_identity(context,economy,profiles)?}
+        else{validated_compact_extended_network_identity(context,economy,profiles)?};
+    prior.with_paged_ground()
+}
+
 pub(crate) struct CompactExtendedCheckpointRead<'a>{
     core:CompactCheckpointRead<'a>,
     sections:ExtendedSections,
     world:WorldIdentity,
     source:u64,
     role:CompactExtendedRole,
+    paged:Option<PagedExtendedMode>,
+    paged_objects:Option<&'a GlobalObjectMarks>,
 }
 impl CompactExtendedCheckpointRead<'_>{
     pub(crate) fn world(&self)->WorldIdentity{self.world}
     pub(crate) fn source_sequence(&self)->u64{self.source}
+    pub(crate) fn paged_mode(&self)->Option<PagedExtendedMode>{self.paged}
 }
 struct CompactExtendedCheckpoint{
     core:CompactGlobalCheckpoint,
     sections:ExtendedSections,
     role:CompactExtendedRole,
+    paged:Option<PagedExtendedMode>,
 }
 /// Sole detached successful result: readiness and installation are the later
 /// actual ExtendedSessionOwner/bridge step. No old leaf replica result.
@@ -154,7 +190,7 @@ pub(crate) fn capture_compact_extended_checkpoint<'a>(
     frost:&'a FrostSurface,economy:&ForestEconomy,story:&GlobalStoryAdapter,
     objects:&GlobalObjectMarks,parts:ExtendedCapture<'_>,witness:&impl ExtendedSceneWitness,
 )->Result<CompactExtendedCheckpointRead<'a>,String>{
-    capture_selected(context,profiles,owner,frost,economy,story,None,objects,parts,witness)
+    capture_selected(context,profiles,owner,frost,economy,story,None,objects,parts,witness,None,None)
 }
 /// Separate Host entry only from the actual borrowed authoritative compact
 /// replica. The existing typed capture witness must agree with its current
@@ -164,24 +200,48 @@ pub(crate) fn capture_compact_extended_host_checkpoint<'a>(
     frost:&'a FrostSurface,economy:&ForestEconomy,story:&GlobalStoryAdapter,
     host:&FrostHost,objects:&GlobalObjectMarks,parts:ExtendedCapture<'_>,witness:&impl ExtendedSceneWitness,
 )->Result<CompactExtendedCheckpointRead<'a>,String>{
-    capture_selected(context,profiles,owner,frost,economy,story,Some(host),objects,parts,witness)
+    capture_selected(context,profiles,owner,frost,economy,story,Some(host),objects,parts,witness,None,None)
+}
+/// Explicit paged Solo capture. Same actual ledger and current original
+/// scene witness, no dummy wallet or copied canonical frost.
+pub(crate) fn capture_paged_compact_extended_checkpoint<'a>(
+    context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,owner:&impl ExtendedCaptureAuthority,
+    frost:&'a FrostSurface,economy:&ForestEconomy,story:&GlobalStoryAdapter,
+    objects:&'a GlobalObjectMarks,parts:ExtendedCapture<'_>,witness:&impl ExtendedSceneWitness,mode:PagedExtendedMode,
+)->Result<CompactExtendedCheckpointRead<'a>,String>{
+    if mode!=PagedExtendedMode::Solo{return Err("paged Solo capture requires explicit Solo mode".into());}
+    capture_selected(context,profiles,owner,frost,economy,story,None,objects,parts,witness,Some(mode),Some(objects))
+}
+pub(crate) fn capture_paged_compact_extended_host_checkpoint<'a>(
+    context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,owner:&impl ExtendedCaptureAuthority,
+    frost:&'a FrostSurface,economy:&ForestEconomy,story:&GlobalStoryAdapter,
+    host:&FrostHost,objects:&'a GlobalObjectMarks,parts:ExtendedCapture<'_>,witness:&impl ExtendedSceneWitness,mode:PagedExtendedMode,
+)->Result<CompactExtendedCheckpointRead<'a>,String>{
+    if mode==PagedExtendedMode::Solo{return Err("paged Host capture requires explicit Host or LocalSplit mode".into());}
+    capture_selected(context,profiles,owner,frost,economy,story,Some(host),objects,parts,witness,Some(mode),Some(objects))
 }
 fn capture_selected<'a>(
     context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,owner:&impl ExtendedCaptureAuthority,
     frost:&'a FrostSurface,economy:&ForestEconomy,story:&GlobalStoryAdapter,host:Option<&FrostHost>,
-    objects:&GlobalObjectMarks,parts:ExtendedCapture<'_>,witness:&impl ExtendedSceneWitness,
+    objects:&GlobalObjectMarks,parts:ExtendedCapture<'_>,witness:&impl ExtendedSceneWitness,paged:Option<PagedExtendedMode>,
+    paged_objects:Option<&'a GlobalObjectMarks>,
 )->Result<CompactExtendedCheckpointRead<'a>,String>{
-    if !frost.is_compact()||economy.compact_paid_area_bits().is_none(){
+    if paged.is_some()!=profiles.paged_ground||paged.is_some()!=paged_objects.is_some()
+        ||paged_objects.is_some_and(|m|!std::ptr::eq(m,objects)||!m.is_paged())||objects.is_paged()!=paged.is_some()
+        ||!frost.is_compact()||economy.compact_paid_area_bits().is_none(){
         return Err("compact extended capture requires same actual compact Frost and paid wallet".into());
     }
     let role=if host.is_some(){CompactExtendedRole::host_profiles(profiles)?}else{
         if profiles.network_industry_topology_v15||profiles.network_hd_scene.is_some(){return Err("selected V15 topology or HD network cannot capture Solo storage".into());}
         CompactExtendedRole::Solo
     };
-    let identity=match role{
+    let identity=if let Some(mode)=paged{
+        if role!=mode.role(){return Err("foreign paged live capture role".into());}
+        validated_paged_compact_extended_identity(context,economy,profiles,mode)?
+    }else{match role{
         CompactExtendedRole::Solo=>validated_compact_extended_identity(context,economy,profiles)?,
         CompactExtendedRole::Host|CompactExtendedRole::HostV15|CompactExtendedRole::HostHdV16|CompactExtendedRole::HostHdCombinedV17|CompactExtendedRole::HostHdCombinedGeneratorV19|CompactExtendedRole::HostHdCombinedLocalSplit=>validated_compact_extended_network_identity(context,economy,profiles)?,
-    };
+    }};
     let world=parts.ledger.world;
     if world.epoch==0||world.profile!=identity.fingerprint(){
         return Err("compact extended actual live world/profile mismatch".into());
@@ -197,8 +257,12 @@ fn capture_selected<'a>(
     }else{None};
     let (sections,proof)=capture_extended_sections(context,profiles,owner,frost,economy,story,
         network_world,&identity,parts,witness)?;
-    let marks=objects.snapshot();
-    let marks=if marks.entries.is_empty()&&marks.revision==0{None}else{Some(marks)};
+    // Selected paged original objects remain borrows of actual live marked
+    // storage. Never collect the entire fragmented mark map into a Vec.
+    let marks=if paged.is_some(){None}else{
+        let marks=objects.snapshot();
+        if marks.entries.is_empty()&&marks.revision==0{None}else{Some(marks)}
+    };
     let core=if let Some(h)=host{
         global_checkpoint::capture_compact_extended_host_core(context,frost,economy,story,h,marks,
             profiles.configured_heat,identity.fingerprint())?
@@ -214,7 +278,7 @@ fn capture_selected<'a>(
     let owned:Vec<_>=(0..economy.tools().len()).filter(|&i|economy.is_owned(i)).collect();
     let checked=restore_typed_wallet(economy,&owned,economy.selected_index(),wallet,Some(bits),&proof)?;
     validate_wallet_recapture(&checked,wallet,bits,profiles.configured_heat)?;
-    Ok(CompactExtendedCheckpointRead{core,sections,world,source,role})
+    Ok(CompactExtendedCheckpointRead{core,sections,world,source,role,paged,paged_objects})
 }
 fn validate_wallet_recapture(
     economy:&ForestEconomy,wallet:&crate::save::ForestWallet,bits:(u64,u64),configured:bool,
@@ -233,6 +297,7 @@ fn validate_wallet_recapture(
 
 fn encode_checkpoint(read:&CompactExtendedCheckpointRead<'_>,limits:CompactFrostLimits,max_bytes:usize)
     ->Result<Vec<u8>,String>{
+    if read.paged.is_some(){return Err("paged checkpoint cannot use old bounded encoder".into());}
     let limit=max_bytes.min(MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES);
     let remaining=limit.checked_sub(FRAME_HEADER+SECTION_HEADER).ok_or("compact extended outer frame bound")?;
     let core=match read.role{
@@ -247,6 +312,7 @@ fn parse_checkpoint(
     bytes:&[u8],context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,
     expectation:CheckpointExpectation,limits:CompactFrostLimits,max_bytes:usize,
 )->Result<CompactExtendedCheckpoint,String>{
+    if profiles.paged_ground{return Err("paged profile cannot use bounded historical compact reader".into());}
     let role=CompactExtendedRole::expected_profiles(expectation,profiles)?;
     let limit=max_bytes.min(MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES);
     let frame=parse_extended_frame(bytes,role.magic(),MAX_COMPACT_CHECKPOINT_BYTES,limit)?;
@@ -266,7 +332,7 @@ fn parse_checkpoint(
             expectation,limits,MAX_COMPACT_CHECKPOINT_BYTES,identity.fingerprint())?,
     };
     let sections=frame.decode_sections()?;
-    Ok(CompactExtendedCheckpoint{core,sections,role})
+    Ok(CompactExtendedCheckpoint{core,sections,role,paged:None})
 }
 fn world_and_source(cp:&CompactExtendedCheckpoint)->Result<(WorldIdentity,u64),String>{
     let (source,profile,network)=match cp.role{
@@ -290,16 +356,19 @@ fn validate_payload(
     cp:&CompactExtendedCheckpoint,context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,
     expected_world:WorldIdentity,expectation:CheckpointExpectation,witness:&impl ExtendedSceneWitness,
 )->Result<CheckedRestore,String>{
-    if cp.role!=CompactExtendedRole::expected_profiles(expectation,profiles)?{return Err("foreign compact extended role expectation".into());}
+    if cp.paged.is_some()!=profiles.paged_ground||cp.role!=CompactExtendedRole::expected_profiles(expectation,profiles)?{return Err("foreign compact extended role expectation".into());}
     let (prepared,wallet,bits,frontier,profile,network_world)=match cp.role{
         CompactExtendedRole::Solo=>{let(a,b,c,d,e)=cp.core.extended_core_parts()?;(a,b,c,d,e,None)},
         CompactExtendedRole::Host|CompactExtendedRole::HostV15|CompactExtendedRole::HostHdV16|CompactExtendedRole::HostHdCombinedV17|CompactExtendedRole::HostHdCombinedGeneratorV19|CompactExtendedRole::HostHdCombinedLocalSplit=>{let(a,b,c,d,e,w)=cp.core.extended_host_core_parts()?;(a,b,c,d,e,Some(w))},
     };
     let (world,source)=world_and_source(cp)?;
-    let identity=match cp.role{
+    let identity=if let Some(mode)=cp.paged{
+        if cp.role!=mode.role(){return Err("foreign paged detached role".into());}
+        validated_paged_compact_extended_identity(context,&prepared.economy,profiles,mode)?
+    }else{match cp.role{
         CompactExtendedRole::Solo=>validated_compact_extended_identity(context,&prepared.economy,profiles)?,
         CompactExtendedRole::Host|CompactExtendedRole::HostV15|CompactExtendedRole::HostHdV16|CompactExtendedRole::HostHdCombinedV17|CompactExtendedRole::HostHdCombinedGeneratorV19|CompactExtendedRole::HostHdCombinedLocalSplit=>validated_compact_extended_network_identity(context,&prepared.economy,profiles)?,
-    };
+    }};
     let selected=match cp.role{
         CompactExtendedRole::Solo=>identity.compact_solo_storage()&&!identity.compact_network_storage()&&!identity.industry_topology_v15()&&identity.hd_network_scene_selection().is_none(),
         CompactExtendedRole::Host=>identity.compact_network_storage()&&!identity.compact_solo_storage()&&!identity.industry_topology_v15()&&identity.hd_network_scene_selection().is_none(),
@@ -323,7 +392,7 @@ fn validate_payload(
                     profiles.network_hd_scene.as_ref().is_some_and(|hd|selection==(hd.homebase_selection(),hd.tree_profile_tag())))
         },
     };
-    if world!=expected_world||source!=frontier||profile!=identity.fingerprint()||!selected{
+    if world!=expected_world||source!=frontier||profile!=identity.fingerprint()||!selected||identity.paged_ground_selected()!=cp.paged.is_some(){
         return Err("foreign actual compact extended immutable profile/frontier".into());
     }
     let sections=cp.sections.read();
@@ -351,6 +420,7 @@ fn read_checkpoint(
     path:&Path,context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,expectation:CheckpointExpectation,
     limits:CompactFrostLimits,max_bytes:usize,
 )->Result<CompactExtendedCheckpoint,String>{
+    if profiles.paged_ground{return Err("paged profile cannot open old compact file/slot".into());}
     let limit=max_bytes.min(MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES);
     let bytes=global_checkpoint::read_checkpoint_bytes_for_extension(path,limit,CompactExtendedRole::expected_profiles(expectation,profiles)?.extension())?;
     parse_checkpoint(&bytes,context,profiles,expectation,limits,limit)
@@ -382,7 +452,7 @@ pub(crate) fn load_compact_extended_checkpoint_successor(
     path:&Path,context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,prior:&CompactExtendedCheckpointRead<'_>,
     minimum_source:u64,limits:CompactFrostLimits,max_bytes:usize,witness:&impl ExtendedSceneWitness,
 )->Result<CompactExtendedLoaded,String>{
-    if prior.role!=CompactExtendedRole::Solo{return Err("historical compact Extended Solo successor requires Solo capture".into());}
+    if prior.role!=CompactExtendedRole::Solo||prior.paged.is_some(){return Err("historical compact Extended Solo successor requires old Solo capture".into());}
     let expectation=CheckpointExpectation{minimum_source_sequence:minimum_source.max(prior.source),..CheckpointExpectation::solo()};
     let next=read_checkpoint(path,context,profiles,expectation,limits,max_bytes)?;
     let checked=validate_payload(&next,context,profiles,prior.world,expectation,witness)?;
@@ -409,7 +479,7 @@ pub(crate) fn load_compact_extended_host_checkpoint_successor(
     path:&Path,context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,prior:&CompactExtendedCheckpointRead<'_>,
     minimum_source:u64,limits:CompactFrostLimits,max_bytes:usize,witness:&impl ExtendedSceneWitness,
 )->Result<CompactExtendedLoaded,String>{
-    if prior.role!=CompactExtendedRole::host_profiles(profiles)?{return Err("compact Extended Host successor requires same explicit topology role".into());}
+    if prior.role!=CompactExtendedRole::host_profiles(profiles)?||prior.paged.is_some(){return Err("compact Extended Host successor requires same explicit old topology role".into());}
     let expectation=CheckpointExpectation::host(Some(prior.world),minimum_source.max(prior.source));
     let next=read_checkpoint(path,context,profiles,expectation,limits,max_bytes)?;
     let checked=validate_payload(&next,context,profiles,prior.world,expectation,witness)?;
@@ -459,6 +529,7 @@ fn write_checkpoint(
     path:&Path,context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,read:&CompactExtendedCheckpointRead<'_>,
     limits:CompactFrostLimits,max_bytes:usize,witness:&impl ExtendedSceneWitness,allow_existing:bool,
 )->Result<(),String>{
+    if profiles.paged_ground||read.paged.is_some(){return Err("paged profile cannot publish old compact file/slot".into());}
     global_checkpoint::explicit_path_for_extension(path,read.role.extension())?;
     let limit=max_bytes.min(MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES);
     let bytes=encode_checkpoint(read,limits,limit)?;
@@ -483,9 +554,131 @@ fn write_checkpoint(
         })
 }
 
+const MAX_PAGED_META_FRAME_BYTES:usize=MAX_EXTENDED_BYTES-MAX_FILE_BYTES+global_checkpoint::MAX_PAGED_CORE_METADATA_BYTES;
+fn paged_metadata(read:&CompactExtendedCheckpointRead<'_>,mode:PagedExtendedMode)->Result<Vec<u8>,String>{
+    if read.paged!=Some(mode)||read.role!=mode.role(){return Err("foreign actual paged metadata capture".into());}
+    let core=global_checkpoint::encode_paged_extended_core_metadata(&read.core,read.world)?;
+    let bytes=encode_extended_frame(&core,read.sections.read(),mode.magic(),global_checkpoint::MAX_PAGED_CORE_METADATA_BYTES)?;
+    if bytes.len()>MAX_PAGED_META_FRAME_BYTES{return Err("paged typed metadata bounds".into());}
+    Ok(bytes)
+}
+fn read_paged_checkpoint(
+    r:&mut dyn std::io::Read,context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,mode:PagedExtendedMode,
+    expected_world:Option<WorldIdentity>,minimum_source:u64,
+)->Result<CompactExtendedCheckpoint,String>{
+    let expectation=mode.expectation(expected_world,minimum_source);
+    let role=CompactExtendedRole::expected_profiles(expectation,profiles)?;
+    if role!=mode.role(){return Err("foreign actual paged role".into());}
+    let config=ForestEconomy::load_for_extended(context.asset_root,profiles.configured_heat)?;
+    let identity=validated_paged_compact_extended_identity(context,&config,profiles,mode)?;
+    drop(config);
+    let mut header=[0u8;FRAME_HEADER];r.read_exact(&mut header).map_err(|e|format!("paged metadata header: {e}"))?;
+    if header[..8]!=mode.magic(){return Err("not an explicit selected paged checkpoint".into());}
+    let payload=usize::try_from(u64_at(&header,10)).map_err(|_|"paged metadata size")?;
+    let size=FRAME_HEADER.checked_add(payload).filter(|n|*n<=MAX_PAGED_META_FRAME_BYTES)
+        .ok_or("paged typed metadata bound")?;
+    if payload<SECTION_HEADER{return Err("truncated paged metadata header".into());}
+    let mut bytes=Vec::with_capacity(size);bytes.extend(header);bytes.resize(size,0);
+    r.read_exact(&mut bytes[FRAME_HEADER..]).map_err(|e|format!("paged metadata: {e}"))?;
+    let frame=parse_extended_frame(&bytes,mode.magic(),global_checkpoint::MAX_PAGED_CORE_METADATA_BYTES,MAX_PAGED_META_FRAME_BYTES)?;
+    // Metadata section only (not the whole scalar state). Existing exact
+    // typed decoder remains authoritative; inspect its actual epoch/profile
+    // before allocating detached ground pages.
+    let core_meta=frame.core().to_vec();
+    let sections=frame.decode_sections()?;
+    let world=sections.ledger.world;
+    if world.epoch==0||world.profile!=identity.fingerprint()||expected_world.is_some_and(|w|w!=world){
+        return Err("foreign actual paged metadata selected profile/epoch".into());
+    }
+    drop(bytes);
+    let mut core=global_checkpoint::decode_paged_extended_core(&core_meta,r,context,profiles.configured_heat,expectation,world)?;
+    let source=if mode==PagedExtendedMode::Solo{core.extended_core_parts()?.3}else{core.extended_host_core_parts()?.3};
+    let terrain=context.profile.recreate_terrain()?;
+    let objects=read_paged_objects(&mut *r,ObjectDiskBinding{world_epoch:world.epoch,world_profile:world.profile,source_sequence:source},context.layout,&terrain)?;
+    global_checkpoint::attach_paged_extended_objects(&mut core,objects)?;
+    if r.read(&mut[0;1]).map_err(|e|e.to_string())?!=0{return Err("trailing bytes after complete paged checkpoint".into());}
+    Ok(CompactExtendedCheckpoint{core,sections,role,paged:Some(mode)})
+}
+/// Cold selected paged restart. Never load these bytes with the old
+/// compact envelope or infer a new role from the stored file.
+pub(crate) fn load_selected_paged_compact_extended_checkpoint(
+    path:&Path,context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,mode:PagedExtendedMode,
+    expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness,
+)->Result<(WorldIdentity,CompactExtendedLoaded),String>{
+    let mut reader=global_checkpoint::open_checkpoint_stream_for_extension(path,mode.extension())?;
+    let cp=read_paged_checkpoint(&mut reader,context,profiles,mode,expected_world,minimum_source)?;
+    let(world,_)=world_and_source(&cp)?;
+    let checked=validate_payload(&cp,context,profiles,world,mode.expectation(Some(world),minimum_source),witness)?;
+    Ok((world,finish(cp,checked)?))
+}
+pub(crate) fn load_paged_compact_extended_checkpoint_successor(
+    path:&Path,context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,prior:&CompactExtendedCheckpointRead<'_>,
+    mode:PagedExtendedMode,minimum_source:u64,witness:&impl ExtendedSceneWitness,
+)->Result<CompactExtendedLoaded,String>{
+    if prior.paged!=Some(mode)||prior.role!=mode.role(){return Err("foreign paged current successor".into());}
+    let minimum=minimum_source.max(prior.source);let expectation=mode.expectation(Some(prior.world),minimum);
+    let mut reader=global_checkpoint::open_checkpoint_stream_for_extension(path,mode.extension())?;
+    let next=read_paged_checkpoint(&mut reader,context,profiles,mode,Some(prior.world),minimum)?;
+    let checked=validate_payload(&next,context,profiles,prior.world,expectation,witness)?;
+    global_checkpoint::validate_paged_extended_read_successor(&prior.core,&next.core)?;
+    validate_paged_object_successor(prior.paged_objects.ok_or("actual prior paged object marks missing")?,global_checkpoint::paged_extended_objects(&next.core)?)?;
+    validate_extended_sections_successor(prior.sections.read(),next.sections.read())?;
+    finish(next,checked)
+}
+/// Actual immutable paid fingerprint/capture, private unique temp + sync,
+/// complete exact ordered readback and independently validated old typed
+/// monotonic file before atomic replacement. No total ground-size cap or
+/// copied candidate scalar map. Old file may require its own detached
+/// sparse restore for physical/region/domain validation; drop it before
+/// streaming the candidate.
+pub(crate) fn write_paged_compact_extended_checkpoint(
+    path:&Path,context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,read:&CompactExtendedCheckpointRead<'_>,
+    mode:PagedExtendedMode,witness:&impl ExtendedSceneWitness,allow_existing:bool,
+)->Result<(),String>{
+    if !profiles.paged_ground||read.paged!=Some(mode)||read.role!=mode.role(){return Err("foreign actual paged write role".into());}
+    let metadata=paged_metadata(read,mode)?;
+    let marks=read.paged_objects.ok_or("actual paged object capture missing")?;
+    let binding=ObjectDiskBinding{world_epoch:read.world.epoch,world_profile:read.world.profile,source_sequence:read.source};
+    let terrain=context.profile.recreate_terrain()?;
+    global_checkpoint::publish_validated_checkpoint_stream_for_extension(path,allow_existing,mode.extension(),|old|{
+        let old_cp=read_paged_checkpoint(old,context,profiles,mode,Some(read.world),0)?;
+        drop(validate_payload(&old_cp,context,profiles,read.world,mode.expectation(Some(read.world),0),witness)?);
+        global_checkpoint::validate_compact_extended_previous_to_read(&old_cp.core,&read.core)?;
+        validate_paged_object_successor(global_checkpoint::paged_extended_objects(&old_cp.core)?,marks)?;
+        validate_extended_sections_successor(old_cp.sections.read(),read.sections.read())
+    },|out|{
+        out.write_all(&metadata).map_err(|e|e.to_string())?;
+        global_checkpoint::write_paged_extended_ground(&read.core,read.world,&mut *out)?;
+        write_paged_objects(&mut *out,binding,marks)
+    },|input|{
+        // Exact comparison of the bounded typed manifest and then every
+        // actual canonical ground row, without building another scalar map.
+        let mut at=0;let mut scratch=[0u8;32*1024];
+        while at<metadata.len(){
+            let n=(metadata.len()-at).min(scratch.len());
+            input.read_exact(&mut scratch[..n]).map_err(|e|e.to_string())?;
+            if scratch[..n]!=metadata[at..at+n]{return Err("paged typed metadata readback differs".into());}
+            at+=n;
+        }
+        global_checkpoint::verify_paged_extended_ground(&read.core,read.world,&mut *input)?;
+        verify_paged_objects_against(&mut *input,binding,marks,context.layout,&terrain)
+    })
+}
+
 #[cfg(test)]
 mod role_tests{
     use super::*;
+    #[test]
+    fn paged_domain_never_aliases_an_old_slot_or_role(){
+        let modes=[PagedExtendedMode::Solo,PagedExtendedMode::Host,PagedExtendedMode::LocalSplit];
+        for(i,a)in modes.into_iter().enumerate(){
+            assert_ne!(a.extension(),a.role().extension());assert_ne!(a.magic(),a.role().magic());
+            for b in modes.into_iter().skip(i+1){assert_ne!(a.extension(),b.extension());assert_ne!(a.magic(),b.magic());}
+        }
+        let world=WorldIdentity{epoch:3,profile:7};
+        assert!(matches!(PagedExtendedMode::Solo.expectation(Some(world),9).authority,AuthorityExpectation::Solo));
+        assert!(matches!(PagedExtendedMode::Host.expectation(Some(world),9).authority,AuthorityExpectation::Host(Some(w))if w==world));
+    }
     #[test]
     fn exact_compact_extended_host_role_never_uses_solo_magic_slot_or_expectation(){
         let world=WorldIdentity{epoch:3,profile:7};

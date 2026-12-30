@@ -1,10 +1,10 @@
 //! Mutually exclusive authoritative frost storage modes. Legacy keeps its
 //! existing sorted leaf map; compact stores only mixed leaves plus exact
 //! completely-clear Morton intervals. Neither stores another scalar copy.
-use super::clear_runs::{ClearRun, ClearRuns, ClearSquare};
+use super::clear_runs::{ClearRun, ClearRuns, ClearSquare,MortonShards};
 use super::{FrostFace, FrostTileKey, FrostTileSnapshot, FrostTileState, FULL_FROST};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap,ops::Bound,sync::Arc};
 
 /// Storage format version, deliberately separate from the existing scalar
 /// V1/V2 FrostSnapshot/ThawDelta versions and outer authenticated profile.
@@ -49,7 +49,7 @@ pub struct CompactFrostStorage {
 #[derive(Clone, Debug)]
 pub(super) struct CompactTiles {
     clear: ClearRuns,
-    mixed: BTreeMap<(FrostFace, u64), FrostTileState>,
+    mixed: MortonShards<Arc<FrostTileState>>,
     mixed_len: usize,
 }
 
@@ -78,7 +78,7 @@ impl TileStore {
         }
         Ok(Self::Compact(CompactTiles {
             clear: ClearRuns::new(side)?,
-            mixed: BTreeMap::new(),
+            mixed: MortonShards::new(side),
             mixed_len: (edge * edge) as usize,
         }))
     }
@@ -128,7 +128,7 @@ impl TileStore {
                 if c.clear.contains(*key) == Some(true) {
                     Some(&CLEAR)
                 } else {
-                    c.mixed.get(&(key.face, code))
+                    c.mixed.get(&(key.face, code)).map(Arc::as_ref)
                 }
             }
         }
@@ -153,9 +153,8 @@ impl TileStore {
                 let code = c.clear.code_for(key).ok_or("invalid compact tile")?;
                 // Different map key type; produce the common state after the
                 // entry operation, rather than returning an Entry enum.
-                let state = c.mixed.entry((key.face, code))
-                    .or_insert_with(|| FrostTileState::Mixed(vec![FULL_FROST; len]));
-                return match state {
+                let state = c.mixed.get_or_insert_with((key.face,code),||Arc::new(FrostTileState::Mixed(vec![FULL_FROST;len])));
+                return match Arc::make_mut(state) {
                     FrostTileState::Mixed(v) if v.len() == len => Ok(v.as_mut_slice()),
                     _ => Err("invalid compact mixed tile"),
                 };
@@ -222,8 +221,8 @@ impl TileStore {
                 let became_clear = match &t.state {
                     Clear => true,
                     Mixed(next) => {
-                        let state = c.mixed.entry(key).or_insert_with(|| Mixed(next.clone()));
-                        let Mixed(old) = state else { unreachable!("mixed-only index") };
+                        let state=c.mixed.get_or_insert_with(key,||Arc::new(Mixed(next.clone())));
+                        let Mixed(old)=Arc::make_mut(state) else{unreachable!("mixed-only index")};
                         for (a, b) in old.iter_mut().zip(next) { *a = (*a).min(*b); }
                         old.iter().all(|&f|f==0)
                     }
@@ -237,9 +236,13 @@ impl TileStore {
     }
 
     /// Borrow maximal canonical Morton runs, not a leaf-expanded snapshot.
-    pub(super) fn clear_run_rows(&self)->Option<impl Iterator<Item=ClearRun>+'_>{
+    pub(super) fn clear_run_rows(&self)->Option<impl Iterator<Item=ClearRun>+'_>{self.clear_run_rows_from(None)}
+    pub(super) fn clear_run_rows_from(&self,after:Option<(FrostFace,u64)>)->Option<impl Iterator<Item=ClearRun>+'_>{
         let Self::Compact(c)=self else{return None;};
-        Some(c.clear.rows())
+        Some(c.clear.rows_from(after))
+    }
+    pub(super) fn compact_morton_key(&self,key:FrostTileKey)->Option<u64>{
+        let Self::Compact(c)=self else{return None;};c.clear.code_for(key)
     }
 
     pub(super) fn clear_squares(&self) -> Option<impl Iterator<Item = ClearSquare> + '_> {
@@ -248,12 +251,34 @@ impl TileStore {
     }
 
     /// No clone or clear expansion; keys use the exact same Morton raster.
-    pub(super) fn mixed_rows(&self) -> Option<impl Iterator<Item = (FrostTileKey, &[u8])> + '_> {
-        let Self::Compact(c) = self else { return None; };
-        Some(c.mixed.iter().map(move |(&(face, code), state)| {
-            let FrostTileState::Mixed(v) = state else { unreachable!("mixed-only index") };
-            (c.clear.key_for(face, code).expect("validated mixed key"), v.as_slice())
+    pub(super) fn mixed_rows(&self)->Option<impl Iterator<Item=(FrostTileKey,&[u8])>+'_>{self.mixed_rows_from(None)}
+    pub(super) fn mixed_rows_from(&self,after:Option<(FrostFace,u64)>)->Option<impl Iterator<Item=(FrostTileKey,&[u8])>+'_>{
+        let Self::Compact(c)=self else{return None;};
+        let lower=after.map_or(Bound::Unbounded,Bound::Excluded);
+        Some(c.mixed.range((lower,Bound::Unbounded)).map(move |(&(face,code),state)|{
+            let FrostTileState::Mixed(v)=state.as_ref() else{unreachable!("mixed-only index")};
+            (c.clear.key_for(face,code).expect("validated mixed key"),v.as_slice())
         }))
+    }
+    /// Detached progressive restore only. Caller enforces cross-page order
+    /// and exact final count; each insertion also proves no overlap/scalar error.
+    pub(super) fn append_paged_clear(&mut self,row:ClearRun)->Result<(),&'static str>{
+        let Self::Compact(c)=self else{return Err("paged restore requires compact store");};
+        if c.clear.intersects_run(row)!=Some(false)||c.mixed.range((row.face,row.start_morton)..(row.face,row.end_morton_exclusive)).next().is_some(){
+            return Err("invalid or overlapping paged clear row");
+        }
+        let count=row.end_morton_exclusive-row.start_morton;
+        if c.clear.insert_run(row)?!=count{return Err("paged clear row count mismatch");}
+        Ok(())
+    }
+    pub(super) fn append_paged_mixed(&mut self,key:FrostTileKey,values:Vec<u8>)->Result<(),&'static str>{
+        let Self::Compact(c)=self else{return Err("paged restore requires compact store");};
+        let code=c.clear.code_for(key).ok_or("invalid paged mixed key")?;
+        if c.clear.contains(key)!=Some(false)||c.mixed.get(&(key.face,code)).is_some()
+            ||values.len()!=c.mixed_len||values.iter().all(|&v|v==0)||values.iter().all(|&v|v==FULL_FROST){
+            return Err("invalid, overlapping or noncanonical paged mixed row");
+        }
+        c.mixed.insert((key.face,code),Arc::new(FrostTileState::Mixed(values)));Ok(())
     }
 
     /// Exact possible non-pristine coverage in the specified aligned square.
@@ -326,7 +351,7 @@ impl TileStore {
         let mut mixed_tiles: Vec<_> = c.mixed.iter().map(|(&(face, code), state)| {
             FrostTileSnapshot {
                 key: c.clear.key_for(face, code).expect("validated mixed key"),
-                state: state.clone(),
+                state: state.as_ref().clone(),
             }
         }).collect();
         // New format deliberately keeps existing sorted FrostTileKey leaves.
@@ -389,10 +414,11 @@ impl TileStore {
             }
         }
         let clear = ClearRuns::restore(side, &snapshot.clear_runs, limits.clear_runs)?;
-        let mixed = snapshot.mixed_tiles.into_iter().map(|t| {
-            let code = chart.code_for(t.key).expect("validated mixed key");
-            ((t.key.face, code), t.state)
-        }).collect();
+        let mut mixed=MortonShards::new(side);
+        for t in snapshot.mixed_tiles{
+            let code=chart.code_for(t.key).expect("validated mixed key");
+            mixed.insert((t.key.face,code),Arc::new(t.state));
+        }
         Ok(Self::Compact(CompactTiles { clear, mixed, mixed_len: len }))
     }
 
@@ -404,11 +430,11 @@ impl TileStore {
             return Err("compact frost successor raster mismatch");
         }
         old.clear.validate_successor(&new.clear)?;
-        for (&key, state) in &old.mixed {
-            let FrostTileState::Mixed(before) = state else { unreachable!("mixed-only index") };
+        for (&key,state) in old.mixed.iter(){
+            let FrostTileState::Mixed(before)=state.as_ref() else{unreachable!("mixed-only index")};
             let tile = old.clear.key_for(key.0, key.1).expect("validated mixed key");
             if new.clear.contains(tile) == Some(true) { continue; }
-            let Some(FrostTileState::Mixed(after)) = new.mixed.get(&key) else {
+            let Some(FrostTileState::Mixed(after))=new.mixed.get(&key).map(Arc::as_ref) else{
                 return Err("compact frost successor lost a mixed leaf");
             };
             if before.len() != after.len() || before.iter().zip(after).any(|(a,b)| b > a) {

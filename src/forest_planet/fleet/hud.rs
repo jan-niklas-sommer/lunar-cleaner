@@ -461,7 +461,7 @@ fn selected_price_eta(f:&Fleet,a:&FleetAvailability,session:Option<&NativeSessio
     let (session,owner)=(session?,owner?);
     if session.bridge.extended_world_identity()!=Some(owner.world_identity())||owner.fault().is_some(){return None;}
     let profile=owner.fleet_profile()?;
-    let research=crate::global_extended_checkpoint::paid_research_machine_factors(owner.research()).ok()?;
+    let research=owner.paid_fleet_machine_factors().ok()?;
     let proof=f.garage_ledger().ok()?;
     if proof.owned()[a.selected]||!proof.matches_researched_profile(profile,research)
         ||profile.tiers.get(a.selected)?.price.to_bits()!=row.price.to_bits(){return None;}

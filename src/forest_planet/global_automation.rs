@@ -76,11 +76,26 @@ pub struct Robot {
     pub ground: DVec3,
     pub activity: RobotActivity,
     pub last_confirmed_m2: f64,
+    // Last actual accepted tangent; not a new saved pose schema. On old
+    // restore (or before first actual movement) use the deterministic
+    // original neutral heading just as before.
+    heading_body:Option<DVec3>,
     job: Option<Job>,
 }
 impl Robot {
     pub fn job(&self) -> Option<JobId> { self.job.as_ref().map(|j| j.id) }
     pub(crate) fn route(&self)->Option<&[FrostCell]>{self.job.as_ref().map(|j|j.route.as_slice())}
+    pub(crate) fn heading_body(&self)->Option<DVec3>{self.heading_body}
+    /// Exact same one-step proposal used by actual advance, for a native
+    /// geometric/power-coverage preflight before drawing any source kWh.
+    pub(crate) fn planned_direction(&self,frost:&FrostSurface,profile:&RobotProfile,
+        seconds:f64,route_factor:f64)->Option<DVec3>{
+        if !seconds.is_finite()||seconds<=0.||!route_factor.is_finite()||route_factor<1.{return None;}
+        let job=self.job.as_ref().filter(|j|!j.paused&&!j.remaining.is_empty())?;
+        let (_,working,target,distance)=next_job_target(job,self.ground,frost,frost.radius_m())?;
+        let speed=if working{profile.tempo_m_pro_s}else{profile.tempo_m_pro_s*route_factor};
+        suggested_step(self.ground,target,distance,speed,seconds,frost.radius_m()).map(|(d,_)|d)
+    }
     /// Paid operating request only for a live unpaused job. When the same
     /// bounded retirement scan will complete the route, no power is drawn.
     pub(crate) fn needs_operating_power(&self,frost:&FrostSurface)->bool{
@@ -122,6 +137,24 @@ impl RobotPowerTerms {
         match kind{RobotKind::Small=>self.kleiner_roboter_kw,RobotKind::Large=>self.grosser_roboter_kw}
     }
     pub(crate) fn kwh(self,kind:RobotKind,seconds:f64)->f64{(self.kw(kind)/3600.)*seconds}
+    pub(crate) fn validate_efficiency(self,factor:f64)->Result<(),String>{
+        if !factor.is_finite()||factor<1.||[RobotKind::Small,RobotKind::Large].into_iter()
+            .any(|k|{let rate=self.kw(k)/factor/3600.;!rate.is_finite()||rate<=0.}){
+            return Err("invalid actual paid robot operating efficiency".into());
+        }Ok(())
+    }
+    pub(crate) fn kwh_with_efficiency(self,kind:RobotKind,seconds:f64,factor:f64)->f64{
+        if factor==1.{self.kwh(kind,seconds)}else{(self.kw(kind)/factor/3600.)*seconds}
+    }
+    pub(crate) fn seconds_with_efficiency(self,kind:RobotKind,delivered:f64,requested_s:f64,factor:f64)->f64{
+        if factor==1.{return self.seconds(kind,delivered,requested_s);}
+        let rate=self.kw(kind)/factor/3600.;
+        let mut seconds=(delivered/rate).min(requested_s);
+        if self.kwh_with_efficiency(kind,seconds,factor)>delivered&&seconds>0.{
+            seconds=f64::from_bits(seconds.to_bits()-1);
+        }
+        if seconds.is_finite()&&seconds>=0.&&self.kwh_with_efficiency(kind,seconds,factor)<=delivered{seconds}else{0.}
+    }
     pub(crate) fn seconds(self,kind:RobotKind,delivered:f64,requested_s:f64)->f64{
         let rate=self.kw(kind)/3600.;
         let mut seconds=(delivered/rate).min(requested_s);
@@ -216,6 +249,24 @@ pub struct GlobalAutomation {
 fn normalized(p: DVec3) -> Option<DVec3> {
     p.is_finite().then(|| p.try_normalize()).flatten()
 }
+fn next_job_target(job:&Job,ground:DVec3,frost:&FrostSurface,radius_m:f64)->Option<(usize,bool,DVec3,f64)>{
+    let mut cursor=job.cursor;let mut working=job.reached_route;
+    let mut target=frost.cell_direction(*job.route.get(cursor)?)?;
+    let mut distance=surface_distance(ground,target,radius_m)?;
+    if distance<=DISTANCE_EPS_M{
+        working=true;cursor=(cursor+1)%job.route.len();
+        target=frost.cell_direction(job.route[cursor])?;
+        distance=surface_distance(ground,target,radius_m)?;
+    }
+    Some((cursor,working,target,distance))
+}
+fn suggested_step(ground:DVec3,target:DVec3,distance:f64,speed:f64,seconds:f64,radius_m:f64)->Option<(DVec3,f64)>{
+    let step=(speed*seconds).min(distance);
+    if !step.is_finite()||step<=DISTANCE_EPS_M{return None;}
+    if step==distance{Some((target,step))}
+    else{Some((advance_direction(ground,target,step,radius_m)?,step))}
+}
+
 fn advance_direction(a: DVec3, b: DVec3, metres: f64, radius_m: f64) -> Option<DVec3> {
     let a = normalized(a)?;
     let b = normalized(b)?;
@@ -298,7 +349,7 @@ impl GlobalAutomation {
         let euros=quote.euros;
         debit_once(order, euros)?;
         self.robots.insert(id, Robot {
-            id, kind, ground, activity: RobotActivity::Idle, last_confirmed_m2: 0.0, job: None,
+            id, kind, ground, activity: RobotActivity::Idle, last_confirmed_m2: 0.0, heading_body:None, job: None,
         });
         self.paid.insert(id, PaidOrder { order, euros });
         self.orders[i] = Some(order.seq);
@@ -428,26 +479,14 @@ impl GlobalAutomation {
             let seconds = allowed.get(&robot.id).copied().unwrap_or(0.0);
             if seconds <= 0.0 { robot.activity = RobotActivity::WaitingSupply; continue; }
             let p = self.settings.profile(robot.kind);
-            let mut target = frost.cell_direction(job.route[job.cursor]).expect("validated cell");
-            let mut distance = surface_distance(robot.ground, target, self.radius_m).unwrap_or(f64::INFINITY);
-            if distance <= DISTANCE_EPS_M {
-                job.reached_route = true;
-                job.cursor = (job.cursor+1) % job.route.len();
-                target = frost.cell_direction(job.route[job.cursor]).expect("validated cell");
-                distance = surface_distance(robot.ground, target, self.radius_m).unwrap_or(f64::INFINITY);
-            }
+            let Some((cursor,working,target,distance))=next_job_target(job,robot.ground,frost,self.radius_m)
+                else{robot.activity=RobotActivity::Blocked;continue;};
+            job.cursor=cursor;job.reached_route=working;
             let transit_speed=if !job.reached_route&&route_factor!=1.0 {
                 p.tempo_m_pro_s*route_factor
             } else {p.tempo_m_pro_s};
-            let step=(transit_speed*seconds).min(distance);
-            if !step.is_finite() || step <= DISTANCE_EPS_M {
-                robot.activity = RobotActivity::Blocked;
-                continue;
-            }
-            let suggested = if step == distance { Some(target) } else {
-                advance_direction(robot.ground, target, step, self.radius_m)
-            };
-            let Some(suggested) = suggested else { robot.activity = RobotActivity::Blocked; continue; };
+            let Some((suggested,step))=suggested_step(robot.ground,target,distance,transit_speed,seconds,self.radius_m)
+                else{robot.activity=RobotActivity::Blocked;continue;};
             let Some(reached) = traverse(robot.id, robot.kind, robot.ground, suggested, seconds) else {
                 robot.activity = RobotActivity::Blocked;
                 continue;
@@ -465,6 +504,11 @@ impl GlobalAutomation {
                 continue;
             }
             let old = robot.ground;
+            let up=reached.normalize();let a=old.normalize();
+            // The selected original sweep already validates this tangent.
+            // A legacy numerical near-coincidence does not invalidate its
+            // previously accepted canonical ground traversal or save format.
+            if let Some(heading)=(up*up.dot(a)-a).try_normalize(){robot.heading_body=Some(heading);}
             robot.ground = reached;
             robot.activity = RobotActivity::Travelling;
             if !job.reached_route { continue; } // transport to the work area is not thaw work
@@ -614,7 +658,7 @@ impl GlobalAutomation {
             state.paid.insert(row.id,row.paid);
             state.robots.insert(row.id,Robot {
                 id: row.id, kind: row.kind, ground: row.ground, activity,
-                last_confirmed_m2: 0.0, job,
+                last_confirmed_m2: 0.0, heading_body:None, job,
             });
         }
         if state.orders != snap.orders {
@@ -657,6 +701,41 @@ mod remaining_brush_source_tests{
 #[cfg(test)]
 mod e288_robot_operating_sources{
     use super::*;
+    #[test]
+    fn paid_engineering_rate_changes_real_kwh_not_funded_time_or_rank_zero(){
+        let terms=RobotPowerTerms::from_toml("[waldroboter_strom]\nkleiner_roboter_kw=4.0\ngrosser_roboter_kw=18.0").unwrap();
+        for kind in [RobotKind::Small,RobotKind::Large]{
+            let original=terms.kwh(kind,0.5);
+            assert_eq!(original.to_bits(),terms.kwh_with_efficiency(kind,0.5,1.).to_bits());
+            let lower=terms.kwh_with_efficiency(kind,0.5,1.28);
+            assert!(lower<original&&lower>0.);
+            let funded=terms.seconds_with_efficiency(kind,lower,1.,1.28);
+            assert!(funded>0.499&&funded<=0.5&&terms.kwh_with_efficiency(kind,funded,1.28)<=lower);
+            assert_eq!(terms.seconds_with_efficiency(kind,0.,1.,1.28),0.);
+        }
+        assert!(terms.validate_efficiency(f64::NAN).is_err());
+        assert!(terms.validate_efficiency(0.99).is_err());
+    }
+    #[test]
+    fn same_route_preflight_and_accepted_heading_without_renderer(){
+        let frost=FrostSurface::new(2000.,crate::thaw::FINE_FACE_RESOLUTION).unwrap();
+        let settings=RobotSettings::from_toml(include_str!("../../assets/balancing.toml")).unwrap();
+        let mut robots=GlobalAutomation::new(settings,&frost).unwrap();
+        let start=DVec3::Y*2000.;
+        let id=robots.buy_robot(RobotKind::Small,start,OrderId{player:0,seq:1},|_,_|true,|_,_|Ok(())).unwrap();
+        let route=[(DVec3::Y+DVec3::X*0.005).normalize(),(DVec3::Y+DVec3::X*0.01).normalize()]
+            .into_iter().map(|d|frost.cell_at(d).unwrap()).collect();
+        robots.assign(id,&frost,route).unwrap();
+        let expected=robots.robots()[&id].planned_direction(&frost,robots.profile(RobotKind::Small),0.25,1.17).unwrap();
+        assert!(robots.advance_with_route_factor(1,1.,&frost,&[],1.17,|_,_,_,_,_|panic!("unfunded traversal")).unwrap().is_empty());
+        assert_eq!(robots.robots()[&id].ground,start);
+        assert!(robots.advance_with_route_factor(2,1.,&frost,&[WorkPermit{robot:id,seconds:0.25}],1.17,
+            |_,_,_,toward,_|{assert_eq!(toward,expected);Some(toward*2000.)}).unwrap().is_empty());
+        let r=&robots.robots()[&id];assert!(r.ground.distance(start)>0.);
+        let heading=r.heading_body().unwrap();
+        assert!(heading.is_normalized()&&heading.dot(r.ground.normalize()).abs()<1e-8);
+        assert_eq!(r.last_confirmed_m2,0.);
+    }
     #[test]
     fn explicit_kw_bounds_permit_and_empty_storage_waits_before_resume(){
         let terms=RobotPowerTerms::from_toml("[waldroboter_strom]\nkleiner_roboter_kw=4.0\ngrosser_roboter_kw=18.0").unwrap();
