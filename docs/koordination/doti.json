@@ -2076,8 +2076,8 @@
     },
     {
       "task": "E289-LAUNCH",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/studio/build/Start-ForestCandidate.ps1",
         "src/forest_planet/fleet_profiles.rs",
@@ -2085,8 +2085,8 @@
         "examples/support/forest_session_fleet.rs",
         "examples/support/forest_session_remote_fleet.rs"
       ],
-      "note": "Supervisor size restart and actual fleet metric/raster consumers, no tests.",
-      "updated": "2026-12-30T08:53:14+00:00"
+      "note": "Source ready; native helper integration pending no local tests.",
+      "updated": "2026-12-30T08:56:39+00:00"
     },
     {
       "task": "E289-INDUSTRY",
@@ -2117,6 +2117,19 @@
       ],
       "note": "Selected biome original desert asset source and staging; preserve original 44 family bank and old proof.",
       "updated": "2026-12-30T08:55:02+00:00"
+    },
+    {
+      "task": "E289-SIM",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "tools/simulation/forest_m2.py",
+        "tools/simulation/forest_career.py",
+        "tools/simulation/test_forest_m2.py",
+        "tools/simulation/test_forest_career.py"
+      ],
+      "note": "Size comparisons from same typed configured radius and actual physical area; no price multiplier or heavy runs.",
+      "updated": "2026-12-30T08:56:40+00:00"
     }
   ],
   "acks": [
@@ -2181,5 +2194,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:55:03+00:00"
+  "reported_at": "2026-12-30T08:56:41+00:00"
 }
