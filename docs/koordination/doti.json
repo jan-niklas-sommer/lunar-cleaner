@@ -2009,26 +2009,6 @@
       "updated": "2026-12-29T16:41:09+00:00"
     },
     {
-      "task": "E249-PAGED-REPLICA",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/compact_replica_codec.rs",
-        "src/forest_planet/global_compact_frost_wire.rs",
-        "src/forest_planet/global_story_wire.rs",
-        "src/forest_planet/global_story_adapter.rs",
-        "src/forest_planet/global_object_replica.rs",
-        "src/forest_planet/object_frost_marks.rs",
-        "src/forest_planet/global_object_frost.rs",
-        "src/forest_planet/global_paged_replica.rs",
-        "src/forest_planet/receipt_regions.rs",
-        "examples/forest_global_story_wire_cpu.rs",
-        "examples/forest_global_object_replica_cpu.rs"
-      ],
-      "note": "User authorized remaining source only; no builds; separate exact scopes",
-      "updated": "2026-12-30T10:31:03+00:00"
-    },
-    {
       "task": "E268-AUTONOMY",
       "slot": 3,
       "state": "working",
@@ -2090,30 +2070,6 @@
       "updated": "2026-12-30T10:34:01+00:00"
     },
     {
-      "task": "E249-COOP-ROLES",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_industry_topology_wire.rs",
-        "src/forest_planet/global_hd_combined_dynamic_wire.rs",
-        "src/forest_planet/global_hd_combined_topology_wire.rs",
-        "src/forest_planet/global_fleet_wire.rs",
-        "src/forest_planet/global_equipment_wire.rs",
-        "src/forest_planet/transport.rs",
-        "examples/support/forest_session_hd_combined_industry.rs",
-        "examples/support/forest_session_industry_topology.rs",
-        "examples/support/forest_session_remote_fleet.rs",
-        "examples/support/forest_session_hd_network_activation.rs",
-        "src/forest_planet/preview_coop.rs",
-        "examples/support/forest_session_hd_combined_activation.rs"
-      ],
-      "note": "User authorized source only; exact central integration coordinated by root",
-      "updated": "2026-12-30T10:34:03+00:00"
-    },
-    {
       "task": "E271-PRODUCT-ENTRY",
       "slot": 6,
       "state": "working",
@@ -2135,6 +2091,52 @@
       ],
       "note": "Product/central root source hooks incl split shared pigment and menu; no tests/legacy activation",
       "updated": "2026-12-30T10:35:42+00:00"
+    },
+    {
+      "task": "E249-PAGED-REPLICA",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/compact_replica_codec.rs",
+        "src/forest_planet/global_compact_frost_wire.rs",
+        "src/forest_planet/global_story_wire.rs",
+        "src/forest_planet/global_story_adapter.rs",
+        "src/forest_planet/global_object_replica.rs",
+        "src/forest_planet/object_frost_marks.rs",
+        "src/forest_planet/global_object_frost.rs",
+        "src/forest_planet/global_paged_replica.rs",
+        "src/forest_planet/receipt_regions.rs",
+        "examples/forest_global_story_wire_cpu.rs",
+        "examples/forest_global_object_replica_cpu.rs",
+        "examples/forest_global_pose_wire_cpu.rs"
+      ],
+      "note": "User authorized source only; exact paging/control/identity integration",
+      "updated": "2026-12-30T10:37:11+00:00"
+    },
+    {
+      "task": "E249-COOP-ROLES",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_industry_topology_wire.rs",
+        "src/forest_planet/global_hd_combined_dynamic_wire.rs",
+        "src/forest_planet/global_hd_combined_topology_wire.rs",
+        "src/forest_planet/global_fleet_wire.rs",
+        "src/forest_planet/global_equipment_wire.rs",
+        "src/forest_planet/transport.rs",
+        "examples/support/forest_session_hd_combined_industry.rs",
+        "examples/support/forest_session_industry_topology.rs",
+        "examples/support/forest_session_remote_fleet.rs",
+        "examples/support/forest_session_hd_network_activation.rs",
+        "src/forest_planet/preview_coop.rs",
+        "examples/support/forest_session_hd_combined_activation.rs",
+        "src/forest_planet/global_extended_checkpoint.rs"
+      ],
+      "note": "User authorized source only; exact paging/control/identity integration",
+      "updated": "2026-12-30T10:37:13+00:00"
     }
   ],
   "acks": [
@@ -2199,5 +2201,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T10:35:43+00:00"
+  "reported_at": "2026-12-30T10:37:14+00:00"
 }
