@@ -20,7 +20,10 @@ def netz(a):
         if r[k]: f.append(f'{k}={r[k]}')
     if r['gewicht'] > 1e-4 or r['normale_laenge'] > 1e-3 or r['gelenke'] > 45 or len(m.d['materials']) != 1 or len(m.d['images']) != 3: f.append('Gewicht/Normale/Gelenke/Material')
     B = []
-    for ax in ((2, 1), (0, 1), (0, 2)): q = (m.P[:, ax]+A([.75, .2]) if ax[1] == 1 else m.P[:, ax]+.75)/1.6; B.append(np.packbits(rastern(q[m.T], 512)[0] >= 0))
+    g = .27 if n == 'vogel' else 1.6                                             # Bildfenster zur Tiergroesse
+    for ax in ((2, 1), (0, 1), (0, 2)):
+        q = m.P[:, ax]/g+(A([.47, .125]) if ax[1] == 1 else .47)
+        B.append(np.packbits(rastern(q[m.T], 512)[0] >= 0))
     return ('netz', n, l, r, f, B)
 def clip(a):
     leise(); o, n, l, c, M = a; m = Lesen(os.path.join(W, o, f'{n}_lod{l}.glb')); r = {}; f = []; d = m.dauer(c); info = m.clips[c]['extras']; weg = info['stride_m']; k = max(8, int(round(d*60))); ti = np.linspace(0, d, k+1); idx = np.arange(0, len(m.P), 1 if l else 2); V = [m.haut(m.matrizen(c, t), idx) for t in ti]; A0 = A(V)
@@ -29,7 +32,7 @@ def clip(a):
     r['ruck_mm'] = float(np.linalg.norm(A1[2:]-2*A1[1:-1]+A1[:-2], axis=2).max()*1e3)
     if r['ruck_mm'] > 1e3*(G['ruck_lauf'] if weg or c in ('Fliegen', 'Abflug', 'Landen') else G['ruck']): f.append(f"Ruck {r['ruck_mm']:.1f} mm")
     vogel = n == 'vogel'; r['tiefster_mm'] = float(A0[..., 1].min()*1e3); r['hoechster_tiefpunkt_mm'] = float(A0[..., 1].min(1).max()*1e3)
-    if not vogel and r['tiefster_mm'] < G['boden']*1e3: f.append(f"Boden {r['tiefster_mm']:.1f} mm")
+    if not (vogel and c in ('Fliegen', 'Gleiten')) and r['tiefster_mm'] < G['boden']*1e3: f.append(f"Boden {r['tiefster_mm']:.1f} mm")
     if not vogel and not weg and r['hoechster_tiefpunkt_mm'] > 4: f.append(f"schwebt {r['hoechster_tiefpunkt_mm']:.1f} mm")
     # Fussrutschen: Standphase = Sohle unten; dort muss z - v t fest sein
     F = fuesse(m); fein = np.linspace(0, d, max(k, 60)*4+1); S = {x: [] for x in F}; alle = np.concatenate(list(F.values())) if F else A([], int)
