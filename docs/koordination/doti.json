@@ -2017,16 +2017,16 @@
     },
     {
       "task": "E249-V19-SCENE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_hd_combined_industry.rs",
         "examples/support/forest_session_industry_scene.rs",
         "examples/support/forest_session_industry_topology.rs",
         "src/forest_planet/global_industry_state.rs"
       ],
-      "note": "Original generator two-link paid topology, actual selected static and guest witness.",
-      "updated": "2026-12-30T09:17:18+00:00"
+      "note": "Exact original two-link scene source frozen; grouped native proof pending.",
+      "updated": "2026-12-30T09:24:31+00:00"
     },
     {
       "task": "E271-V2-INVITE",
@@ -2073,6 +2073,17 @@
       ],
       "note": "Selected-only exact recipe salt in the existing story layout stamp. Historical None path byte-identical.",
       "updated": "2026-12-30T09:23:23+00:00"
+    },
+    {
+      "task": "E268-OCCUPIED-ROBOT-BODY",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_robots.rs",
+        "examples/support/forest_session_fleet.rs"
+      ],
+      "note": "Correct verified occupied Fleet body for ongoing autonomous robot collision; retain existing foot-only purchase/control and fail-closed unverified seat.",
+      "updated": "2026-12-30T09:24:32+00:00"
     }
   ],
   "acks": [
@@ -2137,5 +2148,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T09:23:24+00:00"
+  "reported_at": "2026-12-30T09:24:33+00:00"
 }
