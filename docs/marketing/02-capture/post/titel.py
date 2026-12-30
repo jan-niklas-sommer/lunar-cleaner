@@ -31,6 +31,9 @@ def title(root, dimensions, event, lang, folder, index):
     p=h>w
     a,b,y,de,en,*extra=event
     options=extra[0] if extra else {}
+    if options.get('letter'):
+        import brief
+        return brief.make(root,dimensions,event,lang,folder,index,ink_width)
     lines=(de if lang=='de' else en).split('|')
     # Defaults reserve the lower third, right-hand buttons and the upper title rail.
     max_width=options.get('width',776 if p else 1160)

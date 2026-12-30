@@ -50,13 +50,21 @@ def safe(text):
         raise ValueError('unsafe text')
     return text
 
-def notes(src,out,slug):
+def notes(src,out,slug,director):
     # Only signed-off, structured decimal readbacks. No unfiltered log enters the delivery.
     keep=('CAT STUDY ','CAMERA MARK ','EARN BEGIN ','EARN STATE ','EARN OPEN ','EARN REVIEW ','EARN ORDER ',
           'EARN PURCHASE ','EARN INDUSTRY_PAID ','EARN COMMAND ','EARN ROBOT ','EARN ROBOT_BEGIN ','EARN ROBOT_HOLD ',
+          'EARN VEHICLE_ORDER ','EARN VEHICLE ','EARN DRIVE ','EARN VEHICLE_HOLD ','EARN PARKED ',
           'EARN HOLD ','EARN ROAD clock=','EARN SINGLE_WORKING ','EARN TWO_SMALL_WORKING ',
           'EARN VILLAGE_WALK ','EARN VILLAGE_WORK ','EARN BOTH_WORKING ',
           'TRAUFE HIT ','TRAUFE LIVE ','BILL ','DUO START ','CAMERA SLATE ')
+    if director.get('MODE')=='robots':
+        keep+=('EARN NEAR_STAND ','EARN NEAR_LOOK ','EARN YARD ','EARN SIGHT ','EARN SURVEY ','EARN PAD_CHECK ','EARN SEARCH ',
+               'EARN SEARCH_STAND ','EARN SEARCH_BOUNDS ','EARN SITE_REJECT ')
+    if str(director.get('DUO_FIRESTEEL'))=='1':
+        assert director['MODE'] in ('host','guest')
+        keep+=('DUO PROFILE ','DUO PLAN ','DUO TAKE ','DUO CHECK ','DUO WORKBENCH ',
+               'DUO REVIEW ','DUO ORDER ','DUO PURCHASE ','DUO RIG ','DUO END ','CAMERA RECORD ')
     evidence=[]
     with src.open(encoding='utf-8',errors='replace') as f:
         for line in f:
@@ -80,7 +88,7 @@ def pack(slug,out,builds,copy):
     if machine!='pilot':assert facts['build']==read(out/'build'/machine/'film-build.json'),machine
     assert facts['manifest_sha256']==h(out/'banken'/facts['assets']/'asset-manifest.json')
     dst.mkdir(parents=True,exist_ok=True)
-    events=notes(Path('logs')/(slug+'.log'),dst,slug)
+    events=notes(Path('logs')/(slug+'.log'),dst,slug,director)
     file(inf,dst/inf.name)
     for script in ('rail.tsv','controls.tsv'):
         if (src/script).exists():

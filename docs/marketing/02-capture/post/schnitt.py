@@ -136,7 +136,7 @@ def produce(file, root, raw, only=None, package=None, prep=False):
     out=package/'intern'
     out.mkdir(exist_ok=True)
     print(stem,len(files),'frames',flush=True)
-    mix=sound.session(root,folder/'ton',len(files),project['sound'])
+    mix=sound.session(root,folder/'ton',len(files),project['sound'],project.get('mastering','soft'))
     graphics={}
     text=project.get('text',[])
     languages=only or project.get('versions',['clean','de','en'])
@@ -151,6 +151,9 @@ def produce(file, root, raw, only=None, package=None, prep=False):
     if prep:return
     with tempfile.TemporaryDirectory(dir=folder,prefix='film-') as tmp:
         files=geteilt.prepare(project,files,raw,Path(tmp),folder)
+        if project.get('comparisons'):
+            import vergleich
+            files=vergleich.prepare(project,files,raw,Path(tmp),folder)
         movies,seq=encode(project,files,mix,graphics,out,stem)
     write(folder/'export.json',dict(source_sha256_in_frame_order=seq,edit_sha256=digest(file),
         videos={p.name:{'bytes':p.stat().st_size,'sha256':digest(p)} for p in movies}))

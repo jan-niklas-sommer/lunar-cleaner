@@ -142,7 +142,7 @@ def item(root, page, export):
         take, first, length, *_ = scene
         require(type(length) is int and length > 0 and type(first) is int and first >= 0, name)
         require(re.fullmatch(r"[a-z0-9][a-z0-9_-]*", take), name)
-        pair = cut.get("splits", {}).get(str(i))
+        pair = cut.get("splits", {}).get(str(i)) or cut.get("comparisons", {}).get(str(i))
         if pair:
             require(re.fullmatch(r"[a-z0-9][a-z0-9_-]*", pair[0]), name)
         cuts.append([frames, frames + length, take, pair[0] if pair else ""])

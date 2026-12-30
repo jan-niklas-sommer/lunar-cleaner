@@ -65,7 +65,29 @@ def loop(x,n,fade=.065):
         x=np.concatenate([x[:-ov],x[-ov:]*np.cos(t)+x[:ov]*np.sin(t),x[ov:]],axis=0).astype('float32')
     return x[:n].copy()
 
-def session(root, out, length, events):
+def level(peak, ceiling):
+    """Linked stereo reduction in dB. Nothing nonlinear is applied to individual samples."""
+    from scipy.ndimage import maximum_filter1d, uniform_filter1d
+    from scipy.signal import lfilter
+    # Soft 2 dB knee ending 1 dB above the threshold.
+    excess = 20*np.log10(np.maximum(peak, 1.e-10) / ceiling)
+    demand = np.where(excess >= 1., excess, np.square(np.maximum(excess+1., 0.))*.25)
+    # A common envelope covers both channels. Its 17 ms plateau around a peak is
+    # wider than the smoothing kernel, so no sample can exceed the requested cap.
+    held = maximum_filter1d(demand, 2*round(.0085*SR)+1, mode="nearest")
+    # Slow release from close notes. An isolated transient returns to the original
+    # level quickly. Two short boxes produce a smooth S-shaped attack and release.
+    coef = 1.-math.exp(-1./(.037*SR))
+    after = lfilter([coef],[1.,coef-1.],held)
+    after = np.maximum(held, after)
+    after = uniform_filter1d(after, round(.006*SR)+1,mode="nearest")
+    after = uniform_filter1d(after, round(.006*SR)+1,mode="nearest")
+    assert np.min(after-demand)>-2.e-4
+    return np.power(10.,-.05*np.maximum(0.,after)).astype('float32')
+
+
+def session(root, out, length, events, mastering="soft"):
+    assert mastering in ("soft", "lookahead")
     library=root/'02-capture/audio/assets'
     stems=out/'stems'
     stems.mkdir(parents=True,exist_ok=True)
@@ -73,10 +95,13 @@ def session(root, out, length, events):
     bank['weg-im-schnee']=root/'08-trailers/music/weg-im-schnee.wav'
     bank['zwei-schritte']=root/'05-short-coop/music/zwei-schritte.wav'
     bank['schneesaum']=root/'03-short-thaw/music/schneesaum.wav'
+    bank['gruss']=root/'08-trailers/music/gruss.wav'
+    bank['draht']=root/'06-short-automation/music/draht.wav'
     bank['werkbank']=root/'04-short-incremental/music/werkbank.wav'
     bank['glut']=root/'07-shorts-cozy/geraeusche/glut.wav'
     bank['koerbchen']=root/'07-shorts-cozy/music/koerbchen.wav'
     bank['ufer']=root/'07-shorts-cozy/music/ufer.wav'
+    bank['fenster']=root/'07-shorts-cozy/music/fenster.wav'
     size=int(length)*TICK
     sub={}
     marks=[]
@@ -122,12 +147,15 @@ def session(root, out, length, events):
     # floor of the game air and the quieter passages instead of normalising phrases.
     m0=measure(pre)
     target=10**((-14.2-m0['input_i'])/20)
-    cap=10**(-2.66/20)
+    cap=10**((-2.08 if mastering=="lookahead" else -2.66)/20)
     for count in range(5):
         peak=np.max(abs(mix),axis=1,keepdims=True)*target
-        onset=cap*.67
-        f=np.maximum(peak-onset,0)/(cap-onset)
-        comp=np.minimum(1.,(onset+(cap-onset)*np.tanh(f))/np.maximum(peak,1.e-10))
+        if mastering=="lookahead":
+            comp=level(peak[:,0],cap)[:,None]
+        else:
+            onset=cap*.67
+            f=np.maximum(peak-onset,0)/(cap-onset)
+            comp=np.minimum(1.,(onset+(cap-onset)*np.tanh(f))/np.maximum(peak,1.e-10))
         result=target*mix*comp
         sf.write(master,result,SR,subtype='PCM_24')
         m1=measure(master)
@@ -141,5 +169,7 @@ def session(root, out, length, events):
     if aac['input_tp']>-1.1 or abs(m1['input_i']+14.2)>.65 or m1['input_tp']>-1.24:raise ValueError(m1)
     write(out/'session.json',dict(sample_rate=SR,samples=size,frames=length,events=marks,
         buses=sorted(sub),premix=m0,master=m1,test_aac=aac,master_gain=target,limiter=cap,
-        softened=round(float(np.mean(comp<.9999)),6),sha256=digest(master)))
+        **(dict(processor=mastering,peak_reduction_db=round(float(-20*np.log10(comp.min())),3),
+                gain_reduced=round(float(np.mean(comp<.9999)),6)) if mastering=="lookahead" else
+                dict(softened=round(float(np.mean(comp<.9999)),6))),sha256=digest(master)))
     return master

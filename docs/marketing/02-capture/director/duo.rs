@@ -3,6 +3,7 @@
 use crate::*;
 use crate::global_session_controls::{SessionHud, SessionPhase};
 use std::hash::{DefaultHasher, Hash, Hasher};
+mod firesteel;
 
 type Check<T> = Result<T, &'static str>;
 
@@ -550,6 +551,9 @@ impl Director {
 pub(super) fn step(world: &mut World, clock: u64, mode: &str) {
     let host = match mode { "host" => true, "guest" => false, _ => return };
     if !world.contains_resource::<NativeSessionPlay>() { return; }
+    if std::env::var("FILM_DUO_FIRESTEEL").as_deref() == Ok("1") {
+        return firesteel::step(world, clock, host);
+    }
     world.init_resource::<Director>();
     world.resource_scope(|world, mut d: Mut<Director>| {
         if !d.finished {

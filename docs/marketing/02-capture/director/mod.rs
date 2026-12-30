@@ -32,7 +32,9 @@ pub(super) fn install(app:&mut App){
     win.resolution=WindowResolution::new(width,height).with_scale_factor_override(1.);
     win.present_mode=PresentMode::AutoNoVsync;
     win.visible=false;
-    win.focused=false;
+    // The local garage take uses Bevy keyboard events inside its own invisible window.
+    // Set the initial input focus on this Window only. Never request desktop focus.
+    win.focused=mode=="fleet" || (mode=="host" && parameter("DUO_FIRESTEEL","0")=="1");
     app.insert_resource(WinitSettings::continuous())
         .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f64(1./fps as f64)))
         .insert_resource(Film{dir:out,mode,frame:0,ready:0,attempted:false,done:None,every:number("EVERY",60),

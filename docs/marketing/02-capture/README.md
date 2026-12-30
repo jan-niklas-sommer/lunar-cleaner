@@ -18,6 +18,8 @@ Ab `F:/Eisplanet-Marketing-20261230/Eisplanet-Intern/02-capture/` öffnen. Die P
 
 Die [Herkunftsmatrix](herkunft/README.md) trennt wirklich gesehene Motive vom bloßen Inventar. [Aufbau und Wiederholung](werkstatt.md), [Ton](audio/README.md), [Zweispielerprüfung](check/duo-pruefung.md) und [Exportprüfung](check/README.md) ergänzen das Aufnahmebuch. Für das technische Team gibt es eine [konkrete Übergabe](kernteam.md).
 
+Die [Prüfung der Startpfade](check/startpfad.md) trennt den HD-Start vom Befund zur Katze in der Wohnprobe. Auch ein gefundener Stationsplatz würde die Innenraumprobe im Feldbuch nicht einschalten.
+
 Der [Katalog der Filmrollen](rollen.csv) nennt je Aufnahme Bank, Kamera, Format, Takt, sichtbares HUD, gespeicherte Vorgänger und die Prüfsumme der kompletten Bildliste. Der [Exportindex](filme.csv) verbindet Schnitt und Prüfbericht mit jeder MP4. [rollen.py](check/rollen.py) prüft in der Medienablage mit `python -B "$D/check/rollen.py" 02-capture "$D"` die Indizes, Rollen, gespeicherten Übergänge und Exportdateien. `--deep` liest zusätzlich alle Originalbilder erneut. Die [lokale Sichtung](sichtung/README.md) öffnet die Filme ohne Upload. Beim ersten Wiederaufbau aus dem Roharchiv waren alle sechs Referenz-MP4 und vier Untertiteldateien bytegleich. Die acht synthetischen Kontrollen in [selftest.py](check/selftest.py) fanden die eingebauten Fehler.
 
 ## Was das Bild belegt
@@ -29,7 +31,11 @@ Der [Katalog der Filmrollen](rollen.csv) nennt je Aufnahme Bank, Kamera, Format,
 | Baum und Schuppen | `ast04` 294–399 und `licht01` 222–278 | Ein Zapfen am Zweig, grüne Nadeln, zwei Zapfen am Fenster. Tatsächlicher Kontakt. Die weiße Haube bleibt zum Teil stehen. |
 | Herz im Schnee | `herz02` 508–609 | 14 wirksame Impulse eines bezahlten Sturmfeuerzeugs. Von 11,709399427 auf 11,981531855 m². Die [Eingabe](scenes/ernte-herz/controls.tsv) fährt die Form im Spiel ab. Keine Grafikmaske. |
 | Herz im Sonnenlicht | `herz07` 502–630, dazu `herz08` 480 und 600 in 4K | 15 bestätigte Wärmetreffer, 11,709399427 auf 12,020813118 m². Unveränderte [Eingabe](scenes/ernte-herzspur/controls.tsv) für den Film. |
-| Stufen und Werkzeuge | `atem01`, `first02` und getrennt davon `eisern02` bis `eisern14b` über die im [Aufbau](werkstatt.md) ausgewiesenen Kopien | Bezahlte Käufe und freigelegte Fläche. Die Konten der verschiedenen Laufreihen werden nie addiert. Geldangaben sind Spielwährung. |
+| Stufen und Werkzeuge | `atem01`, `first02` und getrennt davon `eisern02` bis `eisern16` über die im [Aufbau](werkstatt.md) ausgewiesenen Kopien | Bezahlte Käufe und freigelegte Fläche. Die Konten der verschiedenen Laufreihen werden nie addiert. Geldangaben sind Spielwährung. |
+| Punkt und breitere Spur | `waage0p` und `waage6p` 246–305 | Identische Eingaben, Kamera und Licht. Links der Atem, rechts ein regulär gekaufter doppelter Brenner. [Vergleich](post/vergleich.py). |
+| Die Wiese vor dem Dorf | `spurtag1/2`, `spurabend1/2`, `glimmenp1/2` und `glimmenq1/2` | Paarweise gleiche Bewegung vor und nach sieben aktiven Spielabschnitten. Die Gesamtfläche dieser Abschnitte ist keine Messung des sichtbaren Ausschnitts. |
+| Der kleine Roboter | `hefer04/05` und `anker03/04` | Bezahlte Maschine aus der ersten Fortsetzung von `eisern16`. Steuerung, Auftragsbestätigung, Arbeitsprozess und Gutschriften im früheren Industrieprofil. Keine Aussage über die aktuelle Stromversorgung. |
+| Zwei Blicke auf die Fischerhütte | [V12 mit Feuerstein und Stahl](check/feuerstein.md) | Eigene Hände mit gekauftem Werkzeug im Hostbild. Gegenansicht 14 Anwendungstakte später. Keine Synchronmontage oder Bewegungssequenz aus dieser Stichprobe. |
 | Landschaft | `birke02`, `fund02`, `giebel02`, `heimkehr02` | Originale Wald- und Dorfmodelle. Bei der Fahrt auf den Kamm fällt der Wechsel vom Ast im Vordergrund zu den warmen Fenstern besonders deutlich aus. |
 | Rote Katze | [Native Wohnraumstudie](director/home.md) | Eigene Ablage innerhalb des Cozy-Pakets. Kein Nachweis für eine Begegnung im regulären Spiel. Keine Katze in Gameplay-Trailer oder Store-Galerie. |
 | HD-Natur und Energie | `banken/v19/asset-manifest.json` | 779 geprüfte Dateien inklusive 13 HD-Familien. Der Einstieg scheitert vor dem ersten Bild. Weder HD-Gameplay noch Versorgung behaupten. |

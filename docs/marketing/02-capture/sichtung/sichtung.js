@@ -52,13 +52,20 @@
     reference:["Aufnahmereferenz","Capture reference"], social:["Kurzfilm","Short film"],
     thaw:["Frühlingsanfang","First thaw"], progress:["Fortschritt","Progress"],
     duo:["Koop","Co-op"], auto:["Automation","Automation"], woods:["Waldplanet","Forest planet"],
+    village:["Dorf","Village"], teaser:["Teaser","Reveal"], shortcut:["Kurztrailer","Cutdown"],
     promo:["Trailer","Trailers"], localFilm:["Film","Film"],
   };
   const names = {
     "atem":["Ein Atemzug","One breath"],
     "wohnstudie-ofen":["Ein Platz am Ofen","By the fire"],
     "zusammen":["Zwei Spuren. Eine Hütte.","Two paths. One cabin."],
-    "fruehling":["Der erste Hauch Frühling","A hint of spring"],
+    "tau":["Der erste Hauch Frühling","A hint of spring"],
+    "spur":["Erst ein Atemzug. Dann ein Weg.","One breath. Then a path."],
+    "helfer":["Du bist dran, kleiner Bot.","Your turn, little bot."],
+    "heimlicht":["Bei uns brennt noch Licht.","We left a light on."],
+    "gruss":["Für dich.","For you."],
+    "auftakt":["Weck den Frühling.","Thaw a little world."],
+    "spurwechsel":["Der erste grüne Weg","The first green path"],
     "welt":["Eine ganze kleine Welt","A whole little world"],
   };
   const labels = {"02":"reference","03":"thaw","04":"progress","05":"duo",
@@ -71,7 +78,7 @@
   const shown = (id, yes) => { $(id).hidden = !yes; };
   const pressed = (el, yes) => el.setAttribute("aria-pressed", String(!!yes));
   const title = f => names[f.stem]?.[state.ui] || f.card?.[state.ui] || f.stem.replace(/[-_]/g," ").replace(/^./u,x=>x.toLocaleUpperCase());
-  const label = f => t(f.section !== "films" ? f.section : labels[f.package.slice(0,2)] || "localFilm");
+  const label = f => t(f.section !== "films" ? f.section : ({heimlicht:"village",gruss:"teaser",spurwechsel:"shortcut"}[f.stem] || labels[f.package.slice(0,2)] || "localFilm"));
   const formatTime = (n, fps = state.movie?.fps || 30) => {
     const pad = x => String(x).padStart(2,"0");
     return [Math.floor(n/(fps*60)), Math.floor(n/fps)%60, n%fps].map(pad).join(":");

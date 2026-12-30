@@ -31,8 +31,49 @@ pub(super) struct Robots {
     village_receipt:bool,
     walking_receipt:bool,
     static_shot:bool,
+    near:Option<NearLook>,
     started:bool,
     stop:bool,
+}
+
+// Optional spectator position for a single paid helper. All movement remains
+// ordinary local input. The route and its dates belong to the native job.
+#[derive(Default)]
+struct NearLook {
+    first_work:Option<f64>,
+    reported:Option<usize>,
+}
+
+impl NearLook {
+    fn watch(&mut self,world:&mut World,clock:u64,r:Read,id:RobotId,dt:f64,center:DVec3) {
+        // Walk indices belong to the actual accepted 7 x 7 serpentine. Keep
+        // looking at the middle of lane one until a confirmed positive tick.
+        // Then follow the first bend and the return to the second bend.
+        let index=match self.first_work.map(|t|r.seconds-t) {
+            None=>3,
+            Some(t) if t<0.24=>3,
+            Some(t) if t<1.72=>5,
+            Some(t) if t<2.62=>9,
+            Some(t) if t<3.86=>12,
+            Some(t) if t<4.68=>15,
+            Some(_)=>24,
+        };
+        let point=yard::industry(world).and_then(|ind|{
+            let robot=ind.robots().robots().get(&id)?;
+            let route=robot.route()?;
+            if robot.kind!=Kind::Small || route.len()!=49{return None;}
+            let frost=world.resource::<NativeSessionPlay>().bridge.surface()?;
+            frost.cell_direction(*route.get(index)?)
+        });
+        let Some(target)=point else {aim(world,r,center,dt,false);return;};
+        if !aim(world,r,target,dt,false) || self.reported==Some(index) {return;}
+        self.reported=Some(index);
+        let measured=ground_hit(world).map(|p|arc(p.normalize(),target));
+        let play=world.resource::<NativeSessionPlay>();
+        let reach=play.bridge.economy().map(|e|e.selected().reach_m);
+        println!("EARN NEAR_LOOK clock={clock} sim={:.3} id={} route_index={index} target={target:?} ground_m={:.4} reach_m={reach:?} visible_hit_error_m={measured:?} player_heat=false",
+            r.seconds,id.0,arc(r.at,target));
+    }
 }
 
 fn by_size(world:&World,kind:Kind)->Option<(RobotId,Act,bool)> {
@@ -128,6 +169,7 @@ impl Robots {
         } else {working(Kind::Small)&&working(Kind::Large)};
         if !self.solo_receipt && self.single.is_some_and(working) {
             self.solo_receipt=true;
+            if let Some(near)=self.near.as_mut(){near.first_work=Some(r.seconds);}
             println!("EARN SINGLE_WORKING clock={clock} frame={} source={} tick={:?} sim={:.6} total_m2={:.8} kind={:?}",r.frame,r.source,self.last_tick,r.seconds,r.area,self.single);
         }
         let composition=if self.two_small{"small_pair"}else{"mixed_pair"};
@@ -214,6 +256,16 @@ impl Robots {
             if !self.survey_only {self.stop=true; return None;}
             println!("EARN SURVEY_SINGLE_FALLBACK kind={:?} pair_available=false",y.single);
         }
+        let mut y=y;
+        if self.near.is_some() {
+            // Choose AFTER sorting. Stay on the same radial line as the
+            // original stand and retain the same paid work centre and pad.
+            let center=y.work(false);
+            let original=y.stand;
+            y.stand=step_dir(center,tangent(y.home,center),4.4);
+            println!("EARN NEAR_STAND clock_s={:.3} variant={} original={original:?} stand={:?} work={center:?} distance_m={:.4}",
+                r.seconds,self.skipped,y.stand,arc(y.stand,center));
+        }
         println!("EARN YARD sim={:.3} variant={} village_distance={:.3} {y:?}",r.seconds,self.skipped,arc(y.stand,y.village));
         self.yard=Some(y);
         self.walking_since=r.seconds;
@@ -285,6 +337,9 @@ impl Robots {
                 Ok("pair"|"small_pair")|Err(_)=>None,
                 _=>panic!("invalid FILM_YARD_KIND"),
             };
+            if self.single==Some(Kind::Small) && std::env::var("FILM_YARD_NEAR").as_deref()==Ok("1"){
+                self.near=Some(NearLook::default());
+            }
             self.skipped=std::env::var("FILM_YARD_INDEX").ok().map_or(0,|v|v.parse().expect("invalid FILM_YARD_INDEX"));
             let missing_price=[(Kind::Small,small),(self.lead_kind(),lead)].into_iter()
                 .filter(|(k,r)|self.single.is_none_or(|s|s==*k) && r.is_none())
@@ -389,6 +444,8 @@ impl Robots {
                 self.try_action(world,y,r,dt,C::AssignRobot{robot_id:id.0},goal);
             } else if activity==Act::Paused {
                 self.open(world,r,C::PauseRobot{robot_id:id.0,paused:false});
+            } else if let Some(near)=self.near.as_mut() {
+                near.watch(world,clock,r,id,dt,goal);
             } else if self.static_shot || r.seconds-self.state_at<2.5 {
                 aim(world,r,goal,dt,false);
             } else {

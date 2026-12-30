@@ -81,6 +81,39 @@ def takes(base, out, deep):
     print('Takes',len(inventory),'PNG', total,'full byte check' if deep else 'index check')
 
 
+def verify_divided(base,dst,p):
+    """Repeat the registered two-source joins and hash the encoder inputs in order."""
+    import sys,tempfile
+    sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'post'))
+    import vergleich,geteilt
+    raw=base/'02-capture/raw'
+    with (dst/'frames.csv').open(encoding='utf-8',newline='') as f:
+        frames=list(csv.DictReader(f))
+    assert len(frames)==p['frames']
+    original=[]
+    for i,rec in enumerate(frames):
+        assert int(rec['timeline30'])==i
+        take,name=rec['raw_png'].split('/')
+        assert all(t not in ('','.','..') and '\\' not in t and ':' not in t for t in (take,name))
+        original.append(raw/take/name)
+    with tempfile.TemporaryDirectory() as name:
+        work=Path(name)
+        table={}
+        for key,module,proof in (('splits',geteilt,'gegenblick.json'),('comparisons',vergleich,'vergleich.json')):
+            if not p.get(key):continue
+            module.prepare(p,original,raw,work,work)
+            assert read(work/proof)==read(dst/proof),proof
+        chain=hashlib.sha256()
+        for src in original:
+            if src.is_relative_to(raw):
+                if src.parent not in table:
+                    with (src.parent/'frames.csv').open(encoding='utf-8',newline='') as h:
+                        table[src.parent]={('f-%07d.png'%int(r['frame'])):bytes.fromhex(r['sha256']) for r in csv.DictReader(h)}
+                chain.update(table[src.parent][src.name])
+            else:chain.update(bytes.fromhex(sha(src)))
+        assert chain.hexdigest()==read(dst/'export.json')['source_sha256_in_frame_order'],dst
+
+
 def movies(base, sub, out):
     items=[]
     root=base/sub
@@ -93,19 +126,19 @@ def movies(base, sub, out):
         rep=folder/'pruefung'
         side=read(rep/(stem+'-gleichlauf.json'))
         assert side['frames']==p['frames'] and side['byte_identical_sound'] and not side['findings'],stem
+        session=read(dst/'ton/session.json')
+        assert session['sha256']==sha(dst/'ton/master.wav') and session["samples"]==p["frames"]*1600
+        assert p.get("mastering","soft")==session.get("processor","soft")
+        for voice in session["events"]:
+            origin=(base/voice["source"]).resolve()
+            assert origin.is_relative_to(base.resolve()) and sha(origin)==voice["sha256"],origin
         sources=read(dst/'lineage.json')['takes']
         for slug,attrs in sources.items():
             src=base/'02-capture/raw'/slug
             assert attrs['meta']==sha(src/'take.json')
             if attrs['extra']:assert p.get('internal_only')=='complete_internal'
-        if p.get("splits"):
-            split=read(dst/'gegenblick.json')
-            assert len(split)==len(p["splits"])
-            for view in split:
-                for source in view["sources"]:
-                    src=base/'02-capture/raw'/source['take']
-                    assert source["take_json_sha256"]==sha(src/'take.json')
-                    assert read(src/'take.json')['director']['HUD']=='off'
+        if p.get("splits") or p.get("comparisons"):
+            verify_divided(base,dst,p)
         else:
             lineage=hashlib.sha256()
             table={}
@@ -124,9 +157,11 @@ def movies(base, sub, out):
             clip=folder/'intern'/name
             assert clip.stat().st_size==attrs['bytes'] and sha(clip)==attrs['sha256']
             details=read(rep/(clip.stem+'.json'))
+            assert details["sha256"]==attrs["sha256"] and details["bytes"]==attrs["bytes"],clip
             assert not details['errors'] and details['video']['frames']==p['frames']
             lang=clip.stem.rsplit('-',1)[1]
             ver=side['versions'][lang]
+            assert ver['tp']==details['audio']['true_peak_dbtp'] and ver['lufs']==details['audio']['integrated_lufs']
             assert ver['tp']<=-1.0 and abs(ver['lufs']+14)<=1
             if lang!='clean':assert clip.with_suffix('.srt').is_file()
             items.append(dict(path=clip.relative_to(base).as_posix(),bytes=attrs['bytes'],sha256=attrs['sha256'],
