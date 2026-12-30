@@ -1980,6 +1980,16 @@
       ],
       "note": "User authorized new E287-E290 source implementation on one checkout; E287 first, no local builds. Internal subagents coordinate disjoint files.",
       "updated": "2026-12-30T08:36:04+00:00"
+    },
+    {
+      "task": "E287-WIRE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_extended_checkpoint.rs"
+      ],
+      "note": "Exact frozen road-airborne envelope term only. No schema migration.",
+      "updated": "2026-12-30T08:38:08+00:00"
     }
   ],
   "acks": [
@@ -2044,5 +2054,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:36:04+00:00"
+  "reported_at": "2026-12-30T08:38:08+00:00"
 }
