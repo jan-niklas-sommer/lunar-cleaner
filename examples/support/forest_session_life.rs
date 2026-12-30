@@ -63,6 +63,8 @@ struct Scene {
     parts: Vec<Live>,
     shown: bool,
     animal: Option<(Animal, Blend)>,
+    /// Up direction under the paws, follows the slope without jerks.
+    lean: DVec3,
     fx: fx::SceneFx,
     fx_ready: bool,
     /// Time of the last pose, for authored moments such as an axe blow.
@@ -499,8 +501,17 @@ impl NativeLife {
 
     fn flee(&mut self, view: &WorldView, decor: &GlobalDecorBridge, frost: &thaw::FrostSurface, watch: &Watch, s: &LifeSettings, dt: f64) {
         let mut trunks: Option<Vec<Cover>> = None;
-        for scene in self.scenes.values_mut().filter(|s| s.shown) {
+        for scene in self.scenes.values_mut() {
             let Some((animal, _)) = &mut scene.animal else { continue };
+            if let Some(to) = Frame::looking(animal.foot, animal.foot, animal.heading)
+                .and_then(|f| cast::lean(&f, 0.3, |d| view.terrain.ground_radius_m(d)))
+            {
+                let k = if scene.shown { 1. - (-8. * dt).exp() } else { 1. };
+                scene.lean = scene.lean.lerp(to, k).normalize();
+            }
+            if !scene.shown {
+                continue;
+            }
             let shy = match animal.species {
                 ambient_life::wildlife::Species::Fox => &s.fuchs,
                 ambient_life::wildlife::Species::Hare => &s.hase,
@@ -772,7 +783,8 @@ impl Scene {
             _ => None,
         };
         let fx = fx::SceneFx::spawn(world, &place, frame);
-        Self { place, parts, shown: false, animal, fx, fx_ready: false, clock }
+        let lean = place.frame.up;
+        Self { place, parts, shown: false, animal, lean, fx, fx_ready: false, clock }
     }
     fn loaded(&self) -> bool {
         self.parts.iter().all(|p| p.lods.iter().all(|l| l.bound)) && self.fx_ready
@@ -784,7 +796,7 @@ impl Scene {
     /// Animals move, boats rock, everybody else stays at the authored spot.
     fn stand(&self, live: &Live, clock: f64) -> Frame {
         if let Some((a, _)) = &self.animal {
-            return Frame::looking(a.foot, a.foot, a.heading).unwrap_or(live.part.frame);
+            return Frame::looking(a.foot, self.lean, a.heading).unwrap_or(live.part.frame);
         }
         if self.place.role == Role::BoatAngler {
             return fx::rock(&self.place, &live.part.frame, clock);

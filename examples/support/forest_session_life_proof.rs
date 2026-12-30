@@ -24,6 +24,11 @@ pub(super) struct LifeProof {
     done: BTreeSet<String>,
     aim: Option<DVec3>,
     walk: (DVec3, f64, f64),
+    /// Real thaw: 0 walk, 1 melt, 2 stare, 3 look away, 4 picture.
+    thaw: u8,
+    detour: u32,
+    dog: Option<(LifeId, DVec3, Vec<DVec3>)>,
+    todo: Option<DVec3>,
     /// Milliseconds with life drawn and without.
     cost: [Vec<f32>; 2],
 }
@@ -37,7 +42,7 @@ pub(super) fn install(app: &mut App) {
     println!("E339_PROOF assumed_thaw={warm}");
     app.insert_resource(LifeProof {
         out, warm, frame: 0, asked: false, settled: 0., shots: Vec::new(), at: 0, into: 0,
-        clock: std::time::Instant::now(), stage: 0, present: default(), done: default(), aim: None, walk: (DVec3::ZERO, 0., 0.), cost: default(),
+        clock: std::time::Instant::now(), stage: 0, present: default(), done: default(), aim: None, walk: (DVec3::ZERO, 0., 0.), thaw: 0, detour: 0, dog: None, todo: None, cost: default(),
     })
     .insert_resource(bevy::winit::WinitSettings::continuous())
     .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f64(1. / 30.)))
@@ -74,10 +79,47 @@ fn open(world: &mut World) {
 /// walks to the lake on foot.
 fn steer(world: &mut World) {
     let pilot = world.resource::<Pilot>();
-    let (dir, ahead) = (pilot.dir, pilot.heading);
+    let (dir, ahead, pitch) = (pilot.dir, pilot.heading, pilot.pitch);
     let mut proof = world.resource_mut::<LifeProof>();
     let dt = 1. / 30.;
     let mut movement = crate::MovementInput::default();
+    let mut heat = false;
+    if !proof.warm {
+        let Some((_, at, _)) = proof.dog.clone() else { return };
+        let turn = |to: DVec3| ahead.cross(to).dot(-dir).atan2(ahead.dot(to));
+        match proof.thaw {
+            0 => {
+                movement.yaw_rad = turn(tangent(at, dir)).clamp(-2. * dt, 2. * dt);
+                movement.forward = 1.;
+                proof.walk.1 -= dt;
+                proof.walk.2 -= dt;
+                if proof.walk.1 <= 0. {
+                    if (proof.walk.0 - dir).length() * at.length() < 0.4 && proof.walk.2 <= 0. { proof.detour += 1; proof.walk.2 = 1.2 + 1.2 * f64::from(proof.detour); }
+                    proof.walk = (dir, 1., proof.walk.2);
+                }
+                if proof.walk.2 > 0. {
+                    // Longer to the left, then longer to the right.
+                    movement.right = if proof.detour % 2 == 0 { -1. } else { 1. };
+                    movement.forward = 0.;
+                }
+            }
+            1 | 2 => {
+                let aim = if proof.thaw == 1 { proof.todo.unwrap_or(at) } else { at };
+                let eye = dir * (at.length() + 1.65);
+                let to = aim - eye;
+                let off = turn(tangent(aim, dir));
+                let down = to.normalize().dot(dir).asin() - pitch;
+                movement.yaw_rad = off.clamp(-2. * dt, 2. * dt);
+                movement.pitch_rad = down.clamp(-1.5 * dt, 1.5 * dt);
+                heat = proof.thaw == 1 && off.abs() < 0.08 && down.abs() < 0.08;
+            }
+            3 => {
+                let away = -tangent(at, dir);
+                movement.yaw_rad = turn(away).clamp(-2.5 * dt, 2.5 * dt);
+            }
+            _ => {}
+        }
+    } else
     if let (2, Some(aim)) = (proof.stage, proof.aim) {
         let to = tangent(aim, dir);
         movement.yaw_rad = ahead.cross(to).dot(-dir).atan2(ahead.dot(to)).clamp(-2. * dt, 2. * dt);
@@ -86,10 +128,14 @@ fn steer(world: &mut World) {
         proof.walk.1 -= dt;
         proof.walk.2 -= dt;
         if proof.walk.1 <= 0. {
-            if proof.walk.0.distance(dir) * 1000. < 0.4 { proof.walk.2 = 0.8; }
+            if proof.walk.0.distance(dir) * 1000. < 0.4 && proof.walk.2 <= 0. { proof.detour += 1; proof.walk.2 = 1.2 + 1.2 * f64::from(proof.detour); }
             proof.walk = (dir, 1., proof.walk.2);
         }
-        if proof.walk.2 > 0. { movement.right = 1.; }
+        if proof.walk.2 > 0. {
+                    // Longer to the left, then longer to the right.
+                    movement.right = if proof.detour % 2 == 0 { -1. } else { 1. };
+                    movement.forward = 0.;
+                }
     } else if proof.shots.is_empty() && proof.stage != 1 {
         // A third of a turn, then a calm look.
         movement.yaw_rad = if proof.frame % 90 < 40 { 3. * dt * 0.6 } else { 0. };
@@ -97,7 +143,7 @@ fn steer(world: &mut World) {
     if let Some(mut play) = world.get_resource_mut::<NativeSessionPlay>()
         && let Some((frame, _)) = play.queued.as_mut() && !frame.simulation_paused
     {
-        frame.local = crate::RuntimeInput { movement, controls_enabled: true, ..default() };
+        frame.local = crate::RuntimeInput { movement, controls_enabled: true, heat_held: heat, ..default() };
     }
 }
 fn tidy(world: &mut World) {
@@ -109,10 +155,12 @@ fn tidy(world: &mut World) {
         v.set_if_neq(Visibility::Hidden);
     }
     if warm(world) {
-        let mut snow = world.query::<(&SceneContactTag, &mut Visibility)>();
-        for (tag, mut v) in snow.iter_mut(world) {
-            if matches!(tag, SceneContactTag::SnowSurface(_) | SceneContactTag::ShaderVertexAlpha(_)) {
-                v.set_if_neq(Visibility::Hidden);
+        // Not through Visibility: the game checks that before it swaps chunks.
+        let parts: Vec<Entity> = world.get_resource::<crate::GlobeSnow>().into_iter()
+            .flat_map(|s| s.resident.values().filter_map(|r| r.part.as_ref().map(|p| p.0))).collect();
+        for e in parts {
+            if let Ok(mut e) = world.get_entity_mut(e) && !e.contains::<RenderLayers>() {
+                e.insert(RenderLayers::none());
             }
         }
     }
@@ -138,6 +186,9 @@ fn film(world: &mut World) {
                 let out: Vec<String> = life.places.values().filter(|p| life.scenes.get(&p.id).is_none_or(|s| !s.shown))
                     .map(|p| format!("{:?}:{:?}", p.role, life.cycle.phase(p.id))).collect();
                 println!("E339_PROOF stage={} away={}", proof.stage, out.join(" "));
+            }
+            if !proof.warm {
+                return real(world, &mut proof, &mut life);
             }
             if proof.stage == 2 {
                 let here = world.resource::<Pilot>().dir;
@@ -223,6 +274,73 @@ fn film(world: &mut World) {
             }
         });
     });
+}
+/// The whole promise with a real thaw: melt one place with the ordinary tool,
+/// keep looking (nobody may appear), look away, look back.
+fn real(world: &mut World, proof: &mut LifeProof, life: &mut NativeLife) {
+    let dir = world.resource::<Pilot>().dir;
+    proof.into += 1;
+    let Some((id, at, disc)) = proof.dog.clone() else {
+        proof.dog = life.places.values().filter(|p| p.role == Role::Dog).map(|p| (p.id, p.frame.origin, p.thaw.clone())).next();
+        proof.into = 0;
+        return;
+    };
+    let shown = life.scenes.get(&id).is_some_and(|s| s.shown);
+    let far = (dir * at.length()).distance(at);
+    let out = proof.out.clone();
+    let shot = |world: &mut World, name: &str| {
+        world.spawn(Screenshot::primary_window()).observe(save_to_disk(out.join(name)));
+    };
+    let left: Vec<DVec3> = world.get_resource::<NativeSessionPlay>().and_then(|p| p.bridge.surface())
+        .map(|f| disc.iter().filter(|d| f.frost_at(**d) != Some(0)).copied().collect()).unwrap_or(disc);
+    if proof.into % 90 == 0 {
+        println!("E330_REAL step={} far={far:.2} frozen_points={} thawed={:?} phase={:?} shown={shown}", proof.thaw, left.len(),
+            life.thawed.get(&id), life.cycle.phase(id));
+    }
+    let next = match proof.thaw {
+        0 => {
+            if proof.into == 30 { shot(world, "1-gefroren.png"); }
+            far < 2.0
+        }
+        1 => {
+            proof.todo = left.first().map(|d| *d * at.length());
+            life.thawed.get(&id) == Some(&true)
+        }
+        2 => {
+            if shown { println!("E330_REAL FAIL appeared while watched"); }
+            if proof.into == 200 {
+                shot(world, "2-aufgetaut-hingesehen-leer.png");
+                println!("E330_REAL watched for 200 frames, phase={:?} shown={shown}", life.cycle.phase(id));
+            }
+            proof.into > 230
+        }
+        3 => {
+            if shown && proof.todo.is_some() {
+                proof.todo = None;
+                let to = tangent(at, dir);
+                println!("E330_REAL appeared, angle to view={:.0} deg after {} frames", world.resource::<Pilot>().heading.angle_between(to).to_degrees(), proof.into);
+            }
+            shown && proof.into > 90
+        }
+        _ => {
+            if let Some(s) = life.scenes.get(&id) {
+                look(world, &s.place.frame, 2.2, 0.7, 1.1, 0.2);
+            }
+            if proof.into == 40 { shot(world, "3-hund-nach-echtem-auftauen.png"); }
+            if proof.into > 80 {
+                println!("E330_REAL done");
+                println!("E339_PROOF done");
+                world.write_message(AppExit::Success);
+            }
+            false
+        }
+    };
+    if next {
+        proof.thaw += 1;
+        proof.into = 0;
+        proof.todo = Some(at);
+        println!("E330_REAL step {} frame={}", proof.thaw, proof.frame);
+    }
 }
 /// Same view of the square, life drawn and not drawn. True when finished.
 fn cost(world: &mut World, proof: &mut LifeProof, life: &mut NativeLife, ms: f32) -> bool {

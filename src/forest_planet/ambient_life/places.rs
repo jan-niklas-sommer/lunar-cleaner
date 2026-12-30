@@ -278,7 +278,7 @@ pub fn village(layout: &ForestLayout, terrain: &ForestTerrain, village: &Village
 
 /// Nearest honest lake shore within a short walk, if this village has one.
 fn shore(layout: &ForestLayout, terrain: &ForestTerrain, village: &VillageAnchor, plots: &[Plot], taken: &Taken) -> Vec<Place> {
-    const REACH: f64 = 130.;
+    const REACH: f64 = 220.;
     const STEP: f64 = 2.;
     let base = village.ground_position;
     let up = village.direction;
@@ -500,6 +500,16 @@ mod tests {
             }
         }
         println!();
+    }
+    #[test]
+    #[ignore = "prints where the proof run finds anglers"]
+    fn where_the_anglers_are() {
+        let (t, l) = world(42, 2000.);
+        let at: Vec<_> = l.villages().iter().map(|v| (v, village(&l, &t, v, &plots(&l, &t, v.id)).iter().any(|p| p.role == Role::ShoreAngler))).collect();
+        for (v, _) in &at {
+            let near = at.iter().filter(|a| a.1).map(|a| (a.0.ground_position.distance(v.ground_position) as i32, a.0.id.0)).min();
+            println!("village {} nearest angler {near:?}", v.id.0);
+        }
     }
     #[test]
     fn seed_1_small() { check(1, 1000.) }

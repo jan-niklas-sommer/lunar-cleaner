@@ -252,9 +252,24 @@ fn tumble(body: &Frame, side: f64, lift: f64, k: f64) -> Frame {
     let a = std::f64::consts::FRAC_PI_2 * k;
     Frame { origin: start.origin, right: turn(start.right, a), up: turn(start.up, a), back: start.back }
 }
+/// Up direction of the ground under four paws, `reach` metres around.
+pub fn lean(f: &Frame, reach: f64, ground: impl Fn(DVec3) -> Option<f64>) -> Option<DVec3> {
+    let on = |d: DVec3| { let n = (f.origin + d * reach).normalize(); Some(n * ground(n)?) };
+    let ahead = on(-f.back)? - on(f.back)?;
+    let side = on(f.right)? - on(-f.right)?;
+    side.cross(ahead).try_normalize().filter(|n| n.dot(f.origin.normalize()) > 0.8)
+}
 /// Puts everything that stands on its own onto the real ground. A figure and
 /// the furniture it touches keep their exact distance.
 pub fn settle(role: Role, parts: &mut [Part], ground: impl Fn(DVec3) -> Option<f64>) {
+    if role == Role::Dog {
+        for p in parts {
+            if let Some(up) = lean(&p.frame, 0.4, &ground) {
+                p.frame = Frame::looking(p.frame.origin, up, -p.frame.back).unwrap_or(p.frame);
+            }
+        }
+        return;
+    }
     if !matches!(role, Role::Woodyard | Role::Talk { .. }) {
         return;
     }
@@ -400,6 +415,15 @@ mod tests {
                 assert!(reaction(s, mood, speed).is_some());
             }
         }
+    }
+    #[test]
+    fn animals_lie_along_the_slope() {
+        let mut parts = cast(&place(Role::Dog, 0)).unwrap();
+        let radius = parts[0].frame.origin.length();
+        settle(Role::Dog, &mut parts, |d| Some(radius + 0.2 * d.x * radius));
+        let up = parts[0].frame.up;
+        assert!((up.angle_between(parts[0].frame.origin) - 0.2_f64.atan()).abs() < 0.01, "{up}");
+        assert!(up.x < 0.);
     }
     #[test]
     fn loose_wood_and_people_rest_on_sloping_ground() {
