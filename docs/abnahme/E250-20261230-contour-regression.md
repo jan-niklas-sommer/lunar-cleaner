@@ -108,3 +108,94 @@ Terrain-Dreiecke und offene schmale Stellen. Nutzer bestätigt Fehler.
 Nächste Korrektur muss im lokalen sichtbaren Schneemesh auch neue
 verfeinerte Bereiche und Nachbarübergänge korrekt halten; bloße
 Fehlerunterdrückung oder falsches vollständiges Freitauen unzulässig.
+
+## 23:32 CET follow-up: actual visual defect, no acceptance
+
+Reviewed native d99a9e1d proof PNGs `2-aufgetaut-hingesehen-leer.png` and
+`3-nach-echtem-auftauen.png` under proof-20261230-232425558. Dog lifecycle
+proof succeeded, but the snow shows large straight triangles and slits, not
+the intended local opaque curved/sinking shoulder. This is a separate
+visual failure despite a process that no longer fatal-exited.
+
+The previous native candidate guard checked only for loss of *already
+published* exact IDs. Newly selected triangles which deferred because of
+work, intrinsic complexity, unknown local selection or the output cap were
+therefore allowed to publish as coarse interpolants/wedges. This can
+expose or distort an entire coarse triangle. Also, only chunk outer edges
+were explicitly preserved; an exact triangle adjoining a newly
+uncertified or still-coarse interior member could use the curved exact
+edge against that member's coarse chord. The original proof log did not
+record selected/deferred IDs at each candidate acceptance, so the precise
+triangle(s) in the screenshot are not yet proven. Both source holes are
+corrected in this package:
+
+- A strict cached candidate preselects the whole actual Earth request.
+  Every selected or not-yet-certified-pristine triangle counts as
+  required, independent of previously published IDs. Coarse certification
+  with a contradictory actual non-full corner is explicitly unknown.
+  Actual indexed interior adjacency requires the original shared chord
+  against a certified-pristine coarse member; exact/unknown pairs do not
+  pretend the partner was published.
+- A conservative positive tile query now inspects only actual overlapping
+  canonical tile bytes within the shared local work budget. A nearby mixed
+  tile with no lower cell in the shoulder does not demand irrelevant exact
+  geometry. Unknown/exhausted selection remains explicit, not pristine.
+- `exact_candidate_complete()` requires all exact requests admitted. Any
+  unknown, neighbor, work, complexity or mesh defer makes it false.
+  `to_bevy_mesh` refuses incomplete strict candidates. Even the internal
+  incomplete candidate mesh avoids exposing a coarse wedge/slant and
+  retains full opaque fallback for its rejected member; that mesh is
+  diagnostic only, never native current. Native callers must retain the
+  last complete resident, keep pending, and withhold staged permission.
+- Exact clipped geometry, canonical frost, radius, economy and shoulder
+  remain unchanged. Actual outer chunk edge crossings still require a
+  compatible matching neighbor transaction (no arbitrary chord
+  relaxation). A genuine unresolved pair remains an open gate.
+
+New focused tests: a non-full corner in a strict newly deferred (or
+contradictorily announced pristine) request cannot yield a Bevy mesh;
+interior paired/coarse edge preservation; actual fine-disc heat crossing
+two adjacent coarse triangles converges with exact center clear and
+distant probes opaque. Existing progressive-cache test additionally
+requires non-publishable first pass and publishable complete second pass.
+Only Rust parser/diff checks executed by this worker; actual CPU/native
+replay and visual acceptance still required.
+
+
+### Tatsächlicher Bildvergleich 23:38 MEZ
+
+`80ba25ff` enthält den strikten Renderer, die neue native
+Publikationssperre und die lokale Darstellungsabhängigkeit neuer
+Bewohner. 16 echte Konturtests im bestehenden
+`forest_global_contracts_cpu`: Exit 0, 0 Fehler, 1.67 s Tests /
+35.83 s incl. Build, `visual-contour-cpu-80ba25ff.log`.
+Separater diagnostischer Windows-Build nur Spielcrate
+`profile.dev.package.eisplanet.opt-level=0`, Exit 0 in 150.96 s,
+403.142.230 B, SHA256
+23D649AA81AFFC244802E1AF662E78F2783F3B400A45FCF9C6C364B231BED41C,
+`visual-native-build-80ba25ff.log`. Kein Profilvergleich.
+
+Identische echte Auftauprobe, `assumed_thaw=false`, gleiche
+Repro-Assets, neues isoliertes Save. Tatsächlicher erster Wärmestoß
+in Chunk 353, 32 Segmente: bei kanonischem Frontier 0.99975908 m²
+wurden 14 Originaldreiecke verlangt. 4, dann 8, dann 12, schließlich
+14 exakt aus dem autoritativen Frost aufgebaut. 10/6/2 Defers
+ausschließlich Work; in allen drei Durchläufen keine Veröffentlichung;
+14/14 complete, deferred=0, unresolved_coarse=0, reused=12,
+`E247_CONTOUR_RECOVERED attempts=3`. Bei 4.00031333 m²
+18/18 exakt, pending komplett gelöst, 16 Cache-Reuses,
+`E247_CONTOUR_RECOVERED attempts=4`. Hund erneut wirklich aufgetaut
+und erst außerhalb aktueller Kamera nach 43 Frames/115° sichtbar.
+Belege `visual-proof-20261230-233539578/game-err.log`,
+`game-out.log`, `2-aufgetaut-hingesehen-leer.png`,
+`3-nach-echtem-auftauen.png`.
+
+Letztes Bild tatsächliche Sichtprüfung: zuvor gerade große Dreiecke
+und isolierte grüne Schlitze; jetzt zusammenhängende runde lokale
+Freifläche, erkennbare abgerundete weiße Schnee-Schulter. Keine
+sichtbaren alten Schlitze in dieser Szene. Bild wurde Lasse direkt
+gesendet; kein Marketing-Render. Dies belegt die konkrete
+Nutzerbeanstandung im selben Kompakt-Solo-Hund-Szenario, nicht
+vollständige E247-Freigabe. Echte Außenkanten-/LOD-Paarung,
+normale HD-Profile, starke Werkzeuge, visuell-akustische Koop-
+und E250-Abnahmen bleiben offen. Kein Main-Feature-Merge.
