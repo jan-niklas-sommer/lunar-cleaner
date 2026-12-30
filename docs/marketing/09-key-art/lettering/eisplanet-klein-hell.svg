@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="670" height="435" viewBox="0 0 670 435"
+     stroke-linejoin="round" stroke-linecap="round" fill-rule="evenodd">
+  <title>Eisplanet · interner Arbeitstitel · klein · hell</title>
+  <desc>Handgezeichnete Wortmarke mit Schneehaube auf dem E und grünem Austrieb am t. Nur für die interne Gestaltungsprüfung.</desc>
+  <defs>
+    <linearGradient id="tinte" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop stop-color="#fffdf1" offset="0"/><stop stop-color="#fff1cf" offset=".65"/>
+    </linearGradient>
+    <g id="form-oben">
+      <path id="zeichen-E" d="M18 5 Q63 -2 110 0 Q122 1 121 13 L119 26 Q118 38 107 38 L51 38 L48 59 L87 56 Q99 55 99 65 L98 81 Q97 90 87 90 L46 92 L44 115 Q77 115 108 108 Q120 106 120 118 L120 136 Q120 145 110 147 Q71 154 18 153 Q4 152 4 140 L10 56 L9 16 Q9 7 18 5Z" transform="translate(0 0) rotate(-1.5 48 96) translate(8 0) skewX(-3.2)"/>
+      <path id="zeichen-i" d="M7 61 Q7 53 15 51 L36 49 Q46 49 45 60 L42 108 Q42 121 50 126 Q56 130 52 140 Q45 155 26 152 Q3 151 3 127 L5 92Z M2 21 Q1 0 25 -2 Q48 -3 49 17 Q51 38 27 41 Q3 44 2 21Z" transform="translate(128 -1) rotate(0.75 48 96) translate(8 0) skewX(-3.2)"/>
+      <path id="zeichen-s" d="M96 52 Q103 58 99 66 L91 79 Q88 84 80 80 Q64 70 49 71 Q37 72 39 78 Q40 82 62 87 Q101 94 102 118 Q104 148 61 153 Q27 156 5 142 Q-1 137 2 129 L10 114 Q14 108 23 113 Q47 125 61 122 Q70 118 60 113 Q57 111 36 107 Q5 101 4 78 Q4 47 45 41 Q73 37 96 52Z" transform="translate(187 0) rotate(-1.25 48 96) translate(8 0) skewX(-3.2)"/>
+    </g>
+    <g id="grund-oben">
+      <path id="grund-E" d="M18 5 Q63 -2 110 0 Q122 1 121 13 L119 26 Q118 38 107 38 L51 38 L48 59 L87 56 Q99 55 99 65 L98 81 Q97 90 87 90 L46 92 L44 115 Q77 115 108 108 Q120 106 120 118 L120 136 Q120 145 110 147 Q71 154 18 153 Q4 152 4 140 L10 56 L9 16 Q9 7 18 5Z" transform="translate(0 0) rotate(-1.5 48 96) translate(8 0) skewX(-3.2)"/>
+      <path id="grund-i" d="M7 61 Q7 53 15 51 L36 49 Q46 49 45 60 L42 108 Q42 121 50 126 Q56 130 52 140 Q45 155 26 152 Q3 151 3 127 L5 92Z M2 21 Q1 0 25 -2 Q48 -3 49 17 Q51 38 27 41 Q3 44 2 21Z" transform="translate(128 -1) rotate(0.75 48 96) translate(8 0) skewX(-3.2)"/>
+      <path id="grund-s" d="M96 52 Q103 58 99 66 L91 79 Q88 84 80 80 Q64 70 49 71 Q37 72 39 78 Q40 82 62 87 Q101 94 102 118 Q104 148 61 153 Q27 156 5 142 Q-1 137 2 129 L10 114 Q14 108 23 113 Q47 125 61 122 Q70 118 60 113 Q57 111 36 107 Q5 101 4 78 Q4 47 45 41 Q73 37 96 52Z" transform="translate(187 0) rotate(-1.25 48 96) translate(8 0) skewX(-3.2)"/>
+    </g>
+    <g id="form-unten">
+      <path id="zeichen-p" d="M7 55 Q8 45 17 45 L34 44 Q44 43 44 54 Q55 40 77 41 Q113 43 112 90 Q111 144 71 151 Q51 154 39 144 L41 176 Q41 186 31 189 L12 193 Q2 194 2 182 L6 92Z M39 99 C38 113 42 122 55 122 Q74 122 76 94 Q77 71 60 71 Q41 72 39 99Z" transform="translate(0 0) rotate(-1 48 96) translate(8 0) skewX(-3.2)"/>
+      <path id="zeichen-l" d="M9 10 Q10 2 20 1 L40 -2 Q50 -3 49 8 L42 103 Q41 118 53 120 Q61 121 59 129 L56 142 Q54 151 39 152 Q1 154 3 115 L8 44Z" transform="translate(118 -4) translate(0 19) scale(1 .875) rotate(0.5 48 96) translate(8 0) skewX(-3.2)"/>
+      <path id="zeichen-a" d="M67 52 Q69 43 77 44 L96 45 Q106 45 105 56 L102 106 Q101 119 110 126 Q116 130 112 138 Q105 152 90 152 Q75 151 68 139 Q55 157 33 153 Q0 147 1 103 Q2 54 39 43 Q56 38 67 52Z M35 102 Q35 124 50 123 Q66 123 68 96 Q71 72 55 71 Q36 72 35 102Z" transform="translate(181 1) rotate(-1 48 96) translate(8 0) skewX(-3.2)"/>
+      <path id="zeichen-n" d="M6 57 Q6 48 15 47 L32 44 Q42 42 42 56 Q57 40 76 41 Q109 41 106 82 L103 137 Q103 148 94 149 L75 151 Q64 152 65 140 L68 91 Q68 77 59 77 Q44 77 42 102 L40 137 Q40 148 31 149 L12 151 Q0 152 2 138 L6 84Z" transform="translate(300 0) rotate(0.5 48 96) translate(8 0) skewX(-3.2)"/>
+      <path id="zeichen-e" d="M98 127 Q105 136 95 142 Q78 155 48 153 Q2 150 1 104 Q0 49 51 42 Q100 36 103 80 Q104 101 85 105 L39 112 Q48 133 80 116 Q88 112 93 120Z M35 91 L71 83 Q70 64 54 66 Q37 68 35 91Z" transform="translate(413 -2) rotate(-1.25 48 96) translate(8 0) skewX(-3.2)"/>
+      <path id="zeichen-t" d="M23 27 Q23 19 33 16 L53 12 Q64 10 63 21 L61 47 L81 45 Q90 44 90 53 L89 69 Q89 77 81 78 L59 79 L57 108 Q56 125 76 116 Q85 112 88 121 L91 135 Q92 143 84 147 Q67 155 47 152 Q16 149 18 112 L20 82 10 82 Q1 83 1 74 L2 60 Q2 52 10 51 L22 50Z" transform="translate(525 -6) rotate(1 48 96) translate(8 0) skewX(-3.2)"/>
+    </g>
+    <g id="grund-unten">
+      <path id="grund-p" d="M7 55 Q8 45 17 45 L34 44 Q44 43 44 54 Q55 40 77 41 Q113 43 112 90 Q111 144 71 151 Q51 154 39 144 L41 176 Q41 186 31 189 L12 193 Q2 194 2 182 L6 92Z" transform="translate(0 0) rotate(-1 48 96) translate(8 0) skewX(-3.2)"/>
+      <path id="grund-l" d="M9 10 Q10 2 20 1 L40 -2 Q50 -3 49 8 L42 103 Q41 118 53 120 Q61 121 59 129 L56 142 Q54 151 39 152 Q1 154 3 115 L8 44Z" transform="translate(118 -4) translate(0 19) scale(1 .875) rotate(0.5 48 96) translate(8 0) skewX(-3.2)"/>
+      <path id="grund-a" d="M67 52 Q69 43 77 44 L96 45 Q106 45 105 56 L102 106 Q101 119 110 126 Q116 130 112 138 Q105 152 90 152 Q75 151 68 139 Q55 157 33 153 Q0 147 1 103 Q2 54 39 43 Q56 38 67 52Z" transform="translate(181 1) rotate(-1 48 96) translate(8 0) skewX(-3.2)"/>
+      <path id="grund-n" d="M6 57 Q6 48 15 47 L32 44 Q42 42 42 56 Q57 40 76 41 Q109 41 106 82 L103 137 Q103 148 94 149 L75 151 Q64 152 65 140 L68 110 Q66 105 56 105 Q44 105 42 118 L40 137 Q40 148 31 149 L12 151 Q0 152 2 138 L6 84Z" transform="translate(300 0) rotate(0.5 48 96) translate(8 0) skewX(-3.2)"/>
+      <path id="grund-e" d="M98 127 Q105 136 95 142 Q78 155 48 153 Q2 150 1 104 Q0 49 51 42 Q100 36 103 80 Q104 101 85 105 L39 112 Q48 133 80 116 Q88 112 93 120Z" transform="translate(413 -2) rotate(-1.25 48 96) translate(8 0) skewX(-3.2)"/>
+      <path id="grund-t" d="M23 27 Q23 19 33 16 L53 12 Q64 10 63 21 L61 47 L81 45 Q90 44 90 53 L89 69 Q89 77 81 78 L59 79 L57 108 Q56 125 76 116 Q85 112 88 121 L91 135 Q92 143 84 147 Q67 155 47 152 Q16 149 18 112 L20 82 10 82 Q1 83 1 74 L2 60 Q2 52 10 51 L22 50Z" transform="translate(525 -6) rotate(1 48 96) translate(8 0) skewX(-3.2)"/>
+    </g>
+  </defs>
+  <g id="wort-oben" transform="translate(179 36) scale(1.18)">
+    <use xlink:href="#grund-oben" transform="translate(2 5)" fill="#e98747" stroke="#e98747" stroke-width="22"/>
+    <use xlink:href="#grund-oben" fill="#173D42" stroke="#173D42" stroke-width="19"/>
+    <path d="M39 34H91L94 64H38ZM29 84H92L90 119H26Z" transform="translate(0 0) rotate(-1.5 48 96) translate(8 0) skewX(-3.2)" fill="#173D42"/>
+    <use xlink:href="#form-oben" fill="url(#tinte)"/>
+      <g id="schnee" transform="translate(0 0) rotate(-1.5 48 96) translate(8 0) skewX(-3.2)">
+        <path d="M5 8Q3-7 26-9 44-23 67-14 85-22 98-10 126-15 124 8L81 8 61 11 43 8 18 11Z" fill="#b5e3dd" stroke="#173D42" stroke-width="5"/>
+        <path d="M6 4Q10-6 28-7Q43-21 68-11Q84-19 99-7Q119-10 122 3L101 2 80 4 52 3 39 5 18 2Z" fill="#fffff5"/>
+      </g>
+  </g>
+  <g id="wort-unten" transform="translate(22 216) scale(1)">
+    <use xlink:href="#grund-unten" transform="translate(2 5)" fill="#e98747" stroke="#e98747" stroke-width="22"/>
+    <use xlink:href="#grund-unten" fill="#173D42" stroke="#173D42" stroke-width="19"/>
+    <path d="M35 58H73V128Q55 119 35 128Z" transform="translate(300 0) rotate(0.5 48 96) translate(8 0) skewX(-3.2)" fill="#173D42"/>
+    <use xlink:href="#form-unten" fill="url(#tinte)"/>
+      <g id="austrieb" transform="translate(525 -6)">
+        <path d="M48 15Q48-18 25-23M46 7Q56-20 78-36" fill="none" stroke="#173D42" stroke-width="8"/>
+        <path d="M44-7Q13-6 6-37 40-40 44-7Z" stroke="#173D42" stroke-width="5.5" fill="#70ab54"/>
+        <path d="M48-10Q48-46 97-50 86-9 48-10Z" stroke="#173D42" stroke-width="5.5" fill="#a5cb50"/>
+      </g>
+  </g>
+</svg>
