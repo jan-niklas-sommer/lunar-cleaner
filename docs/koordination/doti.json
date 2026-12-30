@@ -2046,22 +2046,6 @@
       "updated": "2026-12-30T09:28:20+00:00"
     },
     {
-      "task": "E292-NATIVE",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_hd_combined_start.rs",
-        "examples/support/forest_session_hd_combined_activation.rs",
-        "examples/support/forest_session_product.rs",
-        "examples/support/forest_session_product_roles.rs",
-        "examples/support/forest_session_split.rs"
-      ],
-      "note": "Native source selection, proper local-only Host/Partner role activation, exact real same scene and local offer/ACK gate. No product activation.",
-      "updated": "2026-12-30T09:28:21+00:00"
-    },
-    {
       "task": "E292-OBSERVERS",
       "slot": 6,
       "state": "working",
@@ -2075,6 +2059,24 @@
       ],
       "note": "Bounded two-view observer path and actual local same-world raster/object/collision witnesses without touching foreign FrostScene scope. Honest fail-closed when outside certified geometry.",
       "updated": "2026-12-30T09:28:21+00:00"
+    },
+    {
+      "task": "E292-NATIVE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_hd_combined_start.rs",
+        "examples/support/forest_session_hd_combined_activation.rs",
+        "examples/support/forest_session_product.rs",
+        "examples/support/forest_session_product_roles.rs",
+        "examples/support/forest_session_split.rs",
+        "examples/support/forest_session_hd_combined_industry.rs",
+        "examples/support/forest_session_hd_combined_station.rs"
+      ],
+      "note": "Native source selection, proper local-only Host/Partner role activation, exact real same scene and local offer/ACK gate. No product activation.",
+      "updated": "2026-12-30T09:30:28+00:00"
     }
   ],
   "acks": [
@@ -2139,5 +2141,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T09:29:49+00:00"
+  "reported_at": "2026-12-30T09:30:29+00:00"
 }
