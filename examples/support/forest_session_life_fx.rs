@@ -1,6 +1,7 @@
 //! E333/E334 fire, steam, line, float and sound of the living planet. Drawn
 //! only: no heat, no light energy for the thaw, no contact.
 use super::*;
+use crate::native_audio::{AudioGroup, NativeAudioGroups};
 use ambient_life::models as m;
 use bevy::audio::{SpatialAudioSink, SpatialListener, SpatialScale, Volume};
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
@@ -98,11 +99,11 @@ impl SceneFx {
             return fx;
         }
         world.resource_scope(|world, a: Mut<FxAssets>| {
-            let flat = (NotShadowCaster, NotShadowReceiver, SceneContactTag::Ignore);
+            let flat = || (NotShadowCaster, NotShadowReceiver, SceneContactTag::Ignore);
             let root = world.spawn((LifeOwned, Name::new("Life effects"), local(frame, &place.frame), Visibility::Hidden)).id();
             fx.root = Some(root);
             let mut card = |mesh: &Handle<Mesh>, material: &Handle<StandardMaterial>| {
-                world.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), Transform::from_scale(Vec3::ZERO), Visibility::Inherited, flat, ChildOf(root))).id()
+                world.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), Transform::from_scale(Vec3::ZERO), Visibility::Inherited, flat(), ChildOf(root))).id()
             };
             match place.role {
                 Role::Fire => {
@@ -117,7 +118,7 @@ impl SceneFx {
                 _ => {
                     fx.line = (0..LINE_PARTS).map(|_| world.spawn((
                         LifeOwned, Mesh3d(a.thread.clone()), MeshMaterial3d(a.line.clone()), Transform::default(),
-                        Visibility::Hidden, NoFrustumCulling, flat,
+                        Visibility::Hidden, NoFrustumCulling, flat(),
                     )).id()).collect();
                     let scene = WorldAssetRoot(world.resource::<AssetServer>().load(GltfAssetLabel::Scene(0).from_asset(model_asset(&m::SCHWIMMER, 0))));
                     fx.float = Some(world.spawn((LifeOwned, scene, local(frame, &place.frame), Visibility::Hidden)).id());
