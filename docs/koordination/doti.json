@@ -1391,6 +1391,14 @@
       "text": "Arcade-Cessna E291 and bounded socketless local two-controller E292 source f34d6a5e on Main, E292 remains open for unrestricted far/vehicle/full proof. E293/E294/E295 new Jan-requested settings/controls/shipping, Doti source-only. E295 final Cargo shipping source 9c34927c, approved product still blocked, no build. Marketing tickets E310-E321 merged without changes.",
       "commit": "cbe2c7a2",
       "at": "2026-12-30T09:45:21+00:00"
+    },
+    {
+      "id": "doti-25b7afeeb9dc",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Settings source E293/E294 at 8dd6e108, merged remote e671675f: true native display/monitor mode/rollback/FPS, graphics details, 48 real configurable controls, private display/control preference store. E295 shipping source 9c34927c, explicit blocked product only, Cargo shipping fat LTO/CGU1/LLD and GUI PE check; do NOT run on Jan PC. E291 complete source f34d6a5e, E292 authentic socketless paired foot/view candidate same commit (10m/current actual root and no local drivers). E289 open due fragmented persistence/object caps, E249/E268/E271 actual residual in docs/abnahme/E249-V19-generator.md. E250 bundled compiler/native on your PC; do not pretend PASS. Marketing changes merged unchanged. All Jan agents frozen; no extra worktrees.",
+      "commit": "e671675f",
+      "at": "2026-12-30T09:59:20+00:00"
     }
   ],
   "claims": [
@@ -1999,75 +2007,6 @@
       ],
       "note": "f0651dcf native actual current surface weather contact shared pool; E250 remaining",
       "updated": "2026-12-29T16:41:09+00:00"
-    },
-    {
-      "task": "E293-DISPLAY",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_display.rs",
-        "src/studio/cozy_menu/display_contract.rs"
-      ],
-      "note": "Actual selected window/monitor/resolution/mode/VSync/FPS readback, rollback confirm timer and native display commands; no dummy controls.",
-      "updated": "2026-12-30T09:45:18+00:00"
-    },
-    {
-      "task": "E294-BINDINGS",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/control_settings.rs"
-      ],
-      "note": "One validated canonical action/binding/default schema for keyboard/mouse/controller, typed settings read and command, conflict/default/capture safety, reusable actual remapping.",
-      "updated": "2026-12-30T09:45:19+00:00"
-    },
-    {
-      "task": "E294-PAD",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_pad_input.rs",
-        "examples/support/forest_session_interface.rs",
-        "examples/support/forest_session_split_input.rs"
-      ],
-      "note": "Existing actual controller and split neutral lease sampling, mapped actions, deadzone/device selection and UI focus safety.",
-      "updated": "2026-12-30T09:45:19+00:00"
-    },
-    {
-      "task": "E293-SETTINGS-UI",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/studio/cozy_menu/mod.rs",
-        "src/studio/cozy_menu/settings_pages.rs"
-      ],
-      "note": "Actual grouped Lunex display/graphics/audio and controls/device menus, actual typed commands, capture/confirm/reset, no fake settings.",
-      "updated": "2026-12-30T09:45:20+00:00"
-    },
-    {
-      "task": "E293-NATIVE-INPUT",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_fleet.rs",
-        "examples/support/forest_session_visuals.rs",
-        "src/forest_planet/fleet/mod.rs"
-      ],
-      "note": "Existing real native input + Fleet integration, typed settings commands and source readback/registration, actual keyboard/mouse and fleet mapping; central owner.",
-      "updated": "2026-12-30T09:45:20+00:00"
-    },
-    {
-      "task": "E293-PREFERENCES",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/product_startup.rs",
-        "examples/support/forest_session_settings_store.rs"
-      ],
-      "note": "Actual typed private display/control preference persistence using existing candidate/approved Known Folder rule, safe atomics/readback/version; no save migration.",
-      "updated": "2026-12-30T09:45:21+00:00"
     }
   ],
   "acks": [
@@ -2132,5 +2071,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T09:45:22+00:00"
+  "reported_at": "2026-12-30T09:59:21+00:00"
 }
