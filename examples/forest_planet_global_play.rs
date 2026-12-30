@@ -609,7 +609,12 @@ impl PendingSnowRefinement {
         if blocked {
             warn!("E247_CONTOUR_BLOCKED id={id:?} exact contour still pending; {detail}");
         }
-        if rows.len() < SNOW_BUILDS_PER_FRAME { rows.insert(id, self); }
+        if blocked || rows.values().filter(|row| row.cache.allocated_payload_bytes() > 0).count() >= SNOW_BUILDS_PER_FRAME {
+            // Keep the tiny retry/blocked marker for every live request, but
+            // never retain more than the per-frame number of owned caches.
+            self.cache.clear();
+        }
+        rows.insert(id, self);
         blocked
     }
     fn completed(&self, id: ChunkId) {
