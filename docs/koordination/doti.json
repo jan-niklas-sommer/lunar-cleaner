@@ -2040,20 +2040,6 @@
       "updated": "2026-12-30T08:51:30+00:00"
     },
     {
-      "task": "E290-LAYOUT",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/layout.rs",
-        "src/forest_planet/global_decor_render.rs",
-        "src/forest_planet/global_materials.rs",
-        "src/forest_planet/global_living_nature.rs",
-        "assets/forest_preview/global_ground.wesl"
-      ],
-      "note": "Explicit selected-recipe biome habitat and approved existing nature/material presentation. No new model assumptions; no local tests.",
-      "updated": "2026-12-30T08:48:15+00:00"
-    },
-    {
       "task": "E289-MENU",
       "slot": 3,
       "state": "working",
@@ -2115,6 +2101,22 @@
       ],
       "note": "Exact selected radius and frozen compact raster on actual robot and industry paths. Preserve existing source owner and E288 behavior.",
       "updated": "2026-12-30T08:54:22+00:00"
+    },
+    {
+      "task": "E290-LAYOUT",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/layout.rs",
+        "src/forest_planet/global_decor_render.rs",
+        "src/forest_planet/global_materials.rs",
+        "src/forest_planet/global_living_nature.rs",
+        "assets/forest_preview/global_ground.wesl",
+        "art/vegetation/desert",
+        "tools/forest_preview_assets.py"
+      ],
+      "note": "Selected biome original desert asset source and staging; preserve original 44 family bank and old proof.",
+      "updated": "2026-12-30T08:55:02+00:00"
     }
   ],
   "acks": [
@@ -2179,5 +2181,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:54:22+00:00"
+  "reported_at": "2026-12-30T08:55:03+00:00"
 }
