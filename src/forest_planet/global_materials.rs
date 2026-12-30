@@ -303,7 +303,7 @@ impl Painter<'_> {
     pub fn partner_habitat(&mut self, local: Option<&LocalLayout>) -> Result<(),String> {
         let mut material = self.ground.get_mut(&self.palette.0).ok_or("globe palette missing")?;
         let pigment = &mut material.extension;
-        let mask = self.images.get_mut(&pigment.partner_habitat).ok_or("partner habitat image missing")?;
+        let mut mask = self.images.get_mut(&pigment.partner_habitat).ok_or("partner habitat image missing")?;
         if let Some(local) = local {
             let extent=local.bounds.max.x*2.;
             if !extent.is_finite() || extent<=0. || !local.basis.radius_m.is_finite() || local.basis.radius_m<=0. {
@@ -326,8 +326,10 @@ impl Painter<'_> {
     pub fn habitat(&mut self, local: &LocalLayout, terrain: &ForestTerrain) {
         let mut material = self.ground.get_mut(&self.palette.0).expect("globe palette");
         let pigment = &mut material.extension;
-        let mut mask = self.images.get_mut(&pigment.habitat).expect("habitat map");
-        pigment.chart = stamp(local, mask.data.as_mut().expect("rewritable habitat"));
+        {
+            let mut mask = self.images.get_mut(&pigment.habitat).expect("habitat map");
+            pigment.chart = stamp(local, mask.data.as_mut().expect("rewritable habitat"));
+        }
         pigment.lake_radius = (terrain.radius_m() + terrain.settings().lake_level_m) as f32;
         let key=BiomePaletteKey::current(terrain);
         if self.palette.1!=key {
