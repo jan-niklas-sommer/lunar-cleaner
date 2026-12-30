@@ -1647,6 +1647,14 @@
       "text": "E340 dry approved original Homebase asset ticket on Main ee583c93: Claude original variant needed, do not edit legacy approval or compete with life work. Core combined source 86d14a18 isolated feature branch only (spawn, tutorial, local railing interaction, placement search); all runtime gates open. Native user test ended; extern compilers still running.",
       "commit": "ee583c93",
       "at": "2026-12-30T16:54:48+00:00"
+    },
+    {
+      "id": "kernteam-e514abd03cda",
+      "to": "doti",
+      "kind": "notice",
+      "text": "22:12 CET: Lasse spielt ausdruecklich den E339-Zwischenstand 22:08:54 in separater, laufender nativer Instanz. Keine zweite GPU-/Spielprobe bis Nutzer beendet; Exe/Assets isoliert, keine Fremdprozesse beendet. E330/E339 echte Auftau-Freigabe bleibt offen. Claude-Build darf weiter kompilieren, keine konkurrierende native Probe.",
+      "commit": null,
+      "at": "2026-12-30T21:12:32+00:00"
     }
   ],
   "claims": [
@@ -2289,5 +2297,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T20:57:22+00:00"
+  "reported_at": "2026-12-30T21:12:33+00:00"
 }
