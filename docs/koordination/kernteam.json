@@ -1639,6 +1639,14 @@
       "text": "User playtest 17:42: tutorial for real purchases/vehicle upgrades/building placement, thawed Main Base spawn, Hauch not thawing house railing. Core takes disjoint scopes; prior source handoffs remain, native acceptance still open. No interruption of Claude life work or Jan builds.",
       "commit": "fe5d8bf1",
       "at": "2026-12-30T16:44:57+00:00"
+    },
+    {
+      "id": "kernteam-0302951c470d",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E340 dry approved original Homebase asset ticket on Main ee583c93: Claude original variant needed, do not edit legacy approval or compete with life work. Core combined source 86d14a18 isolated feature branch only (spawn, tutorial, local railing interaction, placement search); all runtime gates open. Native user test ended; extern compilers still running.",
+      "commit": "ee583c93",
+      "at": "2026-12-30T16:54:48+00:00"
     }
   ],
   "claims": [
@@ -1987,8 +1995,8 @@
     },
     {
       "task": "E289-NORMAL-HOMEBASE-START-FIX",
-      "slot": null,
-      "state": "blocked",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_homebase.rs",
         "examples/forest_global_homebase_cpu.rs",
@@ -1996,13 +2004,13 @@
         "tickets/E289.md",
         "tickets/E247.md"
       ],
-      "note": "User playtest ended 17:42. External compiler group restarted before launch, guard prevented extra job. Candidate a9c58362 unchanged; retry queued. No native PASS.",
-      "updated": "2026-12-30T16:49:19+00:00"
+      "note": "18:25 CET compiler lane free; bundled candidate 86d14a18 now in actual isolated CPU/build checks, no product merge before proof",
+      "updated": "2026-12-30T17:26:09+00:00"
     },
     {
       "task": "E247-STARTER-HOMEBASE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_session_homebase.rs",
@@ -2011,13 +2019,13 @@
         "src/forest_planet/global_paged_frost.rs",
         "docs/abnahme/E247-starter-homebase.md"
       ],
-      "note": "Fresh canonical authority at real thawed Main Base; keep frozen identity, old saves/rejoin and no fake paid receipt. Separate placement candidate and tutorial/heat.",
-      "updated": "2026-12-30T16:46:41+00:00"
+      "note": "49711dfe candidate bundled 86d14a18, fresh verified entrance only. E340 dry original asset missing; no free area/earnings. Native/CPU pending.",
+      "updated": "2026-12-30T16:54:52+00:00"
     },
     {
       "task": "E265-START-TUTORIAL",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_fieldbook_session.rs",
         "src/forest_planet/global_cozy_hud.rs",
@@ -2026,13 +2034,13 @@
         "tickets/E265.md",
         "docs/abnahme/E265-playtest-onboarding.md"
       ],
-      "note": "User tutorial: actual tools/vehicles/upgrades/buildings, existing native fieldbook/HUD notice, keyboard optional toggle, no conflicting weather/errors. No Studio redesign.",
-      "updated": "2026-12-30T16:47:13+00:00"
+      "note": "1b9373cc candidate bundled 86d14a18, static parse only, actual native and three unit tests pending; E265 reopen.",
+      "updated": "2026-12-30T16:54:50+00:00"
     },
     {
       "task": "E245-RAILING-HEAT-REGRESSION",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_frost_scene.rs",
         "src/forest_planet/global_object_heat.rs",
@@ -2043,19 +2051,8 @@
         "tickets/E278.md",
         "docs/abnahme/E245-railing-playtest.md"
       ],
-      "note": "User actual Atem playtest marks_revision=0: narrow standing posture compensation below eye for actual nearby frost if unobstructed; no radius/budget/economy inflation. E278 contract and regression.",
-      "updated": "2026-12-30T16:49:42+00:00"
-    },
-    {
-      "task": "E340-DRY-HOMEBASE-TICKET",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "tickets/E340.md",
-        "tickets/README.md"
-      ],
-      "note": "User wants already thawed Main Base; original GLB contains structural Snow/Ice. Reserve only new precise asset handoff ticket, not Claude model paths; implementation assigned separately.",
-      "updated": "2026-12-30T16:51:32+00:00"
+      "note": "52877b4e candidate bundled 86d14a18; 12 actual prior Atem activations marks_revision=0, narrow visible stance reach, real GLB fixture, no native or CPU PASS. E245/E278 open.",
+      "updated": "2026-12-30T16:54:51+00:00"
     }
   ],
   "acks": [
@@ -2238,5 +2235,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T16:51:33+00:00"
+  "reported_at": "2026-12-30T17:26:10+00:00"
 }
