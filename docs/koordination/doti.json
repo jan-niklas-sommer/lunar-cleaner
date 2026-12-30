@@ -1399,6 +1399,14 @@
       "text": "Settings source E293/E294 at 8dd6e108, merged remote e671675f: true native display/monitor mode/rollback/FPS, graphics details, 48 real configurable controls, private display/control preference store. E295 shipping source 9c34927c, explicit blocked product only, Cargo shipping fat LTO/CGU1/LLD and GUI PE check; do NOT run on Jan PC. E291 complete source f34d6a5e, E292 authentic socketless paired foot/view candidate same commit (10m/current actual root and no local drivers). E289 open due fragmented persistence/object caps, E249/E268/E271 actual residual in docs/abnahme/E249-V19-generator.md. E250 bundled compiler/native on your PC; do not pretend PASS. Marketing changes merged unchanged. All Jan agents frozen; no extra worktrees.",
       "commit": "e671675f",
       "at": "2026-12-30T09:59:20+00:00"
+    },
+    {
+      "id": "doti-fc1519b75e29",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Final source wave 0544c692 on Main, all six slots frozen. E289 source codefertig via new selected PagedSolo/Host/LocalSplit, FRPGF/FRPGOB/FRPAGE01 same-cut 256KiB, bound V23 quote/ACK/physical purchase, actual autonomous covered robot work and independent P2 foot observers/rejoin. Paged candidate explicit slot/flag and E271 actual cohort readback; see docs/abnahme/E249-final-paged-handoff.md and E250 deferred list. 58/58 Rust syntax only, PowerShell AST 0, no Cargo/GPU/native on Jan PC. Product approval None; actual Cozy selector invocation/bin/packaging, mobile robot power, paid Station wings with active peer, local/remote independent Fleet/Jetpack and P2 persisted pose remain implementation gates. Reserve desired paths before fixes, no more Doti write work. Group native test and six cohort rows on your PC; do not mark overall PASS.",
+      "commit": "0544c692",
+      "at": "2026-12-30T11:03:15+00:00"
     }
   ],
   "claims": [
@@ -2007,144 +2015,6 @@
       ],
       "note": "f0651dcf native actual current surface weather contact shared pool; E250 remaining",
       "updated": "2026-12-29T16:41:09+00:00"
-    },
-    {
-      "task": "E289-PAGED-GROUND",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/frost_clear_runs.rs",
-        "src/forest_planet/frost_tile_store.rs",
-        "src/forest_planet/compact_frost_codec.rs",
-        "src/forest_planet/thaw.rs",
-        "src/forest_planet/global_compact_checkpoint.rs",
-        "src/forest_planet/global_compact_extended_checkpoint.rs",
-        "src/forest_planet/global_paged_frost.rs",
-        "src/forest_planet/global_save_adapter.rs",
-        "examples/forest_global_checkpoint_cpu.rs",
-        "examples/forest_global_save_cpu.rs",
-        "src/forest_planet/global_checkpoint.rs"
-      ],
-      "note": "User authorized source only; exact central integration coordinated by root",
-      "updated": "2026-12-30T10:34:01+00:00"
-    },
-    {
-      "task": "E292-SECOND-VIEW",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/split_observers.rs",
-        "src/forest_planet/global_peer_open_ground.rs",
-        "src/forest_planet/global_peer_open_ground_patch.rs",
-        "src/forest_planet/global_peer_support.rs",
-        "src/forest_planet/global_peer_structure_envelopes.rs",
-        "src/forest_planet/global_peer_movement.rs",
-        "src/forest_planet/global_streaming_render.rs",
-        "src/forest_planet/global_decor_stream.rs",
-        "src/forest_planet/global_decor_runtime.rs",
-        "examples/support/forest_session_split.rs",
-        "examples/support/forest_session_split_camera.rs",
-        "examples/support/forest_session_split_input.rs",
-        "examples/support/forest_session_peer_optical_sources.rs",
-        "examples/support/forest_session_owner_trees.rs",
-        "src/forest_planet/global_session_controls.rs"
-      ],
-      "note": "User authorized local far source; actual verified owner-tree contact and controls",
-      "updated": "2026-12-30T10:41:52+00:00"
-    },
-    {
-      "task": "E249-COOP-ROLES",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_industry_topology_wire.rs",
-        "src/forest_planet/global_hd_combined_dynamic_wire.rs",
-        "src/forest_planet/global_hd_combined_topology_wire.rs",
-        "src/forest_planet/global_fleet_wire.rs",
-        "src/forest_planet/global_equipment_wire.rs",
-        "src/forest_planet/transport.rs",
-        "examples/support/forest_session_hd_combined_industry.rs",
-        "examples/support/forest_session_industry_topology.rs",
-        "examples/support/forest_session_remote_fleet.rs",
-        "examples/support/forest_session_hd_network_activation.rs",
-        "src/forest_planet/preview_coop.rs",
-        "examples/support/forest_session_hd_combined_activation.rs",
-        "src/forest_planet/global_extended_checkpoint.rs"
-      ],
-      "note": "User authorized source only; bridge transferred after explicit write freeze",
-      "updated": "2026-12-30T10:48:46+00:00"
-    },
-    {
-      "task": "E249-PAGED-REPLICA",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/compact_replica_codec.rs",
-        "src/forest_planet/global_compact_frost_wire.rs",
-        "src/forest_planet/global_story_wire.rs",
-        "src/forest_planet/global_story_adapter.rs",
-        "src/forest_planet/global_object_replica.rs",
-        "src/forest_planet/object_frost_marks.rs",
-        "src/forest_planet/global_object_frost.rs",
-        "src/forest_planet/global_paged_replica.rs",
-        "src/forest_planet/receipt_regions.rs",
-        "examples/forest_global_story_wire_cpu.rs",
-        "examples/forest_global_object_replica_cpu.rs",
-        "examples/forest_global_pose_wire_cpu.rs",
-        "src/forest_planet/replica.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "examples/support/forest_session_story.rs"
-      ],
-      "note": "User authorized source only; exact selected native paging lane integration",
-      "updated": "2026-12-30T10:50:44+00:00"
-    },
-    {
-      "task": "E271-PRODUCT-ENTRY",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/product_startup.rs",
-        "src/forest_planet/product_platform_folders.rs",
-        "examples/support/forest_session_product.rs",
-        "examples/support/forest_session_product_roles.rs",
-        "examples/support/forest_session_size_invite.rs",
-        "tools/studio/build/Build-ForestShipping.ps1",
-        "examples/support/forest_session_hd_combined_start.rs",
-        "src/forest_product_entry.rs",
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "Cargo.toml",
-        "src/forest_planet/global_materials.rs",
-        "assets/forest_preview/global_ground.wesl",
-        "src/studio/cozy_menu/mod.rs",
-        "examples/support/forest_session_station_activation.rs"
-      ],
-      "note": "User authorized source only; exact selected native paging lane integration",
-      "updated": "2026-12-30T10:50:46+00:00"
-    },
-    {
-      "task": "E268-AUTONOMY",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_automation.rs",
-        "src/forest_planet/global_supply.rs",
-        "src/forest_planet/global_industry_state.rs",
-        "src/forest_planet/global_generator_power.rs",
-        "src/forest_planet/global_research.rs",
-        "src/forest_planet/global_research_heat.rs",
-        "examples/support/forest_session_industry_runtime.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_session_robots.rs",
-        "examples/forest_global_automation_cpu.rs",
-        "examples/support/forest_session_industry.rs",
-        "examples/support/forest_session_decor_fade.rs",
-        "src/forest_planet/fleet/hud.rs"
-      ],
-      "note": "User authorized source; root aligns real garage and HUD profile reads after Engineering",
-      "updated": "2026-12-30T10:54:14+00:00"
     }
   ],
   "acks": [
@@ -2209,5 +2079,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T10:54:15+00:00"
+  "reported_at": "2026-12-30T11:03:16+00:00"
 }
