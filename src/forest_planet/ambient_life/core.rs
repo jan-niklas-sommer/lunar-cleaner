@@ -6,6 +6,8 @@ pub mod lifecycle;
 pub mod places;
 #[path = "roofs.rs"]
 pub mod roofs;
+#[path = "score.rs"]
+pub mod score;
 #[path = "settings.rs"]
 pub mod settings;
 #[path = "sight.rs"]
