@@ -813,7 +813,8 @@ pub(super) struct BuildCandidate{pub ground:DVec3,pub kind:BuildKind,pub link:Op
 #[derive(Clone,Copy)]
 pub(super) struct GeneratorBuildCandidate{pub ground:DVec3,pub kind:BuildKind,pub links:BuildLinks}
 struct RobotGroundSink<'a>{pending:&'a mut BTreeSet<ChunkId>,
-    stream:&'a GlobalStreamRender,history_ready:bool,wet:Option<&'a mut MeltWetness>}
+    stream:&'a GlobalStreamRender,history_ready:bool,wet:Option<&'a mut MeltWetness>,
+    scanner_external:&'a mut crate::restscanner::session::ExternalChanges}
 /// A temporary borrow of the one actual Fleet during the same confirmed
 /// Industry dispatch. The opaque demand was prepared by that Fleet itself;
 /// no battery copy, requested kWh from the UI or independent power clock.
@@ -1037,8 +1038,9 @@ impl<'a> IndustryScene<'a>{
         Ok(self)
     }
     pub(super) fn with_robot_sink(mut self,pending:&'a mut BTreeSet<ChunkId>,
-        stream:&'a GlobalStreamRender,history_ready:bool,wet:Option<&'a mut MeltWetness>)->Self{
-        self.robot_sink=Some(RobotGroundSink{pending,stream,history_ready,wet});self
+        stream:&'a GlobalStreamRender,history_ready:bool,wet:Option<&'a mut MeltWetness>,
+        scanner_external:&'a mut crate::restscanner::session::ExternalChanges)->Self{
+        self.robot_sink=Some(RobotGroundSink{pending,stream,history_ready,wet,scanner_external});self
     }
 }
 /// Cold and capture use the exact seeded outdoor yard, original shape and
@@ -1297,6 +1299,7 @@ impl NativeIndustryScene for IndustryScene<'_>{
         if !sink.history_ready{return Err("robot: no confirmed actual snow history".into());}
         native_fleet::notice_delta_visible(sink.pending,read.delta,sink.stream)?;
         if let Some(wet)=sink.wet.as_deref_mut(){notice_confirmed_wetness(wet,read.delta,read.before);}
+        sink.scanner_external.record(read);
         Ok(())
     }
 }
@@ -1722,7 +1725,7 @@ impl IndustryPresentation{
                         ||pipe.len()!=r.route_parts.len()||r.cable.as_ref().is_none_or(|(e,m)|
                             world.get::<Mesh3d>(*e).is_none_or(|v|&v.0!=m)||world.get_resource::<Assets<Mesh>>().is_none_or(|a|a.get(m).is_none()))
                         ||pipe.iter().zip(&r.route_parts).any(|(p,e)|
-                            world.get::<IndustryModels>().and_then(|b|b.part(world,p.model)).is_none_or(|m|
+                            world.get_resource::<IndustryModels>().and_then(|b|b.part(world,p.model)).is_none_or(|m|
                                 world.get::<WorldAssetRoot>(*e).is_none_or(|a|a.0!=m.scene))
                             ||world.get::<ChildOf>(*e).is_none_or(|x|x.parent()!=r.root)||world.get::<Transform>(*e)!=Some(&p.local)){
                         return Err("actual generator original root/pipe/cable publication differs".into());

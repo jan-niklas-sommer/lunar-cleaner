@@ -75,6 +75,9 @@ mod receipt_regions;
 mod replica;
 #[path = "../src/forest_planet/restscanner/mod.rs"]
 mod restscanner;
+#[cfg(test)]
+#[path = "../src/forest_planet/restscanner/paged_tests.rs"]
+mod paged_restscanner;
 #[path = "../src/forest_planet/save.rs"]
 mod save;
 #[path = "../src/forest_planet/streaming.rs"]

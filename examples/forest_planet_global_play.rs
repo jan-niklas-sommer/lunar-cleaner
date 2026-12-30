@@ -127,6 +127,16 @@ mod global_research;
 mod global_progress_stats;
 #[path = "../src/forest_planet/global_cozy_hud.rs"]
 mod global_cozy_hud;
+#[path = "../src/forest_planet/restscanner/mod.rs"]
+mod restscanner;
+#[path = "../src/forest_planet/restscanner/native.rs"]
+mod native_scanner;
+#[cfg(test)]
+#[path = "../src/forest_planet/restscanner/paged_tests.rs"]
+mod paged_restscanner;
+// Shared with the ordinary non-HD scene sweep below; scanner never grants reach.
+const TREE_CLEARANCE_M: f64 = 0.55;
+const BODY_CLEARANCE_M: f64 = 0.30;
 #[path = "../src/forest_planet/global_building_frost_deform.rs"]
 mod global_building_frost_deform;
 #[path = "../src/forest_planet/global_checkpoint.rs"]
@@ -1200,6 +1210,7 @@ struct NativeStationParkedStamp{
 #[derive(Resource)]
 struct NativeSessionPlay {
     map_adapter: Option<global_map_adapter::GlobalMapAdapter>,
+    scanner_external: restscanner::session::ExternalChanges,
     controls: GlobalSessionControls,
     bridge: GlobalSessionBridge,
     root: PathBuf,
@@ -1593,7 +1604,7 @@ impl NativeSessionPlay {
             }
         }else{(None,String::new())};
         Ok(Self {
-            map_adapter,controls, bridge, root: root.to_owned(), normal_tree_tag:None, normal_homebase_direction, normal_foot_ready:None, normal_station_parked:None, queued: None, door_offer:false, jetpack_held:false,jetpack_hold_armed:false,object_scene_frame: None,
+            map_adapter,scanner_external: default(),controls, bridge, root: root.to_owned(), normal_tree_tag:None, normal_homebase_direction, normal_foot_ready:None, normal_station_parked:None, queued: None, door_offer:false, jetpack_held:false,jetpack_hold_armed:false,object_scene_frame: None,
             mouse_look: NativeMouseLook::default(),
             object_stamp: None, object_guest_session: None, guest_camera_frame: None,
             wetness_frontier: None,
@@ -2246,6 +2257,10 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
                     .after(native_foot_dispatch)
                     .before(ToolPresent),
             );
+    }
+    if fieldbook {
+        native_scanner::install(&mut app, Path::new(&root), !product_selected && !cfg!(feature="shipping"))
+            .expect("Waldplanet: Restscanner konnte nicht geladen werden");
     }
     app.run()
 }
@@ -3725,8 +3740,8 @@ fn native_session_dispatch(
                             |actor,_,foot,_|actor!=ControlObstacleActor::Local(SessionRole::Solo)||view.woody.iter().any(|q|arc(*q,foot.normalize()) < 0.55)
                                 ||industry.is_some_and(|p|p.blocks_ground(foot,0.30))||robots.is_some_and(|p|p.blocks_ground(foot,0.30)),token)
                     }else{controls.tick_scene(bridge, world, &scene, pilot.frame, &view.terrain, &view.support,
-                        input, dt, |foot,_| view.woody.iter().any(|q|arc(*q,foot.normalize()) < 0.55)
-                            ||industry.is_some_and(|p|p.blocks_ground(foot,0.30))||robots.is_some_and(|p|p.blocks_ground(foot,0.30)))}
+                        input, dt, |foot,_| view.woody.iter().any(|q|arc(*q,foot.normalize()) < TREE_CLEARANCE_M)
+                            ||industry.is_some_and(|p|p.blocks_ground(foot,BODY_CLEARANCE_M))||robots.is_some_and(|p|p.blocks_ground(foot,BODY_CLEARANCE_M)))}
                 };
                 let tick=if selected_jetpack{
                     if !world.contains_resource::<global_extended_owner::ExtendedSessionOwner>(){Err("selected V7 Jetpack owner unavailable".into())}
@@ -3744,6 +3759,7 @@ fn native_session_dispatch(
                         if let Some(mut gate)=world.get_resource_mut::<native_fleet::NativeFleetFrame>() {gate.record_confirmed(&tick);}
                         native_book::accept_jetpack_shop_result(world,&mut play,&tick,scene_before&&!seated&&!input.simulation_paused&&input.local.shop_open&&input.local.shop_allowed);
                         native_book::accept_shop_result(world,&mut play,&tick);
+                        native_scanner::confirmed(world, &mut play, &tick.session);
                         if let Err(e) = play.update_history(&tick, &stream) {
                             play.fatal_visual = true;
                             play.status = format!("Session-Schnee: {e}");

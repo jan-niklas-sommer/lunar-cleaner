@@ -25,7 +25,7 @@ mod pulse;
 #[path = "walk.rs"]
 mod walk;
 
-pub(super) fn install(app: &mut App, root: &Path) -> Result<(), String> {
+pub(super) fn install(app: &mut App, root: &Path, development_proof: bool) -> Result<(), String> {
     let range = ScanRange::load(root)?;
     book::install(app)?;
     pulse::install(app);
@@ -43,16 +43,19 @@ pub(super) fn install(app: &mut App, root: &Path) -> Result<(), String> {
                 .after(native_object_scene)
                 .after(native_owner_trees::NativeOwnerTreeReadReady),
         );
-    proof::install(app)
+    if development_proof { proof::install(app)?; }
+    Ok(())
 }
 
 /// Called on the exact successful dispatch, before consuming the receipts.
 /// A gap/failed tick also invalidates the read at the next bridge access.
 pub(super) fn confirmed(
     world: &mut World,
-    bridge: &GlobalSessionBridge,
+    play: &mut NativeSessionPlay,
     tick: &global_session_bridge::SessionTick,
 ) {
+    drain_external(world, play);
+    let bridge = &play.bridge;
     let Some(mut scanner) = world.get_resource_mut::<Scanner>() else {
         return;
     };
@@ -66,6 +69,23 @@ pub(super) fn confirmed(
         if scanner.survey.is_none() {
             scanner.reset();
             scanner.centre = None;
+        }
+    }
+}
+
+// Consume only canonical accepted external receipts before reading the view.
+// A missing/gapped/over-budget update discards the view, never invents frost.
+fn drain_external(world: &mut World, play: &mut NativeSessionPlay) {
+    let pending = std::mem::take(&mut play.scanner_external);
+    if let Some(mut scanner) = world.get_resource_mut::<Scanner>() {
+        if pending.apply(&mut scanner.survey, &play.bridge) {
+            scanner.frame = None;
+            scanner.dirty = true;
+            scanner.sight.clear();
+            if scanner.survey.is_none() {
+                scanner.reset();
+                scanner.centre = None;
+            }
         }
     }
 }
@@ -497,6 +517,9 @@ fn status(world: &World) -> Status {
 }
 
 fn update(world: &mut World, contacts: &mut bevy::ecs::system::SystemState<SceneContactQuery>) {
+    if world.contains_resource::<NativeSessionPlay>() {
+        world.resource_scope(|world, mut play: Mut<NativeSessionPlay>| drain_external(world, &mut play));
+    }
     let focused = world
         .query_filtered::<&Window, With<PrimaryWindow>>()
         .single(world)

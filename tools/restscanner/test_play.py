@@ -15,6 +15,14 @@ import play
 class Integration(unittest.TestCase):
     def test_exact_native_hooks_and_extracted_contact_sizes(self):
         src = play.ENTRY.read_text(encoding="utf-8")
+        if "mod native_scanner;" in src:
+            generated = play.example(src, {})
+            self.assertEqual(generated, src)
+            self.assertEqual(generated.count("native_scanner::install("), 1)
+            self.assertEqual(generated.count("native_scanner::confirmed("), 1)
+            self.assertEqual(play.with_paged_tests(generated), generated)
+            self.assertNotIn("mod base_hud;", generated)
+            return
         generated = play.example(src, play.compiler_adapters())
         trees, capsule = play.contact_sizes(src)
         for anchor in (
@@ -64,7 +72,10 @@ class Integration(unittest.TestCase):
             folder = Path(name)
             output = folder / "examples" / "test.rs"
             fixture = {Path("support/probe.rs"): b"// isolated copy\n"}
-            with (mock.patch.object(play, "ROOT", folder),
+            historical_entry = folder / "historical.rs"
+            historical_entry.write_text("// no native scanner hook on the historical source", encoding="utf-8")
+            with (mock.patch.object(play, "ENTRY", historical_entry),
+                  mock.patch.object(play, "ROOT", folder),
                   mock.patch.object(play, "OUTPUT", output),
                   mock.patch.object(play, "compiler_adapters", return_value=fixture),
                   mock.patch.object(play, "example", return_value="// generated\n"),

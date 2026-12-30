@@ -76,6 +76,24 @@ def contact_sizes(src: str) -> tuple[str, str]:
 
 
 def example(original: str, copies: dict[Path, bytes]) -> str:
+    # Once production sources own the scanner, the isolated example uses
+    # those exact hooks verbatim; never layer a second scanner or temporary
+    # compiler substitutions over the integrated native entry.
+    if "mod native_scanner;" in original or "mod restscanner;" in original or "scanner_external:" in original:
+        for anchor in (
+            "mod restscanner;", "mod native_scanner;", "mod global_cozy_hud;",
+            "native_scanner::confirmed(world, &mut play, &tick.session)",
+            "native_scanner::install(&mut app, Path::new(&root), !product_selected",
+            "const TREE_CLEARANCE_M: f64 = 0.55;",
+            "const BODY_CLEARANCE_M: f64 = 0.30;",
+            "arc(*q,foot.normalize()) < TREE_CLEARANCE_M",
+            "play.update_history(&tick, &stream)",
+        ):
+            if original.count(anchor) != 1:
+                raise ValueError(f"Integrated scanner hook changed: {anchor}")
+        if copies:
+            raise ValueError("Integrated native scanner must compile without temporary owner adapters")
+        return original
     trees, body = contact_sizes(original)
     for relative in copies:
         anchor = f'#[path = "{relative.as_posix()}"]'
@@ -106,6 +124,8 @@ mod native_scanner;""")
 
 def with_paged_tests(src: str) -> str:
     """Link the compatibility probe only on a checkout with the real E249 module."""
+    if "mod paged_restscanner;" in src:
+        return src
     folder = ROOT / "src/forest_planet"
     if not (folder / "global_paged_replica.rs").is_file():
         return src
@@ -119,8 +139,9 @@ def with_paged_tests(src: str) -> str:
 
 @contextlib.contextmanager
 def generated(tests: bool = False):
-    copies = compiler_adapters()
-    entry = example(ENTRY.read_text(encoding="utf-8"), copies)
+    original = ENTRY.read_text(encoding="utf-8")
+    copies = {} if "mod native_scanner;" in original else compiler_adapters()
+    entry = example(original, copies)
     if tests:
         entry = with_paged_tests(entry)
     folder = ROOT / "target/restscanner"
@@ -162,7 +183,8 @@ def main() -> int:
     p.add_argument("--filter", default="restscanner::", help="Cargo test filter")
     args = p.parse_args()
     if args.verify_hooks:
-        example(ENTRY.read_text(encoding="utf-8"), compiler_adapters())
+        original = ENTRY.read_text(encoding="utf-8")
+        example(original, {} if "mod native_scanner;" in original else compiler_adapters())
         print("E247 hooks OK")
         return 0
     mode = "test" if args.test or args.check_tests else "check" if args.check else "build" if args.build else "run"

@@ -1064,7 +1064,7 @@ impl FleetAuthority for Authority<'_> {
         self.owner.debit_local_garage(&mut self.play.bridge,profiles,before,spend,Some(self.frame),admission)
     }
     fn accept_ground(&mut self,stream:&GlobalStreamRender,disc:GroundDisc)->Result<f64,String> {
-        let NativeSessionPlay {bridge,pending,history_ready,..}=&mut *self.play;
+        let NativeSessionPlay {bridge,pending,history_ready,scanner_external,..}=&mut *self.play;
         let owner=&mut *self.owner;
         let frame=self.frame;
         let id=owner.world_identity();
@@ -1076,6 +1076,7 @@ impl FleetAuthority for Authority<'_> {
             notice_delta_visible(pending,read.delta,stream)?;
             if let Some(wet)=wet.as_deref_mut() {notice_confirmed_wetness(wet,read.delta,read.before);}
             owner.note_external_ground(frame,&read)?;
+            scanner_external.record(&read);
             Ok(())
         })?;
         let actual=receipt.credited_m2();

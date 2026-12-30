@@ -394,11 +394,9 @@ pub(crate) fn buttons() -> [(Action, Rect); 8] {
     ]
 }
 
-/// A positive E243 quantum can never read as a completely thawed sample.
-pub fn thawed_percent(frost: u8) -> u16 {
-    let full = crate::thaw::FULL_FROST;
-    (u16::from(full - frost) * 100) / u16::from(full)
-}
+#[path = "percent.rs"]
+mod frost_percent;
+pub use frost_percent::thawed_percent;
 
 #[cfg(test)]
 mod tests {

@@ -13,6 +13,51 @@ use bevy::math::DVec3;
 // Above this many changes use a progressive local rebuild. Do not copy,
 // sort or retain a whole vehicle-/automation-sized batch in the UI.
 const KEY_LIMIT: usize = 512;
+
+// A frame-local, bounded invalidation mailbox, not an authority or a new
+// replicated ledger. Only the canonical external observer may append here.
+#[derive(Default)]
+pub(crate) struct ExternalChanges {
+    entries: Vec<(u64, Vec<crate::thaw::FrostTileKey>)>,
+    keys: usize,
+    invalid: bool,
+}
+impl ExternalChanges {
+    pub(crate) fn record(&mut self, read: &crate::global_session_bridge::ExternalGroundRead<'_>) {
+        if self.invalid { return; }
+        let count = read.delta.changed_tiles.len();
+        if self.entries.len() >= KEY_LIMIT || count > KEY_LIMIT.saturating_sub(self.keys)
+            || read.delta.radius_m != read.after.radius_m()
+            || read.delta.face_resolution != read.after.face_resolution()
+        {
+            self.entries.clear();
+            self.invalid = true;
+            return;
+        }
+        self.keys += count;
+        self.entries.push((read.sequence, read.delta.changed_tiles.iter().map(|t| t.key).collect()));
+    }
+    pub(crate) fn apply(self, slot: &mut Option<Survey>, bridge: &GlobalSessionBridge) -> bool {
+        let Some(survey) = slot.as_mut() else { return false; };
+        if !self.invalid && self.entries.is_empty() { return false; }
+        // Current source can be ahead when a direct tick follows a robot
+        // receipt; Survey::observe checks that remaining exact sequence.
+        if self.invalid || !survey.same(bridge) || survey.role == SessionRole::Guest {
+            *slot = None;
+            return true;
+        }
+        let latest = bridge.source_sequence().expect("confirmed source");
+        for (sequence, keys) in self.entries {
+            if survey.seq.checked_add(1) != Some(sequence) || sequence > latest {
+                *slot = None;
+                return true;
+            }
+            for key in keys { survey.invalidate(key, sequence); }
+            survey.seq = sequence;
+        }
+        true
+    }
+}
 pub const NODE_BUDGET: usize = 512;
 
 #[derive(Debug)]
@@ -201,6 +246,15 @@ pub fn confirmed(bridge: &GlobalSessionBridge) -> Option<&FrostSurface> {
     if bridge.fault().is_some()
         || bridge.source_sequence().is_none()
         || bridge.role() == SessionRole::Guest && bridge.guest_session().is_none()
+    {
+        return None;
+    }
+    // Selected paged Guest must see the actual same-cut Story and Object
+    // lanes as well as a published Ground surface. No incomplete page may
+    // be shown as untouched or fully clear.
+    if bridge.role() == SessionRole::Guest && bridge.paged_ground_selected()
+        && (bridge.guest_story_view().map(|story| story.last_source_sequence()) != bridge.source_sequence()
+            || bridge.confirmed_object_read().is_none())
     {
         return None;
     }
