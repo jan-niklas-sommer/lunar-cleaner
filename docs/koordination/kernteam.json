@@ -2003,9 +2003,12 @@
         "docs/abnahme/E335.md",
         "docs/abnahme/E336.md",
         "docs/abnahme/E338.md",
-        "docs/abnahme/E339.md"
+        "docs/abnahme/E339.md",
+        "assets/balancing.toml",
+        "src/balancing.rs",
+        "tools/waldleben"
       ],
-      "note": "Claude im Auftrag Lasse: E330/E332-E336/E338 Laufzeit, Einbindung nur ueber forest_session_visuals.rs, forest_planet_global_play.rs bleibt unberuehrt. Kein Build waehrend Core-Compile.",
+      "note": "Claude im Auftrag Lasse: E330/E332-E336/E338 Laufzeit, Einbindung nur ueber forest_session_visuals.rs, forest_planet_global_play.rs bleibt unberuehrt. Kein Build waehrend Core-Compile. Zusaetzlich nur eigener Abschnitt [waldleben] in balancing.toml plus optionales Bundle-Feld. BITTE an Halter E271-GENERATOR-STAGE-FIX: selected() in tools/forest_preview_assets.py braucht .wav unter art/claude-cozy/village_life/klang/; Freigabe oder selbst eintragen.",
       "updated": "2026-12-30T15:25:29+00:00"
     },
     {
