@@ -2180,13 +2180,23 @@
     },
     {
       "task": "E289-VISUAL",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_visuals.rs"
       ],
-      "note": "Actual visual weather sphere radius matches selected canonical terrain. No runs.",
-      "updated": "2026-12-30T09:02:58+00:00"
+      "note": "Exact radius source fixed; native check deferred.",
+      "updated": "2026-12-30T09:03:58+00:00"
+    },
+    {
+      "task": "E290-NOTICES",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "tools/forest_release_asset_contract.py"
+      ],
+      "note": "Exact original separate desert asset source manifest and CC0 notice in release candidate, preserve older commits.",
+      "updated": "2026-12-30T09:03:59+00:00"
     }
   ],
   "acks": [
@@ -2251,5 +2261,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T09:02:59+00:00"
+  "reported_at": "2026-12-30T09:04:00+00:00"
 }
