@@ -2683,6 +2683,7 @@ dependencies = [
  "serde",
  "toml",
  "tungstenite",
+ "winit",
 ]
 
 [[package]]

@@ -3,6 +3,8 @@
 //! for a short GPU capture. No network, rounds, preferences or save writes.
 #[path = "../src/studio/locale.rs"]
 mod locale;
+#[path = "../src/forest_planet/control_settings.rs"]
+mod control_settings;
 #[path = "../src/studio/cozy_menu/mod.rs"]
 mod book;
 #[path = "support/sky_reference_scene.rs"]

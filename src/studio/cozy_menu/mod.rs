@@ -5,7 +5,7 @@ use bevy::{
         FocusCause, InputFocus,
         tab_navigation::{TabGroup, TabIndex},
     },
-    picking::hover::Hovered,
+    picking::{hover::Hovered,events::{PointerPress,PointerRelease,PointerClick,PointerDragEnd,PointerCancel},pointer::PointerButton},
     prelude::*,
     text::{EditableText, TextCursorStyle},
     ui::{InteractionDisabled, Pressed},
@@ -15,6 +15,12 @@ use bevy::{
 use bevy_lunex::prelude::{Ab, Dimension, UiLayout, UiLayoutRoot, UiSystems};
 use std::collections::BTreeMap;
 use crate::locale::Language;
+use crate::control_settings::ControlSettings;
+pub mod display_contract;
+mod settings_pages;
+pub use settings_pages::SettingsAction;
+use display_contract::{DisplayReadback,DisplayCommand};
+use crate::control_settings::ControlCommand;
 const INK: Color = Color::srgb_u8(23, 61, 66);
 const SECONDARY: Color = Color::srgb_u8(54, 85, 81);
 const RUST: Color = Color::srgb_u8(131, 57, 38);
@@ -78,6 +84,7 @@ pub enum Page {
     ProductInvitation,
     SplitReassign,
     Settings,
+    Display, Graphics, GraphicsDetails, Accessibility, Controls, ControlMouse, ControlPad, Bindings,
     Audio,
     Pause,
     Host,
@@ -246,6 +253,11 @@ impl ForestBookGraphicsStatus {
             lang.text("Wasser","Water"),self.reflection.label(lang))
     }
 }
+/// Actual separately adjustable graphics effects from the existing renderer.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum ForestGraphicsDetail { Shadows, DistanceFog, Bloom, Ssao }
+#[derive(Resource,Clone,Copy,Debug,PartialEq,Eq)]
+pub struct ForestGraphicsDetails {pub shadows:bool,pub distance_fog:bool,pub bloom:bool,pub ssao:Option<bool>}
 /// Optional, applied native mixer read. The fieldbook owns no gain or preference.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum ForestAudioGroup { Ui, World, Tools, Machines, Ambience }
@@ -291,7 +303,7 @@ pub struct ForestMenuPadRead {pub up:bool,pub down:bool,pub activate:bool,pub ba
 pub enum ForestContinueRole { Solo, Host }
 /// These commands contain no world authority or join token. The caller must
 /// validate private ticket paths, selected slots, role and generation itself.
-#[derive(Message, Clone, Debug, PartialEq, Eq)]
+#[derive(Message, Clone, Debug, PartialEq)]
 pub enum ForestBookIntent {
     Continue,
     ContinueRole{role:ForestContinueRole,choice:u64},
@@ -304,6 +316,9 @@ pub enum ForestBookIntent {
     StartLocalSplit{primary:ForestSplitPrimary,partner_pad:u64,resume_choice:Option<u64>},
     ReassignLocalSplit{partner_pad:u64},
     SetGraphics(ForestGraphicsLevel),
+    SetGraphicsDetail{detail:ForestGraphicsDetail,enabled:bool},
+    Display(DisplayCommand),
+    Controls(ControlCommand),
     SetMasterVolume(u8),
     SetAudioGroup { group:ForestAudioGroup, percent:u8 },
     SetVisorFrost(bool),
@@ -387,6 +402,7 @@ pub struct FieldState {
     product_ipv4:String,
     drawn_settings: Option<ForestBookSettings>,
     drawn_audio: Option<ForestBookAudio>,
+    e293:settings_pages::SettingsState,
     drawn_language: Option<Language>,
     drawn_journal: Option<Vec<String>>,
     drawn_industry: Option<(Option<(u64,u64)>,Option<(ForestIndustryCommand,String,bool)>,bool)>,
@@ -429,6 +445,7 @@ pub enum Action {
     Save,
     Leave,
     Graphics,
+    Setting(SettingsAction),
     MasterVolume,
     Audio,
     AudioMaster { raise:bool },
@@ -468,6 +485,22 @@ struct OptionLabel(Action);
 enum AudioText {Value(Option<ForestAudioGroup>),Notice}
 #[derive(Component)]
 struct AudioAdjustment(i32);
+/// Native remapped settings own keyboard/pad activation. Keep Bevy's
+/// accessibility node and our existing focus/style; replace only the raw
+/// Enter/Space Button observer path, not Studio's historical button widget.
+#[derive(Component)]
+struct SemanticFieldButton;
+#[derive(Resource,Default)]
+struct NativeActionFrame{used:bool}
+fn clear_native_action_frame(mut frame:ResMut<NativeActionFrame>){frame.used=false;}
+/// Exact current Cancel action for the physical capture poll. A mouse click
+/// elsewhere remains a possible actual remap, never a guessed cancellation.
+pub(crate) fn capture_cancel_pointer(world:&mut World)->bool{
+    if !world.get_resource::<FieldState>().is_some_and(|s|!s.hidden&&s.page==Page::Bindings)
+        ||!world.get_resource::<ControlSettings>().is_some_and(|s|s.capture().is_some()){return false;}
+    let mut q=world.query_filtered::<(&Action,&Hovered),Without<InteractionDisabled>>();
+    q.iter(world).any(|(a,h)|*a==Action::Setting(SettingsAction::CancelCapture)&&h.get())
+}
 #[derive(Component)]
 struct JournalValue(usize);
 #[derive(Component)]
@@ -482,16 +515,54 @@ impl Plugin for FieldbookPlugin {
         app.init_resource::<FieldState>()
             .init_resource::<BookData>()
             .init_resource::<BookViewport>()
+            .init_resource::<NativeActionFrame>()
+            .add_systems(First,clear_native_action_frame)
             .add_message::<FieldIntent>()
             .add_message::<ForestBookIntent>()
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
-                (viewport, escape, rebuild, update_graphics_status, update_audio_values, update_journal_values, update_industry_values, validate, forest_gamepad_navigation, style, animate).chain(),
+                (viewport, escape, rebuild, semantic_action_buttons, update_graphics_status, settings_pages::update_display_status, update_audio_values, update_journal_values, update_industry_values, validate, forest_gamepad_navigation, style, animate).chain(),
             )
             .add_systems(PostUpdate, apply_lunex.after(UiSystems::Compute))
-            .add_observer(activated);
+            .add_observer(activated)
+            .add_observer(semantic_pointer_press)
+            .add_observer(semantic_pointer_click)
+            .add_observer(semantic_pointer_release)
+            .add_observer(semantic_pointer_drag_end)
+            .add_observer(semantic_pointer_cancel);
     }
+}
+fn semantic_action_buttons(mut c:Commands,controls:Option<Res<ControlSettings>>,buttons:Query<(Entity,Has<Button>,Has<SemanticFieldButton>),With<Action>>){
+    for (entity,button,semantic) in &buttons{
+        if controls.is_some()&&button{
+            // Removing Button itself retains its required accessibility node.
+            c.entity(entity).remove::<Button>().insert(SemanticFieldButton);
+        }else if controls.is_none()&&semantic{
+            c.entity(entity).remove::<SemanticFieldButton>().insert(Button);
+        }
+    }
+}
+fn semantic_pointer_press(mut ev:On<PointerPress>,q:Query<Has<InteractionDisabled>,With<SemanticFieldButton>>,mut c:Commands){
+    if ev.button==PointerButton::Primary&&q.get(ev.entity).is_ok_and(|disabled|!disabled){
+        ev.propagate(false);c.entity(ev.entity).insert(Pressed);
+    }
+}
+fn semantic_pointer_click(mut ev:On<PointerClick>,q:Query<Has<InteractionDisabled>,With<SemanticFieldButton>>,mut c:Commands){
+    // PointerClick itself witnesses a matched press/release on the same
+    // concrete target. Independent semantic key/pad paths use Activate once.
+    if ev.button==PointerButton::Primary&&q.get(ev.entity).is_ok_and(|disabled|!disabled){
+        ev.propagate(false);c.trigger(Activate{entity:ev.entity});
+    }
+}
+fn semantic_pointer_release(mut ev:On<PointerRelease>,q:Query<(),With<SemanticFieldButton>>,mut c:Commands){
+    if ev.button==PointerButton::Primary&&q.contains(ev.entity){ev.propagate(false);c.entity(ev.entity).remove::<Pressed>();}
+}
+fn semantic_pointer_drag_end(mut ev:On<PointerDragEnd>,q:Query<(),With<SemanticFieldButton>>,mut c:Commands){
+    if q.contains(ev.entity){ev.propagate(false);c.entity(ev.entity).remove::<Pressed>();}
+}
+fn semantic_pointer_cancel(mut ev:On<PointerCancel>,q:Query<(),With<SemanticFieldButton>>,mut c:Commands){
+    if q.contains(ev.entity){ev.propagate(false);c.entity(ev.entity).remove::<Pressed>();}
 }
 fn setup(mut c: Commands, s: Res<AssetServer>, data: Res<BookData>, mut state: ResMut<FieldState>) {
     state.port = data.port_suggestion.clone();
@@ -805,10 +876,22 @@ fn escape(
     mut state: ResMut<FieldState>,
     access: Option<Res<ForestBookAccess>>,
     transition:Option<Res<ForestPadTransitionLock>>,
+    (display,controls):(Option<Res<DisplayReadback>>,Option<Res<ControlSettings>>),
+    native_menu:Option<Res<ForestMenuPadRead>>,
     mut forest: MessageWriter<ForestBookIntent>,
     mut intents: MessageWriter<FieldIntent>,
 ) {
     if !keys.just_pressed(KeyCode::Escape) || access.as_ref().is_some_and(|a| a.busy) {
+        return;
+    }
+    // Native mapped menu Back arrives through the sole semantic keyboard/pad
+    // read below. Raw Escape is retained only as the emergency cancellation
+    // of an actual pending display or binding capture; historical Studio
+    // still has its original keyboard observer and Escape navigation.
+    if controls.is_some(){
+        if settings_pages::is_page(state.page)&&!state.hidden&&!native_menu.as_ref().is_some_and(|r|r.back){
+            let _=settings_pages::back_allowed(&state,display.as_deref(),controls.as_deref(),&mut forest);
+        }
         return;
     }
     if state.hidden {
@@ -817,6 +900,7 @@ fn escape(
         }
         return;
     }
+    if !settings_pages::back_allowed(&state,display.as_deref(),controls.as_deref(),&mut forest){return;}
     if state.page == Page::Pause && access.is_some() && state.trail.is_empty() {
         intents.write(FieldIntent::Resume);
     } else if state.page == Page::Camp {
@@ -848,6 +932,8 @@ fn forest_gamepad_navigation(
     disabled: Query<(),(With<Action>,With<InteractionDisabled>)>,
     mut focus: ResMut<InputFocus>,
     mut intents: MessageWriter<FieldIntent>,
+    mut forest:MessageWriter<ForestBookIntent>,
+    (display,controls):(Option<Res<DisplayReadback>>,Option<Res<ControlSettings>>),
 ) {
     // Consume this exact read even if the actual book became hidden/busy or
     // a simultaneous modal edge wins; never replay it on a later page/frame.
@@ -874,6 +960,7 @@ fn forest_gamepad_navigation(
             activate:pad.just_pressed(B::South),back:pad.just_pressed(B::East)}
     };
     if read.back {
+        if !settings_pages::back_allowed(&state,display.as_deref(),controls.as_deref(),&mut forest){return;}
         if state.page == Page::Pause && state.trail.is_empty() {
             intents.write(FieldIntent::Resume);
         } else if state.page != Page::Home {
@@ -881,6 +968,7 @@ fn forest_gamepad_navigation(
         }
         return;
     }
+    if state.page==Page::Bindings&&controls.as_ref().is_some_and(|r|r.blocked()){return;}
     let up=read.up;
     let down=read.down;
     let current=focus.get().and_then(|e|keys.iter().position(|(id,_,_)|*id==e));
@@ -927,7 +1015,7 @@ fn activated(
     sizes:Option<Res<ForestSizeRead>>,
     (network,split):(Option<Res<ForestProductNetworkRead>>,Option<Res<ForestLocalSplitRead>>),
     (product_ip_edit,product_port_edit,product_path_edit):(Query<&EditableText,With<ProductIpv4>>,Query<&EditableText,With<Port>>,Query<&EditableText,With<Address>>),
-    settings: Option<Res<ForestBookSettings>>,
+    (settings,display,controls,details,mut action_frame):(Option<Res<ForestBookSettings>>,Option<Res<DisplayReadback>>,Option<Res<ControlSettings>>,Option<Res<ForestGraphicsDetails>>,ResMut<NativeActionFrame>),
     audio: Option<Res<ForestBookAudio>>,
     language:Option<Res<ForestBookLanguage>>,
     industry:Option<Res<ForestBookIndustry>>,
@@ -938,6 +1026,14 @@ fn activated(
         return;
     }
     let Ok(a) = btn.get(ev.entity) else { return };
+    if state.page==Page::Bindings&&controls.as_ref().is_some_and(|r|r.blocked())
+        &&!matches!(*a,Action::Setting(SettingsAction::CancelCapture)){return;}
+    if state.page==Page::Display&&display.as_ref().is_some_and(|r|r.pending.is_some())
+        &&!matches!(*a,Action::Setting(SettingsAction::DisplayConfirm|SettingsAction::DisplayCancel)|Action::Back){return;}
+    if controls.is_some()&&access.is_some(){
+        if action_frame.used{return;}
+        action_frame.used=true;
+    }
     let size_read=sizes.as_deref().copied().filter(|_|access.is_some());
     match *a {
         Action::Solo if split.is_none()&&access.as_ref().is_none_or(|a|may_open_creation(a.fresh_solo,size_read)) => {
@@ -995,8 +1091,10 @@ fn activated(
             visit(&mut state,Page::ProductInvitation,*a);
         }
         Action::Settings => visit(&mut state, Page::Settings, *a),
+        Action::Setting(command) if access.is_some()=>settings_pages::activated(&mut state,command,
+            display.as_deref(),controls.as_deref(),settings.as_deref(),details.as_deref().copied(),&mut forest),
         Action::Audio if access.is_some()&&state.page==Page::Settings&&audio.as_ref().is_some_and(|r|r.valid()) => visit(&mut state,Page::Audio,*a),
-        Action::Back => go_back(&mut state),
+        Action::Back => {if settings_pages::back_allowed(&state,display.as_deref(),controls.as_deref(),&mut forest){go_back(&mut state);}},
         Action::Graphics if access.is_some() => {
             if let Some(settings)=settings.as_ref() {
                 state.restore=Some(*a);
@@ -1028,13 +1126,13 @@ fn activated(
                 }
             }
         }
-        Action::VisorFrost if access.is_some()&&state.page==Page::Settings=>{
+        Action::VisorFrost if access.is_some()&&matches!(state.page,Page::Settings|Page::GraphicsDetails|Page::Accessibility)=>{
             if let Some(enabled)=settings.as_ref().and_then(|s|s.visor_frost){
                 state.restore=Some(*a);
                 forest.write(ForestBookIntent::SetVisorFrost(!enabled));
             }
         }
-        Action::Language if access.is_some() && state.page==Page::Settings => {
+        Action::Language if access.is_some() && matches!(state.page,Page::Settings|Page::Accessibility) => {
             if let Some(language)=language.as_ref(){
                 state.restore=Some(*a);
                 forest.write(ForestBookIntent::SetLanguage(language.0.other()));
@@ -1181,6 +1279,16 @@ impl FieldState {
     pub fn present_audio_notice(&mut self,notice:impl Into<String>) {
         if !self.hidden&&self.page==Page::Audio{self.notice=notice.into();}
     }
+    /// Real preference-owner result, preserving the page, trail and focus.
+    pub fn present_settings_notice(&mut self,notice:impl Into<String>){
+        if !self.hidden&&settings_pages::is_page(self.page){
+            let next=notice.into();
+            if self.notice!=next{
+                self.notice=next;
+                if !matches!(self.page,Page::Display|Page::Graphics|Page::Audio){self.drawn=None;}
+            }
+        }
+    }
     /// Called only after the actual session owner accepts Start/Resume.
     /// The menu is despawned, not left over the gameplay camera.
     pub fn hide_for_gameplay(&mut self) {
@@ -1207,7 +1315,7 @@ fn rebuild(
     mut focus: ResMut<InputFocus>,
     access: Option<Res<ForestBookAccess>>,
     (sizes,network,split):(Option<Res<ForestSizeRead>>,Option<Res<ForestProductNetworkRead>>,Option<Res<ForestLocalSplitRead>>),
-    settings: Option<Res<ForestBookSettings>>,
+    (settings,display,controls,details):(Option<Res<ForestBookSettings>>,Option<Res<DisplayReadback>>,Option<Res<ControlSettings>>,Option<Res<ForestGraphicsDetails>>),
     audio: Option<Res<ForestBookAudio>>,
     language:Option<Res<ForestBookLanguage>>,
     old_action:Query<&Action>,
@@ -1233,15 +1341,17 @@ fn rebuild(
     let actual_audio=audio.as_ref().map(|v|**v).filter(|v|v.valid());
     let audio_presence_changed=s.drawn_audio.is_some()!=actual_audio.is_some();
     let actual_language=language.as_ref().map(|v|v.0);
+    let native_settings=actual_access.is_some()&&(actual_settings.is_some()||display.is_some()||controls.is_some());
+    let settings_changed=settings_pages::changed(&mut s,display.as_deref(),controls.as_deref(),details.as_deref().copied());
     let lang=actual_language.unwrap_or_default();
     let language_changed=s.drawn_language!=actual_language;
     let home_access_changed=s.page==Page::Home&&s.drawn_access!=actual_access;
-    let previous_action=if language_changed||home_access_changed||size_changed||network_changed||split_changed||s.page==Page::Audio&&audio_presence_changed{focus.get().and_then(|e|old_action.get(e).ok()).copied()}else{None};
+    let previous_action=if language_changed||home_access_changed||size_changed||network_changed||split_changed||settings_changed||settings_pages::is_page(s.page)&&s.drawn_settings!=actual_settings||s.page==Page::Audio&&audio_presence_changed{focus.get().and_then(|e|old_action.get(e).ok()).copied()}else{None};
     let actual_journal=journal.as_deref().map(|j|j.rows.iter().take(8).map(|(label,_)|label.clone()).collect::<Vec<_>>());
     let actual_industry=industry.as_deref().map(|j|(j.world,j.options.get(s.industry_index.min(j.options.len().saturating_sub(1)))
         .map(|o|(o.command,o.title.clone(),o.enabled)),j.options.len()>1));
-    let changed=language_changed||s.drawn_access!=actual_access||size_changed||network_changed||split_changed
-        || (s.page==Page::Settings && (s.drawn_settings!=actual_settings||audio_presence_changed))
+    let changed=language_changed||s.drawn_access!=actual_access||size_changed||network_changed||split_changed||settings_changed
+        || (matches!(s.page,Page::Settings|Page::Graphics|Page::GraphicsDetails|Page::Accessibility) && (s.drawn_settings!=actual_settings||audio_presence_changed))
         || (s.page==Page::Audio && audio_presence_changed)
         || (s.page==Page::Journal && s.drawn_journal!=actual_journal)
         || (s.page==Page::Industry && s.drawn_industry!=actual_industry);
@@ -1308,8 +1418,23 @@ fn rebuild(
             "03",
             lang.text("Einstellungen","Settings"),
             lang.text("Mach es dir gemütlich.","Make yourself comfortable."),
-            Action::Quiet,
+            if native_settings{Action::Setting(SettingsAction::Display)}else{Action::Quiet},
         ),
+        Page::Display=>("16",lang.text("Anzeige","Display"),lang.text("Nur aktuelle Hardware-Modi.","Current hardware modes only."),
+            Action::Setting(SettingsAction::DisplayMode)),
+        Page::Graphics=>("17",lang.text("Grafik","Graphics"),lang.text("Tatsaechliche Qualitaetsstufe.","Actual graphics quality."),
+            Action::Setting(SettingsAction::Preset(actual_settings.map_or(ForestGraphicsLevel::Balanced,|s|s.graphics)))),
+        Page::GraphicsDetails=>("18",lang.text("Grafikdetails","Graphics details"),lang.text("Einzelne Effekte separat einstellen.","Set individual effects."),
+            Action::Setting(SettingsAction::Detail(ForestGraphicsDetail::Shadows))),
+        Page::Accessibility=>("19",lang.text("Komfort","Comfort"),lang.text("Sprache und Lesbarkeit.","Language and accessibility."),Action::Quiet),
+        Page::Controls=>("20",lang.text("Steuerung","Controls"),lang.text("Tastatur, Maus und Controller.","Keyboard, mouse and controller."),
+            Action::Setting(SettingsAction::InputMethod)),
+        Page::ControlMouse=>("21",lang.text("Maus & Blick","Mouse & look"),lang.text("Empfindlichkeit und Blickrichtung.","Sensitivity and look direction."),
+            Action::Setting(SettingsAction::MouseSensitivity(false))),
+        Page::ControlPad=>("22",lang.text("Controller","Controller"),lang.text("Totzone, Blicktempo und Sticks.","Deadzone, look speed and sticks."),
+            Action::Setting(SettingsAction::PadDeadzone(false))),
+        Page::Bindings=>("23",lang.text("Belegung","Bindings"),lang.text("Aktuelle echte Tastenbelegung.","Current actual bindings."),
+            Action::Back),
         Page::Audio => ("11",lang.text("Audio","Audio"),
             lang.text("Welt regelt alle Spieltöne zusammen.","World adjusts all in-game sounds."),Action::AudioMaster{raise:false}),
         Page::SplitReassign=>("15",lang.text("P2-Gerät wählen","Choose P2 device"),lang.text("Ein anderes Gerät ausdrücklich zuweisen.","Explicitly assign a different device."),Action::SplitPartner),
@@ -1367,14 +1492,15 @@ fn rebuild(
         77.,
         109.,
         439.,
-        if s.page == Page::Settings { 53. } else { 66. },
+        if settings_pages::is_page(s.page) { 53. } else { 66. },
         true,
         INK,
     );
     let subtitle = if access.is_some() && !s.notice.is_empty() { s.notice.as_str() } else { sub };
     let subtitle_entity=text(&mut c, p, &a, subtitle, 81., 196., 435., 23., false, SECONDARY);
     if s.page==Page::Audio{c.entity(subtitle_entity).insert(AudioText::Notice);}
-    if s.page==Page::Settings&&access.is_some(){c.entity(subtitle_entity).insert(GraphicsStatusText);}
+    if s.page==Page::Graphics&&access.is_some()||s.page==Page::Settings&&access.is_some()&&!native_settings{c.entity(subtitle_entity).insert(GraphicsStatusText);}
+    if s.page==Page::Display{c.entity(subtitle_entity).insert(settings_pages::DisplayStatusText);}
     let sticker = image(&mut c, p, &a, "glutchen-sticker", 443., 26., 99., 99.);
     c.entity(sticker).insert(Sticker);
     if access.as_ref().is_some_and(|a| a.busy) {
@@ -1563,6 +1689,10 @@ fn rebuild(
                 ),
             ));
             }
+        }
+        Page::Settings if native_settings=>{settings_pages::draw(&mut c,p,&a,&s,lang,display.as_deref(),controls.as_deref(),settings.as_deref(),details.as_deref().copied(),actual_audio.is_some(),actual_language.is_some(),&mut buttons);}
+        Page::Display|Page::Graphics|Page::GraphicsDetails|Page::Accessibility|Page::Controls|Page::ControlMouse|Page::ControlPad|Page::Bindings=>{
+            settings_pages::draw(&mut c,p,&a,&s,lang,display.as_deref(),controls.as_deref(),settings.as_deref(),details.as_deref().copied(),actual_audio.is_some(),actual_language.is_some(),&mut buttons);
         }
         Page::Settings => {
             text(
@@ -2056,7 +2186,7 @@ fn rebuild(
 fn update_graphics_status(state:Res<FieldState>,settings:Option<Res<ForestBookSettings>>,
     status:Option<Res<ForestBookGraphicsStatus>>,language:Option<Res<ForestBookLanguage>>,
     mut labels:Query<(&mut Text,&mut TextFont),With<GraphicsStatusText>>) {
-    if state.hidden||state.page!=Page::Settings{return;}
+    if state.hidden||!matches!(state.page,Page::Settings|Page::Graphics){return;}
     let lang=language.as_ref().map_or(Language::De,|v|v.0);
     let current=status.as_deref().copied().filter(|r|settings.as_ref().is_some_and(|s|s.graphics==r.graphics));
     let (value,size)=if !state.notice.is_empty(){(state.notice.clone(),23.)}

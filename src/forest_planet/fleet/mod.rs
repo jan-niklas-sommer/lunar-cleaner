@@ -2,6 +2,7 @@
 //! streamer, economy and frost surface live for the whole session.
 use super::*;
 use crate::fleet_profiles::{FleetProfiles,VehicleProfile,FleetResearchFactors};
+use crate::control_settings::{ControlAction as A,ControlSettings};
 mod art;
 mod audio;
 mod authority;
@@ -437,7 +438,13 @@ impl Fleet {
     }
     /// The one ordinary Fleet controller's input edge, checked before the
     /// native owner chooses between foot control and its external seat frame.
-    pub fn requests_unified_input(&self, keys: &ButtonInput<KeyCode>, pad: Option<&Gamepad>) -> bool {
+    pub fn requests_unified_input(&self, keys:&ButtonInput<KeyCode>, mouse:&ButtonInput<MouseButton>, pad:Option<&Gamepad>,settings:Option<&ControlSettings>) -> bool {
+        if let Some(s)=settings{
+            if s.blocked(){return self.driven||self.menu;}
+            let edge=|a|s.just_pressed(a,keys,mouse)||pad.is_some_and(|p|s.pad_just_pressed(a,p));
+            return self.driven||self.menu||s.pressed(A::FleetRecall,keys,mouse)||pad.is_some_and(|p|s.pad_pressed(A::FleetRecall,p))
+                ||[A::FleetGarage,A::FleetBoard,A::FleetSlot1,A::FleetSlot2,A::FleetSlot3,A::FleetSlot4,A::FleetSlot5].into_iter().any(edge);
+        }
         use GamepadButton as B;
         self.driven || self.menu || keys.pressed(KeyCode::KeyR)
             || [KeyCode::KeyG,KeyCode::KeyF,KeyCode::Digit1,KeyCode::Digit2,KeyCode::Digit3,
@@ -659,7 +666,7 @@ impl Fleet {
         pad: Option<&Gamepad>, cursor: &mut CursorOptions, dt: f64, focused: bool,
     ) -> bool {
         self.control_authority(play, pilot, world, stream, camera, keys, mouse, motion,
-            pad, cursor, dt, focused)
+            pad, cursor, dt, focused,None)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -677,6 +684,7 @@ impl Fleet {
         cursor: &mut CursorOptions,
         dt: f64,
         focused: bool,
+        settings:Option<&ControlSettings>,
     ) -> bool {
         use GamepadButton as B;
         use KeyCode::*;
@@ -687,16 +695,22 @@ impl Fleet {
             return self.driven || self.menu;
         }
         if !self.resolve_wood_mode(play.wood_mode()).is_available(){
-            let consumed=self.requests_unified_input(keys,pad);
+            let consumed=self.requests_unified_input(keys,mouse,pad,settings);
             self.stop_for_barrier();self.steer=0.;self.charging=false;self.recall=0.;self.work.stop();
             self.msg="HD-Baumkontakt wird geladen".into();
             return consumed;
         }
         let dt = dt.min(movement_settings().max_dt_s);
-        let hit = |k, b| keys.just_pressed(k) || pad.is_some_and(|p| p.just_pressed(b));
-        let button = |b| pad.is_some_and(|p| p.pressed(b));
-        let l = pad.map(Gamepad::left_stick).unwrap_or_default();
-        let r = pad.map(Gamepad::right_stick).unwrap_or_default();
+        let key_edge=|a,k|settings.map_or_else(||keys.just_pressed(k),|s|s.just_pressed(a,keys,mouse));
+        let held=|a,k|settings.map_or_else(||keys.pressed(k),|s|s.pressed(a,keys,mouse));
+        let pad_edge=|a,b|pad.is_some_and(|p|settings.map_or_else(||p.just_pressed(b),|s|s.pad_just_pressed(a,p)));
+        let hit=|a,k,b|key_edge(a,k)||pad_edge(a,b);
+        let button=|a,b|pad.is_some_and(|p|settings.map_or_else(||p.pressed(b),|s|s.pad_pressed(a,p)));
+        let (l,mut r)=pad.map(|p|settings.map_or_else(||(p.left_stick(),p.right_stick()),|s|s.sticks(p))).unwrap_or_default();
+        let invert=settings.is_some_and(|s|s.invert_y());
+        if let Some(s)=settings{r*=s.pad_look_sensitivity();if invert{r.y=-r.y;}}
+        let manual_edge=settings.map_or_else(||mouse.just_pressed(MouseButton::Left),|s|s.just_pressed(A::FleetHeat,keys,mouse));
+        let manual_held=settings.map_or_else(||mouse.pressed(MouseButton::Left),|s|s.pressed(A::FleetHeat,keys,mouse));
         if self.demo.is_some() {
             pilot.captured = true;
             if self.ready && stream.observers_ready() && world.center.is_some() && play.snow_ready() {
@@ -705,7 +719,7 @@ impl Fleet {
             self.camera(world, pilot, stream, camera, play);
             return true;
         }
-        if !focused {
+        if !focused||settings.is_some_and(|s|s.blocked()) {
             pilot.captured = false;
             cursor.visible = true;
             cursor.grab_mode = CursorGrabMode::None;
@@ -714,7 +728,7 @@ impl Fleet {
             self.stop_for_barrier();
             return self.driven;
         }
-        if keys.get_just_pressed().next().is_some() || mouse.just_pressed(MouseButton::Left) {
+        if keys.get_just_pressed().next().is_some() || manual_edge {
             self.gamepad = false
         }
         let pad_input = l != Vec2::ZERO
@@ -723,27 +737,26 @@ impl Fleet {
         if pad_input {
             self.gamepad = true
         }
-        let digit = [Digit1, Digit2, Digit3, Digit4, Digit5]
-            .iter()
-            .position(|k| keys.just_pressed(*k));
+        let digit=[(A::FleetSlot1,Digit1),(A::FleetSlot2,Digit2),(A::FleetSlot3,Digit3),(A::FleetSlot4,Digit4),(A::FleetSlot5,Digit5)]
+            .into_iter().position(|(a,k)|key_edge(a,k)||settings.is_some_and(|s|pad.is_some_and(|p|s.pad_just_pressed(a,p))));
         if !play.shop_open()
-            && (keys.just_pressed(KeyW)
+            && (key_edge(A::FleetForward,KeyW)
                 || self.driven
                     && self
                         .index
                         .is_some_and(|i| self.profiles.tiers[i].can_heat())
-                    && keys.just_pressed(KeyM)
+                    && key_edge(A::FleetHeatMode,KeyM)
                 || pad_input
-                || mouse.just_pressed(MouseButton::Left)
+                || manual_edge
                 || digit.is_some()
-                || keys.just_pressed(KeyG)
-                || keys.just_pressed(KeyF))
+                || key_edge(A::FleetGarage,KeyG)
+                || key_edge(A::FleetBoard,KeyF))
         {
             pilot.captured = true;
             cursor.visible = false;
             cursor.grab_mode = CursorGrabMode::Locked;
         }
-        if keys.just_pressed(Escape) || pad.is_some_and(|p| p.just_pressed(B::East)) {
+        if hit(if self.menu{A::MenuBack}else{A::FleetBack},Escape,B::East) {
             if self.menu {
                 self.menu = false;
                 self.msg.clear()
@@ -771,7 +784,7 @@ impl Fleet {
             && !play.fatal_visual();
         let aircraft_moving=self.index.is_some_and(|i|self.arcade_aircraft(i))&&self.driven
             &&(self.airborne_aircraft()||self.speed.abs()>0.05);
-        if hit(KeyG, B::Start) {
+        if hit(A::FleetGarage,KeyG,B::Start) {
             if aircraft_moving&&!self.menu{self.msg="Erst landen und anhalten".into();}
             else{
                 self.menu = !self.menu;
@@ -792,15 +805,15 @@ impl Fleet {
         if self.menu {
             self.work.stop();
             self.stop_for_barrier();
-            if hit(ArrowUp, B::DPadUp) {
+            if hit(A::MenuUp,ArrowUp,B::DPadUp) {
                 self.choice = (self.choice + 4) % 5;
                 self.msg.clear()
             }
-            if hit(ArrowDown, B::DPadDown) {
+            if hit(A::MenuDown,ArrowDown,B::DPadDown) {
                 self.choice = (self.choice + 1) % 5;
                 self.msg.clear()
             }
-            if hit(Enter, B::South) {
+            if hit(A::MenuActivate,Enter,B::South) {
                 if let Err(e) = self.board(self.choice, pilot, play, world) {
                     self.msg = e
                 }
@@ -808,7 +821,7 @@ impl Fleet {
             if self.menu {
                 return true;
             }
-        } else if hit(KeyF, B::West) {
+        } else if hit(A::FleetBoard,KeyF,B::West) {
             if self.driven {
                 match self.dismount(world, play) {
                     Err(e) => self.msg = e,
@@ -834,7 +847,7 @@ impl Fleet {
                 return true;
             }
         }
-        if pilot.captured && (keys.pressed(KeyR) || button(B::Select)) {
+        if pilot.captured && (held(A::FleetRecall,KeyR)||button(A::FleetRecall,B::Select)) {
             if self.unified&&self.index.is_some()&&!self.driven&&!play.foot_grounded(){
                 // Recall of an owned parked vehicle also enters its driver
                 // seat in this existing route. No bypass of real foot support.
@@ -907,7 +920,7 @@ impl Fleet {
         if !can_heat {
             self.work.switch(Mode::Off);
         }
-        if can_heat && hit(KeyM, B::North) {
+        if can_heat && hit(A::FleetHeatMode,KeyM,B::North) {
             let mode = self.work.mode.next();
             self.work.switch(mode);
             if i != UFO && mode == Mode::Manual {
@@ -919,11 +932,11 @@ impl Fleet {
             }
             self.msg.clear()
         }
-        if can_heat && hit(KeyX, B::DPadDown) {
+        if can_heat && hit(A::FleetHeatOff,KeyX,B::DPadDown) {
             self.work.switch(Mode::Off);
             self.msg.clear()
         }
-        if !self.profiles.energy_free_players() && hit(KeyL, B::DPadUp) {
+        if !self.profiles.energy_free_players() && hit(A::FleetCharge,KeyL,B::DPadUp) {
             if self.unified {
                 if self.charging {self.charging=false;self.msg.clear();}
                 else {match self.field_charge(world,play.frost(),play.paid_obstacles(),self.resolve_wood_mode(play.wood_mode())) {
@@ -941,22 +954,23 @@ impl Fleet {
                 self.work.switch(Mode::Off);
             }
         }
-        let axis = |a, b| f64::from(keys.pressed(a) as i32 - keys.pressed(b) as i32);
+        let axis=|a,k,b,l|f64::from(held(a,k) as i32-held(b,l) as i32);
         let linked = can_heat && i != UFO && self.work.mode == Mode::Manual;
-        let mouse_delta = motion.as_dvec2() * self.profiles.manual_mouse_rad_px;
+        let mut mouse_delta=motion.as_dvec2()*self.profiles.manual_mouse_rad_px*f64::from(settings.map_or(1.,|s|s.mouse_sensitivity()));
+        if invert{mouse_delta.y=-mouse_delta.y;}
         let slew = self.profiles.manual_slew_rad_s * dt;
         if pilot.captured && !linked {
             self.orbit = wrap_yaw(self.orbit + mouse_delta.x + r.x as f64 * slew);
             self.tilt = (self.tilt + mouse_delta.y - r.y as f64 * slew).clamp(-0.25, 0.82);
         }
-        let swap_view = hit(KeyV, B::DPadRight);
+        let swap_view = hit(A::FleetView,KeyV,B::DPadRight);
         if swap_view {
             self.cockpit = !self.cockpit;
         }
         if self.cockpit && !linked {
             self.orbit = self.orbit.clamp(-1.35, 1.35);
         }
-        if swap_view && !linked || hit(KeyC, B::LeftThumb) {
+        if swap_view && !linked || hit(A::FleetRecenter,KeyC,B::LeftThumb) {
             self.orbit = 0.;
             self.tilt = 0.;
             if linked {
@@ -967,17 +981,16 @@ impl Fleet {
         let pitch_keys=self.profiles.cessna_flight().filter(|_|self.arcade_aircraft(i)).map(|c|(c.pitch_up.key_code(),c.pitch_down.key_code()))
             .or_else(||self.profiles.road_suspension(i).filter(|_|self.unified).map(|c|(c.pitch_up.key_code(),c.pitch_down.key_code())))
             .unwrap_or((Space,ControlLeft));
+        let flight_pitch=self.arcade_aircraft(i)||self.unified&&self.profiles.road_suspension(i).is_some();
+        let (up,down)=if flight_pitch{(A::FlightClimb,A::FlightDescend)}else{(A::FleetClimb,A::FleetDescend)};
         let mut input = Controls {
-            drive: (axis(KeyW, KeyS) + l.y as f64).clamp(-1., 1.),
-            steer: (axis(KeyD, KeyA) + l.x as f64).clamp(-1., 1.),
-            climb: (axis(pitch_keys.0,pitch_keys.1)
-                + f64::from(button(B::RightTrigger) as i32 - button(B::LeftTrigger) as i32))
-            .clamp(-1., 1.),
-            manual: can_heat
-                && (mouse.pressed(MouseButton::Left) && !mouse.just_pressed(MouseButton::Left)
-                    || button(B::RightTrigger2)),
-            lateral: axis(ArrowRight, ArrowLeft),
-            reach: axis(ArrowUp, ArrowDown),
+            drive: (axis(A::FleetForward,KeyW,A::FleetBackward,KeyS)+l.y as f64).clamp(-1.,1.),
+            steer: (axis(A::FleetRight,KeyD,A::FleetLeft,KeyA)+l.x as f64).clamp(-1.,1.),
+            climb: (axis(up,pitch_keys.0,down,pitch_keys.1)
+                + f64::from(button(up,B::RightTrigger) as i32-button(down,B::LeftTrigger) as i32)).clamp(-1.,1.),
+            manual: can_heat&&(manual_held&&!manual_edge||button(A::FleetHeat,B::RightTrigger2)),
+            lateral: axis(A::FleetAimRight,ArrowRight,A::FleetAimLeft,ArrowLeft),
+            reach: axis(A::FleetAimUp,ArrowUp,A::FleetAimDown,ArrowDown),
         };
         if linked && slew > 0. {
             input.lateral += mouse_delta.x / slew + r.x as f64;

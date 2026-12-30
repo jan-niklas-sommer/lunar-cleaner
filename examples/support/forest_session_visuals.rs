@@ -246,17 +246,37 @@ pub(super) fn apply_visor_frost(world:&mut World,enabled:bool)->Result<(),String
     });
     Ok(())
 }
-pub(super) fn apply_graphics(world:&mut World,level:cozy_menu::ForestGraphicsLevel)->Result<(),String> {
-    let profile=world.get_resource::<NativeVisualRig>().ok_or("Kein aktives Grafikprofil.")?;
-    if !world.contains_resource::<GlobalWaterSettings>() {return Err("Wasserprofil nicht verfuegbar.".into());}
-    let (quality,water_quality)=match level {
+fn quality_pair(level:cozy_menu::ForestGraphicsLevel)->(CozyQuality,GlobalWaterQuality){
+    match level{
         cozy_menu::ForestGraphicsLevel::Low=>(CozyQuality::Low,GlobalWaterQuality::Low),
         cozy_menu::ForestGraphicsLevel::Balanced=>(CozyQuality::Balanced,GlobalWaterQuality::Medium),
         cozy_menu::ForestGraphicsLevel::High=>(CozyQuality::High,GlobalWaterQuality::High),
-    };
-    if profile.options.quality==quality&&world.resource::<GlobalWaterSettings>().quality==water_quality {sync_paint_profile(world);return Ok(());}
-    let mut options=profile.options;
-    options.quality=quality; // preserve the actual existing capability gate; do not make High SSAO verified
+    }
+}
+/// Exact actual applied camera/key-light details, not a graphics wish. The
+/// unapproved SSAO candidate can never make a device capability true.
+pub(super) fn graphics_details_read(world:&mut World)->Option<cozy_menu::ForestGraphicsDetails>{
+    let options=world.get_resource::<NativeVisualRig>()?.options;
+    let camera={let mut q=world.query_filtered::<Entity,(With<GlobalCamera>,With<Camera3d>)>();q.single(world).ok()?};
+    let shadows={let mut q=world.query_filtered::<&DirectionalLight,With<NativeVisualSun>>();q.single(world).ok()?.shadow_maps_enabled};
+    let distance_fog=world.get::<bevy::pbr::DistanceFog>(camera).is_some();
+    let bloom=world.get::<bevy::post_process::bloom::Bloom>(camera).is_some();
+    if shadows!=options.shadows||distance_fog!=options.distance_fog||bloom!=(options.bloom&&options.quality!=CozyQuality::Low){return None;}
+    let ssao=if options.ssao_verified&&options.quality==CozyQuality::High{
+        let actual=world.get::<bevy::pbr::ScreenSpaceAmbientOcclusion>(camera).is_some();
+        if actual!=options.use_ssao(){return None;}Some(actual)
+    }else{None};
+    Some(cozy_menu::ForestGraphicsDetails{shadows,distance_fog,bloom,ssao})
+}
+pub(super) fn graphics_preferences_read(world:&mut World)->Option<native_settings_store::SavedGraphicsPreferences>{
+    let level=settings_read(world)?.graphics;
+    let details=graphics_details_read(world)?;
+    Some(native_settings_store::SavedGraphicsPreferences{level,shadows:details.shadows,distance_fog:details.distance_fog,bloom:details.bloom,ssao:details.ssao})
+}
+fn apply_visual_options(world:&mut World,options:CozyOptions,water_quality:GlobalWaterQuality)->Result<(),String>{
+    let profile=world.get_resource::<NativeVisualRig>().ok_or("Kein aktives Grafikprofil.")?;
+    if !world.contains_resource::<GlobalWaterSettings>(){return Err("Wasserprofil nicht verfuegbar.".into());}
+    if options.ssao_verified!=profile.options.ssao_verified{return Err("SSAO capability cannot be changed by UI".into());}
     let effective=world.get_resource::<NativeVisualSession>().and_then(|v|v.rig()).unwrap_or(profile.rig);
     let frame=world.resource::<Pilot>().frame;
     let mut cameras=world.query_filtered::<Entity,(With<GlobalCamera>,With<Camera3d>)>();
@@ -266,12 +286,41 @@ pub(super) fn apply_graphics(world:&mut World,level:cozy_menu::ForestGraphicsLev
     // Preflight the existing rig/pose before changing any applied settings.
     let bundle=effective.sun_bundle(frame,options).map_err(str::to_owned)?;
     {let mut commands=world.commands();global_lighting::configure_camera(&mut commands,camera,options,&effective).map_err(str::to_owned)?;}
-    world.flush(); // actual existing camera component commands, no fabricated UI acknowledgement
+    world.flush();
     world.entity_mut(sun).insert(bundle);
     world.resource_mut::<GlobalWaterSettings>().quality=water_quality;
     world.resource_mut::<NativeVisualRig>().options=options;
     sync_paint_profile(world);
+    if graphics_details_read(world).is_none(){return Err("Grafik-Komponenten nicht aktuell bestaetigt.".into());}
     Ok(())
+}
+pub(super) fn apply_graphics(world:&mut World,level:cozy_menu::ForestGraphicsLevel)->Result<(),String>{
+    let mut options=world.get_resource::<NativeVisualRig>().ok_or("Kein aktives Grafikprofil.")?.options;
+    let (quality,water_quality)=quality_pair(level);
+    if options.quality==quality&&world.get_resource::<GlobalWaterSettings>().is_some_and(|s|s.quality==water_quality)
+        &&graphics_details_read(world).is_some(){sync_paint_profile(world);return Ok(());}
+    options.quality=quality; // never change verified hardware capability.
+    apply_visual_options(world,options,water_quality)
+}
+pub(super) fn apply_graphics_detail(world:&mut World,detail:cozy_menu::ForestGraphicsDetail,enabled:bool)->Result<(),String>{
+    use cozy_menu::ForestGraphicsDetail as D;
+    let mut options=world.get_resource::<NativeVisualRig>().ok_or("Kein aktives Grafikprofil.")?.options;
+    let water=world.get_resource::<GlobalWaterSettings>().ok_or("Wasserprofil nicht verfuegbar.")?.quality;
+    match detail{
+        D::Shadows=>options.shadows=enabled,
+        D::DistanceFog=>options.distance_fog=enabled,
+        D::Bloom=>{if enabled&&options.quality==CozyQuality::Low{return Err("Bloom braucht Normal oder Hoch.".into());}options.bloom=enabled;},
+        D::Ssao=>{if !options.ssao_verified||options.quality!=CozyQuality::High{return Err("SSAO: aktuelle native Geraetefreigabe fehlt.".into());}options.ssao=enabled;},
+    }
+    apply_visual_options(world,options,water)
+}
+pub(super) fn restore_graphics(world:&mut World,saved:native_settings_store::SavedGraphicsPreferences)->Result<(),String>{
+    let mut options=world.get_resource::<NativeVisualRig>().ok_or("Kein aktives Grafikprofil.")?.options;
+    let (quality,water)=quality_pair(saved.level);
+    options.quality=quality;options.shadows=saved.shadows;options.distance_fog=saved.distance_fog;options.bloom=saved.bloom;
+    // A previous confirmed preference is not a new hardware proof.
+    options.ssao=saved.ssao.unwrap_or(false)&&options.ssao_verified&&quality==CozyQuality::High;
+    apply_visual_options(world,options,water)
 }
 pub(super) fn apply_master(world:&mut World,percent:u8)->Result<(),String> {
     if percent>100 {return Err("Ungueltige Master-Lautstaerke.".into());}

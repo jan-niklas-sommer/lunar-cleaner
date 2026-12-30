@@ -4,7 +4,7 @@
 use super::*;
 use bevy::{
     camera::{Hdr,Exposure,Viewport,RenderTarget,ClearColorConfig,visibility::RenderLayers},
-    core_pipeline::tonemapping::Tonemapping,light::Skybox,pbr::DistanceFog,
+    core_pipeline::tonemapping::Tonemapping,light::Skybox,pbr::DistanceFog,post_process::bloom::Bloom,
     render::view::{ColorGrading,Msaa},ui::UiTargetCamera,window::WindowRef,
 };
 use global_player_avatar::{GlobalPlayerAvatar,HOST_BODY_ASSET,GUEST_BODY_ASSET};
@@ -43,7 +43,7 @@ struct PrimaryRead{
     entity:Entity,window:Entity,size:UVec2,perspective:PerspectiveProjection,
     order:isize,viewport:Option<Viewport>,layers:Option<RenderLayers>,
     clear:ClearColorConfig,hdr:bool,msaa:Option<Msaa>,tone:Option<Tonemapping>,
-    exposure:Option<Exposure>,grading:Option<ColorGrading>,fog:Option<DistanceFog>,sky:Option<Skybox>,
+    exposure:Option<Exposure>,grading:Option<ColorGrading>,fog:Option<DistanceFog>,sky:Option<Skybox>,bloom:Option<Bloom>,
 }
 fn targets_window(target:&RenderTarget,window:Entity)->bool{
     matches!(target,RenderTarget::Window(WindowRef::Primary))
@@ -78,7 +78,7 @@ impl PrimaryRead{
             hdr:world.get::<Hdr>(entity).is_some(),msaa:world.get::<Msaa>(entity).copied(),
             tone:world.get::<Tonemapping>(entity).copied(),exposure:world.get::<Exposure>(entity).cloned(),
             grading:world.get::<ColorGrading>(entity).cloned(),fog:world.get::<DistanceFog>(entity).cloned(),
-            sky:world.get::<Skybox>(entity).cloned()})
+            sky:world.get::<Skybox>(entity).cloned(),bloom:world.get::<Bloom>(entity).cloned()})
     }
 }
 fn split_viewports(size:UVec2)->Option<(Viewport,Viewport)>{
@@ -385,6 +385,9 @@ impl SplitState{
             if let Some(value)=primary.exposure{entity.insert(value);}
             if let Some(value)=primary.grading{entity.insert(value);}
             if let Some(value)=primary.fog{entity.insert(value);}else{entity.remove::<DistanceFog>();}
+            if let Some(value)=primary.bloom.filter(|_|primary.hdr&&view.controls_ready){
+                entity.insert(value);
+            }else{entity.remove::<Bloom>();}
             // Same actual cubemap handle; no other sky generator or lighting authority.
             if let Some(value)=primary.sky.filter(|_|view.controls_ready){entity.insert(value);}else{entity.remove::<Skybox>();}
         }

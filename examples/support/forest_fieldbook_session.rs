@@ -711,7 +711,9 @@ fn register(app:&mut App) {
     native_audio::sync_book_settings(app.world_mut());
     native_interface::install(app);
 }
-fn open_book_key(keys:Res<ButtonInput<KeyCode>>,mut state:ResMut<FieldState>,mut owner:ResMut<NativeBookController>,play:Option<Res<NativeSessionPlay>>,map:Res<native_interface::NativeMapFrame>,mut cues:ResMut<native_audio::MenuQueue>,mut pad_lock:ResMut<cozy_menu::ForestPadTransitionLock>,fleet:Option<Res<fleet::Fleet>>,language:Res<cozy_menu::ForestBookLanguage>) {
+fn open_book_key(keys:Res<ButtonInput<KeyCode>>,mut state:ResMut<FieldState>,mut owner:ResMut<NativeBookController>,play:Option<Res<NativeSessionPlay>>,map:Res<native_interface::NativeMapFrame>,settings:Option<Res<control_settings::ControlSettings>>,mut cues:ResMut<native_audio::MenuQueue>,mut pad_lock:ResMut<cozy_menu::ForestPadTransitionLock>,fleet:Option<Res<fleet::Fleet>>,language:Res<cozy_menu::ForestBookLanguage>) {
+    // The configured native central map/input owner consumes semantic actions.
+    if settings.is_some(){return;}
     if play.as_ref().is_some_and(|p|p.bridge.local_split_selected()) {
         // Escape/Start belong to individual players; F10 opens the explicit
         // shared save/leave/settings sheet. This does not grant P2 a shop or car.
@@ -1509,8 +1511,28 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             }
             Ok(())
         }
-        Intent::Forest(ForestBookIntent::SetGraphics(level)) if !hidden&&page==Page::Settings&&!owner.waiting_guest=>{
-            native_visuals::apply_graphics(world,level)?;
+        Intent::Forest(ForestBookIntent::Display(command)) if !hidden&&page==Page::Display&&!owner.waiting_guest&&!book_busy=>{
+            native_display::command(world,command)?;owner.suppress_input=true;release_capture(world);
+            native_audio::menu_cue(world,MenuCue::Activate);Ok(())
+        }
+        Intent::Forest(ForestBookIntent::Controls(command)) if !hidden&&matches!(page,Page::Controls|Page::ControlMouse|Page::ControlPad|Page::Bindings)&&!owner.waiting_guest&&!book_busy=>{
+            use control_settings::ControlCommand as C;
+            let allowed=match &command{
+                C::BeginCapture{..}|C::CancelCapture=>page==Page::Bindings,
+                C::Reset=>matches!(page,Page::Controls|Page::Bindings),C::SetInputMethod(_)=>page==Page::Controls,
+                C::SetMouseSensitivity(_)|C::SetInvertY(_)=>page==Page::ControlMouse,
+                C::SetPadDeadzone(_)|C::SetPadLookSensitivity(_)|C::SetSwapSticks(_)=>page==Page::ControlPad,
+            };
+            if !allowed{return Err("Steuerungsaktion passt nicht zur aktuell sichtbaren Seite.".into());}
+            native_apply_control_command(world,command)?;owner.suppress_input=true;release_capture(world);
+            native_audio::menu_cue(world,MenuCue::Activate);Ok(())
+        }
+        Intent::Forest(ForestBookIntent::SetGraphicsDetail{detail,enabled}) if !hidden&&page==Page::GraphicsDetails&&!owner.waiting_guest&&!book_busy=>{
+            native_visuals::apply_graphics_detail(world,detail,enabled)?;native_graphics_preference_changed(world);
+            native_audio::menu_cue(world,MenuCue::Activate);Ok(())
+        }
+        Intent::Forest(ForestBookIntent::SetGraphics(level)) if !hidden&&matches!(page,Page::Settings|Page::Graphics)&&!owner.waiting_guest&&!book_busy=>{
+            native_visuals::apply_graphics(world,level)?;native_graphics_preference_changed(world);
             native_audio::menu_cue(world,MenuCue::Activate);Ok(())
         }
         Intent::Forest(ForestBookIntent::SetMasterVolume(percent)) if !hidden&&page==Page::Audio&&!owner.waiting_guest&&!book_busy=>{
@@ -1526,12 +1548,12 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             native_visuals::apply_master(world,percent)?;
             native_audio::menu_cue(world,MenuCue::Activate);Ok(())
         }
-        Intent::Forest(ForestBookIntent::SetVisorFrost(enabled)) if !hidden&&page==Page::Settings&&!owner.waiting_guest=>{
+        Intent::Forest(ForestBookIntent::SetVisorFrost(enabled)) if !hidden&&matches!(page,Page::Settings|Page::Accessibility)&&!owner.waiting_guest=>{
             native_visuals::apply_visor_frost(world,enabled)?;
             world.resource_mut::<FieldState>().notice.clear();
             native_audio::menu_cue(world,MenuCue::Activate);Ok(())
         }
-        Intent::Forest(ForestBookIntent::SetLanguage(language)) if !hidden&&page==Page::Settings&&!owner.waiting_guest=>{
+        Intent::Forest(ForestBookIntent::SetLanguage(language)) if !hidden&&matches!(page,Page::Settings|Page::Accessibility)&&!owner.waiting_guest=>{
             // Actual persisted/read-back selection (if explicitly configured)
             // drives the existing Resource. Leave the prior choice untouched
             // on error; the existing settings/error path then reports it.
@@ -2151,6 +2173,10 @@ pub(super) fn book_sync(world:&mut World) {
                 else {world.insert_resource(settings);}
             }
             None=>{world.remove_resource::<cozy_menu::ForestBookSettings>();}
+        }
+        match native_visuals::graphics_details_read(world){
+            Some(value)=>if let Some(mut old)=world.get_resource_mut::<cozy_menu::ForestGraphicsDetails>(){old.set_if_neq(value);}else{world.insert_resource(value);},
+            None=>{world.remove_resource::<cozy_menu::ForestGraphicsDetails>();}
         }
         graphics_status::sync_book_status(world);
         native_audio::sync_book_settings(world);

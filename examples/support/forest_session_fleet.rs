@@ -309,14 +309,14 @@ impl NativeFleetFrame {
     /// map, focus and existing native stamp/scene gates. A seated modal still
     /// owns local input, but never acquires a vehicle work offer.
     pub fn reserve_input(&mut self, play:&NativeSessionPlay, fleet:&mut Fleet,
-        pilot:&Pilot, keys:&ButtonInput<KeyCode>, accepted_pad:Option<(Entity,&Gamepad)>,
-        modal_clear:bool, ready:bool) -> bool {
+        pilot:&Pilot, keys:&ButtonInput<KeyCode>,mouse:&ButtonInput<MouseButton>,accepted_pad:Option<(Entity,&Gamepad)>,
+        settings:Option<&control_settings::ControlSettings>,modal_clear:bool,ready:bool)->bool {
         self.reset_frame();
         if !self.is_active(play) {
             if self.active.is_some() { fleet.suspend_unified_controls(); }
             return self.owns_seat(play,fleet);
         }
-        let requested=fleet.requests_unified_input(keys,accepted_pad.map(|(_,pad)|pad));
+        let requested=fleet.requests_unified_input(keys,mouse,accepted_pad.map(|(_,pad)|pad),settings);
         let hd_seat_ready=fleet.hd_wood_world().is_none()||!fleet.seated()||self.seat_ready.is_some_and(|stamp|
             fleet.hd_wood_world()==Some(stamp.world)&&fleet.wood_pose_key()==Some(stamp.pose)
                 &&play.bridge.source_sequence()==Some(stamp.source)&&stamp.view.frame==pilot.frame&&pilot.dir.distance_squared(stamp.view.observer)<=1e-20);
@@ -1139,8 +1139,8 @@ fn control_confirmed(mut gate:ResMut<NativeFleetFrame>,mut fleet:ResMut<Fleet>,
     hd_rows:(Option<Res<GlobalDecorBridge>>,Option<Res<VerifiedOwnerTreeBank>>,Option<Res<NativeOwnerTreeCollision>>,
         Option<Res<VerifiedHdFleetModelBank>>,Option<Res<NativeFleetOriginals>>),
     mut camera:Single<(&mut Transform,&mut Camera),With<GlobalCamera>>,
-    keys:Res<ButtonInput<KeyCode>>,mouse:Res<ButtonInput<MouseButton>>,
-    motion:Res<AccumulatedMouseMotion>,pads:Query<&Gamepad>,
+    (keys,mouse,motion,settings,input_gate):(Res<ButtonInput<KeyCode>>,Res<ButtonInput<MouseButton>>,Res<AccumulatedMouseMotion>,
+        Option<Res<control_settings::ControlSettings>>,Option<Res<NativeControlGate>>),pads:Query<&Gamepad>,
     mut cursor:Single<&mut CursorOptions,With<PrimaryWindow>>,window:Single<&Window,With<PrimaryWindow>>) {
     gate.work=None;
     if propagate_owner_fault(&mut play,&owner) {
@@ -1150,7 +1150,8 @@ fn control_confirmed(mut gate:ResMut<NativeFleetFrame>,mut fleet:ResMut<Fleet>,
         return;
     }
     let Some((frame,published,pad))=gate.control.take() else {return;};
-    if !gate.can_work(&play) || !owner_current(&play,&owner,frame)
+    if !gate.can_work(&play) || !owner_current(&play,&owner,frame)||play.bridge.local_split_selected()
+        ||settings.as_ref().is_some_and(|s|s.blocked())||input_gate.as_ref().is_some_and(|g|g.blocked())
         || play.object_scene_frame!=Some(published) || pilot.frame!=published
         || !stream.observers_ready() || view.center.is_none() || !window.focused {
         fleet.suspend_unified_controls();return;
@@ -1166,8 +1167,12 @@ fn control_confirmed(mut gate:ResMut<NativeFleetFrame>,mut fleet:ResMut<Fleet>,
     let mut authority=Authority {play:&mut play,owner:&mut owner,frame,view:&view,paid,
         hd_expected:selected,wood,wet:None,replaced_foot:false,purchase_admission:None};
     if !authority.valid() {fleet.suspend_unified_controls();return;}
+    let empty_keys=ButtonInput::<KeyCode>::default();let empty_mouse=ButtonInput::<MouseButton>::default();
+    let keyboard=settings.as_ref().is_none_or(|s|s.allows_keyboard());
+    let accepted_pad=pad.filter(|_|settings.as_ref().is_none_or(|s|s.allows_pad())).and_then(|id|pads.get(id).ok());
     let consumed=fleet.control_authority(&mut authority,&mut pilot,&view,&mut stream,&mut camera.0,
-        &keys,&mouse,motion.delta,pad.and_then(|id|pads.get(id).ok()),&mut cursor,frame.simulated_dt_s,window.focused);
+        if keyboard{&keys}else{&empty_keys},if keyboard{&mouse}else{&empty_mouse},if keyboard{motion.delta}else{Vec2::ZERO},
+        accepted_pad,&mut cursor,frame.simulated_dt_s,window.focused,settings.as_deref());
     // One actual selected-menu quote from the same before-stream bound read.
     // Do not repeatedly query a stale PostUpdate prefix in the old HUD paint.
     if let Some(read)=authority.wood.as_ref().filter(|r|fleet.garage_open()&&pilot.frame==r.view.frame&&pilot.dir.distance_squared(r.view.observer)<=1e-20){

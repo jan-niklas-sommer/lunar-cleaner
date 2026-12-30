@@ -468,6 +468,14 @@ $v19=$localSplit -or $selected -ceq 'CompactExtendedHdCombinedGeneratorV19'
     $audioFile=Join-Path $saveDir 'audio.forest-audio'
     No-Reparse $audioFile
     if((Test-Path -LiteralPath $audioFile) -and !(Test-Path -LiteralPath $audioFile -PathType Leaf)){throw 'Candidate private audio preference is nonregular.'}
+    # E293/E294 preferences are package/user-local, shared by this package's
+    # three world sizes, and wholly separate from any checkpoint/invitation.
+    $displayFile=Join-Path $saveDir 'display.forest-display'
+    $controlsFile=Join-Path $saveDir 'controls.forest-controls'
+    foreach($pref in @($displayFile,$controlsFile)){
+        No-Reparse $pref
+        if((Test-Path -LiteralPath $pref) -and !(Test-Path -LiteralPath $pref -PathType Leaf)){throw 'Candidate private display/control preference is nonregular.'}
+    }
     # Only mutate the child environment. Remove EVERY inherited FOREST_*
     # development/proof/network/save override, and supply one sealed route.
     $psi=[System.Diagnostics.ProcessStartInfo]::new()
@@ -557,6 +565,8 @@ $v19=$localSplit -or $selected -ceq 'CompactExtendedHdCombinedGeneratorV19'
     if(!$v15 -and !$v16 -and !$v17){$flags[$slotKey]=$slot}
     $flags['FOREST_BOOK_LANGUAGE_FILE']=$languageFile
     $flags['FOREST_BOOK_AUDIO_FILE']=$audioFile
+    $flags['FOREST_BOOK_DISPLAY_FILE']=$displayFile
+    $flags['FOREST_BOOK_CONTROLS_FILE']=$controlsFile
     foreach($key in $flags.Keys){$psi.EnvironmentVariables[$key]=[string]$flags[$key]}
     $launchedAutoJoin=$null -ne $pendingJoin
     $pendingJoin=$null

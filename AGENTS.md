@@ -2,6 +2,8 @@
 
 > **Bindende Entscheidung 28.12.2026:** [Waldplanet (ForestSurfaceV1)](docs/waldplanet.md) ist das einzige Hauptspiel. Voxel-/Volume-Architektur als Produkt verworfen und ausschließlich historisch archiviert, kein zweiter Modus. [Altticket-Zuordnung](docs/waldplanet-ticketmigration.md), [Konzeptregal](docs/waldplanet-konzeptregal.md). Einziger aktiver Zielgraph E250, erstes Ziel E247. Keine alten Aufträge/Reste neu starten.
 
+**Aktueller lokaler Arbeitsmodus (Auftraggeber 29./30.12.2026):** Auf Jans Rechner ausschließlich den einen bestehenden Checkout `C:\dev\lunar-cleaner` verwenden; keine zusätzlichen Git-Worktrees, Repo-Kopien oder Buildcaches. Der Hauptagent koordiniert getrennte Dateigrenzen und normal gepushte Featurebranches im selben Checkout; bei zentralen Schnittstellen serialisieren. Nur statische Quell-/Syntaxprüfung, schwere Compile-/CPU-/GPU-/Spiel-/Zweirechnertests gesammelt beim Kernteam nach tatsächlicher Prüfplanung. Diese aktuelle Regel hat Vorrang vor der allgemeinen Worktree-Regel unten, bis der Auftraggeber sie ändert.
+
 **Spielqualität hat Vorrang vor Durchsatz.** Der Prototyp ist integriert. Jetzt zählt, was Spieler tatsächlich sehen, hören, verstehen und steuern können. Parallelisierung spart Zeit, Abkürzungen bei Gestaltung und Abnahme sind tabu. Reine Planungsaufträge bleiben in den Dokumenten.
 
 ## Orientierung

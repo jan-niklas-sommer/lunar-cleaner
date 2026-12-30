@@ -37,6 +37,14 @@ mod native_split;
 mod native_split_input;
 #[path="support/forest_session_split_camera.rs"]
 mod native_split_camera;
+#[path="../src/forest_planet/control_settings.rs"]
+mod control_settings;
+#[path="support/forest_session_display.rs"]
+mod native_display;
+#[path="support/forest_session_settings_store.rs"]
+mod native_settings_store;
+use control_settings::{ControlAction,ControlSettings};
+
 #[path="../src/forest_planet/split_observers.rs"]
 mod split_observers;
 #[path = "support/forest_session_homebase.rs"]
@@ -1037,6 +1045,140 @@ impl NativeMouseLook {
     }
 }
 
+/// Same actual native input capture owner; no synthetic keyboard/pad events.
+#[derive(Resource,Default)]
+struct NativeControlGate{revision:u64,wait_neutral:bool,neutral_frames:u8,block_frame:bool,capture_pad:Option<Entity>}
+impl NativeControlGate{
+    fn blocked(&self)->bool{self.block_frame||self.wait_neutral}
+    fn invalidate(&mut self){self.wait_neutral=true;self.block_frame=true;self.neutral_frames=0;}
+}
+#[derive(Resource)]
+struct NativePreferenceState{
+    controls:native_settings_store::SettingsStore<ControlSettings>,
+    controls_body:String,controls_checked_revision:u64,
+    display:native_settings_store::SettingsStore<native_settings_store::SavedDisplayPreferences>,
+    accepted:native_settings_store::SavedDisplayPreferences,
+    graphics_restore:Option<native_settings_store::SavedGraphicsPreferences>,graphics_dirty:bool,
+    warning:Option<String>,
+}
+fn install_native_preferences(app:&mut App,prefs:&native_product::FieldbookPreferences)->Result<(),String>{
+    use native_settings_store::{SettingsStore,SavedDisplayPreferences};
+    let (control,controls,control_warning)=match prefs{
+        native_product::FieldbookPreferences::Candidate=>SettingsStore::<ControlSettings>::load_candidate()?,
+        native_product::FieldbookPreferences::Product{files,..}=>SettingsStore::<ControlSettings>::load_product(files.controls.clone())?,
+    };
+    let (saved,display,display_warning)=match prefs{
+        native_product::FieldbookPreferences::Candidate=>SettingsStore::<SavedDisplayPreferences>::load_candidate()?,
+        native_product::FieldbookPreferences::Product{files,..}=>SettingsStore::<SavedDisplayPreferences>::load_product(files.display.clone())?,
+    };
+    let control=control.unwrap_or_default();let accepted=saved.unwrap_or_default();
+    let state=NativePreferenceState{controls_body:control.to_toml()?,controls_checked_revision:control.revision(),controls,
+        display,graphics_restore:accepted.graphics,graphics_dirty:false,accepted:accepted.clone(),warning:control_warning.or(display_warning)};
+    let revision=control.revision();
+    native_display::install(app);
+    if let Some(value)=accepted.display{native_display::restore_preferred(app.world_mut(),value)?;}
+    app.insert_resource(control).insert_resource(NativeControlGate{revision,wait_neutral:true,block_frame:true,..default()}).insert_resource(state)
+        .add_systems(PreUpdate,native_control_capture.after(bevy::input::InputSystems).after(bevy::picking::PickingSystems::Hover).after(native_book::book_intents))
+        .add_systems(Update,native_preference_sync.after(native_book::book_sync));
+    Ok(())
+}
+fn native_control_capture(world:&mut World){
+    if !world.contains_resource::<ControlSettings>()||!world.contains_resource::<NativeControlGate>(){return;}
+    let focused={let mut q=world.query_filtered::<&Window,With<PrimaryWindow>>();q.single(world).ok().is_some_and(|w|w.focused)};
+    let relevant=world.resource::<ControlSettings>().blocked()||world.resource::<NativeControlGate>().blocked()
+        ||world.resource::<ControlSettings>().revision()!=world.resource::<NativeControlGate>().revision;
+    let capture=world.resource::<ControlSettings>().capture();
+    // The exact actual visible capture-cancel pointer never becomes a new
+    // MouseLeft assignment. Its press is consumed by the capture owner first.
+    if capture.is_some()&&world.resource::<ButtonInput<MouseButton>>().just_pressed(MouseButton::Left)
+        &&cozy_menu::capture_cancel_pointer(world){
+        let _=world.resource_mut::<ControlSettings>().apply(control_settings::ControlCommand::CancelCapture);
+    }
+    let pinned=world.resource::<NativeControlGate>().capture_pad;
+    if capture.is_some_and(|(_,d)|d==control_settings::BindingDevice::Gamepad)&&pinned.is_none_or(|id|world.get::<Gamepad>(id).is_none()){
+        let _=world.resource_mut::<ControlSettings>().apply(control_settings::ControlCommand::CancelCapture);
+    }
+    let pad_id=if world.resource::<ControlSettings>().blocked(){pinned}else if relevant{pinned.or_else(||native_interface::control_capture_pad(world))}else{None};
+    let (revision,was_blocked,blocked,neutral)=world.resource_scope(|w,mut settings:Mut<ControlSettings>|{
+        let was=settings.blocked();
+        let keys=w.resource::<ButtonInput<KeyCode>>();let mouse=w.resource::<ButtonInput<MouseButton>>();
+        let pad=pad_id.and_then(|id|w.get::<Gamepad>(id));
+        let neutral=keys.get_pressed().next().is_none()&&keys.get_just_pressed().next().is_none()
+            &&mouse.get_pressed().next().is_none()&&mouse.get_just_pressed().next().is_none()
+            &&pad.is_none_or(|p|{let (m,l)=settings.sticks(p);p.left_stick().is_finite()&&p.right_stick().is_finite()
+                &&p.get_pressed().next().is_none()&&p.get_just_pressed().next().is_none()&&m==Vec2::ZERO&&l==Vec2::ZERO
+                &&[bevy::input::gamepad::GamepadButton::LeftTrigger2,bevy::input::gamepad::GamepadButton::RightTrigger2]
+                    .into_iter().all(|b|p.get(b).is_none_or(|v|v.is_finite()&&v<=0.12))});
+        if was{let _=settings.observe_capture(keys,mouse,pad,focused);}
+        (settings.revision(),was,settings.blocked(),neutral)
+    });
+    let blocked_frame={let mut gate=world.resource_mut::<NativeControlGate>();
+        if gate.revision!=revision||was_blocked||blocked||!focused{gate.invalidate();gate.revision=revision;}
+        gate.block_frame=gate.wait_neutral||blocked;
+        if gate.wait_neutral&&!blocked&&focused&&neutral{
+            gate.neutral_frames=gate.neutral_frames.saturating_add(1);
+            if gate.neutral_frames>=2{gate.wait_neutral=false;gate.capture_pad=None;}
+        }else if gate.wait_neutral{gate.neutral_frames=0;}
+        gate.block_frame
+    };
+    if blocked_frame{
+        // Clear only the real collected physical edges after capture observed
+        // them, not held state, and never inject a synthetic remapped key.
+        world.resource_mut::<ButtonInput<KeyCode>>().clear();world.resource_mut::<ButtonInput<MouseButton>>().clear();
+        if let Some(mut p)=world.get_resource_mut::<NativeSessionPlay>(){p.queued=None;p.door_offer=false;p.revoke_jetpack_input();p.mouse_look.disarm();p.shop=false;}
+        if let Some(mut pilot)=world.get_resource_mut::<Pilot>(){pilot.captured=false;}
+        let mut q=world.query_filtered::<&mut CursorOptions,With<PrimaryWindow>>();
+        if let Ok(mut cursor)=q.single_mut(world){cursor.visible=true;cursor.grab_mode=CursorGrabMode::None;}
+    }
+}
+fn native_preference_sync(world:&mut World){
+    if !world.contains_resource::<NativePreferenceState>(){return;}
+    world.resource_scope(|w,mut state:Mut<NativePreferenceState>|{
+        if let Some(saved)=state.graphics_restore.filter(|_|native_visuals::graphics_preferences_read(w).is_some()){
+            state.graphics_restore=None;
+            if let Err(e)=native_visuals::restore_graphics(w,saved){state.warning=Some(format!("Grafik: {e}"));}
+        }
+        if let Some(s)=w.get_resource::<ControlSettings>().filter(|s|!s.blocked()&&s.revision()!=state.controls_checked_revision){
+            state.controls_checked_revision=s.revision();
+            match s.to_toml(){
+                Ok(actual) if actual!=state.controls_body=>{
+                    // Revision also counts cancelled capture and release; only
+                    // changed durable actual settings are ever persisted.
+                    state.controls_body=actual;
+                    if let Err(e)=state.controls.persist(s){state.warning=Some(e);}
+                },Ok(_)=>{},Err(e)=>state.warning=Some(e),
+            }
+        }
+        let mut accepted=state.accepted.clone();
+        if let Some(display)=native_display::preferred(w){accepted.display=Some(display);}
+        if state.graphics_dirty{
+            if let Some(graphics)=native_visuals::graphics_preferences_read(w){accepted.graphics=Some(graphics);state.graphics_dirty=false;}
+        }
+        if accepted!=state.accepted{
+            if let Err(e)=state.display.persist(&accepted){state.warning=Some(e);}
+            state.accepted=accepted;
+        }
+        if let Some(warning)=state.warning.take(){
+            if let Some(mut field)=w.get_resource_mut::<cozy_menu::FieldState>(){field.present_settings_notice(warning);}else{state.warning=Some(warning);}
+        }
+    });
+}
+fn native_apply_control_command(world:&mut World,command:control_settings::ControlCommand)->Result<(),String>{
+    use control_settings::{ControlCommand as C,BindingDevice};
+    let begin=matches!(&command,C::BeginCapture{..});
+    let pad=if begin{native_interface::control_capture_pad(world)}else{None};
+    if matches!(&command,C::BeginCapture{device:BindingDevice::Gamepad,..})&&pad.is_none(){
+        return Err("Kein eindeutiger aktueller Controller fuer diese Belegung.".into());
+    }
+    world.get_resource_mut::<ControlSettings>().ok_or("Native Steuerung nicht verfuegbar")?.apply(command)?;
+    let mut gate=world.get_resource_mut::<NativeControlGate>().ok_or("Native Eingabesperre nicht verfuegbar")?;
+    gate.invalidate();if begin{gate.capture_pad=pad;}
+    Ok(())
+}
+fn native_graphics_preference_changed(world:&mut World){
+    if let Some(mut prefs)=world.get_resource_mut::<NativePreferenceState>(){prefs.graphics_dirty=true;prefs.graphics_restore=None;}
+}
+
 // Exact stationary capsule proof from the current real published HD scene.
 // This is read-only presentation/readiness, not a second movement owner.
 #[derive(Clone,Copy,Debug,PartialEq)]
@@ -2012,6 +2154,7 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
         );
     }
     if fieldbook {
+        install_native_preferences(&mut app,&fieldbook_preferences).expect("actual native local settings registration");
         native_product::install_fieldbook_session(&mut app,PathBuf::from(&root),start,initial_heading,visual_seed,weather_assets,
             fieldbook_preferences).expect("actual native fieldbook presentation/authority registration");
         // Same existing fieldbook/industry installation, only its explicit
@@ -2973,9 +3116,9 @@ fn native_session_input(
     map_frame: Option<Res<native_interface::NativeMapFrame>>,
     mut fleet_gate:Option<ResMut<native_fleet::NativeFleetFrame>>,
     mut fleet:Option<ResMut<fleet::Fleet>>,
-    (pads,decor,bank,hd,model_bank,models,combined_static,split):(Query<(Entity,&Gamepad)>,Option<Res<GlobalDecorBridge>>,Option<Res<VerifiedOwnerTreeBank>>,
+    (pads,decor,bank,hd,model_bank,models,combined_static,split,settings,input_gate):(Query<(Entity,&Gamepad)>,Option<Res<GlobalDecorBridge>>,Option<Res<VerifiedOwnerTreeBank>>,
         Option<Res<native_owner_trees::NativeOwnerTreeCollision>>,Option<Res<global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>>,
-        Option<Res<native_fleet::NativeFleetOriginals>>,Option<Res<native_hd_combined_activation::CombinedStaticRead>>,Option<Res<native_split_input::NativeSplitInput>>),
+        Option<Res<native_fleet::NativeFleetOriginals>>,Option<Res<native_hd_combined_activation::CombinedStaticRead>>,Option<Res<native_split_input::NativeSplitInput>>,Option<Res<ControlSettings>>,Option<Res<NativeControlGate>>),
 ) {
     // Never replay a physical E edge after a loading/modal/focus gap.
     play.door_offer=false;
@@ -3000,20 +3143,31 @@ fn native_session_input(
     let book_block=if let (Some(state),Some(book))=(book_state.as_deref(),book.as_deref_mut()) {
         !state.is_hidden()||book.consume_input_barrier()
     }else{false};
+    use ControlAction as A;
     let local_split=play.bridge.local_split_selected();
-    let use_keyboard=!local_split||split.as_ref().is_some_and(|s|s.primary_keyboard_mouse_enabled());
+    let capture_block=settings.as_ref().is_some_and(|s|s.blocked())||input_gate.as_ref().is_some_and(|g|g.blocked());
+    let use_keyboard=!capture_block&&if local_split{split.as_ref().is_some_and(|s|s.primary_keyboard_mouse_enabled())}else{settings.as_ref().is_none_or(|s|s.allows_keyboard())};
+    let use_pad=!capture_block&&if local_split{split.as_ref().is_some_and(|s|!s.primary_keyboard_mouse_enabled())}else{settings.as_ref().is_none_or(|s|s.allows_pad())};
     let split_paused=local_split&&split.as_ref().is_none_or(|s|s.primary_paused());
     let empty_keys=ButtonInput::<KeyCode>::default();let empty_mouse=ButtonInput::<MouseButton>::default();
-    let keys=if use_keyboard{&*keys}else{&empty_keys};
-    let mouse=if use_keyboard{&*mouse}else{&empty_mouse};
-    let map_blocks=map_frame.as_ref().is_some_and(|map|map.blocks_input())||split_paused;
-    let accepted_pad=map_frame.as_ref().and_then(|map|map.accepted_pad()).and_then(|entity|pads.get(entity).ok());
+    let keys=if use_keyboard{&*keys}else{&empty_keys};let mouse=if use_keyboard{&*mouse}else{&empty_mouse};
+    let held=|a,old:&[KeyCode]|settings.as_ref().map_or_else(||old.iter().any(|k|keys.pressed(*k)),|s|s.pressed(a,keys,mouse));
+    let edge=|a,old:&[KeyCode]|settings.as_ref().map_or_else(||old.iter().any(|k|keys.just_pressed(*k)),|s|s.just_pressed(a,keys,mouse));
+    let heat_edge=settings.as_ref().map_or_else(||mouse.just_pressed(MouseButton::Left),|s|s.just_pressed(A::Heat,keys,mouse));
+    let heat_held=settings.as_ref().map_or_else(||mouse.pressed(MouseButton::Left),|s|s.pressed(A::Heat,keys,mouse));
+    let map_blocks=map_frame.as_ref().is_some_and(|map|map.blocks_input())||split_paused||capture_block;
+    let accepted_pad=map_frame.as_ref().and_then(|map|map.accepted_pad()).filter(|_|use_pad).and_then(|entity|pads.get(entity).ok());
     let fleet_owns=if let (Some(gate),Some(fleet))=(fleet_gate.as_deref_mut(),fleet.as_deref_mut()) {
         // Initial split only has the proven paired foot envelope. No
         // private vehicle path may outrun the actual partner or take P2 input.
-        gate.reserve_input(&play,fleet,&pilot,if local_split{&empty_keys}else{keys},
-            if local_split{None}else{accepted_pad},!local_split&&!book_block&&!map_blocks&&window.focused,scene_ready)
+        gate.reserve_input(&play,fleet,&pilot,if local_split{&empty_keys}else{keys},if local_split{&empty_mouse}else{mouse},
+            if local_split{None}else{accepted_pad},settings.as_deref(),!local_split&&!book_block&&!map_blocks&&window.focused,scene_ready)
     }else{false};
+    if capture_block{
+        play.revoke_jetpack_input();play.mouse_look.disarm();pilot.captured=false;cursor.visible=true;cursor.grab_mode=CursorGrabMode::None;
+        play.queued=Some((ControlFrame{local:RuntimeInput{controls_enabled:false,..default()},simulation_paused:!scene_ready},time.delta_secs_f64()));
+        return;
+    }
     if let (Some(state),Some(book))=(book_state.as_deref(),book.as_deref_mut()) {
         if book_block {
             play.revoke_jetpack_input();
@@ -3045,8 +3199,8 @@ fn native_session_input(
         play.queued=Some((ControlFrame {local:RuntimeInput {controls_enabled:false,..default()},simulation_paused:!scene_ready},time.delta_secs_f64()));
         return;
     }
-    let pad=map_frame.as_ref().and_then(|map|map.gameplay_pad());
-    if !map_blocks && (mouse.just_pressed(MouseButton::Left)||pad.is_some_and(|p|p.wants_capture)) && !play.shop && window.focused {
+    let pad=map_frame.as_ref().and_then(|map|map.gameplay_pad()).filter(|_|use_pad);
+    if !map_blocks && (heat_edge||pad.is_some_and(|p|p.wants_capture)) && !play.shop && window.focused {
         // Repeated clicks (or active pad samples) must not ask the window
         // backend to reacquire the existing lock and recenter again.
         if !pilot.captured || !matches!(cursor.grab_mode, CursorGrabMode::Locked) {
@@ -3056,13 +3210,13 @@ fn native_session_input(
             cursor.grab_mode = CursorGrabMode::Locked;
         }
     }
-    if keys.just_pressed(KeyCode::Escape) || !window.focused || split_paused {
+    if edge(A::Pause,&[KeyCode::Escape]) || !window.focused || split_paused {
         play.shop = false;
         pilot.captured = false;
         cursor.visible = true;
         cursor.grab_mode = CursorGrabMode::None;
     }
-    if book_state.is_none() && keys.just_pressed(KeyCode::KeyB) && play.bridge.economy().is_some() {
+    if book_state.is_none() && edge(A::OpenShop,&[KeyCode::KeyB]) && play.bridge.economy().is_some() {
         play.shop = !play.shop;
         play.shop_cursor = play.bridge.economy().map_or(0, ForestEconomy::selected_index);
     }
@@ -3070,41 +3224,45 @@ fn native_session_input(
     if play.shop {
         let count = play.bridge.economy().map_or(0, |e| e.tools().len());
         if count > 0 {
-            if keys.just_pressed(KeyCode::ArrowDown) { play.shop_cursor = (play.shop_cursor + 1) % count; }
-            if keys.just_pressed(KeyCode::ArrowUp) { play.shop_cursor = (play.shop_cursor + count - 1) % count; }
-            if keys.just_pressed(KeyCode::Enter) { shop = Some(ShopAction::PurchaseAndSelect(play.shop_cursor)); }
+            if edge(A::MenuDown,&[KeyCode::ArrowDown]) { play.shop_cursor = (play.shop_cursor + 1) % count; }
+            if edge(A::MenuUp,&[KeyCode::ArrowUp]) { play.shop_cursor = (play.shop_cursor + count - 1) % count; }
+            if edge(A::MenuActivate,&[KeyCode::Enter]) { shop = Some(ShopAction::PurchaseAndSelect(play.shop_cursor)); }
         }
     }
     let enabled = scene_ready && pilot.captured && window.focused && !split_paused;
     let look_active = enabled && use_keyboard && !play.shop && !map_blocks
         && matches!(cursor.grab_mode, CursorGrabMode::Locked);
-    let (yaw_rad, pitch_rad) = play.mouse_look.sample(if use_keyboard{motion.delta}else{Vec2::ZERO}, look_active);
+    let mut look_delta=if use_keyboard{motion.delta}else{Vec2::ZERO};
+    if let Some(s)=settings.as_ref(){look_delta*=s.mouse_sensitivity();if s.invert_y(){look_delta.y=-look_delta.y;}}
+    let (yaw_rad,pitch_rad)=play.mouse_look.sample(look_delta,look_active);
     let input = RuntimeInput {
         movement: MovementInput {
-            forward: (keys.pressed(KeyCode::KeyW) as i32 - keys.pressed(KeyCode::KeyS) as i32) as f64,
-            right: (keys.pressed(KeyCode::KeyD) as i32 - keys.pressed(KeyCode::KeyA) as i32) as f64,
-            sprint: keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight),
-            crouch: keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight),
-            jump_pressed: keys.just_pressed(KeyCode::Space),
+            forward:f64::from(held(A::Forward,&[KeyCode::KeyW]) as i32-held(A::Backward,&[KeyCode::KeyS]) as i32),
+            right:f64::from(held(A::MoveRight,&[KeyCode::KeyD]) as i32-held(A::MoveLeft,&[KeyCode::KeyA]) as i32),
+            sprint:held(A::Sprint,&[KeyCode::ShiftLeft,KeyCode::ShiftRight]),
+            crouch:held(A::Crouch,&[KeyCode::ControlLeft,KeyCode::ControlRight]),
+            jump_pressed:edge(A::Jump,&[KeyCode::Space]),
             yaw_rad,
             pitch_rad,
         },
-        heat_held: enabled && mouse.pressed(MouseButton::Left) && !mouse.just_pressed(MouseButton::Left),
+        heat_held: enabled&&heat_held&&!heat_edge,
         controls_enabled: enabled, shop_open: play.shop, shop_allowed: enabled, shop,
     };
     // The map's central modal decision filters only local control. Keep the
     // same host/guest poll and never turn a local map into global pause.
     let input=pad.map_or(input,|p|p.merge_movement(input));
-    let input=if let Some(pad)=pad.filter(|_|input.controls_enabled&&!input.shop_open) {
-        // Bumpers can select already-owned supported catalog equipment via
-        // the existing authority. No implicit purchase or concurrent heat.
-        if let Some(e)=play.bridge.economy().filter(|_|pad.previous_tool||pad.next_tool) {
+    let previous=edge(A::PreviousTool,&[])||pad.is_some_and(|p|p.previous_tool);
+    let next_tool=edge(A::NextTool,&[])||pad.is_some_and(|p|p.next_tool);
+    let input=if input.controls_enabled&&!input.shop_open&&previous!=next_tool {
+        // Either actual bound device selects already-owned supported equipment
+        // via one existing authority. No implicit purchase or concurrent heat.
+        if let Some(e)=play.bridge.economy() {
             let count=e.tools().len();let selected=e.selected_index();
-            let next=(1..count).map(|offset|if pad.previous_tool {(selected+count-offset)%count}else{(selected+offset)%count})
+            let next=(1..count).map(|offset|if previous{(selected+count-offset)%count}else{(selected+offset)%count})
                 .find(|&index|e.is_owned(index)&&e.tools()[index].supported);
             next.map_or(input,|index|RuntimeInput {controls_enabled:false,shop_open:true,shop_allowed:true,
                 shop:Some(ShopAction::Select(index)),..default()})
-        }else if (pad.previous_tool||pad.next_tool)&&play.bridge.role()==SessionRole::Guest
+        }else if play.bridge.role()==SessionRole::Guest
             &&native_book::guest_shop_available(&play){
             // Real shared ownership/confirmed selected generation only. V9
             // stays direct-only; negotiated V10 exposes the whole approved
@@ -3112,7 +3270,7 @@ fn native_session_input(
             let next=play.controls.guest_equipment_read(&play.bridge).and_then(|read|{
                 let count=if play.bridge.guest_equipment_v10_status().1{transport::EQUIPMENT_COUNT}else{transport::DIRECT_COUNT};
                 let current=usize::from(read.snapshot.equipped.index);
-                (current<count).then(||(1..count).map(|offset|if pad.previous_tool{(current+count-offset)%count}else{(current+offset)%count})
+                (current<count).then(||(1..count).map(|offset|if previous{(current+count-offset)%count}else{(current+offset)%count})
                     .find(|&index|read.snapshot.owned(index)&&read.snapshot.offer(index).is_some())).flatten()
             });
             next.map_or(input,|index|RuntimeInput{controls_enabled:false,shop_open:true,shop_allowed:true,shop:Some(ShopAction::Select(index)),..default()})
@@ -3126,14 +3284,14 @@ fn native_session_input(
     // release after scene, map, focus, seat or crouch/swim revocation.
     if (play.bridge.jetpack_solo_selected()||play.bridge.hd_combined_host_jetpack_selected())&&scene_ready&&input.controls_enabled&&!input.shop_open&&!map_blocks
         &&!input.movement.crouch&&!play.bridge.runtime().movement().crouched()&&!play.bridge.runtime().movement().swimming(){
-        let pad_held=pad.is_some()&&accepted_pad.is_some_and(|(_,p)|p.pressed(bevy::input::gamepad::GamepadButton::South));
-        let held=keys.pressed(KeyCode::Space)||pad_held;
+        let pad_held=pad.is_some_and(|p|p.jump_held);
+        let held=held(A::Jump,&[KeyCode::Space])||pad_held;
         if !held{play.jetpack_hold_armed=true;}
         play.jetpack_held=play.jetpack_hold_armed&&held;
     }else{play.revoke_jetpack_input();}
     // One local native door action, never Fleet F or a menu edge.
-    play.door_offer=keys.just_pressed(KeyCode::KeyE)&&scene_ready&&look_active&&!map_blocks
-        &&input.controls_enabled&&!input.shop_open&&input.shop.is_none()&&native_doors::selected_world(&play).is_some();
+    play.door_offer=(edge(A::Interact,&[KeyCode::KeyE])&&look_active||pad.is_some_and(|p|p.interact)&&pilot.captured)
+        &&scene_ready&&!map_blocks&&input.controls_enabled&&!input.shop_open&&input.shop.is_none()&&native_doors::selected_world(&play).is_some();
     // Even while loading, poll the sole session once; no gameplay authority
     // advances without a real current scene and snow presentation.
     play.queued = Some((ControlFrame { local: input, simulation_paused: !scene_ready }, time.delta_secs_f64()));

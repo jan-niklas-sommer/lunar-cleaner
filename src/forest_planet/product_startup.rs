@@ -141,13 +141,20 @@ pub(crate) struct ProductPrivateRoot{
     profile:PathBuf,data:PathBuf,world:PathBuf,size:PlanetSizeProfile,seed:u64,host_profile:u64,
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(crate) enum ProductPreferenceKind{Language,Audio}
+pub(crate) enum ProductPreferenceKind{Language,Audio,Display,Controls}
 impl ProductPreferenceKind{
-    fn filename(self)->&'static str{match self{Self::Language=>"language.forest-language",Self::Audio=>"audio.forest-audio"}}
+    pub(crate) fn filename(self)->&'static str{match self{
+        Self::Language=>"language.forest-language",Self::Audio=>"audio.forest-audio",
+        Self::Display=>"display.forest-display",Self::Controls=>"controls.forest-controls",
+    }}
+    fn settings_v1(self)->bool{matches!(self,Self::Display|Self::Controls)}
 }
 #[derive(Clone)]
 pub(crate) struct ProductPreferenceFile{root:ProductPrivateRoot,kind:ProductPreferenceKind,path:PathBuf}
-pub(crate) struct ProductPreferences{pub language:ProductPreferenceFile,pub audio:ProductPreferenceFile}
+pub(crate) struct ProductPreferences{
+    pub language:ProductPreferenceFile,pub audio:ProductPreferenceFile,
+    pub display:ProductPreferenceFile,pub controls:ProductPreferenceFile,
+}
 /// A new bounded random name in the approved private product root. It is not
 /// an invitation, only a one-use create-new target for the real Host writer.
 pub(crate) struct ProductInviteTarget{root:ProductPrivateRoot,path:PathBuf}
@@ -303,10 +310,17 @@ impl ProductPrivateRoot{
     }
     fn preference(&self,kind:ProductPreferenceKind)->Result<ProductPreferenceFile,String>{
         let file=ProductPreferenceFile{root:self.clone(),kind,path:self.data.join(kind.filename())};
-        file.revalidate(kind)?;Ok(file)
+        // Newly versioned display/control preferences are optional user
+        // settings, not save-slot admission. Mint their *exact* approved
+        // path from the independently validated root even when the target
+        // is malformed/redirected: the actual reader will refuse access and
+        // retain safe hardware defaults. Existing language/audio rules stay.
+        if kind.settings_v1(){self.validate()?;}else{file.revalidate(kind)?;}
+        Ok(file)
     }
     pub(crate) fn preferences(&self)->Result<ProductPreferences,String>{
-        Ok(ProductPreferences{language:self.preference(ProductPreferenceKind::Language)?,audio:self.preference(ProductPreferenceKind::Audio)?})
+        Ok(ProductPreferences{language:self.preference(ProductPreferenceKind::Language)?,audio:self.preference(ProductPreferenceKind::Audio)?,
+            display:self.preference(ProductPreferenceKind::Display)?,controls:self.preference(ProductPreferenceKind::Controls)?})
     }
     /// No scan, guessed old invitation or token access. An absent random
     /// name is only a target; actual publication still requires create_new.
@@ -345,7 +359,16 @@ impl ProductPreferenceFile{
         if self.kind!=expected||self.path!=self.root.data.join(expected.filename()){
             return Err("wrong approved product preference kind/path".into());
         }
-        if file_or_absent(&self.path)?{exact_existing_file(&self.path)?;}
+        if expected.settings_v1(){
+            // Corrupt/empty regular settings bytes can fall back to actual
+            // local defaults. A redirected/nonregular path is NEVER read or
+            // written; unlike historical checkpoints, empty is not fresh.
+            match fs::symlink_metadata(&self.path){
+                Ok(m) if plain(&m)&&m.is_file()&&self.path.canonicalize().is_ok_and(|p|p==self.path)=>{},
+                Err(e) if e.kind()==ErrorKind::NotFound=>{},
+                _=>return Err("redirected or nonregular private product settings file".into()),
+            }
+        }else if file_or_absent(&self.path)?{exact_existing_file(&self.path)?;}
         Ok(&self.path)
     }
 }

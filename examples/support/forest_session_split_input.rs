@@ -3,7 +3,8 @@
 //! neutral/modal gates and one bounded frame of input, never a body or wallet.
 use super::*;
 use cozy_menu::{ForestLocalSplitRead,ForestSplitPadChoice,ForestSplitPrimary};
-use global_pad_input::{NativePadFrame,NativePadInput,DEFAULT_FOREST_PAD_DEADZONE};
+use global_pad_input::{NativePadFrame,NativePadInput};
+use control_settings::ControlSettings;
 use transport::SessionBinding;
 
 #[derive(Clone,Copy,Debug)]
@@ -159,7 +160,7 @@ fn shop_action(input:&mut NativeSplitInput,play:&NativeSessionPlay,binding:Sessi
     let can_purchase=!owned&&read.balance>=offer.price;
     let quote=ShopQuote{binding,index,generation:read.equipped.generation,price_bits:offer.price.to_bits()};
     if input.partner_quote.is_some_and(|q|q!=quote)||!can_purchase{input.partner_quote=None;}
-    let command=if !cycling&&frame.is_some_and(|f|f.movement.jump_pressed){
+    let command=if !cycling&&frame.is_some_and(|f|f.menu_activate){
         if owned{Some(ShopAction::Select(index))}
         else if can_purchase&&input.partner_quote==Some(quote){Some(ShopAction::PurchaseAndSelect(index))}
         else if can_purchase{input.partner_quote=Some(quote);input.partner_gate.disarm();None}
@@ -178,6 +179,8 @@ fn shop_action(input:&mut NativeSplitInput,play:&NativeSessionPlay,binding:Sessi
 pub(super) fn sample(world:&mut World){
     world.resource_scope(|world,mut input:Mut<NativeSplitInput>|{
         input.pending=None;input.membership=None;
+        let settings=world.get_resource::<ControlSettings>().cloned().unwrap_or_default();
+        let capture_block=settings.blocked()||world.get_resource::<NativeControlGate>().is_some_and(NativeControlGate::blocked);
         let mut pads=world.query::<(Entity,&Gamepad,Option<&Name>)>();
         let mut devices:Vec<_>=pads.iter(world).map(|(e,_,name)|(e,name.map_or("Controller",Name::as_str).chars()
             .filter(|c|!c.is_control()).take(28).collect::<String>())).collect();
@@ -222,12 +225,15 @@ pub(super) fn sample(world:&mut World){
             input.partner_gate.disarm();input.close_shop();input.last_binding=binding;
         }
         input.partner_ready=current_ready;
-        let shared_modal=world.get_resource::<cozy_menu::FieldState>().is_some_and(|s|!s.is_hidden());
+        let shared_modal=capture_block||world.get_resource::<cozy_menu::FieldState>().is_some_and(|s|!s.is_hidden());
         if !focused||shared_modal||!current_ready{input.close_shop();}
         let dt=world.resource::<Time>().delta_secs_f64();
         let connected=pads.get(world,assignment.partner).ok();
         let pad=connected.map(|(e,p,_)|(e,p));
-        let frame=input.partner_gate.sample_split_actor(pad,focused,true,shared_modal,dt,DEFAULT_FOREST_PAD_DEADZONE);
+        let own_shop=input.partner_shop_open;
+        // Explicit P2 assignment is independent of the global P1 preference;
+        // shared capture/revision and real device/focus still require neutral.
+        let frame=input.partner_gate.sample_split_mapped(pad,focused,true,shared_modal,own_shop,dt,&settings);
         let Some(frame)=frame else{
             if let Some(binding)=binding{
                 if current_ready&&input.partner_shop_open&&!input.partner_paused{let _=shop_action(&mut input,play,binding,None);}
@@ -241,14 +247,14 @@ pub(super) fn sample(world:&mut World){
             input.partner_paused=false;input.close_shop();
         }else if frame.pause&&binding.is_some(){input.partner_paused=!input.partner_paused;input.close_shop();}
         if let Some(binding)=binding{
-            let input_frame=if !current_ready||input.partner_paused||shared_modal||frame.pause||frame.split_join_leave||frame.open_map{
+            let input_frame=if !current_ready||input.partner_paused||shared_modal||frame.pause||frame.split_join_leave||frame.open_journal||frame.open_map{
                 neutral()
             }else if frame.open_shop{
                 if input.partner_shop_open{input.close_shop();}
                 else{input.partner_shop_open=true;let _=shop_action(&mut input,play,binding,None);}
                 neutral()
             }else if input.partner_shop_open{
-                if frame.back{input.close_shop();input.partner_gate.disarm();neutral()}
+                if frame.menu_back{input.close_shop();input.partner_gate.disarm();neutral()}
                 else{shop_action(&mut input,play,binding,Some(frame)).unwrap_or_else(neutral)}
             }else if frame.previous_tool||frame.next_tool{
                 equipment_cycle(play,frame).unwrap_or_else(neutral)
