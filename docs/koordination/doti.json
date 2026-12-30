@@ -1986,8 +1986,8 @@
     },
     {
       "task": "E289-FROST",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/thaw.rs",
         "src/forest_planet/frost_clear_runs.rs",
@@ -1997,8 +1997,8 @@
         "src/forest_planet/receipt_regions.rs",
         "src/forest_planet/global_wetness.rs"
       ],
-      "note": "Independent sparse frost geometry and codec work, no local tests; preserve old exact byte format.",
-      "updated": "2026-12-30T08:39:44+00:00"
+      "note": "Sparse wide Frost source complete; cross integration pending; no local tests.",
+      "updated": "2026-12-30T08:46:50+00:00"
     },
     {
       "task": "E290-BIOME",
@@ -2086,6 +2086,19 @@
       ],
       "note": "Actual world-size canonical bridge, station/weather/render/map consumers, no fixed medium assumptions; no local tests.",
       "updated": "2026-12-30T08:46:12+00:00"
+    },
+    {
+      "task": "E290-LAYOUT",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/layout.rs",
+        "src/forest_planet/global_decor_render.rs",
+        "src/forest_planet/global_materials.rs",
+        "src/forest_planet/global_living_nature.rs"
+      ],
+      "note": "Explicit selected-recipe biome habitat and approved existing nature/material presentation. No new model assumptions; no local tests.",
+      "updated": "2026-12-30T08:46:51+00:00"
     }
   ],
   "acks": [
@@ -2150,5 +2163,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:46:13+00:00"
+  "reported_at": "2026-12-30T08:46:51+00:00"
 }
