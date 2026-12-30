@@ -203,6 +203,11 @@ pub struct ForestLayout {
     villages: Vec<VillageAnchor>,
     roads: Vec<RoadSegment>,
     road_caps: Vec<(DVec3, f64)>,
+// E289_HOMEBASE_RESERVATION_BEGIN
+    // Selected Normal construction plot only; stable raw slot IDs remain
+    // unchanged elsewhere. Set before the layout becomes shared.
+    normal_homebase_excluded:BTreeSet<VegetationId>,
+// E289_HOMEBASE_RESERVATION_END
 }
 
 impl ForestLayout {
@@ -317,6 +322,9 @@ impl ForestLayout {
                 villages,
                 roads,
                 road_caps,
+// E289_HOMEBASE_RESERVATION_BEGIN
+                normal_homebase_excluded:BTreeSet::new(),
+// E289_HOMEBASE_RESERVATION_END
             });
         }
         Err(format!(
@@ -329,6 +337,19 @@ impl ForestLayout {
     pub fn radius_m(&self) -> f64 {
         self.radius_m
     }
+// E289_HOMEBASE_RESERVATION_BEGIN
+    /// One-time deterministic world-construction reservation. This is not a
+    /// gameplay tree removal and cannot mint frost/area receipts. Only the
+    /// selected local verified plan supplies exact raw intersecting slot IDs.
+    pub(crate) fn set_normal_homebase_exclusions(&mut self,ids:BTreeSet<VegetationId>)->Result<(),String>{
+        if !self.normal_homebase_excluded.is_empty()||ids.is_empty()||ids.len()>1024{
+            return Err("invalid or duplicate normal Homebase construction reservation".into());
+        }
+        self.normal_homebase_excluded=ids;Ok(())
+    }
+    pub(crate) fn normal_homebase_exclusions(&self)->&BTreeSet<VegetationId>{&self.normal_homebase_excluded}
+    pub(crate) fn discard_unpublished_normal_homebase_exclusions(&mut self){self.normal_homebase_excluded.clear();}
+// E289_HOMEBASE_RESERVATION_END
     pub fn settings(&self) -> ForestLayoutSettings {
         self.settings
     }
@@ -600,6 +621,10 @@ impl ForestLayout {
 // E290_LAYOUT_EXTENSION_END
             }
         }
+// E289_HOMEBASE_RESERVATION_BEGIN
+        // Filter after original generation, never change sibling random slots.
+        result.retain(|v|!self.normal_homebase_excluded.contains(&v.id));
+// E289_HOMEBASE_RESERVATION_END
         result
     }
 }

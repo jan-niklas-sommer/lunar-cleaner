@@ -143,6 +143,15 @@ const E290_EXACT_LAYOUT_DIGEST: [u8;32] = [
     0x52, 0x10, 0x66, 0xf1, 0x6c, 0xfe, 0xb0, 0x8d,
     0x69, 0xdf, 0xe0, 0x0e, 0x64, 0x14, 0xee, 0xbc,
 ];
+// Exact E289 construction reservation patch. An empty reservation leaves
+// every old forest slot intact, so project ONLY this exact four-block source
+// back to the pinned E290 file for existing worlds. Otherwise fail closed.
+const E289_EXACT_LAYOUT_DIGEST: [u8;32] = [
+    0x9b,0x93,0x70,0x9b,0x4d,0x54,0x5a,0xed,
+    0xbc,0x3f,0xc5,0x2b,0xd4,0x5e,0xe8,0x62,
+    0xc1,0x6c,0x6d,0x9f,0xc8,0x03,0x16,0xe5,
+    0x92,0xd2,0x3e,0xbb,0xba,0xc9,0x36,0x92,
+];
 const LEGACY_SUPPORT_DIGEST: [u8;32] = [
     0x3a, 0x96, 0x66, 0x1b, 0x9e, 0x05, 0x5e, 0x58,
     0xe9, 0x19, 0x59, 0x61, 0xcf, 0x22, 0xfe, 0x8a,
@@ -189,9 +198,23 @@ fn exact_extension_projection<'a>(source:&'a [u8],name:&[u8],selected:[u8;32],le
     }
     Cow::Owned(result.into_bytes())
 }
-fn legacy_layout_recipe_bytes(source:&[u8])->Cow<'_,[u8]>{
+fn unreserved_layout_recipe_bytes(source:&[u8])->Cow<'_,[u8]>{
+    exact_extension_projection(source,b"layout",E289_EXACT_LAYOUT_DIGEST,E290_EXACT_LAYOUT_DIGEST,
+        "// E289_HOMEBASE_RESERVATION_BEGIN\n","// E289_HOMEBASE_RESERVATION_END\n",4)
+}
+fn pre_e290_layout_recipe_bytes(source:&[u8])->Cow<'_,[u8]>{
     exact_extension_projection(source,b"layout",E290_EXACT_LAYOUT_DIGEST,LEGACY_LAYOUT_DIGEST,
         "// E290_LAYOUT_EXTENSION_BEGIN\n","// E290_LAYOUT_EXTENSION_END\n",20)
+}
+fn legacy_layout_recipe_bytes(source:&[u8])->Cow<'_,[u8]>{
+    match unreserved_layout_recipe_bytes(source){
+        Cow::Borrowed(bytes)=>pre_e290_layout_recipe_bytes(bytes),
+        Cow::Owned(bytes)=>Cow::Owned(pre_e290_layout_recipe_bytes(&bytes).into_owned()),
+    }
+}
+fn compiled_unreserved_layout_recipe()->&'static [u8]{
+    static RECIPE:OnceLock<Cow<'static,[u8]>>=OnceLock::new();
+    RECIPE.get_or_init(||unreserved_layout_recipe_bytes(include_bytes!("layout.rs"))).as_ref()
 }
 /// The compiled source cannot change within the running process. Compute
 /// the verified projection once; live profile checks still hash their actual
@@ -230,7 +253,8 @@ mod layout_recipe_tests {
     #[test]
     fn exact_selected_biome_patch_preserves_old_layout_recipe_only() {
         let source=include_bytes!("layout.rs");
-        assert_eq!(isolated_layout_recipe_digest(source),E290_EXACT_LAYOUT_DIGEST);
+        assert_eq!(isolated_layout_recipe_digest(source),E289_EXACT_LAYOUT_DIGEST);
+        assert_eq!(isolated_layout_recipe_digest(&unreserved_layout_recipe_bytes(source)),E290_EXACT_LAYOUT_DIGEST);
         assert_eq!(isolated_layout_recipe_digest(&legacy_layout_recipe_bytes(source)),LEGACY_LAYOUT_DIGEST);
         let normalized=std::str::from_utf8(source).unwrap().replace("\r\n","\n");
         let crlf=normalized.replace("\n","\r\n");
@@ -239,8 +263,10 @@ mod layout_recipe_tests {
         changed.extend_from_slice(b"\n// any other layout change remains hashed\n");
         assert_eq!(legacy_layout_recipe_bytes(&changed).as_ref(),changed.as_slice());
         assert_ne!(isolated_layout_recipe_digest(&changed),LEGACY_LAYOUT_DIGEST);
+        assert_eq!(unreserved_layout_recipe_bytes(&changed).as_ref(),changed.as_slice());
     }
 }
+
 
 // E244 strengthened the pre-placement validation and added a regression
 // without changing valid geometry. Keep the 7a705be1 recipe identity for that
@@ -442,10 +468,22 @@ fn global_save_profile_inner(
     ] {
         h.f64(value);
     }
-    if selected_size.is_some() {
-        h.recipe(b"layout", include_bytes!("layout.rs"));
-    } else {
-        h.recipe(b"layout", compiled_legacy_layout_recipe());
+    let reserved=layout.normal_homebase_exclusions();
+    if !reserved.is_empty(){
+        // New Normal worlds pin their actual deterministic construction
+        // reservation. Neither a raw foreign layout nor different reserved
+        // slots can authenticate against this immutable identity.
+        h.recipe(b"layout",include_bytes!("layout.rs"));
+        static SOURCE_DIGEST:OnceLock<[u8;32]>=OnceLock::new();
+        h.add(b"normal-homebase-construction-v1\0");
+        h.add(SOURCE_DIGEST.get_or_init(||isolated_source_recipe_digest(
+            b"normal-homebase-construction",include_bytes!("global_homebase.rs"))));
+        h.u64(reserved.len() as u64);
+        for id in reserved{h.u64(id.0);}
+    }else if selected_size.is_some(){
+        h.recipe(b"layout",compiled_unreserved_layout_recipe());
+    }else{
+        h.recipe(b"layout",compiled_legacy_layout_recipe());
     }
     h.recipe(
         b"settlement-placement",
@@ -887,6 +925,26 @@ pub fn restart_global_runtime(
 #[cfg(test)]
 mod size_recipe_tests {
     use super::*;
+    #[test]
+    fn real_reserved_slot_changes_world_identity_without_changing_raw_recipe() {
+        let t=ForestTerrain::new(42,2000.).unwrap();
+        let settings=crate::layout::ForestLayoutSettings::default();
+        let mut layout=ForestLayout::new(&t,settings).unwrap();
+        let unreserved=global_save_profile(&t,&layout,0.15).unwrap();
+        let raw=(0..layout.coarse_cell_count()).find_map(|i|{
+            let cell=crate::layout::NodeId(i as u32);
+            let rows=layout.vegetation_for_cell(&t,cell);
+            rows.first().map(|anchor|(cell,anchor.id))
+        }).expect("actual raw forest slot");
+        layout.set_normal_homebase_exclusions(std::iter::once(raw.1).collect()).unwrap();
+        assert!(layout.vegetation_for_cell(&t,raw.0).iter().all(|v|v.id!=raw.1));
+        let reserved=global_save_profile(&t,&layout,0.15).unwrap();
+        assert_ne!(reserved.identity(),unreserved.identity());
+        assert_eq!(reserved.rebuild(&t,&layout).unwrap(),reserved);
+        let rebuilt_raw=ForestLayout::new(&t,settings).unwrap();
+        assert_eq!(global_save_profile(&t,&rebuilt_raw,0.15).unwrap(),unreserved);
+        assert_ne!(reserved.rebuild(&t,&rebuilt_raw).unwrap(),reserved);
+    }
     #[test]
     fn matching_medium_geometry_is_not_an_implicit_save_migration() {
         let profiles=planet_size::PlanetSizeProfiles::from_toml(include_str!("../../assets/balancing.toml")).unwrap();

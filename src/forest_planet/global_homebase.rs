@@ -259,7 +259,7 @@ impl GlobalHomebase {
 
 // Normal selected original Homebase. This is a separate immutable recipe;
 // it does NOT make the historical Complete preview a normal session owner.
-use crate::layout::{ForestLayoutSettings,NodeId,RoadId,VegetationAnchor,VegetationKind};
+use crate::layout::{ForestLayoutSettings,NodeId,RoadId,VegetationAnchor,VegetationKind,VegetationId};
 use std::collections::BTreeSet;
 pub const NORMAL_HOMEBASE_RECIPE_VERSION:u32=1;
 pub const NORMAL_HOMEBASE_MODEL_GIT_BLOB:&str="ffe2d4ccc6abdabba40f17c950f806d8f0de552b";
@@ -329,6 +329,8 @@ impl NormalStationYard{
 pub struct NormalHomebasePlan{
     base:GlobalHomebase,layout:ForestLayoutSettings,start:DVec3,
     yard:NormalStationYard,road:RoadId,access:Vec<DVec3>,
+    reserved_vegetation:BTreeSet<VegetationId>,
+    construction_probe_only:bool,
 }
 impl NormalHomebasePlan{
     /// One deterministic immutable placement. No clearing of trees, change
@@ -337,6 +339,52 @@ impl NormalHomebasePlan{
     /// unavailable rather than a floating model or a different world.
     pub fn place(layout:&ForestLayout,t:&ForestTerrain,start:DVec3)->Result<Self,String>{
         Self::place_inner(layout,t,start,false)
+    }
+    /// Native construction before any shared layout/scene/authority exists.
+    /// Existing valid raw plans preserve their exact previous selection. Only
+    /// a failed raw plan may deterministically reserve the smallest authored
+    /// build footprint and verified road access, not an entire artificial
+    /// forest clearing. Real ground, water, grade, road and village checks
+    /// remain identical in both passes.
+    pub(crate) fn place_and_reserve(layout:&mut ForestLayout,t:&ForestTerrain,start:DVec3)->Result<Self,String>{
+        if !layout.normal_homebase_exclusions().is_empty(){return Err("normal Homebase construction already published".into());}
+        if let Ok(plan)=Self::place(layout,t,start){return Ok(plan);}
+        let mut plan=Self::place_inner(layout,t,start,true)?;
+        let home=layout.villages().iter().find(|v|v.is_homebase).ok_or("missing actual home anchor")?;
+        let home_direction=home.direction;let home_id=home.id;
+        let raw=local_vegetation(layout,t,home_direction)?;
+        let plots=[BASE_RESERVE,BASE_RAMP,plan.yard.workshop.reserve(),plan.yard.hangar.reserve()];
+        let f=plan.base.frame;
+        // Match the exact authored rectangle margins and the exact three
+        // terrain samples of every verified path step. No vegetation outside
+        // the intended construction envelopes/corridor is suppressed.
+        let existing=place_village(layout,t,home_id)?;
+        let from=f.to_body(DVec3::new(0.,-0.10,-17.)).try_normalize().ok_or("invalid planned entrance")?;
+        let mut probes=Vec::new();
+        let (road,access)=normal_access_for_road_probes(layout,t,f,&existing,&[],start,from,plan.road,Some(&mut probes))
+            .ok_or("construction probe lost its verified road")?;
+        if road!=plan.road||access!=plan.access{return Err("construction probe road changed".into());}
+        let ids:BTreeSet<_>=raw.iter().filter(|v|!clear_of_vegetation(f,&plots,std::slice::from_ref(v))
+            ||probes.iter().any(|p|p.distance(v.ground_position)<vegetation_margin(v)+0.25)).map(|v|v.id).collect();
+        if ids.is_empty(){return Err("construction probe did not identify a real vegetation reservation".into());}
+        layout.set_normal_homebase_exclusions(ids.clone())?;
+        let proof=(||->Result<(),String>{
+            let final_rows=local_vegetation(layout,t,home_direction)?;
+            // Every non-reserved raw source remains exactly present, no
+            // extra or missing anchor, no broader hidden forest change.
+            if !raw.iter().filter(|v|!ids.contains(&v.id)).eq(final_rows.iter())
+                ||!clear_of_vegetation(f,&plots,&final_rows){return Err("normal Homebase reserved forest proof differs".into());}
+            let existing=place_village(layout,t,home_id)?;
+            let from=f.to_body(DVec3::new(0.,-0.10,-17.)).try_normalize().ok_or("invalid planned entrance")?;
+            let (road,access)=normal_access_for_road(layout,t,f,&existing,&final_rows,start,from,plan.road)
+                .ok_or("normal Homebase actual reserved road proof failed")?;
+            if road!=plan.road||access!=plan.access{return Err("normal Homebase actual reserved access differs".into());}
+            Ok(())
+        })();
+        if let Err(e)=proof{layout.discard_unpublished_normal_homebase_exclusions();return Err(e);}
+        plan.reserved_vegetation=ids;
+        plan.construction_probe_only=false;
+        Ok(plan)
     }
     /// A detached construction feasibility probe, before canonical plant
     /// generation is reserved. NOT a publishable normal Homebase plan.
@@ -441,12 +489,13 @@ impl NormalHomebasePlan{
         drop(accept);
         let base=result.map_err(|_|format!("no fully verified normal Homebase + dry coherent side-wing yard on frozen seed (witnesses={}, vegetation={}, ground={}, access={}, wings={})",counts[0],counts[1],counts[2],counts[3],counts[4]))?;
         let (yard,road,access)=selected.ok_or("actual Homebase selection lost its yard witness")?;
-        Ok(Self{base,layout:layout.settings(),start,yard,road,access})
+        Ok(Self{base,layout:layout.settings(),start,yard,road,access,reserved_vegetation:layout.normal_homebase_exclusions().clone(),construction_probe_only:planning_only})
     }
     pub fn base(&self)->&GlobalHomebase{&self.base}
     pub fn yard(&self)->&NormalStationYard{&self.yard}
     pub fn access_road(&self)->RoadId{self.road}
     pub fn access_ground(&self)->&[DVec3]{&self.access}
+    pub(crate) fn reserved_vegetation(&self)->&BTreeSet<VegetationId>{&self.reserved_vegetation}
     /// Genuine selected plot + bare terrain access reservation for later
     /// unrelated paid placement. Do not treat these references as solids.
     pub fn blocks_unrelated(&self,point:DVec3,radius_m:f64)->bool{
@@ -461,9 +510,9 @@ impl NormalHomebasePlan{
         self.matches(t,layout)&&self.start==start
     }
     pub fn matches(&self,t:&ForestTerrain,layout:&ForestLayout)->bool{
-        self.base.matches(t)&&layout.matches_terrain(t)&&self.layout==layout.settings()
+        !self.construction_probe_only&&self.base.matches(t)&&layout.matches_terrain(t)&&self.layout==layout.settings()
             &&layout.villages().iter().any(|v|v.id==self.base.village&&v.is_homebase)
-            &&layout.road_by_id(self.road).is_some()
+            &&layout.road_by_id(self.road).is_some()&&self.reserved_vegetation==*layout.normal_homebase_exclusions()
     }
     /// Exact immutable selection bytes for a future explicit extended
     /// profile. The outer world already freezes seed/layout/terrain; also
@@ -483,6 +532,11 @@ impl NormalHomebasePlan{
         for v in self.yard.workshop_ground_y.into_iter().chain(self.yard.hangar_ground_y){out.extend_from_slice(&v.to_bits().to_le_bytes());}
         out.extend_from_slice(&(self.access.len() as u32).to_le_bytes());
         for d in &self.access{for v in d.to_array(){out.extend_from_slice(&v.to_bits().to_le_bytes());}}
+        if !self.reserved_vegetation.is_empty(){
+            out.extend_from_slice(b"normal-homebase-pre-reservation-v1\0");
+            out.extend_from_slice(&(self.reserved_vegetation.len() as u32).to_le_bytes());
+            for id in &self.reserved_vegetation{out.extend_from_slice(&id.0.to_le_bytes());}
+        }
         out
     }
 }
@@ -536,6 +590,10 @@ fn normal_access(layout:&ForestLayout,t:&ForestTerrain,f:BuildingFrame,existing:
 }
 fn normal_access_for_road(layout:&ForestLayout,t:&ForestTerrain,f:BuildingFrame,existing:&crate::preview_world_placements::VillageBuildings,
     vegetation:&[VegetationAnchor],start:DVec3,from:DVec3,road:RoadId)->Option<(RoadId,Vec<DVec3>)>{
+    normal_access_for_road_probes(layout,t,f,existing,vegetation,start,from,road,None)
+}
+fn normal_access_for_road_probes(layout:&ForestLayout,t:&ForestTerrain,f:BuildingFrame,existing:&crate::preview_world_placements::VillageBuildings,
+    vegetation:&[VegetationAnchor],start:DVec3,from:DVec3,road:RoadId,mut probes:Option<&mut Vec<DVec3>>)->Option<(RoadId,Vec<DVec3>)>{
     let segment=layout.road_by_id(road)?;
     let n=segment.start.cross(segment.end).try_normalize()?;
     let p=(from-n*from.dot(n)).try_normalize()?;
@@ -557,6 +615,7 @@ fn normal_access_for_road(layout:&ForestLayout,t:&ForestTerrain,f:BuildingFrame,
             if sample.water!=WaterKind::Dry||sample.slope_radians().to_degrees()>17.||d.distance(start)*t.radius_m()<2.
                 ||existing.buildings.iter().any(|b|d.distance(b.direction)*t.radius_m()<b.footprint.min.abs().max(b.footprint.max.abs()).length()+1.)
                 ||vegetation.iter().any(|v|v.ground_position.distance(ground)<vegetation_margin(v)+0.25){return None;}
+            if let Some(points)=probes.as_deref_mut(){points.push(ground);}
         }
         if last.is_some_and(|old| (center.length()-old.length()).abs()>0.17){return None;}
         last=Some(center);result.push(center);
