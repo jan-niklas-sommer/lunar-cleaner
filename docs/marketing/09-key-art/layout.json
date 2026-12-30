@@ -1,0 +1,86 @@
+[
+  {
+    "name": "01-main",
+    "plate": "a-heimweg-v2",
+    "size": [
+      1232,
+      706
+    ],
+    "mark": "stapel-dunkel",
+    "box": [
+      42,
+      39,
+      425
+    ],
+    "camera": [
+      0.42,
+      0.5
+    ]
+  },
+  {
+    "name": "02-header",
+    "plate": "a-heimweg-v2",
+    "size": [
+      920,
+      430
+    ],
+    "mark": "stapel-dunkel",
+    "box": [
+      34,
+      18,
+      280
+    ],
+    "camera": [
+      0.5,
+      0.51
+    ]
+  },
+  {
+    "name": "03-small",
+    "plate": "a-panorama",
+    "size": [
+      462,
+      174
+    ],
+    "mark": "klein-dunkel",
+    "box": [
+      8,
+      10,
+      156
+    ],
+    "camera": [
+      0.5,
+      0.58
+    ]
+  },
+  {
+    "name": "04-vertical",
+    "plate": "c-heimkehr",
+    "size": [
+      748,
+      896
+    ],
+    "mark": "breit-hell",
+    "box": [
+      89,
+      88,
+      512
+    ],
+    "camera": [
+      0.5,
+      0.28
+    ]
+  },
+  {
+    "name": "05-background",
+    "plate": "d-tal",
+    "size": [
+      1438,
+      810
+    ],
+    "camera": [
+      0.5,
+      0.5
+    ]
+  }
+]

@@ -1,0 +1,1109 @@
+{
+  "ticket": "E318",
+  "status": "internal_only",
+  "title": "Eisplanet",
+  "title_final": false,
+  "disclosure": "Illustrations, no gameplay. Painted plates generated with OpenAI ImageGen. Type paths and globe drawn as SVG.",
+  "files": [
+    {
+      "path": "bearbeitung/capsules.py",
+      "bytes": 5274,
+      "sha256": "aff8e2db419c1957f197a6bf41fc11b681b2b00df0adb2e99acc9e1c0e026962"
+    },
+    {
+      "path": "bearbeitung/layout.json",
+      "bytes": 1052,
+      "sha256": "e074bb01a096255a814e40e42339eaae157997bb5c44a56efa09d43ad0903208"
+    },
+    {
+      "path": "bearbeitung/lettering/eisplanet-breit-dunkel.svg",
+      "bytes": 9281,
+      "sha256": "3a59034dfdb350579d2a8078a7af88408efd83cd8536480482df12efc14a2d0f"
+    },
+    {
+      "path": "bearbeitung/lettering/eisplanet-breit-hell.svg",
+      "bytes": 9279,
+      "sha256": "f683d7a07c34f259b25f8ee48a3de3d394b8074ab85b1914c09e8f7b91a2646a"
+    },
+    {
+      "path": "bearbeitung/lettering/eisplanet-klein-dunkel.svg",
+      "bytes": 7894,
+      "sha256": "1c0000becb717a826d32d237d9a29689752ed44db194b8dec20e0aac75165e1d"
+    },
+    {
+      "path": "bearbeitung/lettering/eisplanet-klein-hell.svg",
+      "bytes": 7892,
+      "sha256": "a273d63bbd87fb2caa68ec5d137d369c3b25ee01783dc6897626ad07da09ab87"
+    },
+    {
+      "path": "bearbeitung/lettering/eisplanet-stapel-dunkel.svg",
+      "bytes": 10172,
+      "sha256": "eafac92254aa203aff156b0c1fe1546cb3b81caafbdf3228dbafc5c6d9d50f41"
+    },
+    {
+      "path": "bearbeitung/lettering/eisplanet-stapel-hell.svg",
+      "bytes": 10170,
+      "sha256": "f2a09b818a72b31a465bddbd5894055e3ddc2ed86f337bb041d5a91d765c0509"
+    },
+    {
+      "path": "bearbeitung/lettering/probe-120.png",
+      "bytes": 13067,
+      "sha256": "cf166c2c2f6180508030a898e08fbba261f0020005463c01ac26cf238523ee27",
+      "size": [
+        120,
+        45
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "bearbeitung/lettering/probe-184.png",
+      "bytes": 26122,
+      "sha256": "cfbffe221691ba9a536c71ef2dcc51e407749960d479653d48da4d4dfcc1d082",
+      "size": [
+        184,
+        69
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "bearbeitung/lettering/probe-462.png",
+      "bytes": 95989,
+      "sha256": "79e0b3e0e8a070e19281f783e5d3d7b371311b26869d9971f3a14db6ee7516ba",
+      "size": [
+        462,
+        174
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "bearbeitung/lettering/referenz-a-heimweg.svg",
+      "bytes": 30600,
+      "sha256": "b1ffdb07931aba0db9837bb7a66610e6c5186fddf4707ff6ce074adb62e70492"
+    },
+    {
+      "path": "bearbeitung/lettering/weltbogen-820.png",
+      "bytes": 268152,
+      "sha256": "71eb1b981c9931465fe956063f9417e4b82074cd9d3733d807473d686f11192e",
+      "size": [
+        820,
+        462
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "bearbeitung/lettering/weltbogen.py",
+      "bytes": 8454,
+      "sha256": "5e2611526a0472c155bf037c2a534e6b739d01ca356f995d9e20e12adf625a54"
+    },
+    {
+      "path": "bearbeitung/lettering/weltbogen.svg",
+      "bytes": 56894,
+      "sha256": "c5b8c69eff384c89d999776a0decec81bcb5b583e0ec845c446a7e80b95c6f87"
+    },
+    {
+      "path": "bearbeitung/lettering/wortmarke.py",
+      "bytes": 13991,
+      "sha256": "d5a2823cb8d1bf27c37ed9be424430df1ee7f7deb5f7770a04bf8f6a9da90ba4"
+    },
+    {
+      "path": "bearbeitung/prompts/a-heimweg-v2.json",
+      "bytes": 1831,
+      "sha256": "47a08c2388344df68b56d89f4cf0bf580c0bb14cec1dc7180d4977e4f03ed8df"
+    },
+    {
+      "path": "bearbeitung/prompts/a-heimweg.json",
+      "bytes": 3724,
+      "sha256": "0d2666f57b0cd2024c1e177d4de2e0889af5d98984c1c472cceea5b78a94e43e"
+    },
+    {
+      "path": "bearbeitung/prompts/a-panorama.json",
+      "bytes": 1878,
+      "sha256": "917af5d4e7e4f35c19b40a1d29e5c8ade6e1e0818d83aced0ed62d61a5bfe430"
+    },
+    {
+      "path": "bearbeitung/prompts/c-heimkehr.json",
+      "bytes": 2890,
+      "sha256": "7bd9abdf57b2c25fad627a6e0f741c51056ffb602a07112c558ab9114e7384fc"
+    },
+    {
+      "path": "bearbeitung/prompts/d-tal.json",
+      "bytes": 1705,
+      "sha256": "2f0eaa26eb18aaa53547d6bfd09ad1088bab730aae33082c9d2fa36cdd4ef438"
+    },
+    {
+      "path": "bearbeitung/pruefen.py",
+      "bytes": 4656,
+      "sha256": "8f81b63954d7004680a1707276b9aaa9033943e7ddf0335895a770dc124de02b"
+    },
+    {
+      "path": "bearbeitung/README.md",
+      "bytes": 7596,
+      "sha256": "6ba5b45bbe671928144e59b20c5569eaf393923d4b85cca878c5d9e4b434faa4"
+    },
+    {
+      "path": "bearbeitung/referenzen/a-heimweg-820.png",
+      "bytes": 266377,
+      "sha256": "e9d0ded35645ea8c494d6769f7ad297f9825c2d857dfbfef55e87ee913aeed73",
+      "size": [
+        820,
+        462
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "bearbeitung/referenzen/board-01.jpg",
+      "bytes": 250608,
+      "sha256": "bff2934c2fa5d1221f71637dc151494645a37358f954d15a140f4afd83f71653",
+      "size": [
+        1600,
+        1000
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "bearbeitung/referenzen/board-02.jpg",
+      "bytes": 244323,
+      "sha256": "c23ffc87cf7451e79175b3c0ea5b5b0872e8ed26a8f04319d6b91941f635a22e",
+      "size": [
+        1600,
+        1000
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "bearbeitung/referenzen/board-03.jpg",
+      "bytes": 285007,
+      "sha256": "b92cff4001568531d25840936dd6b6277ad285c13e373344d90b0af9f287fcab",
+      "size": [
+        1600,
+        1000
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "bearbeitung/referenzen/figur.jpg",
+      "bytes": 187914,
+      "sha256": "b9f22d966dddb73e6deb8f043258c7f8e5fd20bca45f24154468de76641fe5dd",
+      "size": [
+        1440,
+        1280
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "bearbeitung/referenzen/katze.jpg",
+      "bytes": 410731,
+      "sha256": "49bed7f2f61146f084954b6719ef3ee47f8065a08f8535ef7bd5c293de9f114b",
+      "size": [
+        1600,
+        1350
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "bearbeitung/referenzen/quellen.json",
+      "bytes": 2523,
+      "sha256": "99d420d9a9cac236775c291baf96b6a3df66eca094f78215e9323852aa7581e1"
+    },
+    {
+      "path": "bearbeitung/sichtung/01-main.jpg",
+      "bytes": 104501,
+      "sha256": "e6227f9b2a43f3b050ed734cfb9383b7f3cb6f1c8373a37874835bb4d9621629",
+      "size": [
+        600,
+        344
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "bearbeitung/sichtung/02-header.jpg",
+      "bytes": 88733,
+      "sha256": "c3d5ccf3577ea640fcba6af90c8269c6d5f88679fc676ea0f59913195d5f3429",
+      "size": [
+        600,
+        280
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "bearbeitung/sichtung/03-small-120.png",
+      "bytes": 12245,
+      "sha256": "f367416852473cb18554086d8bd4ced655e7fbea7eda709d76e9de786e91af6c",
+      "size": [
+        120,
+        45
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "bearbeitung/sichtung/03-small-184.png",
+      "bytes": 26931,
+      "sha256": "26704cf40ea787e0be840d1ef0f4884288abc749bae6287cbec6273167e3095d",
+      "size": [
+        184,
+        69
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "bearbeitung/sichtung/03-small.jpg",
+      "bytes": 38864,
+      "sha256": "50efb81ba5afffab45670ed933455e17a5d80128ac9eec36e1de36f255e4bba7",
+      "size": [
+        462,
+        174
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "bearbeitung/sichtung/04-vertical.jpg",
+      "bytes": 175368,
+      "sha256": "d2abd1b5e496360b2a200231faed8f44dee3e5c2a02a5428432bbad4c314aab4",
+      "size": [
+        600,
+        719
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "bearbeitung/sichtung/05-background.jpg",
+      "bytes": 17474,
+      "sha256": "57895bc48f5a4fbe9a47830e5d54fa3c09dd26f9cce5411d2780c0acb570bf54",
+      "size": [
+        600,
+        338
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "bearbeitung/sichtung/v1-120.png",
+      "bytes": 13569,
+      "sha256": "0317b895c35fa49b55bb7ff3217a4d53f0844902371944ee670ca90c5ee1739a",
+      "size": [
+        120,
+        45
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "illustrations/a-heimweg-v2.png",
+      "bytes": 2809693,
+      "sha256": "d1763c3e62d7f69dcf48995d5274afaa10349c4074faba478e30e322be9d42cc",
+      "size": [
+        1672,
+        941
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "illustrations/a-heimweg.png",
+      "bytes": 3120497,
+      "sha256": "69831e5d5e1c0116cf1521c056703374c43de0ff221dda591547837e70a4a50f",
+      "size": [
+        1672,
+        941
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "illustrations/a-panorama.png",
+      "bytes": 2506120,
+      "sha256": "5c45db119f99e0164a6bf7344dcfa492bb3fc5a707d42f57bbc0dda37c946df1",
+      "size": [
+        2046,
+        769
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "illustrations/c-heimkehr.png",
+      "bytes": 2782455,
+      "sha256": "e0cd6ba1ca25e03f576944631e576d22286d39e3f25921833e91b22f83f8d8de",
+      "size": [
+        1122,
+        1402
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "illustrations/d-tal.png",
+      "bytes": 2023482,
+      "sha256": "bb3fc6a0c5c923145b1667c2ce4b2ea5593fc27bc7f144d6b906d15ff7295cdf",
+      "size": [
+        1672,
+        941
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "intern/01-main.png",
+      "bytes": 1528481,
+      "sha256": "07c5b76176ef8fab5bfc9a663a091cc4ceefff7cb1692f9e9d1c1d5ba8d48c9c",
+      "size": [
+        1232,
+        706
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "intern/02-header.png",
+      "bytes": 753211,
+      "sha256": "5ebbaeaa8d13529a78effd844b7db36047fd582d812c1321425b427fad9944f4",
+      "size": [
+        920,
+        430
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "intern/03-small.png",
+      "bytes": 149080,
+      "sha256": "8ec022e7b66cc82cfaee26748d55201394e169e6f37b66de0561eb2cf03584ca",
+      "size": [
+        462,
+        174
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "intern/04-vertical.png",
+      "bytes": 1164305,
+      "sha256": "7e03786ef6774479373a8d4292275689d54460347e3d13083115ddfd26dad480",
+      "size": [
+        748,
+        896
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "intern/05-background.png",
+      "bytes": 1267949,
+      "sha256": "c77f5e6f9f1579510f47a5845dfee78b7b4fb4f11e50a97d3ed3f79387ce43db",
+      "size": [
+        1438,
+        810
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "lettering/eisplanet-breit-dunkel.png",
+      "bytes": 340167,
+      "sha256": "231ed25bae6c5fd0aa661a430d93313f222f7a69b93f983588f4d984b49ed9e3",
+      "size": [
+        4096,
+        1240
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/eisplanet-breit-dunkel.svg",
+      "bytes": 9281,
+      "sha256": "3a59034dfdb350579d2a8078a7af88408efd83cd8536480482df12efc14a2d0f"
+    },
+    {
+      "path": "lettering/eisplanet-breit-hell.png",
+      "bytes": 301981,
+      "sha256": "1f29226d601334c27914928b77d30b06ed03c9eb09a0983eefe0b6d908fcf0fe",
+      "size": [
+        4096,
+        1240
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/eisplanet-breit-hell.svg",
+      "bytes": 9279,
+      "sha256": "f683d7a07c34f259b25f8ee48a3de3d394b8074ab85b1914c09e8f7b91a2646a"
+    },
+    {
+      "path": "lettering/eisplanet-klein-dunkel.png",
+      "bytes": 390490,
+      "sha256": "e3d316cd5ed759b1d80c34d5926633b5b89806f3337c937b9ea5e89c5d1d12ad",
+      "size": [
+        4096,
+        2660
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/eisplanet-klein-dunkel.svg",
+      "bytes": 7894,
+      "sha256": "1c0000becb717a826d32d237d9a29689752ed44db194b8dec20e0aac75165e1d"
+    },
+    {
+      "path": "lettering/eisplanet-klein-hell.png",
+      "bytes": 383364,
+      "sha256": "4fa0b9d0f7f58acb19a5e99971ad58eaf49526fe797d4d855262b68c49cdbe86",
+      "size": [
+        4096,
+        2660
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/eisplanet-klein-hell.svg",
+      "bytes": 7892,
+      "sha256": "a273d63bbd87fb2caa68ec5d137d369c3b25ee01783dc6897626ad07da09ab87"
+    },
+    {
+      "path": "lettering/eisplanet-stapel-dunkel.png",
+      "bytes": 605996,
+      "sha256": "40bb9bdefeea4d6ed3307d956e1a85254a2c62881d1690ac9cc6c7ed09b579f4",
+      "size": [
+        4096,
+        2874
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/eisplanet-stapel-dunkel.svg",
+      "bytes": 10172,
+      "sha256": "eafac92254aa203aff156b0c1fe1546cb3b81caafbdf3228dbafc5c6d9d50f41"
+    },
+    {
+      "path": "lettering/eisplanet-stapel-hell.png",
+      "bytes": 539060,
+      "sha256": "4ae4ea1d45ff6e1fe6a9f1503c8988879d15d4e5de7dc004016a0b8e1630c031",
+      "size": [
+        4096,
+        2874
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/eisplanet-stapel-hell.svg",
+      "bytes": 10170,
+      "sha256": "f2a09b818a72b31a465bddbd5894055e3ddc2ed86f337bb041d5a91d765c0509"
+    },
+    {
+      "path": "lettering/lettering-qa.json",
+      "bytes": 8605,
+      "sha256": "7c67b933ca148ee99abc231859752e0849b196c4c5fea859ed33fb23fffd92a5"
+    },
+    {
+      "path": "lettering/probe-breit-dunkel-120.png",
+      "bytes": 13096,
+      "sha256": "8103bd086e173ce8cbee012cf39d63a2fae157a295b19488382df086ae78d933",
+      "size": [
+        120,
+        45
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-breit-dunkel-184.png",
+      "bytes": 26579,
+      "sha256": "52d760204dbb103bff0861c2afb3901272923632adc01aa7bee620793ed5fa11",
+      "size": [
+        184,
+        69
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-breit-dunkel-462.png",
+      "bytes": 100856,
+      "sha256": "40cb8c8d3cf816f8d28daf85b9bdeaaeaceffc56233e891bafdd419d892cc0ef",
+      "size": [
+        462,
+        174
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-breit-hell-120.png",
+      "bytes": 13117,
+      "sha256": "782da03d67de1b1522a6331b4ca6e8f9ba045c428858793b4b57ecdda28194c0",
+      "size": [
+        120,
+        45
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-breit-hell-184.png",
+      "bytes": 26452,
+      "sha256": "49d5b7479a8b2e5e065c4af35b99429c6e8714747449f3bab86a51caa592e600",
+      "size": [
+        184,
+        69
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-breit-hell-462.png",
+      "bytes": 99284,
+      "sha256": "7f081f53747f5837138531c06683f5699fa71a2cf84647253c272c334dc3efc8",
+      "size": [
+        462,
+        174
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-klein-dunkel-120.png",
+      "bytes": 13067,
+      "sha256": "cf166c2c2f6180508030a898e08fbba261f0020005463c01ac26cf238523ee27",
+      "size": [
+        120,
+        45
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-klein-dunkel-184.png",
+      "bytes": 26122,
+      "sha256": "cfbffe221691ba9a536c71ef2dcc51e407749960d479653d48da4d4dfcc1d082",
+      "size": [
+        184,
+        69
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-klein-dunkel-462.png",
+      "bytes": 95989,
+      "sha256": "79e0b3e0e8a070e19281f783e5d3d7b371311b26869d9971f3a14db6ee7516ba",
+      "size": [
+        462,
+        174
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-klein-hell-120.png",
+      "bytes": 13154,
+      "sha256": "f9f4fb10ad36e9c6734423d6b0635e578fb559dad3b06486c2ee722ec9382bfd",
+      "size": [
+        120,
+        45
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-klein-hell-184.png",
+      "bytes": 26254,
+      "sha256": "4f0f4c3e1cb1acd05b0dbf5c39a72c9b0cbc8c6a5a45c244a0a6071233ccc708",
+      "size": [
+        184,
+        69
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-klein-hell-462.png",
+      "bytes": 95931,
+      "sha256": "8c8a69548e1edc8ad761fe95af21f78dcc54d615e0bdd496ccc8658b6008d95d",
+      "size": [
+        462,
+        174
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-stapel-dunkel-120.png",
+      "bytes": 13312,
+      "sha256": "39e9f19f1b4062ea25fcfcf2e1eee0cb7b0cf3c4a3e7100227260a822bfb3f1f",
+      "size": [
+        120,
+        45
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-stapel-dunkel-184.png",
+      "bytes": 26923,
+      "sha256": "ba659fbb77ba2136ce311b5c489d28099c8af5c23716a224b5ba720b2c7e06c0",
+      "size": [
+        184,
+        69
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-stapel-dunkel-462.png",
+      "bytes": 100103,
+      "sha256": "5fa9794050b8e7f806889e354aa74ad5dfed02ee73ff02ecdf461730461cc780",
+      "size": [
+        462,
+        174
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-stapel-hell-120.png",
+      "bytes": 13240,
+      "sha256": "3fb82a91200bb6d7aadfe0d1949337e7f7279661a19ca8421482e251216e45d3",
+      "size": [
+        120,
+        45
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-stapel-hell-184.png",
+      "bytes": 26600,
+      "sha256": "22cb10c575432caa3261a46b4a45367246bf94d25e872cc059b3c0db189f3027",
+      "size": [
+        184,
+        69
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-stapel-hell-462.png",
+      "bytes": 98095,
+      "sha256": "0d92df85013b3d449ca1c616eaaee38608bdf016138f5cae50466c4059a0524e",
+      "size": [
+        462,
+        174
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-weltbogen-dunkel-120.png",
+      "bytes": 15360,
+      "sha256": "3d792a3b2640c9455546fac5553c20e0bf31ebd752f950b879fd785b0f641000",
+      "size": [
+        120,
+        68
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-weltbogen-dunkel-184.png",
+      "bytes": 30983,
+      "sha256": "74cd8446784be8ff2996d5f210e7d793b8b0781735d8be44a3efcefbc710dd77",
+      "size": [
+        184,
+        104
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-weltbogen-dunkel-462.png",
+      "bytes": 127696,
+      "sha256": "62175e220b42547eed8d00483c3869a5971e07e0e4e00bc81e1ca05a7a4934b4",
+      "size": [
+        462,
+        260
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-weltbogen-dunkel-820.png",
+      "bytes": 296087,
+      "sha256": "8469cd222c3fe3d779da7592f0080db3cfde749db398d675c08e6d125f3c05d0",
+      "size": [
+        820,
+        462
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-weltbogen-hell-120.png",
+      "bytes": 15475,
+      "sha256": "eff8ea2bf5ede063d90becea0d0d226e295642e75c7edf54d122171395413ced",
+      "size": [
+        120,
+        68
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-weltbogen-hell-184.png",
+      "bytes": 31272,
+      "sha256": "76b8071a193dd3c9677a84b033b0bd5d5e47ff80da44a873746184480a68a510",
+      "size": [
+        184,
+        104
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-weltbogen-hell-462.png",
+      "bytes": 128029,
+      "sha256": "52751e58f43100259c9960e9ccf35b2495be9438f1e965d3fab5c0935c04a65a",
+      "size": [
+        462,
+        260
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/probe-weltbogen-hell-820.png",
+      "bytes": 291877,
+      "sha256": "e6a2768ccabb8a2c88777cbd639c08be51611c1f4f0569d51a09077547336273",
+      "size": [
+        820,
+        462
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/referenz-a-heimweg.svg",
+      "bytes": 30600,
+      "sha256": "b1ffdb07931aba0db9837bb7a66610e6c5186fddf4707ff6ce074adb62e70492"
+    },
+    {
+      "path": "lettering/weltbogen-820.png",
+      "bytes": 268152,
+      "sha256": "71eb1b981c9931465fe956063f9417e4b82074cd9d3733d807473d686f11192e",
+      "size": [
+        820,
+        462
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/weltbogen-dunkel.png",
+      "bytes": 4157019,
+      "sha256": "f19f44b66f46d76898714601fa37914c1607c4877e21a23622bfd98bec14a073",
+      "size": [
+        6400,
+        3600
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/weltbogen-dunkel.svg",
+      "bytes": 67346,
+      "sha256": "dad9d1ce67c305dd9cc50c6415fbfe134caac4409bd7ccb914305b5ee201887c"
+    },
+    {
+      "path": "lettering/weltbogen-hell.png",
+      "bytes": 4120097,
+      "sha256": "80210486a41cdb2b9a78b9aaea470bc4347649f376338035e2ab6aa8cef5b96e",
+      "size": [
+        6400,
+        3600
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/weltbogen-hell.svg",
+      "bytes": 67342,
+      "sha256": "1210e22f37b1795709170547b66082450d639a55e0a2fd9ab7b7757f25a8264c"
+    },
+    {
+      "path": "lettering/weltbogen.png",
+      "bytes": 3907142,
+      "sha256": "a5ef78d5fa7a9f28178d374fc0f4e557e156da9752f134ea1b8fa039ad8c0bab",
+      "size": [
+        6400,
+        3600
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "lettering/weltbogen.py",
+      "bytes": 8454,
+      "sha256": "5e2611526a0472c155bf037c2a534e6b739d01ca356f995d9e20e12adf625a54"
+    },
+    {
+      "path": "lettering/weltbogen.svg",
+      "bytes": 56894,
+      "sha256": "c5b8c69eff384c89d999776a0decec81bcb5b583e0ec845c446a7e80b95c6f87"
+    },
+    {
+      "path": "lettering/wortmarke.py",
+      "bytes": 13991,
+      "sha256": "d5a2823cb8d1bf27c37ed9be424430df1ee7f7deb5f7770a04bf8f6a9da90ba4"
+    },
+    {
+      "path": "master/01-main/01-main.ora",
+      "bytes": 30279495,
+      "sha256": "34039c5abdc50b5e957c3347185fe748e04a3e45d2c5d024423dfd2b25588159"
+    },
+    {
+      "path": "master/01-main/01-main.png",
+      "bytes": 14690454,
+      "sha256": "1d807f2827c4cd21fd9f36d42fecca3f452eac16827f41f0e9b21cffef91beed",
+      "size": [
+        4928,
+        2824
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "master/01-main/01-main.svg",
+      "bytes": 3757039,
+      "sha256": "a980133d3213d2f986627e73505dce6b531cedd5d33b9f869ff3b5c2ff5557af"
+    },
+    {
+      "path": "master/02-header/02-header.ora",
+      "bytes": 16273709,
+      "sha256": "859888ac05c03cda76fe6f73033d77a9098522413f340ff658d1f44814ab66f1"
+    },
+    {
+      "path": "master/02-header/02-header.png",
+      "bytes": 7896303,
+      "sha256": "81eb25602640ad77b71ff0a47f12f8a77e25978fa36a5b8577c653d576867f67",
+      "size": [
+        3680,
+        1720
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "master/02-header/02-header.svg",
+      "bytes": 3757040,
+      "sha256": "391d0ec3e36bd4065e457a9e53a1b0656ec575a08ce6d8eae84acb701c1c8b79"
+    },
+    {
+      "path": "master/03-small/03-small.ora",
+      "bytes": 4347492,
+      "sha256": "0d1ee14803b6bcac136030768ccc6dc1dded1562aaa6dc2155d3eae4a76eeb15"
+    },
+    {
+      "path": "master/03-small/03-small.png",
+      "bytes": 2071865,
+      "sha256": "96486b2abcc1ba45ad04438ab45494ed41c8717d03a9718007fa1c0918973c0b",
+      "size": [
+        1848,
+        696
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "master/03-small/03-small.svg",
+      "bytes": 3349972,
+      "sha256": "8b0757a915ca9206ea3a8a3889f8b568fe52b063a888c8214432911825965b31"
+    },
+    {
+      "path": "master/04-vertical/04-vertical.ora",
+      "bytes": 24396890,
+      "sha256": "7d856a16d299ca6dbfee92fc3753f2c2fd8a781b781869ca421d65ba82f3c45a"
+    },
+    {
+      "path": "master/04-vertical/04-vertical.png",
+      "bytes": 11924986,
+      "sha256": "d1687d6152d80823ebb29b8d56ee61da2632a1d78ca10ab6f4afd9cf6a8aa749",
+      "size": [
+        2992,
+        3584
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "master/04-vertical/04-vertical.svg",
+      "bytes": 3719813,
+      "sha256": "6ff70bc6c380befb83cb41e6b1816d8dbfbc3921045cca506b360b50e08e811f"
+    },
+    {
+      "path": "master/05-background/05-background.ora",
+      "bytes": 24791258,
+      "sha256": "fac2d59092c1e3de8c24fbde1d9ea9a8e2a05ac85b3f93b6a7031eed5d7ac7b2"
+    },
+    {
+      "path": "master/05-background/05-background.png",
+      "bytes": 12372640,
+      "sha256": "4b52999936169381e579e69a88b5c3e475b9aa031ef61e4a1fd327534964a57e",
+      "size": [
+        5752,
+        3240
+      ],
+      "channels": "RGBA"
+    },
+    {
+      "path": "master/05-background/05-background.svg",
+      "bytes": 2698546,
+      "sha256": "8da019934599bf502c591a8d4f25410179dac56d7b05d6eb8e50339f0599a003"
+    },
+    {
+      "path": "pruefung/01-main-icon.png",
+      "bytes": 83657,
+      "sha256": "7dbdaa16a33aa11958219c00038ee90e7a40dee3eca08930647bd66cfdeb7d39",
+      "size": [
+        256,
+        147
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/01-main-preview.png",
+      "bytes": 415652,
+      "sha256": "e8b7541dca19d2c69b7320496a3c037a9a7fc244bb81d1aa6e13c0197ce80e0e",
+      "size": [
+        600,
+        344
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/02-header-icon.png",
+      "bytes": 68910,
+      "sha256": "5df246763676caba3065aa7e8a2c2f0adb8874197a68e0cc468295db468ffb74",
+      "size": [
+        256,
+        120
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/02-header-preview.png",
+      "bytes": 342554,
+      "sha256": "31708c5b5d5688f79cd8b956083a863fe8aca8432b2be101084ced3c1cb61afa",
+      "size": [
+        600,
+        280
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/03-small-120.png",
+      "bytes": 12245,
+      "sha256": "f367416852473cb18554086d8bd4ced655e7fbea7eda709d76e9de786e91af6c",
+      "size": [
+        120,
+        45
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/03-small-184.png",
+      "bytes": 26931,
+      "sha256": "26704cf40ea787e0be840d1ef0f4884288abc749bae6287cbec6273167e3095d",
+      "size": [
+        184,
+        69
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/03-small-icon.png",
+      "bytes": 49721,
+      "sha256": "54621abd83e3f6e0641b0dc5af4069ac0a9716003b36f2731c1ddedcc6eba386",
+      "size": [
+        256,
+        96
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/03-small-preview.png",
+      "bytes": 149080,
+      "sha256": "8ec022e7b66cc82cfaee26748d55201394e169e6f37b66de0561eb2cf03584ca",
+      "size": [
+        462,
+        174
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/04-vertical-icon.png",
+      "bytes": 111259,
+      "sha256": "2a73da3622009349dd99ded3b9a576d73c8fa860f9913c9ce069ccc0f03662d6",
+      "size": [
+        214,
+        256
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/04-vertical-preview.png",
+      "bytes": 781634,
+      "sha256": "9c1b0d8fd8b3d3194bc5ea6f4a3c48f8a361afdb6d4dd8bf893d8d53d40692bf",
+      "size": [
+        600,
+        719
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/05-background-icon.png",
+      "bytes": 45159,
+      "sha256": "74ac58da72dffa84979c0e065b3cb37a852c2a578ed179030353ff42535f51d3",
+      "size": [
+        256,
+        144
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/05-background-preview.png",
+      "bytes": 250735,
+      "sha256": "9f438e52323a9d638c1efe969ec58e8e635f9dd1a2d8f985e2cd2e1d8ae1171e",
+      "size": [
+        600,
+        338
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/v1/01-main-preview.png",
+      "bytes": 415526,
+      "sha256": "b7e807626f5e7600f5a8a277cc3472b904e62892e8e0e5210093eb9eab0e29d3",
+      "size": [
+        600,
+        344
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/v1/02-header-preview.png",
+      "bytes": 343434,
+      "sha256": "b979e2f8673ae23e80490324f5c475e625ad21895e03704fb789b710d8f8773e",
+      "size": [
+        600,
+        280
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/v1/03-small-120.png",
+      "bytes": 13569,
+      "sha256": "0317b895c35fa49b55bb7ff3217a4d53f0844902371944ee670ca90c5ee1739a",
+      "size": [
+        120,
+        45
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/v1/03-small-184.png",
+      "bytes": 30083,
+      "sha256": "fdbcb09686ba98bb5ef2f33ab86c76ed8c1137557b06d4b351adf50fab1f5522",
+      "size": [
+        184,
+        69
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/v1/03-small-preview.png",
+      "bytes": 167470,
+      "sha256": "0e499da115c774f93063d8b4880d4ea3d228f216ccecda845263c4744d380f50",
+      "size": [
+        462,
+        174
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/v1/04-vertical-preview.png",
+      "bytes": 781249,
+      "sha256": "61544afc54530d132d1ef869e31c81ffa19d51eecbdbbbe4a95d650c03df4684",
+      "size": [
+        600,
+        719
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/v1/05-background-preview.png",
+      "bytes": 394129,
+      "sha256": "9d9a2cf739948c2c88e44a2d7becbebf351f6a45660a8d3ca3079dfd7a267c0e",
+      "size": [
+        600,
+        338
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/v1/layout.json",
+      "bytes": 1060,
+      "sha256": "cfa6aa2b50390a778911340f968a50f54986fed953d624d583ea1f7fb93a1255"
+    }
+  ]
+}
