@@ -2157,18 +2157,6 @@
       "updated": "2026-12-30T08:59:05+00:00"
     },
     {
-      "task": "E290-CONTACT",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_world_support.rs",
-        "examples/support/forest_session_decor_fade.rs",
-        "src/forest_planet/global_decor_lod_fade.rs"
-      ],
-      "note": "Real selected arch physical contact only with original source silhouette, bounded actual support/LOD, legacy unchanged. Native mirror uses existing reserved E289-NATIVE files.",
-      "updated": "2026-12-30T08:59:57+00:00"
-    },
-    {
       "task": "E290-AUDIO",
       "slot": null,
       "state": "ready",
@@ -2197,6 +2185,20 @@
       ],
       "note": "Exact original separate desert asset source manifest and CC0 notice in release candidate, preserve older commits.",
       "updated": "2026-12-30T09:03:59+00:00"
+    },
+    {
+      "task": "E290-CONTACT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_world_support.rs",
+        "examples/support/forest_session_decor_fade.rs",
+        "src/forest_planet/global_decor_lod_fade.rs",
+        "src/forest_planet/global_homebase.rs",
+        "src/forest_planet/global_gas_sites.rs"
+      ],
+      "note": "Real selected arch physical contact only with original source silhouette, bounded actual support/LOD and safe placement margins; legacy unchanged.",
+      "updated": "2026-12-30T09:05:24+00:00"
     }
   ],
   "acks": [
@@ -2261,5 +2263,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T09:04:00+00:00"
+  "reported_at": "2026-12-30T09:05:25+00:00"
 }
