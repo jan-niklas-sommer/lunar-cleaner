@@ -12,8 +12,8 @@
     },
     {
       "path": "bearbeitung/layout.json",
-      "bytes": 1052,
-      "sha256": "e074bb01a096255a814e40e42339eaae157997bb5c44a56efa09d43ad0903208"
+      "bytes": 1055,
+      "sha256": "9576a5940e960c540497793a94687d53ff172a0d7cd591dabe4480269dce10d7"
     },
     {
       "path": "bearbeitung/lettering/eisplanet-breit-dunkel.svg",
@@ -111,9 +111,19 @@
       "sha256": "47a08c2388344df68b56d89f4cf0bf580c0bb14cec1dc7180d4977e4f03ed8df"
     },
     {
+      "path": "bearbeitung/prompts/a-heimweg-v3.json",
+      "bytes": 2503,
+      "sha256": "94d88102307227505235ed40752331a488216d0ab767074ec864e87bb5891e73"
+    },
+    {
       "path": "bearbeitung/prompts/a-heimweg.json",
       "bytes": 3724,
       "sha256": "0d2666f57b0cd2024c1e177d4de2e0889af5d98984c1c472cceea5b78a94e43e"
+    },
+    {
+      "path": "bearbeitung/prompts/a-panorama-v3.json",
+      "bytes": 2364,
+      "sha256": "343541556e410359a0e8c6d385665acada898db4683625be4020a1b9a05c634c"
     },
     {
       "path": "bearbeitung/prompts/a-panorama.json",
@@ -137,8 +147,8 @@
     },
     {
       "path": "bearbeitung/README.md",
-      "bytes": 7596,
-      "sha256": "6ba5b45bbe671928144e59b20c5569eaf393923d4b85cca878c5d9e4b434faa4"
+      "bytes": 8668,
+      "sha256": "299460154c6dbffe03e3549cebd0f2096cacb247fd43fedddd047684946ef14a"
     },
     {
       "path": "bearbeitung/referenzen/a-heimweg-820.png",
@@ -207,8 +217,8 @@
     },
     {
       "path": "bearbeitung/sichtung/01-main.jpg",
-      "bytes": 104501,
-      "sha256": "e6227f9b2a43f3b050ed734cfb9383b7f3cb6f1c8373a37874835bb4d9621629",
+      "bytes": 140022,
+      "sha256": "2b7f22eb7af421f4e40638059e46951cff6baf68a36009ecc77d0ce51f386ed0",
       "size": [
         600,
         344
@@ -217,8 +227,8 @@
     },
     {
       "path": "bearbeitung/sichtung/02-header.jpg",
-      "bytes": 88733,
-      "sha256": "c3d5ccf3577ea640fcba6af90c8269c6d5f88679fc676ea0f59913195d5f3429",
+      "bytes": 118499,
+      "sha256": "c0b2b770195b9638215734c18a44d45dbc58ae5a118168d084de0447832ad5de",
       "size": [
         600,
         280
@@ -227,8 +237,8 @@
     },
     {
       "path": "bearbeitung/sichtung/03-small-120.png",
-      "bytes": 12245,
-      "sha256": "f367416852473cb18554086d8bd4ced655e7fbea7eda709d76e9de786e91af6c",
+      "bytes": 11839,
+      "sha256": "60d2f67727f7ae8b360e821781a83f4045689ce69a6c937a680547d993324d4c",
       "size": [
         120,
         45
@@ -237,8 +247,8 @@
     },
     {
       "path": "bearbeitung/sichtung/03-small-184.png",
-      "bytes": 26931,
-      "sha256": "26704cf40ea787e0be840d1ef0f4884288abc749bae6287cbec6273167e3095d",
+      "bytes": 26125,
+      "sha256": "3cf408c8bfac0d804640e1de309026794e84888d90f875d2dff9e12fe4defdb4",
       "size": [
         184,
         69
@@ -247,8 +257,8 @@
     },
     {
       "path": "bearbeitung/sichtung/03-small.jpg",
-      "bytes": 38864,
-      "sha256": "50efb81ba5afffab45670ed933455e17a5d80128ac9eec36e1de36f255e4bba7",
+      "bytes": 48859,
+      "sha256": "0c77f6602ca3aaa43f4462f8989a17a345e544d0a07050eae0a703ed541e211d",
       "size": [
         462,
         174
@@ -296,12 +306,32 @@
       "channels": "RGB"
     },
     {
+      "path": "illustrations/a-heimweg-v3.png",
+      "bytes": 2679947,
+      "sha256": "a8e207c6672319cda641ada883cd2ffc7604d5a7510ad7b1cb0fe5e5d821001f",
+      "size": [
+        1672,
+        941
+      ],
+      "channels": "RGB"
+    },
+    {
       "path": "illustrations/a-heimweg.png",
       "bytes": 3120497,
       "sha256": "69831e5d5e1c0116cf1521c056703374c43de0ff221dda591547837e70a4a50f",
       "size": [
         1672,
         941
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "illustrations/a-panorama-v3.png",
+      "bytes": 2317150,
+      "sha256": "505b89bd09f2de232f97c730889a81c50131ac33e5ab10b127c171879045708c",
+      "size": [
+        2046,
+        769
       ],
       "channels": "RGB"
     },
@@ -337,8 +367,8 @@
     },
     {
       "path": "intern/01-main.png",
-      "bytes": 1528481,
-      "sha256": "07c5b76176ef8fab5bfc9a663a091cc4ceefff7cb1692f9e9d1c1d5ba8d48c9c",
+      "bytes": 1498600,
+      "sha256": "8d2a39dd1b751aff58121919684487c246e5f90b90703d30d80d6c71d7f0ab0f",
       "size": [
         1232,
         706
@@ -347,8 +377,8 @@
     },
     {
       "path": "intern/02-header.png",
-      "bytes": 753211,
-      "sha256": "5ebbaeaa8d13529a78effd844b7db36047fd582d812c1321425b427fad9944f4",
+      "bytes": 745341,
+      "sha256": "982dd048ad5bef56bc5369deae964a3a161195a723e117b0f6f5d58fe7094bae",
       "size": [
         920,
         430
@@ -357,8 +387,8 @@
     },
     {
       "path": "intern/03-small.png",
-      "bytes": 149080,
-      "sha256": "8ec022e7b66cc82cfaee26748d55201394e169e6f37b66de0561eb2cf03584ca",
+      "bytes": 145228,
+      "sha256": "e1b6fb30e2f19a4a88d632b28916616d8cd2b211c0c998bf8d9967f61ad8a47c",
       "size": [
         462,
         174
@@ -812,13 +842,13 @@
     },
     {
       "path": "master/01-main/01-main.ora",
-      "bytes": 30279495,
-      "sha256": "34039c5abdc50b5e957c3347185fe748e04a3e45d2c5d024423dfd2b25588159"
+      "bytes": 29370940,
+      "sha256": "dda786fe122430eeb38c7d882e097f532532bb34d1c8da820547257f0fefb9c9"
     },
     {
       "path": "master/01-main/01-main.png",
-      "bytes": 14690454,
-      "sha256": "1d807f2827c4cd21fd9f36d42fecca3f452eac16827f41f0e9b21cffef91beed",
+      "bytes": 14250779,
+      "sha256": "a36c093c496dc49a43e2b974665f0dce86fce156f4b6cb39b61d9f47a555e0c9",
       "size": [
         4928,
         2824
@@ -827,18 +857,18 @@
     },
     {
       "path": "master/01-main/01-main.svg",
-      "bytes": 3757039,
-      "sha256": "a980133d3213d2f986627e73505dce6b531cedd5d33b9f869ff3b5c2ff5557af"
+      "bytes": 3584043,
+      "sha256": "d7ac24f8e07a6d79e034cb45ae80cf41f7b905167e7c3b5c014074339989484a"
     },
     {
       "path": "master/02-header/02-header.ora",
-      "bytes": 16273709,
-      "sha256": "859888ac05c03cda76fe6f73033d77a9098522413f340ff658d1f44814ab66f1"
+      "bytes": 15732869,
+      "sha256": "ece2944b2d27dae1b1c662dbdbf3905b72a278f39e336d4031392b83833a2679"
     },
     {
       "path": "master/02-header/02-header.png",
-      "bytes": 7896303,
-      "sha256": "81eb25602640ad77b71ff0a47f12f8a77e25978fa36a5b8577c653d576867f67",
+      "bytes": 7633270,
+      "sha256": "bb50bfff6b5337042002c4e2ee21140027e262f490cc851bd4e77ee9a9fdc75f",
       "size": [
         3680,
         1720
@@ -847,18 +877,18 @@
     },
     {
       "path": "master/02-header/02-header.svg",
-      "bytes": 3757040,
-      "sha256": "391d0ec3e36bd4065e457a9e53a1b0656ec575a08ce6d8eae84acb701c1c8b79"
+      "bytes": 3584044,
+      "sha256": "961fbe6df5fa892662429aa34b7e0d207202e34e9042bfc508046d5d325dac1f"
     },
     {
       "path": "master/03-small/03-small.ora",
-      "bytes": 4347492,
-      "sha256": "0d1ee14803b6bcac136030768ccc6dc1dded1562aaa6dc2155d3eae4a76eeb15"
+      "bytes": 4067946,
+      "sha256": "b13f01b72347e4145803e662a3258ad8102847cc2c3cc9e871963a875232a914"
     },
     {
       "path": "master/03-small/03-small.png",
-      "bytes": 2071865,
-      "sha256": "96486b2abcc1ba45ad04438ab45494ed41c8717d03a9718007fa1c0918973c0b",
+      "bytes": 1937684,
+      "sha256": "fd0abdf0f6d33473adf891b41f24ab58c07b83541937ce7a09d036a4353ec54f",
       "size": [
         1848,
         696
@@ -867,8 +897,8 @@
     },
     {
       "path": "master/03-small/03-small.svg",
-      "bytes": 3349972,
-      "sha256": "8b0757a915ca9206ea3a8a3889f8b568fe52b063a888c8214432911825965b31"
+      "bytes": 3098015,
+      "sha256": "e1e76d20537ee807d9753fbac0de297576d60b65405f74ab41950d8ffec2518a"
     },
     {
       "path": "master/04-vertical/04-vertical.ora",
@@ -912,8 +942,8 @@
     },
     {
       "path": "pruefung/01-main-icon.png",
-      "bytes": 83657,
-      "sha256": "7dbdaa16a33aa11958219c00038ee90e7a40dee3eca08930647bd66cfdeb7d39",
+      "bytes": 84299,
+      "sha256": "9bf5ae33a16b2479c60a44b8f41755b3547595b92a23b09376f16a36f65452b1",
       "size": [
         256,
         147
@@ -922,8 +952,8 @@
     },
     {
       "path": "pruefung/01-main-preview.png",
-      "bytes": 415652,
-      "sha256": "e8b7541dca19d2c69b7320496a3c037a9a7fc244bb81d1aa6e13c0197ce80e0e",
+      "bytes": 416978,
+      "sha256": "6968de3b3666fb47c010b19555eebbc9148a6ca4564923df20e81a097ba96348",
       "size": [
         600,
         344
@@ -932,8 +962,8 @@
     },
     {
       "path": "pruefung/02-header-icon.png",
-      "bytes": 68910,
-      "sha256": "5df246763676caba3065aa7e8a2c2f0adb8874197a68e0cc468295db468ffb74",
+      "bytes": 69452,
+      "sha256": "cd4d156482f6adebc531f941f3e873f7dd99d03b093f1d0cdbe5e58c0ede5bf4",
       "size": [
         256,
         120
@@ -942,8 +972,8 @@
     },
     {
       "path": "pruefung/02-header-preview.png",
-      "bytes": 342554,
-      "sha256": "31708c5b5d5688f79cd8b956083a863fe8aca8432b2be101084ced3c1cb61afa",
+      "bytes": 343299,
+      "sha256": "d47c59b2852c4f1864730f1057cb8c5fc34ed5ebfc366f6bbd4980f817a53618",
       "size": [
         600,
         280
@@ -952,8 +982,8 @@
     },
     {
       "path": "pruefung/03-small-120.png",
-      "bytes": 12245,
-      "sha256": "f367416852473cb18554086d8bd4ced655e7fbea7eda709d76e9de786e91af6c",
+      "bytes": 11839,
+      "sha256": "60d2f67727f7ae8b360e821781a83f4045689ce69a6c937a680547d993324d4c",
       "size": [
         120,
         45
@@ -962,8 +992,8 @@
     },
     {
       "path": "pruefung/03-small-184.png",
-      "bytes": 26931,
-      "sha256": "26704cf40ea787e0be840d1ef0f4884288abc749bae6287cbec6273167e3095d",
+      "bytes": 26125,
+      "sha256": "3cf408c8bfac0d804640e1de309026794e84888d90f875d2dff9e12fe4defdb4",
       "size": [
         184,
         69
@@ -972,8 +1002,8 @@
     },
     {
       "path": "pruefung/03-small-icon.png",
-      "bytes": 49721,
-      "sha256": "54621abd83e3f6e0641b0dc5af4069ac0a9716003b36f2731c1ddedcc6eba386",
+      "bytes": 48213,
+      "sha256": "c0a14fd0d61f66dd781f8b256bd8194b0ea47a01ea08356e435fe7743f5d959e",
       "size": [
         256,
         96
@@ -982,8 +1012,8 @@
     },
     {
       "path": "pruefung/03-small-preview.png",
-      "bytes": 149080,
-      "sha256": "8ec022e7b66cc82cfaee26748d55201394e169e6f37b66de0561eb2cf03584ca",
+      "bytes": 145228,
+      "sha256": "e1b6fb30e2f19a4a88d632b28916616d8cd2b211c0c998bf8d9967f61ad8a47c",
       "size": [
         462,
         174
@@ -1104,6 +1134,41 @@
       "path": "pruefung/v1/layout.json",
       "bytes": 1060,
       "sha256": "cfa6aa2b50390a778911340f968a50f54986fed953d624d583ea1f7fb93a1255"
+    },
+    {
+      "path": "pruefung/v2/01-main-preview.png",
+      "bytes": 415652,
+      "sha256": "e8b7541dca19d2c69b7320496a3c037a9a7fc244bb81d1aa6e13c0197ce80e0e",
+      "size": [
+        600,
+        344
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/v2/02-header-preview.png",
+      "bytes": 342554,
+      "sha256": "31708c5b5d5688f79cd8b956083a863fe8aca8432b2be101084ced3c1cb61afa",
+      "size": [
+        600,
+        280
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/v2/03-small-preview.png",
+      "bytes": 149080,
+      "sha256": "8ec022e7b66cc82cfaee26748d55201394e169e6f37b66de0561eb2cf03584ca",
+      "size": [
+        462,
+        174
+      ],
+      "channels": "RGB"
+    },
+    {
+      "path": "pruefung/v2/layout.json",
+      "bytes": 1052,
+      "sha256": "e074bb01a096255a814e40e42339eaae157997bb5c44a56efa09d43ad0903208"
     }
   ]
 }

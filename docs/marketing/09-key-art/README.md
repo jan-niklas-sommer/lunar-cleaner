@@ -8,6 +8,10 @@
 
 **A · Heimweg** erzählt die Handlung schon vor dem Lesen. Der Blick geht vom hellen Punkt am Wärmewerkzeug zur Wiese, weiter über die Kurve zur Hütte und zurück zur Pfote. Der erste Entwurf zeigte eine gelbe Räumschaufel und eine zusätzliche helle Form unter dem Kinn. Die zweite Fassung übernimmt die niedrige korallrote Raupe, die kupferne Düse und das Gesicht des kleinen Arbeitsroboters von [Tafel 03](../01-creative/board-03.jpg). Unter dem Kinn bleibt die weiße Brust sichtbar. A ist das Hauptmotiv.
 
+**Überarbeitung V3 nach Lasses Rückmeldung.** Im ersten Panorama wirkte die Katze durch die starke Nahsicht größer als die Figur und fast so groß wie das Haus. [Hauptmotiv und Header](prompts/a-heimweg-v3.json) und [Panorama](prompts/a-panorama-v3.json) zeigen sie jetzt am rechten vorderen Rand des grünen Wegs. Die Augen folgen dem Tropfen am Schneeglöckchen. Der geringelte Schwanz ragt vor den Schnee. Die erste große Silhouette ist die Figur mit dem Wärmewerkzeug. Der Eingang, der Pfad und der kleine Roboter bleiben auf einen Blick sichtbar. Die Katze ist auf beiden Platten auch mit erhobenem Schwanz niedriger als der Mensch. Bei 120 × 45 liest man die Bewegung und die orange Silhouette. Den einzelnen Tropfen erkennt man in den größeren Ansichten.
+
+Die früheren Platten und Einstellungen bleiben im Quellenordner und unter `pruefung/v2/` erhalten. Der Wechsel der vorläufigen Wortmarke lässt sich ohne Übermalen in den Ebenen aller Kapseln vornehmen. Die beiden Filme mit der Katze blieben unverändert.
+
 **B · Weltbogen** setzt den Maßstab und die zwei Figuren in den Vordergrund. Auf dem gebogenen Horizont ist der Wechsel zwischen weißem Wald und grünem Weg aus der Ferne lesbar. Die kleine Katze tritt hinter die gemeinsame Arbeit zurück. Die [eigenständige Vektorzeichnung](lettering/weltbogen.svg) mit 14 Bildebenen eignet sich für die Erklärung des Grundprinzips. Für die erste Begegnung bleibt der Blickkontakt in A stärker.
 
 ![Zwei Figuren am Anfang einer Spirale aus Wiese und Schnee.](lettering/weltbogen-820.png)
@@ -24,15 +28,15 @@ Die [deutschen Steamworks-Vorgaben für Shopbilder](https://partner.steamgames.c
 | --- | --- | --- |
 | [01-main.png](sichtung/01-main.jpg) | 1232 × 706 | Titel auf ruhigem Himmel, Gesicht und Werkzeug mit Abstand. Den grünen Bogen bis zur Hüttentreppe nachverfolgt. |
 | [02-header.png](sichtung/02-header.jpg) | 920 × 430 | Titel leicht angehoben und verkleinert. Freie Kante zum Schal geprüft. Ohren, Pfote und Blüte bleiben erhalten. |
-| [03-small.png](sichtung/03-small.jpg) | 462 × 174 | Eigene Panorama-Illustration. In V1 drängten sich Schal, Schornstein und letzte Glyphe. In V2 sind Logo und Wärmewerkzeug getrennt. |
+| [03-small.png](sichtung/03-small.jpg) | 462 × 174 | Eigene Panorama-Illustration. In V1 drängten sich Schal, Schornstein und letzte Glyphe. In V3 sind Logo und Wärmewerkzeug getrennt. Auch der Eingang bleibt frei. |
 | [04-vertical.png](sichtung/04-vertical.jpg) | 748 × 896 | Helle, einzeilige Wortmarke im dunklen Sturz. Unter dem Balken tiefer gesetzt. Der Austrieb hat Luft, die Pfote bleibt frei. |
 | [05-background.png](sichtung/05-background.jpg) | 1438 × 810 | Eigenes leises Abendmotiv ohne Text. Warme Fenster nur am linken Rand, rechts ein schmaler Bach. |
 
 Die Tabellenlinks öffnen verkleinerte Sichtbelege. Der Stand davor und die beiden kleinen Endansichten sind hier in Originalgröße eingebunden.
 
-| Enger Ausschnitt V1 | Neues Panorama V2 | Zweite Kontrollgröße |
+| Enger Ausschnitt V1 | Kleinere Katze V3 | Zweite Kontrollgröße |
 | --- | --- | --- |
-| ![V1 bei 120 × 45](sichtung/v1-120.png) | ![V2 bei 120 × 45](sichtung/03-small-120.png) | ![V2 bei 184 × 69](sichtung/03-small-184.png) |
+| ![V1 bei 120 × 45](sichtung/v1-120.png) | ![V3 bei 120 × 45](sichtung/03-small-120.png) | ![V2 bei 184 × 69](sichtung/03-small-184.png) |
 
 Beide V2-Proben lassen sich als „Eisplanet“ lesen. Die gestapelte Kleinzeichnung trennt „Eis“ und „planet“. Der Keim über dem letzten Buchstaben bleibt ein Detail. Schon bei 120 Pixeln Breite lassen sich Gesicht, Figur und Richtung des Werkzeugs unterscheiden. Das Vorschaubild verspricht keine Katzensteuerung.
 
@@ -59,6 +63,6 @@ python -B capsules.py $art --ffmpeg E:/Studio/tools/ffmpeg.exe
 python -B pruefen.py $art --index
 ```
 
-Geprüft mit CPython 3.11, resvg-py 0.6.0, Pillow 13 und FFmpeg. [Technische Prüfung](pruefen.py) öffnet alle PNGs, prüft eingebettete Originale, freie Titelebenen, Alpha, Zielmaße, Vorschaubilder und SHA-256. Alle fünf OpenRaster-Dateien wurden entpackt und ihre Ebenen getrennt gegen die gespeicherte Gesamtansicht gerechnet. Die mittlere absolute Abweichung lag bei höchstens 0,0011 von 255 pro RGB-Kanal. Die Sichtprüfung oben erfolgte davon getrennt.
+Geprüft mit CPython 3.11, resvg-py 0.6.0, Pillow 13 und FFmpeg. [Technische Prüfung](pruefen.py) öffnet alle PNGs, prüft eingebettete Originale, freie Titelebenen, Alpha, Zielmaße, Vorschaubilder und SHA-256. Alle fünf OpenRaster-Dateien wurden entpackt und ihre Ebenen getrennt gegen die gespeicherte Gesamtansicht gerechnet. Die mittlere absolute Abweichung lag bei höchstens 0,0020 von 255 pro RGB-Kanal. Die Sichtprüfung oben erfolgte davon getrennt.
 
 **Abnahmeumfang** sind die vier internen Kapseln, das optionale Hintergrundmotiv, drei Entwürfe und die editierbaren Quellen. Der endgültige Spielname und öffentliche Exporte sind ausgenommen. Playtest-Feedback ausstehend.
