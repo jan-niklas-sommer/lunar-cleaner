@@ -1,5 +1,7 @@
 //! Engine independent half of the living planet (E330, E338). Everything in
 //! here is a pure function of its inputs and testable without a window.
+#[path = "bvh.rs"]
+pub mod bvh;
 #[path = "lifecycle.rs"]
 pub mod lifecycle;
 #[path = "places.rs"]

@@ -9,6 +9,9 @@ use crate::{
 };
 use bevy::math::{DVec2, DVec3};
 use std::f64::consts::TAU;
+#[path = "../preview_building_data.rs"]
+#[allow(dead_code)]
+mod building_data;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
@@ -88,6 +91,19 @@ pub struct Plot {
     pub entry: Vec<DVec3>,
 }
 impl Plot {
+    /// Outline and worktop come from the same authored collider data as the
+    /// walls the player bumps into.
+    pub fn new(id: PlacementId, model: &'static str, frame: Frame, entry: Vec<DVec3>) -> Option<Self> {
+        let data = building_data::CABIN_DATA.iter().find(|d| d.model == model)?;
+        let (mut min, mut max) = (DVec2::INFINITY, DVec2::NEG_INFINITY);
+        for b in data.boxes {
+            let b = b.bounds.map(f64::from);
+            min = min.min(DVec2::new(b[0], b[4]));
+            max = max.max(DVec2::new(b[1], b[5]));
+        }
+        let kitchen = data.boxes.iter().find(|b| b.name == "Kueche").map(|b| b.bounds.map(f64::from));
+        min.is_finite().then_some(Self { id, model, frame, min, max, kitchen, entry })
+    }
     fn distance(&self, body: DVec3) -> f64 {
         let d = body - self.frame.origin;
         let p = DVec2::new(d.dot(self.frame.right), d.dot(self.frame.back));
@@ -423,17 +439,13 @@ fn face_direction(face: u8, u: f64, v: f64) -> DVec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{building_data::CABIN_DATA, layout::ForestLayoutSettings, preview_world_placements::place_village};
+    use super::building_data::CABIN_DATA;
+    use crate::{layout::ForestLayoutSettings, preview_world_placements::place_village};
     fn plots(layout: &ForestLayout, terrain: &ForestTerrain, id: VillageId) -> Vec<Plot> {
         let placed = place_village(layout, terrain, id).unwrap();
         placed.buildings.iter().map(|b| {
-            let data = CABIN_DATA.iter().find(|d| d.model == b.model).unwrap();
-            Plot {
-                id: b.id, model: b.model, min: b.footprint.min, max: b.footprint.max,
-                frame: Frame::looking(b.ground_position, b.direction, b.front_heading).unwrap(),
-                kitchen: data.boxes.iter().find(|x| x.name == "Kueche").map(|x| x.bounds.map(f64::from)),
-                entry: b.entry_directions.clone(),
-            }
+            let frame = Frame::looking(b.ground_position, b.direction, b.front_heading).unwrap();
+            Plot::new(b.id, b.model, frame, b.entry_directions.clone()).unwrap()
         }).collect()
     }
     fn world(seed: u64, radius: f64) -> (ForestTerrain, ForestLayout) {
