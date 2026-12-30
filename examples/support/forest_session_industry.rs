@@ -205,6 +205,25 @@ fn generator_targets(rows:&BTreeMap<BuildingId,Building>,actor:DVec3)->Vec<Build
     }}
     targets
 }
+/// Only the actual frozen Solo generator or explicitly selected V19 Host.
+/// The common V17 station/Fleet/track binding is insufficient: it has no
+/// generator terms and must keep its historical quote/read/flow semantics.
+/// This is only an adapter guard; the owner still checks the exact original
+/// scene, two physical links, purchase ledger and current canonical frame.
+fn generator_owner_current(bridge:&GlobalSessionBridge,owner:&ExtendedSessionOwner)->bool{
+    let Some(expected)=owner.generator_terms() else{return false;};
+    if bridge.extended_world_identity()!=Some(owner.world_identity())||bridge.fault().is_some()||owner.fault().is_some()
+        ||owner.station_activation_pending()||bridge.station_solo_pending()||bridge.hd_network_quarantined()
+        ||!owner.storage_power_enabled()||!owner.combined_station_industry_enabled()
+        ||!owner.industry().is_some_and(|i|i.generator_enabled()&&i.generator_terms()==Some(expected)){return false;}
+    match bridge.role(){
+        SessionRole::Solo=>!owner.hd_combined_generator_network_selected()&&bridge.hd_combined_generator_network_terms().is_none(),
+        SessionRole::Host=>owner.hd_combined_generator_network_selected()&&owner.robot_power_enabled()
+            &&bridge.network_world()==Some(owner.world_identity())&&bridge.hd_combined_network_terms().is_some()
+            &&expected.frozen_identity_bytes().is_ok_and(|bytes|bridge.hd_combined_generator_network_terms()==Some(bytes.as_slice())),
+        SessionRole::Guest=>false,
+    }
+}
 fn scene_access(bridge:&GlobalSessionBridge,scene:Option<&dyn NativeIndustryScene>)->Availability {
     match scene {None=>Availability::Disabled(DisabledReason::MissingActualScene),
         Some(s) if s.local_actor_ground(bridge).is_none()=>Availability::Disabled(DisabledReason::LocalAccessDenied),
@@ -256,7 +275,7 @@ impl NativeSessionIndustry {
                 match b.kind{BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}=>data.supply.build_targets.push(BuildKind::Pipeline{from:id}),
                     BuildKind::Speicher=>data.supply.build_targets.push(BuildKind::Solarzelle{speicher:id}),_=>{}}
             }
-            if bridge.role()==SessionRole::Solo&&supply.generator_enabled()&&owner.generator_terms().is_some(){
+            if generator_owner_current(bridge,owner){
                 if let Some(actor)=scene.filter(|s|s.confirmed_generator_profile(bridge.profile().identity(),owner.generator_terms()))
                     .and_then(|s|s.local_actor_ground(bridge)){
                     data.supply.build_targets.extend(generator_targets(supply.buildings(),actor));
@@ -269,8 +288,11 @@ impl NativeSessionIndustry {
                     paid_euros:robot_paid.get(&id).copied(),control});
             }
             data.supply.flow=self.flow.as_ref().filter(|f|f.world==stamp.world&&Some(f.confirmed_frame)==stamp.confirmed_frame
-                &&f.source_sequence==stamp.source_sequence&&Some(f.confirmed_frame)==industry.last_tick()).cloned();
-            data.offer=self.offer.as_ref().filter(|q|q.key().world==stamp.world).map(|q|q.view(balance,access.clone()));
+                &&f.source_sequence==stamp.source_sequence&&Some(f.confirmed_frame)==industry.last_tick()
+                &&(f.generator_flow.is_empty()||generator_owner_current(bridge,owner))).cloned();
+            data.offer=self.offer.as_ref().filter(|q|q.key().world==stamp.world
+                &&(!matches!(q,PendingOffer::Build{quote,..} if matches!(quote.building().kind,BuildKind::GasGenerator{..}))
+                    ||generator_owner_current(bridge,owner))).map(|q|q.view(balance,access.clone()));
         }
         if let Some(research)=owner.research(){
             data.research.access=if research_access.is_some(){Availability::Ready}else{Availability::Disabled(DisabledReason::MissingActualScene)};
@@ -302,6 +324,9 @@ impl NativeSessionIndustry {
         let stamp=self.checked(bridge,owner)?;
         if self.queued.is_some(){return Err("fieldbook command already queued".into());}
         self.offer=None;
+        if matches!(kind,BuildKind::GasGenerator{..})&&(!generator_owner_current(bridge,owner)||bridge.host_industry_topology_locked()){
+            return Err("selected local generator source or unlocked paid topology unavailable".into());
+        }
         let mut scene=SceneRef{inner:scene};
         let quote=owner.quote_build(bridge,&mut scene,kind,actual_ground)?;
         let key=self.offer_key(stamp.world)?;
@@ -362,7 +387,12 @@ impl NativeSessionIndustry {
                     if offer.key()!=id||id.world!=stamp.world{return Err("stale placement offer".into());}
                     let mut scene=SceneRef{inner:scene.ok_or("actual placement scene missing")?};
                     match offer {
-                        PendingOffer::Build{quote,..}=>owner.buy_building(bridge,&mut scene,quote).map(ActionOutcome::Built),
+                        PendingOffer::Build{quote,..}=>{
+                            if matches!(quote.building().kind,BuildKind::GasGenerator{..})&&(!generator_owner_current(bridge,owner)||bridge.host_industry_topology_locked()){
+                                return Err("selected local generator source/topology changed; request a new offer".into());
+                            }
+                            owner.buy_building(bridge,&mut scene,quote).map(ActionOutcome::Built)
+                        },
                         PendingOffer::Robot{quote,..}=>{
                             let actual=owner.quote_robot(bridge,&mut scene,quote.kind,quote.ground)?;
                             if !same_robot_quote(quote,actual){return Err("robot quote changed; request a new offer".into());}
@@ -396,7 +426,10 @@ impl NativeSessionIndustry {
     /// stale world/source/frame data is never labeled an active transfer.
     pub(super) fn current_power(&self,bridge:&GlobalSessionBridge)->Option<&[PowerDeliveryRead]>{
         let read=self.flow.as_ref()?;
-        (bridge.role()==SessionRole::Solo&&bridge.fault().is_none()&&bridge.extended_world_identity()==Some(read.world)
+        let local=bridge.role()==SessionRole::Solo||bridge.role()==SessionRole::Host
+            &&bridge.hd_combined_generator_network_terms().is_some()&&!bridge.hd_network_quarantined()
+            &&bridge.network_world()==Some(read.world)&&bridge.extended_active_frame().is_none();
+        (local&&bridge.fault().is_none()&&bridge.extended_world_identity()==Some(read.world)
             &&bridge.source_sequence()==Some(read.source_sequence)&&bridge.confirmed_world_time().is_some_and(|t|t.confirmed_frame==read.confirmed_frame))
             .then_some(read.installed_power.as_slice())
     }
@@ -409,6 +442,7 @@ impl NativeSessionIndustry {
             &&!owner.station_activation_pending()&&!industry.faulted()&&owner.world_identity()==read.world
             &&bridge.extended_world_identity()==Some(read.world)&&bridge.source_sequence()==Some(read.source_sequence)
             &&bridge.extended_active_frame().is_none()&&industry.last_tick()==Some(read.confirmed_frame)
+            &&(read.generator_flow.is_empty()||generator_owner_current(bridge,owner))
             &&bridge.confirmed_world_time().is_some_and(|t|t.confirmed_frame==read.confirmed_frame)).then_some(read)
     }
     /// Exactly the still-open actual owner frame (including true zero-dt
@@ -420,6 +454,11 @@ impl NativeSessionIndustry {
         let stamp=self.checked(bridge,owner)?;
         if owner.industry().is_none(){self.flow=None;return Ok(None);}
         let Some(frame)=bridge.extended_active_frame() else{return Ok(None);};
+        let generator_current=generator_owner_current(bridge,owner);
+        if (owner.generator_terms().is_some()||owner.hd_combined_generator_network_selected()
+            ||bridge.hd_combined_generator_network_terms().is_some())&&!generator_current{
+            return Err("selected actual generator/robot power owner differs from frozen local session".into());
+        }
         let mut scene=SceneRef{inner:scene.ok_or("selected industry lacks actual native scene/consumer adapter")?};
         let actual=owner.tick_industry(bridge,&mut scene,frame)?;
         if let Some(result)=actual.as_ref(){
@@ -431,7 +470,7 @@ impl NativeSessionIndustry {
             let generator_flow=result.generator_flow.clone();
             let rows=owner.industry().ok_or("actual industry owner missing after tick")?.supply().buildings();
             let mut seen=BTreeSet::new();
-            if generator_flow.len()>512||!generator_flow.is_empty()&&(bridge.role()!=SessionRole::Solo||owner.generator_terms().is_none())
+            if generator_flow.len()>512||!generator_flow.is_empty()&&!generator_current
                 ||generator_flow.iter().any(|r|r.frame!=frame.frame||!seen.insert(r.generator)||!r.consumed_l.is_finite()||r.consumed_l<=0.
                     ||!r.installed_kwh.is_finite()||r.installed_kwh<=0.
                     ||rows.get(&r.generator).is_none_or(|b|b.kind!=(BuildKind::GasGenerator{from:r.gas_from,speicher:r.storage}))

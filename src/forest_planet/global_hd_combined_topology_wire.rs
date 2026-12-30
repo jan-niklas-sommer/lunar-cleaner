@@ -78,6 +78,9 @@ impl HdCombinedTopologyOffer{
     pub(crate) fn robot_count(&self)->u16{self.robots}
     pub(crate) fn requires_dynamic_robot_proof(&self)->bool{self.robots!=0}
     pub(crate) fn industry_body(&self)->&[u8]{&self.industry}
+    /// Only the decoded header. The canonical combined owner must require
+    /// its separately frozen generator terms and the typed matching read.
+    pub(crate) fn generator_selected(&self)->bool{industry_view_body_version(&self.industry)==Some(2)}
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub(crate) enum HdCombinedTopologyGuestMessage{Ack(HdCombinedTopologyChallenge),Revoke(HdCombinedTopologyChallenge)}
@@ -98,9 +101,11 @@ pub(crate) fn hd_combined_topology_frame_size_ok(bytes:&[u8])->bool{
         _=>false,
     }
 }
-/// Reuse raw FRINDVW1 header/counts/source/frame validation. Unlike V15 this
-/// checks and exposes the actual dynamic count without stripping those rows.
-/// Typed validation of full checksum/terms/paid rows is still mandatory.
+/// Reuse exact bounded FRINDVW1 or separately selected FRINDVW2 raw
+/// header/counts/source/frame validation. Unlike V15 this checks and
+/// exposes the actual dynamic count without stripping rows or either
+/// generator link. Typed checksum/frozen terms/paid/native geometry are
+/// still mandatory; this step cannot select a generator profile.
 fn industry_frontier(binding:SessionBinding,challenge:HdCombinedTopologyChallenge,industry:&[u8])->Result<u16,WireError>{
     let(source,frame)=industry_view_body_frontier(binding,industry)?;
     let revision=u64::from_le_bytes(industry[52..60].try_into().unwrap());

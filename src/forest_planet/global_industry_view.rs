@@ -15,6 +15,11 @@ use std::collections::BTreeSet;
 
 const MAGIC:[u8;8]=*b"FRINDVW1";
 const VERSION:u16=1;
+// Explicit selected generator view. The fixed 52-byte building row is
+// unchanged in size: only tag 4 uses the historically zero non-store word
+// for the second original link ID (low u32, high u32 reserved zero).
+const GENERATOR_MAGIC:[u8;8]=*b"FRINDVW2";
+const GENERATOR_VERSION:u16=2;
 const HEADER:usize=72;
 const FIELD_BYTES:usize=28;
 const BUILDING_BYTES:usize=52;
@@ -38,12 +43,23 @@ fn same_optional(a:Option<f64>,b:Option<f64>)->bool{a.map(f64::to_bits)==b.map(f
 /// authority; this secondary stamp prevents a mismatched local catalogue.
 #[derive(Clone,Debug)]
 pub(crate) struct IndustryViewTerms{
-    world:WorldIdentity,stamp:u64,radius:f64,min_body:f64,max_body:f64,settings:IndustrySettings,
+    world:WorldIdentity,stamp:u64,schema:u16,radius:f64,min_body:f64,max_body:f64,settings:IndustrySettings,
 }
 impl IndustryViewTerms{
     pub(crate) fn new(world:WorldIdentity,forest:&ForestWorldIdentity,settings:&IndustrySettings)->Result<Self,String>{
+        Self::new_inner(world,forest,settings,false)
+    }
+    /// Explicit new shared generator profile only. The actual Host/Guest
+    /// constructors must independently select matching frozen original
+    /// terms and validate the native asset/scene; a packet cannot select it.
+    pub(crate) fn new_generator_selected(world:WorldIdentity,forest:&ForestWorldIdentity,settings:&IndustrySettings)->Result<Self,String>{
+        Self::new_inner(world,forest,settings,true)
+    }
+    fn new_inner(world:WorldIdentity,forest:&ForestWorldIdentity,settings:&IndustrySettings,generator_selected:bool)->Result<Self,String>{
         forest.validate()?;
-        if settings.generator_terms().is_some(){return Err("selected generator not supported by historical industry network read".into());}
+        if generator_selected!=settings.generator_terms().is_some()||generator_selected&&!settings.robot_power_enabled(){
+            return Err("industry view needs explicit matching generator/robot power terms".into());
+        }
         if world.epoch==0||world.profile==0{return Err("invalid actual industry view world".into());}
         let s=&settings.supply;
         if [s.gasanschluss_preis,s.pipeline_preis_pro_m,s.speicher_preis,s.speicher_kwh,s.solarzelle_preis,s.kabel_max_m]
@@ -67,9 +83,11 @@ impl IndustryViewTerms{
         let mut bytes=postcard::to_stdvec(forest).map_err(|e|e.to_string())?;
         let frozen=settings.frozen_identity_bytes()?;
         bytes.extend((frozen.len()as u64).to_le_bytes());bytes.extend(frozen);
-        let stamp=hash(b"ForestIndustryView/frozen-v1",&bytes);
-        Ok(Self{world,stamp,radius:forest.radius_m,min_body,max_body,settings:settings.clone()})
+        let schema=if generator_selected{GENERATOR_VERSION}else{VERSION};
+        let stamp=hash(if generator_selected{b"ForestIndustryView/frozen-v2"}else{b"ForestIndustryView/frozen-v1"},&bytes);
+        Ok(Self{world,stamp,schema,radius:forest.radius_m,min_body,max_body,settings:settings.clone()})
     }
+    pub(crate) fn generator_selected(&self)->bool{self.schema==GENERATOR_VERSION}
     pub(crate) fn world(&self)->WorldIdentity{self.world}
     fn ground(&self,p:DVec3)->bool{
         let r=p.length();p.is_finite()&&r.is_finite()&&(self.min_body..=self.max_body).contains(&r)
@@ -132,10 +150,11 @@ impl IndustryStructuralRead{
 }
 #[derive(Clone,Debug,PartialEq)]
 pub(crate) struct IndustryView{
-    world:WorldIdentity,terms:u64,source:u64,frame:u64,supply_revision:u64,job_frontier:u32,
+    world:WorldIdentity,terms:u64,schema:u16,source:u64,frame:u64,supply_revision:u64,job_frontier:u32,
     fields:Vec<IndustryFieldRead>,buildings:Vec<IndustryBuildingRead>,robots:Vec<IndustryRobotRead>,
 }
 impl IndustryView{
+    pub(crate) fn generator_selected(&self)->bool{self.schema==GENERATOR_VERSION}
     pub(crate) fn world(&self)->WorldIdentity{self.world}
     pub(crate) fn source_sequence(&self)->u64{self.source}
     pub(crate) fn confirmed_frame(&self)->u64{self.frame}
@@ -147,7 +166,11 @@ impl IndustryView{
     /// unsupported until actual network motion, collision and work-authority
     /// proofs exist; never replace a present paid robot with empty space.
     pub(crate) fn structural_read(&self)->Result<IndustryStructuralRead,String>{
-        if self.buildings.iter().any(|b|matches!(b.kind,BuildKind::GasGenerator{..})){return Err("network generator structural readiness is not implemented".into());}
+        // V15 remains its original static-only lane, including when a
+        // generator-capable world is still empty. Only the distinct
+        // selected combined native owner may interpret its complete rows.
+        if self.generator_selected()||self.buildings.iter().any(|b|matches!(b.kind,BuildKind::GasGenerator{..})){
+            return Err("generator profile needs explicit combined structural proof".into());}
         if !self.robots.is_empty(){return Err("network paid robot structural readiness is not implemented".into());}
         Ok(IndustryStructuralRead{world:self.world,terms:self.terms,source:self.source,frame:self.frame,
             revision:self.supply_revision,fields:self.fields.clone(),buildings:self.buildings.iter().map(|b|
@@ -192,7 +215,7 @@ impl IndustryView{
             &&self.readable_for(observed,Some(current),Some(source),Some(clock))
     }
     fn validate(&self,t:&IndustryViewTerms)->Result<(),String>{
-        if self.world!=t.world||self.terms!=t.stamp||self.fields.len()>MAX_BUILDINGS
+        if self.world!=t.world||self.terms!=t.stamp||self.schema!=t.schema||self.fields.len()>MAX_BUILDINGS
             ||self.buildings.len()>MAX_BUILDINGS||self.robots.len()>MAX_ROBOTS
             ||self.supply_revision!=(self.fields.len()+self.buildings.len())as u64
             ||self.frame==0&&(self.source!=0||self.supply_revision!=0||!self.robots.is_empty()||self.job_frontier!=0){
@@ -231,7 +254,19 @@ impl IndustryView{
                         return Err("invalid actual solar cable span".into());}
                     terms.solarzelle_preis
                 }
-                BuildKind::GasGenerator{..}=>return Err("network generator read is not selected/supported".into()),
+                BuildKind::GasGenerator{from,speicher}=>{
+                    let generator=t.settings.generator_terms().filter(|_|t.generator_selected())
+                        .ok_or("network generator read is not explicitly selected")?;
+                    let gas=prior(from).filter(|p|matches!(p.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}))
+                        .ok_or("missing actual prior generator gas link")?;
+                    let store=prior(speicher).filter(|p|p.kind==BuildKind::Speicher)
+                        .ok_or("missing actual prior generator storage link")?;
+                    if from==speicher||surface_distance(store.ground,b.ground,t.radius).is_none_or(|d|d>terms.kabel_max_m){
+                        return Err("invalid actual generator storage connection".into());}
+                    let length=surface_distance(gas.ground,b.ground,t.radius).ok_or("invalid actual generator gas distance")?;
+                    if length<MIN_PIPE_M||length>std::f64::consts::PI*t.radius-MIN_PIPE_M{return Err("invalid actual generator gas span".into());}
+                    generator.quote(length,terms.pipeline_preis_pro_m)?
+                },
             };
             if !price.is_finite()||price.to_bits()!=b.paid_euros.to_bits(){
                 return Err("paid industry price differs from frozen actual terms".into());
@@ -298,25 +333,30 @@ impl IndustryView{
         self.validate(t)?;
         let n=exact_len(self.fields.len(),self.buildings.len(),self.robots.len())?;
         let mut out=Vec::with_capacity(n);
-        out.extend(MAGIC);out.extend(VERSION.to_le_bytes());out.extend(0u16.to_le_bytes());
+        out.extend(if self.generator_selected(){GENERATOR_MAGIC}else{MAGIC});out.extend(self.schema.to_le_bytes());out.extend(0u16.to_le_bytes());
         for v in [self.world.epoch,self.world.profile,self.terms,self.source,self.frame,self.supply_revision]{out.extend(v.to_le_bytes());}
         out.extend(self.job_frontier.to_le_bytes());
         for v in [self.fields.len(),self.buildings.len(),self.robots.len()]{out.extend((v as u16).to_le_bytes());}
         out.extend(0u16.to_le_bytes());
         for f in &self.fields{out.extend(f.id.0.to_le_bytes());put_body(&mut out,f.ground);}
         for b in &self.buildings{
-            let(tag,link)=match b.kind{BuildKind::Gasanschluss{field}=>(0,field.0),BuildKind::Pipeline{from}=>(1,from.0),
-                BuildKind::Speicher=>(2,0),BuildKind::Solarzelle{speicher}=>(3,speicher.0),
-                BuildKind::GasGenerator{..}=>return Err("network generator encoding unavailable".into())};
+            let(tag,link,word)=match b.kind{
+                BuildKind::Gasanschluss{field}=>(0,field.0,0),
+                BuildKind::Pipeline{from}=>(1,from.0,0),
+                BuildKind::Speicher=>(2,0,b.stored_kwh.ok_or("actual storage stock missing")?.to_bits()),
+                BuildKind::Solarzelle{speicher}=>(3,speicher.0,0),
+                BuildKind::GasGenerator{from,speicher} if self.generator_selected()=>(4,from.0,u64::from(speicher.0)),
+                _=>return Err("network generator encoding not selected".into())};
             out.extend(b.id.0.to_le_bytes());out.extend([tag,0,0,0]);out.extend(link.to_le_bytes());put_body(&mut out,b.ground);
-            out.extend(b.paid_euros.to_bits().to_le_bytes());out.extend(b.stored_kwh.unwrap_or(0.).to_bits().to_le_bytes());
+            out.extend(b.paid_euros.to_bits().to_le_bytes());out.extend(word.to_le_bytes());
         }
         for r in &self.robots{
             out.extend(r.id.0.to_le_bytes());out.extend([robot_tag(r.kind),activity_tag(r.activity),u8::from(r.job.is_some()),0]);
             out.extend(r.job.map_or(0,|j|j.0).to_le_bytes());put_body(&mut out,r.ground);
             out.extend(r.paid_euros.to_bits().to_le_bytes());out.extend(r.last_confirmed_m2.to_bits().to_le_bytes());
         }
-        let checksum=hash(b"ForestIndustryView/frame-v1",&out);out.extend(checksum.to_le_bytes());
+        let checksum=hash(if self.generator_selected(){b"ForestIndustryView/frame-v2"}else{b"ForestIndustryView/frame-v1"},&out);
+        out.extend(checksum.to_le_bytes());
         if out.len()!=n{return Err("industry view encoded length mismatch".into());}
         Ok(out)
     }
@@ -326,7 +366,9 @@ impl IndustryView{
     pub(crate) fn decode(t:&IndustryViewTerms,source:u64,frame:u64,bytes:&[u8])->Result<Self,String>{
         if bytes.len()<HEADER+8||bytes.len()>MAX_INDUSTRY_VIEW_BYTES{return Err("industry view frame bounds".into());}
         let mut h=Reader::new(&bytes[..HEADER]);
-        if h.take::<8>()?!=MAGIC||h.u16()?!=VERSION||h.u16()?!=0{return Err("industry view magic/version".into());}
+        if h.take::<8>()?!=(if t.generator_selected(){GENERATOR_MAGIC}else{MAGIC})||h.u16()?!=t.schema||h.u16()?!=0{
+            return Err("industry view magic/version differs from selected terms".into());
+        }
         let world=WorldIdentity{epoch:h.u64()?,profile:h.u64()?};
         let stamp=h.u64()?;let actual_source=h.u64()?;let actual_frame=h.u64()?;
         let supply_revision=h.u64()?;let job_frontier=h.u32()?;
@@ -337,19 +379,27 @@ impl IndustryView{
         }
         let end=bytes.len()-8;
         let mut tail=Reader::new(&bytes[end..]);
-        if tail.u64()?!=hash(b"ForestIndustryView/frame-v1",&bytes[..end]){return Err("industry view checksum".into());}
+        if tail.u64()?!=hash(if t.generator_selected(){b"ForestIndustryView/frame-v2"}else{b"ForestIndustryView/frame-v1"},&bytes[..end]){
+            return Err("industry view checksum".into());
+        }
         let mut rows=Reader::new(&bytes[HEADER..end]);
         let mut fields=Vec::with_capacity(nf);let mut buildings=Vec::with_capacity(nb);let mut robots=Vec::with_capacity(nr);
         for _ in 0..nf{fields.push(IndustryFieldRead{id:GasFieldId(rows.u32()?),ground:rows.body()?});}
         for _ in 0..nb{
             let id=BuildingId(rows.u32()?);let[tag,a,b,c]=rows.take::<4>()?;let link=rows.u32()?;
             if [a,b,c]!=[0;3]{return Err("industry building reserved flags".into());}
+            let ground=rows.body()?;let paid_euros=rows.f64()?;let word=rows.u64()?;
             let kind=match(tag,link){(0,id)=>BuildKind::Gasanschluss{field:GasFieldId(id)},
                 (1,id)=>BuildKind::Pipeline{from:BuildingId(id)},(2,0)=>BuildKind::Speicher,
-                (3,id)=>BuildKind::Solarzelle{speicher:BuildingId(id)},_=>return Err("invalid industry building kind/link".into())};
-            let ground=rows.body()?;let paid_euros=rows.f64()?;let stock=rows.f64()?;
-            let stored_kwh=if kind==BuildKind::Speicher{Some(stock)}else{
-                if stock.to_bits()!=0{return Err("noncanonical non-storage stock".into());}None
+                (3,id)=>BuildKind::Solarzelle{speicher:BuildingId(id)},
+                (4,id) if t.generator_selected()&&word<=u64::from(u32::MAX)=>
+                    BuildKind::GasGenerator{from:BuildingId(id),speicher:BuildingId(word as u32)},
+                _=>return Err("invalid industry building kind/link or generator second ID".into())};
+            let stored_kwh=match kind{
+                BuildKind::Speicher=>Some(f64::from_bits(word)),
+                BuildKind::GasGenerator{..}=>None,
+                _ if word==0=>None,
+                _=>return Err("noncanonical non-storage stock".into()),
             };
             buildings.push(IndustryBuildingRead{id,kind,ground,paid_euros,stored_kwh});
         }
@@ -363,7 +413,7 @@ impl IndustryView{
             robots.push(IndustryRobotRead{id,kind,ground,paid_euros,job,activity,last_confirmed_m2});
         }
         if !rows.finished(){return Err("industry view trailing bytes".into());}
-        let view=Self{world,terms:stamp,source,frame,supply_revision,job_frontier,fields,buildings,robots};
+        let view=Self{world,terms:stamp,schema:t.schema,source,frame,supply_revision,job_frontier,fields,buildings,robots};
         view.validate(t)?;Ok(view)
     }
 }
@@ -402,15 +452,27 @@ impl IndustryState{
     /// domain ticks. No copying retained job-route arrays or save snapshots.
     pub(crate) fn capture_confirmed_read(&self,owner:&impl IndustryAuthority,frame:u64)
         ->Result<(IndustryViewTerms,IndustryView),String>{
+        self.capture_confirmed_read_inner(owner,frame,false)
+    }
+    /// Only the future matching actual combined Host owner selects this
+    /// read. The legacy optional/V15 owner still uses the original method.
+    pub(crate) fn capture_generator_confirmed_read(&self,owner:&impl IndustryAuthority,frame:u64)
+        ->Result<(IndustryViewTerms,IndustryView),String>{
+        self.capture_confirmed_read_inner(owner,frame,true)
+    }
+    fn capture_confirmed_read_inner(&self,owner:&impl IndustryAuthority,frame:u64,generator_selected:bool)
+        ->Result<(IndustryViewTerms,IndustryView),String>{
         self.check_owner(owner)?;
+        if generator_selected&&!self.supply.generator_enabled(){return Err("actual selected generator source unavailable".into());}
         if !self.supply.confirmed_read_settled()||!self.robots.confirmed_read_settled()
             ||self.last_tick!=self.supply.last_tick()||self.last_tick!=self.robots.last_tick()
             ||self.last_tick!=((frame!=0).then_some(frame)){
             return Err("industry view needs settled actual current domain tick".into());
         }
         self.validate_orders(owner)?;
-        let terms=IndustryViewTerms::new(self.world,&self.forest,&self.settings)?;
-        let view=IndustryView{world:self.world,terms:terms.stamp,source:owner.confirmed_frontier(),frame,
+        let terms=if generator_selected{IndustryViewTerms::new_generator_selected(self.world,&self.forest,&self.settings)?}
+            else{IndustryViewTerms::new(self.world,&self.forest,&self.settings)?};
+        let view=IndustryView{world:self.world,terms:terms.stamp,schema:terms.schema,source:owner.confirmed_frontier(),frame,
             supply_revision:self.supply.confirmed_topology_revision(),job_frontier:self.robots.confirmed_job_frontier(),
             fields:self.supply.revealed_fields().iter().map(|(&id,&ground)|IndustryFieldRead{id,ground}).collect(),
             buildings:self.supply.paid_rows().map(|(b,p)|IndustryBuildingRead{id:b.id,kind:b.kind,ground:b.ground,
@@ -437,7 +499,7 @@ mod tests{
         // live paid ledger. This fixture never mints an owner or spend.
         let ground=terrain.ground_position(DVec3::X).unwrap();
         let robot_ground=terrain.ground_position(DVec3::Z).unwrap();
-        let view=IndustryView{world,terms:t.stamp,source:9,frame:13,supply_revision:1,job_frontier:0,fields:vec![],
+        let view=IndustryView{world,terms:t.stamp,schema:t.schema,source:9,frame:13,supply_revision:1,job_frontier:0,fields:vec![],
             buildings:vec![IndustryBuildingRead{id:BuildingId(0),kind:BuildKind::Speicher,ground,
                 paid_euros:settings.supply.speicher_preis,stored_kwh:Some(0.)}],
             robots:vec![IndustryRobotRead{id:RobotId(0),kind:RobotKind::Small,ground:robot_ground,
@@ -492,5 +554,74 @@ mod tests{
         assert!(next.validate_successor(&decoded,&t).is_err());
         let mut removed=next.clone();removed.frame+=1;removed.robots.clear();
         assert!(next.validate_successor(&removed,&t).is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod selected_generator_view_source_tests{
+    use super::*;
+    use crate::{global_automation::RobotPowerTerms,global_supply::gas_generator::FrozenGasGeneratorTerms,
+        global_save_adapter::global_save_profile,layout::{ForestLayout,ForestLayoutSettings},terrain::ForestTerrain};
+    #[test]
+    fn generator_v2_preserves_both_prior_links_price_and_old_lane_rejection(){
+        let terrain=ForestTerrain::new(42,2000.).unwrap();
+        let layout=ForestLayout::new(&terrain,ForestLayoutSettings::default()).unwrap();
+        let profile=global_save_profile(&terrain,&layout,0.15).unwrap();
+        let legacy=IndustrySettings::from_toml(include_str!("../../assets/balancing.toml")).unwrap();
+        let generator=FrozenGasGeneratorTerms::from_toml(include_str!("../../assets/forest-gas-generator.toml")).unwrap();
+        let power=RobotPowerTerms::from_toml("[waldroboter_strom]\nkleiner_roboter_kw=4.0\ngrosser_roboter_kw=18.0").unwrap();
+        let settings=legacy.clone().with_robot_power_terms(power).unwrap().with_generator_terms(generator).unwrap();
+        let world=WorldIdentity{epoch:3,profile:7};
+        assert!(IndustryViewTerms::new(world,profile.identity(),&settings).is_err());
+        assert!(IndustryViewTerms::new_generator_selected(world,profile.identity(),&legacy).is_err());
+        let old=IndustryViewTerms::new(world,profile.identity(),&legacy).unwrap();
+        let t=IndustryViewTerms::new_generator_selected(world,profile.identity(),&settings).unwrap();
+        let ground=|metres:f64|{let a=metres/2000.;terrain.sample(DVec3::new(a.sin(),a.cos(),0.)).unwrap().ground_position()};
+        let gas=ground(0.);let store=ground(20.);let generator_ground=ground(10.);
+        let quote=generator.quote(surface_distance(gas,generator_ground,2000.).unwrap(),settings.supply.pipeline_preis_pro_m).unwrap();
+        let view=IndustryView{world,terms:t.stamp,schema:t.schema,source:9,frame:13,supply_revision:4,job_frontier:0,
+            fields:vec![IndustryFieldRead{id:GasFieldId(0),ground:gas}],
+            buildings:vec![
+                IndustryBuildingRead{id:BuildingId(0),kind:BuildKind::Gasanschluss{field:GasFieldId(0)},ground:gas,
+                    paid_euros:settings.supply.gasanschluss_preis,stored_kwh:None},
+                IndustryBuildingRead{id:BuildingId(1),kind:BuildKind::Speicher,ground:store,
+                    paid_euros:settings.supply.speicher_preis,stored_kwh:Some(0.5)},
+                IndustryBuildingRead{id:BuildingId(2),kind:BuildKind::GasGenerator{from:BuildingId(0),speicher:BuildingId(1)},
+                    ground:generator_ground,paid_euros:quote,stored_kwh:None},
+            ],robots:vec![]};
+        let raw=view.encode(&t).unwrap();
+        assert_eq!(&raw[..8],b"FRINDVW2");
+        assert_eq!(raw.len(),HEADER+FIELD_BYTES+3*BUILDING_BYTES+8);
+        let decoded=IndustryView::decode(&t,9,13,&raw).unwrap();
+        assert_eq!(decoded,view);
+        assert!(decoded.generator_selected()&&decoded.structural_read().is_err());
+        assert!(IndustryView::decode(&old,9,13,&raw).is_err());
+        let mut bad=decoded.clone();
+        bad.buildings[2].kind=BuildKind::GasGenerator{from:BuildingId(0),speicher:BuildingId(0)};
+        assert!(bad.encode(&t).is_err());
+        let mut bad=decoded.clone();bad.buildings[2].paid_euros+=1.;
+        assert!(bad.encode(&t).is_err());
+        let mut bad=raw.clone();
+        let second_link=HEADER+FIELD_BYTES+2*BUILDING_BYTES+44;
+        bad[second_link+4]=1; // high u32 reserved, cannot smuggle a third link
+        let end=bad.len()-8;
+        let checksum=hash(b"ForestIndustryView/frame-v2",&bad[..end]);
+        bad[end..].copy_from_slice(&checksum.to_le_bytes());
+        assert!(IndustryView::decode(&t,9,13,&bad).is_err());
+        let binding=crate::transport::SessionBinding::new(world,2,1).unwrap();
+        let wire=crate::transport::encode_industry_view_payload(binding,raw.clone()).unwrap();
+        let packet=crate::transport::decode_industry_view_payload(binding,&wire).unwrap();
+        assert!(packet.generator_selected());
+        assert!(crate::transport::industry_topology_body_frontier(binding,&raw).is_err());
+        let c=crate::transport::HdCombinedTopologyChallenge{serial:1,source:9,frame:13,industry_revision:4,static_stamp:97};
+        let station=crate::transport::CombinedStationRead{terms_stamp:13,fleet_model_tag:17,
+            stage:crate::transport::CombinedStationStage::Base,paid:None};
+        let frame=crate::transport::encode_hd_combined_topology_offer(binding,c,station,raw.clone()).unwrap();
+        let offer=match crate::transport::decode_hd_combined_topology_host_message(binding,&frame).unwrap(){
+            crate::transport::HdCombinedTopologyHostMessage::Offer(o)=>o,_=>panic!("expected selected combined offer")};
+        assert!(offer.generator_selected());
+        assert_eq!(offer.industry_body(),raw.as_slice());
+        assert_eq!(IndustryView::decode(&t,9,13,offer.industry_body()).unwrap(),view);
     }
 }

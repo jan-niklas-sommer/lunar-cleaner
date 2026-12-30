@@ -5,7 +5,7 @@ use super::*;
 use bevy::ecs::system::SystemState;
 use cozy_menu::{ForestBookIndustry,ForestIndustryCommand as Command,ForestIndustryOption};
 use crate::locale::Language;
-use global_extended_owner::{ExtendedSessionOwner,GuestIndustryRead,GuestIndustryTopologyRead,NativeResearchAccess,NativeIndustryScene};
+use global_extended_owner::{ExtendedSessionOwner,GuestIndustryRead,GuestIndustryTopologyRead,GuestHdCombinedTopologyRead,GuestHdCombinedDynamicRead,NativeResearchAccess,NativeIndustryScene};
 use global_research::{ResearchNode,ResearchTrack};
 use global_supply::{BuildKind,BuildLinks,BuildingId,GasFieldId};
 use native_industry::{NativeSessionIndustry,OfferId,BookAction,Availability,ActionOutcome,OfferTarget};
@@ -29,7 +29,8 @@ impl IndustryInput{fn clear(&mut self){self.pending=None;self.offer=None;}}
 /// Presentation cache key only. Keep the actual typed read in its sole
 /// Guest adjunct; don't allocate/reformat every bounded row at render FPS.
 #[derive(Resource,Clone,Copy,Debug,PartialEq,Eq)]
-struct GuestIndustryPanelStamp{world:replica::WorldIdentity,source:u64,frame:u64,lang:Language}
+struct GuestIndustryPanelStamp{world:replica::WorldIdentity,source:u64,frame:u64,lang:Language,
+    combined:Option<(crate::transport::SessionBinding,crate::transport::HdCombinedTopologyChallenge,Option<crate::transport::HdCombinedDynamicFrontier>)>}
 
 pub(super) fn home_direction(world:&World)->Result<DVec3,String>{
     let view=world.get_resource::<WorldView>().ok_or("actual forest layout missing")?;
@@ -70,7 +71,10 @@ pub(super) fn install_with_robot_tracks(app:&mut App,industry:bool,selected:Opti
             .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
             .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
     app.add_systems(Update,dispatch.after(native_fleet::dispatch_confirmed).before(finish_native_extended_frame).before(GlobalStreamingRenderSet))
-        .add_systems(Update,present_ui.after(dispatch).after(native_book::book_sync));
+        .add_systems(Update,present_ui.after(dispatch).after(native_book::book_sync))
+        // V19 uses the exact current authenticated dynamic presentation
+        // only after its existing native scene coordinator has proved it.
+        .add_systems(PostUpdate,present_selected_generator_guest.after(native_hd_combined_activation::maintain));
     Ok(())
 }
 fn topology_selected(world:&World)->bool{world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.bridge.industry_topology_selected())}
@@ -249,9 +253,7 @@ fn placement(world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,ki
     Ok(BuildCandidate{ground,kind,link})
 }
 fn generator_selected(play:&NativeSessionPlay,owner:&ExtendedSessionOwner)->bool{
-    play.bridge.role()==SessionRole::Solo&&play.bridge.extended_world_identity()==Some(owner.world_identity())
-        &&owner.generator_terms().is_some()&&owner.industry().is_some_and(|i|i.generator_enabled())
-        &&!owner.station_activation_pending()&&!play.bridge.station_solo_pending()
+    owner.generator_terms().is_some_and(|expected|native_industry_scene::selected_generator_role_current(play,owner,expected))
 }
 fn generator_placement(world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,kind:BuildKind,scene:&SceneContactQuery)->Result<GeneratorBuildCandidate,String>{
     if !generator_selected(play,owner)||!matches!(kind,BuildKind::GasGenerator{..}){return Err("Kein ausgewaehlter echter Gasgenerator-Baupfad.".into());}
@@ -265,11 +267,39 @@ fn generator_candidate_current(play:&NativeSessionPlay,owner:&ExtendedSessionOwn
         &&owner.industry().and_then(|i|i.supply().resolved_build_links(c.kind).ok())==Some(c.links)
 }
 fn current_robots<'a>(world:&'a World,play:&NativeSessionPlay,home:DVec3)->Option<RobotScene<'a>>{
-    // The actual local/current V17 peer source is supplied by RobotScene.
+    // The actual local/current V17/V19 peer source is supplied by RobotScene.
     // An occupied vehicle is never replaced by its old parked foot; keep
     // the existing conservative seat/garage block until real body support.
     if world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()){return None;}
     RobotScene::current(world,play,home)
+}
+/// Operating an already accepted job is distinct from purchasing, assigning
+/// or issuing a new command. In the actual E288 power profile the robot
+/// continues when its owner drives, provided the same current real hull,
+/// local original scene and authoritative owner proof are available.
+fn current_working_robots<'a>(world:&'a World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,home:DVec3)->Option<RobotScene<'a>>{
+    if let Some(fleet)=world.get_resource::<fleet::Fleet>(){
+        if fleet.garage_open(){return None;}
+        if fleet.seated(){
+            let bridge=&play.bridge;
+            // Do not infer a body from a parked foot or a missing selected
+            // model. Explicit same-frame local Solo/V17/V19 Host paid hull only.
+            if !owner.robot_power_enabled()||bridge.extended_world_identity()!=Some(owner.world_identity())
+                ||bridge.extended_active_frame().is_none()
+                ||fleet.hd_wood_world()!=Some(owner.world_identity())||fleet.wood_pose_key().is_none()
+                ||!world.get_resource::<native_fleet::NativeFleetFrame>().is_some_and(|gate|gate.is_active(play)&&gate.owns_seat(play,fleet)){
+                return None;
+            }
+            let body=native_fleet::NativeFleetBodyRead::current(world,play).ok()?;
+            if !body.matches(bridge){return None;}
+            // RobotScene rechecks actual streamed observer/decor/object,
+            // original paid robot position, reciprocal hull/peer collision,
+            // current station and the real bounded work contact. An absent
+            // scene or out-of-range/unready robot receives no permit.
+            return RobotScene::current_with_fleet_body(world,play,home,body);
+        }
+    }
+    current_robots(world,play,home)
 }
 fn local_language(world:&World)->Language{world.get_resource::<cozy_menu::ForestBookLanguage>().map_or(Language::De,|l|l.0)}
 fn notice(world:&mut World,result:Result<String,String>,purchase:bool){
@@ -377,14 +407,26 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
 }
 fn tick_actual_industry<'a>(world:&'a World,play:&'a mut NativeSessionPlay,owner:&mut ExtendedSessionOwner,adapter:&mut NativeSessionIndustry,
     home:DVec3,allow_robot_work:bool,wet:Option<&'a mut MeltWetness>,fleet_power:Option<&'a mut fleet::Fleet>,fleet_body:Option<native_fleet::NativeFleetBodyRead>)->Result<(),String>{
+    // V19 consumes generator electricity inside the existing E288 actual
+    // robot-powered industry owner. Preserve the same RobotScene, work
+    // permit, exact seated body and receipt path used by combined Host/Solo.
+    // Neither an old V17 marker nor an absent/foreign generator can turn on
+    // this source; a mismatched bound owner cannot advance a paid frame.
+    if (owner.hd_combined_generator_network_selected()||play.bridge.hd_combined_generator_network_terms().is_some())
+        &&!generator_selected(play,owner){return Err("actual selected V19 generator/robot owner source incomplete".into());}
     let working=allow_robot_work&&owner.industry().is_some_and(|s|s.robots().robots().values().any(|r|r.job().is_some()&&r.activity!=RobotActivity::Paused));
     let robots=if working{
         match (fleet_power.as_deref(),fleet_body){
             // Same pre-scope paid mechanical-body witness for the inverse
             // robot collision check, not an omitted Fleet or synthetic car.
-            (Some(fleet),Some(body)) if !fleet.seated()&&!fleet.garage_open()=>RobotScene::current_with_fleet_body(world,play,home,body),
-            (Some(_),_)=>None, // while seated or invalid, no robot work permits
-            (None,_)=>current_robots(world,play,home),
+            (Some(fleet),Some(body)) if !fleet.garage_open()&&(!fleet.seated()||(owner.robot_power_enabled()
+                &&play.bridge.extended_world_identity()==Some(owner.world_identity())
+                &&play.bridge.extended_active_frame().is_some()
+                &&fleet.hd_wood_world()==Some(owner.world_identity())&&fleet.wood_pose_key().is_some()
+                &&world.get_resource::<native_fleet::NativeFleetFrame>().is_some_and(|gate|gate.is_active(play)&&gate.owns_seat(play,fleet))))
+                =>RobotScene::current_with_fleet_body(world,play,home,body),
+            (Some(_),_)=>None, // invalid, unproven seat or garage: no robot work permits
+            (None,_)=>current_working_robots(world,play,owner,home),
         }
     }else{None};
     let scene=IndustryScene::current(world,play,owner,home,None);
@@ -542,7 +584,7 @@ pub(super) fn sync_presentations(world:&mut World)->Result<(),String>{
                 })?;
                 world.resource_scope(|w,mut gas:Mut<native_gas::NativeGasSites>|gas.sync(w,frame,observer,supply.revealed_fields(),supply.buildings()))?;
             }
-            // V17 stationary field/building roots and their real obstacle
+            // V17/V19 stationary field/building roots and their real obstacle
             // overlay are synchronized exclusively by CombinedIndustryScene.
             // Keep the existing actual robot presentation owner, without
             // synthesizing any paid robot, work or peer authority.
@@ -635,15 +677,30 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
         }else{summary=station_summary;}
         options.extend(station_options);}}
     let topology_locked=play.is_some_and(|p|p.bridge.host_industry_topology_locked());
+    // Both combined network selections share the existing physical-topology
+    // lock. Only the exact new selected generator role gets V19 presentation.
     let v17=play.is_some_and(|p|p.bridge.hd_combined_network_terms().is_some());
+    let v19=generator_selected&&play.is_some_and(|p|p.bridge.role()==SessionRole::Host&&p.bridge.hd_combined_generator_network_terms().is_some());
+    if v19&&actual_robot_power.is_some(){
+        // The compact summary prioritizes actual robot demand. Do not hide
+        // simultaneous accepted generator delivery (or infer a flow from a
+        // paid building). Guest still has only its authenticated read-only rows.
+        if let Some(line)=actual_generator.as_ref(){
+            options.push(ForestIndustryOption{title:t("Gasgenerator: aktueller Fluss","Gas generator: current flow").into(),
+                detail:line.clone(),availability:t("Bestaetigte Lieferung in diesem Rahmen","Confirmed delivery this frame").into(),
+                enabled:false,command:Command::ReadOnly});
+        }
+    }
     let generator_unavailable=t("Echter Bauplatz- und Zweifachanschluss-Nachweis fehlt","Actual placement and dual-connection proof unavailable");
     if generator_selected&&!data.supply.build_targets.iter().any(|k|matches!(k,BuildKind::GasGenerator{..})){
         options.push(ForestIndustryOption{title:t("Gasgenerator","Gas generator").into(),
             detail:t("Nahe bezahlte Gasquelle und Speicher erforderlich.","Nearby paid gas connection and storage required.").into(),
-            availability:generator_unavailable.into(),enabled:false,command:Command::ReadOnly});
+            availability:if topology_locked{topology_locked_label(lang).into()}else{generator_unavailable.into()},enabled:false,command:Command::ReadOnly});
     }
     for &kind in &data.supply.build_targets{let (command,detail)=match kind{
-        BuildKind::Speicher=>(Command::QuoteStorage,if owner.is_some_and(|o|o.storage_power_enabled()){
+        BuildKind::Speicher=>(Command::QuoteStorage,if owner.is_some_and(|o|o.robot_power_enabled()){
+            t("Freien Boden anvisieren; liefert Betriebsstrom fuer Roboter.","Aim at clear ground; supplies operating power to robots.")}
+            else if owner.is_some_and(|o|o.storage_power_enabled()){
             t("Freien Boden anvisieren; versorgt spaeter geparkte Fahrzeuge.","Aim at clear ground; later supplies parked vehicles.")}
             else{t("Auf freien Bodenplatz zielen; echtes Angebot pruefen.","Aim at clear ground; review the actual offer.")}),
         BuildKind::Solarzelle{speicher}=>(Command::QuoteSolar{storage_id:speicher.0},t("Auf freien Bodenplatz zielen; Solarkabel wird geprueft.","Aim at clear ground; solar cable will be checked.")),
@@ -669,7 +726,8 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
                 else{t("Nur echter Solo-Roboterbetrieb","Actual Solo robot operation only").into()},enabled:robots_available&&input.pending.is_none(),command:Command::QuoteRobot{large}});
     }
     for robot in data.robotics.robots.iter(){
-        let enabled=(!v17||combined_robot_current)&&play.is_some_and(|p|RobotPresentation::control_available(world,p,robot.id))&&input.pending.is_none();
+        let enabled=(!v17||combined_robot_current)&&(!v19||robot.control.enabled())
+            &&play.is_some_and(|p|RobotPresentation::control_available(world,p,robot.id))&&input.pending.is_none();
         let access_label=if enabled{t("Bestaetigter lokaler Zugang","Confirmed local access")}else{t("Roboter nicht aktuell lokal erreichbar","Robot not currently locally reachable")};
         let robot_name=t("Roboter","Robot");
         options.push(ForestIndustryOption{title:format!("{robot_name} {}: {}",robot.id.0,t("neuer Auftrag","new job")),
@@ -766,7 +824,7 @@ fn present_guest_industry(world:&mut World)->bool{
         .filter(|p|p.bridge.role()==SessionRole::Guest&&!p.fatal_visual)
         .and_then(|p|world.get_resource::<GuestIndustryRead>()?.view(&p.bridge));
     if let Some(view)=view{
-        let stamp=GuestIndustryPanelStamp{world:view.world(),source:view.source_sequence(),frame:view.confirmed_frame(),lang};
+        let stamp=GuestIndustryPanelStamp{world:view.world(),source:view.source_sequence(),frame:view.confirmed_frame(),lang,combined:None};
         if world.get_resource::<GuestIndustryPanelStamp>()==Some(&stamp)&&world.contains_resource::<ForestBookIndustry>(){return true;}
         let data=guest_industry_ui(view,lang);
         world.insert_resource(stamp);set_ui(world,Some(data));
@@ -781,7 +839,112 @@ fn present_guest_industry(world:&mut World)->bool{
     }
     true
 }
+/// Only the separately selected generator-inclusive Guest. Never use an
+/// optional legacy V14 read or the old V17 body to infer V19 authority.
+fn selected_generator_guest(world:&World)->bool{
+    world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.bridge.role()==SessionRole::Guest
+        &&p.bridge.hd_combined_generator_network_terms().is_some())
+}
+/// Dynamic companion carries actual current activity and receipt, but no
+/// current storage stock, live gas/kWh flow or assigned JobId. Do not copy
+/// any of those mutable fields from the static offer's historical snapshot.
+fn guest_generator_industry_ui(view:&global_industry_state::IndustryView,
+    dynamic:Option<&crate::transport::HdCombinedDynamicFrame>,lang:Language)->ForestBookIndustry{
+    use crate::transport::{CombinedDynamicRobotActivity as DynActivity,CombinedDynamicRobotKind as DynKind};
+    let t=|de:&'static str,en:&'static str|lang.text(de,en);
+    let read_only=t("Host-bestaetigt / nur Ansicht","Host confirmed / read only");
+    let as_of=view.confirmed_frame();
+    let stored:f64=view.buildings().iter().filter_map(|b|b.stored_kwh).sum();
+    let dynamic_status=dynamic.map_or_else(||t("Aktuelle Roboterdaten nicht bestaetigt","Current robot data unavailable").into(),
+        |d|format!("{} #{}",t("Roboter Host-Rahmen","Robot Host frame"),d.frontier().frame));
+    let summary=format!("{} {} | {} {} | {} {}\n{} #{}: {} kWh\n{}",
+        view.buildings().len(),t("Anlagen","Facilities"),view.fields().len(),t("Felder","Fields"),
+        view.robots().len(),t("Roboter","Robots"),t("Speicher beim Angebot","Storage as of offer"),as_of,
+        lang.plain_decimal(stored,2),dynamic_status);
+    let mut options=Vec::with_capacity(view.fields().len()+view.buildings().len()+view.robots().len()+1);
+    options.push(guest_read_row(t("Bestaetigte Topologie","Confirmed topology").into(),
+        format!("{} #{} | {}",t("Host-Angebot","Host offer"),as_of,
+            t("Kein Live-Speicher-/Durchflusswert uebertragen.","No live storage or flow data transmitted.")),read_only.into()));
+    for field in view.fields(){
+        options.push(guest_read_row(format!("{} #{}",t("Gasfeld","Gas field"),field.id.0),
+            t("Bestaetigt freigelegt; aktueller Fluss nicht uebertragen.","Confirmed uncovered; current flow unavailable.").into(),read_only.into()));
+    }
+    for building in view.buildings(){
+        let mut detail=format!("{}: {} EUR",t("Bezahlt","Paid"),lang.plain_decimal(building.paid_euros,2));
+        if let Some(stock)=building.stored_kwh{
+            detail.push_str(&format!(" | {} #{}: {} kWh",t("Speicher beim Angebot","Storage as of offer"),as_of,lang.plain_decimal(stock,2)));
+        }
+        if matches!(building.kind,BuildKind::GasGenerator{..}){
+            detail.push_str(t(" | Aktueller Strom-/Gasfluss nicht uebertragen."," | Current electricity/gas flow unavailable."));
+        }
+        options.push(guest_read_row(format!("{} #{}",build_title(building.kind,lang),building.id.0),detail,read_only.into()));
+    }
+    for (i,robot) in view.robots().iter().enumerate(){
+        let title=if robot.kind==RobotKind::Large{t("Grosser Roboter","Large robot")}else{t("Kleiner Roboter","Small robot")};
+        let expected=if robot.kind==RobotKind::Large{DynKind::Large}else{DynKind::Small};
+        let current=dynamic.and_then(|d|d.robots().get(i).filter(|r|r.id==robot.id.0&&r.kind==expected).map(|r|(d.frontier().frame,r)));
+        let detail=if let Some((frame,read))=current{
+            let activity=match read.activity{DynActivity::Idle=>RobotActivity::Idle,DynActivity::Paused=>RobotActivity::Paused,
+                DynActivity::WaitingSupply=>RobotActivity::WaitingSupply,DynActivity::Blocked=>RobotActivity::Blocked,
+                DynActivity::Travelling=>RobotActivity::Travelling,DynActivity::Working=>RobotActivity::Working,DynActivity::Complete=>RobotActivity::Complete};
+            format!("{} EUR | {}\n{} #{}: {} m2 | {}",lang.plain_decimal(robot.paid_euros,2),activity_name(activity,lang),
+                t("Host-Rahmen","Host frame"),frame,lang.plain_decimal(read.confirmed_m2,3),t("Auftrag-ID nicht uebertragen","Job ID unavailable"))
+        }else{
+            format!("{} EUR | {}",lang.plain_decimal(robot.paid_euros,2),
+                t("Aktueller Zustand/Schmelzmenge/Auftrag nicht bestaetigt.","Current activity/thaw/job unavailable."))
+        };
+        options.push(guest_read_row(format!("{title} #{}",robot.id.0),detail,read_only.into()));
+    }
+    let world=view.world();
+    ForestBookIndustry{world:Some((world.epoch,world.profile)),summary,options}
+}
+/// Actual read-only V19 UI runs AFTER its own existing native proof and
+/// reliable lease maintenance. A static offer survives only as an explicitly
+/// as-of record under its current authenticated challenge (not as live stock).
+fn present_selected_generator_guest(world:&mut World){
+    if !selected_generator_guest(world){return;}
+    let page_open=world.get_resource::<cozy_menu::FieldState>()
+        .is_some_and(|s|!s.is_hidden()&&s.page==cozy_menu::Page::Industry);
+    if !page_open{world.remove_resource::<GuestIndustryPanelStamp>();set_ui(world,None);return;}
+    let lang=local_language(world);
+    let read_world:&World=world;
+    let selected=(||{
+        let play=read_world.get_resource::<NativeSessionPlay>()?;let bridge=&play.bridge;
+        if play.fatal_visual||bridge.fault().is_some()||bridge.hd_network_quarantined()||!bridge.guest_hd_combined_topology_acknowledged(){return None;}
+        let read=read_world.get_resource::<GuestHdCombinedTopologyRead>()?;
+        let frozen=read.generator_terms()?.frozen_identity_bytes().ok()?;
+        if bridge.hd_combined_generator_network_terms()!=Some(frozen.as_slice()){return None;}
+        let candidate=read.candidate(bridge)?;let view=candidate.view();
+        let (binding,challenge,source,clock,_lease)=bridge.guest_hd_combined_topology_frontier()?;
+        if candidate.binding()!=binding||candidate.challenge()!=challenge||view.world()!=binding.world||!view.generator_selected()
+            ||view.source_sequence()!=challenge.source||view.confirmed_frame()!=challenge.frame
+            ||source<challenge.source||clock.confirmed_frame<challenge.frame{return None;}
+        // The dynamic native stamp, source/clock and exact current paid roster
+        // are all checked by the existing proof producer. A lost proof shows
+        // no previous robot status or previous work, even in the same frame.
+        let dynamic=if bridge.guest_industry_topology_control_ready(){
+            read_world.get_resource::<GuestHdCombinedDynamicRead>().and_then(|d|d.candidate(bridge,read))
+                .filter(|d|d.binding()==binding&&d.frontier().challenge==challenge&&d.frontier().source==source&&d.clock()==clock)
+        }else{None};
+        let stamp=GuestIndustryPanelStamp{world:view.world(),source:view.source_sequence(),frame:view.confirmed_frame(),lang,
+            combined:Some((binding,challenge,dynamic.map(|d|d.frontier())))};
+        Some((stamp,view,dynamic))
+    })();
+    if let Some((stamp,view,dynamic))=selected{
+        if world.get_resource::<GuestIndustryPanelStamp>()==Some(&stamp)&&world.contains_resource::<ForestBookIndustry>(){return;}
+        let data=guest_generator_industry_ui(view,dynamic,lang);
+        world.insert_resource(stamp);set_ui(world,Some(data));
+    }else{
+        world.remove_resource::<GuestIndustryPanelStamp>();
+        let t=|de:&'static str,en:&'static str|lang.text(de,en);
+        set_ui(world,Some(ForestBookIndustry{world:None,summary:t("Host-Topologie aktuell nicht bestaetigt.","Current Host topology unavailable.").into(),
+            options:vec![guest_read_row(t("Warte auf Host","Waiting for Host").into(),
+                t("Kein aktuelles authentifiziertes Angebot; keine alten Werte.","No current authenticated offer; stale values hidden.").into(),
+                t("Nur Ansicht","Read only").into())]}));
+    }
+}
 fn present_ui(world:&mut World){
+    if selected_generator_guest(world){return;} // post-proof selected V19 reader owns this panel
     if present_guest_industry(world){return;}
     world.remove_resource::<GuestIndustryPanelStamp>();
     let value=read_ui(world);set_ui(world,value);

@@ -15,7 +15,18 @@ use std::sync::Arc;
 const MAX_TOPOLOGY_COMPARISONS:usize=4_000_000;
 const MAX_ROUTE_BOXES:usize=65;
 pub(super) fn bounded_topology_comparisons(rows:usize,links:usize)->Option<usize>{
-    if rows>global_supply::MAX_BUILDINGS||links>rows{return None;}
+    if links>rows{return None;}
+    bounded_route_comparisons(rows,links)
+}
+/// The selected generator contributes TWO physical routes even within one
+/// canonical building row. Count both before any exact geometry walk, never
+/// truncate the expensive pair/segment pass or expand the historical V15 bound.
+pub(super) fn bounded_combined_topology_comparisons(rows:usize,links:usize,generators:usize)->Option<usize>{
+    if links.checked_add(generators)?>rows{return None;}
+    bounded_route_comparisons(rows,links.checked_add(generators.checked_mul(2)?)?)
+}
+fn bounded_route_comparisons(rows:usize,links:usize)->Option<usize>{
+    if rows>global_supply::MAX_BUILDINGS||links>rows.checked_mul(2)?{return None;}
     let pair=|n:usize|n.checked_mul(n.saturating_sub(1)).map(|n|n/2);
     let route_terms=links.checked_mul(rows)?.checked_mul(MAX_ROUTE_BOXES)?;
     let per_route_pair=MAX_ROUTE_BOXES.checked_mul(MAX_ROUTE_BOXES)?.checked_add(rows.checked_mul(2)?)?;
@@ -509,5 +520,15 @@ mod tests{
         assert!(super::bounded_topology_comparisons(512,512).is_none());
         assert!(super::bounded_topology_comparisons(513,0).is_none());
         assert!(super::bounded_topology_comparisons(2,3).is_none());
+    }
+    #[test]
+    fn generator_two_links_have_an_exact_bounded_route_cost(){
+        assert_eq!(super::bounded_combined_topology_comparisons(0,0,0),Some(0));
+        assert_eq!(super::bounded_combined_topology_comparisons(8,3,0),super::bounded_topology_comparisons(8,3));
+        assert_eq!(super::bounded_combined_topology_comparisons(8,1,1),super::bounded_topology_comparisons(8,3));
+        assert!(super::bounded_combined_topology_comparisons(1,0,1).is_some());
+        assert!(super::bounded_combined_topology_comparisons(2,1,2).is_none());
+        assert!(super::bounded_combined_topology_comparisons(512,0,512).is_none());
+        assert!(super::bounded_combined_topology_comparisons(512,usize::MAX,1).is_none());
     }
 }

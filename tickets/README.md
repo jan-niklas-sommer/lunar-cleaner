@@ -93,7 +93,7 @@ G-Klasse nur Transport; sichtbare einzigartige Schneeschmelzgeräte mit 3D-Effek
 
 | Ticket | Braucht |
 | --- | --- |
-| [E289 · Waldplanet: drei wählbare Planetengrößen (Klein, Mittel, Groß)](E289.md) | E242 E243 E244 E247 E265 |
+| [E289 · Waldplanet: drei wählbare Planetengrößen (Klein, Mittel, Groß)](E289.md) | E242 E243 E244 E247 E249 E265 |
 | [E290 · Waldplanet: unterschiedliche natürliche Cozy-Biome und sanfte Übergänge](E290.md) | E242 E244 E246 E257 E258 E259 E289 |
 | [E291 · Waldplanet: Arcadige Cessna-Flugsteuerung wie in GTA](E291.md) | E267 E287 E288 |
 | [E292 · Waldplanet: lokaler Zwei-Spieler-Splitscreen-Koop](E292.md) | E249 E265 E267 E268 E289 |

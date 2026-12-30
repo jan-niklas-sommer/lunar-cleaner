@@ -1531,11 +1531,22 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
     if let Some(p) = &proof {
         std::fs::create_dir_all(p).expect("proof folder");
     }
+    let hd_combined_generator=product_selected||match std::env::var_os("FOREST_FIELDBOOK_HD_COMBINED_GENERATOR"){
+        None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
+        _=>panic!("FOREST_FIELDBOOK_HD_COMBINED_GENERATOR must be 0 or 1"),
+    };
     let selected_planet=NativePlanetSelection::requested(Path::new(&root),product_selected).expect("invalid selected native planet size");
+    assert!(!hd_combined_generator||product_selected||selected_planet.is_some(),
+        "V19 generator-inclusive HD network requires explicit typed selected planet size");
     let native_product::NativeWorldSource{terrain,layout,home,endpoint,mut start}=if let Some(source)=&product{source.world.clone()}
         else if let Some(selected)=selected_planet.as_ref(){native_product::world_source_for_size(selected.selected,selected.seed).expect("actual selected native world source")}
         else{native_product::world_source().expect("actual native world source")};
-    if let Some(selected)=selected_planet.as_ref(){
+    if let Some(source)=product.as_ref(){
+        let actual=global_save_adapter::global_save_profile(&terrain,&layout,SNOW_M).expect("actual approved product size profile");
+        source.roles.check_world_selection(actual.selected_size().expect("actual approved product typed size"),actual.identity().seed)
+            .expect("actual approved product geometry/seed differs");
+        ACTIVE_WORLD_GEOMETRY.set((terrain.radius_m(),actual.face_resolution())).expect("one immutable native product size");
+    }else if let Some(selected)=selected_planet.as_ref(){
         let actual=global_save_adapter::global_save_profile(&terrain,&layout,SNOW_M).expect("actual selected size profile");
         assert_eq!(actual.selected_size(),Some(selected.selected),"selected native geometry/profile differs");
         ACTIVE_WORLD_GEOMETRY.set((terrain.radius_m(),actual.face_resolution())).expect("one immutable native size");
@@ -1561,14 +1572,14 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
     // replacement with its actual canonical Frost shell before publication.
     let paired_snow=native_decor&&game_proof.is_none();
     let mut app = App::new();
-    if let Some(selected)=selected_planet{
-        if layout::ARID_ROCK_ACTIVE{
-            let bank=global_decor_runtime::VerifiedAridRockBank::verify(Path::new(&root))
-                .expect("actual selected original sandstone collision bank");
-            app.insert_resource(bank);
-        }
-        app.insert_resource(selected);
+    // The verified sandstone bank belongs to every actual selected terrain,
+    // including the dormant typed product cohort with no candidate env DTO.
+    if terrain.selected_planet_recipe().is_some()&&layout::ARID_ROCK_ACTIVE{
+        let bank=global_decor_runtime::VerifiedAridRockBank::verify(Path::new(&root))
+            .expect("actual selected original sandstone collision bank");
+        app.insert_resource(bank);
     }
+    if let Some(selected)=selected_planet{app.insert_resource(selected);}
     if paired_snow{
         app.insert_resource(PairedSnowEnabled).add_systems(Update,prepare_paired_snow
             .in_set(GlobalStreamingRenderSet).after(GlobalStreamingStageSet).before(GlobalStreamingPublishSet));
@@ -1617,7 +1628,8 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
         "Combined V6 Station slot requires explicit fieldbook profile");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_ROBOT_POWER").is_none_or(|v|v=="0"),
         "E288 robot-only power requires its explicit fieldbook and selected source root");
-    assert!(fieldbook||["FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT","FOREST_BOOK_COMPACT_ROBOT_POWER_V17_HOST_SLOT"].iter().all(|key|std::env::var_os(key).is_none()),
+    assert!(fieldbook||["FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT","FOREST_BOOK_COMPACT_ROBOT_POWER_V17_HOST_SLOT",
+        "FOREST_BOOK_COMPACT_ROBOT_POWER_V19_HOST_SLOT"].iter().all(|key|std::env::var_os(key).is_none()),
         "E288 private role slots require their explicit fieldbook");
     let normal_world=product_selected||match std::env::var_os("FOREST_FIELDBOOK_NORMAL_WORLD"){
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
@@ -1652,6 +1664,10 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
         _=>panic!("FOREST_FIELDBOOK_HD_COMBINED_V17 must be 0 or 1"),
     };
     assert!(!(hd_v16&&hd_combined_v17),"select exactly one original HD network profile");
+    assert!(!hd_combined_generator||hd_combined_v17&&fieldbook&&normal_world&&compact_extended_network&&!hd_sandbox,
+        "V19 generator requires the explicit common combined network lane and typed original fieldbook sources");
+    assert!(hd_combined_generator||std::env::var_os("FOREST_BOOK_COMPACT_ROBOT_POWER_V19_HOST_SLOT").is_none(),
+        "private V19 Host slot requires explicit generator-inclusive combined selection");
     let hd_network=hd_v16||hd_combined_v17;
     assert!(!hd_network||(fieldbook&&normal_world&&!hd_sandbox&&compact_extended_network
         &&(product_selected||std::env::var("FOREST_FIELDBOOK_EXTENDED").as_deref()==Ok("1"))),
@@ -1664,7 +1680,7 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
         "independent original remote movement requires the actual selected HD V16 network candidate");
     assert!(hd_v16||std::env::var_os("FOREST_BOOK_COMPACT_HD_V16_HOST_SLOT").is_none(),
         "private HD network Host slot requires explicit HD V16 selection");
-    assert!(hd_combined_v17||std::env::var_os("FOREST_BOOK_COMPACT_HD_COMBINED_V17_HOST_SLOT").is_none(),
+    assert!(hd_combined_v17&&!hd_combined_generator||std::env::var_os("FOREST_BOOK_COMPACT_HD_COMBINED_V17_HOST_SLOT").is_none(),
         "private V17 Host slot requires explicit HD combined selection");
     assert!(u8::from(compact_solo)+u8::from(compact_network)+u8::from(compact_extended_network)<=1,
         "select one explicit compact authority candidate");
@@ -1721,7 +1737,7 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
             fieldbook_preferences=native_product::FieldbookPreferences::Product{files,fleet_bank};
             native_book::NativeBookController::configured_product(startup,start,heading,frame,plan,tracks,generator)
                 .expect("actual approved product role controller")
-        }else{native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_combined_v17,hd_remote_movement)
+        }else{native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_combined_v17,hd_combined_generator,hd_remote_movement)
             .expect("invalid explicit fieldbook development setup")};
         app.insert_resource(owner)
             .add_systems(Startup,setup_globe_gameplay)

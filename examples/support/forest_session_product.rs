@@ -65,7 +65,7 @@ impl NativeProductSources{
         let startup=ProductStartup::prepare()?;
         let roles=startup.role_profiles();
         roles.check_owner_codec(ProductRole::Solo,global_extended_checkpoint::COMPACT_EXTENDED_CHECKPOINT_EXTENSION)?;
-        roles.check_owner_codec(ProductRole::Host,global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION)?;
+        roles.check_owner_codec(ProductRole::Host,global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_GENERATOR_V19_CHECKPOINT_EXTENSION)?;
         let root=startup.asset_inputs().root();
         let tree_bank=VerifiedOwnerTreeBank::verify_selected(root,true,true)?.ok_or("actual approved HD original tree bank missing")?;
         startup.asset_inputs().check_hd_bank_read(tree_bank.verified_root(),tree_bank.profile_tag())?;
@@ -80,6 +80,9 @@ impl NativeProductSources{
         let size=startup.size_profile();
         let seed=startup.seed();
         roles.check_world_selection(size,seed)?;
+        if !crate::fleet_profiles::FleetProfiles::load_for_global(root,size.face_resolution())?.energy_free_players(){
+            return Err("actual approved product requires E288 robot-only power source".into());
+        }
         // Future approved product uses the same actual typed source as the
         // candidate. Approval remains absent; no legacy-size substitution.
         let world=world_source_for_size(size,seed)?;

@@ -676,6 +676,33 @@ pub(super) fn generator_profile_matches(world:&World,forest:&save::ForestWorldId
             &&world.get_resource::<GeneratorOriginal>().and_then(|s|s.read_current(world)).is_some_and(|r|r.terms()==terms),
     }
 }
+/// Cheap actual loaded bank read between frames. The original source
+/// verification, exact model/terms pin, connector graph and roots are still
+/// checked in the paid placement, detached staging and final deep witnesses.
+pub(super) fn generator_loaded_source_current(world:&World,root:&Path,expected:FrozenGasGeneratorTerms)->bool{
+    world.get_resource::<GeneratorOriginal>().is_some_and(|s|s.selected_root_matches(root)&&s.loaded_current(world,expected))
+}
+/// Exact selected generator network identity; the bytes are the actual
+/// frozen domain terms from the already authenticated canonical bridge.
+pub(super) fn combined_generator_binding(bridge:&GlobalSessionBridge,expected:Option<FrozenGasGeneratorTerms>)->bool{
+    bridge.hd_combined_network_terms().is_some()&&match (expected,bridge.hd_combined_generator_network_terms()){
+        (None,None)=>true,(Some(terms),Some(actual))=>terms.frozen_identity_bytes().is_ok_and(|b|b.as_slice()==actual),_=>false,
+    }
+}
+/// Real local paid owner only. A matching original asset by itself does not
+/// select the generator, and a Guest can never become a paid industry owner.
+pub(super) fn selected_generator_role_current(play:&NativeSessionPlay,owner:&global_extended_owner::ExtendedSessionOwner,
+    expected:FrozenGasGeneratorTerms)->bool{
+    let bridge=&play.bridge;
+    bridge.fault().is_none()&&owner.fault().is_none()&&bridge.extended_world_identity()==Some(owner.world_identity())
+        &&owner.generator_terms()==Some(expected)&&owner.industry().is_some_and(|i|i.generator_enabled()&&i.generator_terms()==Some(expected))
+        &&owner.storage_power_enabled()&&owner.combined_station_industry_enabled()&&match bridge.role(){
+            SessionRole::Solo=>!owner.hd_combined_generator_network_selected()&&bridge.hd_combined_generator_network_terms().is_none(),
+            SessionRole::Host=>owner.hd_combined_generator_network_selected()&&owner.robot_power_enabled()&&combined_generator_binding(bridge,Some(expected))
+                &&bridge.network_world()==Some(owner.world_identity())&&!bridge.hd_network_quarantined()&&!owner.station_activation_pending(),
+            SessionRole::Guest=>false,
+        }
+}
 fn station_build_clear(world:&World,plan:&NormalHomebasePlan,home:DVec3,ground:DVec3,kind:BuildKind,link:Option<DVec3>)->bool{
     let Some(frame)=model_frame(ground)else{return false;};let Some(model)=shape(world,kind)else{return false;};
     if !station_bounds_clear(plan,frame,conservative(model.bounds)){return false;}
@@ -765,15 +792,21 @@ impl<'a> IndustryScene<'a>{
         if owner.world_identity()!=identity||owner.fault().is_some(){return None;}
         let station_plan=if owner.combined_station_industry_enabled(){
             let plan=native_homebase::selected_station_reservation(world,bridge)?;
-            if owner.normal_homebase_selection()!=Some(plan.frozen_selection_bytes().as_slice()){return None;}Some(plan)
+            let owner_plan=match bridge.role(){
+                SessionRole::Host if bridge.hd_combined_network_terms().is_some()=>owner.hd_network_scene_selection().map(|(plan,_)|plan),
+                SessionRole::Solo=>owner.normal_homebase_selection(),_=>None,
+            };
+            if owner_plan!=Some(plan.frozen_selection_bytes().as_slice()){return None;}Some(plan)
         }else{None};
         let home=if let Some(plan)=station_plan{plan.base().frame.origin.try_normalize()?}else{home};
         let fleet_required=owner.fleet_profile().is_some();let fleet_active=world.get_resource::<native_fleet::NativeFleetFrame>().is_some_and(|gate|gate.is_active(play));
         let generator_expected=owner.generator_terms();
+        // A selected generator owner whose exact combined role has changed
+        // is not a partial local scene, even for an otherwise neutral tick.
+        if generator_expected.is_some_and(|terms|!selected_generator_role_current(play,owner,terms)){return None;}
         let generator_ready=match generator_expected{
-            Some(expected)=>bridge.role()==SessionRole::Solo&&owner.storage_power_enabled()&&owner.combined_station_industry_enabled()
-                &&owner.industry().is_some_and(|i|i.generator_enabled())
-                &&world.get_resource::<GeneratorOriginal>().is_some_and(|s|s.selected_root_matches(&play.root)&&s.loaded_current(world,expected)),
+            Some(expected)=>selected_generator_role_current(play,owner,expected)
+                &&generator_loaded_source_current(world,&play.root,expected),
             None=>!world.contains_resource::<GeneratorOriginal>(),
         };
         let current=generator_ready&&(!bridge.hd_combined_network_terms().is_some()||!bridge.hd_network_quarantined())&&IndustryModels::ready(world)&&play.history_ready&&play.snow_ready&&!play.fatal_visual
@@ -1018,6 +1051,19 @@ impl NativeIndustryScene for IndustryScene<'_>{
     }
     fn verified_build(&self,ground:DVec3,kind:BuildKind,link:Option<DVec3>)->bool{self.candidate.is_some_and(|c|c.kind==kind&&c.ground==ground&&c.link==link)}
     fn verified_build_links(&self,ground:DVec3,kind:BuildKind,links:BuildLinks,rows:&BTreeMap<BuildingId,Building>,frost:&FrostSurface)->bool{
+        // Never debit a V19 Host for a row that cannot be staged in the
+        // current exact bounded two-link native topology. Count the new row
+        // before any mutation; historic Solo/V17 placement is unchanged.
+        if self.generator_expected.is_some()&&self.combined_robot_tracks.is_some(){
+            let mut ordinary=0usize;let mut generators=0usize;
+            for k in rows.values().map(|b|b.kind).chain(std::iter::once(kind)){
+                match k{
+                    BuildKind::GasGenerator{..}=>generators+=1,
+                    BuildKind::Pipeline{..}|BuildKind::Solarzelle{..}=>ordinary+=1,_=>{},
+                }
+            }
+            if paid_topology::bounded_combined_topology_comparisons(rows.len().saturating_add(1),ordinary,generators).is_none(){return false;}
+        }
         let BuildKind::GasGenerator{from,speicher}=kind else{return links.legacy().is_some_and(|l|self.verified_build(ground,kind,l));};
         let Some(expected)=self.generator_expected else{return false;};
         let Some(root)=self.generator_root.as_deref()else{return false;};
@@ -1149,6 +1195,17 @@ fn connector_pose(world:&World,root:Entity,mut e:Entity,name:&str)->Option<Affin
     }None
 }
 struct GeneratorPresentationContext<'a>{root:&'a Path,expected:FrozenGasGeneratorTerms,frost:&'a FrostSurface,station:&'a NormalHomebasePlan}
+type GeneratorSourceWitness=(Handle<WorldAsset>,Vec3,Vec3);
+fn generator_source_witness(world:&World,root:&Path,expected:Option<FrozenGasGeneratorTerms>)->Option<Option<GeneratorSourceWitness>>{
+    match expected{
+        None=>(!world.contains_resource::<GeneratorOriginal>()).then_some(None),
+        Some(terms)=>{
+            let actual=world.get_resource::<GeneratorOriginal>()?.read(world,root)?;
+            if actual.terms()!=terms{return None;}let bounds=actual.bounds();
+            Some(Some((actual.scene(),bounds.min,bounds.max)))
+        },
+    }
+}
 enum ResidentGeometry{
     Legacy(Shape),
     Generator{bounds:Bounds,scene:Handle<WorldAsset>,gas_from:BuildingId,storage:BuildingId,pipe:Vec<PipePiece>},
@@ -1193,6 +1250,23 @@ impl IndustryPresentation{
         let Some(expected)=read.generator_terms else{return self.combined_rows_current(world,home,pilot,read.buildings,deep);};
         let Some(actual)=world.get_resource::<GeneratorOriginal>().and_then(|s|s.read_current(world)).filter(|r|r.terms()==expected)else{return false;};
         self.rows_current_inner(world,home,pilot,read.buildings,deep,Some((&actual,read.frost,station)))
+    }
+    /// The actual combined scene has already matched its typed owner / peer
+    /// and exact topology frontier. Keep the same single renderer, checking
+    /// the original source witness even when no generator has been bought.
+    fn combined_network_rows_current(&self,world:&World,root:&Path,home:DVec3,pilot:LocalFrame,
+        buildings:&BTreeMap<BuildingId,Building>,frost:&FrostSurface,station:&NormalHomebasePlan,
+        expected:Option<FrozenGasGeneratorTerms>,original:Option<&GeneratorSourceWitness>)->bool{
+        match expected{
+            None=>original.is_none()&&!world.contains_resource::<GeneratorOriginal>()
+                &&self.combined_rows_current(world,home,pilot,buildings,true),
+            Some(terms)=>{
+                let Some(read)=world.get_resource::<GeneratorOriginal>().and_then(|s|s.read(world,root)).filter(|r|r.terms()==terms)else{return false;};
+                let bounds=read.bounds();
+                if original!=Some(&(read.scene(),bounds.min,bounds.max)){return false;}
+                self.rows_current_inner(world,home,pilot,buildings,true,Some((&read,frost,station)))
+            },
+        }
     }
     fn rows_current_inner(&self,world:&World,home:DVec3,pilot:LocalFrame,buildings:&BTreeMap<BuildingId,Building>,deep:bool,
         generator:Option<(&generator_geometry::GeneratorRead<'_>,&FrostSurface,&NormalHomebasePlan)>)->bool{
@@ -1241,7 +1315,7 @@ impl IndustryPresentation{
             if id!=b.id||r.b.id!=id||r.b.ground!=b.ground||r.b.kind!=b.kind||r.frame!=frame||r.last_view!=pilot||!r.prepared
                 ||world.get::<IndustryResident>(r.root).is_none_or(|q|q.0!=id)||!current_original_instance(world,r.root,&model.scene,expected,true,deep){return false;}
             match b.kind{
-                BuildKind::GasGenerator{..}=>return false, // selected combined renderer not yet registered
+                BuildKind::GasGenerator{..}=>return false, // selected two-link branch handled above
                 BuildKind::Solarzelle{speicher}=>{
                     let Some(link)=buildings.get(&speicher).filter(|q|q.kind==BuildKind::Speicher)else{return false;};
                     let Some((entity,mesh))=&r.cable else{return false;};
@@ -1399,19 +1473,34 @@ impl IndustryPresentation{
         }
         self.sync_inner(world,home,pilot,buildings,None)
     }
-    /// Called only from the actual selected local owner, not the existing
-    /// Host/Guest topology, default model registry or a raw UI flag.
+    /// Called by the current exact combined Host/Guest scene subject only,
+    /// after independently validated canonical paid rows, actual frost,
+    /// selected original profile and station reservation. Not a purchase.
+    fn sync_combined_network(&mut self,world:&mut World,root:&Path,home:DVec3,pilot:LocalFrame,
+        buildings:&BTreeMap<BuildingId,Building>,frost:&FrostSurface,station:&NormalHomebasePlan,
+        expected:Option<FrozenGasGeneratorTerms>)->Result<(),String>{
+        if let Some(terms)=expected{
+            if !generator_loaded_source_current(world,root,terms){return Err("actual combined original generator source unavailable".into());}
+            self.sync_inner(world,home,pilot,buildings,Some(GeneratorPresentationContext{root,expected:terms,frost,station}))
+        }else if world.contains_resource::<GeneratorOriginal>(){
+            Err("generator original requires the independent selected V19 topology".into())
+        }else{self.sync(world,home,pilot,buildings)}
+    }
+    /// Called only from the actual selected local paid owner. The combined
+    /// Guest has no local owner and uses its independently authenticated read.
     pub(super) fn sync_selected_generator(&mut self,world:&mut World,play:&NativeSessionPlay,owner:&global_extended_owner::ExtendedSessionOwner,
         home:DVec3,pilot:LocalFrame,expected:FrozenGasGeneratorTerms)->Result<(),String>{
         let bridge=&play.bridge;
         let industry=owner.industry().filter(|i|i.generator_enabled()).ok_or("actual selected generator industry owner missing")?;
-        if bridge.role()!=SessionRole::Solo||bridge.extended_world_identity()!=Some(owner.world_identity())||owner.fault().is_some()
-            ||owner.generator_terms()!=Some(expected)||bridge.fault().is_some()||!owner.storage_power_enabled()||!owner.combined_station_industry_enabled()
-            ||!world.get_resource::<GeneratorOriginal>().is_some_and(|s|s.selected_root_matches(&play.root)&&s.loaded_current(world,expected)){
+        if !selected_generator_role_current(play,owner,expected)||!generator_loaded_source_current(world,&play.root,expected){
             return Err("foreign or unavailable actual selected generator source/owner".into());
         }
         let plan=native_homebase::selected_station_reservation(world,bridge).ok_or("actual original selected station reservation missing")?.clone();
-        if owner.normal_homebase_selection()!=Some(plan.frozen_selection_bytes().as_slice())
+        let owner_plan=match bridge.role(){
+            SessionRole::Host if bridge.hd_combined_network_terms().is_some()=>owner.hd_network_scene_selection().map(|(plan,_)|plan),
+            SessionRole::Solo=>owner.normal_homebase_selection(),_=>None,
+        };
+        if owner_plan!=Some(plan.frozen_selection_bytes().as_slice())
             ||home.try_normalize().is_none_or(|d|d.distance_squared(plan.base().frame.origin.normalize())>1e-16){
             return Err("actual selected generator homebase differs".into());
         }

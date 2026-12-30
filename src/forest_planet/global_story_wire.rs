@@ -249,6 +249,22 @@ impl Digest {
         }
     }
 }
+// Only explicitly selected worlds carry this additional witness. A Medium
+// profile can have the same generated geometry as a legacy look-alike, but
+// never the same immutable provenance or later layout recheck. Do not append
+// even a discriminator byte for None: historical layout stamps stay exact.
+fn add_selected_layout_marker(h:&mut Digest,selected:Option<crate::terrain::SelectedPlanetRecipe>){
+    let Some(recipe)=selected else{return;};
+    h.add(b"ForestStoryWire/selected-layout-marker-v1\0");
+    h.add(&[recipe.size_id]);
+    h.add(&recipe.version.to_le_bytes());
+    h.add(&recipe.face_resolution.to_le_bytes());
+    h.add(&recipe.biome_version.to_le_bytes());
+    h.add(&recipe.graph_face_side.to_le_bytes());
+    h.add(&recipe.village_count.to_le_bytes());
+    h.add(&recipe.additional_links.to_le_bytes());
+    h.add(&[recipe.vegetation_subdivisions]);
+}
 // Owned immutable source witness, no duplicate ForestLayout in a resource.
 // Live restore layout must match every frozen setting, stable village anchor,
 // and road segment from the exact profile verified on Context construction.
@@ -257,6 +273,7 @@ fn layout_stamp(layout: &ForestLayout) -> Stamp {
     h.add(b"ForestStoryWire/frozen-layout-v1\0");
     h.add(&layout.seed().to_le_bytes());
     h.add(&layout.radius_m().to_bits().to_le_bytes());
+    add_selected_layout_marker(&mut h,layout.selected_planet_recipe());
     let s = layout.settings();
     for x in [
         s.graph_face_side,
@@ -985,6 +1002,31 @@ mod wire_tests {
     };
     use bevy::math::DVec3;
     use std::{path::PathBuf, sync::Arc};
+    #[test]
+    fn selected_story_layout_marker_is_complete_and_legacy_is_exact_noop(){
+        use crate::terrain::SelectedPlanetRecipe;
+        let recipe=SelectedPlanetRecipe{size_id:1,version:1,face_resolution:262_144,
+            graph_face_side:56,village_count:24,additional_links:5,vegetation_subdivisions:8,
+            biome_version:crate::terrain::biome::BIOME_RECIPE_VERSION};
+        let mut legacy=Digest::new();legacy.add(b"frozen identical geometry");
+        let historical=legacy.0;
+        add_selected_layout_marker(&mut legacy,None);
+        assert_eq!(legacy.0,historical);
+        let stamp=|r|{
+            let mut h=Digest::new();h.add(b"frozen identical geometry");
+            add_selected_layout_marker(&mut h,Some(r));
+            Stamp(h.0)
+        };
+        let selected=stamp(recipe);
+        assert_ne!(selected,Stamp(historical));
+        for changed in [SelectedPlanetRecipe{size_id:0,..recipe},SelectedPlanetRecipe{version:2,..recipe},
+            SelectedPlanetRecipe{face_resolution:131_072,..recipe},SelectedPlanetRecipe{biome_version:recipe.biome_version+1,..recipe},
+            SelectedPlanetRecipe{graph_face_side:57,..recipe},SelectedPlanetRecipe{village_count:23,..recipe},
+            SelectedPlanetRecipe{additional_links:4,..recipe},SelectedPlanetRecipe{vegetation_subdivisions:9,..recipe}]{
+            assert_ne!(stamp(changed),selected);
+        }
+        assert_eq!(stamp(recipe),selected);
+    }
     fn settings() -> StorySettings {
         StorySettings {
             village_region_extra_m: 0.,

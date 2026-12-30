@@ -921,7 +921,7 @@ fn host_robot_peer_current(play:&NativeSessionPlay)->Option<global_session_contr
 /// the current canonical traversal proposals, never persisted robot ownership.
 pub(super) struct RobotScene<'a>{
     world:&'a World,home:DVec3,identity:replica::WorldIdentity,role:SessionRole,
-    source:u64,actor:DVec3,frame:Option<u64>,blocks:Vec<Blocker>,station_plan:Option<&'a NormalHomebasePlan>,world_radius_m:f64,
+    source:u64,actor:Option<DVec3>,occupied_paid:bool,frame:Option<u64>,blocks:Vec<Blocker>,station_plan:Option<&'a NormalHomebasePlan>,world_radius_m:f64,
     fleet:native_fleet::NativeFleetBodyRead,
     host_peer:Option<global_session_controls::HostPeerBodyRead>,host_body:Option<Blocker>,peer_body:Option<Blocker>,
     positions:RefCell<BTreeMap<RobotId,Position>>,permitted:RefCell<BTreeSet<RobotId>>,
@@ -938,6 +938,7 @@ impl<'a> RobotScene<'a>{
         let role=b.role();
         let host_peer=match role{SessionRole::Solo=>None,SessionRole::Host=>Some(host_robot_peer_current(play)?),SessionRole::Guest=>return None};
         if !fleet.matches(b)||b.fault().is_some()||play.fatal_visual||!play.history_ready||!play.snow_ready||!RobotModels::ready(world){return None;}
+        let occupied_paid=fleet.robot_occupied_body_current(b)?;
         let station_plan=if b.station_solo_world().is_some()||host_peer.is_some(){Some(native_homebase::selected_station_reservation(world,b)?)}else{None};
         let home=if let Some(plan)=station_plan{plan.base().frame.origin.try_normalize()?}else{home};
         let pilot=world.get_resource::<Pilot>()?;let view=world.get_resource::<WorldView>()?;let center=view.center?;
@@ -960,23 +961,29 @@ impl<'a> RobotScene<'a>{
             if !stream.observers_ready()||selected_hd_view(play,pilot,stream,Some(decor),world.get_resource::<VerifiedOwnerTreeBank>(),
                 world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>()).is_none_or(|(id,_)|Some(id)!=b.extended_world_identity()){return None;}
         }
-        let movement=b.runtime().movement();let actor=movement.foot_body();let settings=b.runtime().settings();
+        let movement=b.runtime().movement();let settings=b.runtime().settings();
+        // The parked foot is not the occupied driver's real body. Omit it
+        // only after the private same-frame paid hull witness proved exactly
+        // that state. Still check the actual hull and authenticated peer.
+        let actor=(!occupied_paid).then(||movement.foot_body());
+        if actor.is_some_and(|p|!p.is_finite()||p.length_squared()<=0.){return None;}
         let (host_body,peer_body)=if let Some(read)=host_peer.as_ref(){
-            let own=robot_actor_body(actor,settings.body(movement.crouched()))?;
+            let own=match actor{Some(foot)=>Some(robot_actor_body(foot,settings.body(movement.crouched()))?),None=>None};
             let peer=match read.body(){Some(p)=>Some(robot_actor_body(DVec3::from_array(p.foot_body),settings.body(p.crouched))?),None=>None};
-            (Some(own),peer)
+            (own,peer)
         }else{(None,None)};
         let presentation=world.get_resource::<RobotPresentation>()?;
         if presentation.guest_scope.is_some(){return None;}
         let positions=presentation.rows.iter().map(|(id,r)|(*id,r.position)).collect();
-        Some(Self{world,home,identity:b.extended_world_identity()?,role,source:b.source_sequence()?,actor,world_radius_m,
+        Some(Self{world,home,identity:b.extended_world_identity()?,role,source:b.source_sequence()?,actor,occupied_paid,world_radius_m,
             frame:b.extended_active_frame().map(|f|f.frame),blocks:blockers(world,home)?,fleet,station_plan,host_peer,host_body,peer_body,
             positions:RefCell::new(positions),permitted:RefCell::new(BTreeSet::new()),observed:RefCell::new(BTreeSet::new())})
     }
     fn bound(&self,b:&GlobalSessionBridge)->bool{
         if b.role()!=self.role||b.extended_world_identity()!=Some(self.identity)||b.source_sequence()!=Some(self.source)||b.fault().is_some()
             ||self.world_radius_m.to_bits()!=b.profile().identity().radius_m.to_bits()
-            ||!b.surface().is_some_and(|f|b.profile().matches_frost_geometry(f)){return false;}
+            ||!b.surface().is_some_and(|f|b.profile().matches_frost_geometry(f))
+            ||self.fleet.robot_occupied_body_current(b)!=Some(self.occupied_paid){return false;}
         match self.role{
             SessionRole::Solo=>true,
             SessionRole::Host=>self.host_peer.as_ref().is_some_and(|read|{
@@ -993,14 +1000,18 @@ impl<'a> RobotScene<'a>{
     /// Trait adapter for the exact selected V17 owner. Existing Solo and
     /// Legacy paths do not acquire a Host capability via this witness.
     pub(super) fn combined_host_source(&self,b:&GlobalSessionBridge,expected:&FrozenRobotTrackProfile)->bool{
-        self.role==SessionRole::Host&&self.station_plan.is_some()&&self.host_body.is_some()&&self.bound(b)
+        self.role==SessionRole::Host&&self.station_plan.is_some()&&self.bound(b)
+            &&(self.actor.is_some()&&self.host_body.is_some()&&!self.occupied_paid
+                ||self.actor.is_none()&&self.host_body.is_none()&&self.occupied_paid
+                    &&self.fleet.robot_occupied_body_current(b)==Some(true))
             &&RobotModels::matches_support_profile(self.world,Some(expected))
     }
     fn clear(&self,skip:Option<RobotId>,position:Position)->bool{
         let Some(radius)=position.radius()else{return false;};let ground=position.ground;
         position.world_radius_m.to_bits()==self.world_radius_m.to_bits()
             &&self.station_plan.is_none_or(|p|!p.blocks_unrelated(ground,radius+SWEEP_STEP_M*0.5))
-            &&clear_static(self.world,self.home,position,&self.blocks)&&clear_pair(ground,radius,self.actor,0.35,self.world_radius_m)
+            &&clear_static(self.world,self.home,position,&self.blocks)
+            &&self.actor.is_none_or(|actor|clear_pair(ground,radius,actor,0.35,self.world_radius_m))
             &&!robot_fleet_overlap(&self.fleet,position)
             &&self.host_body.into_iter().chain(self.peer_body).all(|body|position.blocker_sphere()
                 .is_some_and(|(center,r)|center.distance(body.center)>=r+body.radius))
@@ -1012,19 +1023,21 @@ impl<'a> RobotScene<'a>{
     /// Existing no-frost callback is intentionally legacy only. The future
     /// selected owner must use the exact same actual FrostSurface reference.
     pub(super) fn spawn_available(&self,kind:RobotKind,ground:DVec3)->bool{
-        initial_heading(ground).and_then(|h|self.candidate(kind,ground,h,None,false)).is_some_and(|p|self.clear(None,p))
+        self.actor.is_some()&&!self.occupied_paid&&initial_heading(ground).and_then(|h|self.candidate(kind,ground,h,None,false)).is_some_and(|p|self.clear(None,p))
     }
     pub(super) fn spawn_available_with_frost(&self,kind:RobotKind,ground:DVec3,frost:&FrostSurface)->bool{
-        initial_heading(ground).and_then(|h|self.candidate(kind,ground,h,Some(frost),false)).is_some_and(|p|self.clear(None,p))
+        self.actor.is_some()&&!self.occupied_paid&&initial_heading(ground).and_then(|h|self.candidate(kind,ground,h,Some(frost),false)).is_some_and(|p|self.clear(None,p))
     }
     pub(super) fn purchase_access(&self,b:&GlobalSessionBridge,kind:RobotKind,ground:DVec3)->bool{
-        self.bound(b)&&(self.role!=SessionRole::Host||!b.host_industry_topology_locked()&&self.peer_body.is_none())
-            &&b.runtime().movement().grounded()&&distance_at_radius_m(self.actor.normalize(),ground.normalize(),self.world_radius_m)<=25.
+        let Some(actor)=self.actor else{return false;};
+        !self.occupied_paid&&self.bound(b)&&(self.role!=SessionRole::Host||!b.host_industry_topology_locked()&&self.peer_body.is_none())
+            &&b.runtime().movement().grounded()&&distance_at_radius_m(actor.normalize(),ground.normalize(),self.world_radius_m)<=25.
             &&shape(self.world,kind).is_some_and(|m|if m.tracks.is_some(){b.surface().is_some_and(|f|self.spawn_available_with_frost(kind,ground,f))}else{self.spawn_available(kind,ground)})
     }
     pub(super) fn control(&self,b:&GlobalSessionBridge,id:RobotId)->bool{
-        self.bound(b)&&b.runtime().movement().grounded()&&self.positions.borrow().get(&id).is_some_and(|p|p.ready
-            &&distance_at_radius_m(self.actor.normalize(),p.ground.normalize(),self.world_radius_m)<=25.)
+        let Some(actor)=self.actor else{return false;};
+        !self.occupied_paid&&self.bound(b)&&b.runtime().movement().grounded()&&self.positions.borrow().get(&id).is_some_and(|p|p.ready
+            &&distance_at_radius_m(actor.normalize(),p.ground.normalize(),self.world_radius_m)<=25.)
     }
     fn segment(&self,id:RobotId,shape:Shape,from:DVec3,towards:DVec3)->Option<DVec3>{
         if shape.tracks.is_some(){return None;}
@@ -1185,11 +1198,16 @@ impl<'a> RobotScene<'a>{
             let (center,radius)=q.blocker_sphere()?;
             if let Some(d)=ray_sphere(center,radius){stop=Some(stop.map_or(d,|old|old.min(d)));}
         }}
-        if self.host_body.is_some(){
-            for body in self.host_body.into_iter().chain(self.peer_body){
-                if let Some(d)=ray_sphere(body.center,body.radius){stop=Some(stop.map_or(d,|old|old.min(d)));}
+        for body in self.host_body.into_iter().chain(self.peer_body){
+            if let Some(d)=ray_sphere(body.center,body.radius){stop=Some(stop.map_or(d,|old|old.min(d)));}
+        }
+        // Solo's actual upright actor uses its historical sphere. A proved
+        // occupied paid hull never also leaves a fictitious old foot here.
+        if self.role==SessionRole::Solo{
+            if let Some(actor)=self.actor{
+                if let Some(d)=ray_sphere(actor+actor.normalize()*0.8,0.9){stop=Some(stop.map_or(d,|old|old.min(d)));}
             }
-        }else if let Some(d)=ray_sphere(self.actor+self.actor.normalize()*0.8,0.9){stop=Some(stop.map_or(d,|old|old.min(d)));}
+        }
         if self.fleet.blocks_body(origin+down*reach*0.5,0.05,reach*0.5){return None;}
         let hit=global_heat::first_ground_contact(&view.terrain,frost,SNOW_M,origin,down,reach,stop)?;
         // A dry exact ground centre is not a fabricated thaw. Return it to

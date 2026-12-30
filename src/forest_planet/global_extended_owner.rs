@@ -197,6 +197,19 @@ impl PreparedStationProfile{
         let industry=self.profiles.industry.take().ok_or("actual selected generator industry missing")?.with_generator_terms(terms)?;
         self.profiles.industry=Some(industry);Ok(self)
     }
+    /// New combined generator-inclusive network preparation requires the
+    /// exact independently selected original generator and E288 allocation.
+    /// The actual role/profile factory below converts the complete prepared
+    /// original scene to its distinct V19 Host/Guest role.
+    pub(crate) fn with_combined_generator_selected(self,start:&SessionStart<'_>,expected:FrozenGasGeneratorTerms)->Result<Self,String>{
+        if !self.robot_power_enabled()||!self.fleet_profile().energy_free_players()
+            ||global_extended_checkpoint::load_verified_generator_terms(start.asset_root)?.frozen_identity_bytes()?!=expected.frozen_identity_bytes()?{
+            return Err("combined V19 requires actual matching generator root and robot-only power terms".into());
+        }
+        let selected=self.with_generator_selected(start)?;
+        if selected.generator_terms()!=Some(expected){return Err("actual combined V19 generator source changed".into());}
+        Ok(selected)
+    }
     pub(crate) fn robot_track_profile(&self)->Option<&FrozenRobotTrackProfile>{self.profiles.robot_track_profile()}
     pub(crate) fn generator_terms(&self)->Option<FrozenGasGeneratorTerms>{self.profiles.generator_terms()}
     pub(crate) fn station_selection(&self)->&FrozenStationSelection{self.profiles.station.as_ref().expect("actual prepared station selection")}
@@ -257,6 +270,23 @@ fn load_hd_combined_network_profiles(start:&SessionStart<'_>,selection:ExtendedS
     if !profiles.hd_combined_network_selected(){return Err("incomplete actual combined HD network source selection".into());}
     Ok(profiles)
 }
+/// Explicit separately selected V19 generator-network domain; old V17
+/// factory never loads or considers the generator even when its asset exists.
+fn load_hd_combined_generator_network_profiles(start:&SessionStart<'_>,selection:ExtendedSelection,plan:&NormalHomebasePlan,
+    bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,tracks:&VerifiedRobotTrackSource,
+    expected:FrozenGasGeneratorTerms)->Result<ExtendedProfiles,String>{
+    if !start.profile.requires_compact_frost()||start.profile.selected_size().is_none(){
+        return Err("combined V19 requires explicit selected compact planet geometry".into());
+    }
+    let prepared=ExtendedSessionOwner::prepare_combined_station_profile(start,selection,plan,bank,fleet_bank)?
+        .with_jetpack_selected(start)?.with_robot_tracks_selected(start,tracks)?.with_combined_generator_selected(start,expected)?;
+    prepared.validate_context(start,bank,fleet_bank)?;
+    let mut profiles=prepared.profiles;
+    profiles.network_hd_scene=profiles.normal_scene.take();
+    profiles.network_industry_topology_v15=true;
+    if !profiles.hd_combined_generator_network_selected(){return Err("incomplete actual combined V19 original generator source".into());}
+    Ok(profiles)
+}
 fn select_jetpack_profile(start:&SessionStart<'_>,profiles:&mut ExtendedProfiles)->Result<(),String>{
     if start.sandbox||!profiles.world_time||profiles.jetpack.is_some(){return Err("invalid explicit timed local Solo Jetpack selection".into());}
     profiles.jetpack=Some(FrozenJetpackProfile::load(start.asset_root,&start.spawn.movement_settings)?);Ok(())
@@ -266,12 +296,15 @@ fn context<'a>(start:&SessionStart<'a>)->CheckpointContext<'a> {
         asset_root:start.asset_root,sandbox:start.sandbox}
 }
 fn matches_hd_combined_terms(profiles:&ExtendedProfiles,bridge:&GlobalSessionBridge)->Result<bool,String>{
-    if !profiles.hd_combined_network_selected(){return Ok(bridge.hd_combined_network_terms().is_none());}
+    if !profiles.hd_combined_network_selected(){return Ok(bridge.hd_combined_network_terms().is_none()&&bridge.hd_combined_generator_network_terms().is_none());}
     let Some((scene,station,jetpack))=bridge.hd_combined_network_terms()else{return Ok(false);};
     let hd=profiles.network_hd_scene.as_ref().ok_or("actual combined HD original scene missing")?;
     let selection=profiles.station.as_ref().ok_or("actual combined HD original station missing")?;
     let pack=profiles.jetpack.ok_or("actual combined HD original Jetpack missing")?;
+    let generator=profiles.generator_terms().filter(|_|profiles.hd_combined_generator_network_selected())
+        .map(FrozenGasGeneratorTerms::frozen_identity_bytes).transpose()?;
     Ok(scene==hd.frozen_bytes()?.as_slice()&&station==selection.frozen_bytes()&&jetpack==pack.frozen_bytes().as_slice()
+        &&bridge.hd_combined_generator_network_terms()==generator.as_deref()
         &&bridge.hd_network_scene_selection().is_some_and(|(_,plan,tag)|(plan,tag)==(hd.homebase_selection(),hd.tree_profile_tag())))
 }
 fn role(bridge:&GlobalSessionBridge)->Result<AuthorityMode,String> {
@@ -724,6 +757,14 @@ impl ExtendedSessionOwner {
         let profiles=load_hd_combined_network_profiles(start,selection,plan,bank,fleet_bank,tracks)?;
         Self::fresh_compact_host_from_profiles(start,address,scope,profiles)
     }
+    /// Explicit new V19 selected generator-inclusive Host. Independently
+    /// validate the root before opening any socket/authority.
+    pub(crate) fn fresh_compact_hd_combined_generator_host_scoped(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
+        selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,
+        tracks:&VerifiedRobotTrackSource,expected:FrozenGasGeneratorTerms)->Result<PreparedExtendedSession,String>{
+        let profiles=load_hd_combined_generator_network_profiles(start,selection,plan,bank,fleet_bank,tracks,expected)?;
+        Self::fresh_compact_host_from_profiles(start,address,scope,profiles)
+    }
     fn fresh_compact_host_from_profiles(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
         profiles:ExtendedProfiles)->Result<PreparedExtendedSession,String>{
         let ctx=context(start);
@@ -826,6 +867,19 @@ impl ExtendedSessionOwner {
         let identity=global_extended_checkpoint::validated_compact_extended_network_identity(&context(start),&config,&profiles)?;
         Ok(crate::global_coop_adapter::GlobalCoopWorld::for_extended_network(start.profile,&config,start.story_settings,claimed,identity)?.network())
     }
+    /// Same independent deterministic V2 invitation profile preflight for
+    /// V19. No token, socket, mutable Guest wallet or local generator.
+    pub(crate) fn validate_selected_hd_combined_generator_guest_world(start:&SessionStart<'_>,claimed:WorldIdentity,
+        plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,
+        tracks:&VerifiedRobotTrackSource,expected:FrozenGasGeneratorTerms)->Result<WorldIdentity,String>{
+        if start.profile.selected_size().is_none(){return Err("V19 invitation requires selected actual world size".into());}
+        let selection=ExtendedSelection{industry:true,research:Some(ResearchProfileSource::Balancing),fleet:true,
+            progress_stats:true,world_time:true,configured_heat:true};
+        let profiles=load_hd_combined_generator_network_profiles(start,selection,plan,bank,fleet_bank,tracks,expected)?;
+        let config=ForestEconomy::load_for_extended(start.asset_root,profiles.configured_heat)?;
+        let identity=global_extended_checkpoint::validated_compact_extended_network_identity(&context(start),&config,&profiles)?;
+        Ok(crate::global_coop_adapter::GlobalCoopWorld::for_extended_network(start.profile,&config,start.story_settings,claimed,identity)?.network())
+    }
     /// Matching Guest immutable source preparation, not a local payable
     /// session. Existing V15-only topology readers cannot release this role.
     pub(crate) fn join_compact_hd_combined_guest(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection,
@@ -838,6 +892,20 @@ impl ExtendedSessionOwner {
             return Err("foreign actual combined original HD Guest source".into());
         }
         let world=bridge.extended_world_identity().ok_or("actual combined HD Guest world missing")?;
+        Ok((bridge,HdCombinedGuestTerms{world,profiles}))
+    }
+    /// V19 requires independent actual generator/robot power terms, and
+    /// never rounds a V17 invitation or save into a new network role.
+    pub(crate) fn join_compact_hd_combined_generator_guest(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection,
+        plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,tracks:&VerifiedRobotTrackSource,
+        expected:FrozenGasGeneratorTerms)->Result<(GlobalSessionBridge,HdCombinedGuestTerms),String>{
+        let profiles=load_hd_combined_generator_network_profiles(start,selection,plan,bank,fleet_bank,tracks,expected)?;let ctx=context(start);
+        let bridge=GlobalSessionBridge::join_compact_extended_guest_with_configured(start,ticket,profiles.configured_heat,|actual|
+            global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,actual,&profiles))?;
+        if !bridge.hd_network_quarantined()||bridge.role()!=SessionRole::Guest||!matches_hd_combined_terms(&profiles,&bridge)?{
+            return Err("foreign actual generator-inclusive original HD Guest source".into());
+        }
+        let world=bridge.extended_world_identity().ok_or("actual combined V19 Guest world missing")?;
         Ok((bridge,HdCombinedGuestTerms{world,profiles}))
     }
     fn from_fresh(bridge:&mut GlobalSessionBridge,profiles:ExtendedProfiles)->Result<Self,String> {
@@ -1021,6 +1089,15 @@ impl ExtendedSessionOwner {
         let profiles=load_hd_combined_network_profiles(start,selection,plan,bank,fleet_bank,tracks)?;
         Self::resume_compact_host_from_profiles(start,path,address,scope,profiles,expected_world,minimum_source,witness)
     }
+    /// Exact separately selected generator-inclusive V19 private Host
+    /// save only. Distinct envelope and source/root witness before socket.
+    pub(crate) fn resume_selected_compact_hd_combined_generator_host_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
+        selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,
+        tracks:&VerifiedRobotTrackSource,expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness,
+        expected:FrozenGasGeneratorTerms)->Result<PreparedExtendedSession,String>{
+        let profiles=load_hd_combined_generator_network_profiles(start,selection,plan,bank,fleet_bank,tracks,expected)?;
+        Self::resume_compact_host_from_profiles(start,path,address,scope,profiles,expected_world,minimum_source,witness)
+    }
     fn resume_compact_host_from_profiles(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
         profiles:ExtendedProfiles,expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness)
         ->Result<PreparedExtendedSession,String>{
@@ -1073,6 +1150,7 @@ impl ExtendedSessionOwner {
     pub(crate) fn combined_station_industry_enabled(&self)->bool{
         self.profiles.station.is_some()&&self.profiles.industry.is_some()&&self.profiles.storage_power
     }
+    pub(crate) fn hd_combined_generator_network_selected(&self)->bool{self.profiles.hd_combined_generator_network_selected()}
     pub(crate) fn compact_storage_enabled(&self)->bool{self.compact_storage}
     pub(crate) fn jetpack_selected(&self)->bool{self.profiles.jetpack.is_some()}
     pub(crate) fn jetpack_owned(&self)->bool{self.jetpack.is_some()&&self.ledger.jetpack_owned()}
@@ -1180,7 +1258,12 @@ impl ExtendedSessionOwner {
             Some(terms)=>combined&&self.mode==AuthorityMode::NormalHost&&self.ledger.matches_hd_combined_source_terms(terms),
             None=>!combined,
         };
-        if !combined_matches{return Err("foreign actual combined HD owner identity".into());}
+        // Exact immutable bytes were validated before the authority was
+        // constructed. Recheck the selected domain on each owner access;
+        // never infer generator capability from a live paid building.
+        if !combined_matches||bridge.hd_combined_generator_network_terms().is_some()!=self.profiles.hd_combined_generator_network_selected(){
+            return Err("foreign actual combined HD owner identity/generator mode".into());
+        }
         if self.fault.is_some()||self.industry.as_ref().is_some_and(IndustryState::faulted)
             ||self.research.as_ref().is_some_and(GlobalResearch::faulted)||bridge.fault().is_some()
             ||bridge.extended_world_identity()!=Some(self.world)||bridge.profile().identity()!=&self.forest
@@ -1578,8 +1661,10 @@ impl ExtendedSessionOwner {
         if !self.profiles.hd_combined_network_selected()||self.mode!=AuthorityMode::NormalHost{
             return Err("actual selected combined HD Host required".into());
         }
-        if self.industry.as_ref().is_none_or(|i|i.supply().generator_enabled()){
-            return Err("combined HD generator network topology explicitly unsupported".into());
+        let generator_selected=self.profiles.hd_combined_generator_network_selected();
+        if self.industry.as_ref().is_none_or(|i|i.supply().generator_enabled()!=generator_selected
+            ||i.generator_terms()!=self.generator_terms())||!matches_hd_combined_terms(&self.profiles,bridge)?{
+            return Err("actual selected combined generator/industry source differs".into());
         }
         let(terms,view)=self.confirmed_industry_view(bridge)?.ok_or("actual combined industry view missing")?;
         let clock=bridge.confirmed_world_time().ok_or("actual combined clock missing")?;
@@ -1594,7 +1679,7 @@ impl ExtendedSessionOwner {
                 StationStage::Hangar=>crate::transport::CombinedStationStage::Hangar,
             },paid:paid.map(|(source,frame)|crate::transport::CombinedStationPaidFrontier{source,frame}),
         };
-        let read=HdCombinedStaticRead::from_view(station,&view)?;
+        let read=HdCombinedStaticRead::from_view(station,&view,generator_selected)?;
         if bridge.source_sequence()!=Some(read.source)||clock.confirmed_frame!=read.frame||read.world!=self.world{
             return Err("actual combined closed Frost/time differs".into());
         }
@@ -1746,7 +1831,13 @@ impl ExtendedSessionOwner {
         let Some(industry)=self.industry.as_ref()else{return Ok(None);};
         let clock=bridge.confirmed_world_time().ok_or("actual confirmed industry Host clock unavailable")?;
         clock.validate(self.world.profile).map_err(str::to_string)?;
-        Ok(Some(industry.capture_confirmed_read(&self.read(bridge)?,clock.confirmed_frame)?))
+        let owner=self.read(bridge)?;
+        if self.profiles.hd_combined_generator_network_selected(){
+            if !matches_hd_combined_terms(&self.profiles,bridge)?||industry.generator_terms()!=self.generator_terms(){
+                return Err("actual generator-inclusive Host industry terms differ".into());
+            }
+            Ok(Some(industry.capture_generator_confirmed_read(&owner,clock.confirmed_frame)?))
+        }else{Ok(Some(industry.capture_confirmed_read(&owner,clock.confirmed_frame)?))}
     }
     pub(crate) fn progress_report(&self,bridge:&GlobalSessionBridge,scope:Scope,remaining:Option<f64>,price:Option<f64>)->Result<ProgressReport,String> {
         self.check_bridge(bridge)?;
@@ -1911,43 +2002,83 @@ impl ExtendedSessionOwner {
     }
 }
 
-/// V17 exact immutable structural subset. Source/time may advance, but
+/// Exact V17 byte tuple retained. V19 has a distinct selected domain
+/// over the same typed immutable rows, including BOTH generator link IDs.
+fn hd_combined_static_stamp(world:WorldIdentity,station:crate::transport::CombinedStationRead,revision:u64,
+    fields:&[(GasFieldId,[u64;3])],buildings:&[(BuildingId,BuildKind,[u64;3])],robots:&[(RobotId,RobotKind)],
+    generator_selected:bool)->Result<u64,String>{
+    let stage=match station.stage{crate::transport::CombinedStationStage::Base=>0u8,crate::transport::CombinedStationStage::Workshop=>1,crate::transport::CombinedStationStage::Hangar=>2};
+    let paid=station.paid.map(|p|(p.source,p.frame));
+    let bytes=postcard::to_stdvec(&(world.epoch,world.profile,station.terms_stamp,station.fleet_model_tag,stage,paid,revision,fields,buildings,robots)).map_err(|e|e.to_string())?;
+    let domain: &[u8]=if generator_selected{b"ForestHDCombinedTopology/static-v2"}else{b"ForestHDCombinedTopology/static-v1"};
+    let stamp=domain.iter().chain(&bytes).fold(0xcbf2_9ce4_8422_2325,|h,&v|(h^u64::from(v)).wrapping_mul(0x0000_0100_0000_01b3));
+    if stamp==0{return Err("zero actual combined static stamp".into());}
+    Ok(stamp)
+}
+#[cfg(test)]
+mod combined_generator_static_regressions{
+    use super::*;
+    #[test]
+    fn generator_static_domain_seals_both_links_and_preserves_old_tuple(){
+        let world=WorldIdentity{epoch:3,profile:7};
+        let station=crate::transport::CombinedStationRead{terms_stamp:9,fleet_model_tag:8,stage:crate::transport::CombinedStationStage::Base,paid:None};
+        let fields=vec![(GasFieldId(0),[1,2,3])];
+        let legacy=vec![(BuildingId(0),BuildKind::Gasanschluss{field:GasFieldId(0)},[1,2,3]),
+            (BuildingId(1),BuildKind::Speicher,[4,5,6])];
+        let robots=vec![(RobotId(0),RobotKind::Small)];
+        let old_tuple=postcard::to_stdvec(&(world.epoch,world.profile,station.terms_stamp,station.fleet_model_tag,0u8,
+            None::<(u64,u64)>,2u64,&fields,&legacy,&robots)).unwrap();
+        let old=b"ForestHDCombinedTopology/static-v1".iter().chain(&old_tuple).fold(0xcbf2_9ce4_8422_2325u64,|h,&v|(h^u64::from(v)).wrapping_mul(0x0000_0100_0000_01b3));
+        assert_eq!(old,hd_combined_static_stamp(world,station,2,&fields,&legacy,&robots,false).unwrap());
+        assert_ne!(old,hd_combined_static_stamp(world,station,2,&fields,&legacy,&robots,true).unwrap());
+        let mut rows=legacy;
+        rows.push((BuildingId(2),BuildKind::GasGenerator{from:BuildingId(0),speicher:BuildingId(1)},[9,8,7]));
+        let sealed=hd_combined_static_stamp(world,station,3,&fields,&rows,&robots,true).unwrap();
+        rows[2].1=BuildKind::GasGenerator{from:BuildingId(4),speicher:BuildingId(1)};
+        assert_ne!(sealed,hd_combined_static_stamp(world,station,3,&fields,&rows,&robots,true).unwrap());
+        rows[2].1=BuildKind::GasGenerator{from:BuildingId(0),speicher:BuildingId(4)};
+        assert_ne!(sealed,hd_combined_static_stamp(world,station,3,&fields,&rows,&robots,true).unwrap());
+    }
+}
+
+/// V17/V19 exact immutable structural subset. Source/time may advance, but
 /// exact stationary rows, Stage purchase frontier, and paid dynamic identity
 /// inventory must remain equal throughout this actual challenge lease.
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub(crate) struct HdCombinedStaticRead{
-    world:WorldIdentity,source:u64,frame:u64,revision:u64,stamp:u64,station:crate::transport::CombinedStationRead,
+    world:WorldIdentity,source:u64,frame:u64,revision:u64,stamp:u64,station:crate::transport::CombinedStationRead,generator_selected:bool,
     fields:Vec<(GasFieldId,[u64;3])>,buildings:Vec<(BuildingId,BuildKind,[u64;3])>,robots:Vec<(RobotId,RobotKind)>,
 }
 impl HdCombinedStaticRead{
-    fn from_view(station:crate::transport::CombinedStationRead,view:&IndustryView)->Result<Self,String>{
-        // Generator has its own new explicit Solo source/profile. Never
-        // accept a new link/asset tag through the old FRINDVW1 topology.
-        if view.buildings().iter().any(|b|!matches!(b.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}|BuildKind::Speicher|BuildKind::Solarzelle{..})){
-            return Err("combined HD generator/new topology kind unsupported".into());
+    fn from_view(station:crate::transport::CombinedStationRead,view:&IndustryView,generator_selected:bool)->Result<Self,String>{
+        // V17 remains FRINDVW1. V19 has a separate typed body schema
+        // even at zero buildings, and includes BOTH generator link IDs in
+        // the immutable BuildKind rows validated by IndustryView.
+        if view.generator_selected()!=generator_selected||view.buildings().iter().any(|b|match b.kind{
+            BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}|BuildKind::Speicher|BuildKind::Solarzelle{..}=>false,
+            BuildKind::GasGenerator{from,speicher}=>!generator_selected||from==speicher,
+        }){
+            return Err("foreign selected combined HD generator/schema topology".into());
         }
         let world=view.world();let source=view.source_sequence();let frame=view.confirmed_frame();let revision=view.topology_revision();
         let fields:Vec<_>=view.fields().iter().map(|f|(f.id,f.ground.to_array().map(f64::to_bits))).collect();
         let buildings:Vec<_>=view.buildings().iter().map(|b|(b.id,b.kind,b.ground.to_array().map(f64::to_bits))).collect();
         let robots:Vec<_>=view.robots().iter().map(|r|(r.id,r.kind)).collect();
-        let stage=match station.stage{crate::transport::CombinedStationStage::Base=>0u8,crate::transport::CombinedStationStage::Workshop=>1,crate::transport::CombinedStationStage::Hangar=>2};
-        let paid=station.paid.map(|p|(p.source,p.frame));
-        let bytes=postcard::to_stdvec(&(world.epoch,world.profile,station.terms_stamp,station.fleet_model_tag,stage,paid,revision,&fields,&buildings,&robots)).map_err(|e|e.to_string())?;
-        let stamp=b"ForestHDCombinedTopology/static-v1".iter().chain(&bytes).fold(0xcbf2_9ce4_8422_2325,|h,&v|(h^u64::from(v)).wrapping_mul(0x0000_0100_0000_01b3));
-        if stamp==0{return Err("zero actual combined static stamp".into());}
-        Ok(Self{world,source,frame,revision,stamp,station,fields,buildings,robots})
+        let stamp=hd_combined_static_stamp(world,station,revision,&fields,&buildings,&robots,generator_selected)?;
+        Ok(Self{world,source,frame,revision,stamp,station,generator_selected,fields,buildings,robots})
     }
     fn matches_challenge(&self,c:crate::transport::HdCombinedTopologyChallenge)->bool{
         (self.source,self.frame,self.revision,self.stamp)==(c.source,c.frame,c.industry_revision,c.static_stamp)
     }
     pub(crate) fn same_topology(&self,next:&Self)->bool{
         self.world==next.world&&self.revision==next.revision&&self.stamp==next.stamp&&self.station==next.station
-            &&self.fields==next.fields&&self.buildings==next.buildings&&self.robots==next.robots
+            &&self.generator_selected==next.generator_selected&&self.fields==next.fields&&self.buildings==next.buildings&&self.robots==next.robots
     }
     pub(crate) fn world(&self)->WorldIdentity{self.world}
     pub(crate) fn source(&self)->u64{self.source}
     pub(crate) fn frame(&self)->u64{self.frame}
     pub(crate) fn station(&self)->crate::transport::CombinedStationRead{self.station}
+    pub(crate) fn generator_selected(&self)->bool{self.generator_selected}
     pub(crate) fn requires_dynamic_robot_proof(&self)->bool{!self.robots.is_empty()}
     pub(crate) fn fields(&self)->&[(GasFieldId,[u64;3])]{&self.fields}
     pub(crate) fn buildings(&self)->&[(BuildingId,BuildKind,[u64;3])]{&self.buildings}
@@ -2069,7 +2200,8 @@ pub(crate) trait HdCombinedNativeSceneWitness{
 /// Only its actual current concrete native proof may send the reliable ACK.
 #[derive(Resource)]
 pub(crate) struct GuestHdCombinedTopologyRead{
-    world:WorldIdentity,terms:IndustryViewTerms,station_stamp:u64,fleet_model_tag:u64,candidate:Option<GuestHdCombinedTopologyCandidate>,
+    world:WorldIdentity,terms:IndustryViewTerms,station_stamp:u64,fleet_model_tag:u64,
+    generator:Option<FrozenGasGeneratorTerms>,candidate:Option<GuestHdCombinedTopologyCandidate>,
 }
 impl GuestHdCombinedTopologyRead{
     pub(crate) fn new(terms:&HdCombinedGuestTerms,bridge:&GlobalSessionBridge)->Result<Self,String>{
@@ -2077,10 +2209,14 @@ impl GuestHdCombinedTopologyRead{
             return Err("foreign actual combined Guest frozen source".into());
         }
         let station=terms.station_selection();
-        Ok(Self{world:terms.world,terms:IndustryViewTerms::new(terms.world,bridge.profile().identity(),terms.industry_settings())?,
+        let generator=terms.generator_terms();
+        let view_terms=if generator.is_some(){IndustryViewTerms::new_generator_selected(terms.world,bridge.profile().identity(),terms.industry_settings())?}
+            else{IndustryViewTerms::new(terms.world,bridge.profile().identity(),terms.industry_settings())?};
+        Ok(Self{world:terms.world,terms:view_terms,
             station_stamp:crate::transport::hd_combined_station_terms_stamp(station.frozen_bytes()).map_err(|e|e.to_string())?,
-            fleet_model_tag:station.fleet_model_tag(),candidate:None})
+            fleet_model_tag:station.fleet_model_tag(),generator,candidate:None})
     }
+    pub(crate) fn generator_terms(&self)->Option<FrozenGasGeneratorTerms>{self.generator}
     pub(crate) fn sync(&mut self,bridge:&mut GlobalSessionBridge)->Result<(),String>{
         let Some((binding,c,source,clock,lease))=bridge.guest_hd_combined_topology_frontier()else{self.candidate=None;return Ok(());};
         if self.candidate.as_ref().is_some_and(|p|p.binding!=binding||p.challenge!=c||!Arc::ptr_eq(&p.lease,&lease)){self.candidate=None;}
@@ -2092,8 +2228,12 @@ impl GuestHdCombinedTopologyRead{
             }
             let station=packet.station();
             if station.terms_stamp!=self.station_stamp||station.fleet_model_tag!=self.fleet_model_tag{return Err("combined original station immutable terms mismatch".into());}
+            let selected=self.generator.is_some();
+            if packet.generator_selected()!=selected||self.terms.generator_selected()!=selected{
+                return Err("foreign actual combined Guest generator body schema".into());
+            }
             let view=IndustryView::decode(&self.terms,c.source,c.frame,packet.industry_body())?;
-            let structural=HdCombinedStaticRead::from_view(station,&view)?;
+            let structural=HdCombinedStaticRead::from_view(station,&view,selected)?;
             if !structural.matches_challenge(c)||usize::from(packet.robot_count())!=structural.robots.len()
                 ||packet.requires_dynamic_robot_proof()!=structural.requires_dynamic_robot_proof(){return Err("combined exact static/dynamic inventory mismatch".into());}
             Ok(GuestHdCombinedTopologyCandidate{binding,challenge:c,lease,structural,view})

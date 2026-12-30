@@ -151,7 +151,7 @@ struct HdNetworkSceneIdentity{plan:Vec<u8>,tree_profile:u64,combined:Option<HdCo
 /// Exact independently verified original source contracts. No mutable
 /// station stage, vehicle ownership, reserve, rank or building enters this.
 #[derive(Clone,Debug,PartialEq,Eq)]
-struct HdCombinedNetworkTerms{scene:Vec<u8>,station:Vec<u8>,jetpack:Vec<u8>}
+struct HdCombinedNetworkTerms{scene:Vec<u8>,station:Vec<u8>,jetpack:Vec<u8>,generator:Option<Vec<u8>>}
 impl ExtendedProfileIdentity {
     pub(crate) fn from_validated_frozen_terms(
         profile:&GlobalSaveProfile, economy:&ForestEconomy, settings:&StorySettings,
@@ -340,8 +340,30 @@ impl ExtendedProfileIdentity {
         let rebound=self.fleet_wire_inputs.as_ref().map(|inputs|inputs.rebound(digest)).transpose()?;
         self.digest=digest;self.industry_topology_v15=true;self.fleet_limits=rebound;
         self.hd_network_scene=Some(HdNetworkSceneIdentity{plan:plan.to_vec(),tree_profile,
-            combined:Some(HdCombinedNetworkTerms{scene:scene.to_vec(),station:station.to_vec(),jetpack:jetpack.to_vec()})});
+            combined:Some(HdCombinedNetworkTerms{scene:scene.to_vec(),station:station.to_vec(),jetpack:jetpack.to_vec(),generator:None})});
         Ok(self)
+    }
+    /// Generator-inclusive V19 is a distinct immutable matching-build
+    /// capability. The base validated industry bytes already bind the
+    /// independently pinned generator asset and robot-only power terms.
+    /// Finalize a new domain over the complete combined scene identity;
+    /// the intermediate V17 digest is never published as this profile.
+    pub(crate) fn with_hd_combined_network_v19(self,scene:&[u8],plan:&[u8],tree_profile:u64,station:&[u8],jetpack:&[u8],generator:&[u8])->Result<Self,String>{
+        if generator.is_empty()||generator.len()>256{return Err("invalid selected original generator identity terms".into());}
+        let mut selected=self.with_hd_combined_network_v17(scene,plan,tree_profile,station,jetpack)?;
+        let prior=selected.digest;
+        let digest=b"ExplicitCompactExtendedHdCombinedGeneratorV19\0".iter().copied()
+            .chain(19u32.to_le_bytes()).chain(2u16.to_le_bytes())
+            .chain((generator.len() as u32).to_le_bytes()).chain(generator.iter().copied())
+            .fold(prior,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+        if digest==prior||digest==0{return Err("invalid selected combined generator fingerprint".into());}
+        let rebound=selected.fleet_wire_inputs.as_ref().map(|inputs|inputs.rebound(digest)).transpose()?;
+        selected.hd_network_scene.as_mut().and_then(|s|s.combined.as_mut())
+            .ok_or("actual combined generator source missing")?.generator=Some(generator.to_vec());
+        selected.digest=digest;selected.fleet_limits=rebound;Ok(selected)
+    }
+    pub(crate) fn hd_combined_generator_network_terms(&self)->Option<&[u8]>{
+        self.hd_network_scene.as_ref()?.combined.as_ref()?.generator.as_deref()
     }
     pub(crate) fn hd_combined_network_terms(&self)->Option<(&[u8],&[u8],&[u8])>{
         let terms=self.hd_network_scene.as_ref()?.combined.as_ref()?;
@@ -355,7 +377,8 @@ impl ExtendedProfileIdentity {
                 None=>!self.industry_topology_v15&&!self.industry&&self.fleet_limits.is_none()&&self.fleet_wire_inputs.is_none(),
                 Some(c)=>self.industry_topology_v15&&self.industry&&self.fleet_limits.is_some()&&self.fleet_wire_inputs.is_some()
                     &&!c.scene.is_empty()&&c.scene.len()<=16*1024&&!c.station.is_empty()&&c.station.len()<=128*1024
-                    &&!c.jetpack.is_empty()&&c.jetpack.len()<=256,
+                    &&!c.jetpack.is_empty()&&c.jetpack.len()<=256
+                    &&c.generator.as_ref().is_none_or(|g|!g.is_empty()&&g.len()<=256),
             }
         })
     }
@@ -1562,7 +1585,10 @@ impl GlobalCoopHost {
     }
     pub(crate) fn publish_hd_combined_topology_offer(&mut self,binding:SessionBinding,source:u64,frame:u64,revision:u64,stamp:u64,
         station:crate::transport::CombinedStationRead,industry:Vec<u8>)->Result<bool,String>{
-        if self.hd_combined_topology_offer_needed()!=Some(binding){return Err("foreign current selected combined Host offer".into());}
+        let selected_version=if self.world.extended.as_ref().and_then(ExtendedProfileIdentity::hd_combined_generator_network_terms).is_some(){2}else{1};
+        if self.hd_combined_topology_offer_needed()!=Some(binding)||crate::transport::industry_view_body_version(&industry)!=Some(selected_version){
+            return Err("foreign current selected combined Host offer/schema".into());
+        }
         self.network.publish_hd_combined_topology_offer(binding,source,frame,revision,stamp,station,industry)
     }
     pub(crate) fn publish_hd_combined_dynamic(&mut self,frame:crate::transport::HdCombinedDynamicFrame)->Result<bool,String>{
@@ -1613,6 +1639,8 @@ impl GlobalCoopHost {
         if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()){
             return Err("V14 requires actual selected compact Extended Host".into());
         }
+        let selected_version=if self.world.extended.as_ref().and_then(ExtendedProfileIdentity::hd_combined_generator_network_terms).is_some(){2}else{1};
+        if crate::transport::industry_view_body_version(&body)!=Some(selected_version){return Err("foreign actual selected industry view schema".into());}
         self.network.send_industry_view(binding,body)
     }
     pub(crate) fn take_story_request(&mut self)->Option<SessionBinding>{
@@ -2408,5 +2436,41 @@ impl GlobalCoopGuest {
     }
     pub fn request_resume(&mut self) -> Result<(), String> {
         self.network.request_resume()
+    }
+}
+
+
+#[cfg(test)]
+mod combined_generator_identity_regressions{
+    use super::*;
+    #[test]
+    fn generator_v19_rebinds_exact_fleet_and_separates_v17_even_before_first_purchase(){
+        let inputs=FrozenFleetWireInputs::new(2000.,FleetTier::ALL.map(|tier|FrozenTierTerms{
+            tier,travel_speed_m_s:20.,max_altitude_m:4.,capacity_kwh:0.,width_m:2.,aim_m:5.,
+            can_heat:matches!(tier,FleetTier::Unimog|FleetTier::Hovercraft|FleetTier::Ufo),
+            front_fan_m:1.,front_lead_m:0.,front_z_m:0.,aux_y_m:0.,aux_z_m:0.,
+        }));
+        let base=ExtendedProfileIdentity{base:2,digest:3,world_time:true,configured_heat:true,research:true,industry:true,
+            compact_snapshot_version:1,requires_compact_frost:true,fleet_limits:Some(inputs.rebound(3).unwrap()),
+            fleet_wire_inputs:Some(inputs),normal_scene:false,compact_solo_storage:false,compact_network_storage:true,
+            jetpack_solo:false,industry_topology_v15:false,hd_network_scene:None};
+        let (scene,plan,station,pack)=(&b"scene"[..],&b"plan"[..],&b"station"[..],&b"pack"[..]);
+        let old=base.clone().with_hd_combined_network_v17(scene,plan,5,station,pack).unwrap();
+        let mut old_bytes=b"ExplicitCompactExtendedHdCombinedNetworkV17\0".to_vec();
+        old_bytes.extend(crate::transport::INDUSTRY_TOPOLOGY_WIRE_VERSION.to_le_bytes());
+        for block in [scene,plan,station,pack]{old_bytes.extend((block.len() as u32).to_le_bytes());old_bytes.extend(block);}
+        old_bytes.extend(5u64.to_le_bytes());
+        let expected=old_bytes.into_iter().fold(3u64,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+        assert_eq!(old.fingerprint(),expected);
+        assert!(old.hd_combined_generator_network_terms().is_none());
+        let new=base.clone().with_hd_combined_network_v19(scene,plan,5,station,pack,b"pinned-generator").unwrap();
+        assert_ne!(old.fingerprint(),new.fingerprint());
+        assert_eq!(new.hd_combined_network_terms(),old.hd_combined_network_terms());
+        assert_eq!(new.hd_combined_generator_network_terms(),Some(&b"pinned-generator"[..]));
+        assert_eq!(new.fleet_limits.as_ref().unwrap().profile_id(),new.fingerprint());
+        assert!(new.valid_hd_network_scene());
+        let changed=base.clone().with_hd_combined_network_v19(scene,plan,5,station,pack,b"changed-generator").unwrap();
+        assert_ne!(new.fingerprint(),changed.fingerprint());
+        assert!(base.with_hd_combined_network_v19(scene,plan,5,station,pack,b"").is_err());
     }
 }

@@ -65,6 +65,9 @@ pub(crate) fn industry_topology_frame_size_ok(bytes:&[u8])->bool{
 /// stays in actual native industry consumer; digest is not equality proof.
 pub(crate) fn industry_topology_body_frontier(binding:SessionBinding,body:&[u8])->Result<(u64,u64,u64),WireError>{
     let(source,frame)=industry_view_body_frontier(binding,body)?;
+    // Historical V15 is strictly FRINDVW1 even if the new raw optional/
+    // combined preflight can route a differently selected generator body.
+    if industry_view_body_version(body)!=Some(1){return Err(malformed("V15 rejects selected generator body"));}
     let revision=u64::from_le_bytes(body[52..60].try_into().unwrap());
     // An actual paid robot is NOT an empty static topology. Refuse before
     // body clone/typed row parsing until network robot authority exists.

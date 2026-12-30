@@ -16,7 +16,7 @@ impl ProductRoles{
     pub(super) fn new(startup:ProductStartup,generator:FrozenGasGeneratorTerms)->Result<Self,String>{
         let roles=startup.role_profiles();roles.check_generator_terms(&generator.frozen_identity_bytes()?)?;
         roles.check_owner_codec(ProductRole::Solo,global_extended_checkpoint::COMPACT_EXTENDED_CHECKPOINT_EXTENSION)?;
-        roles.check_owner_codec(ProductRole::Host,global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION)?;
+        roles.check_owner_codec(ProductRole::Host,global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_GENERATOR_V19_CHECKPOINT_EXTENSION)?;
         Ok(Self{startup,roles,generator,selected:None,invite:None})
     }
     pub(super) fn slot(&self,which:SessionRole)->Result<ProductSlot,String>{self.startup.slot(role(which))}
@@ -24,6 +24,9 @@ impl ProductRoles{
     pub(super) fn select(&mut self,which:SessionRole){self.invite=None;self.selected=Some(which);}
     pub(super) fn clear(&mut self){self.invite=None;self.selected=None;}
     pub(super) fn selected(&self)->Option<SessionRole>{self.selected}
+    pub(super) fn pending_invite_target(&self)->Option<&ProductInviteTarget>{
+        (self.selected==Some(SessionRole::Host)).then_some(self.invite.as_ref()).flatten()
+    }
     pub(super) fn check_slot(&self,which:SessionRole,path:Option<&Path>,resume:bool)->Result<(),String>{
         let slot=self.slot(which)?;
         match (slot,path,resume){
@@ -40,17 +43,33 @@ impl ProductRoles{
         self.invite=Some(target);
         Ok(NativeSessionRequest::Host{address,scope,resume,ticket_out:Some(path)})
     }
-    pub(super) fn join_request(&self,path:&Path,scope:preview_coop::TransportScope)->Result<NativeSessionRequest,String>{
+    pub(super) fn join_request(&self,path:&Path,scope:preview_coop::TransportScope,
+        actual:&global_save_adapter::GlobalSaveProfile)->Result<NativeSessionRequest,String>{
         if self.selected!=Some(SessionRole::Guest){return Err("actual selected product Guest request unavailable".into());}
+        let size=actual.selected_size().ok_or("actual selected product Guest size missing")?;
+        self.roles.check_world_selection(size,actual.identity().seed)?;
         let source=self.startup.private_root().selected_join_source(path)?;
-        let ticket=read_product_join_ticket(&source,scope)?;
+        let hint=native_size_invite::read_product_selected_join_ticket(&source,scope,self.startup.size_profiles())?;
+        let claimed=hint.claimed_world();
+        source.check_selected_world(hint.size(),hint.seed(),claimed.profile)?;
+        // Epoch is claimed by the actual invitation. The compiled product
+        // Host profile, frozen size/seed and reconstructed layout are local
+        // expectations, not accepted from that untrusted file. The actual
+        // V19 constructor independently checks the full profile + handshake.
+        let expected=replica::WorldIdentity{epoch:claimed.epoch,profile:source.profile()};
+        let ticket=hint.verify_world(actual,expected)?;
         Ok(NativeSessionRequest::Guest{ticket})
     }
-    pub(super) fn publish_invitation(&mut self,path:&Path,ticket:preview_coop::JoinTicket)->Result<PathBuf,String>{
+    pub(super) fn publish_invitation(&mut self,path:&Path,ticket:preview_coop::JoinTicket,
+        actual:&global_save_adapter::GlobalSaveProfile,expected:replica::WorldIdentity)->Result<PathBuf,String>{
         if self.selected!=Some(SessionRole::Host){return Err("actual selected product Host invitation unavailable".into());}
         let target=self.invite.take().ok_or("actual one-use product invitation target missing")?;
         if target.revalidate()?!=path{return Err("private product invitation target changed".into());}
-        write_product_join_ticket(target,ticket)
+        let size=actual.selected_size().ok_or("actual selected product Host size missing")?;
+        self.roles.check_world_selection(size,actual.identity().seed)?;
+        target.check_selected_world(size,actual.identity().seed,expected.profile)?;
+        if expected!=ticket.world{return Err("actual selected Host invitation world differs".into());}
+        native_size_invite::write_product_selected_join_ticket(target,ticket,actual,expected)
     }
     /// Exact actual role identity after the existing native release. A
     /// read-only Guest cannot use a local owner as capability proof. If any
@@ -59,6 +78,16 @@ impl ProductRoles{
         if self.selected!=Some(play.bridge.role())||play.root.as_path()!=self.startup.asset_root()||play.bridge.fault().is_some()||play.fatal_visual||play.bridge.station_solo_pending()||play.bridge.hd_network_quarantined(){
             return Err("actual product role/world/root differs".into());}
         let identity=play.bridge.extended_world_identity().ok_or("actual product role identity missing")?;
+        let actual_profile=play.bridge.profile();
+        let size=actual_profile.selected_size().ok_or("actual selected product size missing")?;
+        self.roles.check_world_selection(size,actual_profile.identity().seed)?;
+        // A declared common pin is not a loaded model proof. Require the
+        // same current original GLB and terms on every actual product role.
+        if !native_industry_scene::generator_profile_matches(world,play.bridge.profile().identity(),Some(self.generator))
+            ||!native_industry_scene::generator_source_ready(world,&play.root,self.generator){
+            return Err("actual product generator source/terms unavailable".into());}
+        if play.bridge.role()!=SessionRole::Solo&&!native_hd_combined_activation::current_static_ready(world,play){
+            return Err("actual product combined native topology unavailable".into());}
         let tree=world.get_resource::<VerifiedOwnerTreeBank>().ok_or("actual product tree bank missing")?;
         let fleet=world.get_resource::<VerifiedHdFleetModelBank>().ok_or("actual product Fleet bank missing")?;
         let tag=tree.profile_tag().filter(|v|Some(*v)==play.normal_tree_tag&&tree.matches_root(&play.root)).ok_or("actual product tree bank changed")?;
@@ -69,6 +98,9 @@ impl ProductRoles{
                     .ok_or("actual product local authority missing")?;
                 if a.station_fleet_model_tag()!=Some(fleet_tag)||a.station_fleet_model_terms()!=fleet.frozen_bytes(){return Err("actual product owner Fleet source differs".into());}
                 let tracks=a.robot_track_profile().ok_or("actual product robot terms missing")?.frozen_bytes()?;
+                if a.generator_terms()!=Some(self.generator)||!a.robot_power_enabled()
+                    ||a.industry().is_none_or(|i|!i.generator_enabled()){
+                    return Err("actual product owner generator/robot power differs".into());}
                 let generator=a.generator_terms().map(FrozenGasGeneratorTerms::frozen_identity_bytes).transpose()?;
                 let (research,progress,clock)=a.product_profile_switches();
                 // Same actual frozen owner selection and confirmed clock;
@@ -85,6 +117,7 @@ impl ProductRoles{
                 let station=station_bytes==t.station_selection().frozen_bytes();
                 let jetpack=pack_bytes==t.jetpack_profile().frozen_bytes().as_slice();
                 let (research,progress,clock,storage)=t.product_profile_switches();
+                if t.generator_terms()!=Some(self.generator){return Err("actual product Guest generator terms differ".into());}
                 let generator=t.generator_terms().map(FrozenGasGeneratorTerms::frozen_identity_bytes).transpose()?;
                 // Industry is the real mandatory authenticated topology
                 // selection plus actual current Grant, not a local State.

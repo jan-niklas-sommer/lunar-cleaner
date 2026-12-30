@@ -4,7 +4,7 @@
    the designated build/QA machine and use its existing target cache. #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][Alias('Profile')][ValidateSet('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CompactExtendedHdCombinedV17','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')][string]$CandidateProfile,
+    [Parameter(Mandatory)][Alias('Profile')][ValidateSet('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CompactExtendedHdCombinedV17','CompactExtendedHdCombinedGeneratorV19','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')][string]$CandidateProfile,
     [Parameter(Mandatory)][ValidatePattern('^(?:[a-f0-9]{40}|[a-f0-9]{64})$')][string]$SourceCommit,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [Parameter(Mandatory)][string]$TargetDirectory,
@@ -41,14 +41,50 @@ function Read-RobotPower([string]$Source) {
     if($tables -ne 1){throw 'Expected one canonical waldflotte table.'}
     return $active
 }
+# This is a package presence guard, not a second gameplay settings parser.
+# Actual ranges, geometry and the complete TOML are validated by PlanetSizeProfiles.
+function Assert-SelectedSizeTable([string]$Source) {
+    $expected=@('radius_m','face_resolution','graph_face_side','village_count','additional_links','vegetation_subdivisions')
+    $groups=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    $table=''
+    foreach($line in ($Source -split '\r?\n')){
+        if($line -cmatch '^\s*(?:#.*)?$'){continue}
+        if($line -cmatch '^\s*\['){
+            $table=''
+            if($line -cmatch '^\s*\[(waldplanet_sizes(?:\.(?:small|medium|large))?)\]\s*(?:#.*)?$'){
+                $table=$Matches[1]
+                if($groups.ContainsKey($table)){throw 'Duplicate E289 selected planet-size table.'}
+                $groups.Add($table,[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal))
+            }elseif($line -cmatch 'waldplanet_sizes'){throw 'Malformed E289 selected planet-size table.'}
+            continue
+        }
+        if(!$table){continue}
+        if($line -cnotmatch '^\s*([a-z_]+)\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*(?:#.*)?$'){throw 'Malformed E289 selected planet-size entry.'}
+        $key=$Matches[1];$value=$Matches[2]
+        if($table -ceq 'waldplanet_sizes'){
+            if($key -cne 'version' -or $value -cne '1'){throw 'Unsupported E289 planet-size source version.'}
+        }elseif($key -cnotin $expected){throw 'Unknown E289 size term.'}
+        if(!$groups[$table].Add($key)){throw 'Duplicate E289 size term.'}
+    }
+    if($groups.Count -ne 4 -or !$groups.ContainsKey('waldplanet_sizes') -or !$groups['waldplanet_sizes'].Contains('version')){
+        throw 'V19 requires the exact E289 selected size source table.'
+    }
+    foreach($key in @('small','medium','large')){
+        $name='waldplanet_sizes.'+$key
+        if(!$groups.ContainsKey($name) -or $groups[$name].Count -ne $expected.Count){throw 'Incomplete E289 selected size terms.'}
+    }
+}
 if(!$IsWindows){throw 'E271 builds a native Windows x64 local candidate only.'}
 # Match the exact ordinal profile identifiers used in the launcher and verifier.
-if($CandidateProfile -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CompactExtendedHdCombinedV17','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')){throw 'Use an exact Forest candidate profile name.'}
+if($CandidateProfile -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CompactExtendedHdCombinedV17','CompactExtendedHdCombinedGeneratorV19','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd')){throw 'Use an exact Forest candidate profile name.'}
 $generator=$CandidateProfile -ceq 'CompactCombinedStationJetpackTracksGeneratorHd'
 $tracks=$generator -or $CandidateProfile -ceq 'CompactCombinedStationJetpackTracksHd'
 $v15=$CandidateProfile -ceq 'CompactExtendedIndustryV15'
 $v16=$CandidateProfile -ceq 'CompactExtendedHdNetworkV16'
-$v17=$CandidateProfile -ceq 'CompactExtendedHdCombinedV17'
+$v19=$CandidateProfile -ceq 'CompactExtendedHdCombinedGeneratorV19'
+# V19 extends the existing actual combined HD lane, never the older Solo lane.
+$v17=$v19 -or $CandidateProfile -ceq 'CompactExtendedHdCombinedV17'
+$generatorAssets=$generator -or $v19
 $network=$v15 -or $v16 -or $v17 -or $CandidateProfile -ceq 'CompactExtendedNetwork'
 $ownerTrees=!$network -or $v16 -or $v17
 $tracksAssets=$tracks -or $v17
@@ -66,7 +102,7 @@ if($v16 -and $PSBoundParameters.ContainsKey('NoHostFleet') -and !$NoHostFleet){t
 # not a second driving authority. V15 selects its own non-HD industry;
 # V16 remains original HD on-foot only. V17 selects the independent full
 # HD combined source and mandatory actual static topology proof.
-$hostExtension=if($v17){'forest-globe-compact-extended-host-hd-combined-v17-checkpoint'}elseif($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}elseif($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
+$hostExtension=if($v19){'forest-globe-compact-extended-host-hd-combined-generator-v19-checkpoint'}elseif($v17){'forest-globe-compact-extended-host-hd-combined-v17-checkpoint'}elseif($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}elseif($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
 $networkProfile=if($network){[ordered]@{host_checkpoint_extension=$hostExtension;
     guest_equipment=$GuestEquipment;host_breath_v11=!$NoHostBreathV11;host_tools_v13=!$NoHostToolsV13;host_fleet_v6=(!$v16 -and !$NoHostFleet);industry=($v15 -or $v17)}}else{$null}
 if($v15){$networkProfile['industry_topology_v15']=$true}
@@ -77,7 +113,8 @@ if($v17){
     $networkProfile['storage_power']=$true
     $networkProfile['jetpack_source']=$true
     $networkProfile['robot_track_recipe']='forest-original-tracked-robot-support-v1'
-    $networkProfile['topology_scope']='mandatory-original-static'
+    $networkProfile['topology_scope']=if($v19){'mandatory-original-static-generator-two-link'}else{'mandatory-original-static'}
+    if($v19){$networkProfile['hd_generator_v19']=$true}
 }
 if($v16){
     $networkProfile['hd_network_v16']=$true
@@ -86,8 +123,8 @@ if($v16){
     $networkProfile['hd_remote_movement_supported']=$true
 }
 [string[]]$ownerTreeArgs=@(if($ownerTrees){'--owner-trees'})
-[string[]]$generatorArgs=@(if($generator){'--gas-generator'})
-$assetContract=if($generator){'normal-station-hd-tracks-gas-generator'}elseif($tracksAssets){'normal-station-hd-tracks'}elseif($v16){'hd-network-v16'}elseif($network){'fieldbook'}else{'normal-station-hd'}
+[string[]]$generatorArgs=@(if($generatorAssets){'--gas-generator'})
+$assetContract=if($generatorAssets){'normal-station-hd-tracks-gas-generator'}elseif($tracksAssets){'normal-station-hd-tracks'}elseif($v16){'hd-network-v16'}elseif($network){'fieldbook'}else{'normal-station-hd'}
 $repo=[IO.Path]::GetFullPath((Get-Git $PSScriptRoot @('rev-parse','--show-toplevel')))
 $sourceRoot=[IO.Path]::TrimEndingDirectorySeparator($repo)+[IO.Path]::DirectorySeparatorChar
 $out=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($OutputDirectory))
@@ -111,9 +148,14 @@ if($commit -cne $SourceCommit){throw 'Full immutable source commit required.'}
 Assert-Source $repo $commit
 # This rule belongs to the actual packed commit, not to an inherited env
 # variable or an operator silently switching a charged archive's slot.
-$robotPower=Read-RobotPower ((Get-Git $repo @('show',"$($commit):assets/balancing.toml")) -join [Environment]::NewLine)
-$robotPowerSlotKey=if($v17){'FOREST_BOOK_COMPACT_ROBOT_POWER_V17_HOST_SLOT'}else{'FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT'}
-if($robotPower -and !$generator -and !$v17){throw 'This E288 source requires CompactCombinedStationJetpackTracksGeneratorHd (Solo) or CompactExtendedHdCombinedV17 (Host/Guest). Older save profiles require their archived source.'}
+$sourceBalance=((Get-Git $repo @('show',"$($commit):assets/balancing.toml")) -join [Environment]::NewLine)
+$robotPower=Read-RobotPower $sourceBalance
+if($v19){
+    if(!$robotPower){throw 'V19 requires the actual E288 robot-only power source.'}
+    Assert-SelectedSizeTable $sourceBalance
+}
+$robotPowerSlotKey=if($v19){'FOREST_BOOK_COMPACT_ROBOT_POWER_V19_HOST_SLOT'}elseif($v17){'FOREST_BOOK_COMPACT_ROBOT_POWER_V17_HOST_SLOT'}else{'FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT'}
+if($robotPower -and !$generator -and !$v17){throw 'This E288 source requires CompactCombinedStationJetpackTracksGeneratorHd (Solo) or CompactExtendedHdCombinedV17 or CompactExtendedHdCombinedGeneratorV19 (Host/Guest). Older save profiles require their archived source.'}
 if($robotPower -and $v17){$networkProfile['host_slot_key']=$robotPowerSlotKey}
 $robotPowerProfile=if($robotPower){[ordered]@{energy_free_players=$true;slot_key=$robotPowerSlotKey}}else{$null}
 $entry=[IO.File]::ReadAllText((Join-Path $repo 'examples/forest_planet_global_play.rs'))
@@ -168,7 +210,28 @@ if($network){
             !$combinedIndustry.Contains('fn current_host_live(') -or !$combinedIndustry.Contains('fn current_guest(') -or
             !$combinedStation.Contains('fn sync_host_live(') -or !$combinedStation.Contains('fn sync_guest(') -or
             !$combinedPack.Contains('fn combined_host_source_current(') -or !$combinedPack.Contains('fn combined_guest_source_current(')){
-            throw 'Selected V17 immutable original HD combined owner, source or mandatory scene activation/revocation missing.'
+            throw 'Selected combined HD immutable original owner, source or mandatory scene activation/revocation missing.'
+        }
+        if($v19){
+            if(!$compactCheckpoint.Contains('"FRGLBC19"')){throw 'Selected V19 exact independent checkpoint magic missing.'}
+            $combinedWire=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_hd_combined_topology_wire.rs'))
+            $combinedTerms=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_extended_checkpoint.rs'))
+            foreach($term in @('FOREST_FIELDBOOK_HD_COMBINED_GENERATOR','native_industry_scene::install_generator_source')){
+                if(!$entry.Contains($term)){throw "Selected V19 actual native generator source missing: $term"}
+            }
+            foreach($term in @('FOREST_FIELDBOOK_HD_COMBINED_GENERATOR',$robotPowerSlotKey,'COMPACT_EXTENDED_HOST_HD_COMBINED_GENERATOR_V19_CHECKPOINT_EXTENSION',
+                'load_verified_generator_terms','PendingStart::prepare_with_generator')){
+                if(!$book.Contains($term)){throw "Selected V19 actual private generator role missing: $term"}
+            }
+            foreach($term in @('fresh_compact_hd_combined_generator_host_scoped','resume_selected_compact_hd_combined_generator_host_scoped',
+                'join_compact_hd_combined_generator_guest')){
+                if(!$combinedStart.Contains($term) -or !$compactOwner.Contains("fn $term(")){throw "Selected V19 actual typed role missing: $term"}
+            }
+            if(!$combinedStart.Contains('with_combined_generator_selected') -or !$combinedStart.Contains('generator_sources_ready') -or
+                !$compactOwner.Contains('fn with_combined_generator_selected(') -or !$combinedWire.Contains('generator_selected') -or
+                !$combinedTerms.Contains('load_verified_generator_terms') -or !$compactCheckpoint.Contains($hostExtension)){
+                throw 'Selected V19 actual immutable generator owner/geometry/topology lane missing.'
+            }
         }
     }elseif($v16){
         foreach($term in @('FOREST_FIELDBOOK_HD_NETWORK_V16','open_hd_network','fresh_compact_hd_network_host_scoped',
@@ -356,7 +419,8 @@ if($network){
 $extension=if($v15 -or $v16 -or $v17){$hostExtension}elseif($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
 $jetpackProfile=if($jetpack){[ordered]@{schema=7;local_only=$true;slot_key=$jpSlot}}else{$null}
 $tracksProfile=if($tracks){[ordered]@{recipe='forest-original-tracked-robot-support-v1';local_only=$true;slot_key=$jpSlot}}else{$null}
-$generatorProfile=if($generator){[ordered]@{recipe='forest-stationary-gas-electric-v1';local_only=$true;slot_key=$jpSlot}}else{$null}
+$generatorProfile=if($v19){[ordered]@{recipe='forest-stationary-gas-electric-v1';local_only=$false;slot_key=$robotPowerSlotKey}}
+elseif($generator){[ordered]@{recipe='forest-stationary-gas-electric-v1';local_only=$true;slot_key=$jpSlot}}else{$null}
 $lockHash=Get-Sha (Join-Path $repo 'Cargo.lock')
 $triple='x86_64-pc-windows-msvc'
 $offlineArgs=if($AllowDependencyFetch){@()}else{@('--offline')}
@@ -418,9 +482,11 @@ try {
     if($LASTEXITCODE -ne 0){throw 'Actual selected original Forest asset staging failed.'}
     $packedBalance=Join-Path $assets 'balancing.toml'
     Assert-NoReparse $packedBalance
-    if((Read-RobotPower ([IO.File]::ReadAllText($packedBalance,[Text.Encoding]::UTF8))) -ne $robotPower){
+    $packedBalanceText=[IO.File]::ReadAllText($packedBalance,[Text.Encoding]::UTF8)
+    if((Read-RobotPower $packedBalanceText) -ne $robotPower){
         throw 'Selected E288 world rule differs in actual staged balancing.'
     }
+    if($v19){Assert-SelectedSizeTable $packedBalanceText}
     $assetManifest=Join-Path $assets 'forest/asset-manifest.json'
     $assetReport=Invoke-SourceJson (@((Join-Path $repo 'tools/forest_candidate_assets.py'),'--repo',$repo,'--source-commit',$commit,'--manifest',$assetManifest,'--release-contract',$assetContract)+$ownerTreeArgs)
     if($assetReport.status -cne 'assets_verified_only' -or $assetReport.release_approved -ne $false -or
@@ -449,7 +515,7 @@ try {
         $row=$supplyManifest.files['assets/'+$pin.path]
         if(!$row -or $row.path -cne $pin.path -or $row.git_blob -cne $pin.blob -or $row.bytes -ne $pin.bytes){throw "Required original supply PCM differs: $($pin.path)"}
     }
-    if($generator){
+    if($generatorAssets){
         if($supplyManifest.generator_profile -cne 'forest-stationary-gas-electric-v1' -or
            @($assetReport.explicit_release_asset_contract.immutable_original_generator_pins).Count -ne 3){throw 'Exact original generator asset/source closure failed.'}
         foreach($pin in @(@{path='models/supply/gasgenerator.glb';blob='4d8b6525841088c7a97a086918f7ccc2dc4b0251';bytes=354184;sha='ef5b62d1c13d90c4ce001e5767ea97581f7961a598176823a42100c5432a0f98'},
@@ -473,8 +539,8 @@ try {
                 throw "Selected V17 original Jetpack runtime pin differs: $($pin.path)"
             }
         }
-        if($supplyManifest.ContainsKey('generator_profile') -or $supplyManifest.files.ContainsKey('assets/models/supply/gasgenerator.glb') -or
-            $supplyManifest.files.ContainsKey('assets/forest-gas-generator.toml')){throw 'The V17 network profile has no selected generator asset or terms.'}
+        if(!$v19 -and ($supplyManifest.ContainsKey('generator_profile') -or $supplyManifest.files.ContainsKey('assets/models/supply/gasgenerator.glb') -or
+            $supplyManifest.files.ContainsKey('assets/forest-gas-generator.toml'))){throw 'The V17 solar-only network profile has no selected generator asset or terms.'}
     }
     if($tracksAssets -and (@($assetReport.explicit_release_asset_contract.immutable_original_robot_track_pins).Count -ne 2 -or
         $assetReport.explicit_release_asset_contract.inventory.pinned_aliases_previously_verified -ne 54 -or $assetReport.owner_trees_candidate -ne $true)){
@@ -542,12 +608,14 @@ These are provenance and available original documents, not a commercial redistri
     if($network){$descriptor['network']=$networkProfile}
     if($jetpack){$descriptor['jetpack']=$jetpackProfile}
     if($tracks){$descriptor['robot_tracks']=$tracksProfile}
-    if($generator){$descriptor['gas_generator']=$generatorProfile}
+    if($generatorAssets){$descriptor['gas_generator']=$generatorProfile}
     if($robotPower){$descriptor['robot_only_power']=$robotPowerProfile}
     Write-Utf8 (Join-Path $stage 'candidate-profile.json') ($descriptor|ConvertTo-Json)
     $profileRole=if($generator){'original Compact Normal+HD+Station+Industry+Storage+Jetpack+tracked robot support+gas generator Solo schema-7'}elseif($tracks){'original Compact Normal+HD+Station+Industry+Storage+Jetpack+tracked robot support Solo schema-7'}elseif($jetpack){'original Normal+HD+Station+Industry+Storage+Jetpack Solo schema-7'}elseif($combined){'original Normal+HD+Station+Industry+Storage Solo schema-6'}else{'original Normal+HD+Station Solo schema-5'}
     if($network){
-        $roleIntro=if($v17){
+        $roleIntro=if($v19){
+            'Explicit same-bank HD Combined Generator V19 Host/Guest only; original Station, Industry, Storage, Host Fleet, Jetpack, tracked robots and exact gas generator terms. Host owns paid generator, gas pipe and power cable; Guest is read-only and requires current authenticated matching two-link topology proof. No Solo, old profile or far movement.'
+        }elseif($v17){
             'Mandatory original same-bank HD Combined V17 Host/Guest only; real selected Station, Industry, Storage, Host Fleet, Jetpack source and tracked originals. Static topology needs current original proof/ACK/Grant. No Solo, old profile or far movement, no generator, no claim of unproven dynamic peer jobs/gear.'
         }elseif($v16){
             'Mandatory same-bank HD V16 Compact Extended Host/Guest only; real original Normal Base, HD tree geometry and on-foot configured tools. Both current scene reads must pass native quarantine. No Solo, Fleet, Industry, Storage Power, paid Station, Jetpack or Sandbox.'
@@ -571,9 +639,10 @@ Guest: powershell.exe -NoProfile -File .\Start-ForestCandidate.ps1 -NetworkScope
 $(if($v16){'Optional -HdRemoteMovement on the explicit HD V16 launcher defaults OFF. Add it on the Host and matching Guest for the independent verified on-foot movement candidate. Host remains the sole authority: far movement is not far heat, paid shop or far spawn/rejoin. Same private Host slot and world profile.'})
 Choose Host/Join in the fieldbook. Host creates its actual private invitation only after the real session starts; launcher displays the chosen private output path, NEVER the token. Transfer only the current private invitation file to the intended guest privately; never put the invitation in the package, repository, chat or a public/cloud folder. A fresh launcher invocation provides a fresh path for the next Host lifetime. Existing private LAN is trusted, not encrypted. Never forward a public port; no firewall or interface discovery.
 $(if($robotPower){'E288: player vehicles require no battery/tank; only robots consume power. This candidate uses a distinct private Host slot, never a charged-world slot. Guests have no local save owner.'})
+$(if($v19){'E289: -PlanetSize small, medium or large selects the actual immutable new-world recipe before owner construction. Host chooses its size; Join selection follows the authenticated matching Host invitation. Each size/role has a separate private slot. No import or migration.'})
 $roleSlotRead Reuse this exact verified package and package ID for cold Continue; repacking the same source intentionally creates a different private candidate directory.
 Do not launch eisplanet.exe directly or use a legacy slot. No package upload, install or release; optional offline inventory/hash verification: pwsh -File Verify-ForestCandidate.ps1 -Directory .
-Real first start/save/Continue/Guest/Rejoin, accepted tool receipts, $(if(!$v16){'selected Fleet receipts, '})$(if($v16){'same-bank HD Base/tree contact and delayed/revoked physical activation, V16 profile and save isolation, '})$(if($v15){'original industry topology, delayed/revoked current proof, V15 profile and save isolation, '})$(if($v17){'same original V17 Station/Industry/Fleet/Tracks/Jetpack source, real current static topology ACK/Grant and revocation, actual selected Host-only ownership and checkpoint isolation, '})visual/audio/input and two-PC/performance checks remain separate and have NOT run.
+Real first start/save/Continue/Guest/Rejoin, accepted tool receipts, $(if(!$v16){'selected Fleet receipts, '})$(if($v16){'same-bank HD Base/tree contact and delayed/revoked physical activation, V16 profile and save isolation, '})$(if($v15){'original industry topology, delayed/revoked current proof, V15 profile and save isolation, '})$(if($v17){'same original combined HD Station/Industry/Fleet/Tracks/Jetpack source, real current static topology ACK/Grant and revocation, actual selected Host-only ownership and checkpoint isolation, '})$(if($v19){'V19 real paid dual-link generator and gas stock/production, authenticated Host/Gast topology and per-size Continue/Rejoin, '})visual/audio/input and two-PC/performance checks remain separate and have NOT run.
 "@
     }else{
     Write-Utf8 (Join-Path $stage 'START-HERE.txt') @"
@@ -606,7 +675,7 @@ Real first start/Continue/checkpoint, vehicle/tool/industry progress, audio, GPU
     if($network){$manifest['network']=$networkProfile}
     if($jetpack){$manifest['jetpack']=$jetpackProfile}
     if($tracks){$manifest['robot_tracks']=$tracksProfile}
-    if($generator){$manifest['gas_generator']=$generatorProfile}
+    if($generatorAssets){$manifest['gas_generator']=$generatorProfile}
     if($robotPower){$manifest['robot_only_power']=$robotPowerProfile}
     Write-Utf8 (Join-Path $stage 'manifest.json') ($manifest|ConvertTo-Json -Depth 10)
     & (Join-Path $stage 'Verify-ForestCandidate.ps1') -Directory $stage

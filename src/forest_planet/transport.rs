@@ -119,6 +119,7 @@ pub(crate) const MAX_INDUSTRY_VIEW_BODY_BYTES:usize=72+512*(28+52)+64*52+8;
 pub(crate) const MAX_INDUSTRY_VIEW_WIRE_BYTES:usize=HEADER_LEN+MAX_INDUSTRY_VIEW_BODY_BYTES;
 pub(crate) const INDUSTRY_VIEW_MAX_AGE_FRAMES:u64=30;
 const INDUSTRY_VIEW_BODY_MAGIC:[u8;8]=*b"FRINDVW1";
+const INDUSTRY_GENERATOR_VIEW_BODY_MAGIC:[u8;8]=*b"FRINDVW2";
 const MAX_WORLD_TIME_WIRE_BYTES: usize = 128;
 const MAX_POSE_WIRE_BYTES: usize = 512;
 /// Matches src/net/transport.rs MAX_MESSAGE: outer WebSocket message boundary.
@@ -835,9 +836,19 @@ pub(crate) fn decode_industry_view_request(expected:SessionBinding,bytes:&[u8])-
 /// Cheap fixed preflight before copy/typed row parsing. The actual domain
 /// codec separately checks checksum, immutable terms, physical row bounds,
 /// chronology and paid topology; this raw envelope confers NO write rights.
+pub(crate) fn industry_view_body_version(body:&[u8])->Option<u16>{
+    let magic=body.get(..8)?;let version=u16::from_le_bytes(body.get(8..10)?.try_into().ok()?);
+    match version{
+        1 if magic==INDUSTRY_VIEW_BODY_MAGIC=>Some(1),
+        2 if magic==INDUSTRY_GENERATOR_VIEW_BODY_MAGIC=>Some(2),
+        _=>None,
+    }
+}
 fn industry_view_body_frontier(expected:SessionBinding,body:&[u8])->Result<(u64,u64),WireError>{
-    if body.len()<80||body.len()>MAX_INDUSTRY_VIEW_BODY_BYTES||body[..8]!=INDUSTRY_VIEW_BODY_MAGIC
-        ||body[8..10]!=1u16.to_le_bytes()||body[10..12]!=[0;2]||body[70..72]!=[0;2]{
+    // FRINDVW2 has the same exact counts/width/cap, but typed selected
+    // terms must independently opt in. Raw routing is never authority.
+    if body.len()<80||body.len()>MAX_INDUSTRY_VIEW_BODY_BYTES||industry_view_body_version(body).is_none()
+        ||body[10..12]!=[0;2]||body[70..72]!=[0;2]{
         return Err(malformed("invalid optional industry view header"));
     }
     let at=|i:usize|u64::from_le_bytes(body[i..i+8].try_into().unwrap());
@@ -874,6 +885,8 @@ impl IndustryViewPacket{
     pub(crate) fn source(&self)->u64{self.source}
     pub(crate) fn frame(&self)->u64{self.frame}
     pub(crate) fn body(&self)->&[u8]{&self.body}
+    /// Structural header only, never actual paid or selected generator proof.
+    pub(crate) fn generator_selected(&self)->bool{industry_view_body_version(&self.body)==Some(2)}
 }
 pub(crate) fn decode_industry_view_payload(expected:SessionBinding,bytes:&[u8])->Result<IndustryViewPacket,WireError>{
     let(source,frame)=industry_view_payload_frontier(expected,bytes)?;

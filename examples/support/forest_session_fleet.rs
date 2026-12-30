@@ -759,6 +759,9 @@ pub(super) fn detach(world:&mut World) -> Result<(),String> {
 pub(super) struct NativeFleetBodyRead{
     role:SessionRole,world:replica::WorldIdentity,source:u64,frame:Option<ConfirmedWorldFrame>,body:Option<FleetBodyRead>,
     clock:Option<global_world_time::WorldTimeSnapshot>,driver_direction:Option<DVec3>,
+    // Captured only from the actual attached paid Fleet in this same
+    // canonical active owner frame. A seat flag alone is not a hull proof.
+    seat_observed:bool,occupied_paid:bool,
 }
 impl NativeFleetBodyRead{
     pub(super) fn current(world:&World,play:&NativeSessionPlay)->Result<Self,String>{
@@ -796,14 +799,36 @@ impl NativeFleetBodyRead{
             else{gate.is_active(play)};
         if !(bridge.role()==SessionRole::Solo||combined)||!attached{return Err("actual selected local fleet body authority unavailable".into());}
         let frost=bridge.surface().ok_or("actual fleet body frost missing")?;
-        Ok(Self{role:bridge.role(),world:bridge.extended_world_identity().ok_or("missing actual body world")?,
-            source:bridge.source_sequence().ok_or("missing actual body source")?,frame:bridge.extended_active_frame(),
-            body:actual.paid_body_read(view,frost)?,clock:bridge.confirmed_world_time(),driver_direction:None})
+        let world=bridge.extended_world_identity().ok_or("missing actual body world")?;
+        let frame=bridge.extended_active_frame();let clock=bridge.confirmed_world_time();
+        let body=actual.paid_body_read(view,frost)?;
+        let seat_observed=actual.seated();
+        // E288 already authorizes ongoing paid autonomous robot work while
+        // driving. Prove the same selected actual paid mechanical hull from
+        // the canonical active frame; no stale parked-foot fallback.
+        let occupied_paid=seat_observed&&!actual.garage_open()&&selected&&!pending
+            &&gate.is_active(play)&&gate.owns_seat(play,actual)&&actual.profiles().energy_free_players()
+            &&actual.hd_wood_world()==Some(world)&&actual.wood_pose_key().is_some()
+            &&body.is_some()&&bank.is_some_and(|bank|gate.station_attachment_current(play,actual,bank))
+            &&bridge.profile().matches_frost_geometry(frost)
+            &&frame.zip(clock).is_some_and(|(frame,clock)|clock.confirmed_frame==frame.frame);
+        Ok(Self{role:bridge.role(),world,
+            source:bridge.source_sequence().ok_or("missing actual body source")?,frame,
+            body,clock,driver_direction:None,seat_observed,occupied_paid})
     }
     pub(super) fn matches(&self,bridge:&GlobalSessionBridge)->bool{
         bridge.role()==self.role&&(self.role==SessionRole::Solo||self.role==SessionRole::Host&&bridge.hd_combined_network_terms().is_some())
             &&bridge.extended_world_identity()==Some(self.world)&&bridge.source_sequence()==Some(self.source)&&bridge.extended_active_frame()==self.frame
             &&bridge.confirmed_world_time()==self.clock&&bridge.fault().is_none()
+    }
+    /// A valid grounded/parked state is distinct from an observed seat
+    /// without its current exact paid hull. Only ongoing E288 work consumes
+    /// the occupied read; other physical readers keep their existing guard.
+    pub(super) fn robot_occupied_body_current(&self,bridge:&GlobalSessionBridge)->Option<bool>{
+        if !self.matches(bridge){return None;}
+        if !self.seat_observed{return Some(false);}
+        (self.occupied_paid&&self.body.is_some()&&self.frame.is_some()&&!bridge.hd_network_quarantined()
+            &&!bridge.station_solo_pending()).then_some(true)
     }
     pub(super) fn blocks_body(&self,point:DVec3,radius:f64,vertical_half:f64)->bool{
         self.body.is_some_and(|b|b.blocks_body(point,radius,vertical_half))

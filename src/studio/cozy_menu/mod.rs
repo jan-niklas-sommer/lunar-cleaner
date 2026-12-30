@@ -75,6 +75,7 @@ pub enum Page {
     NewWorld,
     Continue,
     Invite,
+    ProductInvitation,
     Settings,
     Audio,
     Pause,
@@ -113,6 +114,19 @@ impl ForestFreshRole{
         Self::InvitationMissing=>Some(lang.text("Kein privater Einladungsweg","No private invitation path")),
         Self::Unavailable=>Some(lang.text("Speicherplatz nicht verfügbar","Save slot unavailable")),
     }}
+}
+/// Typed product-only draft scopes. The actual owner independently checks
+/// the existing transport policy and the exact selected private slot.
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub enum ForestProductNetworkScope{#[default] LocalOnly,TrustedLan}
+/// Native product presentation only; absent for Studio and historical
+/// candidate paths. A continuation generation is issued by the real owner.
+#[derive(Resource,Clone,Debug,Default,PartialEq,Eq)]
+pub struct ForestProductNetworkRead{
+    pub can_choose:bool,
+    pub resume_choice:Option<u64>,
+    /// Successful Host publication path only, never the invitation token.
+    pub invitation_path:Option<String>,
 }
 /// Optional Forest-native access snapshot. Omit in isolated studio use.
 /// The actual session owner updates this only from current validated state.
@@ -273,6 +287,8 @@ pub enum ForestBookIntent {
     Save,
     Leave,
     JoinPrivateFile { path: String },
+    ProductHost{scope:ForestProductNetworkScope,bind_ipv4:String,port:u16,resume_choice:Option<u64>},
+    ProductJoinPrivateFile{scope:ForestProductNetworkScope,path:String},
     SetGraphics(ForestGraphicsLevel),
     SetMasterVolume(u8),
     SetAudioGroup { group:ForestAudioGroup, percent:u8 },
@@ -351,6 +367,9 @@ pub struct FieldState {
     drawn: Option<Page>,
     drawn_access: Option<ForestBookAccess>,
     drawn_size: Option<ForestSizeRead>,
+    drawn_network:Option<ForestProductNetworkRead>,
+    product_scope:ForestProductNetworkScope,
+    product_ipv4:String,
     drawn_settings: Option<ForestBookSettings>,
     drawn_audio: Option<ForestBookAudio>,
     drawn_language: Option<Language>,
@@ -371,6 +390,8 @@ pub enum Action {
     SelectPlanetSize(ForestPlanetSize),
     Host,
     Invite,
+    ProductInvitation,
+    ProductScope(ForestProductNetworkScope),
     Settings,
     Back,
     Join,
@@ -405,6 +426,8 @@ pub struct Code;
 struct Address;
 #[derive(Component)]
 struct Port;
+#[derive(Component)]
+struct ProductIpv4;
 #[derive(Component)]
 struct Primary;
 #[derive(Component)]
@@ -674,6 +697,27 @@ fn port_number(s: &str) -> Option<u16> {
         s.trim().parse().ok()
     }
 }
+fn product_bind_draft(scope:ForestProductNetworkScope,ipv4:&str)->Option<String>{
+    match scope{
+        ForestProductNetworkScope::LocalOnly=>Some("127.0.0.1".to_owned()),
+        ForestProductNetworkScope::TrustedLan=>{
+            let ip:std::net::Ipv4Addr=ipv4.trim().parse().ok()?;
+            let [a,b,_,_]=ip.octets();
+            (a==10||(a==172&&(16..=31).contains(&b))||(a==192&&b==168)).then(||ip.to_string())
+        },
+    }
+}
+fn product_scope_rows(c:&mut Commands,p:Entity,a:&Art,selected:ForestProductNetworkScope,lang:Language,allowed:bool,buttons:&mut Vec<(Action,Entity)>){
+    for (i,(scope,caption)) in [(ForestProductNetworkScope::LocalOnly,lang.text("Nur lokal","Local only")),
+        (ForestProductNetworkScope::TrustedLan,lang.text("Privates LAN · unverschlüsselt","Trusted LAN · unencrypted"))].into_iter().enumerate(){
+        let key=Action::ProductScope(scope);
+        let e=action_sized(c,p,a,key,caption,"icon-duo",230.+i as f32*51.,selected==scope,i as i32,48.);
+        if allowed{buttons.push((key,e));}else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
+    }
+}
+fn product_host_ready(access:&ForestBookAccess,network:&ForestProductNetworkRead)->bool{
+    network.can_choose&&!access.busy&&(access.fresh_host.ready()||network.resume_choice.is_some())
+}
 fn edit(
     c: &mut Commands,
     p: Entity,
@@ -822,12 +866,14 @@ fn forest_gamepad_navigation(
     }
 }
 fn visit(s: &mut FieldState, next: Page, via: Action) {
+    if matches!(next,Page::Host|Page::Invite){s.product_scope=ForestProductNetworkScope::LocalOnly;s.product_ipv4.clear();}
     s.trail.push((s.page, via));
     s.page = next;
     s.restore = None;
     s.notice.clear();
 }
 fn go_back(s: &mut FieldState) {
+    if matches!(s.page,Page::Host|Page::Invite){s.product_scope=ForestProductNetworkScope::LocalOnly;s.product_ipv4.clear();}
     if let Some((page, key)) = s.trail.pop() {
         s.page = page;
         s.restore = Some(key)
@@ -845,6 +891,8 @@ fn activated(
     data: Res<BookData>,
     access: Option<Res<ForestBookAccess>>,
     sizes:Option<Res<ForestSizeRead>>,
+    network:Option<Res<ForestProductNetworkRead>>,
+    (product_ip_edit,product_port_edit,product_path_edit):(Query<&EditableText,With<ProductIpv4>>,Query<&EditableText,With<Port>>,Query<&EditableText,With<Address>>),
     settings: Option<Res<ForestBookSettings>>,
     audio: Option<Res<ForestBookAudio>>,
     language:Option<Res<ForestBookLanguage>>,
@@ -875,6 +923,12 @@ fn activated(
         }
         Action::Host if access.as_ref().is_none_or(|a|may_open_creation(a.fresh_host,size_read)) => visit(&mut state, Page::Host, *a),
         Action::Invite if access.as_ref().is_none_or(|a|a.can_join_file) => visit(&mut state, Page::Invite, *a),
+        Action::ProductScope(scope) if matches!(state.page,Page::Host|Page::Invite)&&network.as_ref().is_some_and(|r|r.can_choose)=>{
+            if state.product_scope!=scope{state.product_scope=scope;state.product_ipv4.clear();state.drawn=None;state.restore=Some(*a);}
+        }
+        Action::ProductInvitation if state.page==Page::Pause&&network.as_ref().is_some_and(|r|r.invitation_path.is_some())=>{
+            visit(&mut state,Page::ProductInvitation,*a);
+        }
         Action::Settings => visit(&mut state, Page::Settings, *a),
         Action::Audio if access.is_some()&&state.page==Page::Settings&&audio.as_ref().is_some_and(|r|r.valid()) => visit(&mut state,Page::Audio,*a),
         Action::Back => go_back(&mut state),
@@ -936,7 +990,15 @@ fn activated(
         Action::Leave if access.as_ref().is_some_and(|a| a.can_leave) => {
             forest.write(ForestBookIntent::Leave);
         }
-        Action::Join if access.as_ref().is_some_and(|a| a.can_join_file)
+        Action::Join if state.page==Page::Invite&&network.as_ref().is_some_and(|n|n.can_choose)
+            &&access.as_ref().is_some_and(|a|a.can_join_file)=>{
+            // Read the exact current text widget at the physical activation.
+            // A same-frame edit cannot submit the previous private path.
+            if let Ok(field)=product_path_edit.single(){let value=field.value().to_string();let path=value.trim();
+                if !path.is_empty(){forest.write(ForestBookIntent::ProductJoinPrivateFile{scope:state.product_scope,path:path.to_owned()});}
+            }
+        }
+        Action::Join if network.is_none()&&access.as_ref().is_some_and(|a| a.can_join_file)
             && !state.address.trim().is_empty() => {
             forest.write(ForestBookIntent::JoinPrivateFile { path: state.address.trim().to_owned() });
         }
@@ -981,7 +1043,20 @@ fn activated(
             state.restore = Some(*a);
             state.notice.clear();
         }
-        Action::StartHost if state.page==Page::Host&&access.as_ref().is_none_or(|a|a.fresh_host.ready())
+        Action::StartHost if state.page==Page::Host&&network.is_some()=>{
+            // The UI's synchronized drafts drive appearance only. Bind the
+            // exact live input widget values on this activation, not a
+            // previous-frame IP/port, and fail closed on missing controls.
+            let port=product_port_edit.single().ok().and_then(|field|port_number(&field.value().to_string()));
+            let bind_ipv4=match state.product_scope{
+                ForestProductNetworkScope::LocalOnly=>product_bind_draft(state.product_scope,""),
+                ForestProductNetworkScope::TrustedLan=>product_ip_edit.single().ok().and_then(|field|product_bind_draft(state.product_scope,&field.value().to_string())),
+            };
+            if let (Some(a),Some(n),Some(port),Some(bind_ipv4))=(access.as_ref(),network.as_ref(),port,bind_ipv4){
+                if product_host_ready(a,n){forest.write(ForestBookIntent::ProductHost{scope:state.product_scope,bind_ipv4,port,resume_choice:n.resume_choice});}
+            }
+        }
+        Action::StartHost if state.page==Page::Host&&network.is_none()&&access.as_ref().is_none_or(|a|a.fresh_host.ready())
             &&size_read.is_none_or(ForestSizeRead::valid) => {
             if let Some(port) = port_number(&state.port) {
                 intents.write(FieldIntent::Host { port });
@@ -1010,6 +1085,8 @@ impl FieldState {
     /// Explicit handoff for accepted/failed commands. The renderer never starts rounds, pays, or saves.
     pub fn present(&mut self, page: Page, notice: impl Into<String>) {
         self.page = page;
+        self.product_scope=ForestProductNetworkScope::LocalOnly;
+        self.product_ipv4.clear();
         self.hidden = false;
         self.drawn = None;
         self.restore = None;
@@ -1045,6 +1122,8 @@ impl FieldState {
         self.trail.clear();
         self.address.clear();
         self.code.clear();
+        self.product_scope=ForestProductNetworkScope::LocalOnly;
+        self.product_ipv4.clear();
         self.notice.clear();
     }
     pub fn is_hidden(&self) -> bool { self.hidden }
@@ -1059,7 +1138,7 @@ fn rebuild(
     server: Res<AssetServer>,
     mut focus: ResMut<InputFocus>,
     access: Option<Res<ForestBookAccess>>,
-    sizes:Option<Res<ForestSizeRead>>,
+    (sizes,network):(Option<Res<ForestSizeRead>>,Option<Res<ForestProductNetworkRead>>),
     settings: Option<Res<ForestBookSettings>>,
     audio: Option<Res<ForestBookAudio>>,
     language:Option<Res<ForestBookLanguage>>,
@@ -1077,6 +1156,8 @@ fn rebuild(
     }
     let actual_access=access.as_ref().map(|a|**a);
     let actual_size=sizes.as_deref().copied().filter(|_|actual_access.is_some());
+    let actual_network=network.as_deref().cloned().filter(|_|actual_access.is_some());
+    let network_changed=matches!(s.page,Page::Host|Page::Invite|Page::Pause|Page::ProductInvitation)&&s.drawn_network!=actual_network;
     let size_changed=matches!(s.page,Page::Home|Page::NewWorld|Page::Host)&&s.drawn_size!=actual_size;
     let actual_settings=settings.as_ref().map(|v|**v);
     let actual_audio=audio.as_ref().map(|v|**v).filter(|v|v.valid());
@@ -1085,11 +1166,11 @@ fn rebuild(
     let lang=actual_language.unwrap_or_default();
     let language_changed=s.drawn_language!=actual_language;
     let home_access_changed=s.page==Page::Home&&s.drawn_access!=actual_access;
-    let previous_action=if language_changed||home_access_changed||size_changed||s.page==Page::Audio&&audio_presence_changed{focus.get().and_then(|e|old_action.get(e).ok()).copied()}else{None};
+    let previous_action=if language_changed||home_access_changed||size_changed||network_changed||s.page==Page::Audio&&audio_presence_changed{focus.get().and_then(|e|old_action.get(e).ok()).copied()}else{None};
     let actual_journal=journal.as_deref().map(|j|j.rows.iter().take(8).map(|(label,_)|label.clone()).collect::<Vec<_>>());
     let actual_industry=industry.as_deref().map(|j|(j.world,j.options.get(s.industry_index.min(j.options.len().saturating_sub(1)))
         .map(|o|(o.command,o.title.clone(),o.enabled)),j.options.len()>1));
-    let changed=language_changed||s.drawn_access!=actual_access||size_changed
+    let changed=language_changed||s.drawn_access!=actual_access||size_changed||network_changed
         || (s.page==Page::Settings && (s.drawn_settings!=actual_settings||audio_presence_changed))
         || (s.page==Page::Audio && audio_presence_changed)
         || (s.page==Page::Journal && s.drawn_journal!=actual_journal)
@@ -1100,6 +1181,7 @@ fn rebuild(
     s.drawn = Some(s.page);
     s.drawn_access=actual_access;
     s.drawn_size=actual_size;
+    s.drawn_network=actual_network.clone();
     s.drawn_settings=actual_settings;
     s.drawn_audio=actual_audio;
     s.drawn_language=actual_language;
@@ -1144,11 +1226,13 @@ fn rebuild(
             actual_size.map_or(Action::Back,|r|Action::SelectPlanetSize(r.selected))),
         Page::Continue => ("10",lang.text("Fortsetzen","Continue"),
             lang.text("Welchen Spielstand möchtest du fortsetzen?","Which saved world would you like to continue?"),Action::ContinueSolo),
+        Page::ProductInvitation => ("13",lang.text("Einladung","Invitation"),
+            lang.text("Private Datei nur mit deinem Mitspieler teilen.","Share this private file only with your teammate."),Action::Back),
         Page::Invite => (
             "02",
             lang.text("Einladung","Invitation"),
             lang.text("Zu zweit taut es sich leichter.","Thawing is better together."),
-            Action::Join,
+            actual_network.as_ref().map_or(Action::Join,|_|Action::ProductScope(s.product_scope)),
         ),
         Page::Settings => (
             "03",
@@ -1162,7 +1246,7 @@ fn rebuild(
             "04",
             lang.text("Funkstation","Radio room"),
             lang.text("Eine Einladung für deinen Mitspieler.","An invitation for your teammate."),
-            actual_size.map_or(Action::StartHost,|r|Action::SelectPlanetSize(r.selected)),
+            actual_network.as_ref().map_or(actual_size.map_or(Action::StartHost,|r|Action::SelectPlanetSize(r.selected)),|_|Action::ProductScope(s.product_scope)),
         ),
         Page::Pause => (
             "05",
@@ -1311,6 +1395,26 @@ fn rebuild(
             }
             text(&mut c,p,&a,lang.text("Die beiden Spielstände bleiben getrennt.","The two save slots remain separate."),83.,480.,430.,21.,false,SECONDARY);
             buttons.push((Action::Back,action(&mut c,p,&a,Action::Back,lang.text("Zurück","Back"),"icon-back",560.,false,2)));
+        }
+        Page::ProductInvitation=>{
+            if let Some(path)=actual_network.as_ref().and_then(|n|n.invitation_path.as_deref()){
+                text(&mut c,p,&a,lang.text("Erstellte private Einladungsdatei:","Created private invitation file:"),83.,244.,430.,21.,true,INK);
+                text(&mut c,p,&a,path,83.,286.,430.,19.,false,SECONDARY);
+                text(&mut c,p,&a,lang.text("Der Inhalt ist privat. Nicht öffentlich posten.","Its contents are private. Do not post publicly."),83.,486.,430.,20.,false,RUST);
+            }else{text(&mut c,p,&a,lang.text("Keine aktuelle Einladung.","No current invitation."),83.,285.,430.,22.,false,SECONDARY);}
+            buttons.push((Action::Back,action_sized(&mut c,p,&a,Action::Back,lang.text("Zurück","Back"),"icon-back",580.,false,1,53.)));
+        }
+        Page::Invite if actual_network.is_some()=>{
+            let n=actual_network.as_ref().unwrap();
+            product_scope_rows(&mut c,p,&a,s.product_scope,lang,n.can_choose,&mut buttons);
+            let field=edit(&mut c,p,&a,lang.text("Private Einladungsdatei","Private invitation file"),&s.address,350.,false);
+            if n.can_choose&&access.as_ref().is_some_and(|a|a.can_join_file){c.entity(field).insert(TabIndex(2));}
+            else{c.entity(field).remove::<TabIndex>();}
+            text(&mut c,p,&a,lang.text("Nur private Datei; kein Zugangscode im Bild.","Private file only; no access code on screen."),83.,452.,430.,18.,false,SECONDARY);
+            let valid=n.can_choose&&access.as_ref().is_some_and(|a|a.can_join_file)&&!s.address.trim().is_empty();
+            let join=action_sized(&mut c,p,&a,Action::Join,lang.text("Beitreten","Join"),"icon-duo",520.,valid,3,54.);
+            if valid{buttons.push((Action::Join,join));}else{c.entity(join).insert(InteractionDisabled).remove::<TabIndex>();}
+            buttons.push((Action::Back,action_sized(&mut c,p,&a,Action::Back,lang.text("Zurück","Back"),"icon-back",580.,false,4,52.)));
         }
         Page::Invite => {
             if let Some(access) = access.as_ref() {
@@ -1466,6 +1570,24 @@ fn rebuild(
             }
             buttons.push((Action::Back,action_sized(&mut c,p,&a,Action::Back,lang.text("Zurück","Back"),"icon-back",573.,false,12,52.)));
         }
+        Page::Host if actual_network.is_some()=>{
+            let n=actual_network.as_ref().unwrap();
+            product_scope_rows(&mut c,p,&a,s.product_scope,lang,n.can_choose,&mut buttons);
+            let allowed=access.as_ref().is_some_and(|a|product_host_ready(a,n));
+            if s.product_scope==ForestProductNetworkScope::TrustedLan{
+                let field=edit(&mut c,p,&a,lang.text("Private IPv4-Adresse (kein Hostname)","Private IPv4 address (no hostname)"),&s.product_ipv4,336.,false);
+                c.entity(field).remove::<Address>().insert((ProductIpv4,TabIndex(2)));
+                if !allowed{c.entity(field).remove::<TabIndex>();}
+            }else{text(&mut c,p,&a,lang.text("127.0.0.1 · nur dieser Computer","127.0.0.1 · this computer only"),83.,350.,430.,21.,false,SECONDARY);}
+            let port=edit(&mut c,p,&a,lang.text("Port (0 oder leer = automatisch)","Port (0 or blank = automatic)"),&s.port,428.,false);
+            c.entity(port).remove::<Address>().insert((Port,TabIndex(3)));
+            if !allowed{c.entity(port).remove::<TabIndex>();}
+            let valid=allowed&&port_number(&s.port).is_some()&&product_bind_draft(s.product_scope,&s.product_ipv4).is_some();
+            let caption=if n.resume_choice.is_some(){lang.text("Host fortsetzen","Continue as host")}else{lang.text("Runde öffnen","Open world")};
+            let start=action_sized(&mut c,p,&a,Action::StartHost,caption,"icon-duo",526.,valid,4,54.);
+            if valid{buttons.push((Action::StartHost,start));}else{c.entity(start).insert(InteractionDisabled).remove::<TabIndex>();}
+            buttons.push((Action::Back,action_sized(&mut c,p,&a,Action::Back,lang.text("Zurück","Back"),"icon-back",585.,false,5,50.)));
+        }
         Page::Host if actual_size.is_some()=>{
             let read=actual_size.expect("selected native size read");
             planet_size_rows(&mut c,p,&a,read,lang,230.,60.,56.,&mut buttons);
@@ -1568,15 +1690,20 @@ fn rebuild(
         }
         Page::Pause => {
             if let Some(access) = access.as_ref() {
-                for (i,(key,label,icon,enabled)) in [
+                let mut rows=vec![
                     (Action::Resume,lang.text("Weitermachen","Resume"),"icon-back",true),
                     (Action::Shelf,lang.text("Werkbank","Workbench"),"icon-settings",true),
                     (Action::Notes,lang.text("Feldnotizen","Field notes"),"icon-solo",true),
                     (Action::Settings,lang.text("Einstellungen","Settings"),"icon-settings",true),
                     (Action::Save,lang.text("Speichern","Save"),"icon-solo",access.can_save),
                     (Action::Leave,lang.text("Runde verlassen","Leave world"),"icon-back",access.can_leave),
-                ].into_iter().enumerate() {
-                    let e=action_sized(&mut c,p,&a,key,label,icon,244.+i as f32*66.,i==0,i as i32,61.);
+                ];
+                if actual_network.as_ref().is_some_and(|r|r.invitation_path.is_some()){
+                    rows.insert(3,(Action::ProductInvitation,lang.text("Private Einladung","Private invitation"),"icon-duo",true));
+                }
+                let compact=rows.len()>6;
+                for (i,(key,label,icon,enabled)) in rows.into_iter().enumerate() {
+                    let e=action_sized(&mut c,p,&a,key,label,icon,244.+i as f32*(if compact{55.}else{66.}),i==0,i as i32,if compact{51.}else{61.});
                     if !enabled || access.busy {
                         c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();
                     } else { buttons.push((key,e)); }
@@ -1887,9 +2014,11 @@ fn validate(
     mut s: ResMut<FieldState>,
     btn: Query<(Entity, &Action, Has<InteractionDisabled>)>,
     port: Query<&EditableText, With<Port>>,
+    ipv4:Query<&EditableText,With<ProductIpv4>>,
     data: Res<BookData>,
     access: Option<Res<ForestBookAccess>>,
     sizes:Option<Res<ForestSizeRead>>,
+    network:Option<Res<ForestProductNetworkRead>>,
     language:Option<Res<ForestBookLanguage>>,
     mut hints: Query<(&mut Text, &mut TextColor), With<Hint>>,
     mut err: Query<&mut Visibility, With<ErrRing>>,
@@ -1906,10 +2035,11 @@ fn validate(
                     if s.address != value { s.address=value; }
                 }
             }
-            let valid = a.can_join_file && !a.busy && !s.address.trim().is_empty();
+            let valid = a.can_join_file && !a.busy && !s.address.trim().is_empty()&&network.as_ref().is_none_or(|n|n.can_choose);
+            let join_tab=if network.is_some(){3}else{1};
             for (e,_,off) in btn.iter().filter(|(_,key,_)| **key == Action::Join) {
                 if off == valid {
-                    if valid { c.entity(e).remove::<InteractionDisabled>().insert(TabIndex(1)); }
+                    if valid { c.entity(e).remove::<InteractionDisabled>().insert(TabIndex(join_tab)); }
                     else { c.entity(e).insert(InteractionDisabled).remove::<TabIndex>(); }
                 }
             }
@@ -1922,6 +2052,16 @@ fn validate(
             if s.port != v {
                 s.port = v;
             }
+        }
+        if let Some(n)=network.as_ref(){
+            if let Ok(field)=ipv4.single(){let v=field.value().to_string();if s.product_ipv4!=v{s.product_ipv4=v;}}
+            let valid=access.as_ref().is_some_and(|a|product_host_ready(a,n))&&port_number(&s.port).is_some()
+                &&product_bind_draft(s.product_scope,&s.product_ipv4).is_some();
+            for (e,_,off) in btn.iter().filter(|(_,key,_)|**key==Action::StartHost){
+                if valid==off{if valid{c.entity(e).remove::<InteractionDisabled>().insert(TabIndex(4));}
+                    else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}}
+            }
+            return;
         }
         let size_read=sizes.as_deref().copied().filter(|_|access.is_some());
         let host_allowed=access.as_ref().is_none_or(|a|a.fresh_host.ready())&&size_read.is_none_or(ForestSizeRead::valid);
@@ -2077,6 +2217,25 @@ fn animate(t: Res<Time>, s: Res<FieldState>, mut q: Query<&mut UiTransform, With
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn product_network_draft_only_admits_explicit_private_ipv4_and_current_continue(){
+        let local=ForestProductNetworkScope::LocalOnly;let lan=ForestProductNetworkScope::TrustedLan;
+        assert_eq!(product_bind_draft(local,"8.8.8.8").as_deref(),Some("127.0.0.1"));
+        for ip in ["10.1.2.3","172.16.0.4","172.31.9.9","192.168.1.12"]{
+            assert_eq!(product_bind_draft(lan,ip).as_deref(),Some(ip));
+        }
+        for ip in ["","localhost","127.0.0.1","0.0.0.0","8.8.8.8","172.15.0.1","172.32.0.1","169.254.1.1","::1"]{
+            assert!(product_bind_draft(lan,ip).is_none());
+        }
+        let access=ForestBookAccess{fresh_host:ForestFreshRole::Occupied,..default()};
+        let mut read=ForestProductNetworkRead{can_choose:true,..default()};
+        assert!(!product_host_ready(&access,&read));
+        read.resume_choice=Some(7);assert!(product_host_ready(&access,&read));
+        read.can_choose=false;assert!(!product_host_ready(&access,&read));
+        let mut s=FieldState::default();visit(&mut s,Page::Host,Action::Host);
+        s.product_scope=lan;s.product_ipv4="192.168.1.12".into();go_back(&mut s);
+        assert_eq!(s.product_scope,local);assert!(s.product_ipv4.is_empty());
+    }
     #[test]
     fn fieldbook_is_inside_viewport_at_720p_ultrawide_and_small_window() {
         for size in [

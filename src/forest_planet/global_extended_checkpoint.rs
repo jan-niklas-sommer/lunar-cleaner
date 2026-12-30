@@ -41,7 +41,7 @@ pub(crate) use compact_extended::{CompactExtendedCheckpointRead,CompactExtendedL
     validated_compact_extended_identity,capture_compact_extended_checkpoint,
     load_compact_extended_checkpoint,load_selected_compact_extended_checkpoint,load_compact_extended_checkpoint_successor,
     write_compact_extended_checkpoint,write_compact_extended_checkpoint_new,
-    COMPACT_EXTENDED_HOST_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_V15_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_V16_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION,validated_compact_extended_network_identity,
+    COMPACT_EXTENDED_HOST_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_V15_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_V16_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_COMBINED_GENERATOR_V19_CHECKPOINT_EXTENSION,validated_compact_extended_network_identity,
     capture_compact_extended_host_checkpoint,load_selected_compact_extended_host_checkpoint,
     load_compact_extended_host_checkpoint_successor,
     write_compact_extended_host_checkpoint,write_compact_extended_host_checkpoint_new};
@@ -960,14 +960,25 @@ pub(crate) fn load_verified_generator_terms(root:&Path)->Result<FrozenGasGenerat
 }
 impl ExtendedProfiles{
     pub(crate) fn generator_terms(&self)->Option<FrozenGasGeneratorTerms>{self.industry.as_ref().and_then(IndustrySettings::generator_terms)}
-    /// Only the exact complete original combined network selection can
-    /// take the new V17 domain. A partial overlap of old V15/V16 stays invalid.
-    pub(crate) fn hd_combined_network_selected(&self)->bool{
-        self.generator_terms().is_none()&&self.network_industry_topology_v15&&self.normal_scene.is_none()
+    /// Original combined V17/V19 share the one HD scene, Station, Fleet,
+    /// Tracks, Jetpack, compact storage and mandatory topology. A partial
+    /// overlap of V15/V16 and a packet-selected generator remain invalid.
+    fn hd_combined_components_selected(&self)->bool{
+        self.network_industry_topology_v15&&self.normal_scene.is_none()
             &&self.network_hd_scene.as_ref().is_some_and(|s|s.robot_track_profile().is_some())
             &&self.station.is_some()&&self.industry.is_some()&&self.industry_environment.is_some()
             &&self.fleet.is_some()&&self.research.is_some()&&self.jetpack.is_some()&&self.storage_power
             &&self.world_time&&self.configured_heat&&self.progress_stats
+    }
+    /// Generator-inclusive matching-build profile is explicitly V19 and
+    /// requires the selected E288 robot-only allocation / energy-free Fleet.
+    pub(crate) fn hd_combined_generator_network_selected(&self)->bool{
+        self.hd_combined_components_selected()&&self.generator_terms().is_some()
+            &&self.industry.as_ref().is_some_and(IndustrySettings::robot_power_enabled)
+            &&self.fleet.as_ref().is_some_and(FleetProfiles::energy_free_players)
+    }
+    pub(crate) fn hd_combined_network_selected(&self)->bool{
+        self.hd_combined_components_selected()&&(self.generator_terms().is_none()||self.hd_combined_generator_network_selected())
     }
     pub(crate) fn robot_track_profile(&self)->Option<&FrozenRobotTrackProfile>{
         if self.hd_combined_network_selected(){self.network_hd_scene.as_ref().and_then(FrozenNormalSceneTerms::robot_track_profile)}
@@ -1003,11 +1014,11 @@ impl FrozenBindings {
             return Err("storage power needs actual timed industry and fleet".into());
         }
         let combined_station=profiles.station.is_some()&&profiles.industry.is_some()&&profiles.storage_power;
-        if profiles.generator_terms().is_some()&&(!combined_station||profiles.normal_scene.is_none()
+        if profiles.generator_terms().is_some()&&!profiles.hd_combined_generator_network_selected()&&(!combined_station||profiles.normal_scene.is_none()
             ||profiles.robot_track_profile().is_none()||profiles.fleet.is_none()||profiles.jetpack.is_none()||profiles.research.is_none()
             ||!profiles.world_time||!profiles.progress_stats||!profiles.configured_heat
             ||profiles.network_industry_topology_v15||profiles.network_hd_scene.is_some()){
-            return Err("selected gas generator requires actual compact local normal Station/Industry/Storage/Jetpack/Tracks Solo profile".into());
+            return Err("selected gas generator requires actual compact Solo or explicitly verified combined robot-power V19 profile".into());
         }
         if !combined_network&&profiles.robot_track_profile().is_some()&&(!combined_station||profiles.fleet.is_none()||profiles.jetpack.is_none()
             ||profiles.research.is_none()||!profiles.world_time||!profiles.progress_stats||!profiles.configured_heat
@@ -1313,7 +1324,12 @@ fn capture_extended_sections(
         return Err("foreign mandatory V15 actual Host capture profile".into());
     }
     let combined_network=profiles.hd_combined_network_selected();
-    if identity.hd_combined_network_terms().is_some()!=combined_network{return Err("foreign combined HD checkpoint profile".into());}
+    let generator=profiles.generator_terms().filter(|_|profiles.hd_combined_generator_network_selected())
+        .map(FrozenGasGeneratorTerms::frozen_identity_bytes).transpose()?;
+    if identity.hd_combined_network_terms().is_some()!=combined_network
+        ||identity.hd_combined_generator_network_terms()!=generator.as_deref(){
+        return Err("foreign combined HD checkpoint profile/generator terms".into());
+    }
     let hd_selection=profiles.network_hd_scene.as_ref().map(|s|(s.homebase_selection(),s.tree_profile_tag()));
     if identity.hd_network_scene_selection()!=hd_selection||hd_selection.is_some()&&replica_world.is_none(){
         return Err("foreign mandatory original HD actual Host capture profile".into());
@@ -1795,8 +1811,9 @@ fn validate_robot_rank(research:Option<&GlobalResearch>,profiles:&ExtendedProfil
         return Err("actual selected original robot support profile/import differs".into());
     }
     if profiles.generator_terms().is_some()&&mode!=AuthorityMode::NormalSolo
+        &&!(mode==AuthorityMode::NormalHost&&profiles.hd_combined_generator_network_selected())
         ||!witness.confirmed_generator_profile(forest,profiles.generator_terms()){
-        return Err("actual selected original gas generator profile/import differs or is not Solo".into());
+        return Err("actual selected original gas generator profile/import or authority differs".into());
     }
     if research.is_some_and(|r|r.rank(global_research::ResearchTrack::Robotics)>0)
         &&(mode!=AuthorityMode::NormalSolo||profiles.industry.is_none()||!witness.confirmed_robot_consumer(forest)){

@@ -1,4 +1,4 @@
-//! V17 one actual native combined lifecycle. The station and industry own
+//! V17/V19 one actual native combined lifecycle. The station and industry own
 //! their real roots; this coordinator only joins current typed witnesses and
 //! calls the existing authenticated core release/ACK/Grant once. No V16
 //! fallback, guessed topology, second wallet, or fabricated dynamic robot state.
@@ -21,6 +21,28 @@ use crate::{
 #[derive(Resource)]
 pub(super) struct CombinedGuestTerms(pub(super) HdCombinedGuestTerms);
 const BODY_RADIUS_M:f64=0.30;
+/// Independently selected actual source on both roles. A changed, removed,
+/// or merely expected-but-unloaded original never authorizes a scene lease.
+fn generator_binding_current(world:&World,play:&NativeSessionPlay,expected:Option<FrozenGasGeneratorTerms>)->bool{
+    // Full pin/profile proof is required at cold startup, placement and
+    // checkpoint; ongoing frame reads retain the verified immutable source
+    // and rely on its asset-event invalidation + actual current geometry.
+    // Do not rehash the entire selected layout and read the asset on each
+    // dynamic frame. The independent physical scene owns the current world.
+    native_industry_scene::combined_generator_binding(&play.bridge,expected)&&match expected{
+        None=>native_industry_scene::generator_profile_matches(world,play.bridge.profile().identity(),None),
+        Some(terms)=>native_industry_scene::generator_loaded_source_current(world,&play.root,terms),
+    }
+}
+fn host_generator_binding(world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner)->bool{
+    generator_binding_current(world,play,owner.generator_terms())
+        &&owner.industry().is_some_and(|i|i.generator_enabled()==owner.generator_terms().is_some())
+        &&(owner.generator_terms().is_none()||owner.robot_power_enabled())
+}
+fn guest_generator_binding(world:&World,play:&NativeSessionPlay,terms:&HdCombinedGuestTerms)->bool{
+    play.bridge.extended_world_identity()==Some(terms.world())
+        &&generator_binding_current(world,play,terms.generator_terms())
+}
 fn selected(world:&World)->bool{world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.bridge.hd_combined_network_terms().is_some())}
 fn body_blocked(world:&World,foot:DVec3,height:f64)->bool{
     let Some(up)=foot.try_normalize()else{return true;};
@@ -78,7 +100,8 @@ impl NativeDynamicRead{
     fn host(world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner)->Result<Option<Self>,String>{
         let Some((id,source,time,object))=Self::stamp(play)else{return Ok(None);};
         let bridge=&play.bridge;
-        if bridge.role()!=SessionRole::Host||owner.world_identity()!=id||owner.fault().is_some(){return Err("foreign actual V17 Host dynamic authority".into());}
+        if bridge.role()!=SessionRole::Host||owner.world_identity()!=id||owner.fault().is_some(){return Err("foreign actual combined Host dynamic authority".into());}
+        if !host_generator_binding(world,play,owner){return Ok(None);}
         let fleet=world.get_resource::<fleet::Fleet>().ok_or("actual V17 Host Fleet missing")?;
         let bank=world.get_resource::<VerifiedHdFleetModelBank>().ok_or("actual V17 Host original Fleet bank missing")?;
         let gate=world.get_resource::<native_fleet::NativeFleetFrame>().ok_or("actual V17 Host Fleet binding missing")?;
@@ -99,6 +122,7 @@ impl NativeDynamicRead{
         let bridge=&play.bridge;
         if bridge.role()!=SessionRole::Guest||id!=terms.world()||world.contains_resource::<ExtendedSessionOwner>()||world.contains_resource::<fleet::Fleet>()||bridge.economy().is_some(){
             return Err("foreign actual V17 Guest dynamic authority".into());}
+        if !guest_generator_binding(world,play,terms){return Ok(None);}
         let (Some(c),Some(packet),Some(pilot),Some(robots))=(static_read.candidate(bridge),dynamic.candidate(bridge,static_read),
             world.get_resource::<Pilot>(),world.get_resource::<native_robots::RobotPresentation>())else{return Ok(None);};
         // Actual current measured V6 hull or actual explicit no-chassis.
@@ -217,6 +241,8 @@ fn required(world:&World)->Result<(),String>{
 /// their existing mutations, then restored before the immutable proof read.
 fn sync_host(world:&mut World,phase:HostPhase<'_>)->Result<Option<CombinedStationPhysicalRead>,String>{
     required(world)?;if !world.contains_resource::<ExtendedSessionOwner>(){return Err("actual V17 Host owner missing".into());}
+    if !host_generator_binding(world,world.resource::<NativeSessionPlay>(),world.resource::<ExtendedSessionOwner>()){
+        return Err("actual selected combined Host generator source unavailable or changed".into());}
     world.resource_scope(|w,play:Mut<NativeSessionPlay>|w.resource_scope(|w,owner:Mut<ExtendedSessionOwner>|{
         let station=w.resource_scope(|w,mut stations:Mut<CombinedStationScene>|w.resource_scope(|w,mut view:Mut<WorldView>|match phase{
             HostPhase::Pending=>stations.sync_host_pending(w,&mut view,&play,&owner),
@@ -246,6 +272,9 @@ pub(super) fn stage_guest_dynamic(world:&mut World){
     if !selected(world)||world.get_resource::<NativeSessionPlay>().is_none_or(|p|p.bridge.role()!=SessionRole::Guest)
         ||!world.contains_resource::<CombinedGuestTerms>()||!world.contains_resource::<GuestHdCombinedTopologyRead>()
         ||!world.contains_resource::<native_robots::RobotPresentation>(){return;}
+    if !guest_generator_binding(world,world.resource::<NativeSessionPlay>(),&world.resource::<CombinedGuestTerms>().0){
+        let _=revoke(world);return;
+    }
     let result=world.resource_scope(|w,mut play:Mut<NativeSessionPlay>|w.resource_scope(|w,mut read:Mut<GuestHdCombinedTopologyRead>|{
         read.sync(&mut play.bridge)?;
         w.resource_scope(|w,terms:Mut<CombinedGuestTerms>|{
@@ -271,6 +300,8 @@ fn sync_guest(world:&mut World)->Result<Option<CombinedStationPhysicalRead>,Stri
     if !world.contains_resource::<CombinedGuestTerms>()||!world.contains_resource::<GuestHdCombinedTopologyRead>()
         ||world.contains_resource::<ExtendedSessionOwner>()||world.contains_resource::<fleet::Fleet>(){
         return Err("actual V17 Guest read-only terms/scene missing".into());}
+    if !guest_generator_binding(world,world.resource::<NativeSessionPlay>(),&world.resource::<CombinedGuestTerms>().0){
+        return Err("actual selected combined Guest generator source unavailable or changed".into());}
     world.resource_scope(|w,mut play:Mut<NativeSessionPlay>|w.resource_scope(|w,mut read:Mut<GuestHdCombinedTopologyRead>|{
         read.sync(&mut play.bridge)?;
         let station=w.resource_scope(|w,mut stations:Mut<CombinedStationScene>|w.resource_scope(|w,mut view:Mut<WorldView>|
@@ -397,7 +428,7 @@ pub(super) fn current_static_ready(world:&World,play:&NativeSessionPlay)->bool{
             // Actual topology may already be physically current while a
             // real peer ACK/Grant is pending. Keep the sole Host poll alive;
             // the lower authenticated gate still denies ungranted input.
-            if play.bridge.hd_combined_station_rebind_pending().is_some(){return false;}
+            if play.bridge.hd_combined_station_rebind_pending().is_some()||!host_generator_binding(world,play,owner){return false;}
             match owner.pending_hd_combined_topology_native_request(&play.bridge){
                 Ok(Some(request))=>stations.current_host_request(world,view,play,owner,&request)
                     .is_some_and(|s|industry.current_host_request(world,play,owner,&request,&s).is_some()),
@@ -406,8 +437,8 @@ pub(super) fn current_static_ready(world:&World,play:&NativeSessionPlay)->bool{
             }
         },
         SessionRole::Guest=>{
-            let Some(read)=world.get_resource::<GuestHdCombinedTopologyRead>()else{return false;};
-            play.bridge.guest_industry_topology_control_ready()&&stations.current_guest(world,view,play,read)
+            let (Some(read),Some(terms))=(world.get_resource::<GuestHdCombinedTopologyRead>(),world.get_resource::<CombinedGuestTerms>())else{return false;};
+            guest_generator_binding(world,play,&terms.0)&&play.bridge.guest_industry_topology_control_ready()&&stations.current_guest(world,view,play,read)
                 .is_some_and(|s|industry.current_guest(world,play,read,&s).is_some())
         },SessionRole::Solo=>false,
     }
@@ -419,6 +450,7 @@ pub(super) fn current_static_ready(world:&World,play:&NativeSessionPlay)->bool{
 pub(super) fn current_host_dynamic_motion_ready(world:&World,play:&NativeSessionPlay)->bool{
     if play.bridge.role()!=SessionRole::Host||play.bridge.hd_combined_network_terms().is_none(){return false;}
     let Some(owner)=world.get_resource::<ExtendedSessionOwner>()else{return false;};
+    if !host_generator_binding(world,play,owner){return false;}
     let (Some(robots),Some(pilot),Some(frost),Some(presentation))=(owner.industry().map(|i|i.robots().robots()),
         world.get_resource::<Pilot>(),play.bridge.surface(),world.get_resource::<native_robots::RobotPresentation>())else{return false;};
     presentation.combined_rows_current(world,pilot.frame,frost,robots,false)
@@ -514,7 +546,7 @@ impl<'a> LiveCheckpointWitness<'a>{
         let view=world.get_resource::<WorldView>().ok_or("actual V17 checkpoint terrain unavailable")?;
         let stations=world.get_resource::<CombinedStationScene>().ok_or("actual V17 checkpoint Station source unavailable")?;
         let plan=native_homebase::ready_plan_with_owner(world,&play.bridge,owner).ok_or("actual V17 checkpoint original Base unavailable")?;
-        if play.bridge.role()!=SessionRole::Host||!current_static_ready(world,play)||owner.generator_terms().is_some()
+        if play.bridge.role()!=SessionRole::Host||!current_static_ready(world,play)||!host_generator_binding(world,play,owner)
             ||owner.jetpack_owned()&&owner.jetpack_thrust()!=Some(0.){
             return Err("actual V17 checkpoint requires current settled local topology".into());}
         let dynamic=NativeDynamicRead::host(world,play,owner)?.ok_or("actual V17 checkpoint dynamic original rows unavailable")?;
@@ -536,13 +568,19 @@ impl ExtendedSceneWitness for LiveCheckpointWitness<'_>{
     fn confirmed_saved_field(&self,id:GasFieldId,ground:DVec3,frost:&FrostSurface)->bool{self.detached.confirmed_saved_field(id,ground,frost)}
     fn confirmed_saved_building(&self,b:&Building,link:Option<DVec3>,frost:&FrostSurface)->bool{self.detached.confirmed_saved_building(b,link,frost)}
     fn confirmed_saved_building_links(&self,b:&Building,links:BuildLinks,rows:&std::collections::BTreeMap<BuildingId,Building>,frost:&FrostSurface)->bool{
-        links.legacy().is_some()&&self.detached.confirmed_saved_building_links(b,links,rows,frost)
+        // Old V17 still cannot admit a two-link generator. Selected V19
+        // delegates the exact candidate links to actual detached geometry;
+        // never infer another source or collapse it into the legacy link.
+        (links.legacy().is_some()||self.owner.generator_terms().is_some())
+            &&self.detached.confirmed_saved_building_links(b,links,rows,frost)
     }
     fn confirmed_saved_topology(&self,buildings:&[Building],frost:&FrostSurface)->bool{self.detached.confirmed_saved_topology(buildings,frost)}
     fn confirmed_scanner_catalogue(&self,forest:&ForestWorldIdentity)->bool{self.detached.confirmed_scanner_catalogue(forest)}
     fn confirmed_robot_consumer(&self,forest:&ForestWorldIdentity)->bool{self.detached.confirmed_robot_consumer(forest)}
     fn confirmed_robot_support_profile(&self,forest:&ForestWorldIdentity,expected:Option<&FrozenRobotTrackProfile>)->bool{self.detached.confirmed_robot_support_profile(forest,expected)}
-    fn confirmed_generator_profile(&self,forest:&ForestWorldIdentity,expected:Option<FrozenGasGeneratorTerms>)->bool{expected.is_none()&&self.detached.confirmed_generator_profile(forest,expected)}
+    fn confirmed_generator_profile(&self,forest:&ForestWorldIdentity,expected:Option<FrozenGasGeneratorTerms>)->bool{
+        expected==self.owner.generator_terms()&&self.detached.confirmed_generator_profile(forest,expected)
+    }
     fn confirmed_saved_robot_topology(&self,robots:&std::collections::BTreeMap<RobotId,Robot>,buildings:&std::collections::BTreeMap<BuildingId,Building>,frost:&FrostSurface)->bool{
         self.detached.confirmed_saved_robot_topology(robots,buildings,frost)
     }
@@ -554,13 +592,13 @@ impl ExtendedSceneWitness for LiveCheckpointWitness<'_>{
         self.detached.confirmed_detached_station_source(stage,selection,frost)
     }
     fn confirmed_combined_station_industry(&self,read:&CombinedStationIndustryRead<'_>)->bool{
-        read.generator_terms.is_none()&&self.detached.confirmed_combined_station_industry(read)
+        read.generator_terms==self.owner.generator_terms()&&self.detached.confirmed_combined_station_industry(read)
     }
     fn confirmed_live_combined_station_industry(&self,read:&CombinedStationIndustryRead<'_>)->bool{
         let Some(actual)=self.owner.industry()else{return false;};
         read.world==self.station.world()&&read.source_sequence==self.station.source()&&read.confirmed_frame==self.station.frame()
             &&std::ptr::eq(read.buildings,actual.supply().buildings())&&std::ptr::eq(read.fields,actual.supply().revealed_fields())
-            &&std::ptr::eq(read.robots,actual.robots().robots())&&read.generator_terms.is_none()
+            &&std::ptr::eq(read.robots,actual.robots().robots())&&read.generator_terms==self.owner.generator_terms()
             &&self.dynamic.same(&self.play.bridge)&&self.dynamic.rows.as_ref().is_some_and(|rows|rows.len()==read.robots.len()
                 &&rows.iter().zip(read.robots).all(|(r,(id,robot))|r.id==id.0
                     &&r.ground.to_array().map(f64::to_bits)==robot.ground.to_array().map(f64::to_bits)

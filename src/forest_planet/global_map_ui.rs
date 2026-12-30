@@ -6,7 +6,7 @@ use crate::{
         FROST_ICON_ID, GlobalMapAdapter, GlobalMapFrame, HOMEBASE_ICON_ID, MAP_ICON_ID, MapBearing,
         MapFrostProbe, MapPlayerPose,
     },
-    layout::{RoadKind, VillageId},
+    layout::{RoadKind, RoadSegment, VillageId},
     progression::{AreaUnits,ProgressWorldId},
     thaw::FrostSurface,
 };
@@ -28,7 +28,15 @@ const MINT: [u8; 4] = [168, 229, 199, 255];
 const W: u32 = 768;
 const H: u32 = 384;
 const R: f64 = 172.;
-const MAX_DRAW_ROADS: usize = 16_384;
+// Preserve the original small/legacy map pixels exactly. Dense actual
+// E289 layouts may use the adapter's full already-validated graph bound.
+const LEGACY_DRAW_ROADS: usize = 16_384;
+const MAX_DENSE_SOURCE_ROADS: usize = 6 * 128 * 128 * 4;
+const MAP_PIXELS: usize = W as usize * H as usize;
+// layout::inspect_edge limits each actual short spherical road arc to
+// 0.4 radians. Orthographic projection is non-expansive, so even after
+// rounding both endpoints an individual clipped segment is at most 72 px.
+const MAX_DENSE_SEGMENT_PIXELS: i32 = 72;
 const UPDATE_S: f32 = 0.25;
 fn color(c: [u8; 4]) -> Color {
     Color::srgb_u8(c[0], c[1], c[2])
@@ -200,6 +208,133 @@ impl Hemisphere {
         let edge = self.project(front);
         Some((front_end, edge))
     }
+    /// Dense paths need no repeated great-circle bisection. The positive
+    /// chord combination lands in the plane of this exact short arc and on
+    /// the horizon; normalizing preserves the same spherical intersection.
+    /// Both real endpoints on the rear side never create a visible edge.
+    fn dense_segment(self,a:DVec3,b:DVec3)->Option<(DVec2,DVec2)>{
+        let da=self.front.dot(a);let db=self.front.dot(b);
+        let av=da>=-1e-12;let bv=db>=-1e-12;
+        if !av&&!bv{return None;}
+        if av&&bv{return Some((self.project(a),self.project(b)));}
+        let (front,back,df,dk)=if av{(a,b,da,db)}else{(b,a,db,da)};
+        // The visibility tolerance is deliberately the legacy convention.
+        let edge=if df<=0.{front}else{(front*(-dk)+back*df).try_normalize()?};
+        Some((self.project(front),self.project(edge)))
+    }
+}
+/// Packed actual projected segment, never a graph shortcut or join between
+/// different edges. Pixel endpoint IDs fit 19 bits each. Kind 0 is Country
+/// Lane, so sorting by this key keeps its priority for an identical pair.
+fn dense_pixel_index(p:DVec2)->Result<usize,String>{
+    if !p.is_finite(){return Err("non-finite dense map road projection".into());}
+    let (x,y)=(p.x.round(),p.y.round());
+    if x<0.||x>=f64::from(W)||y<0.||y>=f64::from(H){
+        return Err("dense map road lies outside the projection".into());
+    }
+    Ok(y as usize*W as usize+x as usize)
+}
+fn dense_segment_key(a:DVec2,b:DVec2,kind:RoadKind)->Result<u64,String>{
+    let a=dense_pixel_index(a)?;let b=dense_pixel_index(b)?;
+    let xy=|p:usize|((p%W as usize)as i32,(p/W as usize)as i32);
+    let ((ax,ay),(bx,by))=(xy(a),xy(b));
+    if (ax-bx).abs().max((ay-by).abs())>MAX_DENSE_SEGMENT_PIXELS{
+        return Err("dense map segment exceeds actual short road arc bound".into());
+    }
+    let low=a.min(b) as u64;let high=a.max(b) as u64;
+    let foot=match kind{RoadKind::CountryLane=>0,RoadKind::Footpath=>1};
+    Ok(((low*MAP_PIXELS as u64+high)<<1)|foot)
+}
+fn stamp_dense_pixel(mask:&mut [u8],x:i32,y:i32,class:u8){
+    if x>=0&&y>=0&&x<W as i32&&y<H as i32{
+        let at=y as usize*W as usize+x as usize;
+        mask[at]=mask[at].max(class);
+    }
+}
+fn draw_dense_segment(mask:&mut [u8],key:u64){
+    let pair=key>>1;
+    let low=(pair/MAP_PIXELS as u64)as usize;let high=(pair%MAP_PIXELS as u64)as usize;
+    let (mut x,mut y)=((low%W as usize)as i32,(low/W as usize)as i32);
+    let (end_x,end_y)=((high%W as usize)as i32,(high/W as usize)as i32);
+    let class=if key&1==0{2}else{1}; // immutable Country Lane precedence
+    let dx=(end_x-x).abs();let dy=-(end_y-y).abs();
+    let sx=if x<end_x{1}else{-1};let sy=if y<end_y{1}else{-1};
+    let mut error=dx+dy;
+    // Integer Bresenham over one actual rounded, horizon-clipped segment.
+    // The exact segment's footprint is unioned into a fixed pixel mask, not
+    // shortened, thickened into a new route, or bridged to another edge.
+    loop{
+        stamp_dense_pixel(mask,x,y,class);
+        if class==2{
+            for (ox,oy) in [(-1,0),(1,0),(0,-1),(0,1)]{stamp_dense_pixel(mask,x+ox,y+oy,class);}
+        }
+        if x==end_x&&y==end_y{break;}
+        let twice=2*error;
+        if twice>=dy{error+=dy;x+=sx;}
+        if twice<=dx{error+=dx;y+=sy;}
+    }
+}
+#[derive(Clone,Copy,Debug,PartialEq)]
+struct DenseRoadKey{
+    world:ProgressWorldId,pose:MapPlayerPose,adapter_address:usize,roads_address:usize,roads_len:usize,
+}
+impl DenseRoadKey{
+    fn new(adapter:&GlobalMapAdapter,pose:MapPlayerPose)->Self{
+        // Non-dereferenced addresses are a witness of this one immutable
+        // live adapter instance and its private road allocation. The native
+        // controller owns it until session teardown, and closes/resets this
+        // map before replacement. Cache never survives a close/reopen.
+        let roads=adapter.roads();
+        Self{world:adapter.world(),pose,adapter_address:adapter as *const GlobalMapAdapter as usize,
+            roads_address:roads.as_ptr() as usize,roads_len:roads.len()}
+    }
+}
+struct DenseRoadLayer{key:DenseRoadKey,pixels:Box<[u8]>,visible_edges:usize}
+impl DenseRoadLayer{
+    fn build(adapter:&GlobalMapAdapter,pose:MapPlayerPose)->Result<Self,String>{
+        let (pixels,visible_edges)=project_dense_roads(adapter.roads(),pose)?;
+        Ok(Self{key:DenseRoadKey::new(adapter,pose),pixels,visible_edges})
+    }
+    fn paint_hemisphere(&self,data:&mut [u8],h:Hemisphere){
+        // Front/back discs occupy separate halves. Keep the existing paint
+        // order: roads above thaw samples, beneath all actual village markers.
+        let side=if h.center.x<f64::from(W)/2.{0}else{W as usize/2};
+        for y in 0..H as usize{
+            let begin=y*W as usize+side;
+            for (offset,&class) in self.pixels[begin..begin+W as usize/2].iter().enumerate(){
+                let colour=match class{1=>MUTED,2=>RUST,_=>continue};
+                let at=(begin+offset)*4;data[at..at+4].copy_from_slice(&colour);
+            }
+        }
+    }
+}
+fn project_dense_roads(roads:&[RoadSegment],pose:MapPlayerPose)->Result<(Box<[u8]>,usize),String>{
+    // Adapter's actual graph is already bounded. Each edge has at most two
+    // hemisphere parts: <=786,432 packed u64s (~6 MiB temporary), and the
+    // retained coverage is exactly 768x384 bytes (~288 KiB), independent of
+    // planet ice raster or travel range. No arbitrary truncation/sampling.
+    if roads.len()>MAX_DENSE_SOURCE_ROADS{return Err("dense map road geometry exceeds actual adapter bound".into());}
+    let mut keys=Vec::with_capacity(2*roads.len());
+    let hemis=Hemisphere::pair(pose);
+    let min_dot=0.4_f64.cos()-1e-10;
+    for road in roads{
+        if !road.start.is_finite()||!road.end.is_finite()
+            ||!road.start.is_normalized()||!road.end.is_normalized()
+            ||road.start.dot(road.end)<min_dot{
+            return Err("foreign dense map short road arc".into());
+        }
+        for h in hemis{
+            if let Some((a,b))=h.dense_segment(road.start,road.end){
+                keys.push(dense_segment_key(a,b,road.kind)?);
+            }
+        }
+    }
+    let visible_edges=keys.len(); // still count every real visible edge/part
+    keys.sort_unstable();
+    keys.dedup_by_key(|key|*key>>1); // same undirected pair only; country first
+    let mut pixels=vec![0u8;MAP_PIXELS].into_boxed_slice();
+    for key in keys{draw_dense_segment(&mut pixels,key);}
+    Ok((pixels,visible_edges))
 }
 fn pixel(data: &mut [u8], x: i32, y: i32, c: [u8; 4]) {
     if x >= 0 && y >= 0 && x < W as i32 && y < H as i32 {
@@ -242,21 +377,33 @@ pub fn rasterize(
     frame: &GlobalMapFrame,
     probes: &[MapFrostProbe],
 ) -> Result<MapRaster, String> {
+    let mut dense=None;
+    rasterize_with_dense_cache(adapter,frame,probes,&mut dense)
+}
+fn rasterize_with_dense_cache(
+    adapter:&GlobalMapAdapter,frame:&GlobalMapFrame,probes:&[MapFrostProbe],
+    dense:&mut Option<DenseRoadLayer>,
+)->Result<MapRaster,String>{
     if frame.story.world != adapter.world()
         || frame.homebase.direction!=adapter.homebase_direction()||frame.homebase.village!=adapter.homebase_village()
         || frame.villages.len() != adapter.villages().len()
-        || adapter.roads().len() > MAX_DRAW_ROADS
+        || adapter.roads().len() > MAX_DENSE_SOURCE_ROADS
         || probes.len() > crate::global_map_adapter::MAX_MAP_PROBES
     {
         return Err("map frame or geometry outside verified render budget".into());
     }
     let p = MapPlayerPose::new(frame.player.direction, frame.player.heading)?;
+    if adapter.roads().len()>LEGACY_DRAW_ROADS{
+        let key=DenseRoadKey::new(adapter,p);
+        if dense.as_ref().is_none_or(|layer|layer.key!=key){*dense=Some(DenseRoadLayer::build(adapter,p)?);}
+    }else{*dense=None;}
     let hemis = Hemisphere::pair(p);
     let mut data = vec![0; W as usize * H as usize * 4];
     for px in data.chunks_exact_mut(4) {
         px.copy_from_slice(&PAPER);
     }
     let mut stats = MapRasterStats::default();
+    if let Some(layer)=dense.as_ref(){stats.road_segments=layer.visible_edges;}
     let mut markers = Vec::new();
     let mut standalone_homebase_pixels=Vec::with_capacity(2);
     for h in hemis {
@@ -273,24 +420,26 @@ pub fn rasterize(
                 stats.thaw_probes += 1;
             }
         }
-        for r in adapter.roads() {
-            if let Some((a, b)) = h.segment(r.start, r.end) {
-                let c = match r.kind {
-                    RoadKind::CountryLane => RUST,
-                    RoadKind::Footpath => MUTED,
-                };
-                line(
-                    &mut data,
-                    a,
-                    b,
-                    c,
-                    if r.kind == RoadKind::CountryLane {
-                        1
-                    } else {
-                        0
-                    },
-                );
-                stats.road_segments += 1;
+        if let Some(layer)=dense.as_ref(){
+            layer.paint_hemisphere(&mut data,h);
+        }else{
+            // The <=16,384 road historical branch remains pixel-identical,
+            // including projection bisection, line sampling and draw order.
+            for r in adapter.roads() {
+                if let Some((a, b)) = h.segment(r.start, r.end) {
+                    let c = match r.kind {
+                        RoadKind::CountryLane => RUST,
+                        RoadKind::Footpath => MUTED,
+                    };
+                    line(
+                        &mut data,
+                        a,
+                        b,
+                        c,
+                        if r.kind == RoadKind::CountryLane {1} else {0},
+                    );
+                    stats.road_segments += 1;
+                }
             }
         }
         for (v, anchor) in frame.villages.iter().zip(adapter.villages()) {
@@ -537,6 +686,9 @@ pub struct GlobalMapUi {
     language: MapUiLanguage,
     close_hint: Option<String>,
     last_raster: Option<MapRaster>,
+    // Dense roads are presentation-only. World/pose + the same live
+    // immutable adapter allocation gate reuse between 0.25s refreshes.
+    dense_roads:Option<DenseRoadLayer>,
     // At most one local annotation, valid only for this open map lifetime.
     local_ping:Option<LocalMapPing>,
 }
@@ -662,6 +814,7 @@ impl GlobalMapUi {
             language: MapUiLanguage::German,
             close_hint: None,
             last_raster: None,
+            dense_roads:None,
             local_ping:None,
         })
     }
@@ -718,6 +871,7 @@ impl GlobalMapUi {
             self.open = open;
             self.elapsed = UPDATE_S;
             self.last_raster = None;
+            self.dense_roads=None;
             self.local_ping=None;
             // Never reopen displaying a stale frame from the previous world.
             if let Some(mut n) = world.get_mut::<Node>(self.root) {
@@ -812,6 +966,7 @@ impl GlobalMapUi {
             MapUiAssetState::Pending => {
                 self.elapsed = UPDATE_S;
                 self.last_raster = None;
+                self.dense_roads=None;
                 if let Some(mut n) = world.get_mut::<Node>(self.root) {
                     n.display = Display::None;
                 }
@@ -819,6 +974,13 @@ impl GlobalMapUi {
             }
         }
         if self.local_ping.is_some_and(|p|p.world!=frame.story.world){self.clear_local_ping();}
+        // Invalidate before the cadence guard, so an actual replacement or
+        // re-oriented display cannot retain a dense projection from another
+        // adapter/pose. Confirmed progress alone does not invalidate roads.
+        let pose=MapPlayerPose::new(frame.player.direction,frame.player.heading)?;
+        if self.dense_roads.as_ref().is_some_and(|layer|layer.key!=DenseRoadKey::new(adapter,pose)){
+            self.dense_roads=None;self.last_raster=None;self.elapsed=UPDATE_S;
+        }
         let l = MapOverlayLayout::for_viewport(viewport)?;
         if self.layout != Some(l) {
             self.apply_layout(world, l);
@@ -833,7 +995,7 @@ impl GlobalMapUi {
         }
         self.elapsed = 0.;
         let probes = adapter.frost_probes(surface)?;
-        let mut raster = rasterize(adapter, frame, &probes)?;
+        let mut raster = rasterize_with_dense_cache(adapter,frame,&probes,&mut self.dense_roads)?;
         if let Some(ping)=self.local_ping{draw_local_ping(&mut raster,ping);}
         {
             let mut images = world
@@ -1076,6 +1238,50 @@ mod map_ui_tests {
         let old_uv=uv(front.project(DVec3::new(0.4,0.,0.916515138991168).normalize()));
         assert!(rotated.direction_at(old_uv).unwrap().distance(projection.direction_at(old_uv).unwrap())>0.4);
     }
+    fn dense_test_road(id:u64,start:DVec3,end:DVec3,kind:RoadKind)->RoadSegment{
+        RoadSegment{id:crate::layout::RoadId(id),from:crate::layout::NodeId(1),to:crate::layout::NodeId(2),
+            start:start.normalize(),end:end.normalize(),kind,half_width_m:1.0,
+            length_m:1.0,sampled_max_grade_deg:0.,sampled_max_surface_slope_deg:0.,sampled_min_elevation_m:0.}
+    }
+    #[test]
+    fn dense_real_pairs_deduplicate_above_legacy_cap_and_country_precedes(){
+        let pose=MapPlayerPose::new(DVec3::Z,DVec3::Y).unwrap();
+        let a=DVec3::new(-0.2,0.,1.);let b=DVec3::new(-0.12,0.,1.);
+        let foot=dense_test_road(1,a,b,RoadKind::Footpath);
+        let country=dense_test_road(2,b,a,RoadKind::CountryLane);
+        // Deliberate source-only projection stress: many already-validated
+        // short pairs collapse to the same visible pixels. This is not a
+        // synthetic graph replacing acceptance of a real Large layout.
+        let mut many=vec![foot;LEGACY_DRAW_ROADS+1];many.push(country);
+        let (mask,count)=project_dense_roads(&many,pose).unwrap();
+        let (expected,only_count)=project_dense_roads(&[country],pose).unwrap();
+        assert_eq!(count,many.len());assert_eq!(only_count,1);
+        assert_eq!(mask,expected);assert!(mask.iter().any(|&v|v==2));assert!(mask.iter().all(|&v|v!=1));
+        assert_eq!(mask.len(),MAP_PIXELS);
+        let (reversed,count)=project_dense_roads(&[country,foot],pose).unwrap();
+        assert_eq!(count,2);assert_eq!(reversed,expected);
+    }
+    #[test]
+    fn dense_only_actual_clipped_segments_no_cross_gutter_or_shortcut(){
+        let pose=MapPlayerPose::new(DVec3::Z,DVec3::Y).unwrap();
+        let crossing=dense_test_road(1,DVec3::new(1.,0.02,0.10),DVec3::new(1.,0.02,-0.10),RoadKind::CountryLane);
+        let left=dense_test_road(2,DVec3::new(-0.38,0.,1.),DVec3::new(-0.30,0.,1.),RoadKind::Footpath);
+        let right=dense_test_road(3,DVec3::new(0.30,0.,1.),DVec3::new(0.38,0.,1.),RoadKind::Footpath);
+        let (mask,count)=project_dense_roads(&[left,crossing,right],pose).unwrap();
+        assert_eq!(count,4); // two real visible pieces of one horizon edge
+        let hemis=Hemisphere::pair(pose);
+        for h in hemis{
+            let (a,b)=h.dense_segment(crossing.start,crossing.end).unwrap();
+            let (old_a,old_b)=h.segment(crossing.start,crossing.end).unwrap();
+            assert!(a.distance(old_a)<1e-6&&b.distance(old_b)<1e-5);
+            let at=dense_pixel_index(b).unwrap();assert_eq!(mask[at],2);
+        }
+        let center=dense_pixel_index(hemis[0].center).unwrap();
+        assert_eq!(mask[center],0); // no invented bridge from left to right
+        assert!((0..H as usize).all(|y|mask[y*W as usize+W as usize/2]==0));
+        let bad=dense_test_road(9,DVec3::X,-DVec3::X,RoadKind::CountryLane);
+        assert!(project_dense_roads(&[bad],pose).is_err());
+    }
     #[test]
     fn actual_confirmed_map_native_overlay_pixels_labels_safe_layout_and_guest() {
         let terrain = ForestTerrain::new(42, 2000.).unwrap();
@@ -1110,6 +1316,15 @@ mod map_ui_tests {
         let mut adapter = GlobalMapAdapter::new(&layout, &frost, &settings, 17).unwrap();
         let pose = MapPlayerPose::new(home.direction, home.access_heading).unwrap();
         let first = adapter.host_frame(&frost, &story, pose).unwrap();
+        // The dense cache key excludes progress/source frontier, but cannot
+        // be reused across a different immutable adapter or body orientation.
+        let same=DenseRoadKey::new(&adapter,pose);
+        assert_eq!(same,DenseRoadKey::new(&adapter,pose));
+        let other_pose=MapPlayerPose::new(home.direction,-home.access_heading).unwrap();
+        assert_ne!(same,DenseRoadKey::new(&adapter,other_pose));
+        let second_adapter=GlobalMapAdapter::new(&layout,&frost,&settings,17).unwrap();
+        assert_ne!(same,DenseRoadKey::new(&second_adapter,pose));
+        drop(second_adapter);
         let probes = adapter.frost_probes(&frost).unwrap();
         let before = rasterize(&adapter, &first, &probes).unwrap();
         assert!(before.projection.matches(&first));
@@ -1327,7 +1542,11 @@ mod map_ui_tests {
         assert_eq!(w.get::<Text>(ui.texts[4]).unwrap().0, english.legend);
         assert_eq!(ui.layout(), Some(wide));
         let icon_entities = check_loaded_assets(w, &ui, &asset_root);
+        // Lifecycle-only witness: even a populated dense-layer cache must
+        // never survive explicit close or a later adapter/rejoin lifetime.
+        ui.dense_roads=Some(DenseRoadLayer{key:DenseRoadKey::new(&adapter,pose),pixels:vec![0;MAP_PIXELS].into_boxed_slice(),visible_edges:0});
         ui.set_open(w, false);
+        assert!(ui.dense_roads.is_none());
         assert_eq!(w.get::<Node>(ui.root).unwrap().display, Display::None);
         assert!(
             !ui.refresh(w, &adapter, &frost, &frame, Vec2::new(1280., 720.), 1.)

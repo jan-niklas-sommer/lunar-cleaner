@@ -48,6 +48,39 @@ function Read-RobotPower([string]$Source) {
     if($tables -ne 1){throw 'Expected one canonical waldflotte table.'}
     return $active
 }
+# This is a package presence guard, not a second gameplay settings parser.
+# Actual ranges, geometry and the complete TOML are validated by PlanetSizeProfiles.
+function Assert-SelectedSizeTable([string]$Source) {
+    $expected=@('radius_m','face_resolution','graph_face_side','village_count','additional_links','vegetation_subdivisions')
+    $groups=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    $table=''
+    foreach($line in ($Source -split '\r?\n')){
+        if($line -cmatch '^\s*(?:#.*)?$'){continue}
+        if($line -cmatch '^\s*\['){
+            $table=''
+            if($line -cmatch '^\s*\[(waldplanet_sizes(?:\.(?:small|medium|large))?)\]\s*(?:#.*)?$'){
+                $table=$Matches[1]
+                if($groups.ContainsKey($table)){throw 'Duplicate E289 selected planet-size table.'}
+                $groups.Add($table,[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal))
+            }elseif($line -cmatch 'waldplanet_sizes'){throw 'Malformed E289 selected planet-size table.'}
+            continue
+        }
+        if(!$table){continue}
+        if($line -cnotmatch '^\s*([a-z_]+)\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*(?:#.*)?$'){throw 'Malformed E289 selected planet-size entry.'}
+        $key=$Matches[1];$value=$Matches[2]
+        if($table -ceq 'waldplanet_sizes'){
+            if($key -cne 'version' -or $value -cne '1'){throw 'Unsupported E289 planet-size source version.'}
+        }elseif($key -cnotin $expected){throw 'Unknown E289 size term.'}
+        if(!$groups[$table].Add($key)){throw 'Duplicate E289 size term.'}
+    }
+    if($groups.Count -ne 4 -or !$groups.ContainsKey('waldplanet_sizes') -or !$groups['waldplanet_sizes'].Contains('version')){
+        throw 'V19 requires the exact E289 selected size source table.'
+    }
+    foreach($key in @('small','medium','large')){
+        $name='waldplanet_sizes.'+$key
+        if(!$groups.ContainsKey($name) -or $groups[$name].Count -ne $expected.Count){throw 'Incomplete E289 selected size terms.'}
+    }
+}
 try {
     $root=[IO.Path]::GetFullPath($PSScriptRoot)
     No-Reparse $root
@@ -61,14 +94,16 @@ try {
     $tracks=$generator -or $selected -ceq 'CompactCombinedStationJetpackTracksHd'
     $v15=$selected -ceq 'CompactExtendedIndustryV15'
     $v16=$selected -ceq 'CompactExtendedHdNetworkV16'
-    $v17=$selected -ceq 'CompactExtendedHdCombinedV17'
+    $v19=$selected -ceq 'CompactExtendedHdCombinedGeneratorV19'
+    $v17=$v19 -or $selected -ceq 'CompactExtendedHdCombinedV17'
+    $generatorAssets=$generator -or $v19
     if($PSBoundParameters.ContainsKey('HdRemoteMovement') -and !$v16){throw 'Independent HD movement requires the selected HD V16 network candidate.'}
     $network=$v15 -or $v16 -or $v17 -or $selected -ceq 'CompactExtendedNetwork'
-    $hostExtension=if($v17){'forest-globe-compact-extended-host-hd-combined-v17-checkpoint'}elseif($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}elseif($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
+    $hostExtension=if($v19){'forest-globe-compact-extended-host-hd-combined-generator-v19-checkpoint'}elseif($v17){'forest-globe-compact-extended-host-hd-combined-v17-checkpoint'}elseif($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}elseif($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
     if($descriptor.schema -cne 'eisplanet.forest-candidate-profile/v1' -or $manifest.schema -cne 'eisplanet.forest-candidate/v1' -or
        $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $manifest.commit -cne $commit -or
-       $selected -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CompactExtendedHdCombinedV17','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd') -or $manifest.candidate_profile -cne $selected -or
-       $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CompactExtendedIndustryV15|CompactExtendedHdNetworkV16|CompactExtendedHdCombinedV17|CombinedStationJetpackHd|CompactCombinedStationJetpackHd|CompactCombinedStationJetpackTracksHd|CompactCombinedStationJetpackTracksGeneratorHd)-[a-f0-9]{12}$' -or
+       $selected -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CompactExtendedHdCombinedV17','CompactExtendedHdCombinedGeneratorV19','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd','CompactCombinedStationJetpackTracksGeneratorHd') -or $manifest.candidate_profile -cne $selected -or
+       $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CompactExtendedIndustryV15|CompactExtendedHdNetworkV16|CompactExtendedHdCombinedV17|CompactExtendedHdCombinedGeneratorV19|CombinedStationJetpackHd|CompactCombinedStationJetpackHd|CompactCombinedStationJetpackTracksHd|CompactCombinedStationJetpackTracksGeneratorHd)-[a-f0-9]{12}$' -or
        !$id.StartsWith(('ForestCandidate-'+$commit.Substring(0,12)+'-'+$selected+'-'),[StringComparison]::Ordinal) -or
        $manifest.package_id -cne $id -or $descriptor.release_approved -ne $false -or $manifest.release_approved -ne $false -or
        $descriptor.solo_only -ne (!$network) -or $descriptor.entrypoint -cne 'eisplanet.exe' -or $descriptor.asset_root -cne 'runtime-assets'){
@@ -91,6 +126,10 @@ try {
        $balanceSource.Value.sha256 -cne $balanceSha -or $balanceSource.Value.bytes -ne $balanceFile.Length){throw 'Actual fleet configuration differs from sealed package/source inventory.'}
     $balanceText=[IO.File]::ReadAllText($balancePath,[Text.Encoding]::UTF8)
     $robotPower=Read-RobotPower $balanceText
+    if($v19){
+        if(!$robotPower){throw 'V19 requires the actual E288 robot-only power source.'}
+        Assert-SelectedSizeTable $balanceText
+    }
     # The source/runtime digest above already seals this new optional world
     # recipe, including all three typed sizes. Historical packages without
     # the explicit table keep their previous exact slot and environment.
@@ -104,11 +143,11 @@ try {
     }elseif($PSBoundParameters.ContainsKey('PlanetSize')){throw 'This archived candidate predates selectable planet sizes.'}
     if($PlanetSize -cnotin @('small','medium','large')){throw 'Use the exact planet size name.'}
 
-    $robotPowerSlotKey=if($v17){'FOREST_BOOK_COMPACT_ROBOT_POWER_V17_HOST_SLOT'}else{'FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT'}
+    $robotPowerSlotKey=if($v19){'FOREST_BOOK_COMPACT_ROBOT_POWER_V19_HOST_SLOT'}elseif($v17){'FOREST_BOOK_COMPACT_ROBOT_POWER_V17_HOST_SLOT'}else{'FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT'}
     $dRobot=@($descriptor.PSObject.Properties.Name) -ccontains 'robot_only_power'
     $mRobot=@($manifest.PSObject.Properties.Name) -ccontains 'robot_only_power'
     if($robotPower){
-        if((!$generator -and !$v17) -or !$dRobot -or !$mRobot){throw 'E288 fleet configuration needs its matching sealed Generator Solo or V17 capability.'}
+        if((!$generator -and !$v17) -or !$dRobot -or !$mRobot){throw 'E288 fleet configuration needs its matching sealed Generator Solo or combined HD V17/V19 capability.'}
         foreach($row in @($descriptor.robot_only_power,$manifest.robot_only_power)){
             if($null -eq $row){throw 'Missing sealed E288 role selection.'}
             $keys=@($row.PSObject.Properties.Name)
@@ -137,6 +176,7 @@ try {
         if($v15){$expectedCaps+='industry_topology_v15'}
         if($v16){$expectedCaps+='hd_network_v16'}
         if($v17){$expectedCaps+=@('hd_combined_v17','host_slot_key','station','storage_power','jetpack_source','robot_track_recipe','topology_scope')}
+        if($v19){$expectedCaps+='hd_generator_v19'}
         $capRemote=@($cap.PSObject.Properties.Name) -ccontains 'hd_remote_movement_supported'
         $manifestRemote=@($manifestCap.PSObject.Properties.Name) -ccontains 'hd_remote_movement_supported'
         if($capRemote -or $manifestRemote){
@@ -177,12 +217,16 @@ try {
                 foreach($key in @('hd_combined_v17','station','storage_power','jetpack_source')){
                     if($row.$key -isnot [bool] -or !$row.$key){throw 'V17 exact immutable combined capability missing.'}
                 }
+                if($v19 -and ($row.hd_generator_v19 -isnot [bool] -or !$row.hd_generator_v19)){
+                    throw 'V19 exact generator network capability missing.'
+                }
+                $topology=if($v19){'mandatory-original-static-generator-two-link'}else{'mandatory-original-static'}
                 if($row.host_slot_key -cne $v17SlotKey -or
                     $row.robot_track_recipe -cne 'forest-original-tracked-robot-support-v1' -or
-                    $row.topology_scope -cne 'mandatory-original-static' -or $row.guest_equipment -cne 'V10' -or
+                    $row.topology_scope -cne $topology -or $row.guest_equipment -cne 'V10' -or
                     !$row.industry -or !$row.host_fleet_v6){throw 'V17 exact Host role/original source capability differs.'}
             }
-            if($ContinueRole -ceq 'solo'){throw 'Selected HD Combined V17 has only a private Host slot; no Solo fallback.'}
+            if($ContinueRole -ceq 'solo'){throw 'Selected HD Combined V17/V19 has only a private Host slot; no Solo fallback.'}
         }
         if($NetworkScope -cnotin @('local','trusted-lan') -or ($ContinueRole -and $ContinueRole -cnotin @('solo','host'))){throw 'Use exact candidate network scope/continue role.'}
         if($PSBoundParameters.ContainsKey('HostIPv4')){
@@ -236,13 +280,14 @@ try {
     }elseif($dTracks -or $mTracks){throw 'Original robot track capability requires its exact selected profile.'}
     $dGenerator=@($descriptor.PSObject.Properties.Name) -ccontains 'gas_generator'
     $mGenerator=@($manifest.PSObject.Properties.Name) -ccontains 'gas_generator'
-    if($generator){
+    if($generatorAssets){
+        $generatorSlot=if($v19){$robotPowerSlotKey}else{$slotKey}
         if(!$dGenerator -or !$mGenerator -or $null -eq $descriptor.gas_generator -or $null -eq $manifest.gas_generator){throw 'Explicit original generator capability missing.'}
         foreach($v in @($descriptor.gas_generator,$manifest.gas_generator)){
             $keys=@($v.PSObject.Properties.Name)
             if($keys.Count -ne 3 -or @($keys|Where-Object {$_ -cnotin @('recipe','local_only','slot_key')}).Count -or
-                $v.recipe -cne 'forest-stationary-gas-electric-v1' -or $v.local_only -isnot [bool] -or !$v.local_only -or
-                $v.slot_key -cne $slotKey){throw 'Selected original generator recipe/private Solo slot differs.'}
+                $v.recipe -cne 'forest-stationary-gas-electric-v1' -or $v.local_only -isnot [bool] -or $v.local_only -ne (!$v19) -or
+                $v.slot_key -cne $generatorSlot){throw 'Selected original generator recipe/private role slot differs.'}
         }
     }elseif($dGenerator -or $mGenerator){throw 'Original generator capability requires its exact selected profile.'}
     $row=@($manifest.files|Where-Object {$_.path -ceq 'candidate-profile.json'})
@@ -304,11 +349,13 @@ try {
         $assetMeta=Read-SmallJson (Join-Path $assets 'forest/asset-manifest.json') (16MB)
         if($assetMeta.source_commit -cne $commit -or $assetMeta.nature_profile -cne 'owner-hd-candidate' -or
             $assetMeta.tree_source_commit -cne '0f0f728d541ad001b0a14cc68d0cc58eb628e73f' -or
-            (Get-FileHash -LiteralPath (Join-Path $assets 'forest/asset-manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant() -cne $manifest.asset_manifest_sha256 -or
-            @($assetMeta.PSObject.Properties.Name) -ccontains 'generator_profile' -or
+            (Get-FileHash -LiteralPath (Join-Path $assets 'forest/asset-manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant() -cne $manifest.asset_manifest_sha256){
+            throw 'V17/V19 selected original asset manifest/profile differs.'
+        }
+        if(!$v19 -and (@($assetMeta.PSObject.Properties.Name) -ccontains 'generator_profile' -or
             @($assetMeta.files.PSObject.Properties.Name) -ccontains 'assets/models/supply/gasgenerator.glb' -or
-            @($assetMeta.files.PSObject.Properties.Name) -ccontains 'assets/forest-gas-generator.toml'){
-            throw 'V17 selected original asset manifest/profile differs.'
+            @($assetMeta.files.PSObject.Properties.Name) -ccontains 'assets/forest-gas-generator.toml')){
+            throw 'Archived solar-only V17 cannot select original generator assets.'
         }
         foreach($pin in @(@{path='forest/claude/infrastructure/equipment/jetpack_lod0.glb';blob='4a8ff7f8e7066e921b25209c3c022befedbadeed';bytes=299648},
         @{path='forest/claude/infrastructure/equipment/jetpack_lod1.glb';blob='7c66579632a1d73793fc72e4c83d9e89e0fbe0cc';bytes=176172},
@@ -327,7 +374,7 @@ try {
             }
         }
     }
-    if($generator){
+    if($generatorAssets){
         # Only the two original selected inputs: the asset metadata and exact
         # runtime bytes cannot silently select another model or economy recipe.
         $assetMeta=Read-SmallJson (Join-Path $assets 'forest/asset-manifest.json') (16MB)
@@ -456,6 +503,7 @@ try {
         $flags['FOREST_FIELDBOOK_INDUSTRY']=$(if($v15 -or $v17){'1'}else{'0'})
         if($v15){$flags['FOREST_FIELDBOOK_INDUSTRY_TOPOLOGY_V15']='1'}
         if($v17){$flags['FOREST_FIELDBOOK_HD_COMBINED_V17']='1'}
+        if($v19){$flags['FOREST_FIELDBOOK_HD_COMBINED_GENERATOR']='1'}
         if($v16){
             $flags['FOREST_FIELDBOOK_HD_NETWORK_V16']='1'
             if($HdRemoteMovement){

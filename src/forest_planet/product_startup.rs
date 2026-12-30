@@ -4,7 +4,7 @@
 //! descriptor can opt in.
 use std::{env,fs::{self,File,Metadata},io::{ErrorKind,Read},path::{Component,Path,PathBuf}};
 use crate::global_save_adapter::planet_size::{PlanetSize,PlanetSizeProfile,PlanetSizeProfiles};
-use crate::global_extended_checkpoint::{COMPACT_EXTENDED_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION};
+use crate::global_extended_checkpoint::{COMPACT_EXTENDED_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_COMBINED_GENERATOR_V19_CHECKPOINT_EXTENSION};
 #[path="product_platform_folders.rs"]
 mod product_platform_folders;
 
@@ -193,7 +193,7 @@ fn validate_approval(a:&ApprovedProduct)->Result<PlanetSizeProfiles,String>{
         if row.size!=expected_size||sizes.get(expected_size).size()!=expected_size
             ||row.solo.profile==0||row.host.profile==0
             ||row.solo.checkpoint_extension!=COMPACT_EXTENDED_CHECKPOINT_EXTENSION
-            ||row.host.checkpoint_extension!=COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION
+            ||row.host.checkpoint_extension!=COMPACT_EXTENDED_HOST_HD_COMBINED_GENERATOR_V19_CHECKPOINT_EXTENSION
             ||!forest_checkpoint_extension(row.solo.checkpoint_extension)||!forest_checkpoint_extension(row.host.checkpoint_extension)
             ||!row.solo.capabilities.complete()||!row.host.capabilities.complete()
             ||row.solo.capabilities!=reference||row.host.capabilities!=reference{
@@ -514,7 +514,7 @@ mod tests{
             jetpack:true,research:true,progress_stats:true,world_time:true};
         let row=|size,seed,solo,host|ApprovedSizeRoles{size,seed,
             solo:RoleTerms{profile:solo,checkpoint_extension:COMPACT_EXTENDED_CHECKPOINT_EXTENSION,capabilities:caps},
-            host:RoleTerms{profile:host,checkpoint_extension:COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION,capabilities:caps}};
+            host:RoleTerms{profile:host,checkpoint_extension:COMPACT_EXTENDED_HOST_HD_COMBINED_GENERATOR_V19_CHECKPOINT_EXTENSION,capabilities:caps}};
         ApprovedProduct{source_commit:"0123456789abcdef0123456789abcdef01234567",asset_manifest:b"test-only manifest",
             balancing:include_bytes!("../../assets/balancing.toml"),sizes:[
                 row(PlanetSize::Small,42,1,2),row(PlanetSize::Medium,42,3,4),row(PlanetSize::Large,42,5,6),
@@ -559,6 +559,9 @@ mod tests{
         bad.sizes[1].solo.profile=0;assert!(validate_approval(&bad).is_err());
         let mut bad=synthetic_cohort();
         bad.sizes[1].host.checkpoint_extension=COMPACT_EXTENDED_CHECKPOINT_EXTENSION;assert!(validate_approval(&bad).is_err());
+        let mut bad=synthetic_cohort();
+        bad.sizes[1].host.checkpoint_extension="forest-globe-compact-extended-host-hd-combined-v17-checkpoint";
+        assert!(validate_approval(&bad).is_err());
         let mut bad=synthetic_cohort();
         bad.sizes[1].host.capabilities.tree_tag=999;assert!(validate_approval(&bad).is_err());
         let mut bad=synthetic_cohort();

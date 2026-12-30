@@ -1694,6 +1694,13 @@ impl GlobalSessionBridge {
         self.hd_network_scene_selection()?;
         self.story_wire_identity.as_ref()?.hd_combined_network_terms()
     }
+    /// Immutable generator-inclusive V19 selection, never inferred from
+    /// a wire payload, storage stock, native asset path or paid building.
+    pub(crate) fn hd_combined_generator_network_terms(&self)->Option<&[u8]>{
+        self.hd_combined_network_terms()?;
+        self.story_wire_identity.as_ref()?.hd_combined_generator_network_terms()
+    }
+    pub(crate) fn hd_combined_generator_terms(&self)->Option<&[u8]>{self.hd_combined_generator_network_terms()}
     pub(crate) fn hd_combined_host_jetpack_selected(&self)->bool{
         self.role()==SessionRole::Host&&self.hd_combined_network_terms().is_some()
     }

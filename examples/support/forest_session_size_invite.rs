@@ -5,9 +5,10 @@
 use crate::{
     global_save_adapter::{GlobalSaveProfile,planet_size::{PlanetSize,PlanetSizeProfile,PlanetSizeProfiles}},
     preview_coop::{JoinTicket,TransportScope},
+    product_startup::{ProductJoinSource,ProductInviteTarget},
     replica::WorldIdentity,
 };
-use std::{fs::{self,File,Metadata,OpenOptions},io::{Read,Write},path::Path};
+use std::{fs::{self,File,Metadata,OpenOptions},io::{Read,Write},path::{Path,PathBuf}};
 
 const MAGIC: &str = "FOREST_SESSION_JOIN_V2";
 const LEGACY_MAGIC: &str = "FOREST_SESSION_JOIN_V1";
@@ -171,11 +172,45 @@ pub(super) fn read_selected_join_ticket_from_assets(path:&Path,scope:TransportSc
         _=>Err("unknown private join file version".into()),
     }
 }
+/// The normal-product route accepts only an opaque previously checked
+/// Known Folder source. No candidate ENV/HOME resolver, arbitrary path,
+/// file discovery or V1 fallback is permitted. The invitation is still an
+/// untrusted capability hint until the existing canonical Guest constructor
+/// independently freezes the full world identity and authenticates Host.
+pub(super) fn read_product_selected_join_ticket(source:&ProductJoinSource,scope:TransportScope,
+    sizes:&PlanetSizeProfiles)->Result<SelectedJoinTicket,String>{
+    let required=source.size_profile();
+    if sizes.get(required.size())!=required{return Err("selected product invitation uses a foreign local size table".into());}
+    let path=source.revalidate()?.to_path_buf();
+    let before=fs::symlink_metadata(&path).map_err(|_|"private selected product join file unavailable")?;
+    source.check_metadata(&before)?;
+    let mut options=OpenOptions::new();options.read(true);
+    #[cfg(windows)]{use std::os::windows::fs::OpenOptionsExt; options.custom_flags(0x0020_0000);}
+    let file=options.open(&path).map_err(|_|"private selected product join file unavailable")?;
+    let opened=file.metadata().map_err(|_|"private selected product join metadata unavailable")?;
+    source.check_metadata(&opened)?;
+    if !same_file_stamp(&before,&opened){return Err("private selected product join file changed before read".into());}
+    let mut bytes=Vec::new();
+    (&file).take((MAX_BYTES+1) as u64).read_to_end(&mut bytes).map_err(|_|"invalid private selected product join file")?;
+    // Revalidate the actual typed source again before releasing any parsed
+    // capability. Compare both opened handle and current path observations.
+    if source.revalidate()?!=path.as_path(){return Err("private selected product join source changed".into());}
+    let after=fs::symlink_metadata(&path).map_err(|_|"private selected product join file unavailable")?;
+    let opened_after=file.metadata().map_err(|_|"private selected product join metadata unavailable")?;
+    source.check_metadata(&after)?;source.check_metadata(&opened_after)?;
+    if !same_file_stamp(&before,&after)||!same_file_stamp(&before,&opened_after)||bytes.len() as u64!=before.len(){
+        return Err("private selected product join file changed during read".into());
+    }
+    let hint=parse_body(&bytes,scope,sizes)?.ok_or("selected product world requires V2 private invitation")?;
+    source.check_selected_world(hint.size(),hint.seed(),hint.claimed_world().profile)?;
+    Ok(hint)
+}
+
 /// Create the explicit selected-world invitation from current actual Host
 /// authority, not a local size preference or a fabricated profile token.
 /// The exact canonical save profile accompanies the ticket, but clients still
 /// verify their own current complete fingerprint and existing authentication.
-pub(super) fn write_selected_join_ticket(path:&Path,ticket:JoinTicket,profile:&GlobalSaveProfile,expected:WorldIdentity)->Result<(),String>{
+fn validated_selected_body(ticket:JoinTicket,profile:&GlobalSaveProfile,expected:WorldIdentity)->Result<String,String>{
     let size=profile.selected_size().ok_or("selected join invitation requires actual selected world")?;
     let identity=profile.identity();
     if expected!=ticket.world||expected.epoch==0||expected.profile==0||!profile.requires_compact_frost()
@@ -185,11 +220,42 @@ pub(super) fn write_selected_join_ticket(path:&Path,ticket:JoinTicket,profile:&G
     ticket.scope().validate_join(ticket.address)?;
     let body=encode_body(size,identity.seed,identity.layout.recipe_digest,ticket);
     if body.len()>MAX_BYTES{return Err("private selected join envelope exceeds size limit".into());}
+    Ok(body)
+}
+pub(super) fn write_selected_join_ticket(path:&Path,ticket:JoinTicket,profile:&GlobalSaveProfile,expected:WorldIdentity)->Result<(),String>{
+    let body=validated_selected_body(ticket,profile,expected)?;
     let path=super::private_join_path(path)?;
     let mut options=OpenOptions::new();options.write(true).create_new(true);
     #[cfg(unix)]{use std::os::unix::fs::OpenOptionsExt;options.mode(0o600);}
     let mut file=options.open(&path).map_err(|_|"private selected join file could not be created without overwrite")?;
     file.write_all(body.as_bytes()).and_then(|_|file.sync_all()).map_err(|_|"private selected join file write failed".into())
+}
+
+/// Selected approved product write: exact typed one-use target from the
+/// compiled cohort's matching size, seed and Host authority. No environment
+/// resolver and no path chosen from a capability. Existing V1 writer remains
+/// separate. Return only the created filename after a bounded synced write.
+pub(super) fn write_product_selected_join_ticket(target:ProductInviteTarget,ticket:JoinTicket,
+    profile:&GlobalSaveProfile,expected:WorldIdentity)->Result<PathBuf,String>{
+    let size=profile.selected_size().ok_or("actual selected product Host size unavailable")?;
+    target.check_selected_world(size,profile.identity().seed,expected.profile)?;
+    let body=validated_selected_body(ticket,profile,expected)?;
+    let path=target.revalidate()?.to_path_buf();
+    let mut options=OpenOptions::new();options.write(true).create_new(true);
+    #[cfg(unix)]{use std::os::unix::fs::OpenOptionsExt;options.mode(0o600);}
+    #[cfg(windows)]{use std::os::windows::fs::OpenOptionsExt;options.custom_flags(0x0020_0000);}
+    let mut file=options.open(&path).map_err(|_|"private selected product join file could not be created without overwrite")?;
+    file.write_all(body.as_bytes()).and_then(|_|file.sync_all()).map_err(|_|"private selected product join file write failed")?;
+    // The target revalidation is intentionally create-new-only, so after
+    // creation validate the actual opened handle/path without attempting to
+    // use that one-use capability a second time.
+    let opened=file.metadata().map_err(|_|"private selected product join metadata unavailable")?;
+    let actual=fs::symlink_metadata(&path).map_err(|_|"private selected product join metadata unavailable")?;
+    if !same_file_stamp(&opened,&actual)||actual.len()!=body.len() as u64
+        ||fs::canonicalize(&path).ok().as_ref()!=Some(&path){
+        return Err("private selected product join file changed during write".into());
+    }
+    Ok(path)
 }
 
 #[cfg(test)]
@@ -230,7 +296,9 @@ mod tests{
         let terrain=size.terrain(42).unwrap();
         let layout=crate::layout::ForestLayout::new(&terrain,size.layout_settings()).unwrap();
         let profile=crate::global_save_adapter::global_save_profile(&terrain,&layout,0.15).unwrap();
-        let ticket=fake_ticket();let body=encode_body(size,42,profile.identity().layout.recipe_digest,ticket);
+        let ticket=fake_ticket();let body=validated_selected_body(ticket,&profile,ticket.world).unwrap();
+        assert_eq!(body,encode_body(size,42,profile.identity().layout.recipe_digest,ticket));
+        assert!(validated_selected_body(ticket,&profile,WorldIdentity{epoch:7,profile:26}).is_err());
         let hint=parse_body(body.as_bytes(),TransportScope::LocalOnly,&table).unwrap().unwrap();
         assert_eq!(hint.ticket_for_profile(&profile).unwrap().world,ticket.world);
         assert!(hint.verify_world(&profile,WorldIdentity{epoch:7,profile:26}).is_err());
