@@ -17,6 +17,7 @@ use configured_heat::{ConfiguredHeatOwner, ConfiguredHeatQueue, DueConfiguredHea
 mod session_story_wire;
 use session_story_wire::{GuestStoryInbox,StoryWireContext,encode_host_story,encode_compact_host_story};
 use crate::{
+    transport::gesture_wire::{Command as GestureCommand, Snapshot as GestureSnapshot},
     global_checkpoint::{
         self, AuthorityExpectation, CheckpointContext, CheckpointExpectation, GlobalCheckpoint,
         LoadedAuthority, LoadedGlobalCheckpoint, LoadedCompactAuthority, LoadedCompactGlobalCheckpoint, CompactCheckpointRead,
@@ -3009,6 +3010,29 @@ impl GlobalSessionBridge {
             SessionAuthority::Guest { guest } => Some(guest.world().network()),
             _ => None,
         }
+    }
+    fn gestures_available(&self) -> bool {
+        self.fault.is_none() && !self.local_split_selected()
+            && !self.hd_network_quarantined() && self.hd_combined_station_rebind.is_none()
+    }
+    pub(crate) fn take_gesture_command(&mut self, binding: SessionBinding) -> Option<GestureCommand> {
+        if !self.gestures_available() { return None; }
+        let SessionAuthority::Host { host, .. } = &mut self.authority else { return None; };
+        host.take_gesture_command(binding)
+    }
+    pub(crate) fn publish_gestures(&self, binding: SessionBinding, snapshot: GestureSnapshot) -> bool {
+        self.gestures_available() && matches!(&self.authority, SessionAuthority::Host { host, .. }
+            if host.publish_gestures(binding, snapshot))
+    }
+    pub(crate) fn take_gesture_snapshot(&mut self, binding: SessionBinding) -> Option<GestureSnapshot> {
+        if !self.gestures_available() || !self.guest_industry_topology_control_ready() { return None; }
+        let SessionAuthority::Guest { guest } = &mut self.authority else { return None; };
+        guest.take_gesture_snapshot(binding)
+    }
+    pub(crate) fn send_gesture_command(&self, binding: SessionBinding, command: GestureCommand) -> bool {
+        self.gestures_available() && self.guest_industry_topology_control_ready()
+            && matches!(&self.authority, SessionAuthority::Guest { guest }
+                if guest.send_gesture_command(binding, command))
     }
     pub fn join_ticket(&self) -> Option<JoinTicket> {
         if self.local_split_selected()||self.hd_network_quarantined()||self.hd_combined_station_rebind.is_some(){return None;}

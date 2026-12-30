@@ -32,6 +32,8 @@ pub(crate) use fleet_wire::{FleetPoseFrame, FleetRigPose, FleetSubscription, Fle
 
 // Typed, bounded V8 activation request and optional reply. No legacy enum
 // discriminant changes and no mutable state in this codec.
+#[path = "coop_gestures/wire.rs"]
+pub(crate) mod gesture_wire;
 #[path = "global_action_wire.rs"]
 mod action_wire;
 pub(crate) use action_wire::{ActionHint,GuestActionRequest,DirectNoContact,ActionDenial,

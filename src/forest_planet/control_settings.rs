@@ -215,6 +215,20 @@ impl ControlSettings {
     pub fn input_method(&self)->InputMethod{self.data.input_method}
     pub fn allows_keyboard(&self)->bool{self.input_method()!=InputMethod::Gamepad}
     pub fn allows_pad(&self)->bool{self.input_method()!=InputMethod::KeyboardMouse}
+    /// Optional, non-persisted shortcuts must yield to the exact same foot
+    /// and pre-seat reservations as an actual user binding.
+    pub(crate) fn foot_key_free(&self, binding: KeyboardBinding) -> bool {
+        self.allows_keyboard() && !self.blocked() && valid_keyboard(binding)
+            && !self.data.bindings.iter().any(|row| {
+                row.keys.contains(&binding) && share_context(row.action, ControlAction::Forward)
+            })
+    }
+    pub(crate) fn foot_pad_free(&self, button: GamepadButton) -> bool {
+        self.allows_pad() && !self.blocked() && valid_pad(button)
+            && !self.data.bindings.iter().any(|row| {
+                row.pad == Some(button) && share_context(row.action, ControlAction::Forward)
+            })
+    }
     pub fn mouse_sensitivity(&self)->f32{self.data.mouse_sensitivity}
     pub fn invert_y(&self)->bool{self.data.invert_y}
     pub fn pad_deadzone(&self)->f32{self.data.pad_deadzone}
@@ -344,7 +358,7 @@ fn radial(raw:Vec2,deadzone:f32)->Vec2{
     let length=raw.length();if !length.is_finite()||length<=deadzone{return Vec2::ZERO;}
     raw/length*((length.min(1.0)-deadzone)/(1.0-deadzone))
 }
-fn keyboard_label(binding:KeyboardBinding,english:bool)->String{
+pub(crate) fn keyboard_label(binding:KeyboardBinding,english:bool)->String{
     if english{return match binding{
         Key(k)=>match k{K::ShiftLeft=>"Left Shift".into(),K::ShiftRight=>"Right Shift".into(),K::ControlLeft=>"Left Ctrl".into(),K::ControlRight=>"Right Ctrl".into(),K::Space=>"Space".into(),K::Escape=>"Esc".into(),K::ArrowUp=>"Up arrow".into(),K::ArrowDown=>"Down arrow".into(),K::ArrowLeft=>"Left arrow".into(),K::ArrowRight=>"Right arrow".into(),_=>{let s=format!("{k:?}");s.strip_prefix("Key").or_else(||s.strip_prefix("Digit")).unwrap_or(&s).to_string()}},
         Mouse(m)=>match m{M::Left=>"Mouse left",M::Right=>"Mouse right",M::Middle=>"Mouse middle",M::Back=>"Mouse back",M::Forward=>"Mouse forward",_=>"Mouse"}.into(),
@@ -355,7 +369,7 @@ fn keyboard_label(binding:KeyboardBinding,english:bool)->String{
         _=>{let s=format!("{k:?}");s.strip_prefix("Key").or_else(||s.strip_prefix("Digit")).unwrap_or(&s).to_string()}},
     Mouse(m)=>match m{M::Left=>"Maus links",M::Right=>"Maus rechts",M::Middle=>"Maus Mitte",M::Back=>"Maus zur\u{00fc}ck",M::Forward=>"Maus vor",_=>"Maus"}.into(),
 }}
-fn pad_label(button:GamepadButton,english:bool)->String{
+pub(crate) fn pad_label(button:GamepadButton,english:bool)->String{
     if english{let label=match button{P::South=>Some("A / Cross"),P::East=>Some("B / Circle"),P::North=>Some("Y / Triangle"),P::West=>Some("X / Square"),P::DPadUp=>Some("D-pad up"),P::DPadDown=>Some("D-pad down"),P::DPadLeft=>Some("D-pad left"),P::DPadRight=>Some("D-pad right"),_=>None};if let Some(s)=label{return s.into();}}
     match button{
     P::South=>"A / Kreuz",P::East=>"B / Kreis",P::North=>"Y / Dreieck",P::West=>"X / Quadrat",P::LeftTrigger=>"LB / L1",P::RightTrigger=>"RB / R1",P::LeftTrigger2=>"LT / L2",P::RightTrigger2=>"RT / R2",P::LeftThumb=>"LS / L3",P::RightThumb=>"RS / R3",P::DPadUp=>"Steuerkreuz hoch",P::DPadDown=>"Steuerkreuz runter",P::DPadLeft=>"Steuerkreuz links",P::DPadRight=>"Steuerkreuz rechts",P::Select=>"Select / View",P::Start=>"Start / Menu",P::Mode=>"Mode",P::C=>"C",P::Z=>"Z",P::Other(_)=>"Extra"}.into()}

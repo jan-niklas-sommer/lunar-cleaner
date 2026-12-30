@@ -50,7 +50,7 @@ pub struct EgoPose {
 fn mix(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
-fn wrist(side: f32) -> Vec3 {
+pub(crate) fn wrist(side: f32) -> Vec3 {
     WRIST * Vec3::new(side, 1., 1.)
 }
 fn hand_rest() -> Quat {

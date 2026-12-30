@@ -43,7 +43,7 @@ fn hd_peer_distance(host:DVec3,point:DVec3,radius:f64)->Option<f64>{
     let d=a.cross(b).length().atan2(a.dot(b))*radius;
     d.is_finite().then_some(d)
 }
-fn hd_peer_near(host:DVec3,point:DVec3,radius:f64)->bool{
+pub(crate) fn hd_peer_near(host:DVec3,point:DVec3,radius:f64)->bool{
     hd_peer_distance(host,point,radius).is_some_and(|d|d<=HD_PEER_NEAR_M)
 }
 /// Local bounded scope can recover from an externally corrected contact
@@ -238,6 +238,9 @@ pub struct GlobalSessionControls {
     local_partner_input:Option<(RuntimeInput,f64)>,
     local_partner_was_enabled:bool,
     host_tick: u64,
+    // The last completed scene tick, before its poll queued the next
+    // movement. Presentation only. Never used to authorize a heat ray.
+    gesture_view: Option<(u64, SessionBinding, CameraPose)>,
     // Native presentation/input gate for the actual local seat, never a
     // simulated occupant. Updated by the real Fleet before and after tick.
     host_fleet_seated:bool,
@@ -308,6 +311,7 @@ impl GlobalSessionControls {
             local_partner_input:None,
             local_partner_was_enabled:false,
             host_tick: 0,
+            gesture_view: None,
             host_fleet_seated:false,
             station_solo_world:bridge.station_solo_world(),
             hd_sandbox_world:bridge.hd_sandbox_world(),
@@ -740,6 +744,17 @@ impl GlobalSessionControls {
         let peer = self.peer_movement.as_ref()?;
         let witness = peer.camera_for_aim(self.active_peer?)?;
         peer.validate_camera_witness(witness)
+    }
+    /// A ping may arrive in the same poll as a new movement packet. That
+    /// packet invalidates a live aiming witness until the next simulation.
+    /// Use the exact already routed view for the same published foot pose.
+    pub(crate) fn gesture_camera(&self, pose: PeerPoseSnapshot) -> Option<CameraPose> {
+        let (tick,binding,camera)=self.gesture_view?;
+        (self.fault.is_none() && self.active_peer==Some(binding)
+            && tick==self.host_tick && pose.simulated_tick==Some(tick)
+            && pose.binding==binding && pose.camera==camera
+            && self.peer_movement.as_ref()?.snapshot(binding).ok()?==pose)
+            .then_some(camera)
     }
     /// Native rendering must use this confirmed body-space camera for a
     /// guest; no predicted fallback when waiting, stale or disconnected.
@@ -1451,6 +1466,7 @@ impl GlobalSessionControls {
         };
         match &mut tick.authority {
             SessionFrameAuthority::Host { network, .. } => {
+                self.gesture_view=routed_guest.map(|g|(self.host_tick,g.binding,g.view.view.camera));
                 let peer = self
                     .peer_movement
                     .as_mut()

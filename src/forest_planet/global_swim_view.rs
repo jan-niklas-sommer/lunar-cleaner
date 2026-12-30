@@ -393,7 +393,7 @@ pub struct EgoView {
     guest: bool,
 }
 impl EgoView {
-    /// These are exclusively first-person swim presentation roots.
+    /// These are exclusively first-person presentation roots.
     pub fn clear(&mut self, world: &mut World) {
         if let Some(parts) = self.parts.take() {
             for part in parts {
@@ -410,22 +410,9 @@ impl EgoView {
         }
     }
 
-    pub fn present(
-        &mut self,
-        world: &mut World,
-        profile: &SwimProfile,
-        frame: LocalFrame,
-        body: &Body,
-        motion: &Motion,
-        look_pitch: f32,
-        guest: bool,
-        visible: bool,
-    ) {
-        self.select_role(world, guest);
-        let base = body_transform(frame, body.foot, body.heading)
-            .filter(|_| visible && motion.wet > 0.);
-        if base.is_some() && self.parts.is_none() {
-            let (chest, right, left) = if guest {
+    fn ensure_parts(&mut self, world: &mut World) {
+        if self.parts.is_none() {
+            let (chest, right, left) = if self.guest {
                 (
                     "models/player/schwimmbauch_gast.glb",
                     "models/player/hand_r_gast.glb",
@@ -444,6 +431,44 @@ impl EgoView {
                 spawn(world, "Eigene rechte Schwimmhand", right, true),
                 spawn(world, "Eigene linke Schwimmhand", left, true),
             ]);
+        }
+    }
+
+    /// Borrow the two existing original grips on dry land. The swim pass
+    /// remains their owner and hides both on the next ordinary dry frame.
+    pub(crate) fn land_grips(
+        &mut self,
+        world: &mut World,
+        poses: [Option<Transform>; 2],
+    ) -> Option<[Entity; 2]> {
+        self.ensure_parts(world);
+        let [_, _, right, left] = self.parts?;
+        let grips = [right, left];
+        if !grips.iter().all(|&e| world.get::<Loaded>(e).is_some()) {
+            return None;
+        }
+        for (root, pose) in grips.into_iter().zip(poses) {
+            show(world, root, pose);
+        }
+        Some(grips)
+    }
+
+    pub fn present(
+        &mut self,
+        world: &mut World,
+        profile: &SwimProfile,
+        frame: LocalFrame,
+        body: &Body,
+        motion: &Motion,
+        look_pitch: f32,
+        guest: bool,
+        visible: bool,
+    ) {
+        self.select_role(world, guest);
+        let base = body_transform(frame, body.foot, body.heading)
+            .filter(|_| visible && motion.wet > 0.);
+        if base.is_some() {
+            self.ensure_parts(world);
         }
         let Some(parts) = self.parts else { return };
         let Some(base) = base else {

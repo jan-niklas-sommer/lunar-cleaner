@@ -963,3 +963,18 @@ graph_face_side = 128
 village_count = 120
 additional_links = 16
 vegetation_subdivisions = 11
+
+# Freiwillige Gesten im Feldbuch. Zeiten in Sekunden auf der gemeinsamen
+# Walduhr. Die maximale Entfernung zu zweit kommt aus bewegung.interaktion_m.
+[waldgesten]
+einladung_s = 6.0            # Zeit zum Antworten
+winken_s = 1.65              # Zwei lockere Schwünge und Ausklang
+abklatschen_s = 1.45         # Ausholen, Kontakt und Zurücknehmen
+jubel_s = 2.2                # Gemeinsamer Jubel, Dorffest oder Staunen
+zeigen_s = 1.8               # Kurzer Fingerzeig bei einer Markierung
+markierung_s = 20.0          # Laufzeit eines unbestätigten Ziels
+hinweis_s = 2.4              # Kurze Rückmeldung und bestätigtes Ziel
+anlass_s = 18.0              # Einladung nach einem gemeinsamen Erfolg möglich
+pause_s = 0.65               # Mindestpause zwischen zwei neuen Signalen pro Person
+zielweite_m = 24.0           # Sichtbarer Treffpunkt unter dem Fadenkreuz
+bewegung_m = 0.025           # Größte tolerierte Fußabweichung beim Stillstehen

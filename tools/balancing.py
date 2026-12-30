@@ -577,6 +577,29 @@ def volumen_balance(daten):
                   f"(bei reinem Vollabtrag {bonus_first/(direct_all+bonus_first):.1%}/{bonus_last/(direct_all+bonus_last):.1%} Anteil).")
     print("Gemessenen Erstkauf, Seed-Mix, echten Restabschluss und Host/Gast-Gleichheit separat im Rust E111-Protokoll nachsehen.")
 
+def waldgesten(daten):
+    """Gleiche endliche Zeitfenster und Raycast-Grenzen wie im Wald-Adapter."""
+    werte = daten.get("waldgesten")
+    if not isinstance(werte, dict):
+        raise ValueError("[waldgesten] fehlt oder ist keine Tabelle")
+    bewegung = daten.get("bewegung")
+    reichweite = bewegung.get("interaktion_m") if isinstance(bewegung, dict) else None
+    if type(reichweite) not in (int, float) or not math.isfinite(reichweite) or reichweite <= 0:
+        raise ValueError("bewegung.interaktion_m muss endlich und positiv sein")
+    zeiten = ("einladung_s", "winken_s", "abklatschen_s", "jubel_s", "zeigen_s",
+              "markierung_s", "hinweis_s", "anlass_s", "pause_s")
+    grenzen = {key: (1/30, 600) for key in zeiten}
+    grenzen.update(zielweite_m=(0, 60), bewegung_m=(0, 0.05))
+    for key in sorted(werte.keys() - grenzen.keys()):
+        raise ValueError(f"waldgesten.{key} ist unbekannt")
+    for key, (unten, oben) in grenzen.items():
+        wert = werte.get(key)
+        if (type(wert) not in (int, float) or not math.isfinite(wert)
+                or not (wert > 0 and unten <= wert <= oben)):
+            raise ValueError(f"waldgesten.{key} muss positiv zwischen {unten:g} und {oben:g} liegen")
+    return {key: math.ceil(werte[key] * 30) for key in zeiten}
+
+
 def eishaut_uebergaenge(profil):
     """Gleiche Schlüssel, f32-Grenzen und Blenden wie in IceSettings::validate."""
     if not isinstance(profil, dict):
@@ -695,6 +718,7 @@ if __name__ == "__main__":
     parser.add_argument("--hex-ziel-m2", type=float, help="Nur für Bericht: Zielfeldfläche überschreiben")
     parser.add_argument("--weltvergleich", action="store_true", help="Vier E90-Referenzfälle zusätzlich zeigen")
     parser.add_argument("--eishaut", action="store_true", help="Eisdicke, Materialwerte und Übergänge der drei Grafikstufen")
+    parser.add_argument("--waldgesten", action="store_true", help="Zeitfenster für Gesten und Markierungen bei 30 Hz")
     fleet = parser.add_argument_group("Waldflotte · Modellannahmen für eine Fahrt ab Station")
     fleet.add_argument("--waldflotte", action="store_true", help="E275 Transport, gemeinsame Front- und Dachleistung, Zeit- und Energievergleich")
     fleet.add_argument("--anfahrt-m", type=float, default=200.0, help="Strecke je Richtung in m")
@@ -713,6 +737,8 @@ if __name__ == "__main__":
     try:
         with args.datei.open("rb") as quelle:
             daten = tomllib.load(quelle)
+        if "waldgesten" in daten or args.waldgesten:
+            fenster = waldgesten(daten)
         if "eishaut" in daten or args.eishaut:
             baender = eishaut_uebergaenge(daten.get("eishaut"))
         if "kampagne" in daten:
@@ -731,7 +757,12 @@ if __name__ == "__main__":
             daten["welt"]["radius_m"] = args.radius_m
         if args.hex_ziel_m2 is not None:
             daten["welt"]["hex_ziel_m2"] = args.hex_ziel_m2
-        if args.eishaut:
+        if args.waldgesten:
+            for key, ticks in fenster.items():
+                print(f"{key:20} {daten['waldgesten'][key]:6g} s  {ticks:4} Ticks")
+            print(f"Markierung bis {daten['waldgesten']['zielweite_m']:g} m")
+            print(f"Paare bis {daten['bewegung']['interaktion_m']:g} m, High-five nur bei Handschuhkontakt")
+        elif args.eishaut:
             bericht_eishaut(daten["eishaut"], baender)
         elif args.waldflotte:
             from simulation.waldflotte import bericht_waldflotte

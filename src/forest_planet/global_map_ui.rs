@@ -116,6 +116,14 @@ pub struct LocalMapPing{
 }
 impl LocalMapPing{
     pub fn direction(self)->DVec3{self.direction}
+
+    /// Bind an already confirmed body-space target to this session's map.
+    pub(crate) fn partner(adapter: &GlobalMapAdapter, point: DVec3) -> Option<Self> {
+        Some(Self {
+            world: adapter.world(),
+            direction: point.try_normalize().filter(|d| d.is_finite())?,
+        })
+    }
 }
 pub struct MapRaster {
     projection:MapRasterProjection,
@@ -549,6 +557,42 @@ fn draw_local_ping(raster:&mut MapRaster,ping:LocalMapPing){
         }}
     }
 }
+/// One pennant on the same projection as the local diamond. Face inward
+/// at the rim and leave the centre of a coincident diamond unobscured.
+fn draw_partner_ping(raster: &mut MapRaster, ping: LocalMapPing) {
+    if ping.world != raster.projection.world || !ping.direction.is_normalized() {
+        return;
+    }
+    for h in Hemisphere::pair(raster.projection.pose) {
+        if !h.visible(ping.direction) {
+            continue;
+        }
+        let p = h.project(ping.direction).round();
+        let sx = if p.x > h.center.x { -1 } else { 1 };
+        let sy = if p.y > h.center.y { -1 } else { 1 };
+        let mut stamp = |dx: i32, dy: i32, color| {
+            let x = p.x as i32 + sx * dx;
+            let y = p.y as i32 + sy * dy;
+            if DVec2::new(f64::from(x), f64::from(y)).distance_squared(h.center) <= R * R {
+                pixel(&mut raster.pixels, x, y, color);
+            }
+        };
+        // A short leader touches the exact target. Shift the pole inwards
+        // to keep its outline legible where a disc meets the map gutter.
+        for dy in 0..=24 {
+            for dx in -2i32..=2 {
+                stamp(dy.min(5) + dx, dy, if dx.abs() == 2 { PAPER } else { INK });
+            }
+        }
+        for dx in 0i32..=14 {
+            let half = (14 - dx) / 2;
+            for dy in -half..=half {
+                let edge = dy.abs() + 1 >= half || dx == 0;
+                stamp(7 + dx, 17 + dy, if edge { INK } else { GOLD });
+            }
+        }
+    }
+}
 fn exact_area(a: AreaUnits, lang: MapUiLanguage) -> String {
     let whole = a.0 / 1_000_000;
     let rem = a.0 % 1_000_000;
@@ -691,6 +735,19 @@ pub struct GlobalMapUi {
     dense_roads:Option<DenseRoadLayer>,
     // At most one local annotation, valid only for this open map lifetime.
     local_ping:Option<LocalMapPing>,
+    // The session supplies the current confirmed target even while closed.
+    partner_ping: Option<LocalMapPing>,
+}
+
+/// Repeated snapshots must not bypass the ordinary map refresh cadence.
+/// A clear affects only the partner annotation, never the local pointer.
+pub(crate) fn partner_ping(world: &mut World, ping: Option<LocalMapPing>) {
+    if let Some(mut ui) = world.get_resource_mut::<GlobalMapUi>() {
+        if ui.partner_ping != ping {
+            ui.partner_ping = ping;
+            ui.elapsed = UPDATE_S;
+        }
+    }
 }
 fn rect(x: f32, y: f32, w: f32, h: f32) -> Node {
     Node {
@@ -816,6 +873,7 @@ impl GlobalMapUi {
             last_raster: None,
             dense_roads:None,
             local_ping:None,
+            partner_ping: None,
         })
     }
     /// Read actual Bevy AssetServer state and resident asset data. No fallback
@@ -974,6 +1032,10 @@ impl GlobalMapUi {
             }
         }
         if self.local_ping.is_some_and(|p|p.world!=frame.story.world){self.clear_local_ping();}
+        if self.partner_ping.is_some_and(|p| p.world != frame.story.world) {
+            self.partner_ping = None;
+            self.elapsed = UPDATE_S;
+        }
         // Invalidate before the cadence guard, so an actual replacement or
         // re-oriented display cannot retain a dense projection from another
         // adapter/pose. Confirmed progress alone does not invalidate roads.
@@ -996,6 +1058,9 @@ impl GlobalMapUi {
         self.elapsed = 0.;
         let probes = adapter.frost_probes(surface)?;
         let mut raster = rasterize_with_dense_cache(adapter,frame,&probes,&mut self.dense_roads)?;
+        if let Some(ping) = self.partner_ping {
+            draw_partner_ping(&mut raster, ping);
+        }
         if let Some(ping)=self.local_ping{draw_local_ping(&mut raster,ping);}
         {
             let mut images = world
@@ -1005,8 +1070,28 @@ impl GlobalMapUi {
             tex.data = Some(std::mem::take(&mut raster.pixels));
         }
         let mut label = labels(frame, self.language);
-        if self.local_ping.is_some(){
-            label.footer.push_str(if self.language==MapUiLanguage::German{"   |   Raute: eigene Markierung"}else{"   |   Diamond: local marker"});
+        // The full German footer with both marks and the controls takes
+        // about 943px in Fira Sans 13. Keep controls visible on narrow panels.
+        let compact = self.partner_ping.is_some() && l.panel.x < 1024.;
+        let german = self.language == MapUiLanguage::German;
+        if compact {
+            label.footer = if german { "Proben" } else { "Samples" }.into();
+        }
+        if self.partner_ping.is_some() {
+            label.footer.push_str(match (german, compact) {
+                (true, true) => " · Wimpel: Koop-Ping",
+                (false, true) => " · Flag: co-op ping",
+                (true, false) => " · Wimpel: Partner-Ping",
+                (false, false) => " · Flag: partner ping",
+            });
+        }
+        if self.local_ping.is_some() {
+            label.footer.push_str(match (german, compact) {
+                (true, true) => " · Raute: du",
+                (false, true) => " · Diamond: you",
+                (true, false) => "   |   Raute: eigene Markierung",
+                (false, false) => "   |   Diamond: local marker",
+            });
         }
         if let Some(hint) = &self.close_hint {
             label.footer.push_str("   ·   ");
@@ -1238,6 +1323,64 @@ mod map_ui_tests {
         let old_uv=uv(front.project(DVec3::new(0.4,0.,0.916515138991168).normalize()));
         assert!(rotated.direction_at(old_uv).unwrap().distance(projection.direction_at(old_uv).unwrap())>0.4);
     }
+    #[test]
+    fn partner_ping_both_discs_and_rim_keep_local_diamond_and_no_click_target() {
+        let pose = MapPlayerPose::new(DVec3::Z, DVec3::Y).unwrap();
+        let world = ProgressWorldId {
+            seed: 42,
+            layout_version: 1,
+            layout_fingerprint: 5,
+        };
+        let mut raster = MapRaster {
+            projection: MapRasterProjection {
+                world,
+                source: 7,
+                pose,
+            },
+            pixels: vec![0; MAP_PIXELS * 4],
+            markers: Vec::new(),
+            standalone_homebase_pixels: Vec::new(),
+            stats: MapRasterStats::default(),
+        };
+        let foreign = ProgressWorldId { seed: 43, ..world };
+        draw_partner_ping(
+            &mut raster,
+            LocalMapPing {
+                world: foreign,
+                direction: DVec3::Z,
+            },
+        );
+        assert!(raster.pixels.iter().all(|&b| b == 0));
+        for direction in [DVec3::Z, -DVec3::Z, DVec3::X, DVec3::Y] {
+            raster.pixels.fill(0);
+            let ping = LocalMapPing { world, direction };
+            draw_partner_ping(&mut raster, ping);
+            draw_local_ping(&mut raster, ping);
+            for h in Hemisphere::pair(pose) {
+                if !h.visible(direction) {
+                    continue;
+                }
+                let p = h.project(direction);
+                let sx = if p.x > h.center.x { -1 } else { 1 };
+                let sy = if p.y > h.center.y { -1 } else { 1 };
+                let at = |dx: i32, dy: i32| {
+                    let x = (p.x as i32 + sx * dx) as usize;
+                    let y = (p.y as i32 + sy * dy) as usize;
+                    let i = (y * W as usize + x) * 4;
+                    &raster.pixels[i..i + 4]
+                };
+                assert_eq!(at(2, 2), &GOLD, "local diamond");
+                assert_eq!(at(10, 17), &GOLD, "partner pennant");
+                assert!(
+                    raster
+                        .marker_at(p.as_vec2() / Vec2::new(W as f32, H as f32))
+                        .is_none()
+                );
+            }
+            assert_eq!(raster.stats, MapRasterStats::default());
+        }
+    }
+
     fn dense_test_road(id:u64,start:DVec3,end:DVec3,kind:RoadKind)->RoadSegment{
         RoadSegment{id:crate::layout::RoadId(id),from:crate::layout::NodeId(1),to:crate::layout::NodeId(2),
             start:start.normalize(),end:end.normalize(),kind,half_width_m:1.0,
@@ -1526,6 +1669,47 @@ mod map_ui_tests {
             !ui.refresh(w, &adapter, &frost, &frame, Vec2::new(1280., 720.), 0.05)
                 .unwrap()
         );
+        // A confirmed ping can arrive while closed. Repeating it does not
+        // retrigger raster work. Expiration leaves the user's own mark alone.
+        let viewport = Vec2::new(1280., 720.);
+        let target = LocalMapPing::partner(&adapter, -pose.direction).unwrap();
+        assert!(LocalMapPing::partner(&adapter, DVec3::ZERO).is_none());
+        assert!(LocalMapPing::partner(&adapter, DVec3::splat(f64::NAN)).is_none());
+        ui.set_open(w, false);
+        w.insert_resource(ui);
+        partner_ping(w, Some(target));
+        let mut ui = w.remove_resource::<GlobalMapUi>().unwrap();
+        ui.set_open(w, true);
+        assert!(
+            ui.refresh(w, &adapter, &frost, &frame, viewport, 0.)
+                .unwrap()
+        );
+        assert!(w.get::<Text>(ui.texts[7]).unwrap().0.contains("Wimpel"));
+        w.insert_resource(ui);
+        partner_ping(w, Some(target));
+        let mut ui = w.remove_resource::<GlobalMapUi>().unwrap();
+        assert!(
+            !ui.refresh(w, &adapter, &frost, &frame, viewport, 0.)
+                .unwrap()
+        );
+        let local = ui
+            .set_local_ping_from_raster(Vec2::new(0.75, 0.5), &frame, viewport)
+            .unwrap();
+        assert!(
+            ui.refresh(w, &adapter, &frost, &frame, viewport, 0.)
+                .unwrap()
+        );
+        assert!(w.get::<Text>(ui.texts[7]).unwrap().0.contains("Raute"));
+        w.insert_resource(ui);
+        partner_ping(w, None);
+        let mut ui = w.remove_resource::<GlobalMapUi>().unwrap();
+        assert!(
+            ui.refresh(w, &adapter, &frost, &frame, viewport, 0.)
+                .unwrap()
+        );
+        assert_eq!(ui.local_ping(), Some(local));
+        assert!(!w.get::<Text>(ui.texts[7]).unwrap().0.contains("Wimpel"));
+        assert!(ui.clear_local_ping());
         ui.set_language(MapUiLanguage::English);
         assert!(
             ui.refresh(

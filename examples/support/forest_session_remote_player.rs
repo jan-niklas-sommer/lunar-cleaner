@@ -5,6 +5,8 @@
 //! prediction, second controller, collision, economy or contact authority.
 use super::*;
 use crate::transport::{BodyPose as WireBodyPose,HostPresence};
+#[path="forest_session_gestures/mod.rs"]
+mod gestures;
 #[path="forest_session_remote_tools.rs"]
 mod held_tools;
 pub(super) use held_tools::{OriginalHeldToolOutlets,original_tool_outlets,original_remote_host_tool_outlets};
@@ -381,6 +383,7 @@ pub(crate) fn foot_body(world:&World)->Option<Option<Entity>>{
 pub(crate) fn present(world:&mut World){
     // Restore only the original joints we posed last frame before ordinary
     // gait and the independent swim presentation read their land rest pose.
+    gestures::restore_previous(world);
     held_tools::restore_previous(world);
     // Local selected Solo never has a remote peer target. Reuse this very
     // same body owner, resident/pending slots, original loader and seated
@@ -430,12 +433,14 @@ fn mask_local_driver(world:&mut World){
     for e in nodes{if world.get::<InheritedVisibility>(e).is_some(){world.entity_mut(e).insert(InheritedVisibility::HIDDEN);}}
 }
 pub(super) fn clear(world:&mut World){
+    gestures::clear(world);
     held_tools::clear(world);
     if world.contains_resource::<Presentation>(){world.resource_scope(|world,mut p:Mut<Presentation>|p.clear(world));}
     if let Some(mut s)=world.get_resource_mut::<RemoteFleetSeatRead>(){s.current=None;}
 }
 pub(super) fn install(app:&mut App){
     held_tools::install(app);
+    gestures::install(app);
     app.init_resource::<Presentation>().init_resource::<RemoteFleetSeatRead>()
         .add_systems(Update,present.after(sync_snow).after(RemoteSeatPresent).after(crate::fleet::FleetArtSet::Joints)
             .after(crate::fleet::FleetArtSet::DriverView))

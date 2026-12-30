@@ -19,6 +19,7 @@ from urllib.parse import unquote, urlsplit
 from forest_weather_assets import WEATHER_PROFILE, WEATHER_ASSETS, check_weather_manifest
 from forest_generator_assets import (GENERATOR_ASSETS, GENERATOR_PROFILE, GENERATOR_MODEL_SOURCE,
     GENERATOR_RUNTIME_PATHS, check_generator_manifest, verify_generator_sources, check_generator_document)
+from forest_fieldbook_assets import FIELDBOOK_COOP_ICONS
 from forest_fieldbook_assets import FIELDBOOK_ROOT, FIELDBOOK_PROFILE, FIELDBOOK_ASSETS, FIELDBOOK_MARKER, FIELDBOOK_MARKER_BYTES, FIELDBOOK_MENU_AUDIO, FIELDBOOK_INDUSTRY_MODELS, FIELDBOOK_INDUSTRY_TEXTURES, FIELDBOOK_INDUSTRY_ASSETS, FIELDBOOK_JETPACK_MODELS, FIELDBOOK_JETPACK_ASSETS, FIELDBOOK_DRY_WEAR_ASSETS, FIELDBOOK_ENGINE_CABIN_AUDIO, FIELDBOOK_ENGINE_CABIN_PINS, verify_dry_wear_sources, check_fieldbook_manifest
 from forest_owner_tree_bank import (
     OWNER_TREE_COMMIT, OWNER_TREE_STEMS, OWNER_TREE_SOURCE_LABEL,
@@ -105,6 +106,7 @@ EXTRA_ROOTS = (
     "assets/studio/cozy/hud/",
     FIELDBOOK_ROOT,
     *sorted(FIELDBOOK_MENU_AUDIO),
+    *sorted(FIELDBOOK_COOP_ICONS),
     *sorted(FIELDBOOK_INDUSTRY_ASSETS),
     *sorted(FIELDBOOK_JETPACK_ASSETS),
     *sorted(FIELDBOOK_DRY_WEAR_ASSETS),

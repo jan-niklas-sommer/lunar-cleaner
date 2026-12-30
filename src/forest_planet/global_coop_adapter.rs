@@ -43,6 +43,7 @@ use bevy::{
     prelude::{Resource, Vec3},
 };
 use std::{collections::BTreeSet, net::SocketAddrV4};
+use crate::transport::gesture_wire::{Command as GestureCommand, Snapshot as GestureSnapshot};
 /// Narrow borrow of the one actual normal-world economy. Native typed
 /// ledger code can check proven terms and debit, but cannot mint income,
 /// change selected equipment, thaw cells or extract mutable wallet ownership.
@@ -1534,6 +1535,12 @@ impl GlobalCoopHost {
     pub(crate) fn local_split_selected(&self)->bool{
         self.world.extended.as_ref().is_some_and(ExtendedProfileIdentity::local_split_selected)&&self.network.local_split_selected()
     }
+    pub(crate) fn take_gesture_command(&mut self, binding: SessionBinding) -> Option<GestureCommand> {
+        self.network.take_gesture_command(binding)
+    }
+    pub(crate) fn publish_gestures(&self, binding: SessionBinding, snapshot: GestureSnapshot) -> bool {
+        self.network.publish_gestures(binding, snapshot)
+    }
     pub(crate) fn queue_local_partner_join(&mut self)->Result<(),String>{self.network.queue_local_partner_join()}
     pub(crate) fn queue_local_partner_leave(&mut self)->Result<(),String>{self.network.queue_local_partner_leave()}
     pub(crate) fn queue_local_partner_input(&mut self,movement:crate::global_movement::MovementInput,heat:bool,
@@ -2204,6 +2211,13 @@ impl GlobalCoopGuest {
     pub fn session(&self) -> Option<u64> {
         self.surface()?;
         Some(self.network.binding()?.session)
+    }
+    pub(crate) fn take_gesture_snapshot(&mut self, binding: SessionBinding) -> Option<GestureSnapshot> {
+        self.surface()?;
+        self.network.take_gesture_snapshot(binding)
+    }
+    pub(crate) fn send_gesture_command(&self, binding: SessionBinding, command: GestureCommand) -> bool {
+        self.surface().is_some() && self.network.send_gesture_command(binding, command)
     }
     pub(crate) fn enable_guest_action_v8(&mut self)->Result<(),String>{
         if self.world.extended.is_none(){return Err("V8 guest action requires actual extended world".into());}

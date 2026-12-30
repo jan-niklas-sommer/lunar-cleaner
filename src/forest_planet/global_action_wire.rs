@@ -1,4 +1,4 @@
-//! Explicit V8 guest Hauch activation/presentation only. Not a save version,
+//! V8 guest Hauch activation and optional, opt-in social presentation. Not a save version,
 //! new payment lane, or proof of a hit from a cumulative ACK. All fields are
 //! fixed-size; the ordinary authenticated Forest header binds every packet.
 use bevy::math::DVec3;
@@ -17,6 +17,8 @@ pub(crate) enum ActionHint {
 pub(crate) enum GuestActionRequest {
     Subscribe,
     Activate { sequence: u64, hint: ActionHint },
+    // Append only. Actor and pose are never supplied by a guest.
+    Gesture(super::gesture_wire::Command),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum DirectNoContact { ExposedGround, Blocked, Miss }
@@ -50,7 +52,10 @@ pub(crate) struct GuestActionDecision {
     pub outcome: ActionOutcome,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub(crate) enum HostActionReply { Ready, Unsupported, Decision(GuestActionDecision) }
+pub(crate) enum HostActionReply {
+    Ready, Unsupported, Decision(GuestActionDecision),
+    Gesture(super::gesture_wire::Snapshot),
+}
 
 fn unit(p: [f64;3])->bool {
     let p=DVec3::from_array(p);
@@ -64,6 +69,7 @@ impl GuestActionRequest {
     pub(crate) fn validate(self)->Result<(), &'static str>{
         match self {
             Self::Subscribe=>Ok(()),
+            Self::Gesture(command)=>command.validate(),
             Self::Activate{sequence,hint} if sequence>0&&match hint{
                 ActionHint::NoEligible=>true,ActionHint::EligibleDirection(d)=>unit(d)
             }=>Ok(()),
@@ -101,7 +107,11 @@ impl GuestActionDecision {
 }
 impl HostActionReply {
     pub(crate) fn validate(self)->Result<(), &'static str>{
-        match self{Self::Decision(d)=>d.validate(),_=>Ok(())}
+        match self {
+            Self::Decision(d)=>d.validate(),
+            Self::Gesture(state)=>state.validate(),
+            _=>Ok(()),
+        }
     }
 }
 

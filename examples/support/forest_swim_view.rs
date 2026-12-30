@@ -8,7 +8,7 @@ use global_swim_view::{Body, EgoView, Figure, Owner, Ripples, floats};
 /// Hides the coarser cadence of confirmed network poses.
 const PARTNER_SMOOTH_S:f32=0.07;
 /// Both start on the same spot: never look out of the partner's hood.
-const INSIDE_PARTNER_M:f64=0.75;
+pub(super) const INSIDE_PARTNER_M:f64=0.75;
 const HINT:&str="Der Schwimmring trägt dich. Werkzeuge ruhen im Wasser. Umschalt paddelt schneller.";
 
 #[derive(Resource,Default)]
@@ -29,6 +29,14 @@ pub(super) struct SwimScene {
 pub(super) fn set_outside(world:&mut World,on:bool) {world.resource_mut::<SwimScene>().outside=on;}
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PartyKey { Preview, Native(SessionRole, Option<u64>) }
+/// Optional cosmetic overlay after the swim pass, only for this exact foot party.
+pub(super) fn land_grips(world:&mut World,role:SessionRole,session:u64,poses:[Option<Transform>;2])->Option<[Entity;2]>{
+    if !world.contains_resource::<SwimScene>(){return None;}
+    world.resource_scope(|world,mut scene:Mut<SwimScene>|{
+        if scene.outside||scene.own.motion.wet>0.||scene.party_key!=Some(PartyKey::Native(role,Some(session))){return None;}
+        scene.ego.land_grips(world,poses)
+    })
+}
 struct Party { own:Option<(Body,f64)>,partner:Option<Body>,role:SessionRole,first_person:bool,key:PartyKey }
 
 impl SwimScene {

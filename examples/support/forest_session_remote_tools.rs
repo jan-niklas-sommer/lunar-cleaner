@@ -2,6 +2,7 @@
 //! remote foot avatar. This is presentation only, not a second hand/eye,
 //! tool authority, effect scheduler, aiming query or payable heat source.
 use super::*;
+use super::gestures::Chain;
 use bevy::math::Affine3A;
 use transport::{GuestEquipment,RemoteHostToolEquipment,SessionBinding,EQUIPMENT_IDS,DIRECT_COUNT};
 
@@ -44,10 +45,11 @@ impl ArmRig{
             let shoulder=rest(unique(&format!("Joint_Shoulder_{side}"))?)?;
             let elbow=rest(unique(&format!("Joint_Elbow_{side}"))?)?;
             let hand=rest(unique(&format!("Joint_Hand_{side}"))?)?;
+            let original=Chain::original(sign);
             if parents.get(elbow.entity).ok()?.parent()!=shoulder.entity||parents.get(hand.entity).ok()?.parent()!=elbow.entity
-                ||!same_transform(&shoulder.pose,&Transform::from_xyz(0.28*sign,1.37,0.).with_rotation(Quat::from_rotation_z(0.16*sign)))
-                ||!same_transform(&elbow.pose,&Transform::from_xyz(0.,-0.31,0.).with_rotation(Quat::from_rotation_x(0.23)))
-                ||!same_transform(&hand.pose,&Transform::from_xyz(0.,-0.27,-0.015).with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2))){return None;}
+                ||!same_transform(&shoulder.pose,&original.shoulder)
+                ||!same_transform(&elbow.pose,&original.elbow)
+                ||!same_transform(&hand.pose,&original.hand){return None;}
             // Top-level shoulder may have a neutral glTF import wrapper.
             let mut parent=parents.get(shoulder.entity).ok()?.parent();let mut reaches_root=false;
             for _ in 0..16{if parent==root{reaches_root=true;break;}
@@ -71,6 +73,13 @@ impl ArmRig{
                 &&w.get::<ChildOf>(a.hand.entity).is_some_and(|p|p.parent()==a.elbow.entity)
                 &&relative(w,a.shoulder.entity,root).is_some_and(|m|m.transform_point3(Vec3::ZERO).distance_squared(a.shoulder.pose.translation)<1e-8)
         })
+    }
+    pub(super) fn free_joints(self,w:&World,root:Entity)->Option<[gestures::Joints;2]>{
+        if w.get_resource::<HeldPresentation>()?.applied.is_some()||!self.current(w,root){return None;}
+        Some(self.arms.map(|a|gestures::Joints{
+            shoulder:a.shoulder.entity,elbow:a.elbow.entity,hand:a.hand.entity,
+            fingers:a.fingers.map(|r|r.entity),
+        }))
     }
     fn reset(self,w:&mut World,root:Entity){
         if !self.current(w,root){return;}
@@ -194,22 +203,9 @@ impl ArmSurfaces{
 #[derive(Clone,Copy)]
 struct ArmPose{shoulder:Quat,elbow:Quat,hand:Quat,wrist:Vec3}
 fn solve(a:Arm,wrist:Vec3,hand:Quat,side:f32)->Option<ArmPose>{
-    // Closed two-bone cosmetic IK, using the original imported lengths and
-    // immutable local translations. Elbow plane bends outward/down, never
-    // moves a joint origin or changes actual body position.
-    let at=a.shoulder.pose.translation;let up=a.elbow.pose.translation;let fore=a.hand.pose.translation;
-    let(l,r)=(up.length(),fore.length());let to=wrist-at;let d=to.length();let axis=to.try_normalize()?;
-    if !d.is_finite()||d<0.13||d>l+r-0.012{return None;}
-    let pole=Vec3::new(side*0.9,-1.,0.22);let bend=(pole-axis*pole.dot(axis)).try_normalize()?;
-    let along=(d*d+l*l-r*r)/(2.*d);let h=(l*l-along*along).max(0.).sqrt();let elbow=at+axis*along+bend*h;
-    let shoulder=(Quat::from_rotation_arc(a.shoulder.pose.rotation*up.try_normalize()?,(elbow-at).try_normalize()?)*a.shoulder.pose.rotation).normalize();
-    let neutral=shoulder*a.elbow.pose.rotation;
-    let elbow_root=(Quat::from_rotation_arc(neutral*fore.try_normalize()?,(wrist-elbow).try_normalize()?)*neutral).normalize();
-    let local_elbow=(shoulder.inverse()*elbow_root).normalize();let local_hand=(elbow_root.inverse()*hand).normalize();
-    let actual=at+shoulder*up+elbow_root*fore;
-    if ![shoulder,local_elbow,local_hand].into_iter().all(|q|q.is_finite()&&(q.length_squared()-1.).abs()<1e-4)
-        ||actual.distance_squared(wrist)>1e-8{return None;}
-    Some(ArmPose{shoulder,elbow:local_elbow,hand:local_hand,wrist})
+    let chain=Chain{shoulder:a.shoulder.pose,elbow:a.elbow.pose,hand:a.hand.pose};
+    let p=chain.tool(wrist,hand,side)?;
+    Some(ArmPose{shoulder:p.shoulder,elbow:p.elbow,hand:p.hand,wrist})
 }
 fn pad(index:usize,i:usize)->Vec3{
     // Exact neutral E226 closed winter-glove offsets; no second glove mesh.
@@ -358,7 +354,7 @@ impl HeldPresentation{
 }
 pub(super) fn restore_previous(w:&mut World){if w.contains_resource::<HeldPresentation>(){w.resource_scope(|w,mut s:Mut<HeldPresentation>|s.restore(w));}}
 pub(super) fn clear(w:&mut World){if w.contains_resource::<HeldPresentation>(){w.resource_scope(|w,mut s:Mut<HeldPresentation>|s.clear(w));}}
-fn present(w:&mut World){let r=selected(w);w.resource_scope(|w,mut s:Mut<HeldPresentation>|s.tick(w,r));}
+pub(super) fn present(w:&mut World){let r=selected(w);w.resource_scope(|w,mut s:Mut<HeldPresentation>|s.tick(w,r));}
 pub(super) fn install(app:&mut App){app.init_resource::<HeldPresentation>()
     .add_systems(Update,present.after(super::present).after(native_swim::present_partner));}
 

@@ -12,6 +12,8 @@ pub mod global_story_settings;
 pub mod global_swim_settings;
 #[path = "forest_planet/ice_shell/settings.rs"]
 pub mod ice_shell_settings;
+#[path = "forest_planet/coop_gestures/settings.rs"]
+pub mod gesture_settings;
 
 use crate::{game::home_base::HomeBaseSettings, planet::grid::PlanetGrid};
 use bevy::prelude::Resource;
@@ -303,6 +305,8 @@ impl Balancing {
             // Graphics only. Old TOML and positional save/network data stay valid.
             #[serde(default)]
             eishaut: Option<ice_shell_settings::IceSettings>,
+            #[serde(default)]
+            waldgesten: Option<gesture_settings::Settings>,
             #[serde(flatten)]
             legacy: toml::Table,
         }
@@ -330,6 +334,9 @@ impl Balancing {
             settings.validate()?;
         }
         if let Some(settings) = &bundle.eishaut {
+            settings.validate()?;
+        }
+        if let Some(settings) = &bundle.waldgesten {
             settings.validate()?;
         }
         Ok(campaign::CampaignBundle {

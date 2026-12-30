@@ -41,6 +41,9 @@ use std::{
 };
 use tungstenite::{Error as WsError, Message, WebSocket, protocol::WebSocketConfig};
 
+#[path = "coop_gestures/inbox.rs"]
+mod gesture_inbox;
+
 pub const HOST_PEER: u64 = 1;
 pub const GUEST_PEER: u64 = 2;
 const AUTH_MAGIC: [u8; 8] = *b"FSTJOIN1";
@@ -1603,6 +1606,7 @@ pub struct PreviewCoopHost {
     story_supported:bool,
     action_supported:bool,
     action_requested:bool,
+    gesture_commands: VecDeque<transport::gesture_wire::Command>,
     equipment_supported:bool,equipment_mode:EquipmentWireMode,equipment:Option<HostEquipmentState>,
     pending_object_actions:VecDeque<GuestActionDecision>,
     remote_breath_supported:bool,
@@ -1859,6 +1863,7 @@ impl PreviewCoopHost {
             industry_topology:HostIndustryTopology::default(),
             hd_combined_topology:HostHdCombinedTopology::default(),
             action_supported:false,action_requested:false,pending_object_actions:VecDeque::new(),
+            gesture_commands: VecDeque::new(),
             remote_breath_supported:false,remote_breath_binding:None,remote_breath_pending:None,
             remote_tools:HostRemoteTools::default(),
             compact_extended_configured,
@@ -2075,6 +2080,9 @@ impl PreviewCoopHost {
             else{self.industry_topology.ready(binding)}
     }
     fn reset_industry_topology(&mut self){
+        // Every binding change, disconnect, compact recovery or revocation
+        // invalidates any queued intent, even on worlds without topology.
+        self.gesture_commands.clear();
         if self.industry_topology.selected||self.hd_combined_topology.selected{
             self.industry_topology.clear();self.hd_combined_topology.clear();self.guest_gate.aim=None;
         }
@@ -3035,6 +3043,7 @@ impl PreviewCoopHost {
             }
             GuestRequest::Resume { after_sequence } => {
                 if self.compact_authority().is_some(){return Err("compact Host requires actual V12 resync request".into());}
+                self.gesture_commands.clear();
                 let packets = transport::recovery_packets(&self.replica, binding, after_sequence)
                     .map_err(error)?;
                 for packet in packets {
@@ -3363,6 +3372,11 @@ impl PreviewCoopHost {
         observe:&mut Option<&mut dyn FnMut(&FrostSurface,&ReplicaDelta,&BeforeTiles)>,
         router:&mut Option<&mut dyn RoutedHostHeat>)->Result<Option<HostEvent>,String>{
         let request=transport::decode_action_request(binding,bytes).map_err(error)?;
+        // A gesture is neither a V8 Hauch subscription nor an activation.
+        if let GuestActionRequest::Gesture(command) = request.request() {
+            self.receive_gesture_command(binding, command);
+            return Ok(None);
+        }
         if !self.industry_topology_control_ready(binding)&&matches!(request.request(),GuestActionRequest::Activate{..}){
             return Err("mandatory industry topology not granted; Guest action refused".into());
         }
@@ -3738,6 +3752,8 @@ pub struct PreviewCoopGuest {
     action_opted:bool,action_ready:bool,action_unsupported:bool,
     action_subscribe_at:Option<Instant>,action_subscribe_sent:bool,last_action:Option<GuestActionRequest>,
     action_proofs:VecDeque<AppliedActionProof>,action_consumed:u64,
+    gesture_snapshot: Option<transport::gesture_wire::Snapshot>,
+    gesture_consumed: u64,
     equipment_opted:bool,equipment_mode:EquipmentWireMode,equipment:GuestEquipmentState,
     remote_breath_opted:bool,remote_breath_requested:bool,remote_breath_ready:bool,remote_breath_unsupported:bool,
     remote_breath_request_at:Option<Instant>,remote_breath_proofs:VecDeque<AppliedRemoteBreathProof>,remote_breath_consumed:u64,
@@ -3789,6 +3805,8 @@ impl PreviewCoopGuest {
             last_heat: None,
             action_opted:false,action_ready:false,action_unsupported:false,
             action_subscribe_at:None,action_subscribe_sent:false,last_action:None,action_proofs:VecDeque::new(),action_consumed:0,
+            gesture_snapshot: None,
+            gesture_consumed: 0,
             equipment_opted:false,equipment_mode:EquipmentWireMode::DirectV9,equipment:GuestEquipmentState::default(),
             remote_breath_opted:false,remote_breath_requested:false,remote_breath_ready:false,remote_breath_unsupported:false,
             remote_breath_request_at:None,remote_breath_proofs:VecDeque::new(),remote_breath_consumed:0,
@@ -3828,6 +3846,8 @@ impl PreviewCoopGuest {
         self.action_opted=true;Ok(())
     }
     fn reset_action_binding(&mut self){
+        self.gesture_snapshot = None;
+        self.gesture_consumed = 0;
         self.action_ready=false;self.action_unsupported=false;self.action_subscribe_at=None;self.action_subscribe_sent=false;
         self.last_action=None;self.action_proofs.clear();self.action_consumed=0;self.equipment=GuestEquipmentState::default();
         self.remote_breath_requested=false;self.remote_breath_ready=false;self.remote_breath_unsupported=false;self.remote_breath_request_at=None;
@@ -4080,8 +4100,13 @@ impl PreviewCoopGuest {
         self.next_sequence=next;self.last_action=Some(request);Ok(sequence)
     }
     fn incoming_action_reply(&mut self,binding:SessionBinding,bytes:&[u8])->Option<GuestEvent>{
-        if !self.action_opted||self.recovering||!self.action_subscribe_sent{return None;}
-        match transport::decode_action_reply(binding,bytes).ok()?{
+        let reply = transport::decode_action_reply(binding, bytes).ok()?;
+        if let HostActionReply::Gesture(snapshot) = reply {
+            self.receive_gesture_snapshot(binding, snapshot);
+            return None;
+        }
+        if self.recovering||!self.action_opted||!self.action_subscribe_sent{return None;}
+        match reply {
             HostActionReply::Ready if !self.action_unsupported=>{self.action_ready=true;None}
             HostActionReply::Unsupported if !self.action_ready=>{self.action_unsupported=true;None}
             HostActionReply::Decision(decision) if self.action_ready=>{
@@ -4470,6 +4495,9 @@ impl PreviewCoopGuest {
             self.link.send(1,transport::encode_compact_resume_request(binding,replica).map_err(error)?)?;
         }else{self.send(&GuestRequest::Resume { after_sequence })?;}
         self.recovering = true;self.reset_industry_view_binding();self.action_proofs.clear();self.equipment.proofs.clear();self.equipment.sent.clear();self.equipment.clear_configured();
+        // Resume flushes unhandled requests on the Host. Only a greeting
+        // with no Ready confirmation yet may prompt another handshake.
+        if self.gesture_snapshot.is_some_and(|s| !s.ready) { self.gesture_consumed = 0; }
         self.remote_breath_proofs.clear();self.remote_tools.clear_visual();
         Ok(())
     }
@@ -5188,6 +5216,8 @@ mod tests {
             thread::sleep(Duration::from_millis(2));
         }
     }
+    mod gestures { include!("coop_gestures/loopback.rs"); }
+
     #[test]
     fn compact_actual_socket_welcome_receipt_duplicate_resync_rejoin(){
         let assets=TempBalance::new();

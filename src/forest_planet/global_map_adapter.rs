@@ -381,7 +381,7 @@ fn bearing(player: MapPlayerPose, anchor: VillageAnchor, radius: f64) -> MapBear
     let (distance_m,relative_rad)=point_bearing(player,anchor.direction,radius);
     MapBearing{target:anchor.id,distance_m,relative_rad}
 }
-fn point_bearing(player:MapPlayerPose,direction:DVec3,radius:f64)->(f64,Option<f64>){
+pub(crate) fn point_bearing(player:MapPlayerPose,direction:DVec3,radius:f64)->(f64,Option<f64>){
     let arc = player
         .direction
         .cross(direction)

@@ -3,6 +3,11 @@ FIELDBOOK_ROOT = "assets/studio/cozy/menus/"
 FIELDBOOK_PROFILE = "forest-fieldbook-v1"
 FIELDBOOK_MARKER = FIELDBOOK_ROOT + "fieldbook-profile.txt"
 FIELDBOOK_MARKER_BYTES = b"forest-fieldbook-v1\n"
+FIELDBOOK_COOP_ICONS = frozenset({
+    "assets/studio/cozy/icons/heater/raster/erklaeren-48.png",
+    "assets/studio/cozy/icons/heater/raster/jubeln-48.png",
+    "assets/studio/cozy/icons/status/raster/ice-crystal-48.png",
+})
 FIELDBOOK_MENU_AUDIO = frozenset(
     "assets/audio/menu/" + name + ".wav"
     for name in ("focus","activate","back","reject","purchase","connection_error")
@@ -103,7 +108,7 @@ FIELDBOOK_ASSETS = frozenset(
         "icon-settings", "icon-back", "glutchen-sticker", "postcard-radio",
         "postcard-camp", "postcard-thaw", "postcard-field",
     )
-) | {FIELDBOOK_MARKER} | FIELDBOOK_MENU_AUDIO | FIELDBOOK_CONFIGURED_AUDIO | FIELDBOOK_INDUSTRY_ASSETS | FIELDBOOK_JETPACK_ASSETS | FIELDBOOK_DRY_WEAR_ASSETS | FIELDBOOK_ENGINE_CABIN_AUDIO | FIELDBOOK_SUPPLY_AUDIO
+) | {FIELDBOOK_MARKER} | FIELDBOOK_COOP_ICONS | FIELDBOOK_MENU_AUDIO | FIELDBOOK_CONFIGURED_AUDIO | FIELDBOOK_INDUSTRY_ASSETS | FIELDBOOK_JETPACK_ASSETS | FIELDBOOK_DRY_WEAR_ASSETS | FIELDBOOK_ENGINE_CABIN_AUDIO | FIELDBOOK_SUPPLY_AUDIO
 
 def check_fieldbook_manifest(manifest, enabled):
     files = manifest.get("files", {})
@@ -111,6 +116,7 @@ def check_fieldbook_manifest(manifest, enabled):
         raise ValueError("Invalid asset manifest files")
     found = {name for name in files if name.casefold().startswith(FIELDBOOK_ROOT)}
     found.update(FIELDBOOK_MENU_AUDIO.intersection(files))
+    found.update(FIELDBOOK_COOP_ICONS.intersection(files))
     found.update(FIELDBOOK_CONFIGURED_AUDIO.intersection(files))
     found.update(FIELDBOOK_INDUSTRY_MODELS.intersection(files))
     found.update(FIELDBOOK_ROBOT_VISUALS.intersection(files))
@@ -122,6 +128,9 @@ def check_fieldbook_manifest(manifest, enabled):
     # Shared trim textures may be used independently of fieldbook in future.
     if enabled: found.update(FIELDBOOK_INDUSTRY_TEXTURES.intersection(files))
     if enabled:
+        fehlend = FIELDBOOK_COOP_ICONS - files.keys()
+        if fehlend:
+            raise ValueError(f"Missing original fieldbook gesture icon: {min(fehlend)}")
         if FIELDBOOK_DRY_WEAR_MASK_SOURCE in files:
             raise ValueError("E154 packed mask is an embedded original source, not a duplicate runtime payload")
         for source, (oid, length) in FIELDBOOK_SUPPLY_AUDIO_PINS.items():
