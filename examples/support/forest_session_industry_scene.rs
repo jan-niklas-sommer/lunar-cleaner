@@ -1566,7 +1566,7 @@ impl IndustryPresentation{
                         ||pipe.len()!=r.route_parts.len()||r.cable.as_ref().is_none_or(|(e,m)|
                             world.get::<Mesh3d>(*e).is_none_or(|v|&v.0!=m)||world.get_resource::<Assets<Mesh>>().is_none_or(|a|a.get(m).is_none()))
                         ||pipe.iter().zip(&r.route_parts).any(|(p,e)|
-                            world.get::<IndustryModels>().and_then(|b|b.part(world,p.model)).is_none_or(|m|
+                            world.get_resource::<IndustryModels>().and_then(|b|b.part(world,p.model)).is_none_or(|m|
                                 world.get::<WorldAssetRoot>(*e).is_none_or(|a|a.0!=m.scene))
                             ||world.get::<ChildOf>(*e).is_none_or(|x|x.parent()!=r.root)||world.get::<Transform>(*e)!=Some(&p.local)){
                         return Err("actual generator original root/pipe/cable publication differs".into());
