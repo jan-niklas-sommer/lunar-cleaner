@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="1000" viewBox="0 0 1600 1000"><rect width="1600" height="1000" fill="#173D42"/>
+<text x="70" y="67" letter-spacing="3" font-family="Fira Sans" font-size="20" font-weight="700" fill="#F7AB65">EISPLANET    /    FELDNOTIZEN</text>
+<text x="1284" y="67" letter-spacing="0" font-family="Fira Mono" font-size="19" font-weight="400" fill="#FFF1CF">MOTIV     02   /   03</text>
+<path d="M70 88 Q715 90 1530 88" stroke="#5B746A" stroke-width="2" stroke-linecap="round" fill="none"/>
+<text x="66" y="196" letter-spacing="0" font-family="Fira Sans" font-size="104" font-weight="700" fill="#FFF1CF">Feierabend</text>
+<text x="848" y="151" letter-spacing="0" font-family="Fira Sans" font-size="35" font-weight="700" fill="#FFF1CF">Der Weg nach Hause wird grün.</text>
+<text x="849" y="194" letter-spacing="0" font-family="Fira Sans" font-size="28" font-weight="400" fill="#FFF1CF">Die Kamera sinkt auf Pfotenhöhe.</text>
+<defs><clipPath id="w0"><rect x="70" y="250" width="768" height="533" rx="7"/></clipPath></defs>
+<image clip-path="url(#w0)" x="-96.642" y="155.821" width="2415.094" height="2037.736" preserveAspectRatio="none" xlink:href="../../../docs/abnahme/homebase-leben/katze.jpg"/>
+<text x="71" y="812" letter-spacing="0" font-family="Fira Mono" font-size="20" font-weight="700" fill="#F7AB65">A</text>
+<path d="M94 805 h19" stroke="#F7AB65" stroke-width="2" stroke-linecap="round" fill="none"/>
+<text x="124" y="812" letter-spacing="0" font-family="Fira Sans" font-size="21" font-weight="400" fill="#FFF1CF">Am Kamin</text>
+<defs><clipPath id="w1"><rect x="858" y="250" width="326" height="258" rx="7"/></clipPath></defs>
+<image clip-path="url(#w1)" x="454.969" y="209.031" width="851.175" height="478.786" preserveAspectRatio="none" xlink:href="../../../docs/abnahme/global-materials/wellside.jpg"/>
+<text x="859" y="537" letter-spacing="0" font-family="Fira Mono" font-size="20" font-weight="700" fill="#F7AB65">B</text>
+<path d="M882 530 h19" stroke="#F7AB65" stroke-width="2" stroke-linecap="round" fill="none"/>
+<text x="912" y="537" letter-spacing="0" font-family="Fira Sans" font-size="21" font-weight="400" fill="#FFF1CF">Der rote Briefkasten</text>
+<defs><clipPath id="w2"><rect x="1204" y="250" width="326" height="258" rx="7"/></clipPath></defs>
+<image clip-path="url(#w2)" x="1187.367" y="229.306" width="665.306" height="374.235" preserveAspectRatio="none" xlink:href="../../../docs/abnahme/ice-shell/bilder/high-logs.webp"/>
+<text x="1205" y="537" letter-spacing="0" font-family="Fira Mono" font-size="20" font-weight="700" fill="#F7AB65">C</text>
+<path d="M1228 530 h19" stroke="#F7AB65" stroke-width="2" stroke-linecap="round" fill="none"/>
+<text x="1258" y="537" letter-spacing="0" font-family="Fira Sans" font-size="21" font-weight="400" fill="#FFF1CF">Die Fensterläden</text>
+<defs><clipPath id="w3"><rect x="858" y="562" width="672" height="221" rx="7"/></clipPath></defs>
+<image clip-path="url(#w3)" x="-185.467" y="316.550" width="1866.667" height="1575.000" preserveAspectRatio="none" xlink:href="../../../docs/abnahme/homebase-leben/katze.jpg"/>
+<text x="859" y="812" letter-spacing="0" font-family="Fira Mono" font-size="20" font-weight="700" fill="#F7AB65">D</text>
+<path d="M882 805 h19" stroke="#F7AB65" stroke-width="2" stroke-linecap="round" fill="none"/>
+<text x="912" y="812" letter-spacing="0" font-family="Fira Sans" font-size="21" font-weight="400" fill="#FFF1CF">Die kurze Katzenwäsche</text>
+<path d="M70 846 Q730 844 1530 846" stroke="#5B746A" stroke-width="2" stroke-linecap="round" fill="none"/>
+<path d="M70 879 q44 -2 72 0 l-2 49 -68 1Z" fill="#283B41" stroke="#5B746A" stroke-width="1"/>
+<text x="153" y="913" letter-spacing="0" font-family="Fira Mono" font-size="21" font-weight="400" fill="#FFF1CF">#283B41</text>
+<path d="M285 879 q44 -2 72 0 l-2 49 -68 1Z" fill="#873F28" stroke="#5B746A" stroke-width="1"/>
+<text x="368" y="913" letter-spacing="0" font-family="Fira Mono" font-size="21" font-weight="400" fill="#FFF1CF">#873F28</text>
+<path d="M500 879 q44 -2 72 0 l-2 49 -68 1Z" fill="#D47139" stroke="#5B746A" stroke-width="1"/>
+<text x="583" y="913" letter-spacing="0" font-family="Fira Mono" font-size="21" font-weight="400" fill="#FFF1CF">#D47139</text>
+<path d="M715 879 q44 -2 72 0 l-2 49 -68 1Z" fill="#F5B272" stroke="#5B746A" stroke-width="1"/>
+<text x="798" y="913" letter-spacing="0" font-family="Fira Mono" font-size="21" font-weight="400" fill="#FFF1CF">#F5B272</text>
+<path d="M930 879 q44 -2 72 0 l-2 49 -68 1Z" fill="#FFF1CF" stroke="#5B746A" stroke-width="1"/>
+<text x="1013" y="913" letter-spacing="0" font-family="Fira Mono" font-size="21" font-weight="400" fill="#FFF1CF">#FFF1CF</text>
+<text x="1235" y="898" letter-spacing="1" font-family="Fira Sans" font-size="20" font-weight="700" fill="#FFF1CF">REFERENZEN AUS DEM SPIEL</text>
+<text x="1235" y="928" letter-spacing="0" font-family="Fira Sans" font-size="20" font-weight="400" fill="#FFF1CF">Art Direction  ·  intern</text>
+</svg>
