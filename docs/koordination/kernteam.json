@@ -1964,8 +1964,8 @@
     },
     {
       "task": "E330-LIFE-RUNTIME",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/ambient_life",
         "assets/forest_preview/ambient_life.toml",
@@ -1984,20 +1984,20 @@
         "src/balancing.rs",
         "tools/waldleben"
       ],
-      "note": "Lasse 22:55 directs Kernteam takeover. Claude remote 36ae36d0 pinned; no change to his dirty worktree or branch. Core reviews and completes in separate candidate, waits for current external compiler to end.",
-      "updated": "2026-12-30T21:56:55+00:00"
+      "note": "Lasse takeover: isolated remote feature/core-e339-takeover-20261230 48a8d132 includes 73/73 CPU (one ignored) on 72719e2b, runtime fe31748f and real-camera proof 412da796. Final combined four-target check Exit0 51.3s, stage/verify 809 files. Network shared authority and genuine native acceptance remain open, NOT main.",
+      "updated": "2026-12-30T22:10:40+00:00"
     },
     {
       "task": "E331-LIFE-ASSETS",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "art/claude-cozy/village_life",
         "docs/abnahme/E331.md",
         "docs/abnahme/E337.md"
       ],
-      "note": "Lasse directs Kernteam takeover. Review actual merged E337 animals and missing E331 residents vs pinned 36ae36d0 and 9d3b53c4; preserve authored originals; no foreign branch modification.",
-      "updated": "2026-12-30T21:56:57+00:00"
+      "note": "998ffe91 recovered originals; 36bb0c3d fixed bird LOD2 actual 21 clips zero defects. Full four-resident verifier 0 findings in 135s, all 27 GLBs. Production measured 21 types ENTWURF=false, verified table, exact 809-file stage. Native gates remain.",
+      "updated": "2026-12-30T22:10:38+00:00"
     },
     {
       "task": "E289-NORMAL-HOMEBASE-START-FIX",
@@ -2133,8 +2133,8 @@
         "src/forest_planet/preview_micro_contour.rs",
         "docs/abnahme/E250-20261230-contour-regression.md"
       ],
-      "note": "Lasse directs Kernteam to finish Claude work at 22:55 CET. Fix exact deterministic Chunk352/353 work/mesh regression on isolated core branch; never silently bypass guard. CPU first, no concurrent native/build.",
-      "updated": "2026-12-30T21:56:54+00:00"
+      "note": "cb729b99 exact persistent cached Frost witnesses, indexed bevel and dedup; central 48a8d132 keeps old admitted row pending, bounds retries. Four-target check Exit0; exact contour headless tests running then real replay. No Main feature merge yet.",
+      "updated": "2026-12-30T22:10:41+00:00"
     }
   ],
   "acks": [
@@ -2317,5 +2317,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T21:56:57+00:00"
+  "reported_at": "2026-12-30T22:10:42+00:00"
 }
