@@ -1133,6 +1133,23 @@ type Connected = (
 fn ordered(a: usize, b: usize) -> (usize, usize) {
     (a.min(b), a.max(b))
 }
+// E290_LAYOUT_EXTENSION_BEGIN
+// Exact per-candidate nearest admitted site row. On Large the old nested
+// nearest scan would revisit all earlier selected villages for every trial.
+// Seed once and compare against just the newly CONNECTED site thereafter.
+fn initial_nearest_sites(candidates:&[Site],first:Site)->Vec<(usize,f64)>{
+    candidates.iter().map(|c|(0,c.dir.distance_squared(first.dir))).collect()
+}
+fn extend_nearest_sites(candidates:&[Site],nearest:&mut [(usize,f64)],index:usize,site:Site){
+    debug_assert_eq!(candidates.len(),nearest.len());
+    for (c,row) in candidates.iter().zip(nearest){
+        let d=c.dir.distance_squared(site.dir);
+        // Original total_cmp then lower admitted index. An exact tie never
+        // replaces an earlier admitted site, even duplicate directions.
+        if d.total_cmp(&row.1).is_lt(){*row=(index,d);}
+    }
+}
+// E290_LAYOUT_EXTENSION_END
 fn build_connected(
     terrain: &ForestTerrain,
     grid: &Grid,
@@ -1148,14 +1165,36 @@ fn build_connected(
     let mut rejected = vec![false; grid.nodes.len()];
     rejected[candidates[home].node] = true;
     let mut disconnected = vec![false; grid.nodes.len()];
+// E290_LAYOUT_EXTENSION_BEGIN
+    // Selected size/biome recipes ONLY. Legacy closest-site scan below is
+    // untouched; selected rows cache that exact answer, not approximate it.
+    let mut selected_nearest=terrain.selected_planet_recipe().map(|_|
+        initial_nearest_sites(candidates,candidates[home]));
+// E290_LAYOUT_EXTENSION_END
     while selected.len() < s.village_count as usize {
         // Maximise distance to nearest existing settlement (sphere chord order
         // matches geodesic order); stable node ties, no face-dependent bias.
         let mut pick: Option<(f64, Site, usize)> = None;
+// E290_LAYOUT_EXTENSION_BEGIN
+        let mut nearest_rows=selected_nearest.as_ref().map(|rows|rows.iter());
+// E290_LAYOUT_EXTENSION_END
         for c in candidates.iter().copied() {
+// E290_LAYOUT_EXTENSION_BEGIN
+            // Consume the candidate row BEFORE either skip: rejected and
+            // route-disconnected nodes must never shift subsequent rows.
+            let cached=nearest_rows.as_mut().map(|rows|*rows.next().expect("exact candidate cache"));
+// E290_LAYOUT_EXTENSION_END
             if rejected[c.node] || disconnected[c.node] {
                 continue;
             }
+// E290_LAYOUT_EXTENSION_BEGIN
+            if let Some((nearest,dist))=cached{
+                if pick.is_none_or(|(old,p,_)|dist>old||(dist==old&&c.node<p.node)){
+                    pick=Some((dist,c,nearest));
+                }
+                continue;
+            }
+// E290_LAYOUT_EXTENSION_END
             let (nearest, dist) = selected
                 .iter()
                 .enumerate()
@@ -1196,6 +1235,13 @@ fn build_connected(
         );
         links.insert(ordered(candidate.node, goal.node));
         selected.push(candidate);
+// E290_LAYOUT_EXTENSION_BEGIN
+        // Admission follows successful route append and selected.push only.
+        // A failed/disconnected candidate never enters any nearest-site row.
+        if let Some(rows)=selected_nearest.as_mut(){
+            extend_nearest_sites(candidates,rows,selected.len()-1,candidate);
+        }
+// E290_LAYOUT_EXTENSION_END
         *best = (*best).max(selected.len());
     }
     Some((selected, roads, links))
@@ -1248,6 +1294,46 @@ fn add_loops(
 mod tests {
     use super::*;
 // E290_LAYOUT_EXTENSION_BEGIN
+    #[test]
+    fn selected_nearest_cache_exact_after_successful_routes_preserves_ties_and_skips(){
+        let site=|node,dir|Site{node,dir,max_slope_deg:0.,relief_m:0.};
+        // Deliberately non-node order, symmetric equal distances, duplicate
+        // directions and an omitted failed candidate before later picks.
+        let candidates=[site(10,DVec3::Y),site(4,DVec3::X),site(15,DVec3::Z),
+            site(2,-DVec3::X),site(22,-DVec3::Y),site(1,DVec3::X),site(9,-DVec3::Z)];
+        let mut admitted=vec![candidates[0]];
+        let mut cache=initial_nearest_sites(&candidates,admitted[0]);
+        let exact=|c:Site,admitted:&[Site]|admitted.iter().enumerate()
+            .map(|(i,p)|(i,c.dir.distance_squared(p.dir)))
+            .min_by(|a,b|a.1.total_cmp(&b.1).then_with(||a.0.cmp(&b.0))).unwrap();
+        for (i,c) in candidates.iter().copied().enumerate(){assert_eq!(cache[i],exact(c,&admitted));}
+        // Route failure at index 2 causes no extension. Route admissions at
+        // 1,3,5 yield several exact ties, and 5 repeats admitted direction 1.
+        for index in [1,3,5,4]{
+            let candidate=candidates[index];
+            admitted.push(candidate);
+            extend_nearest_sites(&candidates,&mut cache,admitted.len()-1,candidate);
+            let mut rows=cache.iter();
+            let mut cached_pick:Option<(f64,usize,usize)>=None;
+            let mut original_pick:Option<(f64,usize,usize)>=None;
+            for (i,c) in candidates.iter().copied().enumerate(){
+                let (near,d)=*rows.next().unwrap();
+                let original=exact(c,&admitted);
+                assert_eq!((near,d),original);
+                if i==2||admitted.iter().any(|a|a.node==c.node){continue;}
+                if cached_pick.is_none_or(|(old,node,_)|d>old||(d==old&&c.node<node)){
+                    cached_pick=Some((d,c.node,near));
+                }
+                let (near,d)=original;
+                if original_pick.is_none_or(|(old,node,_)|d>old||(d==old&&c.node<node)){
+                    original_pick=Some((d,c.node,near));
+                }
+            }
+            assert!(rows.next().is_none());assert_eq!(cached_pick,original_pick);
+        }
+        assert_eq!(cache[5],(1,0.)); // earliest admitted X stays even duplicate X.
+        assert!(admitted.iter().all(|c|c.node!=candidates[2].node));
+    }
     #[test]
     fn selected_habitat_and_dune_roads_are_deterministic_and_legacy_distinct() {
         use crate::terrain::{SelectedPlanetRecipe, ForestTerrainSettings};
