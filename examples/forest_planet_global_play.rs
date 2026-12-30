@@ -5111,33 +5111,41 @@ fn build_snow_candidate(stream:&GlobalStreamRender,world:&WorldView,play:&SnowSy
         .iter()
         .map(|&i| order[i])
         .collect::<Vec<_>>();
-    if dirty && let Some(previous) = prior.filter(|r| r.request == request)
-    {
-        if previous
-            .refined_original
-            .iter()
-            .any(|i| !refined_original.contains(i))
-        {
-            let detail = format!(
-                "exact snow contour regression in {id:?}: previous {:?}, candidate {:?}, deferred {} (neighbor {}, work {}, complexity {}, mesh {}, reused {}, chunk_budget_exhausted {})",
-                previous.refined_original,
-                refined_original,
-                shell.stats.deferred_refinements,
-                shell.stats.deferred_neighbour_refinements,
-                shell.stats.deferred_work_refinements,
-                shell.stats.deferred_complexity_refinements,
-                shell.stats.deferred_mesh_refinements,
-                shell.stats.reused_refinements,
-                shell.stats.refinement_budget_exhausted
-            );
-            // Work or topology can be genuinely incomplete. Never replace
-            // an admitted exact contour with a coarse regression, never
-            // grant a staging permit, and don't classify budget deferral as
-            // corrupted terrain. Continue exact bounded work next frame.
-            if shell.stats.deferred_refinements > 0 || shell.stats.refinement_budget_exhausted {
-                return Ok(SnowCandidate::Deferred(detail));
-            }
-            return Err(detail);
+    if dirty {
+        let missing_prior = prior_refined.iter().any(|i| !refined_original.contains(i));
+        let complete = shell.exact_candidate_complete();
+        let detail = format!(
+            "chunk={id:?} segments={} frontier={:.8} prior={:?} exact={:?} coarse={} unresolved_coarse={} omitted_clear={} deferred={} (neighbor {}, work {}, complexity {}, mesh {}, reused {}, chunk_budget_exhausted {}) vertices={} indices={} max_coarse_edge_m={:.3}",
+            request.spec.segments,
+            play.frost.thawed_area_m2(),
+            prior_refined,
+            refined_original,
+            shell.stats.coarse_triangles,
+            shell.stats.unresolved_coarse_triangles,
+            shell.stats.omitted_clear_triangles,
+            shell.stats.deferred_refinements,
+            shell.stats.deferred_neighbour_refinements,
+            shell.stats.deferred_work_refinements,
+            shell.stats.deferred_complexity_refinements,
+            shell.stats.deferred_mesh_refinements,
+            shell.stats.reused_refinements,
+            shell.stats.refinement_budget_exhausted,
+            shell.shell.vertices.len(),
+            shell.shell.indices.len(),
+            shell.stats.max_coarse_edge_m
+        );
+        if std::env::var("FOREST_LIFE_LOG").as_deref() == Ok("1") {
+            info!("E247_CONTOUR_CANDIDATE complete={complete} {detail}");
+        }
+        // Never publish a mixed coarse/exact dirty candidate. This is
+        // especially important for an initially empty refinement set or a
+        // hidden next-LOD request: stable prior IDs alone are insufficient.
+        // Old exact shell retains its owner while this candidate retries.
+        if !complete {
+            return Ok(SnowCandidate::Deferred(detail));
+        }
+        if missing_prior {
+            return Err(format!("exact snow contour regression in {id:?}: {detail}"));
         }
     }
     // Water remains Doti's existing water/shore material. Omit only
