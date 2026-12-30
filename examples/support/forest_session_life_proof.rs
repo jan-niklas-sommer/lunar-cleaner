@@ -230,8 +230,8 @@ fn film(world: &mut World) {
                     proof.stage = 2;
                     if !proof.warm { proof.aim = None; }
                     if proof.aim.is_none() {
-                        println!("E339_PROOF done without lake");
-                        world.write_message(AppExit::Success);
+                        println!("E339_PROOF partial without lake (not full E339 acceptance)");
+                        world.write_message(AppExit::error());
                     }
                 }
                 return;
@@ -361,13 +361,22 @@ fn real(world: &mut World, proof: &mut LifeProof, life: &mut NativeLife) {
                 shot(world, &format!("1b-nicht-fertig-{}.png", proof.frame));
                 if proof.strict_done { return next_place(world, proof); }
                 (proof.dog, proof.into, proof.detour, proof.thaw) = (proof.queue.pop(), 0, 0, 0);
+                if proof.dog.is_none() {
+                    println!("E330_REAL FAIL no reachable target completely thawed");
+                    world.write_message(AppExit::error());
+                }
                 return;
             }
             proof.todo = left.get(proof.into as usize / 40 % left.len().max(1)).map(|d| *d * at.length());
             life.thawed.get(&id) == Some(&true)
         }
         2 => {
-            if shown { println!("E330_REAL FAIL appeared while watched"); }
+            if shown {
+                println!("E330_REAL FAIL did not establish a watched-empty thawed place");
+                shot(world, "2-fail-nicht-leer.png");
+                world.write_message(AppExit::error());
+                return;
+            }
             if proof.into == 200 {
                 shot(world, "2-aufgetaut-hingesehen-leer.png");
                 println!("E330_REAL watched for 200 frames, phase={:?} shown={shown}", life.cycle.phase(id));
@@ -406,6 +415,10 @@ fn real(world: &mut World, proof: &mut LifeProof, life: &mut NativeLife) {
     if proof.thaw == 0 && proof.into > 1500 {
         println!("E330_REAL place not reached, trying the next one");
         (proof.dog, proof.into, proof.detour) = (proof.queue.pop(), 0, 0);
+        if proof.dog.is_none() {
+            println!("E330_REAL FAIL no target reachable");
+            world.write_message(AppExit::error());
+        }
         return;
     }
     if next {

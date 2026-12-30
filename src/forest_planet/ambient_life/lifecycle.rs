@@ -93,6 +93,10 @@ pub enum Question {
 #[derive(Default)]
 pub struct Lifecycle {
     phases: BTreeMap<LifeId, Phase>,
+    /// Leave reason is part of the continuous visibility proof. In particular,
+    /// a fled animal keeps the stricter Covered question until retirement,
+    /// even if its old habitat is no longer streamed.
+    retiring: BTreeMap<LifeId, Leave>,
     /// Round robin start for the expensive sight question.
     next: Option<LifeId>,
 }
@@ -107,6 +111,7 @@ impl Lifecycle {
     /// Another world or session. The caller removes the models.
     pub fn clear(&mut self) {
         self.phases.clear();
+        self.retiring.clear();
         self.next = None;
     }
     pub fn len(&self) -> usize {
@@ -170,7 +175,27 @@ impl Lifecycle {
             }
         }
         let mut present = self.present().count();
-        let leave = |id: &LifeId| readings.get(id).map_or(Leave::Streaming, |r| r.leave);
+        // A visibility proof cannot cross a Stay interval or a change of
+        // question. Streaming uses Unseen, but an animal that really fled
+        // must never fall back to that weaker test.
+        self.retiring.retain(|id, _| matches!(self.phases.get(id), Some(Phase::Present { .. })));
+        for (&id, phase) in &mut self.phases {
+            if let Phase::Present { hidden_s } = phase {
+                let prior = self.retiring.get(&id).copied().unwrap_or(Leave::Stay);
+                let current = readings.get(&id).map_or(Leave::Streaming, |r| r.leave);
+                let current = if prior == Leave::Fled { Leave::Fled } else { current };
+                if current != prior || current == Leave::Stay {
+                    *hidden_s = 0.;
+                }
+                if current == Leave::Stay {
+                    self.retiring.remove(&id);
+                } else {
+                    self.retiring.insert(id, current);
+                }
+            }
+        }
+        let retiring = &self.retiring;
+        let leave = |id: &LifeId| retiring.get(id).copied().unwrap_or(Leave::Stay);
         let mut waiting: Vec<LifeId> = self
             .phases
             .iter()
@@ -233,6 +258,7 @@ impl Lifecycle {
             }
         }
         self.phases.retain(|_, p| *p != Phase::Ineligible);
+        self.retiring.retain(|id, _| matches!(self.phases.get(id), Some(Phase::Present { .. })));
         out
     }
 }
@@ -321,6 +347,37 @@ mod tests {
         assert_eq!(run(&mut l, fled, 0.3, false), [Step::Retire]);
         assert!(run(&mut l, home(), 4.5, false).is_empty());
         assert_eq!(run(&mut l, home(), 2., false), [Step::Load, Step::Admit]);
+    }
+    #[test]
+    fn fleeing_keeps_strict_cover_even_after_habitat_is_streamed_out() {
+        let mut l = Lifecycle::default();
+        assert_eq!(run(&mut l, home(), 1., false), [Step::Load, Step::Admit]);
+        let fled = Reading { leave: Leave::Fled, ..home() };
+        assert!(run(&mut l, fled, 0.1, true).is_empty());
+        let none = BTreeMap::new();
+        // Looking away never qualifies, even without the original habitat.
+        for _ in 0..300 {
+            assert!(l.tick(&none, DT, T, 8, 4, |_, q| q == Question::Unseen).is_empty());
+        }
+        assert!(matches!(l.phase(id(0)), Phase::Present { .. }));
+        let steps: Vec<_> = (0..20)
+            .flat_map(|_| l.tick(&none, DT, T, 8, 4, |_, q| q == Question::Covered))
+            .collect();
+        assert_eq!(steps, [(id(0), Step::Retire)]);
+        assert!(matches!(l.phase(id(0)), Phase::Away { .. }));
+    }
+    #[test]
+    fn retirement_credit_cannot_cross_a_stay_or_stricter_cover_question() {
+        let mut l = Lifecycle::default();
+        run(&mut l, home(), 1., false);
+        let streaming = Reading { leave: Leave::Streaming, ..home() };
+        assert!(run(&mut l, streaming, 0.5, false).is_empty());
+        assert!(run(&mut l, home(), 0.1, false).is_empty());
+        assert!(run(&mut l, streaming, 0.15, false).is_empty());
+        assert!(run(&mut l, streaming, 0.3, false).is_empty());
+        let fled = Reading { leave: Leave::Fled, ..home() };
+        assert!(run(&mut l, fled, 0.1, false).is_empty());
+        assert_eq!(run(&mut l, fled, 0.2, false), [Step::Retire]);
     }
     #[test]
     fn budget_and_capacity_hold_and_everyone_gets_a_turn() {

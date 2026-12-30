@@ -94,7 +94,7 @@ pub(super) struct NativeLife {
     cycle: Lifecycle,
     villages: BTreeMap<VillageId, Vec<Place>>,
     wild: Vec<Place>,
-    wild_from: Option<DVec3>,
+    wild_from: Vec<DVec3>,
     places: BTreeMap<LifeId, Place>,
     thawed: BTreeMap<LifeId, bool>,
     thaw_cursor: usize,
@@ -121,7 +121,7 @@ pub(super) fn install(app: &mut App, root: &Path) {
         cycle: Lifecycle::default(),
         villages: default(),
         wild: default(),
-        wild_from: None,
+        wild_from: default(),
         places: default(),
         thawed: default(),
         thaw_cursor: 0,
@@ -143,7 +143,7 @@ pub(super) fn clear(world: &mut World) {
     life.cycle.clear();
     life.villages.clear();
     life.wild.clear();
-    life.wild_from = None;
+    life.wild_from.clear();
     life.places.clear();
     life.thawed.clear();
     life.lifetime = None;
@@ -186,9 +186,9 @@ fn watch(world: &mut World, frame: LocalFrame, drawn: Option<LocalFrame>, s: &Li
                 continue;
             }
             split |= partner;
-            // The player's own camera was already moved in Update; everything
-            // else is read as it was last drawn.
-            let (pose, chart) = if primary && !child {
+            // Both player root cameras were already moved in Update; any
+            // other camera is read as it was last drawn.
+            let (pose, chart) = if (primary || partner) && !child {
                 (*local, Some(frame))
             } else {
                 (drawn_at.compute_transform(), drawn)
@@ -199,7 +199,13 @@ fn watch(world: &mut World, frame: LocalFrame, drawn: Option<LocalFrame>, s: &Li
             };
             let eye = chart.local_to_body(pose.translation.as_dvec3());
             let ahead = chart.local_to_body((pose.translation + *pose.forward()).as_dvec3()) - eye;
-            match View::picture(eye, ahead, f64::from(lens.fov), f64::from(lens.aspect_ratio), margin) {
+            // Split updates the root transform and viewport in this frame.
+            // Projection's cached aspect may lag a viewport resize; use the
+            // wider cone until Bevy has applied the new projection.
+            let aspect = camera.viewport.as_ref().map_or(f64::from(lens.aspect_ratio), |v| {
+                f64::from(lens.aspect_ratio).max(f64::from(v.physical_size.x) / f64::from(v.physical_size.y.max(1)))
+            });
+            match View::picture(eye, ahead, f64::from(lens.fov), aspect, margin) {
                 Some(v) => views.push(v),
                 None => known = false,
             }
@@ -413,7 +419,7 @@ fn tick(world: &mut World) {
                         life.flee(&view, &decor, frost, &watch, &settings, dt);
                     }
                     life.bind(world);
-                    let steps = life.decide(world, &view, &watch, &settings, dt, steady);
+                    let steps = life.decide(world, &play, &view, &decor, &watch, &settings, dt, steady);
                     for (id, step) in steps {
                         life.apply(world, &view, id, step, frame);
                     }
@@ -424,6 +430,35 @@ fn tick(world: &mut World) {
         life.pose(world, frame, &watch, dt, &settings);
         life.drawn_frame = Some(frame);
     });
+}
+
+/// A preload may use the bounded survey cache; a visibility-critical admission
+/// rechecks this same authoritative reading in its own frame.
+fn place_thawed(play: &NativeSessionPlay, decor: &GlobalDecorBridge, p: &Place) -> bool {
+    let (Some(frost), Some(marks)) = (play.bridge.surface(), play.bridge.confirmed_object_read()) else { return false };
+    let support = decor.support();
+    // Require the heart of the place to be clear; a few crumbs on its rim
+    // are not enough to delay the return.
+    let ground = places::ground_ready(&p.thaw, |d| frost.frost_at(*d) == Some(0));
+    let roof = p.roof.is_none_or(|(id, at)| {
+        let Some(b) = p.village.and_then(|v| support.village(v)).and_then(|b| b.iter().find(|b| b.id == id)) else { return false };
+        let clear = |model_point: DVec3| marks.coverage_at(&ObjectFrostSite {
+            id: DecorId::Building(id), surface: ObjectSurface::BuildingShell, model_point,
+            object_point_m: model_point.as_vec3(), body_point: b.frame.to_body(model_point),
+        }) == Some(0.);
+        // The modeled cat occupies a real area (not just one exact point).
+        // Its generated seat frame follows the authored roof slope.
+        clear(at) && match p.role {
+            Role::RoofCat { .. } => [-0.16, 0.16].into_iter().all(|x|
+                [-0.30, 0.30].into_iter().all(|z| clear(b.frame.to_local(p.frame.point(DVec3::new(x, 0., z)))))),
+            _ => true,
+        }
+    });
+    let warm = !p.needs_warm_village || p.village.and_then(|v| match play.bridge.role() {
+        SessionRole::Guest => play.bridge.guest_story_view().and_then(|s| s.village(v.0)),
+        _ => play.bridge.story().and_then(|s| s.village(v.0)),
+    }).is_some_and(|v| v.warm_lights);
+    ground && roof && warm
 }
 
 impl NativeLife {
@@ -456,10 +491,8 @@ impl NativeLife {
             self.villages.insert(v.id, places::village(&view.layout, &view.terrain, v, &plots));
         }
         self.villages.retain(|id, _| view.layout.villages().iter().any(|v| v.id == *id && near(v.ground_position) < 2. * s.entladen_m + v.clearing_radius_m));
-        if let Some(at) = watch.bodies.first().copied()
-            && self.wild_from.is_none_or(|p| p.distance(at) > 12.)
-        {
-            self.wild_from = Some(at);
+        if ambient_life::wildlife::needs_resurvey(&self.wild_from, &watch.bodies, 12.) {
+            self.wild_from.clone_from(&watch.bodies);
             self.wild = watch.bodies.iter().flat_map(|b| places::habitats(&view.layout, &view.terrain, *b, s.vorladen_m)).collect();
             self.wild.sort_by_key(|p| p.id);
             self.wild.dedup_by_key(|p| p.id);
@@ -474,28 +507,15 @@ impl NativeLife {
         self.places = now;
         self.thawed.retain(|id, _| self.places.contains_key(id));
         // A few places per frame; one round takes well below a second.
-        let (Some(frost), Some(marks)) = (play.bridge.surface(), play.bridge.confirmed_object_read()) else { return };
+        if play.bridge.surface().is_none() || play.bridge.confirmed_object_read().is_none() {
+            self.thawed.clear();
+            return;
+        }
         let ids: Vec<LifeId> = self.places.keys().copied().collect();
         for _ in 0..ids.len().min(6) {
             self.thaw_cursor = (self.thaw_cursor + 1) % ids.len();
             let p = &self.places[&ids[self.thaw_cursor]];
-            // The heart of the place has to be clear, a few crumbs of snow
-            // at its rim do not keep anybody away.
-            let clear = |d: &DVec3| frost.frost_at(*d) == Some(0);
-            let free = p.thaw.iter().filter(|d| clear(d)).count();
-            let ground = p.thaw.iter().take(7).all(clear) && free * 10 >= p.thaw.len() * 9;
-            let roof = p.roof.is_none_or(|(id, at)| {
-                let Some(b) = p.village.and_then(|v| support.village(v)).and_then(|b| b.iter().find(|b| b.id == id)) else { return false };
-                marks.scalar_at(&ObjectFrostSite {
-                    id: DecorId::Building(id), surface: ObjectSurface::BuildingShell, model_point: at,
-                    object_point_m: at.as_vec3(), body_point: b.frame.to_body(at),
-                }) == Some(0)
-            });
-            let warm = !p.needs_warm_village || p.village.and_then(|v| match play.bridge.role() {
-                SessionRole::Guest => play.bridge.guest_story_view().and_then(|s| s.village(v.0)),
-                _ => play.bridge.story().and_then(|s| s.village(v.0)),
-            }).is_some_and(|v| v.warm_lights);
-            self.thawed.insert(p.id, ground && roof && warm);
+            self.thawed.insert(p.id, place_thawed(play, decor, p));
         }
     }
 
@@ -531,7 +551,7 @@ impl NativeLife {
         }
     }
 
-    fn decide(&mut self, world: &mut World, view: &WorldView, watch: &Watch, s: &LifeSettings, dt: f64, steady: bool) -> Vec<(LifeId, Step)> {
+    fn decide(&mut self, world: &mut World, play: &NativeSessionPlay, view: &WorldView, decor: &GlobalDecorBridge, watch: &Watch, s: &LifeSettings, dt: f64, steady: bool) -> Vec<(LifeId, Step)> {
         // Nearest first, but nobody who is already there loses the seat.
         let near = |p: DVec3| watch.bodies.iter().map(|b| b.distance(p)).fold(f64::INFINITY, f64::min);
         let mut order: Vec<&Place> = self.places.values().filter(|p| self.thawed.get(&p.id) == Some(&true)).collect();
@@ -557,7 +577,8 @@ impl NativeLife {
         }
         // Thaw lost or out of reach: goes home as soon as nobody looks.
         for (id, scene) in &self.scenes {
-            readings.entry(*id).or_insert(Reading { thawed: false, resident: false, loaded: scene.loaded(), leave: Leave::Streaming });
+            let leave = if scene.animal.as_ref().is_some_and(|(a, _)| a.fled) { Leave::Fled } else { Leave::Streaming };
+            readings.entry(*id).or_insert(Reading { thawed: false, resident: false, loaded: scene.loaded(), leave });
         }
         let timing = Timing {
             arrive_hidden_s: s.rueckkehr_unbeobachtet_s,
@@ -571,16 +592,24 @@ impl NativeLife {
                 .map(|(_, t)| t.forward().as_vec3())
         };
         let drawn = self.drawn_frame;
-        let (scenes, bank, tick) = (&self.scenes, &mut self.bank, self.tick);
+        let (scenes, bank, tick, clock) = (&self.scenes, &mut self.bank, self.tick, self.clock);
+        let proof_warm = proof::warm(world);
         let mut solids: Option<Vec<Solid>> = None;
         self.cycle.tick(&readings, dt, timing, s.hoechstens_bewohner + s.hoechstens_wildtiere, s.pruefungen_pro_bild, |id, question| {
             let (true, Some(chart), Some(scene)) = (steady, drawn, scenes.get(&id)) else { return false };
-            let mut hulls = scene.hulls();
-            if question == Question::Unseen && let Some(sun) = sun {
+            if !scene.shown && !proof_warm && !place_thawed(play, decor, &scene.place) {
+                return false;
+            }
+            // Test the pose that will actually be drawn, not the last frame's
+            // clock (boats, birds and loose wood can move between checks).
+            // Include the previously drawn movement envelope as well.
+            let mut hulls = scene.hulls(clock);
+            if let Some(sun) = sun {
                 let travel = chart.local_to_body(sun.as_dvec3()) - chart.origin_body();
                 let shadows: Vec<_> = hulls.iter().filter_map(|h| h.shadow(travel, s.schatten_max_m)).collect();
                 hulls.extend(shadows);
             }
+            scene.effect_hulls(s, &mut hulls);
             let ask = |solids: &mut dyn FnMut(DVec3, DVec3) -> Option<bool>| {
                 let mut solids = |a: DVec3, b: DVec3| solids(a, b);
                 match question {
@@ -789,9 +818,41 @@ impl Scene {
     fn loaded(&self) -> bool {
         self.parts.iter().all(|p| p.lods.iter().all(|l| l.bound)) && self.fx_ready
     }
-    /// Current envelopes in body space, smoke and light not included.
-    fn hulls(&self) -> Vec<Hull> {
-        self.parts.iter().map(|p| hull_of(&self.stand(p, self.clock + self.offset()), p.part.hull())).collect()
+    /// Envelopes of both the last drawn and upcoming pose in body space.
+    /// Light and particles can be visible even when the actor itself isn't.
+    fn hulls(&self, clock: f64) -> Vec<Hull> {
+        let mut hulls = Vec::new();
+        for t in [self.clock, clock] {
+            let own = t + self.offset();
+            for p in &self.parts {
+                let piece = p.part.wood.map(|w| {
+                    self.parts.iter().find(|p| p.part.score.is_some()).and_then(|p| cast::loose(&p.part, w, own))
+                });
+                let stand = piece.flatten().unwrap_or_else(|| self.stand(p, own));
+                hulls.push(hull_of(&stand, p.part.hull()));
+            }
+        }
+        hulls
+    }
+    fn effect_hulls(&self, settings: &LifeSettings, hulls: &mut Vec<Hull>) {
+        let f = &self.place.frame;
+        match self.place.role {
+            Role::Fire => {
+                let light = ambient_life::models::ANKER_FLAMME + DVec3::Y * 0.55;
+                let r = settings.feuer_reichweite_m;
+                // The influence volume of the point light, not only the flame.
+                hulls.push(hull_of(f, [light.x-r, light.y-r, light.z-r, light.x+r, light.y+r, light.z+r]));
+            }
+            Role::Cook => {
+                let steam = ambient_life::models::ANKER_TOPF;
+                hulls.push(hull_of(f, [steam.x-0.3, steam.y-0.1, steam.z-0.3, steam.x+0.3, steam.y+0.8, steam.z+0.3]));
+            }
+            Role::BoatAngler | Role::ShoreAngler => {
+                // Both the float thrown 3–4 m forward and the held line.
+                hulls.push(hull_of(f, [-0.8, -1.5, -4.8, 0.8, 3.2, 0.8]));
+            }
+            _ => {}
+        }
     }
     /// Animals move, boats rock, everybody else stays at the authored spot.
     fn stand(&self, live: &Live, clock: f64) -> Frame {

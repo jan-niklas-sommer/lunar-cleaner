@@ -131,8 +131,20 @@ fn ring(at: DVec3, r: f64, n: usize) -> impl Iterator<Item = DVec3> {
     })
 }
 /// Center and two rings: the ground a scene really stands on.
+const DISC_SAMPLES: usize = 17;
 fn disc(at: DVec3, r: f64) -> Vec<DVec3> {
     std::iter::once(at.normalize()).chain(ring(at, r * 0.5, 6)).chain(ring(at, r, 10)).collect()
+}
+
+/// Each footprint has its own mandatory center and inner ring; in particular
+/// melting the shore cannot compensate for frozen water under the float.
+/// No samples are generated here and the predicate reads the existing frost.
+pub fn ground_ready(samples: &[DVec3], clear: impl Fn(&DVec3) -> bool) -> bool {
+    samples.len() % DISC_SAMPLES == 0
+        && samples.chunks(DISC_SAMPLES).all(|ring| {
+            ring.iter().take(7).all(&clear)
+                && ring.iter().filter(|d| clear(d)).count() * 10 >= ring.len() * 9
+        })
 }
 
 /// Direction of equal height that comes closest to `wish`.
@@ -435,6 +447,18 @@ fn face_direction(face: u8, u: f64, v: f64) -> DVec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shore_and_float_need_their_own_clear_footprints() {
+        let mut both = disc(DVec3::Y * 1000., 1.);
+        both.extend(disc(DVec3::new(4., 1000., 0.), 1.));
+        let frozen_float = both[DISC_SAMPLES];
+        assert!(!ground_ready(&both, |d| *d != frozen_float));
+        let rim = both[DISC_SAMPLES - 1];
+        assert!(ground_ready(&both, |d| *d != rim));
+        assert!(ground_ready(&both, |_| true));
+        assert!(!ground_ready(&both[..both.len()-1], |_| true));
+    }
+
     use super::building_data::CABIN_DATA;
     use crate::{layout::ForestLayoutSettings, preview_world_placements::place_village};
     fn plots(layout: &ForestLayout, terrain: &ForestTerrain, id: VillageId) -> Vec<Plot> {
