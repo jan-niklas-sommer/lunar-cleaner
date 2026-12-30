@@ -2002,13 +2002,13 @@
     },
     {
       "task": "E290-BIOME",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/biome.rs"
       ],
-      "note": "User authorized deterministic seven-biome climate core no dependency overlap, new isolated source module, no renderer or old layout edits yet.",
-      "updated": "2026-12-30T08:40:10+00:00"
+      "note": "Isolated climate source prepared; integration after world profile. No local test.",
+      "updated": "2026-12-30T08:43:57+00:00"
     },
     {
       "task": "E289-PROFILE",
@@ -2055,6 +2055,16 @@
       ],
       "note": "Explicit new E288 energy profile + owner/native supply adapter and simulator source. No migration.",
       "updated": "2026-12-30T08:42:51+00:00"
+    },
+    {
+      "task": "E288-STATION",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_station_activation.rs"
+      ],
+      "note": "Explicit new robot-only source slot selection; no existing slot migration.",
+      "updated": "2026-12-30T08:43:58+00:00"
     }
   ],
   "acks": [
@@ -2119,5 +2129,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:42:51+00:00"
+  "reported_at": "2026-12-30T08:43:59+00:00"
 }
