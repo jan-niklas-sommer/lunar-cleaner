@@ -135,6 +135,18 @@ fn disc(at: DVec3, r: f64) -> Vec<DVec3> {
     std::iter::once(at.normalize()).chain(ring(at, r * 0.5, 6)).chain(ring(at, r, 10)).collect()
 }
 
+/// Direction of equal height that comes closest to `wish`.
+fn along_contour(terrain: &ForestTerrain, at: DVec3, wish: DVec3) -> DVec3 {
+    let (x, z) = basis(at.normalize());
+    let high = |d: DVec3| terrain.ground_radius_m((at + d * 1.2).normalize()).unwrap_or(at.length());
+    let rise = x * (high(x) - high(-x)) + z * (high(z) - high(-z));
+    if rise.length() < 0.02 {
+        return wish;
+    }
+    let level = at.normalize().cross(rise);
+    if level.dot(wish) < 0. { -level } else { level }
+}
+
 struct Taken(Vec<(DVec3, f64)>);
 
 struct Survey<'a> {
@@ -199,6 +211,8 @@ pub fn village(layout: &ForestLayout, terrain: &ForestTerrain, village: &Village
         let at = survey.find(id, near, from, to, r, &taken)?;
         taken.0.push((at, r));
         let toward = look.map(|l| l - at).unwrap_or_else(|| ring(at, 1., 16).nth((id.hash(2) % 16) as usize).unwrap() * at.length() - at);
+        // Block and woodcutter work across the slope: both stand level.
+        let toward = if role == Role::Woodyard { along_contour(terrain, at, toward) } else { toward };
         out.push(Place {
             id, role, frame: Frame::looking(at, at.normalize(), toward)?, village: Some(village.id),
             thaw: disc(at, r), roof: None, needs_warm_village: false, water_m: None,

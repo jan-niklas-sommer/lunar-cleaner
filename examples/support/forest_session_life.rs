@@ -413,7 +413,7 @@ fn tick(world: &mut World) {
                     life.bind(world);
                     let steps = life.decide(world, &view, &watch, &settings, dt, steady);
                     for (id, step) in steps {
-                        life.apply(world, id, step, frame);
+                        life.apply(world, &view, id, step, frame);
                     }
                 });
             });
@@ -596,17 +596,18 @@ impl NativeLife {
         })
     }
 
-    fn apply(&mut self, world: &mut World, id: LifeId, step: Step, frame: LocalFrame) {
+    fn apply(&mut self, world: &mut World, view: &WorldView, id: LifeId, step: Step, frame: LocalFrame) {
         match step {
             Step::Nothing => {}
             Step::Load => {
                 let Some(place) = self.places.get(&id).cloned() else { return };
-                let Some(parts) = cast::cast(&place) else {
+                let Some(mut parts) = cast::cast(&place) else {
                     if self.failed.insert("cast") {
                         error!("E331_LIFE model table does not fit role {:?}", place.role);
                     }
                     return;
                 };
+                cast::settle(place.role, &mut parts, |d| view.terrain.ground_radius_m(d));
                 let scene = Scene::spawn(world, place, parts, frame, self.clock);
                 self.scenes.insert(id, scene);
             }

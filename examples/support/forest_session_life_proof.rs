@@ -18,6 +18,12 @@ pub(super) struct LifeProof {
     at: usize,
     into: u32,
     clock: std::time::Instant,
+    /// 0 village, 1 cost, 2 walk to the lake, 3 lake.
+    stage: u8,
+    present: BTreeSet<LifeId>,
+    done: BTreeSet<String>,
+    aim: Option<DVec3>,
+    walk: (DVec3, f64, f64),
     /// Milliseconds with life drawn and without.
     cost: [Vec<f32>; 2],
 }
@@ -31,7 +37,7 @@ pub(super) fn install(app: &mut App) {
     println!("E339_PROOF assumed_thaw={warm}");
     app.insert_resource(LifeProof {
         out, warm, frame: 0, asked: false, settled: 0., shots: Vec::new(), at: 0, into: 0,
-        clock: std::time::Instant::now(), cost: default(),
+        clock: std::time::Instant::now(), stage: 0, present: default(), done: default(), aim: None, walk: (DVec3::ZERO, 0., 0.), cost: default(),
     })
     .insert_resource(bevy::winit::WinitSettings::continuous())
     .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f64(1. / 30.)))
@@ -40,7 +46,7 @@ pub(super) fn install(app: &mut App) {
         w.resolution = bevy::window::WindowResolution::new(1280, 720).with_scale_factor_override(1.);
         w.present_mode = bevy::window::PresentMode::AutoNoVsync;
     })
-    .add_systems(Update, open)
+    .add_systems(Update, (open, steer.after(crate::native_session_input).before(crate::native_session_dispatch)))
     .add_systems(PostUpdate, (tidy, film).chain().after(super::tick).before(bevy::transform::TransformSystems::Propagate)
         .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
 }
@@ -62,6 +68,36 @@ fn open(world: &mut World) {
     if proof.frame > 9000 {
         println!("E339_PROOF timeout");
         world.write_message(AppExit::error());
+    }
+}
+/// Ordinary local input only: looks around so that hidden moments happen, and
+/// walks to the lake on foot.
+fn steer(world: &mut World) {
+    let pilot = world.resource::<Pilot>();
+    let (dir, ahead) = (pilot.dir, pilot.heading);
+    let mut proof = world.resource_mut::<LifeProof>();
+    let dt = 1. / 30.;
+    let mut movement = crate::MovementInput::default();
+    if let (2, Some(aim)) = (proof.stage, proof.aim) {
+        let to = tangent(aim, dir);
+        movement.yaw_rad = ahead.cross(to).dot(-dir).atan2(ahead.dot(to)).clamp(-2. * dt, 2. * dt);
+        movement.forward = 1.;
+        movement.sprint = true;
+        proof.walk.1 -= dt;
+        proof.walk.2 -= dt;
+        if proof.walk.1 <= 0. {
+            if proof.walk.0.distance(dir) * 1000. < 0.4 { proof.walk.2 = 0.8; }
+            proof.walk = (dir, 1., proof.walk.2);
+        }
+        if proof.walk.2 > 0. { movement.right = 1.; }
+    } else if proof.shots.is_empty() && proof.stage != 1 {
+        // A third of a turn, then a calm look.
+        movement.yaw_rad = if proof.frame % 90 < 40 { 3. * dt * 0.6 } else { 0. };
+    }
+    if let Some(mut play) = world.get_resource_mut::<NativeSessionPlay>()
+        && let Some((frame, _)) = play.queued.as_mut() && !frame.simulation_paused
+    {
+        frame.local = crate::RuntimeInput { movement, controls_enabled: true, ..default() };
     }
 }
 fn tidy(world: &mut World) {
@@ -99,20 +135,47 @@ fn film(world: &mut World) {
                 println!("E339_PROOF frame={} places={} thawed={} loading={} ready={} present={} ms={ms:.1}", proof.frame, life.places.len(),
                     life.thawed.values().filter(|t| **t).count(), of(|p| matches!(p, Phase::Queued)), of(|p| matches!(p, Phase::Ready { .. })),
                     life.scenes.values().filter(|s| s.shown).count());
+                let out: Vec<String> = life.places.values().filter(|p| life.scenes.get(&p.id).is_none_or(|s| !s.shown))
+                    .map(|p| format!("{:?}:{:?}", p.role, life.cycle.phase(p.id))).collect();
+                println!("E339_PROOF stage={} away={}", proof.stage, out.join(" "));
+            }
+            if proof.stage == 2 {
+                let here = world.resource::<Pilot>().dir;
+                proof.into += 1;
+                if proof.aim.is_none_or(|a| (a - here * a.length()).length() < 16.) || proof.into > 2400 {
+                    println!("E339_PROOF lake reached after {} frames", proof.into);
+                    (proof.stage, proof.into, proof.settled) = (3, 0, 0.);
+                }
+                return;
+            }
+            if proof.stage == 1 {
+                if cost(world, &mut proof, &mut life, ms) {
+                    proof.into = 0;
+                    proof.aim = life.villages.values().flatten().filter(|p| p.role == Role::ShoreAngler).map(|p| p.frame.origin)
+                        .min_by(|a, b| { let h = world.resource::<Pilot>().dir; (a.normalize() - h).length().total_cmp(&(b.normalize() - h).length()) });
+                    println!("E339_PROOF lake={:?}", proof.aim.map(|a| a.normalize().distance(world.resource::<Pilot>().dir) * a.length()));
+                    proof.stage = 2;
+                    if proof.aim.is_none() {
+                        println!("E339_PROOF done without lake");
+                        world.write_message(AppExit::Success);
+                    }
+                }
+                return;
             }
             if proof.shots.is_empty() {
-                let waiting = life.scenes.values().any(|s| !s.shown);
-                proof.settled = if life.scenes.values().any(|s| s.shown) && !waiting { proof.settled + 1. } else { proof.settled + 0.1 };
-                if proof.settled < 150. {
+                let waiting = life.scenes.values().any(|s| !s.shown && s.loaded());
+                proof.settled = if life.scenes.values().any(|s| s.shown) && !waiting { proof.settled + 1. } else { proof.settled + 0.15 };
+                if proof.settled < 120. {
                     return;
                 }
-                let mut seen = BTreeSet::new();
+                let mut seen = std::mem::take(&mut proof.done);
                 for (id, s) in life.scenes.iter().filter(|(_, s)| s.shown) {
                     let kind = format!("{:?}", s.place.role);
                     if seen.insert(kind.split([' ', '{']).next().unwrap().to_owned() + if s.place.role.is_wild() { &kind } else { "" }) {
                         proof.shots.push(*id);
                     }
                 }
+                proof.done = seen;
                 println!("E339_PROOF shots={} of {} places", proof.shots.len(), life.places.len());
                 if proof.shots.is_empty() {
                     world.write_message(AppExit::error());
@@ -122,21 +185,9 @@ fn film(world: &mut World) {
             let (at, into) = (proof.at, proof.into);
             proof.into += 1;
             let Some(id) = proof.shots.get(at).copied() else {
-                // Same view of the village square, life drawn and not drawn.
-                let hide = into / 60 % 2 == 1;
-                if into % 60 > 15 {
-                    proof.cost[usize::from(hide)].push(ms);
-                }
-                for s in life.scenes.values_mut() {
-                    s.shown = !hide;
-                }
-                if let Some(s) = life.scenes.values().find(|s| s.place.role == Role::Fire) {
-                    look(world, &s.place.frame, 11., 0.5, 3.2, 1.);
-                }
-                if into > COST {
-                    let mid = |v: &mut Vec<f32>| { v.sort_by(f32::total_cmp); (v[v.len() / 2], v[v.len() * 95 / 100]) };
-                    let [mut a, mut b] = std::mem::take(&mut proof.cost);
-                    println!("E339_PROOF frame_ms with_life median/p95={:.2?} without={:.2?}", mid(&mut a), mid(&mut b));
+                (proof.at, proof.into, proof.shots) = (0, 0, Vec::new());
+                proof.stage += 1;
+                if proof.stage > 3 {
                     println!("E339_PROOF done");
                     world.write_message(AppExit::Success);
                 }
@@ -145,7 +196,7 @@ fn film(world: &mut World) {
             if let Some(s) = life.scenes.get(&id) {
                 let f = s.animal.as_ref().and_then(|(a, _)| Frame::looking(a.foot, a.foot, a.heading)).unwrap_or(s.parts.first().map_or(s.place.frame, |p| s.stand(p, s.clock + s.offset())));
                 let (far, around, high, aim) = match s.place.role {
-                    Role::Woodyard => (3.6, 2.5, 1.7, 0.8),
+                    Role::Woodyard => (3.2, 1.0, 1.6, 0.75),
                     Role::Bench => (2.8, 0.45, 1.4, 0.75),
                     Role::Talk { .. } => (3.0, 0.5, 1.6, 0.95),
                     Role::Fire => (3.4, 0.6, 1.5, 0.35),
@@ -158,18 +209,49 @@ fn film(world: &mut World) {
                     Role::Wild(_) => (2.6, 0.9, 0.8, 0.35),
                 };
                 look(world, &f, far, around, high, aim);
-                if [24, 48, 72].contains(&into) {
+                let long = matches!(s.place.role, Role::Woodyard | Role::ShoreAngler | Role::BoatAngler);
+                if into >= 24 && into % 24 == 0 && into < if long { 24 * 12 } else { SHOT } {
                     let kind: String = format!("{:?}", s.place.role).chars().filter(char::is_ascii_alphanumeric).collect();
-                    let path = proof.out.join(format!("{at:02}-{kind}-{}.png", into / 24));
+                    let path = proof.out.join(format!("{at:02}-{kind}-{:02}.png", into / 24));
                     world.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
                 }
             }
-            if proof.into >= SHOT {
+            let long = life.scenes.get(&id).is_some_and(|s| matches!(s.place.role, Role::Woodyard | Role::ShoreAngler | Role::BoatAngler));
+            if proof.into >= if long { 24 * 12 } else { SHOT } {
                 proof.into = 0;
                 proof.at += 1;
             }
         });
     });
+}
+/// Same view of the square, life drawn and not drawn. True when finished.
+fn cost(world: &mut World, proof: &mut LifeProof, life: &mut NativeLife, ms: f32) -> bool {
+    let into = proof.into;
+    if into == 0 {
+        proof.present = life.scenes.iter().filter(|(_, s)| s.shown).map(|(id, _)| *id).collect();
+    }
+    proof.into += 1;
+    let hide = into / 60 % 2 == 1;
+    if into % 60 > 15 {
+        proof.cost[usize::from(hide)].push(ms);
+    }
+    let over = into >= COST;
+    for (id, s) in life.scenes.iter_mut().filter(|(id, _)| proof.present.contains(id)) {
+        s.shown = over || !hide;
+        let _ = id;
+    }
+    if let Some(s) = life.scenes.values().find(|s| s.place.role == Role::Fire).or(life.scenes.values().find(|s| s.shown)) {
+        look(world, &s.place.frame, 11., 0.5, 3.2, 1.);
+    }
+    if into == 40 {
+        world.spawn(Screenshot::primary_window()).observe(save_to_disk(proof.out.join("90-Dorfplatz.png")));
+    }
+    if over {
+        let mid = |v: &mut Vec<f32>| { v.sort_by(f32::total_cmp); (v[v.len() / 2], v[v.len() * 95 / 100]) };
+        let [mut a, mut b] = std::mem::take(&mut proof.cost);
+        println!("E339_PROOF actors={} frame_ms with_life median/p95={:.2?} without={:.2?}", proof.present.len(), mid(&mut a), mid(&mut b));
+    }
+    over
 }
 /// Camera on a circle around a frame, angle measured from its front.
 fn look(world: &mut World, f: &Frame, far: f64, around: f64, high: f64, aim: f64) {

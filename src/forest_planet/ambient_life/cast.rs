@@ -35,8 +35,9 @@ pub struct Held {
 pub enum Wood {
     /// Whole log standing on the block.
     Whole,
-    /// Half that tumbles to the right (+1) or left (-1).
-    Half(f64),
+    /// Half that tumbles to the right (+1) or left (-1) and the height of
+    /// the real ground at its resting place.
+    Half(f64, f64),
 }
 #[derive(Clone, Debug)]
 pub struct Part {
@@ -117,10 +118,10 @@ pub fn cast(place: &Place) -> Option<Vec<Part>> {
                 // The next log always waits, the last halves always lie there:
                 // new ones come to rest exactly on top of them.
                 Part::prop(&m::HOLZSCHEIT, body.child(m::SCHEIT[0], 0.)),
-                Part::prop(&m::HOLZSCHEIT_HALB, tumble(&body, 1., 1.)),
-                Part::prop(&m::HOLZSCHEIT_HALB, tumble(&body, -1., 1.)),
+                Part::prop(&m::HOLZSCHEIT_HALB, tumble(&body, 1., 0., 1.)),
+                Part::prop(&m::HOLZSCHEIT_HALB, tumble(&body, -1., 0., 1.)),
             ];
-            for (model, wood) in [(&m::HOLZSCHEIT, Wood::Whole), (&m::HOLZSCHEIT_HALB, Wood::Half(1.)), (&m::HOLZSCHEIT_HALB, Wood::Half(-1.))] {
+            for (model, wood) in [(&m::HOLZSCHEIT, Wood::Whole), (&m::HOLZSCHEIT_HALB, Wood::Half(1., 0.)), (&m::HOLZSCHEIT_HALB, Wood::Half(-1., 0.))] {
                 out.push(Part { wood: Some(wood), ..Part::prop(model, body.child(m::SCHEIT[1], 0.)) });
             }
             out
@@ -237,8 +238,8 @@ pub fn cast(place: &Place) -> Option<Vec<Part>> {
 }
 
 /// One half between the block (`k` = 0) and its resting place (`k` = 1).
-fn tumble(body: &Frame, side: f64, k: f64) -> Frame {
-    let rest = DVec3::new(if side > 0. { 0.40 } else { -0.60 }, 0.012, if side > 0. { -0.70 } else { -0.66 });
+fn tumble(body: &Frame, side: f64, lift: f64, k: f64) -> Frame {
+    let rest = DVec3::new(if side > 0. { 0.40 } else { -0.60 }, 0.012 + lift, if side > 0. { -0.70 } else { -0.66 });
     let from = m::SCHEIT[1];
     let mut at = from.lerp(rest, k);
     at.y = from.y + (rest.y - from.y) * k * k + 0.10 * (1. - k) * k * 4. * 0.5;
@@ -250,6 +251,33 @@ fn tumble(body: &Frame, side: f64, k: f64) -> Frame {
     };
     let a = std::f64::consts::FRAC_PI_2 * k;
     Frame { origin: start.origin, right: turn(start.right, a), up: turn(start.up, a), back: start.back }
+}
+/// Puts everything that stands on its own onto the real ground. A figure and
+/// the furniture it touches keep their exact distance.
+pub fn settle(role: Role, parts: &mut [Part], ground: impl Fn(DVec3) -> Option<f64>) {
+    if !matches!(role, Role::Woodyard | Role::Talk { .. }) {
+        return;
+    }
+    let drop = |f: &Frame| ground(f.origin.normalize()).map_or(0., |r| r - f.origin.length());
+    let Some(body) = parts.iter().find(|p| p.score.is_some()).map(|p| p.frame) else { return };
+    // Height of the figure's own ground plane below a point.
+    let level = |p: DVec3| p + body.up * body.up.dot(body.origin - p);
+    for p in parts {
+        match &mut p.wood {
+            Some(Wood::Half(side, lift)) => {
+                let rest = tumble(&body, *side, 0., 1.).origin;
+                *lift = ground(rest.normalize()).map_or(0., |r| r - level(rest).length());
+            }
+            Some(Wood::Whole) => {}
+            None if role == Role::Woodyard && (p.score.is_some() || std::ptr::eq(p.model, &m::HACKKLOTZ)) => {}
+            None if role == Role::Woodyard && !std::ptr::eq(p.model, &m::HOLZLAGER) => {
+                let at = p.frame.origin;
+                let by = ground(at.normalize()).map_or(0., |r| r - level(at).length());
+                p.frame.origin += body.up * by;
+            }
+            None => p.frame.origin += p.frame.up * drop(&p.frame),
+        }
+    }
 }
 const FALL_S: f32 = 0.42;
 /// Where a loose piece is right now; `None` = not there.
@@ -264,7 +292,7 @@ pub fn loose(figure: &Part, wood: Wood, t: f64) -> Option<Frame> {
             let after = into - clips[clip].event_s?;
             match wood {
                 Wood::Whole => (after < 0.).then(on_block),
-                Wood::Half(side) => (0. ..FALL_S).contains(&after).then(|| tumble(&figure.frame, side, f64::from(after / FALL_S))),
+                Wood::Half(side, lift) => (0. ..FALL_S).contains(&after).then(|| tumble(&figure.frame, side, lift, f64::from(after / FALL_S))),
             }
         }
         _ => None,
@@ -374,6 +402,28 @@ mod tests {
         }
     }
     #[test]
+    fn loose_wood_and_people_rest_on_sloping_ground() {
+        for role in [Role::Woodyard, Role::Talk { heads: 3 }] {
+            let mut parts = cast(&place(role, 3)).unwrap();
+            let radius = parts[0].frame.origin.length();
+            let ground = |d: DVec3| Some(radius + 0.12 * d.x * radius);
+            settle(role, &mut parts, ground);
+            let body = parts.iter().find(|p| p.score.is_some()).unwrap().clone();
+            for p in &parts {
+                let (at, above) = match p.wood {
+                    Some(Wood::Half(side, lift)) => (tumble(&body.frame, side, lift, 1.).origin, 0.012),
+                    Some(Wood::Whole) => continue,
+                    None if role == Role::Woodyard && p.score.is_some() => continue,
+                    None if std::ptr::eq(p.model, &m::HOLZSCHEIT) => (p.frame.origin, m::SCHEIT[0].y),
+                    None if std::ptr::eq(p.model, &m::HOLZSCHEIT_HALB) => (p.frame.origin, 0.012),
+                    None => (p.frame.origin, 0.),
+                };
+                let gap = at.length() - ground(at.normalize()).unwrap();
+                assert!((gap - above).abs() < 0.004, "{role:?} {} {gap}", p.model.stem);
+            }
+        }
+    }
+    #[test]
     fn people_in_a_group_are_different_and_face_each_other() {
         for slot in 0..20 {
             let parts = cast(&place(Role::Talk { heads: 3 }, slot)).unwrap();
@@ -398,7 +448,7 @@ mod tests {
             let (clip, into, before) = who.score.as_ref().unwrap().beat(t);
             let hand = clip == grab && (m::SCHEIT_HAND_S.0..m::SCHEIT_HAND_S.1).contains(&into);
             let block = loose(who, Wood::Whole, t).is_some();
-            let half = [1., -1.].map(|s| loose(who, Wood::Half(s), t));
+            let half = [1., -1.].map(|s| loose(who, Wood::Half(s, 0.), t));
             assert!(usize::from(hand) + usize::from(block) + usize::from(half[0].is_some()) <= 1, "{t}");
             assert!(clip != chop || before == grab, "a blow without a log");
             if let (Some(a), Some(b)) = (half[0], last) {
@@ -409,7 +459,7 @@ mod tests {
             last = half[0];
         }
         assert!(split > 15, "{split}");
-        let rest = tumble(&who.frame, 1., 1.);
+        let rest = tumble(&who.frame, 1., 0., 1.);
         assert!((rest.right.dot(DVec3::Y)).abs() > 0.999, "{rest:?}");
     }
 }
