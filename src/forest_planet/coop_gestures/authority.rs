@@ -484,9 +484,9 @@ impl Authority {
         let Some(c) = touch else {
             return Ok(());
         };
-        for (center, body) in shoulders.into_iter().zip(bodies) {
-            let right = body.heading.cross(body.foot.normalize()).normalize();
-            if !scene.clear(center + right * 0.28, c.point) {
+        for (actor, body) in bodies.into_iter().enumerate() {
+            let shoulder = body.clap_shoulder(actor).ok_or(Reason::Busy)?;
+            if !scene.clear(shoulder, c.point) {
                 return Err(Reason::Blocked);
             }
         }

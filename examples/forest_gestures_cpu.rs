@@ -10,6 +10,8 @@ mod global_swim_pose;
 mod global_world_time;
 #[path = "../src/forest_planet/coop_gestures/ik.rs"]
 mod ik;
+#[path = "../src/forest_planet/coop_gestures/joints.rs"]
+mod joints;
 #[path = "../src/forest_planet/replica.rs"]
 mod replica;
 #[path = "../src/forest_planet/thaw.rs"]

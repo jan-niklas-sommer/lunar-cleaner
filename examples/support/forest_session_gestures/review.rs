@@ -37,6 +37,8 @@ enum Angle {
     Aim,
     Contact,
     Ego,
+    Guest,
+    Oblique,
 }
 #[derive(Clone, Copy)]
 struct Shot {
@@ -52,7 +54,7 @@ pub(super) struct Review {
     shots: Vec<Shot>,
     pair: [Body; 2],
     actors: [Option<Figure>; 2],
-    gloves: [Option<Entity>; 2],
+    gloves: [Option<Entity>; 4],
     camera: Entity,
     image: Handle<Image>,
     applied: Applied,
@@ -148,6 +150,8 @@ fn plan(clip: bool) -> Vec<Shot> {
         ("first-cheer", Ego, Some(Move::Cheer), 0.33),
         ("first-find", Ego, Some(Move::Discovery), 0.50),
         ("first-village", Ego, Some(Move::Village), 0.46),
+        ("guest-five", Guest, Some(clap), 0.50),
+        ("oblique-five", Oblique, Some(clap), 0.50),
     ] {
         list.push(Shot {
             name,
@@ -180,7 +184,7 @@ pub(super) fn run(
         shots: plan(clip),
         pair: subjects(),
         actors: [None; 2],
-        gloves: [None; 2],
+        gloves: [None; 4],
         camera,
         image,
         applied: default(),
@@ -204,9 +208,16 @@ pub(super) fn run(
         MeshMaterial3d(snow),
         Transform::from_rotation(Quat::from_rotation_x((0.04_f32 / 0.87).atan())),
     ));
-    for (i, path) in ["host", "guest", "hand_r", "hand_l"]
-        .into_iter()
-        .enumerate()
+    for (i, path) in [
+        "host",
+        "guest",
+        "hand_r",
+        "hand_l",
+        "hand_r_gast",
+        "hand_l_gast",
+    ]
+    .into_iter()
+    .enumerate()
     {
         let handle = world
             .resource::<AssetServer>()
@@ -334,21 +345,31 @@ fn loaded(
     });
 }
 
-fn show(w: &mut World, r: &mut Review, shot: Shot) {
+fn show(w: &mut World, r: &mut Review, mut shot: Shot) {
     r.applied.restore(w);
-    let ego = matches!(shot.angle, Angle::Ego);
+    let observer = match shot.angle {
+        Angle::Ego => Some(0),
+        Angle::Guest => Some(1),
+        _ => None,
+    };
     let gloves = r.gloves.map(Option::unwrap);
     for root in gloves {
         w.entity_mut(root).insert(Visibility::Hidden);
     }
     let mut pair = r.pair;
+    if matches!(shot.angle, Angle::Oblique) {
+        pair[1].foot = DVec3::new(0., 1999.91, -0.82);
+        pair[0].heading = DVec3::new(0.14, 0., -1.).normalize();
+        pair[1].heading = DVec3::new(-0.10, 0., 1.).normalize();
+        shot.action = Some(Move::HighFive(motion::plan(pair).expect("oblique reach")));
+    }
     let duet = matches!(
         shot.action,
         Some(Move::Cheer | Move::Village | Move::Discovery)
     );
     if duet {
         // Leave both jackets and mittens their own space, as in play.
-        if ego {
+        if observer.is_some() {
             pair[1].foot = DVec3::new(0., 2000. + 0.04 * 2. / 0.87, -2.);
         } else {
             pair[1].foot = pair[0].foot - DVec3::X * 1.9;
@@ -358,10 +379,12 @@ fn show(w: &mut World, r: &mut Review, shot: Shot) {
     }
     for (i, figure) in r.actors.map(Option::unwrap).into_iter().enumerate() {
         let body = pair[i];
+        let up = body.foot.normalize();
+        let forward = body.heading.reject_from_normalized(up).normalize();
         let base = Transform::from_translation((body.foot - pair[0].foot).as_vec3())
-            .looking_to(body.heading.as_vec3(), body.foot.normalize().as_vec3());
-        let visible =
-            !(ego && i == 0 || i == 1 && matches!(shot.action, Some(Move::Point(_) | Move::Wave)));
+            .looking_to(forward.as_vec3(), up.as_vec3());
+        let ego = observer == Some(i);
+        let visible = !(ego || i == 1 && matches!(shot.action, Some(Move::Point(_) | Move::Wave)));
         w.entity_mut(figure.root).insert((
             base,
             if visible {
@@ -373,12 +396,13 @@ fn show(w: &mut World, r: &mut Review, shot: Shot) {
         let Some(kind) = shot.action else {
             continue;
         };
-        if !visible && !(ego && i == 0) {
+        if !visible && !ego {
             continue;
         }
         let pose = motion::sample(body, i, kind, shot.t).expect("valid pose");
         let p = Solved::from_pose(pose).expect("original joint reach");
-        if ego && i == 0 {
+        if ego {
+            let gloves = [gloves[i * 2], gloves[i * 2 + 1]];
             for (glove, at) in gloves.into_iter().zip(p.grips(base)) {
                 if let Some(at) = at {
                     w.entity_mut(glove).insert((at, Visibility::Inherited));
@@ -411,6 +435,19 @@ fn show(w: &mut World, r: &mut Review, shot: Shot) {
             Vec3::new(0., 1.58, -0.435),
             0.62,
         ),
+        Angle::Oblique => (
+            Vec3::new(1.43, 1.77, -0.85),
+            Vec3::new(0.13, 1.48, -0.41),
+            0.75,
+        ),
+        Angle::Guest => {
+            let eye = (pair[1].foot - pair[0].foot).as_vec3() + Vec3::Y * 1.68;
+            (
+                eye,
+                eye + Vec3::new(0., -0.07, 1.),
+                PerspectiveProjection::default().fov,
+            )
+        }
         Angle::Ego => {
             let eye = Vec3::Y * 1.68;
             let at = if let Some(Move::Point(point)) = shot.action {

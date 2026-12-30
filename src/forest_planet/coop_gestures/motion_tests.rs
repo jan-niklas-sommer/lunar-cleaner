@@ -18,7 +18,7 @@ fn world_point(body: Body, local: Vec3) -> DVec3 {
 }
 
 #[test]
-fn padded_knuckles_meet_once_without_crossing_on_tilted_ground() {
+fn leather_palms_meet_once_without_crossing_on_tilted_ground() {
     // Includes different local up directions and a rebase to the far hemisphere.
     let turn = DMat3::from_rotation_z(2.7) * DMat3::from_rotation_x(0.9);
     for (spacing, step) in [(0.75, 0.), (0.86, 0.15), (0.90, -0.13), (1., 0.)] {
@@ -33,15 +33,25 @@ fn padded_knuckles_meet_once_without_crossing_on_tilted_ground() {
             let hand = |i: usize| {
                 let body = bodies[i];
                 let pose = sample(body, i, Move::HighFive(contact), t).unwrap();
-                assert!(pose.arms[1].is_none());
-                let h = pose.arms[0].unwrap();
+                assert!(pose.arms[1 - i].is_none());
+                let h = pose.arms[i].unwrap();
+                assert_eq!(h.fingers, Fingers::HighFive);
                 let axes = body.axes().unwrap();
-                let n = axes * (h.rotation * NORMAL).as_dvec3();
-                let index = axes * (h.rotation * INDEX.normalize()).as_dvec3();
-                assert!(index.dot(contact.up) > 0.85);
-                assert!(n.dot(contact.normal) * if i == 0 { 1. } else { -1. } > 0.99999);
-                let support = world_point(body, h.wrist + h.rotation * SUPPORT);
+                let mirror = side(i);
+                let world = |local| world_point(body, h.wrist + h.rotation * (mirror * local));
+                let support = world(SUPPORT);
                 if (CLAP_PHASE..=RELEASE).contains(&t) {
+                    let outward = contact.normal * f64::from(mirror.x);
+                    let fingers = axes * (h.rotation * Vec3::NEG_Z).as_dvec3();
+                    let n = axes * (h.rotation * (NORMAL * mirror)).as_dvec3();
+                    assert!(fingers.dot(contact.up) > 0.90);
+                    assert!(n.dot(outward) > 0.99999);
+                    // Fixed GLB landmarks, independent of the selected plane.
+                    // A change to the padded back must not satisfy this test.
+                    let back = world(Vec3::new(0.10865, 0.01487, 0.00244));
+                    let leather = world(Vec3::new(-0.00170, -0.01329, 0.00586));
+                    assert!((leather - back).dot(outward) > 0.09);
+                    assert!(leather.distance(contact.point) < 0.0001);
                     assert_eq!(pose.blend, 1.);
                     assert!(support.distance(contact.point) < 0.000_002);
                 }
@@ -151,7 +161,7 @@ fn pointing_follows_the_original_index_not_the_grip_or_camera_axis() {
                 let p = sample(body, actor, Move::Point(target), frame as f32 / 100.).unwrap();
                 let h = p.arms[arm].unwrap();
                 assert!(p.arms[1 - arm].is_none());
-                assert_eq!(h.curl, [0., 0.62]);
+                assert_eq!(h.fingers, Fingers::Curl([0., 0.62]));
                 let base = h.wrist + h.rotation * (INDEX_BASE * side(arm));
                 let tip = h.wrist + h.rotation * (Vec3::new(-0.021, 0.049, -0.116) * side(arm));
                 assert!((local - base).normalize().dot((tip - base).normalize()) > 0.998);
@@ -184,7 +194,9 @@ fn every_curve_returns_control_and_has_no_unreachable_or_snapping_middle_frame()
                     assert!(prior.wrist.distance(hand.wrist) < 0.025);
                     assert!(prior.rotation.dot(hand.rotation).abs() > 0.995);
                     assert!((prior.forearm_roll - hand.forearm_roll).abs() < 0.03);
-                    assert!(hand.curl.iter().all(|c| (0.0..=0.621).contains(c)));
+                    if let Fingers::Curl(curl) = hand.fingers {
+                        assert!(curl.iter().all(|c| (0.0..=0.621).contains(c)));
+                    }
                 }
                 last = next;
             }
@@ -206,7 +218,7 @@ fn cheers_are_complementary_and_have_distinct_silhouettes() {
         assert!(width(0.68) > width(0.32) + 0.7);
         let aha = hands(Move::Discovery, 0.54);
         assert!(aha[i].wrist.y > aha[1 - i].wrist.y + 0.20);
-        assert_eq!(aha[i].curl, [0., 0.62]);
+        assert_eq!(aha[i].fingers, Fingers::Curl([0., 0.62]));
     }
 }
 

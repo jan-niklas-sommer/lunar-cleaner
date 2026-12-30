@@ -2,7 +2,7 @@
 //! contact in body-space metres. A renderer samples the same curve using its
 //! existing, rebased figure and the existing two-bone arm solver. No clock,
 //! camera, foot movement, randomness or gameplay state lives here.
-use bevy::math::{DMat3, DQuat, DVec3, Mat3, Quat, Vec3};
+use bevy::math::{DMat3, DVec3, Mat3, Quat, Vec3};
 use std::f32::consts::TAU;
 
 #[derive(Clone, Copy, Debug)]
@@ -47,23 +47,30 @@ pub(crate) struct Hand {
     /// Signed twist about the local elbow-to-cuff axis. Keeps the parka
     /// sleeve aligned while the index and mitten turn towards their goal.
     pub forearm_roll: f32,
-    /// Unsigned rotations of the separate index finger and mitten pocket.
-    pub curl: [f32; 2],
+    pub fingers: Fingers,
 }
 
-// Right glove, also used by the left glove after mirroring local X.
-// The E208 support point and its plane are shared by all three body LODs
-// and the ego hands. See art/claude-cozy/figur/handschuh.py. The padded
-// knuckle is the contact surface, the leather faces outwards when waving.
-const SUPPORT: Vec3 = Vec3::new(0.108_652_55, 0.014_874_423, 0.002_443_650_5);
-const NORMAL: Vec3 = Vec3::new(0.8, 0.3, -0.519_615_23);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Fingers {
+    /// Add to the authored rest of the index and mitten pocket.
+    Curl([f32; 2]),
+    /// The two original rigs have different thumb rests. Both must open
+    /// to the same absolute finger angles before the hands approach.
+    HighFive,
+}
+
+// HandLeder on the heel of the open right palm. Mirror local X for the
+// left glove. Shared by the three body LODs and the separate Grip models.
+// The padded fabric on the back of the hand is on the opposite side.
+const SUPPORT: Vec3 = Vec3::new(-0.001_699_399, -0.013_289_217, 0.005_864_718);
+const NORMAL: Vec3 = Vec3::new(-0.962_919_35, 0.154_067_1, -0.221_471_46);
 const LEATHER: Vec3 = Vec3::new(-0.80, 0., 0.524);
 const INDEX_BASE: Vec3 = Vec3::new(0.047, 0.046, -0.024);
 // Measured open index axis from its joint towards the tip of the leather.
 const INDEX: Vec3 = Vec3::new(-0.066, 0.004, -0.084);
 const SHOULDER: Vec3 = Vec3::new(0.28, 1.37, 0.);
 const CUFF: Vec3 = Vec3::new(0.070, -0.047, 0.105);
-const READY: Vec3 = Vec3::new(0.28, 1.62, -0.29);
+const READY: Vec3 = Vec3::new(0.32, 1.58, -0.30);
 /// First touch. The hold gives both renderers time to show the same beat.
 pub(crate) const CLAP_PHASE: f32 = 0.46;
 pub(crate) const RELEASE: f32 = 0.58;
@@ -73,6 +80,12 @@ impl Body {
         let up = self.foot.try_normalize()?;
         let right = self.heading.cross(up).try_normalize()?;
         Some(DMat3::from_cols(right, up, right.cross(up)))
+    }
+
+    /// The two players face one another. Host right and guest left line
+    /// up on the same side, independent of which player sent the invite.
+    pub(super) fn clap_shoulder(self, actor: usize) -> Option<DVec3> {
+        Some(self.foot + self.axes()? * (SHOULDER * side(actor)).as_dvec3())
     }
 }
 
@@ -116,26 +129,33 @@ impl Contact {
         };
         let normal = (to_local * outward).as_vec3();
         let contact = basis(normal, (to_local * self.up).as_vec3())?;
-        let glove = basis(NORMAL, INDEX)?;
-        // Splay the fingers without changing the support plane.
-        let rotation = Quat::from_axis_angle(normal.normalize(), -0.48)
+        let mirror = side(actor);
+        let glove = basis(NORMAL * mirror, Vec3::NEG_Z)?;
+        // A little splay within the common plane reveals the other mitten
+        // beyond one's own fingers. The two outward axes point opposite ways.
+        let at_contact = Quat::from_axis_angle(normal.normalize(), 0.17)
             * Quat::from_mat3(&(contact * glove.transpose())).normalize();
         // Subtract in f64 before converting to the active figure's coordinates.
-        let touch = (to_local * (self.point - body.foot)).as_vec3() - rotation * SUPPORT;
+        let touch =
+            (to_local * (self.point - body.foot)).as_vec3() - at_contact * (SUPPORT * mirror);
+        let ready = READY * mirror;
         // The GLB hood flares around the scarf. The sleeve needs the most
         // clearance near the centre line below the brow. Reject a contact
         // that crosses this envelope or starts on the far side of the plane.
-        let hood = 0.364 - 0.3 * touch.x - 0.40 * (touch.y - 1.60).max(0.);
-        if touch.x < 0. || touch.z > -hood.max(0.30) || (touch - READY).dot(normal) < 0.04 {
+        let lateral = touch.x * mirror.x;
+        let hood = 0.364 - 0.3 * lateral - 0.40 * (touch.y - 1.60).max(0.);
+        if lateral < 0. || touch.z > -hood.max(0.30) || (touch - ready).dot(normal) < 0.04 {
             return None;
         }
         let hand = Hand {
-            wrist: READY.lerp(touch, extension),
-            rotation,
-            forearm_roll: 2.10 + 0.35 * extension,
-            curl: [0.; 2],
+            wrist: ready.lerp(touch, extension),
+            rotation: Quat::from_rotation_x(0.4 * (1. - extension))
+                * Quat::from_rotation_y(0.3 * mirror.x * (1. - extension))
+                * at_contact,
+            forearm_roll: -0.60 * mirror.x,
+            fingers: Fingers::HighFive,
         };
-        hand.reachable(0).then_some(hand)
+        hand.reachable(actor).then_some(hand)
     }
 }
 
@@ -164,24 +184,21 @@ pub(crate) fn plan(pair: [Body; 2]) -> Option<Contact> {
     }
     let axes = [pair[0].axes()?, pair[1].axes()?];
     let up = (axes[0].y_axis + axes[1].y_axis).try_normalize()?;
-    let shoulder = |i: usize| pair[i].foot + axes[i] * SHOULDER.as_dvec3();
-    let (a, b) = (shoulder(0), shoulder(1));
-    // At close quarters the two wrists need a little more room past the
-    // hoods. Turn the common contact plane while keeping its centre fixed.
-    let distance = pair[0].foot.distance(pair[1].foot);
-    let turn = 0.30 * ease(0.95, 0.765, distance as f32);
-    let normal = DQuat::from_axis_angle(up, f64::from(turn)) * (b - a).try_normalize()?;
-    for rise in [0.285, 0.24, 0.20, 0.16, 0.12, 0.08] {
+    let (a, b) = (pair[0].clap_shoulder(0)?, pair[1].clap_shoulder(1)?);
+    let normal = (b - a).try_normalize()?;
+    // Both arms reach slightly inward to keep the gesture in view without
+    // turning the camera or hiding the partner behind the mittens.
+    let centre = a.lerp(b, 0.5) - normal.cross(up).try_normalize()? * 0.09;
+    for rise in [0.235, 0.20, 0.16, 0.12, 0.08] {
         let c = Contact {
-            point: a.lerp(b, 0.5) + up * rise,
+            point: centre + up * rise,
             normal,
             up,
         };
-        // At fixed rotation both grip and cuff travel along segments. The
-        // endpoints bound maximum reach. Their forward clearance bounds the
-        // minimum, so a valid plan cannot lose an elbow mid-swipe.
+        // The wrist travels on a segment. Check the turning cuff during
+        // the stroke, too, before offering this contact to either player.
         if (0..2).all(|i| {
-            [0., 1.]
+            [0., 0.25, 0.5, 0.75, 1.]
                 .into_iter()
                 .all(|t| c.hand(pair[i], axes[i], i, t).is_some())
         }) {
@@ -207,7 +224,7 @@ fn open(i: usize, wrist: Vec3, roll: f32, forearm_roll: f32) -> Hand {
             * Quat::from_rotation_y(-0.62 * mirror.x)
             * Quat::from_mat3(&(front * glove.transpose())).normalize(),
         forearm_roll: mirror.x * forearm_roll,
-        curl: [0.; 2],
+        fingers: Fingers::Curl([0.; 2]),
     }
 }
 
@@ -260,7 +277,7 @@ fn point(body: Body, axes: DMat3, target: DVec3, t: f32) -> Option<([Option<Hand
         wrist: pivot + direction * reach - rotation * (INDEX_BASE * mirror),
         rotation,
         forearm_roll: (-0.5 + 2.25 * down * out) * mirror.x,
-        curl: [0., 0.62],
+        fingers: Fingers::Curl([0., 0.62]),
     });
     let head = Quat::from_rotation_y(-0.48 * aim.x) * Quat::from_rotation_x(0.34 * aim.y);
     Some((arms, head))
@@ -304,7 +321,7 @@ pub(crate) fn sample(body: Body, actor: usize, kind: Move, phase: f32) -> Option
                     0.28 - 0.30 * lift,
                     0.,
                 );
-                hand.curl = [0.56, 0.62];
+                hand.fingers = Fingers::Curl([0.56, 0.62]);
                 hand
             };
             (
@@ -330,7 +347,7 @@ pub(crate) fn sample(body: Body, actor: usize, kind: Move, phase: f32) -> Option
                 let lift = if i == actor { aha } else { 0. };
                 let wrist = Vec3::new(0.235, 1.51, -0.37).lerp(Vec3::new(0.35, 1.73, -0.35), lift);
                 let mut h = open(i, wrist, 0.58 - 0.5 * lift, -0.65);
-                h.curl = [0.18 * (1. - lift), 0.62 - 0.20 * (1. - lift)];
+                h.fingers = Fingers::Curl([0.18 * (1. - lift), 0.62 - 0.20 * (1. - lift)]);
                 h
             };
             (
@@ -342,10 +359,9 @@ pub(crate) fn sample(body: Body, actor: usize, kind: Move, phase: f32) -> Option
         Move::HighFive(contact) => {
             let extend = ease(0.21, CLAP_PHASE, t) - ease(RELEASE, 0.79, t);
             let hand = contact.hand(body, axes, actor, extend)?;
-            (
-                [Some(hand), None],
-                Quat::from_rotation_x(0.08 * extend - 0.04),
-            )
+            let mut arms = [None; 2];
+            arms[actor] = Some(hand);
+            (arms, Quat::from_rotation_x(0.08 * extend - 0.04))
         }
     };
     for (i, hand) in arms.iter().enumerate() {

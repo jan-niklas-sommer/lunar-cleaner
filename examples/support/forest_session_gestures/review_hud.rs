@@ -40,9 +40,10 @@ fn fixture(w: &mut World) {
                 screen: Some(screen),
             });
         }
-        Some("lift" | "five" | "contact" | "ego" | "release" | "first-wave" | "first-cheer") => {
-            view.active = true
-        }
+        Some(
+            "lift" | "five" | "contact" | "ego" | "guest-five" | "oblique-five" | "release"
+            | "first-wave" | "first-cheer",
+        ) => view.active = true,
         Some("cheer") => view.moment = Some(Kind::Cheer),
         Some("village") => view.moment = Some(Kind::Village),
         Some("find") => view.moment = Some(Kind::Discovery),

@@ -166,13 +166,17 @@ fn photograph(w: &mut World) {
         let resident = w.resource::<Presentation>().active.unwrap();
         let body = w.get::<AvatarReady>(resident.root).unwrap();
         assert!(body.arms.is_some());
-        let shoulder = body.joints[2];
-        let now = w.get::<Transform>(shoulder.entity).unwrap().rotation;
-        assert_eq!(
-            now.dot(shoulder.rotation).abs() < 0.99,
-            r.shot == 2,
-            "remote shoulder on {name}"
-        );
+        // The guest raises the left hand. The other shoulder must remain
+        // on its normal pose, also during invitation and withdrawal.
+        for shoulder in &body.joints[1..=2] {
+            let joint = w.get::<Name>(shoulder.entity).unwrap().as_str();
+            let now = w.get::<Transform>(shoulder.entity).unwrap().rotation;
+            assert_eq!(
+                now.dot(shoulder.rotation).abs() < 0.99,
+                r.shot == 2 && joint == "Joint_Shoulder_L",
+                "{joint} on {name}"
+            );
+        }
         if r.shot == 2 {
             assert_eq!(
                 p.sound.contact,

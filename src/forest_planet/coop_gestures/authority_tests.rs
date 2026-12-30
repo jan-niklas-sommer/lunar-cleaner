@@ -208,6 +208,28 @@ fn movement_teleport_seat_airborne_tool_or_a_closed_door_releases_both() {
 }
 
 #[test]
+fn mirrored_high_five_checks_the_guests_left_shoulder_even_for_a_guest_offer() {
+    struct Door;
+    impl Scene for Door {
+        fn target(&mut self, _: Actor) -> Option<Hit> {
+            None
+        }
+        fn clear(&mut self, from: DVec3, _: DVec3) -> bool {
+            // Only the guest's raised side, clear of the line between heads.
+            !(from.z < -0.8 && from.x > 0.25)
+        }
+    }
+    let mut r = Round::new();
+    r.send(Actor::Guest, Action::Send(Kind::HighFive));
+    let id = r.auth.read().pair.unwrap().span.id;
+    r.send(Actor::Host, Action::Accept(id));
+    assert!(r.auth.read().pair.unwrap().playing);
+    r.auth.recheck_path(r.frame, &mut Door);
+    assert!(r.auth.read().pair.is_none());
+    assert_eq!(r.auth.read().note.unwrap().reason, Reason::Blocked);
+}
+
+#[test]
 fn a_new_blocker_during_the_duet_ends_it_once_without_moving_the_contact() {
     for kind in [Kind::HighFive, Kind::Cheer, Kind::Village, Kind::Discovery] {
         let mut r = Round::new();

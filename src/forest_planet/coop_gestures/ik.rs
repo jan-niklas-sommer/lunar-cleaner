@@ -1,7 +1,7 @@
 //! Same imported two-bone chain for the held tool, land gestures and their ego grips.
 //! A tool is solved at its immutable mount. A free hand turns around the cuff,
 //! like the existing swim pose, to keep the mitten attached to the sleeve.
-use super::motion::Hand;
+use super::motion::{Fingers, Hand};
 use crate::global_swim_pose::{self, Arm};
 use bevy::prelude::*;
 
@@ -28,7 +28,14 @@ impl Chain {
         self.hand.translation + self.hand.rotation * cuff
     }
 
-    fn solve(self, grip: Vec3, orientation: Quat, side: f32, cuff: Vec3, roll: f32) -> Option<Arm> {
+    fn solve(
+        self,
+        grip: Vec3,
+        orientation: Quat,
+        elbow_side: f32,
+        cuff: Vec3,
+        roll: f32,
+    ) -> Option<Arm> {
         let at = self.shoulder.translation;
         let up = self.elbow.translation;
         let fore = self.lower(cuff);
@@ -41,7 +48,7 @@ impl Chain {
         if !d.is_finite() || d < 0.13 || d > l + r - clearance {
             return None;
         }
-        let pole = Vec3::new(side * 0.9, -1., 0.22);
+        let pole = Vec3::new(elbow_side * 0.9, -1., 0.22);
         let bend = (pole - axis * pole.dot(axis)).try_normalize()?;
         let along = (d * d + l * l - r * r) / (2. * d);
         let h = (l * l - along * along).max(0.).sqrt();
@@ -87,7 +94,14 @@ impl Chain {
             return None;
         }
         let cuff = global_swim_pose::wrist(side);
-        let solved = self.solve(h.wrist, h.rotation, side, cuff, h.forearm_roll)?;
+        // When pressing palms, drop the elbow under the hand. Flaring it
+        // out as for a held tool turns the parka into the other player's cuff.
+        let elbow_side = if h.fingers == Fingers::HighFive {
+            0.
+        } else {
+            side
+        };
+        let solved = self.solve(h.wrist, h.rotation, elbow_side, cuff, h.forearm_roll)?;
         let hand = self.hand.rotation.slerp(solved.hand, blend).normalize();
         Some(Arm {
             shoulder: self
