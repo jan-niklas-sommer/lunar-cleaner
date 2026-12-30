@@ -2041,13 +2041,13 @@
     },
     {
       "task": "E289-MENU",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/studio/cozy_menu/mod.rs"
       ],
-      "note": "Native fieldbook world-size UI intent, real profile readback; single runtime restart only after explicit fresh-world user selection, no local tests.",
-      "updated": "2026-12-30T08:51:31+00:00"
+      "note": "Source ready, live owner wiring pending.",
+      "updated": "2026-12-30T08:57:06+00:00"
     },
     {
       "task": "E289-INVITE",
@@ -2130,6 +2130,16 @@
       ],
       "note": "Size comparisons from same typed configured radius and actual physical area; no price multiplier or heavy runs.",
       "updated": "2026-12-30T08:56:40+00:00"
+    },
+    {
+      "task": "E268-SEATED-ROBOTS",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry_runtime.rs"
+      ],
+      "note": "Resume prior core after new features; independent actual E288 robot scene while driver seated, no changes to purchase authority or collision proofs.",
+      "updated": "2026-12-30T08:57:07+00:00"
     }
   ],
   "acks": [
@@ -2194,5 +2204,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:56:41+00:00"
+  "reported_at": "2026-12-30T08:57:07+00:00"
 }
