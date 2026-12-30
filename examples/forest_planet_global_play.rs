@@ -581,23 +581,36 @@ struct PendingSnowRefinement {
     request: ChunkMeshRequest,
     cache: ExactRefinementCache,
     attempts: usize,
+    frost_area_bits: u64,
 }
 impl PendingSnowRefinement {
-    fn take(rows: &mut BTreeMap<ChunkId, Self>, id: ChunkId, parent: Entity, request: ChunkMeshRequest) -> Self {
-        rows.remove(&id).filter(|r| r.parent == parent && r.request == request)
-            .unwrap_or_else(|| Self { parent, request, cache: ExactRefinementCache::default(), attempts: 0 })
+    const MAX_SAME_FRONTIER_RETRIES: usize = 64;
+    fn take(rows: &mut BTreeMap<ChunkId, Self>, id: ChunkId, parent: Entity, request: ChunkMeshRequest, frost: &FrostSurface) -> Self {
+        let area = frost.thawed_area_m2().to_bits();
+        let mut row = rows.remove(&id).filter(|r| r.parent == parent && r.request == request)
+            .unwrap_or_else(|| Self { parent, request, cache: ExactRefinementCache::default(), attempts: 0, frost_area_bits: area });
+        if row.frost_area_bits != area { row.attempts = 0; row.frost_area_bits = area; }
+        row
+    }
+    fn eligible(&self, frost: &FrostSurface) -> bool {
+        self.attempts < Self::MAX_SAME_FRONTIER_RETRIES || self.frost_area_bits != frost.thawed_area_m2().to_bits()
     }
     fn retain_live(rows: &mut BTreeMap<ChunkId, Self>, wanted: &BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>) {
         rows.retain(|id, r| wanted.get(id) == Some(&(r.parent, r.request)));
     }
-    fn defer(mut self, rows: &mut BTreeMap<ChunkId, Self>, id: ChunkId, detail: &str) {
+    fn defer(mut self, rows: &mut BTreeMap<ChunkId, Self>, id: ChunkId, detail: &str) -> bool {
         self.attempts = self.attempts.saturating_add(1);
         if self.attempts == 1 || self.attempts % 60 == 0 {
             info!("E247_CONTOUR_RETRY id={id:?} attempt={} {detail}", self.attempts);
         }
         // The first near jobs get persistent work; bounds survive arbitrarily
         // many newly dirty chunks. Remaining jobs take a freed slot later.
-        if rows.len() < SNOW_BUILDS_PER_FRAME * 2 { rows.insert(id, self); }
+        let blocked = self.attempts >= Self::MAX_SAME_FRONTIER_RETRIES;
+        if blocked {
+            warn!("E247_CONTOUR_BLOCKED id={id:?} exact contour still pending; {detail}");
+        }
+        if rows.len() < SNOW_BUILDS_PER_FRAME { rows.insert(id, self); }
+        blocked
     }
     fn completed(&self, id: ChunkId) {
         if self.attempts > 0 {
@@ -5101,13 +5114,15 @@ fn build_snow_candidate(stream:&GlobalStreamRender,world:&WorldView,play:&SnowSy
             .any(|i| !refined_original.contains(i))
         {
             let detail = format!(
-                "exact snow contour regression in {id:?}: previous {:?}, candidate {:?}, deferred {} (neighbor {}, work {}, mesh {}, chunk_budget_exhausted {})",
+                "exact snow contour regression in {id:?}: previous {:?}, candidate {:?}, deferred {} (neighbor {}, work {}, complexity {}, mesh {}, reused {}, chunk_budget_exhausted {})",
                 previous.refined_original,
                 refined_original,
                 shell.stats.deferred_refinements,
                 shell.stats.deferred_neighbour_refinements,
                 shell.stats.deferred_work_refinements,
+                shell.stats.deferred_complexity_refinements,
                 shell.stats.deferred_mesh_refinements,
+                shell.stats.reused_refinements,
                 shell.stats.refinement_budget_exhausted
             );
             // Work or topology can be genuinely incomplete. Never replace
@@ -5248,7 +5263,8 @@ fn snow_row_actual(row:&SnowResident,meshes:&Assets<Mesh>,shells:&Query<(&ChildO
 fn active_snow_jobs(wanted:&BTreeMap<ChunkId,(Entity,ChunkMeshRequest)>,snow:&GlobeSnow,play:&SnowSyncRead<'_>,
     stream:&GlobalStreamRender,pilot:&Pilot)->Vec<(ChunkId,Entity,ChunkMeshRequest)>{
     let grid=stream.state().grid();
-    let mut jobs=wanted.iter().filter(|(id,_)|!snow.resident.contains_key(id)||play.pending.contains(id))
+    let mut jobs=wanted.iter().filter(|(id,_)|(!snow.resident.contains_key(id)||play.pending.contains(id))
+        && snow.active_refinement.get(id).is_none_or(|retry|retry.eligible(play.frost)))
         .map(|(&id,&(parent,request))|(id,parent,request)).collect::<Vec<_>>();
     jobs.sort_by(|(a,_,_),(b,_,_)|{
         let rank=|id|if play.pending.contains(&id){0}else{1};
@@ -5321,14 +5337,16 @@ fn prepare_paired_snow(
     let material=snow.material.clone();
     for (id,parent,request) in active_snow_jobs(&wanted,&snow,&play,&stream,&pilot){
         if attempts>=SNOW_BUILDS_PER_FRAME{break;}attempts+=1;
-        let mut retry = PendingSnowRefinement::take(&mut snow.active_refinement,id,parent,request);
+        let mut retry = PendingSnowRefinement::take(&mut snow.active_refinement,id,parent,request,play.frost);
         let result=match build_snow_candidate(&stream,&world,&play,id,request,snow.resident.get(&id),&mut retry.cache) {
             Ok(SnowCandidate::Ready(mesh,refined)) => spawn_snow_candidate(&mut commands,&mut meshes,&mut images,&mut materials,&stream,&world,&play,&material,id,parent,request,mesh,refined),
             Ok(SnowCandidate::Deferred(detail)) => {
                 *play.status = format!("Schneedarstellung wird verfeinert: {id:?}");
                 *play.snow_ready = false;
                 play.pending.insert(id);
-                retry.defer(&mut snow.active_refinement,id,&detail);
+                if retry.defer(&mut snow.active_refinement,id,&detail) {
+                    *play.status=format!("Schneedarstellung bleibt unvollstaendig: {id:?}");
+                }
                 continue;
             }
             Err(e) => Err(e),
@@ -5344,14 +5362,17 @@ fn prepare_paired_snow(
         // a competing staged-dirty bit when one build exhausts the budget.
         for (id,parent,request) in staged_jobs{
             if attempts>=SNOW_BUILDS_PER_FRAME{break;}
-            if play.pending.contains(&id)||snow.staged.contains_key(&id)&&!snow.staged_dirty.contains(&id){continue;}
+            if play.pending.contains(&id)||snow.staged.contains_key(&id)&&!snow.staged_dirty.contains(&id)
+                ||snow.staged_refinement.get(&id).is_some_and(|retry|!retry.eligible(play.frost)){continue;}
             attempts+=1;
-            let mut retry = PendingSnowRefinement::take(&mut snow.staged_refinement,id,parent,request);
+            let mut retry = PendingSnowRefinement::take(&mut snow.staged_refinement,id,parent,request,play.frost);
             let result=match build_snow_candidate(&stream,&world,&play,id,request,snow.staged.get(&id),&mut retry.cache) {
                 Ok(SnowCandidate::Ready(mesh,refined)) => spawn_snow_candidate(&mut commands,&mut meshes,&mut images,&mut materials,&stream,&world,&play,&material,id,parent,request,mesh,refined),
                 Ok(SnowCandidate::Deferred(detail)) => {
                     snow.staged_dirty.insert(id);
-                    retry.defer(&mut snow.staged_refinement,id,&detail);
+                    if retry.defer(&mut snow.staged_refinement,id,&detail) {
+                        *play.status=format!("Schneedarstellung bleibt unvollstaendig: {id:?}");
+                    }
                     continue;
                 }
                 Err(e) => Err(e),
@@ -5440,14 +5461,16 @@ fn sync_snow(
     play.pending.retain(|id|wanted.contains_key(id));
     let material=snow.material.clone();
     for (id,parent,request) in active_snow_jobs(&wanted,&snow,&play,&stream,&pilot).into_iter().take(SNOW_BUILDS_PER_FRAME){
-        let mut retry = PendingSnowRefinement::take(&mut snow.active_refinement,id,parent,request);
+        let mut retry = PendingSnowRefinement::take(&mut snow.active_refinement,id,parent,request,play.frost);
         let result=match build_snow_candidate(&stream,&world,&play,id,request,snow.resident.get(&id),&mut retry.cache) {
             Ok(SnowCandidate::Ready(mesh,refined)) => spawn_snow_candidate(&mut commands,&mut meshes,&mut images,&mut materials,&stream,&world,&play,&material,id,parent,request,mesh,refined),
             Ok(SnowCandidate::Deferred(detail)) => {
                 *play.status = format!("Schneedarstellung wird verfeinert: {id:?}");
                 *play.snow_ready = false;
                 play.pending.insert(id);
-                retry.defer(&mut snow.active_refinement,id,&detail);
+                if retry.defer(&mut snow.active_refinement,id,&detail) {
+                    *play.status=format!("Schneedarstellung bleibt unvollstaendig: {id:?}");
+                }
                 continue;
             }
             Err(e) => Err(e),
