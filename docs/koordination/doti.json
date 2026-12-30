@@ -2007,6 +2007,125 @@
       ],
       "note": "f0651dcf native actual current surface weather contact shared pool; E250 remaining",
       "updated": "2026-12-29T16:41:09+00:00"
+    },
+    {
+      "task": "E289-PAGED-GROUND",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/frost_clear_runs.rs",
+        "src/forest_planet/frost_tile_store.rs",
+        "src/forest_planet/compact_frost_codec.rs",
+        "src/forest_planet/thaw.rs",
+        "src/forest_planet/global_compact_checkpoint.rs",
+        "src/forest_planet/global_compact_extended_checkpoint.rs",
+        "src/forest_planet/global_paged_frost.rs",
+        "src/forest_planet/global_save_adapter.rs",
+        "examples/forest_global_checkpoint_cpu.rs",
+        "examples/forest_global_save_cpu.rs"
+      ],
+      "note": "User authorized remaining source only; no builds; separate exact scopes",
+      "updated": "2026-12-30T10:31:02+00:00"
+    },
+    {
+      "task": "E249-PAGED-REPLICA",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/compact_replica_codec.rs",
+        "src/forest_planet/global_compact_frost_wire.rs",
+        "src/forest_planet/global_story_wire.rs",
+        "src/forest_planet/global_story_adapter.rs",
+        "src/forest_planet/global_object_replica.rs",
+        "src/forest_planet/object_frost_marks.rs",
+        "src/forest_planet/global_object_frost.rs",
+        "src/forest_planet/global_paged_replica.rs",
+        "src/forest_planet/receipt_regions.rs",
+        "examples/forest_global_story_wire_cpu.rs",
+        "examples/forest_global_object_replica_cpu.rs"
+      ],
+      "note": "User authorized remaining source only; no builds; separate exact scopes",
+      "updated": "2026-12-30T10:31:03+00:00"
+    },
+    {
+      "task": "E268-AUTONOMY",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_automation.rs",
+        "src/forest_planet/global_supply.rs",
+        "src/forest_planet/global_industry_state.rs",
+        "src/forest_planet/global_generator_power.rs",
+        "src/forest_planet/global_research.rs",
+        "src/forest_planet/global_research_heat.rs",
+        "examples/support/forest_session_industry_runtime.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_robots.rs",
+        "examples/forest_global_automation_cpu.rs"
+      ],
+      "note": "User authorized remaining source only; no builds; separate exact scopes",
+      "updated": "2026-12-30T10:31:04+00:00"
+    },
+    {
+      "task": "E249-COOP-ROLES",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_industry_topology_wire.rs",
+        "src/forest_planet/global_hd_combined_dynamic_wire.rs",
+        "src/forest_planet/global_hd_combined_topology_wire.rs",
+        "src/forest_planet/global_fleet_wire.rs",
+        "src/forest_planet/global_equipment_wire.rs",
+        "src/forest_planet/transport.rs",
+        "examples/support/forest_session_hd_combined_industry.rs",
+        "examples/support/forest_session_industry_topology.rs",
+        "examples/support/forest_session_remote_fleet.rs",
+        "examples/support/forest_session_hd_network_activation.rs"
+      ],
+      "note": "User authorized remaining source only; no builds; separate exact scopes",
+      "updated": "2026-12-30T10:31:06+00:00"
+    },
+    {
+      "task": "E292-SECOND-VIEW",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/split_observers.rs",
+        "src/forest_planet/global_peer_open_ground.rs",
+        "src/forest_planet/global_peer_open_ground_patch.rs",
+        "src/forest_planet/global_peer_support.rs",
+        "src/forest_planet/global_peer_structure_envelopes.rs",
+        "src/forest_planet/global_peer_movement.rs",
+        "src/forest_planet/global_streaming_render.rs",
+        "src/forest_planet/global_decor_stream.rs",
+        "src/forest_planet/global_decor_runtime.rs",
+        "examples/support/forest_session_split.rs",
+        "examples/support/forest_session_split_camera.rs",
+        "examples/support/forest_session_split_input.rs",
+        "examples/support/forest_session_peer_optical_sources.rs"
+      ],
+      "note": "User authorized remaining source only; no builds; separate exact scopes",
+      "updated": "2026-12-30T10:31:07+00:00"
+    },
+    {
+      "task": "E271-PRODUCT-ENTRY",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/product_startup.rs",
+        "src/forest_planet/product_platform_folders.rs",
+        "examples/support/forest_session_product.rs",
+        "examples/support/forest_session_product_roles.rs",
+        "examples/support/forest_session_size_invite.rs",
+        "tools/studio/build/Build-ForestShipping.ps1",
+        "examples/support/forest_session_hd_combined_start.rs",
+        "src/forest_product_entry.rs"
+      ],
+      "note": "User authorized source preparation; product activation only after actual gate",
+      "updated": "2026-12-30T10:31:29+00:00"
     }
   ],
   "acks": [
@@ -2071,5 +2190,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T09:59:21+00:00"
+  "reported_at": "2026-12-30T10:31:30+00:00"
 }
