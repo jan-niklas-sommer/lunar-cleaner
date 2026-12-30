@@ -1351,6 +1351,14 @@
       "text": "E287 source integrated aa5793e0; grouped native/CPU/wire/audio/perf on your PC only. No local builds, no migration.",
       "commit": "aa5793e0",
       "at": "2026-12-30T08:42:49+00:00"
+    },
+    {
+      "id": "doti-37004ec614ac",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E288 source integrated a417ac74. Explicit robot-only energy root and private Generator Solo / V17 Host slots; old saves not migrated. Grouped native/CPU/wire/audio/perf on your PC only. Generator-inclusive Duo and fully independent robot scene remain E249/E268.",
+      "commit": "a417ac74",
+      "at": "2026-12-30T08:53:08+00:00"
     }
   ],
   "claims": [
@@ -1972,19 +1980,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E288-ROBOT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_supply.rs",
-        "src/forest_planet/global_industry_state.rs",
-        "examples/support/forest_session_robots.rs",
-        "src/forest_planet/global_automation.rs"
-      ],
-      "note": "Source ready; awaiting full E288 owner and vehicle integration; no local tests.",
-      "updated": "2026-12-30T08:46:12+00:00"
-    },
-    {
       "task": "E289-FROST",
       "slot": null,
       "state": "ready",
@@ -2009,24 +2004,6 @@
       ],
       "note": "Isolated climate source prepared; integration after world profile. No local test.",
       "updated": "2026-12-30T08:43:57+00:00"
-    },
-    {
-      "task": "E288-FLEET",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet",
-        "src/forest_planet/fleet_profiles.rs",
-        "src/forest_planet/global_fleet_wire.rs",
-        "src/forest_planet/global_fleet_checkpoint.rs",
-        "examples/support/forest_session_fleet.rs",
-        "examples/support/forest_session_remote_fleet.rs",
-        "assets/balancing.toml",
-        "tickets/E288.md",
-        "docs/abnahme/E288.md"
-      ],
-      "note": "User authorized energy-free player fleet, exact all five native vehicles. No local builds.",
-      "updated": "2026-12-30T08:42:50+00:00"
     },
     {
       "task": "E289-PROFILE",
@@ -2063,22 +2040,6 @@
       "updated": "2026-12-30T08:51:30+00:00"
     },
     {
-      "task": "E288-PROFILE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/forest_planet_global_play.rs",
-        "tools/simulation",
-        "examples/support/forest_session_industry_runtime.rs"
-      ],
-      "note": "Exact explicit E288 energy profile + owner/native supply adapter, simulator, true robot consumption readback. No migration.",
-      "updated": "2026-12-30T08:48:13+00:00"
-    },
-    {
       "task": "E290-LAYOUT",
       "slot": 4,
       "state": "working",
@@ -2091,19 +2052,6 @@
       ],
       "note": "Explicit selected-recipe biome habitat and approved existing nature/material presentation. No new model assumptions; no local tests.",
       "updated": "2026-12-30T08:48:15+00:00"
-    },
-    {
-      "task": "E288-STATION",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_station_activation.rs",
-        "tools/studio/build/Start-ForestCandidate.ps1",
-        "tools/studio/build/Build-ForestCandidate.ps1",
-        "tools/studio/build/Verify-ForestCandidate.ps1"
-      ],
-      "note": "Explicit new robot-only source slot selection and coherent packager/launcher/verification. No existing slot migration or actual packaging.",
-      "updated": "2026-12-30T08:48:33+00:00"
     },
     {
       "task": "E289-MENU",
@@ -2124,6 +2072,35 @@
       ],
       "note": "Bounded versioned private invitation size metadata, exact checked selected host profile; no logging or migration.",
       "updated": "2026-12-30T08:52:02+00:00"
+    },
+    {
+      "task": "E289-NATIVE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_station_activation.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_compact_extended_checkpoint.rs"
+      ],
+      "note": "Selected new size world, actual single native bootstrap and confirmed Guest invitation, no migration.",
+      "updated": "2026-12-30T08:53:13+00:00"
+    },
+    {
+      "task": "E289-LAUNCH",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "tools/studio/build/Start-ForestCandidate.ps1",
+        "src/forest_planet/fleet_profiles.rs",
+        "src/forest_planet/fleet",
+        "examples/support/forest_session_fleet.rs",
+        "examples/support/forest_session_remote_fleet.rs"
+      ],
+      "note": "Supervisor size restart and actual fleet metric/raster consumers, no tests.",
+      "updated": "2026-12-30T08:53:14+00:00"
     }
   ],
   "acks": [
@@ -2188,5 +2165,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:52:03+00:00"
+  "reported_at": "2026-12-30T08:53:15+00:00"
 }
