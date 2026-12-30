@@ -367,7 +367,7 @@ impl NativeBookController {
         }
         // Explicit distinct slots, never silently interpret the old V1/V2
         // fieldbook checkpoint as a schema-3 owner or overwrite it.
-        let solo_slot=if industry_topology_v15||hd_network||foot_pair{None}else if robot_power{
+        let solo_slot=if industry_topology_v15||hd_network{None}else if robot_power{
             Some(configured_slot_with_extension("FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT",global_extended_checkpoint::COMPACT_EXTENDED_CHECKPOINT_EXTENSION)?
                 .ok_or("E288 Solo requires explicit private robot-power slot")?)
         }else if gas_generator{
