@@ -408,10 +408,11 @@ fn tick(world: &mut World) {
                     for (id, step) in steps {
                         life.apply(world, id, step, frame);
                     }
-                    life.pose(world, frame, &watch, dt, &settings);
                 });
             });
         });
+        // Sound rules read the session, so it has to be back in the world.
+        life.pose(world, frame, &watch, dt, &settings);
         life.drawn_frame = Some(frame);
     });
 }
