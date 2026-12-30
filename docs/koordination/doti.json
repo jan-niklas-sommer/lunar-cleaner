@@ -2061,8 +2061,8 @@
     },
     {
       "task": "E289-NATIVE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_fieldbook_session.rs",
@@ -2071,8 +2071,8 @@
         "src/forest_planet/global_extended_checkpoint.rs",
         "src/forest_planet/global_compact_extended_checkpoint.rs"
       ],
-      "note": "Selected new size world, actual single native bootstrap and confirmed Guest invitation, no migration.",
-      "updated": "2026-12-30T08:53:13+00:00"
+      "note": "Native source ready, remaining static QA and staged integration.",
+      "updated": "2026-12-30T08:59:56+00:00"
     },
     {
       "task": "E289-LAUNCH",
@@ -2155,6 +2155,18 @@
       ],
       "note": "Prepare explicit generator-inclusive two-link readonly wire shape. Old V1/V17 unchanged; no active product without exact owner handshake.",
       "updated": "2026-12-30T08:59:05+00:00"
+    },
+    {
+      "task": "E290-CONTACT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_world_support.rs",
+        "examples/support/forest_session_decor_fade.rs",
+        "src/forest_planet/global_decor_lod_fade.rs"
+      ],
+      "note": "Real selected arch physical contact only with original source silhouette, bounded actual support/LOD, legacy unchanged. Native mirror uses existing reserved E289-NATIVE files.",
+      "updated": "2026-12-30T08:59:57+00:00"
     }
   ],
   "acks": [
@@ -2219,5 +2231,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:59:06+00:00"
+  "reported_at": "2026-12-30T08:59:57+00:00"
 }
