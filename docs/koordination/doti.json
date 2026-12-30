@@ -2019,6 +2019,16 @@
       ],
       "note": "Independent sparse frost geometry and codec work, no local tests; preserve old exact byte format.",
       "updated": "2026-12-30T08:39:44+00:00"
+    },
+    {
+      "task": "E290-BIOME",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/biome.rs"
+      ],
+      "note": "User authorized deterministic seven-biome climate core no dependency overlap, new isolated source module, no renderer or old layout edits yet.",
+      "updated": "2026-12-30T08:40:10+00:00"
     }
   ],
   "acks": [
@@ -2083,5 +2093,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:39:44+00:00"
+  "reported_at": "2026-12-30T08:40:10+00:00"
 }
