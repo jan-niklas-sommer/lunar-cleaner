@@ -6,6 +6,8 @@ Die orange und die violette Kapuze sehen einander an. Der Blick geht hinunter. V
 
 ![Die beiden echten Parkas vor der Fischerhütte](cover/kontakt.jpg)
 
+Der zusätzliche [Porträtfilm „Nie ohne dich“](gegenlicht.md) erzählt in 17,7 Sekunden eine kleine Geschichte mit denselben beiden Spielfiguren. Seine drei Sprach- und Bildfassungen haben einen eigenen Schnitt.
+
 ## Die beiden Einstiege
 
 | Zeit | [A · Siehst du’s auch?](schnitt/zusammen-a.json) | [B · Du zuerst.](schnitt/zusammen-b.json) |
@@ -20,7 +22,7 @@ A ist meine erste Wahl. Beide Gesichter erklären die Situation sofort und die b
 
 ## Öffnen und bearbeiten
 
-Unter `F:/Eisplanet-Marketing-20261230/Eisplanet-Intern/05-short-coop/` stehen die sechs [indexierten MP4](filme.csv) als `intern/zusammen-{a,b}-{de,en,clean}.mp4` bei 1080 × 1920, H.264, 30 fps und Stereo-AAC mit 48 kHz. Die SRT-Dateien sind für die separate Untertitelung der textfreien Fassungen vorgesehen. `standbilder/` enthält sechs echte Schlussbilder mit Quellzuordnung für die beiden Einstiege zusammen. [Titelbild und markenfreie Varianten](cover/README.md).
+Unter `F:/Eisplanet-Marketing-20261230/Eisplanet-Intern/05-short-coop/` stehen die sechs [indexierten MP4 des Hauptfilms](filme.csv) als `intern/zusammen-{a,b}-{de,en,clean}.mp4` bei 1080 × 1920, H.264, 30 fps und Stereo-AAC mit 48 kHz. Die SRT-Dateien sind für die separate Untertitelung der textfreien Fassungen vorgesehen. `standbilder/` enthält sechs echte Schlussbilder mit Quellzuordnung für die beiden Einstiege zusammen. [Titelbild und markenfreie Varianten](cover/README.md).
 
 Die Ordner `projekte/zusammen-a` und `projekte/zusammen-b` enthalten Schnittliste, Timeline, Einzelbilderverweise, Sprachgrafiken und die Tonspuren. `gegenblick.json` enthält zusätzlich beide vollständigen Quellbezüge und die Trennlinie bei geteiltem Bild. Die EDL bildet die erste Spur ab. Für einen pixelgenauen Neuaufbau mit beiden Spuren die JSON-Fassung und den [Schnitt aus dem Aufnahmebuch](../02-capture/werkstatt.md) benutzen. In der lokalen `Sichtung.html` schaltet A oder B auf den jeweiligen Einstieg, 1 bis 3 wechseln die Ausgabe. Die Originalbilder liegen im benachbarten Ordner `02-capture/raw/`. Die Rollen lassen sich bildweise anhand der [PNG-Listen](../02-capture/rollen.csv) prüfen.
 
