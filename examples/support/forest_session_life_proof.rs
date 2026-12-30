@@ -319,11 +319,16 @@ fn real(world: &mut World, proof: &mut LifeProof, life: &mut NativeLife) {
         }).fold(f64::INFINITY, f64::min);
         // Small places first: the snow mesh of the base game stops the session
         // when too many triangles of one chunk are half melted.
-        let rank = |p: &Place| (if p.role == Role::Dog { 0 } else if p.role.is_wild() { 1 } else { 2 }, (p.frame.origin.distance(from) / 8.) as i32);
+        // FOREST_LIFE_PROOF_HOME=1 replays the reported abort: home chunk first.
+        let stream = world.resource::<crate::GlobalStreamRender>();
+        let chunk = |to: DVec3| stream.state().grid().cell_for(to.normalize());
+        let replay = std::env::var("FOREST_LIFE_PROOF_HOME").as_deref() == Ok("1");
+        let home = chunk(dir);
+        let rank = |p: &Place| ((chunk(p.frame.origin) == home) != replay, if p.role == Role::Dog { 0 } else if p.role.is_wild() { 1 } else { 2 }, (p.frame.origin.distance(from) / 8.) as i32);
         let mut order: Vec<&Place> = life.places.values().filter(|p| matches!(p.role, Role::Dog | Role::Wild(_) | Role::Fire)).collect();
         order.sort_by_key(|p| std::cmp::Reverse(rank(p)));
         for p in &order {
-            println!("E330_REAL candidate {:?} clear={:.1} away={:.1}", p.role, clear(p.frame.origin), p.frame.origin.distance(from));
+            println!("E330_REAL candidate {:?} chunk={:?} clear={:.1} away={:.1}", p.role, chunk(p.frame.origin), clear(p.frame.origin), p.frame.origin.distance(from));
         }
         proof.queue = order.iter().map(|p| (p.id, p.frame.origin, p.thaw.clone())).collect();
         proof.dog = proof.queue.pop();
@@ -398,7 +403,7 @@ fn real(world: &mut World, proof: &mut LifeProof, life: &mut NativeLife) {
     if proof.thaw == 0 && proof.into > 900 && proof.strict_done {
         return next_place(world, proof);
     }
-    if proof.thaw == 0 && proof.into > 900 {
+    if proof.thaw == 0 && proof.into > 1500 {
         println!("E330_REAL place not reached, trying the next one");
         (proof.dog, proof.into, proof.detour) = (proof.queue.pop(), 0, 0);
         return;
