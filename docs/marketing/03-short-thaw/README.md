@@ -1,0 +1,40 @@
+# Der Frühling fängt klein an
+
+**Kurzfilm 01 · 24 Sekunden · interne Vorabexporte mit dem Arbeitstitel Eisplanet**
+
+Ein einzelner Eiszapfen gibt nach. Zwischen den Nadeln zeigt sich Grün. Die Kamera gleitet über den Weg bis dicht ans erleuchtete Fenster. Unten im Schnee kommt Halm für Halm ein kleines Herz zum Vorschein.
+
+![Eis am Ast und Titelvarianten](cover/kontakt.jpg)
+
+## Schnitt und Material
+
+| Zeit | Bild und Regie | Prüfung |
+| --- | --- | --- |
+| 0–2 s | [A](schnitt/tau-a.json) bleibt am Zweig. [B](schnitt/tau-b.json) beginnt unter der Traufe. Beide lassen zuerst das Bild sprechen. | `ast04` 266–325 mit erstem Kontakt in 295. Im Gegenentwurf `licht01` 222–281 mit Treffern in 248 und 263. |
+| 2–4,90 s | Das Grün im Ast bricht durch. A führt die Einstellung ohne Unterbrechung fort. | `ast04` 326–412 mit weiteren 15 Zustandsänderungen. |
+| 4,90–18 s | Eine Fahrt auf den kleinen Schuppen zu, vorbei an der grünen Tür bis zum Eis im Licht. Die Schrift verschwindet vor dem zweiten Kontakt am Fenster. | `holzweg01` 120–512, 393 Originalbilder am Stück, beide Kontakte in 472 und 487. |
+| 18–24 s | Fester Blick senkrecht auf den Schnee. Die beiden Bögen und die Spitze entstehen im Spiel. Der Titel sitzt über der fertigen Spur. | `herz10` 502–630, danach bleibt das letzte Bild 51 weitere Bilder stehen. |
+
+Mit A trägt bereits der erste Takt die ganze Idee. Beim zweiten Blick kann man den Umriss am Zweig verfolgen. B legt das warme Fenster gleich am Anfang an und greift es am Ende der Fahrt wieder auf. Die beiden Einstiege wechseln Bild und Geräusch in den ersten zwei Sekunden. Keine Interpolation, künstliche Schneemaske oder nachgemalte Vegetation. Das Herz ist eine kleine Geste aus fünfzehn gezielten Wärmeeinsätzen, keine Belohnung oder vorgefertigte Funktion des Spiels.
+
+## Die Spitze bleibt im Bild
+
+![Grün im Schnee, kleine und große Lesart](cover/herz/kontakt.jpg)
+
+Beim ersten Versuch lag die Kontur im Halbschatten. Bei der sonnigen Fassung `herz07` geriet die Spitze in den Platz der Bedienleiste. Die [neue Kamera](../02-capture/scenes/ernte-herzspur-hoch/rail.tsv) hat mehr Abstand. Die Eingaben blieben gleich. Über alle 122 Bilder ab dem ersten Treffer liegt der erfasste Grünbereich nun zwischen x 165 und 824 sowie y 614 und 1229. In der vorigen Einstellung waren über alle Bilder 1.380.744 grüne Bildpunkte außerhalb des sicheren Felds, jetzt keiner der 22.877.406 erkannten Punkte. Der Farbtest erfasst dieses Motiv vor Schnee und ersetzt kein Flächenmaß.
+
+Das Flächenmaß kommt aus dem Spiel. Alle vier Wiederholungen tragen dieselben Buchungen 1200 bis 1214. Sie geben 0,3114136908 m² frei, der Zähler endet bei 12,0208131183 m². Die 4K-Gegenprobe `herz08` hält exakt denselben Blick für Bild 480 und 600. Bei 1.430.345 Bildpunkten ändert sich mindestens ein Farbkanal um mehr als 32 von 255 Stufen. Die [Messung](messung.json) lässt sich mit `python -B messung.py <Pfad-zu-Eisplanet-Intern> <neuer-Bericht.json>` aus dem [Quellmaterial](../02-capture/rollen.csv) nachvollziehen. Prüfsummen, Detektor und Grenzen stehen in [messung.py](messung.py).
+
+## Abspielen und nachschneiden
+
+Ab `F:/Eisplanet-Marketing-20261230/Eisplanet-Intern/03-short-thaw/`. Unter `intern/` liegen [sechs Filme](filme.csv) als `tau-{a,b}-{de,en,clean}.mp4`, H.264 in 1080 × 1920 mit 30 Bildern pro Sekunde, AAC in Stereo bei 48 kHz. Für den textfreien Film stehen separate deutsche und englische SRT bereit. `standbilder/` enthält die Schlussbilder. [Ast](cover/README.md) und [Herz](cover/herz/README.md) sind separat bearbeitete Hochformatmotive. Die zweite Bildserie nutzt für das Einzelmotiv die frühere größere Einstellung mit eigener Platzierung.
+
+In `projekte/tau-a` und `projekte/tau-b` liegen EDL, Bildzuordnung, Titel, digitale Tonspuren und Mischung. Die JSON-Schnitte oben sind die editierbaren Vorgaben für die [Werkstatt](../02-capture/werkstatt.md). Die Originale unter `02-capture/raw/` kommen aus dem Kameraarchiv zu Main `546b4eb0`, Profil Waldplanet, Feldbuch und Bank `wald`. Die Partien sind getrennte Kopien. Der Filmschnitt führt die Motive zusammen. Es gibt keinen durchgehenden Spielweg vom Baum bis zum Herz.
+
+## Sichtung und Ton
+
+Beide Abfolgen wurden Bild für Bild in zeitlicher Folge gesichtet, besonders der schrumpfende Zapfen in 294–302 und die neue Herzspitze. Die Hinweise auf wenig Bewegung im Schnee vor dem Fenster und am Ende stimmen mit ruhiger Kamera, kleinen Veränderungen im Eis und dem gewollten Standbild überein. Alle Sprachvarianten wurden vollständig dekodiert und im lokalen Browser in voller Länge abgespielt, am Desktop und stumm im simulierten Telefonfenster mit 390 × 844 Pixeln. Kein verlorenes oder beschädigtes Bild im Browserbericht. Die Verweise unter `pruefung/player/` gehören zu den protokollierten Dateifassungen. Ein Telefon in der Hand wurde damit nicht geprüft.
+
+Die hellen Glastöne am Anfang geben dem Zapfen Raum. Nach der Gitarre hebt sich am Fenster die Geige. Der Wind wird leiser, damit jeder einzelne Kontakt lesbar bleibt. Beide Tonfassungen wurden vom ersten Ton bis zum Ausklang gehört. A misst −14,24 LUFS-I und −2,65 dBTP, B −14,22 und −2,64. Das je Einstieg paketgleiche AAC der drei Sprachvarianten enthält eine Nachvertonung mit [Originalgeräuschen des Spiels](../02-capture/audio/README.md) und der eigens über Sound erzeugten Instrumentalmusik `music/schneesaum.wav` samt Auftrag in der benachbarten JSON-Datei. Einzelereignisse und Prüfsummen stehen in `ton/session.json`. [Bildquellen](../02-capture/herkunft/README.md), Fira Sans und Fira Mono unter SIL OFL in `02-capture/fonts/`, [eigene Wortmarke](../09-key-art/README.md).
+
+**Offen** bleiben der [reguläre HD-Start](../02-capture/kernteam.md), der native Gesamtmix und eine vollständig freigelegte warme Dorfecke mit deckender, normal zur Fläche abnehmender Schneehaube im selben Blick. Die reale Verwandlung hier ist lokal. Weiß bleibt auf dem Dach und Teilen des Asts sichtbar. Keine Produkt- oder Veröffentlichungsfreigabe. Playtest-Feedback ausstehend.

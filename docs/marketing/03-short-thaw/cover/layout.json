@@ -1,0 +1,77 @@
+{
+  "01-fruehling": {
+    "title": "Ein Hauch Frühling.",
+    "type": "Waldplanet · ein Eiszapfen am Ast",
+    "size": [
+      1080,
+      1920
+    ],
+    "safe": [
+      96,
+      269,
+      900,
+      1248
+    ],
+    "logo": [
+      "hell",
+      330,
+      292,
+      359
+    ],
+    "de": [
+      "Ein Hauch",
+      "Frühling."
+    ],
+    "en": [
+      "A hint of",
+      "spring."
+    ],
+    "lines": {
+      "de": [
+        [
+          475,
+          543,
+          126,
+          691,
+          "#FFF1CF",
+          3
+        ],
+        [
+          508,
+          693,
+          143,
+          665,
+          "#DEEF9A",
+          -5
+        ]
+      ],
+      "en": [
+        [
+          482,
+          542,
+          122,
+          685,
+          "#FFF1CF",
+          3
+        ],
+        [
+          508,
+          688,
+          144,
+          664,
+          "#DEEF9A",
+          -5
+        ]
+      ]
+    },
+    "angle": -2,
+    "subjects": {
+      "Schmelzender Eiszapfen": [
+        459,
+        752,
+        675,
+        1189
+      ]
+    }
+  }
+}
