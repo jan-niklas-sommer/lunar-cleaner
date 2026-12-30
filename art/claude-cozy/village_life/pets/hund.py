@@ -42,7 +42,7 @@ def stehen(t):
 def hecheln(w, t, f, a): w['Kiefer.x'] = w.get('Kiefer.x', 0)-a*(.13+.05*sin(f*t))
 def lager(kopf=0.):
     """Bauchlage; kopf 0 = Kinn auf den Pfoten, 1 = erhoben"""
-    w = {'hy': -.283, 'hz': .02, 'Huefte.x': -.02, 'Huefte.z': .0, 'Ruecken1.x': .02, 'Ruecken2.x': .02, 'Brust.x': -.01, 'Schulter_L.x': .10, 'Schulter_R.x': .10, 'Hals.x': -.78+.86*kopf, 'Hals2.x': -.34+.36*kopf, 'Kopf.x': 1.10-1.20*kopf, 'Ohr_L.z': .10*(1-kopf), 'Ohr_R.z': -.10*(1-kopf)}
+    w = {'hy': -.283, 'hz': .02, 'Huefte.x': -.02, 'Huefte.z': .0, 'Ruecken1.x': .02, 'Ruecken2.x': .02, 'Brust.x': -.01, 'Schulter_L.x': .10, 'Schulter_R.x': .10, 'Hals.x': -1.04+1.12*kopf, 'Hals2.x': -.60+.62*kopf, 'Kopf.x': 1.53-1.63*kopf, 'Ohr_L.z': .10*(1-kopf), 'Ohr_R.z': -.10*(1-kopf)}
     for q, d in (('L', 0), ('R', .035)): w.update({f'v{q}.x': .012, f'v{q}.y': .012, f'v{q}.z': -.205+d, f'v{q}.l': 1.42, f'v{q}.m': 1., f'v{q}.f': .0, f'v{q}.s': -.05, f'v{q}.k': .25, f'h{q}.x': .052, f'h{q}.y': .0, f'h{q}.z': -.100+d*.6, f'h{q}.l': 1.36, f'h{q}.m': 1., f'h{q}.s': .22, f'h{q}.k': .45})
     x = [1.02, .42, .40, .34, .22, .10]
     for i in range(6): w[f'Schwanz{i}.x'] = x[i]; w[f'Schwanz{i}.y'] = .22 if i else .1
@@ -65,21 +65,28 @@ def wechsel(t):
     a, b = st(t, .06, .50), st(t, .46, .90); L = lager(0.); H = lager(1.); w = mischen(L, H, st(t, .0, .20)); w = mischen(w, sitz(), a); w = mischen(w, stehen(0.), b)
     for q, m in (('L', .24), ('R', .38)): v = max(0, 1-abs(t-m)/.13); w[f'v{q}.y'] = w.get(f'v{q}.y', 0)+.045*v*v*(3-2*v); w[f'v{q}.z'] = L[f'v{q}.z']*(1-st(t, m-.13, m+.13))+(.040*(1-b)+0*b)*st(t, m-.13, m+.13)
     for q, m in (('L', .62), ('R', .74)): v = max(0, 1-abs(t-m)/.12); w[f'h{q}.y'] = w.get(f'h{q}.y', 0)+.040*v*v*(3-2*v); g = st(t, m-.12, m+.12); w[f'h{q}.z'] = (L[f'h{q}.z']*(1-a)+-.085*a)*(1-g)+stehen(0.)[f'h{q}.z']*g; w[f'h{q}.x'] = .046*(1-g)
+    for q in 'LR': u = math.sin(math.pi*st(t, .05, .5)); dazu(w, **{f'v{q}__s': -.2*u, f'v{q}__k': .6*u, f'v{q}__x': .03*u})      # Ellbogen am Brustkorb vorbei
     dazu(w, hz=-.030*math.sin(math.pi*b)); return w
 def aufstehen(t): w = wechsel(t); w['lid'] = .42*(1-st(t, 0, .2))+puls(t, .55, .03)*.9; return w
 def hinlegen(t): w = wechsel(1-t); w['lid'] = .42*st(t, .8, 1)+puls(t, .45, .03)*.9; return w
+_kopf = {}
+def schlafkopf(w, P0):
+    """Hals- und Kopfneigung, bis Kopf und Nase so tief liegen wie in der Bauchlage"""
+    if not _kopf:
+        I = TIER.IX; h = lambda x, y: (lambda P: A([P[I['Kopf']][1]-P0[I['Kopf']][1], P[I['Nase']][1]-P0[I['Nase']][1]]))(TIER.lage(*TIER.pose(dazu(dict(w), Hals__x=.5*x, Hals2__x=.5*x, Kopf__x=y)))[1]); v = np.zeros(2)
+        for _ in range(12): f = h(*v); J = np.stack([(h(*(v+d))-f)/.02 for d in np.eye(2)*.02], 1); v = v-np.clip(np.linalg.lstsq(J, f, rcond=.02)[0], -.25, .25)
+        _kopf.update(Hals__x=float(.5*v[0]), Hals2__x=float(.5*v[0]), Kopf__x=float(v[1])); print('Schlafkopf', np.round(v, 3), 'Rest mm', np.round(h(*v)*1e3, 1))
+    return _kopf
 def schlafen(t):
-    """eingerollt: Rumpf im Bogen nach links, Kopf neben den Pfoten, Rute darum"""
-    a = .5-.5*math.cos(TAU*2*t); w = {'hy': -.266+.0020*a, 'Huefte.y': -.62, 'Huefte.z': .0, 'Ruecken1.y': .52, 'Ruecken1.x': .014*a, 'Ruecken2.y': .56, 'Ruecken2.x': -.006*a, 'Brust.y': .50, 'Brust.x': -.006*a, 'Hals.y': .46, 'Hals.x': -.80, 'Hals2.y': .34, 'Hals2.x': -.34, 'Kopf.y': .16, 'Kopf.x': 1.10, 'Kopf.z': .0, 'lid': 1.}
-    q, tt = TIER.pose({k: v for k, v in w.items()}); R, P = TIER.lage(q, tt); I = TIER.IX
-    def rahmen(n): v = R[I[n]]@A([0, 0, -1.]); v[1] = 0; v = nrm(v); return v, np.cross(v, (0, 1., 0)), P[I[n]]*A([1, 0, 1]), math.atan2(-v[0], -v[2])
-    v, r, c, g = rahmen('Brust')
-    for s_, n in ((-1, 'L'), (1, 'R')): w.update({f'v{n}.ort': tuple(c+v*(.262-.015*s_)+r*(s_*.076)+A([0, .056 if n == 'L' else .042, 0])), f'v{n}.gy': g, f'v{n}.l': 1.42, f'v{n}.m': 1., f'v{n}.k': .25})
-    v, r, c, g = rahmen('Huefte')
-    for s_, n in ((-1, 'L'), (1, 'R')): w.update({f'h{n}.ort': tuple(c+v*.120+r*(s_*.105+.0)+A([0, .030, 0])), f'h{n}.gy': g-s_*.15, f'h{n}.l': 1.36, f'h{n}.m': 1., f'h{n}.k': .5})
-    k = puls(t, .62, .03)
-    for i, (x, y) in enumerate(((1.05, -.45), (.45, -.55), (.40, -.55), (.32, -.50), (.20, -.45), (.10, -.35))): w[f'Schwanz{i}.x'] = x; w[f'Schwanz{i}.y'] = y+.05*k*i/5
-    w['Ohr_L.z'] = .12*puls(t, .30, .015); w['Ohr_R.z'] = -.10; w['Kopf.x'] += .010*a; return w
+    """halb eingerollt: aus der geprueften Bauchlage, Rumpf im Bogen nach links, Kinn auf den Pfoten, Rute herumgelegt"""
+    a = .5-.5*math.cos(TAU*2*t); I = TIER.IX; L = lager(0.); lage = lambda w: [A(x) for x in TIER.lage(*TIER.pose(w))]
+    w = dict(L); w.update({'Huefte.y': -.42, 'Ruecken1.y': .34, 'Ruecken2.y': .36, 'Brust.y': .32, 'Hals.y': .30, 'Hals2.y': .24, 'Kopf.y': .10, 'lid': 1.}); (R0, P0), (R1, P1) = lage(L), lage(w)
+    for n, k in (('Brust', 'v'), ('Huefte', 'h')):                               # Pfoten behalten ihre Lage zum Rumpf aus der Bauchlage
+        g = [math.atan2(-(R[I[n]]@A([0, 0, -1.]))[0], -(R[I[n]]@A([0, 0, -1.]))[2]) for R in (R0, R1)]; D = Ry(g[1]-g[0])
+        for q in 'LR': z = P0[I[f'{"Zehen" if k == "v" else "Fuss"}_{q}']]; o = P1[I[n]]*A([1, 0, 1])+D@((z-P0[I[n]])*A([1, 0, 1])); w[f'{k}{q}.ort'] = (o[0], z[1], o[2]); w[f'{k}{q}.gy'] = g[1]-g[0]
+    dazu(w, **schlafkopf(w, P0)); dazu(w, hy=.0022*a, Ruecken1__x=.014*a, Ruecken2__x=-.007*a, Brust__x=-.007*a); k = puls(t, .62, .03)
+    for i, y in enumerate((-.25, -.42, -.46, -.44, -.40, -.32)): w[f'Schwanz{i}.y'] = y+.05*k*i/5
+    w['Ohr_L.z'] = w.get('Ohr_L.z', 0)+.12*puls(t, .30, .015); return w
 Hund.clips = {'Liegen': (liegen, 8., 192, True), 'LiegenKopfHeben': (kopfheben, 6., 144, True), 'Aufstehen': (aufstehen, 1.7, 68, False), 'Hinlegen': (hinlegen, 2.0, 72, False), 'Stehen': (stehen, 6., 240, True), 'Schlafen': (schlafen, 6., 96, True)}
 TIER = Hund().fertig()
 if __name__ == '__main__': start(TIER)

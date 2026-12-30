@@ -21,9 +21,14 @@ def formen():
     r = (.022, .024, .020, .010); F += [kapsel(f'Schwanz{i}', 'schwanz', SCHWANZ[i], SCHWANZ[i+1], r[i], r[i+1]) for i in range(3)]
     return F
 class Reh(Tier):
-    name = 'reh'; kopfmass = 1.14; zellen = .0046; glatt_w = .013; ohren = OHR; schwanz = SCHWANZ; knochen = vierbeiner(M, OHR, SCHWANZ); formen = formen(); strichmass = (.0040, .034, .016, .070); fellkraft = .85; schulter_h = .70; dreiecke = (36000, 14500, 6200)
+    name = 'reh'; kopfmass = 1.14; zellen = .0046; glatt_w = .013; ohren = OHR; schwanz = SCHWANZ; knochen = vierbeiner(M, OHR, SCHWANZ); formen = formen(); strichmass = (.0040, .034, .016, .070); fellkraft = .85; schulter_h = .70; dreiecke = (36000, 14500, 7000)
     gruppen = dict(rumpf=(38, 0), kopf=(100, .040), nase=(200, .005), ohrL=(150, .018), ohrR=(150, .018), spiess=(320, .010), vL=(120, .055), vR=(120, .055), hL=(110, .055), hR=(110, .055), pfZL=(420, .014), pfZR=(420, .014), pfFL=(420, .014), pfFR=(420, .014), schwanz=(120, .030))
     augen = dict(x=.040, y=.9085, z=-.408, gier=.92, kipp=.06, schraeg=.10, r=.0192, tief=.48, oben=.88, unten=-.78)
+    def schonen(s, P):
+        """Spiesse und Ohrspitzen"""
+        h = s.kp(P); m = (h[:, 1] > .955) & (np.abs(np.abs(h[:, 0])-.0225-.1*np.maximum(0, h[:, 1]-.96)) < .014) & (np.abs(h[:, 2]+.383) < .016)
+        for o in s.ohren.values(): u, v, W, e, w = o.lokal(h); m |= (v > .90) & (v < 1.2) & (np.abs(e) < 2) & (np.abs(w) < .02)
+        return 1.*m
     def malen(s, P, N, w):
         f = Farbe(s, P, N, w, 'B9723A'); mix, x, y, z, ax, wob, wf, kopf, rumpf, sw = f.mix, f.x, f.y, f.z, f.ax, f.wob, f.wf, f.kopf, f.rumpf, f.sw
         mix('93532A', rumpf*st(N[:, 1]+.15*wob, .35, 1.)*.65); mix('D39A5F', rumpf*st(.58-y+.02*wob, -.05, .07)*.60); mix('A2734A', kopf*.45); mix('7A5134', kopf*st(y+.004*wob, .915, .945)*st(.045-ax, 0, .03)*.55); mix('C9935E', (f.vb+f.hb)*st(.40-y, 0, .25)*.55); mix('8E5B34', (f.vb+f.hb)*st(-N[:, 2]*1.+.15*wob, .2, .95)*st(.42-y, 0, .2)*.40)
@@ -53,10 +58,10 @@ def gehen(t):
     w = {}; dazu(w, hy=-.022+.007*sin(2*t, .05), hx=.006*sin(t, .1), Huefte__y=.045*sin(t, .2), Huefte__z=.025*sin(t), Ruecken2__y=-.05*sin(t, .2), Brust__z=-.025*sin(t), Hals__x=-.12+.05*sin(2*t, .30), Hals2__x=-.05+.03*sin(2*t, .26), Kopf__x=.16-.06*sin(2*t, .28), Schwanz0__x=.05*sin(2*t)); ohrspiel(w, t, ((0, .1), (.3, .1), (.4, .7), (.6, .7), (.7, .1)), ((0, .1), (.5, .3)))
     return beine(w, t, (.25, .75, 0, .5), S_GEH, (.62, .62), (.085, .075), zc=(-.010, -.010), b=(1.15, .22), f=(.9, .7), schulter=.17)
 def rennen(t):
-    y = rund(t, (.0, -.35), (.10, -.8), (.20, .0), (.40, 1), (.60, -.45), (.68, -.7), (.80, 0), (.90, .25)); sp = rund(t, (0, .8), (.12, .1), (.26, -1), (.45, -.35), (.60, 0), (.76, .6), (.90, 1)); p = rund(t, (.0, .2), (.12, 1.), (.24, .85), (.44, -.25), (.58, -1), (.72, -.75), (.90, 0)); w = {}
+    y = rund(t, (.0, -.35), (.10, -.8), (.20, .0), (.40, 1), (.60, -.36), (.68, -.52), (.80, 0), (.90, .25)); sp = rund(t, (0, .8), (.12, .1), (.26, -1), (.45, -.35), (.60, 0), (.76, .6), (.90, 1)); p = rund(t, (.0, .2), (.12, 1.), (.24, .85), (.44, -.25), (.58, -1), (.72, -.75), (.90, 0)); w = {}
     dazu(w, hy=-.015+.105*y, hz=-.02*sp, Huefte__x=.14*sp+.20*p, Ruecken1__x=-.14*sp, Ruecken2__x=-.13*sp, Brust__x=-.03*sp, Hals__x=-.12-.10*p, Hals2__x=-.04-.03*p, Kopf__x=.12-.08*p+.03*sp, Ohr_L__y=.7, Ohr_R__y=-.7, Ohr_L__z=.10, Ohr_R__z=-.10, Ohr_L__x=.35+.08*y, Ohr_R__x=.35+.08*y, Schwanz0__x=-.8, Schwanz1__x=-.2)
-    return beine(w, t, (.56, .62, .0, .035), S_RENN, (.20, .20), (.19, .15), zc=(-.02, -.07), b=(1.35, .45), f=(1.1, 1.0), schulter=.26, spitze=(.42, .5))
-Reh.clips = {'Stehen': (stehen, 7., 168, True), 'Fressen': (fressen, 6., 180, True), 'Aufmerken': (aufmerken, 1.0, 44, False), 'Gehen': (gehen, 1.05, 42, True, S_GEH), 'Rennen': (rennen, .60, 72, True, S_RENN)}
+    return beine(w, t, (.56, .62, .0, .04), S_RENN, (.20, .20), (.15, .15), zc=(-.04, -.07), b=(1.35, .45), f=(1.1, 1.0), schulter=.26, spitze=(.52, .5))
+Reh.clips = {'Stehen': (stehen, 7., 168, True), 'Fressen': (fressen, 6., 180, True), 'Aufmerken': (aufmerken, 1.0, 44, False), 'Gehen': (gehen, 1.05, 42, True, S_GEH), 'Rennen': (rennen, .60, 100, True, S_RENN)}
 Reh.tempo = dict(walk=round(S_GEH/1.05, 2), flee=round(S_RENN/.60, 2))
 TIER = Reh().fertig()
 if __name__ == '__main__': start(TIER)
