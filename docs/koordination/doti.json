@@ -2029,6 +2029,19 @@
       ],
       "note": "User authorized deterministic seven-biome climate core no dependency overlap, new isolated source module, no renderer or old layout edits yet.",
       "updated": "2026-12-30T08:40:10+00:00"
+    },
+    {
+      "task": "E289-PROFILE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/planet_size.rs",
+        "src/forest_planet/global_save_adapter.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "examples/support/forest_session_product.rs"
+      ],
+      "note": "Exact typed planet size identity and real creation helper, preserve historical identity bytes. No local builds.",
+      "updated": "2026-12-30T08:40:29+00:00"
     }
   ],
   "acks": [
@@ -2093,5 +2106,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:40:10+00:00"
+  "reported_at": "2026-12-30T08:40:29+00:00"
 }
