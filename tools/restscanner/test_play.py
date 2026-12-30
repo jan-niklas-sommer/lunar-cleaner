@@ -32,6 +32,20 @@ class Integration(unittest.TestCase):
         self.assertEqual(src.count("play.update_history"), generated.count("play.update_history"))
         self.assertEqual(src.count("apply_budgeted_disc"), generated.count("apply_budgeted_disc"))
 
+    def test_optional_probe_requires_the_real_owner_module(self):
+        with tempfile.TemporaryDirectory() as name, mock.patch.object(play, "ROOT", Path(name)):
+            folder = Path(name) / "src/forest_planet"
+            folder.mkdir(parents=True)
+            self.assertEqual(play.with_paged_tests("source"), "source")
+            (folder / "global_paged_replica.rs").touch()
+            transport = folder / "transport.rs"
+            transport.write_text("mod other;", encoding="ascii")
+            self.assertEqual(play.with_paged_tests("source"), "source")
+            transport.write_text("pub(crate) mod global_paged_replica;", encoding="ascii")
+            linked = play.with_paged_tests("source")
+            self.assertIn("#[cfg(test)]", linked)
+            self.assertEqual(linked.count("mod paged_restscanner;"), 1)
+
     def test_fail_closed_after_owner_change(self):
         src = play.ENTRY.read_text(encoding="utf-8")
         for changed in (

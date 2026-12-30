@@ -104,10 +104,25 @@ mod native_scanner;""")
     }""" + anchor)
 
 
+def with_paged_tests(src: str) -> str:
+    """Link the compatibility probe only on a checkout with the real E249 module."""
+    folder = ROOT / "src/forest_planet"
+    if not (folder / "global_paged_replica.rs").is_file():
+        return src
+    if not re.search(r"\bmod\s+global_paged_replica\s*;", (folder / "transport.rs").read_text("utf-8")):
+        return src
+    return src + (
+        '\n#[cfg(test)]\n#[path = "../src/forest_planet/restscanner/paged_tests.rs"]\n'
+        'mod paged_restscanner;\n'
+    )
+
+
 @contextlib.contextmanager
-def generated():
+def generated(tests: bool = False):
     copies = compiler_adapters()
     entry = example(ENTRY.read_text(encoding="utf-8"), copies)
+    if tests:
+        entry = with_paged_tests(entry)
     folder = ROOT / "target/restscanner"
     outputs = {folder / k.name: v for k, v in copies.items()}
     for path in outputs:
@@ -233,7 +248,7 @@ def main() -> int:
         if args.proof and not result.returncode and not (args.proof / "proof.txt").is_file():
             raise ValueError("Native run ended without a scanner report")
         return result.returncode
-    with generated():
+    with generated(tests=mode == "test"):
         return subprocess.run(cmd, cwd=ROOT, env=env, check=False).returncode
 
 
