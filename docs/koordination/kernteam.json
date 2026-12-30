@@ -1967,16 +1967,16 @@
     },
     {
       "task": "E250-PAGED-COMPILER-FIX",
-      "slot": null,
-      "state": "blocked",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "examples/support/forest_session_industry_runtime.rs",
         "src/forest_planet/global_paged_replica.rs",
         "src/forest_planet/global_object_frost.rs",
         "src/forest_planet/global_materials.rs"
       ],
-      "note": "Scoped fixes at 27e276d9 included in candidate e8b8edde. Single compiler lane awaits active marketing Cargo; no competing job, no actual Rust PASS yet.",
-      "updated": "2026-12-30T15:19:00+00:00"
+      "note": "Marketing compiler ended; one grouped candidate typecheck in existing E: cache; no GPU or other runner.",
+      "updated": "2026-12-30T15:22:06+00:00"
     }
   ],
   "acks": [
@@ -2146,5 +2146,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T15:19:01+00:00"
+  "reported_at": "2026-12-30T15:22:06+00:00"
 }
