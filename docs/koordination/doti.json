@@ -2101,6 +2101,20 @@
       ],
       "note": "Supervisor size restart and actual fleet metric/raster consumers, no tests.",
       "updated": "2026-12-30T08:53:14+00:00"
+    },
+    {
+      "task": "E289-INDUSTRY",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_industry_state.rs",
+        "examples/support/forest_session_robots.rs",
+        "examples/support/forest_session_industry_topology.rs",
+        "examples/support/forest_session_hd_combined_industry.rs",
+        "examples/support/forest_session_industry_scene.rs"
+      ],
+      "note": "Exact selected radius and frozen compact raster on actual robot and industry paths. Preserve existing source owner and E288 behavior.",
+      "updated": "2026-12-30T08:54:22+00:00"
     }
   ],
   "acks": [
@@ -2165,5 +2179,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:53:15+00:00"
+  "reported_at": "2026-12-30T08:54:22+00:00"
 }
