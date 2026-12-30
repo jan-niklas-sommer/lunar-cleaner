@@ -1,7 +1,7 @@
 """Baut Bewohner und Requisiten. blender -b --factory-startup -P bauen.py -- <figur> <lod> [--schnell]"""
 import os, sys, time, pickle
 HIER = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HIER); sys.dont_write_bytecode = True
-from leute import *
+from figuren import *
 from clips import *
 CACHE = os.environ.get('E331_CACHE', os.path.join(os.path.expanduser('~'), 'AppData', 'Local', 'Temp', 'e331_cache')); os.makedirs(CACHE, exist_ok=True)
 ZIEL = (52000, 19000, 7800); BILD = (1024, 1024, 512)
@@ -13,10 +13,11 @@ def felder_ao(F, P, N):
         for t in f: lo, hi = A(t.box[0])-.07, A(t.box[1])+.07; m = ((Q > lo) & (Q < hi)).all(1); D[m] = np.minimum(D[m], stueck(t.feld, Q[m])) if m.any() else D[m]
         o += w*np.clip((d-D)/d, 0, 1.2); g += w
     b = st(P[:, 1], .0, .12)*.12+.88; return np.clip(1-o/g, .25, 1)*b
-def formen(name):
+def formen(name, lod=0):
     """volle Netze aller Teile (einmal je Figur)"""
     F = Figur(name, dict(MASSE[name])); aus = []; f = [t for t in F.teile if t.feld is not None and t.decke]
     for t in F.teile:
+        if t.grob and lod: t.netz = t.grob[lod-1]           # feste, saubere Netze fuer duenne Teile
         if t.netz is not None: P, N, T = t.netz
         else:
             P, T = flaechennetz(t.feld, *t.box, t.h)
@@ -34,22 +35,17 @@ def gew(F, t, P, T, runden):
     elif t.feld is not None and t.gew != 'kopf': W = glaetten(W, T, runden)
     return W
 def netz(name, lod):
-    F, S = formen(name); n = A([len(T) for _, T in S], float); fest = A([t.netz is not None for t in F.teile]); an = A([t.anteil for t in F.teile]); O = []
+    F, S = formen(name, lod); n = A([len(T) for _, T in S], float); fest = A([t.netz is not None for t in F.teile]); an = A([t.anteil for t in F.teile]); O = []
     if lod == 0: frei = ZIEL[0]-n[fest].sum(); gewicht = n*an*~fest; ziel = np.where(fest, n, np.minimum(n, gewicht/gewicht.sum()*frei*1.0))
     else:
-        klein = A([t.dichte < 1 and t.netz is not None for t in F.teile]); g = np.where(fest, n*1.5, n*an); g = np.where(klein, g*(.5 if lod == 1 else 0), g); ziel = np.maximum(g/g.sum()*ZIEL[lod], 0)
+        klein = A([t.dichte < 1 and t.netz is not None for t in F.teile]); g = np.where(fest, n*1.5, n*an); g = np.where(klein, g*(.5 if lod == 1 else 0), g); ziel = np.maximum(g/g.sum()*ZIEL[lod], 0); ziel = np.where([t.grob is not None for t in F.teile], n, ziel)
     weg = {'Knopf', 'Oese', 'Schnur', 'Schleife', 'Clip', 'Bundknopf'} if lod == 2 else set(); k = 0; P_, N_, T_, W_, I_, D_ = [], [], [], [], [], []
     for i, (t, (P, T)) in enumerate(zip(F.teile, S)):
         if ziel[i] < 6 or any(t.name.startswith(w) for w in weg): continue
         P, T = verringern(P, T, int(max(ziel[i], 24))) if ziel[i] < len(T) else (P, T); P, T, u = saeubern(P, T)
         N = grad(t.feld, P, .0014) if t.feld is not None else None
         if N is None: N = t.netz[1][u] if len(P) == len(t.netz[0]) else eckennormalen(P, T)
-        e = eckennormalen(P, T); f = (N*e).sum(1) < .2; N[f] = e[f]; X = np.cross(P[T[:, 1]]-P[T[:, 0]], P[T[:, 2]]-P[T[:, 0]]); X = X/np.maximum(laenge(X), 1e-12)[:, None]
-        for _ in range(20):                                 # nach dem Vereinfachen darf keine Ecknormale gegen ihre Flaeche zeigen
-            s_ = (N[T]*X[:, None]).sum(-1); q = s_.max(1) < .02
-            if not q.any(): break
-            Z = np.zeros_like(N); np.add.at(Z, T[q].ravel(), np.repeat(X[q], 3, 0)); i_ = laenge(Z) > 0; N[i_] = N[i_]+.6*Z[i_]; N[i_] /= np.maximum(laenge(N[i_]), 1e-9)[:, None]
-        W = gew(F, t, P, T, (5, 3, 1)[lod]); P_.append(P); N_.append(N); T_.append(T+k); W_.append(W); I_.append(np.full(len(T), i)); D_.append(np.full(len(T), t.dichte)); k += len(P)
+        e = eckennormalen(P, T); f = (N*e).sum(1) < .2; N[f] = e[f]; N = normalen_ordnen(P, N, T); W = gew(F, t, P, T, (5, 3, 1)[lod]); P_.append(P); N_.append(N); T_.append(T+k); W_.append(W); I_.append(np.full(len(T), i)); D_.append(np.full(len(T), t.dichte)); k += len(P)
     P, N, T, W, I, D = map(np.concatenate, (P_, N_, T_, W_, I_, D_)); return F, P, N, T, W, I, D
 def fertig(name, lod, schnell=False):
     t0 = time.time(); F, P, N, T, W, I, D = netz(name, lod); t1 = time.time(); n = BILD[lod] if not schnell else 768; Q = P.copy()

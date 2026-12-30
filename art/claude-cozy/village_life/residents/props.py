@@ -82,7 +82,7 @@ def baue(name):
         for i, (t, (P, N, T)) in enumerate(zip(T_, S)):
             z = int(na[i]*min(1, ziel/na.sum())); z = max(z, 40)
             if z < len(T): P, T = verringern(P, T, z); N = None
-            P, T, u = saeubern(P, T); e = eckennormalen(P, T); N = grad(t['feld'], P, .0008) if t['feld'] else (N[u] if N is not None else e); m = (N*e).sum(1) < .3; N[m] = e[m]; P_.append(P); N_.append(N); T_2.append(T+k); I_.append(np.full(len(T), i)); k += len(P)
+            P, T, u = saeubern(P, T); e = eckennormalen(P, T); N = grad(t['feld'], P, .0008) if t['feld'] else (N[u] if N is not None else e); m = (N*e).sum(1) < .3; N[m] = e[m]; N = normalen_ordnen(P, N, T); P_.append(P); N_.append(N); T_2.append(T+k); I_.append(np.full(len(T), i)); k += len(P)
         P, N, T, I = map(np.concatenate, (P_, N_, T_2, I_)); nn = n if lod < 2 else n//2; U = auffalten(P, T, np.ones(len(T)), 3/nn, I); g = laenge(np.cross(P[T[:, 1]]-P[T[:, 0]], P[T[:, 2]]-P[T[:, 0]])); gu = np.abs(np.cross(U[:, 1]-U[:, 0], U[:, 2]-U[:, 0])); s = np.sqrt(np.maximum(g, 1e-12)/np.maximum(gu, 1e-12))/nn; o = np.zeros(len(P)); ff = [t for t in T_ if t['feld']]
         for d in ((.015, .04) if name == 'feuerstelle' else (.008, .02)):
             Q = P+N*d; D = np.full(len(P), 9.)

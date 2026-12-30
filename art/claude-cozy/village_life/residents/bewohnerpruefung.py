@@ -3,7 +3,7 @@ import os, sys, time, hashlib
 from concurrent.futures import ProcessPoolExecutor
 sys.dont_write_bytecode = True
 from glblauf import *
-from clips import CLIPS, EREIGNISSE, LINKS, KLOTZ, BANK, BOOT
+from clips import CLIPS, EREIGNISSE, LINKS, KLOTZ, BANK, BOOT, TOPF
 D = os.path.join(HIER, '..', '..', 'villages'); RUMPF = ('Huefte', 'Bauch', 'Brust', 'Hals', 'Kopf', 'Kiefer', 'Schenkel_L', 'Schenkel_R'); GRENZE = dict(sohle=.003, rutsch=.004, hand=.008, koerper=.012, sitz=.010, ding=.012)
 def leiser():
     try: import ctypes; ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000)
@@ -53,6 +53,7 @@ def clip(a):
     fu = [np.flatnonzero((g(f'Fuss_{s}', f'Zehen_{s}') > .98) & (m.P[:, 1] < .006)) for s in 'LR']; sitz = 'Sitzen' in c
     zz = np.linspace(0, dauer, min(len(Z), 150)); q1, p1 = m.knoten(c, zz); S = [m.haut(q1, p1, i) for i in fu]; w['sohle_mm'] = float(min(s[..., 1].min() for s in S)*1000)
     if w['sohle_mm'] < -GRENZE['sohle']*1000: n(f"Sohle {w['sohle_mm']:.1f} mm unter Boden")
+    if c in ('Sitzen', 'SitzenReden') and max(float(s[..., 1].min(1).max()) for s in S) > .010: n('Fuesse erreichen auf der Bank den Boden nicht')
     tempo = man['modelle'][f]['clips'][c]['stride_m']/dauer; ru = 0.
     if not sitz:
         for s in S:
@@ -66,7 +67,7 @@ def clip(a):
         if c != 'Gehen' and max(min(s[i, :, 1].min() for s in S) for i in range(len(zz))) > .004: n('Figur schwebt')
     # Volumen: Arm gegen Rumpf, Gegenstand gegen Koerper, Koerper gegen Umgebung
     ev = [min(dauer, x) for x in EREIGNISSE.get(c, {}).values()]; zt = np.unique(np.concatenate([np.linspace(0, dauer, 13)[:-1 if loop else None], ev])); q2, p2 = m.knoten(c, zt); H = m.haut(q2, p2); vn = np.zeros_like(m.P); fx = np.cross(m.P[m.T[:, 1]]-m.P[m.T[:, 0]], m.P[m.T[:, 2]]-m.P[m.T[:, 0]])
-    ru_ = np.flatnonzero(g(*RUMPF) > .97); rs = m.T[np.isin(m.T, ru_).all(1)]; arm = {s: np.flatnonzero(g(f'Hand_{s}', f'Elle_{s}', *[f'{x}{i}_{s}' for x in ('Daumen', 'Zeige', 'Mittel', 'Ring', 'Klein') for i in (1, 2)]) > .97) for s in 'LR'}; hand = {s: np.flatnonzero(g(f'Hand_{s}', *[f'{x}{i}_{s}' for x in ('Daumen', 'Zeige', 'Mittel', 'Ring', 'Klein') for i in (1, 2)]) > .97) for s in 'LR'}
+    ru_ = np.flatnonzero(g(*RUMPF) > .97); rs = m.T[np.isin(m.T, ru_).all(1)]; arm = {s: np.flatnonzero(g(f'Hand_{s}', f'Elle_{s}', f'Unterarm_{s}', *[f'{x}{i}_{s}' for x in ('Daumen', 'Zeige', 'Mittel', 'Ring', 'Klein') for i in (1, 2)]) > .97) for s in 'LR'}; hand = {s: np.flatnonzero(g(f'Hand_{s}', *[f'{x}{i}_{s}' for x in ('Daumen', 'Zeige', 'Mittel', 'Ring', 'Klein') for i in (1, 2)]) > .97) for s in 'LR'}
     X = Modell(os.path.join(HIER, pr+'_lod0.glb')) if pr else None
     if X is not None: XQ, XN = proben(X.P, X.T, 9000); nahgriff = np.abs(XQ[:, 1]) < .32; gi = m.ix['Griff_R']
     um = UMGEBUNG.get(c); 
@@ -104,6 +105,25 @@ def clip(a):
     w['huelle_luft_mm'] = luft*1000
     if luft < 0: n(f'Huelle verlassen um {-luft*1000:.1f} mm')
     return F, f, c, w
+def anker_frei(a):
+    """Kochplaetze: weder Standpunkt noch Koerper der Figur in einem Kollisionskoerper; Schuessel liegt vor der Figur"""
+    fig, man = a; from manifest import gebaeude; G = gebaeude(); F = []; w = {}
+    m = Modell(os.path.join(HIER, f'{fig}_lod1.glb')); V = []
+    for c in ('Ruehren', 'Abschmecken'): q, p = m.knoten(c, m.zeiten(c)[::6]); V.append(m.haut(q, p).reshape(-1, 3))
+    V = np.concatenate(V); V = V[(V[:, 1] > .03) & (V[:, 1] < .86)]
+    for h, x in man['anker']['herd']['haeuser'].items():
+        g = math.radians(x['gier']); R = np.array([[math.cos(g), 0, math.sin(g)], [0, 1, 0], [-math.sin(g), 0, math.cos(g)]]); P = np.array(x['pos']); t = (np.array(x['topf_mitte'])-P)@R
+        if np.abs(t-TOPF).max() > .002: F.append(f'{fig} Anker {h}: Schuessel bei {t.round(3)} statt {TOPF}')
+        W = V@R.T+P; luft = 9.
+        for n, b in G[h]:
+            b = np.array(b).reshape(3, 2)
+            if b[1, 1] < P[1]+.05 or b[1, 0] > P[1]+1.75: continue
+            d = np.maximum(np.maximum(b[[0, 2], 0]-P[[0, 2]], P[[0, 2]]-b[[0, 2], 1]), 0); luft = min(luft, np.hypot(*d))
+            if np.hypot(*d) < .2: F.append(f'{fig} Anker {h}: Standpunkt nur {np.hypot(*d)*1000:.0f} mm von {n}')
+            i = np.minimum(W-b[:, 0], b[:, 1]-W).min(1).max()
+            if i > .008: F.append(f'{fig} Anker {h}: Koerper {i*1000:.0f} mm in {n}')
+        w[h] = round(luft*1000)
+    return F, f'{fig} Kochplaetze, Abstand Standpunkt zum naechsten Kollisionskoerper mm: {w}'
 def haupt():
     t0 = time.time(); leiser(); man = json.load(open(os.path.join(HIER, 'bewohner.json'), encoding='utf8')); fig = sys.argv[1:] or list(man['modelle']); F = []; anz = []
     for f in list(man['modelle'].values())+list(man['requisiten'].values()):
@@ -118,6 +138,7 @@ def haupt():
     with ProcessPoolExecutor(4) as ex:
         A1 = [ex.submit(statisch, (f, l)) for f in fig for l in (0, 1, 2)]; A2 = [ex.submit(clip, (f, c, man)) for f in fig for c in CLIPS]
         for x in ex.map(requisite, [(d, l) for d in man['requisiten'].values() for l in d['lod']]): F += x
+        for x in ex.map(anker_frei, [(f, man) for f in fig]): F += x[0]; print(x[1])
         for x in A1: a, b = x.result(); F += a; print(b)
         print(f"{'':28s}{'m/s':>6}{'Grad':>6}{'Naht':>6}{'Sohle':>7}{'Rutsch':>7}{'Arm':>6}{'Ding':>6}{'Griff':>6}{'Umgeb':>6}{'Sitz':>6}{'Luft':>6}")
         for x in A2: a, f, c, w = x.result(); F += a; k = lambda n, b=6: f"{w[n]:{b}.1f}" if n in w else ' '*(b-1)+'-'; anz.append((f, c, w)); print(f"{f+' '+c:28s}{k('tempo')}{k('grad')}{k('naht_mm')}{k('sohle_mm', 7)}{k('rutsch_mm', 7)}{k('arm_mm')}{k('ding_mm')}{k('greif_mm')}{k('umgebung_mm')}{k('sitz_mm')}{k('huelle_luft_mm')}"+(f"  Schneide {w['schneide']}" if 'schneide' in w else ''))

@@ -2,7 +2,7 @@
 from skelett import *
 from stoffe import *
 class Teil:
-    def __init__(s, name, farbe, gew, feld=None, box=None, h=None, netz=None, dichte=1., anteil=1., starr=False, decke=True, raus=.006, backlage=None): s.__dict__.update(backlage=backlage, name=name, farbe=farbe, gew=gew, feld=feld, box=box, h=h, netz=netz, dichte=dichte, anteil=anteil, starr=starr, decke=decke, raus=raus)
+    def __init__(s, name, farbe, gew, feld=None, box=None, h=None, netz=None, dichte=1., anteil=1., starr=False, decke=True, raus=.006, backlage=None, grob=None): s.__dict__.update(grob=grob, backlage=backlage, name=name, farbe=farbe, gew=gew, feld=feld, box=box, h=h, netz=netz, dichte=dichte, anteil=anteil, starr=starr, decke=decke, raus=raus)
 def auf(f, P, r, t0=-.12, t1=.25, n=60):
     """schiebt Punkte entlang r (von aussen kommend) auf die Flaeche f=0"""
     P = np.atleast_2d(A(P, float)); r = np.broadcast_to(norm(r), P.shape); a, b = np.full(len(P), t0), np.full(len(P), t1); T = np.linspace(t1, t0, n); D = np.stack([f(P+r*t) for t in T], 1); k = np.argmax(D < 0, 1); k = np.where((D < 0).any(1), np.maximum(k, 1), 1); a, b = T[k], T[k-1]
@@ -78,7 +78,7 @@ class Figur:
         for _ in range(12): X = X-grad(feld, X, .003)*np.clip(feld(X), -.02, .02)[:, None]
         N = grad(feld, X, .006); X = X-N*tief; s.teile.append(Teil(name, farbe, art, netz=band(X, N, breite, dicke+tief, zu), dichte=dichte, starr=starr, decke=False)); return X, N
     def knopf(s, name, p, n, r, farbe, art, h=.006): s.teile.append(Teil(name, farbe, art, netz=dreh([(0, -.002), (r*.96, -.002), (r, h*.45), (r*.86, h), (r*.55, h*.8), (0, h*.72)], p, n, 14), starr=True, decke=False, dichte=1.3))
-    def bau(s): globals()['bau_'+s.name](s)
+    def bau(s): BAU[s.name](s)
 # ---------------------------------------------------------------- gemeinsame Bausteine der Kleidung
 def koord(F, P, R=.17):
     """Stoffkoordinaten von Hemd, Pulli, Jacke: Rumpf um die Hochachse, Aermel um den Arm. u 0..1 rundum, v in m, arm 0/1, Naht"""
@@ -120,7 +120,7 @@ def falten(P, a, b, r, n, tief):
     u, v = um(P, a, b); L = laenge(A(b)-A(a)); return -tief*st(v, 0, L*.15)*st(L-v, 0, L*.15)*(.5+.5*np.sin(v/L*TAU*n+1.7*np.sin(u*TAU)))*(.55+.45*np.cos(u*TAU))
 # ---------------------------------------------------------------- Holzhacker
 MASSE = {}
-MASSE['holzhacker'] = dict(titel='Holzhacker', ks=1.13, ky=1.530, sy=1.275, sx=.198, hy=.830, hx=.106, kn=.475, fy=.098, ao=.262, au=.232, hs=1.14, hals=.066, ur=.044, ax=.0440, ay=.006, ar=(.0165, .0235), lid=48, iris='7A5230', haut=('E9B48E', 'D9745A', 'B4574B'), gesicht=dict(nase=1.22, breit=1.04, wange=1.06), mund=(-.0700, .030), mundvor=.0022, zaehne=1,
+MASSE['holzhacker'] = dict(weit=.08, axtvor=(-.05, .03, -.08), axtpol=1.6, angel=(-.07, 0, -.06), angelsitz=(-.05, 0, 0), titel='Holzhacker', ks=1.13, ky=1.530, sy=1.275, sx=.198, hy=.830, hx=.106, kn=.475, fy=.098, ao=.262, au=.232, hs=1.14, hals=.066, ur=.044, ax=.0440, ay=.006, ar=(.0165, .0235), lid=48, iris='7A5230', haut=('E9B48E', 'D9745A', 'B4574B'), gesicht=dict(nase=1.22, breit=1.04, wange=1.06), mund=(-.0700, .030), mundvor=.0022, zaehne=1,
     rumpf=dict(b=(1.160, .018, .208, .175, .152), t=(1.030, -.016, .194, .170, .168), p=(.915, .004, .166, .110, .134)), becken=(.184, .112, .156), **{'or': .078})
 def bau_holzhacker(F):
     m = F.m; s = F.s; kc, k = s.kc, m['ks']; K = lambda P: (P-kc)/k; b = lambda *p: tuple(kc+k*A(p)); T = F.koerperteil
@@ -183,3 +183,4 @@ def bau_holzhacker(F):
     gurt(F, 'Leiste', hemd, [(0, 1.292, -.10), (0, 1.23, -.13), (0, 1.13, -.15), (0, 1.03, -.16), (0, .955, -.16)], .030, .0028, flanell, 'rumpf', n=36, tief=.002)
     for y in (1.245, 1.170, 1.095, 1.020): X = auf(hemd, (0, y, 0), (0, 0, -1), 0, .3)[0]; F.knopf(f'Knopf{y}', X-A([0, 0, .0020]), (0, .1, -1), .0085, HOLZKNOPF('F0DDB4'), 'rumpf')
     t = tasche(hemd, (.098, 1.150, -.10), (.040, .042, .10), .0045, .010); T('Brusttasche', flanell, 'rumpf', t, ((.04, 1.09, -.22), (.16, 1.21, -.08)), .0070)
+BAU = dict(holzhacker=bau_holzhacker)

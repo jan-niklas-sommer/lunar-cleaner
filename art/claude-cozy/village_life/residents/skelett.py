@@ -32,19 +32,19 @@ class Skelett:
         def zu(n, a): nonlocal W; W *= (1-a)[:, None]; W[:, j[n]] += a
         if art == 'kopf': W[:, j['Kopf']] = 1; return W
         W[:, j['Huefte']] = 1; r = s.ruhe
-        if art in ('rumpf', 'alles', 'haut'):
+        if art in ('rumpf', 'alles', 'haut', 'kittel'):
             zu('Bauch', st(y, r[j['Bauch'], 1]-.055, r[j['Bauch'], 1]+.055)); zu('Brust', st(y, r[j['Brust'], 1]-.075, r[j['Brust'], 1]+.065)); zu('Hals', st(y, r[j['Hals'], 1]-.022, r[j['Hals'], 1]+.030)*st(np.abs(x), .115, .075)); zu('Kopf', st(y, r[j['Kopf'], 1]-.026, r[j['Kopf'], 1]+.022)*st(np.abs(x), .150, .110))
         for q, n in SEITEN:
-            if art in ('rumpf', 'alles'):
+            if art in ('rumpf', 'alles', 'kittel'):
                 zu(f'Schulter_{n}', .65*st(q*x, .035, m['sx']*.8)*st(y, m['sy']-.17, m['sy']-.02)); a = s.arm_anteil(P, n); S, E, H = s.__dict__[f'arm{n}']
             elif art == f'arm_{n}': a = np.ones(len(P)); S, E, H = s.__dict__[f'arm{n}']
             else: a = None
             if a is not None:
                 zu(f'Oberarm_{n}', a); d = norm(norm(E-S)+norm(H-E)); t = (P-E)@d; zu(f'Unterarm_{n}', a*st(t, -.045, .045)); d2 = norm(H-E); u = (P-E)@d2/laenge(H-E); zu(f'Elle_{n}', a*st(u, .22, .80)); zu(f'Hand_{n}', a*st((P-H)@d2, -.022, .016))
-            if art in ('beine', 'alles', 'schoss'):
-                Hf, Kn, Fu, Ze = s.__dict__[f'bein{n}']; b = .022 if art != 'schoss' else .085; sei = st(q*x, -b, b); hoch = Hf[1]+.050-y-.10*np.clip(np.abs(x)-.03, 0, .2); w = st(hoch, -.035, .125)*(.86 if art == 'schoss' else 1)*sei
-                zu(f'Schenkel_{n}', np.minimum(1, w/np.maximum(1-W[:, j['Schenkel_L']]*(q > 0), 1e-6)) if art == 'schoss' else w)
-                if art != 'schoss': zu(f'Schienbein_{n}', sei*st(Kn[1]-y, -.050, .050)); zu(f'Fuss_{n}', sei*st(Fu[1]+.012-y, -.030, .030)); zu(f'Zehen_{n}', sei*st(Ze[2]-P[:, 2], -.016, .020)*st(y, .14, .10))
+            if art in ('beine', 'alles', 'kittel'):
+                Hf, Kn, Fu, Ze = s.__dict__[f'bein{n}']; b = .022 if art != 'kittel' else .085; sei = st(q*x, -b, b); hoch = Hf[1]+.050-y-.10*np.clip(np.abs(x)-.03, 0, .2); w = st(hoch, -.035, .125)*(.86 if art == 'kittel' else 1)*sei
+                zu(f'Schenkel_{n}', np.minimum(1, w/np.maximum(1-W[:, j['Schenkel_L']]*(q > 0), 1e-6)) if art == 'kittel' else w)
+                if art != 'kittel': zu(f'Schienbein_{n}', sei*st(Kn[1]-y, -.050, .050)); zu(f'Fuss_{n}', sei*st(Fu[1]+.012-y, -.030, .030)); zu(f'Zehen_{n}', sei*st(Ze[2]-P[:, 2], -.016, .020)*st(y, .14, .10))
             if art == f'hand_{n}':
                 p = s.lokal(n, P); D = [vmin(kasten(p, (0, 0, -.055), (.013, .038, .040), .013), kapsel(p, (0, 0, .06), (0, 0, -.02), .02), .01)]; N = [f'Hand_{n}']
                 for g in FINGER: a_, b_, c_, ra, rb, rc = HAND[g]; D += [kapsel(p, a_, b_, ra, rb), kapsel(p, b_, c_, rb, rc)]; N += [f'{g}1_{n}', f'{g}2_{n}']

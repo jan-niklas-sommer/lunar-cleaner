@@ -41,6 +41,14 @@ def rauschen(p, f, seed=0):
 def stueck(f, P, n=200000): return np.concatenate([f(q) for q in np.array_split(P, max(1, len(P)//n))])
 def grad(f, P, e=.0010):
     g = np.stack([stueck(f, P+e*d)-stueck(f, P-e*d) for d in np.eye(3)], 1); return norm(g)
+def normalen_ordnen(P, N, T):
+    """nach dem Vereinfachen darf keine Ecknormale gegen ihre Flaeche zeigen"""
+    N = N.copy(); X = norm(np.cross(P[T[:, 1]]-P[T[:, 0]], P[T[:, 2]]-P[T[:, 0]]))
+    for _ in range(20):
+        q = (N[T]*X[:, None]).sum(-1).max(1) < .02
+        if not q.any(): break
+        Z = np.zeros_like(N); np.add.at(Z, T[q].ravel(), np.repeat(X[q], 3, 0)); i = laenge(Z) > 0; N[i] = norm(N[i]+.6*Z[i])
+    return N
 def flaechennetz(f, lo, hi, h):
     lo, hi = A(lo, float), A(hi, float); n = np.ceil((hi-lo)/h).astype(int)+1; g = 4; m = (n+g-1)//g+1
     C = np.stack(np.meshgrid(*[lo[i]+h*g*np.arange(m[i]) for i in range(3)], indexing='ij'), -1); D = stueck(f, C.reshape(-1, 3)).reshape(m); I = np.stack(np.meshgrid(*[np.arange(k) for k in n], indexing='ij'), -1).reshape(-1, 3); J = (I+g//2)//g
@@ -102,7 +110,7 @@ def zusammen(L):
     return tuple(np.concatenate(x) for x in zip(*O))
 def saeubern(P, T):
     """entfernt entartete und doppelte Dreiecke sowie freie Punkte"""
-    g = laenge(np.cross(P[T[:, 1]]-P[T[:, 0]], P[T[:, 2]]-P[T[:, 0]])); T = T[g > 2e-9]; _, i = np.unique(np.sort(T, 1), axis=0, return_index=True); T = T[np.sort(i)]; u, inv = np.unique(T, return_inverse=True); return P[u], inv.reshape(-1, 3), u
+    g = laenge(np.cross(P[T[:, 1]]-P[T[:, 0]], P[T[:, 2]]-P[T[:, 0]])); r = np.unique(np.round(P, 6), axis=0, return_inverse=True)[1].ravel()[T]; T = T[(g > 2e-9) & (r[:, 0] != r[:, 1]) & (r[:, 1] != r[:, 2]) & (r[:, 0] != r[:, 2])]; _, i = np.unique(np.sort(T, 1), axis=0, return_index=True); T = T[np.sort(i)]; u, inv = np.unique(T, return_inverse=True); return P[u], inv.reshape(-1, 3), u
 def glaetten(W, T, runden, a=.6):
     if not runden: return W
     E = np.unique(np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1), axis=0); n = np.maximum(np.bincount(E.ravel(), minlength=len(W)), 1)[:, None]
