@@ -2128,10 +2128,13 @@
         "src/forest_product_entry.rs",
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_fieldbook_session.rs",
-        "Cargo.toml"
+        "Cargo.toml",
+        "src/forest_planet/global_materials.rs",
+        "assets/forest_preview/global_ground.wesl",
+        "src/studio/cozy_menu/mod.rs"
       ],
-      "note": "User authorized source only; exact central integration coordinated by root",
-      "updated": "2026-12-30T10:34:05+00:00"
+      "note": "Product/central root source hooks incl split shared pigment and menu; no tests/legacy activation",
+      "updated": "2026-12-30T10:35:42+00:00"
     }
   ],
   "acks": [
@@ -2196,5 +2199,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T10:34:06+00:00"
+  "reported_at": "2026-12-30T10:35:43+00:00"
 }
