@@ -1744,7 +1744,7 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
         "Paged slots require explicit new paged profile");
     assert!(!hd_combined_generator||product_selected||selected_planet.is_some(),
         "V19 generator-inclusive HD network requires explicit typed selected planet size");
-    let native_product::NativeWorldSource{terrain,layout,home,endpoint,mut start}=if let Some(source)=&product{source.world.clone()}
+    let native_product::NativeWorldSource{terrain,mut layout,home,endpoint,mut start}=if let Some(source)=&product{source.world.clone()}
         else if let Some(selected)=selected_planet.as_ref(){native_product::world_source_for_size(selected.selected,selected.seed).expect("actual selected native world source")}
         else{native_product::world_source().expect("actual native world source")};
     if let Some(source)=product.as_ref(){
@@ -1923,7 +1923,7 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
         (Some(s.tree_bank),Some((s.startup,s.plan,s.heading,s.tracks,s.fleet_bank,s.generator,s.launch)))
     }else{(VerifiedOwnerTreeBank::requested(Path::new(&root),fieldbook).expect("invalid explicit owner tree bank"),None)};
     assert_eq!(owner_bank.is_some(),normal_world,"normal Homebase and verified HD tree bank must be selected together");
-    let normal_plan=if let Some((_,plan,_,_,_,_,_))=&product_parts{Some(plan.clone())}else{normal_world.then(||preview_world_support::NormalHomebasePlan::place(&layout,&terrain,start)
+    let normal_plan=if let Some((_,plan,_,_,_,_,_))=&product_parts{Some(plan.clone())}else{normal_world.then(||preview_world_support::NormalHomebasePlan::place_and_reserve(std::sync::Arc::get_mut(&mut layout).expect("new selected normal layout must not yet be shared"),&terrain,start)
         .expect("no actual deterministic dry normal Homebase/yard on this frozen world"))};
     let session_role = std::env::var("FOREST_SESSION_ROLE").ok().map(|value| match value.as_str() {
         "solo" => SessionRole::Solo, "host" => SessionRole::Host, "guest" => SessionRole::Guest,
