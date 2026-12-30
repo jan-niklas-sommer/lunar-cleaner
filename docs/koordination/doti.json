@@ -2053,26 +2053,6 @@
       "updated": "2026-12-30T10:41:52+00:00"
     },
     {
-      "task": "E268-AUTONOMY",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_automation.rs",
-        "src/forest_planet/global_supply.rs",
-        "src/forest_planet/global_industry_state.rs",
-        "src/forest_planet/global_generator_power.rs",
-        "src/forest_planet/global_research.rs",
-        "src/forest_planet/global_research_heat.rs",
-        "examples/support/forest_session_industry_runtime.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_session_robots.rs",
-        "examples/forest_global_automation_cpu.rs",
-        "examples/support/forest_session_industry.rs"
-      ],
-      "note": "User authorized source; motion agent froze runtime; root wires paid pending command and actual quote wrapper",
-      "updated": "2026-12-30T10:43:47+00:00"
-    },
-    {
       "task": "E249-COOP-ROLES",
       "slot": 4,
       "state": "working",
@@ -2143,6 +2123,28 @@
       ],
       "note": "User authorized source only; exact selected native paging lane integration",
       "updated": "2026-12-30T10:50:46+00:00"
+    },
+    {
+      "task": "E268-AUTONOMY",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_automation.rs",
+        "src/forest_planet/global_supply.rs",
+        "src/forest_planet/global_industry_state.rs",
+        "src/forest_planet/global_generator_power.rs",
+        "src/forest_planet/global_research.rs",
+        "src/forest_planet/global_research_heat.rs",
+        "examples/support/forest_session_industry_runtime.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_robots.rs",
+        "examples/forest_global_automation_cpu.rs",
+        "examples/support/forest_session_industry.rs",
+        "examples/support/forest_session_decor_fade.rs",
+        "src/forest_planet/fleet/hud.rs"
+      ],
+      "note": "User authorized source; root aligns real garage and HUD profile reads after Engineering",
+      "updated": "2026-12-30T10:54:14+00:00"
     }
   ],
   "acks": [
@@ -2207,5 +2209,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T10:50:47+00:00"
+  "reported_at": "2026-12-30T10:54:15+00:00"
 }
