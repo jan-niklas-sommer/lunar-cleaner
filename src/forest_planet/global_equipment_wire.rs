@@ -57,9 +57,13 @@ impl EquipmentOrderResult{fn validate_for(self,mode:EquipmentWireMode)->bool{
 }}
 #[derive(Clone,Copy,Debug,PartialEq,Serialize,Deserialize)]
 pub(crate) struct EquipmentOffer{pub price:f64,pub budget_m2:f64,pub reach_m:f32,pub radius_m:f32,pub step_s:f64}
-impl EquipmentOffer{fn validate(self)->bool{
+// Structural limit for the V10 projectile lane only. V9 direct rays keep
+// their existing bound. Actual ranges come from the Host's configured pulse.
+const PROJECTILE_ENVELOPE_M:f32=128.;
+impl EquipmentOffer{fn validate(self,index:usize)->bool{
     self.price.is_finite()&&self.price>=0.&&self.budget_m2.is_finite()&&self.budget_m2>0.
-        &&self.reach_m.is_finite()&&self.reach_m>0.&&self.reach_m<=60.
+        &&self.reach_m.is_finite()&&self.reach_m>0.
+        &&self.reach_m<=if index<DIRECT_COUNT{60.}else{PROJECTILE_ENVELOPE_M}
         &&self.radius_m.is_finite()&&self.radius_m>0.&&self.step_s.is_finite()&&self.step_s>0.
         &&(self.budget_m2/self.step_s).is_finite()
 }}
@@ -81,7 +85,7 @@ impl EquipmentSnapshot{
             ||self.offer(usize::from(self.equipped.index)).is_none(){return Err("invalid V9 equipment snapshot");}
         for (i,offer) in self.offers.into_iter().enumerate(){
             if offer.is_some()!=(if i<DIRECT_COUNT{self.direct_mask&(1<<i)!=0}else{mode.configured()})
-                ||offer.is_some_and(|o|!o.validate()){
+                ||offer.is_some_and(|o|!o.validate(i)){
                 return Err("invalid V9 direct catalogue terms");
             }
         }
@@ -180,7 +184,8 @@ impl ConfiguredLifecycle{
             ConfiguredLifecyclePhase::ActivationOnly|ConfiguredLifecyclePhase::NoContact|ConfiguredLifecyclePhase::Cancelled=>true,
             ConfiguredLifecyclePhase::Started{origin_body,end_body,due_owner_s}=>{
                 let distance=DVec3::from_array(origin_body).distance(DVec3::from_array(end_body));
-                body(origin_body)&&body(end_body)&&distance>0.&&distance<=60.&&due_owner_s.is_finite()&&due_owner_s>self.owner_now_s
+                body(origin_body)&&body(end_body)&&distance>0.&&distance<=f64::from(PROJECTILE_ENVELOPE_M)
+                    &&due_owner_s.is_finite()&&due_owner_s>self.owner_now_s
             }
             ConfiguredLifecyclePhase::Ground{source_sequence,receipt_session,receipt_command,point_body,normal_body,..}=>
                 source_sequence>self.launch.source_sequence&&receipt_session>0&&receipt_command>0&&receipt_command<=source_sequence&&point_ok(point_body,normal_body),
@@ -205,3 +210,32 @@ impl HostEquipmentReply{pub(crate) fn validate(self)->Result<(),&'static str>{se
     Self::ConfiguredLifecycle(v) if mode.configured()=>v.validate(),Self::ConfiguredClock(v) if mode.configured()=>v.validate(),
     _=>Err("V10-only configured lifecycle in V9 lane"),
 }}}
+
+#[cfg(test)]
+mod projectile_envelope_tests {
+    use super::*;
+
+    #[test]
+    fn v10_projectile_offer_and_launch_fit_without_relaxing_direct_rays() {
+        let offer = EquipmentOffer {
+            price: 1., budget_m2: 1., reach_m: 100., radius_m: 1., step_s: 1.,
+        };
+        assert!(!offer.validate(DIRECT_COUNT-1));
+        assert!(offer.validate(EQUIPMENT_COUNT-1));
+        let flight = |distance| ConfiguredLifecycle {
+            launch: ConfiguredLaunchId {
+                equipped: GuestEquipment { index: (EQUIPMENT_COUNT-1) as u8, generation: 1 },
+                command_sequence: 1, source_sequence: 1, serial: 1, mount_generation: 1,
+            },
+            owner_now_s: 1.,
+            phase: ConfiguredLifecyclePhase::Started {
+                origin_body: [0., 2000., 0.], end_body: [distance, 2000., 0.], due_owner_s: 2.,
+            },
+        };
+        assert!(flight(f64::from(offer.reach_m)).validate().is_ok());
+        for reach_m in [0., PROJECTILE_ENVELOPE_M+1., f32::NAN, f32::INFINITY] {
+            assert!(!(EquipmentOffer { reach_m, ..offer }).validate(EQUIPMENT_COUNT-1));
+            assert!(flight(f64::from(reach_m)).validate().is_err());
+        }
+    }
+}
