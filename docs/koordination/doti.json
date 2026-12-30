@@ -2029,21 +2029,6 @@
       "updated": "2026-12-30T08:42:50+00:00"
     },
     {
-      "task": "E288-PROFILE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/forest_planet_global_play.rs",
-        "tools/simulation"
-      ],
-      "note": "Explicit new E288 energy profile + owner/native supply adapter and simulator source. No migration.",
-      "updated": "2026-12-30T08:42:51+00:00"
-    },
-    {
       "task": "E288-STATION",
       "slot": 5,
       "state": "working",
@@ -2088,6 +2073,22 @@
       "updated": "2026-12-30T08:46:12+00:00"
     },
     {
+      "task": "E288-PROFILE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/forest_planet_global_play.rs",
+        "tools/simulation",
+        "examples/support/forest_session_industry_runtime.rs"
+      ],
+      "note": "Exact explicit E288 energy profile + owner/native supply adapter, simulator, true robot consumption readback. No migration.",
+      "updated": "2026-12-30T08:48:13+00:00"
+    },
+    {
       "task": "E290-LAYOUT",
       "slot": 4,
       "state": "working",
@@ -2095,10 +2096,11 @@
         "src/forest_planet/layout.rs",
         "src/forest_planet/global_decor_render.rs",
         "src/forest_planet/global_materials.rs",
-        "src/forest_planet/global_living_nature.rs"
+        "src/forest_planet/global_living_nature.rs",
+        "assets/forest_preview/global_ground.wesl"
       ],
       "note": "Explicit selected-recipe biome habitat and approved existing nature/material presentation. No new model assumptions; no local tests.",
-      "updated": "2026-12-30T08:46:51+00:00"
+      "updated": "2026-12-30T08:48:15+00:00"
     }
   ],
   "acks": [
@@ -2163,5 +2165,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:46:51+00:00"
+  "reported_at": "2026-12-30T08:48:16+00:00"
 }
