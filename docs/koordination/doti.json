@@ -2170,13 +2170,23 @@
     },
     {
       "task": "E290-AUDIO",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_audio.rs"
       ],
-      "note": "Selected biome ambiance through existing one native audio owner, preserve original audio sources/legacy.",
-      "updated": "2026-12-30T09:00:18+00:00"
+      "note": "Selected biome ambience source ready, native audition outstanding.",
+      "updated": "2026-12-30T09:02:56+00:00"
+    },
+    {
+      "task": "E289-VISUAL",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs"
+      ],
+      "note": "Actual visual weather sphere radius matches selected canonical terrain. No runs.",
+      "updated": "2026-12-30T09:02:58+00:00"
     }
   ],
   "acks": [
@@ -2241,5 +2251,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T09:00:18+00:00"
+  "reported_at": "2026-12-30T09:02:59+00:00"
 }
