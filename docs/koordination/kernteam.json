@@ -2053,6 +2053,18 @@
       ],
       "note": "52877b4e candidate bundled 86d14a18; 12 actual prior Atem activations marks_revision=0, narrow visible stance reach, real GLB fixture, no native or CPU PASS. E245/E278 open.",
       "updated": "2026-12-30T16:54:51+00:00"
+    },
+    {
+      "task": "E289-START-PLOT-VEGETATION",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/layout.rs",
+        "examples/support/forest_session_product.rs",
+        "src/forest_planet/global_save_adapter.rs"
+      ],
+      "note": "Actual normal startup CPU 0/4 due vegetation; deterministic minimal pre-reservation design, preserve existing save identity and prior valid plans, agent isolated; no simultaneous build",
+      "updated": "2026-12-30T17:41:50+00:00"
     }
   ],
   "acks": [
@@ -2235,5 +2247,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T17:26:10+00:00"
+  "reported_at": "2026-12-30T17:41:50+00:00"
 }
