@@ -1655,6 +1655,14 @@
       "text": "22:12 CET: Lasse spielt ausdruecklich den E339-Zwischenstand 22:08:54 in separater, laufender nativer Instanz. Keine zweite GPU-/Spielprobe bis Nutzer beendet; Exe/Assets isoliert, keine Fremdprozesse beendet. E330/E339 echte Auftau-Freigabe bleibt offen. Claude-Build darf weiter kompilieren, keine konkurrierende native Probe.",
       "commit": null,
       "at": "2026-12-30T21:12:32+00:00"
+    },
+    {
+      "id": "kernteam-87df2b24ab64",
+      "to": "doti",
+      "kind": "notice",
+      "text": "22:17 CET Lasse E339 manueller Zwischenstand beendet. Echte erste Probe 36 Atemimpulse, marks_revision=4. Zweite isolierte Testbudget-Probe hat Flammenwerfer tatsaechlich benutzt, letzte Warnung 22:16:06 globe snow ChunkId(353): exact snow contour regression previous [276,214,215,216], candidate [214,215,216], deferred 2. PID beendet ohne normales Window-close/Panic im Log; kein passender Windows Application 1000/1001/1002 oder System Speicher-/Treiberfehler im engen Zeitfenster. Ursache ungeklaert, nicht als Schneeursache behaupten; E247/E339 test offen. Keine NPC-Abnahme. Eigene QA erst nach freier Compilerlane.",
+      "commit": null,
+      "at": "2026-12-30T21:18:04+00:00"
     }
   ],
   "claims": [
@@ -2297,5 +2305,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T21:12:33+00:00"
+  "reported_at": "2026-12-30T21:18:04+00:00"
 }
