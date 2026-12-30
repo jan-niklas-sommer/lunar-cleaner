@@ -1,4 +1,8 @@
 //! E265 native adapter for the existing Studio field HUD. Presentation only.
+#[path = "restscanner/percent.rs"]
+mod frost_percent;
+use frost_percent::thawed_percent;
+
 use crate::{
     cozy_hud::{DeviceView, HudSnapshot, MeterView, NoticeView, ScanView},
     layout::ForestLayout,
@@ -121,6 +125,7 @@ pub fn snapshot_with_homebase_language(v:GlobalHudRead<'_>,homebase_direction:Op
         let cell = s.cell_at(d)?;
         let frost = s.frost_cell(cell)?;
         let thaw = 1.0 - f32::from(frost) / f32::from(FULL_FROST);
+        let percentage = thawed_percent(frost);
         Some((
             ScanView {
                 title: if v.scan_direction.is_some() {
@@ -135,10 +140,11 @@ pub fn snapshot_with_homebase_language(v:GlobalHudRead<'_>,homebase_direction:Op
                 } else {
                     lang.text("Schnee schmilzt","Melting snow").into()
                 },
-                detail: format!("{:.0} % {}",100.0*thaw,lang.text("aufgetaut","thawed")),
+                detail: format!("{percentage} % {}",lang.text("aufgetaut","thawed")),
                 icon: (frost > 0).then(|| "studio/cozy/icons/status/raster/ice-snow-48.png".into()),
             },
             thaw,
+            percentage,
         ))
     });
     let device = (!v.vehicle_mode)
@@ -148,8 +154,8 @@ pub fn snapshot_with_homebase_language(v:GlobalHudRead<'_>,homebase_direction:Op
                     category: lang.text("Werkzeug","Tool").into(),
                     name: lang.equipment_name(&t.id,&t.name),
                     icon: equipment_icon(&t.id)?,
-                    meter: scan.as_ref().map(|(_, fraction)| MeterView {
-                        label: format!("{} · {:.0} %",lang.text("Boden","Ground"),100.0*fraction),
+                    meter: scan.as_ref().map(|(_, fraction, percentage)| MeterView {
+                        label: format!("{} · {percentage} %",lang.text("Boden","Ground")),
                         fraction: *fraction,
                     }),
                 })

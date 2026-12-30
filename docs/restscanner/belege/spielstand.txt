@@ -1,0 +1,30 @@
+running 27 tests
+test global_checkpoint::global_compact_checkpoint::tests::actual_compact_extended_host_inner_role_and_paid_frontier ... ok
+test global_checkpoint::global_compact_checkpoint::tests::actual_compact_tool_only_host_checkpoint_and_wrong_header ... ok
+test global_checkpoint::tests::actual_authority_paid_upgrade_story_single_checkpoint_and_rejoin ... ok
+test global_checkpoint::tests::actual_seeded_roof_tree_marks_atomic_v1_v2_story_and_host_frontier ... ok
+test global_checkpoint::tests::rejects_wrong_world_equal_area_story_and_corrupt_frames_and_preserves_solo ... ok
+test global_gameplay_runtime::tests::actual_runtime_movement_crouched_breath_story_shop_and_rebase ... ok
+test global_gameplay_runtime::tests::runtime_native_obstacle_and_focus_gate_no_second_authority ... ok
+test global_gameplay_runtime::tests::standing_runtime_scans_extended_ground_only_and_keeps_real_pulse_budget ... ok
+test global_gameplay_runtime::tests::swept_runtime_keeps_actual_foot_and_movement_only_rollback ... ok
+test global_session_bridge::session_story_wire::wire_test_map::e289_selected_map_source_tests::selected_layout_rejects_foreign_raster_and_legacy_storage_before_probing ... ok
+test global_session_bridge::session_story_wire::wire_test_map::map_tests::real_map_confirmed_receipt_movement_guest_rejoin_and_bounded_probes ... ok
+test global_session_bridge::session_story_wire::wire_test_map::map_tests::real_second_seed_identity_poles_and_antipodes ... ok
+test preview_coop::tests::actual_socket_observer_is_once_per_authority_sequence_not_recovery ... ok
+test preview_coop::tests::compact_actual_socket_welcome_receipt_duplicate_resync_rejoin ... ok
+test preview_coop::tests::persisted_exact_coop_checkpoint_rejects_mismatches_and_overlap_after_rejoin ... ok
+test preview_economy::tests::breath_reference_first_impulse_and_cooldown ... ok
+test preview_economy::tests::compact_wallet_exact_receipt_and_detached_restore_no_legacy_reset ... ok
+test preview_economy::tests::configured_effect_profiles_are_exact_but_not_an_installed_route ... ok
+test preview_economy::tests::explicit_and_continuous_cadence_match_frame_partitions ... ok
+test preview_economy::tests::invalid_config_reports_named_value ... ok
+test preview_economy::tests::missed_reach_no_bank_and_catchup_bounded ... ok
+test preview_economy::tests::persisted_economy_restores_only_valid_booked_state_and_no_free_pulse ... ok
+test preview_economy::tests::receipts_purchases_and_projectile_rejection ... ok
+test preview_economy::tests::server_profile_is_owned_supported_and_exact_cadence ... ok
+test preview_economy::tests::tools_keep_their_own_clock_in_air_and_stop_immediately_in_menus ... ok
+test replica::compact_replica_codec::tests::exact_compact_actual_leaf_receipt_and_rejoin ... ok
+test replica::compact_replica_codec::tests::raw_bounds_wrong_world_and_noncanonical_frontier ... ok
+
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 317 filtered out; finished in 84.15s

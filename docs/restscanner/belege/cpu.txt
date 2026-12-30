@@ -1,0 +1,62 @@
+running 42 tests
+test restscanner::chart::tests::exact_loupe_distinguishes_one_scalar_from_zero_at_a_seam ... ok
+test restscanner::chart::tests::planning_only_recomposes_the_route_and_never_tints_a_frost_cell ... ok
+test restscanner::ground::tests::adversarial_fragmentation_stops_with_explicit_incomplete_status ... fragmentation: dirty=false discovery=67 sector=32768 total=32835
+fragmentation: dirty=true discovery=67 sector=32768 total=32835
+ok
+test restscanner::ground::tests::aperture_just_short_of_pi_excludes_antipode ... ok
+test restscanner::ground::tests::dirty_repair_hides_old_hits_reuses_neighbours_and_matches_fresh_scan ... ok
+test restscanner::ground::tests::edit_after_first_block_has_been_read_discards_its_prior_anchor ... ok
+test restscanner::ground::tests::exact_cap_matches_all_cells_at_seams_corners_pole_and_beyond_hemisphere ... ok
+test restscanner::ground::tests::final_scalar_on_last_morton_tile_across_e289_profiles_and_replica ... single final scalar: res=131072 tiles=402653184 nodes=66 reads=256 repair=1 residual=0.000000175721m2 elapsed=19.1µs
+single final scalar: res=262144 tiles=1610612736 nodes=70 reads=256 repair=1 residual=0.000000175720m2 elapsed=6.7µs
+single final scalar: res=1048576 tiles=25769803776 nodes=78 reads=256 repair=1 residual=0.000000107264m2 elapsed=7.3µs
+ok
+test restscanner::ground::tests::fully_frozen_world_is_analytic_and_scale_stable ... ok
+test restscanner::ground::tests::invalidation_during_inflight_scan_cannot_publish_stale_block ... ok
+test restscanner::ground::tests::islands_form_local_components_and_detail_cap_never_truncates_area ... ok
+test restscanner::ground::tests::local_budget_at_thirty_two_metres_on_real_profiles ... 32m three-face seam: res=131072 nodes=9990 leaves=1974 reads=505344 cells=66760377 area=3216.7021485m2 sectors=1089 blocks=2112 resident_payload_bytes=293296 steps512=47 elapsed=22.0159ms
+32m three-face seam: res=262144 nodes=10170 leaves=1980 reads=506880 cells=69195132 area=3216.9208954m2 sectors=1119 blocks=2112 resident_payload_bytes=297136 steps512=47 elapsed=23.2981ms
+32m three-face seam: res=1048576 nodes=13722 leaves=2616 reads=669696 cells=116233827 area=3216.9651621m2 sectors=1869 blocks=2784 resident_payload_bytes=441520 steps512=63 elapsed=30.6706ms
+ok
+test restscanner::ground::tests::real_overlapping_budgeted_footprints_leave_one_quantum_then_nothing ... actual overlapping caps: res=131072 byte=146->1->0 last_m2=0.000000913061 repeat_m2=0
+actual overlapping caps: res=262144 byte=146->1->0 last_m2=0.000000913061 repeat_m2=0
+actual overlapping caps: res=1048576 byte=150->1->0 last_m2=0.000000557288 repeat_m2=0
+ok
+test restscanner::ground::tests::rejects_bad_inputs_and_unpairs_foreign_masks ... ok
+test restscanner::ground::tests::sub_leaf_budgets_progress_during_discovery_and_dirty_repair ... ok
+test restscanner::objects::tests::continuous_remnant_survives_scalar_rounding_then_real_repeat_pays_nothing ... OBJECT_SCAN roof continuous=0.000024422148 scalar=0
+ok
+test restscanner::objects::tests::current_rebases_keep_discovery_alive_and_signature_tracks_elevation ... ok
+test restscanner::objects::tests::discovery_off_axis_on_real_weaver_roof_and_generated_birch_cap ... OBJECT_SCAN id=Building(PlacementId { seed: 42, village: VillageId(5), slot: 1 }) index_steps=13 proposed_triangles=128 canonical_queries=1 distance_m=0.4842
+OBJECT_SCAN id=Vegetation(VegetationId(74)) index_steps=1049 proposed_triangles=14 canonical_queries=1 distance_m=0.3787
+ok
+test restscanner::objects::tests::explicit_aim_has_priority_over_background_discovery_and_only_verified_hits_publish ... confirmed E281 directed samples=54 max_per_step=16
+ok
+test restscanner::objects::tests::guest_only_sees_committed_object_delta_and_rejoin_never_reuses_old_hit ... ok
+test restscanner::objects::tests::map_and_eye_radius_gate_new_and_retained_contacts_before_ranking ... ok
+test restscanner::objects::tests::real_lod_swap_reacquires_by_decor_id_only_through_a_fresh_first_hit ... ok
+test restscanner::objects::tests::real_solid_tie_lod_replacement_and_missing_authority_fail_closed ... ok
+test restscanner::page::tests::disabled_loupe_and_route_never_respond_to_clicks ... ok
+test restscanner::page::tests::mouse_keyboard_and_pin_indices_remain_identical_across_fit_and_scale ... ok
+test restscanner::page::tests::percentages_and_units_do_not_hide_the_last_quantum ... ok
+test restscanner::route::tests::dry_endpoints_never_bridge_real_water_between_them ... ok
+test restscanner::route::tests::invalid_input_and_budget_exhaustion_never_turn_into_shortened_routes ... ok
+test restscanner::route::tests::real_authored_house_blocks_walls_and_permits_only_tested_approach_bends ... ok
+test restscanner::route::tests::rejected_shortcut_never_becomes_an_origin_and_missing_sweeps_stay_tentative ... ok
+test restscanner::route::tests::step_budget_is_shared_across_successive_legs_on_seeded_relief ... ok
+test restscanner::route::tests::submetre_stops_keep_source_indices_and_order_across_pole_and_cube_seam ... ok
+test restscanner::session::tests::actual_map_pin_remaining_village_and_compact_cursor_use_distinct_confirmed_centres ... ok
+test restscanner::session::tests::compact_loopback_intent_applied_delta_ack_gap_checkpoint_and_rejoin ... ok
+test restscanner::session::tests::same_seed_and_sequence_cannot_reuse_a_different_host_world ... ok
+test restscanner::session::tests::unrelated_confirmed_footprint_leaves_remote_chart_and_lens_frontiers_untouched ... actual local repair: seq=1 local=changed remote=unchanged no unconfirmed samples
+ok
+test restscanner::tests::chart_round_trips_at_poles_across_seams_and_with_remote_pins ... ok
+test restscanner::tests::existing_scanner_ranges_are_validated_without_loading_volume ... ok
+test restscanner::tests::no_cost_or_time_is_inferred_from_invalid_rates_or_empty_cells ... ok
+test restscanner::tests::remote_rank_reports_actor_distance_and_rejects_an_unrelated_dirty_face ... ok
+test restscanner::tests::strongest_priority_is_not_always_nearest_and_one_sector_has_one_row ... ok
+test restscanner::tests::the_loupe_can_aim_across_all_three_faces_and_never_resurrect_a_clear_cell ... lens: 3 cube faces, 2 viewports x 4 scales, clear aim rejected before/after repair
+ok
+
+test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 294 filtered out; finished in 35.51s

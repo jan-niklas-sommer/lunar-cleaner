@@ -2,7 +2,7 @@
 //! bytes. One authenticated SessionBinding plus a one-page ACK window. The
 //! checksum/chain detects ordering/corruption; it is NOT a network MAC. The
 //! actual selected transport must authenticate the endpoint before calling.
-use crate::replica::{CompactPaidArea,CompactReplicaMeta,FrostHost,PeerFrontier,WorldIdentity,COMPACT_REPLICA_VERSION};
+use crate::replica::{CompactPaidArea,CompactReplicaMeta,FrostHost,PeerFrontier,ReplicaError,WorldIdentity,COMPACT_REPLICA_VERSION};
 use crate::thaw::{ClearRun,CompactFrostStorage,FrostFace,FrostSurface,FrostTileKey,PagedFrostBuilder};
 use crate::transport::SessionBinding;
 use std::fmt;
@@ -32,6 +32,7 @@ pub enum PagedError{Foreign,Frontier,Order,Malformed,Overflow,State,Canonical(St
 impl fmt::Display for PagedError{fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result{write!(f,"{self:?}")}}
 impl std::error::Error for PagedError{}
 fn canon(e:impl ToString)->PagedError{PagedError::Canonical(e.to_string())}
+fn canon_replica(e:ReplicaError)->PagedError{PagedError::Canonical(format!("{e:?}"))}
 #[derive(Clone,Copy,Debug,Default,Eq,PartialEq)]
 pub struct PagedDigest([u64;2]);
 impl PagedDigest{
@@ -161,10 +162,10 @@ impl PagedFrostSeal{pub fn transfer(&self)->PagedTransfer{self.transfer}pub fn d
 pub struct PagedReplicaSender{pages:PageSender,meta:CompactReplicaMeta,cut:FrostSurface,expected:Counts,emitted:Counts,clear_after:Option<(FrostFace,u64)>,mixed_after:Option<(FrostFace,u64)>,mixed_phase:bool}
 impl PagedReplicaSender{
     pub fn new(binding:SessionBinding,transfer_id:u64,base_sequence:u64,host:&FrostHost)->Result<Self,PagedError>{
-        let meta=host.compact_metadata().map_err(canon)?;
+        let meta=host.compact_metadata().map_err(canon_replica)?;
         if meta.world!=binding.world{return Err(PagedError::Foreign);}
         let transfer=PagedTransfer::new(binding,transfer_id,base_sequence,meta.sequence,PagedLane::Frost)?;
-        let cut=host.surface().pin_compact_cut().map_err(canon)?;meta.validate(&cut,binding.world).map_err(canon)?;
+        let cut=host.surface().pin_compact_cut().map_err(canon)?;meta.validate(&cut,binding.world).map_err(canon_replica)?;
         let expected=Counts::storage(cut.compact_storage().ok_or(PagedError::Foreign)?);
         Ok(Self{pages:PageSender::new(transfer),meta,cut,expected,emitted:Default::default(),clear_after:None,mixed_after:None,mixed_phase:false})
     }
@@ -247,7 +248,7 @@ impl PagedReplicaReceiver{
             PagedKind::Seal=>{
                 if f.body.len()!=48||Counts::get(f.body,0)!=self.expected||self.seen!=self.expected||read_digest(f.body,32)!=f.previous{return Err(PagedError::Malformed);}
                 let meta=self.meta.take().ok_or(PagedError::State)?;let surface=self.builder.take().ok_or(PagedError::State)?.finish(self.expected.exact()?).map_err(canon)?;
-                meta.validate(&surface,self.binding.world).map_err(canon)?;
+                meta.validate(&surface,self.binding.world).map_err(canon_replica)?;
                 self.completed=Some(PagedReplicaCompleted{meta,surface,seal:PagedFrostSeal{transfer:f.transfer,digest:f.digest,radius_bits:self.radius.to_bits(),resolution:self.resolution}});
             }
             PagedKind::Ack=>return Err(PagedError::Foreign),

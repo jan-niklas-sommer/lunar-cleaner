@@ -1,0 +1,10 @@
+entry=E247 fieldbook=CompactSolo width=1720 height=720
+frame=00-einstieg.png pulse=false map=false local=false settled=false chart=false rows=0 detail=false route=0 visible=false
+frame=09-ansatz.png pulse=false map=false local=false settled=false chart=false rows=0 detail=false route=0 visible=false
+approach=VegetationSnow walk_displacement_m=18.6339 tool=atem reach_m=0.5000
+object_first_hit_m=0.360408 coverage=1.000000000
+frame=10-objektpuls.png pulse=true map=false local=false settled=true chart=false rows=12 detail=false route=0 visible=true
+frame=03-weltkarte.png pulse=false map=true local=false settled=true chart=false rows=12 detail=false route=0 visible=true
+frame=11-objektkarte.png pulse=false map=true local=true settled=true chart=true rows=1 detail=false route=0 visible=true
+native_projection_only frames=104 median_us=500 p95_us=1170 max_us=1625
+source_final=0 area_final_m2=0.000000000000 slot_untouched=true result=recorded visual_review=pending
