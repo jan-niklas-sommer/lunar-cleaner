@@ -2045,6 +2045,17 @@
       ],
       "note": "User actual Atem playtest marks_revision=0: narrow standing posture compensation below eye for actual nearby frost if unobstructed; no radius/budget/economy inflation. E278 contract and regression.",
       "updated": "2026-12-30T16:49:42+00:00"
+    },
+    {
+      "task": "E340-DRY-HOMEBASE-TICKET",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "tickets/E340.md",
+        "tickets/README.md"
+      ],
+      "note": "User wants already thawed Main Base; original GLB contains structural Snow/Ice. Reserve only new precise asset handoff ticket, not Claude model paths; implementation assigned separately.",
+      "updated": "2026-12-30T16:51:32+00:00"
     }
   ],
   "acks": [
@@ -2227,5 +2238,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T16:49:43+00:00"
+  "reported_at": "2026-12-30T16:51:33+00:00"
 }
