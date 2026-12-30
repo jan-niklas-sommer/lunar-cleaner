@@ -1367,6 +1367,14 @@
       "text": "E287-E290 are source complete on Main fd7eca5a + 004a6985: actual sprung vehicle air control, robot-only energy, three selected size profiles, seven region weights including original desert assets and CC0 riparian loop. E250 bundled compiler/native/audio/2-PC/size/LOD/performance; no Jan build. E249/E268/E271 actual V19 source integration still underway.",
       "commit": "004a6985",
       "at": "2026-12-30T09:17:20+00:00"
+    },
+    {
+      "id": "doti-d7a66f7b57d8",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "V19 source and native LAN UI integrated 2b83b345; E249/E268/E271 still open, actual large fragmented persistence and object caps documented in docs/abnahme/E249-V19-generator.md. New E291/E292 explicit user-requested source tasks; Doti keeps six slots in one checkout. Do not duplicate heavy runtime testing on Jan PC.",
+      "commit": "2b83b345",
+      "at": "2026-12-30T09:28:22+00:00"
     }
   ],
   "claims": [
@@ -1977,115 +1985,6 @@
       "updated": "2026-12-29T16:41:09+00:00"
     },
     {
-      "task": "E249-V19-LAUNCH",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "tools/studio/build/Start-ForestCandidate.ps1",
-        "tools/studio/build/Build-ForestCandidate.ps1",
-        "tools/studio/build/Verify-ForestCandidate.ps1",
-        "src/forest_planet/product_startup.rs"
-      ],
-      "note": "Exact V19 package/launcher and dormant product codec source frozen; pending final source integration.",
-      "updated": "2026-12-30T09:22:49+00:00"
-    },
-    {
-      "task": "E249-V19-CORE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_compact_extended_checkpoint.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/transport.rs"
-      ],
-      "note": "Actual same-bank generator-enabled V19 Host/Guest/save and strict V17 preservation.",
-      "updated": "2026-12-30T09:17:16+00:00"
-    },
-    {
-      "task": "E268-V19-RUNTIME",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_industry_runtime.rs",
-        "examples/support/forest_session_industry.rs"
-      ],
-      "note": "Exact V19 runtime and authenticated read-only Guest industry UI source frozen.",
-      "updated": "2026-12-30T09:25:46+00:00"
-    },
-    {
-      "task": "E249-V19-SCENE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_hd_combined_industry.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_session_industry_topology.rs",
-        "src/forest_planet/global_industry_state.rs"
-      ],
-      "note": "Exact original two-link scene source frozen; grouped native proof pending.",
-      "updated": "2026-12-30T09:24:31+00:00"
-    },
-    {
-      "task": "E271-V2-INVITE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_size_invite.rs"
-      ],
-      "note": "Typed original product V2 invite helper source frozen; stable candidate V1/2 separate.",
-      "updated": "2026-12-30T09:23:23+00:00"
-    },
-    {
-      "task": "E271-PRODUCT-LAN",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_hd_combined_start.rs",
-        "examples/support/forest_session_hd_combined_activation.rs",
-        "examples/support/forest_session_product_roles.rs",
-        "examples/support/forest_session_product.rs",
-        "src/studio/cozy_menu/mod.rs"
-      ],
-      "note": "Existing V19 native selection ready; actual dormant Product explicit trusted LAN Host and Join and Continue selection; no automatic public bind or approval.",
-      "updated": "2026-12-30T09:21:37+00:00"
-    },
-    {
-      "task": "E289-LARGE-MAP",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_map_ui.rs"
-      ],
-      "note": "Bounded projection of all actual dense Large road segments using quantized projected dedup/byte mask and actual immutable cache; old small map unchanged.",
-      "updated": "2026-12-30T09:23:02+00:00"
-    },
-    {
-      "task": "E289-STORY-PROVENANCE",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_story_wire.rs"
-      ],
-      "note": "Selected-only exact recipe salt in the existing story layout stamp. Historical None path byte-identical.",
-      "updated": "2026-12-30T09:23:23+00:00"
-    },
-    {
-      "task": "E268-OCCUPIED-ROBOT-BODY",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_robots.rs",
-        "examples/support/forest_session_fleet.rs"
-      ],
-      "note": "Correct verified occupied Fleet body for ongoing autonomous robot collision; retain existing foot-only purchase/control and fail-closed unverified seat.",
-      "updated": "2026-12-30T09:24:32+00:00"
-    },
-    {
       "task": "E291-CESSNA",
       "slot": 4,
       "state": "working",
@@ -2096,6 +1995,78 @@
       ],
       "note": "Arcade Cessna source actual canonical flight physics/input/pose/collision, original model and no player energy.",
       "updated": "2026-12-30T09:25:47+00:00"
+    },
+    {
+      "task": "E292-VIEWPORT",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_split_camera.rs",
+        "src/forest_planet/global_player_avatar.rs"
+      ],
+      "note": "Actual second viewport/HUD/camera from same world owner and confirmed peer pose; no second App or fake simulation.",
+      "updated": "2026-12-30T09:28:19+00:00"
+    },
+    {
+      "task": "E292-AUTHORITY",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_compact_extended_checkpoint.rs",
+        "src/forest_planet/transport.rs"
+      ],
+      "note": "Local-only in-process authenticated second actor, shared authoritative owner, exact new slot/profile and no network replica.",
+      "updated": "2026-12-30T09:28:19+00:00"
+    },
+    {
+      "task": "E292-INPUT",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_pad_input.rs",
+        "examples/support/forest_session_interface.rs",
+        "src/studio/cozy_menu/mod.rs",
+        "examples/support/forest_session_split_input.rs"
+      ],
+      "note": "Two distinct physical input assignments and scoped local choice; independent focus/HUD/neutral, no duplicate P1 input.",
+      "updated": "2026-12-30T09:28:20+00:00"
+    },
+    {
+      "task": "E292-NATIVE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_hd_combined_start.rs",
+        "examples/support/forest_session_hd_combined_activation.rs",
+        "examples/support/forest_session_product.rs",
+        "examples/support/forest_session_product_roles.rs",
+        "examples/support/forest_session_split.rs"
+      ],
+      "note": "Native source selection, proper local-only Host/Partner role activation, exact real same scene and local offer/ACK gate. No product activation.",
+      "updated": "2026-12-30T09:28:21+00:00"
+    },
+    {
+      "task": "E292-OBSERVERS",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_streaming_render.rs",
+        "src/forest_planet/global_decor_stream.rs",
+        "src/forest_planet/global_decor_runtime.rs",
+        "src/forest_planet/global_peer_support.rs",
+        "src/forest_planet/global_peer_open_ground.rs",
+        "examples/support/forest_session_split_observers.rs"
+      ],
+      "note": "Bounded two-view observer path and actual local same-world raster/object/collision witnesses without touching foreign FrostScene scope. Honest fail-closed when outside certified geometry.",
+      "updated": "2026-12-30T09:28:21+00:00"
     }
   ],
   "acks": [
@@ -2160,5 +2131,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T09:25:47+00:00"
+  "reported_at": "2026-12-30T09:28:23+00:00"
 }
