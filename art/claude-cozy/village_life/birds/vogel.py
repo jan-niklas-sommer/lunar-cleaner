@@ -40,7 +40,7 @@ def blatt(fuss, winkel, L, breite, profil, wolb, hebung, nu, nv, dick, v, typ, n
     if v < 0: PP = PP*A([-1, 1, 1]); T = T[:, ::-1]; f = f*A([-1, 1, 1])
     N = np.zeros_like(PP); [np.add.at(N, T[:, i], f) for i in range(3)]; N[np.flatnonzero(R), 1] += np.abs(f).max(); return PP, nrm(N), T, XX
 class Vogel(Tier):
-    name = 'vogel'; ordner = 'birds'; zellen = .00125; glatt_w = .0024; runden = 6; ohren = None; knochen = knochen(); formen = formen(); gruppen = dict(rumpf=(260, 0), kopf=(420, .010), sL=(500, .008), sR=(500, .008)); strichmass = (.0010, .0070, .0042, .0130); fellkraft = .75; relief = .28; ao_mass = .22; netzmass = 12.; schulter_h = .075; dreiecke = (8000, 3500, 1700); fussrand = .004
+    name = 'vogel'; ordner = 'birds'; zellen = .00125; glatt_w = .0024; runden = 6; ohren = None; knochen = knochen(); formen = formen(); gruppen = dict(rumpf=(260, 0), kopf=(420, .010), sL=(500, .008), sR=(500, .008)); strichmass = (.0010, .0070, .0042, .0130); fellkraft = .75; relief = .28; ao_mass = .22; netzmass = 12.; schulter_h = .075; dreiecke = (8000, 3500, 2600); fussrand = .004
     augen = dict(x=.0118, y=C+.0190, z=-.0465, gier=1.02, kipp=.05, r=.0036, tief=.42, oben=.95, unten=-.85, suche=(-.0005, .02), rand='1C2224')
     def fluss(s, P, N, w): return A([0, -.25, 1.])+0*P
     def malen(s, P, N, w):
@@ -64,7 +64,7 @@ class Vogel(Tier):
             CO[m] = k
         CO = CO*(1-.10*bart[:, None])*(1-.30*schaft[:, None]*(ty < 3)[:, None]); CO = CO*(.80+.20*st(v, 0, .3))[:, None]; unter = CO*.45+hx('C9CFC4')*.55; return np.clip(np.where(oben[:, None], CO, unter), 0, 1), np.full(len(p), .62)
     def beiwerk(s, lod):
-        L = Tier.beiwerk(s, lod+1); IX = s.IX; nu, nv = 2, (5, 3, 2)[lod]; n1 = (8, 8, 4)[lod]; n2 = (7, 7, 4)[lod]; n3 = (6, 6, 3)[lod]; n4 = (5, 4, 3)[lod]; n5 = (7, 5, 3)[lod]; e0 = np.zeros
+        L = Tier.beiwerk(s, lod+1); IX = s.IX; nu, nv = 2, (5, 3, 3)[lod]; n1 = (8, 8, 8)[lod]; n2 = (7, 7, 7)[lod]; n3 = (6, 6, 4)[lod]; n4 = (5, 4, 3)[lod]; n5 = (7, 5, 5)[lod]; e0 = np.zeros
         def dazu_(teil, g): P, N, T, X = teil; w = e0((len(P), len(s.K))); [w.__setitem__((slice(None), IX[k]), a) for k, a in g.items() if a > 0]; L.append(('feder', w, P, N, T, X))
         zw = lambda s_, n: {n(min(1, int(s_*2))): 1-(s_*2-min(1, int(s_*2))), n(min(1, int(s_*2))+1): s_*2-min(1, int(s_*2))}
         for v, q in ((-1, 'L'), (1, 'R')):

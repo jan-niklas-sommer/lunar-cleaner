@@ -12,7 +12,7 @@ Eigene Originalgeometrie, eigene Texturen und eigene Bewegungen, vollständig au
 |---|---|---|---|---|
 | vogel | 0 | 8000 | 34 | 2113 |
 | vogel | 1 | 3500 | 34 | 1713 |
-| vogel | 2 | 1700 | 34 | 951 |
+| vogel | 2 | 2600 | 34 | 963 |
 
 | Modell | Clip | Dauer s | Schleife | Weg je Durchlauf m | Tempo m/s |
 |---|---|---|---|---|---|
@@ -39,3 +39,9 @@ python wildlife/boegen.py vogel                               # Kontaktbögen na
 Aus `art/claude-cozy/village_life/`, mit Blender 4.5 und dessen Python (numpy).
 
 Bildbelege: [`review/`](review/).
+
+LOD2-Nacharbeit 30.12.: Acht Handschwingen und sieben Armschwingen bleiben
+auch in der Fernstufe erhalten, bei vereinfachten Deckfedern und geringerem
+Koerper-/Beinbudget. Unveraenderte Umrissgrenze 0,955 besteht in allen drei
+Achsen. Der bisherige Bildbogen zeigt die vorherige LOD2-Fassung; der neue
+Stand ist CPU-geprueft, nicht im Spiel gerendert.
