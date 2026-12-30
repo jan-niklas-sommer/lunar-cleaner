@@ -1964,8 +1964,8 @@
     },
     {
       "task": "E330-LIFE-RUNTIME",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/ambient_life",
         "assets/forest_preview/ambient_life.toml",
@@ -1984,8 +1984,8 @@
         "src/balancing.rs",
         "tools/waldleben"
       ],
-      "note": "Native actual 23:24 proof: 4 thawed, dog offscreen after 200 direct frames; full Exit1 missing lake, no network accept. Add only relevant actual snow resident presentation admission gate for new actors, preserve canonical Frost and existing actors. Scope unchanged.",
-      "updated": "2026-12-30T22:29:10+00:00"
+      "note": "Actual strict first native proof d99a9e1d: 4 thawed /3 present, 84 heat audio triggers, dog watched empty then offscreen, overall Exit1 no lake. Followup 80ba25ff locally gates new admission on actual current relevant snow/earth and dog returns again. Network, lake, all roles, native full Koop open. 033545be separate remote, no Main feature merge.",
+      "updated": "2026-12-30T22:39:50+00:00"
     },
     {
       "task": "E331-LIFE-ASSETS",
@@ -2133,8 +2133,8 @@
         "src/forest_planet/preview_micro_contour.rs",
         "docs/abnahme/E250-20261230-contour-regression.md"
       ],
-      "note": "User 23:26 confirms polygonal green slits/large triangular edges in actual proof. d99a9e1d native 84 real Atem starts without old crash; 13 exact CPU green. Repair strict initial dirty/next-LOD publication and exact/coarse neighbor contract, real screenshot recheck. No Main feature merge.",
-      "updated": "2026-12-30T22:29:09+00:00"
+      "note": "User 23:26 visual seam defect fixed in real same-dog screenshot on 80ba25ff; 16/16 CPU, native diagnostic build Exit0, real strict Chunk353 14/14 after 3 retries and 18/18 after 4; no candidate published incomplete. Screenshot delivered. Remote candidate 033545be. Further visual proof running; actual outer chunk / high tools / HD and optimized performance gates remain.",
+      "updated": "2026-12-30T22:39:49+00:00"
     }
   ],
   "acks": [
@@ -2317,5 +2317,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T22:29:10+00:00"
+  "reported_at": "2026-12-30T22:39:50+00:00"
 }
