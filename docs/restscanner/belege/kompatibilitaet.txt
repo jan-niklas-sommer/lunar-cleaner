@@ -1,0 +1,70 @@
+12d2b17411dbf30b3fe3e2b76d8170ad467c83f2
+
+E247 · unverändertes Beispiel · cargo check --locked --offline -j1 --example forest_planet_global_play --message-format=short
+examples\support\forest_session_industry_runtime.rs:28:76: error[E0425]: cannot find type `Instant` in this scope: not found in this scope
+examples\support\forest_session_industry_runtime.rs:29:39: error[E0425]: cannot find type `Instant` in this scope: not found in this scope
+examples\support\forest_session_industry_runtime.rs:31:28: error[E0425]: cannot find type `Duration` in this scope: not found in this scope
+examples\support\forest_session_industry_runtime.rs:31:37: error[E0433]: cannot find type `Duration` in this scope: use of undeclared type `Duration`
+examples\support\forest_session_industry_runtime.rs:50:43: error[E0433]: cannot find type `Instant` in this scope: use of undeclared type `Instant`
+examples\support\forest_session_industry_runtime.rs:55:36: error[E0433]: cannot find type `Instant` in this scope: use of undeclared type `Instant`
+examples\support\forest_session_industry_runtime.rs:553:118: error[E0433]: cannot find type `Instant` in this scope: use of undeclared type `Instant`
+examples\support\forest_session_industry_runtime.rs:553:156: error[E0433]: cannot find type `Duration` in this scope: use of undeclared type `Duration`
+examples\support\forest_session_industry_runtime.rs:590:62: error[E0433]: cannot find type `Instant` in this scope: use of undeclared type `Instant`
+examples\support\forest_session_industry_runtime.rs:593:60: error[E0433]: cannot find type `Instant` in this scope: use of undeclared type `Instant`
+examples\support\forest_session_industry_runtime.rs:609:73: error[E0433]: cannot find type `Instant` in this scope: use of undeclared type `Instant`
+examples\support\forest_session_industry_scene.rs:1725:35: error[E0061]: this method takes 1 argument but 0 arguments were supplied
+examples\..\src\forest_planet\global_paged_replica.rs:164:18: error[E0277]: `replica::ReplicaError` doesn't implement `std::fmt::Display`: unsatisfied trait bound
+examples\..\src\forest_planet\global_paged_replica.rs:164:50: error[E0277]: the trait bound `replica::ReplicaError: std::string::ToString` is not satisfied: unsatisfied trait bound
+examples\..\src\forest_planet\global_paged_replica.rs:167:66: error[E0277]: `replica::ReplicaError` doesn't implement `std::fmt::Display`: unsatisfied trait bound
+examples\..\src\forest_planet\global_paged_replica.rs:167:108: error[E0277]: the trait bound `replica::ReplicaError: std::string::ToString` is not satisfied: unsatisfied trait bound
+examples\..\src\forest_planet\global_paged_replica.rs:250:17: error[E0277]: `replica::ReplicaError` doesn't implement `std::fmt::Display`: unsatisfied trait bound
+examples\..\src\forest_planet\global_paged_replica.rs:250:68: error[E0277]: the trait bound `replica::ReplicaError: std::string::ToString` is not satisfied: unsatisfied trait bound
+examples\..\src\forest_planet\global_object_frost.rs:1608:29: error[E0277]: `&MarkStore` is not an iterator: `&MarkStore` is not an iterator
+examples\..\src\forest_planet\global_materials.rs:306:13: error[E0596]: cannot borrow `mask` as mutable, as it is not declared as mutable: not mutable
+examples\..\src\forest_planet\global_materials.rs:336:14: error[E0499]: cannot borrow `self.images` as mutable more than once at a time: second mutable borrow occurs here
+error: could not compile `eisplanet` (example "forest_planet_global_play") due to 21 previous errors; 30 warnings emitted
+
+E247 mit Frostspuren und den zwei regulären Demo-Anpassungen · 19 Fehler mit derselben Datei, Position und Fehlernummer wie oben
+examples\support\forest_session_industry_runtime.rs:28:76: error[E0425]: cannot find type `Instant` in this scope
+examples\support\forest_session_industry_runtime.rs:29:39: error[E0425]: cannot find type `Instant` in this scope
+examples\support\forest_session_industry_runtime.rs:31:28: error[E0425]: cannot find type `Duration` in this scope
+examples\support\forest_session_industry_runtime.rs:31:37: error[E0433]: cannot find type `Duration` in this scope
+examples\support\forest_session_industry_runtime.rs:50:43: error[E0433]: cannot find type `Instant` in this scope
+examples\support\forest_session_industry_runtime.rs:55:36: error[E0433]: cannot find type `Instant` in this scope
+examples\support\forest_session_industry_runtime.rs:553:118: error[E0433]: cannot find type `Instant` in this scope
+examples\support\forest_session_industry_runtime.rs:553:156: error[E0433]: cannot find type `Duration` in this scope
+examples\support\forest_session_industry_runtime.rs:590:62: error[E0433]: cannot find type `Instant` in this scope
+examples\support\forest_session_industry_runtime.rs:593:60: error[E0433]: cannot find type `Instant` in this scope
+examples\support\forest_session_industry_runtime.rs:609:73: error[E0433]: cannot find type `Instant` in this scope
+examples\..\src\forest_planet\global_paged_replica.rs:164:18: error[E0277]: `replica::ReplicaError` doesn't implement `std::fmt::Display`
+examples\..\src\forest_planet\global_paged_replica.rs:164:50: error[E0277]: the trait bound `replica::ReplicaError: std::string::ToString` is not satisfied
+examples\..\src\forest_planet\global_paged_replica.rs:167:66: error[E0277]: `replica::ReplicaError` doesn't implement `std::fmt::Display`
+examples\..\src\forest_planet\global_paged_replica.rs:167:108: error[E0277]: the trait bound `replica::ReplicaError: std::string::ToString` is not satisfied
+examples\..\src\forest_planet\global_paged_replica.rs:250:17: error[E0277]: `replica::ReplicaError` doesn't implement `std::fmt::Display`
+examples\..\src\forest_planet\global_paged_replica.rs:250:68: error[E0277]: the trait bound `replica::ReplicaError: std::string::ToString` is not satisfied
+examples\..\src\forest_planet\global_object_frost.rs:1608:29: error[E0277]: `&MarkStore` is not an iterator
+examples\..\target\restscanner\global_materials.rs:306:13: error[E0596]: cannot borrow `mask` as mutable, as it is not declared as mutable
+
+CPU-Beispiel mit E249-Import und ohne Compileranpassungen · 7 Fehler aus demselben Bestand
+examples\..\src\forest_planet\global_object_frost.rs:1608:29: error[E0277]: `&MarkStore` is not an iterator: `&MarkStore` is not an iterator
+examples\..\src\forest_planet\global_paged_replica.rs:164:18: error[E0277]: `replica::ReplicaError` doesn't implement `std::fmt::Display`: unsatisfied trait bound
+examples\..\src\forest_planet\global_paged_replica.rs:164:50: error[E0277]: the trait bound `replica::ReplicaError: std::string::ToString` is not satisfied: unsatisfied trait bound
+examples\..\src\forest_planet\global_paged_replica.rs:167:66: error[E0277]: `replica::ReplicaError` doesn't implement `std::fmt::Display`: unsatisfied trait bound
+examples\..\src\forest_planet\global_paged_replica.rs:167:108: error[E0277]: the trait bound `replica::ReplicaError: std::string::ToString` is not satisfied: unsatisfied trait bound
+examples\..\src\forest_planet\global_paged_replica.rs:250:17: error[E0277]: `replica::ReplicaError` doesn't implement `std::fmt::Display`: unsatisfied trait bound
+examples\..\src\forest_planet\global_paged_replica.rs:250:68: error[E0277]: the trait bound `replica::ReplicaError: std::string::ToString` is not satisfied: unsatisfied trait bound
+error: could not compile `eisplanet` (example "forest_restscanner_cpu" test) due to 7 previous errors; 5 warnings emitted
+
+Isolierter nativer Typcheck mit weiteren lokalen Anpassungen in temporären Kopien · siehe Übergabe
+warning: `eisplanet` (example "forest_planet_restscanner") generated 30 warnings (run `cargo fix --example "forest_planet_restscanner" -p eisplanet` to apply 29 suggestions)
+    Finished `dev` profile [optimized] target(s) in 1m 13s
+
+Clippy am Feature-Basisstand · unveränderte Standardprüfung
+examples\..\src\forest_planet\preview_building_data.rs:169:52: error: approximate value of `f{32, 64}::consts::PI` found
+examples\..\src\forest_planet\terrain.rs:301:26: error: approximate value of `f{32, 64}::consts::FRAC_1_PI` found
+error: could not compile `eisplanet` (example "forest_restscanner_cpu") due to 2 previous errors; 222 warnings emitted
+
+Diagnose mit -W clippy::approx_constant
+warning: `eisplanet` (build script) generated 1 warning
+warning: `eisplanet` (example "forest_restscanner_cpu") generated 248 warnings (24 duplicates) (run `cargo clippy --fix --example "forest_restscanner_cpu" -p eisplanet -- --no-deps -W clippy::approx_constant` to apply 119 suggestions)
+    Finished `dev` profile [optimized] target(s) in 8m 52s
