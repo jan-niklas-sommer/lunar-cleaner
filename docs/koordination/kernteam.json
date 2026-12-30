@@ -1946,6 +1946,37 @@
       ],
       "note": "Exact isolated 11/11 CPU suite on 13c725bd, doc Main 295cd3aa; productive save/current profile/Koop/HUD scopes still await agreed handoff",
       "updated": "2026-12-29T18:58:55+00:00"
+    },
+    {
+      "task": "E250-RESTSCANNER-INTEGRATION",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/restscanner/",
+        "docs/restscanner/",
+        "tools/restscanner/",
+        "examples/forest_restscanner_cpu.rs",
+        "examples/forest_planet_global_play.rs",
+        "src/forest_planet/global_cozy_hud.rs",
+        "examples/support/forest_session_fleet.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "docs/abnahme/E250-20261230-restscanner.md"
+      ],
+      "note": "User authorized bbb16a96 source handoff; canonical read-only scanner hooks, preserve historical proof; grouped native/QA pending",
+      "updated": "2026-12-30T15:12:39+00:00"
+    },
+    {
+      "task": "E250-PAGED-COMPILER-FIX",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry_runtime.rs",
+        "src/forest_planet/global_paged_replica.rs",
+        "src/forest_planet/global_object_frost.rs",
+        "src/forest_planet/global_materials.rs"
+      ],
+      "note": "User authorized current concrete compiler repairs; one actual compiler lane when external marketing cargo finishes",
+      "updated": "2026-12-30T15:12:40+00:00"
     }
   ],
   "acks": [
@@ -2110,9 +2141,10 @@
     "doti-a12f2b58ea07",
     "doti-c20f70cdf5ef",
     "doti-71b421c47f50",
-    "doti-c34f77dcbad8"
+    "doti-c34f77dcbad8",
+    "doti-fc1519b75e29"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:58:55+00:00"
+  "reported_at": "2026-12-30T15:12:40+00:00"
 }
