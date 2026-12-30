@@ -79,6 +79,6 @@ Der [Starter](../../tools/restscanner/play.py) bindet das zusätzliche Testmodul
 - Produktregistrierung, gemeinsame E294-Belegung einschließlich weiterer Eingabemethoden und endgültige HUD-Integration unter den aktuellen Reservierungen koordinieren.
 - Indirekte bestätigte Flotten- und Roboteränderungen sowie HD-Kontakte, lokale zweite Sicht und aktuelle seitenweise Gastdaten am realen Einstieg prüfen. Die Demo sperrt ungesicherte Eingabe- und Wegkontexte.
 - Den [Koop-Plan](../koop-test.md) auf zwei Rechnern einschließlich Abbruch, Rejoin, Auszahlung und letzten Resten durchführen. Die lokale Compact-Verbindung ist belegt.
-- Szenengleiche Leistungsmessung im Auslieferungsprofil einschließlich dichter Objektgeometrie, Framezeiten und Gesamtspeicher. [Die vorliegenden Messungen](abnahme.md) gelten für die beschriebenen Einzelprüfungen.
+- Szenengleiche Leistungsmessung im Auslieferungsprofil einschließlich dichter Objektgeometrie, Framezeiten und Gesamtspeicher. Die [einmalige Zeitspitze von 48,15 ms](abnahme.md#zeitmessung-und-eigene-sichtprüfung) bei `Scanner::project` blieb in zwei Wiederholungen aus. Ihre Ursache ist noch zu klären.
 
 Kein Abnahme- oder Release-Status wird gesetzt. Playtest-Feedback ausstehend.

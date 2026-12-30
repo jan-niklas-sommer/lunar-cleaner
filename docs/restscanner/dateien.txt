@@ -35,6 +35,10 @@ docs/restscanner/belege/haus/10-objektpuls.png
 docs/restscanner/belege/haus/11-objektkarte.png
 docs/restscanner/belege/haus/spiel.txt
 docs/restscanner/belege/kompatibilitaet.txt
+docs/restscanner/belege/laufzeit/03-puls.png
+docs/restscanner/belege/laufzeit/start.txt
+docs/restscanner/belege/laufzeit/wiederholung-1.txt
+docs/restscanner/belege/laufzeit/wiederholung-2.txt
 docs/restscanner/belege/lod-vorher.txt
 docs/restscanner/belege/objekt.mp4
 docs/restscanner/belege/seiten-12d2.txt
