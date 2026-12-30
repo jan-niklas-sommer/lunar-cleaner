@@ -4,6 +4,8 @@
 use super::*;
 #[path="forest_session_graphics_status.rs"]
 mod graphics_status;
+#[path="forest_session_tutorial.rs"]
+pub(super) mod tutorial;
 use bevy::{camera::visibility::RenderLayers, ecs::system::SystemState,
     input_focus::{InputFocus, tab_navigation::TabNavigationPlugin}};
 use bevy_lunex::prelude::UiLunexPlugins;
@@ -844,6 +846,7 @@ fn register(app:&mut App) {
     app.insert_resource(initial).insert_resource(data)
         .init_resource::<cozy_menu::ForestPadTransitionLock>()
         .init_resource::<graphics_status::GraphicsReadCache>()
+        .init_resource::<tutorial::StarterTutorial>()
         .add_plugins((UiLunexPlugins,TabNavigationPlugin,cozy_menu::FieldbookPlugin))
         // Process actual typed messages from the prior UI pass before gameplay
         // input. Escape also releases local capture on its own frame.
@@ -1002,6 +1005,8 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
     }
     let Some(art)=world.get_resource::<cozy_menu::Art>() else {return Err("Feldbuch laedt noch.".into())};
     if !art.loaded(world.resource::<AssetServer>()) {return Err("Original-Feldbuchgrafiken laden noch.".into());}
+    let fresh_tutorial=!owner.hd_sandbox&&!owner.local_split&&!guest&&matches!(&request,NativeSessionRequest::Solo{resume:None}|NativeSessionRequest::Host{resume:None,..});
+    if let Some(mut guide)=world.get_resource_mut::<tutorial::StarterTutorial>(){guide.begin(fresh_tutorial);}
     if owner.hd_combined_v17{
         if crate::fleet_profiles::FleetProfiles::load_for_global(&owner.root,active_world_face_resolution())?.energy_free_players()!=owner.robot_power {
             return Err("selected E288 V17 source changed after startup".into());
@@ -1290,6 +1295,7 @@ fn save_active(world:&World,owner:&mut NativeBookController)->Result<(),String> 
     Ok(())
 }
 fn clear_owner(world:&mut World,owner:&mut NativeBookController) {
+    if let Some(mut guide)=world.get_resource_mut::<tutorial::StarterTutorial>(){guide.begin(false);}
     owner.station_wait=None;owner.hd_wait=None;
     native_split::clear(world);
     native_split_input::clear(world);
@@ -1866,6 +1872,9 @@ pub(super) fn accept_shop_result(world:&mut World,play:&mut NativeSessionPlay,ti
     };
     let cue=match result {Some(Ok(outcome)) if outcome.purchased=>MenuCue::Purchase,Some(Ok(_))=>MenuCue::Activate,_=>MenuCue::Reject};
     native_audio::menu_cue(world,cue);
+    if result.is_some_and(|r|r.is_ok()){
+        if let Some(mut guide)=world.get_resource_mut::<tutorial::StarterTutorial>(){guide.confirmed_shop();}
+    }
     let lang=native_language::selected(world);
     let notice=match result {
         Some(Ok(outcome)) if play.bridge.hd_sandbox_world().is_some()&&outcome.purchased=>{
@@ -2366,6 +2375,8 @@ pub(super) fn book_sync(world:&mut World) {
         }
         graphics_status::sync_book_status(world);
         native_audio::sync_book_settings(world);
+        tutorial::sync(world,&owner);
+        tutorial::book_hint(world);
     });
 }
 fn book_visibility(
