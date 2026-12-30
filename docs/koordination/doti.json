@@ -2029,29 +2029,6 @@
       "updated": "2026-12-30T10:34:01+00:00"
     },
     {
-      "task": "E271-PRODUCT-ENTRY",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/product_startup.rs",
-        "src/forest_planet/product_platform_folders.rs",
-        "examples/support/forest_session_product.rs",
-        "examples/support/forest_session_product_roles.rs",
-        "examples/support/forest_session_size_invite.rs",
-        "tools/studio/build/Build-ForestShipping.ps1",
-        "examples/support/forest_session_hd_combined_start.rs",
-        "src/forest_product_entry.rs",
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "Cargo.toml",
-        "src/forest_planet/global_materials.rs",
-        "assets/forest_preview/global_ground.wesl",
-        "src/studio/cozy_menu/mod.rs"
-      ],
-      "note": "Product/central root source hooks incl split shared pigment and menu; no tests/legacy activation",
-      "updated": "2026-12-30T10:35:42+00:00"
-    },
-    {
       "task": "E292-SECOND-VIEW",
       "slot": 5,
       "state": "working",
@@ -2137,10 +2114,35 @@
         "examples/forest_global_object_replica_cpu.rs",
         "examples/forest_global_pose_wire_cpu.rs",
         "src/forest_planet/replica.rs",
-        "src/forest_planet/global_session_bridge.rs"
+        "src/forest_planet/global_session_bridge.rs",
+        "examples/support/forest_session_story.rs"
       ],
-      "note": "User authorized source only; bridge transferred after explicit write freeze",
-      "updated": "2026-12-30T10:48:47+00:00"
+      "note": "User authorized source only; exact selected native paging lane integration",
+      "updated": "2026-12-30T10:50:44+00:00"
+    },
+    {
+      "task": "E271-PRODUCT-ENTRY",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/product_startup.rs",
+        "src/forest_planet/product_platform_folders.rs",
+        "examples/support/forest_session_product.rs",
+        "examples/support/forest_session_product_roles.rs",
+        "examples/support/forest_session_size_invite.rs",
+        "tools/studio/build/Build-ForestShipping.ps1",
+        "examples/support/forest_session_hd_combined_start.rs",
+        "src/forest_product_entry.rs",
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "Cargo.toml",
+        "src/forest_planet/global_materials.rs",
+        "assets/forest_preview/global_ground.wesl",
+        "src/studio/cozy_menu/mod.rs",
+        "examples/support/forest_session_station_activation.rs"
+      ],
+      "note": "User authorized source only; exact selected native paging lane integration",
+      "updated": "2026-12-30T10:50:46+00:00"
     }
   ],
   "acks": [
@@ -2205,5 +2207,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T10:48:48+00:00"
+  "reported_at": "2026-12-30T10:50:47+00:00"
 }
