@@ -2016,21 +2016,6 @@
       "updated": "2026-12-30T09:17:16+00:00"
     },
     {
-      "task": "E249-V19-NATIVE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_hd_combined_start.rs",
-        "examples/support/forest_session_hd_combined_activation.rs",
-        "examples/support/forest_session_product_roles.rs",
-        "examples/support/forest_session_product.rs"
-      ],
-      "note": "Typed selected candidate native entry, exact profile/role and actual activation.",
-      "updated": "2026-12-30T09:17:17+00:00"
-    },
-    {
       "task": "E268-V19-RUNTIME",
       "slot": 4,
       "state": "working",
@@ -2063,6 +2048,22 @@
       ],
       "note": "Typed private product V2 invite; legacy route unchanged.",
       "updated": "2026-12-30T09:17:19+00:00"
+    },
+    {
+      "task": "E271-PRODUCT-LAN",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_hd_combined_start.rs",
+        "examples/support/forest_session_hd_combined_activation.rs",
+        "examples/support/forest_session_product_roles.rs",
+        "examples/support/forest_session_product.rs",
+        "src/studio/cozy_menu/mod.rs"
+      ],
+      "note": "Existing V19 native selection ready; actual dormant Product explicit trusted LAN Host and Join and Continue selection; no automatic public bind or approval.",
+      "updated": "2026-12-30T09:21:37+00:00"
     }
   ],
   "acks": [
@@ -2127,5 +2128,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T09:17:20+00:00"
+  "reported_at": "2026-12-30T09:21:37+00:00"
 }
