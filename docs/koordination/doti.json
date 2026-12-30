@@ -2030,13 +2030,13 @@
     },
     {
       "task": "E271-V2-INVITE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_size_invite.rs"
       ],
-      "note": "Typed private product V2 invite; legacy route unchanged.",
-      "updated": "2026-12-30T09:17:19+00:00"
+      "note": "Typed original product V2 invite helper source frozen; stable candidate V1/2 separate.",
+      "updated": "2026-12-30T09:23:23+00:00"
     },
     {
       "task": "E271-PRODUCT-LAN",
@@ -2063,6 +2063,16 @@
       ],
       "note": "Bounded projection of all actual dense Large road segments using quantized projected dedup/byte mask and actual immutable cache; old small map unchanged.",
       "updated": "2026-12-30T09:23:02+00:00"
+    },
+    {
+      "task": "E289-STORY-PROVENANCE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_story_wire.rs"
+      ],
+      "note": "Selected-only exact recipe salt in the existing story layout stamp. Historical None path byte-identical.",
+      "updated": "2026-12-30T09:23:23+00:00"
     }
   ],
   "acks": [
@@ -2127,5 +2137,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T09:23:02+00:00"
+  "reported_at": "2026-12-30T09:23:24+00:00"
 }
