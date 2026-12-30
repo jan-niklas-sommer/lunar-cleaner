@@ -1,0 +1,690 @@
+{
+  "auftrag": "E313 · Zusätzlicher Werkzeugvergleich",
+  "status": "internal_only",
+  "title_final": false,
+  "ablage": "Eisplanet-Intern/04-short-incremental/cover/vergleich",
+  "motive": {
+    "02-spur": {
+      "titel": "Ein Hauch. Dann Feuer.",
+      "art": "Atem und doppelter Unkrautbrenner im Vergleich",
+      "ebenen": [
+        "untergrund",
+        "atem",
+        "brenner",
+        "naht",
+        "anfang",
+        "rand",
+        "isolinien",
+        "links",
+        "rechts-zeichen",
+        "tafel",
+        "weg",
+        "arbeitstitel",
+        "kante-de",
+        "titel-de",
+        "kante-en",
+        "titel-en"
+      ],
+      "textreserve": [
+        96,
+        269,
+        900,
+        1248
+      ],
+      "satzgrenzen": {
+        "weg": [
+          104,
+          825,
+          460,
+          1223
+        ],
+        "arbeitstitel": [
+          340,
+          291,
+          682,
+          392
+        ],
+        "kante-de": [
+          174,
+          429,
+          886,
+          727
+        ],
+        "titel-de": [
+          183,
+          437,
+          876,
+          708
+        ],
+        "kante-en": [
+          205,
+          428,
+          829,
+          723
+        ],
+        "titel-en": [
+          214,
+          436,
+          818,
+          702
+        ]
+      },
+      "motivreserve": [
+        96,
+        269,
+        900,
+        1248
+      ],
+      "motivgrenzen_manuell": {
+        "Atem": [
+          183,
+          896,
+          295,
+          1033
+        ],
+        "Brenner": [
+          462,
+          737,
+          896,
+          1220
+        ]
+      },
+      "ausschnitte": {
+        "Atem": {
+          "take": "spur0p",
+          "quelle": [
+            486,
+            1432,
+            598,
+            1569
+          ],
+          "ausschnitt": [
+            183,
+            896,
+            295,
+            1033
+          ],
+          "gruen_rahmen": [
+            201,
+            948,
+            277,
+            1020
+          ],
+          "gruen_testpixel": 4217,
+          "massstab": 1
+        },
+        "Brenner": {
+          "take": "spur6p",
+          "quelle": [
+            333,
+            1273,
+            767,
+            1756
+          ],
+          "ausschnitt": [
+            462,
+            737,
+            896,
+            1220
+          ],
+          "gruen_rahmen": [
+            465,
+            785,
+            882,
+            1207
+          ],
+          "gruen_testpixel": 137322,
+          "massstab": 1
+        }
+      },
+      "zeilenabstand_px": {
+        "de": 19,
+        "en": 12
+      },
+      "pruefung": {
+        "clean": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.00671,
+          "ora_max_rgb_abweichung_8bit": 2,
+          "motivfelder_pixelidentisch": true
+        },
+        "de": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.0088,
+          "ora_max_rgb_abweichung_8bit": 3,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 46258,
+            "min": 8.297,
+            "p01": 8.297,
+            "median": 8.297
+          }
+        },
+        "en": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.00864,
+          "ora_max_rgb_abweichung_8bit": 3,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 40954,
+            "min": 8.297,
+            "p01": 8.297,
+            "median": 8.297
+          }
+        },
+        "de-ohne-marke": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.00847,
+          "ora_max_rgb_abweichung_8bit": 2,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 46258,
+            "min": 8.297,
+            "p01": 8.297,
+            "median": 8.297
+          }
+        },
+        "en-ohne-marke": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.00831,
+          "ora_max_rgb_abweichung_8bit": 2,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 40954,
+            "min": 8.297,
+            "p01": 8.297,
+            "median": 8.297
+          }
+        }
+      }
+    }
+  },
+  "quellen": {
+    "auftrag": "E313 · Vergleich intern",
+    "ablauf": "zwei getrennte Durchläufe",
+    "build": "hofbau · interne Kompatibilitätsfassung",
+    "pin": "cb18269055c43aba87b0616dcf756e516700c02a",
+    "exe_sha256": "2d0c24d50c6a44a23a2a5b849d764a1c3484528d274fa4201d30646709d61c29",
+    "bank": "bots",
+    "bank_sha256": "da33b72ba7e00ceddd5c7ee4c069920e11a13885ef19d2b70b04445ffed258bd",
+    "seed": 42,
+    "radius_m": 2000,
+    "bildrate": 30,
+    "aufloesung": [
+      1080,
+      1920
+    ],
+    "skala": [
+      1,
+      1
+    ],
+    "bildquellen": {
+      "E318/eisplanet-breit-dunkel.svg": {
+        "quelle": "Eisplanet-Intern/09-key-art/lettering/eisplanet-breit-dunkel.svg",
+        "sha256": "3a59034dfdb350579d2a8078a7af88408efd83cd8536480482df12efc14a2d0f",
+        "bytes": 9281,
+        "art": "SVG"
+      },
+      "kamera/rail.tsv": {
+        "quelle": "captures/spur0p/rail.tsv",
+        "sha256": "e2328ff4f26a6c07d681d8f8ce2eece3843e3bbeb2cc3f108c2126ff2746c07f",
+        "bytes": 307,
+        "rechte_aufnahme_sha256": "e2328ff4f26a6c07d681d8f8ce2eece3843e3bbeb2cc3f108c2126ff2746c07f"
+      },
+      "kamera/controls.tsv": {
+        "quelle": "captures/spur0p/controls.tsv",
+        "sha256": "bda67a4a66f300c872c295bd1a45f7100464fa106ebf11a5ae19bd08a023b6d2",
+        "bytes": 330,
+        "rechte_aufnahme_sha256": "bda67a4a66f300c872c295bd1a45f7100464fa106ebf11a5ae19bd08a023b6d2"
+      },
+      "bilder/spur0p.png": {
+        "quelle": "captures/spur0p/f-0000257.png",
+        "sha256": "3e4e896f66e1afc6af55bce279a9e906473660694e6ed4714abac2eb694a4516",
+        "bytes": 1902784,
+        "aufnahme": "spur0p",
+        "bild": 257,
+        "kameratakt": 205,
+        "werkzeug": "atem",
+        "buchungsnummer": 1,
+        "sekunden": "8.567",
+        "weg": "29.561",
+        "neigung": "-1.342",
+        "buchung_frame": 250,
+        "buchung_m2": "0.0099746234",
+        "protokoll": "logs/spur0p.log",
+        "take_sha256": "3bdb0649aaaab14571913bb555fd1b1adc14df4a7852b61a49164da8e17c254f",
+        "archiv": "02-capture/raw/spur0p"
+      },
+      "bilder/spur6p.png": {
+        "quelle": "captures/spur6p/f-0000257.png",
+        "sha256": "73e01402ffcb1ecc98d3291b6fe7a5d58eeeb10f4a8949cc2e6e238abd1c1615",
+        "bytes": 1956621,
+        "aufnahme": "spur6p",
+        "bild": 257,
+        "kameratakt": 205,
+        "werkzeug": "doppel_unkrautbrenner",
+        "buchungsnummer": 5828,
+        "sekunden": "8.567",
+        "weg": "29.561",
+        "neigung": "-1.342",
+        "buchung_frame": 251,
+        "buchung_m2": "0.2499997283",
+        "protokoll": "logs/spur6p.log",
+        "take_sha256": "2da5f0aabbeeb3929f1aeec670b91dfba3c299a8cb428c9c442c3a28b7c983fc",
+        "archiv": "02-capture/raw/spur6p",
+        "kauf": {
+          "take": "eisern14b",
+          "spielstand_sha256": "2ddfb0ba13cf8221c80db12bf471cd1cfe8353c75c9abd1541f16e2040890a98",
+          "takt": 322,
+          "vorgaenger": 5827,
+          "bezahlt": "225.00000000",
+          "kasse_vorher": "228.12889140",
+          "kasse_nachher": "3.12889140",
+          "aktiv": true
+        }
+      },
+      "schrift/FiraSans-Bold.ttf": {
+        "quelle": "capture/assets/fonts/FiraSans-Bold.ttf",
+        "sha256": "74b477a3e2b7c745e6dac8c01764c8fd82e53763b47ef1eccd24dce36d2ff71f",
+        "bytes": 473876,
+        "lizenz": "SIL OFL 1.1"
+      },
+      "schrift/FiraSans-License.txt": {
+        "quelle": "capture/assets/fonts/FiraSans-License.txt",
+        "sha256": "35ec788cc2563811b2c6547847233f64cf48a8af86f05de6316f431d74937300",
+        "bytes": 4465,
+        "lizenz": "SIL OFL 1.1"
+      },
+      "schrift/QUELLE.md": {
+        "quelle": "capture/assets/fonts/QUELLE.md",
+        "sha256": "54d2e64637c1e8953589140906861c18ad57968bfbed1fcacc975f818fe1358d",
+        "bytes": 507,
+        "lizenz": "SIL OFL 1.1"
+      },
+      "zeichen/atem.svg": {
+        "quelle": "capture/assets/studio/cozy/icons/equipment/atem.svg",
+        "sha256": "014190167b4e266b5f1578d12b594d526ac5048129849cbbe774d48c8b30b75b",
+        "bytes": 24631,
+        "art": "Projekt-SVG",
+        "quelle_bank": "studio/cozy/icons/equipment/raster/atem-48.png",
+        "png_48_sha256": "a822ce412b010f2e586801122c9f415e1f168ba0a8b766c386fe2338c5e2274e",
+        "projektstand": "546b4eb0593f4ee735841e65fee639b0b3eb05a2"
+      },
+      "zeichen/doppel_unkrautbrenner.svg": {
+        "quelle": "capture/assets/studio/cozy/icons/equipment/doppel_unkrautbrenner.svg",
+        "sha256": "daaacd028eaba56e52352b1cae1d206b9cdc5d7b256a5f5680e0797ae5035893",
+        "bytes": 10590,
+        "art": "Projekt-SVG",
+        "quelle_bank": "studio/cozy/icons/equipment/raster/doppel_unkrautbrenner-48.png",
+        "png_48_sha256": "4329eac73a18903981583376fafd2504a9da63579f565235c22c8f8bb9387a22",
+        "projektstand": "546b4eb0593f4ee735841e65fee639b0b3eb05a2"
+      }
+    }
+  },
+  "dateien": [
+    {
+      "pfad": "bearbeitung/beschnitt.jpg",
+      "bytes": 235575,
+      "sha256": "1b9197d6e83cd8114da8adc0fb60c9f07527ae2356a2ed5d78c11e38d0c37311",
+      "pixel": [
+        960,
+        1109
+      ]
+    },
+    {
+      "pfad": "bearbeitung/cover.py",
+      "bytes": 5128,
+      "sha256": "569c20cddc2c5eeed69d2d6109d73f4bfefa6a152b4a6d8d2a67bb0f1f22a6f0"
+    },
+    {
+      "pfad": "bearbeitung/gestaltung.py",
+      "bytes": 5930,
+      "sha256": "1a2aa6b2392c32772595d00ca0d7eaaada59fd79a0589195562e01dd78dfc409"
+    },
+    {
+      "pfad": "bearbeitung/kontakt.jpg",
+      "bytes": 201994,
+      "sha256": "1be9166c6ca4566dbe702cf48295c55530a52ec1ac57105e81b0dd2cf0e02485",
+      "pixel": [
+        960,
+        1086
+      ]
+    },
+    {
+      "pfad": "bearbeitung/layout.json",
+      "bytes": 1301,
+      "sha256": "308342c6a986ca27462da318bf20d23e85f372b474a9e45037ed4a1627c44755"
+    },
+    {
+      "pfad": "bearbeitung/pruefen.py",
+      "bytes": 16847,
+      "sha256": "893a8e5fcf74589c686c99f0264bd904343a7dda8bf66abf8f8f87cff612baf2"
+    },
+    {
+      "pfad": "bearbeitung/quellen.py",
+      "bytes": 8315,
+      "sha256": "e32e50f5778db83af4a0d9cc181abe029ca153a671b431b4ab515decc19551e1"
+    },
+    {
+      "pfad": "bearbeitung/README.md",
+      "bytes": 8946,
+      "sha256": "3975f80962c9d60c051f48adc2d932c20d2583fd6244e8b9d4c1f5b1716969ce"
+    },
+    {
+      "pfad": "bearbeitung/satz.py",
+      "bytes": 4788,
+      "sha256": "0513cb1e9ec40c37834c74792faf8f374fb06ed9bd0718e5b85b1355b63d2464"
+    },
+    {
+      "pfad": "quellen/bilder/spur0p.png",
+      "bytes": 1902784,
+      "sha256": "3e4e896f66e1afc6af55bce279a9e906473660694e6ed4714abac2eb694a4516",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "quellen/bilder/spur6p.png",
+      "bytes": 1956621,
+      "sha256": "73e01402ffcb1ecc98d3291b6fe7a5d58eeeb10f4a8949cc2e6e238abd1c1615",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "quellen/E318/eisplanet-breit-dunkel.svg",
+      "bytes": 9281,
+      "sha256": "3a59034dfdb350579d2a8078a7af88408efd83cd8536480482df12efc14a2d0f"
+    },
+    {
+      "pfad": "quellen/kamera/controls.tsv",
+      "bytes": 330,
+      "sha256": "bda67a4a66f300c872c295bd1a45f7100464fa106ebf11a5ae19bd08a023b6d2"
+    },
+    {
+      "pfad": "quellen/kamera/rail.tsv",
+      "bytes": 307,
+      "sha256": "e2328ff4f26a6c07d681d8f8ce2eece3843e3bbeb2cc3f108c2126ff2746c07f"
+    },
+    {
+      "pfad": "quellen/quellen.json",
+      "bytes": 4633,
+      "sha256": "f561f3c75a62663f3da983df1c8b11e9084a43f8972fbd7a1e7c56333bfbeadd"
+    },
+    {
+      "pfad": "quellen/schrift/FiraSans-Bold.ttf",
+      "bytes": 473876,
+      "sha256": "74b477a3e2b7c745e6dac8c01764c8fd82e53763b47ef1eccd24dce36d2ff71f"
+    },
+    {
+      "pfad": "quellen/schrift/FiraSans-License.txt",
+      "bytes": 4465,
+      "sha256": "35ec788cc2563811b2c6547847233f64cf48a8af86f05de6316f431d74937300"
+    },
+    {
+      "pfad": "quellen/schrift/QUELLE.md",
+      "bytes": 507,
+      "sha256": "54d2e64637c1e8953589140906861c18ad57968bfbed1fcacc975f818fe1358d"
+    },
+    {
+      "pfad": "quellen/zeichen/atem.svg",
+      "bytes": 24631,
+      "sha256": "014190167b4e266b5f1578d12b594d526ac5048129849cbbe774d48c8b30b75b"
+    },
+    {
+      "pfad": "quellen/zeichen/doppel_unkrautbrenner.svg",
+      "bytes": 10590,
+      "sha256": "daaacd028eaba56e52352b1cae1d206b9cdc5d7b256a5f5680e0797ae5035893"
+    },
+    {
+      "pfad": "master/02-spur.ora",
+      "bytes": 3510157,
+      "sha256": "a6c73b87d21e4ce390ac8db5edf5d401588726fe05ccb92e5c947bbade494665"
+    },
+    {
+      "pfad": "master/02-spur.svg",
+      "bytes": 5231011,
+      "sha256": "00b0ba13e2e52cb8027edeb42f6337804ac3781be35fbd3b8a74f3d80945004e"
+    },
+    {
+      "pfad": "intern/02-spur-clean.png",
+      "bytes": 1132207,
+      "sha256": "ef381d7648659348654ba3200d4a360d1855a9ce1370bc1652a4292d0e825ac3",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/02-spur-de-ohne-marke.png",
+      "bytes": 1120418,
+      "sha256": "f9ff13c3f50ddd1ada8b24f698e247ff0fe1a259c864c494bac5b3dea9983dc5",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/02-spur-de.png",
+      "bytes": 1136913,
+      "sha256": "8ad14189dcb4b0eea6cd6de4009c795385300a8c388334b6cc5e450ca3847228",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/02-spur-en-ohne-marke.png",
+      "bytes": 1126562,
+      "sha256": "ff45bf2fc9621144332ca75d63be33e34d023c248b26acdfec8586bcc42e8d81",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/02-spur-en.png",
+      "bytes": 1143139,
+      "sha256": "59d191bf4e8bbfa13f231970e5190501be6680a4e2b098b41e8ce02e59e0ad8f",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "sichtung/02-spur-clean-180.png",
+      "bytes": 56244,
+      "sha256": "f2399af54f2f27ccf37d998eb97997af7faecf03731cbc6175b94028814f74b8",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/02-spur-clean.png",
+      "bytes": 174370,
+      "sha256": "18f2b343b8598a9c3f6a92a571617edbc2a6f76c897c949fd687c2946175af4b",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/02-spur-de-180.png",
+      "bytes": 72613,
+      "sha256": "c6e4e699c05d8b89f8b6df96fecd015fc908c62ebc97b02a02be852226e99533",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/02-spur-de-ohne-marke-180.png",
+      "bytes": 71129,
+      "sha256": "a2240d18ae18a4fb2ad9b1bb658d6b344d665dc28c722de01f10008bea0f0afd",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/02-spur-de-ohne-marke.png",
+      "bytes": 215442,
+      "sha256": "edb0f3590bfc54c1e672cbe1d8ed008c97a482aa650927ad0a750e21bdafe59a",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/02-spur-de.png",
+      "bytes": 221166,
+      "sha256": "ca6f16f478c0f5fb4a77148ccfa7bbaaf454ab3d4e03c05bf3f8a3339148469a",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/02-spur-en-180.png",
+      "bytes": 72018,
+      "sha256": "5451450a3448e0150284e46a1a1b0e9e16e3bbc712c741a15c690ef248e0dddc",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/02-spur-en-ohne-marke-180.png",
+      "bytes": 70559,
+      "sha256": "b86c4db3ba5fad684554c190b4e5d3bba19108590e87d62b18b16df741a13489",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/02-spur-en-ohne-marke.png",
+      "bytes": 213468,
+      "sha256": "c77e49eca53b4586b73a954d6cc2cf51dd7ab174d19a01b71fd208944a93bc6b",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/02-spur-en.png",
+      "bytes": 219083,
+      "sha256": "3b8c70bacf33936b897b203f7c06e0a5143e7dc235fe1a3c4f48fb78c58aee55",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/beschnitt.png",
+      "bytes": 901939,
+      "sha256": "4882cdc844fd9840611ea4388f68183a995046558f8b2491a135d3b95c5536b9",
+      "pixel": [
+        1264,
+        1460
+      ]
+    },
+    {
+      "pfad": "sichtung/kontakt.png",
+      "bytes": 454028,
+      "sha256": "53a921642c7b81573ebf762c9053b2cbfd5ff05261eaf284c1b1eaa7f1e2c9e2",
+      "pixel": [
+        1176,
+        1330
+      ]
+    },
+    {
+      "pfad": "sicher/02-spur-de-bedienung.png",
+      "bytes": 185122,
+      "sha256": "787a4fe526b56530cb12316846d92a871fd047656e24c87dec2d675b4e003654",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sicher/02-spur-de-feed.png",
+      "bytes": 113921,
+      "sha256": "90c2e54b695e02c243b8d6e0a0c246f4232e38e1b191e6359d5831e5255dacb0",
+      "pixel": [
+        270,
+        338
+      ]
+    },
+    {
+      "pfad": "sicher/02-spur-de-quadrat.png",
+      "bytes": 97219,
+      "sha256": "1629bad9ac00f1b935387e799852d30d0bbe1102ec1175df814b4333c5416f95",
+      "pixel": [
+        270,
+        270
+      ]
+    },
+    {
+      "pfad": "sicher/02-spur-de-raster.png",
+      "bytes": 118407,
+      "sha256": "a59377e8456afa7ff1bb575af8c5cc6c4fc3da500f1019f79ffb74e6360ddcc6",
+      "pixel": [
+        270,
+        360
+      ]
+    },
+    {
+      "pfad": "sicher/02-spur-de-sichtfeld.png",
+      "bytes": 184472,
+      "sha256": "d94ef2b704dbad4b4d35e84c15de61a569f5569dd29a8e10c5b9f75732f65a0d",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sicher/02-spur-en-bedienung.png",
+      "bytes": 183063,
+      "sha256": "def5dfe8ffceb58278aad3914904fb3e8113e0f31b89951cdfa81e962dff321f",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sicher/02-spur-en-feed.png",
+      "bytes": 112564,
+      "sha256": "c4477ef12f86d813f09cb6e9ac79152ce50c151dfa95baa84d067374bb234872",
+      "pixel": [
+        270,
+        338
+      ]
+    },
+    {
+      "pfad": "sicher/02-spur-en-quadrat.png",
+      "bytes": 96042,
+      "sha256": "a470a46a01d57a7b5ecf0c6cea5832f2e0355b744f6b9809386461ceee0ad224",
+      "pixel": [
+        270,
+        270
+      ]
+    },
+    {
+      "pfad": "sicher/02-spur-en-raster.png",
+      "bytes": 117402,
+      "sha256": "fa58374a001c6d35f5e241ea6532fd75a31fc4841064d093056250d2cdd23b4a",
+      "pixel": [
+        270,
+        360
+      ]
+    },
+    {
+      "pfad": "sicher/02-spur-en-sichtfeld.png",
+      "bytes": 182576,
+      "sha256": "b8476e65464b03fb905c5b058964c59f3abb721a90b768a1c28d9091dea98591",
+      "pixel": [
+        360,
+        640
+      ]
+    }
+  ]
+}

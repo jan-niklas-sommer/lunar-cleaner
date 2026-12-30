@@ -1,0 +1,91 @@
+{
+  "02-spur": {
+    "title": "Ein Hauch. Dann Feuer.",
+    "type": "Atem und doppelter Unkrautbrenner im Vergleich",
+    "size": [
+      1080,
+      1920
+    ],
+    "safe": [
+      96,
+      269,
+      900,
+      1248
+    ],
+    "logo": [
+      "dunkel",
+      335,
+      287,
+      352
+    ],
+    "de": [
+      "Ein Hauch.",
+      "Dann Feuer."
+    ],
+    "en": [
+      "A breath.",
+      "Then fire."
+    ],
+    "lines": {
+      "de": [
+        [
+          462,
+          535,
+          118,
+          617,
+          "#FFF1CF",
+          4
+        ],
+        [
+          524,
+          676,
+          155,
+          694,
+          "#FFC07B",
+          13
+        ]
+      ],
+      "en": [
+        [
+          453,
+          529,
+          116,
+          602,
+          "#FFF1CF",
+          5
+        ],
+        [
+          515,
+          678,
+          141,
+          642,
+          "#FFC07B",
+          10
+        ]
+      ]
+    },
+    "angle": -3.5,
+    "naht": "M456 -5C579 375 411 710 385 1068S292 1506 312 1924",
+    "unten": 1360,
+    "pfeil": 1061,
+    "versatz": [
+      -303,
+      129,
+      -536
+    ],
+    "subjects": {
+      "Atem": [
+        183,
+        896,
+        295,
+        1033
+      ],
+      "Brenner": [
+        462,
+        737,
+        896,
+        1220
+      ]
+    }
+  }
+}

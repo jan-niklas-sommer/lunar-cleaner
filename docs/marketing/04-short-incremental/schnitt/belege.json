@@ -1,0 +1,98 @@
+{
+  "intro": [
+    {
+      "take": "waage0p",
+      "tool": 0,
+      "first": 250,
+      "last": 280,
+      "count": 2,
+      "new_m2": "0.0199513038"
+    },
+    {
+      "take": "waage6p",
+      "tool": 6,
+      "first": 251,
+      "last": 305,
+      "count": 6,
+      "new_m2": "1.4999986663"
+    }
+  ],
+  "intro_camera": {
+    "controls.tsv": "64667fc7b705c1b290696265bc770cfade857379067154c8987b634d036db7b7",
+    "rail.tsv": "6849049be33ca596aef9d43335c77e4f5cbfc67e93c1d1ecf6fb3d1cad36e811"
+  },
+  "progress": [
+    {
+      "take": "eisern08",
+      "tool": "sturmfeuerzeug",
+      "payment": "9.00",
+      "order_film_frame": 205,
+      "ownership_film_frame": 238,
+      "receipt": "229",
+      "m2": "12.9189877514",
+      "effect": {
+        "take": "docht04",
+        "tool": 3,
+        "first": 703,
+        "last": 779,
+        "count": 15,
+        "new_m2": "0.3374967943"
+      }
+    },
+    {
+      "take": "eisern10",
+      "tool": "bunsenbrenner",
+      "payment": "27.00",
+      "order_film_frame": 372,
+      "ownership_film_frame": 400,
+      "receipt": "312",
+      "m2": "41.7637691605",
+      "effect": {
+        "take": "schwung02",
+        "tool": 4,
+        "first": 251,
+        "last": 329,
+        "count": 14,
+        "new_m2": "0.6999968444"
+      }
+    },
+    {
+      "take": "eisern14b",
+      "tool": "doppel_unkrautbrenner",
+      "payment": "225.00",
+      "order_film_frame": 544,
+      "ownership_film_frame": 566,
+      "receipt": "322",
+      "m2": "341.8288913958",
+      "effect": {
+        "take": "bogen03",
+        "tool": 6,
+        "first": 251,
+        "last": 306,
+        "count": 6,
+        "new_m2": "1.4999987480"
+      }
+    },
+    {
+      "take": "eisern16",
+      "tool": "flammenwerfer",
+      "payment": "500.00",
+      "order_film_frame": 694,
+      "ownership_film_frame": 721,
+      "receipt": "327",
+      "m2": "842.0783731671",
+      "effect": {
+        "take": "wolke01",
+        "tool": 7,
+        "first": 251,
+        "last": 275,
+        "count": 2,
+        "new_m2": "0.9999996864"
+      }
+    }
+  ],
+  "village_camera": {
+    "controls.tsv": "077a26e0a3329d94379fec3f1c679bb9729683ac63130fe67bbb0732d7b9f4a4",
+    "rail.tsv": "5d2f8fbe72d08fe3f9fafff323a02e78e5e83cd1b1fbdb680d552081c8706792"
+  }
+}
