@@ -702,6 +702,11 @@ fn draw(
         )
     } else if page.order == Order::Objects && !page.objects_ready {
         l.text("Objektprüfung ausstehend", "Awaiting object checks")
+    } else if page.count > 0 && !page.can_zoom {
+        l.text(
+            "Belag nur am Kontaktpunkt · keine Bodenfläche",
+            "Local coating only · no ground area",
+        )
     } else {
         l.text(
             "Objekte im Werkzeugbereich · Winkel prüfen",

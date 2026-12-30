@@ -79,12 +79,23 @@ class Integration(unittest.TestCase):
             self.assertEqual(output.read_bytes(), b"edited")
             self.assertFalse(adapter.exists())
 
+    def test_record_and_contact_motion_are_only_available_during_explicit_qa(self):
+        for flags in (["--contact", "building"], ["--contact", "plant"], ["--record"]):
+            with (self.subTest(flags=flags), mock.patch("sys.argv", ["play.py", *flags]),
+                  mock.patch.object(play.subprocess, "run") as call, contextlib.redirect_stderr(io.StringIO()),
+                  self.assertRaises(SystemExit) as exc):
+                play.main()
+            self.assertEqual(exc.exception.code, 2)
+            call.assert_not_called()
+
     def test_play_uses_a_new_private_slot_without_inheriting_session_flags(self):
         with (tempfile.TemporaryDirectory() as name,
               mock.patch("pathlib.Path.home", return_value=Path(name)),
               mock.patch.dict(os.environ, {"FOREST_SESSION_ROLE": "guest",
                                           "FOREST_SESSION_RESUME": "foreign",
                                           "RESTSCANNER_PROOF": "unexpected",
+                                          "RESTSCANNER_CONTACT": "plant",
+                                          "RESTSCANNER_RECORD": "1",
                                           "CARGO_TARGET_DIR": name}),
               mock.patch.object(play.subprocess, "check_output", return_value="9"*40),
               mock.patch.object(play.subprocess, "run") as call):
@@ -99,6 +110,8 @@ class Integration(unittest.TestCase):
                 self.assertNotIn("FOREST_SESSION_RESUME", env)
                 self.assertNotIn("FOREST_SESSION_ROLE", env)
                 self.assertNotIn("RESTSCANNER_PROOF", env)
+                self.assertNotIn("RESTSCANNER_RECORD", env)
+                self.assertNotIn("RESTSCANNER_CONTACT", env)
                 self.assertEqual(env["FOREST_FIELDBOOK_COMPACT_SOLO"], "1")
                 slot = Path(env["FOREST_BOOK_COMPACT_SOLO_SLOT"])
                 self.assertFalse(slot.exists())

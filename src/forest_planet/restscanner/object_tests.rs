@@ -535,6 +535,11 @@ fn real_solid_tie_lod_replacement_and_missing_authority_fail_closed() {
 // The session bridge's replica module is private. Exercise the same source
 // here in isolation, just as forest_global_object_replica_cpu does. No extra
 // production state, sockets, save slot or synthetic guest frost implementation.
+// The newer E249 object adapter also looks up its sibling paging codec
+// through super. Mirror the available transport exports in this test only.
+// On Compact-only sources the codec and the import's users are both absent.
+#[allow(unused_imports)]
+use crate::transport::*;
 #[path = "../global_object_replica.rs"]
 mod replica_under_test;
 
@@ -719,4 +724,60 @@ fn explicit_aim_has_priority_over_background_discovery_and_only_verified_hits_pu
     assert_eq!(f.ground.snapshot(), saved);
     assert_eq!(f.marks.revision(), 1);
     println!("confirmed E281 directed samples={guided} max_per_step={MASK_BUDGET}");
+}
+
+#[test]
+fn label_uses_only_the_matching_resident_and_survives_reranking_without_another_walk() {
+    use crate::{
+        global_decor_stream::{DecorAnchor, DecorResident},
+        layout::{VegetationAnchor, VegetationKind},
+        locale::Language,
+        restscanner::{
+            page::title,
+            survey::{List, Source, Target},
+        },
+    };
+    let mut f = Fixture::new(TREE);
+    let mut finder = ObjectScan::default();
+    for _ in 0..128 {
+        f.step(&mut finder, f.aim);
+        if finder.patches().next().is_some() {
+            break;
+        }
+    }
+    let patch = *finder.patches().next().expect("loaded birch");
+    let row = Target {
+        source: Source::Coating(patch),
+        dir: patch.live_body_point.normalize(),
+        distance_m: patch.distance_m,
+    };
+    let label = |id, kind| DecorResident {
+        lod: DecorLod::Lod0,
+        anchor: DecorAnchor::Vegetation(VegetationAnchor {
+            id: VegetationId(id),
+            kind,
+            direction: row.dir,
+            ground_position: row.dir * f.terrain.radius_m(),
+            yaw_radians: 0.,
+            scale_hint: 1.,
+        }),
+    };
+    let residents = [
+        label(75, VegetationKind::Conifer),
+        label(74, VegetationKind::Birch),
+    ];
+    let base = List {
+        rows: vec![row],
+        ..Default::default()
+    };
+    let mut first = base.clone();
+    first.describe(&List::default(), residents.iter());
+    assert_eq!(title(first.rows[0], Language::De), "Birke");
+    let mut next = base;
+    next.describe(
+        &first,
+        std::iter::from_fn(|| panic!("no repeat index traversal")),
+    );
+    assert_eq!(title(next.rows[0], Language::En), "Birch");
+    assert_eq!(row.key(), next.rows[0].key());
 }

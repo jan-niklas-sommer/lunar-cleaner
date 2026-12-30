@@ -277,6 +277,50 @@ impl List {
         }
         list
     }
+    /// Read the immutable type from the existing E244 presentation. Reuse
+    /// resolved names on re-ranking. At most one bounded resident pass when
+    /// newly encountered IDs enter the shortlist. A missing type is optional.
+    pub fn describe<'a>(
+        &mut self,
+        previous: &Self,
+        residents: impl Iterator<Item = &'a crate::global_decor_stream::DecorResident>,
+    ) {
+        use crate::global_decor_stream::DecorAnchor;
+        let mut wanted = Vec::new();
+        for (i, target) in self.rows.iter_mut().enumerate() {
+            let Source::Coating(o) = &mut target.source else {
+                continue;
+            };
+            if !matches!(o.site.id, DecorId::Vegetation(_)) {
+                continue;
+            }
+            if let Some(known) = previous.rows.iter().find_map(|prev| match prev.source {
+                Source::Coating(prev) if prev.site.id == o.site.id => Some(prev.vegetation),
+                _ => None,
+            }) {
+                o.vegetation = known;
+            } else {
+                wanted.push((o.site.id, i));
+            }
+        }
+        if wanted.is_empty() {
+            return;
+        }
+        for r in residents.take(super::chart::MAX_LOCAL_DECOR) {
+            if let DecorAnchor::Vegetation(v) = &r.anchor
+                && let Some(index) = wanted.iter().position(|(id, _)| *id == r.id())
+            {
+                let (_, i) = wanted.swap_remove(index);
+                if let Source::Coating(o) = &mut self.rows[i].source {
+                    o.vegetation = Some(v.kind);
+                }
+                if wanted.is_empty() {
+                    break;
+                }
+            }
+        }
+    }
+
     /// An explicit user aim substitutes the sector representative, even
     /// if that sector fell outside the unpinned shortlist. Never add child
     /// work to a parent row or change the number of confirmed sectors.

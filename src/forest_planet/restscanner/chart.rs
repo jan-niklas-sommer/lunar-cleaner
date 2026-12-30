@@ -18,6 +18,7 @@ use bevy::{
 use std::borrow::Borrow;
 
 pub const SIDE: usize = 432;
+pub const MAX_LOCAL_DECOR: usize = 4096;
 const C: f32 = SIDE as f32 * 0.5;
 const R: f32 = C - 19.;
 const GRID: usize = 41;
@@ -226,7 +227,7 @@ impl Chart {
         if self.view.detail.is_none() {
             // Published local decor, not an iteration of the planetary graph.
             let mut forest = Vec::new();
-            for entry in local.take(if self.view.remote { 0 } else { 4096 }) {
+            for entry in local.take(if self.view.remote { 0 } else { MAX_LOCAL_DECOR }) {
                 match &entry.borrow().anchor {
                     DecorAnchor::Road(road) => {
                         let a = self.view.point(road.start);

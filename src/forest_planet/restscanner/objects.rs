@@ -57,6 +57,9 @@ pub struct ObjectScanWork {
 pub struct ObjectPatch {
     /// Stable owner and undeformed location. Use site.id for labels/selection.
     pub site: ObjectFrostSite,
+    /// Optional E244 display metadata from the matching resident. Never
+    /// derive this from a rendered mesh name or use it for contact logic.
+    pub vegetation: Option<crate::layout::VegetationKind>,
     /// Last exact hit in absolute body space. Never a render-local origin.
     pub live_body_point: DVec3,
     /// Continuous confirmed amount at this one site. Neither area nor a
@@ -685,6 +688,7 @@ impl ObjectScan {
                         let found = Located {
                             patch: ObjectPatch {
                                 site: hit.site,
+                                vegetation: None,
                                 live_body_point: hit.live_body_point,
                                 coverage,
                                 distance_m,

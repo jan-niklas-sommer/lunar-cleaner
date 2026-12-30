@@ -97,6 +97,19 @@ pub fn area(lang: Language, m: f64) -> String {
     format!("{} {u}", lang.plain_decimal(n, d))
 }
 
+fn plant_label(kind: Option<crate::layout::VegetationKind>, l: Language) -> &'static str {
+    use crate::layout::VegetationKind::*;
+    match kind {
+        Some(Conifer) => l.text("Nadelbaum", "Conifer"),
+        Some(Broadleaf) => l.text("Laubbaum", "Broadleaf tree"),
+        Some(Birch) => l.text("Birke", "Birch"),
+        Some(Deadwood) => l.text("Totholz", "Deadwood"),
+        Some(ShorePlant) => l.text("Uferpflanze", "Shore plant"),
+        Some(AridRock) => l.text("Fels", "Rock"),
+        Some(_) => l.text("Pflanze", "Plant"),
+        None => l.text("Baum oder Pflanze", "Tree or plant"),
+    }
+}
 pub fn title(t: Target, l: Language) -> &'static str {
     match t.source {
         Source::Soil(p) if p.exact.is_some() => l.text("Zielzelle", "Target cell"),
@@ -105,7 +118,7 @@ pub fn title(t: Target, l: Language) -> &'static str {
         Source::Soil(_) => l.text("Schneefeld", "Snowfield"),
         Source::Coating(o) => match o.site.id {
             DecorId::Building(_) => l.text("Gebäude", "Building"),
-            DecorId::Vegetation(_) => l.text("Baum oder Pflanze", "Tree or plant"),
+            DecorId::Vegetation(_) => plant_label(o.vegetation, l),
             _ => l.text("Objekt", "Object"),
         },
     }
@@ -129,18 +142,23 @@ pub fn effort(l: Language, t: Target, rate: Option<ToolRate>) -> String {
         format!("~{} h", l.plain_decimal(s / 3600., 1))
     }
 }
+fn coating(coverage: f32, l: Language) -> String {
+    if coverage == 1. {
+        return l.text("Voller Belag", "Full coating").into();
+    }
+    let unit = l.text("Belag", "coating");
+    if coverage < 0.01 {
+        return format!("<1 % {unit}");
+    }
+    format!("{} % {unit}", (coverage * 100.).floor() as u32)
+}
 fn item(t: Target, rate: Option<ToolRate>, l: Language) -> String {
     match t.source {
         Source::Soil(p) => format!("{}   ·   {}", area(l, p.area_m2), effort(l, t, rate)),
         Source::Coating(o) => {
-            let f = if o.coverage < 0.01 {
-                "<1".into()
-            } else {
-                format!("{}", (o.coverage * 100.).floor() as u32)
-            };
             format!(
-                "{f} % {}   ·   {}",
-                l.text("Belag", "coating"),
+                "{}   ·   {}",
+                coating(o.coverage, l),
                 l.text("Winkel prüfen", "Check angle")
             )
         }
@@ -195,6 +213,11 @@ impl Page {
                 .rows
                 .iter()
                 .any(|t| matches!(t.source, Source::Soil(_)));
+        let sectors = if list.sectors == 1 {
+            l.text("Sektor", "sector")
+        } else {
+            l.text("Sektoren", "sectors")
+        };
         self.context = if list.limited {
             l.text(
                 "Suche begrenzt · Bereich verkleinern",
@@ -208,7 +231,7 @@ impl Page {
             format!(
                 "{} {}   ·   {}",
                 list.sectors,
-                l.text("Sektoren", "sectors"),
+                sectors,
                 l.text("Fernansicht", "Remote view")
             )
         } else if self.route {
@@ -222,7 +245,11 @@ impl Page {
                 format!(
                     "{} {}   ·   {}",
                     self.route_count,
-                    l.text("Stationen", "stops"),
+                    if self.route_count == 1 {
+                        l.text("Station", "stop")
+                    } else {
+                        l.text("Stationen", "stops")
+                    },
                     l.text("Weg unsicher", "Tentative path")
                 )
             }
@@ -230,9 +257,13 @@ impl Page {
             format!(
                 "{} {}   ·   {} {}",
                 list.sectors,
-                l.text("Sektoren", "sectors"),
+                sectors,
                 list.objects,
-                l.text("Objekte", "objects")
+                if list.objects == 1 {
+                    l.text("Objekt", "object")
+                } else {
+                    l.text("Objekte", "objects")
+                }
             )
         };
         self.lines = rows
@@ -373,6 +404,44 @@ pub fn thawed_percent(frost: u8) -> u16 {
 mod tests {
     use super::*;
     use crate::thaw::FULL_FROST;
+
+    #[test]
+    fn single_contacts_read_as_local_frost_and_never_as_completion() {
+        let mut p = Page::default();
+        let list = List {
+            sectors: 1,
+            objects: 1,
+            settled: true,
+            ..Default::default()
+        };
+        for l in [Language::De, Language::En] {
+            p.lang = l;
+            p.route = false;
+            p.fill(&[], &list, None, None);
+            assert_eq!(
+                p.context,
+                l.text("1 Sektor   ·   1 Objekt", "1 sector   ·   1 object")
+            );
+            p.route = true;
+            p.route_count = 1;
+            p.fill(&[], &list, None, None);
+            assert_eq!(
+                p.context,
+                l.text(
+                    "1 Station   ·   Weg unsicher",
+                    "1 stop   ·   Tentative path"
+                )
+            );
+            assert_eq!(coating(1., l), l.text("Voller Belag", "Full coating"));
+            assert!(coating(0.99999994, l).starts_with("99 %"));
+            assert!(coating(0.01, l).starts_with("1 %"));
+            assert!(coating(0.000024422148, l).starts_with("<1 %"));
+            assert_eq!(
+                plant_label(Some(crate::layout::VegetationKind::Conifer), l),
+                l.text("Nadelbaum", "Conifer")
+            );
+        }
+    }
 
     #[test]
     fn percentages_and_units_do_not_hide_the_last_quantum() {

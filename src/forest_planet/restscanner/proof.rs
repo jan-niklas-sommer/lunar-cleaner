@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 use std::{env, fs};
 use thaw::{FULL_FROST, FrostCell};
 
+#[path = "approach.rs"]
+mod approach;
 #[path = "recording.rs"]
 mod recording;
 
@@ -79,6 +81,7 @@ pub(super) fn install(app: &mut App) -> Result<(), String> {
     app.insert_resource(Proof {
         out,
         frames,
+        walk: approach::Walk::from_env()?,
         slot,
         size,
         initial,
@@ -118,6 +121,9 @@ enum Step {
     Loading,
     Acquire,
     Panorama,
+    Approach,
+    ObjectPulse,
+    ObjectPage,
     Look,
     Before,
     Press,
@@ -177,6 +183,7 @@ struct Proof {
     aim: Option<Aim>,
     paid: Option<f64>,
     frames: Option<recording::Frames>,
+    walk: Option<approach::Walk>,
     timings: Vec<u128>,
     report: String,
 }
@@ -560,7 +567,41 @@ impl Proof {
                 // Warm the actual material and ground pipelines before the
                 // paired captures. Record the normal player perspective too.
                 if self.stable(captured, 100) && self.since.elapsed() > Duration::from_secs(3) {
-                    self.take(world, "00-einstieg.png", Look);
+                    self.take(
+                        world,
+                        "00-einstieg.png",
+                        if self.walk.is_some() { Approach } else { Look },
+                    );
+                }
+            }
+            Approach => {
+                if !captured {
+                    return Err("no ordinary foot control for approach");
+                }
+                approach::step(self, world)?;
+            }
+            ObjectPulse => {
+                if let Some((distance, coverage)) = approach::contact(self, world)
+                    && s.visible
+                    && s.pulse
+                    && self.since.elapsed() > Duration::from_millis(650)
+                {
+                    self.report.push_str(&format!(
+                        "object_first_hit_m={distance:.6} coverage={coverage:.9}\n"
+                    ));
+                    self.take(world, "10-objektpuls.png", MapKey);
+                } else if self.since.elapsed() > Duration::from_secs(5) {
+                    return Err("no confirmed object focus during pulse");
+                }
+            }
+            ObjectPage => {
+                if self.stable(
+                    local
+                        && world.resource::<super::Page>().order == super::Order::Objects
+                        && approach::contact(self, world).is_some(),
+                    6,
+                ) {
+                    self.take(world, "11-objektkarte.png", Back);
                 }
             }
             Look => {
@@ -636,7 +677,17 @@ impl Proof {
             OpenPage => self.press(world, KeyCode::KeyV, Overview),
             Overview => {
                 if self.stable(local && !s.detail, 6) {
-                    self.take(world, "04-feldbuch.png", ZoomKey);
+                    if self.walk.is_some() {
+                        let after =
+                            if world.resource::<super::Page>().order == super::Order::Remnants {
+                                Overview
+                            } else {
+                                ObjectPage
+                            };
+                        self.press(world, KeyCode::Tab, after);
+                    } else {
+                        self.take(world, "04-feldbuch.png", ZoomKey);
+                    }
                 }
             }
             ZoomKey => self.press(world, KeyCode::KeyZ, Detail),
@@ -763,7 +814,11 @@ impl Proof {
                 if !absent(&self.slot) {
                     return Err("unexpected checkpoint write");
                 }
-                if self.paid.is_none() {
+                if self.walk.is_some() {
+                    if seq != 0 || area != 0. || self.paid.is_some() {
+                        return Err("approach affected authority");
+                    }
+                } else if self.paid.is_none() {
                     return Err("missing confirmed paid frontier");
                 }
                 if let Some(clip) = &self.frames {

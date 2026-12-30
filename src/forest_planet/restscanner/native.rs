@@ -741,6 +741,7 @@ impl Scanner {
                 self.order,
                 centre.local(),
             );
+            list.describe(&self.list, decor.decor().residents());
             if let Some(cell) = self.point
                 && list
                     .select_cell(scan, surface, pose, cell, centre.local())
@@ -980,12 +981,14 @@ impl Scanner {
                 book::area(l, p.sector_m2),
                 l.text("Zeit bei idealem Treffer", "Ideal tool time")
             )
-        } else {
+        } else if target.is_some() {
             l.text(
-                "Blickwinkel am Objekt prüfen",
-                "Check the angle on the object",
+                "Peilung beim Schließen der Karte",
+                "Bearing when the map closes",
             )
             .into()
+        } else {
+            String::new()
         };
         page.selected = self.index();
         page.fill(self.shown(), &self.list, rate, page.chart.then_some(window));

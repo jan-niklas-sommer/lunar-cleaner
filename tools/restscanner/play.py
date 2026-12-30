@@ -139,6 +139,7 @@ def main() -> int:
     p.add_argument("--built", type=Path, help="Run an already-built scanner executable")
     p.add_argument("--proof", type=Path, help="New directory for an isolated native QA run")
     p.add_argument("--record", action="store_true", help="Also capture a timed, silent Bevy frame sequence during --proof")
+    p.add_argument("--contact", choices=("building", "plant"), help="Instead of the breath, walk to a loaded surface in --proof")
     p.add_argument("--wide", action="store_true", help="Ultrawide QA window")
     p.add_argument("--english", action="store_true", help="English QA run")
     p.add_argument("--filter", default="restscanner::", help="Cargo test filter")
@@ -168,6 +169,8 @@ def main() -> int:
     env["FOREST_ASSET_ROOT"] = str(ROOT / "assets")
     env["FOREST_FIELDBOOK"] = "1"
     env["FOREST_FIELDBOOK_COMPACT_SOLO"] = "1"
+    if args.contact and not args.proof:
+        p.error("--contact requires --proof")
     if args.record and not args.proof:
         p.error("--record requires --proof")
     if mode != "run" and (args.proof or args.built):
@@ -212,6 +215,8 @@ def main() -> int:
             env["RESTSCANNER_WIDE"] = "1"
         if args.proof:
             env["RESTSCANNER_PROOF"] = str(args.proof.resolve())
+            if args.contact:
+                env["RESTSCANNER_CONTACT"] = args.contact
             if args.record:
                 env["RESTSCANNER_RECORD"] = "1"
             if args.english:
