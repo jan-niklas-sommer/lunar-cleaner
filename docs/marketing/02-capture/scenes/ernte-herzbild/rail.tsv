@@ -1,0 +1,4 @@
+# Compact, first02, korn, 30 fps, CROUCH 1, FOLLOW 0
+# One fixed 16:9 camera. Native 3840x2160 frames 480 and 600.
+# ready_frame eye_X eye_Y eye_Z aim_X aim_Y aim_Z vertical_FOV
+1 4.679 0.431 -19.969 4.691 -0.990 -19.550 35.8

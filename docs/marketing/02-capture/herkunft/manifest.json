@@ -1,0 +1,66 @@
+{
+  "ticket": "E311",
+  "pfad": "02-capture/herkunft",
+  "beleg": "befund.json",
+  "status": "nur intern",
+  "bildbeispiele": 28,
+  "freigabe": false,
+  "dateien": {
+    "README.md": {
+      "bytes": 11323,
+      "sha256": "a9fc8d768bb99729b53e382ae270064b06c4276094ec7e1793e1fd84c979d79e"
+    },
+    "abweichungen.csv": {
+      "bytes": 19286,
+      "sha256": "1b171ad0f24c59a7d04a6f2329d0c780d4482ffa064323dbe8f7b7b98f060344"
+    },
+    "befund.json": {
+      "bytes": 7704,
+      "sha256": "798fb274556dc3f6df9eee5c32154838dbf061fd757673062af419df75f1c5a5"
+    },
+    "bildverweise.csv": {
+      "bytes": 2257960,
+      "sha256": "8636ee097dfba328429a204b2200a7941221d1a2cff96ab61dd0b1a32a528108"
+    },
+    "dateien.csv": {
+      "bytes": 779056,
+      "sha256": "84b326f658f7d4def1ebc562774701481ec8f049811e8f278df874d3ac6f792b"
+    },
+    "gruppen.csv": {
+      "bytes": 8739,
+      "sha256": "32903a0ccae0ae0b9eee80d2e5893a315f542aae268a9aab52c38bb0c8517a41"
+    },
+    "haus-und-katze.json": {
+      "bytes": 61551,
+      "sha256": "b35404c21dc9bad3bf6ea6396671470f9726ce371277134184025adc022a6459"
+    },
+    "lizenz/FiraMono-License.txt": {
+      "bytes": 4386,
+      "sha256": "587dd9548304fd421cd254f7550bd101c1250ffc95417f2f7f92d55b44ecbe53"
+    },
+    "lizenz/FiraSans-License.txt": {
+      "bytes": 4372,
+      "sha256": "ce5303dcecb360dab738cc93ecf5d1483855f9fc9347938cc1949beb0eb132b7"
+    },
+    "lizenz/QUELLE.md": {
+      "bytes": 496,
+      "sha256": "c6cf807f74167c3e1074f1e1418a32b419b7493466ac13c3578d36f58e24778d"
+    },
+    "motive.csv": {
+      "bytes": 13161,
+      "sha256": "dc667c2077ff436567041e0784ccc93b10a7a44e32758263b75b3e29146632c7"
+    },
+    "pruefen.py": {
+      "bytes": 22218,
+      "sha256": "256756f1b0ffe2df51bebf4077421ec82b3b97bf183b3ad295d0fdca82709367"
+    },
+    "textbelege.json": {
+      "bytes": 84493,
+      "sha256": "229a3833722eb20d39d27b71a71a056462ae5ff16647f245ec3f7f58a1728538"
+    },
+    "zuordnung.py": {
+      "bytes": 12391,
+      "sha256": "6b7103ffdd490f9ffce1b1bff613ba1504afdf0aea2b299be0182be650bbbca7"
+    }
+  }
+}

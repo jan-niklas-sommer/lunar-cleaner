@@ -1,0 +1,307 @@
+{
+  "schema": 1,
+  "take": "zwei03",
+  "profile": "V12",
+  "host": {
+    "fieldbook_page": "Host",
+    "seed": 42,
+    "radius_m": 2000,
+    "config": [
+      1920,
+      1080,
+      30
+    ],
+    "plan": {
+      "hut": "fishing_hut",
+      "slot": 3,
+      "approach_s": 7.398
+    },
+    "first_opposite_view_frame": 1042,
+    "opposite_view_s": 2.0,
+    "observations": 45,
+    "visible_model_observations": 45,
+    "host_economy_records": 977,
+    "wait_log_entries": {
+      "native_ready": 2,
+      "compact_sidestep": 1,
+      "partner_clock": 4
+    },
+    "diagnostics": {
+      "backpressure_mentions": 0,
+      "error_mentions": 0,
+      "gamepad_mapping": 1,
+      "other_warnings": 0,
+      "unsupported_or_deferred": 0
+    },
+    "images": {
+      "first": 481,
+      "last": 1457,
+      "decoded": 977,
+      "missing": 0,
+      "ordered_png_sha256": "e1bc868b68003b3e03591398bf68a43b3a95075d5aa4dc86a0665bf282c8daf0",
+      "approach": {
+        "adjacent_pairs": 221,
+        "byte_identical_pairs": 3
+      },
+      "doorway": {
+        "first": 1333,
+        "frames": 125,
+        "different_file_hashes": 1,
+        "peak_mean_gray_difference": 0.0
+      },
+      "downward_interval": {
+        "first": 900,
+        "last": 1020,
+        "max_center_gray_std": 2.3869,
+        "peak_frame": 1020
+      }
+    }
+  },
+  "guest": {
+    "fieldbook_page": "Invite",
+    "seed": 42,
+    "radius_m": 2000,
+    "config": [
+      1920,
+      1080,
+      30
+    ],
+    "plan": {
+      "hut": "fishing_hut",
+      "slot": 3,
+      "approach_s": 7.398
+    },
+    "first_opposite_view_frame": 708,
+    "opposite_view_s": 1.567,
+    "observations": 45,
+    "visible_model_observations": 45,
+    "host_economy_records": 0,
+    "wait_log_entries": {
+      "native_ready": 1,
+      "compact_sidestep": 1,
+      "partner_clock": 4
+    },
+    "diagnostics": {
+      "backpressure_mentions": 0,
+      "error_mentions": 0,
+      "gamepad_mapping": 1,
+      "other_warnings": 0,
+      "unsupported_or_deferred": 0
+    },
+    "images": {
+      "first": 282,
+      "last": 1268,
+      "decoded": 987,
+      "missing": 0,
+      "ordered_png_sha256": "c3b422535a980779b2c72d080404ac273b343cbccc534da3a7bdddc3c7958176",
+      "approach": {
+        "adjacent_pairs": 227,
+        "byte_identical_pairs": 135
+      },
+      "doorway": {
+        "first": 1147,
+        "frames": 122,
+        "different_file_hashes": 5,
+        "peak_mean_gray_difference": 1.5432e-05
+      },
+      "downward_interval": {
+        "first": 780,
+        "last": 900,
+        "max_center_gray_std": 1.0398,
+        "peak_frame": 900
+      }
+    }
+  },
+  "same_hut_inventory_and_plan": true,
+  "world_sha256": "303ff3042078950dc80b98fd60438e614bc4d62041eee48997c891a1340d2fd0",
+  "matching_sampled_sequences": [
+    0,
+    1,
+    3,
+    4,
+    5,
+    6,
+    8,
+    10,
+    11,
+    12,
+    13
+  ],
+  "world_mask_sequence_area_and_crossed_positions_match": 8,
+  "shared": [
+    {
+      "cue": "first_breath",
+      "host_frame": 481,
+      "guest_frame": 282,
+      "sequence": 0,
+      "confirmed_m2": 0.0,
+      "mask_sha256": "3825152a264d2b5501eaa5ecd4dbcc2add71e86bbece147aeb7fc0e74a33126b"
+    },
+    {
+      "cue": "lift",
+      "host_frame": 590,
+      "guest_frame": 396,
+      "sequence": 4,
+      "confirmed_m2": 0.0155087042,
+      "mask_sha256": "42ec0bb20d9f838bb9bae18bb29f2641bee5d9bb09ffd2fc1f5d6e555685fcf9"
+    },
+    {
+      "cue": "two_paths",
+      "host_frame": 654,
+      "guest_frame": 457,
+      "sequence": 4,
+      "confirmed_m2": 0.0155087042,
+      "mask_sha256": "42ec0bb20d9f838bb9bae18bb29f2641bee5d9bb09ffd2fc1f5d6e555685fcf9"
+    },
+    {
+      "cue": "two_patches",
+      "host_frame": 876,
+      "guest_frame": 685,
+      "sequence": 4,
+      "confirmed_m2": 0.0155087042,
+      "mask_sha256": "42ec0bb20d9f838bb9bae18bb29f2641bee5d9bb09ffd2fc1f5d6e555685fcf9"
+    },
+    {
+      "cue": "meet",
+      "host_frame": 1108,
+      "guest_frame": 921,
+      "sequence": 13,
+      "confirmed_m2": 0.095317314,
+      "mask_sha256": "f27d0b6e166a0f5cfd1f2732b08471de3740caee427d886667e40cc7ee9ef841"
+    },
+    {
+      "cue": "pull_back",
+      "host_frame": 1227,
+      "guest_frame": 1039,
+      "sequence": 13,
+      "confirmed_m2": 0.095317314,
+      "mask_sha256": "f27d0b6e166a0f5cfd1f2732b08471de3740caee427d886667e40cc7ee9ef841"
+    },
+    {
+      "cue": "doorway",
+      "host_frame": 1333,
+      "guest_frame": 1147,
+      "sequence": 13,
+      "confirmed_m2": 0.095317314,
+      "mask_sha256": "f27d0b6e166a0f5cfd1f2732b08471de3740caee427d886667e40cc7ee9ef841"
+    },
+    {
+      "cue": "final",
+      "host_frame": 1457,
+      "guest_frame": 1268,
+      "sequence": 13,
+      "confirmed_m2": 0.095317314,
+      "mask_sha256": "f27d0b6e166a0f5cfd1f2732b08471de3740caee427d886667e40cc7ee9ef841"
+    }
+  ],
+  "billing": {
+    "actors": [
+      {
+        "actor": 0,
+        "count": 6,
+        "patch_count": 4,
+        "area_m2": 0.0554123753,
+        "euros": 0.0554123753
+      },
+      {
+        "actor": 1,
+        "count": 4,
+        "patch_count": 4,
+        "area_m2": 0.0399049388,
+        "euros": 0.0399049388
+      }
+    ],
+    "only_positive_records": true,
+    "columns": [
+      "host_frame",
+      "sequence",
+      "actor",
+      "added_m2",
+      "paid_total_m2",
+      "credited_euros"
+    ],
+    "receipts": [
+      [
+        481,
+        1,
+        0,
+        0.0099780642,
+        0.0099780642,
+        0.0099780642
+      ],
+      [
+        512,
+        2,
+        0,
+        0.00553064,
+        0.0155087042,
+        0.00553064
+      ],
+      [
+        900,
+        5,
+        0,
+        0.0099762405,
+        0.0254849447,
+        0.0099762405
+      ],
+      [
+        931,
+        6,
+        0,
+        0.0099751209,
+        0.0354600657,
+        0.0099751209
+      ],
+      [
+        962,
+        7,
+        0,
+        0.0099763428,
+        0.0454364084,
+        0.0099763428
+      ],
+      [
+        967,
+        8,
+        1,
+        0.0099770779,
+        0.0554134863,
+        0.0099770779
+      ],
+      [
+        993,
+        9,
+        0,
+        0.0099759669,
+        0.0653894532,
+        0.0099759669
+      ],
+      [
+        1027,
+        11,
+        1,
+        0.0099754136,
+        0.0753648668,
+        0.0099754136
+      ],
+      [
+        1059,
+        12,
+        1,
+        0.009974866,
+        0.0853397328,
+        0.009974866
+      ],
+      [
+        1090,
+        13,
+        1,
+        0.0099775813,
+        0.095317314,
+        0.0099775813
+      ]
+    ],
+    "final_host_balance_euros": 0.09531731
+  }
+}

@@ -1,0 +1,5 @@
+# Compact, first02, korn, 30 fps, CROUCH 1, FOLLOW 0
+# 120-frame camera move. Export frames 480 through 599 at native 16:9.
+# ready_frame eye_X eye_Y eye_Z aim_X aim_Y aim_Z vertical_FOV
+428 4.610 1.392 -20.510 4.685 -0.990 -19.461 38.4
+548 4.686 0.434 -19.922 4.690 -0.990 -19.555 35.6

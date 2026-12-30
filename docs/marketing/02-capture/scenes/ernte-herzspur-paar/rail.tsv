@@ -1,0 +1,4 @@
+# Compact, first02, korn, 30 fps, CROUCH 1, FOLLOW 0
+# A fixed optical axis for the two native 3840x2160 gallery originals at frames 480 and 600.
+# ready_frame eye_X eye_Y eye_Z aim_X aim_Y aim_Z vertical_FOV
+1 3.256 0.237 -20.655 3.241 -1.211 -20.247 36.2

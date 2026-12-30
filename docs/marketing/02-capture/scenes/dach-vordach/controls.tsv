@@ -1,0 +1,19 @@
+# Compact first02, 30 fps. Walk clear of the doorway, turn round the end of the shed.
+# ready_frame forward right yaw_per_frame pitch heat sprint
+1 0 0 0 -0.070 0 0
+11 -0.83037069108 -0.54379785383 0 -0.070 0 0
+110 -0.00029461420 -0.97622605366 0 -0.070 0 0
+129 0 0 0.030475 0.170 0 0
+147 0 0 0 0.170 0 0
+# Start below the canopy. Release before traversing the intervening wall.
+164 0 0 0 0.490 1 0
+173 0 0 -0.034115 0.360 0 0
+187 0 0 0 0.587 1 0
+193 0 0 0.035500 0.745 0 0
+207 0 0 -0.032000 0.745 1 0
+239 0 0 0 0.881 1 0
+243 0 0 0.032000 0.881 1 0
+275 0 0 0 0.965 1 0
+278 0 0 -0.032000 0.965 1 0
+310 0 0 0 0.965 0 0
+354 0 0 0 0.965 0 0

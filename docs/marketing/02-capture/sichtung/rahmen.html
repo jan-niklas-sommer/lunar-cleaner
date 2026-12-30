@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src '@@JS_HASH@@'; style-src '@@CSS_HASH@@'; media-src 'self' file:; connect-src 'none'; img-src data:; font-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Eisplanet · Filmsichtung</title>
+<style>@@CSS@@</style>
+</head>
+<body>
+<header class="mast">
+  <div class="brand">
+    <svg viewBox="0 0 94 78" aria-hidden="true">
+      <path d="M66 27Q54 16 35 19C13 23 7 47 20 64Q31 76 48 73Q76 70 76 43L74 34Z" fill="#ffefcd"/>
+      <path d="M22 60C35 44 61 46 72 35Q78 69 44 71Q31 71 22 60Z" fill="#acd5b7"/>
+      <path d="M23 56Q38 43 53 45T83 34" fill="none" stroke="#15474a" stroke-width="4" stroke-linecap="round"/>
+      <path d="M27 42L34 28L39 35L46 22L57 38L39 37L43 43Z" fill="#215456"/>
+      <path d="M66 36Q59 21 47 14M65 34Q64 17 75 10" fill="none" stroke="#f8ad6b" stroke-width="4" stroke-linecap="round"/>
+      <path d="M63 24Q49 24 44 6Q62 5 63 24M66 22Q66 5 86 3Q84 22 66 22" fill="#f3a965"/>
+      <path d="M24 33C-9 54 7 59 44 54Q90 47 86 36Q84 32 78 32" fill="none" stroke="#f3a965" stroke-width="4" stroke-linecap="round"/>
+    </svg>
+    <div><h1 data-i="brand">Filmsichtung</h1><p data-i="subtitle">Interne Vorabexporte • Eisplanet ist Arbeitstitel</p></div>
+  </div>
+  <div class="utilities">
+    <button type="button" class="quiet" id="help" data-label="keys" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h1m3 0h1m3 0h1m3 0h.2M6 12h1m3 0h1m3 0h1m3 0h.2M9 15h6"/></svg>
+      <span data-i="keys">Tasten</span>
+    </button>
+    <button type="button" class="quiet" id="language" data-i="language">English</button>
+  </div>
+</header>
+<noscript>Für die lokale Filmsichtung bitte JavaScript aktivieren. Enable JavaScript for local playback.</noscript>
+<main>
+  <nav class="shelf" data-label="library">
+    <div class="navhead"><h2 data-i="library">Filme</h2><span id="amount"></span></div>
+    <div id="films" class="choices"></div>
+    <section id="otherArea" class="apart" hidden><h2 data-i="other">Interne Studien</h2><div id="other" class="choices"></div></section>
+    <section id="studyArea" class="apart" hidden>
+      <h2 data-i="study">Wohnraumstudie</h2>
+      <p data-i="separate">Separater Innenraum. Keine reguläre Runde. Kein Store-Einsatz.</p>
+      <div id="study" class="choices"></div>
+    </section>
+  </nav>
+
+  <section class="work" id="work" data-label="work">
+    <div class="heading">
+      <div><p class="eyebrow" id="groupName"></p><h2 id="current" aria-live="polite"></h2></div>
+      <div class="switches">
+        <div id="format" class="seg" role="group" data-label="format"></div>
+        <div id="variants" class="seg" role="group" data-label="variant"></div>
+        <div id="editions" class="seg" role="group" data-label="edition"></div>
+      </div>
+    </div>
+    <div id="alert" role="note" hidden></div>
+    <div id="desk" class="desk">
+      <div id="screen" class="screen">
+        <video id="film" playsinline muted preload="auto" disablepictureinpicture data-label="work"></video>
+        <div id="zone" aria-hidden="true" hidden></div>
+      </div>
+      <p id="problem" role="status" hidden></p>
+    </div>
+    <div class="transport">
+      <div id="ruler">
+        <div id="markers" aria-hidden="true"></div>
+        <input type="range" id="seek" min="0" max="0" step="1" value="0" data-label="seek">
+      </div>
+      <div class="buttons">
+        <div class="row arrows">
+          <button type="button" id="first" data-label="first" aria-keyshortcuts="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M19 5L8 12l11 7z"/></svg></button>
+          <button type="button" id="prev" data-label="prev" aria-keyshortcuts="ArrowLeft"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <button type="button" id="play" data-label="play" aria-keyshortcuts="Space">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path class="start" d="M7 4L20 12 7 20Z"/><path class="pause" d="M7 5h3v14H7zM14 5h3v14h-3z"/></svg>
+          </button>
+          <button type="button" id="next" data-label="next" aria-keyshortcuts="ArrowRight"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button type="button" id="last" data-label="last" aria-keyshortcuts="End"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v14M5 5l11 7-11 7z"/></svg></button>
+        </div>
+        <div class="counter"><output id="clock">00:00:00</output><small id="count"></small></div>
+        <div class="row checks">
+          <button type="button" id="mute" aria-keyshortcuts="M" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l5 6m0-6-5 6" class="off"/><path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 6q6 6 0 12" class="on"/></svg><span data-i="mute">Stumm</span></button>
+          <button type="button" id="phone" aria-keyshortcuts="P" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 18h4"/></svg><span data-i="phone">Telefon</span></button>
+          <button type="button" id="mask" aria-keyshortcuts="S" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg><span data-i="mask">Maske</span></button>
+        </div>
+      </div>
+      <p id="measure" hidden></p>
+    </div>
+  </section>
+
+  <aside class="notes" data-label="notes">
+    <div class="navhead"><h2 data-i="notes">Schnittbuch</h2><span id="rate"></span></div>
+    <p id="formatInfo"></p>
+    <div id="noteModes" role="group" class="noteModes" data-label="notes">
+      <button type="button" id="titles" data-i="titles">Titel</button>
+      <button type="button" id="scenes" data-i="scenes">Schnitte</button>
+    </div>
+    <ol id="items"></ol>
+    <div class="verification">
+      <h3 data-i="check">Lokale Prüfung</h3>
+      <p id="state"></p>
+      <p id="technical"></p>
+      <p id="warning" hidden></p>
+      <details>
+        <summary data-i="source">Datei und SHA-256</summary>
+        <p id="name"></p><code id="digest"></code><p id="proof"></p>
+      </details>
+    </div>
+  </aside>
+</main>
+<footer>
+  <span data-i="hint">A / B ab Anfang · 1 / 2 / 3 am selben Bild · ← / → Einzelbild</span>
+  <span data-i="offline">Nur lokal · Keine Veröffentlichung</span>
+</footer>
+<dialog id="dialog" aria-labelledby="dialogTitle">
+  <div class="navhead"><h2 id="dialogTitle" data-i="keys">Tasten</h2><button type="button" id="close" data-i="close">Schließen</button></div>
+  <dl id="shortcuts"></dl>
+  <p data-i="helpNote"></p>
+</dialog>
+<script type="application/json" id="inventory">@@FILMS@@</script>
+<script>@@JS@@</script>
+</body>
+</html>

@@ -1,0 +1,323 @@
+{
+  "ticket": "E311",
+  "geltung": "Interne Vorabprüfung der Spielbildquellen",
+  "oeffentliche_freigabe": false,
+  "werbeausgaben": false,
+  "einzelasset_weitergabe": false,
+  "banken": {
+    "wald": {
+      "manifest_sha256": "1473b75d03c9d85d50d945910c918cde19454b0ed9c8dda6c33eca9382046def",
+      "commit": "546b4eb0593f4ee735841e65fee639b0b3eb05a2",
+      "dateien": 762,
+      "bytes": 392472918,
+      "nach_commit": {
+        "546b4eb0593f4ee735841e65fee639b0b3eb05a2": 762
+      },
+      "nach_gruppe": {
+        "boden": 12,
+        "bodendecker": 27,
+        "dorfdetail": 108,
+        "dorfhaus": 36,
+        "effekt": 21,
+        "feldbuch": 18,
+        "felsen": 30,
+        "figur-quelle": 23,
+        "funde": 21,
+        "geraet": 13,
+        "heim": 3,
+        "himmel": 3,
+        "hud": 8,
+        "kamin": 1,
+        "katalog": 1,
+        "katze": 6,
+        "kontakt": 2,
+        "laub": 24,
+        "marken": 24,
+        "material": 8,
+        "nadel": 15,
+        "nebenbau": 12,
+        "oberflaeche": 76,
+        "parka": 31,
+        "pilze": 18,
+        "roboter": 6,
+        "schrift": 3,
+        "steuerung": 1,
+        "strauch": 18,
+        "struktur": 72,
+        "symbol": 22,
+        "ton": 66,
+        "versorgung": 8,
+        "wagen": 3,
+        "weitere-flotte": 12,
+        "werkzeug-vfx": 2,
+        "wetter": 2,
+        "wueste": 6
+      },
+      "natur": {
+        "approved": 44,
+        "claude": 0
+      },
+      "glb_verweise": 3449,
+      "glb_zieldateien": 74
+    },
+    "bots": {
+      "manifest_sha256": "da33b72ba7e00ceddd5c7ee4c069920e11a13885ef19d2b70b04445ffed258bd",
+      "commit": "cb18269055c43aba87b0616dcf756e516700c02a",
+      "dateien": 755,
+      "bytes": 389933266,
+      "nach_commit": {
+        "cb18269055c43aba87b0616dcf756e516700c02a": 755
+      },
+      "nach_gruppe": {
+        "boden": 12,
+        "bodendecker": 27,
+        "dorfdetail": 108,
+        "dorfhaus": 36,
+        "effekt": 21,
+        "feldbuch": 18,
+        "felsen": 30,
+        "figur-quelle": 23,
+        "funde": 21,
+        "geraet": 13,
+        "heim": 3,
+        "himmel": 3,
+        "hud": 8,
+        "kamin": 1,
+        "katalog": 1,
+        "katze": 6,
+        "kontakt": 2,
+        "laub": 24,
+        "marken": 24,
+        "material": 8,
+        "nadel": 15,
+        "nebenbau": 12,
+        "oberflaeche": 76,
+        "parka": 31,
+        "pilze": 18,
+        "roboter": 6,
+        "schrift": 3,
+        "steuerung": 1,
+        "strauch": 18,
+        "struktur": 72,
+        "symbol": 22,
+        "ton": 65,
+        "versorgung": 8,
+        "wagen": 3,
+        "weitere-flotte": 12,
+        "werkzeug-vfx": 2,
+        "wetter": 2
+      },
+      "natur": {
+        "approved": 44,
+        "claude": 0
+      },
+      "glb_verweise": 3449,
+      "glb_zieldateien": 74,
+      "gegen_wald": {
+        "gleich": 753,
+        "fehlt": 7,
+        "andere Bytes": 2
+      }
+    },
+    "home": {
+      "manifest_sha256": "c608299155391be5fb94851fb85940db7d1e677d7fddae04ee6c097a10cf3770",
+      "commit": "546b4eb0593f4ee735841e65fee639b0b3eb05a2",
+      "dateien": 683,
+      "bytes": 373962500,
+      "nach_commit": {
+        "546b4eb0593f4ee735841e65fee639b0b3eb05a2": 683
+      },
+      "nach_gruppe": {
+        "boden": 12,
+        "bodendecker": 27,
+        "dorfdetail": 108,
+        "dorfhaus": 36,
+        "effekt": 21,
+        "felsen": 30,
+        "figur-quelle": 23,
+        "funde": 21,
+        "geraet": 13,
+        "heim": 3,
+        "himmel": 1,
+        "hud": 8,
+        "kamin": 1,
+        "katze": 6,
+        "laub": 24,
+        "marken": 24,
+        "nadel": 15,
+        "nebenbau": 12,
+        "oberflaeche": 76,
+        "parka": 31,
+        "pilze": 18,
+        "schrift": 3,
+        "steuerung": 1,
+        "strauch": 18,
+        "struktur": 72,
+        "symbol": 22,
+        "ton": 34,
+        "wagen": 3,
+        "weitere-flotte": 12,
+        "werkzeug-vfx": 2,
+        "wueste": 6
+      },
+      "natur": {
+        "approved": 44,
+        "claude": 0
+      },
+      "glb_verweise": 3405,
+      "glb_zieldateien": 67,
+      "gegen_wald": {
+        "gleich": 683,
+        "fehlt": 79
+      }
+    },
+    "v19": {
+      "manifest_sha256": "0a6a24b2edb3d0ffc860ec2120198bb5e2a2d8f87c7e24e70e19c2ab71b0c8eb",
+      "commit": "546b4eb0593f4ee735841e65fee639b0b3eb05a2",
+      "dateien": 779,
+      "bytes": 409444624,
+      "nach_commit": {
+        "0f0f728d541ad001b0a14cc68d0cc58eb628e73f": 54,
+        "546b4eb0593f4ee735841e65fee639b0b3eb05a2": 725
+      },
+      "nach_gruppe": {
+        "baum-hd": 39,
+        "boden": 12,
+        "bodendecker": 27,
+        "dorfdetail": 108,
+        "dorfhaus": 36,
+        "effekt": 21,
+        "feldbuch": 18,
+        "felsen": 30,
+        "figur-quelle": 23,
+        "funde": 21,
+        "geraet": 13,
+        "heim": 3,
+        "himmel": 3,
+        "hud": 8,
+        "kamin": 1,
+        "katalog": 1,
+        "katze": 6,
+        "kontakt": 2,
+        "marken": 24,
+        "material": 8,
+        "nebenbau": 12,
+        "oberflaeche": 91,
+        "parka": 31,
+        "pilze": 18,
+        "roboter": 6,
+        "schrift": 3,
+        "steuerung": 2,
+        "strauch": 18,
+        "struktur": 72,
+        "symbol": 22,
+        "ton": 66,
+        "versorgung": 9,
+        "wagen": 3,
+        "weitere-flotte": 12,
+        "werkzeug-vfx": 2,
+        "wetter": 2,
+        "wueste": 6
+      },
+      "natur": {
+        "approved": 31,
+        "claude": 0,
+        "owner-confirmed-high-detail-18-23": 13
+      },
+      "glb_verweise": 3626,
+      "glb_zieldateien": 89,
+      "gegen_wald": {
+        "gleich": 723,
+        "zusätzlich": 17,
+        "andere Bytes": 39
+      }
+    }
+  },
+  "bildbeispiele": 28,
+  "takes": [
+    "ast04",
+    "atem01",
+    "birke02",
+    "cat-fire-p02",
+    "cat-wash-p02",
+    "dach03",
+    "eisern08",
+    "fund02",
+    "giebel02",
+    "heimfilm",
+    "zwei02-guest",
+    "zwei02-host",
+    "zwei03-guest",
+    "zwei03-host",
+    "zwei05-guest"
+  ],
+  "gruppen": 39,
+  "belegpfade": 65,
+  "textfassungen": 73,
+  "gebaeude": {
+    "giebel02": {
+      "marke": "LAKE ARRIVE ridge",
+      "ziel_xz_m": [
+        15.648,
+        16.842
+      ],
+      "objekte_xz_m": {
+        "villages/haeuser/huette_fischer": [
+          15.631,
+          16.824
+        ],
+        "villages/haeuser/huette_foerster": [
+          6.024,
+          24.082
+        ],
+        "villages/haeuser/huette_kraeuter": [
+          -9.836,
+          12.839
+        ],
+        "villages/nebengebaeude/schuppen": [
+          -9.637,
+          -5.756
+        ]
+      },
+      "abstand_xz_m": {
+        "villages/haeuser/huette_fischer": 0.0248,
+        "villages/haeuser/huette_foerster": 12.0432,
+        "villages/haeuser/huette_kraeuter": 25.7965,
+        "villages/nebengebaeude/schuppen": 33.9117
+      },
+      "naechstes_objekt": "villages/haeuser/huette_fischer"
+    },
+    "dach03": {
+      "marke": "TRAUFE HIT 248",
+      "ziel_xz_m": [
+        -10.236423,
+        -3.838559
+      ],
+      "objekte_xz_m": {
+        "villages/haeuser/huette_fischer": [
+          15.631,
+          16.824
+        ],
+        "villages/haeuser/huette_foerster": [
+          6.024,
+          24.082
+        ],
+        "villages/haeuser/huette_kraeuter": [
+          -9.836,
+          12.839
+        ],
+        "villages/nebengebaeude/schuppen": [
+          -9.637,
+          -5.756
+        ]
+      },
+      "abstand_xz_m": {
+        "villages/haeuser/huette_fischer": 33.1069,
+        "villages/haeuser/huette_foerster": 32.3104,
+        "villages/haeuser/huette_kraeuter": 16.6824,
+        "villages/nebengebaeude/schuppen": 2.009
+      },
+      "naechstes_objekt": "villages/nebengebaeude/schuppen"
+    }
+  }
+}
