@@ -1,0 +1,47 @@
+# Drinnen und draußen
+
+**Kurzfilme 05 und 06 · interne Vorabexporte mit dem Arbeitstitel Eisplanet**
+
+Die eine Kamera bleibt auf Pfotenhöhe, die andere geht vom winzigen Pilz zur Silhouette des Dorfes. Ein warmer Kupferton in der Schrift verbindet beide. Die letzte Bewegung im Haus ist ein Atemzug. Draußen geht der Blick über den Kamm.
+
+![Titelbild der Wohnraumstudie und Titelbild des Waldplaneten](cover/kontakt.jpg)
+
+## 05 · Ein Platz am Ofen
+
+**Wohnraumstudie aus der separaten Gesamtprobe. Für Store, Gameplay-Trailer, öffentliche Shorts und Presse gesperrt.** Das vorhandene Modell der roten Katze putzt sich selbst und legt sich schlafen. In diesem Einstieg laufen die Originalanimationen im bewohnten Haus. Im normalen Feldbuch fehlt die entsprechende Anbindung. Die [Quellenprüfung](../02-capture/director/home.md) grenzt beides ab. Keine Hand im Fell, keine erfundene Interaktion, kein Haus als Kaufversprechen.
+
+| 20 Sekunden | Handlung | Originale |
+| --- | --- | --- |
+| 0–2 s | [A · Noch fünf Minuten.](schnitt/wohnstudie-ofen-a.json) zeigt gleich die Pfote an der Wange. [B · Bleib noch kurz.](schnitt/wohnstudie-ofen-b.json) kommt aus dem Licht des Feuers. | `cat-wash-p02` 344–403 oder `cat-fire-p02` 194–253 |
+| 2–8,70 s | Schnee vor der Tür, ein Topf auf dem Feuer. Der Dampf gibt den Blick auf das Holz dahinter frei. | `cat-door-p02` 225–344 und `cat-soup-p02` 313–393 |
+| 8,70–16,37 s | Leises Knacken im Ofen. Die Pfote kommt wieder hoch. | `cat-fire-p02` 270–397 und `cat-wash-p02` 205–306 |
+| 16,37–20 s | Die Katze rollt sich im Korb ein. Die Kamera lässt ihr Platz. | `cat-nap-p02` 328–436 |
+
+A macht das kleine Tier auf dem Telefon sofort erkennbar. B schenkt dem späteren Blick zur Katze eine Überraschung. Der Ton bleibt bis auf die Geräusche an der Tür ganz nah. Die Gitarre spielt eine kurze Frage und Antwort. Ein zu hartes Ende der Phrase haben wir um 8,8 dB zurückgenommen. Das tiefe Knacken liegt unter der Gitarre. Für die Katze ist im Spiel kein eigener Laut hinterlegt. Sie bleibt auch hier still.
+
+Die separat gekennzeichnete Reihe steht unter `internal/homebase-study/`. Dort liegen sechs Filme als `intern/wohnstudie-ofen-{a,b}-{de,en,clean}.mp4`, jeweils 600 Bilder. Alle sechs messen −14,35 LUFS-I und −2,72 dBTP. Aufnahmen und Modellzustände tragen die Herkunft `complete_internal`. Das [Titelbild 05](cover/README.md) und seine Varianten unter `cover/intern/05-ofen-*.png` unterliegen derselben Sperre.
+
+## 06 · Eine ganze kleine Welt
+
+| 21 Sekunden | Blick | Originale |
+| --- | --- | --- |
+| 0–2 s | [A · Ein winziger Hut.](schnitt/welt-a.json) Ein Pilz ragt aus dem Schnee. [B · Und draußen?](schnitt/welt-b.json) Der letzte Blick von der Feuerstelle aus dem Haus. | `fund02` 438–497 oder `zwei10-guest` 889–948 |
+| 2–6,90 s | Hinter der weißen Rinde öffnen sich die Zweige. | `birke02` 496–642 |
+| 6,90–10,80 s | Der See liegt unter Eis. Schritte tragen über die Fläche. | `nadeln01` 1088–1204 |
+| 10,80–14,80 s | Kontakt am Zweig. Zwischen dem Weiß wird es grün. | `spitze01` 284–403 |
+| 14,80–21 s | Über den Kamm ins warme Licht des Dorfes. | `giebel02` 675–860 |
+
+A trägt den Maßstabswechsel vom Pilzhut zur ganzen Welt am besten. Der Herd in B schlägt eine Brücke zur vorigen Szene. Das Originalbild dafür stammt aus der echten Gastperspektive an der Fischerhütte. Der Film enthält keine Aufnahme aus der Wohnraumstudie.
+
+Die Bassflöte hält einen Ton über das Seeufer. Der Wind ist in der überarbeiteten Mischung 4,1 dB leiser, die Schritte 2,1 dB. Das Eis trägt keinen offenen Bachlauf, deshalb bleibt das Plätschern aus. Die kurzen Momente mit wenig Bewegung am See und um die beiden Wärmekontakte in den Filmbildern 335 und 366 sind echte fortlaufende Einstellungen. Das Laden ferner Bäume war im breiteren Kontrollblick sichtbar. Der verwendete Hochformatausschnitt wurde auf diesen Wechsel gesondert geprüft.
+
+Sechs Filme unter `intern/welt-{a,b}-{de,en,clean}.mp4`, jeweils 630 Bilder. A misst −14,36 LUFS-I und −2,77 dBTP, B −14,34 und −2,76. Das [Titelbild 06](cover/README.md) zeigt den Ausblick in der Abendsonne. Die Wahl der Einstiege ist ein Gestaltungsurteil. Publikumsdaten liegen nicht vor.
+
+## Quellen, Schnitt und Prüfung
+
+- Ab `F:/Eisplanet-Marketing-20261230/Eisplanet-Intern/07-shorts-cozy/` öffnen. Die [Dateiliste](filme.csv) nennt Messungen, Berichte und Prüfsummen. Beide Pakete enthalten `projekte/` mit Bildzuordnung, EDL, Titelgrafiken und Tonspuren, `standbilder/` mit den Schlussbildern, SRT in Deutsch und Englisch neben den H.264-Filmen und `pruefung/` mit technischen Belegen. Jede Fassung ist 1080 × 1920 groß bei 30 fps mit Stereo-AAC bei 48 kHz. Die SRT sind für die textfreie Ausgabe bestimmt.
+- [Aufnahmebuch](../02-capture/README.md) und [Schnittanleitung](../02-capture/werkstatt.md). Originale in `02-capture/raw/` aus dem isolierten Kameraarchiv zum Main-Stand `546b4eb0`. Getrennte Aufnahmesitzungen. [Modelle und Materialien](../02-capture/herkunft/README.md), [Originalgeräusche](../02-capture/audio/README.md), Fira Sans und Fira Mono unter SIL OFL in `02-capture/fonts/`, [eigene Wortmarke](../09-key-art/README.md).
+- Eigene Sound-Generierungen für diese Filme. `music/koerbchen.wav` trägt 05, `music/ufer.wav` trägt 06. `geraeusche/glut.wav` liefert das zusätzliche Kaminfeuer für 05 und den Einstieg B von 06. Die Aufträge stehen in den gleichnamigen JSON-Dateien. Die Nachvertonung kombiniert diese Quellen mit den Spiellauten. Jeder Einsatz ist im jeweiligen `ton/session.json` verzeichnet.
+- Die vier Bildfolgen wurden in zeitlicher Folge gesichtet, der Exportton jeder eigenen Mischung bis zum Ende gehört. Die drei Sprachfassungen jedes Einstiegs verwenden die gleichen AAC-Pakete. Zusätzliche Sichtprüfung von Schrift, Wange, Korbrand, Pilz und Schlussbild in verkleinerter Ansicht. Alle zwölf Filme vollständig dekodiert und im lokalen Browser in voller Länge am Desktop sowie stumm im simulierten Telefonfenster mit 390 × 844 Pixeln abgespielt. Kein verlorenes oder beschädigtes Bild im Browserbericht unter `pruefung/player/`. Keine Messung auf einem physischen Telefon.
+
+**Offen** bleiben der [reguläre HD-Start](../02-capture/kernteam.md), integrierter Spielton, aktuelle Wald- und Wasserdarstellung und die tatsächliche Begegnung mit der Katze in einem wieder freigelegten Dorf im normalen Spiel. Vor jeder Produktverwendung neu drehen. Playtest-Feedback ausstehend.

@@ -1,0 +1,887 @@
+{
+  "auftrag": "E316 · Titelbilder",
+  "status": "internal_only",
+  "title_final": false,
+  "ablage": "Eisplanet-Intern/07-shorts-cozy/cover",
+  "motive": {
+    "05-ofen": {
+      "titel": "Ein Platz am Ofen.",
+      "art": "Wohnraumstudie · echtes Katzenmodell im nativen Innenraum der separaten Gesamtprobe",
+      "ebenen": [
+        "kamera",
+        "randlicht",
+        "licht",
+        "arbeitstitel",
+        "kante-de",
+        "titel-de",
+        "kante-en",
+        "titel-en"
+      ],
+      "textreserve": [
+        96,
+        269,
+        900,
+        1248
+      ],
+      "satzgrenzen": {
+        "arbeitstitel": [
+          351,
+          845,
+          655,
+          936
+        ],
+        "kante-de": [
+          182,
+          946,
+          863,
+          1231
+        ],
+        "titel-de": [
+          187,
+          951,
+          857,
+          1219
+        ],
+        "kante-en": [
+          129,
+          970,
+          877,
+          1165
+        ],
+        "titel-en": [
+          135,
+          976,
+          871,
+          1153
+        ]
+      },
+      "motivreserve": [
+        96,
+        269,
+        900,
+        1248
+      ],
+      "motivgrenzen_manuell": {
+        "Ohren, Gesicht und Pfote": [
+          338,
+          404,
+          745,
+          833
+        ]
+      },
+      "pruefung": {
+        "clean": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.0,
+          "ora_max_rgb_abweichung_8bit": 0,
+          "motivfelder_pixelidentisch": true
+        },
+        "de": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.18748,
+          "ora_max_rgb_abweichung_8bit": 3,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 58815,
+            "min": 7.763,
+            "p01": 7.763,
+            "median": 7.763
+          }
+        },
+        "en": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.19301,
+          "ora_max_rgb_abweichung_8bit": 3,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 35140,
+            "min": 7.605,
+            "p01": 7.605,
+            "median": 11.433
+          }
+        },
+        "de-ohne-marke": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.18876,
+          "ora_max_rgb_abweichung_8bit": 2,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 58815,
+            "min": 7.763,
+            "p01": 7.763,
+            "median": 7.763
+          }
+        },
+        "en-ohne-marke": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.19429,
+          "ora_max_rgb_abweichung_8bit": 2,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 35140,
+            "min": 7.605,
+            "p01": 7.605,
+            "median": 11.433
+          }
+        }
+      }
+    },
+    "06-welt": {
+      "titel": "Eine ganze kleine Welt.",
+      "art": "Waldplanet · Winterhang und Giebel",
+      "ebenen": [
+        "kamera",
+        "randlicht",
+        "licht",
+        "arbeitstitel",
+        "kante-de",
+        "titel-de",
+        "kante-en",
+        "titel-en"
+      ],
+      "textreserve": [
+        96,
+        269,
+        900,
+        1248
+      ],
+      "satzgrenzen": {
+        "arbeitstitel": [
+          335,
+          310,
+          666,
+          408
+        ],
+        "kante-de": [
+          157,
+          445,
+          876,
+          721
+        ],
+        "titel-de": [
+          162,
+          450,
+          871,
+          709
+        ],
+        "kante-en": [
+          164,
+          443,
+          874,
+          722
+        ],
+        "titel-en": [
+          169,
+          449,
+          869,
+          710
+        ]
+      },
+      "motivreserve": [
+        96,
+        269,
+        900,
+        1248
+      ],
+      "motivgrenzen_manuell": {
+        "Front, Fenster und Dach": [
+          218,
+          751,
+          895,
+          1193
+        ],
+        "Schneeschatten": [
+          330,
+          1201,
+          842,
+          1244
+        ]
+      },
+      "pruefung": {
+        "clean": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.0,
+          "ora_max_rgb_abweichung_8bit": 0,
+          "motivfelder_pixelidentisch": true
+        },
+        "de": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.0802,
+          "ora_max_rgb_abweichung_8bit": 3,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 58605,
+            "min": 9.301,
+            "p01": 9.301,
+            "median": 9.301
+          }
+        },
+        "en": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.08077,
+          "ora_max_rgb_abweichung_8bit": 3,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 51860,
+            "min": 9.301,
+            "p01": 9.301,
+            "median": 9.301
+          }
+        },
+        "de-ohne-marke": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.0817,
+          "ora_max_rgb_abweichung_8bit": 2,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 58605,
+            "min": 9.301,
+            "p01": 9.301,
+            "median": 9.301
+          }
+        },
+        "en-ohne-marke": {
+          "ora_mittlere_rgb_abweichung_8bit": 0.08227,
+          "ora_max_rgb_abweichung_8bit": 2,
+          "motivfelder_pixelidentisch": true,
+          "titelkontrast": {
+            "kernpixel": 51860,
+            "min": 9.301,
+            "p01": 9.301,
+            "median": 9.301
+          }
+        }
+      }
+    }
+  },
+  "quellen": {
+    "auftrag": "E316 · Titelbilder intern",
+    "bildquellen": {
+      "E318/eisplanet-breit-hell.svg": {
+        "quelle": "Eisplanet-Intern/09-key-art/lettering/eisplanet-breit-hell.svg",
+        "sha256": "f683d7a07c34f259b25f8ee48a3de3d394b8074ab85b1914c09e8f7b91a2646a",
+        "bytes": 9279,
+        "art": "SVG"
+      },
+      "bilder/05-ofen.png": {
+        "quelle": "captures/cat-wash-p02/f-0000419.png",
+        "sha256": "ea4dab0be4ba547a06659dbd97a916d24cd7105f0d5f9883d675ccfb7e82b1a2",
+        "bytes": 2289737,
+        "lokaler_beleg": "logs/cat-wash-p02.log",
+        "bild": 419,
+        "aufnahme": "Separate Wohnraumstudie · --gesamtprobe",
+        "modus": "catwash",
+        "ursprung": "complete_internal",
+        "raumsekunden": "34.967",
+        "bezahlte_runde": false,
+        "store": false
+      },
+      "bilder/06-welt.png": {
+        "quelle": "captures/giebel02/f-0000720.png",
+        "sha256": "83a69d5a333f21c90e0ad6c8463aa213eab6d82c7ffa504916b94664288a878a",
+        "bytes": 2618959,
+        "lokaler_beleg": "logs/giebel02.log",
+        "bild": 720,
+        "aufnahme": "Waldplanet · Winterhang und Giebel",
+        "kamera": 668,
+        "kamera_sekunden": "24.000",
+        "gleiche_stelle_und_zeit": true
+      },
+      "schrift/FiraSans-Bold.ttf": {
+        "quelle": "capture/assets/fonts/FiraSans-Bold.ttf",
+        "sha256": "74b477a3e2b7c745e6dac8c01764c8fd82e53763b47ef1eccd24dce36d2ff71f",
+        "bytes": 473876,
+        "lizenz": "SIL OFL 1.1"
+      },
+      "schrift/FiraSans-License.txt": {
+        "quelle": "capture/assets/fonts/FiraSans-License.txt",
+        "sha256": "35ec788cc2563811b2c6547847233f64cf48a8af86f05de6316f431d74937300",
+        "bytes": 4465,
+        "lizenz": "SIL OFL 1.1"
+      },
+      "schrift/QUELLE.md": {
+        "quelle": "capture/assets/fonts/QUELLE.md",
+        "sha256": "54d2e64637c1e8953589140906861c18ad57968bfbed1fcacc975f818fe1358d",
+        "bytes": 507,
+        "lizenz": "SIL OFL 1.1"
+      }
+    }
+  },
+  "dateien": [
+    {
+      "pfad": "bearbeitung/beschnitt.jpg",
+      "bytes": 254214,
+      "sha256": "80b50e5ff178ef441d45431015144b3fffa92ad425b0dcd205973ee29598c728",
+      "pixel": [
+        960,
+        1282
+      ]
+    },
+    {
+      "pfad": "bearbeitung/cover.py",
+      "bytes": 5301,
+      "sha256": "d2cdde29c22684cc09b37b575cf5c2adc91d58ab8af7b7a0c89dd5c6f52b071d"
+    },
+    {
+      "pfad": "bearbeitung/gestaltung.py",
+      "bytes": 2859,
+      "sha256": "7844bd9165306e773cfedaa0b8cda278a08338a638cbd57cffba2ab1561256e8"
+    },
+    {
+      "pfad": "bearbeitung/kontakt.jpg",
+      "bytes": 304227,
+      "sha256": "6ae3f2985f48eec7727da33bdfdb3f90deb7d6acf31d6a88d9d79b2234544e62",
+      "pixel": [
+        960,
+        1714
+      ]
+    },
+    {
+      "pfad": "bearbeitung/layout.json",
+      "bytes": 2132,
+      "sha256": "29a04c65e13e011a33fa8217cdfc60e685bc07f63c17d2e206ae40cc3b7372f7"
+    },
+    {
+      "pfad": "bearbeitung/pruefen.py",
+      "bytes": 13636,
+      "sha256": "660d6499476690746b7694ffd227c461b5b77ade255975d5e3549c3be72842cb"
+    },
+    {
+      "pfad": "bearbeitung/quellen.py",
+      "bytes": 4052,
+      "sha256": "f8ca7dc08170b2ce315cfbcb7049542f3a48b3244b6732ff36ac03a6f03ebfab"
+    },
+    {
+      "pfad": "bearbeitung/README.md",
+      "bytes": 7535,
+      "sha256": "dc74ca8385ca4fc23a7269ef71711dce3734fd28a07c5942ebec67f3a5741c71"
+    },
+    {
+      "pfad": "bearbeitung/satz.py",
+      "bytes": 4725,
+      "sha256": "e5d80cafc0435d0f8508a0eee05af7ea639245434f0093936045c9b26e1dbda7"
+    },
+    {
+      "pfad": "quellen/bilder/05-ofen.png",
+      "bytes": 2289737,
+      "sha256": "ea4dab0be4ba547a06659dbd97a916d24cd7105f0d5f9883d675ccfb7e82b1a2",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "quellen/bilder/06-welt.png",
+      "bytes": 2618959,
+      "sha256": "83a69d5a333f21c90e0ad6c8463aa213eab6d82c7ffa504916b94664288a878a",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "quellen/E318/eisplanet-breit-hell.svg",
+      "bytes": 9279,
+      "sha256": "f683d7a07c34f259b25f8ee48a3de3d394b8074ab85b1914c09e8f7b91a2646a"
+    },
+    {
+      "pfad": "quellen/quellen.json",
+      "bytes": 1901,
+      "sha256": "666ec75ee50b0077a43e01415650a8408f95060fed761757138a5946edeabb1a"
+    },
+    {
+      "pfad": "quellen/schrift/FiraSans-Bold.ttf",
+      "bytes": 473876,
+      "sha256": "74b477a3e2b7c745e6dac8c01764c8fd82e53763b47ef1eccd24dce36d2ff71f"
+    },
+    {
+      "pfad": "quellen/schrift/FiraSans-License.txt",
+      "bytes": 4465,
+      "sha256": "35ec788cc2563811b2c6547847233f64cf48a8af86f05de6316f431d74937300"
+    },
+    {
+      "pfad": "quellen/schrift/QUELLE.md",
+      "bytes": 507,
+      "sha256": "54d2e64637c1e8953589140906861c18ad57968bfbed1fcacc975f818fe1358d"
+    },
+    {
+      "pfad": "master/05-ofen.ora",
+      "bytes": 4484528,
+      "sha256": "57a982e9256f320a29dfa35ae3afc93b3ab2438abbd7fa6b8ac9e5aff80b6cc1"
+    },
+    {
+      "pfad": "master/05-ofen.svg",
+      "bytes": 3088277,
+      "sha256": "36bf13b457d7ddcdb0327b028fadd8d2ddb37d78ca51f9153a5679dad4724fab"
+    },
+    {
+      "pfad": "master/06-welt.ora",
+      "bytes": 4640501,
+      "sha256": "31ca95b8e66dd6b6c1a5d6dcb4959afe753bbf53a47d322c045a3567afa94ad5"
+    },
+    {
+      "pfad": "master/06-welt.svg",
+      "bytes": 3551172,
+      "sha256": "169927315eabf0483874b20ac3d2cd1f4bc81a3d61748743fe3fb1b6be547cc1"
+    },
+    {
+      "pfad": "intern/05-ofen-clean.png",
+      "bytes": 2289737,
+      "sha256": "ea4dab0be4ba547a06659dbd97a916d24cd7105f0d5f9883d675ccfb7e82b1a2",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/05-ofen-de-ohne-marke.png",
+      "bytes": 1852839,
+      "sha256": "eb18fa1424b497473951ba102a4296fc75c1c23dda21da90c1b01145dc95161f",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/05-ofen-de.png",
+      "bytes": 1859618,
+      "sha256": "b7d08f01d11ac906253e0471f076d08c9b4cbbb74b9d10fc02256b930c9e5371",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/05-ofen-en-ohne-marke.png",
+      "bytes": 1861061,
+      "sha256": "8f51216422b61f1721f1c00ae2515f2b1678c166b73894db310452de481a5f77",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/05-ofen-en.png",
+      "bytes": 1867639,
+      "sha256": "d2237510dfa3ce883738e170d4657b0344dc4452ed80d38d75f10e0a66a4d7e1",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/06-welt-clean.png",
+      "bytes": 2618959,
+      "sha256": "83a69d5a333f21c90e0ad6c8463aa213eab6d82c7ffa504916b94664288a878a",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/06-welt-de-ohne-marke.png",
+      "bytes": 1945211,
+      "sha256": "27f92bbe40d967838394338441219873288b582d09ac688f2850b8272e545059",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/06-welt-de.png",
+      "bytes": 1957681,
+      "sha256": "a77ee81bafe5c31d42a86ba5935911a98f73d9e15a6a3b513ffb04dc0bb31827",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/06-welt-en-ohne-marke.png",
+      "bytes": 1956874,
+      "sha256": "9b275da727af227e2f05d8f788d7a245251093023903e38a33d56c82a254366b",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "intern/06-welt-en.png",
+      "bytes": 1968770,
+      "sha256": "e8f0530659318eb2e7bfaf4fb2c01ddf424d22e0e46601e01cda5ebfb16d6dbf",
+      "pixel": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "pfad": "sichtung/05-ofen-clean-180.png",
+      "bytes": 69536,
+      "sha256": "5e4bbb0fe81762ea8e08646fd7170b30c7356ecd6f31487701afb4f11a4a04dc",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/05-ofen-clean.png",
+      "bytes": 248942,
+      "sha256": "f8e0382d2eb9080df9ee468f840633c750aae5f3f7e177c5f7f4e2ea785f82ad",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/05-ofen-de-180.png",
+      "bytes": 71513,
+      "sha256": "ea4db11f52ceeee7acb895c85aff3a43b1f5a233e48a2a58257ecbfdc07f3f12",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/05-ofen-de-ohne-marke-180.png",
+      "bytes": 70263,
+      "sha256": "9015b5be04476418b740a1e8581617e2d81cc061c49506bdfab91f318e44ff96",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/05-ofen-de-ohne-marke.png",
+      "bytes": 249668,
+      "sha256": "8f06f3fd92d0edc18efad2c8896d5f983cc99952a1c372d79793a2af12378917",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/05-ofen-de.png",
+      "bytes": 253575,
+      "sha256": "a0987c27fdd8d32cf01b555001ff63170b5ccb4a33866341e363f620cdfd3500",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/05-ofen-en-180.png",
+      "bytes": 69527,
+      "sha256": "06501c7b2036b756dc9d5cc567660f829b6372397d9e96879036c2717af8edd4",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/05-ofen-en-ohne-marke-180.png",
+      "bytes": 68442,
+      "sha256": "d68ce0a546c1d6de9e328f81da1e70f38e27383baeb887edb1cdec9958c065fd",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/05-ofen-en-ohne-marke.png",
+      "bytes": 244224,
+      "sha256": "469a2befca7355acedc35f6403aecbb22c29743bd97a8e10de2fd7a3b16aedae",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/05-ofen-en.png",
+      "bytes": 248787,
+      "sha256": "5719d4678e9f113790812a2900506941c1b666635c9074cf4155126d74c52b79",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/06-welt-clean-180.png",
+      "bytes": 60170,
+      "sha256": "8460a1cc0d9e0a555e30040d969ebc1b844c911df5dce32aa24bb8f0963b0f9d",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/06-welt-clean.png",
+      "bytes": 213777,
+      "sha256": "de1bc33094b03a8483ae83630f3078843458fbfc3400212dd63378094f0fa4d5",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/06-welt-de-180.png",
+      "bytes": 68649,
+      "sha256": "1a0f4268e13180accb5836102ccc1f3ad69ba12e98565cfad4dd8596bf6ea713",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/06-welt-de-ohne-marke-180.png",
+      "bytes": 66773,
+      "sha256": "94710677be6a03cec01885c4d4a882cdd41fb143db2ffe7d3b0b1a22cc6ce27e",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/06-welt-de-ohne-marke.png",
+      "bytes": 233833,
+      "sha256": "6c0086f8695c8bd9217ff420a71424ad888cec326fa42ffc5581352b6d9770af",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/06-welt-de.png",
+      "bytes": 239639,
+      "sha256": "0b09520df961934e913559a0f5a3915f1d1d0144c95ba7e33ed345b20fdd49c5",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/06-welt-en-180.png",
+      "bytes": 67750,
+      "sha256": "df8c6951af37d75f59dbe204f4ad2840e347cf2c71f0f280e088c9555abc7fd4",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/06-welt-en-ohne-marke-180.png",
+      "bytes": 65788,
+      "sha256": "b7f0329e8473d5d2ad9477a8f58699274b47a3856fa4345dd5f2130bec363ca4",
+      "pixel": [
+        180,
+        320
+      ]
+    },
+    {
+      "pfad": "sichtung/06-welt-en-ohne-marke.png",
+      "bytes": 231354,
+      "sha256": "ce9e21a6f5d72babc70e344f63e2c30411566df5c932ccf903e717e6de22eb46",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/06-welt-en.png",
+      "bytes": 237339,
+      "sha256": "5480baea9bd922fa775f54e17cb11339eb9f56eca4fc3a9108f4b7f7e6687543",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sichtung/beschnitt.png",
+      "bytes": 1009428,
+      "sha256": "b0ed5cb3dde0901f9ceebfe6aecbe370402cb96905a0a0f9dc01ef0535bbd5de",
+      "pixel": [
+        1328,
+        1774
+      ]
+    },
+    {
+      "pfad": "sichtung/kontakt.png",
+      "bytes": 1134585,
+      "sha256": "3265d6c0030d2b835e2b25eadb66ce9bb4c8301fbf7ff2afc576e878e04e471c",
+      "pixel": [
+        1176,
+        2100
+      ]
+    },
+    {
+      "pfad": "sicher/05-ofen-de-bedienung.png",
+      "bytes": 220092,
+      "sha256": "d0162bbba1f525e39335c61ab919edee8eb9456fe04aa392e3a25355720a7083",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sicher/05-ofen-de-feed.png",
+      "bytes": 111773,
+      "sha256": "0fef9123a964a926f4133681f1790008e19443d32bd115b842aacea689bc83e6",
+      "pixel": [
+        270,
+        338
+      ]
+    },
+    {
+      "pfad": "sicher/05-ofen-de-quadrat.png",
+      "bytes": 91892,
+      "sha256": "25528966388a01ed47b7c1471f9dd52bca7244165a29dd00333b23f72b648207",
+      "pixel": [
+        270,
+        270
+      ]
+    },
+    {
+      "pfad": "sicher/05-ofen-de-raster.png",
+      "bytes": 118359,
+      "sha256": "9254b603a3052d36f090164293903d24e984287ce6c8590e81cc655558eb8092",
+      "pixel": [
+        270,
+        360
+      ]
+    },
+    {
+      "pfad": "sicher/05-ofen-de-sichtfeld.png",
+      "bytes": 223150,
+      "sha256": "a8df76881f3d67ec46854403ab99c246d4c6c21d9c0a154c568134c7b4fb94f9",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sicher/05-ofen-en-bedienung.png",
+      "bytes": 214967,
+      "sha256": "aefa32095b8dc0c599fad6844e61fbd8568d8cd04fe3e7a4dba01dc9164bb188",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sicher/05-ofen-en-feed.png",
+      "bytes": 108446,
+      "sha256": "46a7620bc2ce70f1cffa6e15fcdd269071a2f4029f6b94106a0f82445ca9755e",
+      "pixel": [
+        270,
+        338
+      ]
+    },
+    {
+      "pfad": "sicher/05-ofen-en-quadrat.png",
+      "bytes": 88673,
+      "sha256": "8f1c61b2004f59c5adc66824621f0551f5f4fb760bb81cc4f16de5c169627557",
+      "pixel": [
+        270,
+        270
+      ]
+    },
+    {
+      "pfad": "sicher/05-ofen-en-raster.png",
+      "bytes": 115069,
+      "sha256": "5155faf7c752a8f3fc15b1262843bab79bf9e6c15181e6d73f285d2b05bd823c",
+      "pixel": [
+        270,
+        360
+      ]
+    },
+    {
+      "pfad": "sicher/05-ofen-en-sichtfeld.png",
+      "bytes": 217878,
+      "sha256": "89a994ab57f935aca1aa9f825d29f2491372ef35d2fe3ef1dd8dd4503de82559",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sicher/06-welt-de-bedienung.png",
+      "bytes": 208039,
+      "sha256": "8e49e2ce242a8bbfc0eef6e9b4eb0fabe3087f98239c50955491bbd148b38ea6",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sicher/06-welt-de-feed.png",
+      "bytes": 109990,
+      "sha256": "160686c280f6cfbaac19a59a05402b7e4ed264299d614b2e2d40344e76690be2",
+      "pixel": [
+        270,
+        338
+      ]
+    },
+    {
+      "pfad": "sicher/06-welt-de-quadrat.png",
+      "bytes": 88452,
+      "sha256": "7672cdeef4d74bbb65380f3a965c75608b5cdbea3d916b86412d3f4fe5721c95",
+      "pixel": [
+        270,
+        270
+      ]
+    },
+    {
+      "pfad": "sicher/06-welt-de-raster.png",
+      "bytes": 114976,
+      "sha256": "1af68a92d4e947fada18f21f57eef85a8c808507befb5a7ed61c8a35a998d38e",
+      "pixel": [
+        270,
+        360
+      ]
+    },
+    {
+      "pfad": "sicher/06-welt-de-sichtfeld.png",
+      "bytes": 208900,
+      "sha256": "8d287086a437c5931ec88200d023b564a834dee53d4ab5ad422418b897a62576",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sicher/06-welt-en-bedienung.png",
+      "bytes": 205496,
+      "sha256": "917cbe02b6c1f7fb61e614e55590c3df829143a625dfc9cf9c202087909d7a66",
+      "pixel": [
+        360,
+        640
+      ]
+    },
+    {
+      "pfad": "sicher/06-welt-en-feed.png",
+      "bytes": 108310,
+      "sha256": "08587b7a6171f9955310d83a4aa51af182b45661734f0317ab6efe07720f3cf0",
+      "pixel": [
+        270,
+        338
+      ]
+    },
+    {
+      "pfad": "sicher/06-welt-en-quadrat.png",
+      "bytes": 86745,
+      "sha256": "eb7f13c0223b720c016d92bfdaa08ae7d36405cf6d7b3227aa4118393c7ec341",
+      "pixel": [
+        270,
+        270
+      ]
+    },
+    {
+      "pfad": "sicher/06-welt-en-raster.png",
+      "bytes": 113365,
+      "sha256": "5d04eda78c4ec16adf9e9e3492dd44dd6cbacb32a0182be7f9c2a83f7e8a77c9",
+      "pixel": [
+        270,
+        360
+      ]
+    },
+    {
+      "pfad": "sicher/06-welt-en-sichtfeld.png",
+      "bytes": 206262,
+      "sha256": "162fb86531c94d11c7fe99853b80d7d3ff3c3fd24d56aebd181a31323e306c7b",
+      "pixel": [
+        360,
+        640
+      ]
+    }
+  ]
+}
