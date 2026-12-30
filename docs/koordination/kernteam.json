@@ -2000,20 +2000,6 @@
       "updated": "2026-12-30T15:59:06+00:00"
     },
     {
-      "task": "E265-START-TUTORIAL",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_fieldbook_session.rs",
-        "src/forest_planet/global_cozy_hud.rs",
-        "examples/support/forest_session_tutorial.rs",
-        "tickets/E265.md",
-        "docs/abnahme/E265-playtest-onboarding.md"
-      ],
-      "note": "User requested first playable tutorial: actual tools/vehicles/upgrades/buildings, existing fieldbook and HUD; no fake transactions. Coordinate central file separately.",
-      "updated": "2026-12-30T16:45:02+00:00"
-    },
-    {
       "task": "E245-RAILING-HEAT-REGRESSION",
       "slot": 2,
       "state": "working",
@@ -2043,6 +2029,21 @@
       ],
       "note": "Fresh canonical authority at real thawed Main Base; keep frozen identity, old saves/rejoin and no fake paid receipt. Separate placement candidate and tutorial/heat.",
       "updated": "2026-12-30T16:46:41+00:00"
+    },
+    {
+      "task": "E265-START-TUTORIAL",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_fieldbook_session.rs",
+        "src/forest_planet/global_cozy_hud.rs",
+        "examples/support/forest_session_tutorial.rs",
+        "examples/support/forest_session_interface.rs",
+        "tickets/E265.md",
+        "docs/abnahme/E265-playtest-onboarding.md"
+      ],
+      "note": "User tutorial: actual tools/vehicles/upgrades/buildings, existing native fieldbook/HUD notice, keyboard optional toggle, no conflicting weather/errors. No Studio redesign.",
+      "updated": "2026-12-30T16:47:13+00:00"
     }
   ],
   "acks": [
@@ -2225,5 +2226,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T16:46:42+00:00"
+  "reported_at": "2026-12-30T16:47:13+00:00"
 }
