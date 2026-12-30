@@ -1,0 +1,6 @@
+running 3 tests
+test transport::global_paged_replica::tests::actual_cut_roundtrip_and_changed_live_source_is_not_the_pin ... ok
+test transport::global_paged_replica::tests::chain_is_one_window_bound_to_exact_transfer ... ok
+test transport::global_paged_replica::tests::fragmented_actual_mask_spans_multiple_bounded_pages_and_rejoins_without_truncation ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 355 filtered out; finished in 0.01s

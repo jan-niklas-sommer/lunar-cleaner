@@ -1,0 +1,16 @@
+test_exact_native_capture_clock (test_clip.NativeFrames.test_exact_native_capture_clock) ... ok
+test_missing_frame_or_broken_timebase_rejected (test_clip.NativeFrames.test_missing_frame_or_broken_timebase_rejected) ... ok
+test_optional_final_pause_does_not_change_native_samples (test_clip.NativeFrames.test_optional_final_pause_does_not_change_native_samples) ... ok
+test_cell_followup_requires_a_dedicated_ground_proof (test_play.Integration.test_cell_followup_requires_a_dedicated_ground_proof) ... ok
+test_cleanup_even_on_failure_preserves_changed_files (test_play.Integration.test_cleanup_even_on_failure_preserves_changed_files) ... ok
+test_exact_native_hooks_and_extracted_contact_sizes (test_play.Integration.test_exact_native_hooks_and_extracted_contact_sizes) ... ok
+test_existing_example_or_adapter_is_never_overwritten (test_play.Integration.test_existing_example_or_adapter_is_never_overwritten) ... ok
+test_fail_closed_after_owner_change (test_play.Integration.test_fail_closed_after_owner_change) ... ok
+test_optional_probe_requires_the_real_owner_module (test_play.Integration.test_optional_probe_requires_the_real_owner_module) ... ok
+test_play_uses_a_new_private_slot_without_inheriting_session_flags (test_play.Integration.test_play_uses_a_new_private_slot_without_inheriting_session_flags) ... ok
+test_record_and_contact_motion_are_only_available_during_explicit_qa (test_play.Integration.test_record_and_contact_motion_are_only_available_during_explicit_qa) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.086s
+
+OK

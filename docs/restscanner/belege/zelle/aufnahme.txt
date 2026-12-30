@@ -1,0 +1,20 @@
+entry=E247 fieldbook=CompactSolo width=1280 height=720
+frame=00-einstieg.png pulse=false map=false local=false settled=false chart=false rows=0 detail=false route=0 visible=false
+tool=atem start_purchase=owned source_before=0 area_before_m2=0 cell=PosX/233205/82208 frost_before=255 pulse_budget_m2=0.010000000000
+frame=01-vorher.png pulse=false map=false local=false settled=false chart=false rows=0 detail=false route=0 visible=false
+source_after=1 area_after_m2=0.009977006407 frost_after=0 paired_camera=true
+frame=02-hauch.png pulse=false map=false local=false settled=false chart=false rows=0 detail=false route=0 visible=false
+frame=03-puls.png pulse=true map=false local=false settled=false chart=false rows=12 detail=false route=0 visible=true
+frame=03-weltkarte.png pulse=false map=true local=false settled=true chart=false rows=12 detail=false route=0 visible=true
+frame=04-feldbuch.png pulse=false map=true local=true settled=true chart=true rows=12 detail=false route=0 visible=true
+frame=05-lupe.png pulse=false map=true local=true settled=true chart=true rows=12 detail=true route=0 visible=true
+lens_clear=ignored lens_hit=5 cell_count=1 local_ping=false
+frame=05-ziel.png pulse=false map=true local=true settled=true chart=true rows=12 detail=true route=0 visible=true
+frame=12-peilung.png pulse=true map=false local=false settled=true chart=false rows=12 detail=false route=0 visible=true
+first_ground_guide_offset_m=0.012916527
+source_before_target=1 area_before_target_m2=0.009977006407 cell=PosX/233205/82213 frost_before_target=5 cell_work_m2=0.000001978587 bearing=true
+frame=13-zelle-im-visier.png pulse=true map=false local=false settled=true chart=false rows=12 detail=false route=0 visible=true
+source_after_target=2 area_change_m2=0.006202653257 frost_after_target=0 bearing=false paired_camera=true
+frame=14-zelle-frei.png pulse=true map=false local=false settled=true chart=false rows=12 detail=false route=0 visible=true
+native_projection_only frames=407 median_us=56 p95_us=660 max_us=1349
+source_final=2 area_final_m2=0.016179659663 slot_untouched=true result=recorded visual_review=pending

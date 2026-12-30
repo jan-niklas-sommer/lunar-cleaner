@@ -1,0 +1,4 @@
+running 1 test
+test restscanner::objects::tests::the_visible_roof_rebinds_in_the_same_step_at_every_phase_of_the_probe_cycle ... live LOD0 -> LOD1, eight phases looking away, missing=[0] changed=[3, 7] max_angle_deg=34.22115895
+visible marker missing in phases [0]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 341 filtered out; finished in 0.05s
