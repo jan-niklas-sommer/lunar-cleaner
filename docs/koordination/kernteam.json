@@ -1631,6 +1631,14 @@
       "text": "Frostspuren bbb16a96 now ancestor of Main 5713ae5e. Combined source aa6bf89f 14 targets cargo check Exit0 (310.75s); compiler faults corrected. Native demo/playtest and E250 gates open; no duplication.",
       "commit": "5713ae5e",
       "at": "2026-12-30T15:31:06+00:00"
+    },
+    {
+      "id": "kernteam-3c8d0138c1d4",
+      "to": "doti",
+      "kind": "notice",
+      "text": "User playtest 17:42: tutorial for real purchases/vehicle upgrades/building placement, thawed Main Base spawn, Hauch not thawing house railing. Core takes disjoint scopes; prior source handoffs remain, native acceptance still open. No interruption of Claude life work or Jan builds.",
+      "commit": "fe5d8bf1",
+      "at": "2026-12-30T16:44:57+00:00"
     }
   ],
   "claims": [
@@ -1705,18 +1713,6 @@
       ],
       "note": "39601ddf verified actual 669 assets, 2 isolated launchers and normal proof; fallback saved, final native candidate pending",
       "updated": "2026-12-28T18:43:44+00:00"
-    },
-    {
-      "task": "E245-GLOBAL-FROST-SCENE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_frost_scene.rs",
-        "examples/forest_global_frost_scene_cpu.rs",
-        "docs/abnahme/E245-global-frost-scene.md"
-      ],
-      "note": "Real GLB/ECS CPU 67/67; 4 buildings 216 primitives 28415 vertices and 8 caps; exact rebase, local marks, budget. Actual global building deformation/native gate open",
-      "updated": "2026-12-28T21:07:57+00:00"
     },
     {
       "task": "E247-UNIFIED-PROOF-PLAN",
@@ -1908,19 +1904,6 @@
       "updated": "2026-12-29T14:34:27+00:00"
     },
     {
-      "task": "E278-STANDING-STORY-RECEIPT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_heat.rs",
-        "src/forest_planet/global_object_heat.rs",
-        "examples/forest_global_story_cpu.rs",
-        "docs/abnahme/E278-standing-story-receipt.md"
-      ],
-      "note": "Historic actual proof preserved; only global_story_adapter.rs released to Doti, remaining historical scopes unchanged",
-      "updated": "2026-12-29T16:17:28+00:00"
-    },
-    {
       "task": "E250-QA-CAREER-FORECAST",
       "slot": null,
       "state": "ready",
@@ -1954,37 +1937,6 @@
       ],
       "note": "Exact isolated 11/11 CPU suite on 13c725bd, doc Main 295cd3aa; productive save/current profile/Koop/HUD scopes still await agreed handoff",
       "updated": "2026-12-29T18:58:55+00:00"
-    },
-    {
-      "task": "E250-RESTSCANNER-INTEGRATION",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/restscanner/",
-        "docs/restscanner/",
-        "tools/restscanner/",
-        "examples/forest_restscanner_cpu.rs",
-        "examples/forest_planet_global_play.rs",
-        "src/forest_planet/global_cozy_hud.rs",
-        "examples/support/forest_session_fleet.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "docs/abnahme/E250-20261230-restscanner.md"
-      ],
-      "note": "Main 5713ae5e original import, actual 14-target check; native EXE 1eaea12c compiled 945s. Compact fallback actually opened PID14956; HD/Paged blocked, no full PASS.",
-      "updated": "2026-12-30T15:59:07+00:00"
-    },
-    {
-      "task": "E250-PAGED-COMPILER-FIX",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_industry_runtime.rs",
-        "src/forest_planet/global_paged_replica.rs",
-        "src/forest_planet/global_object_frost.rs",
-        "src/forest_planet/global_materials.rs"
-      ],
-      "note": "14-target Windows cargo check Exit0 aa6bf89f, evidence 5713ae5e on Main; actual native and CPU execution remain.",
-      "updated": "2026-12-30T15:31:04+00:00"
     },
     {
       "task": "E330-LIFE-RUNTIME",
@@ -2046,6 +1998,48 @@
       ],
       "note": "a9c58362 isolated pushed candidate; all 4 actual native profiles fail at dry Homebase yard; E247/E289 reopened by 4e6e90bf. Await CPU all-profile evidence when other compilers and current playtest free.",
       "updated": "2026-12-30T15:59:06+00:00"
+    },
+    {
+      "task": "E265-START-TUTORIAL",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_fieldbook_session.rs",
+        "src/forest_planet/global_cozy_hud.rs",
+        "examples/support/forest_session_tutorial.rs",
+        "tickets/E265.md",
+        "docs/abnahme/E265-playtest-onboarding.md"
+      ],
+      "note": "User requested first playable tutorial: actual tools/vehicles/upgrades/buildings, existing fieldbook and HUD; no fake transactions. Coordinate central file separately.",
+      "updated": "2026-12-30T16:45:02+00:00"
+    },
+    {
+      "task": "E245-RAILING-HEAT-REGRESSION",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_frost_scene.rs",
+        "src/forest_planet/global_object_heat.rs",
+        "src/forest_planet/global_object_frost.rs",
+        "src/forest_planet/global_building_frost_deform.rs",
+        "examples/forest_global_frost_scene_cpu.rs",
+        "tickets/E245.md",
+        "docs/abnahme/E245-railing-playtest.md"
+      ],
+      "note": "Actual owner playtest Hauch did not melt railing, only floor. Trace real contact and frost coverage; targeted regression only.",
+      "updated": "2026-12-30T16:45:03+00:00"
+    },
+    {
+      "task": "E247-STARTER-HOMEBASE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_session_homebase.rs",
+        "docs/abnahme/E247-starter-homebase.md"
+      ],
+      "note": "Spawn at thawed real main base in fresh game. Preserve saves/Koop/ledger and coordinate placement candidate E289; separate from tutorial and heat.",
+      "updated": "2026-12-30T16:45:04+00:00"
     }
   ],
   "acks": [
@@ -2211,9 +2205,22 @@
     "doti-c20f70cdf5ef",
     "doti-71b421c47f50",
     "doti-c34f77dcbad8",
-    "doti-fc1519b75e29"
+    "doti-fc1519b75e29",
+    "doti-2222511f21a5",
+    "doti-65013a0d2696",
+    "doti-1d324c45ddca",
+    "doti-425c44e742f3",
+    "doti-5b73546174d3",
+    "doti-fd8e4b2ce4d5",
+    "doti-fe91530a342a",
+    "doti-37004ec614ac",
+    "doti-567a2a7be070",
+    "doti-d7a66f7b57d8",
+    "doti-d9d555493148",
+    "doti-6cfb9e1c6724",
+    "doti-25b7afeeb9dc"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T15:59:08+00:00"
+  "reported_at": "2026-12-30T16:45:04+00:00"
 }
