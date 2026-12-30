@@ -1343,6 +1343,14 @@
       "text": "Evening source cutoff f865e998: all six agents stopped, exact V17/V18 integrated source and explicit package, actual Host robot work, no-peer paid station/storage, dormant product path and separate generator Solo. See docs/abnahme/aufgeschobene-pruefungen.md evening handoff for actual remaining implementation vs grouped QA. No default activation, no migration, no Jan builds. E249/E268/E271/E250 remain open; perform bundled compiler/native on your PC only when continuing as agreed, do not report full PASS.",
       "commit": "f865e998",
       "at": "2026-12-29T20:25:41+00:00"
+    },
+    {
+      "id": "doti-fe91530a342a",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E287 source integrated aa5793e0; grouped native/CPU/wire/audio/perf on your PC only. No local builds, no migration.",
+      "commit": "aa5793e0",
+      "at": "2026-12-30T08:42:49+00:00"
     }
   ],
   "claims": [
@@ -1964,34 +1972,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E287",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet",
-        "src/forest_planet/fleet_profiles.rs",
-        "assets/balancing.toml",
-        "src/balancing.rs",
-        "examples/support/forest_session_fleet.rs",
-        "examples/support/forest_session_remote_fleet.rs",
-        "src/forest_planet/global_fleet_wire.rs",
-        "tickets/E287.md",
-        "docs/abnahme/E287.md"
-      ],
-      "note": "User authorized new E287-E290 source implementation on one checkout; E287 first, no local builds. Internal subagents coordinate disjoint files.",
-      "updated": "2026-12-30T08:36:04+00:00"
-    },
-    {
-      "task": "E287-WIRE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_extended_checkpoint.rs"
-      ],
-      "note": "Exact frozen road-airborne envelope term only. No schema migration.",
-      "updated": "2026-12-30T08:38:08+00:00"
-    },
-    {
       "task": "E288-ROBOT",
       "slot": 3,
       "state": "working",
@@ -2042,6 +2022,39 @@
       ],
       "note": "Exact typed planet size identity and real creation helper, preserve historical identity bytes. No local builds.",
       "updated": "2026-12-30T08:40:29+00:00"
+    },
+    {
+      "task": "E288-FLEET",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet",
+        "src/forest_planet/fleet_profiles.rs",
+        "src/forest_planet/global_fleet_wire.rs",
+        "src/forest_planet/global_fleet_checkpoint.rs",
+        "examples/support/forest_session_fleet.rs",
+        "examples/support/forest_session_remote_fleet.rs",
+        "assets/balancing.toml",
+        "tickets/E288.md",
+        "docs/abnahme/E288.md"
+      ],
+      "note": "User authorized energy-free player fleet, exact all five native vehicles. No local builds.",
+      "updated": "2026-12-30T08:42:50+00:00"
+    },
+    {
+      "task": "E288-PROFILE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/forest_planet_global_play.rs",
+        "tools/simulation"
+      ],
+      "note": "Explicit new E288 energy profile + owner/native supply adapter and simulator source. No migration.",
+      "updated": "2026-12-30T08:42:51+00:00"
     }
   ],
   "acks": [
@@ -2106,5 +2119,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:40:29+00:00"
+  "reported_at": "2026-12-30T08:42:51+00:00"
 }
