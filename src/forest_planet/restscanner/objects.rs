@@ -462,6 +462,8 @@ pub struct ObjectScan {
     found: Vec<Located>,
     /// Old LOD points are only directions to retry, never visible targets.
     revisit: VecDeque<(DecorId, DVec3)>,
+    /// The one visible bearing gets the next ray if its mesh changes.
+    bearing: Option<DecorId>,
     world: Option<(WorldId, u64, u64, u32)>,
     stamp: Option<ObjectPresentationStamp>,
     step: usize,
@@ -472,6 +474,11 @@ pub struct ObjectScan {
 impl ObjectScan {
     pub fn clear(&mut self) {
         *self = Self::default();
+    }
+    /// Set from the actual current list selection before the next update.
+    /// No hit, location or coating is carried over by this hint.
+    pub fn keep_visible(&mut self, id: DecorId) {
+        self.bearing = Some(id);
     }
     pub fn request_aim(&mut self) {
         self.requested = true;
@@ -608,6 +615,8 @@ impl ObjectScan {
         // of taking a planet-wide snapshot or inferring unreported changes.
         self.revisit
             .retain(|&(_, point)| in_window(point).is_some());
+        let bearing = self.bearing.take();
+        let mut rebind = None;
         self.found.retain_mut(|p| {
             let Some(distance) = in_window(p.patch.live_body_point) else {
                 return false;
@@ -618,7 +627,9 @@ impl ObjectScan {
             if !p.still_bound(world, aim.frame) {
                 // Multiple LOD swaps can arrive together. Keep at most one
                 // suggestion per lost owner and never spend extra rays.
-                if self.revisit.len() < PATCH_LIMIT {
+                if bearing == Some(p.patch.site.id) {
+                    rebind = Some(p.patch.live_body_point);
+                } else if self.revisit.len() < PATCH_LIMIT {
                     self.revisit
                         .push_back((p.patch.site.id, p.patch.live_body_point));
                 }
@@ -630,13 +641,18 @@ impl ObjectScan {
             true
         });
 
-        if !probe && !self.requested && self.revisit.is_empty() {
+        if !probe && !self.requested && self.revisit.is_empty() && rebind.is_none() {
             return Ok(());
         }
         let step = self.step;
         self.step = self.step.wrapping_add(1);
         let mut recheck = None;
-        let forward = if std::mem::take(&mut self.requested) || step.is_multiple_of(8) {
+        let forward = if let Some(point) = rebind {
+            // Even the periodic camera sample or scheduled discovery must
+            // not unpin the selected contact on an atomic LOD swap. A new
+            // explicit camera request survives until the next free ray.
+            (point - aim.origin).try_normalize()
+        } else if std::mem::take(&mut self.requested) || step.is_multiple_of(8) {
             // Reserve a small share of the same single-ray budget for aim.
             Some(aim.forward)
         } else if step % 4 == 2 && !self.found.is_empty() {
@@ -654,8 +670,8 @@ impl ObjectScan {
         {
             (point - aim.origin).try_normalize()
         } else {
-            // Independent discovery gets a guaranteed turn even while moving
-            // through a stream of LOD changes.
+            // Discovery keeps its turn against the background retry queue.
+            // Only a new aim or the actual selected LOD can preempt it.
             self.index.direction(
                 world,
                 aim,

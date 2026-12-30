@@ -738,6 +738,9 @@ impl Scanner {
             // validate the at-most-eight sites and their current bindings.
             let probe =
                 self.work_frames % 4 == 1 || self.pulse == Some(0.) || self.order == Order::Objects;
+            if let Some(Key::Object(id)) = self.selected {
+                self.objects.keep_visible(id);
+            }
             if self.pulse == Some(0.) {
                 self.objects.request_aim();
             }

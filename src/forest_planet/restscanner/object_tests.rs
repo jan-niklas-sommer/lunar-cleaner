@@ -413,6 +413,111 @@ fn real_lod_swap_reacquires_by_decor_id_only_through_a_fresh_first_hit() {
 }
 
 #[test]
+fn the_visible_roof_rebinds_in_the_same_step_at_every_phase_of_the_probe_cycle() {
+    // Look away after the initial contact. A periodic camera ray cannot
+    // rediscover the roof and background mesh discovery must not win a race
+    // against a visible target's LOD change.
+    let mut missing = vec![];
+    let mut changed = vec![];
+    let mut max_angle_deg = 0.0_f64;
+    for phase in 0..8 {
+        let mut f = Fixture::new(HUT);
+        let mut finder = ObjectScan::default();
+        f.step(&mut finder, f.aim);
+        let old = finder.found[0].geometry;
+        let old_point = finder.found[0].patch.live_body_point;
+        f.w.despawn(old.root);
+        f.mesh = original(&mut f.w, f.aim.frame, HUT, &f.marks, DecorLod::Lod1);
+        finder.keep_visible(old.id);
+        finder.step = phase;
+        let miss = BodyHeatAim {
+            forward: DVec3::Y,
+            ..f.aim
+        };
+        let scene = f.scene.get(&f.w).unwrap();
+        finder
+            .advance(
+                &f.w,
+                &scene,
+                &f.terrain,
+                &f.ground,
+                &f.marks,
+                f.economy.selected(),
+                miss,
+                0.15,
+                6.,
+                false,
+            )
+            .unwrap();
+        if let Some(next) = finder.found.first() {
+            assert_eq!(next.geometry.id, old.id);
+            assert_eq!(next.geometry.mesh, f.mesh);
+            assert_ne!(next.geometry.mesh, old.mesh);
+            assert_eq!(next.geometry.lod, DecorLod::Lod1);
+            assert!(next.patch.verified_now);
+            assert_eq!(finder.last_work().rays, 1);
+            // Any depth change belongs to the new live geometry. The
+            // bearing is the same screen direction in the same frame.
+            let old_ray = (old_point - miss.origin).normalize();
+            let new_ray = (next.patch.live_body_point - miss.origin).normalize();
+            let cos = old_ray.dot(new_ray).clamp(-1., 1.);
+            max_angle_deg = max_angle_deg.max(cos.acos().to_degrees());
+            if cos < 0.999999 {
+                changed.push(phase);
+            }
+        } else {
+            missing.push(phase);
+        }
+    }
+    println!(
+        "live LOD0 -> LOD1, eight phases looking away, missing={missing:?} changed={changed:?} max_angle_deg={max_angle_deg:.8}"
+    );
+    assert!(
+        missing.is_empty(),
+        "visible marker missing in phases {missing:?}"
+    );
+    assert!(changed.is_empty(), "bearing changed in phases {changed:?}");
+}
+
+#[test]
+fn the_active_bearing_cannot_survive_a_solid_tie_on_the_replacement_mesh() {
+    let mut f = Fixture::new(HUT);
+    let mut finder = ObjectScan::default();
+    f.step(&mut finder, f.aim);
+    let old = finder.found[0].geometry;
+    assert_eq!(old.id, HUT);
+    f.w.despawn(old.root);
+    f.mesh = original(&mut f.w, f.aim.frame, HUT, &f.marks, DecorLod::Lod1);
+    let mesh = f.w.get::<Mesh3d>(f.mesh).unwrap().clone();
+    let tr = *f.w.get::<GlobalTransform>(f.mesh).unwrap();
+    let blocker =
+        f.w.spawn((
+            mesh,
+            tr,
+            InheritedVisibility::VISIBLE,
+            SceneContactTag::SolidBlocker,
+        ))
+        .id();
+    finder.keep_visible(old.id);
+    // A concurrent explicit request is deferred for just the urgent rebind.
+    finder.request_aim();
+    f.step(&mut finder, f.aim);
+    assert_eq!(finder.last_work().rays, 1);
+    assert!(finder.patches().next().is_none());
+    assert!(finder.requested);
+    f.w.despawn(blocker);
+    f.step(&mut finder, f.aim);
+    assert!(!finder.requested);
+    assert_eq!(finder.last_work().rays, 1);
+    let replacement = finder.found.first().unwrap();
+    assert_eq!(replacement.geometry.id, HUT);
+    assert_eq!(replacement.geometry.mesh, f.mesh);
+    assert!(replacement.patch.verified_now);
+    assert_eq!(f.marks.revision(), 0);
+    assert_eq!(f.economy.area(), 0.);
+}
+
+#[test]
 fn continuous_remnant_survives_scalar_rounding_then_real_repeat_pays_nothing() {
     let mut f = Fixture::new(HUT);
     let mut finder = ObjectScan::default();
