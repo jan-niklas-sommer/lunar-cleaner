@@ -2127,8 +2127,8 @@
     },
     {
       "task": "E290-LAYOUT",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/layout.rs",
         "src/forest_planet/global_decor_render.rs",
@@ -2140,8 +2140,8 @@
         "assets/forest/desert",
         "tools/forest_preview_assets.py"
       ],
-      "note": "Selected biome independent desert runtime asset family preserves exact 44 historical model bank.",
-      "updated": "2026-12-30T08:58:42+00:00"
+      "note": "Desert assets and habitat integrated; actual selected contact and legacy projection final check.",
+      "updated": "2026-12-30T09:10:57+00:00"
     },
     {
       "task": "E249-GENERATOR-WIRE",
@@ -2232,6 +2232,16 @@
       ],
       "note": "Explicit V19 generator-inclusive HD matching Host/Guest package, current old V17 solar-only preserved. No builds.",
       "updated": "2026-12-30T09:07:35+00:00"
+    },
+    {
+      "task": "E290-WATER",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "assets/audio/biomes"
+      ],
+      "note": "Licensed CC0 environmental recording in existing native ambience bus, separate from historical world audio roots.",
+      "updated": "2026-12-30T09:11:08+00:00"
     }
   ],
   "acks": [
@@ -2296,5 +2306,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T09:07:36+00:00"
+  "reported_at": "2026-12-30T09:11:08+00:00"
 }
