@@ -13,6 +13,8 @@ use heat_volume::LocalDirectPaintScope;
 mod native_sky;
 #[path="forest_session_ssao.rs"]
 mod native_ssao;
+#[path="forest_session_life.rs"]
+mod living_planet;
 #[path="forest_session_remote_player.rs"]
 pub(super) mod remote_player;
 #[path="forest_session_remote_breath.rs"]
@@ -374,6 +376,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     wet_reflection::install(app);
     thermal_glow::install(app);
     supply_fx::install(app);
+    living_planet::install(app,&root);
     // Actual closed industry frame is in Update. This PostUpdate material
     // feedback uses the current exact original cable/connectors only after
     // native scene, Book and transform/visibility publication; no bounds
@@ -477,6 +480,7 @@ fn setup_visor(world:&mut World) {
 }
 fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
     supply_fx::clear(world);
+    living_planet::clear(world);
     decor_fade::clear(world);
     terrain_fade::clear(world);
     remote_tool_fx::clear(world);
