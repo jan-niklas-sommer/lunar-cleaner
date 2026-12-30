@@ -62,6 +62,16 @@ pub struct Animal {
     pub calm_s: f64,
 }
 
+/// All observers contribute to the survey footprint, regardless of iteration
+/// order. A stationary first player must not starve a moving second player.
+/// Missing or newly added observers also invalidate the previous footprint.
+pub fn needs_resurvey(previous: &[DVec3], current: &[DVec3], threshold_m: f64) -> bool {
+    let unmatched = |a: &[DVec3], b: &[DVec3]| {
+        a.iter().any(|p| !b.iter().any(|q| p.distance(*q) <= threshold_m))
+    };
+    unmatched(previous, current) || unmatched(current, previous)
+}
+
 const RISE_S: f64 = 0.45;
 const SETTLE_S: f64 = 1.1;
 
@@ -215,6 +225,19 @@ impl Animal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn habitat_survey_follows_every_observer_without_order_churn() {
+        let a = DVec3::new(0., 1000., 0.);
+        let b = DVec3::new(70., 998., 0.);
+        let previous = [a, b];
+        assert!(!needs_resurvey(&previous, &[b, a], 12.));
+        assert!(!needs_resurvey(&previous, &[a, b + DVec3::X], 12.));
+        assert!(needs_resurvey(&previous, &[a, b + DVec3::X * 13.], 12.));
+        assert!(needs_resurvey(&previous, &[a], 12.));
+        assert!(needs_resurvey(&[a], &previous, 12.));
+        assert!(needs_resurvey(&previous, &[], 12.));
+        assert!(!needs_resurvey(&[], &[], 12.));
+    }
     const R: f64 = 1000.;
     const SHY: Shyness = Shyness {
         aufmerken_m: 14., flucht_m: 9., schreck_s: 0.6, tempo_m_pro_s: 6., wendung_grad_pro_s: 260., ausdauer_m: 45.,
