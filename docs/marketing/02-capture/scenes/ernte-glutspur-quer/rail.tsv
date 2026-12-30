@@ -1,0 +1,6 @@
+# Native lateral pass from left to right with a slow reveal.
+# ready_frame eye_X eye_Y eye_Z aim_X aim_Y aim_Z vertical_FOV
+151 28.285 4.225 11.129 27.732 2.134 12.469 42.8
+200 28.392 4.259 11.187 27.781 2.130 12.488 42.3
+253 28.485 4.326 11.325 27.862 2.122 12.527 41.7
+320 28.475 4.428 11.551 27.898 2.109 12.552 40.6

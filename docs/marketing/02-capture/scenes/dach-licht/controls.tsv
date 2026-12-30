@@ -1,0 +1,17 @@
+# Compact first02, 30 fps. ready_frame forward right yaw_per_frame pitch heat sprint
+# Full stop, two short contacts with the suspended ice, release between them.
+1 0 0 0 -0.070 0 0
+11 -0.29698218923 -0.94795408009 0 -0.070 0 0
+102 0 0 -0.03687100855 0.508 0 0
+182 0 0 0 0.508 0 0
+195 0 0 0 0.508 1 0
+198 0 0 -0.034745730 0.532 0 0
+210 0 0 0 0.532 1 0
+213 0 0 -0.034336 0.891 0 0
+219 0 0 0 0.891 0 0
+# Two connected strokes over the snow edge, lower lip then the upper return.
+223 0 0 0.03620 0.891 1 0
+249 0 0 0 1.037 1 0
+254 0 0 -0.03550 1.037 1 0
+280 0 0 0 1.037 0 0
+316 0 0 0 1.037 0 0

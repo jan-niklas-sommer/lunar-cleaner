@@ -1,0 +1,4 @@
+# ready_frame eye_X eye_Y eye_Z aim_X aim_Y aim_Z vertical_FOV
+# A single lens while the actual pilot works. No camera movement before or after.
+1 -31.239 -1.947 3.101 -32.629 -1.670 2.691 46.5
+540 -31.239 -1.947 3.101 -32.629 -1.670 2.691 46.5

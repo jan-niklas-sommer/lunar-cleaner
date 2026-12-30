@@ -1,0 +1,8 @@
+# Seed 42, paid industry, hofbau, stage 5 or 6, 30 fps, CROUCH 0, FOLLOW 0.
+# Field 354, same nominal 1.82 m grass stroke at both paid stages.
+# ready_frame forward right yaw_per_frame pitch heat sprint
+1 0.381622041 0.880216709 0 -1.342 0 1
+152 0 0 0 -1.342 0 0
+198 0 0 0 -1.342 1 0
+201 0.125337333 0.260283111 0 -1.342 1 0
+255 0 0 0 -1.342 0 0

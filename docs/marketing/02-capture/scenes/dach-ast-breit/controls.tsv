@@ -1,0 +1,9 @@
+# Compact first02, 30 fps. ready_frame forward right yaw_per_frame pitch heat sprint
+# One short contact lower down the ice. Let it retract fully before the rise.
+1 0 0 0 -0.070 0 0
+11 0.08175861000 -0.99171574728 0 -0.070 0 1
+171 0 0 -0.03037838299 0.611 0 0
+220 0 0 0 0.611 0 0
+242 0 0 0 0.611 1 0
+244 0 0 0 0.611 0 0
+384 0 0 0 0.611 0 0

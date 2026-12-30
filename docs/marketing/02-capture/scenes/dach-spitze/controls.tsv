@@ -1,0 +1,14 @@
+# Compact first02, 30 fps. ready_frame forward right yaw_per_frame pitch heat sprint
+# The exposed end of the left-hand roof. Start on its upper silhouette.
+1 0 0 0 -0.070 0 0
+11 -0.4214803803 -0.8916763714 0 -0.070 0 0
+79 0 0 -0.03095927093 0.78370076794 0 0
+144 0 0 0 0.78370076794 0 0
+165 0 0 0 0.78370076794 1 0
+168 0 0 -0.0215 0.764 1 0
+180 0 0 0 0.645 1 0
+184 0 0 0.0258 0.645 1 0
+198 0 0 0 0.517 1 0
+202 0 0 -0.0214 0.509 1 0
+213 0 0 0 0.509 0 0
+256 0 0 0 0.509 0 0

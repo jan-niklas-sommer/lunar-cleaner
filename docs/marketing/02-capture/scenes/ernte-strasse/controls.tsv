@@ -1,0 +1,9 @@
+# seed 42, paid industry, 5 fps, CROUCH 1, APPROACH 752, proceed without heat until road handoff
+# ready_frame forward right yaw_per_frame pitch heat sprint
+1 -0.994398527 0.000000000 0 -0.21 0 0 # road node 297
+94 -0.969384260 0.223396514 0 -0.21 0 0 # road node 240
+283 -0.956891323 0.270277700 0 -0.21 0 0 # road node 184
+417 -0.675103935 0.729692496 0 -0.21 0 0 # road node 128
+552 -0.907082865 0.398806111 0 -0.21 0 0 # road node 72
+629 -0.425668606 0.903800064 0 -0.21 0 0 # road node 16
+748 0 0 0 -0.21 0 0

@@ -1,0 +1,17 @@
+# Compact first02, 30 fps. FILM_CROUCH=1, including the approach.
+# ready_frame forward right yaw_per_frame pitch heat sprint
+1   0 0 0 -0.07 0 0
+11  -0.31544176297 0.94891465403 0 -0.07 0 0
+436 -0.74340 0.48160 0 -0.07 0 0
+447 0 0 0.03150 0.044 0 0
+474 0 0 0 0.044 0 0
+# Four continuous overlapping passes from the exposed rim towards the snow.
+504 0 0 0.03430 0.044 1 0
+546 0 0 0 0.197 1 0
+551 0 0 -0.03430 0.197 1 0
+593 0 0 0 0.343 1 0
+598 0 0 0.03430 0.343 1 0
+640 0 0 0 0.469 1 0
+644 0 0 -0.03430 0.469 1 0
+686 0 0 0 0.469 0 0
+732 0 0 0 0.469 0 0

@@ -1,0 +1,33 @@
+# Compact first02, 30 fps. Walk clear of the doorway, turn round the end of the shed.
+# ready_frame forward right yaw_per_frame pitch heat sprint
+1 0 0 0 -0.070 0 0
+11 -0.83037069108 -0.54379785383 0 -0.070 0 0
+110 -0.00029461420 -0.97622605366 0 -0.070 0 0
+129 0 0 0.030475 0.170 0 0
+147 0 0 0 0.170 0 0
+# Start below the canopy. Release before traversing the intervening wall.
+164 0 0 0 0.490 1 0
+173 0 0 -0.034115 0.360 0 0
+187 0 0 0 0.587 1 0
+# Straighten, place the eye opposite the roof lip, then side-step.
+193 0 0 -0.035470 0.841 0 0
+195 0 0.6000 0 0.841 0 0
+200 0 0 0 0.841 0 0
+# A walking sweep keeps the distance to the eave almost constant.
+208 0 -0.087 0 1.032 1 0
+215 0 -0.087 0 0.859 1 0
+221 0 -0.087 0 1.034 1 0
+228 0 -0.087 0 0.859 1 0
+234 0 -0.087 0 1.037 1 0
+241 0 -0.087 0 0.862 1 0
+247 0 -0.087 0 1.039 1 0
+254 0 -0.087 0 0.865 1 0
+260 0 -0.087 0 1.043 1 0
+267 0 -0.087 0 0.868 1 0
+273 0 -0.087 0 1.045 1 0
+280 0 -0.087 0 0.882 1 0
+286 0 0 0 1.033 1 0
+292 0 0.173 0 1.026 1 0
+310 0 0.173 0 1.017 1 0
+330 0 0 0 1.017 0 0
+368 0 0 0 1.017 0 0
