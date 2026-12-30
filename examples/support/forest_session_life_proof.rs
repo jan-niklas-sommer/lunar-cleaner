@@ -30,6 +30,7 @@ pub(super) struct LifeProof {
     /// Scenes are photographed; before that comes the real thaw.
     tour: bool,
     strict_done: bool,
+    watched_frames: u32,
     queue: Vec<(LifeId, DVec3, Vec<DVec3>)>,
     reach: f64,
     dog: Option<(LifeId, DVec3, Vec<DVec3>)>,
@@ -49,7 +50,7 @@ pub(super) fn install(app: &mut App) {
     println!("E339_PROOF assumed_thaw={warm}");
     app.insert_resource(LifeProof {
         out, warm, frame: 0, asked: false, settled: 0., shots: Vec::new(), at: 0, into: 0,
-        clock: std::time::Instant::now(), stage: 0, present: default(), done: default(), aim: None, walk: (DVec3::ZERO, 0., 0.), thaw: 0, detour: 0, tour: warm, strict_done: false, queue: Vec::new(), reach: 0.5, dog: None, todo: None, cost: default(),
+        clock: std::time::Instant::now(), stage: 0, present: default(), done: default(), aim: None, walk: (DVec3::ZERO, 0., 0.), thaw: 0, detour: 0, tour: warm, strict_done: false, watched_frames: 0, queue: Vec::new(), reach: 0.5, dog: None, todo: None, cost: default(),
     })
     .insert_resource(bevy::winit::WinitSettings::continuous())
     .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f64(1. / 30.)))
@@ -76,7 +77,13 @@ fn open(world: &mut World) {
     proof.frame += 1;
     if ready && proof.frame > 60 && !proof.asked {
         proof.asked = true;
-        println!("E339_PROOF start solo frame={}", proof.frame);
+        if !proof.warm && ambient_life::models::ENTWURF {
+            println!("E339_PROOF FAIL draft asset table forbids a real acceptance probe");
+            world.write_message(AppExit::error());
+            return;
+        }
+        println!("E339_PROOF start frame={} split={} compact_requested={} draft_model_table={}",
+            proof.frame, split(), std::env::var("FOREST_FIELDBOOK_COMPACT_SOLO").as_deref() == Ok("1"), ambient_life::models::ENTWURF);
         world.write_message(if split() { FieldIntent::Host { port: 0 } } else { FieldIntent::StartSolo });
     }
     let proof = world.resource::<LifeProof>();
@@ -85,11 +92,52 @@ fn open(world: &mut World) {
         world.write_message(AppExit::error());
     }
 }
+/// Observe the actual primary world camera in its current chart. Never
+/// reconstruct a fake eye from the target's radius: slopes, crouch and the
+/// selected world's scale all matter.
+fn actual_view(world: &mut World) -> Option<(LocalFrame, View)> {
+    let chart = world.get_resource::<Pilot>()?.frame;
+    let mut cameras = world.query_filtered::<(&Camera, &Projection, &Transform, Option<&RenderLayers>, Has<ChildOf>), With<GlobalCamera>>();
+    let (camera, projection, at, layers, child) = cameras.single(world).ok()?;
+    if child || !camera.is_active || layers.is_some_and(|l| !l.intersects(&RenderLayers::layer(0))) {
+        return None;
+    }
+    let Projection::Perspective(lens) = projection else { return None };
+    let aspect = camera.viewport.as_ref().map_or(f64::from(lens.aspect_ratio), |v| {
+        f64::from(lens.aspect_ratio).max(f64::from(v.physical_size.x) / f64::from(v.physical_size.y.max(1)))
+    });
+    let eye = chart.local_to_body(at.translation.as_dvec3());
+    let forward = chart.local_to_body((at.translation + *at.forward()).as_dvec3()) - eye;
+    Some((chart, View::picture(eye, forward, f64::from(lens.fov), aspect, 0.)?))
+}
+
+/// A direct look in this exact frame: center is inside the actual view and
+/// unobstructed by the actual scene contacts or terrain. Unsupported/missing
+/// contact data is not evidence that the site was watched.
+fn direct_witness(
+    world: &mut World,
+    contacts: &mut bevy::ecs::system::SystemState<crate::SceneContactQuery>,
+    at: DVec3,
+) -> bool {
+    let Some((chart, v)) = actual_view(world) else { return false };
+    let target = at + at.normalize() * 0.45;
+    let line = target - v.eye;
+    let distance = line.length();
+    if distance <= 0.15 || v.forward.angle_between(line) > 12_f64.to_radians()
+        || terrain_blocks(&world.resource::<WorldView>().terrain, v.eye, target)
+    {
+        return false;
+    }
+    let Some(ray) = crate::AimRay::new(chart.body_to_local(v.eye).as_vec3(), chart.vector_to_local(line).as_vec3(), (distance - 0.05) as f32) else { return false };
+    contacts.get(world).ok().and_then(|scene| scene.collect(ray).ok()).is_some_and(|hits| hits.is_empty())
+}
+
 /// Ordinary local input only: looks around so that hidden moments happen, and
 /// walks to the lake on foot.
 fn steer(world: &mut World) {
     let pilot = world.resource::<Pilot>();
     let (dir, ahead, pitch) = (pilot.dir, pilot.heading, pilot.pitch);
+    let camera = actual_view(world);
     let mut proof = world.resource_mut::<LifeProof>();
     let dt = 1. / 30.;
     let mut movement = crate::MovementInput::default();
@@ -114,18 +162,27 @@ fn steer(world: &mut World) {
                 }
             }
             1 | 2 => {
-                let aim = if proof.thaw == 1 { proof.todo.unwrap_or(at) } else { at };
-                let eye = dir * (at.length() + 1.65);
-                let to = aim - eye;
-                let off = turn(tangent(aim, dir));
-                let down = to.normalize().dot(dir).asin() - pitch;
+                let Some((_, camera)) = camera else { return };
+                let aim = if proof.thaw == 1 { proof.todo.unwrap_or(at) } else { at + at.normalize() * 0.45 };
+                let to = aim - camera.eye;
+                let Some(direction) = to.try_normalize() else { return };
+                let flat = to - dir * to.dot(dir);
+                let off = if flat.length() > 0.1 { turn(flat.normalize()) } else { 0. };
+                let down = direction.dot(dir).clamp(-1., 1.).asin() - pitch;
                 movement.yaw_rad = off.clamp(-2. * dt, 2. * dt);
                 movement.pitch_rad = down.clamp(-1.5 * dt, 1.5 * dt);
-                let reach = tangent(aim, dir).length().min(1.) * (aim - dir * aim.length()).length();
+                let reach = flat.length();
                 movement.forward = if proof.thaw == 1 && reach > proof.reach * 0.75 && off.abs() < 0.3 { 0.6 } else { 0. };
+                // The real starting breath can reach ground from a crouched
+                // stance; the actual move is still processed by normal input.
+                movement.crouch = proof.thaw == 1 && proof.reach < 2.;
                 // Slowly around the place: no point stays behind an obstacle.
                 if proof.thaw == 1 && proof.into % 240 > 160 { movement.right = if proof.into % 960 < 480 { 0.7 } else { -0.7 }; }
-                heat = proof.thaw == 1 && off.abs() < 0.08 && down.abs() < 0.08;
+                // Only an ordinary tool action with a confirmed aiming target
+                // and an actual nearly-aligned camera is offered.
+                heat = proof.thaw == 1 && proof.todo.is_some()
+                    && camera.forward.angle_between(direction) < 0.08
+                    && off.abs() < 0.08 && down.abs() < 0.08;
             }
             3 => {
                 let away = -tangent(at, dir);
@@ -187,12 +244,16 @@ fn tidy(world: &mut World) {
         }
     }
 }
-fn film(world: &mut World) {
+fn film(
+    world: &mut World,
+    contacts: &mut bevy::ecs::system::SystemState<crate::SceneContactQuery>,
+) {
     if !world.contains_resource::<NativeSessionPlay>() || !world.contains_resource::<Pilot>() {
         return;
     }
-    if world.resource::<NativeSessionPlay>().fatal_visual {
-        println!("E339_PROOF fatal {}", world.resource::<NativeSessionPlay>().status);
+    let play = world.resource::<NativeSessionPlay>();
+    if play.fatal_visual || play.status.starts_with("Schneedarstellung bleibt unvollstaendig") {
+        println!("E339_PROOF FAIL actual snow visual gate: {}", play.status);
         world.write_message(AppExit::error());
         return;
     }
@@ -210,7 +271,7 @@ fn film(world: &mut World) {
                 println!("E339_PROOF stage={} away={}", proof.stage, out.join(" "));
             }
             if !proof.tour {
-                return real(world, &mut proof, &mut life);
+                return real(world, &mut proof, &mut life, contacts);
             }
             if proof.stage == 2 {
                 let here = world.resource::<Pilot>().dir;
@@ -300,7 +361,12 @@ fn film(world: &mut World) {
 }
 /// The whole promise with a real thaw: melt one place with the ordinary tool,
 /// keep looking (nobody may appear), look away, look back.
-fn real(world: &mut World, proof: &mut LifeProof, life: &mut NativeLife) {
+fn real(
+    world: &mut World,
+    proof: &mut LifeProof,
+    life: &mut NativeLife,
+    contacts: &mut bevy::ecs::system::SystemState<crate::SceneContactQuery>,
+) {
     let dir = world.resource::<Pilot>().dir;
     proof.into += 1;
     let Some((id, at, disc)) = proof.dog.clone() else {
@@ -310,6 +376,8 @@ fn real(world: &mut World, proof: &mut LifeProof, life: &mut NativeLife) {
         if proof.settled < 150. {
             return;
         }
+        let identity = world.resource::<NativeSessionPlay>().bridge.profile().identity();
+        println!("E339_PROOF actual world={identity:?} radius_m={:.2}", world.resource::<WorldView>().terrain.radius_m());
         let from = dir * life.places.values().next().map_or(1., |p| p.frame.origin.length());
         let homes: Vec<DVec3> = world.resource::<GlobalDecorBridge>().support().buildings().map(|b| b.frame.origin)
             .filter(|b| b.distance(from) < 80.).collect();
@@ -337,6 +405,9 @@ fn real(world: &mut World, proof: &mut LifeProof, life: &mut NativeLife) {
         return;
     };
     let shown = life.scenes.get(&id).is_some_and(|s| s.shown);
+    let canon_thawed = life.places.get(&id).is_some_and(|p| {
+        place_thawed(world.resource::<NativeSessionPlay>(), world.resource::<GlobalDecorBridge>(), p)
+    });
     let far = (dir * at.length()).distance(at);
     let out = proof.out.clone();
     let shot = |world: &mut World, name: &str| {
@@ -367,29 +438,62 @@ fn real(world: &mut World, proof: &mut LifeProof, life: &mut NativeLife) {
                 }
                 return;
             }
-            proof.todo = left.get(proof.into as usize / 40 % left.len().max(1)).map(|d| *d * at.length());
-            life.thawed.get(&id) == Some(&true)
+            // Aim at the real sampled ice/water or earth surface, not a
+            // different-radius approximation of the center of the habitat.
+            proof.todo = left.get(proof.into as usize / 40 % left.len().max(1)).and_then(|d| {
+                world.resource::<WorldView>().terrain.sample(*d).map(|s| s.direction * s.water_surface_radius_m.unwrap_or(s.ground_radius_m))
+            });
+            canon_thawed
         }
         2 => {
             if shown {
-                println!("E330_REAL FAIL did not establish a watched-empty thawed place");
+                println!("E330_REAL FAIL did not establish a watched-empty thawed place (verified direct frames={})", proof.watched_frames);
                 shot(world, "2-fail-nicht-leer.png");
                 world.write_message(AppExit::error());
                 return;
             }
-            if proof.into == 200 {
-                shot(world, "2-aufgetaut-hingesehen-leer.png");
-                println!("E330_REAL watched for 200 frames, phase={:?} shown={shown}", life.cycle.phase(id));
+            if !canon_thawed || !direct_witness(world, contacts, at) {
+                proof.watched_frames = 0;
+            } else {
+                proof.watched_frames += 1;
             }
-            proof.into > 230
+            if proof.watched_frames == 200 {
+                shot(world, "2-aufgetaut-hingesehen-leer.png");
+                println!("E330_REAL direct view verified for 200 consecutive frames, phase={:?} shown={shown}", life.cycle.phase(id));
+            }
+            if proof.into > 900 {
+                println!("E330_REAL FAIL could not establish uninterrupted direct watched-empty proof");
+                world.write_message(AppExit::error());
+                return;
+            }
+            proof.watched_frames > 230
         }
         3 => {
             if shown && proof.todo.is_some() {
+                let Some((_, camera)) = actual_view(world) else {
+                    println!("E330_REAL FAIL primary camera unknown at admission");
+                    world.write_message(AppExit::error());
+                    return;
+                };
+                let offscreen = life.scenes.get(&id).is_some_and(|s| {
+                    let mut hulls = s.hulls(life.clock);
+                    if let Ok(settings) = &life.settings {
+                        s.effect_hulls(settings, &mut hulls);
+                    }
+                    !hulls.is_empty() && hulls.iter().all(|h| sight::outside_picture(&camera, h))
+                });
+                if !offscreen {
+                    // This proof explicitly promises offscreen return. A
+                    // genuine occlusion may be valid during play, but is not
+                    // a witnessed offscreen admission in this native route.
+                    println!("E330_REAL FAIL offscreen return not witnessed");
+                    world.write_message(AppExit::error());
+                    return;
+                }
                 proof.todo = None;
-                let to = tangent(at, dir);
-                println!("E330_REAL appeared, angle to view={:.0} deg after {} frames", world.resource::<Pilot>().heading.angle_between(to).to_degrees(), proof.into);
+                println!("E330_REAL appeared fully outside actual camera after {} frames; angle={:.0} deg", proof.into, camera.forward.angle_between(at - camera.eye).to_degrees());
             }
-            shown && proof.into > 90
+            shown && proof.todo.is_none() && proof.into > 90
         }
         _ => {
             if let Some(s) = life.scenes.get(&id) {
@@ -424,6 +528,7 @@ fn real(world: &mut World, proof: &mut LifeProof, life: &mut NativeLife) {
     if next {
         proof.thaw += 1;
         proof.into = 0;
+        proof.watched_frames = 0;
         proof.todo = Some(at);
         println!("E330_REAL step {} frame={}", proof.thaw, proof.frame);
     }
