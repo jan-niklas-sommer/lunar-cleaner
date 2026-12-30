@@ -91,3 +91,20 @@ all `global_frost_render` CPU tests plus exact E339 proof replay, including
 the stronger late trial and actual normal game action stream; record
 bounded recovery, eventual readiness, exact retained IDs and no visible
 contour regression. E247/E339/E250 remain open.
+
+
+## Native Teilprüfung und neue visuelle Abweichung (23:26 MEZ)
+
+`d99a9e1d`, `forest_global_contracts_cpu -- global_frost_render::tests::`:
+13 bestanden, 0 Fehler, 99.35 s gesamt. Nativer Windows-Build Exit 0,
+633.0 s, EXE SHA256 24CEB2B8299D83BFA587DA8D50226EABEEEB3F0CEAB4FBFAC7C25868600B390E.
+E339 echte separate 1-m²-Atem-Probe: 84 Audio-Starts, keine
+Konturregressions-/Fatalmeldung; tatsächliche Offscreen-Rückkehr Hund
+in Chunk 353 belegt; gesamter Lauf Exit 1 nur wegen fehlendem See.
+Details und konkrete Belege siehe E339.md.
+
+Kein visueller PASS: echte Bilder beim Hund zeigen große
+Terrain-Dreiecke und offene schmale Stellen. Nutzer bestätigt Fehler.
+Nächste Korrektur muss im lokalen sichtbaren Schneemesh auch neue
+verfeinerte Bereiche und Nachbarübergänge korrekt halten; bloße
+Fehlerunterdrückung oder falsches vollständiges Freitauen unzulässig.
