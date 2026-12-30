@@ -12,6 +12,8 @@ pub mod global_story_settings;
 pub mod global_swim_settings;
 #[path = "forest_planet/ice_shell/settings.rs"]
 pub mod ice_shell_settings;
+#[path = "forest_planet/ambient_life/settings.rs"]
+pub mod life_settings;
 
 use crate::{game::home_base::HomeBaseSettings, planet::grid::PlanetGrid};
 use bevy::prelude::Resource;
@@ -303,6 +305,10 @@ impl Balancing {
             // Graphics only. Old TOML and positional save/network data stay valid.
             #[serde(default)]
             eishaut: Option<ice_shell_settings::IceSettings>,
+            // Presentation only (E330). Read by its own typed loader; checked here
+            // so a broken section names its key at the first load as well.
+            #[serde(default)]
+            waldleben: Option<life_settings::LifeSettings>,
             #[serde(flatten)]
             legacy: toml::Table,
         }
@@ -330,6 +336,9 @@ impl Balancing {
             settings.validate()?;
         }
         if let Some(settings) = &bundle.eishaut {
+            settings.validate()?;
+        }
+        if let Some(settings) = &bundle.waldleben {
             settings.validate()?;
         }
         Ok(campaign::CampaignBundle {

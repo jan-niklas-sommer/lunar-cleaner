@@ -77,6 +77,8 @@ pub struct Place {
     pub roof: Option<(PlacementId, DVec3)>,
     /// Warm windows first: indoor life follows the village milestone.
     pub needs_warm_village: bool,
+    /// Radius of the water surface an angler fishes in.
+    pub water_m: Option<f64>,
 }
 
 /// The facts of one placed house, already lifted onto its foundation.
@@ -198,7 +200,7 @@ pub fn village(layout: &ForestLayout, terrain: &ForestTerrain, village: &Village
         let toward = look.map(|l| l - at).unwrap_or_else(|| ring(at, 1., 16).nth((id.hash(2) % 16) as usize).unwrap() * at.length() - at);
         out.push(Place {
             id, role, frame: Frame::looking(at, at.normalize(), toward)?, village: Some(village.id),
-            thaw: disc(at, r), roof: None, needs_warm_village: false,
+            thaw: disc(at, r), roof: None, needs_warm_village: false, water_m: None,
         });
         Some(at)
     };
@@ -214,7 +216,7 @@ pub fn village(layout: &ForestLayout, terrain: &ForestTerrain, village: &Village
     }
     let house = |slot: u16, role, p: &Plot, frame, spot: DVec3, warm| Place {
         id: id(slot), role, frame, village: Some(village.id),
-        thaw: Vec::new(), roof: Some((p.id, spot)), needs_warm_village: warm,
+        thaw: Vec::new(), roof: Some((p.id, spot)), needs_warm_village: warm, water_m: None,
     };
     if let Some(p) = homes().max_by_key(|p| id(u16::from(p.id.slot)).hash(6)) {
         if let Some((at, yaw)) = p.kitchen.and_then(cook_stand) {
@@ -334,7 +336,7 @@ fn shore(layout: &ForestLayout, terrain: &ForestTerrain, village: &VillageAnchor
         thaw.extend(disc(float, 1.));
         out.push(Place {
             id: id(40), role: Role::ShoreAngler, frame, village: Some(village.id),
-            thaw, roof: None, needs_warm_village: false,
+            thaw, roof: None, needs_warm_village: false, water_m: Some(level),
         });
     }
     // Enough water under the keel and all around the slowly drifting boat.
@@ -351,7 +353,7 @@ fn shore(layout: &ForestLayout, terrain: &ForestTerrain, village: &VillageAnchor
             if let Some(frame) = Frame::looking(dir * level, dir, look) {
                 out.push(Place {
                     id: id(41), role: Role::BoatAngler, frame, village: Some(village.id),
-                    thaw: disc(dir * level, 3.4), roof: None, needs_warm_village: false,
+                    thaw: disc(dir * level, 3.4), roof: None, needs_warm_village: false, water_m: Some(level),
                 });
             }
         }
@@ -404,7 +406,7 @@ pub fn habitats(layout: &ForestLayout, terrain: &ForestTerrain, observer: DVec3,
             Some(Place {
                 id, role: Role::Wild(species), frame: Frame::looking(at, dir, look)?, village: None,
                 // It also needs open ground to run, not a hole in the snow.
-                thaw: disc(at, 6.), roof: None, needs_warm_village: false,
+                thaw: disc(at, 6.), roof: None, needs_warm_village: false, water_m: None,
             })
         })
         // Only after the home is settled: the player's position may decide

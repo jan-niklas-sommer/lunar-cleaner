@@ -48,12 +48,20 @@ fn clip_time(clip: &Clip, t: f32) -> f32 {
 impl Score {
     /// Lines of `(clip, repeats)`. The same clip twice in a row simply goes on.
     pub fn new(clips: &[Clip], lines: &[(usize, u32)], fade_s: f32) -> Option<Self> {
+        let timed: Vec<(usize, f32)> = lines
+            .iter()
+            .map(|&(clip, times)| Some((clip, clips.get(clip)?.seconds * times.max(1) as f32)))
+            .collect::<Option<_>>()?;
+        Self::timed(clips, &timed, fade_s)
+    }
+    /// Lines of `(clip, seconds)`: loops may stop anywhere, the fade hides it.
+    pub fn timed(clips: &[Clip], lines: &[(usize, f32)], fade_s: f32) -> Option<Self> {
         let mut beats: Vec<Beat> = Vec::new();
         let mut clock = 0.;
-        for &(clip, times) in lines {
+        for &(clip, seconds) in lines {
             let c = clips.get(clip)?;
             // A single action can not be looped by accident.
-            let seconds = c.seconds * if c.looped { times.max(1) } else { 1 } as f32;
+            let seconds = if c.looped { seconds } else { c.seconds };
             if !(seconds.is_finite() && seconds > 0.) {
                 return None;
             }
@@ -102,6 +110,9 @@ impl Score {
 
     pub fn seconds(&self) -> f32 {
         self.seconds
+    }
+    pub fn clips(&self) -> impl Iterator<Item = usize> + '_ {
+        self.beats.iter().map(|b| b.clip)
     }
 
     pub fn at(&self, clips: &[Clip], t: f64) -> Mix {
@@ -157,18 +168,17 @@ pub fn conversation(
         let length = clips.get(said)?.seconds * repeats as f32;
         for (head, line) in lines.iter_mut().enumerate() {
             if head == speaker {
-                line.push((said, repeats));
+                line.push((said, length));
             } else {
                 let hears = listen[(id.hash(400 + turn * 7 + head as u64) % listen.len() as u64) as usize];
-                let c = clips.get(hears)?;
-                line.push((hears, (length / c.seconds).round().max(1.) as u32));
+                line.push((hears, length));
             }
             if let Some(laugh) = laugh.filter(|_| turn % 4 == 3) {
-                line.push((laugh, 1));
+                line.push((laugh, clips.get(laugh)?.seconds));
             }
         }
     }
-    let scores: Vec<_> = lines.iter().map(|l| Score::new(clips, l, 0.6)).collect::<Option<_>>()?;
+    let scores: Vec<_> = lines.iter().map(|l| Score::timed(clips, l, 0.6)).collect::<Option<_>>()?;
     // Unequal clip lengths would slowly let the talk drift apart.
     scores
         .iter()
