@@ -2145,16 +2145,16 @@
     },
     {
       "task": "E249-GENERATOR-WIRE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_industry_view.rs",
         "src/forest_planet/global_industry_topology_wire.rs",
         "src/forest_planet/global_hd_combined_topology_wire.rs",
         "src/forest_planet/transport.rs"
       ],
-      "note": "Prepare explicit generator-inclusive two-link readonly wire shape. Old V1/V17 unchanged; no active product without exact owner handshake.",
-      "updated": "2026-12-30T08:59:05+00:00"
+      "note": "Exact new generator wire source prepared; typed owner activation pending.",
+      "updated": "2026-12-30T09:06:51+00:00"
     },
     {
       "task": "E290-AUDIO",
@@ -2209,6 +2209,18 @@
       ],
       "note": "Dormant compiled product cohort for three exact sizes, distinct private slots; no approval/activation or environment overrides.",
       "updated": "2026-12-30T09:06:04+00:00"
+    },
+    {
+      "task": "E249-GENERATOR-NATIVE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_hd_combined_start.rs",
+        "examples/support/forest_session_hd_combined_activation.rs",
+        "examples/support/forest_session_product_roles.rs"
+      ],
+      "note": "Explicit selected generator-inclusive same original HD Host/Guest activation; exact typed proof, no default activation.",
+      "updated": "2026-12-30T09:06:52+00:00"
     }
   ],
   "acks": [
@@ -2273,5 +2285,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T09:06:05+00:00"
+  "reported_at": "2026-12-30T09:06:53+00:00"
 }
