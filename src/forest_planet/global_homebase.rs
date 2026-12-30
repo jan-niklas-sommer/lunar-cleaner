@@ -39,13 +39,14 @@ impl GlobalHomebase {
     /// A fixed-body plot search, explicitly separate from the existing home village
     /// and station. Entire authored envelope (including toe and overhang) is checked.
     pub fn place(layout: &ForestLayout, t: &ForestTerrain, start: DVec3) -> Result<Self, String> {
-        Self::place_where(layout,t,start,None,|_|true)
+        Self::place_where(layout,t,start,None,false,|_|true,|_|true)
     }
     // Existing Complete showcase uses the original exact search, score and
     // tie order. The new normal profile supplies its additional real yard
     // witness before a candidate can become the selected immutable plot.
     fn place_where(layout:&ForestLayout,t:&ForestTerrain,start:DVec3,
-        max_witnesses:Option<usize>,mut accept:impl FnMut(&Self)->bool)->Result<Self,String>{
+        max_witnesses:Option<usize>,expanded:bool,mut precheck:impl FnMut(BuildingFrame)->bool,
+        mut accept:impl FnMut(&Self)->bool)->Result<Self,String>{
         if !layout.matches_terrain(t)
             || !start.is_finite()
             || (start.length_squared() - 1.).abs() > 1e-8
@@ -66,9 +67,22 @@ impl GlobalHomebase {
         };
         let mut best: Option<(f64, Self)> = None;
         let mut witnessed=0usize;
-        'search: for d in (24..=100).step_by(4).map(f64::from) {
-            for i in 0..32 {
-                let a = i as f64 * std::f64::consts::TAU / 32.;
+        // Preserve the exact historic 32 directions, restricted headings and
+        // tie order for every existing successful selection. Only a previously
+        // unavailable normal plot may use the wider bounded witness search.
+        let azimuths=if expanded{64}else{32};
+        let max_distance=if expanded{148}else{100}; // 148 + 17 + 42 < SOURCE_RADIUS_M
+        let mut angles=vec![0.,0.4,-0.4,0.8,-0.8,1.2,-1.2];
+        if expanded {
+            for n in 1..=15 {
+                if n%2==0&&n<=6{continue;}
+                angles.extend([f64::from(n)*0.2,-f64::from(n)*0.2]);
+            }
+            angles.push(std::f64::consts::PI);
+        }
+        'search: for d in (24..=max_distance).step_by(4).map(f64::from) {
+            for i in 0..azimuths {
+                let a = i as f64 * std::f64::consts::TAU / f64::from(azimuths);
                 let up = dir_at(d, a);
                 let Some(sample) = t.sample(up) else { continue };
                 if sample.water != WaterKind::Dry {
@@ -76,8 +90,7 @@ impl GlobalHomebase {
                 }
                 // Front faces the existing settlement, with alternate headings to follow slope.
                 let toward = (home.direction - up * home.direction.dot(up)).normalize();
-                for angle in [0., 0.4, -0.4, 0.8, -0.8, 1.2, -1.2] {
-                    let angle: f64 = angle;
+                for &angle in &angles {
                     let back = -(toward * angle.cos() + up.cross(toward) * angle.sin());
                     let right = up.cross(back).normalize();
                     let mut frame = BuildingFrame {
@@ -90,6 +103,7 @@ impl GlobalHomebase {
                         continue;
                     };
                     frame.origin += up * (toe + 0.10);
+                    if !precheck(frame){continue;}
                     // Broad rejects every existing cabin/entry corridor and station. Conservative circle around existing building plus body clearance.
                     let mut valid = true;
                     let mut min_y = f64::INFINITY;
@@ -333,9 +347,12 @@ impl NormalHomebasePlan{
             home.direction.angle_between(center)<= (SOURCE_RADIUS_M+road.half_width_m+2.)/t.radius_m()+road.length_m/(2.*t.radius_m())
         }).map(|road|road.id).collect();
         let mut selected=None;
-        let base=GlobalHomebase::place_where(layout,t,start,Some(MAX_NORMAL_WITNESSES),|candidate|{
+        let mut counts=[0usize;5]; // witness / vegetation / ground / access / wings
+        let expanded=std::cell::Cell::new(false);
+        let mut accept=|candidate:&GlobalHomebase|{
+            counts[0]+=1;
             let f=candidate.frame;
-            if !clear_of_vegetation(f,&[BASE_RESERVE,BASE_RAMP],&vegetation){return false;}
+            if !clear_of_vegetation(f,&[BASE_RESERVE,BASE_RAMP],&vegetation){counts[1]+=1;return false;}
             let clear_point=|x:f64,z:f64,pad:f64|->Option<DVec3>{
                 let q=f.to_body(DVec3::new(x,0.,z)).try_normalize()?;
                 if q.distance(start)*t.radius_m()<4.+pad||roads.iter().any(|&id|layout.road_proximity(id,q)
@@ -359,11 +376,12 @@ impl NormalHomebasePlan{
                     if x.abs()<=1.72&&z>=-15.9{if y< -0.38{return false;}}
                     authored::support(Vec2::new(x as f32,z as f32)).is_none_or(|floor|y<=f64::from(floor)+0.06)
                 }))||[-1.60,0.,1.60].into_iter().any(|x|earth_local(t,f,x,-17.).is_none_or(|y|(y+0.10).abs()>0.12)){
-                return false;
+                counts[2]+=1;return false;
             }
             // Entire true dry access corridor to an existing verified road.
             // No new road, invented doorway or hidden terrain modification.
-            let Some((road,access))=normal_access(layout,t,f,&existing,&vegetation,start)else{return false;};
+            let Some((road,access))=normal_access(layout,t,f,&existing,&vegetation,start,
+                if expanded.get(){Some(&roads)}else{None})else{counts[3]+=1;return false;};
             let ground_range=|rect:PlotRect,max_grade:f64,min_y:f64,max_y:f64|->Option<[f64;2]>{
                 let mut low=f64::INFINITY;let mut high=f64::NEG_INFINITY;
                 if !rect.samples(1.5,|x,z|{
@@ -391,8 +409,27 @@ impl NormalHomebasePlan{
                     .is_none_or(|y|(y+0.36802411515100175).abs()>0.35)){continue;}
                 selected=Some((NormalStationYard{workshop,hangar,workshop_ground_y:w,hangar_ground_y:h},road,access));
                 return true;
-            }false
-        }).map_err(|_|"no fully verified normal Homebase + dry coherent side-wing yard on frozen seed")?;
+            }counts[4]+=1;false
+        };
+        // First run exactly the original bounded order. Never move a
+        // previously valid immutable Homebase/yard or change saved bytes.
+        let first=GlobalHomebase::place_where(layout,t,start,Some(MAX_NORMAL_WITNESSES),false,|_|true,&mut accept);
+        let result=match first{
+            Ok(base)=>Ok(base),
+            Err(_)=>{
+                expanded.set(true);
+                // Every skipped frame already fails a real vegetation
+                // requirement, including BOTH possible opposite-wing pairs.
+                // The longer search is still inside the actual 220 m cap,
+                // and does not invent a clearing or cheap alternate mesh.
+                let eligible=|f:BuildingFrame|clear_of_vegetation(f,&[BASE_RESERVE,BASE_RAMP],&vegetation)
+                    &&[(NormalWorkshopSide::Right,NormalHangarSide::Left),(NormalWorkshopSide::Left,NormalHangarSide::Right)]
+                    .into_iter().any(|(w,h)|clear_of_vegetation(f,&[w.reserve(),h.reserve()],&vegetation));
+                GlobalHomebase::place_where(layout,t,start,None,true,eligible,&mut accept)
+            }
+        };
+        drop(accept);
+        let base=result.map_err(|_|format!("no fully verified normal Homebase + dry coherent side-wing yard on frozen seed (witnesses={}, vegetation={}, ground={}, access={}, wings={})",counts[0],counts[1],counts[2],counts[3],counts[4]))?;
         let (yard,road,access)=selected.ok_or("actual Homebase selection lost its yard witness")?;
         Ok(Self{base,layout:layout.settings(),start,yard,road,access})
     }
@@ -475,9 +512,21 @@ fn local_vegetation(layout:&ForestLayout,t:&ForestTerrain,home:DVec3)->Result<Ve
     }}Ok(rows)
 }
 fn normal_access(layout:&ForestLayout,t:&ForestTerrain,f:BuildingFrame,existing:&crate::preview_world_placements::VillageBuildings,
-    vegetation:&[VegetationAnchor],start:DVec3)->Option<(RoadId,Vec<DVec3>)>{
+    vegetation:&[VegetationAnchor],start:DVec3,alternative_roads:Option<&[RoadId]>)->Option<(RoadId,Vec<DVec3>)>{
     let from=f.to_body(DVec3::new(0.,-0.10,-17.)).try_normalize()?;
-    let road=layout.road_near(from,38.)?;let segment=layout.road_by_id(road.road)?;
+    // Legacy selection uses the same nearest road. A previously unavailable
+    // plot may try other actual nearby roads in stable measured order; each
+    // route still passes the identical physical corridor checks below.
+    let first=layout.road_near(from,38.)?;
+    if let Some(result)=normal_access_for_road(layout,t,f,existing,vegetation,start,from,first.road){return Some(result);}
+    let mut ranked=alternative_roads?.iter().filter_map(|&id|layout.road_proximity(id,from))
+        .filter(|r|r.road!=first.road&&r.centerline_distance_m<=r.half_width_m+38.).collect::<Vec<_>>();
+    ranked.sort_by(|a,b|(a.centerline_distance_m-a.half_width_m).total_cmp(&(b.centerline_distance_m-b.half_width_m)).then(a.road.cmp(&b.road)));
+    ranked.into_iter().find_map(|r|normal_access_for_road(layout,t,f,existing,vegetation,start,from,r.road))
+}
+fn normal_access_for_road(layout:&ForestLayout,t:&ForestTerrain,f:BuildingFrame,existing:&crate::preview_world_placements::VillageBuildings,
+    vegetation:&[VegetationAnchor],start:DVec3,from:DVec3,road:RoadId)->Option<(RoadId,Vec<DVec3>)>{
+    let segment=layout.road_by_id(road)?;
     let n=segment.start.cross(segment.end).try_normalize()?;
     let p=(from-n*from.dot(n)).try_normalize()?;
     let end=if segment.start.cross(p).dot(n)>=-1e-12&&p.cross(segment.end).dot(n)>=-1e-12&&p.dot(from)>0.{p}
@@ -502,8 +551,8 @@ fn normal_access(layout:&ForestLayout,t:&ForestTerrain,f:BuildingFrame,existing:
         if last.is_some_and(|old| (center.length()-old.length()).abs()>0.17){return None;}
         last=Some(center);result.push(center);
     }
-    let joined=layout.road_proximity(road.road,end)?;
-    (joined.centerline_distance_m<=joined.half_width_m).then_some((road.road,result))
+    let joined=layout.road_proximity(road,end)?;
+    (joined.centerline_distance_m<=joined.half_width_m).then_some((road,result))
 }
 
 #[cfg(test)]
