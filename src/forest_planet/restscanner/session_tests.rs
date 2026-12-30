@@ -163,7 +163,7 @@ fn settled(scan: &mut Survey, bridge: &GlobalSessionBridge, pose: MapPlayerPose)
                     unreachable!()
                 };
                 assert!(surface.frost_cell(spot.cell).unwrap() > 0);
-                assert!(spot.area_m2 > 0. && spot.area_m2 <= spot.sector_m2);
+                assert!(spot.area_m2 > 0. && spot.sector_m2.is_some_and(|a| spot.area_m2 <= a));
             }
             assert_eq!(before, bridge.area_m2());
             return list;
@@ -457,14 +457,80 @@ fn compact_loopback_intent_applied_delta_ack_gap_checkpoint_and_rejoin() {
         }
         let shot = frame(&mut host, start, crouch(true, 0.));
         check_receipt(&shot, &host, 0, 2);
+        // Inspect two affected cells before and after the real guest poll.
+        // One loses its last bit of frost, another keeps a thin coat.
+        let after = confirmed(&host).unwrap();
+        let before = confirmed(&guest).unwrap();
+        let edge = after.tile_edge();
+        let mut clear = None;
+        let mut thin = None;
+        for tile in &shot.confirmed_direct_receipts().unwrap()[0]
+            .delta
+            .changed_tiles
+        {
+            for j in 0..edge * edge {
+                let cell = crate::thaw::FrostCell {
+                    face: tile.key.face,
+                    x: tile.key.x * edge + j % edge,
+                    y: tile.key.y * edge + j / edge,
+                };
+                if before.frost_cell(cell) != Some(crate::thaw::FULL_FROST) {
+                    continue;
+                }
+                let v = after.frost_cell(cell).unwrap();
+                if v == 0 {
+                    clear = Some(cell);
+                } else if v < crate::thaw::FULL_FROST && thin.is_none_or(|(_, old)| v < old) {
+                    thin = Some((cell, v));
+                }
+            }
+        }
+        let clear = clear.expect("newly cleared cell in the actual breath");
+        let (thin, value) = thin.expect("partially cleared cell along the same edge");
+        let aim = |viewer: &GlobalSessionBridge, scan: &Option<Survey>, cell| {
+            let mut list = List::default();
+            let id = list.select_cell(
+                scan.as_ref()?.read(viewer)?,
+                confirmed(viewer)?,
+                pose,
+                cell,
+                true,
+            )?;
+            assert_eq!(list.rows.len(), 1);
+            let Source::Soil(p) = list.rows[0].source else {
+                panic!()
+            };
+            assert_eq!(p.cell, cell);
+            Some((id, p.exact.unwrap(), p.sector_m2))
+        };
+        let target = aim(&guest, &replica, thin).unwrap();
+        assert_eq!(target.1, crate::thaw::FULL_FROST);
+        assert!(target.2.is_some());
+        assert_eq!(
+            aim(&guest, &replica, clear).unwrap().1,
+            crate::thaw::FULL_FROST
+        );
         assert!(Survey::observe(&mut local_scan, &host, &shot));
+        assert_eq!(aim(&host, &local_scan, clear), None);
+        assert_eq!(aim(&host, &local_scan, thin), Some((target.0, value, None)));
+        assert_eq!(aim(&guest, &replica, thin), Some(target));
         let next = changed_poll(start, &mut guest);
         assert!(Survey::observe(&mut missed, &guest, &next) && missed.is_none());
         assert!(Survey::observe(&mut replica, &guest, &next));
+        assert_eq!(aim(&guest, &replica, clear), None);
+        assert_eq!(aim(&guest, &replica, thin), Some((target.0, value, None)));
         let second = settled(local_scan.as_mut().unwrap(), &host, pose);
         assert_ne!(first, second);
         assert_eq!(settled(replica.as_mut().unwrap(), &guest, pose), second);
         assert_eq!(settled(&mut scan(&guest).unwrap(), &guest, pose), second);
+        let repaired = aim(&guest, &replica, thin).unwrap();
+        assert_eq!((repaired.0, repaired.1), (target.0, value));
+        assert!(repaired.2.is_some());
+        assert_eq!(aim(&host, &local_scan, thin), Some(repaired));
+        assert_eq!(aim(&guest, &replica, clear), None);
+        println!(
+            "loopback: committed host aim 255->{value}, guest stays at 255 until receipt, same ID after repair, second cell removed at 0"
+        );
         no_witness(
             start,
             &mut host,

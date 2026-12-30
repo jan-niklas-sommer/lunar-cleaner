@@ -82,6 +82,8 @@ pub(super) fn install(app: &mut App) -> Result<(), String> {
         out,
         frames,
         walk: approach::Walk::from_env()?,
+        follow_cell: env::var("RESTSCANNER_CELL").as_deref() == Ok("1"),
+        second_base: None,
         slot,
         size,
         initial,
@@ -140,6 +142,9 @@ enum Step {
     ClearClick,
     AimClick,
     InspectPoint,
+    CloseLens,
+    Bearing,
+    Follow,
     UnzoomKey,
     RequestRoute,
     Route,
@@ -182,6 +187,8 @@ struct Proof {
     sight: Option<FrostCell>,
     aim: Option<Aim>,
     paid: Option<f64>,
+    follow_cell: bool,
+    second_base: Option<f64>,
     frames: Option<recording::Frames>,
     walk: Option<approach::Walk>,
     timings: Vec<u128>,
@@ -536,7 +543,7 @@ impl Proof {
         if let Some(aim) = self.aim {
             let camera = play.bridge.camera();
             if camera.origin_body.distance(aim.camera.origin_body) > 1e-5
-                || camera.forward.distance(aim.camera.forward) > 1e-6
+                || self.step != Follow && camera.forward.distance(aim.camera.forward) > 1e-6
             {
                 return Err("paired camera changed");
             }
@@ -544,7 +551,9 @@ impl Proof {
                 if area.to_bits() != paid.to_bits() || seq != aim.seq + 1 {
                     return Err("scanner changed confirmed progress");
                 }
-            } else if self.step != Receipt && (area != 0. || seq != aim.seq) {
+            } else if self.step != Receipt
+                && (area != self.second_base.unwrap_or(0.) || seq != aim.seq)
+            {
                 return Err("unexpected pre-breath operation");
             }
         }
@@ -649,6 +658,31 @@ impl Proof {
                     .surface()
                     .and_then(|surface| surface.frost_cell(a.cell))
                     .ok_or("lost original ground cell")?;
+                if let Some(base) = self.second_base {
+                    let delta = area - base;
+                    let scanner = world.resource::<super::Scanner>();
+                    let marked = world.resource::<super::pulse::Echo>().marked();
+                    if seq != a.seq + 1
+                        || !(delta > 0. && delta <= a.budget + f64::EPSILON)
+                        || byte != 0
+                    {
+                        eprintln!(
+                            "RESTSCANNER_QA target receipt cell={byte} seq={seq} delta={delta}"
+                        );
+                        return Err("target not cleared by the additional real input");
+                    }
+                    if scanner.point.is_some() || !scanner.point_cleared || marked || s.map_open {
+                        return Err("stale pin or guide after verified clear cell");
+                    }
+                    if self.stable(s.pulse && s.visible, 6) {
+                        self.paid = Some(area);
+                        self.report.push_str(&format!(
+                            "source_after_target={seq} area_change_m2={delta:.12} frost_after_target={byte} bearing=false paired_camera=true\n"
+                        ));
+                        self.take(world, "14-zelle-frei.png", Finish);
+                    }
+                    return Ok(());
+                }
                 if seq != a.seq + 1 || !(area > 0. && area <= a.budget) || byte >= FULL_FROST {
                     return Err("missing single confirmed breath or target mismatch");
                 }
@@ -751,7 +785,88 @@ impl Proof {
                     self.report.push_str(&format!(
                         "lens_clear=ignored lens_hit={scalar} cell_count=1 local_ping=false\n"
                     ));
-                    self.take(world, "05-ziel.png", UnzoomKey);
+                    self.take(
+                        world,
+                        "05-ziel.png",
+                        if self.follow_cell {
+                            CloseLens
+                        } else {
+                            UnzoomKey
+                        },
+                    );
+                }
+            }
+            CloseLens => {
+                self.pointer = None;
+                self.press(world, KeyCode::KeyM, Bearing);
+            }
+            Bearing | Follow => {
+                if s.map_open {
+                    return Ok(());
+                }
+                if !captured {
+                    // The click belongs to the existing mouse lease only.
+                    if self.step == Bearing && self.stable(!self.left, 5) {
+                        self.click(world, Bearing);
+                    }
+                    return Ok(());
+                }
+                let scanner = world.resource::<super::Scanner>();
+                let t = scanner.focus().ok_or("lost target after closing lens")?;
+                let super::Source::Soil(p) = t.source else {
+                    return Err("unexpected contact after lens");
+                };
+                let f = play.bridge.surface().ok_or("lost selected surface")?;
+                if !s.pulse
+                    || !s.visible
+                    || !world.resource::<super::pulse::Echo>().marked()
+                    || scanner.point != Some(p.cell)
+                    || self.sight != Some(p.cell)
+                    || p.exact.is_none()
+                    || p.exact != f.frost_cell(p.cell)
+                {
+                    return Err("lens bearing does not match the confirmed cell");
+                }
+                let Some(at) = world.resource::<super::pulse::Echo>().ground_contact() else {
+                    if self.since.elapsed() > Duration::from_secs(3) {
+                        return Err("no ground sight for selected cell");
+                    }
+                    return Ok(());
+                };
+                if self.step == Bearing {
+                    if self.stable(true, 5) {
+                        self.take(world, "12-peilung.png", Follow);
+                    }
+                } else {
+                    // Opt-in close-up QA only. Supply relative look events to
+                    // the original movement system, keeping the player still.
+                    let body = play.bridge.runtime().movement();
+                    let eye = play.bridge.camera();
+                    let offset = restscanner::survey::arc_m(t.dir, at.normalize(), f.radius_m());
+                    let v = (at - eye.origin_body).normalize();
+                    let yaw = v.dot(eye.right).atan2(v.dot(body.heading()));
+                    let pitch = v.dot(eye.up).clamp(-1., 1.).asin() - body.pitch();
+                    if yaw.abs() > 0.0005 || pitch.abs() > 0.0005 {
+                        world.resource_mut::<AccumulatedMouseMotion>().delta =
+                            Vec2::new(yaw as f32, -pitch as f32) / 0.0025;
+                    } else if self.stable(true, 4) {
+                        let budget = self.aim.ok_or("missing first pulse")?.budget;
+                        self.aim = Some(Aim {
+                            cell: p.cell,
+                            camera: eye,
+                            budget,
+                            seq,
+                        });
+                        self.report
+                            .push_str(&format!("first_ground_guide_offset_m={offset:.9}\n"));
+                        self.second_base = Some(area);
+                        self.paid = None;
+                        self.report.push_str(&format!(
+                            "source_before_target={seq} area_before_target_m2={area:.12} cell={:?}/{}/{} frost_before_target={} cell_work_m2={:.12} bearing=true\n",
+                            p.cell.face,p.cell.x,p.cell.y,p.exact.unwrap(),p.area_m2
+                        ));
+                        self.take(world, "13-zelle-im-visier.png", Press);
+                    }
                 }
             }
             UnzoomKey => {
@@ -818,7 +933,7 @@ impl Proof {
                     if seq != 0 || area != 0. || self.paid.is_some() {
                         return Err("approach affected authority");
                     }
-                } else if self.paid.is_none() {
+                } else if self.paid.is_none() || self.follow_cell != self.second_base.is_some() {
                     return Err("missing confirmed paid frontier");
                 }
                 if let Some(clip) = &self.frames {

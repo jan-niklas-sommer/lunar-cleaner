@@ -32,6 +32,8 @@ def main() -> int:
     parser.add_argument("proof", type=Path, help="Newly captured --proof directory with --record")
     parser.add_argument("output", type=Path, help="New MP4 file")
     parser.add_argument("--ffmpeg", default="ffmpeg")
+    parser.add_argument("--hold-last", action="store_true",
+                        help="Hold the last native frame for another 1.5 s to read the result")
     args = parser.parse_args()
     if args.output.suffix.lower() != ".mp4" or args.output.exists() or args.output.is_symlink():
         parser.error("Choose a new MP4 output file")
@@ -44,14 +46,17 @@ def main() -> int:
     with tempfile.NamedTemporaryFile(dir=frames, suffix=".ffconcat", delete=False) as handle:
         temp = Path(handle.name)
         handle.write(data.encode("ascii"))
+    filters = "fps=24,format=yuv420p"
+    if args.hold_last:
+        filters += ",tpad=stop_mode=clone:stop=36"
     try:
         subprocess.run([args.ffmpeg, "-nostdin", "-v", "error", "-n", "-f", "concat",
-                        "-safe", "1", "-i", str(temp), "-an", "-vf", "fps=24,format=yuv420p",
+                        "-safe", "1", "-i", str(temp), "-an", "-vf", filters,
                         "-c:v", "libx264", "-threads", "2", "-crf", "18", "-movflags",
                         "+faststart", str(args.output.resolve())], check=True)
     finally:
         temp.unlink()
-    print(f"{n} Bevy samples over {ms / 1000:.3f} s")
+    print(f"{n} Bevy samples over {ms / 1000:.3f} s" + (" + 1.5 s still" if args.hold_last else ""))
     return 0
 
 

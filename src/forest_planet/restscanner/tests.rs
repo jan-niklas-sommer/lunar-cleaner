@@ -121,7 +121,7 @@ fn strongest_priority_is_not_always_nearest_and_one_sector_has_one_row() {
     };
     assert_eq!((t.cell, n.cell), (small, near));
     assert_eq!(t.area_m2, f.cell_area_m2(small).unwrap() / 255.);
-    assert!(t.sector_m2 > t.area_m2);
+    assert!(t.sector_m2.is_some_and(|a| a > t.area_m2));
     assert!(next.rows[0].distance_m < 1e-8);
     assert_eq!(
         list.rows
@@ -280,4 +280,89 @@ fn the_loupe_can_aim_across_all_three_faces_and_never_resurrect_a_clear_cell() {
     );
     assert_eq!(selected, keep);
     println!("lens: 3 cube faces, 2 viewports x 4 scales, clear aim rejected before/after repair");
+}
+
+#[test]
+fn pinned_cell_survives_adjacent_and_partial_repairs_without_reusing_sector_work() {
+    // Actual E243 discs on a small cap. A second actor can change an
+    // adjacent part of the very same tile while the player is using the lens.
+    let resolution = crate::thaw::FINE_FACE_RESOLUTION;
+    let mut surface = FrostSurface::new_compact(2000., resolution).unwrap();
+    let cell = FrostCell {
+        face: FrostFace::PosX,
+        x: resolution / 2 + 2,
+        y: resolution / 2 + 2,
+    };
+    let adjacent = FrostCell {
+        x: cell.x + 10,
+        ..cell
+    };
+    let center = surface.cell_direction(cell).unwrap();
+    let pose = MapPlayerPose::new(center, DVec3::Y).unwrap();
+    let mut scan = GroundScan::new(&surface, center, 6.).unwrap();
+    while !scan.complete() {
+        assert!(scan.step(&surface, 512).unwrap() > 0);
+    }
+    let id = scan.point(&surface, cell).unwrap().0.id;
+    let original = scan.point(&surface, cell).unwrap().0.area_m2;
+    let key = super::survey::Key::Ground(id);
+    let pin = |scan: &GroundScan, surface: &FrostSurface, amount: u8, repaired: bool| {
+        let mut list = List::ground(scan, surface, pose, Order::Remnants);
+        let sectors = list.sectors;
+        let got = list.select_cell(scan, surface, pose, cell, true);
+        assert_eq!(list.sectors, sectors);
+        if amount == 0 {
+            assert_eq!(got, None);
+            assert!(
+                !list
+                    .rows
+                    .iter()
+                    .any(|t| matches!(t.source,Source::Soil(p) if p.cell == cell))
+            );
+            return;
+        }
+        assert_eq!(got, Some(key));
+        let mut rows = list.rows.iter().filter(|r| r.key() == key);
+        let Source::Soil(p) = rows.next().unwrap().source else {
+            panic!()
+        };
+        assert!(rows.next().is_none());
+        assert_eq!((p.cell, p.cells, p.exact), (cell, 1, Some(amount)));
+        assert_eq!(p.sector_m2.is_some(), repaired);
+        assert_eq!(scan.point(surface, cell).is_some(), repaired);
+        let weight = surface.cell_area_m2(cell).unwrap() * f64::from(amount) / 255.;
+        assert!((weight - p.area_m2).abs() < 1e-14);
+    };
+    pin(&scan, &surface, FULL_FROST, true);
+    let breath = (0.01 / std::f64::consts::PI).sqrt();
+    let other = surface.cell_direction(adjacent).unwrap();
+    let delta = surface.apply_budgeted_disc(other, breath, 0.01).unwrap();
+    assert_eq!(surface.frost_cell(adjacent), Some(0));
+    assert_eq!(surface.frost_cell(cell), Some(FULL_FROST));
+    for t in &delta.changed_tiles {
+        scan.invalidate(t.key);
+    }
+    pin(&scan, &surface, FULL_FROST, false);
+    assert_eq!(scan.step(&surface, 1).unwrap(), 1);
+    pin(&scan, &surface, FULL_FROST, false);
+    while !scan.complete() {
+        assert!(scan.step(&surface, 128).unwrap() > 0);
+    }
+    pin(&scan, &surface, FULL_FROST, true);
+    assert!(scan.point(&surface, cell).unwrap().0.area_m2 < original);
+    // Reduce just the cell at the centre, then remove its last quantum.
+    let q = surface.cell_area_m2(cell).unwrap() / 255.;
+    for (budget, expected) in [(254.5 * q, 1), (0.01, 0)] {
+        let delta = surface.apply_budgeted_disc(center, breath, budget).unwrap();
+        assert_eq!(surface.frost_cell(cell), Some(expected));
+        for t in &delta.changed_tiles {
+            scan.invalidate(t.key);
+        }
+        pin(&scan, &surface, expected, false);
+        while !scan.complete() {
+            assert!(scan.step(&surface, 128).unwrap() > 0);
+        }
+        pin(&scan, &surface, expected, true);
+    }
+    println!("confirmed pin: adjacent edit retained 255, partial edit retained 1, removed at 0");
 }

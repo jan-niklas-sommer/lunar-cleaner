@@ -692,13 +692,24 @@ impl GroundScan {
         self.ready.get(&id).into_iter().flat_map(|r| &r.details)
     }
 
-    /// One actual cell under the loupe. Stale, dirty, clipped and empty
-    /// sectors never yield a manual aim. This does not mutate the index.
+    /// Only a published, complete sector may acquire a new pointer target.
     pub fn point(
         &self,
         surface: &FrostSurface,
         cell: FrostCell,
     ) -> Option<(&GroundPatch, GroundDetail, u8)> {
+        let (_, patch, cell, amount) = self.confirmed_pin(surface, cell)?;
+        Some((patch?, cell, amount))
+    }
+
+    /// Keep a previously selected positive cell through an adjacent edit.
+    /// Its own confirmed scalar is available immediately. Withhold the
+    /// parent amount while any of its repair blocks still need to be read.
+    pub(super) fn confirmed_pin(
+        &self,
+        surface: &FrostSurface,
+        cell: FrostCell,
+    ) -> Option<(FrostTileKey, Option<&GroundPatch>, GroundDetail, u8)> {
         if !self.query.matches(surface) || !self.query.contains(surface.cell_direction(cell)?) {
             return None;
         }
@@ -708,8 +719,16 @@ impl GroundScan {
             x: cell.x / self.query.edge,
             y: cell.y / self.query.edge,
         };
-        let sector = &self.ready.get(&self.query.sector(key))?.patch;
+        let id = self.query.sector(key);
+        let sector = self.ready.get(&id).map(|r| &r.patch);
+        if sector.is_none()
+            && !self.dirty.contains_key(&id)
+            && !self.active.as_ref().is_some_and(|job| job.id == id)
+        {
+            return None;
+        }
         Some((
+            id,
             sector,
             GroundDetail {
                 cell,

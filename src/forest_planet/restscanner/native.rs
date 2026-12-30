@@ -12,6 +12,7 @@ use restscanner::{
     areas::{Centre, Scope},
     objects::ObjectScan,
     session::{self, Survey},
+    sight::{Advice, Sight},
     survey::{Key, List, Order, Source, Target, ToolRate},
 };
 #[path = "book.rs"]
@@ -58,7 +59,10 @@ pub(super) fn confirmed(
     let prior = scanner.survey.as_ref().map(Survey::local_revision);
     if Survey::observe(&mut scanner.survey, bridge, tick) {
         scanner.frame = None;
-        scanner.dirty |= scanner.survey.as_ref().map(Survey::local_revision) != prior;
+        if scanner.survey.as_ref().map(Survey::local_revision) != prior {
+            scanner.dirty = true;
+            scanner.sight.clear();
+        }
         if scanner.survey.is_none() {
             scanner.reset();
             scanner.centre = None;
@@ -71,6 +75,7 @@ struct Scanner {
     range: ScanRange,
     survey: Option<Survey>,
     objects: ObjectScan,
+    sight: Sight,
     list: List,
     ground: List,
     centre: Option<Centre>,
@@ -78,6 +83,7 @@ struct Scanner {
     frame: Option<GlobalMapFrame>,
     selected: Option<Key>,
     point: Option<thaw::FrostCell>,
+    point_cleared: bool,
     lens_pointer: Option<Vec2>,
     pinned: bool,
     dirty: bool,
@@ -111,6 +117,7 @@ impl Scanner {
             range,
             survey: None,
             objects: default(),
+            sight: default(),
             list: default(),
             ground: default(),
             centre: None,
@@ -118,6 +125,7 @@ impl Scanner {
             frame: None,
             selected: None,
             point: None,
+            point_cleared: false,
             lens_pointer: None,
             pinned: false,
             dirty: true,
@@ -150,12 +158,14 @@ impl Scanner {
     fn reset(&mut self) {
         self.survey = None;
         self.chart = None;
+        self.sight.clear();
         self.objects.clear();
         self.dirty = true;
         self.list = default();
         self.ground = default();
         self.selected = None;
         self.point = None;
+        self.point_cleared = false;
         self.lens_pointer = None;
         self.pinned = false;
         self.planned = None;
@@ -189,6 +199,7 @@ impl Scanner {
         }
     }
     fn handle(&mut self, open: bool, action: Action) {
+        self.point_cleared = false;
         let n = self.shown().len();
         match action {
             Action::Area => self.next_area = true,
@@ -415,6 +426,7 @@ fn input(world: &mut World) {
     state.lens_pointer = if state.pointer_active { pixel } else { None };
     if let Some((cell, key)) = sight {
         state.point = Some(cell);
+        state.point_cleared = false;
         state.selected = Some(key);
         state.pinned = true;
         state.dirty = true;
@@ -560,6 +572,23 @@ fn update(world: &mut World, contacts: &mut bevy::ecs::system::SystemState<Scene
     });
 }
 
+fn direct_pulse(play: &NativeSessionPlay) -> Option<preview_economy::HeatPulse> {
+    if play.bridge.role() == SessionRole::Guest {
+        let (_, t, offer) = play.controls.guest_equipped_tool(&play.bridge)?;
+        return matches!(&t.effect, preview_economy::ForestHeatEffect::Direct).then_some(
+            preview_economy::HeatPulse {
+                reach_m: offer.reach_m,
+                radius_m: offer.radius_m,
+                budget_m2: offer.budget_m2,
+            },
+        );
+    }
+    let owner = play.bridge.economy()?;
+    owner
+        .server_pulse_profile(owner.selected_index())
+        .map(|(pulse, _)| pulse)
+}
+
 fn equipment(play: &NativeSessionPlay) -> (Option<&preview_economy::ForestTool>, Option<ToolRate>) {
     if play.bridge.role() == SessionRole::Guest {
         if let Some((_, tool, spec)) = play.controls.guest_equipped_tool(&play.bridge) {
@@ -656,12 +685,19 @@ impl Scanner {
             self.order = Order::Remnants;
             self.dirty = true;
         }
+        if stamp != self.stamp || self.pulse == Some(0.) {
+            self.sight.clear();
+        }
         if stamp != self.stamp || shifted {
             self.stamp = stamp;
             self.chart = None;
             self.planned = None;
         }
         self.last_pose = Some(pose);
+        let pinned_cell = match self.focus().map(|t| t.source) {
+            Some(Source::Soil(p)) if self.pinned && p.exact.is_some() => Some(p.cell),
+            _ => None,
+        };
         let survey = self.survey.as_mut().expect("confirmed survey");
         let work = survey.step(bridge)?;
         let scan = survey.read(bridge).ok_or("lost E243 frontier")?;
@@ -748,6 +784,17 @@ impl Scanner {
                     .is_none()
             {
                 self.point = None;
+                // A paid change can be made by either player. A loss of
+                // visibility or an out-of-range target is never a success.
+                if pinned_cell == Some(cell) && surface.frost_cell(cell) == Some(0) {
+                    self.pinned = false;
+                    self.detail = false;
+                    self.planned = None;
+                    self.point_cleared = self.local || self.pulse.is_some_and(|t| t > 0.);
+                    if self.point_cleared && !self.local {
+                        self.pulse = Some(0.);
+                    }
+                }
             }
             if !self.pinned || !list.rows.iter().any(|t| Some(t.key()) == self.selected) {
                 self.selected = list.rows.first().map(|t| t.key());
@@ -771,7 +818,52 @@ impl Scanner {
         let target = self.focus();
         if !self.local {
             let elapsed = self.pulse.unwrap_or_default();
-            let at = target.and_then(|t| t.body(surface, &view.terrain, depth).map(|p| (t, p)));
+            let mut at = target.and_then(|t| t.body(surface, &view.terrain, depth).map(|p| (t, p)));
+            let mut advice = Advice::Bearing;
+            if let Some((t, _)) = at
+                && matches!(t.source,Source::Soil(p) if p.detail)
+                && centre.local()
+                && !self.point_cleared
+                && page.objects_ready
+                && body.grounded
+                && let (Some(tool), Some(pulse)) = (tool, direct_pulse(play))
+            {
+                let scene = contacts
+                    .get(world)
+                    .map_err(|e| format!("ground contact query: {e:?}"))?;
+                let aim = global_object_heat::BodyHeatAim {
+                    frame: pilot.frame,
+                    origin: DVec3::from_array(body.camera_origin),
+                    forward: DVec3::from_array(body.camera_forward),
+                    eye_height_m: walk::standing_height(world, play, &body),
+                };
+                let q = restscanner::sight::Query {
+                    world,
+                    scene: &scene,
+                    terrain: &view.terrain,
+                    surface,
+                    tool,
+                    pulse,
+                    aim,
+                    depth_m: depth,
+                    max_pitch_rad: bridge.runtime().settings().max_pitch_rad,
+                };
+                match self.sight.step(q, t, self.objects.last_work().rays == 0) {
+                    Ok(found) => {
+                        advice = found;
+                        if let Advice::Contact { point, .. } = found {
+                            at = Some((t, point));
+                        }
+                    }
+                    Err(e) => {
+                        self.sight.clear();
+                        self.warn(e);
+                        advice = Advice::CheckAngle;
+                    }
+                }
+            } else {
+                self.sight.clear();
+            }
             let map = keyboard(world).map(|s| {
                 if l == locale::Language::En {
                     s.label_en(ControlAction::OpenMap, BindingDevice::KeyboardMouse)
@@ -791,6 +883,10 @@ impl Scanner {
                 centre.local(),
                 map,
             );
+            echo.approach(advice, l);
+            if self.point_cleared {
+                echo.cell_cleared(l);
+            }
             return Ok(());
         }
         let frame = self.frame.as_ref().ok_or("lost current story")?;
@@ -913,7 +1009,9 @@ impl Scanner {
         };
         page.route = self.planned.is_some();
         page.route_count = self.planned.as_ref().map_or(0, |p| p.stops.len());
-        page.footer = if self.detail {
+        page.footer = if self.point_cleared {
+            l.text("Zielzelle frei", "Target cell clear").into()
+        } else if self.detail {
             let at = self
                 .lens_pointer
                 .filter(|_| page.chart)
@@ -975,12 +1073,17 @@ impl Scanner {
             ..
         }) = target
         {
-            format!(
-                "{} {}   ·   {}",
-                l.text("Sektor", "Sector"),
-                book::area(l, p.sector_m2),
-                l.text("Zeit bei idealem Treffer", "Ideal tool time")
-            )
+            if let Some(area) = p.sector_m2 {
+                format!(
+                    "{} {}   ·   {}",
+                    l.text("Sektor", "Sector"),
+                    book::area(l, area),
+                    l.text("Zeit bei idealem Treffer", "Ideal tool time")
+                )
+            } else {
+                l.text("Sektor wird aktualisiert …", "Updating sector …")
+                    .into()
+            }
         } else if target.is_some() {
             l.text(
                 "Peilung beim Schließen der Karte",

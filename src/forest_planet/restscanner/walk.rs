@@ -179,3 +179,38 @@ pub(super) fn plan(
         },
     )
 }
+
+/// E249's own standing witness and the same ordinary foot blockers as E247.
+/// Missing extended/HD collision reads cannot grant extra reach.
+pub(super) fn standing_height(
+    world: &World,
+    play: &NativeSessionPlay,
+    body: &crate::transport::BodyPose,
+) -> f64 {
+    let bridge = &play.bridge;
+    if play.normal_tree_tag.is_some()
+        || bridge.hd_network_scene_selection().is_some()
+        || bridge.hd_sandbox_world().is_some()
+        || selected_station_body_world(bridge).is_some()
+    {
+        return 0.;
+    }
+    let view = world.resource::<WorldView>();
+    crate::global_session_bridge::standing_scene_eye_height(
+        &view.terrain,
+        &view.support,
+        body,
+        bridge.runtime().settings().stand_body_m,
+        |foot, _| {
+            view.woody
+                .iter()
+                .any(|q| arc(*q, foot.normalize()) < TREE_CLEARANCE_M)
+                || world
+                    .get_resource::<IndustryPresentation>()
+                    .is_some_and(|p| p.blocks_ground(foot, BODY_CLEARANCE_M))
+                || world
+                    .get_resource::<RobotPresentation>()
+                    .is_some_and(|p| p.blocks_ground(foot, BODY_CLEARANCE_M))
+        },
+    )
+}

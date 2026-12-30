@@ -22,6 +22,7 @@ pub fn finished(elapsed: f32) -> bool {
 pub struct Echo {
     pub active: bool,
     site: Option<DVec3>,
+    contact: bool,
     bearing: Vec2,
     title: String,
     text: String,
@@ -32,6 +33,36 @@ pub struct Echo {
 }
 
 impl Echo {
+    pub(super) fn marked(&self) -> bool {
+        self.active && self.site.is_some()
+    }
+
+    pub(super) fn ground_contact(&self) -> Option<DVec3> {
+        self.site.filter(|_| self.active && self.contact)
+    }
+    pub(super) fn approach(&mut self, advice: crate::restscanner::sight::Advice, l: Language) {
+        use crate::restscanner::sight::Advice;
+        self.contact = matches!(advice, Advice::Contact { .. });
+        match advice {
+            Advice::Bearing | Advice::Contact { rim: false, .. } => {}
+            Advice::Searching => self.text = l.text("Prüfe Ansatz …", "Checking angle …").into(),
+            Advice::Nearer => self.text = l.text("Näher herangehen", "Move closer").into(),
+            Advice::CheckAngle => self.text = l.text("Winkel wechseln", "Change angle").into(),
+            Advice::Contact { rim: true, .. } => {
+                self.text = l.text("Am Rand ansetzen", "Aim at the rim").into()
+            }
+        }
+    }
+
+    /// A cell acknowledgement carries no sector, village or reward claim.
+    /// Remove the guide immediately instead of jumping to an unrelated hit.
+    pub(super) fn cell_cleared(&mut self, l: Language) {
+        self.site = None;
+        self.bearing = Vec2::ZERO;
+        self.title = l.text("Zielzelle frei", "Target cell clear").into();
+        self.text = l.text("Peilung beendet", "Bearing ended").into();
+    }
+
     pub fn new(
         target: Option<(Target, DVec3)>,
         pose: BodyPose,

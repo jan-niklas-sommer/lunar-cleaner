@@ -7,6 +7,7 @@ pub mod objects;
 pub mod page;
 pub mod route;
 pub mod session;
+pub mod sight;
 pub mod survey;
 
 use serde::Deserialize;

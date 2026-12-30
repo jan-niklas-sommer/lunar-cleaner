@@ -52,7 +52,8 @@ pub struct Spot {
     pub cell: FrostCell,
     pub cells: u64,
     pub area_m2: f64,
-    pub sector_m2: f64,
+    /// Hidden while the sector of a confirmed exact aim is being repaired.
+    pub sector_m2: Option<f64>,
     pub detail: bool,
     /// Set only for a manually sighted positive E243 cell.
     pub exact: Option<u8>,
@@ -248,7 +249,7 @@ impl List {
                     cell,
                     cells,
                     area_m2,
-                    sector_m2: sector.area_m2,
+                    sector_m2: Some(sector.area_m2),
                     detail: detail.is_some(),
                     exact: None,
                     worked: sector.partial,
@@ -332,7 +333,7 @@ impl List {
         cell: FrostCell,
         local: bool,
     ) -> Option<Key> {
-        let (sector, detail, amount) = scan.point(surface, cell)?;
+        let (id, sector, detail, amount) = scan.confirmed_pin(surface, cell)?;
         let dir = surface.cell_direction(cell)?;
         let distance_m = arc_m(pose.direction, dir, surface.radius_m());
         if local && distance_m > scan.radius_m() + f64::EPSILON * surface.radius_m() {
@@ -342,12 +343,12 @@ impl List {
             dir,
             distance_m,
             source: Source::Soil(Spot {
-                sector: sector.id,
+                sector: id,
                 cell,
                 cells: detail.cells,
                 area_m2: detail.area_m2,
-                sector_m2: sector.area_m2,
-                worked: sector.partial,
+                sector_m2: sector.map(|s| s.area_m2),
+                worked: sector.is_some_and(|s| s.partial),
                 detail: true,
                 exact: Some(amount),
             }),
