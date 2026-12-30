@@ -524,7 +524,7 @@ fn hud_snapshot(
     mut hud:ResMut<HudSnapshot>,mut viewport:ResMut<HudViewport>,(primary,split,control):(Single<&Camera,With<GlobalCamera>>,Option<Res<NativeSplitInput>>,Option<Res<ControlSettings>>),fleet:Option<Res<fleet::Fleet>>,
     weather:Option<Res<native_visuals::NativeVisualSession>>,
     language:Option<Res<cozy_menu::ForestBookLanguage>>,
-    extended:Option<Res<global_extended_owner::ExtendedSessionOwner>>,
+    (extended,tutorial):(Option<Res<global_extended_owner::ExtendedSessionOwner>>,Option<Res<native_book::tutorial::StarterTutorial>>),
 ) {
     let lang=language.as_deref().map_or(Language::De,|v|v.0);
     let fallback=ControlSettings::default();let controls=control.as_deref().unwrap_or(&fallback);
@@ -569,8 +569,10 @@ fn hud_snapshot(
                 // Fatal/connection state stays authoritative; a persistent
                 // ordinary untyped status (e.g. confirmed gas discovery)
                 // must not permanently mask a real active severe warning.
+                let guide=(!guest&&!critical&&!split_assigned).then(||tutorial.as_deref().and_then(|t|t.notice(lang,controls,map.accepted_pad().is_some()))).flatten();
+                let positive_follow=guide.is_some()&&tutorial.as_deref().is_some_and(|t|t.may_follow_positive_status(&play.status));
                 let notice=if let Some(notice)=severe {Some(notice)}
-                else if !play.status.is_empty() {
+                else if !play.status.is_empty()&&!positive_follow {
                     let mut hash=std::collections::hash_map::DefaultHasher::new();play.status.hash(&mut hash);
                     Some(NoticeView {id:hash.finish(),text:play.status.clone()})
                 } else if guest {
@@ -589,7 +591,7 @@ fn hud_snapshot(
                         // balance or forged story meter; missing data stays absent.
                         read.confirmed_area_m2.map(|area|NoticeView {id:2,text:format!("{}: {} m² {}",lang.text("Gast","Guest"),lang.plain_decimal(area,2),lang.text("bestaetigt","confirmed"))})
                     }
-                } else {Some(NoticeView {id:1,text:normal_hint(false)})};
+                } else {guide.or_else(||Some(NoticeView {id:1,text:normal_hint(false)}))};
                 let guest_tool=play.controls.guest_equipped_tool(&play.bridge).map(|(_,tool,_)|tool);
                 let hud_read=global_cozy_hud::GlobalHudRead {
                     active:true,vehicle_mode:false,economy:play.bridge.economy(),selected_tool:guest_tool,

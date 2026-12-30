@@ -32,8 +32,7 @@ pub enum HeatTarget {
     Ground(GroundContact),
     ExposedGround(GroundContact),
     Object(ObjectFrostContact),
-    /// A solid OR visible object beyond the base tool range. A long standing
-    /// floor scan may detect it but never grants longer object reach.
+    /// A solid or visible object beyond the permitted contact range.
     Blocked {
         distance_m: f64,
     },
@@ -149,6 +148,22 @@ struct Resolved {
     target: HeatTarget,
     ground: Option<GroundContact>,
 }
+/// E245/E278: compensate the standing eye height only for an actual visible
+/// low frost contact within the configured horizontal footprint. This is not
+/// an increase to horizontal reach, radius or pulse budget. The immutable
+/// first-contact decision still applies to intervening solid geometry.
+fn object_within_reach(tool: &ForestTool, aim: BodyHeatAim, hit: ObjectFrostContact, base: f64, scan: f64) -> bool {
+    let distance = f64::from(hit.distance_m);
+    if distance <= base { return true; }
+    if !matches!(tool.id.as_str(), "atem" | "feuerstock") || scan <= base || distance > scan {
+        return false;
+    }
+    let Some(up) = unit(aim.origin) else { return false; };
+    let delta = hit.live_body_point - aim.origin;
+    let vertical = -up.dot(delta);
+    let horizontal = (delta + up * vertical).length();
+    vertical.is_finite() && vertical > 0. && horizontal.is_finite() && horizontal <= base
+}
 fn resolve(
     world: &World,
     scene: &SceneContactQuery<'_, '_>,
@@ -188,7 +203,7 @@ fn resolve(
         ObjectContactOutcome::SolidBlocked { distance_m } => HeatTarget::Blocked {
             distance_m: f64::from(distance_m),
         },
-        ObjectContactOutcome::Object(o) if f64::from(o.distance_m) <= base => HeatTarget::Object(o),
+        ObjectContactOutcome::Object(o) if object_within_reach(tool, aim, o, base, reach) => HeatTarget::Object(o),
         ObjectContactOutcome::Object(o) => HeatTarget::Blocked {
             distance_m: f64::from(o.distance_m),
         },
@@ -321,15 +336,20 @@ fn dispatch_validated_pulse(
                 credited_euros:economy.balance()-before_balance,
             }))
         }
-        HeatTarget::Object(_) => {
-            // Revalidate with a STRICT base-reach scene ray. A farther ground
-            // hit cannot create a tie inside this shorter envelope.
+        HeatTarget::Object(hit) => {
+            // Revalidate the actual selected contact with the same permitted
+            // sweep. A nominal contact still uses strict base reach.
             let base = f64::from(pulse.reach_m);
-            let ray = ray_for(aim, base)?;
+            let scan = standing_ground_reach(&tool.id, base, aim.eye_height_m, aim.origin, aim.forward);
+            if !object_within_reach(tool, aim, hit, base, scan) {
+                return Ok(PulseOutcome::NoChange(HeatTarget::Blocked { distance_m: f64::from(hit.distance_m) }));
+            }
+            let reach = if f64::from(hit.distance_m) <= base { base } else { scan };
+            let ray = ray_for(aim, reach)?;
             let witness =
                 resolved
                     .ground
-                    .filter(|g| g.distance_m <= base)
+                    .filter(|g| g.distance_m <= reach)
                     .map_or(GroundWitness::Miss, |g| GroundWitness::Hit {
                         distance_m: g.distance_m,
                         body_point: g.point,

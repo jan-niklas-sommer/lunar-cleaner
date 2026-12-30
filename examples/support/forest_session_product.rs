@@ -90,14 +90,18 @@ impl NativeProductSources{
         }
         // Future approved product uses the same actual typed source as the
         // candidate. Approval remains absent; no legacy-size substitution.
-        let world=world_source_for_size(size,seed)?;
+        let mut world=world_source_for_size(size,seed)?;
+        // Reserve the one verified construction plot before computing the
+        // canonical profile or lending the layout to any runtime consumer.
+        let plan=preview_world_support::NormalHomebasePlan::place_and_reserve(
+            Arc::get_mut(&mut world.layout).ok_or("new product layout shared before Homebase selection")?,
+            &world.terrain,world.start)?;
         let actual=global_save_adapter::global_save_profile(&world.terrain,&world.layout,SNOW_M)?;
         // Pre-world Guest hint is compared against actual rebuilt layout,
         // frozen size/seed and independent approved Host fingerprint before
         // any native App/owner is installed; the actual handshake still owns
         // the authority. Local selected slots are rechecked here as well.
         launch.verify_world(&startup,&actual)?;
-        let plan=preview_world_support::NormalHomebasePlan::place(&world.layout,&world.terrain,world.start)?;
         let heading=tangent(plan.base().frame.origin.normalize(),world.start);
         let first=world.terrain.ground_position(world.start).ok_or("actual product spawn ground missing")?;
         let frame=LocalFrame::from_radial(first,world.start)?;

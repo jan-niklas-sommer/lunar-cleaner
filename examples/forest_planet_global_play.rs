@@ -1220,6 +1220,7 @@ struct NativeSessionPlay {
     // One immutable selected original Homebase anchor, independent of the
     // optional map raster. Never use the historical home village as fallback.
     normal_homebase_direction:Option<DVec3>,
+    fresh_homebase_view:bool,
     normal_foot_ready:Option<NativeNormalFootStamp>,
     normal_station_parked:Option<NativeStationParkedStamp>,
     queued: Option<(ControlFrame, f64)>,
@@ -1588,6 +1589,9 @@ impl NativeSessionPlay {
         if bridge.role()==SessionRole::Guest {
             bridge.enable_guest_object_replication(Arc::clone(terrain),Arc::clone(layout))?;
         }
+        // A fresh original Main Base session starts beside its actual ramp.
+        // Resume and Guest constructors cannot arm this authority lease.
+        let fresh_homebase_view=normal_plan.map(|p|bridge.place_fresh_homebase_entrance(terrain,layout,p)).transpose()?.unwrap_or(false);
         // The read-only radio anchor survives optional map generation failure,
         // but only the exact frozen standalone plan may supply its direction.
         let normal_homebase_direction=normal_plan.map(|plan|
@@ -1604,7 +1608,7 @@ impl NativeSessionPlay {
             }
         }else{(None,String::new())};
         Ok(Self {
-            map_adapter,scanner_external: default(),controls, bridge, root: root.to_owned(), normal_tree_tag:None, normal_homebase_direction, normal_foot_ready:None, normal_station_parked:None, queued: None, door_offer:false, jetpack_held:false,jetpack_hold_armed:false,object_scene_frame: None,
+            map_adapter,scanner_external: default(),controls, bridge, root: root.to_owned(), normal_tree_tag:None, normal_homebase_direction, fresh_homebase_view, normal_foot_ready:None, normal_station_parked:None, queued: None, door_offer:false, jetpack_held:false,jetpack_hold_armed:false,object_scene_frame: None,
             mouse_look: NativeMouseLook::default(),
             object_stamp: None, object_guest_session: None, guest_camera_frame: None,
             wetness_frontier: None,
@@ -1740,7 +1744,7 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
         "Paged slots require explicit new paged profile");
     assert!(!hd_combined_generator||product_selected||selected_planet.is_some(),
         "V19 generator-inclusive HD network requires explicit typed selected planet size");
-    let native_product::NativeWorldSource{terrain,layout,home,endpoint,mut start}=if let Some(source)=&product{source.world.clone()}
+    let native_product::NativeWorldSource{terrain,mut layout,home,endpoint,mut start}=if let Some(source)=&product{source.world.clone()}
         else if let Some(selected)=selected_planet.as_ref(){native_product::world_source_for_size(selected.selected,selected.seed).expect("actual selected native world source")}
         else{native_product::world_source().expect("actual native world source")};
     if let Some(source)=product.as_ref(){
@@ -1919,7 +1923,7 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
         (Some(s.tree_bank),Some((s.startup,s.plan,s.heading,s.tracks,s.fleet_bank,s.generator,s.launch)))
     }else{(VerifiedOwnerTreeBank::requested(Path::new(&root),fieldbook).expect("invalid explicit owner tree bank"),None)};
     assert_eq!(owner_bank.is_some(),normal_world,"normal Homebase and verified HD tree bank must be selected together");
-    let normal_plan=if let Some((_,plan,_,_,_,_,_))=&product_parts{Some(plan.clone())}else{normal_world.then(||preview_world_support::NormalHomebasePlan::place(&layout,&terrain,start)
+    let normal_plan=if let Some((_,plan,_,_,_,_,_))=&product_parts{Some(plan.clone())}else{normal_world.then(||preview_world_support::NormalHomebasePlan::place_and_reserve(std::sync::Arc::get_mut(&mut layout).expect("new selected normal layout must not yet be shared"),&terrain,start)
         .expect("no actual deterministic dry normal Homebase/yard on this frozen world"))};
     let session_role = std::env::var("FOREST_SESSION_ROLE").ok().map(|value| match value.as_str() {
         "solo" => SessionRole::Solo, "host" => SessionRole::Host, "guest" => SessionRole::Guest,
@@ -2161,7 +2165,7 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
         // the existing single stream still runs once after accepted movement.
         app.add_systems(PostStartup, install_native_decor);
         if session_role.is_some() || fieldbook {
-            app.add_systems(Update, (native_session_input, native_session_dispatch)
+            app.add_systems(Update, (native_fresh_homebase_view,native_session_input, native_session_dispatch)
                 .chain().run_if(resource_exists::<NativeSessionPlay>).before(GlobalStreamingRenderSet));
         } else {
             app.add_systems(Update, (pilot_control, native_foot_dispatch)
@@ -3241,6 +3245,33 @@ fn normal_body_current(play:&NativeSessionPlay,pilot:&Pilot,stream:&GlobalStream
     if gate.owns_seat(play,fleet){return gate.stationary_seat_current(play,fleet,pilot,stream,decor,tree,hd,Some(bank),models);}
     !fleet.seated()&&normal_foot_is_current(play,pilot,stream,decor,tree,hd)
         &&play.normal_station_parked.is_some_and(|p|p.pose==fleet.wood_pose_key())
+}
+// Initial presentation follows the actual fresh authoritative foot body before
+// any input, terrain, or decor sampling. The combined product start may
+// already have rebased it; this one-shot does not touch resumed/guest cameras.
+fn native_fresh_homebase_view(world:&mut World){
+    if !world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.fresh_homebase_view){return;}
+    let result=world.resource_scope(|world,mut play:Mut<NativeSessionPlay>|->Result<(),String>{
+        let body=*play.bridge.runtime().movement();
+        let direction=body.direction();let heading=body.heading();let pose=play.bridge.runtime().camera();
+        let frame=LocalFrame::from_radial(body.foot_body(),direction)?;
+        let same=world.resource::<Pilot>().dir.distance(direction)<1e-9;
+        if !same{
+            {let mut stream=world.resource_mut::<GlobalStreamRender>();stream.request_snow_pair_reset();stream.set_frame(frame);
+                stream.set_observers(&[direction])?;play.refresh_resident_frost(&stream)?;}
+            world.resource_mut::<WorldView>().center=None;
+            {let mut pilot=world.resource_mut::<Pilot>();pilot.dir=direction;pilot.heading=heading;pilot.pitch=body.pitch();
+                pilot.frame=frame;pilot.distance=0.;pilot.captured=false;}
+            let camera=Transform::from_translation(frame.body_to_local(pose.origin_body).as_vec3())
+                .looking_to(frame.vector_to_local(pose.forward).as_vec3(),frame.vector_to_local(pose.up).as_vec3());
+            let mut q=world.query_filtered::<&mut Transform,With<GlobalCamera>>();
+            *q.single_mut(world).map_err(|_|"actual single fresh Homebase camera missing")?=camera;
+        }
+        play.fresh_homebase_view=false;
+        println!("E247_FRESH_HOMEBASE_ENTRANCE original=true role={:?} direction={direction:?} frost_mutation=false",play.bridge.role());
+        Ok(())
+    });
+    if let Err(e)=result{let mut p=world.resource_mut::<NativeSessionPlay>();p.fatal_visual=true;p.status=format!("Homebase-Start: {e}");}
 }
 fn native_session_input(
     time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput<MouseButton>>,
@@ -5090,10 +5121,14 @@ fn build_snow_candidate(stream:&GlobalStreamRender,world:&WorldView,play:&SnowSy
             .any(|i| !refined_original.contains(i))
         {
             return Err(format!(
-                "exact snow contour regression in {id:?}: previous {:?}, candidate {:?}, deferred {}",
+                "exact snow contour regression in {id:?}: previous {:?}, candidate {:?}, deferred {} (neighbor {}, work {}, mesh {}, chunk_budget_exhausted {})",
                 previous.refined_original,
                 refined_original,
-                shell.stats.deferred_refinements
+                shell.stats.deferred_refinements,
+                shell.stats.deferred_neighbour_refinements,
+                shell.stats.deferred_work_refinements,
+                shell.stats.deferred_mesh_refinements,
+                shell.stats.refinement_budget_exhausted
             ));
         }
     }
