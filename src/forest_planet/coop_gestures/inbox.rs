@@ -10,6 +10,18 @@ use crate::transport::{
 };
 
 impl PreviewCoopHost {
+    pub(super) fn invalidate_gestures(&mut self) {
+        self.gesture_commands.clear();
+        self.gesture_generation = self.gesture_generation.wrapping_add(1);
+    }
+
+    /// A resume can retire the entire control grant inside a single poll
+    /// without changing the authenticated binding. Do not lose that edge.
+    pub(crate) fn gesture_generation(&self, binding: SessionBinding) -> Option<u64> {
+        self.gesture_connection(binding)?;
+        Some(self.gesture_generation)
+    }
+
     fn gesture_connection(&self, binding: SessionBinding) -> Option<u64> {
         let (connection, current) = self.active?;
         (current == binding

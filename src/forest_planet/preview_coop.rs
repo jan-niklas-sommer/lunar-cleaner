@@ -62,7 +62,7 @@ const ACTION_PROOF_SLOTS:usize=16;
 const CONFIGURED_REPLY_PROOFS:usize=64; // existing owner's bounded outstanding effects
 const CONFIGURED_CLOCK_INTERVAL:Duration=Duration::from_millis(100);
 const ACTION_PROOF_AGE:Duration=Duration::from_millis(650);
-const ACTION_SUBSCRIBE_INTERVAL:Duration=Duration::from_secs(1);
+pub(crate) const ACTION_SUBSCRIBE_INTERVAL:Duration=Duration::from_secs(1);
 const IO_TICK: Duration = Duration::from_millis(10);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(3);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -1607,6 +1607,7 @@ pub struct PreviewCoopHost {
     action_supported:bool,
     action_requested:bool,
     gesture_commands: VecDeque<transport::gesture_wire::Command>,
+    gesture_generation: u64,
     equipment_supported:bool,equipment_mode:EquipmentWireMode,equipment:Option<HostEquipmentState>,
     pending_object_actions:VecDeque<GuestActionDecision>,
     remote_breath_supported:bool,
@@ -1864,6 +1865,7 @@ impl PreviewCoopHost {
             hd_combined_topology:HostHdCombinedTopology::default(),
             action_supported:false,action_requested:false,pending_object_actions:VecDeque::new(),
             gesture_commands: VecDeque::new(),
+            gesture_generation: 0,
             remote_breath_supported:false,remote_breath_binding:None,remote_breath_pending:None,
             remote_tools:HostRemoteTools::default(),
             compact_extended_configured,
@@ -2082,7 +2084,7 @@ impl PreviewCoopHost {
     fn reset_industry_topology(&mut self){
         // Every binding change, disconnect, compact recovery or revocation
         // invalidates any queued intent, even on worlds without topology.
-        self.gesture_commands.clear();
+        self.invalidate_gestures();
         if self.industry_topology.selected||self.hd_combined_topology.selected{
             self.industry_topology.clear();self.hd_combined_topology.clear();self.guest_gate.aim=None;
         }
@@ -3043,7 +3045,7 @@ impl PreviewCoopHost {
             }
             GuestRequest::Resume { after_sequence } => {
                 if self.compact_authority().is_some(){return Err("compact Host requires actual V12 resync request".into());}
-                self.gesture_commands.clear();
+                self.invalidate_gestures();
                 let packets = transport::recovery_packets(&self.replica, binding, after_sequence)
                     .map_err(error)?;
                 for packet in packets {

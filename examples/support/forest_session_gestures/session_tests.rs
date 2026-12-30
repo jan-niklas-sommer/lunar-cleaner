@@ -596,3 +596,67 @@ fn connected_papers() {
         before
     );
 }
+
+#[test]
+fn v12_resync_within_a_live_session_drops_the_duet_and_keeps_fresh_commands() {
+    use KeyCode::*;
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| {
+            let mut two = Two::new();
+            two.until("guest can see the host", |h, g| {
+                g.sees_unarmed_host() && [h, g].into_iter().all(|s| s.page() == Some(Page::Tab))
+            });
+            for k in [KeyP, ArrowRight, KeyP] {
+                two.tick(None, Some(k));
+            }
+            two.until("high five offered", |h, _| {
+                matches!(h.page(), Some(Page::Invite(Kind::HighFive, _)))
+            });
+            two.tick(Some(Enter), None);
+            two.until("both arms active", |h, g| {
+                [h, g].into_iter().all(|s| s.page() == Some(Page::Active))
+            });
+            let previous = two.host.party().unwrap();
+            let (binding, grant, id) = (
+                previous.binding,
+                previous.generation.unwrap(),
+                previous.read.pair.unwrap().span.id,
+            );
+            {
+                let mut play = two.guest.w.resource_mut::<NativeSessionPlay>();
+                play.bridge.request_gesture_test_resync().unwrap();
+                assert_eq!(play.bridge.guest_session(), Some(binding.session));
+                assert_eq!(play.bridge.gesture_generation(binding), None);
+            }
+            two.until("old consent is gone on both ends", |h, g| {
+                h.party()
+                    .is_some_and(|p| p.generation.is_some_and(|n| n != grant))
+                    && [h, g].into_iter().all(|s| {
+                        s.party().is_some_and(|p| {
+                            p.binding == binding
+                                && p.read.pair.is_none()
+                                && p.read.note.is_some_and(|n| n.reason == Reason::Ended)
+                        })
+                    })
+            });
+            two.until("both can act on the same connection", |h, g| {
+                [h, g].into_iter().all(|s| s.page() == Some(Page::Tab))
+            });
+            for k in [KeyP, KeyP] {
+                two.tick(None, Some(k));
+            }
+            two.until("fresh gesture, no repeated invitation", |h, g| {
+                [h, g].into_iter().all(|s| {
+                    s.party().is_some_and(|p| {
+                        p.binding == binding
+                            && p.read.pair.is_none()
+                            && p.read.solos[1].is_some_and(|w| w.span.id > id)
+                    })
+                })
+            });
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

@@ -1,6 +1,23 @@
 use super::*;
 
 #[test]
+fn greeting_uses_the_action_retry_interval_and_leaves_old_guests_alone() {
+    let t = Instant::now();
+    let d = preview_coop::ACTION_SUBSCRIBE_INTERVAL;
+    let mut h = Handshake::default();
+    assert!(h.repeat_hello(t));
+    for i in 0..3 {
+        let now = t + d * i;
+        assert!(h.repeat_hello(now));
+        h.last = Some(now);
+        h.hellos += 1;
+        assert!(!h.repeat_hello(now + d / 2));
+    }
+    assert!(!h.repeat_hello(t + d * 100));
+    assert!(h.due(t + d * 100));
+}
+
+#[test]
 fn readiness_follows_the_real_meter_and_swim_constants() {
     let rules = Rules::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets")).unwrap();
     assert!(rules.bewegung.interaktion_m > native_swim::INSIDE_PARTNER_M);

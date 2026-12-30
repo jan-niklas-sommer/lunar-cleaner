@@ -3015,6 +3015,24 @@ impl GlobalSessionBridge {
         self.fault.is_none() && !self.local_split_selected()
             && !self.hd_network_quarantined() && self.hd_combined_station_rebind.is_none()
     }
+    /// Check the current grant again after polling, before drawing a pose.
+    /// The Host also observes same-binding resets between two native frames.
+    pub(crate) fn gesture_generation(&self, binding: SessionBinding) -> Option<u64> {
+        if !self.gestures_available() { return None; }
+        match &self.authority {
+            SessionAuthority::Host { host, .. } => host.gesture_generation(binding),
+            SessionAuthority::Guest { guest } if !guest.recovering()
+                && guest.session() == Some(binding.session) && self.network_world() == Some(binding.world)
+                && binding.peer == crate::preview_coop::GUEST_PEER && self.guest_industry_topology_control_ready()
+                => Some(binding.session),
+            _ => None,
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn request_gesture_test_resync(&mut self) -> Result<(), String> {
+        let SessionAuthority::Guest { guest } = &mut self.authority else { return Err("Guest required".into()); };
+        guest.request_resume()
+    }
     pub(crate) fn take_gesture_command(&mut self, binding: SessionBinding) -> Option<GestureCommand> {
         if !self.gestures_available() { return None; }
         let SessionAuthority::Host { host, .. } = &mut self.authority else { return None; };

@@ -62,6 +62,7 @@ fn v8_gestures_on_v10_socket_preserve_ledger_and_clear_on_rejoin() {
     let (mut host, mut guest) = v10_socket(&mut money);
     let ticket = host.join_ticket();
     let first = guest.binding().unwrap();
+    let first_grant = host.gesture_generation(first).unwrap();
     let welcome = Snapshot::welcome();
     assert!(host.publish_gestures(first, welcome));
     pump(&mut host, &mut guest, &mut money, |_, g, _, _| {
@@ -123,6 +124,8 @@ fn v8_gestures_on_v10_socket_preserve_ledger_and_clear_on_rejoin() {
     pump(&mut host, &mut guest, &mut money, |_, g, _, _| {
         !g.recovering()
     });
+    assert_eq!(host.active_binding(), Some(first));
+    assert_ne!(host.gesture_generation(first).unwrap(), first_grant);
     assert_eq!(host.take_gesture_command(first), None);
     assert_eq!(guest.take_gesture_snapshot(first), None);
     assert!(!host.action_requested && !guest.action_ready());
@@ -406,11 +409,14 @@ fn local_split_peer_has_no_lan_gesture_endpoint() {
     )
     .unwrap();
     host.install_guest_configured_equipment(world()).unwrap();
-    host.install_hd_combined_topology_support(world()).unwrap();
-    host.queue_local_partner_join().unwrap();
+    // Inject the local connect edge without selecting the optional HD
+    // challenge. It must be the split route itself that rejects V8.
+    host.link.local_queue(NetEvent::Connected(1)).unwrap();
     let events = host.poll(0., &mut money);
     assert!(matches!(events.as_slice(), [HostEvent::Connected(_)]));
     let (connection, binding) = host.active.unwrap();
+    assert!(host.industry_topology_control_ready(binding));
+    assert_eq!(host.gesture_generation(binding), None);
     assert!(!host.publish_gestures(binding, Snapshot::welcome()));
     let request =
         transport::encode_action_request(binding, GuestActionRequest::Gesture(READY)).unwrap();

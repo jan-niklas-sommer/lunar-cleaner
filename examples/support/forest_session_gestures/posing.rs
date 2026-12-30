@@ -67,6 +67,8 @@ fn layer(w: &mut World, p: &mut Party, applied: &mut Applied) -> Option<()> {
     let play = w.get_resource::<NativeSessionPlay>()?;
     let hud = play.controls.hud(&play.bridge).ok()?;
     if scene::identity(play, &hud)? != (p.binding, p.me)
+        || p.generation.is_none()
+        || play.bridge.gesture_generation(p.binding) != p.generation
         || !scene::on_foot(w, play)
         || play.bridge.confirmed_world_time().is_none()
     {

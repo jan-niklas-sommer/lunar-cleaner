@@ -1535,6 +1535,9 @@ impl GlobalCoopHost {
     pub(crate) fn local_split_selected(&self)->bool{
         self.world.extended.as_ref().is_some_and(ExtendedProfileIdentity::local_split_selected)&&self.network.local_split_selected()
     }
+    pub(crate) fn gesture_generation(&self, binding: SessionBinding) -> Option<u64> {
+        self.network.gesture_generation(binding)
+    }
     pub(crate) fn take_gesture_command(&mut self, binding: SessionBinding) -> Option<GestureCommand> {
         self.network.take_gesture_command(binding)
     }

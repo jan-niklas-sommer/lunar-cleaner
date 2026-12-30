@@ -40,7 +40,9 @@ pub(super) fn input(
     let remote = live(other);
     let pin = remote
         .filter(|_| {
-            play.bridge.confirmed_world_time().is_some() && hud.confirmed_local_pose.is_some()
+            p.generation.is_some()
+                && play.bridge.confirmed_world_time().is_some()
+                && hud.confirmed_local_pose.is_some()
         })
         .and_then(|m| LocalMapPing::partner(play.map_adapter.as_ref()?, m.point.try_normalize()?));
     partner_ping(w, pin);

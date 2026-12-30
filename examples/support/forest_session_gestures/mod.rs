@@ -8,6 +8,7 @@ use crate::transport::{
 };
 use authority::{Authority, Frame, motion, settings::Rules};
 use bevy::ecs::system::SystemState;
+use std::time::Instant;
 
 #[path = "../../../src/forest_planet/coop_gestures/authority.rs"]
 mod authority;
@@ -33,12 +34,14 @@ struct Gestures {
 
 struct Party {
     binding: SessionBinding,
+    generation: Option<u64>,
     me: Actor,
     host: Option<Authority>,
     read: Snapshot,
     sent: u64,
     sequence: u64,
     greeting: bool,
+    handshake: Handshake,
     interrupt: bool,
     requested: bool,
     suppressed: Option<u64>,
@@ -50,16 +53,39 @@ struct Party {
     sound: display::Sounds,
 }
 
+// Optional V8 replies can be dropped on a full receiver. Use the existing
+// subscription interval for a bounded hello to older peers. After that only
+// answer explicit Ready retries. Never retry a gesture or a consent.
+#[derive(Default)]
+struct Handshake {
+    last: Option<Instant>,
+    hellos: u8,
+}
+
+impl Handshake {
+    fn due(&self, now: Instant) -> bool {
+        self.last.is_none_or(|t| {
+            now.saturating_duration_since(t) >= preview_coop::ACTION_SUBSCRIBE_INTERVAL
+        })
+    }
+
+    fn repeat_hello(&self, now: Instant) -> bool {
+        self.hellos < 3 && self.due(now)
+    }
+}
+
 impl Party {
     fn new(binding: SessionBinding, me: Actor, rules: Rules) -> Self {
         Self {
             binding,
+            generation: None,
             me,
             host: (me == Actor::Host).then(|| Authority::new(binding, rules)),
             read: Snapshot::welcome(),
             sent: 0,
             sequence: 0,
             greeting: false,
+            handshake: default(),
             interrupt: false,
             requested: false,
             suppressed: None,
@@ -100,9 +126,19 @@ impl Party {
                 self.greeting = true;
             }
         }
-        if self.greeting && self.send(play, Action::Ready) {
-            self.greeting = false;
+        if self.greeting && self.handshake.due(Instant::now()) && self.send(play, Action::Ready) {
+            self.handshake.last = Some(Instant::now());
         }
+    }
+
+    fn observe_generation(&mut self, current: Option<u64>) -> bool {
+        let changed = self.generation.is_some() && self.generation != current;
+        self.generation = current;
+        if changed {
+            self.sent = 0;
+            self.handshake = default();
+        }
+        changed
     }
 
     // Only the confirmed clock or a newer Host event determines lifetime.
@@ -160,7 +196,10 @@ impl Party {
                 self.story = Some((source, p, current));
             }
         }
+        let now = Instant::now();
+        let mut refresh = false;
         while let Some(cmd) = play.bridge.take_gesture_command(self.binding) {
+            refresh |= cmd.action == Action::Ready && host.read().ready;
             host.command(
                 self.binding,
                 Actor::Guest,
@@ -193,8 +232,20 @@ impl Party {
             );
         }
         self.read = host.read();
-        if self.sent != self.read.revision && play.bridge.publish_gestures(self.binding, self.read)
+        let retry = if self.read.ready {
+            refresh && self.handshake.due(now)
+        } else {
+            self.handshake.repeat_hello(now)
+        };
+        if (self.sent != self.read.revision || retry)
+            && play.bridge.publish_gestures(self.binding, self.read)
         {
+            if !self.read.ready {
+                self.handshake.hellos += 1;
+            }
+            if !self.read.ready || self.sent <= 1 || retry {
+                self.handshake.last = Some(now);
+            }
             self.sent = self.read.revision;
         }
     }
@@ -207,17 +258,24 @@ impl Party {
         hud: &crate::global_session_controls::SessionHud,
         rules: Rules,
     ) {
+        let reset = self.observe_generation(play.bridge.gesture_generation(self.binding));
         if self.me == Actor::Guest {
             self.guest_read(play);
         }
         let clock = play.bridge.confirmed_world_time();
         let (input, still) = scene::input(play);
-        self.enabled = input
+        self.enabled = !reset
+            && self.generation.is_some()
+            && input
             && scene::on_foot(w, play)
             && clock.is_some()
             && hud.confirmed_local_pose.is_some();
         let mut people = scene::people(w, play, hud, self.binding, self.me);
-        if !self.enabled {
+        if reset || self.generation.is_none() {
+            // End both solos and any pair even if the same binding was
+            // already re-granted by the time the Host finished its poll.
+            people = [None; 2];
+        } else if !self.enabled {
             people[self.me.index()] = None;
         } else if !still && let Some(local) = people[self.me.index()].as_mut() {
             local.free_hands = false;
