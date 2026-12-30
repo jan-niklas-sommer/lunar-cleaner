@@ -2046,21 +2046,6 @@
       "updated": "2026-12-30T09:28:20+00:00"
     },
     {
-      "task": "E292-OBSERVERS",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_streaming_render.rs",
-        "src/forest_planet/global_decor_stream.rs",
-        "src/forest_planet/global_decor_runtime.rs",
-        "src/forest_planet/global_peer_support.rs",
-        "src/forest_planet/global_peer_open_ground.rs",
-        "examples/support/forest_session_split_observers.rs"
-      ],
-      "note": "Bounded two-view observer path and actual local same-world raster/object/collision witnesses without touching foreign FrostScene scope. Honest fail-closed when outside certified geometry.",
-      "updated": "2026-12-30T09:28:21+00:00"
-    },
-    {
       "task": "E292-NATIVE",
       "slot": 5,
       "state": "working",
@@ -2077,6 +2062,21 @@
       ],
       "note": "Native source selection, proper local-only Host/Partner role activation, exact real same scene and local offer/ACK gate. No product activation.",
       "updated": "2026-12-30T09:30:28+00:00"
+    },
+    {
+      "task": "E289-LAYOUT-STARTUP",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/layout.rs",
+        "src/forest_planet/global_save_adapter.rs",
+        "src/forest_planet/global_decor_stream.rs",
+        "src/forest_planet/global_decor_runtime.rs",
+        "src/forest_planet/global_streaming_render.rs",
+        "src/forest_planet/split_observers.rs"
+      ],
+      "note": "E292 observer source frozen awaiting foreign bridge handoff. E289 selected-only exact nearest caching, legacy pinned projection preserved.",
+      "updated": "2026-12-30T09:33:46+00:00"
     }
   ],
   "acks": [
@@ -2141,5 +2141,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T09:30:29+00:00"
+  "reported_at": "2026-12-30T09:33:47+00:00"
 }
