@@ -702,3 +702,119 @@ fn real_overlapping_budgeted_footprints_leave_one_quantum_then_nothing() {
         );
     }
 }
+
+#[test]
+fn ranked_remnants_exhaust_real_worked_windows_without_crediting_a_clear_repeat() {
+    use crate::{
+        global_map_adapter::MapPlayerPose,
+        preview_economy::ForestEconomy,
+        restscanner::{
+            objects::ObjectScan,
+            session::NODE_BUDGET,
+            survey::{List, Order, Source},
+        },
+    };
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    let economy = ForestEconomy::load(&assets, false).unwrap();
+    let (pulse, _) = economy
+        .server_pulse_profile(economy.selected_index())
+        .unwrap();
+    let ranges = crate::restscanner::Range::load(&assets).unwrap();
+    let pose = MapPlayerPose::new(DVec3::X, DVec3::Y).unwrap();
+    let sum = |q: &GroundScan| q.patches().map(|p| p.area_m2).sum::<f64>();
+    for ((radius, res), window) in [(PROFILES[0], ranges.near_m), (PROFILES[2], ranges.outer_m)] {
+        let start = Instant::now();
+        let mut frost = FrostSurface::new_compact(radius, res).unwrap();
+        let mut index = scan(&frost, pose.direction, window, NODE_BUDGET);
+        let full = sum(&index);
+        // QA geometry only. Overlapping budgeted circles nearly cover the
+        // area except at the four-way junctions. No edited tiles, synthetic
+        // scan rows or "last percent" flag. All reveals go through E243.
+        let spacing = 4.16;
+        let brush = spacing / SQRT_2 - 0.012;
+        let outer = (window / spacing).ceil() as i32 + 1;
+        let mut preparatory = 0;
+        for i in -outer..outer {
+            for j in -outer..outer {
+                let x = spacing * (f64::from(i) + 0.5);
+                let y = spacing * (f64::from(j) + 0.5);
+                if x.hypot(y) > window + brush + 0.1 {
+                    continue;
+                }
+                let dir = DVec3::new(radius, x, y).normalize();
+                let delta = frost
+                    .apply_budgeted_disc(dir, brush, PI * brush.powi(2))
+                    .unwrap();
+                invalidate(&mut index, &delta);
+                preparatory += 1;
+            }
+        }
+        settle(&mut index, &frost, NODE_BUDGET);
+        assert_eq!(
+            rows(&index),
+            rows(&scan(&frost, pose.direction, window, NODE_BUDGET))
+        );
+        let rest = sum(&index);
+        let cells = index.patches().map(|p| p.cells).sum::<u64>();
+        let sectors = index.patches().count();
+        assert!(rest > 0. && rest / full < 0.02 && sectors > 1);
+        let mut gained = 0.;
+        let mut passes = 0;
+        let mut peak_repair = 0;
+        let mut repeated = 0.;
+        let mut attempts = 0;
+        let objects = ObjectScan::default();
+        while index.patches().next().is_some() {
+            let ranked = List::rank(&index, &frost, &objects, pose, Order::Remnants);
+            assert!(ranked.settled && !ranked.limited && !ranked.rows.is_empty());
+            for row in &ranked.rows {
+                let Source::Soil(p) = row.source else {
+                    unreachable!()
+                };
+                assert!(frost.frost_cell(p.cell).is_some_and(|v| v > 0));
+            }
+            // Only the test fixture follows the first suggestion. Use the
+            // real selected tool dimensions, then try the identical point
+            // a second time and check the complete authority receipt.
+            let aim = ranked.rows[0].dir;
+            let prior = sum(&index);
+            let work = index.visited();
+            let delta = frost
+                .apply_budgeted_disc(aim, pulse.radius_m.into(), pulse.budget_m2)
+                .unwrap();
+            assert!(delta.newly_thawed_m2 > 0. && delta.newly_thawed_m2 <= pulse.budget_m2);
+            invalidate(&mut index, &delta);
+            settle(&mut index, &frost, NODE_BUDGET);
+            close(prior - sum(&index), delta.newly_thawed_m2);
+            gained += delta.newly_thawed_m2;
+            passes += 1;
+            peak_repair = peak_repair.max(index.visited() - work);
+            let again = frost
+                .apply_budgeted_disc(aim, pulse.radius_m.into(), pulse.budget_m2)
+                .unwrap();
+            attempts += 1;
+            assert_eq!(again.newly_thawed_m2, 0.);
+            assert_eq!(again.changed_cells, 0);
+            assert!(again.changed_tiles.is_empty());
+            repeated += again.newly_thawed_m2;
+            assert!(passes <= cells);
+        }
+        close(rest, gained);
+        assert_eq!(repeated, 0.);
+        assert!(
+            scan(&frost, pose.direction, window, NODE_BUDGET)
+                .patches()
+                .next()
+                .is_none()
+        );
+        assert!(
+            List::rank(&index, &frost, &objects, pose, Order::Remnants)
+                .rows
+                .is_empty()
+        );
+        println!(
+            "worked window: radius_m={window} res={res} prep={preparatory} initial_m2={full:.9} residual_m2={rest:.12} cells={cells} sectors={sectors} ranked_hits={passes} gained_m2={gained:.12} repeat_hits={attempts} repeat_m2={repeated} peak_repair_nodes={peak_repair} left=0 elapsed={:?}",
+            start.elapsed()
+        );
+    }
+}
