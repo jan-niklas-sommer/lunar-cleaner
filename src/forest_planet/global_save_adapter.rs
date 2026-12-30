@@ -16,7 +16,10 @@ use crate::{
     thaw::{FINE_FACE_RESOLUTION, FINE_FROST_VERSION, FrostSurface, FrostTileState},
 };
 use bevy::math::DVec3;
-use std::{borrow::Cow, fs, path::Path};
+use std::{borrow::Cow, fs, path::Path, sync::OnceLock};
+#[path = "planet_size.rs"]
+pub mod planet_size;
+use planet_size::PlanetSizeProfile;
 
 /// Separate filenames for globe, local prototype, and archived legacy saves.
 /// The format itself is still save::FOREST_SAVE_SCHEMA, not a second schema.
@@ -25,10 +28,48 @@ pub const GLOBAL_SAVE_EXTENSION: &str = "forest-globe";
 #[derive(Clone, Debug, PartialEq)]
 pub struct GlobalSaveProfile {
     identity: ForestWorldIdentity,
+    // None is the original pre-E289 recipe, regardless of radius. Never infer
+    // a selected size from an old Medium save's matching geometry.
+    selected_size: Option<PlanetSizeProfile>,
 }
 impl GlobalSaveProfile {
     pub fn identity(&self) -> &ForestWorldIdentity {
         &self.identity
+    }
+    pub fn selected_size(&self) -> Option<PlanetSizeProfile> { self.selected_size }
+    pub fn face_resolution(&self) -> u32 {
+        self.selected_size.map_or(FINE_FACE_RESOLUTION, PlanetSizeProfile::face_resolution)
+    }
+    pub fn compact_snapshot_version(&self) -> u16 {
+        crate::thaw::compact_frost_snapshot_version(self.face_resolution())
+    }
+    pub fn requires_compact_frost(&self) -> bool { self.selected_size.is_some() }
+    /// Recompute against the exact already-selected frozen contract, not the
+    /// current TOML or radius alone. Used to check actual layout/support on
+    /// restore and by live immutable context validation.
+    pub fn rebuild(&self, terrain: &ForestTerrain, layout: &ForestLayout) -> Result<Self, String> {
+        global_save_profile_inner(terrain, layout, self.identity.nominal_frost_thickness_m, self.selected_size)
+    }
+    /// Recreate the same sampler from the frozen identity (including its
+    /// selected marker), not the legacy with_settings constructor by accident.
+    pub fn recreate_terrain(&self) -> Result<ForestTerrain, String> {
+        let id = self.identity();
+        if let Some(size) = self.selected_size { size.terrain_with_settings(id.seed, id.terrain.into()) }
+        else { ForestTerrain::with_settings(id.seed, id.radius_m, id.terrain.into()).map_err(str::to_owned) }
+    }
+    /// New selected worlds use the existing compact scalar mask. Legacy paths
+    /// keep their prior explicit selection and exact historical resolution.
+    pub fn new_frost(&self, compact: bool) -> Result<FrostSurface, String> {
+        if self.requires_compact_frost() && !compact {
+            return Err("selected Planetengröße requires the compact Frost profile".into());
+        }
+        if compact { FrostSurface::new_compact(self.identity.radius_m, self.face_resolution()) }
+        else { FrostSurface::new(self.identity.radius_m, self.face_resolution()) }
+    }
+    pub fn matches_frost_geometry(&self, frost: &FrostSurface) -> bool {
+        frost.radius_m().to_bits() == self.identity.radius_m.to_bits()
+            && frost.face_resolution() == self.face_resolution()
+            && (!self.requires_compact_frost() || frost.is_compact())
     }
 }
 
@@ -81,6 +122,123 @@ impl Recipe {
             result[8 * i..8 * i + 8].copy_from_slice(&v.to_le_bytes());
         }
         result
+    }
+}
+
+// Only the exact versioned E290 insertion may be projected out of the
+// historical layout recipe. The old code and the selected current file are
+// pinned independently by the same four-lane Recipe digest. Any later change
+// (including a changed marker, moved block or unrelated old-code edit) is
+// deliberately hashed as ordinary potentially physical source. No copied
+// second layout implementation and no silent compatibility expansion.
+const LEGACY_LAYOUT_DIGEST: [u8;32] = [
+    0x63, 0x7f, 0x37, 0xcc, 0xb7, 0x65, 0x04, 0x9c,
+    0xb8, 0x1a, 0x98, 0x0d, 0x48, 0x8e, 0xb3, 0x27,
+    0x55, 0x3c, 0x4e, 0x8a, 0x3c, 0x29, 0x6f, 0x16,
+    0x0a, 0xaa, 0x49, 0xd4, 0xa1, 0x1f, 0x70, 0x6a,
+];
+const E290_EXACT_LAYOUT_DIGEST: [u8;32] = [
+    0xdb, 0xa5, 0x42, 0x80, 0x66, 0xfb, 0x59, 0x77,
+    0xc4, 0xbe, 0xb2, 0xc4, 0x8d, 0x58, 0xb2, 0x80,
+    0x25, 0x58, 0x35, 0x2b, 0x68, 0xc8, 0x17, 0x7c,
+    0x7e, 0xdf, 0x02, 0x37, 0x91, 0x37, 0x2f, 0xc2,
+];
+const LEGACY_SUPPORT_DIGEST: [u8;32] = [
+    0x3a, 0x96, 0x66, 0x1b, 0x9e, 0x05, 0x5e, 0x58,
+    0xe9, 0x19, 0x59, 0x61, 0xcf, 0x22, 0xfe, 0x8a,
+    0xa8, 0x0f, 0x7f, 0xa3, 0x8c, 0x79, 0xc7, 0xde,
+    0x6f, 0x9f, 0x49, 0x6f, 0x60, 0x6b, 0xbe, 0xb2,
+];
+const E290_EXACT_SUPPORT_DIGEST: [u8;32] = [
+    0xe2, 0x16, 0x80, 0x46, 0x3b, 0x83, 0x0b, 0xce,
+    0x9f, 0x8c, 0x94, 0xfc, 0xd4, 0xf7, 0x1f, 0x5c,
+    0xf0, 0xa7, 0x3f, 0x22, 0x90, 0x69, 0xd5, 0x22,
+    0xe5, 0xab, 0xee, 0x4b, 0xe5, 0x9b, 0xe8, 0x73,
+];
+fn isolated_source_recipe_digest(name:&[u8],source:&[u8])->[u8;32]{
+    let mut recipe=Recipe::new();
+    recipe.recipe(name,source);
+    recipe.finish()
+}
+fn isolated_layout_recipe_digest(source:&[u8])->[u8;32]{
+    isolated_source_recipe_digest(b"layout",source)
+}
+/// Exact source projection, not a general-purpose marker stripper. BOTH
+/// complete source digests and the exact marker count must match the pinned
+/// pre-extension and post-extension recipes. Otherwise hash the complete
+/// current bytes, including any apparent marker sections, as a new recipe.
+fn exact_extension_projection<'a>(source:&'a [u8],name:&[u8],selected:[u8;32],legacy:[u8;32],
+    begin:&str,end:&str,count:usize)->Cow<'a,[u8]>{
+    if isolated_source_recipe_digest(name,source)!=selected{return Cow::Borrowed(source);}
+    let Ok(text)=std::str::from_utf8(source)else{return Cow::Borrowed(source);};
+    let normalized=text.replace("\r\n","\n");
+    let mut result=String::with_capacity(normalized.len());
+    let mut inside=false;
+    let mut extensions=0;
+    for line in normalized.split_inclusive('\n'){
+        if line==begin{
+            if inside{return Cow::Borrowed(source);}
+            inside=true;
+        }else if line==end{
+            if !inside{return Cow::Borrowed(source);}
+            inside=false;extensions+=1;
+        }else if !inside{result.push_str(line);}
+    }
+    if inside||extensions!=count||isolated_source_recipe_digest(name,result.as_bytes())!=legacy{
+        return Cow::Borrowed(source);
+    }
+    Cow::Owned(result.into_bytes())
+}
+fn legacy_layout_recipe_bytes(source:&[u8])->Cow<'_,[u8]>{
+    exact_extension_projection(source,b"layout",E290_EXACT_LAYOUT_DIGEST,LEGACY_LAYOUT_DIGEST,
+        "// E290_LAYOUT_EXTENSION_BEGIN\n","// E290_LAYOUT_EXTENSION_END\n",14)
+}
+/// The compiled source cannot change within the running process. Compute
+/// the verified projection once; live profile checks still hash their actual
+/// per-world prefix and exact canonical projected bytes as before.
+fn compiled_legacy_layout_recipe()->&'static [u8]{
+    static RECIPE:OnceLock<Cow<'static,[u8]>>=OnceLock::new();
+    RECIPE.get_or_init(||legacy_layout_recipe_bytes(include_bytes!("layout.rs"))).as_ref()
+}
+
+fn legacy_support_recipe_bytes(source:&[u8])->Cow<'_,[u8]>{
+    exact_extension_projection(source,b"building-support",E290_EXACT_SUPPORT_DIGEST,LEGACY_SUPPORT_DIGEST,
+        "// E290_SUPPORT_EXTENSION_BEGIN\n","// E290_SUPPORT_EXTENSION_END\n",10)
+}
+fn compiled_legacy_support_recipe()->&'static [u8]{
+    static RECIPE:OnceLock<Cow<'static,[u8]>>=OnceLock::new();
+    RECIPE.get_or_init(||legacy_support_recipe_bytes(include_bytes!("preview_world_support.rs"))).as_ref()
+}
+
+#[cfg(test)]
+mod layout_recipe_tests {
+    use super::*;
+    #[test]
+    fn exact_selected_arch_patch_preserves_old_support_recipe_only(){
+        let source=include_bytes!("preview_world_support.rs");
+        let name=b"building-support";
+        assert_eq!(isolated_source_recipe_digest(name,source),E290_EXACT_SUPPORT_DIGEST);
+        assert_eq!(isolated_source_recipe_digest(name,&legacy_support_recipe_bytes(source)),LEGACY_SUPPORT_DIGEST);
+        let normalized=std::str::from_utf8(source).unwrap().replace("\r\n","\n");
+        let crlf=normalized.replace("\n","\r\n");
+        assert_eq!(isolated_source_recipe_digest(name,&legacy_support_recipe_bytes(crlf.as_bytes())),LEGACY_SUPPORT_DIGEST);
+        let mut changed=source.to_vec();
+        changed.extend_from_slice(b"\n// any other support change remains hashed\n");
+        assert_eq!(legacy_support_recipe_bytes(&changed).as_ref(),changed.as_slice());
+        assert_ne!(isolated_source_recipe_digest(name,&changed),LEGACY_SUPPORT_DIGEST);
+    }
+    #[test]
+    fn exact_selected_biome_patch_preserves_old_layout_recipe_only() {
+        let source=include_bytes!("layout.rs");
+        assert_eq!(isolated_layout_recipe_digest(source),E290_EXACT_LAYOUT_DIGEST);
+        assert_eq!(isolated_layout_recipe_digest(&legacy_layout_recipe_bytes(source)),LEGACY_LAYOUT_DIGEST);
+        let normalized=std::str::from_utf8(source).unwrap().replace("\r\n","\n");
+        let crlf=normalized.replace("\n","\r\n");
+        assert_eq!(isolated_layout_recipe_digest(&legacy_layout_recipe_bytes(crlf.as_bytes())),LEGACY_LAYOUT_DIGEST);
+        let mut changed=source.to_vec();
+        changed.extend_from_slice(b"\n// any other layout change remains hashed\n");
+        assert_eq!(legacy_layout_recipe_bytes(&changed).as_ref(),changed.as_slice());
+        assert_ne!(isolated_layout_recipe_digest(&changed),LEGACY_LAYOUT_DIGEST);
     }
 }
 
@@ -203,7 +361,35 @@ pub fn global_save_profile(
     layout: &ForestLayout,
     nominal_frost_thickness_m: f64,
 ) -> Result<GlobalSaveProfile, String> {
+    global_save_profile_inner(terrain, layout, nominal_frost_thickness_m, PlanetSizeProfile::from_terrain(terrain)?)
+}
+/// Explicit E289 identity, even when Medium geometry matches the historical
+/// default. The recipe records the selected preset/version, exact radius and
+/// exact frost raster; the compact snapshot carries the latter in full.
+pub fn global_save_profile_for_size(
+    terrain: &ForestTerrain,
+    layout: &ForestLayout,
+    nominal_frost_thickness_m: f64,
+    size: PlanetSizeProfile,
+) -> Result<GlobalSaveProfile, String> {
+    global_save_profile_inner(terrain, layout, nominal_frost_thickness_m, Some(size))
+}
+fn global_save_profile_inner(
+    terrain: &ForestTerrain,
+    layout: &ForestLayout,
+    nominal_frost_thickness_m: f64,
+    selected_size: Option<PlanetSizeProfile>,
+) -> Result<GlobalSaveProfile, String> {
     let settings = layout.settings();
+    if selected_size != PlanetSizeProfile::from_terrain(terrain)? {
+        return Err("actual terrain marker differs from selected planet recipe".into());
+    }
+    if let Some(size) = selected_size {
+        if !size.matches_geometry(terrain.radius_m(), size.face_resolution())
+            || settings != size.layout_settings() {
+            return Err("globe layout/terrain does not match the explicitly selected Planetengröße".into());
+        }
+    }
     settings
         .validate(terrain.radius_m())
         .map_err(|e| format!("invalid globe layout: {e}"))?;
@@ -220,9 +406,21 @@ pub fn global_save_profile(
         return Err("global layout has multiple home anchors".into());
     }
     let mut h = Recipe::new();
-    h.add(b"ForestSurfaceV1/whole-sphere/layout-profile-v1\0");
+    if let Some(size) = selected_size {
+        h.add(b"ForestSurfaceV1/whole-sphere/layout-profile-sized-v1\0");
+        h.u64(size.version().into());
+        h.recipe(b"planet-size", size.size().key().as_bytes());
+        h.u64(size.compact_snapshot_version().into());
+        h.u64(crate::terrain::biome::BIOME_RECIPE_VERSION.into());
+        h.u64(crate::terrain::SELECTED_TERRAIN_RELIEF_VERSION.into());
+        h.recipe(b"biome-recipe", include_bytes!("biome.rs"));
+        h.recipe(b"selected-terrain-relief", include_bytes!("terrain.rs"));
+    } else {
+        // Exact old hash input/order (including FINE_FACE_RESOLUTION below).
+        h.add(b"ForestSurfaceV1/whole-sphere/layout-profile-v1\0");
+    }
     h.u64(FOREST_LAYOUT_VERSION.into());
-    h.u64(FINE_FACE_RESOLUTION.into());
+    h.u64(selected_size.map_or(FINE_FACE_RESOLUTION, PlanetSizeProfile::face_resolution).into());
     h.u64(FINE_FROST_VERSION.into());
     h.u64(terrain.seed());
     h.f64(terrain.radius_m());
@@ -244,7 +442,11 @@ pub fn global_save_profile(
     ] {
         h.f64(value);
     }
-    h.recipe(b"layout", include_bytes!("layout.rs"));
+    if selected_size.is_some() {
+        h.recipe(b"layout", include_bytes!("layout.rs"));
+    } else {
+        h.recipe(b"layout", compiled_legacy_layout_recipe());
+    }
     h.recipe(
         b"settlement-placement",
         &settlement_recipe_bytes(include_bytes!("preview_world_placements.rs")),
@@ -253,10 +455,11 @@ pub fn global_save_profile(
         b"cabin-physical-data",
         include_bytes!("preview_building_data.rs"),
     );
-    h.recipe(
-        b"building-support",
-        include_bytes!("preview_world_support.rs"),
-    );
+    if selected_size.is_some(){
+        h.recipe(b"building-support",include_bytes!("preview_world_support.rs"));
+    }else{
+        h.recipe(b"building-support",compiled_legacy_support_recipe());
+    }
     // Canonically order the generated records by actual stable IDs rather than
     // renderer iteration order. Checking the authored ground anchors catches a
     // foreign layout built over different terrain even with a matching seed.
@@ -320,7 +523,7 @@ pub fn global_save_profile(
         nominal_frost_thickness_m,
     };
     identity.validate()?;
-    Ok(GlobalSaveProfile { identity })
+    Ok(GlobalSaveProfile { identity, selected_size })
 }
 
 fn money_matches(a: f64, b: f64) -> bool {
@@ -336,9 +539,7 @@ fn area_matches(a: f64, b: f64) -> bool {
         && (a - b).abs() <= (a.abs().max(b.abs()) * 2e-12).clamp(1e-10, 1e-4)
 }
 fn validate_frost(profile: &GlobalSaveProfile, frost: &FrostSurface) -> Result<(), String> {
-    if frost.radius_m().to_bits() != profile.identity.radius_m.to_bits()
-        || frost.face_resolution() != FINE_FACE_RESOLUTION
-    {
+    if !profile.matches_frost_geometry(frost) {
         return Err("whole-globe save requires its exact fine reference sphere".into());
     }
     Ok(())
@@ -358,6 +559,9 @@ pub(crate) fn capture_global_for_extended(profile:&GlobalSaveProfile,frost:&Fros
     configured_heat:bool)->Result<ForestSave,String>{
     if economy.configured_heat_enabled()!=configured_heat||configured_heat&&economy.sandbox(){
         return Err("globe wallet does not match explicit configured authority".into());
+    }
+    if profile.requires_compact_frost() {
+        return Err("selected Planetengröße requires explicit compact checkpoint capture".into());
     }
     validate_frost(profile, frost)?;
     if !area_matches(economy.area(), frost.thawed_area_m2()) {
@@ -454,8 +658,8 @@ fn prepare_global_restore_inner(
     if configured_heat&&sandbox{return Err("configured wallet restore requires actual normal authority".into());}
     let catalog=ForestWalletCatalog::validate_wallet(&snapshot.wallet,configured_heat)?;
     snapshot.validate_for_world_catalog(profile.identity(),catalog)?;
-    if snapshot.frost.version != FINE_FROST_VERSION
-        || snapshot.frost.face_resolution != FINE_FACE_RESOLUTION
+    if profile.requires_compact_frost() || snapshot.frost.version != FINE_FROST_VERSION
+        || snapshot.frost.face_resolution != profile.face_resolution()
     {
         return Err("globe save has an incompatible frost profile".into());
     }
@@ -658,8 +862,7 @@ pub fn restart_global_runtime(
     pitch: f64,
     settings: MovementSettings,
 ) -> Result<GlobalGameplayRuntime, String> {
-    if global_save_profile(terrain, layout, profile.identity.nominal_frost_thickness_m)? != *profile
-    {
+    if profile.rebuild(terrain, layout)? != *profile {
         return Err("globe restart terrain/layout does not match save profile".into());
     }
     if !direction.is_finite() || (direction.length_squared() - 1.).abs() > 1e-8 {
@@ -679,4 +882,35 @@ pub fn restart_global_runtime(
         settings,
         profile.identity.nominal_frost_thickness_m,
     )
+}
+
+#[cfg(test)]
+mod size_recipe_tests {
+    use super::*;
+    #[test]
+    fn matching_medium_geometry_is_not_an_implicit_save_migration() {
+        let profiles=planet_size::PlanetSizeProfiles::from_toml(include_str!("../../assets/balancing.toml")).unwrap();
+        let size=profiles.get(planet_size::PlanetSize::Medium);
+        let terrain=ForestTerrain::new(42,size.radius_m()).unwrap();
+        let layout=ForestLayout::new(&terrain,size.layout_settings()).unwrap();
+        let old=global_save_profile(&terrain,&layout,0.15).unwrap();
+        let selected= size.terrain(42).unwrap();
+        let selected_layout=ForestLayout::new(&selected,size.layout_settings()).unwrap();
+        let chosen=global_save_profile_for_size(&selected,&selected_layout,0.15,size).unwrap();
+        assert_eq!(old.face_resolution(),chosen.face_resolution());
+        assert_ne!(old.identity(),chosen.identity());
+        assert_eq!(old.rebuild(&terrain,&layout).unwrap(),old);
+        assert_eq!(chosen.rebuild(&selected,&selected_layout).unwrap(),chosen);
+        assert_eq!(global_save_profile(&selected,&selected_layout,0.15).unwrap(),chosen);
+        assert_eq!(chosen.rebuild(&chosen.recreate_terrain().unwrap(),&selected_layout).unwrap(),chosen);
+        assert!(chosen.rebuild(&terrain,&layout).is_err());
+        assert!(old.rebuild(&selected,&selected_layout).is_err());
+        assert!(old.selected_size().is_none());
+        assert_eq!(chosen.selected_size(),Some(size));
+        assert!(chosen.new_frost(false).is_err());
+        assert!(chosen.matches_frost_geometry(&chosen.new_frost(true).unwrap()));
+        assert!(!chosen.matches_frost_geometry(&old.new_frost(false).unwrap()));
+        let small=profiles.get(planet_size::PlanetSize::Small);
+        assert!(global_save_profile_for_size(&terrain,&layout,0.15,small).is_err());
+    }
 }

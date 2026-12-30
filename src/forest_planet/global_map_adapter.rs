@@ -127,6 +127,7 @@ pub struct GlobalMapAdapter {
     world: ProgressWorldId,
     radius_m: f64,
     resolution: u32,
+    requires_compact:bool,
     road_geometry: Box<[RoadSegment]>,
     villages: Box<[VillageAnchor]>,
     homebase_direction:DVec3,
@@ -146,6 +147,10 @@ impl GlobalMapAdapter {
     ) -> Result<Self, String> {
         if probe_side == 0 || probe_side > MAX_PROBE_SIDE {
             return Err("map probe side outside bounded budget".into());
+        }
+        let selected=layout.selected_planet_recipe();
+        if selected.is_some_and(|recipe|surface.face_resolution()!=recipe.face_resolution()||!surface.is_compact()){
+            return Err("selected map needs its actual compact frost raster".into());
         }
         if layout.roads().len() > MAX_ROADS || layout.villages().len() > MAX_VILLAGES {
             return Err("map layout exceeds bounded geometry budget".into());
@@ -170,6 +175,7 @@ impl GlobalMapAdapter {
             world: partition.world(),
             radius_m: layout.radius_m(),
             resolution: surface.face_resolution(),
+            requires_compact:selected.is_some(),
             road_geometry: roads.into_boxed_slice(),
             villages: villages.into_boxed_slice(),
             homebase_direction:base.direction,homebase_village:Some(base.id),
@@ -208,6 +214,7 @@ impl GlobalMapAdapter {
     fn surface_profile(&self, surface: &FrostSurface) -> Result<(), String> {
         if self.radius_m.to_bits() != surface.radius_m().to_bits()
             || self.resolution != surface.face_resolution()
+            || self.requires_compact&&!surface.is_compact()
         {
             return Err("foreign map frost profile".into());
         }
@@ -738,5 +745,29 @@ mod map_tests {
             "E265_MAP_POLES seed=17 max_probes={} antipode_no_arrow=true wrong_world_refused=true",
             MAX_MAP_PROBES
         );
+    }
+}
+
+
+#[cfg(test)]
+mod e289_selected_map_source_tests{
+    use super::*;
+    use crate::{layout::ForestLayoutSettings,terrain::{ForestTerrainSettings,SelectedPlanetRecipe,biome::BIOME_RECIPE_VERSION},
+        thaw::{FINE_FACE_RESOLUTION,SMALL_FACE_RESOLUTION}};
+    #[test]
+    fn selected_layout_rejects_foreign_raster_and_legacy_storage_before_probing(){
+        // Standalone map contract harnesses deliberately do not depend on
+        // the save adapter. Use a valid selected sampler marker fixture.
+        let l=ForestLayoutSettings{graph_face_side:32,village_count:8,additional_links:2,..ForestLayoutSettings::default()};
+        let recipe=SelectedPlanetRecipe{size_id:0,version:1,face_resolution:SMALL_FACE_RESOLUTION,graph_face_side:l.graph_face_side,
+            village_count:l.village_count,additional_links:l.additional_links,vegetation_subdivisions:l.vegetation_subdivisions,
+            biome_version:BIOME_RECIPE_VERSION};
+        let terrain=ForestTerrain::with_selected_recipe(42,1000.,ForestTerrainSettings::default(),recipe).unwrap();
+        let layout=ForestLayout::new(&terrain,l).unwrap();
+        let settings=StorySettings{village_region_extra_m:0.,village_milestones:Vec::new(),planet_completion_reward:0};
+        let wrong=FrostSurface::new_compact(terrain.radius_m(),FINE_FACE_RESOLUTION).unwrap();
+        let same_legacy=FrostSurface::new(terrain.radius_m(),SMALL_FACE_RESOLUTION).unwrap();
+        assert!(GlobalMapAdapter::new(&layout,&wrong,&settings,4).is_err());
+        assert!(GlobalMapAdapter::new(&layout,&same_legacy,&settings,4).is_err());
     }
 }

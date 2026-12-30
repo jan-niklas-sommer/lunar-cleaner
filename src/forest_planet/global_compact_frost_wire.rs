@@ -487,7 +487,7 @@ mod tests{
         let side=FINE_FACE_RESOLUTION/16;
         let surface=FrostSurface::from_compact_snapshot(CompactFrostSnapshot{
             version:COMPACT_FROST_SNAPSHOT_VERSION,radius_m:2000.,face_resolution:FINE_FACE_RESOLUTION,
-            clear_runs:FrostFace::ALL.map(|face|ClearRun{face,start_morton:0,end_morton_exclusive:side*side}).to_vec(),
+            clear_runs:FrostFace::ALL.map(|face|ClearRun{face,start_morton:0,end_morton_exclusive:u64::from(side)*u64::from(side)}).to_vec(),
             mixed_tiles:Vec::new(),
         },COMPACT_WIRE_FROST_LIMITS).unwrap();
         let sequence=1_610_612_736u64;

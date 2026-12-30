@@ -52,7 +52,7 @@ use crate::{
     preview_world_support::{NormalHomebasePlan,WorldSupport},
     replica::{FrostHost,WorldIdentity},
     terrain::ForestTerrain,
-    thaw::{BeforeTiles,CompactFrostLimits,FINE_FACE_RESOLUTION, FrostSurface,ThawDelta},
+    thaw::{BeforeTiles,CompactFrostLimits,FrostSurface,ThawDelta},
     transport::{BodyPose,FleetPoseFrame,FleetRigPose,HostPresence,ObjectHostPacket,SessionBinding,ActionHint,DirectNoContact,
         GuestEquipment,EquipmentSnapshot,EquipmentOrderKind,EquipmentOrder,DIRECT_COUNT,EQUIPMENT_IDS,
         EquipmentWireMode,ConfiguredLaunchId,ConfiguredLifecycle,ConfiguredLifecyclePhase,ConfiguredClock,
@@ -158,9 +158,9 @@ impl SessionStart<'_> {
         self.empty_authority_inner(true,configured_heat)
     }
     fn empty_authority_inner(&self,extended:bool,configured_heat:bool)->Result<(FrostSurface,ForestEconomy,GlobalStoryAdapter),String>{
-        // Existing fine globe identity only. New fleet-profile raster support
-        // must be explicit, not an implicit conversion or second paid mask.
-        let frost = FrostSurface::new(self.profile.identity().radius_m, FINE_FACE_RESOLUTION)?;
+        // These are the historical non-compact entry points. A new selected
+        // size must enter the matching compact authority, never this lane.
+        let frost = self.profile.new_frost(false)?;
         let economy = if extended {ForestEconomy::load_for_extended(self.asset_root,configured_heat)?}
             else {ForestEconomy::load(self.asset_root,self.sandbox)?};
         let story = GlobalStoryAdapter::new(self.layout, &frost, self.story_settings)
@@ -1146,7 +1146,7 @@ impl GlobalSessionBridge {
     pub fn fresh_compact_solo(start:&SessionStart<'_>)->Result<Self,String>{
         Self::validate_compact_solo_start(start)?;
         let runtime=start.runtime()?;
-        let frost=FrostSurface::new_compact(start.profile.identity().radius_m,FINE_FACE_RESOLUTION)?;
+        let frost=start.profile.new_frost(true)?;
         let mut economy=ForestEconomy::load(start.asset_root,false)?;
         economy.enable_compact_paid_area()?;
         let profile=global_checkpoint::compact_checkpoint_profile(
@@ -1172,7 +1172,8 @@ impl GlobalSessionBridge {
         };
         let profile=global_checkpoint::compact_checkpoint_profile(
             global_checkpoint::global_checkpoint_network_profile(start.profile,&loaded.economy,start.story_settings)?)?;
-        if profile!=loaded.authority_profile||!frost.is_compact()||loaded.economy.compact_paid_area_bits().is_none(){
+        if profile!=loaded.authority_profile||!frost.is_compact()||!start.profile.matches_frost_geometry(&frost)
+            ||loaded.economy.compact_paid_area_bits().is_none(){
             return Err("foreign actual compact Solo restored authority".into());
         }
         let mut bridge=Self::new(start,runtime,SessionAuthority::Solo{
@@ -1205,7 +1206,7 @@ impl GlobalSessionBridge {
         Self::validate_compact_solo_start(start)?;
         scope.validate_bind(address)?;
         let runtime=start.runtime()?;
-        let frost=FrostSurface::new_compact(start.profile.identity().radius_m,FINE_FACE_RESOLUTION)?;
+        let frost=start.profile.new_frost(true)?;
         let mut economy=ForestEconomy::load(start.asset_root,false)?;
         economy.enable_compact_paid_area()?;
         let story=GlobalStoryAdapter::new(start.layout,&frost,start.story_settings).map_err(|e|e.to_string())?;
@@ -1411,7 +1412,7 @@ impl GlobalSessionBridge {
     )->Result<Self,String>{
         Self::validate_compact_solo_start(start)?;
         let runtime=start.runtime()?;
-        let frost=FrostSurface::new_compact(start.profile.identity().radius_m,FINE_FACE_RESOLUTION)?;
+        let frost=start.profile.new_frost(true)?;
         let mut economy=ForestEconomy::load_for_extended(start.asset_root,configured_heat)?;
         economy.enable_compact_paid_area()?;
         let identity=identity_for(&economy)?;
@@ -1458,7 +1459,7 @@ impl GlobalSessionBridge {
         Self::validate_compact_solo_start(start)?;
         scope.validate_bind(address)?;
         let runtime=start.runtime()?;
-        let frost=FrostSurface::new_compact(start.profile.identity().radius_m,FINE_FACE_RESOLUTION)?;
+        let frost=start.profile.new_frost(true)?;
         let mut economy=ForestEconomy::load_for_extended(start.asset_root,configured_heat)?;
         economy.enable_compact_paid_area()?;
         let identity=identity_for(&economy)?;
@@ -1503,8 +1504,7 @@ impl GlobalSessionBridge {
             return Err("compact extended core/authority identity mismatch".into());
         }
         let LoadedCompactAuthority::Solo(frost)=core.authority else{return Err("not an explicit compact extended Solo core".into());};
-        if !frost.is_compact()||frost.face_resolution()!=FINE_FACE_RESOLUTION
-            ||frost.radius_m().to_bits()!=start.profile.identity().radius_m.to_bits(){
+        if !frost.is_compact()||!start.profile.matches_frost_geometry(&frost){
             return Err("foreign actual compact extended frost representation".into());
         }
         if let Some(t)=&time{t.snapshot().validate(world.profile).map_err(str::to_string)?;}
@@ -1548,8 +1548,7 @@ impl GlobalSessionBridge {
         let LoadedCompactAuthority::Host(actual)=core.authority else{return Err("not an explicit compact extended Host core".into());};
         let meta=actual.compact_metadata().map_err(|e|format!("compact extended Host metadata: {e:?}"))?;
         if meta.world!=world||meta.sequence!=core.source_sequence||core.economy.compact_paid_area_bits()!=Some(meta.area.bits())
-            ||!actual.surface().is_compact()||actual.surface().face_resolution()!=FINE_FACE_RESOLUTION
-            ||actual.surface().radius_m().to_bits()!=start.profile.identity().radius_m.to_bits(){
+            ||!actual.surface().is_compact()||!start.profile.matches_frost_geometry(actual.surface()){
             return Err("foreign actual compact extended Host frost/source/paid frontier".into());
         }
         if let Some(t)=&time{t.snapshot().validate(world.profile).map_err(str::to_string)?;}
@@ -1634,7 +1633,7 @@ impl GlobalSessionBridge {
         if compact_solo&&compact_network||compact_solo&&self.role()!=SessionRole::Solo
             ||compact_network&&self.role()!=SessionRole::Host
             ||economy.compact_paid_area_bits().is_some()!=compact
-            ||self.surface().is_none_or(|f|f.is_compact()!=compact){
+            ||self.surface().is_none_or(|f|f.is_compact()!=compact||!self.profile.matches_frost_geometry(f)){
             return Err("actual extended storage/profile/paid frontier mismatch".into());
         }
         match &self.authority {
@@ -2707,11 +2706,7 @@ impl GlobalSessionBridge {
         let SessionAuthority::Guest { guest } = &mut self.authority else {
             return Err("only guest may opt into object replication".into());
         };
-        if crate::global_save_adapter::global_save_profile(
-            &terrain,
-            &layout,
-            self.profile.identity().nominal_frost_thickness_m,
-        )? != self.profile
+        if self.profile.rebuild(&terrain,&layout)? != self.profile
         {
             return Err("foreign object replica world profile".into());
         }

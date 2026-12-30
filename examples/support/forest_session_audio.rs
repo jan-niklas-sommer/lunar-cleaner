@@ -23,9 +23,30 @@ struct WeatherAmbienceCues {
     base:[Handle<pcm::PcmClip>;3],
     forest:Option<Handle<pcm::PcmClip>>,
     calls:[Option<Handle<pcm::PcmClip>>;3],
+    riparian:Option<Handle<pcm::PcmClip>>,
 }
 // Keep the historical first three voice indices exactly unchanged.
 const WEATHER_LAYERS:[Layer;4]=[Layer::Ice,Layer::Hangar,Layer::Storm,Layer::Forest];
+// One verified, real CC0 field recording. Historical packages without the
+// selected recipe may omit it; their original voices and gains are untouched.
+const RIPARIAN_PATH:&str="audio/biomes/riparian_trickle.wav";
+const RIPARIAN_BYTES:usize=1_857_846;
+const RIPARIAN_FNV:u64=0xefa0_edb1_2678_ba5f;
+fn original_riparian(root:&Path,clips:&mut Assets<pcm::PcmClip>)->Option<Handle<pcm::PcmClip>>{
+    let path=root.join(RIPARIAN_PATH);
+    let bytes=match std::fs::read(path){
+        Ok(data)=>data,
+        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>return None,
+        Err(e)=>{eprintln!("E290_RIPARIAN_AUDIO: {e}");return None;}
+    };
+    if bytes.len()!=RIPARIAN_BYTES||bytes.iter().fold(0xcbf2_9ce4_8422_2325u64,|h,&b|(h^u64::from(b)).wrapping_mul(0x100_0000_01b3))!=RIPARIAN_FNV{
+        eprintln!("E290_RIPARIAN_AUDIO original payload identity mismatch");return None;
+    }
+    match pcm::PcmClip::from_wav(&bytes){
+        Ok(clip) if (29.02..29.04).contains(&clip.seconds())=>Some(clips.add(clip)),
+        _=>{eprintln!("E290_RIPARIAN_AUDIO invalid original PCM");None}
+    }
+}
 impl WeatherAmbienceCues {
     fn original(root:&Path,clips:&mut Assets<pcm::PcmClip>)->Result<Self,String> {
         let values=WEATHER_LAYERS[..3].iter().map(|layer|{
@@ -51,7 +72,8 @@ impl WeatherAmbienceCues {
                 Ok(clip)=>Some(clips.add(clip)),
                 Err(e)=>{eprintln!("E255_FOREST_CALL original unavailable: {e}");None}
             });
-        Ok(Self{base,forest,calls})
+        let riparian=original_riparian(root,clips);
+        Ok(Self{base,forest,calls,riparian})
     }
     fn handle(&self,index:usize)->Option<&Handle<pcm::PcmClip>> {
         if index==3 {self.forest.as_ref()}else{self.base.get(index)}
@@ -94,6 +116,106 @@ impl ForestCallClock {
 }
 #[derive(Clone,Copy)]
 struct ForestCallVoice{entity:Entity,anchor:DVec3,expires:u64}
+/// E290 acoustic art direction. No second mixer, weather or animal authority.
+/// A real selected-biome CC0 trickle augments the approved E180 wind/forest
+/// and E110 calls only where the actual nearby wet terrain is thawed.
+#[derive(Clone,Copy,Debug,PartialEq)]
+struct BiomeAmbienceTone{wind:f32,forest:f32,call:f32,riparian:f32}
+impl Default for BiomeAmbienceTone{fn default()->Self{Self{wind:1.,forest:1.,call:1.,riparian:0.}}}
+impl BiomeAmbienceTone{
+    fn from_weights(weights:[f64;7],local_release:f32)->Option<Self>{
+        if !local_release.is_finite()||!(0. ..=1.).contains(&local_release)
+            ||weights.iter().any(|w|!w.is_finite()||!(0. ..=1.).contains(w))
+            ||(weights.iter().sum::<f64>()-1.).abs()>1e-10{return None;}
+        use terrain::biome::{Biome,ALL_BIOMES};
+        // Wet shore and woodland are sheltered acoustically; open meadow,
+        // arid highlands and tundra retain more of the actual wind recording.
+        // The forest/call weights are applied ONLY to a separately verified
+        // actual released crown, never a new sound inferred from a biome.
+        let mut wind=0.;let mut forest=0.;let mut call=0.;
+        for b in ALL_BIOMES{
+            let (w,f,c)=match b{
+                Biome::Conifer=>(0.74,1.00,0.96),
+                Biome::MixedWood=>(0.80,1.00,1.00),
+                Biome::Meadow=>(1.05,0.62,0.65),
+                Biome::Wetland=>(0.72,0.72,0.82),
+                Biome::Highland=>(1.32,0.34,0.28),
+                Biome::Tundra=>(1.35,0.18,0.16),
+                Biome::Desert=>(1.22,0.12,0.10),
+            };
+            let weight=weights[b as usize] as f32;
+            wind+=w*weight;forest+=f*weight;call+=c*weight;
+        }
+        // Prior to exposing local ground/water, preserve the original frozen
+        // sphere's wind. Any actual released nearby crown still has its own
+        // separately confirmed (and potentially already audible) release.
+        Some(Self{wind:1.+(wind-1.)*local_release,forest,call,riparian:0.})
+    }
+    fn approach(&mut self,target:Self,dt:f32){
+        let t=1.-(-dt.clamp(0.,0.25)/1.2).exp();
+        self.wind+=(target.wind-self.wind)*t;
+        self.forest+=(target.forest-self.forest)*t;
+        self.call+=(target.call-self.call)*t;
+    }
+    fn apply(self,input:&mut AmbienceInput){
+        input.wind=(input.wind*self.wind).clamp(0.,1.);
+        input.released_forest=(input.released_forest*self.forest).clamp(0.,1.);
+    }
+}
+/// A fixed near-listener metre footprint sees actual accepted micro-thaw, not
+/// a binary-biome or altitude guess. Project three body axes continuously;
+/// at a pole an aligned axis simply samples the center instead of introducing
+/// a tangent-basis seam. No scan or allocation proportional to planet size.
+fn listener_thaw(direction:DVec3,radius_m:f64,mut frost_at:impl FnMut(DVec3)->Option<u8>)->Option<f32>{
+    if !radius_m.is_finite()||radius_m<=0.{return None;}
+    let q=direction.try_normalize()?;
+    let mut frost=2.*f32::from(frost_at(q)?);
+    for axis in [DVec3::X,DVec3::Y,DVec3::Z]{
+        let tangent=axis-q*axis.dot(q);
+        for metres in [-4.,4.]{
+            let d=(q+tangent*(metres/radius_m)).try_normalize()?;
+            frost+=f32::from(frost_at(d)?);
+        }
+    }
+    Some((1.-frost/(8.*255.)).clamp(0.,1.))
+}
+/// Only locally confirmed thaw ON wet terrain, not a biome name or nearby
+/// cleared dry patch. Wetland supports a quieter diffuse trickle than a lake.
+/// Reuse the same bounded seven-sample footprint; frozen cells skip terrain.
+fn released_riparian(direction:DVec3,radius_m:f64,
+    mut frost_at:impl FnMut(DVec3)->Option<u8>,mut water_at:impl FnMut(DVec3)->Option<terrain::WaterKind>)->Option<f32>{
+    use terrain::WaterKind;
+    listener_thaw(direction,radius_m,|d|{
+        let frost=frost_at(d)?;
+        if frost==255{return Some(255);}
+        match water_at(d)?{
+            WaterKind::Dry=>Some(255),
+            WaterKind::Lake=>Some(frost),
+            WaterKind::Wetland=>Some(255-(((255-frost)as f32*0.65).round()as u8)),
+        }
+    })
+}
+fn selected_biome_ambience(play:&NativeSessionPlay,view:&WorldView,pilot:&Pilot,seated:bool)->Option<BiomeAmbienceTone>{
+    let profile=play.bridge.profile();let size=profile.selected_size()?;
+    let frost=play.bridge.surface()?;
+    if !profile.matches_frost_geometry(frost)||profile.identity().seed!=view.terrain.seed()
+        ||view.terrain.selected_planet_recipe()!=Some(size.terrain_recipe())
+        ||!view.layout.matches_terrain(&view.terrain){return None;}
+    // The caller already proved actual visible scene and occupied-seat
+    // observer readiness. Foot/Guest uses only the authenticated local pose.
+    let direction=if seated{pilot.dir.try_normalize()?}else{
+        let pose=play.controls.hud(&play.bridge).ok()?.confirmed_local_pose?;
+        DVec3::from_array(pose.camera_origin).try_normalize()?
+    };
+    let mix=view.terrain.biome_mix(direction)?;
+    let local_release=listener_thaw(direction,frost.radius_m(),|d|frost.frost_at(d))?;
+    let mut tone=BiomeAmbienceTone::from_weights(mix.weights(),local_release)?;
+    if local_release>0.{
+        tone.riparian=released_riparian(direction,frost.radius_m(),|d|frost.frost_at(d),
+            |d|view.terrain.sample(d).map(|s|s.water))?;
+    }
+    Some(tone)
+}
 #[derive(Default)]
 struct WeatherAmbience {
     planner:AmbiencePlanner,
@@ -102,6 +224,9 @@ struct WeatherAmbience {
     call_clock:ForestCallClock,
     call_binding:Option<(u64,DVec3)>,
     call:Option<ForestCallVoice>,
+    biome_tone:BiomeAmbienceTone,
+    riparian_voice:Option<Entity>,
+    riparian_share:f32,
 }
 impl WeatherAmbience {
     fn stop_call(&mut self,commands:&mut Commands){
@@ -109,7 +234,10 @@ impl WeatherAmbience {
     }
     fn clear_beds(&mut self,commands:&mut Commands){
         for e in self.voices.iter_mut().filter_map(Option::take) {commands.entity(e).try_despawn();}
+        if let Some(e)=self.riparian_voice.take(){commands.entity(e).try_despawn();}
+        self.riparian_share=0.;
         self.stop_call(commands);self.call_clock.gap();self.call_binding=None;self.planner=AmbiencePlanner::default();
+        self.biome_tone=BiomeAmbienceTone::default();
     }
     fn clear(&mut self,commands:&mut Commands) {
         self.clear_beds(commands);
@@ -117,7 +245,7 @@ impl WeatherAmbience {
     }
     fn present(&mut self,commands:&mut Commands,sinks:&mut Query<&mut AudioSink>,bank:Option<&WeatherAmbienceCues>,
         weather:Option<&global_weather::ForestWeatherFrame>,forest:Option<&global_living_nature::ReleasedForestRead>,
-        call_allowed:bool,players:&Query<(),With<AudioPlayer<pcm::PcmClip>>>,
+        biome:Option<BiomeAmbienceTone>,call_allowed:bool,players:&Query<(),With<AudioPlayer<pcm::PcmClip>>>,
         generation:u64,dt:f32,master:f32,group:f32) {
         if generation==0||!master.is_finite()||!(0.0..=1.0).contains(&master)
             ||!group.is_finite()||!(0. ..=1.).contains(&group)||!dt.is_finite()||dt<0. {
@@ -135,6 +263,15 @@ impl WeatherAmbience {
             input.released_forest=read.release;
             input.forest_distance_m=read.distance_m;
             input.forest_anchor_abs_m=Some(read.anchor.to_array());
+        }
+        let selected_tone=biome.filter(|_|weather.hud.confirmed_cover==Some(0.));
+        if let Some(target)=selected_tone{
+            self.biome_tone.approach(target,dt);
+            self.biome_tone.apply(&mut input);
+        }else{
+            // Legacy, hidden or foreign context: keep the exact original
+            // inputs/asset phase, not a lingering selected-biome gain.
+            self.biome_tone=BiomeAmbienceTone::default();
         }
         let planned=self.planner.update(input,dt);
         // Actual nearby released crown only. A call is a short diffuse cue
@@ -165,6 +302,7 @@ impl WeatherAmbience {
             // reserve an audible but bounded fraction of the same 0.12 bus.
             0.078*r.release.sqrt()*proximity*proximity*(3.-2.*proximity)
         });
+        let call_base=if selected_tone.is_some(){call_base*self.biome_tone.call}else{call_base};
         let call_gain=call_base*group;
         if call_gain<=0.0001{self.stop_call(commands);}
         if let Some(voice)=self.call{
@@ -183,7 +321,31 @@ impl WeatherAmbience {
         }
         // Scale the shared bus ONCE after allocating its actual call/bed
         // budget. The live master is applied only to actual existing sinks.
-        let bed_budget=(AMBIENCE_BUS_BUDGET-self.call.map_or(0.,|_|call_base)).max(0.);
+        let shared_budget=(AMBIENCE_BUS_BUDGET-self.call.map_or(0.,|_|call_base)).max(0.);
+        let water_target=selected_tone.filter(|_|bank.riparian.is_some()&&input.enabled).map_or(0.,|tone|{
+            // Same actual weather and warning duck; the 0.62 cap keeps wind
+            // and existing forest bed in the remaining shared budget.
+            let calm=(1.-input.storm.clamp(0.,1.))* (1.-input.shelter.clamp(0.,1.));
+            0.62*tone.riparian.clamp(0.,1.)*calm*if input.warning_active{0.35}else{1.}
+        });
+        // A genuine old/legacy route starts at zero forever. A selected
+        // outdoor/indoor crossing fades the one already-running PCM voice.
+        self.riparian_share+=(water_target-self.riparian_share)*(1.-(-dt.clamp(0.,0.25)/0.85).exp());
+        let water_budget=(shared_budget*self.riparian_share).clamp(0.,shared_budget);
+        let water_local=water_budget*group;
+        if let Some(e)=self.riparian_voice{
+            if !players.contains(e){self.riparian_voice=None;}
+            else if let Ok(mut sink)=sinks.get_mut(e){
+                let absolute=water_local*master;
+                if sink.volume().to_linear()!=absolute{sink.set_volume(Volume::Linear(absolute));}
+            }
+        }else if water_local>0.0001&&master>0.{
+            if let Some(handle)=bank.riparian.as_ref(){
+                self.riparian_voice=Some(commands.spawn((AudioPlayer(handle.clone()),
+                    PlaybackSettings::LOOP.with_volume(Volume::Linear(water_local)))).id());
+            }
+        }
+        let bed_budget=shared_budget-water_budget;
         for (index,layer) in WEATHER_LAYERS.iter().copied().enumerate() {
             let local_gain=(planned[layer.index()].gain*bed_budget).clamp(0.,bed_budget)*group;
             let absolute_gain=local_gain*master;
@@ -505,7 +667,11 @@ fn present_audio(
     // The existing confirmed local audio frame supplies actual grounded feet
     // (Guest receives them from the authenticated pose); no predicted path.
     let call_allowed=daylight&&read.is_some_and(|r|r.grounded);
-    weather_bed.present(&mut commands,&mut sinks,weather_bank.as_deref(),weather,forest,call_allowed,&players,
+    let biome=ambient_current.and_then(|p|{
+        weather.filter(|w|w.hud.confirmed_cover==Some(0.))?;
+        selected_biome_ambience(p,&view,&pilot,seated)
+    });
+    weather_bed.present(&mut commands,&mut sinks,weather_bank.as_deref(),weather,forest,biome,call_allowed,&players,
         clock.generation,time.delta_secs(),gain,ambience);
     robots.present(&mut commands,&mut sinks,current,read,clock.generation,gain,machines);
 }
@@ -672,6 +838,61 @@ mod swim_audio_tests {
             // subsequent actual dispatch supplies its own fresh state.
             suppress_swimmer_tool_audio(&mut r,false);
             assert!(!r.controls_enabled&&!r.held);
+        }
+    }
+}
+
+#[cfg(test)]
+mod e290_biome_ambience_tests{
+    use super::*;
+    use terrain::biome::Biome;
+    fn palette(b:Biome)->[f64;7]{let mut w=[0.;7];w[b as usize]=1.;w}
+    #[test]
+    fn actual_revealed_region_only_tints_original_ambience(){
+        let woods=BiomeAmbienceTone::from_weights(palette(Biome::MixedWood),1.).unwrap();
+        let shore=BiomeAmbienceTone::from_weights(palette(Biome::Wetland),1.).unwrap();
+        let desert=BiomeAmbienceTone::from_weights(palette(Biome::Desert),1.).unwrap();
+        let tundra=BiomeAmbienceTone::from_weights(palette(Biome::Tundra),1.).unwrap();
+        assert!(woods.forest>shore.forest&&shore.forest>desert.forest);
+        assert!(shore.wind<woods.wind&&woods.wind<desert.wind&&desert.wind<tundra.wind);
+        assert!(woods.call>shore.call&&shore.call>desert.call);
+        let frozen=BiomeAmbienceTone::from_weights(palette(Biome::Desert),0.).unwrap();
+        assert_eq!(frozen.wind,1.);
+        let mut input=AmbienceInput{wind:0.5,released_forest:0.,storm:0.7,shelter:0.4,..default()};
+        desert.apply(&mut input);
+        assert_eq!(input.released_forest,0.); // no invented tree cue
+        assert_eq!(desert.riparian,0.); // biome name alone cannot create a water cue
+        assert_eq!((input.storm,input.shelter),(0.7,0.4));
+        let mut middle=[0.;7];middle[Biome::Desert as usize]=0.5;middle[Biome::MixedWood as usize]=0.5;
+        let transition=BiomeAmbienceTone::from_weights(middle,1.).unwrap();
+        assert!(transition.wind>woods.wind&&transition.wind<desert.wind);
+        let mut t=woods;t.approach(desert,1./60.);
+        assert!(t.wind>woods.wind&&t.wind<transition.wind&&t.call<woods.call);
+        assert!(BiomeAmbienceTone::from_weights([1.;7],1.).is_none());
+    }
+    #[test]
+    fn only_actual_released_wet_terrain_is_audible(){
+        use terrain::WaterKind;
+        let q=DVec3::Y;
+        let r=6250.;
+        assert_eq!(released_riparian(q,r,|_|Some(0),|_|Some(WaterKind::Dry)),Some(0.));
+        assert_eq!(released_riparian(q,r,|_|Some(255),|_|panic!("fully frozen samples need no water query")),Some(0.));
+        assert_eq!(released_riparian(q,r,|_|Some(0),|_|Some(WaterKind::Lake)),Some(1.));
+        let marsh=released_riparian(q,r,|_|Some(0),|_|Some(WaterKind::Wetland)).unwrap();
+        assert!((0.64..0.66).contains(&marsh));
+        assert!(released_riparian(q,r,|_|Some(0),|_|None).is_none());
+    }
+    #[test]
+    fn actual_local_frost_sample_bounded_for_all_sizes_and_poles(){
+        for radius in [1000.,2000.,6250.] {
+            for q in [DVec3::Y,-DVec3::Y,DVec3::new(1.,0.5,1.).normalize()] {
+                let mut samples=0;let release=listener_thaw(q,radius,|d|{
+                    samples+=1;assert!((q.cross(d).length().atan2(q.dot(d))*radius)<=4.001);Some(255)
+                });
+                assert_eq!(samples,7);assert_eq!(release,Some(0.));
+                assert_eq!(listener_thaw(q,radius,|_|Some(0)),Some(1.));
+                assert!(listener_thaw(q,radius,|_|None).is_none());
+            }
         }
     }
 }

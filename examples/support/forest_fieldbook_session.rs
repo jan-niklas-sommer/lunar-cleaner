@@ -272,7 +272,7 @@ impl NativeBookController {
         // selected private Solo/Host role slots (Guest has no local slot).
         // Historical roots without the selected term keep their old route.
         let selects_fleet=extended&&(normal_plan.is_none()||normal_station||host_fleet);
-        let source_robot_power=selects_fleet&&crate::fleet_profiles::FleetProfiles::load_for_global(root,FINE_FACE_RESOLUTION)?.energy_free_players();
+        let source_robot_power=selects_fleet&&crate::fleet_profiles::FleetProfiles::load_for_global(root,active_world_face_resolution())?.energy_free_players();
         if source_robot_power!=robot_power||robot_power&&!(gas_generator||hd_combined_v17){
             return Err("E288 needs matching robot-power root and explicit combined private Solo Generator or V17 Host/Guest role".into());
         }
@@ -653,8 +653,14 @@ pub(super) fn install_product(app:&mut App,file:product_startup::ProductPreferen
 }
 fn register(app:&mut App) {
     let owner=app.world().resource::<NativeBookController>();
-    let initial=ForestBookAccess {can_continue:owner.can_continue(),fresh_solo:owner.fresh_solo,fresh_host:owner.fresh_host,can_join_file:!owner.solo_only(),..default()};
+    let selected=app.world().get_resource::<NativePlanetSelection>();
+    let guest_only=selected.is_some_and(|p|p.guest_bootstrap_only);
+    let initial=ForestBookAccess {can_continue:!guest_only&&owner.can_continue(),
+        fresh_solo:if guest_only{ForestFreshRole::Unsupported}else{owner.fresh_solo},
+        fresh_host:if guest_only{ForestFreshRole::Unsupported}else{owner.fresh_host},can_join_file:!owner.solo_only(),..default()};
+    let size_read=selected.map(|p|p.ui_read(true));
     let data=BookData {port_suggestion:owner.host_port.to_string(),..default()};
+    if let Some(size)=size_read{app.insert_resource(size);}
     app.insert_resource(initial).insert_resource(data)
         .init_resource::<cozy_menu::ForestPadTransitionLock>()
         .init_resource::<graphics_status::GraphicsReadCache>()
@@ -802,7 +808,7 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
     let Some(art)=world.get_resource::<cozy_menu::Art>() else {return Err("Feldbuch laedt noch.".into())};
     if !art.loaded(world.resource::<AssetServer>()) {return Err("Original-Feldbuchgrafiken laden noch.".into());}
     if owner.hd_combined_v17{
-        if crate::fleet_profiles::FleetProfiles::load_for_global(&owner.root,FINE_FACE_RESOLUTION)?.energy_free_players()!=owner.robot_power {
+        if crate::fleet_profiles::FleetProfiles::load_for_global(&owner.root,active_world_face_resolution())?.energy_free_players()!=owner.robot_power {
             return Err("selected E288 V17 source changed after startup".into());
         }
         let plan=owner.normal_plan.as_ref().ok_or("actual V17 original normal plan missing")?;
@@ -936,7 +942,7 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
         if let Err(e)=native_industry_runtime::sync_presentations(world){clear_owner(world,owner);return Err(e);}
         if let Some(path)=ticket_out{
             let publish={let play=world.resource::<NativeSessionPlay>();play.controls.private_join_ticket(&play.bridge)
-                .and_then(|ticket|write_private_join_ticket(&path,ticket))};
+                .and_then(|ticket|write_fieldbook_invitation(&path,ticket,play))};
             if let Err(e)=publish{clear_owner(world,owner);return Err(e);}
         }
         if is_host {owner.issued_host_ticket=true;}
@@ -1179,6 +1185,33 @@ fn audio_setting_feedback(world:&mut World,result:Result<bool,String>){
         }
     }
 }
+/// Actual size metadata is not a permission to connect. Reconstruct the
+/// already configured V17 world/scene/economy terms and compare its full
+/// immutable network hash before the existing canonical typed Guest start.
+fn validate_selected_join(world:&World,owner:&NativeBookController,hint:&native_size_invite::SelectedJoinTicket)->Result<preview_coop::JoinTicket,String>{
+    if !owner.hd_combined_v17{return Err("selected size invitation needs actual V17 Guest role".into());}
+    let view=world.resource::<WorldView>();
+    let plan=owner.normal_plan.as_ref().ok_or("selected size original normal plan missing")?;
+    let bank=world.get_resource::<VerifiedOwnerTreeBank>().ok_or("selected size original tree bank missing")?;
+    let fleet_bank=world.get_resource::<crate::global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>()
+        .ok_or("selected size original Fleet bank missing")?;
+    let tracks=world.get_resource::<native_robots::RobotModels>().and_then(native_robots::RobotModels::selected_source)
+        .filter(|s|Some(s.profile())==owner.robot_track_profile.as_ref()&&s.matches_root(&owner.root)&&s.current())
+        .ok_or("selected size original tracks source missing")?;
+    let profile=global_save_adapter::global_save_profile(&view.terrain,&view.layout,SNOW_M)?;
+    let story=global_story_settings::load(&owner.root)?;
+    let start=SessionStart{profile:&profile,terrain:&view.terrain,layout:&view.layout,support:&view.support,
+        spawn:SessionSpawn{direction:owner.direction,heading:owner.heading,pitch:-0.07,movement_settings:movement_settings()},
+        story_settings:&story,asset_root:&owner.root,sandbox:false};
+    let expected=global_extended_owner::ExtendedSessionOwner::validate_selected_hd_combined_guest_world(
+        &start,hint.claimed_world(),plan,bank,fleet_bank,tracks)?;
+    hint.verify_world(&profile,expected)
+}
+fn write_fieldbook_invitation(path:&Path,ticket:preview_coop::JoinTicket,play:&NativeSessionPlay)->Result<(),String>{
+    if play.bridge.profile().selected_size().is_some(){
+        native_size_invite::write_selected_join_ticket(path,ticket,play.bridge.profile(),play.bridge.network_world().ok_or("actual selected Host world missing")?)
+    }else{write_private_join_ticket(path,ticket)}
+}
 fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Result<(),String> {
     // Actual original-source/scene quarantine accepts no gameplay intent.
     // Esc cancels the exact pending start in book_sync, without a write.
@@ -1189,15 +1222,33 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
     let active=world.contains_resource::<NativeSessionPlay>();
     let book_busy=world.get_resource::<ForestBookAccess>().is_some_and(|access|access.busy);
     if !matches!(&intent,Intent::Forest(ForestBookIntent::Leave)) {owner.discard_confirm=false;}
+    let guest_only=world.get_resource::<NativePlanetSelection>().is_some_and(|p|p.guest_bootstrap_only);
+    if guest_only&&matches!(&intent,Intent::Field(FieldIntent::StartSolo|FieldIntent::Host{..})|Intent::Forest(ForestBookIntent::Continue|ForestBookIntent::ContinueRole{..})){
+        return Err("supervised Guest bootstrap carries no local career slot".into());
+    }
     match intent {
-        Intent::Field(FieldIntent::StartSolo) if !active&&!hidden&&page==Page::Home=>{
+        Intent::Forest(ForestBookIntent::SelectPlanetSize(size)) if !active&&!hidden&&!book_busy&&matches!(page,Page::NewWorld|Page::Host)=>{
+            let selected=world.get_resource::<NativePlanetSelection>().ok_or("selected world-size source missing")?;
+            let actual=selected.ui_read(true);
+            if !actual.can_choose||!actual.valid()
+                ||world.get_resource::<cozy_menu::ForestSizeRead>()!=Some(&actual)
+                ||selected.bootstrap_join.is_some(){
+                return Err("current private fresh-size choice unavailable".into());
+            }
+            if size==actual.selected{return Ok(());}
+            let code=selected_size_restart_exit(size);
+            owner.suppress_input=true;
+            world.write_message(AppExit::from_code(code));
+            Ok(())
+        }
+        Intent::Field(FieldIntent::StartSolo) if !active&&!hidden&&(page==Page::Home||page==Page::NewWorld&&world.contains_resource::<NativePlanetSelection>())=>{
             let fresh=owner.read_role_slot(SessionRole::Solo).0;
             if let Some(reason)=fresh.reason(lang){return Err(reason.into());}
             owner.select_product_role(SessionRole::Solo);
             if owner.hd_network{return Err(lang.text("HD-Netzwerk: Host oder Gast waehlen; kein Solo-Ersatz.","HD network: select Host or Guest; no Solo fallback.").into());}
             if owner.industry_topology_v15{return Err(lang.text("V15-Industrieprofil: Host oder Gast waehlen; kein Solo-Ersatz.","V15 industry profile: select Host or Guest; no Solo fallback.").into());}
             if owner.hd_sandbox{return start(world,owner,NativeSessionRequest::Solo{resume:None},None,false);}
-            let path=owner.solo_slot.clone().ok_or(if owner.generator_terms.is_some(){"FOREST_BOOK_COMPACT_JETPACK_TRACKS_GENERATOR_SOLO_SLOT: private original generator Compact V7 Tracks Solo slot required."}else if owner.robot_track_profile.is_some(){"FOREST_BOOK_COMPACT_JETPACK_TRACKS_SOLO_SLOT: private original tracks Compact V7 Solo slot required."}else if owner.jetpack&&owner.compact_station{"FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT: private V7 Compact Solo slot required."}else if owner.jetpack{"FOREST_BOOK_JETPACK_SOLO_SLOT: private V7 Solo slot required."}else if owner.compact_extended_network{"FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT: eigenen privaten Compact-Extended-Solo-Speicherplatz waehlen."}else if owner.compact_enabled(){"FOREST_BOOK_COMPACT_SOLO_SLOT: expliziten privaten Compact-Solo-Speicherplatz waehlen."}else if owner.combined_industry&&owner.compact_station{"FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT: eigenen privaten Compact-V6-Solo-Speicherplatz waehlen."}else if owner.combined_industry{"FOREST_BOOK_COMBINED_STATION_SOLO_SLOT: eigenen privaten V6-Solo-Speicherplatz waehlen."}else if owner.compact_station{"FOREST_BOOK_COMPACT_STATION_SOLO_SLOT: separaten privaten Compact-V5-Originalstations-Solo-Speicherplatz waehlen."}else if owner.normal_station{"FOREST_BOOK_NORMAL_STATION_SOLO_SLOT: separaten privaten V5-Originalstations-Solo-Speicherplatz waehlen."}else if owner.normal_plan.is_some(){"FOREST_BOOK_NORMAL_SOLO_SLOT: separaten privaten Original-Homebase/HD-Solo-Speicherplatz waehlen."}else if owner.storage_power{"FOREST_BOOK_STORAGE_SOLO_SLOT: eigenen privaten Schema-4-Speicherplatz waehlen."}else if owner.extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."}else{"FOREST_BOOK_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."})?;
+            let path=owner.solo_slot.clone().ok_or(if owner.robot_power{"FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT: private robot-power Solo slot required."}else if owner.generator_terms.is_some(){"FOREST_BOOK_COMPACT_JETPACK_TRACKS_GENERATOR_SOLO_SLOT: private original generator Compact V7 Tracks Solo slot required."}else if owner.robot_track_profile.is_some(){"FOREST_BOOK_COMPACT_JETPACK_TRACKS_SOLO_SLOT: private original tracks Compact V7 Solo slot required."}else if owner.jetpack&&owner.compact_station{"FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT: private V7 Compact Solo slot required."}else if owner.jetpack{"FOREST_BOOK_JETPACK_SOLO_SLOT: private V7 Solo slot required."}else if owner.compact_extended_network{"FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT: eigenen privaten Compact-Extended-Solo-Speicherplatz waehlen."}else if owner.compact_enabled(){"FOREST_BOOK_COMPACT_SOLO_SLOT: expliziten privaten Compact-Solo-Speicherplatz waehlen."}else if owner.combined_industry&&owner.compact_station{"FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT: eigenen privaten Compact-V6-Solo-Speicherplatz waehlen."}else if owner.combined_industry{"FOREST_BOOK_COMBINED_STATION_SOLO_SLOT: eigenen privaten V6-Solo-Speicherplatz waehlen."}else if owner.compact_station{"FOREST_BOOK_COMPACT_STATION_SOLO_SLOT: separaten privaten Compact-V5-Originalstations-Solo-Speicherplatz waehlen."}else if owner.normal_station{"FOREST_BOOK_NORMAL_STATION_SOLO_SLOT: separaten privaten V5-Originalstations-Solo-Speicherplatz waehlen."}else if owner.normal_plan.is_some(){"FOREST_BOOK_NORMAL_SOLO_SLOT: separaten privaten Original-Homebase/HD-Solo-Speicherplatz waehlen."}else if owner.storage_power{"FOREST_BOOK_STORAGE_SOLO_SLOT: eigenen privaten Schema-4-Speicherplatz waehlen."}else if owner.extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."}else{"FOREST_BOOK_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."})?;
             absent_slot(&path)?;
             start(world,owner,NativeSessionRequest::Solo {resume:None},Some(OwnedSlot {path,already_owned:false}),false)
         }
@@ -1208,7 +1259,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             if owner.compact_solo{return Err("Compact-Solo-Kandidat: Host nicht verfuegbar.".into());}
             if owner.normal_plan.is_some()&&!owner.hd_network{return Err("Original-Homebase/HD-Welt: Host erst nach echter Koop-HD-Kollision; aktuell nur lokales Solo.".into());}
             if owner.storage_power{return Err("Speicherstrom-Profil: nur lokales Solo; Host mit STORAGE_POWER=0 neu starten.".into());}
-            let path=owner.host_slot.clone().ok_or(if owner.hd_combined_v17{"FOREST_BOOK_COMPACT_HD_COMBINED_V17_HOST_SLOT: eigenen privaten V17-Host-Speicherplatz waehlen."}else if owner.hd_network{"FOREST_BOOK_COMPACT_HD_V16_HOST_SLOT: eigenen privaten HD-Host-Speicherplatz waehlen."}else if owner.industry_topology_v15{"FOREST_BOOK_COMPACT_INDUSTRY_V15_HOST_SLOT: eigenen privaten V15-Host-Speicherplatz waehlen."}else if owner.compact_extended_network{"FOREST_BOOK_COMPACT_EXTENDED_HOST_SLOT: eigenen privaten Compact-Extended-Host-Speicherplatz waehlen."}else if owner.compact_network{"FOREST_BOOK_COMPACT_HOST_SLOT: expliziten privaten Compact-V12-Host-Speicherplatz waehlen."}else if owner.extended{"FOREST_BOOK_EXTENDED_HOST_SLOT: expliziten privaten neuen Speicherplatz waehlen."}else{"FOREST_BOOK_HOST_SLOT: expliziten privaten neuen Speicherplatz waehlen."})?;
+            let path=owner.host_slot.clone().ok_or(if owner.robot_power{"FOREST_BOOK_COMPACT_ROBOT_POWER_V17_HOST_SLOT: private robot-power Host slot required."}else if owner.hd_combined_v17{"FOREST_BOOK_COMPACT_HD_COMBINED_V17_HOST_SLOT: eigenen privaten V17-Host-Speicherplatz waehlen."}else if owner.hd_network{"FOREST_BOOK_COMPACT_HD_V16_HOST_SLOT: eigenen privaten HD-Host-Speicherplatz waehlen."}else if owner.industry_topology_v15{"FOREST_BOOK_COMPACT_INDUSTRY_V15_HOST_SLOT: eigenen privaten V15-Host-Speicherplatz waehlen."}else if owner.compact_extended_network{"FOREST_BOOK_COMPACT_EXTENDED_HOST_SLOT: eigenen privaten Compact-Extended-Host-Speicherplatz waehlen."}else if owner.compact_network{"FOREST_BOOK_COMPACT_HOST_SLOT: expliziten privaten Compact-V12-Host-Speicherplatz waehlen."}else if owner.extended{"FOREST_BOOK_EXTENDED_HOST_SLOT: expliziten privaten neuen Speicherplatz waehlen."}else{"FOREST_BOOK_HOST_SLOT: expliziten privaten neuen Speicherplatz waehlen."})?;
             absent_slot(&path)?;
             let request=owner.host_request(port,None)?;
             owner.host_port=port;
@@ -1247,7 +1298,18 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             if owner.normal_plan.is_some()&&!owner.hd_network{return Err("Original-Homebase/HD-Welt: Beitreten erst nach echter Koop-HD-Kollision; aktuell nur lokales Solo.".into());}
             if owner.storage_power{return Err("Speicherstrom-Profil: nur lokales Solo; Beitreten mit STORAGE_POWER=0 neu starten.".into());}
             let request=if let Some(product)=&owner.product{product.join_request(Path::new(&path),owner.scope)?}
-                else{NativeSessionRequest::Guest{ticket:read_private_join_ticket(Path::new(&path),owner.scope)?}};
+                else if let Some(selected)=world.get_resource::<NativePlanetSelection>(){
+                    let hint=native_size_invite::read_selected_join_ticket(Path::new(&path),owner.scope,&selected.profiles)?
+                        .ok_or("selected size Guest requires V2 invitation")?;
+                    if hint.size()!=selected.selected||hint.seed()!=selected.seed{
+                        if !selected.can_restart{return Err("Host selected another planet; use the supervised size launcher".into());}
+                        request_selected_guest_restart(Path::new(&path),&hint)?;
+                        owner.suppress_input=true;
+                        world.write_message(AppExit::from_code(44));
+                        return Ok(());
+                    }
+                    NativeSessionRequest::Guest{ticket:validate_selected_join(world,owner,&hint)?}
+                }else{NativeSessionRequest::Guest{ticket:read_private_join_ticket(Path::new(&path),owner.scope)?}};
             start(world,owner,request,None,true)
         }
         Intent::Forest(ForestBookIntent::Pause) if active&&hidden=>{
@@ -1794,7 +1856,7 @@ fn advance_hd_network_wait(world:&mut World,owner:&mut NativeBookController)->Re
         let play=world.resource::<NativeSessionPlay>();
         let ticket=play.controls.private_join_ticket(&play.bridge)?;
         if let Some(product)=owner.product.as_mut(){product.publish_invitation(&path,ticket)?;}
-        else{write_private_join_ticket(&path,ticket)?;}
+        else{write_fieldbook_invitation(&path,ticket,play)?;}
         owner.issued_host_ticket=true;
     }
     if wait.recovery{
@@ -1806,6 +1868,18 @@ fn advance_hd_network_wait(world:&mut World,owner:&mut NativeBookController)->Re
 pub(super) fn book_sync(world:&mut World) {
     let lang=native_language::selected(world);
     world.resource_scope(|world,mut owner:Mut<NativeBookController>|{
+        // A supervisor passed one private V2 invite before the world was
+        // generated. Start only after the actual initial fieldbook art loads;
+        // the ordinary existing V17 quarantine still owns all readiness.
+        if !world.contains_resource::<NativeSessionPlay>()&&owner.hd_wait.is_none()&&owner.station_wait.is_none()
+            &&world.get_resource::<cozy_menu::Art>().is_some_and(|a|a.loaded(world.resource::<AssetServer>())){
+            let hint=world.get_resource_mut::<NativePlanetSelection>().and_then(|mut p|p.bootstrap_join.take());
+            if let Some(hint)=hint{
+                let result=validate_selected_join(world,&owner,&hint)
+                    .and_then(|ticket|start(world,&mut owner,NativeSessionRequest::Guest{ticket},None,true));
+                if let Err(e)=result{clear_owner(world,&mut owner);present(world,Page::Home,e);native_audio::menu_cue(world,MenuCue::Reject);}
+            }
+        }
         // Same-binding resync expires the actual Guest physical lease.
         // Re-enter the private read-only native wait and hide old world
         // presentation until a new current original source proof exists.
@@ -1866,7 +1940,7 @@ pub(super) fn book_sync(world:&mut World) {
         // directory scan, save contents, migration or per-frame file I/O.
         let slot_page={let state=world.resource::<FieldState>();(!state.is_hidden()).then_some(state.page)};
         if !world.contains_resource::<NativeSessionPlay>()&&owner.station_wait.is_none()&&owner.hd_wait.is_none()
-            &&slot_page.is_some_and(|p|matches!(p,Page::Home|Page::Host|Page::Continue))
+            &&slot_page.is_some_and(|p|matches!(p,Page::Home|Page::NewWorld|Page::Host|Page::Continue))
             &&owner.slot_checked_at.is_none_or(|t|t.elapsed()>=Duration::from_secs(1)){
             let choosing=slot_page==Some(Page::Continue)&&owner.continue_choice_open.is_some();
             owner.refresh_candidate();
@@ -1891,15 +1965,22 @@ pub(super) fn book_sync(world:&mut World) {
             let state=world.resource::<FieldState>();!state.is_hidden()&&state.page==Page::Continue
         };
         if !choosing{owner.continue_choice_open=None;}
-        let access=ForestBookAccess {can_continue:!active&&!station_loading&&owner.can_continue(),continue_choice:owner.continue_choice_open,can_save:can_save&&!station_loading,
-            can_leave:active&&!station_loading,fresh_solo:if active||station_loading{ForestFreshRole::Unavailable}else{owner.fresh_solo},
-            fresh_host:if active||station_loading{ForestFreshRole::Unavailable}else{owner.fresh_host},can_join_file:!active&&!owner.solo_only(),busy:station_loading||owner.waiting_guest||!guest&&(owner.purchase.is_some()||owner.purchase_in_flight||owner.jetpack_queued.is_some()||owner.jetpack_in_flight.is_some())};
+        let selected=world.get_resource::<NativePlanetSelection>();
+        let guest_only=selected.is_some_and(|p|p.guest_bootstrap_only);
+        let size_read=selected.map(|p|p.ui_read(!active&&!station_loading&&!owner.waiting_guest));
+        let access=ForestBookAccess {can_continue:!guest_only&&!active&&!station_loading&&owner.can_continue(),continue_choice:if guest_only{None}else{owner.continue_choice_open},can_save:can_save&&!station_loading,
+            can_leave:active&&!station_loading,fresh_solo:if guest_only{ForestFreshRole::Unsupported}else if active||station_loading{ForestFreshRole::Unavailable}else{owner.fresh_solo},
+            fresh_host:if guest_only{ForestFreshRole::Unsupported}else if active||station_loading{ForestFreshRole::Unavailable}else{owner.fresh_host},can_join_file:!active&&!owner.solo_only(),busy:station_loading||owner.waiting_guest||!guest&&(owner.purchase.is_some()||owner.purchase_in_flight||owner.jetpack_queued.is_some()||owner.jetpack_in_flight.is_some())};
         let actual=world.get_resource::<global_extended_owner::ExtendedSessionOwner>();
         let jetpack_ready=play.zip(actual).is_some_and(|(p,a)|jetpack_shop_ready(world,&owner,p,a));
         let current_catalog=if !fleet_owns&&!world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Shop {
             catalog(play,guest_ui_pending,actual,jetpack_ready,owner.jetpack_queued.is_some()||owner.jetpack_in_flight.is_some(),native_language::selected(world))
         }else{Vec::new()};
         if *world.resource::<ForestBookAccess>()!=access { *world.resource_mut::<ForestBookAccess>()=access; }
+        if let Some(read)=size_read{
+            if let Some(mut previous)=world.get_resource_mut::<cozy_menu::ForestSizeRead>(){previous.set_if_neq(read);}
+            else{world.insert_resource(read);}
+        }
         if !catalog_same(&world.resource::<BookData>().catalog,&current_catalog) {world.resource_mut::<BookData>().catalog=current_catalog;}
         let journal=(!world.resource::<FieldState>().is_hidden()&&world.resource::<FieldState>().page==Page::Journal)
             .then(||journal_read(world)).flatten();

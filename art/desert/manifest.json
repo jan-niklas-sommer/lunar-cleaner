@@ -1,0 +1,121 @@
+{
+  "license": "CC0-1.0",
+  "models": {
+    "desert/saguaro": [
+      {
+        "bytes": 427952,
+        "file": "saguaro_lod0.glb",
+        "lod": 0,
+        "max_m": [
+          0.74,
+          2.25,
+          0.32
+        ],
+        "min_m": [
+          -0.74,
+          -0.16,
+          -0.32
+        ],
+        "sha256": "0cb0d1d4d93b969bcde87994e4a1ca594e72326f6ef725e92d076a18bb17ca88",
+        "triangles": 13332,
+        "vertices": 6668
+      },
+      {
+        "bytes": 127532,
+        "file": "saguaro_lod1.glb",
+        "lod": 1,
+        "max_m": [
+          0.74,
+          2.25,
+          0.32
+        ],
+        "min_m": [
+          -0.74,
+          -0.16,
+          -0.32
+        ],
+        "sha256": "f3fa49f91b3a2dc4f6ea19098d3db5d4b5cd75af47a025d475e893340e14383d",
+        "triangles": 3944,
+        "vertices": 1974
+      },
+      {
+        "bytes": 49828,
+        "file": "saguaro_lod2.glb",
+        "lod": 2,
+        "max_m": [
+          0.74,
+          2.25,
+          0.32
+        ],
+        "min_m": [
+          -0.74,
+          -0.16,
+          -0.32
+        ],
+        "sha256": "081c71ea23984fb13356ae3fb03fe385cbaf837d18f7e676fd18eadfec11dabb",
+        "triangles": 1516,
+        "vertices": 760
+      }
+    ],
+    "desert/sandstone_arch": [
+      {
+        "bytes": 47416,
+        "file": "sandstone_arch_lod0.glb",
+        "lod": 0,
+        "max_m": [
+          1.83,
+          2.46,
+          0.49
+        ],
+        "min_m": [
+          -1.83,
+          -0.32,
+          -0.49
+        ],
+        "sha256": "b40ebfcd3eaa159fb365e20d2054968d54ad646b4eaea8be6d550811b6f17078",
+        "triangles": 1440,
+        "vertices": 722
+      },
+      {
+        "bytes": 17332,
+        "file": "sandstone_arch_lod1.glb",
+        "lod": 1,
+        "max_m": [
+          1.83,
+          2.46,
+          0.49
+        ],
+        "min_m": [
+          -1.83,
+          -0.32,
+          -0.49
+        ],
+        "sha256": "da963fb87b2d91e3dbda6a55565bbc3ec73a2d12a34bbf44df8cfa864d354675",
+        "triangles": 500,
+        "vertices": 252
+      },
+      {
+        "bytes": 7988,
+        "file": "sandstone_arch_lod2.glb",
+        "lod": 2,
+        "max_m": [
+          1.83,
+          2.46,
+          0.49
+        ],
+        "min_m": [
+          -1.83,
+          -0.32,
+          -0.49
+        ],
+        "sha256": "8d7fbeae1b07238a6dddec5a5bd27c150777221e839bd38ed420c886e6640b1e",
+        "triangles": 208,
+        "vertices": 106
+      }
+    ]
+  },
+  "native_acceptance": "pending",
+  "profile": "E290-desert-original-v1",
+  "schema": 1,
+  "source": "build.py"
+}

@@ -241,6 +241,17 @@ fn connector_approach(shape:Shape,frame:LocalFrame,towards:DVec3)->Option<DVec3>
 fn mapped_bounds(from:LocalFrame,b:Bounds,to:LocalFrame)->Bounds{let mut result=Bounds::new();for p in b.corners(){result.add(to.body_to_local(from.local_to_body(p.as_dvec3())).as_vec3());}result}
 fn conservative(b:Bounds)->Bounds{Bounds{min:b.min-Vec3::splat(0.08),max:b.max+Vec3::splat(0.08)}}
 fn footprint_radius(bounds:Bounds)->f64{let d=bounds.max.abs().max(bounds.min.abs());f64::from(Vec2::new(d.x,d.z).length())}
+// Exact same legacy arc calculation with the actual immutable terrain radius,
+// never a nominal Medium constant or the current camera-local scale.
+fn industry_arc(a:DVec3,b:DVec3,terrain:&terrain::ForestTerrain)->f64{
+    a.dot(b).clamp(-1.,1.).acos()*terrain.radius_m()
+}
+fn frost_matches_terrain(terrain:&terrain::ForestTerrain,frost:&FrostSurface)->bool{
+    let selected=terrain.selected_planet_recipe();
+    frost.radius_m().to_bits()==terrain.radius_m().to_bits()
+        &&frost.face_resolution()==selected.map_or(thaw::FINE_FACE_RESOLUTION,|p|p.face_resolution)
+        &&(selected.is_none()||frost.is_compact())
+}
 fn vegetation_clear(world:&World,body_points:&[DVec3],radius:f64)->bool{
     let Some(view)=world.get_resource::<WorldView>() else{return false;};
     let mut ids=std::collections::BTreeSet::new();
@@ -253,8 +264,8 @@ fn vegetation_clear(world:&World,body_points:&[DVec3],radius:f64)->bool{
     }
     if ids.len()>128{return false;}
     for id in ids{for a in view.layout.vegetation_for_cell(&view.terrain,id){
-        let margin=match a.kind{VegetationKind::Conifer|VegetationKind::Broadleaf|VegetationKind::Birch=>7.5,VegetationKind::Deadwood=>2.8,_=>1.5};
-        if body_points.iter().any(|p|arc(p.normalize(),a.direction)<radius+margin*a.scale_hint){return false;}
+        let margin=match a.kind{VegetationKind::Conifer|VegetationKind::Broadleaf|VegetationKind::Birch=>7.5,VegetationKind::Deadwood|VegetationKind::AridRock=>2.8,_=>1.5};
+        if body_points.iter().any(|p|industry_arc(p.normalize(),a.direction,&view.terrain)<radius+margin*a.scale_hint){return false;}
     }}true
 }
 fn ground_frame(world:&World,home:DVec3,ground:DVec3,bounds:Bounds,kind:BuildKind,live:bool)->Option<LocalFrame>{
@@ -263,12 +274,12 @@ fn ground_frame(world:&World,home:DVec3,ground:DVec3,bounds:Bounds,kind:BuildKin
 }
 fn ground_frame_for(world:&World,home:DVec3,ground:DVec3,bounds:Bounds,gas:Option<GasFieldId>,live:bool)->Option<LocalFrame>{
     let view=world.get_resource::<WorldView>()?;let dir=ground.try_normalize()?;let radius=footprint_radius(bounds)+0.12;
-    if arc(home,dir)>INDUSTRY_YARD_M || !view.layout.matches_terrain(&view.terrain)
+    if industry_arc(home,dir,&view.terrain)>INDUSTRY_YARD_M || !view.layout.matches_terrain(&view.terrain)
         ||view.layout.road_near(dir,radius).is_some()||view.layout.village_near(dir,radius).is_some()
         ||!native_gas::NativeGasSites::clear_of_reserved_except(world,ground,radius,gas)||!vegetation_clear(world,&[ground],radius){return None;}
     if live{
         let pilot=world.get_resource::<Pilot>()?;let center=view.center?;
-        if arc(center,dir)+radius+1.>INDUSTRY_READY_M||!world.get_resource::<GlobalDecorBridge>()?.local_ready_current(world,center,pilot.frame,INDUSTRY_READY_M){return None;}
+        if industry_arc(center,dir,&view.terrain)+radius+1.>INDUSTRY_READY_M||!world.get_resource::<GlobalDecorBridge>()?.local_ready_current(world,center,pilot.frame,INDUSTRY_READY_M){return None;}
     }
     let sample=view.terrain.sample(dir)?;
     if sample.water!=terrain::WaterKind::Dry||sample.ground_position().distance(ground)>0.035{return None;}
@@ -346,15 +357,17 @@ fn actual_clear(world:&World,frame:LocalFrame,bounds:Bounds,skip:Option<Building
 }
 fn shape(world:&World,kind:BuildKind)->Option<Shape>{world.get_resource::<IndustryModels>()?.entry(world,kind)?.shape}
 fn site(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,skip:Option<BuildingId>,frost:Option<&FrostSurface>,live:bool,fleet_required:bool)->Option<LocalFrame>{
+    let view=world.get_resource::<WorldView>()?;
     let m=shape(world,kind)?;let frame=ground_frame(world,home,ground,m.bounds,kind,live)?;
-    if frost.is_some_and(|f|!all_frost_clear(f,frame,m.bounds)){return None;}
+    if frost.is_some_and(|f|!frost_matches_terrain(&view.terrain,f)||!all_frost_clear(f,frame,m.bounds)){return None;}
     let b=conservative(m.bounds);
     let gas=match kind{BuildKind::Gasanschluss{field}=>Some(field),_=>None};
     (!live||actual_clear(world,frame,b,skip,None,gas,frost,fleet_required)).then_some(frame)
 }
 fn cable_path(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:DVec3,skip:Option<BuildingId>,frost:Option<&FrostSurface>,live:bool,fleet_required:bool)->Option<Vec<DVec3>>{
     let BuildKind::Solarzelle{speicher}=kind else{return None;};
-    if arc(ground.normalize(),link.normalize())>MAX_LINK_M||arc(home,link.normalize())>INDUSTRY_YARD_M{return None;}
+    let view=world.get_resource::<WorldView>()?;
+    if industry_arc(ground.normalize(),link.normalize(),&view.terrain)>MAX_LINK_M||industry_arc(home,link.normalize(),&view.terrain)>INDUSTRY_YARD_M{return None;}
     let solar=shape(world,kind)?;let storage=shape(world,BuildKind::Speicher)?;
     let a=connector_approach(solar,model_frame(ground)?,link)?;
     let b=connector_approach(storage,model_frame(link)?,ground)?;
@@ -364,8 +377,10 @@ fn cable_path(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:DVec3,ski
 /// with separately verified physical endpoints. No substitute connector.
 fn cable_path_with_endpoints(world:&World,home:DVec3,ground:DVec3,link:DVec3,speicher:BuildingId,
     a:DVec3,b:DVec3,skip:Option<BuildingId>,frost:Option<&FrostSurface>,live:bool,fleet_required:bool)->Option<Vec<DVec3>>{
-    if arc(ground.normalize(),link.normalize())>MAX_LINK_M||arc(home,link.normalize())>INDUSTRY_YARD_M{return None;}
-    let view=world.get_resource::<WorldView>()?;let n=(a.distance(b)/0.30).ceil().clamp(2.,64.) as usize;
+    let view=world.get_resource::<WorldView>()?;
+    if frost.is_some_and(|f|!frost_matches_terrain(&view.terrain,f))
+        ||industry_arc(ground.normalize(),link.normalize(),&view.terrain)>MAX_LINK_M||industry_arc(home,link.normalize(),&view.terrain)>INDUSTRY_YARD_M{return None;}
+    let n=(a.distance(b)/0.30).ceil().clamp(2.,64.) as usize;
     let mut path=vec![a];for i in 1..n{
         let dir=a.lerp(b,i as f64/n as f64).try_normalize()?;let s=view.terrain.sample(dir)?;
         let point=s.ground_position()+dir*0.055;
@@ -413,7 +428,8 @@ fn pipe_piece(world:&World,model:Model,local:Transform)->Option<PipePiece>{
 /// and rendering. Unit original barrels and sleeves are aligned along +Y,
 /// with gaps inside sleeves; V-saddles stand on sampled immutable ground.
 fn pipe_geometry(world:&World,frame:LocalFrame,ground:DVec3,link:DVec3)->Option<Vec<PipePiece>>{
-    let distance=arc(ground.try_normalize()?,link.try_normalize()?);
+    let view=world.get_resource::<WorldView>()?;
+    let distance=industry_arc(ground.try_normalize()?,link.try_normalize()?,&view.terrain);
     if !(1.0..=MAX_LINK_M).contains(&distance){return None;}
     let upstream=shape(world,upstream_gas_kind(world,link))?;
     let end=shape(world,BuildKind::Pipeline{from:BuildingId(0)})?;
@@ -427,7 +443,7 @@ fn pipe_geometry(world:&World,frame:LocalFrame,ground:DVec3,link:DVec3)->Option<
 fn pipe_geometry_with_endpoints(world:&World,frame:LocalFrame,ground:DVec3,link:DVec3,
     upstream:Bounds,end:Bounds,a:DVec3,z:DVec3)->Option<Vec<PipePiece>>{
     let view=world.get_resource::<WorldView>()?;
-    let distance=arc(ground.try_normalize()?,link.try_normalize()?);
+    let distance=industry_arc(ground.try_normalize()?,link.try_normalize()?,&view.terrain);
     if !(1.0..=MAX_LINK_M).contains(&distance){return None;}
     let n=(distance/PIPE_SPAN_M).ceil().clamp(2.,16.) as usize;
     let mut points=vec![a];
@@ -469,7 +485,7 @@ fn pipe_geometry_with_endpoints(world:&World,frame:LocalFrame,ground:DVec3,link:
     // grounded manifolds; never drive a new saddle through their footing.
     for i in 0..n{
         let center=points[i].lerp(points[i+1],0.5);let q=center.try_normalize()?;let sample=view.terrain.sample(q)?;let foot=sample.ground_position();
-        if arc(q,link.normalize())<footprint_radius(upstream)+0.40||arc(q,ground.normalize())<footprint_radius(end)+0.40{continue;}
+        if industry_arc(q,link.normalize(),&view.terrain)<footprint_radius(upstream)+0.40||industry_arc(q,ground.normalize(),&view.terrain)<footprint_radius(end)+0.40{continue;}
         if sample.water!=terrain::WaterKind::Dry||(center.length()-foot.length()-PIPE_HEIGHT_M).abs()>0.035{return None;}
         let up=frame.vector_to_local(q).as_vec3().try_normalize()?;
         let axis=(p[i+1]-p[i]).try_normalize()?;let forward=(axis-up*axis.dot(up)).try_normalize()?;
@@ -481,7 +497,8 @@ fn pipe_geometry_with_endpoints(world:&World,frame:LocalFrame,ground:DVec3,link:
 }
 fn pipe_plan(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:DVec3,skip:Option<BuildingId>,frost:Option<&FrostSurface>,live:bool,fleet_required:bool)->Option<Vec<PipePiece>>{
     let BuildKind::Pipeline{from}=kind else{return None;};
-    if arc(home,link.try_normalize()?)>INDUSTRY_YARD_M{return None;}
+    let view=world.get_resource::<WorldView>()?;
+    if industry_arc(home,link.try_normalize()?,&view.terrain)>INDUSTRY_YARD_M{return None;}
     let frame=model_frame(ground)?;let pieces=pipe_geometry(world,frame,ground,link)?;
     let gas=match upstream_gas_kind(world,link){BuildKind::Gasanschluss{field}=>Some(field),_=>None};
     pipe_plan_with_parts(world,home,frame,from,gas,pieces,skip,frost,live,fleet_required)
@@ -491,15 +508,16 @@ fn pipe_plan(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:DVec3,skip
 fn pipe_plan_with_parts(world:&World,home:DVec3,frame:LocalFrame,from:BuildingId,gas:Option<GasFieldId>,pieces:Vec<PipePiece>,
     skip:Option<BuildingId>,frost:Option<&FrostSurface>,live:bool,fleet_required:bool)->Option<Vec<PipePiece>>{
     let view=world.get_resource::<WorldView>()?;
+    if frost.is_some_and(|f|!frost_matches_terrain(&view.terrain,f)){return None;}
     let mut checks=Vec::with_capacity(pieces.len());
     for part in &pieces{
         let center=frame.local_to_body(part.bounds.center().as_dvec3());let dir=center.try_normalize()?;let earth=view.terrain.sample(dir)?.ground_position();let local=model_frame(earth)?;
         let bounds=conservative(mapped_bounds(frame,part.bounds,local));let radius=footprint_radius(bounds)+0.05;
-        if arc(home,dir)>INDUSTRY_YARD_M||view.layout.road_near(dir,radius).is_some()||view.layout.village_near(dir,radius).is_some()
+        if industry_arc(home,dir,&view.terrain)>INDUSTRY_YARD_M||view.layout.road_near(dir,radius).is_some()||view.layout.village_near(dir,radius).is_some()
             ||!native_gas::NativeGasSites::clear_of_reserved_except(world,earth,radius,gas){return None;}
         if live{
             let p=world.get_resource::<Pilot>()?;let observer=view.center?;
-            if arc(observer,dir)+radius+1.>INDUSTRY_READY_M||!world.get_resource::<GlobalDecorBridge>()?.local_ready_current(world,observer,p.frame,INDUSTRY_READY_M)
+            if industry_arc(observer,dir,&view.terrain)+radius+1.>INDUSTRY_READY_M||!world.get_resource::<GlobalDecorBridge>()?.local_ready_current(world,observer,p.frame,INDUSTRY_READY_M)
                 ||!actual_clear(world,local,bounds,skip,Some(from),gas,frost,fleet_required){return None;}
         }
         if frost.is_some_and(|f|!all_frost_clear(f,local,bounds)){return None;}
@@ -580,7 +598,7 @@ fn plan_generator_links_with_read(world:&World,actual:&generator_geometry::Gener
     frost:&FrostSurface,live:bool,fleet_required:bool,station_plan:Option<&NormalHomebasePlan>)->Option<GeneratorSitePlan>{
     let view=world.get_resource::<WorldView>()?;
     if rows.len()>512||gas_from==storage||skip==Some(gas_from)||skip==Some(storage)
-        ||frost.radius_m().to_bits()!=view.terrain.radius_m().to_bits()||frost.face_resolution()!=thaw::FINE_FACE_RESOLUTION{return None;}
+        ||!frost_matches_terrain(&view.terrain,frost){return None;}
     let feed=rows.get(&gas_from)?;let target=rows.get(&storage)?;
     if feed.id!=gas_from||target.id!=storage||target.kind!=BuildKind::Speicher
         ||!matches!(feed.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}){return None;}
@@ -590,8 +608,8 @@ fn plan_generator_links_with_read(world:&World,actual:&generator_geometry::Gener
     let model=actual.bounds();
     let frame=ground_frame_for(world,home,ground,model,None,live)?;
     if !all_frost_clear(frost,frame,model)||live&&!actual_clear(world,frame,conservative(model),skip,None,None,Some(frost),fleet_required){return None;}
-    if arc(home,feed.ground.try_normalize()?)>INDUSTRY_YARD_M
-        ||arc(home,target.ground.try_normalize()?)>INDUSTRY_YARD_M{return None;}
+    if industry_arc(home,feed.ground.try_normalize()?,&view.terrain)>INDUSTRY_YARD_M
+        ||industry_arc(home,target.ground.try_normalize()?,&view.terrain)>INDUSTRY_YARD_M{return None;}
     let upstream=shape(world,feed.kind)?;let store=shape(world,target.kind)?;
     let ports=actual.ports(frame,feed.ground,target.ground)?;
     let upstream_port=manifold_port(upstream,model_frame(feed.ground)?,ground)?;
@@ -677,7 +695,7 @@ pub(super) fn combined_station_topology(world:&World,plan:&NormalHomebasePlan,re
     let Some(view)=world.get_resource::<WorldView>()else{return false;};
     let Some(home)=plan.base().frame.origin.try_normalize()else{return false;};
     if !plan.matches(&view.terrain,&view.layout)||!read.selection.matches_plan(plan)||read.world.epoch==0||read.world.profile==0
-        ||read.frost.radius_m().to_bits()!=view.terrain.radius_m().to_bits()||read.frost.face_resolution()!=thaw::FINE_FACE_RESOLUTION
+        ||!frost_matches_terrain(&view.terrain,read.frost)
         ||read.buildings.len()>512||read.fields.len()>512||!IndustryModels::ready(world)||!native_gas::NativeGasSites::ready(world)||!native_robots::RobotModels::ready(world){return false;}
     let actual=match read.generator_terms{
         Some(expected)=>{
@@ -867,7 +885,8 @@ impl ExtendedSceneWitness for IndustryRestore<'_>{
     fn confirmed_building(&self,b:&Building,link:Option<DVec3>)->bool{valid_site(self.world,self.home,b.ground,b.kind,link,Some(b.id),None,false,false)}
     fn confirmed_scanner_catalogue(&self,forest:&save::ForestWorldIdentity)->bool{self.world.get_resource::<native_gas::NativeGasSites>().is_some_and(|g|g.confirms_catalogue(self.world,forest))}
     fn confirmed_saved_field(&self,id:GasFieldId,ground:DVec3,frost:&FrostSurface)->bool{
-        self.world.get_resource::<native_gas::NativeGasSites>().is_some_and(|g|g.confirms_saved(self.world,id,ground,frost))
+        self.world.get_resource::<WorldView>().is_some_and(|v|frost_matches_terrain(&v.terrain,frost))
+            &&self.world.get_resource::<native_gas::NativeGasSites>().is_some_and(|g|g.confirms_saved(self.world,id,ground,frost))
     }
     fn confirmed_saved_building(&self,b:&Building,link:Option<DVec3>,frost:&FrostSurface)->bool{
         valid_site(self.world,self.home,b.ground,b.kind,link,Some(b.id),Some(frost),false,false)
@@ -884,7 +903,7 @@ impl ExtendedSceneWitness for IndustryRestore<'_>{
         // Cold detached rows have not spawned any entities. Check all actual
         // immutable original model boxes and every modeled cable segment
         // against the candidate topology before a paid owner may be restored.
-        if buildings.len()>512{return false;}
+        if buildings.len()>512||!self.world.get_resource::<WorldView>().is_some_and(|v|frost_matches_terrain(&v.terrain,frost)){return false;}
         let has_generator=buildings.iter().any(|b|matches!(b.kind,BuildKind::GasGenerator{..}));
         let original=if has_generator{
             if !self.allow_robots{return false;}

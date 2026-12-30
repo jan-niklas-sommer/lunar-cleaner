@@ -62,6 +62,10 @@ def selected_inventory(tree: dict[str, str], owner_trees: bool, *, gas_generator
                 | set(TOOL_AUDIO) | set(FONTS) | set(FIELDBOOK_ASSETS) | set(FIELDBOOK_JETPACK_MODELS) | set(WEATHER_ASSETS))
     if gas_generator:
         required.update(GENERATOR_ASSETS)
+    if preview.RIPARIAN_SOURCE in tree or preview.RIPARIAN_NOTICE in tree:
+        require({preview.RIPARIAN_SOURCE,preview.RIPARIAN_NOTICE} <= tree.keys(),
+                "Incomplete E290 riparian original source/notice closure")
+        required.add(preview.RIPARIAN_SOURCE)
     require(required <= tree.keys(), f"Missing selected source payloads: {sorted(required-tree.keys())[:12]}")
     roots = (*preview.ROOTS, *preview.EXTRA_ROOTS, FLEET_ROOT, *sorted(ENGINE_AUDIO))
     out = set(required)
@@ -137,6 +141,12 @@ def ordinary_dependencies(source: str, entry: dict, doc: dict) -> set[str]:
 def exact_inventory(repo: Path, commit: str, tree: dict[str, str], root: Path,
                     entries: dict, owner_trees: bool, *, gas_generator: bool = False) -> tuple[dict, tuple[str, dict[str, str]] | None]:
     expected_roots = selected_inventory(tree, owner_trees, gas_generator=gas_generator)
+    try:
+        native_audio = source_text(repo,commit,preview.RIPARIAN_NATIVE)
+    except CheckError:
+        native_audio = ""
+    require(preview.riparian_declared(native_audio) == (preview.RIPARIAN_SOURCE in expected_roots),
+            "E290 riparian selected native/source closure differs")
     pinned = None
     aliases: set[str] = set()
     if owner_trees:
@@ -162,6 +172,13 @@ def exact_inventory(repo: Path, commit: str, tree: dict[str, str], root: Path,
         require(entry["git_blob"] == tree[src] and entry["path"] == runtime_path(src),
                 f"Wrong immutable source or runtime destination: {src}")
         actual.add(src)
+        if src == preview.RIPARIAN_SOURCE:
+            require(entry["bytes"] == preview.RIPARIAN_SIZE and entry["sha256"] == preview.RIPARIAN_SHA256,
+                    "Original E290 selected riparian PCM identity changed")
+            riparian_file = safe_file(root,entry["path"])
+            require(hashes(riparian_file,blob_length=len(tree[src])) == (entry["bytes"],entry["sha256"],tree[src]),
+                    "Staged E290 actual CC0 riparian PCM differs from immutable source")
+            preview.riparian_document(riparian_file.read_bytes())
         if src in GENERATOR_ASSETS:
             require(gas_generator and hashes(safe_file(root, entry["path"]), blob_length=len(tree[src]))
                     == (entry["bytes"], entry["sha256"], tree[src]), f"Actual selected generator payload mismatch: {src}")
@@ -277,6 +294,26 @@ CURRENT_NOTICES = {
      for name in ("README.md", "manifest.json")} | {f"art/claude-cozy/{family}/README.md" for family in
         ("discoveries", "effekte", "figur", "infrastructure", "landmarks", "texturen", "tiere", "villages")}
 PINNED_TREE_NOTICES = {"art/README.md", "art/claude-cozy/nature/README.md", "art/claude-cozy/texturen/README.md"}
+DESERT_NOTICES = {"art/desert/README.md", "art/desert/manifest.json"}
+DESERT_RUNTIME_SOURCES = {f"assets/forest/desert/{stem}_lod{lod}.glb"
+                          for stem in ("saguaro", "sandstone_arch") for lod in range(3)}
+
+
+def current_notice_paths(tree):
+    # Selected separate E290 assets do not change the historical 44-family
+    # bank's exact notice count. Assert complete original source closure if
+    # either the new asset bytes or the new source documents are present.
+    notices = set(CURRENT_NOTICES)
+    if DESERT_RUNTIME_SOURCES & tree.keys() or DESERT_NOTICES & tree.keys():
+        require(DESERT_RUNTIME_SOURCES <= tree.keys() and DESERT_NOTICES <= tree.keys(),
+                "Incomplete original desert asset/notice source closure")
+        notices.update(DESERT_NOTICES)
+    if preview.RIPARIAN_SOURCE in tree or preview.RIPARIAN_NOTICE in tree:
+        require({preview.RIPARIAN_SOURCE,preview.RIPARIAN_NOTICE} <= tree.keys(),
+                "Incomplete E290 riparian original source/notice closure")
+        notices.add(preview.RIPARIAN_NOTICE)
+    return notices
+
 
 
 def notice_rows(repo: Path, commit: str, tree: dict[str, str], paths: set[str]) -> list[dict]:
@@ -357,7 +394,7 @@ def verify_release_asset_contract(repo: Path, commit: str, root: Path, manifest:
         pins = hd_network_base_pin(repo, commit, entries)
     else:
         pins = []
-    notice_plan = notice_rows(repo, commit, tree, CURRENT_NOTICES)
+    notice_plan = notice_rows(repo, commit, tree, current_notice_paths(tree))
     if pinned:
         notice_plan.extend(notice_rows(repo, pinned[0], pinned[1], PINNED_TREE_NOTICES))
     if gas_generator:
@@ -394,7 +431,7 @@ def main(argv=None):
     try:
         commit, tree = git_tree(args.repo, args.source_commit)
         require(commit == args.source_commit, "Explicit notice check requires exact immutable selected commit")
-        rows = notice_rows(args.repo, commit, tree, CURRENT_NOTICES)
+        rows = notice_rows(args.repo, commit, tree, current_notice_paths(tree))
         if args.owner_trees:
             pinned, pinned_tree = git_tree(args.repo, OWNER_TREE_COMMIT)
             rows.extend(notice_rows(args.repo, pinned, pinned_tree, PINNED_TREE_NOTICES))

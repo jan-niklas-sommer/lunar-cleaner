@@ -78,7 +78,22 @@ TOOL_ASSETS = TOOL_MODELS | {
     "assets/models/player/hand_l.glb", "assets/models/player/hand_r.glb",
     "assets/tool_vfx/frames.png", "assets/tool_vfx/paint.wesl",
 }
+# E290 additions deliberately use a different exact namespace. No legacy
+# 44-family inventory or historical review record is widened.
+DESERT_PROFILE = "E290-desert-original-v1"
+DESERT_STEMS = {"desert/saguaro", "desert/sandstone_arch"}
+DESERT_MODELS = {f"assets/forest/{stem}_lod{lod}.glb"
+                 for stem in DESERT_STEMS for lod in range(3)}
+DESERT_SOURCE_MANIFEST = "art/desert/manifest.json"
+RIPARIAN_SOURCE = "assets/audio/biomes/riparian_trickle.wav"
+RIPARIAN_NOTICE = "assets/audio/biomes/CREDITS.md"
+RIPARIAN_SHA256 = "672f2a48f393df75b8667d34086e6146ebef6aee6be9a78e69d67f44a3962cf1"
+RIPARIAN_SIZE = 1857846
+RIPARIAN_NATIVE = "examples/support/forest_session_audio.rs"
+
 EXTRA_ROOTS = (
+    RIPARIAN_SOURCE,
+    *sorted(DESERT_MODELS),
     *sorted(TOOL_ASSETS | MAP_ICONS | HUD_EQUIPMENT_ICONS | PLAYER_MODELS | PLAYER_TEXTURES),
     "assets/balancing.toml",
     "assets/audio/tools/",
@@ -168,6 +183,10 @@ def selected(path, *, fieldbook=False, weather=False, gas_generator=False):
             and path.startswith(("art/claude-cozy/texturen/", "art/claude-cozy/effekte/"))
             and "/review/" not in path
         )
+    if path.startswith("assets/forest/desert/"):
+        return path in DESERT_MODELS
+    if path == RIPARIAN_SOURCE:
+        return weather
     return (path in EXTRA_FILES or (fieldbook and path in FIELDBOOK_ASSETS)
             or (weather and path in WEATHER_ASSETS)
             or (gas_generator and path in GENERATOR_ASSETS)
@@ -337,6 +356,85 @@ def nature_family_report(files, dependencies, layout, global_picker, local_picke
     return report
 
 
+def riparian_declared(native_audio):
+    if "RIPARIAN_PATH" not in native_audio:
+        return False
+    exact = re.findall(r'const RIPARIAN_PATH\s*:\s*&str\s*=\s*"([^"\n]+)"', native_audio)
+    if exact != [runtime_path(RIPARIAN_SOURCE)]:
+        raise ValueError("Foreign E290 riparian PCM native selection")
+    return True
+
+
+def riparian_document(data):
+    if len(data) != RIPARIAN_SIZE or hashlib.sha256(data).hexdigest() != RIPARIAN_SHA256:
+        raise ValueError("Original E290 CC0 riparian loop bytes changed")
+    if struct.unpack_from("<4sI4s4sIHHIIHH4sI",data) != (
+        b"RIFF",RIPARIAN_SIZE-8,b"WAVE",b"fmt ",16,1,1,32000,64000,2,16,b"data",1857802):
+        raise ValueError("Invalid E290 riparian canonical PCM header")
+
+
+def desert_declared(global_picker):
+    # Old tracked revisions may have no selected desert runtime support. New
+    # versions must name the exact two families and explicit separate path.
+    choices=set(re.findall(r'const (?:SAGUARO|SANDSTONE_ARCH): NatureSpecies\s*=\s*NatureSpecies\s*\{\s*stem:\s*"([^"\n]+)"',global_picker))
+    if not choices and "selected_biome_species" not in global_picker:
+        return False
+    if choices!=DESERT_STEMS or '"forest/{}_lod{}.glb"' not in global_picker:
+        raise ValueError("Invalid selected E290 desert runtime family closure")
+    return True
+
+
+def desert_document(doc,source):
+    # Metadata-only contract: exact Ground root, local opaque original mesh,
+    # no external material or second scene. Native geometry proof is separate.
+    nodes=doc.get("nodes",[]);scenes=doc.get("scenes",[])
+    if len(scenes)!=1 or len(nodes)!=2 or scenes[0].get("nodes")!=[0]:
+        raise ValueError(f"Invalid E290 desert scene root: {source}")
+    ground=nodes[0]
+    if ground.get("name")!="Ground" or ground.get("children")!=[1] or any(k in ground for k in ("translation","rotation","scale","matrix","mesh")):
+        raise ValueError(f"Foreign E290 Ground transform: {source}")
+    meshes=doc.get("meshes",[]);materials=doc.get("materials",[])
+    if len(meshes)!=1 or len(materials)!=1 or nodes[1].get("mesh")!=0:
+        raise ValueError(f"Foreign E290 original mesh/material: {source}")
+    prims=meshes[0].get("primitives",[])
+    if len(prims)!=1 or set(prims[0].get("attributes",{}))!={"POSITION","NORMAL","COLOR_0"} or prims[0].get("mode")!=4 or prims[0].get("material")!=0 or "indices" not in prims[0]:
+        raise ValueError(f"Invalid E290 closed original triangle source: {source}")
+    material=materials[0];pbr=material.get("pbrMetallicRoughness",{})
+    if material.get("alphaMode")!="OPAQUE" or material.get("doubleSided")!=False or pbr.get("metallicFactor")!=0 or not .7<=pbr.get("roughnessFactor",-1)<=1:
+        raise ValueError(f"Invalid original E290 nonmetal opaque pigment: {source}")
+    if any(row.get("uri") for row in doc.get("images",[])+doc.get("buffers",[])):
+        raise ValueError(f"Unexpected E290 external art dependency: {source}")
+
+
+def desert_family_report(files, dependencies, global_picker, read_source):
+    present={p for p in files if p.startswith("assets/forest/desert/")}
+    if not desert_declared(global_picker):
+        if present:
+            raise ValueError("Legacy world selector cannot stage new desert assets")
+        return None
+    if present!=DESERT_MODELS:
+        raise ValueError(f"Incomplete E290 desert bank: {sorted(present ^ DESERT_MODELS)}")
+    source_text=read_source(DESERT_SOURCE_MANIFEST)
+    manifest=json.loads(source_text,object_pairs_hook=reject_duplicate_keys)
+    models=manifest.get("models",{})
+    if manifest.get("schema")!=1 or manifest.get("profile")!=DESERT_PROFILE or manifest.get("license")!="CC0-1.0" or set(models)!=DESERT_STEMS:
+        raise ValueError("Invalid original E290 source manifest")
+    families={}
+    for stem,rows in sorted(models.items()):
+        if len(rows)!=3 or [r.get("lod") for r in rows]!=[0,1,2]:
+            raise ValueError(f"Missing E290 authored LOD metadata: {stem}")
+        lods=[]
+        for r in rows:
+            lod=r["lod"];name=f"{stem}_lod{lod}.glb";source="assets/forest/"+name
+            row=files[source]
+            if r.get("file")!=PurePosixPath(name).name or row["path"]!="forest/"+name or row["sha256"]!=r.get("sha256") or row["bytes"]!=r.get("bytes") or dependencies.get(source):
+                raise ValueError(f"E290 original authored asset identity mismatch: {source}")
+            lods.append({"lod":lod,"source_path":source,"runtime_path":row["path"],"git_blob":row["git_blob"],"sha256":row["sha256"],"texture_dependencies":[]})
+        families[stem]={"selected_source":"original-e290","lods":lods}
+    return {"desert_profile":DESERT_PROFILE,"desert_families":families,
+            "desert_manifest_sha256":hashlib.sha256(source_text.encode("utf-8")).hexdigest()}
+
+
 def runtime_destination(out, runtime):
     dest = (out / runtime).resolve()
     if not dest.is_relative_to(out):
@@ -350,7 +448,7 @@ def candidate_namespace(out, files):
     forest = out / "forest"
     if forest.is_symlink() or getattr(forest.lstat(), "st_file_attributes", 0) & 0x400:
         raise ValueError(f"Indirect candidate asset parent: {forest}")
-    for prefix in (OWNER_TREE_RUNTIME, OWNER_TREE_MATERIAL_RUNTIME):
+    for prefix in (OWNER_TREE_RUNTIME, OWNER_TREE_MATERIAL_RUNTIME, "forest/desert/"):
         root = out / prefix
         expected = {entry["path"] for entry in files.values() if entry["path"].startswith(prefix)}
         actual = set()
@@ -375,8 +473,8 @@ def reject_duplicate_keys(pairs):
 
 
 def nature_related(key, entry):
-    return (key.casefold().startswith(("art/vegetation/", *CLAUDE_NATURE_ROOTS, OWNER_TREE_MATERIAL_RUNTIME))
-            or entry.get("path", "").casefold().startswith((OWNER_TREE_RUNTIME, OWNER_TREE_MATERIAL_RUNTIME,
+    return (key.casefold().startswith(("art/vegetation/", "assets/forest/desert/", *CLAUDE_NATURE_ROOTS, OWNER_TREE_MATERIAL_RUNTIME))
+            or entry.get("path", "").casefold().startswith((OWNER_TREE_RUNTIME, OWNER_TREE_MATERIAL_RUNTIME, "forest/desert/",
                                                  "forest/claude/nature/", "forest/claude/vegetation/")))
 
 
@@ -440,11 +538,26 @@ def stage(repo, commit, out, verify_only=False, *, owner_trees=False, fieldbook=
     if gas_generator:
         verify_generator_sources(repo, commit, run_git)
     inventory = blob_inventory(repo, commit)
+    read_source = lambda path: run_git(repo, "show", f"{commit}:{path}").decode("utf-8-sig")
+    global_picker = read_source("src/forest_planet/global_decor_render.rs")
+    desert_required = DESERT_MODELS if desert_declared(global_picker) else set()
+    try:
+        native_audio = read_source(RIPARIAN_NATIVE)
+    except subprocess.CalledProcessError:
+        native_audio = "" # Historical source revisions before the session owner existed.
+    riparian = riparian_declared(native_audio)
+    if riparian != (RIPARIAN_SOURCE in inventory):
+        raise ValueError("E290 riparian native/source revision closure differs")
+    if riparian and "CC0-1.0" not in read_source(RIPARIAN_NOTICE):
+        raise ValueError("E290 riparian original field recording notice missing")
     if fieldbook:
         for path, oid in FIELDBOOK_ENGINE_CABIN_PINS.items():
             if inventory.get(path) != oid:
                 raise ValueError(f"Original Firing Order cabin source differs from approved Git pin: {path}")
     required = EXTRA_FILES | ((FIELDBOOK_ASSETS | FIELDBOOK_JETPACK_MODELS) if fieldbook else set()) | (WEATHER_ASSETS if weather else set()) | (GENERATOR_ASSETS if gas_generator else set())
+    required |= desert_required
+    if weather and riparian:
+        required.add(RIPARIAN_SOURCE)
     missing = required - inventory.keys()
     if missing:
         raise ValueError(f"Missing required ancillary assets: {sorted(missing)}")
@@ -489,9 +602,13 @@ def stage(repo, commit, out, verify_only=False, *, owner_trees=False, fieldbook=
             if oid is None:
                 raise ValueError(f"Missing tracked dependency: {source}")
             data = blobs.read(oid)
+            if source == RIPARIAN_SOURCE:
+                riparian_document(data)
             if source == FIELDBOOK_MARKER and data != FIELDBOOK_MARKER_BYTES:
                 raise ValueError("Invalid exact fieldbook marker bytes")
             if source.endswith(".glb"):
+                if source in DESERT_MODELS:
+                    desert_document(glb_document(data,source),source)
                 if source == GENERATOR_MODEL_SOURCE:
                     check_generator_document(glb_document(data, source))
                 if source in TOOL_MODELS:
@@ -537,11 +654,10 @@ def stage(repo, commit, out, verify_only=False, *, owner_trees=False, fieldbook=
         dependency_map.setdefault(model, set()).add(dep)
     # All source/selector checks are bound to --rev, never a different
     # mutable checkout or the old local test branch.
-    read_source = lambda path: run_git(repo, "show", f"{commit}:{path}").decode("utf-8-sig")
     selected_nature = nature_family_report(
         files, dependency_map,
         read_source("src/forest_planet/preview_layout.rs"),
-        read_source("src/forest_planet/global_decor_render.rs"),
+        global_picker,
         read_source("src/forest_planet/preview_nature_lod.rs"),
         read_source=read_source, owner_plan=owner_plan,
     )
@@ -558,6 +674,26 @@ def stage(repo, commit, out, verify_only=False, *, owner_trees=False, fieldbook=
         "total_bytes": sum(file["bytes"] for file in files.values()),
         "notes": "Exact tracked bytes, including source relative GLB image references. Stage/verify only; native rendering and all model visual gates are separate.",
     }
+    desert=desert_family_report(files,dependency_map,global_picker,read_source)
+    if desert:
+        report.update(desert)
+    # A default package also must not retain an unlisted/old competing desert
+    # file. The pinned owner-tree package already applies full namespace check.
+    desert_root=out/"forest/desert"
+    expected={row["path"] for row in files.values() if row["path"].startswith("forest/desert/")}
+    actual=set()
+    if desert_root.exists() or desert_root.is_symlink():
+        for path in (desert_root,*desert_root.rglob("*")):
+            if path.is_symlink() or getattr(path.lstat(),"st_file_attributes",0)&0x400:
+                raise ValueError(f"Indirect original desert asset: {path}")
+            if path.is_file(): actual.add(path.relative_to(out).as_posix())
+    if actual!=expected:
+        raise ValueError(f"Missing or competing E290 desert files: {sorted(actual ^ expected)}")
+    if riparian and weather:
+        report["riparian_profile"] = "E290-cc0-riparian-v1"
+    stale_riparian = out / runtime_path(RIPARIAN_SOURCE)
+    if (stale_riparian.exists() or stale_riparian.is_symlink()) != (riparian and weather):
+        raise ValueError("Missing or competing selected E290 riparian PCM")
     if fieldbook:
         report["fieldbook_profile"] = FIELDBOOK_PROFILE
     check_fieldbook_manifest(report, fieldbook)
@@ -579,6 +715,7 @@ def stage(repo, commit, out, verify_only=False, *, owner_trees=False, fieldbook=
         if (stored.get("source_commit") != commit
                 or stored.get("nature_families") != selected_nature
                 or stored.get("nature_sources") != report["nature_sources"]
+                or any(stored.get(k)!=report.get(k) for k in ("desert_profile","desert_families","desert_manifest_sha256","riparian_profile"))
                 or any(stored_files.get(p) != m for p, m in files.items())
                 or any(nature_related(p, m) and p not in files for p, m in stored_files.items())):
             raise ValueError("Staged source manifest does not prove exact selected vegetation and requested asset bytes")

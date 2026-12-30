@@ -21,7 +21,7 @@ ROOT = HERE.parents[1]
 # Existing forest_m2 uses standalone imports, E275 uses package-relative ones.
 for directory in (HERE,ROOT):
     if str(directory) not in sys.path:sys.path.insert(0,str(directory))
-from forest_m2 import DEFAULT_PROFILE, Profile, parse_profile as parse_forest
+from forest_m2 import DEFAULT_PROFILE, PLANET_SIZES, Profile, parse_profile as parse_forest, size_goal, size_metadata
 from progression import ProfileError, number, table
 from tools.simulation.waldflotte import validate as validate_fleet, route, can_heat
 from forest_industry_career import (GUEST_EQUIPMENT, IndustryTerms, IndustryScenario, RobotWork, Storage,
@@ -138,8 +138,8 @@ def parse_campaign(key:str,raw:bytes)->Campaign:
     return Campaign(key,profile_id,hashlib.sha256(raw).hexdigest(),curves,
                     number(station,"werkstatt_preis","kampagne.station"),number(station,"hangar_preis","kampagne.station"),day_terms)
 
-def load_terms(balance:Path,campaigns:tuple[str,...],*,current:bool=False)->Terms:
-    raw=balance.read_bytes();forest=parse_forest(raw);data=tomllib.loads(raw.decode("utf-8"));fleet=validate_fleet(data)
+def load_terms(balance:Path,campaigns:tuple[str,...],*,current:bool=False,planet_size:str="medium")->Terms:
+    raw=balance.read_bytes();forest=parse_forest(raw,planet_size);data=tomllib.loads(raw.decode("utf-8"));fleet=validate_fleet(data)
     if not campaigns or any(c not in (*CAMPAIGNS,"balancing") for c in campaigns) or len(set(campaigns))!=len(campaigns):
         raise ValueError("Unknown or duplicate campaign source")
     selected=tuple(parse_campaign(c,raw if c=="balancing" else CAMPAIGNS[c].read_bytes()) for c in campaigns)
@@ -599,13 +599,20 @@ def _time(rows,predicate):
     return {"count":len(values),"min_s":min(values) if values else None,"median_s":statistics.median(values) if values else None,"max_s":max(values) if values else None}
 
 def _comparison(terms,campaign,mode,scenario,seeds,players,strategy,gate):
+    size=terms.forest.planet_size
     base={"campaign":campaign.key,"mode":mode.key,"players":players,"strategy":strategy,
+          "planet_size":size.key if size else "legacy_medium",
+          "goal_m2":scenario.goal,"nominal_area_m2":terms.forest.nominal_area,
           "native_role_matches_source_contract":gate["native_role_matches_source_contract"]}
     if gate["blocked_mode"]:return {**base,"runs":0,"blocked_reason":gate["blocked_mode"]}
     runs=[run(terms,campaign,mode,scenario,s,players,strategy) for s in range(seeds)]
     median=lambda k:statistics.median(r[k] for r in runs)
-    result={**base,"runs":seeds,"goal_reached":sum(r["reason"]=="goal" for r in runs),
-            "median_area_m2":median("area_m2"),"median_time_s":median("time_s"),"median_balance":median("balance"),
+    reached=[r["time_s"] for r in runs if r["reason"]=="goal"]
+    median_area=median("area_m2")
+    result={**base,"runs":seeds,"goal_reached":len(reached),
+            "median_area_m2":median_area,"median_time_s":median("time_s"),"median_balance":median("balance"),
+            "median_nominal_fraction":median_area/terms.forest.nominal_area,
+            "goal_reached_time_s":{"min":min(reached),"median":statistics.median(reached),"max":max(reached)} if reached else None,
             "median_charging_spent":median("charging_spent"),"median_energy_kwh":median("energy_kwh"),
             "first_upgrade":_time(runs,lambda e:e["kind"]=="tool" and e["key"]!="atem"),
             "first_rank":_time(runs,lambda e:e["kind"]=="research"),
@@ -667,6 +674,7 @@ def report(terms:Terms,scenario:Scenario,modes:tuple[str,...],seeds:int,*,receip
                 "Solo-only selected normal/industry modes with two players are counterfactual, never admitted native vehicle authority.",
                 "No simulated robot/storage progression or second planet. G-Klasse/Cessna are transport under current tracked terms.",
                 "Goals are hypothetical new m2, not calculated walkable world or finished village. Receipt samples are user/QA-supplied, shown separately."],
+            "selected_world":size_metadata(terms.forest,scenario.goal),
             "capabilities":gates,"tool_terms":tools,"fleet_terms":tier_rows,"comparisons":comparisons,"receipt_samples":[]}
     if terms.forest.energy_free_players:
         result["limitations"][2]="E288 route pulses and area unchanged; the bounded work window and reposition legs have zero player vehicle energy, tariff or charging cost."
@@ -693,12 +701,50 @@ def report(terms:Terms,scenario:Scenario,modes:tuple[str,...],seeds:int,*,receip
             "E288 modeled whole vehicle travel/work windows do not require a battery or charge stop; no partial-cycle payout at horizon, no robot work during the driver's modeled route. Explicit event budgets bound the forecast, not game operation.",
             "Gas conversion is not modeled by the selected comparison modes; gas connection/pipeline are hypothetical milestones without invented kWh or cash benefit. Actual generator-linked supply and native admission require separate shared QA. Jetpack remains separate transport.",
             "Legacy /1 empirical receipt samples cannot be attached to these current role/capability forecasts until a matching observation schema is defined."]
+    if terms.forest.planet_size is not None:
+        # The existing career mode models preserve their exact previous
+        # conditional rules; they aren't proof the new selected E289
+        # Generator Solo / V17 candidate route is running those conditions.
+        for row in (*gates,*comparisons):
+            row["source_role_matches_existing_model"]=row["native_role_matches_source_contract"]
+            row["native_role_matches_source_contract"]=False
+        result["limitations"].append("Selected E289 geometry is evaluated with identical prior career-mode rates, fixed travel/work windows and the explicitly bounded paid-robot assumptions; no claim that the old modeled role is admitted in a new-size native world. No new terrain generation or longer travel is invented.")
     if receipts is not None:result["receipt_samples"]=validate_receipts(receipts,result)
+    return result
+
+def report_world_sizes(terms:tuple[Terms,...],scenario:Scenario,modes:tuple[str,...],seeds:int,
+                       *,goal_fraction:float|None=None)->dict:
+    # Each supplied catalogue uses one exact frozen selected geometry, and
+    # every other modeled input must be identical. This is a paired cohort
+    # comparison, not separate price profiles or difficulty settings.
+    if len(terms)!=3 or tuple(t.forest.planet_size.key if t.forest.planet_size else None for t in terms)!=PLANET_SIZES:
+        raise ProfileError("Compare exactly the three validated selected world profiles")
+    first=terms[0]
+    for t in terms[1:]:
+        if (t.forest.digest!=first.forest.digest or t.campaigns!=first.campaigns or
+            t.fleet_rows!=first.fleet_rows or t.pulse!=first.pulse or t.industry!=first.industry or
+            t.forest.tools!=first.forest.tools or t.forest.fleet!=first.forest.fleet or
+            t.forest.robots!=first.forest.robots or t.forest.income!=first.forest.income or
+            t.forest.start!=first.forest.start or t.forest.energy_free_players!=first.forest.energy_free_players):
+            raise ProfileError("Different balancing inputs during selected size comparison")
+    goals=[size_goal(t.forest,goal_m2=scenario.goal if goal_fraction is None else None,
+                    goal_fraction=goal_fraction) for t in terms]
+    worlds=[report(t,replace(scenario,goal=goal),modes,seeds) for t,goal in zip(terms,goals)]
+    result={**worlds[1],"schema":"forest-career-size-comparison/1",
+            "assumptions":{**worlds[1]["assumptions"],"goal":scenario.goal if goal_fraction is None else None,
+                           "goal_basis":"same_absolute_m2" if goal_fraction is None else "same_nominal_fraction",
+                           "goal_fraction":goal_fraction},
+            "selected_world":None,"world_sizes":[r["selected_world"] for r in worlds],
+            "comparisons":[row for r in worlds for row in r["comparisons"]]}
+    result["limitations"]=[*result["limitations"],"The same seeds, rules, actual source prices and duty/overlap assumptions are reused across sizes. Goal-reached times are reported only for runs that completed the scenario; other runs are horizon-censored, not claimed completion times. The area denominator is a nominal sphere, not actual clearable land."]
     return result
 
 def validate_receipts(raw,result):
     """Optional caller-provided measured observations; no self-attested PASS."""
     if not isinstance(raw,dict) or raw.get("schema")!="forest-career-receipts/1" or not isinstance(raw.get("samples"),list) or len(raw["samples"])>1000:raise ValueError("Invalid receipt sample envelope")
+    selected=result.get("selected_world")
+    if raw["samples"] and (result.get("world_sizes") or (selected and selected.get("geometry",{}).get("version") is not None)):
+        raise ValueError("Legacy /1 receipt schema has no exact selected world-size binding")
     campaigns={c["sha256"]:c["key"] for c in result["campaigns"]};out=[]
     scope={(r["mode"],r["campaign"],r["players"]) for r in result["comparisons"] if r["runs"] and r["native_role_matches_source_contract"] and not MODES[r["mode"]].current}
     for s in raw["samples"]:
@@ -729,16 +775,16 @@ def validate_receipts(raw,result):
 # browser/network dependency and no code/string evaluation of input labels.
 HTML=r"""<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Eisplanet | m2 Career Lab</title>
 <style>body{margin:0;background:#142b36;color:#e5f1ee;font:15px system-ui}main{max-width:1180px;margin:auto;padding:28px}h1{font-size:clamp(28px,5vw,47px);margin:0}h2{font-size:22px;margin-top:30px;color:#c5e0dc}.notice{background:#32434c;padding:16px;border-left:4px solid #ffc178;border-radius:8px;margin:18px 0;color:#ffe0b0}.filters{display:flex;flex-wrap:wrap;gap:12px}.filters label{display:grid;gap:6px}select,button{background:#233e49;color:#e5f1ee;border:1px solid #65777b;border-radius:8px;padding:8px}article{background:#233b45;border:1px solid #415962;border-radius:14px;padding:16px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:15px}table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:9px;border-bottom:1px solid #48616a}thead{color:#b0d5d3}small,.muted{color:#aac0c0}.bar{height:8px;background:#ffc178;border-radius:8px;margin:7px 0}.scroll{overflow:auto}li{margin:5px 0}</style>
-<main><h1>Eisplanet Career Lab</h1><p>m2-Fortschritt · echte eingefrorene Angebotswerte · reproduzierbare Szenarien</p><div class="notice" id="status"></div><div class="filters" id="filters"></div><h2>Vergleiche</h2><section class="grid" id="cards"></section><h2>Repraesentativer Seed 0</h2><section id="timeline" class="scroll"></section><h2>Strukturelle Voraussetzungen</h2><section id="gates"></section><h2>Werkzeug-Angebote / nominale Vergleichswerte</h2><section class="scroll" id="tools"></section><h2>Fahrzeug-Tiers und Maschinenforschung</h2><section class="scroll" id="tiers"></section><h2>Separate Receipt-Beobachtungen</h2><section id="observed"></section><h2>Annahmen und Grenzen</h2><ul id="limits"></ul></main>
+<main><h1>Eisplanet Career Lab</h1><p>m2-Fortschritt · echte eingefrorene Angebotswerte · reproduzierbare Szenarien</p><div class="notice" id="status"></div><h2>Planetengrößen und Modellziele</h2><section class="scroll" id="worldsizes"></section><div class="filters" id="filters"></div><h2>Vergleiche</h2><section class="grid" id="cards"></section><h2>Repraesentativer Seed 0</h2><section id="timeline" class="scroll"></section><h2>Strukturelle Voraussetzungen</h2><section id="gates"></section><h2>Werkzeug-Angebote / nominale Vergleichswerte</h2><section class="scroll" id="tools"></section><h2>Fahrzeug-Tiers und Maschinenforschung</h2><section class="scroll" id="tiers"></section><h2>Separate Receipt-Beobachtungen</h2><section id="observed"></section><h2>Annahmen und Grenzen</h2><ul id="limits"></ul></main>
 <script id="data" type="application/json">__CAREER_DATA__</script><script>
 const d=JSON.parse(document.getElementById('data').textContent), $=x=>document.getElementById(x), nf=new Intl.NumberFormat('de-DE',{maximumFractionDigits:2});
 function el(tag,txt){let e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;return e}function num(n){return n==null?'—':nf.format(n)}function time(n){return n==null?'—':num(n/60)+' min'}
 $('status').textContent='Nur konditioniertes Modell, KEINE native Abnahme. '+(d.assumptions.assume_site_access?'Standortfreigaben hypothetisch angenommen.':'Physische Standortfreigaben nicht angenommen.')+' '+d.assumptions.paired_seeds_per_comparison+' gepaarte Seeds je Vergleich.';
-const filters=['campaign','mode','players','strategy'];let choices={};for(const k of filters){let l=el('label',({campaign:'Profil',mode:'Modus',players:'Team',strategy:'Strategie'})[k]),s=el('select');s.append(new Option('Alle',''));for(const v of [...new Set(d.comparisons.map(r=>String(r[k])))])s.append(new Option(v,v));s.onchange=render;choices[k]=s;l.append(s);$('filters').append(l)}
+const filters=['planet_size','campaign','mode','players','strategy'];let choices={};for(const k of filters){let l=el('label',({planet_size:'Planet',campaign:'Profil',mode:'Modus',players:'Team',strategy:'Strategie'})[k]),s=el('select');s.append(new Option('Alle',''));for(const v of [...new Set(d.comparisons.map(r=>String(r[k])))])s.append(new Option(v,v));s.onchange=render;choices[k]=s;l.append(s);$('filters').append(l)}
 function match(r,keys){return keys.every(k=>!choices[k].value||String(r[k])===choices[k].value)}function table(container,headers,rows){let t=el('table'),h=el('thead'),tr=el('tr');headers.forEach(x=>tr.append(el('th',x)));h.append(tr);t.append(h);let b=el('tbody');for(const r of rows){let tr=el('tr');r.forEach(x=>tr.append(el('td',x)));b.append(tr)}t.append(b);container.append(t)}
-let selected=null;function render(){const rows=d.comparisons.filter(r=>match(r,filters));$('cards').replaceChildren();for(const r of rows){let a=el('article');a.append(el('strong',r.campaign+' / '+r.mode+' / '+r.players+'P / '+r.strategy));if(!r.runs){a.append(el('p',r.blocked_reason));$('cards').append(a);continue}a.append(el('p',num(r.median_area_m2)+' m2 · '+num(r.goal_reached)+' / '+r.runs+' Ziel'));let bar=el('div');bar.className='bar';bar.style.width=(100*r.goal_reached/r.runs)+'%';a.append(bar);a.append(el('p','Erster Kauf '+time(r.first_upgrade.median_s)+' · Werkstatt '+time(r.workshop.median_s)),el('p','Unimog '+time(r.first_work_vehicle.median_s)+' · UFO '+time(r.ufo.median_s)),el('small',r.native_role_matches_source_contract?'Quellrollen stimmen; Pruefung offen':'Rollenvergleich nur hypothetisch'));if(r.current)a.append(el('p','Roboter '+num(r.current.median_robot_area_m2)+' m2'+(r.current.energy_free_players?' · Roboterstrom '+num(r.current.median_robot_energy_kwh)+' kWh':' · Solar an Fahrzeug '+num(r.current.median_solar_delivered_kwh)+' kWh')),el('p','Erster Roboter '+time(r.current.first_robot.median_s)+' · Speicher '+time(r.current.storage.median_s)+' · Jetpack '+time(r.current.jetpack.median_s)));let b=el('button','Seed 0 ansehen');b.onclick=()=>{selected=r;timeline()};a.append(b);$('cards').append(a)}if(!rows.includes(selected)||!selected?.runs)selected=rows.find(r=>r.runs);timeline();$('gates').replaceChildren();for(const g of d.capabilities.filter(r=>match(r,['campaign','mode','players']))){let a=el('article');a.className='scroll';a.append(el('strong',g.campaign+' / '+g.mode+' / '+g.players+'P'),el('p',g.role_note));if('paid_topology_allowed' in g)a.append(el('p','Neue Topologie '+(g.paid_topology_allowed?'bedingt moeglich':'gesperrt')+' · Gast-Ausstattung '+(g.guest_equipment||'-')+(g.energy_free_players?' · Roboterstrom '+(g.robot_power_modelled?'bedingt':'nicht aktiv'):' · Speicherladung '+(g.storage_charge_modelled?'bedingt':'nicht aktiv'))+' · Roboter '+(g.robot_income_modelled?'bedingt':'kein lokaler Owner')));table(a,['Rang','Preis','Faktor','Voraussetzung oder Blocker'],g.ranks.map(r=>[r.track+':'+r.level,num(r.price),num(r.factor),r.blocked_reason||r.prerequisites.join(', ')||'Zusätzlich tatsächlicher Standort']));table(a,['Station','Preis','Voraussetzung'],g.station.map(r=>[r.key,num(r.price),r.blocked_reason||r.prerequisite]));$('gates').append(a)}$('tiers').replaceChildren();table($('tiers'),d.assumptions.energy_free_players?['Profil','Tier','Rang','Preis','max. m2/s']:['Profil','Tier','Rang','Preis','kWh','kW','max. m2/s'],d.fleet_terms.filter(r=>match(r,['campaign'])).map(r=>d.assumptions.energy_free_players?[r.campaign,r.tier,r.engineering_rank,num(r.price),num(r.max_m2_s)]:[r.campaign,r.tier,r.engineering_rank,num(r.price),num(r.capacity_kwh),num(r.full_load_kw),num(r.max_m2_s)]));$('observed').replaceChildren();let obs=d.receipt_samples.filter(r=>match(r,['campaign','mode','players']));if(obs.length)table($('observed'),['Commit','Profil/Modus','m2/s','Netto EUR/s','Beleg'],obs.map(r=>[r.commit,r.campaign+'/'+r.mode,num(r.measured_m2_s),num(r.measured_net_eur_s),r.evidence]));else $('observed').append(el('p','Keine passenden gelieferten realen Messbelege.'))}
-function timeline(){$('timeline').replaceChildren();if(!selected)return;let r=selected.representative_seed0;let a=el('article');a.append(el('strong',selected.campaign+' / '+selected.mode+' / '+selected.strategy),el('p','Ende: '+num(r.area_m2)+' m2 · '+time(r.time_s)+' · '+num(r.balance)+' EUR'));table(a,['Aktion','Preis EUR','Zeit','m2','Guthaben EUR','Modell m2/s'],r.events.map(e=>[e.kind+' '+e.key+(e.level?':'+e.level:''),num(e.price),time(e.time_s),num(e.area_m2),num(e.balance),num(e.rate.area_s)]));if(r.next_purchase)a.append(el('p','Offen: '+r.next_purchase.key+' · '+num(r.next_purchase.currency_gap)+' EUR · '+time(r.next_purchase.wait_s)+' bei Modelltempo'));if(r.current){let x=r.current;a.append(el('p','Bedingtes aktuelles Profil: '+(x.host?'Host':'Solo')+(x.guest_equipment?' · Gast '+x.guest_equipment:'')+' · '+num(x.whole_fleet_cycles)+' vollstaendige Fahrzyklen'),el('p','Roboter '+num(x.robot_new_area_m2)+' m2 · Speicher '+num(x.storage.stock)+' kWh'+(x.energy_free_players?' · Roboterstrom '+num(x.robot_energy_kwh)+' kWh':' · Solarstrom '+num(x.solar_delivered_kwh)+' kWh · Tarif '+num(x.tariff_delivered_kwh)+' kWh')),el('p','Gas: '+num(x.gas_capacity_l_s)+' l/s Nennkapazitaet, keine simulierte Abgabe / Einnahme. Jetpack '+(x.jetpack_owned?'gekauft':'nicht gekauft')+'.'));if(x.fleet_cycle_budget_exhausted)a.append(el('p','Modellgrenze fuer Fahrzyklen erreicht; danach Handarbeit.'));if(x.robot_power_event_budget_exhausted)a.append(el('p','Modellgrenze fuer Roboterstrom-Ereignisse erreicht; kein zusaetzlicher Roboterertrag.'))}$('timeline').append(a)}
-table($('tools'),['Werkzeug','Preis','Max. mittlere m2/s','Preis / nominale Rate','Nominal dominiert durch'],d.tool_terms.map(t=>[t.key,num(t.price),num(t.max_average_m2_s),num(t.price_per_nominal_rate),t.supported_in_scenario?t.nominal_rank_zero_dominated_by.join(', '):'Nicht aktiviert']));for(const x of d.limitations)$('limits').append(el('li',x));render();</script></html>"""
+let selected=null;function render(){const rows=d.comparisons.filter(r=>match(r,filters));$('cards').replaceChildren();for(const r of rows){let a=el('article');a.append(el('strong',r.planet_size+' / '+r.campaign+' / '+r.mode+' / '+r.players+'P / '+r.strategy));if(!r.runs){a.append(el('p',r.blocked_reason));$('cards').append(a);continue}a.append(el('p',num(r.median_area_m2)+' / '+num(r.goal_m2)+' m2 · '+num(r.goal_reached)+' / '+r.runs+' Ziel'),el('p',num(100*r.median_nominal_fraction)+' % nominal · Zielzeit (erreicht) '+time(r.goal_reached_time_s?.median)));let bar=el('div');bar.className='bar';bar.style.width=(100*r.goal_reached/r.runs)+'%';a.append(bar);a.append(el('p','Erster Kauf '+time(r.first_upgrade.median_s)+' · Werkstatt '+time(r.workshop.median_s)),el('p','Unimog '+time(r.first_work_vehicle.median_s)+' · UFO '+time(r.ufo.median_s)),el('small',r.native_role_matches_source_contract?'Quellrollen stimmen; Pruefung offen':'Rollenvergleich nur hypothetisch'));if(r.current)a.append(el('p','Roboter '+num(r.current.median_robot_area_m2)+' m2'+(r.current.energy_free_players?' · Roboterstrom '+num(r.current.median_robot_energy_kwh)+' kWh':' · Solar an Fahrzeug '+num(r.current.median_solar_delivered_kwh)+' kWh')),el('p','Erster Roboter '+time(r.current.first_robot.median_s)+' · Speicher '+time(r.current.storage.median_s)+' · Jetpack '+time(r.current.jetpack.median_s)));let b=el('button','Seed 0 ansehen');b.onclick=()=>{selected=r;timeline()};a.append(b);$('cards').append(a)}if(!rows.includes(selected)||!selected?.runs)selected=rows.find(r=>r.runs);timeline();$('gates').replaceChildren();for(const g of d.capabilities.filter(r=>match(r,['campaign','mode','players']))){let a=el('article');a.className='scroll';a.append(el('strong',g.campaign+' / '+g.mode+' / '+g.players+'P'),el('p',g.role_note));if('paid_topology_allowed' in g)a.append(el('p','Neue Topologie '+(g.paid_topology_allowed?'bedingt moeglich':'gesperrt')+' · Gast-Ausstattung '+(g.guest_equipment||'-')+(g.energy_free_players?' · Roboterstrom '+(g.robot_power_modelled?'bedingt':'nicht aktiv'):' · Speicherladung '+(g.storage_charge_modelled?'bedingt':'nicht aktiv'))+' · Roboter '+(g.robot_income_modelled?'bedingt':'kein lokaler Owner')));table(a,['Rang','Preis','Faktor','Voraussetzung oder Blocker'],g.ranks.map(r=>[r.track+':'+r.level,num(r.price),num(r.factor),r.blocked_reason||r.prerequisites.join(', ')||'Zusätzlich tatsächlicher Standort']));table(a,['Station','Preis','Voraussetzung'],g.station.map(r=>[r.key,num(r.price),r.blocked_reason||r.prerequisite]));$('gates').append(a)}$('tiers').replaceChildren();table($('tiers'),d.assumptions.energy_free_players?['Profil','Tier','Rang','Preis','max. m2/s']:['Profil','Tier','Rang','Preis','kWh','kW','max. m2/s'],d.fleet_terms.filter(r=>match(r,['campaign'])).map(r=>d.assumptions.energy_free_players?[r.campaign,r.tier,r.engineering_rank,num(r.price),num(r.max_m2_s)]:[r.campaign,r.tier,r.engineering_rank,num(r.price),num(r.capacity_kwh),num(r.full_load_kw),num(r.max_m2_s)]));$('observed').replaceChildren();let obs=d.receipt_samples.filter(r=>match(r,['campaign','mode','players']));if(obs.length)table($('observed'),['Commit','Profil/Modus','m2/s','Netto EUR/s','Beleg'],obs.map(r=>[r.commit,r.campaign+'/'+r.mode,num(r.measured_m2_s),num(r.measured_net_eur_s),r.evidence]));else $('observed').append(el('p','Keine passenden gelieferten realen Messbelege.'))}
+function timeline(){$('timeline').replaceChildren();if(!selected)return;let r=selected.representative_seed0;let a=el('article');a.append(el('strong',selected.planet_size+' / '+selected.campaign+' / '+selected.mode+' / '+selected.strategy),el('p','Ende: '+num(r.area_m2)+' / '+num(selected.goal_m2)+' m2 · '+time(r.time_s)+' · '+num(r.balance)+' EUR'));table(a,['Aktion','Preis EUR','Zeit','m2','Guthaben EUR','Modell m2/s'],r.events.map(e=>[e.kind+' '+e.key+(e.level?':'+e.level:''),num(e.price),time(e.time_s),num(e.area_m2),num(e.balance),num(e.rate.area_s)]));if(r.next_purchase)a.append(el('p','Offen: '+r.next_purchase.key+' · '+num(r.next_purchase.currency_gap)+' EUR · '+time(r.next_purchase.wait_s)+' bei Modelltempo'));if(r.current){let x=r.current;a.append(el('p','Bedingtes aktuelles Profil: '+(x.host?'Host':'Solo')+(x.guest_equipment?' · Gast '+x.guest_equipment:'')+' · '+num(x.whole_fleet_cycles)+' vollstaendige Fahrzyklen'),el('p','Roboter '+num(x.robot_new_area_m2)+' m2 · Speicher '+num(x.storage.stock)+' kWh'+(x.energy_free_players?' · Roboterstrom '+num(x.robot_energy_kwh)+' kWh':' · Solarstrom '+num(x.solar_delivered_kwh)+' kWh · Tarif '+num(x.tariff_delivered_kwh)+' kWh')),el('p','Gas: '+num(x.gas_capacity_l_s)+' l/s Nennkapazitaet, keine simulierte Abgabe / Einnahme. Jetpack '+(x.jetpack_owned?'gekauft':'nicht gekauft')+'.'));if(x.fleet_cycle_budget_exhausted)a.append(el('p','Modellgrenze fuer Fahrzyklen erreicht; danach Handarbeit.'));if(x.robot_power_event_budget_exhausted)a.append(el('p','Modellgrenze fuer Roboterstrom-Ereignisse erreicht; kein zusaetzlicher Roboterertrag.'))}$('timeline').append(a)}
+const worlds=d.world_sizes||[d.selected_world].filter(Boolean);if(worlds.length){table($('worldsizes'),['Planet','Durchmesser km','Nominalfläche km²','Modellziel m²','Nominalziel %','Ideale Werkzeug-Stunden','Ideale Fahrzeug-Stunden','Ideale Roboterpaar-Stunden'],worlds.map(w=>[w.planet_size,num(w.geometry.diameter_m==null?null:w.geometry.diameter_m/1000),num(w.nominal_area_m2/1e6),num(w.goal_m2),num(100*w.goal_nominal_fraction),...w.fixed_rate_references.map(r=>num(r.ideal_hours_for_goal))]));$('worldsizes').append(el('p',worlds[0].reference_note))}table($('tools'),['Werkzeug','Preis','Max. mittlere m2/s','Preis / nominale Rate','Nominal dominiert durch'],d.tool_terms.map(t=>[t.key,num(t.price),num(t.max_average_m2_s),num(t.price_per_nominal_rate),t.supported_in_scenario?t.nominal_rank_zero_dominated_by.join(', '):'Nicht aktiviert']));for(const x of d.limitations)$('limits').append(el('li',x));render();</script></html>"""
 
 def render_html(result:dict)->str:
     payload=json.dumps(result,ensure_ascii=False,allow_nan=False).replace("<","\\u003c").replace("&","\\u0026")
@@ -751,7 +797,10 @@ def main(argv=None):
     cli.add_argument("--campaign",choices=(*CAMPAIGNS,"balancing"),action="append")
     cli.add_argument("--mode",choices=MODES,action="append")
     cli.add_argument("--seeds",type=int,default=1000)
-    cli.add_argument("--goal-m2",type=float,default=100000.)
+    cli.add_argument("--planet-size",choices=(*PLANET_SIZES,"all"),default="medium")
+    goals=cli.add_mutually_exclusive_group()
+    goals.add_argument("--goal-m2",type=float)
+    goals.add_argument("--goal-fraction",type=float,help="Fraction of theoretical nominal world; not measured walkable terrain")
     cli.add_argument("--hours",type=float,default=6.)
     cli.add_argument("--duty",type=float,default=.65)
     cli.add_argument("--jitter",type=float,default=.15)
@@ -780,12 +829,20 @@ def main(argv=None):
     a=cli.parse_args(argv)
     try:
         modes=tuple(a.mode or ("normal_station",));current=any(MODES[m].current for m in modes)
-        terms=load_terms(a.profile,tuple(a.campaign or (("balancing",) if current else CAMPAIGNS)),current=current)
+        campaigns=tuple(a.campaign or (("balancing",) if current else CAMPAIGNS))
+        selected_sizes=PLANET_SIZES if a.planet_size=="all" else (a.planet_size,)
+        profiles=tuple(load_terms(a.profile,campaigns,current=current,planet_size=size) for size in selected_sizes)
         source=IndustryScenario(a.guest_equipment,a.robot_jobs,a.robot_permit,a.robot_fresh,a.robot_approach_m,a.robot_retask_s,a.assume_gas_site,
             a.gas_site_distance_m,a.pipe_length_m,a.solar_link_m,a.solar_lat_deg,a.solar_longitude_deg,not a.no_storage_vehicle_service)
-        scenario=Scenario(a.goal_m2,a.hours,a.duty,a.jitter,a.overlap,not a.direct_only,not a.no_assumed_site_access,a.distance_m,a.work_window_s,a.old_share,a.walk_m_s,source)
+        absolute=a.goal_m2 if a.goal_m2 is not None else (100000. if a.goal_fraction is None else None)
+        goal=size_goal(profiles[0].forest,goal_m2=absolute,goal_fraction=a.goal_fraction)
+        scenario=Scenario(goal,a.hours,a.duty,a.jitter,a.overlap,not a.direct_only,not a.no_assumed_site_access,a.distance_m,a.work_window_s,a.old_share,a.walk_m_s,source)
         measured=json.loads(a.receipts.read_text(encoding="utf-8")) if a.receipts else None
-        result=report(terms,scenario,modes,a.seeds,receipts=measured)
+        if a.planet_size=="all":
+            if measured is not None:raise ValueError("Legacy /1 observations cannot be used in a three-size comparison")
+            result=report_world_sizes(profiles,scenario,modes,a.seeds,goal_fraction=a.goal_fraction)
+        else:
+            result=report(profiles[0],scenario,modes,a.seeds,receipts=measured)
         if a.html:a.html.write_text(render_html(result),encoding="utf-8",newline="\n")
     except (OSError,ValueError,TypeError,ProfileError) as e:cli.error(str(e))
     print(json.dumps(result,ensure_ascii=False,indent=2,allow_nan=False))

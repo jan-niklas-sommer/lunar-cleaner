@@ -79,6 +79,7 @@ pub struct StoryWireContext {
     settings: StorySettings,
     partition: RegionPartition,
     radius_bits: u64,
+    face_resolution:u32,
     villages: usize,
     milestones: usize,
     compact:bool,
@@ -121,17 +122,12 @@ impl StoryWireContext {
         if !(1..=MAX_VILLAGES).contains(&villages) || !(1..=MAX_MILESTONES).contains(&milestones) {
             return Err(StoryWireError::Oversize);
         }
-        let actual = global_save_profile(
-            terrain,
-            layout,
-            profile.identity().nominal_frost_thickness_m,
-        )
+        let actual = profile.rebuild(terrain,layout)
         .map_err(|_| StoryWireError::ForeignProfile)?;
         if actual != *profile || verified_profile!=binding.world.profile {
             return Err(StoryWireError::ForeignProfile);
         }
-        let surface=(if compact{FrostSurface::new_compact(layout.radius_m(),FINE_FACE_RESOLUTION)}
-            else{FrostSurface::new(layout.radius_m(),FINE_FACE_RESOLUTION)})
+        let surface=profile.new_frost(compact)
             .map_err(|_|StoryWireError::ForeignProfile)?;
         let partition =
             RegionPartition::from_layout(layout, &surface, settings.village_region_extra_m)
@@ -142,6 +138,7 @@ impl StoryWireContext {
             settings: settings.clone(),
             partition,
             radius_bits: surface.radius_m().to_bits(),
+            face_resolution: surface.face_resolution(),
             villages,
             milestones,
             compact,
@@ -167,7 +164,7 @@ impl StoryWireContext {
     }
     fn snapshot_surface(&self, surface: &FrostSurface) -> Result<FrostSnapshot, StoryWireError> {
         if self.compact||surface.is_compact()||surface.radius_m().to_bits() != self.radius_bits
-            || surface.face_resolution() != FINE_FACE_RESOLUTION
+            || surface.face_resolution() != self.face_resolution
         {
             return Err(StoryWireError::ForeignSurface);
         }
@@ -182,7 +179,7 @@ impl StoryWireContext {
     /// intervals and mixed scalar rows. No legacy snapshot/leaf expansion.
     fn compact_stamp(&self,surface:&FrostSurface)->Result<Stamp,StoryWireError>{
         if !self.compact||!surface.is_compact()||surface.radius_m().to_bits()!=self.radius_bits
-            ||surface.face_resolution()!=FINE_FACE_RESOLUTION{
+            ||surface.face_resolution()!=self.face_resolution{
             return Err(StoryWireError::ForeignSurface);
         }
         let storage=surface.compact_storage().ok_or(StoryWireError::ForeignSurface)?;
@@ -199,7 +196,8 @@ impl StoryWireContext {
         }
         let mut h=Digest::new();
         h.add(b"ForestStoryWire/compact-reference-mask-v1\0");
-        h.add(&COMPACT_FROST_SNAPSHOT_VERSION.to_le_bytes());
+        let version=crate::thaw::compact_frost_snapshot_version(surface.face_resolution());
+        h.add(&version.to_le_bytes());
         h.add(&surface.radius_m().to_bits().to_le_bytes());
         h.add(&surface.face_resolution().to_le_bytes());
         h.add(&surface.tile_edge().to_le_bytes());
@@ -208,8 +206,10 @@ impl StoryWireContext {
         let(mut runs,mut tiles)=(0usize,0u64);
         for r in surface.compact_clear_run_rows().ok_or(StoryWireError::ForeignSurface)?{
             h.add(&[compact_face_byte(r.face)]);
-            h.add(&r.start_morton.to_le_bytes());
-            h.add(&r.end_morton_exclusive.to_le_bytes());
+            h.add(&u32::try_from(r.start_morton).map_err(|_|StoryWireError::Oversize)?.to_le_bytes());
+            if version==COMPACT_FROST_SNAPSHOT_VERSION {
+                h.add(&u32::try_from(r.end_morton_exclusive).map_err(|_|StoryWireError::Oversize)?.to_le_bytes());
+            }else{h.add(&r.end_morton_exclusive.to_le_bytes());}
             runs+=1;
             tiles=tiles.checked_add(u64::from(r.end_morton_exclusive-r.start_morton)).ok_or(StoryWireError::Oversize)?;
         }
@@ -1122,7 +1122,7 @@ mod wire_tests {
         let side=FINE_FACE_RESOLUTION/16;
         let full=FrostSurface::from_compact_snapshot(CompactFrostSnapshot{
             version:COMPACT_FROST_SNAPSHOT_VERSION,radius_m:2000.,face_resolution:FINE_FACE_RESOLUTION,
-            clear_runs:FrostFace::ALL.map(|face|ClearRun{face,start_morton:0,end_morton_exclusive:side*side}).to_vec(),
+            clear_runs:FrostFace::ALL.map(|face|ClearRun{face,start_morton:0,end_morton_exclusive:u64::from(side)*u64::from(side)}).to_vec(),
             mixed_tiles:Vec::new(),
         },CompactFrostLimits{clear_runs:6,mixed_tiles:0,mixed_bytes:0}).unwrap();
         assert_eq!(full.compact_storage().unwrap().clear_runs,6);

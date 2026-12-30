@@ -631,14 +631,21 @@ impl FleetProfiles {
         Self::from_toml(&source)?.for_global_field(existing_face_resolution)
     }
 
+    /// The exact selected compact frost resolution, not a second fleet
+    /// raster. Archive/legacy profiles retain E249's sole fine association.
+    /// The detached catalogue is also built in asset-only tools, so the
+    /// actual frozen terrain/owner still verifies the radius/size recipe.
+    pub fn is_unified_field(&self) -> bool {
+        self.face_resolution == 262_144
+            || self.energy_free_players() && matches!(self.face_resolution,131_072|1_048_576)
+    }
     pub fn for_global_field(mut self, existing_face_resolution: u32) -> Result<Self, String> {
         self.validate()?;
-        // Cannot import thaw here: this catalog is also compiled in balancing
-        // and the asset-only fleet preview. This is the E249 fine identity.
-        if existing_face_resolution != 262_144 {
-            return Err("Waldflotte benötigt das kanonische feine Weltraster (262144)".into());
-        }
+        let original = self.face_resolution;
         self.face_resolution = existing_face_resolution;
+        if !self.is_unified_field(){
+            return Err(format!("Waldflotte benötigt das kanonische Weltraster (Quelle {original}, ausgewählt {existing_face_resolution})"));
+        }
         self.validate()?;
         Ok(self)
     }
@@ -662,9 +669,10 @@ impl FleetProfiles {
         }
         if !self.face_resolution.is_power_of_two()
             || !(16_384..=262_144).contains(&self.face_resolution)
+                && !(self.energy_free_players()&&self.face_resolution==1_048_576)
         {
             return Err(
-                "waldflotte.face_resolution: Zweierpotenz von 16384 bis 262144 erwartet".into(),
+                "waldflotte.face_resolution: historisches Raster oder ausgewähltes kompaktes Raster erwartet".into(),
             );
         }
         for (key, value) in [
@@ -797,6 +805,32 @@ mod tests {
         assert!(!proof.matches_profile(&changed));
     }
 
+    #[test]
+    fn selected_sizes_bind_garage_to_exact_shared_raster_and_preserve_catalog() {
+        let p=FleetProfiles::from_toml(SOURCE).unwrap();
+        assert!(p.energy_free_players());
+        let mut proofs=Vec::new();
+        for r in [131_072,262_144,1_048_576] {
+            let selected=p.clone().for_global_field(r).unwrap();
+            assert!(selected.is_unified_field());
+            let mut original=p.clone();original.face_resolution=r;
+            assert_eq!(postcard::to_stdvec(&selected).unwrap(),postcard::to_stdvec(&original).unwrap());
+            assert_eq!(selected.face_resolution,r);
+            let proof=selected.validate_normal_garage_ledger(selected.version,r,[false;5],[0.;5],0.,0.).unwrap();
+            assert!(proof.matches_profile(&selected));
+            proofs.push((selected,proof));
+        }
+        for (i,(a,p)) in proofs.iter().enumerate(){for (j,(b,_)) in proofs.iter().enumerate(){
+            assert_eq!(p.matches_profile(b),i==j);
+            assert_eq!(a.face_resolution==b.face_resolution,i==j);
+        }}
+        assert!(p.clone().for_global_field(524_288).is_err());
+        assert!(p.clone().for_global_field(32_768).is_err());
+        let mut archived=p;archived.energy_free_players=None;
+        assert!(archived.clone().for_global_field(131_072).is_err());
+        assert!(archived.clone().for_global_field(1_048_576).is_err());
+        assert!(archived.for_global_field(262_144).is_ok());
+    }
     #[test]
     fn fine_fleet_association_keeps_catalog_terms_and_rejects_legacy_ledger() {
         let historical = FleetProfiles::from_toml(SOURCE).unwrap();

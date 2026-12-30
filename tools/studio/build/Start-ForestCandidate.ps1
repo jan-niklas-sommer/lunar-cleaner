@@ -4,7 +4,8 @@
     [string]$HostIPv4,
     [ValidateSet('solo','host')][string]$ContinueRole,
     [switch]$VisualEffectsCandidate,
-    [switch]$HdRemoteMovement
+    [switch]$HdRemoteMovement,
+    [ValidateSet('small','medium','large')][string]$PlanetSize='medium'
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -88,7 +89,21 @@ try {
        (Get-FileHash -LiteralPath $balanceSourceManifest -Algorithm SHA256).Hash.ToLowerInvariant() -cne $manifest.asset_manifest_sha256 -or
        $balanceMeta.source_commit -cne $commit -or $null -eq $balanceSource -or $balanceSource.Value.path -cne 'balancing.toml' -or
        $balanceSource.Value.sha256 -cne $balanceSha -or $balanceSource.Value.bytes -ne $balanceFile.Length){throw 'Actual fleet configuration differs from sealed package/source inventory.'}
-    $robotPower=Read-RobotPower ([IO.File]::ReadAllText($balancePath,[Text.Encoding]::UTF8))
+    $balanceText=[IO.File]::ReadAllText($balancePath,[Text.Encoding]::UTF8)
+    $robotPower=Read-RobotPower $balanceText
+    # The source/runtime digest above already seals this new optional world
+    # recipe, including all three typed sizes. Historical packages without
+    # the explicit table keep their previous exact slot and environment.
+    $sizeHeaders=@([regex]::Matches($balanceText,'(?m)^\s*\[waldplanet_sizes(?:\.(small|medium|large))?\]\s*(?:#.*)?$'))
+    $sizeEnabled=$sizeHeaders.Count -gt 0
+    if($sizeEnabled){
+        if(!$robotPower -or $sizeHeaders.Count -ne 4 -or
+           @($sizeHeaders|ForEach-Object {$_.Groups[1].Value}|Sort-Object -Unique).Count -ne 4){
+            throw 'Invalid sealed E289 planet-size profile table.'
+        }
+    }elseif($PSBoundParameters.ContainsKey('PlanetSize')){throw 'This archived candidate predates selectable planet sizes.'}
+    if($PlanetSize -cnotin @('small','medium','large')){throw 'Use the exact planet size name.'}
+
     $robotPowerSlotKey=if($v17){'FOREST_BOOK_COMPACT_ROBOT_POWER_V17_HOST_SLOT'}else{'FOREST_BOOK_COMPACT_ROBOT_POWER_SOLO_SLOT'}
     $dRobot=@($descriptor.PSObject.Properties.Name) -ccontains 'robot_only_power'
     $mRobot=@($manifest.PSObject.Properties.Name) -ccontains 'robot_only_power'
@@ -356,20 +371,36 @@ try {
     No-Reparse $saveDir
     [IO.Directory]::CreateDirectory($saveDir)|Out-Null
     No-Reparse $saveDir
+    # One process has one immutable selected world geometry. A deliberate UI
+    # size choice returns a bounded exit code; restart the exact same sealed
+    # package and switch only the private role path. Never inspect other sizes'
+    # files, migrate them or create a world from an old size.
+    $pendingJoin=$null
+    while($true){
+    $roleDir=if($sizeEnabled){Join-Path $saveDir ('planet-'+$PlanetSize)}else{$saveDir}
+    No-Reparse $roleDir
+    [IO.Directory]::CreateDirectory($roleDir)|Out-Null
+    No-Reparse $roleDir
+    $joinHandoff=$null
+    if($sizeEnabled -and $v17){
+        $joinHandoff=Join-Path $roleDir ('join-restart-'+[Guid]::NewGuid().ToString('N')+'.handoff')
+        No-Reparse $joinHandoff
+        if(Test-Path -LiteralPath $joinHandoff){throw 'Private Guest restart handoff already exists.'}
+    }
     # V15, V16 and V17 never resolve or create a Solo slot, even if a historical
     # Compact Extended save happens to exist elsewhere in user-home.
     if(!$v15 -and !$v16 -and !$v17){
-        $slot=Join-Path $saveDir ($(if($robotPower){'world-robot-power.'}elseif($generator){'world-tracks-generator.'}elseif($tracks){'world-tracks.'}elseif($network){'solo.'}else{'world.'})+$extension)
+        $slot=Join-Path $roleDir ($(if($robotPower){'world-robot-power.'}elseif($generator){'world-tracks-generator.'}elseif($tracks){'world-tracks.'}elseif($network){'solo.'}else{'world.'})+$extension)
         No-Reparse $slot
         if((Test-Path -LiteralPath $slot) -and !(Test-Path -LiteralPath $slot -PathType Leaf)){throw 'Candidate private slot is nonregular.'}
     }
-    if($network){
-        $hostSlot=Join-Path $saveDir ($(if($robotPower){'host-robot-power.'}else{'host.'})+$cap.host_checkpoint_extension)
+    if($network -and !$pendingJoin){
+        $hostSlot=Join-Path $roleDir ($(if($robotPower){'host-robot-power.'}else{'host.'})+$cap.host_checkpoint_extension)
         No-Reparse $hostSlot
         if((Test-Path -LiteralPath $hostSlot) -and !(Test-Path -LiteralPath $hostSlot -PathType Leaf)){throw 'Candidate private Host slot is nonregular.'}
         # Exactly one fresh target per process lifetime, not a discovery or
         # token operation. Only the actual native Host writes with create_new.
-        $ticketPath=Join-Path $saveDir ('invite-'+[Guid]::NewGuid().ToString('N')+'.forest-join')
+        $ticketPath=Join-Path $roleDir ('invite-'+[Guid]::NewGuid().ToString('N')+'.forest-join')
         No-Reparse $ticketPath
         if(Test-Path -LiteralPath $ticketPath){throw 'Candidate invitation target already exists; no overwrite.'}
     }
@@ -408,6 +439,12 @@ try {
     if($tracks){$flags['FOREST_FIELDBOOK_ROBOT_TRACKS']='1'}
     if($generator){$flags['FOREST_FIELDBOOK_GAS_GENERATOR']='1'}
     if($robotPower){$flags['FOREST_FIELDBOOK_ROBOT_POWER']='1'}
+    if($sizeEnabled){
+        $flags['FOREST_PLANET_SIZE']=$PlanetSize
+        $flags['FOREST_PLANET_SIZE_RESTART']='1'
+        if($joinHandoff){$flags['FOREST_PLANET_JOIN_HANDOFF']=$joinHandoff}
+        if($pendingJoin){$flags['FOREST_PLANET_JOIN_FILE']=$pendingJoin}
+    }
     if($network){
         $flags['FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK']='1'
         $flags['FOREST_FIELDBOOK_COMPACT_NETWORK']='0'
@@ -434,11 +471,13 @@ try {
         $flags['FOREST_FIELDBOOK_HOST_TOOLS_V13']=$(if($cap.host_tools_v13){'1'}else{'0'})
         $flags['FOREST_SESSION_NETWORK_SCOPE']=$NetworkScope
         if($HostIPv4){$flags['FOREST_BOOK_HOST_IP']=$HostIPv4}
-        if($ContinueRole){$flags['FOREST_BOOK_CONTINUE_ROLE']=$ContinueRole}
-        if($v15 -or $v16 -or $v17){$flags[$slotKey]=$hostSlot}else{$flags['FOREST_BOOK_COMPACT_EXTENDED_HOST_SLOT']=$hostSlot}
-        $flags['FOREST_BOOK_TICKET_OUT']=$ticketPath
+        if($ContinueRole -and !$pendingJoin){$flags['FOREST_BOOK_CONTINUE_ROLE']=$ContinueRole}
+        if(!$pendingJoin){
+            if($v15 -or $v16 -or $v17){$flags[$slotKey]=$hostSlot}else{$flags['FOREST_BOOK_COMPACT_EXTENDED_HOST_SLOT']=$hostSlot}
+            $flags['FOREST_BOOK_TICKET_OUT']=$ticketPath
+        }
         if($NetworkScope -ceq 'trusted-lan' -and !$HostIPv4){Write-Host 'Trusted LAN guest: to host, relaunch with your explicit private HostIPv4.'}
-        Write-Host "Private Host invitation target (not created until Host succeeds): $ticketPath"
+        if(!$pendingJoin){Write-Host "Private Host invitation target (not created until Host succeeds): $ticketPath"}
         Write-Host 'Transfer only the current private invitation file to your intended guest privately. Never echo its contents.'
     }
     if($VisualEffectsCandidate){
@@ -462,8 +501,55 @@ try {
     $flags['FOREST_BOOK_LANGUAGE_FILE']=$languageFile
     $flags['FOREST_BOOK_AUDIO_FILE']=$audioFile
     foreach($key in $flags.Keys){$psi.EnvironmentVariables[$key]=[string]$flags[$key]}
+    $launchedAutoJoin=$null -ne $pendingJoin
+    $pendingJoin=$null
     $proc=[Diagnostics.Process]::Start($psi)
     if($null -eq $proc){throw 'Actual candidate process could not start.'}
     try {$proc.WaitForExit();$code=$proc.ExitCode}finally{$proc.Dispose()}
+    if(!$sizeEnabled){exit $code}
+    $restartSize=switch($code){41{'small'}42{'medium'}43{'large'}default{$null}}
+    if($restartSize){
+        if($restartSize -ceq $PlanetSize){throw 'Native size restart requested the already active size.'}
+        $PlanetSize=$restartSize
+        continue
+    }
+    if($code -eq 44){
+        # Guest chooses a private invite in the actual fieldbook. The exited
+        # child may request one matching-size relaunch, never another program,
+        # external command, guessed role, token output or an endless retry.
+        if(!$v17 -or !$joinHandoff -or $launchedAutoJoin){throw 'Unexpected or repeated Guest size restart.'}
+        No-Reparse $joinHandoff
+        $handoffFile=Get-Item -LiteralPath $joinHandoff -Force
+        if($handoffFile.PSIsContainer -or $handoffFile.Length -lt 1 -or $handoffFile.Length -gt 4096){
+            throw 'Invalid private Guest size restart handoff.'
+        }
+        try {
+            $lines=@(([IO.File]::ReadAllText($joinHandoff,[Text.UTF8Encoding]::new($false,$true))) -split '\r?\n')
+            if($lines.Count -eq 4 -and $lines[3] -ceq ''){$lines=@($lines[0],$lines[1],$lines[2])}
+            if($lines.Count -ne 3 -or $lines[0] -cne 'FOREST_PLANET_JOIN_RESTART_V1' -or
+               $lines[1] -cnotin @('small','medium','large')){
+                throw 'Private Guest size restart metadata differs.'
+            }
+            $invite=$lines[2]
+            # std::fs::canonicalize on Windows may use the verbatim local drive
+            # prefix; normalise only that prefix, never UNC or device paths.
+            if($invite -cmatch '^\\\\\?\\[A-Za-z]:[\\/]'){$invite=$invite.Substring(4)}
+            if($invite -cnotmatch '^[A-Za-z]:[\\/]' -or $invite.Substring(2) -match '[:\x00-\x1f]'){
+                throw 'Private invitation must be an absolute local file.'
+            }
+            $invite=[IO.Path]::GetFullPath($invite)
+            $homePrefix=$homeDir.TrimEnd([char[]]@('\','/'))+[IO.Path]::DirectorySeparatorChar
+            if(!$invite.StartsWith($homePrefix,[StringComparison]::OrdinalIgnoreCase)){throw 'Private invitation must remain in user home.'}
+            No-Reparse $invite
+            if(!(Test-Path -LiteralPath $invite -PathType Leaf)){throw 'Private invitation file unavailable.'}
+        }catch{throw 'Private Guest size restart handoff was rejected.'}
+        # Delete only the one launcher-specific consumed handoff. Never touch
+        # the user's invitation or any previous save, regardless of size.
+        [IO.File]::Delete($joinHandoff)
+        $PlanetSize=$lines[1]
+        $pendingJoin=$invite
+        continue
+    }
     exit $code
+    }
 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 2 }

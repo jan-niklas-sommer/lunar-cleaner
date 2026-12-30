@@ -84,6 +84,39 @@ const SHORE: &[NatureSpecies] = &[
     species("groundcover/models/coastal_reed", 0.87),
     species("groundcover/models/marsh_plant_low_a", 1.16),
 ];
+// New-world habitat palettes reuse the same 44 historical originals plus
+// separately authored and explicitly staged E290 desert families. Keep the
+// historical owner-reviewed bank inventory, URI closure and model IDs exact.
+// E290 assets have their own distinct runtime namespace and acceptance gate.
+const SAGUARO: NatureSpecies = NatureSpecies { stem: "desert/saguaro", scale_cap: 0.90 };
+const SANDSTONE_ARCH: NatureSpecies = NatureSpecies { stem: "desert/sandstone_arch", scale_cap: 0.90 };
+const FLOWER_MEADOW: &[NatureSpecies] = &[
+    species("groundcover/models/grass_a", 0.70),
+    species("groundcover/models/grass_sparse", 0.87),
+    species("shrub-flower/plant_flowering", 0.68),
+    species("shrub-flower/alpine_flower_carpet", 1.0),
+];
+const ALPINE: &[NatureSpecies] = &[
+    species("groundcover/models/alpine_cushion_a", 1.04),
+    species("groundcover/models/lichen_mat_a", 1.0),
+    species("shrub-flower/alpine_flower_carpet", 1.0),
+];
+const TUNDRA: &[NatureSpecies] = &[
+    species("groundcover/models/lichen_mat_a", 1.0),
+    species("groundcover/models/moss_patch_a", 1.0),
+    species("groundcover/models/alpine_cushion_a", 1.04),
+    species("groundcover/models/dry_tuft", 0.90),
+];
+const ARID: &[NatureSpecies] = &[
+    species("groundcover/models/dry_tuft", 0.90),
+    species("groundcover/models/succulent_rosette_a", 1.0),
+    SAGUARO,
+];
+/// E290 source families are not members of the historical reviewed 44 bank.
+/// The separate manifest binds their actual bytes and all three LODs.
+pub fn selected_biome_species() -> impl Iterator<Item=NatureSpecies> {
+    [SAGUARO,SANDSTONE_ARCH].into_iter()
+}
 fn palette(k: VegetationKind) -> &'static [NatureSpecies] {
     match k {
         VegetationKind::Conifer => CONIFER,
@@ -93,6 +126,11 @@ fn palette(k: VegetationKind) -> &'static [NatureSpecies] {
         VegetationKind::Understory => UNDERSTORY,
         VegetationKind::Meadow => MEADOW,
         VegetationKind::ShorePlant => SHORE,
+        VegetationKind::FlowerMeadow => FLOWER_MEADOW,
+        VegetationKind::Alpine => ALPINE,
+        VegetationKind::Tundra => TUNDRA,
+        VegetationKind::Arid => ARID,
+        VegetationKind::AridRock => &[SANDSTONE_ARCH],
     }
 }
 pub fn approved_species() -> impl Iterator<Item = NatureSpecies> {
@@ -119,9 +157,13 @@ fn lod_num(lod: DecorLod) -> u8 {
     }
 }
 pub fn nature_path(v: &VegetationAnchor, lod: DecorLod) -> String {
+    let species=nature_species(v);
+    if selected_biome_species().any(|s|s.stem==species.stem) {
+        return format!("forest/{}_lod{}.glb",species.stem,lod_num(lod));
+    }
     format!(
         "forest/nature/{}_lod{}.glb",
-        nature_species(v).stem,
+        species.stem,
         lod_num(lod)
     )
 }
@@ -176,7 +218,9 @@ impl DecorBodyPose {
         (p.x, p.z) = (p.x * co - p.z * si, p.x * si + p.z * co);
         // E258: rotate an intact grass/reed clump about its immutable anchor
         // to the actual sampled slope. Do not lean trees or move a clump.
-        if matches!(v.kind, VegetationKind::Meadow | VegetationKind::ShorePlant) {
+        if matches!(v.kind, VegetationKind::Meadow | VegetationKind::ShorePlant
+            | VegetationKind::FlowerMeadow | VegetationKind::Alpine | VegetationKind::Tundra | VegetationKind::Arid)
+            && nature_species(v).stem!=SAGUARO.stem {
             let tilt = DQuat::from_rotation_arc(support.direction, support.normal);
             p.x = tilt * p.x;
             p.y = tilt * p.y;
@@ -855,6 +899,31 @@ mod tests {
                 .flatten()
                 .all(|s| !s.stem.contains("reed") && !s.stem.contains("marsh"))
         );
+    }
+    #[test]
+    fn selected_habitats_only_use_original_lod_families_and_original_caps() {
+        let originals=approved_species().map(|s|(s.stem,s.scale_cap.to_bits())).collect::<BTreeMap<_,_>>();
+        for group in [FLOWER_MEADOW,ALPINE,TUNDRA] {
+            assert!(group.iter().all(|s| originals.get(s.stem)==Some(&s.scale_cap.to_bits())));
+            assert!(group.iter().all(|s| !s.stem.starts_with("trees/")&&!s.stem.starts_with("conifers/")));
+        }
+        assert_eq!(ARID.iter().map(|s|s.stem).collect::<Vec<_>>(),vec![
+            "groundcover/models/dry_tuft","groundcover/models/succulent_rosette_a","desert/saguaro"]);
+        assert!(ARID[..2].iter().all(|s| originals.get(s.stem)==Some(&s.scale_cap.to_bits())));
+        let desert=selected_biome_species().map(|s|s.stem).collect::<BTreeSet<_>>();
+        assert_eq!(desert,BTreeSet::from(["desert/saguaro","desert/sandstone_arch"]));
+        assert!(desert.iter().all(|s|!originals.contains_key(s)));
+        assert_eq!(approved_species().count(),44);
+        let anchor=(0..128).map(|id|VegetationAnchor{id:crate::layout::VegetationId(id),
+            direction:DVec3::X,ground_position:DVec3::X*2000.,kind:VegetationKind::Arid,
+            yaw_radians:0.,scale_hint:1.0}).find(|a|nature_species(a).stem==SAGUARO.stem).unwrap();
+        assert_eq!(nature_path(&anchor,DecorLod::Lod0),"forest/desert/saguaro_lod0.glb");
+        assert_eq!(nature_path(&anchor,DecorLod::Lod1),"forest/desert/saguaro_lod1.glb");
+        assert_eq!(nature_path(&anchor,DecorLod::Lod2),"forest/desert/saguaro_lod2.glb");
+        let arch=VegetationAnchor{kind:VegetationKind::AridRock,..anchor};
+        assert_eq!(nature_path(&arch,DecorLod::Lod0),"forest/desert/sandstone_arch_lod0.glb");
+        assert_eq!(nature_path(&arch,DecorLod::Lod1),"forest/desert/sandstone_arch_lod1.glb");
+        assert_eq!(nature_path(&arch,DecorLod::Lod2),"forest/desert/sandstone_arch_lod2.glb");
     }
     #[test]
     fn ecs_actual_world_building_and_vegetation_root_lifecycle() {

@@ -232,8 +232,19 @@ fn source_shape(scene:&WorldAsset,meshes:&Assets<Mesh>,materials:Option<&Assets<
     Some(Shape{radius:radius+BODY_PAD,height:f64::from(max_y)+BODY_PAD,effect,tracks})
 }
 fn shape(world:&World,kind:RobotKind)->Option<Shape>{world.get_resource::<RobotModels>()?.entry(world,kind).map(|(_,s)|s)}
-fn distance_m(a:DVec3,b:DVec3)->f64{
-    global_supply::surface_distance(a,b,RADIUS).unwrap_or(f64::INFINITY)
+fn distance_at_radius_m(a:DVec3,b:DVec3,radius_m:f64)->f64{
+    global_supply::surface_distance(a,b,radius_m).unwrap_or(f64::INFINITY)
+}
+// The historical isolated native_capture fixture constructs the old exact
+// 2000m terrain itself. Keep its explicit proof helper; production always
+// passes the actual immutable geometry above.
+#[cfg(test)]
+fn distance_m(a:DVec3,b:DVec3)->f64{distance_at_radius_m(a,b,RADIUS)}
+fn robot_frost_matches(terrain:&terrain::ForestTerrain,frost:&FrostSurface)->bool{
+    let selected=terrain.selected_planet_recipe();
+    frost.radius_m().to_bits()==terrain.radius_m().to_bits()
+        &&frost.face_resolution()==selected.map_or(thaw::FINE_FACE_RESOLUTION,|p|p.face_resolution)
+        &&(selected.is_none()||frost.is_compact())
 }
 fn earth(view:&WorldView,direction:DVec3)->Option<DVec3>{
     let s=view.terrain.sample(direction.try_normalize()?)?;
@@ -248,7 +259,7 @@ fn headed_frame(ground:DVec3,heading:DVec3)->Option<LocalFrame>{
 fn initial_heading(ground:DVec3)->Option<DVec3>{let f=radial_frame(ground)?;(-(f.local_to_body(DVec3::Z)-f.origin_body())).try_normalize()}
 fn selected_plane(world:&World,ground:DVec3,heading:DVec3,shape:Shape,frost:Option<&FrostSurface>,live:bool)->Option<RobotContactPlane>{
     let t=shape.tracks?;let view=world.get_resource::<WorldView>()?;
-    if live&&frost.is_none()||frost.is_some_and(|f|f.face_resolution()!=thaw::FINE_FACE_RESOLUTION){return None;}
+    if live&&frost.is_none()||frost.is_some_and(|f|!robot_frost_matches(&view.terrain,f)){return None;}
     contact_plane::fit_original_robot_contact_checked(&view.terrain,frost,ground,heading,t.terms,&t.source,SNOW_M,|p|{
         !live||(!view.support.blocked(p)&&p.try_normalize().is_some_and(|d|view.support.support_radius(&view.terrain,d).is_some_and(|h|(h-p.length()).abs()<=0.025)))
     })
@@ -256,24 +267,24 @@ fn selected_plane(world:&World,ground:DVec3,heading:DVec3,shape:Shape,frost:Opti
 fn yard_pose(world:&World,home:DVec3,ground:DVec3,radius:f64,live:bool)->bool{
     let Some(view)=world.get_resource::<WorldView>() else{return false;};
     let Some(dir)=ground.try_normalize() else{return false;};
-    view.layout.matches_terrain(&view.terrain)&&distance_m(home,dir)+radius<=YARD_M
+    view.layout.matches_terrain(&view.terrain)&&distance_at_radius_m(home,dir,view.terrain.radius_m())+radius<=YARD_M
         &&view.layout.village_near(dir,radius+0.3).is_none()
         &&native_gas::NativeGasSites::clear_of_reserved(world,ground,radius)
         &&earth(view,dir).is_some_and(|p|p.distance(ground)<=0.035)
-        &&(!live||view.center.is_some_and(|c|distance_m(c,dir)+radius+1.<=READY_M))
+        &&(!live||view.center.is_some_and(|c|distance_at_radius_m(c,dir,view.terrain.radius_m())+radius+1.<=READY_M))
 }
 fn base_pose(world:&World,home:DVec3,ground:DVec3,shape:Shape,live:bool)->bool{
     if shape.tracks.is_some(){return false;} // no legacy flat substitute for selected original tracks
     let Some(view)=world.get_resource::<WorldView>() else{return false;};
     let Some(dir)=ground.try_normalize() else{return false;};
-    if !view.layout.matches_terrain(&view.terrain)||distance_m(home,dir)+shape.radius>YARD_M
+    if !view.layout.matches_terrain(&view.terrain)||distance_at_radius_m(home,dir,view.terrain.radius_m())+shape.radius>YARD_M
         ||view.layout.village_near(dir,shape.radius+0.3).is_some()
         ||!native_gas::NativeGasSites::clear_of_reserved(world,ground,shape.radius)
         ||earth(view,dir).is_none_or(|p|p.distance(ground)>0.035){return false;}
     let Some(frame)=radial_frame(ground) else{return false;};
     if live{
         let Some(center)=view.center else{return false;};
-        if distance_m(center,dir)+shape.radius+1.>READY_M{return false;}
+        if distance_at_radius_m(center,dir,view.terrain.radius_m())+shape.radius+1.>READY_M{return false;}
     }
     // Whole chassis contact envelope conservatively sampled at bounded
     // support witnesses. Actual local support must be bare terrain, not a
@@ -308,8 +319,8 @@ fn seeded_clear(world:&World,ground:DVec3,radius:f64)->bool{
             cache.cells.insert(id,view.layout.vegetation_for_cell(&view.terrain,id));
         }
         for a in &cache.cells[&id]{
-            let margin=match a.kind{VegetationKind::Conifer|VegetationKind::Broadleaf|VegetationKind::Birch=>7.5,VegetationKind::Deadwood=>2.8,_=>1.5};
-            if distance_m(dir,a.direction)<radius+margin*a.scale_hint{return false;}
+            let margin=match a.kind{VegetationKind::Conifer|VegetationKind::Broadleaf|VegetationKind::Birch=>7.5,VegetationKind::Deadwood|VegetationKind::AridRock=>2.8,_=>1.5};
+            if distance_at_radius_m(dir,a.direction,view.terrain.radius_m())<radius+margin*a.scale_hint{return false;}
         }
     }true
 }
@@ -323,12 +334,13 @@ fn robot_entity(world:&World,mut e:Entity)->Option<RobotId>{
 struct Blocker{center:DVec3,radius:f64}
 fn blockers(world:&World,home:DVec3)->Option<Vec<Blocker>>{
     let pilot=world.get_resource::<Pilot>()?;
+    let radius_m=world.get_resource::<WorldView>()?.terrain.radius_m();
     let mut q=world.try_query::<(Entity,&GlobalTransform,&Mesh3d,&SceneContactTag,Option<&InheritedVisibility>,Option<&Aabb>)>()?;
     let mut rows=Vec::new();
     for (entity,tr,_,tag,visible,aabb) in q.iter(world){
         if !matches!(tag,SceneContactTag::SolidBlocker)||visible.is_some_and(|v|!v.get())||robot_entity(world,entity).is_some(){continue;}
         let origin=pilot.frame.local_to_body(tr.translation().as_dvec3());
-        if distance_m(home,origin.normalize())>YARD_M+30.{continue;}
+        if distance_at_radius_m(home,origin.normalize(),radius_m)>YARD_M+30.{continue;}
         let a=aabb?;let c=Vec3::from(a.center);let h=Vec3::from(a.half_extents);
         let center=pilot.frame.local_to_body(tr.transform_point(c).as_dvec3());
         let mut r=0f64;
@@ -348,23 +360,35 @@ fn clear_static(world:&World,home:DVec3,p:Position,blockers:&[Blocker])->bool{
     let Some((c,r))=p.blocker_sphere()else{return false;};
     blockers.iter().all(|b|c.distance(b.center)>=r+b.radius)
 }
-fn clear_pair(a:DVec3,ar:f64,b:DVec3,br:f64)->bool{
-    distance_m(a.normalize(),b.normalize())>=ar+br
+fn clear_pair(a:DVec3,ar:f64,b:DVec3,br:f64,radius_m:f64)->bool{
+    global_supply::surface_distance(a,b,radius_m).is_some_and(|d|d>=ar+br)
 }
 #[derive(Clone,Copy)]
-struct Position{kind:RobotKind,ground:DVec3,shape:Shape,heading:DVec3,plane:Option<RobotContactPlane>,ready:bool}
+struct Position{kind:RobotKind,ground:DVec3,shape:Shape,heading:DVec3,plane:Option<RobotContactPlane>,ready:bool,
+    world_radius_m:f64,world_raster:u32,selected_compact:bool}
 impl Position{
     // Selected placement cannot exist without its actual current source
     // plane. None only means the unchanged historical radial model.
     fn at(world:&World,kind:RobotKind,ground:DVec3,shape:Shape,heading:DVec3,frost:Option<&FrostSurface>,live:bool,ready:bool)->Option<Self>{
+        let view=world.get_resource::<WorldView>()?;
+        let selected=view.terrain.selected_planet_recipe();
+        if frost.is_some_and(|f|!robot_frost_matches(&view.terrain,f)){return None;}
+        let world_radius_m=view.terrain.radius_m();
+        let world_raster=selected.map_or(thaw::FINE_FACE_RESOLUTION,|p|p.face_resolution);
+        let selected_compact=selected.is_some();
         let plane=if shape.tracks.is_some(){Some(selected_plane(world,ground,heading,shape,frost,live)?)}else{None};
-        Some(Self{kind,ground,shape,heading,plane,ready})
+        Some(Self{kind,ground,shape,heading,plane,ready,world_radius_m,world_raster,selected_compact})
     }
     fn radius(self)->Option<f64>{if self.shape.tracks.is_some(){Some(self.plane?.envelope.radius_m)}else{Some(self.shape.radius)}}
     fn occupied(self)->Option<RobotSupportEnvelope>{
         if self.shape.tracks.is_some(){Some(self.plane?.envelope)}else{Some(RobotSupportEnvelope{radius_m:self.shape.radius,bottom_m:-0.15-BODY_PAD,top_m:self.shape.height+SNOW_M})}
     }
+    fn matches_frost(self,frost:&FrostSurface)->bool{
+        self.world_radius_m.to_bits()==frost.radius_m().to_bits()&&self.world_raster==frost.face_resolution()
+            &&(!self.selected_compact||frost.is_compact())
+    }
     fn render_frame(self,frost:&FrostSurface)->Option<LocalFrame>{
+        if !self.matches_frost(frost){return None;}
         if self.shape.tracks.is_some(){return Some(self.plane?.frame);}
         let up=self.ground.try_normalize()?;let depth=SNOW_M*f64::from(frost.frost_at(up)?)/255.;
         headed_frame(self.ground+up*depth,self.heading).or_else(||radial_frame(self.ground+up*depth))
@@ -615,13 +639,14 @@ impl RobotPresentation {
     fn current_resident(&self,world:&World,frame:LocalFrame,frost:&FrostSurface,id:RobotId,kind:RobotKind,ground:DVec3,heading:Option<DVec3>,deep:bool)->bool{
         let Some(view)=world.get_resource::<WorldView>()else{return false;};
         let Some(r)=self.rows.get(&id)else{return false;};let Some((model,shape))=world.get_resource::<RobotModels>().and_then(|b|b.entry(world,kind))else{return false;};
+        if !robot_frost_matches(&view.terrain,frost)||!r.position.matches_frost(frost){return false;}
         if heading.is_some_and(|h|h.to_array().map(f64::to_bits)!=r.position.heading.to_array().map(f64::to_bits)){return false;}
         let Some(up)=ground.try_normalize()else{return false;};
         let Some(p)=Position::at(world,kind,ground,shape,r.position.heading,Some(frost),false,r.position.ready)else{return false;};
         let Some(pose)=p.render_frame(frost)else{return false;};let Some(radius)=p.radius()else{return false;};
         if shape.tracks.is_some()&&p.plane.map(|s|(s.frame,s.envelope))!=r.position.plane.map(|s|(s.frame,s.envelope)){return false;}
         let expected=global_decor_render::DecorBodyPose::from_frame(pose).transform(frame).compute_affine();
-        let visible=view.center.is_some_and(|c|distance_m(c,up)+radius<=READY_M);
+        let visible=view.center.is_some_and(|c|distance_at_radius_m(c,up,view.terrain.radius_m())+radius<=READY_M);
         r.position.kind==kind&&r.position.ground.to_array().map(f64::to_bits)==ground.to_array().map(f64::to_bits)&&r.prepared&&r.position.ready
             &&r.position.shape==shape&&world.get::<RobotResident>(r.root).is_some_and(|q|q.0==id)
             &&(shape.tracks.is_none()||r.correction==Transform::IDENTITY)
@@ -689,7 +714,7 @@ impl RobotPresentation {
         self.rows.get(&id).is_some_and(|r|r.position.ready&&r.moved&&r.position.ground==actual_ground)
     }
     pub(super) fn blocks_ground(&self,point:DVec3,clearance:f64)->bool{
-        self.rows.values().any(|r|r.position.radius().is_none_or(|radius|!clear_pair(point,clearance,r.position.ground,radius)))
+        self.rows.values().any(|r|r.position.radius().is_none_or(|radius|!clear_pair(point,clearance,r.position.ground,radius,r.position.world_radius_m)))
     }
     pub(super) fn has_rows(&self)->bool{!self.rows.is_empty()}
     /// Conservative three-dimensional occupancy of every actually paid
@@ -702,11 +727,11 @@ impl RobotPresentation {
         self.rows.values().any(|r|{
             let Some(e)=r.position.occupied()else{return true;};
             let horizontal=e.radius_m+horizontal_radius;
-            if distance_m(point,r.position.ground)>=horizontal{return false;}
+            if distance_at_radius_m(point,r.position.ground,r.position.world_radius_m)>=horizontal{return false;}
             let base=r.position.ground.length();
             // The import rejects min_y below -0.15; use that conservative
             // authored-ground bound and the same measured top/padding.
-            let curve=horizontal*horizontal/RADIUS;
+            let curve=horizontal*horizontal/r.position.world_radius_m;
             let low=if r.position.shape.tracks.is_none(){base-0.15-BODY_PAD-curve}else{base+e.bottom_m-curve};
             let high=if r.position.shape.tracks.is_none(){base+r.position.shape.height+SNOW_M+curve}else{base+e.top_m+curve};
             h+vertical_half>=low&&h-vertical_half<=high
@@ -725,8 +750,8 @@ impl RobotPresentation {
         if play.object_scene_frame!=Some(pilot.frame)||play.object_stamp.is_none()
             ||b.confirmed_object_read().and_then(|r|r.presentation_stamp())!=play.object_stamp{return false;}
         world.get_resource::<Self>().and_then(|r|r.rows.get(&id)).is_some_and(|r|r.position.ready
-            &&distance_m(b.runtime().movement().foot_body(),r.position.ground)<=25.
-            &&r.position.radius().is_some_and(|radius|distance_m(center,r.position.ground)+radius+1.<=READY_M))
+            &&distance_at_radius_m(b.runtime().movement().foot_body(),r.position.ground,b.profile().identity().radius_m)<=25.
+            &&r.position.radius().is_some_and(|radius|distance_at_radius_m(center,r.position.ground,b.profile().identity().radius_m)+radius+1.<=READY_M))
     }
     pub(super) fn sync(
         &mut self,
@@ -741,6 +766,8 @@ impl RobotPresentation {
         self.sync_rows(world,frame,frost,&rows)
     }
     fn sync_rows(&mut self,world:&mut World,frame:LocalFrame,frost:&FrostSurface,robots:&[RobotRenderRow])->Result<(),String>{
+        if !world.get_resource::<WorldView>().is_some_and(|v|robot_frost_matches(&v.terrain,frost))
+            ||self.rows.values().any(|r|!r.position.matches_frost(frost)){return Err("foreign robot presentation Frost geometry".into());}
         if robots.len()>MAX_ROBOTS||robots.windows(2).any(|p|p[0].id>=p[1].id)
             ||self.rows.keys().any(|id|robots.binary_search_by_key(id,|r|r.id).is_err()){
             return Err("robot owner replacement must clear original roots".into());
@@ -794,7 +821,7 @@ impl RobotPresentation {
                 .ok_or("invalid paid robot pose")?;
             let old = r.position.ground.normalize();
             let travel = (up * up.dot(old) - old).try_normalize();
-            let travel_m = distance_m(old, up);
+            let travel_m = distance_at_radius_m(old,up,frost.radius_m());
             r.moved=robot.observed.map_or(travel_m>1e-6,|(_,moved)|moved);
             let previous=r.position.heading;
             let heading=robot.observed.map_or_else(||if r.moved{travel.unwrap_or(previous)}else{previous},|(heading,_)|heading);
@@ -838,7 +865,7 @@ impl RobotPresentation {
                 && world
                     .get_resource::<WorldView>()
                     .and_then(|v| v.center)
-                    .is_some_and(|c| r.position.radius().is_some_and(|radius| distance_m(c, up) + radius <= READY_M));
+                    .is_some_and(|c| r.position.radius().is_some_and(|radius| distance_at_radius_m(c,up,frost.radius_m()) + radius <= READY_M));
             r.pending = r.position.ready.then(|| {
                 let signal = Signal {
                     dt_s: world.resource::<Time>().delta_secs(),
@@ -894,7 +921,7 @@ fn host_robot_peer_current(play:&NativeSessionPlay)->Option<global_session_contr
 /// the current canonical traversal proposals, never persisted robot ownership.
 pub(super) struct RobotScene<'a>{
     world:&'a World,home:DVec3,identity:replica::WorldIdentity,role:SessionRole,
-    source:u64,actor:DVec3,frame:Option<u64>,blocks:Vec<Blocker>,station_plan:Option<&'a NormalHomebasePlan>,
+    source:u64,actor:DVec3,frame:Option<u64>,blocks:Vec<Blocker>,station_plan:Option<&'a NormalHomebasePlan>,world_radius_m:f64,
     fleet:native_fleet::NativeFleetBodyRead,
     host_peer:Option<global_session_controls::HostPeerBodyRead>,host_body:Option<Blocker>,peer_body:Option<Blocker>,
     positions:RefCell<BTreeMap<RobotId,Position>>,permitted:RefCell<BTreeSet<RobotId>>,
@@ -914,6 +941,11 @@ impl<'a> RobotScene<'a>{
         let station_plan=if b.station_solo_world().is_some()||host_peer.is_some(){Some(native_homebase::selected_station_reservation(world,b)?)}else{None};
         let home=if let Some(plan)=station_plan{plan.base().frame.origin.try_normalize()?}else{home};
         let pilot=world.get_resource::<Pilot>()?;let view=world.get_resource::<WorldView>()?;let center=view.center?;
+        let frost=b.surface()?;let profile=b.profile();
+        if !profile.matches_frost_geometry(frost)||!robot_frost_matches(&view.terrain,frost)
+            ||profile.identity().seed!=view.terrain.seed()||profile.selected_size().map(|p|p.terrain_recipe())!=view.terrain.selected_planet_recipe()
+            ||!view.layout.matches_terrain(&view.terrain){return None;}
+        let world_radius_m=view.terrain.radius_m();
         let decor=world.get_resource::<GlobalDecorBridge>()?;
         if play.object_scene_frame!=Some(pilot.frame)||play.object_stamp.is_none()
             ||b.confirmed_object_read().and_then(|r|r.presentation_stamp())!=play.object_stamp
@@ -937,12 +969,14 @@ impl<'a> RobotScene<'a>{
         let presentation=world.get_resource::<RobotPresentation>()?;
         if presentation.guest_scope.is_some(){return None;}
         let positions=presentation.rows.iter().map(|(id,r)|(*id,r.position)).collect();
-        Some(Self{world,home,identity:b.extended_world_identity()?,role,source:b.source_sequence()?,actor,
+        Some(Self{world,home,identity:b.extended_world_identity()?,role,source:b.source_sequence()?,actor,world_radius_m,
             frame:b.extended_active_frame().map(|f|f.frame),blocks:blockers(world,home)?,fleet,station_plan,host_peer,host_body,peer_body,
             positions:RefCell::new(positions),permitted:RefCell::new(BTreeSet::new()),observed:RefCell::new(BTreeSet::new())})
     }
     fn bound(&self,b:&GlobalSessionBridge)->bool{
-        if b.role()!=self.role||b.extended_world_identity()!=Some(self.identity)||b.source_sequence()!=Some(self.source)||b.fault().is_some(){return false;}
+        if b.role()!=self.role||b.extended_world_identity()!=Some(self.identity)||b.source_sequence()!=Some(self.source)||b.fault().is_some()
+            ||self.world_radius_m.to_bits()!=b.profile().identity().radius_m.to_bits()
+            ||!b.surface().is_some_and(|f|b.profile().matches_frost_geometry(f)){return false;}
         match self.role{
             SessionRole::Solo=>true,
             SessionRole::Host=>self.host_peer.as_ref().is_some_and(|read|{
@@ -964,12 +998,13 @@ impl<'a> RobotScene<'a>{
     }
     fn clear(&self,skip:Option<RobotId>,position:Position)->bool{
         let Some(radius)=position.radius()else{return false;};let ground=position.ground;
-        self.station_plan.is_none_or(|p|!p.blocks_unrelated(ground,radius+SWEEP_STEP_M*0.5))
-            &&clear_static(self.world,self.home,position,&self.blocks)&&clear_pair(ground,radius,self.actor,0.35)
+        position.world_radius_m.to_bits()==self.world_radius_m.to_bits()
+            &&self.station_plan.is_none_or(|p|!p.blocks_unrelated(ground,radius+SWEEP_STEP_M*0.5))
+            &&clear_static(self.world,self.home,position,&self.blocks)&&clear_pair(ground,radius,self.actor,0.35,self.world_radius_m)
             &&!robot_fleet_overlap(&self.fleet,position)
             &&self.host_body.into_iter().chain(self.peer_body).all(|body|position.blocker_sphere()
                 .is_some_and(|(center,r)|center.distance(body.center)>=r+body.radius))
-            &&self.positions.borrow().iter().all(|(id,p)|Some(*id)==skip||p.radius().is_some_and(|r|clear_pair(ground,radius,p.ground,r)))
+            &&self.positions.borrow().iter().all(|(id,p)|Some(*id)==skip||p.world_radius_m.to_bits()==self.world_radius_m.to_bits()&&p.radius().is_some_and(|r|clear_pair(ground,radius,p.ground,r,self.world_radius_m)))
     }
     fn candidate(&self,kind:RobotKind,ground:DVec3,heading:DVec3,frost:Option<&FrostSurface>,ready:bool)->Option<Position>{
         Position::at(self.world,kind,ground,shape(self.world,kind)?,heading,frost,true,ready)
@@ -984,23 +1019,23 @@ impl<'a> RobotScene<'a>{
     }
     pub(super) fn purchase_access(&self,b:&GlobalSessionBridge,kind:RobotKind,ground:DVec3)->bool{
         self.bound(b)&&(self.role!=SessionRole::Host||!b.host_industry_topology_locked()&&self.peer_body.is_none())
-            &&b.runtime().movement().grounded()&&distance_m(self.actor.normalize(),ground.normalize())<=25.
+            &&b.runtime().movement().grounded()&&distance_at_radius_m(self.actor.normalize(),ground.normalize(),self.world_radius_m)<=25.
             &&shape(self.world,kind).is_some_and(|m|if m.tracks.is_some(){b.surface().is_some_and(|f|self.spawn_available_with_frost(kind,ground,f))}else{self.spawn_available(kind,ground)})
     }
     pub(super) fn control(&self,b:&GlobalSessionBridge,id:RobotId)->bool{
         self.bound(b)&&b.runtime().movement().grounded()&&self.positions.borrow().get(&id).is_some_and(|p|p.ready
-            &&distance_m(self.actor.normalize(),p.ground.normalize())<=25.)
+            &&distance_at_radius_m(self.actor.normalize(),p.ground.normalize(),self.world_radius_m)<=25.)
     }
     fn segment(&self,id:RobotId,shape:Shape,from:DVec3,towards:DVec3)->Option<DVec3>{
         if shape.tracks.is_some(){return None;}
         let view=self.world.get_resource::<WorldView>()?;
-        let a=from.try_normalize()?;let b=towards.try_normalize()?;let dist=distance_m(a,b);
+        let a=from.try_normalize()?;let b=towards.try_normalize()?;let dist=distance_at_radius_m(a,b,self.world_radius_m);
         let n=(dist/SWEEP_STEP_M).ceil().max(1.) as usize;
         if n>128||!dist.is_finite(){return None;}
         let mut last=None;
         for i in 0..=n{
             let d=a.lerp(b,i as f64/n as f64).try_normalize()?;let p=earth(view,d)?;
-            let position=Position{kind:self.positions.borrow().get(&id)?.kind,ground:p,shape,heading:DVec3::ZERO,plane:None,ready:true};
+            let position=Position::at(self.world,self.positions.borrow().get(&id)?.kind,p,shape,DVec3::ZERO,None,true,true)?;
             if !self.clear(Some(id),position){return None;}last=Some(p);
         }last
     }
@@ -1009,7 +1044,7 @@ impl<'a> RobotScene<'a>{
     /// selected model without actual FrostSurface forwarding from its owner.
     fn selected_segment(&self,id:RobotId,start:Position,towards:DVec3,frost:&FrostSurface)->Option<Position>{
         let view=self.world.get_resource::<WorldView>()?;let terms=start.shape.tracks?.terms;
-        let a=start.ground.try_normalize()?;let b=towards.try_normalize()?;let dist=distance_m(a,b);
+        let a=start.ground.try_normalize()?;let b=towards.try_normalize()?;let dist=distance_at_radius_m(a,b,self.world_radius_m);
         if !dist.is_finite(){return None;}
         let n=(dist/SWEEP_STEP_M).ceil().max(1.) as usize;if n>128{return None;}
         let mut last=Position::at(self.world,start.kind,start.ground,start.shape,start.heading,Some(frost),true,start.ready)?;
@@ -1024,7 +1059,8 @@ impl<'a> RobotScene<'a>{
         }Some(last)
     }
     pub(super) fn verify_route(&self,b:&GlobalSessionBridge,id:RobotId,frost:&FrostSurface,cells:&[FrostCell])->bool{
-        if !self.control(b,id)||!(2..=MAX_ROUTE_CELLS.min(100)).contains(&cells.len()){return false;}
+        if !self.control(b,id)||!b.surface().is_some_and(|actual|std::ptr::eq(actual,frost))
+            ||!(2..=MAX_ROUTE_CELLS.min(100)).contains(&cells.len()){return false;}
         let p=match self.positions.borrow().get(&id).copied(){Some(p)=>p,None=>return false};
         let mut dirs=Vec::with_capacity(cells.len());
         for c in cells{let Some(d)=frost.cell_direction(*c) else{return false;};dirs.push(d);}
@@ -1032,14 +1068,14 @@ impl<'a> RobotScene<'a>{
         if p.shape.tracks.is_some(){
             let Some(mut pose)=self.selected_segment(id,p,dirs[0],frost)else{return false;};
             for i in 0..dirs.len(){
-                let a=dirs[i];let z=dirs[(i+1)%dirs.len()];if distance_m(a,z)>20.{return false;}
+                let a=dirs[i];let z=dirs[(i+1)%dirs.len()];if distance_at_radius_m(a,z,self.world_radius_m)>20.{return false;}
                 let Some(next)=self.selected_segment(id,pose,z,frost)else{return false;};pose=next;
             }
         }else{
             if self.segment(id,p.shape,p.ground,dirs[0]).is_none(){return false;}
             for i in 0..dirs.len(){
                 let a=dirs[i];let z=dirs[(i+1)%dirs.len()];
-                if distance_m(a,z)>20.||self.segment(id,p.shape,a,z).is_none(){return false;}
+                if distance_at_radius_m(a,z,self.world_radius_m)>20.||self.segment(id,p.shape,a,z).is_none(){return false;}
             }
         }true
     }
@@ -1102,7 +1138,7 @@ impl<'a> RobotScene<'a>{
     pub(super) fn traverse_with_frost(&self,id:RobotId,kind:RobotKind,from:DVec3,towards:DVec3,seconds:f64,frost:&FrostSurface)->Option<DVec3>{
         if !seconds.is_finite()||seconds<=0.||!self.permitted.borrow().contains(&id){return None;}
         let p=self.positions.borrow().get(&id).copied()?;
-        if p.kind!=kind||p.ground!=from||!p.ready{return None;}
+        if p.kind!=kind||p.ground!=from||!p.ready||!p.matches_frost(frost){return None;}
         if p.shape.tracks.is_none(){return self.traverse(id,kind,from,towards,seconds);}
         let next=self.selected_segment(id,p,towards,frost)?;
         self.positions.borrow_mut().insert(id,next);Some(next.ground)
@@ -1196,7 +1232,8 @@ pub(super) fn saved_robot(world:&World,home:DVec3,_id:RobotId,kind:RobotKind,gro
 /// live traversal, only on the persisted bounded local routes.
 pub(super) fn combined_reservation_clear(world:&World,plan:&NormalHomebasePlan,robots:&BTreeMap<RobotId,Robot>,frost:&FrostSurface)->bool{
     let Some(view)=world.get_resource::<WorldView>()else{return false;};
-    if robots.len()>MAX_ROBOTS||!RobotModels::ready(world)||!plan.matches(&view.terrain,&view.layout){return false;}
+    if robots.len()>MAX_ROBOTS||!RobotModels::ready(world)||!plan.matches(&view.terrain,&view.layout)
+        ||!robot_frost_matches(&view.terrain,frost){return false;}
     for (&id,r) in robots{
         let Some(model)=shape(world,r.kind)else{return false;};
         let radius=if let Some(t)=model.tracks{
@@ -1207,7 +1244,7 @@ pub(super) fn combined_reservation_clear(world:&World,plan:&NormalHomebasePlan,r
             if !(2..=100).contains(&route.len()){return false;}
             let Some(dirs)=route.iter().map(|c|frost.cell_direction(*c)).collect::<Option<Vec<_>>>()else{return false;};
             for i in 0..dirs.len(){
-                let a=dirs[i];let b=dirs[(i+1)%dirs.len()];let dist=distance_m(a,b);
+                let a=dirs[i];let b=dirs[(i+1)%dirs.len()];let dist=distance_at_radius_m(a,b,frost.radius_m());
                 if !dist.is_finite()||dist>20.{return false;}let n=(dist/SWEEP_STEP_M).ceil().max(1.) as usize;
                 if n>128{return false;}
                 for j in 0..=n{
@@ -1223,6 +1260,7 @@ pub(super) fn saved_topology(world:&World,home:DVec3,robots:&BTreeMap<RobotId,Ro
     if robots.len()>MAX_ROBOTS{return false;}
     if robots.is_empty(){return true;}
     let Some(view)=world.get_resource::<WorldView>() else{return false;};
+    if !robot_frost_matches(&view.terrain,frost){return false;}
     // Only the exact live capture has a real parked hull: V3/V4 store
     // ownership/battery, not selected parked pose. Detached historical
     // comparisons and cold restore must never compare another live hull.
@@ -1248,7 +1286,7 @@ pub(super) fn saved_topology(world:&World,home:DVec3,robots:&BTreeMap<RobotId,Ro
             let Some(current_radius)=current.radius()else{return false;};radius=radius.max(current_radius);
         }
         if !native_industry_scene::saved_clear_of_buildings(world,buildings,r.ground,radius)
-            ||rows.iter().any(|(ground,other_radius)|!clear_pair(r.ground,radius,*ground,*other_radius)){return false;}
+            ||rows.iter().any(|(ground,other_radius)|!clear_pair(r.ground,radius,*ground,*other_radius,frost.radius_m())){return false;}
         rows.push((r.ground,radius));
         // Exact saved route endpoint and physical frozen terrain checks.
         // Any actual new obstruction after resume is still checked at each
@@ -1263,14 +1301,50 @@ pub(super) fn saved_topology(world:&World,home:DVec3,robots:&BTreeMap<RobotId,Ro
                 // persisted job; keep it intact and let actual traversals
                 // pause before contact. Current chassis poses above remain
                 // strictly checked against all paid candidate buildings.
-                if last.is_some_and(|a|distance_m(a,dir)>20.){return false;}
+                if last.is_some_and(|a|distance_at_radius_m(a,dir,frost.radius_m())>20.){return false;}
                 if m.tracks.is_some(){
                     let Some(heading)=last.and_then(|a| (dir*dir.dot(a)-a).try_normalize()).or_else(||initial_heading(ground))else{return false;};
                     if cold_position(world,home,r.kind,ground,m,heading,Some(frost)).is_none(){return false;}
                 }else if !base_pose(world,home,ground,m,false)||!seeded_clear(world,ground,m.radius){return false;}
                 first=first.or(Some(dir));last=Some(dir);
             }
-            if distance_m(first.unwrap(),last.unwrap())>20.{return false;}
+            if distance_at_radius_m(first.unwrap(),last.unwrap(),frost.radius_m())>20.{return false;}
         }
     }true
+}
+
+#[cfg(test)]
+mod e289_industry_geometry_tests {
+    use super::*;
+    use crate::global_save_adapter::planet_size::{PlanetSize,PlanetSizeProfiles};
+
+    #[test]
+    fn same_three_metre_route_and_pair_clearance_on_three_sizes(){
+        for radius in [1000_f64,2000.,6250.] {
+            let q=DVec3::X;let angle=3./radius;
+            let next=DVec3::new(angle.cos(),angle.sin(),0.);
+            assert!((distance_at_radius_m(q,next,radius)-3.).abs()<1e-8);
+            assert!(clear_pair(q,1.,next,1.8,radius));
+            assert!(!clear_pair(q,1.8,next,1.4,radius));
+        }
+    }
+
+    #[test]
+    fn exact_selected_robot_frost_profile_rejects_foreign_raster(){
+        let profiles=PlanetSizeProfiles::from_toml(include_str!("../../assets/balancing.toml")).unwrap();
+        for size in PlanetSize::ALL {
+            let selected=profiles.get(size);let terrain=selected.terrain(42).unwrap();
+            let frost=selected.new_frost().unwrap();
+            assert!(robot_frost_matches(&terrain,&frost));
+            let wrong=profiles.get(if size==PlanetSize::Large{PlanetSize::Small}else{PlanetSize::Large});
+            let foreign=FrostSurface::new_compact(selected.radius_m(),wrong.face_resolution()).unwrap();
+            assert!(!robot_frost_matches(&terrain,&foreign));
+            assert!(!robot_frost_matches(&terrain,&wrong.new_frost().unwrap()));
+        }
+        let old=ForestTerrain::new(42,RADIUS).unwrap();
+        let old_frost=FrostSurface::new(RADIUS,FINE_FACE_RESOLUTION).unwrap();
+        assert!(robot_frost_matches(&old,&old_frost));
+        let selected_medium=profiles.get(PlanetSize::Medium).terrain(42).unwrap();
+        assert!(!robot_frost_matches(&selected_medium,&old_frost));
+    }
 }

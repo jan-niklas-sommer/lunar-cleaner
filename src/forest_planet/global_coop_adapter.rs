@@ -28,7 +28,7 @@ use crate::{
     replica::{FrostHost, ReplicaDelta, ReplicaSnapshot, WorldIdentity},
     save::{ForestSave, ForestWallet, ForestWorldIdentity, FrozenTerrainSettings},
     terrain::ForestTerrain,
-    thaw::{BeforeTiles, FINE_FACE_RESOLUTION, FINE_FROST_VERSION, FrostSurface, FrostTileKey},
+    thaw::{BeforeTiles, FINE_FROST_VERSION, FrostSurface, FrostTileKey},
     transport::{
         BodyPose, GuestMovementIntent, HostPoseSnapshot,FleetPoseFrame,FleetRigPose,FleetWireLimits,
         FrozenTierTerms,FleetTier,HostPresence, MAX_OBJECT_WIRE_EDITS,
@@ -71,7 +71,8 @@ const MAX_FRAME_SECONDS: f64 = 0.20;
 /// compatibility check, not an authentication hash or substitute for the
 /// private JoinTicket. Include the actual globally frozen recipe identity,
 /// not the old tangent-patch recipe or a caller's arbitrary integer label.
-fn profile_id(world: &ForestWorldIdentity, economy: &ForestEconomy) -> Result<u64, String> {
+fn profile_id(profile: &GlobalSaveProfile, economy: &ForestEconomy) -> Result<u64, String> {
+    let world=profile.identity();
     world.validate()?;
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     let mut add = |bytes: &[u8]| {
@@ -80,7 +81,7 @@ fn profile_id(world: &ForestWorldIdentity, economy: &ForestEconomy) -> Result<u6
         }
     };
     add(b"ForestGlobalCoopV1\0");
-    add(&FINE_FACE_RESOLUTION.to_le_bytes());
+    add(&profile.face_resolution().to_le_bytes());
     add(&FINE_FROST_VERSION.to_le_bytes());
     add(&postcard::to_stdvec(world).map_err(|e| format!("global coop profile: {e}"))?);
     let (start, rate, _) = economy.persistence_terms();
@@ -139,6 +140,7 @@ impl FrozenFleetWireInputs{
 /// independent of fleet/industry module declarations.
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub(crate) struct ExtendedProfileIdentity { base:u64, digest:u64, world_time:bool, configured_heat:bool,research:bool,industry:bool,
+    compact_snapshot_version:u16,requires_compact_frost:bool,
     fleet_limits:Option<FleetWireLimits>,fleet_wire_inputs:Option<FrozenFleetWireInputs>,
     normal_scene:bool,compact_solo_storage:bool,compact_network_storage:bool,jetpack_solo:bool,industry_topology_v15:bool,
     hd_network_scene:Option<HdNetworkSceneIdentity> }
@@ -184,7 +186,8 @@ impl ExtendedProfileIdentity {
         // Presentation adds no new hash terms or dynamic ownership/clock.
         let fleet_wire_inputs=fleet_wire_terms.map(|terms|FrozenFleetWireInputs::new(profile.identity().radius_m,terms));
         let fleet_limits=fleet_wire_inputs.as_ref().map(|inputs|inputs.rebound(digest)).transpose()?;
-        Ok(Self{base,digest,world_time,configured_heat,research:research_enabled,industry:industry.is_some(),fleet_limits,fleet_wire_inputs,
+        Ok(Self{base,digest,world_time,configured_heat,research:research_enabled,industry:industry.is_some(),
+            compact_snapshot_version:profile.compact_snapshot_version(),requires_compact_frost:profile.requires_compact_frost(),fleet_limits,fleet_wire_inputs,
             normal_scene:false,compact_solo_storage:false,compact_network_storage:false,jetpack_solo:false,industry_topology_v15:false,hd_network_scene:None})
     }
     /// Only the explicit native selected Solo profile extends a fully
@@ -248,7 +251,7 @@ impl ExtendedProfileIdentity {
         if self.compact_solo_storage||self.compact_network_storage{return Err("compact extended storage already selected".into());}
         let old=self.digest;
         let digest=b"ExplicitCompactExtendedSoloStorageV1\0".iter().copied()
-            .chain(crate::thaw::COMPACT_FROST_SNAPSHOT_VERSION.to_le_bytes())
+            .chain(self.compact_snapshot_version.to_le_bytes())
             .fold(old,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
         if digest==old||digest==0{return Err("invalid compact extended identity".into());}
         self.digest=digest;self.compact_solo_storage=true;
@@ -267,7 +270,7 @@ impl ExtendedProfileIdentity {
         }
         let old=self.digest;
         let digest=b"ExplicitCompactExtendedNetworkStorageV1\0".iter().copied()
-            .chain(crate::thaw::COMPACT_FROST_SNAPSHOT_VERSION.to_le_bytes())
+            .chain(self.compact_snapshot_version.to_le_bytes())
             .chain(crate::transport::COMPACT_FROST_WIRE_VERSION.to_le_bytes())
             .fold(old,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
         if digest==old||digest==0{return Err("invalid compact extended network identity".into());}
@@ -366,6 +369,8 @@ impl ExtendedProfileIdentity {
     pub(crate) fn validate_base(&self,profile:&GlobalSaveProfile,economy:&ForestEconomy,settings:&StorySettings)->Result<(),String> {
         if economy.sandbox() || self.configured_heat!=economy.configured_heat_enabled()
             || (!self.research&&economy.research_heat_factors()!=ResearchHeatFactors::default())
+            || self.compact_snapshot_version!=profile.compact_snapshot_version()
+            || self.requires_compact_frost!=profile.requires_compact_frost()
             || self.base!=global_checkpoint_network_profile(profile,economy,settings)? {
             Err("extended authority base profile mismatch".into())
         } else {Ok(())}
@@ -381,6 +386,8 @@ impl ExtendedProfileIdentity {
 pub struct GlobalCoopWorld {
     network: WorldIdentity,
     save_world: ForestWorldIdentity,
+    face_resolution: u32,
+    selected_recipe: Option<crate::terrain::SelectedPlanetRecipe>,
     story_settings: Option<StorySettings>,
     extended: Option<ExtendedProfileIdentity>,
     // Explicit independent compact Normal tool-only network selection.
@@ -388,7 +395,7 @@ pub struct GlobalCoopWorld {
 }
 impl GlobalCoopWorld {
     pub fn fresh(profile: &GlobalSaveProfile, economy: &ForestEconomy) -> Result<Self, String> {
-        let network = fresh_world(profile_id(profile.identity(), economy)?)?;
+        let network = fresh_world(profile_id(profile, economy)?)?;
         Self::for_network(profile, economy, network)
     }
     /// Both reconnecting peers use the exact persisted epoch and profile, or
@@ -399,7 +406,7 @@ impl GlobalCoopWorld {
         economy: &ForestEconomy,
         network: WorldIdentity,
     ) -> Result<Self, String> {
-        if network.epoch == 0 || network.profile != profile_id(profile.identity(), economy)? {
+        if profile.requires_compact_frost() || network.epoch == 0 || network.profile != profile_id(profile, economy)? {
             return Err(
                 "global coop epoch/profile does not match frozen world and balancing".into(),
             );
@@ -407,6 +414,8 @@ impl GlobalCoopWorld {
         Ok(Self {
             network,
             save_world: profile.identity().clone(),
+            face_resolution: profile.face_resolution(),
+            selected_recipe: profile.selected_size().map(|size| size.terrain_recipe()),
             story_settings: None,
             extended: None,
             compact_frost:false,
@@ -429,7 +438,7 @@ impl GlobalCoopWorld {
         settings: &StorySettings,
         network: WorldIdentity,
     ) -> Result<Self, String> {
-        if network.epoch == 0
+        if profile.requires_compact_frost() || network.epoch == 0
             || network.profile != global_checkpoint_network_profile(profile, economy, settings)?
         {
             return Err("checkpoint globe coop profile mismatch".into());
@@ -437,6 +446,8 @@ impl GlobalCoopWorld {
         Ok(Self {
             network,
             save_world: profile.identity().clone(),
+            face_resolution: profile.face_resolution(),
+            selected_recipe: profile.selected_size().map(|size| size.terrain_recipe()),
             story_settings: Some(settings.clone()),
             extended: None,
             compact_frost:false,
@@ -451,17 +462,20 @@ impl GlobalCoopWorld {
             return Err("foreign or Solo-only extended globe coop world".into());
         }
         let compact_frost=identity.compact_network_storage();
+        if profile.requires_compact_frost() && !compact_frost {
+            return Err("selected Planetengröße requires an explicit compact network identity".into());
+        }
         if identity.fleet_limits.as_ref().is_some_and(|limits|limits.profile_id()!=network.profile){
             return Err("foreign extended fleet limit digest".into());
         }
-        Ok(Self{network,save_world:profile.identity().clone(),story_settings:Some(settings.clone()),extended:Some(identity),compact_frost})
+        Ok(Self{network,save_world:profile.identity().clone(),face_resolution:profile.face_resolution(),selected_recipe:profile.selected_size().map(|size|size.terrain_recipe()),story_settings:Some(settings.clone()),extended:Some(identity),compact_frost})
     }
     fn compact_profile(profile:&GlobalSaveProfile,economy:&ForestEconomy,settings:&StorySettings)->Result<u64,String>{
         if economy.sandbox()||economy.configured_heat_enabled()||settings.planet_completion_reward!=0
             ||settings.village_milestones.iter().any(|m|m.reward!=0){
             return Err("compact network requires explicit Normal direct tool-only/no-reward story profile".into());
         }
-        crate::global_checkpoint::compact_checkpoint_profile(global_checkpoint_network_profile(profile,economy,settings)?)
+        crate::global_checkpoint::compact_checkpoint_profile_for_frost(global_checkpoint_network_profile(profile,economy,settings)?,profile.compact_snapshot_version())
     }
     pub(crate) fn fresh_compact_with_story(profile:&GlobalSaveProfile,economy:&ForestEconomy,settings:&StorySettings)->Result<Self,String>{
         let network=fresh_world(Self::compact_profile(profile,economy,settings)?)?;
@@ -472,7 +486,7 @@ impl GlobalCoopWorld {
         if network.epoch==0||network.profile!=Self::compact_profile(profile,economy,settings)?{
             return Err("foreign explicit compact network profile/epoch".into());
         }
-        Ok(Self{network,save_world:profile.identity().clone(),story_settings:Some(settings.clone()),extended:None,compact_frost:true})
+        Ok(Self{network,save_world:profile.identity().clone(),face_resolution:profile.face_resolution(),selected_recipe:profile.selected_size().map(|size|size.terrain_recipe()),story_settings:Some(settings.clone()),extended:None,compact_frost:true})
     }
     pub(crate) fn compact_frost_enabled(&self)->bool{self.compact_frost}
     fn fleet_limits(&self)->Option<&FleetWireLimits>{self.extended.as_ref()?.fleet_limits.as_ref()}
@@ -482,6 +496,7 @@ impl GlobalCoopWorld {
     pub fn save_world(&self) -> &ForestWorldIdentity {
         &self.save_world
     }
+    pub fn face_resolution(&self) -> u32 { self.face_resolution }
     pub fn snow_depth_m(&self) -> f64 {
         self.save_world.nominal_frost_thickness_m
     }
@@ -489,10 +504,11 @@ impl GlobalCoopWorld {
         terrain.seed() == self.save_world.seed
             && terrain.radius_m().to_bits() == self.save_world.radius_m.to_bits()
             && FrozenTerrainSettings::from(terrain.settings()) == self.save_world.terrain
+            && terrain.selected_planet_recipe() == self.selected_recipe
     }
     fn surface_ok(&self, frost: &FrostSurface) -> bool {
         frost.radius_m().to_bits() == self.save_world.radius_m.to_bits()
-            && frost.face_resolution() == FINE_FACE_RESOLUTION
+            && frost.face_resolution() == self.face_resolution
             && frost.is_compact()==self.compact_frost
     }
     fn profile_ok(
@@ -500,6 +516,11 @@ impl GlobalCoopWorld {
         profile: &GlobalSaveProfile,
         economy: &ForestEconomy,
     ) -> Result<(), String> {
+        if profile.face_resolution()!=self.face_resolution
+            || profile.selected_size().map(|size|size.terrain_recipe())!=self.selected_recipe
+            || (profile.requires_compact_frost() && !self.compact_frost) {
+            return Err("foreign global coop Frost raster/storage".into());
+        }
         if let Some(identity)=&self.extended {
             let settings=self.story_settings.as_ref().ok_or("extended globe missing story settings")?;
             if profile.identity()!=&self.save_world || self.network.profile!=identity.fingerprint()
@@ -513,7 +534,7 @@ impl GlobalCoopWorld {
             || match &self.story_settings {
                 Some(settings) if self.compact_frost=>Self::compact_profile(profile,economy,settings)?,
                 Some(settings) => global_checkpoint_network_profile(profile, economy, settings)?,
-                None => profile_id(profile.identity(), economy)?,
+                None => profile_id(profile, economy)?,
             } != self.network.profile
         {
             return Err("global coop save/authority profile mismatch".into());
@@ -2072,7 +2093,7 @@ impl GlobalCoopGuest {
             return Err("foreign global coop join ticket".into());
         }
         let mut network=if world.compact_frost{
-            PreviewCoopGuest::connect_compact(ticket,world.save_world.radius_m,FINE_FACE_RESOLUTION)?
+            PreviewCoopGuest::connect_compact(ticket,world.save_world.radius_m,world.face_resolution)?
         }else{PreviewCoopGuest::connect(ticket)?};
         if let Some(limits)=world.fleet_limits(){network.install_fleet_pose(limits.clone())?;}
         Ok(Self {world,network})

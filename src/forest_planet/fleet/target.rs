@@ -40,13 +40,13 @@ impl Mount {
             up: vector(Vec3::Y),
         }
     }
-    pub fn at(self, shot: Shot, dir: DVec3, heading: DVec3) -> Self {
+    pub fn at(self, shot: Shot, dir: DVec3, heading: DVec3, radius_m:f64) -> Self {
         // Use the accepted substep instead of projecting all pulses onto
         // the final seat position of a long frame.
         let rot = DQuat::from_rotation_arc(dir, shot.dir);
         let turn = DQuat::from_rotation_arc(tangent(rot * heading, shot.dir), shot.heading);
         let r = turn * rot;
-        let shift = |point| shot.dir * RADIUS + r * (point - dir * RADIUS);
+        let shift = |point| shot.dir * radius_m + r * (point - dir * radius_m);
         Self {
             pivot: shift(self.pivot),
             front: shift(self.front),

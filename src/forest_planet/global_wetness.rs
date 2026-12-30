@@ -9,6 +9,9 @@ use bevy::{
 use std::collections::BTreeMap;
 
 const MAX_TILES: usize = 64;
+// The two u16 metadata coordinates represent tile indices 0..65535.
+// This visual module is shared by isolated examples without crate::thaw.
+const MAX_ATLAS_FACE_RESOLUTION: u32 = 16 * (u16::MAX as u32 + 1);
 const CELL_CAPACITY: usize = 256;
 const WIDTH: usize = 66; // two metadata pixels, 64 packed cell pixels
 const HEIGHT: usize = MAX_TILES + 1;
@@ -82,7 +85,7 @@ impl MeltWetness {
         mut before: impl FnMut(u32, u32) -> Option<u8>,
     ) -> bool {
         if !radius_m.is_finite() || radius_m <= 0. || !face_resolution.is_power_of_two()
-            || face_resolution > 262_144 || face >= 6
+            || face_resolution > MAX_ATLAS_FACE_RESOLUTION || face >= 6
         {
             return false;
         }
@@ -146,7 +149,7 @@ impl MeltWetness {
         let publication=self.publication?;
         let identity=(radius.to_bits(),resolution);
         if publication.image!=id||publication.identity!=identity||self.profile!=Some(identity)
-            ||!radius.is_finite()||radius<=0.||!resolution.is_power_of_two()||resolution>262_144
+            ||!radius.is_finite()||radius<=0.||!resolution.is_power_of_two()||resolution>MAX_ATLAS_FACE_RESOLUTION
         {return None;}
         let d=&image.texture_descriptor;
         if d.format!=TextureFormat::Rgba8Unorm||d.dimension!=TextureDimension::D2
@@ -258,4 +261,27 @@ pub(crate) fn empty_atlas() -> Image {
     image.texture_descriptor.label = Some("E251_confirmed_melt_wetness");
     image.sampler = ImageSampler::nearest();
     image
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn large_chart_final_tile_uses_full_u16_without_wrapping_or_aliasing() {
+        let mut wet=MeltWetness::default();
+        let r=MAX_ATLAS_FACE_RESOLUTION;
+        assert!(wet.notice_tile(6250.,r,5,65535,65535,None,|x,y| {
+            assert!((r-16..r).contains(&x)&&(r-16..r).contains(&y));
+            Some(255)
+        }));
+        assert!(!wet.notice_tile(6250.,r,5,65536,65535,None,|_,_| Some(255)));
+        assert!(!wet.notice_tile(2000.,262144,0,0,0,None,|_,_| Some(255)));
+        let atlas=wet.advance(UPLOAD_INTERVAL).unwrap();
+        assert_eq!(&atlas[..4], &[20,1,16,0]);
+        let row=WIDTH*4;
+        assert_eq!(&atlas[row..row+8], &[5,255,255,255,255,0,0,0]);
+        let bounds=(1+5*2)*4;
+        assert_eq!(&atlas[bounds..bounds+8], &[255;8]);
+        assert!(atlas[row+8..row+8+CELL_CAPACITY].iter().all(|&b| b>0));
+    }
 }

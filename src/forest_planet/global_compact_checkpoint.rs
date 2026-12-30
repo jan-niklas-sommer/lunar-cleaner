@@ -78,11 +78,15 @@ pub struct LoadedCompactGlobalCheckpoint{
 /// computed immutable authority profile. Never reuse an old profile or
 /// infer this selection just because a file happens to contain new rows.
 pub fn compact_checkpoint_profile(base:u64)->Result<u64,String>{
+    compact_checkpoint_profile_for_frost(base,crate::thaw::COMPACT_FROST_SNAPSHOT_VERSION)
+}
+pub fn compact_checkpoint_profile_for_frost(base:u64,frost_version:u16)->Result<u64,String>{
+    if !matches!(frost_version,crate::thaw::COMPACT_FROST_SNAPSHOT_VERSION|crate::thaw::WIDE_COMPACT_FROST_SNAPSHOT_VERSION){return Err("unknown compact Frost profile version".into());}
     if base==0{return Err("missing actual base authority profile".into());}
     let mut bytes=b"ForestSurfaceV1/compact-checkpoint-profile-v1\0".to_vec();
     bytes.extend(base.to_le_bytes());bytes.extend(SCHEMA.to_le_bytes());
     bytes.extend(COMPACT_REPLICA_VERSION.to_le_bytes());
-    bytes.extend(crate::thaw::COMPACT_FROST_SNAPSHOT_VERSION.to_le_bytes());
+    bytes.extend(frost_version.to_le_bytes());
     let p=checksum(&bytes);
     if p==0||p==base{return Err("invalid compact authority profile token".into());}
     Ok(p)
@@ -95,9 +99,8 @@ fn context_terrain(context:&CheckpointContext<'_>)->Result<ForestTerrain,String>
         return Err("compact tool-only checkpoint requires Normal authority and existing no-reward story profile".into());
     }
     let id=context.profile.identity();
-    let terrain=ForestTerrain::with_settings(id.seed,id.radius_m,id.terrain.into())
-        .map_err(|e|format!("compact frozen terrain: {e}"))?;
-    if global_save_adapter::global_save_profile(&terrain,context.layout,id.nominal_frost_thickness_m)?
+    let terrain=context.profile.recreate_terrain()?;
+    if context.profile.rebuild(&terrain,context.layout)?
         !=*context.profile{return Err("foreign compact actual frozen layout".into());}
     Ok(terrain)
 }
@@ -108,7 +111,7 @@ fn validate_physical(
     metadata.world.validate()?;
     if &metadata.world!=context.profile.identity()||!frost.is_compact()
         ||frost.radius_m().to_bits()!=metadata.world.radius_m.to_bits()
-        ||frost.face_resolution()!=FINE_FACE_RESOLUTION||metadata.wallet.sandbox
+        ||!context.profile.matches_frost_geometry(frost)||metadata.wallet.sandbox
         ||metadata.wallet.paid_area_m2.to_bits()!=area.value().to_bits(){
         return Err("foreign compact actual wallet/world/raster".into());
     }
@@ -198,7 +201,7 @@ fn capture_compact_inner<'a>(
     }else{
         let owned:Vec<_>=(0..economy.tools().len()).filter(|&i|economy.is_owned(i)).collect();
         tool_only(economy,&wallet,&owned,economy.selected_index())?;
-        compact_checkpoint_profile(global_checkpoint_network_profile(context.profile,economy,context.story_settings)?)?
+        compact_checkpoint_profile_for_frost(global_checkpoint_network_profile(context.profile,economy,context.story_settings)?,context.profile.compact_snapshot_version())?
     };
     let source=story.last_source_sequence();
     let snapshot=story.checkpoint(frost,economy.area()).map_err(|e|e.to_string())?;
@@ -379,7 +382,7 @@ fn decode_compact_core(
     let economy=if configured||extended{ForestEconomy::load_for_extended(context.asset_root,configured)?}
         else{ForestEconomy::load(context.asset_root,false)?};
     let actual=if let Some(profile)=extension_profile{profile}else{
-        compact_checkpoint_profile(global_checkpoint_network_profile(context.profile,&economy,context.story_settings)?)?
+        compact_checkpoint_profile_for_frost(global_checkpoint_network_profile(context.profile,&economy,context.story_settings)?,context.profile.compact_snapshot_version())?
     };
     if profile!=actual{return Err("foreign actual compact authority profile".into());}
     let metadata:WalletMetadata=postcard_exact(&bytes[ends[0]..ends[1]],"wallet metadata")?;
@@ -392,7 +395,7 @@ fn decode_compact_core(
     let network=decode_net(&bytes[ends[2]..ends[3]],source,profile,expectation)?;
     let snapshot:StorySnapshot=postcard_exact(&bytes[ends[1]..ends[2]],"story")?;
     let object_snapshot=if ends[3]==ends[4]{None}else{Some(unpack_objects(&bytes[ends[3]..ends[4]])?)};
-    let frost=decode_compact_frost(&bytes[ends[4]..ends[5]],metadata.world.radius_m,FINE_FACE_RESOLUTION,
+    let frost=decode_compact_frost(&bytes[ends[4]..ends[5]],metadata.world.radius_m,context.profile.face_resolution(),
         limits,limit-ends[4])?;
     validate_physical(context,&metadata,area,&frost,&snapshot,configured,source)?;
     validate_network(network.as_ref(),profile,source,area,&frost,expectation)?;

@@ -76,11 +76,21 @@ struct Measure {
     cells: u64,
 }
 
+/// Large-world exact region measurement: retain only potentially intersecting
+/// anchors as a subdivision descends. Reuse bounded scratch per level instead
+/// of allocating a candidate Vec for each cell or scanning every village at
+/// every boundary. Medium's historical traversal/reduction order is untouched.
+struct RegionMeasureScratch {
+    all: Vec<usize>,
+    levels: Vec<Vec<usize>>,
+}
+
 #[derive(Clone, Debug)]
 pub struct RegionPartition {
     world: ProgressWorldId,
     radius_m: f64,
     resolution: u32,
+    requires_compact: bool,
     anchors: Vec<Anchor>,
     capacities: BTreeMap<RegionOwner, RegionCapacity>,
     planet_units: AreaUnits,
@@ -158,7 +168,22 @@ impl RegionPartition {
                 radius_m: v.clearing_radius_m + extra_m,
             })
             .collect();
-        Self::from_territories(layout.seed(), FOREST_LAYOUT_VERSION, surface, territories)
+        let selected=layout.selected_planet_recipe();
+        if selected.is_some_and(|r| r.face_resolution()!=surface.face_resolution() || !surface.is_compact()) {
+            return Err(RegionError::ForeignSurface);
+        }
+        let mut partition=Self::from_territories(layout.seed(), FOREST_LAYOUT_VERSION, surface, territories)?;
+        if let Some(recipe)=selected {
+            partition.requires_compact=true;
+            // Old region identities are unchanged. Explicit selected worlds
+            // have their own compact size/biome provenance even at Medium.
+            for word in [0x4532_3839_5245_474eu64,u64::from(recipe.size_id),u64::from(recipe.version),
+                u64::from(recipe.face_resolution),u64::from(recipe.biome_version),u64::from(recipe.graph_face_side),
+                u64::from(recipe.village_count),u64::from(recipe.additional_links),u64::from(recipe.vegetation_subdivisions)] {
+                hash_word(&mut partition.world.layout_fingerprint,word);
+            }
+        }
+        Ok(partition)
     }
     pub fn from_territories(
         seed: u64,
@@ -221,6 +246,7 @@ impl RegionPartition {
             world,
             radius_m,
             resolution,
+            requires_compact:false,
             anchors,
             capacities: BTreeMap::new(),
             planet_units: AreaUnits::ZERO,
@@ -232,8 +258,9 @@ impl RegionPartition {
         }
         // Quadtree cap proof: aggregate full uniform regions analytically. No
         // fine planetary grid allocation or scan; only ambiguous boundaries split.
+        let mut scratch = p.measure_scratch();
         for face in FrostFace::ALL {
-            p.measure_block(face, 0, 0, resolution, &mut measures);
+            p.measure_block(face, 0, 0, resolution, &mut measures, scratch.as_mut());
         }
         let count = measures.values().map(|m| m.cells).sum::<u64>();
         let canonical = 6 * u64::from(resolution) * u64::from(resolution);
@@ -321,6 +348,7 @@ impl RegionPartition {
     fn profile_matches(&self, surface: &FrostSurface) -> bool {
         self.radius_m.to_bits() == surface.radius_m().to_bits()
             && self.resolution == surface.face_resolution()
+            && (!self.requires_compact || surface.is_compact())
     }
     fn grid_uv(&self, x: f64) -> f64 {
         -1. + 2. * x / f64::from(self.resolution)
@@ -403,7 +431,23 @@ impl RegionPartition {
         let f = |u: f64, v: f64| (u * v).atan2((1. + u * u + v * v).sqrt());
         (f(u1, v1) - f(u0, v1) - f(u1, v0) + f(u0, v0)) * self.radius_m * self.radius_m
     }
+    fn measure_scratch(&self) -> Option<RegionMeasureScratch> {
+        (self.resolution > crate::thaw::FINE_FACE_RESOLUTION).then(|| RegionMeasureScratch {
+            all: (0..self.anchors.len()).collect(),
+            levels: (0..=self.resolution.trailing_zeros())
+                .map(|_| Vec::with_capacity(self.anchors.len())).collect(),
+        })
+    }
     fn measure_block(
+        &self, face: FrostFace, x: u32, y: u32, size: u32,
+        measures: &mut BTreeMap<RegionOwner, Measure>, scratch: Option<&mut RegionMeasureScratch>,
+    ) {
+        match scratch {
+            Some(s) => self.measure_block_wide(face, x, y, size, measures, &s.all, &mut s.levels),
+            None => self.measure_block_legacy(face, x, y, size, measures),
+        }
+    }
+    fn measure_block_legacy(
         &self,
         face: FrostFace,
         x: u32,
@@ -420,8 +464,56 @@ impl RegionPartition {
             BlockOwner::Mixed => {
                 let n = size / 2;
                 for (dx, dy) in [(0, 0), (n, 0), (0, n), (n, n)] {
-                    self.measure_block(face, x + dx, y + dy, n, measures);
+                    self.measure_block_legacy(face, x + dx, y + dy, n, measures);
                 }
+            }
+        }
+    }
+
+    /// Same canonical cap/tie-break definition, filtering only anchors proven
+    /// geometrically absent from the whole parent square. Conservative bounds
+    /// are unchanged; there is no coarser accounting or changed area credit.
+    fn measure_block_wide(
+        &self, face: FrostFace, x: u32, y: u32, size: u32,
+        measures: &mut BTreeMap<RegionOwner, Measure>, candidates: &[usize],
+        scratch: &mut [Vec<usize>],
+    ) {
+        let middle = self.center(face, x, y, size);
+        let bound = 2f64.sqrt() * f64::from(size) / f64::from(self.resolution);
+        let (here, children) = scratch.split_first_mut().expect("bounded cube depth");
+        here.clear();
+        let mut nearest = None::<(&Anchor, f64)>;
+        for &idx in candidates {
+            let a = &self.anchors[idx];
+            let d = middle.distance(a.dir);
+            let possible = if size == 1 { d <= a.chord } else { d - bound <= a.chord + 1e-14 };
+            if !possible { continue; }
+            here.push(idx);
+            if nearest.is_none_or(|(b, bd)| d.total_cmp(&bd).then_with(|| a.id.cmp(&b.id)).is_lt()) {
+                nearest = Some((a, d));
+            }
+        }
+        let owner = match nearest {
+            None => Some(RegionOwner::Outside),
+            Some((best, _)) if size == 1 => Some(RegionOwner::Village(best.id)),
+            Some((best, d)) => {
+                let uniform = d + bound < best.chord - 1e-14
+                    && !here.iter().any(|&i| {
+                        let a = &self.anchors[i];
+                        a.id != best.id && !(a.dir == best.dir && best.id < a.id)
+                            && d + bound >= middle.distance(a.dir) - bound - 1e-14
+                    });
+                uniform.then_some(RegionOwner::Village(best.id))
+            }
+        };
+        if let Some(owner) = owner {
+            let m = measures.get_mut(&owner).expect("validated owner");
+            m.sum.add(self.square_area(x, y, size));
+            m.cells += u64::from(size) * u64::from(size);
+        } else {
+            let n = size / 2;
+            for (dx, dy) in [(0, 0), (n, 0), (0, n), (n, n)] {
+                self.measure_block_wide(face, x+dx, y+dy, n, measures, here, children);
             }
         }
     }
@@ -443,6 +535,7 @@ impl RegionPartition {
         let mut measures: BTreeMap<_,_> = self.capacities.keys()
             .map(|&owner|(owner,Measure::default())).collect();
         let mut clear_cells=0u64;
+        let mut scratch = self.measure_scratch();
         for square in surface.compact_clear_squares().ok_or(RegionError::ForeignSurface)? {
             let size=square.span.checked_mul(edge)
                 .ok_or(RegionError::InvalidSnapshot("compact clear square size"))?;
@@ -458,7 +551,7 @@ impl RegionPartition {
             }
             clear_cells=clear_cells.checked_add(u64::from(size)*u64::from(size))
                 .ok_or(RegionError::InvalidSnapshot("compact clear cell count"))?;
-            self.measure_block(square.face,x,y,size,&mut measures);
+            self.measure_block(square.face,x,y,size,&mut measures,scratch.as_mut());
         }
         let expected_clear=storage.clear_tiles.checked_mul(u64::from(edge)*u64::from(edge))
             .ok_or(RegionError::InvalidSnapshot("compact clear cell count"))?;
@@ -1239,7 +1332,7 @@ mod tests {
         let radius=2000.;let res=FINE_FACE_RESOLUTION;let side=res/16;
         let surface=FrostSurface::from_compact_snapshot(CompactFrostSnapshot{
             version:COMPACT_FROST_SNAPSHOT_VERSION,radius_m:radius,face_resolution:res,
-            clear_runs:FrostFace::ALL.map(|face|ClearRun{face,start_morton:0,end_morton_exclusive:side*side}).to_vec(),
+            clear_runs:FrostFace::ALL.map(|face|ClearRun{face,start_morton:0,end_morton_exclusive:u64::from(side)*u64::from(side)}).to_vec(),
             mixed_tiles:Vec::new(),
         },CompactFrostLimits{clear_runs:6,mixed_tiles:0,mixed_bytes:0}).unwrap();
         // Real tiny region forces only a narrow canonical boundary split
@@ -1251,6 +1344,31 @@ mod tests {
         assert_eq!(projection.changed_cells(),6*u64::from(res)*u64::from(res));
         assert_eq!(projection.credited_units(),partition.planet_total_units());
         for cap in partition.capacities(){
+            let row=projection.region(cap.owner).unwrap();
+            assert_eq!(row.scalar_steps,cap.scalar_steps());
+            assert_eq!(row.credited,cap.units);
+            assert!(close_area(row.area_m2,cap.area_m2));
+        }
+        assert!(close_area(projection.canonical_area_m2(),surface.total_area_m2()));
+    }
+
+    #[test]
+    fn wide_sparse_full_projection_matches_real_region_capacity_and_units() {
+        use crate::thaw::{compact_frost_snapshot_version,CompactFrostLimits,CompactFrostSnapshot,ClearRun,LARGE_FACE_RESOLUTION};
+        let radius=6250.; let res=LARGE_FACE_RESOLUTION; let side=res/16;
+        let surface=FrostSurface::from_compact_snapshot(CompactFrostSnapshot{
+            version:compact_frost_snapshot_version(res),radius_m:radius,face_resolution:res,
+            clear_runs:FrostFace::ALL.map(|face| ClearRun{face,start_morton:0,end_morton_exclusive:u64::from(side)*u64::from(side)}).to_vec(),
+            mixed_tiles:Vec::new(),
+        },CompactFrostLimits{clear_runs:6,mixed_tiles:0,mixed_bytes:0}).unwrap();
+        let territories=vec![RegionTerritory{id:1,direction:DVec3::new(1.,1.,0.),radius_m:0.1},
+            RegionTerritory{id:2,direction:DVec3::new(1.,1.,0.00002),radius_m:0.1},
+            RegionTerritory{id:3,direction:DVec3::NEG_Z,radius_m:0.1}];
+        let partition=RegionPartition::from_territories(42,1,&surface,territories).unwrap();
+        let projection=partition.project_compact_regions(&surface).unwrap();
+        assert_eq!(projection.changed_cells(),6*u64::from(res)*u64::from(res));
+        assert_eq!(projection.credited_units(),partition.planet_total_units());
+        for cap in partition.capacities() {
             let row=projection.region(cap.owner).unwrap();
             assert_eq!(row.scalar_steps,cap.scalar_steps());
             assert_eq!(row.credited,cap.units);

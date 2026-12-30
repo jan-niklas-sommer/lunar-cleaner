@@ -70,6 +70,8 @@ pub trait ProgressAuthority {
     fn mode(&self)->AuthorityMode;
     fn world_identity(&self)->WorldIdentity;
     fn forest_identity(&self)->&ForestWorldIdentity;
+    /// Existing fixtures and legacy authority retain the exact fine raster.
+    fn frost_face_resolution(&self)->u32 {FINE_FACE_RESOLUTION}
     fn frame_clock(&self)->FrameClock;
     fn confirmed_source_sequence(&self)->u64;
     fn paid_area_m2(&self)->f64;
@@ -317,7 +319,7 @@ impl GlobalProgressStats {
             if cursor.checked_add(1)!=Some(r.sequence) {return Err("missing canonical progress receipt".into());}
             let delta=r.delta;
             let newly=delta.newly_thawed_m2;
-            if delta.version!=FINE_FROST_VERSION || delta.face_resolution!=FINE_FACE_RESOLUTION
+            if delta.version!=FINE_FROST_VERSION || delta.face_resolution!=owner.frost_face_resolution()
                 || delta.radius_m.to_bits()!=self.forest.radius_m.to_bits() || !newly.is_finite() || newly<0.0
                 || (delta.changed_cells==0)!=(newly==0.0) || delta.changed_tiles.is_empty()!=(newly==0.0)
             {return Err("invalid progress area receipt".into());}

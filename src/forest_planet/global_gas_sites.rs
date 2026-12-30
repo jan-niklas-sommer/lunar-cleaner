@@ -46,7 +46,7 @@ fn fit(terrain:&ForestTerrain,layout:&ForestLayout,q:DVec3,cache:&mut BTreeMap<N
         let anchors=cache.entry(id).or_insert_with(||layout.vegetation_for_cell(terrain,id));
         for a in anchors{
             let broad=match a.kind{VegetationKind::Conifer|VegetationKind::Broadleaf|VegetationKind::Birch=>7.5,
-                VegetationKind::Deadwood=>2.8,_=>1.5};
+                VegetationKind::Deadwood|VegetationKind::AridRock=>2.8,_=>1.5};
             if distance(q,a.direction,r)<GAS_SITE_RADIUS_M+broad*a.scale_hint{return None;}
         }
     }Some(ground)

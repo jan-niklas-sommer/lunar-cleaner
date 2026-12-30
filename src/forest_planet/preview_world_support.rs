@@ -395,6 +395,115 @@ pub(crate) struct OriginalShelterCandidate{
     /// Conservative partial optical attenuation ceiling, never sealed.
     pub coverage_cap:f32,
 }
+// E290_SUPPORT_EXTENSION_BEGIN
+/// Bounded, immutable contact outline of BOTH original sandstone piers and
+/// their continuous crown. Derived from clipped triangles of all three
+/// source GLBs, not from a guessed broad bounding box across the opening.
+/// Y-slices conservatively enclose the curved strata in the authored frame.
+/// Source identity is independently verified by the native decor publisher.
+const ARID_ROCK_BOXES:[([f64;3],[f64;3]);24]=[
+    ([-1.84,-0.33,-0.50],[-0.89,0.11,0.39]),([0.92,-0.33,-0.45],[1.84,0.11,0.50]),
+    ([-1.83,0.09,-0.50],[-0.84,0.46,0.40]),([0.84,0.09,-0.48],[1.84,0.46,0.49]),
+    ([-1.77,0.44,-0.49],[-0.81,0.81,0.41]),([0.72,0.44,-0.49],[1.82,0.81,0.45]),
+    ([-1.65,0.79,-0.46],[-0.69,1.11,0.41]),([0.64,0.79,-0.49],[1.78,1.11,0.38]),
+    ([-1.49,1.09,-0.41],[-0.60,1.36,0.41]),([0.59,1.09,-0.49],[1.69,1.36,0.35]),
+    ([-1.37,1.34,-0.36],[-0.47,1.56,0.39]),([0.53,1.34,-0.46],[1.57,1.56,0.34]),
+    ([-1.26,1.54,-0.32],[-0.35,1.71,0.38]),([0.45,1.54,-0.43],[1.44,1.71,0.35]),
+    ([-1.18,1.69,-0.29],[-0.13,1.86,0.38]),([0.24,1.69,-0.40],[1.36,1.86,0.34]),
+    ([-1.07,1.84,-0.26],[0.01,2.01,0.39]),([-0.01,1.84,-0.37],[1.27,2.01,0.35]),
+    ([-0.95,1.99,-0.24],[0.01,2.16,0.39]),([-0.01,1.99,-0.34],[1.12,2.16,0.38]),
+    ([-0.78,2.14,-0.22],[0.01,2.31,0.40]),([-0.01,2.14,-0.30],[0.97,2.31,0.40]),
+    ([-0.55,2.29,-0.18],[0.01,2.47,0.35]),([-0.01,2.29,-0.20],[0.66,2.47,0.35]),
+];
+pub(crate) const MAX_ARID_ROCK_SUPPORT:usize=64;
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(crate) struct AridRockSupport{frame:BuildingFrame,scale:f64}
+impl AridRockSupport{
+    pub(crate) fn from_original_pose(terrain:&ForestTerrain,frame:BuildingFrame,scale:f64)->Result<Self,String>{
+        let dir=frame.origin.try_normalize().ok_or("invalid original arch origin")?;
+        if terrain.selected_planet_recipe().is_none()||!scale.is_finite()||!(0.65..=f64::from(0.9_f32)).contains(&scale)
+            ||!(VehicleContactBox{center:frame.origin,axes:[frame.right,frame.up,frame.back],half:DVec3::ONE}).valid()
+            ||dir.distance(frame.up)>1e-8||terrain.ground_position(dir).is_none_or(|p|p.distance(frame.origin)>1e-6){
+            return Err("foreign original selected sandstone pose".into());
+        }
+        // Both actual flared, capped and buried feet must touch dry earth.
+        // Fail closed on a malformed anchor, never manufacture a floating
+        // foundation or fill the gap between the two separate piers.
+        for side in [-1.,1.] {for x in [1.20,1.45,1.65] {for z in [-0.30,0.,0.30] {
+            let (x,z)=(side*x*scale,z*scale);
+            let d=frame.to_body(DVec3::new(x,0.,z)).try_normalize().ok_or("invalid arch foot point")?;
+            if terrain.sample(d).is_none_or(|s|s.water!=WaterKind::Dry)
+                ||earth_local(terrain,frame,x,z).is_none_or(|h|h< -0.30*scale||h>0.23*scale){
+                return Err("original sandstone foot is not embedded on dry terrain".into());
+            }
+        }}}
+        Ok(Self{frame,scale})
+    }
+    fn boxes(&self)->impl Iterator<Item=(DVec3,DVec3)>+'_{
+        ARID_ROCK_BOXES.iter().map(|(a,b)|(DVec3::from_array(*a)*self.scale,DVec3::from_array(*b)*self.scale))
+    }
+    fn blocks_foot(&self,from:DVec3,to:DVec3,height:f64)->bool{
+        if !from.is_finite()||!to.is_finite()||!height.is_finite()||height<=0.{return true;}
+        let (a,b)=(self.frame.to_local(from),self.frame.to_local(to));
+        let pad=BODY_RADIUS+height*from.normalize_or_zero().cross(self.frame.up).length()
+            .max(to.normalize_or_zero().cross(self.frame.up).length())+0.01;
+        if a.x.min(b.x)>1.84*self.scale+pad||a.x.max(b.x)< -1.84*self.scale-pad
+            ||a.z.min(b.z)>0.50*self.scale+pad||a.z.max(b.z)< -0.50*self.scale-pad
+            ||a.y.min(b.y)>=2.47*self.scale||a.y.max(b.y)+height< -0.33*self.scale{return false;}
+        self.boxes().any(|(lo,hi)|arch_swept_capsule(a,b,lo,hi,pad,height))
+    }
+    fn floor_below(&self,dir:DVec3,cap:f64)->Option<f64>{
+        // Only individual measured contact strata, never a floor across
+        // the opening. The same chosen top is also the collision boundary.
+        self.boxes().filter_map(|(lo,hi)|{
+            let (rad,p)=self.frame.ray_plane(dir,hi.y)?;
+            (rad<=cap&&p.x>=lo.x+0.025&&p.x<=hi.x-0.025&&p.y>=lo.z+0.025&&p.y<=hi.z-0.025).then_some(rad)
+        }).max_by(f64::total_cmp)
+    }
+    fn vehicle_box(&self,query:VehicleContactBox,remaining:usize)->VehicleContactRead{
+        use VehicleContactStatus as S;
+        let Some(local)=query.model(self.frame)else{return VehicleContactRead::new(S::Invalid);};
+        let e=local.axes[0].abs()*local.half.x+local.axes[1].abs()*local.half.y+local.axes[2].abs()*local.half.z;
+        let low=DVec3::new(-1.84,-0.33,-0.50)*self.scale;
+        let high=DVec3::new(1.84,2.47,0.50)*self.scale;
+        if (local.center-e-high).max_element()>0.||(low-local.center-e).max_element()>0.{return VehicleContactRead::new(S::Clear);}
+        let mut read=VehicleContactRead::new(S::Clear);
+        for (lo,hi) in self.boxes(){
+            read.add(vehicle_contact::wedge_box(local,lo,hi,[lo.y;2],[hi.y;2],remaining.saturating_sub(read.interval_tests)));
+            if read.status!=S::Clear{break;}
+        }
+        read
+    }
+}
+/// Continuous circular horizontal foot sweep through a single measured
+/// bounded stratum. Exact piecewise quadratic nearest-rectangle distance;
+/// vertical overlap is clipped before checking the swept x/z distance.
+fn arch_swept_capsule(a:DVec3,b:DVec3,lo:DVec3,hi:DVec3,radius:f64,height:f64)->bool{
+    let d=b-a;
+    let (mut t0,mut t1)=(0.0_f64,1.0_f64);
+    let ymin=lo.y-height+0.001;let ymax=hi.y-0.001;
+    if d.y.abs()<1e-12 {if !(ymin<a.y&&a.y<ymax){return false;}}
+    else{
+        let t=(ymin-a.y)/d.y;let u=(ymax-a.y)/d.y;
+        t0=t0.max(t.min(u));t1=t1.min(t.max(u));
+        if t0>=t1{return false;}
+    }
+    let mut cuts=[0.;6];cuts[0]=t0;cuts[1]=t1;let mut n=2;
+    for (p,v,mn,mx) in [(a.x,d.x,lo.x,hi.x),(a.z,d.z,lo.z,hi.z)]{
+        if v.abs()>1e-12{for edge in [mn,mx]{let t=(edge-p)/v;if t>t0&&t<t1{cuts[n]=t;n+=1;}}}
+    }
+    cuts[..n].sort_by(f64::total_cmp);
+    for w in cuts[..n].windows(2){
+        let t=(w[0]+w[1])*0.5;let p=a+d*t;
+        let x=if p.x<lo.x{(a.x-lo.x,d.x)}else if p.x>hi.x{(a.x-hi.x,d.x)}else{(0.,0.)};
+        let z=if p.z<lo.z{(a.z-lo.z,d.z)}else if p.z>hi.z{(a.z-hi.z,d.z)}else{(0.,0.)};
+        let rate=x.1*x.1+z.1*z.1;
+        let t=if rate>0.{(-(x.0*x.1+z.0*z.1)/rate).clamp(w[0],w[1])}else{w[0]};
+        if (x.0+x.1*t).powi(2)+(z.0+z.1*t).powi(2)<=radius*radius{return true;}
+    }
+    false
+}
+// E290_SUPPORT_EXTENSION_END
 #[derive(Default)]
 pub struct WorldSupport {
     villages: BTreeMap<VillageId, Vec<SupportedBuilding>>,
@@ -406,6 +515,11 @@ pub struct WorldSupport {
     // Actual selected native Solo only; one state, preserved by move across
     // same-world support mirrors. Legacy/remote worlds retain fixed-open.
     native_doors:Option<NativeDoorState>,
+// E290_SUPPORT_EXTENSION_BEGIN
+    // Immutable published selected residents; the compatibility mirror
+    // receives this exact Arc, not a second selection/geometry owner.
+    arid_rocks:Arc<BTreeMap<u64,AridRockSupport>>,
+// E290_SUPPORT_EXTENSION_END
 }
 /// A fully validated, exclusive, prepared physical support publication.
 /// Holding the mutable actual WorldSupport prevents reordering/duplicate
@@ -418,6 +532,26 @@ impl PreparedNormalStationSupport<'_>{
     pub(crate) fn publish(self){self.owner.station_supports[self.index]=Some(self.value);}
 }
 impl WorldSupport {
+// E290_SUPPORT_EXTENSION_BEGIN
+    pub(crate) fn arid_rock_support(&self)->&BTreeMap<u64,AridRockSupport>{&self.arid_rocks}
+    pub(crate) fn publish_arid_rock_support(&mut self,rows:BTreeMap<u64,AridRockSupport>){
+        debug_assert!(rows.len()<=MAX_ARID_ROCK_SUPPORT);
+        self.arid_rocks=Arc::new(rows);
+    }
+    pub(crate) fn mirror_arid_rock_support(&mut self,source:&Self){self.arid_rocks=Arc::clone(&source.arid_rocks);}
+    fn arid_blocks_foot(&self,from:DVec3,to:DVec3,height:f64)->bool{
+        self.arid_rocks.values().any(|r|r.blocks_foot(from,to,height))
+    }
+    fn arid_vehicle_box(&self,query:VehicleContactBox,remaining:usize)->VehicleContactRead{
+        use VehicleContactStatus as S;
+        let mut out=VehicleContactRead::new(S::Clear);
+        for r in self.arid_rocks.values(){
+            out.add(r.vehicle_box(query,remaining.saturating_sub(out.interval_tests)));
+            if out.status!=S::Clear{break;}
+        }
+        out
+    }
+// E290_SUPPORT_EXTENSION_END
     /// Explicit new/restored selected Solo lifetime: authored open baseline.
     /// The caller must establish the actual selected native identity/role.
     /// Existing save bytes, legacy views and remote owners remain untouched.
@@ -592,6 +726,15 @@ impl WorldSupport {
     }
     pub(crate) fn normal_base_vehicle_exterior(&self,query:VehicleContactBox)->Option<bool>{
         if !self.normal_homebase{return None;}
+// E290_SUPPORT_EXTENSION_BEGIN
+        if !self.arid_rocks.is_empty(){
+            match self.arid_vehicle_box(query,65_536).status{
+                VehicleContactStatus::Clear=>{},
+                VehicleContactStatus::Blocked=>return Some(false),
+                _=>return None,
+            }
+        }
+// E290_SUPPORT_EXTENSION_END
         self.normal_base_vehicle.as_ref()?.exterior(self.homebase.as_ref()?.frame,query)
     }
     /// Existing accepted owner already encloses one continuous real chassis
@@ -609,7 +752,17 @@ impl WorldSupport {
             Some(_)=>return VehicleContactRead::new(S::Unavailable),
             None=>[false,false],
         };
+// E290_SUPPORT_EXTENSION_BEGIN
+        let full_remaining=remaining;
+        let arch=self.arid_vehicle_box(query,remaining[2]);
+        if arch.status!=S::Clear{return arch;}
+        let remaining=arch.remaining(remaining);
+// E290_SUPPORT_EXTENSION_END
         let mut result=geometry.box_surface_with_doors(base.frame,query,remaining,closed);
+// E290_SUPPORT_EXTENSION_BEGIN
+        let remaining=full_remaining;
+        let mut result={let mut combined=arch;combined.add(result);combined};
+// E290_SUPPORT_EXTENSION_END
         if result.status!=S::Clear{return result;}
         for station in self.station_supports.iter().flatten(){
             result.add(station.vehicle_box(query,result.remaining(remaining)[2]));
@@ -766,6 +919,14 @@ impl WorldSupport {
     /// floor. From above it, falling/stepping contacts that actual surface.
     pub(crate) fn support_radius_for_foot(&self,terrain:&ForestTerrain,dir:DVec3,foot_radius:f64,max_step_m:f64)->Option<f64>{
         let old=self.support_radius(terrain,dir)?;
+// E290_SUPPORT_EXTENSION_BEGIN
+        if !self.arid_rocks.is_empty(){
+            if !foot_radius.is_finite()||foot_radius<=0.||!max_step_m.is_finite()||max_step_m<0.{return None;}
+            let cap=foot_radius+max_step_m.min(0.35);
+            return Some(self.station_supports.iter().flatten().filter_map(|s|s.floor_below(dir,foot_radius,max_step_m))
+                .chain(self.arid_rocks.values().filter_map(|r|r.floor_below(dir,cap))).fold(old,f64::max));
+        }
+// E290_SUPPORT_EXTENSION_END
         if self.station_supports.iter().all(Option::is_none){return Some(old);}
         if !foot_radius.is_finite()||foot_radius<=0.||!max_step_m.is_finite()||max_step_m<0.{return None;}
         Some(self.station_supports.iter().flatten().filter_map(|s|s.floor_below(dir,foot_radius,max_step_m)).fold(old,f64::max))
@@ -789,6 +950,9 @@ impl WorldSupport {
         self.blocked_existing(foot_body)||self.station_blocks_body(foot_body,BODY_HEIGHT)
     }
     pub(crate) fn station_blocks_body(&self,foot:DVec3,height_m:f64)->bool{
+// E290_SUPPORT_EXTENSION_BEGIN
+        if self.arid_blocks_foot(foot,foot,height_m){return true;}
+// E290_SUPPORT_EXTENSION_END
         self.station_supports.iter().flatten().any(|s|s.blocks_sweep(foot,foot,BODY_RADIUS,height_m,0.))
     }
     /// Preserve the existing endpoint cabin/base checks and standing
@@ -797,6 +961,9 @@ impl WorldSupport {
     /// foot to candidate foot. Grounded caller supplies its real step cap;
     /// airborne movement always passes zero. No extra terrain queries.
     pub(crate) fn movement_blocked(&self,from:DVec3,to:DVec3,height_m:f64,max_step_m:f64)->bool{
+// E290_SUPPORT_EXTENSION_BEGIN
+        if self.arid_blocks_foot(from,to,height_m){return true;}
+// E290_SUPPORT_EXTENSION_END
         self.blocked_existing(to)||self.station_supports.iter().flatten()
             .any(|s|s.blocks_sweep(from,to,BODY_RADIUS,height_m,max_step_m))
             // The one selected normal Solo door state supplies the complete
@@ -814,6 +981,24 @@ impl WorldSupport {
         (!self.blocked(foot)).then_some(foot)
     }
 }
+// E290_SUPPORT_EXTENSION_BEGIN
+#[cfg(test)]
+mod arid_support_tests{
+    use super::*;
+    #[test]
+    fn original_arch_two_piers_and_crown_preserve_the_real_opening(){
+        let frame=BuildingFrame{origin:DVec3::Y*2000.,up:DVec3::Y,right:DVec3::X,back:DVec3::Z};
+        let arch=AridRockSupport{frame,scale:f64::from(0.9_f32)};
+        let sweep=|x,h|arch.blocks_foot(frame.to_body(DVec3::new(x,0.,-2.)),frame.to_body(DVec3::new(x,0.,2.)),h);
+        assert!(sweep(-1.25,0.65)&&sweep(1.25,0.65)); // actual two piers
+        assert!(!sweep(0.,0.65)); // crouched physical opening
+        assert!(sweep(0.,1.74)); // crown genuinely blocks upright head
+        let body=|x|VehicleContactBox{center:frame.to_body(DVec3::new(x,0.6,0.)),axes:[DVec3::X,DVec3::Y,DVec3::Z],half:DVec3::splat(0.22)};
+        assert_eq!(arch.vehicle_box(body(0.),512).status,VehicleContactStatus::Clear);
+        assert_eq!(arch.vehicle_box(body(1.25),512).status,VehicleContactStatus::Blocked);
+    }
+}
+// E290_SUPPORT_EXTENSION_END
 #[cfg(test)]
 mod tests {
     #[test]

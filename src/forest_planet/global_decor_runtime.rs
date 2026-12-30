@@ -2,7 +2,7 @@
 //! residency. No world/terrain/art ownership: the joined road renderer remains
 //! a caller, and the same body-space layout supplies all resident identities.
 use crate::global_decor_render::{
-    DecorMaterials, DecorPresence, DecorScene, DecorStepGeometry, DecorStepVisual,
+    DecorBodyPose, DecorMaterials, DecorPresence, DecorScene, DecorStepGeometry, DecorStepVisual,
     GlobalDecorRender, nonroad_delta,
 };
 use crate::global_decor_stream::{
@@ -11,10 +11,40 @@ use crate::global_decor_stream::{
 use crate::layout::{ForestLayout, ForestLayoutSettings, RoadSegment, VegetationKind, VillageId};
 use crate::preview_global_layout::{LocalLayout, PatchBasis, PatchBounds, project_patch};
 use crate::preview_streaming_mesh::LocalFrame;
-use crate::preview_world_support::WorldSupport;
-use crate::terrain::{ForestTerrain, ForestTerrainSettings};
+use crate::preview_world_support::{AridRockSupport,BuildingFrame,WorldSupport,MAX_ARID_ROCK_SUPPORT};
+use crate::terrain::{ForestTerrain, ForestTerrainSettings,SelectedPlanetRecipe};
 use bevy::{math::DVec3, prelude::*};
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read;
+use std::path::{Path,PathBuf};
+
+/// E290 authored sandstone contact outline was measured from these exact
+/// meshes. Separate bank, never widening the historical original tree bank.
+/// Native publication must prove the actual selected renderer paths.
+#[derive(Resource)]
+pub(crate) struct VerifiedAridRockBank{root:PathBuf}
+impl VerifiedAridRockBank{
+    const ORIGINALS:[(u64,u64);3]=[(47416,0xe552724afc919a97),(17332,0x3da3c6c7a41f9936),(7988,0x838fe64896ae5d8b)];
+    pub(crate) fn verify(root:&Path)->Result<Self,String>{
+        let root=root.canonicalize().map_err(|_|"selected sandstone root unavailable")?;
+        if !root.is_dir(){return Err("selected sandstone root is not a directory".into());}
+        let bank=Self{root};
+        if !bank.current(){return Err("selected original sandstone LOD bank does not match contact geometry".into());}
+        Ok(bank)
+    }
+    pub(crate) fn current(&self)->bool{
+        Self::ORIGINALS.iter().enumerate().all(|(lod,&(length,expected))|{
+            let path=self.root.join(format!("forest/desert/sandstone_arch_lod{lod}.glb"));
+            if path.canonicalize().ok().as_ref()!=Some(&path)||!std::fs::symlink_metadata(&path).is_ok_and(|m|m.is_file()&&!m.file_type().is_symlink()){return false;}
+            let Ok(file)=std::fs::File::open(&path)else{return false;};
+            if !file.metadata().is_ok_and(|m|m.is_file()&&m.len()==length){return false;}
+            let mut bytes=Vec::with_capacity(length as usize);
+            if file.take(length+1).read_to_end(&mut bytes).is_err()||bytes.len()!=length as usize{return false;}
+            bytes.into_iter().fold(0xcbf29ce484222325_u64,|h,b|(h^u64::from(b)).wrapping_mul(0x100000001b3))==expected
+        })
+    }
+}
+
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Profile {
@@ -22,6 +52,7 @@ struct Profile {
     radius: u64,
     layout: ForestLayoutSettings,
     terrain: ForestTerrainSettings,
+    selected_recipe:Option<SelectedPlanetRecipe>,
 }
 impl Profile {
     fn new(layout: &ForestLayout, terrain: &ForestTerrain) -> Option<Self> {
@@ -30,6 +61,7 @@ impl Profile {
             radius: layout.radius_m().to_bits(),
             layout: layout.settings(),
             terrain: terrain.settings(),
+            selected_recipe:terrain.selected_planet_recipe(),
         })
     }
 }
@@ -502,6 +534,34 @@ impl GlobalDecorRuntime {
                 return Err("duplicate village load".into());
             }
         }
+        // Selected arch contact is staged from the exact same immutable
+        // resident/pose as the renderer. Failed scene publication rolls back
+        // naturally: neither collider nor resident is published early.
+        let arch_delta=delta.added.iter().chain(&delta.lod_changed).any(|r|matches!(&r.anchor,
+            DecorAnchor::Vegetation(a) if a.kind==VegetationKind::AridRock))
+            ||delta.removed.iter().any(|id|matches!(id,DecorId::Vegetation(v) if self.support.arid_rock_support().contains_key(&v.0)));
+        let staged_arch=if arch_delta{
+            if terrain.selected_planet_recipe().is_none(){return Err("legacy decor cannot publish selected sandstone support".into());}
+            let adding=delta.added.iter().chain(&delta.lod_changed).any(|r|matches!(&r.anchor,
+                DecorAnchor::Vegetation(a) if a.kind==VegetationKind::AridRock));
+            if adding&&!world.get_resource::<VerifiedAridRockBank>().is_some_and(VerifiedAridRockBank::current){
+                return Err("verified original sandstone contact source unavailable".into());
+            }
+            let mut next=self.support.arid_rock_support().clone();
+            for id in &delta.removed{if let DecorId::Vegetation(v)=id{next.remove(&v.0);}}
+            for r in delta.added.iter().chain(&delta.lod_changed){
+                let DecorAnchor::Vegetation(anchor)=&r.anchor else{continue;};
+                if anchor.kind!=VegetationKind::AridRock{continue;}
+                let pose=DecorBodyPose::plant(anchor,terrain)?;
+                let contact=AridRockSupport::from_original_pose(terrain,BuildingFrame{origin:pose.origin,
+                    right:pose.x,up:pose.y,back:pose.z},f64::from(pose.scale.x))?;
+                if delta.lod_changed.iter().any(|old|old.id()==r.id()){
+                    if next.get(&anchor.id.0)!=Some(&contact){return Err("selected sandstone LOD changed physical anchor".into());}
+                }else if next.insert(anchor.id.0,contact).is_some(){return Err("duplicate selected sandstone support".into());}
+            }
+            if next.len()>MAX_ARID_ROCK_SUPPORT{return Err("selected sandstone resident collision budget exceeded".into());}
+            Some(next)
+        }else{None};
         let render_delta = nonroad_delta(delta);
         let mut staged = Vec::new();
         for v in &delta.loaded_villages {
@@ -541,6 +601,7 @@ impl GlobalDecorRuntime {
             self.villages.remove(id);
         }
         self.villages.extend(staged);
+        if let Some(rocks)=staged_arch{self.support.publish_arid_rock_support(rocks);}
         for id in &delta.removed {
             self.published.remove(id);
         }

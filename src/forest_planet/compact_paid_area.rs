@@ -77,6 +77,18 @@ mod tests{
         assert!(tiny.after_receipt(1e-35).unwrap().value()>=tiny.value());
     }
     #[test]
+    fn large_planet_frontier_preserves_centimetre_receipts_and_zero_is_noop(){
+        let start=480_000_000.0;
+        let mut p=CompactPaidArea::from_parts(start,0.).unwrap();
+        for _ in 0..1000 {
+            p=p.after_receipt(0.01).unwrap();
+            assert!(p.same_bits(p.after_receipt(0.).unwrap()));
+        }
+        assert!(p.matches_physical(start+10.));
+        assert!(p.same_bits(CompactPaidArea::from_bits(p.bits()).unwrap()));
+        assert!(!p.matches_physical(start+10.01));
+    }
+    #[test]
     fn exact_zero_and_persisted_correction_without_legacy_rounding_change(){
         let a=CompactPaidArea::from_parts(50_000_000.,0.).unwrap();
         let b=a.after_receipt(0.00000001).unwrap();

@@ -200,7 +200,7 @@ impl CombinedIndustryScene{
             let frost=bridge.surface().ok_or("actual V17 applied Frost missing")?;
             let forest=bridge.profile().identity();
             let view=world.get_resource::<WorldView>().ok_or("actual V17 terrain/layout unavailable")?;
-            if !frost.is_compact()||frost.radius_m().to_bits()!=forest.radius_m.to_bits()||frost.face_resolution()!=FINE_FACE_RESOLUTION
+            if !frost.is_compact()||!bridge.profile().matches_frost_geometry(frost)
                 ||!plan.matches(&view.terrain,&view.layout)||bridge.hd_network_scene_selection().is_none_or(|(id,bytes,_)|
                     id!=s.world||bytes!=plan.frozen_selection_bytes().as_slice()){return Err("foreign V17 industry geometry source".into());}
             let home=plan.base().frame.origin.try_normalize().ok_or("actual selected original base missing")?;

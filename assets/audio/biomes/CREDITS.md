@@ -1,0 +1,7 @@
+# E290 - Riparian field ambience
+
+- Runtime: `audio/biomes/riparian_trickle.wav`.
+- Original: [Swale.ogg](https://commons.wikimedia.org/wiki/File:Swale.ogg), Sidpatil/Ksd5, Wikimedia Commons; [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/). The original is the actual sound of a swale slowly trickling water into a stream, not a music recording.
+- [Original bytes](https://upload.wikimedia.org/wikipedia/commons/8/84/Swale.ogg), 1,092,440 bytes, verified SHA1 `4f97748c715d90fda6357073f14a12e68f294d73`. No additional sound source.
+- Edited for the game: local installed Vorbis decoder, mono at original 48 kHz/1,489,351 frames, polyphase resampled to 32 kHz, second-order 85 Hz high pass, two-second equal-power circular crossfade. Conservative peak scaling to 0.68, then mild smooth transient limiting `0.70*tanh(sample*4.3/0.70)` on quantized intermediate PCM to make natural trickling audible beside the existing wind (no added audio, time stretch, artificial river, music or additional voice owner).
+- Final original-derived payload: mono signed PCM16 32 kHz, 928,901 frames / 29.02815625 s, 1,857,846 bytes; SHA256 `672f2a48f393df75b8667d34086e6146ebef6aee6be9a78e69d67f44a3962cf1`. Numerical RMS ~-18.32 dBFS, sample peak ~-3.10 dBFS, circular seam delta near the 9.7th percentile of ordinary adjacent deltas. Real audible mix/loop approval remains in the bundled native QA; no listening or game launch was performed on the developer PC.

@@ -25,6 +25,73 @@ TOOL_IDS = (
 FLEET_IDS = ("g_klasse", "cessna", "unimog", "hovercraft", "ufo")
 HEAT_FLEET = frozenset(("unimog", "hovercraft", "ufo"))
 DEFAULT_PROFILE = Path(__file__).resolve().parents[2] / "assets" / "balancing.toml"
+PLANET_SIZES = ("small", "medium", "large")
+SIZE_RASTERS = (131072, 262144, 1048576)
+
+@dataclass(frozen=True)
+class PlanetSize:
+    key: str
+    version: int
+    radius_m: float
+    face_resolution: int
+    graph_face_side: int
+    village_count: int
+    additional_links: int
+    vegetation_subdivisions: int
+
+    @property
+    def nominal_area(self):
+        return 4 * math.pi * self.radius_m ** 2
+
+    def summary(self):
+        return {**asdict(self), "diameter_m": 2*self.radius_m,
+                "nominal_area_m2": self.nominal_area,
+                "nominal_area_km2": self.nominal_area/1e6,
+                "max_projected_cell_m": 2*self.radius_m/self.face_resolution,
+                "planned_villages_per_nominal_km2": self.village_count/(self.nominal_area/1e6)}
+
+def _integer(row, key, lo, hi, where):
+    value=row.get(key)
+    if type(value) is not int or not lo <= value <= hi:
+        raise ProfileError(f"{where}.{key}: exact bounded integer required")
+    return value
+
+def select_planet_size(data: dict, key: str) -> PlanetSize | None:
+    if key not in PLANET_SIZES:
+        raise ProfileError("Unknown selected planet size")
+    # Absence is an explicit archived profile, not a way to silently construct
+    # a small or large world using the old radius/default economics.
+    if "waldplanet_sizes" not in data:
+        if key != "medium":
+            raise ProfileError("Archived profile has no selectable planet sizes")
+        return None
+    cfg=table(data,"waldplanet_sizes")
+    if set(cfg)!={"version",*PLANET_SIZES} or type(cfg["version"]) is not int or cfg["version"]!=1:
+        raise ProfileError("Unexpected waldplanet_sizes schema")
+    rows=[]
+    for size, raster in zip(PLANET_SIZES,SIZE_RASTERS):
+        row=table(cfg,size,"waldplanet_sizes")
+        where="waldplanet_sizes."+size
+        expected={"radius_m","face_resolution","graph_face_side","village_count","additional_links","vegetation_subdivisions"}
+        if set(row)!=expected:raise ProfileError(where+": exact size terms required")
+        radius=number(row,"radius_m",where,maximum=10000)
+        villages=_integer(row,"village_count",2,128,where)
+        side=_integer(row,"graph_face_side",12,128,where)
+        links=_integer(row,"additional_links",0,villages,where)
+        vegetation=_integer(row,"vegetation_subdivisions",2,32,where)
+        resolution=_integer(row,"face_resolution",raster,raster,where)
+        # Match the frozen native layout's retained metric constants: only
+        # stock size fields vary. This is profile validation, not generation.
+        if not (500<=radius<=10000 and .008<=2*radius/resolution<=.020 and
+                450.<radius*2. and 2.5<=radius/20. and
+                radius/side/2.5<=400. and 2.2<=radius/30. and radius/side>=2*2.2):
+            raise ProfileError(where+": incompatible metric/raster/layout bounds")
+        rows.append(PlanetSize(size,1,radius,resolution,side,villages,links,vegetation))
+    if any(not (a.radius_m<b.radius_m and a.village_count<b.village_count and
+                a.graph_face_side<b.graph_face_side and a.additional_links<=b.additional_links)
+           for a,b in zip(rows,rows[1:])):
+        raise ProfileError("waldplanet_sizes: ordered increasing world and layout dimensions required")
+    return rows[PLANET_SIZES.index(key)]
 
 @dataclass(frozen=True)
 class Tool:
@@ -59,8 +126,9 @@ class Profile:
     fleet: tuple[Fleet, ...]
     robots: tuple[Robot, ...]
     energy_free_players: bool = False
+    planet_size: PlanetSize | None = None
 
-def parse_profile(raw: bytes) -> Profile:
+def parse_profile(raw: bytes, planet_size: str = "medium") -> Profile:
     d = tomllib.loads(raw.decode("utf-8"))
     w, e = table(d, "welt"), table(d, "wirtschaft")
     t, projectiles = table(d, "werkzeuge"), table(d, "projektile")
@@ -129,12 +197,45 @@ def parse_profile(raw: bytes) -> Profile:
             raise ProfileError(key + ": invalid rate")
         kw = number(robot_power, key + "_kw", "waldroboter_strom") if free else None
         robots.append(Robot(key, number(p, "preis", key), rate, kw))
-    nominal_area = 4 * math.pi * number(w, "radius_m", "welt") ** 2
+    size=select_planet_size(d,planet_size)
+    # Historical world geometry remains valid and separately read; every
+    # selected-size scenario uses the actual new frozen recipe radius.
+    legacy_radius=number(w,"radius_m","welt")
+    nominal_area=size.nominal_area if size is not None else 4*math.pi*legacy_radius**2
     if not math.isfinite(nominal_area):
         raise ProfileError("Nominal globe area nonfinite")
     return Profile(hashlib.sha256(raw).hexdigest(), number(e, "startgeld", "wirtschaft"),
                    number(e, "geld_pro_m2", "wirtschaft"), nominal_area, tuple(tools),
-                   tuple(fleet), tuple(robots), free)
+                   tuple(fleet), tuple(robots), free, size)
+
+def size_goal(p: Profile, *, goal_m2: float | None = None, goal_fraction: float | None = None) -> float:
+    if (goal_m2 is None)==(goal_fraction is None):
+        raise ProfileError("Choose exactly one goal: m² or nominal-area fraction")
+    if goal_fraction is not None:
+        if not math.isfinite(goal_fraction) or not 0<goal_fraction<=1:
+            raise ProfileError("Nominal goal fraction must be in (0,1]")
+        goal_m2=p.nominal_area*goal_fraction
+    if goal_m2 is None or not math.isfinite(goal_m2) or not 0<goal_m2<=p.nominal_area:
+        raise ProfileError("Goal must fit the selected nominal sphere")
+    return goal_m2
+
+def size_metadata(p: Profile, goal: float) -> dict:
+    key=p.planet_size.key if p.planet_size else "legacy_medium"
+    geometry=p.planet_size.summary() if p.planet_size else {"key":key,"nominal_area_m2":p.nominal_area}
+    # Fixed endgame rate references normalize the enormous scope difference
+    # without claiming those tools are acquired, robots powered, or the area
+    # actually dry/walkable. Forecast rows separately model capability.
+    rates={"strongest_tool":max(t.rate for t in p.tools),
+           "strongest_heating_vehicle":max(v.rate for v in p.fleet),
+           "one_robot_each_nominal_sum":sum(r.rate for r in p.robots)}
+    return {"planet_size":key,"geometry":geometry,"goal_m2":goal,
+            "goal_nominal_fraction":goal/p.nominal_area,
+            "nominal_area_m2":p.nominal_area,
+            "fixed_rate_references":[{"source":k,"m2_s":v,
+                "ideal_hours_for_goal":goal/v/3600. if v>0 else None}
+                for k,v in rates.items()],
+            "reference_note":"Independent theoretical fixed rates; no purchases, access, travel, downtime or funded robots assumed. Not elapsed playthrough or walkable-area completion."}
+
 
 def forecast(profile: Profile, *, seed: int, players: int, goal: float, strategy: str,
              duty: float, jitter: float, overlap: float, planned: bool, max_hours: float):
@@ -217,9 +318,14 @@ def report(p: Profile, *, seeds: int, goal: float, duty: float, jitter: float, o
                              duty=duty, jitter=jitter, overlap=overlap, planned=planned,
                              max_hours=hours) for s in range(seeds)]
             first = [r["events"][1]["time_s"] for r in runs if len(r["events"]) > 1]
+            reached=[r["seconds"] for r in runs if r["reason"]=="goal"]
+            median_area=statistics.median(r["area_m2"] for r in runs)
             rows.append({"players": players, "strategy": strategy, "runs": seeds,
                          "goal_reached": sum(r["reason"] == "goal" for r in runs),
-                         "median_area_m2": statistics.median(r["area_m2"] for r in runs),
+                         "median_area_m2": median_area,
+                         "median_elapsed_s":statistics.median(r["seconds"] for r in runs),
+                         "goal_reached_time_s":{"min":min(reached),"median":statistics.median(reached),"max":max(reached)} if reached else None,
+                         "median_nominal_fraction":median_area/p.nominal_area,
                          "first_upgrade_s": {"min": min(first), "median": statistics.median(first),
                                              "max": max(first)} if first else None,
                          "first_upgrade_count": len(first),
@@ -254,13 +360,17 @@ def report(p: Profile, *, seeds: int, goal: float, duty: float, jitter: float, o
                             "Research, actual permit/route and checkpoint calibration pending."],
             "profiles": {"tools": [asdict(t) for t in p.tools], "fleet_scenarios": fleet,
                          "robots": [asdict(r) if p.energy_free_players else {"key":r.key,"price":r.price,"rate":r.rate} for r in p.robots]},
+            "selected_world":size_metadata(p,goal),
             "comparisons": rows}
 
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--profile", type=Path, default=DEFAULT_PROFILE)
     cli.add_argument("--seeds", type=int, default=1000)
-    cli.add_argument("--goal-m2", type=float, required=True)
+    cli.add_argument("--planet-size",choices=(*PLANET_SIZES,"all"),default="medium")
+    goals=cli.add_mutually_exclusive_group(required=True)
+    goals.add_argument("--goal-m2", type=float)
+    goals.add_argument("--goal-fraction",type=float,help="Fraction of theoretical nominal sphere, not actual walkable terrain")
     cli.add_argument("--duty", type=float, default=.60)
     cli.add_argument("--jitter", type=float, default=.15)
     cli.add_argument("--overlap", type=float, default=.15)
@@ -268,10 +378,20 @@ def main(argv=None):
     cli.add_argument("--include-planned-tools", action="store_true")
     args = cli.parse_args(argv)
     try:
-        p = parse_profile(args.profile.read_bytes())
-        result = report(p, seeds=args.seeds, goal=args.goal_m2, duty=args.duty,
-                        jitter=args.jitter, overlap=args.overlap, planned=args.include_planned_tools,
-                        hours=args.hours)
+        raw=args.profile.read_bytes()
+        choices=PLANET_SIZES if args.planet_size=="all" else (args.planet_size,)
+        profiles=[parse_profile(raw,size) for size in choices]
+        # Resolve all bounds before running the first cohort (including the
+        # smallest selected sphere in an equal-absolute-area comparison).
+        selected_goals=[size_goal(p,goal_m2=args.goal_m2,goal_fraction=args.goal_fraction) for p in profiles]
+        reports=[report(p,seeds=args.seeds,goal=goal,duty=args.duty,
+                        jitter=args.jitter,overlap=args.overlap,planned=args.include_planned_tools,
+                        hours=args.hours) for p,goal in zip(profiles,selected_goals)]
+        result=reports[0] if len(reports)==1 else {
+            "schema":"forest-m2-size-comparison/1","profile_sha256":profiles[0].digest,
+            "status":"uncalibrated_scenario_not_gameplay_proof",
+            "goal_basis":"same_nominal_fraction" if args.goal_fraction is not None else "same_absolute_m2",
+            "worlds":reports}
     except (OSError, ValueError, ProfileError) as exc:
         cli.error(str(exc))
     print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))

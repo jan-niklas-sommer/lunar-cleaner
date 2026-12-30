@@ -15,7 +15,7 @@ mod compact_frost_codec;
 pub use compact_frost_codec::{decode_compact_frost, encode_compact_frost, MAX_COMPACT_FROST_CODEC_BYTES};
 pub use clear_runs::{ClearRun, ClearSquare};
 pub use tile_store::{CompactFrostLimits, CompactFrostSnapshot, CompactFrostStorage,
-    COMPACT_FROST_SNAPSHOT_VERSION};
+    COMPACT_FROST_SNAPSHOT_VERSION, WIDE_COMPACT_FROST_SNAPSHOT_VERSION, compact_frost_snapshot_version};
 use tile_store::TileStore;
 
 pub const FROST_VERSION: u16 = 1;
@@ -23,8 +23,11 @@ pub const FULL_FROST: u8 = 255;
 const TILE_EDGE: u32 = 16;
 const LEGACY_MAX_FACE_RESOLUTION: u32 = 8192;
 pub const FINE_FROST_VERSION: u16 = 2;
-pub const FINE_FACE_RESOLUTION: u32 = 262144;
-const MAX_FACE_RESOLUTION: u32 = FINE_FACE_RESOLUTION;
+pub const SMALL_FACE_RESOLUTION: u32 = 131_072;
+/// Historic 4km-diameter raster. Preserve its exact save/wire recipe.
+pub const FINE_FACE_RESOLUTION: u32 = 262_144;
+pub const LARGE_FACE_RESOLUTION: u32 = 1_048_576;
+pub const MAX_FACE_RESOLUTION: u32 = LARGE_FACE_RESOLUTION;
 // Fine full-tile markers are cheap, but never enumerate a planetary-scale
 // fine cap or accept an unbounded partial-cell operation.
 const MAX_FINE_BRUSH_TILES: usize = 400_000;
@@ -245,6 +248,14 @@ impl FrostSurface {
     /// Resolution is power-of-two 1..262144; tiles are 16² except on very small
     /// test planets. This bounds indexing while keeping initial memory O(1).
     pub fn new(radius_m: f64, face_resolution: u32) -> Result<Self, String> {
+        // Never reinterpret a new large sparse world as a legacy leaf-map
+        // snapshot or widen acceptance of historical FrostSnapshot bytes.
+        if face_resolution > FINE_FACE_RESOLUTION {
+            return Err("wide frost raster requires explicit compact storage".into());
+        }
+        Self::new_validated_shape(radius_m, face_resolution)
+    }
+    fn new_validated_shape(radius_m: f64, face_resolution: u32) -> Result<Self, String> {
         if !radius_m.is_finite()
             || radius_m <= 0.0
             || !(4.0 * std::f64::consts::PI * radius_m * radius_m).is_finite()
@@ -253,7 +264,13 @@ impl FrostSurface {
             return Err("invalid reference sphere radius".into());
         }
         if !face_resolution.is_power_of_two() || face_resolution > MAX_FACE_RESOLUTION {
-            return Err("face resolution must be a power of two in 1..262144".into());
+            return Err("face resolution must be a power of two in 1..1048576".into());
+        }
+        // The public stored_tiles() contract is usize. Reject a shape that
+        // could not represent a full logical clear count on this target.
+        let tile_side = u64::from(face_resolution / face_resolution.min(TILE_EDGE));
+        if usize::try_from(6 * tile_side * tile_side).is_err() {
+            return Err("frost raster exceeds platform count capacity".into());
         }
         Ok(Self {
             radius_m,
@@ -265,7 +282,7 @@ impl FrostSurface {
     /// Explicit new storage only. The caller must select a matching
     /// compact outer save/replication identity; existing callers stay legacy.
     pub fn new_compact(radius_m: f64, face_resolution: u32) -> Result<Self, String> {
-        let mut result = Self::new(radius_m, face_resolution)?;
+        let mut result = Self::new_validated_shape(radius_m, face_resolution)?;
         let edge = result.tile_edge();
         result.tiles = TileStore::compact(face_resolution / edge, edge)?;
         Ok(result)
@@ -1288,10 +1305,10 @@ impl FrostSurface {
             if !self.collect_budgeted_candidates(center,chord,&mut candidates,MAX_FINE_BRUSH_TILES){
                 return Err("budgeted frost brush exceeds sparse tile work cap".into());
             }
-            let bounded_wide = if !whole_cap && self.face_resolution == FINE_FACE_RESOLUTION {
+            let bounded_wide = if !whole_cap && self.face_resolution >= SMALL_FACE_RESOLUTION {
                 // Existing valid partial strokes retain the original eager
                 // preflight+cache path. Only previously rejected wide partial
-                // operations on this exact fine field get a bounded frontier.
+                // operations on these metric-fine fields get a bounded frontier.
                 self.check_scan_work(&candidates, false).is_err()
             } else {
                 self.check_scan_work(&candidates, whole_cap)?;
@@ -1449,7 +1466,7 @@ impl FrostSurface {
     }
     pub fn from_compact_snapshot(snapshot: CompactFrostSnapshot, limits: CompactFrostLimits) -> Result<Self, String> {
         // Same physical radius/resolution validation as legacy.
-        let mut result = Self::new(snapshot.radius_m, snapshot.face_resolution)?;
+        let mut result = Self::new_validated_shape(snapshot.radius_m, snapshot.face_resolution)?;
         result.tiles = TileStore::restore_compact(snapshot, limits)?;
         Ok(result)
     }
@@ -2261,22 +2278,62 @@ mod tests {
         assert_eq!(compact.compact_storage().unwrap().clear_runs,6);
     }
 
+    /// E289: every actual selected physical profile has the same 11.28cm
+    /// breath diameter and m² receipt semantics, including seams/corners.
+    #[test]
+    fn compact_planet_profiles_preserve_metric_breath_and_replay_identity() {
+        let profiles = [(1000., SMALL_FACE_RESOLUTION), (2000., FINE_FACE_RESOLUTION),
+            (6250., LARGE_FACE_RESOLUTION)];
+        let breath_radius=(0.01/std::f64::consts::PI).sqrt();
+        for (radius,res) in profiles {
+            let edge=2.*radius/f64::from(res);
+            assert!((0.01..0.02).contains(&edge));
+            for dir in [DVec3::X, DVec3::new(1.,1.,0.), DVec3::ONE] {
+                let mut host=FrostSurface::new_compact(radius,res).unwrap();
+                let mut guest=host.clone();
+                assert_eq!(host.stored_tiles(),0);
+                assert_eq!(host.allocated_frost_bytes(),0);
+                let (d,before)=host.apply_budgeted_disc_with_before(dir,breath_radius,0.01).unwrap();
+                assert!((0.0099..=0.01).contains(&d.newly_thawed_m2));
+                assert_eq!(d.version,FINE_FROST_VERSION);
+                assert_eq!(host.frost_at(dir),Some(0));
+                assert!(host.stored_tiles()<=16&&host.allocated_frost_bytes()<=4096);
+                verify_before(&guest,&host,&d,&before);
+                close(host.thawed_area_m2(),d.newly_thawed_m2);
+                guest.merge_delta(&d).unwrap(); guest.merge_delta(&d).unwrap();
+                let limits=CompactFrostLimits{clear_runs:64,mixed_tiles:64,mixed_bytes:64*256};
+                assert_eq!(guest.compact_snapshot(limits).unwrap(),host.compact_snapshot(limits).unwrap());
+                let encoded=encode_compact_frost(&host,limits,MAX_COMPACT_FROST_CODEC_BYTES).unwrap();
+                let restored=decode_compact_frost(&encoded,radius,res,limits,MAX_COMPACT_FROST_CODEC_BYTES).unwrap();
+                host.validate_compact_successor(&restored).unwrap();
+                restored.validate_compact_successor(&host).unwrap();
+                assert_eq!(host.apply_budgeted_disc(dir,breath_radius,0.01).unwrap().newly_thawed_m2,0.);
+                let foreign=if res==SMALL_FACE_RESOLUTION {(2000.,FINE_FACE_RESOLUTION)} else {(1000.,SMALL_FACE_RESOLUTION)};
+                assert!(FrostSurface::new_compact(foreign.0,foreign.1).unwrap().merge_delta(&d).is_err());
+                assert!(decode_compact_frost(&encoded,foreign.0,foreign.1,limits,MAX_COMPACT_FROST_CODEC_BYTES).is_err());
+            }
+        }
+        assert!(FrostSurface::new(6250.,LARGE_FACE_RESOLUTION).is_err());
+        assert!(FrostSurface::new_compact(6250.,2*LARGE_FACE_RESOLUTION).is_err());
+    }
+
     #[test]
     fn compact_fine_full_planet_restores_without_expansion() {
-        let side=FINE_FACE_RESOLUTION/TILE_EDGE;
-        let count=side*side;
+        for (radius,res) in [(1000.,SMALL_FACE_RESOLUTION),(2000.,FINE_FACE_RESOLUTION),(6250.,LARGE_FACE_RESOLUTION)] {
+        let side=res/TILE_EDGE;
+        let count=u64::from(side)*u64::from(side);
         let snapshot=CompactFrostSnapshot{
-            version:COMPACT_FROST_SNAPSHOT_VERSION,radius_m:2000.,face_resolution:FINE_FACE_RESOLUTION,
+            version:compact_frost_snapshot_version(res),radius_m:radius,face_resolution:res,
             clear_runs:FrostFace::ALL.map(|face|ClearRun{face,start_morton:0,end_morton_exclusive:count}).to_vec(),
             mixed_tiles:Vec::new(),
         };
         let limits=CompactFrostLimits{clear_runs:6,mixed_tiles:0,mixed_bytes:0};
         let mut s=FrostSurface::from_compact_snapshot(snapshot.clone(),limits).unwrap();
-        assert_eq!(s.compact_storage().unwrap().clear_tiles,1_610_612_736);
+        assert_eq!(s.compact_storage().unwrap().clear_tiles,6*count);
         assert_eq!(s.compact_clear_squares().unwrap().count(),6);
         assert_eq!(s.compact_mixed_rows().unwrap().count(),0);
         assert_eq!(s.allocated_frost_bytes(),0);
-        assert_eq!(s.stored_tiles(),1_610_612_736);
+        assert_eq!(u64::try_from(s.stored_tiles()).unwrap(),6*count);
         assert_eq!(s.compact_snapshot(limits).unwrap(),snapshot);
         assert!(s.try_legacy_snapshot().is_err());
         assert_eq!(s.first_compact_uncovered(None),Ok(None));
@@ -2290,11 +2347,12 @@ mod tests {
         let total=s.total_area_m2();
         for budget in [100.,total]{
             let(delta,before)=s.apply_budgeted_disc_with_before(DVec3::X,
-                2000.*std::f64::consts::PI,budget).unwrap();
+                radius*std::f64::consts::PI,budget).unwrap();
             assert!(delta.changed_tiles.is_empty()&&before.is_empty());
             assert_eq!((delta.changed_cells,delta.newly_thawed_m2),(0,0.));
         }
         assert_eq!(s.compact_snapshot(limits).unwrap(),snapshot);
+        }
     }
 
     #[test]

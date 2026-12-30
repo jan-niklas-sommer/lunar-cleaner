@@ -9,6 +9,17 @@ use std::collections::BTreeMap;
 /// Storage format version, deliberately separate from the existing scalar
 /// V1/V2 FrostSnapshot/ThawDelta versions and outer authenticated profile.
 pub const COMPACT_FROST_SNAPSHOT_VERSION: u16 = 1;
+/// Explicit version for resolutions whose complete-face run cannot be
+/// represented by a 32-bit exclusive Morton endpoint.
+pub const WIDE_COMPACT_FROST_SNAPSHOT_VERSION: u16 = 2;
+
+pub const fn compact_frost_snapshot_version(resolution: u32) -> u16 {
+    if resolution > super::FINE_FACE_RESOLUTION {
+        WIDE_COMPACT_FROST_SNAPSHOT_VERSION
+    } else {
+        COMPACT_FROST_SNAPSHOT_VERSION
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CompactFrostSnapshot {
@@ -38,7 +49,7 @@ pub struct CompactFrostStorage {
 #[derive(Clone, Debug)]
 pub(super) struct CompactTiles {
     clear: ClearRuns,
-    mixed: BTreeMap<(FrostFace, u32), FrostTileState>,
+    mixed: BTreeMap<(FrostFace, u64), FrostTileState>,
     mixed_len: usize,
 }
 
@@ -321,7 +332,7 @@ impl TileStore {
         // New format deliberately keeps existing sorted FrostTileKey leaves.
         mixed_tiles.sort_unstable_by_key(|t| t.key);
         Ok(CompactFrostSnapshot {
-            version: COMPACT_FROST_SNAPSHOT_VERSION,
+            version: compact_frost_snapshot_version(face_resolution),
             radius_m,
             face_resolution,
             clear_runs: c.clear.rows().collect(),
@@ -336,7 +347,7 @@ impl TileStore {
         snapshot: CompactFrostSnapshot,
         limits: CompactFrostLimits,
     ) -> Result<Self, &'static str> {
-        if snapshot.version != COMPACT_FROST_SNAPSHOT_VERSION {
+        if snapshot.version != compact_frost_snapshot_version(snapshot.face_resolution) {
             return Err("unsupported compact frost snapshot version");
         }
         let res = snapshot.face_resolution;

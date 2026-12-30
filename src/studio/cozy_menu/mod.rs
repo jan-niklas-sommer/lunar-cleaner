@@ -71,6 +71,8 @@ impl Art {
 pub enum Page {
     #[default]
     Home,
+    // Optional native selected-world creation. Studio/legacy opens Solo as before.
+    NewWorld,
     Continue,
     Invite,
     Settings,
@@ -126,6 +128,35 @@ pub struct ForestBookAccess {
     pub fresh_host:ForestFreshRole,
     pub can_join_file: bool,
     pub busy: bool,
+}
+/// Presentation-only E289 DTO. The actual native profile owner supplies
+/// the selected size and its three validated physical dimensions, never the
+/// Studio UI or guest. This resource is absent on historical/studio routes.
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub enum ForestPlanetSize {Small,#[default] Medium,Large}
+impl ForestPlanetSize{
+    pub const ALL:[Self;3]=[Self::Small,Self::Medium,Self::Large];
+    pub const fn index(self)->usize{match self{Self::Small=>0,Self::Medium=>1,Self::Large=>2}}
+    fn label(self,lang:Language)->&'static str{match self{
+        Self::Small=>lang.text("Klein","Small"),Self::Medium=>lang.text("Mittel","Medium"),Self::Large=>lang.text("Groß","Large"),
+    }}
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct ForestSizeDimensions{pub diameter_m:u32,pub area_m2:u64}
+#[derive(Resource,Clone,Copy,Debug,PartialEq,Eq)]
+pub struct ForestSizeRead{
+    pub selected:ForestPlanetSize,pub can_choose:bool,
+    /// Small, Medium, Large, from the actual configured physical profiles.
+    pub dimensions:[ForestSizeDimensions;3],
+}
+impl ForestSizeRead{
+    pub fn valid(self)->bool{
+        self.dimensions.iter().all(|d|d.diameter_m>0&&d.area_m2>0)&&self.dimensions.windows(2)
+            .all(|p|p[0].diameter_m<p[1].diameter_m&&p[0].area_m2<p[1].area_m2)
+    }
+}
+fn may_open_creation(role:ForestFreshRole,size:Option<ForestSizeRead>)->bool{
+    role.ready()||role==ForestFreshRole::Occupied&&size.is_some_and(|r|r.valid()&&r.can_choose)
 }
 /// Only actual applied graphics profile and master gain, supplied by the
 /// existing native visual/audio owner. Absent in the isolated Studio proof.
@@ -247,6 +278,7 @@ pub enum ForestBookIntent {
     SetAudioGroup { group:ForestAudioGroup, percent:u8 },
     SetVisorFrost(bool),
     SetLanguage(Language),
+    SelectPlanetSize(ForestPlanetSize),
     Industry {world_epoch:u64,world_profile:u64,command:ForestIndustryCommand},
 }
 /// Native production action DTO, never a quote, debit, placement or authority.
@@ -318,6 +350,7 @@ pub struct FieldState {
     code: String,
     drawn: Option<Page>,
     drawn_access: Option<ForestBookAccess>,
+    drawn_size: Option<ForestSizeRead>,
     drawn_settings: Option<ForestBookSettings>,
     drawn_audio: Option<ForestBookAudio>,
     drawn_language: Option<Language>,
@@ -334,6 +367,8 @@ pub struct FieldState {
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Solo,
+    StartSolo,
+    SelectPlanetSize(ForestPlanetSize),
     Host,
     Invite,
     Settings,
@@ -575,6 +610,28 @@ fn action_sized(
     c.entity(ring).insert((Ring(e), Visibility::Hidden));
     e
 }
+fn planet_size_rows(c:&mut Commands,p:Entity,a:&Art,read:ForestSizeRead,lang:Language,
+    y:f32,step:f32,height:f32,buttons:&mut Vec<(Action,Entity)>){
+    if !read.valid(){
+        text(c,p,a,lang.text("Weltgrößen nicht verfügbar.","Planet sizes unavailable."),83.,y+15.,420.,22.,true,RUST);
+        return;
+    }
+    for (i,size) in ForestPlanetSize::ALL.into_iter().enumerate(){
+        let selected=size==read.selected;
+        let label=if selected{format!("{} · {}",size.label(lang),lang.text("Ausgewählt","Selected"))}
+            else{size.label(lang).to_owned()};
+        let key=Action::SelectPlanetSize(size);
+        let e=action_sized(c,p,a,key,&label,"icon-solo",y+i as f32*step,selected,i as i32,height);
+        let d=read.dimensions[size.index()];
+        let number=|n:f64,precision:usize|{let v=format!("{n:.precision$}");if lang==Language::De{v.replace('.',",")}else{v}};
+        let details=format!("{} km {}  ·  {} km²",number(f64::from(d.diameter_m)/1000.,1),
+            lang.text("Durchmesser","diameter"),number(d.area_m2 as f64/1_000_000.,2));
+        text(c,e,a,&details,76.,height-22.,338.,15.,false,SECONDARY);
+        c.entity(e).insert(Name::new(format!("{label}: {details}")));
+        if read.can_choose{buttons.push((key,e));}
+        else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
+    }
+}
 /// Small adjustment buttons use the same paper art, focus, Activate and
 /// disabled handling as every other existing fieldbook button.
 fn audio_adjust(c:&mut Commands,p:Entity,a:&Art,key:Action,name:&str,x:f32,y:f32,raise:bool,order:i32,enabled:bool)->Entity {
@@ -787,6 +844,7 @@ fn activated(
     mut state: ResMut<FieldState>,
     data: Res<BookData>,
     access: Option<Res<ForestBookAccess>>,
+    sizes:Option<Res<ForestSizeRead>>,
     settings: Option<Res<ForestBookSettings>>,
     audio: Option<Res<ForestBookAudio>>,
     language:Option<Res<ForestBookLanguage>>,
@@ -798,11 +856,24 @@ fn activated(
         return;
     }
     let Ok(a) = btn.get(ev.entity) else { return };
+    let size_read=sizes.as_deref().copied().filter(|_|access.is_some());
     match *a {
-        Action::Solo if access.as_ref().is_none_or(|a|a.fresh_solo.ready()) => {
+        Action::Solo if access.as_ref().is_none_or(|a|may_open_creation(a.fresh_solo,size_read)) => {
+            if size_read.is_some(){visit(&mut state,Page::NewWorld,*a);}
+            else{intents.write(FieldIntent::StartSolo);}
+        }
+        Action::StartSolo if state.page==Page::NewWorld&&access.as_ref().is_some_and(|a|a.fresh_solo.ready())
+            &&size_read.is_some_and(ForestSizeRead::valid)=>{
             intents.write(FieldIntent::StartSolo);
         }
-        Action::Host if access.as_ref().is_none_or(|a|a.fresh_host.ready()) => visit(&mut state, Page::Host, *a),
+        Action::SelectPlanetSize(size) if matches!(state.page,Page::NewWorld|Page::Host)
+            &&size_read.is_some_and(|r|r.valid()&&r.can_choose&&r.selected!=size)=>{
+            // No local selection or optimistic display. The owner validates
+            // this typed intent against the currently admitted whole world.
+            state.restore=Some(*a);
+            forest.write(ForestBookIntent::SelectPlanetSize(size));
+        }
+        Action::Host if access.as_ref().is_none_or(|a|may_open_creation(a.fresh_host,size_read)) => visit(&mut state, Page::Host, *a),
         Action::Invite if access.as_ref().is_none_or(|a|a.can_join_file) => visit(&mut state, Page::Invite, *a),
         Action::Settings => visit(&mut state, Page::Settings, *a),
         Action::Audio if access.is_some()&&state.page==Page::Settings&&audio.as_ref().is_some_and(|r|r.valid()) => visit(&mut state,Page::Audio,*a),
@@ -910,7 +981,8 @@ fn activated(
             state.restore = Some(*a);
             state.notice.clear();
         }
-        Action::StartHost if access.as_ref().is_none_or(|a|a.fresh_host.ready()) => {
+        Action::StartHost if state.page==Page::Host&&access.as_ref().is_none_or(|a|a.fresh_host.ready())
+            &&size_read.is_none_or(ForestSizeRead::valid) => {
             if let Some(port) = port_number(&state.port) {
                 intents.write(FieldIntent::Host { port });
             }
@@ -987,6 +1059,7 @@ fn rebuild(
     server: Res<AssetServer>,
     mut focus: ResMut<InputFocus>,
     access: Option<Res<ForestBookAccess>>,
+    sizes:Option<Res<ForestSizeRead>>,
     settings: Option<Res<ForestBookSettings>>,
     audio: Option<Res<ForestBookAudio>>,
     language:Option<Res<ForestBookLanguage>>,
@@ -1003,6 +1076,8 @@ fn rebuild(
         return;
     }
     let actual_access=access.as_ref().map(|a|**a);
+    let actual_size=sizes.as_deref().copied().filter(|_|actual_access.is_some());
+    let size_changed=matches!(s.page,Page::Home|Page::NewWorld|Page::Host)&&s.drawn_size!=actual_size;
     let actual_settings=settings.as_ref().map(|v|**v);
     let actual_audio=audio.as_ref().map(|v|**v).filter(|v|v.valid());
     let audio_presence_changed=s.drawn_audio.is_some()!=actual_audio.is_some();
@@ -1010,11 +1085,11 @@ fn rebuild(
     let lang=actual_language.unwrap_or_default();
     let language_changed=s.drawn_language!=actual_language;
     let home_access_changed=s.page==Page::Home&&s.drawn_access!=actual_access;
-    let previous_action=if language_changed||home_access_changed||s.page==Page::Audio&&audio_presence_changed{focus.get().and_then(|e|old_action.get(e).ok()).copied()}else{None};
+    let previous_action=if language_changed||home_access_changed||size_changed||s.page==Page::Audio&&audio_presence_changed{focus.get().and_then(|e|old_action.get(e).ok()).copied()}else{None};
     let actual_journal=journal.as_deref().map(|j|j.rows.iter().take(8).map(|(label,_)|label.clone()).collect::<Vec<_>>());
     let actual_industry=industry.as_deref().map(|j|(j.world,j.options.get(s.industry_index.min(j.options.len().saturating_sub(1)))
         .map(|o|(o.command,o.title.clone(),o.enabled)),j.options.len()>1));
-    let changed=language_changed||s.drawn_access!=actual_access
+    let changed=language_changed||s.drawn_access!=actual_access||size_changed
         || (s.page==Page::Settings && (s.drawn_settings!=actual_settings||audio_presence_changed))
         || (s.page==Page::Audio && audio_presence_changed)
         || (s.page==Page::Journal && s.drawn_journal!=actual_journal)
@@ -1024,6 +1099,7 @@ fn rebuild(
     }
     s.drawn = Some(s.page);
     s.drawn_access=actual_access;
+    s.drawn_size=actual_size;
     s.drawn_settings=actual_settings;
     s.drawn_audio=actual_audio;
     s.drawn_language=actual_language;
@@ -1063,6 +1139,9 @@ fn rebuild(
             lang.text("Aufbrechen. Auftauen. Zusammen.","Explore. Thaw. Together."),
             Action::Solo,
         ),
+        Page::NewWorld => ("12",lang.text("Neue Welt","New world"),
+            lang.text("Wie groß soll deine Expedition werden?","How big will your expedition be?"),
+            actual_size.map_or(Action::Back,|r|Action::SelectPlanetSize(r.selected))),
         Page::Continue => ("10",lang.text("Fortsetzen","Continue"),
             lang.text("Welchen Spielstand möchtest du fortsetzen?","Which saved world would you like to continue?"),Action::ContinueSolo),
         Page::Invite => (
@@ -1083,7 +1162,7 @@ fn rebuild(
             "04",
             lang.text("Funkstation","Radio room"),
             lang.text("Eine Einladung für deinen Mitspieler.","An invitation for your teammate."),
-            Action::StartHost,
+            actual_size.map_or(Action::StartHost,|r|Action::SelectPlanetSize(r.selected)),
         ),
         Page::Pause => (
             "05",
@@ -1147,8 +1226,8 @@ fn rebuild(
         return;
     }
     let initial = if s.page==Page::Home {
-        access.as_ref().map_or(first,|a|if a.can_continue{Action::Continue}else if a.fresh_solo.ready(){Action::Solo}
-            else if a.fresh_host.ready(){Action::Host}else if a.can_join_file{Action::Invite}else{Action::Settings})
+        access.as_ref().map_or(first,|a|if a.can_continue{Action::Continue}else if may_open_creation(a.fresh_solo,actual_size){Action::Solo}
+            else if may_open_creation(a.fresh_host,actual_size){Action::Host}else if a.can_join_file{Action::Invite}else{Action::Settings})
     }else{first};
     let restore = s.restore.take().or(previous_action).unwrap_or(initial);
     let mut buttons = vec![];
@@ -1158,10 +1237,12 @@ fn rebuild(
             if let Some(access) = access.as_ref() {
                 for (i,(key,label,icon,enabled,reason)) in [
                     (Action::Continue, lang.text("Fortsetzen","Continue"), "icon-back", access.can_continue,None),
-                    (Action::Solo, lang.text("Neue Welt","New world"), "icon-solo", access.fresh_solo.ready(),
-                        if access.fresh_solo==ForestFreshRole::Unsupported{Some(lang.text("Nur Host und Gast","Host and guest only"))}else{access.fresh_solo.reason(lang)}),
-                    (Action::Host, lang.text("Runde hosten","Host a world"), "icon-duo", access.fresh_host.ready(),
-                        if access.fresh_host==ForestFreshRole::Unsupported{Some(lang.text("Nur lokales Solo","Local solo only"))}else{access.fresh_host.reason(lang)}),
+                    (Action::Solo, lang.text("Neue Welt","New world"), "icon-solo", may_open_creation(access.fresh_solo,actual_size),
+                        if access.fresh_solo==ForestFreshRole::Unsupported{Some(lang.text("Nur Host und Gast","Host and guest only"))}
+                        else if access.fresh_solo==ForestFreshRole::Occupied&&may_open_creation(access.fresh_solo,actual_size){Some(lang.text("Andere Größe wählen","Choose another size"))}else{access.fresh_solo.reason(lang)}),
+                    (Action::Host, lang.text("Runde hosten","Host a world"), "icon-duo", may_open_creation(access.fresh_host,actual_size),
+                        if access.fresh_host==ForestFreshRole::Unsupported{Some(lang.text("Nur lokales Solo","Local solo only"))}
+                        else if access.fresh_host==ForestFreshRole::Occupied&&may_open_creation(access.fresh_host,actual_size){Some(lang.text("Andere Größe wählen","Choose another size"))}else{access.fresh_host.reason(lang)}),
                     (Action::Invite, lang.text("Beitreten","Join"), "icon-duo", access.can_join_file,None),
                     (Action::Settings, lang.text("Einstellungen","Settings"), "icon-settings", true,None),
                 ].into_iter().enumerate() {
@@ -1202,6 +1283,22 @@ fn rebuild(
                 ));
             }
             }
+        }
+        Page::NewWorld=>{
+            if let Some(read)=actual_size{
+                planet_size_rows(&mut c,p,&a,read,lang,239.,65.,60.,&mut buttons);
+                text(&mut c,p,&a,lang.text("Klein für kurze Expeditionen. Groß für lange Abenteuer.",
+                    "Small for short expeditions. Large for long adventures."),82.,441.,430.,18.,false,SECONDARY);
+                let note=access.as_ref().and_then(|a|a.fresh_solo.reason(lang));
+                text(&mut c,p,&a,note.unwrap_or(lang.text("Werkzeugleistung und Preise ändern sich nicht.",
+                    "Tool power and prices stay the same.")),82.,482.,430.,17.,note.is_some(),if note.is_some(){RUST}else{SECONDARY});
+            }else{
+                text(&mut c,p,&a,lang.text("Weltgrößen nicht verfügbar.","Planet sizes unavailable."),82.,264.,430.,24.,true,RUST);
+            }
+            let enabled=access.as_ref().is_some_and(|a|a.fresh_solo.ready())&&actual_size.is_some_and(ForestSizeRead::valid);
+            let e=action_sized(&mut c,p,&a,Action::StartSolo,lang.text("Welt erstellen","Create world"),"icon-solo",522.,enabled,3,56.);
+            if enabled{buttons.push((Action::StartSolo,e));}else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
+            buttons.push((Action::Back,action_sized(&mut c,p,&a,Action::Back,lang.text("Zurück","Back"),"icon-back",582.,false,4,52.)));
         }
         Page::Continue=>{
             let enabled=access.as_ref().is_some_and(|a|a.continue_choice.is_some());
@@ -1368,6 +1465,22 @@ fn rebuild(
                     83.,292.,420.,24.,true,SECONDARY);
             }
             buttons.push((Action::Back,action_sized(&mut c,p,&a,Action::Back,lang.text("Zurück","Back"),"icon-back",573.,false,12,52.)));
+        }
+        Page::Host if actual_size.is_some()=>{
+            let read=actual_size.expect("selected native size read");
+            planet_size_rows(&mut c,p,&a,read,lang,230.,60.,56.,&mut buttons);
+            let port=edit(&mut c,p,&a,
+                lang.text("Lokaler Port · leer für automatische Wahl","Local port · blank for automatic selection"),&s.port,410.,false);
+            c.entity(port).remove::<Address>().insert((Port,TabIndex(3)));
+            let host_allowed=access.as_ref().is_some_and(|a|a.fresh_host.ready())&&read.valid();
+            if !host_allowed{c.entity(port).remove::<TabIndex>();}
+            else if !read.can_choose{field_focus=Some(port);}
+            let hint=text(&mut c,p,&a,lang.text("0 wählt einen freien Port.","0 selects an available port."),82.,502.,432.,17.,false,SECONDARY);
+            c.entity(hint).insert(Hint);
+            let start=action_sized(&mut c,p,&a,Action::StartHost,lang.text("Runde öffnen","Open world"),"icon-duo",528.,host_allowed,4,53.);
+            if host_allowed{buttons.push((Action::StartHost,start));}
+            else{c.entity(start).insert(InteractionDisabled).remove::<TabIndex>();}
+            buttons.push((Action::Back,action_sized(&mut c,p,&a,Action::Back,lang.text("Zurück","Back"),"icon-back",585.,false,5,50.)));
         }
         Page::Host => {
             image(&mut c, p, &a, "postcard-radio", 76., 235., 438., 123.);
@@ -1776,6 +1889,7 @@ fn validate(
     port: Query<&EditableText, With<Port>>,
     data: Res<BookData>,
     access: Option<Res<ForestBookAccess>>,
+    sizes:Option<Res<ForestSizeRead>>,
     language:Option<Res<ForestBookLanguage>>,
     mut hints: Query<(&mut Text, &mut TextColor), With<Hint>>,
     mut err: Query<&mut Visibility, With<ErrRing>>,
@@ -1809,7 +1923,9 @@ fn validate(
                 s.port = v;
             }
         }
-        let host_allowed=access.as_ref().is_none_or(|a|a.fresh_host.ready());
+        let size_read=sizes.as_deref().copied().filter(|_|access.is_some());
+        let host_allowed=access.as_ref().is_none_or(|a|a.fresh_host.ready())&&size_read.is_none_or(ForestSizeRead::valid);
+        let start_tab=if size_read.is_some(){4}else{1};
         let valid = host_allowed && port_number(&s.port).is_some() && !access.as_ref().is_some_and(|a| a.busy);
         for (mut h, mut color) in &mut hints {
             let msg = if !host_allowed {
@@ -1829,7 +1945,7 @@ fn validate(
                 if valid {
                     c.entity(e)
                         .remove::<InteractionDisabled>()
-                        .insert(TabIndex(1));
+                        .insert(TabIndex(start_tab));
                 } else {
                     c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();
                 }
@@ -2051,5 +2167,31 @@ mod tests {
         assert!(!draft_ready(&s, &d));
         assert_eq!(port_number(""), Some(0));
         assert_eq!(port_number("65536"), None);
+    }
+}
+
+
+#[cfg(test)]
+mod e289_size_menu_contract_tests{
+    use super::*;
+    #[test]
+    fn native_size_navigation_offers_occupied_slots_without_optimistic_selection(){
+        let read=ForestSizeRead{selected:ForestPlanetSize::default(),can_choose:true,dimensions:[
+            ForestSizeDimensions{diameter_m:2000,area_m2:12_566_371},
+            ForestSizeDimensions{diameter_m:4000,area_m2:50_265_482},
+            ForestSizeDimensions{diameter_m:12500,area_m2:490_873_852},
+        ]};
+        assert_eq!(read.selected,ForestPlanetSize::Medium);
+        assert!(read.valid());
+        assert!(may_open_creation(ForestFreshRole::Occupied,Some(read)));
+        assert!(!may_open_creation(ForestFreshRole::Unsupported,Some(read)));
+        assert!(!may_open_creation(ForestFreshRole::Occupied,None));
+        assert!(!may_open_creation(ForestFreshRole::Occupied,Some(ForestSizeRead{can_choose:false,..read})));
+        let mut state=FieldState::default();visit(&mut state,Page::NewWorld,Action::Solo);
+        assert_eq!(state.page,Page::NewWorld);
+        go_back(&mut state);assert_eq!((state.page,state.restore),(Page::Home,Some(Action::Solo)));
+        let intent=ForestBookIntent::SelectPlanetSize(ForestPlanetSize::Large);
+        assert_eq!(intent,ForestBookIntent::SelectPlanetSize(ForestPlanetSize::Large));
+        assert_eq!(read.selected,ForestPlanetSize::Medium);
     }
 }

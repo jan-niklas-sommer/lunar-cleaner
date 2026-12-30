@@ -9,6 +9,7 @@ use crate::{
         ConsumedServiceGrant,InstalledServiceGrant,PowerDeliveryRead,StoragePowerSnapshot,GeneratorDeliveryRead,
         gas_generator::FrozenGasGeneratorTerms,generator_power::GeneratorPowerSnapshot},
     replica::WorldIdentity,
+    global_save_adapter::{GlobalSaveProfile,planet_size::PlanetSizeProfile},
     save::ForestWorldIdentity,
     thaw::{FINE_FACE_RESOLUTION, FrostCell, FrostSurface, ThawDelta},
 };
@@ -104,6 +105,11 @@ impl IndustryDebitQuote {
 pub trait IndustryAuthority {
     fn world_identity(&self) -> WorldIdentity;
     fn forest_identity(&self) -> &ForestWorldIdentity;
+    /// Exact profile of the already validated owner/restore context.
+    /// Existing detached legacy fixtures without this reader remain fine-raster
+    /// only. A selected E289 source must return the actual immutable profile,
+    /// never infer it from radius or trust an arbitrary FrostSurface alone.
+    fn frozen_world_profile(&self)->Option<&GlobalSaveProfile>{None}
     /// Outer validated checkpoint/source frontier, not a render frame count.
     fn confirmed_frontier(&self) -> u64;
     fn frost(&self) -> &FrostSurface;
@@ -188,12 +194,25 @@ pub struct IndustryFrame {
 pub struct IndustryState {
     world: WorldIdentity,
     forest: ForestWorldIdentity,
+    selected_size:Option<PlanetSizeProfile>,
     settings: IndustrySettings,
     supply: GlobalSupply,
     robots: GlobalAutomation,
     order_frontier: [Option<u32>; 2],
     last_tick: Option<u64>,
     faulted: bool,
+}
+/// Bind exact selected geometry; a legacy owner is limited to the original
+/// fine raster even when its radius differs. Admission does not hash/generate
+/// a second world each tick: the outer owner already froze the real profile.
+fn industry_geometry(owner:&impl IndustryAuthority,forest:&ForestWorldIdentity)->Result<Option<PlanetSizeProfile>,String>{
+    let frost=owner.frost();
+    if frost.radius_m().to_bits()!=forest.radius_m.to_bits(){return Err("foreign industry Frost radius".into());}
+    match owner.frozen_world_profile(){
+        Some(profile) if profile.identity()==forest&&profile.matches_frost_geometry(frost)=>Ok(profile.selected_size()),
+        None if frost.face_resolution()==FINE_FACE_RESOLUTION=>Ok(None),
+        _=>Err("foreign industry Frost raster or selected world profile".into()),
+    }
 }
 impl IndustryState {
     pub fn new(settings: IndustrySettings, owner: &impl IndustryAuthority) -> Result<Self, String> {
@@ -207,14 +226,12 @@ impl IndustryState {
         let forest = owner.forest_identity().clone();
         forest.validate()?;
         let frost = owner.frost();
-        if world.epoch == 0 || world.profile == 0
-            || frost.radius_m().to_bits() != forest.radius_m.to_bits()
-            || frost.face_resolution() != FINE_FACE_RESOLUTION
-        {
+        if world.epoch == 0 || world.profile == 0 {
             return Err("industry requires actual ForestSurfaceV1 world/profile identity".into());
         }
+        let selected_size=industry_geometry(owner,&forest)?;
         Ok(Self {
-            world, forest,
+            world, forest,selected_size,
             settings: settings.clone(),
             supply: GlobalSupply::new_with_generator(settings.supply,frost.radius_m(),settings.generator)?,
             robots: GlobalAutomation::new(settings.robots, frost)?,
@@ -224,8 +241,7 @@ impl IndustryState {
     fn check_owner(&self, owner: &impl IndustryAuthority) -> Result<(), String> {
         if self.faulted || self.robots.faulted() || self.world != owner.world_identity()
             || &self.forest != owner.forest_identity()
-            || owner.frost().radius_m().to_bits() != self.forest.radius_m.to_bits()
-            || owner.frost().face_resolution() != FINE_FACE_RESOLUTION
+            || industry_geometry(owner,&self.forest).ok()!=Some(self.selected_size)
         {
             return Err("foreign or faulted industry authority".into());
         }

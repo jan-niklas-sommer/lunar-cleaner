@@ -29,7 +29,7 @@ pub(super) fn allowed(
     if legacy_trees&&world
         .woody
         .iter()
-        .any(|tree| tree.distance_squared(q) * RADIUS.powi(2) < half.powi(2))
+        .any(|tree| tree.distance_squared(q) * world.terrain.radius_m().powi(2) < half.powi(2))
     {
         return false;
     }

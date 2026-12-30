@@ -6,14 +6,16 @@ use super::{FrostFace, FrostTileKey};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Fine frost uses 262144 cells/face with 16-cell tiles.
-const MAX_TILE_SIDE: u32 = 16384;
+/// Large frost uses 1048576 cells/face with 16-cell tiles.
+/// All 16-bit tile coordinates have valid u32 Morton codes, but an exclusive
+/// whole-face endpoint is 2^32, so range arithmetic must be u64.
+const MAX_TILE_SIDE: u32 = 65536;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ClearRun {
     pub face: FrostFace,
-    pub start_morton: u32,
-    pub end_morton_exclusive: u32,
+    pub start_morton: u64,
+    pub end_morton_exclusive: u64,
 }
 
 /// A Morton-aligned square of exactly `span * span` cleared tiles. Disjoint
@@ -29,7 +31,7 @@ pub struct ClearSquare {
 #[derive(Clone, Debug)]
 pub struct ClearRuns {
     side: u32,
-    runs: BTreeMap<(FrostFace, u32), u32>,
+    runs: BTreeMap<(FrostFace, u64), u64>,
     // Cached exact count of the very same intervals, not a second frost view.
     tile_count: u64,
 }
@@ -55,8 +57,8 @@ impl ClearRuns {
     pub fn tile_count(&self) -> u64 {
         self.tile_count
     }
-    fn face_end(&self) -> u32 {
-        self.side * self.side
+    fn face_end(&self) -> u64 {
+        u64::from(self.side) * u64::from(self.side)
     }
 
     /// Reject malformed or noncanonical rows before allocating any map nodes.
@@ -95,7 +97,7 @@ impl ClearRuns {
             }) {
                 return Err("clear runs not canonical");
             }
-            count += u64::from(row.end_morton_exclusive - row.start_morton);
+            count += row.end_morton_exclusive - row.start_morton;
             previous = Some(*row);
         }
         // The validated ordering/disjointness also bounds count to 6*side^2.
@@ -113,10 +115,10 @@ impl ClearRuns {
     /// The exact per-face Morton key used by this selected tile raster.
     /// Useful for the disjoint mixed-leaf index; invalid coordinates/code
     /// return None instead of aliasing another cell or face.
-    pub fn code_for(&self, key: FrostTileKey) -> Option<u32> {
+    pub fn code_for(&self, key: FrostTileKey) -> Option<u64> {
         (key.x < self.side && key.y < self.side).then(|| morton(key.x, key.y))
     }
-    pub fn key_for(&self, face: FrostFace, code: u32) -> Option<FrostTileKey> {
+    pub fn key_for(&self, face: FrostFace, code: u64) -> Option<FrostTileKey> {
         if code >= self.face_end() {
             return None;
         }
@@ -127,7 +129,7 @@ impl ClearRuns {
         run.start_morton < run.end_morton_exclusive
             && run.end_morton_exclusive <= self.face_end()
     }
-    fn preceding(&self, face: FrostFace, code: u32) -> Option<(u32, u32)> {
+    fn preceding(&self, face: FrostFace, code: u64) -> Option<(u64, u64)> {
         self.runs
             .range(..=(face, code))
             .next_back()
@@ -187,7 +189,7 @@ impl ClearRuns {
         Some(ClearRun {
             face: square.face,
             start_morton: start,
-            end_morton_exclusive: start + span * span,
+            end_morton_exclusive: start + u64::from(span) * u64::from(span),
         })
     }
 
@@ -257,7 +259,7 @@ impl ClearRuns {
             }
             if b >= start {
                 self.runs.remove(&(face, a));
-                old_count += u64::from(b - a);
+                old_count += b - a;
                 start = a;
             }
         }
@@ -272,13 +274,13 @@ impl ClearRuns {
             match next {
                 Some((f, a, b)) if f == face && a <= end => {
                     self.runs.remove(&(f, a));
-                    old_count += u64::from(b - a);
+                    old_count += b - a;
                     end = end.max(b);
                 }
                 _ => break,
             }
         }
-        let added = u64::from(end - start) - old_count;
+        let added = end - start - old_count;
         self.runs.insert((face, start), end);
         self.tile_count += added;
         Ok(added)
@@ -304,7 +306,7 @@ impl ClearRuns {
                 let level = align_level.min(remaining.ilog2() / 2).min(max_level);
                 let span = 1u32 << level;
                 let (x, y) = unmorton(cursor);
-                cursor += span * span;
+                cursor += u64::from(span) * u64::from(span);
                 Some(ClearSquare {
                     face: row.face,
                     x,
@@ -357,7 +359,8 @@ impl ClearRuns {
     }
 }
 
-// 14-bit tile coordinates fit safely inside the 32-bit Morton code.
+// 16-bit tile coordinates fit safely inside the 32-bit Morton code.
+// Widen before computing exclusive endpoints, which may be 2^32.
 // Use fixed-width spreading/compacting instead of a per-query loop.
 fn spread(mut x: u32) -> u32 {
     x = (x | (x << 8)) & 0x00ff_00ff;
@@ -372,10 +375,11 @@ fn compact(mut x: u32) -> u32 {
     x = (x | (x >> 4)) & 0x00ff_00ff;
     (x | (x >> 8)) & 0x0000_ffff
 }
-fn morton(x: u32, y: u32) -> u32 {
-    spread(x) | (spread(y) << 1)
+fn morton(x: u32, y: u32) -> u64 {
+    u64::from(spread(x) | (spread(y) << 1))
 }
-fn unmorton(code: u32) -> (u32, u32) {
+fn unmorton(code: u64) -> (u32, u32) {
+    let code = u32::try_from(code).expect("validated in-face Morton code");
     (compact(code), compact(code >> 1))
 }
 
@@ -384,11 +388,11 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
 
-    fn key(face: FrostFace, code: u32) -> FrostTileKey {
+    fn key(face: FrostFace, code: u64) -> FrostTileKey {
         let (x, y) = unmorton(code);
         FrostTileKey { face, x, y }
     }
-    fn row(face: FrostFace, start: u32, end: u32) -> ClearRun {
+    fn row(face: FrostFace, start: u64, end: u64) -> ClearRun {
         ClearRun {
             face,
             start_morton: start,
@@ -399,18 +403,19 @@ mod tests {
     #[test]
     fn exact_small_masks_merge_and_square_decomposition() {
         let side = 4;
+        let end = u64::from(side) * u64::from(side);
         let face = FrostFace::PosX;
         // Exhaust every possible 4x4 mask in a tiny logical fixture. This
         // source regression deliberately does not require a game/GPU build.
         for mask in 0u32..(1 << (side * side)) {
             let mut runs = ClearRuns::new(side).unwrap();
-            let set: BTreeSet<_> = (0..side * side)
+            let set: BTreeSet<_> = (0..end)
                 .filter(|&i| mask & (1 << i) != 0)
                 .map(|i| key(face, i))
                 .collect();
             // Reverse Morton order exercises insert-before, rather than only
             // appending ranges. Other tests cover two-sided bridging.
-            for code in (0..side * side).rev() {
+            for code in (0..end).rev() {
                 let k = key(face, code);
                 if set.contains(&k) {
                     assert!(runs.insert_tile(k).unwrap());
@@ -418,11 +423,11 @@ mod tests {
                 }
             }
             assert_eq!(runs.tile_count(), set.len() as u64);
-            for code in 0..side * side {
+            for code in 0..end {
                 let k = key(face, code);
                 assert_eq!(morton(k.x, k.y), code);
                 assert_eq!(runs.contains(k), Some(set.contains(&k)));
-                let expected = (code..side * side)
+                let expected = (code..end)
                     .find(|&i| !set.contains(&key(face, i)))
                     .map(|i| key(face, i))
                     .unwrap_or(key(FrostFace::NegX, 0));
@@ -477,7 +482,7 @@ mod tests {
         assert!(ClearRuns::restore(8, &[row(f, 2, 3), row(FrostFace::PosX, 0, 1)], 2).is_err());
         assert!(ClearRuns::new(0).is_err());
         assert!(ClearRuns::new(3).is_err());
-        assert!(ClearRuns::new(32768).is_err());
+        assert!(ClearRuns::new(MAX_TILE_SIDE * 2).is_err());
     }
 
     #[test]
@@ -521,19 +526,22 @@ mod tests {
 
     #[test]
     fn full_planet_has_six_runs_and_six_aligned_squares() {
-        let side = MAX_TILE_SIDE;
-        let end = side * side;
+        for side in [8192, 16384, MAX_TILE_SIDE] {
+        let end = u64::from(side) * u64::from(side);
         let mut r = ClearRuns::new(side).unwrap();
         let hole = key(FrostFace::NegZ, end - 1);
         for face in FrostFace::ALL {
             let limit = if face == hole.face { end - 1 } else { end };
             r.insert_run(row(face, 0, limit)).unwrap();
         }
-        assert_eq!(r.tile_count(), 6 * u64::from(end) - 1);
+        assert_eq!(r.tile_count(), 6 * end - 1);
         assert_eq!(r.run_count(), 6);
         assert_eq!(r.first_uncovered_from(None).unwrap(), Some(hole));
         assert!(r.insert_tile(hole).unwrap());
-        assert_eq!(r.tile_count(), 1_610_612_736);
+        assert_eq!(r.tile_count(), 6 * end);
+        assert_eq!(r.key_for(hole.face, end), None);
+        assert_eq!(r.key_for(hole.face, end - 1), Some(hole));
+        if side == MAX_TILE_SIDE { assert_eq!(end, 1u64 << 32); }
         assert_eq!(r.first_uncovered_from(None).unwrap(), None);
         assert_eq!(r.first_uncovered_from(Some(hole)).unwrap(), None);
         assert_eq!(r.squares().collect::<Vec<_>>(), FrostFace::ALL.map(|face| ClearSquare {
@@ -542,5 +550,6 @@ mod tests {
         let original = r.rows().collect::<Vec<_>>();
         let restored = ClearRuns::restore(side, &original, 6).unwrap();
         assert_eq!(restored.rows().collect::<Vec<_>>(), original);
+        }
     }
 }

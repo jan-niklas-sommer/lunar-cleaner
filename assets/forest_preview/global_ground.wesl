@@ -17,6 +17,9 @@ import package::forest_preview::global_melt_wetness::melt_wet_optics;
 @group(constants::MATERIAL_BIND_GROUP) @binding(108) var<uniform> water_bed: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(109) var<uniform> wet_sky_horizon: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(110) var<uniform> wet_sky_zenith: vec4<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(111) var biome_palette: texture_cube<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(112) var biome_lookup: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(113) var<uniform> biome_enabled: f32;
 
 // These axes rotate the large colour masses away from both the cube
 // tessellation and the three projections of the small painted marks.
@@ -31,6 +34,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     surface.color = vec4<f32>(1.0);
     var input = pbr_input_from_standard_material(surface, is_front);
     let p = vec3<f32>(in.uv, in.uv_b.x);
+    // Immutable terrain-painted cube; smooth directional sampling, shared by
+    // every LOD. Legacy worlds leave the old pigment and grain path intact.
+    var climate = vec4<f32>(0.0);
+    if biome_enabled>0.5 {
+        climate=textureSampleLevel(biome_palette,biome_lookup,normalize(p),0.0);
+    }
     let q = chart * p;
     let offset = q.xy/max(1.0,q.z);
     let habitat_fade = 1.0-smoothstep(0.35,0.48,max(abs(offset.x),abs(offset.y)));
@@ -75,7 +84,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let grass = dry*(1.0-road);
     let plants = vec3<f32>((1.0-leaves)*(1.0-moss),leaves,(1.0-leaves)*moss);
     let dirt = vec3<f32>((1.0-gravel)*(1.0-clay),(1.0-gravel)*clay,gravel);
-    let w = Cover(plants*grass,dirt*(dry*road),land*rock,bank);
+    // Only the desert share of actual dry off-road land trades grass marks
+    // for the original mineral/dirt brush library. Sediment (bank), road
+    // grain, rock coverage, alpha and geometry use the untouched contract.
+    var plant_cover=plants*grass;
+    var dirt_cover=dirt*(dry*road);
+    if biome_enabled>0.5 {
+        let arid=climate.a;
+        plant_cover*=1.0-arid;
+        dirt_cover+=vec3<f32>(0.19,0.64,0.17)*(grass*arid);
+    }
+    let w = Cover(plant_cover,dirt_cover,land*rock,bank);
 
     // Derivatives stay outside divergent sampling. Smooth directional weights
     // are independent of chunk identity, camera up and the pole convention.
@@ -105,8 +124,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let packed = mix(ochre,vec3<f32>(0.155,0.089,0.035),tracks*(0.37+0.25*moisture));
     let stones = smoothstep(0.72,0.94,fleck)*smoothstep(0.48,0.87,tussock)*0.36;
     let trail = mix(mix(packed,vec3<f32>(0.67,0.52,0.31),stones*0.57),green,ridge*0.46);
-    let ground = mix(humus,trail,road)*(0.88+0.24*fleck);
-    let base = mix(ground,vec3<f32>(0.28,0.25,0.19),rock)*land
+    var ground = mix(humus,trail,road)*(0.88+0.24*fleck);
+    var rock_colour=vec3<f32>(0.28,0.25,0.19);
+    if biome_enabled>0.5 {
+        // Shared Cozy detail and original contact relief, coloured by the
+        // continuous biome mixture. Warm sandstone on actual rocky arid
+        // ground, muted/living tints elsewhere; never claim new geology.
+        let climate_variation=0.56+0.58*broad+0.22*clumps;
+        let climate_ground=climate.rgb*climate_variation;
+        let living=mix(humus,climate_ground,0.55+0.44*climate.a);
+        ground=mix(living,trail,road)*(0.88+0.24*fleck);
+        rock_colour=mix(rock_colour,climate.rgb*(0.74+0.34*broad),0.24+0.66*climate.a);
+    }
+    let base = mix(ground,rock_colour,rock)*land
         + vec3<f32>(0.258,0.234,0.207)*bank.x + vec3<f32>(0.53,0.38,0.20)*bank.y
         + vec3<f32>(0.074,0.050,0.039)*bank.z + vec3<f32>(0.105,0.085,0.032)*bank.w;
     // Static silt, minerals and organic deposits follow the actual bed.

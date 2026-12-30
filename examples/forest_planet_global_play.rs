@@ -28,6 +28,8 @@ mod native_product_roles;
 mod native_language;
 #[path = "support/forest_fieldbook_session.rs"]
 mod native_book;
+#[path = "support/forest_session_size_invite.rs"]
+mod native_size_invite;
 #[path = "support/forest_session_homebase.rs"]
 mod native_homebase;
 #[path = "support/forest_session_doors.rs"]
@@ -285,7 +287,103 @@ use std::{
 use streaming::ChunkId;
 use terrain::ForestTerrain;
 use thaw::{FINE_FACE_RESOLUTION, FrostSurface, ThawDelta};
-const RADIUS: f64 = 2000.;
+const RADIUS: f64 = 2000.; // exact legacy/proof geometry
+// A single process has one immutable selected world. The UI requests a
+// supervised relaunch before any owner exists, never a terrain hot-swap.
+static ACTIVE_WORLD_GEOMETRY:std::sync::OnceLock<(f64,u32)>=std::sync::OnceLock::new();
+fn active_world_radius_m()->f64{ACTIVE_WORLD_GEOMETRY.get().map_or(RADIUS,|g|g.0)}
+fn active_world_face_resolution()->u32{ACTIVE_WORLD_GEOMETRY.get().map_or(FINE_FACE_RESOLUTION,|g|g.1)}
+use global_save_adapter::planet_size::{PlanetSize,PlanetSizeProfile,PlanetSizeProfiles};
+#[derive(Resource)]
+struct NativePlanetSelection{
+    profiles:PlanetSizeProfiles,
+    selected:PlanetSizeProfile,
+    seed:u64,
+    can_restart:bool,
+    guest_bootstrap_only:bool,
+    bootstrap_join:Option<native_size_invite::SelectedJoinTicket>,
+}
+impl NativePlanetSelection{
+    fn requested(root:&Path,product:bool)->Result<Option<Self>,String>{
+        let key=std::env::var_os("FOREST_PLANET_SIZE");
+        let restart=match std::env::var_os("FOREST_PLANET_SIZE_RESTART"){
+            None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
+            _=>return Err("FOREST_PLANET_SIZE_RESTART must be 0 or 1".into()),
+        };
+        let join=std::env::var_os("FOREST_PLANET_JOIN_FILE");
+        let handoff=std::env::var_os("FOREST_PLANET_JOIN_HANDOFF");
+        if key.is_none(){
+            if restart||join.is_some()||handoff.is_some(){return Err("selected size bootstrap requires explicit FOREST_PLANET_SIZE".into());}
+            return Ok(None);
+        }
+        let key=key.unwrap();
+        if product||std::env::var("FOREST_FIELDBOOK").as_deref()!=Ok("1")
+            ||std::env::var("FOREST_FIELDBOOK_EXTENDED").as_deref()!=Ok("1")
+            ||std::env::var("FOREST_FIELDBOOK_NORMAL_WORLD").as_deref()!=Ok("1")
+            ||!(std::env::var("FOREST_FIELDBOOK_NORMAL_STATION_COMPACT").as_deref()==Ok("1")
+                ||std::env::var("FOREST_FIELDBOOK_HD_COMBINED_V17").as_deref()==Ok("1")){
+            return Err("selected size requires explicit original compact fieldbook Station Solo or V17 network candidate".into());
+        }
+        if handoff.is_some()&&!restart||join.is_some()&&!restart{
+            return Err("automatic size handoff requires supervised selected launcher".into());
+        }
+        let profiles=PlanetSizeProfiles::load(root)?;
+        let key=PlanetSize::from_key(key.to_str().ok_or("invalid planet size key")?).ok_or("unknown planet size key")?;
+        let mut selected=profiles.get(key);
+        let scope=preview_coop::TransportScope::from_label(&std::env::var("FOREST_SESSION_NETWORK_SCOPE").unwrap_or_else(|_|"local".into()))?;
+        let bootstrap_join=if let Some(path)=join {
+            if std::env::var("FOREST_FIELDBOOK_HD_COMBINED_V17").as_deref()!=Ok("1"){return Err("selected size invite requires V17 Guest route".into());}
+            let hint=native_size_invite::read_selected_join_ticket(Path::new(&path),scope,&profiles)?
+                .ok_or("selected size requires V2 private invitation, no legacy guessing")?;
+            if hint.size()!=selected{return Err("supervised Guest relaunch size differs from Host invitation".into());}
+            selected=hint.size();Some(hint)
+        }else{None};
+        let seed=bootstrap_join.as_ref().map_or(42,|t|t.seed());
+        Ok(Some(Self{profiles,selected,seed,can_restart:restart,guest_bootstrap_only:bootstrap_join.is_some(),bootstrap_join}))
+    }
+    fn ui_read(&self,allowed:bool)->cozy_menu::ForestSizeRead{
+        let selected=match self.selected.size(){PlanetSize::Small=>cozy_menu::ForestPlanetSize::Small,PlanetSize::Medium=>cozy_menu::ForestPlanetSize::Medium,PlanetSize::Large=>cozy_menu::ForestPlanetSize::Large};
+        let dimensions=PlanetSize::ALL.map(|size|{
+            let p=self.profiles.get(size);
+            cozy_menu::ForestSizeDimensions{diameter_m:p.diameter_m().round() as u32,area_m2:p.area_m2().round() as u64}
+        });
+        cozy_menu::ForestSizeRead{selected,can_choose:allowed&&self.can_restart&&!self.guest_bootstrap_only,dimensions}
+    }
+}
+fn selected_size_restart_exit(size:cozy_menu::ForestPlanetSize)->u8{
+    match size{cozy_menu::ForestPlanetSize::Small=>41,cozy_menu::ForestPlanetSize::Medium=>42,cozy_menu::ForestPlanetSize::Large=>43}
+}
+#[test]
+fn selected_planet_size_read_is_actual_profile_and_guest_has_no_local_choice(){
+    let profiles=PlanetSizeProfiles::from_toml(include_str!("../assets/balancing.toml")).unwrap();
+    let mut selected=NativePlanetSelection{selected:profiles.get(PlanetSize::Medium),profiles,seed:42,can_restart:true,
+        guest_bootstrap_only:false,bootstrap_join:None};
+    let read=selected.ui_read(true);
+    assert_eq!(read.selected,cozy_menu::ForestPlanetSize::Medium);
+    assert!(read.valid()&&read.can_choose);
+    for (i,p) in selected.profiles.iter().enumerate(){
+        assert_eq!(read.dimensions[i].diameter_m,p.diameter_m().round() as u32);
+        assert_eq!(read.dimensions[i].area_m2,p.area_m2().round() as u64);
+    }
+    assert_eq!(cozy_menu::ForestPlanetSize::ALL.map(selected_size_restart_exit),[41,42,43]);
+    assert!(!selected.ui_read(false).can_choose); // active owner/transition
+    selected.guest_bootstrap_only=true;
+    assert!(!selected.ui_read(true).can_choose);
+}
+/// Handoff contains only the explicitly selected private invitation path,
+/// never its token. The supervising launcher consumes exactly this one file.
+fn request_selected_guest_restart(path:&Path,hint:&native_size_invite::SelectedJoinTicket)->Result<(),String>{
+    let source=private_join_path(path)?;
+    let target=std::env::var_os("FOREST_PLANET_JOIN_HANDOFF").ok_or("selected launcher did not supply private Guest handoff")?;
+    let target=private_join_path(Path::new(&target))?;
+    let source=source.to_str().ok_or("invalid selected invitation path text")?;
+    if source.contains(['\n','\r'])||source.len()>3500{return Err("invalid selected invitation path framing".into());}
+    let mut options=std::fs::OpenOptions::new();options.write(true).create_new(true);
+    #[cfg(unix)] {use std::os::unix::fs::OpenOptionsExt;options.mode(0o600);}
+    let mut file=options.open(target).map_err(|_|"private selected Guest handoff already occupied or unavailable")?;
+    file.write_all(format!("FOREST_PLANET_JOIN_RESTART_V1\n{}\n{}\n",hint.size().size().key(),source).as_bytes())
+        .and_then(|_|file.sync_all()).map_err(|_|"private selected Guest handoff write failed".into())
+}
 const DECOR_RADIUS: f64 = 140.; // local presentation budget, not game balance
 const DECOR_RECENTER: f64 = 60.;
 const SNOW_M: f64 = 0.15;
@@ -639,7 +737,7 @@ struct GlobalProof {
     started: bool,
 }
 fn arc(a: DVec3, b: DVec3) -> f64 {
-    a.dot(b).clamp(-1., 1.).acos() * RADIUS
+    a.dot(b).clamp(-1., 1.).acos() * active_world_radius_m()
 }
 fn tangent(v: DVec3, up: DVec3) -> DVec3 {
     (v - up * v.dot(up))
@@ -647,7 +745,7 @@ fn tangent(v: DVec3, up: DVec3) -> DVec3 {
         .unwrap_or_else(|| up.cross(DVec3::X).try_normalize().unwrap_or(DVec3::Z))
 }
 fn step_dir(dir: DVec3, heading: DVec3, metres: f64) -> DVec3 {
-    let a = metres / RADIUS;
+    let a = metres / active_world_radius_m();
     (dir * a.cos() + tangent(heading, dir) * a.sin()).normalize()
 }
 // Explicit local capability exchange for the development entry. Never write
@@ -1433,8 +1531,15 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
     if let Some(p) = &proof {
         std::fs::create_dir_all(p).expect("proof folder");
     }
+    let selected_planet=NativePlanetSelection::requested(Path::new(&root),product_selected).expect("invalid selected native planet size");
     let native_product::NativeWorldSource{terrain,layout,home,endpoint,mut start}=if let Some(source)=&product{source.world.clone()}
+        else if let Some(selected)=selected_planet.as_ref(){native_product::world_source_for_size(selected.selected,selected.seed).expect("actual selected native world source")}
         else{native_product::world_source().expect("actual native world source")};
+    if let Some(selected)=selected_planet.as_ref(){
+        let actual=global_save_adapter::global_save_profile(&terrain,&layout,SNOW_M).expect("actual selected size profile");
+        assert_eq!(actual.selected_size(),Some(selected.selected),"selected native geometry/profile differs");
+        ACTIVE_WORLD_GEOMETRY.set((terrain.radius_m(),actual.face_resolution())).expect("one immutable native size");
+    }
     let swim_proof = native_swim_proof::requested();
     let mut swim_lake = None;
     let swim_shore = swim_proof.as_ref().map(|_| if std::env::var_os("FOREST_SESSION_ROLE").is_some() {
@@ -1456,6 +1561,14 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
     // replacement with its actual canonical Frost shell before publication.
     let paired_snow=native_decor&&game_proof.is_none();
     let mut app = App::new();
+    if let Some(selected)=selected_planet{
+        if layout::ARID_ROCK_ACTIVE{
+            let bank=global_decor_runtime::VerifiedAridRockBank::verify(Path::new(&root))
+                .expect("actual selected original sandstone collision bank");
+            app.insert_resource(bank);
+        }
+        app.insert_resource(selected);
+    }
     if paired_snow{
         app.insert_resource(PairedSnowEnabled).add_systems(Update,prepare_paired_snow
             .in_set(GlobalStreamingRenderSet).after(GlobalStreamingStageSet).before(GlobalStreamingPublishSet));
@@ -2196,6 +2309,9 @@ fn mirror_native_support(view: &mut WorldView, bridge: &GlobalDecorBridge) -> Re
         view.support = next;
         view.villages = ids;
     }
+    // Same exact published immutable selected rock records, even if the
+    // resident village set stayed unchanged through an arch LOD transition.
+    view.support.mirror_arid_rock_support(bridge.support());
     view.woody = bridge.decor().woody_directions().collect();
     Ok(())
 }
@@ -3975,7 +4091,7 @@ fn try_move(world: &WorldView, pilot: &mut Pilot, heading: DVec3, metres: f64) -
     let old = world
         .support
         .support_radius(&world.terrain, pilot.dir)
-        .unwrap_or(RADIUS);
+        .unwrap_or_else(||world.terrain.radius_m());
     if (foot.length() - old).abs() > 0.28 || world.woody.iter().any(|q| arc(*q, next) < 0.55) {
         return false;
     }
@@ -4005,6 +4121,11 @@ fn vegetation_stem(k: VegetationKind, id: u64) -> &'static str {
         VegetationKind::Deadwood => "rocks-deadwood/fallen_log",
         VegetationKind::Meadow => "groundcover/models/grass_a",
         VegetationKind::ShorePlant => "groundcover/models/coastal_reed",
+        VegetationKind::FlowerMeadow => "shrub-flower/plant_flowering",
+        VegetationKind::Alpine => "groundcover/models/alpine_cushion_a",
+        VegetationKind::Tundra => "groundcover/models/lichen_mat_a",
+        VegetationKind::Arid => "groundcover/models/dry_tuft",
+        VegetationKind::AridRock => "desert/sandstone_arch",
     }
 }
 fn scene(assets: &AssetServer, path: String) -> WorldAssetRoot {
@@ -4015,7 +4136,7 @@ fn scene(assets: &AssetServer, path: String) -> WorldAssetRoot {
 // clump around its original anchor. Use the fixed sampler, never the active
 // render LOD, so reloading the same patch cannot change its orientation.
 fn groundcover_tilt(terrain: &ForestTerrain, kind: VegetationKind, dir: DVec3) -> DQuat {
-    if matches!(kind, VegetationKind::Meadow | VegetationKind::ShorePlant) {
+    if matches!(kind, VegetationKind::Meadow | VegetationKind::ShorePlant | VegetationKind::FlowerMeadow | VegetationKind::Alpine | VegetationKind::Tundra | VegetationKind::Arid) {
         let support = terrain.sample(dir).expect("vegetation support");
         DQuat::from_rotation_arc(support.direction, support.normal)
     } else {
@@ -4062,7 +4183,7 @@ fn refresh_decor(
     {
         return;
     }
-    let basis = PatchBasis::new(pilot.dir, RADIUS).unwrap();
+    let basis = PatchBasis::new(pilot.dir, world.terrain.radius_m()).unwrap();
     let local = project_patch(
         &world.layout,
         &world.terrain,
@@ -4511,7 +4632,7 @@ fn build_snow_candidate(stream:&GlobalStreamRender,world:&WorldView,play:&SnowSy
         // the route is readable even before its first thaw.
         let road_in_chunk = world
             .layout
-            .road_near(bound.center, bound.cap_radius_rad * RADIUS + 1.)
+            .road_near(bound.center, bound.cap_radius_rad * world.terrain.radius_m() + 1.)
             .is_some();
         let tint = shell
             .shell

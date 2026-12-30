@@ -441,7 +441,7 @@ impl NormalHomebasePlan{
 }
 fn vegetation_margin(v:&VegetationAnchor)->f64{
     let margin=match v.kind{VegetationKind::Conifer|VegetationKind::Broadleaf|VegetationKind::Birch=>7.5,
-        VegetationKind::Deadwood=>2.8,_=>1.5};margin*v.scale_hint
+        VegetationKind::Deadwood|VegetationKind::AridRock=>2.8,_=>1.5};margin*v.scale_hint
 }
 fn clear_of_vegetation(f:BuildingFrame,plots:&[PlotRect],vegetation:&[VegetationAnchor])->bool{
     vegetation.iter().all(|v|{let p=f.to_local(v.ground_position);

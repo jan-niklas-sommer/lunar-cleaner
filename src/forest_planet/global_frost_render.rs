@@ -10,7 +10,7 @@ use crate::{
     streaming::{ChunkEdge, ChunkGrid, ChunkId},
     terrain::ForestTerrain,
     thaw::{
-        FINE_FACE_RESOLUTION, FINE_FROST_VERSION, FROST_VERSION, FULL_FROST, FrostCell, FrostFace,
+        FINE_FACE_RESOLUTION, LARGE_FACE_RESOLUTION, FINE_FROST_VERSION, FROST_VERSION, FULL_FROST, FrostCell, FrostFace,
         ClearSquare, FrostSurface, FrostTileKey, ThawDelta,
     },
 };
@@ -269,13 +269,17 @@ pub struct RefinementTileSelection {
 impl DirtyFrostTiles {
     pub fn from_delta(delta: &ThawDelta) -> Result<Self, String> {
         let n = delta.face_resolution;
-        let surface = FrostSurface::new(delta.radius_m, n)?;
+        // Routing validates the issued leaf shape only. A wide selected
+        // world remains compact; never create a legacy wide mask, or
+        // silently accept an intermediate unselected wide raster.
+        let surface=if n==LARGE_FACE_RESOLUTION{FrostSurface::new_compact(delta.radius_m,n)?}
+            else{FrostSurface::new(delta.radius_m,n)?};
         let version = if n > 8192 {
             FINE_FROST_VERSION
         } else {
             FROST_VERSION
         };
-        if delta.version != version || n > FINE_FACE_RESOLUTION {
+        if delta.version != version {
             return Err("foreign frost dirty version".into());
         }
         let mut out = Self {
@@ -2248,5 +2252,29 @@ mod tests {
             refine_exact(&tri, &frost, 1, [false; 3]).unwrap_err(),
             RefinementError::WorkLimit
         );
+    }
+}
+
+
+#[cfg(test)]
+mod e289_selected_dirty_source_tests{
+    use super::*;
+    #[test]
+    fn large_compact_actual_local_disc_routes_only_its_profile_and_changed_tiles(){
+        let mut frost=FrostSurface::new_compact(6250.,LARGE_FACE_RESOLUTION).unwrap();
+        let delta=frost.apply_budgeted_disc(DVec3::new(1.,1.,0.2).normalize(),(0.01/std::f64::consts::PI).sqrt(),0.01).unwrap();
+        assert_eq!(delta.face_resolution,LARGE_FACE_RESOLUTION);
+        assert!(delta.newly_thawed_m2>0.&&delta.newly_thawed_m2<=0.01+1e-8);
+        let dirty=DirtyFrostTiles::from_delta(&delta).unwrap();
+        assert!(!dirty.is_empty()&&dirty.matches(&frost));
+        assert!(dirty.len()<=delta.changed_tiles.len());
+        let keys=delta.changed_tiles.iter().map(|t|t.key).collect::<Vec<_>>();
+        let guest_dirty=DirtyFrostTiles::from_applied_keys(&frost,&keys).unwrap();
+        assert_eq!(guest_dirty.len(),dirty.len());
+        let wrong=FrostSurface::new_compact(6250.,FINE_FACE_RESOLUTION).unwrap();
+        assert!(!dirty.matches(&wrong));
+        let mut forged=delta.clone();
+        forged.face_resolution=LARGE_FACE_RESOLUTION/2;
+        assert!(DirtyFrostTiles::from_delta(&forged).is_err());
     }
 }

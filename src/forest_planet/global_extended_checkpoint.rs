@@ -22,7 +22,7 @@ use crate::{
     preview_economy::{ForestEconomy,ResearchHeatFactors},
     replica::{ReplicaSnapshot, WorldIdentity},
     save::{ForestSave, ForestWorldIdentity},
-    thaw::{FINE_FACE_RESOLUTION, FrostSurface},
+    thaw::{FINE_FACE_RESOLUTION, SMALL_FACE_RESOLUTION, LARGE_FACE_RESOLUTION, FrostSurface},
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{collections::{BTreeMap,BTreeSet},path::Path,sync::Arc};
@@ -447,7 +447,7 @@ impl SharedExternalLedger {
             _=>return Err("vehicle checkout key does not match the real offer".into()),
         };
         self.check(world,e)?;
-        if profiles.face_resolution!=FINE_FACE_RESOLUTION
+        if !matches!(profiles.face_resolution,SMALL_FACE_RESOLUTION|FINE_FACE_RESOLUTION|LARGE_FACE_RESOLUTION)
             || self.bindings.fleet.as_ref()!=Some(&postcard::to_stdvec(profiles).map_err(|e|e.to_string())?)
         {
             return Err("extended garage requires the exact frozen fine fleet profile".into());
@@ -573,7 +573,8 @@ impl SharedExternalLedger {
         }
         match garage {
             Some((proof,profiles)) if proof.matches_researched_profile(profiles,research)
-                && profiles.face_resolution==FINE_FACE_RESOLUTION && &owned==proof.owned()
+                && matches!(profiles.face_resolution,SMALL_FACE_RESOLUTION|FINE_FACE_RESOLUTION|LARGE_FACE_RESOLUTION)
+                && self.bindings.fleet.as_ref()==Some(&postcard::to_stdvec(profiles).map_err(|e|e.to_string())?) && &owned==proof.owned()
                 && paid.to_bits()==proof.purchase_spent().to_bits()
                 && self.garage_charge_total.to_bits()==proof.charge_spent().to_bits()=>Ok(()),
             None if storage.is_none()&&research==FleetResearchFactors::default()&&paid==0.0&&self.garage_charge_total==0.0
@@ -1036,7 +1037,7 @@ impl FrozenBindings {
             research:profiles.research.as_ref().map(FrozenResearchProfile::frozen_identity_bytes).transpose()?,
             fleet:profiles.fleet.as_ref().map(|fleet| {
                 fleet.validate()?;
-                if fleet.face_resolution!=FINE_FACE_RESOLUTION {
+                if !matches!(fleet.face_resolution,SMALL_FACE_RESOLUTION|FINE_FACE_RESOLUTION|LARGE_FACE_RESOLUTION) {
                     return Err("extended profile cannot migrate legacy fleet raster".into());
                 }
                 postcard::to_stdvec(fleet).map_err(|e|e.to_string())
@@ -1077,6 +1078,9 @@ pub(crate) fn validated_extended_identity(
 fn validated_extended_identity_terms(
     context:&CheckpointContext<'_>,economy:&ForestEconomy,profiles:&ExtendedProfiles,
 )->Result<ExtendedProfileIdentity,String>{
+    if profiles.fleet.as_ref().is_some_and(|fleet|fleet.face_resolution!=context.profile.face_resolution()){
+        return Err("extended Fleet raster differs from actual selected frozen world".into());
+    }
     let binding=FrozenBindings::new(profiles)?;
     if let Some(expected)=profiles.generator_terms(){
         if load_verified_generator_terms(context.asset_root)?.frozen_identity_bytes()?!=expected.frozen_identity_bytes()?{
@@ -1160,7 +1164,7 @@ struct GarageSnapshot {
 }
 impl GarageSnapshot {
     fn capture(proof:&ValidatedGarageLedger,profiles:&FleetProfiles,research:FleetResearchFactors)->Result<Self,String>{
-        if !proof.matches_researched_profile(profiles,research)||profiles.face_resolution!=FINE_FACE_RESOLUTION {
+        if !proof.matches_researched_profile(profiles,research)||!matches!(profiles.face_resolution,SMALL_FACE_RESOLUTION|FINE_FACE_RESOLUTION|LARGE_FACE_RESOLUTION) {
             return Err("foreign garage proof profile".into());
         }
         Ok(Self {version:profiles.version,face_resolution:profiles.face_resolution,
@@ -1708,11 +1712,12 @@ pub trait ExtendedSceneWitness {
 /// typed receipt ledger, and against actual validated core frost/wallet.
 /// It cannot perform any gameplay transaction or synthesize an area receipt.
 struct RestoreOwner<'a,W> {
-    world:WorldIdentity,forest:&'a ForestWorldIdentity,frontier:u64,mode:AuthorityMode,
+    world:WorldIdentity,forest:&'a ForestWorldIdentity,profile:&'a crate::global_save_adapter::GlobalSaveProfile,frontier:u64,mode:AuthorityMode,
     frost:&'a FrostSurface,economy:&'a ForestEconomy,ledger:&'a SharedExternalLedger,
     witness:&'a W,time:Option<WorldTimeSnapshot>,
 }
 impl<W:ExtendedSceneWitness> IndustryAuthority for RestoreOwner<'_,W> {
+    fn frozen_world_profile(&self)->Option<&crate::global_save_adapter::GlobalSaveProfile>{Some(self.profile)}
     fn world_identity(&self)->WorldIdentity{self.world}
     fn forest_identity(&self)->&ForestWorldIdentity{self.forest}
     fn confirmed_frontier(&self)->u64{self.frontier}
@@ -1760,6 +1765,7 @@ impl<W:ExtendedSceneWitness> ResearchAuthority for RestoreOwner<'_,W> {
     fn confirmed_rank_order_count(&self)->usize{self.ledger.confirmed_rank_order_count()}
 }
 impl<W:ExtendedSceneWitness> ProgressAuthority for RestoreOwner<'_,W> {
+    fn frost_face_resolution(&self)->u32{self.frost.face_resolution()}
     fn mode(&self)->AuthorityMode{self.mode}
     fn world_identity(&self)->WorldIdentity{self.world}
     fn forest_identity(&self)->&ForestWorldIdentity{self.forest}
@@ -1882,7 +1888,7 @@ fn restore_extended_domains(
     }
     // No debits here: validate the exact typed domain rows against the
     // canonical detached ledger and actual scene/frost before accepting it.
-    let old_owner=RestoreOwner {world:expected_world,forest:context.profile.identity(),frontier,mode,
+    let old_owner=RestoreOwner {world:expected_world,forest:context.profile.identity(),profile:context.profile,frontier,mode,
         frost:&prepared.frost,economy:&prepared.economy,ledger:&ledger,witness,time:raw_time};
     let mut industry=cp.industry.zip(profiles.industry.as_ref())
         .map(|(b,p)|IndustryState::restore_chunk(b,p,&old_owner)).transpose()?;
@@ -1954,7 +1960,7 @@ fn finish_extended_domains(
     // publish a runtime with a paid heat rank's effect silently missing.
     let factors=paid_research_heat_factors(research.as_ref())?;
     economy.install_research_heat_factors(factors)?;
-    let stats_owner=RestoreOwner {world:expected_world,forest:context.profile.identity(),frontier,mode,
+    let stats_owner=RestoreOwner {world:expected_world,forest:context.profile.identity(),profile:context.profile,frontier,mode,
         frost,economy,ledger:&ledger,witness,time:raw_time};
     let stats=cp.stats.map(|b|GlobalProgressStats::restore_chunk(b,&stats_owner)).transpose()?;
     drop(stats_owner);

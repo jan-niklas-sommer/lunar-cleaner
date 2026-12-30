@@ -28,7 +28,7 @@ use crate::{
     global_world_time::{ConfirmedWorldFrame,WorldTimeSnapshot},global_object_frost::ObjectPresentationStamp,
     global_movement::jetpack::{FrozenJetpackProfile,ConfirmedJetpackReserve,JetpackReserveRecord,JetpackStep},
     layout::ForestLayout,preview_coop::{JoinTicket,TransportScope},preview_economy::{ForestEconomy,ResearchHeatFactors},
-    replica::WorldIdentity,save::ForestWorldIdentity,thaw::{FINE_FACE_RESOLUTION,FrostCell,FrostSurface,FrostTileSnapshot,FrostTileState,ThawDelta},
+    replica::WorldIdentity,save::ForestWorldIdentity,thaw::{FrostCell,FrostSurface,FrostTileSnapshot,FrostTileState,ThawDelta},
 };
 use bevy::{math::DVec3,prelude::Resource};
 use std::{collections::BTreeMap,fs,net::SocketAddrV4,path::{Path,PathBuf},sync::Arc};
@@ -41,10 +41,11 @@ pub(crate) struct ExtendedSelection {
 }
 #[derive(Clone,Copy,Debug)]
 pub(crate) enum ResearchProfileSource { Balancing, Standard, PlaytestKompakt }
-fn load_profiles(root:&Path,select:ExtendedSelection)->Result<ExtendedProfiles,String>{
-    load_profiles_with_storage(root,select,false)
+fn load_profiles(start:&SessionStart<'_>,select:ExtendedSelection)->Result<ExtendedProfiles,String>{
+    load_profiles_with_storage(start,select,false)
 }
-fn load_profiles_with_storage(root:&Path,select:ExtendedSelection,storage_power:bool)->Result<ExtendedProfiles,String>{
+fn load_profiles_with_storage(start:&SessionStart<'_>,select:ExtendedSelection,storage_power:bool)->Result<ExtendedProfiles,String>{
+    let root=start.asset_root;
     if storage_power&&(!select.world_time||!select.industry||!select.fleet){
         return Err("actual storage power needs timed Solo industry and fleet".into());
     }
@@ -83,7 +84,7 @@ fn load_profiles_with_storage(root:&Path,select:ExtendedSelection,storage_power:
         }).transpose()?;
         FrozenIndustryEnvironment::from_toml(&balance,day.as_deref().unwrap_or(&balance))
     }).transpose()?;
-    let fleet=select.fleet.then(||FleetProfiles::from_toml(&balance)?.for_global_field(FINE_FACE_RESOLUTION)).transpose()?;
+    let fleet=select.fleet.then(||FleetProfiles::from_toml(&balance)?.for_global_field(start.profile.face_resolution())).transpose()?;
     // E288: the selected current source root carries both the energy-free
     // Fleet and robot-only allocation on the existing storage distribution.
     // Absent historical capability retains its previous frozen identity.
@@ -97,9 +98,9 @@ fn load_profiles_with_storage(root:&Path,select:ExtendedSelection,storage_power:
 /// Trusted explicit selected compact matching-build Host/Guest topology
 /// factory; legacy/ordinary compact profiles remain false. Actual frozen
 /// industry catalog and canonical time are prerequisites, not defaults.
-fn load_network_topology_profiles(root:&Path,select:ExtendedSelection)->Result<ExtendedProfiles,String>{
+fn load_network_topology_profiles(start:&SessionStart<'_>,select:ExtendedSelection)->Result<ExtendedProfiles,String>{
     if !select.industry||!select.world_time{return Err("V15 requires actual selected timed network industry".into());}
-    let mut profiles=load_profiles(root,select)?;
+    let mut profiles=load_profiles(start,select)?;
     if profiles.industry.is_none()||profiles.industry_environment.is_none(){return Err("V15 needs actual independently frozen industry/environment terms".into());}
     profiles.network_industry_topology_v15=true;Ok(profiles)
 }
@@ -112,7 +113,7 @@ fn load_hd_network_profiles(start:&SessionStart<'_>,selection:ExtendedSelection,
         ||selection.research.is_none()||!selection.configured_heat{
         return Err("original HD network scene requires timed on-foot configured tools/research/stats only".into());
     }
-    let mut profiles=load_profiles(start.asset_root,selection)?;
+    let mut profiles=load_profiles(start,selection)?;
     profiles.network_hd_scene=Some(FrozenNormalSceneTerms::verified(start.terrain,start.layout,start.spawn.direction,start.asset_root,plan,bank)?);
     Ok(profiles)
 }
@@ -121,7 +122,7 @@ fn load_normal_profiles(start:&SessionStart<'_>,selection:ExtendedSelection,plan
     if start.sandbox||selection.industry||selection.fleet||!selection.world_time||!selection.progress_stats||selection.research.is_none(){
         return Err("explicit normal original Homebase+HD requires timed Solo tools/research/stats only".into());
     }
-    let mut profiles=load_profiles(start.asset_root,selection)?;
+    let mut profiles=load_profiles(start,selection)?;
     profiles.normal_scene=Some(FrozenNormalSceneTerms::verified(start.terrain,start.layout,start.spawn.direction,start.asset_root,plan,bank)?);
     Ok(profiles)
 }
@@ -140,7 +141,7 @@ fn load_station_profiles_mode(start:&SessionStart<'_>,selection:ExtendedSelectio
     if start.sandbox||selection.industry!=combined_industry||!selection.fleet||!selection.world_time||!selection.progress_stats||selection.research.is_none(){
         return Err("explicit normal station requires timed Solo research/tools and actual Fleet; industry/storage must match the selected combined capability".into());
     }
-    let mut profiles=load_profiles_with_storage(start.asset_root,selection,combined_industry)?;
+    let mut profiles=load_profiles_with_storage(start,selection,combined_industry)?;
     profiles.normal_scene=Some(FrozenNormalSceneTerms::verified(start.terrain,start.layout,start.spawn.direction,start.asset_root,plan,bank)?);
     let campaign=match selection.research.ok_or("actual station research profile missing")?{
         ResearchProfileSource::Balancing=>start.asset_root.join("balancing.toml"),
@@ -226,7 +227,7 @@ impl PreparedStationProfile{
             // restoring a checkpoint; never enable a new mode by save data.
             let balance=fs::read_to_string(root.join("balancing.toml")).map_err(|e|e.to_string())?;
             let terms=RobotPowerTerms::from_toml(&balance)?;
-            let current=FleetProfiles::from_toml(&balance)?.for_global_field(FINE_FACE_RESOLUTION)?;
+            let current=FleetProfiles::from_toml(&balance)?.for_global_field(start.profile.face_resolution())?;
             let mut industry=IndustrySettings::from_toml(&balance)?.with_robot_power_terms(terms)?;
             if let Some(generator)=self.generator_terms(){industry=industry.with_generator_terms(generator)?;}
             if !current.energy_free_players()
@@ -592,7 +593,7 @@ impl ExtendedSessionOwner {
         let mut profiles=match normal{
             Some((plan,bank)) if !storage_power=>load_normal_profiles(start,selection,plan,bank)?,
             Some(_)=>return Err("selected normal Jetpack with storage needs prepared combined Station".into()),
-            None=>load_profiles_with_storage(start.asset_root,selection,storage_power)?,
+            None=>load_profiles_with_storage(start,selection,storage_power)?,
         };
         select_jetpack_profile(start,&mut profiles)?;
         Self::fresh_solo_from_profiles_mode(start,profiles,compact_storage)
@@ -603,14 +604,14 @@ impl ExtendedSessionOwner {
         let mut profiles=match normal{
             Some((plan,bank)) if !storage_power=>load_normal_profiles(start,selection,plan,bank)?,
             Some(_)=>return Err("selected normal Jetpack with storage needs prepared combined Station".into()),
-            None=>load_profiles_with_storage(start.asset_root,selection,storage_power)?,
+            None=>load_profiles_with_storage(start,selection,storage_power)?,
         };
         select_jetpack_profile(start,&mut profiles)?;
         if compact_storage{Self::resume_selected_compact_solo_from_profiles(start,path,profiles,minimum_source,witness)}
         else{Self::resume_selected_solo_from_profiles(start,path,profiles,minimum_source,witness)}
     }
     fn fresh_solo_selected(start:&SessionStart<'_>,selection:ExtendedSelection,storage_power:bool)->Result<PreparedExtendedSession,String>{
-        let profiles=load_profiles_with_storage(start.asset_root,selection,storage_power)?;
+        let profiles=load_profiles_with_storage(start,selection,storage_power)?;
         Self::fresh_solo_from_profiles(start,profiles)
     }
     /// Actual selected new normal Solo only. The same bridge/clock/wallet
@@ -652,7 +653,7 @@ impl ExtendedSessionOwner {
         Self::fresh_solo_from_profiles(start,profile.profiles)
     }
     pub(crate) fn fresh_compact_solo(start:&SessionStart<'_>,selection:ExtendedSelection,storage_power:bool)->Result<PreparedExtendedSession,String>{
-        let profiles=load_profiles_with_storage(start.asset_root,selection,storage_power)?;
+        let profiles=load_profiles_with_storage(start,selection,storage_power)?;
         Self::fresh_solo_from_profiles_mode(start,profiles,true)
     }
     pub(crate) fn fresh_compact_normal_solo(start:&SessionStart<'_>,selection:ExtendedSelection,plan:&NormalHomebasePlan,
@@ -687,7 +688,7 @@ impl ExtendedSessionOwner {
     }
     pub(crate) fn fresh_host_scoped(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
         selection:ExtendedSelection)->Result<PreparedExtendedSession,String> {
-        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let profiles=load_profiles(start,selection)?;let ctx=context(start);
         let mut bridge=GlobalSessionBridge::fresh_extended_host_scoped_with_configured(start,address,scope,profiles.configured_heat,|actual|
             global_extended_checkpoint::validated_extended_identity(&ctx,actual,&profiles))?;
         let owner=Self::from_fresh(&mut bridge,profiles)?;
@@ -697,7 +698,7 @@ impl ExtendedSessionOwner {
     /// frozen configured/Fleet/research/time terms and actual single owner.
     pub(crate) fn fresh_compact_host_scoped(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
         selection:ExtendedSelection)->Result<PreparedExtendedSession,String>{
-        let profiles=load_profiles(start.asset_root,selection)?;
+        let profiles=load_profiles(start,selection)?;
         Self::fresh_compact_host_from_profiles(start,address,scope,profiles)
     }
     /// Distinct selected mandatory-topology matching-build Host. The opaque
@@ -705,7 +706,7 @@ impl ExtendedSessionOwner {
     /// can be returned or its first controls/network poll can occur.
     pub(crate) fn fresh_compact_host_v15_scoped(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
         selection:ExtendedSelection)->Result<PreparedExtendedSession,String>{
-        let profiles=load_network_topology_profiles(start.asset_root,selection)?;
+        let profiles=load_network_topology_profiles(start,selection)?;
         Self::fresh_compact_host_from_profiles(start,address,scope,profiles)
     }
     /// Fresh selected original HD network Host, no earlier save or migration.
@@ -743,7 +744,7 @@ impl ExtendedSessionOwner {
     /// No local mutable Fleet, Garage, wallet or extended owner.
     pub(crate) fn join_guest_with_fleet_profile(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection)
         ->Result<(GlobalSessionBridge,Option<FleetProfiles>),String>{
-        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let profiles=load_profiles(start,selection)?;let ctx=context(start);
         let bridge=GlobalSessionBridge::join_extended_guest_with_configured(start,ticket,profiles.configured_heat,|actual|
             global_extended_checkpoint::validated_extended_identity(&ctx,actual,&profiles))?;
         Ok((bridge,profiles.fleet))
@@ -753,7 +754,7 @@ impl ExtendedSessionOwner {
     /// data returns for presentation, never a Guest Garage/ledger/wallet.
     pub(crate) fn join_compact_guest_with_fleet_profile(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection)
         ->Result<(GlobalSessionBridge,Option<FleetProfiles>),String>{
-        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let profiles=load_profiles(start,selection)?;let ctx=context(start);
         let bridge=GlobalSessionBridge::join_compact_extended_guest_with_configured(start,ticket,profiles.configured_heat,|actual|
             global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,actual,&profiles))?;
         if !bridge.compact_extended_network_selected(){return Err("actual compact extended Guest identity missing".into());}
@@ -764,7 +765,7 @@ impl ExtendedSessionOwner {
     /// independently validated selected profile. No Guest owner/ledger.
     pub(crate) fn join_compact_guest_with_industry_read(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection)
         ->Result<(GlobalSessionBridge,Option<FleetProfiles>,GuestIndustryRead),String>{
-        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let profiles=load_profiles(start,selection)?;let ctx=context(start);
         let settings=profiles.industry.as_ref().ok_or("V14 requires actual selected industry catalogue")?;
         if !profiles.world_time{return Err("V14 requires canonical world time".into());}
         let mut bridge=GlobalSessionBridge::join_compact_extended_guest_with_configured(start,ticket,profiles.configured_heat,|actual|
@@ -782,7 +783,7 @@ impl ExtendedSessionOwner {
         ->Result<(GlobalSessionBridge,Option<FleetProfiles>,Option<GuestIndustryRead>,GuestIndustryTopologyRead),String>{
         // Independently derive mandatory salt from the same real frozen
         // selection BEFORE ticket/profile validation and any connection.
-        let profiles=load_network_topology_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let profiles=load_network_topology_profiles(start,selection)?;let ctx=context(start);
         let settings=profiles.industry.as_ref().ok_or("V15 requires actual selected industry catalogue")?;
         if !profiles.world_time{return Err("V15 requires canonical world time".into());}
         let mut bridge=GlobalSessionBridge::join_compact_extended_guest_with_configured(start,ticket,profiles.configured_heat,|actual|
@@ -810,6 +811,20 @@ impl ExtendedSessionOwner {
             return Err("foreign original HD network Guest identity".into());
         }
         Ok(bridge)
+    }
+    /// Verify the actual frozen E289 V17 profile before revealing the
+    /// invitation capability to a native join. No socket, ledger, Frost or
+    /// live owner is created here; the real constructor repeats this check.
+    pub(crate) fn validate_selected_hd_combined_guest_world(start:&SessionStart<'_>,claimed:WorldIdentity,
+        plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,
+        tracks:&VerifiedRobotTrackSource)->Result<WorldIdentity,String>{
+        if start.profile.selected_size().is_none(){return Err("E289 invitation requires selected actual world size".into());}
+        let selection=ExtendedSelection{industry:true,research:Some(ResearchProfileSource::Balancing),fleet:true,
+            progress_stats:true,world_time:true,configured_heat:true};
+        let profiles=load_hd_combined_network_profiles(start,selection,plan,bank,fleet_bank,tracks)?;
+        let config=ForestEconomy::load_for_extended(start.asset_root,profiles.configured_heat)?;
+        let identity=global_extended_checkpoint::validated_compact_extended_network_identity(&context(start),&config,&profiles)?;
+        Ok(crate::global_coop_adapter::GlobalCoopWorld::for_extended_network(start.profile,&config,start.story_settings,claimed,identity)?.network())
     }
     /// Matching Guest immutable source preparation, not a local payable
     /// session. Existing V15-only topology readers cannot release this role.
@@ -847,7 +862,7 @@ impl ExtendedSessionOwner {
             return Err("fresh extension requires actual unstarted normal bridge".into());
         }
         let ledger=SharedExternalLedger::fresh(world,&forest,economy,&profiles)?;
-        let view=PassiveOwner{world,forest:&forest,mode,frontier,frost,economy,ledger:&ledger,
+        let view=PassiveOwner{world,forest:&forest,profile:bridge.profile(),mode,frontier,frost,economy,ledger:&ledger,
             clock:FrameClock{tick:0,elapsed_s:0.0},receipts:&[]};
         let mut industry=profiles.industry.as_ref().map(|p|IndustryState::new(p.clone(),&view)).transpose()?;
         if profiles.storage_power{
@@ -870,7 +885,7 @@ impl ExtendedSessionOwner {
     }
     fn resume_solo_mode(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,world:WorldIdentity,
         minimum_source:u64,witness:&impl ExtendedSceneWitness,storage_power:bool)->Result<PreparedExtendedSession,String>{
-        let profiles=load_profiles_with_storage(start.asset_root,selection,storage_power)?;let ctx=context(start);
+        let profiles=load_profiles_with_storage(start,selection,storage_power)?;let ctx=context(start);
         let loaded=global_extended_checkpoint::load_extended_checkpoint(path,&ctx,&profiles,world,
             CheckpointExpectation{minimum_source_sequence:minimum_source,..CheckpointExpectation::solo()},witness)?;
         Self::prepare_loaded_solo(start,profiles,world,loaded)
@@ -885,7 +900,7 @@ impl ExtendedSessionOwner {
     }
     fn resume_selected_solo_mode(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,
         minimum_source:u64,witness:&impl ExtendedSceneWitness,storage_power:bool)->Result<PreparedExtendedSession,String>{
-        let profiles=load_profiles_with_storage(start.asset_root,selection,storage_power)?;
+        let profiles=load_profiles_with_storage(start,selection,storage_power)?;
         Self::resume_selected_solo_from_profiles(start,path,profiles,minimum_source,witness)
     }
     pub(crate) fn resume_selected_normal_solo(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,plan:&NormalHomebasePlan,
@@ -907,7 +922,7 @@ impl ExtendedSessionOwner {
     }
     pub(crate) fn resume_selected_compact_solo(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,storage_power:bool,
         minimum_source:u64,witness:&impl ExtendedSceneWitness)->Result<PreparedExtendedSession,String>{
-        let profiles=load_profiles_with_storage(start.asset_root,selection,storage_power)?;
+        let profiles=load_profiles_with_storage(start,selection,storage_power)?;
         Self::resume_selected_compact_solo_from_profiles(start,path,profiles,minimum_source,witness)
     }
     pub(crate) fn resume_selected_compact_normal_solo(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,plan:&NormalHomebasePlan,
@@ -956,7 +971,7 @@ impl ExtendedSessionOwner {
     pub(crate) fn resume_host_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
         selection:ExtendedSelection,world:WorldIdentity,minimum_source:u64,witness:&impl ExtendedSceneWitness)
         ->Result<PreparedExtendedSession,String> {
-        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let profiles=load_profiles(start,selection)?;let ctx=context(start);
         let loaded=global_extended_checkpoint::load_extended_checkpoint(path,&ctx,&profiles,world,
             CheckpointExpectation::host(Some(world),minimum_source),witness)?;
         Self::prepare_loaded_host(start,address,scope,profiles,world,loaded)
@@ -964,7 +979,7 @@ impl ExtendedSessionOwner {
     pub(crate) fn resume_selected_host_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
         selection:ExtendedSelection,minimum_source:u64,witness:&impl ExtendedSceneWitness)
         ->Result<PreparedExtendedSession,String> {
-        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let profiles=load_profiles(start,selection)?;let ctx=context(start);
         let (world,loaded)=global_extended_checkpoint::load_selected_extended_checkpoint(path,&ctx,&profiles,
             CheckpointExpectation::host(None,minimum_source),witness)?;
         Self::prepare_loaded_host(start,address,scope,profiles,world,loaded)
@@ -975,7 +990,7 @@ impl ExtendedSessionOwner {
     pub(crate) fn resume_selected_compact_host_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
         selection:ExtendedSelection,expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness)
         ->Result<PreparedExtendedSession,String>{
-        let profiles=load_profiles(start.asset_root,selection)?;
+        let profiles=load_profiles(start,selection)?;
         Self::resume_compact_host_from_profiles(start,path,address,scope,profiles,expected_world,minimum_source,witness)
     }
     /// Cold actual HostV15 only from its independent selected outer magic,
@@ -984,7 +999,7 @@ impl ExtendedSessionOwner {
     pub(crate) fn resume_selected_compact_host_v15_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
         selection:ExtendedSelection,expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness)
         ->Result<PreparedExtendedSession,String>{
-        let profiles=load_network_topology_profiles(start.asset_root,selection)?;
+        let profiles=load_network_topology_profiles(start,selection)?;
         Self::resume_compact_host_from_profiles(start,path,address,scope,profiles,expected_world,minimum_source,witness)
     }
     /// Exact same newly selected HD private Host slot only. The bounded
@@ -1181,7 +1196,7 @@ impl ExtendedSessionOwner {
             ||bridge.economy().is_none_or(|e|e.sandbox()
                 ||e.compact_paid_area_bits().is_some()!=self.compact_storage
                 ||e.configured_heat_enabled()!=self.profiles.configured_heat||e.research_heat_factors()!=expected_heat)
-            ||bridge.surface().is_none_or(|f|f.is_compact()!=self.compact_storage||f.face_resolution()!=FINE_FACE_RESOLUTION
+            ||bridge.surface().is_none_or(|f|f.is_compact()!=self.compact_storage||f.face_resolution()!=bridge.profile().face_resolution()
                 ||f.radius_m().to_bits()!=self.forest.radius_m.to_bits()) {
             return Err("foreign or faulted native extended owner".into());
         }
@@ -1330,7 +1345,7 @@ impl ExtendedSessionOwner {
         };
         bridge.with_extended_capture(layout,|ctx,frost,economy,story,replica,marks,world,time|{
             let clock=FrameClock{tick:time.map_or(0,|t|t.snapshot().confirmed_frame),elapsed_s:0.0};
-            let view=PassiveOwner{world,forest:&self.forest,mode:self.mode,frontier:story.last_source_sequence(),
+            let view=PassiveOwner{world,forest:&self.forest,profile:ctx.profile,mode:self.mode,frontier:story.last_source_sequence(),
                 frost,economy,ledger:&self.ledger,clock,receipts:&[]};
             let parts=ExtendedCapture{ledger:&self.ledger,industry:self.industry.as_ref(),
                 research:self.research.as_ref(),garage:garage.as_ref(),stats:self.stats.as_ref(),time,jetpack:self.jetpack_record()};
@@ -1519,7 +1534,7 @@ impl ExtendedSessionOwner {
         result
     }
     fn read<'a>(&'a self,bridge:&'a GlobalSessionBridge)->Result<PassiveOwner<'a>,String> {
-        Ok(PassiveOwner{world:self.world,forest:&self.forest,mode:self.mode,
+        Ok(PassiveOwner{world:self.world,forest:&self.forest,profile:bridge.profile(),mode:self.mode,
             frontier:bridge.source_sequence().ok_or("missing actual source")?,
             frost:bridge.surface().ok_or("missing actual frost")?,economy:bridge.economy().ok_or("missing actual wallet")?,
             ledger:&self.ledger,clock:FrameClock{tick:bridge.confirmed_world_time().map_or(0,|t|t.confirmed_frame),elapsed_s:0.0},receipts:&[]})
@@ -1774,7 +1789,7 @@ impl ExtendedSessionOwner {
         if bridge.extended_active_frame()!=Some(frame)||bridge.confirmed_world_time().is_none_or(|t|t.confirmed_frame!=frame.frame){
             return Err("foreign progress observation frame".into());
         }
-        let view=PassiveOwner{world:self.world,forest:&self.forest,mode:self.mode,
+        let view=PassiveOwner{world:self.world,forest:&self.forest,profile:bridge.profile(),mode:self.mode,
             frontier:bridge.source_sequence().ok_or("missing actual source")?,frost:bridge.surface().ok_or("missing actual frost")?,
             economy:bridge.economy().ok_or("missing actual wallet")?,ledger:&self.ledger,
             clock:FrameClock{tick:frame.frame,elapsed_s:frame.simulated_dt_s},receipts:&self.receipts.rows};
@@ -2362,6 +2377,7 @@ impl ConsumedLocalGroundOffer for &WorkIntent {
     }
 }
 impl<S:NativeIndustryScene> IndustryAuthority for IndustryLive<'_,S>{
+    fn frozen_world_profile(&self)->Option<&crate::global_save_adapter::GlobalSaveProfile>{Some(self.bridge.profile())}
     fn world_identity(&self)->WorldIdentity{self.world}
     fn forest_identity(&self)->&ForestWorldIdentity{self.forest}
     fn confirmed_frontier(&self)->u64{self.bridge.source_sequence().expect("validated owner")}
@@ -2428,10 +2444,11 @@ impl<S:NativeIndustryScene> IndustryAuthority for IndustryLive<'_,S>{
     }
 }
 // Passive local frame view: fresh/capture/display only, no mutations.
-struct PassiveOwner<'a>{world:WorldIdentity,forest:&'a ForestWorldIdentity,mode:AuthorityMode,frontier:u64,
+struct PassiveOwner<'a>{world:WorldIdentity,forest:&'a ForestWorldIdentity,profile:&'a crate::global_save_adapter::GlobalSaveProfile,mode:AuthorityMode,frontier:u64,
     frost:&'a FrostSurface,economy:&'a ForestEconomy,ledger:&'a SharedExternalLedger,
     clock:FrameClock,receipts:&'a [ObservedReceipt]}
 impl IndustryAuthority for PassiveOwner<'_>{
+    fn frozen_world_profile(&self)->Option<&crate::global_save_adapter::GlobalSaveProfile>{Some(self.profile)}
     fn world_identity(&self)->WorldIdentity{self.world}
     fn forest_identity(&self)->&ForestWorldIdentity{self.forest}
     fn confirmed_frontier(&self)->u64{self.frontier}
@@ -2465,6 +2482,7 @@ impl ResearchAuthority for PassiveOwner<'_>{
     fn confirmed_rank_order_count(&self)->usize{self.ledger.confirmed_rank_order_count()}
 }
 impl ProgressAuthority for PassiveOwner<'_>{
+    fn frost_face_resolution(&self)->u32{self.frost.face_resolution()}
     fn mode(&self)->AuthorityMode{self.mode}
     fn world_identity(&self)->WorldIdentity{self.world}
     fn forest_identity(&self)->&ForestWorldIdentity{self.forest}

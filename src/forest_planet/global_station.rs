@@ -349,8 +349,11 @@ fn face_cover(frame:BuildingFrame,b:StationBounds,frost:&FrostSurface)->Result<(
 /// Base never demands snow removal on its as-yet unpurchased side yards.
 pub(crate) fn confirmed_station_footprint_clear(selection:&FrozenStationSelection,plan:&NormalHomebasePlan,
     terrain:&ForestTerrain,layout:&ForestLayout,stage:StationStage,frost:&FrostSurface)->Result<(),String>{
+    let selected=terrain.selected_planet_recipe();
+    let resolution=selected.map_or(FINE_FACE_RESOLUTION,|recipe|recipe.face_resolution());
     if !selection.matches_plan(plan)||!plan.matches(terrain,layout)
-        ||frost.radius_m().to_bits()!=terrain.radius_m().to_bits()||frost.face_resolution()!=FINE_FACE_RESOLUTION{
+        ||frost.radius_m().to_bits()!=terrain.radius_m().to_bits()||frost.face_resolution()!=resolution
+        ||selected.is_some()&&!frost.is_compact(){
         return Err("foreign saved station footprint/profile".into());
     }
     for &target in stage.paid_wings(){

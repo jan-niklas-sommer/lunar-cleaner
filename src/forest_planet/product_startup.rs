@@ -3,17 +3,22 @@
 //! HD Solo/Host/Guest and real acceptance still do not exist. No environment/
 //! descriptor can opt in.
 use std::{env,fs::{self,File,Metadata},io::{ErrorKind,Read},path::{Component,Path,PathBuf}};
+use crate::global_save_adapter::planet_size::{PlanetSize,PlanetSizeProfile,PlanetSizeProfiles};
+use crate::global_extended_checkpoint::{COMPACT_EXTENDED_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION};
 #[path="product_platform_folders.rs"]
 mod product_platform_folders;
 
-const DATA_NAMESPACE:[&str;3]=["Eisplanet","ForestSurfaceV1","ProductData-v1"];
+// No migration from candidate, archive or the former dormant v1 paths.
+const DATA_NAMESPACE:[&str;3]=["Eisplanet","ForestSurfaceV1","ProductData-v2"];
 const ASSET_MANIFEST:&str="forest/asset-manifest.json";
 const BALANCING:&str="balancing.toml";
 const MAX_MANIFEST_BYTES:usize=4*1024*1024;
 const MAX_BALANCING_BYTES:usize=1024*1024;
 const MAX_TRACK_TERMS_BYTES:usize=16*1024;
 const MAX_GENERATOR_TERMS_BYTES:usize=1024;
-const MAX_JOIN_BYTES:u64=512;
+// Bounded selected-world V2 envelope. The eventual typed native reader
+// must independently validate the complete contents before authentication.
+const MAX_JOIN_BYTES:u64=1024;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) enum ProductRole{Solo,Host,Guest}
@@ -48,8 +53,16 @@ struct RoleTerms{profile:u64,checkpoint_extension:&'static str,capabilities:Prod
 /// it. Both roles share original asset capabilities but retain their own
 /// existing actual profile/codec; Guest is the Host's read-only role.
 #[derive(Clone,Copy)]
-pub(crate) struct ProductRoleProfiles{solo:RoleTerms,host_guest:RoleTerms}
+pub(crate) struct ProductRoleProfiles{size:PlanetSizeProfile,seed:u64,solo:RoleTerms,host_guest:RoleTerms}
 impl ProductRoleProfiles{
+    pub(crate) fn size_profile(self)->PlanetSizeProfile{self.size}
+    pub(crate) fn seed(self)->u64{self.seed}
+    /// Independently validate the real selected terrain/save/peer terms
+    /// before the exact role fingerprint and capability admission check.
+    pub(crate) fn check_world_selection(self,size:PlanetSizeProfile,seed:u64)->Result<(),String>{
+        if self.size!=size||self.seed!=seed{return Err("actual selected world differs from the compiled size/seed cohort".into());}
+        Ok(())
+    }
     fn terms(self,role:ProductRole)->RoleTerms{match role{ProductRole::Solo=>self.solo,ProductRole::Host|ProductRole::Guest=>self.host_guest}}
     pub(crate) fn check_owner_codec(self,role:ProductRole,actual_extension:&str)->Result<(),String>{
         if role==ProductRole::Guest||self.terms(role).checkpoint_extension!=actual_extension{
@@ -88,12 +101,20 @@ impl ProductRoleProfiles{
 struct ApprovedProduct{
     source_commit:&'static str,
     asset_manifest:&'static [u8],balancing:&'static [u8],
-    solo:RoleTerms,host:RoleTerms,
+    sizes:[ApprovedSizeRoles;3],
 }
-// Deliberately absent: the distinct compact normal HD V7 generator Solo and
-// V17 combined Host/Guest review profiles still lack identical actual
-// generator and dynamic/native proof. Do not fill
-// this from a candidate descriptor, a historical test or an env command.
+/// Exactly one reviewed seed per selected geometry. The actual canonical
+/// world fingerprint already includes this seed, its layout recipe and its
+/// raster. Never reuse Medium's hash for Small/Large or guess a new seed.
+#[derive(Clone,Copy)]
+struct ApprovedSizeRoles{
+    size:PlanetSize,seed:u64,solo:RoleTerms,host:RoleTerms,
+}
+// Deliberately absent: all three selected-size cohorts (six real Solo/Host
+// role fingerprints, Host/Guest shared), same complete generator/robot power
+// terms, and dynamic/native proof still require the joint E250 acceptance.
+// Do not fill this from candidate descriptors, historical tests, arbitrary
+// seeds, environment commands or nominal geometry alone.
 static APPROVED_PRODUCT:Option<ApprovedProduct>=None;
 
 /// The private Windows provider returns actual current-user Known Folder
@@ -108,15 +129,17 @@ pub(crate) struct ActualProductIdentity<'a>{
 /// explicitly isolated private namespace. Does not grant gameplay, construct
 /// an owner, claim all asset bytes checked, or load a checkpoint.
 pub(crate) struct ProductStartup{
-    installation:PathBuf,asset_root:PathBuf,user_profile:PathBuf,data_root:PathBuf,
-    approved:&'static ApprovedProduct,
+    installation:PathBuf,asset_root:PathBuf,user_profile:PathBuf,data_root:PathBuf,world_root:PathBuf,
+    approved:&'static ApprovedProduct,sizes:PlanetSizeProfiles,roles:ProductRoleProfiles,
 }
 #[derive(Debug,PartialEq,Eq)]
 pub(crate) enum ProductSlot{Fresh(PathBuf),Continue(PathBuf),GuestOnly}
 /// Only the already approved ProductStartup can mint this private root. It
 /// owns no session, preference state, invite token or read/write operation.
 #[derive(Clone)]
-pub(crate) struct ProductPrivateRoot{profile:PathBuf,data:PathBuf,host_profile:u64}
+pub(crate) struct ProductPrivateRoot{
+    profile:PathBuf,data:PathBuf,world:PathBuf,size:PlanetSizeProfile,seed:u64,host_profile:u64,
+}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) enum ProductPreferenceKind{Language,Audio}
 impl ProductPreferenceKind{
@@ -155,15 +178,64 @@ fn forest_checkpoint_extension(s:&str)->bool{
     s.len()<=96&&s.starts_with("forest-globe-")&&s.ends_with("-checkpoint")
         &&s.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'-')
 }
-fn approval()->Result<&'static ApprovedProduct,String>{
-    let a=APPROVED_PRODUCT.as_ref().ok_or("Normaler Waldplanet-Produktstart noch nicht freigegeben (E265/E271/E250).")?;
-    if !lowercase_hex_commit(a.source_commit)||a.solo.profile==0||a.host.profile==0
-        ||a.solo.profile==a.host.profile||a.solo.checkpoint_extension==a.host.checkpoint_extension
-        ||!a.solo.capabilities.complete()||!a.host.capabilities.complete()||a.solo.capabilities!=a.host.capabilities
-        ||!forest_checkpoint_extension(a.solo.checkpoint_extension)||!forest_checkpoint_extension(a.host.checkpoint_extension)
+fn validate_approval(a:&ApprovedProduct)->Result<PlanetSizeProfiles,String>{
+    if !lowercase_hex_commit(a.source_commit)
         ||a.asset_manifest.is_empty()||a.asset_manifest.len()>MAX_MANIFEST_BYTES
         ||a.balancing.is_empty()||a.balancing.len()>MAX_BALANCING_BYTES{return Err("invalid compiled product cohort".into());}
-    Ok(a)
+    let source=std::str::from_utf8(a.balancing).map_err(|_|"invalid compiled size configuration")?;
+    let sizes=PlanetSizeProfiles::from_toml(source)?;
+    let fleet=crate::fleet_profiles::FleetProfiles::from_toml(source)?;
+    if !fleet.energy_free_players(){return Err("compiled product requires robot-only energy policy".into());}
+    for size in sizes.iter(){fleet.clone().for_global_field(size.face_resolution())?;}
+    let reference=a.sizes[0].solo.capabilities;
+    let mut fingerprints=[0u64;6];
+    for (i,(row,expected_size)) in a.sizes.iter().zip(PlanetSize::ALL).enumerate(){
+        if row.size!=expected_size||sizes.get(expected_size).size()!=expected_size
+            ||row.solo.profile==0||row.host.profile==0
+            ||row.solo.checkpoint_extension!=COMPACT_EXTENDED_CHECKPOINT_EXTENSION
+            ||row.host.checkpoint_extension!=COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION
+            ||!forest_checkpoint_extension(row.solo.checkpoint_extension)||!forest_checkpoint_extension(row.host.checkpoint_extension)
+            ||!row.solo.capabilities.complete()||!row.host.capabilities.complete()
+            ||row.solo.capabilities!=reference||row.host.capabilities!=reference{
+            return Err("invalid compiled product size/role cohort".into());
+        }
+        for (offset,profile) in [row.solo.profile,row.host.profile].into_iter().enumerate(){
+            let at=i*2+offset;
+            if fingerprints[..at].contains(&profile){return Err("duplicate compiled cross-size/role world fingerprint".into());}
+            fingerprints[at]=profile;
+        }
+    }
+    Ok(sizes)
+}
+fn approval()->Result<(&'static ApprovedProduct,PlanetSizeProfiles),String>{
+    let a=APPROVED_PRODUCT.as_ref().ok_or("Normaler Waldplanet-Produktstart noch nicht freigegeben (E265/E271/E250).")?;
+    Ok((a,validate_approval(a)?))
+}
+fn selected_roles(a:&ApprovedProduct,sizes:&PlanetSizeProfiles,size:PlanetSize)->Result<ProductRoleProfiles,String>{
+    let row=a.sizes.iter().find(|row|row.size==size).ok_or("selected compiled product size missing")?;
+    Ok(ProductRoleProfiles{size:sizes.get(size),seed:row.seed,solo:row.solo,host_guest:row.host})
+}
+fn planet_dir(size:PlanetSize)->&'static str{
+    match size{PlanetSize::Small=>"planet-small",PlanetSize::Medium=>"planet-medium",PlanetSize::Large=>"planet-large"}
+}
+fn role_slot_name(role:ProductRole,terms:RoleTerms)->Option<String>{
+    let stem=match role{ProductRole::Solo=>"solo",ProductRole::Host=>"host",ProductRole::Guest=>return None};
+    Some(format!("{stem}.{}",terms.checkpoint_extension))
+}
+fn invite_name(size:PlanetSize,hex:&str)->String{format!("invite-{}-{hex}.forest-join",size.key())}
+fn invite_nonce_name(path:&Path,size:PlanetSize)->bool{
+    let prefix=format!("invite-{}-",size.key());
+    path.file_name().and_then(|v|v.to_str()).and_then(|v|v.strip_prefix(prefix.as_str())).and_then(|v|v.strip_suffix(".forest-join"))
+        .is_some_and(|v|v.len()==32&&v.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f')))
+}
+fn join_size_path(path:&Path,namespace:&Path,world:&Path,size:PlanetSize)->bool{
+    // An explicit externally received invitation may be copied/renamed
+    // inside the user profile. The reserved product namespace itself cannot
+    // be used to fall back into another size's slot or generated invitation.
+    if path.starts_with(namespace){
+        return path.parent()==Some(world)&&invite_nonce_name(path,size);
+    }
+    !PlanetSize::ALL.into_iter().any(|other|other!=size&&invite_nonce_name(path,other))
 }
 fn reject_development_entry()->Result<(),String>{
     // Refuse the old proof/demo route rather than feed its inherited switches
@@ -214,9 +286,17 @@ fn join_filename(path:&Path)->bool{
         &&path.file_name().and_then(|v|v.to_str()).is_some_and(|v|!v.contains(':')&&!v.ends_with('.')&&!v.ends_with(' '))
 }
 impl ProductPrivateRoot{
+    fn check_join_selection(&self,size:PlanetSizeProfile,seed:u64,host_profile:u64)->Result<(),String>{
+        if self.size!=size||self.seed!=seed||self.host_profile!=host_profile{
+            return Err("private invitation differs from the selected compiled product world".into());
+        }
+        Ok(())
+    }
     fn validate(&self)->Result<(),String>{
         if self.host_profile==0||self.data==self.profile||!self.data.starts_with(&self.profile)
-            ||checked_directory(&self.profile)?!=self.profile||checked_directory(&self.data)?!=self.data{
+            ||self.world!=self.data.join(planet_dir(self.size.size()))
+            ||checked_directory(&self.profile)?!=self.profile||checked_directory(&self.data)?!=self.data
+            ||checked_directory(&self.world)?!=self.world{
             return Err("approved private product directory changed".into());
         }
         Ok(())
@@ -235,7 +315,7 @@ impl ProductPrivateRoot{
         for _ in 0..16{
             let mut nonce=[0u8;16];getrandom::fill(&mut nonce).map_err(|_|"private invite random name unavailable")?;
             let hex=nonce.iter().map(|b|format!("{b:02x}")).collect::<String>();
-            let path=self.data.join(format!("invite-{hex}.forest-join"));
+            let path=self.world.join(invite_name(self.size.size(),&hex));
             match fs::symlink_metadata(&path){
                 Err(e) if e.kind()==ErrorKind::NotFound=>{
                     let target=ProductInviteTarget{root:self.clone(),path};target.revalidate()?;return Ok(target);
@@ -271,11 +351,15 @@ impl ProductPreferenceFile{
 }
 impl ProductInviteTarget{
     pub(crate) fn profile(&self)->u64{self.root.host_profile}
+    pub(crate) fn size_profile(&self)->PlanetSizeProfile{self.root.size}
+    pub(crate) fn seed(&self)->u64{self.root.seed}
+    pub(crate) fn check_selected_world(&self,size:PlanetSizeProfile,seed:u64,host_profile:u64)->Result<(),String>{
+        self.root.check_join_selection(size,seed,host_profile)
+    }
     pub(crate) fn revalidate(&self)->Result<&Path,String>{
         self.root.validate()?;
-        let valid_name=self.path.file_name().and_then(|v|v.to_str()).and_then(|v|v.strip_prefix("invite-")).and_then(|v|v.strip_suffix(".forest-join"))
-            .is_some_and(|v|v.len()==32&&v.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f')));
-        if self.path.parent()!=Some(self.root.data.as_path())||!valid_name||file_or_absent(&self.path)?{
+        let valid_name=invite_nonce_name(&self.path,self.root.size.size());
+        if self.path.parent()!=Some(self.root.world.as_path())||!valid_name||file_or_absent(&self.path)?{
             return Err("approved private invite requires a fresh exact target".into());
         }
         Ok(&self.path)
@@ -283,9 +367,17 @@ impl ProductInviteTarget{
 }
 impl ProductJoinSource{
     pub(crate) fn profile(&self)->u64{self.root.host_profile}
+    pub(crate) fn size_profile(&self)->PlanetSizeProfile{self.root.size}
+    pub(crate) fn seed(&self)->u64{self.root.seed}
+    pub(crate) fn check_selected_world(&self,size:PlanetSizeProfile,seed:u64,host_profile:u64)->Result<(),String>{
+        self.root.check_join_selection(size,seed,host_profile)
+    }
     pub(crate) fn revalidate(&self)->Result<&Path,String>{
         self.root.validate()?;
-        if !join_filename(&self.path)||!self.path.starts_with(&self.root.profile){return Err("invalid approved private join source".into());}
+        if !join_filename(&self.path)||!self.path.starts_with(&self.root.profile)
+            ||!join_size_path(&self.path,&self.root.data,&self.root.world,self.root.size.size()){
+            return Err("invalid approved private join source or selected planet size".into());
+        }
         exact_existing_file(&self.path)?;
         let meta=fs::symlink_metadata(&self.path).map_err(|_|"private join file unavailable")?;
         self.check_metadata(&meta)?;
@@ -336,12 +428,12 @@ fn install_roots(a:&ApprovedProduct)->Result<(PathBuf,PathBuf),String>{
 /// Only our fixed components may be created. Check each actual directory
 /// before/after creation and reject existing symlink/reparse/file. Do not scan
 /// the parent, old save paths, candidate slots, or clean any user files.
-fn private_roots(folders:PlatformUserFolders)->Result<(PathBuf,PathBuf),String>{
+fn private_roots(folders:PlatformUserFolders,size:PlanetSize)->Result<(PathBuf,PathBuf,PathBuf),String>{
     let profile=checked_directory(&folders.profile)?;
     let local=checked_directory(&folders.local_app_data)?;
     if local==profile||!local.starts_with(&profile){return Err("private product LocalAppData must be inside the actual user profile".into());}
     let mut parent=local;
-    for part in DATA_NAMESPACE{
+    for part in DATA_NAMESPACE.into_iter().chain(std::iter::once(planet_dir(size))){
         let path=parent.join(part);
         match fs::symlink_metadata(&path){
             Err(e) if e.kind()==ErrorKind::NotFound=>{
@@ -354,32 +446,41 @@ fn private_roots(folders:PlatformUserFolders)->Result<(PathBuf,PathBuf),String>{
         if resolved.parent()!=Some(parent.as_path()) {return Err("redirected private product directory".into());}
         parent=resolved;
     }
-    Ok((profile,parent))
+    let namespace=parent.parent().ok_or("missing selected product namespace")?.to_path_buf();
+    Ok((profile,namespace,parent))
 }
 impl ProductStartup{
     /// Nothing has inspected/created filesystem paths or read any launch
     /// environment before the immutable compiled approval. The OS-folder
     /// provider is lazy and never called in the current unapproved source.
     /// No default or secondary game is registered here.
-    pub(crate) fn prepare()->Result<Self,String>{
-        let approved=approval()?;
+    pub(crate) fn prepare()->Result<Self,String>{Self::prepare_for_size(PlanetSize::Medium)}
+    /// Future trusted in-product menu selection. Never parse candidate flags,
+    /// process environment, arbitrary radius or a user-supplied fingerprint.
+    pub(crate) fn prepare_for_size(size:PlanetSize)->Result<Self,String>{
+        let (approved,sizes)=approval()?;
+        let roles=selected_roles(approved,&sizes,size)?;
         reject_development_entry()?;
         let (installation,asset_root)=install_roots(approved)?;
-        let (user_profile,data_root)=private_roots(product_platform_folders::current_user()?)?;
-        Ok(Self{installation,asset_root,user_profile,data_root,approved})
+        let (user_profile,data_root,world_root)=private_roots(product_platform_folders::current_user()?,size)?;
+        Ok(Self{installation,asset_root,user_profile,data_root,world_root,approved,sizes,roles})
     }
+    pub(crate) fn size_profile(&self)->PlanetSizeProfile{self.roles.size_profile()}
+    pub(crate) fn seed(&self)->u64{self.roles.seed()}
+    pub(crate) fn size_profiles(&self)->&PlanetSizeProfiles{&self.sizes}
     pub(crate) fn installation(&self)->&Path{&self.installation}
     pub(crate) fn asset_root(&self)->&Path{&self.asset_root}
     pub(crate) fn asset_inputs(&self)->ProductAssetInputs<'_>{
-        ProductAssetInputs{root:&self.asset_root,tree_tag:self.approved.solo.capabilities.tree_tag}
+        ProductAssetInputs{root:&self.asset_root,tree_tag:self.roles.solo.capabilities.tree_tag}
     }
     pub(crate) fn user_profile(&self)->&Path{&self.user_profile}
-    /// Existing future Host invite and preference owners may use this one
-    /// private root. No invitation creation, discovery or token read here.
-    pub(crate) fn private_data_root(&self)->&Path{&self.data_root}
+    /// One stable private world root for the selected size. Preferences
+    /// stay shared across sizes via the typed preferences() accessor. No
+    /// invitation creation, discovery or token read here.
+    pub(crate) fn private_data_root(&self)->&Path{&self.world_root}
     pub(crate) fn source_commit(&self)->&str{self.approved.source_commit}
     pub(crate) fn role_profiles(&self)->ProductRoleProfiles{
-        ProductRoleProfiles{solo:self.approved.solo,host_guest:self.approved.host}
+        self.roles
     }
     /// The actual normal owner/handshake must prove these values using the
     /// existing real frozen profile and verified original model banks. This
@@ -388,16 +489,106 @@ impl ProductStartup{
         self.role_profiles().check_actual_role(role,actual)
     }
     pub(crate) fn slot(&self,role:ProductRole)->Result<ProductSlot,String>{
-        let (stem,terms)=match role{ProductRole::Solo=>("solo",self.approved.solo),ProductRole::Host=>("host",self.approved.host),
-            ProductRole::Guest=>return Ok(ProductSlot::GuestOnly)};
+        let Some(filename)=role_slot_name(role,self.roles.terms(role)) else{return Ok(ProductSlot::GuestOnly)};
         self.private_root().validate()?;
-        let path=self.data_root.join(format!("{stem}.{}",terms.checkpoint_extension));
+        let path=self.world_root.join(filename);
         // Presence is not decoded content/profile verification. Actual typed
         // loader before Continue and actual create-new writer before Fresh.
         Ok(if file_or_absent(&path)?{ProductSlot::Continue(path)}else{ProductSlot::Fresh(path)})
     }
     pub(crate) fn private_root(&self)->ProductPrivateRoot{
-        ProductPrivateRoot{profile:self.user_profile.clone(),data:self.data_root.clone(),host_profile:self.approved.host.profile}
+        ProductPrivateRoot{profile:self.user_profile.clone(),data:self.data_root.clone(),world:self.world_root.clone(),
+            size:self.roles.size,seed:self.roles.seed,host_profile:self.roles.host_guest.profile}
     }
     pub(crate) fn preferences(&self)->Result<ProductPreferences,String>{self.private_root().preferences()}
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    // Synthetic identity numbers exist only for tests of the cohort guards.
+    // They do not prove any actual owner, peer, native role or product.
+    fn synthetic_cohort()->ApprovedProduct{
+        let caps=ProductCapabilities{tree_tag:101,fleet_tag:Some(102),robot_track_terms:Some(b"test-tracks"),
+            generator_terms:Some(b"test-generator"),configured_heat:true,station:true,industry:true,storage_power:true,
+            jetpack:true,research:true,progress_stats:true,world_time:true};
+        let row=|size,seed,solo,host|ApprovedSizeRoles{size,seed,
+            solo:RoleTerms{profile:solo,checkpoint_extension:COMPACT_EXTENDED_CHECKPOINT_EXTENSION,capabilities:caps},
+            host:RoleTerms{profile:host,checkpoint_extension:COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION,capabilities:caps}};
+        ApprovedProduct{source_commit:"0123456789abcdef0123456789abcdef01234567",asset_manifest:b"test-only manifest",
+            balancing:include_bytes!("../../assets/balancing.toml"),sizes:[
+                row(PlanetSize::Small,42,1,2),row(PlanetSize::Medium,42,3,4),row(PlanetSize::Large,42,5,6),
+            ]}
+    }
+    #[test]
+    fn product_approval_remains_absent_for_every_size(){
+        assert_eq!(PlanetSize::default(),PlanetSize::Medium);
+        assert!(APPROVED_PRODUCT.is_none());
+        for size in PlanetSize::ALL{
+            let error=ProductStartup::prepare_for_size(size).err().unwrap();
+            assert!(error.contains("noch nicht freigegeben"));
+        }
+    }
+    #[test]
+    fn cohort_selects_exact_world_size_and_role_and_rejects_reuse(){
+        let a=synthetic_cohort();
+        let sizes=validate_approval(&a).unwrap();
+        for (i,size) in PlanetSize::ALL.into_iter().enumerate(){
+            let role=selected_roles(&a,&sizes,size).unwrap();
+            let solo=a.sizes[i].solo;
+            let host=a.sizes[i].host;
+            assert_eq!(role.size_profile(),sizes.get(size));
+            assert_eq!(role.seed(),42);
+            role.check_world_selection(sizes.get(size),42).unwrap();
+            assert!(role.check_world_selection(sizes.get(size),43).is_err());
+            role.check_actual_role(ProductRole::Solo,ActualProductIdentity{profile:solo.profile,capabilities:solo.capabilities}).unwrap();
+            for which in [ProductRole::Host,ProductRole::Guest]{
+                role.check_actual_role(which,ActualProductIdentity{profile:host.profile,capabilities:host.capabilities}).unwrap();
+                assert!(role.check_actual_role(which,ActualProductIdentity{profile:solo.profile,capabilities:solo.capabilities}).is_err());
+            }
+            assert!(role.check_owner_codec(ProductRole::Guest,host.checkpoint_extension).is_err());
+            let other=a.sizes[(i+1)%3].host;
+            assert!(role.check_world_selection(sizes.get(a.sizes[(i+1)%3].size),42).is_err());
+            assert!(role.check_actual_role(ProductRole::Guest,ActualProductIdentity{profile:other.profile,capabilities:other.capabilities}).is_err());
+        }
+        let mut bad=synthetic_cohort();
+        bad.sizes[2].host.profile=bad.sizes[1].host.profile;assert!(validate_approval(&bad).is_err());
+        let mut bad=synthetic_cohort();
+        bad.sizes.swap(0,1);assert!(validate_approval(&bad).is_err());
+        let mut bad=synthetic_cohort();
+        bad.sizes[1].solo.profile=0;assert!(validate_approval(&bad).is_err());
+        let mut bad=synthetic_cohort();
+        bad.sizes[1].host.checkpoint_extension=COMPACT_EXTENDED_CHECKPOINT_EXTENSION;assert!(validate_approval(&bad).is_err());
+        let mut bad=synthetic_cohort();
+        bad.sizes[1].host.capabilities.tree_tag=999;assert!(validate_approval(&bad).is_err());
+        let mut bad=synthetic_cohort();
+        bad.balancing=b"";assert!(validate_approval(&bad).is_err());
+    }
+    #[test]
+    fn size_names_isolate_role_slots_and_generated_private_invites(){
+        let a=synthetic_cohort();let sizes=validate_approval(&a).unwrap();
+        let namespace=Path::new("ProductData-v2");let nonce="0123456789abcdef0123456789abcdef";
+        let mut paths=Vec::new();
+        for size in PlanetSize::ALL{
+            let roles=selected_roles(&a,&sizes,size).unwrap();
+            let world=namespace.join(planet_dir(size));
+            for role in [ProductRole::Solo,ProductRole::Host]{
+                let path=world.join(role_slot_name(role,roles.terms(role)).unwrap());
+                assert!(!paths.contains(&path));paths.push(path);
+            }
+            assert!(role_slot_name(ProductRole::Guest,roles.terms(ProductRole::Guest)).is_none());
+            let own=world.join(invite_name(size,nonce));
+            assert!(join_filename(&own)&&join_size_path(&own,namespace,&world,size));
+            assert!(!join_size_path(&namespace.join(invite_name(size,nonce)),namespace,&world,size));
+            assert!(!invite_nonce_name(&world.join(invite_name(size,"bad")),size));
+            let copied=Path::new("incoming").join("chosen.forest-join");
+            assert!(join_size_path(&copied,namespace,&world,size));
+            for other in PlanetSize::ALL.into_iter().filter(|v|*v!=size){
+                let wrong=namespace.join(planet_dir(other)).join(invite_name(other,nonce));
+                assert!(!join_size_path(&wrong,namespace,&world,size));
+                assert!(!join_size_path(&Path::new("incoming").join(invite_name(other,nonce)),namespace,&world,size));
+            }
+        }
+        assert_eq!(paths.len(),6);
+    }
 }

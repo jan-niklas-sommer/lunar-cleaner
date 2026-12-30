@@ -189,7 +189,7 @@ impl Scene<'_, '_, '_> {
                 DecorAnchor::Vegetation(a)
                     if matches!(
                         a.kind,
-                        VegetationKind::Conifer | VegetationKind::Broadleaf | VegetationKind::Birch
+                        VegetationKind::Conifer | VegetationKind::Broadleaf | VegetationKind::Birch | VegetationKind::AridRock
                     ) =>
                 {
                     Some(r.id())
@@ -655,7 +655,7 @@ impl Scene<'_, '_, '_> {
         let mut fixed = None;
         let mut pending = std::mem::take(&mut f.work.pending);
         for at in pending.drain(..) {
-            let mount = head.at(at, f.dir, f.heading);
+            let mount = head.at(at, f.dir, f.heading,self.view.terrain.radius_m());
             if i == UFO {
                 let lens = mount.pivot;
                 let roofs = self.ufo_roofs(play, lens, p.width_m * 0.5);

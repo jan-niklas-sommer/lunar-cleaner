@@ -404,7 +404,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     app.add_systems(PostUpdate,submit_presented_effect_lights.after(present_remote_tools)
         .before(HeatLightingPresent).in_set(global_tool_presentation::LateConfiguredPaint));
     if weather_assets {
-        let radius=RADIUS as f32;
+        let radius=active_world_radius_m() as f32;
         let half=(radius*0.29).clamp(8.,58.);
         app.insert_resource(WeatherPresentation {layer:NATIVE_WEATHER_LAYER,
             geometry:global_weather::WeatherGeometry {half_east_m:half,half_south_m:half,planet_radius_m:radius},..default()})

@@ -8,7 +8,7 @@ use crate::{
     layout::VegetationKind,
     preview_global_layout::LocalLayout,
     preview_streaming_mesh::LocalFrame,
-    terrain::ForestTerrain,
+    terrain::{ForestTerrain, ForestTerrainSettings, SelectedPlanetRecipe},
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -18,7 +18,7 @@ use bevy::{
     mesh::VertexAttributeValues::{Float32x2, Float32x3},
     pbr::{ExtendedMaterial, MaterialExtension},
     prelude::*,
-    render::render_resource::{AsBindGroup, Extent3d, TextureDimension, TextureFormat},
+    render::render_resource::{AsBindGroup, Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension},
     shader::ShaderRef,
 };
 #[path = "global_sediment.rs"]
@@ -58,6 +58,14 @@ pub struct Pigment {
     wet_sky_horizon:Vec4,
     #[uniform(110)]
     wet_sky_zenith:Vec4,
+    // E290: one low-frequency, true-terrain palette on the existing material.
+    // Its RGB is linear climate pigment, alpha is only arid share. The mesh's
+    // sediment RGBA and all existing UV/rock/road channels remain untouched.
+    #[texture(111, dimension = "cube")]
+    #[sampler(112)]
+    biome_palette: Handle<Image>,
+    #[uniform(113)]
+    biome_enabled: f32,
 }
 impl MaterialExtension for Pigment {
     fn fragment_shader() -> ShaderRef {
@@ -65,8 +73,21 @@ impl MaterialExtension for Pigment {
     }
 }
 pub type Ground = ExtendedMaterial<StandardMaterial, Pigment>;
+#[derive(Clone, Copy, PartialEq)]
+struct BiomePaletteKey {
+    seed:u64,
+    radius_bits:u64,
+    terrain:ForestTerrainSettings,
+    recipe:SelectedPlanetRecipe,
+}
+impl BiomePaletteKey {
+    fn current(terrain:&ForestTerrain)->Option<Self> {
+        Some(Self {seed:terrain.seed(),radius_bits:terrain.radius_m().to_bits(),
+            terrain:terrain.settings(),recipe:terrain.selected_planet_recipe()?})
+    }
+}
 #[derive(Resource)]
-struct Palette(Handle<Ground>);
+struct Palette(Handle<Ground>, Option<BiomePaletteKey>);
 /// Explicit native optical-only High feature. No new sky/light owner.
 #[derive(Resource)]
 pub(crate) struct WetGroundSkyFallback;
@@ -125,6 +146,45 @@ fn ice_quality(graphics: Option<Res<GlobalWaterSettings>>, palette: Option<ResMu
         palette.level = level;
     }
 }
+// WebGPU cube face order and pixel centre orientation. Coordinate direction
+// is body-space, not camera/local frame. Adjacent edges share the same ray;
+// cube filtering and the underlying continuous terrain field remove seams.
+fn biome_cube_direction(face:u32,u:f64,v:f64)->DVec3 {
+    match face {
+        0=>DVec3::new(1.,-v,-u),1=>DVec3::new(-1.,-v,u),2=>DVec3::new(u,1.,v),
+        3=>DVec3::new(u,-1.,-v),4=>DVec3::new(u,-v,1.),_=>DVec3::new(-u,-v,-1.),
+    }.normalize()
+}
+fn biome_cube_side(radius:f64)->u32 {
+    if radius<=1000. {32} else if radius<=2000. {64} else {128}
+}
+fn biome_palette_image(terrain:Option<&ForestTerrain>)->Image {
+    let source=terrain.filter(|t|t.selected_planet_recipe().is_some());
+    let side=source.map_or(1,|t|biome_cube_side(t.radius_m()));
+    // Fixed max 384 KiB RGBA8 for the broadest world, not a second frost or
+    // terrain raster. Rebuilt exactly once per selected immutable recipe.
+    let mut data=vec![0u8;(u64::from(side)*u64::from(side)*6*4)as usize];
+    if let Some(t)=source {
+        for face in 0..6 { for y in 0..side { for x in 0..side {
+            let u=2.*(f64::from(x)+0.5)/f64::from(side)-1.;
+            let v=2.*(f64::from(y)+0.5)/f64::from(side)-1.;
+            let q=biome_cube_direction(face,u,v);
+            let mix=t.biome_mix(q).expect("selected immutable terrain habitat query");
+            let tint=mix.tint_linear();
+            let at=((face*side+y)*side+x)as usize*4;
+            data[at..at+4].copy_from_slice(&[tint[0],tint[1],tint[2],mix.dry_fraction()as f32]
+                .map(|w|(w.clamp(0.,1.)*255.).round()as u8));
+        }}}
+    }
+    let mut image=Image::new(Extent3d{width:side,height:side,depth_or_array_layers:6},
+        TextureDimension::D2,data,TextureFormat::Rgba8Unorm,
+        RenderAssetUsages::MAIN_WORLD|RenderAssetUsages::RENDER_WORLD);
+    image.texture_descriptor.label=Some("E290_true_terrain_biome_palette");
+    image.texture_view_descriptor=Some(TextureViewDescriptor{dimension:Some(TextureViewDimension::Cube),..default()});
+    image.sampler=ImageSampler::linear();
+    image
+}
+
 fn palette(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
@@ -157,8 +217,10 @@ fn palette(
             water_bed: Vec4::ZERO,
             wet_sky_horizon:Vec4::ZERO,
             wet_sky_zenith:Vec4::ZERO,
+            biome_palette:images.add(biome_palette_image(None)),
+            biome_enabled:0.,
         },
-    })));
+    }),None));
 }
 
 /// One shared pigment material receives the already-published water phase.
@@ -208,7 +270,7 @@ fn upload_wetness(
 pub struct Painter<'w> {
     images: ResMut<'w, Assets<Image>>,
     ground: ResMut<'w, Assets<Ground>>,
-    palette: Res<'w, Palette>,
+    palette: ResMut<'w, Palette>,
 }
 
 impl Painter<'_> {
@@ -218,6 +280,15 @@ impl Painter<'_> {
         let mut mask = self.images.get_mut(&pigment.habitat).expect("habitat map");
         pigment.chart = stamp(local, mask.data.as_mut().expect("rewritable habitat"));
         pigment.lake_radius = (terrain.radius_m() + terrain.settings().lake_level_m) as f32;
+        let key=BiomePaletteKey::current(terrain);
+        if self.palette.1!=key {
+            // Same handle/pipeline across all earth LODs and road mesh. No
+            // per-patch rebuild, camera movement or rejoin colour reseeding.
+            *self.images.get_mut(&pigment.biome_palette).expect("shared biome palette image")=
+                biome_palette_image(key.map(|_|terrain));
+            pigment.biome_enabled=if key.is_some(){1.}else{0.};
+            self.palette.1=key;
+        }
     }
     pub fn road(&self, mesh: &mut Mesh, frame: LocalFrame) -> MeshMaterial3d<Ground> {
         paint_road(mesh, frame);
@@ -240,6 +311,11 @@ fn stamp(local: &LocalLayout, pixels: &mut [u8]) -> Mat3 {
             VegetationKind::ShorePlant => (1.3, 0., 0.43, 0.6, 1.),
             // A tuft has no litter canopy, only a small contact shadow.
             VegetationKind::Meadow => (0.62, 0., 0., 0.92, 0.),
+            VegetationKind::FlowerMeadow => (0.70, 0., 0.06, 0.86, 0.),
+            VegetationKind::Alpine => (0.68, 0., 0.14, 0.72, 0.),
+            VegetationKind::Tundra => (0.70, 0., 0.24, 0.70, 0.),
+            VegetationKind::Arid => (0.55, 0., 0., 0.72, 0.),
+            VegetationKind::AridRock => (1.85, 0., 0., 0.90, 0.),
         };
         let radius = radius * a.scale_hint as f32 * density;
         let p = Vec2::new(plant.position.x as f32, plant.position.z as f32) * density
@@ -263,7 +339,8 @@ fn stamp(local: &LocalLayout, pixels: &mut [u8]) -> Mat3 {
                 for (v, w) in pixels[idx..idx + 4].iter_mut().zip([
                     f * litter,
                     f * moss,
-                    t.powi(if a.kind == VegetationKind::Meadow {
+                    t.powi(if matches!(a.kind, VegetationKind::Meadow | VegetationKind::FlowerMeadow
+                        | VegetationKind::Alpine | VegetationKind::Tundra | VegetationKind::Arid) {
                         3
                     } else {
                         6
@@ -423,6 +500,41 @@ mod tests {
     }
 
     #[test]
+    fn selected_cube_palette_uses_actual_terrain_and_has_bounded_body_space_bytes() {
+        let old=ForestTerrain::new(42,1000.).unwrap();
+        assert!(BiomePaletteKey::current(&old).is_none());
+        let neutral=biome_palette_image(Some(&old));
+        assert_eq!(neutral.texture_descriptor.size.width,1);
+        assert_eq!(neutral.data.as_ref().unwrap(),&vec![0;24]);
+        let selected=ForestTerrain::with_selected_recipe(42,1000.,ForestTerrainSettings::default(),
+            SelectedPlanetRecipe{size_id:0,version:1,face_resolution:131_072,
+                graph_face_side:28,village_count:6,additional_links:1,vegetation_subdivisions:8,
+                biome_version:crate::terrain::biome::BIOME_RECIPE_VERSION}).unwrap();
+        assert!(BiomePaletteKey::current(&selected).is_some());
+        let image=biome_palette_image(Some(&selected));
+        let side=biome_cube_side(selected.radius_m());
+        assert_eq!(image.texture_descriptor.size.width,side);
+        assert_eq!(image.texture_descriptor.size.depth_or_array_layers,6);
+        assert_eq!(image.texture_view_descriptor.as_ref().unwrap().dimension,Some(TextureViewDimension::Cube));
+        let data=image.data.as_ref().unwrap();
+        assert_eq!(data.len(),(side*side*6*4)as usize);
+        assert_eq!(biome_cube_side(6250.),128);
+        assert_eq!(biome_cube_direction(0,-1.,0.4),biome_cube_direction(4,1.,0.4));
+        assert_eq!(biome_cube_direction(2,-0.25,1.),biome_cube_direction(4,-0.25,-1.));
+        for (face,x,y) in [(0,13,16),(2,5,21),(5,30,7)] {
+            let u=2.*(f64::from(x)+0.5)/f64::from(side)-1.;
+            let v=2.*(f64::from(y)+0.5)/f64::from(side)-1.;
+            let mix=selected.biome_mix(biome_cube_direction(face,u,v)).unwrap();
+            let c=mix.tint_linear();
+            let expected=[c[0],c[1],c[2],mix.dry_fraction()as f32].map(|w|(w*255.).round()as u8);
+            let at=((face*side+y)*side+x)as usize*4;
+            assert_eq!(data[at..at+4],expected);
+        }
+        assert!(data.chunks_exact(4).any(|p|p[3]>0));
+        assert!(data.chunks_exact(4).any(|p|p[3]==0));
+    }
+
+    #[test]
     fn actual_uploaded_edge_keeps_support_and_phase_across_faces() {
         let t = ForestTerrain::new(42, 2000.).unwrap();
         let grid = ChunkGrid::new(56).unwrap();
@@ -573,7 +685,7 @@ mod tests {
         stream.set_observers(&[q]).unwrap();
         let mut app = App::new();
         app.insert_resource(Assets::<Mesh>::default())
-            .insert_resource(Palette(default()))
+            .insert_resource(Palette(default(),None))
             .insert_resource(stream)
             .add_plugins(GlobalStreamingRenderPlugin)
             .add_systems(Update, paint_chunks.after(GlobalStreamingRenderSet));

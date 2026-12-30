@@ -113,8 +113,8 @@ impl PreparedIndustryTopology{
         }
         let frost=bridge.surface().ok_or("actual confirmed Frost surface missing")?;
         let forest=bridge.profile().identity();
-        if !frost.is_compact()||frost.radius_m().to_bits()!=forest.radius_m.to_bits()
-            ||frost.face_resolution()!=FINE_FACE_RESOLUTION{return Err("foreign actual compact Frost geometry".into());}
+        if !frost.is_compact()||!bridge.profile().matches_frost_geometry(frost){
+            return Err("foreign actual compact Frost geometry".into());}
         let rows=structural.buildings().len();
         let links=structural.buildings().iter().filter(|b|link_id(b.kind).is_some()).count();
         let comparison_bound=bounded_topology_comparisons(rows,links)

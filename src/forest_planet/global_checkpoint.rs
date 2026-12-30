@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 #[path = "global_compact_checkpoint.rs"]
 mod global_compact_checkpoint;
 pub use global_compact_checkpoint::{CompactCheckpointRead,CompactGlobalCheckpoint,
-    LoadedCompactAuthority,LoadedCompactGlobalCheckpoint,compact_checkpoint_profile,
+    LoadedCompactAuthority,LoadedCompactGlobalCheckpoint,compact_checkpoint_profile,compact_checkpoint_profile_for_frost,
     capture_compact_tool_only,encode_compact_checkpoint,decode_compact_checkpoint,restore_compact_tool_only,
     load_compact_checkpoint,load_compact_checkpoint_successor,write_compact_checkpoint,write_compact_checkpoint_new,
     validate_compact_checkpoint_successor,COMPACT_CHECKPOINT_EXTENSION,MAX_COMPACT_CHECKPOINT_BYTES};
@@ -502,14 +502,8 @@ fn restore_checkpoint_structure_inner(
 ) -> Result<LoadedGlobalCheckpoint, String> {
     // Bind the caller's story layout to the actual existing GlobalSaveProfile,
     // not merely to a same-seed/radius world with a different layout recipe.
-    let id = context.profile.identity();
-    let terrain = ForestTerrain::with_settings(id.seed, id.radius_m, id.terrain.into())
-        .map_err(|e| format!("checkpoint frozen terrain: {e}"))?;
-    if global_save_adapter::global_save_profile(
-        &terrain,
-        context.layout,
-        id.nominal_frost_thickness_m,
-    )? != *context.profile
+    let terrain = context.profile.recreate_terrain()?;
+    if context.profile.rebuild(&terrain, context.layout)? != *context.profile
     {
         return Err("checkpoint context layout differs from frozen globe save profile".into());
     }

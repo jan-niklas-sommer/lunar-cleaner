@@ -158,6 +158,8 @@ fn present(mut commands:Commands,assets:Res<AssetServer>,play:Option<Res<NativeS
     };
     let read=play.as_deref().and_then(|p|current(p,&view,&pilot)).and_then(|(key,rig,work)|{
         let profiles=art.profiles_for(key.world)?;
+        let frost=play.as_deref()?.bridge.surface()?;
+        if profiles.face_resolution!=frost.face_resolution()||frost.radius_m().to_bits()!=view.terrain.radius_m().to_bits(){return None;}
         if hd{
             let bank=originals.0.as_deref()?;
             if !art.matches_hd_bank(key.world,bank.profile_tag(),bank.frozen_bytes())||!originals.1.as_deref()?.tier_ready(bank,key.tier.index()){

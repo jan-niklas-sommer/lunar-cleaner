@@ -466,7 +466,9 @@ fn flexible_kind(anchor: &crate::layout::VegetationAnchor) -> Option<(bool, f64)
     let stem = nature_species(anchor).stem;
     match anchor.kind {
         VegetationKind::Conifer | VegetationKind::Broadleaf | VegetationKind::Birch => Some((true, 0.012)),
-        VegetationKind::Meadow if stem.ends_with("/grass_a") || stem.ends_with("/grass_sparse") || stem.ends_with("/dry_tuft") => Some((false, 0.12)),
+        VegetationKind::Meadow | VegetationKind::FlowerMeadow | VegetationKind::Tundra | VegetationKind::Arid
+            if stem.ends_with("/grass_a") || stem.ends_with("/grass_sparse") || stem.ends_with("/dry_tuft") => Some((false, 0.12)),
+        VegetationKind::FlowerMeadow if stem.ends_with("/plant_flowering") => Some((false, 0.065)),
         VegetationKind::ShorePlant => Some((false, 0.086)),
         VegetationKind::Understory if stem.ends_with("/fern") || stem.ends_with("/plant_flowering") => Some((false, 0.065)),
         _ => None,

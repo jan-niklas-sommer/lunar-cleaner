@@ -17,12 +17,29 @@ pub(super) struct NativeWorldSource{
 /// explicit swim/proof adapter may still change its own start downstream.
 pub(super) fn world_source()->Result<NativeWorldSource,String>{
     let terrain=Arc::new(ForestTerrain::new(42,RADIUS)?);
-    let layout=Arc::new(ForestLayout::new(&terrain,ForestLayoutSettings::default())?);
+    build_world_source(terrain, ForestLayoutSettings::default())
+}
+/// Selected Solo/Host new-world entry. The actual validated size is carried
+/// by the immutable terrain sampler; existing save/coop/scene consumers can
+/// recompute the proper selected recipe without a mutable global variable.
+/// The established default/proof route is still separate and unchanged.
+pub(super) fn world_source_for_size(
+    profile:global_save_adapter::planet_size::PlanetSizeProfile, seed:u64,
+)->Result<NativeWorldSource,String>{
+    let terrain=Arc::new(profile.terrain(seed)?);
+    build_world_source(terrain,profile.layout_settings())
+}
+fn build_world_source(terrain:Arc<ForestTerrain>,settings:ForestLayoutSettings)->Result<NativeWorldSource,String>{
+    let layout=Arc::new(ForestLayout::new(&terrain,settings)?);
     let home=*layout.villages().iter().find(|v|v.is_homebase).ok_or("actual home anchor missing")?;
     let endpoint=layout.roads().iter().find_map(|r|{
         if r.from==home.node{Some(r.end)}else if r.to==home.node{Some(r.start)}else{None}
     }).ok_or("actual home-connected road missing")?;
-    let start=step_dir(home.direction,tangent(endpoint,home.direction),10.);
+    let heading=tangent(endpoint,home.direction);
+    let start=if terrain.selected_planet_recipe().is_some(){
+        let angle=10.0/terrain.radius_m();
+        (home.direction*angle.cos()+tangent(heading,home.direction)*angle.sin()).normalize()
+    }else{step_dir(home.direction,heading,10.)};
     Ok(NativeWorldSource{terrain,layout,home,endpoint,start})
 }
 
@@ -60,7 +77,12 @@ impl NativeProductSources{
         roles.check_generator_terms(&generator.frozen_identity_bytes()?)?;
         roles.check_original_models(tree_bank.profile_tag().ok_or("actual tree profile unavailable")?,
             fleet_bank.profile_tag().ok_or("actual Fleet profile unavailable")?,&track_terms)?;
-        let world=world_source()?;
+        let size=startup.size_profile();
+        let seed=startup.seed();
+        roles.check_world_selection(size,seed)?;
+        // Future approved product uses the same actual typed source as the
+        // candidate. Approval remains absent; no legacy-size substitution.
+        let world=world_source_for_size(size,seed)?;
         let plan=preview_world_support::NormalHomebasePlan::place(&world.layout,&world.terrain,world.start)?;
         let heading=tangent(plan.base().frame.origin.normalize(),world.start);
         let first=world.terrain.ground_position(world.start).ok_or("actual product spawn ground missing")?;
@@ -111,7 +133,7 @@ pub(super) fn install_fieldbook_session(app:&mut App,root:PathBuf,start:DVec3,he
     if let Some(file)=product_language{native_book::install_product(app,file)?;}else{native_book::install(app);}
     if combined_v17||product_fleet_bank.is_some(){native_jetpack::install_combined(app,root.clone())?;}else if jetpack{native_jetpack::install(app,root.clone());}
     if fleet{
-        native_fleet::install(app,&root,start,heading).map_err(|e|format!("actual unified fleet presentation/catalog: {e}"))?;
+        native_fleet::install(app,&root,start,heading,active_world_face_resolution()).map_err(|e|format!("actual unified fleet presentation/catalog: {e}"))?;
         let robot_source=app.world_mut().resource_mut::<native_book::NativeBookController>().take_robot_track_source()?;
         if product_fleet_bank.is_some()&&robot_source.is_none(){return Err("actual original product robot tracks missing".into());}
         if station{

@@ -5,9 +5,35 @@
 //! All consumers (including paths and foundations) query the same frozen profile.
 use bevy::math::DVec3;
 use fastnoise_lite::{FastNoiseLite, FractalType, NoiseType};
+#[path = "biome.rs"]
+pub mod biome;
+
+/// The selected immutable recipe marker is separate from the historical
+/// terrain settings and scalar geometry. Terrain-only examples still require
+/// no world/save/transport/layout dependency. Exactly selected new worlds
+/// carry these terms; old samplers always carry None.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SelectedPlanetRecipe {
+    pub(crate) size_id: u8,
+    pub(crate) version: u32,
+    pub(crate) face_resolution: u32,
+    pub(crate) graph_face_side: u16,
+    pub(crate) village_count: u16,
+    pub(crate) additional_links: u16,
+    pub(crate) vegetation_subdivisions: u8,
+    pub(crate) biome_version: u32,
+}
+impl SelectedPlanetRecipe {
+    pub const fn face_resolution(self) -> u32 { self.face_resolution }
+    pub const fn version(self) -> u32 { self.version }
+    pub const fn biome_version(self) -> u32 { self.biome_version }
+}
 
 /// Bump before changing a seed recipe or sampling formula for persisted worlds.
 pub const FOREST_TERRAIN_VERSION: u32 = 1;
+/// Explicit selected-only physical relief version. Legacy terrain identity
+/// above must never be bumped merely because this optional recipe changes.
+pub const SELECTED_TERRAIN_RELIEF_VERSION: u32 = 1;
 
 /// Frozen world-profile data. Defaults are the provisional prototype tuning, not
 /// an alternate runtime balancing owner. E247 must pass the saved, validated
@@ -159,6 +185,7 @@ pub struct ForestTerrain {
     seed: u64,
     radius_m: f64,
     settings: ForestTerrainSettings,
+    selected_recipe: Option<SelectedPlanetRecipe>,
     broad: FastNoiseLite,
     hill: FastNoiseLite,
     detail: FastNoiseLite,
@@ -180,11 +207,37 @@ impl ForestTerrain {
             seed,
             radius_m,
             settings,
+            selected_recipe: None,
             broad: layer(seed, 0x3867_6a2c_f2e6_81a1, 2),
             hill: layer(seed, 0x9ba5_c631_2d90_f3e7, 3),
             detail: layer(seed, 0x5d0c_8911_6590_325b, 2),
             moisture: layer(seed, 0x7cf2_1073_edc6_89b9, 3),
         })
+    }
+
+    /// Only the typed profile owner creates a selected non-legacy sampler.
+    /// Mean heights, field wavelengths, water and normals retain the existing
+    /// metre scale. Biomes add an immutable habitat classification and
+    /// arid lowland detail relief inside the original elevation budget, not
+    /// a second terrain/snow geometry.
+    pub(crate) fn with_selected_recipe(seed: u64, radius_m: f64, settings: ForestTerrainSettings,
+        recipe: SelectedPlanetRecipe) -> Result<Self, &'static str> {
+        if recipe.version != 1 || recipe.biome_version != biome::BIOME_RECIPE_VERSION
+            || recipe.size_id > 2 || !recipe.face_resolution.is_power_of_two()
+            || !(131_072..=1_048_576).contains(&recipe.face_resolution) {
+            return Err("invalid selected terrain planet recipe");
+        }
+        let mut terrain = Self::with_settings(seed, radius_m, settings)?;
+        terrain.selected_recipe = Some(recipe);
+        Ok(terrain)
+    }
+    pub fn selected_planet_recipe(&self) -> Option<SelectedPlanetRecipe> { self.selected_recipe }
+    pub fn biome_recipe_version(&self) -> Option<u32> { self.selected_recipe.map(SelectedPlanetRecipe::biome_version) }
+    /// Existing water/ground policy is authoritative. Legacy samplers return
+    /// None and callers must retain their exact prior flora/material recipe.
+    pub fn biome_mix(&self, direction: DVec3) -> Option<biome::BiomeMix> {
+        self.biome_recipe_version()?;
+        biome::sample_mix(self, direction)
     }
 
     pub fn seed(&self) -> u64 {
@@ -212,14 +265,16 @@ impl ForestTerrain {
     /// with a unit direction or any finite nonzero body-space radial vector.
     pub fn sample(&self, direction: DVec3) -> Option<TerrainSample> {
         let direction = unit(direction)?;
-        let elevation_m = self.elevation_unit(direction);
-        let moisture = 0.5
-            + 0.5
-                * self.noise(
-                    &self.moisture,
-                    direction,
-                    self.settings.moisture_wavelength_m,
-                );
+        // The legacy pure sampler keeps its exact expression/order. Selected
+        // queries share the actual moisture sample with the dune envelope;
+        // the height-only/normal probes compute it only when eligible.
+        let (elevation_m,moisture)=if self.selected_recipe.is_some(){
+            let moisture=self.moisture_unit(direction);
+            (self.elevation_unit_with_moisture(direction,Some(moisture)),moisture)
+        }else{
+            let elevation_m=self.elevation_unit(direction);
+            (elevation_m,self.moisture_unit(direction))
+        };
         let water = if elevation_m < self.settings.lake_level_m {
             WaterKind::Lake
         } else if elevation_m <= self.settings.lake_level_m + self.settings.wetland_height_m
@@ -233,7 +288,7 @@ impl ForestTerrain {
             direction,
             elevation_m,
             ground_radius_m: self.radius_m + elevation_m,
-            normal: self.normal_unit(direction),
+            normal: self.normal_unit(direction,elevation_m),
             moisture,
             water,
             water_surface_radius_m: (water == WaterKind::Lake)
@@ -247,12 +302,33 @@ impl ForestTerrain {
         f64::from(field.get_noise_3d(p.x, p.y, p.z)).clamp(-1.0, 1.0)
     }
 
+    fn moisture_unit(&self,dir:DVec3)->f64{
+        0.5+0.5*self.noise(&self.moisture,dir,self.settings.moisture_wavelength_m)
+    }
     fn elevation_unit(&self, dir: DVec3) -> f64 {
+        self.elevation_unit_with_moisture(dir,None)
+    }
+    fn elevation_unit_with_moisture(&self,dir:DVec3,moisture:Option<f64>)->f64{
         let s = self.settings;
-        s.mean_elevation_m
+        // Exactly the previous left-associated mean/broad/hill/detail formula.
+        // Do not change the legacy arithmetic or rescale the terrain.
+        let macro_height=s.mean_elevation_m
             + s.broad_amplitude_m * self.noise(&self.broad, dir, s.broad_wavelength_m)
-            + s.hill_amplitude_m * self.noise(&self.hill, dir, s.hill_wavelength_m)
-            + s.detail_amplitude_m * self.noise(&self.detail, dir, s.detail_wavelength_m)
+            + s.hill_amplitude_m * self.noise(&self.hill, dir, s.hill_wavelength_m);
+        let detail=self.noise(&self.detail,dir,s.detail_wavelength_m);
+        let base=macro_height+s.detail_amplitude_m*detail;
+        if self.selected_recipe.is_none()||!biome::dune_terrain_eligible(dir,base,s.lake_level_m,
+            s.wetland_height_m,s.detail_amplitude_m){return base;}
+        let moisture=moisture.unwrap_or_else(||self.moisture_unit(dir));
+        let weight=biome::dune_influence(self.seed,self.radius_m,dir,moisture,base,
+            s.lake_level_m,s.wetland_height_m,s.detail_amplitude_m);
+        if weight==0.{return base;}
+        let dunes=biome::dune_detail(self.seed,self.radius_m,dir);
+        // Convex blend of [-1,1] detail fields. The original maximum/minimum
+        // earth height contract, broad hills and all measured lake levels
+        // remain valid for streaming, collision, routes and ray traversal.
+        let detail=(detail+(dunes-detail)*weight).clamp(-1.,1.);
+        macro_height+s.detail_amplitude_m*detail
     }
 
     fn position_unit(&self, dir: DVec3) -> DVec3 {
@@ -262,7 +338,7 @@ impl ForestTerrain {
     /// Central differences along great-circle tangents with a metre-scale step.
     /// Using normalized local offsets and radial derivatives avoids subtracting
     /// huge positions; the radial term keeps this a true sphere-surface normal.
-    fn normal_unit(&self, dir: DVec3) -> DVec3 {
+    fn normal_unit(&self, dir: DVec3,elevation_m:f64) -> DVec3 {
         let axis = if dir.y.abs() < 0.9 {
             DVec3::Y
         } else {
@@ -272,7 +348,7 @@ impl ForestTerrain {
         let bitangent = dir.cross(tangent).normalize();
         let angle = self.settings.normal_probe_step_m / self.radius_m;
         let (sin, cos) = angle.sin_cos();
-        let radial = self.radius_m + self.elevation_unit(dir);
+        let radial = self.radius_m + elevation_m;
         let derivative = |t: DVec3| {
             let a = (dir * cos - t * sin).normalize();
             let b = (dir * cos + t * sin).normalize();
@@ -320,6 +396,75 @@ mod tests {
             let r = (1.0 - y * y).sqrt();
             DVec3::new(r * theta.cos(), y, r * theta.sin())
         })
+    }
+
+    fn selected(seed:u64,radius:f64)->ForestTerrain{
+        let (size_id,face_resolution,graph_face_side,village_count,additional_links,vegetation_subdivisions)=match radius as u32{
+            1000=>(0,131072,28,6,2,8),
+            2000=>(1,262144,56,24,5,8),
+            6250=>(2,1048576,128,120,16,11),
+            _=>panic!("invalid regression radius"),
+        };
+        let recipe=SelectedPlanetRecipe{size_id,version:1,face_resolution,graph_face_side,village_count,
+            additional_links,vegetation_subdivisions,biome_version:biome::BIOME_RECIPE_VERSION};
+        ForestTerrain::with_selected_recipe(seed,radius,ForestTerrainSettings::default(),recipe).unwrap()
+    }
+
+    #[test]
+    fn selected_dunes_preserve_legacy_exact_formula_hydrology_and_bounds(){
+        let mut changed=0usize;
+        let mut largest_change=0.0_f64;
+        for radius in [1000.,2000.,6250.]{
+            for seed in [42,95,237]{
+                let legacy=ForestTerrain::new(seed,radius).unwrap();
+                let live=selected(seed,radius);
+                let s=legacy.settings();let (min,max)=s.elevation_bounds_m();
+                for d in directions(1024){
+                    let old=legacy.sample(d).unwrap();
+                    let dir=old.direction;
+                    // Original pre-selected code, including arithmetic order.
+                    let historical=s.mean_elevation_m
+                        + s.broad_amplitude_m*legacy.noise(&legacy.broad,dir,s.broad_wavelength_m)
+                        + s.hill_amplitude_m*legacy.noise(&legacy.hill,dir,s.hill_wavelength_m)
+                        + s.detail_amplitude_m*legacy.noise(&legacy.detail,dir,s.detail_wavelength_m);
+                    assert_eq!(old.elevation_m.to_bits(),historical.to_bits());
+                    let new=live.sample(d).unwrap();
+                    assert!((min..=max).contains(&new.elevation_m));
+                    assert_eq!(old.moisture.to_bits(),new.moisture.to_bits());
+                    assert_eq!(old.water,new.water);
+                    assert_eq!(old.water_surface_radius_m,new.water_surface_radius_m);
+                    assert!(new.normal.is_finite()&&(new.normal.length()-1.).abs()<1e-12);
+                    assert!((live.ground_radius_m(d).unwrap()-new.ground_radius_m).abs()<1e-10);
+                    let difference=(new.elevation_m-old.elevation_m).abs();
+                    assert!(difference<=2.*s.detail_amplitude_m+1e-10);
+                    let influence=biome::dune_influence(seed,radius,dir,old.moisture,old.elevation_m,
+                        s.lake_level_m,s.wetland_height_m,s.detail_amplitude_m);
+                    if influence==0.{assert_eq!(old.elevation_m.to_bits(),new.elevation_m.to_bits());}
+                    if difference>1e-9{
+                        assert!(influence>0.&&old.water==WaterKind::Dry&&new.water==WaterKind::Dry);
+                        changed+=1;largest_change=largest_change.max(difference);
+                    }
+                }
+            }
+        }
+        // A selected relief feature must not degenerate into a palette-only
+        // stub; actual sampled ground heights in the arid fields must differ.
+        assert!(changed>0&&largest_change>0.02);
+    }
+
+    #[test]
+    fn selected_relief_is_reproducible_and_continuous_across_cube_edges(){
+        for radius in [1000.,2000.,6250.]{
+            let a=selected(95,radius);let b=selected(95,radius);
+            for (p,q) in [(DVec3::new(1.+1e-8,0.2,1.),DVec3::new(1.,0.2,1.+1e-8)),
+                (DVec3::new(1.+1e-8,1.,1.),DVec3::new(1.,1.,1.+1e-8)),
+                (DVec3::new(1e-8,-1.,0.),DVec3::new(-1e-8,-1.,0.))]{
+                let p0=a.sample(p).unwrap();let q0=a.sample(q).unwrap();
+                assert_eq!(p0,b.sample(p).unwrap());
+                assert!((p0.ground_radius_m-q0.ground_radius_m).abs()<0.01);
+                assert!(p0.normal.dot(q0.normal)>0.9998);
+            }
+        }
     }
 
     #[test]

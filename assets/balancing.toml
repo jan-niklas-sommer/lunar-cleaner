@@ -917,3 +917,32 @@ reward = 0
 [waldroboter_strom]
 kleiner_roboter_kw = 4.0
 grosser_roboter_kw = 18.0
+
+
+# E289: Weltumfang beim Erstellen; gleiche metrische Werkzeuge, keine Preisfaktoren.
+[waldplanet_sizes]
+version = 1
+
+[waldplanet_sizes.small]
+radius_m = 1000.0
+face_resolution = 131072
+graph_face_side = 28
+village_count = 6
+additional_links = 2
+vegetation_subdivisions = 8
+
+[waldplanet_sizes.medium]
+radius_m = 2000.0
+face_resolution = 262144
+graph_face_side = 56
+village_count = 24
+additional_links = 5
+vegetation_subdivisions = 8
+
+[waldplanet_sizes.large]
+radius_m = 6250.0
+face_resolution = 1048576
+graph_face_side = 128
+village_count = 120
+additional_links = 16
+vegetation_subdivisions = 11

@@ -57,7 +57,7 @@ pub(super) struct RemoteFleetArtFrame {
 impl RemoteFleetArtRead {
     pub(super) fn bind(&mut self,world:replica::WorldIdentity,profiles:FleetProfiles)->Result<(),String>{
         profiles.validate()?;
-        if self.binding.is_some()||world.epoch==0||world.profile==0||profiles.face_resolution!=FINE_FACE_RESOLUTION{
+        if self.binding.is_some()||world.epoch==0||world.profile==0||!profiles.is_unified_field()||profiles.face_resolution!=active_world_face_resolution(){
             return Err("remote art requires a fresh exact selected fine fleet catalogue".into());
         }
         self.binding=Some((world,profiles));self.frame=None;Ok(())
@@ -283,7 +283,7 @@ impl Fleet {
     pub fn new_unified(profiles: FleetProfiles, home: DVec3, heading: DVec3,
         sandbox: bool) -> Result<Self, String> {
         profiles.validate()?;
-        if profiles.face_resolution != FINE_FACE_RESOLUTION || !home.is_normalized()
+        if !profiles.is_unified_field() || !home.is_normalized()
             || !heading.is_normalized() || home.dot(heading).abs() > 1e-6 {
             return Err("unified fleet requires the fine session profile and valid home pose".into());
         }
@@ -458,7 +458,7 @@ impl Fleet {
             || self.garage.owned.iter().any(|&v| v)
             || self.garage.battery.iter().any(|&v| v != 0.)
             || self.garage.paid != 0. || self.garage.charge_cost != 0.
-            || self.profiles.face_resolution != FINE_FACE_RESOLUTION
+            || !self.profiles.is_unified_field()
             || !ledger.matches_researched_profile(&self.profiles,self.research_machine) {
             return Err("unified garage restore needs a fresh matching fine fleet".into());
         }

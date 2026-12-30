@@ -171,6 +171,14 @@ pub enum VegetationKind {
     Deadwood,
     Meadow,
     ShorePlant,
+// E290_LAYOUT_EXTENSION_BEGIN
+    // Selected habitat roles with distinct palettes of approved low plants.
+    FlowerMeadow,
+    Alpine,
+    Tundra,
+    Arid,
+    AridRock,
+// E290_LAYOUT_EXTENSION_END
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VegetationAnchor {
@@ -189,6 +197,9 @@ pub struct ForestLayout {
     radius_m: f64,
     settings: ForestLayoutSettings,
     terrain_profile: ForestTerrainSettings,
+// E290_LAYOUT_EXTENSION_BEGIN
+    selected_recipe: Option<crate::terrain::SelectedPlanetRecipe>,
+// E290_LAYOUT_EXTENSION_END
     villages: Vec<VillageAnchor>,
     roads: Vec<RoadSegment>,
     road_caps: Vec<(DVec3, f64)>,
@@ -200,6 +211,17 @@ impl ForestLayout {
         settings
             .validate(radius)
             .map_err(|e| format!("invalid {e}"))?;
+// E290_LAYOUT_EXTENSION_BEGIN
+        let selected_recipe = terrain.selected_planet_recipe();
+        if let Some(recipe) = selected_recipe {
+            if recipe.graph_face_side != settings.graph_face_side
+                || recipe.village_count != settings.village_count
+                || recipe.additional_links != settings.additional_links
+                || recipe.vegetation_subdivisions != settings.vegetation_subdivisions {
+                return Err("selected habitat/layout geometry recipe mismatch".into());
+            }
+        }
+// E290_LAYOUT_EXTENSION_END
         let seed = terrain.seed();
         let grid = Grid::new(terrain, settings);
         let primary = grid.largest_coarse_component();
@@ -289,6 +311,9 @@ impl ForestLayout {
                 radius_m: radius,
                 settings,
                 terrain_profile: terrain.settings(),
+// E290_LAYOUT_EXTENSION_BEGIN
+                selected_recipe,
+// E290_LAYOUT_EXTENSION_END
                 villages,
                 roads,
                 road_caps,
@@ -313,9 +338,19 @@ impl ForestLayout {
     pub fn terrain_settings(&self) -> ForestTerrainSettings {
         self.terrain_profile
     }
+// E290_LAYOUT_EXTENSION_BEGIN
+    /// Exact selected recipe marker: IDs may be interpreted only with the
+    /// same generation/profile version, never a legacy look-alike terrain.
+    pub fn selected_planet_recipe(&self) -> Option<crate::terrain::SelectedPlanetRecipe> {
+        self.selected_recipe
+    }
+// E290_LAYOUT_EXTENSION_END
     pub fn matches_terrain(&self, terrain: &ForestTerrain) -> bool {
         self.seed == terrain.seed()
             && self.radius_m.to_bits() == terrain.radius_m().to_bits()
+// E290_LAYOUT_EXTENSION_BEGIN
+            && self.selected_recipe == terrain.selected_planet_recipe()
+// E290_LAYOUT_EXTENSION_END
             && self.terrain_profile == terrain.settings()
     }
     pub fn villages(&self) -> &[VillageAnchor] {
@@ -437,6 +472,33 @@ impl ForestLayout {
         let n = self.settings.graph_face_side as usize;
         let (face, i, j) = unpack(cell.0 as usize, n);
         let sub = self.settings.vegetation_subdivisions as usize;
+// E290_LAYOUT_EXTENSION_BEGIN
+        // The only possible arch is the central slot of an even interior
+        // coarse cell. Predetermine it with the very same immutable recipe,
+        // so all other anchors can keep a clear physical ring without
+        // depending on streaming order or recursive neighbour generation.
+        let arch_candidate=if ARID_ROCK_ACTIVE&&self.selected_recipe.is_some()
+            && i>0&&j>0&&i+1<n&&j+1<n&&i%2==0&&j%2==0 {
+            let sx=sub/2;let sy=sub/2;
+            let id=VegetationId((cell.0 as u64)<<16|(sy*sub+sx) as u64);
+            let key=mix(self.seed ^ id.0.rotate_left(21) ^ 0x5645_4745_5441_5445);
+            let dx=(rand01(key)-0.5)*0.58;let dy=(rand01(key^0x8e31)-0.5)*0.58;
+            let u=2.*(i as f64+(sx as f64+0.5+dx)/sub as f64)/n as f64-1.;
+            let v=2.*(j as f64+(sy as f64+0.5+dy)/sub as f64)/n as f64-1.;
+            let q=face_dir(face,u,v);
+            terrain.sample(q).and_then(|sample|{
+                let biome=crate::terrain::biome::mix(self.seed,self.radius_m,terrain.settings().lake_level_m,&sample).select(rand01(key^0xe290_101));
+                let density=self.forest_density(&sample);
+                (sample.water==WaterKind::Dry&&sample.slope_radians().to_degrees()<=24.
+                    && rand01(key^0xc3a7)<=((density*0.72+0.10)*biome.density_factor()).min(0.96)
+                    && habitat_kind(biome.flora(rand01(key^0x423e)))==VegetationKind::Arid
+                    && rand01(key^0xe290_a2c)<0.35&&self.allows_vegetation(q,2.8)
+                    && valid_arch_footing(terrain,&sample,rand01(key^0xb468)*std::f64::consts::TAU,
+                        f64::from(((0.80+0.45*rand01(key^0xa5a5)) as f32).min(0.9_f32))))
+                    .then_some((id,q))
+            })
+        }else{None};
+// E290_LAYOUT_EXTENSION_END
         let mut result = Vec::new();
         for sy in 0..sub {
             for sx in 0..sub {
@@ -453,11 +515,31 @@ impl ForestLayout {
                     continue;
                 }
                 let choose = rand01(key ^ 0xc3a7);
+// E290_LAYOUT_EXTENSION_BEGIN
+                // No world-wide vegetation array or random biome tile. Use
+                // the one live TerrainSample and the stable independent slot
+                // roll to draw from the continuous physical climate weights.
+                let selected_biome = self.selected_recipe.map(|_| {
+                    crate::terrain::biome::mix(self.seed, self.radius_m,
+                        terrain.settings().lake_level_m, &s).select(rand01(key ^ 0xe290_101))
+                });
+// E290_LAYOUT_EXTENSION_END
                 let kind = if s.water == WaterKind::Wetland {
                     if choose > 0.38 {
                         continue;
                     }
                     VegetationKind::ShorePlant
+// E290_LAYOUT_EXTENSION_BEGIN
+                } else if let Some(biome) = selected_biome {
+                    // Occupied-slot density follows the drawn habitat. A
+                    // dense forest transitions naturally to sparse dry tufts.
+                    let density = self.forest_density(&s);
+                    if choose > ((density * 0.72 + 0.10) * biome.density_factor()).min(0.96) {
+                        continue;
+                    }
+                    let role=habitat_kind(biome.flora(rand01(key ^ 0x423e)));
+                    if arch_candidate.is_some_and(|(anchor,_)|anchor==id) {VegetationKind::AridRock} else {role}
+// E290_LAYOUT_EXTENSION_END
                 } else {
                     let density = self.forest_density(&s);
                     if choose > density * 0.72 + 0.10 {
@@ -487,8 +569,16 @@ impl ForestLayout {
                         3.0
                     }
                     VegetationKind::Deadwood => 1.7,
+// E290_LAYOUT_EXTENSION_BEGIN
+                    VegetationKind::AridRock => 2.8,
+// E290_LAYOUT_EXTENSION_END
                     _ => 0.9,
                 };
+// E290_LAYOUT_EXTENSION_BEGIN
+                if arch_candidate.is_some_and(|(anchor,dir)|anchor!=id && arc_angle(q,dir)*self.radius_m<2.0+clearance){
+                    continue;
+                }
+// E290_LAYOUT_EXTENSION_END
                 if !self.allows_vegetation(q, clearance) {
                     continue;
                 }
@@ -500,12 +590,70 @@ impl ForestLayout {
                     yaw_radians: rand01(key ^ 0xb468) * std::f64::consts::TAU,
                     scale_hint: 0.80 + 0.45 * rand01(key ^ 0xa5a5),
                 });
+// E290_LAYOUT_EXTENSION_BEGIN
+                // Alpine and polar tree groups stay physically modest while
+                // using the same real woody support/frost/collision paths.
+                if matches!(selected_biome, Some(crate::terrain::biome::Biome::Highland | crate::terrain::biome::Biome::Tundra))
+                    && matches!(kind, VegetationKind::Conifer | VegetationKind::Broadleaf | VegetationKind::Birch) {
+                    result.last_mut().unwrap().scale_hint = 0.61 + 0.20 * rand01(key ^ 0xa5a5);
+                }
+// E290_LAYOUT_EXTENSION_END
             }
         }
         result
     }
 }
 
+// E290_LAYOUT_EXTENSION_BEGIN
+pub(crate) const ARID_ROCK_ACTIVE:bool=true;
+/// Same original upright yaw and f32 scale as DecorBodyPose::plant and the
+/// measured arch footprint; stricter than native contact publication.
+fn valid_arch_footing(terrain:&ForestTerrain,s:&TerrainSample,yaw:f64,scale:f64)->bool {
+    let Some(up)=unit(s.direction)else{return false;};
+    let x=if up.cross(DVec3::Z).length_squared()<0.0001{up.cross(DVec3::Y).normalize()}else{up.cross(DVec3::Z).normalize()};
+    let z=x.cross(up).normalize();let (si,co)=yaw.sin_cos();
+    let origin=s.ground_position();
+    let right=x*co-z*si;let back=x*si+z*co;
+    let sample=|x:f64,z:f64|->Option<f64>{
+        let d=(origin+right*x+back*z).try_normalize()?;
+        if terrain.sample(d)?.water!=WaterKind::Dry{return None;}
+        let mut y=0.0;
+        for _ in 0..5 {
+            let d=(origin+right*x+up*y+back*z).try_normalize()?;
+            let r=terrain.ground_radius_m(d)?;let rad=r*r-x*x-z*z;
+            if rad<=0.0{return None;}
+            y=rad.sqrt()-origin.dot(up);
+        }
+        Some(y)
+    };
+    // Dry footprint ring excludes wet/sloped terrain before an anchor enters
+    // decor selection. Exact two-foot samples use conservative inward slack.
+    for i in 0..12 {
+        let a=i as f64*std::f64::consts::TAU/12.0;
+        if sample(1.5*a.cos(),1.5*a.sin()).is_none_or(|h|h.abs()>0.15){return false;}
+    }
+    for side in [-1.,1.] {for x in [1.20,1.45,1.65] {for z in [-0.30,0.,0.30] {
+        if sample(side*x*scale,z*scale).is_none_or(|h|h< -0.29*scale||h>0.22*scale){return false;}
+    }}}
+    true
+}
+fn habitat_kind(role: crate::terrain::biome::FloraRole) -> VegetationKind {
+    use crate::terrain::biome::FloraRole as Role;
+    match role {
+        Role::Conifer => VegetationKind::Conifer,
+        Role::Broadleaf => VegetationKind::Broadleaf,
+        Role::Birch => VegetationKind::Birch,
+        Role::Understory => VegetationKind::Understory,
+        Role::Deadwood => VegetationKind::Deadwood,
+        Role::FlowerMeadow => VegetationKind::FlowerMeadow,
+        Role::Riparian => VegetationKind::ShorePlant,
+        Role::Alpine => VegetationKind::Alpine,
+        Role::Tundra => VegetationKind::Tundra,
+        Role::Arid => VegetationKind::Arid,
+    }
+}
+
+// E290_LAYOUT_EXTENSION_END
 fn mix(mut x: u64) -> u64 {
     x ^= x >> 30;
     x = x.wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -1099,6 +1247,51 @@ fn add_loops(
 #[cfg(test)]
 mod tests {
     use super::*;
+// E290_LAYOUT_EXTENSION_BEGIN
+    #[test]
+    fn selected_habitat_and_dune_roads_are_deterministic_and_legacy_distinct() {
+        use crate::terrain::{SelectedPlanetRecipe, ForestTerrainSettings};
+        let settings=ForestLayoutSettings::default();
+        let recipe=SelectedPlanetRecipe{size_id:1,version:1,face_resolution:262_144,
+            graph_face_side:settings.graph_face_side,village_count:settings.village_count,
+            additional_links:settings.additional_links,vegetation_subdivisions:settings.vegetation_subdivisions,
+            biome_version:crate::terrain::biome::BIOME_RECIPE_VERSION};
+        let legacy=ForestTerrain::new(42,2000.).unwrap();
+        let selected=ForestTerrain::with_selected_recipe(42,2000.,ForestTerrainSettings::default(),recipe).unwrap();
+        let old=ForestLayout::new(&legacy,settings).unwrap();
+        let live=ForestLayout::new(&selected,settings).unwrap();
+        assert_eq!(live.selected_planet_recipe(),Some(recipe));
+        assert_eq!(old.selected_planet_recipe(),None);
+        let same=ForestLayout::new(&selected,settings).unwrap();
+        assert_eq!(same.villages(),live.villages());
+        assert_eq!(same.roads(),live.roads());
+        let old_repeat=ForestLayout::new(&legacy,settings).unwrap();
+        assert_eq!(old.villages(),old_repeat.villages());
+        assert_eq!(old.roads(),old_repeat.roads());
+        assert!(!live.matches_terrain(&legacy)&&!old.matches_terrain(&selected));
+        assert!(live.matches_terrain(&selected)&&old.matches_terrain(&legacy));
+        let mut wrong=settings; wrong.vegetation_subdivisions+=1;
+        assert!(ForestLayout::new(&selected,wrong).is_err());
+        let mut count=0;
+        for i in (0..live.coarse_cell_count()).step_by(191) {
+            let cell=NodeId(i as u32);
+            let plants=live.vegetation_for_cell(&selected,cell);
+            assert_eq!(plants, live.vegetation_for_cell(&selected,cell));
+            assert!(live.vegetation_for_cell(&legacy,cell).is_empty());
+            for a in plants {
+                let sample=selected.sample(a.direction).unwrap();
+                assert_eq!(sample.ground_position(),a.ground_position);
+                assert_ne!(sample.water,WaterKind::Lake);
+                let clearance=match a.kind {VegetationKind::Conifer|VegetationKind::Broadleaf|VegetationKind::Birch=>3.,VegetationKind::Deadwood=>1.7,VegetationKind::AridRock=>2.8,_=>0.9};
+                assert!(live.allows_vegetation(a.direction,clearance));
+                assert_eq!(a.id.0>>16,u64::from(cell.0));
+                assert!(a.scale_hint.is_finite()&&a.scale_hint>0.);
+                count+=1;
+            }
+        }
+        assert!(count>0);
+    }
+// E290_LAYOUT_EXTENSION_END
     fn assert_network(seed: u64) {
         let terrain = ForestTerrain::new(seed, 2000.).unwrap();
         let settings = ForestLayoutSettings::default();

@@ -276,6 +276,7 @@ fn static_anchor(a:&layout::VegetationAnchor)->bool{
     // Exact approved static original bank only, not living trees, animated
     // foliage, frost shells or an arbitrary model that happens to be nearby.
     a.kind==layout::VegetationKind::Deadwood&&nature_species(a).stem.starts_with("rocks-deadwood/")
+        ||a.kind==layout::VegetationKind::AridRock&&nature_species(a).stem=="desert/sandstone_arch"
 }
 fn canopy_kind(a:&layout::VegetationAnchor)->bool{
     matches!(a.kind,layout::VegetationKind::Conifer|layout::VegetationKind::Broadleaf|layout::VegetationKind::Birch)
@@ -371,6 +372,8 @@ fn start(world:&mut World,prior:&Prior,pair:RetiredDecorPair,c:Current,budget:us
     if prior.key!=c.key||prior.token.id!=pair.id||prior.token.root!=pair.root
         ||prior.token.old_scene!=pair.old_scene||prior.token.old_lod!=pair.old_lod{return None;}
     let(a,p)=resident(world,pair.id)?;
+    if a.kind==layout::VegetationKind::AridRock&&!world.get_resource::<global_decor_runtime::VerifiedAridRockBank>()
+        .is_some_and(global_decor_runtime::VerifiedAridRockBank::current){return None;}
     let canopy=canopy_kind(&a);
     if canopy&&(!canopy_admitted(world,&a,pair.old_lod,c)||!canopy_admitted(world,&a,pair.new_lod,c)
         ||!world.get_resource::<VerifiedOwnerTreeBank>().is_some_and(|b|

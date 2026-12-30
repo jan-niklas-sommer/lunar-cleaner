@@ -13,12 +13,12 @@ pub mod ambience;
 
 use crate::{
     global_lighting::CozyRig,
-    global_save_adapter::global_save_profile,
+    global_save_adapter::{global_save_profile,GlobalSaveProfile},
     layout::{ForestLayout, ForestLayoutSettings},
     preview_streaming_mesh::LocalFrame,
     save::ForestWorldIdentity,
-    terrain::ForestTerrain,
-    thaw::{FINE_FACE_RESOLUTION, FrostSurface},
+    terrain::{ForestTerrain,SelectedPlanetRecipe},
+    thaw::FrostSurface,
 };
 use bevy::{math::DVec3, prelude::*};
 pub use weather_core::{WeatherSample, WeatherSettings};
@@ -38,6 +38,8 @@ pub struct ConfirmedWeatherTime<'a> {
 
 pub struct ForestWeatherField {
     profile: ForestWorldIdentity,
+    geometry:GlobalSaveProfile,
+    terrain_recipe:Option<SelectedPlanetRecipe>,
     layout_settings: ForestLayoutSettings,
     core: WeatherCore,
     tick_hz: f64,
@@ -70,8 +72,8 @@ impl ForestWeatherField {
         // same E127 front defaults and planet-relative bounds. No local TOML.
         let settings = WeatherSettings::for_region(terrain.radius_m(), terrain.settings().moisture_wavelength_m)?;
         let core = WeatherCore::new(terrain.seed(), terrain.radius_m(), settings, confirmed_tick_hz)?;
-        Ok(Self { profile: profile.clone(), layout_settings: layout.settings(),
-                  core, tick_hz: confirmed_tick_hz })
+        Ok(Self { profile: profile.clone(),geometry:generated,terrain_recipe:terrain.selected_planet_recipe(),
+                  layout_settings: layout.settings(),core, tick_hz: confirmed_tick_hz })
     }
 
     pub fn sample_at(
@@ -86,10 +88,10 @@ impl ForestWeatherField {
             || terrain.seed() != self.profile.seed
             || terrain.radius_m().to_bits() != self.profile.radius_m.to_bits()
             || crate::save::FrozenTerrainSettings::from(terrain.settings()) != self.profile.terrain
+            || terrain.selected_planet_recipe()!=self.terrain_recipe
             || !layout.matches_terrain(terrain)
             || layout.settings() != self.layout_settings
-            || frost.radius_m().to_bits() != terrain.radius_m().to_bits()
-            || frost.face_resolution() != FINE_FACE_RESOLUTION
+            || !self.geometry.matches_frost_geometry(frost)
         {
             return Err("E264 missing or foreign confirmed weather site/time".into());
         }
@@ -439,5 +441,29 @@ impl ForestWeatherVisor {
         for entity in self.nodes {
             if world.get::<WeatherVisorEdge>(entity).is_some(){let _=world.despawn(entity);}
         }
+    }
+}
+
+
+#[cfg(test)]
+mod e289_weather_profile_source_tests{
+    use super::*;
+    use crate::{global_save_adapter::planet_size::{PlanetSize,PlanetSizeProfiles},thaw::FINE_FACE_RESOLUTION};
+    #[test]
+    fn selected_weather_uses_same_actual_marker_and_rejects_foreign_frost_raster(){
+        let sizes=PlanetSizeProfiles::from_toml(include_str!("../../assets/balancing.toml")).unwrap();
+        let size=sizes.get(PlanetSize::Small);
+        let terrain=size.terrain(42).unwrap();
+        let layout=ForestLayout::new(&terrain,size.layout_settings()).unwrap();
+        let profile=global_save_profile(&terrain,&layout,0.15).unwrap();
+        assert_eq!(profile.selected_size(),Some(size));
+        let field=ForestWeatherField::new(profile.identity(),&terrain,&layout,30.).unwrap();
+        let actual=profile.new_frost(true).unwrap();
+        let bad=FrostSurface::new_compact(size.radius_m(),FINE_FACE_RESOLUTION).unwrap();
+        let home=layout.villages().iter().find(|row|row.is_homebase).unwrap();
+        let observer=terrain.sample(home.direction).unwrap().ground_position()+home.direction;
+        let time=ConfirmedWeatherTime{profile:profile.identity(),tick:1,tick_hz:30.};
+        assert!(field.sample_at(&terrain,&layout,&actual,observer,time).is_ok());
+        assert!(field.sample_at(&terrain,&layout,&bad,observer,time).is_err());
     }
 }

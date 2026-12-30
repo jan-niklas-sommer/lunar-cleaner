@@ -500,12 +500,12 @@ impl DormantFleetCatalogue{
 /// real catalog, before Startup. The empty inactive Fleet only gives the HUD
 /// its original tier labels; without an attached extended Solo role it has no
 /// ownership, seat, rig, selected vehicle or input authority. No old slot.
-pub(super) fn install(app:&mut App, asset_root:&Path, home:DVec3,heading:DVec3)->Result<(),String> {
+pub(super) fn install(app:&mut App, asset_root:&Path, home:DVec3,heading:DVec3,face_resolution:u32)->Result<(),String> {
     if app.world().contains_resource::<Fleet>() || app.world().contains_resource::<NativeFleetFrame>()
         ||app.world().contains_resource::<DormantFleetCatalogue>() {
         return Err("unified fleet already installed".into());
     }
-    let profiles=FleetProfiles::load_for_global(asset_root,FINE_FACE_RESOLUTION)?;
+    let profiles=FleetProfiles::load_for_global(asset_root,face_resolution)?;
     app.insert_resource(Fleet::new_unified(profiles.clone(),home,heading,false)?)
         .insert_resource(DormantFleetCatalogue{profiles,home,heading})
         .init_resource::<NativeFleetFrame>();

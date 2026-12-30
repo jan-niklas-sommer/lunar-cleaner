@@ -103,8 +103,8 @@ fn footprint(world:&WorldView,q:DVec3,h:DVec3,i:usize,grade:f64,legacy_trees:boo
     // not the bumper clearance used for ordinary low-speed driving.
     if legacy_trees&&world.woody.iter().any(|tree| {
         let d=*tree-q;
-        let x=d.dot(right)*RADIUS;
-        let z=d.dot(h)*RADIUS;
+        let x=d.dot(right)*world.terrain.radius_m();
+        let z=d.dot(h)*world.terrain.radius_m();
         q.dot(*tree)>0. && x.abs()<e.half_x+EDGE && z>-e.rear-EDGE && z<e.front+EDGE
     }) {return Err(FieldService::Blocked);}
     // Bounded conservative support/obstruction sampling. This is not a
@@ -643,8 +643,8 @@ impl Fleet {
         let radius=e.half_x.hypot(e.front.max(e.rear))+self.profiles.entry_radius_m;
         if arc(self.dir,pos)>radius {return false;}
         let d=pos-self.dir;
-        let x=d.dot(self.heading.cross(self.dir))*RADIUS;
-        let z=d.dot(self.heading)*RADIUS;
+        let x=d.dot(self.heading.cross(self.dir))*world.terrain.radius_m();
+        let z=d.dot(self.heading)*world.terrain.radius_m();
         let dx=(x.abs()-e.half_x).max(0.);
         let dz=(z-e.front).max(-z-e.rear).max(0.);
         (dx>0.||dz>0.) && dx.hypot(dz)<=self.profiles.entry_radius_m+movement_settings().max_substep_distance_m

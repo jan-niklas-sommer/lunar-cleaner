@@ -1,0 +1,244 @@
+//! E289 explicit private size-selection envelope. V1 invitations keep their
+//! original parser and geometry. V2 carries a bounded untrusted prebootstrap
+//! hint for reconstructing the exact selected host profile locally. It is not
+//! authentication and does not add a competing authority or a network mode.
+use crate::{
+    global_save_adapter::{GlobalSaveProfile,planet_size::{PlanetSize,PlanetSizeProfile,PlanetSizeProfiles}},
+    preview_coop::{JoinTicket,TransportScope},
+    replica::WorldIdentity,
+};
+use std::{fs::{self,File,Metadata,OpenOptions},io::{Read,Write},path::Path};
+
+const MAGIC: &str = "FOREST_SESSION_JOIN_V2";
+const LEGACY_MAGIC: &str = "FOREST_SESSION_JOIN_V1";
+const MAX_BYTES: usize = 1024;
+const LINES: usize = 18;
+
+/// Private capability + independently checked local selection. Do not derive
+/// Debug or expose the raw token. A client with a valid-looking hint is not
+/// yet a recognized member of any world.
+pub(super) struct SelectedJoinTicket {
+    ticket: JoinTicket,
+    size: PlanetSizeProfile,
+    seed: u64,
+    layout_digest: [u8;32],
+}
+impl SelectedJoinTicket {
+    pub(super) fn size(&self) -> PlanetSizeProfile { self.size }
+    pub(super) fn seed(&self) -> u64 { self.seed }
+    /// A claimed epoch/profile to pass into the existing checked constructor.
+    /// The epoch comes from the actual Host; the fingerprint must be validated
+    /// independently from the local typed frozen economy/scene/size terms.
+    pub(super) fn claimed_world(&self) -> WorldIdentity { self.ticket.world }
+    /// Validate the detached prebootstrap layout before handing the typed
+    /// JoinTicket to the existing *canonical* Guest owner constructor. That
+    /// constructor MUST still compute and match the actual full network
+    /// fingerprint and perform real Host authentication before connecting or
+    /// publishing state. Never use this result to bypass it via a raw socket.
+    pub(super) fn ticket_for_profile(&self,local:&GlobalSaveProfile)->Result<JoinTicket,String>{
+        let identity=local.identity();
+        if !local.requires_compact_frost() || local.selected_size()!=Some(self.size)
+            || identity.seed!=self.seed || !self.size.matches_geometry(identity.radius_m,local.face_resolution())
+            || identity.layout.recipe_digest!=self.layout_digest {
+            return Err("private selected world invitation differs from the locally reconstructed profile".into());
+        }
+        Ok(self.ticket)
+    }
+    /// If the caller has already built the exact checked local coop authority,
+    /// additionally compare its complete network identity before delivery.
+    pub(super) fn verify_world(&self,local:&GlobalSaveProfile,expected:WorldIdentity)->Result<JoinTicket,String>{
+        let ticket=self.ticket_for_profile(local)?;
+        if expected!=ticket.world {return Err("selected invitation differs from the validated network world".into());}
+        Ok(ticket)
+    }
+}
+
+fn encode_hex(bytes:&[u8])->String{
+    bytes.iter().map(|b|format!("{b:02x}")).collect()
+}
+fn decode_hex<const N:usize>(text:&str)->Option<[u8;N]>{
+    if text.len()!=N*2 || !text.as_bytes().iter().all(u8::is_ascii_hexdigit){return None;}
+    let mut result=[0;N];
+    for (i,b) in result.iter_mut().enumerate(){*b=u8::from_str_radix(&text[2*i..2*i+2],16).ok()?;}
+    Some(result)
+}
+fn decimal<T:std::str::FromStr+ToString>(text:&str)->Option<T>{
+    text.parse::<T>().ok().filter(|v|v.to_string()==text)
+}
+fn encode_body(size:PlanetSizeProfile,seed:u64,layout_digest:[u8;32],ticket:JoinTicket)->String{
+    let layout=size.layout_settings();
+    let entries=[MAGIC.to_owned(),ticket.scope().label().to_owned(),ticket.address.to_string(),
+        ticket.world.epoch.to_string(),ticket.world.profile.to_string(),ticket.token_hex(),
+        size.size().key().to_owned(),size.version().to_string(),seed.to_string(),
+        format!("{:016x}",size.radius_m().to_bits()),size.face_resolution().to_string(),
+        size.terrain_recipe().biome_version().to_string(),size.compact_snapshot_version().to_string(),
+        layout.graph_face_side.to_string(),layout.village_count.to_string(),layout.additional_links.to_string(),
+        layout.vegetation_subdivisions.to_string(),encode_hex(&layout_digest)];
+    entries.join("\n")+"\n"
+}
+/// Only V2 is parsed here. A V1 header dispatches to the caller's unchanged
+/// strict legacy reader, even if its remaining bytes are malformed. A V2
+/// mismatch never silently falls back to V1 or to a default Medium sphere.
+fn parse_body(contents:&[u8],scope:TransportScope,sizes:&PlanetSizeProfiles)->Result<Option<SelectedJoinTicket>,String>{
+    if contents.len()>MAX_BYTES{return Err("private selected join file exceeds size limit".into());}
+    let text=std::str::from_utf8(contents).map_err(|_|"invalid private selected join file")?;
+    if text.lines().next()==Some(LEGACY_MAGIC){return Ok(None);}
+    if !text.is_ascii()||!text.ends_with('\n') {return Err("invalid private selected join file framing".into());}
+    let lines:Vec<_>=text.lines().collect();
+    if lines.len()!=LINES||lines[0]!=MAGIC||lines[1]!=scope.label(){
+        return Err("private selected join file version or explicitly selected scope mismatch".into());
+    }
+    let address=lines[2].parse().map_err(|_|"invalid private selected join address")?;
+    let epoch=decimal::<u64>(lines[3]).ok_or("invalid private selected join epoch")?;
+    let profile=decimal::<u64>(lines[4]).ok_or("invalid private selected join profile")?;
+    let size=sizes.get(PlanetSize::from_key(lines[6]).ok_or("invalid private selected size identifier")?);
+    let seed=decimal::<u64>(lines[8]).ok_or("invalid private selected world seed")?;
+    let radius_bits=u64::from_be_bytes(decode_hex::<8>(lines[9]).ok_or("invalid private selected world radius")?);
+    let layout=size.layout_settings();
+    if decimal::<u32>(lines[7])!=Some(size.version()) || radius_bits!=size.radius_m().to_bits()
+        || decimal::<u32>(lines[10])!=Some(size.face_resolution())
+        || decimal::<u32>(lines[11])!=Some(size.terrain_recipe().biome_version())
+        || decimal::<u16>(lines[12])!=Some(size.compact_snapshot_version())
+        || decimal::<u16>(lines[13])!=Some(layout.graph_face_side)
+        || decimal::<u16>(lines[14])!=Some(layout.village_count)
+        || decimal::<u16>(lines[15])!=Some(layout.additional_links)
+        || decimal::<u8>(lines[16])!=Some(layout.vegetation_subdivisions) {
+        return Err("private selected join file conflicts with local frozen size terms".into());
+    }
+    let layout_digest=decode_hex::<32>(lines[17]).filter(|d|*d!=[0;32])
+        .ok_or("invalid private selected layout digest")?;
+    // Existing scope, epoch/profile and token validation: never reproduce the
+    // private input/materialized capability in diagnostics, even on failure.
+    let ticket=JoinTicket::from_hex_scoped(address,WorldIdentity{epoch,profile},lines[5],scope)
+        .map_err(|_|"invalid private selected join capability")?;
+    Ok(Some(SelectedJoinTicket{ticket,size,seed,layout_digest}))
+}
+
+fn regular_metadata(metadata:&Metadata)->bool{
+    if !metadata.file_type().is_file()||metadata.file_type().is_symlink(){return false;}
+    #[cfg(windows)]{
+        use std::os::windows::fs::MetadataExt;
+        if metadata.file_attributes()&0x400!=0 {return false;}// FILE_ATTRIBUTE_REPARSE_POINT
+    }
+    true
+}
+fn same_file_stamp(a:&Metadata,b:&Metadata)->bool{
+    if !regular_metadata(a)||!regular_metadata(b)||a.len()!=b.len()
+        ||a.modified().ok().zip(b.modified().ok()).is_none_or(|(a,b)|a!=b){return false;}
+    #[cfg(unix)]{
+        use std::os::unix::fs::MetadataExt;
+        if a.dev()!=b.dev()||a.ino()!=b.ino(){return false;}
+    }
+    true
+}
+/// Explicit current-user candidate invite path; never search for an invite.
+/// Read once into bounded memory. The caller retains the parsed hint across
+/// world generation, rather than reading a possibly changed file at connect.
+fn read_private_envelope(path:&Path)->Result<Vec<u8>,String>{
+    let path=super::private_join_path(path)?;
+    let resolved=fs::canonicalize(&path).map_err(|_|"private selected join file unavailable")?;
+    if resolved!=path {return Err("private selected join file must not be redirected".into());}
+    let before=fs::symlink_metadata(&path).map_err(|_|"private selected join file unavailable")?;
+    if !regular_metadata(&before)||before.len()>MAX_BYTES as u64{return Err("invalid private selected join file type or size".into());}
+    let mut options=OpenOptions::new();options.read(true);
+    // Do not follow a substituted reparse target between validation and open.
+    #[cfg(windows)]{use std::os::windows::fs::OpenOptionsExt; options.custom_flags(0x0020_0000);}
+    let file:File=options.open(&path).map_err(|_|"private selected join file unavailable")?;
+    let opened=file.metadata().map_err(|_|"private selected join metadata unavailable")?;
+    if !same_file_stamp(&before,&opened){return Err("private selected join file changed before read".into());}
+    let mut bytes=Vec::new();
+    (&file).take((MAX_BYTES+1) as u64).read_to_end(&mut bytes).map_err(|_|"invalid private selected join file")?;
+    let after=fs::symlink_metadata(&path).map_err(|_|"private selected join file unavailable")?;
+    let opened_after=file.metadata().map_err(|_|"private selected join metadata unavailable")?;
+    if !same_file_stamp(&before,&after)||!same_file_stamp(&before,&opened_after)
+        ||fs::canonicalize(&path).ok().as_ref()!=Some(&path)||bytes.len() as u64!=before.len(){
+        return Err("private selected join file changed during read".into());
+    }
+    Ok(bytes)
+}
+pub(super) fn read_selected_join_ticket(path:&Path,scope:TransportScope,sizes:&PlanetSizeProfiles)->Result<Option<SelectedJoinTicket>,String>{
+    parse_body(&read_private_envelope(path)?,scope,sizes)
+}
+/// Bootstrap convenience with lazy typed-table loading. A historical V1
+/// file has no dependency on the E289 TOML table at all; the old parser still
+/// checks all its fields. A malformed V2 cannot fall back to another size.
+pub(super) fn read_selected_join_ticket_from_assets(path:&Path,scope:TransportScope,asset_root:&Path)->Result<Option<SelectedJoinTicket>,String>{
+    let bytes=read_private_envelope(path)?;
+    let header=std::str::from_utf8(&bytes).map_err(|_|"invalid private selected join file")?.lines().next();
+    match header{
+        Some(LEGACY_MAGIC)=>Ok(None),
+        Some(MAGIC)=>parse_body(&bytes,scope,&PlanetSizeProfiles::load(asset_root)?),
+        _=>Err("unknown private join file version".into()),
+    }
+}
+/// Create the explicit selected-world invitation from current actual Host
+/// authority, not a local size preference or a fabricated profile token.
+/// The exact canonical save profile accompanies the ticket, but clients still
+/// verify their own current complete fingerprint and existing authentication.
+pub(super) fn write_selected_join_ticket(path:&Path,ticket:JoinTicket,profile:&GlobalSaveProfile,expected:WorldIdentity)->Result<(),String>{
+    let size=profile.selected_size().ok_or("selected join invitation requires actual selected world")?;
+    let identity=profile.identity();
+    if expected!=ticket.world||expected.epoch==0||expected.profile==0||!profile.requires_compact_frost()
+        ||!size.matches_geometry(identity.radius_m,profile.face_resolution())||identity.layout.recipe_digest==[0;32]{
+        return Err("selected join invitation does not match actual Host world".into());
+    }
+    ticket.scope().validate_join(ticket.address)?;
+    let body=encode_body(size,identity.seed,identity.layout.recipe_digest,ticket);
+    if body.len()>MAX_BYTES{return Err("private selected join envelope exceeds size limit".into());}
+    let path=super::private_join_path(path)?;
+    let mut options=OpenOptions::new();options.write(true).create_new(true);
+    #[cfg(unix)]{use std::os::unix::fs::OpenOptionsExt;options.mode(0o600);}
+    let mut file=options.open(&path).map_err(|_|"private selected join file could not be created without overwrite")?;
+    file.write_all(body.as_bytes()).and_then(|_|file.sync_all()).map_err(|_|"private selected join file write failed".into())
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    fn sizes()->PlanetSizeProfiles{PlanetSizeProfiles::from_toml(include_str!("../../assets/balancing.toml")).unwrap()}
+    fn fake_ticket()->JoinTicket{
+        JoinTicket::from_hex_scoped("127.0.0.1:32123".parse().unwrap(),WorldIdentity{epoch:7,profile:25},
+            "01010101010101010101010101010101",TransportScope::LocalOnly).unwrap()
+    }
+    #[test]
+    fn strict_v2_hint_parses_all_sizes_and_rejects_mismatched_metadata(){
+        let table=sizes();
+        for size in table.iter(){
+            let ticket=fake_ticket();let body=encode_body(size,42,[3;32],ticket);
+            let selected=parse_body(body.as_bytes(),TransportScope::LocalOnly,&table).unwrap().unwrap();
+            assert_eq!(selected.size(),size);assert_eq!(selected.seed(),42);
+            assert_eq!(selected.claimed_world(),ticket.world);assert_eq!(selected.layout_digest,[3;32]);
+            assert_eq!(selected.ticket.token_hex(),ticket.token_hex());
+            for i in [3usize,4,5,6,7,9,10,11,12,13,14,15,16,17]{
+                let mut lines:Vec<_>=body.lines().collect();lines[i]="invalid";
+                let corrupt=lines.join("\n")+"\n";
+                assert!(parse_body(corrupt.as_bytes(),TransportScope::LocalOnly,&table).is_err());
+            }
+            assert!(parse_body(body.as_bytes(),TransportScope::TrustedLan,&table).is_err());
+            assert!(parse_body((body.clone()+"extra\n").as_bytes(),TransportScope::LocalOnly,&table).is_err());
+            assert!(parse_body(&body.as_bytes()[..body.len()-1],TransportScope::LocalOnly,&table).is_err());
+            assert!(parse_body(body.replace("\n","\r\n").as_bytes(),TransportScope::LocalOnly,&table).unwrap().is_some());
+        }
+        assert!(parse_body(&vec![b'x';MAX_BYTES+1],TransportScope::LocalOnly,&table).is_err());
+        // V1 is dispatched, not accepted or reconstructed by the new parser.
+        assert!(parse_body(b"FOREST_SESSION_JOIN_V1\n",TransportScope::LocalOnly,&table).unwrap().is_none());
+        assert!(parse_body(b"FOREST_SESSION_JOIN_V3\n",TransportScope::LocalOnly,&table).is_err());
+    }
+    #[test]
+    fn base_world_must_match_before_the_existing_auth_constructor(){
+        let table=sizes();let size=table.get(PlanetSize::Medium);
+        let terrain=size.terrain(42).unwrap();
+        let layout=crate::layout::ForestLayout::new(&terrain,size.layout_settings()).unwrap();
+        let profile=crate::global_save_adapter::global_save_profile(&terrain,&layout,0.15).unwrap();
+        let ticket=fake_ticket();let body=encode_body(size,42,profile.identity().layout.recipe_digest,ticket);
+        let hint=parse_body(body.as_bytes(),TransportScope::LocalOnly,&table).unwrap().unwrap();
+        assert_eq!(hint.ticket_for_profile(&profile).unwrap().world,ticket.world);
+        assert!(hint.verify_world(&profile,WorldIdentity{epoch:7,profile:26}).is_err());
+        let wrong=encode_body(size,43,profile.identity().layout.recipe_digest,ticket);
+        assert!(parse_body(wrong.as_bytes(),TransportScope::LocalOnly,&table).unwrap().unwrap().ticket_for_profile(&profile).is_err());
+        let wrong=encode_body(size,42,[9;32],ticket);
+        assert!(parse_body(wrong.as_bytes(),TransportScope::LocalOnly,&table).unwrap().unwrap().ticket_for_profile(&profile).is_err());
+        // The fake test token is not connected or authenticated. This test
+        // only demonstrates that untrusted prebootstrap hints are checked.
+    }
+}

@@ -5,7 +5,7 @@ import math
 from forest_industry_career import IndustryScenario, RobotWork, Storage, positive_solar_seconds, plan_robot_power
 from forest_career import (DEFAULT_PROFILE, MODES, E, G, P, Scenario, capability,
                            effective_fleet, load_terms, prerequisites, run, report, render_html, validate_receipts,
-                           State, R, current_hands, current_candidates)
+                           State, R, current_hands, current_candidates, report_world_sizes)
 
 class CareerTests(unittest.TestCase):
     @classmethod
@@ -59,12 +59,45 @@ class CareerTests(unittest.TestCase):
         self.assertIn("KEINE native Abnahme",html)
         self.assertRaises(ValueError,validate_receipts,{"schema":"forest-career-receipts/1","samples":[{"balance_sha256":"foreign"}]},r)
 
+    def test_e289_paired_nominal_fraction_and_absolute_area_forecast(self):
+        sizes=("small","medium","large")
+        terms=tuple(load_terms(DEFAULT_PROFILE,("standard",),planet_size=k) for k in sizes)
+        scenario=Scenario(goal=.02,hours=.01,duty=1.,jitter=0.,overlap=0.,old_share=0.)
+        r=report_world_sizes(terms,scenario,("normal_station",),1)
+        self.assertEqual(r["schema"],"forest-career-size-comparison/1")
+        self.assertEqual([x["planet_size"] for x in r["world_sizes"]],list(sizes))
+        rows=[x for x in r["comparisons"] if x["players"]==1 and x["strategy"]=="tools"]
+        self.assertEqual([x["goal_m2"] for x in rows],[scenario.goal]*3)
+        self.assertEqual(len({x["median_time_s"] for x in rows}),1)
+        self.assertTrue(all(not x["native_role_matches_source_contract"] for x in rows))
+        f=report_world_sizes(terms,scenario,("normal_station",),1,goal_fraction=1e-10)
+        rows=[x for x in f["comparisons"] if x["players"]==1 and x["strategy"]=="tools"]
+        self.assertEqual([x["goal_reached"] for x in rows],[1,1,1])
+        self.assertAlmostEqual(rows[2]["goal_m2"]/rows[1]["goal_m2"],9.765625)
+        self.assertAlmostEqual(rows[2]["goal_reached_time_s"]["median"]/rows[1]["goal_reached_time_s"]["median"],9.765625)
+        self.assertIn("planet_size",render_html(f))
+        self.assertRaises(ValueError,validate_receipts,{"schema":"forest-career-receipts/1","samples":[{}]},f)
+
 class CurrentCareerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.terms=load_terms(DEFAULT_PROFILE,("balancing","standard"),current=True)
         cls.actual,cls.standalone=cls.terms.campaigns
         cls.cfg=cls.terms.industry
+
+    def test_e289_robot_power_terms_and_bound_identical_for_all_sizes(self):
+        terms=tuple(load_terms(DEFAULT_PROFILE,("balancing",),current=True,planet_size=k)
+                    for k in ("small","medium","large"))
+        self.assertTrue(all(t.industry==terms[0].industry and t.forest.energy_free_players for t in terms))
+        scenario=Scenario(goal=.02,hours=.01,duty=1.,jitter=0.,overlap=0.,old_share=0.)
+        r=report_world_sizes(terms,scenario,("combined_station_v7",),1)
+        self.assertIn("robot_power_event_budget",r["current_conditional_profiles"])
+        for row in r["comparisons"]:
+            if row["runs"]:
+                self.assertEqual(row["median_charging_spent"],0.)
+                self.assertEqual(row["representative_seed0"]["current"]["player_vehicle_energy_kwh"],0.)
+                self.assertGreaterEqual(row["current"]["median_robot_energy_kwh"],0.)
+                self.assertEqual(row["goal_m2"],scenario.goal)
 
     def test_selected_profile_role_and_rank_gates(self):
         solo=MODES["combined_station_v7"]; host=MODES["compact_host_fleet_v15"]
