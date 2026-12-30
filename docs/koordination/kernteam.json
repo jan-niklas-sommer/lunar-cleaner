@@ -1977,6 +1977,40 @@
       ],
       "note": "Marketing compiler ended; one grouped candidate typecheck in existing E: cache; no GPU or other runner.",
       "updated": "2026-12-30T15:22:06+00:00"
+    },
+    {
+      "task": "E330-LIFE-RUNTIME",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/ambient_life",
+        "assets/forest_preview/ambient_life.toml",
+        "examples/support/forest_session_life.rs",
+        "examples/support/forest_session_visuals.rs",
+        "examples/forest_ambient_life_cpu.rs",
+        "docs/abnahme/E330.md",
+        "docs/abnahme/E332.md",
+        "docs/abnahme/E333.md",
+        "docs/abnahme/E334.md",
+        "docs/abnahme/E335.md",
+        "docs/abnahme/E336.md",
+        "docs/abnahme/E338.md",
+        "docs/abnahme/E339.md"
+      ],
+      "note": "Claude im Auftrag Lasse: E330/E332-E336/E338 Laufzeit, Einbindung nur ueber forest_session_visuals.rs, forest_planet_global_play.rs bleibt unberuehrt. Kein Build waehrend Core-Compile.",
+      "updated": "2026-12-30T15:25:29+00:00"
+    },
+    {
+      "task": "E331-LIFE-ASSETS",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "art/claude-cozy/village_life",
+        "docs/abnahme/E331.md",
+        "docs/abnahme/E337.md"
+      ],
+      "note": "Claude im Auftrag Lasse: Originalmodelle Bewohner, Hund, Fuchs, Hase, Reh mit LOD/Rig/Clips. Kein Eingriff in bestehende Katzen-, Vogel-, Haus- und Bootmodelle.",
+      "updated": "2026-12-30T15:25:31+00:00"
     }
   ],
   "acks": [
@@ -2146,5 +2180,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T15:22:06+00:00"
+  "reported_at": "2026-12-30T15:25:31+00:00"
 }
