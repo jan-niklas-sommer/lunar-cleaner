@@ -2103,22 +2103,6 @@
       "updated": "2026-12-30T08:54:22+00:00"
     },
     {
-      "task": "E290-LAYOUT",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/layout.rs",
-        "src/forest_planet/global_decor_render.rs",
-        "src/forest_planet/global_materials.rs",
-        "src/forest_planet/global_living_nature.rs",
-        "assets/forest_preview/global_ground.wesl",
-        "art/vegetation/desert",
-        "tools/forest_preview_assets.py"
-      ],
-      "note": "Selected biome original desert asset source and staging; preserve original 44 family bank and old proof.",
-      "updated": "2026-12-30T08:55:02+00:00"
-    },
-    {
       "task": "E289-SIM",
       "slot": 1,
       "state": "working",
@@ -2140,6 +2124,24 @@
       ],
       "note": "Resume prior core after new features; independent actual E288 robot scene while driver seated, no changes to purchase authority or collision proofs.",
       "updated": "2026-12-30T08:57:07+00:00"
+    },
+    {
+      "task": "E290-LAYOUT",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/layout.rs",
+        "src/forest_planet/global_decor_render.rs",
+        "src/forest_planet/global_materials.rs",
+        "src/forest_planet/global_living_nature.rs",
+        "assets/forest_preview/global_ground.wesl",
+        "art/vegetation/desert",
+        "art/desert",
+        "assets/forest/desert",
+        "tools/forest_preview_assets.py"
+      ],
+      "note": "Selected biome independent desert runtime asset family preserves exact 44 historical model bank.",
+      "updated": "2026-12-30T08:58:42+00:00"
     }
   ],
   "acks": [
@@ -2204,5 +2206,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:57:07+00:00"
+  "reported_at": "2026-12-30T08:58:42+00:00"
 }
