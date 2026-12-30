@@ -1605,10 +1605,8 @@ impl ConfirmedObjectFrostRead for GlobalObjectMarks {
         self.wet_journal.visit_since(revision, visit)
     }
     fn visit_marks(&self, visit: &mut dyn FnMut(ObjectMarkEntry)) -> bool {
-        for (&id, marks) in &self.marks {
-            for &(point_m, radius_m) in marks {
-                visit(ObjectMarkEntry { id, point_m, radius_m });
-            }
+        for row in self.marks.rows_after(None) {
+            visit(ObjectMarkEntry { id: row.id, point_m: row.point_m, radius_m: row.radius_m });
         }
         true
     }
