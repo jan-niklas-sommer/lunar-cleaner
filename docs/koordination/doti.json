@@ -1359,6 +1359,14 @@
       "text": "E288 source integrated a417ac74. Explicit robot-only energy root and private Generator Solo / V17 Host slots; old saves not migrated. Grouped native/CPU/wire/audio/perf on your PC only. Generator-inclusive Duo and fully independent robot scene remain E249/E268.",
       "commit": "a417ac74",
       "at": "2026-12-30T08:53:08+00:00"
+    },
+    {
+      "id": "doti-567a2a7be070",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E287-E290 are source complete on Main fd7eca5a + 004a6985: actual sprung vehicle air control, robot-only energy, three selected size profiles, seven region weights including original desert assets and CC0 riparian loop. E250 bundled compiler/native/audio/2-PC/size/LOD/performance; no Jan build. E249/E268/E271 actual V19 source integration still underway.",
+      "commit": "004a6985",
+      "at": "2026-12-30T09:17:20+00:00"
     }
   ],
   "claims": [
@@ -1980,268 +1988,81 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E289-FROST",
-      "slot": null,
-      "state": "ready",
+      "task": "E249-V19-LAUNCH",
+      "slot": 1,
+      "state": "working",
       "scopes": [
-        "src/forest_planet/thaw.rs",
-        "src/forest_planet/frost_clear_runs.rs",
-        "src/forest_planet/frost_tile_store.rs",
-        "src/forest_planet/compact_frost_codec.rs",
-        "src/forest_planet/compact_paid_area.rs",
-        "src/forest_planet/receipt_regions.rs",
-        "src/forest_planet/global_wetness.rs"
+        "tools/studio/build/Start-ForestCandidate.ps1",
+        "tools/studio/build/Build-ForestCandidate.ps1",
+        "tools/studio/build/Verify-ForestCandidate.ps1",
+        "src/forest_planet/product_startup.rs"
       ],
-      "note": "Sparse wide Frost source complete; cross integration pending; no local tests.",
-      "updated": "2026-12-30T08:46:50+00:00"
+      "note": "Explicit V19 package/launcher and dormant selected product codec; no native approval.",
+      "updated": "2026-12-30T09:17:16+00:00"
     },
     {
-      "task": "E290-BIOME",
-      "slot": null,
-      "state": "ready",
+      "task": "E249-V19-CORE",
+      "slot": 2,
+      "state": "working",
       "scopes": [
-        "src/forest_planet/biome.rs"
-      ],
-      "note": "Isolated climate source prepared; integration after world profile. No local test.",
-      "updated": "2026-12-30T08:43:57+00:00"
-    },
-    {
-      "task": "E289-PROFILE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/planet_size.rs",
-        "src/forest_planet/global_save_adapter.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_compact_extended_checkpoint.rs",
         "src/forest_planet/global_coop_adapter.rs",
-        "examples/support/forest_session_product.rs",
-        "src/forest_planet/terrain.rs",
-        "src/forest_planet/global_checkpoint.rs",
-        "src/forest_planet/global_compact_checkpoint.rs",
-        "src/forest_planet/global_story_wire.rs",
-        "src/forest_planet/global_compact_frost_wire.rs",
-        "src/forest_planet/global_progress_stats.rs"
-      ],
-      "note": "Exact profile and legacy source projection ready; bootstrap integration pending.",
-      "updated": "2026-12-30T08:52:01+00:00"
-    },
-    {
-      "task": "E289-BRIDGE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
         "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_station.rs",
-        "src/forest_planet/global_weather.rs",
-        "src/forest_planet/global_frost_render.rs",
-        "src/forest_planet/global_decor_runtime.rs",
-        "src/forest_planet/global_map_adapter.rs"
+        "src/forest_planet/transport.rs"
       ],
-      "note": "Canonical bridge scope ready; runtime/GUI and identity integration pending. No local tests.",
-      "updated": "2026-12-30T08:51:30+00:00"
+      "note": "Actual same-bank generator-enabled V19 Host/Guest/save and strict V17 preservation.",
+      "updated": "2026-12-30T09:17:16+00:00"
     },
     {
-      "task": "E289-MENU",
-      "slot": null,
-      "state": "ready",
+      "task": "E249-V19-NATIVE",
+      "slot": 3,
+      "state": "working",
       "scopes": [
-        "src/studio/cozy_menu/mod.rs"
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_hd_combined_start.rs",
+        "examples/support/forest_session_hd_combined_activation.rs",
+        "examples/support/forest_session_product_roles.rs",
+        "examples/support/forest_session_product.rs"
       ],
-      "note": "Source ready, live owner wiring pending.",
-      "updated": "2026-12-30T08:57:06+00:00"
+      "note": "Typed selected candidate native entry, exact profile/role and actual activation.",
+      "updated": "2026-12-30T09:17:17+00:00"
     },
     {
-      "task": "E289-INVITE",
+      "task": "E268-V19-RUNTIME",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry_runtime.rs",
+        "examples/support/forest_session_industry.rs"
+      ],
+      "note": "Actual V19 Host generator purchase and current flow/robot work path; Guest read-only.",
+      "updated": "2026-12-30T09:17:18+00:00"
+    },
+    {
+      "task": "E249-V19-SCENE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_hd_combined_industry.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_industry_topology.rs",
+        "src/forest_planet/global_industry_state.rs"
+      ],
+      "note": "Original generator two-link paid topology, actual selected static and guest witness.",
+      "updated": "2026-12-30T09:17:18+00:00"
+    },
+    {
+      "task": "E271-V2-INVITE",
       "slot": 6,
       "state": "working",
       "scopes": [
         "examples/support/forest_session_size_invite.rs"
       ],
-      "note": "Bounded versioned private invitation size metadata, exact checked selected host profile; no logging or migration.",
-      "updated": "2026-12-30T08:52:02+00:00"
-    },
-    {
-      "task": "E289-NATIVE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_station_activation.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_compact_extended_checkpoint.rs"
-      ],
-      "note": "Native source ready, remaining static QA and staged integration.",
-      "updated": "2026-12-30T08:59:56+00:00"
-    },
-    {
-      "task": "E289-LAUNCH",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "tools/studio/build/Start-ForestCandidate.ps1",
-        "src/forest_planet/fleet_profiles.rs",
-        "src/forest_planet/fleet",
-        "examples/support/forest_session_fleet.rs",
-        "examples/support/forest_session_remote_fleet.rs"
-      ],
-      "note": "Source ready; native helper integration pending no local tests.",
-      "updated": "2026-12-30T08:56:39+00:00"
-    },
-    {
-      "task": "E289-INDUSTRY",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_industry_state.rs",
-        "examples/support/forest_session_robots.rs",
-        "examples/support/forest_session_industry_topology.rs",
-        "examples/support/forest_session_hd_combined_industry.rs",
-        "examples/support/forest_session_industry_scene.rs"
-      ],
-      "note": "Exact typed industry and robot size source ready; shared QA deferred.",
-      "updated": "2026-12-30T09:00:17+00:00"
-    },
-    {
-      "task": "E289-SIM",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "tools/simulation/forest_m2.py",
-        "tools/simulation/forest_career.py",
-        "tools/simulation/test_forest_m2.py",
-        "tools/simulation/test_forest_career.py"
-      ],
-      "note": "Source ready, conditional comparison tests deferred.",
-      "updated": "2026-12-30T09:06:03+00:00"
-    },
-    {
-      "task": "E268-SEATED-ROBOTS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_industry_runtime.rs"
-      ],
-      "note": "Exact E288 seated work source ready, actual test pending; no local builds.",
-      "updated": "2026-12-30T08:59:05+00:00"
-    },
-    {
-      "task": "E290-LAYOUT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/layout.rs",
-        "src/forest_planet/global_decor_render.rs",
-        "src/forest_planet/global_materials.rs",
-        "src/forest_planet/global_living_nature.rs",
-        "assets/forest_preview/global_ground.wesl",
-        "art/vegetation/desert",
-        "art/desert",
-        "assets/forest/desert",
-        "tools/forest_preview_assets.py"
-      ],
-      "note": "Desert assets and habitat integrated; actual selected contact and legacy projection final check.",
-      "updated": "2026-12-30T09:10:57+00:00"
-    },
-    {
-      "task": "E249-GENERATOR-WIRE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_industry_view.rs",
-        "src/forest_planet/global_industry_topology_wire.rs",
-        "src/forest_planet/global_hd_combined_topology_wire.rs",
-        "src/forest_planet/transport.rs"
-      ],
-      "note": "Exact new generator wire source prepared; typed owner activation pending.",
-      "updated": "2026-12-30T09:06:51+00:00"
-    },
-    {
-      "task": "E290-AUDIO",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_audio.rs"
-      ],
-      "note": "Selected biome ambience source ready, native audition outstanding.",
-      "updated": "2026-12-30T09:02:56+00:00"
-    },
-    {
-      "task": "E289-VISUAL",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs"
-      ],
-      "note": "Exact radius source fixed; native check deferred.",
-      "updated": "2026-12-30T09:03:58+00:00"
-    },
-    {
-      "task": "E290-NOTICES",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "tools/forest_release_asset_contract.py"
-      ],
-      "note": "Exact conditional desert notice closure source ready.",
-      "updated": "2026-12-30T09:07:34+00:00"
-    },
-    {
-      "task": "E290-CONTACT",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_world_support.rs",
-        "examples/support/forest_session_decor_fade.rs",
-        "src/forest_planet/global_decor_lod_fade.rs",
-        "src/forest_planet/global_homebase.rs",
-        "src/forest_planet/global_gas_sites.rs"
-      ],
-      "note": "Real selected arch physical contact only with original source silhouette, bounded actual support/LOD and safe placement margins; legacy unchanged.",
-      "updated": "2026-12-30T09:05:24+00:00"
-    },
-    {
-      "task": "E271-SIZE-PRODUCT",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/product_startup.rs"
-      ],
-      "note": "Dormant compiled product cohort for three exact sizes, distinct private slots; no approval/activation or environment overrides.",
-      "updated": "2026-12-30T09:06:04+00:00"
-    },
-    {
-      "task": "E249-GENERATOR-NATIVE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_hd_combined_start.rs",
-        "examples/support/forest_session_hd_combined_activation.rs",
-        "examples/support/forest_session_product_roles.rs"
-      ],
-      "note": "Explicit selected generator-inclusive same original HD Host/Guest activation; exact typed proof, no default activation.",
-      "updated": "2026-12-30T09:06:52+00:00"
-    },
-    {
-      "task": "E249-GENERATOR-PACKAGE",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "tools/studio/build/Build-ForestCandidate.ps1",
-        "tools/studio/build/Verify-ForestCandidate.ps1"
-      ],
-      "note": "Explicit V19 generator-inclusive HD matching Host/Guest package, current old V17 solar-only preserved. No builds.",
-      "updated": "2026-12-30T09:07:35+00:00"
-    },
-    {
-      "task": "E290-WATER",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "assets/audio/biomes"
-      ],
-      "note": "Licensed CC0 environmental recording in existing native ambience bus, separate from historical world audio roots.",
-      "updated": "2026-12-30T09:11:08+00:00"
+      "note": "Typed private product V2 invite; legacy route unchanged.",
+      "updated": "2026-12-30T09:17:19+00:00"
     }
   ],
   "acks": [
@@ -2306,5 +2127,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T09:11:08+00:00"
+  "reported_at": "2026-12-30T09:17:20+00:00"
 }
