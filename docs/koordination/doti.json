@@ -2006,14 +2006,14 @@
     },
     {
       "task": "E268-V19-RUNTIME",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_industry_runtime.rs",
         "examples/support/forest_session_industry.rs"
       ],
-      "note": "Actual V19 Host generator purchase and current flow/robot work path; Guest read-only.",
-      "updated": "2026-12-30T09:17:18+00:00"
+      "note": "Exact V19 runtime and authenticated read-only Guest industry UI source frozen.",
+      "updated": "2026-12-30T09:25:46+00:00"
     },
     {
       "task": "E249-V19-SCENE",
@@ -2084,6 +2084,18 @@
       ],
       "note": "Correct verified occupied Fleet body for ongoing autonomous robot collision; retain existing foot-only purchase/control and fail-closed unverified seat.",
       "updated": "2026-12-30T09:24:32+00:00"
+    },
+    {
+      "task": "E291-CESSNA",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet",
+        "src/forest_planet/fleet_profiles.rs",
+        "assets/balancing.toml"
+      ],
+      "note": "Arcade Cessna source actual canonical flight physics/input/pose/collision, original model and no player energy.",
+      "updated": "2026-12-30T09:25:47+00:00"
     }
   ],
   "acks": [
@@ -2148,5 +2160,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T09:24:33+00:00"
+  "reported_at": "2026-12-30T09:25:47+00:00"
 }
