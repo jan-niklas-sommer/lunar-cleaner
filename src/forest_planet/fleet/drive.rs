@@ -80,7 +80,7 @@ fn unified_tread_clear(unified:bool,world:&WorldView,i:usize,q:DVec3,heading:DVe
     !unified||ground_tread_clear(i,q,heading,|point|nonlake_ground(&world.terrain,point))
 }
 /// Same original physical chassis/suspension basis for art and paid-body
-/// overlap. UFO bob and Cessna banking are presentation-only offsets.
+/// overlap. Only legacy Cessna bank and UFO bob are presentation offsets.
 #[derive(Clone,Copy)]
 pub(super) struct MechanicalPose { pub origin:DVec3,pub forward:DVec3,pub up:DVec3,pub right:DVec3 }
 pub(super) fn mechanical_pose(world:&WorldView,frost:&FrostSurface,i:usize,p:&VehicleProfile,dir:DVec3,f:DVec3,altitude_m:f64)->MechanicalPose{
@@ -245,6 +245,14 @@ struct RoadOffer{state:RoadMotion,q:DVec3,heading:DVec3,speed:f64,dist:f64,alt:f
 impl Fleet{
     /// Only actual selected chassis uses sprung pose, not dormant pad trials.
     pub(super) fn body_at(&self,world:&WorldView,frost:&FrostSurface,i:usize,q:DVec3,h:DVec3,alt:f64)->MechanicalPose{
+        if self.arcade_aircraft(i){
+            if self.index==Some(i)&&q==self.dir&&h==self.heading&&alt==self.altitude{
+                if let Some(state)=self.aircraft.filter(|s|!s.grounded){return state.pose(q,h);}
+            }
+            if alt==0.{if let Some(state)=self.profiles.cessna_flight().and_then(|c|aircraft::ground_motion(world,frost,q,h,c)){
+                return state.pose(q,h);
+            }}
+        }
         if self.unified&&self.index==Some(i)&&q==self.dir&&h==self.heading&&alt==self.altitude{
             if let Some(state)=self.road{return state.pose(q,h);}
         }
@@ -326,7 +334,7 @@ impl Fleet {
         self.work.pending.clear();
         let wood=self.resolve_wood_mode(play.wood_mode());
         if !wood.is_available(){
-            self.speed=0.;self.steer=0.;self.charging=false;self.work.stop();self.msg="HD-Baumkontakt wird geladen".into();
+            self.stop_for_barrier();self.steer=0.;self.charging=false;self.work.stop();self.msg="HD-Baumkontakt wird geladen".into();
             return Ok(());
         }
         // An actual stationary selected HD hull must already be clear before
@@ -334,7 +342,7 @@ impl Fleet {
         // even on a frame without a requested translation.
         if !wood.is_legacy(){
             if let Err(why)=service::wood_service(self.selected_wood_pose_status(world,play.frost(),wood)){
-                self.speed=0.;self.steer=0.;self.charging=false;self.work.stop();
+                self.stop_for_barrier();self.steer=0.;self.charging=false;self.work.stop();
                 self.msg=if why==FieldService::Loading{"HD-Baumkontakt wird geladen".into()}else{"Fahrzeugkarosserie versperrt".into()};
                 return Ok(());
             }
@@ -405,7 +413,33 @@ impl Fleet {
                 self.garage.battery[i] -= cost;
                 self.dirty |= cost > 0.;
             }
-            if self.unified&&self.profiles.road_suspension(i).is_some(){
+            if self.arcade_aircraft(i){
+                match self.aircraft_offer(world,play.frost(),play.paid_obstacles(),wood,input,h,false){
+                    Ok(offer)=>{
+                        self.dir=offer.q;self.heading=offer.heading;self.speed=offer.speed;
+                        self.steer=input.steer;self.altitude=offer.altitude;self.travel+=offer.distance.abs();
+                        if self.aircraft.is_none_or(|s|s.grounded)&&offer.state.grounded{self.spin+=offer.distance;}
+                        self.aircraft=Some(offer.state);self.msg.clear();
+                    }
+                    Err(FieldService::Loading)=>{self.msg=FieldService::Loading.label().into();}
+                    Err(why)=>{
+                        // Collision at last accepted actual chassis. Try only
+                        // a neutral, speed-zero, sinking/leveling substep, with
+                        // the SAME full original hull/terrain/peer proof. If
+                        // blocked as well, retain the previous physical pose.
+                        if let Ok(offer)=self.aircraft_offer(world,play.frost(),play.paid_obstacles(),wood,Controls::default(),h,true){
+                            self.dir=offer.q;self.heading=offer.heading;self.speed=offer.speed;
+                            self.steer=0.;self.altitude=offer.altitude;self.travel+=offer.distance.abs();
+                            if self.aircraft.is_none_or(|s|s.grounded)&&offer.state.grounded{self.spin+=offer.distance;}
+                            self.aircraft=Some(offer.state);
+                        }else{
+                            self.speed=0.;self.steer=0.;
+                            if let Some(s)=self.aircraft.as_mut(){s.throttle=0.;s.vertical=s.vertical.min(0.);}
+                        }
+                        self.msg=why.label().into();
+                    }
+                }
+            }else if self.unified&&self.profiles.road_suspension(i).is_some(){
                 let candidate=self.road_offer(world,play.frost(),play.paid_obstacles(),wood,i,input,desired,h,false);
                 let failed=candidate.as_ref().err().copied();
                 let candidate=candidate.or_else(|_|self.road_offer(world,play.frost(),play.paid_obstacles(),wood,i,input,desired,h,true));
@@ -566,7 +600,7 @@ impl Fleet {
         if i == UFO && self.driven {
             t.translation.y += (now * 1.7).sin() * 0.10 + 0.12;
         }
-        if i == PLANE && self.altitude > self.profiles.clearance_m {
+        if i == PLANE && !self.arcade_aircraft(i) && self.altitude > self.profiles.clearance_m {
             t.rotate_local_z(-self.steer as f32 * 0.18)
         }
         t
@@ -651,6 +685,7 @@ impl Fleet {
         let pitch = (if i == UFO { 0.34 } else { 0.40 } + self.tilt).clamp(0.08, 1.34);
         let mut base = ground_at(self.dir);
         if let Some(road)=self.road{base=self.dir*(road.radius-self.altitude);}
+        if let Some(plane)=self.aircraft{base=self.dir*(plane.radius-self.altitude);}
         let distance = if i == UFO {
             p.camera_m + self.altitude.min(p.work_altitude_m) * 0.78
         } else {

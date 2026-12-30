@@ -74,6 +74,7 @@ pub(super) fn value(k:&Label,f:&Fleet,play:&authority::Presentation<'_>,availabi
     let i=f.index.unwrap_or(f.choice);let t=&f.profiles.tiers[i];let choice=&f.profiles.tiers[f.choice];
     let lang=Language::En;
     let energy_free=f.profiles.energy_free_players();
+    let flight=f.driven&&f.arcade_aircraft(i);
     match k{
         Label::Wallet=>wallet.to_owned(),
         Label::Area if f.driven&&i==PLANE=>format!("{} m flown",num(f.travel,0)),
@@ -81,6 +82,7 @@ pub(super) fn value(k:&Label,f:&Fleet,play:&authority::Presentation<'_>,availabi
         Label::Area=>format!("{} m² snow-free",num(play.economy.area(),1)),
         Label::Account=>format!("Balance     {wallet}"),Label::Speed=>num(f.speed.abs()*3.6,0),
         Label::Name=>format!("{} · {}",model_name(t,lang),if f.charging{"Charging"}else if t.can_heat(){mode(f.work.mode)}else{"Travel"}),
+        Label::Meter if flight=>format!("Throttle {} % | {} m",num(100.*f.aircraft.map_or(0.,|s|s.throttle),0),num(f.altitude,1)),
         Label::Meter if energy_free && !t.can_heat()=>format!("{} m distance",num(f.travel,0)),
         Label::Meter if energy_free=>format!("Actual {} m²/s",num(if f.work.active{f.rate}else{0.},1)),
         Label::Meter if !t.can_heat()=>format!("Battery {} %   ·   {} kWh",num(100.*fraction,0),num(f.garage.battery[i],1)),
@@ -129,6 +131,13 @@ pub(super) fn value(k:&Label,f:&Fleet,play:&authority::Presentation<'_>,availabi
             if f.garage.owned[f.choice]{"board"}else{"buy and board"},key(f,"Esc","B")),
         Label::Guide if !f.driven=>format!("{} · {} garage · {} board · hold {} to return",lang.equipment_name(&play.economy.selected().id,&play.economy.selected().name),key(f,"G","Start"),key(f,"F","X"),key(f,"R","Select")),
         Label::Keys if !f.driven=>key(f,"WASD walk · Left mouse heat · B tools · Esc release mouse","Start opens vehicle hall · D-pad select · A board").into(),
+        Label::Guide if flight=>{
+            let state=if !f.airborne_aircraft(){"Ground / taxi"}else if f.profiles.cessna_flight().is_some_and(|c|f.speed<c.stall_speed_m_s){"WARNING: stall"}else{"Cruise"};
+            format!("Transport flight | {state} | {} {}",key(f,"V","D-pad right"),camera(f))
+        },
+        Label::Keys if flight=>key(f,
+            "W/S throttle  |  A/D turn  |  Shift/Ctrl pitch  |  F ground only  |  hold R to base",
+            "L-stick throttle/turn  |  RB/LB pitch  |  X ground only  |  hold Select to base").into(),
         Label::Guide if i==PLANE=>format!("Transport flight · {} m altitude · {} altitude · {} {}",num(f.altitude,1),key(f,"Space/Ctrl","RB/LB"),key(f,"V","D-pad right"),camera(f)),
         Label::Keys if i==PLANE&&energy_free=>key(f,"WASD fly · F leave · G garage · hold R to base","L-stick fly · X leave · Start garage · Select return").into(),
         Label::Keys if i==PLANE=>key(f,"WASD fly · F leave · L charge · G garage · hold R to base","L-stick fly · X leave · D-pad Up charge · Start garage · Select return").into(),

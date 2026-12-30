@@ -35,6 +35,10 @@ pub struct FleetProfiles {
     /// purchase/charging semantics and encoded identity exactly.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub energy_free_players: Option<bool>,
+    /// E291 explicit selected mechanics. Omitting these appended terms
+    /// preserves historical frozen identity bytes and their legacy flight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cessna_flight_profile: Option<CessnaFlightProfile>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -55,6 +59,46 @@ impl RoadPitchKey {
             Self::ControlLeft => KeyCode::ControlLeft, Self::ControlRight => KeyCode::ControlRight,
             Self::Space => KeyCode::Space, Self::KeyQ => KeyCode::KeyQ, Self::KeyE => KeyCode::KeyE,
         }
+    }
+}
+
+/// Only the original transport Cessna; no heater, extra resource/ledger or
+/// automatic altitude controller. The actual existing selected owner ticks
+/// this immutable new motion profile over its canonical world surface.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CessnaFlightProfile {
+    pub stall_speed_m_s: f64,
+    pub takeoff_speed_m_s: f64,
+    pub throttle_rate_s: f64,
+    pub pitch_limit_rad: f64,
+    pub bank_limit_rad: f64,
+    pub ground_tilt_limit_rad: f64,
+    pub landing_tilt_limit_rad: f64,
+    pub attitude_response_s: f64,
+    pub vertical_response_s: f64,
+    pub stall_sink_m_s: f64,
+    pub turn_gravity_m_s2: f64,
+    pub pitch_up: RoadPitchKey,
+    pub pitch_down: RoadPitchKey,
+}
+impl CessnaFlightProfile {
+    fn validate(&self,p:&VehicleProfile)->Result<(),String>{
+        let path="waldflotte.cessna_flight_profile";
+        for (k,v) in [("stall_speed_m_s",self.stall_speed_m_s),("takeoff_speed_m_s",self.takeoff_speed_m_s),
+            ("throttle_rate_s",self.throttle_rate_s),("pitch_limit_rad",self.pitch_limit_rad),("bank_limit_rad",self.bank_limit_rad),
+            ("ground_tilt_limit_rad",self.ground_tilt_limit_rad),("landing_tilt_limit_rad",self.landing_tilt_limit_rad),
+            ("attitude_response_s",self.attitude_response_s),("vertical_response_s",self.vertical_response_s),
+            ("stall_sink_m_s",self.stall_sink_m_s),("turn_gravity_m_s2",self.turn_gravity_m_s2)]{positive(path,k,v)?;}
+        if p.id!="cessna"||p.can_heat()||self.stall_speed_m_s>=self.takeoff_speed_m_s||self.takeoff_speed_m_s>=p.travel_speed_m_s
+            ||self.throttle_rate_s>4.||self.pitch_limit_rad>0.50||self.bank_limit_rad>0.80
+            ||self.ground_tilt_limit_rad>self.pitch_limit_rad.min(self.bank_limit_rad)
+            ||self.landing_tilt_limit_rad>self.pitch_limit_rad.min(self.bank_limit_rad)
+            ||self.attitude_response_s<0.08||self.vertical_response_s<0.10||self.stall_sink_m_s>p.climb_m_s
+            ||self.turn_gravity_m_s2>20.||self.pitch_up==self.pitch_down {
+            return Err(format!("{path}: invalid selected transport flight limits/keys"));
+        }
+        Ok(())
     }
 }
 
@@ -548,6 +592,7 @@ impl FleetProfiles {
         let road = self.road_suspension_profiles.as_ref()?;
         match i { 0 => Some(&road.g_klasse), 2 => Some(&road.unimog), _ => None }
     }
+    pub fn cessna_flight(&self)->Option<&CessnaFlightProfile>{self.cessna_flight_profile.as_ref()}
     /// Validate the complete normal-mode garage subtotal without mutating a
     /// wallet, replaying a purchase, or accepting a generic external debit.
     /// FleetProfiles::validate also fixes the five stable IDs and tier order.
@@ -618,6 +663,7 @@ impl FleetProfiles {
         // Explicit archived standalone fleet loader. It never silently
         // rewrites the old charged Garage save format into a new-world rule.
         let mut profile=Self::from_toml(&source).map_err(|e| format!("{}: {e}", path.display()))?;
+        profile.cessna_flight_profile=None;
         profile.energy_free_players=None;
         Ok(profile)
     }
@@ -696,6 +742,12 @@ impl FleetProfiles {
         if self.auto_spray_deg >= 90. {
             return Err("waldflotte.auto_spray_deg muss kleiner als 90° sein".into());
         }
+        if let Some(flight)=self.cessna_flight(){
+            if !self.energy_free_players()||self.road_suspension_profiles.is_none(){
+                return Err("E291 flight requires explicit selected E287/E288 frozen profiles".into());
+            }
+            flight.validate(&self.tiers[1])?;
+        }
         for (i, (tier, id)) in self.tiers.iter().zip(IDS).enumerate() {
             tier.validate(id, self)?;
             if let Some(road) = self.road_suspension(i) { road.validate(id, tier.wheel_radius_m)?; }
@@ -723,9 +775,22 @@ mod tests {
     const SOURCE: &str = include_str!("../../assets/balancing.toml");
 
     #[test]
+    fn e291_flight_is_append_only_and_requires_the_selected_zero_energy_profile(){
+        let p=FleetProfiles::from_toml(SOURCE).unwrap();
+        let c=p.cessna_flight().unwrap();
+        assert_eq!(c.pitch_up,RoadPitchKey::ShiftLeft);assert_eq!(c.pitch_down,RoadPitchKey::ControlLeft);
+        assert!(!p.tiers[1].can_heat());assert!(p.energy_free_players());
+        let mut old=p.clone();old.cessna_flight_profile=None;
+        let before=postcard::to_stdvec(&old).unwrap();let after=postcard::to_stdvec(&p).unwrap();
+        assert!(after.starts_with(&before)&&after.len()>before.len());
+        old.energy_free_players=None;assert!(old.validate().is_ok());
+        let mut bad=p.clone();bad.energy_free_players=None;assert!(bad.validate().is_err());
+        bad=p;bad.cessna_flight_profile.as_mut().unwrap().takeoff_speed_m_s=90.;assert!(bad.validate().is_err());
+    }
+    #[test]
     fn road_suspension_only_applies_to_original_ground_vehicles() {
         let mut fleet = FleetProfiles::from_toml(SOURCE).unwrap();
-        fleet.energy_free_players=None;
+        fleet.cessna_flight_profile=None;fleet.energy_free_players=None;
         assert_eq!(fleet.road_suspension(0).unwrap().pitch_up, RoadPitchKey::ShiftLeft);
         assert_eq!(fleet.road_suspension(2).unwrap().pitch_down, RoadPitchKey::ControlLeft);
         for i in [1, 3, 4, 5] { assert!(fleet.road_suspension(i).is_none()); }
@@ -742,7 +807,7 @@ mod tests {
     fn energy_free_world_binds_zero_reserves_and_no_charge_ledger_without_price_changes() {
         let profile=FleetProfiles::from_toml(SOURCE).unwrap();
         assert!(profile.energy_free_players());
-        let mut old=profile.clone();old.energy_free_players=None;
+        let mut old=profile.clone();old.cessna_flight_profile=None;old.energy_free_players=None;
         let old_bits=postcard::to_stdvec(&old).unwrap();
         let new_bits=postcard::to_stdvec(&profile).unwrap();
         assert!(new_bits.starts_with(&old_bits)&&new_bits.len()>old_bits.len());
@@ -771,7 +836,7 @@ mod tests {
     #[test]
     fn garage_ledger_binds_paid_amounts_to_exact_fleet_terms() {
         let mut fleet = FleetProfiles::from_toml(SOURCE).unwrap();
-        fleet.energy_free_players=None;
+        fleet.cessna_flight_profile=None;fleet.energy_free_players=None;
         let owned = [true, true, false, false, false];
         let battery = [
             fleet.tiers[0].capacity_kwh * 0.5,
@@ -826,7 +891,7 @@ mod tests {
         }}
         assert!(p.clone().for_global_field(524_288).is_err());
         assert!(p.clone().for_global_field(32_768).is_err());
-        let mut archived=p;archived.energy_free_players=None;
+        let mut archived=p;archived.cessna_flight_profile=None;archived.energy_free_players=None;
         assert!(archived.clone().for_global_field(131_072).is_err());
         assert!(archived.clone().for_global_field(1_048_576).is_err());
         assert!(archived.for_global_field(262_144).is_ok());
@@ -852,7 +917,7 @@ mod tests {
     #[test]
     fn garage_ledger_rejects_invalid_tiers_battery_costs_and_profile() {
         let mut fleet = FleetProfiles::from_toml(SOURCE).unwrap();
-        fleet.energy_free_players=None;
+        fleet.cessna_flight_profile=None;fleet.energy_free_players=None;
         let empty = [false; 5];
         let first = [true, false, false, false, false];
         let no_charge = [0.0; 5];

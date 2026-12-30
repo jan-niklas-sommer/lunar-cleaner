@@ -238,7 +238,7 @@ impl FleetBodyRead{
             ||!rig.altitude_m.is_finite()||!(0. ..=profiles.road_suspension(i).map_or(p.max_altitude_m,|c|c.max_hop_m)).contains(&rig.altitude_m){
             return Err("invalid confirmed remote original mechanical basis".into());}
         let right=forward.cross(up).try_normalize().ok_or("actual remote chassis right basis missing")?;
-        Ok(Self{pose:drive::MechanicalPose{origin,forward,up,right},tier:i,pad:0.03+vehicle_art_pad(i,rig.altitude_m,profiles.clearance_m),hd_wood:true,wheel_travel:profiles.road_suspension(i).map_or(0.,|c|c.travel_m)})
+        Ok(Self{pose:drive::MechanicalPose{origin,forward,up,right},tier:i,pad:0.03+if i==PLANE&&profiles.cessna_flight().is_some(){0.}else{vehicle_art_pad(i,rig.altitude_m,profiles.clearance_m)},hd_wood:true,wheel_travel:profiles.road_suspension(i).map_or(0.,|c|c.travel_m)})
     }
 
     /// Same actual stationary combined original hull and articulation bound
@@ -322,7 +322,7 @@ impl Fleet {
     // pose remains unchanged; a visible wing or bobbing saucer cannot clip
     // a paid model merely because the angle/phase is cosmetic.
     fn art_collision_pad(&self,i:usize,altitude:f64)->f64{
-        vehicle_art_pad(i,altitude,self.profiles.clearance_m)
+        if self.arcade_aircraft(i){0.}else{vehicle_art_pad(i,altitude,self.profiles.clearance_m)}
     }
     /// One actual prospective mechanic substep/standstill from an explicit
     /// unified HD movement owner. No old tree probes or profile activation
@@ -578,7 +578,8 @@ impl Fleet {
             let h=tangent(self.home_heading,q);
             if arc(self.home,q)>self.profiles.service_radius_m ||
                 world.layout.road_proximity(road,q).is_none_or(|p|p.centerline_distance_m>p.half_width_m) {continue;}
-            if footprint(world,q,h,i,self.profiles.max_grade,wood.is_legacy()).is_ok()&&self.paid_clear(world,frost,paid,i,q,h,0.,0.03) {
+            let plane=if self.arcade_aircraft(i){self.profiles.cessna_flight().and_then(|c|aircraft::ground_motion(world,frost,q,h,c)).is_some()}else{true};
+            if plane&&footprint(world,q,h,i,self.profiles.max_grade,wood.is_legacy()).is_ok()&&self.paid_clear(world,frost,paid,i,q,h,0.,0.03) {
                 match wood_service(self.cold_wood_pose_status(world,frost,wood,i,(q,h,0.))){
                     Ok(())=>return Ok(FieldPad{direction:q,heading:h,road,seed:world.terrain.seed(),tier:i}),
                     Err(FieldService::Loading)=>unknown=true,Err(_)=>{},
@@ -616,6 +617,7 @@ impl Fleet {
             }}
         }
         // Paid rows have canonical body poses even outside current rendering.
+        if self.arcade_aircraft(i)&&self.profiles.cessna_flight().and_then(|c|aircraft::ground_motion(world,frost,pad.direction,pad.heading,c)).is_none(){return Err(FieldService::Blocked);}
         if !self.paid_clear(world,frost,paid,i,pad.direction,pad.heading,0.,0.03){return Err(FieldService::Blocked);}
         wood_service(self.cold_wood_pose_status(world,frost,wood,i,(pad.direction,pad.heading,0.)))?;
         Ok(pad)

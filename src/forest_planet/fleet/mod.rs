@@ -9,6 +9,7 @@ pub(crate) use authority::{FleetAuthority, FleetPaidRead, FleetWoodMode,FleetWoo
 use authority::PlayRead;
 use std::path::Path;
 mod drive;
+mod aircraft;
 mod houses;
 mod hud;
 mod joints;
@@ -117,6 +118,7 @@ pub(super) struct Fleet {
     spin: f64,
     altitude: f64,
     road:Option<drive::RoadMotion>,
+    aircraft:Option<aircraft::Motion>,
     menu: bool,
     choice: usize,
     recall: f64,
@@ -167,6 +169,7 @@ impl Fleet {
             spin: 0.,
             altitude: 0.,
             road:None,
+            aircraft:None,
             menu: false,
             choice: 0,
             recall: 0.,
@@ -377,7 +380,7 @@ impl Fleet {
             return Err("unowned/foreign/researched Host fleet wire state".into());
         }
         let tier=FleetTier::from_profile_id(&p.id).ok_or("unknown actual fleet wire tier")?;
-        let (origin,forward,up)=if self.hd_wood_world.is_some(){
+        let (origin,forward,up)=if self.hd_wood_world.is_some()||self.arcade_aircraft(i){
             // V17 original chassis uses the exact same mechanical body as its
             // local paid hull and peer-foot collision, not cosmetic UFO lift
             // or f32 roundtrip of a rebased displayed transform.
@@ -411,12 +414,23 @@ impl Fleet {
         Ok(Some(FleetRigPose{generation,tier,origin_body:origin.to_array(),forward:forward.to_array(),up:up.to_array(),
             altitude_m:self.altitude,speed_m_s:self.speed,steer:self.steer,battery_kwh:self.garage.battery[i],work}))
     }
+    pub(super) fn arcade_aircraft(&self,i:usize)->bool{self.unified&&i==PLANE&&self.profiles.cessna_flight().is_some()}
+    pub(super) fn airborne_aircraft(&self)->bool{self.index==Some(PLANE)&&self.arcade_aircraft(PLANE)&&self.aircraft.is_some_and(|s|!s.grounded)}
+    /// A modal/loading/focus barrier freezes an actual accepted aircraft pose
+    /// and preserves its airspeed; it does not invent a stationary flying
+    /// body or simulate motion without the existing authoritative frame.
+    pub(super) fn stop_for_barrier(&mut self){
+        if !self.airborne_aircraft(){
+            self.speed=0.;
+            if let Some(plane)=self.aircraft.as_mut(){plane.throttle=0.;}
+        }
+    }
     /// A modal/focus/session barrier cancels only local input/work; preserve
     /// the actual parked/occupied seat and already confirmed Garage ledger.
     pub fn suspend_unified_controls(&mut self) {
         self.menu = false;
         self.charging = false;
-        self.speed = 0.;
+        self.stop_for_barrier();
         self.steer = 0.;
         self.recall = 0.;
         self.work.stop();
@@ -469,7 +483,7 @@ impl Fleet {
         Ok(())
     }
     pub fn stop_work(&mut self) {
-        self.speed = 0.;
+        self.stop_for_barrier();
         self.work.stop();
     }
     /// Recompute the same manual view after the accepted ray pass; do not
@@ -569,6 +583,7 @@ impl Fleet {
     }
     fn reset(&mut self) {
         self.road=None;
+        self.aircraft=None;
         self.speed = 0.;
         self.steer = 0.;
         self.work = Work::default();
@@ -584,10 +599,10 @@ impl Fleet {
     }
     fn dismount(&mut self, world: &WorldView, play: &mut dyn FleetAuthority) -> Result<(), String> {
         let i=self.index.filter(|&i|self.garage.owned.get(i).copied()==Some(true)).ok_or("Kein bestaetigtes Fahrzeug im Sitz")?;
-        if self.road.is_some_and(|s|s.contact==0)||self.altitude > (if self.unified {0.01} else {self.profiles.clearance_m}) {
+        if self.airborne_aircraft()||self.road.is_some_and(|s|s.contact==0)||self.altitude > (if self.unified {0.01} else {self.profiles.clearance_m}) {
             return Err("Erst mit Strg landen • R zur Basis".into());
         }
-        if self.speed.abs() > movement_settings().walk_speed_m_s {
+        if self.speed.abs() > (if self.arcade_aircraft(i){0.05}else{movement_settings().walk_speed_m_s}) {
             return Err("Erst abbremsen".into());
         }
         let wood=self.resolve_wood_mode(play.wood_mode());
@@ -673,7 +688,7 @@ impl Fleet {
         }
         if !self.resolve_wood_mode(play.wood_mode()).is_available(){
             let consumed=self.requests_unified_input(keys,pad);
-            self.speed=0.;self.steer=0.;self.charging=false;self.recall=0.;self.work.stop();
+            self.stop_for_barrier();self.steer=0.;self.charging=false;self.recall=0.;self.work.stop();
             self.msg="HD-Baumkontakt wird geladen".into();
             return consumed;
         }
@@ -696,7 +711,7 @@ impl Fleet {
             cursor.grab_mode = CursorGrabMode::None;
             self.menu = false;
             self.work.stop();
-            self.speed = 0.;
+            self.stop_for_barrier();
             return self.driven;
         }
         if keys.get_just_pressed().next().is_some() || mouse.just_pressed(MouseButton::Left) {
@@ -738,7 +753,7 @@ impl Fleet {
                 cursor.grab_mode = CursorGrabMode::None
             }
             self.work.stop();
-            self.speed = 0.;
+            self.stop_for_barrier();
             return self.driven;
         }
         if !self.ready {
@@ -754,14 +769,17 @@ impl Fleet {
             && stream.observers_ready()
             && play.snow_ready()
             && !play.fatal_visual();
+        let aircraft_moving=self.index.is_some_and(|i|self.arcade_aircraft(i))&&self.driven
+            &&(self.airborne_aircraft()||self.speed.abs()>0.05);
         if hit(KeyG, B::Start) {
-            self.menu = !self.menu;
-            self.msg.clear();
-            self.work.stop();
-            self.speed = 0.;
-            self.choice = self.index.unwrap_or(0);
+            if aircraft_moving&&!self.menu{self.msg="Erst landen und anhalten".into();}
+            else{
+                self.menu = !self.menu;
+                self.msg.clear();self.work.stop();self.stop_for_barrier();
+                self.choice = self.index.unwrap_or(0);
+            }
         }
-        if let Some(i) = digit {
+        if let Some(i) = digit.filter(|_|!aircraft_moving) {
             self.choice = i;
             if play.economy().sandbox() && !self.menu {
                 if let Err(e) = self.board(i, pilot, play, world) {
@@ -773,7 +791,7 @@ impl Fleet {
         }
         if self.menu {
             self.work.stop();
-            self.speed = 0.;
+            self.stop_for_barrier();
             if hit(ArrowUp, B::DPadUp) {
                 self.choice = (self.choice + 4) % 5;
                 self.msg.clear()
@@ -824,7 +842,7 @@ impl Fleet {
                 return true;
             }
             self.work.stop();
-            self.speed = 0.;
+            self.stop_for_barrier();
             self.recall += dt;
             if self.recall >= self.profiles.station_recall_s {
                 let destination=if self.unified {
@@ -946,10 +964,13 @@ impl Fleet {
                 self.work.pitch = target::rest_pitch(&self.profiles.tiers[i]);
             }
         }
+        let pitch_keys=self.profiles.cessna_flight().filter(|_|self.arcade_aircraft(i)).map(|c|(c.pitch_up.key_code(),c.pitch_down.key_code()))
+            .or_else(||self.profiles.road_suspension(i).filter(|_|self.unified).map(|c|(c.pitch_up.key_code(),c.pitch_down.key_code())))
+            .unwrap_or((Space,ControlLeft));
         let mut input = Controls {
             drive: (axis(KeyW, KeyS) + l.y as f64).clamp(-1., 1.),
             steer: (axis(KeyD, KeyA) + l.x as f64).clamp(-1., 1.),
-            climb: (self.profiles.road_suspension(i).filter(|_|self.unified).map_or_else(||axis(Space,ControlLeft),|c|axis(c.pitch_up.key_code(),c.pitch_down.key_code()))
+            climb: (axis(pitch_keys.0,pitch_keys.1)
                 + f64::from(button(B::RightTrigger) as i32 - button(B::LeftTrigger) as i32))
             .clamp(-1., 1.),
             manual: can_heat
@@ -965,13 +986,13 @@ impl Fleet {
         let enabled = pilot.captured && ready;
         if !enabled {
             self.work.stop();
-            self.speed = 0.;
+            self.stop_for_barrier();
             self.steer = 0.;
             self.rate = 0.;
         } else if let Err(e) = self.step(play, world, stream, input, dt) {
             self.work.switch(Mode::Off);
             self.msg = e;
-            self.speed = 0.;
+            self.stop_for_barrier();
         }
         if linked {
             self.orbit = self.work.lateral;

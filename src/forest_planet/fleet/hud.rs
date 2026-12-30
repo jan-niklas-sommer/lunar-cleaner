@@ -598,6 +598,8 @@ pub(super) fn paint(
     });
     let price_eta=availability.as_ref().and_then(|a|selected_price_eta(&f,a,progression.0.as_deref(),progression.1.as_deref(),language));
     let energy_free=f.profiles.energy_free_players();
+    let flight=f.driven&&f.arcade_aircraft(i);
+    let throttle=f.aircraft.map_or(0.,|s|s.throttle);
     let fraction=if energy_free{0.}else{(f.garage.battery[i]/f.research_machine.capacity_kwh(t)).clamp(0.,1.)};
     for (k, mut node, mut bg) in &mut tints {
         let color = match k {
@@ -609,9 +611,9 @@ pub(super) fn paint(
                 }
             }
             Tint::Battery => {
-                let display=if energy_free{Display::None}else{Display::Flex};
+                let display=if energy_free&&!flight{Display::None}else{Display::Flex};
                 if node.display!=display{node.display=display;}
-                let width = px(187. * fraction as f32);
+                let width = px(187. * if flight {throttle as f32} else {fraction as f32});
                 if node.width != width {
                     node.width = width;
                 }
@@ -655,6 +657,7 @@ pub(super) fn paint(
             Label::Account=>format!("Spielkonto     {wallet}"),
             Label::Speed=>format!("{:.0}",f.speed.abs()*3.6),
             Label::Name=>format!("{} · {}",t.name,if f.charging{"Lädt"}else if t.can_heat(){f.work.mode.name()}else{"Fahrt"}),
+            Label::Meter if flight=>format!("Gas {:.0} % | {:.1} m",100.*throttle,f.altitude).replace('.',","),
             Label::Meter if energy_free && !t.can_heat()=>format!("{:.0} m Strecke",f.travel),
             Label::Meter if energy_free=>format!("Ist {:.1} m²/s",if f.work.active{f.rate}else{0.}).replace('.',","),
             Label::Meter if !t.can_heat()=>format!("Akku {:.0} %   ·   {:.1} kWh",100.*fraction,f.garage.battery[i]).replace('.',","),
@@ -726,6 +729,13 @@ pub(super) fn paint(
             Label::Keys if !f.driven=>key(
                 "WASD laufen     ·     Linke Maustaste heizen     ·     B Werkzeuge     ·     Esc Maus lösen",
                 "Start öffnet die Fahrzeughalle     ·     Steuerkreuz wählen     ·     A einsteigen").into(),
+            Label::Guide if flight=>{
+                let state=if !f.airborne_aircraft(){"Boden / Anrollen"}else if f.profiles.cessna_flight().is_some_and(|c|f.speed<c.stall_speed_m_s){"WARNUNG: Stroemungsabriss"}else{"Reiseflug"};
+                format!("Transportflug | {state} | {} {}",key("V","Kreuz rechts"),if f.cockpit{"Aussenansicht"}else{"Cockpit"})
+            },
+            Label::Keys if flight=>key(
+                "W/S Gas  |  A/D Kurve  |  Shift/Strg Nase  |  F nur am Boden  |  R zur Basis halten",
+                "L-Stick Gas/Kurve  |  RB/LB Nase  |  X nur am Boden  |  Select zur Basis halten").into(),
             Label::Guide if i==PLANE=>format!("Transportflug   ·   {:.1} m Höhe   ·   {} Höhe   ·   {} {}",
                 f.altitude,key("Leertaste/Strg","RB/LB"),key("V","Kreuz rechts"),if f.cockpit{"Außenansicht"}else{"Cockpit"}).replace('.',","),
             Label::Keys if i==PLANE&&energy_free=>key(

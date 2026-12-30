@@ -822,6 +822,23 @@ wheel_radius_m = 0.00
 
 # E287 Radfederung / Luftsteuerung: pro Rad SI-Kennwerte, nur G und Unimog.
 # max_hop_m ist eine Plausibilitaetsgrenze, kein Flughoehenbefehl.
+# E291 selected transport aircraft: forward-only throttle, bank-coordinated
+# turn and pitch/lift. Historical missing section remains its original flight.
+[waldflotte.cessna_flight_profile]
+stall_speed_m_s = 12.0
+takeoff_speed_m_s = 15.0
+throttle_rate_s = 1.15
+pitch_limit_rad = 0.42
+bank_limit_rad = 0.68
+ground_tilt_limit_rad = 0.26
+landing_tilt_limit_rad = 0.24
+attitude_response_s = 0.32
+vertical_response_s = 0.48
+stall_sink_m_s = 6.0
+turn_gravity_m_s2 = 9.81
+pitch_up = "shift_left"
+pitch_down = "control_left"
+
 [waldflotte.road_suspension_profiles.g_klasse]
 travel_m = 0.21
 mass_kg = 2450.0
