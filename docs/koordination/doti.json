@@ -2030,8 +2030,8 @@
     },
     {
       "task": "E289-PROFILE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/planet_size.rs",
         "src/forest_planet/global_save_adapter.rs",
@@ -2044,8 +2044,8 @@
         "src/forest_planet/global_compact_frost_wire.rs",
         "src/forest_planet/global_progress_stats.rs"
       ],
-      "note": "Exact typed planet size identity and creation helper, Frost checkpoint/story/wire/profile bridge. Historical identity bytes retained.",
-      "updated": "2026-12-30T08:45:00+00:00"
+      "note": "Exact profile and legacy source projection ready; bootstrap integration pending.",
+      "updated": "2026-12-30T08:52:01+00:00"
     },
     {
       "task": "E289-BRIDGE",
@@ -2114,6 +2114,16 @@
       ],
       "note": "Native fieldbook world-size UI intent, real profile readback; single runtime restart only after explicit fresh-world user selection, no local tests.",
       "updated": "2026-12-30T08:51:31+00:00"
+    },
+    {
+      "task": "E289-INVITE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_size_invite.rs"
+      ],
+      "note": "Bounded versioned private invitation size metadata, exact checked selected host profile; no logging or migration.",
+      "updated": "2026-12-30T08:52:02+00:00"
     }
   ],
   "acks": [
@@ -2178,5 +2188,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:51:31+00:00"
+  "reported_at": "2026-12-30T08:52:03+00:00"
 }
