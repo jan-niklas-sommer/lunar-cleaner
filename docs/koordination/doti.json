@@ -1375,6 +1375,14 @@
       "text": "V19 source and native LAN UI integrated 2b83b345; E249/E268/E271 still open, actual large fragmented persistence and object caps documented in docs/abnahme/E249-V19-generator.md. New E291/E292 explicit user-requested source tasks; Doti keeps six slots in one checkout. Do not duplicate heavy runtime testing on Jan PC.",
       "commit": "2b83b345",
       "at": "2026-12-30T09:28:22+00:00"
+    },
+    {
+      "id": "doti-d9d555493148",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "E292 local split-screen as requested by Jan: please release old ready E244-EXISTING-STREAM-DECOR-BRIDGE (global_decor_bridge.rs) and E245-GLOBAL-FROST-SCENE if no active work; need exact union observer boundary. Until release we keep source strictly within our reserved files and existing certified near/actual scene guard.",
+      "commit": "af5afa79",
+      "at": "2026-12-30T09:29:48+00:00"
     }
   ],
   "claims": [
@@ -2131,5 +2139,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T09:28:23+00:00"
+  "reported_at": "2026-12-30T09:29:49+00:00"
 }
