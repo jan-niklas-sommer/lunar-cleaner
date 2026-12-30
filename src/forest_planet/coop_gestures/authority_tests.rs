@@ -208,6 +208,24 @@ fn movement_teleport_seat_airborne_tool_or_a_closed_door_releases_both() {
 }
 
 #[test]
+fn turning_either_raised_shoulder_into_the_gap_requires_realignment() {
+    let mut r = Round::new();
+    let original = r.frame.people;
+    let range = r.auth.rules.bewegung.interaktion_m;
+    for (actor, angle) in [(0, 0.52), (1, -0.52)] {
+        let body = &mut r.frame.people[actor].as_mut().unwrap().body;
+        body.heading =
+            bevy::math::DQuat::from_axis_angle(body.foot.normalize(), angle) * body.heading;
+        assert_eq!(
+            r.frame.pairing(Kind::HighFive, range).unwrap_err(),
+            Reason::FaceEachOther
+        );
+        r.frame.people = original;
+    }
+    assert!(r.frame.pairing(Kind::HighFive, range).is_ok());
+}
+
+#[test]
 fn mirrored_high_five_checks_the_guests_left_shoulder_even_for_a_guest_offer() {
     struct Door;
     impl Scene for Door {

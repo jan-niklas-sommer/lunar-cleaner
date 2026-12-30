@@ -189,25 +189,30 @@ fn check_pair(pair: [Body; 2], phase: f32) {
             }
         } else {
             check(["hand_r", "hand_l_gast"][i]);
+            check(["host", "guest"][i]);
         }
     }
 }
 
 #[test]
 fn only_real_palm_leather_reaches_the_plane_and_cancel_restores_every_joint() {
-    check_pair(
-        [
-            Body {
-                foot: DVec3::Y * 2000.,
-                heading: DVec3::NEG_Z,
-            },
-            Body {
-                foot: DVec3::new(0., 2000.04, -0.87),
-                heading: DVec3::Z,
-            },
-        ],
-        motion::CLAP_PHASE,
-    );
+    let pair = [
+        Body {
+            foot: DVec3::Y * 2000.,
+            heading: DVec3::NEG_Z,
+        },
+        Body {
+            foot: DVec3::new(0., 2000.04, -0.87),
+            heading: DVec3::Z,
+        },
+    ];
+    check_pair(pair, motion::CLAP_PHASE);
+    // Include the actual joint blend from rest. Sampling just the target
+    // wrist would miss fingers crossing at waist level on the way up.
+    for phase in [0.06, 0.09, 0.12, 0.15, 0.18] {
+        check_pair(pair, phase);
+        check_pair(pair, 1. - phase);
+    }
 }
 
 #[test]

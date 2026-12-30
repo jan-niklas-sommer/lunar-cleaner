@@ -103,13 +103,25 @@ impl Chain {
         };
         let solved = self.solve(h.wrist, h.rotation, elbow_side, cuff, h.forearm_roll)?;
         let hand = self.hand.rotation.slerp(solved.hand, blend).normalize();
+        let mut shoulder = self
+            .shoulder
+            .rotation
+            .slerp(solved.shoulder, blend)
+            .normalize();
+        let mut elbow = self.elbow.rotation.slerp(solved.elbow, blend).normalize();
+        if h.fingers == Fingers::HighFive {
+            // Fold the elbow before lifting the upper arm. A straight blend
+            // swings both mittens through each other at waist height. The
+            // paired rotations retract the elbow without twisting the wrist.
+            let arc = 4. * blend * (1. - blend) * (0.72 + 0.56 * blend);
+            let fold = Quat::from_rotation_x(0.73 * arc);
+            let outward = Quat::from_rotation_y(-0.68 * side * arc);
+            shoulder = (outward * shoulder * fold.inverse()).normalize();
+            elbow = (fold * elbow).normalize();
+        }
         Some(Arm {
-            shoulder: self
-                .shoulder
-                .rotation
-                .slerp(solved.shoulder, blend)
-                .normalize(),
-            elbow: self.elbow.rotation.slerp(solved.elbow, blend).normalize(),
+            shoulder,
+            elbow,
             hand,
             hand_at: self.lower(cuff) - hand * cuff,
         })

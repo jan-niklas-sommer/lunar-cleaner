@@ -74,6 +74,7 @@ const READY: Vec3 = Vec3::new(0.32, 1.58, -0.30);
 /// First touch. The hold gives both renderers time to show the same beat.
 pub(crate) const CLAP_PHASE: f32 = 0.46;
 pub(crate) const RELEASE: f32 = 0.58;
+const LIFT: f32 = 0.24;
 
 impl Body {
     fn axes(self) -> Option<DMat3> {
@@ -170,6 +171,11 @@ pub(crate) fn facing(pair: [Body; 2]) -> bool {
             return false;
         };
         let delta = pair[1 - i].foot - pair[i].foot;
+        // Aiming past the raised shoulder puts the partner directly in
+        // the lateral swing. Use the existing face-each-other hint.
+        if delta.dot(axes.x_axis) * f64::from(side(i).x) > f64::from(SHOULDER.x) {
+            return false;
+        }
         if delta
             .reject_from_normalized(axes.y_axis)
             .try_normalize()
@@ -362,7 +368,7 @@ pub(crate) fn sample(body: Body, actor: usize, kind: Move, phase: f32) -> Option
             )
         }
         Move::HighFive(contact) => {
-            let extend = ease(0.21, CLAP_PHASE, t) - ease(RELEASE, 0.79, t);
+            let extend = ease(LIFT, CLAP_PHASE, t) - ease(RELEASE, 1. - LIFT, t);
             let hand = contact.hand(body, axes, actor, extend)?;
             let mut arms = [None; 2];
             arms[actor] = Some(hand);
@@ -374,10 +380,15 @@ pub(crate) fn sample(body: Body, actor: usize, kind: Move, phase: f32) -> Option
             return None;
         }
     }
+    let lift = if matches!(kind, Move::HighFive(_)) {
+        LIFT
+    } else {
+        0.20
+    };
     Some(Pose {
         arms,
         head,
-        blend: ease(0., 0.20, t) - ease(0.80, 1., t),
+        blend: ease(0., lift, t) - ease(1. - lift, 1., t),
     })
 }
 
