@@ -3,6 +3,7 @@
 use super::*;
 use crate::global_session_controls::{SessionHud, SessionPhase};
 use crate::preview_aim::{AimRay, SceneKind};
+use crate::preview_scene_contact::SceneContactTag;
 use authority::{Hit, Scene, Standing};
 
 pub(super) fn identity(
@@ -135,6 +136,25 @@ pub(super) fn people(
     }
 }
 
+// A moving or newly visible obstacle invalidates the accepted line of
+// sight. Check the same tagged meshes the picking system uses. A static
+// scene needs no further triangle walks during the duet.
+pub(super) type ChangedObstacles = Query<
+    'static,
+    'static,
+    &'static SceneContactTag,
+    (
+        With<Mesh3d>,
+        Or<(
+            Changed<GlobalTransform>,
+            Changed<InheritedVisibility>,
+            Changed<SceneContactTag>,
+            Changed<Mesh3d>,
+            bevy::asset::asset_changed::AssetChanged<Mesh3d>,
+        )>,
+    ),
+>;
+
 pub(super) struct Contacts<'a> {
     pub world: &'a World,
     pub play: &'a NativeSessionPlay,
@@ -143,6 +163,12 @@ pub(super) struct Contacts<'a> {
 }
 
 impl Contacts<'_> {
+    pub(super) fn obstacles_changed(&mut self) -> bool {
+        self.query.get(self.world).map_or(true, |(_, changed)| {
+            changed.iter().any(|tag| *tag != SceneContactTag::Ignore)
+        })
+    }
+
     fn trace(&mut self, origin: DVec3, forward: DVec3, reach: f64) -> Option<Option<Hit>> {
         let frame = self.world.get_resource::<Pilot>()?.frame;
         let view = self.world.get_resource::<WorldView>()?;
@@ -172,6 +198,7 @@ impl Contacts<'_> {
             .query
             .get(self.world)
             .ok()?
+            .0
             .collect(aim)
             .ok()?
             .into_iter()

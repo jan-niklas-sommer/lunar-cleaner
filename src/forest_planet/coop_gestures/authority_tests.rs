@@ -208,6 +208,33 @@ fn movement_teleport_seat_airborne_tool_or_a_closed_door_releases_both() {
 }
 
 #[test]
+fn a_new_blocker_during_the_duet_ends_it_once_without_moving_the_contact() {
+    for kind in [Kind::HighFive, Kind::Cheer, Kind::Village, Kind::Discovery] {
+        let mut r = Round::new();
+        if kind != Kind::HighFive {
+            r.stand_back();
+            r.auth.occasion(kind);
+        }
+        let id = r.offer(kind);
+        r.send(Actor::Guest, Action::Accept(id));
+        let plan = r.auth.read();
+        assert!(plan.pair.is_some_and(|p| p.playing));
+        r.step(1);
+        r.auth.recheck_path(r.frame, &mut r.sight);
+        assert_eq!(r.auth.read(), plan);
+        r.sight.blocked = true;
+        r.auth.recheck_path(r.frame, &mut r.sight);
+        let ended = r.auth.read();
+        assert!(ended.pair.is_none());
+        assert_eq!(ended.note.unwrap().reason, Reason::Blocked);
+        r.sight.blocked = false;
+        r.auth.recheck_path(r.frame, &mut r.sight);
+        r.send(Actor::Guest, Action::Accept(id));
+        assert_eq!(r.auth.read(), ended);
+    }
+}
+
+#[test]
 fn no_rejoin_replay_even_when_the_new_offer_has_the_same_local_token() {
     let mut old = Round::new();
     let id = old.offer(Kind::HighFive);

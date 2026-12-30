@@ -23,7 +23,7 @@ mod scene;
 pub(super) use ik::Chain;
 pub(super) use joints::Joints;
 
-type ContactState = SystemState<SceneContactQuery<'static, 'static>>;
+type ContactState = SystemState<(SceneContactQuery<'static, 'static>, scene::ChangedObstacles)>;
 
 #[derive(Resource, Default)]
 struct Gestures {
@@ -170,6 +170,17 @@ impl Party {
             return;
         };
         host.advance(frame);
+        if host.read().pair.is_some_and(|p| p.playing) {
+            let mut scene = scene::Contacts {
+                world: w,
+                play,
+                query,
+                reach,
+            };
+            if scene.obstacles_changed() {
+                host.recheck_path(frame, &mut scene);
+            }
+        }
         host.ground_progress(|dir| play.bridge.surface()?.frost_at(dir));
         if let Some(s) = play.bridge.story()
             && let Some(p) =

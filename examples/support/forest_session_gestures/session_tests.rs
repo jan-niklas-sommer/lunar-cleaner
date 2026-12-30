@@ -229,7 +229,7 @@ impl Session {
                 .tick_scene(
                     &mut p.bridge,
                     w,
-                    &query.get(w).unwrap(),
+                    &query.get(w).unwrap().0,
                     frame,
                     &view.terrain,
                     &view.support,
@@ -380,6 +380,70 @@ impl Two {
         )
     }
 }
+#[test]
+fn moving_tagged_mesh_interrupts_an_accepted_high_five_for_both_roles() {
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| {
+            use crate::preview_scene_contact::SceneContactTag;
+            use KeyCode::*;
+            let mut two = Two::new();
+            two.until("both roles are unarmed", |h, g| {
+                g.sees_unarmed_host() && [h, g].into_iter().all(|s| s.page() == Some(Page::Tab))
+            });
+            let door = {
+                let w = &mut two.host.w;
+                let mesh = w
+                    .resource_mut::<Assets<Mesh>>()
+                    .add(Cuboid::new(0.24, 0.84, 0.24));
+                w.spawn((
+                    Mesh3d(mesh),
+                    GlobalTransform::from_translation(Vec3::splat(18.)),
+                    InheritedVisibility::VISIBLE,
+                    SceneContactTag::SolidBlocker,
+                ))
+                .id()
+            };
+            for key in [KeyP, ArrowRight, KeyP] {
+                two.tick(None, Some(key));
+            }
+            two.until("host sees the offer", |h, _| {
+                matches!(h.page(), Some(Page::Invite(Kind::HighFive, _)))
+            });
+            two.tick(Some(Enter), None);
+            two.until("both hands moving", |h, g| {
+                [h, g].into_iter().all(|s| s.page() == Some(Page::Active))
+            });
+            let plan = two.host.party().unwrap().read.pair.unwrap();
+            let contact = plan.touch.unwrap().point;
+            let w = &mut two.host.w;
+            let at = w.resource::<Pilot>().frame.body_to_local(contact).as_vec3();
+            // First move the solid away from the contact, then directly
+            // through it. The guest receives no geometry fixture.
+            w.entity_mut(door)
+                .insert(GlobalTransform::from_translation(at + Vec3::Y * 4.));
+            two.tick(None, None);
+            assert_eq!(two.host.party().unwrap().read.pair, Some(plan));
+            two.host
+                .w
+                .entity_mut(door)
+                .insert(GlobalTransform::from_translation(at));
+            two.until("the blocker ends both poses", |h, g| {
+                [h, g].into_iter().all(|s| {
+                    s.party().unwrap().read.pair.is_none()
+                        && s.page() == Some(Page::Reply(Reason::Blocked))
+                })
+            });
+            two.host.w.despawn(door);
+            two.tick(None, None);
+            assert!(two.host.party().unwrap().read.pair.is_none());
+            assert!(two.guest.party().unwrap().read.pair.is_none());
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
 #[test]
 fn native_controls_to_both_papers_and_joint_plan_on_a_real_v10_connection() {
     // Both unoptimised native session constructors and the Bevy scene

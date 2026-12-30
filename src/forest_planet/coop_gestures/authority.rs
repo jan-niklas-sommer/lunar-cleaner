@@ -445,12 +445,44 @@ impl Authority {
         scene: &mut impl Scene,
     ) -> Result<Option<Touch>, Reason> {
         let (bodies, contact) = frame.pairing(kind, self.rules.bewegung.interaktion_m)?;
+        let touch = contact.map(|c| Touch {
+            point: c.point,
+            normal: c.normal,
+            up: c.up,
+        });
+        Self::clear_path(bodies, touch, scene)?;
+        Ok(touch)
+    }
+
+    /// Event-driven recheck after a scene change, including an opening door
+    /// crossing the hands. Never retarget the original agreed contact.
+    pub fn recheck_path(&mut self, frame: Frame, scene: &mut impl Scene) {
+        let Some(pair) = self
+            .state
+            .pair
+            .filter(|p| p.playing && frame.tick == self.now)
+        else {
+            return;
+        };
+        let open = frame
+            .both(pair.kind, self.rules.bewegung.interaktion_m)
+            .and_then(|bodies| Self::clear_path(bodies, pair.touch, scene));
+        if let Err(reason) = open {
+            self.stop(pair.from, Some(reason));
+        }
+    }
+
+    fn clear_path(
+        bodies: [Body; 2],
+        touch: Option<Touch>,
+        scene: &mut impl Scene,
+    ) -> Result<(), Reason> {
         let shoulders = bodies.map(|b| b.foot + b.foot.normalize() * 1.37);
         if !scene.clear(shoulders[0], shoulders[1]) {
             return Err(Reason::Blocked);
         }
-        let Some(c) = contact else {
-            return Ok(None);
+        let Some(c) = touch else {
+            return Ok(());
         };
         for (center, body) in shoulders.into_iter().zip(bodies) {
             let right = body.heading.cross(body.foot.normalize()).normalize();
@@ -458,11 +490,7 @@ impl Authority {
                 return Err(Reason::Blocked);
             }
         }
-        Ok(Some(Touch {
-            point: c.point,
-            normal: c.normal,
-            up: c.up,
-        }))
+        Ok(())
     }
 }
 
