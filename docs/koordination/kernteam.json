@@ -2000,22 +2000,6 @@
       "updated": "2026-12-30T16:49:19+00:00"
     },
     {
-      "task": "E245-RAILING-HEAT-REGRESSION",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_frost_scene.rs",
-        "src/forest_planet/global_object_heat.rs",
-        "src/forest_planet/global_object_frost.rs",
-        "src/forest_planet/global_building_frost_deform.rs",
-        "examples/forest_global_frost_scene_cpu.rs",
-        "tickets/E245.md",
-        "docs/abnahme/E245-railing-playtest.md"
-      ],
-      "note": "Actual owner playtest Hauch did not melt railing, only floor. Trace real contact and frost coverage; targeted regression only.",
-      "updated": "2026-12-30T16:45:03+00:00"
-    },
-    {
       "task": "E247-STARTER-HOMEBASE",
       "slot": 3,
       "state": "working",
@@ -2044,6 +2028,23 @@
       ],
       "note": "User tutorial: actual tools/vehicles/upgrades/buildings, existing native fieldbook/HUD notice, keyboard optional toggle, no conflicting weather/errors. No Studio redesign.",
       "updated": "2026-12-30T16:47:13+00:00"
+    },
+    {
+      "task": "E245-RAILING-HEAT-REGRESSION",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_frost_scene.rs",
+        "src/forest_planet/global_object_heat.rs",
+        "src/forest_planet/global_object_frost.rs",
+        "src/forest_planet/global_building_frost_deform.rs",
+        "examples/forest_global_frost_scene_cpu.rs",
+        "tickets/E245.md",
+        "tickets/E278.md",
+        "docs/abnahme/E245-railing-playtest.md"
+      ],
+      "note": "User actual Atem playtest marks_revision=0: narrow standing posture compensation below eye for actual nearby frost if unobstructed; no radius/budget/economy inflation. E278 contract and regression.",
+      "updated": "2026-12-30T16:49:42+00:00"
     }
   ],
   "acks": [
@@ -2226,5 +2227,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T16:49:20+00:00"
+  "reported_at": "2026-12-30T16:49:43+00:00"
 }
