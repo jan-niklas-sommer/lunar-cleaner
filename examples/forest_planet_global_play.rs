@@ -5114,12 +5114,15 @@ fn build_snow_candidate(stream:&GlobalStreamRender,world:&WorldView,play:&SnowSy
     if dirty {
         let missing_prior = prior_refined.iter().any(|i| !refined_original.contains(i));
         let complete = shell.exact_candidate_complete();
+        let deferred_original = shell.deferred_exact_triangles.iter().map(|(i,reason)| (order[*i],reason)).collect::<Vec<_>>();
         let detail = format!(
-            "chunk={id:?} segments={} frontier={:.8} prior={:?} exact={:?} coarse={} unresolved_coarse={} omitted_clear={} deferred={} (neighbor {}, work {}, complexity {}, mesh {}, reused {}, chunk_budget_exhausted {}) vertices={} indices={} max_coarse_edge_m={:.3}",
+            "chunk={id:?} segments={} frontier={:.8} prior={:?} requested={} exact={:?} deferred_ids={:?} coarse={} unresolved_coarse={} omitted_clear={} deferred={} (neighbor {}, work {}, complexity {}, mesh {}, unknown {}, reused {}, chunk_budget_exhausted {}) vertices={} indices={} max_coarse_edge_m={:.3}",
             request.spec.segments,
             play.frost.thawed_area_m2(),
             prior_refined,
+            shell.stats.requested_exact_refinements,
             refined_original,
+            deferred_original,
             shell.stats.coarse_triangles,
             shell.stats.unresolved_coarse_triangles,
             shell.stats.omitted_clear_triangles,
@@ -5128,6 +5131,7 @@ fn build_snow_candidate(stream:&GlobalStreamRender,world:&WorldView,play:&SnowSy
             shell.stats.deferred_work_refinements,
             shell.stats.deferred_complexity_refinements,
             shell.stats.deferred_mesh_refinements,
+            shell.stats.deferred_unknown_selections,
             shell.stats.reused_refinements,
             shell.stats.refinement_budget_exhausted,
             shell.shell.vertices.len(),
