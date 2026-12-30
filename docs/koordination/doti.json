@@ -2011,19 +2011,6 @@
       "updated": "2026-12-30T08:43:57+00:00"
     },
     {
-      "task": "E289-PROFILE",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/planet_size.rs",
-        "src/forest_planet/global_save_adapter.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "examples/support/forest_session_product.rs"
-      ],
-      "note": "Exact typed planet size identity and real creation helper, preserve historical identity bytes. No local builds.",
-      "updated": "2026-12-30T08:40:29+00:00"
-    },
-    {
       "task": "E288-FLEET",
       "slot": 1,
       "state": "working",
@@ -2065,6 +2052,25 @@
       ],
       "note": "Explicit new robot-only source slot selection; no existing slot migration.",
       "updated": "2026-12-30T08:43:58+00:00"
+    },
+    {
+      "task": "E289-PROFILE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/planet_size.rs",
+        "src/forest_planet/global_save_adapter.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "examples/support/forest_session_product.rs",
+        "src/forest_planet/terrain.rs",
+        "src/forest_planet/global_checkpoint.rs",
+        "src/forest_planet/global_compact_checkpoint.rs",
+        "src/forest_planet/global_story_wire.rs",
+        "src/forest_planet/global_compact_frost_wire.rs",
+        "src/forest_planet/global_progress_stats.rs"
+      ],
+      "note": "Exact typed planet size identity and creation helper, Frost checkpoint/story/wire/profile bridge. Historical identity bytes retained.",
+      "updated": "2026-12-30T08:45:00+00:00"
     }
   ],
   "acks": [
@@ -2129,5 +2135,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T08:43:59+00:00"
+  "reported_at": "2026-12-30T08:45:00+00:00"
 }
