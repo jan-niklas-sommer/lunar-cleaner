@@ -2022,13 +2022,13 @@
     },
     {
       "task": "E271-GENERATOR-STAGE-FIX",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_preview_assets.py"
       ],
-      "note": "Actual latest native preview staging fails despite pinned generator blobs; add explicit inventory roots while keeping opt-in selector intact. No shared gameplay paths.",
-      "updated": "2026-12-30T15:32:12+00:00"
+      "note": "1eaea12c actual runtime staging and independent candidate verifier Exit0; 779 files 409445674 bytes, manifest 9fedd33c. Default excludes generator, exact opt-in verifies. Native build pending.",
+      "updated": "2026-12-30T15:35:12+00:00"
     }
   ],
   "acks": [
@@ -2198,5 +2198,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T15:32:13+00:00"
+  "reported_at": "2026-12-30T15:35:13+00:00"
 }
