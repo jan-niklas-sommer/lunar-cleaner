@@ -144,13 +144,18 @@ impl Contact {
         // that crosses this envelope or starts on the far side of the plane.
         let lateral = touch.x * mirror.x;
         let hood = 0.364 - 0.3 * lateral - 0.40 * (touch.y - 1.60).max(0.);
-        if lateral < 0. || touch.z > -hood.max(0.30) || (touch - ready).dot(normal) < 0.04 {
+        let travel = (touch - ready).dot(normal);
+        if lateral < 0. || touch.z > -hood.max(0.30) || travel < 0.04 {
             return None;
         }
+        // On a short, oblique approach a full wrist bend would swing the
+        // first-person sleeve past the meeting plane before the palms arrive.
+        // Ease it out within one cuff depth. The actual contact is unchanged.
+        let wind_up = (travel / CUFF.z).min(1.) * (1. - extension);
         let hand = Hand {
             wrist: ready.lerp(touch, extension),
-            rotation: Quat::from_rotation_x(0.4 * (1. - extension))
-                * Quat::from_rotation_y(0.3 * mirror.x * (1. - extension))
+            rotation: Quat::from_rotation_x(0.4 * wind_up)
+                * Quat::from_rotation_y(0.3 * mirror.x * wind_up)
                 * at_contact,
             forearm_roll: -0.60 * mirror.x,
             fingers: Fingers::HighFive,

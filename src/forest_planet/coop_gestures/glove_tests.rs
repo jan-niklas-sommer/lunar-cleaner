@@ -35,7 +35,14 @@ fn matrices(
     }
 }
 
-fn check_glove(asset: &str, actor: usize, pose: Solved, base: Transform, outward: Vec3) {
+fn check_glove(
+    asset: &str,
+    actor: usize,
+    pose: Solved,
+    base: Transform,
+    outward: Vec3,
+    touching: bool,
+) {
     let root = std::env::var_os("FOREST_ASSET_ROOT")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets"));
@@ -137,36 +144,33 @@ fn check_glove(asset: &str, actor: usize, pose: Solved, base: Transform, outward
             }
         }
     }
-    let lod = asset.contains("_lod");
-    assert!(
-        closest < if lod { 0.006 } else { 0.00001 },
-        "{asset} {side} palm {closest}"
-    );
-    assert!(
-        (-0.0001..=0.00001).contains(&crest),
-        "{asset} {side} plane {crest}"
-    );
+    if touching {
+        let lod = asset.contains("_lod");
+        assert!(
+            closest < if lod { 0.006 } else { 0.00001 },
+            "{asset} {side} palm {closest}"
+        );
+        assert!(
+            (-0.0001..=0.00001).contains(&crest),
+            "{asset} {side} plane {crest}"
+        );
+    } else {
+        assert!(
+            crest.is_finite() && crest < 0.,
+            "{asset} {side} early contact {crest}"
+        );
+    }
     assert!(
         fabric.is_finite() && fabric < -0.004,
         "{asset} {side} sleeve {fabric}"
     );
 }
 
-#[test]
-fn only_real_palm_leather_reaches_the_plane_and_cancel_restores_every_joint() {
-    let pair = [
-        Body {
-            foot: DVec3::Y * 2000.,
-            heading: DVec3::NEG_Z,
-        },
-        Body {
-            foot: DVec3::new(0., 2000.04, -0.87),
-            heading: DVec3::Z,
-        },
-    ];
+fn check_pair(pair: [Body; 2], phase: f32) {
+    let touching = (motion::CLAP_PHASE..=motion::RELEASE).contains(&phase);
     let c = motion::plan(pair).unwrap();
     for (i, body) in pair.into_iter().enumerate() {
-        let pose = motion::sample(body, i, Move::HighFive(c), motion::CLAP_PHASE).unwrap();
+        let pose = motion::sample(body, i, Move::HighFive(c), phase).unwrap();
         assert!(pose.arms[1 - i].is_none());
         let solved = Solved::from_pose(pose).unwrap();
         // Same local tangent as global_swim_view and remote_player.
@@ -175,17 +179,51 @@ fn only_real_palm_leather_reaches_the_plane_and_cancel_restores_every_joint() {
         let base = Transform::from_translation((body.foot - c.point).as_vec3())
             .looking_to(forward.as_vec3(), up.as_vec3());
         let outward = if i == 0 { c.normal } else { -c.normal }.as_vec3();
-        for (person, suffix) in [("host", ""), ("guest", "_gast")] {
-            for lod in ["", "_lod1", "_lod2"] {
-                check_glove(&format!("{person}{lod}"), i, solved, base, outward);
+        let check = |asset: &str| check_glove(asset, i, solved, base, outward, touching);
+        if touching {
+            for (person, suffix) in [("host", ""), ("guest", "_gast")] {
+                for lod in ["", "_lod1", "_lod2"] {
+                    check(&format!("{person}{lod}"));
+                }
+                check(&format!("hand_{}{suffix}", ["r", "l"][i]));
             }
-            check_glove(
-                &format!("hand_{}{suffix}", ["r", "l"][i]),
-                i,
-                solved,
-                base,
-                outward,
-            );
+        } else {
+            check(["hand_r", "hand_l_gast"][i]);
         }
+    }
+}
+
+#[test]
+fn only_real_palm_leather_reaches_the_plane_and_cancel_restores_every_joint() {
+    check_pair(
+        [
+            Body {
+                foot: DVec3::Y * 2000.,
+                heading: DVec3::NEG_Z,
+            },
+            Body {
+                foot: DVec3::new(0., 2000.04, -0.87),
+                heading: DVec3::Z,
+            },
+        ],
+        motion::CLAP_PHASE,
+    );
+}
+
+#[test]
+fn short_oblique_wind_up_keeps_both_first_person_sleeves_clear() {
+    use bevy::math::DQuat;
+    let pair = [
+        Body {
+            foot: DVec3::Y * 2000.,
+            heading: DQuat::from_rotation_y(12_f64.to_radians()) * DVec3::NEG_Z,
+        },
+        Body {
+            foot: DVec3::new(0., 2000.05, -0.82),
+            heading: DQuat::from_rotation_y(-18_f64.to_radians()) * DVec3::Z,
+        },
+    ];
+    for phase in [0.21, 0.27, 0.335, 0.40, 0.45, 0.59, 0.685, 0.79] {
+        check_pair(pair, phase);
     }
 }
