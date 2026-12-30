@@ -37,7 +37,10 @@ def takes(base, out, deep):
         director=meta['director']
         profile=meta["assets"]
         assert sha(base/'banken'/profile/'asset-manifest.json')==meta['manifest_sha256']
-        assert profile in ('wald','home','bots')
+        assert profile in ('wald','home','bots','frostwald','frost19')
+        if profile in ('frostwald','frost19'):
+            assert not meta['build']['compatibility'] and meta['build']['revision']=='1eaea12cb5c6d8ac5761a8cf4fc16d8e5343c874'
+            assert meta['profile']['FIELDBOOK']==1 and not meta['extra']
         assert (profile=='home')==(meta['extra']==['--gesamtprobe'])
         if index['build']!='pilot':
             code=base/'build'/index["build"]
@@ -76,7 +79,8 @@ def takes(base, out, deep):
                           png_bytes=sum(int(a['bytes']) for a in frames),
                           source_sha256=index["source_sha256"],frames_csv_sha256=index["frames_sha256"],
                           checkpoint_sha256=meta['checkpoint_sha256'] if retained else "",
-                          status={"wald":"fieldbook_internal","home":"complete_internal","bots":"industry_pre288_internal"}[profile])
+                          status={"wald":"fieldbook_internal","home":"complete_internal","bots":"industry_pre288_internal",
+                                  "frostwald":"current_compact_internal","frost19":"current_hd_candidate_internal"}[profile])
     write(out/'rollen.csv',list(inventory.values()))
     print('Takes',len(inventory),'PNG', total,'full byte check' if deep else 'index check')
 
