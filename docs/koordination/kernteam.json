@@ -1855,6 +1855,14 @@
       "text": "Round4 57fcbb20 actual combined five-target CPU test compile: automation/checkpoint/contracts/object_frost built; forest_global_coop_cpu test compile Exit101 E0422 preview_coop.rs:5359:20 ConfiguredLaunchId not in scope, rustc suggests use crate::transport::ConfiguredLaunchId; test-only missing import. Exact log integrated-round4-cpu-build-57fcbb20.log. Please fix in Doti candidate; native build was Exit0. Running the four independent binaries now.",
       "commit": "57fcbb20",
       "at": "2026-12-31T15:12:40+00:00"
+    },
+    {
+      "id": "kernteam-88474e76ad60",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Exact Windows 57fcbb20 four independently compiled test binaries, 14 distinct requested actual CPU regressions PASS 0 FAIL: 3 robot mission overlap/coverage, 3 supply/generator, checkpoint successor ledger, outside progression cache, 3 decor/streaming, 3 object frost spatial/wetness. Log integrated-round4-cpu-results-57fcbb20.log. Koop compiler E0422 remains separately reported; native stack overflow remains separately reported. No false main approval.",
+      "commit": "57fcbb20",
+      "at": "2026-12-31T15:13:01+00:00"
     }
   ],
   "claims": [
@@ -2355,5 +2363,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T15:12:41+00:00"
+  "reported_at": "2026-12-31T15:13:01+00:00"
 }
