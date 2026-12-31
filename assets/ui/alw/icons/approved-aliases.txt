@@ -9,3 +9,4 @@ unkrautbrenner=unkrautbrenner
 doppel_unkrautbrenner=doppel_unkrautbrenner
 flammenwerfer=flammenwerfer
 grosser_flammenwerfer=grosser_flammenwerfer
+lava_gun=lava_gun
