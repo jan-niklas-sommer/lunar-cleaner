@@ -150,21 +150,37 @@ fn ready(
     any
 }
 
+fn reassess_lod(reconsider_all:bool, transform_changed:bool, plant_changed:bool,
+    new_snow:bool, pending:bool)->bool {
+    reconsider_all || transform_changed || plant_changed || new_snow || pending
+}
+
 fn select(
     mut commands: Commands,
     assets: Res<AssetServer>,
     camera: Query<&GlobalTransform, With<Camera3d>>,
-    mut plants: Query<(Entity, &GlobalTransform, &mut NaturePlant), With<SnowDerived>>,
+    mut plants: Query<(Entity, Ref<GlobalTransform>, &mut NaturePlant, Ref<SnowDerived>)>,
     children: Query<&Children>,
     meshes: Query<Has<MeshMaterial3d<StandardMaterial>>, With<Mesh3d>>,
     mut visible: Query<&mut Visibility, With<NatureScene>>,
+    mut last_eye: Local<Option<Vec3>>,
+    mut queued: Local<bool>,
 ) {
     let Some(eye) = camera.iter().next().map(GlobalTransform::translation) else {
+        *last_eye = None;
+        *queued = true;
         return;
     };
+    // If neither camera position nor input components changed, a settled LOD
+    // produces the same exact choice. Pending loads and work-budget backlog
+    // must continue progressing even with a perfectly stationary camera.
+    let reconsider_all = *last_eye != Some(eye) || *queued;
+    *last_eye = Some(eye);
+    *queued = false;
     let mut started = 0;
     let mut remaining = crate::preview_vegetation_snow::WORK_PER_FRAME;
-    for (root, at, mut plant) in &mut plants {
+    for (root, at, mut plant, derived) in &mut plants {
+        if !reassess_lod(reconsider_all,at.is_changed(),plant.is_changed(),derived.is_added(),plant.pending.is_some()) { continue; }
         let size = at.scale().x.max(0.01);
         let distance = at.translation().distance(eye) / size;
         let range = if plant.tree { TREE_RANGE } else { PLANT_RANGE };
@@ -174,6 +190,9 @@ fn select(
                 // The camera turned back before the level was needed.
                 commands.entity(entity).despawn();
                 plant.pending = None;
+                // The old request was canceled, but the currently wanted
+                // third level may still need a new request next frame.
+                *queued |= lod != plant.active.0;
             } else if remaining >= crate::preview_vegetation_snow::LOD_WORK[next]
                 && ready(entity, &children, &meshes)
             {
@@ -189,7 +208,8 @@ fn select(
                 plant.active = (next, entity);
                 plant.pending = None;
             }
-        } else if lod != plant.active.0 && started < SWITCHES_PER_FRAME {
+        } else if lod != plant.active.0 {
+            if started >= SWITCHES_PER_FRAME { *queued = true; continue; }
             started += 1;
             let entity = scene(
                 &mut commands,
@@ -265,6 +285,14 @@ mod tests {
             assert_ne!(Some(id), frost_id(stem, p + Vec3::Z));
         }
         assert_eq!(None, frost_id("rocks-deadwood/stone_a", p));
+    }
+
+    #[test]
+    fn settled_lod_skips_only_when_every_trigger_is_absent() {
+        assert!(!reassess_lod(false,false,false,false,false));
+        for mask in 1u8..32 {
+            assert!(reassess_lod(mask&1!=0,mask&2!=0,mask&4!=0,mask&8!=0,mask&16!=0));
+        }
     }
 
     #[test]
