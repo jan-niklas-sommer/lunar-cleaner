@@ -82,6 +82,7 @@ mod cap_tests {
         let mut frost=FrostSurface::new_compact(2000.,FINE_FACE_RESOLUTION).unwrap();
         let mut economy=ForestEconomy::load(&assets(),true).unwrap();
         let index=economy.tools().iter().position(|tool|tool.id=="flammenwerfer").unwrap();
+        economy.purchase(index).unwrap();
         assert!(economy.select(index));
         let d=DVec3::Y;let ground=terrain.ground_position(d).unwrap();
         let frame=LocalFrame::from_radial(ground,d).unwrap();
