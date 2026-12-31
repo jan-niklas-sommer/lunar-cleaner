@@ -176,6 +176,32 @@ def scripted_exit_witness(log, exit_code):
     return "explicit_proof_error_not_acceptance"
 
 
+def profiler_log_selection(stdout,stderr):
+    """Bevy INFO instrumentation normally writes stderr; historical runs
+    sometimes put it in stdout. Inspect both streams separately, never combine
+    or infer ordering. Prefer actual stderr profiler markers if present."""
+    def counts(path):
+        result={"E343_SNOW_STAGE":0,"E247_SNOW_ASYNC_RESULT":0}
+        with path.open(encoding="utf-8-sig",errors="replace") as f:
+            for line in f:
+                for key in result:
+                    if key in line:result[key]+=1
+        return result
+    out,err=counts(stdout),counts(stderr)
+    if any(err.values()):
+        selected=stderr
+        reason="actual_stderr_profiler_markers"
+    elif any(out.values()):
+        selected=stdout
+        reason="stdout_only_profiler_fallback"
+    else:
+        selected=stderr
+        reason="no_profiler_markers_observed_in_either_stream"
+    return selected,dict(selected=selected.name,reason=reason,stdout_marker_lines=out,
+                         stderr_marker_lines=err,both_streams_have_markers=bool(any(out.values()) and any(err.values())),
+                         scope="one actual profiler log selected, streams never merged; no timestamp/frame correlation")
+
+
 def write_json(path, obj):
     with path.open("x", encoding="utf-8") as f:
         json.dump(obj,f,indent=2,allow_nan=False)
@@ -285,7 +311,9 @@ def main():
     raw=raw_frames(run/"frames.csv")
     write_json(run/"raw-frames.json",raw)
     require(raw["observed_play"],"no actual play phase; no baseline")
-    normal_cmd=[str(BASE/"analyze.py"),"--frames",str(run/"frames.csv"),"--native-log",str(run/"game-out.log"),
+    profiler_log,profiler_selection=profiler_log_selection(run/"game-out.log",run/"game-err.log")
+    write_json(run/"profiler-log-selection.json",profiler_selection)
+    normal_cmd=[str(BASE/"analyze.py"),"--frames",str(run/"frames.csv"),"--native-log",str(profiler_log),
                 "--exe",str(exe),"--asset-manifest",str(manifest),"--commit",a.commit,"--profile",meta["profile"],
                 "--scenario",a.scenario,"--settings",a.settings,"--output",str(run/"metrics.json")]
     if a.telemetry: normal_cmd += ["--telemetry",str(run/"telemetry.csv")]
@@ -297,7 +325,7 @@ def main():
                                      require_manual_chain=not a.scripted_cold_home,allow_open_tail=cutoff is not None)
         write_json(run/"trace-witness.json",trace_witness)
         trace_exit=subprocess.run([sys.executable,"-B",str(BASE/"trace_analyze.py"),"--trace",str(run/"chrome-cpu.json"),
-                        "--frames",str(run/"frames.csv"),"--shared-frame-ids","--native-log",str(run/"game-out.log"),
+                        "--frames",str(run/"frames.csv"),"--shared-frame-ids","--native-log",str(profiler_log),
                         "--exe",str(exe),"--asset-manifest",str(manifest),"--commit",a.commit,"--profile",meta["profile"],
                         "--scenario",a.scenario,"--max-mib",str(a.max_mib),"--output",str(run/"trace-analysis.json")]).returncode
         require(trace_exit==(2 if trace_witness["unmatched_open_tail"] else 0)
@@ -310,6 +338,7 @@ def main():
             "captured_diagnostic_not_acceptance" if proc.returncode==0 else "captured_explicit_proof_failure_not_acceptance")
     write_json(run/"capture-result.json",dict(status=status,game_exit=proc.returncode,exit_witness=exit_witness,
                 native_metrics_exit=normal_exit,raw_rows=raw["rows"],bounded_cutoff=cutoff,
+                profiler_log=profiler_selection["selected"],profiler_log_reason=profiler_selection["reason"],
                 manual_stage_pairs_observed=trace_witness["manual_stage_pairs_observed"] if trace_witness else None,
                 full_e339_acceptance=False,manual_causality_acceptance=False))
     return 0 if proc.returncode==0 and not bounded_failed and not partial_trace else 2
