@@ -132,6 +132,15 @@ fn confirm(world:&mut World,review:Review,target:StationStage,serial:u64,identit
             play.object_scene_frame=None;play.object_stamp=None;
             Ok::<_,String>(receipt)
         })))?;
+    if crate::native_station::qa::enabled(){
+        let play=world.resource::<NativeSessionPlay>();
+        if play.bridge.role()==SessionRole::Solo{
+            if let Some(economy)=play.bridge.economy(){
+                crate::native_station::qa::paid(receipt.world().profile,true,usize::from(wire(receipt.target())),receipt.order().seq,
+                    receipt.euros(),f64::from_bits(shown.balance),economy.balance());
+            }
+        }
+    }
     Ok(format!("{} {}: {} EUR. {}",name(receipt.target(),lang),lang.text("verbindlich gekauft","purchase confirmed"),lang.plain_decimal(receipt.euros(),2),lang.text("Originalmodell und Kontakte werden bestaetigt.","Confirming original model and contacts.")))
 }
 fn status_text(q:NativeStationQuote,lang:Language)->String{

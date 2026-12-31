@@ -1338,6 +1338,19 @@ fn finish_started(world:&mut World,owner:&mut NativeBookController,slot:Option<O
     native_story::begin_session(world);
     crate::global_session_bridge::start_trace(15,"configured effects and story started");
     native_audio::menu_cue(world,MenuCue::Activate);
+    if owner.generation_v2&&crate::native_station::qa::enabled(){
+        let play=world.resource::<NativeSessionPlay>();
+        if let (Some(slot),Some(actual),Some(fleet))=(slot.as_ref(),world.get_resource::<global_extended_owner::ExtendedSessionOwner>(),world.get_resource::<fleet::Fleet>()){
+            if play.bridge.role()==SessionRole::Solo&&!play.bridge.station_solo_pending()&&!actual.station_activation_pending(){
+                if let (Ok(read),Ok(ledger))=(actual.station_read(&play.bridge),fleet.garage_ledger()){
+                    let stage=match global_extended_checkpoint::station::StationAuthorityRead::paid_stage(&read){
+                        global_extended_checkpoint::station::StationStage::Base=>0,global_extended_checkpoint::station::StationStage::Workshop=>1,global_extended_checkpoint::station::StationStage::Hangar=>2};
+                    crate::native_station::qa::release(actual.world_identity().profile,stage,slot.already_owned,
+                        global_extended_checkpoint::station::StationAuthorityRead::balance(&read),ledger.owned(),fleet.seated(),&slot.path);
+                }
+            }
+        }
+    }
     owner.active_slot=slot;
     owner.waiting_guest=guest;
     owner.discard_confirm=None;
@@ -1454,6 +1467,16 @@ fn save_active(world:&World,owner:&mut NativeBookController)->Result<(),String> 
     } else {
         play.controls.save_new_checkpoint(&play.bridge,&slot.path,layout)?;
         slot.already_owned=true;
+    }
+    if owner.generation_v2&&crate::native_station::qa::enabled()&&play.bridge.role()==SessionRole::Solo{
+        if let (Some(actual),Some(fleet))=(world.get_resource::<global_extended_owner::ExtendedSessionOwner>(),world.get_resource::<fleet::Fleet>()){
+            if let (Ok(read),Ok(ledger))=(actual.station_read(&play.bridge),fleet.garage_ledger()){
+                let stage=match global_extended_checkpoint::station::StationAuthorityRead::paid_stage(&read){
+                    global_extended_checkpoint::station::StationStage::Base=>0,global_extended_checkpoint::station::StationStage::Workshop=>1,global_extended_checkpoint::station::StationStage::Hangar=>2};
+                crate::native_station::qa::save(actual.world_identity().profile,stage,
+                    global_extended_checkpoint::station::StationAuthorityRead::balance(&read),ledger.owned(),&slot.path);
+            }
+        }
     }
     owner.refresh_candidate();
     Ok(())
@@ -2338,6 +2361,9 @@ fn advance_station_wait(world:&mut World,owner:&mut NativeBookController)->Resul
             // sole actual construction, not a second later UI choice.
             if slot.already_owned{if !regular_slot(&slot.path){return Err("Ausgewaehlter V5-Speicherplatz geaendert.".into());}}else{absent_slot(&slot.path)?;}
             let plan=owner.normal_plan.as_ref().ok_or("Ausgewaehlter Originalstationsplan fehlt")?;
+            if owner.generation_v2&&slot.already_owned&&crate::native_station::qa::enabled(){
+                crate::native_station::qa::before_resume(&slot.path);
+            }
             let prepared=source.finish(world,&owner.root,plan,owner.direction,owner.heading)?;
             let guard=prepared.install(world)?;
             if world.resource::<NativeSessionPlay>().bridge.compact_extended_selected()!=owner.compact_station
