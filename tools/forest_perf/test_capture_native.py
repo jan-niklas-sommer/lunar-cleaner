@@ -4,7 +4,7 @@ import tempfile
 import unittest
 
 from analyze import digest
-from capture_native import child_env, verify_stage, raw_frames, validate_trace, scripted_exit_witness, bounded_exit_witness, PROFILE_FILTERS, SLOT
+from capture_native import child_env, verify_stage, raw_frames, validate_trace, scripted_exit_witness, bounded_exit_witness, profiler_log_selection, PROFILE_FILTERS, SLOT
 
 HEADER="frame,elapsed_ns,app_gap_ns,phase,width,height,focused,present_mode\n"
 
@@ -110,6 +110,30 @@ class NativeCapture(unittest.TestCase):
             self.assertEqual(bounded_exit_witness(log),dict(reason="play_budget",play_frames=300,elapsed_ms=12000,trace_bytes=98765))
             log.write_text(line+"\n"+line+"\n")
             with self.assertRaises(ValueError):bounded_exit_witness(log)
+
+    def test_profiler_stderr_and_stdout_only_fallback(self):
+        from analyze import native_snow
+        from trace_analyze import snow_async
+        with tempfile.TemporaryDirectory() as td:
+            out=Path(td)/"game-out.log";err=Path(td)/"game-err.log"
+            stage="2026-12-31T20:46:41.845036Z  INFO forest_planet_global_play::forest_snow_work_plan: E343_SNOW_STAGE lane=paired_prepare tick=70 attempts=1 whole_us=204 selection_us=184 build_us=9 publication_cpu_us=0 permit_us=9"
+            job="2026-12-31T20:46:41.861598Z  INFO forest_planet_global_play::forest_snow_async: E247_SNOW_ASYNC_RESULT id=ChunkId(353) staged=true frontier=1 current=true outcome=ready snapshot_us=0 worker_us=2092 wall_us=16577 cache_bytes=0 vertices=1089 indices=6144 refined=0"
+            out.write_text("E339_PROOF assumed_thaw=false\n")
+            err.write_text(stage+"\n"+job+"\n")
+            picked,info=profiler_log_selection(out,err)
+            self.assertEqual(picked,err)
+            self.assertEqual(info["stderr_marker_lines"],{"E343_SNOW_STAGE":1,"E247_SNOW_ASYNC_RESULT":1})
+            self.assertEqual(native_snow(picked)["lanes"]["paired_prepare"]["whole_ms_max"],.204)
+            self.assertEqual(snow_async(picked)["groups"][0]["worker_us"]["max_ms"],2.092)
+            out.write_text(job+"\n")
+            picked,info=profiler_log_selection(out,err)
+            self.assertEqual(picked,err);self.assertTrue(info["both_streams_have_markers"])
+            err.write_text("other stderr\n")
+            picked,info=profiler_log_selection(out,err)
+            self.assertEqual(picked,out);self.assertEqual(info["reason"],"stdout_only_profiler_fallback")
+            out.write_text("")
+            picked,info=profiler_log_selection(out,err)
+            self.assertEqual(picked,err);self.assertEqual(info["reason"],"no_profiler_markers_observed_in_either_stream")
 
     def test_trace_requires_real_marker_schema_and_complete_json(self):
         with tempfile.TemporaryDirectory() as td:
