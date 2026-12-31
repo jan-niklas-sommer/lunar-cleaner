@@ -2596,14 +2596,14 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "User 23:24 priority stutter blocker: actual trace and V2 evidence review, no new native run, no source changes beyond existing tools/docs scope until separately agreed.",
-      "updated": "2026-12-31T22:26:01+00:00"
+      "note": "Actual strict closed Chrome 741 intervals/1187 anchors, all four major spikes attributed to object frost 97.521/88.659 and road mesh 42.056/40.699 ms. d5616197 tools-only 49/49; no GPU measurement, retain normal timings separately.",
+      "updated": "2026-12-31T23:35:19+00:00"
     },
     {
       "task": "PERF-LIVING-NATURE-MOTION",
@@ -2906,15 +2906,15 @@
     },
     {
       "task": "PERF-ROAD-SUBPHASE-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "src/forest_planet/preview_global_roads.rs",
         "src/forest_planet/global_materials.rs",
         "docs/abnahme/performance-sprint/road-subphases.md"
       ],
-      "note": "8/8 actual bit-identical chart geometry, V2 CPU37-43% faster; source integrated actual 059e93fa native sync 0 blank at Main ebf4cc58; remaining app frame spikes open.",
-      "updated": "2026-12-31T23:12:17+00:00"
+      "note": "Exact bounded Chrome f722/f959 synchronous game_road_mesh_cpu 40.699/42.056ms, two of four major stutters. Further exact CPU algorithm improvement within own reserved mesh/material files only; no rendering, collision/ACK or shared owner changes. Preserve all geometry attributes, UV and ordering; static/CPU before-after.",
+      "updated": "2026-12-31T23:35:16+00:00"
     },
     {
       "task": "E341-LOADING-RING-CORE",
@@ -3207,5 +3207,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T23:34:46+00:00"
+  "reported_at": "2026-12-31T23:35:20+00:00"
 }
