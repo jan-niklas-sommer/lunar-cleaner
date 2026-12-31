@@ -2079,6 +2079,14 @@
       "text": "Verified actual current HD fleet stage 821 files both verifiers green, isolated 500k, native Small V1 start on exact 7613b688 Exit101 BEFORE window: NormalHomebasePlan::place no site, witnesses=7732 ground6315/access973/wings444/vegetation0. Exact actual failure E289; V2 Medium also failed 8800 ground7007/access1487/wings306. Homebase specific diagnostic underway, no false fleet/native progress. V2 layout targeted 55/55 routes in 11 known failed sites now green, full rerun pending. No user test started for these until actual accepted.",
       "commit": null,
       "at": "2026-12-31T18:59:05+00:00"
+    },
+    {
+      "id": "kernteam-19759f856b34",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse leaves PC running and authorizes fully using his PC after queue for native/game/Koop/save/performance QA and fixes. No extra load on Jan PC. Root will keep own slots, exact proof and no destructive actions. Please coordinate pending narrow handbacks to unblock actual interface/detail alignment.",
+      "commit": null,
+      "at": "2026-12-31T19:00:39+00:00"
     }
   ],
   "claims": [
@@ -2380,14 +2388,14 @@
     },
     {
       "task": "PERF-SNOW-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "Source ready, exact contour and adaptive geometry regressions added; central native/CPU tests pending",
-      "updated": "2026-12-31T17:53:16+00:00"
+      "note": "User actual large tool video Chunk353 262061 vertices exact mesh cap; reduce actual geometry safely, no loss of opaque contour or canonical frost; no blind limit increase",
+      "updated": "2026-12-31T19:00:34+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
@@ -2404,16 +2412,16 @@
     },
     {
       "task": "PERF-CULLING-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 5,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_decor_render.rs",
         "src/forest_planet/global_decor_stream.rs",
         "src/forest_planet/global_decor_lod_fade.rs",
         "docs/abnahme/performance-sprint/culling.md"
       ],
-      "note": "3bec9b33 pushed, 2/2 standalone and 85.5% fewer synthetic ranking compares; actual frustum/occlusion experiment pending",
-      "updated": "2026-12-31T17:53:20+00:00"
+      "note": "Prepare actual bounded village detail resident/render contract for existing stream and verified WorldSupport, explicit V2 only, no duplicate spawn/authority; Doti runtime scopes await handoff",
+      "updated": "2026-12-31T19:00:36+00:00"
     },
     {
       "task": "PERF-LIFE-CORE",
@@ -2717,14 +2725,14 @@
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "tools/world_design/fleet/",
         "docs/world-design/fleet-launch.md"
       ],
-      "note": "44b81726 integrated candidate 6f04f4e5; verified 821 exact files, 508163300 B and independent canonical contract, isolated 500k test stage; native actual start being checked by root",
-      "updated": "2026-12-31T18:57:11+00:00"
+      "note": "Correct verified launcher private user-home slot check, persistent run and actual Small Homebase crash documentation; actual V2/physical plan diagnostic active separately",
+      "updated": "2026-12-31T19:00:37+00:00"
     }
   ],
   "acks": [
@@ -2946,5 +2954,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T18:59:07+00:00"
+  "reported_at": "2026-12-31T19:00:40+00:00"
 }
