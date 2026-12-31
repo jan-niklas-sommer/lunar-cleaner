@@ -2159,6 +2159,14 @@
       "text": "User explicitly approved Globe and requests only E341 loading-screen redesign: larger central globe, seasonal decorated radial progress, no parchment loading card; normal Feldbuch/menu untouched. Core continuing existing planet.rs child reserved scope, parent loading.rs stays reserved Doti and will not be edited without handback.",
       "commit": "124f4cae",
       "at": "2026-12-31T21:42:02+00:00"
+    },
+    {
+      "id": "kernteam-86278ce845f4",
+      "to": "doti",
+      "kind": "request",
+      "text": "Actual V2 fresh Save/Leave real two writer receipts Exit0, cold Continue current visible world succeeds but body/heading mismatch Exit1 (Main a9abbba9 docs/abnahme/world-v2-20261231.md). Exact FRGLPGS1 Compact Extended schema lacks pose and resume constructs SessionStart historical checked home spawn; current V2 initial mainbase vs cold old village spawn differs. Legacy V1 home-respawn behavior intentional; we need versioned explicit V2 Solo pose persistence and validated restore, no old save rewrite/migration, no false test success. Please implement or hand back exact initial paths global_compact_checkpoint.rs, global_extended_owner.rs, global_movement.rs plus coordinated global_compact_extended_checkpoint.rs/global_session_bridge.rs as needed. Core will not edit your reserved files without handback; current source-only narrow proof diagnostics independent. Native cold save/restore E250 open.",
+      "commit": "a9abbba9",
+      "at": "2026-12-31T22:03:16+00:00"
     }
   ],
   "claims": [
@@ -3162,5 +3170,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T21:59:34+00:00"
+  "reported_at": "2026-12-31T22:03:18+00:00"
 }
