@@ -59,3 +59,31 @@ Die abgeschlossenen unabhängigen V2-Quellkandidaten (Homebase und Detail-Suppor
 V1 selected hash nimmt den verifizierten ursprünglichen Support, Legacy projiziert anschließend zusätzlich wie bisher den exakten E290-Block auf den alten Support-Rezept-Digest zurück. Bei reservierter V1-/Legacy-Homebase wird der exakte ursprüngliche isolierte Homebase-Digest in unveränderter Reihenfolge verwendet. V2 nutzt die vollständigen neuen Quellbytes, ohne Rückprojektion: tatsächliches `world_design/village_layout.rs`, `world_design/village_decor.rs` (stabile Detail-IDs und Posen) und `world_design/village_support.rs` (Kollisionskatalog), vollständigen Support und bei Reservierung vollständigen Homebase-Digest. Der neue Detail-Support prüft explizit den Terrain-Rezeptmarker V2, nicht lediglich die sichtbaren IDs eines Platzes.
 
 **Ausgeführter Nachweis, 1/1 PASS, 0,12 s:** `actual_final_legacy_selected_source_inputs`, isolierte Rust-Harness mit den tatsächlichen finalen Support-/Homebase-Arbeitsbaumdateien + allen übrigen tatsächlichen `4dedc3f9`-Quellen sowie alten Git-Blobs aus `7613b688`. Verifiziert vollständige Bytegleichheit des normalisierten alten Source-Inputs für Legacy/selected unreserved/selected reserved, exact V2 Placement Guard, neue Support- und Homebase-Digests, Umschaltung der beiden Cache-Inputs, Legacy E290-Projektion, CRLF-Parität und mutierte unbekannte Quellen bleiben vollständig gehasht. Temporäre EXE/Quellen gelöscht. Nur die geprüften exakten Quelldateien dürfen unverändert integriert werden; jede noch folgende Änderung an ihnen braucht erneute Prüfung/Pins, andernfalls wird absichtlich nicht auf V1 projiziert. Der zusätzliche integrierte Test `curated_profile_is_a_distinct_immutable_world_not_v1_migration` prüft tatsächliche V1/V2-Saveprofil-Erstellung, Recreate/Rebuild und Cross-Rejection mit kleiner Welt im nächsten regulären Build; hier nicht ausgeführt. Kein vollständiger Profil-/Save-/Koop-/Spielstartnachweis.
+
+## Final explicit curated V2 physical recipe compatibility
+
+Basis `c62a252d`, Board reservation `9257095c`. No default activation, no geometry/raster migration or new persistence/transport authority. The TOML selector remains historical V1; curated recipe is explicit, same size/raster/biome terms without guessing from geometry.
+
+## Exact Homebase source identity
+
+Independently read the actual final 25-block `global_homebase.rs` in agent4's assigned worktree. Normalized full SHA256 `67a62df767593850bab49eb8b275ea6e50b95162f84e023cdc6bd7b4375338ee`. Exactly 25 properly paired beginning/end lines remove only V2-marked additions. Remaining normalized SHA256 `04e020739b6e6eff7ac0f84b3381cc48b80ca4b3225ba386c0913f10f1c093ff`, identical byte-for-byte to the recovered original from the existing eight-block candidate.
+
+The repository's existing four-lane FNV Recipe domain `normal-homebase-construction` independently reproduces:
+
+| Source | Full digest |
+|---|---|
+| Exact historical V1 projection | `f2562f8694e3eddee38025e3cc8d7cd8cce14541323afaadb537819ddcfc2abf` |
+| Initial eight-block candidate | `f0e8026e91031b6ec16616e6a8497ead6aabf4f07cbad406bba9dc6be55067bd` |
+| Final 25-block candidate | `71b1b4bcc379dad04a834dec7d9322954b0da8c91425339e948a38fa11a69ea2` |
+
+Both exactly proven input sources may project to the same historical V1 bytes, but only with their exact complete source digest, exact marker count and recovered V1 digest. Unknown edits, changed/missing markers or changed non-V2 bytes remain fully hashed. The selected V2 recipe always hashes actual full current layout and full Homebase source in its own construction domain, including the count of exact raw excluded vegetation IDs **even if count is zero**. V1 and legacy branches remain unchanged, including absence of a construction domain for historical unreserved worlds. This is a new not-yet-released V2 physical identity, not a save migration.
+
+## Actual direct CPU proof
+
+Actual source extraction from `global_save_adapter.rs` included the original profile, full recipe/digest/projection functions and extended genuine terrain/layout test; frozen identity structs and validation from `save.rs`, actual `planet_size`, `terrain`, `layout`, `thaw` modules and cached Rust dependencies. The temporary compile-only wrapper uses the actual final Homebase input via absolute include, while all other source includes use `c62a252d`. No fictional digest, terrain or profile. Direct rustc opt2, no Cargo/GPU. Exit0:
+
+- `EXACT_HOMEBASE_PROJECTION_FINAL_PASS`: final 25-block exact digest/old projection, CRLF normalization, modified source fails closed.
+- `FROZEN_SELECTED_V1_V2_RECREATE_CROSS_VERSION_AND_ZERO_VS_ONE_EXCLUSION_PASS`: genuine selected Small V1 and V2 layouts/terrain, same geometry but distinct canonical frozen identities, exact recreate/rebuild, reverse cross-recipe rejection, independently matching origin, actual raw vegetation ID exclusion gives a new exact V2 identity whose rebuild matches. No full-size frost allocation.
+- `PREEXISTING_LAYOUT_PROJECTION_FAIL_CLOSED`: the separately existing current layout digest `a5bf20bb137878c57605d4d7269c70ad8fe826eb48321f840085fcb8ca0b25c2` differs from the pinned E289 `9b93709b4d545aedbc3fc52bd45ee862c16c6d9fc80316e592d23ebbbac93692`. Historical layout projection therefore leaves exact whole source untouched. Its pre-existing strict old layout test remains a real failure; no updated pin, bypass or claim of old save byte compatibility for that unrelated source drift. Terrain and support source digests currently match their existing exact guards. Separate follow-up needs independently reviewed semantic/source compatibility proof for layout, not blindly updating a hash.
+
+Shared integration must use the exact delivered final Homebase source (the worktree's pinned baseline physically has the earlier eight-marker candidate), rerun complete Rust source tests, and account for any additionally coordinated physical foundation source changes before deriving the final V2 identity. Native actual Homebase/paid station and local/remote Save/Koop authentication remain independent gates. No native/GPU, paid-operation or actual old file restore PASS claimed here.
