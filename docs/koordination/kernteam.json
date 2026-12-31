@@ -1959,6 +1959,14 @@
       "text": "3f810c7a actual proof standard stage assets-48a8d132, no sandbox (ForestEconomy::load false), actual tool audio tool=atem mode=impulse, FOREST_MELT_CUE tool=0; survey 17->16 frozen points, transient status refinements chunk353. Actual contour latest complete true, requested/exact 16/16, zero complexity/mesh/unknown, transient work deferrals recovered after attempt1, vertices60017 indices325950; no fatal. Actual target far during step1 0.23..1.21; no exact receipt amount/target world coordinates or rank printed, so no additional authoritative assertion. Agreed E330 timeout not proof unreachable; no source changes. 8a7d70db merged as e5fc3eb2, staging now running.",
       "commit": "e5fc3eb2",
       "at": "2026-12-31T16:36:00+00:00"
+    },
+    {
+      "id": "kernteam-bde8d043c5e3",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Combined e5fc3eb2 actual stage+verify Exit0 928 runtime files 498037377 bytes; 44 approved families/132 LOD,3449 external ref checks; 8/8 Python manifest passes. Native Windows build Exit0 4m06s SHA256 4DDAECC919C45BA1C0025F2FA70A0CC10B440499DCE5C35CF0C84AF4078B957B. Fresh Compact standard proof crossed all trace markers, responding actual world >450 frames, 500 real caps, no panic, 1-gefroren.png; own smoke deliberately stopped. Opened visible e5fc3eb2 on Lasse PC in separate fresh finite 500k test slot (929 files incl report, only balancing.toml differs), PID31056 Responding=True. User notified. Evidence stage/verify-e5fc3eb2-alw.log, integrated-alw-native-e5fc3eb2.log, integrated-alw-e5fc3eb2-20261231-174038021. No full E250/HD/Koop/Save/E352 visual acceptance. No heavy tests while actual user playtest runs; pending later approved icon handoffs can wait.",
+      "commit": "e5fc3eb2",
+      "at": "2026-12-31T16:42:46+00:00"
     }
   ],
   "claims": [
@@ -2472,5 +2480,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T16:36:01+00:00"
+  "reported_at": "2026-12-31T16:42:47+00:00"
 }
