@@ -74,6 +74,14 @@ fn roots(world:&World)->Vec<(Entity,OwnedArt)>{
     q.iter(world).map(|(e,k)|(e,*k)).collect()
 }
 fn drop_root(world:&mut World,root:Entity){let _=world.despawn(root);}
+// Do not mark the entire published rig transform tree dirty while parked.
+// This compares the exact sampled pose, not a threshold: animated/moving
+// vehicles, a body-frame rebase, and any changed joint authority still update.
+fn set_root_pose(world:&mut World, root:Entity, pose:Transform) {
+    if world.get::<Transform>(root)!=Some(&pose) {
+        world.entity_mut(root).insert(pose);
+    }
+}
 pub(in crate::fleet) fn clear(world:&mut World){
     fade::clear(world);
     for (e,_) in roots(world){drop_root(world,e);}
@@ -242,7 +250,7 @@ pub(in crate::fleet) fn prepare(world:&mut World){
     }
     fade::retain_only(world,canonical.map(|v|v.0));
     remove_stale_local(world,canonical.map(|v|v.0));
-    if let Some((root,_))=canonical{world.entity_mut(root).insert(read.pose);}
+    if let Some((root,_))=canonical{set_root_pose(world,root,read.pose);}
     let Some(lod)=choose_lod(read.distance,read.seated,canonical.map(|v|v.1.lod))else{return;};
     let want=OwnedArt{world:read.world,tier:read.tier,lod};
     let mut pending=None;
@@ -261,7 +269,7 @@ pub(in crate::fleet) fn prepare(world:&mut World){
         return;
     };
     if !root_source_current(world,root,&asset)||world.get::<Visibility>(root)!=Some(&Visibility::Hidden){drop_root(world,root);return;}
-    world.entity_mut(root).insert(read.pose);
+    set_root_pose(world,root,read.pose);
     if world.get::<PendingRig>(root).is_none_or(|p|p.rejected){return;}
     let Some(instance)=world.get::<WorldInstance>(root).map(|v|**v)else{return;};
     if !world.get_resource::<WorldInstanceSpawner>().is_some_and(|s|s.instance_is_ready(instance)){return;}
@@ -308,6 +316,19 @@ pub(in crate::fleet) fn publish(world:&mut World){
 #[cfg(test)]
 mod source_tests{
     use super::*;
+    #[test]
+    fn unchanged_root_pose_does_not_dirty_transform_tree(){
+        let mut world=World::new();
+        let pose=Transform::from_xyz(1.,2.,3.);
+        let root=world.spawn(pose).id();
+        world.clear_trackers();
+        set_root_pose(&mut world,root,pose);
+        assert!(!world.entity(root).get_ref::<Transform>().unwrap().is_changed());
+        let moved=Transform::from_xyz(1.,2.,3.001);
+        set_root_pose(&mut world,root,moved);
+        assert_eq!(world.get::<Transform>(root),Some(&moved));
+        assert!(world.entity(root).get_ref::<Transform>().unwrap().is_changed());
+    }
     #[test]
     fn original_lod_has_both_hysteresis_bands_and_seat_override(){
         assert_eq!(choose_lod(DECOR_RECENTER+4.,false,Some(0)),Some(0));
