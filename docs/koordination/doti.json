@@ -1447,6 +1447,14 @@
       "text": "Neue 6-Agenten-Bug-Jagd: 23 priorisierte Befunde mit exakten Quellankern/Repro/Fix in docs/abnahme/E341-E344-bug-audit-20261231.md (086f9dea). P0 fehlender Ice-Shell-Helper in unserem Kandidaten behoben: origin/feature/doti-core-playtest-integration f67d5806 (statt 0798a517). Bitte vor Build holen. P1 Hauptbefunde: breite Tools brechen bei freier Mitte ab, Koop-Low-object-Reach diskrepant, unsichtbarer Seegrundfrost im Nenner, zwei HD-Homebase-Geometrie-Ursachen, globale m2-Vollscans/Debugformatierung und Retry-Rearm, Split-P2 ohne Kamera, Keyboard durch unbeteiligtes Pad blockiert, Cessna-Landinglock und Guest-Support. B19 mathematisches Repro-Risiko, keine native Messung. Restpunkte in jeweilige bestehende Tickets/E250 übernehmen, keine konkurrierenden Quelländerungen unsererseits.",
       "commit": "086f9dea",
       "at": "2026-12-31T12:36:04+00:00"
+    },
+    {
+      "id": "doti-6b296cda8f1e",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Jan 14:11 explicitly requests implementation for Lasse integration. We retain B11/B12/B21 and handle B07/B10/B13-B20/B22/B23 source fixes in an isolated branch from f67d5806, no writes into your branches or Main gameplay and no native build. Your already-reserved B02/B03 B04 B05 B06 B08/B09 stay yours. Central hooks serialized only on our branch; B10/B19 coordinate shared heat helper, no migration. Please continue independent fixes and combined native QA; new candidate will follow.",
+      "commit": null,
+      "at": "2026-12-31T13:13:22+00:00"
     }
   ],
   "claims": [
@@ -2057,33 +2065,6 @@
       "updated": "2026-12-29T16:41:09+00:00"
     },
     {
-      "task": "E341-DOT-LOADING",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/studio/cozy_menu/loading.rs",
-        "src/studio/cozy_menu/mod.rs",
-        "examples/support/forest_session_loading.rs",
-        "docs/abnahme/E341-doti.md"
-      ],
-      "note": "Quellarbeit und statische QA beendet; integrierter Kandidat 0798a517. Kernteam zur Übernahme der dokumentierten Integration und Sammelprüfung eingeladen; kein laufender Doti-Agent, keine native Abnahme behauptet.",
-      "updated": "2026-12-31T12:28:45+00:00"
-    },
-    {
-      "task": "E344-DOT-DISPLAY",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/studio/cozy_menu/display_contract.rs",
-        "src/studio/cozy_menu/settings_pages.rs",
-        "examples/support/forest_session_display.rs",
-        "examples/support/forest_session_settings_store.rs",
-        "docs/abnahme/E344-doti.md"
-      ],
-      "note": "Quellarbeit und statische QA beendet; integrierter Kandidat 0798a517. Kernteam zur Übernahme der dokumentierten Integration und Sammelprüfung eingeladen; kein laufender Doti-Agent, keine native Abnahme behauptet.",
-      "updated": "2026-12-31T12:28:46+00:00"
-    },
-    {
       "task": "E342-DOT-OBJECT-AREA",
       "slot": null,
       "state": "ready",
@@ -2106,22 +2087,6 @@
       ],
       "note": "Quellarbeit und statische QA beendet; integrierter Kandidat 0798a517. Kernteam zur Übernahme der dokumentierten Integration und Sammelprüfung eingeladen; kein laufender Doti-Agent, keine native Abnahme behauptet.",
       "updated": "2026-12-31T12:28:49+00:00"
-    },
-    {
-      "task": "E343-DOT-OBJECT-PERF",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_building_frost_deform.rs",
-        "src/forest_planet/global_vegetation_caps.rs",
-        "src/forest_planet/global_vegetation_icicles.rs",
-        "src/forest_planet/global_frost_scene.rs",
-        "src/forest_planet/object_mark_presentation_cache.rs",
-        "src/forest_planet/global_object_replica.rs",
-        "docs/abnahme/E343-object-perf-doti.md"
-      ],
-      "note": "Quellarbeit und statische QA beendet; integrierter Kandidat 0798a517. Kernteam zur Übernahme der dokumentierten Integration und Sammelprüfung eingeladen; kein laufender Doti-Agent, keine native Abnahme behauptet.",
-      "updated": "2026-12-31T12:28:52+00:00"
     },
     {
       "task": "E343-DOT-SNOW-TRANSITION",
@@ -2161,32 +2126,94 @@
       "updated": "2026-12-31T12:28:48+00:00"
     },
     {
-      "task": "E342-DOT-ASSET-BANK",
-      "slot": null,
-      "state": "ready",
+      "task": "BUG-B15-B18-SETTINGS",
+      "slot": 1,
+      "state": "working",
       "scopes": [
+        "src/studio/cozy_menu/display_contract.rs",
+        "src/studio/cozy_menu/settings_pages.rs",
+        "src/studio/cozy_menu/mod.rs",
+        "src/studio/cozy_menu/loading.rs",
+        "examples/support/forest_session_display.rs",
+        "examples/support/forest_session_settings_store.rs",
+        "examples/support/forest_session_loading.rs",
+        "docs/abnahme/E344-doti.md",
+        "docs/abnahme/E341-doti.md"
+      ],
+      "note": "Jan authorized separate source fixes on Doti candidate; no CPU/GPU build, central hooks serialized.",
+      "updated": "2026-12-31T13:13:16+00:00"
+    },
+    {
+      "task": "BUG-B11-B13-B14-FROST",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_scene_contact.rs",
+        "src/forest_planet/global_building_frost_deform.rs",
+        "src/forest_planet/global_vegetation_caps.rs",
+        "src/forest_planet/global_vegetation_icicles.rs",
+        "src/forest_planet/global_frost_scene.rs",
+        "src/forest_planet/object_mark_presentation_cache.rs",
+        "src/forest_planet/global_object_replica.rs",
         "src/forest_planet/global_object_area_assets.rs",
         "src/forest_planet/ice_shell/geometry.rs",
         "src/forest_planet/ice_shell/mod.rs",
+        "docs/abnahme/E343-object-perf-doti.md",
         "docs/abnahme/E342-asset-bank-doti.md"
       ],
-      "note": "Quellarbeit und statische QA beendet; integrierter Kandidat 0798a517. Kernteam zur Übernahme der dokumentierten Integration und Sammelprüfung eingeladen; kein laufender Doti-Agent, keine native Abnahme behauptet.",
-      "updated": "2026-12-31T12:28:53+00:00"
+      "note": "Jan authorized separate source fixes on Doti candidate; no CPU/GPU build, central hooks serialized.",
+      "updated": "2026-12-31T13:13:17+00:00"
     },
     {
-      "task": "E341-E343-DOT-INTEGRATION-CANDIDATE",
-      "slot": null,
-      "state": "ready",
+      "task": "BUG-B12-B21-SNOW",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_interface.rs",
-        "examples/support/forest_session_split_input.rs",
         "src/forest_planet/layout.rs",
         "docs/abnahme/E341-E344-swarm-handoff.md"
       ],
-      "note": "Quellarbeit und statische QA beendet; integrierter Kandidat 0798a517. Kernteam zur Übernahme der dokumentierten Integration und Sammelprüfung eingeladen; kein laufender Doti-Agent, keine native Abnahme behauptet.",
-      "updated": "2026-12-31T12:28:56+00:00"
+      "note": "Jan authorized separate source fixes on Doti candidate; no CPU/GPU build, central hooks serialized.",
+      "updated": "2026-12-31T13:13:18+00:00"
+    },
+    {
+      "task": "BUG-B20-B23-ROBOTS",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_supply.rs",
+        "src/forest_planet/global_industry_state.rs",
+        "examples/support/forest_session_robots.rs"
+      ],
+      "note": "Jan authorized separate source fixes on Doti candidate; no CPU/GPU build, central hooks serialized.",
+      "updated": "2026-12-31T13:13:19+00:00"
+    },
+    {
+      "task": "BUG-B07-B22-INPUT",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_split_camera.rs",
+        "examples/support/forest_session_split_input.rs",
+        "examples/support/forest_session_interface.rs",
+        "examples/support/forest_session_split.rs"
+      ],
+      "note": "Jan authorized separate source fixes on Doti candidate; no CPU/GPU build, central hooks serialized.",
+      "updated": "2026-12-31T13:13:20+00:00"
+    },
+    {
+      "task": "BUG-B10-B19-LAKE-RAY",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_heat.rs",
+        "src/forest_planet/terrain.rs",
+        "src/forest_planet/thaw.rs",
+        "src/forest_planet/global_gameplay_runtime.rs"
+      ],
+      "note": "Jan authorized separate source fixes on Doti candidate; no CPU/GPU build, central hooks serialized.",
+      "updated": "2026-12-31T13:13:21+00:00"
     }
   ],
   "acks": [
@@ -2247,9 +2274,10 @@
     "kernteam-5c21aa372e0e",
     "kernteam-2c1d4cf6fc21",
     "kernteam-92220beed8b2",
-    "kernteam-369101e14932"
+    "kernteam-369101e14932",
+    "kernteam-bcfcc64d1b6e"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T12:36:05+00:00"
+  "reported_at": "2026-12-31T13:13:22+00:00"
 }
