@@ -373,6 +373,16 @@ fn visible_rig_meshes(world:&World,root:Entity)->bool{
 }
 fn prepare_hd_seat(world:&mut World,rigs:&mut SystemState<Query<(Entity,&WorldAssetRoot,&WorldInstance,&InheritedVisibility,&GlobalTransform,&Transform),With<fleet::Rig>>>) {
     if !world.contains_resource::<NativeFleetFrame>(){return;}
+    if crate::native_station::qa::enabled(){
+        if let (Some(play),Some(fleet),Some(pilot),Some(stream))=(world.get_resource::<NativeSessionPlay>(),world.get_resource::<Fleet>(),world.get_resource::<Pilot>(),world.get_resource::<GlobalStreamRender>()){
+            if let Some(identity)=play.bridge.station_solo_world(){
+                if !fleet.seated()&&crate::native_station::qa::awaiting_exit(identity.profile)
+                    &&normal_foot_is_current(play,pilot,stream,world.get_resource::<GlobalDecorBridge>(),world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<NativeOwnerTreeCollision>()){
+                    crate::native_station::qa::foot(identity.profile);
+                }
+            }
+        }
+    }
     let stamp=(||->Option<HdSeatStamp>{
         let play=world.get_resource::<NativeSessionPlay>()?;let fleet=world.get_resource::<Fleet>()?;
         let gate=world.get_resource::<NativeFleetFrame>()?;let identity=play.bridge.extended_world_identity()?;
@@ -397,7 +407,16 @@ fn prepare_hd_seat(world:&mut World,rigs:&mut SystemState<Query<(Entity,&WorldAs
         let expected=fleet.native_model_pose(view,pilot.frame,frost,world.get_resource::<Time>()?.elapsed_secs())?;
         if !same_rig_transform(local,&expected)||!same_rig_transform(&global.compute_transform(),&expected){return None;}
         if fleet.selected_wood_pose_status(view,frost,reader.mode())!=OwnerTreeFootRead::Clear{return None;}
-        Some(HdSeatStamp{world:identity,source:play.bridge.source_sequence()?,view:reader.view,pose,model_tag:bank.profile_tag()?,rig:root})
+        let stamp=HdSeatStamp{world:identity,source:play.bridge.source_sequence()?,view:reader.view,pose,model_tag:bank.profile_tag()?,rig:root};
+        if crate::native_station::qa::enabled()&&play.bridge.role()==SessionRole::Solo{
+            if let Some(path)=VerifiedHdFleetModelBank::model_path(pose.0,0){
+                if bank.unchanged_file(Path::new(path)){
+                    let position=pilot.frame.local_to_body(expected.translation.as_dvec3()).to_array();
+                    crate::native_station::qa::seat(identity.profile,pose.0,position,&play.root,path);
+                }
+            }
+        }
+        Some(stamp)
     })();
     world.resource_mut::<NativeFleetFrame>().seat_ready=stamp;
 }
@@ -1058,7 +1077,14 @@ impl FleetAuthority for Authority<'_> {
         let admission=if matches!(spend.kind(),GarageSpendKind::Purchase) {
             Some(self.purchase_admission.take().ok_or("Fahrzeugauftrag fehlt")?)
         }else{None};
-        self.owner.debit_local_garage(&mut self.play.bridge,profiles,before,spend,Some(self.frame),admission)
+        let qa_info=if crate::native_station::qa::enabled()&&self.play.bridge.role()==SessionRole::Solo{
+            admission.as_ref().zip(self.play.bridge.economy()).map(|(a,e)|(a.order().seq,spend.tier(),spend.cost(),e.balance()))
+        }else{None};
+        let result=self.owner.debit_local_garage(&mut self.play.bridge,profiles,before,spend,Some(self.frame),admission);
+        if result.is_ok(){if let Some(((seq,tier,price,balance),economy))=qa_info.zip(self.play.bridge.economy()){
+            crate::native_station::qa::paid(self.owner.world_identity().profile,false,tier,seq,price,balance,economy.balance());
+        }}
+        result
     }
     fn accept_ground(&mut self,stream:&GlobalStreamRender,disc:GroundDisc)->Result<f64,String> {
         let NativeSessionPlay {bridge,pending,history_ready,scanner_external,..}=&mut *self.play;
@@ -1168,6 +1194,7 @@ fn control_confirmed(mut gate:ResMut<NativeFleetFrame>,mut fleet:ResMut<Fleet>,
     let empty_keys=ButtonInput::<KeyCode>::default();let empty_mouse=ButtonInput::<MouseButton>::default();
     let keyboard=settings.as_ref().is_none_or(|s|s.allows_keyboard());
     let accepted_pad=pad.filter(|_|settings.as_ref().is_none_or(|s|s.allows_pad())).and_then(|id|pads.get(id).ok());
+    let was_seated=crate::native_station::qa::enabled()&&fleet.seated();
     let consumed=fleet.control_authority(&mut authority,&mut pilot,&view,&mut stream,&mut camera.0,
         if keyboard{&keys}else{&empty_keys},if keyboard{&mouse}else{&empty_mouse},if keyboard{motion.delta}else{Vec2::ZERO},
         accepted_pad,&mut cursor,frame.simulated_dt_s,window.focused,settings.as_deref());
@@ -1188,6 +1215,9 @@ fn control_confirmed(mut gate:ResMut<NativeFleetFrame>,mut fleet:ResMut<Fleet>,
         return;
     }
     if replaced && !fleet.seated() {
+        if was_seated&&play.bridge.role()==SessionRole::Solo{
+            crate::native_station::qa::exit_pending(owner.world_identity().profile);
+        }
         if let Err(e)=foot_camera(&play,&mut pilot,&mut stream,&view,&mut camera.0) {
             play.fatal_visual=true;play.status=e;
         }

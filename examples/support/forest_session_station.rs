@@ -21,6 +21,8 @@ const MAX_NODES:usize=4096;
 #[path="forest_session_hd_combined_station.rs"]
 mod hd_combined;
 pub(super) use hd_combined::{CombinedStationScene,CombinedStationPhysicalRead};
+#[path="forest_session_station_qa.rs"]
+pub(crate) mod qa;
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 struct FileStamp{bytes:u64,modified:SystemTime}
@@ -368,7 +370,21 @@ impl NativeStationInspection {
                 if cloth.is_none(){eprintln!("E255_CLOTH original paid station fabric unavailable: {:?}; keeping neutral original",entry.target);}
                 entry.cloth=cloth;
             }
-        }Ok(true)
+        }
+        // Diagnostic evidence only after every actual visible paid original
+        // and exact installed contact has passed the same support mirror.
+        if qa::enabled()&&view.support.normal_vehicle_support_ready(plan,paid.paid_wings().len()){
+            for entry in self.models.iter().filter(|e|e.target<=paid){
+                if let Some((live,witness))=entry.live.as_ref().zip(entry.foundation_witness.as_deref()){
+                    let (path,pin)=live.physical.source();
+                    let key=match entry.target{StationStage::Workshop=>1,StationStage::Hangar=>2,StationStage::Base=>0};
+                    if entry.visible_confirmed&&view.support.normal_station_support_matches_with_foundation(plan,live.physical.wing(),path,pin,Some(witness)){
+                        qa::station_live(self.world.profile,key,path,pin,witness);
+                    }
+                }
+            }
+        }
+        Ok(true)
     }
     /// Detached old/new slot source proof for writer readback: deliberately
     /// independent of the current live paid stage/root existence. A valid
