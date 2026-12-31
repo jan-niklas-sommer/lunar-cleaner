@@ -1,0 +1,2 @@
+# Individually approved icon aliases, alias=canonical. Bulk draft is WIP.
+# Jan requested one actual model-referenced icon at a time; no approvals recorded yet.

@@ -17,6 +17,8 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
 from forest_weather_assets import WEATHER_PROFILE, WEATHER_ASSETS, check_weather_manifest
+from forest_brand_assets import (BRAND_ROOT, BRAND_ART_NOTICE, APPROVED_LOGO, BRAND_PROFILE,
+    load_brand_manifest, verify_brand_bytes, check_brand_manifest, check_brand_namespace)
 from forest_generator_assets import (GENERATOR_ASSETS, GENERATOR_PROFILE, GENERATOR_MODEL_SOURCE,
     GENERATOR_RUNTIME_PATHS, check_generator_manifest, verify_generator_sources, check_generator_document)
 from forest_fieldbook_assets import FIELDBOOK_ROOT, FIELDBOOK_PROFILE, FIELDBOOK_ASSETS, FIELDBOOK_MARKER, FIELDBOOK_MARKER_BYTES, FIELDBOOK_MENU_AUDIO, FIELDBOOK_INDUSTRY_MODELS, FIELDBOOK_INDUSTRY_TEXTURES, FIELDBOOK_INDUSTRY_ASSETS, FIELDBOOK_JETPACK_MODELS, FIELDBOOK_JETPACK_ASSETS, FIELDBOOK_DRY_WEAR_ASSETS, FIELDBOOK_ENGINE_CABIN_AUDIO, FIELDBOOK_ENGINE_CABIN_PINS, verify_dry_wear_sources, check_fieldbook_manifest
@@ -92,6 +94,7 @@ RIPARIAN_SIZE = 1857846
 RIPARIAN_NATIVE = "examples/support/forest_session_audio.rs"
 
 EXTRA_ROOTS = (
+    BRAND_ROOT, BRAND_ART_NOTICE, APPROVED_LOGO,
     RIPARIAN_SOURCE,
     *sorted(DESERT_MODELS),
     *sorted(TOOL_ASSETS | MAP_ICONS | HUD_EQUIPMENT_ICONS | PLAYER_MODELS | PLAYER_TEXTURES),
@@ -539,6 +542,9 @@ def stage(repo, commit, out, verify_only=False, *, owner_trees=False, fieldbook=
     if gas_generator:
         verify_generator_sources(repo, commit, run_git)
     inventory = blob_inventory(repo, commit)
+    brand_rows, brand_digest = load_brand_manifest(inventory, lambda path: run_git(repo, "show", f"{commit}:{path}"))
+    if stored is not None:
+        check_brand_manifest(stored, brand_rows, brand_digest)
     read_source = lambda path: run_git(repo, "show", f"{commit}:{path}").decode("utf-8-sig")
     global_picker = read_source("src/forest_planet/global_decor_render.rs")
     desert_required = DESERT_MODELS if desert_declared(global_picker) else set()
@@ -557,12 +563,13 @@ def stage(repo, commit, out, verify_only=False, *, owner_trees=False, fieldbook=
                 raise ValueError(f"Original Firing Order cabin source differs from approved Git pin: {path}")
     required = EXTRA_FILES | ((FIELDBOOK_ASSETS | FIELDBOOK_JETPACK_MODELS) if fieldbook else set()) | (WEATHER_ASSETS if weather else set()) | (GENERATOR_ASSETS if gas_generator else set())
     required |= desert_required
+    required.update(brand_rows)
     if weather and riparian:
         required.add(RIPARIAN_SOURCE)
     missing = required - inventory.keys()
     if missing:
         raise ValueError(f"Missing required ancillary assets: {sorted(missing)}")
-    queue = deque(sorted(p for p in inventory if selected(p, fieldbook=fieldbook, weather=weather, gas_generator=gas_generator)
+    queue = deque(sorted(p for p in inventory if (p in brand_rows or selected(p, fieldbook=fieldbook, weather=weather, gas_generator=gas_generator))
                          and not (owner_trees and p in ORIGINAL_TREE_SOURCES)))
     files = {}
     refs = []
@@ -603,6 +610,8 @@ def stage(repo, commit, out, verify_only=False, *, owner_trees=False, fieldbook=
             if oid is None:
                 raise ValueError(f"Missing tracked dependency: {source}")
             data = blobs.read(oid)
+            if source in brand_rows:
+                verify_brand_bytes(source, data, brand_rows[source])
             if source == RIPARIAN_SOURCE:
                 riparian_document(data)
             if source == FIELDBOOK_MARKER and data != FIELDBOOK_MARKER_BYTES:
@@ -698,6 +707,10 @@ def stage(repo, commit, out, verify_only=False, *, owner_trees=False, fieldbook=
     if fieldbook:
         report["fieldbook_profile"] = FIELDBOOK_PROFILE
     check_fieldbook_manifest(report, fieldbook)
+    if brand_rows:
+        report.update(branding_profile=BRAND_PROFILE, branding_manifest_sha256=brand_digest)
+    check_brand_manifest(report, brand_rows, brand_digest)
+    check_brand_namespace(out, brand_rows)
     if weather:
         report["weather_profile"] = WEATHER_PROFILE
     check_weather_manifest(report, weather)

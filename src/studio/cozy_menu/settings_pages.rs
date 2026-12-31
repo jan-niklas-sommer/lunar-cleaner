@@ -174,10 +174,25 @@ pub(super) struct DisplayStatusText;
 pub(super) fn update_display_status(mut state:ResMut<FieldState>,display:Option<Res<DisplayReadback>>,language:Option<Res<ForestBookLanguage>>,
     mut q:Query<(&mut Text,&mut TextFont),(With<DisplayStatusText>,Without<CapLabel>)>,
     pointer:Option<Res<ButtonInput<MouseButton>>>,tracks:Query<&bevy::ui::RelativeCursorPosition,With<CapTrack>>,
-    mut thumbs:Query<&mut Node,With<CapThumb>>,mut labels:Query<&mut Text,(With<CapLabel>,Without<DisplayStatusText>)>,
+    mut thumbs:Query<(&mut Node,&mut Visibility),With<CapThumb>>,mut labels:Query<&mut Text,(With<CapLabel>,Without<DisplayStatusText>)>,
     mut dragging:Local<Option<FrameCap>>,windows:Query<&Window,With<PrimaryWindow>>,access:Option<Res<ForestBookAccess>>){
-    if state.hidden||state.page!=Page::Display||access.as_ref().is_some_and(|a|a.busy)||windows.single().is_ok_and(|w|!w.focused){*dragging=None;return;}
     let lang=language.as_ref().map_or(Language::De,|v|v.0);
+    if state.hidden||state.page!=Page::Display||access.as_ref().is_some_and(|a|a.busy)||windows.single().is_ok_and(|w|!w.focused){
+        *dragging=None;
+        // A cancelled drag is presentation only. Restore its real draft
+        // readback rather than leave a stale visual FPS target on refocus.
+        if state.page==Page::Display {
+            if let Some(draft)=state.e293.display_draft.as_ref(){
+                for (mut thumb,mut visibility) in &mut thumbs {
+                    let x=px(cap_thumb(draft.frame_cap));if thumb.left!=x{thumb.left=x;}
+                    visibility.set_if_neq(cap_thumb_visibility(draft.frame_cap));
+                }
+                let actual=cap_label(draft.frame_cap,lang);
+                for mut label in &mut labels{if label.0!=actual{label.0.clone_from(&actual);}}
+            }
+        }
+        return;
+    }
     if let (Some(read),Some(draft),Some(left),Ok(track))=(display.as_deref(),state.e293.display_draft.as_ref(),pointer.as_deref(),tracks.single()){
         if read.adjustable_frame_cap&&read.pending.is_none(){
             if left.just_pressed(MouseButton::Left)&&track.cursor_over(){*dragging=Some(draft.frame_cap);}
@@ -186,7 +201,10 @@ pub(super) fn update_display_status(mut state:ResMut<FieldState>,display:Option<
                     *dragging=cap_at(x);
                 }
                 if let Some(preview)=*dragging{
-                    for mut thumb in &mut thumbs{thumb.left=px(cap_thumb(preview));}
+                    for (mut thumb,mut visibility) in &mut thumbs{
+                        let x=px(cap_thumb(preview));if thumb.left!=x{thumb.left=x;}
+                        visibility.set_if_neq(cap_thumb_visibility(preview));
+                    }
                     for mut label in &mut labels{let v=cap_label(preview,lang);if label.0!=v{label.0=v;}}
                     if left.just_released(MouseButton::Left){
                         if let Some(v)=next_display(read,draft,SettingsAction::CapSet(preview)){
@@ -198,6 +216,16 @@ pub(super) fn update_display_status(mut state:ResMut<FieldState>,display:Option<
             }
         }else{*dragging=None;}
     }else{*dragging=None;}
+    if dragging.is_none() {
+        if let Some(draft)=state.e293.display_draft.as_ref(){
+            let actual=cap_label(draft.frame_cap,lang);
+            for (mut thumb,mut visibility) in &mut thumbs{
+                let x=px(cap_thumb(draft.frame_cap));if thumb.left!=x{thumb.left=x;}
+                visibility.set_if_neq(cap_thumb_visibility(draft.frame_cap));
+            }
+            for mut label in &mut labels{if label.0!=actual{label.0.clone_from(&actual);}}
+        }
+    }
     // Never let an old preference/error notice replace the actual present
     // mode readback or a live timed Apply/Keep/Cancel transaction.
     let value=display_notice(display.as_deref(),lang);
@@ -215,9 +243,10 @@ pub(super) fn persistence_footer(c:&mut Commands,p:Entity,a:&Art,lang:Language){
     let label=text(c,footer,a,"",4.,0.,351.,15.,false,RUST);
     c.entity(label).insert(PreferenceText);
     let ok=c.spawn((ChildOf(footer),PreferenceDismiss,Button,InteractionDisabled,
-        Action::Setting(SettingsAction::DismissPreferenceNotice),Hovered::default(),a.img("button-rest"),
-        pos(361.,2.,77.,43.),Name::new(lang.text("Hinweis bestaetigen","Dismiss notice")))).id();
-    text(c,ok,a,"OK",24.,8.,45.,21.,true,INK);
+        Action::Setting(SettingsAction::DismissPreferenceNotice),Hovered::default(),BrandedAction,
+        a.button(brand::Tone::Secondary,brand::State::Disabled),
+        pos(361.,2.,77.,43.),Name::new(lang.text("Hinweis bestätigen","Dismiss notice")))).id();
+    text(c,ok,a,"OK",24.,8.,45.,21.,true,brand::MUTED);
     let ring=image(c,ok,a,"focus-ring",-1.,-1.,79.,45.);
     c.entity(ring).insert((Ring(ok),Visibility::Hidden));
 }
@@ -239,8 +268,34 @@ pub(super) fn update_persistence_notice(mut c:Commands,state:Res<FieldState>,dis
         for mut label in &mut labels{if label.0!=line{label.0.clone_from(&line);}}
     }
 }
+// Original enamel category illustrations, each backed by its actual
+// navigation action. They do not substitute for an accessible text label.
+fn setting_icon(key:Action)->&'static str {
+    match key {
+        Action::Audio|Action::MasterVolume=>"alw-setting-audio",
+        Action::Quiet|Action::Language|Action::VisorFrost=>"alw-setting-comfort",
+        Action::Setting(a)=>match a {
+            SettingsAction::Display|SettingsAction::DisplayMode|SettingsAction::DisplayMonitor
+            |SettingsAction::DisplayResolution|SettingsAction::DisplaySync|SettingsAction::DisplayCap
+            |SettingsAction::CapStep(_)|SettingsAction::CapSet(_)|SettingsAction::DisplayApply
+            |SettingsAction::DisplayConfirm=>"alw-setting-display",
+            SettingsAction::Graphics|SettingsAction::GraphicsDetails|SettingsAction::Preset(_)
+            |SettingsAction::Detail(_)=>"alw-setting-graphics",
+            SettingsAction::Accessibility=>"alw-setting-comfort",
+            SettingsAction::Mouse|SettingsAction::MouseSensitivity(_)|SettingsAction::InvertY=>"alw-setting-mouse",
+            SettingsAction::Pad|SettingsAction::PadDeadzone(_)|SettingsAction::PadLook(_)
+            |SettingsAction::SwapSticks=>"alw-setting-pad",
+            SettingsAction::Bindings(BindingDevice::KeyboardMouse)=>"alw-setting-keyboard",
+            SettingsAction::Bindings(BindingDevice::Gamepad)=>"alw-setting-pad",
+            SettingsAction::Capture(_)|SettingsAction::BindingPage(_)=>"alw-setting-bindings",
+            SettingsAction::DisplayCancel|SettingsAction::CancelCapture|SettingsAction::ResetControls=>"alw-setting-restore",
+            _=>"alw-setting-controls",
+        },
+        _=>"icon-settings",
+    }
+}
 fn row(c:&mut Commands,p:Entity,a:&Art,buttons:&mut Vec<(Action,Entity)>,key:Action,caption:&str,y:f32,height:f32,order:i32,enabled:bool,selected:bool){
-    let e=action_sized(c,p,a,key,caption,"icon-settings",y,selected,order,height);
+    let e=action_sized(c,p,a,key,caption,setting_icon(key),y,selected,order,height);
     if enabled{buttons.push((key,e));}else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
 }
 fn rows(c:&mut Commands,p:Entity,a:&Art,buttons:&mut Vec<(Action,Entity)>,entries:Vec<(Action,String,bool,bool)>){
@@ -253,7 +308,10 @@ fn back_row(c:&mut Commands,p:Entity,a:&Art,buttons:&mut Vec<(Action,Entity)>,l:
 }
 fn status_label(v:bool,l:Language)->&'static str{if v{l.text("Ein","On")}else{l.text("Aus","Off")}}
 fn method(m:InputMethod,l:Language)->&'static str{match m{InputMethod::Auto=>l.text("Automatisch","Auto"),InputMethod::KeyboardMouse=>l.text("Tastatur/Maus","Keyboard/mouse"),InputMethod::Gamepad=>l.text("Controller","Controller")}}
-fn context(c:ControlContext,l:Language)->&'static str{if l==Language::En{c.label_en()}else{c.label()}}
+fn context(c:ControlContext,l:Language)->&'static str{
+    if c==ControlContext::Flight{return l.text("Flug","Flight");}
+    if l==Language::En{c.label_en()}else{c.label()}
+}
 fn device(d:BindingDevice,l:Language)->&'static str{match d{BindingDevice::KeyboardMouse=>l.text("Tastatur","Keyboard"),BindingDevice::Gamepad=>l.text("Controller","Controller")}}
 fn detail_read(settings:ForestGraphicsDetails,detail:ForestGraphicsDetail)->Option<bool>{match detail{
     ForestGraphicsDetail::Shadows=>Some(settings.shadows),ForestGraphicsDetail::DistanceFog=>Some(settings.distance_fog),
@@ -377,13 +435,17 @@ fn adj(c:&mut Commands,p:Entity,a:&Art,buttons:&mut Vec<(Action,Entity)>,label:&
 #[derive(Component)]pub(super) struct CapThumb;
 #[derive(Component)]pub(super) struct CapLabel;
 const CAP_WIDTH:f32=424.;
+const CAP_THUMB_WIDTH:f32=24.;
 fn cap_at(x:f32)->Option<FrameCap>{
     if !x.is_finite(){return None;}
     FrameCap::from_fps(FrameCap::MIN+((x+0.5).clamp(0.,1.)*f32::from(FrameCap::MAX-FrameCap::MIN)).round() as u16)
 }
 fn cap_thumb(cap:FrameCap)->f32{
     let n=cap.fps().unwrap_or(FrameCap::MAX.into()) as f32;
-    ((n-f32::from(FrameCap::MIN))/f32::from(FrameCap::MAX-FrameCap::MIN)).clamp(0.,1.)*(CAP_WIDTH-12.)
+    ((n-f32::from(FrameCap::MIN))/f32::from(FrameCap::MAX-FrameCap::MIN)).clamp(0.,1.)*(CAP_WIDTH-CAP_THUMB_WIDTH)
+}
+fn cap_thumb_visibility(v:FrameCap)->Visibility{
+    if v.fps().is_some(){Visibility::Inherited}else{Visibility::Hidden}
 }
 fn cap_label(v:FrameCap,lang:Language)->String{format!("{}: {}",lang.text("FPS-Ziel","Target"),cap(v,lang))}
 fn draw_cap(c:&mut Commands,p:Entity,a:&Art,buttons:&mut Vec<(Action,Entity)>,r:&DisplayReadback,d:&DisplaySettings,lang:Language){
@@ -397,15 +459,25 @@ fn draw_cap(c:&mut Commands,p:Entity,a:&Art,buttons:&mut Vec<(Action,Entity)>,r:
     }
     let track=c.spawn((ChildOf(p),Name::new("FPS slider 30–360"),CapTrack,
         bevy::ui::RelativeCursorPosition::default(),pos(82.,448.,CAP_WIDTH,27.))).id();
-    c.spawn((ChildOf(track),Pickable::IGNORE,BackgroundColor(SECONDARY),pos(0.,11.,CAP_WIDTH,5.)));
-    c.spawn((ChildOf(track),Pickable::IGNORE,CapThumb,BackgroundColor(RUST),pos(cap_thumb(d.frame_cap),3.,12.,22.)));
+    let rail=brand::material(brand::SurfaceKind::Track,brand::Tone::Secondary,brand::State::Normal);
+    c.spawn((ChildOf(track),Pickable::IGNORE,rail.image(a.img("alw-fps-track").image),pos(0.,6.,CAP_WIDTH,16.)));
+    let thumb=brand::material(brand::SurfaceKind::Thumb,brand::Tone::Primary,brand::State::Normal);
+    c.spawn((ChildOf(track),Pickable::IGNORE,CapThumb,thumb.image(a.img("alw-fps-thumb").image),
+        cap_thumb_visibility(d.frame_cap),
+        pos(cap_thumb(d.frame_cap),1.,CAP_THUMB_WIDTH,25.)));
     for (i,&v) in r.frame_caps.iter().take(8).enumerate(){
         let key=action_key(SettingsAction::CapSet(v));
         let label=v.fps().map_or_else(||"∞".to_owned(),|n|n.to_string());
-        let e=c.spawn((ChildOf(p),Button,key,Hovered::default(),TabIndex(6+i as i32),
-            Name::new(cap(v,lang)),a.img("button-rest"),pos(74.+55.*i as f32,480.,54.,39.))).id();
-        if v==d.frame_cap{c.entity(e).insert(Primary);}
-        text(c,e,a,&label,12.,7.,40.,18.,true,INK);
+        let selected=v==d.frame_cap;
+        let tone=if selected{brand::Tone::Primary}else{brand::Tone::Secondary};
+        let state=if selected{brand::State::Selected}else{brand::State::Normal};
+        let e=c.spawn((ChildOf(p),Button,key,Hovered::default(),TabIndex(6+i as i32),BrandedAction,
+            Name::new(cap(v,lang)),a.button(tone,state),pos(74.+55.*i as f32,480.,54.,39.))).id();
+        if selected{c.entity(e).insert((Primary,BrandedSelected));}
+        // The current target already appears above the rail. A small
+        // explicit pip marks the matching preset even without colour.
+        let caption=if selected{format!("{label} •")}else{label};
+        text(c,e,a,&caption,if selected{4.}else{10.},7.,49.,17.,true,brand::material(brand::SurfaceKind::Button,tone,state).ink);
         let ring=image(c,e,a,"focus-ring",-1.,-1.,56.,41.);
         c.entity(ring).insert((Ring(e),Visibility::Hidden));buttons.push((key,e));
     }
@@ -414,7 +486,8 @@ pub(super) fn draw(c:&mut Commands,p:Entity,a:&Art,s:&FieldState,lang:Language,
     display:Option<&DisplayReadback>,control:Option<&ControlSettings>,settings:Option<&ForestBookSettings>,
     details:Option<ForestGraphicsDetails>,audio:bool,language:bool,buttons:&mut Vec<(Action,Entity)>){
     let t=|de,en|lang.text(de,en);
-    let item=|key:SettingsAction,label:&str,enabled:bool|(action_key(key),label.to_owned(),enabled,false);
+    let item=|key:SettingsAction,label:&str,enabled:bool|(action_key(key),
+        if enabled{label.to_owned()}else{format!("{label} · {}",t("Nicht verfügbar","Unavailable"))},enabled,false);
     match s.page {
         Page::Settings=>{
             rows(c,p,a,buttons,vec![
@@ -445,10 +518,15 @@ pub(super) fn draw(c:&mut Commands,p:Entity,a:&Art,s:&FieldState,lang:Language,
                 if pending.is_none()&&r.adjustable_frame_cap{draw_cap(c,p,a,buttons,r,d,lang);}
                 else if pending.is_none(){row(c,p,a,buttons,action_key(SettingsAction::DisplayCap),&cap_label(d.frame_cap,lang),410.,45.,4,next_display(r,d,SettingsAction::DisplayCap).is_some(),false);}
                 if let Some(pending)=pending{
-                    row(c,p,a,buttons,action_key(SettingsAction::DisplayConfirm),t("Behalten","Keep settings"),493.,49.,5,pending.can_confirm,true);
-                    row(c,p,a,buttons,action_key(SettingsAction::DisplayCancel),t("Zuruecksetzen","Revert"),548.,49.,6,true,false);
+                    row(c,p,a,buttons,action_key(SettingsAction::DisplayConfirm),
+                        if pending.can_confirm{t("Behalten","Keep settings")}else{t("Anzeige wird geprüft","Checking display")},
+                        493.,49.,5,pending.can_confirm,true);
+                    row(c,p,a,buttons,action_key(SettingsAction::DisplayCancel),t("Zurücksetzen","Revert"),548.,49.,6,true,false);
                 }else{
-                    row(c,p,a,buttons,action_key(SettingsAction::DisplayApply),t("Anwenden","Apply"),534.,48.,15,r.supports(d)&&r.current.as_ref()!=Some(d),true);
+                    let supported=r.supports(d);
+                    let changed=r.current.as_ref()!=Some(d);
+                    let apply=if !supported{t("Auswahl nicht verfügbar","Unsupported draft")}else if !changed{t("Keine Änderung","No changes")}else{t("Anwenden","Apply")};
+                    row(c,p,a,buttons,action_key(SettingsAction::DisplayApply),apply,534.,48.,15,supported&&changed,true);
                     back_row(c,p,a,buttons,lang);
                 }
             }else{
@@ -478,8 +556,11 @@ pub(super) fn draw(c:&mut Commands,p:Entity,a:&Art,s:&FieldState,lang:Language,
             back_row(c,p,a,buttons,lang);
         }
         Page::Accessibility=>{
-            let mut entries=vec![(Action::Quiet,t("Ruhige Bewegung: Aus","Reduced motion: Off").into(),true,false)];
-            if language{entries.push((Action::Language,t("Sprache: Deutsch","Language: English").into(),true,false));}
+            let mut entries=vec![(Action::Quiet,format!("{}: {}",t("Ruhige Bewegung","Reduced motion"),status_label(s.quiet,lang)),true,false)];
+            if language{
+                let selected_language=if lang==Language::De{"Deutsch"}else{"English"};
+                entries.push((Action::Language,format!("{}: {selected_language}",t("Sprache","Language")),true,false));
+            }
             if let Some(value)=settings.and_then(|r|r.visor_frost){entries.push((Action::VisorFrost,format!("{}: {}",t("Visierfrost","Visor frost"),status_label(value,lang)),true,false));}
             rows(c,p,a,buttons,entries);back_row(c,p,a,buttons,lang);
         }
@@ -491,7 +572,9 @@ pub(super) fn draw(c:&mut Commands,p:Entity,a:&Art,s:&FieldState,lang:Language,
                     item(SettingsAction::Pad,t("Controller & Sticks","Controller & sticks"),true),
                     item(SettingsAction::Bindings(BindingDevice::KeyboardMouse),t("Tastaturbelegung","Keyboard bindings"),true),
                     item(SettingsAction::Bindings(BindingDevice::Gamepad),t("Controllerbelegung","Controller bindings"),true),
-                    item(SettingsAction::ResetControls,t("Standard wiederherstellen","Restore defaults"),!r.blocked()),
+                    (action_key(SettingsAction::ResetControls),if r.blocked(){
+                        t("Eingabe noch aktiv","Finish input capture")
+                    }else{t("Standard wiederherstellen","Restore defaults")}.to_owned(),!r.blocked(),false),
                 ]);
             }
             back_row(c,p,a,buttons,lang);
@@ -522,13 +605,17 @@ pub(super) fn draw(c:&mut Commands,p:Entity,a:&Art,s:&FieldState,lang:Language,
                     let key=action_key(SettingsAction::Capture(act));
                     let y=272.+i as f32*52.;
                     let selected=r.capture().is_some_and(|(x,_)|x==act);
+                    let disabled=r.blocked()||!act.supports(d);
+                    let tone=if selected{brand::Tone::Primary}else{brand::Tone::Secondary};
+                    let state=if disabled{brand::State::Disabled}else if selected{brand::State::Selected}else{brand::State::Normal};
+                    let ink=brand::material(brand::SurfaceKind::Button,tone,state).ink;
                     let e=c.spawn((ChildOf(p),Name::new(format!("{label}: {actual}")),Button,key,Hovered::default(),TabIndex(i as i32),
-                        a.img(if selected{"button-primary"}else{"button-rest"}),pos(74.,y,442.,49.))).id();
-                    if selected{c.entity(e).insert(Primary);}
-                    image(c,e,a,"icon-settings",18.,3.,42.,42.);
-                    text(c,e,a,&label,76.,3.,338.,18.,true,INK);
+                        BrandedAction,a.button(tone,state),pos(74.,y,442.,49.))).id();
+                    if selected{c.entity(e).insert((Primary,BrandedSelected));}
+                    image(c,e,a,if d==BindingDevice::Gamepad{"alw-setting-pad"}else{"alw-setting-keyboard"},18.,3.,42.,42.);
+                    text(c,e,a,&label,76.,3.,338.,18.,true,ink);
                     let value=if act.supports(d){actual}else{format!("{actual} | {}",t("Analog","Analog"))};
-                    text(c,e,a,&value,76.,25.,338.,15.,false,SECONDARY);
+                    text(c,e,a,&value,76.,25.,338.,15.,false,ink);
                     let ring=image(c,e,a,"focus-ring",-1.,-1.,444.,51.);
                     c.entity(ring).insert((Ring(e),Visibility::Hidden));
                     if r.blocked()||!act.supports(d){c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}else{buttons.push((key,e));}
@@ -584,6 +671,20 @@ mod tests{
             let x=(f32::from(n)-30.)/330.-0.5;
             assert_eq!(cap_at(x),FrameCap::from_fps(n));
         }
+    }
+    #[test]
+    fn alw_settings_categories_and_slider_share_actual_semantics(){
+        assert_eq!(setting_icon(action_key(SettingsAction::Display)),"alw-setting-display");
+        assert_eq!(setting_icon(action_key(SettingsAction::Graphics)),"alw-setting-graphics");
+        assert_eq!(setting_icon(Action::Audio),"alw-setting-audio");
+        assert_eq!(setting_icon(Action::Quiet),"alw-setting-comfort");
+        assert_eq!(setting_icon(action_key(SettingsAction::Bindings(BindingDevice::KeyboardMouse))),"alw-setting-keyboard");
+        assert_eq!(setting_icon(action_key(SettingsAction::Bindings(BindingDevice::Gamepad))),"alw-setting-pad");
+        assert_eq!(cap_thumb(FrameCap::Fps30),0.);
+        assert_eq!(cap_thumb(FrameCap::Custom(360)),CAP_WIDTH-CAP_THUMB_WIDTH);
+        assert_eq!(cap_thumb_visibility(FrameCap::Unlimited),Visibility::Hidden);
+        assert_eq!(cap_thumb_visibility(FrameCap::Custom(360)),Visibility::Inherited);
+        assert_eq!(cap_label(FrameCap::Unlimited,Language::En),"Target: Unlimited");
     }
     #[test]
     fn bounded_actual_controls_and_fixed_analog_rows(){

@@ -1,5 +1,5 @@
 //! E341 fieldbook loading cover. This owns a presentation epoch, never a world or slot.
-use super::{Art, FieldState, ForestBookLanguage, image, pos, text};
+use super::{Art,FieldState,ForestBookLanguage,brand,image,pos,text};
 use bevy::render::{
     Extract, ExtractSchedule, Render, RenderApp, RenderSystems, sync_world::MainEntity,
     view::window::ExtractedWindow,
@@ -14,10 +14,10 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
-const NIGHT: Color = Color::srgb_u8(22, 53, 59);
-const INK: Color = Color::srgb_u8(31, 67, 65);
-const OCHRE: Color = Color::srgb_u8(199, 109, 57);
-const PALE: Color = Color::srgb_u8(210, 221, 202);
+const NIGHT: Color = brand::EDGE;
+const INK: Color = brand::INK;
+const OCHRE: Color = brand::COPPER;
+const PALE: Color = brand::MUTED;
 // Responsive, foreground wait budgets: failure only, never permission to reveal.
 const COVER_WAIT_LIMIT_S: f32 = 30.;
 const WORLD_WAIT_LIMIT_S: f32 = 180.;
@@ -517,7 +517,7 @@ fn spawn(mut c: Commands, art: Res<Art>) {
         .spawn((
             ChildOf(root),
             Sheet,
-            art.img("fieldbook"),
+            art.img("alw-sheet"),
             Node {
                 width: px(600),
                 height: px(704),
@@ -526,10 +526,9 @@ fn spawn(mut c: Commands, art: Res<Art>) {
             },
         ))
         .id();
-    let photo = image(&mut c, sheet, &art, "postcard-thaw", 82., 147., 438., 123.);
-    c.entity(photo).insert(LoadingArt);
-    let sticker = image(&mut c, sheet, &art, "glutchen-sticker", 412., 69., 76., 76.);
-    c.entity(sticker).insert(LoadingArt);
+    // The title image is the approved original V1, displayed undistorted at 2:1.
+    let logo=image(&mut c,sheet,&art,"alw-logo",127.,135.,346.,173.);
+    c.entity(logo).insert(LoadingArt);
     for (line, x, y, w, font, bold) in [
         (CopyLine::Section, 82., 100., 335., 20., true),
         (CopyLine::Title, 82., 310., 440., 38., true),
