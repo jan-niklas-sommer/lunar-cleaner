@@ -2042,16 +2042,16 @@
     },
     {
       "task": "E341-DOT-LOADING",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/studio/cozy_menu/loading.rs",
         "src/studio/cozy_menu/mod.rs",
         "examples/support/forest_session_loading.rs",
         "docs/abnahme/E341-doti.md"
       ],
-      "note": "User 13:02 swarm: cozy loading state/render and independent adapter, no Core main entry edits",
-      "updated": "2026-12-31T12:04:17+00:00"
+      "note": "Cozy cover and real read-ready/defer/abort adapter plus pinned 14-hunk integration proposal, static checked. Cold-start refactor and native proof remain.",
+      "updated": "2026-12-31T12:22:18+00:00"
     },
     {
       "task": "E344-DOT-DISPLAY",
@@ -2156,6 +2156,21 @@
       ],
       "note": "Narrow actual authored skin data export to canonical bank, no old renderer geometry changes, no model edits",
       "updated": "2026-12-31T12:17:35+00:00"
+    },
+    {
+      "task": "E341-E343-DOT-INTEGRATION-CANDIDATE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_interface.rs",
+        "examples/support/forest_session_split_input.rs",
+        "src/forest_planet/layout.rs",
+        "docs/abnahme/E341-E344-swarm-handoff.md"
+      ],
+      "note": "Separate proposed integration branch derived from public verified Core pin; no change to Lasse active branch, no merge of unaccepted Core candidate into Main, no competing tests.",
+      "updated": "2026-12-31T12:22:19+00:00"
     }
   ],
   "acks": [
@@ -2220,5 +2235,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T12:18:15+00:00"
+  "reported_at": "2026-12-31T12:22:20+00:00"
 }
