@@ -54,17 +54,27 @@ impl Route {
             length,
         })
     }
-    fn near(self, q: DVec3, radius: f64) -> RoadPoint {
+    // Keep the original great-circle projection and arithmetic exactly. A
+    // distance/sign probe never needs the losing routes' lateral UVs.
+    fn edge_station(self, q: DVec3, radius: f64) -> (f64, f64) {
         let along = q.dot(self.tangent).atan2(q.dot(self.road.start));
         let station = along.clamp(0., self.length);
         let foot = self.road.start * station.cos() + self.tangent * station.sin();
         let distance = q.cross(foot).length().atan2(q.dot(foot)) * radius;
+        (distance - self.road.half_width_m, station)
+    }
+    fn point(self, q: DVec3, radius: f64, edge: f64, station: f64) -> RoadPoint {
         let across = q.dot(self.axis).clamp(-1., 1.).asin() * radius;
         RoadPoint {
-            edge: distance - self.road.half_width_m,
+            edge,
             u: (0.5 + across / (2. * self.road.half_width_m)).clamp(0., 1.),
             v: station * radius / UV_REPEAT_M,
         }
+    }
+    #[cfg(test)]
+    fn near(self, q: DVec3, radius: f64) -> RoadPoint {
+        let (edge, station) = self.edge_station(q, radius);
+        self.point(q, radius, edge, station)
     }
 }
 #[derive(Clone, Copy)]
@@ -74,13 +84,26 @@ struct RoadPoint {
     v: f64,
 }
 
-fn nearest(routes: &[Route], p: DVec2, basis: PatchBasis) -> Option<RoadPoint> {
-    let d = basis.direction(p)?;
-    // Sorted persistence IDs give deterministic ownership of exact ties.
+fn nearest_route(routes: &[Route], d: DVec3, radius: f64) -> Option<(Route, f64, f64)> {
+    // Same iteration order and total_cmp as the old RoadPoint minimum. In
+    // particular, persistence-ID tie ownership and the winning station stay
+    // identical, including shared rounded ends and junctions.
     routes
         .iter()
-        .map(|r| r.near(d, basis.radius_m))
-        .min_by(|a, b| a.edge.total_cmp(&b.edge))
+        .map(|&r| {
+            let (edge, station) = r.edge_station(d, radius);
+            (r, edge, station)
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+}
+fn nearest(routes: &[Route], p: DVec2, basis: PatchBasis) -> Option<RoadPoint> {
+    let d = basis.direction(p)?;
+    let (route, edge, station) = nearest_route(routes, d, basis.radius_m)?;
+    Some(route.point(d, basis.radius_m, edge, station))
+}
+fn nearest_edge(routes: &[Route], p: DVec2, basis: PatchBasis) -> Option<f64> {
+    let d = basis.direction(p)?;
+    Some(nearest_route(routes, d, basis.radius_m)?.1)
 }
 fn xy(g: Grid) -> DVec2 {
     DVec2::new(g.0 as f64, g.1 as f64) * GRID_M
@@ -160,10 +183,17 @@ impl Builder<'_> {
         // projected intersections on their shared edge.
         let (a, b) = if a <= b { (a, b) } else { (b, a) };
         let (mut lo, mut hi) = (xy(a), xy(b));
-        let inside = nearest(&self.routes, lo, self.basis)?.edge <= 0.;
+        // This endpoint was already sampled by the calling triangle. Its
+        // retained RoadPoint has exactly the same distance/sign as a new query.
+        let inside = self
+            .samples
+            .get(&a)
+            .map(|p| p.edge)
+            .or_else(|| nearest_edge(&self.routes, lo, self.basis))?
+            <= 0.;
         for _ in 0..CONTOUR_STEPS {
             let mid = (lo + hi) * 0.5;
-            if (nearest(&self.routes, mid, self.basis)?.edge <= 0.) == inside {
+            if (nearest_edge(&self.routes, mid, self.basis)? <= 0.) == inside {
                 lo = mid;
             } else {
                 hi = mid;
@@ -190,7 +220,17 @@ impl Builder<'_> {
         if self.out.positions.len() >= MAX_VERTICES {
             return None;
         }
-        let rp = nearest(&self.routes, p, self.basis)?;
+        // Grid corners were sampled while classifying their triangle. Reuse
+        // the same winning UV/edge; crossing vertices still evaluate their
+        // own exact certified-inside point after the unchanged 14 bisections.
+        let rp = match key {
+            VertexKey::Corner(g) => self
+                .samples
+                .get(&g)
+                .copied()
+                .or_else(|| nearest(&self.routes, p, self.basis))?,
+            VertexKey::Crossing(_, _) => nearest(&self.routes, p, self.basis)?,
+        };
         let i = self.out.positions.len() as u32;
         self.out
             .positions
@@ -206,7 +246,11 @@ impl Builder<'_> {
         if !inside.iter().any(|&v| v) {
             return Some(());
         }
-        let mut polygon = Vec::with_capacity(4);
+        // Clipping one triangle against three binary corner classifications
+        // yields at most four ordered vertices. Keep the two tiny buffers on
+        // the stack (formerly two heap allocations per covered triangle).
+        let mut polygon = [VertexKey::Corner(g[0]); 4];
+        let mut len = 0;
         for j in 0..3 {
             let i = (j + 2) % 3;
             if inside[i] != inside[j] {
@@ -215,21 +259,23 @@ impl Builder<'_> {
                 } else {
                     (g[j], g[i])
                 };
-                polygon.push(VertexKey::Crossing(a, b));
+                polygon[len] = VertexKey::Crossing(a, b);
+                len += 1;
             }
             if inside[j] {
-                polygon.push(VertexKey::Corner(g[j]));
+                polygon[len] = VertexKey::Corner(g[j]);
+                len += 1;
             }
         }
-        let mut ids = Vec::with_capacity(polygon.len());
-        for v in polygon {
+        let mut ids = [0; 4];
+        for (i, &v) in polygon[..len].iter().enumerate() {
             let Some(id) = self.vertex(v)? else {
                 self.out.rejected_wet_triangles += 1;
                 return Some(());
             };
-            ids.push(id);
+            ids[i] = id;
         }
-        for i in 1..ids.len() - 1 {
+        for i in 1..len - 1 {
             let mut t = [ids[0], ids[i], ids[i + 1]];
             let [a, b, c] = t.map(|v| self.out.positions[v as usize]);
             let cross = (b - a).cross(c - a);
@@ -358,6 +404,65 @@ mod tests {
         layout::ForestLayoutSettings,
         preview_global_layout::{PatchBounds, project_patch},
     };
+    #[test]
+    fn nearest_edge_and_winning_uv_equal_original_expression() {
+        let terrain = ForestTerrain::new(42, 2000.).unwrap();
+        let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+        let home = layout
+            .villages()
+            .iter()
+            .find(|v| v.is_homebase)
+            .unwrap()
+            .direction;
+        let basis = PatchBasis::new(home, terrain.radius_m()).unwrap();
+        let routes: Vec<_> = layout
+            .roads()
+            .iter()
+            .copied()
+            .filter_map(Route::new)
+            .collect();
+        let original = |r: Route, q: DVec3| {
+            let radius = basis.radius_m;
+            let along = q.dot(r.tangent).atan2(q.dot(r.road.start));
+            let station = along.clamp(0., r.length);
+            let foot = r.road.start * station.cos() + r.tangent * station.sin();
+            let distance = q.cross(foot).length().atan2(q.dot(foot)) * radius;
+            let across = q.dot(r.axis).clamp(-1., 1.).asin() * radius;
+            RoadPoint {
+                edge: distance - r.road.half_width_m,
+                u: (0.5 + across / (2. * r.road.half_width_m)).clamp(0., 1.),
+                v: station * radius / UV_REPEAT_M,
+            }
+        };
+        for i in -12..=12 {
+            for j in -12..=12 {
+                let p = DVec2::new(i as f64 * 2.75, j as f64 * 2.75);
+                let d = basis.direction(p).unwrap();
+                let expected = routes
+                    .iter()
+                    .map(|&r| original(r, d))
+                    .min_by(|a, b| a.edge.total_cmp(&b.edge))
+                    .unwrap();
+                let actual = nearest(&routes, p, basis).unwrap();
+                assert_eq!(
+                    [
+                        actual.edge.to_bits(),
+                        actual.u.to_bits(),
+                        actual.v.to_bits()
+                    ],
+                    [
+                        expected.edge.to_bits(),
+                        expected.u.to_bits(),
+                        expected.v.to_bits()
+                    ]
+                );
+                assert_eq!(
+                    nearest_edge(&routes, p, basis).unwrap().to_bits(),
+                    expected.edge.to_bits()
+                );
+            }
+        }
+    }
     fn test_patch(
         terrain: &ForestTerrain,
         layout: &ForestLayout,
