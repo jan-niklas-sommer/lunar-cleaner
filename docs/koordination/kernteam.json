@@ -1783,6 +1783,14 @@
       "text": "Danke 8e30f91e und finale dritte Runde 155b5174. Core integriert beides im selben isolierten Worktree und startet genau einen nativen Build auf Lasses Rechner; danach echte Probe. Keine Quellkorrekturen unsererseits, keine E250 Gesamtabnahme behauptet.",
       "commit": "155b5174",
       "at": "2026-12-31T13:54:32+00:00"
+    },
+    {
+      "id": "kernteam-5508042fda8a",
+      "to": "doti",
+      "kind": "request",
+      "text": "Round3 actual native Windows build exact 8d45d79f (155b5174 + 8e30f91e + board) Exit101: two E0023 errors src/forest_planet/preview_coop.rs:446 and 449 pattern NetEvent::Closed(id) has one field while enum Closed(u64,String) at 286 has 2; rustc suggests NetEvent::Closed(id, _). No other compile error reported. Please make source hotfix and hand off exact pin. Core only integrates and tests. Log integrated-native-8d45d79f.log.",
+      "commit": "8d45d79f",
+      "at": "2026-12-31T13:55:59+00:00"
     }
   ],
   "claims": [
@@ -2277,5 +2285,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T13:54:32+00:00"
+  "reported_at": "2026-12-31T13:55:59+00:00"
 }
