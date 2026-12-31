@@ -492,7 +492,7 @@ fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
     cloud_shade::clear(world);
     native_sky::clear(world);if let Some(sky)=&mut state.sky{sky.reset();}
     if let Some(visor)=&state.visor {visor.sync(world,None,false);}
-    if let Some(mut weather)=world.get_resource_mut::<WeatherPresentation>() {weather.enabled=false;}
+    if let Some(mut weather)=world.get_resource_mut::<WeatherPresentation>() {if weather.enabled {weather.enabled=false;}}
     if let Some(mut frame)=world.get_resource_mut::<HeatLightFrame>() {*frame=HeatLightFrame::default();}
     if let Some(mut view)=world.get_resource_mut::<ToolView>() {*view=ToolView::default();}
     if let Some(mut tracking)=world.get_resource_mut::<GlobalToolFrame>() {*tracking=GlobalToolFrame::default();}
@@ -1111,11 +1111,24 @@ fn present_remote_tools(world:&mut World,contacts:&mut bevy::ecs::system::System
         })
     });
 }
-fn no_weather(state:&mut NativeVisualSession,weather:Option<&mut WeatherPresentation>,sky:&mut native_sky::SkyTargets) {
+/// WeatherPresentation is the existing E176 update's actual change gate.
+/// Avoid dirtying it merely by dereferencing ResMut, or every disabled/idle
+/// frame reruns weather mesh/visibility cleanup and potential asset updates.
+/// Compare all current fields: no threshold, delayed motion or skipped tick.
+fn sync_decorative_weather(w:&mut ResMut<'_,WeatherPresentation>,source:Option<&WeatherPresentation>){
+    if let Some(x)=source {
+        if w.enabled!=x.enabled||w.quality!=x.quality||w.precipitation!=x.precipitation
+            ||w.reduced_motion!=x.reduced_motion||w.reduce_flashes!=x.reduce_flashes
+            ||w.layer!=NATIVE_WEATHER_LAYER||w.geometry!=x.geometry||w.input!=x.input {
+            let mut next=x.clone();next.layer=NATIVE_WEATHER_LAYER;**w=next;
+        }
+    }else if w.enabled{w.enabled=false;}
+}
+fn no_weather(state:&mut NativeVisualSession,weather:Option<&mut ResMut<'_,WeatherPresentation>>,sky:&mut native_sky::SkyTargets) {
     sky.clear();
     state.weather_frame=None;state.adjusted=None;state.wind=None;
     if let Some(existing)=state.weather.as_mut(){existing.presenter.clear();}
-    if let Some(w)=weather {w.enabled=false;}
+    if let Some(w)=weather {sync_decorative_weather(w,None);}
 }
 fn weather_tick(
     mut state:ResMut<NativeVisualSession>,profile:Res<NativeVisualRig>,play:Option<Res<NativeSessionPlay>>,
@@ -1128,34 +1141,34 @@ fn weather_tick(
 ) {
     let Some(play)=play.as_deref().filter(|p|state.active&&book.is_hidden()&&!map.blocks_input()&&p.history_ready&&p.snow_ready
         && fleet.as_ref().is_none_or(|f|!f.garage_open())
-        && !p.fatal_visual&&p.bridge.fault().is_none()) else {no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;};
+        && !p.fatal_visual&&p.bridge.fault().is_none()) else {no_weather(&mut state,decorative.as_mut(),&mut sky_targets);return;};
     let binding=(play.bridge.role()==SessionRole::Guest).then(||(play.bridge.guest_session(),play.bridge.guest_object_generation()));
     if binding!=state.guest_binding {state.weather=None;state.guest_binding=binding;state.reset_living=true;if let Some(sky)=&mut state.sky{sky.reset();}}
-    let Some(stamp)=play.bridge.confirmed_world_time() else {no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;};
+    let Some(stamp)=play.bridge.confirmed_world_time() else {no_weather(&mut state,decorative.as_mut(),&mut sky_targets);return;};
     let (render_camera,has_orbit_skybox)=*camera;
     let seated=fleet.as_ref().is_some_and(|f|f.seated());
     let (observer,grounded)=if seated {
         // No old parked foot pose in a real vehicle. Only the current actual
         // same-world Fleet owner and its rebased native camera are accepted.
         if !fleet_gate.as_ref().is_some_and(|g|g.is_active(play))||view.center!=Some(pilot.dir)
-            ||!render_camera.translation.is_finite(){no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;}
+            ||!render_camera.translation.is_finite(){no_weather(&mut state,decorative.as_mut(),&mut sky_targets);return;}
         (pilot.frame.local_to_body(render_camera.translation.as_dvec3()),false)
     }else{
-        let Some(body)=play.controls.hud(&play.bridge).ok().and_then(|h|h.confirmed_local_pose) else {no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;};
+        let Some(body)=play.controls.hud(&play.bridge).ok().and_then(|h|h.confirmed_local_pose) else {no_weather(&mut state,decorative.as_mut(),&mut sky_targets);return;};
         (DVec3::from_array(body.camera_origin),body.grounded)
     };
-    let Some(frost)=play.bridge.surface() else {no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;};
+    let Some(frost)=play.bridge.surface() else {no_weather(&mut state,decorative.as_mut(),&mut sky_targets);return;};
     let identity=play.bridge.profile().identity();
     let hz=f64::from(global_world_time::WORLD_TICK_HZ);
     if state.weather.is_none() {
         match ForestWeatherField::new(identity,&view.terrain,&view.layout,hz) {
             Ok(field)=>{let presenter=ForestWeatherPresenter::new(&field);state.weather=Some(WeatherState {field,presenter});},
-            Err(_)=>{no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;},
+            Err(_)=>{no_weather(&mut state,decorative.as_mut(),&mut sky_targets);return;},
         }
     }
     let sample=state.weather.as_ref().expect("actual weather field").field.sample_at(&view.terrain,&view.layout,frost,observer,
         ConfirmedWeatherTime {profile:identity,tick:stamp.phase_tick,tick_hz:hz});
-    let Ok(sample)=sample else{no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;};
+    let Ok(sample)=sample else{no_weather(&mut state,decorative.as_mut(),&mut sky_targets);return;};
     // Same confirmed E127 wind/phase for actual safe cosmetics, even if a
     // decorative weather profile cannot yet claim an interior/exterior read.
     state.wind=Some((sample.weather.wind_world_mps*(0.65+0.75*f64::from(sample.weather.wind)),stamp.phase_tick as f64/hz));
@@ -1165,7 +1178,7 @@ fn weather_tick(
     if (!state.weather_assets&&state.sky.is_none())||view.center!=Some(pilot.dir) {
         state.weather_frame=None;state.adjusted=None;sky_targets.clear();
         if let Some(existing)=state.weather.as_mut(){existing.presenter.clear();}
-        if let Some(w)=decorative.as_deref_mut(){w.enabled=false;}
+        if let Some(w)=decorative.as_mut(){sync_decorative_weather(w,None);}
         return;
     }
     let coverage=if seated {fleet.as_deref().and_then(|f|original_roof.fleet_coverage(play,f,&pilot,&view,render_camera))}else{roof.coverage_with_original(state.generation,view.support.weather_support_site(observer),
@@ -1177,7 +1190,7 @@ fn weather_tick(
     // camera flag/sky/key or shelter guessed in an authored building region.
     let result=state.weather.as_mut().expect("weather presenter").presenter.present(&sample,pilot.frame,*render_camera,
         LocalShelter {coverage:coverage.unwrap_or(0.),sealed:false,boxes:&[]},options,time.delta_secs());
-    let Ok(mut frame)=result else{no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;};
+    let Ok(mut frame)=result else{no_weather(&mut state,decorative.as_mut(),&mut sky_targets);return;};
     // The optical fallback uses zero without shelter proof; the HUD must
     // know that this is unresolved, not assert a confirmed exterior.
     frame.hud.confirmed_cover=coverage;
@@ -1187,9 +1200,7 @@ fn weather_tick(
     state.adjusted=if let Some(sky_frame)=dynamic {
         if sky_targets.publish(sky_frame,book.quiet){Some(sky_frame.rig)}else{sky_targets.clear();frame.adjust_rig(profile.rig).ok()}
     }else{sky_targets.clear();frame.adjust_rig(profile.rig).ok()};
-    if let Some(w)=decorative.as_deref_mut() {
-        if let Some(mut x)=frame.decorative.clone(){x.layer=NATIVE_WEATHER_LAYER;*w=x;}else{w.enabled=false;}
-    }
+    if let Some(w)=decorative.as_mut() {sync_decorative_weather(w,frame.decorative.as_ref());}
     state.weather_frame=Some(frame);
 }
 fn clear_living(world:&mut World,state:&mut NativeVisualSession){
@@ -1339,4 +1350,35 @@ fn living_tick(world:&mut World) {
         // Pollen uses those same gates and additionally proves its own visible
         // original flower, fully hidden paired cap and confirmed frost point.
     });
+}
+
+#[cfg(test)]
+mod lighting_performance_tests {
+    use super::*;
+    #[derive(Resource,Default)]
+    struct WeatherIntent(Option<WeatherPresentation>);
+    fn dispatch(mut weather:ResMut<WeatherPresentation>,intent:Res<WeatherIntent>){
+        sync_decorative_weather(&mut weather,intent.0.as_ref());
+    }
+    #[test]
+    fn unchanged_decorative_weather_does_not_dirty_e176_mesh_gate(){
+        let mut world=World::new();
+        world.init_resource::<WeatherPresentation>();world.init_resource::<WeatherIntent>();
+        let mut schedule=Schedule::default();schedule.add_systems(dispatch);
+        schedule.run(&mut world);world.clear_trackers();
+        for _ in 0..60{schedule.run(&mut world);}
+        assert!(!world.is_resource_changed::<WeatherPresentation>());
+        let mut desired=WeatherPresentation{enabled:true,..default()};
+        world.resource_mut::<WeatherIntent>().0=Some(desired.clone());schedule.run(&mut world);
+        assert!(world.is_resource_changed::<WeatherPresentation>());
+        assert_eq!(world.resource::<WeatherPresentation>().layer,NATIVE_WEATHER_LAYER);
+        world.clear_trackers();schedule.run(&mut world);
+        assert!(!world.is_resource_changed::<WeatherPresentation>());
+        desired.input.visual_time_s=0.1;world.resource_mut::<WeatherIntent>().0=Some(desired.clone());
+        schedule.run(&mut world);assert!(world.is_resource_changed::<WeatherPresentation>());
+        assert_eq!(world.resource::<WeatherPresentation>().input.visual_time_s,0.1);
+        world.clear_trackers();world.resource_mut::<WeatherIntent>().0=None;schedule.run(&mut world);
+        assert!(world.is_resource_changed::<WeatherPresentation>()&&!world.resource::<WeatherPresentation>().enabled);
+        world.clear_trackers();schedule.run(&mut world);assert!(!world.is_resource_changed::<WeatherPresentation>());
+    }
 }

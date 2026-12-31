@@ -187,6 +187,38 @@ impl CozyRig {
         clear.0 = self.horizon_color;
         Ok(())
     }
+
+    /// ECS-aware equivalent of `apply`. Preserve the exact old resolved
+    /// values and shadow configuration, but do not dereference tracked
+    /// components mutably unless their actual values differ. Native weather
+    /// may publish the same fixed-tick light across multiple render frames.
+    pub(crate) fn apply_tracked(
+        &self,frame:LocalFrame,key:&mut Mut<'_,DirectionalLight>,transform:&mut Mut<'_,Transform>,
+        ambient:&mut ResMut<'_,GlobalAmbientLight>,clear:&mut ResMut<'_,ClearColor>,
+    )->Result<(),&'static str>{
+        let(pose,lux)=self.key_pose(frame)?;
+        transform.set_if_neq(pose);
+        if key.color!=self.key_color{key.color=self.key_color;}
+        if key.illuminance!=lux{key.illuminance=lux;}
+        if ambient.color!=self.fill_color{ambient.color=self.fill_color;}
+        if ambient.brightness!=self.fill_brightness{ambient.brightness=self.fill_brightness;}
+        if clear.0!=self.horizon_color{clear.0=self.horizon_color;}
+        Ok(())
+    }
+
+    /// E252 owns a linear fog including the default directional fields.
+    /// Bevy's DistanceFog/FogFalloff do not implement PartialEq. Compare all
+    /// fields of the actual desired linear fog (and variant) before writing;
+    /// an externally changed value still gets the same old replacement.
+    pub(crate) fn sync_fog(&self,fog:&mut Mut<'_,DistanceFog>){
+        let desired=self.fog();
+        let same_falloff=matches!((&fog.falloff,&desired.falloff),
+            (FogFalloff::Linear{start:a,end:b},FogFalloff::Linear{start:c,end:d}) if a==c&&b==d);
+        if fog.color!=desired.color||fog.directional_light_color!=desired.directional_light_color
+            ||fog.directional_light_exponent!=desired.directional_light_exponent||!same_falloff{
+            **fog=desired;
+        }
+    }
 }
 
 /// Explicit native experiment only. A real device/format check is not a
@@ -339,3 +371,52 @@ fn configure_camera_impl(commands:&mut Commands,camera:Entity,options:CozyOption
 /// For a true discontinuous camera cut/rejoin, not for each ordinary movement.
 /// The owner must test floating-origin history before opting into High SSAO.
 pub fn reset_temporal_history(taa: &mut TemporalAntiAliasing) { taa.reset = true; }
+
+#[cfg(test)]
+mod performance_tests {
+    use super::*;
+    #[derive(Resource)]
+    struct Intent(CozyRig,LocalFrame);
+    fn update(intent:Res<Intent>,mut lights:Query<(&mut DirectionalLight,&mut Transform)>,
+        mut ambient:ResMut<GlobalAmbientLight>,mut clear:ResMut<ClearColor>,mut fog:Query<&mut DistanceFog>){
+        let(mut key,mut transform)=lights.single_mut().unwrap();
+        intent.0.apply_tracked(intent.1,&mut key,&mut transform,&mut ambient,&mut clear).unwrap();
+        intent.0.sync_fog(&mut fog.single_mut().unwrap());
+    }
+    fn dirty(world:&World,sun:Entity,camera:Entity)->[bool;5]{
+        [world.entity(sun).get_ref::<DirectionalLight>().unwrap().is_changed(),
+         world.entity(sun).get_ref::<Transform>().unwrap().is_changed(),
+         world.is_resource_changed::<GlobalAmbientLight>(),world.is_resource_changed::<ClearColor>(),
+         world.entity(camera).get_ref::<DistanceFog>().unwrap().is_changed()]
+    }
+    #[test]
+    fn tracked_static_rig_leaves_ecs_clean_and_repairs_real_changes(){
+        let frame=LocalFrame::from_axes(DVec3::Y*2000.,DVec3::X,DVec3::Y,DVec3::Z).unwrap();
+        let rig=CozyRig::development(CozyMood::ClearIceDay,frame);
+        let options=CozyOptions::default();
+        let mut world=World::new();
+        world.insert_resource(Intent(rig,frame));
+        world.insert_resource(rig.ambient());world.insert_resource(rig.clear_color());
+        let sun=world.spawn(rig.sun_bundle(frame,options).unwrap()).id();
+        let cam=world.spawn(rig.fog()).id();
+        let mut schedule=Schedule::default();schedule.add_systems(update);
+        schedule.run(&mut world);world.clear_trackers();
+        for _ in 0..60{schedule.run(&mut world);}
+        assert_eq!(dirty(&world,sun,cam),[false;5]);
+        let changed=CozyRig::development(CozyMood::ApricotEvening,frame);
+        world.resource_mut::<Intent>().0=changed;
+        schedule.run(&mut world);
+        assert_eq!(dirty(&world,sun,cam),[true;5]);
+        let(expected,_,pose)=changed.sun_bundle(frame,options).unwrap();
+        let actual=world.get::<DirectionalLight>(sun).unwrap();
+        assert_eq!((actual.color,actual.illuminance,actual.shadow_maps_enabled),
+            (expected.color,expected.illuminance,expected.shadow_maps_enabled));
+        assert_eq!(*world.get::<Transform>(sun).unwrap(),pose);
+        assert_eq!(world.get::<DistanceFog>(cam).unwrap().color,changed.horizon_color);
+        // A genuine external fog change is repaired, not hidden by a cached rig ID.
+        world.get_mut::<DistanceFog>(cam).unwrap().directional_light_exponent=123.;
+        world.clear_trackers();schedule.run(&mut world);
+        assert_eq!(dirty(&world,sun,cam),[false,false,false,false,true]);
+        assert_eq!(world.get::<DistanceFog>(cam).unwrap().directional_light_exponent,changed.fog().directional_light_exponent);
+    }
+}
