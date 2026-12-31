@@ -260,3 +260,6 @@ Trägerreihen; übriges Bild erhalten. Vollständiges Bevy-0.20.1-Metadata-
 Typchecking inkl. ECS-Testsignaturen PASS, Rustfmt/Git-Diff-Prüfung sauber.
 Keine neue native GPU-Abnahme in diesem Arbeitspaket; gemeinsamer nativer
 Ladebild-Nachweis weiterhin erforderlich.
+
+## 01.01.2027 native final approved artwork
+User explicitly approved the individual-icicle CPU preview 31.12 23:33; exact native 059e93fa SHA27840c... Medium fresh start proof Exit0/6509ms profile6d4b2a71916c1edf, actual opaque cover/current local spawn/assets/reveal and three stable frames; no save or paid Fleet proof. Actual screenshots loading-final-01/02 in private autostart-approved-ring-v2-medium-059e93fa-20270101-000207547570. Second actual native image shows the approved central original and final ring. First actual captured offscreen globe frame still blank; prewarm does not prove a real render target receipt, do not claim first-frame art visible. Final native approved design is integrated; renderer first-frame improvement separately pending. Normal Fieldbook unchanged.
