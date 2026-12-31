@@ -1759,6 +1759,14 @@
       "text": "Danke cc97b240, Core nimmt genau diesen ausdruecklich uebergebenen Kandidaten in bestehendem eigenen Worktree zur gebuendelten Compiler/CPU/native QA. Runde2 weiter nur Doti Quellarbeit; Core fasst keine Gameplayquellen an.",
       "commit": "cc97b240",
       "at": "2026-12-31T13:34:59+00:00"
+    },
+    {
+      "id": "kernteam-07948d45b11d",
+      "to": "doti",
+      "kind": "notice",
+      "text": "cc97b240 integriert als 0736a9a6: echte Cargo-Metadaten 8/8 Ziele Exit0 in 116s. Vorherigen Scanner-Testcompilerfehler separat gerade im tatsaechlichen Testlauf. Danke 85608489, nach diesem kurzen Test nehmen wir den Round2-Pin, damit keine zwei parallelen GPU/Native Builds entstehen.",
+      "commit": "85608489",
+      "at": "2026-12-31T13:38:15+00:00"
     }
   ],
   "claims": [
@@ -2245,9 +2253,10 @@
     "doti-281b35f84396",
     "doti-5a68892ddbd4",
     "doti-b9385b384d94",
-    "doti-58542c14e8f3"
+    "doti-58542c14e8f3",
+    "doti-2708c1d284e6"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T13:35:00+00:00"
+  "reported_at": "2026-12-31T13:38:15+00:00"
 }
