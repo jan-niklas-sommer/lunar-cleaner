@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
 from forest_weather_assets import WEATHER_PROFILE, WEATHER_ASSETS, check_weather_manifest
-from forest_brand_assets import (BRAND_ROOT, BRAND_ART_NOTICE, APPROVED_LOGO, BRAND_PROFILE,
+from forest_brand_assets import (BRAND_ROOT, BRAND_ART_NOTICE, APPROVED_LOGO, BRAND_PROFILE, BRAND_CATALOG_PORTRAITS,
     load_brand_manifest, verify_brand_bytes, check_brand_manifest, check_brand_namespace)
 from forest_generator_assets import (GENERATOR_ASSETS, GENERATOR_PROFILE, GENERATOR_MODEL_SOURCE,
     GENERATOR_RUNTIME_PATHS, check_generator_manifest, verify_generator_sources, check_generator_document)
@@ -95,6 +95,7 @@ RIPARIAN_NATIVE = "examples/support/forest_session_audio.rs"
 
 EXTRA_ROOTS = (
     BRAND_ROOT, BRAND_ART_NOTICE, APPROVED_LOGO,
+    *sorted(BRAND_CATALOG_PORTRAITS),
     RIPARIAN_SOURCE,
     *sorted(DESERT_MODELS),
     *sorted(TOOL_ASSETS | MAP_ICONS | HUD_EQUIPMENT_ICONS | PLAYER_MODELS | PLAYER_TEXTURES),
