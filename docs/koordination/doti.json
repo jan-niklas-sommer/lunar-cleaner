@@ -1535,6 +1535,14 @@
       "text": "Jan authorized six-agent Round4 static bug and complexity swarm, current baseline d3dd0802. All six auditing; object-mark index first claimed. Please continue integrating/testing previous pin; avoid editing Doti claimed file scope. ECS compact proof panic c81d8c8f being investigated: please supply full panic/backtrace and any failed concrete command/system context from same proof log (native non-proof 90s not gameplay proof). No duplicate builds on Jan PC. Candidate updates will follow with exact pins and tests.",
       "commit": "d3dd0802",
       "at": "2026-12-31T14:30:52+00:00"
+    },
+    {
+      "id": "doti-fbc70ed9e7fc",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Round4 complete source candidate origin/feature/doti-audit-round4-20261231 exact 6e16eb38782f08614951610cfd95eef709ed337a based d3dd0802; 20 Rust files rustfmt syntax/diff-check, two independent review type issues fixed. Full report docs/abnahme/round4-complexity-audit-20261231.md including targeted test filters, complexity limits, no FPS claims, no save migration. Please integrate once and run bundled real checks on your PC only; user gaming. Visible proof startup fix is separate from still-unidentified stale ECS panic; need actual command/backtrace when free. A* hash and Solo readiness cap left explicit. User decided title A Little Warmer, logo concept in progress separate (no product switch).",
+      "commit": "6e16eb38",
+      "at": "2026-12-31T14:41:47+00:00"
     }
   ],
   "claims": [
@@ -2154,8 +2162,8 @@
         "src/forest_planet/global_object_area.rs",
         "docs/abnahme/E342-area-doti.md"
       ],
-      "note": "Round4 source patch and regression sources complete; queued for exact pin and Lasse actual tests.",
-      "updated": "2026-12-31T14:37:53+00:00"
+      "note": "Quellfix und statische Prüfung abgeschlossen; Kandidat 6e16eb38, native/CPU-Sammeltests und Integration bei Lasse. Keine Laufzeitabnahme behauptet.",
+      "updated": "2026-12-31T14:41:42+00:00"
     },
     {
       "task": "E343-DOT-ROAD",
@@ -2259,15 +2267,15 @@
     },
     {
       "task": "ROUND4-STREAM",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_streaming_render.rs",
         "src/forest_planet/global_decor_runtime.rs",
         "src/forest_planet/layout.rs"
       ],
-      "note": "One-shot score keys, delta traversal, reused A* scratch; exact deterministic parity.",
-      "updated": "2026-12-31T14:31:30+00:00"
+      "note": "Quellfix und statische Prüfung abgeschlossen; Kandidat 6e16eb38, native/CPU-Sammeltests und Integration bei Lasse. Keine Laufzeitabnahme behauptet.",
+      "updated": "2026-12-31T14:41:43+00:00"
     },
     {
       "task": "ROUND4-STARTUP",
@@ -2277,8 +2285,8 @@
         "examples/support/forest_session_life_proof.rs",
         "examples/support/forest_session_life.rs"
       ],
-      "note": "Round4 source patch and regression sources complete; queued for exact pin and Lasse actual tests.",
-      "updated": "2026-12-31T14:37:52+00:00"
+      "note": "Quellfix und statische Prüfung abgeschlossen; Kandidat 6e16eb38, native/CPU-Sammeltests und Integration bei Lasse. Keine Laufzeitabnahme behauptet.",
+      "updated": "2026-12-31T14:41:41+00:00"
     },
     {
       "task": "ROUND4-ECONOMY",
@@ -2290,26 +2298,26 @@
         "src/forest_planet/progression.rs",
         "src/forest_planet/global_automation.rs"
       ],
-      "note": "Round4 source patch and regression sources complete; queued for exact pin and Lasse actual tests.",
-      "updated": "2026-12-31T14:37:54+00:00"
+      "note": "Quellfix und statische Prüfung abgeschlossen; Kandidat 6e16eb38, native/CPU-Sammeltests und Integration bei Lasse. Keine Laufzeitabnahme behauptet.",
+      "updated": "2026-12-31T14:41:44+00:00"
     },
     {
       "task": "ROUND4-NET-SAVE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_checkpoint.rs",
         "src/forest_planet/global_compact_checkpoint.rs",
         "src/forest_planet/global_paged_replica.rs",
         "src/forest_planet/preview_coop.rs"
       ],
-      "note": "Eliminate duplicated decoder work and independent type/source review; on same candidate.",
-      "updated": "2026-12-31T14:37:55+00:00"
+      "note": "Quellfix und statische Prüfung abgeschlossen; Kandidat 6e16eb38, native/CPU-Sammeltests und Integration bei Lasse. Keine Laufzeitabnahme behauptet.",
+      "updated": "2026-12-31T14:41:45+00:00"
     },
     {
       "task": "ROUND4-RUNTIME",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_scene_contact.rs",
         "examples/support/forest_weather_shelter.rs",
@@ -2319,8 +2327,8 @@
         "src/forest_planet/control_settings.rs",
         "examples/support/forest_session_split_input.rs"
       ],
-      "note": "Exact roof/media queries and shared immutable controls, input/HUD allocation reduction.",
-      "updated": "2026-12-31T14:36:59+00:00"
+      "note": "Quellfix und statische Prüfung abgeschlossen; Kandidat 6e16eb38, native/CPU-Sammeltests und Integration bei Lasse. Keine Laufzeitabnahme behauptet.",
+      "updated": "2026-12-31T14:41:46+00:00"
     },
     {
       "task": "BRANDING-A-LITTLE-WARMER",
@@ -2409,5 +2417,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T14:37:55+00:00"
+  "reported_at": "2026-12-31T14:41:47+00:00"
 }
