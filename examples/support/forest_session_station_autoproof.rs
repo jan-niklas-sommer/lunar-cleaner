@@ -119,6 +119,17 @@ impl SaveSnapshot{
             tools:(0..economy.tools().len()).map(|i|economy.is_owned(i)).collect(),frost,story,object_marks,
             foot:body.foot_body,heading:body.heading,grounded:body.grounded,crouched:body.crouched})
     }
+    fn canonical_matches(&self,other:&Self)->bool{
+        self.seed==other.seed&&self.profile==other.profile&&self.epoch==other.epoch&&self.recipe==other.recipe
+            &&self.balance==other.balance&&self.area==other.area&&self.earned_area==other.earned_area&&self.spent==other.spent
+            &&self.tools==other.tools&&self.selected==other.selected&&self.source==other.source&&self.story==other.story
+            &&self.frost==other.frost&&self.object_marks==other.object_marks
+    }
+    fn pose_delta(&self,other:&Self)->(f64,f64){
+        let distance=self.foot.iter().zip(other.foot).map(|(a,b)|(a-b).powi(2)).sum::<f64>();
+        let heading=self.heading.iter().zip(other.heading).map(|(a,b)|a*b).sum::<f64>();
+        (distance.sqrt(),heading)
+    }
     fn same(&self,other:&Self)->Result<(),&'static str>{
         if self.seed!=other.seed||self.profile!=other.profile||self.epoch!=other.epoch||self.recipe!=other.recipe{return Err("restored exact world identity differs");}
         if self.balance!=other.balance||self.area!=other.area||self.earned_area!=other.earned_area||self.spent!=other.spent||self.tools!=other.tools||self.selected!=other.selected{return Err("restored wallet, area, spend or selected ownership differs");}
@@ -308,6 +319,7 @@ fn save_create_step(world:&mut World,slot:&Path,size:&str)->Result<(),String>{
             let before=SaveSnapshot::current(world)?;
             if before.source!=0||f64::from_bits(before.area)!=0.||f64::from_bits(before.earned_area)!=0.{return Err("fresh save proof unexpectedly carries prior heat/credit".into());}
             println!("WORLD_STATION_SAVE_PROOF PAUSE_READY source={} area={} balance={}",before.source,f64::from_bits(before.area),f64::from_bits(before.balance));
+            println!("WORLD_STATION_SAVE_PROOF SAVED_POSE foot={:?} heading={:?} grounded={} crouched={}",before.foot,before.heading,before.grounded,before.crouched);
             let mut p=world.resource_mut::<AutoProof>();let c=p.create.as_mut().unwrap();c.before=Some(before);c.phase=SavePhase::WaitSave;c.deadline=Instant::now()+SAVE_TIMEOUT;
             world.write_message(ForestBookIntent::Save);
         },
@@ -346,7 +358,12 @@ fn cold_restore_pass(world:&mut World,slot:&Path,size:&str)->Result<(),String>{
     let p=world.resource::<AutoProof>();let expected=p.restore.as_ref().ok_or("actual cold proof evidence missing")?;
     if super::qa::proof_resume_hash().as_deref()!=Some(&expected.checkpoint_sha)||super::qa::proof_sha_file(slot).as_deref()!=Some(&expected.checkpoint_sha)
         ||super::qa::proof_sha_file(&snapshot_path(slot)?).as_deref()!=Some(&expected.snapshot_sha){return Err("actual native Continue did not read the pinned unmodified checkpoint".into());}
-    let actual=SaveSnapshot::current(world)?;expected.snapshot.same(&actual)?;
+    let actual=SaveSnapshot::current(world)?;
+    let (distance,dot)=expected.snapshot.pose_delta(&actual);
+    println!("WORLD_STATION_SAVE_PROOF RESTORE_DIAGNOSTIC canonical_state_equal={} saved_foot={:?} restored_foot={:?} saved_heading={:?} restored_heading={:?} distance_m={} heading_dot={} saved_grounded={} restored_grounded={} saved_crouched={} restored_crouched={} position_limit_m=0.02 heading_dot_min=0.99999",
+        expected.snapshot.canonical_matches(&actual),expected.snapshot.foot,actual.foot,expected.snapshot.heading,actual.heading,distance,dot,
+        expected.snapshot.grounded,actual.grounded,expected.snapshot.crouched,actual.crouched);
+    expected.snapshot.same(&actual)?;
     println!("WORLD_STATION_SAVE_PROOF RESTORE_PASS scope=cold_continue_no_heat size={size} seed={} profile={:016x} source={} area_bits={:016x} balance_bits={:016x} checkpoint_sha256={} snapshot_sha256={} actual_continue=true frost_story_wallet_position_match=true heat_verified=false paid_fleet_verified=false",actual.seed,actual.profile,actual.source,actual.area,actual.balance,expected.checkpoint_sha,expected.snapshot_sha);
     world.resource_mut::<AutoProof>().finished=true;world.write_message(AppExit::Success);Ok(())
 }
@@ -464,6 +481,12 @@ mod tests{
         let mut next=before.clone();next.foot[0]+=0.021;assert!(before.same(&next).is_err());
         let mut next=before.clone();next.foot[0]+=0.001;assert_eq!(before.same(&next),Ok(()));
         let mut next=before.clone();next.heading=[0.,1.,0.];assert!(before.same(&next).is_err());
+    }
+    #[test]fn canonical_equality_is_not_pose_acceptance(){
+        let before=save_fixture();let mut changed=before.clone();changed.foot[0]+=10.;
+        assert!(before.canonical_matches(&changed));assert_eq!(before.pose_delta(&changed),(10.,1.));
+        assert!(before.same(&changed).is_err());
+        changed.frost.push(1);assert!(!before.canonical_matches(&changed));
     }
     #[test]fn final_art_stage_is_explicit_and_never_uses_historical_pins(){
         assert_eq!(artwork_stage(None,None),Ok(ArtStage::Canonical));
