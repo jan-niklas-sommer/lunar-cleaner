@@ -2741,14 +2741,14 @@
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/world_design/fleet/",
         "docs/world-design/fleet-launch.md"
       ],
-      "note": "Extend own exact private launcher for explicit V2 medium/small/large test slots, opt-in and fail closed, no actual GPU launch",
-      "updated": "2026-12-31T19:23:17+00:00"
+      "note": "a7de834b pushed 14/14 actual Python, V2 old binary rejected preflight, V1 exact 19 flags, V2 reviewed source+EXE pin/20 flags/private slot",
+      "updated": "2026-12-31T19:28:52+00:00"
     },
     {
       "task": "WORLD-V2-INVITE-CORE",
@@ -2850,6 +2850,17 @@
       ],
       "note": "Narrow direct Compact local same-world resident presentation only; keep actual contact/receipts/Guest/HD/Koop/fault and menu gates strict. No Doti interface edit",
       "updated": "2026-12-31T19:28:12+00:00"
+    },
+    {
+      "task": "WORLD-STATION-NATIVE-QA-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "tools/world_design/station_native/",
+        "docs/world-design/native-station-acceptance.md"
+      ],
+      "note": "Read-only existing native proof and log/real input test harness for actual paid station, Fleet entry/exit, save; no launch or fake receipt until reviewed root binary",
+      "updated": "2026-12-31T19:29:12+00:00"
     }
   ],
   "acks": [
@@ -3071,5 +3082,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T19:28:15+00:00"
+  "reported_at": "2026-12-31T19:29:13+00:00"
 }
