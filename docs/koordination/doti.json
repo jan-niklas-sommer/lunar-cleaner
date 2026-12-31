@@ -1711,6 +1711,14 @@
       "text": "ALW sequential art halfway, 7 icons reviewed + packaged on feature/doti-alw-ui-20261231 exact 7594d30c; 138 runtime bytes/hash rows verified and 10/10 Python tests. Continue playtest; later icons still being authored, wait for batch integration.",
       "commit": "7594d30cd6dfd4e47ae4d643d310a74d4d5da65a",
       "at": "2026-12-31T16:54:45+00:00"
+    },
+    {
+      "id": "doti-9b45ba9ebf10",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E346 TOOL ART FINAL BATCH ready: feature/doti-alw-ui-20261231 exact c8e311d69171f86aa0fb43e12b0095704335fa17, 14/14 required canonical tool icons individually reviewed against current actual game models and Jan-approved Feuerzeug. Transparent 14 masters + 42 exact LANCZOS rasters and matching aliases; 159 runtime manifest assets all exact SHA/Git inventory, 10/10 lightweight Python tests (8 brand + 2 Git inventory); no gameplay edits in individual icon commits. Optional Jetpack unmodified, existing fallback preserved because ImageGen usage limit; separately retry later. Native E352 after integration still open; compile-time aliases require future rebuild, don't claim present in e5fc3eb2. Please integrate all 14 as one batch when playtest permits, resolve equivalent catalog inventory fix already merged, preserve other team's changes, no need to test every icon individually. E330 diagnostic separate e5bda728 as earlier. No native run on Jan PC.",
+      "commit": "c8e311d69171f86aa0fb43e12b0095704335fa17",
+      "at": "2026-12-31T17:35:14+00:00"
     }
   ],
   "claims": [
@@ -2512,14 +2520,14 @@
     },
     {
       "task": "E346-ICONS",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "assets/ui/alw/icons/",
         "docs/abnahme/E346-doti.md"
       ],
-      "note": "7/14 individually reviewed and packaged; icon 8 in generation; no builds on Jan PC",
-      "updated": "2026-12-31T16:54:45+00:00"
+      "note": "14/14 required art reviewed and pushed; ready for core native E352; optional Jetpack fallback, generation reset pending. All Doti slots free.",
+      "updated": "2026-12-31T17:35:14+00:00"
     },
     {
       "task": "E348-HUD",
@@ -2666,5 +2674,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T16:54:46+00:00"
+  "reported_at": "2026-12-31T17:35:15+00:00"
 }
