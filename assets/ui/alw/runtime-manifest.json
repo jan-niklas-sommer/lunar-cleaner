@@ -551,6 +551,21 @@
       "sha256": "75b9d2cec1e87a727cc6700d1be9b296d5c2ae7e226491bc8c86536d59144e0b",
       "bytes": 12225
     },
+    "assets/ui/alw/icons/raster/lava_gun-192.png": {
+      "git_blob": "956e4d21ed3ffcb175f15133cccf02d7d284e710",
+      "sha256": "c5fda651ebc262241ca39b9756e7fa87b3f619cdf22cb90858d5cb63ab78a840",
+      "bytes": 38771
+    },
+    "assets/ui/alw/icons/raster/lava_gun-64.png": {
+      "git_blob": "d52e021f77fce778de01f2c0433956dd8e3a1d57",
+      "sha256": "e08364f604343ef83603fc12b354392a3b0ce034ad5336c85d5933860d94ef7c",
+      "bytes": 6390
+    },
+    "assets/ui/alw/icons/raster/lava_gun-96.png": {
+      "git_blob": "8ddd3b6557c9f12c8c3c5951c3acdffeb1b66d7e",
+      "sha256": "812860cf896b7a118e1539556614493de78d2473bc1242c1211337db15263f25",
+      "bytes": 12355
+    },
     "assets/ui/alw/icons/raster/sturmfeuerzeug-192.png": {
       "git_blob": "51be3a9c5826cd395343b6f974e328c3c991ea3e",
       "sha256": "baf2a9397b86e76a3d8649495d8e98532c53df14eef80d509f11cfc26bcf3ab1",

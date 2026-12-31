@@ -17,7 +17,7 @@ Die folgenden 14 tatsächlichen IDs stammen aus `src/forest_planet/preview_econo
 | 07 | doppel_unkrautbrenner | zwei orange eingefasste Köpfe, Y-förmiger grauer Rahmen, doppelte türkise Zylinder auf gelbem Träger | Einzelprüfung bestanden |
 | 08 | flammenwerfer | rot-orange gerundete Kapsel, großer Kupfertrichter, Goldakzente und cremefarbene Finnen | Einzelprüfung bestanden |
 | 09 | grosser_flammenwerfer | großer türkiser Kessel, Messingringe, großer silberner Trichter mit orangefarbenem Rand | Einzelprüfung bestanden |
-| 10 | lava_gun | magentafarbene kompakte, verjüngte Form, cremefarbener Konus und korallige Leuchtkante | offen |
+| 10 | lava_gun | magentafarbene kompakte, verjüngte Form, cremefarbener Konus und korallige Leuchtkante | Einzelprüfung bestanden |
 | 11 | lavawerfer | eigene grüne breite Form, dunkler Vulkanstein-Konus mit orangenen Lava-Rissen | offen |
 | 12 | plasmapistole | kleine blau-creme-messingfarbene Retro-Sci-Fi-Silhouette mit cyanfarbenem Leuchteffekt | offen |
 | 13 | plasmagewehr | längliche bronze-goldene Retro-Silhouette, doppelte Cyan-Kreise, kupferne Zierformen | offen |
@@ -50,3 +50,5 @@ Sonderreferenzen: Atem aus `art/claude-cozy/figur/review/kopf.jpg` und echter At
 **Einzelprüfung 08 - Flammenwerfer:** Visuelle Spielmodellreferenz `art/werkzeuge/flammenwerfer/vorschau.jpg`; einzelne rein dekorative Illustration durch Doti gegen Jans bestätigten Stil visuell geprüft. Normierter Master 1254² RGBA, SHA-256 `32d76e50d5a757b06b86bb12d1c29d1c2df29402860bced49187a27d0cf0e953`; unnormalisierter Originalbildstand separat gesichert, SHA-256 `8a80b5f8056df2e78a60a878cbbd0183790656916212bd1a998347b5c96658d9`. Alle drei Laufzeitraster proportional aus dem freigegebenen Master; keine pauschale Bankfreigabe.
 
 **Einzelprüfung 09 - Großer Flammenwerfer:** Visuelle Spielmodellreferenz `art/werkzeuge/grosser_flammenwerfer/vorschau.jpg`; einzelne rein dekorative Illustration durch Doti gegen Jans bestätigten Stil visuell geprüft. Normierter Master 1254² RGBA, SHA-256 `e332a89fa9ac41663859783730ca21dd2bef1d57d3c442c3a5dad9d40fbf8b5b`; unnormalisierter Originalbildstand separat gesichert, SHA-256 `ef4dcd5dc46a315ab74db3e19ae8840980de0aef585b33629190952a13bfd152`. Alle drei Laufzeitraster proportional aus dem freigegebenen Master; keine pauschale Bankfreigabe.
+
+**Einzelprüfung 10 - Lava Gun:** Visuelle Spielmodellreferenz `art/werkzeuge/lava_gun/vorschau.jpg`; einzelne rein dekorative Illustration durch Doti gegen Jans bestätigten Stil visuell geprüft. Normierter Master 1254² RGBA, SHA-256 `7052c5b1f3cc67a18193c99fdee8a3542932522616c8a49b21495ac02ce706df`; unnormalisierter Originalbildstand separat gesichert, SHA-256 `ee45463a5af7ef8842b23babcb2d53adeb0e9662b3f3fe19fe6640d97f319d5f`. Alle drei Laufzeitraster proportional aus dem freigegebenen Master; keine pauschale Bankfreigabe.
