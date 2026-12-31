@@ -403,7 +403,7 @@ fn input(world: &mut World) {
             (KeyCode::ArrowRight, Action::Next),
         ]
         .into_iter()
-        .find(|(k, _)| keys.just_pressed(*k))
+        .find(|(k, a)| keys.just_pressed(*k) && ui.enabled(*a))
         .map(|(_, a)| a)
     } else {
         None
@@ -905,6 +905,7 @@ impl Scanner {
                 world.resource::<cozy_menu::FieldState>().quiet,
                 self.list.settled,
                 self.list.limited,
+                page.objects_ready,
                 self.order,
                 centre.local(),
                 map,
@@ -931,9 +932,11 @@ impl Scanner {
         } else {
             survey.local_revision()
         };
+        // An unsuccessful or unavailable route is also tied to its exact
+        // collision frontier; don't retain a negative result after a change.
         if self.planned.as_ref().is_some_and(|hint| {
-            !hint.stops.is_empty()
-                && (!body.grounded || walk::current(world, play, pose, radius) != hint.stamp)
+            let current = body.grounded.then(|| walk::current(world, play, pose, radius)).flatten();
+            current != hint.stamp
         }) {
             self.planned = None;
             self.refresh = true;
@@ -941,7 +944,7 @@ impl Scanner {
         if self.request_route {
             self.request_route = false;
             if self.list.settled && !self.detail && centre.local() {
-                let check = walk::current(world, play, pose, radius);
+                let check = body.grounded.then(|| walk::current(world, play, pose, radius)).flatten();
                 let mut hint = PathHint {
                     path: vec![pose.direction],
                     stops: vec![],
@@ -1035,6 +1038,7 @@ impl Scanner {
         };
         page.route = self.planned.is_some();
         page.route_count = self.planned.as_ref().map_or(0, |p| p.stops.len());
+        page.route_checked = self.planned.as_ref().is_some_and(|p| p.stamp.is_some());
         page.footer = if self.point_cleared {
             l.text("Zielzelle frei", "Target cell clear").into()
         } else if self.detail {

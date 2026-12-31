@@ -1,0 +1,2940 @@
+{
+ "ticket": "E331",
+ "einheit": "m",
+ "achsen": "+Y oben, -Z vorn, +X rechts, Boden y=0",
+ "copyright": "Eigene Originalmodelle, keine fremden Quellen",
+ "griff": "Requisite mit Einheitstransform an Griff_R oder Griff_L haengen; Ursprung = Griffpunkt, +Y = Daumenseite entlang des Stiels, -Z = ueber die Knoechel. Griff_R und Griff_L sind je Clip animiert.",
+ "huelle_rand_m": 0.015,
+ "modelle": {
+  "holzhacker": {
+   "lod": [
+    {
+     "datei": "holzhacker_lod0.glb",
+     "sha256": "cfb19b629246a372fd4fcf4f7d8acdbe00fb8ce7ae6043752b81d7eefd948acf",
+     "bytes": 6797096,
+     "dreiecke": 51975,
+     "punkte": 39924,
+     "gelenke": 51
+    },
+    {
+     "datei": "holzhacker_lod1.glb",
+     "sha256": "89877f1513d535fd81c9649b2098294de7a9b8fabc842c4a51053f625b91fe64",
+     "bytes": 4736080,
+     "dreiecke": 19011,
+     "punkte": 15616,
+     "gelenke": 51
+    },
+    {
+     "datei": "holzhacker_lod2.glb",
+     "sha256": "97410e5431d140fe280189c2a30e50d0aea31d198b8e2dce01444c0126502b85",
+     "bytes": 2504492,
+     "dreiecke": 7901,
+     "punkte": 7727,
+     "gelenke": 51
+    }
+   ],
+   "clips": {
+    "Stehen": {
+     "sekunden": 6.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.337,
+      -0.015,
+      -0.2195,
+      0.3856,
+      1.7801,
+      0.2012
+     ],
+     "huelle_koerper": [
+      -0.337,
+      -0.015,
+      -0.2195,
+      0.3856,
+      1.7801,
+      0.2012
+     ]
+    },
+    "Umschauen": {
+     "sekunden": 7.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3598,
+      -0.015,
+      -0.3706,
+      0.5525,
+      1.7803,
+      0.2011
+     ],
+     "huelle_koerper": [
+      -0.3598,
+      -0.015,
+      -0.3706,
+      0.5525,
+      1.7803,
+      0.2011
+     ]
+    },
+    "Reden": {
+     "sekunden": 6.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.4519,
+      -0.015,
+      -0.4764,
+      0.4494,
+      1.7799,
+      0.2012
+     ],
+     "huelle_koerper": [
+      -0.4519,
+      -0.015,
+      -0.4764,
+      0.4494,
+      1.7799,
+      0.2012
+     ]
+    },
+    "Zuhoeren": {
+     "sekunden": 6.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3702,
+      -0.015,
+      -0.3685,
+      0.3658,
+      1.7788,
+      0.2011
+     ],
+     "huelle_koerper": [
+      -0.3702,
+      -0.015,
+      -0.3685,
+      0.3658,
+      1.7788,
+      0.2011
+     ]
+    },
+    "Lachen": {
+     "sekunden": 3.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3415,
+      -0.0152,
+      -0.3889,
+      0.4287,
+      1.7793,
+      0.2873
+     ],
+     "huelle_koerper": [
+      -0.3415,
+      -0.0152,
+      -0.3889,
+      0.4287,
+      1.7793,
+      0.2873
+     ]
+    },
+    "Gehen": {
+     "sekunden": 1.1,
+     "schleife": true,
+     "stride_m": 0.6,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3922,
+      -0.0156,
+      -0.3841,
+      0.3919,
+      1.7771,
+      0.2736
+     ],
+     "huelle_koerper": [
+      -0.3922,
+      -0.0156,
+      -0.3841,
+      0.3919,
+      1.7771,
+      0.2736
+     ]
+    },
+    "Sitzen": {
+     "sekunden": 8.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3819,
+      -0.015,
+      -0.617,
+      0.3814,
+      1.5321,
+      0.175
+     ],
+     "huelle_koerper": [
+      -0.3819,
+      -0.015,
+      -0.617,
+      0.3814,
+      1.5321,
+      0.175
+     ]
+    },
+    "SitzenReden": {
+     "sekunden": 6.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.4388,
+      -0.015,
+      -0.617,
+      0.4567,
+      1.5325,
+      0.1689
+     ],
+     "huelle_koerper": [
+      -0.4388,
+      -0.015,
+      -0.617,
+      0.4567,
+      1.5325,
+      0.1689
+     ]
+    },
+    "Hacken": {
+     "sekunden": 2.6,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {
+      "schlag": 1.4
+     },
+     "requisite": {
+      "rechts": "axt",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       2.6
+      ]
+     ],
+     "huelle": [
+      -0.3638,
+      -0.0161,
+      -0.9754,
+      0.365,
+      2.0869,
+      0.2278
+     ],
+     "huelle_koerper": [
+      -0.3638,
+      -0.0161,
+      -0.6703,
+      0.365,
+      1.7733,
+      0.2278
+     ]
+    },
+    "Ausruhen": {
+     "sekunden": 7.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": "axt",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.456,
+      -0.0209,
+      -0.5071,
+      0.3831,
+      1.7496,
+      0.207
+     ],
+     "huelle_koerper": [
+      -0.456,
+      -0.015,
+      -0.5071,
+      0.3831,
+      1.7496,
+      0.207
+     ]
+    },
+    "HolzGreifen": {
+     "sekunden": 4.0,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "nimm": 1.5,
+      "ablegen": 3.1
+     },
+     "requisite": {
+      "rechts": "holzscheit",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       1.5,
+       3.1
+      ]
+     ],
+     "huelle": [
+      -0.444,
+      -0.0152,
+      -1.0025,
+      0.5679,
+      1.7763,
+      0.2172
+     ],
+     "huelle_koerper": [
+      -0.444,
+      -0.0152,
+      -1.0025,
+      0.5679,
+      1.7763,
+      0.2172
+     ]
+    },
+    "Ruehren": {
+     "sekunden": 4.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": "kochloeffel",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.4424,
+      -0.015,
+      -0.6695,
+      0.3687,
+      1.7712,
+      0.2012
+     ],
+     "huelle_koerper": [
+      -0.4424,
+      -0.015,
+      -0.6073,
+      0.3687,
+      1.7712,
+      0.2012
+     ]
+    },
+    "Abschmecken": {
+     "sekunden": 4.2,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "kosten": 1.55
+     },
+     "requisite": {
+      "rechts": "kochloeffel",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.4396,
+      -0.015,
+      -0.6141,
+      0.4046,
+      1.7762,
+      0.2012
+     ],
+     "huelle_koerper": [
+      -0.4396,
+      -0.015,
+      -0.5796,
+      0.4046,
+      1.7762,
+      0.2012
+     ]
+    },
+    "Angeln": {
+     "sekunden": 8.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       8.0
+      ]
+     ],
+     "huelle": [
+      -0.2813,
+      -0.015,
+      -2.3891,
+      0.3664,
+      1.9311,
+      0.2012
+     ],
+     "huelle_koerper": [
+      -0.2813,
+      -0.015,
+      -0.5984,
+      0.3252,
+      1.7805,
+      0.2012
+     ]
+    },
+    "Auswerfen": {
+     "sekunden": 2.6,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "los": 0.5,
+      "platsch": 1.5
+     },
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       1.75,
+       2.6
+      ]
+     ],
+     "huelle": [
+      -0.3523,
+      -0.015,
+      -2.4734,
+      0.3779,
+      3.2139,
+      0.1988
+     ],
+     "huelle_koerper": [
+      -0.3523,
+      -0.015,
+      -0.5984,
+      0.3742,
+      1.7782,
+      0.1988
+     ]
+    },
+    "Einholen": {
+     "sekunden": 4.0,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "raus": 1.0,
+      "gefasst": 3.0
+     },
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       1.2
+      ]
+     ],
+     "huelle": [
+      -0.3267,
+      -0.015,
+      -2.3801,
+      0.3651,
+      2.9817,
+      0.1972
+     ],
+     "huelle_koerper": [
+      -0.3267,
+      -0.015,
+      -0.5983,
+      0.3531,
+      1.7782,
+      0.1972
+     ]
+    },
+    "AngelnSitzen": {
+     "sekunden": 8.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       8.0
+      ]
+     ],
+     "huelle": [
+      -0.3043,
+      0.015,
+      -2.3391,
+      0.3864,
+      1.6668,
+      0.2169
+     ],
+     "huelle_koerper": [
+      -0.3043,
+      0.015,
+      -0.677,
+      0.367,
+      1.3149,
+      0.2169
+     ]
+    },
+    "AuswerfenSitzen": {
+     "sekunden": 2.6,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "los": 0.5,
+      "platsch": 1.5
+     },
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       1.75,
+       2.6
+      ]
+     ],
+     "huelle": [
+      -0.355,
+      0.015,
+      -2.4234,
+      0.4093,
+      2.9483,
+      0.224
+     ],
+     "huelle_koerper": [
+      -0.355,
+      0.015,
+      -0.677,
+      0.4093,
+      1.3142,
+      0.224
+     ]
+    },
+    "EinholenSitzen": {
+     "sekunden": 4.0,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "raus": 1.0,
+      "gefasst": 3.0
+     },
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       1.2
+      ]
+     ],
+     "huelle": [
+      -0.3311,
+      0.015,
+      -2.3301,
+      0.3902,
+      2.7166,
+      0.2181
+     ],
+     "huelle_koerper": [
+      -0.3311,
+      0.015,
+      -0.677,
+      0.3902,
+      1.3144,
+      0.2181
+     ]
+    }
+   },
+   "hoehe": 1.762,
+   "titel": "Holzhacker",
+   "huelle_gesamt": [
+    -0.456,
+    -0.0209,
+    -2.4734,
+    0.5679,
+    3.2139,
+    0.2873
+   ]
+  },
+  "anglerin": {
+   "lod": [
+    {
+     "datei": "anglerin_lod0.glb",
+     "sha256": "1c67271276a55236b1f6ab53ada9602f9be495653eed61cd479e320711f5358a",
+     "bytes": 5984872,
+     "dreiecke": 52040,
+     "punkte": 36340,
+     "gelenke": 51
+    },
+    {
+     "datei": "anglerin_lod1.glb",
+     "sha256": "1c32305402faf516630d41c6294d96c66b5d3ee85a28c8f3aa7cdeffc2f74fc9",
+     "bytes": 4169920,
+     "dreiecke": 19443,
+     "punkte": 14982,
+     "gelenke": 51
+    },
+    {
+     "datei": "anglerin_lod2.glb",
+     "sha256": "a58c39a1c269af480e808d9a4058ad7830d43ce3bcf7deaea1a4f891d317f88b",
+     "bytes": 2380984,
+     "dreiecke": 8095,
+     "punkte": 7531,
+     "gelenke": 51
+    }
+   ],
+   "clips": {
+    "Stehen": {
+     "sekunden": 6.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3664,
+      -0.015,
+      -0.2499,
+      0.4144,
+      1.64,
+      0.2234
+     ],
+     "huelle_koerper": [
+      -0.3664,
+      -0.015,
+      -0.2499,
+      0.4144,
+      1.64,
+      0.2234
+     ]
+    },
+    "Umschauen": {
+     "sekunden": 7.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3923,
+      -0.015,
+      -0.3453,
+      0.5666,
+      1.6451,
+      0.231
+     ],
+     "huelle_koerper": [
+      -0.3923,
+      -0.015,
+      -0.3453,
+      0.5666,
+      1.6451,
+      0.231
+     ]
+    },
+    "Reden": {
+     "sekunden": 6.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.4139,
+      -0.015,
+      -0.4577,
+      0.4092,
+      1.643,
+      0.2201
+     ],
+     "huelle_koerper": [
+      -0.4139,
+      -0.015,
+      -0.4577,
+      0.4092,
+      1.643,
+      0.2201
+     ]
+    },
+    "Zuhoeren": {
+     "sekunden": 6.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3537,
+      -0.015,
+      -0.3471,
+      0.3508,
+      1.6414,
+      0.2151
+     ],
+     "huelle_koerper": [
+      -0.3537,
+      -0.015,
+      -0.3471,
+      0.3508,
+      1.6414,
+      0.2151
+     ]
+    },
+    "Lachen": {
+     "sekunden": 3.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3703,
+      -0.0153,
+      -0.3716,
+      0.4165,
+      1.6614,
+      0.3011
+     ],
+     "huelle_koerper": [
+      -0.3703,
+      -0.0153,
+      -0.3716,
+      0.4165,
+      1.6614,
+      0.3011
+     ]
+    },
+    "Gehen": {
+     "sekunden": 1.1,
+     "schleife": true,
+     "stride_m": 0.54,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.4244,
+      -0.0156,
+      -0.363,
+      0.4246,
+      1.6377,
+      0.2533
+     ],
+     "huelle_koerper": [
+      -0.4244,
+      -0.0156,
+      -0.363,
+      0.4246,
+      1.6377,
+      0.2533
+     ]
+    },
+    "Sitzen": {
+     "sekunden": 8.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3446,
+      -0.0166,
+      -0.5999,
+      0.3621,
+      1.555,
+      0.2277
+     ],
+     "huelle_koerper": [
+      -0.3446,
+      -0.0166,
+      -0.5999,
+      0.3621,
+      1.555,
+      0.2277
+     ]
+    },
+    "SitzenReden": {
+     "sekunden": 6.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3982,
+      -0.0166,
+      -0.5999,
+      0.4194,
+      1.5552,
+      0.2108
+     ],
+     "huelle_koerper": [
+      -0.3982,
+      -0.0166,
+      -0.5999,
+      0.4194,
+      1.5552,
+      0.2108
+     ]
+    },
+    "Hacken": {
+     "sekunden": 2.6,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {
+      "schlag": 1.4
+     },
+     "requisite": {
+      "rechts": "axt",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       2.6
+      ]
+     ],
+     "huelle": [
+      -0.3377,
+      -0.0163,
+      -0.9755,
+      0.3296,
+      2.0869,
+      0.2389
+     ],
+     "huelle_koerper": [
+      -0.3377,
+      -0.0163,
+      -0.6181,
+      0.3296,
+      1.6689,
+      0.2389
+     ]
+    },
+    "Ausruhen": {
+     "sekunden": 7.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": "axt",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.4159,
+      -0.0209,
+      -0.5401,
+      0.3991,
+      1.6077,
+      0.2061
+     ],
+     "huelle_koerper": [
+      -0.4159,
+      -0.015,
+      -0.5401,
+      0.3991,
+      1.6077,
+      0.2061
+     ]
+    },
+    "HolzGreifen": {
+     "sekunden": 4.0,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "nimm": 1.5,
+      "ablegen": 3.1
+     },
+     "requisite": {
+      "rechts": "holzscheit",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       1.5,
+       3.1
+      ]
+     ],
+     "huelle": [
+      -0.4639,
+      -0.0152,
+      -0.9904,
+      0.5603,
+      1.6291,
+      0.2234
+     ],
+     "huelle_koerper": [
+      -0.4639,
+      -0.0152,
+      -0.9904,
+      0.5603,
+      1.6291,
+      0.2234
+     ]
+    },
+    "Ruehren": {
+     "sekunden": 4.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": "kochloeffel",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.4325,
+      -0.015,
+      -0.6684,
+      0.3297,
+      1.63,
+      0.1988
+     ],
+     "huelle_koerper": [
+      -0.4325,
+      -0.015,
+      -0.5987,
+      0.3297,
+      1.63,
+      0.1988
+     ]
+    },
+    "Abschmecken": {
+     "sekunden": 4.2,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "kosten": 1.55
+     },
+     "requisite": {
+      "rechts": "kochloeffel",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.4304,
+      -0.015,
+      -0.6133,
+      0.3691,
+      1.6301,
+      0.1988
+     ],
+     "huelle_koerper": [
+      -0.4304,
+      -0.015,
+      -0.5725,
+      0.3691,
+      1.6301,
+      0.1988
+     ]
+    },
+    "Angeln": {
+     "sekunden": 8.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       8.0
+      ]
+     ],
+     "huelle": [
+      -0.2764,
+      -0.015,
+      -2.3291,
+      0.3664,
+      1.8761,
+      0.205
+     ],
+     "huelle_koerper": [
+      -0.2764,
+      -0.015,
+      -0.5287,
+      0.3172,
+      1.6323,
+      0.205
+     ]
+    },
+    "Auswerfen": {
+     "sekunden": 2.6,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "los": 0.5,
+      "platsch": 1.5
+     },
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       1.75,
+       2.6
+      ]
+     ],
+     "huelle": [
+      -0.3272,
+      -0.015,
+      -2.4134,
+      0.3779,
+      3.1589,
+      0.2426
+     ],
+     "huelle_koerper": [
+      -0.3272,
+      -0.015,
+      -0.5315,
+      0.3636,
+      1.6386,
+      0.2426
+     ]
+    },
+    "Einholen": {
+     "sekunden": 4.0,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "raus": 1.0,
+      "gefasst": 3.0
+     },
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       1.2
+      ]
+     ],
+     "huelle": [
+      -0.2925,
+      -0.015,
+      -2.3201,
+      0.3651,
+      2.9267,
+      0.23
+     ],
+     "huelle_koerper": [
+      -0.2925,
+      -0.015,
+      -0.5377,
+      0.3424,
+      1.6437,
+      0.23
+     ]
+    },
+    "AngelnSitzen": {
+     "sekunden": 8.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       8.0
+      ]
+     ],
+     "huelle": [
+      -0.2781,
+      0.015,
+      -2.3391,
+      0.3864,
+      1.6461,
+      0.2218
+     ],
+     "huelle_koerper": [
+      -0.2781,
+      0.015,
+      -0.677,
+      0.3382,
+      1.2294,
+      0.2218
+     ]
+    },
+    "AuswerfenSitzen": {
+     "sekunden": 2.6,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "los": 0.5,
+      "platsch": 1.5
+     },
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       1.75,
+       2.6
+      ]
+     ],
+     "huelle": [
+      -0.3173,
+      0.015,
+      -2.4234,
+      0.3979,
+      2.9279,
+      0.2614
+     ],
+     "huelle_koerper": [
+      -0.3173,
+      0.015,
+      -0.677,
+      0.3796,
+      1.2351,
+      0.2614
+     ]
+    },
+    "EinholenSitzen": {
+     "sekunden": 4.0,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "raus": 1.0,
+      "gefasst": 3.0
+     },
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       1.2
+      ]
+     ],
+     "huelle": [
+      -0.2913,
+      0.015,
+      -2.3301,
+      0.3851,
+      2.696,
+      0.2489
+     ],
+     "huelle_koerper": [
+      -0.2913,
+      0.015,
+      -0.677,
+      0.3616,
+      1.241,
+      0.2489
+     ]
+    }
+   },
+   "hoehe": 1.6201,
+   "titel": "Anglerin",
+   "huelle_gesamt": [
+    -0.4639,
+    -0.0209,
+    -2.4234,
+    0.5666,
+    3.1589,
+    0.3011
+   ]
+  },
+  "koechin": {
+   "lod": [
+    {
+     "datei": "koechin_lod0.glb",
+     "sha256": "8c1de894ddf844cf4e43f87b11a3e9c6190ea3c853100af6063dc5c12d803c02",
+     "bytes": 6701552,
+     "dreiecke": 52180,
+     "punkte": 39869,
+     "gelenke": 51
+    },
+    {
+     "datei": "koechin_lod1.glb",
+     "sha256": "700b97e3804f75414027fac80b91fe061d99b3f905c7a223de8e916a8725118b",
+     "bytes": 4885440,
+     "dreiecke": 19974,
+     "punkte": 17316,
+     "gelenke": 51
+    },
+    {
+     "datei": "koechin_lod2.glb",
+     "sha256": "99137d45a8af439f7574cf00e7cfe54fb5f5eb7529dbb2f9f2e7aed83ed831eb",
+     "bytes": 2648484,
+     "dreiecke": 9081,
+     "punkte": 9913,
+     "gelenke": 51
+    }
+   ],
+   "clips": {
+    "Stehen": {
+     "sekunden": 6.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3628,
+      -0.015,
+      -0.2299,
+      0.412,
+      1.6646,
+      0.216
+     ],
+     "huelle_koerper": [
+      -0.3628,
+      -0.015,
+      -0.2299,
+      0.412,
+      1.6646,
+      0.216
+     ]
+    },
+    "Umschauen": {
+     "sekunden": 7.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3902,
+      -0.015,
+      -0.3463,
+      0.5686,
+      1.6647,
+      0.2163
+     ],
+     "huelle_koerper": [
+      -0.3902,
+      -0.015,
+      -0.3463,
+      0.5686,
+      1.6647,
+      0.2163
+     ]
+    },
+    "Reden": {
+     "sekunden": 6.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.4209,
+      -0.015,
+      -0.4588,
+      0.4191,
+      1.6653,
+      0.2158
+     ],
+     "huelle_koerper": [
+      -0.4209,
+      -0.015,
+      -0.4588,
+      0.4191,
+      1.6653,
+      0.2158
+     ]
+    },
+    "Zuhoeren": {
+     "sekunden": 6.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3384,
+      -0.015,
+      -0.3775,
+      0.3319,
+      1.6642,
+      0.216
+     ],
+     "huelle_koerper": [
+      -0.3384,
+      -0.015,
+      -0.3775,
+      0.3319,
+      1.6642,
+      0.216
+     ]
+    },
+    "Lachen": {
+     "sekunden": 3.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3666,
+      -0.0153,
+      -0.3901,
+      0.4154,
+      1.663,
+      0.2663
+     ],
+     "huelle_koerper": [
+      -0.3666,
+      -0.0153,
+      -0.3901,
+      0.4154,
+      1.663,
+      0.2663
+     ]
+    },
+    "Gehen": {
+     "sekunden": 1.1,
+     "schleife": true,
+     "stride_m": 0.52,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.4222,
+      -0.0162,
+      -0.356,
+      0.4222,
+      1.6608,
+      0.2485
+     ],
+     "huelle_koerper": [
+      -0.4222,
+      -0.0162,
+      -0.356,
+      0.4222,
+      1.6608,
+      0.2485
+     ]
+    },
+    "Sitzen": {
+     "sekunden": 8.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3623,
+      -0.0123,
+      -0.6172,
+      0.3696,
+      1.4878,
+      0.1692
+     ],
+     "huelle_koerper": [
+      -0.3623,
+      -0.0123,
+      -0.6172,
+      0.3696,
+      1.4878,
+      0.1692
+     ]
+    },
+    "SitzenReden": {
+     "sekunden": 6.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.4065,
+      -0.0123,
+      -0.6172,
+      0.4244,
+      1.4896,
+      0.1692
+     ],
+     "huelle_koerper": [
+      -0.4065,
+      -0.0123,
+      -0.6172,
+      0.4244,
+      1.4896,
+      0.1692
+     ]
+    },
+    "Hacken": {
+     "sekunden": 2.6,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {
+      "schlag": 1.4
+     },
+     "requisite": {
+      "rechts": "axt",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       2.6
+      ]
+     ],
+     "huelle": [
+      -0.34,
+      -0.0161,
+      -0.9756,
+      0.3407,
+      2.0869,
+      0.2535
+     ],
+     "huelle_koerper": [
+      -0.34,
+      -0.0161,
+      -0.593,
+      0.3407,
+      1.6692,
+      0.2535
+     ]
+    },
+    "Ausruhen": {
+     "sekunden": 7.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": "axt",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.4234,
+      -0.0209,
+      -0.5087,
+      0.4031,
+      1.6371,
+      0.2226
+     ],
+     "huelle_koerper": [
+      -0.4234,
+      -0.015,
+      -0.5087,
+      0.4031,
+      1.6371,
+      0.2226
+     ]
+    },
+    "HolzGreifen": {
+     "sekunden": 4.0,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "nimm": 1.5,
+      "ablegen": 3.1
+     },
+     "requisite": {
+      "rechts": "holzscheit",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       1.5,
+       3.1
+      ]
+     ],
+     "huelle": [
+      -0.4597,
+      -0.0152,
+      -0.9909,
+      0.5543,
+      1.6614,
+      0.2341
+     ],
+     "huelle_koerper": [
+      -0.4597,
+      -0.0152,
+      -0.9909,
+      0.5543,
+      1.6614,
+      0.2341
+     ]
+    },
+    "Ruehren": {
+     "sekunden": 4.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": "kochloeffel",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.4341,
+      -0.015,
+      -0.6684,
+      0.3288,
+      1.6589,
+      0.2158
+     ],
+     "huelle_koerper": [
+      -0.4341,
+      -0.015,
+      -0.599,
+      0.3288,
+      1.6589,
+      0.2158
+     ]
+    },
+    "Abschmecken": {
+     "sekunden": 4.2,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "kosten": 1.55
+     },
+     "requisite": {
+      "rechts": "kochloeffel",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.432,
+      -0.015,
+      -0.6134,
+      0.37,
+      1.6635,
+      0.2158
+     ],
+     "huelle_koerper": [
+      -0.432,
+      -0.015,
+      -0.5726,
+      0.37,
+      1.6635,
+      0.2158
+     ]
+    },
+    "Angeln": {
+     "sekunden": 8.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       8.0
+      ]
+     ],
+     "huelle": [
+      -0.264,
+      -0.015,
+      -2.3791,
+      0.3664,
+      1.8981,
+      0.216
+     ],
+     "huelle_koerper": [
+      -0.264,
+      -0.015,
+      -0.5786,
+      0.303,
+      1.6658,
+      0.216
+     ]
+    },
+    "Auswerfen": {
+     "sekunden": 2.6,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "los": 0.5,
+      "platsch": 1.5
+     },
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       1.75,
+       2.6
+      ]
+     ],
+     "huelle": [
+      -0.3118,
+      -0.015,
+      -2.4634,
+      0.3779,
+      3.1809,
+      0.2119
+     ],
+     "huelle_koerper": [
+      -0.3118,
+      -0.015,
+      -0.5786,
+      0.3544,
+      1.664,
+      0.2119
+     ]
+    },
+    "Einholen": {
+     "sekunden": 4.0,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "raus": 1.0,
+      "gefasst": 3.0
+     },
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       1.2
+      ]
+     ],
+     "huelle": [
+      -0.2812,
+      -0.015,
+      -2.3701,
+      0.3651,
+      2.9487,
+      0.2119
+     ],
+     "huelle_koerper": [
+      -0.2812,
+      -0.015,
+      -0.5785,
+      0.333,
+      1.664,
+      0.2119
+     ]
+    },
+    "AngelnSitzen": {
+     "sekunden": 8.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       8.0
+      ]
+     ],
+     "huelle": [
+      -0.3008,
+      0.015,
+      -2.3391,
+      0.3564,
+      1.6575,
+      0.2193
+     ],
+     "huelle_koerper": [
+      -0.3008,
+      0.015,
+      -0.6772,
+      0.3144,
+      1.2848,
+      0.2193
+     ]
+    },
+    "AuswerfenSitzen": {
+     "sekunden": 2.6,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "los": 0.5,
+      "platsch": 1.5
+     },
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       1.75,
+       2.6
+      ]
+     ],
+     "huelle": [
+      -0.327,
+      0.015,
+      -2.4234,
+      0.3679,
+      2.9392,
+      0.2194
+     ],
+     "huelle_koerper": [
+      -0.327,
+      0.015,
+      -0.6772,
+      0.3602,
+      1.284,
+      0.2194
+     ]
+    },
+    "EinholenSitzen": {
+     "sekunden": 4.0,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "raus": 1.0,
+      "gefasst": 3.0
+     },
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       1.2
+      ]
+     ],
+     "huelle": [
+      -0.3005,
+      0.015,
+      -2.3301,
+      0.3551,
+      2.7074,
+      0.2193
+     ],
+     "huelle_koerper": [
+      -0.3005,
+      0.015,
+      -0.6772,
+      0.3399,
+      1.284,
+      0.2193
+     ]
+    }
+   },
+   "hoehe": 1.6469,
+   "titel": "Koechin",
+   "huelle_gesamt": [
+    -0.4597,
+    -0.0209,
+    -2.4634,
+    0.5686,
+    3.1809,
+    0.2663
+   ]
+  },
+  "nachbar": {
+   "lod": [
+    {
+     "datei": "nachbar_lod0.glb",
+     "sha256": "41b2151d3e080dd69217a586cc8cfc2c04588adc4e7725a67b0d3202b2eafd10",
+     "bytes": 7146304,
+     "dreiecke": 52012,
+     "punkte": 43094,
+     "gelenke": 51
+    },
+    {
+     "datei": "nachbar_lod1.glb",
+     "sha256": "4b66d5507c75a6d7b99a87675ba39e768be82c7c00bea92e5d20065d8279e409",
+     "bytes": 5007820,
+     "dreiecke": 19128,
+     "punkte": 17781,
+     "gelenke": 51
+    },
+    {
+     "datei": "nachbar_lod2.glb",
+     "sha256": "72e41bb64d5c1cd01c189b60383b843ef377eb869976663efadb2d2404d2e1b4",
+     "bytes": 2566124,
+     "dreiecke": 7768,
+     "punkte": 8413,
+     "gelenke": 51
+    }
+   ],
+   "clips": {
+    "Stehen": {
+     "sekunden": 6.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3042,
+      -0.0151,
+      -0.2059,
+      0.3528,
+      1.7247,
+      0.1874
+     ],
+     "huelle_koerper": [
+      -0.3042,
+      -0.0151,
+      -0.2059,
+      0.3528,
+      1.7247,
+      0.1874
+     ]
+    },
+    "Umschauen": {
+     "sekunden": 7.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3321,
+      -0.0151,
+      -0.3541,
+      0.5318,
+      1.7254,
+      0.1902
+     ],
+     "huelle_koerper": [
+      -0.3321,
+      -0.0151,
+      -0.3541,
+      0.5318,
+      1.7254,
+      0.1902
+     ]
+    },
+    "Reden": {
+     "sekunden": 6.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.4113,
+      -0.0151,
+      -0.46,
+      0.407,
+      1.7252,
+      0.1855
+     ],
+     "huelle_koerper": [
+      -0.4113,
+      -0.0151,
+      -0.46,
+      0.407,
+      1.7252,
+      0.1855
+     ]
+    },
+    "Zuhoeren": {
+     "sekunden": 6.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3724,
+      -0.0151,
+      -0.3285,
+      0.372,
+      1.7232,
+      0.1823
+     ],
+     "huelle_koerper": [
+      -0.3724,
+      -0.0151,
+      -0.3285,
+      0.372,
+      1.7232,
+      0.1823
+     ]
+    },
+    "Lachen": {
+     "sekunden": 3.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3082,
+      -0.0153,
+      -0.3634,
+      0.4136,
+      1.729,
+      0.2733
+     ],
+     "huelle_koerper": [
+      -0.3082,
+      -0.0153,
+      -0.3634,
+      0.4136,
+      1.729,
+      0.2733
+     ]
+    },
+    "Gehen": {
+     "sekunden": 1.1,
+     "schleife": true,
+     "stride_m": 0.64,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3603,
+      -0.0165,
+      -0.3937,
+      0.3603,
+      1.7227,
+      0.285
+     ],
+     "huelle_koerper": [
+      -0.3603,
+      -0.0165,
+      -0.3937,
+      0.3603,
+      1.7227,
+      0.285
+     ]
+    },
+    "Sitzen": {
+     "sekunden": 8.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3609,
+      -0.0156,
+      -0.6171,
+      0.3614,
+      1.4247,
+      0.1783
+     ],
+     "huelle_koerper": [
+      -0.3609,
+      -0.0156,
+      -0.6171,
+      0.3614,
+      1.4247,
+      0.1783
+     ]
+    },
+    "SitzenReden": {
+     "sekunden": 6.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": null,
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.3977,
+      -0.0156,
+      -0.6171,
+      0.413,
+      1.425,
+      0.1612
+     ],
+     "huelle_koerper": [
+      -0.3977,
+      -0.0156,
+      -0.6171,
+      0.413,
+      1.425,
+      0.1612
+     ]
+    },
+    "Hacken": {
+     "sekunden": 2.6,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {
+      "schlag": 1.4
+     },
+     "requisite": {
+      "rechts": "axt",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       2.6
+      ]
+     ],
+     "huelle": [
+      -0.319,
+      -0.0164,
+      -0.9753,
+      0.3375,
+      2.0869,
+      0.242
+     ],
+     "huelle_koerper": [
+      -0.319,
+      -0.0164,
+      -0.5984,
+      0.3375,
+      1.7133,
+      0.242
+     ]
+    },
+    "Ausruhen": {
+     "sekunden": 7.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": "axt",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.4225,
+      -0.0209,
+      -0.4899,
+      0.3624,
+      1.686,
+      0.1918
+     ],
+     "huelle_koerper": [
+      -0.4225,
+      -0.0151,
+      -0.4899,
+      0.3624,
+      1.686,
+      0.1918
+     ]
+    },
+    "HolzGreifen": {
+     "sekunden": 4.0,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "nimm": 1.5,
+      "ablegen": 3.1
+     },
+     "requisite": {
+      "rechts": "holzscheit",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       1.5,
+       3.1
+      ]
+     ],
+     "huelle": [
+      -0.4328,
+      -0.0153,
+      -0.9922,
+      0.5488,
+      1.72,
+      0.224
+     ],
+     "huelle_koerper": [
+      -0.4328,
+      -0.0153,
+      -0.9922,
+      0.5488,
+      1.72,
+      0.224
+     ]
+    },
+    "Ruehren": {
+     "sekunden": 4.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": "kochloeffel",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.4153,
+      -0.0151,
+      -0.669,
+      0.3421,
+      1.7039,
+      0.1824
+     ],
+     "huelle_koerper": [
+      -0.4153,
+      -0.0151,
+      -0.6012,
+      0.3421,
+      1.7039,
+      0.1824
+     ]
+    },
+    "Abschmecken": {
+     "sekunden": 4.2,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "kosten": 1.55
+     },
+     "requisite": {
+      "rechts": "kochloeffel",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [],
+     "huelle": [
+      -0.4128,
+      -0.0151,
+      -0.6135,
+      0.3741,
+      1.7153,
+      0.1824
+     ],
+     "huelle_koerper": [
+      -0.4128,
+      -0.0151,
+      -0.5742,
+      0.3741,
+      1.7153,
+      0.1824
+     ]
+    },
+    "Angeln": {
+     "sekunden": 8.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       8.0
+      ]
+     ],
+     "huelle": [
+      -0.2474,
+      -0.0151,
+      -2.3291,
+      0.4064,
+      1.9201,
+      0.1823
+     ],
+     "huelle_koerper": [
+      -0.2474,
+      -0.0151,
+      -0.5302,
+      0.3493,
+      1.7238,
+      0.1823
+     ]
+    },
+    "Auswerfen": {
+     "sekunden": 2.6,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "los": 0.5,
+      "platsch": 1.5
+     },
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       1.75,
+       2.6
+      ]
+     ],
+     "huelle": [
+      -0.3274,
+      -0.0151,
+      -2.4134,
+      0.4179,
+      3.2029,
+      0.2048
+     ],
+     "huelle_koerper": [
+      -0.3274,
+      -0.0151,
+      -0.5317,
+      0.3901,
+      1.7227,
+      0.2048
+     ]
+    },
+    "Einholen": {
+     "sekunden": 4.0,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "raus": 1.0,
+      "gefasst": 3.0
+     },
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       1.2
+      ]
+     ],
+     "huelle": [
+      -0.303,
+      -0.0151,
+      -2.3201,
+      0.4051,
+      2.9707,
+      0.1928
+     ],
+     "huelle_koerper": [
+      -0.303,
+      -0.0151,
+      -0.5381,
+      0.3717,
+      1.7234,
+      0.1928
+     ]
+    },
+    "AngelnSitzen": {
+     "sekunden": 8.0,
+     "schleife": true,
+     "stride_m": 0,
+     "ereignisse": {},
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       8.0
+      ]
+     ],
+     "huelle": [
+      -0.2878,
+      0.0149,
+      -2.3391,
+      0.3864,
+      1.6086,
+      0.1952
+     ],
+     "huelle_koerper": [
+      -0.2878,
+      0.0149,
+      -0.6771,
+      0.3476,
+      1.2101,
+      0.1952
+     ]
+    },
+    "AuswerfenSitzen": {
+     "sekunden": 2.6,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "los": 0.5,
+      "platsch": 1.5
+     },
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       1.75,
+       2.6
+      ]
+     ],
+     "huelle": [
+      -0.3338,
+      0.0149,
+      -2.4234,
+      0.3979,
+      2.8904,
+      0.2235
+     ],
+     "huelle_koerper": [
+      -0.3338,
+      0.0149,
+      -0.6771,
+      0.3888,
+      1.211,
+      0.2235
+     ]
+    },
+    "EinholenSitzen": {
+     "sekunden": 4.0,
+     "schleife": false,
+     "stride_m": 0,
+     "ereignisse": {
+      "raus": 1.0,
+      "gefasst": 3.0
+     },
+     "requisite": {
+      "rechts": "angelrute",
+      "links": null
+     },
+     "linke_hand_am_gegenstand": [
+      [
+       0,
+       1.2
+      ]
+     ],
+     "huelle": [
+      -0.311,
+      0.0149,
+      -2.3301,
+      0.3851,
+      2.6585,
+      0.2117
+     ],
+     "huelle_koerper": [
+      -0.311,
+      0.0149,
+      -0.6771,
+      0.3711,
+      1.2124,
+      0.2117
+     ]
+    }
+   },
+   "hoehe": 1.7066,
+   "titel": "Nachbar",
+   "huelle_gesamt": [
+    -0.4328,
+    -0.0209,
+    -2.4234,
+    0.5488,
+    3.2029,
+    0.285
+   ]
+  }
+ },
+ "requisiten": {
+  "axt": {
+   "lod": [
+    {
+     "datei": "axt_lod0.glb",
+     "sha256": "ea4dff28d12c0d08b67c25b3b3cebed5e7b1be4da3b040971e673b1c9b130faa",
+     "bytes": 360020,
+     "dreiecke": 3198
+    },
+    {
+     "datei": "axt_lod1.glb",
+     "sha256": "d9fa5b538c76c92c8e972e43c4b60092a67c87e722821de2990423da1d573e6a",
+     "bytes": 149036,
+     "dreiecke": 898
+    }
+   ],
+   "knoten": {},
+   "huelle": [
+    -0.0227,
+    -0.237,
+    -0.1174,
+    0.0227,
+    0.554,
+    0.048
+   ]
+  },
+  "holzscheit": {
+   "lod": [
+    {
+     "datei": "holzscheit_lod0.glb",
+     "sha256": "774a648a7575e6bc289f0ba72f725ad1fdff37da4232e0f1db98283686dada1e",
+     "bytes": 308264,
+     "dreiecke": 2200
+    },
+    {
+     "datei": "holzscheit_lod1.glb",
+     "sha256": "283e5a508652e3dddc369c8e205424b20c6c5fb8ff27f7d81cd78b7d372d4798",
+     "bytes": 244544,
+     "dreiecke": 600
+    }
+   ],
+   "knoten": {},
+   "huelle": [
+    -0.0625,
+    -0.152,
+    -0.0595,
+    0.0603,
+    0.152,
+    0.0631
+   ],
+   "start_figur": [
+    0.3,
+    0.152,
+    -0.42
+   ],
+   "ziel_figur": [
+    0.0,
+    0.652,
+    -0.86
+   ],
+   "hinweis": "aufrecht, Mitte des Scheits in Figurkoordinaten; bis \"nimm\" und ab \"ablegen\" lose zeigen, dazwischen an Griff_R"
+  },
+  "holzscheit_halb": {
+   "lod": [
+    {
+     "datei": "holzscheit_halb_lod0.glb",
+     "sha256": "f0b5faff13ca6dd7864beb7bd56fafe628553a36c3e94fed8e53e7cbf07311c6",
+     "bytes": 316784,
+     "dreiecke": 1800
+    },
+    {
+     "datei": "holzscheit_halb_lod1.glb",
+     "sha256": "6c464c3b12eb5fb8cb896d65726d7a48a0341ed95485ac96b2d17065c531fc6a",
+     "bytes": 259296,
+     "dreiecke": 500
+    }
+   ],
+   "knoten": {},
+   "huelle": [
+    -0.0046,
+    -0.152,
+    -0.0595,
+    0.0605,
+    0.152,
+    0.0631
+   ]
+  },
+  "kochloeffel": {
+   "lod": [
+    {
+     "datei": "kochloeffel_lod0.glb",
+     "sha256": "3d5154bdfd8689ac51dc26bbc9415311efb41091dc13c09f22aba6a62537bed0",
+     "bytes": 124976,
+     "dreiecke": 1800
+    },
+    {
+     "datei": "kochloeffel_lod1.glb",
+     "sha256": "3b8a300e96d97a384493f1f98b899ef7c96210a6465406da5d14fc9bca3d5cdd",
+     "bytes": 84348,
+     "dreiecke": 520
+    }
+   ],
+   "knoten": {},
+   "huelle": [
+    -0.0245,
+    -0.2699,
+    -0.0135,
+    0.0244,
+    0.0774,
+    0.0135
+   ]
+  },
+  "angelrute": {
+   "lod": [
+    {
+     "datei": "angelrute_lod0.glb",
+     "sha256": "e0a0cfce34ae829b8bb80627ba00cf094619e1b9c874504068f12200c8243d0a",
+     "bytes": 371384,
+     "dreiecke": 3590
+    },
+    {
+     "datei": "angelrute_lod1.glb",
+     "sha256": "c2a6de1d7d3adced7c3abf0428c67137f225e23804a05b2d4cfacfac543a2fa1",
+     "bytes": 230916,
+     "dreiecke": 1424
+    }
+   ],
+   "knoten": {
+    "Spitze": [
+     0.0,
+     2.054,
+     -0.03
+    ]
+   },
+   "huelle": [
+    -0.0191,
+    -0.2498,
+    -0.0366,
+    0.0193,
+    2.0619,
+    0.0193
+   ]
+  },
+  "schwimmer": {
+   "lod": [
+    {
+     "datei": "schwimmer_lod0.glb",
+     "sha256": "944d00ea49dd32c67fae6c359fa66bfd8709fa2e8d3a9fdcb13be5dcbb92fce4",
+     "bytes": 52228,
+     "dreiecke": 1100
+    },
+    {
+     "datei": "schwimmer_lod1.glb",
+     "sha256": "1fc6878d94cbbec3617f39829bc6f95aeed7f2bbcf92e93a97316ab5b813edf4",
+     "bytes": 26700,
+     "dreiecke": 320
+    }
+   ],
+   "knoten": {
+    "Leine": [
+     0.0,
+     -0.04,
+     0.0
+    ]
+   },
+   "huelle": [
+    -0.017,
+    -0.0439,
+    -0.017,
+    0.017,
+    0.0563,
+    0.017
+   ]
+  },
+  "feuerstelle": {
+   "lod": [
+    {
+     "datei": "feuerstelle_lod0.glb",
+     "sha256": "c706b2c26727083bd2612179348e759216e3e073a3c393c388f5131f0e5a020a",
+     "bytes": 3919292,
+     "dreiecke": 23982
+    },
+    {
+     "datei": "feuerstelle_lod1.glb",
+     "sha256": "834c3374a2a7f4d0f1e3ea9cc19a166e7827bc286523b84ca695e2934d077180",
+     "bytes": 3293016,
+     "dreiecke": 7980
+    },
+    {
+     "datei": "feuerstelle_lod2.glb",
+     "sha256": "394ed14bad5fd4bde889951e37bd3273199f1e5c7f99298dee7369a412e38c48",
+     "bytes": 1012792,
+     "dreiecke": 2584
+    }
+   ],
+   "knoten": {
+    "Flamme": [
+     0.0,
+     0.15,
+     0.0
+    ]
+   },
+   "huelle": [
+    -0.6493,
+    -0.0559,
+    -0.6531,
+    0.648,
+    0.2853,
+    0.6447
+   ]
+  }
+ },
+ "anker": {
+  "hackklotz": {
+   "datei": "villages/details/hackklotz_lod0.glb",
+   "plaetze": [
+    {
+     "pos": [
+      0.13,
+      0.0,
+      1.03
+     ],
+     "gier": 0,
+     "clips": [
+      "Hacken",
+      "Ausruhen",
+      "HolzGreifen"
+     ]
+    }
+   ],
+   "schlagpunkt": [
+    0.13,
+    0.5,
+    0.17
+   ],
+   "oberkante_gemessen": 0.509,
+   "hinweis": "Im Modell steckt bereits ein Beil; der Schlagpunkt liegt 14 cm daneben."
+  },
+  "bank": {
+   "datei": "villages/details/bank_lod0.glb",
+   "sitzhoehe": 0.465,
+   "plaetze": [
+    {
+     "name": "Anker_Sitz_0",
+     "pos": [
+      -0.38,
+      0.0,
+      -0.1
+     ],
+     "gier": 0,
+     "clips": [
+      "Sitzen",
+      "SitzenReden"
+     ]
+    },
+    {
+     "name": "Anker_Sitz_1",
+     "pos": [
+      0.38,
+      0.0,
+      -0.1
+     ],
+     "gier": 0,
+     "clips": [
+      "Sitzen",
+      "SitzenReden"
+     ]
+    }
+   ]
+  },
+  "ruderboot": {
+   "datei": "villages/details/ruderboot_lod0.glb",
+   "sitzhoehe": 0.3325,
+   "plaetze": [
+    {
+     "name": "Mittelducht",
+     "pos": [
+      0.0,
+      0.0595,
+      0.12
+     ],
+     "gier": 0,
+     "clips": [
+      "AngelnSitzen",
+      "EinholenSitzen",
+      "AuswerfenSitzen"
+     ]
+    }
+   ],
+   "hinweis": "Blick zum Bug (-Z), Figur sitzt zwischen den liegenden Riemen."
+  },
+  "steg": {
+   "datei": "villages/details/steg_lod0.glb",
+   "laufflaeche": 0.3,
+   "kante_z": -0.988,
+   "plaetze": [
+    {
+     "name": "Kante",
+     "pos": [
+      0.0,
+      0.3,
+      -0.74
+     ],
+     "gier": 0,
+     "clips": [
+      "Angeln",
+      "Einholen",
+      "Auswerfen"
+     ]
+    }
+   ]
+  },
+  "holzlager": {
+   "datei": "villages/details/holzlager_lod0.glb",
+   "plaetze": [
+    {
+     "name": "davor",
+     "pos": [
+      0.25,
+      0.0,
+      -1.0323
+     ],
+     "gier": 180,
+     "clips": [
+      "Stehen",
+      "Umschauen",
+      "Ausruhen"
+     ]
+    }
+   ]
+  },
+  "herd": {
+   "hinweis": "In den Haeusern gibt es keinen Herd und keinen Kochtopf. Gemessen ist die Kupferschuessel auf der Kuechenzeile; Loeffelclips passen dort hinein. huette_ausguck hat keine Kueche.",
+   "haeuser": {
+    "huette_foerster": {
+     "datei": "villages/haeuser/huette_foerster_lod0.glb",
+     "topf_mitte": [
+      0.93,
+      1.268,
+      2.14
+     ],
+     "topf_rand_y": 1.468,
+     "topf_radius_aussen": 0.1462,
+     "boden_y": 0.355,
+     "kuechenzeile": [
+      0.6,
+      2.1,
+      0.36,
+      1.36,
+      1.8,
+      2.37
+     ],
+     "pos": [
+      0.93,
+      0.355,
+      1.55
+     ],
+     "gier": 180.0,
+     "clips": [
+      "Ruehren",
+      "Abschmecken"
+     ]
+    },
+    "huette_baecker": {
+     "datei": "villages/haeuser/huette_baecker_lod0.glb",
+     "topf_mitte": [
+      0.476,
+      1.268,
+      1.94
+     ],
+     "topf_rand_y": 1.468,
+     "topf_radius_aussen": 0.15,
+     "boden_y": 0.355,
+     "kuechenzeile": [
+      -0.85,
+      0.85,
+      0.36,
+      1.36,
+      1.6,
+      2.17
+     ],
+     "pos": [
+      0.476,
+      0.355,
+      1.35
+     ],
+     "gier": 180.0,
+     "clips": [
+      "Ruehren",
+      "Abschmecken"
+     ]
+    },
+    "huette_weber": {
+     "datei": "villages/haeuser/huette_weber_lod0.glb",
+     "topf_mitte": [
+      0.42,
+      1.268,
+      1.84
+     ],
+     "topf_rand_y": 1.468,
+     "topf_radius_aussen": 0.15,
+     "boden_y": 0.355,
+     "kuechenzeile": [
+      -0.75,
+      0.75,
+      0.36,
+      1.36,
+      1.5,
+      2.07
+     ],
+     "pos": [
+      0.42,
+      0.355,
+      1.25
+     ],
+     "gier": 180.0,
+     "clips": [
+      "Ruehren",
+      "Abschmecken"
+     ]
+    },
+    "huette_fischer": {
+     "datei": "villages/haeuser/huette_fischer_lod0.glb",
+     "topf_mitte": [
+      2.04,
+      1.268,
+      1.03
+     ],
+     "topf_rand_y": 1.468,
+     "topf_radius_aussen": 0.1462,
+     "boden_y": 0.355,
+     "kuechenzeile": [
+      1.7,
+      2.27,
+      0.36,
+      1.36,
+      0.7,
+      2.2
+     ],
+     "pos": [
+      1.45,
+      0.355,
+      1.03
+     ],
+     "gier": -90.0,
+     "clips": [
+      "Ruehren",
+      "Abschmecken"
+     ]
+    },
+    "huette_kraeuter": {
+     "datei": "villages/haeuser/huette_kraeuter_lod0.glb",
+     "topf_mitte": [
+      -1.198,
+      1.268,
+      1.94
+     ],
+     "topf_rand_y": 1.468,
+     "topf_radius_aussen": 0.1462,
+     "boden_y": 0.355,
+     "kuechenzeile": [
+      -1.55,
+      0.05,
+      0.36,
+      1.36,
+      1.6,
+      2.17
+     ],
+     "pos": [
+      -1.198,
+      0.355,
+      1.35
+     ],
+     "gier": 180.0,
+     "clips": [
+      "Ruehren",
+      "Abschmecken"
+     ]
+    }
+   }
+  }
+ }
+}

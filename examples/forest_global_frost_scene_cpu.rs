@@ -8,14 +8,20 @@ mod global_decor_runtime;
 mod global_decor_stream;
 #[path = "../src/forest_planet/global_frost_scene.rs"]
 mod global_frost_scene;
+#[path = "../src/forest_planet/global_heat.rs"]
+mod global_heat;
 #[path = "../src/forest_planet/global_object_frost.rs"]
 mod global_object_frost;
+#[path = "../src/forest_planet/global_object_heat.rs"]
+mod global_object_heat;
 #[path = "../src/forest_planet/global_vegetation_caps.rs"]
 mod global_vegetation_caps;
 #[path = "../src/forest_planet/layout.rs"]
 mod layout;
 #[path = "../src/forest_planet/preview_aim.rs"]
 mod preview_aim;
+#[path = "../src/forest_planet/preview_economy.rs"]
+mod preview_economy;
 #[path = "../src/forest_planet/preview_global_layout.rs"]
 mod preview_global_layout;
 #[path = "../src/forest_planet/preview_scene_contact.rs"]
@@ -42,6 +48,7 @@ mod tests {
     use bevy::{
         animation::AnimationPlugin,
         asset::AssetPlugin,
+        ecs::system::SystemState,
         gltf::GltfPlugin,
         image::ImagePlugin,
         math::DVec3,
@@ -55,9 +62,14 @@ mod tests {
     use global_decor_stream::{DecorId, DecorSettings};
     use global_frost_scene::*;
     use global_object_frost::*;
+    use global_object_heat::{
+        BodyHeatAim, HeatTarget, PulseOutcome, dispatch_consumed_pulse, resolve_heat_target,
+    };
     use global_vegetation_caps::GlobalVegetationCaps;
     use layout::{ForestLayout, ForestLayoutSettings};
-    use preview_scene_contact::SceneContactTag;
+    use preview_aim::AimRay;
+    use preview_economy::ForestEconomy;
+    use preview_scene_contact::{SceneContactQuery, SceneContactTag};
     use preview_streaming_mesh::LocalFrame;
     use std::{path::PathBuf, time::Duration};
     use terrain::ForestTerrain;
@@ -204,13 +216,242 @@ mod tests {
         };
         c.clone()
     }
+    // Real published GLB railing primitives, not an invented snow collider.
+    fn railing_name(w: &World, mesh: Entity) -> bool {
+        let mut e = mesh;
+        for _ in 0..64 {
+            if w.get::<Name>(e)
+                .is_some_and(|n| n.as_str().starts_with("Frost_Gelaender_"))
+            {
+                return true;
+            }
+            let Some(parent) = w.get::<ChildOf>(e) else {
+                break;
+            };
+            e = parent.parent();
+        }
+        false
+    }
+    fn real_railing_posture_contact(
+        w: &mut World,
+        cold: &FrostSceneTick,
+        t: &ForestTerrain,
+        frame: LocalFrame,
+        assets: &std::path::Path,
+    ) {
+        let mut economy = ForestEconomy::load(assets, false).unwrap();
+        assert_eq!(economy.selected().id, "atem");
+        let base = f64::from(economy.selected().reach_m);
+        assert_eq!(base, 0.5);
+        let mut frost = FrostSurface::new(2000., FINE_FACE_RESOLUTION).unwrap();
+        let mut marks = GlobalObjectMarks::default();
+        let mut state = SystemState::<SceneContactQuery>::new(w);
+        let q = state.get(w).unwrap();
+        let target =
+            |aim: BodyHeatAim| resolve_heat_target(w, &q, t, &frost, economy.selected(), aim, 0.15);
+        let mut rays = None;
+        'pieces: for r in cold
+            .building_reads
+            .iter()
+            .filter(|r| railing_name(w, r.geometry.mesh))
+        {
+            let e = r.geometry.mesh;
+            let handle = &w.get::<Mesh3d>(e).unwrap().0;
+            let mesh = w.resource::<Assets<Mesh>>().get(handle).unwrap();
+            let p = mesh_positions(w, e);
+            let idx = mesh
+                .indices()
+                .map_or_else(|| (0..p.len()).collect::<Vec<_>>(), |i| i.iter().collect());
+            let gt = w.get::<GlobalTransform>(e).unwrap();
+            for tri in idx.chunks_exact(3) {
+                let a = gt.transform_point(Vec3::from_array(p[tri[0]]));
+                let b = gt.transform_point(Vec3::from_array(p[tri[1]]));
+                let c = gt.transform_point(Vec3::from_array(p[tri[2]]));
+                if (b - a).cross(c - a).length_squared() < 1e-10 {
+                    continue;
+                }
+                let point = frame.local_to_body(((a + b + c) / 3.).as_dvec3());
+                let up = point.normalize();
+                let axis = up.any_orthonormal_vector();
+                let cross = up.cross(axis);
+                for tangent in [axis, -axis, cross, -cross] {
+                    let make = |horizontal: f64, drop: f64, eye_height_m| {
+                        let origin = point + tangent * horizontal + up * drop;
+                        BodyHeatAim {
+                            frame,
+                            origin,
+                            forward: (point - origin).normalize(),
+                            eye_height_m,
+                        }
+                    };
+                    let standing = make(0.20, 0.65, 1.68);
+                    let distant = make(0.78, 0.65, 1.68);
+                    let close = make(0.12, 0.25, 0.43);
+                    // Select candidates with the independent real scene ray and
+                    // first-hit ownership, without invoking the new policy.
+                    let hits_expected = |aim: BodyHeatAim, reach| {
+                        let ray = AimRay::new(
+                            frame.body_to_local(aim.origin).as_vec3(),
+                            frame.vector_to_local(aim.forward).as_vec3(),
+                            reach,
+                        )
+                        .unwrap();
+                        matches!(resolve_object_contact(w,&q,frame,ray,GroundWitness::Miss),
+                            Ok(ObjectContactOutcome::Object(h)) if h.geometry.mesh==e)
+                    };
+                    if hits_expected(standing, 2.0)
+                        && hits_expected(distant, 2.0)
+                        && hits_expected(close, 0.5)
+                    {
+                        rays = Some((e, standing, distant, close));
+                        break 'pieces;
+                    }
+                }
+            }
+        }
+        let (e, standing, distant, close) = rays.expect("visible real railing, near and far rays");
+        let HeatTarget::Object(hit) = target(standing).unwrap() else {
+            panic!("standing close railing rejected");
+        };
+        assert_eq!(hit.geometry.mesh, e);
+        assert!(f64::from(hit.distance_m) > base);
+        assert!(matches!(
+            target(distant).unwrap(),
+            HeatTarget::Blocked { .. }
+        ));
+        assert!(
+            matches!(target(close).unwrap(),HeatTarget::Object(h) if h.geometry.mesh==e && f64::from(h.distance_m)<=base)
+        );
+        // Same long ray without standing compensation cannot authorize heat.
+        assert!(
+            !target(BodyHeatAim {
+                eye_height_m: 0.43,
+                ..standing
+            })
+            .unwrap()
+            .eligible()
+        );
+        let before = frost.snapshot();
+        let wallet = economy.balance();
+        drop(target);
+        let pulse = economy.tick_heat(1., true, true).pop().unwrap();
+        let result = dispatch_consumed_pulse(
+            w,
+            &q,
+            t,
+            &mut frost,
+            &mut economy,
+            &mut marks,
+            standing,
+            0.15,
+            pulse,
+        )
+        .unwrap();
+        assert!(matches!(result,PulseOutcome::Object(r) if r.changed));
+        assert_eq!(marks.coverage_at(&hit.site), Some(0.));
+        assert_eq!(marks.snapshot().entries.len(), 1);
+        let unaffected = cold
+            .building_reads
+            .iter()
+            .filter(|r| r.geometry.id == hit.site.id && r.geometry.mesh != e)
+            .flat_map(|r| {
+                mesh_positions(w, r.geometry.mesh)
+                    .into_iter()
+                    .map(move |p| (r.geometry.mesh, p))
+            })
+            .filter_map(|(mesh, p)| {
+                object_site_at_mesh_point(w, mesh, frame, Vec3::from_array(p)).ok()
+            })
+            .find(|site| site.object_point_m.distance(hit.site.object_point_m) > 0.5)
+            .expect("separate real same-house frost site");
+        assert_eq!(marks.coverage_at(&unaffected), Some(1.));
+        assert_eq!(frost.snapshot(), before);
+        assert_eq!(economy.balance(), wallet);
+        assert_eq!(economy.area(), 0.);
+        let authority = marks.snapshot();
+        drop(q);
+        // Independent, opaque real mesh halfway to the railing: never tunnel
+        // through a wall or pay the ground when the selected contact is blocked.
+        let cube = w
+            .resource_mut::<Assets<Mesh>>()
+            .add(Mesh::from(Cuboid::new(0.12, 0.12, 0.12)));
+        let blocker = w
+            .spawn((
+                Mesh3d(cube),
+                GlobalTransform::from_translation(
+                    frame
+                        .body_to_local(standing.origin + standing.forward * 0.25)
+                        .as_vec3(),
+                ),
+                InheritedVisibility::VISIBLE,
+                SceneContactTag::SolidBlocker,
+            ))
+            .id();
+        let mut state = SystemState::<SceneContactQuery>::new(w);
+        let q = state.get(w).unwrap();
+        let blocked =
+            resolve_heat_target(w, &q, t, &frost, economy.selected(), standing, 0.15).unwrap();
+        assert!(matches!(blocked, HeatTarget::Blocked { .. }));
+        assert!(!blocked.eligible());
+        // The receiver independently rechecks a consumed offer as well.
+        let pulse = economy.tick_heat(1., true, true).pop().unwrap();
+        let result = dispatch_consumed_pulse(
+            w,
+            &q,
+            t,
+            &mut frost,
+            &mut economy,
+            &mut marks,
+            standing,
+            0.15,
+            pulse,
+        )
+        .unwrap();
+        assert!(matches!(
+            result,
+            PulseOutcome::NoChange(HeatTarget::Blocked { .. })
+        ));
+        assert_eq!(marks.snapshot(), authority);
+        assert_eq!(frost.snapshot(), before);
+        assert_eq!(economy.balance(), wallet);
+        drop(q);
+        w.despawn(blocker);
+        // Untouched free canonical ground still issues its own tiny paid receipt.
+        let mut state = SystemState::<SceneContactQuery>::new(w);
+        let q = state.get(w).unwrap();
+        let floor = [70.,-70.,100.,-100.].into_iter().map(|x| {
+            let dir=frame.local_to_body(DVec3::new(x,0.,0.)).normalize();
+            BodyHeatAim {frame,origin:t.ground_position(dir).unwrap()+dir*1.68,forward:-dir,eye_height_m:1.68}
+        }).find(|aim| matches!(resolve_heat_target(w,&q,t,&frost,economy.selected(),*aim,0.15),Ok(HeatTarget::Ground(g)) if g.distance_m>base)).expect("free standing floor");
+        let pulse = economy.tick_heat(1., true, true).pop().unwrap();
+        let result = dispatch_consumed_pulse(
+            w,
+            &q,
+            t,
+            &mut frost,
+            &mut economy,
+            &mut marks,
+            floor,
+            0.15,
+            pulse,
+        )
+        .unwrap();
+        assert!(matches!(result, PulseOutcome::Ground(_)));
+        assert!(economy.area() > 0. && economy.area() <= 0.01);
+        assert_eq!(marks.snapshot(), authority);
+        println!(
+            "E245_REAL_RAILING_POSTURE standing={:.3}m base={base} wallet_before={wallet} ground_paid={}",
+            hit.distance_m,
+            economy.area()
+        );
+    }
     #[test]
     fn actual_decor_runtime_frost_scenes_caps_marks_budget_rebase_and_clear() {
         let assets = std::env::var_os("FOREST_DECOR_ASSET_ROOT")
             .or_else(|| std::env::var_os("FOREST_ASSET_ROOT"))
             .map(PathBuf::from)
             .expect("existing staged GLBs");
-        let mut app = app_with_assets(assets);
+        let mut app = app_with_assets(assets.clone());
         let t = ForestTerrain::new(42, 2000.).unwrap();
         let layout = ForestLayout::new(&t, ForestLayoutSettings::default()).unwrap();
         let home = *layout.villages().iter().find(|v| v.is_homebase).unwrap();
@@ -294,6 +535,7 @@ mod tests {
         );
         assert!(cold.registered_tags > 0);
         assert!(cold.caps.resident > 0);
+        real_railing_posture_contact(app.world_mut(), &cold, &t, frame, &assets);
         let cap_id = decor
             .residents()
             .find(|r| caps.entity(r.id()).is_some())

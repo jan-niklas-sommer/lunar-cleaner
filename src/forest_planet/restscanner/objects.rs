@@ -78,7 +78,20 @@ struct Located {
     patch: ObjectPatch,
     geometry: ActiveObjectGeometry,
     mesh: AssetId<Mesh>,
+    publication: (Option<u32>, Option<u32>),
     checked_at: usize,
+}
+
+/// Actual E245/E281 writers replace their local AABB alongside any in-place
+/// rendered mesh update; the rest map is likewise atomically republished.
+/// Transforms/attachment frame witnesses can change on ordinary rebasing,
+/// so do not consider them a deformation revision.
+fn geometry_publication(world: &World, e: Entity) -> (Option<u32>, Option<u32>) {
+    let Ok(entity) = world.get_entity(e) else { return (None, None); };
+    (
+        entity.get_ref::<Aabb>().map(|r| r.last_changed().get()),
+        entity.get_ref::<DeformedObjectRestMap>().map(|r| r.last_changed().get()),
+    )
 }
 
 impl Located {
@@ -91,6 +104,7 @@ impl Located {
         let e = g.mesh;
         tagged(world, e).is_some()
             && active_geometry(world, e).ok() == Some(g)
+            && geometry_publication(world, e) == self.publication
             && world
                 .get::<Mesh3d>(e)
                 .is_some_and(|m| m.0.id() == self.mesh)
@@ -125,6 +139,21 @@ struct Source {
     entity: Entity,
     triangle: usize,
     sweep: usize,
+}
+impl Source {
+    // Advance only for the face actually examined. In a fair probe the
+    // first viable face ends the turn; charging the remaining quota here
+    // would starve thin remnants in the skipped faces of dense meshes.
+    fn next_face(&mut self, len: usize) -> (usize, usize) {
+        self.triangle %= len;
+        let result = (self.triangle, self.sweep);
+        self.triangle += 1;
+        if self.triangle == len {
+            self.triangle = 0;
+            self.sweep = self.sweep.wrapping_add(1);
+        }
+        result
+    }
 }
 
 fn tagged(world: &World, e: Entity) -> Option<SceneContactTag> {
@@ -259,14 +288,14 @@ impl ContactIndex {
                 .then(|| affine.inverse());
             let n = view.len();
             let count = (TRIANGLE_BUDGET / sources).min(n);
-            cursor.triangle %= n;
-            // Change the starting face and interior sample on each sweep so
-            // an occluded centroid or one dominant roof doesn't win forever.
-            let start = (cursor.triangle + cursor.sweep % n) % n;
-            for k in 0..count {
+            // Examine every consecutive face, even when a fair turn ends
+            // early. Once the cursor completes a lap, vary its interior
+            // sample rather than skipping a face at the sweep boundary.
+            for _ in 0..count {
+                let (face, sweep) = cursor.next_face(n);
                 work.triangles += 1;
                 let Some(mut proposal) =
-                    view.propose((start + k) % n, cursor.sweep, tr, eye, forward, reach)
+                    view.propose(face, sweep, tr, eye, forward, reach)
                 else {
                     continue;
                 };
@@ -289,11 +318,6 @@ impl ContactIndex {
                 if fair {
                     break;
                 }
-            }
-            cursor.triangle += count;
-            if cursor.triangle >= n {
-                cursor.triangle = 0;
-                cursor.sweep = cursor.sweep.wrapping_add(1);
             }
             self.sources.push_back(cursor);
             if fair && best.is_some() {
@@ -388,6 +412,11 @@ impl<'a> Faces<'a> {
         }
         let p = ids.map(|i| tr.transform_point(Vec3::from_array(self.positions[i])));
         let alpha = self.alpha.map_or([1.; 3], |a| ids.map(|i| a[i][3]));
+        if p.iter().any(|v| !v.is_finite())
+            || alpha.iter().any(|a| !a.is_finite() || !(0. ..=1.).contains(a))
+        {
+            return None;
+        }
         let tip = (0..3).max_by(|&i, &j| alpha[i].total_cmp(&alpha[j]))?;
         if alpha[tip] <= SNOW_DISCARD_ALPHA {
             return None;
@@ -413,9 +442,22 @@ impl<'a> Faces<'a> {
         } else {
             p[(sweep - 1) % 3].lerp(center, 0.125)
         };
-        if (point - eye).length_squared() > reach * reach {
-            let nearest = closest_point(p, eye)?;
-            point = nearest.lerp(center, f32::EPSILON.sqrt());
+        let partially_discarded = alpha.iter().any(|a| *a <= SNOW_DISCARD_ALPHA);
+        if (point - eye).length_squared() > reach * reach
+            || partially_discarded
+                && interpolated_alpha(p, alpha, point).is_none_or(|a| a <= SNOW_DISCARD_ALPHA)
+        {
+            // The nearest point on a clipped triangle can be entirely bare.
+            // Intersect its linear shader-alpha half-plane instead, then aim
+            // at a point within that surviving fragment. No shader value is
+            // accepted as frost evidence: the actual E245 ray and confirmed
+            // E281 continuous coverage still decide whether to publish.
+            let (nearest, interior) = if partially_discarded {
+                nearest_visible_fragment(p, alpha, eye)?
+            } else {
+                (closest_point(p, eye)?, center)
+            };
+            point = nearest.lerp(interior, f32::EPSILON.sqrt());
             if (point - eye).length_squared() > reach * reach {
                 point = nearest;
             }
@@ -433,6 +475,63 @@ impl<'a> Faces<'a> {
             edge,
         })
     }
+}
+
+/// Linear alpha interpolation for proposals, not a visibility witness.
+fn interpolated_alpha(p: [Vec3; 3], alpha: [f32; 3], point: Vec3) -> Option<f32> {
+    let [a, b, c] = p.map(|v| v.as_dvec3());
+    let u = b - a;
+    let v = c - a;
+    let q = point.as_dvec3() - a;
+    let uu = u.dot(u);
+    let uv = u.dot(v);
+    let vv = v.dot(v);
+    let determinant = uu * vv - uv * uv;
+    if !(determinant > 0.) || !determinant.is_finite() {
+        return None;
+    }
+    let y = (vv * q.dot(u) - uv * q.dot(v)) / determinant;
+    let z = (uu * q.dot(v) - uv * q.dot(u)) / determinant;
+    let value = f64::from(alpha[0]) * (1. - y - z)
+        + f64::from(alpha[1]) * y + f64::from(alpha[2]) * z;
+    value.is_finite().then_some(value as f32)
+}
+
+/// Clip a triangle against the scalar discard plane. Use the first
+/// representable positive alpha, not a broader tolerance which could hide
+/// a tiny reachable sliver. The caller attempts a tiny inward nudge.
+/// At most four vertices and two projections, both on the stack.
+fn nearest_visible_fragment(
+    p: [Vec3; 3], alpha: [f32; 3], eye: Vec3,
+) -> Option<(Vec3, Vec3)> {
+    let peak = alpha.into_iter().fold(0., f32::max);
+    if peak <= SNOW_DISCARD_ALPHA { return None; }
+    let threshold = f32::from_bits(SNOW_DISCARD_ALPHA.to_bits() + 1);
+    let mut polygon = [Vec3::ZERO; 4];
+    let mut len = 0;
+    for i in 0..3 {
+        let j = (i + 1) % 3;
+        let inside = alpha[i] >= threshold;
+        if inside {
+            polygon[len] = p[i];
+            len += 1;
+        }
+        if inside != (alpha[j] >= threshold) {
+            let t = (threshold - alpha[i]) / (alpha[j] - alpha[i]);
+            polygon[len] = p[i].lerp(p[j], t.clamp(0., 1.));
+            len += 1;
+        }
+    }
+    if len == 0 { return None; }
+    let center = polygon[..len].iter().copied().sum::<Vec3>() / len as f32;
+    let nearest = (1..len.saturating_sub(1))
+        .filter_map(|i| closest_point([polygon[0], polygon[i], polygon[i + 1]], eye))
+        .filter(|p| p.is_finite())
+        .min_by(|p, q| p.distance_squared(eye).total_cmp(&q.distance_squared(eye)))
+        // If a one-ULP surviving tip collapses numerically, retain it as a
+        // proposal. The canonical first-contact picker still has the last word.
+        .unwrap_or(center);
+    Some((nearest, center))
 }
 
 /// Projection onto a triangle in the live local frame; used only to choose
@@ -712,6 +811,7 @@ impl ObjectScan {
                             },
                             geometry: hit.geometry,
                             mesh: mesh.0.id(),
+                            publication: geometry_publication(world, hit.geometry.mesh),
                             checked_at: step,
                         };
                         self.record(found);

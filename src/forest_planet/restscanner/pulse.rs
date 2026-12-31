@@ -71,6 +71,7 @@ impl Echo {
         quiet: bool,
         settled: bool,
         limited: bool,
+        objects_ready: bool,
         order: crate::restscanner::survey::Order,
         local: bool,
         map: Option<String>,
@@ -130,11 +131,17 @@ impl Echo {
             echo.text = if limited {
                 l.text("Bereich verkleinern", "Narrow search area")
             } else if order == crate::restscanner::survey::Order::Objects {
-                l.text("Kein Objektkontakt", "No object contact")
+                if objects_ready {
+                    l.text("Kein bestätigter Kontakt", "No verified contact")
+                } else {
+                    l.text("Objektprüfung offen", "Object checks pending")
+                }
             } else if !settled {
                 l.text("Suche läuft …", "Scanning …")
+            } else if local && !objects_ready {
+                l.text("Kein Bodenfund · Objekte offen", "No ground match · Objects pending")
             } else {
-                l.text("Kein Treffer im Fenster", "No match in range")
+                l.text("Kein bestätigter Fund", "No verified match")
             }
             .into();
         }

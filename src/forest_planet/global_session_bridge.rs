@@ -1154,6 +1154,8 @@ pub struct GlobalSessionBridge {
     station_solo_seated:bool,
     external_robot_orders: BTreeSet<u32>,
     authority_started: bool,
+    // One-use native entrance setup, armed exclusively in fresh constructors.
+    fresh_homebase_entrance: Option<DVec3>,
     legacy_checkpoint_resume: bool,
     // Explicit direct-tool Compact authority profile, Solo or V12 network.
     // None is every original historical/extended construction.
@@ -1224,6 +1226,7 @@ impl GlobalSessionBridge {
             station_solo_seated:false,
             external_robot_orders: BTreeSet::new(),
             authority_started: false,
+            fresh_homebase_entrance: None,
             legacy_checkpoint_resume: false,
             compact_tool_only_profile:None,
             hd_sandbox_scene:None,hd_network_lifetime:None,hd_network_released:false,hd_combined_station_rebind:None,
@@ -1274,7 +1277,7 @@ impl GlobalSessionBridge {
         // Actual unique lifetime identity only, no socket or network owner.
         let world=crate::preview_coop::fresh_world(digest)?;
         let mut bridge=Self::new(start,runtime,SessionAuthority::Solo{frost,economy,story,marks:GlobalObjectMarks::default()});
-        bridge.hd_sandbox_scene=Some(HdSandboxScene{world,homebase,tree_profile});Ok(bridge)
+        bridge.hd_sandbox_scene=Some(HdSandboxScene{world,homebase,tree_profile});bridge.fresh_homebase_entrance=Some(start.spawn.direction);Ok(bridge)
     }
     pub(crate) fn hd_sandbox_world(&self)->Option<WorldIdentity>{self.hd_sandbox_scene.as_ref().map(|s|s.world)}
     pub(crate) fn hd_sandbox_homebase_selection(&self)->Option<&[u8]>{self.hd_sandbox_scene.as_ref().map(|s|s.homebase.as_slice())}
@@ -1546,6 +1549,7 @@ impl GlobalSessionBridge {
         let time=identity.world_time_enabled().then(||GlobalWorldTime::fresh(world.profile)).transpose().map_err(str::to_string)?;
         let mut bridge=Self::new(start,runtime,SessionAuthority::Solo{frost,economy,story,marks:GlobalObjectMarks::default()});
         bridge.install_extended_owner(world,identity,time)?;
+        bridge.fresh_homebase_entrance=Some(start.spawn.direction);
         Ok(bridge)
     }
     /// Explicit new storage selection of the same actual extended Solo
@@ -1566,6 +1570,7 @@ impl GlobalSessionBridge {
         let time=identity.world_time_enabled().then(||GlobalWorldTime::fresh(world.profile)).transpose().map_err(str::to_string)?;
         let mut bridge=Self::new(start,runtime,SessionAuthority::Solo{frost,economy,story,marks:if identity.paged_ground_selected(){GlobalObjectMarks::new_paged()}else{GlobalObjectMarks::default()}});
         bridge.install_extended_owner(world,identity,time)?;
+        bridge.fresh_homebase_entrance=Some(start.spawn.direction);
         Ok(bridge)
     }
     pub(crate) fn fresh_extended_host_scoped(
@@ -1591,6 +1596,7 @@ impl GlobalSessionBridge {
         let host=GlobalCoopHost::bind_fresh_scoped(address,network,start.profile,start.terrain,frost,economy,scope)?;
         let mut bridge=Self::new(start,runtime,SessionAuthority::Host{host,story,marks:GlobalObjectMarks::default()});
         bridge.install_extended_owner(world,identity,time)?;
+        bridge.fresh_homebase_entrance=Some(start.spawn.direction);
         Ok(bridge)
     }
     /// Explicit non-HD compact-network Extended Host. The opaque selected
@@ -1625,6 +1631,7 @@ impl GlobalSessionBridge {
             else{GlobalCoopHost::bind_fresh_scoped(address,network,start.profile,start.terrain,frost,economy,scope)?};
         let mut bridge=Self::new(start,runtime,SessionAuthority::Host{host,story,marks:if identity.paged_ground_selected(){GlobalObjectMarks::new_paged()}else{GlobalObjectMarks::default()}});
         bridge.install_extended_owner(world,identity,time)?;
+        bridge.fresh_homebase_entrance=Some(start.spawn.direction);
         Ok(bridge)
     }
     /// Consume actual schema-3 validated detached core only; native owner
@@ -2727,6 +2734,46 @@ impl GlobalSessionBridge {
             }
         }
         Ok(result)
+    }
+    /// Native selected original Homebase entrance, before its first tick.
+    /// Existing checkpoint/peer constructors never arm this lease. The
+    /// historic layout anchor remains the frozen world/plan identity. The
+    /// native caller has already checked the actual selected owner readback.
+    pub(crate) fn place_fresh_homebase_entrance(&mut self,terrain:&ForestTerrain,layout:&ForestLayout,
+        plan:&NormalHomebasePlan)->Result<bool,String>{
+        let Some(original_spawn)=self.fresh_homebase_entrance else{return Ok(false);};
+        if self.authority_started||self.fault.is_some()||self.role()==SessionRole::Guest
+            ||!plan.matches_spawn(terrain,layout,original_spawn){
+            return Err("fresh Homebase entrance requires exact initial selected world and no gameplay".into());}
+        let plan_bytes=plan.frozen_selection_bytes();
+        if self.hd_network_scene_selection().is_some_and(|(_,bytes,_)|bytes!=plan_bytes.as_slice())
+            ||self.hd_sandbox_homebase_selection().is_some_and(|bytes|bytes!=plan_bytes.as_slice()){
+            return Err("fresh Homebase entrance disagrees with frozen native identity".into());}
+        if self.surface().is_none_or(|f|f.stored_tiles()!=0)||self.economy().is_none_or(|e|e.area()!=0.){
+            return Err("fresh Homebase entrance cannot modify a played authority".into());}
+        // Spawn immediately outside the proven original access ramp, not at
+        // the centre of its roof or on a fake elevated floor. The actual
+        // support is installed atomically only by the native visible scene.
+        // The detached support below only verifies the selected candidate.
+        let mut support=WorldSupport::default();
+        support.install_normal_homebase(terrain,layout,plan)?;
+        let toe=*plan.access_ground().first().ok_or("selected Homebase access missing")?;
+        for &ground in plan.access_ground().iter().skip(1){
+            let distance=ground.distance(toe);
+            if !(0.65..=4.0).contains(&distance){continue;}
+            let Some(direction)=ground.try_normalize()else{continue;};
+            if terrain.ground_position(direction).is_none_or(|p|p.distance(ground)>0.001){continue;}
+            let heading=toe-direction*toe.dot(direction);
+            let Ok(runtime)=GlobalGameplayRuntime::new(terrain,&support,direction,heading,-0.07,
+                *self.runtime.settings(),self.runtime.snow_depth_m())else{continue;};
+            let foot=runtime.movement().foot_body();
+            if foot.distance(ground)>0.06||support.blocked(foot)
+                ||runtime.standing_ground_eye_height(terrain,&support,&mut |_,_|false).is_none(){continue;}
+            self.runtime=runtime;
+            self.fresh_homebase_entrance=None;
+            return Ok(true);
+        }
+        Err("selected original Homebase has no verified dry entrance body".into())
     }
     /// Dismount/recall installs one actual grounded same-planet foot runtime.
     /// Validation uses zero-dt movement-only check; no extra owner simulation,

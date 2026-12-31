@@ -963,3 +963,47 @@ graph_face_side = 128
 village_count = 120
 additional_links = 16
 vegetation_subdivisions = 11
+
+# E330-E339 Waldplanet: Bewohner, Haustiere, Voegel und Wildtiere. Reine
+# Atmosphaere: keine Waerme, kein Geld, kein Fortschritt, nichts im Spielstand.
+[waldleben]
+rueckkehr_unbeobachtet_s = 0.8       # So lange sieht durchgehend niemand den Platz, bevor jemand heimkehrt.
+flucht_verdeckt_s = 0.25             # Volle Verdeckung fuer alle Spieler, bevor ein gefluechtetes Tier fort ist.
+flucht_pause_s = 240.0               # Danach bleibt der Platz leer.
+laengstes_bild_s = 0.1               # Ein laengerer Ruckler zaehlt nicht als unbeobachtet.
+sichtrand_grad = 12.0                # Reserve um das Bild fuer schnelle Drehungen.
+fremde_sicht_halbwinkel_grad = 100.0 # Mitspieler im Netz: Bildformat unbekannt, daher weit angenommen.
+sichtraster = 5                      # Proben je Seite der Huelle, je Bild verschoben.
+pruefungen_pro_bild = 2
+schatten_max_m = 12.0
+vorladen_m = 90.0
+entladen_m = 130.0
+hoechstens_bewohner = 26             # Bewohner, Haustiere, Voegel und Feuer zusammen.
+hoechstens_wildtiere = 6
+taubreite_m = 1.2                    # Freier Boden rund um jeden Platz.
+feuer_lumen = 60000.0
+feuer_reichweite_m = 11.0
+
+[waldleben.fuchs]
+aufmerken_m = 15.0
+flucht_m = 9.0
+schreck_s = 0.7
+tempo_m_pro_s = 6.2
+wendung_grad_pro_s = 260.0
+ausdauer_m = 55.0
+
+[waldleben.hase]
+aufmerken_m = 12.0
+flucht_m = 7.0
+schreck_s = 0.45
+tempo_m_pro_s = 7.0
+wendung_grad_pro_s = 380.0
+ausdauer_m = 45.0
+
+[waldleben.reh]
+aufmerken_m = 22.0
+flucht_m = 14.0
+schreck_s = 0.9
+tempo_m_pro_s = 7.5
+wendung_grad_pro_s = 190.0
+ausdauer_m = 75.0

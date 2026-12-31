@@ -183,7 +183,7 @@ def selected(path, *, fieldbook=False, weather=False, gas_generator=False):
             extension == ".png"
             and path.startswith(("art/claude-cozy/texturen/", "art/claude-cozy/effekte/"))
             and "/review/" not in path
-        )
+        ) or (extension == ".wav" and path.startswith("art/claude-cozy/village_life/klang/"))
     if path.startswith("assets/forest/desert/"):
         return path in DESERT_MODELS
     if path == RIPARIAN_SOURCE:
