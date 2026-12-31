@@ -13,7 +13,7 @@ Die folgenden 14 tatsächlichen IDs stammen aus `src/forest_planet/preview_econo
 | 03 | feuerstock | Zwei eigenständige Gegenstände: unregelmäßig cremefarben gebänderter Stein mit Gürtel/Metallschnalle, dunkler geschwungener Stahl mit oranger Rolle | Einzelprüfung bestanden |
 | 04 | atem | Kein gehaltenes Objekt, echte Winterfigur im Profil mit sichtbarer weiß-blauer Atemwolke | Einzelprüfung bestanden |
 | 05 | bunsenbrenner | gedrungene Creme-/Goldform, bernsteinfarbene Flasche, brauner Griff und rote Schlaufe | Einzelprüfung bestanden |
-| 06 | unkrautbrenner | langer schlanker Stab, flacher orange eingefasster Kopf, grüne Form und brauner Griff | offen |
+| 06 | unkrautbrenner | langer schlanker Stab, flacher orange eingefasster Kopf, grüne Form und brauner Griff | Einzelprüfung bestanden |
 | 07 | doppel_unkrautbrenner | zwei orange eingefasste Köpfe, Y-förmiger grauer Rahmen, doppelte türkise Zylinder auf gelbem Träger | offen |
 | 08 | flammenwerfer | rot-orange gerundete Kapsel, großer Kupfertrichter, Goldakzente und cremefarbene Finnen | offen |
 | 09 | grosser_flammenwerfer | großer türkiser Kessel, Messingringe, großer silberner Trichter mit orangefarbenem Rand | offen |
@@ -42,3 +42,5 @@ Sonderreferenzen: Atem aus `art/claude-cozy/figur/review/kopf.jpg` und echter At
 **Einzelprüfung 04 - Atem/Hauch:** Reale Figurenreferenz `art/claude-cozy/figur/review/kopf.jpg` und echte Atemwolke `docs/abnahme/global-materials/breath-000.png`; einzelne Illustration durch Doti gegen Jans bestätigten Stil visuell geprüft. Normierter Master 1254² RGBA, SHA-256 `9c08e64984cd0e32d67b585d51b4639a82869b5bb2f2be6521d754ee25f7bc49`; unnormalisierter Originalbildstand separat gesichert, SHA-256 `4f68bb805d8e801f3785d185bb2b35d3f132f7e1c1f09fe284c6b6bab60e8e80`. Alle drei Laufzeitraster proportional aus dem freigegebenen Master; keine pauschale Bankfreigabe.
 
 **Einzelprüfung 05 - Bunsenbrenner:** Originalmodell `art/werkzeuge/bunsenbrenner/vorschau.jpg`; einzelne Illustration durch Doti gegen Jans bestätigten Stil visuell geprüft. Normierter Master 1254² RGBA, SHA-256 `fef0db0f72fe073ecc917078ccb1894547e05d95254ca339f1d29265b0285a1e`; unnormalisierter Originalbildstand separat gesichert, SHA-256 `7c9a49f543a093cdc56669bc50c1e43db210796e0f0817ac7fc1e2423e65a7c8`. Alle drei Laufzeitraster proportional aus dem freigegebenen Master; keine pauschale Bankfreigabe.
+
+**Einzelprüfung 06 - Unkrautbrenner:** Originalmodell `art/werkzeuge/unkrautbrenner/vorschau.jpg`; einzelne Illustration durch Doti gegen Jans bestätigten Stil visuell geprüft. Normierter Master 1254² RGBA, SHA-256 `4bf40560a7c521e41e7f7facffab6277e1194a87b8f899f3af6e6427bbd1f396`; unnormalisierter Originalbildstand separat gesichert, SHA-256 `1ffe57854e761e45169f8b0d10cd055e88dd8cd507858ed6de9e28228eda1b41`. Alle drei Laufzeitraster proportional aus dem freigegebenen Master; keine pauschale Bankfreigabe.
