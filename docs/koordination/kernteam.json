@@ -2071,6 +2071,30 @@
       "text": "Current E353 c1b5c983 linked E343. Existing ticket CLI fails before E353 due actual UTF8 mojibake title tokens in E345 E346 E347 E348 E350 E351 E352; E353 own header/link/acyclic graph manually verified. Please normalize only your existing malformed header prefix to actual U+00B7 and any demonstrably encoding-broken contents, keep scope/status, then re-run tickets.py. No external files changed by us.",
       "commit": null,
       "at": "2026-12-31T18:52:31+00:00"
+    },
+    {
+      "id": "kernteam-3315f114b9ce",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Verified actual current HD fleet stage 821 files both verifiers green, isolated 500k, native Small V1 start on exact 7613b688 Exit101 BEFORE window: NormalHomebasePlan::place no site, witnesses=7732 ground6315/access973/wings444/vegetation0. Exact actual failure E289; V2 Medium also failed 8800 ground7007/access1487/wings306. Homebase specific diagnostic underway, no false fleet/native progress. V2 layout targeted 55/55 routes in 11 known failed sites now green, full rerun pending. No user test started for these until actual accepted.",
+      "commit": null,
+      "at": "2026-12-31T18:59:05+00:00"
+    },
+    {
+      "id": "kernteam-19759f856b34",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse leaves PC running and authorizes fully using his PC after queue for native/game/Koop/save/performance QA and fixes. No extra load on Jan PC. Root will keep own slots, exact proof and no destructive actions. Please coordinate pending narrow handbacks to unblock actual interface/detail alignment.",
+      "commit": null,
+      "at": "2026-12-31T19:00:39+00:00"
+    },
+    {
+      "id": "kernteam-9e8cca8c07ac",
+      "to": "doti",
+      "kind": "notice",
+      "text": "V2 Medium global exact StableAccess Base candidate actual physics and raw vegetation reservation success39 IDs, actual RoadId78108275263297 but strict original paid wing markers false; shallow grade range workshop [-.3726,+.6323], hangar[-.3062,+.5065]. Prepare real V2 bounded foundation, no lowering support tolerances; core Bootstrap slot6 also uses previously reserved WORLD-FLEET-PRODUCT-CORE fleet/mod.rs+service.rs for true access road binding. V1 unchanged. Native check f5c9e4b0 Exit0 four targets; CPU suite 172 passed, 2 failed/1 ignored, asset-root missing fixture rerun PASS (173 passed, actual one Homebase gate still failed).",
+      "commit": null,
+      "at": "2026-12-31T19:09:08+00:00"
     }
   ],
   "claims": [
@@ -2372,14 +2396,14 @@
     },
     {
       "task": "PERF-SNOW-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "Source ready, exact contour and adaptive geometry regressions added; central native/CPU tests pending",
-      "updated": "2026-12-31T17:53:16+00:00"
+      "note": "a8e39281 verified 21/21, strict visual interior -2.83% triangles; next opt-in slightly larger visual-only error A/B proof, exact zero contour and canonical Frost remain",
+      "updated": "2026-12-31T19:09:06+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
@@ -2404,8 +2428,8 @@
         "src/forest_planet/global_decor_lod_fade.rs",
         "docs/abnahme/performance-sprint/culling.md"
       ],
-      "note": "3bec9b33 pushed, 2/2 standalone and 85.5% fewer synthetic ranking compares; actual frustum/occlusion experiment pending",
-      "updated": "2026-12-31T17:53:20+00:00"
+      "note": "d6427518 + a64e9907 pushed, real V2 hidden group render/support commit path, native runtime/frost gate pending Doti handback",
+      "updated": "2026-12-31T19:09:03+00:00"
     },
     {
       "task": "PERF-LIFE-CORE",
@@ -2488,14 +2512,14 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "48ae5a85 pushed exact baseline correlation (Hauch per-frame stalls 485/634ms, CPU snow build 333/488ms), candidate underway",
-      "updated": "2026-12-31T18:03:35+00:00"
+      "note": "95a220d2 Trace analyser 20/20 tools; implement opt-in real frame/pulse correlation marker API for E353, no trace build yet",
+      "updated": "2026-12-31T19:05:11+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
@@ -2606,28 +2630,28 @@
     },
     {
       "task": "WORLD-LARGE-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "assets/world_design/planet_large.toml",
         "docs/world-design/large.md",
         "tools/world_design/large/"
       ],
-      "note": "Actual full 6+24+120 V2 placement audit with single lightweight CPU witness, no GPU",
-      "updated": "2026-12-31T18:43:38+00:00"
+      "note": "c92fea24 actual full same sphere retest f5c9e4b0: 750/750 dense physical routes vs736, 14 fixed, all IDs same, 150 villages, 3/3 atlas, native gates open",
+      "updated": "2026-12-31T19:05:09+00:00"
     },
     {
       "task": "WORLD-VILLAGE-LAYOUT-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_world_placements.rs",
         "src/forest_planet/preview_building_data.rs",
         "src/forest_planet/world_design/village_layout.rs",
         "docs/world-design/village-layout.md"
       ],
-      "note": "Full actual 150 V2 sites revealed 14/750 entry route failures; fix actual placement selection against current 5cm support/step path, no relaxed stair/collision rules",
-      "updated": "2026-12-31T18:52:28+00:00"
+      "note": "773eb547 integrated f5c9e4b0; 55/55 actual route checks in 11 formerly failing sites, max0.223734m <0.25, no lowered physical gates; complete sphere rerun pending",
+      "updated": "2026-12-31T18:59:00+00:00"
     },
     {
       "task": "WORLD-VILLAGE-DECOR-CORE",
@@ -2673,16 +2697,16 @@
     },
     {
       "task": "WORLD-RECIPE-COMPAT-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/planet_size.rs",
         "src/forest_planet/terrain.rs",
         "src/forest_planet/global_save_adapter.rs",
         "docs/world-design/recipe-compat.md"
       ],
-      "note": "Combined V2 exact projected digest and startup/save/guest recipe contract CPU QA; no default activation",
-      "updated": "2026-12-31T18:43:35+00:00"
+      "note": "1bc6babc integrated candidate 6f04f4e5; exact V1 projection for actual support+homebase and 2 combined direct source checks; native cross-version remains open",
+      "updated": "2026-12-31T18:57:04+00:00"
     },
     {
       "task": "WORLD-HOMEBASE-V2-CORE",
@@ -2697,26 +2721,61 @@
     },
     {
       "task": "WORLD-DETAIL-SUPPORT-CORE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_world_support.rs",
         "src/forest_planet/world_design/village_support.rs",
         "docs/world-design/detail-support.md"
       ],
-      "note": "Actual original part collision/support adapter in WorldSupport, explicit V2 only, no duplicate renderer or invented access",
-      "updated": "2026-12-31T18:43:42+00:00"
+      "note": "b10c6568 integrated candidate 6f04f4e5; 2/2 CPU and six real resident fixture tests; native stream/frost/scene gate awaits handoff",
+      "updated": "2026-12-31T18:57:09+00:00"
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/world_design/fleet/",
         "docs/world-design/fleet-launch.md"
       ],
-      "note": "Prepare repeatable native current original fleet Solo profile launcher and verified existing HD asset stage, fresh private slot, no test during user play",
-      "updated": "2026-12-31T18:43:45+00:00"
+      "note": "Actual private path launcher corrected, 9/9 Python, native Exit101 actual physical Homebase; preparing world bootstrap compatibility on separate scope",
+      "updated": "2026-12-31T19:05:12+00:00"
+    },
+    {
+      "task": "WORLD-V2-INVITE-CORE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_size_invite.rs",
+        "docs/world-design/v2-invite.md"
+      ],
+      "note": "Exact explicit V2 profile hint decode and matching frozen V1 preservation, actual private token not exposed, no V2 network activation yet",
+      "updated": "2026-12-31T19:05:14+00:00"
+    },
+    {
+      "task": "WORLD-V2-BOOTSTRAP-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_station_activation.rs",
+        "docs/world-design/v2-bootstrap.md"
+      ],
+      "note": "Explicit new V2 standalone actual Homebase/yard and selected/fresh slot bootstrap, no default enable/old save migration; coordinate root central entry and exact physical proof",
+      "updated": "2026-12-31T19:05:16+00:00"
+    },
+    {
+      "task": "WORLD-STATION-FOOTINGS-CORE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_station_contact.rs",
+        "src/forest_planet/world_design/station_foundations.rs",
+        "docs/world-design/station-foundations.md"
+      ],
+      "note": "Explicit V2-only real bounded shallow terrain-adaptive workshop/hangar foundation and collision geometry for measured global Medium site, source verified and no tolerance bypass. Native render/support binding separately",
+      "updated": "2026-12-31T19:09:04+00:00"
     }
   ],
   "acks": [
@@ -2938,5 +2997,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T18:52:32+00:00"
+  "reported_at": "2026-12-31T19:09:09+00:00"
 }
