@@ -2564,15 +2564,15 @@
     },
     {
       "task": "PERF-BUILDING-FROST-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 5,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_frost_scene.rs",
         "src/forest_planet/global_building_frost_deform.rs",
         "docs/abnahme/performance-sprint/building-frost.md"
       ],
-      "note": "bc863610 pushed; source avoids N per-vertex ECS revalidation and repeated roof support; bundled test pending",
-      "updated": "2026-12-31T17:58:45+00:00"
+      "note": "Exact diagnostic object-frost 97.521 and 88.659ms, zero building reads/roofs. Instrument actual global frost scene preflight/caps/building reads and deform/coating phases opt-in only, identify safe exact duplicate work within own paths. No change shared Doti global_object_frost or vegetation agent files; no full Cargo/GPU.",
+      "updated": "2026-12-31T23:36:44+00:00"
     },
     {
       "task": "PERF-ASSET-COST-AUDIT",
@@ -3207,5 +3207,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T23:35:20+00:00"
+  "reported_at": "2026-12-31T23:36:46+00:00"
 }
