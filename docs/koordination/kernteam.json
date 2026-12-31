@@ -2523,15 +2523,15 @@
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_snow_async.rs",
         "docs/abnahme/performance-sprint/async-snow.md"
       ],
-      "note": "Actual optional E353 causal pulse→real receipt frontiers→async enqueue/worker/current publication markers in existing central source. No Doti work_plan/interface edits, no default overhead or altered authority",
-      "updated": "2026-12-31T19:10:55+00:00"
+      "note": "4abd22f7 pushed: real causal trace input receipt worker publication; 2/2 focused Rust and 22/22 analyzer, native profiling still open",
+      "updated": "2026-12-31T19:20:13+00:00"
     },
     {
       "task": "PERF-LIVING-NATURE-MOTION",
@@ -2798,6 +2798,18 @@
       ],
       "note": "Actual measured Medium V2 global plan plus original station assets fixture for independent real foundation and native geometry support proof; no GPU or second owner",
       "updated": "2026-12-31T19:14:36+00:00"
+    },
+    {
+      "task": "E353-BUILD-CORE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "Cargo.toml",
+        "Cargo.lock",
+        "docs/abnahme/E353.md"
+      ],
+      "note": "Separate optional Bevy Chrome trace feature and exact dependency lock, metadata-only; no parallel Cargo compilation",
+      "updated": "2026-12-31T19:20:15+00:00"
     }
   ],
   "acks": [
@@ -3019,5 +3031,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T19:14:38+00:00"
+  "reported_at": "2026-12-31T19:20:16+00:00"
 }
