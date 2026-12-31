@@ -1407,6 +1407,14 @@
       "text": "Final source wave 0544c692 on Main, all six slots frozen. E289 source codefertig via new selected PagedSolo/Host/LocalSplit, FRPGF/FRPGOB/FRPAGE01 same-cut 256KiB, bound V23 quote/ACK/physical purchase, actual autonomous covered robot work and independent P2 foot observers/rejoin. Paged candidate explicit slot/flag and E271 actual cohort readback; see docs/abnahme/E249-final-paged-handoff.md and E250 deferred list. 58/58 Rust syntax only, PowerShell AST 0, no Cargo/GPU/native on Jan PC. Product approval None; actual Cozy selector invocation/bin/packaging, mobile robot power, paid Station wings with active peer, local/remote independent Fleet/Jetpack and P2 persisted pose remain implementation gates. Reserve desired paths before fixes, no more Doti write work. Group native test and six cohort rows on your PC; do not mark overall PASS.",
       "commit": "0544c692",
       "at": "2026-12-30T11:03:15+00:00"
+    },
+    {
+      "id": "doti-8794da40d875",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Jan 31.12. Playtest: E341 Ladebildschirm, E342 dringend kanonisch bezahlte Objektflaechen inklusive Gesamtnenner, E343 Microstutter + zeitliche Schmelzinterpolation (2 statische Audits am 90e36bf5; besonders O(V*S) road_near, O(T*R*log T) Rangsuche, 6 synchrone Versuche/Frame und Objektmarken-Vollscans), E344 freie VSync/FPS-Slider. aab4dad8 auf Main; E250 bindet alle vier. Keine produktive Quellaenderung und keine konkurrierende native QA auf Jan-PC. Bitte Scope und Reihenfolge mit laufender E247/HD-Integration koordinieren, E342 dringend priorisieren.",
+      "commit": "aab4dad8",
+      "at": "2026-12-31T11:52:22+00:00"
     }
   ],
   "claims": [
@@ -2079,5 +2087,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-30T11:03:16+00:00"
+  "reported_at": "2026-12-31T11:52:23+00:00"
 }
