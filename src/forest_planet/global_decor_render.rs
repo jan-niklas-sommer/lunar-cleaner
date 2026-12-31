@@ -351,6 +351,10 @@ struct Record {
 #[derive(Resource, Default)]
 pub struct GlobalDecorRender {
     records: BTreeMap<DecorId, Record>,
+    // Only hidden replacements require readiness polling. Preserve DecorId
+    // ordering and keep active render visibility entirely Bevy-owned.
+    pending_ids: BTreeSet<DecorId>,
+    visible_roots: usize,
     frame: Option<LocalFrame>,
 }
 struct Plan {
@@ -369,6 +373,7 @@ impl Plan {
         terrain: &ForestTerrain,
         step: &mut impl FnMut(&mut World, DecorStepGeometry) -> Result<DecorStepVisual, String>,
         road: &mut impl FnMut(&mut World, &RoadSegment, DecorLod) -> Result<RoadVisual, String>,
+        build_steps: bool,
     ) -> Result<Self, String> {
         let mut p = Self {
             resident: r.clone(),
@@ -404,8 +409,13 @@ impl Plan {
                 p.doors = b.door_openings().collect();
                 for a in b.approach.iter().map(|s| s.bounds) {
                     let g = DecorStepGeometry::new(a)?;
-                    let visual = step(world, g)?;
-                    p.steps.push((g, visual));
+                    // Steps belong to the immutable root, not to an LOD.
+                    // Recreating their meshes during a LOD switch did not
+                    // publish those meshes at all, but still allocated them.
+                    if build_steps {
+                        let visual = step(world, g)?;
+                        p.steps.push((g, visual));
+                    }
                 }
                 let (a, f) = building_paths(b.model, r.lod);
                 p.paths = Some((a, Some(f)));
@@ -511,6 +521,10 @@ fn descendants(world: &World, root: Entity) -> Vec<Entity> {
     out
 }
 fn open_doors(world: &mut World, root: Entity, doors: &[DoorOpening]) {
+    // Every vegetation scene has no doors; avoid its full scene-tree walk.
+    if doors.is_empty() {
+        return;
+    }
     for e in descendants(world, root) {
         let angle = world.get::<Name>(e).and_then(|n| {
             doors
@@ -573,25 +587,23 @@ impl GlobalDecorRender {
             pending_frost: r.pending.and_then(|p| p.frost),
         })
     }
+    // Scene readiness, not camera visibility: collision/Koop callers use this
+    // counter even while the owning object is behind the view frustum.
     pub fn visible_count(&self) -> usize {
-        self.records
-            .values()
-            .filter(|r| r.active.is_some() || r.road.is_some())
-            .count()
+        self.visible_roots
     }
     pub fn active_count(&self) -> usize {
         self.records.len()
     }
     pub fn pending_count(&self) -> usize {
-        self.records
-            .values()
-            .filter(|r| r.pending.is_some())
-            .count()
+        self.pending_ids.len()
     }
     pub fn clear(&mut self, world: &mut World) {
         for (_, r) in std::mem::take(&mut self.records) {
             despawn(world, r.root);
         }
+        self.pending_ids.clear();
+        self.visible_roots = 0;
         self.frame = None;
     }
     /// Call from main-thread/exclusive system after loading/unloading exact
@@ -684,15 +696,18 @@ impl GlobalDecorRender {
         let additions = delta
             .added
             .iter()
-            .map(|p| Plan::new(world, p, support, terrain, step, road))
+            .map(|p| Plan::new(world, p, support, terrain, step, road, true))
             .collect::<Result<Vec<_>, _>>()?;
         let changes = delta
             .lod_changed
             .iter()
-            .map(|p| Plan::new(world, p, support, terrain, step, road))
+            .map(|p| Plan::new(world, p, support, terrain, step, road, false))
             .collect::<Result<Vec<_>, _>>()?;
         for id in &delta.removed {
-            despawn(world, self.records.remove(id).unwrap().root);
+            let removed = self.records.remove(id).unwrap();
+            self.pending_ids.remove(id);
+            self.visible_roots -= usize::from(removed.active.is_some() || removed.road.is_some());
+            despawn(world, removed.root);
         }
         for p in additions {
             let id = p.resident.id();
@@ -749,9 +764,11 @@ impl GlobalDecorRender {
             }
             if let Some(paths) = p.paths {
                 r.pending = Some(stage_pair(world, &r, paths, r.requested.lod, load));
+                self.pending_ids.insert(id);
             }
             if let Some(v) = p.road {
                 r.road = Some(spawn_road(world, base, v));
+                self.visible_roots += 1;
                 world
                     .entity_mut(root)
                     .insert(DecorCurrentLod(r.requested.lod));
@@ -759,16 +776,19 @@ impl GlobalDecorRender {
             self.records.insert(id, r);
         }
         for p in changes {
-            let r = self.records.get_mut(&p.resident.id()).unwrap();
+            let id = p.resident.id();
+            let r = self.records.get_mut(&id).unwrap();
             let lod = p.resident.lod;
             r.requested = p.resident;
             world.entity_mut(r.root).insert(DecorRequestedLod(lod));
             if let Some(paths) = p.paths {
                 if let Some(old) = r.pending.take() {
                     drop_pair(world, old);
+                    self.pending_ids.remove(&id);
                 }
                 if r.active.is_none_or(|a| a.lod != lod) {
                     r.pending = Some(stage_pair(world, r, paths, lod, load));
+                    self.pending_ids.insert(id);
                 }
             }
             if let Some(v) = p.road {
@@ -838,10 +858,18 @@ impl GlobalDecorRender {
         // queue and keep the original immediate atomic replacement.
         lod_fade::discard_unclaimed(world);
         let mut count = 0;
-        for r in self.records.values_mut() {
-            let Some(p) = r.pending else { continue };
+        let records = &mut self.records;
+        let visible_roots = &mut self.visible_roots;
+        // O(pending) only, including the steady state of zero pending roots.
+        // retain keeps iteration in DecorId order exactly as before.
+        self.pending_ids.retain(|id| {
+            let r = records.get_mut(id).expect("pending decor root index");
+            let p = r.pending.expect("pending decor pair index");
             if !ready(world, p.main) || p.frost.is_some_and(|f| !ready(world, f)) {
-                continue;
+                return true;
+            }
+            if r.active.is_none() && r.road.is_none() {
+                *visible_roots += 1;
             }
             open_doors(world, p.main, &r.doors);
             if let Some(f) = p.frost {
@@ -869,7 +897,8 @@ impl GlobalDecorRender {
             r.active = Some(p);
             r.pending = None;
             count += 1;
-        }
+            false
+        });
         count
     }
 }
@@ -1009,6 +1038,7 @@ mod tests {
         let frost = state.frost_slot(ids[0]).unwrap();
         let pending = state.records[&ids[0]].pending.unwrap();
         assert_eq!(state.pending_count(), 2);
+        assert_eq!(state.visible_count(), 1); // only road until both LOD pairs load
         assert_eq!(
             *world.get::<Visibility>(pending.main).unwrap(),
             Visibility::Hidden
@@ -1027,7 +1057,12 @@ mod tests {
             state.activate_with(&mut world, |_, e| e != pending.frost.unwrap()),
             1
         );
+        assert_eq!(state.visible_count(), 2);
+        assert_eq!(state.pending_count(), 1);
         assert_eq!(state.activate_with(&mut world, |_, _| true), 1);
+        assert_eq!(state.visible_count(), 3);
+        assert_eq!(state.pending_count(), 0);
+        assert_eq!(state.activate_with(&mut world, |_, _| panic!("steady root polled")), 0);
         assert!(
             world
                 .get::<Transform>(pivot)
@@ -1066,11 +1101,13 @@ mod tests {
                 &terrain,
                 frame2,
                 &mats,
-                &mut |_, g| Ok(DecorStepVisual::unit_cube(mats.cube.clone(), g)),
+                &mut |_, _| panic!("LOD switch must not allocate foundation step meshes"),
                 &mut road_factory,
                 &mut load,
             )
             .unwrap();
+        assert_eq!(state.visible_count(), 3);
+        assert_eq!(state.pending_count(), 2);
         assert_eq!(state.root(ids[0]), Some(roots[0]));
         assert_eq!(state.frost_slot(ids[0]), Some(frost));
         assert!(world.get_entity(pending.main).is_ok());
@@ -1169,6 +1206,11 @@ mod tests {
             )
             .unwrap();
         assert_eq!(state.active_count(), 0);
+        assert_eq!(state.visible_count(), 0);
+        assert_eq!(state.pending_count(), 0);
+        state.clear(&mut world);
+        assert_eq!(state.visible_count(), 0);
+        assert_eq!(state.pending_count(), 0);
         let live = world
             .query::<(Entity, Option<&Name>)>()
             .iter(&world)
