@@ -290,5 +290,5 @@ Erneute **native** Ladebildaufnahme mit tatsächlichen Zapfengrößen bleibt nö
 dies ist keine neue visuelle Abnahme. Separater erster leere Globusframe
 bewusst unverändert.
 
-## 01.01.2027 final native Ice-only asset fit 
+## 01.01.2027 final native Ice-only asset fit
 3959b136 normal exact SHA b6f32e08... Medium actual fresh start PASS Exit0/6631ms; actual final screenshot in autostart-approved-ring-v2-medium-3959b136-20270101-001642529132/loading-final-02.png (213843B) visually confirmed nine independent long/short gravity-down icicles, same approved ring, grass/snow/leaves/globe, 30-degree opening. First screenshot still blank globe (74289B); separate true renderer receipt pending, no first-frame art claim. User delivered final actual screenshot 00:24. This is native initial-start only, not full product package/save/fleet/Koop/audio acceptance.

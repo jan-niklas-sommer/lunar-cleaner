@@ -19,7 +19,7 @@ RAW=re.compile(r'\((true|false), Vec2\(('+NUM+r'), ('+NUM+r')\), (true|false)\)'
 BODY=re.compile(r'Some\(DVec3\(('+NUM+r'), ('+NUM+r'), ('+NUM+r')\)\)')
 VEC=re.compile(r'Some\(\[('+NUM+r'), ('+NUM+r'), ('+NUM+r')\]\)')
 RESULT=re.compile(r'ROAD_WALK RESULT sufficient=(true|false) reason=("(?:[^"\\]|\\.)*") frames=(\d+) distance_m=('+NUM+r') net_m=('+NUM+r') input_offered=(\d+) blocked=(\d+) gate_changes=(\d+) inactive_world_frames=(\d+) road_key_changes=(\d+) screenshot_completed=(\d+)(?: manual_frames=(\d+) manual_interaction=(true|false))? \(visual inspection pending\)')
-EXIT=re.compile(r'ROAD_WALK EXIT complete=(\d+) missing=(\d+)')
+EXIT=re.compile(r'ROAD_WALK EXIT complete=(\d+) missing=(\d+)(?: requested=(\d+) final_saved=(true|false))?')
 ROUTE=re.compile(r'ROAD_WALK actual_route road=(.+) access_points=(\d+) route_points=(\d+) road_length_m=('+NUM+r')')
 SHOT=re.compile(r'ROAD_WALK screenshot_complete frame=\d+ width=(\d+) height=(\d+) path=.+')
 
@@ -150,7 +150,7 @@ def summarize(rows):
 def native_witness(path):
     if not path.is_file():return {'status':'missing_native_log'}
     need(path.stat().st_size<=32*1024**2,'native log cap exceeded')
-    terminal=[];exits=[];route=[];shots=[];start=passive=script=0
+    terminal=[];exits=[];route=[];shots=[];start=passive=script=0;new_capture_schema=False
     with path.open(encoding='utf-8-sig',errors='strict') as f:
         for line in f:
             line=line.rstrip('\r\n')
@@ -160,10 +160,16 @@ def native_witness(path):
             if m:=RESULT.fullmatch(line):
                 terminal.append(dict(sufficient=boolean(m[1]),reason=json.loads(m[2]),frames=uint(m[3]),distance_m=number(m[4]),net_m=number(m[5]),input_offered=uint(m[6]),blocked=uint(m[7]),gate_changes=uint(m[8]),inactive_world_frames=uint(m[9]),road_key_changes=uint(m[10]),screenshot_completed=uint(m[11]),manual_frames=uint(m[12]) if m[12] is not None else None,manual_interaction=boolean(m[13]) if m[13] is not None else None))
             elif line.startswith('ROAD_WALK RESULT '):raise ValueError('unknown native walk result schema')
-            if m:=EXIT.fullmatch(line):exits.append(dict(complete=uint(m[1]),missing=uint(m[2])))
+            if m:=EXIT.fullmatch(line):
+                x=dict(complete=uint(m[1]),missing=uint(m[2]))
+                if m[3] is not None:x.update(requested=uint(m[3]),final_saved=boolean(m[4]))
+                exits.append(x)
+            elif line.startswith('ROAD_WALK EXIT '):raise ValueError('unknown/truncated native walk exit schema')
+            if line.startswith(('ROAD_WALK screenshot_requested ','ROAD_WALK screenshot_complete ')) and re.search(r' native_frame=\d+$',line):new_capture_schema=True
             if m:=ROUTE.fullmatch(line):route.append(dict(road=m[1],access_points=uint(m[2]),route_points=uint(m[3]),road_length_m=number(m[4])))
             if m:=SHOT.fullmatch(line):shots.append((uint(m[1]),uint(m[2])))
     need(len(terminal)<=1 and len(exits)<=1 and len(route)<=1 and max(start,passive,script)<=1,'duplicate native proof witness')
+    if new_capture_schema and exits:need('requested' in exits[0],'new native screenshot schema lacks requested/final_saved exit fields')
     return {'status':'terminal' if terminal else 'missing_terminal_result','result':terminal[0] if terminal else None,'exit':exits[0] if exits else None,'actual_start_intent':start==1,'passive_begin':passive==1,'auto_route_begin':script==1,'route':route[0] if route else None,'observed_screenshot_extents':sorted(set(shots))}
 
 
@@ -177,7 +183,7 @@ def run_report(path):
     need(t['frames']==len(rows) and abs(t['distance_m']-summary['distance_m'])<=.0006 and abs(t['net_m']-summary['net_m'])<=.0006,'terminal result and actual TSV body witness differ')
     keychanges=sum(a['bridge_key'] is not None and a['bridge_key']!=b['bridge_key'] for a,b in zip(rows,rows[1:]))
     need(t['input_offered']==summary['episode_counts']['walk_offered']['rows'] and t['inactive_world_frames']==summary['episode_counts']['world_camera_or_layer_missing']['rows'] and t['road_key_changes']==keychanges,'terminal counters differ from actual TSV')
-    out['automatic_comparison_eligible']=bool(t['sufficient'] and t['reason']=='actual scripted walk and multiple road keys observed' and t['manual_interaction'] is False and t['manual_frames']==0 and not rows[-1]['manual_interaction'] and native['actual_start_intent'] and native['passive_begin'] and native['auto_route_begin'] and native['route'] and native['exit'] and native['exit']['complete']>0 and native['exit']['missing']==0 and len(native['observed_screenshot_extents'])==1 and t['distance_m']>=20 and t['net_m']>=20 and t['input_offered']>=20 and keychanges>=2 and summary['episode_counts']['scripted_offer']['rows']>0 and summary['first_pose']['confirmed_body'] is not None)
+    out['automatic_comparison_eligible']=bool(t['sufficient'] and t['reason']=='actual scripted walk and multiple road keys observed' and t['manual_interaction'] is False and t['manual_frames']==0 and not rows[-1]['manual_interaction'] and native['actual_start_intent'] and native['passive_begin'] and native['auto_route_begin'] and native['route'] and native['exit'] and native['exit']['complete']>0 and native['exit']['missing']==0 and ('requested' not in native['exit'] or native['exit']['requested']==native['exit']['complete'] and native['exit']['final_saved'] is True) and len(native['observed_screenshot_extents'])==1 and t['distance_m']>=20 and t['net_m']>=20 and t['input_offered']>=20 and keychanges>=2 and summary['episode_counts']['scripted_offer']['rows']>0 and summary['first_pose']['confirmed_body'] is not None)
     return out
 
 
