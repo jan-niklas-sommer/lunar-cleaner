@@ -2095,6 +2095,14 @@
       "text": "V2 Medium global exact StableAccess Base candidate actual physics and raw vegetation reservation success39 IDs, actual RoadId78108275263297 but strict original paid wing markers false; shallow grade range workshop [-.3726,+.6323], hangar[-.3062,+.5065]. Prepare real V2 bounded foundation, no lowering support tolerances; core Bootstrap slot6 also uses previously reserved WORLD-FLEET-PRODUCT-CORE fleet/mod.rs+service.rs for true access road binding. V1 unchanged. Native check f5c9e4b0 Exit0 four targets; CPU suite 172 passed, 2 failed/1 ignored, asset-root missing fixture rerun PASS (173 passed, actual one Homebase gate still failed).",
       "commit": null,
       "at": "2026-12-31T19:09:08+00:00"
+    },
+    {
+      "id": "kernteam-ce997e0420cf",
+      "to": "doti",
+      "kind": "request",
+      "text": "20942cc5 audit: interface NativeMapFrame coherent() is also used for map/Guest intent so do NOT broaden it. Please release specifically forest_session_interface.rs or deliver narrow separate presentation_coherent_before_tick + hud_snapshot local scene_snow_usable (other gates strict). Audio independent own scope now reserved. Raw CSV loading intervals must remain in performance denominator. No edits to your scope until handback.",
+      "commit": "20942cc5",
+      "at": "2026-12-31T19:28:14+00:00"
     }
   ],
   "claims": [
@@ -2824,13 +2832,24 @@
     },
     {
       "task": "E353-HUD-AUDIT-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/performance-sprint/hud-causality-audit.md"
       ],
-      "note": "Read-only existing native UI/held-tool continuity audit and minimal safe hook proposal; Doti interface remains reserved, no code changes or extra compiler",
-      "updated": "2026-12-31T19:23:55+00:00"
+      "note": "20942cc5 pushed, actual static direct-Solo strict map HUD vs independent audio tool gate, raw CSV loading filter trap, no source changes",
+      "updated": "2026-12-31T19:28:10+00:00"
+    },
+    {
+      "task": "PERF-LOCAL-TOOL-CONTINUITY-CORE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_audio.rs",
+        "docs/abnahme/performance-sprint/local-tool-continuity.md"
+      ],
+      "note": "Narrow direct Compact local same-world resident presentation only; keep actual contact/receipts/Guest/HD/Koop/fault and menu gates strict. No Doti interface edit",
+      "updated": "2026-12-31T19:28:12+00:00"
     }
   ],
   "acks": [
@@ -3052,5 +3071,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T19:25:47+00:00"
+  "reported_at": "2026-12-31T19:28:15+00:00"
 }
