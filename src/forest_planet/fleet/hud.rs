@@ -1,7 +1,7 @@
 //! Read-only fleet instruments. Lunex supplies the safe rectangle for every card.
 use super::*;
 use bevy_lunex::prelude::{Ab, Dimension, Rl, UiLayout, UiLayoutRoot};
-use crate::locale::Language;
+use crate::{locale::Language,cozy_menu::brand};
 #[path="hud_locale.rs"]
 mod hud_locale;
 
@@ -60,6 +60,16 @@ pub(super) struct LanguagePaintCache{open:bool,language:Option<Language>}
 pub(super) enum Tint {
     Battery,
     Tier(usize),
+    SelectionMarker(usize),
+}
+#[derive(Component,Clone)]
+struct GarageCardSkin{normal:Handle<Image>,selected:Handle<Image>}
+impl GarageCardSkin{
+    fn new(assets:&AssetServer)->Self{
+        let material=|state|brand::material(brand::SurfaceKind::Card,brand::Tone::Secondary,state);
+        Self{normal:assets.load(material(brand::State::Normal).path),
+            selected:assets.load(material(brand::State::Selected).path)}
+    }
 }
 
 fn rect(x: f32, y: f32, w: f32, h: f32) -> Node {
@@ -158,8 +168,8 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
         Pickable::IGNORE,
     ));
     let font = Fonts {
-        bold: assets.load("fonts/FiraSans-Bold.ttf"),
-        regular: assets.load("fonts/FiraSans-Regular.ttf"),
+        bold: assets.load(brand::FONT_HEAD),
+        regular: assets.load(brand::FONT_BODY),
     };
     let art = |c: &mut Commands, p: Entity, key: &str, node: Node| {
         c.spawn((
@@ -272,7 +282,11 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
         RUST,
     );
 
-    let p = panel(&mut c, Dock::Garage, INK);
+    let p = panel(&mut c, Dock::Garage, brand::EDGE);
+    let dialog=brand::material(brand::SurfaceKind::Card,brand::Tone::Secondary,brand::State::Normal);
+    c.entity(p).insert(dialog.image(assets.load(dialog.path)));
+    let skin=GarageCardSkin::new(&assets);
+    let row_material=brand::material(brand::SurfaceKind::Card,brand::Tone::Secondary,brand::State::Normal);
     font.line(
         &mut c,
         p,
@@ -303,38 +317,46 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
         font.line(&mut c, p, Some(Label::GarageHeader(i)), s, [x, 74., w], 13., true, MINT);
     }
     for (i, tier) in f.profiles.tiers.iter().enumerate() {
-        let row = swatch(&mut c, p, [16., 99. + i as f32 * 64., 852., 59.], PAPER);
-        c.entity(row).insert(Tint::Tier(i));
-        swatch(&mut c, row, [12., 11., 36., 36.], INK);
-        font.line(
-            &mut c,
-            row,
-            None,
-            &(i + 1).to_string(),
-            [25., 17., 20.],
-            19.,
-            true,
-            PAPER,
-        );
+        let row = swatch(&mut c,p,[16.,99.+i as f32*64.,852.,59.],brand::CARD);
+        c.entity(row).insert((Tint::Tier(i),skin.clone(),row_material.image(skin.normal.clone())));
+        // Explicit shape + digit read gives the selected state even without
+        // colour perception. This is not a fake mouse purchase button.
+        let marker=swatch(&mut c,row,[5.,5.,8.,49.],brand::WARM);
+        c.entity(marker).insert(Tint::SelectionMarker(i));
+        swatch(&mut c,row,[16.,14.,27.,31.],brand::EDGE);
+        font.line(&mut c,row,None,&(i+1).to_string(),[23.,16.,20.],19.,true,brand::CREAM);
+        // IDs come from the frozen real garage catalogue, not filenames read
+        // as vehicle choices. Only the approved stable five have ALW art.
+        let icon=brand::approved_icon_path(&tier.id,96).or_else(||{
+            let old=match tier.id.as_str(){
+                "g_klasse"|"cessna"|"unimog"|"hovercraft"=>tier.id.as_str(),
+                "ufo"=>"raumschiff", // actual historical five-tier HUD alias; not a new game ID
+                _=>return None,
+            };
+            Some(format!("studio/cozy/icons/equipment/raster/{old}-48.png"))
+        });
+        if let Some(path)=icon{
+            c.spawn((ChildOf(row),Pickable::IGNORE,rect(48.,2.,53.,53.),ImageNode::new(assets.load(path))));
+        }
         font.line(
             &mut c,
             row,
             Some(Label::TierName(i)),
             &tier.name,
-            [62., 6., 221.],
-            20.,
+            [111., 6., 173.],
+            19.,
             true,
-            INK,
+            brand::CREAM,
         );
         font.line(
             &mut c,
             row,
             Some(Label::TierDevice(i)),
             &tier.device,
-            [63., 31., 226.],
+            [111., 31., 174.],
             14.,
             false,
-            RUST,
+            brand::MUTED,
         );
         font.line(
             &mut c,
@@ -348,7 +370,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
             [293., 17., 93.],
             18.,
             true,
-            INK,
+            brand::CREAM,
         );
         font.line(
             &mut c,
@@ -358,7 +380,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
             [396., 17., 135.],
             18.,
             true,
-            INK,
+            brand::CREAM,
         );
         font.line(
             &mut c,
@@ -368,7 +390,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
             [537., 17., 133.],
             18.,
             true,
-            INK,
+            brand::WARM,
         );
         font.line(
             &mut c,
@@ -378,7 +400,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
             [680., 17., 157.],
             17.,
             true,
-            RUST,
+            brand::CREAM,
         );
     }
     font.line(
@@ -392,7 +414,9 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
         PAPER,
     );
     font.line(&mut c,p,Some(Label::Comparison),"",[31.,462.,823.],15.,false,MINT);
-    swatch(&mut c, p, [27., 492., 831., 49.], GOLD);
+    let action=swatch(&mut c,p,[27.,492.,831.,49.],brand::WARM);
+    let accent=brand::material(brand::SurfaceKind::Button,brand::Tone::Primary,brand::State::Normal);
+    c.entity(action).insert(accent.image(assets.load(accent.path)));
     font.line(
         &mut c,
         p,
@@ -491,7 +515,7 @@ pub(super) fn paint(
     old: Query<&ChildOf, With<GlobalHud>>,
     mut original: Query<&mut Node, (Without<Dock>, Without<Tint>)>,
     mut cards: Query<(&Dock, &mut Node, &mut Visibility, &mut UiTransform), Without<Tint>>,
-    mut tints: Query<(&Tint, &mut Node, &mut BackgroundColor), Without<Dock>>,
+    mut tints: Query<(&Tint, &mut Node, &mut BackgroundColor,Option<&GarageCardSkin>,Option<&mut ImageNode>), Without<Dock>>,
     mut lines: Query<(&Label, &mut Text)>,
     mut progression:(Option<Res<NativeSessionPlay>>,Option<Res<crate::global_extended_owner::ExtendedSessionOwner>>,
         Option<Res<crate::native_fleet::NativeFleetFrame>>,Option<Res<crate::global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>>,
@@ -601,14 +625,19 @@ pub(super) fn paint(
     let flight=f.driven&&f.arcade_aircraft(i);
     let throttle=f.aircraft.map_or(0.,|s|s.throttle);
     let fraction=if energy_free{0.}else{(f.garage.battery[i]/f.research_machine.capacity_kwh(t)).clamp(0.,1.)};
-    for (k, mut node, mut bg) in &mut tints {
+    for (k, mut node, mut bg,skin,image) in &mut tints {
         let color = match k {
             Tint::Tier(j) => {
-                if *j == f.choice {
-                    GOLD
-                } else {
-                    PAPER
+                if let (Some(skin),Some(mut image))=(skin,image){
+                    let handle=if *j==f.choice{&skin.selected}else{&skin.normal};
+                    if image.image!=*handle{image.image=handle.clone();}
                 }
+                brand::CARD
+            }
+            Tint::SelectionMarker(j)=>{
+                let display=if *j==f.choice{Display::Flex}else{Display::None};
+                if node.display!=display{node.display=display;}
+                brand::WARM
             }
             Tint::Battery => {
                 let display=if energy_free&&!flight{Display::None}else{Display::Flex};

@@ -1,0 +1,7 @@
+# A Little Warmer — equipment display stage (E349)
+
+The shared E345 nine-slice materials and state palette are used by the actual native fieldbook and fleet. These two **original** transparent 256 × 256 prop backdrops (equipment-stage.png, industry-stage.png) are hand-shaped raster painting from the reproducible paint_stages.py source, using only Pillow, deterministic stroke/grain, frosty edge, and the agreed warm/teal palette. They are small scene accents under real selected equipment art, not independent widget state skins. No external images, model geometry, logos or copyrighted visual assets. Source/result belong to this project.
+
+Runtime assets: two PNGs only; load by direct local asset path. No asset network calls, procedural painting at runtime, or gameplay/world asset preload. industry-stage.png is used behind an individually approved, typed industry/research icon; absent approval, the title and actual terms remain plainly visible instead of a guessed illustration.
+
+layout_proof.py composes a **static** before/after layout comparison with the previous genuine Studio capture from docs/studio/cozy/menus/captures/07-werkbank.png, shared E345 materials, existing original approved Studio icon fallback and FiraSans. fleet-layout-proof.jpg uses actual frozen balancing.toml profile numbers but deliberately labels all ownership and actions unconfirmed. Neither proof image is a screenshot of a new build or a purchase/acceptance witness. Both JPEGs and both scripts are documentation/source only, not runtime assets.

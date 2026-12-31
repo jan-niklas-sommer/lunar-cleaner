@@ -18,11 +18,15 @@ use crate::locale::Language;
 use crate::control_settings::ControlSettings;
 pub mod loading;
 pub mod display_contract;
+#[path="../../menu/brand.rs"] pub(crate) mod brand;
+#[path="../../menu/brand_motion.rs"] pub(crate) mod brand_motion;
+mod cabin;
+mod shop_pages;
 mod settings_pages;
 pub use settings_pages::SettingsAction;
 use display_contract::{DisplayReadback,DisplayCommand};
 use crate::control_settings::ControlCommand;
-const INK: Color = Color::srgb_u8(23, 61, 66);
+const INK: Color = brand::INK;
 const SECONDARY: Color = Color::srgb_u8(54, 85, 81);
 const RUST: Color = Color::srgb_u8(131, 57, 38);
 const ROOT: &str = "studio/cozy/menus";
@@ -48,6 +52,7 @@ const ART: [&str; 17] = [
 #[derive(Resource)]
 pub struct Art {
     imgs: BTreeMap<&'static str, Handle<Image>>,
+    brand_buttons: std::collections::HashMap<(brand::Tone,brand::State),Handle<Image>>,
     bold: Handle<Font>,
     regular: Handle<Font>,
 }
@@ -56,11 +61,21 @@ impl Art {
         self.imgs
             .values()
             .all(|h| s.is_loaded_with_dependencies(h.id()))
+            && self.brand_buttons.values().all(|h|s.is_loaded_with_dependencies(h.id()))
             && s.is_loaded_with_dependencies(self.bold.id())
             && s.is_loaded_with_dependencies(self.regular.id())
     }
     fn img(&self, k: &str) -> ImageNode {
+        if k=="alw-sheet"{
+            return brand::material(brand::SurfaceKind::Dialog,brand::Tone::Secondary,brand::State::Normal).image(self.imgs[k].clone());
+        }
+        if k=="alw-focus"{
+            return brand::material(brand::SurfaceKind::Button,brand::Tone::Secondary,brand::State::Focus).image(self.imgs[k].clone());
+        }
         ImageNode::new(self.imgs[k].clone())
+    }
+    fn button(&self,tone:brand::Tone,state:brand::State)->ImageNode{
+        brand::material(brand::SurfaceKind::Button,tone,state).image(self.brand_buttons[&(tone,state)].clone())
     }
     fn font(&self, size: f32, bold: bool) -> TextFont {
         TextFont {
@@ -334,6 +349,7 @@ pub enum ForestBookIntent {
 pub enum ForestIndustryCommand {
     // Presentation-only paged row. Never a dispatchable industry order.
     ReadOnly,
+    InspectRank{track:u8,rank:u8},
     QuoteStorage,
     QuoteSolar{storage_id:u32},
     QuoteGasTap{field_id:u32},
@@ -407,7 +423,7 @@ pub struct FieldState {
     e293:settings_pages::SettingsState,
     drawn_language: Option<Language>,
     drawn_journal: Option<Vec<String>>,
-    drawn_industry: Option<(Option<(u64,u64)>,Option<(ForestIndustryCommand,String,bool)>,bool)>,
+    drawn_industry: Option<shop_pages::IndustryPageKey>,
     restore: Option<Action>,
     trail: Vec<(Page, Action)>,
     port: String,
@@ -439,9 +455,16 @@ pub enum Action {
     Notes,
     Industry,
     IndustryNext,
+    IndustryPrev,
+    IndustryCategory(u8),
+    IndustrySelect(usize),
     IndustryOrder,
     Browse,
+    ShopPrev,
+    ShopCategory(u8),
+    ShopSelect(usize),
     Order,
+    Quit,
     Resume,
     StartHost,
     Continue,
@@ -470,6 +493,10 @@ struct ProductIpv4;
 #[derive(Component)]
 struct Primary;
 #[derive(Component)]
+struct BrandedAction;
+#[derive(Component)]
+struct BrandedSelected;
+#[derive(Component)]
 struct View;
 #[derive(Component)]
 struct Sheet;
@@ -481,6 +508,8 @@ struct Bounds;
 struct Sticker;
 #[derive(Component)]
 struct Ring(Entity);
+#[derive(Component,Default)]
+struct FocusVisual{focused:bool,quiet:bool,transition:Option<brand_motion::Transition>}
 #[derive(Component)]
 struct ErrRing;
 #[derive(Component)]
@@ -537,6 +566,7 @@ impl Plugin for FieldbookPlugin {
             .add_observer(semantic_pointer_release)
             .add_observer(semantic_pointer_drag_end)
             .add_observer(semantic_pointer_cancel);
+        cabin::install(app);
     }
 }
 fn semantic_action_buttons(mut c:Commands,controls:Option<Res<ControlSettings>>,buttons:Query<(Entity,Has<Button>,Has<SemanticFieldButton>),With<Action>>){
@@ -572,14 +602,33 @@ fn semantic_pointer_cancel(mut ev:On<PointerCancel>,q:Query<(),With<SemanticFiel
 }
 fn setup(mut c: Commands, s: Res<AssetServer>, data: Res<BookData>, mut state: ResMut<FieldState>) {
     state.port = data.port_suggestion.clone();
-    let imgs = ART[..]
-        .iter()
-        .map(|&k| (k, s.load(format!("{ROOT}/{k}.png"))))
-        .collect();
+    let mut imgs: BTreeMap<&'static str, Handle<Image>> = ART[..].iter()
+        .map(|&k| (k, s.load(format!("{ROOT}/{k}.png")))).collect();
+    for (key,path) in [
+        ("alw-logo","ui/alw/foundation/logo.png"),
+        ("alw-setting-display","ui/alw/map_settings/setting-display.png"),
+        ("alw-setting-graphics","ui/alw/map_settings/setting-graphics.png"),
+        ("alw-setting-audio","ui/alw/map_settings/setting-audio.png"),
+        ("alw-setting-controls","ui/alw/map_settings/setting-controls.png"),
+        ("alw-setting-comfort","ui/alw/map_settings/setting-comfort.png"),
+        ("alw-setting-mouse","ui/alw/map_settings/setting-mouse.png"),
+        ("alw-setting-pad","ui/alw/map_settings/setting-pad.png"),
+        ("alw-setting-keyboard","ui/alw/map_settings/setting-keyboard.png"),
+        ("alw-setting-bindings","ui/alw/map_settings/setting-bindings.png"),
+        ("alw-setting-restore","ui/alw/map_settings/setting-restore.png"),
+        ("alw-sheet",brand::material(brand::SurfaceKind::Dialog,brand::Tone::Secondary,brand::State::Normal).path),
+        ("alw-focus",brand::FOCUS_RING),
+        ("alw-fps-track",brand::material(brand::SurfaceKind::Track,brand::Tone::Secondary,brand::State::Normal).path),
+        ("alw-fps-thumb",brand::material(brand::SurfaceKind::Thumb,brand::Tone::Secondary,brand::State::Normal).path),
+        ("alw-fps-thumb-disabled",brand::material(brand::SurfaceKind::Thumb,brand::Tone::Secondary,brand::State::Disabled).path),
+    ] { imgs.insert(key,s.load(path)); }
+    let brand_buttons=[brand::Tone::Primary,brand::Tone::Secondary].into_iter().flat_map(|tone|
+        brand::State::ALL.into_iter().map(move |state|(tone,state))).map(|(tone,state)|
+            ((tone,state),s.load(brand::material(brand::SurfaceKind::Button,tone,state).path))).collect();
     c.insert_resource(Art {
-        imgs,
-        bold: s.load("fonts/FiraSans-Bold.ttf"),
-        regular: s.load("fonts/FiraSans-Regular.ttf"),
+        imgs,brand_buttons,
+        bold: s.load(brand::FONT_HEAD),
+        regular: s.load(brand::FONT_BODY),
     });
     c.spawn((
         UiLayoutRoot::new_2d(),
@@ -630,11 +679,15 @@ fn apply_lunex(
     dim: Single<&Dimension, With<Viewport>>,
     bounds: Single<&Dimension, With<Bounds>>,
     mut sheet: Query<(&mut Node, &mut UiTransform), With<Sheet>>,
+    menu:Option<Res<cabin::MenuScene>>,
 ) {
     if bounds.x < 550. {
         return;
     }
-    let (offset, z) = paper_layout(Vec2::new(dim.x, dim.y), Vec2::new(bounds.x, bounds.y));
+    let size=Vec2::new(dim.x,dim.y);let book=Vec2::new(bounds.x,bounds.y);
+    let (offset,z)=if menu.as_deref().is_some_and(cabin::MenuScene::active){
+        let l=cabin::layout(size,book);(l.book_offset,l.zoom)
+    }else{paper_layout(size,book)};
     for (mut n, mut tr) in &mut sheet {
         let v = (px(bounds.x), px(bounds.y), px(offset.x), px(offset.y));
         if (n.width, n.height, n.left, n.top) != v {
@@ -706,24 +759,25 @@ fn action_sized(
             key,
             Hovered::default(),
             TabIndex(order),
-            a.img(if primary {
-                "button-primary"
-            } else {
-                "button-rest"
-            }),
+            BrandedAction,
+            a.button(if primary{brand::Tone::Primary}else{brand::Tone::Secondary},brand::State::Normal),
             pos(74., y, 442., height),
         ))
         .id();
     if primary {
         c.entity(e).insert(Primary);
     }
-    image(c, e, a, icon, 18., (height-44.)*0.5, 42., 42.);
-    let label = text(c, e, a, caption, 76., (height-40.)*0.5, 338., 26., true, INK);
+    let icon_size=(height-8.).clamp(14.,42.);
+    image(c,e,a,icon,18.,(height-icon_size)*0.5,icon_size,icon_size);
+    let size=if height<44.{19.}else if height<52.{21.}else{24.};
+    let top=if matches!(key,Action::SelectPlanetSize(_))||height<=60.&&matches!(key,Action::Solo|Action::Host){5.}
+        else{(height-size*1.25)*0.5};
+    let label=text(c,e,a,caption,76.,top,338.,size,true,if primary{brand::INK}else{brand::CREAM});
     if matches!(key, Action::Dusk | Action::Quiet) {
         c.entity(label).insert(OptionLabel(key));
     }
-    let ring = image(c, e, a, "focus-ring", -1., -1., 444., height+2.);
-    c.entity(ring).insert((Ring(e), Visibility::Hidden));
+    let ring = image(c,e,a,"alw-focus",-4.,-4.,450.,height+8.);
+    c.entity(ring).insert((Ring(e),FocusVisual::default(),Visibility::Hidden));
     e
 }
 fn planet_size_rows(c:&mut Commands,p:Entity,a:&Art,read:ForestSizeRead,lang:Language,
@@ -738,6 +792,7 @@ fn planet_size_rows(c:&mut Commands,p:Entity,a:&Art,read:ForestSizeRead,lang:Lan
             else{size.label(lang).to_owned()};
         let key=Action::SelectPlanetSize(size);
         let e=action_sized(c,p,a,key,&label,"icon-solo",y+i as f32*step,selected,i as i32,height);
+        if selected{c.entity(e).insert(BrandedSelected);}
         let d=read.dimensions[size.index()];
         let number=|n:f64,precision:usize|{let v=format!("{n:.precision$}");if lang==Language::De{v.replace('.',",")}else{v}};
         let details=format!("{} km {}  ·  {} km²",number(f64::from(d.diameter_m)/1000.,1),
@@ -1016,7 +1071,7 @@ fn go_back(s: &mut FieldState) {
 fn activated(
     ev: On<Activate>,
     btn: Query<&Action, Without<InteractionDisabled>>,
-    industry_buttons:Query<&IndustryButtonBinding>,
+    (industry_buttons,order_buttons):(Query<&IndustryButtonBinding>,Query<&shop_pages::ShopOrderBinding>),
     mut state: ResMut<FieldState>,
     data: Res<BookData>,
     access: Option<Res<ForestBookAccess>>,
@@ -1026,11 +1081,13 @@ fn activated(
     (settings,display,controls,details,mut action_frame):(Option<Res<ForestBookSettings>>,Option<Res<DisplayReadback>>,Option<Res<ControlSettings>>,Option<Res<ForestGraphicsDetails>>,ResMut<NativeActionFrame>),
     audio: Option<Res<ForestBookAudio>>,
     language:Option<Res<ForestBookLanguage>>,
-    industry:Option<Res<ForestBookIndustry>>,
+    (industry,loading):(Option<Res<ForestBookIndustry>>,Option<Res<loading::LoadingScreen>>),
     mut intents: MessageWriter<FieldIntent>,
     mut forest: MessageWriter<ForestBookIntent>,
+    mut exit:MessageWriter<AppExit>,
 ) {
-    if state.hidden || access.as_ref().is_some_and(|a| a.busy) {
+    if state.hidden || access.as_ref().is_some_and(|a| a.busy)
+        || loading.as_ref().is_some_and(|l|l.blocks_input()) {
         return;
     }
     let Ok(a) = btn.get(ev.entity) else { return };
@@ -1194,10 +1251,8 @@ fn activated(
             intents.write(FieldIntent::ReducedMotion(state.quiet));
         }
         Action::Industry if access.is_some()=>{state.industry_index=0;visit(&mut state,Page::Industry,*a);},
-        Action::IndustryNext if state.page==Page::Industry=>{
-            if let Some(data)=industry.as_ref().filter(|v|!v.options.is_empty()) {
-                state.industry_index=(state.industry_index+1)%data.options.len();state.drawn=None;state.restore=Some(*a);state.notice.clear();
-            }
+        Action::IndustryNext|Action::IndustryPrev|Action::IndustryCategory(_)|Action::IndustrySelect(_) if state.page==Page::Industry=>{
+            if let Some(d)=industry.as_deref(){shop_pages::navigate_industry(&mut state,d,*a);}
         }
         Action::IndustryOrder if state.page==Page::Industry=>{
             if let (Some(data),Ok(binding))=(industry.as_ref(),industry_buttons.get(ev.entity)) {
@@ -1205,24 +1260,21 @@ fn activated(
                 // that created it; never reinterpret an old click after the
                 // native owner's offers have changed or reordered.
                 if data.world==Some(binding.world)&&data.options.get(state.industry_index)
-                    .is_some_and(|o|o.enabled&&o.command==binding.command&&o.command!=ForestIndustryCommand::ReadOnly) {
+                    .is_some_and(|o|o.enabled&&o.command==binding.command&&!matches!(o.command,ForestIndustryCommand::ReadOnly|ForestIndustryCommand::InspectRank{..})) {
                     let (world_epoch,world_profile)=binding.world;
                     forest.write(ForestBookIntent::Industry{world_epoch,world_profile,command:binding.command});
                 }
             }
         }
         Action::Notes => visit(&mut state, Page::Journal, *a),
-        Action::Shelf => visit(&mut state, Page::Shop, *a),
+        Action::Shelf => {state.catalog_index=usize::MAX;visit(&mut state, Page::Shop, *a);},
         Action::Resume => {
             intents.write(FieldIntent::Resume);
         }
         Action::Radio => visit(&mut state, Page::Pause, *a),
-        Action::Browse if !data.catalog.is_empty() => {
-            state.catalog_index = (state.catalog_index + 1) % data.catalog.len();
-            state.drawn = None;
-            state.restore = Some(*a);
-            state.notice.clear();
-        }
+        Action::Browse|Action::ShopPrev|Action::ShopCategory(_)|Action::ShopSelect(_) if state.page==Page::Shop=>
+            shop_pages::navigate_shop(&mut state,&data,*a),
+        Action::Quit if state.page==Page::Home&&access.as_ref().is_none_or(|a|!a.can_leave)=>{exit.write(AppExit::Success);},
         Action::StartHost if split.is_none()&&state.page==Page::Host&&network.is_some()=>{
             // The UI's synchronized drafts drive appearance only. Bind the
             // exact live input widget values on this activation, not a
@@ -1242,15 +1294,9 @@ fn activated(
                 intents.write(FieldIntent::Host { port });
             }
         }
-        Action::Order => {
-            if let Some(item) = data
-                .catalog
-                .get(state.catalog_index)
-                .filter(|x| x.available)
-            {
-                intents.write(FieldIntent::Purchase {
-                    id: item.id.clone(),
-                });
+        Action::Order if state.page==Page::Shop=>{
+            if let Ok(binding)=order_buttons.get(ev.entity){
+                if let Some(id)=shop_pages::selected_order(&state,&data,binding){intents.write(FieldIntent::Purchase{id});}
             }
         }
         _ => {}
@@ -1293,9 +1339,10 @@ impl FieldState {
     /// Actual native workbench shortcut retains the normal Back path to Pause.
     /// Caller is responsible for accepted live local session/economy access.
     pub fn present_workbench(&mut self,notice:impl Into<String>) {
+        let index=if !self.hidden&&self.page==Page::Shop{self.catalog_index}else{usize::MAX};
         self.present(Page::Pause,notice);
         self.trail.push((Page::Pause,Action::Shelf));
-        self.page=Page::Shop;
+        self.catalog_index=index;self.page=Page::Shop;
     }
     /// A native accepted/denied production action keeps normal back navigation.
     pub fn present_industry(&mut self,notice:impl Into<String>) {
@@ -1377,8 +1424,13 @@ fn rebuild(
     let home_access_changed=s.page==Page::Home&&s.drawn_access!=actual_access;
     let previous_action=if language_changed||home_access_changed||size_changed||network_changed||split_changed||settings_changed||settings_pages::is_page(s.page)&&s.drawn_settings!=actual_settings||s.page==Page::Audio&&audio_presence_changed{focus.get().and_then(|e|old_action.get(e).ok()).copied()}else{None};
     let actual_journal=journal.as_deref().map(|j|j.rows.iter().take(8).map(|(label,_)|label.clone()).collect::<Vec<_>>());
-    let actual_industry=industry.as_deref().map(|j|(j.world,j.options.get(s.industry_index.min(j.options.len().saturating_sub(1)))
-        .map(|o|(o.command,o.title.clone(),o.enabled)),j.options.len()>1));
+    let actual_industry=if s.page==Page::Industry{
+        if s.drawn==Some(Page::Industry)&&industry.as_ref().is_some_and(|j|!j.is_changed()){
+            s.drawn_industry.clone()
+        }else{
+            industry.as_deref().map(|j|{shop_pages::prepare_industry_selection(&mut s,j);shop_pages::industry_page_key(j,s.industry_index)})
+        }
+    }else{None};
     let changed=language_changed||s.drawn_access!=actual_access||size_changed||network_changed||split_changed||settings_changed
         || (matches!(s.page,Page::Settings|Page::Graphics|Page::GraphicsDetails|Page::Accessibility) && (s.drawn_settings!=actual_settings||audio_presence_changed))
         || (s.page==Page::Audio && audio_presence_changed)
@@ -1418,7 +1470,7 @@ fn rebuild(
             ChildOf(root),
             Sheet,
             Name::new("Leinenband mit Papierlage"),
-            a.img("fieldbook"),
+            a.img("alw-sheet"),
             pos(45., 58., 600., 704.),
             Pickable::IGNORE,
         ))
@@ -1426,7 +1478,7 @@ fn rebuild(
     let (page_no, title, sub, first) = match s.page {
         Page::Home => (
             "01",
-            "Eisplanet",
+            "A Little Warmer",
             lang.text("Aufbrechen. Auftauen. Zusammen.","Explore. Thaw. Together."),
             Action::Solo,
         ),
@@ -1521,7 +1573,7 @@ fn rebuild(
         77.,
         109.,
         439.,
-        if settings_pages::is_page(s.page) { 53. } else { 66. },
+        if s.page==Page::Home{47.}else if settings_pages::is_page(s.page){53.}else{66.},
         true,
         INK,
     );
@@ -1530,8 +1582,10 @@ fn rebuild(
     if s.page==Page::Audio{c.entity(subtitle_entity).insert(AudioText::Notice);}
     if s.page==Page::Graphics&&access.is_some()||s.page==Page::Settings&&access.is_some()&&!native_settings{c.entity(subtitle_entity).insert(GraphicsStatusText);}
     if s.page==Page::Display{c.entity(subtitle_entity).insert(settings_pages::DisplayStatusText);}
-    let sticker = image(&mut c, p, &a, "glutchen-sticker", 443., 26., 99., 99.);
-    c.entity(sticker).insert(Sticker);
+    if s.page!=Page::Home{
+        let sticker=image(&mut c,p,&a,"glutchen-sticker",443.,26.,99.,99.);
+        c.entity(sticker).insert(Sticker);
+    }
     if access.as_ref().is_some_and(|a| a.busy) {
         text(&mut c,p,&a,lang.text("Vorgang läuft …","Working …"),83.,335.,420.,25.,true,INK);
         focus.clear();
@@ -1557,7 +1611,8 @@ fn rebuild(
             if enabled{buttons.push((Action::Host,e));}else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
             text(&mut c,p,&a,lang.text("Tastatur/Maus + Controller oder zwei Controller.","Keyboard/mouse + controller, or two controllers."),83.,365.,430.,21.,false,SECONDARY);
             text(&mut c,p,&a,lang.text("Gemeinsame Nähe · zum erneuten Beitreten zum Startpunkt zurück.","Stay together nearby · return to the start point to rejoin."),83.,431.,430.,19.,false,SECONDARY);
-            buttons.push((Action::Settings,action(&mut c,p,&a,Action::Settings,lang.text("Einstellungen","Settings"),"icon-settings",526.,false,1)));
+            buttons.push((Action::Settings,action_sized(&mut c,p,&a,Action::Settings,lang.text("Einstellungen","Settings"),"icon-settings",526.,false,1,55.)));
+            buttons.push((Action::Quit,action_sized(&mut c,p,&a,Action::Quit,lang.text("Beenden","Quit"),"icon-back",586.,false,2,47.)));
         }
         Page::Home => {
             if let Some(access) = access.as_ref() {
@@ -1571,12 +1626,14 @@ fn rebuild(
                         else if access.fresh_host==ForestFreshRole::Occupied&&may_open_creation(access.fresh_host,actual_size){Some(lang.text("Andere Größe wählen","Choose another size"))}else{access.fresh_host.reason(lang)}),
                     (Action::Invite, lang.text("Beitreten","Join"), "icon-duo", access.can_join_file,None),
                     (Action::Settings, lang.text("Einstellungen","Settings"), "icon-settings", true,None),
+                    (Action::Quit, lang.text("Beenden","Quit"),"icon-back",true,None),
                 ].into_iter().enumerate() {
-                    let e=action(&mut c,p,&a,key,label,icon,237.+i as f32*75.,key==initial&&enabled,i as i32);
+                    let e=action_sized(&mut c,p,&a,key,label,icon,226.+i as f32*66.,key==initial&&enabled,i as i32,60.);
                     if let Some(reason)=reason{
                         // Small second line within the existing 70px paper
                         // row; keep the actionable label and visible reason.
-                        text(&mut c,e,&a,reason,76.,47.,338.,16.,false,SECONDARY);
+                        // Give the reason its own lower line; never hide the action label.
+                        text(&mut c,e,&a,reason,76.,40.,338.,14.,false,SECONDARY);
                         c.entity(e).insert(Name::new(format!("{label}: {reason}")));
                     }
                     if !enabled || access.busy {
@@ -2071,127 +2128,14 @@ fn rebuild(
             ));
             }
         }
-        Page::Industry => {
-            if let Some(data)=industry.as_ref() {
-                let e=text(&mut c,p,&a,&data.summary,83.,242.,426.,19.,false,INK);c.entity(e).insert(IndustryValue::Summary);
-                if !data.options.is_empty() {
-                    s.industry_index=s.industry_index.min(data.options.len()-1);
-                    let option=&data.options[s.industry_index];
-                    text(&mut c,p,&a,&option.title,83.,323.,426.,27.,true,INK);
-                    let e=text(&mut c,p,&a,&option.detail,83.,364.,426.,19.,false,INK);c.entity(e).insert(IndustryValue::Detail);
-                    let e=text(&mut c,p,&a,&option.availability,83.,417.,426.,18.,false,SECONDARY);c.entity(e).insert(IndustryValue::Availability);
-                    if option.command==ForestIndustryCommand::ReadOnly{
-                        // A Guest read row has no order button, no command
-                        // binding and no focus/picker action to mutate it.
-                        text(&mut c,p,&a,lang.text("Nur Ansicht","Read only"),83.,477.,426.,18.,false,SECONDARY);
-                    }else{
-                    let caption=match option.command {ForestIndustryCommand::ConfirmOffer{..}|ForestIndustryCommand::ConfirmStation{..}=>lang.text("Kauf bestätigen","Confirm purchase"),
-                        ForestIndustryCommand::PurchaseRank{..}=>lang.text("Rang erforschen","Research rank"), ForestIndustryCommand::AssignRobot{..}=>lang.text("Route zuweisen","Assign route"), ForestIndustryCommand::PauseRobot{paused:true,..}=>lang.text("Pausieren","Pause"), ForestIndustryCommand::PauseRobot{paused:false,..}=>lang.text("Fortsetzen","Continue"), ForestIndustryCommand::CancelRobot{..}=>lang.text("Auftrag beenden","Cancel job"),_=>lang.text("Angebot prüfen","Review offer")};
-                    let e=action_sized(&mut c,p,&a,Action::IndustryOrder,caption,"icon-settings",463.,true,0,55.);
-                                        if let Some(world)=data.world.filter(|_|option.enabled) {
-                        c.entity(e).insert(IndustryButtonBinding{world,command:option.command});buttons.push((Action::IndustryOrder,e));
-                    }else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
-                    }
-                    let e=action_sized(&mut c,p,&a,Action::IndustryNext,lang.text("Weiterblättern","Next page"),"icon-solo",522.,false,1,55.);
-                    if data.options.len()>1 {buttons.push((Action::IndustryNext,e));}else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
-                }else{text(&mut c,p,&a,lang.text("Noch keine bestätigten Angebote.","No confirmed offers yet."),83.,335.,426.,23.,false,INK);}
-            }else{text(&mut c,p,&a,lang.text("Keine bestätigte Versorgungs- oder Forschungsautorität.","No confirmed supply or research authority."),83.,286.,426.,23.,false,INK);}
-            buttons.push((Action::Back,action_sized(&mut c,p,&a,Action::Back,lang.text("Zurück","Back"),"icon-back",582.,false,2,55.)));
-        }
-        Page::Shop => {
-            if let Some(item) = data.catalog.get(s.catalog_index) {
-                image(&mut c, p, &a, "postcard-field", 76., 242., 438., 123.);
-                c.spawn((
-                    ChildOf(p),
-                    Pickable::IGNORE,
-                    ImageNode::new(server.load(item.illustration.clone())),
-                    pos(107., 248., 105., 105.),
-                ));
-                text(&mut c,p,&a,&lang.equipment_name(&item.id,&item.name),233.,259.,273.,26.,true,INK);
-                text(
-                    &mut c,
-                    p,
-                    &a,
-                    &item.price_label,
-                    234.,
-                    313.,
-                    251.,
-                    20.,
-                    true,
-                    RUST,
-                );
-                text(
-                    &mut c,
-                    p,
-                    &a,
-                    &item.caption,
-                    83.,
-                    376.,
-                    426.,
-                    21.,
-                    false,
-                    INK,
-                );
-                text(
-                    &mut c,
-                    p,
-                    &a,
-                    if s.notice.is_empty() {
-                        &item.availability_label
-                    } else {
-                        &s.notice
-                    },
-                    83.,
-                    425.,
-                    425.,
-                    18.,
-                    false,
-                    SECONDARY,
-                );
-                let e = action(
-                    &mut c,
-                    p,
-                    &a,
-                    Action::Order,
-                    item.action_label.text(lang),
-                    "icon-settings",
-                    460.,
-                    true,
-                    0,
-                );
-                if !item.available {
-                    c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();
-                } else {
-                    buttons.push((Action::Order, e));
-                }
-            }
-            let browse = action(&mut c,p,&a,Action::Browse,lang.text("Weiterblättern","Next page"),"icon-solo",528.,false,1);
-            if data.catalog.len() < 2 {
-                c.entity(browse).insert(InteractionDisabled).remove::<TabIndex>();
-            } else {
-                buttons.push((Action::Browse,browse));
-            }
-            buttons.push((
-                Action::Back,
-                action(
-                    &mut c,
-                    p,
-                    &a,
-                    Action::Back,
-                    lang.text("Zurück","Back"),
-                    "icon-back",
-                    594.,
-                    false,
-                    2,
-                ),
-            ));
-        }
+        Page::Industry => shop_pages::render_industry(&mut c,p,&a,&server,&mut s,industry.as_deref(),lang,&mut buttons),
+        Page::Shop => shop_pages::render_shop(&mut c,p,&a,&server,&mut s,&data,lang,&mut buttons,access.is_some()),
     }
     text(
         &mut c,
         p,
         &a,
-        if s.page == Page::Shop {
+        if matches!(s.page,Page::Shop|Page::Industry) {
             ""
         } else if s.page == Page::Home {
             lang.text("TAB   AUSWÄHLEN     ·     ENTER   ÖFFNEN","TAB   SELECT     ·     ENTER   OPEN")
@@ -2428,18 +2372,31 @@ fn style(
     s: Res<FieldState>,
     language:Option<Res<ForestBookLanguage>>,
     focus: Res<InputFocus>,
+    time:Res<Time>,
     mut buttons: Query<(
-        Has<Primary>,
+        Entity,Has<Primary>,Has<BrandedAction>,Has<BrandedSelected>,Option<&Children>,
         &Hovered,
         Has<Pressed>,
         Has<InteractionDisabled>,
         &mut ImageNode,
     ), With<Action>>,
-    mut rings: Query<(&Ring, &mut Visibility)>,
+    mut ink:Query<&mut TextColor>,
+    mut rings:Query<(&Ring,&mut Visibility,Option<(&mut FocusVisual,&mut UiTransform)>)>,
     mut captions: Query<(&OptionLabel, &mut Text)>,
 ) {
     let lang=language.as_ref().map_or(Language::De,|v|v.0);
-    for (primary, hover, press, off, mut img) in &mut buttons {
+    for (entity,primary,branded,selected,children,hover,press,off,mut img) in &mut buttons {
+        if branded{
+            let tone=if primary{brand::Tone::Primary}else{brand::Tone::Secondary};
+            let visual=brand::VisualState{hovered:hover.get(),focused:focus.get()==Some(entity),pressed:press,selected,disabled:off,..default()};
+            let state=visual.state();let mat=brand::material(brand::SurfaceKind::Button,tone,state);
+            let chosen=&a.brand_buttons[&(tone,state)];
+            if img.image!=*chosen{img.image=chosen.clone();}
+            if let Some(children)=children{
+                for child in children.iter(){if let Ok(mut color)=ink.get_mut(child){color.set_if_neq(TextColor(mat.ink));}}
+            }
+            continue;
+        }
         let name = if off {
             "button-disabled"
         } else if press {
@@ -2455,12 +2412,25 @@ fn style(
             img.image = a.imgs[name].clone();
         }
     }
-    for (r, mut v) in &mut rings {
-        v.set_if_neq(if focus.get() == Some(r.0) {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        });
+    for (r,mut v,motion) in &mut rings {
+        let focused=focus.get()==Some(r.0);
+        v.set_if_neq(if focused{Visibility::Inherited}else{Visibility::Hidden});
+        // Only the decorative, non-pickable ring animates. The true fieldbook
+        // button has a fixed hitbox and its actual focus is instantaneous.
+        if let Some((mut m,mut tr))=motion{
+            if m.focused!=focused||m.quiet!=s.quiet{
+                m.focused=focused;m.quiet=s.quiet;
+                m.transition=if focused&&!s.quiet{Some(brand_motion::transition_to(
+                    brand_motion::Pose{scale:0.985,..default()},brand_motion::Pose::default(),
+                    brand_motion::MotionKind::Focus,brand_motion::MotionPolicy::Full))}else{None};
+                if m.transition.is_none(){tr.set_if_neq(UiTransform::from_scale(Vec2::ONE));}
+            }
+            if let Some(t)=m.transition.as_mut(){
+                let pose=t.advance(time.delta_secs(),brand_motion::MotionPolicy::Full);
+                tr.set_if_neq(UiTransform::from_scale(Vec2::splat(pose.scale)));
+                if t.done(){m.transition=None;}
+            }
+        }
     }
     for (k, mut t) in &mut captions {
         let label = match k.0 {

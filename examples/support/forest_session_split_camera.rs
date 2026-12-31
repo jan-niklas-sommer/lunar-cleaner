@@ -8,6 +8,7 @@ use bevy::{
     render::view::{ColorGrading,Msaa},ui::UiTargetCamera,window::WindowRef,
 };
 use global_player_avatar::{GlobalPlayerAvatar,HOST_BODY_ASSET,GUEST_BODY_ASSET};
+use cozy_hud::brand;
 use std::collections::{BTreeMap,BTreeSet};
 
 const HOST_BODY_LAYER:usize=51;    // visible only to P2
@@ -123,31 +124,36 @@ fn camera_transform(frame:LocalFrame,body:transport::BodyPose)->Result<Transform
     if !pos.is_finite()||!f.is_finite()||!u.is_finite(){return Err("local split rebase is invalid".into());}
     Ok(Transform::from_translation(pos).looking_to(f,u))
 }
-struct SplitHud{root:Entity,label:Entity,status:Entity,reticle:Entity}
+struct SplitHud{root:Entity,label:Entity,metrics:Entity,status:Entity,reticle:Entity}
 impl SplitHud{
     fn spawn(world:&mut World,camera:Entity)->Result<Self,String>{
         let assets=world.get_resource::<AssetServer>().ok_or("local split HUD asset server unavailable")?;
-        let regular:Handle<Font>=assets.load("fonts/FiraSans-Regular.ttf");
-        let bold:Handle<Font>=assets.load("fonts/FiraSans-Bold.ttf");
-        let reticle_image:Handle<Image>=assets.load("studio/cozy/hud/reticle.png");
+        let regular:Handle<Font>=assets.load(brand::FONT_BODY);
+        let bold:Handle<Font>=assets.load(brand::FONT_HEAD);
+        let mono:Handle<Font>=assets.load(brand::FONT_METRIC);
+        let reticle_image:Handle<Image>=assets.load("ui/alw/hud/reticle.png");
+        let material=brand::material(brand::SurfaceKind::Card,brand::Tone::Secondary,brand::State::Normal);
+        let panel_image=material.image(assets.load(material.path));
         let root=world.spawn((Name::new("E292 P2 confirmed HUD"),UiTargetCamera(camera),Pickable::IGNORE,
             Node{position_type:PositionType::Absolute,width:percent(100.),height:percent(100.),..default()})).id();
         let panel=world.spawn((ChildOf(root),Pickable::IGNORE,
-            Node{position_type:PositionType::Absolute,left:px(14.),top:px(14.),max_width:percent(80.),
-                flex_direction:FlexDirection::Column,row_gap:px(4.),padding:UiRect::all(px(9.)),
-                border_radius:BorderRadius::all(px(9.)),..default()},
-            BackgroundColor(Color::srgb_u8(255,241,207)))).id();
+            Node{position_type:PositionType::Absolute,left:px(14.),top:px(14.),width:px(342.),max_width:percent(86.),
+                flex_direction:FlexDirection::Column,row_gap:px(4.),padding:UiRect::all(px(12.)),
+                border_radius:BorderRadius::all(px(brand::RADIUS)),..default()},
+            BackgroundColor(material.fallback),panel_image)).id();
         let label=world.spawn((ChildOf(panel),Pickable::IGNORE,Text::new(""),
-            TextFont{font:bold.into(),..TextFont::from_font_size(17.)},TextColor(Color::srgb_u8(23,61,66)))).id();
+            TextFont{font:bold.into(),..TextFont::from_font_size(18.)},TextColor(brand::CREAM))).id();
+        let metrics=world.spawn((ChildOf(panel),Pickable::IGNORE,Text::new(""),
+            TextFont{font:mono.into(),..TextFont::from_font_size(13.)},TextColor(brand::ICE))).id();
         let status=world.spawn((ChildOf(panel),Pickable::IGNORE,Text::new(""),
-            TextFont{font:regular.into(),..TextFont::from_font_size(14.)},TextColor(Color::srgb_u8(66,90,81)))).id();
+            TextFont{font:regular.into(),..TextFont::from_font_size(13.)},TextColor(brand::MUTED))).id();
         let reticle=world.spawn((ChildOf(root),Pickable::IGNORE,ImageNode::new(reticle_image),
             Node{position_type:PositionType::Absolute,left:percent(50.),top:percent(50.),width:px(23.),height:px(23.),
                 margin:UiRect{left:px(-11.5),top:px(-11.5),..default()},..default()},Visibility::Hidden)).id();
         world.spawn((ChildOf(root),Pickable::IGNORE,
             Node{position_type:PositionType::Absolute,top:px(0.),left:px(0.),width:percent(100.),height:px(2.),..default()},
-            BackgroundColor(Color::srgb_u8(23,61,66))));
-        Ok(Self{root,label,status,reticle})
+            BackgroundColor(brand::EDGE)));
+        Ok(Self{root,label,metrics,status,reticle})
     }
     fn update(&self,world:&mut World,view:&SplitPartnerView<'_>)->Result<(),String>{
         if world.get_entity(self.root).is_err(){return Err("local partner HUD no longer exists".into());}
@@ -157,10 +163,10 @@ impl SplitHud{
         let title=format!("{} · {}",lang.text("Spieler 2","Player 2"),view.tool_name);
         let activity=if view.paused{lang.text("Pausiert","Paused")}else if view.controls_ready{lang.text("Bereit","Ready")}
             else{lang.text("Eingabe gesperrt","Controls locked")};
-        let metrics=format!("{}: {:.2}   |   {}: {:.2} m²",
-            lang.text("Gemeinsames Geld","Shared funds"),view.shared_balance,
-            lang.text("Gemeinsam aufgetaut","Shared thawed"),view.shared_area_m2);
-        let near=lang.text("Lokaler Koop: eine gemeinsame Welt; Spieler 2 zu Fuß","Local co-op: one shared world; Player 2 on foot");
+        let metrics=format!("{} {}  ·  {} {} m²",
+            lang.text("Teamkasse","Shared funds"),lang.plain_decimal(view.shared_balance,2),
+            lang.text("Aufgetaut","Thawed"),lang.plain_decimal(view.shared_area_m2,2));
+        let near=lang.text("Lokaler Koop · zu Fuß","Local co-op · on foot");
         let text=if shop_open{
             let quote=input.and_then(|i|i.partner_shop_read()).map_or_else(
                 ||lang.text("Werkzeugangebot wird bestätigt …","Awaiting confirmed tool offer …").to_owned(),
@@ -173,11 +179,11 @@ impl SplitHud{
                         format!("{} · {:.2} € · {}",row.tool_name,row.price_euros,status)
                     }else{lang.text("Kein gültiges Angebot","No valid offer").to_owned()}
                 });
-            format!("{}\n{}\n{}\n{}",metrics,quote,lang.text("LB/RB: Werkzeug · A: wählen/bestätigen · B: schließen","LB/RB: tool · A: select/confirm · B: close"),near)
+            format!("{}\n{}\n{}",quote,lang.text("LB/RB: Werkzeug · A: wählen/bestätigen · B: schließen","LB/RB: tool · A: select/confirm · B: close"),near)
         }else{
-            format!("{}\n{} · {}\n{}",metrics,activity,lang.text("Start: Pause · Select: beitreten/verlassen · DPad rechts: Werkzeuge","Start: pause · Select: join/leave · DPad right: tools"),near)
+            format!("{} · {}\n{}",activity,lang.text("Start: Pause · Select: beitreten/verlassen · DPad rechts: Werkzeuge","Start: pause · Select: join/leave · DPad right: tools"),near)
         };
-        for (entity,next) in [(self.label,title),(self.status,text)]{
+        for (entity,next) in [(self.label,title),(self.metrics,metrics),(self.status,text)]{
             let mut label=world.get_mut::<Text>(entity).ok_or("local partner HUD text unavailable")?;
             if label.0!=next{label.0=next;}
         }

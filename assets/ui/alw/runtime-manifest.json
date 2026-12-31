@@ -1,0 +1,485 @@
+{
+  "profile": "a-little-warmer-ui-v1",
+  "files": {
+    "assets/ui/alw/foundation/brand-seal.png": {
+      "git_blob": "5cec5d09aae45b95d7d83868254b006b826713f2",
+      "sha256": "87d744f5bc734ced179b3e163859cf810a344bd35c8a26028312358d3b0e9ec0",
+      "bytes": 32140
+    },
+    "assets/ui/alw/foundation/button-primary-disabled.png": {
+      "git_blob": "48d17bfe04d8560cd5777d7d7591fbd8df0be03b",
+      "sha256": "590e0bfb5ff5461bfbf4ff6eef24fc4ef6a117a26d9568f587b0891092e9ea2e",
+      "bytes": 17706
+    },
+    "assets/ui/alw/foundation/button-primary-error.png": {
+      "git_blob": "82388c4b7b8241ae47d84fbc22fc90c85a7a1922",
+      "sha256": "9061203a824facc6c6776688bd30d0372b9700134eb48656ec9bbdff5c8b0d69",
+      "bytes": 27380
+    },
+    "assets/ui/alw/foundation/button-primary-focus.png": {
+      "git_blob": "4372bc7fcf395a22580554b2e2cd9adfea7967fc",
+      "sha256": "798d5a78f25c63e2615cc4fc6a626c0f6b54fccac861edb0584057f6a6ddb7eb",
+      "bytes": 26717
+    },
+    "assets/ui/alw/foundation/button-primary-hover.png": {
+      "git_blob": "1e1a79f6d9635b0ebfd414bcc758681e89b34143",
+      "sha256": "83b9e87c4c8dec8e7d7fc67c210f88c4ccb1cb9773eecaaff78a05303e9319aa",
+      "bytes": 26508
+    },
+    "assets/ui/alw/foundation/button-primary-normal.png": {
+      "git_blob": "5d04445e2a7cef1d9e5c4027b694bf10f9c50141",
+      "sha256": "b71261435d4d7ccab1d320b69ae7eee542f5e6ad316670fb6dbf2d2a886ca40f",
+      "bytes": 26680
+    },
+    "assets/ui/alw/foundation/button-primary-pressed.png": {
+      "git_blob": "f053aa6c2e1f10b5feb05defd28d49d97628e3a3",
+      "sha256": "eb4d29a095d2e57fda21c5a716ca66fe4b60a775d8d58b59af29205995140786",
+      "bytes": 26138
+    },
+    "assets/ui/alw/foundation/button-primary-selected.png": {
+      "git_blob": "84ba31cada20053eaf97c022600a6afb120fa854",
+      "sha256": "c4e5a460f33d7abb8d90f93e7d24c0fc339817ca607795017c396d934b2ff57e",
+      "bytes": 27850
+    },
+    "assets/ui/alw/foundation/button-primary-success.png": {
+      "git_blob": "b61c0234a004d7662e6edc32d99c4faa16298ed6",
+      "sha256": "c281238fa09e39a8a9453f6f76cf2c3cdf6f49497db3324c9a90ada9aa1d1269",
+      "bytes": 27862
+    },
+    "assets/ui/alw/foundation/button-secondary-disabled.png": {
+      "git_blob": "cba303427577f9ceb86659b1be42556d669b1472",
+      "sha256": "e2e13160ae0b6c043979e137001966286bf78bda11d2f3f9ff0009ca9ba54d3e",
+      "bytes": 9521
+    },
+    "assets/ui/alw/foundation/button-secondary-error.png": {
+      "git_blob": "39d1083dbb0608da6b29822107a6de1252f92a97",
+      "sha256": "2003ac7f480e9bacbd9e51af4140c9260e89f9de6dce23385e42191fb39e74e9",
+      "bytes": 11062
+    },
+    "assets/ui/alw/foundation/button-secondary-focus.png": {
+      "git_blob": "c5c933eaa390a16950f8d40ca072e6be0cad7289",
+      "sha256": "8aeec6cd3b60a3d9af1a5f2546ec1f6daa85b8092b5ea8f3ba5aa969993380c9",
+      "bytes": 10702
+    },
+    "assets/ui/alw/foundation/button-secondary-hover.png": {
+      "git_blob": "ee7e4f4e7ed7c1488ef550141011d763da40a420",
+      "sha256": "580b918bb8f26cce7923167bfc0f7ffe0f7823a96a3d2ce4f60d23c4d3902572",
+      "bytes": 10670
+    },
+    "assets/ui/alw/foundation/button-secondary-normal.png": {
+      "git_blob": "36917bc6125b18eddde8911e5d537b6781806e81",
+      "sha256": "f3ffb4f741f29ea69856701874ff6dcf584b597e190ad7218d54bc37136fb159",
+      "bytes": 10717
+    },
+    "assets/ui/alw/foundation/button-secondary-pressed.png": {
+      "git_blob": "7493e7d768d7c84b8eff540e06296cd2f3e75ed0",
+      "sha256": "9a7eda7f792638e0ac0ae5a238d6b4f1c3b6389a66d7439e3c7b752514ce86ff",
+      "bytes": 10652
+    },
+    "assets/ui/alw/foundation/button-secondary-selected.png": {
+      "git_blob": "ab847ffaf132067b41ea46833019163dc91bab55",
+      "sha256": "6f0a621ca4aa70f1268e8a234f6f6d5fbe065dca287b2e95259631935541b856",
+      "bytes": 11355
+    },
+    "assets/ui/alw/foundation/button-secondary-success.png": {
+      "git_blob": "f96552432e83a79d45bd8ec9c67b285cc3a8f2c0",
+      "sha256": "0d0ea8c6e0eadcf618470ade0ee65e773fb3df6b8fffb2d8720a6c1d43ee56d1",
+      "bytes": 11358
+    },
+    "assets/ui/alw/foundation/card-disabled.png": {
+      "git_blob": "64aabd651b95fe1a0d0a29475ad923889134f451",
+      "sha256": "bdec38ccafe6d4f499484a623fe09737e82c8722ac5c5ee0367b4e630cb20957",
+      "bytes": 29543
+    },
+    "assets/ui/alw/foundation/card-error.png": {
+      "git_blob": "a6b45fb3e683ebfebe5de1823d5aea00130d4329",
+      "sha256": "ba0602fe27dbcf8c8c58e7214eac3ebb28a7578332929c1fe9481006d8f15fc4",
+      "bytes": 47339
+    },
+    "assets/ui/alw/foundation/card-focus.png": {
+      "git_blob": "1b426b313a400a43bcf98a2fb29c3e2c0cc55e3d",
+      "sha256": "71884f4df0ec95116c298367908f81a57297497914134ab61b7c030dbb2dff90",
+      "bytes": 47207
+    },
+    "assets/ui/alw/foundation/card-hover.png": {
+      "git_blob": "b99f41bd5aefaaceff302d5ecbbbfcccc36989d1",
+      "sha256": "80c9ecca5f05677e9ec5ecebd027a8c63d45043a57ee49f4b22f079309956359",
+      "bytes": 47060
+    },
+    "assets/ui/alw/foundation/card-normal.png": {
+      "git_blob": "c989d0091a6772fdff1081cef926a82b0f770e71",
+      "sha256": "eac5733781e8dc27a17ddd447913874eb8d5ea58c9e326593e1900c0fc0fd74c",
+      "bytes": 47020
+    },
+    "assets/ui/alw/foundation/card-pressed.png": {
+      "git_blob": "cc7cb824a8c13a8eb28217c8b7699d43372ace42",
+      "sha256": "ce28109a114dba9729ca7f57bd06ae51fad87ebc2bdbd9540b3b36702e051297",
+      "bytes": 46466
+    },
+    "assets/ui/alw/foundation/card-selected.png": {
+      "git_blob": "d2bfde5c528de6c0d0d3a3587bada0acfcfb39c9",
+      "sha256": "4aec6ad6871f9299adf15488026aaa29edc4f165c7fff16e6d22b619d334b064",
+      "bytes": 47818
+    },
+    "assets/ui/alw/foundation/card-success.png": {
+      "git_blob": "69faea0b5748694839fe16bc1b06bf22dd33e47e",
+      "sha256": "2c9bb511d04d6e212b3469de96cc8ba240b32231f140ac7ad6c7a2f783dacbd4",
+      "bytes": 47582
+    },
+    "assets/ui/alw/foundation/checkbox-disabled.png": {
+      "git_blob": "627b0ef9068fb688f2fe1a83b3e08ea5f8226008",
+      "sha256": "d61f39ca9431f09212748fdec3b09620121ea9ebbb9c0ee8a878f9cba1e5d5cb",
+      "bytes": 6288
+    },
+    "assets/ui/alw/foundation/checkbox-error.png": {
+      "git_blob": "990cc002b9518c3c43509bd26abc00efb3fca8e9",
+      "sha256": "da03f011a86fcacb122029cafc2d409bda717a382fd6ca18953b38a0f935b608",
+      "bytes": 7682
+    },
+    "assets/ui/alw/foundation/checkbox-focus.png": {
+      "git_blob": "604c650905c47b254a076c1f5164dc284f094c42",
+      "sha256": "ec7674a2544d7fff9b2f66074938eb300bdd1900bb012b59c106b19f8bba3d9b",
+      "bytes": 7485
+    },
+    "assets/ui/alw/foundation/checkbox-hover.png": {
+      "git_blob": "af223dc90c2b58cc2b7c81a9ef82ed8f78753043",
+      "sha256": "6fce35d2395884eb07300a1f8045522dcebee8228298a5d4894bb74ae2ae36db",
+      "bytes": 7277
+    },
+    "assets/ui/alw/foundation/checkbox-normal.png": {
+      "git_blob": "c3f24be50d6d614bd523f60ce4cb0d46e1f2458e",
+      "sha256": "a94390319d39c17558b5aa748505a8a9ee590d0ff537b841e7546142149177af",
+      "bytes": 7256
+    },
+    "assets/ui/alw/foundation/checkbox-pressed.png": {
+      "git_blob": "47b550e22b0cd522b64d5448020b6f5c8eb60be6",
+      "sha256": "a934acee7df6e8779b4517af04e8e82273817ba442bdd78b6cff41684e48f8df",
+      "bytes": 7296
+    },
+    "assets/ui/alw/foundation/checkbox-selected.png": {
+      "git_blob": "cdcd37f51c2ab42ea0a819ae4dc90573e11336cc",
+      "sha256": "11b75ad200df0368c3ac1bad7eac099b386fa4858c4317fc3e2fcc061a829967",
+      "bytes": 9324
+    },
+    "assets/ui/alw/foundation/checkbox-success.png": {
+      "git_blob": "52ea9ff7deba76595c4335152a15629f2cc7a6c9",
+      "sha256": "bf627e302e1dfd4748bb33d5a11128a2179b2ea91432fe5a9c87746f4b5a0da4",
+      "bytes": 9346
+    },
+    "assets/ui/alw/foundation/dialog-disabled.png": {
+      "git_blob": "bc17e18be91d0a1c13184403032b547582f5af7d",
+      "sha256": "5920f1eb8b1400c496c5560f0188ce6c849e1b75192b20e1e2402f6da3f7c05c",
+      "bytes": 29681
+    },
+    "assets/ui/alw/foundation/dialog-error.png": {
+      "git_blob": "360db5506ce4b42eddb8606905fd3f03b8302a8e",
+      "sha256": "6852957260e2a0c9879641461bb9003fcf9f864bcabcf1083e324eb1428073a8",
+      "bytes": 47545
+    },
+    "assets/ui/alw/foundation/dialog-focus.png": {
+      "git_blob": "5acfb5932cad48d36cfb82aa21edcb382c74c2cc",
+      "sha256": "5a6fc4743d6fe646094977e6eb939ea85bc05cbd24d0db891c7cd610ee35c488",
+      "bytes": 47000
+    },
+    "assets/ui/alw/foundation/dialog-hover.png": {
+      "git_blob": "de4f5c83f791ba1824c0dbc4d2f2b5e225ab683b",
+      "sha256": "03e754f39242fdcae9d9c4a1bc6cea99ef748751ffa7d27ea1056f090c124f31",
+      "bytes": 47144
+    },
+    "assets/ui/alw/foundation/dialog-normal.png": {
+      "git_blob": "16a8888ba8d4ae7449a9890c5389c058566c2102",
+      "sha256": "2a7c22c931bf9c35b6f623a33149ff685b44834b1ed2c30df8be48ba299e8ab1",
+      "bytes": 47047
+    },
+    "assets/ui/alw/foundation/dialog-pressed.png": {
+      "git_blob": "87b31259cfa07167dd292bbec1b9c50a4da448ad",
+      "sha256": "87095f4210241e1a0807fd590c02e8115ae056412bc9956000b2e6c1a5ea8240",
+      "bytes": 46661
+    },
+    "assets/ui/alw/foundation/dialog-selected.png": {
+      "git_blob": "e24291166eb637ee7afb0b30fd4e26be68d9118e",
+      "sha256": "cbb837c3f5a98c8591e20ad636eebebefe78547fd39aa6f5eaff85eb14aa4093",
+      "bytes": 47980
+    },
+    "assets/ui/alw/foundation/dialog-success.png": {
+      "git_blob": "558cb6849d104f82fa2ab7090298f7ba7d883d6d",
+      "sha256": "7cac8b02904a8c31d932e900bc6daf3450b18a76fa8e0c4ec0cb1dbf54a23c7f",
+      "bytes": 47746
+    },
+    "assets/ui/alw/foundation/field-disabled.png": {
+      "git_blob": "a05a27c09b9454dcd81a0f0eee4669b52287f823",
+      "sha256": "3ca5c538a701983e93754c9df126e0904b449670474a4d442ccda015d1148ab0",
+      "bytes": 9546
+    },
+    "assets/ui/alw/foundation/field-error.png": {
+      "git_blob": "2afbe3e7ae7e01378e568d6fb00fb601aeb9a28c",
+      "sha256": "58573deb4010c2076b095947255dd6621c7465769aadb1a48bfbb27df7c38274",
+      "bytes": 11078
+    },
+    "assets/ui/alw/foundation/field-focus.png": {
+      "git_blob": "688877d9a946ae58dbe411cb1527d57e3a049309",
+      "sha256": "9daa4a7359b28a6c2bef711dcf015b2b48e263ff0d92e841d404b074e4f021fe",
+      "bytes": 10797
+    },
+    "assets/ui/alw/foundation/field-hover.png": {
+      "git_blob": "5ce9cb9c06bb8dff121eb871b09b40288de07b78",
+      "sha256": "c38567c51886206da5e2bc33bc1127aaf2830b0550eef3d704d6210ff9daf566",
+      "bytes": 10757
+    },
+    "assets/ui/alw/foundation/field-normal.png": {
+      "git_blob": "a61361c63381d65637f1066c1cddfb066f5a81c6",
+      "sha256": "ba90e8d2e1930dbd1da78f5e1de39ab96289ff5cd54f8bd75cd03cc2794bdcdf",
+      "bytes": 10763
+    },
+    "assets/ui/alw/foundation/field-pressed.png": {
+      "git_blob": "14bffa8e9d576114fc3ad0e1850c1c0b2891b1e6",
+      "sha256": "bf76d74dc090e7b72962ffb8ff305663fd0db2d3a16cca8fab3aeaf3d6226ca2",
+      "bytes": 10772
+    },
+    "assets/ui/alw/foundation/field-selected.png": {
+      "git_blob": "5acc0e8765fc6ff2ded36d89c9d91a639b65ecaf",
+      "sha256": "f2d0ef5557ac9f9011600e1a720b0aa73896fad7dca3d119107214360f6926db",
+      "bytes": 11423
+    },
+    "assets/ui/alw/foundation/field-success.png": {
+      "git_blob": "78423a2253b69616bfe4fa75cee0ee2bcc09e672",
+      "sha256": "d98a888682d958a8cdef47eabc54b55aaa02bfe007ecffeca6ce0e706bb9dd8c",
+      "bytes": 11320
+    },
+    "assets/ui/alw/foundation/focus-ring.png": {
+      "git_blob": "98927b5706ca27cdde0f6ba5115a0f2e6b35a179",
+      "sha256": "74a1c048aa585d0eccdda823e9f338750d4632aabafcf61f980562595ea56e5e",
+      "bytes": 3397
+    },
+    "assets/ui/alw/foundation/logo.png": {
+      "git_blob": "5a9f0fae9b903b0f6cae29138bd50dd353e05cf1",
+      "sha256": "98961e90a50e9abee935fec6d460af6ab25a229bf1c4061336bf3a71164d51a3",
+      "bytes": 1909668
+    },
+    "assets/ui/alw/foundation/tab-disabled.png": {
+      "git_blob": "a16b6640d588407a8846cfc8687de914a5140e70",
+      "sha256": "1fe9b56cf294cd229f345db4eca6607b1e44c21e236a159daf1a0a989d24078f",
+      "bytes": 9610
+    },
+    "assets/ui/alw/foundation/tab-error.png": {
+      "git_blob": "76d0e4bd99ba4be55ef7fec048f5c7b1a7590fd3",
+      "sha256": "16fee1e709c625fba36c124cb632334c26fc0cc197e078cdaad08abe17ad0d46",
+      "bytes": 16819
+    },
+    "assets/ui/alw/foundation/tab-focus.png": {
+      "git_blob": "623cd3ad7d3ff856e0ec4df773a065e87fa55cb5",
+      "sha256": "9159ce4078acbdd8ea2b7b7ed7abaff73485f5a3e86c340b6b0e4913cc3ed0f0",
+      "bytes": 16026
+    },
+    "assets/ui/alw/foundation/tab-hover.png": {
+      "git_blob": "87b2ee58823323e3c832b5523eef3c003c42646f",
+      "sha256": "9aa229772727a8fd839f36e9cacd74b99bccd2f1c784ea28dc7eadf03ccd4bb8",
+      "bytes": 16260
+    },
+    "assets/ui/alw/foundation/tab-normal.png": {
+      "git_blob": "7ce7aa5a09a8142d28fe894b2cbdd2e175a64e77",
+      "sha256": "6a0699bb4933aefc87723bd474168d870d9cdf7038f41d8893f0e9ac8ab014ba",
+      "bytes": 16211
+    },
+    "assets/ui/alw/foundation/tab-pressed.png": {
+      "git_blob": "80fa640e39d3cb56df386ea124eb84e7f8a55848",
+      "sha256": "088726a7b93edb7cd7532482e245af4660570eafb546e1f6ab890762f26ddad9",
+      "bytes": 16119
+    },
+    "assets/ui/alw/foundation/tab-selected.png": {
+      "git_blob": "0cdbca5ff716b99e5ab6d14ef382c7c71a581c55",
+      "sha256": "6a440f56534e33a69ec23f6ab8a577bd577f2d8376c5f835230a8a4aa1e5946a",
+      "bytes": 17039
+    },
+    "assets/ui/alw/foundation/tab-success.png": {
+      "git_blob": "5f4d647dbd5a4639e417dfd6ac6434794ba54ca9",
+      "sha256": "52eadda48b26e034bd879400d4b505d1d92e9ea3b59cd3037947c936dda99ff9",
+      "bytes": 17140
+    },
+    "assets/ui/alw/foundation/thumb-disabled.png": {
+      "git_blob": "3342e3da0b955706ea700ac020017230d9d42ebc",
+      "sha256": "bc9f50808f86e90e6bbb70342bc4d7779bf4b544c4eae78def324450518b2bf1",
+      "bytes": 6542
+    },
+    "assets/ui/alw/foundation/thumb-error.png": {
+      "git_blob": "9b15c042145a288392cbd683cd68122b92533d03",
+      "sha256": "f30d21e8382cf96350de1713c6e42f3ba7209fd7384e5ce6cd531a06caf4bdc4",
+      "bytes": 9778
+    },
+    "assets/ui/alw/foundation/thumb-focus.png": {
+      "git_blob": "45f0c18b97b7899289b6b55cc7b74b421ef703b1",
+      "sha256": "6c72c03fe171b310826c0b68b9c5568d29e91cc5336dc1ee21b6f6afd900f261",
+      "bytes": 9033
+    },
+    "assets/ui/alw/foundation/thumb-hover.png": {
+      "git_blob": "10e3a7be18b0fbbc1710839a7aa76f156f674ef6",
+      "sha256": "d857e424d33dca698d3bc232ed1abf9594a9677c4ce64922c0754ef203737e24",
+      "bytes": 9005
+    },
+    "assets/ui/alw/foundation/thumb-normal.png": {
+      "git_blob": "d3224a9ab7f5e1fbea1bb00c8b03941f6fe878b1",
+      "sha256": "9816e8c930b74ef5a041d3b6f23c44ca23d7b84f59f50983a4a6382ce6a530b8",
+      "bytes": 9051
+    },
+    "assets/ui/alw/foundation/thumb-pressed.png": {
+      "git_blob": "6995cb0b668e42ebc8aab3b2471d4c748514a5b3",
+      "sha256": "f28e4e0b659b2b1fd097081646653eba0c028ba9dfa9154863542cad03bf9ff5",
+      "bytes": 8912
+    },
+    "assets/ui/alw/foundation/thumb-selected.png": {
+      "git_blob": "4116fb582c0339ea68e0fa51ed83140872dc7375",
+      "sha256": "32b9e12b32bb6d65a64c2048b138d6046e4b3fe869843974692a2d16266d07a4",
+      "bytes": 10126
+    },
+    "assets/ui/alw/foundation/thumb-success.png": {
+      "git_blob": "d2b915a2b5c163ee0f9fc9d6fd97d0a502cbfef3",
+      "sha256": "825b5a324f73b879966a546364aa5800f3fe4f36021032793a562bbd7436baae",
+      "bytes": 10115
+    },
+    "assets/ui/alw/foundation/track-disabled.png": {
+      "git_blob": "85e9b2645b0e1e5b53f6c809c07be903244cc061",
+      "sha256": "95a5dad76cdd68305d86f65ff709c577946753c208ee1e4f7600154f94e4b92a",
+      "bytes": 7894
+    },
+    "assets/ui/alw/foundation/track-error.png": {
+      "git_blob": "5e22ae43d7a9118e8789c2710451a0479817399f",
+      "sha256": "14c7780f8d097cdcfbe2607f8751e5805b74ba497271d1f7b72fdc1130d01f1b",
+      "bytes": 9081
+    },
+    "assets/ui/alw/foundation/track-focus.png": {
+      "git_blob": "2533dddd8bfc4504a811ca5e5d05091d66f9af0e",
+      "sha256": "a4afe93e12811e61be33ccd03bae98742e1a581c568aceb2dcefbbc9b54b270d",
+      "bytes": 8875
+    },
+    "assets/ui/alw/foundation/track-hover.png": {
+      "git_blob": "a24c0fd0fe6a6c6638748a6c9a99f257e109c346",
+      "sha256": "b7ad36d21add30ee21bfd85ca04790830d145c94f314254cafc2856ed135fc92",
+      "bytes": 8620
+    },
+    "assets/ui/alw/foundation/track-normal.png": {
+      "git_blob": "9c293256bc461c8cc47ff3749cf13acee40927ec",
+      "sha256": "ffa5dc570ae7c345d1d53d82000e01c3b0f3dd31df196f4f5ec2ab463a8f108e",
+      "bytes": 8568
+    },
+    "assets/ui/alw/foundation/track-pressed.png": {
+      "git_blob": "550692bb243696bb40408a706d601b22f5b7d5c6",
+      "sha256": "f90147bc0899100c2417c1ed95d7b71a04791b0b38e505db390f354edec374e4",
+      "bytes": 10290
+    },
+    "assets/ui/alw/foundation/track-selected.png": {
+      "git_blob": "b1245672726adfdd679738b16b5f29504dc1789d",
+      "sha256": "4e23a474b4536205a65f2085c5703f89532c819e72b129a7e145bd93dbb98119",
+      "bytes": 9230
+    },
+    "assets/ui/alw/foundation/track-success.png": {
+      "git_blob": "196a66d6332c1aa16df04de5384198ce343cc3a3",
+      "sha256": "cdfc6efc0a1a9a7509767227545fd104aaec0e3701e93b8adc72ca9f7c54f9f6",
+      "bytes": 9223
+    },
+    "assets/ui/alw/hud/instrument.png": {
+      "git_blob": "9241348b6ba4d44eadbfe641ed6a8bbc70702f01",
+      "sha256": "9b47bc71e393f790bf0c1b5ebd4d3052701573d7b954e75cb855318a18954b20",
+      "bytes": 42359
+    },
+    "assets/ui/alw/hud/notice.png": {
+      "git_blob": "8e3f4124315d7def08a6af3e102370734389da64",
+      "sha256": "bcc6b700981a7cc0b33dc5b46c25a0574da6eb99c3a045aac785f094e9a7b7f7",
+      "bytes": 57232
+    },
+    "assets/ui/alw/hud/pouch.png": {
+      "git_blob": "cfdc29a99d0ead01bb99f6474f750ef434c56946",
+      "sha256": "b7737d8087a40ae6f6ea4bfbb89373a92a7dbe2d9de8f2b8002f930595bb817f",
+      "bytes": 42454
+    },
+    "assets/ui/alw/hud/price.png": {
+      "git_blob": "c34b009346eea101a8bb34235ea6d334029e0d02",
+      "sha256": "281b644003a35fafb492b1221df497fbef1fc85196329ee4aa2b8819738d2ad0",
+      "bytes": 30453
+    },
+    "assets/ui/alw/hud/radio.png": {
+      "git_blob": "6d04bf6c902829905cae0a64a4d16055a89d2911",
+      "sha256": "4aa9579277a2d0b8f742953f1b61b6497053851e76e8e78878bf3848cdaf2309",
+      "bytes": 27283
+    },
+    "assets/ui/alw/hud/reticle.png": {
+      "git_blob": "c6e0deb01696d28e3d7f55a078e02e24775c355c",
+      "sha256": "d60466ba56caba0a23a3ac2262cf9cd155045a4139663975fe57a146ce0e22e3",
+      "bytes": 1208
+    },
+    "assets/ui/alw/hud/scan.png": {
+      "git_blob": "5a8e36eec0eafb7fffde4e66be99d2203cd2e4a2",
+      "sha256": "f3925249775def81af884976aabb517d4965efb31af159e2b3a8c31e3e053198",
+      "bytes": 46983
+    },
+    "assets/ui/alw/hud/track.png": {
+      "git_blob": "72edb69c40800e854a630ce00c81c487a90af3c2",
+      "sha256": "8472417503275de4eeec91c2c276e00a54af9018b61223c523bf975e953b6759",
+      "bytes": 791
+    },
+    "assets/ui/alw/map_settings/atlas-chart.png": {
+      "git_blob": "6cad9e2aba5a500327858a1d9fdc2f438db444de",
+      "sha256": "c4cf1880b7f08c2ed2b093c4f86fa84ddcc681ef87aac3555ac8e92a00bf5028",
+      "bytes": 242575
+    },
+    "assets/ui/alw/map_settings/setting-audio.png": {
+      "git_blob": "58b86abb941bd9a8f64c268b35790aa8fb426986",
+      "sha256": "6ead21de97c57f40a359374c387c636a38cacd5d3e978f479c7551775d63bc79",
+      "bytes": 11941
+    },
+    "assets/ui/alw/map_settings/setting-bindings.png": {
+      "git_blob": "721a65dd7bbf776d5b3ae1a0622d02af69adddc0",
+      "sha256": "26901d405252ddd1d19a3bba326a52267514a6ee7b5105ce884679c469825dea",
+      "bytes": 11667
+    },
+    "assets/ui/alw/map_settings/setting-comfort.png": {
+      "git_blob": "242e51bd93b189c657b7170137ba9baa9264ef74",
+      "sha256": "315ec08f2683d549bf14ff7b54f50a98c3453bfb47a79f7f970c4e2d1b83d714",
+      "bytes": 12230
+    },
+    "assets/ui/alw/map_settings/setting-controls.png": {
+      "git_blob": "f561265c73fca90722cc0e029c26ae8f96303bd9",
+      "sha256": "25994dfadcd118860171396dbcd704e1c3413567d7744307ee6d724129d2e53e",
+      "bytes": 12189
+    },
+    "assets/ui/alw/map_settings/setting-display.png": {
+      "git_blob": "cd6f949dc5eb7fa71e43510b48010721f66f172f",
+      "sha256": "95e8304760fc261e51978460be0a16e9c2623484a28d42d194e6b587d302f5f7",
+      "bytes": 11230
+    },
+    "assets/ui/alw/map_settings/setting-graphics.png": {
+      "git_blob": "903fc8626a9810b1feddab2c3f1daec180d0605b",
+      "sha256": "fb3948a2cb6fd7d9636398a4be3cf25a951af2d746b1e0bd10d5fea393855f81",
+      "bytes": 11885
+    },
+    "assets/ui/alw/map_settings/setting-keyboard.png": {
+      "git_blob": "ad59c8e75c148f6ccb624ce7324af562b04cb9fb",
+      "sha256": "1538b43c979a4ddd957bd089132d2d2f96f2b437c9d818facbeaea3b549da188",
+      "bytes": 11614
+    },
+    "assets/ui/alw/map_settings/setting-mouse.png": {
+      "git_blob": "745e68ed15e50e91fbcdef4e26bc03fc36fad9f0",
+      "sha256": "3a887b3cd81fa31c2f6621b867f8b7b5994bea25e253e9a5bee932b90b5869cb",
+      "bytes": 12198
+    },
+    "assets/ui/alw/map_settings/setting-pad.png": {
+      "git_blob": "3b1743d7f7e624e8975b8ee6858b5abeb5ba6ecd",
+      "sha256": "51af8606c2a247445038c32ac88ecd7664586e0ee9423def6a91b2932124c5d6",
+      "bytes": 12534
+    },
+    "assets/ui/alw/map_settings/setting-restore.png": {
+      "git_blob": "19ae5585bc9c534bb9e123c773e0864922b8e10f",
+      "sha256": "c6bf0b8fd7f7bc12e2cd0f8008fbbf63b7be0dfed12d53371fe87782a9f660c6",
+      "bytes": 12849
+    },
+    "assets/ui/alw/shop/equipment-stage.png": {
+      "git_blob": "b68ba5306c65d2d2c5304bfbcb51028d3fad9cde",
+      "sha256": "d7c92a22fe174736d8ad73d9fa855ed30e06c76cb500fe0661a72a6c6b2a9689",
+      "bytes": 40130
+    },
+    "assets/ui/alw/shop/industry-stage.png": {
+      "git_blob": "e27352fe214e7d5b72b509ccbe54ad98ca6d29dc",
+      "sha256": "e341c0a28e0298d9d0def2b9fc7e6580d371ba38c67cf9516668b83cddc0b5ca",
+      "bytes": 41289
+    }
+  }
+}

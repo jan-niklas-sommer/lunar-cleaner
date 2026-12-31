@@ -30,6 +30,8 @@ from forest_fieldbook_assets import (
 from forest_fleet_assets import FLEET_MODELS, FLEET_ROOT, ENGINE_AUDIO, TOOL_AUDIO, FONTS
 from forest_owner_tree_bank import OWNER_TREE_COMMIT, ORIGINAL_TREE_SOURCES, plan_owner_trees
 from forest_weather_assets import WEATHER_ASSETS
+from forest_brand_assets import (BRAND_ROOT, BRAND_MANIFEST, BRAND_NOTICE, BRAND_ART_NOTICE,
+    load_brand_manifest, check_brand_manifest, check_brand_namespace)
 from forest_generator_assets import (GENERATOR_CONTRACT, GENERATOR_ASSETS, GENERATOR_MODEL_SOURCE,
     GENERATOR_MODEL_COMMIT, GENERATOR_TERMS_COMMIT, check_generator_manifest,
     verify_generator_sources, check_generator_document)
@@ -55,13 +57,14 @@ def clean_payload_path(value: str) -> None:
             f"Development/review or private asset in explicit candidate: {value}")
 
 
-def selected_inventory(tree: dict[str, str], owner_trees: bool, *, gas_generator: bool = False) -> set[str]:
+def selected_inventory(tree: dict[str, str], owner_trees: bool, *, gas_generator: bool = False, brand_paths=()) -> set[str]:
     # The existing fleet wrapper adds this exact root/files before calling the
     # base selector. Do not mutate globals or run its staging/verification.
     required = (set(preview.EXTRA_FILES) | set(FLEET_MODELS) | set(ENGINE_AUDIO)
                 | set(TOOL_AUDIO) | set(FONTS) | set(FIELDBOOK_ASSETS) | set(FIELDBOOK_JETPACK_MODELS) | set(WEATHER_ASSETS))
     if gas_generator:
         required.update(GENERATOR_ASSETS)
+    required.update(brand_paths)
     if preview.RIPARIAN_SOURCE in tree or preview.RIPARIAN_NOTICE in tree:
         require({preview.RIPARIAN_SOURCE,preview.RIPARIAN_NOTICE} <= tree.keys(),
                 "Incomplete E290 riparian original source/notice closure")
@@ -140,7 +143,8 @@ def ordinary_dependencies(source: str, entry: dict, doc: dict) -> set[str]:
 
 def exact_inventory(repo: Path, commit: str, tree: dict[str, str], root: Path,
                     entries: dict, owner_trees: bool, *, gas_generator: bool = False) -> tuple[dict, tuple[str, dict[str, str]] | None]:
-    expected_roots = selected_inventory(tree, owner_trees, gas_generator=gas_generator)
+    brand_rows, _ = load_brand_manifest(tree, lambda path: git(repo, "show", f"{commit}:{path}"))
+    expected_roots = selected_inventory(tree, owner_trees, gas_generator=gas_generator, brand_paths=brand_rows)
     try:
         native_audio = source_text(repo,commit,preview.RIPARIAN_NATIVE)
     except CheckError:
@@ -304,6 +308,9 @@ def current_notice_paths(tree):
     # bank's exact notice count. Assert complete original source closure if
     # either the new asset bytes or the new source documents are present.
     notices = set(CURRENT_NOTICES)
+    if BRAND_MANIFEST in tree:
+        require({BRAND_NOTICE, BRAND_ART_NOTICE} <= tree.keys(), "Branding source notice closure missing")
+        notices.update({BRAND_MANIFEST, BRAND_NOTICE, BRAND_ART_NOTICE})
     if DESERT_RUNTIME_SOURCES & tree.keys() or DESERT_NOTICES & tree.keys():
         require(DESERT_RUNTIME_SOURCES <= tree.keys() and DESERT_NOTICES <= tree.keys(),
                 "Incomplete original desert asset/notice source closure")
@@ -383,6 +390,9 @@ def verify_release_asset_contract(repo: Path, commit: str, root: Path, manifest:
     check_generator_manifest(manifest, gas_generator)
     pinned_commit, tree = git_tree(repo, commit)
     require(pinned_commit == commit == manifest.get("source_commit"), "Candidate contract requires exact immutable selected commit")
+    brand_rows, digest = load_brand_manifest(tree, lambda path: git(repo, "show", f"{commit}:{path}"))
+    check_brand_manifest(manifest, brand_rows, digest)
+    check_brand_namespace(root, brand_rows)
     entries = manifest.get("files")
     require(isinstance(entries, dict) and bool(entries), "Candidate source inventory missing")
     generator_pins = verify_generator_sources(repo, commit, git) if gas_generator else []

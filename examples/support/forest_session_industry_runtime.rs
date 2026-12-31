@@ -188,7 +188,7 @@ pub(super) fn clear(world:&mut World){
     world.remove_resource::<ForestBookIndustry>();
 }
 pub(super) fn queue(world:&mut World,epoch:u64,profile:u64,command:Command)->Result<(),String>{
-    if command==Command::ReadOnly{return Err("Eine Nur-Ansicht-Zeile ist keine Industrieaktion.".into());}
+    if matches!(command,Command::ReadOnly|Command::InspectRank{..}){return Err("Eine Nur-Ansicht-Zeile ist keine Industrieaktion.".into());}
     let state=world.resource::<cozy_menu::FieldState>();
     if state.is_hidden()||state.page!=cozy_menu::Page::Industry{return Err("Industrie-Feldbuch nicht aktiv.".into());}
     let expected=replica::WorldIdentity{epoch,profile};let play=world.get_resource::<NativeSessionPlay>().ok_or("Keine echte Runde.")?;
@@ -334,7 +334,7 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
     if world.resource::<cozy_menu::FieldState>().is_hidden()||world.resource::<cozy_menu::FieldState>().page!=cozy_menu::Page::Industry
         ||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()){return Err(lang.text("Lokaler Feldbuch-Zugang nicht bestaetigt.","Local fieldbook access not confirmed.").into());}
     match command{
-        Command::ReadOnly=>Err(lang.text("Nur Ansicht: keine Aktion.","Read only: no action.").into()),
+        Command::ReadOnly|Command::InspectRank{..}=>Err(lang.text("Nur Ansicht: keine Aktion.","Read only: no action.").into()),
         Command::QuoteStation{..}|Command::ConfirmStation{..}=>Err(lang.text("Originalstation braucht den aktuellen exklusiven Stationsauftrag.","The original station requires its current exclusive order.").into()),
         Command::QuoteStorage|Command::QuoteSolar{..}|Command::QuoteGasTap{..}|Command::QuotePipeline{..}=>{
             let kind=match command{Command::QuoteStorage=>BuildKind::Speicher,Command::QuoteSolar{storage_id}=>BuildKind::Solarzelle{speicher:BuildingId(storage_id)},
@@ -694,6 +694,43 @@ fn research_track_name(track:ResearchTrack,lang:Language)->&'static str{match tr
     ResearchTrack::Thermodynamics=>lang.text("Thermodynamik","Thermodynamics"),ResearchTrack::Geology=>lang.text("Geologie","Geology"),
     ResearchTrack::Engineering=>lang.text("Maschinenbau","Engineering"),ResearchTrack::Robotics=>lang.text("Robotik","Robotics"),
     ResearchTrack::Plasma=>lang.text("Plasmatechnologie","Plasma technology")}}
+/// Existing confirmed rank read and actual quote. The graph comes from
+/// the canonical research function, not a second UI progression table.
+fn research_card_detail(r:&native_industry::RankRead,robot_efficiency:bool,lang:Language)->String{
+    let t=|de:&'static str,en:&'static str|lang.text(de,en);
+    let Some(q)=r.quote.as_ref()else{return t("Kein Angebot.","No offer.").to_owned();};
+    let mut detail=q.price.map_or_else(||t("Kein Preis","No price").into(),|p|format!("{} EUR",lang.plain_decimal(p,2)));
+    if let Some(next)=q.target_factor.filter(|v|v.is_finite()&&*v>=q.current_factor&&q.current_factor>=1.){
+        if r.effect_installed{
+            if r.node.track==ResearchTrack::Engineering&&robot_efficiency{
+                let gain=(1.-q.current_factor/next)*100.;
+                detail.push_str(&format!(" | {} −{} % kWh",t("Roboter","Robots"),lang.plain_decimal(gain,1)));
+            }else{
+                let effect=match r.node.track{
+                    ResearchTrack::Thermodynamics=>t("Wärme","Heat"),
+                    ResearchTrack::Geology=>t("Scanner","Scanner"),
+                    ResearchTrack::Engineering=>t("Profil","Profile"),
+                    ResearchTrack::Robotics=>t("Route","Route"),
+                    ResearchTrack::Plasma=>t("Plasma","Plasma"),
+                };
+                detail.push_str(&format!(" | {effect} ×{} → ×{}",lang.plain_decimal(q.current_factor,2),lang.plain_decimal(next,2)));
+            }
+        }else{
+            // A frozen theoretical target isn't a live installed consumer.
+            detail.push_str(&format!(" | {}",t("Effekt nicht aktiv","Effect not active")));
+        }
+    }
+    let linked=global_research::prerequisites(r.node).unwrap_or_default();
+    let dependencies=linked.iter().filter(|n|n.track!=r.node.track).map(|n|{
+        let name=research_track_name(n.track,lang);
+        if q.missing.contains(n){format!("{name} {} ({})",n.level,t("fehlt","missing"))}
+        else{format!("{name} {}",n.level)}
+    }).collect::<Vec<_>>();
+    if !dependencies.is_empty(){
+        detail.push_str(&format!("\n{} {}",t("Benötigt:","Requires:"),dependencies.join(" · ")));
+    }
+    detail
+}
 fn read_ui(world:&World)->Option<ForestBookIndustry>{
     let state=world.get_resource::<cozy_menu::FieldState>()?;
     if state.is_hidden()||state.page!=cozy_menu::Page::Industry{return None;}
@@ -835,15 +872,25 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
             availability:if build_locked{topology_locked_label(lang).into()}else{availability(&offer.access,lang)},
             enabled:!build_locked&&(!v17||!matches!(&offer.target,OfferTarget::Robot(_))||combined_robot_current)&&offer.access.enabled()&&input.pending.is_none(),command:Command::ConfirmOffer{serial:offer.id.serial()}});
     }
+    let robot_efficiency=owner.is_some_and(|o|o.paged_robot_research_enabled());
     for r in data.research.ranks.iter().filter(|r|r.node.level==r.confirmed_rank+1){
-        let mut price=r.quote.as_ref().and_then(|q|q.price).map_or_else(||t("Kein Angebot.","No offer.").into(),|p|format!("{} EUR",lang.plain_decimal(p,2)));
-        if r.node.track==ResearchTrack::Engineering&&owner.is_some_and(|o|o.paged_robot_research_enabled()){
-            if let Some(q)=r.quote.as_ref(){if let Some(next)=q.target_factor.filter(|v|v.is_finite()&&*v>=q.current_factor&&q.current_factor>=1.){
-                let gain=(1.-q.current_factor/next)*100.;
-                price.push_str(&format!(" | {}: -{} % kWh",t("Roboter-Verbrauch","Robot operating use"),lang.plain_decimal(gain,1)));
-            }}
+        options.push(ForestIndustryOption{
+            title:format!("{} • {} {} → {}",research_track_name(r.node.track,lang),t("Rang","rank"),r.confirmed_rank,r.node.level),
+            detail:research_card_detail(r,robot_efficiency,lang),availability:availability(&r.access,lang),
+            enabled:r.access.enabled()&&input.pending.is_none(),command:Command::PurchaseRank{track:r.node.track as u8,rank:r.node.level}});
+    }
+    // A fully researched track is still visible as an actual purchased
+    // summary. Do not invent a next node or make the summary actionable.
+    for track in ResearchTrack::ALL{
+        let Some(last)=data.research.ranks.iter().filter(|r|r.node.track==track).max_by_key(|r|r.node.level)else{continue;};
+        if last.confirmed_rank!=0&&last.confirmed_rank==last.node.level{
+            options.push(ForestIndustryOption{
+                title:format!("{} • {} {}",research_track_name(track,lang),t("Rang","rank"),last.confirmed_rank),
+                detail:t("Alle vorhandenen Ränge freigeschaltet.","All available ranks unlocked.").into(),
+                availability:if last.effect_installed{t("Bestätigt / erworben","Confirmed / owned").into()}else{t("Effekt nicht aktiv","Effect not active").into()},
+                enabled:false,command:Command::InspectRank{track:track as u8,rank:last.confirmed_rank},
+            });
         }
-        options.push(ForestIndustryOption{title:format!("{} {} {}",research_track_name(r.node.track,lang),t("Rang","rank"),r.node.level),detail:price,availability:availability(&r.access,lang),enabled:r.access.enabled()&&input.pending.is_none(),command:Command::PurchaseRank{track:r.node.track as u8,rank:r.node.level}});
     }
     Some(ForestBookIndustry{world:Some((stamp.world.epoch,stamp.world.profile)),summary,options})
 }
@@ -1040,4 +1087,30 @@ fn present_ui(world:&mut World){
     if present_guest_industry(world){return;}
     world.remove_resource::<GuestIndustryPanelStamp>();
     let value=read_ui(world);set_ui(world,value);
+}
+
+#[cfg(test)]
+mod e349_research_copy_tests{
+    use super::*;
+    #[test]fn presentation_only_completed_rank_cannot_enter_actual_command_queue(){
+        let mut world=World::new(); // no session or wallet exists: must reject BEFORE any resource access
+        assert!(queue(&mut world,1,1,Command::InspectRank{track:4,rank:3}).unwrap_err().contains("Nur-Ansicht"));
+        assert!(queue(&mut world,1,1,Command::ReadOnly).unwrap_err().contains("Nur-Ansicht"));
+    }
+    #[test]fn published_research_detail_keeps_exact_missing_links_and_uncertain_effects(){
+        let node=ResearchNode::new(ResearchTrack::Plasma,1);
+        let mut row=native_industry::RankRead{
+            node,confirmed_rank:0,effect_installed:false,access:Availability::Ready,
+            quote:Some(global_research::ResearchQuote{node,status:global_research::QuoteStatus::MissingPrerequisite,
+                price:Some(321.),current_factor:1.,target_factor:Some(1.2),
+                missing:vec![ResearchNode::new(ResearchTrack::Geology,1)]}),
+        };
+        let details=research_card_detail(&row,false,Language::En);
+        assert!(details.contains("321.00 EUR"));assert!(details.contains("Thermodynamics 1"));
+        assert!(details.contains("Geology 1 (missing)"));assert!(details.contains("Effect not active"));
+        assert!(!details.contains("×1.20"));
+        row.effect_installed=true;
+        let details=research_card_detail(&row,false,Language::En);
+        assert!(details.contains("×1.00 → ×1.20"));assert!(details.contains("Geology 1 (missing)"));
+    }
 }

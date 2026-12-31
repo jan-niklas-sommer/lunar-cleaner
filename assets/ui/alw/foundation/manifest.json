@@ -1,0 +1,1125 @@
+{
+  "palette": {
+    "ink": "#18383F",
+    "surface": "#194852",
+    "card": "#285C65",
+    "edge": "#12323B",
+    "cream": "#FFF1D6",
+    "muted": "#BCD9D8",
+    "ice": "#99D5E7",
+    "warm": "#F8B85A",
+    "copper": "#CC6539",
+    "success": "#B5E5B1",
+    "error": "#FFB5A1"
+  },
+  "assets": [
+    {
+      "file": "button-primary-normal.png",
+      "size": [
+        240,
+        128
+      ],
+      "insets": [
+        40,
+        40,
+        40,
+        40
+      ],
+      "scale": 0.5,
+      "sha256": "b71261435d4d7ccab1d320b69ae7eee542f5e6ad316670fb6dbf2d2a886ca40f"
+    },
+    {
+      "file": "button-primary-hover.png",
+      "size": [
+        240,
+        128
+      ],
+      "insets": [
+        40,
+        40,
+        40,
+        40
+      ],
+      "scale": 0.5,
+      "sha256": "83b9e87c4c8dec8e7d7fc67c210f88c4ccb1cb9773eecaaff78a05303e9319aa"
+    },
+    {
+      "file": "button-primary-focus.png",
+      "size": [
+        240,
+        128
+      ],
+      "insets": [
+        40,
+        40,
+        40,
+        40
+      ],
+      "scale": 0.5,
+      "sha256": "798d5a78f25c63e2615cc4fc6a626c0f6b54fccac861edb0584057f6a6ddb7eb"
+    },
+    {
+      "file": "button-primary-pressed.png",
+      "size": [
+        240,
+        128
+      ],
+      "insets": [
+        40,
+        40,
+        40,
+        40
+      ],
+      "scale": 0.5,
+      "sha256": "eb4d29a095d2e57fda21c5a716ca66fe4b60a775d8d58b59af29205995140786"
+    },
+    {
+      "file": "button-primary-selected.png",
+      "size": [
+        240,
+        128
+      ],
+      "insets": [
+        40,
+        40,
+        40,
+        40
+      ],
+      "scale": 0.5,
+      "sha256": "c4e5a460f33d7abb8d90f93e7d24c0fc339817ca607795017c396d934b2ff57e"
+    },
+    {
+      "file": "button-primary-disabled.png",
+      "size": [
+        240,
+        128
+      ],
+      "insets": [
+        40,
+        40,
+        40,
+        40
+      ],
+      "scale": 0.5,
+      "sha256": "590e0bfb5ff5461bfbf4ff6eef24fc4ef6a117a26d9568f587b0891092e9ea2e"
+    },
+    {
+      "file": "button-primary-error.png",
+      "size": [
+        240,
+        128
+      ],
+      "insets": [
+        40,
+        40,
+        40,
+        40
+      ],
+      "scale": 0.5,
+      "sha256": "9061203a824facc6c6776688bd30d0372b9700134eb48656ec9bbdff5c8b0d69"
+    },
+    {
+      "file": "button-primary-success.png",
+      "size": [
+        240,
+        128
+      ],
+      "insets": [
+        40,
+        40,
+        40,
+        40
+      ],
+      "scale": 0.5,
+      "sha256": "c281238fa09e39a8a9453f6f76cf2c3cdf6f49497db3324c9a90ada9aa1d1269"
+    },
+    {
+      "file": "button-secondary-normal.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "f3ffb4f741f29ea69856701874ff6dcf584b597e190ad7218d54bc37136fb159"
+    },
+    {
+      "file": "button-secondary-hover.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "580b918bb8f26cce7923167bfc0f7ffe0f7823a96a3d2ce4f60d23c4d3902572"
+    },
+    {
+      "file": "button-secondary-focus.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "8aeec6cd3b60a3d9af1a5f2546ec1f6daa85b8092b5ea8f3ba5aa969993380c9"
+    },
+    {
+      "file": "button-secondary-pressed.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "9a7eda7f792638e0ac0ae5a238d6b4f1c3b6389a66d7439e3c7b752514ce86ff"
+    },
+    {
+      "file": "button-secondary-selected.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "6f0a621ca4aa70f1268e8a234f6f6d5fbe065dca287b2e95259631935541b856"
+    },
+    {
+      "file": "button-secondary-disabled.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "e2e13160ae0b6c043979e137001966286bf78bda11d2f3f9ff0009ca9ba54d3e"
+    },
+    {
+      "file": "button-secondary-error.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "2003ac7f480e9bacbd9e51af4140c9260e89f9de6dce23385e42191fb39e74e9"
+    },
+    {
+      "file": "button-secondary-success.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "0d0ea8c6e0eadcf618470ade0ee65e773fb3df6b8fffb2d8720a6c1d43ee56d1"
+    },
+    {
+      "file": "card-normal.png",
+      "size": [
+        288,
+        192
+      ],
+      "insets": [
+        48,
+        48,
+        48,
+        48
+      ],
+      "scale": 0.5,
+      "sha256": "eac5733781e8dc27a17ddd447913874eb8d5ea58c9e326593e1900c0fc0fd74c"
+    },
+    {
+      "file": "card-hover.png",
+      "size": [
+        288,
+        192
+      ],
+      "insets": [
+        48,
+        48,
+        48,
+        48
+      ],
+      "scale": 0.5,
+      "sha256": "80c9ecca5f05677e9ec5ecebd027a8c63d45043a57ee49f4b22f079309956359"
+    },
+    {
+      "file": "card-focus.png",
+      "size": [
+        288,
+        192
+      ],
+      "insets": [
+        48,
+        48,
+        48,
+        48
+      ],
+      "scale": 0.5,
+      "sha256": "71884f4df0ec95116c298367908f81a57297497914134ab61b7c030dbb2dff90"
+    },
+    {
+      "file": "card-pressed.png",
+      "size": [
+        288,
+        192
+      ],
+      "insets": [
+        48,
+        48,
+        48,
+        48
+      ],
+      "scale": 0.5,
+      "sha256": "ce28109a114dba9729ca7f57bd06ae51fad87ebc2bdbd9540b3b36702e051297"
+    },
+    {
+      "file": "card-selected.png",
+      "size": [
+        288,
+        192
+      ],
+      "insets": [
+        48,
+        48,
+        48,
+        48
+      ],
+      "scale": 0.5,
+      "sha256": "4aec6ad6871f9299adf15488026aaa29edc4f165c7fff16e6d22b619d334b064"
+    },
+    {
+      "file": "card-disabled.png",
+      "size": [
+        288,
+        192
+      ],
+      "insets": [
+        48,
+        48,
+        48,
+        48
+      ],
+      "scale": 0.5,
+      "sha256": "bdec38ccafe6d4f499484a623fe09737e82c8722ac5c5ee0367b4e630cb20957"
+    },
+    {
+      "file": "card-error.png",
+      "size": [
+        288,
+        192
+      ],
+      "insets": [
+        48,
+        48,
+        48,
+        48
+      ],
+      "scale": 0.5,
+      "sha256": "ba0602fe27dbcf8c8c58e7214eac3ebb28a7578332929c1fe9481006d8f15fc4"
+    },
+    {
+      "file": "card-success.png",
+      "size": [
+        288,
+        192
+      ],
+      "insets": [
+        48,
+        48,
+        48,
+        48
+      ],
+      "scale": 0.5,
+      "sha256": "2c9bb511d04d6e212b3469de96cc8ba240b32231f140ac7ad6c7a2f783dacbd4"
+    },
+    {
+      "file": "dialog-normal.png",
+      "size": [
+        288,
+        192
+      ],
+      "insets": [
+        48,
+        48,
+        48,
+        48
+      ],
+      "scale": 0.5,
+      "sha256": "2a7c22c931bf9c35b6f623a33149ff685b44834b1ed2c30df8be48ba299e8ab1"
+    },
+    {
+      "file": "dialog-hover.png",
+      "size": [
+        288,
+        192
+      ],
+      "insets": [
+        48,
+        48,
+        48,
+        48
+      ],
+      "scale": 0.5,
+      "sha256": "03e754f39242fdcae9d9c4a1bc6cea99ef748751ffa7d27ea1056f090c124f31"
+    },
+    {
+      "file": "dialog-focus.png",
+      "size": [
+        288,
+        192
+      ],
+      "insets": [
+        48,
+        48,
+        48,
+        48
+      ],
+      "scale": 0.5,
+      "sha256": "5a6fc4743d6fe646094977e6eb939ea85bc05cbd24d0db891c7cd610ee35c488"
+    },
+    {
+      "file": "dialog-pressed.png",
+      "size": [
+        288,
+        192
+      ],
+      "insets": [
+        48,
+        48,
+        48,
+        48
+      ],
+      "scale": 0.5,
+      "sha256": "87095f4210241e1a0807fd590c02e8115ae056412bc9956000b2e6c1a5ea8240"
+    },
+    {
+      "file": "dialog-selected.png",
+      "size": [
+        288,
+        192
+      ],
+      "insets": [
+        48,
+        48,
+        48,
+        48
+      ],
+      "scale": 0.5,
+      "sha256": "cbb837c3f5a98c8591e20ad636eebebefe78547fd39aa6f5eaff85eb14aa4093"
+    },
+    {
+      "file": "dialog-disabled.png",
+      "size": [
+        288,
+        192
+      ],
+      "insets": [
+        48,
+        48,
+        48,
+        48
+      ],
+      "scale": 0.5,
+      "sha256": "5920f1eb8b1400c496c5560f0188ce6c849e1b75192b20e1e2402f6da3f7c05c"
+    },
+    {
+      "file": "dialog-error.png",
+      "size": [
+        288,
+        192
+      ],
+      "insets": [
+        48,
+        48,
+        48,
+        48
+      ],
+      "scale": 0.5,
+      "sha256": "6852957260e2a0c9879641461bb9003fcf9f864bcabcf1083e324eb1428073a8"
+    },
+    {
+      "file": "dialog-success.png",
+      "size": [
+        288,
+        192
+      ],
+      "insets": [
+        48,
+        48,
+        48,
+        48
+      ],
+      "scale": 0.5,
+      "sha256": "7cac8b02904a8c31d932e900bc6daf3450b18a76fa8e0c4ec0cb1dbf54a23c7f"
+    },
+    {
+      "file": "field-normal.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "ba90e8d2e1930dbd1da78f5e1de39ab96289ff5cd54f8bd75cd03cc2794bdcdf"
+    },
+    {
+      "file": "field-hover.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "c38567c51886206da5e2bc33bc1127aaf2830b0550eef3d704d6210ff9daf566"
+    },
+    {
+      "file": "field-focus.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "9daa4a7359b28a6c2bef711dcf015b2b48e263ff0d92e841d404b074e4f021fe"
+    },
+    {
+      "file": "field-pressed.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "bf76d74dc090e7b72962ffb8ff305663fd0db2d3a16cca8fab3aeaf3d6226ca2"
+    },
+    {
+      "file": "field-selected.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "f2d0ef5557ac9f9011600e1a720b0aa73896fad7dca3d119107214360f6926db"
+    },
+    {
+      "file": "field-disabled.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "3ca5c538a701983e93754c9df126e0904b449670474a4d442ccda015d1148ab0"
+    },
+    {
+      "file": "field-error.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "58573deb4010c2076b095947255dd6621c7465769aadb1a48bfbb27df7c38274"
+    },
+    {
+      "file": "field-success.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "d98a888682d958a8cdef47eabc54b55aaa02bfe007ecffeca6ce0e706bb9dd8c"
+    },
+    {
+      "file": "tab-normal.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "6a0699bb4933aefc87723bd474168d870d9cdf7038f41d8893f0e9ac8ab014ba"
+    },
+    {
+      "file": "tab-hover.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "9aa229772727a8fd839f36e9cacd74b99bccd2f1c784ea28dc7eadf03ccd4bb8"
+    },
+    {
+      "file": "tab-focus.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "9159ce4078acbdd8ea2b7b7ed7abaff73485f5a3e86c340b6b0e4913cc3ed0f0"
+    },
+    {
+      "file": "tab-pressed.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "088726a7b93edb7cd7532482e245af4660570eafb546e1f6ab890762f26ddad9"
+    },
+    {
+      "file": "tab-selected.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "6a440f56534e33a69ec23f6ab8a577bd577f2d8376c5f835230a8a4aa1e5946a"
+    },
+    {
+      "file": "tab-disabled.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "1fe9b56cf294cd229f345db4eca6607b1e44c21e236a159daf1a0a989d24078f"
+    },
+    {
+      "file": "tab-error.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "16fee1e709c625fba36c124cb632334c26fc0cc197e078cdaad08abe17ad0d46"
+    },
+    {
+      "file": "tab-success.png",
+      "size": [
+        192,
+        104
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "52eadda48b26e034bd879400d4b505d1d92e9ea3b59cd3037947c936dda99ff9"
+    },
+    {
+      "file": "track-normal.png",
+      "size": [
+        192,
+        80
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "ffa5dc570ae7c345d1d53d82000e01c3b0f3dd31df196f4f5ec2ab463a8f108e"
+    },
+    {
+      "file": "track-hover.png",
+      "size": [
+        192,
+        80
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "b7ad36d21add30ee21bfd85ca04790830d145c94f314254cafc2856ed135fc92"
+    },
+    {
+      "file": "track-focus.png",
+      "size": [
+        192,
+        80
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "a4afe93e12811e61be33ccd03bae98742e1a581c568aceb2dcefbbc9b54b270d"
+    },
+    {
+      "file": "track-pressed.png",
+      "size": [
+        192,
+        80
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "f90147bc0899100c2417c1ed95d7b71a04791b0b38e505db390f354edec374e4"
+    },
+    {
+      "file": "track-selected.png",
+      "size": [
+        192,
+        80
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "4e23a474b4536205a65f2085c5703f89532c819e72b129a7e145bd93dbb98119"
+    },
+    {
+      "file": "track-disabled.png",
+      "size": [
+        192,
+        80
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "95a5dad76cdd68305d86f65ff709c577946753c208ee1e4f7600154f94e4b92a"
+    },
+    {
+      "file": "track-error.png",
+      "size": [
+        192,
+        80
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "14c7780f8d097cdcfbe2607f8751e5805b74ba497271d1f7b72fdc1130d01f1b"
+    },
+    {
+      "file": "track-success.png",
+      "size": [
+        192,
+        80
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "cdfc6efc0a1a9a7509767227545fd104aaec0e3701e93b8adc72ca9f7c54f9f6"
+    },
+    {
+      "file": "thumb-normal.png",
+      "size": [
+        96,
+        96
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "9816e8c930b74ef5a041d3b6f23c44ca23d7b84f59f50983a4a6382ce6a530b8"
+    },
+    {
+      "file": "thumb-hover.png",
+      "size": [
+        96,
+        96
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "d857e424d33dca698d3bc232ed1abf9594a9677c4ce64922c0754ef203737e24"
+    },
+    {
+      "file": "thumb-focus.png",
+      "size": [
+        96,
+        96
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "6c72c03fe171b310826c0b68b9c5568d29e91cc5336dc1ee21b6f6afd900f261"
+    },
+    {
+      "file": "thumb-pressed.png",
+      "size": [
+        96,
+        96
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "f28e4e0b659b2b1fd097081646653eba0c028ba9dfa9154863542cad03bf9ff5"
+    },
+    {
+      "file": "thumb-selected.png",
+      "size": [
+        96,
+        96
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "32b9e12b32bb6d65a64c2048b138d6046e4b3fe869843974692a2d16266d07a4"
+    },
+    {
+      "file": "thumb-disabled.png",
+      "size": [
+        96,
+        96
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "bc9f50808f86e90e6bbb70342bc4d7779bf4b544c4eae78def324450518b2bf1"
+    },
+    {
+      "file": "thumb-error.png",
+      "size": [
+        96,
+        96
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "f30d21e8382cf96350de1713c6e42f3ba7209fd7384e5ce6cd531a06caf4bdc4"
+    },
+    {
+      "file": "thumb-success.png",
+      "size": [
+        96,
+        96
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "825b5a324f73b879966a546364aa5800f3fe4f36021032793a562bbd7436baae"
+    },
+    {
+      "file": "checkbox-normal.png",
+      "size": [
+        96,
+        96
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "a94390319d39c17558b5aa748505a8a9ee590d0ff537b841e7546142149177af"
+    },
+    {
+      "file": "checkbox-hover.png",
+      "size": [
+        96,
+        96
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "6fce35d2395884eb07300a1f8045522dcebee8228298a5d4894bb74ae2ae36db"
+    },
+    {
+      "file": "checkbox-focus.png",
+      "size": [
+        96,
+        96
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "ec7674a2544d7fff9b2f66074938eb300bdd1900bb012b59c106b19f8bba3d9b"
+    },
+    {
+      "file": "checkbox-pressed.png",
+      "size": [
+        96,
+        96
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "a934acee7df6e8779b4517af04e8e82273817ba442bdd78b6cff41684e48f8df"
+    },
+    {
+      "file": "checkbox-selected.png",
+      "size": [
+        96,
+        96
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "11b75ad200df0368c3ac1bad7eac099b386fa4858c4317fc3e2fcc061a829967"
+    },
+    {
+      "file": "checkbox-disabled.png",
+      "size": [
+        96,
+        96
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "d61f39ca9431f09212748fdec3b09620121ea9ebbb9c0ee8a878f9cba1e5d5cb"
+    },
+    {
+      "file": "checkbox-error.png",
+      "size": [
+        96,
+        96
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "da03f011a86fcacb122029cafc2d409bda717a382fd6ca18953b38a0f935b608"
+    },
+    {
+      "file": "checkbox-success.png",
+      "size": [
+        96,
+        96
+      ],
+      "insets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "scale": 0.5,
+      "sha256": "bf627e302e1dfd4748bb33d5a11128a2179b2ea91432fe5a9c87746f4b5a0da4"
+    }
+  ],
+  "runtime_extra": [
+    {
+      "file": "focus-ring.png",
+      "size": [
+        192,
+        104
+      ],
+      "sha256": "74a1c048aa585d0eccdda823e9f338750d4632aabafcf61f980562595ea56e5e"
+    },
+    {
+      "file": "brand-seal.png",
+      "size": [
+        144,
+        144
+      ],
+      "sha256": "87d744f5bc734ced179b3e163859cf810a344bd35c8a26028312358d3b0e9ec0"
+    },
+    {
+      "file": "logo.png",
+      "size": [
+        1774,
+        887
+      ],
+      "sha256": "98961e90a50e9abee935fec6d460af6ab25a229bf1c4061336bf3a71164d51a3"
+    }
+  ],
+  "source": "build.py",
+  "licenses": "LICENSE.md"
+}
