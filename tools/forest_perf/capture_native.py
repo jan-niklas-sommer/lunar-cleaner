@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""E353 standalone native capture; no builds, no existing save, no forced exit."""
+import argparse
+from collections import defaultdict
+import csv
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+from analyze import digest, frame_stats
+from trace_analyze import parse_trace, shared_native_frame_rows, pulse_chain
+
+SHA = re.compile(r"[0-9a-f]{64}")
+COMMIT = re.compile(r"[0-9a-f]{40}")
+BASE = Path(__file__).resolve().parent
+SLOT = "e353.forest-globe-compact-checkpoint"
+MANIFEST = Path("forest/asset-manifest.json")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def verify_stage(root, expected, source):
+    manifest = root / MANIFEST
+    require(SHA.fullmatch(expected) and digest(manifest) == expected, "asset manifest SHA mismatch")
+    data = json.loads(manifest.read_text(encoding="utf-8-sig"))
+    require(COMMIT.fullmatch(source) and data.get("source_commit") == source, "asset stage source mismatch")
+    files = data.get("files")
+    require(isinstance(files, dict) and files, "empty asset stage manifest")
+    seen = {}
+    for meta in files.values():
+        relative = PurePosixPath(meta["path"])
+        require(not relative.is_absolute() and ".." not in relative.parts and
+                all(":" not in p and "\\" not in p for p in relative.parts), "invalid asset path")
+        file = root.joinpath(*relative.parts)
+        resolved = file.resolve(strict=True)
+        require(resolved.is_relative_to(root) and file.is_file(), "asset not in verified stage")
+        signature = (meta["bytes"], meta["sha256"])
+        key = str(resolved).casefold() if os.name == "nt" else str(resolved)
+        if key in seen:
+            require(seen[key] == signature, "conflicting stage aliases")
+            continue
+        require(isinstance(signature[0], int) and SHA.fullmatch(signature[1]) and
+                file.stat().st_size == signature[0] and digest(file) == signature[1],
+                f"staged asset differs: {relative}")
+        seen[key] = signature
+    return manifest, len(seen)
+
+
+def child_env(prior, assets, run, private, diagnostic):
+    env = {k:v for k,v in prior.items() if not k.upper().startswith(("FOREST_", "RESTSCANNER_", "WGPU_"))
+           and k.upper() not in ("TRACE_CHROME", "RUST_LOG")}
+    env.update(FOREST_ASSET_ROOT=str(assets), FOREST_FIELDBOOK="1",
+               FOREST_FIELDBOOK_COMPACT_SOLO="1", FOREST_BOOK_COMPACT_SOLO_SLOT=str(private / SLOT),
+               FOREST_SNOW_ASYNC="1", FOREST_SNOW_PROFILE="1",
+               FOREST_PERF_FRAMES=str(run / "frames.csv"))
+    if diagnostic:
+        env.update(TRACE_CHROME=str(run / "chrome-cpu.json"), FOREST_PERF_TRACE_MARKERS="1")
+    return env
+
+
+def raw_frames(path):
+    """Retain every valid raw interval, including phase transitions and deferred loading.
+    'loading_after_play' is observational, not proof it was resident refinement."""
+    groups = defaultdict(list)
+    runs = []
+    late = []
+    prior = None
+    appeared = False
+    with path.open(newline="", encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            i, elapsed, gap = (int(r[k]) for k in ("frame","elapsed_ns","app_gap_ns"))
+            w,h = int(r["width"]),int(r["height"])
+            phase, focus, present = r["phase"],r["focused"],r["present_mode"]
+            require(i > 0 and 0 < gap <= elapsed and w > 0 and h > 0 and phase in
+                    ("menu","loading","play","fatal") and focus in ("true","false") and bool(present),
+                    "malformed native timing row")
+            if prior:
+                require(i > prior[0] and elapsed > prior[1], "nonmonotonic raw frame")
+                if i == prior[0]+1:
+                    require(elapsed == prior[1]+gap, "raw contiguous elapsed mismatch")
+            label = ("loading_after_play" if appeared else "initial_loading") if phase == "loading" else phase
+            appeared |= phase == "play"
+            sig=(label,w,h,focus,present)
+            ms=gap/1e6
+            groups[sig].append(ms)
+            if not runs or runs[-1]["signature"] != sig or not prior or i != prior[0]+1:
+                runs.append(dict(signature=sig,first_frame=i,last_frame=i,values=[]))
+            runs[-1]["last_frame"]=i
+            runs[-1]["values"].append(ms)
+            late.append(dict(frame=i,phase=phase,label=label,elapsed_ns=elapsed,gap_ms=ms,
+                             width=w,height=h,focused=focus,present_mode=present))
+            prior=(i,elapsed)
+    require(bool(late), "empty native frame CSV")
+    return dict(scope="raw app Last-to-Last intervals including transitions; loading_after_play is not proven snow refinement; no display FPS",
+                rows=len(late), observed_play=appeared,
+                groups=[dict(signature=k,metrics=frame_stats(v)) for k,v in groups.items()],
+                runs=[{**{k:v for k,v in r.items() if k!="values"},"metrics":frame_stats(r["values"])} for r in runs],
+                slowest_rows=sorted(late,key=lambda r:r["gap_ms"],reverse=True)[:30])
+
+
+def validate_trace(trace, frames, max_mib):
+    require(trace.stat().st_size <= max_mib*1024*1024, "trace exceeds cap; use shorter recording")
+    def invalid(_):
+        raise ValueError("nonfinite trace JSON")
+    data=json.loads(trace.read_text(encoding="utf-8-sig"),parse_constant=invalid)
+    spans,_,counts=parse_trace(data)
+    require(spans and not any(counts.get(k,0) for k in
+            ("malformed","unmatched_begin","unmatched_end","mismatched_end")), "invalid/incomplete synchronous trace")
+    rows, anchors=shared_native_frame_rows(frames,spans)
+    pulse=pulse_chain(spans,rows,anchors["pid"])
+    pairs=pulse["observed_unique_stage_pairs_even_if_chain_incomplete"]
+    require(not pulse["malformed"] and pairs["input_to_enqueue"] and pairs["enqueue_to_worker_begin"]
+            and pairs["worker_begin_to_worker_end"] and pairs["worker_end_to_publish"],
+            "missing actual E353 input/enqueue/worker/current-publication marker witness")
+    return dict(anchors=anchors,pulses=pulse)
+
+
+def write_json(path, obj):
+    with path.open("x", encoding="utf-8") as f:
+        json.dump(obj,f,indent=2,allow_nan=False)
+        f.write("\n")
+
+
+def main():
+    if len(sys.argv)>1 and sys.argv[1]=="raw":
+        p=argparse.ArgumentParser(description="Raw existing CSV diagnostic only; not artifact-verified capture")
+        p.add_argument("--frames",type=Path,required=True)
+        p.add_argument("--output",type=Path,required=True)
+        a=p.parse_args(sys.argv[2:])
+        write_json(a.output,raw_frames(a.frames))
+        return 0
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--mode",choices=("normal","diagnostic"),required=True)
+    p.add_argument("--exe",type=Path,required=True)
+    p.add_argument("--exe-sha256",required=True)
+    p.add_argument("--commit",required=True,help="full exact build source SHA")
+    p.add_argument("--assets",type=Path,required=True)
+    p.add_argument("--asset-sha256",required=True)
+    p.add_argument("--asset-source",required=True,help="exact stage source SHA, independently recorded")
+    p.add_argument("--run-dir",type=Path,required=True)
+    p.add_argument("--scenario",required=True)
+    p.add_argument("--settings",required=True,help="requested same scene/resolution/present/graphics, checked with output")
+    p.add_argument("--max-mib",type=int,default=128)
+    p.add_argument("--telemetry",action="store_true",help="optional adapter/process sampling, matching setting in both runs")
+    p.add_argument("--preflight",action="store_true",help="do not launch or create run; still verify hashes")
+    a=p.parse_args()
+    require(os.name=="nt","Windows capture only")
+    require(COMMIT.fullmatch(a.commit) and 1<=a.max_mib<=512,"invalid build commit or trace size cap")
+    exe=a.exe.resolve(strict=True)
+    assets=a.assets.resolve(strict=True)
+    require(exe.is_file() and SHA.fullmatch(a.exe_sha256) and digest(exe)==a.exe_sha256,"EXE SHA mismatch")
+    manifest, file_count=verify_stage(assets,a.asset_sha256,a.asset_source)
+    run=a.run_dir.parent.resolve(strict=True)/a.run_dir.name
+    require(a.run_dir.is_absolute() and not os.path.lexists(run) and not run.is_relative_to(assets)
+            and not assets.is_relative_to(run),"fresh output directory outside stage required")
+    meta=dict(mode=a.mode,commit=a.commit,exe=str(exe),exe_sha256=a.exe_sha256,
+              asset_manifest_sha256=a.asset_sha256,asset_source=a.asset_source,verified_asset_paths=file_count,
+              scenario=a.scenario,settings=a.settings,profile="dev-eisplanet-opt2"+("+perf-chrome-trace" if a.mode=="diagnostic" else ""),
+              telemetry=a.telemetry,scope="fresh legacy direct Compact Solo; manual real input; app close normally")
+    if a.preflight:
+        print(json.dumps(meta,indent=2)); return 0
+    run.mkdir(exist_ok=False)
+    require(run.resolve(strict=True)==run,"output redirected")
+    private=Path(tempfile.mkdtemp(prefix=".e353-native-",dir=Path.home().resolve(strict=True)))
+    require(private.parent==Path.home().resolve(strict=True),"private slot not under owner home")
+    env=child_env(os.environ,assets,run,private,a.mode=="diagnostic")
+    write_json(run/"capture.json",meta)
+    print("New private test only. Start Solo, compare chosen settings, real heat input for 5–10 seconds, close using normal game/window exit.",flush=True)
+    with (run/"game-out.log").open("xb") as out,(run/"game-err.log").open("xb") as err:
+        proc=subprocess.Popen([str(exe)],cwd=run,env=env,stdout=out,stderr=err,
+                              creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+        collector=None
+        if a.telemetry:
+            collector=subprocess.Popen(["powershell","-NoProfile","-File",str(BASE/"capture_windows.ps1"),
+                "-GamePid",str(proc.pid),"-ExpectedExe",str(exe),"-Out",str(run/"telemetry.csv"),"-Seconds","300"])
+        try:
+            while proc.poll() is None:
+                if a.mode=="diagnostic":
+                    trace=run/"chrome-cpu.json"
+                    if trace.exists() and trace.stat().st_size>a.max_mib*1024*1024:
+                        print("Trace cap exceeded. Close the game normally NOW; oversized capture will be rejected.",flush=True)
+                        proc.wait(); break
+                time.sleep(1)
+        except KeyboardInterrupt:
+            print("Wrapper interrupted; game not killed. Close the game normally; capture is not accepted.",flush=True)
+            return 2
+        if collector is not None:
+            collector.wait()
+            require(collector.returncode==0,"telemetry collector failed")
+        require(proc.returncode==0,"game did not exit cleanly")
+    # Hash consistency, strict actual observations; no acceptance on crash or no play.
+    require(digest(exe)==a.exe_sha256 and digest(manifest)==a.asset_sha256,"artifact changed during capture")
+    raw=raw_frames(run/"frames.csv")
+    write_json(run/"raw-frames.json",raw)
+    require(raw["observed_play"],"no actual play phase; no baseline")
+    normal_cmd=[str(BASE/"analyze.py"),"--frames",str(run/"frames.csv"),"--native-log",str(run/"game-out.log"),
+                "--exe",str(exe),"--asset-manifest",str(manifest),"--commit",a.commit,"--profile",meta["profile"],
+                "--scenario",a.scenario,"--settings",a.settings,"--output",str(run/"metrics.json")]
+    if a.telemetry: normal_cmd += ["--telemetry",str(run/"telemetry.csv")]
+    # The existing strict play analyzer may reject too-short observations; raw report remains.
+    normal_exit=subprocess.run([sys.executable,"-B",*normal_cmd]).returncode
+    if a.mode=="diagnostic":
+        validate_trace(run/"chrome-cpu.json",run/"frames.csv",a.max_mib)
+        subprocess.run([sys.executable,"-B",str(BASE/"trace_analyze.py"),"--trace",str(run/"chrome-cpu.json"),
+                        "--frames",str(run/"frames.csv"),"--shared-frame-ids","--native-log",str(run/"game-out.log"),
+                        "--exe",str(exe),"--asset-manifest",str(manifest),"--commit",a.commit,"--profile",meta["profile"],
+                        "--scenario",a.scenario,"--max-mib",str(a.max_mib),"--output",str(run/"trace-analysis.json")],check=True)
+    write_json(run/"capture-result.json",dict(status="captured_diagnostic_not_acceptance",game_exit=proc.returncode,
+                                             native_metrics_exit=normal_exit,raw_rows=raw["rows"]))
+    return 0
+
+
+if __name__=="__main__":
+    try:
+        raise SystemExit(main())
+    except (OSError,ValueError,TypeError,KeyError,subprocess.CalledProcessError) as e:
+        raise SystemExit(f"Capture refused: {e}")
