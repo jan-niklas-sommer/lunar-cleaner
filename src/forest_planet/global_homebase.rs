@@ -59,6 +59,9 @@ impl GlobalHomebase {
             .find(|v| v.is_homebase)
             .ok_or("missing home village")?;
         let village = place_village(layout, t, home.id)?;
+// CURATED_V2_HOMEBASE_BEGIN
+        let village=if expanded&&is_curated_homebase_world(t){curated_all_villages(layout,t,home.id,village)?}else{village};
+// CURATED_V2_HOMEBASE_END
         let r = t.radius_m();
         let axis = home.access_heading;
         let cross = home.direction.cross(axis).normalize();
@@ -72,6 +75,15 @@ impl GlobalHomebase {
         // unavailable normal plot may use the wider bounded witness search.
         let azimuths=if expanded{64}else{32};
         let max_distance=if expanded{148}else{100}; // 148 + 17 + 42 < SOURCE_RADIUS_M
+// CURATED_V2_HOMEBASE_BEGIN
+        // The global V2 selector uses the same exact broad model witness
+        // below, but ranks real roadside centres planet-wide. This is a
+        // bounded candidate-index loop, not an enlarged local source cap.
+        let global_guide=if expanded&&is_curated_homebase_world(t){
+            Some(curated_global_road_guides(layout,t,home.direction)?)
+        }else{None};
+        let max_distance=if global_guide.is_some(){348}else{max_distance};
+// CURATED_V2_HOMEBASE_END
         let mut angles=vec![0.,0.4,-0.4,0.8,-0.8,1.2,-1.2];
         if expanded {
             for n in 1..=15 {
@@ -79,17 +91,30 @@ impl GlobalHomebase {
                 angles.extend([f64::from(n)*0.2,-f64::from(n)*0.2]);
             }
             angles.push(std::f64::consts::PI);
+// CURATED_V2_HOMEBASE_BEGIN
+            if global_guide.is_some(){angles=vec![0.,0.10,-0.10,0.20,-0.20,0.35,-0.35];}
+// CURATED_V2_HOMEBASE_END
         }
         'search: for d in (24..=max_distance).step_by(4).map(f64::from) {
             for i in 0..azimuths {
                 let a = i as f64 * std::f64::consts::TAU / f64::from(azimuths);
                 let up = dir_at(d, a);
+// CURATED_V2_HOMEBASE_BEGIN
+                let (d,up,guided_front)=if let Some(guides)=global_guide.as_ref(){
+                    let index=((d as usize-24)/4)*64+i as usize;
+                    let Some(guide)=guides.get(index)else{break 'search;};
+                    (guide.distance_m,guide.up,Some(guide.front))
+                }else{(d,up,None)};
+// CURATED_V2_HOMEBASE_END
                 let Some(sample) = t.sample(up) else { continue };
                 if sample.water != WaterKind::Dry {
                     continue;
                 }
                 // Front faces the existing settlement, with alternate headings to follow slope.
                 let toward = (home.direction - up * home.direction.dot(up)).normalize();
+// CURATED_V2_HOMEBASE_BEGIN
+                let toward=guided_front.unwrap_or(toward);
+// CURATED_V2_HOMEBASE_END
                 for &angle in &angles {
                     let back = -(toward * angle.cos() + up.cross(toward) * angle.sin());
                     let right = up.cross(back).normalize();
@@ -170,6 +195,11 @@ impl GlobalHomebase {
                     }
                 }
             }
+// CURATED_V2_HOMEBASE_BEGIN
+            // Deterministic bounded nearest ranked batch; actual score
+            // remains the original distance + witnessed base relief.
+            if global_guide.is_some()&&best.is_some(){break;}
+// CURATED_V2_HOMEBASE_END
             if best.is_some() && d > best.as_ref().unwrap().0 {
                 break;
             }
@@ -355,6 +385,13 @@ impl NormalHomebasePlan{
     /// If neither exact side-wing reservation fits this seed, selection is
     /// unavailable rather than a floating model or a different world.
     pub fn place(layout:&ForestLayout,t:&ForestTerrain,start:DVec3)->Result<Self,String>{
+// CURATED_V2_HOMEBASE_BEGIN
+        if is_curated_homebase_world(t){
+            let mut plan=Self::place_inner(layout,t,start,true,NormalPlotRecipe::StableAccess)?;
+            verify_curated_existing_vegetation(layout,t,start,&plan)?;
+            plan.construction_probe_only=false;return Ok(plan);
+        }
+// CURATED_V2_HOMEBASE_END
         Self::place_inner(layout,t,start,false,NormalPlotRecipe::Original)
             .or_else(|_|Self::place_inner(layout,t,start,false,NormalPlotRecipe::StableAccess))
             .or_else(|_|Self::place_inner(layout,t,start,false,NormalPlotRecipe::CurvedRescue))
@@ -367,6 +404,12 @@ impl NormalHomebasePlan{
     /// remain identical in both passes.
     pub(crate) fn place_and_reserve(layout:&mut ForestLayout,t:&ForestTerrain,start:DVec3)->Result<Self,String>{
         if !layout.normal_homebase_exclusions().is_empty(){return Err("normal Homebase construction already published".into());}
+// CURATED_V2_HOMEBASE_BEGIN
+        // Fresh explicitly selected V2 uses the already verified global
+        // StableAccess site recipe. Historical V1 still tries all exact
+        // old raw/construction orders below. No automatic migration.
+        if is_curated_homebase_world(t){return Self::place_and_reserve_recipe(layout,t,start,NormalPlotRecipe::StableAccess);}
+// CURATED_V2_HOMEBASE_END
         // Preserve the order of historical successes, INCLUDING a version-1
         // raw failure followed by a valid version-1 construction reservation.
         // Do not let a new non-clearing candidate displace an old paid slot.
@@ -386,10 +429,21 @@ impl NormalHomebasePlan{
         }
     }
     fn place_and_reserve_recipe(layout:&mut ForestLayout,t:&ForestTerrain,start:DVec3,recipe:NormalPlotRecipe)->Result<Self,String>{
+// CURATED_V2_HOMEBASE_BEGIN
+        if !is_curated_homebase_world(t){
+// CURATED_V2_HOMEBASE_END
         if let Ok(plan)=Self::place_inner(layout,t,start,false,recipe){return Ok(plan);}
+// CURATED_V2_HOMEBASE_BEGIN
+        }
+// CURATED_V2_HOMEBASE_END
         let mut plan=Self::place_inner(layout,t,start,true,recipe)?;
         let home=layout.villages().iter().find(|v|v.is_homebase).ok_or("missing actual home anchor")?;
         let home_direction=home.direction;let home_id=home.id;
+// CURATED_V2_HOMEBASE_BEGIN
+        // Reserve only actual raw vegetation in the selected site's own
+        // bounded local source cap, not around a distant generated home.
+        let home_direction=if is_curated_homebase_world(t){plan.base.frame.up}else{home_direction};
+// CURATED_V2_HOMEBASE_END
         let raw=local_vegetation(layout,t,home_direction)?;
         let plots=[BASE_RESERVE,BASE_RAMP,plan.yard.workshop.reserve(),plan.yard.hangar.reserve()];
         let f=plan.base.frame;
@@ -406,6 +460,7 @@ impl NormalHomebasePlan{
                 return Err("normal Homebase V2 construction overlaps reserved village land".into());
             }
         }
+        let existing=if is_curated_homebase_world(t){curated_all_villages(layout,t,home_id,existing)?}else{existing};
 // CURATED_V2_HOMEBASE_END
         let from=f.to_body(DVec3::new(0.,-0.10,-17.)).try_normalize().ok_or("invalid planned entrance")?;
         let mut probes=Vec::new();
@@ -414,8 +469,16 @@ impl NormalHomebasePlan{
         if road!=plan.road||access!=plan.access{return Err("construction probe road changed".into());}
         let ids:BTreeSet<_>=raw.iter().filter(|v|!clear_of_vegetation(f,&plots,std::slice::from_ref(v))
             ||probes.iter().any(|p|p.distance(v.ground_position)<vegetation_margin(v)+0.25)).map(|v|v.id).collect();
+// CURATED_V2_HOMEBASE_BEGIN
+        // A genuine V2 site with no intersecting raw trees needs no
+        // invented ID. Its exact full proof below still runs unchanged.
+        if !is_curated_homebase_world(t)||!ids.is_empty(){
+// CURATED_V2_HOMEBASE_END
         if ids.is_empty(){return Err("construction probe did not identify a real vegetation reservation".into());}
         layout.set_normal_homebase_exclusions(ids.clone())?;
+// CURATED_V2_HOMEBASE_BEGIN
+        }
+// CURATED_V2_HOMEBASE_END
         let proof=(||->Result<(),String>{
             let final_rows=local_vegetation(layout,t,home_direction)?;
             // Every non-reserved raw source remains exactly present, no
@@ -423,6 +486,9 @@ impl NormalHomebasePlan{
             if !raw.iter().filter(|v|!ids.contains(&v.id)).eq(final_rows.iter())
                 ||!clear_of_vegetation(f,&plots,&final_rows){return Err("normal Homebase reserved forest proof differs".into());}
             let existing=place_village(layout,t,home_id)?;
+// CURATED_V2_HOMEBASE_BEGIN
+            let existing=if is_curated_homebase_world(t){curated_all_villages(layout,t,home_id,existing)?}else{existing};
+// CURATED_V2_HOMEBASE_END
             let from=f.to_body(DVec3::new(0.,-0.10,-17.)).try_normalize().ok_or("invalid planned entrance")?;
             let (road,access)=normal_access_for_road(layout,t,f,&existing,&final_rows,start,from,plan.road,recipe)
                 .ok_or("normal Homebase actual reserved road proof failed")?;
@@ -439,6 +505,9 @@ impl NormalHomebasePlan{
     /// The caller must not install this probe in an actual authority.
     #[doc(hidden)]
     pub(crate) fn probe_unvegetated_plot(layout:&ForestLayout,t:&ForestTerrain,start:DVec3)->Result<Self,String>{
+// CURATED_V2_HOMEBASE_BEGIN
+        if is_curated_homebase_world(t){return Self::place_inner(layout,t,start,true,NormalPlotRecipe::StableAccess);}
+// CURATED_V2_HOMEBASE_END
         Self::place_inner(layout,t,start,true,NormalPlotRecipe::Original)
             .or_else(|_|Self::place_inner(layout,t,start,true,NormalPlotRecipe::StableAccess))
             .or_else(|_|Self::place_inner(layout,t,start,true,NormalPlotRecipe::CurvedRescue))
@@ -447,9 +516,13 @@ impl NormalHomebasePlan{
         if !layout.matches_terrain(t)||!start.is_normalized(){return Err("invalid normal Homebase frozen layout/start".into());}
         let home=layout.villages().iter().find(|v|v.is_homebase).ok_or("missing actual home anchor")?;
         let existing=place_village(layout,t,home.id)?;
+// CURATED_V2_HOMEBASE_BEGIN
+        let curated_home=existing.clone();
+        let existing=if is_curated_homebase_world(t){curated_all_villages(layout,t,home.id,existing)?}else{existing};
+// CURATED_V2_HOMEBASE_END
         let vegetation=if planning_only{Vec::new()}else{local_vegetation(layout,t,home.direction)?};
 // CURATED_V2_HOMEBASE_BEGIN
-        let curated_village=CuratedVillageReserve::read(layout,t,home.id,&existing)?;
+        let curated_village=CuratedVillageReserve::read(layout,t,home.id,&curated_home)?;
 // CURATED_V2_HOMEBASE_END
         let authored_wings=recipe.curved_grade().then(StationYardReference::read).transpose()?;
 
@@ -465,6 +538,13 @@ impl NormalHomebasePlan{
         let mut accept=|candidate:&GlobalHomebase|{
             counts[0]+=1;
             let f=candidate.frame;
+// CURATED_V2_HOMEBASE_BEGIN
+            // All exact road checks downstream see the candidate's own
+            // real local connected RoadIds. A far home anchor cannot hide
+            // an actual nearby road from any plot/wing/access rejection.
+            let candidate_roads=if is_curated_homebase_world(t){Some(curated_local_roads(layout,t,f.up))}else{None};
+            let roads=candidate_roads.as_ref().unwrap_or(&roads);
+// CURATED_V2_HOMEBASE_END
             if !clear_of_vegetation(f,&[BASE_RESERVE,BASE_RAMP],&vegetation){counts[1]+=1;return false;}
 // CURATED_V2_HOMEBASE_BEGIN
             if curated_village.as_ref().is_some_and(|v|!v.clear_rectangles(f,&[BASE_RESERVE,BASE_RAMP])){
@@ -741,6 +821,86 @@ fn local_vegetation(layout:&ForestLayout,t:&ForestTerrain,home:DVec3)->Result<Ve
     }}Ok(rows)
 }
 // CURATED_V2_HOMEBASE_BEGIN
+fn is_curated_homebase_world(t:&ForestTerrain)->bool{
+    t.selected_planet_recipe().is_some_and(|r|r.version()==2)
+}
+fn curated_all_villages(layout:&ForestLayout,t:&ForestTerrain,home:VillageId,
+    mut existing:crate::preview_world_placements::VillageBuildings)->Result<crate::preview_world_placements::VillageBuildings,String>{
+    // Only the aggregate collision/clearance read is extended, never the
+    // published per-village PlacementIds or the generated source records.
+    for anchor in layout.villages().iter().filter(|v|v.id!=home){
+        existing.buildings.extend(place_village(layout,t,anchor.id)?.buildings);
+    }Ok(existing)
+}
+fn curated_local_roads(layout:&ForestLayout,t:&ForestTerrain,center:DVec3)->Vec<RoadId>{
+    layout.roads().iter().filter(|road|{
+        let mid=(road.start+road.end).normalize();
+        center.angle_between(mid)*t.radius_m()<=100.+road.length_m*0.5+road.half_width_m
+    }).map(|road|road.id).collect()
+}
+/// Real global roadside candidate rank, not a second placement authority.
+/// The exact existing fixed base, ground, road, support and side-wing checks
+/// still decide each candidate. Keep a bounded best-first heap rather than
+/// retaining all ~118k Medium source centres or allocating any scene assets.
+const CURATED_GLOBAL_GUIDE_CAP:usize=5_248;
+#[derive(Clone,Copy,Debug)]
+struct CuratedRoadGuide{distance_m:f64,up:DVec3,front:DVec3,cost:f64,ordinal:u64}
+impl PartialEq for CuratedRoadGuide{fn eq(&self,other:&Self)->bool{self.cmp(other).is_eq()}}
+impl Eq for CuratedRoadGuide{}
+impl PartialOrd for CuratedRoadGuide{fn partial_cmp(&self,other:&Self)->Option<std::cmp::Ordering>{Some(self.cmp(other))}}
+impl Ord for CuratedRoadGuide{fn cmp(&self,other:&Self)->std::cmp::Ordering{
+    self.cost.total_cmp(&other.cost).then(self.distance_m.total_cmp(&other.distance_m))
+        .then(self.up.x.total_cmp(&other.up.x)).then(self.up.y.total_cmp(&other.up.y)).then(self.up.z.total_cmp(&other.up.z))
+        .then(self.ordinal.cmp(&other.ordinal))
+}}
+fn curated_global_road_guides(layout:&ForestLayout,t:&ForestTerrain,home:DVec3)->Result<Vec<CuratedRoadGuide>,String>{
+    let r=t.radius_m();let mut heap=std::collections::BinaryHeap::with_capacity(CURATED_GLOBAL_GUIDE_CAP);let mut ordinal=0u64;
+    for road in layout.roads(){
+        let Some(n)=road.start.cross(road.end).try_normalize()else{continue;};
+        let count=(road.length_m/8.).ceil() as usize;if count==0||count>4096{continue;}
+        for i in 0..=count{
+            let q=road.start.lerp(road.end,i as f64/count as f64).normalize();
+            for d in (22..=46).step_by(4).map(f64::from){for sign in [-1.,1.]{
+                let a=d/r;let up=q*a.cos()+n*(a.sin()*sign);
+                let distance_m=up.distance(home)*r; // chord order is monotonic with spherical separation
+                let Some(front)=(q-up*q.dot(up)).try_normalize()else{continue;};
+                let Some(origin)=t.ground_position(up)else{continue;};let right=up.cross(-front).normalize();
+                let mut f=BuildingFrame{origin,right,up,back:-front};
+                let Some(toe)=earth_local(t,f,0.,-17.)else{continue;};f.origin+=up*(toe+0.10);
+                let height=|x,z|t.ground_position(f.to_body(DVec3::new(x,0.,z)).normalize())
+                    .map(|g|f.to_local(g).y).unwrap_or(100.);
+                let wing_cost=|rect:PlotRect,min:f64,max:f64,relief:f64|{
+                    let mut lo=f64::INFINITY;let mut hi=f64::NEG_INFINITY;let mut cost=0.;
+                    for x in [rect.x0,(rect.x0+rect.x1)*0.5,rect.x1]{for z in [rect.z0,(rect.z0+rect.z1)*0.5,rect.z1]{
+                        let y=height(x,z);lo=lo.min(y);hi=hi.max(y);cost+=(min-y).max(0.)+(y-max).max(0.);
+                    }}cost+(hi-lo-relief).max(0.)
+                };
+                let mut base_cost=0.;for x in [-6.46,0.,6.46]{for z in [-7.70,0.,7.46]{
+                    let y=height(x,z);base_cost+=(-0.38-y).max(0.)+(y-2.48).max(0.);
+                }}
+                let cost=base_cost+[(NormalWorkshopSide::Right,NormalHangarSide::Left),(NormalWorkshopSide::Left,NormalHangarSide::Right)]
+                    .into_iter().map(|(w,h)|wing_cost(w.reserve(),-0.90,0.90,1.35)+wing_cost(h.reserve(),-0.70,0.70,0.85))
+                    .fold(f64::INFINITY,f64::min);
+                if !cost.is_finite()||!distance_m.is_finite(){continue;}
+                let guide=CuratedRoadGuide{distance_m,up,front,cost,ordinal};ordinal+=1;
+                if heap.len()<CURATED_GLOBAL_GUIDE_CAP{heap.push(guide);}
+                else if heap.peek().is_some_and(|worst|guide<*worst){heap.pop();heap.push(guide);}
+            }}
+        }
+    }
+    if heap.is_empty(){return Err("no actual curated global road candidates".into());}
+    Ok(heap.into_sorted_vec())
+}
+fn verify_curated_existing_vegetation(layout:&ForestLayout,t:&ForestTerrain,start:DVec3,plan:&NormalHomebasePlan)->Result<(),String>{
+    let f=plan.base.frame;let vegetation=local_vegetation(layout,t,f.up)?;
+    let plots=[BASE_RESERVE,BASE_RAMP,plan.yard.workshop.reserve(),plan.yard.hangar.reserve()];
+    if !clear_of_vegetation(f,&plots,&vegetation){return Err("actual curated global site needs its construction reservation".into());}
+    let existing=curated_all_villages(layout,t,plan.base.village,place_village(layout,t,plan.base.village)?)?;
+    let from=f.to_body(DVec3::new(0.,-0.10,-17.)).try_normalize().ok_or("invalid planned entrance")?;
+    let (road,access)=normal_access_for_road(layout,t,f,&existing,&vegetation,start,from,plan.road,plan.recipe)
+        .ok_or("curated global reserved road differs")?;
+    if road!=plan.road||access!=plan.access{return Err("curated global actual reserved access differs".into());}Ok(())
+}
 /// Actual V2 settlement reservation witness. A plan's offered detail pads
 /// are a conservative superset of measured prop admission: accepted
 /// base/frost unions fit their pads. Reserving every offered pad avoids
@@ -753,16 +913,16 @@ impl CuratedVillageReserve{
     fn read(layout:&ForestLayout,t:&ForestTerrain,home:VillageId,existing:&crate::preview_world_placements::VillageBuildings)
         ->Result<Option<Self>,String>{
         if !t.selected_planet_recipe().is_some_and(|r|r.version()==2){return Ok(None);}
-        let home_anchor=layout.villages().iter().find(|v|v.id==home&&v.is_homebase)
+        layout.villages().iter().find(|v|v.id==home&&v.is_homebase)
             .ok_or("missing V2 Homebase village")?;
         let mut out=Self{disks:Vec::new(),paths:Vec::new()};
-        // Include every actual clearing that can reach the original 220m
-        // construction-source cap, even if a future profile is denser.
+        // A globally selected fresh V2 site must respect actual settlement
+        // land anywhere on the same planet. This is bounded village metadata
+        // (maximum profile 120), not streamed GLBs or whole-planet frost.
         for anchor in layout.villages(){
-            if anchor.id!=home&&anchor.direction.distance(home_anchor.direction)*t.radius_m()>
-                SOURCE_RADIUS_M+anchor.clearing_radius_m+2.{continue;}
             let plan=crate::preview_world_placements::place_village_v2(layout,t,anchor.id)?;
-            if anchor.id==home&&plan.buildings!=*existing{
+            let dispatch=if anchor.id==home{existing.clone()}else{place_village(layout,t,anchor.id)?};
+            if plan.buildings!=dispatch{
                 return Err("V2 Homebase village dispatch disagrees with actual curated recipe".into());
             }
             for b in &plan.buildings.buildings{
@@ -1031,8 +1191,30 @@ mod curated_homebase_regressions{
         let f=plan.base().frame;
         assert!(reservation.clear_rectangles(f,&[BASE_RESERVE,BASE_RAMP,plan.yard().workshop().reserve(),plan.yard().hangar().reserve()]));
         assert!(reservation.clear_access(f,plan.access_ground()));
-        println!("CURATED_V2_HOMEBASE_OK origin={:?} home={} access={} disks={} paths={} reserved_vegetation={}",
-            f.origin,home.id.0,plan.access_ground().len(),reservation.disks.len(),reservation.paths.len(),plan.reserved_vegetation().len());
+        // Concrete globally valid current Medium witness. The genuine site
+        // is far from the generated historical home, which remains identity.
+        assert_eq!(plan.access_road(),RoadId(78108275263297));
+        assert_eq!(plan.reserved_vegetation().len(),39);
+        assert_eq!(plan.access_ground().len(),15);
+        assert!(f.up.distance(home.direction)*t.radius_m()>SOURCE_RADIUS_M);
+        assert!(layout.road_proximity(plan.access_road(),plan.access_ground().last().unwrap().normalize())
+            .is_some_and(|p|p.centerline_distance_m<=p.half_width_m));
+        let raw_layout=ForestLayout::new(&t,settings).unwrap();
+        let cells:BTreeSet<_>=plan.reserved_vegetation().iter().map(|id|NodeId((id.0>>16) as u32)).collect();
+        for cell in cells{
+            let raw=raw_layout.vegetation_for_cell(&t,cell);let actual=layout.vegetation_for_cell(&t,cell);
+            assert!(plan.reserved_vegetation().iter().filter(|id|id.0>>16==u64::from(cell.0)).all(|id|raw.iter().any(|v|v.id==*id)));
+            assert!(raw.iter().filter(|v|!plan.reserved_vegetation().contains(&v.id)).eq(actual.iter()));
+        }
+        assert!(!plan.matches(&t,&raw_layout));
+        let replay=NormalHomebasePlan::place(&layout,&t,start).unwrap();
+        assert_eq!(plan.frozen_selection_bytes(),replay.frozen_selection_bytes());
+        assert!(replay.matches_spawn(&t,&layout,start));
+        // Base construction is not a paid-station fit assertion. The true
+        // original station native fit remains fail-closed for this witness.
+        let strict=StationYardReference::read().unwrap().fits(&t,f,plan.yard().workshop(),plan.yard().hangar());
+        println!("CURATED_V2_HOMEBASE_OK origin={:?} home={} access={} disks={} paths={} reserved_vegetation={} road={:?} ranges={:?} strict_original_markers={strict}",
+            f.origin,home.id.0,plan.access_ground().len(),reservation.disks.len(),reservation.paths.len(),plan.reserved_vegetation().len(),plan.access_road(),plan.yard().sampled_ground_ranges());
     }
 }
 // CURATED_V2_HOMEBASE_END
