@@ -2480,27 +2480,27 @@
     },
     {
       "task": "PERF-SNOW-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "24/24 real CPU, 36 actual pulses 288 complete pages 534788V/2675652I, old aggregate cap exceeded without per-page cap increase, 66 exact cross-cube boundaries; native staging required",
-      "updated": "2026-12-31T19:23:19+00:00"
+      "note": "USER ACTUAL PLASMA heat regression: chunk18185 native E247 blocked 237/776 exact, 262188 verts/1432848 indices, 539 deferred; then238/1024, 786 deferred. Investigate actual geometry capacity & bounded completion without coarse triangular holes or opaque loss. Own global_frost_render.rs + snow.md only. No full Cargo/GPU during user test.",
+      "updated": "2026-12-31T23:40:33+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_vegetation_caps.rs",
         "src/forest_planet/vegetation_cap_geometry.rs",
         "src/forest_planet/global_vegetation_icicles.rs",
         "docs/abnahme/performance-sprint/vegetation.md"
       ],
-      "note": "Actual bounded Chrome f870/f1009 PostUpdate object frost 97.521/88.659 ms. Investigate actual new cap derivation and reuse/cache with bounded work, exact visual parity; no game/build or central edit.",
-      "updated": "2026-12-31T23:34:38+00:00"
+      "note": "2adec563 persistent bounded exact source exposure cache + trace-only spans, actual 2/2 CPU parity/invalidations; integrated core candidate 213af1a5; native pending.",
+      "updated": "2026-12-31T23:40:30+00:00"
     },
     {
       "task": "PERF-CULLING-CORE",
@@ -2564,15 +2564,15 @@
     },
     {
       "task": "PERF-BUILDING-FROST-CORE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_frost_scene.rs",
         "src/forest_planet/global_building_frost_deform.rs",
         "docs/abnahme/performance-sprint/building-frost.md"
       ],
-      "note": "Exact diagnostic object-frost 97.521 and 88.659ms, zero building reads/roofs. Instrument actual global frost scene preflight/caps/building reads and deform/coating phases opt-in only, identify safe exact duplicate work within own paths. No change shared Doti global_object_frost or vegetation agent files; no full Cargo/GPU.",
-      "updated": "2026-12-31T23:36:44+00:00"
+      "note": "960cb242+12e828e4 source/doc pushed, exact default-source equivalence and syntax checked; integrated on core candidate a34fc9d8; native pending.",
+      "updated": "2026-12-31T23:40:27+00:00"
     },
     {
       "task": "PERF-ASSET-COST-AUDIT",
@@ -2906,15 +2906,15 @@
     },
     {
       "task": "PERF-ROAD-SUBPHASE-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_global_roads.rs",
         "src/forest_planet/global_materials.rs",
         "docs/abnahme/performance-sprint/road-subphases.md"
       ],
-      "note": "Exact bounded Chrome f722/f959 synchronous game_road_mesh_cpu 40.699/42.056ms, two of four major stutters. Further exact CPU algorithm improvement within own reserved mesh/material files only; no rendering, collision/ACK or shared owner changes. Preserve all geometry attributes, UV and ordering; static/CPU before-after.",
-      "updated": "2026-12-31T23:35:16+00:00"
+      "note": "265519d9 actual 8/8 bit-exact real chart geometry/mesh arrays; 15-22% isolated CPU faster; runtime pending.",
+      "updated": "2026-12-31T23:41:24+00:00"
     },
     {
       "task": "E341-LOADING-RING-CORE",
@@ -2929,8 +2929,8 @@
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "tools/world_design/fleet/",
         "docs/world-design/fleet-launch.md",
@@ -2943,20 +2943,20 @@
         "examples/support/forest_session_station_runtime.rs",
         "examples/support/forest_session_station_qa.rs"
       ],
-      "note": "User stutter investigation exact fieldbook layer loss sourced; no unsafe presentation hold. E250 save/cold restore remains separate open.",
-      "updated": "2026-12-31T22:58:19+00:00"
+      "note": "User actual plasma/heat white screen transient: book_visibility currently removes world layer while pending snow. Narrow render-only prior actual proven scene retention in exact local V2 HD solo; cooperate agent1, no authority changes or broad launcher work.",
+      "updated": "2026-12-31T23:41:20+00:00"
     },
     {
       "task": "E353-SOLO-ROAD-MITIGATION-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 5,
+      "state": "working",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_road_async.rs",
         "docs/abnahme/performance-sprint/road-mitigation.md"
       ],
-      "note": "a002ecb7 targeted 8 tests; integrated e4684301 after door identifier fix; actual paired native in progress. No further central changes during pinned build.",
-      "updated": "2026-12-31T22:35:27+00:00"
+      "note": "Root exact native_session_dispatch/scene_snow_usable camera seam, prior render-only snow continuation; strict heat/progress/physics/readiness unaffected, no pseudo-current ACK. Coordinate agent1/slot3. No new builds during user game.",
+      "updated": "2026-12-31T23:41:22+00:00"
     },
     {
       "task": "PERF-LIGHTING-CORE",
@@ -3207,5 +3207,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T23:36:46+00:00"
+  "reported_at": "2026-12-31T23:41:25+00:00"
 }
