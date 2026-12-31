@@ -7,6 +7,18 @@
 #![cfg_attr(all(windows, feature = "shipping"), windows_subsystem = "windows")]
 #[path = "../tools/forest_perf/frame_probe.rs"]
 mod forest_perf_probe;
+
+// E353: narrow, game-owned CPU spans. These are compiled out of ordinary
+// and shipping builds; the existing explicit trace marker switch gates
+// diagnostic runs. Static names allow exclusion of generic ECS trace noise.
+macro_rules! game_cpu_span {
+    ($name:literal) => {
+        #[cfg(all(feature="perf-chrome-trace", not(feature="shipping")))]
+        let _game_cpu_span = forest_perf_probe::trace_markers_enabled().then(||
+            bevy::log::info_span!(target: "forest_planet_global_play", $name).entered());
+    };
+}
+
 #[path = "../src/forest_planet/fleet/mod.rs"]
 mod fleet;
 #[path = "../src/forest_planet/fleet_profiles.rs"]
@@ -2694,6 +2706,7 @@ fn install_native_decor(world: &mut World) {
 #[derive(Component)]
 struct NativeDecorPrepared;
 fn prepare_native_decor(world: &mut World, terrain: &ForestTerrain) {
+    game_cpu_span!("game_decor_prepare_scan");
     let scenes: Vec<Entity> = world
         .query_filtered::<Entity, (With<DecorScene>, Without<NativeDecorPrepared>)>()
         .iter(world)
@@ -2930,6 +2943,7 @@ fn install_native_road_patch(
     view: &WorldView,
     pilot_frame: LocalFrame,
 ) -> Result<(), String> {
+    game_cpu_span!("game_road_patch");
     let keys={let d=world.resource::<GlobalDecorBridge>().decor();(d.presentation_key(),d.peer_presentation_key())};
     if let (Some(a),Some(b))=keys{return install_split_road_patch(world,view,pilot_frame,a,b);}
     if world.resource::<NativeDecorRoad>().peer_applied.is_some(){
@@ -3037,6 +3051,7 @@ fn sync_native_object_scene(
     world: &mut World, bridge: &GlobalDecorBridge, marks: Option<&dyn ConfirmedObjectFrostRead>,
     frame: LocalFrame, dt_s: f32, reset: bool,
 ) -> bool {
+    game_cpu_span!("game_object_frost_sync");
     world.resource_scope(|world, mut visuals: Mut<NativeObjectVisuals>| {
         let material = visuals.snow_material.clone();
         let NativeObjectVisuals { caps, buildings, icicles, last_error, last_counts, .. } = &mut *visuals;
@@ -3136,6 +3151,7 @@ fn native_object_scene(world: &mut World) {
 }
 
 fn native_decor_tick(world: &mut World) {
+    game_cpu_span!("game_decor_tick");
     // Runs after the authoritative terrain stage/publish. Only the exact
     // current admitted local pair may change the existing decor owner.
     split_observers::publish_decor_pair(world);
@@ -3572,6 +3588,7 @@ fn native_session_input(
         Option<Res<native_owner_trees::NativeOwnerTreeCollision>>,Option<Res<global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>>,
         Option<Res<native_fleet::NativeFleetOriginals>>,Option<Res<native_hd_combined_activation::CombinedStaticRead>>,Option<Res<native_split_input::NativeSplitInput>>,Option<Res<ControlSettings>>,Option<Res<NativeControlGate>>,Option<Res<cozy_menu::loading::LoadingScreen>>),
 ) {
+    game_cpu_span!("game_session_input");
     // Never replay a physical E edge after a loading/modal/focus gap.
     play.door_offer=false;
     // Real selected quarantine never feeds even a zero-dt foot tick.
@@ -3756,6 +3773,7 @@ fn native_session_dispatch(
     native_visuals::begin_frame(world);
     native_configured_fx::begin_frame(world);
     if !world.contains_resource::<NativeSessionPlay>() { return; }
+    game_cpu_span!("game_session_dispatch");
     // Real original Homebase proof while Pilot and the current original
     // scene resources are still in World; no fake plan in later scopes.
     let hd_network_plan=world.get_resource::<NativeSessionPlay>()
@@ -3887,6 +3905,7 @@ fn native_session_dispatch(
                 // this same scene tick; all other roles execute once with None.
                 let mut trace_pulse=None;
                 let mut run_tick=|world:&mut World,play:&mut NativeSessionPlay,owner:Option<&mut global_extended_owner::ExtendedSessionOwner>|->Result<ControlsTick,String>{
+                    game_cpu_span!("game_confirmed_control_tick");
                     let local_offer=input.local.shop_open&&input.local.shop_allowed&&input.local.shop.is_none()
                         &&play.bridge.role()!=SessionRole::Guest&&world.get_resource::<native_book::NativeBookController>().is_some_and(|b|b.any_local_purchase_pending());
                     // Read the real terms before the selected owner supplies
@@ -4210,6 +4229,7 @@ fn native_session_dispatch(
 /// native owner, old sessions no active frame; neither gets a fake serial.
 fn finish_native_extended_frame(world:&mut World) {
     if !world.contains_resource::<NativeSessionPlay>()||!world.contains_resource::<global_extended_owner::ExtendedSessionOwner>() {return;}
+    game_cpu_span!("game_extended_fleet_finish");
     // Real V6 publication after all actual Fleet/industry work, even an
     // idle/paused Host update. Never publish a parked foot while in the seat.
     if let Err(e)=native_fleet::publish_host_frame(world){if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>(){play.fatal_visual=true;play.status=format!("Host-Fahrzeugzustand: {e}");}}
@@ -4268,6 +4288,7 @@ fn native_foot_dispatch(
         let Some(queued) = play.queued_foot.take() else {
             return;
         };
+        game_cpu_span!("game_legacy_foot_dispatch");
         world.resource_scope(|world, mut pilot: Mut<Pilot>| {
             world.resource_scope(|world, mut stream: Mut<GlobalStreamRender>| {
                 let mut step = |world:&mut World,wetness:Option<&mut MeltWetness>| {
@@ -5313,6 +5334,7 @@ fn build_snow_candidate_cpu(
     cache:&mut ExactRefinementCache,
     page_diagnostic:Option<forest_snow_pages::SnowPageKey>,
 )->Result<SnowCandidate,String>{
+    game_cpu_span!("game_snow_candidate_cpu");
     let mut geometry =
         build_chunk_mesh(terrain, grid, request.spec).map_err(str::to_owned)?;
     let mut actual=ResidentFrostLookup::new(frost);
@@ -5536,6 +5558,7 @@ fn build_snow_candidate_cpu(
 fn spawn_snow_candidate(commands:&mut Commands,meshes:&mut Assets<Mesh>,images:&mut Assets<Image>,materials:&mut Assets<StandardMaterial>,
     stream:&GlobalStreamRender,world:&WorldView,play:&SnowSyncRead<'_>,material:&Handle<StandardMaterial>,
     id:ChunkId,parent:Entity,request:ChunkMeshRequest,mesh:Option<Mesh>,refined_original:Vec<usize>)->Result<SnowResident,String>{
+    game_cpu_span!("game_snow_spawn_cpu");
     let refined=refined_original.len();
     let part=if let Some(mut mesh)=mesh{
         let snow_mat=if play.coverage.is_some_and(|chunks|chunks.contains(&id)){
@@ -5644,6 +5667,7 @@ fn advance_async_paired_snow(
 ){
     profile.phase(SnowPhase::Selection);
     if let Some(result)=snow.async_snow.poll(){
+        game_cpu_span!("game_snow_result_drain");
         let key=result.key;
         let frontier=play.pending.frontier(key.id);
         let epoch=snow.async_snow.epoch();
@@ -5717,6 +5741,7 @@ fn advance_async_paired_snow(
             ).map(|(id,parent,request)|(true,id,parent,request))
         });
     let Some((staged,id,parent,request))=next else{return;};
+    game_cpu_span!("game_snow_async_snapshot_submit");
     let prior=if staged{snow.staged.get(&id)}else{snow.resident.get(&id)};
     let prior_refined=prior.filter(|r|r.request==request)
         .map(|r|r.refined_original.clone()).unwrap_or_default();
@@ -5763,6 +5788,7 @@ fn prepare_paired_snow(
     mut images:ResMut<Assets<Image>>,mut materials:ResMut<Assets<StandardMaterial>>,
 ){
     if !stream.snow_pairing_enabled(){return;}
+    game_cpu_span!("game_snow_paired_prepare");
     let tick=stream.stats().ticks;
     let mut profile=SnowStageProfiler::new("paired_prepare",tick);
     let Some(mut play)=read_snow(legacy.as_deref_mut(),session.as_deref_mut(),fleet.as_ref().is_some_and(|f|f.seated()))else{
@@ -5921,6 +5947,7 @@ fn sync_snow(
     mut legacy:Option<ResMut<GlobePlay>>,mut session:Option<ResMut<NativeSessionPlay>>,fleet:Option<Res<fleet::Fleet>>,
     mut snow:ResMut<GlobeSnow>,parts:Query<(Entity,&GlobalStreamChunkPart)>,mut images:ResMut<Assets<Image>>,mut materials:ResMut<Assets<StandardMaterial>>,
 ){
+    game_cpu_span!("game_snow_sync_adopt");
     let mut profile=SnowStageProfiler::new(if stream.snow_pairing_enabled(){"paired_adopt"}else{"legacy_sync"},stream.stats().ticks);
     let Some(mut play)=read_snow(legacy.as_deref_mut(),session.as_deref_mut(),fleet.as_ref().is_some_and(|f|f.seated()))else{
         clear_snow_rows(&mut commands,&mut meshes,&mut snow);return;
