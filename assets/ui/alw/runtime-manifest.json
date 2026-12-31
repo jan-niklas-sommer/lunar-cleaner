@@ -480,6 +480,81 @@
       "git_blob": "e27352fe214e7d5b72b509ccbe54ad98ca6d29dc",
       "sha256": "e341c0a28e0298d9d0def2b9fc7e6580d371ba38c67cf9516668b83cddc0b5ca",
       "bytes": 41289
+    },
+    "assets/ui/catalog/atem.png": {
+      "git_blob": "9bb0c0a872ebe64d700cdc660f22075dd2c01f35",
+      "sha256": "47e63eaef1b73dce27613456eb66367e6ca6d83d457db27f0ec1cbdffeb0c813",
+      "bytes": 18839
+    },
+    "assets/ui/catalog/bunsenbrenner.png": {
+      "git_blob": "9bc6d931aac0879a7373a17fac4d6f56dbc28f90",
+      "sha256": "933fdc5dd013fd0650e9ce6966eb3cceb417ba754b047e751b268cf90c661896",
+      "bytes": 16631
+    },
+    "assets/ui/catalog/doppel_unkrautbrenner.png": {
+      "git_blob": "3a187e51c079d9a3a66d597002be001fb22d5640",
+      "sha256": "3a1785db3685feebbc3f3881f0b6fe5d15718f5baf99a535d642086a31f49629",
+      "bytes": 23900
+    },
+    "assets/ui/catalog/feuerstock.png": {
+      "git_blob": "f617042b910bb5c1dafc84080a16c988f5cc4864",
+      "sha256": "43361e70b0dab13829972be6c608273de42b8beace206685ca1615524d653445",
+      "bytes": 16827
+    },
+    "assets/ui/catalog/feuerzeug.png": {
+      "git_blob": "5c48543469f7390cce78addd4935f29949bfb3eb",
+      "sha256": "961a212d47e99ae1bbea7806536db4cd73a675321ac2017c57409c55004b28c8",
+      "bytes": 15553
+    },
+    "assets/ui/catalog/flammenwerfer.png": {
+      "git_blob": "fabb8810620d8faaf2385f049765f8e2fec702f5",
+      "sha256": "0ef1262e58fb72c4550cda54a75042aefa62faec7a9fdb53131c8a0fcc79fcb2",
+      "bytes": 25146
+    },
+    "assets/ui/catalog/grosser_flammenwerfer.png": {
+      "git_blob": "07201089d92cbb02ec7b7b8c14a0f8353227a945",
+      "sha256": "1f4a0a06af933d22f1b776af5c2b7028a035cf80d8e9899c1660f6cc27d18c64",
+      "bytes": 28607
+    },
+    "assets/ui/catalog/jetpack.png": {
+      "git_blob": "c9a09a2ad31a0c9ae1b9119b660f30b095592c51",
+      "sha256": "bc8c3f44daa67ef34a7f798a11bfb48f306f78785e973ab7d7e34e26d9176152",
+      "bytes": 18887
+    },
+    "assets/ui/catalog/lava_gun.png": {
+      "git_blob": "8cdcb42dc5f2af29e5e4b39b8423b4d006ad4322",
+      "sha256": "0eb9498e38a5c8c5ac6cde4e50123b52006a9cd1ff922bdb869fdf9ef48edf76",
+      "bytes": 24534
+    },
+    "assets/ui/catalog/lavawerfer.png": {
+      "git_blob": "f114d471adb2b5f067ac42ad50cab85391ca7887",
+      "sha256": "d05d3ee0f5a9a169a8a4d6e9eb3e9a8446d8813453c04a8b128779551860e73c",
+      "bytes": 31183
+    },
+    "assets/ui/catalog/plasmagewehr.png": {
+      "git_blob": "f5efa4f1aa71ff436494d7b545bac302e87c9537",
+      "sha256": "7532b3e2fe7e940a379737114d7890cf1260a7c774f51de4610adcb625274f69",
+      "bytes": 25329
+    },
+    "assets/ui/catalog/plasmapistole.png": {
+      "git_blob": "e830d46a44a3a9aa28b9b0fe548f18740d7fa7c3",
+      "sha256": "bf0a310d1cd1808f448fd9e71628cb3c64ceb8d1e6ff88be2fef32fa1dff01af",
+      "bytes": 21992
+    },
+    "assets/ui/catalog/plasmawerfer.png": {
+      "git_blob": "7cbf1cc3e817a3773dd0dedbd9dbfbfe3cbb534f",
+      "sha256": "e17cb6c162da1da74c5ee006042f24e7a20687887c7f055afc339194e4876fcc",
+      "bytes": 31002
+    },
+    "assets/ui/catalog/sturmfeuerzeug.png": {
+      "git_blob": "c31e8da98cea23630ef61d003ee46d829cfa2d83",
+      "sha256": "14f5b618118de89266906efd63f9a9d8247992a8a110926e206ca78d04537d3c",
+      "bytes": 15044
+    },
+    "assets/ui/catalog/unkrautbrenner.png": {
+      "git_blob": "6b56d4b31d7cb8f9cf5ae9e9aeb8bdb6a6ea0098",
+      "sha256": "d8e1abe378c01040125ed4b4e8b9ec6d270a7177fed75403814978523771da8e",
+      "bytes": 21983
     }
   }
 }

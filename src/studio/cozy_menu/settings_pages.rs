@@ -247,8 +247,8 @@ pub(super) fn persistence_footer(c:&mut Commands,p:Entity,a:&Art,lang:Language){
         a.button(brand::Tone::Secondary,brand::State::Disabled),
         pos(361.,2.,77.,43.),Name::new(lang.text("Hinweis bestätigen","Dismiss notice")))).id();
     text(c,ok,a,"OK",24.,8.,45.,21.,true,brand::MUTED);
-    let ring=image(c,ok,a,"focus-ring",-1.,-1.,79.,45.);
-    c.entity(ring).insert((Ring(ok),Visibility::Hidden));
+    let ring=image(c,ok,a,"alw-focus",-4.,-4.,85.,51.);
+    c.entity(ring).insert((Ring(ok),FocusVisual::default(),Visibility::Hidden));
 }
 pub(super) fn update_persistence_notice(mut c:Commands,state:Res<FieldState>,display:Option<Res<DisplayReadback>>,
     control:Option<Res<ControlSettings>>,mut footers:Query<&mut Visibility,With<PreferenceFooter>>,
@@ -294,8 +294,14 @@ fn setting_icon(key:Action)->&'static str {
         _=>"icon-settings",
     }
 }
+fn preset_selected(key:Action,selected:bool)->bool{
+    selected&&matches!(key,Action::Setting(SettingsAction::Preset(_)))
+}
 fn row(c:&mut Commands,p:Entity,a:&Art,buttons:&mut Vec<(Action,Entity)>,key:Action,caption:&str,y:f32,height:f32,order:i32,enabled:bool,selected:bool){
     let e=action_sized(c,p,a,key,caption,setting_icon(key),y,selected,order,height);
+    // Primary Apply/Keep actions are not selected settings. Only an actual
+    // active graphics preset receives the independent selection cue.
+    if preset_selected(key,selected){c.entity(e).insert(BrandedSelected);}
     if enabled{buttons.push((key,e));}else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
 }
 fn rows(c:&mut Commands,p:Entity,a:&Art,buttons:&mut Vec<(Action,Entity)>,entries:Vec<(Action,String,bool,bool)>){
@@ -451,6 +457,8 @@ fn cap_label(v:FrameCap,lang:Language)->String{format!("{}: {}",lang.text("FPS-Z
 fn draw_cap(c:&mut Commands,p:Entity,a:&Art,buttons:&mut Vec<(Action,Entity)>,r:&DisplayReadback,d:&DisplaySettings,lang:Language){
     let label=text(c,p,a,&cap_label(d.frame_cap,lang),83.,405.,275.,22.,true,INK);
     c.entity(label).insert(CapLabel);
+    // This is the real validated cap domain, not the current measured FPS.
+    text(c,p,a,&format!("{}-{} FPS",FrameCap::MIN,FrameCap::MAX),83.,431.,264.,13.,false,SECONDARY);
     for (i,raise) in [false,true].into_iter().enumerate(){
         let act=SettingsAction::CapStep(raise);let key=action_key(act);
         let enabled=next_display(r,d,act).is_some();
@@ -478,8 +486,10 @@ fn draw_cap(c:&mut Commands,p:Entity,a:&Art,buttons:&mut Vec<(Action,Entity)>,r:
         // explicit pip marks the matching preset even without colour.
         let caption=if selected{format!("{label} •")}else{label};
         text(c,e,a,&caption,if selected{4.}else{10.},7.,49.,17.,true,brand::material(brand::SurfaceKind::Button,tone,state).ink);
-        let ring=image(c,e,a,"focus-ring",-1.,-1.,56.,41.);
-        c.entity(ring).insert((Ring(e),Visibility::Hidden));buttons.push((key,e));
+        // The narrow neighbouring presets cannot host an 8px external ring.
+        // Use the same focus art with a close fit; the selected pip remains.
+        let ring=image(c,e,a,"alw-focus",-1.,-1.,56.,41.);
+        c.entity(ring).insert((Ring(e),FocusVisual::default(),Visibility::Hidden));buttons.push((key,e));
     }
 }
 pub(super) fn draw(c:&mut Commands,p:Entity,a:&Art,s:&FieldState,lang:Language,
@@ -507,9 +517,9 @@ pub(super) fn draw(c:&mut Commands,p:Entity,a:&Art,s:&FieldState,lang:Language,
                 let monitor=r.monitors.iter().find(|m|m.index==d.monitor_index&&m.key==d.monitor_key).map_or(t("Nicht verfuegbar","Unavailable"),|m|m.name.as_str());
                 let monitor=monitor.chars().take(20).collect::<String>();
                 let draft_rows=[
-                    (SettingsAction::DisplayMode,format!("{}: {}",t("Modus","Mode"),display_mode(d.mode,lang))),
+                    (SettingsAction::DisplayMode,format!("{}: {}",if pending.is_some(){t("Modus im Test","Testing mode")}else{t("Modusentwurf","Draft mode")},display_mode(d.mode,lang))),
                     (SettingsAction::DisplayMonitor,format!("{}: {monitor}",t("Monitor","Monitor"))),
-                    (SettingsAction::DisplayResolution,resolution(d)),
+                    (SettingsAction::DisplayResolution,format!("{}: {}",t("Aufl.","Res."),resolution(d))),
                     (SettingsAction::DisplaySync,format!("VSync: {}",sync(d.sync,lang))),
                 ];
                 for (i,(key,label))in draft_rows.into_iter().enumerate(){
@@ -613,11 +623,14 @@ pub(super) fn draw(c:&mut Commands,p:Entity,a:&Art,s:&FieldState,lang:Language,
                         BrandedAction,a.button(tone,state),pos(74.,y,442.,49.))).id();
                     if selected{c.entity(e).insert((Primary,BrandedSelected));}
                     image(c,e,a,if d==BindingDevice::Gamepad{"alw-setting-pad"}else{"alw-setting-keyboard"},18.,3.,42.,42.);
-                    text(c,e,a,&label,76.,3.,338.,18.,true,ink);
+                    // Capture owns a temporarily disabled row. Its shape/ink
+                    // alone must not suggest a different selection or action.
+                    let caption=if selected{format!("{} {label}","●")}else{label};
+                    text(c,e,a,&caption,76.,3.,338.,18.,true,ink);
                     let value=if act.supports(d){actual}else{format!("{actual} | {}",t("Analog","Analog"))};
                     text(c,e,a,&value,76.,25.,338.,15.,false,ink);
-                    let ring=image(c,e,a,"focus-ring",-1.,-1.,444.,51.);
-                    c.entity(ring).insert((Ring(e),Visibility::Hidden));
+                    let ring=image(c,e,a,"alw-focus",-4.,-4.,450.,57.);
+                    c.entity(ring).insert((Ring(e),FocusVisual::default(),Visibility::Hidden));
                     if r.blocked()||!act.supports(d){c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}else{buttons.push((key,e));}
                 }
                 if r.capture().is_some(){
@@ -685,6 +698,9 @@ mod tests{
         assert_eq!(cap_thumb_visibility(FrameCap::Unlimited),Visibility::Hidden);
         assert_eq!(cap_thumb_visibility(FrameCap::Custom(360)),Visibility::Inherited);
         assert_eq!(cap_label(FrameCap::Unlimited,Language::En),"Target: Unlimited");
+        assert!(preset_selected(action_key(SettingsAction::Preset(ForestGraphicsLevel::Balanced)),true));
+        assert!(!preset_selected(action_key(SettingsAction::DisplayApply),true));
+        assert!(!preset_selected(action_key(SettingsAction::Preset(ForestGraphicsLevel::Balanced)),false));
     }
     #[test]
     fn bounded_actual_controls_and_fixed_analog_rows(){

@@ -115,6 +115,7 @@ enum Dock {
     Aim,
 }
 impl Dock {
+    const ALL:[Self;7]=[Self::Wallet,Self::Goal,Self::Radio,Self::Device,Self::Scan,Self::Notice,Self::Aim];
     fn size(self) -> Vec2 {
         let (w, h) = match self {
             Self::Wallet => (232., 54.),
@@ -300,14 +301,14 @@ fn spawn(mut c: Commands, srv: Res<AssetServer>) {
         img(&mut c, p, a.pieces[key].clone(), 0., 0., sz.x, sz.y);
         match dock {
             Dock::Wallet => label(&mut c,p,&a,Some(Label::Wallet),"",54.,10.,163.,34.,24.,true,CREAM),
-            Dock::Goal => label(&mut c,p,&a,Some(Label::Goal),"",33.,7.,191.,30.,13.,true,CREAM),
+            Dock::Goal => label(&mut c,p,&a,Some(Label::Goal),"",33.,5.,191.,34.,14.,true,CREAM),
             Dock::Radio => label(&mut c,p,&a,Some(Label::Radio),"",46.,10.,135.,27.,16.,true,CREAM),
             Dock::Device => {
                 c.spawn((ChildOf(p),HudIcon{scan:false,path:String::new()},ImageNode::default(),Pickable::IGNORE,
                     pos(16.,15.,43.,43.),Visibility::Hidden));
                 label(&mut c,p,&a,Some(Label::DeviceCategory),"",73.,7.,166.,15.,12.,true,MUTED);
                 label(&mut c,p,&a,Some(Label::DeviceName),"",73.,19.,164.,23.,18.,true,CREAM);
-                label(&mut c,p,&a,Some(Label::DeviceMeter),"",73.,42.,165.,16.,12.,true,MUTED);
+                label(&mut c,p,&a,Some(Label::DeviceMeter),"",73.,42.,165.,18.,13.,true,CREAM);
                 let g=c.spawn((ChildOf(p),Gauge::default(),Pickable::IGNORE,
                     Node{overflow:Overflow::clip(),..pos(73.,60.,0.,7.)})).id();
                 // Reveal a printed master; never stretch the pigment or create GPU assets per tick.
@@ -316,7 +317,7 @@ fn spawn(mut c: Commands, srv: Res<AssetServer>) {
             Dock::Scan => {
                 label(&mut c,p,&a,Some(Label::ScanTitle),"",62.,8.,168.,18.,12.,true,MUTED);
                 label(&mut c,p,&a,Some(Label::Material),"",62.,22.,170.,24.,18.,true,CREAM);
-                label(&mut c,p,&a,Some(Label::Detail),"",62.,47.,171.,22.,13.,false,MUTED);
+                label(&mut c,p,&a,Some(Label::Detail),"",62.,47.,171.,22.,13.,false,CREAM);
                 c.spawn((ChildOf(p),HudIcon{scan:true,path:String::new()},ImageNode::default(),Pickable::IGNORE,
                     pos(16.,25.,35.,35.),Visibility::Hidden));
             }
@@ -353,7 +354,7 @@ fn update_content(
     for (kind, mut cached, mut s, mut font) in &mut txt {
         let (value, limit, normal, small) = match kind {
             Label::Wallet => (v.wallet.as_deref().unwrap_or(""), 18, 24., 14.),
-            Label::Goal => (v.next_goal.as_deref().unwrap_or(""), 60, 13., 11.),
+            Label::Goal => (v.next_goal.as_deref().unwrap_or(""), 60, 14., 12.),
             Label::Radio => (v.radio.as_deref().unwrap_or(""), 22, 16., 12.),
             Label::DeviceCategory => (
                 v.device.as_ref().map_or("", |d| d.category.as_str()),
@@ -365,7 +366,7 @@ fn update_content(
                 v.device.as_ref().map_or("", |d| d.name.as_str()),
                 29,
                 18.,
-                12.,
+                13.,
             ),
             Label::DeviceMeter => (
                 v.device
@@ -373,8 +374,8 @@ fn update_content(
                     .and_then(|d| d.meter.as_ref())
                     .map_or("", |m| m.label.as_str()),
                 28,
-                12.,
-                10.,
+                13.,
+                11.,
             ),
             Label::ScanTitle => (
                 v.scan.as_ref().map_or("", |d| d.title.as_str()),
@@ -406,7 +407,10 @@ fn update_content(
         cached.0.clear();cached.0.push_str(value);
         let output = short(value, limit);
         let chars = output.chars().count();
-        let threshold=if matches!(kind,Label::Wallet){10}else{limit*2/3};
+        let threshold=match kind {
+            Label::Wallet=>10, Label::DeviceName=>16, Label::Material=>15,
+            Label::DeviceMeter=>20, _=>limit*2/3,
+        };
         let pt = if chars > threshold { small } else { normal };
         if font.font_size != bevy::text::FontSize::Px(pt) {
             font.font_size = bevy::text::FontSize::Px(pt);
@@ -478,49 +482,70 @@ fn update_reveal(v: Res<HudSnapshot>, time: Res<Time>, mut r: ResMut<Reveal>) {
         };
     }
 }
-/// Pure presentation bounds in the camera's logical UI target; root scale
-/// never changes its meaning, placement stays inside the actual safe area.
-fn dock_rect(dock:Dock,wh:Vec2,safe:Vec2,reveal:f32)->(Vec2,Vec2,f32){
+/// Actual visibility affects only presentation fit. A hidden warning or
+/// scanner must not make all other visible labels needlessly microscopic.
+#[derive(Clone,Copy)]
+struct DockPresence([bool;7]);
+impl DockPresence {
+    fn from_snapshot(v:&HudSnapshot)->Self{Self(Dock::ALL.map(|d|d.visible(v)))}
+    fn has(self,d:Dock)->bool{self.0[d as usize]}
+    fn value(self,d:Dock)->Vec2{if self.has(d){d.size()}else{Vec2::ZERO}}
+}
+/// Pure presentation bounds in that player's camera's logical UI target.
+/// Progress left, funds & base right; the existing notice occupies the centre
+/// only when it matters. Other docks never reduce the actual aim area.
+fn dock_rect(dock:Dock,wh:Vec2,safe:Vec2,reveal:f32,shown:DockPresence)->(Vec2,Vec2,f32){
     let safe=safe.min(wh).max(Vec2::ZERO);
     let inset=(wh-safe)*0.5;
     let gap=8.;
-    // Both bottom instruments fit even on a narrow split viewport. The top
-    // alert can move below the top-left stack, clear of the exact reticle.
-    let mut scale=(safe.x/512.).min(safe.y/360.).min(1.).max(0.01);
-    // Notice is centered; its left/right sides must clear the wider of
-    // both adjacent docks, not just the sum of their different widths.
-    let width_needed=Dock::Notice.size().x+2.*Dock::Wallet.size().x.max(Dock::Radio.size().x)+2.*gap;
-    if safe.x<width_needed*scale{
-        let stacked=Dock::Wallet.size().y+Dock::Goal.size().y+Dock::Notice.size().y;
-        // Clear the central reticle plus a real gap even at a short, narrow
-        // logical viewport. No clipping/truncation of cards by a second owner.
-        let height_limit=(wh.y*0.5-inset.y-Dock::Aim.size().y*0.5-18.)/stacked;
-        scale=scale.min(height_limit.max(0.01));
-    }
+    let (wallet,goal,radio,device,scan,notice)=(shown.value(Dock::Wallet),shown.value(Dock::Goal),
+        shown.value(Dock::Radio),shown.value(Dock::Device),shown.value(Dock::Scan),shown.value(Dock::Notice));
+    let pair_gap=|a:f32,b:f32|if a>0.&&b>0.{gap}else{0.};
+    let fit=|available:f32,needed:f32|if needed>0.{(available/needed).clamp(0.01,1.)}else{1.};
+    let right_width=wallet.x.max(radio.x);
+    let radio_gap=pair_gap(wallet.y,radio.y);
+    // Bottom row and both top-side groups each use their real visible widths.
+    let mut scale=fit(safe.x-pair_gap(device.x,scan.x),device.x+scan.x)
+        .min(fit(safe.x-pair_gap(goal.x,right_width),goal.x+right_width))
+        .min(fit(safe.x,notice.x));
+    let top_height=goal.y.max(wallet.y+radio.y);
+    let available_half=(wh.y*0.5-inset.y-Dock::Aim.size().y*0.5-gap).max(0.);
+    scale=scale.min(fit(available_half,device.y.max(scan.y)));
+    // Choose the layout that preserves the larger actual font size. An
+    // extra-short half-screen can keep the centre notice alongside, whereas
+    // a tall/narrow viewport can keep it below the corner groups. This
+    // decision does not depend on reveal animation or an unconfirmed value.
+    let wide_scale=if notice.x==0.
+        {scale.min(fit(available_half-radio_gap,top_height))}
+        else{scale.min(fit(safe.x-2.*gap,notice.x+2.*goal.x.max(right_width)))
+            .min(fit(available_half-radio_gap,top_height)).min(fit(available_half,notice.y))};
+    let stack_scale=scale.min(fit(available_half-radio_gap-pair_gap(top_height,notice.y),top_height+notice.y));
+    let wide=notice.x==0.||wide_scale>=stack_scale;
+    scale=if wide{wide_scale}else{stack_scale};
     let size=dock.size()*scale;
-    let top_height=(Dock::Wallet.size().y+Dock::Goal.size().y)*scale+4.;
-    let wide=safe.x>=width_needed*scale;
-    let top_y=if wide{inset.y}else{inset.y+top_height+gap};
+    let occupied_top=(goal.y*scale).max((wallet.y+radio.y)*scale+radio_gap);
+    let top_y=if wide{inset.y}else{inset.y+occupied_top+pair_gap(top_height,notice.y)};
     let xleft=inset.x;let ybottom=wh.y-inset.y-size.y;
-    let (origin,size,scale)=match dock{
+    match dock{
         Dock::Aim=>((wh-Dock::Aim.size())*0.5,Dock::Aim.size(),1.),
-        Dock::Wallet=>(Vec2::new(xleft,inset.y),size,scale),
-        Dock::Goal=>(Vec2::new(xleft,inset.y+Dock::Wallet.size().y*scale+4.),size,scale),
-        Dock::Radio=>(Vec2::new(wh.x-inset.x-size.x,inset.y),size,scale),
+        Dock::Wallet=>(Vec2::new(wh.x-inset.x-size.x,inset.y),size,scale),
+        Dock::Goal=>(Vec2::new(xleft,inset.y),size,scale),
+        Dock::Radio=>(Vec2::new(wh.x-inset.x-size.x,inset.y+wallet.y*scale+radio_gap),size,scale),
         Dock::Device=>(Vec2::new(xleft,ybottom),size,scale),
         Dock::Scan=>(Vec2::new(wh.x-inset.x-size.x,ybottom),size,scale),
+        // The small reveal never crosses another visible panel's safe row.
         Dock::Notice=>(Vec2::new((wh.x-size.x)*0.5,(top_y-(1.-reveal).powi(2)*4.).max(inset.y)),size,scale),
-    };
-    (origin,size,scale)
+    }
 }
 /// Anchor cards to the actual existing Lunex safe area. The reticle remains
 /// exact target centre; scale around each computed sprite centre.
-fn layout(v:Res<HudViewport>,safe:Single<&Dimension,With<SafeArea>>,r:Res<Reveal>,
+fn layout(v:Res<HudViewport>,snapshot:Res<HudSnapshot>,safe:Single<&Dimension,With<SafeArea>>,r:Res<Reveal>,
     mut roots:Query<(&Dock,&mut Node,&mut UiTransform)>) {
     let wh=v.0;let safe=Vec2::new(safe.x,safe.y);
     if !wh.is_finite()||!safe.is_finite()||safe.min_element()<1.{return;}
+    let shown=DockPresence::from_snapshot(&snapshot);
     for (dock,mut node,mut transform) in &mut roots{
-        let (origin,size,scale)=dock_rect(*dock,wh,safe,r.t);
+        let (origin,size,scale)=dock_rect(*dock,wh,safe,r.t,shown);
         let base=dock.size();let local_origin=origin+(size-base)*0.5;
         let p=if *dock==Dock::Aim{(px(local_origin.x),px(local_origin.y))}else{(px(local_origin.x.round()),px(local_origin.y.round()))};
         if (node.left,node.top)!=p{node.left=p.0;node.top=p.1;}
@@ -532,17 +557,34 @@ mod tests {
     use super::*;
     #[test]
     fn hud_scaling_keeps_the_real_viewport_clear_at_720p_and_split(){
-        let docks=[Dock::Wallet,Dock::Goal,Dock::Radio,Dock::Device,Dock::Scan,Dock::Notice,Dock::Aim];
-        for wh in [Vec2::new(1280.,720.),Vec2::new(1920.,1080.),Vec2::new(2560.,1440.),Vec2::new(2560.,1080.),Vec2::new(640.,720.),Vec2::new(1280.,360.),Vec2::new(640.,360.),Vec2::new(882.,720.),Vec2::new(891.,720.),Vec2::new(908.,720.)]{
-            let safe=wh-Vec2::splat(28.);let bounds=docks.map(|dock|dock_rect(dock,wh,safe,1.));
-            for (i,(a,extent,_)) in bounds.into_iter().enumerate(){
-                assert!(a.cmpge(Vec2::ZERO).all()&&(a+extent).cmple(wh).all(),"off-camera {:?} {wh:?}",docks[i]);
-                for (j,(b,other,_)) in bounds.into_iter().enumerate().skip(i+1){
-                    let overlapping=a.cmplt(b+other).all()&&b.cmplt(a+extent).all();assert!(!overlapping,"overlap {:?}/{:?} at {wh:?}",docks[i],docks[j]);
+        let docks=Dock::ALL;
+        let all=DockPresence([true;7]);
+        for wh in [Vec2::new(1280.,720.),Vec2::new(1920.,1080.),Vec2::new(2560.,1440.),Vec2::new(3440.,1440.),Vec2::new(2560.,1080.),Vec2::new(640.,720.),Vec2::new(1280.,360.),Vec2::new(640.,360.),Vec2::new(640.,240.),Vec2::new(882.,720.),Vec2::new(891.,720.),Vec2::new(908.,720.)]{
+            let safe=wh-Vec2::splat(28.);
+            // Every visibility subset, including loading-only and narrow
+            // local split. No authority fields are inferred from absence.
+            for mask in 0u8..128 {
+                let shown=DockPresence(std::array::from_fn(|i|mask&(1<<i)!=0));
+                let bounds=docks.map(|dock|dock_rect(dock,wh,safe,0.,shown));
+                for (i,(a,extent,_)) in bounds.into_iter().enumerate(){
+                    if !shown.0[i]{continue;}
+                    assert!(a.cmpge(Vec2::ZERO).all()&&(a+extent).cmple(wh).all(),"off-camera {:?} {wh:?}",docks[i]);
+                    for (j,(b,other,_)) in bounds.into_iter().enumerate().skip(i+1){
+                        if !shown.0[j]{continue;}
+                        let overlapping=a.cmplt(b+other).all()&&b.cmplt(a+extent).all();assert!(!overlapping,"overlap {:?}/{:?} at {wh:?}",docks[i],docks[j]);
+                    }
                 }
+                assert_eq!(bounds[6].0+bounds[6].1*0.5,wh*0.5);
             }
-            assert_eq!(bounds[6].0+bounds[6].1*0.5,wh*0.5);
+            let wallet=dock_rect(Dock::Wallet,wh,safe,1.,all);
+            let goal=dock_rect(Dock::Goal,wh,safe,1.,all);
+            assert!(goal.0.x<wallet.0.x,"progress is left; wallet right");
         }
+        let wh=Vec2::new(640.,360.);let safe=wh-Vec2::splat(28.);
+        let calm=DockPresence([true,true,true,true,true,false,true]);
+        assert!(dock_rect(Dock::Wallet,wh,safe,1.,calm).2>dock_rect(Dock::Wallet,wh,safe,1.,all).2);
+        let short=Vec2::new(640.,240.);
+        assert!(dock_rect(Dock::Wallet,short,short-Vec2::splat(28.),1.,all).2>0.65);
     }
     #[test]
     fn original_icon_path_is_only_rekeyed_for_individually_approved_e346_icons(){

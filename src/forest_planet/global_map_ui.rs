@@ -28,6 +28,9 @@ const INK: [u8; 4] = [24, 56, 63, 255];
 const PAPER: [u8; 4] = [255, 241, 214, 255];
 const MUTED: [u8; 4] = [153, 213, 231, 255]; // ice-bright trail
 const RUST: [u8; 4] = [204, 101, 57, 255];
+// Lighter copper on the dark atlas; the exact shared copper remains on the
+// pale village marker. A thin lane needs more contrast than that ring.
+const LANE: [u8; 4] = [234, 159, 120, 255];
 const GOLD: [u8; 4] = [248, 184, 90, 255];
 const MINT: [u8; 4] = [181, 229, 177, 255];
 const W: u32 = 768;
@@ -84,15 +87,39 @@ impl MapOverlayLayout {
             return Err("map viewport below supported safe layout".into());
         }
         let width = (view.x - 32.).min(1120.);
-        // Extra fixed footer room for a two-line semantic key and actual
-        // close hint. At the smallest supported view use compact type.
-        let map_h = (view.y - 32. - 260.).min((width - 40.) / 2.).min(400.);
+        // Preserve the actual 2:1 raster and pick transform, but let the
+        // compact sheet give more height to the globe rather than padding.
+        // Header, key, confirmed base/target and close hint remain readable.
+        let compact=width<760.||view.y<600.;
+        let (header,footer)=if compact{(90.,140.)}else{(103.,157.)};
+        let map_h = (view.y - 32. - header - footer).min((width - 40.) / 2.).min(400.);
         let map_size = Vec2::new(map_h * 2., map_h);
         Ok(Self {
-            panel: Vec2::new(width, map_h + 260.),
-            map_origin: Vec2::new((width - map_size.x) / 2., 103.),
+            panel: Vec2::new(width, map_h + header + footer),
+            map_origin: Vec2::new((width - map_size.x) / 2., header),
             map_size,
         })
+    }
+    fn compact(self)->bool{self.map_origin.y==90.}
+    fn text_rows(self)->([[f32;4];8],[f32;8]){
+        let end=self.map_origin.y+self.map_size.y;let w=self.panel.x;
+        let mid=self.map_origin.x+self.map_size.x*0.5;
+        let hem=self.map_size.x*0.5-8.;
+        if self.compact(){([
+            [47.,8.,w-65.,28.], [18.,36.,w-36.,34.],
+            [self.map_origin.x+4.,70.,hem,20.], [mid+4.,70.,hem,20.],
+            [18.,end+5.,w-36.,36.], [47.,end+43.,w-65.,20.],
+            [18.,end+65.,w-36.,31.], [47.,end+98.,w-65.,34.],
+        ],[21.,14.,12.,12.,12.,14.,13.,12.])}else{([
+            [47.,14.,w-65.,33.],[18.,49.,w-36.,32.],
+            [self.map_origin.x+4.,81.,hem,22.],[mid+4.,81.,hem,22.],
+            [18.,end+8.,w-36.,42.],[47.,end+51.,w-65.,26.],
+            [18.,end+79.,w-36.,29.],[47.,end+113.,w-65.,34.],
+        ],[24.,16.,13.,13.,13.,16.,16.,12.])}
+    }
+    fn icon_y(self,i:usize)->f32{
+        let end=self.map_origin.y+self.map_size.y;
+        if self.compact(){[8.,end+41.,end+96.][i]}else{[16.,end+50.,end+111.][i]}
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -328,7 +355,7 @@ impl DenseRoadLayer{
         for y in 0..H as usize{
             let begin=y*W as usize+side;
             for (offset,&class) in self.pixels[begin..begin+W as usize/2].iter().enumerate(){
-                let colour=match class{1=>MUTED,2=>RUST,_=>continue};
+                let colour=match class{1=>MUTED,2=>LANE,_=>continue};
                 let at=(begin+offset)*4;data[at..at+4].copy_from_slice(&colour);
             }
         }
@@ -449,7 +476,7 @@ fn rasterize_with_dense_cache(
             for r in adapter.roads() {
                 if let Some((a, b)) = h.segment(r.start, r.end) {
                     let c = match r.kind {
-                        RoadKind::CountryLane => RUST,
+                        RoadKind::CountryLane => LANE,
                         RoadKind::Footpath => MUTED,
                     };
                     line(
@@ -673,12 +700,12 @@ pub fn labels(frame: &GlobalMapFrame, lang: MapUiLanguage) -> MapUiLabels {
         if german{"Kein Dorfrestziel bestätigt"}else{"No village remaining target confirmed"}.into()
     };
     MapUiLabels{
-        header:if german{"A LITTLE WARMER / KARTE"}else{"A LITTLE WARMER / MAP"}.into(),
+        header:if german{"Planetenkarte"}else{"Planet map"}.into(),
         metrics:if german{format!("{thaw} m² aufgetaut · {remaining} m² Rest · {}/{} Dörfer wiederhergestellt",frame.story.villages_restored,frame.story.villages_total)}else{format!("{thaw} m² thawed · {remaining} m² remaining · {}/{} villages restored",frame.story.villages_restored,frame.story.villages_total)},
         front:if german{"BLICKRICHTUNG"}else{"YOUR HEADING"}.into(),back:if german{"GEGENSEITE"}else{"OPPOSITE SIDE"}.into(),
-        legend:if german{"Häkchen: Dorf gerettet · Kupferring: Reste · Quadrat: Basis · Goldring: nächster Rest
-Kupferlinie: Straße · Eislinie: Pfad · Mint-/Goldpunkt: eisfrei / teilweise · Pfeil: Du"}else{"Check: village restored · Copper ring: remaining · Square: base · Gold ring: next
-Copper line: lane · Ice line: trail · Mint/gold dot: clear / partial · Arrow: you"}.into(),
+        legend:if german{"Pfeil: Du · Quadrat: Basis · Häkchen: Dorf gerettet · Kupferring: Reste · Goldring: nächster Rest
+Kupferlinie: Straße · Eislinie: Pfad · Mint-/Goldpunkt: eisfrei / teilweise"}else{"Arrow: you · Square: base · Check: restored · Copper ring: remaining · Gold ring: next
+Copper line: lane · Ice line: trail · Mint/gold dot: clear / partial"}.into(),
         home:format!("{} · {}",if german{"Heimatbasis"}else{"Homebase"},direction_label(frame.homebase.distance_m,frame.homebase.relative_rad,lang)),nearest,
         footer:if german{"Neutraler Atlas. Frostpunkte sind Stichproben, keine Flächenabdeckung."}else{"Neutral atlas. Frost dots are individual samples, not area coverage."}.into(),
     }
@@ -807,7 +834,10 @@ impl GlobalMapUi {
                     } else {
                         regular.clone()
                     }),
-                    TextColor(match i {0=>brand::CREAM,2|3=>brand::ICE,5=>brand::WARM,4|7=>brand::MUTED,_=>brand::CREAM}),
+                    // Warm small type on the actual textured card fails the
+                    // 4.5:1 target. Retain copper/gold within the map marks,
+                    // not the critical base/route labels.
+                    TextColor(if matches!(i,2|3){brand::MUTED}else{brand::CREAM}),
                     TextLayout::default(),
                     Node {
                         overflow: Overflow::clip(),
@@ -1076,21 +1106,7 @@ impl GlobalMapUi {
         if let Some(mut n) = world.get_mut::<Node>(self.map) {
             *n = rect(l.map_origin.x, l.map_origin.y, l.map_size.x, l.map_size.y);
         }
-        let end = l.map_origin.y + l.map_size.y;
-        let w = l.panel.x;
-        let mid = l.map_origin.x + l.map_size.x * 0.5;
-        let rows = [
-            [47., 14., w - 65., 33.],
-            [18., 49., w - 36., 32.],
-            [l.map_origin.x + 4., 81., l.map_size.x * 0.5 - 8., 22.],
-            [mid + 4., 81., l.map_size.x * 0.5 - 8., 22.],
-            [18., end + 8., w - 36., 42.],
-            [47., end + 51., w - 65., 26.],
-            [18., end + 79., w - 36., 29.],
-            [47., end + 113., w - 65., 34.],
-        ];
-        let compact=l.panel.x<760.;
-        let sizes=if compact {[21.,14.,11.,11.,11.5,14.,14.,11.]}else{[24.,16.,13.,13.,13.,16.,16.,12.]};
+        let (rows,sizes)=l.text_rows();
         for (i,(e, [x, y, w, h])) in self.texts.into_iter().zip(rows).enumerate() {
             if let Some(mut font)=world.get_mut::<TextFont>(e) {
                 font.font_size=bevy::text::FontSize::Px(sizes[i]);
@@ -1105,12 +1121,7 @@ impl GlobalMapUi {
         let mut query = world.query::<(&MapUiIcon, &ChildOf, &mut Node)>();
         for (i, p, mut n) in query.iter_mut(world) {
             if p.parent() == self.panel {
-                let y = match i.0 {
-                    0 => 16.,
-                    1 => end + 50.,
-                    _ => end + 111.,
-                };
-                *n = rect(18., y, 24., 24.);
+                *n = rect(18., l.icon_y(i.0), 24., 24.);
             }
         }
     }
@@ -1174,7 +1185,6 @@ mod map_ui_tests {
         let mut seen = std::collections::BTreeSet::new();
         let mut q = w.query::<(Entity, &MapUiIcon, &Name, &ImageNode, &ChildOf, &Node)>();
         let layout = ui.layout().unwrap();
-        let end = layout.map_origin.y + layout.map_size.y;
         for (e, i, name, node, parent, pos) in q.iter(w) {
             assert_eq!(parent.parent(), ui.panel);
             assert!(seen.insert(node.image.id()));
@@ -1183,7 +1193,7 @@ mod map_ui_tests {
             assert_eq!(name.as_str(), names[i.0]);
             assert_eq!(node.image.id(), ui.required_icons[i.0].id());
             assert_eq!(pos.left, px(18.));
-            assert_eq!(pos.top, px([16., end + 50., end + 111.][i.0]));
+            assert_eq!(pos.top, px(layout.icon_y(i.0)));
             assert_eq!(pos.width, px(24.));
             assert_eq!(pos.height, px(24.));
             let rel = format!("studio/cozy/icons/status/raster/{id}-48.png");
@@ -1275,7 +1285,24 @@ mod map_ui_tests {
             let l=MapOverlayLayout::for_viewport(view).unwrap();
             assert!(l.panel.x<=view.x-32. && l.panel.y<=view.y-32.);
             assert_eq!(l.map_size.x,2.*l.map_size.y);
-            assert!(l.map_origin.y+l.map_size.y+147.<=l.panel.y);
+            let (rows,_)=l.text_rows();
+            for [x,y,w,h] in rows{assert!(x>=0.&&y>=0.&&w>0.&&h>0.&&x+w<=l.panel.x&&y+h<=l.panel.y);}
+            assert!(rows[4][1]>=l.map_origin.y+l.map_size.y);
+            for i in [0,1,3,4,5,6]{assert!(rows[i][1]+rows[i][3]<=rows[i+1][1]);}
+            if view==Vec2::new(640.,420.){assert!(l.map_size.y>128.);}
+        }
+        // The small road colour remains readable against the actual dark
+        // chart midtone instead of the older muted copper on the same field.
+        fn luma(c:[u8;3])->f32{
+            let v=c.map(|x|f32::from(x)/255.).map(|x|if x<=0.04045{x/12.92}else{((x+0.055)/1.055).powf(2.4)});
+            0.2126*v[0]+0.7152*v[1]+0.0722*v[2]
+        }
+        let mid=luma([31,79,89]);
+        assert!((luma([LANE[0],LANE[1],LANE[2]])+0.05)/(mid+0.05)>4.);
+        assert!((luma([RUST[0],RUST[1],RUST[2]])+0.05)/(mid+0.05)<3.);
+        {
+            let l=MapOverlayLayout::for_viewport(Vec2::new(640.,420.)).unwrap();
+            assert!(l.compact());
         }
     }
 
@@ -1487,13 +1514,13 @@ mod map_ui_tests {
         assert!(english.metrics.contains("1/24 villages restored"));
         assert_eq!(
             german.legend,
-            "Häkchen: Dorf gerettet · Kupferring: Reste · Quadrat: Basis · Goldring: nächster Rest
-Kupferlinie: Straße · Eislinie: Pfad · Mint-/Goldpunkt: eisfrei / teilweise · Pfeil: Du"
+            "Pfeil: Du · Quadrat: Basis · Häkchen: Dorf gerettet · Kupferring: Reste · Goldring: nächster Rest
+Kupferlinie: Straße · Eislinie: Pfad · Mint-/Goldpunkt: eisfrei / teilweise"
         );
         assert_eq!(
             english.legend,
-            "Check: village restored · Copper ring: remaining · Square: base · Gold ring: next
-Copper line: lane · Ice line: trail · Mint/gold dot: clear / partial · Arrow: you"
+            "Arrow: you · Square: base · Check: restored · Copper ring: remaining · Gold ring: next
+Copper line: lane · Ice line: trail · Mint/gold dot: clear / partial"
         );
         // Isolated UI label branches only: do not present these synthetic
         // snapshots as a real planet thaw run or feed them back to story.

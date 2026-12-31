@@ -7,7 +7,7 @@ import unittest
 from forest_brand_assets import (
     BRAND_MANIFEST, BRAND_NOTICE, BRAND_ART_NOTICE, BRAND_PROFILE, BRAND_ROOT,
     APPROVED_LOGO, RUNTIME_LOGO, LOGO_SHA256, LOGO_BYTES, load_brand_manifest,
-    check_brand_manifest, check_brand_namespace, verify_brand_bytes,
+    check_brand_manifest, check_brand_namespace, verify_brand_bytes, BRAND_CATALOG_PORTRAITS,
 )
 
 
@@ -63,6 +63,31 @@ class BrandAssetsTests(unittest.TestCase):
             (path.parent / "stale.png").write_bytes(b"stale")
             with self.assertRaises(ValueError):
                 check_brand_namespace(out, rows)
+
+    def test_existing_portrait_path_and_legacy_closure(self):
+        tree, rows = self.fixture()
+        portrait = "assets/ui/catalog/feuerzeug.png"
+        self.assertIn(portrait, BRAND_CATALOG_PORTRAITS)
+        rows[portrait] = {"git_blob": "e"*40, "sha256": "f"*64, "bytes": 12}
+        tree[portrait] = "e"*40
+        _, digest = load_brand_manifest(tree, self.read(rows))
+        report = {"branding_profile": BRAND_PROFILE, "branding_manifest_sha256": digest,
+                  "files": {p: {"path":p[len("assets/"):], **r} for p,r in rows.items()}}
+        check_brand_manifest(report, rows, digest)
+        del report["files"][portrait]
+        with self.assertRaises(ValueError):
+            check_brand_manifest(report, rows, digest)
+        self.assertEqual(load_brand_manifest({portrait: "e"*40}, lambda _: None), ({}, None))
+        with tempfile.TemporaryDirectory() as td:
+            out=Path(td)
+            logo=out/RUNTIME_LOGO[len("assets/"):]
+            logo.parent.mkdir(parents=True)
+            logo.write_bytes(b"fixture")
+            check_brand_namespace(out, rows)
+        rows["assets/ui/catalog/unapproved.png"]=rows[portrait]
+        tree["assets/ui/catalog/unapproved.png"]="e"*40
+        with self.assertRaises(ValueError):
+            load_brand_manifest(tree, self.read(rows))
 
     def test_image_hash_and_header(self):
         data = b"\x89PNG\r\n\x1a\n" + b"fixture"

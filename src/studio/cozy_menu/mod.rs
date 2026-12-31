@@ -8,7 +8,7 @@ use bevy::{
     picking::{hover::Hovered,events::{PointerPress,PointerRelease,PointerClick,PointerDragEnd,PointerCancel},pointer::PointerButton},
     prelude::*,
     text::{EditableText, TextCursorStyle},
-    ui::{InteractionDisabled, Pressed},
+    ui::{InteractionDisabled, Pressed, widget::TextShadow},
     ui_widgets::{Activate, Button, TextInput},
     window::PrimaryWindow,
 };
@@ -22,6 +22,7 @@ pub mod display_contract;
 #[path="../../menu/brand_motion.rs"] pub(crate) mod brand_motion;
 mod cabin;
 mod shop_pages;
+pub use shop_pages::{CatalogLive,CatalogHeat,CatalogViewRole,ForestBookShopWallet};
 mod settings_pages;
 pub use settings_pages::SettingsAction;
 use display_contract::{DisplayReadback,DisplayCommand};
@@ -68,6 +69,9 @@ impl Art {
     fn img(&self, k: &str) -> ImageNode {
         if k=="alw-sheet"{
             return brand::material(brand::SurfaceKind::Dialog,brand::Tone::Secondary,brand::State::Normal).image(self.imgs[k].clone());
+        }
+        if k=="alw-shop-sheet"{
+            return brand::material(brand::SurfaceKind::Card,brand::Tone::Secondary,brand::State::Normal).image(self.imgs[k].clone());
         }
         if k=="alw-focus"{
             return brand::material(brand::SurfaceKind::Button,brand::Tone::Secondary,brand::State::Focus).image(self.imgs[k].clone());
@@ -393,6 +397,8 @@ pub struct CatalogItem {
     pub action_label: CatalogActionLabel,
     pub available: bool,
     pub availability_label: String,
+    /// Optional actual native view-only projection (never an independent offer/debit).
+    pub live:Option<CatalogLive>,
 }
 #[derive(Resource, Default)]
 pub struct BookData {
@@ -496,10 +502,19 @@ struct Primary;
 struct BrandedAction;
 #[derive(Component)]
 struct BrandedSelected;
+/// Only true native Home choices get the cinematic, freestanding treatment.
+#[derive(Component)]
+struct HomeAction;
+#[derive(Component)]
+struct HomeFallback;
+#[derive(Component)]
+struct HomeFallbackLogo;
 #[derive(Component)]
 struct View;
 #[derive(Component)]
 struct Sheet;
+#[derive(Component)]
+struct ShopSheet;
 #[derive(Component)]
 struct Viewport;
 #[derive(Component)]
@@ -557,7 +572,7 @@ impl Plugin for FieldbookPlugin {
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
-                (viewport, escape, rebuild, semantic_action_buttons, update_graphics_status, settings_pages::update_display_status, settings_pages::update_persistence_notice, update_audio_values, update_journal_values, update_industry_values, validate, forest_gamepad_navigation, style, animate).chain(),
+                (viewport, escape, rebuild, semantic_action_buttons, update_graphics_status, settings_pages::update_display_status, settings_pages::update_persistence_notice, update_audio_values, update_journal_values, update_industry_values, shop_pages::update_shop_wallet, validate, forest_gamepad_navigation, style).chain(),
             )
             .add_systems(PostUpdate, apply_lunex.after(UiSystems::Compute))
             .add_observer(activated)
@@ -617,6 +632,7 @@ fn setup(mut c: Commands, s: Res<AssetServer>, data: Res<BookData>, mut state: R
         ("alw-setting-bindings","ui/alw/map_settings/setting-bindings.png"),
         ("alw-setting-restore","ui/alw/map_settings/setting-restore.png"),
         ("alw-sheet",brand::material(brand::SurfaceKind::Dialog,brand::Tone::Secondary,brand::State::Normal).path),
+        ("alw-shop-sheet",brand::material(brand::SurfaceKind::Card,brand::Tone::Secondary,brand::State::Normal).path),
         ("alw-focus",brand::FOCUS_RING),
         ("alw-fps-track",brand::material(brand::SurfaceKind::Track,brand::Tone::Secondary,brand::State::Normal).path),
         ("alw-fps-thumb",brand::material(brand::SurfaceKind::Thumb,brand::Tone::Secondary,brand::State::Normal).path),
@@ -675,21 +691,45 @@ fn paper_layout(size: Vec2, book: Vec2) -> (Vec2, f32) {
         zoom,
     )
 }
+const SHOP_EXTENT:Vec2=Vec2::new(1400.,780.);
+fn wide_shop_layout(screen:Vec2)->(Vec2,f32){
+    let margin=(screen.min_element()*0.025).clamp(4.,24.);
+    let usable=(screen-Vec2::splat(margin*2.)).max(Vec2::ONE);
+    let z=(usable.x/SHOP_EXTENT.x).min(usable.y/SHOP_EXTENT.y).clamp(0.001,2.4);
+    // UiTransform scales from center; preserve identical actual hit targets
+    // and center of the whole authored shop canvas.
+    ((screen-SHOP_EXTENT)*0.5,z)
+}
 fn apply_lunex(
     dim: Single<&Dimension, With<Viewport>>,
     bounds: Single<&Dimension, With<Bounds>>,
-    mut sheet: Query<(&mut Node, &mut UiTransform), With<Sheet>>,
+    mut sheet: Query<(&mut Node,&mut UiTransform,Has<ShopSheet>),(With<Sheet>,Without<HomeFallbackLogo>)>,
+    mut fallbacks:Query<&mut Visibility,With<HomeFallback>>,
+    mut logos:Query<&mut Node,(With<HomeFallbackLogo>,Without<Sheet>)>,
     menu:Option<Res<cabin::MenuScene>>,
 ) {
     if bounds.x < 550. {
         return;
     }
     let size=Vec2::new(dim.x,dim.y);let book=Vec2::new(bounds.x,bounds.y);
-    let (offset,z)=if menu.as_deref().is_some_and(cabin::MenuScene::active){
-        let l=cabin::layout(size,book);(l.book_offset,l.zoom)
+    let premium=!fallbacks.is_empty();
+    let scene=menu.as_deref().is_some_and(cabin::MenuScene::active);
+    for mut v in &mut fallbacks{
+        v.set_if_neq(if scene{Visibility::Hidden}else{Visibility::Inherited});
+    }
+    let (offset,z)=if scene||premium{
+        let l=cabin::layout(size,book,premium);
+        for mut n in &mut logos{
+            let expected=(px(l.logo.min.x),px(l.logo.min.y),px(l.logo.width()),px(l.logo.height()));
+            if (n.left,n.top,n.width,n.height)!=expected{(n.left,n.top,n.width,n.height)=expected;}
+        }
+        (l.book_offset,l.zoom)
     }else{paper_layout(size,book)};
-    for (mut n, mut tr) in &mut sheet {
-        let v = (px(bounds.x), px(bounds.y), px(offset.x), px(offset.y));
+    for (mut n,mut tr,shop) in &mut sheet{
+        let (extent,offset,z)=if shop{
+            let (o,f)=wide_shop_layout(size);(SHOP_EXTENT,o,f)
+        }else{(book,offset,z)};
+        let v=(px(extent.x),px(extent.y),px(offset.x),px(offset.y));
         if (n.width, n.height, n.left, n.top) != v {
             (n.width, n.height, n.left, n.top) = v;
         }
@@ -779,6 +819,38 @@ fn action_sized(
     let ring = image(c,e,a,"alw-focus",-4.,-4.,450.,height+8.);
     c.entity(ring).insert((Ring(e),FocusVisual::default(),Visibility::Hidden));
     e
+}
+/// Cinematic main menu uses the actual existing buttons and semantic inputs,
+/// not an independent navigation widget. Its plaque is only visual state.
+fn home_text(c:&mut Commands,p:Entity,a:&Art,label:&str,x:f32,y:f32,w:f32,size:f32,bold:bool,ink:Color)->Entity{
+    let e=text(c,p,a,label,x,y,w,size,bold,ink);
+    c.entity(e).insert(TextShadow{offset:Vec2::new(1.5,2.),color:Color::srgba(0.025,0.07,0.09,0.88)});
+    e
+}
+fn home_action(c:&mut Commands,p:Entity,a:&Art,key:Action,caption:&str,reason:Option<&str>,y:f32,order:i32)->Entity{
+    let mut image=a.button(brand::Tone::Primary,brand::State::Focus);
+    image.color=Color::NONE;
+    let e=c.spawn((ChildOf(p),Name::new(reason.map_or_else(||caption.to_owned(),|r|format!("{caption}: {r}"))),
+        Button,key,Hovered::default(),TabIndex(order),BrandedAction,HomeAction,image,
+        pos(74.,y,442.,76.))).id();
+    home_text(c,e,a,caption,30.,if reason.is_some(){7.}else{16.},370.,36.,false,brand::CREAM);
+    if let Some(reason)=reason {home_text(c,e,a,reason,30.,49.,370.,17.,false,brand::MUTED);}
+    // The true focused button retains an unmistakable shape/arrow as well as color.
+    // The cue has no picker or tab/activation component.
+    let cue=home_text(c,e,a,"›",404.,10.,32.,42.,true,brand::INK);
+    c.entity(cue).insert((Ring(e),Visibility::Hidden));
+    e
+}
+const HOME_ROW_Y:[f32;6]=[24.,108.,192.,276.,390.,474.];
+/// Focus wins over hover for the single warm plaque; an unfocused mouse
+/// hover gets ice-tinted lettering, never a conflicting second focus box.
+fn home_visual(active:bool,hovered:bool,pressed:bool,disabled:bool)->(brand::State,Color,Color){
+    if disabled{return (brand::State::Disabled,Color::NONE,brand::MUTED);}
+    if active{
+        let state=if pressed{brand::State::Pressed}else{brand::State::Focus};
+        return(state,Color::WHITE,brand::material(brand::SurfaceKind::Button,brand::Tone::Primary,state).ink);
+    }
+    (brand::State::Normal,Color::NONE,if pressed{brand::WARM}else if hovered{brand::ICE}else{brand::CREAM})
 }
 fn planet_size_rows(c:&mut Commands,p:Entity,a:&Art,read:ForestSizeRead,lang:Language,
     y:f32,step:f32,height:f32,buttons:&mut Vec<(Action,Entity)>){
@@ -1422,7 +1494,10 @@ fn rebuild(
     let lang=actual_language.unwrap_or_default();
     let language_changed=s.drawn_language!=actual_language;
     let home_access_changed=s.page==Page::Home&&s.drawn_access!=actual_access;
-    let previous_action=if language_changed||home_access_changed||size_changed||network_changed||split_changed||settings_changed||settings_pages::is_page(s.page)&&s.drawn_settings!=actual_settings||s.page==Page::Audio&&audio_presence_changed{focus.get().and_then(|e|old_action.get(e).ok()).copied()}else{None};
+    // Genuine affordability/owned-row changes can rebuild the shop, but
+    // must not redirect keyboard/controller focus to its first category.
+    let shop_offer_changed=s.page==Page::Shop&&s.drawn==Some(Page::Shop)&&data.is_changed();
+    let previous_action=if language_changed||home_access_changed||size_changed||network_changed||split_changed||settings_changed||settings_pages::is_page(s.page)&&s.drawn_settings!=actual_settings||s.page==Page::Audio&&audio_presence_changed||shop_offer_changed{focus.get().and_then(|e|old_action.get(e).ok()).copied()}else{None};
     let actual_journal=journal.as_deref().map(|j|j.rows.iter().take(8).map(|(label,_)|label.clone()).collect::<Vec<_>>());
     let actual_industry=if s.page==Page::Industry{
         if s.drawn==Some(Page::Industry)&&industry.as_ref().is_some_and(|j|!j.is_changed()){
@@ -1451,10 +1526,11 @@ fn rebuild(
     for e in &old {
         c.entity(e).despawn();
     }
+    let cinematic=s.page==Page::Home&&access.is_some();
     let root = c
         .spawn((
             View,
-            Name::new("Feldbuch"),
+            Name::new(if cinematic{"A Little Warmer main menu"}else{"Feldbuch"}),
             TabGroup::modal(),
             UiTargetCamera(*cam),
             Node {
@@ -1465,16 +1541,23 @@ fn rebuild(
             Pickable::IGNORE,
         ))
         .id();
-    let p = c
-        .spawn((
-            ChildOf(root),
-            Sheet,
-            Name::new("Leinenband mit Papierlage"),
-            a.img("alw-sheet"),
-            pos(45., 58., 600., 704.),
-            Pickable::IGNORE,
-        ))
-        .id();
+    let p=if cinematic{
+        // A matte with logo exists only if the real detached stage is absent.
+        // Cabin's actual target has its own layer and logo, never duplicate them.
+        let fallback=c.spawn((ChildOf(root),HomeFallback,Name::new("A Little Warmer fallback"),
+            Node{width:percent(100.),height:percent(100.),position_type:PositionType::Absolute,..default()},
+            BackgroundColor(brand::EDGE),Pickable::IGNORE)).id();
+        let fallback_logo=image(&mut c,fallback,&a,"alw-logo",0.,0.,1.,1.);
+        c.entity(fallback_logo).insert(HomeFallbackLogo);
+        c.spawn((ChildOf(root),Sheet,Name::new("Cinematic main menu actions"),pos(45.,58.,600.,704.),Pickable::IGNORE)).id()
+    }else if s.page==Page::Shop{
+        // Same root, navigation, InputFocus and owner; only the view's visual canvas differs.
+        c.spawn((ChildOf(root),Sheet,ShopSheet,Name::new("A Little Warmer equipment shop"),a.img("alw-shop-sheet"),
+            pos(0.,0.,SHOP_EXTENT.x,SHOP_EXTENT.y),Pickable::IGNORE)).id()
+    }else{
+        c.spawn((ChildOf(root),Sheet,Name::new("Leinenband mit Papierlage"),a.img("alw-sheet"),
+            pos(45.,58.,600.,704.),Pickable::IGNORE)).id()
+    };
     let (page_no, title, sub, first) = match s.page {
         Page::Home => (
             "01",
@@ -1543,7 +1626,7 @@ fn rebuild(
             "07",
             lang.text("Werkbank","Workbench"),
             lang.text("Ausrüstung für den nächsten Schritt.","Gear for your next step."),
-            Action::Browse,
+            Action::ShopCategory(0),
         ),
         Page::Industry => ("09",lang.text("Versorgung","Supplies"),lang.text("Forschung und Aufbau.","Research and construction."),Action::IndustryNext),
         Page::Camp => (
@@ -1553,41 +1636,50 @@ fn rebuild(
             Action::Radio,
         ),
     };
-    text(
-        &mut c,
-        p,
-        &a,
-        &format!("STATION  N° 01     /     {}   {page_no}",lang.text("FELDBUCH","FIELDBOOK")),
-        80.,
-        78.,
-        416.,
-        17.,
-        true,
-        RUST,
-    );
-    text(
-        &mut c,
-        p,
-        &a,
-        title,
-        77.,
-        109.,
-        439.,
-        if s.page==Page::Home{47.}else if settings_pages::is_page(s.page){53.}else{66.},
-        true,
-        INK,
-    );
-    let subtitle = if access.is_some() && !s.notice.is_empty() { s.notice.as_str() } else { sub };
-    let subtitle_entity=text(&mut c, p, &a, subtitle, 81., 196., 435., 23., false, SECONDARY);
-    if s.page==Page::Audio{c.entity(subtitle_entity).insert(AudioText::Notice);}
-    if s.page==Page::Graphics&&access.is_some()||s.page==Page::Settings&&access.is_some()&&!native_settings{c.entity(subtitle_entity).insert(GraphicsStatusText);}
-    if s.page==Page::Display{c.entity(subtitle_entity).insert(settings_pages::DisplayStatusText);}
-    if s.page!=Page::Home{
-        let sticker=image(&mut c,p,&a,"glutchen-sticker",443.,26.,99.,99.);
-        c.entity(sticker).insert(Sticker);
+    if cinematic{
+        text(&mut c,p,&a,"A Little Warmer",74.,0.,442.,20.,true,Color::NONE);
+    }else if s.page!=Page::Shop{
+        text(
+            &mut c,
+            p,
+            &a,
+            &format!("STATION  N° 01     /     {}   {page_no}",lang.text("FELDBUCH","FIELDBOOK")),
+            80.,
+            78.,
+            416.,
+            17.,
+            true,
+            RUST,
+        );
+        text(
+            &mut c,
+            p,
+            &a,
+            title,
+            77.,
+            109.,
+            439.,
+            if s.page==Page::Home{47.}else if settings_pages::is_page(s.page){53.}else{66.},
+            true,
+            INK,
+        );
+        let subtitle = if access.is_some() && !s.notice.is_empty() { s.notice.as_str() } else { sub };
+        let subtitle_entity=text(&mut c, p, &a, subtitle, 81., 196., 435., 23., false, SECONDARY);
+        if s.page==Page::Audio{c.entity(subtitle_entity).insert(AudioText::Notice);}
+        if s.page==Page::Graphics&&access.is_some()||s.page==Page::Settings&&access.is_some()&&!native_settings{c.entity(subtitle_entity).insert(GraphicsStatusText);}
+        if s.page==Page::Display{c.entity(subtitle_entity).insert(settings_pages::DisplayStatusText);}
+        if s.page!=Page::Home{
+            let sticker=image(&mut c,p,&a,"glutchen-sticker",443.,26.,99.,99.);
+            c.entity(sticker).insert(Sticker);
+        }
     }
     if access.as_ref().is_some_and(|a| a.busy) {
-        text(&mut c,p,&a,lang.text("Vorgang läuft …","Working …"),83.,335.,420.,25.,true,INK);
+        if cinematic{
+            home_text(&mut c,p,&a,lang.text("Vorgang läuft …","Working …"),104.,245.,390.,28.,true,brand::CREAM);
+        }else if s.page==Page::Shop{
+            let e=text(&mut c,p,&a,lang.text("Vorgang läuft …","Working …"),440.,360.,520.,32.,true,brand::CREAM);
+            c.entity(e).insert(TextLayout::justify(Justify::Center));
+        }else{text(&mut c,p,&a,lang.text("Vorgang läuft …","Working …"),83.,335.,420.,25.,true,INK);}
         focus.clear();
         return;
     }
@@ -1607,35 +1699,28 @@ fn rebuild(
             let read=actual_split.as_ref().unwrap();
             let enabled=read.can_choose||actual_size.is_some_and(|s|s.can_choose);
             let label=if read.resume_choice.is_some(){lang.text("Lokalen Koop fortsetzen","Continue local co-op")}else{lang.text("Lokalen Koop starten","Start local co-op")};
-            let e=action(&mut c,p,&a,Action::Host,label,"icon-duo",264.,enabled,0);
+            let e=home_action(&mut c,p,&a,Action::Host,label,None,24.,0);
             if enabled{buttons.push((Action::Host,e));}else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
-            text(&mut c,p,&a,lang.text("Tastatur/Maus + Controller oder zwei Controller.","Keyboard/mouse + controller, or two controllers."),83.,365.,430.,21.,false,SECONDARY);
-            text(&mut c,p,&a,lang.text("Gemeinsame Nähe · zum erneuten Beitreten zum Startpunkt zurück.","Stay together nearby · return to the start point to rejoin."),83.,431.,430.,19.,false,SECONDARY);
-            buttons.push((Action::Settings,action_sized(&mut c,p,&a,Action::Settings,lang.text("Einstellungen","Settings"),"icon-settings",526.,false,1,55.)));
-            buttons.push((Action::Quit,action_sized(&mut c,p,&a,Action::Quit,lang.text("Beenden","Quit"),"icon-back",586.,false,2,47.)));
+            home_text(&mut c,p,&a,lang.text("Tastatur/Maus + Controller oder zwei Controller.","Keyboard/mouse + controller, or two controllers."),104.,118.,402.,21.,false,brand::CREAM);
+            home_text(&mut c,p,&a,lang.text("Gemeinsame Nähe · zum erneuten Beitreten zum Startpunkt zurück.","Stay together nearby · return to the start point to rejoin."),104.,190.,402.,19.,false,brand::MUTED);
+            buttons.push((Action::Settings,home_action(&mut c,p,&a,Action::Settings,lang.text("Einstellungen","Settings"),None,322.,1)));
+            buttons.push((Action::Quit,home_action(&mut c,p,&a,Action::Quit,lang.text("Beenden","Quit"),None,406.,2)));
         }
         Page::Home => {
             if let Some(access) = access.as_ref() {
-                for (i,(key,label,icon,enabled,reason)) in [
-                    (Action::Continue, lang.text("Fortsetzen","Continue"), "icon-back", access.can_continue,None),
-                    (Action::Solo, lang.text("Neue Welt","New world"), "icon-solo", may_open_creation(access.fresh_solo,actual_size),
+                for (i,(key,label,enabled,reason)) in [
+                    (Action::Continue, lang.text("Fortsetzen","Continue"), access.can_continue,None),
+                    (Action::Solo, lang.text("Neue Welt","New world"), may_open_creation(access.fresh_solo,actual_size),
                         if access.fresh_solo==ForestFreshRole::Unsupported{Some(lang.text("Nur Host und Gast","Host and guest only"))}
                         else if access.fresh_solo==ForestFreshRole::Occupied&&may_open_creation(access.fresh_solo,actual_size){Some(lang.text("Andere Größe wählen","Choose another size"))}else{access.fresh_solo.reason(lang)}),
-                    (Action::Host, lang.text("Runde hosten","Host a world"), "icon-duo", may_open_creation(access.fresh_host,actual_size),
+                    (Action::Host, lang.text("Runde hosten","Host a world"), may_open_creation(access.fresh_host,actual_size),
                         if access.fresh_host==ForestFreshRole::Unsupported{Some(lang.text("Nur lokales Solo","Local solo only"))}
                         else if access.fresh_host==ForestFreshRole::Occupied&&may_open_creation(access.fresh_host,actual_size){Some(lang.text("Andere Größe wählen","Choose another size"))}else{access.fresh_host.reason(lang)}),
-                    (Action::Invite, lang.text("Beitreten","Join"), "icon-duo", access.can_join_file,None),
-                    (Action::Settings, lang.text("Einstellungen","Settings"), "icon-settings", true,None),
-                    (Action::Quit, lang.text("Beenden","Quit"),"icon-back",true,None),
+                    (Action::Invite, lang.text("Beitreten","Join"), access.can_join_file,None),
+                    (Action::Settings, lang.text("Einstellungen","Settings"), true,None),
+                    (Action::Quit, lang.text("Beenden","Quit"),true,None),
                 ].into_iter().enumerate() {
-                    let e=action_sized(&mut c,p,&a,key,label,icon,226.+i as f32*66.,key==initial&&enabled,i as i32,60.);
-                    if let Some(reason)=reason{
-                        // Small second line within the existing 70px paper
-                        // row; keep the actionable label and visible reason.
-                        // Give the reason its own lower line; never hide the action label.
-                        text(&mut c,e,&a,reason,76.,40.,338.,14.,false,SECONDARY);
-                        c.entity(e).insert(Name::new(format!("{label}: {reason}")));
-                    }
+                    let e=home_action(&mut c,p,&a,key,label,reason,HOME_ROW_Y[i],i as i32);
                     if !enabled || access.busy {
                         c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();
                     } else { buttons.push((key,e)); }
@@ -2131,24 +2216,29 @@ fn rebuild(
         Page::Industry => shop_pages::render_industry(&mut c,p,&a,&server,&mut s,industry.as_deref(),lang,&mut buttons),
         Page::Shop => shop_pages::render_shop(&mut c,p,&a,&server,&mut s,&data,lang,&mut buttons,access.is_some()),
     }
-    text(
-        &mut c,
-        p,
-        &a,
-        if matches!(s.page,Page::Shop|Page::Industry) {
-            ""
-        } else if s.page == Page::Home {
-            lang.text("TAB   AUSWÄHLEN     ·     ENTER   ÖFFNEN","TAB   SELECT     ·     ENTER   OPEN")
-        } else {
-            lang.text("ESC   ZURÜCK      ·      TAB   WEITER","ESC   BACK      ·      TAB   NEXT")
-        },
-        83.,
-        642.,
-        432.,
-        16.,
-        true,
-        SECONDARY,
-    );
+    if cinematic{
+        if !s.notice.is_empty(){home_text(&mut c,p,&a,&s.notice,104.,567.,405.,18.,false,brand::CREAM);}
+        home_text(&mut c,p,&a,lang.text("TAB  WÄHLEN   ·   ENTER  ÖFFNEN","TAB  SELECT   ·   ENTER  OPEN"),104.,652.,405.,16.,false,brand::MUTED);
+    }else if s.page!=Page::Shop{
+        text(
+            &mut c,
+            p,
+            &a,
+            if s.page==Page::Industry {
+                ""
+            } else if s.page == Page::Home {
+                lang.text("TAB   AUSWÄHLEN     ·     ENTER   ÖFFNEN","TAB   SELECT     ·     ENTER   OPEN")
+            } else {
+                lang.text("ESC   ZURÜCK      ·      TAB   WEITER","ESC   BACK      ·      TAB   NEXT")
+            },
+            83.,
+            642.,
+            432.,
+            16.,
+            true,
+            SECONDARY,
+        );
+    }
     if let Some(e) = field_focus.or_else(|| {
         buttons.iter().find(|(k, _)| *k == restore)
             .or_else(||other_audio_adjustment(restore).and_then(|other|buttons.iter().find(|(k,_)|*k==other)))
@@ -2374,18 +2464,39 @@ fn style(
     focus: Res<InputFocus>,
     time:Res<Time>,
     mut buttons: Query<(
-        Entity,Has<Primary>,Has<BrandedAction>,Has<BrandedSelected>,Option<&Children>,
+        Entity,Has<Primary>,Has<BrandedAction>,Has<BrandedSelected>,Has<HomeAction>,Option<&Children>,
         &Hovered,
         Has<Pressed>,
         Has<InteractionDisabled>,
         &mut ImageNode,
     ), With<Action>>,
-    mut ink:Query<&mut TextColor>,
+    mut ink:Query<(&mut TextColor,Option<&mut TextShadow>)>,
     mut rings:Query<(&Ring,&mut Visibility,Option<(&mut FocusVisual,&mut UiTransform)>)>,
     mut captions: Query<(&OptionLabel, &mut Text)>,
 ) {
     let lang=language.as_ref().map_or(Language::De,|v|v.0);
-    for (entity,primary,branded,selected,children,hover,press,off,mut img) in &mut buttons {
+    let home_focus=focus.get().filter(|f|buttons.iter().any(|(entity,_,_,_,home,_,_,_,off,_)|entity==*f&&home&&!off))
+        .or_else(||buttons.iter().filter_map(|(e,_,_,_,home,_,hover,pressed,off,_)|
+            (home&&!off&&(hover.get()||pressed)).then_some(e)).min());
+    for (entity,primary,branded,selected,home,children,hover,press,off,mut img) in &mut buttons {
+        if home{
+            let (state,tint,label)=home_visual(home_focus==Some(entity),hover.get(),press,off);
+            let chosen=&a.brand_buttons[&(brand::Tone::Primary,state)];
+            if img.image!=*chosen{img.image=chosen.clone();}
+            if img.color!=tint{img.color=tint;}
+            if let Some(children)=children{
+                for child in children.iter(){
+                    if let Ok((mut color,shadow))=ink.get_mut(child){
+                        color.set_if_neq(TextColor(label));
+                        if let Some(mut shadow)=shadow{
+                            let expected=if tint==Color::NONE{Color::srgba(0.025,0.07,0.09,0.88)}else{Color::NONE};
+                            if shadow.color!=expected{shadow.color=expected;}
+                        }
+                    }
+                }
+            }
+            continue;
+        }
         if branded{
             let tone=if primary{brand::Tone::Primary}else{brand::Tone::Secondary};
             let visual=brand::VisualState{hovered:hover.get(),focused:focus.get()==Some(entity),pressed:press,selected,disabled:off,..default()};
@@ -2393,7 +2504,7 @@ fn style(
             let chosen=&a.brand_buttons[&(tone,state)];
             if img.image!=*chosen{img.image=chosen.clone();}
             if let Some(children)=children{
-                for child in children.iter(){if let Ok(mut color)=ink.get_mut(child){color.set_if_neq(TextColor(mat.ink));}}
+                for child in children.iter(){if let Ok((mut color,_))=ink.get_mut(child){color.set_if_neq(TextColor(mat.ink));}}
             }
             continue;
         }
@@ -2455,19 +2566,29 @@ fn style(
         }
     }
 }
-fn animate(t: Res<Time>, s: Res<FieldState>, mut q: Query<&mut UiTransform, With<Sticker>>) {
-    for mut tr in &mut q {
-        let angle = if s.quiet {
-            0.
-        } else {
-            (t.elapsed_secs() * 1.4).sin() * 0.017
-        };
-        tr.rotation = Rot2::radians(angle);
-    }
-}
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn wide_shop_canvas_centers_and_fits() {
+        for s in [Vec2::new(1280.,720.),Vec2::new(1920.,1080.),Vec2::new(3440.,1440.),Vec2::new(720.,1280.)] {
+            let (o,z)=wide_shop_layout(s);
+            let scaled=SHOP_EXTENT*z;
+            let left=o+(SHOP_EXTENT-scaled)*0.5;
+            assert!(left.cmpge(Vec2::ZERO).all()&&(left+scaled).cmple(s).all());
+            assert!((left+scaled*0.5-s*0.5).length()<0.01);
+        }
+    }
+    #[test]
+    fn cinematic_optional_actions_are_not_filled_and_unavailable_stays_dim() {
+        let (_,inactive,text)=super::home_visual(false,false,false,false);
+        assert_eq!(inactive,Color::NONE);assert_eq!(text,super::brand::CREAM);
+        let (_,hovered,text)=super::home_visual(false,true,false,false);
+        assert_eq!(hovered,Color::NONE);assert_eq!(text,super::brand::ICE);
+        let (_,focus,_)=super::home_visual(true,false,false,false);assert_eq!(focus,Color::WHITE);
+        let (_,disabled,text)=super::home_visual(true,true,true,true);
+        assert_eq!(disabled,Color::NONE);assert_eq!(text,super::brand::MUTED);
+    }
     #[test]
     fn discard_warning_token_is_drawn_once_and_revoked_by_navigation(){
         let mut state=FieldState::default();

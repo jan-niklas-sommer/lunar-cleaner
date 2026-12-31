@@ -2211,17 +2211,19 @@ fn jetpack_shop_ready(world:&World,book:&NativeBookController,play:&NativeSessio
         &&world.get_resource::<fleet::Fleet>().is_none_or(|f|!f.seated()&&!f.garage_open())
         &&normal_save_ready(world,book,play)
 }
-fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool,local_ui_pending:bool,actual:Option<&global_extended_owner::ExtendedSessionOwner>,jetpack_ready:bool,jetpack_pending:bool,lang:Language)->Vec<CatalogItem> {
-    let Some(play)=play else{return Vec::new();};
+fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool,local_ui_pending:bool,actual:Option<&global_extended_owner::ExtendedSessionOwner>,jetpack_ready:bool,jetpack_pending:bool,lang:Language)->(Vec<CatalogItem>,Option<cozy_menu::ForestBookShopWallet>) {
+    use cozy_menu::{CatalogHeat,CatalogLive,CatalogViewRole,ForestBookShopWallet};
+    let confirmed_wallet=|value:f64| (value.is_finite()&&value>=0.).then_some(ForestBookShopWallet{balance:value});
+    let Some(play)=play else{return (Vec::new(),None);};
     let t=|de:&'static str,en:&'static str|lang.text(de,en);
     let price=|p:f64|format!("{} {} €",t("Preis","Price"),lang.plain_decimal(p,2));
     let direct=|budget:f64,step:f64,reach:f64|format!("Max. {} m²/s | {} m",lang.plain_decimal(budget/step,3),lang.plain_decimal(reach,2));
     let configured=|budget:f64,step:f64|format!("Max. {} {} | {} s",lang.plain_decimal(budget,3),t("m²/Impuls","m²/pulse"),lang.plain_decimal(step,2));
     if play.bridge.role()==SessionRole::Guest{
-        let Some(read)=play.controls.guest_equipment_read(&play.bridge)else{return Vec::new();};
+        let Some(read)=play.controls.guest_equipment_read(&play.bridge)else{return (Vec::new(),None);};
         let pending=guest_ui_pending||play.bridge.guest_equipment_pending().is_some();let ready=guest_shop_available(play);
         let configured_v10=play.bridge.guest_equipment_v10_status().1;
-        return read.tools.iter().enumerate().filter_map(|(i,tool)|{
+        let items=read.tools.iter().enumerate().filter_map(|(i,tool)|{
             let illustration=global_cozy_hud::equipment_icon(&tool.id)?;
             let owned=read.snapshot.owned(i);let equipped=usize::from(read.snapshot.equipped.index)==i;
             let offer=read.snapshot.offer(i);let affordable=offer.is_some_and(|o|read.snapshot.balance>=o.price);
@@ -2235,6 +2237,9 @@ fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool,local_ui_pendin
                 price_label:if equipped{t("Ausgeruestet","Equipped").into()}else if owned{t("Gemeinsamer Besitz","Shared ownership").into()}else if let Some(o)=offer{price(o.price)}else{t("Nicht freigegeben","Unavailable").into()},
                 action_label:if offer.is_none(){CatalogActionLabel::Unavailable}else if equipped{CatalogActionLabel::Equipped}
                     else if owned{CatalogActionLabel::Equip}else{CatalogActionLabel::PurchaseRequest},
+                live:Some(CatalogLive{owned,equipped,price_euros:offer.filter(|_|!owned).map(|o|o.price),
+                    heat:offer.and_then(|o|CatalogHeat::from_offer(o.budget_m2,f64::from(o.step_s),f64::from(o.reach_m),configured_v10&&i>=transport::DIRECT_COUNT)),
+                    role:CatalogViewRole::Guest}),
                 available:ready&&!pending&&!equipped&&offer.is_some()&&(owned||affordable),
                 availability_label:if offer.is_none(){if configured_v10{t("Gast-Werkzeug nicht verfuegbar","Guest tool unavailable").into()}else{t("Gast-Direktwerkzeug nicht verfuegbar","Guest direct tool unavailable").into()}}
                     else if pending{t("Host-Bestaetigung steht aus","Awaiting host confirmation").into()}
@@ -2242,8 +2247,9 @@ fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool,local_ui_pendin
                     else if owned{t("Ausruesten (kein Kauf)","Equip (no purchase)").into()}else if affordable{t("Kauf beim Host anfragen","Request purchase from host").into()}else{t("Bestaetigtes Guthaben reicht nicht","Insufficient confirmed balance").into()},
             })
         }).collect();
+        return (items,confirmed_wallet(read.snapshot.balance));
     }
-    let Some(economy)=play.bridge.economy() else {return Vec::new()};
+    let Some(economy)=play.bridge.economy() else {return (Vec::new(),None)};
     let hd_sandbox=play.bridge.hd_sandbox_world().is_some()&&economy.sandbox();
     let local_ready=play.snow_ready&&!play.fatal_visual&&play.bridge.fault().is_none();
     let mut items:Vec<_>=economy.tools().iter().enumerate().filter_map(|(i,tool)|{
@@ -2260,10 +2266,13 @@ fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool,local_ui_pendin
             caption,
             price_label:if owned {t("Im Besitz","Owned").into()}else if hd_sandbox&&supported{t("Sandbox: kostenlos","Sandbox: free").into()}else{price(tool.price)},
             action_label:if hd_sandbox&&!supported{CatalogActionLabel::Unavailable}else if hd_sandbox&&owned{CatalogActionLabel::Equip}else{CatalogActionLabel::PurchaseRequest},
+            live:Some(CatalogLive{owned,equipped:economy.selected_index()==i,price_euros:(!owned&&supported&&!economy.sandbox()).then_some(tool.price),
+                heat:terms.and_then(|(offer,step,configured)|CatalogHeat::from_offer(offer.budget_m2,f64::from(step),f64::from(offer.reach_m),configured)),
+                role:if economy.sandbox(){CatalogViewRole::Sandbox}else{CatalogViewRole::Local}}),
             available:local_ready&&!local_ui_pending&&supported&&(owned||economy.sandbox()||economy.balance()>=tool.price),
             availability_label:if local_ui_pending{t("Kauf wartet. Zurueck bricht ab.","Purchase waiting. Back cancels.").into()}
                 else if !local_ready{t("Werkbank nicht verfuegbar","Workbench unavailable").into()}
-                else if !supported {t("Nicht verfuegbar","Unavailable").into()}else if owned {t("Ausruestbar","Can equip").into()}
+                else if !supported {t("Nicht verfuegbar","Unavailable").into()}else if economy.selected_index()==i{t("Aktuell ausgeruestet","Currently equipped").into()}else if owned {t("Ausruestbar","Can equip").into()}
                 else if hd_sandbox{t("Kostenlos freischalten (kein Spielstand)","Unlock free (no save)").into()}
                 else if economy.sandbox()||economy.balance()>=tool.price {t("Kauf moeglich","Purchase available").into()}else{t("Guthaben reicht nicht","Insufficient funds").into()},
         })
@@ -2276,6 +2285,7 @@ fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool,local_ui_pendin
                 caption:format!("{} s | {}",lang.plain_decimal(profile.reserve_capacity_s(),1),t("Sprung halten","Hold jump")),
                 price_label:if owned{t("Im Besitz","Owned").into()}else{price(profile.price())},
                 action_label:if owned{CatalogActionLabel::Equipped}else{CatalogActionLabel::PurchaseRequest},
+                live:Some(CatalogLive{owned,equipped:owned,price_euros:(!owned).then_some(profile.price()),heat:None,role:CatalogViewRole::Local}),
                 available:jetpack_ready&&!jetpack_pending&&!local_ui_pending&&!owned&&prerequisite&&affordable,
                 availability_label:if owned{t("Automatisch getragen","Always equipped").into()}
                     else if local_ui_pending{t("Kauf wartet. Zurueck bricht ab.","Purchase waiting. Back cancels.").into()}
@@ -2286,11 +2296,11 @@ fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool,local_ui_pendin
             });
         }
     }
-    items
+    (items,(!economy.sandbox()).then(||confirmed_wallet(economy.balance())).flatten())
 }
 fn catalog_same(a:&[CatalogItem],b:&[CatalogItem])->bool {
     a.len()==b.len()&&a.iter().zip(b).all(|(a,b)|a.id==b.id&&a.name==b.name&&a.caption==b.caption
-        &&a.illustration==b.illustration&&a.price_label==b.price_label&&a.action_label==b.action_label&&a.available==b.available&&a.availability_label==b.availability_label)
+        &&a.illustration==b.illustration&&a.price_label==b.price_label&&a.action_label==b.action_label&&a.available==b.available&&a.availability_label==b.availability_label&&a.live==b.live)
 }
 fn advance_station_wait(world:&mut World,owner:&mut NativeBookController)->Result<(),String>{
     let lang=native_language::selected(world);
@@ -2594,9 +2604,9 @@ fn book_sync_active(world:&mut World,mut owner:Mut<NativeBookController>,lang:La
         let actual=world.get_resource::<global_extended_owner::ExtendedSessionOwner>();
         let shop_visible=!fleet_owns&&!world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Shop;
         let jetpack_ready=shop_visible&&play.zip(actual).is_some_and(|(p,a)|jetpack_shop_ready(world,&owner,p,a));
-        let current_catalog=if shop_visible {
+        let (current_catalog,current_wallet)=if shop_visible {
             catalog(play,guest_ui_pending,owner.any_local_purchase_pending(),actual,jetpack_ready,owner.jetpack_queued.is_some()||owner.jetpack_in_flight.is_some(),native_language::selected(world))
-        }else{Vec::new()};
+        }else{(Vec::new(),None)};
         let network=owner.product.is_some().then(||ForestProductNetworkRead{can_choose:!active&&!station_loading&&!owner.waiting_guest,
             resume_choice:owner.product_host_resume.as_ref().map(|(generation,_)|*generation),
             invitation_path:play.filter(|p|p.bridge.role()==SessionRole::Host&&!p.bridge.hd_network_quarantined()&&p.bridge.fault().is_none())
@@ -2621,6 +2631,14 @@ fn book_sync_active(world:&mut World,mut owner:Mut<NativeBookController>,lang:La
             else{world.insert_resource(read);}
         }
         if !catalog_same(&world.resource::<BookData>().catalog,&current_catalog) {world.resource_mut::<BookData>().catalog=current_catalog;}
+        // A live robot receipt may change wallet cents without changing the
+        // actual available catalog. Keep the two reads independent so the
+        // fieldbook never destroys its focused button on every wallet update.
+        match current_wallet{
+            Some(value)=>if let Some(mut old)=world.get_resource_mut::<cozy_menu::ForestBookShopWallet>(){old.set_if_neq(value);}
+                else{world.insert_resource(value);},
+            None=>{world.remove_resource::<cozy_menu::ForestBookShopWallet>();}
+        }
         let journal=(!world.resource::<FieldState>().is_hidden()&&world.resource::<FieldState>().page==Page::Journal)
             .then(||journal_read(world)).flatten();
         match journal {
