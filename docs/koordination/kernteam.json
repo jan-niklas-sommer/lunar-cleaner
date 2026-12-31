@@ -2475,16 +2475,16 @@
     },
     {
       "task": "PERF-VEGETATION-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 5,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_vegetation_caps.rs",
         "src/forest_planet/vegetation_cap_geometry.rs",
         "src/forest_planet/global_vegetation_icicles.rs",
         "docs/abnahme/performance-sprint/vegetation.md"
       ],
-      "note": "Source ready, no approved art changes, exact geometry regressions and fewer writes; pending central tests",
-      "updated": "2026-12-31T17:53:18+00:00"
+      "note": "User stutter blocker: exact scoped per-sync immutable unscaled exposed-face cache to reuse GLB model+LOD+relative exact transforms, bounded, no quantization or cross-frame stale assets. Same per-plant choose and exact geometry. Source-only own worktree.",
+      "updated": "2026-12-31T22:27:49+00:00"
     },
     {
       "task": "PERF-CULLING-CORE",
@@ -2914,19 +2914,19 @@
     },
     {
       "task": "E341-LOADING-RING-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/studio/cozy_menu/loading/planet.rs",
         "docs/abnahme/E341-progress-ring-core.md"
       ],
-      "note": "User 23:13 reviewed actual 35c2748c native screenshot; retains 30 degree gap and rounded ends. Refine exact child only: ice/snow rests atop cold arc, gravity-vertical icicles at top-right tip, grass rooted on INSIDE lower trough, richer drifting warm leaves upper-left, investigate actual first-frame blank globe. Source-only own worktree.",
-      "updated": "2026-12-31T22:17:31+00:00"
+      "note": "344c5fac final individual 9 icicles, 8/8 direct tests + cached Bevy metadata green, CPU artwork actual source preview inspected; root candidate e89e5d27 includes source, native outstanding. Release active agent to stutter priority.",
+      "updated": "2026-12-31T22:27:57+00:00"
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "tools/world_design/fleet/",
         "docs/world-design/fleet-launch.md",
@@ -2939,8 +2939,8 @@
         "examples/support/forest_session_station_runtime.rs",
         "examples/support/forest_session_station_qa.rs"
       ],
-      "note": "Paused at user explicit absolute stutter priority; real save-create pass, strict cold restore fails actual pose (Main a9abbba9); bd3c9ea4 diagnostics pending integration and Doti pose handback.",
-      "updated": "2026-12-31T22:25:52+00:00"
+      "note": "User absolute stutter blocker; agent6 exact existing forest_fieldbook_session.rs reserved, investigate safe post-release camera layer continuity for true local Solo only, no authority changes or unrelated save/fleet edits. Initial/loading/menu/other modes unchanged.",
+      "updated": "2026-12-31T22:27:54+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
@@ -2969,24 +2969,14 @@
       "updated": "2026-12-31T22:25:50+00:00"
     },
     {
-      "task": "E353-VEGETATION-AUDIT-CORE",
-      "slot": 5,
+      "task": "E353-OPTICAL-LEASE-AUDIT-CORE",
+      "slot": 4,
       "state": "working",
       "scopes": [
-        "docs/abnahme/performance-sprint/vegetation-stutter-audit.md"
+        "docs/abnahme/performance-sprint/optical-lease-audit.md"
       ],
-      "note": "Read-only existing resident vegetation/decor/frost/habitat lifecycle, 500 caps and ~380k vertices during walk; propose measured safe fixes, no shared source edits or GPU.",
-      "updated": "2026-12-31T22:25:55+00:00"
-    },
-    {
-      "task": "E353-INPUT-AUDIT-CORE",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/performance-sprint/input-stutter-audit.md"
-      ],
-      "note": "Read-only real queued movement/look timing/camera regressions independent of async road gate; no shared source or GPU.",
-      "updated": "2026-12-31T22:25:58+00:00"
+      "note": "Art agent redeployed user stutter blocker: independent read-only lighting/visual lease churn during readiness loss, concrete exact scoped fixes, no graphics quality decrease, no native/Cargo.",
+      "updated": "2026-12-31T22:28:00+00:00"
     }
   ],
   "acks": [
@@ -3208,5 +3198,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T22:26:03+00:00"
+  "reported_at": "2026-12-31T22:28:01+00:00"
 }
