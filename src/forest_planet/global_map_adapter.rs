@@ -7,12 +7,15 @@ use crate::{
     layout::{ForestLayout, RoadSegment, VillageAnchor, VillageId},
     preview_story::{StoryHud, StorySettings, VillagePresentation},
     preview_world_support::NormalHomebasePlan,
-    terrain::ForestTerrain,
+    terrain::{ForestTerrain, ForestTerrainSettings, SelectedPlanetRecipe},
     progression::{AreaUnits, ProgressWorldId},
     receipt_regions::RegionPartition,
     thaw::{FrostCell, FrostFace, FrostSurface},
 };
 use bevy::{math::DVec3, prelude::Resource};
+
+#[path = "world_design.rs"]
+pub mod world_design;
 
 // Existing E147 StatusIcon semantic IDs. UI uses its existing theme/variants,
 // never a new texture bank or an invented asset path.
@@ -128,6 +131,9 @@ pub struct GlobalMapAdapter {
     radius_m: f64,
     resolution: u32,
     requires_compact:bool,
+    selected_recipe: Option<SelectedPlanetRecipe>,
+    terrain_settings: ForestTerrainSettings,
+    curated: Option<world_design::BoundWorldDesign>,
     road_geometry: Box<[RoadSegment]>,
     villages: Box<[VillageAnchor]>,
     homebase_direction:DVec3,
@@ -176,6 +182,9 @@ impl GlobalMapAdapter {
             radius_m: layout.radius_m(),
             resolution: surface.face_resolution(),
             requires_compact:selected.is_some(),
+            selected_recipe: selected,
+            terrain_settings: layout.terrain_settings(),
+            curated: None,
             road_geometry: roads.into_boxed_slice(),
             villages: villages.into_boxed_slice(),
             homebase_direction:base.direction,homebase_village:Some(base.id),
@@ -192,6 +201,24 @@ impl GlobalMapAdapter {
         let mut map=Self::new(layout,surface,settings,probe_side)?;
         map.homebase_direction=direction;map.homebase_village=None;
         Ok(map)
+    }
+    /// Optional display labels installed once after constructing the map from
+    /// the actual frozen layout and frost profile. Never changes the map world,
+    /// original anchor geometry, the detached NormalHomebase marker, or story.
+    /// Foreign selected/legacy worlds have no curated labels, by design.
+    pub fn attach_world_design(&mut self, design: &world_design::WorldDesign) -> Result<bool, String> {
+        if self.curated.is_some() {
+            return Err("world design metadata is already bound".into());
+        }
+        self.curated = design.bind(self.selected_recipe, self.world.seed, self.radius_m,
+            self.terrain_settings, &self.villages)?;
+        Ok(self.curated.is_some())
+    }
+    pub fn world_design(&self) -> Option<&world_design::BoundWorldDesign> {
+        self.curated.as_ref()
+    }
+    pub fn village_design(&self, id: VillageId) -> Option<&world_design::VillageDesign> {
+        self.world_design()?.village(id)
     }
     pub fn homebase_direction(&self)->DVec3{self.homebase_direction}
     pub fn homebase_village(&self)->Option<VillageId>{self.homebase_village}
@@ -769,5 +796,52 @@ mod e289_selected_map_source_tests{
         let same_legacy=FrostSurface::new(terrain.radius_m(),SMALL_FACE_RESOLUTION).unwrap();
         assert!(GlobalMapAdapter::new(&layout,&wrong,&settings,4).is_err());
         assert!(GlobalMapAdapter::new(&layout,&same_legacy,&settings,4).is_err());
+    }
+}
+
+#[cfg(test)]
+mod curated_atlas_map_tests {
+    use super::*;
+    use crate::{layout::ForestLayoutSettings, progression::{VillageMilestone,VillageStatus}, terrain::biome::BIOME_RECIPE_VERSION, thaw::SMALL_FACE_RESOLUTION};
+    use std::fmt::Write;
+    #[test]
+    fn curated_names_leave_real_map_story_frost_and_anchors_unchanged() {
+        let settings = ForestLayoutSettings { graph_face_side:28, village_count:6, additional_links:2, ..ForestLayoutSettings::default() };
+        let recipe = SelectedPlanetRecipe { size_id:0,version:1,face_resolution:SMALL_FACE_RESOLUTION,
+            graph_face_side:settings.graph_face_side,village_count:settings.village_count,additional_links:settings.additional_links,
+            vegetation_subdivisions:settings.vegetation_subdivisions,biome_version:BIOME_RECIPE_VERSION };
+        let terrain = ForestTerrain::with_selected_recipe(42,1000.,ForestTerrainSettings::default(),recipe).unwrap();
+        let layout = ForestLayout::new(&terrain,settings).unwrap();
+        let frost = FrostSurface::new_compact(terrain.radius_m(),SMALL_FACE_RESOLUTION).unwrap();
+        let settings = StorySettings { village_region_extra_m:0., village_milestones:vec![VillageMilestone { id:1, threshold_ppm:1_000_000, status:VillageStatus::Restored,reward:1 }],planet_completion_reward:1 };
+        let story = GlobalStoryAdapter::new(&layout,&frost,&settings).unwrap();
+        let mut adapter = GlobalMapAdapter::new(&layout,&frost,&settings,4).unwrap();
+        let home = *layout.villages().iter().find(|v|v.is_homebase).unwrap();
+        let pose = MapPlayerPose::new(home.direction,home.access_heading).unwrap();
+        let before = adapter.host_frame(&frost,&story,pose).unwrap();
+        let roads = adapter.roads().as_ptr();
+        let villages = adapter.villages().as_ptr();
+        let probes = adapter.frost_probes(&frost).unwrap();
+        let mut source = "version = 1\nsize = \"small\"\nseed = 42\nradius_m = 1000.0\nvillage_count = 6\ntitle = \"Fixture\"\ntheme = \"Read-only labels\"\n".to_owned();
+        for v in layout.villages(){writeln!(source,"\n[[villages]]\nid = {}\nname = \"Place {}\"\nrole = \"{}\"\ndescription = \"Presentation only\"",v.id.0,v.id.0,if v.is_homebase{"homebase"}else{"forest"}).unwrap();}
+        let wrong = world_design::WorldDesign::from_toml(&source.replace("seed = 42","seed = 43")).unwrap();
+        assert!(!adapter.attach_world_design(&wrong).unwrap());
+        assert!(adapter.world_design().is_none());
+        let applicable_bad = world_design::WorldDesign::from_toml(&source.replace("radius_m = 1000.0","radius_m = 1001.0")).unwrap();
+        assert!(adapter.attach_world_design(&applicable_bad).is_err());
+        assert!(adapter.world_design().is_none());
+        let d = world_design::WorldDesign::from_toml(&source).unwrap();
+        assert!(adapter.attach_world_design(&d).unwrap());
+        let named = adapter.village_design(home.id).unwrap();
+        assert_eq!(named.direction,home.direction);
+        assert!(named.is_generated_home);
+        assert_eq!(adapter.roads().as_ptr(),roads);
+        assert_eq!(adapter.villages().as_ptr(),villages);
+        assert_eq!(adapter.homebase_village(),Some(home.id));
+        assert_eq!(adapter.homebase_direction(),home.direction);
+        assert_eq!(adapter.frost_probes(&frost).unwrap(),probes);
+        assert_eq!(adapter.host_frame(&frost,&story,pose).unwrap(),before);
+        assert!(adapter.attach_world_design(&d).is_err());
+        assert_eq!(adapter.world_design().unwrap().title(),"Fixture");
     }
 }
