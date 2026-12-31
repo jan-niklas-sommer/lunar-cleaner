@@ -4,6 +4,7 @@ from ladeassets import ROOT, COZY, HOST, TOOL, anchors, parts
 from ladeflamme import flame
 from ladepose import _point
 from ladespieler import MOUNT, PITCH
+from functools import cache
 import struct
 import json
 
@@ -49,13 +50,14 @@ class Model:
              zip(color,(-.08,.02,.16))]
         self.vertices.append((*point,*n,*rgb,255))
 
-    def original(self,path,yaw,offset=(0,0,0)):
+    def original(self,path,yaw,offset=(0,0,0),*,snowy=False):
         a=radians(yaw)
         def turn(p):
             x,y,z=add(p,offset)
             return self.transform((x*cos(a)+z*sin(a),y,z*cos(a)-x*sin(a)))
         origin=turn((0,0,0))
-        for points,normals,colors,indices in parts(path):
+        source = snow_load(path) if snowy else parts(path)
+        for points,normals,colors,indices in source:
             points=list(map(turn,points))
             start=len(self.vertices)
             self.indices.extend(start+i for i in indices)
@@ -153,6 +155,57 @@ def snow_color(direction, lift):
     return mix(base, (.975,.99,1.), powder*(.24+.76*cover))
 
 
+@cache
+def snow_load(path):
+    """Raise the upper surfaces in local Y before orienting the tree on the globe."""
+    source = parts(path)
+    height = max(y for points,*_ in source for _,y,_ in points)
+    wood = path.parent.name == 'rocks-deadwood'
+    depth = height*(.105 if wood else .044)
+    # Share displacement across material splits, including bark and cut end grain.
+    lift = {}
+    painted = []
+    for points,normals,colors,indices in source:
+        shades = []
+        for p,n,color in zip(points,normals,colors,strict=True):
+            x,y,z = p
+            relief = .08*sin(14*x/height+5*z/height)+.04*cos(17*z/height)
+            weight = smooth((n[1]+relief-.06)/.52)*smooth(y/(height*.22))
+            lift[p] = max(lift.get(p,0),depth*weight)
+            snow = mix((.68,.84,.96),(.97,.99,1.),smooth(n[1]))
+            shades.append(mix(color,snow,weight))
+        painted.append((points,normals,shades,indices))
+
+    # Very small twigs can be thinner than the snow. Limit the lift locally
+    # until all faces retain their original winding, without adding a shell.
+    def face(a,b,c):
+        return cross([x-y for x,y in zip(b,a)], [x-y for x,y in zip(c,a)])
+
+    def raised(p):
+        return (p[0],p[1]+lift[p],p[2])
+
+    faces = []
+    for points,_,_,indices in source:
+        for i,j,k in zip(*[iter(indices)]*3):
+            abc = (points[i],points[j],points[k])
+            normal = face(*abc)
+            faces.append((abc,normal,sum(t*t for t in normal)))
+    for _ in range(24):
+        limited = set()
+        for abc,normal,area2 in faces:
+            candidate = face(*(raised(p) for p in abc))
+            if sum(a*b for a,b in zip(normal,candidate)) < .25*area2:
+                limited.update(abc)
+        if not limited:
+            break
+        for p in limited:
+            lift[p] *= .5
+    else:
+        raise ValueError(f'Unstable snow surface on {path}')
+    assert max(lift.values()) > depth*.9
+    return [([raised(p) for p in pts],ns,rgb,idx) for pts,ns,rgb,idx in painted]
+
+
 m=Model()
 # Unit sphere with exact radial normals, including the two shared poles.
 profile = [(sin(pi*j/96), cos(pi*j/96), cos(pi*j/96), 0) for j in range(-47,48)]
@@ -214,13 +267,33 @@ for contact in [impact,*feet]:
     assert .294*sqrt((x/.206)**2+(z/.337)**2)<.94
 flame(m,nozzle,impact)
 
-for lat,longitudes in [(70,[141,236]),(43,[67,92,190,238,269]),
-                       (17,[2,76,108,172,267]),(-10,[-16,11,66,119,155,187,243]),
-                       (-37,[3,43,86,129,195,232,318]),(-65,[60,164,258])]:
-    for lon in longitudes:
-        style=('a','b','sapling','sparse')[(lon+lat)%4]
-        path=COZY/f'nature/conifers/pine_{style}_lod2.glb'
+# Mix tall, narrow crowns with low spreading ones. Leave the player and
+# vehicle silhouettes clear and put one log in the opening view.
+forest = [
+    (70, [(141,'pine_b'),(236,'birch_a')]),
+    (43, [(67,'pine_b'),(92,'birch_a'),(190,'pine_a'),(238,'mountain_birch'),(269,'pine_b')]),
+    (17, [(2,'birch_a'),(76,'frost_willow_a'),(108,'pine_sparse'),(172,'pine_b'),(267,'pine_a')]),
+    (-10,[(-16,'pine_a'),(66,'birch_b'),(119,'broadleaf_canopy'),(187,'pine_sparse'),(243,'pine_b')]),
+    (-37,[(3,'frost_willow_b'),(43,'pine_b'),(86,'pine_sapling'),(129,'birch_a'),
+          (195,'mountain_birch'),(232,'pine_a'),(318,'pine_b')]),
+    (-65,[(60,'pine_a'),(164,'birch_b'),(258,'pine_sparse')]),
+]
+for lat,trees in forest:
+    for lon,name in trees:
+        family='conifers' if name.startswith('pine_') else 'trees'
+        path=COZY/f'nature/{family}/{name}_lod2.glb'
         height=max(p[1] for vertices,*_ in parts(path) for p in vertices)
-        m.place(lon,lat,(.27+.004*((lon*13)%43))/height)
-        m.original(path,lon*7)
+        size=.27+.004*((lon*13)%43)
+        if name.startswith(('frost_willow','mountain_birch','broadleaf')):
+            size=.226
+        m.place(lon,lat,size/height)
+        m.original(path,lon*7,snowy=True)
+
+for lon,lat,yaw in [(11,-10,12),(155,-10,-14)]:
+    m.place(lon,lat,base=1.002)
+    drift(.266,.145)
+    m.place(lon,lat,.157,base=1.002)
+    m.original(COZY/'nature/rocks-deadwood/fallen_log_lod2.glb',yaw,snowy=True)
+m.place(41,-9,.19)
+m.original(COZY/'nature/rocks-deadwood/root_stump_lod2.glb',33,snowy=True)
 m.write(ROOT/'assets/ui/winterwald.glb')
