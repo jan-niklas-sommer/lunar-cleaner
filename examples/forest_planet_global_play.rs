@@ -51,6 +51,8 @@ mod forest_snow_work_plan;
 mod forest_snow_async;
 #[path = "support/forest_road_async.rs"]
 mod forest_road_async;
+#[path = "support/forest_session_road_walk_proof.rs"]
+mod forest_road_walk_proof;
 #[path = "support/forest_snow_pages.rs"]
 mod forest_snow_pages;
 use forest_snow_async::{SnowAsync, SnowJobKey, TraceSnowPending};
@@ -2575,6 +2577,7 @@ fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit
         native_scanner::install(&mut app, Path::new(&root), !product_selected && !cfg!(feature="shipping"))
             .expect("Waldplanet: Restscanner konnte nicht geladen werden");
     }
+    forest_road_walk_proof::install(&mut app,Path::new(&root),product_selected).expect("isolated native road walk proof");
     forest_perf_probe::install(&mut app);
     startup_stage("native_app_run");
     app.run()
