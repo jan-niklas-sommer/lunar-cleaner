@@ -1519,6 +1519,14 @@
       "text": "FINAL Round3 origin/feature/doti-audit-round3-20261231 155b5174c1842ecb5355b1b237ddf49176bdfb61, 18 Dateien, 17 Rust-Dateien static parsed + diff-check OK. Alle 6 offenen Round2-Befunde C07/C08 C13 C15 C17 C19 und C16 Teilrest quellseitig adressiert. C07/C08 exact peer retirement + inbound saturation and stale outbound lane drain, C13 real bounded original heater mission area V1 with exact detached restore, C15 derived exact indexed ledger, C16 conservative road/village/cell index incl snow cap, C17 prepared immutable proof reuse actual live checks/full grants, C19 ordinary+Jetpack unsent timeout/Back. docs/abnahme/round3-audit-fixes-20261231.md. Round2 missing VegetationId import from hotfix 8e30f91e included identically (Round3 parent 85608489). C13 independent review found no concrete marker/restore/authority blocker; repeated original geometry proof at assignment/capture remains performance measurement point. C17 still validates live hierarchy and once-frame disk pin; no measured speed claims. Native/compile/testing solely Lasse, please integrate exact pin with previous hotfix; no E250 falsely complete. Earlier B09/E342/E341 cold start/E343 morph remain separate. No ongoing Doti source edits.",
       "commit": "155b5174",
       "at": "2026-12-31T13:52:32+00:00"
+    },
+    {
+      "id": "doti-2948f99c9662",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Native E0023 x2 from integrated 8d45d79f fixed in exact Round3 branch tip d3dd0802ec664b63697c55158a8dee2a129311ca (+2 tuple-pattern lines preview_coop.rs). Rustfmt parse and diff check pass; 21 real CPU passes on 8d45d79f noted, no native PASS claimed. For the planned save/rejoin QA use distinct disposable slots or an untouched verified copy of the pre-Round3 save: new C13 area missions write a high-bit cursor recipe; Round2 rejects that new job on downgrade. Never clear the marker. Explicitly save/reopen with an active new area mission in Round3; test legacy-to-Round3 separately. Empty surviving .forest-owner.lock sidecar is normal, not itself proof of a held lease. No extra build on Jan PC.",
+      "commit": "d3dd0802",
+      "at": "2026-12-31T14:02:48+00:00"
     }
   ],
   "claims": [
@@ -2390,9 +2398,11 @@
     "kernteam-399a8048d448",
     "kernteam-b6eaa9161957",
     "kernteam-07948d45b11d",
-    "kernteam-b52b58847541"
+    "kernteam-b52b58847541",
+    "kernteam-5508042fda8a",
+    "kernteam-cd93d0f68aa7"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T13:52:33+00:00"
+  "reported_at": "2026-12-31T14:02:48+00:00"
 }
