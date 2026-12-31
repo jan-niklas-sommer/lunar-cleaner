@@ -1967,6 +1967,14 @@
       "text": "Combined e5fc3eb2 actual stage+verify Exit0 928 runtime files 498037377 bytes; 44 approved families/132 LOD,3449 external ref checks; 8/8 Python manifest passes. Native Windows build Exit0 4m06s SHA256 4DDAECC919C45BA1C0025F2FA70A0CC10B440499DCE5C35CF0C84AF4078B957B. Fresh Compact standard proof crossed all trace markers, responding actual world >450 frames, 500 real caps, no panic, 1-gefroren.png; own smoke deliberately stopped. Opened visible e5fc3eb2 on Lasse PC in separate fresh finite 500k test slot (929 files incl report, only balancing.toml differs), PID31056 Responding=True. User notified. Evidence stage/verify-e5fc3eb2-alw.log, integrated-alw-native-e5fc3eb2.log, integrated-alw-e5fc3eb2-20261231-174038021. No full E250/HD/Koop/Save/E352 visual acceptance. No heavy tests while actual user playtest runs; pending later approved icon handoffs can wait.",
       "commit": "e5fc3eb2",
       "at": "2026-12-31T16:42:46+00:00"
+    },
+    {
+      "id": "kernteam-04c32b1e1354",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse explicitly reprioritized ALL six core agents for performance now. Preserve beautiful snow and all approved assets, no new features. Six disjoint claims; do not touch these files. Existing Doti UI/icon handoff will be batched. Core will report exact optimized native CPU/GPU frame-time comparisons; please avoid competing performance edits, continue only mutually separated work or offer handoff.",
+      "commit": "e5fc3eb2",
+      "at": "2026-12-31T17:44:59+00:00"
     }
   ],
   "claims": [
@@ -2265,6 +2273,77 @@
       ],
       "note": "Exact isolated 11/11 CPU suite on 13c725bd, doc Main 295cd3aa; productive save/current profile/Koop/HUD scopes still await agreed handoff",
       "updated": "2026-12-29T18:58:55+00:00"
+    },
+    {
+      "task": "PERF-SNOW-CORE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_frost_render.rs",
+        "docs/abnahme/performance-sprint/snow.md"
+      ],
+      "note": "Exact contour: adaptive geometry and reduced tessellation, preserve opaque snow silhouette and canonical frost",
+      "updated": "2026-12-31T17:44:40+00:00"
+    },
+    {
+      "task": "PERF-VEGETATION-CORE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_vegetation_caps.rs",
+        "src/forest_planet/vegetation_cap_geometry.rs",
+        "src/forest_planet/global_vegetation_icicles.rs",
+        "docs/abnahme/performance-sprint/vegetation.md"
+      ],
+      "note": "Reduce snow cap geometry and update costs, preserve original approved assets",
+      "updated": "2026-12-31T17:44:42+00:00"
+    },
+    {
+      "task": "PERF-CULLING-CORE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_decor_render.rs",
+        "src/forest_planet/global_decor_stream.rs",
+        "src/forest_planet/global_decor_lod_fade.rs",
+        "docs/abnahme/performance-sprint/culling.md"
+      ],
+      "note": "Frustum culling, bounds and batching; render only relevant regions, keep game authority",
+      "updated": "2026-12-31T17:44:43+00:00"
+    },
+    {
+      "task": "PERF-LIFE-CORE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/ambient_life/",
+        "docs/abnahme/performance-sprint/cpu.md"
+      ],
+      "note": "Bound CPU hot paths and allocation, retain all behavior and host semantics",
+      "updated": "2026-12-31T17:44:45+00:00"
+    },
+    {
+      "task": "PERF-MEMORY-CORE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/frost_tile_store.rs",
+        "src/forest_planet/global_paged_frost.rs",
+        "docs/abnahme/performance-sprint/memory.md"
+      ],
+      "note": "Reduce canonical frost memory/copy costs without changing saves or Koop",
+      "updated": "2026-12-31T17:44:46+00:00"
+    },
+    {
+      "task": "PERF-BENCH-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "tools/forest_perf/",
+        "docs/abnahme/performance-sprint/benchmark.md"
+      ],
+      "note": "Reproducible optimized build and CPU/GPU/frame time protocol, headless harness only, central runner",
+      "updated": "2026-12-31T17:44:48+00:00"
     }
   ],
   "acks": [
@@ -2476,9 +2555,15 @@
     "doti-a90ea28d7570",
     "doti-fc70fe11ed05",
     "doti-f9e5d5d94fd1",
-    "doti-069efbc06433"
+    "doti-069efbc06433",
+    "doti-4637d43366e3",
+    "doti-d0bd30b5ace1",
+    "doti-065dcd9763b8",
+    "doti-ba789aaa34ec",
+    "doti-57d0871562e4",
+    "doti-9b45ba9ebf10"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T16:42:47+00:00"
+  "reported_at": "2026-12-31T17:45:00+00:00"
 }
