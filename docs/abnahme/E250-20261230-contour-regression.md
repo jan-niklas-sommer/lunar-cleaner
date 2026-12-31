@@ -244,3 +244,23 @@ und `20261231-kapazitaet-hund.png`. HD-Assetstage/Verify fuer denselben Commit
 826 Dateien, 508858560 B, 13 owner-confirmed-high-detail-18-23 + 31 approved,
 132 LODs, 3626 externe GLB-Referenzen (89 einzigartig), Exit 0. Normaler
 HD-Solo-Playtest mit unmodifiziertem Balancing ist eine separate Probe.
+
+### Normaler HD-Spielstart, 31.12.2026
+
+Der getrennte neue HD-Start (Small, Paged Ground, Original-Owner-Trees,
+81er Normalstation, unveraendertes Balancing) scheiterte VOR dem Fenster an
+`NormalHomebasePlan::place_and_reserve`, obwohl das fruehere reine
+Vegetationshindernis erfolgreich entfernt wurde: `witnesses=7732,
+vegetation=0, ground=6315, access=973, wings=444`. Kein Produkt-PASS.
+Der aktuelle Engpass sind echte Boden-/Zugangs-/Seitenfluegel-Zeugen; die
+Auflagewerte duerfen nicht blind gelockert und die Welt nicht heimlich
+gelaendetechnisch veraendert werden. Naechster Schritt: die konkreten
+Plot-/Fluegel-Fehlursachen trennen (dry/road/footprint, Hoehenband,
+Neigung, Rampenanschluss), deterministisch weitere echte Kandidaten
+bzw. nur versionierte neue Weltplanung erwaegen, dann native Small/Medium/
+Large und Save-Wiedereinstieg. E247/E289 bleiben offen.
+Als echter Zwischenstand wurde der bereits kompiliert und in der
+Kapazitaetsprobe belegte Compact-Solo-Build a962d0b5 mit dem Standard-
+Assetpaket und unveraendertem Balancing sichtbar gestartet; Spielfenster
+reagierte. HD-Eigentuemermodelle sind in dieser Compact-Route nicht aktiv.
+Der Auftraggeber wurde ueber die Trennung informiert.
