@@ -2015,6 +2015,14 @@
       "text": "Combined Wave2 ea553d2d actual Rust cargo check Exit0 78.346s, including async snow, building, nature, lighting/Fleet and Main f7b53dda+06e15915 Foley random-first. E270 native seat heat/contact exception now ab12c9e6, integrated 7613b688, 9/9 actual cached-Bevy Rust tests; no global registry, no extra callback allocations/locks, held/reversal retain take, engine/cabin unchanged. 26x4 audio QA ea553d2d actual 5/5, 104 distinct equal durations, embedded 78 alternate payloads 4591008 bytes. 7613b688 whole native opt2 build now started -j4 (shared cache, no shipping), then same-binary async vs sync real performance proof. No final hearing/HD/Koop/product approval.",
       "commit": "7613b688",
       "at": "2026-12-31T18:21:40+00:00"
+    },
+    {
+      "id": "kernteam-4c05f9b13ac4",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse explicitly assigned new six-agent full-world sprint: one each small/medium/large; two generic village layout/decor; one productive vehicle integration. Keep existing whole-globe generator and old saved recipes stable, no asset replacements, no forced change to Doti layout.rs/granted paths; request handoff if required. Performance Wave2 7613b688 native build still running isolated. New design data opt-in new worlds only; all six scopes separate.",
+      "commit": "7613b688",
+      "at": "2026-12-31T18:27:06+00:00"
     }
   ],
   "claims": [
@@ -2523,6 +2531,85 @@
       ],
       "note": "ab12c9e6 pushed; real 9/9 Rust tests, heat/contact random on actual starts, no engine/held/cabin changes; integrated 7613b688, native listen pending",
       "updated": "2026-12-31T18:21:38+00:00"
+    },
+    {
+      "task": "WORLD-SMALL-CORE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "assets/world_design/planet_small.toml",
+        "docs/world-design/small.md",
+        "tools/world_design/small/"
+      ],
+      "note": "Curated actual small 1km-radius 6-village whole-globe recipe, cozy dense path/location design, actual layout evidence",
+      "updated": "2026-12-31T18:26:52+00:00"
+    },
+    {
+      "task": "WORLD-MEDIUM-CORE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "assets/world_design/planet_medium.toml",
+        "docs/world-design/medium.md",
+        "tools/world_design/medium/"
+      ],
+      "note": "Curated actual medium 2km-radius 24-village whole-globe recipe, distinct regions and actual layout evidence",
+      "updated": "2026-12-31T18:26:54+00:00"
+    },
+    {
+      "task": "WORLD-LARGE-CORE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "assets/world_design/planet_large.toml",
+        "docs/world-design/large.md",
+        "tools/world_design/large/"
+      ],
+      "note": "Curated actual large 6.25km-radius 120-village whole-globe recipe, wilder connected regions, bounded actual evidence",
+      "updated": "2026-12-31T18:26:57+00:00"
+    },
+    {
+      "task": "WORLD-VILLAGE-LAYOUT-CORE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_world_placements.rs",
+        "src/forest_planet/preview_building_data.rs",
+        "src/forest_planet/world_design/village_layout.rs",
+        "docs/world-design/village-layout.md"
+      ],
+      "note": "Versioned generic organic physical village layouts; existing buildings, actual slope/entry/collision and stable identities preserved",
+      "updated": "2026-12-31T18:26:59+00:00"
+    },
+    {
+      "task": "WORLD-VILLAGE-DECOR-CORE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_decor_cosmetics.rs",
+        "src/forest_planet/preview_village_finish.rs",
+        "src/forest_planet/global_village_presentation.rs",
+        "src/forest_planet/world_design/village_decor.rs",
+        "docs/world-design/village-decor.md"
+      ],
+      "note": "Reusable organic village decor: existing well, square, fences, lamps, signs, woodpile, frost, actual stable scene roots; no fake placement",
+      "updated": "2026-12-31T18:27:01+00:00"
+    },
+    {
+      "task": "WORLD-FLEET-PRODUCT-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_fleet.rs",
+        "examples/support/forest_session_remote_fleet.rs",
+        "src/forest_planet/fleet/mod.rs",
+        "src/forest_planet/fleet/service.rs",
+        "src/forest_planet/fleet/ready.rs",
+        "src/forest_planet/fleet/authority.rs",
+        "docs/world-design/fleet-integration.md"
+      ],
+      "note": "Real productive normal Solo/Compact/Host fleet shop/garage/deploy/board/control, all 5 original vehicles; preserve economy, authority, saves/coop",
+      "updated": "2026-12-31T18:27:04+00:00"
     }
   ],
   "acks": [
@@ -2744,5 +2831,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T18:21:41+00:00"
+  "reported_at": "2026-12-31T18:27:08+00:00"
 }
