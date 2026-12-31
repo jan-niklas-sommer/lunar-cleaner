@@ -233,14 +233,15 @@ impl FootstepCadence {
             };
         };
         let walked = frame.distance_m - dist;
-        let arc = old.cross(d).length().atan2(old.dot(d)) * radius;
+        // Reject cheap invalid transitions before evaluating the arc.
+        // An identical normalized direction has exactly zero spherical arc;
+        // no trigonometry is needed in the common standing/rebase frame.
         // Reject teleports, world resets and impossible direction/distance
         // disagreement. A camera-origin shift leaves both inputs untouched.
         // Tolerance allows numerical jitter and multiple accepted substeps.
         if epoch != frame.world_epoch
             || walked < 0.
             || !frame.grounded
-            || arc > walked * 1.25 + 0.12
             || walked > frame.dt_s as f64 * 20. + 0.20
         {
             self.stride_phase_m = 0.;
@@ -248,6 +249,14 @@ impl FootstepCadence {
                 reset: true,
                 ..Default::default()
             };
+        }
+        if old == d {
+            return FootstepDecision::default();
+        }
+        let arc = old.cross(d).length().atan2(old.dot(d)) * radius;
+        if arc > walked * 1.25 + 0.12 {
+            self.stride_phase_m = 0.;
+            return FootstepDecision { reset: true, ..Default::default() };
         }
         if walked <= 1e-8 || arc <= 1e-8 {
             return FootstepDecision::default();
@@ -712,6 +721,33 @@ mod tests {
         fly.distance_m += 1.;
         fly.body_direction = dir(109.);
         assert!(c.tick(fly, R, cfg).reset);
+    }
+
+    #[test]
+    fn unchanged_direction_does_not_skip_epoch_air_or_walked_distance_validation() {
+        let mut c = FootstepCadence::default();
+        let cfg = GlobalAudioConfig { stride_m: 1., ..Default::default() };
+        c.tick(frame(0., 0.1), R, cfg);
+        c.tick(frame(0.5, 0.1), R, cfg);
+        let fixed = frame(0.5, 0.1);
+        for _ in 0..120 {
+            let idle = c.tick(fixed, R, cfg);
+            assert!(!idle.reset && idle.point.is_none());
+            assert_eq!(c.stride_phase_m, 0.5);
+        }
+        // A cumulative movement estimate inconsistent with frame time is
+        // still rejected even if direction remains unchanged.
+        let mut invalid = fixed;
+        invalid.distance_m = 100.;
+        assert!(c.tick(invalid, R, cfg).reset);
+        invalid.world_epoch = 2;
+        assert!(c.tick(invalid, R, cfg).reset);
+        invalid.grounded = false;
+        assert!(c.tick(invalid, R, cfg).reset);
+        invalid.distance_m = 0.;
+        invalid.grounded = true;
+        assert!(c.tick(invalid, R, cfg).reset);
+        assert_eq!(c.stride_phase_m, 0.);
     }
 
     #[test]
