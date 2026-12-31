@@ -2582,15 +2582,15 @@
     },
     {
       "task": "WORLD-LARGE-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "assets/world_design/planet_large.toml",
         "docs/world-design/large.md",
         "tools/world_design/large/"
       ],
-      "note": "bfb65124 integrated Main c96924df, 120/120 true villages, 41/41 verified landmarks, 395.871km connected roads, native V2 open",
-      "updated": "2026-12-31T18:42:17+00:00"
+      "note": "Actual full 6+24+120 V2 placement audit with single lightweight CPU witness, no GPU",
+      "updated": "2026-12-31T18:43:38+00:00"
     },
     {
       "task": "WORLD-VILLAGE-LAYOUT-CORE",
@@ -2637,28 +2637,62 @@
     },
     {
       "task": "WORLD-ATLAS-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/forest_planet/world_design.rs",
         "src/forest_planet/global_map_adapter.rs",
         "docs/world-design/atlas-integration.md"
       ],
-      "note": "5ea9e72e pushed, 8/8 actual CPU including existing map frame/frost unchanged; all named atlas attach+UI integration pending",
-      "updated": "2026-12-31T18:42:26+00:00"
+      "note": "Integrate all three verified TOML catalogues into immutable existing map constructor and V2 proven marker, source only; map UI Doti reserved",
+      "updated": "2026-12-31T18:43:33+00:00"
     },
     {
       "task": "WORLD-RECIPE-COMPAT-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "src/forest_planet/planet_size.rs",
         "src/forest_planet/terrain.rs",
         "src/forest_planet/global_save_adapter.rs",
         "docs/world-design/recipe-compat.md"
       ],
-      "note": "aa20a642 pushed, explicit V2 and exact current V1 recipe, 12288 identical terrain samples, 2/2 focused checks; actual dispatch/restore gates open",
-      "updated": "2026-12-31T18:42:29+00:00"
+      "note": "Combined V2 exact projected digest and startup/save/guest recipe contract CPU QA; no default activation",
+      "updated": "2026-12-31T18:43:35+00:00"
+    },
+    {
+      "task": "WORLD-HOMEBASE-V2-CORE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_homebase.rs",
+        "docs/world-design/homebase-v2.md"
+      ],
+      "note": "Canonical new V2 construction-site clearance against actual village and detail anchors; exact V1 unchanged, no new world activation",
+      "updated": "2026-12-31T18:43:40+00:00"
+    },
+    {
+      "task": "WORLD-DETAIL-SUPPORT-CORE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_world_support.rs",
+        "src/forest_planet/world_design/village_support.rs",
+        "docs/world-design/detail-support.md"
+      ],
+      "note": "Actual original part collision/support adapter in WorldSupport, explicit V2 only, no duplicate renderer or invented access",
+      "updated": "2026-12-31T18:43:42+00:00"
+    },
+    {
+      "task": "WORLD-FLEET-LAUNCH-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "tools/world_design/fleet/",
+        "docs/world-design/fleet-launch.md"
+      ],
+      "note": "Prepare repeatable native current original fleet Solo profile launcher and verified existing HD asset stage, fresh private slot, no test during user play",
+      "updated": "2026-12-31T18:43:45+00:00"
     }
   ],
   "acks": [
@@ -2880,5 +2914,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T18:42:35+00:00"
+  "reported_at": "2026-12-31T18:43:46+00:00"
 }
