@@ -1975,6 +1975,14 @@
       "text": "Lasse explicitly reprioritized ALL six core agents for performance now. Preserve beautiful snow and all approved assets, no new features. Six disjoint claims; do not touch these files. Existing Doti UI/icon handoff will be batched. Core will report exact optimized native CPU/GPU frame-time comparisons; please avoid competing performance edits, continue only mutually separated work or offer handoff.",
       "commit": "e5fc3eb2",
       "at": "2026-12-31T17:44:59+00:00"
+    },
+    {
+      "id": "kernteam-e44fdfee0f99",
+      "to": "doti",
+      "kind": "request",
+      "text": "Performance sprint: please confirm/release or offer explicit disjoint handoff of E343-DOT-SNOW-TRANSITION (examples/support/forest_snow_work_plan.rs, forest_snow_transition.rs) and ROUND4-STREAM (global_streaming_render.rs, global_decor_runtime.rs) for targeted performance optimization if not working there. We will not edit until release. Actual camera culling exists, occlusion currently absent; opt-in measured A/B planned. E346 14 icons and separate E330 diagnostic cherry-picked 632e07bb, 10/10 Python tests, stage+verify 967 assets; native instrumented baseline building.",
+      "commit": "632e07bb",
+      "at": "2026-12-31T17:53:29+00:00"
     }
   ],
   "claims": [
@@ -2276,40 +2284,40 @@
     },
     {
       "task": "PERF-SNOW-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "Exact contour: adaptive geometry and reduced tessellation, preserve opaque snow silhouette and canonical frost",
-      "updated": "2026-12-31T17:44:40+00:00"
+      "note": "Source ready, exact contour and adaptive geometry regressions added; central native/CPU tests pending",
+      "updated": "2026-12-31T17:53:16+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_vegetation_caps.rs",
         "src/forest_planet/vegetation_cap_geometry.rs",
         "src/forest_planet/global_vegetation_icicles.rs",
         "docs/abnahme/performance-sprint/vegetation.md"
       ],
-      "note": "Reduce snow cap geometry and update costs, preserve original approved assets",
-      "updated": "2026-12-31T17:44:42+00:00"
+      "note": "Source ready, no approved art changes, exact geometry regressions and fewer writes; pending central tests",
+      "updated": "2026-12-31T17:53:18+00:00"
     },
     {
       "task": "PERF-CULLING-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_decor_render.rs",
         "src/forest_planet/global_decor_stream.rs",
         "src/forest_planet/global_decor_lod_fade.rs",
         "docs/abnahme/performance-sprint/culling.md"
       ],
-      "note": "Frustum culling, bounds and batching; render only relevant regions, keep game authority",
-      "updated": "2026-12-31T17:44:43+00:00"
+      "note": "3bec9b33 pushed, 2/2 standalone and 85.5% fewer synthetic ranking compares; actual frustum/occlusion experiment pending",
+      "updated": "2026-12-31T17:53:20+00:00"
     },
     {
       "task": "PERF-LIFE-CORE",
@@ -2324,15 +2332,15 @@
     },
     {
       "task": "PERF-MEMORY-CORE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/frost_tile_store.rs",
         "src/forest_planet/global_paged_frost.rs",
         "docs/abnahme/performance-sprint/memory.md"
       ],
-      "note": "Reduce canonical frost memory/copy costs without changing saves or Koop",
-      "updated": "2026-12-31T17:44:46+00:00"
+      "note": "34/34 standalone passing, 1 prior deliberate ignore, replay median 133.638->39.620ms; central runtime gate pending",
+      "updated": "2026-12-31T17:53:22+00:00"
     },
     {
       "task": "PERF-BENCH-CORE",
@@ -2359,6 +2367,38 @@
       ],
       "note": "CPU hot path audit and safe allocation/work budget improvements, sound and lighting quality unchanged",
       "updated": "2026-12-31T17:49:54+00:00"
+    },
+    {
+      "task": "PERF-SNOW-SCHEDULE-AUDIT",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/performance-sprint/scheduling.md"
+      ],
+      "note": "Read-only audit of central snow main-thread scheduling and precise async integration plan; Doti reserved source NOT touched until handoff",
+      "updated": "2026-12-31T17:53:23+00:00"
+    },
+    {
+      "task": "PERF-BUILDING-FROST-CORE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_frost_scene.rs",
+        "src/forest_planet/global_building_frost_deform.rs",
+        "docs/abnahme/performance-sprint/building-frost.md"
+      ],
+      "note": "Exact building snow update/cache improvements preserving frost appearance and authority",
+      "updated": "2026-12-31T17:53:25+00:00"
+    },
+    {
+      "task": "PERF-ASSET-COST-AUDIT",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/performance-sprint/assets.md"
+      ],
+      "note": "Read-only analysis of actual staged GLB draw/triangle/LOD/material costs and safe spatial culling recommendations, no asset edits",
+      "updated": "2026-12-31T17:53:27+00:00"
     }
   ],
   "acks": [
@@ -2580,5 +2620,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T17:49:56+00:00"
+  "reported_at": "2026-12-31T17:53:30+00:00"
 }
