@@ -1,4 +1,5 @@
 //! E341 fieldbook loading cover. This owns a presentation epoch, never a world or slot.
+mod planet;
 use super::{Art,FieldState,ForestBookLanguage,brand,image,pos,text};
 use bevy::render::{
     Extract, ExtractSchedule, Render, RenderApp, RenderSystems, sync_world::MainEntity,
@@ -269,6 +270,13 @@ impl Plugin for LoadingPlugin {
         app.world_mut()
             .resource_mut::<LoadingScreen>()
             .render_available = render_available;
+        if render_available {
+            app.add_systems(PostStartup, planet::spawn.after(spawn))
+                .add_systems(Update, planet::rotate)
+                .add_systems(PostUpdate, planet::update.after(paint).in_set(Paint)
+                    .before(bevy::camera::CameraUpdateSystems)
+                    .before(bevy::ui::UiSystems::Prepare));
+        }
         if let Some(renderer) = app.get_sub_app_mut(RenderApp) {
             renderer
                 .add_systems(ExtractSchedule, extract_cover)
