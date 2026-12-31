@@ -47,7 +47,7 @@ struct NativeOriginalStationRoot{world:WorldIdentity,target:StationStage}
 struct LiveStationMesh{entity:Entity,mesh:AssetId<Mesh>,material:Option<AssetId<StandardMaterial>>,pose:Affine3A,collider:bool,
     // Only verified original V2 ramp trimming creates a derived mesh. Keep
     // exact source id for the still-visible unchanged roof triangles.
-    derived_from:Option<AssetId<Mesh>>}
+    derived_from:Option<AssetId<Mesh>>,generated_foundation:bool}
 struct LiveStationModel{geometry:VerifiedStationGeometry,physical:StationPhysicalGeometry,meshes:Vec<LiveStationMesh>,
     adjusted_markers:Vec<(Entity,String,DVec3)>}
 #[derive(Clone,Debug,PartialEq)]
@@ -56,14 +56,14 @@ struct SourceNodeStamp{entity:Entity,name:Option<String>,parent:Option<Entity>,p
 struct ModelEntry{
     target:StationStage,scene:Handle<WorldAsset>,file:PathBuf,stamp:FileStamp,geometry:Option<VerifiedStationGeometry>,
     source_nodes:Vec<SourceNodeStamp>,foundation:Option<StationFoundationPlan>,foundation_witness:Option<Vec<u8>>,
-    root:Option<Entity>,live:Option<LiveStationModel>,published:bool,visible_confirmed:bool,
+    root:Option<Entity>,live:Option<LiveStationModel>,published:bool,visible_confirmed:bool,confirmed_frame:Option<LocalFrame>,
     cloth:Option<StationCloth>,cloth_attempted:bool,
 }
 fn prepare_source_entries(asset_root:&Path,server:&AssetServer,selection:&FrozenStationSelection)->Result<[ModelEntry;2],String>{
     let mut models=Vec::new();for target in [StationStage::Workshop,StationStage::Hangar]{
         let pin=selection.reference(target).ok_or("missing actual selected station reference")?.asset();
         let (file,stamp)=verify_bytes(asset_root,pin)?;let scene=server.load(GltfAssetLabel::Scene(0).from_asset(pin.path));
-        models.push(ModelEntry{target,scene,file,stamp,geometry:None,source_nodes:Vec::new(),foundation:None,foundation_witness:None,root:None,live:None,published:false,visible_confirmed:false,cloth:None,cloth_attempted:false});
+        models.push(ModelEntry{target,scene,file,stamp,geometry:None,source_nodes:Vec::new(),foundation:None,foundation_witness:None,root:None,live:None,published:false,visible_confirmed:false,confirmed_frame:None,cloth:None,cloth_attempted:false});
     }models.try_into().map_err(|_|"station source entry count changed".into())
 }
 /// Exact selected source cache independent of any wallet/owner/session.
@@ -273,7 +273,7 @@ impl NativeStationInspection {
             // no intervening actual gameplay or world mutation.
             let entry=&mut self.models[Self::index(target).expect("paid stage")];
             let root=entry.root.expect("actual prevalidated restored root");
-            world.entity_mut(root).insert(Visibility::Inherited);entry.published=true;entry.visible_confirmed=false;
+            world.entity_mut(root).insert(Visibility::Inherited);entry.published=true;entry.visible_confirmed=false;entry.confirmed_frame=None;
         }
         // First reveal must wait until actual inherited visibility and all
         // propagated GlobalTransforms agree. Native must stay quarantined.
@@ -344,14 +344,30 @@ impl NativeStationInspection {
             let root=entry.root.ok_or("actual paid station instance missing")?;
             world.entity_mut(root).insert(station_entry_pose(plan,entry).transform(frame));
             if !live_station_local_ready(world,entry,self.world,plan,frame){return Err("actual paid station neutral geometry/pose lost".into());}
+            // A previously visible V2 wing is still the exact same owned
+            // original at every moving foot's floating-origin rebase. Update
+            // its actual child GlobalTransforms before the unchanged seal;
+            // initial reveal and unverified/corrupt previous roots still wait.
+            if curated_station(&view.terrain)&&entry.visible_confirmed{
+                let current=station_entry_pose(plan,entry).transform(frame).compute_affine();
+                let old=entry.confirmed_frame.filter(|old|*old!=frame)
+                    .map(|old|station_entry_pose(plan,entry).transform(old).compute_affine());
+                let actual=world.get::<GlobalTransform>(root).map(|g|g.affine());
+                if previous_paid_rebase(old,actual,current){
+                    let live=entry.live.as_ref().ok_or("actual paid station rebase meshes missing")?;
+                    let additions=live.meshes.iter().filter(|m|m.generated_foundation).map(|m|m.entity).collect::<Vec<_>>();
+                    if additions.len()>4||entry.foundation.is_some()!=!additions.is_empty(){
+                        return Err("actual paid station foundation rebase seals differ".into());
+                    }
+                    native_homebase::propagate_owned_scene_rebase_with_additions(world,root,&additions)?;
+                }
+            }
             let visible=paid_station_presentation_current(world,entry,plan,frame)?;
-            entry.visible_confirmed|=visible;ready&=visible;
+            entry.visible_confirmed|=visible;if visible{entry.confirmed_frame=Some(frame);}ready&=visible;
         }
-        // Respect ordinary propagation lag after a floating-origin rebase
-        // (also after the first actual paid reveal). Return Loading for the
-        // whole paid scene, never register a new invisible support or allow
-        // stale mesh-ray coordinates. Existing support is not permission
-        // to move: central must pause all movement/heat until this is true.
+        // Any still-unproven propagation (including the first actual paid
+        // reveal) remains Loading for the whole paid scene. Never register
+        // invisible support or let stale mesh-ray coordinates authorize work.
         if !ready{return Ok(false);}
         for entry in self.models.iter_mut().filter(|e|e.target<=paid){
             let live=entry.live.as_ref().ok_or("actual paid station contact missing")?;
@@ -429,7 +445,7 @@ impl NativeStationInspection {
     /// Clear only roots belonging to this selected inspection; its support
     /// is cleared alongside the selected original base by the native owner.
     pub(super) fn clear_roots(&mut self,world:&mut World){
-        for entry in &mut self.models{if let Some(root)=entry.root.take(){let _=world.despawn(root);}entry.live=None;entry.foundation=None;entry.foundation_witness=None;entry.published=false;entry.visible_confirmed=false;entry.cloth=None;entry.cloth_attempted=false;}
+        for entry in &mut self.models{if let Some(root)=entry.root.take(){let _=world.despawn(root);}entry.live=None;entry.foundation=None;entry.foundation_witness=None;entry.published=false;entry.visible_confirmed=false;entry.confirmed_frame=None;entry.cloth=None;entry.cloth_attempted=false;}
         self.terrain_fit=[None,None];self.frost_scan=None;
     }
     /// Actual current native read only. The future external paid ledger must
@@ -628,7 +644,7 @@ impl<'a> StationPurchaseScene<'a>{
         // insertion infallible. Visibility propagation must settle before
         // any further movement; resync returns Loading until it has.
         PreparedStationPublication::from_actual_prepared(&selection,witness,&geometry,authority,support,move |_receipt|{
-            world.entity_mut(root).insert(Visibility::Inherited);entry.published=true;entry.visible_confirmed=false;
+            world.entity_mut(root).insert(Visibility::Inherited);entry.published=true;entry.visible_confirmed=false;entry.confirmed_frame=None;
         })
     }
 }
@@ -966,7 +982,7 @@ fn stage_original_entry(world:&mut World,entry:&mut ModelEntry,identity:WorldIde
         if !live_station_local_ready(world,entry,identity,plan,frame){return Err("verified neutral station mesh/pose changed".into());}
         if entry.published{
             let visible=paid_station_presentation_current(world,entry,plan,frame)?;
-            entry.visible_confirmed|=visible;return Ok(visible);
+            entry.visible_confirmed|=visible;if visible{entry.confirmed_frame=Some(frame);}return Ok(visible);
         }
         Ok(true)
 }
@@ -1084,7 +1100,8 @@ fn bind_foundation_art(world:&mut World,root:Entity,plan:&NormalHomebasePlan,ref
         let (points,_)=mesh_positions(world,entity,Some(root),world.resource::<Assets<Mesh>>(),&mut 0usize)?;
         if points.len()!=row.points.len()||points.iter().zip(&row.points).any(|(a,b)|a.distance(Vec3::from_array(*b).as_dvec3())>1e-6){
             return Err("actual visible generated foundation mesh differs from exact physical vertices".into());}
-        meshes.push(live_mesh_stamp(world,root,MeasuredMeshRole{entity,collider:false})?);
+        let mut seal=live_mesh_stamp(world,root,MeasuredMeshRole{entity,collider:false})?;
+        seal.generated_foundation=true;meshes.push(seal);
     }
     let physical=actual.physical_support().with_adaptive_foundation(plan,foundation.clone())?;
     Ok((physical,meshes,markers))
@@ -1116,7 +1133,7 @@ fn live_mesh_stamp(w:&World,root:Entity,role:MeasuredMeshRole)->Result<LiveStati
     if !w.get_resource::<Assets<Mesh>>().is_some_and(|a|a.get(mesh).is_some())||!role.collider&&material.is_none(){
         return Err("actual station instance mesh/material not loaded".into());
     }
-    Ok(LiveStationMesh{entity,mesh,material,pose,collider:role.collider,derived_from:None})
+    Ok(LiveStationMesh{entity,mesh,material,pose,collider:role.collider,derived_from:None,generated_foundation:false})
 }
 fn station_cloth_pose(w:&World,entry:&ModelEntry,root:Entity,m:&LiveStationMesh)->Result<Option<Affine3A>,String>{
     // The full neutral original mesh seal is immutable. No unpaid/staged
@@ -1149,6 +1166,14 @@ fn live_station_local_ready(w:&World,entry:&ModelEntry,world:WorldIdentity,plan:
             &&if m.collider{w.get::<Visibility>(m.entity)==Some(&Visibility::Hidden)&&w.get::<SceneContactTag>(m.entity)==Some(&SceneContactTag::Ignore)}
                 else{visible(w,m.entity,Some(root))&&w.get::<SceneContactTag>(m.entity)==Some(&SceneContactTag::SolidBlocker)}
     })
+}
+/// Only a real previous confirmed chart and its actual still-propagated
+/// root can request early subtree propagation. If normal Bevy propagation
+/// already reached the new chart, the original seal alone is sufficient.
+fn previous_paid_rebase(old:Option<Affine3A>,actual:Option<Affine3A>,current:Affine3A)->bool{
+    current.is_finite()&&old.zip(actual).is_some_and(|(old,actual)|
+        native_homebase::propagated_affine_matches(actual,old)
+        &&!native_homebase::propagated_affine_matches(actual,current))
 }
 /// Independently check the ACTUAL propagated scene transforms used by the
 /// renderer and native ray queries. A correct local BodyPose alone is not
@@ -1392,6 +1417,23 @@ fn terrain_fit(terrain:&ForestTerrain,frame:BuildingFrame,r:&StationReference)->
 #[cfg(test)]
 mod adaptive_native_station_tests{
     use super::*;
+    #[test]
+    fn paid_rebase_requires_real_previous_chart_not_startup_or_foreign_pose(){
+        let old=Affine3A::from_translation(Vec3::new(1.,2.,3.));
+        let new=Affine3A::from_translation(Vec3::new(1.2,2.,3.));
+        let foreign=Affine3A::from_translation(Vec3::new(10.,2.,3.));
+        assert!(previous_paid_rebase(Some(old),Some(old),new));
+        assert!(!previous_paid_rebase(None,Some(old),new));
+        assert!(!previous_paid_rebase(Some(old),None,new));
+        assert!(!previous_paid_rebase(Some(old),Some(foreign),new));
+        assert!(!previous_paid_rebase(Some(old),Some(new),new));
+        assert!(!previous_paid_rebase(Some(old),Some(old),old));
+        let tiny=Affine3A::from_translation(Vec3::new(1.0001,2.,3.));
+        assert!(!previous_paid_rebase(Some(old),Some(old),tiny));
+        let invalid=Affine3A::from_translation(Vec3::splat(f32::NAN));
+        assert!(!previous_paid_rebase(Some(old),Some(invalid),new));
+        assert!(!previous_paid_rebase(Some(old),Some(old),invalid));
+    }
     #[test]
     fn original_ramp_range_removes_only_selected_triangle_ordinals(){
         let input:Vec<u32>=(0..60).collect();
