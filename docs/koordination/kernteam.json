@@ -2484,6 +2484,16 @@
       ],
       "note": "cb77843c pushed, 2/2 isolated native Rust tests; real bounds and dormant lights, full native gate pending",
       "updated": "2026-12-31T18:08:40+00:00"
+    },
+    {
+      "task": "E270-CORE-FOLEY-VARIANT-QA",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/performance-sprint/foley-variants.md"
+      ],
+      "note": "User requests delivered f7b53dda variants: verify actual PCM format/selection/canonical routing; no asset or source edits until concrete issue identified",
+      "updated": "2026-12-31T18:13:01+00:00"
     }
   ],
   "acks": [
@@ -2705,5 +2715,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T18:08:42+00:00"
+  "reported_at": "2026-12-31T18:13:02+00:00"
 }
