@@ -61,6 +61,17 @@ class NativeCapture(unittest.TestCase):
                 "3,200,99,play,1,1,true,AutoVsync\n")
             with self.assertRaises(ValueError):raw_frames(path)
 
+    def test_zero_extent_minimized_is_real_app_interval_not_play_fps(self):
+        with tempfile.TemporaryDirectory() as td:
+            path=Path(td)/"frames.csv"
+            path.write_text(HEADER+"2,100,100,play,1280,720,true,AutoVsync\n"
+                "3,200,100,loading,0,0,false,AutoVsync\n")
+            raw=raw_frames(path)
+            self.assertEqual(raw["rows"],2)
+            zero=raw["groups"][1]
+            self.assertEqual(zero["signature"],("loading_after_play",0,0,"false","AutoVsync"))
+            self.assertEqual(zero["metrics"]["frames"],1)
+
     def test_trace_requires_real_marker_schema_and_complete_json(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td);trace=root/"trace.json";frames=root/"frames.csv"

@@ -244,3 +244,34 @@ Der zusätzliche Diagnosebuild ist nun als tatsächliches opt-in Cargo-Feature `
 Roh-Analyzer enthält alle gültigen Last-to-Last-Intervalle, auch über Phasenwechsel, ohne Warmup-Filter. Trennt `initial_loading` vor erster tatsächlicher Play-Zeile und `loading_after_play` danach: letzteres ist ein Beobachtungslabel (kann echtes lokales Schnee-Refinement, aber auch andere spätere Ladephase sein), kein behaupteter Renderzustand. Gruppiert gleiche Dimension/Fokus/Present Mode, zeigt zusammenhängende Runs sowie die 30 langsamsten Rohzeilen mit Zeit-/Frame-ID, keine Lückeninterpolation. Bestehende strenge `play`-Statistik bleibt separat und unverändert. Kein GPU-Timing aus Chrome-CPU-Trace. Keine tatsächliche Aufnahme/Pacing-Aussage in diesem Auftrag.
 
 Tests: 26/26 lokale Python-Tests grün (vier neue Guards für isoliertes Environment, Manifest/abgewandeltes Asset/Pfad, ungekürzte Loading-Transitionen und echte Marker-Syntax/abgebrochenes JSON anhand synthetischer Fixtures). Kein Cargo-Build, keine Spielinstanz, keine GPU-Aufnahme.
+
+### Reanalyse realer Wave2-Baseline vor E353 (31.12.2026)
+
+Tatsächlich vorhandene Windows-Aufnahmen in `E339-core-takeover-20261230`, **kein neuer Spiel-/GPU-Lauf**, lokaler Raw-Report jeweils exklusiv neu als `e353-raw-20261231.json` neben vorhandener CSV. Rohdateien verbleiben lokal. Tests für eine tatsächlich beobachtete 0x0-Fenstergröße (minimiert, kein dargestelltes Bild) ergänzt: App-Intervalle bleiben als separates Dimensions-/Fokus-Segment erhalten statt den gesamten Lauf abzulehnen oder sie als FPS auszugeben. 27/27 Python-Tests grün.
+
+| Aufnahme (7613b688) | Roh-CSV SHA256 | Rohzeilen |
+| --- | --- | ---: |
+| perf-wave2-sync-7613b688-20261231-193056848 | cf369529910b3f4d651976352adbc4f45cf15518031b94cf770bec56524bfe8c | 5975 |
+| perf-wave2-async-7613b688-20261231-193246389 | 2d0e825a153d95656255983403b185364923e10595f59cc5cf21fe47c1883f44 | 6451 |
+| user-perf-wave2-500k-7613b688-20261231-194053472 | 1de25d6459b1c266d0e1f9e745a02b30a45d95691d788350d22cc4985ff73780 | 7679 |
+
+Sync/Async: bestehende metrics.json belegen identischen EXE-SHA 44aa75b221d7e5c43a52ac5a9838da155e5a2fe96d235f46e68d3b50120b3187, Asset-Manifest SHA d3584468fd88c80b7b04d31a34e5251cf666ef9c6c9fdd645c948744fd4f4169, opt2, 1280x720, AutoNoVsync und E339 Cold Home Proof. Tatsächliche Logs in beiden: Seed 42, Radius 2000m, Compact, assumed_thaw=false, Startframe 61, am Ende Stage 0 und Dog Ready (kein kompletter Lebenszyklusnachweis). Beide vorhandenen ersten zwei Screenshots sind paarweise byte-identisch. Das belegt denselben Versuch/Startpfad, aber nicht byte-equal zeitliches Gameplay/Input während aller Frames. **Skript-Proof**, nicht manuelles reales Werkzeug-Halten oder GPU-Timing.
+
+Auswahl vorab gleich: erste 90 Sekunden ab Beginn des ersten tatsächlichen Play-Intervalls, sämtliche vollständig enthaltenen CSV-Zeilen einschließlich später Loading und Übergänge, keine erneute Warmup-Entfernung pro Phase. Ergebnis:
+
+| Messwert (app Last-to-Last) | Sync | Async |
+| --- | ---: | ---: |
+| beobachtete Zeit | 89.991s | 89.987s |
+| Intervalle | 5612 | 6088 |
+| p50 | 14.22 ms | 14.13 ms |
+| p95 | 23.54 ms | 17.99 ms |
+| p99 | 39.97 ms | 24.58 ms |
+| max | 358.84 ms | 252.20 ms |
+| >50 ms | 32 | 5 |
+| >100 ms | 13 | 4 |
+| spätere Loading-Zeilen / Zeit | 6 / 1.131s | 135 / 1.953s |
+| spätere Loading, p95 / max | 219.19 / 219.19 ms | 20.31 / 23.83 ms |
+
+Gesamte Post-Initial-Aufnahme praktisch gleich lang (94.200s vs 94.207s): p95 23.169/17.865ms, p99 39.563/24.288ms. **Die alte play-only-Auswertung war für diesen konkreten Vergleich selektiv:** 832/1160 Warmup-Zeilen und 75/203 Phasen-/Fensterzeilen entfernt, außerdem 7/17 Übergangs-/Gap-Zeilen. Die verbliebenen 75.399s/73.196s zeigten p95 18.897/17.076ms, p99 28.055/20.785ms; damit wurde vor allem der alte Sync-Stall abgeschnitten. Bei ungekürzter gleicher Dauer ist die Async-Differenz im Tail deutlicher (p95 ca. -24%, p99 ca. -38%), trotz mehr app-seitig als Loading markierter kurzer Intervalle. Der frühere reine Play-Vergleich bleibt als konditionierte Metrik korrekt; nicht allein als Beleg für durchgängiges Spiel oder HUD-/Werkzeug-Reaktion verwenden. Kein Nachweis der genauen Render-/CPU-/GPU-Teilursache und keine gepaarte Heat-Pulse-Latenz. Die aktuelle Szene-/Werkzeug-Korrektur ist nicht Gegenstand dieses älteren EXE-Messwerts.
+
+**Manueller 500k-Spieltest**, kein E339-Proof, andere 2560x1369-Auflösung, Fokuswechsel, Menü und Minimize-Phasen: bei physisch 2560x1369 und Fokus ab erstem Play 2226 Play-Zeilen / 24.693s und 2436 spätere Loading-Zeilen / 26.067s. Das sind 4662 beobachtete Play+Loading-Intervalle, 50.760s, p95 13.40ms, p99 20.09ms, max 221.46ms (Frame 6084, elapsed probe 71.769s), elf >33.33ms und eine >100ms. Mehr als die Hälfte dieser ausgewählten Zeit war als `loading` klassifiziert, jedoch nicht automatisch tatsächliche lokale Refinement-/Blockadetime. Play allein p95 14.69ms / p99 19.72ms; später Loading allein p95 12.47ms / p99 23.90ms / max 81.38ms. Separate 1015 Play-Zeilen unfokussiert, 291 Loading-Zeilen unfokussiert 2560x1369, weitere 99 Loading-Zeilen 0x0/minimiert; 781 spätere fokussierte Menüzeilen. Initiales Loading max 1189.98ms. Kein Vergleich mit dem skriptgesteuerten 720p-Paar und keine Video-/HUD-/Werkzeug-Latenz aus diesen Zahlen ableiten. Die große Menge später Loading ist ein konkreter Grund, den E353-Trace mit echten Receipt/Worker/Publish- und sichtbaren Tool/HUD-Witnesses zu messen, nicht nur weitere Avg-FPS-Optimierung.
