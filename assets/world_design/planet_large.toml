@@ -1,0 +1,1142 @@
+# Editorial Large world, bound to the exact selected seed/profile probe.
+# Existing IDs and directions come from the production ForestLayout/Terrain; no extra layout generator.
+version = 1
+size = "large"
+seed = 42
+radius_m = 6250.0
+village_count = 120
+title = "Die Weite der sechs Haine"
+theme = "Wilde Cozy-Welt: sechs Landschaftsräume, lange Waldfahrten, kleine Lichtinseln, eisige Seen und gemächliche Heimkehr"
+
+# Morgenkamm (+X, redaktioneller Kartenraum; keine neue Weltgrenze)
+[[villages]]
+id = 2087
+name = "Heimlicht"
+role = "homebase"
+description = "Heimatbasis im Morgenkamm: vorhandenes Haupthaus und Katze als gefühlter warmer Ausgangspunkt. Freie Zufahrt, wiedererkennbare Silhouette; tatsächlicher Bauplatz und Kollisionen nativ prüfen."
+direction = [0.76883212632381370, -0.29077112325977539, -0.56951673848154094]
+
+[[villages]]
+id = 11409
+name = "Blumenrast"
+role = "junction"
+description = "Morgenkamm, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: ein niedriger blühender Wegsaum, freier Blick auf die Häuser. Tatsächliche trockene Lage 10.1 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 241 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.77033565267009130, -0.55856920004088306, 0.30754419355766138]
+
+[[villages]]
+id = 7521
+name = "Felsrast"
+role = "highland"
+description = "Morgenkamm, ruhiger Wegrand: Gestaltungsidee: eine durch Findlinge gerahmte Zufahrt, freie Silhouette. Tatsächliche trockene Lage 18.9 m über Referenzkugel. Geprüfte See-Probe in 170 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.88361341069270327, 0.46213881819831160, -0.07520008748848495]
+
+[[villages]]
+id = 7735
+name = "Rindenruh"
+role = "lakeside"
+description = "Morgenkamm, stiller letzter Wegabschnitt: Gestaltungsidee: eine helle Holzfassade vor Blattwerk, freie Wegachse. Tatsächliche trockene Lage 6.2 m über Referenzkugel. Geprüfte See-Probe in 103 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.98987341439351484, -0.13246338958964693, -0.05103012733029642]
+
+[[villages]]
+id = 11340
+name = "Sandhain"
+role = "junction"
+description = "Morgenkamm, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: einen Ocker-Kontrast aus niedrigen Trockenpflanzen und warmem Holz. Tatsächliche trockene Lage 13.7 m über Referenzkugel."
+direction = [0.91750046862908086, 0.18078333974473676, 0.35427429223153623]
+
+[[villages]]
+id = 16296
+name = "Buchennest"
+role = "junction"
+description = "Morgenkamm, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: eine lichte Häusergruppe zwischen Birken und breiten Kronen. Tatsächliche trockene Lage 13.0 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 225 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.68812445893476371, -0.25129910793280169, 0.68068604170198510]
+
+[[villages]]
+id = 4422
+name = "Höhenlicht"
+role = "highland"
+description = "Morgenkamm, ruhiger Wegrand: Gestaltungsidee: eine durch Felsformen betonte Häusergruppe bei freier Zufahrt. Tatsächliche trockene Lage 20.0 m über Referenzkugel. Geprüfte See-Probe in 185 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.90562117457525393, 0.09124902703145742, -0.41415444368828153]
+
+[[villages]]
+id = 12528
+name = "Margeritenhof"
+role = "meadow"
+description = "Morgenkamm, stiller letzter Wegabschnitt: Gestaltungsidee: ein offener Dorfplatz für warme Abendmomente. Tatsächliche trockene Lage 8.7 m über Referenzkugel."
+direction = [0.73447803407920798, 0.55894894317091137, 0.38486113909209252]
+
+[[villages]]
+id = 6043
+name = "Zapfenhain"
+role = "forest"
+description = "Morgenkamm, stiller letzter Wegabschnitt: Gestaltungsidee: ein heller Dorfplatz zwischen Kiefern, als Rast für lange Fahrten. Tatsächliche trockene Lage 15.1 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 146 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.84823868405165737, -0.48189024481969389, -0.21971100752108003]
+
+[[villages]]
+id = 11568
+name = "Astgasse"
+role = "forest"
+description = "Morgenkamm, stiller letzter Wegabschnitt: Gestaltungsidee: ein ruhiger Laubwaldplatz mit Wurzelstümpfen am Rand. Tatsächliche trockene Lage 16.6 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 166 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.90282711299925711, -0.21445495016922006, 0.37270937522598530]
+
+[[villages]]
+id = 4198
+name = "Wiesenruhe"
+role = "meadow"
+description = "Morgenkamm, stiller letzter Wegabschnitt: Gestaltungsidee: eine einfache Wiesenstube mit klarer Zufahrt. Tatsächliche trockene Lage 10.0 m über Referenzkugel."
+direction = [0.78852478202007570, 0.47467120969427917, -0.39104464045369780]
+
+[[villages]]
+id = 8523
+name = "Sonnensaum"
+role = "wild"
+description = "Morgenkamm, stiller letzter Wegabschnitt: Gestaltungsidee: einen Ocker-Kontrast aus niedrigen Trockenpflanzen und warmem Holz. Tatsächliche trockene Lage 15.0 m über Referenzkugel."
+direction = [0.98372819483667717, 0.17440269033125039, 0.04315715802267928]
+
+[[villages]]
+id = 8324
+name = "Saumhof"
+role = "meadow"
+description = "Morgenkamm, stiller letzter Wegabschnitt: Gestaltungsidee: eine kleine Lichtung mit niedrigen Gräsern und Blumeninseln. Tatsächliche trockene Lage 5.3 m über Referenzkugel."
+direction = [0.73402352739722398, -0.67887197050984360, 0.01850159137530289]
+
+[[villages]]
+id = 8996
+name = "Eichenhain"
+role = "forest"
+description = "Morgenkamm, stiller letzter Wegabschnitt: Gestaltungsidee: ein Birkenrahmen und niedriger Farn an den Häusern. Tatsächliche trockene Lage 10.5 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 205 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.91570855713984223, -0.39172504901212113, 0.08960649729411081]
+
+[[villages]]
+id = 962
+name = "Blattsaum"
+role = "forest"
+description = "Morgenkamm, stiller letzter Wegabschnitt: Gestaltungsidee: ein ruhiger Laubwaldplatz mit Wurzelstümpfen am Rand. Tatsächliche trockene Lage 6.7 m über Referenzkugel. Geprüfte See-Probe in 203 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.74766376906433196, 0.02639897733131400, -0.66355254684491871]
+
+[[villages]]
+id = 14016
+name = "Erlenlicht"
+role = "forest"
+description = "Morgenkamm, stiller letzter Wegabschnitt: Gestaltungsidee: eine lichte Häusergruppe zwischen Birken und breiten Kronen. Tatsächliche trockene Lage 7.2 m über Referenzkugel. Geprüfte See-Probe in 205 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.81455121060877178, 0.00352182733124087, 0.58008096161487088]
+
+[[villages]]
+id = 2698
+name = "Nadelsteg"
+role = "forest"
+description = "Morgenkamm, stiller letzter Wegabschnitt: Gestaltungsidee: eine ruhige Holzbank-Rast mit Kiefern und Moospolstern. Tatsächliche trockene Lage 8.1 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 236 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.68371464829227402, -0.56978820236288430, -0.45593385941235476]
+
+[[villages]]
+id = 5299
+name = "Dünenrast"
+role = "wild"
+description = "Morgenkamm, stiller letzter Wegabschnitt: Gestaltungsidee: eine luftige trockene Kulisse mit vorhandenen Wüstenfamilien nur nach Habitatregel. Tatsächliche trockene Lage 24.4 m über Referenzkugel."
+direction = [0.92747901746464978, -0.18438914035381179, -0.32524347354311411]
+
+[[villages]]
+id = 14043
+name = "Sonnenruh"
+role = "wild"
+description = "Morgenkamm, stiller letzter Wegabschnitt: Gestaltungsidee: einen warmen, steinigen Wegrand ohne künstliche Wasserfläche. Tatsächliche trockene Lage 9.5 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 145 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.77094603757669933, 0.32758162805013630, 0.54619820954375931]
+
+[[villages]]
+id = 10077
+name = "Steppenwinkel"
+role = "wild"
+description = "Morgenkamm, stiller letzter Wegabschnitt: Gestaltungsidee: eine trockene, helle Häusergruppe mit vorhandenen trockenen Gras- und Steinformen. Tatsächliche trockene Lage 13.9 m über Referenzkugel. Geprüfte See-Probe in 207 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.88809703508228754, 0.41331828857605246, 0.20112595209622519]
+
+# Abendhain (-X, redaktioneller Kartenraum; keine neue Weltgrenze)
+[[villages]]
+id = 30936
+name = "Blatthof"
+role = "junction"
+description = "Abendhain, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: ein ruhiger Laubwaldplatz mit Wurzelstümpfen am Rand. Tatsächliche trockene Lage 12.8 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 96 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.75723312561727452, 0.29223749583493724, 0.58411919973239901]
+
+[[villages]]
+id = 21234
+name = "Wiesenstern"
+role = "junction"
+description = "Abendhain, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: eine kleine Lichtung mit niedrigen Gräsern und Blumeninseln. Tatsächliche trockene Lage 12.9 m über Referenzkugel. Geprüfte See-Probe in 143 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.74825553826676239, 0.58689741601770651, -0.30929770856709693]
+
+[[villages]]
+id = 25881
+name = "Grashof"
+role = "junction"
+description = "Abendhain, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: eine ruhige Rastgruppe zwischen offenen Grasflächen. Tatsächliche trockene Lage 16.2 m über Referenzkugel."
+direction = [-0.85029997537898583, -0.50809589520564480, 0.13721702935740204]
+
+[[villages]]
+id = 24774
+name = "Kräutersaum"
+role = "wetland"
+description = "Abendhain, stiller letzter Wegabschnitt: Gestaltungsidee: ein offener Dorfplatz für warme Abendmomente. Tatsächliche trockene Lage 5.4 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 84 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.99452873561848554, 0.10267666271388134, 0.01923790433067755]
+
+[[villages]]
+id = 21804
+name = "Hainfurt"
+role = "forest"
+description = "Abendhain, stiller letzter Wegabschnitt: Gestaltungsidee: ein Birkenrahmen und niedriger Farn an den Häusern. Tatsächliche trockene Lage 12.4 m über Referenzkugel."
+direction = [-0.91194977342063921, -0.27392299861933850, -0.30547307833168280]
+
+[[villages]]
+id = 29872
+name = "Trockenwacht"
+role = "wild"
+description = "Abendhain, stiller letzter Wegabschnitt: Gestaltungsidee: eine offene trockene Wegnische mit vereinzelten Steinen. Tatsächliche trockene Lage 4.9 m über Referenzkugel. Geprüfte See-Probe in 202 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.82363505892590949, -0.20143137867879815, 0.53014214074309562]
+
+[[villages]]
+id = 26467
+name = "Staubwinkel"
+role = "lakeside"
+description = "Abendhain, ruhiger Wegrand: Gestaltungsidee: eine luftige trockene Kulisse mit vorhandenen Wüstenfamilien nur nach Habitatregel. Tatsächliche trockene Lage 7.3 m über Referenzkugel. Geprüfte See-Probe in 80 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.85744373445746014, 0.47533196490556945, 0.19710343827202723]
+
+[[villages]]
+id = 21069
+name = "Laubpfad"
+role = "forest"
+description = "Abendhain, ruhiger Wegrand: Gestaltungsidee: ein Birkenrahmen und niedriger Farn an den Häusern. Tatsächliche trockene Lage 12.6 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 95 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.90322170792392342, 0.19197838746300849, -0.38384221378333816]
+
+[[villages]]
+id = 27717
+name = "Rotstein"
+role = "wild"
+description = "Abendhain, stiller letzter Wegabschnitt: Gestaltungsidee: einen warmen, steinigen Wegrand ohne künstliche Wasserfläche. Tatsächliche trockene Lage 11.0 m über Referenzkugel. Geprüfte See-Probe in 194 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.93137657738964019, 0.07819791013645572, 0.35555978110614578]
+
+[[villages]]
+id = 31742
+name = "Sonnenanger"
+role = "meadow"
+description = "Abendhain, ruhiger Wegrand: Gestaltungsidee: eine ruhige Rastgruppe zwischen offenen Grasflächen. Tatsächliche trockene Lage 8.5 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 241 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.60687859686302059, 0.59505684931844782, 0.52688301808729165]
+
+[[villages]]
+id = 22417
+name = "Birkenau"
+role = "forest"
+description = "Abendhain, ruhiger Wegrand: Gestaltungsidee: ein Sitzplatz am Waldrand, durch Baumkronen gefasst. Tatsächliche trockene Lage 14.7 m über Referenzkugel. Geprüfte See-Probe in 189 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.79161468242696931, -0.57497141506682925, -0.20677056468969818]
+
+[[villages]]
+id = 25522
+name = "Sandlicht"
+role = "wild"
+description = "Abendhain, stiller letzter Wegabschnitt: Gestaltungsidee: eine trockene, helle Häusergruppe mit vorhandenen trockenen Gras- und Steinformen. Tatsächliche trockene Lage 13.5 m über Referenzkugel."
+direction = [-0.97154321924680376, -0.20818878177949840, 0.11296550038274991]
+
+[[villages]]
+id = 23643
+name = "Honiglicht"
+role = "meadow"
+description = "Abendhain, stiller letzter Wegabschnitt: Gestaltungsidee: ein weiter, sonniger Straßenrand und niedriges Grün. Tatsächliche trockene Lage 9.3 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 183 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.91417614723762153, 0.39195215014390966, -0.10322540297496800]
+
+[[villages]]
+id = 19258
+name = "Birkenstille"
+role = "forest"
+description = "Abendhain, stiller letzter Wegabschnitt: Gestaltungsidee: eine helle Holzfassade vor Blattwerk, freie Wegachse. Tatsächliche trockene Lage 14.6 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 221 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.83680022582222635, -0.07043370028177225, -0.54295900022790677]
+
+[[villages]]
+id = 19229
+name = "Laubanger"
+role = "lakeside"
+description = "Abendhain, ruhiger Wegrand: Gestaltungsidee: ein Birkenrahmen und niedriger Farn an den Häusern. Tatsächliche trockene Lage 5.7 m über Referenzkugel. Geprüfte See-Probe in 94 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.76525308403723369, -0.40905475974628991, -0.49705323749112379]
+
+[[villages]]
+id = 30615
+name = "Baumlicht"
+role = "lakeside"
+description = "Abendhain, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: eine lichte Häusergruppe zwischen Birken und breiten Kronen. Tatsächliche trockene Lage 10.5 m über Referenzkugel. Geprüfte See-Probe in 88 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.71656687714016121, -0.45508788575065046, 0.52860848160864760]
+
+# Frostkrone (+Y, redaktioneller Kartenraum; keine neue Weltgrenze)
+[[villages]]
+id = 38216
+name = "Windkamm"
+role = "wild"
+description = "Frostkrone, stiller letzter Wegabschnitt: Gestaltungsidee: eine helle geschützte Häusergruppe mit Flechtenpolstern. Tatsächliche trockene Lage 7.2 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 96 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.12449104686458995, 0.94173391429483577, -0.31247274107909834]
+
+[[villages]]
+id = 46653
+name = "Nordlichtwacht"
+role = "wetland"
+description = "Frostkrone, ruhiger Wegrand: Gestaltungsidee: eine kleine warme Insel aus Holz und niedrigen Bodendeckern. Tatsächliche trockene Lage 7.1 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 89 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.02973202566821491, 0.82237094812556599, 0.56817429573038791]
+
+[[villages]]
+id = 43108
+name = "Schneefarn"
+role = "wild"
+description = "Frostkrone, ruhiger Wegrand: Gestaltungsidee: eine sparsame Steinmarke am Dorfsaum mit offener Fernsicht. Tatsächliche trockene Lage 7.1 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 149 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.48166240501635138, 0.84916602675082353, 0.21660652484651544]
+
+[[villages]]
+id = 43411
+name = "Glockenwiese"
+role = "meadow"
+description = "Frostkrone, ruhiger Wegrand: Gestaltungsidee: ein weiter, sonniger Straßenrand und niedriges Grün. Tatsächliche trockene Lage 6.5 m über Referenzkugel. Geprüfte See-Probe in 139 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.55541661969728839, 0.79541613108221332, 0.24253980493568669]
+
+[[villages]]
+id = 36978
+name = "Steinheide"
+role = "junction"
+description = "Frostkrone, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: ein warmes Holzmotiv zwischen Flechten und Moosflächen. Tatsächliche trockene Lage 5.8 m über Referenzkugel. Geprüfte See-Probe in 217 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.57798018875211177, 0.73349322809540984, -0.35766826214838843]
+
+[[villages]]
+id = 38693
+name = "Windeck"
+role = "junction"
+description = "Frostkrone, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: einen ruhigen, niedrig bewachsenen Rastplatz im weiten Himmel. Tatsächliche trockene Lage 11.1 m über Referenzkugel. Geprüfte See-Probe in 209 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.36900246569711126, 0.89612327804469827, -0.24657706879569499]
+
+[[villages]]
+id = 42042
+name = "Morgenfrost"
+role = "wild"
+description = "Frostkrone, stiller letzter Wegabschnitt: Gestaltungsidee: eine sparsame Steinmarke am Dorfsaum mit offener Fernsicht. Tatsächliche trockene Lage 7.3 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 92 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.08458110515888530, 0.98786614814162910, 0.13025555652609305]
+
+[[villages]]
+id = 41039
+name = "Frostlicht"
+role = "wild"
+description = "Frostkrone, stiller letzter Wegabschnitt: Gestaltungsidee: eine helle geschützte Häusergruppe mit Flechtenpolstern. Tatsächliche trockene Lage 19.1 m über Referenzkugel."
+direction = [0.23789517545343591, 0.97124610008536982, 0.00932193997720081]
+
+[[villages]]
+id = 34880
+name = "Windruh"
+role = "wild"
+description = "Frostkrone, stiller letzter Wegabschnitt: Gestaltungsidee: eine sparsame Steinmarke am Dorfsaum mit offener Fernsicht. Tatsächliche trockene Lage 6.4 m über Referenzkugel."
+direction = [0.00890245646957028, 0.80255206559270542, -0.59651565635923520]
+
+[[villages]]
+id = 40957
+name = "Tannenkron"
+role = "lakeside"
+description = "Frostkrone, stiller letzter Wegabschnitt: Gestaltungsidee: eine gemütliche Waldkante mit Farn und Beerenbüschen. Tatsächliche trockene Lage 11.3 m über Referenzkugel. Geprüfte See-Probe in 88 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.69338314456406558, 0.72055650992611109, -0.00425803212179904]
+
+[[villages]]
+id = 46115
+name = "Blumenanger"
+role = "meadow"
+description = "Frostkrone, stiller letzter Wegabschnitt: Gestaltungsidee: eine ruhige Rastgruppe zwischen offenen Grasflächen. Tatsächliche trockene Lage 8.4 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 200 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.34929684732954042, 0.79104628392132192, 0.50223250506106354]
+
+[[villages]]
+id = 40204
+name = "Waldsaat"
+role = "wetland"
+description = "Frostkrone, stiller letzter Wegabschnitt: Gestaltungsidee: ein schmaler Wipfelrahmen mit freier Sicht auf den Dorfmittelpunkt. Tatsächliche trockene Lage 7.2 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 50 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.62770894031070967, 0.77542952287121625, -0.06848752670175524]
+
+[[villages]]
+id = 44108
+name = "Schneestille"
+role = "wild"
+description = "Frostkrone, stiller letzter Wegabschnitt: Gestaltungsidee: ein warmes Holzmotiv zwischen Flechten und Moosflächen. Tatsächliche trockene Lage 11.8 m über Referenzkugel. Geprüfte See-Probe in 202 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.17688238051675448, 0.92009254909494465, 0.34948866156528291]
+
+[[villages]]
+id = 41253
+name = "Windsaum"
+role = "wild"
+description = "Frostkrone, stiller letzter Wegabschnitt: Gestaltungsidee: eine kleine warme Insel aus Holz und niedrigen Bodendeckern. Tatsächliche trockene Lage 10.2 m über Referenzkugel. Geprüfte See-Probe in 192 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.38433771203668698, 0.92241583693299400, 0.03786220914855189]
+
+[[villages]]
+id = 39649
+name = "Frostwacht"
+role = "wild"
+description = "Frostkrone, stiller letzter Wegabschnitt: Gestaltungsidee: eine ruhige Windschutzkulisse und wenig hohes Grün. Tatsächliche trockene Lage 12.8 m über Referenzkugel. Geprüfte See-Probe in 201 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.46174052320985365, 0.87595437668293896, -0.13964103693361321]
+
+[[villages]]
+id = 36186
+name = "Silberkamm"
+role = "wild"
+description = "Frostkrone, stiller letzter Wegabschnitt: Gestaltungsidee: ein warmes Holzmotiv zwischen Flechten und Moosflächen. Tatsächliche trockene Lage 11.6 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 184 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.33381558268159289, 0.81458896049349638, -0.47435427920603140]
+
+[[villages]]
+id = 32888
+name = "Kräuterhain"
+role = "meadow"
+description = "Frostkrone, stiller letzter Wegabschnitt: Gestaltungsidee: ein offener Dorfplatz für warme Abendmomente. Tatsächliche trockene Lage 5.9 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 202 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.53102393090622890, 0.60068650786589672, -0.59765316369343391]
+
+[[villages]]
+id = 39609
+name = "Heidewinkel"
+role = "wild"
+description = "Frostkrone, stiller letzter Wegabschnitt: Gestaltungsidee: einen ruhigen, niedrig bewachsenen Rastplatz im weiten Himmel. Tatsächliche trockene Lage 5.2 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 122 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.10349821951126371, 0.98084991587513870, -0.16498957871857181]
+
+[[villages]]
+id = 36269
+name = "Kaltlicht"
+role = "wild"
+description = "Frostkrone, ruhiger Wegrand: Gestaltungsidee: eine kleine warme Insel aus Holz und niedrigen Bodendeckern. Tatsächliche trockene Lage 19.3 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 235 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.24318224595442151, 0.84353890326257197, -0.47885750900987273]
+
+# Sternensaum (-Y, redaktioneller Kartenraum; keine neue Weltgrenze)
+[[villages]]
+id = 60731
+name = "Frostsaum"
+role = "junction"
+description = "Sternensaum, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: einen ruhigen, niedrig bewachsenen Rastplatz im weiten Himmel. Tatsächliche trockene Lage 7.3 m über Referenzkugel."
+direction = [-0.06900024302034054, -0.92311168991584580, 0.37829059518291636]
+
+[[villages]]
+id = 52290
+name = "Sonnenwies"
+role = "junction"
+description = "Sternensaum, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: ein weiter, sonniger Straßenrand und niedriges Grün. Tatsächliche trockene Lage 7.0 m über Referenzkugel. Geprüfte See-Probe in 166 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.03578229720976932, -0.85207037219396242, -0.52220274610119999]
+
+[[villages]]
+id = 53264
+name = "Sommerhalde"
+role = "meadow"
+description = "Sternensaum, ruhiger Wegrand: Gestaltungsidee: eine ruhige Rastgruppe zwischen offenen Grasflächen. Tatsächliche trockene Lage 5.4 m über Referenzkugel. Geprüfte See-Probe in 201 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.55489692748865660, -0.74710669253767770, -0.36595216877217795]
+
+[[villages]]
+id = 55022
+name = "Silberheide"
+role = "wild"
+description = "Sternensaum, stiller letzter Wegabschnitt: Gestaltungsidee: eine ruhige Windschutzkulisse und wenig hohes Grün. Tatsächliche trockene Lage 7.5 m über Referenzkugel."
+direction = [0.57015602751018113, -0.78934301154304920, -0.22772728080306692]
+
+[[villages]]
+id = 59613
+name = "Flechtenruh"
+role = "wild"
+description = "Sternensaum, ruhiger Wegrand: Gestaltungsidee: eine helle geschützte Häusergruppe mit Flechtenpolstern. Tatsächliche trockene Lage 7.3 m über Referenzkugel."
+direction = [0.40299647573915831, -0.88314101656065924, 0.24011619147825772]
+
+[[villages]]
+id = 58650
+name = "Polarruhe"
+role = "junction"
+description = "Sternensaum, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: eine kleine warme Insel aus Holz und niedrigen Bodendeckern. Tatsächliche trockene Lage 19.6 m über Referenzkugel."
+direction = [-0.49930385112112491, -0.85444849011065871, 0.14357382074469241]
+
+[[villages]]
+id = 56636
+name = "Grauheide"
+role = "wild"
+description = "Sternensaum, stiller letzter Wegabschnitt: Gestaltungsidee: eine ruhige Windschutzkulisse und wenig hohes Grün. Tatsächliche trockene Lage 7.2 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 101 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.05218907159641610, -0.99526120770636828, -0.08204528774259545]
+
+[[villages]]
+id = 55121
+name = "Schneekron"
+role = "wild"
+description = "Sternensaum, ruhiger Wegrand: Gestaltungsidee: ein warmes Holzmotiv zwischen Flechten und Moosflächen. Tatsächliche trockene Lage 11.2 m über Referenzkugel. Geprüfte See-Probe in 216 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.25456277538509020, -0.93386071865309284, -0.25120101820050250]
+
+[[villages]]
+id = 62801
+name = "Silberrast"
+role = "wild"
+description = "Sternensaum, stiller letzter Wegabschnitt: Gestaltungsidee: einen ruhigen, niedrig bewachsenen Rastplatz im weiten Himmel. Tatsächliche trockene Lage 12.3 m über Referenzkugel. Geprüfte See-Probe in 170 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.22094177008657953, -0.81424703356425787, 0.53683004998119754]
+
+[[villages]]
+id = 54062
+name = "Flechtenwacht"
+role = "wild"
+description = "Sternensaum, stiller letzter Wegabschnitt: Gestaltungsidee: eine kleine warme Insel aus Holz und niedrigen Bodendeckern. Tatsächliche trockene Lage 8.4 m über Referenzkugel."
+direction = [-0.24853680563444389, -0.90076509036117103, -0.35616247448553351]
+
+[[villages]]
+id = 63474
+name = "Graswinkel"
+role = "meadow"
+description = "Sternensaum, stiller letzter Wegabschnitt: Gestaltungsidee: ein weiter, sonniger Straßenrand und niedriges Grün. Tatsächliche trockene Lage 8.5 m über Referenzkugel."
+direction = [0.53308689656580621, -0.67941013464371691, 0.50420256807482022]
+
+[[villages]]
+id = 61696
+name = "Grünwies"
+role = "meadow"
+description = "Sternensaum, ruhiger Wegrand: Gestaltungsidee: ein niedriger blühender Wegsaum, freier Blick auf die Häuser. Tatsächliche trockene Lage 7.6 m über Referenzkugel."
+direction = [-0.65810430512725204, -0.66390176338471230, 0.35515232245847200]
+
+[[villages]]
+id = 61987
+name = "Eisheide"
+role = "wild"
+description = "Sternensaum, stiller letzter Wegabschnitt: Gestaltungsidee: eine ruhige Windschutzkulisse und wenig hohes Grün. Tatsächliche trockene Lage 14.8 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 124 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.35828908257222530, -0.81247386674386501, 0.45990776158684854]
+
+[[villages]]
+id = 58441
+name = "Silberanger"
+role = "wild"
+description = "Sternensaum, stiller letzter Wegabschnitt: Gestaltungsidee: eine helle geschützte Häusergruppe mit Flechtenpolstern. Tatsächliche trockene Lage 12.1 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 213 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.14699558999885487, -0.98039801030777518, 0.13119465654303145]
+
+[[villages]]
+id = 56097
+name = "Polarlicht"
+role = "wild"
+description = "Sternensaum, stiller letzter Wegabschnitt: Gestaltungsidee: einen ruhigen, niedrig bewachsenen Rastplatz im weiten Himmel. Tatsächliche trockene Lage 4.8 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 138 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.42563431011976194, -0.89550534840141338, -0.13002155603336515]
+
+[[villages]]
+id = 50977
+name = "Flechtenhain"
+role = "wild"
+description = "Sternensaum, stiller letzter Wegabschnitt: Gestaltungsidee: eine sparsame Steinmarke am Dorfsaum mit offener Fernsicht. Tatsächliche trockene Lage 8.6 m über Referenzkugel. Geprüfte See-Probe in 203 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.35549798210656347, -0.74084893402614627, -0.56988072582820715]
+
+[[villages]]
+id = 58545
+name = "Schneebogen"
+role = "wild"
+description = "Sternensaum, stiller letzter Wegabschnitt: Gestaltungsidee: eine helle geschützte Häusergruppe mit Flechtenpolstern. Tatsächliche trockene Lage 8.4 m über Referenzkugel."
+direction = [-0.21703078385376390, -0.96557205179423666, 0.14341635769217140]
+
+[[villages]]
+id = 57218
+name = "Wiesenkranz"
+role = "wetland"
+description = "Sternensaum, ruhiger Wegrand: Gestaltungsidee: ein niedriger blühender Wegsaum, freier Blick auf die Häuser. Tatsächliche trockene Lage 4.6 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 72 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.69140702551116773, -0.72245749688339500, -0.00338973019259313]
+
+[[villages]]
+id = 52571
+name = "Silberwinkel"
+role = "wild"
+description = "Sternensaum, ruhiger Wegrand: Gestaltungsidee: eine sparsame Steinmarke am Dorfsaum mit offener Fernsicht. Tatsächliche trockene Lage 5.9 m über Referenzkugel. Geprüfte See-Probe in 185 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.34783577072570765, -0.80847559896283760, -0.47473938375211056]
+
+[[villages]]
+id = 57182
+name = "Frostheide"
+role = "lakeside"
+description = "Sternensaum, ruhiger Wegrand: Gestaltungsidee: eine ruhige Windschutzkulisse und wenig hohes Grün. Tatsächliche trockene Lage 7.4 m über Referenzkugel. Geprüfte See-Probe in 108 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.43105925868363859, -0.90200084951641890, -0.02413261226578295]
+
+# Lichtungsgürtel (+Z, redaktioneller Kartenraum; keine neue Weltgrenze)
+[[villages]]
+id = 76147
+name = "Bergfenster"
+role = "highland"
+description = "Lichtungsgürtel, ruhiger Wegrand: Gestaltungsidee: ein offener steingesäumter Ruheplatz. Tatsächliche trockene Lage 16.8 m über Referenzkugel."
+direction = [0.60916867140670006, 0.22212181982947274, 0.76129851368056600]
+
+[[villages]]
+id = 71734
+name = "Goldweide"
+role = "junction"
+description = "Lichtungsgürtel, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: eine einfache Wiesenstube mit klarer Zufahrt. Tatsächliche trockene Lage 5.6 m über Referenzkugel."
+direction = [-0.13840751911835028, -0.22967590012061070, 0.96337549250294441]
+
+[[villages]]
+id = 67420
+name = "Blütenwinkel"
+role = "junction"
+description = "Lichtungsgürtel, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: ein niedriger blühender Wegsaum, freier Blick auf die Häuser. Tatsächliche trockene Lage 4.1 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 224 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.33101441532591747, -0.57680241188565384, 0.74681218153517936]
+
+[[villages]]
+id = 66061
+name = "Erlenhain"
+role = "junction"
+description = "Lichtungsgürtel, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: ein Sitzplatz am Waldrand, durch Baumkronen gefasst. Tatsächliche trockene Lage 12.7 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 168 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.50146356239081047, -0.58772400336879727, 0.63491321569051618]
+
+[[villages]]
+id = 76739
+name = "Blattgold"
+role = "junction"
+description = "Lichtungsgürtel, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: ein von Blütensträuchern und Farn eingerahmter Dorfplatz. Tatsächliche trockene Lage 15.5 m über Referenzkugel."
+direction = [0.04692447270433490, 0.34402832950234624, 0.93778601096478587]
+
+[[villages]]
+id = 79392
+name = "Waldwinkel"
+role = "wetland"
+description = "Lichtungsgürtel, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: ein Sitzplatz am Waldrand, durch Baumkronen gefasst. Tatsächliche trockene Lage 8.5 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 85 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.37196663721520401, 0.52893239546568638, 0.76280491727947275]
+
+[[villages]]
+id = 81896
+name = "Haselsteg"
+role = "forest"
+description = "Lichtungsgürtel, stiller letzter Wegabschnitt: Gestaltungsidee: ein von Blütensträuchern und Farn eingerahmter Dorfplatz. Tatsächliche trockene Lage 7.8 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 202 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.40750923354628948, 0.64285824352348542, 0.64859039717560929]
+
+[[villages]]
+id = 73044
+name = "Eichenruhe"
+role = "forest"
+description = "Lichtungsgürtel, ruhiger Wegrand: Gestaltungsidee: eine helle Holzfassade vor Blattwerk, freie Wegachse. Tatsächliche trockene Lage 12.8 m über Referenzkugel. Geprüfte See-Probe in 166 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.30079712978906081, -0.07981273296452558, 0.95034257737270522]
+
+[[villages]]
+id = 74397
+name = "Bernsteinpfad"
+role = "wild"
+description = "Lichtungsgürtel, ruhiger Wegrand: Gestaltungsidee: einen kleinen Rastplatz mit saisonal schützendem Holz und niedrigem Grün. Tatsächliche trockene Lage 20.4 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 197 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.47481208103427242, 0.07661511509022989, 0.87674603611514212]
+
+[[villages]]
+id = 67256
+name = "Harzbrunn"
+role = "forest"
+description = "Lichtungsgürtel, ruhiger Wegrand: Gestaltungsidee: ein vom Wald eingehegter Blockhausplatz, mit Totholz am äußeren Saum. Tatsächliche trockene Lage 13.0 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 203 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.09342294269450931, -0.61601263630391467, 0.78217682507998110]
+
+[[villages]]
+id = 70933
+name = "Blätterdach"
+role = "lakeside"
+description = "Lichtungsgürtel, stiller letzter Wegabschnitt: Gestaltungsidee: eine lichte Häusergruppe zwischen Birken und breiten Kronen. Tatsächliche trockene Lage 5.6 m über Referenzkugel. Geprüfte See-Probe in 85 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.53275522725174917, -0.26965486300898261, 0.80215841496025209]
+
+[[villages]]
+id = 70217
+name = "Kieselruh"
+role = "lakeside"
+description = "Lichtungsgürtel, stiller letzter Wegabschnitt: Gestaltungsidee: eine offene trockene Wegnische mit vereinzelten Steinen. Tatsächliche trockene Lage 8.0 m über Referenzkugel. Geprüfte See-Probe in 90 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.13193145676016155, -0.38783749767456033, 0.91223690240785427]
+
+[[villages]]
+id = 77530
+name = "Zweiglicht"
+role = "forest"
+description = "Lichtungsgürtel, stiller letzter Wegabschnitt: Gestaltungsidee: ein Sitzplatz am Waldrand, durch Baumkronen gefasst. Tatsächliche trockene Lage 16.0 m über Referenzkugel."
+direction = [0.35497590710248750, 0.38958389451303732, 0.84983321570342318]
+
+[[villages]]
+id = 80329
+name = "Wiesenbogen"
+role = "meadow"
+description = "Lichtungsgürtel, ruhiger Wegrand: Gestaltungsidee: eine einfache Wiesenstube mit klarer Zufahrt. Tatsächliche trockene Lage 11.3 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 99 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.11860254656151514, 0.62204989774547836, 0.77394273732877905]
+
+[[villages]]
+id = 74550
+name = "Laubgarten"
+role = "forest"
+description = "Lichtungsgürtel, stiller letzter Wegabschnitt: Gestaltungsidee: ein von Blütensträuchern und Farn eingerahmter Dorfplatz. Tatsächliche trockene Lage 8.3 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 205 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.14300176784893975, 0.09752142098714121, 0.98490612082610529]
+
+[[villages]]
+id = 73856
+name = "Buchenbogen"
+role = "wetland"
+description = "Lichtungsgürtel, stiller letzter Wegabschnitt: Gestaltungsidee: ein Sitzplatz am Waldrand, durch Baumkronen gefasst. Tatsächliche trockene Lage 11.1 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 87 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.70467832806677111, 0.01664276428201115, 0.70933170826495096]
+
+[[villages]]
+id = 70752
+name = "Kieshang"
+role = "highland"
+description = "Lichtungsgürtel, stiller letzter Wegabschnitt: Gestaltungsidee: ein klarer Dorfplatz mit Steinmarken statt hoher Vegetation. Tatsächliche trockene Lage 18.3 m über Referenzkugel."
+direction = [0.43293368643169894, -0.30864948934376407, 0.84693796459982407]
+
+[[villages]]
+id = 73323
+name = "Hainwacht"
+role = "lakeside"
+description = "Lichtungsgürtel, stiller letzter Wegabschnitt: Gestaltungsidee: ein von Blütensträuchern und Farn eingerahmter Dorfplatz. Tatsächliche trockene Lage 6.0 m über Referenzkugel. Geprüfte See-Probe in 99 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.56023795523975450, -0.04883042610600283, 0.82689117965732661]
+
+[[villages]]
+id = 77073
+name = "Ockerlicht"
+role = "wild"
+description = "Lichtungsgürtel, ruhiger Wegrand: Gestaltungsidee: einen Ocker-Kontrast aus niedrigen Trockenpflanzen und warmem Holz. Tatsächliche trockene Lage 17.9 m über Referenzkugel. Geprüfte See-Probe in 172 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.55578506795830829, 0.31673045768546093, 0.76862525030663487]
+
+[[villages]]
+id = 68902
+name = "Trockenhain"
+role = "wild"
+description = "Lichtungsgürtel, ruhiger Wegrand: Gestaltungsidee: eine offene trockene Wegnische mit vereinzelten Steinen. Tatsächliche trockene Lage 8.5 m über Referenzkugel."
+direction = [-0.32795881006465172, -0.47745534797995609, 0.81515606455838663]
+
+[[villages]]
+id = 76587
+name = "Sandbogen"
+role = "lakeside"
+description = "Lichtungsgürtel, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: einen kleinen Rastplatz mit saisonal schützendem Holz und niedrigem Grün. Tatsächliche trockene Lage 7.9 m über Referenzkugel. Geprüfte See-Probe in 89 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.29026875003013042, 0.31356785306153762, 0.90411241241469731]
+
+[[villages]]
+id = 78774
+name = "Himmelsgarten"
+role = "junction"
+description = "Lichtungsgürtel, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: eine ruhige Rastgruppe zwischen offenen Grasflächen. Tatsächliche trockene Lage 9.0 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 221 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.12174518548747074, 0.52264286179579578, 0.84381428574332773]
+
+# Wipfelbogen (-Z, redaktioneller Kartenraum; keine neue Weltgrenze)
+[[villages]]
+id = 87303
+name = "Steinrücken"
+role = "junction"
+description = "Wipfelbogen, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: eine Stein- und Holzhäusergruppe, kleine Bergblumen am Rand. Tatsächliche trockene Lage 19.4 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 246 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.64253548540413208, -0.24418672260740226, -0.72630640538186919]
+
+[[villages]]
+id = 92486
+name = "Kleegarten"
+role = "junction"
+description = "Wipfelbogen, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: ein offener Dorfplatz für warme Abendmomente. Tatsächliche trockene Lage 8.8 m über Referenzkugel."
+direction = [0.09764501303467302, 0.28022479854687993, -0.95495524173063684]
+
+[[villages]]
+id = 86861
+name = "Wiesengrund"
+role = "wetland"
+description = "Wipfelbogen, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: eine kleine Lichtung mit niedrigen Gräsern und Blumeninseln. Tatsächliche trockene Lage 6.4 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 70 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.18845147018781008, -0.36125433995294709, -0.91322579094614575]
+
+[[villages]]
+id = 94463
+name = "Buchenrast"
+role = "forest"
+description = "Wipfelbogen, ruhiger Wegrand: Gestaltungsidee: eine lichte Häusergruppe zwischen Birken und breiten Kronen. Tatsächliche trockene Lage 9.2 m über Referenzkugel. Geprüfte See-Probe in 235 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.66042083587215827, 0.34732306928799395, -0.66574094442679976]
+
+[[villages]]
+id = 98085
+name = "Kleeanger"
+role = "junction"
+description = "Wipfelbogen, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: eine einfache Wiesenstube mit klarer Zufahrt. Tatsächliche trockene Lage 7.8 m über Referenzkugel. Geprüfte See-Probe in 228 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.28268714656444305, 0.67132536673970811, -0.68513519041065851]
+
+[[villages]]
+id = 93190
+name = "Sonnensteppe"
+role = "wild"
+description = "Wipfelbogen, stiller letzter Wegabschnitt: Gestaltungsidee: eine trockene, helle Häusergruppe mit vorhandenen trockenen Gras- und Steinformen. Tatsächliche trockene Lage 9.4 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 212 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.64152014388684231, 0.27707122919719623, -0.71532051483133052]
+
+[[villages]]
+id = 84137
+name = "Wiesenlicht"
+role = "junction"
+description = "Wipfelbogen, Wegknoten mit mehreren Anschlüssen: Gestaltungsidee: eine kleine Lichtung mit niedrigen Gräsern und Blumeninseln. Tatsächliche trockene Lage 14.4 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 244 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.27248851388970052, -0.56515474498554685, -0.77868486823522132]
+
+[[villages]]
+id = 89136
+name = "Lichtgehölz"
+role = "forest"
+description = "Wipfelbogen, stiller letzter Wegabschnitt: Gestaltungsidee: ein ruhiger Laubwaldplatz mit Wurzelstümpfen am Rand. Tatsächliche trockene Lage 15.9 m über Referenzkugel."
+direction = [-0.23505536945743616, -0.11486935639897887, -0.96517045346908170]
+
+[[villages]]
+id = 97497
+name = "Fichtenruh"
+role = "lakeside"
+description = "Wipfelbogen, ruhiger Wegrand: Gestaltungsidee: eine ruhige Holzbank-Rast mit Kiefern und Moospolstern. Tatsächliche trockene Lage 7.4 m über Referenzkugel. Geprüfte See-Probe in 90 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.28316475885641007, 0.64255476038924009, -0.71199796294857298]
+
+[[villages]]
+id = 82156
+name = "Kiefernwinkel"
+role = "forest"
+description = "Wipfelbogen, ruhiger Wegrand: Gestaltungsidee: Schutz durch hohe Kiefern am Weg, eine kleine offene Sitznische. Tatsächliche trockene Lage 6.5 m über Referenzkugel. Geprüfte See-Probe in 201 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.44782775694620913, -0.62420862812971367, -0.64016707872003842]
+
+[[villages]]
+id = 89829
+name = "Kammwacht"
+role = "highland"
+description = "Wipfelbogen, stiller letzter Wegabschnitt: Gestaltungsidee: eine ruhige Höhenrast mit niedrigen Polstern. Tatsächliche trockene Lage 19.1 m über Referenzkugel."
+direction = [0.50355304425954284, -0.03005783655443698, -0.86344128814796306]
+
+[[villages]]
+id = 92587
+name = "Himmelswiese"
+role = "meadow"
+description = "Wipfelbogen, stiller letzter Wegabschnitt: Gestaltungsidee: ein niedriger blühender Wegsaum, freier Blick auf die Häuser. Tatsächliche trockene Lage 9.0 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 135 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.29644031710832819, 0.27634183882810898, -0.91419818776117334]
+
+[[villages]]
+id = 89670
+name = "Blütenrast"
+role = "meadow"
+description = "Wipfelbogen, stiller letzter Wegabschnitt: Gestaltungsidee: eine kleine Lichtung mit niedrigen Gräsern und Blumeninseln. Tatsächliche trockene Lage 5.9 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 164 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.10217731382641813, -0.05575451339340469, -0.99320251246937674]
+
+[[villages]]
+id = 82950
+name = "Kleebogen"
+role = "meadow"
+description = "Wipfelbogen, ruhiger Wegrand: Gestaltungsidee: ein offener Dorfplatz für warme Abendmomente. Tatsächliche trockene Lage 10.7 m über Referenzkugel."
+direction = [-0.56061091114997708, -0.54352400518031441, -0.62473759458859390]
+
+[[villages]]
+id = 83398
+name = "Eichelruh"
+role = "forest"
+description = "Wipfelbogen, stiller letzter Wegabschnitt: Gestaltungsidee: ein von Blütensträuchern und Farn eingerahmter Dorfplatz. Tatsächliche trockene Lage 10.8 m über Referenzkugel. Geprüfte See-Probe in 155 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.07873047796888052, -0.63314056315059275, -0.77002242768126039]
+
+[[villages]]
+id = 92766
+name = "Haselanger"
+role = "forest"
+description = "Wipfelbogen, stiller letzter Wegabschnitt: Gestaltungsidee: eine helle Holzfassade vor Blattwerk, freie Wegachse. Tatsächliche trockene Lage 15.6 m über Referenzkugel. Geprüfte See-Probe in 234 m Luftlinie, kein behaupteter Uferpfad."
+direction = [0.41600475003129039, 0.28027172623170782, -0.86509410322028091]
+
+[[villages]]
+id = 98176
+name = "Buchengang"
+role = "forest"
+description = "Wipfelbogen, ruhiger Wegrand: Gestaltungsidee: ein Birkenrahmen und niedriger Farn an den Häusern. Tatsächliche trockene Lage 8.1 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 105 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.57553096885524335, 0.57713607076609286, -0.57937730341222393]
+
+[[villages]]
+id = 95679
+name = "Laubwind"
+role = "lakeside"
+description = "Wipfelbogen, stiller letzter Wegabschnitt: Gestaltungsidee: ein ruhiger Laubwaldplatz mit Wurzelstümpfen am Rand. Tatsächliche trockene Lage 6.9 m über Referenzkugel. Geprüfte See-Probe in 115 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.00463152427200806, 0.56111152604120906, -0.82772725237642353]
+
+[[villages]]
+id = 90265
+name = "Hainblick"
+role = "forest"
+description = "Wipfelbogen, stiller letzter Wegabschnitt: Gestaltungsidee: eine lichte Häusergruppe zwischen Birken und breiten Kronen. Tatsächliche trockene Lage 6.1 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 94 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.51420408833956710, 0.01763158543053257, -0.85748660790130160]
+
+[[villages]]
+id = 86629
+name = "Ockerhain"
+role = "wild"
+description = "Wipfelbogen, stiller letzter Wegabschnitt: Gestaltungsidee: einen kleinen Rastplatz mit saisonal schützendem Holz und niedrigem Grün. Tatsächliche trockene Lage 13.5 m über Referenzkugel."
+direction = [0.47675638966759926, -0.34797743728513625, -0.80722676371115520]
+
+[[villages]]
+id = 86585
+name = "Rindenhof"
+role = "forest"
+description = "Wipfelbogen, stiller letzter Wegabschnitt: Gestaltungsidee: eine helle Holzfassade vor Blattwerk, freie Wegachse. Tatsächliche trockene Lage 11.7 m über Referenzkugel."
+direction = [-0.08941678116992548, -0.39572610242644546, -0.91400519205504749]
+
+[[villages]]
+id = 86816
+name = "Haselnest"
+role = "forest"
+description = "Wipfelbogen, ruhiger Wegrand: Gestaltungsidee: ein ruhiger Laubwaldplatz mit Wurzelstümpfen am Rand. Tatsächliche trockene Lage 7.1 m über Referenzkugel. Geprüfte See-Probe in 208 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.41367782454193147, -0.33694571005072621, -0.84577671164478574]
+
+[[villages]]
+id = 95004
+name = "Birkenrast"
+role = "forest"
+description = "Wipfelbogen, ruhiger Wegrand: Gestaltungsidee: ein Sitzplatz am Waldrand, durch Baumkronen gefasst. Tatsächliche trockene Lage 5.5 m über Referenzkugel. Geprüfte Feuchtgebiet-Probe in 94 m Luftlinie, kein behaupteter Uferpfad."
+direction = [-0.43016704468134570, 0.46651118022080335, -0.77286715054989252]
+
+[[landmarks]]
+name = "Morgenkamm – Morgensteg"
+kind = "lake_waypoint"
+description = "Tatsächlicher Landweg 56629143811072, entlang bestehender Wege rund 1002 m bis Graswinkel. Seeprobe 80 m seitlich. Heller Wegmarker, keine neue Brücke; Uferzugang und Sichtlinie separat abnehmen."
+direction = [0.64968732968213427, -0.64144609203219383, 0.40798686825328573]
+village_id = 63474
+
+[[landmarks]]
+name = "Morgenkamm – Sonnenbecken"
+kind = "lake"
+description = "Echte Wasserprobe (Lake), 80 m von der Wegmarke. Auftauen, mögliche Angelstimmung und Uferpflanzen nach tatsächlichem Ufer; keine neue Straße behauptet."
+direction = [0.64663074762259054, -0.65009326103403708, 0.39905817644446406]
+village_id = 63474
+
+[[landmarks]]
+name = "Morgenkamm – Harzgabel"
+kind = "road_junction"
+description = "Tatsächlicher Landweg 10728828308035, entlang bestehender Wege rund 876 m bis Blattsaum. Rast in der Nähe eines echten Graph-Knotens; vorhandener Wegweiser am sicheren Rand, Position nativ ermitteln."
+direction = [0.82406762796977662, 0.03923604450224170, -0.56513102670450144]
+village_id = 962
+
+[[landmarks]]
+name = "Morgenkamm – Morgenfenster"
+kind = "highland_rest"
+description = "Tatsächlicher Landweg 65425236835328, entlang bestehender Wege rund 2003 m bis Blumenrast. Tatsächliche Höhe 23.4 m. Niedrige Vegetation, Steinrahmen, möglicher Blickpunkt erst nach Sichtprüfung."
+direction = [0.60429770230930480, -0.59445799349171613, 0.53051294136665295]
+village_id = 11409
+
+[[landmarks]]
+name = "Morgenkamm – Kronenbank"
+kind = "forest_rest"
+description = "Tatsächlicher Landweg 23398981834185, entlang bestehender Wege rund 2714 m bis Höhenlicht. Stiller Zwischenhalt im vorhandenen Wald-/Wiesenhabitat: vorhandene Bank und gegebenenfalls Vogelhaus am Waldrand, kein zusätzliches Dorf oder Gebäude."
+direction = [0.94240840783681390, 0.13355973015765427, -0.30664016586007781]
+village_id = 4422
+
+[[landmarks]]
+name = "Morgenkamm – Erstes Fernlicht"
+kind = "wild_route"
+description = "Tatsächlicher Landweg 42876658558847, entlang bestehender Wege rund 2520 m bis Felsrast. Einsamer Zwischenhalt mit einem einzigen Merkzeichen; der lange unbebaute Abschnitt bleibt bewusst erhalten."
+direction = [0.69873585209892886, 0.69828274914283528, 0.15546514477884804]
+village_id = 7521
+
+[[landmarks]]
+name = "Abendhain – Abendsteg"
+kind = "lake_waypoint"
+description = "Tatsächlicher Landweg 74423193322545, entlang bestehender Wege rund 1008 m bis Steinrücken. Seeprobe 80 m seitlich. Heller Wegmarker, keine neue Brücke; Uferzugang und Sichtlinie separat abnehmen."
+direction = [-0.74150101491593956, -0.17428232756450160, -0.64792122605864011]
+village_id = 87303
+
+[[landmarks]]
+name = "Abendhain – Abendspiegel"
+kind = "lake"
+description = "Echte Wasserprobe (Lake), 80 m von der Wegmarke. Auftauen, mögliche Angelstimmung und Uferpflanzen nach tatsächlichem Ufer; keine neue Straße behauptet."
+direction = [-0.73847577979346568, -0.16351851895777442, -0.65415228855083030]
+village_id = 87303
+
+[[landmarks]]
+name = "Abendhain – Wurzelpfad"
+kind = "trail_rest"
+description = "Tatsächlicher Fußpfad 128256313423141, entlang bestehender Wege rund 950 m bis Trockenwacht. Kleine stille Rast mit vorhandener Bank nur neben dem Pfad; niedrige Vegetation, freie Achse. Keine zweite Straße."
+direction = [-0.79206328620057764, -0.32029374937589111, 0.51966110568703883]
+village_id = 29872
+
+[[landmarks]]
+name = "Abendhain – Rindenkreuz"
+kind = "road_junction"
+description = "Tatsächlicher Landweg 108061377192521, entlang bestehender Wege rund 869 m bis Kräutersaum. Rast in der Nähe eines echten Graph-Knotens; vorhandener Wegweiser am sicheren Rand, Position nativ ermitteln."
+direction = [-0.98789312384444228, 0.13788484152510516, 0.07109814581594955]
+village_id = 24774
+
+[[landmarks]]
+name = "Abendhain – Abendkamm"
+kind = "highland_rest"
+description = "Tatsächlicher Landweg 112996294616902, entlang bestehender Wege rund 1034 m bis Rotstein. Tatsächliche Höhe 21.4 m. Niedrige Vegetation, Steinrahmen, möglicher Blickpunkt erst nach Sichtprüfung."
+direction = [-0.97266365082875816, 0.09154936318895651, 0.21341072244891635]
+village_id = 27717
+
+[[landmarks]]
+name = "Abendhain – Moosbank"
+kind = "forest_rest"
+description = "Tatsächlicher Landweg 92066918978621, entlang bestehender Wege rund 3200 m bis Kräutersaum. Stiller Zwischenhalt im vorhandenen Wald-/Wiesenhabitat: vorhandene Bank und gegebenenfalls Vogelhaus am Waldrand, kein zusätzliches Dorf oder Gebäude."
+direction = [-0.93474340298552261, -0.04330579576282150, -0.35267460729175543]
+village_id = 24774
+
+[[landmarks]]
+name = "Abendhain – Letzte Laterne"
+kind = "wild_route"
+description = "Tatsächlicher Landweg 77313706313426, entlang bestehender Wege rund 3276 m bis Steinrücken. Einsamer Zwischenhalt mit einem einzigen Merkzeichen; der lange unbebaute Abschnitt bleibt bewusst erhalten."
+direction = [-0.76428241231207217, 0.21635213184300509, -0.60750650142811369]
+village_id = 87303
+
+[[landmarks]]
+name = "Frostkrone – Eiswegmarke"
+kind = "lake_waypoint"
+description = "Tatsächlicher Landweg 176505976037639, entlang bestehender Wege rund 983 m bis Waldsaat. Seeprobe 80 m seitlich. Heller Wegmarker, keine neue Brücke; Uferzugang und Sichtlinie separat abnehmen."
+direction = [-0.65695014306618960, 0.75358472392309350, 0.02294718708399594]
+village_id = 40204
+
+[[landmarks]]
+name = "Frostkrone – Silberbecken"
+kind = "lake"
+description = "Echte Wasserprobe (Lake), 80 m von der Wegmarke. Auftauen, mögliche Angelstimmung und Uferpflanzen nach tatsächlichem Ufer; keine neue Straße behauptet."
+direction = [-0.64817126083626109, 0.76095572822493540, 0.02864256112134942]
+village_id = 40204
+
+[[landmarks]]
+name = "Frostkrone – Windpfad"
+kind = "trail_rest"
+description = "Tatsächlicher Fußpfad 148631638280110, entlang bestehender Wege rund 1049 m bis Kleeanger. Kleine stille Rast mit vorhandener Bank nur neben dem Pfad; niedrige Vegetation, freie Achse. Keine zweite Straße."
+direction = [-0.21309583627090725, 0.77428390962237448, -0.59588135720451385]
+village_id = 98085
+
+[[landmarks]]
+name = "Frostkrone – Flechtenkreuz"
+kind = "road_junction"
+description = "Tatsächlicher Landweg 154382599490794, entlang bestehender Wege rund 835 m bis Steinheide. Rast in der Nähe eines echten Graph-Knotens; vorhandener Wegweiser am sicheren Rand, Position nativ ermitteln."
+direction = [0.48987617865271416, 0.74528641595918133, -0.45229358582156803]
+village_id = 36978
+
+[[landmarks]]
+name = "Frostkrone – Heller Kamm"
+kind = "highland_rest"
+description = "Tatsächlicher Landweg 186319976311284, entlang bestehender Wege rund 2089 m bis Schneefarn. Tatsächliche Höhe 21.5 m. Niedrige Vegetation, Steinrahmen, möglicher Blickpunkt erst nach Sichtprüfung."
+direction = [0.62229798117620627, 0.75056218226763383, 0.22226478167641642]
+village_id = 43108
+
+[[landmarks]]
+name = "Frostkrone – Kiefernruhe"
+kind = "forest_rest"
+description = "Tatsächlicher Landweg 198822626112851, entlang bestehender Wege rund 2898 m bis Nordlichtwacht. Stiller Zwischenhalt im vorhandenen Wald-/Wiesenhabitat: vorhandene Bank und gegebenenfalls Vogelhaus am Waldrand, kein zusätzliches Dorf oder Gebäude."
+direction = [0.24967494005010699, 0.80798200633311512, 0.53369232873715666]
+village_id = 46653
+
+[[landmarks]]
+name = "Frostkrone – Frostkrone-Fernmarke"
+kind = "wild_route"
+description = "Tatsächlicher Landweg 197207718409179, entlang bestehender Wege rund 2645 m bis Schneefarn. Einsamer Zwischenhalt mit einem einzigen Merkzeichen; der lange unbebaute Abschnitt bleibt bewusst erhalten."
+direction = [0.34945063411163579, 0.79980748167851856, 0.48804943045765559]
+village_id = 43108
+
+[[landmarks]]
+name = "Sternensaum – Sternensteg"
+kind = "lake_waypoint"
+description = "Tatsächlicher Fußpfad 241196773464927, entlang bestehender Wege rund 1002 m bis Frostheide. Seeprobe 80 m seitlich. Heller Wegmarker, keine neue Brücke; Uferzugang und Sichtlinie separat abnehmen."
+direction = [0.43182377848118642, -0.89178288449692600, -0.13509815415679693]
+village_id = 57182
+
+[[landmarks]]
+name = "Sternensaum – Sternenspiegel"
+kind = "lake"
+description = "Echte Wasserprobe (Lake), 80 m von der Wegmarke. Auftauen, mögliche Angelstimmung und Uferpflanzen nach tatsächlichem Ufer; keine neue Straße behauptet."
+direction = [0.43094488544168447, -0.89019707162539585, -0.14776900683574826]
+village_id = 57182
+
+[[landmarks]]
+name = "Sternensaum – Steinpfad"
+kind = "trail_rest"
+description = "Tatsächlicher Fußpfad 249103808258704, entlang bestehender Wege rund 922 m bis Polarruhe. Kleine stille Rast mit vorhandener Bank nur neben dem Pfad; niedrige Vegetation, freie Achse. Keine zweite Straße."
+direction = [-0.59760858077824719, -0.79875265632771186, 0.06970063263438371]
+village_id = 58650
+
+[[landmarks]]
+name = "Sternensaum – Schneegabel"
+kind = "road_junction"
+description = "Tatsächlicher Landweg 235127984674266, entlang bestehender Wege rund 811 m bis Schneekron. Rast in der Nähe eines echten Graph-Knotens; vorhandener Wegweiser am sicheren Rand, Position nativ ermitteln."
+direction = [0.35994123974992970, -0.88798290707777661, -0.28623183027920635]
+village_id = 55121
+
+[[landmarks]]
+name = "Sternensaum – Sternenkamm"
+kind = "highland_rest"
+description = "Tatsächlicher Landweg 277218664184992, entlang bestehender Wege rund 3012 m bis Frostsaum. Tatsächliche Höhe 18.8 m. Niedrige Vegetation, Steinrahmen, möglicher Blickpunkt erst nach Sichtprüfung."
+direction = [-0.33940992766030170, -0.70218338535879765, 0.62589088053085351]
+village_id = 60731
+
+[[landmarks]]
+name = "Sternensaum – Farnbank"
+kind = "forest_rest"
+description = "Tatsächlicher Landweg 273963078973866, entlang bestehender Wege rund 2304 m bis Frostsaum. Stiller Zwischenhalt im vorhandenen Wald-/Wiesenhabitat: vorhandene Bank und gegebenenfalls Vogelhaus am Waldrand, kein zusätzliches Dorf oder Gebäude."
+direction = [-0.24690375298338729, -0.75822902524818803, 0.60342959989869660]
+village_id = 60731
+
+[[landmarks]]
+name = "Sternensaum – Silberne Fernmarke"
+kind = "wild_route"
+description = "Tatsächlicher Landweg 261262860676511, entlang bestehender Wege rund 2505 m bis Frostsaum. Einsamer Zwischenhalt mit einem einzigen Merkzeichen; der lange unbebaute Abschnitt bleibt bewusst erhalten."
+direction = [-0.42845223383294989, -0.83095932228221570, 0.35487362262619071]
+village_id = 60731
+
+[[landmarks]]
+name = "Lichtungsgürtel – Wiesensteg"
+kind = "lake_waypoint"
+description = "Tatsächlicher Landweg 349464309087831, entlang bestehender Wege rund 1016 m bis Wiesenbogen. Seeprobe 80 m seitlich. Heller Wegmarker, keine neue Brücke; Uferzugang und Sichtlinie separat abnehmen."
+direction = [0.25293395952130981, 0.66109207866333231, 0.70638635012963480]
+village_id = 80329
+
+[[landmarks]]
+name = "Lichtungsgürtel – Lichtungsbecken"
+kind = "lake"
+description = "Echte Wasserprobe (Lake), 80 m von der Wegmarke. Auftauen, mögliche Angelstimmung und Uferpflanzen nach tatsächlichem Ufer; keine neue Straße behauptet."
+direction = [0.24672154136636978, 0.67023736166070524, 0.69993596854276596]
+village_id = 80329
+
+[[landmarks]]
+name = "Lichtungsgürtel – Blütenpfad"
+kind = "trail_rest"
+description = "Tatsächlicher Fußpfad 323462577071791, entlang bestehender Wege rund 945 m bis Sandbogen. Kleine stille Rast mit vorhandener Bank nur neben dem Pfad; niedrige Vegetation, freie Achse. Keine zweite Straße."
+direction = [-0.23770379879345080, 0.19187643401548116, 0.95219763605496599]
+village_id = 76587
+
+[[landmarks]]
+name = "Lichtungsgürtel – Kleegabel"
+kind = "road_junction"
+description = "Tatsächlicher Landweg 346427767208724, entlang bestehender Wege rund 873 m bis Waldwinkel. Rast in der Nähe eines echten Graph-Knotens; vorhandener Wegweiser am sicheren Rand, Position nativ ermitteln."
+direction = [-0.46404034316363590, 0.57378691740890519, 0.67485934336494247]
+village_id = 79392
+
+[[landmarks]]
+name = "Lichtungsgürtel – Wiesenkamm"
+kind = "highland_rest"
+description = "Tatsächlicher Landweg 294183785008143, entlang bestehender Wege rund 5191 m bis Frostsaum. Tatsächliche Höhe 20.1 m. Niedrige Vegetation, Steinrahmen, möglicher Blickpunkt erst nach Sichtprüfung."
+direction = [-0.54139293514841813, -0.44602820196659021, 0.71270788744185476]
+village_id = 60731
+
+[[landmarks]]
+name = "Lichtungsgürtel – Grüne Rast"
+kind = "forest_rest"
+description = "Tatsächlicher Landweg 288699111769873, entlang bestehender Wege rund 4509 m bis Frostsaum. Stiller Zwischenhalt im vorhandenen Wald-/Wiesenhabitat: vorhandene Bank und gegebenenfalls Vogelhaus am Waldrand, kein zusätzliches Dorf oder Gebäude."
+direction = [-0.49321106685415389, -0.53650734682153822, 0.68476471166313824]
+village_id = 60731
+
+[[landmarks]]
+name = "Lichtungsgürtel – Wiesen-Fernmarke"
+kind = "wild_route"
+description = "Tatsächlicher Landweg 299114407465098, entlang bestehender Wege rund 4690 m bis Blatthof. Einsamer Zwischenhalt mit einem einzigen Merkzeichen; der lange unbebaute Abschnitt bleibt bewusst erhalten."
+direction = [-0.59772784463420148, -0.34807401454421566, 0.72219519809261057]
+village_id = 30936
+
+[[landmarks]]
+name = "Wipfelbogen – Wipfelsteg"
+kind = "lake_waypoint"
+description = "Tatsächlicher Landweg 382101765577733, entlang bestehender Wege rund 993 m bis Steinrücken. Seeprobe 80 m seitlich. Heller Wegmarker, keine neue Brücke; Uferzugang und Sichtlinie separat abnehmen."
+direction = [-0.67303542486704149, -0.09355816793808135, -0.73366898945376635]
+village_id = 87303
+
+[[landmarks]]
+name = "Wipfelbogen – Wipfelspiegel"
+kind = "lake"
+description = "Echte Wasserprobe (Lake), 80 m von der Wegmarke. Auftauen, mögliche Angelstimmung und Uferpflanzen nach tatsächlichem Ufer; keine neue Straße behauptet."
+direction = [-0.66354063374648142, -0.09367715117085758, -0.74225226083578233]
+village_id = 87303
+
+[[landmarks]]
+name = "Wipfelbogen – Birkenpfad"
+kind = "trail_rest"
+description = "Tatsächlicher Fußpfad 403692566179751, entlang bestehender Wege rund 990 m bis Birkenrast. Kleine stille Rast mit vorhandener Bank nur neben dem Pfad; niedrige Vegetation, freie Achse. Keine zweite Straße."
+direction = [-0.31699115781807113, 0.41217765986365057, -0.85418158641736330]
+village_id = 95004
+
+[[landmarks]]
+name = "Wipfelbogen – Laubkreuz"
+kind = "road_junction"
+description = "Tatsächlicher Landweg 411522291562182, entlang bestehender Wege rund 767 m bis Laubwind. Rast in der Nähe eines echten Graph-Knotens; vorhandener Wegweiser am sicheren Rand, Position nativ ermitteln."
+direction = [0.09046261731976808, 0.57502083298450468, -0.81312210430012521]
+village_id = 95679
+
+[[landmarks]]
+name = "Wipfelbogen – Wipfelfenster"
+kind = "highland_rest"
+description = "Tatsächlicher Landweg 399934469794876, entlang bestehender Wege rund 1115 m bis Kleegarten. Tatsächliche Höhe 19.8 m. Niedrige Vegetation, Steinrahmen, möglicher Blickpunkt erst nach Sichtprüfung."
+direction = [-0.04345252464014481, 0.35197754593334546, -0.93499929693082517]
+village_id = 92486
+
+[[landmarks]]
+name = "Wipfelbogen – Hainbank"
+kind = "forest_rest"
+description = "Tatsächlicher Landweg 402648889126454, entlang bestehender Wege rund 1850 m bis Himmelswiese. Stiller Zwischenhalt im vorhandenen Wald-/Wiesenhabitat: vorhandene Bank und gegebenenfalls Vogelhaus am Waldrand, kein zusätzliches Dorf oder Gebäude."
+direction = [-0.14328515236055384, 0.40384916104445145, -0.90353484727303435]
+village_id = 92587
+
+[[landmarks]]
+name = "Wipfelbogen – Waldrand-Fernmarke"
+kind = "wild_route"
+description = "Tatsächlicher Landweg 421400716345283, entlang bestehender Wege rund 1788 m bis Laubwind. Einsamer Zwischenhalt mit einem einzigen Merkzeichen; der lange unbebaute Abschnitt bleibt bewusst erhalten."
+direction = [0.03938599394150268, 0.70038361320822251, -0.71267912683804269]
+village_id = 95679

@@ -1,0 +1,3627 @@
+{
+  "profile": {
+    "seed": 42,
+    "radius": 6250.0,
+    "res": 1048576,
+    "side": 128,
+    "villages": 120,
+    "roads": 4857,
+    "cells": 98304,
+    "area": 490873852.12340516
+  },
+  "source_probe_normalized_sha256": "11ded32c12e3933b8572751062d6dbf1b99d3a171e9978ed41803d982cf6de65",
+  "manifest_sha256": "9db7d842d0cd29859b4fb891f5f43c76754fbce0843e9a74e553239a0e38cdb3",
+  "named_villages": 120,
+  "regions": {
+    "+X": 20,
+    "-X": 16,
+    "-Z": 23,
+    "+Y": 19,
+    "-Y": 20,
+    "+Z": 22
+  },
+  "roles": {
+    "homebase": 1,
+    "junction": 20,
+    "wild": 35,
+    "highland": 5,
+    "wetland": 7,
+    "forest": 25,
+    "meadow": 15,
+    "lakeside": 12
+  },
+  "landmarks": {
+    "lake_waypoint": 6,
+    "lake": 6,
+    "road_junction": 6,
+    "highland_rest": 6,
+    "forest_rest": 6,
+    "wild_route": 6,
+    "trail_rest": 5
+  },
+  "connected_road_nodes": 4824,
+  "roads_by_kind": {
+    "CountryLane": 4523,
+    "Footpath": 334
+  },
+  "road_km_by_kind": {
+    "CountryLane": 367.66,
+    "Footpath": 28.211
+  },
+  "nearest_other_village_straight_m": {
+    "min": 1648.696,
+    "median": 1788.914,
+    "max": 2154.87
+  },
+  "road_landmark_route_from_nearest_village_m": {
+    "min": 767.188,
+    "median": 1048.666,
+    "max": 5191.346
+  },
+  "sparse_sphere_habitat_counts": {
+    "Conifer": 220,
+    "Desert": 562,
+    "Highland": 161,
+    "Meadow": 910,
+    "MixedWood": 851,
+    "Tundra": 884,
+    "Wetland": 508
+  },
+  "sparse_sphere_surface_counts": {
+    "Dry": 3608,
+    "Lake": 310,
+    "Wetland": 178
+  },
+  "cross_road_water_sample_counts": {
+    "Lake": 2290,
+    "Wetland": 1496
+  },
+  "village_witnesses": [
+    {
+      "id": 2087,
+      "home": true,
+      "q": [
+        0.7688321263238137,
+        -0.2907711232597754,
+        -0.5695167384815409
+      ],
+      "elevation": 13.758,
+      "moisture": 0.551266,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 9.383,
+      "relief": 4.549,
+      "degree": 2,
+      "region": "+X",
+      "name": "Heimlicht",
+      "role": "homebase"
+    },
+    {
+      "id": 30936,
+      "home": false,
+      "q": [
+        -0.7572331256172745,
+        0.29223749583493724,
+        0.584119199732399
+      ],
+      "elevation": 12.818,
+      "moisture": 0.543709,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 10.187,
+      "relief": 3.032,
+      "degree": 4,
+      "region": "-X",
+      "name": "Blatthof",
+      "role": "junction"
+    },
+    {
+      "id": 87303,
+      "home": false,
+      "q": [
+        -0.6425354854041321,
+        -0.24418672260740226,
+        -0.7263064053818692
+      ],
+      "elevation": 19.418,
+      "moisture": 0.627761,
+      "water": "Dry",
+      "biome": "Highland",
+      "slope": 10.851,
+      "relief": 4.15,
+      "degree": 5,
+      "region": "-Z",
+      "name": "Steinrücken",
+      "role": "junction"
+    },
+    {
+      "id": 38216,
+      "home": false,
+      "q": [
+        0.12449104686458995,
+        0.9417339142948358,
+        -0.31247274107909834
+      ],
+      "elevation": 7.206,
+      "moisture": 0.290483,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 7.819,
+      "relief": 3.311,
+      "degree": 1,
+      "region": "+Y",
+      "name": "Windkamm",
+      "role": "wild"
+    },
+    {
+      "id": 60731,
+      "home": false,
+      "q": [
+        -0.06900024302034054,
+        -0.9231116899158458,
+        0.37829059518291636
+      ],
+      "elevation": 7.304,
+      "moisture": 0.446425,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 7.144,
+      "relief": 3.573,
+      "degree": 4,
+      "region": "-Y",
+      "name": "Frostsaum",
+      "role": "junction"
+    },
+    {
+      "id": 76147,
+      "home": false,
+      "q": [
+        0.6091686714067001,
+        0.22212181982947274,
+        0.761298513680566
+      ],
+      "elevation": 16.785,
+      "moisture": 0.625761,
+      "water": "Dry",
+      "biome": "Highland",
+      "slope": 10.769,
+      "relief": 3.475,
+      "degree": 2,
+      "region": "+Z",
+      "name": "Bergfenster",
+      "role": "highland"
+    },
+    {
+      "id": 21234,
+      "home": false,
+      "q": [
+        -0.7482555382667624,
+        0.5868974160177065,
+        -0.30929770856709693
+      ],
+      "elevation": 12.889,
+      "moisture": 0.453595,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 8.191,
+      "relief": 3.238,
+      "degree": 4,
+      "region": "-X",
+      "name": "Wiesenstern",
+      "role": "junction"
+    },
+    {
+      "id": 92486,
+      "home": false,
+      "q": [
+        0.09764501303467302,
+        0.2802247985468799,
+        -0.9549552417306368
+      ],
+      "elevation": 8.81,
+      "moisture": 0.457072,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 8.308,
+      "relief": 2.968,
+      "degree": 3,
+      "region": "-Z",
+      "name": "Kleegarten",
+      "role": "junction"
+    },
+    {
+      "id": 11409,
+      "home": false,
+      "q": [
+        0.7703356526700913,
+        -0.5585692000408831,
+        0.3075441935576614
+      ],
+      "elevation": 10.13,
+      "moisture": 0.275287,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 9.972,
+      "relief": 5.66,
+      "degree": 3,
+      "region": "+X",
+      "name": "Blumenrast",
+      "role": "junction"
+    },
+    {
+      "id": 25881,
+      "home": false,
+      "q": [
+        -0.8502999753789858,
+        -0.5080958952056448,
+        0.13721702935740204
+      ],
+      "elevation": 16.232,
+      "moisture": 0.317754,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 8.345,
+      "relief": 3.947,
+      "degree": 3,
+      "region": "-X",
+      "name": "Grashof",
+      "role": "junction"
+    },
+    {
+      "id": 52290,
+      "home": false,
+      "q": [
+        0.03578229720976932,
+        -0.8520703721939624,
+        -0.5222027461012
+      ],
+      "elevation": 7.02,
+      "moisture": 0.326861,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 8.937,
+      "relief": 3.513,
+      "degree": 3,
+      "region": "-Y",
+      "name": "Sonnenwies",
+      "role": "junction"
+    },
+    {
+      "id": 7521,
+      "home": false,
+      "q": [
+        0.8836134106927033,
+        0.4621388181983116,
+        -0.07520008748848495
+      ],
+      "elevation": 18.858,
+      "moisture": 0.454156,
+      "water": "Dry",
+      "biome": "Highland",
+      "slope": 9.536,
+      "relief": 2.062,
+      "degree": 2,
+      "region": "+X",
+      "name": "Felsrast",
+      "role": "highland"
+    },
+    {
+      "id": 46653,
+      "home": false,
+      "q": [
+        -0.02973202566821491,
+        0.822370948125566,
+        0.5681742957303879
+      ],
+      "elevation": 7.06,
+      "moisture": 0.479739,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 7.067,
+      "relief": 3.06,
+      "degree": 2,
+      "region": "+Y",
+      "name": "Nordlichtwacht",
+      "role": "wetland"
+    },
+    {
+      "id": 71734,
+      "home": false,
+      "q": [
+        -0.13840751911835028,
+        -0.2296759001206107,
+        0.9633754925029444
+      ],
+      "elevation": 5.603,
+      "moisture": 0.524392,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 9.17,
+      "relief": 4.139,
+      "degree": 3,
+      "region": "+Z",
+      "name": "Goldweide",
+      "role": "junction"
+    },
+    {
+      "id": 86861,
+      "home": false,
+      "q": [
+        0.18845147018781008,
+        -0.3612543399529471,
+        -0.9132257909461458
+      ],
+      "elevation": 6.409,
+      "moisture": 0.508243,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 10.041,
+      "relief": 5.345,
+      "degree": 4,
+      "region": "-Z",
+      "name": "Wiesengrund",
+      "role": "wetland"
+    },
+    {
+      "id": 94463,
+      "home": false,
+      "q": [
+        0.6604208358721583,
+        0.34732306928799395,
+        -0.6657409444267998
+      ],
+      "elevation": 9.186,
+      "moisture": 0.632375,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 8.711,
+      "relief": 2.191,
+      "degree": 2,
+      "region": "-Z",
+      "name": "Buchenrast",
+      "role": "forest"
+    },
+    {
+      "id": 24774,
+      "home": false,
+      "q": [
+        -0.9945287356184855,
+        0.10267666271388134,
+        0.01923790433067755
+      ],
+      "elevation": 5.358,
+      "moisture": 0.450211,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 9.391,
+      "relief": 4.461,
+      "degree": 1,
+      "region": "-X",
+      "name": "Kräutersaum",
+      "role": "wetland"
+    },
+    {
+      "id": 67420,
+      "home": false,
+      "q": [
+        0.33101441532591747,
+        -0.5768024118856538,
+        0.7468121815351794
+      ],
+      "elevation": 4.074,
+      "moisture": 0.370793,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 7.898,
+      "relief": 2.031,
+      "degree": 3,
+      "region": "+Z",
+      "name": "Blütenwinkel",
+      "role": "junction"
+    },
+    {
+      "id": 43108,
+      "home": false,
+      "q": [
+        0.4816624050163514,
+        0.8491660267508235,
+        0.21660652484651544
+      ],
+      "elevation": 7.097,
+      "moisture": 0.453219,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 10.77,
+      "relief": 4.333,
+      "degree": 2,
+      "region": "+Y",
+      "name": "Schneefarn",
+      "role": "wild"
+    },
+    {
+      "id": 53264,
+      "home": false,
+      "q": [
+        -0.5548969274886566,
+        -0.7471066925376777,
+        -0.36595216877217795
+      ],
+      "elevation": 5.391,
+      "moisture": 0.220063,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 10.494,
+      "relief": 5.843,
+      "degree": 2,
+      "region": "-Y",
+      "name": "Sommerhalde",
+      "role": "meadow"
+    },
+    {
+      "id": 43411,
+      "home": false,
+      "q": [
+        -0.5554166196972884,
+        0.7954161310822133,
+        0.2425398049356867
+      ],
+      "elevation": 6.457,
+      "moisture": 0.247817,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 9.651,
+      "relief": 4.687,
+      "degree": 2,
+      "region": "+Y",
+      "name": "Glockenwiese",
+      "role": "meadow"
+    },
+    {
+      "id": 55022,
+      "home": false,
+      "q": [
+        0.5701560275101811,
+        -0.7893430115430492,
+        -0.22772728080306692
+      ],
+      "elevation": 7.498,
+      "moisture": 0.649583,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 8.224,
+      "relief": 4.31,
+      "degree": 1,
+      "region": "-Y",
+      "name": "Silberheide",
+      "role": "wild"
+    },
+    {
+      "id": 66061,
+      "home": false,
+      "q": [
+        -0.5014635623908105,
+        -0.5877240033687973,
+        0.6349132156905162
+      ],
+      "elevation": 12.681,
+      "moisture": 0.638434,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 9.303,
+      "relief": 3.362,
+      "degree": 4,
+      "region": "+Z",
+      "name": "Erlenhain",
+      "role": "junction"
+    },
+    {
+      "id": 98085,
+      "home": false,
+      "q": [
+        -0.28268714656444305,
+        0.6713253667397081,
+        -0.6851351904106585
+      ],
+      "elevation": 7.78,
+      "moisture": 0.491382,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 10.318,
+      "relief": 5.822,
+      "degree": 4,
+      "region": "-Z",
+      "name": "Kleeanger",
+      "role": "junction"
+    },
+    {
+      "id": 76739,
+      "home": false,
+      "q": [
+        0.0469244727043349,
+        0.34402832950234624,
+        0.9377860109647859
+      ],
+      "elevation": 15.506,
+      "moisture": 0.515366,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 7.798,
+      "relief": 2.939,
+      "degree": 3,
+      "region": "+Z",
+      "name": "Blattgold",
+      "role": "junction"
+    },
+    {
+      "id": 7735,
+      "home": false,
+      "q": [
+        0.9898734143935148,
+        -0.13246338958964693,
+        -0.05103012733029642
+      ],
+      "elevation": 6.239,
+      "moisture": 0.772434,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 8.127,
+      "relief": 4.317,
+      "degree": 1,
+      "region": "+X",
+      "name": "Rindenruh",
+      "role": "lakeside"
+    },
+    {
+      "id": 93190,
+      "home": false,
+      "q": [
+        -0.6415201438868423,
+        0.27707122919719623,
+        -0.7153205148313305
+      ],
+      "elevation": 9.399,
+      "moisture": 0.361738,
+      "water": "Dry",
+      "biome": "Desert",
+      "slope": 9.251,
+      "relief": 2.349,
+      "degree": 1,
+      "region": "-Z",
+      "name": "Sonnensteppe",
+      "role": "wild"
+    },
+    {
+      "id": 11340,
+      "home": false,
+      "q": [
+        0.9175004686290809,
+        0.18078333974473676,
+        0.3542742922315362
+      ],
+      "elevation": 13.678,
+      "moisture": 0.170794,
+      "water": "Dry",
+      "biome": "Desert",
+      "slope": 10.646,
+      "relief": 2.899,
+      "degree": 3,
+      "region": "+X",
+      "name": "Sandhain",
+      "role": "junction"
+    },
+    {
+      "id": 21804,
+      "home": false,
+      "q": [
+        -0.9119497734206392,
+        -0.2739229986193385,
+        -0.3054730783316828
+      ],
+      "elevation": 12.363,
+      "moisture": 0.662144,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 7.66,
+      "relief": 2.084,
+      "degree": 1,
+      "region": "-X",
+      "name": "Hainfurt",
+      "role": "forest"
+    },
+    {
+      "id": 29872,
+      "home": false,
+      "q": [
+        -0.8236350589259095,
+        -0.20143137867879815,
+        0.5301421407430956
+      ],
+      "elevation": 4.892,
+      "moisture": 0.535407,
+      "water": "Dry",
+      "biome": "Desert",
+      "slope": 9.355,
+      "relief": 3.471,
+      "degree": 1,
+      "region": "-X",
+      "name": "Trockenwacht",
+      "role": "wild"
+    },
+    {
+      "id": 36978,
+      "home": false,
+      "q": [
+        0.5779801887521118,
+        0.7334932280954098,
+        -0.3576682621483884
+      ],
+      "elevation": 5.764,
+      "moisture": 0.534485,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 9.304,
+      "relief": 4.224,
+      "degree": 3,
+      "region": "+Y",
+      "name": "Steinheide",
+      "role": "junction"
+    },
+    {
+      "id": 59613,
+      "home": false,
+      "q": [
+        0.4029964757391583,
+        -0.8831410165606592,
+        0.24011619147825772
+      ],
+      "elevation": 7.323,
+      "moisture": 0.645678,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 8.543,
+      "relief": 3.028,
+      "degree": 2,
+      "region": "-Y",
+      "name": "Flechtenruh",
+      "role": "wild"
+    },
+    {
+      "id": 38693,
+      "home": false,
+      "q": [
+        -0.36900246569711126,
+        0.8961232780446983,
+        -0.246577068795695
+      ],
+      "elevation": 11.093,
+      "moisture": 0.44683,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 3.715,
+      "relief": 1.071,
+      "degree": 3,
+      "region": "+Y",
+      "name": "Windeck",
+      "role": "junction"
+    },
+    {
+      "id": 58650,
+      "home": false,
+      "q": [
+        -0.4993038511211249,
+        -0.8544484901106587,
+        0.1435738207446924
+      ],
+      "elevation": 19.61,
+      "moisture": 0.34124,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 8.122,
+      "relief": 3.807,
+      "degree": 3,
+      "region": "-Y",
+      "name": "Polarruhe",
+      "role": "junction"
+    },
+    {
+      "id": 84137,
+      "home": false,
+      "q": [
+        -0.2724885138897005,
+        -0.5651547449855469,
+        -0.7786848682352213
+      ],
+      "elevation": 14.394,
+      "moisture": 0.431362,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 7.659,
+      "relief": 3.456,
+      "degree": 4,
+      "region": "-Z",
+      "name": "Wiesenlicht",
+      "role": "junction"
+    },
+    {
+      "id": 89136,
+      "home": false,
+      "q": [
+        -0.23505536945743616,
+        -0.11486935639897887,
+        -0.9651704534690817
+      ],
+      "elevation": 15.9,
+      "moisture": 0.831259,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 10.443,
+      "relief": 5.305,
+      "degree": 1,
+      "region": "-Z",
+      "name": "Lichtgehölz",
+      "role": "forest"
+    },
+    {
+      "id": 16296,
+      "home": false,
+      "q": [
+        0.6881244589347637,
+        -0.2512991079328017,
+        0.6806860417019851
+      ],
+      "elevation": 12.972,
+      "moisture": 0.719119,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 7.403,
+      "relief": 2.319,
+      "degree": 3,
+      "region": "+X",
+      "name": "Buchennest",
+      "role": "junction"
+    },
+    {
+      "id": 79392,
+      "home": false,
+      "q": [
+        -0.371966637215204,
+        0.5289323954656864,
+        0.7628049172794727
+      ],
+      "elevation": 8.532,
+      "moisture": 0.763908,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 8.643,
+      "relief": 2.85,
+      "degree": 4,
+      "region": "+Z",
+      "name": "Waldwinkel",
+      "role": "wetland"
+    },
+    {
+      "id": 81896,
+      "home": false,
+      "q": [
+        0.4075092335462895,
+        0.6428582435234854,
+        0.6485903971756093
+      ],
+      "elevation": 7.779,
+      "moisture": 0.616172,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 10.057,
+      "relief": 5.636,
+      "degree": 1,
+      "region": "+Z",
+      "name": "Haselsteg",
+      "role": "forest"
+    },
+    {
+      "id": 42042,
+      "home": false,
+      "q": [
+        -0.0845811051588853,
+        0.9878661481416291,
+        0.13025555652609305
+      ],
+      "elevation": 7.35,
+      "moisture": 0.714662,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 10.216,
+      "relief": 2.578,
+      "degree": 1,
+      "region": "+Y",
+      "name": "Morgenfrost",
+      "role": "wild"
+    },
+    {
+      "id": 97497,
+      "home": false,
+      "q": [
+        0.28316475885641007,
+        0.6425547603892401,
+        -0.711997962948573
+      ],
+      "elevation": 7.368,
+      "moisture": 0.653554,
+      "water": "Dry",
+      "biome": "Conifer",
+      "slope": 10.297,
+      "relief": 4.54,
+      "degree": 2,
+      "region": "-Z",
+      "name": "Fichtenruh",
+      "role": "lakeside"
+    },
+    {
+      "id": 56636,
+      "home": false,
+      "q": [
+        -0.0521890715964161,
+        -0.9952612077063683,
+        -0.08204528774259545
+      ],
+      "elevation": 7.19,
+      "moisture": 0.457354,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 4.384,
+      "relief": 1.391,
+      "degree": 1,
+      "region": "-Y",
+      "name": "Grauheide",
+      "role": "wild"
+    },
+    {
+      "id": 73044,
+      "home": false,
+      "q": [
+        0.3007971297890608,
+        -0.07981273296452558,
+        0.9503425773727052
+      ],
+      "elevation": 12.833,
+      "moisture": 0.691501,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 9.407,
+      "relief": 4.921,
+      "degree": 2,
+      "region": "+Z",
+      "name": "Eichenruhe",
+      "role": "forest"
+    },
+    {
+      "id": 74397,
+      "home": false,
+      "q": [
+        -0.4748120810342724,
+        0.07661511509022989,
+        0.8767460361151421
+      ],
+      "elevation": 20.351,
+      "moisture": 0.378017,
+      "water": "Dry",
+      "biome": "Desert",
+      "slope": 6.135,
+      "relief": 3.231,
+      "degree": 2,
+      "region": "+Z",
+      "name": "Bernsteinpfad",
+      "role": "wild"
+    },
+    {
+      "id": 82156,
+      "home": false,
+      "q": [
+        0.44782775694620913,
+        -0.6242086281297137,
+        -0.6401670787200384
+      ],
+      "elevation": 6.516,
+      "moisture": 0.684099,
+      "water": "Dry",
+      "biome": "Conifer",
+      "slope": 10.139,
+      "relief": 2.601,
+      "degree": 2,
+      "region": "-Z",
+      "name": "Kiefernwinkel",
+      "role": "forest"
+    },
+    {
+      "id": 89829,
+      "home": false,
+      "q": [
+        0.5035530442595428,
+        -0.03005783655443698,
+        -0.8634412881479631
+      ],
+      "elevation": 19.092,
+      "moisture": 0.767413,
+      "water": "Dry",
+      "biome": "Highland",
+      "slope": 7.503,
+      "relief": 4.447,
+      "degree": 1,
+      "region": "-Z",
+      "name": "Kammwacht",
+      "role": "highland"
+    },
+    {
+      "id": 26467,
+      "home": false,
+      "q": [
+        -0.8574437344574601,
+        0.47533196490556945,
+        0.19710343827202723
+      ],
+      "elevation": 7.289,
+      "moisture": 0.322878,
+      "water": "Dry",
+      "biome": "Desert",
+      "slope": 10.353,
+      "relief": 2.651,
+      "degree": 2,
+      "region": "-X",
+      "name": "Staubwinkel",
+      "role": "lakeside"
+    },
+    {
+      "id": 4422,
+      "home": false,
+      "q": [
+        0.9056211745752539,
+        0.09124902703145742,
+        -0.4141544436882815
+      ],
+      "elevation": 20.048,
+      "moisture": 0.427649,
+      "water": "Dry",
+      "biome": "Highland",
+      "slope": 8.264,
+      "relief": 3.072,
+      "degree": 2,
+      "region": "+X",
+      "name": "Höhenlicht",
+      "role": "highland"
+    },
+    {
+      "id": 67256,
+      "home": false,
+      "q": [
+        -0.0934229426945093,
+        -0.6160126363039147,
+        0.7821768250799811
+      ],
+      "elevation": 12.962,
+      "moisture": 0.512428,
+      "water": "Dry",
+      "biome": "Conifer",
+      "slope": 4.596,
+      "relief": 1.487,
+      "degree": 2,
+      "region": "+Z",
+      "name": "Harzbrunn",
+      "role": "forest"
+    },
+    {
+      "id": 21069,
+      "home": false,
+      "q": [
+        -0.9032217079239234,
+        0.1919783874630085,
+        -0.38384221378333816
+      ],
+      "elevation": 12.553,
+      "moisture": 0.578776,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 8.104,
+      "relief": 3.135,
+      "degree": 2,
+      "region": "-X",
+      "name": "Laubpfad",
+      "role": "forest"
+    },
+    {
+      "id": 12528,
+      "home": false,
+      "q": [
+        0.734478034079208,
+        0.5589489431709114,
+        0.3848611390920925
+      ],
+      "elevation": 8.671,
+      "moisture": 0.425691,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 8.534,
+      "relief": 3.454,
+      "degree": 1,
+      "region": "+X",
+      "name": "Margeritenhof",
+      "role": "meadow"
+    },
+    {
+      "id": 6043,
+      "home": false,
+      "q": [
+        0.8482386840516574,
+        -0.4818902448196939,
+        -0.21971100752108003
+      ],
+      "elevation": 15.127,
+      "moisture": 0.618364,
+      "water": "Dry",
+      "biome": "Conifer",
+      "slope": 9.478,
+      "relief": 4.021,
+      "degree": 1,
+      "region": "+X",
+      "name": "Zapfenhain",
+      "role": "forest"
+    },
+    {
+      "id": 92587,
+      "home": false,
+      "q": [
+        -0.2964403171083282,
+        0.276341838828109,
+        -0.9141981877611733
+      ],
+      "elevation": 9.012,
+      "moisture": 0.403414,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 8.886,
+      "relief": 3.984,
+      "degree": 1,
+      "region": "-Z",
+      "name": "Himmelswiese",
+      "role": "meadow"
+    },
+    {
+      "id": 11568,
+      "home": false,
+      "q": [
+        0.9028271129992571,
+        -0.21445495016922006,
+        0.3727093752259853
+      ],
+      "elevation": 16.61,
+      "moisture": 0.754177,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 10.63,
+      "relief": 4.113,
+      "degree": 1,
+      "region": "+X",
+      "name": "Astgasse",
+      "role": "forest"
+    },
+    {
+      "id": 70933,
+      "home": false,
+      "q": [
+        -0.5327552272517492,
+        -0.2696548630089826,
+        0.8021584149602521
+      ],
+      "elevation": 5.567,
+      "moisture": 0.615622,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 6.857,
+      "relief": 3.033,
+      "degree": 1,
+      "region": "+Z",
+      "name": "Blätterdach",
+      "role": "lakeside"
+    },
+    {
+      "id": 55121,
+      "home": false,
+      "q": [
+        0.2545627753850902,
+        -0.9338607186530928,
+        -0.2512010182005025
+      ],
+      "elevation": 11.197,
+      "moisture": 0.610002,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 10.772,
+      "relief": 2.476,
+      "degree": 2,
+      "region": "-Y",
+      "name": "Schneekron",
+      "role": "wild"
+    },
+    {
+      "id": 27717,
+      "home": false,
+      "q": [
+        -0.9313765773896402,
+        0.07819791013645572,
+        0.3555597811061458
+      ],
+      "elevation": 11.049,
+      "moisture": 0.44326,
+      "water": "Dry",
+      "biome": "Desert",
+      "slope": 8.256,
+      "relief": 2.28,
+      "degree": 1,
+      "region": "-X",
+      "name": "Rotstein",
+      "role": "wild"
+    },
+    {
+      "id": 41039,
+      "home": false,
+      "q": [
+        0.23789517545343591,
+        0.9712461000853698,
+        0.00932193997720081
+      ],
+      "elevation": 19.051,
+      "moisture": 0.587003,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 10.94,
+      "relief": 3.445,
+      "degree": 1,
+      "region": "+Y",
+      "name": "Frostlicht",
+      "role": "wild"
+    },
+    {
+      "id": 31742,
+      "home": false,
+      "q": [
+        -0.6068785968630206,
+        0.5950568493184478,
+        0.5268830180872917
+      ],
+      "elevation": 8.514,
+      "moisture": 0.315167,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 8.958,
+      "relief": 4.486,
+      "degree": 2,
+      "region": "-X",
+      "name": "Sonnenanger",
+      "role": "meadow"
+    },
+    {
+      "id": 62801,
+      "home": false,
+      "q": [
+        0.22094177008657953,
+        -0.8142470335642579,
+        0.5368300499811975
+      ],
+      "elevation": 12.339,
+      "moisture": 0.487204,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 9.571,
+      "relief": 2.252,
+      "degree": 1,
+      "region": "-Y",
+      "name": "Silberrast",
+      "role": "wild"
+    },
+    {
+      "id": 22417,
+      "home": false,
+      "q": [
+        -0.7916146824269693,
+        -0.5749714150668293,
+        -0.20677056468969818
+      ],
+      "elevation": 14.7,
+      "moisture": 0.566166,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 8.125,
+      "relief": 2.386,
+      "degree": 2,
+      "region": "-X",
+      "name": "Birkenau",
+      "role": "forest"
+    },
+    {
+      "id": 54062,
+      "home": false,
+      "q": [
+        -0.24853680563444389,
+        -0.900765090361171,
+        -0.3561624744855335
+      ],
+      "elevation": 8.42,
+      "moisture": 0.263289,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 10.773,
+      "relief": 1.649,
+      "degree": 1,
+      "region": "-Y",
+      "name": "Flechtenwacht",
+      "role": "wild"
+    },
+    {
+      "id": 34880,
+      "home": false,
+      "q": [
+        0.00890245646957028,
+        0.8025520655927054,
+        -0.5965156563592352
+      ],
+      "elevation": 6.387,
+      "moisture": 0.612444,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 9.734,
+      "relief": 3.941,
+      "degree": 1,
+      "region": "+Y",
+      "name": "Windruh",
+      "role": "wild"
+    },
+    {
+      "id": 63474,
+      "home": false,
+      "q": [
+        0.5330868965658062,
+        -0.6794101346437169,
+        0.5042025680748202
+      ],
+      "elevation": 8.48,
+      "moisture": 0.482353,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 10.943,
+      "relief": 4.801,
+      "degree": 1,
+      "region": "-Y",
+      "name": "Graswinkel",
+      "role": "meadow"
+    },
+    {
+      "id": 4198,
+      "home": false,
+      "q": [
+        0.7885247820200757,
+        0.4746712096942792,
+        -0.3910446404536978
+      ],
+      "elevation": 10.044,
+      "moisture": 0.525544,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 9.055,
+      "relief": 4.2,
+      "degree": 1,
+      "region": "+X",
+      "name": "Wiesenruhe",
+      "role": "meadow"
+    },
+    {
+      "id": 40957,
+      "home": false,
+      "q": [
+        0.6933831445640656,
+        0.7205565099261111,
+        -0.00425803212179904
+      ],
+      "elevation": 11.293,
+      "moisture": 0.70053,
+      "water": "Dry",
+      "biome": "Conifer",
+      "slope": 8.445,
+      "relief": 4.337,
+      "degree": 1,
+      "region": "+Y",
+      "name": "Tannenkron",
+      "role": "lakeside"
+    },
+    {
+      "id": 89670,
+      "home": false,
+      "q": [
+        0.10217731382641813,
+        -0.05575451339340469,
+        -0.9932025124693767
+      ],
+      "elevation": 5.898,
+      "moisture": 0.495719,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 9.096,
+      "relief": 2.481,
+      "degree": 1,
+      "region": "-Z",
+      "name": "Blütenrast",
+      "role": "meadow"
+    },
+    {
+      "id": 82950,
+      "home": false,
+      "q": [
+        -0.5606109111499771,
+        -0.5435240051803144,
+        -0.6247375945885939
+      ],
+      "elevation": 10.678,
+      "moisture": 0.255344,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 6.769,
+      "relief": 2.202,
+      "degree": 2,
+      "region": "-Z",
+      "name": "Kleebogen",
+      "role": "meadow"
+    },
+    {
+      "id": 83398,
+      "home": false,
+      "q": [
+        0.07873047796888052,
+        -0.6331405631505928,
+        -0.7700224276812604
+      ],
+      "elevation": 10.843,
+      "moisture": 0.514749,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 8.329,
+      "relief": 3.496,
+      "degree": 1,
+      "region": "-Z",
+      "name": "Eichelruh",
+      "role": "forest"
+    },
+    {
+      "id": 61696,
+      "home": false,
+      "q": [
+        -0.658104305127252,
+        -0.6639017633847123,
+        0.355152322458472
+      ],
+      "elevation": 7.591,
+      "moisture": 0.403001,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 9.455,
+      "relief": 3.981,
+      "degree": 2,
+      "region": "-Y",
+      "name": "Grünwies",
+      "role": "meadow"
+    },
+    {
+      "id": 46115,
+      "home": false,
+      "q": [
+        -0.3492968473295404,
+        0.7910462839213219,
+        0.5022325050610635
+      ],
+      "elevation": 8.419,
+      "moisture": 0.340314,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 10.022,
+      "relief": 3.335,
+      "degree": 1,
+      "region": "+Y",
+      "name": "Blumenanger",
+      "role": "meadow"
+    },
+    {
+      "id": 25522,
+      "home": false,
+      "q": [
+        -0.9715432192468038,
+        -0.2081887817794984,
+        0.11296550038274991
+      ],
+      "elevation": 13.457,
+      "moisture": 0.269924,
+      "water": "Dry",
+      "biome": "Desert",
+      "slope": 9.06,
+      "relief": 4.46,
+      "degree": 1,
+      "region": "-X",
+      "name": "Sandlicht",
+      "role": "wild"
+    },
+    {
+      "id": 92766,
+      "home": false,
+      "q": [
+        0.4160047500312904,
+        0.2802717262317078,
+        -0.8650941032202809
+      ],
+      "elevation": 15.572,
+      "moisture": 0.611272,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 10.661,
+      "relief": 2.762,
+      "degree": 1,
+      "region": "-Z",
+      "name": "Haselanger",
+      "role": "forest"
+    },
+    {
+      "id": 98176,
+      "home": false,
+      "q": [
+        -0.5755309688552434,
+        0.5771360707660929,
+        -0.5793773034122239
+      ],
+      "elevation": 8.107,
+      "moisture": 0.706656,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 8.702,
+      "relief": 4.769,
+      "degree": 2,
+      "region": "-Z",
+      "name": "Buchengang",
+      "role": "forest"
+    },
+    {
+      "id": 95679,
+      "home": false,
+      "q": [
+        -0.00463152427200806,
+        0.5611115260412091,
+        -0.8277272523764235
+      ],
+      "elevation": 6.937,
+      "moisture": 0.494726,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 10.058,
+      "relief": 5.665,
+      "degree": 1,
+      "region": "-Z",
+      "name": "Laubwind",
+      "role": "lakeside"
+    },
+    {
+      "id": 40204,
+      "home": false,
+      "q": [
+        -0.6277089403107097,
+        0.7754295228712162,
+        -0.06848752670175524
+      ],
+      "elevation": 7.24,
+      "moisture": 0.724672,
+      "water": "Dry",
+      "biome": "Conifer",
+      "slope": 9.675,
+      "relief": 5.236,
+      "degree": 1,
+      "region": "+Y",
+      "name": "Waldsaat",
+      "role": "wetland"
+    },
+    {
+      "id": 90265,
+      "home": false,
+      "q": [
+        -0.5142040883395671,
+        0.01763158543053257,
+        -0.8574866079013016
+      ],
+      "elevation": 6.119,
+      "moisture": 0.65522,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 7.388,
+      "relief": 1.796,
+      "degree": 1,
+      "region": "-Z",
+      "name": "Hainblick",
+      "role": "forest"
+    },
+    {
+      "id": 61987,
+      "home": false,
+      "q": [
+        -0.3582890825722253,
+        -0.812473866743865,
+        0.45990776158684854
+      ],
+      "elevation": 14.801,
+      "moisture": 0.299075,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 10.174,
+      "relief": 4.168,
+      "degree": 1,
+      "region": "-Y",
+      "name": "Eisheide",
+      "role": "wild"
+    },
+    {
+      "id": 8523,
+      "home": false,
+      "q": [
+        0.9837281948366772,
+        0.1744026903312504,
+        0.04315715802267928
+      ],
+      "elevation": 14.971,
+      "moisture": 0.38669,
+      "water": "Dry",
+      "biome": "Desert",
+      "slope": 10.026,
+      "relief": 3.828,
+      "degree": 1,
+      "region": "+X",
+      "name": "Sonnensaum",
+      "role": "wild"
+    },
+    {
+      "id": 70217,
+      "home": false,
+      "q": [
+        0.13193145676016155,
+        -0.3878374976745603,
+        0.9122369024078543
+      ],
+      "elevation": 8.031,
+      "moisture": 0.45231,
+      "water": "Dry",
+      "biome": "Desert",
+      "slope": 10.143,
+      "relief": 2.183,
+      "degree": 1,
+      "region": "+Z",
+      "name": "Kieselruh",
+      "role": "lakeside"
+    },
+    {
+      "id": 77530,
+      "home": false,
+      "q": [
+        0.3549759071024875,
+        0.3895838945130373,
+        0.8498332157034232
+      ],
+      "elevation": 15.962,
+      "moisture": 0.774208,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 5.419,
+      "relief": 2.034,
+      "degree": 1,
+      "region": "+Z",
+      "name": "Zweiglicht",
+      "role": "forest"
+    },
+    {
+      "id": 23643,
+      "home": false,
+      "q": [
+        -0.9141761472376215,
+        0.39195215014390966,
+        -0.103225402974968
+      ],
+      "elevation": 9.348,
+      "moisture": 0.345557,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 10.178,
+      "relief": 2.22,
+      "degree": 1,
+      "region": "-X",
+      "name": "Honiglicht",
+      "role": "meadow"
+    },
+    {
+      "id": 44108,
+      "home": false,
+      "q": [
+        0.17688238051675448,
+        0.9200925490949446,
+        0.3494886615652829
+      ],
+      "elevation": 11.762,
+      "moisture": 0.257762,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 10.22,
+      "relief": 2.612,
+      "degree": 1,
+      "region": "+Y",
+      "name": "Schneestille",
+      "role": "wild"
+    },
+    {
+      "id": 80329,
+      "home": false,
+      "q": [
+        0.11860254656151514,
+        0.6220498977454784,
+        0.773942737328779
+      ],
+      "elevation": 11.339,
+      "moisture": 0.461423,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 7.094,
+      "relief": 3.217,
+      "degree": 2,
+      "region": "+Z",
+      "name": "Wiesenbogen",
+      "role": "meadow"
+    },
+    {
+      "id": 8324,
+      "home": false,
+      "q": [
+        0.734023527397224,
+        -0.6788719705098436,
+        0.01850159137530289
+      ],
+      "elevation": 5.342,
+      "moisture": 0.229567,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 6.712,
+      "relief": 2.319,
+      "degree": 1,
+      "region": "+X",
+      "name": "Saumhof",
+      "role": "meadow"
+    },
+    {
+      "id": 74550,
+      "home": false,
+      "q": [
+        -0.14300176784893975,
+        0.09752142098714121,
+        0.9849061208261053
+      ],
+      "elevation": 8.254,
+      "moisture": 0.524573,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 9.235,
+      "relief": 3.943,
+      "degree": 1,
+      "region": "+Z",
+      "name": "Laubgarten",
+      "role": "forest"
+    },
+    {
+      "id": 19258,
+      "home": false,
+      "q": [
+        -0.8368002258222264,
+        -0.07043370028177225,
+        -0.5429590002279068
+      ],
+      "elevation": 14.554,
+      "moisture": 0.674555,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 10.685,
+      "relief": 5.164,
+      "degree": 1,
+      "region": "-X",
+      "name": "Birkenstille",
+      "role": "forest"
+    },
+    {
+      "id": 86629,
+      "home": false,
+      "q": [
+        0.47675638966759926,
+        -0.34797743728513625,
+        -0.8072267637111552
+      ],
+      "elevation": 13.459,
+      "moisture": 0.333601,
+      "water": "Dry",
+      "biome": "Desert",
+      "slope": 9.906,
+      "relief": 4.727,
+      "degree": 1,
+      "region": "-Z",
+      "name": "Ockerhain",
+      "role": "wild"
+    },
+    {
+      "id": 8996,
+      "home": false,
+      "q": [
+        0.9157085571398422,
+        -0.39172504901212113,
+        0.08960649729411081
+      ],
+      "elevation": 10.478,
+      "moisture": 0.6914,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 9.615,
+      "relief": 3.017,
+      "degree": 1,
+      "region": "+X",
+      "name": "Eichenhain",
+      "role": "forest"
+    },
+    {
+      "id": 962,
+      "home": false,
+      "q": [
+        0.747663769064332,
+        0.026398977331314,
+        -0.6635525468449187
+      ],
+      "elevation": 6.723,
+      "moisture": 0.68999,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 7.922,
+      "relief": 3.443,
+      "degree": 1,
+      "region": "+X",
+      "name": "Blattsaum",
+      "role": "forest"
+    },
+    {
+      "id": 14016,
+      "home": false,
+      "q": [
+        0.8145512106087718,
+        0.00352182733124087,
+        0.5800809616148709
+      ],
+      "elevation": 7.183,
+      "moisture": 0.764654,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 8.36,
+      "relief": 5.169,
+      "degree": 1,
+      "region": "+X",
+      "name": "Erlenlicht",
+      "role": "forest"
+    },
+    {
+      "id": 2698,
+      "home": false,
+      "q": [
+        0.683714648292274,
+        -0.5697882023628843,
+        -0.45593385941235476
+      ],
+      "elevation": 8.098,
+      "moisture": 0.768558,
+      "water": "Dry",
+      "biome": "Conifer",
+      "slope": 10.32,
+      "relief": 4.174,
+      "degree": 1,
+      "region": "+X",
+      "name": "Nadelsteg",
+      "role": "forest"
+    },
+    {
+      "id": 58441,
+      "home": false,
+      "q": [
+        0.14699558999885487,
+        -0.9803980103077752,
+        0.13119465654303145
+      ],
+      "elevation": 12.062,
+      "moisture": 0.579729,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 9.247,
+      "relief": 4.713,
+      "degree": 1,
+      "region": "-Y",
+      "name": "Silberanger",
+      "role": "wild"
+    },
+    {
+      "id": 73856,
+      "home": false,
+      "q": [
+        -0.7046783280667711,
+        0.01664276428201115,
+        0.709331708264951
+      ],
+      "elevation": 11.064,
+      "moisture": 0.695413,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 8.656,
+      "relief": 3.382,
+      "degree": 1,
+      "region": "+Z",
+      "name": "Buchenbogen",
+      "role": "wetland"
+    },
+    {
+      "id": 56097,
+      "home": false,
+      "q": [
+        -0.42563431011976194,
+        -0.8955053484014134,
+        -0.13002155603336515
+      ],
+      "elevation": 4.782,
+      "moisture": 0.423815,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 10.305,
+      "relief": 4.884,
+      "degree": 1,
+      "region": "-Y",
+      "name": "Polarlicht",
+      "role": "wild"
+    },
+    {
+      "id": 41253,
+      "home": false,
+      "q": [
+        -0.384337712036687,
+        0.922415836932994,
+        0.03786220914855189
+      ],
+      "elevation": 10.239,
+      "moisture": 0.382766,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 8.626,
+      "relief": 2.276,
+      "degree": 1,
+      "region": "+Y",
+      "name": "Windsaum",
+      "role": "wild"
+    },
+    {
+      "id": 5299,
+      "home": false,
+      "q": [
+        0.9274790174646498,
+        -0.1843891403538118,
+        -0.3252434735431141
+      ],
+      "elevation": 24.43,
+      "moisture": 0.151467,
+      "water": "Dry",
+      "biome": "Desert",
+      "slope": 10.855,
+      "relief": 4.369,
+      "degree": 1,
+      "region": "+X",
+      "name": "Dünenrast",
+      "role": "wild"
+    },
+    {
+      "id": 50977,
+      "home": false,
+      "q": [
+        -0.35549798210656347,
+        -0.7408489340261463,
+        -0.5698807258282071
+      ],
+      "elevation": 8.647,
+      "moisture": 0.265865,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 8.6,
+      "relief": 5.052,
+      "degree": 1,
+      "region": "-Y",
+      "name": "Flechtenhain",
+      "role": "wild"
+    },
+    {
+      "id": 39649,
+      "home": false,
+      "q": [
+        0.46174052320985365,
+        0.875954376682939,
+        -0.1396410369336132
+      ],
+      "elevation": 12.788,
+      "moisture": 0.626352,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 4.045,
+      "relief": 1.464,
+      "degree": 1,
+      "region": "+Y",
+      "name": "Frostwacht",
+      "role": "wild"
+    },
+    {
+      "id": 70752,
+      "home": false,
+      "q": [
+        0.43293368643169894,
+        -0.30864948934376407,
+        0.8469379645998241
+      ],
+      "elevation": 18.324,
+      "moisture": 0.491001,
+      "water": "Dry",
+      "biome": "Highland",
+      "slope": 7.368,
+      "relief": 3.095,
+      "degree": 1,
+      "region": "+Z",
+      "name": "Kieshang",
+      "role": "highland"
+    },
+    {
+      "id": 14043,
+      "home": false,
+      "q": [
+        0.7709460375766993,
+        0.3275816280501363,
+        0.5461982095437593
+      ],
+      "elevation": 9.51,
+      "moisture": 0.307726,
+      "water": "Dry",
+      "biome": "Desert",
+      "slope": 9.189,
+      "relief": 3.565,
+      "degree": 1,
+      "region": "+X",
+      "name": "Sonnenruh",
+      "role": "wild"
+    },
+    {
+      "id": 36186,
+      "home": false,
+      "q": [
+        0.3338155826815929,
+        0.8145889604934964,
+        -0.4743542792060314
+      ],
+      "elevation": 11.621,
+      "moisture": 0.528956,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 9.696,
+      "relief": 1.636,
+      "degree": 1,
+      "region": "+Y",
+      "name": "Silberkamm",
+      "role": "wild"
+    },
+    {
+      "id": 58545,
+      "home": false,
+      "q": [
+        -0.2170307838537639,
+        -0.9655720517942367,
+        0.1434163576921714
+      ],
+      "elevation": 8.389,
+      "moisture": 0.616014,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 7.333,
+      "relief": 2.498,
+      "degree": 1,
+      "region": "-Y",
+      "name": "Schneebogen",
+      "role": "wild"
+    },
+    {
+      "id": 73323,
+      "home": false,
+      "q": [
+        0.5602379552397545,
+        -0.04883042610600283,
+        0.8268911796573266
+      ],
+      "elevation": 5.979,
+      "moisture": 0.612409,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 6.069,
+      "relief": 2.314,
+      "degree": 1,
+      "region": "+Z",
+      "name": "Hainwacht",
+      "role": "lakeside"
+    },
+    {
+      "id": 86585,
+      "home": false,
+      "q": [
+        -0.08941678116992548,
+        -0.39572610242644546,
+        -0.9140051920550475
+      ],
+      "elevation": 11.746,
+      "moisture": 0.589618,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 9.328,
+      "relief": 2.915,
+      "degree": 1,
+      "region": "-Z",
+      "name": "Rindenhof",
+      "role": "forest"
+    },
+    {
+      "id": 10077,
+      "home": false,
+      "q": [
+        0.8880970350822875,
+        0.41331828857605246,
+        0.2011259520962252
+      ],
+      "elevation": 13.881,
+      "moisture": 0.264576,
+      "water": "Dry",
+      "biome": "Desert",
+      "slope": 8.702,
+      "relief": 2.77,
+      "degree": 1,
+      "region": "+X",
+      "name": "Steppenwinkel",
+      "role": "wild"
+    },
+    {
+      "id": 19229,
+      "home": false,
+      "q": [
+        -0.7652530840372337,
+        -0.4090547597462899,
+        -0.4970532374911238
+      ],
+      "elevation": 5.728,
+      "moisture": 0.759441,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 8.598,
+      "relief": 2.669,
+      "degree": 2,
+      "region": "-X",
+      "name": "Laubanger",
+      "role": "lakeside"
+    },
+    {
+      "id": 32888,
+      "home": false,
+      "q": [
+        0.5310239309062289,
+        0.6006865078658967,
+        -0.5976531636934339
+      ],
+      "elevation": 5.927,
+      "moisture": 0.399709,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 8.388,
+      "relief": 3.167,
+      "degree": 1,
+      "region": "+Y",
+      "name": "Kräuterhain",
+      "role": "meadow"
+    },
+    {
+      "id": 39609,
+      "home": false,
+      "q": [
+        -0.10349821951126371,
+        0.9808499158751387,
+        -0.1649895787185718
+      ],
+      "elevation": 5.172,
+      "moisture": 0.670695,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 7.795,
+      "relief": 2.73,
+      "degree": 1,
+      "region": "+Y",
+      "name": "Heidewinkel",
+      "role": "wild"
+    },
+    {
+      "id": 86816,
+      "home": false,
+      "q": [
+        -0.41367782454193147,
+        -0.3369457100507262,
+        -0.8457767116447857
+      ],
+      "elevation": 7.088,
+      "moisture": 0.706103,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 5.553,
+      "relief": 1.965,
+      "degree": 2,
+      "region": "-Z",
+      "name": "Haselnest",
+      "role": "forest"
+    },
+    {
+      "id": 77073,
+      "home": false,
+      "q": [
+        -0.5557850679583083,
+        0.31673045768546093,
+        0.7686252503066349
+      ],
+      "elevation": 17.859,
+      "moisture": 0.408122,
+      "water": "Dry",
+      "biome": "Desert",
+      "slope": 10.64,
+      "relief": 3.672,
+      "degree": 2,
+      "region": "+Z",
+      "name": "Ockerlicht",
+      "role": "wild"
+    },
+    {
+      "id": 30615,
+      "home": false,
+      "q": [
+        -0.7165668771401612,
+        -0.45508788575065046,
+        0.5286084816086476
+      ],
+      "elevation": 10.515,
+      "moisture": 0.863612,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 7.619,
+      "relief": 3.043,
+      "degree": 3,
+      "region": "-X",
+      "name": "Baumlicht",
+      "role": "lakeside"
+    },
+    {
+      "id": 68902,
+      "home": false,
+      "q": [
+        -0.3279588100646517,
+        -0.4774553479799561,
+        0.8151560645583866
+      ],
+      "elevation": 8.462,
+      "moisture": 0.164523,
+      "water": "Dry",
+      "biome": "Desert",
+      "slope": 9.159,
+      "relief": 4.681,
+      "degree": 2,
+      "region": "+Z",
+      "name": "Trockenhain",
+      "role": "wild"
+    },
+    {
+      "id": 57218,
+      "home": false,
+      "q": [
+        -0.6914070255111677,
+        -0.722457496883395,
+        -0.00338973019259313
+      ],
+      "elevation": 4.645,
+      "moisture": 0.329689,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 7.545,
+      "relief": 3.466,
+      "degree": 2,
+      "region": "-Y",
+      "name": "Wiesenkranz",
+      "role": "wetland"
+    },
+    {
+      "id": 76587,
+      "home": false,
+      "q": [
+        -0.2902687500301304,
+        0.3135678530615376,
+        0.9041124124146973
+      ],
+      "elevation": 7.939,
+      "moisture": 0.154174,
+      "water": "Dry",
+      "biome": "Desert",
+      "slope": 7.284,
+      "relief": 2.959,
+      "degree": 3,
+      "region": "+Z",
+      "name": "Sandbogen",
+      "role": "lakeside"
+    },
+    {
+      "id": 36269,
+      "home": false,
+      "q": [
+        -0.2431822459544215,
+        0.843538903262572,
+        -0.47885750900987273
+      ],
+      "elevation": 19.268,
+      "moisture": 0.377965,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 9.518,
+      "relief": 5.448,
+      "degree": 2,
+      "region": "+Y",
+      "name": "Kaltlicht",
+      "role": "wild"
+    },
+    {
+      "id": 52571,
+      "home": false,
+      "q": [
+        0.34783577072570765,
+        -0.8084755989628376,
+        -0.47473938375211056
+      ],
+      "elevation": 5.861,
+      "moisture": 0.573628,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 9.732,
+      "relief": 4.603,
+      "degree": 2,
+      "region": "-Y",
+      "name": "Silberwinkel",
+      "role": "wild"
+    },
+    {
+      "id": 57182,
+      "home": false,
+      "q": [
+        0.4310592586836386,
+        -0.9020008495164189,
+        -0.02413261226578295
+      ],
+      "elevation": 7.354,
+      "moisture": 0.338372,
+      "water": "Dry",
+      "biome": "Tundra",
+      "slope": 9.531,
+      "relief": 4.013,
+      "degree": 2,
+      "region": "-Y",
+      "name": "Frostheide",
+      "role": "lakeside"
+    },
+    {
+      "id": 95004,
+      "home": false,
+      "q": [
+        -0.4301670446813457,
+        0.46651118022080335,
+        -0.7728671505498925
+      ],
+      "elevation": 5.523,
+      "moisture": 0.773401,
+      "water": "Dry",
+      "biome": "MixedWood",
+      "slope": 9.399,
+      "relief": 3.049,
+      "degree": 2,
+      "region": "-Z",
+      "name": "Birkenrast",
+      "role": "forest"
+    },
+    {
+      "id": 78774,
+      "home": false,
+      "q": [
+        -0.12174518548747074,
+        0.5226428617957958,
+        0.8438142857433277
+      ],
+      "elevation": 9.031,
+      "moisture": 0.529721,
+      "water": "Dry",
+      "biome": "Meadow",
+      "slope": 6.302,
+      "relief": 2.883,
+      "degree": 3,
+      "region": "+Z",
+      "name": "Himmelsgarten",
+      "role": "junction"
+    }
+  ],
+  "landmark_witnesses": [
+    {
+      "name": "Morgenkamm – Morgensteg",
+      "kind": "lake_waypoint",
+      "q": [
+        0.6496873296821343,
+        -0.6414460920321938,
+        0.40798686825328573
+      ],
+      "village_id": 63474,
+      "road_id": 56629143811072,
+      "route_m": 1002.0509279999999,
+      "actual_row": {
+        "id": 56629143811072,
+        "a": 13185,
+        "b": 13312,
+        "kind": "CountryLane",
+        "length": 59.730626,
+        "q": [
+          0.6496873296821343,
+          -0.6414460920321938,
+          0.40798686825328573
+        ],
+        "elevation": 5.169,
+        "moisture": 0.58688,
+        "water": "Dry",
+        "biome": "Conifer",
+        "village": 63474,
+        "direct": 975.155,
+        "grade": 6.089,
+        "slope": 6.771
+      }
+    },
+    {
+      "name": "Morgenkamm – Sonnenbecken",
+      "kind": "lake",
+      "q": [
+        0.6466307476225905,
+        -0.6500932610340371,
+        0.39905817644446406
+      ],
+      "village_id": 63474,
+      "road_id": 56629143811072,
+      "route_m": 1002.0509279999999,
+      "actual_row": {
+        "road": 56629143811072,
+        "offset": 80.0,
+        "q": [
+          0.6466307476225905,
+          -0.6500932610340371,
+          0.39905817644446406
+        ],
+        "kind": "Lake",
+        "elevation": -4.321,
+        "moisture": 0.539724
+      }
+    },
+    {
+      "name": "Morgenkamm – Harzgabel",
+      "kind": "road_junction",
+      "q": [
+        0.8240676279697766,
+        0.0392360445022417,
+        -0.5651310267045014
+      ],
+      "village_id": 962,
+      "road_id": 10728828308035,
+      "route_m": 875.572059,
+      "actual_row": {
+        "id": 10728828308035,
+        "a": 2498,
+        "b": 2627,
+        "kind": "CountryLane",
+        "length": 88.758278,
+        "q": [
+          0.8240676279697766,
+          0.0392360445022417,
+          -0.5651310267045014
+        ],
+        "elevation": 4.649,
+        "moisture": 0.347595,
+        "water": "Dry",
+        "biome": "Desert",
+        "village": 962,
+        "direct": 783.364,
+        "grade": 4.083,
+        "slope": 7.081
+      }
+    },
+    {
+      "name": "Morgenkamm – Morgenfenster",
+      "kind": "highland_rest",
+      "q": [
+        0.6042977023093048,
+        -0.5944579934917161,
+        0.530512941366653
+      ],
+      "village_id": 11409,
+      "road_id": 65425236835328,
+      "route_m": 2002.9592309999996,
+      "actual_row": {
+        "id": 65425236835328,
+        "a": 15233,
+        "b": 15360,
+        "kind": "CountryLane",
+        "length": 42.671304,
+        "q": [
+          0.6042977023093048,
+          -0.5944579934917161,
+          0.530512941366653
+        ],
+        "elevation": 23.429,
+        "moisture": 0.571161,
+        "water": "Dry",
+        "biome": "Highland",
+        "village": 63474,
+        "direct": 712.449,
+        "grade": 9.633,
+        "slope": 11.796
+      }
+    },
+    {
+      "name": "Morgenkamm – Kronenbank",
+      "kind": "forest_rest",
+      "q": [
+        0.9424084078368139,
+        0.13355973015765427,
+        -0.3066401658600778
+      ],
+      "village_id": 4422,
+      "road_id": 23398981834185,
+      "route_m": 2713.6240305000006,
+      "actual_row": {
+        "id": 23398981834185,
+        "a": 5448,
+        "b": 5577,
+        "kind": "CountryLane",
+        "length": 121.698579,
+        "q": [
+          0.9424084078368139,
+          0.13355973015765427,
+          -0.3066401658600778
+        ],
+        "elevation": 9.905,
+        "moisture": 0.615757,
+        "water": "Dry",
+        "biome": "MixedWood",
+        "village": 4422,
+        "direct": 758.31,
+        "grade": 7.333,
+        "slope": 14.444
+      }
+    },
+    {
+      "name": "Morgenkamm – Erstes Fernlicht",
+      "kind": "wild_route",
+      "q": [
+        0.6987358520989289,
+        0.6982827491428353,
+        0.15546514477884804
+      ],
+      "village_id": 7521,
+      "road_id": 42876658558847,
+      "route_m": 2519.8877960000004,
+      "actual_row": {
+        "id": 42876658558847,
+        "a": 9983,
+        "b": 42879,
+        "kind": "CountryLane",
+        "length": 94.59583,
+        "q": [
+          0.6987358520989289,
+          0.6982827491428353,
+          0.15546514477884804
+        ],
+        "elevation": 8.709,
+        "moisture": 0.561313,
+        "water": "Dry",
+        "biome": "Meadow",
+        "village": 40957,
+        "direct": 1009.582,
+        "grade": 4.294,
+        "slope": 7.345
+      }
+    },
+    {
+      "name": "Abendhain – Abendsteg",
+      "kind": "lake_waypoint",
+      "q": [
+        -0.7415010149159396,
+        -0.1742823275645016,
+        -0.6479212260586401
+      ],
+      "village_id": 87303,
+      "road_id": 74423193322545,
+      "route_m": 1007.6428145,
+      "actual_row": {
+        "id": 74423193322545,
+        "a": 17328,
+        "b": 17457,
+        "kind": "CountryLane",
+        "length": 71.821733,
+        "q": [
+          -0.7415010149159396,
+          -0.1742823275645016,
+          -0.6479212260586401
+        ],
+        "elevation": 6.809,
+        "moisture": 0.458754,
+        "water": "Dry",
+        "biome": "Desert",
+        "village": 87303,
+        "direct": 902.715,
+        "grade": 8.362,
+        "slope": 9.552
+      }
+    },
+    {
+      "name": "Abendhain – Abendspiegel",
+      "kind": "lake",
+      "q": [
+        -0.7384757797934657,
+        -0.16351851895777442,
+        -0.6541522885508303
+      ],
+      "village_id": 87303,
+      "road_id": 74423193322545,
+      "route_m": 1007.6428145,
+      "actual_row": {
+        "road": 74423193322545,
+        "offset": 80.0,
+        "q": [
+          -0.7384757797934657,
+          -0.16351851895777442,
+          -0.6541522885508303
+        ],
+        "kind": "Lake",
+        "elevation": -1.322,
+        "moisture": 0.673508
+      }
+    },
+    {
+      "name": "Abendhain – Wurzelpfad",
+      "kind": "trail_rest",
+      "q": [
+        -0.7920632862005776,
+        -0.3202937493758911,
+        0.5196611056870388
+      ],
+      "village_id": 29872,
+      "road_id": 128256313423141,
+      "route_m": 950.3555795000001,
+      "actual_row": {
+        "id": 128256313423141,
+        "a": 29862,
+        "b": 29989,
+        "kind": "Footpath",
+        "length": 105.658549,
+        "q": [
+          -0.7920632862005776,
+          -0.3202937493758911,
+          0.5196611056870388
+        ],
+        "elevation": 9.59,
+        "moisture": 0.421907,
+        "water": "Dry",
+        "biome": "Desert",
+        "village": 29872,
+        "direct": 771.926,
+        "grade": 5.054,
+        "slope": 16.619
+      }
+    },
+    {
+      "name": "Abendhain – Rindenkreuz",
+      "kind": "road_junction",
+      "q": [
+        -0.9878931238444423,
+        0.13788484152510516,
+        0.07109814581594955
+      ],
+      "village_id": 24774,
+      "road_id": 108061377192521,
+      "route_m": 869.0946025,
+      "actual_row": {
+        "id": 108061377192521,
+        "a": 25160,
+        "b": 25161,
+        "kind": "CountryLane",
+        "length": 114.275529,
+        "q": [
+          -0.9878931238444423,
+          0.13788484152510516,
+          0.07109814581594955
+        ],
+        "elevation": 13.749,
+        "moisture": 0.582187,
+        "water": "Dry",
+        "biome": "MixedWood",
+        "village": 24774,
+        "direct": 394.02,
+        "grade": 4.513,
+        "slope": 6.624
+      }
+    },
+    {
+      "name": "Abendhain – Abendkamm",
+      "kind": "highland_rest",
+      "q": [
+        -0.9726636508287582,
+        0.09154936318895651,
+        0.21341072244891635
+      ],
+      "village_id": 27717,
+      "road_id": 112996294616902,
+      "route_m": 1034.4690165,
+      "actual_row": {
+        "id": 112996294616902,
+        "a": 26309,
+        "b": 26438,
+        "kind": "CountryLane",
+        "length": 163.720813,
+        "q": [
+          -0.9726636508287582,
+          0.09154936318895651,
+          0.21341072244891635
+        ],
+        "elevation": 21.38,
+        "moisture": 0.382508,
+        "water": "Dry",
+        "biome": "Highland",
+        "village": 27717,
+        "direct": 929.76,
+        "grade": 7.88,
+        "slope": 10.051
+      }
+    },
+    {
+      "name": "Abendhain – Moosbank",
+      "kind": "forest_rest",
+      "q": [
+        -0.9347434029855226,
+        -0.0433057957628215,
+        -0.3526746072917554
+      ],
+      "village_id": 24774,
+      "road_id": 92066918978621,
+      "route_m": 3200.3939675,
+      "actual_row": {
+        "id": 92066918978621,
+        "a": 21436,
+        "b": 21565,
+        "kind": "CountryLane",
+        "length": 102.609081,
+        "q": [
+          -0.9347434029855226,
+          -0.0433057957628215,
+          -0.3526746072917554
+        ],
+        "elevation": 10.548,
+        "moisture": 0.58046,
+        "water": "Dry",
+        "biome": "Meadow",
+        "village": 19258,
+        "direct": 1350.905,
+        "grade": 8.267,
+        "slope": 15.28
+      }
+    },
+    {
+      "name": "Abendhain – Letzte Laterne",
+      "kind": "wild_route",
+      "q": [
+        -0.7642824123120722,
+        0.21635213184300509,
+        -0.6075065014281137
+      ],
+      "village_id": 87303,
+      "road_id": 77313706313426,
+      "route_m": 3275.7752044999997,
+      "actual_row": {
+        "id": 77313706313426,
+        "a": 18001,
+        "b": 18130,
+        "kind": "CountryLane",
+        "length": 107.469903,
+        "q": [
+          -0.7642824123120722,
+          0.21635213184300509,
+          -0.6075065014281137
+        ],
+        "elevation": 5.436,
+        "moisture": 0.387356,
+        "water": "Dry",
+        "biome": "Desert",
+        "village": 93190,
+        "direct": 1090.772,
+        "grade": 8.183,
+        "slope": 10.775
+      }
+    },
+    {
+      "name": "Frostkrone – Eiswegmarke",
+      "kind": "lake_waypoint",
+      "q": [
+        -0.6569501430661896,
+        0.7535847239230935,
+        0.02294718708399594
+      ],
+      "village_id": 40204,
+      "road_id": 176505976037639,
+      "route_m": 983.30808,
+      "actual_row": {
+        "id": 176505976037639,
+        "a": 41096,
+        "b": 41223,
+        "kind": "CountryLane",
+        "length": 109.756908,
+        "q": [
+          -0.6569501430661896,
+          0.7535847239230935,
+          0.02294718708399594
+        ],
+        "elevation": 8.319,
+        "moisture": 0.763935,
+        "water": "Dry",
+        "biome": "Conifer",
+        "village": 40204,
+        "direct": 615.566,
+        "grade": 7.219,
+        "slope": 14.655
+      }
+    },
+    {
+      "name": "Frostkrone – Silberbecken",
+      "kind": "lake",
+      "q": [
+        -0.6481712608362611,
+        0.7609557282249354,
+        0.02864256112134942
+      ],
+      "village_id": 40204,
+      "road_id": 176505976037639,
+      "route_m": 983.30808,
+      "actual_row": {
+        "road": 176505976037639,
+        "offset": 80.0,
+        "q": [
+          -0.6481712608362611,
+          0.7609557282249354,
+          0.02864256112134942
+        ],
+        "kind": "Lake",
+        "elevation": -0.511,
+        "moisture": 0.476831
+      }
+    },
+    {
+      "name": "Frostkrone – Windpfad",
+      "kind": "trail_rest",
+      "q": [
+        -0.21309583627090725,
+        0.7742839096223745,
+        -0.5958813572045139
+      ],
+      "village_id": 98085,
+      "road_id": 148631638280110,
+      "route_m": 1048.665723,
+      "actual_row": {
+        "id": 148631638280110,
+        "a": 34606,
+        "b": 34734,
+        "kind": "Footpath",
+        "length": 63.7717,
+        "q": [
+          -0.21309583627090725,
+          0.7742839096223745,
+          -0.5958813572045139
+        ],
+        "elevation": 11.504,
+        "moisture": 0.462496,
+        "water": "Dry",
+        "biome": "Tundra",
+        "village": 36269,
+        "direct": 871.14,
+        "grade": 12.437,
+        "slope": 12.441
+      }
+    },
+    {
+      "name": "Frostkrone – Flechtenkreuz",
+      "kind": "road_junction",
+      "q": [
+        0.48987617865271416,
+        0.7452864159591813,
+        -0.45229358582156803
+      ],
+      "village_id": 36978,
+      "road_id": 154382599490794,
+      "route_m": 835.3155135000001,
+      "actual_row": {
+        "id": 154382599490794,
+        "a": 35945,
+        "b": 36074,
+        "kind": "CountryLane",
+        "length": 122.310457,
+        "q": [
+          0.48987617865271416,
+          0.7452864159591813,
+          -0.45229358582156803
+        ],
+        "elevation": 12.767,
+        "moisture": 0.566121,
+        "water": "Dry",
+        "biome": "Conifer",
+        "village": 36978,
+        "direct": 811.997,
+        "grade": 6.409,
+        "slope": 9.445
+      }
+    },
+    {
+      "name": "Frostkrone – Heller Kamm",
+      "kind": "highland_rest",
+      "q": [
+        0.6222979811762063,
+        0.7505621822676338,
+        0.22226478167641642
+      ],
+      "village_id": 43108,
+      "road_id": 186319976311284,
+      "route_m": 2089.0390924999997,
+      "actual_row": {
+        "id": 186319976311284,
+        "a": 43381,
+        "b": 43508,
+        "kind": "CountryLane",
+        "length": 86.914283,
+        "q": [
+          0.6222979811762063,
+          0.7505621822676338,
+          0.22226478167641642
+        ],
+        "elevation": 21.526,
+        "moisture": 0.400096,
+        "water": "Dry",
+        "biome": "Tundra",
+        "village": 43108,
+        "direct": 1075.401,
+        "grade": 10.192,
+        "slope": 10.726
+      }
+    },
+    {
+      "name": "Frostkrone – Kiefernruhe",
+      "kind": "forest_rest",
+      "q": [
+        0.24967494005010699,
+        0.8079820063331151,
+        0.5336923287371567
+      ],
+      "village_id": 46653,
+      "road_id": 198822626112851,
+      "route_m": 2897.649070000001,
+      "actual_row": {
+        "id": 198822626112851,
+        "a": 46292,
+        "b": 46419,
+        "kind": "CountryLane",
+        "length": 104.734808,
+        "q": [
+          0.24967494005010699,
+          0.8079820063331151,
+          0.5336923287371567
+        ],
+        "elevation": 8.818,
+        "moisture": 0.407121,
+        "water": "Dry",
+        "biome": "Meadow",
+        "village": 44108,
+        "direct": 1425.544,
+        "grade": 5.11,
+        "slope": 9.118
+      }
+    },
+    {
+      "name": "Frostkrone – Frostkrone-Fernmarke",
+      "kind": "wild_route",
+      "q": [
+        0.3494506341116358,
+        0.7998074816785186,
+        0.4880494304576556
+      ],
+      "village_id": 43108,
+      "road_id": 197207718409179,
+      "route_m": 2644.6192705,
+      "actual_row": {
+        "id": 197207718409179,
+        "a": 45916,
+        "b": 46043,
+        "kind": "CountryLane",
+        "length": 127.188643,
+        "q": [
+          0.3494506341116358,
+          0.7998074816785186,
+          0.4880494304576556
+        ],
+        "elevation": 11.991,
+        "moisture": 0.525316,
+        "water": "Dry",
+        "biome": "Tundra",
+        "village": 81896,
+        "direct": 1452.638,
+        "grade": 9.419,
+        "slope": 9.329
+      }
+    },
+    {
+      "name": "Sternensaum – Sternensteg",
+      "kind": "lake_waypoint",
+      "q": [
+        0.4318237784811864,
+        -0.891782884496926,
+        -0.13509815415679693
+      ],
+      "village_id": 57182,
+      "road_id": 241196773464927,
+      "route_m": 1002.1919005,
+      "actual_row": {
+        "id": 241196773464927,
+        "a": 56158,
+        "b": 56159,
+        "kind": "Footpath",
+        "length": 104.565241,
+        "q": [
+          0.4318237784811864,
+          -0.891782884496926,
+          -0.13509815415679693
+        ],
+        "elevation": 11.122,
+        "moisture": 0.607244,
+        "water": "Dry",
+        "biome": "Tundra",
+        "village": 57182,
+        "direct": 696.846,
+        "grade": 8.026,
+        "slope": 9.732
+      }
+    },
+    {
+      "name": "Sternensaum – Sternenspiegel",
+      "kind": "lake",
+      "q": [
+        0.43094488544168447,
+        -0.8901970716253959,
+        -0.14776900683574826
+      ],
+      "village_id": 57182,
+      "road_id": 241196773464927,
+      "route_m": 1002.1919005,
+      "actual_row": {
+        "road": 241196773464927,
+        "offset": -80.0,
+        "q": [
+          0.43094488544168447,
+          -0.8901970716253959,
+          -0.14776900683574826
+        ],
+        "kind": "Lake",
+        "elevation": -1.524,
+        "moisture": 0.634663
+      }
+    },
+    {
+      "name": "Sternensaum – Steinpfad",
+      "kind": "trail_rest",
+      "q": [
+        -0.5976085807782472,
+        -0.7987526563277119,
+        0.06970063263438371
+      ],
+      "village_id": 58650,
+      "road_id": 249103808258704,
+      "route_m": 922.0687200000002,
+      "actual_row": {
+        "id": 249103808258704,
+        "a": 57999,
+        "b": 58000,
+        "kind": "Footpath",
+        "length": 78.688308,
+        "q": [
+          -0.5976085807782472,
+          -0.7987526563277119,
+          0.06970063263438371
+        ],
+        "elevation": 6.981,
+        "moisture": 0.689897,
+        "water": "Dry",
+        "biome": "Tundra",
+        "village": 58650,
+        "direct": 844.348,
+        "grade": 5.552,
+        "slope": 12.2
+      }
+    },
+    {
+      "name": "Sternensaum – Schneegabel",
+      "kind": "road_junction",
+      "q": [
+        0.3599412397499297,
+        -0.8879829070777766,
+        -0.28623183027920635
+      ],
+      "village_id": 55121,
+      "road_id": 235127984674266,
+      "route_m": 811.1167465,
+      "actual_row": {
+        "id": 235127984674266,
+        "a": 54745,
+        "b": 54746,
+        "kind": "CountryLane",
+        "length": 78.059775,
+        "q": [
+          0.3599412397499297,
+          -0.8879829070777766,
+          -0.28623183027920635
+        ],
+        "elevation": 13.919,
+        "moisture": 0.564818,
+        "water": "Dry",
+        "biome": "Tundra",
+        "village": 55121,
+        "direct": 751.404,
+        "grade": 11.319,
+        "slope": 14.524
+      }
+    },
+    {
+      "name": "Sternensaum – Sternenkamm",
+      "kind": "highland_rest",
+      "q": [
+        -0.3394099276603017,
+        -0.7021833853587977,
+        0.6258908805308535
+      ],
+      "village_id": 60731,
+      "road_id": 277218664184992,
+      "route_m": 3011.6149674999997,
+      "actual_row": {
+        "id": 277218664184992,
+        "a": 64545,
+        "b": 64672,
+        "kind": "CountryLane",
+        "length": 52.214077,
+        "q": [
+          -0.3394099276603017,
+          -0.7021833853587977,
+          0.6258908805308535
+        ],
+        "elevation": 18.799,
+        "moisture": 0.766367,
+        "water": "Dry",
+        "biome": "Highland",
+        "village": 66061,
+        "direct": 1243.327,
+        "grade": 4.847,
+        "slope": 9.401
+      }
+    },
+    {
+      "name": "Sternensaum – Farnbank",
+      "kind": "forest_rest",
+      "q": [
+        -0.2469037529833873,
+        -0.758229025248188,
+        0.6034295998986966
+      ],
+      "village_id": 60731,
+      "road_id": 273963078973866,
+      "route_m": 2303.8276579999997,
+      "actual_row": {
+        "id": 273963078973866,
+        "a": 63787,
+        "b": 63914,
+        "kind": "CountryLane",
+        "length": 69.419536,
+        "q": [
+          -0.2469037529833873,
+          -0.758229025248188,
+          0.6034295998986966
+        ],
+        "elevation": 7.879,
+        "moisture": 0.582063,
+        "water": "Dry",
+        "biome": "Conifer",
+        "village": 61987,
+        "direct": 1186.775,
+        "grade": 8.336,
+        "slope": 8.338
+      }
+    },
+    {
+      "name": "Sternensaum – Silberne Fernmarke",
+      "kind": "wild_route",
+      "q": [
+        -0.4284522338329499,
+        -0.8309593222822157,
+        0.3548736226261907
+      ],
+      "village_id": 60731,
+      "road_id": 261262860676511,
+      "route_m": 2504.936174,
+      "actual_row": {
+        "id": 261262860676511,
+        "a": 60830,
+        "b": 60831,
+        "kind": "CountryLane",
+        "length": 110.22306,
+        "q": [
+          -0.4284522338329499,
+          -0.8309593222822157,
+          0.3548736226261907
+        ],
+        "elevation": 7.504,
+        "moisture": 0.619064,
+        "water": "Dry",
+        "biome": "Tundra",
+        "village": 61987,
+        "direct": 798.41,
+        "grade": 4.918,
+        "slope": 7.573
+      }
+    },
+    {
+      "name": "Lichtungsgürtel – Wiesensteg",
+      "kind": "lake_waypoint",
+      "q": [
+        0.2529339595213098,
+        0.6610920786633323,
+        0.7063863501296348
+      ],
+      "village_id": 80329,
+      "road_id": 349464309087831,
+      "route_m": 1016.2989804999999,
+      "actual_row": {
+        "id": 349464309087831,
+        "a": 81366,
+        "b": 81495,
+        "kind": "CountryLane",
+        "length": 89.451307,
+        "q": [
+          0.2529339595213098,
+          0.6610920786633323,
+          0.7063863501296348
+        ],
+        "elevation": 6.283,
+        "moisture": 0.288841,
+        "water": "Dry",
+        "biome": "Meadow",
+        "village": 80329,
+        "direct": 971.906,
+        "grade": 4.02,
+        "slope": 13.157
+      }
+    },
+    {
+      "name": "Lichtungsgürtel – Lichtungsbecken",
+      "kind": "lake",
+      "q": [
+        0.24672154136636978,
+        0.6702373616607052,
+        0.699935968542766
+      ],
+      "village_id": 80329,
+      "road_id": 349464309087831,
+      "route_m": 1016.2989804999999,
+      "actual_row": {
+        "road": 349464309087831,
+        "offset": 80.0,
+        "q": [
+          0.24672154136636978,
+          0.6702373616607052,
+          0.699935968542766
+        ],
+        "kind": "Lake",
+        "elevation": -0.136,
+        "moisture": 0.478353
+      }
+    },
+    {
+      "name": "Lichtungsgürtel – Blütenpfad",
+      "kind": "trail_rest",
+      "q": [
+        -0.2377037987934508,
+        0.19187643401548116,
+        0.952197636054966
+      ],
+      "village_id": 76587,
+      "road_id": 323462577071791,
+      "route_m": 945.128924,
+      "actual_row": {
+        "id": 323462577071791,
+        "a": 75312,
+        "b": 75439,
+        "kind": "Footpath",
+        "length": 121.112434,
+        "q": [
+          -0.2377037987934508,
+          0.19187643401548116,
+          0.952197636054966
+        ],
+        "elevation": 16.033,
+        "moisture": 0.538405,
+        "water": "Dry",
+        "biome": "Highland",
+        "village": 74550,
+        "direct": 860.849,
+        "grade": 4.344,
+        "slope": 7.505
+      }
+    },
+    {
+      "name": "Lichtungsgürtel – Kleegabel",
+      "kind": "road_junction",
+      "q": [
+        -0.4640403431636359,
+        0.5737869174089052,
+        0.6748593433649425
+      ],
+      "village_id": 79392,
+      "road_id": 346427767208724,
+      "route_m": 872.5433244999999,
+      "actual_row": {
+        "id": 346427767208724,
+        "a": 80659,
+        "b": 80660,
+        "kind": "CountryLane",
+        "length": 66.187515,
+        "q": [
+          -0.4640403431636359,
+          0.5737869174089052,
+          0.6748593433649425
+        ],
+        "elevation": 7.687,
+        "moisture": 0.575556,
+        "water": "Dry",
+        "biome": "Meadow",
+        "village": 79392,
+        "direct": 844.367,
+        "grade": 4.834,
+        "slope": 8.025
+      }
+    },
+    {
+      "name": "Lichtungsgürtel – Wiesenkamm",
+      "kind": "highland_rest",
+      "q": [
+        -0.5413929351484181,
+        -0.4460282019665902,
+        0.7127078874418548
+      ],
+      "village_id": 60731,
+      "road_id": 294183785008143,
+      "route_m": 5191.345581500001,
+      "actual_row": {
+        "id": 294183785008143,
+        "a": 68495,
+        "b": 68623,
+        "kind": "CountryLane",
+        "length": 58.469147,
+        "q": [
+          -0.5413929351484181,
+          -0.4460282019665902,
+          0.7127078874418548
+        ],
+        "elevation": 20.084,
+        "moisture": 0.330318,
+        "water": "Dry",
+        "biome": "Highland",
+        "village": 66061,
+        "direct": 1041.865,
+        "grade": 9.32,
+        "slope": 10.201
+      }
+    },
+    {
+      "name": "Lichtungsgürtel – Grüne Rast",
+      "kind": "forest_rest",
+      "q": [
+        -0.4932110668541539,
+        -0.5365073468215382,
+        0.6847647116631382
+      ],
+      "village_id": 60731,
+      "road_id": 288699111769873,
+      "route_m": 4508.848502000001,
+      "actual_row": {
+        "id": 288699111769873,
+        "a": 67218,
+        "b": 67345,
+        "kind": "CountryLane",
+        "length": 91.284874,
+        "q": [
+          -0.4932110668541539,
+          -0.5365073468215382,
+          0.6847647116631382
+        ],
+        "elevation": 10.572,
+        "moisture": 0.699959,
+        "water": "Dry",
+        "biome": "MixedWood",
+        "village": 66061,
+        "direct": 449.768,
+        "grade": 5.346,
+        "slope": 9.285
+      }
+    },
+    {
+      "name": "Lichtungsgürtel – Wiesen-Fernmarke",
+      "kind": "wild_route",
+      "q": [
+        -0.5977278446342015,
+        -0.34807401454421566,
+        0.7221951980926106
+      ],
+      "village_id": 30936,
+      "road_id": 299114407465098,
+      "route_m": 4689.5409275,
+      "actual_row": {
+        "id": 299114407465098,
+        "a": 69643,
+        "b": 69770,
+        "kind": "CountryLane",
+        "length": 111.469409,
+        "q": [
+          -0.5977278446342015,
+          -0.34807401454421566,
+          0.7221951980926106
+        ],
+        "elevation": 20.487,
+        "moisture": 0.741318,
+        "water": "Dry",
+        "biome": "Highland",
+        "village": 70933,
+        "direct": 809.818,
+        "grade": 5.691,
+        "slope": 9.959
+      }
+    },
+    {
+      "name": "Wipfelbogen – Wipfelsteg",
+      "kind": "lake_waypoint",
+      "q": [
+        -0.6730354248670415,
+        -0.09355816793808135,
+        -0.7336689894537664
+      ],
+      "village_id": 87303,
+      "road_id": 382101765577733,
+      "route_m": 992.9546160000001,
+      "actual_row": {
+        "id": 382101765577733,
+        "a": 88965,
+        "b": 89093,
+        "kind": "CountryLane",
+        "length": 91.625384,
+        "q": [
+          -0.6730354248670415,
+          -0.09355816793808135,
+          -0.7336689894537664
+        ],
+        "elevation": 9.05,
+        "moisture": 0.23641,
+        "water": "Dry",
+        "biome": "Desert",
+        "village": 87303,
+        "direct": 962.587,
+        "grade": 6.567,
+        "slope": 8.176
+      }
+    },
+    {
+      "name": "Wipfelbogen – Wipfelspiegel",
+      "kind": "lake",
+      "q": [
+        -0.6635406337464814,
+        -0.09367715117085758,
+        -0.7422522608357823
+      ],
+      "village_id": 87303,
+      "road_id": 382101765577733,
+      "route_m": 992.9546160000001,
+      "actual_row": {
+        "road": 382101765577733,
+        "offset": 80.0,
+        "q": [
+          -0.6635406337464814,
+          -0.09367715117085758,
+          -0.7422522608357823
+        ],
+        "kind": "Lake",
+        "elevation": -1.32,
+        "moisture": 0.606673
+      }
+    },
+    {
+      "name": "Wipfelbogen – Birkenpfad",
+      "kind": "trail_rest",
+      "q": [
+        -0.31699115781807113,
+        0.41217765986365057,
+        -0.8541815864173633
+      ],
+      "village_id": 95004,
+      "road_id": 403692566179751,
+      "route_m": 990.4381684999998,
+      "actual_row": {
+        "id": 403692566179751,
+        "a": 93992,
+        "b": 94119,
+        "kind": "Footpath",
+        "length": 99.840143,
+        "q": [
+          -0.31699115781807113,
+          0.41217765986365057,
+          -0.8541815864173633
+        ],
+        "elevation": 10.208,
+        "moisture": 0.205667,
+        "water": "Dry",
+        "biome": "Desert",
+        "village": 95004,
+        "direct": 935.723,
+        "grade": 13.466,
+        "slope": 16.283
+      }
+    },
+    {
+      "name": "Wipfelbogen – Laubkreuz",
+      "kind": "road_junction",
+      "q": [
+        0.09046261731976808,
+        0.5750208329845047,
+        -0.8131221043001252
+      ],
+      "village_id": 95679,
+      "road_id": 411522291562182,
+      "route_m": 767.1880985,
+      "actual_row": {
+        "id": 411522291562182,
+        "a": 95815,
+        "b": 95942,
+        "kind": "CountryLane",
+        "length": 102.194361,
+        "q": [
+          0.09046261731976808,
+          0.5750208329845047,
+          -0.8131221043001252
+        ],
+        "elevation": 13.849,
+        "moisture": 0.449184,
+        "water": "Dry",
+        "biome": "Meadow",
+        "village": 95679,
+        "direct": 607.798,
+        "grade": 7.741,
+        "slope": 10.92
+      }
+    },
+    {
+      "name": "Wipfelbogen – Wipfelfenster",
+      "kind": "highland_rest",
+      "q": [
+        -0.04345252464014481,
+        0.35197754593334546,
+        -0.9349992969308252
+      ],
+      "village_id": 92486,
+      "road_id": 399934469794876,
+      "route_m": 1115.2911909999998,
+      "actual_row": {
+        "id": 399934469794876,
+        "a": 93117,
+        "b": 93244,
+        "kind": "CountryLane",
+        "length": 143.14601,
+        "q": [
+          -0.04345252464014481,
+          0.35197754593334546,
+          -0.9349992969308252
+        ],
+        "elevation": 19.802,
+        "moisture": 0.687013,
+        "water": "Dry",
+        "biome": "Highland",
+        "village": 92486,
+        "direct": 998.229,
+        "grade": 11.035,
+        "slope": 11.339
+      }
+    },
+    {
+      "name": "Wipfelbogen – Hainbank",
+      "kind": "forest_rest",
+      "q": [
+        -0.14328515236055384,
+        0.40384916104445145,
+        -0.9035348472730343
+      ],
+      "village_id": 92587,
+      "road_id": 402648889126454,
+      "route_m": 1849.6521104999997,
+      "actual_row": {
+        "id": 402648889126454,
+        "a": 93749,
+        "b": 93750,
+        "kind": "CountryLane",
+        "length": 109.715649,
+        "q": [
+          -0.14328515236055384,
+          0.40384916104445145,
+          -0.9035348472730343
+        ],
+        "elevation": 9.586,
+        "moisture": 0.69486,
+        "water": "Dry",
+        "biome": "MixedWood",
+        "village": 92587,
+        "direct": 1249.394,
+        "grade": 10.796,
+        "slope": 10.752
+      }
+    },
+    {
+      "name": "Wipfelbogen – Waldrand-Fernmarke",
+      "kind": "wild_route",
+      "q": [
+        0.03938599394150268,
+        0.7003836132082225,
+        -0.7126791268380427
+      ],
+      "village_id": 95679,
+      "road_id": 421400716345283,
+      "route_m": 1788.0026084999995,
+      "actual_row": {
+        "id": 421400716345283,
+        "a": 98115,
+        "b": 98243,
+        "kind": "CountryLane",
+        "length": 58.071065,
+        "q": [
+          0.03938599394150268,
+          0.7003836132082225,
+          -0.7126791268380427
+        ],
+        "elevation": 10.044,
+        "moisture": 0.386554,
+        "water": "Dry",
+        "biome": "Meadow",
+        "village": 34880,
+        "direct": 986.496,
+        "grade": 12.346,
+        "slope": 12.604
+      }
+    }
+  ]
+}
