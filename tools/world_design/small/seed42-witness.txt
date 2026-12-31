@@ -1,0 +1,52 @@
+PROFILE seed=42 radius=1000 area=12566370.614359172 face_resolution=131072 coarse=4704 villages=6 roads=182 elapsed=2.3019805s
+ROADS total_m=11103.28 lanes=142 trails=40 max_grade=12.408 max_cross_slope=16.715 min_height=2.953 graph_nodes=180
+VILLAGE 121 home=true [0.796199851165530, -0.260889403624857, -0.545896067104586] elev=14.710 water=Dry moisture=0.484 slope=1.532 biome=Desert max_slope=10.324 relief=1.480 road_degree=3 access=[-0.604328803929282, -0.386460689155967, -0.696731535441376]
+DIST 121 121:0.0/0.0 1446:3282.2/3139.8 3040:1726.6/1571.3 4288:1665.1/1567.0 1950:1637.1/1564.7 660:1407.6/1259.5
+NEAR 121 lake 110m [0.745808582451303, -0.357222165349314, -0.562282742866189] elev=-0.330 water=Lake moisture=0.467 slope=5.685 biome=Wetland road_near25=None
+NEAR 121 wetland 90m [0.755660528376457, -0.339994788635361, -0.559804170719199] elev=2.365 water=Wetland moisture=0.512 slope=7.579 biome=Meadow road_near25=None
+NEAR 121 shore 100m [0.742997076294497, -0.339719804567879, -0.576667841137506] elev=0.023 water=Dry moisture=0.445 slope=4.139 biome=Wetland road_near25=None
+NEAR 121 high250 [0.890583730894304, -0.062613892222287, -0.450488755428099] elev=21.329 water=Dry moisture=0.526 slope=1.301 biome=Highland arc_m=240.0
+VILLAGE 1446 home=false [-0.796385061557579, 0.262374543838805, 0.544913233894452] elev=4.977 water=Dry moisture=0.366 slope=6.114 biome=Desert max_slope=8.736 relief=3.856 road_degree=1 access=[0.176104067391299, -0.761351950311291, 0.623963592852528]
+DIST 1446 121:3282.2/3139.8 1446:0.0/0.0 3040:1791.4/1572.1 4288:4947.3/1573.7 1950:4068.5/1575.5 660:2734.7/1882.6
+NEAR 1446 lake 210m [-0.663732645636144, 0.398849709493147, 0.632754205323108] elev=-0.073 water=Lake moisture=0.688 slope=8.039 biome=Wetland road_near25=None
+NEAR 1446 wetland 50m [-0.800498145263325, 0.214745130720448, 0.559541998657683] elev=2.340 water=Wetland moisture=0.488 slope=6.592 biome=Meadow road_near25=Some(6210522711489)
+NEAR 1446 shore 390m [-0.509957017975998, 0.314245171739614, 0.800745784787761] elev=0.515 water=Dry moisture=0.382 slope=10.046 biome=Desert road_near25=None
+NEAR 1446 high250 [-0.851425912423161, 0.020068771518030, 0.524090793721989] elev=20.448 water=Dry moisture=0.485 slope=12.822 biome=Highland arc_m=250.0
+VILLAGE 3040 home=false [0.156781930623586, -0.781952411139603, 0.603299140512319] elev=13.672 water=Dry moisture=0.668 slope=1.275 biome=Tundra max_slope=7.344 relief=1.664 road_degree=2 access=[0.966107811724466, -0.005412725989464, -0.258082154598739]
+DIST 3040 121:1726.6/1571.3 1446:1791.4/1572.1 3040:0.0/0.0 4288:3391.7/2158.0 1950:2580.2/2372.8 660:1246.4/1198.4
+NEAR 3040 lake 330m [-0.165819108792829, -0.817057696581320, 0.552196290839028] elev=-0.971 water=Lake moisture=0.889 slope=6.427 biome=Wetland road_near25=None
+NEAR 3040 wetland 260m [0.150463879306621, -0.912839961956166, 0.379583752128391] elev=2.360 water=Wetland moisture=0.507 slope=7.077 biome=Tundra road_near25=None
+NEAR 3040 shore 410m [-0.135733003475815, -0.923738757831696, 0.358166524185314] elev=0.130 water=Dry moisture=0.292 slope=4.111 biome=Tundra road_near25=None
+NEAR 3040 high250 [0.043059031685233, -0.854537264505979, 0.517602147755366] elev=21.046 water=Dry moisture=0.280 slope=4.874 biome=Tundra arc_m=160.0
+VILLAGE 4288 home=false [-0.570458760992853, -0.038789429379226, -0.820409764797405] elev=18.096 water=Dry moisture=0.866 slope=7.340 biome=Highland max_slope=8.694 relief=3.355 road_degree=1 access=[0.814685365737644, -0.153490444305003, -0.559221278529327]
+DIST 4288 121:1665.1/1567.0 1446:4947.3/1573.7 3040:3391.7/2158.0 4288:0.0/0.0 1950:3302.3/1752.3 660:3072.8/2772.8
+NEAR 4288 lake 120m [-0.494982444818595, -0.123096087541852, -0.860139368098737] elev=-0.779 water=Lake moisture=0.501 slope=9.747 biome=Wetland road_near25=None
+NEAR 4288 wetland 100m [-0.508086891448189, -0.109135401981258, -0.854363608057428] elev=1.978 water=Wetland moisture=0.536 slope=9.926 biome=Wetland road_near25=None
+NEAR 4288 shore 140m [-0.457847128756307, -0.091770562427226, -0.884281725787317] elev=0.960 water=Dry moisture=0.463 slope=11.295 biome=Wetland road_near25=None
+NEAR 4288 high250 [-0.583384984509982, -0.001840879398231, -0.812193678263583] elev=20.253 water=Dry moisture=0.657 slope=3.166 biome=Highland arc_m=40.0
+VILLAGE 1950 home=false [0.298124667733730, 0.953978760736739, -0.032345116352370] elev=15.590 water=Dry moisture=0.262 slope=4.540 biome=Tundra max_slope=10.466 relief=3.735 road_degree=2 access=[0.638103068865682, -0.224383834472077, -0.736529950736428]
+DIST 1950 121:1637.1/1564.7 1446:4068.5/1575.5 3040:2580.2/2372.8 4288:3302.3/1752.3 1950:0.0/0.0 660:1333.8/1211.3
+NEAR 1950 lake 220m [0.143644478973185, 0.971734120535346, -0.187347438327615] elev=-0.868 water=Lake moisture=0.407 slope=3.802 biome=Wetland road_near25=None
+NEAR 1950 wetland 220m [0.117738948270310, 0.980941076749999, -0.154570838144695] elev=1.795 water=Wetland moisture=0.500 slope=0.291 biome=Tundra road_near25=None
+NEAR 1950 shore 210m [0.150874616495741, 0.971945160611571, -0.180442386542104] elev=0.053 water=Dry moisture=0.407 slope=8.519 biome=Wetland road_near25=None
+NEAR 1950 high250 [0.346180353509045, 0.933102684828794, 0.097357806105359] elev=26.390 water=Dry moisture=0.649 slope=1.103 biome=Tundra arc_m=140.0
+VILLAGE 660 home=false [0.814994928730897, 0.133187301007236, 0.563954261437333] elev=7.861 water=Dry moisture=0.537 slope=1.938 biome=MixedWood max_slope=9.111 relief=3.363 road_degree=2 access=[0.534930670350011, 0.201244521457735, -0.820578954459676]
+DIST 660 121:1407.6/1259.5 1446:2734.7/1882.6 3040:1246.4/1198.4 4288:3072.8/2772.8 1950:1333.8/1211.3 660:0.0/0.0
+NEAR 660 lake 240m [0.693635865437070, -0.001514078138668, 0.720324228210295] elev=-0.678 water=Lake moisture=0.308 slope=4.588 biome=Wetland road_near25=None
+NEAR 660 wetland 220m [0.678822629826056, 0.250138872040408, 0.690384227753206] elev=1.696 water=Wetland moisture=0.490 slope=5.880 biome=Wetland road_near25=None
+NEAR 660 shore 230m [0.699542965899887, 0.004150879788911, 0.714578483483073] elev=0.497 water=Dry moisture=0.311 slope=10.242 biome=Desert road_near25=None
+NEAR 660 high250 [0.792714107616602, -0.091924948791748, 0.602622723912108] elev=21.123 water=Dry moisture=0.456 slope=6.704 biome=Highland arc_m=230.0
+GLOBAL sample=2048 biome={"Conifer": 142, "Desert": 361, "Highland": 65, "Meadow": 487, "MixedWood": 287, "Tundra": 428, "Wetland": 278} water={"Dry": 1767, "Lake": 178, "Wetland": 103} sampled_relief=[-9.250,24.538]
+ROADHIGH 8375186229179 from=1950 to=1979 near_village=1950 arc=48.0m kind=Footpath [0.336074154646020, 0.941818502511440, -0.005663118052041] elev=20.236 water=Dry moisture=0.213 slope=8.341 biome=Tundra
+ROADHIGH 768799146192 from=179 to=208 near_village=121 arc=200.8m kind=Footpath [0.889737754963803, -0.117944349816265, -0.440971493113093] elev=18.655 water=Dry moisture=0.457 slope=6.371 biome=Desert
+ROADHIGH 18451179507913 from=4296 to=4297 near_village=4288 arc=538.1m kind=CountryLane [-0.068922174869547, -0.044539162420661, -0.996627310895160] elev=17.458 water=Dry moisture=0.578 slope=9.167 biome=Highland
+ROADHIGH 2473901163100 from=576 to=604 near_village=660 arc=153.3m kind=Footpath [0.886436885955082, 0.165239158734872, 0.432349011377208] elev=17.364 water=Dry moisture=0.489 slope=8.514 biome=Highland
+ROADHIGH 3049426780871 from=710 to=711 near_village=660 arc=299.5m kind=CountryLane [0.761486286274111, -0.152906287087687, 0.629887532171832] elev=16.837 water=Dry moisture=0.441 slope=5.615 biome=Highland
+HABITAT 121 mix=[0.0, 0.047882531430821745, 0.2549994198794194, 0.0, 0.07202024412698989, 0.0, 0.625097804562769] local_anchor_counts={"Alpine": 2, "Arid": 194, "Birch": 84, "Broadleaf": 118, "Conifer": 47, "Deadwood": 19, "FlowerMeadow": 189, "ShorePlant": 72, "Understory": 79}
+HABITAT 1446 mix=[0.0, 0.011919161227079367, 0.08740718233191536, 0.0, 0.0, 0.0, 0.9006736564410053] local_anchor_counts={"Arid": 149, "Birch": 137, "Broadleaf": 174, "Conifer": 87, "Deadwood": 36, "FlowerMeadow": 231, "ShorePlant": 26, "Understory": 114}
+HABITAT 3040 mix=[0.2939922210963885, 0.0, 0.14275609084143975, 0.0, 0.038336265186778656, 0.5249154228753931, 0.0] local_anchor_counts={"Alpine": 57, "Birch": 58, "Broadleaf": 23, "Conifer": 80, "Deadwood": 34, "FlowerMeadow": 211, "Tundra": 91, "Understory": 68}
+HABITAT 4288 mix=[0.0, 0.3450697639817659, 0.01067226074170411, 0.0, 0.64425797527653, 0.0, 0.0] local_anchor_counts={"Alpine": 52, "Arid": 170, "Birch": 67, "Broadleaf": 68, "Conifer": 32, "Deadwood": 13, "FlowerMeadow": 117, "ShorePlant": 31, "Tundra": 2, "Understory": 64}
+HABITAT 1950 mix=[0.003323859348328842, 0.0, 0.024374968554411507, 0.0, 0.012301172097259687, 0.96, 0.0] local_anchor_counts={"Alpine": 34, "Birch": 18, "Broadleaf": 1, "Conifer": 12, "Deadwood": 5, "FlowerMeadow": 6, "Tundra": 131, "Understory": 10}
+HABITAT 660 mix=[0.0, 0.7675700667348241, 0.23242993326517591, 0.0, 0.0, 0.0, 0.0] local_anchor_counts={"Alpine": 30, "Arid": 64, "Birch": 131, "Broadleaf": 168, "Conifer": 82, "Deadwood": 40, "FlowerMeadow": 180, "Understory": 117}
+SHORE_WALK 274877907036 near=121 arc_village=104.2m corridor=56m max_sampled_grade=11.27 start=[0.749389814193103, -0.283776922528474, -0.598235375603863] end=[0.737190398616838, -0.336960027813532, -0.585669066831305] elev=0.264 water=Dry moisture=0.411 slope=4.609 biome=Wetland
+SHORE_WALK 2499670966855 near=660 arc_village=430.7m corridor=60m max_sampled_grade=10.51 start=[0.782547826733271, 0.503433237613423, 0.366297521341738] end=[0.746249062427202, 0.525437751562514, 0.408689987716181] elev=0.317 water=Dry moisture=0.232 slope=10.577 biome=Meadow
