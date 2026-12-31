@@ -63,7 +63,7 @@ pub(super) enum Tint {
     SelectionMarker(usize),
 }
 #[derive(Component,Clone)]
-struct GarageCardSkin{normal:Handle<Image>,selected:Handle<Image>}
+pub(super) struct GarageCardSkin{normal:Handle<Image>,selected:Handle<Image>}
 impl GarageCardSkin{
     fn new(assets:&AssetServer)->Self{
         let material=|state|brand::material(brand::SurfaceKind::Card,brand::Tone::Secondary,state);
