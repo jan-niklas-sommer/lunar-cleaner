@@ -2480,27 +2480,27 @@
     },
     {
       "task": "PERF-SNOW-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_frost_render.rs",
         "docs/abnahme/performance-sprint/snow.md"
       ],
-      "note": "24/24 real CPU, 36 actual pulses 288 complete pages 534788V/2675652I, old aggregate cap exceeded without per-page cap increase, 66 exact cross-cube boundaries; native staging required",
-      "updated": "2026-12-31T19:23:19+00:00"
+      "note": "USER ACTUAL PLASMA heat regression: chunk18185 native E247 blocked 237/776 exact, 262188 verts/1432848 indices, 539 deferred; then238/1024, 786 deferred. Investigate actual geometry capacity & bounded completion without coarse triangular holes or opaque loss. Own global_frost_render.rs + snow.md only. No full Cargo/GPU during user test.",
+      "updated": "2026-12-31T23:40:33+00:00"
     },
     {
       "task": "PERF-VEGETATION-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_vegetation_caps.rs",
         "src/forest_planet/vegetation_cap_geometry.rs",
         "src/forest_planet/global_vegetation_icicles.rs",
         "docs/abnahme/performance-sprint/vegetation.md"
       ],
-      "note": "Actual bounded Chrome f870/f1009 PostUpdate object frost 97.521/88.659 ms. Investigate actual new cap derivation and reuse/cache with bounded work, exact visual parity; no game/build or central edit.",
-      "updated": "2026-12-31T23:34:38+00:00"
+      "note": "2adec563 persistent bounded exact source exposure cache + trace-only spans, actual 2/2 CPU parity/invalidations; integrated core candidate 213af1a5; native pending.",
+      "updated": "2026-12-31T23:40:30+00:00"
     },
     {
       "task": "PERF-CULLING-CORE",
@@ -2564,15 +2564,15 @@
     },
     {
       "task": "PERF-BUILDING-FROST-CORE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_frost_scene.rs",
         "src/forest_planet/global_building_frost_deform.rs",
         "docs/abnahme/performance-sprint/building-frost.md"
       ],
-      "note": "Exact diagnostic object-frost 97.521 and 88.659ms, zero building reads/roofs. Instrument actual global frost scene preflight/caps/building reads and deform/coating phases opt-in only, identify safe exact duplicate work within own paths. No change shared Doti global_object_frost or vegetation agent files; no full Cargo/GPU.",
-      "updated": "2026-12-31T23:36:44+00:00"
+      "note": "960cb242+12e828e4 source/doc pushed, exact default-source equivalence and syntax checked; integrated on core candidate a34fc9d8; native pending.",
+      "updated": "2026-12-31T23:40:27+00:00"
     },
     {
       "task": "PERF-ASSET-COST-AUDIT",
@@ -3207,5 +3207,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T23:36:46+00:00"
+  "reported_at": "2026-12-31T23:40:35+00:00"
 }
