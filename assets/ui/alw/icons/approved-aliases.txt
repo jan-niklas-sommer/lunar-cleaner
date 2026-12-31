@@ -5,3 +5,4 @@ sturmfeuerzeug=sturmfeuerzeug
 feuerstock=feuerstock
 atem=atem
 bunsenbrenner=bunsenbrenner
+unkrautbrenner=unkrautbrenner
