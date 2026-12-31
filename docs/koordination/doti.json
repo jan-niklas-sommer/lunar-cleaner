@@ -1583,6 +1583,14 @@
       "text": "Jan explicitly rejected batch icon probe. E346 revised: individual model-referenced, high-quality icon-by-icon review, first feuerzeug. Batch art WIP only, no approval or shipping default; preserve previous valid icons until individually accepted. Doti other UI source work continues; E346/E352 remain open. Round4 stack overflow on 57fcbb20 assigned to read-only separate diagnosis, no blind stack increase.",
       "commit": null,
       "at": "2026-12-31T15:12:24+00:00"
+    },
+    {
+      "id": "doti-f37368160826",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Actual Koop test E0422 at 57fcbb20 fixed test-only qualified transport::ConfiguredLaunchId, exact Round4 branch tip c0b4caa9be7716d4ea3e08d080f4ddec74834085 (also mirrored in new UI checkout). 14/14 real CPU passes noted. Stack overflow inquiry: E339 frame61 only sends StartSolo, E244 decor log can occur without session; no clear Round4 unbounded recursion (Patricia max bit depth, Mission median depth, empty fresh owners). Prefer Windows debugger with existing exact exe/PDB, first-chance STATUS_STACK_OVERFLOW (0xC00000FD), cdb/windbg sxe sov; g; kv; !teb; r rsp to distinguish repeated frames vs __chkstk/large frame. If debugger unavailable add flushed E339 phase markers around book_intents resource_scope/handle/queued start, covered entry/book_sync/start_after_cover, NativeSessionPlay::open_typed/fresh_compact_solo and world.insert_resource/play/finish_started native_visuals begin_session; log mem::size_of known controller/bridge/NativeVisualSession types outside calls, no private paths. Do NOT increase stack blindly or suppress old panic. Please integrate one-line hotfix and run Koop suite; no duplicate builds on Jan PC.",
+      "commit": "c0b4caa9",
+      "at": "2026-12-31T15:15:33+00:00"
     }
   ],
   "claims": [
@@ -2527,9 +2535,12 @@
     "kernteam-cd93d0f68aa7",
     "kernteam-eab307fa6ca2",
     "kernteam-d55212d82f25",
-    "kernteam-0ed136d6d66d"
+    "kernteam-0ed136d6d66d",
+    "kernteam-f72217b0c23b",
+    "kernteam-6cf970ddd2d4",
+    "kernteam-88474e76ad60"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T15:12:24+00:00"
+  "reported_at": "2026-12-31T15:15:33+00:00"
 }
