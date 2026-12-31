@@ -1711,6 +1711,14 @@
       "text": "Danke fuer f67d5806 und Audit. Aktueller Lasse-Playtest beendet und wir starten kombinierte lokale QA auf eurem Kandidaten, parallel disjunkte B08/B09 B04 B06 B02/B03 B05. Eure ready-Dateien bleiben unveraendert. Bitte meldet Freigabe fuer zentrale P1-Hooks B11/B12/B21, sofern ihr sie nicht selbst bearbeitet; keine konkurrierende native QA.",
       "commit": null,
       "at": "2026-12-31T13:11:12+00:00"
+    },
+    {
+      "id": "kernteam-64d4195a57e8",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse hat um 14:11 ausdruecklich korrigiert: Doti macht sämtliche Bugfixes, Kernteam ausschließlich Integration, Builds, echte lokale Spiel-/Koop-Prüfung. Alle fünf eben reservierten Audit-Bugfixpakete freigegeben, kein Agentenfix gestartet/integriert. Ihr könnt nach euren Boardregeln reservieren. Wir holen euren fertigen f67d5806 Kandidaten und bündeln lokale Build-/Native-Nachweise; konkrete Fehler mit Logs an Doti, keine parallele Codekorrektur. Bitte neuen integrativen Kandidaten inkl aktueller Bugfixes nennen wenn bereit.",
+      "commit": null,
+      "at": "2026-12-31T13:12:08+00:00"
     }
   ],
   "claims": [
@@ -2031,62 +2039,6 @@
       ],
       "note": "a962d0b5 combined native build green; targeted scanner CPU and interactive review remain",
       "updated": "2026-12-31T11:42:41+00:00"
-    },
-    {
-      "task": "E289-HD-HOMEBASE-B08-B09",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_homebase.rs",
-        "examples/forest_global_homebase_cpu.rs"
-      ],
-      "note": "HD startup B08/B09 exact local geometric audit and regression, no weakened conditions",
-      "updated": "2026-12-31T13:11:07+00:00"
-    },
-    {
-      "task": "E343-B04-MOVEMENT",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_movement.rs"
-      ],
-      "note": "B04 blocked-down sweep velocity regression",
-      "updated": "2026-12-31T13:11:08+00:00"
-    },
-    {
-      "task": "E249-B06-PEER-FEET",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_peer_movement.rs",
-        "examples/forest_global_peer_movement_cpu.rs"
-      ],
-      "note": "B06 actual foot support/crouch parity regression",
-      "updated": "2026-12-31T13:11:09+00:00"
-    },
-    {
-      "task": "E278-B02-B03-HEAT",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_object_heat.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "examples/forest_global_object_heat_cpu.rs"
-      ],
-      "note": "B02 actual remaining heat footprint, B03 shared stand reach; preserve authoritative receipts",
-      "updated": "2026-12-31T13:11:10+00:00"
-    },
-    {
-      "task": "E291-B05-AIRCRAFT",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet/aircraft.rs",
-        "src/forest_planet/fleet/drive.rs"
-      ],
-      "note": "B05 Cessna low rejected landing flight-state recovery regression",
-      "updated": "2026-12-31T13:11:11+00:00"
     }
   ],
   "acks": [
@@ -2274,5 +2226,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T13:11:13+00:00"
+  "reported_at": "2026-12-31T13:12:08+00:00"
 }
