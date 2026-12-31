@@ -1,5 +1,8 @@
 //! Kleine, überprüfte PCM-WAV-Einlesung. Kein Codec-Download: fertig
 //! dekodierte Samples liegen im Asset, der Audiothread liest nur noch Arc-Daten.
+#[path = "variants.rs"]
+mod variants;
+
 use bevy::{
     audio::{ChannelCount, Decodable, SampleRate, Source},
     prelude::*,
@@ -9,6 +12,7 @@ use std::{sync::Arc, time::Duration};
 
 #[derive(Asset, TypePath, Clone)]
 pub struct PcmClip {
+    takes: Option<Arc<variants::Takes>>,
     data: Arc<[f32]>,
     rate: SampleRate,
     start_frame: usize,
@@ -88,6 +92,7 @@ impl PcmClip {
         }
         Ok(Self {
             data: data.into(),
+            takes: None,
             rate,
             start_frame: 0,
         })
@@ -108,6 +113,7 @@ impl PcmClip {
         Self {
             data: self.data.clone(),
             rate: self.rate,
+            takes: self.takes.clone(),
             start_frame: frame as usize % self.data.len(),
         }
     }
@@ -162,7 +168,7 @@ impl Decodable for PcmClip {
     type Decoder = PcmStream;
     fn decoder(&self) -> Self::Decoder {
         PcmStream {
-            data: self.data.clone(),
+            data: self.takes.as_ref().map_or_else(|| self.data.clone(), |bank| bank.select(&self.data)),
             rate: self.rate,
             at: 0,
             start_frame: self.start_frame,

@@ -573,6 +573,7 @@ fn setup(
     let mut clip = |path: &str| {
         clips.add(
             pcm::PcmClip::from_wav(&std::fs::read(root.0.join(path)).expect("preview audio asset"))
+                .and_then(|clip| clip.with_variants(path))
                 .expect("PCM clip"),
         )
     };
