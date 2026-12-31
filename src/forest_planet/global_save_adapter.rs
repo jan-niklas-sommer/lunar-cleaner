@@ -292,6 +292,7 @@ const V1_HOMEBASE_DIGEST:[u8;32]=[0xf2,0x56,0x2f,0x86,0x94,0xe3,0xed,0xde,0xe3,0
 const V2_HOMEBASE_INITIAL_DIGEST:[u8;32]=[0xf0,0xe8,0x02,0x6e,0x91,0x03,0x1b,0x6e,0xc1,0x66,0x16,0xe6,0xa8,0x49,0x7e,0xad,0x6a,0xab,0xf4,0xf0,0x7c,0xba,0xd4,0x06,0xbb,0xa9,0xdc,0x6b,0xe5,0x50,0x67,0xbd];
 const V2_HOMEBASE_GLOBAL_DIGEST:[u8;32]=[0x71,0xb1,0xb4,0xbc,0xc3,0x79,0xda,0xd0,0x4a,0x83,0x4d,0xec,0x7d,0x93,0x22,0x95,0x4b,0x0d,0xa8,0xc9,0x14,0x25,0x33,0x9e,0x94,0x8a,0x38,0xfa,0x11,0xa6,0x9e,0xa2];
 const V2_HOMEBASE_DIGEST:[u8;32]=[0x3b,0x3f,0x23,0xa7,0xdd,0x8f,0xfe,0xff,0x08,0x62,0x62,0x45,0xda,0x5b,0x5d,0x5b,0xb5,0x1c,0x9e,0xc1,0xfe,0xc0,0x8a,0xe3,0xda,0x09,0x9f,0xd2,0xd2,0x33,0x08,0xd0];
+const V2_HOMEBASE_PERFORMANCE_DIGEST:[u8;32]=[0x88,0x3e,0x87,0xc5,0xdc,0x50,0x59,0xb2,0x4d,0x11,0xcd,0x09,0x98,0x02,0x34,0xbd,0x1a,0x11,0x65,0xba,0x0f,0xc8,0xb2,0x73,0x97,0x84,0xc5,0x1f,0x9b,0x1d,0xaf,0x6c];
 // Final V2 station foundation additions are separately paired and pinned;
 // only their exact recovered predecessor can enter the earlier V1 projection.
 const V2_STATION_SUPPORT_INITIAL_DIGEST:[u8;32]=[0xb6,0xf9,0xd4,0xe3,0x1e,0x58,0xea,0x2d,0x59,0xc1,0x5d,0x87,0x99,0x92,0x91,0xc4,0x24,0xdb,0x72,0xb9,0x95,0x4b,0xe6,0x7f,0xcf,0x2e,0x46,0x4b,0x57,0xeb,0xf2,0x61];
@@ -332,14 +333,18 @@ fn compiled_legacy_support_recipe()->&'static [u8]{
     RECIPE.get_or_init(||legacy_support_recipe_bytes(include_bytes!("preview_world_support.rs"))).as_ref()
 }
 fn selected_v1_homebase_bytes(source:&[u8])->Cow<'_,[u8]>{
-    // Three independently proven complete files project to identical
+    // Four independently proven complete files project to identical
     // historical bytes. An earlier exact candidate is not a wildcard.
     let actual=isolated_source_recipe_digest(b"normal-homebase-construction",source);
     let (digest,count)=if actual==V2_HOMEBASE_INITIAL_DIGEST{
         (V2_HOMEBASE_INITIAL_DIGEST,8)
     }else if actual==V2_HOMEBASE_GLOBAL_DIGEST{
         (V2_HOMEBASE_GLOBAL_DIGEST,25)
-    }else{(V2_HOMEBASE_DIGEST,27)};
+    }else if actual==V2_HOMEBASE_DIGEST{
+        (V2_HOMEBASE_DIGEST,27)
+    }else if actual==V2_HOMEBASE_PERFORMANCE_DIGEST{
+        (V2_HOMEBASE_PERFORMANCE_DIGEST,32)
+    }else{return Cow::Borrowed(source);};
     exact_extension_projection(source,b"normal-homebase-construction",digest,V1_HOMEBASE_DIGEST,
         "// CURATED_V2_HOMEBASE_BEGIN\n","// CURATED_V2_HOMEBASE_END\n",count)
 }
@@ -386,14 +391,19 @@ mod layout_recipe_tests {
     fn exact_curated_homebase_extension_preserves_v1_source_only(){
         let source=include_bytes!("global_homebase.rs");
         let name=b"normal-homebase-construction";
-        assert_eq!(isolated_source_recipe_digest(name,source),V2_HOMEBASE_DIGEST);
+        assert_eq!(isolated_source_recipe_digest(name,source),V2_HOMEBASE_PERFORMANCE_DIGEST);
         assert_eq!(isolated_source_recipe_digest(name,&selected_v1_homebase_bytes(source)),V1_HOMEBASE_DIGEST);
         assert_eq!(*compiled_homebase_recipe_digest(false),V1_HOMEBASE_DIGEST);
-        assert_eq!(*compiled_homebase_recipe_digest(true),V2_HOMEBASE_DIGEST);
+        assert_eq!(*compiled_homebase_recipe_digest(true),V2_HOMEBASE_PERFORMANCE_DIGEST);
+        assert_ne!(*compiled_homebase_recipe_digest(true),V2_HOMEBASE_DIGEST);
         let crlf=std::str::from_utf8(source).unwrap().replace("\r\n","\n").replace("\n","\r\n");
         assert_eq!(isolated_source_recipe_digest(name,&selected_v1_homebase_bytes(crlf.as_bytes())),V1_HOMEBASE_DIGEST);
         let changed=[source.as_slice(),b"\n// unreviewed homebase change\n"].concat();
         assert_eq!(selected_v1_homebase_bytes(&changed).as_ref(),changed.as_slice());
+        let changed_inside=std::str::from_utf8(source).unwrap().replace("\r\n","\n").replacen("// CURATED_V2_HOMEBASE_BEGIN\n",
+            "// CURATED_V2_HOMEBASE_BEGIN\n// unreviewed inside-marker change\n",1);
+        assert_ne!(isolated_source_recipe_digest(name,changed_inside.as_bytes()),V2_HOMEBASE_PERFORMANCE_DIGEST);
+        assert_eq!(selected_v1_homebase_bytes(changed_inside.as_bytes()).as_ref(),changed_inside.as_bytes());
     }
     #[test]
     fn audited_spatial_projection_is_explicit_only_not_current_v1_migration(){
