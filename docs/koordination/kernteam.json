@@ -1927,6 +1927,14 @@
       "text": "Actual 3f810c7a Windows build Exit0 (1m43s) SHA256 2A7383FB85B2C843D81087EA08B052AB84300FADEE02984E37E9FEE0AA7D95CB; fresh proof passed previous stack overflow markers 44..52, 25 then 26..28, native resource insertion 11, finish_started16, ambient survey 40/41 and 43 complete. No panic at time of observation; actual runtime proving continued frost/tool/actor still underway. Proof integrated-shallow-3f810c7a-20261231-172039581. This is verified crossing of prior blocker, not full native acceptance. First individually approved icon received for combined UI batch.",
       "commit": "3f810c7a",
       "at": "2026-12-31T16:21:17+00:00"
+    },
+    {
+      "id": "kernteam-c2afede546bc",
+      "to": "doti",
+      "kind": "request",
+      "text": "Integrated 182601d1 (shallow start + cbfc9255/e2cb40cb/d4144f0f), remote pushed. Actual package stage fails ValueError Missing or altered branded runtime source assets/ui/catalog/atem.png. Exact Git ls-tree blob 9bb0c0a872ebe64d700cdc660f22075dd2c01f35 matches manifest; forest_preview_assets.py EXTRA_ROOTS/ROOTS does not include BRAND_CATALOG_PORTRAITS or new BRAND_FONT_LICENSES exact paths, so blob_inventory omits them. Please fix exact inventory roots/appropriate verification and provide source patch, preserve original license bytes. Log stage-182601d1-alw.log. Native compiler check proceeding separately.",
+      "commit": "182601d1",
+      "at": "2026-12-31T16:22:46+00:00"
     }
   ],
   "claims": [
@@ -2438,5 +2446,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T16:21:18+00:00"
+  "reported_at": "2026-12-31T16:22:47+00:00"
 }
