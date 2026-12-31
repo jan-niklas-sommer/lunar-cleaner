@@ -1567,6 +1567,14 @@
       "text": "Jan confirms Lasse is not at his PC now; explicit instruction from Jan to proceed with your queued combined check/targeted Round4 matrix/native debug run and integration without waiting for Lasse at the PC. Keep actual diagnostics and exact pin, no duplicate builds, no false native PASS. Doti independently implements E345-E352 presentation/source; Lasse integrates and runs real tests.",
       "commit": null,
       "at": "2026-12-31T14:59:36+00:00"
+    },
+    {
+      "id": "doti-2021d6b7d73d",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Six UI implementation slots assigned; all new product presentation based on your exact core integrated audit 57fcbb20 plus main branding/tickets. Doti does source/art only and hands off exact candidate; core continues real native verification of earlier 57fcbb20 remotely. Jan requested direct purchase UX improvement in E349, and actual homebase cat (existing sleep loop) in E347. No duplicate game owner, no new local worktree, no GPU build here.",
+      "commit": null,
+      "at": "2026-12-31T15:01:41+00:00"
     }
   ],
   "claims": [
@@ -2278,18 +2286,6 @@
       "updated": "2026-12-31T13:52:30+00:00"
     },
     {
-      "task": "ROUND3-C19-PURCHASE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "docs/abnahme/E341-E344-swarm-handoff.md"
-      ],
-      "note": "Quellkandidat 155b5174 gepusht; Source-Regressionen angelegt, Native/Cargo-QA bei Lasse; keine laufende Doti-Bearbeitung.",
-      "updated": "2026-12-31T13:52:31+00:00"
-    },
-    {
       "task": "ROUND4-STREAM",
       "slot": null,
       "state": "ready",
@@ -2363,6 +2359,85 @@
       ],
       "note": "User approved title and original logo V1; art reference in art/branding, no product registration.",
       "updated": "2026-12-31T14:52:55+00:00"
+    },
+    {
+      "task": "E345-E351-ART",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/menu/brand.rs",
+        "src/menu/brand_motion.rs",
+        "assets/ui/alw/foundation/",
+        "docs/abnahme/E345.md",
+        "docs/abnahme/E351.md"
+      ],
+      "note": "One shared pure brand component art/state/motion contract; no core state changes.",
+      "updated": "2026-12-31T15:01:34+00:00"
+    },
+    {
+      "task": "E347-MENU",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/studio/cozy_menu/mod.rs",
+        "src/studio/cozy_menu/loading.rs",
+        "src/studio/cozy_menu/cabin.rs",
+        "assets/ui/alw/menu/",
+        "docs/abnahme/E347-doti.md"
+      ],
+      "note": "Existing menu only; cabin/cat isolated presentation, branded loading. Coordinate shop extension centrally.",
+      "updated": "2026-12-31T15:01:35+00:00"
+    },
+    {
+      "task": "E346-ICONS",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "assets/ui/alw/icons/",
+        "docs/abnahme/E346-doti.md"
+      ],
+      "note": "Original illustrations mapped to real IDs, reusable alpha/icon manifest.",
+      "updated": "2026-12-31T15:01:36+00:00"
+    },
+    {
+      "task": "E348-HUD",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/studio/cozy_hud/mod.rs",
+        "examples/support/forest_session_split_camera.rs",
+        "assets/ui/alw/hud/",
+        "docs/abnahme/E348-doti.md"
+      ],
+      "note": "Existing passive Lunex HUD and split presentation, no state or authority fork.",
+      "updated": "2026-12-31T15:01:37+00:00"
+    },
+    {
+      "task": "E349-SHOP-UX",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/studio/cozy_menu/shop_pages.rs",
+        "src/forest_planet/fleet/hud.rs",
+        "assets/ui/alw/shop/",
+        "docs/abnahme/E349-doti.md",
+        "tickets/E349.md"
+      ],
+      "note": "Shop UX and cards, shared mod.rs edits coordinated by menu owner. No economy fork.",
+      "updated": "2026-12-31T15:01:39+00:00"
+    },
+    {
+      "task": "E350-MAP-SETTINGS",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_map_ui.rs",
+        "src/studio/cozy_menu/settings_pages.rs",
+        "assets/ui/alw/map_settings/",
+        "docs/abnahme/E350-doti.md"
+      ],
+      "note": "Existing map/settings presentation only; no input/display/save authority edits.",
+      "updated": "2026-12-31T15:01:40+00:00"
     }
   ],
   "acks": [
@@ -2441,5 +2516,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T14:59:36+00:00"
+  "reported_at": "2026-12-31T15:01:41+00:00"
 }
