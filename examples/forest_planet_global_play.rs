@@ -4337,6 +4337,7 @@ fn native_session_dispatch(
                                 native_visuals::record_tool(world,&play,&tick,input,pilot.frame,ready_for_audio);
                             }
                             native_configured_fx::record(world,&play,&tick,scene_before&&!seated);
+                            forest_road_walk_proof::record_heat_tick(world,&play,&tick,&stream);
                         }
                     }
                     Err(e) => {
