@@ -133,6 +133,7 @@ struct WalkProof {
     manual_frames: u64,
     manual_interaction: bool,
     queued_this: bool,
+    queued_dt_s: Option<f64>,
     script_this: bool,
     physical_this: Option<PhysicalOffer>,
     raw_this: (bool, Vec2, bool),
@@ -237,7 +238,7 @@ pub(super) fn install(app: &mut App, root: &Path, product: bool) -> Result<(), S
             .open(out.join("walk-frames.tsv"))
             .map_err(|e| e.to_string())?,
     );
-    writeln!(log,"frame\telapsed_ms\tconfirmed_body\tdistance_m\tnet_m\tinput_enabled\tinput_paused\tinput_offered\tqueue_present\tphysical_pre_script\traw_wasd_mouse_heat\tmanual_interaction\tscripted_this\tworld_camera\tworld_layer\tcenter\tground\tsnow_usable\tobject_current\towner_foot_current\troad_ack_current\tsnow_exact\tsnow_dirty\tstream_tick\tstream_active\tstream_desired\troad_worker_busy\tbridge_key\tbridge_applied\troad_applied\tother_active_cameras\troad_error").map_err(|e|e.to_string())?;
+    writeln!(log,"frame\telapsed_ms\tframe_real_dt_s\tqueued_dt_s\tconfirmed_body\tconfirmed_heading\tconfirmed_camera_forward\tdistance_m\tnet_m\tinput_enabled\tinput_paused\tinput_offered\tqueue_present\tphysical_pre_script\traw_wasd_mouse_heat\tmanual_interaction\tscripted_this\tworld_camera\tworld_layer\tcenter\tground\tsnow_usable\tobject_current\towner_foot_current\troad_ack_current\tsnow_exact\tsnow_dirty\tstream_tick\tstream_active\tstream_desired\troad_worker_busy\tbridge_key\tbridge_applied\troad_applied\tother_active_cameras\troad_error").map_err(|e|e.to_string())?;
     log.flush().map_err(|e| e.to_string())?;
     app.insert_resource(WalkProof {
         start: Instant::now(),
@@ -247,6 +248,7 @@ pub(super) fn install(app: &mut App, root: &Path, product: bool) -> Result<(), S
         manual_frames: 0,
         manual_interaction: false,
         queued_this: false,
+        queued_dt_s: None,
         script_this: false,
         physical_this: None,
         raw_this: (false, Vec2::ZERO, false),
@@ -292,10 +294,12 @@ pub(super) fn install(app: &mut App, root: &Path, product: bool) -> Result<(), S
     Ok(())
 }
 
-fn confirmed_body(world: &World) -> Option<DVec3> {
+fn confirmed_pose(world: &World) -> Option<transport::BodyPose> {
     let play = world.get_resource::<NativeSessionPlay>()?;
-    let body = play.controls.hud(&play.bridge).ok()?.confirmed_local_pose?;
-    Some(DVec3::from_array(body.foot_body))
+    play.controls.hud(&play.bridge).ok()?.confirmed_local_pose
+}
+fn confirmed_body(world: &World) -> Option<DVec3> {
+    confirmed_pose(world).map(|p| DVec3::from_array(p.foot_body))
 }
 fn route(world: &World, body: DVec3) -> Result<Vec<DVec3>, String> {
     let p = world.resource::<NativeSessionPlay>();
@@ -428,6 +432,7 @@ fn steer(world: &mut World) {
         proof.enabled_this = false;
         proof.paused_this = true;
         proof.queued_this = false;
+        proof.queued_dt_s = None;
         proof.script_this = false;
         proof.physical_this = None;
         proof.raw_this = (raw_keys, raw_motion, raw_heat);
@@ -445,6 +450,7 @@ fn steer(world: &mut World) {
             return;
         };
         proof.queued_this = true;
+        proof.queued_dt_s = Some(*dt);
         proof.enabled_this = frame.local.controls_enabled;
         proof.paused_this = frame.simulation_paused;
         let physical = PhysicalOffer::from_input(&frame.local);
@@ -613,12 +619,15 @@ fn observe(world: &mut World) {
             }
         }
         let (Some(play),Some(stream),Some(pilot),Some(view),Some(decor),Some(road))=(world.get_resource::<NativeSessionPlay>(),world.get_resource::<GlobalStreamRender>(),world.get_resource::<Pilot>(),world.get_resource::<WorldView>(),world.get_resource::<GlobalDecorBridge>(),world.get_resource::<NativeDecorRoad>())else{finish(world,&mut proof,false,"walking owner removed");return;};
-        let body=confirmed_body(world);
-        let mut cams=world.try_query::<(Entity,&Camera,Option<&RenderLayers>,Option<&RenderTarget>,Option<&Name>,Option<&VisibleEntities>,Has<GlobalCamera>)>().expect("camera query");
+        let pose=confirmed_pose(world);let body=pose.map(|p|DVec3::from_array(p.foot_body));
+        let heading=pose.map(|p|p.heading);let camera_forward=pose.map(|p|p.camera_forward);
+        let real_dt=world.get_resource::<Time<bevy::time::Real>>().map(|t|t.delta_secs_f64());
+        let queued_dt=proof.queued_dt_s;
+        let mut cams=world.try_query::<(Entity,&Camera,Option<&RenderLayers>,Option<&RenderTarget>,Option<&Name>,Option<&VisibleEntities>,Option<&Transform>,Has<GlobalCamera>)>().expect("camera query");
         let mut world_active=false;let mut world_layer=false;let mut active=Vec::new();
-        for (e,c,l,t,n,v,is_world) in cams.iter(world){
+        for (e,c,l,t,n,v,tr,is_world) in cams.iter(world){
             if is_world {world_active|=c.is_active;world_layer|=c.is_active&&l.is_none_or(|l|l.intersects(&RenderLayers::layer(0)));}
-            if c.is_active||is_world{active.push(format!("{e:?}:{:?}:active={}:order={}:clear={:?}:target={t:?}:layers={l:?}:viewport={:?}:visible_count={:?}",n.map(Name::as_str),c.is_active,c.order,c.clear_color,c.physical_viewport_size(),v.map(|v|v.entities.values().map(Vec::len).sum::<usize>())));}
+            if c.is_active||is_world{active.push(format!("{e:?}:{:?}:active={}:order={}:clear={:?}:target={t:?}:layers={l:?}:viewport={:?}:visible_count={:?}:camera_pose={:?}",n.map(Name::as_str),c.is_active,c.order,c.clear_color,c.physical_viewport_size(),v.map(|v|v.entities.values().map(Vec::len).sum::<usize>()),tr.map(|t|(t.translation,t.rotation))));}
         }
         let key=decor.decor().presentation_key();let applied=decor.applied_presentation();
         let gates=Gates{camera:world_active,layer:world_layer,center:view.center.is_some(),ground:native_split::primary_scene_ready(&play.bridge,stream),snow:play.scene_snow_usable(),
@@ -628,7 +637,7 @@ fn observe(world: &mut World) {
         let c=&proof.counts;let (frame,distance,net)=(c.frames,c.distance,c.net);let elapsed=proof.observed_start.unwrap().elapsed().as_millis();
         let (enabled,paused,offered)=(proof.enabled_this,proof.paused_this,proof.offered_this);
         let (queued,physical,raw,manual,scripted)=(proof.queued_this,proof.physical_this,proof.raw_this,proof.manual_interaction,proof.script_this);
-        let write=writeln!(proof.log,"{frame}\t{elapsed}\t{body:?}\t{distance:.4}\t{net:.4}\t{enabled}\t{paused}\t{offered}\t{queued}\t{physical:?}\t{raw:?}\t{manual}\t{scripted}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{key:?}\t{applied:?}\t{:?}\t{:?}\t{:?}",gates.camera,gates.layer,gates.center,gates.ground,gates.snow,gates.objects,gates.foot,gates.road_ack,play.snow_ready,play.pending.len(),stream.stats().ticks,stream.stats().active_chunks,stream.stats().desired_chunks,road.async_mesh.busy(),road.applied,active,road.last_error);
+        let write=writeln!(proof.log,"{frame}\t{elapsed}\t{real_dt:?}\t{queued_dt:?}\t{body:?}\t{heading:?}\t{camera_forward:?}\t{distance:.4}\t{net:.4}\t{enabled}\t{paused}\t{offered}\t{queued}\t{physical:?}\t{raw:?}\t{manual}\t{scripted}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{key:?}\t{applied:?}\t{:?}\t{:?}\t{:?}",gates.camera,gates.layer,gates.center,gates.ground,gates.snow,gates.objects,gates.foot,gates.road_ack,play.snow_ready,play.pending.len(),stream.stats().ticks,stream.stats().active_chunks,stream.stats().desired_chunks,road.async_mesh.busy(),road.applied,active,road.last_error);
         if write.is_err(){finish(world,&mut proof,false,"walk evidence write failed");return;}
         if frame<=10||frame%30==0{if proof.log.flush().is_err(){finish(world,&mut proof,false,"walk evidence flush failed");return;}}
         if changed&&proof.event_shots<MAX_EVENT_SHOTS{proof.event_shots+=1;capture(world,&mut proof,"gate-change");let _=proof.log.flush();}
