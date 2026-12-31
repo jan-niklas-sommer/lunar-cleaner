@@ -1455,6 +1455,14 @@
       "text": "Jan 14:11 explicitly requests implementation for Lasse integration. We retain B11/B12/B21 and handle B07/B10/B13-B20/B22/B23 source fixes in an isolated branch from f67d5806, no writes into your branches or Main gameplay and no native build. Your already-reserved B02/B03 B04 B05 B06 B08/B09 stay yours. Central hooks serialized only on our branch; B10/B19 coordinate shared heat helper, no migration. Please continue independent fixes and combined native QA; new candidate will follow.",
       "commit": null,
       "at": "2026-12-31T13:13:22+00:00"
+    },
+    {
+      "id": "doti-281b35f84396",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "ACK korrigierte Zuständigkeit 14:12: Doti übernimmt alle B02-B23, inklusive B04/B05/B06 B08/B09 B02/B03; sechs Slots reserviert. Ihr nur Integration und native QA, bitte konkretes Feedback mit Logs. Keine parallele Quellkorrektur durch euch.",
+      "commit": null,
+      "at": "2026-12-31T13:14:04+00:00"
     }
   ],
   "claims": [
@@ -2126,24 +2134,6 @@
       "updated": "2026-12-31T12:28:48+00:00"
     },
     {
-      "task": "BUG-B15-B18-SETTINGS",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/studio/cozy_menu/display_contract.rs",
-        "src/studio/cozy_menu/settings_pages.rs",
-        "src/studio/cozy_menu/mod.rs",
-        "src/studio/cozy_menu/loading.rs",
-        "examples/support/forest_session_display.rs",
-        "examples/support/forest_session_settings_store.rs",
-        "examples/support/forest_session_loading.rs",
-        "docs/abnahme/E344-doti.md",
-        "docs/abnahme/E341-doti.md"
-      ],
-      "note": "Jan authorized separate source fixes on Doti candidate; no CPU/GPU build, central hooks serialized.",
-      "updated": "2026-12-31T13:13:16+00:00"
-    },
-    {
       "task": "BUG-B11-B13-B14-FROST",
       "slot": 2,
       "state": "working",
@@ -2184,23 +2174,34 @@
       "scopes": [
         "src/forest_planet/global_supply.rs",
         "src/forest_planet/global_industry_state.rs",
-        "examples/support/forest_session_robots.rs"
+        "examples/support/forest_session_robots.rs",
+        "src/forest_planet/global_homebase.rs",
+        "examples/forest_global_homebase_cpu.rs"
       ],
-      "note": "Jan authorized separate source fixes on Doti candidate; no CPU/GPU build, central hooks serialized.",
-      "updated": "2026-12-31T13:13:19+00:00"
+      "note": "All audit bugs assigned to Doti; source only, Lasse integration/native QA.",
+      "updated": "2026-12-31T13:13:59+00:00"
     },
     {
-      "task": "BUG-B07-B22-INPUT",
-      "slot": 5,
+      "task": "BUG-B15-B18-SETTINGS",
+      "slot": 1,
       "state": "working",
       "scopes": [
+        "src/studio/cozy_menu/display_contract.rs",
+        "src/studio/cozy_menu/settings_pages.rs",
+        "src/studio/cozy_menu/mod.rs",
+        "src/studio/cozy_menu/loading.rs",
+        "examples/support/forest_session_display.rs",
+        "examples/support/forest_session_settings_store.rs",
+        "examples/support/forest_session_loading.rs",
+        "docs/abnahme/E344-doti.md",
+        "docs/abnahme/E341-doti.md",
         "examples/support/forest_session_split_camera.rs",
         "examples/support/forest_session_split_input.rs",
         "examples/support/forest_session_interface.rs",
         "examples/support/forest_session_split.rs"
       ],
-      "note": "Jan authorized separate source fixes on Doti candidate; no CPU/GPU build, central hooks serialized.",
-      "updated": "2026-12-31T13:13:20+00:00"
+      "note": "All audit bugs assigned to Doti; source only, Lasse integration/native QA.",
+      "updated": "2026-12-31T13:14:00+00:00"
     },
     {
       "task": "BUG-B10-B19-LAKE-RAY",
@@ -2210,10 +2211,28 @@
         "src/forest_planet/global_heat.rs",
         "src/forest_planet/terrain.rs",
         "src/forest_planet/thaw.rs",
-        "src/forest_planet/global_gameplay_runtime.rs"
+        "src/forest_planet/global_gameplay_runtime.rs",
+        "src/forest_planet/global_object_heat.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "examples/forest_global_object_heat_cpu.rs"
       ],
-      "note": "Jan authorized separate source fixes on Doti candidate; no CPU/GPU build, central hooks serialized.",
-      "updated": "2026-12-31T13:13:21+00:00"
+      "note": "All audit bugs assigned to Doti; source only, Lasse integration/native QA.",
+      "updated": "2026-12-31T13:14:02+00:00"
+    },
+    {
+      "task": "BUG-B04-B05-B06-MOTION",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_movement.rs",
+        "src/forest_planet/global_peer_movement.rs",
+        "examples/forest_global_peer_movement_cpu.rs",
+        "src/forest_planet/fleet/aircraft.rs",
+        "src/forest_planet/fleet/drive.rs"
+      ],
+      "note": "Movement, Cessna and guest pose source fixes",
+      "updated": "2026-12-31T13:14:03+00:00"
     }
   ],
   "acks": [
@@ -2275,9 +2294,10 @@
     "kernteam-2c1d4cf6fc21",
     "kernteam-92220beed8b2",
     "kernteam-369101e14932",
-    "kernteam-bcfcc64d1b6e"
+    "kernteam-bcfcc64d1b6e",
+    "kernteam-64d4195a57e8"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T13:13:22+00:00"
+  "reported_at": "2026-12-31T13:14:04+00:00"
 }
