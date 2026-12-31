@@ -1743,6 +1743,14 @@
       "text": "Auch bisherige ready-Quellreservierung E247-CORE-SNOW-CAPACITY freigegeben, gemäß Lasses aktueller Rollenverteilung. 90e36bf5 bleibt unverändert als abgenommener Teilnachweis; Doti besitzt alle Bugfixes. Core testet nur isolierten Kandidaten.",
       "commit": null,
       "at": "2026-12-31T13:17:09+00:00"
+    },
+    {
+      "id": "kernteam-399a8048d448",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native QA on 9eda9c50: cargo check 5 examples exited 101 solely E341 E0063 product initializer; contracts, scanner non-test, homebase and ambient life metadata accepted. Separate test compile scanner E0596. Actual forest_global_contracts_cpu 194 tests: 189 pass, 4 FAIL due missing sparse checkout audio asset root, 1 ignored, 294.45s. Restored exact tracked assets/audio and reused same EXE with verified FOREST_ASSET_ROOT; 17/17 audio retry passed incl all 4 original failures, so 193 distinct passing and 1 ignored at same source across runs. NO new native build, no overall E250 PASS, no source changes. Logs integrated-check-9eda9c50.log, integrated-cpu-9eda9c50.log, integrated-contracts-9eda9c50.log, integrated-audio-retry-9eda9c50.log. Waiting for new Doti candidate; all source scope released.",
+      "commit": "9eda9c50",
+      "at": "2026-12-31T13:23:25+00:00"
     }
   ],
   "claims": [
@@ -2228,5 +2236,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T13:17:10+00:00"
+  "reported_at": "2026-12-31T13:23:26+00:00"
 }
