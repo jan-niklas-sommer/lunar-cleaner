@@ -129,7 +129,7 @@ pub(super) fn early(world:&mut World,read:&Read){
             ||world.get::<Rig>(pair.new).is_none()||source(world,pair.old_key,false).is_none(){return None;}
         Some(pair.old)
     })();
-    if let Some(old)=old{world.entity_mut(old).insert(read.pose);}
+    if let Some(old)=old{set_root_pose(world,old,read.pose);}
     else{clear(world);}
 }
 
@@ -300,7 +300,7 @@ pub(in crate::fleet) fn synchronize(world:&mut World){
         let old_meshes=actual_scene(world,pair.old,pair.old_key,old,&c,true,shown)?;
         let new_meshes=actual_scene(world,pair.new,pair.new_key,new,&c,false,true)?;
         let leases=lease_ranges(world,&pair,&c,old_meshes,new_meshes,(elapsed/FADE_S)as f32)?;
-        let old_nodes=old.nodes.iter().map(|r|r.entity).collect::<Vec<_>>();
+        let old_nodes=if shown { Vec::new() } else { old.nodes.iter().map(|r|r.entity).collect::<Vec<_>>() };
         Some((leases,old_nodes))
     })();
     let Some((leases,old_nodes))=proposed else{reset_pair(world,pair);return;};

@@ -31,6 +31,36 @@ struct Outlet {
 struct Lamp {
     front: bool,
 }
+/// Final light for this frame, derived from the exact same receipt and actual
+/// outlet as before. No speculative lamp on remote/empty/blocked paths.
+#[derive(Clone, Copy)]
+struct LampFrame {
+    color: Option<Color>,
+    range: f32,
+    intensity: f32,
+    translation: Vec3,
+}
+/// Write only real changes. A dormant zero-energy lamp is also hidden from
+/// Bevy's visible-light/cluster lists, not merely drawn with intensity zero.
+fn apply_lamp(mut pose: Mut<Transform>, mut light: Mut<PointLight>, mut visibility: Mut<Visibility>, frame: Option<LampFrame>) {
+    if let Some(frame)=frame {
+        if let Some(color)=frame.color {
+            if light.color!=color {light.color=color;}
+        }
+        if light.range!=frame.range {light.range=frame.range;}
+        if light.intensity!=frame.intensity {light.intensity=frame.intensity;}
+        if pose.translation!=frame.translation {pose.translation=frame.translation;}
+        visibility.set_if_neq(Visibility::Inherited);
+    } else {
+        if light.intensity!=0. {light.intensity=0.;}
+        visibility.set_if_neq(Visibility::Hidden);
+    }
+}
+fn apply_lamps(lamps:&mut Query<(&Lamp,&mut Transform,&mut PointLight,&mut Visibility)>, frames:[Option<LampFrame>;2]) {
+    for (lamp,pose,light,visibility) in lamps {
+        apply_lamp(pose,light,visibility,frames[usize::from(lamp.front)]);
+    }
+}
 #[derive(Resource, Clone, Copy)]
 struct Detail {
     q: usize,
@@ -82,6 +112,7 @@ fn setup(mut commands: Commands, meshes: Res<Assets<Mesh>>, mut materials: ResMu
                 ..default()
             },
             Transform::IDENTITY,
+            Visibility::Hidden,
         ));
     }
 }
@@ -152,15 +183,13 @@ fn draw(
     children: Query<&Children>,
     names: Query<&Name>,
     transforms: Query<(&Transform, Option<&ChildOf>), Without<Lamp>>,
-    mut slots: Query<(&Outlet, &Mesh3d, &mut Visibility, &mut Aabb)>,
-    mut lamps: Query<(&Lamp, &mut Transform, &mut PointLight)>,
+    mut slots: Query<(&Outlet, &Mesh3d, &mut Visibility, &mut Aabb), Without<Lamp>>,
+    mut lamps: Query<(&Lamp, &mut Transform, &mut PointLight, &mut Visibility)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mounts: Local<Mounts>,
     mut shape: Local<Sculpt>,
 ) {
-    for (_, _, mut light) in &mut lamps {
-        light.intensity = 0.;
-    }
+    let mut lamp_frames=[None;2];
     // Existing two reusable world-space outlets/material/meshes. Guest has
     // no actual local Fleet index and its own read-only authored rig. Never
     // start a simulated Work, Garage, physics or a second particle system.
@@ -168,7 +197,12 @@ fn draw(
         if let Some((profiles,row))=remote.as_deref().and_then(RemoteFleetArtRead::read){
             let i=row.rig.tier.index();let p=&profiles.tiers[i];
             let active=row.driven&&row.rig.work.active&&has_devices(i);
-            let sockets=if active{mounts.resolve(row.root,i,&children,&names,&transforms)}else{[None;SOCKETS.len()]};
+            // No witnessed endpoint means neither lane will render. Avoid
+            // traversing the actual animated socket hierarchy for a dry remote
+            // presentation with no auxiliary aim or confirmed front hit.
+            let front_target=row.front.filter(|_|p.front_share>0.).filter(|_|active);
+            let aux_target=row.aim.or(row.auxiliary).filter(|_|active);
+            let sockets=if front_target.is_some()||aux_target.is_some(){mounts.resolve(row.root,i,&children,&names,&transforms)}else{[None;SOCKETS.len()]};
             let t=time.elapsed_secs()*if detail.reduced{0.42}else{1.};
             for(outlet,handle,mut visibility,mut bounds)in &mut slots{
                 let front=outlet.front;
@@ -176,8 +210,8 @@ fn draw(
                 // confirmed contact per lane. It has no live front miss
                 // endpoint, paid area or impact radius. Draw only these
                 // witnessed paths; never infer where a missed front jet hit.
-                let target=if front{row.front.filter(|_|p.front_share>0.)}else{row.aim.or(row.auxiliary)};
-                let Some(point)=target.filter(|_|active)else{visibility.set_if_neq(Visibility::Hidden);continue;};
+                let target=if front{front_target}else{aux_target};
+                let Some(point)=target else{visibility.set_if_neq(Visibility::Hidden);continue;};
                 let radius=(if front{p.front_fan_m}else{p.width_m})as f32*0.5;
                 // Same actual nozzle/device width and 3D sculpt as local
                 // art; no false contact spread, ring, steam, lamp or normal.
@@ -187,11 +221,13 @@ fn draw(
                 if ready{upload_shape(&mut shape,handle,&mut meshes,bounds,visibility);}
                 else{visibility.set_if_neq(Visibility::Hidden);}
             }
+            apply_lamps(&mut lamps,lamp_frames);
             return;
         }
     }
     let (Some(f),Some(play)) = (f,play.view()) else {
-        for (_, _, mut v, _) in &mut slots { *v = Visibility::Hidden; }
+        for (_, _, mut v, _) in &mut slots { v.set_if_neq(Visibility::Hidden); }
+        apply_lamps(&mut lamps,lamp_frames);
         return;
     };
     let rig = f
@@ -202,10 +238,25 @@ fn draw(
         for (_, _, mut visibility, _) in &mut slots {
             visibility.set_if_neq(Visibility::Hidden);
         }
+        apply_lamps(&mut lamps,lamp_frames);
         return;
     };
     let i = rig.0;
     let p = &f.profiles.tiers[i];
+    // Same channel gates as before, but evaluate before traversing the socket
+    // transforms. An auto cycle with neither lane currently admitted produces
+    // no mesh, no surface samples and no visible lamp.
+    let front_disabled=p.front_share<=0. || (f.work.mode==Mode::Auto && !f.work.tracker.ground_ready);
+    // Keep a fresh contact visible through its receipt interval even when
+    // that very pulse completed the selected patch.
+    let aux_disabled=f.work.mode==Mode::Auto
+        && !f.work.contacts.iter().any(|h| !h.front && h.area>0.)
+        && !f.work.tracker.can_emit(f.work.shot(f.dir,f.heading),&f.profiles);
+    if front_disabled && aux_disabled {
+        for (_,_,mut visibility,_) in &mut slots {visibility.set_if_neq(Visibility::Hidden);}
+        apply_lamps(&mut lamps,lamp_frames);
+        return;
+    }
     let sockets = mounts.resolve(root, i, &children, &names, &transforms);
     let ground = |dir| {
         pilot
@@ -216,18 +267,7 @@ fn draw(
     let t = time.elapsed_secs() * if detail.reduced { 0.42 } else { 1. };
     for (outlet, handle, mut visibility, mut bounds) in &mut slots {
         let front = outlet.front;
-        if (front
-            && (p.front_share <= 0. || (f.work.mode == Mode::Auto && !f.work.tracker.ground_ready)))
-            || (!front
-                && f.work.mode == Mode::Auto
-                // Keep a fresh contact visible through its receipt interval
-                // even when that very pulse completed the selected patch.
-                && !f.work.contacts.iter().any(|h| !h.front && h.area > 0.)
-                && !f
-                    .work
-                    .tracker
-                    .can_emit(f.work.shot(f.dir, f.heading), &f.profiles))
-        {
+        if if front {front_disabled} else {aux_disabled} {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         }
@@ -306,28 +346,23 @@ fn draw(
         }
         if spread > 0. {
             flow.impact(&mut shape, front);
-            for (lamp, mut pose, mut light) in &mut lamps {
-                if lamp.front == front {
-                    if front {
-                        light.color = if i == HOVER {
-                            Color::srgb(0.23, 1., 0.72)
-                        } else {
-                            Color::srgb(1., 0.46, 0.12)
-                        };
-                    }
-                    light.range = spread * 1.25 + 1.;
-                    light.intensity = 620. * spread * spread;
-                    pose.translation = point + normal * (spread * 0.28);
-                }
-            }
+            lamp_frames[usize::from(front)]=Some(LampFrame {
+                // Preserve auxiliary light's original color; front matches
+                // the same selected authored device as before.
+                color: front.then(|| if i==HOVER {Color::srgb(0.23,1.,0.72)} else {Color::srgb(1.,0.46,0.12)}),
+                range: spread * 1.25 + 1.,
+                intensity: 620. * spread * spread,
+                translation: point + normal * (spread * 0.28),
+            });
         }
         upload_shape(&mut shape,handle,&mut meshes,bounds,visibility);
     }
+    apply_lamps(&mut lamps,lamp_frames);
 }
 fn upload_shape(shape:&mut Sculpt,handle:&Mesh3d,meshes:&mut Assets<Mesh>,mut bounds:Mut<Aabb>,mut visibility:Mut<Visibility>){
     if let Some(aabb)=shape.bounds(){
         let mut mesh=meshes.get_or_insert_with(handle.0.id(),Sculpt::mesh).expect("live fleet effect owns its mesh handle");
-        shape.upload(&mut mesh);*bounds=aabb;
+        shape.upload(&mut mesh);bounds.set_if_neq(aabb);
         visibility.set_if_neq(Visibility::Inherited);
     }else{visibility.set_if_neq(Visibility::Hidden);}
 }
@@ -769,6 +804,37 @@ impl Flow {
 mod tests {
     use super::*;
     use bevy::mesh::VertexAttributeValues;
+
+    #[test]
+    fn dormant_and_unchanged_lamps_are_noop_and_only_receipt_restores_light() {
+        let mut world=World::new();
+        let lamp=world.spawn((Lamp{front:true},Transform::IDENTITY,PointLight{intensity:0.,..default()},Visibility::Hidden)).id();
+        let mut query=world.query::<(&mut Transform,&mut PointLight,&mut Visibility)>();
+        world.clear_trackers();
+        let (p,l,v)=query.get_mut(&mut world,lamp).unwrap();
+        apply_lamp(p,l,v,None);
+        assert!(!world.entity(lamp).get_ref::<PointLight>().unwrap().is_changed());
+        assert!(!world.entity(lamp).get_ref::<Visibility>().unwrap().is_changed());
+        let frame=LampFrame{color:Some(Color::srgb(0.23,1.,0.72)),range:3.,intensity:350.,translation:Vec3::new(1.,2.,3.)};
+        let (p,l,v)=query.get_mut(&mut world,lamp).unwrap();
+        apply_lamp(p,l,v,Some(frame));
+        assert_eq!(world.get::<PointLight>(lamp).unwrap().intensity,350.);
+        assert_eq!(world.get::<Visibility>(lamp),Some(&Visibility::Inherited));
+        assert_eq!(world.get::<Transform>(lamp).unwrap().translation,frame.translation);
+        world.clear_trackers();
+        let (p,l,v)=query.get_mut(&mut world,lamp).unwrap();
+        apply_lamp(p,l,v,Some(frame));
+        assert!(!world.entity(lamp).get_ref::<PointLight>().unwrap().is_changed());
+        assert!(!world.entity(lamp).get_ref::<Transform>().unwrap().is_changed());
+        assert!(!world.entity(lamp).get_ref::<Visibility>().unwrap().is_changed());
+        let (p,l,v)=query.get_mut(&mut world,lamp).unwrap();
+        apply_lamp(p,l,v,None);
+        let light=world.get::<PointLight>(lamp).unwrap();
+        assert_eq!(light.intensity,0.);
+        assert_eq!(light.color,frame.color.unwrap());
+        assert_eq!(light.range,3.);
+        assert_eq!(world.get::<Visibility>(lamp),Some(&Visibility::Hidden));
+    }
 
     #[test]
     fn fixed_front_uses_only_the_central_socket_and_reaches_the_live_target() {
