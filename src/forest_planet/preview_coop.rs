@@ -443,10 +443,10 @@ impl Link {
         match &event{
             NetEvent::Connected(id) if *id>gate.retired_through&&gate.active.is_none()=>gate.active=Some(*id),
             NetEvent::Connected(_)=>return NetEvent::Fault("Forest overlapping/stale outgoing connection admission".into()),
-            NetEvent::Closed(id) if gate.active.is_none_or(|active|active==*id)&&*id>gate.retired_through=>{
+            NetEvent::Closed(id, _) if gate.active.is_none_or(|active|active==*id)&&*id>gate.retired_through=>{
                 gate.active=None;gate.retired_through=*id;
             },
-            NetEvent::Closed(_)=>return NetEvent::Fault("Forest foreign outgoing retirement".into()),
+            NetEvent::Closed(..)=>return NetEvent::Fault("Forest foreign outgoing retirement".into()),
             NetEvent::Fault(_)=>gate.active=None,
             NetEvent::Packet(..)=>{},
         }
