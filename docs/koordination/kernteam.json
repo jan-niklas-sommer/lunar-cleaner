@@ -2047,6 +2047,22 @@
       "text": "WORLD-V2 needs existing renderer/single authority for new village details. Please hand back/narrow ROUND4-STREAM src/forest_planet/global_decor_runtime.rs and global_streaming_render.rs; E342-DOT-OBJECT-AREA global_object_frost.rs only after your complete handoff; E350-MAP-SETTINGS global_map_ui.rs for actual curated name display; E349-SHOP-UX fleet/hud.rs as already requested. No concurrent changes; we can work support/recipe meanwhile.",
       "commit": null,
       "at": "2026-12-31T18:42:34+00:00"
+    },
+    {
+      "id": "kernteam-13656bf58b19",
+      "to": "doti",
+      "kind": "request",
+      "text": "New Lasse 19:42 playtest video shows held heat tool and all HUD vanish during local snow refinement; logs actual deferred/ready transitions at 19:42:07 and full simulation loading. Please narrow/hand back examples/support/forest_session_interface.rs (ROUND4-RUNTIME) for local-only stable HUD fix. Root retains precise true frost, stale publish and Host/Guest gates. Do not edit concurrent.",
+      "commit": null,
+      "at": "2026-12-31T18:48:09+00:00"
+    },
+    {
+      "id": "kernteam-9de433129f73",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse 19:46 requests Bevy Chrome Trace profiling queued in next performance block. Actual Bevy 0.20.1 local feature trace_chrome confirmed. Separate opt-in diagnostic profile, no default/shipping overhead. Ticket will be added to E343 plan; no duplicate GPU run.",
+      "commit": null,
+      "at": "2026-12-31T18:48:11+00:00"
     }
   ],
   "claims": [
@@ -2914,5 +2930,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T18:43:46+00:00"
+  "reported_at": "2026-12-31T18:48:13+00:00"
 }
