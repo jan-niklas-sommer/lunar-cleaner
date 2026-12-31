@@ -2808,14 +2808,14 @@
     },
     {
       "task": "WORLD-STATION-NATIVE-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "examples/support/forest_session_station.rs",
         "docs/world-design/station-native.md"
       ],
-      "note": "891f19cf pushed actual 2/2 cached Rust helper tests, shared physically adaptive station and native clone true source; full native gates pending",
-      "updated": "2026-12-31T19:23:15+00:00"
+      "note": "Confirmed paid station resync writes new local root Transform then verifies stale global transforms in Update, same causal issue as actual native Homebase flicker. Coordinate actual owned subtree rebase helper with slot1, use only genuine verified root, keep exact neutral/source/physical/current checks, cold staging unchanged. Source-only own worktree.",
+      "updated": "2026-12-31T22:58:22+00:00"
     },
     {
       "task": "WORLD-STATION-PROOF-CORE",
@@ -2921,8 +2921,8 @@
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/world_design/fleet/",
         "docs/world-design/fleet-launch.md",
@@ -2935,8 +2935,8 @@
         "examples/support/forest_session_station_runtime.rs",
         "examples/support/forest_session_station_qa.rs"
       ],
-      "note": "User absolute stutter blocker; agent6 exact existing forest_fieldbook_session.rs reserved, investigate safe post-release camera layer continuity for true local Solo only, no authority changes or unrelated save/fleet edits. Initial/loading/menu/other modes unchanged.",
-      "updated": "2026-12-31T22:27:54+00:00"
+      "note": "User stutter investigation exact fieldbook layer loss sourced; no unsafe presentation hold. E250 save/cold restore remains separate open.",
+      "updated": "2026-12-31T22:58:19+00:00"
     },
     {
       "task": "E353-SOLO-ROAD-MITIGATION-CORE",
@@ -3199,5 +3199,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T22:57:52+00:00"
+  "reported_at": "2026-12-31T22:58:24+00:00"
 }
