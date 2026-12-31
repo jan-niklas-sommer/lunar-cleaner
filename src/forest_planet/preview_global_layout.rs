@@ -9,7 +9,7 @@ use crate::layout::{
 };
 use crate::terrain::{ForestTerrain, ForestTerrainSettings};
 use bevy::math::{DVec2, DVec3};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PatchBasis {
@@ -271,10 +271,45 @@ pub fn project_patch(
     basis: PatchBasis,
     bounds: PatchBounds,
 ) -> Result<LocalLayout, String> {
+    project_patch_inner(layout, terrain, basis, bounds, None)
+}
+
+/// The bridge owns these already published immutable canonical anchors.
+/// No second vegetation selection or generation; all original chart geometry
+/// and source-cell inclusion remain unchanged.
+pub(crate) struct PublishedPatchAnchors {
+    pub vegetation: BTreeMap<VegetationId, VegetationAnchor>,
+    pub roads: BTreeMap<RoadId, RoadSegment>,
+    pub villages: BTreeSet<VillageId>,
+}
+
+pub(crate) fn project_published_patch(
+    layout: &ForestLayout, terrain: &ForestTerrain, basis: PatchBasis,
+    bounds: PatchBounds, anchors: &PublishedPatchAnchors,
+) -> Result<LocalLayout, String> {
+    let patch = project_patch_inner(layout, terrain, basis, bounds, Some(anchors))?;
+    if patch.vegetation.iter().map(|v| v.anchor.id).collect::<BTreeSet<_>>()
+        != anchors.vegetation.keys().copied().collect()
+        || patch.roads.iter().map(|r| r.id).collect::<BTreeSet<_>>()
+            != anchors.roads.keys().copied().collect()
+        || patch.villages.iter().map(|v| v.anchor.id).collect::<BTreeSet<_>>() != anchors.villages
+    {
+        return Err("decor presentation missing published anchors".into());
+    }
+    Ok(patch)
+}
+
+fn project_patch_inner(
+    layout: &ForestLayout, terrain: &ForestTerrain, basis: PatchBasis,
+    bounds: PatchBounds, published: Option<&PublishedPatchAnchors>,
+) -> Result<LocalLayout, String> {
     let corners=validated_patch_corners(layout,terrain,basis,bounds)?;
+    #[cfg(feature = "perf-chrome-trace")]
+    let village_span = bevy::log::info_span!("forest_decor_project_villages").entered();
     let mut villages = Vec::new();
     for index in projected_cap_candidates(layout,basis,bounds,false) {
         let anchor = layout.villages()[index];
+        if published.is_some_and(|p| !p.villages.contains(&anchor.id)) { continue; }
         let Some(position) = basis.ground_position(anchor.ground_position) else {
             continue;
         };
@@ -293,10 +328,28 @@ pub fn project_patch(
     }
     villages.sort_by_key(|v| v.anchor.id);
 
+    #[cfg(feature = "perf-chrome-trace")]
+    drop(village_span);
+    #[cfg(feature = "perf-chrome-trace")]
+    let road_span = bevy::log::info_span!("forest_decor_project_roads").entered();
     let mut roads = Vec::new();
     for index in projected_cap_candidates(layout,basis,bounds,true) {
         let road = &layout.roads()[index];
         let Some((a,b,steps))=projected_road_request(road,basis,bounds,layout.settings().route_sample_step_m)? else{continue;};
+        let selected = match published {
+            Some(p) => match p.roads.get(&road.id) {
+                Some(candidate) if candidate != road => return Err("foreign published road anchor".into()),
+                Some(_) => true,
+                None => false,
+            },
+            None => true,
+        };
+        // Same defensive admission as residency: never skip historical errors
+        // in exotic charts. For bounded valid radial terrain a clipped finite
+        // near-chart segment cannot produce an invalid sample/projection.
+        if !selected && bounded_sampler_domain(terrain, basis.radius_m)
+            && [a,b].iter().all(|p| p.is_finite() && p.abs().max_element() <= basis.radius_m*2.)
+        { continue; }
         let mut points = Vec::with_capacity(steps + 1);
         for i in 0..=steps {
             let p = a.lerp(b, i as f64 / steps as f64);
@@ -313,6 +366,7 @@ pub fn project_patch(
                     .ok_or("invalid local road point")?,
             );
         }
+        if !selected { continue; }
         roads.push(LocalRoad {
             id: road.id,
             kind: road.kind,
@@ -322,15 +376,39 @@ pub fn project_patch(
     }
     roads.sort_by_key(|r| r.id);
 
+    #[cfg(feature = "perf-chrome-trace")]
+    drop(road_span);
+    #[cfg(feature = "perf-chrome-trace")]
+    let vegetation_span = bevy::log::info_span!("forest_decor_project_vegetation").entered();
     let source_cells = candidate_cells(layout, basis, bounds);
-    let vegetation = collect_projected_vegetation(layout,terrain,basis,bounds,&source_cells,None,
-        |anchor,position|{
-            let tangent_basis=PatchBasis::new(anchor.direction,basis.radius_m).unwrap();
-            let tangent=tangent_basis.east*anchor.yaw_radians.cos()
-                +tangent_basis.south*anchor.yaw_radians.sin();
-            let heading=basis.heading(anchor.direction,tangent).unwrap_or(DVec2::X);
-            LocalVegetation{anchor,position,heading}
-        },|v|v.anchor.id)?;
+    let vegetation = if let Some(published) = published {
+        let mut vegetation = Vec::with_capacity(published.vegetation.len());
+        for (&id, &anchor) in &published.vegetation {
+            let Some(cell) = layout.cell_for(anchor.direction) else {
+                return Err("invalid published vegetation direction".into());
+            };
+            // Canonical jitter is strictly inside its source cell. Require
+            // exact ID provenance and the original source-cell chart test.
+            if id != anchor.id || id.0 >> 16 != u64::from(cell.0)
+                || layout.normal_homebase_exclusions().contains(&id)
+                || !anchor.yaw_radians.is_finite() || !anchor.scale_hint.is_finite()
+            {
+                return Err("invalid published vegetation provenance".into());
+            }
+            if source_cells.binary_search(&cell).is_err() { continue; }
+            let Some(position) = basis.ground_position(anchor.ground_position) else { continue; };
+            if bounds.contains(DVec2::new(position.x, position.z)) {
+                vegetation.push(local_vegetation(basis, anchor, position));
+            }
+        }
+        // BTreeMap order is exactly old stable-ID sort.
+        vegetation
+    } else {
+        collect_projected_vegetation(layout,terrain,basis,bounds,&source_cells,None,
+            |anchor,position|local_vegetation(basis,anchor,position),|v|v.anchor.id)?
+    };
+    #[cfg(feature = "perf-chrome-trace")]
+    drop(vegetation_span);
     Ok(LocalLayout {
         seed: layout.seed(),
         settings: layout.settings(),
@@ -342,6 +420,14 @@ pub fn project_patch(
         vegetation,
         source_cells,
     })
+}
+
+fn local_vegetation(basis: PatchBasis, anchor: VegetationAnchor, position: DVec3) -> LocalVegetation {
+    let tangent_basis=PatchBasis::new(anchor.direction,basis.radius_m).unwrap();
+    let tangent=tangent_basis.east*anchor.yaw_radians.cos()
+        +tangent_basis.south*anchor.yaw_radians.sin();
+    let heading=basis.heading(anchor.direction,tangent).unwrap_or(DVec2::X);
+    LocalVegetation{anchor,position,heading}
 }
 
 /// Shared canonical vegetation placement and exact existing chart

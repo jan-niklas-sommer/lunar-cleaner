@@ -145,6 +145,72 @@ mod integration {
         LocalFrame::from_radial(t.ground_position(q).unwrap(), q).unwrap()
     }
     #[test]
+    fn actual_selected_residents_match_old_filtered_chart() {
+        use global_decor_stream::{DecorAnchor, GlobalDecorStream};
+        use preview_global_layout::{PatchBasis, PatchBounds, PublishedPatchAnchors, project_patch, project_published_patch};
+        use terrain::{ForestTerrainSettings, SelectedPlanetRecipe};
+        use bevy::math::DVec2;
+        use std::{collections::BTreeSet, time::Instant};
+        for version in [None, Some(2)] {
+            let settings = ForestLayoutSettings::default();
+            let terrain = match version {
+                None => ForestTerrain::new(42,2000.).unwrap(),
+                Some(version) => ForestTerrain::with_selected_recipe(42,2000.,ForestTerrainSettings::default(),
+                    SelectedPlanetRecipe { size_id:1,version,face_resolution:262_144,
+                        graph_face_side:settings.graph_face_side,village_count:settings.village_count,
+                        additional_links:settings.additional_links,vegetation_subdivisions:settings.vegetation_subdivisions,
+                        biome_version:terrain::biome::BIOME_RECIPE_VERSION }).unwrap(),
+            };
+            let layout = ForestLayout::new(&terrain,settings).unwrap();
+            let settings = DecorSettings::globe_preview();
+            let mut stream = GlobalDecorStream::new(&layout,&terrain,settings).unwrap();
+            let home = layout.villages().iter().find(|v|v.is_homebase).unwrap().direction;
+            let mut villages = BTreeSet::new();
+            for q in [home,PatchBasis::new(home,2000.).unwrap().direction(DVec2::new(18.,0.)).unwrap(),
+                DVec3::Y,DVec3::new(1.,1.,1.)] {
+                let delta=stream.update(&layout,&terrain,q).unwrap();
+                for v in delta.unloaded_villages {villages.remove(&v);}
+                for v in delta.loaded_villages {villages.insert(v.village);}
+                let anchors=PublishedPatchAnchors {
+                    vegetation:stream.residents().filter_map(|r|match &r.anchor {
+                        DecorAnchor::Vegetation(v)=>Some((v.id,*v)), _=>None }).collect(),
+                    roads:stream.residents().filter_map(|r|match &r.anchor {
+                        DecorAnchor::Road(v)=>Some((v.id,*v)), _=>None }).collect(), villages:villages.clone(),
+                };
+                let basis=PatchBasis::new(q,2000.).unwrap();
+                let bounds=PatchBounds::symmetric(settings.presentation_extent_m(2000.)).unwrap();
+                let mut old_times=Vec::new();let mut new_times=Vec::new();
+                for _ in 0..3 {
+                    let start=Instant::now();
+                    let mut full=project_patch(&layout,&terrain,basis,bounds).unwrap();
+                    let generated=full.vegetation.len();
+                    full.vegetation.retain(|v| anchors.vegetation.contains_key(&v.anchor.id));
+                    full.roads.retain(|r| anchors.roads.contains_key(&r.id));
+                    full.villages.retain(|v| anchors.villages.contains(&v.anchor.id));
+                    old_times.push(start.elapsed().as_secs_f64()*1000.);
+                    let start=Instant::now();
+                    let actual=project_published_patch(&layout,&terrain,basis,bounds,&anchors).unwrap();
+                    new_times.push(start.elapsed().as_secs_f64()*1000.);
+                    assert_eq!(actual,full);
+                    println!("resident={} generated={} roads={} villages={} cells={}",
+                        actual.vegetation.len(),generated,actual.roads.len(),actual.villages.len(),actual.source_cells.len());
+                }
+                old_times.sort_by(f64::total_cmp);new_times.sort_by(f64::total_cmp);
+                println!("version={version:?} median old={:.3}ms new={:.3}ms",old_times[1],new_times[1]);
+                let mut malformed=PublishedPatchAnchors {
+                    vegetation:anchors.vegetation.clone(),roads:anchors.roads.clone(),villages:anchors.villages.clone(),
+                };
+                if let Some(id)=malformed.vegetation.keys().next().copied() {
+                    malformed.vegetation.get_mut(&id).unwrap().direction=DVec3::ZERO;
+                    assert!(project_published_patch(&layout,&terrain,basis,bounds,&malformed).is_err());
+                }
+                let foreign=ForestTerrain::new(96,2000.).unwrap();
+                assert!(project_published_patch(&layout,&foreign,basis,bounds,&anchors).is_err());
+            }
+        }
+    }
+
+    #[test]
     fn actual_existing_stream_decor_joined_revisions_and_rebase() {
         let root = std::env::var_os("FOREST_DECOR_ASSET_ROOT")
             .or_else(|| std::env::var_os("FOREST_ASSET_ROOT"))
@@ -306,6 +372,16 @@ mod integration {
         assert!(b.support().buildings().count() > 0);
         assert!(!b.local_ready(q, first_frame, 8.));
         let patch = b.pending_presentation(&layout, &terrain).unwrap().unwrap();
+        let original = b.decor().project_presentation(&layout, &terrain).unwrap().unwrap();
+        assert_eq!(patch.layout, original.layout);
+        assert_eq!(patch.frame, original.frame);
+        assert_eq!(patch.key, original.key);
+        let initial = b.project_current_single(&layout, &terrain).unwrap().unwrap();
+        assert_eq!(initial.layout, original.layout);
+        let mut foreign_settings = terrain.settings();
+        foreign_settings.moisture_wavelength_m *= 1.1;
+        let foreign = ForestTerrain::with_settings(42, 2000., foreign_settings).unwrap();
+        assert!(b.project_current_single(&layout, &foreign).is_err());
         let key = patch.key;
         assert!(patch.layout.roads.len() > 0 && patch.layout.vegetation.len() > 0);
         assert_eq!(
@@ -496,6 +572,10 @@ mod integration {
         assert!(changed.road_patch_changed && changed.habitat_patch_changed);
         let b = app.world().resource::<GlobalDecorBridge>();
         let next = b.pending_presentation(&layout, &terrain).unwrap().unwrap();
+        let original = b.decor().project_presentation(&layout, &terrain).unwrap().unwrap();
+        assert_eq!(next.layout, original.layout);
+        assert_eq!(next.frame, original.frame);
+        assert_eq!(next.key, original.key);
         assert_ne!(next.key, key);
         assert!(!b.local_ready(far, far_frame, 8.));
         assert!(
