@@ -1561,6 +1561,8 @@ struct PositiveQuadTolerance {
     uv: f64,
     moisture: f64,
     coarsen_patches: bool,
+    patch_position_m: f64,
+    patch_normal: f64,
 }
 const ADAPTIVE_QUAD_TOLERANCE: PositiveQuadTolerance = PositiveQuadTolerance {
     position_m: MAX_SIMPLIFIED_CENTER_ERROR_M,
@@ -1569,7 +1571,35 @@ const ADAPTIVE_QUAD_TOLERANCE: PositiveQuadTolerance = PositiveQuadTolerance {
     uv: 5e-7,
     moisture: 1e-6,
     coarsen_patches: true,
+    patch_position_m: MAX_SIMPLIFIED_CENTER_ERROR_M,
+    patch_normal: MAX_SIMPLIFIED_NORMAL_ERROR,
 };
+// Native visual A/B only. The default remains the approved strict interior
+// witness, and the original single-cell quad tolerances never change.
+const PREVIEW_PATCH_POSITION_M: f64 = 0.00045;
+const PREVIEW_PATCH_NORMAL: f64 = 0.015;
+const PREVIEW_INTERIOR_TOLERANCE: PositiveQuadTolerance = PositiveQuadTolerance {
+    patch_position_m: PREVIEW_PATCH_POSITION_M,
+    patch_normal: PREVIEW_PATCH_NORMAL,
+    ..ADAPTIVE_QUAD_TOLERANCE
+};
+fn process_quad_tolerance() -> PositiveQuadTolerance {
+    // Freeze the selection for the entire process: all exact caches and
+    // asynchronously generated meshes use the same visual recipe throughout
+    // their lifetime. An unset, invalid, or non-UTF8 value is strict.
+    static MODE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *MODE.get_or_init(|| {
+        let preview = std::env::var_os("FOREST_SNOW_INTERIOR").is_some_and(|v| v == "preview-045");
+        if preview {
+            eprintln!("FOREST_SNOW_INTERIOR_MODE preview-045 positive interior only max_position_m=0.00045 max_normal_chord=0.015");
+        }
+        preview
+    }) {
+        PREVIEW_INTERIOR_TOLERANCE
+    } else {
+        ADAPTIVE_QUAD_TOLERANCE
+    }
+}
 #[cfg(test)]
 const BASELINE_PATCH_TOLERANCE: PositiveQuadTolerance = PositiveQuadTolerance {
     coarsen_patches: false,
@@ -1583,6 +1613,8 @@ const PREVIOUS_QUAD_TOLERANCE: PositiveQuadTolerance = PositiveQuadTolerance {
     uv: 2e-7,
     moisture: 2e-7,
     coarsen_patches: false,
+    patch_position_m: 1e-5,
+    patch_normal: 1e-5,
 };
 const MAX_SHOULDER_SAMPLE_CACHE: usize = 131_072;
 type ShoulderSamples = RefCell<HashMap<[u64; 2], round::Sample>>;
@@ -1866,8 +1898,8 @@ fn try_positive_interior_patch(
         max_position = max_position.max(pe);
         max_normal = max_normal.max(ne);
         v.water_kind == a.water_kind
-            && pe <= tolerance.position_m * 0.5
-            && ne <= tolerance.normal * 0.5
+            && pe <= tolerance.patch_position_m * 0.5
+            && ne <= tolerance.patch_normal * 0.5
             && de <= 0.5e-9
             && ee <= tolerance.position_m * 0.5
             && me <= tolerance.moisture * 0.5
@@ -1954,7 +1986,7 @@ fn try_positive_interior_patch(
     }
     out.simplified_positive_patches += 1;
     // Report the proven old/new maximum, not merely each vertex's distance
-    // to the common reference. This stays within the existing visual bound.
+    // to the common reference. This stays within the selected interior bound.
     out.max_simplified_center_error_m = out.max_simplified_center_error_m.max(2. * max_position);
     out.max_simplified_normal_error = out.max_simplified_normal_error.max(2. * max_normal);
     Ok(true)
@@ -2205,7 +2237,7 @@ pub fn refine_exact(
         frost,
         max_cells,
         preserve_coarse_edges,
-        ADAPTIVE_QUAD_TOLERANCE,
+        process_quad_tolerance(),
     )
 }
 
@@ -3673,7 +3705,14 @@ mod tests {
                 BASELINE_PATCH_TOLERANCE,
             )
             .unwrap();
-            let new = refine_exact(&tri, &frost, MAX_REFINEMENT_CELLS, [false; 3]).unwrap();
+            let new = refine_exact_with_tolerance(
+                &tri,
+                &frost,
+                MAX_REFINEMENT_CELLS,
+                [false; 3],
+                ADAPTIVE_QUAD_TOLERANCE,
+            )
+            .unwrap();
             assert_eq!(old.scanned_cells, new.scanned_cells);
             assert!((old.clear_projected_cells2 - new.clear_projected_cells2).abs() < 1e-5);
             assert!((old.covered_projected_cells2 - new.covered_projected_cells2).abs() < 1e-5);
@@ -3716,6 +3755,136 @@ mod tests {
         assert!(
             patches > 0 && new_v < old_v && new_i < old_i,
             "workload did not exercise meaningful interior simplification"
+        );
+    }
+
+    #[test]
+    fn opt_in_visual_patch_repeated_small_and_overlapping_large_heat_ab() {
+        let t = terrain();
+        let grid = ChunkGrid::new(56).unwrap();
+        let id = grid.cell_for(up()).unwrap();
+        let g = geometry(&t, grid, id, 32);
+        let earth = g.earth.clone();
+        let face = frost_face(grid.cell_coords(id).unwrap().0).unwrap();
+        let n = FINE_FACE_RESOLUTION;
+        let index = g.earth.triangle_count() / 2;
+        let source = triangle_source(&g, index);
+        let c = source
+            .iter()
+            .map(|v| cell_coords(face, v.direction, n).unwrap())
+            .sum::<DVec2>()
+            / 3.;
+        let mut total_saved = 0;
+        for (label, area, budget, spread) in [
+            ("small8", 0.025, 0.0125, 1.),
+            ("large8_overlap", 1., 0.25, 4.),
+        ] {
+            let mut frost = FrostSurface::new(RADIUS, n).unwrap();
+            let mut paid = 0.;
+            for (x, y) in [
+                (0., 0.),
+                (1., 1.),
+                (-5., 3.),
+                (2., -7.),
+                (8., 4.),
+                (-9., -5.),
+                (0., 0.),
+                (-3., 8.),
+            ] {
+                let d = direction_at(face, c + DVec2::new(x, y) * spread, n);
+                paid += frost
+                    .apply_budgeted_disc(d, (area / std::f64::consts::PI).sqrt(), budget)
+                    .unwrap()
+                    .newly_thawed_m2;
+            }
+            assert!(paid > 0.);
+            let snapshot = frost.snapshot();
+            let (mut old_v, mut new_v, mut old_i, mut new_i, mut old_patches, mut new_patches) =
+                (0, 0, 0, 0, 0, 0);
+            let (mut strict_us, mut preview_us) = (0u128, 0u128);
+            let (mut max_pos, mut max_normal) = (0f64, 0f64);
+            let (mut old_meshes, mut new_meshes) = (Vec::new(), Vec::new());
+            let mut exact_boundary_count = 0;
+            for i in [index, index + 1] {
+                let tri =
+                    RefinementTriangle::new(id, i, face, triangle_source(&g, i), &frost, NOMINAL)
+                        .unwrap();
+                // Same actual canonical snapshot in both modes. Alternate
+                // stage order between the two triangles; stage CPU elapsed
+                // is evidence only, not a frame-time or whole-game measure.
+                let run = |mode| {
+                    let start = std::time::Instant::now();
+                    let result = refine_exact_with_tolerance(
+                        &tri,
+                        &frost,
+                        MAX_REFINEMENT_CELLS,
+                        [false; 3],
+                        mode,
+                    )
+                    .unwrap();
+                    (result, start.elapsed().as_micros())
+                };
+                let ((old, ot), (new, nt)) = if i == index {
+                    (
+                        run(ADAPTIVE_QUAD_TOLERANCE),
+                        run(PREVIEW_INTERIOR_TOLERANCE),
+                    )
+                } else {
+                    let n = run(PREVIEW_INTERIOR_TOLERANCE);
+                    let o = run(ADAPTIVE_QUAD_TOLERANCE);
+                    (o, n)
+                };
+                strict_us += ot;
+                preview_us += nt;
+                assert_eq!(old.scanned_cells, new.scanned_cells);
+                assert!((old.clear_projected_cells2 - new.clear_projected_cells2).abs() < 1e-5);
+                assert!((old.covered_projected_cells2 - new.covered_projected_cells2).abs() < 1e-5);
+                assert!(old.max_simplified_center_error_m <= MAX_SIMPLIFIED_CENTER_ERROR_M);
+                assert!(old.max_simplified_normal_error <= MAX_SIMPLIFIED_NORMAL_ERROR);
+                assert!(new.max_simplified_center_error_m <= PREVIEW_PATCH_POSITION_M);
+                assert!(new.max_simplified_normal_error <= PREVIEW_PATCH_NORMAL);
+                max_pos = max_pos.max(new.max_simplified_center_error_m);
+                max_normal = max_normal.max(new.max_simplified_normal_error);
+                let new_keys: std::collections::HashSet<_> =
+                    new.mesh.vertices.iter().map(exact_vertex_key).collect();
+                for v in &old.mesh.vertices {
+                    let p = cell_coords(face, v.direction, n).unwrap();
+                    let base = tri.support_at(p).unwrap();
+                    let zero = v.body_position.distance(base.body_position) < 1e-8;
+                    let boundary = tri.barycentric(p).unwrap().iter().any(|b| b.abs() < 1e-8);
+                    if zero || boundary {
+                        assert!(
+                            new_keys.contains(&exact_vertex_key(v)),
+                            "lost zero or exterior stitch point"
+                        );
+                        exact_boundary_count += 1;
+                    }
+                }
+                old_v += old.mesh.vertices.len();
+                new_v += new.mesh.vertices.len();
+                old_i += old.mesh.indices.len();
+                new_i += new.mesh.indices.len();
+                old_patches += old.simplified_positive_patches;
+                new_patches += new.simplified_positive_patches;
+                old_meshes.push(old.mesh);
+                new_meshes.push(new.mesh);
+            }
+            assert_eq!(frost.snapshot(), snapshot);
+            assert_eq!(g.earth, earth);
+            let a = junction_witness(&old_meshes.iter().collect::<Vec<_>>(), face);
+            let b = junction_witness(&new_meshes.iter().collect::<Vec<_>>(), face);
+            assert_eq!(a.cracks, b.cracks);
+            assert_eq!(a.coincident_mismatch, b.coincident_mismatch);
+            println!(
+                "GLOBAL_SNOW_INTERIOR_AB {label} paid={paid:.8} strict_vertices={old_v} preview_vertices={new_v} strict_indices={old_i} preview_indices={new_i} strict_patches={old_patches} preview_patches={new_patches} strict_us={strict_us} preview_us={preview_us} max_position_m={max_pos:.9} max_normal={max_normal:.9} exact_boundary={exact_boundary_count} old_gap={:.9} new_gap={:.9} cracks={}",
+                a.max_gap_m, b.max_gap_m, b.cracks
+            );
+            assert!(new_v <= old_v && new_i <= old_i);
+            total_saved += old_i - new_i;
+        }
+        assert!(
+            total_saved > 0,
+            "opt-in candidate must actually reduce geometry on genuine heat workload"
         );
     }
 
