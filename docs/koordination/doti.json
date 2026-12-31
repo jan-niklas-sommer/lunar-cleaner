@@ -2047,8 +2047,8 @@
     },
     {
       "task": "E344-DOT-DISPLAY",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/studio/cozy_menu/display_contract.rs",
         "src/studio/cozy_menu/settings_pages.rs",
@@ -2056,8 +2056,8 @@
         "examples/support/forest_session_settings_store.rs",
         "docs/abnahme/E344-doti.md"
       ],
-      "note": "Actual optional VSync, selectable/custom FPS cap and UI; source only",
-      "updated": "2026-12-31T12:04:18+00:00"
+      "note": "Free VSync/custom FPS slider, persistence and idle monitor poll source implemented; syntax/static pass, actual device/frametime pending.",
+      "updated": "2026-12-31T12:13:33+00:00"
     },
     {
       "task": "E342-DOT-OBJECT-AREA",
@@ -2123,6 +2123,16 @@
       ],
       "note": "Linear stable triangle priority and bounded confirmed presentation transition helper; central Core snow renderer untouched until coordinated",
       "updated": "2026-12-31T12:08:32+00:00"
+    },
+    {
+      "task": "E343-DOT-RUNTIME-AUDIT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E343-runtime-audit-doti.md"
+      ],
+      "note": "Independent static UI/streaming/runtime audit for further real hotspots, no overlapping native source edits",
+      "updated": "2026-12-31T12:13:35+00:00"
     }
   ],
   "acks": [
@@ -2187,5 +2197,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T12:08:33+00:00"
+  "reported_at": "2026-12-31T12:13:36+00:00"
 }
