@@ -2073,19 +2073,6 @@
       "updated": "2026-12-31T12:04:19+00:00"
     },
     {
-      "task": "E342-DOT-ECONOMY",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_economy.rs",
-        "src/forest_planet/global_story_adapter.rs",
-        "src/forest_planet/global_object_area_economy.rs",
-        "docs/abnahme/E342-economy-doti.md"
-      ],
-      "note": "Actual paid-area adapter and total progress contract, old profile compatibility preserved; coordinate with object-area owner before modifications",
-      "updated": "2026-12-31T12:04:21+00:00"
-    },
-    {
       "task": "E343-DOT-ROAD",
       "slot": null,
       "state": "ready",
@@ -2125,17 +2112,6 @@
       "updated": "2026-12-31T12:08:32+00:00"
     },
     {
-      "task": "E342-DOT-ASSET-BANK",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_object_area_assets.rs",
-        "docs/abnahme/E342-asset-bank-doti.md"
-      ],
-      "note": "Original-source canonical frost asset bank and classification adapter, no model changes or competing core registry",
-      "updated": "2026-12-31T12:15:02+00:00"
-    },
-    {
       "task": "E343-DOT-RUNTIME-AUDIT",
       "slot": 2,
       "state": "working",
@@ -2145,6 +2121,33 @@
       ],
       "note": "Extends existing runtime audit with exact stationary settled StreamingState logical cache; no skipping render/mesh/queue/reconciliation and no Core collision or native file edits",
       "updated": "2026-12-31T12:16:04+00:00"
+    },
+    {
+      "task": "E342-DOT-ECONOMY",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_economy.rs",
+        "src/forest_planet/global_story_adapter.rs",
+        "src/forest_planet/global_object_area_economy.rs",
+        "src/forest_planet/preview_story.rs",
+        "docs/abnahme/E342-economy-doti.md"
+      ],
+      "note": "Extends existing package by exact O(1) confirmed story counters; no changed legacy behavior",
+      "updated": "2026-12-31T12:17:32+00:00"
+    },
+    {
+      "task": "E342-DOT-ASSET-BANK",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_object_area_assets.rs",
+        "src/forest_planet/ice_shell/geometry.rs",
+        "src/forest_planet/ice_shell/mod.rs",
+        "docs/abnahme/E342-asset-bank-doti.md"
+      ],
+      "note": "Narrow actual authored skin data export to canonical bank, no old renderer geometry changes, no model edits",
+      "updated": "2026-12-31T12:17:35+00:00"
     }
   ],
   "acks": [
@@ -2209,5 +2212,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T12:16:04+00:00"
+  "reported_at": "2026-12-31T12:17:36+00:00"
 }
