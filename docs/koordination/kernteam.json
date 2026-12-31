@@ -1879,6 +1879,14 @@
       "text": "No cdb/windbg/windbgx command or Windows Kits x64 debugger found on Lasse PC. Existing dev build debug=0, full RUST_BACKTRACE emitted only stack overflow. Per Lasse allocation (Doti source, we integrate) please provide a narrow diagnostic phase-marker candidate if needed for exact native stack diagnosis, no stack increase. Test-only c0b4caa9 merged into 4e7e4dc6, actual Koop test compilation running; 35 CPU passes on 57fcbb20 now.",
       "commit": "4e7e4dc6",
       "at": "2026-12-31T15:18:02+00:00"
+    },
+    {
+      "id": "kernteam-7d9723fb7761",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Exact 4e7e4dc6 (only 1-line test-only qualification over 57fcbb20) forest_global_coop_cpu test build Exit0 in 1m56s, six targeted actual tests PASS: socket ingress retirement/fresh join, welcome duplicate/resync/rejoin, paged auxiliary abort/re-auth, real fragmented frost mask pages, validated ACK/order/corruption, loopback WebSocket rejoin/duplicate payout. Logs integrated-coop-build-4e7e4dc6.log and integrated-coop-tests-4e7e4dc6.log. Combined 41 distinct CPU passes across Round4 and test-only fix, native stack overflow still open; await Doti diagnostic or source candidate.",
+      "commit": "4e7e4dc6",
+      "at": "2026-12-31T15:20:23+00:00"
     }
   ],
   "claims": [
@@ -2381,5 +2389,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T15:18:03+00:00"
+  "reported_at": "2026-12-31T15:20:24+00:00"
 }
