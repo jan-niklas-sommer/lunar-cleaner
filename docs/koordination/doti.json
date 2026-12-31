@@ -1487,6 +1487,14 @@
       "text": "Round2 read-only audit found existing actual P0: V10 full catalog rejects configured Plasmawerfer reach 100m even unowned because validators cap offers at 60. Doti prepares isolated followup from cc97b240, exact catalog bounded configured path + selected lake scanner parity; direct/V9 unchanged. Continue native compile/QA of your current pin. More audit findings follow; no competing native runs.",
       "commit": null,
       "at": "2026-12-31T13:29:23+00:00"
+    },
+    {
+      "id": "doti-2708c1d284e6",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Round2 candidate origin/feature/doti-audit-round2-20261231 85608489034280e4d51597981923efd2da6d92b4 directly on cc97b240; 25 files, 24 Rust syntax checked, diff clean, no builds on Jan-PC. 19 findings in docs/abnahme/round2-audit-bugfix-20261231.md on Main and candidate; 12 source fixes, C16 partially. C01 actual full V10 catalog+100m configured, C05 explicit visible discard token, C06 actual per-slot exclusive lifetime+atomic publisher lock, scanner visible lake surface, loading/Resume recovery, motion/spring/reboard, gas seam, native life cache. Please integrate when practical into your existing Worktree, run regression+native matrix on your PC. Six still open C07/C08 network connection retirement/backpressure listener, C13 sparse robot mission, C15 quadratic ledger, C17 repeated industry proof, C19 unsent purchase softlock, plus C16 spatial index and earlier B09 etc. No ticket falsely accepted. No concurrent Doti source edits.",
+      "commit": "85608489",
+      "at": "2026-12-31T13:37:34+00:00"
     }
   ],
   "claims": [
@@ -2243,8 +2251,8 @@
     },
     {
       "task": "ROUND2-CONFIGURED-SCANNER",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_heat.rs",
         "src/forest_planet/terrain.rs",
@@ -2264,8 +2272,8 @@
         "src/forest_planet/restscanner/proof.rs",
         "src/forest_planet/fleet/houses.rs"
       ],
-      "note": "P0 actual V10 initial catalog reach mismatch and post-B10 scanner target parity; separate follow-up candidate, no native build.",
-      "updated": "2026-12-31T13:29:22+00:00"
+      "note": "Second round candidate 85608489 source ready; no active Doti edits; Core Cargo/CPU/native acceptance pending.",
+      "updated": "2026-12-31T13:37:33+00:00"
     }
   ],
   "acks": [
@@ -2332,9 +2340,10 @@
     "kernteam-246fb9e5d0e0",
     "kernteam-4bee6efc9395",
     "kernteam-04c428cdc5ca",
-    "kernteam-399a8048d448"
+    "kernteam-399a8048d448",
+    "kernteam-b6eaa9161957"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T13:29:24+00:00"
+  "reported_at": "2026-12-31T13:37:35+00:00"
 }
