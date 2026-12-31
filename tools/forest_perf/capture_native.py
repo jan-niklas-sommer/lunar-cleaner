@@ -54,13 +54,17 @@ def verify_stage(root, expected, source):
     return manifest, len(seen)
 
 
-def child_env(prior, assets, run, private, diagnostic):
+def child_env(prior, assets, run, private, diagnostic, scripted=False, overflow=False):
     env = {k:v for k,v in prior.items() if not k.upper().startswith(("FOREST_", "RESTSCANNER_", "WGPU_"))
            and k.upper() not in ("TRACE_CHROME", "RUST_LOG")}
     env.update(FOREST_ASSET_ROOT=str(assets), FOREST_FIELDBOOK="1",
                FOREST_FIELDBOOK_COMPACT_SOLO="1", FOREST_BOOK_COMPACT_SOLO_SLOT=str(private / SLOT),
                FOREST_SNOW_ASYNC="1", FOREST_SNOW_PROFILE="1",
                FOREST_PERF_FRAMES=str(run / "frames.csv"))
+    if scripted:
+        env.update(FOREST_LIFE_PROOF=str(run / "life-proof"),FOREST_LIFE_PROOF_HOME="1")
+    if overflow:
+        env.update(FOREST_SNOW_PAGES="overflow-probe")
     if diagnostic:
         env.update(TRACE_CHROME=str(run / "chrome-cpu.json"), FOREST_PERF_TRACE_MARKERS="1")
     return env
@@ -106,7 +110,7 @@ def raw_frames(path):
                 slowest_rows=sorted(late,key=lambda r:r["gap_ms"],reverse=True)[:30])
 
 
-def validate_trace(trace, frames, max_mib):
+def validate_trace(trace, frames, max_mib, require_manual_chain=True):
     require(trace.stat().st_size <= max_mib*1024*1024, "trace exceeds cap; use shorter recording")
     def invalid(_):
         raise ValueError("nonfinite trace JSON")
@@ -117,10 +121,27 @@ def validate_trace(trace, frames, max_mib):
     rows, anchors=shared_native_frame_rows(frames,spans)
     pulse=pulse_chain(spans,rows,anchors["pid"])
     pairs=pulse["observed_unique_stage_pairs_even_if_chain_incomplete"]
-    require(not pulse["malformed"] and pairs["input_to_enqueue"] and pairs["enqueue_to_worker_begin"]
-            and pairs["worker_begin_to_worker_end"] and pairs["worker_end_to_publish"],
-            "missing actual E353 input/enqueue/worker/current-publication marker witness")
-    return dict(anchors=anchors,pulses=pulse)
+    require(not pulse["malformed"], "malformed E353 pulse marker")
+    observed=all(pairs[k] is not None for k in ("input_to_enqueue","enqueue_to_worker_begin",
+                    "worker_begin_to_worker_end","worker_end_to_publish"))
+    if require_manual_chain:
+        require(observed,"missing actual E353 input/enqueue/worker/current-publication marker witness")
+    return dict(anchors=anchors,pulses=pulse,manual_stage_pairs_observed=observed,
+                manual_stage_pairs_required=require_manual_chain)
+
+
+def scripted_exit_witness(log, exit_code):
+    """Distinguish a known terminal proof report from an arbitrary crash.
+    Explicit proof failure is preserved for trace diagnostics, never success."""
+    with log.open(encoding="utf-8-sig",errors="replace") as f:
+        terminal=[line.strip() for line in f if line.startswith(("E339_PROOF timeout",
+            "E339_PROOF FAIL ", "E330_REAL FAIL ", "E339_PROOF done",
+            "E339_PROOF partial without lake"))]
+    last=terminal[-1] if terminal else None
+    if exit_code==0:
+        return "proof_reports_done" if last=="E339_PROOF done" else "clean_exit_without_proof_done"
+    require(last is not None and last!="E339_PROOF done","unknown nonzero game exit, not a confirmed proof error")
+    return "explicit_proof_error_not_acceptance"
 
 
 def write_json(path, obj):
@@ -150,6 +171,8 @@ def main():
     p.add_argument("--settings",required=True,help="requested same scene/resolution/present/graphics, checked with output")
     p.add_argument("--max-mib",type=int,default=128)
     p.add_argument("--telemetry",action="store_true",help="optional adapter/process sampling, matching setting in both runs")
+    p.add_argument("--scripted-cold-home",action="store_true",help="existing E339 cold-home proof; no manual input or forced exit")
+    p.add_argument("--overflow-probe",action="store_true",help="explicit FOREST_SNOW_PAGES=overflow-probe; only on reviewed compatible build")
     p.add_argument("--preflight",action="store_true",help="do not launch or create run; still verify hashes")
     a=p.parse_args()
     require(os.name=="nt","Windows capture only")
@@ -164,14 +187,16 @@ def main():
     meta=dict(mode=a.mode,commit=a.commit,exe=str(exe),exe_sha256=a.exe_sha256,
               asset_manifest_sha256=a.asset_sha256,asset_source=a.asset_source,verified_asset_paths=file_count,
               scenario=a.scenario,settings=a.settings,profile="dev-eisplanet-opt2"+("+perf-chrome-trace" if a.mode=="diagnostic" else ""),
-              telemetry=a.telemetry,scope="fresh legacy direct Compact Solo; manual real input; app close normally")
+              telemetry=a.telemetry,scripted_cold_home=a.scripted_cold_home,overflow_probe=a.overflow_probe,
+              scope=("fresh legacy direct Compact Solo; existing scripted cold-home proof; AppExit" if a.scripted_cold_home
+                     else "fresh legacy direct Compact Solo; manual real input; app close normally"))
     if a.preflight:
         print(json.dumps(meta,indent=2)); return 0
     run.mkdir(exist_ok=False)
     require(run.resolve(strict=True)==run,"output redirected")
     private=Path(tempfile.mkdtemp(prefix=".e353-native-",dir=Path.home().resolve(strict=True)))
     require(private.parent==Path.home().resolve(strict=True),"private slot not under owner home")
-    env=child_env(os.environ,assets,run,private,a.mode=="diagnostic")
+    env=child_env(os.environ,assets,run,private,a.mode=="diagnostic",a.scripted_cold_home,a.overflow_probe)
     write_json(run/"capture.json",meta)
     print("New private test only. Start Solo, compare chosen settings, real heat input for 5–10 seconds, close using normal game/window exit.",flush=True)
     with (run/"game-out.log").open("xb") as out,(run/"game-err.log").open("xb") as err:
@@ -195,8 +220,10 @@ def main():
         if collector is not None:
             collector.wait()
             require(collector.returncode==0,"telemetry collector failed")
-        require(proc.returncode==0,"game did not exit cleanly")
-    # Hash consistency, strict actual observations; no acceptance on crash or no play.
+        if not a.scripted_cold_home:
+            require(proc.returncode==0,"game did not exit cleanly")
+    exit_witness=scripted_exit_witness(run/"game-out.log",proc.returncode) if a.scripted_cold_home else "manual_clean_exit"
+    # Hash consistency and real observations; explicit script failure remains failure.
     require(digest(exe)==a.exe_sha256 and digest(manifest)==a.asset_sha256,"artifact changed during capture")
     raw=raw_frames(run/"frames.csv")
     write_json(run/"raw-frames.json",raw)
@@ -207,15 +234,21 @@ def main():
     if a.telemetry: normal_cmd += ["--telemetry",str(run/"telemetry.csv")]
     # The existing strict play analyzer may reject too-short observations; raw report remains.
     normal_exit=subprocess.run([sys.executable,"-B",*normal_cmd]).returncode
+    trace_witness=None
     if a.mode=="diagnostic":
-        validate_trace(run/"chrome-cpu.json",run/"frames.csv",a.max_mib)
+        trace_witness=validate_trace(run/"chrome-cpu.json",run/"frames.csv",a.max_mib,
+                                     require_manual_chain=not a.scripted_cold_home)
+        write_json(run/"trace-witness.json",trace_witness)
         subprocess.run([sys.executable,"-B",str(BASE/"trace_analyze.py"),"--trace",str(run/"chrome-cpu.json"),
                         "--frames",str(run/"frames.csv"),"--shared-frame-ids","--native-log",str(run/"game-out.log"),
                         "--exe",str(exe),"--asset-manifest",str(manifest),"--commit",a.commit,"--profile",meta["profile"],
                         "--scenario",a.scenario,"--max-mib",str(a.max_mib),"--output",str(run/"trace-analysis.json")],check=True)
-    write_json(run/"capture-result.json",dict(status="captured_diagnostic_not_acceptance",game_exit=proc.returncode,
-                                             native_metrics_exit=normal_exit,raw_rows=raw["rows"]))
-    return 0
+    status="captured_diagnostic_not_acceptance" if proc.returncode==0 else "captured_explicit_proof_failure_not_acceptance"
+    write_json(run/"capture-result.json",dict(status=status,game_exit=proc.returncode,exit_witness=exit_witness,
+                native_metrics_exit=normal_exit,raw_rows=raw["rows"],
+                manual_stage_pairs_observed=trace_witness["manual_stage_pairs_observed"] if trace_witness else None,
+                full_e339_acceptance=False,manual_causality_acceptance=False))
+    return 0 if proc.returncode==0 else 2
 
 
 if __name__=="__main__":

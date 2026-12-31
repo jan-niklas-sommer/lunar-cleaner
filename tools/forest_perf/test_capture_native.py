@@ -4,7 +4,7 @@ import tempfile
 import unittest
 
 from analyze import digest
-from capture_native import child_env, verify_stage, raw_frames, validate_trace, SLOT
+from capture_native import child_env, verify_stage, raw_frames, validate_trace, scripted_exit_witness, SLOT
 
 HEADER="frame,elapsed_ns,app_gap_ns,phase,width,height,focused,present_mode\n"
 
@@ -25,6 +25,13 @@ class NativeCapture(unittest.TestCase):
         self.assertEqual(diagnostic["FOREST_PERF_TRACE_MARKERS"],"1")
         self.assertNotIn("rust_log",diagnostic)
         self.assertEqual(set(diagnostic)-set(normal),{"TRACE_CHROME","FOREST_PERF_TRACE_MARKERS"})
+        scripted=child_env({"FOREST_LIFE_PROOF_WARM":"1","FOREST_SNOW_PAGES":"bad"},assets,run,private,True,True)
+        self.assertEqual(scripted["FOREST_LIFE_PROOF_HOME"],"1")
+        self.assertEqual(scripted["FOREST_LIFE_PROOF"],str(run/"life-proof"))
+        self.assertNotIn("FOREST_LIFE_PROOF_WARM",scripted)
+        self.assertNotIn("FOREST_SNOW_PAGES",scripted)
+        self.assertEqual(child_env({},assets,run,private,False,True,True)["FOREST_SNOW_PAGES"],"overflow-probe")
+        self.assertNotIn("FOREST_LIFE_PROOF",normal)
 
     def test_real_file_manifest_pin_and_modified_asset(self):
         with tempfile.TemporaryDirectory() as td:
@@ -72,6 +79,18 @@ class NativeCapture(unittest.TestCase):
             self.assertEqual(zero["signature"],("loading_after_play",0,0,"false","AutoVsync"))
             self.assertEqual(zero["metrics"]["frames"],1)
 
+    def test_scripted_exit_is_diagnostic_not_acceptance(self):
+        with tempfile.TemporaryDirectory() as td:
+            log=Path(td)/"game-out.log"
+            log.write_text("E339_PROOF timeout\n")
+            self.assertEqual(scripted_exit_witness(log,1),"explicit_proof_error_not_acceptance")
+            log.write_text("E339_PROOF done\n")
+            self.assertEqual(scripted_exit_witness(log,0),"proof_reports_done")
+            with self.assertRaises(ValueError): scripted_exit_witness(log,1)
+            log.write_text("ordinary line\n")
+            self.assertEqual(scripted_exit_witness(log,0),"clean_exit_without_proof_done")
+            with self.assertRaises(ValueError): scripted_exit_witness(log,1)
+
     def test_trace_requires_real_marker_schema_and_complete_json(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td);trace=root/"trace.json";frames=root/"frames.csv"
@@ -81,6 +100,9 @@ class NativeCapture(unittest.TestCase):
             anchor=span('forest_perf_frame: frame_id=2 elapsed_ns=2000 app_gap_ns=1000 phase="play"',1)
             trace.write_text(json.dumps([anchor]))
             with self.assertRaises(ValueError):validate_trace(trace,frames,1)
+            actual=validate_trace(trace,frames,1,require_manual_chain=False)
+            self.assertFalse(actual["manual_stage_pairs_observed"])
+            self.assertEqual(actual["anchors"]["exact_anchor_rows"],1)
             pulse=[]
             for n,stage in enumerate(("input","enqueue","worker_begin","worker_end","publish")):
                 job='job_id=0 frontier=0 frontier_known=false' if n==0 else 'job_id=3 frontier=77 frontier_known=true'
