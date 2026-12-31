@@ -45,7 +45,7 @@ struct LiveStationMesh{entity:Entity,mesh:AssetId<Mesh>,material:Option<AssetId<
     // exact source id for the still-visible unchanged roof triangles.
     derived_from:Option<AssetId<Mesh>>}
 struct LiveStationModel{geometry:VerifiedStationGeometry,physical:StationPhysicalGeometry,meshes:Vec<LiveStationMesh>,
-    adjusted_markers:Vec<(Entity,DVec3)>}
+    adjusted_markers:Vec<(Entity,String,DVec3)>}
 #[derive(Clone,Debug,PartialEq)]
 struct SourceNodeStamp{entity:Entity,name:Option<String>,parent:Option<Entity>,pose:Affine3A,visibility:Option<Visibility>,
     mesh:Option<AssetId<Mesh>>,material:Option<AssetId<StandardMaterial>>}
@@ -1031,7 +1031,7 @@ fn append_foundation_vertices(row:&mut FoundationMeshRows,v:[DVec3;8])->Result<(
 }
 fn bind_foundation_art(world:&mut World,root:Entity,plan:&NormalHomebasePlan,reference:&StationReference,
     actual:&VerifiedStationGeometry,mut meshes:Vec<LiveStationMesh>,foundation:&StationFoundationPlan)
-    ->Result<(StationPhysicalGeometry,Vec<LiveStationMesh>,Vec<(Entity,DVec3)>),String>{
+    ->Result<(StationPhysicalGeometry,Vec<LiveStationMesh>,Vec<(Entity,String,DVec3)>),String>{
     if !foundation.matches(plan,&actual.physical_support())||foundation.adjusted_markers.len()!=reference.markers().len(){return Err("foreign actual adaptive original station foundation".into());}
     let rows=foundation_rows(&foundation.parts,foundation.lift_m)?;
     let timber=if actual.target()==StationStage::Workshop{Some(trim_workshop_ramp(world,root,reference,&mut meshes)?)}else{None};
@@ -1051,7 +1051,7 @@ fn bind_foundation_art(world:&mut World,root:Entity,plan:&NormalHomebasePlan,ref
         world.get_mut::<Transform>(entity).ok_or("actual station marker transform missing")?.translation=local;
         let moved=local_pose(world,entity,Some(root)).ok_or("actual adjusted marker pose unavailable")?.transform_point3(Vec3::ZERO).as_dvec3();
         if moved.distance(target)>0.001{return Err("actual adapted station marker position differs".into());}
-        markers.push((entity,target));
+        markers.push((entity,name.clone(),target));
     }
     for (i,row) in rows.into_iter().enumerate(){if row.points.is_empty(){continue;}
         let material=if i==3&&timber.is_some(){timber.as_ref().unwrap().clone()}else{
@@ -1076,7 +1076,8 @@ fn live_foundation_matches(w:&World,entry:&ModelEntry,_plan:&NormalHomebasePlan,
         (None,None)=>entry.foundation_witness.is_none()&&live.adjusted_markers.is_empty(),
         (Some(expected),Some(actual))=>entry.foundation_witness.is_some()&&actual==expected
             &&live.adjusted_markers.len()==expected.adjusted_markers.len()
-            &&live.adjusted_markers.iter().all(|(e,point)|local_pose(w,*e,Some(root)).is_some_and(|p|p.transform_point3(Vec3::ZERO).as_dvec3().distance(*point)<=0.001)),
+            &&live.adjusted_markers.iter().all(|(e,name,point)|w.get::<Name>(*e).is_some_and(|n|n.as_str()==name)
+                &&w.get::<Mesh3d>(*e).is_none()&&local_pose(w,*e,Some(root)).is_some_and(|p|p.transform_point3(Vec3::ZERO).as_dvec3().distance(*point)<=0.001)),
         _=>false,
     }
 }
@@ -1162,7 +1163,7 @@ fn paid_station_presentation_current(w:&World,entry:&ModelEntry,plan:&NormalHome
             if entry.visible_confirmed{return Err("previously confirmed paid station mesh visibility changed".into());}pending=true;
         }
     }
-    for (marker,_) in &live.adjusted_markers{
+    for (marker,_,_) in &live.adjusted_markers{
         let pose=local_pose(w,*marker,Some(root)).ok_or("actual adaptive station marker pose missing")?;
         pending|=!check_global(*marker,expected*pose)?;
     }
