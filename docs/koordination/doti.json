@@ -1511,6 +1511,14 @@
       "text": "Actual round2 E0425 VegetationId import fixed on normal fast-forward origin/feature/doti-audit-round2-20261231 8e30f91e3858842fa5330efb4721be7b9201fe3c. One-line import only (parent 85608489); no other modifications. Please use now to unblock real build. Round3 source work continues separately; C16 agent includes same import.",
       "commit": "8e30f91e",
       "at": "2026-12-31T13:47:30+00:00"
+    },
+    {
+      "id": "doti-f4349e893056",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "FINAL Round3 origin/feature/doti-audit-round3-20261231 155b5174c1842ecb5355b1b237ddf49176bdfb61, 18 Dateien, 17 Rust-Dateien static parsed + diff-check OK. Alle 6 offenen Round2-Befunde C07/C08 C13 C15 C17 C19 und C16 Teilrest quellseitig adressiert. C07/C08 exact peer retirement + inbound saturation and stale outbound lane drain, C13 real bounded original heater mission area V1 with exact detached restore, C15 derived exact indexed ledger, C16 conservative road/village/cell index incl snow cap, C17 prepared immutable proof reuse actual live checks/full grants, C19 ordinary+Jetpack unsent timeout/Back. docs/abnahme/round3-audit-fixes-20261231.md. Round2 missing VegetationId import from hotfix 8e30f91e included identically (Round3 parent 85608489). C13 independent review found no concrete marker/restore/authority blocker; repeated original geometry proof at assignment/capture remains performance measurement point. C17 still validates live hierarchy and once-frame disk pin; no measured speed claims. Native/compile/testing solely Lasse, please integrate exact pin with previous hotfix; no E250 falsely complete. Earlier B09/E342/E341 cold start/E343 morph remain separate. No ongoing Doti source edits.",
+      "commit": "155b5174",
+      "at": "2026-12-31T13:52:32+00:00"
     }
   ],
   "claims": [
@@ -2240,20 +2248,20 @@
     },
     {
       "task": "ROUND3-C07-C08-TRANSPORT",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_coop.rs",
         "src/forest_planet/global_session_controls.rs",
         "src/forest_planet/global_session_bridge.rs"
       ],
-      "note": "Jan authorized exact correction of outstanding round2 findings, isolated source branch. Core integrates and runs native/build tests.",
-      "updated": "2026-12-31T13:42:51+00:00"
+      "note": "Quellkandidat 155b5174 gepusht; Source-Regressionen angelegt, Native/Cargo-QA bei Lasse; keine laufende Doti-Bearbeitung.",
+      "updated": "2026-12-31T13:52:27+00:00"
     },
     {
       "task": "ROUND3-C13-ROBOT-MISSION",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_automation.rs",
         "examples/support/forest_session_robots.rs",
@@ -2261,58 +2269,58 @@
         "src/forest_planet/global_homebase.rs",
         "examples/forest_global_homebase_cpu.rs"
       ],
-      "note": "Jan authorized exact correction of outstanding round2 findings, isolated source branch. Core integrates and runs native/build tests.",
-      "updated": "2026-12-31T13:42:52+00:00"
+      "note": "Quellkandidat 155b5174 gepusht; Source-Regressionen angelegt, Native/Cargo-QA bei Lasse; keine laufende Doti-Bearbeitung.",
+      "updated": "2026-12-31T13:52:28+00:00"
     },
     {
       "task": "ROUND3-C15-LEDGER",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_extended_checkpoint.rs",
         "src/forest_planet/global_industry_state.rs",
         "src/forest_planet/global_extended_owner.rs",
         "src/forest_planet/global_industry_view.rs"
       ],
-      "note": "Jan authorized exact correction of outstanding round2 findings, isolated source branch. Core integrates and runs native/build tests.",
-      "updated": "2026-12-31T13:42:52+00:00"
+      "note": "Quellkandidat 155b5174 gepusht; Source-Regressionen angelegt, Native/Cargo-QA bei Lasse; keine laufende Doti-Bearbeitung.",
+      "updated": "2026-12-31T13:52:29+00:00"
     },
     {
       "task": "ROUND3-C17-INDUSTRY-PROOF",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_hd_combined_activation.rs",
         "examples/support/forest_session_hd_combined_industry.rs",
         "examples/support/forest_session_industry_scene.rs",
         "examples/support/forest_session_gas_generator_geometry.rs"
       ],
-      "note": "Jan authorized exact correction of outstanding round2 findings, isolated source branch. Core integrates and runs native/build tests.",
-      "updated": "2026-12-31T13:42:53+00:00"
+      "note": "Quellkandidat 155b5174 gepusht; Source-Regressionen angelegt, Native/Cargo-QA bei Lasse; keine laufende Doti-Bearbeitung.",
+      "updated": "2026-12-31T13:52:30+00:00"
     },
     {
       "task": "ROUND3-C16-SPATIAL-INDEX",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/layout.rs",
         "src/forest_planet/global_decor_stream.rs",
         "src/forest_planet/preview_global_layout.rs"
       ],
-      "note": "Jan authorized exact correction of outstanding round2 findings, isolated source branch. Core integrates and runs native/build tests.",
-      "updated": "2026-12-31T13:42:54+00:00"
+      "note": "Quellkandidat 155b5174 gepusht; Source-Regressionen angelegt, Native/Cargo-QA bei Lasse; keine laufende Doti-Bearbeitung.",
+      "updated": "2026-12-31T13:52:31+00:00"
     },
     {
       "task": "ROUND3-C19-PURCHASE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_fieldbook_session.rs",
         "docs/abnahme/E341-E344-swarm-handoff.md"
       ],
-      "note": "Jan authorized exact correction of outstanding round2 findings, isolated source branch. Core integrates and runs native/build tests.",
-      "updated": "2026-12-31T13:42:55+00:00"
+      "note": "Quellkandidat 155b5174 gepusht; Source-Regressionen angelegt, Native/Cargo-QA bei Lasse; keine laufende Doti-Bearbeitung.",
+      "updated": "2026-12-31T13:52:31+00:00"
     }
   ],
   "acks": [
@@ -2386,5 +2394,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T13:47:31+00:00"
+  "reported_at": "2026-12-31T13:52:33+00:00"
 }
