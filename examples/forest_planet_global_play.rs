@@ -49,6 +49,8 @@ mod native_loading;
 mod forest_snow_work_plan;
 #[path = "support/forest_snow_async.rs"]
 mod forest_snow_async;
+#[path = "support/forest_road_async.rs"]
+mod forest_road_async;
 #[path = "support/forest_snow_pages.rs"]
 mod forest_snow_pages;
 use forest_snow_async::{SnowAsync, SnowJobKey, TraceSnowPending};
@@ -922,6 +924,8 @@ struct NativeObjectVisuals {
 }
 #[derive(Resource, Default)]
 struct NativeDecorRoad {
+    async_mesh:forest_road_async::RoadAsync,
+    applied_source:Option<forest_road_async::RoadSource>,
     applied: Option<DecorPresentationKey>,
     joined: Option<(Entity, Handle<Mesh>, LocalFrame)>,
     peer_joined:Option<(Entity,Handle<Mesh>,LocalFrame)>,
@@ -2991,7 +2995,7 @@ fn install_split_road_patch(
         drop_native_road(world,caller.peer_joined.take());
         caller.joined=a;caller.peer_joined=b;
         caller.source_cells=bundle.primary.layout.source_cells.len()+peer.layout.source_cells.len();
-        caller.applied=Some(primary_key);caller.peer_applied=Some(peer_key);caller.last_frame=Some(pilot_frame);
+        caller.applied=Some(primary_key);caller.applied_source=None;caller.peer_applied=Some(peer_key);caller.last_frame=Some(pilot_frame);
     });
     if !world.resource_mut::<GlobalDecorBridge>().acknowledge_presentation(primary_key,pilot_frame){
         split_observers::revoke_chart_pair(world);return Err("stale split primary road/habitat acknowledgement".into());
@@ -3005,7 +3009,10 @@ fn install_native_road_patch(
 ) -> Result<(), String> {
     game_cpu_span!("game_road_patch");
     let keys={let d=world.resource::<GlobalDecorBridge>().decor();(d.presentation_key(),d.peer_presentation_key())};
-    if let (Some(a),Some(b))=keys{return install_split_road_patch(world,view,pilot_frame,a,b);}
+    if let (Some(a),Some(b))=keys{
+        world.resource_mut::<NativeDecorRoad>().async_mesh.invalidate();
+        return install_split_road_patch(world,view,pilot_frame,a,b);
+    }
     if world.resource::<NativeDecorRoad>().peer_applied.is_some(){
         // Return to the ordinary one-chart renderer when peer leaves or its
         // actual second source is revoked. Do not retain a private road layer.
@@ -3016,44 +3023,81 @@ fn install_native_road_patch(
             if let Some((entity,_,_))=&caller.joined{
                 world.entity_mut(*entity).remove::<bevy::camera::visibility::RenderLayers>();
             }
-            caller.peer_applied=None;caller.applied=None;
+            caller.peer_applied=None;caller.applied=None;caller.applied_source=None;
         });
         let mut state=bevy::ecs::system::SystemState::<global_materials::Painter>::new(world);
         state.get_mut(world).map_err(|e|format!("shared pigment unavailable: {e:?}"))?.partner_habitat(None)?;
         state.apply(world);
     }
-    let patch={
-        game_cpu_span!("game_road_projection");
-        if world.resource::<NativeDecorRoad>().applied.is_none(){
-            world.resource::<GlobalDecorBridge>().project_current_single(&view.layout,&view.terrain)?
-        }else{
-            world.resource::<GlobalDecorBridge>().pending_presentation(&view.layout,&view.terrain)?
-        }
+    let current_key={
+        let bridge=world.resource::<GlobalDecorBridge>();
+        if keys.1.is_some()||bridge.status().error.is_some()
+            ||!bridge.status().view.is_some_and(|v|v.frame==pilot_frame){None}else{keys.0}
     };
-    world.resource_scope(|world, mut caller: Mut<NativeDecorRoad>| {
-        let Some(patch) = patch else { return Ok(()) };
-        let road_changed = caller
-            .applied
-            .is_none_or(|old| old.road_revision != patch.key.road_revision);
-        let habitat_changed = caller
-            .applied
-            .is_none_or(|old| old.habitat_revision != patch.key.habitat_revision);
-        // Preflight real joined geometry before changing any published material.
-        let mut new_road = if road_changed {
-            game_cpu_span!("game_road_mesh_cpu");
-            let mesh = preview_global_roads::road_mesh(
-                &view.terrain,
-                &view.layout,
-                &patch.layout,
-                patch.frame,
-            );
-            if mesh.is_none() && !patch.layout.roads.is_empty() {
-                return Err("joined road mesh failed for published road IDs".into());
+    let Some(key)=current_key else{
+        world.resource_mut::<NativeDecorRoad>().async_mesh.invalidate();return Ok(());
+    };
+    // A selected local split route may not have published its peer chart yet.
+    // Do not admit or complete a single-chart worker in that transition.
+    let split_selected=world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.bridge.local_split_selected());
+    let source=forest_road_async::RoadSource::new(key,&view.terrain,&view.layout);
+    let (applied,finished,busy)=world.resource_scope(|world,mut caller:Mut<NativeDecorRoad>|{
+        if caller.applied_source.as_ref().is_some_and(|old|!old.same_world(&source)){
+            // Old geometry from a foreign source is not a valid retained patch.
+            drop_native_road(world,caller.joined.take());
+            caller.applied=None;caller.applied_source=None;caller.source_cells=0;
+        }
+        if split_selected {
+            caller.async_mesh.invalidate();
+            return (caller.applied,None,false);
+        }
+        caller.async_mesh.select(Some(source.clone()));
+        let finished=caller.async_mesh.poll();
+        (caller.applied,finished,caller.async_mesh.busy())
+    });
+    // Existing bridge acknowledgment is the only permission for gameplay.
+    // On a changed exact key the old road/habitat stays visible and the old
+    // acknowledgement is not advanced while the worker is in flight.
+    if applied==Some(key)&&world.resource::<GlobalDecorBridge>().applied_presentation()==Some(key){return Ok(());}
+    let road_changed=applied.is_none_or(|old|old.road_revision!=key.road_revision);
+    let habitat_changed=applied.is_none_or(|old|old.habitat_revision!=key.habitat_revision);
+    let (patch,mut new_road)=if let Some(result)=finished {
+        // poll already checked exact epoch/source/key including A->B->A,
+        // separately recheck the published key before touching any material.
+        if !road_changed||result.patch.key!=key{return Err("stale joined-road candidate".into());}
+        (result.patch,result.mesh?)
+    }else{
+        // Do not repeatedly project or allocate while a physical task runs,
+        // even if its old logical source has been retired.
+        if busy{return Ok(());}
+        let patch={
+            game_cpu_span!("game_road_projection");
+            if applied.is_none(){
+                world.resource::<GlobalDecorBridge>().project_current_single(&view.layout,&view.terrain)?
+            }else{
+                world.resource::<GlobalDecorBridge>().pending_presentation(&view.layout,&view.terrain)?
             }
-            mesh
-        } else {
-            None
         };
+        let Some(patch)=patch else{return Ok(());};
+        if patch.key!=key{return Err("projected road key changed".into());}
+        if road_changed&&!split_selected&&forest_road_async::RoadAsync::enabled(){
+            world.resource_mut::<NativeDecorRoad>().async_mesh.submit(patch)?;
+            return Ok(());
+        }
+        let mesh=if road_changed {
+            game_cpu_span!("game_road_mesh_cpu");
+            forest_road_async::build_exact(&source,&patch)?
+        }else{None};
+        (patch,mesh)
+    };
+    // Exclusive main-world owner, no system can change the bridge key between
+    // this preflight and the existing publication/acknowledgment transaction.
+    let bridge=world.resource::<GlobalDecorBridge>();
+    if bridge.status().error.is_some()||!bridge.status().view.is_some_and(|v|v.frame==pilot_frame)
+        ||bridge.decor().presentation_key()!=Some(key)||bridge.decor().peer_presentation_key().is_some(){
+        return Err("current road candidate no longer matches primary presentation".into());
+    }
+    world.resource_scope(|world, mut caller: Mut<NativeDecorRoad>| {
         let mut painter_state =
             bevy::ecs::system::SystemState::<global_materials::Painter>::new(world);
         let material = {
@@ -3105,6 +3149,7 @@ fn install_native_road_patch(
         }
         caller.source_cells = patch.layout.source_cells.len();
         caller.applied = Some(patch.key);
+        caller.applied_source=Some(source);
         Ok(())
     })
 }
@@ -3332,6 +3377,7 @@ fn native_decor_tick(world: &mut World) {
         Err(e) => {
             world.resource_mut::<WorldView>().center = None;
             let mut caller = world.resource_mut::<NativeDecorRoad>();
+            caller.async_mesh.invalidate();
             if caller.last_error.as_ref() != Some(&e) {
                 eprintln!("E244_NATIVE_DECOR_WAIT {e}");
                 caller.last_error = Some(e.clone());
