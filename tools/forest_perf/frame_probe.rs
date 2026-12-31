@@ -16,6 +16,11 @@ static MARKERS:AtomicBool=AtomicBool::new(false);
 static CURRENT_FRAME:AtomicU64=AtomicU64::new(0);
 static NEXT_PULSE:AtomicU64=AtomicU64::new(0);
 static NEXT_JOB:AtomicU64=AtomicU64::new(0);
+// Only the explicit verified scripted HD route may arm the bounded window.
+// This is an observation flag, never a gameplay/readiness grant.
+static HD_WALK_ARMED:AtomicBool=AtomicBool::new(false);
+pub(crate) fn arm_hd_walk_capture(){HD_WALK_ARMED.store(true,Ordering::Relaxed);}
+
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) struct TracePulseId(u64);
@@ -101,15 +106,16 @@ struct FrameTrace {
     frame: u64,
     failed: bool,
     last_play_frame:Option<u64>,
+    last_written_frame:Option<u64>,
 }
 
 /// Install after all other native application plugins, before `app.run()`.
 /// No extra systems or allocation in ordinary play (env flag absent).
 pub(super) fn install(app: &mut App) {
-    install_render(app);
-    install_occlusion(app);
     let requested_markers=matches!(std::env::var("FOREST_PERF_TRACE_MARKERS").as_deref(),Ok("1")|Ok("true"));
     let bounded=BoundedTrace::requested(requested_markers).expect("invalid explicit bounded performance capture; refusing unattended run");
+    install_render(app);
+    install_occlusion(app);
     let Some(path) = std::env::var_os("FOREST_PERF_FRAMES") else {
         if requested_markers{eprintln!("FOREST_PERF trace markers require explicit FOREST_PERF_FRAMES");}
         return;
@@ -138,6 +144,7 @@ pub(super) fn install(app: &mut App) {
         frame: 0,
         failed: false,
         last_play_frame:None,
+        last_written_frame:None,
     })
     .add_systems(Last, frame);
     if requested_markers{
@@ -148,6 +155,7 @@ pub(super) fn install(app: &mut App) {
         app.add_systems(First,begin_trace_frame);
     }
     if let Some(bounded)=bounded{
+        HD_WALK_ARMED.store(false,Ordering::Relaxed);
         app.insert_resource(bounded).add_systems(Last,bounded_trace_stop.after(frame));
     }
 }
@@ -202,8 +210,9 @@ fn frame(
         trace.failed = true;
         MARKERS.store(false,Ordering::Relaxed);
         eprintln!("FOREST_PERF frames stopped: {err}");
-    }else if phase=="play"{
-        trace.last_play_frame=Some(index);
+    }else{
+        trace.last_written_frame=Some(index);
+        if phase=="play"{trace.last_play_frame=Some(index);}
     }
 }
 
@@ -222,9 +231,12 @@ fn cutoff_reason(overall:Duration,play:Option<Duration>,goal:Duration,play_frame
     if play_frames>=BOUNDED_TRACE_MIN_PLAY_FRAMES&&play.is_some_and(|d|d>=goal){return Some("play_budget");}
     None
 }
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum BoundedCaptureKind{LegacyChrome,HdWalk}
 #[derive(Resource)]
 struct BoundedTrace{
-    path:std::path::PathBuf,
+    kind:BoundedCaptureKind,
+    path:Option<std::path::PathBuf>,
     goal:Duration,
     started:Instant,
     first_play:Option<Instant>,
@@ -236,12 +248,16 @@ struct BoundedTrace{
 impl BoundedTrace{
     fn requested(markers:bool)->Result<Option<Self>,String>{
         use std::{env,path::{Path,PathBuf}};
-        let Some(raw)=env::var_os("FOREST_PERF_BOUNDED_SECONDS")else{return Ok(None);};
+        let hd_walk=env::var("FOREST_ROAD_WALK_PROOF").as_deref()==Ok("trace");
+        let Some(raw)=env::var_os("FOREST_PERF_BOUNDED_SECONDS")else{
+            return if hd_walk{Err("HD walking capture requires explicit bounded seconds".into())}else{Ok(None)};
+        };
+        let seconds=raw.to_str().and_then(|s|s.parse::<u64>().ok()).filter(|n|(8..=12).contains(n))
+            .ok_or("bounded seconds must be 8..12")?;
+        if hd_walk{return Self::requested_hd_walk(seconds,markers).map(Some);}
         if !cfg!(feature="perf-chrome-trace")||!markers{
             return Err("bounded capture requires opt-in perf-chrome-trace build and actual marker flag".into());
         }
-        let seconds=raw.to_str().and_then(|s|s.parse::<u64>().ok()).filter(|n|(8..=12).contains(n))
-            .ok_or("bounded seconds must be 8..12")?;
         if env::var("FOREST_FIELDBOOK").as_deref()!=Ok("1")
             ||env::var("FOREST_FIELDBOOK_COMPACT_SOLO").as_deref()!=Ok("1")
             ||env::var("FOREST_LIFE_PROOF_HOME").as_deref()!=Ok("1")
@@ -277,37 +293,150 @@ impl BoundedTrace{
             return Err("Chrome trace is not a regular file".into());
         }
         let now=Instant::now();
-        Ok(Some(Self{path:trace,goal:Duration::from_secs(seconds),started:now,first_play:None,
+        Ok(Some(Self{kind:BoundedCaptureKind::LegacyChrome,path:Some(trace),goal:Duration::from_secs(seconds),started:now,first_play:None,
             play_frames:0,last_stat:now,bytes:Some(meta.len()),stopped:false}))
     }
+    fn requested_hd_walk(seconds:u64,markers:bool)->Result<Self,String>{
+        use std::{env,path::PathBuf};
+        if cfg!(feature="shipping"){return Err("HD walking capture is development-only".into());}
+        let chrome=cfg!(feature="perf-chrome-trace");
+        let trace=env::var_os("TRACE_CHROME").map(PathBuf::from);
+        check_hd_trace_mode(chrome,markers,trace.is_some())?;
+        if !chrome&&env::var_os("FOREST_PERF_TRACE_MARKERS").is_some(){
+            return Err("normal HD timing requires the Chrome marker variable absent".into());
+        }
+        for flag in ["FOREST_STATION_NATIVE_QA","FOREST_PLANET_GENERATION_V2","FOREST_FIELDBOOK",
+            "FOREST_FIELDBOOK_EXTENDED","FOREST_FIELDBOOK_PAGED_GROUND","FOREST_OWNER_TREE_BANK",
+            "FOREST_FIELDBOOK_NORMAL_WORLD","FOREST_FIELDBOOK_NORMAL_STATION"]{
+            if env::var(flag).as_deref()!=Ok("1"){return Err(format!("HD walking capture requires {flag}=1"));}
+        }
+        if env::var("FOREST_SESSION_NETWORK_SCOPE").as_deref()!=Ok("local")
+            ||!matches!(env::var("FOREST_PLANET_SIZE").as_deref(),Ok("small"|"medium"|"large"))
+            ||["FOREST_SESSION_ROLE","FOREST_STATION_NATIVE_AUTOPROOF","FOREST_STATION_NATIVE_SAVE_CREATE",
+                "FOREST_STATION_NATIVE_SAVE_RESTORE","FOREST_LIFE_PROOF","FOREST_LIFE_PROOF_HOME","FOREST_LIFE_PROOF_WARM",
+                "FOREST_GLOBAL_PROOF","FOREST_BOOK_PAGED_HOST_SLOT","FOREST_BOOK_PAGED_LOCAL_SPLIT_SLOT",
+                "FOREST_BOOK_COMPACT_SOLO_SLOT","FOREST_FIELDBOOK_COMPACT_SOLO","FOREST_PERF_RENDER",
+                "FOREST_PERF_OCCLUSION","FOREST_SNOW_PAGES"].iter().any(|k|env::var_os(k).is_some()){
+            return Err("HD walking capture requires isolated ordinary V2 local Solo without other proofs or rendering trials".into());
+        }
+        let root=PathBuf::from(env::var_os("FOREST_ASSET_ROOT").ok_or("explicit private asset root required")?);
+        if !root.is_absolute()||!root.file_name().and_then(|n|n.to_str()).is_some_and(|n|n.contains("500k"))
+            ||!root.join(".fleet-500k-preflight.json").is_file(){return Err("HD walking capture requires verified private 500k asset stage".into());}
+        // The actual road-walk installer independently validates the selected
+        // loaded non-Sandbox economy, authority and verified actual route.
+        let frames=PathBuf::from(env::var_os("FOREST_PERF_FRAMES").ok_or("explicit HD frames path required")?);
+        let slot=PathBuf::from(env::var_os("FOREST_BOOK_PAGED_V2_SOLO_SLOT").ok_or("explicit private V2 slot required")?);
+        let cwd=env::current_dir().map_err(|e|e.to_string())?.canonicalize().map_err(|e|e.to_string())?;
+        let bytes=check_hd_walk_paths(&cwd,&frames,&slot,trace.as_deref())?;
+        // Reject outside user's home and never reuse a real or alias checkpoint.
+        let private=crate::private_join_path(&slot)?;
+        if private!=slot.parent().ok_or("invalid HD slot parent")?.canonicalize().map_err(|e|e.to_string())?.join(slot.file_name().ok_or("invalid HD slot filename")?)
+            ||!absent_path(&private){return Err("HD walking capture requires absent canonical private slot".into());}
+        let now=Instant::now();
+        Ok(Self{kind:BoundedCaptureKind::HdWalk,path:trace,goal:Duration::from_secs(seconds),started:now,first_play:None,
+            play_frames:0,last_stat:now,bytes:Some(bytes),stopped:false})
+    }
+}
+fn check_hd_trace_mode(feature:bool,markers:bool,path:bool)->Result<(),String>{
+    if feature&&(!markers||!path){return Err("HD diagnostic build requires explicit Chrome output and marker flag; never launch it as ordinary QA".into());}
+    if !feature&&(markers||path){return Err("normal HD timing must not request Chrome trace or markers".into());}
+    Ok(())
+}
+fn absent_path(path:&std::path::Path)->bool{
+    matches!(std::fs::symlink_metadata(path),Err(e) if e.kind()==std::io::ErrorKind::NotFound)
+}
+fn check_hd_walk_paths(cwd:&std::path::Path,frames:&std::path::Path,slot:&std::path::Path,
+    trace:Option<&std::path::Path>)->Result<u64,String>{
+    use std::path::Path;
+    if !cwd.is_absolute()||!cwd.file_name().and_then(|n|n.to_str()).is_some_and(|n|n.starts_with("road-walk-")){
+        return Err("HD capture requires new private road-walk-* run directory".into());
+    }
+    let sibling=|p:&Path,name:&str|p.is_absolute()&&p.file_name().and_then(|n|n.to_str())==Some(name)
+        &&p.parent().and_then(|p|p.canonicalize().ok()).as_deref()==Some(cwd);
+    if !sibling(frames,"frames.csv")||!absent_path(frames)
+        ||!sibling(slot,"fleet-v2.forest-globe-paged-extended-solo-checkpoint")||!absent_path(slot){
+        return Err("HD capture requires fresh sibling frames.csv and absent exact V2 checkpoint".into());
+    }
+    if let Some(trace)=trace{
+        if !sibling(trace,"chrome-cpu.json"){return Err("HD Chrome capture requires dedicated sibling output".into());}
+        // The compiled Bevy LogPlugin has already opened its writer. External
+        // launch preflight MUST verify absence and exact path before app start.
+        let meta=std::fs::symlink_metadata(trace).map_err(|_|"Chrome writer did not create its trace file")?;
+        if !meta.file_type().is_file()||meta.file_type().is_symlink(){return Err("HD Chrome output is not regular file".into());}
+        Ok(meta.len())
+    }else{Ok(0)}
 }
 fn bounded_trace_stop(mut bounded:ResMut<BoundedTrace>,mut frames:ResMut<FrameTrace>,
-    mut exit:MessageWriter<AppExit>){
+    hd_walk:Option<Res<crate::forest_road_walk_proof::WalkProof>>,mut exit:MessageWriter<AppExit>){
     if bounded.stopped{return;}
     let now=Instant::now();
-    if frames.last_play_frame==Some(frames.frame)&&!frames.failed{
-        if bounded.first_play.is_none(){bounded.first_play=Some(now);}
+    let hd_missing_row=bounded.kind==BoundedCaptureKind::HdWalk&&HD_WALK_ARMED.load(Ordering::Relaxed)
+        &&frames.last_written_frame!=Some(frames.frame);
+    let active=match bounded.kind{
+        BoundedCaptureKind::LegacyChrome=>frames.last_play_frame==Some(frames.frame)&&!frames.failed,
+        // Count all real intervals once armed, including a real temporary
+        // readiness drop or loading transition (not just successful frames).
+        BoundedCaptureKind::HdWalk=>HD_WALK_ARMED.load(Ordering::Relaxed)&&!frames.failed&&!hd_missing_row,
+    };
+    if active{
+        if bounded.first_play.is_none(){
+            bounded.first_play=Some(now);
+            if bounded.kind==BoundedCaptureKind::HdWalk{println!("FOREST_PERF_HD_WALK_START app_frame={}",frames.frame);}
+        }
         bounded.play_frames=bounded.play_frames.saturating_add(1);
     }
     if now.duration_since(bounded.last_stat)>=Duration::from_millis(100){
         bounded.last_stat=now;
-        bounded.bytes=std::fs::metadata(&bounded.path).ok().filter(|m|m.is_file()).map(|m|m.len());
+        bounded.bytes=match bounded.path.as_ref(){Some(path)=>std::fs::symlink_metadata(path).ok()
+            .filter(|m|m.file_type().is_file()&&!m.file_type().is_symlink()).map(|m|m.len()),None=>Some(0)};
     }
     let elapsed=now.duration_since(bounded.started);
     let play=bounded.first_play.map(|start|now.duration_since(start));
-    if let Some(reason)=cutoff_reason(elapsed,play,bounded.goal,bounded.play_frames,bounded.bytes,frames.failed){
+    if let Some(reason)=cutoff_reason(elapsed,play,bounded.goal,bounded.play_frames,bounded.bytes,frames.failed||hd_missing_row){
         bounded.stopped=true;
-        if let Err(err)=frames.out.flush(){eprintln!("FOREST_PERF bounded CSV flush failed: {err}");}
-        println!("FOREST_PERF_BOUNDED_CUTOFF reason={} play_frames={} elapsed_ms={} trace_bytes={}",
-            reason,bounded.play_frames,elapsed.as_millis(),bounded.bytes.unwrap_or(0));
-        // Explicit performance stop. Success exit code only requests normal
-        // App teardown, never marks a gameplay proof succeeded.
-        exit.write(AppExit::Success);
+        let flush_ok=match frames.out.flush(){Ok(())=>true,Err(err)=>{eprintln!("FOREST_PERF bounded CSV flush failed: {err}");false}};
+        // This is a timing cutoff, never a complete walk or visual proof.
+        if bounded.kind==BoundedCaptureKind::HdWalk{
+            let stop=if !flush_ok{"frame_csv_failed"}else if reason=="play_budget"{"walk_budget"}else{reason};
+            println!("FOREST_PERF_HD_WALK_CUTOFF reason={stop} app_frame={} walk_frames={} elapsed_ms={} trace_bytes={}",
+                frames.frame,bounded.play_frames,elapsed.as_millis(),bounded.bytes.unwrap_or(0));
+            let actual_route=crate::forest_road_walk_proof::hd_walk_trace_summary(hd_walk.as_deref(),stop);
+            exit.write(if stop=="walk_budget"&&actual_route{AppExit::Success}else{AppExit::error()});
+        }else{
+            println!("FOREST_PERF_BOUNDED_CUTOFF reason={} play_frames={} elapsed_ms={} trace_bytes={}",
+                reason,bounded.play_frames,elapsed.as_millis(),bounded.bytes.unwrap_or(0));
+            // Preserve legacy cutoff semantics for archived comparisons.
+            exit.write(AppExit::Success);
+        }
     }
 }
 #[cfg(test)]
 mod bounded_trace_tests{
     use super::*;
+    #[test]
+    fn hd_trace_mode_is_fail_closed(){
+        assert!(check_hd_trace_mode(false,false,false).is_ok());
+        assert!(check_hd_trace_mode(true,true,true).is_ok());
+        for (f,m,p) in [(false,true,false),(false,false,true),(false,true,true),(true,false,false),(true,true,false),(true,false,true)]{
+            assert!(check_hd_trace_mode(f,m,p).is_err());
+        }
+    }
+    #[test]
+    fn hd_paths_are_exact_fresh_siblings(){
+        let tmp=std::env::temp_dir().join(format!("road-walk-frame-probe-test-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir(&tmp).unwrap();
+        let root=tmp.canonicalize().unwrap();
+        let frames=root.join("frames.csv");let slot=root.join("fleet-v2.forest-globe-paged-extended-solo-checkpoint");let chrome=root.join("chrome-cpu.json");
+        assert_eq!(check_hd_walk_paths(&root,&frames,&slot,None).unwrap(),0);
+        assert!(check_hd_walk_paths(&root,&frames,&slot,Some(&chrome)).is_err());
+        std::fs::write(&chrome,b"abc").unwrap();assert_eq!(check_hd_walk_paths(&root,&frames,&slot,Some(&chrome)).unwrap(),3);
+        assert!(check_hd_walk_paths(&root,&root.join("foreign.csv"),&slot,None).is_err());
+        assert!(check_hd_walk_paths(&root,&frames,&root.join("other.save"),None).is_err());
+        assert!(check_hd_walk_paths(&root,&frames,&slot,Some(&root.join("other.json"))).is_err());
+        std::fs::write(&frames,b"prior").unwrap();assert!(check_hd_walk_paths(&root,&frames,&slot,None).is_err());std::fs::remove_file(&frames).unwrap();
+        std::fs::write(&slot,b"prior").unwrap();assert!(check_hd_walk_paths(&root,&frames,&slot,None).is_err());std::fs::remove_file(&slot).unwrap();
+        std::fs::remove_file(&chrome).unwrap();std::fs::remove_dir(&root).unwrap();
+    }
     #[test]
     fn actual_play_and_safety_budgets_are_distinct(){
         let sec=Duration::from_secs;
