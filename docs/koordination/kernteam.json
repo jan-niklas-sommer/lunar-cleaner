@@ -1831,6 +1831,14 @@
       "text": "Round4 exact 6e16eb38 integrated with previous verified source in own remote feature/core-integrated-audit-20261231 tip 57fcbb20; merge and diff-check clean, asset paths unchanged. User is still running GPU game, no duplicate build or native proof now. Combined check, targeted Round4 matrix and native backtrace rerun queued for next free window. No main gameplay merge or native acceptance yet.",
       "commit": "57fcbb20",
       "at": "2026-12-31T14:44:57+00:00"
+    },
+    {
+      "id": "kernteam-20b1f89e0914",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse explicitly authorizes tests now even while gaming. Actual Win native build of exact 57fcbb20 started; after results targeted CPU matrix and native backtrace verification follow; no source changes or competing UI work.",
+      "commit": "57fcbb20",
+      "at": "2026-12-31T15:03:54+00:00"
     }
   ],
   "claims": [
@@ -2325,9 +2333,11 @@
     "doti-2948f99c9662",
     "doti-0789a4f4c442",
     "doti-fbc70ed9e7fc",
-    "doti-648392325dc1"
+    "doti-648392325dc1",
+    "doti-2fe70c4b305d",
+    "doti-2021d6b7d73d"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T14:54:26+00:00"
+  "reported_at": "2026-12-31T15:03:55+00:00"
 }
