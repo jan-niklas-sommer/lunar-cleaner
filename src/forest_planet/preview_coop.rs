@@ -5356,7 +5356,7 @@ mod tests {
         assert!(foreign.validate_for(v10).is_err());
         let mut direct=snap;direct.offers[0].as_mut().unwrap().reach_m=60.001;
         assert!(direct.validate_for(v10).is_err());
-        let launch=ConfiguredLaunchId{equipped:GuestEquipment{index:13,generation:2},
+        let launch=transport::ConfiguredLaunchId{equipped:GuestEquipment{index:13,generation:2},
             command_sequence:1,source_sequence:1,serial:1,mount_generation:1};
         let started=ConfiguredLifecycle{launch,owner_now_s:1.,phase:ConfiguredLifecyclePhase::Started{
             origin_body:[2001.7,0.,0.],end_body:[2001.7,100.,0.],due_owner_s:4.}};
