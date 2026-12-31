@@ -2890,15 +2890,15 @@
     },
     {
       "task": "PERF-ROAD-SUBPHASE-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "src/forest_planet/preview_global_roads.rs",
         "src/forest_planet/global_materials.rs",
         "docs/abnahme/performance-sprint/road-subphases.md"
       ],
-      "note": "030b41ca actual all8 charts bit-identical, 9 real wet cases, V2 paired 21-25% CPU mesh speedup; integrated Main124f4cae, real matched native worker test pending",
-      "updated": "2026-12-31T21:39:13+00:00"
+      "note": "Absolute stutter blocker: reduce actual synchronous road mesh contour cost via exact sign-only 14-step crossing predicate and conservative route prefilter; preserve canonical exact winning edge, ties, full byte parity and exceptional fallback. Source-only own worktree.",
+      "updated": "2026-12-31T22:35:30+00:00"
     },
     {
       "task": "E341-LOADING-RING-CORE",
@@ -2946,15 +2946,15 @@
     },
     {
       "task": "E353-SOLO-ROAD-MITIGATION-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_road_async.rs",
         "docs/abnahme/performance-sprint/road-mitigation.md"
       ],
-      "note": "Safe exact local HD V2 Solo live road sync fallback independently scoped, explicit env0/1 unchanged, no stale ack/fake authority, no GPU/Cargo. Other full physical/presentation fix waits true measurement/handback.",
-      "updated": "2026-12-31T22:25:50+00:00"
+      "note": "a002ecb7 targeted 8 tests; integrated e4684301 after door identifier fix; actual paired native in progress. No further central changes during pinned build.",
+      "updated": "2026-12-31T22:35:27+00:00"
     },
     {
       "task": "PERF-LIGHTING-CORE",
@@ -3190,5 +3190,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T22:29:49+00:00"
+  "reported_at": "2026-12-31T22:35:32+00:00"
 }
