@@ -1943,6 +1943,14 @@
       "text": "Combined 182601d1 Windows cargo check Exit0 in 1m08s; 8/8 actual Python branding tests pass. Stage inventory issue remains (already reported). Isolated native 3f810c7a proof now actual frame1500, responding, 500 actual tree caps/roofs, real thaw 17->16 frozen survey points, no panic, 1-gefroren.png; not yet full habitat/Koop/Save gate. New UI source integrated with shallow fix and approved Feuerzeug only; original OFL files preserved as byte-identical despite trailing whitespace in original license. No full native/UI gate claim.",
       "commit": "182601d1",
       "at": "2026-12-31T16:23:53+00:00"
+    },
+    {
+      "id": "kernteam-41853e52f2b9",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native 3f810c7a isolated proof responded through actual frame1950 with no panic/stack overflow; 500 loaded caps, real world and partial thaw. Intentional own process stop after E330_REAL place not completely reachable, 16 survey points left (full habitat proof NOT accepted; snow refinement ChunkId353 still relevant). Core 182601d1 combined typecheck green, package inventory fix awaited. Log integrated-shallow-3f810c7a-20261231-172039581. No native full gameplay/Koop/Save gate claimed.",
+      "commit": "3f810c7a",
+      "at": "2026-12-31T16:24:42+00:00"
     }
   ],
   "claims": [
@@ -2454,5 +2462,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T16:23:54+00:00"
+  "reported_at": "2026-12-31T16:24:43+00:00"
 }
