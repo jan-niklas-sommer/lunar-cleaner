@@ -22,7 +22,7 @@ mod station_contact;
 use station_contact::BoundStationPhysicalSupport;
 pub(crate) use station_contact::{NormalStationWing,StationContactSolid,StationPhysicalGeometry};
 // V2_STATION_FOUNDATION_BEGIN
-pub(crate) use station_contact::{FoundationReference,StationFoundationPlan,FoundationPart,FoundationArt,WorkshopRampWarp};
+pub(crate) use station_contact::{FoundationReference,StationFoundationPlan,FoundationPart,FoundationArt,WorkshopRampWarp,probe_foundation_site};
 // V2_STATION_FOUNDATION_END
 #[path="preview_vehicle_contact.rs"]
 mod vehicle_contact;

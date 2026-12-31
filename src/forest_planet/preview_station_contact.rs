@@ -8,7 +8,7 @@ use bevy::math::DVec3;
 use std::collections::{BTreeMap,BTreeSet};
 #[path="world_design/station_foundations.rs"]
 mod station_foundations;
-pub(crate) use station_foundations::{FoundationReference,StationFoundationPlan,FoundationPart,FoundationArt,WorkshopRampWarp};
+pub(crate) use station_foundations::{FoundationReference,StationFoundationPlan,FoundationPart,FoundationArt,WorkshopRampWarp,probe_foundation_site};
 
 
 const FLOOR_TOL:f64=0.055;
