@@ -2340,10 +2340,11 @@
       "state": "working",
       "scopes": [
         "tools/forest_perf/",
-        "docs/abnahme/performance-sprint/benchmark.md"
+        "docs/abnahme/performance-sprint/benchmark.md",
+        "examples/forest_planet_global_play.rs"
       ],
-      "note": "Reproducible optimized build and CPU/GPU/frame time protocol, headless harness only, central runner",
-      "updated": "2026-12-31T17:44:48+00:00"
+      "note": "Benchmark agent owns tools and doc only; core integrator owns minimal opt-in central frame probe and optional camera occlusion A/B hook, no gameplay edits",
+      "updated": "2026-12-31T17:48:17+00:00"
     }
   ],
   "acks": [
@@ -2565,5 +2566,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T17:45:00+00:00"
+  "reported_at": "2026-12-31T17:48:18+00:00"
 }
