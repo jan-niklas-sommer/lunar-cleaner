@@ -225,9 +225,23 @@ impl ForestEconomy {
     /// `asset_root` is the runtime asset directory used by this isolated
     /// native playtest. Staging copies the tracked TOML byte-for-byte from Git.
     pub fn load(asset_root: &Path, sandbox: bool) -> Result<Self, String> {
+        Self::load_inner(asset_root, sandbox, None)
+    }
+    /// The caller selects this invocation explicitly; pre-world or unrelated
+    /// wallet reads cannot consume the native startup trace marker IDs.
+    pub(crate) fn load_with_start_trace(
+        asset_root: &Path, sandbox: bool, trace: fn(u32,&'static str)->bool,
+    ) -> Result<Self,String> {
+        Self::load_inner(asset_root,sandbox,Some(trace))
+    }
+    fn load_inner(
+        asset_root:&Path,sandbox:bool,trace:Option<fn(u32,&'static str)->bool>,
+    )->Result<Self,String>{
+        if let Some(t)=trace{t(44,"compact economy load entered; before balance file read");}
         let path = asset_root.join("balancing.toml");
         let source = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        Self::from_toml(&source, sandbox).map_err(|e| format!("{}: {e}", path.display()))
+        if let Some(t)=trace{t(45,"compact economy balance file read complete");}
+        Self::from_toml_inner(&source, sandbox,trace).map_err(|e| format!("{}: {e}", path.display()))
     }
 
     /// Explicit new normal schema-3 catalog capability. Existing load/toml
@@ -261,8 +275,16 @@ impl ForestEconomy {
         configured==4
     }
 
-    fn from_toml(source: &str, sandbox: bool) -> Result<Self, String> {
+    #[cfg(test)]
+    fn from_toml(source:&str,sandbox:bool)->Result<Self,String>{
+        Self::from_toml_inner(source,sandbox,None)
+    }
+    fn from_toml_inner(
+        source:&str,sandbox:bool,trace:Option<fn(u32,&'static str)->bool>,
+    )->Result<Self,String>{
+        if let Some(t)=trace{t(46,"compact economy typed TOML parse entering");}
         let mut cfg: PreviewBalance = toml::from_str(source).map_err(|e| e.to_string())?;
+        if let Some(t)=trace{t(47,"compact economy typed TOML parse returned");}
         let startgeld = positive("wirtschaft.startgeld", cfg.wirtschaft.startgeld)?;
         let money_per_m2 = positive("wirtschaft.geld_pro_m2", cfg.wirtschaft.geld_pro_m2)?;
         let mut tools = Vec::with_capacity(CATALOG.len());
@@ -369,6 +391,7 @@ impl ForestEconomy {
                 tools[0].price
             ));
         }
+        if let Some(t)=trace{t(48,"compact economy tool catalogue validated");}
         let count = tools.len();
         let mut economy = Self {
             tools,
@@ -386,7 +409,9 @@ impl ForestEconomy {
             next_ready: vec![0.0; count],
             continuous_carry_s: 0.0,
         };
+        if let Some(t)=trace{t(49,"compact economy before actual starter purchase");}
         economy.purchase(0)?; // actual start purchase, not an unexplained gift
+        if let Some(t)=trace{t(50,"compact economy actual starter purchase returned");}
         Ok(economy)
     }
 

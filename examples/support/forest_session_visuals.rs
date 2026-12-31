@@ -498,12 +498,16 @@ fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
     if let Some(mut tracking)=world.get_resource_mut::<GlobalToolFrame>() {*tracking=GlobalToolFrame::default();}
 }
 pub(super) fn begin_session(world:&mut World) {
+    crate::global_session_bridge::start_trace(29,"native visuals begin_session entered");
     sync_paint_profile(world);
     water_rings::clear(world);
     tracks::clear(world);
     if !world.contains_resource::<NativeVisualSession>() {return;}
+    crate::global_session_bridge::start_trace(30,"native visuals before resource_scope");
     world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {
+        crate::global_session_bridge::start_trace(31,"inside native visual resource_scope before clearing views");
         clear_owner_views(world,&mut state);
+        crate::global_session_bridge::start_trace(32,"native visual old views cleared");
         if let Some(next)=state.generation.checked_add(1) {state.generation=next;state.active=true;}
         else{state.active=false;return;}
         // Native fieldbook calls this once, before its first actual owner poll.
