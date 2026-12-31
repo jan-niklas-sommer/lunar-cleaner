@@ -2,7 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from trace_analyze import parse_trace, analyze_window, frame_windows, pulse_chain, snow_async, main
+from trace_analyze import parse_trace, analyze_window, frame_windows, pulse_chain, snow_async, shared_native_frame_rows, main
 
 
 def span(name, ts, dur, tid=1, pid=1, args=None):
@@ -74,6 +74,36 @@ class TraceSynthetic(unittest.TestCase):
         extra,_,_=parse_trace([span('forest_perf_pulse: pulse_id=12 frame_id=99 stage="enqueue"',10,0)])
         out=pulse_chain(spans+extra);self.assertEqual(out['duplicate_or_multijob'],1);self.assertEqual(out['complete_unambiguous_pulses'],0)
         self.assertEqual(pulse_chain([])['status'],'unavailable_no_explicit_pulse_markers')
+
+    def test_actual_frame_anchor_checks_clock_and_process(self):
+        with tempfile.TemporaryDirectory() as td:
+            path=Path(td)/'frames.csv'
+            path.write_text('frame,elapsed_ns,app_gap_ns,phase,width,height,focused,present_mode\n2,2000,1000,play,960,540,true,AutoVsync\n3,3000,1000,play,960,540,true,AutoVsync\n',encoding='utf8')
+            good=span('forest_perf_frame: frame_id=2 elapsed_ns=2000 app_gap_ns=1000 phase="play"',2,0)
+            spans,_,_=parse_trace([good])
+            rows,proof=shared_native_frame_rows(path,spans)
+            self.assertEqual(proof['exact_anchor_rows'],1);self.assertEqual(rows[2],(.001,'play'));self.assertNotIn(3,rows)
+            for broken in [span('forest_perf_frame: frame_id=2 elapsed_ns=2001 app_gap_ns=1000 phase="play"',2,0),good,span('forest_perf_frame: frame_id=3 elapsed_ns=3000 app_gap_ns=1000 phase="play"',3,0,pid=2)]:
+                spans,_,_=parse_trace([good,broken])
+                with self.assertRaises(ValueError):shared_native_frame_rows(path,spans)
+
+    def test_actual_pulse_job_frontier_mismatch_refused(self):
+        stages=['input','enqueue','worker_begin','worker_end','publish','tool_visible','hud']
+        def make(mismatch=False):
+            events=[]
+            for i,stage in enumerate(stages):
+                job=0 if stage=='input' else 7
+                frontier=0 if job==0 else (10 if mismatch and stage=='publish' else 9)
+                name=f'forest_perf_pulse: pulse_id=12 frame_id={i+2} stage="{stage}" job_id={job} frontier={frontier} frontier_known={str(job!=0).lower()}'
+                events.append(span(name,i,0))
+            return parse_trace(events)[0]
+        good=make();self.assertEqual(pulse_chain(good)['complete_unambiguous_pulses'],1)
+        independent=[span(s.name,1 if 'stage=\"hud\"' in s.name or 'stage=\"tool_visible\"' in s.name else s.start,0) for s in good]
+        self.assertEqual(pulse_chain(parse_trace(independent)[0])['complete_unambiguous_pulses'],1)
+        self.assertEqual(pulse_chain(make(True))['mismatched_job_or_frontier'],1)
+        incomplete=pulse_chain(good[:-2]);self.assertEqual(incomplete['complete_unambiguous_pulses'],0)
+        self.assertEqual(incomplete['observed_unique_stage_pairs_even_if_chain_incomplete']['worker_begin_to_worker_end']['count'],1)
+        self.assertFalse(pulse_chain(good,{2:(1.,'play')},frame_pid=99)['frame_witnesses'])
 
     def test_async_snow_separate_clock(self):
         with tempfile.TemporaryDirectory() as td:

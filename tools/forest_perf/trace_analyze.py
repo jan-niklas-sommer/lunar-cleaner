@@ -243,71 +243,125 @@ def snow_async(path):
 
 # Proposed future trace span contract, never inferred from old job ids/ticks.
 # Numeric fields in `args` OR Bevy 0.20.1 formatted span name, exact syntax.
-PULSE_RE = re.compile(r'forest_perf_pulse: pulse_id=(\d+) frame_id=(\d+) stage="?(input|enqueue|worker_begin|worker_end|publish|hud|tool_visible)"?')
+PULSE_RE = re.compile(r'forest_perf_pulse: pulse_id=(\d+) frame_id=(\d+) stage="?(input|enqueue|worker_begin|worker_end|publish|hud|tool_visible)"?(?: job_id=(\d+) frontier=(\d+) frontier_known=(true|false))?')
+FRAME_RE = re.compile(r'forest_perf_frame: frame_id=(\d+) elapsed_ns=(\d+) app_gap_ns=(\d+) phase="?(menu|loading|play|fatal)"?')
 STAGES = ('input','enqueue','worker_begin','worker_end','publish','hud','tool_visible')
 
 
-def pulse_chain(spans, frame_rows=None):
+def pulse_chain(spans, frame_rows=None, frame_pid=None):
     rows = defaultdict(lambda: defaultdict(list))
     bad = 0
     for s in spans:
         m=PULSE_RE.fullmatch(s.name)
         if m:
             pulse, frame, stage=int(m[1]), int(m[2]), m[3]
+            job = (int(m[4]),int(m[5]),m[6]=='true') if m[4] is not None else None
         elif s.name=='forest_perf_pulse':
             pulse, frame, stage=(s.args.get(k) for k in ('pulse_id','frame_id','stage'))
-            if not (isinstance(pulse,int) and not isinstance(pulse,bool) and pulse>=0 and isinstance(frame,int) and not isinstance(frame,bool) and frame>=0 and stage in STAGES):
+            if not (isinstance(pulse,int) and not isinstance(pulse,bool) and pulse>0 and isinstance(frame,int) and not isinstance(frame,bool) and frame>0 and stage in STAGES):
                 bad+=1
                 continue
+            job = tuple(s.args.get(k) for k in ('job_id','frontier','frontier_known')) if 'job_id' in s.args else None
         else:
+            if s.name.startswith('forest_perf_pulse:'):
+                bad+=1
             continue
-        rows[s.pid,pulse][stage].append((s.start,frame,s.tid))
-    complete, incomplete, duplicate, nonmonotonic=[],0,0,0
+        if pulse<=0 or frame<=0 or job is not None and not (all(isinstance(v,int) and not isinstance(v,bool) and v>=0 for v in job[:2]) and isinstance(job[2],bool) and (job[0]>0)==job[2] and (job[2] or job[1]==0)):
+            bad+=1
+            continue
+        rows[s.pid,pulse][stage].append((s.start,frame,s.tid,job))
+    complete, incomplete, duplicate, nonmonotonic, mismatched_job=[],0,0,0,0
+    pairs=[('input','enqueue'),('enqueue','worker_begin'),('worker_begin','worker_end'),('worker_end','publish'),('input','hud'),('input','tool_visible')]
+    partial_pairs=defaultdict(list)
     for (pid,pulse), stages in rows.items():
         if any(len(v)!=1 for v in stages.values()):
             duplicate+=1
             continue
+        d={stage:entries[0] for stage,entries in stages.items()}
+        # Even without HUD/tool marks, a genuine unique observed stage pair
+        # is diagnostically useful. Do not grant whole-chain completeness.
+        for a,b in pairs:
+            if a not in d or b not in d or d[b][0]<d[a][0]:continue
+            j1,j2=d[a][3],d[b][3]
+            if a!='input' and (j1 is not None or j2 is not None) and (j1!=j2 or not (j1 and j1[2])):continue
+            if a=='input' and (j1 is not None or j2 is not None) and (j1!=(0,0,False) or j2 is None or b=='enqueue' and not j2[2]):continue
+            partial_pairs[a,b].append(d[b][0]-d[a][0])
         if any(stage not in stages for stage in STAGES):
             incomplete+=1
             continue
-        d={stage:stages[stage][0] for stage in STAGES}
-        # HUD and tool visibility are separate observations after publish;
-        # neither is required to precede the other.
+        # HUD/Tool may respond to confirmed gameplay before visual snow
+        # publication, so only require both to follow their actual input.
+        # Do not impose visual latency on genuine independent branches.
         core=['input','enqueue','worker_begin','worker_end','publish']
-        if any(d[a][0]>d[b][0] for a,b in zip(core,core[1:])) or any(d['publish'][0]>d[x][0] for x in ('hud','tool_visible')):
+        jobs=[row[3] for row in d.values()]
+        if any(job is not None for job in jobs):
+            # Native producer's exact job/frontier linkage, not merely a pulse
+            # ID reused by a different concurrent snow job.
+            linked=d['enqueue'][3]
+            if linked is None or not linked[2] or d['input'][3]!=(0,0,False) or any(d[x][3]!=linked for x in core[1:]) or any(d[x][3] not in (linked,(0,0,False)) for x in ('hud','tool_visible')):
+                mismatched_job+=1
+                continue
+        if any(d[a][0]>d[b][0] for a,b in zip(core,core[1:])) or any(d['input'][0]>d[x][0] for x in ('hud','tool_visible')):
             nonmonotonic+=1
             continue
-        complete.append(d)
+        complete.append((pid,d))
     # Optional same-probe-frame ID join. A timestamp offset is never inferred.
     # Only caller-asserted single-run shared IDs allow this; stage rows are
     # deduplicated and absent native rows are reported, not interpolated.
     frame_witnesses=[]
     if frame_rows is not None:
-        for d in complete:
+        for pid,d in complete:
+            if frame_pid is not None and pid!=frame_pid:continue
             stages={}
-            for stage,(ts,frame,tid) in d.items():
+            for stage,(ts,frame,tid,job) in d.items():
                 row=frame_rows.get(frame)
-                stages[stage]={'frame_id':frame,'tid':tid,'trace_us':ts,
+                stages[stage]={'frame_id':frame,'tid':tid,'trace_us':ts,'job_frontier':job,
                                'native_app_gap_ms':row[0] if row is not None else None,
                                'native_phase':row[1] if row is not None else None}
             frame_witnesses.append(stages)
-    pairs=[('input','enqueue'),('enqueue','worker_begin'),('worker_begin','worker_end'),('worker_end','publish'),('input','hud'),('input','tool_visible')]
     return {'status':'observed_proposed_markers' if rows else 'unavailable_no_explicit_pulse_markers',
-            'complete_unambiguous_pulses':len(complete),'incomplete':incomplete,'duplicate_or_multijob':duplicate,'nonmonotonic':nonmonotonic,'malformed':bad,
-            'durations':{f'{a}_to_{b}':distribution([d[b][0]-d[a][0] for d in complete]) for a,b in pairs},
-            'frame_witnesses':frame_witnesses, 'frame_id_alignment': 'caller_asserted_same_probe_frame_ids' if frame_rows is not None else 'unavailable_no_explicit_frame_alignment',
+            'complete_unambiguous_pulses':len(complete),'incomplete':incomplete,'duplicate_or_multijob':duplicate,'nonmonotonic':nonmonotonic,'mismatched_job_or_frontier':mismatched_job,'malformed':bad,
+            'durations':{f'{a}_to_{b}':distribution([d[b][0]-d[a][0] for _,d in complete]) for a,b in pairs},
+            'observed_unique_stage_pairs_even_if_chain_incomplete':{f'{a}_to_{b}':distribution(partial_pairs[a,b]) for a,b in pairs},
+            'frame_witnesses':frame_witnesses, 'frame_id_alignment': 'explicit_verified_native_frame_markers' if frame_rows is not None else 'unavailable_no_explicit_frame_alignment',
             'scope':'explicit same-process shared IDs only; CPU markers, no actual presentation or GPU timestamps'}
 
 
-def shared_native_frame_rows(path):
+def shared_native_frame_rows(path, spans):
+    """Verify same-probe frame clocks by exact marker fields, not just numbers.
+
+    Capture may omit initial/windowless/terminated rows; missing markers/rows
+    are excluded, mismatches and process/duplicate ambiguity refuse alignment.
+    """
     rows={}
     with path.open(newline="",encoding="utf-8-sig") as f:
         for row in csv.DictReader(f):
-            frame,delta=int(row['frame']),int(row['app_gap_ns'])
-            if frame<=0 or delta<=0 or frame in rows:
-                raise ValueError('invalid or duplicate native frame ID')
-            rows[frame]=(delta/1_000_000,row['phase'])
-    return rows
+            frame,elapsed,delta=int(row['frame']),int(row['elapsed_ns']),int(row['app_gap_ns'])
+            if frame<=0 or elapsed<=0 or delta<=0 or delta>elapsed or frame in rows:
+                raise ValueError('invalid or duplicate native frame ID/time')
+            rows[frame]=(elapsed,delta,row['phase'])
+    marks={};pids=set();malformed=0
+    for s in spans:
+        m=FRAME_RE.fullmatch(s.name)
+        if m:
+            frame,elapsed,delta,phase=int(m[1]),int(m[2]),int(m[3]),m[4]
+        elif s.name=='forest_perf_frame':
+            frame,elapsed,delta,phase=(s.args.get(k) for k in ('frame_id','elapsed_ns','app_gap_ns','phase'))
+        else:
+            if s.name.startswith('forest_perf_frame:'):malformed+=1
+            continue
+        if not (all(isinstance(x,int) and not isinstance(x,bool) and x>0 for x in (frame,elapsed,delta)) and delta<=elapsed and phase in ('menu','loading','play','fatal')):
+            malformed+=1
+            continue
+        if frame in marks:raise ValueError('duplicate actual frame marker')
+        marks[frame]=(elapsed,delta,phase);pids.add(s.pid)
+    if malformed or len(pids)!=1 or not marks:
+        raise ValueError('shared frame alignment requires one actual marker process and complete valid frame marker fields')
+    common=set(rows)&set(marks)
+    if not common or any(rows[i]!=marks[i] for i in common):
+        raise ValueError('actual frame marker/CSV clock mismatch or no matching frames')
+    return ({i:(rows[i][1]/1_000_000,rows[i][2]) for i in common},
+            {'exact_anchor_rows':len(common),'marker_only_rows':len(marks)-len(common),'csv_only_rows':len(rows)-len(common),'pid':next(iter(pids))})
 
 
 def main(argv=None):
@@ -336,12 +390,14 @@ def main(argv=None):
             raise ValueError('no complete synchronous spans')
         start=a.start_us if a.start_us is not None else min(s.start for s in spans)
         end=a.end_us if a.end_us is not None else max(s.end for s in spans)
+        aligned_rows,anchor_report=shared_native_frame_rows(a.frames,spans) if a.shared_frame_ids else (None,None)
         result={'metadata':{'commit':a.commit,'profile':a.profile,'scenario':a.scenario,'trace_sha256':digest(a.trace),
                             'exe_sha256':digest(a.exe),'asset_manifest_sha256':digest(a.asset_manifest)},
                 'scope':'Chrome CPU instrumented wall-time (inclusive vs uniquely attributed exclusive); no GPU timestamps or displayed FPS',
                 'counts':counts,'integrity':'partial_spans_counted_no_recovery' if any(counts.get(k,0) for k in ('malformed','unmatched_begin','unmatched_end','mismatched_end')) else 'complete_synchronous_pairs',
-                'window':analyze_window(spans,names,start,end),'pulses':pulse_chain([s for s in spans if start<=s.start<end],shared_native_frame_rows(a.frames) if a.shared_frame_ids else None),
+                'window':analyze_window(spans,names,start,end),'pulses':pulse_chain([s for s in spans if start<=s.start<end],aligned_rows,anchor_report['pid'] if anchor_report else None),
                 'gpu_timestamps':'unavailable_from_this_cpu_trace'}
+        if anchor_report is not None: result['frame_marker_alignment']=anchor_report
         if a.frame_name:
             if a.pid is None or a.tid is None: raise ValueError('--frame-name requires --pid and --tid')
             result['trace_frame_windows']=frame_windows(spans,names,a.frame_name,a.pid,a.tid,start,end,a.slowest_frame_count)
@@ -350,7 +406,7 @@ def main(argv=None):
         if a.native_log:
             result['native_snow_separate_clock']=native_snow(a.native_log)
             result['snow_async_separate_clock']=snow_async(a.native_log)
-        result['clock_alignment']='no automatic alignment between CSV install-time/ns, trace origin/us and snow ticks; use explicit shared IDs/anchor only'
+        result['clock_alignment']='no timestamp offset inferred between CSV install-time/ns, trace origin/us and snow ticks; exact native frame marker fields required for explicit shared ID join'
         payload=json.dumps(result,indent=2,allow_nan=False)+'\n'
         with a.output.open('x',encoding='utf-8') as f:
             f.write(payload)
