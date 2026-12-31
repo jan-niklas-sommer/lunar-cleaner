@@ -11,7 +11,7 @@ use crate::{
         ObjectFrostSite, ObjectMarkEntry, ObjectPresentationStamp, ObjectSurface, ObjectVisualRead, ObjectWetChange,
         active_geometry, object_site_at_mesh_point, revoke_building_frost_contacts,
     },
-    preview_scene_contact::SceneContactTag,
+    preview_scene_contact::{SceneContactTag, ContactGeometryEpoch, PublishedContactBounds},
     preview_streaming_mesh::LocalFrame,
 };
 use bevy::{
@@ -147,6 +147,7 @@ struct Source {
     applied_version: Option<ObjectPresentationStamp>,
     animating: bool,
     hidden_by_us: bool,
+    bounds_generation:u64,
 }
 #[derive(Resource, Default)]
 pub struct GlobalBuildingFrostDeform {
@@ -413,6 +414,7 @@ fn prepare(
         applied_version: None,
         animating: false,
         hidden_by_us: false,
+        bounds_generation:0,
     })
 }
 
@@ -576,19 +578,19 @@ fn edge_key(a: Vec3, b: Vec3) -> Edge {
 // meshes. Bounds are the exact inclusive boxes used by the original predicate;
 // node pruning changes candidate traversal, never which triangles are refined.
 #[derive(Clone, Copy)]
-struct MarkBox { lo: Vec3, hi: Vec3 }
+struct MarkBox { lo: Vec3, hi: Vec3, detail:f32 }
 impl MarkBox {
     fn from_mark(m: &ObjectMarkEntry) -> Self {
         let r = Vec3::new(m.radius_m, m.radius_m.min(0.42), m.radius_m);
-        Self { lo:m.point_m-r, hi:m.point_m+r }
+        Self { lo:m.point_m-r, hi:m.point_m+r, detail:(m.radius_m*0.25).min(DETAIL_M) }
     }
     fn touches(self, other: Self) -> bool {
         (self.lo.cmple(other.hi) & self.hi.cmpge(other.lo)).all()
     }
     fn from_tri(v: [Vec3;3]) -> Self {
-        Self { lo:v[0].min(v[1]).min(v[2]), hi:v[0].max(v[1]).max(v[2]) }
+        Self { lo:v[0].min(v[1]).min(v[2]), hi:v[0].max(v[1]).max(v[2]), detail:f32::INFINITY }
     }
-    fn join(self, b:Self) -> Self { Self {lo:self.lo.min(b.lo),hi:self.hi.max(b.hi)} }
+    fn join(self, b:Self) -> Self { Self {lo:self.lo.min(b.lo),hi:self.hi.max(b.hi),detail:self.detail.min(b.detail)} }
 }
 // Shared exact broad-phase predicate for the transparent ice-shell skin.
 fn overlaps(v: [Vec3; 3], m: &ObjectMarkEntry) -> bool {
@@ -598,8 +600,11 @@ struct MarkNode { bounds: MarkBox, start:usize, end:usize, children:Option<(usiz
 struct MarkTree { boxes:Vec<MarkBox>, nodes:Vec<MarkNode> }
 impl MarkTree {
     fn new(rows:&[ObjectMarkEntry]) -> Self {
-        let mut tree=Self{boxes:rows.iter().map(MarkBox::from_mark).collect(),nodes:Vec::new()};
-        if !rows.is_empty(){tree.build(0,rows.len());}
+        Self::from_marks(rows.iter())
+    }
+    fn from_marks<'a>(rows:impl IntoIterator<Item=&'a ObjectMarkEntry>)->Self {
+        let mut tree=Self{boxes:rows.into_iter().map(MarkBox::from_mark).collect(),nodes:Vec::new()};
+        if !tree.boxes.is_empty(){tree.build(0,tree.boxes.len());}
         tree
     }
     fn build(&mut self,start:usize,end:usize)->usize {
@@ -620,6 +625,22 @@ impl MarkTree {
     }
     fn touches(&self,v:[Vec3;3])->bool {
         !self.nodes.is_empty() && self.query(0,MarkBox::from_tri(v))
+    }
+    /// Smallest original refinement radius of all intersecting marks.
+    /// The branch minimum can prune only when it cannot improve the answer.
+    fn min_detail(&self,v:[Vec3;3])->f32 {
+        if self.nodes.is_empty(){return f32::INFINITY;}
+        self.query_detail(0,MarkBox::from_tri(v),f32::INFINITY)
+    }
+    fn query_detail(&self,id:usize,tri:MarkBox,mut best:f32)->f32 {
+        let n=&self.nodes[id];
+        if n.bounds.detail>=best||!n.bounds.touches(tri){return best;}
+        if let Some((a,b))=n.children {
+            best=self.query_detail(a,tri,best);
+            return self.query_detail(b,tri,best);
+        }
+        self.boxes[n.start..n.end].iter().filter(|b|b.touches(tri))
+            .fold(best,|best,b|best.min(b.detail))
     }
     fn query(&self,id:usize,tri:MarkBox)->bool {
         let n=&self.nodes[id];
@@ -1116,7 +1137,7 @@ impl GlobalBuildingFrostDeform {
     fn release(w: &mut World, e: Entity, s: Source) {
         if let Some(owned) = s.owned {
             if let Ok(mut ent) = w.get_entity_mut(e) {
-                ent.remove::<(DeformedObjectMesh, DeformedObjectRestMap)>();
+                ent.remove::<(DeformedObjectMesh, DeformedObjectRestMap, ContactGeometryEpoch, PublishedContactBounds)>();
             }
             if w.get::<Mesh3d>(e).is_some_and(|h| h.0 == owned) {
                 let aabb = s.original_aabb;
@@ -1183,7 +1204,7 @@ impl GlobalBuildingFrostDeform {
             self.mark_revision = Some(stamp);
         }
         out.authority_available = true;
-        self.coatings.sync(w, d, marks, frame, &self.mark_cache, dt_s);
+        self.coatings.sync(w, d, marks, frame, &self.mark_cache, &self.versions, dt_s);
         let dead = self
             .sources
             .iter()
@@ -1308,6 +1329,11 @@ impl GlobalBuildingFrostDeform {
                 moving |= v.shown != v.target;
             }
             let result = w.resource_scope(|world, mut assets: Mut<Assets<Mesh>>| {
+                // This per-source generated Mesh belongs solely to this
+                // owner. Revoke before any mutable access, including failure.
+                world.entity_mut(e).remove::<(ContactGeometryEpoch,PublishedContactBounds)>();
+                let generation=s.bounds_generation.checked_add(1);
+                if let Some(g)=generation{s.bounds_generation=g;}
                 let owned = match &s.owned {
                     Some(h) => h.clone(),
                     None => {
@@ -1327,9 +1353,12 @@ impl GlobalBuildingFrostDeform {
                 live.clear();live.extend_from_slice(live_positions);
                 rendered_indices.clear();rendered_indices.extend_from_slice(mesh_indices);
                 let map=DeformedObjectRestMap::new(s.geometry,s.original.id(),owned.id(),rest,live,rendered_indices);
-                Some((owned,removed,aabb,map))
+                let proof=if map.is_some(){
+                    generation.zip(aabb).and_then(|(g,b)|PublishedContactBounds::capture(owned.id(),&asset,g,b))
+                }else{None};
+                Some((owned,removed,aabb,map,proof))
             });
-            let Some((owned,removed,aabb,map))=result else {
+            let Some((owned,removed,aabb,map,proof))=result else {
                 out.deferred+=1;
                 continue;
             };
@@ -1348,6 +1377,7 @@ impl GlobalBuildingFrostDeform {
             } else {
                 ent.remove::<Aabb>();
             }
+            if let Some(proof)=proof{ent.insert(proof);}
             if all_clear {
                 ent.insert((Visibility::Hidden, SceneContactTag::Ignore));
                 s.hidden_by_us = true;
@@ -1402,6 +1432,9 @@ mod mark_bounds_tests {
                         (lo.cmple(m.point_m+r)&hi.cmpge(m.point_m-r)).all()
                     });
                     assert_eq!(tree.touches(tri),reference);
+                    let detail=rows.iter().filter(|m|overlaps(tri,m))
+                        .map(|m|(m.radius_m*0.25).min(DETAIL_M)).fold(f32::INFINITY,f32::min);
+                    assert_eq!(tree.min_detail(tri),detail);
                 }
             }
         }

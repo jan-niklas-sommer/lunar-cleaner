@@ -70,6 +70,7 @@ pub struct DisplayMonitor{
     pub index:u16,pub key:String,pub name:String,
     /// Real desktop resolution before any current exclusive-mode switch.
     pub width:u32,pub height:u32,pub refresh_millihertz:Option<u32>,
+    pub borderless_available:bool,
     pub windowed_modes:Vec<DisplayResolution>,pub exclusive_modes:Vec<DisplayResolution>,
 }
 #[derive(Debug,Clone,PartialEq,Eq)]
@@ -96,7 +97,7 @@ impl DisplayReadback{
         let r=s.resolution();
         match s.mode{
             DisplayMode::Windowed=>m.windowed_modes.contains(&r),
-            DisplayMode::Borderless=>r==DisplayResolution::windowed(m.width,m.height),
+            DisplayMode::Borderless=>m.borderless_available&&r==DisplayResolution::windowed(m.width,m.height),
             DisplayMode::Exclusive=>m.exclusive_modes.contains(&r),
         }
     }
@@ -121,7 +122,7 @@ mod tests{
     #[test]
     fn exclusive_selection_must_match_real_size_refresh_depth_and_monitor(){
         let s=settings();let m=DisplayMonitor{index:0,key:s.monitor_key.clone(),name:"Monitor".into(),width:1920,height:1080,
-            refresh_millihertz:Some(60000),windowed_modes:vec![DisplayResolution::windowed(1280,720)],exclusive_modes:vec![s.resolution()]};
+            refresh_millihertz:Some(60000),borderless_available:true,windowed_modes:vec![DisplayResolution::windowed(1280,720)],exclusive_modes:vec![s.resolution()]};
         let read=DisplayReadback{monitors:vec![m],supported_sync_modes:SyncMode::ALL.to_vec(),frame_caps:FrameCap::ALL.to_vec(),..Default::default()};
         assert!(read.supports(&s));
         let mut wrong=s.clone();wrong.refresh_millihertz=Some(59999);assert!(!read.supports(&wrong));

@@ -260,8 +260,21 @@ impl GlobalHomebase {
 // Normal selected original Homebase. This is a separate immutable recipe;
 // it does NOT make the historical Complete preview a normal session owner.
 use crate::layout::{ForestLayoutSettings,NodeId,RoadId,VegetationAnchor,VegetationKind,VegetationId};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap,BTreeSet};
 pub const NORMAL_HOMEBASE_RECIPE_VERSION:u32=1;
+// New fallback only. Every successful legacy including pre-reserved plan
+// remains selected using its original ordering/bytes.
+const NORMAL_HOMEBASE_STABLE_ACCESS_VERSION:u32=2;
+const NORMAL_HOMEBASE_CURVED_YARD_VERSION:u32=3;
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum NormalPlotRecipe{Original,StableAccess,CurvedRescue}
+impl NormalPlotRecipe{
+    fn version(self)->u32{match self{Self::Original=>NORMAL_HOMEBASE_RECIPE_VERSION,
+        Self::StableAccess=>NORMAL_HOMEBASE_STABLE_ACCESS_VERSION,Self::CurvedRescue=>NORMAL_HOMEBASE_CURVED_YARD_VERSION}}
+    fn stable_lateral(self)->bool{self!=Self::Original}
+    fn curved_grade(self)->bool{self==Self::CurvedRescue}
+}
+
 pub const NORMAL_HOMEBASE_MODEL_GIT_BLOB:&str="ffe2d4ccc6abdabba40f17c950f806d8f0de552b";
 pub const NORMAL_HOMEBASE_MODEL_FNV64:u64=0x2922723052f997f7;
 pub const NORMAL_HOMEBASE_MODEL_BYTES:u64=13_021_196;
@@ -312,11 +325,15 @@ impl NormalHangarSide{
 pub struct NormalStationYard{
     workshop:NormalWorkshopSide,hangar:NormalHangarSide,
     workshop_ground_y:[f64;2],hangar_ground_y:[f64;2],
+    workshop_grade_y:[f64;2],hangar_grade_y:[f64;2],
 }
 impl NormalStationYard{
     pub fn workshop(&self)->NormalWorkshopSide{self.workshop}
     pub fn hangar(&self)->NormalHangarSide{self.hangar}
     pub fn sampled_ground_ranges(&self)->([f64;2],[f64;2]){(self.workshop_ground_y,self.hangar_ground_y)}
+    /// Site grading removes only the nominal spherical datum in the rescue
+    /// recipe, not actual height from a footing or aircraft clearance.
+    pub fn sampled_grade_ranges(&self)->([f64;2],[f64;2]){(self.workshop_grade_y,self.hangar_grade_y)}
     /// Real reserved corridor must not be used by unrelated paid buildings.
     /// A later stage still validates the original mesh, exact post contacts,
     /// loaded frost/clearance and the actual current occupancy before debit.
@@ -330,7 +347,7 @@ pub struct NormalHomebasePlan{
     base:GlobalHomebase,layout:ForestLayoutSettings,start:DVec3,
     yard:NormalStationYard,road:RoadId,access:Vec<DVec3>,
     reserved_vegetation:BTreeSet<VegetationId>,
-    construction_probe_only:bool,
+    construction_probe_only:bool,recipe:NormalPlotRecipe,
 }
 impl NormalHomebasePlan{
     /// One deterministic immutable placement. No clearing of trees, change
@@ -338,7 +355,9 @@ impl NormalHomebasePlan{
     /// If neither exact side-wing reservation fits this seed, selection is
     /// unavailable rather than a floating model or a different world.
     pub fn place(layout:&ForestLayout,t:&ForestTerrain,start:DVec3)->Result<Self,String>{
-        Self::place_inner(layout,t,start,false)
+        Self::place_inner(layout,t,start,false,NormalPlotRecipe::Original)
+            .or_else(|_|Self::place_inner(layout,t,start,false,NormalPlotRecipe::StableAccess))
+            .or_else(|_|Self::place_inner(layout,t,start,false,NormalPlotRecipe::CurvedRescue))
     }
     /// Native construction before any shared layout/scene/authority exists.
     /// Existing valid raw plans preserve their exact previous selection. Only
@@ -348,8 +367,27 @@ impl NormalHomebasePlan{
     /// remain identical in both passes.
     pub(crate) fn place_and_reserve(layout:&mut ForestLayout,t:&ForestTerrain,start:DVec3)->Result<Self,String>{
         if !layout.normal_homebase_exclusions().is_empty(){return Err("normal Homebase construction already published".into());}
-        if let Ok(plan)=Self::place(layout,t,start){return Ok(plan);}
-        let mut plan=Self::place_inner(layout,t,start,true)?;
+        // Preserve the order of historical successes, INCLUDING a version-1
+        // raw failure followed by a valid version-1 construction reservation.
+        // Do not let a new non-clearing candidate displace an old paid slot.
+        match Self::place_and_reserve_recipe(layout,t,start,NormalPlotRecipe::Original){
+            Ok(plan)=>Ok(plan),
+            Err(original)=>{
+                if !layout.normal_homebase_exclusions().is_empty(){return Err(original);}
+                match Self::place_and_reserve_recipe(layout,t,start,NormalPlotRecipe::StableAccess){
+                    Ok(plan)=>Ok(plan),
+                    Err(stable)=>{
+                        if !layout.normal_homebase_exclusions().is_empty(){return Err(stable);}
+                        Self::place_and_reserve_recipe(layout,t,start,NormalPlotRecipe::CurvedRescue)
+                            .map_err(|rescue|format!("original: {original}; stable access: {stable}; curved rescue: {rescue}"))
+                    }
+                }
+            }
+        }
+    }
+    fn place_and_reserve_recipe(layout:&mut ForestLayout,t:&ForestTerrain,start:DVec3,recipe:NormalPlotRecipe)->Result<Self,String>{
+        if let Ok(plan)=Self::place_inner(layout,t,start,false,recipe){return Ok(plan);}
+        let mut plan=Self::place_inner(layout,t,start,true,recipe)?;
         let home=layout.villages().iter().find(|v|v.is_homebase).ok_or("missing actual home anchor")?;
         let home_direction=home.direction;let home_id=home.id;
         let raw=local_vegetation(layout,t,home_direction)?;
@@ -361,7 +399,7 @@ impl NormalHomebasePlan{
         let existing=place_village(layout,t,home_id)?;
         let from=f.to_body(DVec3::new(0.,-0.10,-17.)).try_normalize().ok_or("invalid planned entrance")?;
         let mut probes=Vec::new();
-        let (road,access)=normal_access_for_road_probes(layout,t,f,&existing,&[],start,from,plan.road,Some(&mut probes))
+        let (road,access)=normal_access_for_road_probes(layout,t,f,&existing,&[],start,from,plan.road,recipe,Some(&mut probes))
             .ok_or("construction probe lost its verified road")?;
         if road!=plan.road||access!=plan.access{return Err("construction probe road changed".into());}
         let ids:BTreeSet<_>=raw.iter().filter(|v|!clear_of_vegetation(f,&plots,std::slice::from_ref(v))
@@ -376,7 +414,7 @@ impl NormalHomebasePlan{
                 ||!clear_of_vegetation(f,&plots,&final_rows){return Err("normal Homebase reserved forest proof differs".into());}
             let existing=place_village(layout,t,home_id)?;
             let from=f.to_body(DVec3::new(0.,-0.10,-17.)).try_normalize().ok_or("invalid planned entrance")?;
-            let (road,access)=normal_access_for_road(layout,t,f,&existing,&final_rows,start,from,plan.road)
+            let (road,access)=normal_access_for_road(layout,t,f,&existing,&final_rows,start,from,plan.road,recipe)
                 .ok_or("normal Homebase actual reserved road proof failed")?;
             if road!=plan.road||access!=plan.access{return Err("normal Homebase actual reserved access differs".into());}
             Ok(())
@@ -391,13 +429,17 @@ impl NormalHomebasePlan{
     /// The caller must not install this probe in an actual authority.
     #[doc(hidden)]
     pub(crate) fn probe_unvegetated_plot(layout:&ForestLayout,t:&ForestTerrain,start:DVec3)->Result<Self,String>{
-        Self::place_inner(layout,t,start,true)
+        Self::place_inner(layout,t,start,true,NormalPlotRecipe::Original)
+            .or_else(|_|Self::place_inner(layout,t,start,true,NormalPlotRecipe::StableAccess))
+            .or_else(|_|Self::place_inner(layout,t,start,true,NormalPlotRecipe::CurvedRescue))
     }
-    fn place_inner(layout:&ForestLayout,t:&ForestTerrain,start:DVec3,planning_only:bool)->Result<Self,String>{
+    fn place_inner(layout:&ForestLayout,t:&ForestTerrain,start:DVec3,planning_only:bool,recipe:NormalPlotRecipe)->Result<Self,String>{
         if !layout.matches_terrain(t)||!start.is_normalized(){return Err("invalid normal Homebase frozen layout/start".into());}
         let home=layout.villages().iter().find(|v|v.is_homebase).ok_or("missing actual home anchor")?;
         let existing=place_village(layout,t,home.id)?;
         let vegetation=if planning_only{Vec::new()}else{local_vegetation(layout,t,home.direction)?};
+        let authored_wings=recipe.curved_grade().then(StationYardReference::read).transpose()?;
+
         // Bounded exact local road-cap prefilter ONCE, not a whole-planet
         // road scan for thousands of fine reservation samples per plot.
         let roads:Vec<_>=layout.roads().iter().filter(|road|{
@@ -439,17 +481,21 @@ impl NormalHomebasePlan{
             // Entire true dry access corridor to an existing verified road.
             // No new road, invented doorway or hidden terrain modification.
             let Some((road,access))=normal_access(layout,t,f,&existing,&vegetation,start,
-                if expanded.get(){Some(&roads)}else{None})else{counts[3]+=1;return false;};
-            let ground_range=|rect:PlotRect,max_grade:f64,min_y:f64,max_y:f64|->Option<[f64;2]>{
+                if expanded.get(){Some(&roads)}else{None},recipe)else{counts[3]+=1;return false;};
+            let ground_range=|rect:PlotRect,max_grade:f64,min_y:f64,max_y:f64|->Option<([f64;2],[f64;2])>{
                 let mut low=f64::INFINITY;let mut high=f64::NEG_INFINITY;
+                let mut grade_low=f64::INFINITY;let mut grade_high=f64::NEG_INFINITY;
                 if !rect.samples(1.5,|x,z|{
                     let Some(p)=clear_point(x,z,0.7)else{return false;};
                     let Some(sample)=t.sample(p.normalize())else{return false;};
-                    let y=f.to_local(p).y;
-                    if sample.slope_radians().to_degrees()>max_grade||y<min_y||y>max_y{return false;}
-                    low=low.min(y);high=high.max(y);true
+                    let local=f.to_local(p);let y=local.y;
+                    let grade=if recipe.curved_grade(){
+                        let Some(value)=curvature_neutral_height(f,local)else{return false;};value
+                    }else{y};
+                    if sample.slope_radians().to_degrees()>max_grade||grade<min_y||grade>max_y{return false;}
+                    low=low.min(y);high=high.max(y);grade_low=grade_low.min(grade);grade_high=grade_high.max(grade);true
                 }){return None;}
-                Some([low,high])
+                Some(([low,high],[grade_low,grade_high]))
             };
             // Only opposite *side* hangars are reserved in this normal
             // recipe. Old E81 rear lanes may intersect this solid log-house
@@ -457,15 +503,23 @@ impl NormalHomebasePlan{
             for (workshop,hangar) in [(NormalWorkshopSide::Right,NormalHangarSide::Left),(NormalWorkshopSide::Left,NormalHangarSide::Right)]{
                 let plots=[workshop.reserve(),hangar.reserve()];
                 if !clear_of_vegetation(f,&plots,&vegetation)||access.iter().any(|p|plots.iter().any(|rect|rect.covers(f.to_local(*p),0.7))){continue;}
-                let Some(w)=ground_range(plots[0],14.,-0.90,0.90)else{continue;};
-                let Some(h)=ground_range(plots[1],12.,-0.70,0.70)else{continue;};
-                if w[1]-w[0]>1.35||h[1]-h[0]>0.85{continue;}
-                // Nominal workshop ramp toe was surveyed in the old E81
-                // world. Record only realistic adjacent terrain here; the
-                // exact imported current ramp/post fit is a later paid gate.
-                if [-2.4,0.,2.4].into_iter().any(|x|earth_local(t,f,workshop.marker_x()+x,23.30026005981699)
+                // A curvature-neutral ground quality check cannot authorize
+                // an actual unsupported fixed model. Rescue candidates must
+                // additionally pass the current original footing/ramp/berth
+                // marker terrain fit, without moving the base. Actual imported
+                // deck, roof and all collider/sweep gates still apply.
+                if let Some(reference)=authored_wings.as_ref(){
+                    if !reference.fits(t,f,workshop,hangar){continue;}
+                }
+                let Some((w,w_grade))=ground_range(plots[0],14.,-0.90,0.90)else{continue;};
+                let Some((h,h_grade))=ground_range(plots[1],12.,-0.70,0.70)else{continue;};
+                if w_grade[1]-w_grade[0]>1.35||h_grade[1]-h_grade[0]>0.85{continue;}
+                // Original unversioned/E81 selection retains the exact
+                // previous nominal toe test; rescue tested every real marker.
+                if !recipe.curved_grade()&&[-2.4,0.,2.4].into_iter().any(|x|earth_local(t,f,workshop.marker_x()+x,23.30026005981699)
                     .is_none_or(|y|(y+0.36802411515100175).abs()>0.35)){continue;}
-                selected=Some((NormalStationYard{workshop,hangar,workshop_ground_y:w,hangar_ground_y:h},road,access));
+                selected=Some((NormalStationYard{workshop,hangar,workshop_ground_y:w,hangar_ground_y:h,
+                    workshop_grade_y:w_grade,hangar_grade_y:h_grade},road,access));
                 return true;
             }counts[4]+=1;false
         };
@@ -489,10 +543,11 @@ impl NormalHomebasePlan{
         drop(accept);
         let base=result.map_err(|_|format!("no fully verified normal Homebase + dry coherent side-wing yard on frozen seed (witnesses={}, vegetation={}, ground={}, access={}, wings={})",counts[0],counts[1],counts[2],counts[3],counts[4]))?;
         let (yard,road,access)=selected.ok_or("actual Homebase selection lost its yard witness")?;
-        Ok(Self{base,layout:layout.settings(),start,yard,road,access,reserved_vegetation:layout.normal_homebase_exclusions().clone(),construction_probe_only:planning_only})
+        Ok(Self{base,layout:layout.settings(),start,yard,road,access,reserved_vegetation:layout.normal_homebase_exclusions().clone(),construction_probe_only:planning_only,recipe})
     }
     pub fn base(&self)->&GlobalHomebase{&self.base}
     pub fn yard(&self)->&NormalStationYard{&self.yard}
+    pub fn recipe_version(&self)->u32{self.recipe.version()}
     pub fn access_road(&self)->RoadId{self.road}
     pub fn access_ground(&self)->&[DVec3]{&self.access}
     pub(crate) fn reserved_vegetation(&self)->&BTreeSet<VegetationId>{&self.reserved_vegetation}
@@ -519,7 +574,7 @@ impl NormalHomebasePlan{
     /// bind the actual original model identity, chosen site and side/route.
     pub fn frozen_selection_bytes(&self)->Vec<u8>{
         let mut out=b"forest-normal-original-homebase".to_vec();
-        out.extend_from_slice(&NORMAL_HOMEBASE_RECIPE_VERSION.to_le_bytes());
+        out.extend_from_slice(&self.recipe.version().to_le_bytes());
         out.extend_from_slice(NORMAL_HOMEBASE_MODEL_GIT_BLOB.as_bytes());
         out.extend_from_slice(&NORMAL_HOMEBASE_MODEL_FNV64.to_le_bytes());
         out.extend_from_slice(&self.base.seed.to_le_bytes());out.extend_from_slice(&self.base.profile.0.to_le_bytes());
@@ -530,6 +585,9 @@ impl NormalHomebasePlan{
             for v in d.to_array(){out.extend_from_slice(&v.to_bits().to_le_bytes());}
         }
         for v in self.yard.workshop_ground_y.into_iter().chain(self.yard.hangar_ground_y){out.extend_from_slice(&v.to_bits().to_le_bytes());}
+        if self.recipe.curved_grade(){
+            for v in self.yard.workshop_grade_y.into_iter().chain(self.yard.hangar_grade_y){out.extend_from_slice(&v.to_bits().to_le_bytes());}
+        }
         out.extend_from_slice(&(self.access.len() as u32).to_le_bytes());
         for d in &self.access{for v in d.to_array(){out.extend_from_slice(&v.to_bits().to_le_bytes());}}
         if !self.reserved_vegetation.is_empty(){
@@ -538,6 +596,81 @@ impl NormalHomebasePlan{
             for id in &self.reserved_vegetation{out.extend_from_slice(&id.0.to_le_bytes());}
         }
         out
+    }
+}
+/// Signed local height relative to the concentric sphere through the base
+/// datum. This is solely a broad grading metric: actual mesh support height
+/// remains the measured base-frame y. Stable rationalized spherical sag.
+fn curvature_neutral_height(frame:BuildingFrame,local:DVec3)->Option<f64>{
+    let radial=frame.origin.dot(frame.up);
+    let horiz2=local.x*local.x+local.z*local.z;
+    let inside=radial*radial-horiz2;
+    if !local.is_finite()||!radial.is_finite()||radial<=0.||inside<=0.{return None;}
+    let y=local.y+horiz2/(radial+inside.sqrt());
+    y.is_finite().then_some(y)
+}
+fn access_lateral(from:DVec3,end:DVec3)->Option<DVec3>{
+    let a=from.try_normalize()?;let b=end.try_normalize()?;
+    a.cross(b).try_normalize()
+}
+
+/// Reuse the repository's exact measured original wing authoring coordinates
+/// for the V3 site feasibility fallback. These references are not colliders; actual GLB
+/// import and strict native Station terrain-fit still own publication.
+#[derive(serde::Deserialize)]
+struct YardReferenceFile{schema_version:u32,model_assets:Vec<YardWingReference>}
+#[derive(serde::Deserialize)]
+struct YardWingReference{
+    asset_path:String,marker_translations_xyz_m:BTreeMap<String,[f64;3]>,
+    details:BTreeMap<String,f64>,
+}
+struct StationYardReference{rows:Vec<YardWingReference>}
+impl StationYardReference{
+    fn read()->Result<Self,String>{
+        let file:YardReferenceFile=toml::from_str(include_str!("../../docs/abnahme/E129-E130-station-authoring.toml"))
+            .map_err(|e|format!("original wing terrain reference: {e}"))?;
+        if file.schema_version!=1||file.model_assets.len()!=6{return Err("foreign original wing reference".into());}
+        Ok(Self{rows:file.model_assets})
+    }
+    fn original(&self,path:&str)->Option<&YardWingReference>{
+        let name=path.rsplit('/').next()?.replace("_lod0.glb",".glb");
+        let exact=format!("models/home_base/{name}");
+        let mut rows=self.rows.iter().filter(|r|r.asset_path==exact);
+        let row=rows.next()?;rows.next().is_none().then_some(row)
+    }
+    fn fits(&self,t:&ForestTerrain,f:BuildingFrame,workshop:NormalWorkshopSide,hangar:NormalHangarSide)->bool{
+        self.original(workshop.asset_path()).is_some_and(|r|r.fits(t,f,true))
+            &&self.original(hangar.asset_path()).is_some_and(|r|r.fits(t,f,false))
+    }
+}
+impl YardWingReference{
+    fn fits(&self,t:&ForestTerrain,f:BuildingFrame,workshop:bool)->bool{
+        let ground=|x:f64,z:f64,expected:f64,tolerance:f64,max_slope:f64|{
+            let Some(d)=f.to_body(DVec3::new(x,0.,z)).try_normalize()else{return false;};
+            let Some(sample)=t.sample(d)else{return false;};
+            // Same actual original marker test as native terrain_fit and an
+            // additional true vertical-line witness, not a sag approximation.
+            sample.water==WaterKind::Dry&&sample.slope_radians().to_degrees()<=max_slope
+                &&(f.to_local(sample.ground_position()).y-expected).abs()<=tolerance
+                &&earth_local(t,f,x,z).is_some_and(|y|(y-expected).abs()<=tolerance)
+        };
+        let mut posts=0usize;
+        for (name,&[x,y,z]) in &self.marker_translations_xyz_m{
+            if ![x,y,z].into_iter().all(f64::is_finite){return false;}
+            if name.starts_with("Post_Foot_"){
+                posts+=1;if !ground(x,z,y,0.06,14.){return false;}
+            }else if !workshop&&(name.starts_with("Berth_")||name.starts_with("Exit_")){
+                if !ground(x,z,y,0.12,12.){return false;}
+            }
+        }
+        if posts!=(if workshop{4}else{8}){return false;}
+        if workshop{
+            let Some(&[x,y,z])=self.marker_translations_xyz_m.get("Ramp_Toe")else{return false;};
+            let Some(&width)=self.details.get("lane_width_m")else{return false;};
+            if !width.is_finite()||!(1. ..=12.).contains(&width){return false;}
+            if [-width*0.42,0.,width*0.42].into_iter().any(|off|!ground(x+off,z,y,0.12,14.)){return false;}
+        }
+        true
     }
 }
 fn vegetation_margin(v:&VegetationAnchor)->f64{
@@ -576,24 +709,24 @@ fn local_vegetation(layout:&ForestLayout,t:&ForestTerrain,home:DVec3)->Result<Ve
     }}Ok(rows)
 }
 fn normal_access(layout:&ForestLayout,t:&ForestTerrain,f:BuildingFrame,existing:&crate::preview_world_placements::VillageBuildings,
-    vegetation:&[VegetationAnchor],start:DVec3,alternative_roads:Option<&[RoadId]>)->Option<(RoadId,Vec<DVec3>)>{
+    vegetation:&[VegetationAnchor],start:DVec3,alternative_roads:Option<&[RoadId]>,recipe:NormalPlotRecipe)->Option<(RoadId,Vec<DVec3>)>{
     let from=f.to_body(DVec3::new(0.,-0.10,-17.)).try_normalize()?;
     // Legacy selection uses the same nearest road. A previously unavailable
     // plot may try other actual nearby roads in stable measured order; each
     // route still passes the identical physical corridor checks below.
     let first=layout.road_near(from,38.)?;
-    if let Some(result)=normal_access_for_road(layout,t,f,existing,vegetation,start,from,first.road){return Some(result);}
+    if let Some(result)=normal_access_for_road(layout,t,f,existing,vegetation,start,from,first.road,recipe){return Some(result);}
     let mut ranked=alternative_roads?.iter().filter_map(|&id|layout.road_proximity(id,from))
         .filter(|r|r.road!=first.road&&r.centerline_distance_m<=r.half_width_m+38.).collect::<Vec<_>>();
     ranked.sort_by(|a,b|(a.centerline_distance_m-a.half_width_m).total_cmp(&(b.centerline_distance_m-b.half_width_m)).then(a.road.cmp(&b.road)));
-    ranked.into_iter().find_map(|r|normal_access_for_road(layout,t,f,existing,vegetation,start,from,r.road))
+    ranked.into_iter().find_map(|r|normal_access_for_road(layout,t,f,existing,vegetation,start,from,r.road,recipe))
 }
 fn normal_access_for_road(layout:&ForestLayout,t:&ForestTerrain,f:BuildingFrame,existing:&crate::preview_world_placements::VillageBuildings,
-    vegetation:&[VegetationAnchor],start:DVec3,from:DVec3,road:RoadId)->Option<(RoadId,Vec<DVec3>)>{
-    normal_access_for_road_probes(layout,t,f,existing,vegetation,start,from,road,None)
+    vegetation:&[VegetationAnchor],start:DVec3,from:DVec3,road:RoadId,recipe:NormalPlotRecipe)->Option<(RoadId,Vec<DVec3>)>{
+    normal_access_for_road_probes(layout,t,f,existing,vegetation,start,from,road,recipe,None)
 }
 fn normal_access_for_road_probes(layout:&ForestLayout,t:&ForestTerrain,f:BuildingFrame,existing:&crate::preview_world_placements::VillageBuildings,
-    vegetation:&[VegetationAnchor],start:DVec3,from:DVec3,road:RoadId,mut probes:Option<&mut Vec<DVec3>>)->Option<(RoadId,Vec<DVec3>)>{
+    vegetation:&[VegetationAnchor],start:DVec3,from:DVec3,road:RoadId,recipe:NormalPlotRecipe,mut probes:Option<&mut Vec<DVec3>>)->Option<(RoadId,Vec<DVec3>)>{
     let segment=layout.road_by_id(road)?;
     let n=segment.start.cross(segment.end).try_normalize()?;
     let p=(from-n*from.dot(n)).try_normalize()?;
@@ -603,11 +736,17 @@ fn normal_access_for_road_probes(layout:&ForestLayout,t:&ForestTerrain,f:Buildin
     if f.to_local(end_ground).z>=-17.{return None;}
     let length=from.angle_between(end)*t.radius_m();if !length.is_finite()||!(0.9..=42.).contains(&length){return None;}
     let count=(length/0.4).ceil() as usize;if count>108{return None;}
+    // The true fixed great-circle lateral exists at both endpoints. In
+    // particular, normalizing the tiny cancellation remainder at q=end
+    // can otherwise give a radial vector instead of an approach tangent.
+    let stable_side=if recipe.stable_lateral(){Some(access_lateral(from,end)?)}else{None};
     let mut result=Vec::with_capacity(count+1);let mut last:Option<DVec3>=None;
     for i in 0..=count{
         let q=from.lerp(end,i as f64/count as f64).try_normalize()?;
-        let along=(end-q*end.dot(q)).try_normalize().or_else(|| (q*from.dot(q)-from).try_normalize())?;
-        let side=q.cross(along).try_normalize()?;
+        let side=if let Some(side)=stable_side{side}else{
+            let along=(end-q*end.dot(q)).try_normalize().or_else(|| (q*from.dot(q)-from).try_normalize())?;
+            q.cross(along).try_normalize()?
+        };
         let center=t.ground_position(q)?;
         for off in [-0.60,0.,0.60]{
             let d=(q*t.radius_m()+side*off).try_normalize()?;let sample=t.sample(d)?;
@@ -628,6 +767,29 @@ fn normal_access_for_road_probes(layout:&ForestLayout,t:&ForestTerrain,f:Buildin
 mod normal_locality_regressions {
     use super::*;
     use super::super::{WeatherSupportSite,WorldSupport};
+    #[test]
+    fn stable_lateral_at_both_spherical_endpoints_and_curvature_only_grading(){
+        let a=DVec3::new(1.,1.,1.).normalize();
+        let tangent=a.cross(DVec3::X).normalize();
+        let b=(a*0.02_f64.cos()+tangent*0.02_f64.sin()).normalize();
+        let side=access_lateral(a,b).unwrap();
+        assert!(side.dot(a).abs()<1e-12&&side.dot(b).abs()<1e-12);
+        assert!(side.dot(tangent).abs()<1e-12);
+        for radius in [1000.,2000.,6250.]{
+            let f=BuildingFrame{origin:DVec3::Y*radius,right:DVec3::X,up:DVec3::Y,back:DVec3::Z};
+            let x=35.318_f64;let z=19.336_f64;
+            let h2=x*x+z*z;
+            let local=DVec3::new(x,-h2/(radius+(radius*radius-h2).sqrt()),z);
+            assert!(curvature_neutral_height(f,local).unwrap().abs()<1e-10);
+            assert!((curvature_neutral_height(f,local+DVec3::Y*0.3).unwrap()-0.3).abs()<1e-10);
+        }
+        let reference=StationYardReference::read().unwrap();
+        for path in [NormalWorkshopSide::Left.asset_path(),NormalWorkshopSide::Right.asset_path(),
+            NormalHangarSide::Left.asset_path(),NormalHangarSide::Right.asset_path()]{
+            let row=reference.original(path).unwrap();
+            assert!(row.marker_translations_xyz_m.keys().any(|n|n.starts_with("Post_Foot_")));
+        }
+    }
     #[test]
     fn selected_normal_base_does_not_block_antipode_or_hide_unrelated_weather() {
         // This tests spatial locality of the original authored collision

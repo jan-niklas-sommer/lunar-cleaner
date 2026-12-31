@@ -10,7 +10,7 @@
 use crate::{
     global_checkpoint::global_checkpoint_network_profile,
     global_decor_stream::DecorId,
-    global_heat::{GroundContact, first_ground_contact, standing_ground_reach},
+    global_heat::{GroundContact, first_ground_contact, first_ground_contact_checked, standing_ground_reach},
     global_movement::{CameraPose, GlobalMovement, MovementInput, MovementSettings},
     global_object_frost::{ObjectFrostContact, ObjectMarkEntry, ObjectMarkSnapshot, ObjectSurface},
     global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerMovementIntent, PeerPoseSnapshot},
@@ -21,7 +21,7 @@ use crate::{
         HostEvent, JoinTicket, PeerAim, PreviewCoopGuest, PreviewCoopHost, RoutedHostHeat,DirectActionRead,ConfiguredGuestRead,
         RoutedPeerAim, TransportScope, fresh_world,
     },
-    preview_economy::{ForestEconomy, ForestHeatEffect, ForestTool,ResearchHeatFactors},
+    preview_economy::{ForestEconomy, ForestHeatEffect, ForestTool,HeatPulse,ResearchHeatFactors},
     preview_story::StorySettings,
     preview_world_placements::PlacementId,
     preview_world_support::WorldSupport,
@@ -779,6 +779,10 @@ pub struct HostRouteQuery {
     pub binding: SessionBinding,
     pub view: RoutedHostView,
     pub tool_index: usize,
+    /// Exact profile witnessed by the actual Host wallet; never guest-supplied.
+    pub effective_pulse:Option<HeatPulse>,
+    /// Trusted close-gesture identity from the same authoritative catalog.
+    pub close_gesture_id:Option<&'static str>,
 }
 #[derive(Clone, Copy, Debug)]
 pub enum RoutedHeatContact {
@@ -927,7 +931,7 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
             self.input.host.map(|view| HostRouteQuery {
                 binding,
                 view,
-                tool_index: economy.selected_index(),
+                tool_index: economy.selected_index(),effective_pulse:None,close_gesture_id:None,
             })
         } else if binding.peer == GUEST_PEER {
             self.input
@@ -936,12 +940,12 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
                 .map(|g| HostRouteQuery {
                     binding,
                     view: g.view,
-                    tool_index: g.tool_index,
+                    tool_index: g.tool_index,effective_pulse:None,close_gesture_id:None,
                 })
         } else {
             None
         };
-        let Some(query) = query else {
+        let Some(mut query) = query else {
             return Ok(None);
         };
         let camera = query.view.view.camera;
@@ -960,6 +964,8 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
         let terms=if configured { economy.server_configured_profile(query.tool_index) }
             else { economy.server_pulse_profile(query.tool_index) };
         let Some((pulse,_))=terms else { return Ok(None); };
+        query.effective_pulse=Some(pulse);
+        query.close_gesture_id=match tool.id.as_str(){"atem"=>Some("atem"),"feuerstock"=>Some("feuerstock"),_=>None};
         let Some(contact) = self.owner.resolve(query, frost, tool)? else {
             return Ok(None);
         };
@@ -997,7 +1003,7 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
                 );
                 // Confirm exact canonical ground surface independently of
                 // caller's object/solid scene query. Never accept exposed earth.
-                let Some(actual) = first_ground_contact(
+                let Some(actual) = first_ground_contact_checked(
                     self.terrain,
                     frost,
                     self.world.snow_depth_m(),
@@ -1005,12 +1011,12 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
                     camera.forward,
                     reach,
                     None,
-                ) else {
+                )? else {
                     return Ok(None);
                 };
                 if actual.point.distance(g.point) > 0.001
                     || actual.direction.distance(g.direction) * self.terrain.radius_m() > 0.001
-                    || frost.frost_at(actual.direction).is_none_or(|v| v == 0)
+                    || !frost.cap_has_thawable(actual.direction,f64::from(pulse.radius_m))?
                 {
                     return Ok(None);
                 }
@@ -1031,12 +1037,10 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
                 {
                     return Ok(None);
                 }
-                (
-                    o.live_body_point,
-                    f64::from(o.distance_m),
-                    HeatRouteKind::Object,
-                    base,
-                )
+                let Some(reach)=crate::global_heat::object_reach_for_contact(
+                    &tool.id,query.view.eye_height_m,camera.origin_body,camera.forward,o.live_body_point,base)
+                    else{return Ok(None)};
+                (o.live_body_point,f64::from(o.distance_m),HeatRouteKind::Object,reach)
             }
         };
         let offset = point - camera.origin_body;

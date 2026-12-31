@@ -31,8 +31,13 @@ fn normal_start(size:Option<planet_size::PlanetSize>,planning_only:bool) -> Resu
     let h=if planning_only{NormalHomebasePlan::probe_unvegetated_plot(&l,&t,start)}else{NormalHomebasePlan::place_and_reserve(&mut l,&t,start)}.map_err(|e|format!("{key}: {e}"))?;
     let yard=h.yard();
     let (w,a)=yard.sampled_ground_ranges();
-    assert!(w[0]>=-0.90&&w[1]<=0.90&&w[1]-w[0]<=1.35);
-    assert!(a[0]>=-0.70&&a[1]<=0.70&&a[1]-a[0]<=0.85);
+    let (wg,ag)=yard.sampled_grade_ranges();
+    assert!(wg[0]>=-0.90&&wg[1]<=0.90&&wg[1]-wg[0]<=1.35);
+    assert!(ag[0]>=-0.70&&ag[1]<=0.70&&ag[1]-ag[0]<=0.85);
+    if h.recipe_version()==preview_world_support::NORMAL_HOMEBASE_RECIPE_VERSION{
+        assert_eq!((w,a),(wg,ag));
+    }
+
     if planning_only {
         // A geometry-only probe cannot be installed in WorldSupport or used
         // to authenticate an actual session. Only report its true witness.

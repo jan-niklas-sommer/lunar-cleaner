@@ -812,7 +812,7 @@ pub(super) struct BuildCandidate{pub ground:DVec3,pub kind:BuildKind,pub link:Op
 /// A distinct typed request, never encoded by the legacy single-link field.
 #[derive(Clone,Copy)]
 pub(super) struct GeneratorBuildCandidate{pub ground:DVec3,pub kind:BuildKind,pub links:BuildLinks}
-struct RobotGroundSink<'a>{pending:&'a mut BTreeSet<ChunkId>,
+struct RobotGroundSink<'a>{pending:&'a mut SnowDirtyQueue,
     stream:&'a GlobalStreamRender,history_ready:bool,wet:Option<&'a mut MeltWetness>,
     scanner_external:&'a mut crate::restscanner::session::ExternalChanges}
 /// A temporary borrow of the one actual Fleet during the same confirmed
@@ -1037,7 +1037,7 @@ impl<'a> IndustryScene<'a>{
         }
         Ok(self)
     }
-    pub(super) fn with_robot_sink(mut self,pending:&'a mut BTreeSet<ChunkId>,
+    pub(super) fn with_robot_sink(mut self,pending:&'a mut SnowDirtyQueue,
         stream:&'a GlobalStreamRender,history_ready:bool,wet:Option<&'a mut MeltWetness>,
         scanner_external:&'a mut crate::restscanner::session::ExternalChanges)->Self{
         self.robot_sink=Some(RobotGroundSink{pending,stream,history_ready,wet,scanner_external});self

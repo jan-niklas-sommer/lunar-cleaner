@@ -245,6 +245,57 @@ impl GlobalMovement {
             distance_m: 0.,
         })
     }
+    /// Restore a host-retained, already authenticated grounded checkpoint.
+    /// The exact nearby support must still exist at the old radial height.
+    /// Unlike a fresh spawn, explicitly allow a paid deck/arch floor above
+    /// the original terrain without snapping through it or to the ground.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new_at_retained_support(
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        direction: DVec3,
+        heading: DVec3,
+        pitch: f64,
+        retained_radius_m: f64,
+        tolerance_m: f64,
+        settings: &MovementSettings,
+    ) -> Result<Self, &'static str> {
+        settings.validate()?;
+        let direction = unit(direction).ok_or("invalid retained direction")?;
+        let heading = tangent(heading, direction).ok_or("invalid retained heading")?;
+        if !pitch.is_finite() || !retained_radius_m.is_finite()
+            || retained_radius_m <= 0. || !tolerance_m.is_finite()
+            || tolerance_m < 0. || tolerance_m > 0.35
+            || terrain.sample(direction).is_none_or(|s| s.water != WaterKind::Dry) {
+            return Err("invalid retained grounded checkpoint");
+        }
+        let foot_radius_m = support
+            .support_radius_for_foot(terrain, direction, retained_radius_m, tolerance_m)
+            .filter(|&r| r.is_finite() && r > 0.
+                && (r-retained_radius_m).abs() <= tolerance_m)
+            .ok_or("retained checkpoint support no longer exists")?;
+        let foot = direction * foot_radius_m;
+        // A retained checkpoint has no serialized crouch/air state. Require
+        // actual standing clearance; do not silently restore into a low roof.
+        if support.movement_blocked(foot, foot, settings.stand_body_m, 0.) {
+            return Err("retained checkpoint body is obstructed");
+        }
+        Ok(Self {
+            radius_m: terrain.radius_m(),
+            seed: terrain.seed(),
+            terrain_settings: terrain.settings(),
+            direction,
+            heading,
+            pitch: pitch.clamp(-settings.max_pitch_rad, settings.max_pitch_rad),
+            foot_radius_m,
+            vertical_speed_m_s: 0.,
+            grounded: true,
+            crouched: false,
+            swimming: false,
+            distance_m: 0.,
+        })
+    }
+
     pub fn direction(self) -> DVec3 {
         self.direction
     }
@@ -591,9 +642,12 @@ impl GlobalMovement {
                 let new_r = if landing { floor } else { target };
                 if blocked(self.foot_body(),self.direction*new_r,0.,&mut obstacle){
                     result.blocked = true;
-                    // Stop rising at a ceiling or retain a safe last pose
-                    // if an obstacle prevents landing. Never tunnel through.
-                    self.vertical_speed_m_s = if v > 0. || boost>0.&&next_v>0. { 0. } else { next_v };
+                    // Any rejected vertical sweep stops momentum at the last
+                    // accepted body, including a downward hit on a solid that
+                    // is not a walkable floor. Do not accumulate hypothetical
+                    // fall velocity while the foot is physically blocked.
+                    // Grounded remains false without the real floor landing.
+                    self.vertical_speed_m_s = 0.;
                 } else {
                     self.foot_radius_m = new_r;
                     self.vertical_speed_m_s = if landing { 0. } else { next_v };
@@ -743,6 +797,37 @@ mod tests {
         assert!(step.jumped&&step.blocked);assert_eq!(p.foot_body(),before);
         assert!(p.step_with_sweep(&t,&support,&cfg,MovementInput::default(),0.02,|_,_,_|false).unwrap().landed);
         assert!(p.grounded());
+    }
+
+    #[test]
+    fn blocked_downward_non_support_sweep_cannot_accumulate_fall_velocity() {
+        let t = flat();
+        let support = WorldSupport::default();
+        let cfg = settings();
+        let mut p = GlobalMovement::new(&t, &support, DVec3::X, DVec3::Z, 0., &cfg).unwrap();
+        let ground = p.foot_body().length();
+        p.step_with_sweep(&t, &support, &cfg,
+            MovementInput { jump_pressed:true, ..Default::default() }, 0.20, |_,_,_| false).unwrap();
+        assert!(!p.grounded() && p.foot_body().length() > ground+0.3);
+        // Solid obstacle deliberately absent from the floor/support registry.
+        // The rejected real descending sweep must not land or advance.
+        let mut held = None;
+        for _ in 0..250 { // 50s against the same physical blocker
+            let tick = p.step_with_sweep(&t, &support, &cfg, MovementInput::default(),
+                0.20, |from,to,_| to.length() < from.length()).unwrap();
+            if tick.blocked {
+                let previous = held.get_or_insert(p.foot_body());
+                assert_eq!(*previous, p.foot_body());
+                assert_eq!(p.vertical_speed_m_s(), 0.);
+                assert!(!p.grounded());
+            }
+        }
+        let prior = held.expect("jump actually reached blocked descent");
+        let tick = p.step_with_sweep(&t, &support, &cfg, MovementInput::default(),
+            0.02, |_,_,_| false).unwrap();
+        assert!(!tick.landed && !p.grounded());
+        assert!((prior.length()-p.foot_body().length()) < 0.005);
+        assert!(p.vertical_speed_m_s() > -0.21);
     }
 
     #[test]

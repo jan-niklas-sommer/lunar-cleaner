@@ -126,11 +126,32 @@ fn coordinated_turn(c:&CessnaFlightProfile,p:&VehicleProfile,speed:f64,bank:f64)
 }
 
 pub(super) struct Offer {pub(super) state:Motion,pub(super) q:DVec3,pub(super) heading:DVec3,pub(super) speed:f64,pub(super) distance:f64,pub(super) altitude:f64}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub(super) enum FlightAttempt {
+    Normal,
+    GroundStop,
+    // A real pilot-commanded landing abort at immediate gear clearance.
+    // Level off from the rejected sinking step; never lift without airflow.
+    GoAround,
+}
+fn go_around_supported(c:&CessnaFlightProfile,p:&VehicleProfile,gear:f64,dt:f64,grounded:bool,input:Controls)->bool{
+    !grounded && gear.is_finite() && gear>=-GEAR_TOLERANCE
+        && gear<=0.025+p.climb_m_s*dt+GEAR_TOLERANCE
+        && input.drive>0. && input.climb>0.08 && c.takeoff_speed_m_s>0.
+}
+/// Same existing flight response, except a contact-aborted sink cannot
+/// accumulate/reoffer blocked downward velocity. A low stalled aircraft may
+/// only level against the rejected landing boundary; upward motion still
+/// needs actual back-pressure, airflow, attitude response, and sweep proof.
+fn airborne_vertical(c:&CessnaFlightProfile,p:&VehicleProfile,old:f64,target:f64,dt:f64,recover:bool)->f64{
+    let (old,target)=if recover{(old.max(0.),target.max(0.))}else{(old,target)};
+    approach(old,target,dt,c.vertical_response_s).clamp(-p.climb_m_s,p.climb_m_s)
+}
 impl Fleet {
     /// A single prospective aircraft state (including full pitched/banked
     /// mechanical transform). Commit it only after the actual source, terrain,
     /// old/new original hull, paid property and peer collision all pass.
-    pub(super) fn aircraft_offer(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,wood:FleetWoodMode<'_>,input:Controls,dt:f64,impact:bool)->Result<Offer,FieldService>{
+    pub(super) fn aircraft_offer(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,wood:FleetWoodMode<'_>,input:Controls,dt:f64,attempt:FlightAttempt)->Result<Offer,FieldService>{
         let c=self.profiles.cessna_flight().ok_or(FieldService::Blocked)?;
         let p=&self.profiles.tiers[PLANE];
         let existing=self.aircraft;
@@ -140,15 +161,28 @@ impl Fleet {
         }else{existing.ok_or(FieldService::Blocked)?};
         let from=old.pose(self.dir,self.heading);
         if !dt.is_finite()||dt<=0.||!self.speed.is_finite(){return Err(FieldService::Blocked);}
+        let impact=attempt==FlightAttempt::GroundStop;
+        let recover=attempt==FlightAttempt::GoAround;
+        // A ground-stop proposal cannot erase an airborne forward velocity.
+        // Landing abort is allowed only at a real currently proved imminent
+        // gear contact, with an explicit positive throttle/pitch command.
+        if (impact&&!old.grounded)||(recover&&!go_around_supported(
+            c,p,min_gear_gap(world,frost,from).ok_or(FieldService::Blocked)?,dt,old.grounded,input
+        )){return Err(FieldService::Blocked);}
         let (throttle,speed)=if impact{(0.,0.)}else{throttle_and_speed(c,p,old.throttle,self.speed.max(0.),input.drive,dt)};
         old.throttle=throttle;
         let steer=if impact{0.}else{input.steer.clamp(-1.,1.)};
         let pitch_axis=if impact{0.}else{input.climb.clamp(-1.,1.)};
         let mut next=old;
-        if !old.grounded{
+        if !old.grounded&&!recover{
             next.pitch=approach(old.pitch,pitch_axis*c.pitch_limit_rad,dt,c.attitude_response_s).clamp(-c.pitch_limit_rad,c.pitch_limit_rad);
             next.bank=approach(old.bank,-steer*c.bank_limit_rad,dt,c.attitude_response_s).clamp(-c.bank_limit_rad,c.bank_limit_rad);
         }
+        // While aborting an imminent rejected touchdown, hold the last
+        // certified attitude: trying to rotate a tail/main wheel through
+        // the water boundary can otherwise reject every throttle substep.
+        // Normal pitch/bank control immediately resumes on a safe normal
+        // offer. The whole fixed-attitude recovery still undergoes sweep.
         let yaw=if old.grounded{steer*p.turn_rad_s*(speed/6.).clamp(0.,1.)}else{coordinated_turn(c,p,speed,next.bank)}*dt;
         let heading=turn(self.heading,self.dir,yaw);
         let distance=if impact{0.}else{(self.speed.max(0.)+speed)*0.5*dt};
@@ -176,13 +210,19 @@ impl Fleet {
                 if gear>1e-7{next.grounded=false;altitude=gear;}else{next=ground;}
             }
         }else{
-            if impact{next.vertical=next.vertical.min(0.);}
             let center=floor(world,frost,q).ok_or(FieldService::Blocked)?;
             let margin=p.max_altitude_m-(old.radius-center);
             let mut v=vertical_target(c,p,speed,next.pitch,next.bank);
+            if recover{
+                // Same speed-qualified arcade pull-up used for runway
+                // rotation. No free upward motion while below takeoff speed,
+                // even if the previous blocked pose was pitched up.
+                v=if speed>=c.takeoff_speed_m_s{
+                    (speed*(pitch_axis*0.16).sin()).clamp(0.,p.climb_m_s)
+                }else{0.};
+            }
             if v>0.{v=v.min((margin/dt).max(0.));}
-            if impact{v=v.min(-c.stall_sink_m_s*0.50);}
-            next.vertical=approach(next.vertical,v,dt,c.vertical_response_s).clamp(-p.climb_m_s,p.climb_m_s);
+            next.vertical=airborne_vertical(c,p,next.vertical,v,dt,recover);
             next.radius+=next.vertical*dt;
             // Absolute radius is continuous: do not snap to terrain on an
             // uphill/downhill crossing or silently pull down to an AGL cap.
@@ -191,7 +231,7 @@ impl Fleet {
                 else{return Err(FieldService::Blocked);}
             }
             let gear=min_gear_gap(world,frost,next.pose(q,heading)).ok_or(FieldService::Blocked)?;
-            if gear<=0.025&&next.vertical<=0.{
+            if !recover&&gear<=0.025&&next.vertical<=0.{
                 // No snap through an obstruction or while wing-low: only
                 // actual plausible dry gear/support, bounded pitch and bank.
                 let mut landed=ground_motion(world,frost,q,heading,c).ok_or(FieldService::Blocked)?;
@@ -201,7 +241,10 @@ impl Fleet {
                 // sweep below also covers this bounded settling rotation.
                 landed.throttle=throttle;next=landed;altitude=0.;
             }else{
-                if gear< -GEAR_TOLERANCE{return Err(FieldService::Blocked);}
+                // Recovery is never a landing or water taxi. Its actual
+                // prospective gear pose must remain above the surface.
+                let clearance_limit=if recover{0.}else{-GEAR_TOLERANCE};
+                if gear<clearance_limit{return Err(FieldService::Blocked);}
                 altitude=gear.max(LIFT_OFF_CLEARANCE);
                 if altitude>p.max_altitude_m{return Err(FieldService::Blocked);}
             }
@@ -240,6 +283,62 @@ mod tests{
         assert!(vertical_target(c,p,c.takeoff_speed_m_s,0.16,0.)>0.);
         assert!(vertical_target(c,p,p.travel_speed_m_s,-0.2,0.)<0.);
     }
+    #[test]
+    fn e291_actual_lake_contact_abort_preserves_airflow_and_only_swept_candidate_moves() {
+        use crate::{layout::{ForestLayout,ForestLayoutSettings},terrain::ForestTerrain};
+        use std::sync::Arc;
+        let profiles=profiles();
+        let c=profiles.cessna_flight().unwrap().clone();
+        let terrain=Arc::new(ForestTerrain::new(42,2000.).unwrap());
+        let layout=Arc::new(ForestLayout::new(&terrain,ForestLayoutSettings::default()).unwrap());
+        // Find an actual dry-forbidden lake approach with room for all three
+        // gear samples and the original lower airframe. No invented floor.
+        let q=(0..4096).find_map(|i|{
+            let y=1.-2.*(i as f64+0.5)/4096.;
+            let phi=i as f64*2.399963229728653;
+            let horizontal=(1.-y*y).sqrt();
+            let q=DVec3::new(horizontal*phi.cos(),y,horizontal*phi.sin());
+            let h=tangent(DVec3::Z,q);let right=h.cross(q);
+            let wet=[(0.,0.),(-8.,0.),(8.,0.),(0.,-8.),(0.,8.)]
+                .into_iter().all(|(x,z)|{
+                    let d=(q*terrain.radius_m()+right*x+h*z).normalize();
+                    terrain.sample(d).is_some_and(|s|s.water==terrain::WaterKind::Lake)
+                });
+            wet.then_some(q)
+        }).expect("actual terrain contains an open lake approach");
+        let heading=tangent(DVec3::Z,q);
+        let world=WorldView{terrain,layout,support:WorldSupport::default(),center:None,
+            entities:Vec::new(),villages:Vec::new(),woody:Vec::new()};
+        let frost=FrostSurface::new(world.terrain.radius_m(),8192).unwrap();
+        let mut fleet=Fleet::new(profiles,q,heading,true);
+        fleet.unified=true;
+        fleet.index=Some(PLANE);
+        fleet.speed=c.takeoff_speed_m_s;
+        let mut motion=Motion{radius:floor(&world,&frost,q).unwrap(),throttle:0.7,
+            grounded:false,vertical:-1.,pitch:0.,bank:0.};
+        motion=fit_gear(&world,&frost,q,heading,motion).unwrap();
+        motion.radius+=0.020;
+        fleet.altitude=min_gear_gap(&world,&frost,motion.pose(q,heading)).unwrap();
+        fleet.aircraft=Some(motion);
+        let input=Controls{drive:1.,climb:1.,..Default::default()};
+        let dt=1./120.;
+        let before=(fleet.dir,fleet.heading,fleet.speed,motion.radius);
+        assert!(matches!(fleet.aircraft_offer(&world,&frost,None,FleetWoodMode::Legacy,input,dt,FlightAttempt::Normal),
+            Err(FieldService::Blocked)));
+        // A failed offer is not an authoritative mutation.
+        assert_eq!((fleet.dir,fleet.heading,fleet.speed,fleet.aircraft.unwrap().radius),before);
+        let recovered=fleet.aircraft_offer(&world,&frost,None,FleetWoodMode::Legacy,input,dt,FlightAttempt::GoAround)
+            .expect("bounded commanded go-around must be possible over a clear wet site");
+        assert!(!recovered.state.grounded && recovered.state.radius>=motion.radius);
+        assert!(recovered.speed>0. && recovered.distance>0. && recovered.state.throttle>motion.throttle);
+        assert!(min_gear_gap(&world,&frost,recovered.state.pose(recovered.q,recovered.heading)).unwrap()>=0.);
+        // At zero airflow an abort levels the rejected sink, but cannot lift.
+        let p=&fleet.profiles.tiers[PLANE];
+        let stall=vertical_target(&c,p,0.,c.pitch_limit_rad,0.);
+        assert_eq!(airborne_vertical(&c,p,-2.,stall,dt,true),0.);
+        assert!(airborne_vertical(&c,p,-2.,stall,dt,false)<0.);
+    }
+
     #[test]
     fn e291_coordinated_banking_and_pitch_are_actual_orthonormal_body(){
         let f=profiles();let c=f.cessna_flight().unwrap();let p=&f.tiers[PLANE];

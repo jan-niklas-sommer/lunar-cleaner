@@ -120,6 +120,69 @@ mod tests {
     }
 
     #[test]
+    fn actual_arch_guest_crouch_matches_solo_and_elevated_retain_reproves_floor() {
+        use global_movement::GlobalMovement;
+        use preview_world_support::{AridRockSupport, BuildingFrame};
+        use terrain::{ForestTerrainSettings, SelectedPlanetRecipe};
+        let cfg = settings();
+        // Actual selected terrain and original measured arch collision bank:
+        // a flat dry test site isolates the movement from noise and wetland.
+        let recipe = SelectedPlanetRecipe {
+            size_id:1, version:1, face_resolution:262_144, graph_face_side:56,
+            village_count:24, additional_links:5, vegetation_subdivisions:8,
+            biome_version:terrain::biome::BIOME_RECIPE_VERSION,
+        };
+        let terrain = ForestTerrain::with_selected_recipe(42, RADIUS,
+            ForestTerrainSettings {
+                broad_amplitude_m:0., hill_amplitude_m:0., detail_amplitude_m:0.,
+                mean_elevation_m:8., ..Default::default()
+            }, recipe).unwrap();
+        let frame = BuildingFrame {
+            origin:terrain.ground_position(DVec3::Y).unwrap(),
+            right:DVec3::X, up:DVec3::Y, back:DVec3::Z,
+        };
+        let scale=f64::from(0.9_f32);
+        let arch=AridRockSupport::from_original_pose(&terrain,frame,scale).unwrap();
+        let mut support=WorldSupport::default();
+        support.publish_arid_rock_support([(7,arch)].into_iter().collect());
+        let initial=(frame.origin-DVec3::Z*2.).normalize();
+        let heading=tangent(DVec3::Z,initial);
+        let spawn=HostSpawn{direction:initial,heading,pitch:0.};
+        let binding1=binding(42,1);
+        let mut guest=GlobalPeerMovement::new(world(42),&terrain,cfg,PeerMovementPolicy::default()).unwrap();
+        guest.connect(binding1,&terrain,&support,spawn,clear).unwrap();
+        let mut solo=GlobalMovement::new(&terrain,&support,initial,heading,0.,&cfg).unwrap();
+        let crouch=MovementInput{forward:1.,crouch:true,..Default::default()};
+        let mut witnessed=false;
+        for tick in 1..=16 {
+            solo.step_with_sweep(&terrain,&support,&cfg,crouch,0.1,|_,_,_|false).unwrap();
+            guest.submit(binding1,intent(tick,crouch)).unwrap();
+            let step=guest.tick(&terrain,&support,tick,0.1,clear).unwrap()[0];
+            assert!(step.snapshot.foot_body.distance(solo.foot_body())<1e-8);
+            let foot=step.snapshot.foot_body;
+            if support.movement_blocked(foot,foot,cfg.stand_body_m,0.) {
+                assert!(!support.movement_blocked(foot,foot,cfg.crouch_body_m,0.));
+                assert!(step.trusted_camera.is_some());
+                witnessed=true;
+            }
+        }
+        assert!(witnessed,"actual low arch must reject standing but admit crouched aim");
+        // Real outer crown surface: top of the original measured last stratum.
+        // Its support is absent from the legacy terrain/cabin-only query.
+        let crown=(frame.origin+frame.right*(0.25*scale)).normalize();
+        let radius=(frame.origin.dot(frame.up)+2.47*scale)/crown.dot(frame.up);
+        assert!(radius-support.support_radius(&terrain,crown).unwrap()>2.);
+        let retained=GlobalMovement::new_at_retained_support(
+            &terrain,&support,crown,tangent(DVec3::Z,crown),0.,radius,0.05,&cfg).unwrap();
+        assert!(retained.grounded());
+        assert!((retained.foot_body().length()-radius).abs()<1e-8);
+        // Removing the actual support must reject the retained elevated foot,
+        // never quietly restore it down onto Earth at this direction.
+        assert!(GlobalMovement::new_at_retained_support(
+            &terrain,&WorldSupport::default(),crown,tangent(DVec3::Z,crown),0.,radius,0.05,&cfg).is_err());
+    }
+
+    #[test]
     fn ordered_authenticated_intent_host_clock_freshness_and_no_packet_motion() {
         let (t, _l, spawn) = actual(42);
         let s = WorldSupport::default();

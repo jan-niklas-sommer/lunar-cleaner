@@ -9,7 +9,7 @@ use crate::{
         ConfirmedObjectFrostRead, ObjectFrostSite, ObjectPresentationStamp, ObjectSurface,
         VegetationFrostAttachment, active_geometry, frost_contact_tag, object_site_at_mesh_point,
     },
-    preview_scene_contact::{SceneContactTag, TreeSurface},
+    preview_scene_contact::{SceneContactTag, TreeSurface, set_component_if_changed},
     preview_snow_coverage::SnowCoverageMode,
     preview_streaming_mesh::LocalFrame,
 };
@@ -486,15 +486,16 @@ impl GlobalVegetationCaps {
                 // Mesh coordinates are object-aligned metres, no rebuilding on
                 // pure origin changes; update exact current world provenance.
                 let transform = source.transform(frame);
-                world.entity_mut(cap.entity).insert((
-                    transform,
-                    GlobalTransform::from(transform),
-                    VegetationFrostAttachment {
+                {
+                    let mut e=world.entity_mut(cap.entity);
+                    set_component_if_changed(&mut e,transform);
+                    set_component_if_changed(&mut e,GlobalTransform::from(transform));
+                    set_component_if_changed(&mut e,VegetationFrostAttachment {
                         id,
                         source_scene: source.scene,
                         produced_frame: frame,
-                    },
-                ));
+                    });
+                }
                 let dirty = cap.refresh || cap.applied != version;
                 let allowance = MAX_VERTICES
                     .saturating_sub(vertices)

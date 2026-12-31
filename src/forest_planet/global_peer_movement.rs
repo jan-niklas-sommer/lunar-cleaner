@@ -329,7 +329,9 @@ fn valid_pose(
     {
         return false;
     }
-    let Some(floor) = support.support_radius(terrain, direction) else {
+    let Some(floor) = support.support_radius_for_foot(
+        terrain, direction, foot.length(), SUPPORT_EPS_M,
+    ) else {
         return false;
     };
     if !floor.is_finite()
@@ -338,7 +340,10 @@ fn valid_pose(
     {
         return false;
     }
-    !support.blocked(foot) && !obstacle(foot, settings.body(movement.crouched()))
+    // Exactly the same stationary collision and actual stance height used by
+    // authoritative swept movement, including paid structures and arches.
+    let height = settings.body(movement.crouched());
+    !support.movement_blocked(foot, foot, height, 0.) && !obstacle(foot, height)
 }
 
 fn spawn_on_support(
@@ -534,18 +539,14 @@ impl GlobalPeerMovement {
             return Err(PeerMovementError::Capacity);
         }
         let retained = old.and_then(|p| {
-            let m = spawn_on_support(
-                p.checkpoint.spawn,
-                terrain,
-                support,
+            let m = GlobalMovement::new_at_retained_support(
+                terrain, support, p.checkpoint.spawn.direction,
+                p.checkpoint.spawn.heading, p.checkpoint.spawn.pitch,
+                p.checkpoint.foot_radius_m, REJOIN_SUPPORT_TOLERANCE_M,
                 &self.settings,
-                |foot, h| obstacle(authenticated, foot, h),
-            )?;
-            // Do not snap an old indoor/raised floor checkpoint down to Earth
-            // if resident geometry has since been replaced or evicted.
-            ((m.foot_body().length() - p.checkpoint.foot_radius_m).abs()
-                <= REJOIN_SUPPORT_TOLERANCE_M)
-                .then_some(m)
+            ).ok()?;
+            valid_pose(m, terrain, support, &self.settings,
+                |foot,h| obstacle(authenticated,foot,h)).then_some(m)
         });
         let (movement, source) = if let Some(m) = retained {
             (m, SpawnSource::RetainedGroundedCheckpoint)
@@ -845,6 +846,14 @@ impl GlobalPeerMovement {
                     && terrain
                         .sample(state.movement.direction())
                         .is_some_and(|s| s.water == WaterKind::Dry)
+                    // Retained checkpoints do not encode stance. A valid
+                    // crouched aim under a low arch must not replace the last
+                    // checkpoint whose actual body can stand on restore.
+                    && (!state.movement.crouched() || {
+                        let foot = state.movement.foot_body();
+                        !support.movement_blocked(foot, foot, self.settings.stand_body_m, 0.)
+                            && !obstacle(binding, foot, foot, self.settings.stand_body_m)
+                    })
                 {
                     slot.checkpoint = Checkpoint::from_grounded(state.movement);
                 }

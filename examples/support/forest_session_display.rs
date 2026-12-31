@@ -56,16 +56,20 @@ impl Default for FramePacer{fn default()->Self{Self{cap:FrameCap::Unlimited,last
 impl FramePacer{
     fn select(&mut self,cap:FrameCap){if cap.valid()&&self.cap!=cap{
         self.cap=cap;self.last=None;self.measurement_start=None;self.frames=0;self.measured=None;}}
+    fn remaining(cap:FrameCap,last:Option<Instant>,now:Instant)->Option<Duration>{
+        let interval=Duration::from_secs_f64(1.0/f64::from(cap.fps()?));
+        interval.checked_sub(now.saturating_duration_since(last?)).filter(|d|!d.is_zero())
+    }
     fn step(&mut self,focused:bool){
-        if !focused{self.last=None;self.measurement_start=None;self.frames=0;self.measured=None;return;}
-        if let (Some(last),Some(fps))=(self.last,self.cap.fps()){
-            // Real app frame cap, not reactive event-loop interval or busy
-            // wait. TimeSystems samples after sleeping; gameplay dt remains real.
-            if let Some(wait)=Duration::from_secs_f64(1.0/f64::from(fps)).checked_sub(last.elapsed()){
-                if !wait.is_zero(){std::thread::sleep(wait);}
-            }
+        // Winit may continue driving the event loop in the background.
+        // Honor the same cap on every actual frame, even when unfocused.
+        if let Some(wait)=Self::remaining(self.cap,self.last,Instant::now()){
+            std::thread::sleep(wait);
         }
         let now=Instant::now();self.last=Some(now);
+        // Keep the cadence label scoped to foreground measurements, not
+        // the limiter itself. TimeSystems samples after the sleep.
+        if !focused{self.measurement_start=None;self.frames=0;self.measured=None;return;}
         let start=*self.measurement_start.get_or_insert(now);
         let duration=now.duration_since(start);
         if duration>=Duration::from_secs(1){
@@ -125,6 +129,7 @@ fn native_resolution(v:VideoMode)->DisplayResolution{
 }
 fn monitor_catalog(world:&mut World,os:Option<&OsRead>,desktop:&mut BTreeMap<String,Desktop>,
     frozen_desktops:&BTreeSet<String>,cache:&mut BTreeMap<Entity,CachedModes>)->Vec<NativeMonitor>{
+    let split=world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.bridge.local_split_selected());
     let handles={
         let mut query=world.query::<(Entity,Ref<Monitor>)>();
         let rows=query.iter(world).take(MAX_MONITORS+1).map(|(e,m)|{
@@ -168,6 +173,7 @@ fn monitor_catalog(world:&mut World,os:Option<&OsRead>,desktop:&mut BTreeMap<Str
         if !DisplayResolution::windowed(desk.size.x,desk.size.y).valid(DisplayMode::Borderless){return None;}
         let scale=handle.scale_factor();
         if !scale.is_finite()||scale<=0.{return None;}
+        let split_usable=|r:DisplayResolution|!split||split_extent_usable(r.width,r.height,scale);
         let mut windowed=BTreeSet::new();
         // Windowed presets leave space for system decorations/taskbar. A
         // manually resized actual safe window is also a valid rollback source.
@@ -179,7 +185,7 @@ fn monitor_catalog(world:&mut World,os:Option<&OsRead>,desktop:&mut BTreeMap<Str
         for &(w,h) in PRESETS{let r=DisplayResolution::windowed(w,h);if allowed_windowed(r){windowed.insert(r);}}
         if let Some(o)=os.filter(|o|o.monitor==handle&&o.mode==DisplayMode::Windowed){
             if o.resolution.width<=desk.size.x&&o.resolution.height<=desk.size.y
-                &&o.resolution.valid(DisplayMode::Windowed){windowed.insert(o.resolution);}
+                &&o.resolution.valid(DisplayMode::Windowed)&&split_usable(o.resolution){windowed.insert(o.resolution);}
         }
         let refresh_cache=cache.get(&entity).is_none_or(|c|c.component_tick!=tick||c.key!=key
             ||c.size!=current_size||c.refresh!=refresh);
@@ -208,9 +214,10 @@ fn monitor_catalog(world:&mut World,os:Option<&OsRead>,desktop:&mut BTreeMap<Str
         }else if poll_refresh{
             if let Some(entry)=cache.get_mut(&entity){entry.polled=now;}
         }
-        let exact=cache.get(&entity)?.exact.clone();
+        let exact=cache.get(&entity)?.exact.iter().copied().filter(|r|split_usable(*r)).collect();
         Some(NativeMonitor{entity,public:DisplayMonitor{index:index as u16,key,name:clean_name(&handle),
             width:desk.size.x,height:desk.size.y,refresh_millihertz:desk.refresh,
+            borderless_available:split_usable(DisplayResolution::windowed(desk.size.x,desk.size.y)),
             windowed_modes:windowed.into_iter().collect(),exclusive_modes:exact},handle})
     }).collect()
 }
@@ -230,8 +237,15 @@ fn read_render(world:&World)->Option<RenderRead>{
 fn display_window(world:&mut World)->Option<Entity>{
     let mut query=world.query_filtered::<Entity,(With<Window>,With<PrimaryWindow>)>();query.single(world).ok()
 }
+fn split_extent_usable(width:u32,height:u32,scale:f64)->bool{
+    scale.is_finite()&&scale>0.&&width>=640&&height>=480&&f64::from(width)/scale>=640.&&f64::from(height)/scale>=480.
+}
 fn apply_window(world:&mut World,catalog:&[NativeMonitor],s:&DisplaySettings)->Result<(),String>{
     let m=catalog.iter().find(|m|m.public.index==s.monitor_index&&m.public.key==s.monitor_key).ok_or("selection monitor disappeared")?;
+    if world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.bridge.local_split_selected())
+        &&!split_extent_usable(s.width,s.height,m.handle.scale_factor()){
+        return Err("Local split needs at least 640x480 logical screen pixels".into());
+    }
     let entity=display_window(world).ok_or("primary display unavailable")?;
     let monitor=MonitorSelection::Entity(m.entity);
     let r=s.resolution();
@@ -600,6 +614,27 @@ mod tests{
         assert!(!tx.observe(Some(&s),Some(RenderRead{present:PresentMode::AutoNoVsync,..fresh}),now+STABLE));
         assert_eq!(tx.seconds_left(now+APPLY_TIMEOUT),0);
         assert!(tx.timed_out(now+APPLY_TIMEOUT));
+    }
+    #[test]
+    fn split_display_rejects_small_logical_view_even_with_valid_physical_mode(){
+        assert!(!split_extent_usable(800,600,1.5));
+        assert!(split_extent_usable(960,720,1.5));
+        assert!(!split_extent_usable(1920,1080,f64::NAN));
+    }
+    #[test]
+    fn background_pacer_keeps_single_interval_but_not_foreground_cadence(){
+        let now=Instant::now();
+        let mut pacer=FramePacer::default();
+        pacer.select(FrameCap::Fps30);
+        assert!(FramePacer::remaining(pacer.cap,Some(now),now).is_some());
+        assert!(FramePacer::remaining(FrameCap::Unlimited,Some(now),now).is_none());
+        // A genuine unfocused frame after the deadline need not actually sleep.
+        pacer.last=now.checked_sub(Duration::from_secs(1));
+        pacer.measurement_start=Some(now);pacer.measured=Some(30.);
+        pacer.step(false);
+        assert!(pacer.last.is_some());
+        assert!(pacer.measured.is_none()&&pacer.measurement_start.is_none());
+        assert!(FramePacer::remaining(pacer.cap,pacer.last,pacer.last.unwrap()).is_some());
     }
     #[test]
     fn idle_read_can_sleep_but_never_skips_devices_ui_or_commands(){

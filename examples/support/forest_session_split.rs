@@ -147,9 +147,12 @@ pub(super) fn queue_current(world:&mut World,p:&mut NativeSessionPlay,dt:f64,rea
     }
     if p.bridge.local_partner_binding().is_some(){
         let frame=native_split_input::take_partner_frame(world,p).unwrap_or(RuntimeInput{controls_enabled:false,..default()});
-        let input=if ready&&peer_ready&&connected&&p.bridge.local_partner_controls_ready()
-            &&membership!=Some(Leave){frame}else{RuntimeInput{controls_enabled:false,..default()}};
-        p.controls.queue_local_partner_input(&p.bridge,input,dt,ready&&peer_ready&&connected&&membership!=Some(Leave))?;
+        let visible_pair=native_split_camera::ready_for_input(world,p);
+        if !visible_pair{native_split_input::invalidate_visual(world);}
+        let actionable=ready&&peer_ready&&connected&&p.bridge.local_partner_controls_ready()
+            &&visible_pair&&membership!=Some(Leave);
+        let input=if actionable{frame}else{RuntimeInput{controls_enabled:false,..default()}};
+        p.controls.queue_local_partner_input(&p.bridge,input,dt,actionable)?;
     }
     Ok(())
 }
@@ -188,10 +191,11 @@ pub(super) fn sync_camera(world:&mut World){
         let hud=p.controls.hud(&p.bridge).ok()?;
         let actor=world.get_resource::<native_split_input::NativeSplitInput>()?;
         let ready=partner_scene_ready(world,p)&&p.bridge.local_partner_controls_ready()&&actor.partner_connected();
-        Some((pose,hud.confirmed_local_pose,tool,hud.confirmed_balance?,hud.confirmed_area_m2?,actor.partner_paused(),ready))
+        Some((p.bridge.extended_world_identity()?,p.bridge.local_partner_binding()?,p.bridge.source_sequence()?,
+            pose,hud.confirmed_local_pose,tool,hud.confirmed_balance?,hud.confirmed_area_m2?,actor.partner_paused(),ready))
     })();
-    let view=data.as_ref().map(|(pose,host_pose,name,balance,area,paused,ready)|native_split_camera::SplitPartnerView{
-        pose:*pose,host_pose:*host_pose,tool_name:name,shared_balance:*balance,shared_area_m2:*area,paused:*paused,controls_ready:*ready,
+    let view=data.as_ref().map(|(identity,binding,source,pose,host_pose,name,balance,area,paused,ready)|native_split_camera::SplitPartnerView{
+        identity:*identity,binding:*binding,source:*source,pose:*pose,host_pose:*host_pose,tool_name:name,shared_balance:*balance,shared_area_m2:*area,paused:*paused,controls_ready:*ready,
     });
     if view.is_none(){
         native_split_camera::clear(world);

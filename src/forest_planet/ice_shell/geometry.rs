@@ -315,16 +315,13 @@ impl Skin {
     /// the identical edge too. The box is broad phase only. ALL coverage
     /// (including that of the new samples) is read from the canonical marks.
     fn refine(&mut self, scale: Vec3, changed: &[&ObjectMarkEntry]) {
+        if changed.is_empty(){return;}
+        let tree=super::super::MarkTree::from_marks(changed.iter().copied());
         for _ in 0..10 {
             let mut selected = HashMap::<_, Option<u32>>::new();
             for t in &self.tris {
                 let p = t.map(|i| self.vertices[i as usize].rest() * scale);
-                let mut detail = f32::INFINITY;
-                for m in changed {
-                    if super::super::overlaps(p, m) {
-                        detail = detail.min((m.radius_m * 0.25).min(super::super::DETAIL_M));
-                    }
-                }
+                let detail=tree.min_detail(p);
                 if !detail.is_finite() {
                     continue;
                 }

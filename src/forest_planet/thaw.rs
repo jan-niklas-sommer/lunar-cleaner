@@ -484,6 +484,111 @@ impl FrostSurface {
     pub fn frost_at(&self, direction: DVec3) -> Option<u8> {
         self.frost_cell(self.cell_at(direction)?)
     }
+    /// Next cube-chart boundary along a straight body-space ray. Uniform cold
+    /// or clear tiles may be traversed as units; mixed tiles stop at the actual
+    /// scalar cell edge. Chart ratios yield exact planes through body origin.
+    /// Caller probes just on the forward side of a boundary.
+    pub(crate) fn heat_ray_span(&self,origin:DVec3,dir:DVec3,t:f64,stop:f64)->Option<(u8,f64)>{
+        if !origin.is_finite()||!dir.is_finite()||!t.is_finite()||!stop.is_finite()||t<0.||stop<t{return None}
+        let p=origin+dir*t;let cell=self.cell_at(p)?;
+        let (key,_)=self.tile_index(cell);
+        let state=self.tiles.get(&key);
+        let span=if matches!(state,Some(FrostTileState::Mixed(_))){1}else{self.tile_edge()};
+        let value=self.frost_cell(cell)?;
+        let ix=cell.x/span*span;let iy=cell.y/span*span;
+        let chart=|v:DVec3|match cell.face{
+            FrostFace::PosX=>(v.x,-v.z,v.y), FrostFace::NegX=>(-v.x,v.z,v.y),
+            FrostFace::PosY=>(v.y,v.x,-v.z), FrostFace::NegY=>(-v.y,v.x,v.z),
+            FrostFace::PosZ=>(v.z,v.x,v.y), FrostFace::NegZ=>(-v.z,-v.x,v.y),
+        };
+        let(a,u,v)=chart(p);let(da,du,dv)=chart(dir);
+        if a<=0.||!a.is_finite(){return None}
+        let boundary=|num:f64,dnum:f64,g0:u32|->Option<f64>{
+            let motion=dnum*a-num*da;
+            if motion==0.{return Some(stop)}
+            let k=self.grid_uv(f64::from(if motion>0.{g0+span}else{g0}));
+            let velocity=dnum-k*da;
+            if velocity==0.{return Some(stop)}
+            let dt=-(num-k*a)/velocity;
+            if !dt.is_finite(){return None}
+            // A rounded chart tie may already be on the outgoing side.
+            Some((t+dt.max(0.)).min(stop))
+        };
+        let end=boundary(u,du,ix)?.min(boundary(v,dv,iy)?);
+        if end<stop{
+            // A corner grazing ray may cross two adjacent chart-cell
+            // boundaries less than the caller's forward probe apart. Check
+            // the nearest *fine* grid plane on both axes at the exit,
+            // even when the current span is a uniform tile. Fail closed if
+            // the ordering cannot be resolved within the numerical guard.
+            // These planes include the shared face edge at u/v=±1.
+            let (major,eu,ev)=chart(origin+dir*end);
+            if major<=0.||!major.is_finite(){return None}
+            let near_plane=|num:f64,dnum:f64|{
+                let index=((num/major+1.)*0.5*f64::from(self.face_resolution)).round()
+                    .clamp(0.,f64::from(self.face_resolution));
+                let b=self.grid_uv(index);
+                let vel=dnum-b*da;
+                vel!=0.&&(-(num-b*major)/vel).abs()<=2e-8
+            };
+            if near_plane(eu,du)&&near_plane(ev,dv){return None}
+        }
+        Some((value,end))
+    }
+
+    /// Same canonical cap and scalar availability rule as the actual budgeted
+    /// mutation, without mutating state or allocating the full candidate list.
+    /// A clear centre is not an exhausted footprint. Conservative failures
+    /// are rejected, not treated as either free heat or an eligible miss.
+    pub fn cap_has_thawable(&self,center:DVec3,radius_m:f64)->Result<bool,String>{
+        let center=unit(center).ok_or("invalid brush direction")?;
+        if !radius_m.is_finite()||radius_m<=0.{return Err("invalid brush radius".into())}
+        let chord=2.*((radius_m/self.radius_m).min(std::f64::consts::PI)*0.5).sin();
+        if self.partial_cache.as_ref().is_some_and(|c|c.matches(center,chord)&&c.exhausted){return Ok(false)}
+        let center_cell=self.cell_at(center).ok_or("invalid centre cell")?;
+        let from=self.frost_cell(center_cell).ok_or("invalid centre frost")?;
+        if from>0&&from>FULL_FROST-self.coverage_steps(center_cell,center,chord){return Ok(true)}
+        let(mut nodes,mut cells)=(MAX_COMPACT_BRUSH_NODES,MAX_FINE_SCAN_CELLS);
+        for face in FrostFace::ALL{
+            if self.query_cold_cap(face,0,0,self.face_resolution,center,chord,&mut nodes,&mut cells)?{return Ok(true)}
+        }
+        Ok(false)
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn query_cold_cap(&self,face:FrostFace,x:u32,y:u32,size:u32,center:DVec3,chord:f64,
+        nodes:&mut usize,cells:&mut usize)->Result<bool,String>{
+        *nodes=nodes.checked_sub(1).ok_or("cold footprint node work limit")?;
+        let middle=face.direction(self.grid_uv(f64::from(x)+f64::from(size)*0.5),
+            self.grid_uv(f64::from(y)+f64::from(size)*0.5));
+        let d=middle.distance(center);
+        let bound=2.0_f64.sqrt()*f64::from(size)/f64::from(self.face_resolution);
+        if d>chord+bound+1e-14{return Ok(false)}
+        let edge=self.tile_edge();let square=ClearSquare{face,x:x/edge,y:y/edge,span:size/edge};
+        let clear=self.tiles.compact_covers_square(square);
+        if clear==Some(true){return Ok(false)}
+        let full=d+bound<=chord+1e-14||chord>=2.;
+        // In the compact store every non-clear tile has positive actual
+        // scalar (canonical mixed rows exclude all-zero). A wholly covered
+        // subtree not covered by its clear runs proves at least one such tile.
+        if full&&clear==Some(false){return Ok(true)}
+        if size==edge{
+            let key=FrostTileKey{face,x:x/edge,y:y/edge};
+            if matches!(self.tiles.get(&key),Some(FrostTileState::Clear)){return Ok(false)}
+            if full{return Ok(true)}
+            for cy in y..y+edge{for cx in x..x+edge{
+                *cells=cells.checked_sub(1).ok_or("cold footprint cell work limit")?;
+                let cell=FrostCell{face,x:cx,y:cy};
+                let from=self.frost_cell(cell).ok_or("invalid cold footprint cell")?;
+                if from>0&&from>FULL_FROST-self.coverage_steps(cell,center,chord){return Ok(true)}
+            }}
+            return Ok(false)
+        }
+        let half=size/2;
+        for(dx,dy)in [(0,0),(half,0),(0,half),(half,half)]{
+            if self.query_cold_cap(face,x+dx,y+dy,half,center,chord,nodes,cells)?{return Ok(true)}
+        }
+        Ok(false)
+    }
     fn mark_changed<const WITNESS: bool>(
         &self,
         key: FrostTileKey,
@@ -1557,6 +1662,35 @@ mod tests {
             (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0),
             "{a} != {b}"
         );
+    }
+    #[test]
+    fn actual_broad_cap_remains_eligible_after_centre_clears(){
+        let mut f=FrostSurface::new_compact(2000.,FINE_FACE_RESOLUTION).unwrap();
+        let d=DVec3::Y;
+        let r=0.25;
+        assert!(f.cap_has_thawable(d,r).unwrap());
+        let first=f.apply_budgeted_disc(d,r,0.02).unwrap();
+        assert!(first.newly_thawed_m2>0.);assert_eq!(f.frost_at(d),Some(0));
+        assert!(f.cap_has_thawable(d,r).unwrap());
+        let mut sum=first.newly_thawed_m2;
+        for _ in 0..64{
+            if !f.cap_has_thawable(d,r).unwrap(){break}
+            let next=f.apply_budgeted_disc(d,r,0.02).unwrap();
+            assert!(next.newly_thawed_m2>0.);sum+=next.newly_thawed_m2;
+        }
+        assert!(!f.cap_has_thawable(d,r).unwrap());
+        assert_eq!(f.apply_budgeted_disc(d,r,0.02).unwrap().newly_thawed_m2,0.);
+        close(f.thawed_area_m2(),sum);
+    }
+    #[test]
+    fn chart_corner_between_forward_probes_is_not_guessed_clear(){
+        let f=FrostSurface::new_compact(6250.,LARGE_FACE_RESOLUTION).unwrap();
+        let p=DVec3::new(-0.02,-0.020000001,6250.);
+        // At PosZ this crosses two actual tile/face-grid lines less than a
+        // nanometre apart. It must not skip the potentially cold corner.
+        assert!(f.heat_ray_span(p,DVec3::new(1.,1.,0.).normalize(),0.,0.1).is_none());
+        let (v,t)=f.heat_ray_span(p,DVec3::X,0.,0.1).unwrap();
+        assert_eq!(v,FULL_FROST);assert!((t-0.02).abs()<1e-8);
     }
     #[test]
     fn spherical_area_and_ownership() {

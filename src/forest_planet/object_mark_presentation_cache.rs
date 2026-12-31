@@ -63,6 +63,49 @@ impl ConfirmedObjectFrostRead for FrameMarks<'_> {
 
 pub(crate) type Versions = BTreeMap<DecorId, ObjectPresentationStamp>;
 
+/// Shared frame reader already retains the one complete suffix. Downstream
+/// coat owners only need the stable changed row indices, not a second copy
+/// of the world ledger. None requires a genuine baseline diff.
+pub(crate) type ChangedRows = BTreeMap<DecorId, Vec<usize>>;
+pub(crate) fn changed_rows(
+    source:&dyn ConfirmedObjectFrostRead, previous:Option<ObjectPresentationStamp>,
+    stamp:ObjectPresentationStamp,
+)->Option<ChangedRows> {
+    let old=previous?;
+    if old==stamp{return Some(ChangedRows::new());}
+    if stamp.replaces(old)||stamp.revision<=old.revision{return None;}
+    let mut changed=ChangedRows::new();
+    let mut count=0usize;
+    let mut overflow=false;
+    let end=source.visit_mark_deltas_since(old.revision,&mut |i,m|{
+        if count>=FRAME_CACHE_CAP {overflow=true;return;}
+        count+=1;
+        changed.entry(m.id).or_default().push(i);
+    });
+    if overflow||end!=Some(stamp.revision)||source.presentation_stamp()!=Some(stamp){return None;}
+    for rows in changed.values_mut(){rows.sort_unstable();rows.dedup();}
+    Some(changed)
+}
+
+/// Validate stable indexed appends before applying a suffix. A missing
+/// append, shrink or index beyond the actual group uses a complete diff.
+pub(crate) fn exact_group_indices(applied:&[ObjectMarkEntry], entries:&[ObjectMarkEntry],
+    indices:&[usize])->bool {
+    if applied.len()>entries.len(){return false;}
+    let mut next=applied.len();
+    let mut previous=None;
+    for &i in indices{
+        if previous.is_some_and(|p|p>=i)||i>=entries.len(){return false;}
+        if i>=applied.len(){
+            if i!=next{return false;}
+            next+=1;
+        }
+        previous=Some(i);
+    }
+    next==entries.len()
+}
+
+
 /// Every accepted append/growth is addressed by its original stable row index.
 /// Validate an unexpected gap by doing an actual full read, not by using a
 /// partial projection. A false result must cause the owner to clear its state.
@@ -167,4 +210,21 @@ mod tests {
             assert_eq!(rows.len(),1);assert_eq!(rows[&a.id],vec![a.clone()]);assert_eq!(other,vers);assert_eq!(source.scans.get(),1);
         }
     }
+    #[test]
+    fn coat_suffix_deduplicates_growth_and_rejects_missing_append_or_shrink() {
+        let a=row(1,1.,1.);let grown=row(1,1.,2.);let b=row(1,2.,0.4);
+        let source=Reader{full:vec![grown.clone(),b.clone()],
+            changes:Some(vec![(0,a.clone()),(1,b.clone()),(0,grown.clone())]),
+            scans:Cell::new(0),suffixes:Cell::new(0)};
+        let frame=FrameMarks::new(&source);
+        let map=changed_rows(&frame,Some(stamp(2)),stamp(5)).unwrap();
+        assert_eq!(map[&a.id],vec![0,1]);
+        assert!(exact_group_indices(&[a.clone()],&[grown.clone(),b.clone()],&map[&a.id]));
+        assert!(!exact_group_indices(&[a.clone()],&[grown.clone(),b.clone()],&[0]));
+        assert!(!exact_group_indices(&[a.clone()],&[grown.clone(),b.clone()],&[1,1]));
+        assert!(!exact_group_indices(&[a,b],&[grown],&[0]));
+        assert!(changed_rows(&frame,None,stamp(5)).is_none());
+        assert_eq!(source.scans.get(),0);assert_eq!(source.suffixes.get(),1);
+    }
+
 }

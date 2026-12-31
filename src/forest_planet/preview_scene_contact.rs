@@ -15,6 +15,16 @@ use bevy::{
     shape::{Aabb3d, Ray3d},
 };
 
+/// Preserve Bevy's change ticks on repeated identical presentation writes.
+/// Still repair an externally absent or changed component.
+pub(crate) fn set_component_if_changed<T:Component+PartialEq>(
+    entity:&mut bevy::ecs::world::EntityWorldMut<'_>,value:T,
+)->bool{
+    if entity.get::<T>()==Some(&value){return false;}
+    entity.insert(value);
+    true
+}
+
 /// Insert directly on the actual Mesh3d entity after asset classification.
 /// Ancestor names are deliberately not inferred here. A SnowSurface ID belongs
 /// to the local authored patch, never a whole house or opposite wall.
@@ -77,6 +87,43 @@ pub enum SceneContactError {
     WorkLimit,
 }
 
+/// Only installed by the native frost owner on its private generated mesh.
+/// The paired generation is revoked before each in-place geometry edit. It
+/// is not inferred from arbitrary ECS AABBs or authored shared GLB handles.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ContactGeometryEpoch { mesh:AssetId<Mesh>, epoch:u64 }
+#[derive(Component, Clone, Copy)]
+pub(crate) struct PublishedContactBounds {
+    token:ContactGeometryEpoch,
+    allocation:usize,
+    positions:usize,
+    indices:usize,
+    live:Aabb,
+    published:Aabb,
+}
+impl PublishedContactBounds {
+    /// One actual immutable geometry publication. Native private mesh owners
+    /// must revoke and reissue after edits. This is not a hot-reload proof for
+    /// arbitrary shared assets; those always use the exact live scan.
+    pub(crate) fn capture(id:AssetId<Mesh>,mesh:&Mesh,epoch:u64,published:Aabb)
+        ->Option<(ContactGeometryEpoch,Self)>{
+        if epoch==0||mesh.primitive_topology()!=PrimitiveTopology::TriangleList{return None;}
+        let VertexAttributeValues::Float32x3(p)=mesh.try_attribute(Mesh::ATTRIBUTE_POSITION).ok()? else{return None;};
+        let indices=mesh.try_indices_option().ok()?.map_or(p.len(),|i|i.len());
+        let live=live_bounds(mesh)?;
+        if !live.center.is_finite()||!live.half_extents.is_finite(){return None;}
+        let token=ContactGeometryEpoch{mesh:id,epoch};
+        Some((token,Self{token,allocation:p.as_ptr() as usize,positions:p.len(),indices,live,published}))
+    }
+    fn current(&self,id:AssetId<Mesh>,mesh:&Mesh,epoch:Option<&ContactGeometryEpoch>,aabb:Option<&Aabb>)->Option<Aabb>{
+        if self.token.mesh!=id||epoch!=Some(&self.token)||aabb!=Some(&self.published)
+            ||mesh.primitive_topology()!=PrimitiveTopology::TriangleList{return None;}
+        let VertexAttributeValues::Float32x3(p)=mesh.try_attribute(Mesh::ATTRIBUTE_POSITION).ok()? else{return None;};
+        let indices=mesh.try_indices_option().ok()?.map_or(p.len(),|i|i.len());
+        (p.as_ptr() as usize==self.allocation&&p.len()==self.positions&&indices==self.indices).then_some(self.live)
+    }
+}
+
 #[derive(SystemParam)]
 pub struct SceneContactQuery<'w, 's> {
     meshes: Res<'w, Assets<Mesh>>,
@@ -91,6 +138,8 @@ pub struct SceneContactQuery<'w, 's> {
             Option<&'static Aabb>,
             &'static SceneContactTag,
             Option<&'static TreeSurface>,
+            Option<&'static PublishedContactBounds>,
+            Option<&'static ContactGeometryEpoch>,
         ),
     >,
 }
@@ -140,7 +189,11 @@ impl SceneContactQuery<'_, '_> {
         );
         let mut budget = MAX_CONTACT_TRIANGLES;
         let mut hits = Vec::new();
-        for (entity, mesh3d, global, visibility, aabb, tag, tree) in &self.tagged {
+        // Shared authored GLBs without an exclusive publisher witness can
+        // still reuse the exact scan for this immutable Assets borrow only.
+        // Never carry this memo across ray calls or mesh mutation.
+        let mut current_bounds=std::collections::HashMap::<AssetId<Mesh>,Option<Aabb>>::new();
+        for (entity, mesh3d, global, visibility, aabb, tag, tree, proof, epoch) in &self.tagged {
             if !include(entity) {continue;}
             let Some(kind) = tag.kind() else {
                 continue;
@@ -170,7 +223,11 @@ impl SceneContactQuery<'_, '_> {
             // extrusion. Do not scan every distant crown on each aim query.
             let cap = matches!(tree, Some(TreeSurface::Caps(_)));
             let bounds = if dynamic && !cap {
-                current_mesh.and_then(live_bounds)
+                current_mesh.and_then(|mesh|{
+                    let id=mesh3d.0.id();
+                    proof.and_then(|p|p.current(id,mesh,epoch,aabb))
+                        .or_else(||*current_bounds.entry(id).or_insert_with(||live_bounds(mesh)))
+                })
             } else {
                 aabb.copied()
                     .or_else(|| current_mesh.and_then(MeshAabb::get_aabb))
@@ -650,5 +707,42 @@ mod tests {
             ),
             Err(MeshContactError::WorkLimit)
         );
+    }
+}
+
+#[cfg(test)]
+mod publisher_bounds_tests {
+    use super::*;
+    #[test]
+    fn published_bounds_require_matching_private_mesh_epoch_shape_and_ecs_bounds() {
+        let mut assets=Assets::<Mesh>::default();
+        let handle=assets.add(Mesh::from(Cuboid::new(1.,2.,3.)));
+        let another=assets.add(Mesh::from(Cuboid::new(1.,2.,3.)));
+        let mesh=assets.get(&handle).unwrap();
+        let bounds=live_bounds(mesh).unwrap();
+        let (epoch,proof)=PublishedContactBounds::capture(handle.id(),mesh,1,bounds).unwrap();
+        assert_eq!(proof.current(handle.id(),mesh,Some(&epoch),Some(&bounds)),Some(bounds));
+        assert!(proof.current(handle.id(),mesh,None,Some(&bounds)).is_none());
+        assert!(proof.current(another.id(),assets.get(&another).unwrap(),Some(&epoch),Some(&bounds)).is_none());
+        let next=ContactGeometryEpoch{mesh:handle.id(),epoch:2};
+        assert!(proof.current(handle.id(),mesh,Some(&next),Some(&bounds)).is_none());
+        let stale=Aabb::from_min_max(Vec3::splat(-0.1),Vec3::splat(0.1));
+        assert!(proof.current(handle.id(),mesh,Some(&epoch),Some(&stale)).is_none());
+    }
+    #[derive(Component,PartialEq)]
+    struct Probe(u32);
+    #[test]
+    fn equal_component_write_preserves_change_tick_and_repairs_missing_data() {
+        let mut w=World::new();
+        let e=w.spawn(Probe(1)).id();
+        let original=w.entity(e).get_ref::<Probe>().unwrap().last_changed();
+        w.increment_change_tick();
+        assert!(!set_component_if_changed(&mut w.entity_mut(e),Probe(1)));
+        assert_eq!(w.entity(e).get_ref::<Probe>().unwrap().last_changed(),original);
+        assert!(set_component_if_changed(&mut w.entity_mut(e),Probe(2)));
+        assert_ne!(w.entity(e).get_ref::<Probe>().unwrap().last_changed(),original);
+        w.entity_mut(e).remove::<Probe>();
+        assert!(set_component_if_changed(&mut w.entity_mut(e),Probe(2)));
+        assert_eq!(w.get::<Probe>(e).unwrap().0,2);
     }
 }

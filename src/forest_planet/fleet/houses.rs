@@ -107,7 +107,10 @@ impl Scene<'_, '_, '_> {
             .ray(origin, dir, reach)
             .ok_or("Ungültige Strahlrichtung")?;
         let limit = f64::from(ray.reach_m()).min(reach);
-        let ground = crate::global_heat::first_ground_contact(
+        if !crate::global_heat::heat_origin_clear(&self.view.terrain,play.frost(),SNOW_M,origin)?{
+            return Ok(Pick{ray,witness:GroundWitness::Unknown,hit:Hit::End(origin)})
+        }
+        let ground = crate::global_heat::first_ground_contact_checked(
             &self.view.terrain,
             play.frost(),
             SNOW_M,
@@ -115,7 +118,7 @@ impl Scene<'_, '_, '_> {
             dir,
             limit,
             None,
-        );
+        )?;
         let witness = ground.map_or(GroundWitness::Miss, |g| GroundWitness::Hit {
             distance_m: g.distance_m,
             body_point: g.point,
@@ -130,11 +133,11 @@ impl Scene<'_, '_, '_> {
                     .terrain
                     .sample(g.direction)
                     .ok_or("Bodenprobe fehlt")?;
-                if s.water == terrain::WaterKind::Lake {
-                    Hit::End(g.point)
-                } else {
-                    Hit::Ground(g.point, s.normal)
-                }
+                if s.water==terrain::WaterKind::Lake{
+                    if self.view.terrain.selected_planet_recipe().is_some(){
+                        Hit::Ground(g.point,g.direction) // real selected lake frost normal
+                    }else{Hit::End(g.point)}
+                }else{Hit::Ground(g.point,s.normal)}
             }
             ObjectContactOutcome::Object(h)
                 if matches!(
@@ -473,8 +476,11 @@ impl Scene<'_, '_, '_> {
                 return None;
             }
             let s = self.view.terrain.sample(dir)?;
-            (s.water != terrain::WaterKind::Lake)
-                .then(|| drive::surface(self.view, play.frost(), dir))
+            if s.water==terrain::WaterKind::Lake{
+                if self.view.terrain.selected_planet_recipe().is_none(){return None}
+                let base=self.view.terrain.frost_support_radius_m(dir)?;
+                Some(dir*(base+SNOW_M*f64::from(play.frost().frost_at(dir)?)/255.))
+            }else{Some(drive::surface(self.view,play.frost(),dir))}
         });
         tracker.select(goal, None, head, shot);
     }

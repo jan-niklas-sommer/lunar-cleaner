@@ -256,6 +256,15 @@ impl ForestTerrain {
         Some(self.radius_m + self.elevation_unit(dir))
     }
 
+    /// One selected-world frost cell lives at the visible water surface over a
+    /// submerged bed, on actual earth elsewhere. This is thermal support only,
+    /// never terrain collision, swimming support or a different paid raster.
+    /// Historical unselected worlds retain original bed-frost semantics.
+    pub fn frost_support_radius_m(&self,direction:DVec3)->Option<f64>{
+        let ground=self.ground_radius_m(direction)?;
+        Some(if self.selected_recipe.is_some(){ground.max(self.radius_m+self.settings.lake_level_m)}else{ground})
+    }
+
     pub fn ground_position(&self, direction: DVec3) -> Option<DVec3> {
         let dir = unit(direction)?;
         Some(self.position_unit(dir))

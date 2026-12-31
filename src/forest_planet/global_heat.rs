@@ -11,7 +11,7 @@ use bevy::math::DVec3;
 // Numerical sampling, not game balancing. Same 12 mm step as local terrain
 // picking; refinement returns the first sampled outside-to-inside crossing.
 const TERRAIN_STEP_M: f64 = 0.012;
-const MAX_TERRAIN_SAMPLES: usize = 5000;
+const MAX_THERMAL_TRACE_M:f64=160.; // actual longest frozen vehicle profile plus hull
 const REFINEMENT_STEPS: usize = 16;
 const CONTACT_TIE_M: f64 = 1e-4;
 
@@ -161,91 +161,95 @@ fn unit(p: DVec3) -> Option<DVec3> {
     Some((p / scale).normalize())
 }
 
-fn clearance(
-    terrain: &ForestTerrain,
-    frost: &FrostSurface,
-    thickness_m: f64,
-    p: DVec3,
-) -> Option<f64> {
-    let r = p.length();
-    let ground = terrain.ground_radius_m(p)?;
-    let snow = if thickness_m == 0. {
-        0.
-    } else {
-        thickness_m * f64::from(frost.frost_at(p)?) / 255.
-    };
-    let d = r - (ground + snow);
+fn clearance(terrain:&ForestTerrain,thickness_m:f64,p:DVec3,scalar:u8)->Option<f64>{
+    let d=p.length()-(terrain.frost_support_radius_m(p)?+thickness_m*f64::from(scalar)/255.);
     d.is_finite().then_some(d)
 }
+/// Actual thermal origin test, shared by hand/fleet arbitration. An
+/// embedded source is blocked (not a miss through ground/ice).
+pub(crate) fn heat_origin_clear(terrain:&ForestTerrain,frost:&FrostSurface,thickness_m:f64,origin:DVec3)->Result<bool,String>{
+    if terrain.radius_m().to_bits()!=frost.radius_m().to_bits()||!thickness_m.is_finite()
+        ||thickness_m<0.||!origin.is_finite(){return Err("invalid ground trace origin".into())}
+    let scalar=frost.frost_at(origin).ok_or("invalid initial frost sample")?;
+    Ok(clearance(terrain,thickness_m,origin,scalar).ok_or("invalid initial ground")?>0.)
+}
 
-/// Earliest ground contact within the actual configured reach. A trusted
-/// scene hit may truncate search; equal-distance solids win. Embedded
-/// cameras, invalid rays and unsupported long sweeps fail closed. This is
-/// the fixed earth sampler plus the authoritative scalar radial snow offset,
-/// not a guessed chunk mesh plane or a selected chart. A radial offset is the
-/// conservative envelope of normal extruded snow; the earth remains fixed.
-pub fn first_ground_contact(
-    terrain: &ForestTerrain,
-    frost: &FrostSurface,
-    thickness_m: f64,
-    origin: DVec3,
-    forward: DVec3,
-    reach_m: f64,
-    scene_blocker_m: Option<f64>,
-) -> Option<GroundContact> {
-    if terrain.radius_m().to_bits() != frost.radius_m().to_bits()
-        || !thickness_m.is_finite()
-        || thickness_m < 0.
-        || !origin.is_finite()
-        || !reach_m.is_finite()
-        || reach_m <= 0.
-    {
-        return None;
-    }
-    let ray = unit(forward)?;
-    let stop = match scene_blocker_m {
-        Some(d) if d.is_finite() && d >= 0. => reach_m.min((d - CONTACT_TIE_M).max(0.)),
-        Some(_) => return None,
-        None => reach_m,
+/// Bounded canonical trace, partitioned at true frost-grid boundaries. Smooth
+/// terrain still uses bounded 12mm samples within each interval. Errors mean
+/// unknown rather than clear; real object arbitration must not see an Err as
+/// permission to heat through unknown terrain.
+pub fn first_ground_contact_checked(
+    terrain:&ForestTerrain,frost:&FrostSurface,thickness_m:f64,origin:DVec3,forward:DVec3,
+    reach_m:f64,scene_blocker_m:Option<f64>,
+)->Result<Option<GroundContact>,String>{
+    if terrain.radius_m().to_bits()!=frost.radius_m().to_bits()||!thickness_m.is_finite()
+        ||thickness_m<0.||!origin.is_finite()||!reach_m.is_finite()||reach_m<=0.
+        ||reach_m>MAX_THERMAL_TRACE_M{return Err("invalid ground trace".into())}
+    let ray=unit(forward).ok_or("invalid ground trace direction")?;
+    let stop=match scene_blocker_m{
+        Some(d)if d.is_finite()&&d>=0.=>reach_m.min((d-CONTACT_TIE_M).max(0.)),
+        Some(_)=>return Err("invalid ground trace blocker".into()),
+        None=>reach_m,
     };
-    if stop <= 0.
-        || !(origin + ray * stop).is_finite()
-        || clearance(terrain, frost, thickness_m, origin)? <= 0.
-    {
-        return None;
+    if stop<=0.{return Ok(None)}
+    if !(origin+ray*stop).is_finite(){return Err("invalid ground trace end".into())}
+    if !heat_origin_clear(terrain,frost,thickness_m,origin)?{
+        return Err("blocked embedded thermal trace origin".into())
     }
-    let samples = (stop / TERRAIN_STEP_M).ceil() as usize;
-    if samples == 0 || samples > MAX_TERRAIN_SAMPLES {
-        return None;
-    }
-    let mut lo = 0.;
-    for i in 1..=samples {
-        let hi = if i == samples {
-            stop
-        } else {
-            i as f64 * TERRAIN_STEP_M
-        };
-        if clearance(terrain, frost, thickness_m, origin + ray * hi)? > 0. {
-            lo = hi;
-            continue;
-        }
-        let mut hi = hi;
-        for _ in 0..REFINEMENT_STEPS {
-            let mid = (lo + hi) * 0.5;
-            if clearance(terrain, frost, thickness_m, origin + ray * mid)? > 0. {
-                lo = mid;
-            } else {
-                hi = mid;
+    const FORWARD_GUARD_M:f64=1e-8;
+    const MAX_INTERVALS:usize=131_072;
+    let contact=|d:f64|->Result<Option<GroundContact>,String>{
+        let point=origin+ray*d;
+        let direction=unit(point).ok_or("invalid trace direction")?;
+        Ok(Some(GroundContact{point,direction,distance_m:d}))
+    };
+    let mut at=0.;let mut steps=0usize;
+    while at<stop{
+        let probe=if at==0.{0.}else{(at+FORWARD_GUARD_M).min(stop)};
+        let (scalar,edge)=if thickness_m>0.{frost.heat_ray_span(origin,ray,probe,stop).ok_or("invalid frost chart trace")?}
+            else{(0,stop)};
+        let edge=edge.max(probe).min(stop);
+        // Higher frosted cell entered from a previously clear interval:
+        // return its side hit using the forward-side canonical witness.
+        let a=clearance(terrain,thickness_m,origin+ray*probe,scalar).ok_or("invalid traced ground")?;
+        if a<=0.{return contact(probe)}
+        let mut lo=probe;
+        // Uniform tile spans are usually long on near-radial rays: do not
+        // re-read the frost tree for every continuous terrain sample.
+        loop{
+            steps+=1;
+            if steps>MAX_INTERVALS{return Err("ground trace interval work limit".into())}
+            if lo>=edge{break}
+            let hi=(lo+TERRAIN_STEP_M).min(edge);
+            let b=clearance(terrain,thickness_m,origin+ray*hi,scalar).ok_or("invalid traced ground")?;
+            if b<=0.{
+                let(mut l,mut h)=(lo,hi);
+                for _ in 0..REFINEMENT_STEPS{
+                    let mid=(l+h)*0.5;
+                    if clearance(terrain,thickness_m,origin+ray*mid,scalar).ok_or("invalid trace refinement")?>0.{l=mid}else{h=mid}
+                }
+                return contact(h)
             }
+            lo=hi;
         }
-        let point = origin + ray * hi;
-        return Some(GroundContact {
-            point,
-            direction: unit(point)?,
-            distance_m: hi,
-        });
+        if edge>=stop{
+            let final_scalar=if thickness_m>0.{frost.frost_at(origin+ray*stop).ok_or("invalid final frost")?}else{0};
+            if clearance(terrain,thickness_m,origin+ray*stop,final_scalar).ok_or("invalid final ground")?<=0.{return contact(stop)}
+            return Ok(None)
+        }
+        // At an exactly outgoing chart tie, ensure positive forward progress.
+        at=if edge<=at{(at+FORWARD_GUARD_M).min(stop)}else{edge};
     }
-    None
+    Ok(None)
+}
+
+/// Compatibility read for historical ground-only probes/visual hints. Actual
+/// object-vs-ground authority uses the checked variant above.
+pub fn first_ground_contact(
+    terrain:&ForestTerrain,frost:&FrostSurface,thickness_m:f64,origin:DVec3,forward:DVec3,
+    reach_m:f64,scene_blocker_m:Option<f64>,
+)->Option<GroundContact>{
+    first_ground_contact_checked(terrain,frost,thickness_m,origin,forward,reach_m,scene_blocker_m).ok().flatten()
 }
 
 /// E278 parity: only close gestures can lean toward the ground from standing.
@@ -274,6 +278,22 @@ pub fn standing_ground_reach(
     }
     let rise = (eye_height_m.min(1.68) - 0.43).max(0.);
     (reach + rise).hypot(rise)
+}
+
+/// Shared witnessed actual contact envelope. Used by the Solo revalidation and
+/// the Host router at both grant and commit; never expands horizontal reach.
+pub fn object_reach_for_contact(tool_id:&str,eye_height_m:f64,origin:DVec3,forward:DVec3,
+    contact_point:DVec3,base:f64)->Option<f64>{
+    if !base.is_finite()||base<=0.||!eye_height_m.is_finite()||eye_height_m<0.
+        ||!contact_point.is_finite()||!origin.is_finite(){return None}
+    let offset=contact_point-origin;let distance=offset.length();
+    let dir=unit(forward)?;
+    if !distance.is_finite()||distance<=0.||offset.normalize().dot(dir)<1.-1e-6{return None}
+    if distance<=base+1e-7{return Some(base)}
+    let scan=standing_ground_reach(tool_id,base,eye_height_m,origin,dir);
+    if !matches!(tool_id,"atem"|"feuerstock")||scan<=base||distance>scan+1e-7{return None}
+    let up=unit(origin)?;let vertical=-up.dot(offset);let horizontal=(offset+up*vertical).length();
+    (vertical.is_finite()&&vertical>0.&&horizontal.is_finite()&&horizontal<=base+1e-7).then_some(scan)
 }
 
 /// Call only from the host's accepted simulation/input step. Reach, cadence,
@@ -503,6 +523,35 @@ mod tests {
     }
     fn radial_origin(t: &ForestTerrain, d: DVec3, height: f64) -> DVec3 {
         t.ground_position(d).unwrap() + d.normalize() * height
+    }
+    #[test]
+    fn shared_close_object_envelope_keeps_original_horizontal_budget(){
+        let eye=DVec3::new(2001.6,0.,0.);
+        let at=eye+DVec3::new(-1.5,0.3,0.);
+        let ray=(at-eye).normalize();
+        let reach=object_reach_for_contact("atem",1.68,eye,ray,at,0.5).unwrap();
+        assert!(reach>0.5&&reach>=eye.distance(at));
+        let far=eye+DVec3::new(-1.5,0.6,0.);
+        assert!(object_reach_for_contact("atem",1.68,eye,(far-eye).normalize(),far,0.5).is_none());
+        assert!(object_reach_for_contact("other",1.68,eye,ray,at,0.5).is_none());
+        assert!(object_reach_for_contact("atem",0.43,eye,ray,at,0.5).is_none());
+    }
+    #[test]
+    fn selected_lake_thermal_contact_is_visible_surface_not_floor(){
+        use crate::terrain::{FOREST_TERRAIN_VERSION,ForestTerrainSettings,SelectedPlanetRecipe};
+        let settings=ForestTerrainSettings{mean_elevation_m:-2.,broad_amplitude_m:0.,
+            hill_amplitude_m:0.,detail_amplitude_m:0.,lake_level_m:0.,..Default::default()};
+        let recipe=SelectedPlanetRecipe{size_id:1,version:FOREST_TERRAIN_VERSION,
+            face_resolution:FINE_FACE_RESOLUTION,graph_face_side:16,village_count:24,additional_links:12,
+            vegetation_subdivisions:4,biome_version:crate::terrain::biome::BIOME_RECIPE_VERSION};
+        let t=ForestTerrain::with_selected_recipe(42,2000.,settings,recipe).unwrap();
+        let f=FrostSurface::new_compact(2000.,FINE_FACE_RESOLUTION).unwrap();
+        let d=DVec3::Y;
+        assert!(t.ground_radius_m(d).unwrap()<1999.);
+        assert_eq!(t.frost_support_radius_m(d),Some(2000.));
+        let hit=first_ground_contact_checked(&t,&f,0.15,d*2002.,-d,3.,None).unwrap().unwrap();
+        assert!((hit.distance_m-1.85).abs()<1e-6);
+        assert!(first_ground_contact_checked(&t,&f,0.15,d*2000.05,d,1.,None).is_err());
     }
     #[test]
     fn actual_spherical_contact_snow_thickness_reach_and_blockers() {
