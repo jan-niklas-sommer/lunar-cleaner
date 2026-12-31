@@ -1999,6 +1999,14 @@
       "text": "Performance sprint now all six agents completed multiple rounds: exact Hauch geometry e5fc3eb2 3879 vertices/7069 triangles -> 295b9535 2904/5117 (-25.14/-27.61%), 19/19 real snow regressions, exact 0.009975613m2 and no seam cracks. Async compact single bounded worker 9cea70c5 pushed, central source (no Doti WorkPlan edits), full native pending. Round 2 branches bc863610 building, 0b58c8ee foliage, 077aac79 HD fleet, cb77843c compact fleet, 2a433fa2 lighting, evidence 90d6b906, d373e3b0, 8d4fe556, 48ae5a85. First bundle 98d2e79e opt2 native compiler still active, no false runtime claim. All reservations ready while ordered integration/tests run.",
       "commit": "9cea70c5",
       "at": "2026-12-31T18:08:41+00:00"
+    },
+    {
+      "id": "kernteam-2550abf03769",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native performance first round 98d2e79e opt2 Exit0 1153s, SHA256 40DA0ACF35281DC25E1EA8FFBD3247F0FAE5265A85679D8DDC85E5F8F044D020. Exact E339 cold home same seed, staged assets, 1280x720 NoVsync, Forza PID36228 present BOTH (GPU adapter global not isolated). Matched frames150-600 12.25->49.94 app FPS, p95 115.765->26.869ms, >50ms 451->4. Matched first heat frames720-899 12.37->64.12 app FPS, p95 117.269->20.349ms, p99 485.569->40.917ms, >50ms 180->1; same initial cells and confirmed receipts, candidate later reaches 1 thawed habitat, no full E339 admission. Full 4666 valid intervals 65.26 app FPS, p95 19.63ms, max 256.79ms. Snow max main synchronous build 488.325->174.763ms (different admitted workload later: do not claim p95 improved), no crash, 2 actual PNGs inspected opaque round melt. Logs perf-candidate-opt2-98d2e79e-20261231-191613173/metrics.json and frames.csv. Wave2 ea553d2d includes async snow and latest E270 random first; check/build next. Remaining isolated GPU, async A/B, full E250/HD/Koop/visual gates open. No shipping/main gameplay merge yet.",
+      "commit": "98d2e79e",
+      "at": "2026-12-31T18:19:10+00:00"
     }
   ],
   "claims": [
@@ -2487,13 +2495,13 @@
     },
     {
       "task": "E270-CORE-FOLEY-VARIANT-QA",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/performance-sprint/foley-variants.md"
       ],
-      "note": "User requests delivered f7b53dda variants: verify actual PCM format/selection/canonical routing; no asset or source edits until concrete issue identified",
-      "updated": "2026-12-31T18:13:01+00:00"
+      "note": "ea553d2d actual 5/5 Rust tests: 104 distinct equal-duration 26 banks, same held loops; vehicle layered exception separately reserved",
+      "updated": "2026-12-31T18:19:08+00:00"
     },
     {
       "task": "E270-CORE-VEHICLE-FOLEY",
@@ -2728,5 +2736,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T18:16:33+00:00"
+  "reported_at": "2026-12-31T18:19:11+00:00"
 }
