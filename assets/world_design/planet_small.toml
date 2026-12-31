@@ -1,0 +1,99 @@
+# Design labels only. The existing immutable selected terrain/layout remain authoritative.
+version = 1
+size = "small"
+seed = 42
+radius_m = 1000.0
+village_count = 6
+title = "Funkeltau"
+theme = "Eine kleine Welt im Winterschlaf: goldene Lichtungen, funkelndes Schilf, dichte Birkenhaine und stille Flechtenhöhen. Jeder freigelegte Pfad führt zu einem neuen warmen Zuhause."
+
+[[villages]]
+id = 121
+name = "Sonnenquell"
+role = "homebase"
+description = "Der erste warme Lichtpunkt auf dem trockenen Sonnenhang mit echter Erhebung und drei Weganschlüssen; das vorhandene Haupthaus, Werkstatt und Katze bilden das Zuhause. Birken und blühende Wiesen der Übergangszone öffnen sich zum nahen See."
+direction = [0.796199851165530, -0.260889403624857, -0.545896067104586]
+
+[[villages]]
+id = 660
+name = "Birkenhain"
+role = "forest"
+description = "Das erste große Ausflugsziel, eine Lichtung im wirklichen Mischwald. Zwischen Birken, Laubbäumen und Nadelbäumen liegen die Hütten; Bänke und Holzarbeit machen das Dorf zum gemütlichen Zwischenhalt."
+direction = [0.814994928730897, 0.133187301007236, 0.563954261437333]
+
+[[villages]]
+id = 1950
+name = "Nordlicht"
+role = "tundra"
+description = "Hochgelegene, offene nördliche Kuppen mit Flechten, Moos und kleinen alpinen Pflanzen. Helle Hütten und warme Fenster bilden einen klaren Kontrast zum kalten Horizont; einen echten Hangblick gibt es am anliegenden Fußpfad."
+direction = [0.298124667733730, 0.953978760736739, -0.032345116352370]
+
+[[villages]]
+id = 4288
+name = "Felswacht"
+role = "highland"
+description = "Ein ruhiger Weiler am trockenen Hochlandrücken mit feuchtem Nebental. Stein, alte Wurzeln, alpine Polster und niedrige Sträucher rahmen den Pfad; die Hütten bleiben in der tatsächlich geprüften Lichtung."
+direction = [-0.570458760992853, -0.038789429379226, -0.820409764797405]
+
+[[villages]]
+id = 3040
+name = "Windhain"
+role = "wild"
+description = "Eine südliche, luftige Tundralichtung mit Nadelwaldanteil. Niedrige Vegetation, Waldwiesen und Holzstapel vermitteln Abgeschiedenheit. Das echte Wegenetz verbindet den Weiler mit Birkenhain und Kieselgrund."
+direction = [0.156781930623586, -0.781952411139603, 0.603299140512319]
+
+[[villages]]
+id = 1446
+name = "Kieselgrund"
+role = "lakeside"
+description = "Das ferne, tiefere Dorf jenseits der Erdkugel mit sonniger trockener Ortsmitte, naher Feuchtwiese und tiefem See in der weiteren Umgebung. Kurze Gräser, Kies und Schilf nur an echten Nassstandorten; ein ruhiger Abschluss der Erkundung."
+direction = [-0.796385061557579, 0.262374543838805, 0.544913233894452]
+
+[[landmarks]]
+name = "Silberufer"
+kind = "shore"
+description = "Ein tatsächlich trockener, flach geneigter See-Rand mit Wasser in maximal fünf Metern Probenentfernung. Vom verbundenen Weg wurden 56 m trockener Geländekorridor untersucht; idealer früher Aussichtspunkt, kein ungeprüfter Steg oder erfundener Weg."
+direction = [0.737190398616838, -0.336960027813532, -0.585669066831305]
+village_id = 121
+
+[[landmarks]]
+name = "Sonnenrücken"
+kind = "lookout"
+description = "Echter Mittelpunkt des vorhandenen Fußpfads auf 18,655 m Höhe; Lichtung und sanfte Böschung bilden den Übergang in die weitere Welt. Kein neuer Aussichtsturm."
+direction = [0.889737754963803, -0.117944349816265, -0.440971493113093]
+village_id = 121
+
+[[landmarks]]
+name = "Waldspiegel"
+kind = "shore"
+description = "Trockener Wiesen-See-Rand, vom vorhandenen Straßenabschnitt über einen 60 m langen gesampelten trockenen Korridor erreichbar. Ein natürlicher Zwischenhalt auf der Region Birkenhain, für vorhandene Angler- und Bootsinhalte nur nach echter Habitatprüfung."
+direction = [0.746249062427202, 0.525437751562514, 0.408689987716181]
+village_id = 660
+
+[[landmarks]]
+name = "Birkenkamm"
+kind = "lookout"
+description = "Vorhandener Fußpfad-Mittelpunkt auf einer trockenen Hochlandschulter mit 17,364 m Höhe. Erholungspunkt am Rand des Mischwaldgebiets; keine neue Vegetation erzwingen."
+direction = [0.886436885955082, 0.165239158734872, 0.432349011377208]
+village_id = 660
+
+[[landmarks]]
+name = "Flechtenblick"
+kind = "lookout"
+description = "Tatsächlicher geneigter Fußpfad nahe Nordlicht auf 20,236 m Höhe. Offene Tundra, weite Sicht und im Tauzustand farbige niedrige Polster."
+direction = [0.336074154646020, 0.941818502511440, -0.005663118052041]
+village_id = 1950
+
+[[landmarks]]
+name = "Steinbogenpass"
+kind = "pass"
+description = "Tatsächlicher Mittelpunkt eines vorhandenen Landstraßenabschnitts im Hochland auf 17,458 m Höhe; Fels und Bodenrelief sind die Referenz. Der Name verspricht keinen zusätzlich platzierten Bogen."
+direction = [-0.068922174869547, -0.044539162420661, -0.996627310895160]
+village_id = 4288
+
+[[landmarks]]
+name = "Breite Feuchtwiese"
+kind = "wetland"
+description = "Reale Feuchtwiese im Kieselgrund-Umfeld 50 m vom Dorfanker, am Rand eines vorhandenen Wegs. Schilf und Nassstandortflora bleiben ausschließlich an echten Wasser-/Feuchteflächen. Beobachten vom Weg, keine Aussage über feste Wassertragfähigkeit."
+direction = [-0.800498145263325, 0.214745130720448, 0.559541998657683]
+village_id = 1446
