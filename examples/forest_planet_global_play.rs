@@ -37,7 +37,7 @@ mod native_loading;
 mod forest_snow_work_plan;
 #[path = "support/forest_snow_async.rs"]
 mod forest_snow_async;
-use forest_snow_async::{SnowAsync, SnowJobKey};
+use forest_snow_async::{SnowAsync, SnowJobKey, TraceSnowPending};
 use forest_snow_work_plan::{SnowWorkPlan, SnowFrameBudget, SnowDirtyQueue, SnowStageProfiler, SnowPhase, dirty_snow_chunks, route_confirmed_receipts};
 #[path = "support/forest_snow_transition.rs"]
 mod forest_snow_transition;
@@ -580,12 +580,27 @@ fn notice_snow_delta(pending:&mut SnowDirtyQueue,delta:&ThawDelta,stream:&Global
     pending.receipt(dirty_snow_chunks(&dirty,stream.state().grid(),&stream.snow_candidate_chunks())?)
 }
 fn notice_snow_receipts<'a>(pending:&mut SnowDirtyQueue,stream:&GlobalStreamRender,
-    deltas:impl IntoIterator<Item=&'a ThawDelta>)->Result<(),String>{
+    deltas:impl IntoIterator<Item=&'a ThawDelta>,
+    trace:Option<(forest_perf_probe::TracePulseId,&mut Option<TraceSnowPending>)>)->Result<(),String>{
     let mut ids=BTreeSet::new();
     let result=route_confirmed_receipts(&mut ids,stream.state().grid(),&stream.snow_candidate_chunks(),deltas);
     // Keep already routed, real earlier receipts even if a later malformed
-    // delta forces the caller's existing fail-closed visual path.
-    pending.receipt(ids)?;result
+    // delta forces the caller's existing fail-closed visual path. A trace
+    // association requires the full actual routing to succeed, unlike dirtiness.
+    if let Some((pulse,slot))=trace.filter(|_|result.is_ok()&&!ids.is_empty()){
+        pending.receipt(ids.iter().copied())?;
+        let rows=slot.get_or_insert_with(TraceSnowPending::default);
+        rows.retain(|id,parent,request,frontier|pending.contains(&id)&&pending.frontier(id)==frontier
+            &&stream.active_entities(id).is_some_and(|(active,_)|active==parent)&&stream.active_request(id)==Some(request));
+        for id in ids{
+            // Live active Earth only, not hidden staged requests or future
+            // residency; the exact published row may retire before submit.
+            if let Some(((parent,_),request))=stream.active_entities(id).zip(stream.active_request(id)){
+                rows.record(id,parent,request,pending.frontier(id),pulse);
+            }
+        }
+        result
+    }else{pending.receipt(ids)?;result}
 }
 #[derive(Component)]
 struct SolidSceneRoot;
@@ -1419,6 +1434,8 @@ struct NativeSessionPlay {
     wetness_frontier: Option<SessionWetnessFrontier>,
     history_ready: bool,
     pending: SnowDirtyQueue,
+    // Not saved/networked, allocated only from actual positive direct Solo receipt.
+    trace_snow: Option<TraceSnowPending>,
     // Exact current frost mesh, required by proof/replica/HD gates.
     snow_ready: bool,
     // Only the already-admitted same-owner active shell under the direct
@@ -1824,7 +1841,7 @@ impl NativeSessionPlay {
             mouse_look: NativeMouseLook::default(),
             object_stamp: None, object_guest_session: None, guest_camera_frame: None,
             wetness_frontier: None,
-            history_ready: false, pending: SnowDirtyQueue::default(), snow_ready: false, local_snow_resident_ready:false,
+            history_ready: false, pending: SnowDirtyQueue::default(), trace_snow:None, snow_ready: false, local_snow_resident_ready:false,
             fatal_visual: false, status: map_status, shop: false, shop_cursor: 0,
         })
     }
@@ -1856,7 +1873,7 @@ impl NativeSessionPlay {
         stream.snow_candidate_chunks()
     }
     fn refresh_resident_frost(&mut self, stream: &GlobalStreamRender) -> Result<(), String> {
-        self.pending.clear();self.snow_ready=false;self.local_snow_resident_ready=false;
+        self.pending.clear();self.trace_snow=None;self.snow_ready=false;self.local_snow_resident_ready=false;
         let Some(frost)=self.bridge.surface() else{self.history_ready=false;return Ok(());};
         if frost.radius_m().to_bits()!=stream.terrain().radius_m().to_bits(){return Err("foreign current frost render profile".into());}
         // Ready means that the actual authority/replica is present and valid,
@@ -1870,17 +1887,24 @@ impl NativeSessionPlay {
     fn notice_delta(&mut self, delta: &ThawDelta, stream: &GlobalStreamRender) -> Result<(), String> {
         notice_snow_delta(&mut self.pending,delta,stream)
     }
-    fn update_history(&mut self, tick: &ControlsTick, stream: &GlobalStreamRender) -> Result<(), String> {
+    fn update_history(&mut self, tick: &ControlsTick, stream: &GlobalStreamRender, trace_pulse:Option<forest_perf_probe::TracePulseId>) -> Result<(), String> {
         if self.bridge.surface().is_none()||!self.history_ready{return self.refresh_resident_frost(stream);}
         match &tick.session.authority {
             SessionFrameAuthority::Solo(runtime)=>{
                 if runtime.heat.receipts.iter().any(|r|r.delta.changed_cells!=0){
-                    notice_snow_receipts(&mut self.pending,stream,runtime.heat.receipts.iter().map(|r|&r.delta))?;
+                    // The single direct authority tick owns this batch. If
+                    // any changing receipt lacks positive finite ground
+                    // thaw, do not claim a unique trace causality for it.
+                    let trace=trace_pulse.filter(|_|!self.fatal_visual&&tick.session.authority_fault.is_none()
+                        &&runtime.heat.receipts.iter().filter(|r|r.delta.changed_cells!=0)
+                            .all(|r|r.delta.newly_thawed_m2.is_finite()&&r.delta.newly_thawed_m2>0.))
+                        .map(|pulse|(pulse,&mut self.trace_snow));
+                    notice_snow_receipts(&mut self.pending,stream,runtime.heat.receipts.iter().map(|r|&r.delta),trace)?;
                 }
             }
             SessionFrameAuthority::Host{network,..}=>{
                 if network.accepted_deltas().any(|d|d.frost.changed_cells!=0){
-                    notice_snow_receipts(&mut self.pending,stream,network.accepted_deltas().map(|d|&d.frost))?;
+                    notice_snow_receipts(&mut self.pending,stream,network.accepted_deltas().map(|d|&d.frost),None)?;
                 }
             }
             SessionFrameAuthority::Guest{network,..}=>{
@@ -3819,6 +3843,7 @@ fn native_session_dispatch(
                 // Move no resource outside its existing Bevy owner scope.
                 // The selected path borrows only the actual paid reserve for
                 // this same scene tick; all other roles execute once with None.
+                let mut trace_pulse=None;
                 let mut run_tick=|world:&mut World,play:&mut NativeSessionPlay,owner:Option<&mut global_extended_owner::ExtendedSessionOwner>|->Result<ControlsTick,String>{
                     let local_offer=input.local.shop_open&&input.local.shop_allowed&&input.local.shop.is_none()
                         &&play.bridge.role()!=SessionRole::Guest&&world.get_resource::<native_book::NativeBookController>().is_some_and(|b|b.any_local_purchase_pending());
@@ -4024,9 +4049,21 @@ fn native_session_dispatch(
                         controls.tick_scene_with_sweep_jetpack(bridge,world,&scene,pilot.frame,&view.terrain,&view.support,input,dt,
                             |actor,_,foot,_|actor!=ControlObstacleActor::Local(SessionRole::Solo)||view.woody.iter().any(|q|arc(*q,foot.normalize()) < 0.55)
                                 ||industry.is_some_and(|p|p.blocks_ground(foot,0.30))||robots.is_some_and(|p|p.blocks_ground(foot,0.30)),token)
-                    }else{controls.tick_scene(bridge, world, &scene, pilot.frame, &view.terrain, &view.support,
+                    }else{
+                        // One actual admitted heat intent frame (held input,
+                        // not an invented click). Only direct Compact Solo,
+                        // before its one authoritative synchronous tick.
+                        if forest_perf_probe::trace_markers_enabled()&&role==SessionRole::Solo
+                            &&bridge.compact_tool_only_profile().is_some()&&!bridge.local_split_selected()
+                            &&bridge.surface().is_some_and(FrostSurface::is_compact)
+                            &&!station_solo&&!station&&!seated&&scene_before&&!input.simulation_paused
+                            &&input.local.controls_enabled&&!input.local.shop_open&&input.local.heat_held{
+                            trace_pulse=forest_perf_probe::trace_input();
+                        }
+                        controls.tick_scene(bridge, world, &scene, pilot.frame, &view.terrain, &view.support,
                         input, dt, |foot,_| view.woody.iter().any(|q|arc(*q,foot.normalize()) < TREE_CLEARANCE_M)
-                            ||industry.is_some_and(|p|p.blocks_ground(foot,BODY_CLEARANCE_M))||robots.is_some_and(|p|p.blocks_ground(foot,BODY_CLEARANCE_M)))}
+                            ||industry.is_some_and(|p|p.blocks_ground(foot,BODY_CLEARANCE_M))||robots.is_some_and(|p|p.blocks_ground(foot,BODY_CLEARANCE_M)))
+                    }
                 };
                 let tick=if selected_jetpack{
                     if !world.contains_resource::<global_extended_owner::ExtendedSessionOwner>(){Err("selected V7 Jetpack owner unavailable".into())}
@@ -4045,7 +4082,7 @@ fn native_session_dispatch(
                         native_book::accept_jetpack_shop_result(world,&mut play,&tick,scene_before&&!seated&&!input.simulation_paused&&input.local.shop_open&&input.local.shop_allowed);
                         native_book::accept_shop_result(world,&mut play,&tick);
                         native_scanner::confirmed(world, &mut play, &tick.session);
-                        if let Err(e) = play.update_history(&tick, &stream) {
+                        if let Err(e) = play.update_history(&tick, &stream, trace_pulse) {
                             play.fatal_visual = true;
                             play.status = format!("Session-Schnee: {e}");
                         } else if let Some(e) = tick.session.authority_fault.as_ref().or(tick.movement_warning.as_ref()) {
@@ -5198,6 +5235,7 @@ impl SnowFrostOwner{
 struct SnowSyncRead<'a> {
     frost: &'a FrostSurface,
     pending: &'a mut SnowDirtyQueue,
+    trace_snow: Option<&'a mut Option<TraceSnowPending>>,
     coverage: Option<&'a BTreeSet<ChunkId>>,
     camera: Option<CameraPose>,
     reach: Option<f64>,
@@ -5441,15 +5479,17 @@ fn spawn_snow_candidate(commands:&mut Commands,meshes:&mut Assets<Mesh>,images:&
 fn read_snow<'a>(legacy:Option<&'a mut GlobePlay>,session:Option<&'a mut NativeSessionPlay>,seated:bool)->Option<SnowSyncRead<'a>>{
     if let Some(legacy)=legacy{
         let GlobePlay{runtime,frost,economy,pending,coverage,status,fatal_visual,snow_ready,revision,..}=legacy;
-        Some(SnowSyncRead{frost,pending,coverage:coverage.as_ref(),camera:Some(runtime.camera()),
+        Some(SnowSyncRead{frost,pending,trace_snow:None,coverage:coverage.as_ref(),camera:Some(runtime.camera()),
             reach:Some(f64::from(economy.selected().reach_m)),partner_camera:None,partner_direction:None,status,fatal_visual,snow_ready,local_resident_ready:None,strict_session:false,owner:SnowFrostOwner::Legacy{revision:*revision}})
     }else if let Some(session)=session{
-        let NativeSessionPlay{bridge,controls,history_ready,pending,status,fatal_visual,snow_ready,local_snow_resident_ready,normal_tree_tag,..}=session;
+        let NativeSessionPlay{bridge,controls,history_ready,pending,trace_snow,status,fatal_visual,snow_ready,local_snow_resident_ready,normal_tree_tag,..}=session;
         *local_snow_resident_ready=false;
-        let Some(frost)=bridge.surface().filter(|_|*history_ready&&!*fatal_visual&&bridge.fault().is_none())else{*snow_ready=false;return None;};
+        let Some(frost)=bridge.surface().filter(|_|*history_ready&&!*fatal_visual&&bridge.fault().is_none())else{*trace_snow=None;*snow_ready=false;return None;};
         let owner=SnowFrostOwner::Native{frontier:SessionWetnessFrontier::from_session(bridge),extended:bridge.scene_world_identity()};
         let local_continuity=bridge.role()==SessionRole::Solo && bridge.compact_tool_only_profile().is_some()
             && !bridge.local_split_selected() && normal_tree_tag.is_none() && !seated && frost.is_compact();
+        let trace_selected=local_continuity&&forest_perf_probe::trace_markers_enabled();
+        if !trace_selected{*trace_snow=None;}
         // Actual vehicle receipts route independently; parked foot aim does
         // not steer visible snow priority while the vehicle owns the seat.
         let partner_camera=if bridge.local_split_selected(){
@@ -5459,7 +5499,7 @@ fn read_snow<'a>(legacy:Option<&'a mut GlobePlay>,session:Option<&'a mut NativeS
         let partner_direction=if bridge.local_split_selected(){
             controls.local_partner_observer_pose(bridge).and_then(|p|DVec3::from_array(p.foot_body).try_normalize())
         }else{None};
-        Some(SnowSyncRead{frost,pending,coverage:None,camera:if seated{None}else{controls.presentation_camera(bridge)},
+        Some(SnowSyncRead{frost,pending,trace_snow:trace_selected.then_some(trace_snow),coverage:None,camera:if seated{None}else{controls.presentation_camera(bridge)},
             reach:if seated{None}else{bridge.economy().map(|e|f64::from(e.selected().reach_m))
                 .or_else(||controls.guest_equipped_tool(bridge).map(|(_,_,offer)|f64::from(offer.reach_m)))},partner_camera,partner_direction,status,fatal_visual,snow_ready,local_resident_ready:local_continuity.then_some(local_snow_resident_ready),strict_session:true,owner})
     }else{None}
@@ -5557,6 +5597,14 @@ fn advance_async_paired_snow(
                                 snow.resident.insert(key.id,row)
                             };
                             if let Some(old)=old{drop_snow(commands,meshes,old);}
+                            if let Some(rows)=play.trace_snow.as_deref_mut().and_then(Option::as_mut){
+                                // Same exact live frontier, actual accepted
+                                // mesh row; CPU publication only, no GPU claim.
+                                if rows.pulse_for(key).is_some_and(|p|Some(p)==result.trace_pulse)&&result.trace_job.is_some(){
+                                    forest_perf_probe::trace_pulse(result.trace_pulse,forest_perf_probe::TracePulseStage::Publish,result.trace_job);
+                                }
+                                rows.published(key);
+                            }
                         }
                         Err(e)=>snow_build_error(play,key.id,e),
                     }
@@ -5615,7 +5663,9 @@ fn advance_async_paired_snow(
     let camera=play.camera.zip(play.reach);
     let partner_camera=play.partner_camera;
     let snapshot=start.elapsed();
-    snow.async_snow.submit(key,snapshot,retry,move |retry|{
+    let trace_pulse=play.trace_snow.as_deref().and_then(Option::as_ref)
+        .filter(|_|play.pending.contains(&id)).and_then(|rows|rows.pulse_for(key));
+    snow.async_snow.submit(key,snapshot,retry,trace_pulse,move |retry|{
         build_snow_candidate_cpu(
             grid,&terrain,&layout,terrain.radius_m(),&frost,true,camera,partner_camera,
             local_frontier,id,request,&prior_refined,&mut retry.cache,
@@ -5645,6 +5695,7 @@ fn prepare_paired_snow(
         profile.phase(SnowPhase::Permit);let _=stream.submit_snow_permits(tick,false,Vec::new());return;
     }
     if snow.frost_owner.is_some_and(|old|play.owner.replaces(old)){
+        if let Some(slot)=play.trace_snow.as_deref_mut(){*slot=None;}
         // Source switched or rolled back since a previous successful build.
         // Publish revokes visible old pair this tick, then the new owner
         // builds exact hidden replacements on the next bounded stage.
@@ -5668,6 +5719,7 @@ fn prepare_paired_snow(
         clear_snow_rows(&mut commands,&mut meshes,&mut snow);profile.phase(SnowPhase::Permit);let _=stream.submit_snow_permits(tick,false,Vec::new());return;
     }
     if wanted.len()!=stream.active_count()||wanted.keys().any(|id|!snow.resident.get(id).is_some_and(|r|snow_row_actual(r,&meshes,&shells))){
+        if let Some(slot)=play.trace_snow.as_deref_mut(){*slot=None;}
         // Never leave an orphaned visible Earth while a missing actual shell
         // is rebuilt under the budget. Recover the genuine owned roots as
         // hidden staging; no invented snow or missing child grants access.
@@ -5682,6 +5734,10 @@ fn prepare_paired_snow(
     // work lives in staged_dirty and cannot be accidentally forgotten.
     for &id in play.pending.iter(){if staged_wanted.contains_key(&id){snow.staged_dirty.insert(id);}}
     play.pending.retain(|id|wanted.contains_key(id));
+    if let Some(rows)=play.trace_snow.as_deref_mut().and_then(Option::as_mut){
+        rows.retain(|id,parent,request,frontier|play.pending.contains(&id)&&play.pending.frontier(id)==frontier
+            &&wanted.get(&id)==Some(&(parent,request)));
+    }
     if play.strict_session&&play.coverage.is_none()&&play.frost.is_compact()
         &&SnowAsync::enabled()&&std::ptr::eq(world.terrain.as_ref(),stream.terrain()){
         advance_async_paired_snow(
@@ -5692,6 +5748,7 @@ fn prepare_paired_snow(
         // Explicit same-build comparison, old historical proof/coverage,
         // legacy deep-copy storage or a foreign terrain identity: keep
         // the deterministic existing synchronous path, not a second owner.
+        if let Some(slot)=play.trace_snow.as_deref_mut(){*slot=None;}
         if snow.async_snow.busy(){snow.async_snow.invalidate();}
         let mut budget=SnowFrameBudget::new(SNOW_BUILDS_PER_FRAME,std::time::Duration::from_millis(3));
         let material=snow.material.clone();
