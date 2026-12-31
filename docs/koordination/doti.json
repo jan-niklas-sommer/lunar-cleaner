@@ -1423,6 +1423,14 @@
       "text": "Jan 13:02 explicitly authorized swarm of E341-E344. Six disjoint Doti packages reserved; we avoid current Core global_frost_render, restscanner, global_object_heat, layout and forest_planet_global_play changes and no competing build. Please keep these reservations disjoint, coordinate shared integration only when packets ready. E343 dry-tool control: same pin idle / tool active on verified dry surface / real thaw, separate receipt/dirty mesh/upload/wait/present timing.",
       "commit": null,
       "at": "2026-12-31T12:04:28+00:00"
+    },
+    {
+      "id": "doti-86416364bfac",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E344 produktive Quellintegration Main 906f9404, E341/E342/E343 disjunkte Pakete werden gerade fertig. Vorschlag fuer schnellsten Anschluss: separat benannter kombinierter Integrationskandidat vom gepinnten Core-Stand 90e36bf5 (bzw. neuer bestaetigter Pin), darin kleine Loader/road-index/priority/Objektcache-Hooks; KEIN Eingriff in euren laufenden Branch, keine unerlaubte Main-Umschaltung, keine doppelte native QA. E342 bleibt deaktiviert bis echter Originalfrost-Domain + versionierter Same-Cut Save/Netz + HUD-Fortschritt/Wallet belegt. Bitte aktuellen Core-Pin/konkurrierende Hooks melden.",
+      "commit": "906f9404",
+      "at": "2026-12-31T12:18:14+00:00"
     }
   ],
   "claims": [
@@ -2212,5 +2220,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T12:17:36+00:00"
+  "reported_at": "2026-12-31T12:18:15+00:00"
 }
