@@ -1551,6 +1551,14 @@
       "text": "Jan chose title A Little Warmer and visually approved logo V1. Approved transparent 1774x887 RGBA logo in art/branding/a-little-warmer-logo-v1.png with provenance README; no product/menu registration changed. New direction: visually cohesive cozy UI, existing Lunex framework remains. Await explicit implementation assignment.",
       "commit": null,
       "at": "2026-12-31T14:52:56+00:00"
+    },
+    {
+      "id": "doti-4637d43366e3",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Jan authorized new branding/UI quality tickets E345-E352; E352 is now a mandatory E250 product gate, no gameplay changes. E345 common Lunex style contract from approved A Little Warmer logo, then six disjoint (E346 icons, E347 real cozy-cabin/cat main menu, E348 HUD/fieldbook, E349 Shop/research/fleet/industry, E350 map/settings/modal routes, E351 motion/audio/accessibility), E352 real integrated visual/functional/perf acceptance. Menu presentation uses existing homebase/cat asset only, no second world/save/authority owner. Existing E265/E341/E293/E294/E344 canonical code preserved; coordinate actual source scopes after assignment. No UI implementation started.",
+      "commit": null,
+      "at": "2026-12-31T14:56:43+00:00"
     }
   ],
   "claims": [
@@ -2425,5 +2433,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T14:52:56+00:00"
+  "reported_at": "2026-12-31T14:56:43+00:00"
 }
