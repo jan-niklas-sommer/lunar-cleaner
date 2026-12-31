@@ -2783,18 +2783,6 @@
       "updated": "2026-12-31T19:10:57+00:00"
     },
     {
-      "task": "WORLD-V2-BOOTSTRAP-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_station_activation.rs",
-        "docs/world-design/v2-bootstrap.md"
-      ],
-      "note": "f6e0d68b pushed separate V2 private slot and exact Fleet actual access-road bind, 2/2 focused helper tests, central flag/foundation/native gates remain",
-      "updated": "2026-12-31T19:14:33+00:00"
-    },
-    {
       "task": "WORLD-STATION-FOOTINGS-CORE",
       "slot": null,
       "state": "ready",
@@ -2884,17 +2872,6 @@
       "updated": "2026-12-31T19:34:19+00:00"
     },
     {
-      "task": "WORLD-STATION-NATIVE-HOOKS-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_station_runtime.rs",
-        "examples/support/forest_session_station_qa.rs"
-      ],
-      "note": "0cd78e2a actual 2/2 isolated SHA/JSON plus real native transaction sources; full integrated typecheck pending",
-      "updated": "2026-12-31T19:54:19+00:00"
-    },
-    {
       "task": "E244-EXISTING-STREAM-DECOR-BRIDGE",
       "slot": null,
       "state": "ready",
@@ -2953,10 +2930,15 @@
         "docs/world-design/fleet-launch.md",
         "examples/support/forest_session_station_autoproof.rs",
         "tools/world_design/fleet_stage/",
-        "docs/world-design/fleet-stage-closure.md"
+        "docs/world-design/fleet-stage-closure.md",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_station_activation.rs",
+        "docs/world-design/v2-bootstrap.md",
+        "examples/support/forest_session_station_runtime.rs",
+        "examples/support/forest_session_station_qa.rs"
       ],
-      "note": "User interactive preview PID27752 protected. Independent source-only V2 genuine Solo save/restore test driver in existing native autoproof/launcher scope; actual real FieldIntent/receipt/save and same exact private slot, no direct mutations/fake approval, separate explicit proof-only opt-in. No native/GPU/Cargo until preview ends, no user slot access.",
-      "updated": "2026-12-31T21:39:51+00:00"
+      "note": "One same agent existing own ready paths combined; actual new V2 save proof fresh Save/Leave and exact cold Continue. Only narrow read-only current-owned and checkpoint hash/receipt helpers in fieldbook_session/station_qa, no change to existing product/paid verifier or activation/runtime. Protected user preview, no test launch until user finished.",
+      "updated": "2026-12-31T21:42:46+00:00"
     }
   ],
   "acks": [
@@ -3178,5 +3160,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T21:42:04+00:00"
+  "reported_at": "2026-12-31T21:42:48+00:00"
 }
