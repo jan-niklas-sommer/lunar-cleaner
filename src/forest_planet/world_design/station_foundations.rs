@@ -109,9 +109,10 @@ impl Rect{
       if !a.is_finite()||!b.is_finite()||a.x>=b.x||a.z>=b.z||a.abs().max(b.abs()).max_element()>100.{return Err("invalid real station bounds".into());}
       Ok(Self{x0:a.x,x1:b.x,z0:a.z,z1:b.z})
     }
-    fn samples(self,mut read:impl FnMut(f64,f64)->Result<(),String>)->Result<(),String>{
-      let nx=((self.x1-self.x0)/GRID_M).ceil().max(1.) as usize;
-      let nz=((self.z1-self.z0)/GRID_M).ceil().max(1.) as usize;
+    fn samples(self,read:impl FnMut(f64,f64)->Result<(),String>)->Result<(),String>{self.samples_at(GRID_M,read)}
+    fn samples_at(self,step:f64,mut read:impl FnMut(f64,f64)->Result<(),String>)->Result<(),String>{
+      let nx=((self.x1-self.x0)/step).ceil().max(1.) as usize;
+      let nz=((self.z1-self.z0)/step).ceil().max(1.) as usize;
       if nx>100||nz>100{return Err("station foundation sample budget".into());}
       for i in 0..=nx{for j in 0..=nz{read(self.x0+(self.x1-self.x0)*i as f64/nx as f64,self.z0+(self.z1-self.z0)*j as f64/nz as f64)?;}}
       Ok(())
@@ -155,6 +156,59 @@ fn check_grade(t:&ForestTerrain,f:BuildingFrame,s:&StationContactSolid,slope:f64
       if g>slope||y>s.at(z,s.top)+0.04{return Err("station floor/ramp intersects actual earth or exceeds original grade".into());}
       Ok(())
     })
+}
+/// Rare genuine longitudinal hump fallback. Retain the exact old straight
+/// panel when it fits. For a failed bay only, rebuild all its width strips
+/// with the same midpoint seam, using dense true terrain and exact original
+/// deck/toe endpoints. Raising the midpoint envelope (never lowering terrain or
+/// relaxing original tolerances) makes both visible and physical top continuous.
+fn hangar_hump_panels(t:&ForestTerrain,f:BuildingFrame,straight:&[FoundationPart],bay:usize)->Result<Vec<FoundationPart>,String>{
+    let mut mids=Vec::with_capacity(straight.len());
+    for part in straight{
+      let s=&part.solid;let rect=Rect::from_bounds(s.min,s.max)?;
+      let mid=(rect.z0+rect.z1)*0.5;
+      let mut need=(s.top[0]+s.top[1])*0.5;
+      // Original .75m check remains for the old straight path. New raised
+      // fallback samples finer <=.20m horizontal spacing, including endpoints.
+      // No permitted earth intrusion on the newly generated hump surface.
+      rect.samples_at(0.20,|x,z|{
+        let(y,g)=ground(t,f,x,z).ok_or("wet or missing hump ramp ground")?;
+        if !y.is_finite()||!g.is_finite()||g>12.{return Err("actual hump ramp exceeds original grade".into());}
+        let (w,end)=if z<=mid{((z-rect.z0)/(mid-rect.z0),s.top[0])}else{((rect.z1-z)/(rect.z1-mid),s.top[1])};
+        let required=y+0.002; // actual above-ground visible surface, not a penetration allowance
+        if w<=GEOMETRY_EDGE_EPS{
+          if required>end+GEOMETRY_EDGE_EPS{return Err("fixed actual ramp endpoint cannot clear ground".into());}
+        }else{need=need.max((required-(1.-w)*end)/w);}
+        Ok(())
+      })?;
+      mids.push(need);
+    }
+    // Shared transverse seam: raise only lower neighbouring midpoint
+    // requirements until all discontinuities remain <= original 6cm.
+    // Forward/backward maximum envelope gives deterministic minimal lift.
+    for j in 1..mids.len(){mids[j]=mids[j].max(mids[j-1]-0.06);}
+    for j in (1..mids.len()).rev(){mids[j-1]=mids[j-1].max(mids[j]-0.06);}
+    let mut out=Vec::with_capacity(straight.len()*2);
+    for (k,(part,mid_y)) in straight.iter().zip(mids).enumerate(){
+      let s=&part.solid;let rect=Rect::from_bounds(s.min,s.max)?;
+      let mid=(rect.z0+rect.z1)*0.5;
+      for (j,(z0,z1,top)) in [(rect.z0,mid,[s.top[0],mid_y]),(mid,rect.z1,[mid_y,s.top[1]])].into_iter().enumerate(){
+        if (top[1]-top[0]).abs()/(z1-z0)>12_f64.to_radians().tan(){return Err("actual hump ramp cannot meet original longitudinal grade".into());}
+        let piece=Rect{x0:rect.x0,x1:rect.x1,z0,z1};
+        let [lo,_]=measured(t,f,piece,12.)?;
+        let part=make_part(&format!("COL_Foundation_Ramp_{bay}_{k}_{j}"),FoundationArt::GroundRamp,piece,[lo-0.045;2],top)?;
+        piece.samples_at(0.20,|x,z|{
+          let(y,g)=ground(t,f,x,z).ok_or("missing actual raised ramp ground")?;
+          if g>12.||y>part.solid.at(z,part.solid.top)+GEOMETRY_EDGE_EPS{return Err("actual generated hump ramp cannot clear terrain".into());}
+          // The bottom is a real embedded visible structural surface; dense
+          // sampling must never find a floating underside.
+          if part.solid.at(z,part.solid.bottom)>y+GEOMETRY_EDGE_EPS{return Err("actual generated hump ramp has floating underside".into());}
+          Ok(())
+        })?;
+        out.push(part);
+      }
+    }
+    Ok(out)
 }
 /// V2-only actual original geometry adapter. The caller must pass the measured
 /// original station reference, not a guessed rectangle or fabricated marker.
@@ -252,6 +306,7 @@ fn prepare_on_frame(t:&ForestTerrain,f:BuildingFrame,plan_bytes:Vec<u8>,original
         let name=format!("Exit_{key}");let p=*r.markers.get(&name).ok_or("missing exact berth exit marker")?;
         if p.x<rect.x0||p.x>rect.x1||p.z<deck_rect.z1||p.z>rect.z1{return Err("actual exit marker outside generated ramp".into());}
         let n=((rect.x1-rect.x0)/0.60).ceil() as usize;let mut prior=None::<f64>;let mut exit_height=None::<f64>;
+        let mut straight=Vec::with_capacity(n);let mut needs_hump=false;
         for k in 0..n{
           let x0=rect.x0+(rect.x1-rect.x0)*k as f64/n as f64;let x1=rect.x0+(rect.x1-rect.x0)*(k+1) as f64/n as f64;
           let landing=flat_toe(t,f,x0,x1,rect.z1,12.)?;
@@ -260,9 +315,14 @@ fn prepare_on_frame(t:&ForestTerrain,f:BuildingFrame,plan_bytes:Vec<u8>,original
           if ramp_rect.z1<=ramp_rect.z0||(lift-landing).abs()/(ramp_rect.z1-ramp_rect.z0)>12_f64.to_radians().tan(){return Err("hangar access ramp exceeds original grade".into());}
           let [low,_]=measured(t,f,ramp_rect,12.)?;
           let part=make_part(&format!("COL_Foundation_Ramp_{i}_{k}"),FoundationArt::GroundRamp,ramp_rect,[low-0.045;2],[lift,landing])?;
-          check_grade(t,f,&part.solid,12.)?;
-          if p.x>=x0-GEOMETRY_EDGE_EPS&&p.x<=x1+GEOMETRY_EDGE_EPS{
-            let y=part.solid.at(p.z,part.solid.top);
+          if check_grade(t,f,&part.solid,12.).is_err(){needs_hump=true;}
+          straight.push(part);
+        }
+        let panels=if needs_hump{hangar_hump_panels(t,f,&straight,i)?}else{straight};
+        for part in panels{
+          let s=&part.solid;
+          if p.x>=s.min.x-GEOMETRY_EDGE_EPS&&p.x<=s.max.x+GEOMETRY_EDGE_EPS&&p.z>=s.min.z-GEOMETRY_EDGE_EPS&&p.z<=s.max.z+GEOMETRY_EDGE_EPS{
+            let y=s.at(p.z,s.top);
             exit_height=Some(exit_height.map_or(y,|old|old.max(y)));
           }
           parts.push(part);
@@ -274,7 +334,7 @@ fn prepare_on_frame(t:&ForestTerrain,f:BuildingFrame,plan_bytes:Vec<u8>,original
         adjusted.insert(name.clone(),DVec3::new(p.x,lift,p.z));
       }}
     }
-    if parts.len()>64{return Err("station foundation part budget".into());}
+    if parts.len()>100{return Err("station foundation part budget".into());}
     // Canonical existing StationFrostScan/reference rectangle remains the
     // complete receipt footprint. Refuse any extra physical/visual extent.
     if parts.iter().any(|p|p.solid.min.x<footprint.x0-1e-8||p.solid.max.x>footprint.x1+1e-8||
@@ -312,6 +372,35 @@ mod tests{
         // Exact COL contract module, no native asset or neutral-mesh claim:
         // actual neutral envelopes still require native verification.
         (StationPhysicalGeometry{wing,path:"cpu-original-reference",fnv64:1,solids,neutral:Vec::new(),neutral_contacts:Vec::new(),foundation:None},r)
+    }
+    #[test]
+    fn actual_large_station_hump_fallback(){
+        let t=ForestTerrain::with_selected_recipe(42,6250.,ForestTerrainSettings::default(),SelectedPlanetRecipe{
+           size_id:2,version:2,face_resolution:1048576,graph_face_side:128,village_count:120,additional_links:16,vegetation_subdivisions:11,
+           biome_version:crate::terrain::biome::BIOME_RECIPE_VERSION}).unwrap();
+        let f=BuildingFrame{origin:DVec3::new(5362.3616456308855,-1511.4843768277944,-2866.3058025520795),
+           right:DVec3::new(-0.4952254959608223,-0.12720766698808064,-0.8594009062188656),
+           up:DVec3::new(0.8558692284606171,-0.2412431411596232,-0.457481814521262),
+           back:DVec3::new(-0.1491293798169051,-0.9620914490332548,0.22834288202726483)};
+        let (g,r)=fixture("models/home_base/hangar_right.glb",NormalStationWing::Hangar);
+        let plan=prepare_on_frame(&t,f,vec![],&g,&r).unwrap();
+        assert_eq!(plan,prepare_on_frame(&t,f,vec![],&g,&r).unwrap());
+        println!("actual Large hangar lift={} parts={}",plan.lift_m,plan.parts.len());
+        assert!(plan.parts.len()>54&&plan.parts.len()<=100);
+        let a=plan.parts.iter().find(|p|p.solid.name=="COL_Foundation_Ramp_0_0_0").unwrap();
+        let b=plan.parts.iter().find(|p|p.solid.name=="COL_Foundation_Ramp_0_0_1").unwrap();
+        assert_eq!(a.solid.max.z,b.solid.min.z);assert_eq!(a.solid.top[1],b.solid.top[0]);
+        for (name,marker) in &plan.adjusted_markers{
+          if name.starts_with("Berth_")||name.starts_with("Exit_"){
+            let body=f.to_body(*marker);let radius=body.length();let dir=body/radius;
+            let physical=plan.physical_solids.iter().filter_map(|s|s.floor_below(f,dir,radius+0.12)).max_by(f64::total_cmp).unwrap();
+            assert!((physical-radius).abs()<1e-7,"{name} exact marker/actual support mismatch");
+          }
+        }
+        // Previously failing actual ground point; no earth intrusion remains.
+        let x=7.947754374;let z=13.365999859;let y=ground(&t,f,x,z).unwrap().0;
+        let new_top=plan.parts.iter().filter(|p|p.art==FoundationArt::GroundRamp&&x>=p.solid.min.x-GEOMETRY_EDGE_EPS&&x<=p.solid.max.x+GEOMETRY_EDGE_EPS&&z>=p.solid.min.z&&z<=p.solid.max.z).map(|p|p.solid.at(z,p.solid.top)).max_by(f64::total_cmp).unwrap();
+        assert!(new_top>=y,"actual hump still penetrates generated ramp");
     }
     #[test]
     fn actual_medium_station_adaptive_foundations(){
