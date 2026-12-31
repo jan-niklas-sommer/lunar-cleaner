@@ -1305,8 +1305,10 @@ impl GlobalSessionBridge {
         start_trace(23,"compact runtime constructed");
         let frost=start.profile.new_frost(true)?;
         start_trace(24,"compact frost constructed");
-        let mut economy=ForestEconomy::load(start.asset_root,false)?;
+        let mut economy=ForestEconomy::load_with_start_trace(start.asset_root,false,start_trace)?;
+        start_trace(51,"compact economy load returned; before enabling paid area");
         economy.enable_compact_paid_area()?;
+        start_trace(52,"compact economy paid area enabled");
         start_trace(25,"compact economy constructed");
         let profile=global_checkpoint::compact_checkpoint_profile(
             global_checkpoint::global_checkpoint_network_profile(start.profile,&economy,start.story_settings)?)?;
