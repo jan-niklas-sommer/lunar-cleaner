@@ -9,7 +9,7 @@ A ist jeweils die freigegebene WAV-Datei. Die Dateien in diesem Ordner enthalten
 - Schmelzen und Brenner nutzen andere Ausschnitte, Filter und Druckverläufe. Die Fourier-Filter formen die Resonanzen. Bei Schleifen wird die Grenze auf einen ruhigen Übergang gelegt.
 - Kurze Schüsse, Treffer, Jetpack und Schalter verändern den zeitlichen Verlauf von Anschlag und Ausklang getrennt. Zusätzliche Dampf-, Funken- und Druckanteile bleiben auf die passenden Aktionen beschränkt.
 
-[Auswahl im Decoder](../../../src/audio/variants.rs) bindet die Alternativen beim Kompilieren ein. Der nächste reguläre Spielbuild enthält die neuen Daten. Das Laden bereitet die Samplefelder einmal vor. Beim Start einer Stimme entscheidet der gemeinsame Zähler des Clips. Nach A kommen die drei übrigen Aufnahmen in gemischter Reihenfolge. In jeder weiteren Vierergruppe spielt jede Aufnahme einmal, auch über die Gruppengrenze hinweg ohne direkte Wiederholung. Eine gehaltene Schleife wechselt erst beim nächsten Start. Das Spiel erzeugt keine zusätzlichen Treffer, Netzereignisse oder Stimmen.
+[Auswahl im Decoder](../../../src/audio/variants.rs) bindet die Alternativen beim Kompilieren ein. Der nächste reguläre Spielbuild enthält die neuen Daten. Das Laden bereitet die Samplefelder einmal vor. Beim Start einer Stimme entscheidet der gemeinsame Zähler des Clips. Schon der erste Take wird beim Start einer Stimme zufällig aus A bis D gewählt. Jeder Ladevorgang erhält einen neuen Zufallsstartwert. In jeder Vierergruppe spielt jede Aufnahme einmal, auch über die Gruppengrenze hinweg ohne direkte Wiederholung. Eine gehaltene Schleife wechselt erst beim nächsten Start. Das Spiel erzeugt keine zusätzlichen Treffer, Netzereignisse oder Stimmen.
 
 ## Erzeugung und Hörseite
 
