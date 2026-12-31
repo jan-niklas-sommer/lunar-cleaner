@@ -2555,6 +2555,715 @@ fn preserve_certified_coarse_edges(
     Ok(())
 }
 
+/// One exact page owns exactly one immutable original coarse triangle.
+/// Identity survives camera ordering, but not another ChunkMeshSpec/LOD.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub struct ExactFrostPageId {
+    pub chunk: ChunkId,
+    pub original_triangle: usize,
+}
+
+/// The actual indexed boundary segment on one of the source triangle's
+/// AB/BC/CA sides. Parameter runs from the smaller indexed source vertex ID
+/// to the larger one inside this chunk; outer neighbours may have reversed
+/// local IDs and must compare the body positions in their shared frame.
+#[derive(Clone, Copy, Debug)]
+pub struct ExactFrostPageEdge {
+    pub t0: f64,
+    pub t1: f64,
+    pub body0: DVec3,
+    pub body1: DVec3,
+}
+const PAGE_SEAM_T_EPS: f64 = 1e-8;
+const PAGE_SEAM_M_EPS: f64 = 1e-7;
+const MAX_PAGE_EDGE_SEGMENTS: usize = MAX_REFINEMENT_CELLS;
+const MAX_EXACT_PAGE_GROUP_PAGES: usize = MAX_CACHE_ENTRIES;
+
+#[derive(Debug)]
+struct ExactFrostPageRow {
+    triangle: RefinementTriangle,
+    source_ids: [u32; 3],
+    selection: Result<Option<[bool; 3]>, RefinementError>,
+}
+
+/// Private minted proof of one completed geometry page and its exact halo.
+/// Retain this small proof, not another full CPU mesh; no lossy tile hash.
+#[derive(Debug)]
+pub struct ExactFrostPageWitness {
+    id: ExactFrostPageId,
+    spec: ChunkMeshSpec,
+    chunk_origin_body: DVec3,
+    terrain_seed: u64,
+    terrain_settings: crate::terrain::ForestTerrainSettings,
+    triangle: RefinementTriangle,
+    source_ids: [u32; 3],
+    preserve: [bool; 3],
+    tiles: Vec<TileWitness>,
+    edges: [Vec<ExactFrostPageEdge>; 3],
+    vertices: usize,
+    indices: usize,
+    clear_cells2: f64,
+    covered_cells2: f64,
+    scanned_cells: usize,
+}
+impl ExactFrostPageWitness {
+    pub fn id(&self) -> ExactFrostPageId {
+        self.id
+    }
+    pub fn spec(&self) -> ChunkMeshSpec {
+        self.spec
+    }
+    pub fn preserve_coarse_edges(&self) -> [bool; 3] {
+        self.preserve
+    }
+    pub fn edge(&self, edge: usize) -> Option<&[ExactFrostPageEdge]> {
+        self.edges.get(edge).map(Vec::as_slice)
+    }
+    pub fn source_edge(&self, edge: usize) -> Option<[DVec3; 2]> {
+        let (mut x, mut y) = *[(0, 1), (1, 2), (2, 0)].get(edge)?;
+        if self.source_ids[x] > self.source_ids[y] {
+            std::mem::swap(&mut x, &mut y);
+        }
+        Some([
+            self.triangle.source[x].direction,
+            self.triangle.source[y].direction,
+        ])
+    }
+    /// One-to-one outer source side validation in actual body space. The
+    /// adjacent chunk's source indexing and face projection may be reversed.
+    /// A native outer transaction must compare the complete matching edge
+    /// groups; unrelated/partial overlaps are not accepted here.
+    pub fn matches_outer_edge(&self, edge: usize, other: &Self, other_edge: usize) -> bool {
+        let (Some(a), Some(b), Some(x), Some(y)) = (
+            self.source_edge(edge),
+            other.source_edge(other_edge),
+            self.edge(edge),
+            other.edge(other_edge),
+        ) else {
+            return false;
+        };
+        let same = a[0].distance(b[0]) <= 1e-11 && a[1].distance(b[1]) <= 1e-11;
+        let reverse = a[0].distance(b[1]) <= 1e-11 && a[1].distance(b[0]) <= 1e-11;
+        if self.id.chunk == other.id.chunk
+            || x.len() != y.len()
+            || !(same || reverse)
+            || self.terrain_seed != other.terrain_seed
+            || self.terrain_settings != other.terrain_settings
+            || self.triangle.face_resolution != other.triangle.face_resolution
+            || self.triangle.radius_m.to_bits() != other.triangle.radius_m.to_bits()
+            || self.triangle.nominal_thickness_m.to_bits()
+                != other.triangle.nominal_thickness_m.to_bits()
+        {
+            return false;
+        }
+        x.iter().enumerate().all(|(i, a)| {
+            let b = if same { y[i] } else { y[y.len() - 1 - i] };
+            if same {
+                a.body0.distance(b.body0) <= PAGE_SEAM_M_EPS
+                    && a.body1.distance(b.body1) <= PAGE_SEAM_M_EPS
+            } else {
+                a.body0.distance(b.body1) <= PAGE_SEAM_M_EPS
+                    && a.body1.distance(b.body0) <= PAGE_SEAM_M_EPS
+            }
+        })
+    }
+    /// Validate a preserved source side against the actual neighboring
+    /// coarse shell chord endpoints. Direction/LOD compatibility and the
+    /// adjacent transaction's canonical frontier remain native obligations.
+    pub fn matches_outer_coarse_chord(&self, edge: usize, body0: DVec3, body1: DVec3) -> bool {
+        let Some(segments) = self.edge(edge) else {
+            return false;
+        };
+        if !self.preserve[edge]
+            || !body0.is_finite()
+            || !body1.is_finite()
+            || body0.distance(body1) <= PAGE_SEAM_M_EPS
+        {
+            return false;
+        }
+        let (Some(first), Some(last)) = (segments.first(), segments.last()) else {
+            return false;
+        };
+        let endpoints = (first.body0.distance(body0) <= PAGE_SEAM_M_EPS
+            && last.body1.distance(body1) <= PAGE_SEAM_M_EPS)
+            || (first.body0.distance(body1) <= PAGE_SEAM_M_EPS
+                && last.body1.distance(body0) <= PAGE_SEAM_M_EPS);
+        let axis = body1 - body0;
+        let on = |p: DVec3| {
+            let w = ((p - body0).dot(axis) / axis.length_squared()).clamp(0., 1.);
+            p.distance(body0 + axis * w) <= PAGE_SEAM_M_EPS
+        };
+        endpoints
+            && first.t0.abs() <= PAGE_SEAM_T_EPS
+            && (last.t1 - 1.).abs() <= PAGE_SEAM_T_EPS
+            && segments.windows(2).all(|s| {
+                (s[1].t0 - s[0].t1).abs() <= PAGE_SEAM_T_EPS
+                    && s[1].body0.distance(s[0].body1) <= PAGE_SEAM_M_EPS
+            })
+            && segments.iter().all(|s| on(s.body0) && on(s.body1))
+    }
+    pub fn vertices(&self) -> usize {
+        self.vertices
+    }
+    pub fn indices(&self) -> usize {
+        self.indices
+    }
+    pub fn covered_projected_cells2(&self) -> f64 {
+        self.covered_cells2
+    }
+    pub fn clear_projected_cells2(&self) -> f64 {
+        self.clear_cells2
+    }
+    pub fn scanned_cells(&self) -> usize {
+        self.scanned_cells
+    }
+    /// Existing Bevy snow upload: f32 position/normal/UV0 + u32 indices.
+    /// This is payload, not a promise about driver allocation overhead.
+    pub fn mesh_payload_bytes(&self) -> usize {
+        self.vertices * 32 + self.indices * 4
+    }
+    pub fn retained_witness_bytes(&self) -> usize {
+        std::mem::size_of::<Self>()
+            + self.tiles.capacity() * std::mem::size_of::<TileWitness>()
+            + self
+                .tiles
+                .iter()
+                .map(|(_, s)| match s {
+                    Some(FrostTileState::Mixed(v)) => v.capacity(),
+                    _ => 0,
+                })
+                .sum::<usize>()
+            + self
+                .edges
+                .iter()
+                .map(|e| e.capacity() * std::mem::size_of::<ExactFrostPageEdge>())
+                .sum::<usize>()
+    }
+}
+
+/// One exact page payload. Build/upload/drop one at a time; the plan never
+/// collects all meshes into a Vec. An empty mesh still has a valid exact
+/// witness and covers an explicitly cleared original triangle.
+#[derive(Debug)]
+pub struct ExactFrostPage {
+    mesh: SurfaceMeshData,
+    witness: ExactFrostPageWitness,
+}
+impl ExactFrostPage {
+    pub fn mesh(&self) -> &SurfaceMeshData {
+        &self.mesh
+    }
+    pub fn witness(&self) -> &ExactFrostPageWitness {
+        &self.witness
+    }
+    pub fn into_parts(self) -> (SurfaceMeshData, ExactFrostPageWitness) {
+        (self.mesh, self.witness)
+    }
+}
+
+/// Explicit native residency admission. A caller must reserve actual total
+/// game/world VRAM/CPU capacity before staging. The existing per-page CPU
+/// build caps are NOT relaxed, even if a native group budget is large.
+#[derive(Clone, Copy, Debug)]
+pub struct ExactFrostGroupBudget {
+    pub max_pages: usize,
+    pub max_mesh_payload_bytes: usize,
+    pub max_retained_witness_bytes: usize,
+}
+
+/// Only minted once all exact pages are witnessed, local shared edges agree,
+/// and the explicit caller budget fits. This is a staged candidate: native
+/// must publish it + all GPU page entities + compatible outer chunks in a
+/// single transaction for this actual canonical frontier, or retain the old
+/// complete resident. The core cannot authorize a partial GPU publication.
+#[derive(Debug)]
+pub struct ExactFrostCoarseGroup {
+    pub spec: ChunkMeshSpec,
+    pub chunk_origin_body: DVec3,
+    pub coarse: SurfaceMeshData,
+    pub pages: Vec<ExactFrostPageId>,
+    /// All selected actual outer source edges. Native must certify every one
+    /// against its compatible coarse or exact neighbouring chunk transaction.
+    pub outer_pages: Vec<(ExactFrostPageId, usize)>,
+    pub mesh_payload_bytes: usize,
+    pub retained_witness_bytes: usize,
+}
+
+/// A bounded selection plan borrowing an immutable actual FrostSurface.
+/// This deliberately does not own the giant canonical mask or build a chunk
+/// union mesh. Native workers can use their existing bounded local snapshot.
+/// Subsequent actual frontiers make a new plan; retain only witnesses which
+/// `can_retain` confirms against the new canonical halo and geometry.
+pub struct ExactFrostPagePlan<'a> {
+    geometry: &'a ChunkGeometry,
+    frost: &'a FrostSurface,
+    terrain_seed: u64,
+    terrain_settings: crate::terrain::ForestTerrainSettings,
+    rows: Vec<ExactFrostPageRow>, // indexed exclusively by original ID
+}
+
+fn page_same_segment(a: &ExactFrostPageEdge, b: &ExactFrostPageEdge) -> bool {
+    (a.t0 - b.t0).abs() <= PAGE_SEAM_T_EPS
+        && (a.t1 - b.t1).abs() <= PAGE_SEAM_T_EPS
+        && a.body0.distance(b.body0) <= PAGE_SEAM_M_EPS
+        && a.body1.distance(b.body1) <= PAGE_SEAM_M_EPS
+}
+fn page_same_edge(a: &[ExactFrostPageEdge], b: &[ExactFrostPageEdge]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| page_same_segment(a, b))
+}
+fn page_edges(
+    row: &ExactFrostPageRow,
+    mesh: &SurfaceMeshData,
+) -> Result<[Vec<ExactFrostPageEdge>; 3], RefinementError> {
+    let t = &row.triangle;
+    if mesh.vertices.len() > MAX_REFINED_VERTICES
+        || mesh.indices.len() > MAX_REFINED_INDICES
+        || mesh.indices.len() % 3 != 0
+    {
+        return Err(RefinementError::ComplexityLimit);
+    }
+    let mut ratios = Vec::with_capacity(mesh.vertices.len());
+    for v in &mesh.vertices {
+        let p = cell_coords(t.cell_rect.face, v.direction, t.face_resolution)
+            .ok_or(RefinementError::InvalidInput)?;
+        let bary = t.barycentric(p).ok_or(RefinementError::InvalidInput)?;
+        let mut r = [f64::NAN; 3];
+        for (edge, (a, b, opposite)) in [(0, 1, 2), (1, 2, 0), (2, 0, 1)].into_iter().enumerate() {
+            if bary[opposite].abs() <= PAGE_SEAM_T_EPS {
+                let d = t.cell_triangle[b] - t.cell_triangle[a];
+                let q = ((p - t.cell_triangle[a]).dot(d) / d.length_squared()).clamp(0., 1.);
+                r[edge] = if row.source_ids[a] < row.source_ids[b] {
+                    q
+                } else {
+                    1. - q
+                };
+            }
+        }
+        ratios.push(r);
+    }
+    let mut edges: [Vec<ExactFrostPageEdge>; 3] = std::array::from_fn(|_| Vec::new());
+    for face in mesh.indices.chunks_exact(3) {
+        if face.iter().any(|&i| i as usize >= ratios.len()) {
+            return Err(RefinementError::InvalidInput);
+        }
+        for j in 0..3 {
+            let (mut a, mut b) = (face[j] as usize, face[(j + 1) % 3] as usize);
+            for k in 0..3 {
+                if !ratios[a][k].is_finite() || !ratios[b][k].is_finite() {
+                    continue;
+                }
+                if ratios[a][k] > ratios[b][k] {
+                    std::mem::swap(&mut a, &mut b);
+                }
+                let (t0, t1) = (ratios[a][k], ratios[b][k]);
+                let (body0, body1) = (
+                    mesh.vertices[a].body_position,
+                    mesh.vertices[b].body_position,
+                );
+                if t1 - t0 <= PAGE_SEAM_T_EPS && body0.distance(body1) <= PAGE_SEAM_M_EPS {
+                    continue;
+                }
+                if edges[k].len() >= MAX_PAGE_EDGE_SEGMENTS {
+                    return Err(RefinementError::ComplexityLimit);
+                }
+                edges[k].push(ExactFrostPageEdge {
+                    t0,
+                    t1,
+                    body0,
+                    body1,
+                });
+            }
+        }
+    }
+    for edge in &mut edges {
+        edge.sort_by(|a, b| a.t0.total_cmp(&b.t0).then_with(|| a.t1.total_cmp(&b.t1)));
+        // Multiple identical indexed segments do not change the exposed edge;
+        // non-identical coincident/overlapping segments are not certified.
+        edge.dedup_by(|a, b| page_same_segment(a, b));
+        if edge.windows(2).any(|p| p[0].t1 > p[1].t0 + PAGE_SEAM_T_EPS) {
+            return Err(RefinementError::InvalidInput);
+        }
+    }
+    Ok(edges)
+}
+fn page_preserves_chord(
+    row: &ExactFrostPageRow,
+    edge: usize,
+    witness: &ExactFrostPageWitness,
+) -> bool {
+    let (a, b) = [(0, 1), (1, 2), (2, 0)][edge];
+    let t = &row.triangle;
+    let av = displaced_snow_vertex(t.source[a], FULL_FROST, t.nominal_thickness_m).body_position;
+    let bv = displaced_snow_vertex(t.source[b], FULL_FROST, t.nominal_thickness_m).body_position;
+    witness.matches_outer_coarse_chord(edge, av, bv)
+}
+impl<'a> ExactFrostPagePlan<'a> {
+    pub fn new(
+        geometry: &'a ChunkGeometry,
+        terrain: &ForestTerrain,
+        frost: &'a FrostSurface,
+        nominal: f64,
+        original_order: &[usize],
+        mut select: impl FnMut(&RefinementTriangle) -> Result<Option<[bool; 3]>, RefinementError>,
+    ) -> Result<Self, String> {
+        let n = geometry.earth.triangle_count();
+        let side = usize::from(geometry.spec.segments) + 1;
+        if terrain.radius_m().to_bits() != frost.radius_m().to_bits()
+            || !nominal.is_finite()
+            || nominal <= 0.
+            || nominal > terrain.radius_m() * 0.1
+            || !geometry.chunk_origin_body.is_finite()
+            || geometry.earth.vertices.is_empty()
+            || geometry.earth.vertices.len() > side * side
+            || geometry.earth.indices.len() != n * 3
+            || geometry.earth.indices.len() > 6 * (side - 1) * (side - 1)
+            || original_order.len() != n
+            || original_order.iter().any(|&i| i >= n)
+            || original_order
+                .iter()
+                .copied()
+                .collect::<BTreeSet<_>>()
+                .len()
+                != n
+        {
+            return Err("invalid exact page plan inputs".into());
+        }
+        let grid = ChunkGrid::new(geometry.spec.grid_side).map_err(str::to_owned)?;
+        geometry.spec.validate(grid).map_err(str::to_owned)?;
+        let face = frost_face(
+            grid.cell_coords(geometry.spec.id)
+                .ok_or("invalid page chunk")?
+                .0,
+        )
+        .ok_or("invalid FrostFace")?;
+        for v in &geometry.earth.vertices {
+            if !v.body_position.is_finite()
+                || !v.body_normal.is_finite()
+                || (v.body_normal.length_squared() - 1.).abs() > 1e-7
+                || !v.direction.is_finite()
+                || (v.direction.length_squared() - 1.).abs() > 1e-7
+                || terrain
+                    .ground_position(v.direction)
+                    .is_none_or(|p| p.distance(v.body_position) > 1e-6)
+            {
+                return Err("foreign or malformed page earth".into());
+            }
+        }
+        let mut rows = Vec::with_capacity(n);
+        let mut selections = Vec::with_capacity(n);
+        for (i, ids) in geometry.earth.indices.chunks_exact(3).enumerate() {
+            let ids: [u32; 3] = ids.try_into().map_err(|_| "invalid page topology")?;
+            if ids
+                .iter()
+                .any(|&i| i as usize >= geometry.earth.vertices.len())
+            {
+                return Err("invalid page topology".into());
+            }
+            let source = ids.map(|i| geometry.earth.vertices[i as usize]);
+            let triangle =
+                RefinementTriangle::new(geometry.spec.id, i, face, source, frost, nominal)?;
+            let mut selected = select(&triangle);
+            if matches!(selected, Ok(None))
+                && triangle.canonical_depth.iter().any(|&v| v != FULL_FROST)
+            {
+                selected = Err(RefinementError::UnknownSelection);
+            }
+            selections.push(selected);
+            rows.push((
+                original_order[i],
+                ExactFrostPageRow {
+                    triangle,
+                    source_ids: ids,
+                    selection: selected,
+                },
+            ));
+        }
+        preserve_certified_coarse_edges(&geometry.earth.indices, &mut selections)?;
+        for ((_, row), selected) in rows.iter_mut().zip(selections) {
+            row.selection = selected;
+        }
+        rows.sort_by_key(|(i, _)| *i);
+        let rows = rows.into_iter().map(|(_, row)| row).collect();
+        Ok(Self {
+            geometry,
+            frost,
+            terrain_seed: terrain.seed(),
+            terrain_settings: terrain.settings(),
+            rows,
+        })
+    }
+    pub fn selected_pages(&self) -> impl Iterator<Item = ExactFrostPageId> + '_ {
+        self.rows.iter().enumerate().filter_map(|(i, row)| {
+            matches!(row.selection, Ok(Some(_))).then_some(ExactFrostPageId {
+                chunk: self.geometry.spec.id,
+                original_triangle: i,
+            })
+        })
+    }
+    pub fn unresolved_pages(
+        &self,
+    ) -> impl Iterator<Item = (ExactFrostPageId, RefinementError)> + '_ {
+        self.rows.iter().enumerate().filter_map(|(i, row)| {
+            row.selection.err().map(|err| {
+                (
+                    ExactFrostPageId {
+                        chunk: self.geometry.spec.id,
+                        original_triangle: i,
+                    },
+                    err,
+                )
+            })
+        })
+    }
+    fn row(&self, id: ExactFrostPageId) -> Option<&ExactFrostPageRow> {
+        (id.chunk == self.geometry.spec.id)
+            .then(|| self.rows.get(id.original_triangle))
+            .flatten()
+    }
+    /// Dirty tile routing is conservative and includes the actual shoulder and
+    /// neighbouring cube charts. For retained pages exact tile equality below
+    /// is authoritative; unrelated dirty events need not rebuild their meshes.
+    pub fn page_intersects_dirty(
+        &self,
+        id: ExactFrostPageId,
+        dirty: &DirtyFrostTiles,
+    ) -> Result<bool, RefinementError> {
+        if !dirty.matches(self.frost) {
+            return Err(RefinementError::InvalidInput);
+        }
+        dirty.intersects_refinement(&self.row(id).ok_or(RefinementError::InvalidInput)?.triangle)
+    }
+    pub fn can_retain(&self, w: &ExactFrostPageWitness) -> bool {
+        let Some(row) = self.row(w.id) else {
+            return false;
+        };
+        let t = &row.triangle;
+        w.spec == self.geometry.spec
+            && w.chunk_origin_body == self.geometry.chunk_origin_body
+            && w.terrain_seed == self.terrain_seed
+            && w.terrain_settings == self.terrain_settings
+            && row.selection == Ok(Some(w.preserve))
+            && w.source_ids == row.source_ids
+            && w.triangle.source == t.source
+            && w.triangle.cell_rect == t.cell_rect
+            && w.triangle.canonical_depth == t.canonical_depth
+            && w.triangle.face_resolution == t.face_resolution
+            && w.triangle.radius_m.to_bits() == t.radius_m.to_bits()
+            && w.triangle.nominal_thickness_m.to_bits() == t.nominal_thickness_m.to_bits()
+            && w.tiles
+                .iter()
+                .all(|(k, expected)| self.frost.tile_state(*k) == Some(expected.as_ref()))
+    }
+    /// Exact preflight logical scan charge, independent of CPU timing. A
+    /// worker may schedule only pages fitting its remaining local cell budget;
+    /// no same-frame need to build the entire group. This is not a cache hit.
+    pub fn page_cell_charge(&self, id: ExactFrostPageId) -> Result<usize, RefinementError> {
+        let row = self.row(id).ok_or(RefinementError::InvalidInput)?;
+        row.selection?.ok_or(RefinementError::InvalidInput)?;
+        let count = row
+            .triangle
+            .shoulder_rects()?
+            .iter()
+            .map(|r| r.cell_count())
+            .sum::<u64>();
+        if count > MAX_REFINEMENT_CELLS as u64 {
+            return Err(RefinementError::ComplexityLimit);
+        }
+        Ok(count as usize)
+    }
+    pub fn build_page(
+        &self,
+        id: ExactFrostPageId,
+        cell_budget: usize,
+    ) -> Result<ExactFrostPage, RefinementError> {
+        let row = self.row(id).ok_or(RefinementError::InvalidInput)?;
+        let preserve = row.selection?.ok_or(RefinementError::InvalidInput)?;
+        let t = &row.triangle;
+        let exact = refine_exact(
+            t,
+            self.frost,
+            cell_budget.min(MAX_REFINEMENT_CELLS),
+            preserve,
+        )?;
+        let area = polygon_area(&t.cell_triangle).abs();
+        if (exact.clear_projected_cells2 + exact.covered_projected_cells2 - area).abs()
+            > (area * 1e-8).max(1e-7)
+            || (exact.scanned_cells as u64) < t.cell_rect.cell_count()
+        {
+            return Err(RefinementError::InvalidInput);
+        }
+        let edges = page_edges(row, &exact.mesh)?;
+        let mut keys = BTreeSet::new();
+        for r in t.shoulder_rects()? {
+            let (x0, x1, y0, y1) = r.tile_bounds(self.frost.tile_edge());
+            for x in x0..=x1 {
+                for y in y0..=y1 {
+                    keys.insert(FrostTileKey { face: r.face, x, y });
+                    if keys.len() > MAX_REFINEMENT_CELLS {
+                        return Err(RefinementError::ComplexityLimit);
+                    }
+                }
+            }
+        }
+        let mut tiles = Vec::with_capacity(keys.len());
+        let mut bytes = keys.len() * std::mem::size_of::<TileWitness>();
+        for k in keys {
+            let s = self
+                .frost
+                .tile_state(k)
+                .ok_or(RefinementError::InvalidInput)?;
+            bytes = bytes
+                .checked_add(match s {
+                    Some(FrostTileState::Mixed(v)) => v.len(),
+                    _ => 0,
+                })
+                .ok_or(RefinementError::ComplexityLimit)?;
+            if bytes > MAX_CACHE_TILE_BYTES {
+                return Err(RefinementError::ComplexityLimit);
+            }
+            tiles.push((k, s.cloned()));
+        }
+        let witness = ExactFrostPageWitness {
+            id,
+            spec: self.geometry.spec,
+            chunk_origin_body: self.geometry.chunk_origin_body,
+            terrain_seed: self.terrain_seed,
+            terrain_settings: self.terrain_settings,
+            triangle: t.clone(),
+            source_ids: row.source_ids,
+            preserve,
+            tiles,
+            edges,
+            vertices: exact.mesh.vertices.len(),
+            indices: exact.mesh.indices.len(),
+            clear_cells2: exact.clear_projected_cells2,
+            covered_cells2: exact.covered_projected_cells2,
+            scanned_cells: exact.scanned_cells,
+        };
+        Ok(ExactFrostPage {
+            mesh: exact.mesh,
+            witness,
+        })
+    }
+    pub fn finish_group<'w>(
+        &self,
+        witnesses: impl IntoIterator<Item = &'w ExactFrostPageWitness>,
+        budget: ExactFrostGroupBudget,
+    ) -> Result<ExactFrostCoarseGroup, String> {
+        if self.unresolved_pages().next().is_some() {
+            return Err("unresolved exact page selection".into());
+        }
+        let mut ready = BTreeMap::new();
+        let mut mesh_bytes = 0usize;
+        let mut witness_bytes = 0usize;
+        for w in witnesses {
+            if !self.can_retain(w) || ready.insert(w.id, w).is_some() {
+                return Err("foreign, stale or duplicate exact page witness".into());
+            }
+            mesh_bytes = mesh_bytes
+                .checked_add(w.mesh_payload_bytes())
+                .ok_or("page group mesh budget overflow")?;
+            witness_bytes = witness_bytes
+                .checked_add(w.retained_witness_bytes())
+                .ok_or("page group witness budget overflow")?;
+            if ready.len() > budget.max_pages.min(MAX_EXACT_PAGE_GROUP_PAGES)
+                || mesh_bytes > budget.max_mesh_payload_bytes
+                || witness_bytes > budget.max_retained_witness_bytes
+            {
+                return Err("exact page group residency budget exhausted".into());
+            }
+        }
+        if self.selected_pages().any(|id| !ready.contains_key(&id)) {
+            return Err("missing exact page, retain complete previous resident".into());
+        }
+        let mut edges = BTreeMap::<(u32, u32), Vec<(usize, usize)>>::new();
+        for (i, row) in self.rows.iter().enumerate() {
+            for edge in 0..3 {
+                let (a, b) = (row.source_ids[edge], row.source_ids[(edge + 1) % 3]);
+                edges
+                    .entry((a.min(b), a.max(b)))
+                    .or_default()
+                    .push((i, edge));
+            }
+        }
+        let lookup = |i| {
+            ready
+                .get(&ExactFrostPageId {
+                    chunk: self.geometry.spec.id,
+                    original_triangle: i,
+                })
+                .copied()
+        };
+        let mut outer_pages = Vec::new();
+        for adjacent in edges.values() {
+            if let [(a, ae)] = adjacent.as_slice() {
+                if let Some(w) = lookup(*a) {
+                    outer_pages.push((w.id, *ae));
+                }
+            }
+            if let [(a, ae), (b, be)] = adjacent.as_slice() {
+                match (lookup(*a), lookup(*b)) {
+                    (Some(a), Some(b)) if !page_same_edge(&a.edges[*ae], &b.edges[*be]) => {
+                        return Err("incompatible exact page seam".into());
+                    }
+                    (Some(w), None)
+                        if !w.preserve[*ae] || !page_preserves_chord(&self.rows[*a], *ae, w) =>
+                    {
+                        return Err("exact page does not match certified coarse chord".into());
+                    }
+                    (None, Some(w))
+                        if !w.preserve[*be] || !page_preserves_chord(&self.rows[*b], *be, w) =>
+                    {
+                        return Err("exact page does not match certified coarse chord".into());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // All unselected rows were explicitly certified full/pristine. Keep
+        // only those original coarse triangles; no deferred/fake-clear hole.
+        let coarse_count = self.rows.iter().filter(|r| r.selection == Ok(None)).count();
+        let coarse_bytes = self.geometry.earth.vertices.len() * 32 + coarse_count * 3 * 4;
+        mesh_bytes = mesh_bytes
+            .checked_add(coarse_bytes)
+            .ok_or("page group coarse budget overflow")?;
+        if mesh_bytes > budget.max_mesh_payload_bytes {
+            return Err("exact page plus coarse residency budget exhausted".into());
+        }
+        let nominal = self
+            .rows
+            .first()
+            .ok_or("empty page plan")?
+            .triangle
+            .nominal_thickness_m;
+        let coarse = SurfaceMeshData {
+            vertices: self
+                .geometry
+                .earth
+                .vertices
+                .iter()
+                .copied()
+                .map(|v| displaced_snow_vertex(v, FULL_FROST, nominal))
+                .collect(),
+            indices: self
+                .rows
+                .iter()
+                .filter(|r| r.selection == Ok(None))
+                .flat_map(|r| r.source_ids)
+                .collect(),
+        };
+        Ok(ExactFrostCoarseGroup {
+            spec: self.geometry.spec,
+            chunk_origin_body: self.geometry.chunk_origin_body,
+            coarse,
+            pages: ready.keys().copied().collect(),
+            outer_pages,
+            mesh_payload_bytes: mesh_bytes,
+            retained_witness_bytes: witness_bytes,
+        })
+    }
+}
+
 impl GlobalFrostShell {
     pub fn build(
         geometry: &ChunkGeometry,
@@ -3759,6 +4468,265 @@ mod tests {
     }
 
     #[test]
+    fn paged_exact_group_reuses_unmodified_real_halo_rejects_stale_and_budget_defers() {
+        let t = terrain();
+        let grid = ChunkGrid::new(56).unwrap();
+        let id = grid.cell_for(up()).unwrap();
+        let g = geometry(&t, grid, id, 32);
+        let before_earth = g.earth.clone();
+        let face = frost_face(grid.cell_coords(id).unwrap().0).unwrap();
+        let n = FINE_FACE_RESOLUTION;
+        let original_order = (0..g.earth.triangle_count()).collect::<Vec<_>>();
+        let center = |index: usize| {
+            triangle_source(&g, index)
+                .iter()
+                .map(|v| v.direction)
+                .sum::<DVec3>()
+                .normalize()
+        };
+        let a = g.earth.triangle_count() / 2 - 18;
+        let b = a + 36;
+        let mut frost = FrostSurface::new(RADIUS, n).unwrap();
+        let radius = (0.12 / std::f64::consts::PI).sqrt();
+        let d0 = frost.apply_budgeted_disc(center(a), radius, 0.12).unwrap();
+        let d1 = frost.apply_budgeted_disc(center(b), radius, 0.12).unwrap();
+        assert!(d0.newly_thawed_m2 > 0. && d1.newly_thawed_m2 > 0.);
+        let mut all_dirty = DirtyFrostTiles::from_delta(&d0).unwrap();
+        all_dirty.merge_delta(&d1).unwrap();
+        let budget = ExactFrostGroupBudget {
+            max_pages: 256,
+            max_mesh_payload_bytes: 128 * 1024 * 1024,
+            max_retained_witness_bytes: 16 * 1024 * 1024,
+        };
+        let mut witnesses = BTreeMap::new();
+        let (first_vertices, first_indices, first_pages);
+        {
+            let snapshot = frost.snapshot();
+            // Actual fresh fixture has no changes outside this cumulative set.
+            // The production resident query additionally checks actual tile
+            // bytes; both are conservative, never fabricate a clear region.
+            let plan = ExactFrostPagePlan::new(&g, &t, &frost, NOMINAL, &original_order, |tri| {
+                Ok(all_dirty.intersects_refinement(tri)?.then_some([false; 3]))
+            })
+            .unwrap();
+            assert_eq!(plan.unresolved_pages().count(), 0);
+            let ids = plan.selected_pages().collect::<Vec<_>>();
+            assert!(ids.len() >= 2);
+            let mut verts = 0;
+            let mut inds = 0;
+            let mut covered = 0.;
+            let mut clear = 0.;
+            assert!(plan.finish_group([].iter(), budget).is_err());
+            assert!(matches!(
+                plan.build_page(ids[0], 1),
+                Err(RefinementError::WorkLimit)
+            ));
+            for id in ids {
+                let p = plan.build_page(id, MAX_REFINEMENT_CELLS).unwrap();
+                assert_eq!(
+                    plan.page_cell_charge(id).unwrap(),
+                    p.witness().scanned_cells()
+                );
+                let row = plan.row(id).unwrap();
+                let old = refine_exact(
+                    &row.triangle,
+                    &frost,
+                    MAX_REFINEMENT_CELLS,
+                    p.witness().preserve,
+                )
+                .unwrap();
+                assert_eq!(p.mesh(), old.mesh());
+                assert_eq!(
+                    p.witness().clear_projected_cells2(),
+                    old.clear_projected_cells2
+                );
+                assert_eq!(
+                    p.witness().covered_projected_cells2(),
+                    old.covered_projected_cells2
+                );
+                assert!(
+                    p.mesh().vertices.len() <= MAX_REFINED_VERTICES
+                        && p.mesh().indices.len() <= MAX_REFINED_INDICES
+                );
+                verts += p.witness().vertices();
+                inds += p.witness().indices();
+                covered += p.witness().covered_projected_cells2();
+                clear += p.witness().clear_projected_cells2();
+                let (mesh, w) = p.into_parts();
+                drop(mesh);
+                assert!(plan.can_retain(&w));
+                witnesses.insert(id, w);
+            }
+            let bad = ExactFrostGroupBudget {
+                max_mesh_payload_bytes: 1,
+                ..budget
+            };
+            assert!(plan.finish_group(witnesses.values(), bad).is_err());
+            let group = plan.finish_group(witnesses.values(), budget).unwrap();
+            assert_eq!(group.pages.len(), witnesses.len());
+            assert_eq!(
+                group.coarse.triangle_count() + group.pages.len(),
+                g.earth.triangle_count()
+            );
+            assert_eq!(frost.snapshot(), snapshot);
+            println!(
+                "GLOBAL_SNOW_PAGE_FIRST pages={} verts={verts} inds={inds} coarse={} clear={clear:.8} covered={covered:.8} charged_mesh_bytes={} witness_bytes={}",
+                group.pages.len(),
+                group.coarse.triangle_count(),
+                group.mesh_payload_bytes,
+                group.retained_witness_bytes
+            );
+            first_vertices = verts;
+            first_indices = inds;
+            first_pages = group.pages.len();
+        }
+        // A later nearby real receipt leaves the remote halo byte-identical.
+        let d2 = frost
+            .apply_budgeted_disc(center(a), radius * 1.6, 0.12)
+            .unwrap();
+        assert!(d2.newly_thawed_m2 > 0.);
+        let local_dirty = DirtyFrostTiles::from_delta(&d2).unwrap();
+        all_dirty.merge_delta(&d2).unwrap();
+        let mut reversed = g.clone();
+        let mut triangles = reversed
+            .earth
+            .indices
+            .chunks_exact(3)
+            .map(|p| <[u32; 3]>::try_from(p).unwrap())
+            .collect::<Vec<_>>();
+        triangles.reverse();
+        reversed.earth.indices = triangles.into_iter().flatten().collect();
+        let order = original_order.iter().rev().copied().collect::<Vec<_>>();
+        let plan = ExactFrostPagePlan::new(&reversed, &t, &frost, NOMINAL, &order, |tri| {
+            Ok(all_dirty.intersects_refinement(tri)?.then_some([false; 3]))
+        })
+        .unwrap();
+        let retained = witnesses.values().filter(|w| plan.can_retain(w)).count();
+        assert!(retained > 0 && retained < first_pages);
+        assert!(plan.finish_group(witnesses.values(), budget).is_err());
+        let ids = plan.selected_pages().collect::<Vec<_>>();
+        let mut rebuilt = 0;
+        for id in ids {
+            if witnesses.get(&id).is_some_and(|w| plan.can_retain(w)) {
+                assert!(!plan.page_intersects_dirty(id, &local_dirty).unwrap());
+                continue;
+            }
+            let (mesh, w) = plan
+                .build_page(id, MAX_REFINEMENT_CELLS)
+                .unwrap()
+                .into_parts();
+            drop(mesh);
+            witnesses.insert(id, w);
+            rebuilt += 1;
+        }
+        witnesses.retain(|_, w| plan.can_retain(w));
+        let group = plan.finish_group(witnesses.values(), budget).unwrap();
+        assert!(rebuilt > 0 && retained > 0 && rebuilt + retained == group.pages.len());
+        assert_eq!(g.earth, before_earth);
+        println!(
+            "GLOBAL_SNOW_PAGE_NEXT pages={} retained={retained} rebuilt={rebuilt} old_verts={first_vertices} old_inds={first_indices} charged_mesh_bytes={} witness_bytes={}",
+            group.pages.len(),
+            group.mesh_payload_bytes,
+            group.retained_witness_bytes
+        );
+    }
+
+    #[test]
+    fn paged_exact_dense_real_pulses_exceed_legacy_whole_chunk_mesh_cap() {
+        let t = terrain();
+        let grid = ChunkGrid::new(56).unwrap();
+        let id = grid.cell_for(up()).unwrap();
+        let g = geometry(&t, grid, id, 32);
+        let earth = g.earth.clone();
+        let mut frost = FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        let mut all_dirty: Option<DirtyFrostTiles> = None;
+        let mut paid = 0.;
+        let mut pulses = 0;
+        // Actual dispersed local receipts across many distinct real triangles
+        // of a single immutable near chunk, not a reconstruction of user aim.
+        for y in [4usize, 9, 14, 19, 24, 29] {
+            for x in [4usize, 9, 14, 19, 24, 29] {
+                let i = 2 * (y * 32 + x);
+                let c = triangle_source(&g, i)
+                    .iter()
+                    .map(|v| v.direction)
+                    .sum::<DVec3>()
+                    .normalize();
+                let d = frost
+                    .apply_budgeted_disc(c, (0.12 / std::f64::consts::PI).sqrt(), 0.12)
+                    .unwrap();
+                paid += d.newly_thawed_m2;
+                pulses += 1;
+                if let Some(dirty) = &mut all_dirty {
+                    dirty.merge_delta(&d).unwrap();
+                } else {
+                    all_dirty = Some(DirtyFrostTiles::from_delta(&d).unwrap());
+                }
+            }
+        }
+        let dirty = all_dirty.unwrap();
+        let snapshot = frost.snapshot();
+        let original_order = (0..g.earth.triangle_count()).collect::<Vec<_>>();
+        let plan = ExactFrostPagePlan::new(&g, &t, &frost, NOMINAL, &original_order, |tri| {
+            Ok(dirty.intersects_refinement(tri)?.then_some([false; 3]))
+        })
+        .unwrap();
+        let mut witnesses = Vec::new();
+        let (mut total_v, mut total_i, mut max_v, mut max_i, mut peak_mesh_cpu) = (0, 0, 0, 0, 0);
+        let (mut clear, mut covered) = (0., 0.);
+        let start = std::time::Instant::now();
+        for id in plan.selected_pages() {
+            let p = plan.build_page(id, MAX_REFINEMENT_CELLS).unwrap();
+            let w = p.witness();
+            total_v += w.vertices();
+            total_i += w.indices();
+            max_v = max_v.max(w.vertices());
+            max_i = max_i.max(w.indices());
+            peak_mesh_cpu = peak_mesh_cpu.max(
+                p.mesh().vertices.capacity() * std::mem::size_of::<SurfaceVertex>()
+                    + p.mesh().indices.capacity() * 4,
+            );
+            clear += w.clear_projected_cells2();
+            covered += w.covered_projected_cells2();
+            assert!(w.vertices() <= MAX_REFINED_VERTICES && w.indices() <= MAX_REFINED_INDICES);
+            let (mesh, w) = p.into_parts();
+            drop(mesh);
+            witnesses.push(w);
+        }
+        // The prior single aggregate output necessarily exceeds at least one
+        // unchanged hard cap. No larger individual page or aggregate CPU mesh
+        // was built; only actual proof metadata remains at the end.
+        assert!(
+            total_v > MAX_REFINED_VERTICES || total_i > MAX_REFINED_INDICES,
+            "fixture must exceed actual legacy aggregate cap: {total_v}/{total_i}"
+        );
+        let group = plan
+            .finish_group(
+                witnesses.iter(),
+                ExactFrostGroupBudget {
+                    max_pages: 512,
+                    max_mesh_payload_bytes: 64 * 1024 * 1024,
+                    max_retained_witness_bytes: 64 * 1024 * 1024,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            group.pages.len() + group.coarse.triangle_count(),
+            g.earth.triangle_count()
+        );
+        assert_eq!(frost.snapshot(), snapshot);
+        assert_eq!(g.earth, earth);
+        println!(
+            "GLOBAL_SNOW_PAGE_DENSE pulses={pulses} paid={paid:.8} pages={} total_v={total_v} total_i={total_i} max_page_v={max_v} max_page_i={max_i} peak_one_page_cpu_mesh_bytes={peak_mesh_cpu} mesh_bytes={} witness_bytes={} clear={clear:.8} covered={covered:.8} outer={} elapsed_ms={}",
+            group.pages.len(),
+            group.mesh_payload_bytes,
+            group.retained_witness_bytes,
+            group.outer_pages.len(),
+            start.elapsed().as_millis()
+        );
+    }
+
+    #[test]
     fn opt_in_visual_patch_repeated_small_and_overlapping_large_heat_ab() {
         let t = terrain();
         let grid = ChunkGrid::new(56).unwrap();
@@ -4033,7 +5001,7 @@ mod tests {
         assert_ne!(fa, fb);
         let center = (da0 + da1).normalize();
         let mut frost = FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap();
-        frost
+        let delta = frost
             .apply_budgeted_disc(center, (0.01 / std::f64::consts::PI).sqrt(), 0.01)
             .unwrap();
         let ta =
@@ -4095,6 +5063,61 @@ mod tests {
         );
         println!(
             "GLOBAL_BEVEL_CUBE_SEAM matches={matches} tapered={tapered} max_error_m={max_error:.12}"
+        );
+        let dirty = DirtyFrostTiles::from_delta(&delta).unwrap();
+        let order_a = (0..a.earth.triangle_count()).collect::<Vec<_>>();
+        let order_b = (0..b.earth.triangle_count()).collect::<Vec<_>>();
+        let ap = ExactFrostPagePlan::new(&a, &t, &frost, NOMINAL, &order_a, |tri| {
+            Ok(dirty.intersects_refinement(tri)?.then_some([false; 3]))
+        })
+        .unwrap();
+        let bp = ExactFrostPagePlan::new(&b, &t, &frost, NOMINAL, &order_b, |tri| {
+            Ok(dirty.intersects_refinement(tri)?.then_some([false; 3]))
+        })
+        .unwrap();
+        let aw = ap
+            .build_page(
+                ExactFrostPageId {
+                    chunk: id,
+                    original_triangle: ai,
+                },
+                MAX_REFINEMENT_CELLS,
+            )
+            .unwrap();
+        let bw = bp
+            .build_page(
+                ExactFrostPageId {
+                    chunk: neighbor,
+                    original_triangle: bi,
+                },
+                MAX_REFINEMENT_CELLS,
+            )
+            .unwrap();
+        let ae = (0..3)
+            .find(|&edge| {
+                let [x, y] = aw.witness().source_edge(edge).unwrap();
+                (x.distance(da0) < 1e-11 && y.distance(da1) < 1e-11)
+                    || (x.distance(da1) < 1e-11 && y.distance(da0) < 1e-11)
+            })
+            .unwrap();
+        let be = (0..3)
+            .find(|&edge| {
+                let [x, y] = bw.witness().source_edge(edge).unwrap();
+                (x.distance(da0) < 1e-11 && y.distance(da1) < 1e-11)
+                    || (x.distance(da1) < 1e-11 && y.distance(da0) < 1e-11)
+            })
+            .unwrap();
+        assert!(
+            aw.witness().matches_outer_edge(ae, bw.witness(), be),
+            "actual cross-cube page boundary differs"
+        );
+        assert!(
+            !aw.witness()
+                .matches_outer_edge(ae, bw.witness(), (be + 1) % 3)
+        );
+        println!(
+            "GLOBAL_SNOW_PAGE_CUBE exact_outer_segments={}",
+            aw.witness().edge(ae).unwrap().len()
         );
     }
     #[test]
