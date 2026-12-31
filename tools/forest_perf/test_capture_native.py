@@ -4,7 +4,7 @@ import tempfile
 import unittest
 
 from analyze import digest
-from capture_native import child_env, verify_stage, raw_frames, validate_trace, scripted_exit_witness, SLOT
+from capture_native import child_env, verify_stage, raw_frames, validate_trace, scripted_exit_witness, bounded_exit_witness, SLOT
 
 HEADER="frame,elapsed_ns,app_gap_ns,phase,width,height,focused,present_mode\n"
 
@@ -32,6 +32,10 @@ class NativeCapture(unittest.TestCase):
         self.assertNotIn("FOREST_SNOW_PAGES",scripted)
         self.assertEqual(child_env({},assets,run,private,False,True,True)["FOREST_SNOW_PAGES"],"overflow-probe")
         self.assertNotIn("FOREST_LIFE_PROOF",normal)
+        self.assertEqual(child_env({},assets,run,private,True,True,False,10)["FOREST_PERF_BOUNDED_SECONDS"],"10")
+        self.assertNotIn("FOREST_PERF_BOUNDED_SECONDS",child_env({"FOREST_PERF_BOUNDED_SECONDS":"10"},assets,run,private,True))
+        for config in [(False,True,10),(True,False,10),(True,True,13)]:
+            with self.assertRaises(ValueError):child_env({},assets,run,private,config[0],config[1],False,config[2])
 
     def test_real_file_manifest_pin_and_modified_asset(self):
         with tempfile.TemporaryDirectory() as td:
@@ -90,6 +94,17 @@ class NativeCapture(unittest.TestCase):
             log.write_text("ordinary line\n")
             self.assertEqual(scripted_exit_witness(log,0),"clean_exit_without_proof_done")
             with self.assertRaises(ValueError): scripted_exit_witness(log,1)
+
+    def test_actual_bounded_cutoff_witness_not_script_done(self):
+        with tempfile.TemporaryDirectory() as td:
+            log=Path(td)/"game-out.log"
+            log.write_text("E339_PROOF done\n")
+            self.assertIsNone(bounded_exit_witness(log))
+            line="FOREST_PERF_BOUNDED_CUTOFF reason=play_budget play_frames=300 elapsed_ms=12000 trace_bytes=98765"
+            log.write_text(line+"\n")
+            self.assertEqual(bounded_exit_witness(log),dict(reason="play_budget",play_frames=300,elapsed_ms=12000,trace_bytes=98765))
+            log.write_text(line+"\n"+line+"\n")
+            with self.assertRaises(ValueError):bounded_exit_witness(log)
 
     def test_trace_requires_real_marker_schema_and_complete_json(self):
         with tempfile.TemporaryDirectory() as td:
