@@ -569,7 +569,10 @@ fn capture(world: &mut World, proof: &mut WalkProof, kind: &str) -> Option<Captu
     let path = proof
         .out
         .join(format!("walk-{:06}-{kind}.png", proof.counts.frames));
-    let can_request = proof.pending.load(Ordering::Acquire) < 3 && absent(&path);
+    // Keep one of the bounded in-flight slots for a genuinely distinct final
+    // frame. The same-frame case reuses even when all slots are occupied.
+    let limit = if kind == "final" { 3 } else { 2 };
+    let can_request = proof.pending.load(Ordering::Acquire) < limit && absent(&path);
     let (receipt, new) =
         proof
             .captures
@@ -591,8 +594,9 @@ fn capture(world: &mut World, proof: &mut WalkProof, kind: &str) -> Option<Captu
     );
     world.spawn(Screenshot::primary_window()).observe(move |event:On<ScreenshotCaptured>|{
         let(w,h)=(event.image.width(),event.image.height());
-        if absent(&file){save_to_disk(file.clone())(event);}
-        if std::fs::metadata(&file).is_ok_and(|m|m.is_file()&&m.len()>0){
+        let path_was_absent=absent(&file);
+        if path_was_absent{save_to_disk(file.clone())(event);}
+        if path_was_absent&&std::fs::metadata(&file).is_ok_and(|m|m.is_file()&&m.len()>0){
             complete.fetch_add(1,Ordering::AcqRel);
             println!("ROAD_WALK screenshot_complete frame={frame} width={w} height={h} path={file:?} native_frame={native_frame}");
         }else{eprintln!("ROAD_WALK screenshot_failed frame={frame} native_frame={native_frame} path={file:?}");}
