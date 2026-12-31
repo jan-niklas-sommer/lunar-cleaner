@@ -10,7 +10,7 @@ use crate::{
     global_decor_stream::{DecorId, DecorLod},
     global_object_frost::{
         ConfirmedObjectFrostRead, MAX_OBJECT_VERTEX_SAMPLES, ObjectFrostError,
-        ObjectSurface, ObjectVisualRead, active_geometry, frost_contact_tag, read_visual_mesh,
+        ObjectSurface, ObjectVisualRead, active_geometry, read_visual_mesh,
         revoke_building_frost_contacts,
     },
     global_vegetation_caps::{CapStats, GlobalVegetationCaps},
@@ -19,7 +19,7 @@ use crate::{
     preview_streaming_mesh::LocalFrame,
 };
 use bevy::{math::DVec3, prelude::*};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{HashMap, HashSet};
 
 const MAX_SCENES: usize = 4096;
 const MAX_BUILDING_NODES: usize = 8192;
@@ -95,7 +95,7 @@ fn published_scenes(
     world: &mut World,
     decor: &GlobalDecorRuntime,
 ) -> Result<(Vec<(DecorId, Entity)>, usize), FrostSceneError> {
-    let mut owners = BTreeMap::<Entity, SceneOwner>::new();
+    let mut owners = HashMap::<Entity, SceneOwner>::new();
     let mut buildings = Vec::new();
     let mut pending = 0;
     for resident in decor.residents() {
@@ -184,7 +184,7 @@ fn published_scenes(
 
 fn building_meshes(world: &World, scene: Entity) -> Result<Vec<Entity>, FrostSceneError> {
     let mut nodes = vec![scene];
-    let mut visited = BTreeSet::new();
+    let mut visited = HashSet::new();
     let mut meshes = Vec::new();
     while let Some(e) = nodes.pop() {
         if !visited.insert(e) || visited.len() > MAX_BUILDING_NODES {
@@ -298,8 +298,14 @@ pub fn sync_frost_scene(
             // Never install a snow contact tag before its renderer has
             // declared actual current mesh coverage. Source material fallback
             // stays a blocker, not projected ground/fake object mark.
-            let tag = coverage(world, mesh)
-                .and_then(|mode| frost_contact_tag(world, mesh, mode).ok().flatten());
+            // The immutable World already passed active_geometry above (and
+            // is still borrowed immutably by the coverage policy). Reuse that
+            // exact proof instead of rebuilding its parent chain a second
+            // time. The tag is the same existing entity-bit contact identity.
+            let tag = coverage(world, mesh).map(|mode| match mode {
+                SnowCoverageMode::Opaque => SceneContactTag::SnowSurface(mesh.to_bits()),
+                SnowCoverageMode::ShaderVertexAlpha => SceneContactTag::ShaderVertexAlpha(mesh.to_bits()),
+            });
             if let Some(tag) = tag {
                 if world.get::<SceneContactTag>(mesh) != Some(&tag) {
                     world.entity_mut(mesh).insert(tag);
