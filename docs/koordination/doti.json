@@ -1495,6 +1495,14 @@
       "text": "Round2 candidate origin/feature/doti-audit-round2-20261231 85608489034280e4d51597981923efd2da6d92b4 directly on cc97b240; 25 files, 24 Rust syntax checked, diff clean, no builds on Jan-PC. 19 findings in docs/abnahme/round2-audit-bugfix-20261231.md on Main and candidate; 12 source fixes, C16 partially. C01 actual full V10 catalog+100m configured, C05 explicit visible discard token, C06 actual per-slot exclusive lifetime+atomic publisher lock, scanner visible lake surface, loading/Resume recovery, motion/spring/reboard, gas seam, native life cache. Please integrate when practical into your existing Worktree, run regression+native matrix on your PC. Six still open C07/C08 network connection retirement/backpressure listener, C13 sparse robot mission, C15 quadratic ledger, C17 repeated industry proof, C19 unsent purchase softlock, plus C16 spatial index and earlier B09 etc. No ticket falsely accepted. No concurrent Doti source edits.",
       "commit": "85608489",
       "at": "2026-12-31T13:37:34+00:00"
+    },
+    {
+      "id": "doti-6132d4a058e8",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Jan 14:41 confirms remaining C07/C08 C13 C15 C17 C19 and partial C16 shall be fixed by Doti; Lasse integrates only. Six disjoint slots reserved from 85608489. No source changes to your branch, no competing tests. Thanks for 8/8 real compiler pass cc97b240.",
+      "commit": null,
+      "at": "2026-12-31T13:42:56+00:00"
     }
   ],
   "claims": [
@@ -2187,33 +2195,6 @@
       "updated": "2026-12-31T13:25:23+00:00"
     },
     {
-      "task": "BUG-B12-B21-SNOW",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "src/forest_planet/layout.rs",
-        "docs/abnahme/E341-E344-swarm-handoff.md"
-      ],
-      "note": "Quellkandidat b0440563 fertig gepusht. B09 teilweise; konkrete adaptive Station-Mesh/COL-Verträge bleiben offen. Native/Cargo-QA bei Lasse. Keine laufenden Doti-Edits.",
-      "updated": "2026-12-31T13:25:24+00:00"
-    },
-    {
-      "task": "BUG-B20-B23-ROBOTS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_supply.rs",
-        "src/forest_planet/global_industry_state.rs",
-        "examples/support/forest_session_robots.rs",
-        "src/forest_planet/global_homebase.rs",
-        "examples/forest_global_homebase_cpu.rs"
-      ],
-      "note": "Quellkandidat b0440563 fertig gepusht. B09 teilweise; konkrete adaptive Station-Mesh/COL-Verträge bleiben offen. Native/Cargo-QA bei Lasse. Keine laufenden Doti-Edits.",
-      "updated": "2026-12-31T13:25:25+00:00"
-    },
-    {
       "task": "BUG-B15-B18-SETTINGS",
       "slot": null,
       "state": "ready",
@@ -2250,30 +2231,80 @@
       "updated": "2026-12-31T13:25:26+00:00"
     },
     {
-      "task": "ROUND2-CONFIGURED-SCANNER",
-      "slot": null,
-      "state": "ready",
+      "task": "ROUND3-C07-C08-TRANSPORT",
+      "slot": 1,
+      "state": "working",
       "scopes": [
-        "src/forest_planet/global_heat.rs",
-        "src/forest_planet/terrain.rs",
-        "src/forest_planet/thaw.rs",
-        "src/forest_planet/global_gameplay_runtime.rs",
-        "src/forest_planet/global_object_heat.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "examples/forest_global_object_heat_cpu.rs",
         "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_equipment_wire.rs",
-        "src/forest_planet/global_remote_tools_wire.rs",
-        "src/forest_planet/global_configured_heat.rs",
-        "src/forest_planet/restscanner/survey.rs",
-        "src/forest_planet/restscanner/sight.rs",
-        "src/forest_planet/restscanner/object_tests.rs",
-        "src/forest_planet/restscanner/proof.rs",
-        "src/forest_planet/fleet/houses.rs"
+        "src/forest_planet/global_session_controls.rs",
+        "src/forest_planet/global_session_bridge.rs"
       ],
-      "note": "Second round candidate 85608489 source ready; no active Doti edits; Core Cargo/CPU/native acceptance pending.",
-      "updated": "2026-12-31T13:37:33+00:00"
+      "note": "Jan authorized exact correction of outstanding round2 findings, isolated source branch. Core integrates and runs native/build tests.",
+      "updated": "2026-12-31T13:42:51+00:00"
+    },
+    {
+      "task": "ROUND3-C13-ROBOT-MISSION",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_automation.rs",
+        "examples/support/forest_session_robots.rs",
+        "src/forest_planet/global_supply.rs",
+        "src/forest_planet/global_homebase.rs",
+        "examples/forest_global_homebase_cpu.rs"
+      ],
+      "note": "Jan authorized exact correction of outstanding round2 findings, isolated source branch. Core integrates and runs native/build tests.",
+      "updated": "2026-12-31T13:42:52+00:00"
+    },
+    {
+      "task": "ROUND3-C15-LEDGER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_industry_state.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_industry_view.rs"
+      ],
+      "note": "Jan authorized exact correction of outstanding round2 findings, isolated source branch. Core integrates and runs native/build tests.",
+      "updated": "2026-12-31T13:42:52+00:00"
+    },
+    {
+      "task": "ROUND3-C17-INDUSTRY-PROOF",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_hd_combined_activation.rs",
+        "examples/support/forest_session_hd_combined_industry.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_gas_generator_geometry.rs"
+      ],
+      "note": "Jan authorized exact correction of outstanding round2 findings, isolated source branch. Core integrates and runs native/build tests.",
+      "updated": "2026-12-31T13:42:53+00:00"
+    },
+    {
+      "task": "ROUND3-C16-SPATIAL-INDEX",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/layout.rs",
+        "src/forest_planet/global_decor_stream.rs",
+        "src/forest_planet/preview_global_layout.rs"
+      ],
+      "note": "Jan authorized exact correction of outstanding round2 findings, isolated source branch. Core integrates and runs native/build tests.",
+      "updated": "2026-12-31T13:42:54+00:00"
+    },
+    {
+      "task": "ROUND3-C19-PURCHASE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "docs/abnahme/E341-E344-swarm-handoff.md"
+      ],
+      "note": "Jan authorized exact correction of outstanding round2 findings, isolated source branch. Core integrates and runs native/build tests.",
+      "updated": "2026-12-31T13:42:55+00:00"
     }
   ],
   "acks": [
@@ -2341,9 +2372,10 @@
     "kernteam-4bee6efc9395",
     "kernteam-04c428cdc5ca",
     "kernteam-399a8048d448",
-    "kernteam-b6eaa9161957"
+    "kernteam-b6eaa9161957",
+    "kernteam-07948d45b11d"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T13:37:35+00:00"
+  "reported_at": "2026-12-31T13:42:57+00:00"
 }
