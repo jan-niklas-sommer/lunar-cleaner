@@ -77,6 +77,7 @@ def verify_events(events, pid, slot, final_hash):
     completed = set()
     reboard = set()
     saved = None
+    saved_balance = None
     resumed = False
     released = False
     for e in events:
@@ -97,7 +98,8 @@ def verify_events(events, pid, slot, final_hash):
             else:
                 require(e.get("resume") is True and saved is not None and not resumed
                         and e.get("checkpoint_sha256") == saved and stage == 2
-                        and e.get("owned") == sorted(owned) and e.get("seat") is None,
+                        and e.get("owned") == sorted(owned) and e.get("seat") is None
+                        and e.get("balance_cents") == saved_balance,
                         "resume not same paid world/checkpoint/owned fleet")
                 # Require live publication again AFTER restored release.
                 resumed = True
@@ -172,7 +174,9 @@ def verify_events(events, pid, slot, final_hash):
             require(e.get("slot") == str(slot) and hexstr(e.get("checkpoint_sha256"), (64,)),
                     "save not exact private slot or missing digest")
             require(not resumed, "unexpected post-resume save; close after resumed evidence")
+            require(integer(e.get("balance_cents")), "save missing actual wallet")
             saved = e["checkpoint_sha256"]
+            saved_balance = e["balance_cents"]
             frozen_live = dict(live)
         elif k in {"fatal", "fault"}:
             raise Rejected("runtime reported fatal/fault")
