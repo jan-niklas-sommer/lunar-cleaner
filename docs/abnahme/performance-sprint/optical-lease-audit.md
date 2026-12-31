@@ -90,3 +90,33 @@ still withhold actual weather/roof/wind/contact, but same-owner optical
 `DisplayOnly` stays continuous (no sky visibility/key/clear-to-base switch).
 Hard menu, actual world/guest/rewind/fault exits clear both. Any remaining
 frame stalls are separate CPU/GPU bottlenecks requiring measured attribution.
+
+## Compatibility follow-up — selected local V2 HD Solo only
+
+The new continuity path is selected exclusively by the frozen actual V2
+terrain recipe, `SessionRole::Solo`, no local split, real `normal_tree_tag`
+(HD original-bank route), and actual selected station Solo identity. The
+selected path separately requires the exact extended world identity equal
+to the station Solo world; no network or other role fallback. Selection does
+not depend on fluctuating near scene or camera readiness.
+
+Every non-selected route (legacy/unselected, V1, compact, Host/Guest,
+local split or nonstation) executes the original `d8b27b19` `weather_tick`
+body, including the original static weather-rig fallback on absence of an
+extended/network world identity and all previous scene/Sky/roof behavior.
+The only adapter additions there are mirroring its actual `adjusted` rig to
+`display_adjusted` for the one central optical consumer, and explicitly
+clearing the mirrored display rig on the same old clear paths. There is no
+new hard loading/camera/time/normal-scene gate in these unrelated routes.
+Explicit selected-owner departure also revokes the prior selected-only
+optical branch before any ordinary legacy path can run.
+
+**Actual checks:** automated exact comparison of the non-selected body
+against `git show d8b27b19` passed after reversing only the display-rig
+mirroring / `no_weather` diagnostic reason adapter and additional Camera
+query fields. All 32 combinations of frozen V2/Solo/split/HD/station
+selection exercised; only the one actual selected local V2 HD Solo station
+combination admits display-only continuation. 2/2 focused actual source
+Rust tests PASS (route selection plus original rebased current observer
+fallback) with cached Bevy Math/Transform, 0.00s. Full central compiler /
+native image pair stays with root; no game build launched here.

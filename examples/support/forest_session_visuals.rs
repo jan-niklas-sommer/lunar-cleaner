@@ -1173,6 +1173,9 @@ fn optical_observer(frame:LocalFrame,camera:&Transform,scene_ready:bool,confirme
     }
     Some(OpticalObserver{body:actual,grounded:false,scene:false})
 }
+fn selected_optical_continuity(v2:bool,solo:bool,split:bool,hd:bool,station:bool)->bool{
+    v2&&solo&&!split&&hd&&station
+}
 fn weather_tick(
     mut state:ResMut<NativeVisualSession>,profile:Res<NativeVisualRig>,play:Option<Res<NativeSessionPlay>>,
     (view,pilot,stream,tree_bank,tree_collision):(Res<WorldView>,Res<Pilot>,Res<GlobalStreamRender>,Option<Res<VerifiedOwnerTreeBank>>,Option<Res<native_owner_trees::NativeOwnerTreeCollision>>),
@@ -1184,6 +1187,90 @@ fn weather_tick(
     mut sky_targets:native_sky::SkyTargets,fleet_gate:Option<Res<native_fleet::NativeFleetFrame>>,
     original_roof:weather_shelter::OriginalRoofRead,
 ) {
+    // E353 was reproduced on the selected LOCAL V2 HD Solo station. Do not
+    // change the historical legacy, compact, Host/Guest, split or V1 weather
+    // contract. The selector is the frozen recipe and actual session role/
+    // station profile, never a transient proof/readiness flag.
+    let selected=play.as_deref().is_some_and(|p|selected_optical_continuity(
+        view.terrain.selected_planet_recipe().is_some_and(|r|r.version()==global_save_adapter::planet_size::CURATED_PLANET_SIZE_PROFILE_VERSION),
+        p.bridge.role()==SessionRole::Solo,p.bridge.local_split_selected(),
+        p.normal_tree_tag.is_some(),p.bridge.station_solo_world().is_some()));
+    if !selected {
+        // If a real owner transition occurred outside the normal teardown,
+        // clear the previous selected-only display state before the old path.
+        if state.optical_owner.take().is_some(){
+            no_weather(&mut state,decorative.as_mut(),&mut sky_targets,"leave_selected_optical_owner");
+            state.weather=None;if let Some(sky)=&mut state.sky{sky.reset();}
+        }
+        // Original d8b27b19 ordinary weather_tick contract; only mirror its
+        // current adjusted rig to the central display accessor. No new hard
+        // loading/time/camera/normal-scene gates in nonselected sessions.
+        let Some(play)=play.as_deref().filter(|p|state.active&&book.is_hidden()&&!map.blocks_input()&&p.history_ready&&p.snow_ready
+            && fleet.as_ref().is_none_or(|f|!f.garage_open())
+            && !p.fatal_visual&&p.bridge.fault().is_none()) else {no_weather(&mut state,decorative.as_mut(),&mut sky_targets,"legacy_clear");return;};
+        let binding=(play.bridge.role()==SessionRole::Guest).then(||(play.bridge.guest_session(),play.bridge.guest_object_generation()));
+        if binding!=state.guest_binding {state.weather=None;state.guest_binding=binding;state.reset_living=true;if let Some(sky)=&mut state.sky{sky.reset();}}
+        let Some(stamp)=play.bridge.confirmed_world_time() else {no_weather(&mut state,decorative.as_mut(),&mut sky_targets,"legacy_clear");return;};
+        let (render_camera,_,_,has_orbit_skybox)=*camera;
+        let seated=fleet.as_ref().is_some_and(|f|f.seated());
+        let (observer,grounded)=if seated {
+            // No old parked foot pose in a real vehicle. Only the current actual
+            // same-world Fleet owner and its rebased native camera are accepted.
+            if !fleet_gate.as_ref().is_some_and(|g|g.is_active(play))||view.center!=Some(pilot.dir)
+                ||!render_camera.translation.is_finite(){no_weather(&mut state,decorative.as_mut(),&mut sky_targets,"legacy_clear");return;}
+            (pilot.frame.local_to_body(render_camera.translation.as_dvec3()),false)
+        }else{
+            let Some(body)=play.controls.hud(&play.bridge).ok().and_then(|h|h.confirmed_local_pose) else {no_weather(&mut state,decorative.as_mut(),&mut sky_targets,"legacy_clear");return;};
+            (DVec3::from_array(body.camera_origin),body.grounded)
+        };
+        let Some(frost)=play.bridge.surface() else {no_weather(&mut state,decorative.as_mut(),&mut sky_targets,"legacy_clear");return;};
+        let identity=play.bridge.profile().identity();
+        let hz=f64::from(global_world_time::WORLD_TICK_HZ);
+        if state.weather.is_none() {
+            match ForestWeatherField::new(identity,&view.terrain,&view.layout,hz) {
+                Ok(field)=>{let presenter=ForestWeatherPresenter::new(&field);state.weather=Some(WeatherState {field,presenter});},
+                Err(_)=>{no_weather(&mut state,decorative.as_mut(),&mut sky_targets,"legacy_clear");return;},
+            }
+        }
+        let sample=state.weather.as_ref().expect("actual weather field").field.sample_at(&view.terrain,&view.layout,frost,observer,
+            ConfirmedWeatherTime {profile:identity,tick:stamp.phase_tick,tick_hz:hz});
+        let Ok(sample)=sample else{no_weather(&mut state,decorative.as_mut(),&mut sky_targets,"legacy_clear");return;};
+        // Same confirmed E127 wind/phase for actual safe cosmetics, even if a
+        // decorative weather profile cannot yet claim an interior/exterior read.
+        state.wind=Some((sample.weather.wind_world_mps*(0.65+0.75*f64::from(sample.weather.wind)),stamp.phase_tick as f64/hz));
+        // Real current decor readiness, not whole-valley building residency. In an
+        // uncertain portal/LOD transition, keep the same confirmed weather phase
+        // and smoothly remove shelter credit. No indoor flakes or invented seal.
+        if (!state.weather_assets&&state.sky.is_none())||view.center!=Some(pilot.dir) {
+            state.weather_frame=None;state.adjusted=None;state.display_adjusted=None;sky_targets.clear();
+            if let Some(existing)=state.weather.as_mut(){existing.presenter.clear();}
+            if let Some(w)=decorative.as_mut(){sync_decorative_weather(w,None);}
+            return;
+        }
+        let coverage=if seated {fleet.as_deref().and_then(|f|original_roof.fleet_coverage(play,f,&pilot,&view,render_camera))}else{roof.coverage_with_original(state.generation,view.support.weather_support_site(observer),
+            view.support.original_shelter_candidate(observer),observer,grounded,decor.as_deref(),&play.bridge,pilot.frame,&original_roof)};
+        let weather_quality=if profile.options.quality==CozyQuality::High {WeatherQuality::VolumeHigh}else{WeatherQuality::GroundLow};
+        let options=ForestWeatherOptions {quality:weather_quality,flakes:state.weather_assets&&coverage==Some(0.),decorative_fog:false,
+            visor_frost:state.visor_frost_enabled&&state.visor.is_some(),reduced_motion:book.quiet,reduce_flashes:true};
+        // Existing distance fog owns whiteout; no additional unverified volumetric
+        // camera flag/sky/key or shelter guessed in an authored building region.
+        let result=state.weather.as_mut().expect("weather presenter").presenter.present(&sample,pilot.frame,*render_camera,
+            LocalShelter {coverage:coverage.unwrap_or(0.),sealed:false,boxes:&[]},options,time.delta_secs());
+        let Ok(mut frame)=result else{no_weather(&mut state,decorative.as_mut(),&mut sky_targets,"legacy_clear");return;};
+        // The optical fallback uses zero without shelter proof; the HUD must
+        // know that this is unresolved, not assert a confirmed exterior.
+        frame.hud.confirmed_cover=coverage;
+        // Native sky uses the same accepted weather frame; its returned rig is
+        // already weather-adjusted once. Static fixture fallback remains separate.
+        let dynamic=state.sky.as_mut().and_then(|owner|owner.project(&play.bridge,&view.layout,pilot.frame,observer,&frame,has_orbit_skybox).ok());
+        state.adjusted=if let Some(sky_frame)=dynamic {
+            if sky_targets.publish(sky_frame,book.quiet){Some(sky_frame.rig)}else{sky_targets.clear();frame.adjust_rig(profile.rig).ok()}
+        }else{sky_targets.clear();frame.adjust_rig(profile.rig).ok()};
+        state.display_adjusted=state.adjusted;
+        if let Some(w)=decorative.as_mut() {sync_decorative_weather(w,frame.decorative.as_ref());}
+        state.weather_frame=Some(frame);
+        return;
+    }
     // Hard UI/lifecycle/authority loss still clears both display and actual
     // weather. Local mesh/decor readiness is deliberately NOT this gate.
     let Some(play)=play.as_deref().filter(|p|state.active&&state.generation!=0&&book.is_hidden()&&!map.blocks_input()
@@ -1194,7 +1281,7 @@ fn weather_tick(
     if binding.is_some_and(|(session,generation)|session.is_none()||generation.is_none()){
         no_weather(&mut state,decorative.as_mut(),&mut sky_targets,"guest_binding");return;
     }
-    let Some(world_id)=play.bridge.extended_world_identity().or_else(||play.bridge.network_world())
+    let Some(world_id)=play.bridge.extended_world_identity().filter(|id|Some(*id)==play.bridge.station_solo_world())
         else{no_weather(&mut state,decorative.as_mut(),&mut sky_targets,"world_identity");return;};
     let owner=OpticalOwner{world:world_id,generation:state.generation,guest:binding};
     if state.optical_owner!=Some(owner)||binding!=state.guest_binding {
@@ -1439,6 +1526,13 @@ mod lighting_performance_tests {
     struct WeatherIntent(Option<WeatherPresentation>);
     fn dispatch(mut weather:ResMut<WeatherPresentation>,intent:Res<WeatherIntent>){
         sync_decorative_weather(&mut weather,intent.0.as_ref());
+    }
+    #[test]
+    fn display_only_is_exclusive_to_selected_local_v2_hd_solo_station(){
+        for bits in 0..32_u8 {
+            let flag=|i:u8|bits&(1<<i)!=0;
+            assert_eq!(selected_optical_continuity(flag(0),flag(1),flag(2),flag(3),flag(4)),bits==0b11011);
+        }
     }
     #[test]
     fn optical_observer_keeps_actual_render_pose_without_certifying_pending_scene(){
