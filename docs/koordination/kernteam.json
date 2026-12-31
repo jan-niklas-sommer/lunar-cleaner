@@ -2906,15 +2906,15 @@
     },
     {
       "task": "PERF-ROAD-SUBPHASE-CORE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_global_roads.rs",
         "src/forest_planet/global_materials.rs",
         "docs/abnahme/performance-sprint/road-subphases.md"
       ],
-      "note": "Exact bounded Chrome f722/f959 synchronous game_road_mesh_cpu 40.699/42.056ms, two of four major stutters. Further exact CPU algorithm improvement within own reserved mesh/material files only; no rendering, collision/ACK or shared owner changes. Preserve all geometry attributes, UV and ordering; static/CPU before-after.",
-      "updated": "2026-12-31T23:35:16+00:00"
+      "note": "265519d9 actual 8/8 bit-exact real chart geometry/mesh arrays; 15-22% isolated CPU faster; runtime pending.",
+      "updated": "2026-12-31T23:41:24+00:00"
     },
     {
       "task": "E341-LOADING-RING-CORE",
@@ -2929,8 +2929,8 @@
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "tools/world_design/fleet/",
         "docs/world-design/fleet-launch.md",
@@ -2943,20 +2943,20 @@
         "examples/support/forest_session_station_runtime.rs",
         "examples/support/forest_session_station_qa.rs"
       ],
-      "note": "User stutter investigation exact fieldbook layer loss sourced; no unsafe presentation hold. E250 save/cold restore remains separate open.",
-      "updated": "2026-12-31T22:58:19+00:00"
+      "note": "User actual plasma/heat white screen transient: book_visibility currently removes world layer while pending snow. Narrow render-only prior actual proven scene retention in exact local V2 HD solo; cooperate agent1, no authority changes or broad launcher work.",
+      "updated": "2026-12-31T23:41:20+00:00"
     },
     {
       "task": "E353-SOLO-ROAD-MITIGATION-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 5,
+      "state": "working",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_road_async.rs",
         "docs/abnahme/performance-sprint/road-mitigation.md"
       ],
-      "note": "a002ecb7 targeted 8 tests; integrated e4684301 after door identifier fix; actual paired native in progress. No further central changes during pinned build.",
-      "updated": "2026-12-31T22:35:27+00:00"
+      "note": "Root exact native_session_dispatch/scene_snow_usable camera seam, prior render-only snow continuation; strict heat/progress/physics/readiness unaffected, no pseudo-current ACK. Coordinate agent1/slot3. No new builds during user game.",
+      "updated": "2026-12-31T23:41:22+00:00"
     },
     {
       "task": "PERF-LIGHTING-CORE",
@@ -3207,5 +3207,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T23:40:35+00:00"
+  "reported_at": "2026-12-31T23:41:25+00:00"
 }
