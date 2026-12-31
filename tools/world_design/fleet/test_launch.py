@@ -43,6 +43,20 @@ class FleetLaunchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "slot filename"):
             launch.frozen_env({}, root, slot, "medium", False)
 
+    def test_station_qa_flag_is_explicit_v2_only(self):
+        root=Path("E:/stage")
+        slot=Path("C:/private/v2") / launch.V2_SLOT_NAME
+        normal=launch.frozen_env({},root,slot,"medium",True)
+        qa=launch.frozen_env({},root,slot,"medium",True,True)
+        self.assertEqual(qa, {**normal,"FOREST_STATION_NATIVE_QA":"1"})
+        with self.assertRaisesRegex(ValueError,"explicit V2 Solo"):
+            launch.frozen_env({},root,slot.with_name(launch.SLOT_NAME),"medium",False,True)
+        with self.assertRaisesRegex(ValueError,"Incompatible V2"):
+            launch.frozen_env({"FOREST_STATION_NATIVE_QA":"1"},root,slot,"medium",True)
+        with self.assertRaisesRegex(ValueError,"Contradictory inherited"):
+            launch.frozen_env({"FOREST_STATION_NATIVE_QA":"0"},root,slot,"medium",True,True)
+        self.assertNotIn("FOREST_STATION_NATIVE_QA",launch.frozen_env({"FOREST_STATION_NATIVE_QA":"1"},root,slot.with_name(launch.SLOT_NAME),"medium"))
+
     def test_v2_rejects_protected_inherited_roles_network_and_slots(self):
         root, slot = Path("E:/stage"), Path("C:/private/v2") / launch.V2_SLOT_NAME
         for key,value in (("Forest_Book_Paged_Solo_Slot","old"), (launch.V2_SLOT_KEY,"wrong"),
@@ -184,13 +198,17 @@ class FleetLaunchTests(unittest.TestCase):
             manifest=assets/launch.MANIFEST;manifest.parent.mkdir();manifest.write_bytes(b"actual mock pinned manifest")
             run=home/"private-v2";exe=root/"game.exe";exe.write_bytes(b"mock V2 binary")
             slot=run/launch.V2_SLOT_NAME
-            env=launch.frozen_env({"USERPROFILE" if os.name=="nt" else "HOME":str(home)},assets,slot,"medium",True)
+            env=launch.frozen_env({"USERPROFILE" if os.name=="nt" else "HOME":str(home)},assets,slot,"medium",True,True)
             selected={"generation":"v2","planet_size":"medium","rev":"a"*40,"exe_sha256":launch.sha(exe),
-                      "asset_stage_rev":launch.REV,"asset_manifest_sha256":launch.sha(manifest),"slot":str(slot)}
+                      "asset_stage_rev":launch.REV,"asset_manifest_sha256":launch.sha(manifest),"slot":str(slot),"station_qa":True}
             with patch.object(launch.subprocess,"Popen") as popen:
                 popen.return_value.pid=765;popen.return_value.wait.return_value=101
                 # Cannot forward a V1 slot key or substitute selection in the post-preflight gap.
                 wrong=dict(env);wrong[launch.V1_SLOT_KEY]=str(run/launch.SLOT_NAME)
+                with self.assertRaisesRegex(ValueError,"role/environment/private slot changed"):
+                    launch.launch_native(exe,run,wrong,True,selected)
+                popen.assert_not_called();self.assertFalse(run.exists())
+                wrong=dict(env);wrong.pop("FOREST_STATION_NATIVE_QA")
                 with self.assertRaisesRegex(ValueError,"role/environment/private slot changed"):
                     launch.launch_native(exe,run,wrong,True,selected)
                 popen.assert_not_called();self.assertFalse(run.exists())
