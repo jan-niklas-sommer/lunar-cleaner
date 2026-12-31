@@ -21,6 +21,9 @@ pub use global_homebase::{GlobalHomebase,NormalHomebasePlan,NormalStationYard,No
 mod station_contact;
 use station_contact::BoundStationPhysicalSupport;
 pub(crate) use station_contact::{NormalStationWing,StationContactSolid,StationPhysicalGeometry};
+// V2_STATION_FOUNDATION_BEGIN
+pub(crate) use station_contact::{FoundationReference,StationFoundationPlan,FoundationPart,FoundationArt,WorkshopRampWarp};
+// V2_STATION_FOUNDATION_END
 #[path="preview_vehicle_contact.rs"]
 mod vehicle_contact;
 pub(crate) use vehicle_contact::{VehicleContactBox,VehicleContactRead,VehicleContactStatus,NormalBaseVehicleSurface,
@@ -713,6 +716,11 @@ impl WorldSupport {
     pub(crate) fn prepare_normal_station_support<'a>(&'a mut self,terrain:&ForestTerrain,layout:&ForestLayout,
         plan:&NormalHomebasePlan,geometry:StationPhysicalGeometry)->Result<PreparedNormalStationSupport<'a>,String>{
         let index=geometry.wing().index();
+// V2_STATION_FOUNDATION_BEGIN
+        if geometry.adaptive_foundation().is_some()&&terrain.selected_planet_recipe().is_none_or(|r|r.version()!=2){
+            return Err("adaptive station foundation requires selected V2 terrain".into());
+        }
+// V2_STATION_FOUNDATION_END
         if !self.normal_homebase||self.homebase.as_ref()!=Some(plan.base())||!plan.matches(terrain,layout)
             ||self.station_supports.iter().flatten().any(|s|!s.matches_plan(plan))
             ||self.station_supports[index].is_some()||index==1&&self.station_supports[0].is_none()
@@ -723,9 +731,20 @@ impl WorldSupport {
         Ok(PreparedNormalStationSupport{owner:self,index,value})
     }
     pub(crate) fn normal_station_support_matches(&self,plan:&NormalHomebasePlan,wing:NormalStationWing,path:&str,fnv64:u64)->bool{
+// V2_STATION_FOUNDATION_BEGIN
+        // A path/FNV-only query cannot certify a newly adapted V2 physical
+        // witness. Legacy callers continue to admit only original support.
+        if self.station_supports[wing.index()].as_ref().is_some_and(|s|!s.matches_foundation_witness(None)){return false;}
+// V2_STATION_FOUNDATION_END
         self.normal_homebase&&self.homebase.as_ref()==Some(plan.base())
             &&self.station_supports[wing.index()].as_ref().is_some_and(|s|s.matches_plan(plan)&&s.matches_source(path,fnv64))
     }
+// V2_STATION_FOUNDATION_BEGIN
+    pub(crate) fn normal_station_support_matches_with_foundation(&self,plan:&NormalHomebasePlan,wing:NormalStationWing,path:&str,fnv64:u64,witness:Option<&[u8]>)->bool{
+        self.normal_homebase&&self.homebase.as_ref()==Some(plan.base())
+            &&self.station_supports[wing.index()].as_ref().is_some_and(|s|s.matches_plan(plan)&&s.matches_source(path,fnv64)&&s.matches_foundation_witness(witness))
+    }
+// V2_STATION_FOUNDATION_END
     /// Install only the actual selected original source already verified by
     /// the live native Base scene owner. Mirror replacement can share the
     /// SAME immutable Arc; ordinary foot/legacy profiles never build it.
