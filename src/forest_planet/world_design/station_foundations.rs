@@ -9,6 +9,9 @@ const MAX_FOUNDATION_M:f64=1.50;
 const GRID_M:f64=0.75;
 const MAX_RAMP_SLOPE:f64=0.19435420683629084; // exact original Workshop lane slope
 const CLEARANCE:f64=0.035;
+// Same closed-face numeric precision as station contact geometry, not a
+// gameplay alignment/grade/step tolerance. Exact shared seam uses max top.
+const GEOMETRY_EDGE_EPS:f64=1e-7;
 /// Neutral imported reference DTO: all points/bounds must come from the actual
 /// verified original StationReference. No StationStage/sale/runtime dependency.
 #[derive(Clone,Debug)]
@@ -216,7 +219,7 @@ fn prepare_on_frame(t:&ForestTerrain,f:BuildingFrame,plan_bytes:Vec<u8>,original
         // the original ramp boards and adapt the verified attached trim.
         parts.push(FoundationPart{art:FoundationArt::GroundRamp,solid:s});
         warps.push(WorkshopRampWarp{z0:rect.z0,z1:rect.z1,x0,x1,toe_delta_m:delta,original_top:ramp.top,original_bottom:ramp.bottom});
-        if toe.x>=x0&&toe.x<=x1{toe_height=Some(landing);}
+        if toe.x>=x0-GEOMETRY_EDGE_EPS&&toe.x<=x1+GEOMETRY_EDGE_EPS{toe_height=Some(toe_height.map_or(landing,|y:f64|y.max(landing)));}
       }
       adjusted.insert("Ramp_Toe".into(),DVec3::new(toe.x,toe_height.ok_or("ramp center panel absent")?,toe.z));
       // Actual generated pier extensions below the first/last adapted panel
@@ -248,7 +251,7 @@ fn prepare_on_frame(t:&ForestTerrain,f:BuildingFrame,plan_bytes:Vec<u8>,original
         let rect=Rect::from_bounds(a,b)?;
         let name=format!("Exit_{key}");let p=*r.markers.get(&name).ok_or("missing exact berth exit marker")?;
         if p.x<rect.x0||p.x>rect.x1||p.z<deck_rect.z1||p.z>rect.z1{return Err("actual exit marker outside generated ramp".into());}
-        let n=((rect.x1-rect.x0)/0.60).ceil() as usize;let mut prior=None::<f64>;
+        let n=((rect.x1-rect.x0)/0.60).ceil() as usize;let mut prior=None::<f64>;let mut exit_height=None::<f64>;
         for k in 0..n{
           let x0=rect.x0+(rect.x1-rect.x0)*k as f64/n as f64;let x1=rect.x0+(rect.x1-rect.x0)*(k+1) as f64/n as f64;
           let landing=flat_toe(t,f,x0,x1,rect.z1,12.)?;
@@ -258,9 +261,13 @@ fn prepare_on_frame(t:&ForestTerrain,f:BuildingFrame,plan_bytes:Vec<u8>,original
           let [low,_]=measured(t,f,ramp_rect,12.)?;
           let part=make_part(&format!("COL_Foundation_Ramp_{i}_{k}"),FoundationArt::GroundRamp,ramp_rect,[low-0.045;2],[lift,landing])?;
           check_grade(t,f,&part.solid,12.)?;
-          if p.x>=x0&&p.x<=x1{adjusted.insert(name.clone(),DVec3::new(p.x,part.solid.at(p.z,part.solid.top),p.z));}
+          if p.x>=x0-GEOMETRY_EDGE_EPS&&p.x<=x1+GEOMETRY_EDGE_EPS{
+            let y=part.solid.at(p.z,part.solid.top);
+            exit_height=Some(exit_height.map_or(y,|old|old.max(y)));
+          }
           parts.push(part);
         }
+        adjusted.insert(name,DVec3::new(p.x,exit_height.ok_or("no actual exit panel contact")?,p.z));
       }
       for (name,p) in &r.markers{if name.starts_with("Berth_")||name.starts_with("Exit_Store"){
         if p.x<deck_rect.x0||p.x>deck_rect.x1||p.z<deck_rect.z0||p.z>deck_rect.z1{return Err("actual berth marker outside grounded deck".into());}
@@ -335,6 +342,15 @@ mod tests{
                   let foot=DVec3::new(x,y+0.08,z);
                   assert!(!s.blocks_sweep(foot,foot,0.3,1.74,0.));
                 }
+            }
+            // Exact source marker at a shared panel seam must resolve to
+            // the highest actual closed-face support, never iteration order.
+            for (name,marker) in &p.adjusted_markers{
+              if name=="Ramp_Toe"||name.starts_with("Berth_")||name.starts_with("Exit_"){
+                let body=f.to_body(*marker);let radius=body.length();let dir=body/radius;
+                let physical=p.physical_solids.iter().filter_map(|s|s.floor_below(f,dir,radius+0.12)).max_by(f64::total_cmp).unwrap();
+                assert!((physical-radius).abs()<1e-7,"{name} exact marker/actual support mismatch {}m",physical-radius);
+              }
             }
             assert!(!p.witness_bytes().is_empty());
         }
