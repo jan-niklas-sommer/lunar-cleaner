@@ -11,7 +11,7 @@ use bevy::{asset::AssetId,math::Affine3A,mesh::{PrimitiveTopology,VertexAttribut
 use global_extended_owner::{ExtendedSessionOwner,StationActivationGuard};
 use crate::global_extended_checkpoint::{ExtendedSceneWitness,CombinedStationIndustryRead,robot_contact_plane::FrozenRobotTrackProfile};
 use global_research::ResearchTrack;
-use preview_world_support::{BuildingFrame,NormalHomebasePlan,NormalStationWing,PreparedNormalStationSupport};
+use preview_world_support::{BuildingFrame,NormalHomebasePlan,NormalStationWing,PreparedNormalStationSupport,StationPhysicalGeometry,FoundationReference,StationFoundationPlan,FoundationPart,FoundationArt};
 use replica::WorldIdentity;
 use native_homebase::station_cloth::StationCloth;
 use std::{collections::BTreeSet,io::Read as _,sync::Arc,time::SystemTime};
@@ -40,14 +40,18 @@ fn verify_bytes(asset_root:&Path,pin:StationAssetPin)->Result<(PathBuf,FileStamp
 }
 #[derive(Component)]
 struct NativeOriginalStationRoot{world:WorldIdentity,target:StationStage}
-struct LiveStationMesh{entity:Entity,mesh:AssetId<Mesh>,material:Option<AssetId<StandardMaterial>>,pose:Affine3A,collider:bool}
-struct LiveStationModel{geometry:VerifiedStationGeometry,meshes:Vec<LiveStationMesh>}
+struct LiveStationMesh{entity:Entity,mesh:AssetId<Mesh>,material:Option<AssetId<StandardMaterial>>,pose:Affine3A,collider:bool,
+    // Only verified original V2 ramp trimming creates a derived mesh. Keep
+    // exact source id for the still-visible unchanged roof triangles.
+    derived_from:Option<AssetId<Mesh>>}
+struct LiveStationModel{geometry:VerifiedStationGeometry,physical:StationPhysicalGeometry,meshes:Vec<LiveStationMesh>,
+    adjusted_markers:Vec<(Entity,DVec3)>}
 #[derive(Clone,Debug,PartialEq)]
 struct SourceNodeStamp{entity:Entity,name:Option<String>,parent:Option<Entity>,pose:Affine3A,visibility:Option<Visibility>,
     mesh:Option<AssetId<Mesh>>,material:Option<AssetId<StandardMaterial>>}
 struct ModelEntry{
     target:StationStage,scene:Handle<WorldAsset>,file:PathBuf,stamp:FileStamp,geometry:Option<VerifiedStationGeometry>,
-    source_nodes:Vec<SourceNodeStamp>,
+    source_nodes:Vec<SourceNodeStamp>,foundation:Option<StationFoundationPlan>,foundation_witness:Option<Vec<u8>>,
     root:Option<Entity>,live:Option<LiveStationModel>,published:bool,visible_confirmed:bool,
     cloth:Option<StationCloth>,cloth_attempted:bool,
 }
@@ -55,7 +59,7 @@ fn prepare_source_entries(asset_root:&Path,server:&AssetServer,selection:&Frozen
     let mut models=Vec::new();for target in [StationStage::Workshop,StationStage::Hangar]{
         let pin=selection.reference(target).ok_or("missing actual selected station reference")?.asset();
         let (file,stamp)=verify_bytes(asset_root,pin)?;let scene=server.load(GltfAssetLabel::Scene(0).from_asset(pin.path));
-        models.push(ModelEntry{target,scene,file,stamp,geometry:None,source_nodes:Vec::new(),root:None,live:None,published:false,visible_confirmed:false,cloth:None,cloth_attempted:false});
+        models.push(ModelEntry{target,scene,file,stamp,geometry:None,source_nodes:Vec::new(),foundation:None,foundation_witness:None,root:None,live:None,published:false,visible_confirmed:false,cloth:None,cloth_attempted:false});
     }models.try_into().map_err(|_|"station source entry count changed".into())
 }
 /// Exact selected source cache independent of any wallet/owner/session.
@@ -93,7 +97,7 @@ impl DetachedStationSources{
             if !refresh_source_entry(world,&self.selection,&mut self.models[idx])?{loaded=false;continue;}
             if self.terrain_fit[idx].is_none(){
                 let reference=self.selection.reference(target).ok_or("detached original station reference unavailable")?;
-                self.terrain_fit[idx]=Some(terrain_fit(terrain,self.plan.base().frame,reference));
+                self.terrain_fit[idx]=Some(prepare_foundation_fit(&mut self.models[idx],terrain,&self.plan,reference));
             }
         }Ok(loaded)
     }
@@ -128,7 +132,7 @@ fn source_stage_ready(world:&World,plan:&NormalHomebasePlan,prepared:&FrozenStat
     if models.iter().any(|m|stamp(&m.file).ok()!=Some(m.stamp)){return false;}
     for &target in stage.paid_wings(){
         let idx=NativeStationInspection::index(target).expect("paid station stage");let entry=&models[idx];
-        if fits[idx]!=Some(true)||!source_witness_current(world,entry)
+        if fits[idx]!=Some(true)||!source_witness_current(world,entry)||!foundation_source_matches(entry,terrain,plan)
             ||entry.geometry.as_ref().is_none_or(|g|actual.reference(target).is_none_or(|r|g.reference().asset()!=r.asset())){return false;}
     }
     global_station::confirmed_station_footprint_clear(actual,plan,terrain,layout,stage,frost).is_ok()
@@ -199,6 +203,12 @@ impl NativeStationInspection {
         let Some(plan)=native_homebase::ready_plan_with_owner(world,bridge,actual).cloned()else{return Ok(false);};
         let frame=world.get_resource::<Pilot>().ok_or("actual station local frame missing")?.frame;
         if !self.selection.matches_plan(&plan){return Err("foreign original station placement".into());}
+        let view=world.get_resource::<WorldView>().ok_or("actual station terrain missing")?;
+        if curated_station(&view.terrain){
+            // V2 local detached preparation must have proved this actual
+            // foundation before even staging its original hidden instance.
+            if self.terrain_fit[idx]!=Some(true)||!foundation_source_matches(&self.models[idx],&view.terrain,&plan){return Ok(false);}
+        }
         stage_original_entry(world,&mut self.models[idx],self.world,&self.selection,&plan,frame)
     }
     /// Restore-only stage publication in the ONE actually quarantined
@@ -286,7 +296,7 @@ impl NativeStationInspection {
         let idx=Self::index(target).ok_or("invalid original station stage")?;let entry=&self.models[idx];
         if !self.selection.matches_plan(plan)||!plan.matches(&view.terrain,&view.layout)||self.terrain_fit[idx]!=Some(true)
             ||!live_station_local_ready(world,entry,self.world,plan,frame){return Err("actual original station support not prepared".into());}
-        let support=entry.live.as_ref().ok_or("actual neutral station geometry unavailable")?.geometry.physical_support();
+        let support=entry.live.as_ref().ok_or("actual neutral station geometry unavailable")?.physical.clone();
         view.support.prepare_normal_station_support(&view.terrain,&view.layout,plan,support)
     }
     /// Immediate current native physical witness before the same exclusive
@@ -328,7 +338,7 @@ impl NativeStationInspection {
             if entry.target>paid{if entry.published{return Err("unpaid station root is visible".into());}continue;}
             if !entry.published||!root_binding(world,entry,self.world,plan){return Err("actual paid station original root missing".into());}
             let root=entry.root.ok_or("actual paid station instance missing")?;
-            world.entity_mut(root).insert(station_pose(plan).transform(frame));
+            world.entity_mut(root).insert(station_entry_pose(plan,entry).transform(frame));
             if !live_station_local_ready(world,entry,self.world,plan,frame){return Err("actual paid station neutral geometry/pose lost".into());}
             let visible=paid_station_presentation_current(world,entry,plan,frame)?;
             entry.visible_confirmed|=visible;ready&=visible;
@@ -341,9 +351,9 @@ impl NativeStationInspection {
         if !ready{return Ok(false);}
         for entry in self.models.iter_mut().filter(|e|e.target<=paid){
             let live=entry.live.as_ref().ok_or("actual paid station contact missing")?;
-            let geometry=live.geometry.physical_support();
+            let geometry=live.physical.clone();
             let (path,pin)=geometry.source();let wing=geometry.wing();
-            if !view.support.normal_station_support_matches(plan,wing,path,pin){
+            if !view.support.normal_station_support_matches_with_foundation(plan,wing,path,pin,entry.foundation_witness.as_deref()){
                 view.support.prepare_normal_station_support(&view.terrain,&view.layout,plan,geometry)?.publish();
             }
             // Only already paid, actually visible, originally admitted
@@ -352,7 +362,7 @@ impl NativeStationInspection {
             if !entry.cloth_attempted&&entry.visible_confirmed{
                 entry.cloth_attempted=true;
                 let root=entry.root.ok_or("actual paid station cloth root missing")?;
-                let cloth=StationCloth::bind(world,root,path,station_pose(plan).transform(frame).compute_affine(),
+                let cloth=StationCloth::bind(world,root,path,station_entry_pose(plan,entry).transform(frame).compute_affine(),
                     |entity,mesh,material,neutral|live.meshes.iter().any(|m|m.entity==entity&&!m.collider
                         &&m.mesh==mesh&&m.material==Some(material)&&native_homebase::propagated_affine_matches(m.pose,neutral)));
                 if cloth.is_none(){eprintln!("E255_CLOTH original paid station fabric unavailable: {:?}; keeping neutral original",entry.target);}
@@ -390,7 +400,7 @@ impl NativeStationInspection {
         for entry in &self.models{
             let Some(reference)=selection.reference(entry.target)else{return false;};let pin=reference.asset();
             let wing=match entry.target{StationStage::Workshop=>NormalStationWing::Workshop,StationStage::Hangar=>NormalStationWing::Hangar,StationStage::Base=>return false};
-            let support=view.support.normal_station_support_matches(plan,wing,pin.path,pin.fnv64);
+            let support=view.support.normal_station_support_matches_with_foundation(plan,wing,pin.path,pin.fnv64,entry.foundation_witness.as_deref());
             if entry.target>stage{if entry.published||support{return false;}continue;}
             if !entry.published||!entry.visible_confirmed||!support||!live_station_local_ready(world,entry,self.world,plan,frame)
                 ||paid_station_presentation_current(world,entry,plan,frame).ok()!=Some(true){return false;}
@@ -401,7 +411,7 @@ impl NativeStationInspection {
     /// Clear only roots belonging to this selected inspection; its support
     /// is cleared alongside the selected original base by the native owner.
     pub(super) fn clear_roots(&mut self,world:&mut World){
-        for entry in &mut self.models{if let Some(root)=entry.root.take(){let _=world.despawn(root);}entry.live=None;entry.published=false;entry.visible_confirmed=false;entry.cloth=None;entry.cloth_attempted=false;}
+        for entry in &mut self.models{if let Some(root)=entry.root.take(){let _=world.despawn(root);}entry.live=None;entry.foundation=None;entry.foundation_witness=None;entry.published=false;entry.visible_confirmed=false;entry.cloth=None;entry.cloth_attempted=false;}
         self.terrain_fit=[None,None];self.frost_scan=None;
     }
     /// Actual current native read only. The future external paid ledger must
@@ -503,19 +513,24 @@ impl<'a> StationPurchaseScene<'a>{
             if f.seated()||f.garage_open(){return no(StationQuoteStatus::Occupied);}Some(f)}else{None};
         let idx=NativeStationInspection::index(target).ok_or("invalid actual station target")?;
         if !refresh_source_entry(world,self.selection,&mut self.models[idx])?{return no(StationQuoteStatus::AwaitingAsset);}
+        if curated_station(&view.terrain)&&self.terrain_fit[idx]!=Some(true){return no(StationQuoteStatus::AwaitingTerrainFit);}
         if self.models[idx].published||!live_station_local_ready(world,&self.models[idx],self.world,plan,pilot.frame){
             return no(StationQuoteStatus::AwaitingAsset);
         }
         let reference=self.selection.reference(target).ok_or("actual selected station reference missing")?;
+        let safety=actual_station_safety(&self.models[idx],reference);
         let base=plan.base().frame;let mut reach=1_f64;
-        for b in reference.safety_bounds(){for x in [b.min.x,b.max.x]{for z in [b.min.z,b.max.z]{
+        for b in &safety{for x in [b.min.x,b.max.x]{for z in [b.min.z,b.max.z]{
             let q=base.to_body(DVec3::new(x,0.,z)).normalize();reach=reach.max(center.angle_between(q)*view.terrain.radius_m()+1.);
         }}}
         if !world.get_resource::<GlobalDecorBridge>().is_some_and(|d|d.local_ready_current(world,center,pilot.frame,reach)){return no(StationQuoteStatus::AwaitingBase);}
         // Immutable exact real foundation fit calculated once for this
         // selected live terrain. If old nominal E81 feet/ramp/berths do not
         // meet the actual earth, no quote until genuine support adaptation.
-        let fits=*self.terrain_fit[idx].get_or_insert_with(||terrain_fit(&view.terrain,base,reference));
+        let fits=if let Some(fits)=self.terrain_fit[idx]{fits}else{
+            let fits=prepare_foundation_fit(&mut self.models[idx],&view.terrain,plan,reference);
+            self.terrain_fit[idx]=Some(fits);fits
+        };
         if !fits{return no(StationQuoteStatus::AwaitingTerrainFit);}
         let frost=bridge.surface().ok_or("actual station frost surface missing")?;
         // Only explicit combined Station+Industry may coexist with paid
@@ -539,7 +554,6 @@ impl<'a> StationPurchaseScene<'a>{
             if !buildings_ready||!robots.combined_rows_current(world,pilot.frame,frost,bots,false)
                 ||!gas.combined_rows_current(world,plan,pilot.frame,pilot.dir,supply.revealed_fields(),supply.buildings(),false){
                 return no(StationQuoteStatus::AwaitingSupportAndCheckpoint);}
-            let safety:Vec<_>=reference.safety_bounds().collect();
             if !buildings.station_safety_clear(plan,&safety)||!robots.station_safety_clear(plan,&safety)
                 ||supply.revealed_fields().values().any(|&ground|plan.blocks_unrelated(ground,global_gas_sites::GAS_SITE_RADIUS_M)||{
                     let mut foot=base.to_local(ground);foot.y-=0.34;
@@ -554,7 +568,7 @@ impl<'a> StationPurchaseScene<'a>{
                 ||world.get_resource::<native_industry_scene::IndustryPresentation>().is_some_and(|r|r.has_rows()){
                 return no(StationQuoteStatus::Occupied);}
         }
-        for b in reference.safety_bounds(){
+        for b in &safety{
             if b.contains_body(local,0.30,1.74){return no(StationQuoteStatus::Occupied);}
             if let Some(f)=fleet{
                 let c=base.to_body(b.center());let h=b.half();let r=h.x.hypot(h.z)+0.10;
@@ -588,7 +602,7 @@ impl<'a> StationPurchaseScene<'a>{
         let entry=&self.models[idx];
         if !selection.matches_plan(plan)||!plan.matches(&view.terrain,&view.layout)||self.terrain_fit[idx]!=Some(true)
             ||!live_station_local_ready(world,entry,self.world,plan,frame){return Err("actual original station support not prepared".into());}
-        let physical=entry.live.as_ref().ok_or("actual neutral station geometry unavailable")?.geometry.physical_support();
+        let physical=entry.live.as_ref().ok_or("actual neutral station geometry unavailable")?.physical.clone();
         let support=view.support.prepare_normal_station_support(&view.terrain,&view.layout,plan,physical)?;
         let entry=&mut self.models[idx];let root=entry.root.ok_or("actual prepared station root missing")?;
         let geometry=entry.live.as_ref().ok_or("actual prepared neutral station geometry missing")?.geometry.clone();
@@ -761,6 +775,11 @@ pub(super) fn combined_live_ready(world:&World,view:&WorldView,play:&NativeSessi
 fn station_pose(plan:&NormalHomebasePlan)->BodyPose{
     let f=plan.base().frame;BodyPose{origin:f.origin,x:f.right,y:f.up,z:f.back,scale:Vec3::ONE}
 }
+fn station_entry_pose(plan:&NormalHomebasePlan,entry:&ModelEntry)->BodyPose{
+    let mut pose=station_pose(plan);
+    if let Some(foundation)=entry.foundation.as_ref(){pose.origin+=plan.base().frame.up*foundation.lift_m;}
+    pose
+}
 /// Current paid native presentation owner only. No hidden or merely quoted
 /// wing, no change to physical support/ledger/activation, no new scene.
 pub(super) fn drive_cloth(world:&mut World,input:Option<(u64,&global_living_nature::LivingNatureInput<'_>)>)->Result<bool,String>{
@@ -785,8 +804,8 @@ pub(super) fn drive_cloth(world:&mut World,input:Option<(u64,&global_living_natu
                 &&play.bridge.confirmed_world_time().is_some_and(|t|
                     (t.phase_tick as f64/f64::from(global_world_time::WORLD_TICK_HZ)-i.visual_time_s).abs()<=1e-8));
             let support=station.models.each_ref().map(|entry|entry.live.as_ref().is_some_and(|live|{
-                let geometry=live.geometry.physical_support();let (path,pin)=geometry.source();
-                view.support.normal_station_support_matches(&plan,geometry.wing(),path,pin)
+                let geometry=live.physical.clone();let (path,pin)=geometry.source();
+                view.support.normal_station_support_matches_with_foundation(&plan,geometry.wing(),path,pin,entry.foundation_witness.as_deref())
             }));
             (plan,authority.paid_stage(),frame,accepted,support)
         };
@@ -795,7 +814,7 @@ pub(super) fn drive_cloth(world:&mut World,input:Option<(u64,&global_living_natu
             if entry.target>paid||!entry.published||!entry.visible_confirmed||!support[index]||entry.cloth.is_none(){continue;}
             if !root_binding(world,entry,station.world,&plan){return Err("actual paid original cloth root changed".into());}
             let root=entry.root.ok_or("actual paid original cloth root lost")?;
-            let root_pose=station_pose(&plan).transform(frame).compute_affine();
+            let root_pose=station_entry_pose(&plan,entry).transform(frame).compute_affine();
             drove|=entry.cloth.as_mut().expect("checked owned paid cloth").drive(world,root,root_pose,accepted)?;
         }
         Ok(drove)
@@ -836,10 +855,10 @@ pub(super) fn weather_roof_source(world:&World,candidate:preview_world_support::
     let pin=station.selection.reference(target)?.asset();
     if candidate.source_path!=pin.path||candidate.source_fnv64!=pin.fnv64||!entry.published||!entry.visible_confirmed
         ||entry.geometry.as_ref().is_none_or(|g|!g.matches_loaded_original(&live.geometry))
-        ||!view.support.normal_station_support_matches(plan,wing,pin.path,pin.fnv64)
+        ||!view.support.normal_station_support_matches_with_foundation(plan,wing,pin.path,pin.fnv64,entry.foundation_witness.as_deref())
         ||!root_binding(world,entry,station.world,plan)||!instance_ready(world,root)
         ||stamp(&entry.file).ok()!=Some(entry.stamp)||world.get::<InheritedVisibility>(root)!=Some(&InheritedVisibility::VISIBLE)
-        ||!native_homebase::propagated_affine_matches(world.get::<GlobalTransform>(root)?.affine(),station_pose(plan).transform(frame).compute_affine()){
+        ||!native_homebase::propagated_affine_matches(world.get::<GlobalTransform>(root)?.affine(),station_entry_pose(plan,entry).transform(frame).compute_affine()){
         return None;
     }
     let server=world.get_resource::<AssetServer>()?;
@@ -857,15 +876,41 @@ pub(super) fn weather_roof_primitives(world:&World,source:native_homebase::Origi
         StationStage::Hangar=>("Art / Architektur","Architektur",9,&[4,5,6,7]),
         StationStage::Base=>return Vec::new(),
     };
-    live.meshes.iter().filter(|p|!p.collider&&only.is_none_or(|e|e==p.entity)).filter_map(|p|
-        native_homebase::roof_primitive(world,source,pin.path,p.entity,p.mesh,p.material?,p.pose,art,parent,index,ids)).collect()
+    live.meshes.iter().filter(|p|!p.collider&&only.is_none_or(|e|e==p.entity)).filter_map(|p|{
+        if let Some(original)=p.derived_from{
+            // V2 trimmed source still contains unchanged authored roof faces.
+            // The original pinned asset/path and exact removed ramp ranges
+            // were proven before publication. Use the actual derived mesh
+            // (never the hidden original or generated foundation as roof).
+            if entry.foundation.is_none()||entry.target!=StationStage::Workshop{return None;}
+            derived_station_roof_primitive(world,source,p,pin.path,original,art,parent,index,ids)
+        }else{native_homebase::roof_primitive(world,source,pin.path,p.entity,p.mesh,p.material?,p.pose,art,parent,index,ids)}
+    }).collect()
+}
+fn derived_station_roof_primitive(world:&World,source:native_homebase::OriginalRoofSource,p:&LiveStationMesh,path:&str,
+    original:AssetId<Mesh>,art:&str,parent:&str,index:usize,ids:&[usize])->Option<native_homebase::OriginalRoofPrimitive>{
+    let art_entity=world.get::<ChildOf>(p.entity)?.parent();let art_parent=world.get::<ChildOf>(art_entity)?.parent();let material=p.material?;
+    if world.get::<Name>(art_entity)?.as_str()!=art||world.get::<Name>(art_parent)?.as_str()!=parent
+        ||world.get::<Mesh3d>(p.entity)?.0.id()!=p.mesh||world.get::<MeshMaterial3d<StandardMaterial>>(p.entity)?.0.id()!=material
+        ||world.get::<SceneContactTag>(p.entity)!=Some(&SceneContactTag::SolidBlocker)
+        ||world.get::<InheritedVisibility>(p.entity)!=Some(&InheritedVisibility::VISIBLE){return None;}
+    let pose=local_pose(world,p.entity,Some(source.root))?;
+    if !native_homebase::propagated_affine_matches(pose,p.pose)
+        ||!native_homebase::propagated_affine_matches(world.get::<GlobalTransform>(p.entity)?.affine(),world.get::<GlobalTransform>(source.root)?.affine()*p.pose){return None;}
+    let server=world.get_resource::<AssetServer>()?;
+    if !native_homebase::roof_asset_path(server,original,path,|label|ids.iter().any(|i|label==format!("Mesh{index}/Primitive{i}")))
+        ||!native_homebase::roof_asset_path(server,material,path,|label|label.starts_with("Material")&&label.ends_with("/std")){return None;}
+    let actual=world.get_resource::<Assets<StandardMaterial>>()?.get(material)?;
+    if !matches!(actual.alpha_mode,AlphaMode::Opaque)||actual.specular_transmission!=0.
+        ||world.get_resource::<Assets<Mesh>>()?.get(p.mesh)?.primitive_topology()!=PrimitiveTopology::TriangleList{return None;}
+    Some(native_homebase::OriginalRoofPrimitive{entity:p.entity,mesh:p.mesh,material,pose:p.pose})
 }
 /// Shared geometry-only staging. Callers must separately prove their actual
 /// role, selected paid stage and lifetime; this never admits a purchase or
 /// installs support. Both native roles use the identical neutral importer.
 fn stage_original_entry(world:&mut World,entry:&mut ModelEntry,identity:WorldIdentity,selection:&FrozenStationSelection,plan:&NormalHomebasePlan,frame:LocalFrame)->Result<bool,String>{
         if !refresh_source_entry(world,selection,entry)?{return Ok(false);}
-        let target=entry.target;let pose=station_pose(plan);
+        let target=entry.target;let pose=station_entry_pose(plan,entry);
         if entry.root.is_none(){
             let root=world.spawn((Name::new(format!("Original neutral paid station {:?}",target)),NativeOriginalStationRoot{world:identity,target},
                 SolidSceneRoot,pose.transform(frame),pose,WorldAssetRoot(entry.scene.clone()),Visibility::Hidden)).id();
@@ -892,7 +937,13 @@ fn stage_original_entry(world:&mut World,entry:&mut ModelEntry,identity:WorldIde
             for m in &meshes{let mut ent=world.entity_mut(m.entity);if m.collider{
                 ent.insert((Visibility::Hidden,SceneContactTag::Ignore));
             }else{ent.insert(SceneContactTag::SolidBlocker);}}
-            entry.live=Some(LiveStationModel{geometry:actual,meshes});
+            let (physical,meshes,adjusted_markers)=if let Some(foundation)=entry.foundation.as_ref(){
+                // The neutral imported geometry above is independently sealed.
+                // Build and validate the actual adaptive art/markers before
+                // binding the exact same analytic support; still hidden.
+                bind_foundation_art(world,root,plan,reference,&actual,meshes,foundation)?
+            }else{(actual.physical_support(),meshes,Vec::new())};
+            entry.live=Some(LiveStationModel{geometry:actual,physical,meshes,adjusted_markers});
         }
         if !live_station_local_ready(world,entry,identity,plan,frame){return Err("verified neutral station mesh/pose changed".into());}
         if entry.published{
@@ -901,8 +952,136 @@ fn stage_original_entry(world:&mut World,entry:&mut ModelEntry,identity:WorldIde
         }
         Ok(true)
 }
+/// Both authored Workshop sides were independently audited on their exact
+/// original binary primitive triangle ordering. Only connected ramp pieces
+/// are removed from the *instance-local clone*; original source, other
+/// triangles, COL refs, joints and unrelated parts stay unchanged.
+// Exact whole primitive triangle counts, connected ramp range and measured
+// aggregate Y/Z bounds for both mirrored original sides. X bounds follow side.
+const WORKSHOP_RAMP_TRIANGLES:[(usize,usize,usize,usize,[f64;4]);4]=[
+    (0,3028,1324,2108,[-0.551546,2.727469,6.956086,23.285166]),
+    (1,1132,368,1040,[-0.030765,2.794654,6.997650,21.111832]),
+    (3,7828,2280,3288,[-0.453498,2.688971,7.540984,23.285166]),
+    (4,12560,2940,4004,[-0.453498,2.688971,7.540984,23.285166]),
+];
+fn without_triangle_range(indices:&[u32],first:usize,end:usize)->Result<Vec<u32>,String>{
+    let a=first.checked_mul(3).ok_or("invalid reviewed ramp triangle start")?;let b=end.checked_mul(3).ok_or("invalid reviewed ramp triangle end")?;
+    if indices.len()%3!=0||a>=b||b>indices.len()||b-a==indices.len(){return Err("actual original ramp triangle closure differs".into());}
+    let mut out=Vec::with_capacity(indices.len()-(b-a));out.extend_from_slice(&indices[..a]);out.extend_from_slice(&indices[b..]);Ok(out)
+}
+fn trim_workshop_ramp(world:&mut World,root:Entity,reference:&StationReference,meshes:&mut [LiveStationMesh])->Result<Handle<StandardMaterial>,String>{
+    let path=reference.asset().path;
+    if !matches!(path,"forest/claude/infrastructure/workshop/workshop_right_lod0.glb"|"forest/claude/infrastructure/workshop/workshop_left_lod0.glb"){
+        return Err("unreviewed Workshop native ramp source".into());}
+    let mut timber=None;
+    for (primitive,total,first,end,yz) in WORKSHOP_RAMP_TRIANGLES{
+        let label=format!("Mesh8/Primitive{primitive}");
+        let mut candidates=meshes.iter().enumerate().filter(|(_,m)|!m.collider&&native_homebase::roof_asset_path(world.resource::<AssetServer>(),m.mesh,path,|l|l==label));
+        let Some((idx,m))=candidates.next()else{return Err("actual reviewed Workshop ramp primitive missing".into());};
+        if candidates.next().is_some(){return Err("nonunique reviewed Workshop ramp primitive".into());}
+        let art=world.get::<ChildOf>(m.entity).ok_or("reviewed ramp Art parent missing")?.parent();
+        let parent=world.get::<ChildOf>(art).ok_or("reviewed ramp assembly parent missing")?.parent();
+        if !under(world,m.entity,root)||world.get::<Name>(art).is_none_or(|n|n.as_str()!="Art / WorkshopAssembly")
+            ||world.get::<Name>(parent).is_none_or(|n|n.as_str()!="WorkshopAssembly")||m.derived_from.is_some(){
+            return Err("actual reviewed Workshop source hierarchy changed".into());}
+        let original_id=m.mesh;
+        let original=world.resource::<Assets<Mesh>>().get(original_id).ok_or("reviewed original Workshop mesh unavailable")?;
+        if original.primitive_topology()!=PrimitiveTopology::TriangleList{return Err("reviewed Workshop primitive not triangles".into());}
+        let all:Vec<u32>=original.indices().ok_or("reviewed indexed Workshop primitive missing")?.iter().map(|i|i as u32).collect();
+        if all.len()!=total*3{return Err("actual reviewed original Workshop primitive triangle count differs".into());}
+        let trimmed=without_triangle_range(&all,first,end)?;
+        let (points,_)=mesh_positions(world,m.entity,Some(root),world.resource::<Assets<Mesh>>(),&mut 0usize)?;
+        // Independent source audit proved these exact connected components
+        // lie on the ramp, not roof/door joints. Recheck the real imported
+        // positions in the base chart before mutating this instance.
+        let mut min=DVec3::splat(f64::INFINITY);let mut max=DVec3::splat(f64::NEG_INFINITY);
+        for &i in &all[first*3..end*3]{let p=*points.get(i as usize).ok_or("reviewed ramp position missing")?;
+            if !p.is_finite(){return Err("reviewed imported Workshop ramp position invalid".into());}min=min.min(p);max=max.max(p);}
+        let (xmin,xmax)=if path.ends_with("workshop_left_lod0.glb"){(-26.242001,-6.708)}else{(6.708,26.242001)};
+        if min.distance(DVec3::new(xmin,yz[0],yz[2]))>0.001||max.distance(DVec3::new(xmax,yz[1],yz[3]))>0.001{
+            return Err("reviewed imported Workshop ramp component bounds differ".into());}
+        let mut cloned=original.clone();cloned.insert_indices(bevy::mesh::Indices::U32(trimmed));
+        if primitive==4{timber=Some(world.get::<MeshMaterial3d<StandardMaterial>>(m.entity).ok_or("original ramp timber material missing")?.0.clone());}
+        let entity=m.entity;let handle=world.resource_mut::<Assets<Mesh>>().add(cloned);
+        world.entity_mut(entity).insert(Mesh3d(handle.clone()));
+        meshes[idx].mesh=handle.id();meshes[idx].derived_from=Some(original_id);
+    }
+    timber.ok_or("actual original Workshop ramp timber not bound".into())
+}
+#[derive(Default)]
+struct FoundationMeshRows{points:Vec<[f32;3]>,normals:Vec<[f32;3]>,uvs:Vec<[f32;2]>}
+fn foundation_rows(parts:&[FoundationPart],lift:f64)->Result<[FoundationMeshRows;4],String>{
+    let mut rows:[FoundationMeshRows;4]=std::array::from_fn(|_|FoundationMeshRows::default());
+    if parts.is_empty()||parts.len()>1024||!lift.is_finite(){return Err("actual foundation render part budget invalid".into());}
+    for part in parts{
+        let i=match part.art{FoundationArt::StoneFoot=>0,FoundationArt::TimberPier=>1,FoundationArt::GroundPlatform=>2,FoundationArt::GroundRamp=>3};
+        append_foundation_vertices(&mut rows[i],part.vertices().map(|p|p-DVec3::Y*lift))?;
+    }Ok(rows)
+}
+fn append_foundation_vertices(row:&mut FoundationMeshRows,v:[DVec3;8])->Result<(),String>{
+    if v.iter().any(|p|!p.is_finite()){return Err("actual generated foundation vertices invalid".into());}
+    for triangle in FoundationPart::TRIANGLES{let [a,b,c]=triangle.map(|i|v[i as usize]);
+        let normal=(b-a).cross(c-a).try_normalize().ok_or("actual generated foundation face degenerate")?;
+        // Flat outward faces and metre-scale UVs. Same exact original
+        // eight physical vertices, no art-only rounding of the slopes.
+        let n=normal.as_vec3().to_array();let axis=normal.abs();
+        for p in [a,b,c]{row.points.push(p.as_vec3().to_array());row.normals.push(n);
+            row.uvs.push(if axis.y>=axis.x.max(axis.z){[p.x as f32,p.z as f32]}else if axis.x>=axis.z{[p.z as f32,p.y as f32]}else{[p.x as f32,p.y as f32]});}
+    }Ok(())
+}
+fn bind_foundation_art(world:&mut World,root:Entity,plan:&NormalHomebasePlan,reference:&StationReference,
+    actual:&VerifiedStationGeometry,mut meshes:Vec<LiveStationMesh>,foundation:&StationFoundationPlan)
+    ->Result<(StationPhysicalGeometry,Vec<LiveStationMesh>,Vec<(Entity,DVec3)>),String>{
+    if !foundation.matches(plan,&actual.physical_support())||foundation.adjusted_markers.len()!=reference.markers().len(){return Err("foreign actual adaptive original station foundation".into());}
+    let rows=foundation_rows(&foundation.parts,foundation.lift_m)?;
+    let timber=if actual.target()==StationStage::Workshop{Some(trim_workshop_ramp(world,root,reference,&mut meshes)?)}else{None};
+    let entities=station_descendants(world,root)?;let mut markers=Vec::new();
+    for (name,expected) in &foundation.adjusted_markers{
+        let original=reference.markers().get(name).ok_or("adjusted marker absent in verified original")?;
+        let mut candidates=entities.iter().copied().filter(|e|world.get::<Name>(*e).is_some_and(|n|n.as_str()==name));
+        let entity=candidates.next().ok_or("actual adjusted station marker missing")?;
+        if candidates.next().is_some()||world.get::<Mesh3d>(entity).is_some()||!expected.is_finite(){return Err("invalid actual adjusted station marker".into());}
+        let neutral=local_pose(world,entity,Some(root)).ok_or("actual neutral station marker pose missing")?.transform_point3(Vec3::ZERO).as_dvec3();
+        if neutral.distance(*original)>0.001{return Err("actual neutral station marker differs before adaptive binding".into());}
+        let target=*expected-DVec3::Y*foundation.lift_m;
+        let parent=world.get::<ChildOf>(entity).ok_or("station marker hierarchy missing")?.parent();
+        let parent_pose=if parent==root{Affine3A::IDENTITY}else{local_pose(world,parent,Some(root)).ok_or("invalid station marker parent pose")?};
+        let local=parent_pose.inverse().transform_point3(target.as_vec3());
+        if !local.is_finite(){return Err("invalid adaptive station marker inverse pose".into());}
+        world.get_mut::<Transform>(entity).ok_or("actual station marker transform missing")?.translation=local;
+        let moved=local_pose(world,entity,Some(root)).ok_or("actual adjusted marker pose unavailable")?.transform_point3(Vec3::ZERO).as_dvec3();
+        if moved.distance(target)>0.001{return Err("actual adapted station marker position differs".into());}
+        markers.push((entity,target));
+    }
+    for (i,row) in rows.into_iter().enumerate(){if row.points.is_empty(){continue;}
+        let material=if i==3&&timber.is_some(){timber.as_ref().unwrap().clone()}else{
+            let color=match i{0=>Color::srgb(0.39,0.42,0.40),1=>Color::srgb(0.37,0.23,0.14),2=>Color::srgb(0.50,0.40,0.28),_=>Color::srgb(0.58,0.44,0.30)};
+            world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial{base_color:color,perceptual_roughness:0.91,..default()})};
+        let mesh=Mesh::new(PrimitiveTopology::TriangleList,bevy::asset::RenderAssetUsages::default())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION,row.points.clone()).with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL,row.normals)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0,row.uvs);
+        let handle=world.resource_mut::<Assets<Mesh>>().add(mesh);
+        let entity=world.spawn((Name::new(format!("Verified V2 station physical foundation {i}")),Mesh3d(handle.clone()),MeshMaterial3d(material.clone()),
+            Transform::IDENTITY,Visibility::Inherited,SceneContactTag::SolidBlocker,ChildOf(root))).id();
+        let (points,_)=mesh_positions(world,entity,Some(root),world.resource::<Assets<Mesh>>(),&mut 0usize)?;
+        if points.len()!=row.points.len()||points.iter().zip(&row.points).any(|(a,b)|a.distance(Vec3::from_array(*b).as_dvec3())>1e-6){
+            return Err("actual visible generated foundation mesh differs from exact physical vertices".into());}
+        meshes.push(live_mesh_stamp(world,root,MeasuredMeshRole{entity,collider:false})?);
+    }
+    let physical=actual.physical_support().with_adaptive_foundation(plan,foundation.clone())?;
+    Ok((physical,meshes,markers))
+}
+fn live_foundation_matches(w:&World,entry:&ModelEntry,_plan:&NormalHomebasePlan,live:&LiveStationModel,root:Entity)->bool{
+    match (entry.foundation.as_ref(),live.physical.adaptive_foundation()){
+        (None,None)=>entry.foundation_witness.is_none()&&live.adjusted_markers.is_empty(),
+        (Some(expected),Some(actual))=>entry.foundation_witness.is_some()&&actual==expected
+            &&live.adjusted_markers.len()==expected.adjusted_markers.len()
+            &&live.adjusted_markers.iter().all(|(e,point)|local_pose(w,*e,Some(root)).is_some_and(|p|p.transform_point3(Vec3::ZERO).as_dvec3().distance(*point)<=0.001)),
+        _=>false,
+    }
+}
 fn root_binding(w:&World,entry:&ModelEntry,world:WorldIdentity,plan:&NormalHomebasePlan)->bool{
-    let Some(root)=entry.root else{return false;};let expected=station_pose(plan);
+    let Some(root)=entry.root else{return false;};let expected=station_entry_pose(plan,entry);
     w.get::<NativeOriginalStationRoot>(root).is_some_and(|s|s.world==world&&s.target==entry.target)
         &&w.get::<SolidSceneRoot>(root).is_some()&&w.get::<ChildOf>(root).is_none()&&w.get::<WorldAssetRoot>(root).is_some_and(|s|s.0==entry.scene)
         &&w.get::<BodyPose>(root).is_some_and(|p|p.origin==expected.origin&&p.x==expected.x&&p.y==expected.y&&p.z==expected.z&&p.scale==expected.scale)
@@ -918,7 +1097,7 @@ fn live_mesh_stamp(w:&World,root:Entity,role:MeasuredMeshRole)->Result<LiveStati
     if !w.get_resource::<Assets<Mesh>>().is_some_and(|a|a.get(mesh).is_some())||!role.collider&&material.is_none(){
         return Err("actual station instance mesh/material not loaded".into());
     }
-    Ok(LiveStationMesh{entity,mesh,material,pose,collider:role.collider})
+    Ok(LiveStationMesh{entity,mesh,material,pose,collider:role.collider,derived_from:None})
 }
 fn station_cloth_pose(w:&World,entry:&ModelEntry,root:Entity,m:&LiveStationMesh)->Result<Option<Affine3A>,String>{
     // The full neutral original mesh seal is immutable. No unpaid/staged
@@ -931,11 +1110,12 @@ fn station_cloth_pose(w:&World,entry:&ModelEntry,root:Entity,m:&LiveStationMesh)
 /// actual current propagated root and every measured mesh below.
 fn live_station_local_ready(w:&World,entry:&ModelEntry,world:WorldIdentity,plan:&NormalHomebasePlan,frame:LocalFrame)->bool{
     let Some(root)=entry.root else{return false;};let Some(live)=entry.live.as_ref()else{return false;};
-    let expected=station_pose(plan).transform(frame);
+    let expected=station_entry_pose(plan,entry).transform(frame);
     if !root_binding(w,entry,world,plan)||!instance_ready(w,root)||stamp(&entry.file).ok()!=Some(entry.stamp)
         ||!w.get_resource::<AssetServer>().is_some_and(|s|s.is_loaded_with_dependencies(entry.scene.id()))
         ||!w.get::<Transform>(root).is_some_and(|t|t.translation==expected.translation&&t.rotation==expected.rotation&&t.scale==expected.scale)
-        ||entry.geometry.as_ref().is_none_or(|g|!g.matches_loaded_original(&live.geometry)){return false;}
+        ||entry.geometry.as_ref().is_none_or(|g|!g.matches_loaded_original(&live.geometry))
+        ||!live_foundation_matches(w,entry,plan,live,root){return false;}
     !live.meshes.is_empty()&&live.meshes.iter().all(|m|{
         let local_current=match station_cloth_pose(w,entry,root,m){
             Ok(Some(expected))=>local_pose(w,m.entity,Some(root)).is_some_and(|actual|native_homebase::propagated_affine_matches(actual,expected)),
@@ -960,7 +1140,7 @@ fn paid_station_presentation_current(w:&World,entry:&ModelEntry,plan:&NormalHome
     let root=entry.root.ok_or("actual paid station root missing")?;
     let live=entry.live.as_ref().ok_or("actual paid station verified meshes missing")?;
     if !entry.published{return Err("unpaid hidden station has no published scene readiness".into());}
-    let expected=station_pose(plan).transform(frame).compute_affine();
+    let expected=station_entry_pose(plan,entry).transform(frame).compute_affine();
     let check_global=|e:Entity,pose:Affine3A|->Result<bool,String>{
         match w.get::<GlobalTransform>(e){
             Some(g) if g.affine().is_finite()=>Ok(native_homebase::propagated_affine_matches(g.affine(),pose)),
@@ -981,6 +1161,10 @@ fn paid_station_presentation_current(w:&World,entry:&ModelEntry,plan:&NormalHome
         if w.get::<InheritedVisibility>(mesh.entity).map(|v|v.get())!=Some(wanted){
             if entry.visible_confirmed{return Err("previously confirmed paid station mesh visibility changed".into());}pending=true;
         }
+    }
+    for (marker,_) in &live.adjusted_markers{
+        let pose=local_pose(w,*marker,Some(root)).ok_or("actual adaptive station marker pose missing")?;
+        pending|=!check_global(*marker,expected*pose)?;
     }
     Ok(!pending)
 }
@@ -1109,6 +1293,41 @@ fn measure_model(w:&World,entities:&[Entity],root:Option<Entity>,meshes:&Assets<
     }
     Ok((StationImportMeasurement{asset:reference.asset(),anchors,triangles:collider_triangles,joints:joint_bounds,neutral_parts,visible_meshes,visible_top},mesh_roles))
 }
+fn curated_station(terrain:&ForestTerrain)->bool{
+    terrain.selected_planet_recipe().is_some_and(|r|r.version()==global_save_adapter::planet_size::CURATED_PLANET_SIZE_PROFILE_VERSION)
+}
+fn foundation_input(reference:&StationReference)->FoundationReference{
+    let b=reference.ground_bounds();
+    FoundationReference{markers:reference.markers().clone(),zones:reference.zones().iter().map(|(name,b)|(name.clone(),(b.min,b.max))).collect(),
+        ground_bounds:(b.min,b.max),lane_width_m:reference.detail("lane_width_m"),aircraft_height_m:reference.detail("cessna_height_m")}
+}
+fn prepare_foundation_fit(entry:&mut ModelEntry,terrain:&ForestTerrain,plan:&NormalHomebasePlan,reference:&StationReference)->bool{
+    if !curated_station(terrain){return terrain_fit(terrain,plan.base().frame,reference)&&entry.foundation.is_none();}
+    let Some(geometry)=entry.geometry.as_ref()else{return false;};
+    // Only the exact reviewed workshop-side primitive recipe may adapt its
+    // original ramp art. Another side remains unavailable rather than
+    // removing unrelated source components based on approximate bounds.
+    if entry.target==StationStage::Workshop&&!matches!(reference.asset().path,"forest/claude/infrastructure/workshop/workshop_right_lod0.glb"|"forest/claude/infrastructure/workshop/workshop_left_lod0.glb"){
+        eprintln!("V2 original station workshop side has no reviewed native ramp adaptation: {}",reference.asset().path);return false;
+    }
+    match geometry.physical_support().prepare_adaptive_foundation(terrain,plan,&foundation_input(reference)){
+        Ok(f)=>{entry.foundation_witness=Some(f.witness_bytes());entry.foundation=Some(f);true},
+        Err(error)=>{eprintln!("V2 actual station foundation unavailable {:?}: {error}",entry.target);false}
+    }
+}
+fn foundation_source_matches(entry:&ModelEntry,terrain:&ForestTerrain,plan:&NormalHomebasePlan)->bool{
+    if !curated_station(terrain){return entry.foundation.is_none()&&entry.foundation_witness.is_none();}
+    entry.foundation.as_ref().zip(entry.geometry.as_ref()).is_some_and(|(f,g)|
+        entry.foundation_witness.is_some()&&f.matches(plan,&g.physical_support()))
+}
+fn actual_station_safety(entry:&ModelEntry,reference:&StationReference)->Vec<StationBounds>{
+    let mut bounds:Vec<_>=reference.safety_bounds().collect();
+    if let Some(f)=entry.foundation.as_ref(){
+        for b in &mut bounds{b.min.y=b.min.y.min(b.min.y+f.lift_m);b.max.y=b.max.y.max(b.max.y+f.lift_m);}
+        for part in &f.parts{let v=part.vertices();let min=v.iter().fold(DVec3::splat(f64::INFINITY),|a,p|a.min(*p));
+            let max=v.iter().fold(DVec3::splat(f64::NEG_INFINITY),|a,p|a.max(*p));bounds.push(StationBounds{min,max});}
+    }bounds
+}
 fn real_ground(terrain:&ForestTerrain,frame:BuildingFrame,x:f64,z:f64)->Option<(f64,f64)>{
     let dir=frame.to_body(DVec3::new(x,0.,z)).try_normalize()?;let s=terrain.sample(dir)?;
     (s.water==terrain::WaterKind::Dry).then(|| (frame.to_local(s.ground_position()).y,s.slope_radians().to_degrees()))
@@ -1149,4 +1368,34 @@ fn terrain_fit(terrain:&ForestTerrain,frame:BuildingFrame,r:&StationReference)->
             }}
         }
     }}true
+}
+
+#[cfg(test)]
+mod adaptive_native_station_tests{
+    use super::*;
+    #[test]
+    fn original_ramp_range_removes_only_selected_triangle_ordinals(){
+        let input:Vec<u32>=(0..60).collect();
+        let kept=without_triangle_range(&input,4,12).unwrap();
+        assert_eq!(&kept[..12],&input[..12]);assert_eq!(&kept[12..],&input[36..]);
+        assert!(without_triangle_range(&input,0,20).is_err());
+        assert!(without_triangle_range(&input,4,21).is_err());
+        assert!(without_triangle_range(&input,4,4).is_err());
+    }
+    #[test]
+    fn exact_foundation_vertices_are_rendered_with_outward_normals(){
+        let v=[DVec3::new(0.,0.,0.),DVec3::new(1.,0.,0.),DVec3::new(0.,1.,0.),DVec3::new(1.,1.,0.),
+            DVec3::new(0.,0.,2.),DVec3::new(1.,0.,2.),DVec3::new(0.,1.5,2.),DVec3::new(1.,1.5,2.)];
+        let mut row=FoundationMeshRows::default();append_foundation_vertices(&mut row,v).unwrap();
+        assert_eq!(row.points.len(),36);assert_eq!(row.normals.len(),36);assert_eq!(row.uvs.len(),36);
+        let center=v.iter().copied().sum::<DVec3>()/8.;
+        for (tri,points) in FoundationPart::TRIANGLES.iter().zip(row.points.chunks_exact(3)){
+            for (idx,p) in tri.iter().zip(points){assert_eq!(*p,v[*idx as usize].as_vec3().to_array());}
+        }
+        for (p,n) in row.points.chunks_exact(3).zip(row.normals.chunks_exact(3)){
+            let face=p.iter().map(|p|Vec3::from_array(*p).as_dvec3()).sum::<DVec3>()/3.;
+            let normal=Vec3::from_array(n[0]).as_dvec3();assert!(normal.dot(face-center)>0.0);assert!((normal.length()-1.).abs()<1e-6);
+        }
+        assert!(append_foundation_vertices(&mut FoundationMeshRows::default(),[DVec3::ZERO;8]).is_err());
+    }
 }
