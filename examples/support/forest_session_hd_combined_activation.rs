@@ -432,14 +432,14 @@ pub(super) fn current_static_ready(world:&World,play:&NativeSessionPlay)->bool{
             match owner.pending_hd_combined_topology_native_request(&play.bridge){
                 Ok(Some(request))=>stations.current_host_request(world,view,play,owner,&request)
                     .is_some_and(|s|industry.current_host_request(world,play,owner,&request,&s).is_some()),
-                Ok(None)=>stations.current_host_live(world,view,play,owner).is_some_and(|s|industry.current_host_live(world,play,owner,&s).is_some()),
+                Ok(None)=>stations.current_host_live(world,view,play,owner).is_some_and(|s|industry.current_host_poll(world,play,owner,&s).is_some()),
                 Err(_)=>false,
             }
         },
         SessionRole::Guest=>{
             let (Some(read),Some(terms))=(world.get_resource::<GuestHdCombinedTopologyRead>(),world.get_resource::<CombinedGuestTerms>())else{return false;};
             guest_generator_binding(world,play,&terms.0)&&play.bridge.guest_industry_topology_control_ready()&&stations.current_guest(world,view,play,read)
-                .is_some_and(|s|industry.current_guest(world,play,read,&s).is_some())
+                .is_some_and(|s|industry.current_guest_poll(world,play,read,&s).is_some())
         },SessionRole::Solo=>false,
     }
 }

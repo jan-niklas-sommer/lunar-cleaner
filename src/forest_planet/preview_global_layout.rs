@@ -5,7 +5,7 @@
 
 use crate::layout::{
     ForestLayout, ForestLayoutSettings, NodeId, RoadId, RoadKind, RoadProximity, RoadSegment,
-    VegetationAnchor, VillageAnchor, VillageId,
+    VegetationAnchor, VegetationId, VillageAnchor, VillageId,
 };
 use crate::terrain::{ForestTerrain, ForestTerrainSettings};
 use bevy::math::{DVec2, DVec3};
@@ -240,9 +240,14 @@ fn validated_patch_corners(
     {
         return Err("forest layout and terrain/basis/bounds mismatch".into());
     }
-    // Guard accidental reconstruction with different terrain settings: even
-    // fixed existing village positions must agree with the earth sampler.
-    if layout.villages().iter().any(|v| {
+    // The immutable terrain's complete seed, radius, settings and selected
+    // recipe were compared above. ForestLayout construction sampled all fixed
+    // village positions from that exact deterministic ground sampler; there
+    // is no mutable terrain/geometry state (homebase exclusions only change
+    // vegetation IDs). In the bounded normal domain re-sampling every village
+    // and its unused normal/moisture on each observer move is redundant.
+    // Preserve the historical defensive check for exceptional profiles.
+    if !bounded_sampler_domain(terrain,basis.radius_m) && layout.villages().iter().any(|v| {
         terrain
             .sample(v.direction)
             .is_none_or(|s| s.ground_position().distance(v.ground_position) > 1e-7)
@@ -268,7 +273,8 @@ pub fn project_patch(
 ) -> Result<LocalLayout, String> {
     let corners=validated_patch_corners(layout,terrain,basis,bounds)?;
     let mut villages = Vec::new();
-    for &anchor in layout.villages() {
+    for index in projected_cap_candidates(layout,basis,bounds,false) {
+        let anchor = layout.villages()[index];
         let Some(position) = basis.ground_position(anchor.ground_position) else {
             continue;
         };
@@ -288,7 +294,8 @@ pub fn project_patch(
     villages.sort_by_key(|v| v.anchor.id);
 
     let mut roads = Vec::new();
-    for road in layout.roads() {
+    for index in projected_cap_candidates(layout,basis,bounds,true) {
+        let road = &layout.roads()[index];
         let Some((a,b,steps))=projected_road_request(road,basis,bounds,layout.settings().route_sample_step_m)? else{continue;};
         let mut points = Vec::with_capacity(steps + 1);
         for i in 0..=steps {
@@ -371,6 +378,52 @@ fn projected_road_request(road:&RoadSegment,basis:PatchBasis,bounds:PatchBounds,
     Ok(Some((a,b,steps)))
 }
 
+fn bounded_sampler_domain(terrain: &ForestTerrain, r: f64) -> bool {
+    let (lo,hi)=terrain.settings().elevation_bounds_m();
+    (1.0..=1_000_000.0).contains(&r)
+        && (r*0.1..=r*10.0).contains(&(r+lo))
+        && (r*0.1..=r*10.0).contains(&(r+hi))
+}
+
+/// A gnomonic near-chart rectangle lies within atan(max_corner_length/R)
+/// of its basis up. Road clipping first pads each width by the old chart
+/// scale bound; monotonicity in width means the configured maximum padding
+/// encloses EVERY original clip rectangle. Village boundary predicates use
+/// nondegenerate short minor arcs. All exceptional/numerically marginal
+/// charts use the original full ordered candidate sequence.
+fn projected_cap_angle(layout: &ForestLayout, basis: PatchBasis, bounds: PatchBounds,
+    roads: bool) -> Option<f64> {
+    let r = basis.radius_m;
+    if !(1.0..=1_000_000.0).contains(&r) || !bounds.valid()
+        || !basis.up.is_finite() || !basis.east.is_finite() || !basis.south.is_finite() {
+        return None;
+    }
+    let b = if roads {
+        let width = layout.settings().road_half_width_m;
+        bounds.padded(width * bounds.scale_bound(r,width))
+    } else { bounds };
+    let corners = b.corners();
+    let far = corners.iter().map(|p| p.length()).fold(0.,f64::max);
+    if !b.valid() || !far.is_finite() || far > r { return None; }
+    // Minor-arc tolerance in patch_distance must not admit a spurious arc
+    // when an exceptional tiny chart edge is virtually degenerate.
+    let [a,b,c,d]=corners.map(|p|basis.direction(p));
+    let dirs=[a?,b?,c?,d?];
+    if (0..4).any(|i| !(1e-5..=1.5).contains(&angle_between(dirs[i],dirs[(i+1)%4]))) {
+        return None;
+    }
+    Some((far/r).atan() + 1e-8)
+}
+fn projected_cap_candidates(layout: &ForestLayout, basis: PatchBasis, bounds: PatchBounds,
+    roads: bool) -> Vec<usize> {
+    match (roads, projected_cap_angle(layout,basis,bounds,roads)) {
+        (true,Some(angle))=>layout.road_candidates(basis.up,angle),
+        (false,Some(angle))=>layout.village_candidates(basis.up,angle),
+        (true,None)=>(0..layout.roads().len()).collect(),
+        (false,None)=>(0..layout.villages().len()).collect(),
+    }
+}
+
 /// A real resident road anchor is selected separately from its mesh. The
 /// vegetation caller never uses the sampled points. Skip only their
 /// materialization in the bounded near-chart domain of the actual normal
@@ -382,13 +435,11 @@ fn projected_road_request(road:&RoadSegment,basis:PatchBasis,bounds:PatchBounds,
 fn residency_road_samples_redundant(layout:&ForestLayout,terrain:&ForestTerrain,
     basis:PatchBasis,bounds:PatchBounds)->Result<bool,String>{
     let r=basis.radius_m;
-    let (lo,hi)=terrain.settings().elevation_bounds_m();
-    if !(1.0..=1_000_000.0).contains(&r)
-        ||!(r*0.1..=r*10.0).contains(&(r+lo))
-        ||!(r*0.1..=r*10.0).contains(&(r+hi)){
+    if !bounded_sampler_domain(terrain,r) {
         return Ok(false);
     }
-    for road in layout.roads(){
+    for index in projected_cap_candidates(layout,basis,bounds,true) {
+        let road = &layout.roads()[index];
         let Some((a,b,_))=projected_road_request(road,basis,bounds,layout.settings().route_sample_step_m)? else{continue;};
         if [a,b].iter().any(|p|!p.is_finite()||p.abs().max_element()>r*2.){
             return Ok(false);
@@ -537,39 +588,85 @@ fn candidate_cells(layout: &ForestLayout, basis: PatchBasis, bounds: PatchBounds
     let planes = planes(basis, bounds);
     let uv = |index: usize| 2. * index as f64 / n as f64 - 1.;
     let mut ids = BTreeSet::new();
-    // Only cheap half-space tests over coarse cells (not generating whole-world
-    // vegetation). If all 4 unnormalized corners lie outside any plane, every
-    // direction in that face-cell rectangle lies outside the patch.
+    // Rectangular raw cube-face coordinates before normalization are affine.
+    // A linear plane attaining its maximum at one of the four corners proves
+    // that every contained leaf would be excluded by that same plane. Recurse
+    // only where potentially visible; exact historical test on each leaf.
+    // Extra slack for internal pruning protects the old -1e-12 boundary from
+    // rounding of affine coordinates. NaN planes never prove exclusion.
     for face in 0..6 {
-        for j in 0..n {
-            for i in 0..n {
-                let (u0, u1, v0, v1) = (uv(i), uv(i + 1), uv(j), uv(j + 1));
-                let corners = [
-                    cube_raw(face, u0, v0),
-                    cube_raw(face, u1, v0),
-                    cube_raw(face, u0, v1),
-                    cube_raw(face, u1, v1),
-                ];
-                if planes
-                    .iter()
-                    .any(|plane| corners.iter().all(|p| plane.dot(*p) < -1e-12))
-                {
-                    continue;
-                }
-                let center = cube_raw(face, (u0 + u1) * 0.5, (v0 + v1) * 0.5);
-                if let Some(id) = layout.cell_for(center) {
-                    ids.insert(id);
-                }
-            }
-        }
+        gather_candidate_cells(layout,face,0,n,0,n,&uv,&planes,&mut ids);
     }
     ids.into_iter().collect()
+}
+
+fn gather_candidate_cells(layout:&ForestLayout,face:usize,
+    i0:usize,i1:usize,j0:usize,j1:usize,uv:&impl Fn(usize)->f64,
+    planes:&[DVec3;5],ids:&mut BTreeSet<NodeId>) {
+    let (u0,u1,v0,v1)=(uv(i0),uv(i1),uv(j0),uv(j1));
+    let corners=[cube_raw(face,u0,v0),cube_raw(face,u1,v0),
+        cube_raw(face,u0,v1),cube_raw(face,u1,v1)];
+    let leaf=i1-i0==1 && j1-j0==1;
+    let threshold=if leaf {-1e-12} else {-2e-12};
+    if planes.iter().any(|plane|corners.iter().all(|p|plane.dot(*p)<threshold)) {return;}
+    if leaf {
+        let center=cube_raw(face,(u0+u1)*0.5,(v0+v1)*0.5);
+        if let Some(id)=layout.cell_for(center){ids.insert(id);}
+    } else if i1-i0>=j1-j0 {
+        let mid=i0+(i1-i0)/2;
+        gather_candidate_cells(layout,face,i0,mid,j0,j1,uv,planes,ids);
+        gather_candidate_cells(layout,face,mid,i1,j0,j1,uv,planes,ids);
+    } else {
+        let mid=j0+(j1-j0)/2;
+        gather_candidate_cells(layout,face,i0,i1,j0,mid,uv,planes,ids);
+        gather_candidate_cells(layout,face,i0,i1,mid,j1,uv,planes,ids);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn hierarchical_coarse_cells_and_projected_caps_match_full_scan() {
+        let terrain=ForestTerrain::new(95,2000.).unwrap();
+        let layout=ForestLayout::new(&terrain,ForestLayoutSettings::default()).unwrap();
+        let n=layout.settings().graph_face_side as usize;
+        let uv=|index:usize|2.*index as f64/n as f64-1.;
+        for observer in [DVec3::Y,DVec3::NEG_Y,DVec3::new(1.,1.,0.),
+            DVec3::new(1.,-1.,1.),layout.villages()[0].direction] {
+            let basis=PatchBasis::new(observer,terrain.radius_m()).unwrap();
+            for bounds in [PatchBounds::symmetric(160.).unwrap(),
+                PatchBounds::new(DVec2::new(-100.,-37.),DVec2::new(201.,50.)).unwrap(),
+                PatchBounds::symmetric(1e-7).unwrap(),PatchBounds::symmetric(5000.).unwrap()] {
+                // Independent copy of the old exhaustive coarse-leaf test.
+                let normals=planes(basis,bounds);
+                let mut expected=BTreeSet::new();
+                for face in 0..6 { for j in 0..n { for i in 0..n {
+                    let c=[cube_raw(face,uv(i),uv(j)),cube_raw(face,uv(i+1),uv(j)),
+                        cube_raw(face,uv(i),uv(j+1)),cube_raw(face,uv(i+1),uv(j+1))];
+                    if normals.iter().any(|plane|c.iter().all(|p|plane.dot(*p)< -1e-12)){continue;}
+                    expected.insert(layout.cell_for(cube_raw(face,
+                        (uv(i)+uv(i+1))*0.5,(uv(j)+uv(j+1))*0.5)).unwrap());
+                }}}
+                assert_eq!(candidate_cells(&layout,basis,bounds),expected.into_iter().collect::<Vec<_>>());
+                let road_ids=projected_cap_candidates(&layout,basis,bounds,true);
+                let village_ids=projected_cap_candidates(&layout,basis,bounds,false);
+                let corners=bounds.corners().map(|p|basis.direction(p).unwrap());
+                for (index,road) in layout.roads().iter().enumerate() {
+                    if !matches!(projected_road_request(road,basis,bounds,layout.settings().route_sample_step_m),Ok(None)) {
+                        assert!(road_ids.contains(&index),"discarded contributing or failing clipped road");
+                    }
+                }
+                for (index,village) in layout.villages().iter().enumerate() {
+                    if basis.ground_position(village.ground_position).is_some()
+                        && patch_distance(village.direction,basis,bounds,corners)*basis.radius_m<=village.clearing_radius_m {
+                        assert!(village_ids.contains(&index),"discarded contributing village");
+                    }
+                }
+            }
+        }
+    }
     #[test]
     fn native_projection_exact_at_seams_poles_and_antipodes() {
         for q in [

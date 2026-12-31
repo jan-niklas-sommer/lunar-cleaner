@@ -178,7 +178,7 @@ struct Prepared{
     subject:Subject,home:DVec3,plan:NormalHomebasePlan,
     forest:save::ForestWorldIdentity,terrain:Arc<ForestTerrain>,layout:Arc<ForestLayout>,
     originals:Vec<ModelWitness>,gas_original:(Handle<WorldAsset>,Vec3,Vec3),
-    generator_original:Option<GeneratorSourceWitness>,
+    generator_original:Option<GeneratorSourceWitness>,routes:Option<PreparedRoutes>,
 }
 impl Prepared{
     fn same_source(&self,world:&World,play:&NativeSessionPlay,plan:&NormalHomebasePlan)->bool{
@@ -188,7 +188,8 @@ impl Prepared{
             &&world.get_resource::<native_gas::NativeGasSites>().and_then(|g|g.network_original(world)).as_ref()==Some(&self.gas_original)
             &&match (self.subject.generator_terms,self.generator_original.as_ref()){
                 (None,None)=>!world.contains_resource::<GeneratorOriginal>(),
-                (Some(terms),Some(_))=>generator_loaded_source_current(world,&play.root,terms),_=>false,
+                (Some(terms),Some(original))=>world.get_resource::<GeneratorOriginal>()
+                    .and_then(|s|s.read_loaded(world,&play.root,terms)).is_some_and(|r|original.matches(&r)),_=>false,
             }
     }
 }
@@ -272,8 +273,21 @@ impl CombinedIndustryScene{
                     .ok_or("actual original gas source unavailable")?;
                 let generator_original=generator_source_witness(world,&play.root,s.generator_terms)
                     .ok_or("actual original selected generator source unavailable")?;
-                self.prepared=Some(Prepared{subject:s.clone(),home,plan:plan.clone(),forest:forest.clone(),terrain:view.terrain.clone(),layout:view.layout.clone(),originals,gas_original,generator_original});
-            }else if let Some(p)=self.prepared.as_mut(){p.subject=s.clone();}
+                // Optional acceleration of the already verified immutable
+                // route geometry. If the source/event/read-set cannot be
+                // retained exactly, subsequent reads use the original full
+                // physical path. All actual grants retain that path anyway.
+                let routes=PreparedRoutes::prepare(world,&play.root,home,&s.buildings,frost,&plan,s.generator_terms,&gas_original.0,generator_original.as_ref());
+                self.prepared=Some(Prepared{subject:s.clone(),home,plan:plan.clone(),forest:forest.clone(),terrain:view.terrain.clone(),
+                    layout:view.layout.clone(),originals,gas_original,generator_original,routes});
+            }else if let Some(p)=self.prepared.as_mut(){
+                p.subject=s.clone();
+                // Even while waiting for real propagation or ACK/Grant
+                // keep the optional event cursor caught up. No history gap
+                // can be mistaken for an unchanged original when polling
+                // becomes eligible after the full handshake.
+                if let Some(routes)=&p.routes{let _=routes.sources.current(world);}
+            }
             let p=world.get_resource::<Pilot>().ok_or("actual V17 observer missing")?;let (frame,observer)=(p.frame,p.dir);
             if !world.contains_resource::<IndustryPresentation>()||!world.contains_resource::<native_gas::NativeGasSites>(){
                 return Err("actual V17 stationary industry presentation missing".into());}
@@ -291,7 +305,7 @@ impl CombinedIndustryScene{
         if let Err(e)=result{self.clear(world);self.rejected=Some(s);return Err(e);}
         Ok(true) // staged/synchronized, NOT propagated or granted
     }
-    fn current(&self,world:&World,play:&NativeSessionPlay,plan:&NormalHomebasePlan,s:Subject)->Option<CombinedIndustryPhysicalRead>{
+    fn current(&self,world:&World,play:&NativeSessionPlay,plan:&NormalHomebasePlan,s:Subject,reuse_routes:bool)->Option<CombinedIndustryPhysicalRead>{
         let p=self.prepared.as_ref()?;let bridge=&play.bridge;
         if !p.subject.same(&s)||!exact_frontier(bridge,&s)||!p.same_source(world,play,plan)||play.fatal_visual
             ||!play.history_ready||!play.snow_ready{return None;}
@@ -305,7 +319,7 @@ impl CombinedIndustryScene{
         if !bridge.profile().matches_frost_geometry(frost)||!gas.network_rows_current(world,pilot.frame,pilot.dir,&s.fields,&s.buildings,true)
             ||!presentation.network_fields_current(world,&s.fields,&s.buildings)
             ||!presentation.combined_network_rows_current(world,&play.root,p.home,pilot.frame,&s.buildings,frost,plan,
-                s.generator_terms,p.generator_original.as_ref()){return None;}
+                s.generator_terms,p.generator_original.as_ref(),if reuse_routes{p.routes.as_ref()}else{None}){return None;}
         Some(CombinedIndustryPhysicalRead{subject:s})
     }
     pub(crate) fn sync_host_pending(&mut self,world:&mut World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,station:&CombinedStationPhysicalRead)->Result<bool,String>{
@@ -330,18 +344,28 @@ impl CombinedIndustryScene{
         self.sync(world,play,plan,s)
     }
     pub(crate) fn current_host_pending(&self,world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,station:&CombinedStationPhysicalRead)->Option<CombinedIndustryPhysicalRead>{
-        self.current(world,play,native_homebase::ready_plan_with_owner(world,&play.bridge,owner)?,pending_subject(&play.bridge,owner,station)?)
+        self.current(world,play,native_homebase::ready_plan_with_owner(world,&play.bridge,owner)?,pending_subject(&play.bridge,owner,station)?,false)
     }
     pub(crate) fn current_host_live(&self,world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,station:&CombinedStationPhysicalRead)->Option<CombinedIndustryPhysicalRead>{
-        self.current(world,play,native_homebase::ready_plan_with_owner(world,&play.bridge,owner)?,live_subject(&play.bridge,owner,station)?)
+        self.current(world,play,native_homebase::ready_plan_with_owner(world,&play.bridge,owner)?,live_subject(&play.bridge,owner,station)?,false)
     }
     pub(crate) fn current_host_request(&self,world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,request:&HostHdCombinedTopologyRequest,
         station:&CombinedStationPhysicalRead)->Option<CombinedIndustryPhysicalRead>{
-        self.current(world,play,native_homebase::ready_plan_with_owner(world,&play.bridge,owner)?,host_subject(&play.bridge,owner,request,station)?)
+        self.current(world,play,native_homebase::ready_plan_with_owner(world,&play.bridge,owner)?,host_subject(&play.bridge,owner,request,station)?,false)
     }
     pub(crate) fn current_guest(&self,world:&World,play:&NativeSessionPlay,read:&GuestHdCombinedTopologyRead,station:&CombinedStationPhysicalRead)->Option<CombinedIndustryPhysicalRead>{
-        self.current(world,play,native_homebase::ready_plan_network(world,play)?,guest_subject(&play.bridge,read,station)?)
+        self.current(world,play,native_homebase::ready_plan_network(world,play)?,guest_subject(&play.bridge,read,station)?,false)
     }
+    /// Ordinary already-released motion/presentation polling. Changes in
+    /// subject/source/selection still pass all current exact gates. Only
+    /// immutable route recomputation is eligible for reuse.
+    pub(crate) fn current_host_poll(&self,world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,station:&CombinedStationPhysicalRead)->Option<CombinedIndustryPhysicalRead>{
+        self.current(world,play,native_homebase::ready_plan_with_owner(world,&play.bridge,owner)?,live_subject(&play.bridge,owner,station)?,true)
+    }
+    pub(crate) fn current_guest_poll(&self,world:&World,play:&NativeSessionPlay,read:&GuestHdCombinedTopologyRead,station:&CombinedStationPhysicalRead)->Option<CombinedIndustryPhysicalRead>{
+        self.current(world,play,native_homebase::ready_plan_network(world,play)?,guest_subject(&play.bridge,read,station)?,true)
+    }
+
 }
 
 #[cfg(test)]

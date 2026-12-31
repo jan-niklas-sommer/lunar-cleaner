@@ -3172,7 +3172,16 @@ impl GlobalSessionBridge {
                 match &mut self.authority{
                     SessionAuthority::Guest{guest}=>{guest.disconnect();self.guest_binding=None;self.hd_network_released=false;
                         if self.hd_network_lifetime.is_some(){self.hd_network_lifetime=Some(Arc::new(()));}self.paged_guest_aux=GuestPagedAux::default();},
-                    SessionAuthority::Host{host,..}=>{if let Some(binding)=host.industry_topology_active_binding(){let _=host.abort_paged_aux(binding);}self.paged_host_aux=HostPagedAux::default();self.topology_mutation=None;},
+                    SessionAuthority::Host{host,..}=>{
+                        if let Some(binding)=host.industry_topology_active_binding(){
+                            // Retire this exact authenticated socket only; the
+                            // next ordered poll delivers the physical peer
+                            // lifecycle. Pending configured actor work cannot
+                            // survive the failed auxiliary/source lease.
+                            if host.abort_paged_aux(binding).is_ok(){self.host_configured.cancel_actor(crate::preview_coop::GUEST_PEER);}
+                        }
+                        self.paged_host_aux=HostPagedAux::default();self.topology_mutation=None;
+                    },
                     _=>{},
                 }
                 self.industry_topology_lease=Arc::new(());self.industry_view_lease=Arc::new(());

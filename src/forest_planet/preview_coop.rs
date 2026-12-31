@@ -45,7 +45,7 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
-        mpsc::{self, Receiver, SyncSender, TryRecvError},
+        mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError},
     },
     thread,
     time::{Duration,Instant},
@@ -278,6 +278,8 @@ struct Outgoing {
     connection: u64,
     frame: Charged,
 }
+#[derive(Default)]
+struct OutgoingAdmission{active:Option<u64>,retired_through:u64}
 enum NetEvent {
     Connected(u64),
     Packet(u64, Charged),
@@ -303,6 +305,10 @@ struct Link {
     breath_inbound_rx:Mutex<Receiver<NetEvent>>,
     tools_tx:SyncSender<Outgoing>,tools_budget:Arc<Budget>,tools_inbound_rx:Mutex<Receiver<NetEvent>>,
     rx: Mutex<Receiver<NetEvent>>,
+    // One terminal event for the actual socket, independent of data slots.
+    // Host accepts no next socket until the main owner has dequeued it.
+    terminal:Arc<Mutex<Option<NetEvent>>>,
+    outgoing_admission:Arc<Mutex<OutgoingAdmission>>,
     story_inbound_rx:Mutex<Receiver<NetEvent>>,
     industry_view_tx:SyncSender<Outgoing>,
     industry_view_budget:Arc<Budget>,
@@ -315,6 +321,8 @@ struct Link {
 }
 struct Worker {
     tx: SyncSender<NetEvent>,
+    terminal:Arc<Mutex<Option<NetEvent>>>,
+    outgoing_admission:Arc<Mutex<OutgoingAdmission>>,
     rx: Receiver<Outgoing>,
     pose_rx: Receiver<Outgoing>,
     status_rx: Receiver<Outgoing>,
@@ -359,6 +367,8 @@ fn link_pair() -> (Link, Worker) {
     let (tools_tx,tools_rx)=mpsc::sync_channel(1);
     let (tools_inbound_tx,tools_inbound_rx)=mpsc::sync_channel(1);
     let (to_main, from_worker) = mpsc::sync_channel(QUEUE_MESSAGES);
+    let terminal=Arc::new(Mutex::new(None));
+    let outgoing_admission=Arc::new(Mutex::new(OutgoingAdmission::default()));
     let (story_inbound_tx,story_inbound_rx)=mpsc::sync_channel(1);
     let (industry_view_tx,industry_view_rx)=mpsc::sync_channel(1);
     let (industry_view_inbound_tx,industry_view_inbound_rx)=mpsc::sync_channel(1);
@@ -379,6 +389,7 @@ fn link_pair() -> (Link, Worker) {
             breath_tx,breath_budget:Budget::new(),breath_inbound_rx:Mutex::new(breath_inbound_rx),
             tools_tx,tools_budget:Budget::new(),tools_inbound_rx:Mutex::new(tools_inbound_rx),
             rx: Mutex::new(from_worker),
+            terminal:terminal.clone(),outgoing_admission:outgoing_admission.clone(),
             story_inbound_rx:Mutex::new(story_inbound_rx),
             industry_view_tx,industry_view_budget:Budget::new(),
             industry_view_inbound_rx:Mutex::new(industry_view_inbound_rx),
@@ -390,6 +401,7 @@ fn link_pair() -> (Link, Worker) {
         },
         Worker {
             tx: to_main,
+            terminal,outgoing_admission,
             rx: from_main,
             pose_rx,
             status_rx,story_rx,
@@ -419,8 +431,30 @@ impl Link {
         let frame=self.outbound.reserve(bytes)?;self.local_queue(NetEvent::Packet(connection,frame))
     }
     fn local_idle(&self)->bool{self.local_events.as_ref().is_some_and(|q|q.lock().is_ok_and(|q|q.is_empty()))}
+    // Keep the generation lock through the actual reservation and enqueue.
+    // A terminal take revokes old writers before its mailbox becomes empty;
+    // the worker drains under the same lock before another authentication.
+    fn outgoing_guard(&self,connection:u64)->Option<std::sync::MutexGuard<'_,OutgoingAdmission>>{
+        let guard=self.outgoing_admission.lock().ok()?;
+        (guard.active==Some(connection)&&connection>guard.retired_through).then_some(guard)
+    }
+    fn note_outgoing_event(&self,event:NetEvent)->NetEvent{
+        let Ok(mut gate)=self.outgoing_admission.lock()else{return NetEvent::Fault("Forest outgoing admission lock failed".into());};
+        match &event{
+            NetEvent::Connected(id) if *id>gate.retired_through&&gate.active.is_none()=>gate.active=Some(*id),
+            NetEvent::Connected(_)=>return NetEvent::Fault("Forest overlapping/stale outgoing connection admission".into()),
+            NetEvent::Closed(id) if gate.active.is_none_or(|active|active==*id)&&*id>gate.retired_through=>{
+                gate.active=None;gate.retired_through=*id;
+            },
+            NetEvent::Closed(_)=>return NetEvent::Fault("Forest foreign outgoing retirement".into()),
+            NetEvent::Fault(_)=>gate.active=None,
+            NetEvent::Packet(..)=>{},
+        }
+        event
+    }
     fn send(&self, connection: u64, bytes: Vec<u8>) -> Result<(), String> {
         if self.local_selected(){return if connection>0{Ok(())}else{Err("foreign local split connection".into())};}
+        let _admission=self.outgoing_guard(connection).ok_or("Forest outgoing socket is not the admitted generation")?;
         let result = self.outbound.reserve(bytes).and_then(|frame| {
             self.tx
                 .try_send(Outgoing { connection, frame })
@@ -434,13 +468,17 @@ impl Link {
     /// Paged stop-and-wait retains exact pending bytes across temporary
     /// reliable queue congestion; no optional/coalescing transport lane.
     fn try_send_paged_reliable(&self,connection:u64,bytes:Vec<u8>)->bool{
-        !self.local_selected()&&self.outbound.reserve(bytes).ok().is_some_and(|frame|self.tx.try_send(Outgoing{connection,frame}).is_ok())
+        if self.local_selected(){return false;}
+        let Some(_admission)=self.outgoing_guard(connection)else{return false;};
+        self.outbound.reserve(bytes).ok().is_some_and(|frame|self.tx.try_send(Outgoing{connection,frame}).is_ok())
     }
     fn try_send_action_subscription(&self,connection:u64,bytes:Vec<u8>)->bool{
+        let Some(_admission)=self.outgoing_guard(connection)else{return false;};
         bytes.len()<=transport::MAX_ACTION_GUEST_WIRE_BYTES&&self.outbound.reserve(bytes).ok().is_some_and(|frame|
             self.tx.try_send(Outgoing{connection,frame}).is_ok())
     }
     fn try_send_equipment_read(&self,connection:u64,bytes:Vec<u8>)->bool{
+        let Some(_admission)=self.outgoing_guard(connection)else{return false;};
         bytes.len()<=transport::MAX_EQUIPMENT_GUEST_WIRE_BYTES&&self.outbound.reserve(bytes).ok().is_some_and(|frame|
             self.tx.try_send(Outgoing{connection,frame}).is_ok())
     }
@@ -448,6 +486,7 @@ impl Link {
     /// frost frame. No sequence is consumed if this bounded enqueue is full.
     fn try_send_presentation(&self, connection: u64, bytes: Vec<u8>) -> bool {
         if self.local_selected(){return connection>0;}
+        let Some(_admission)=self.outgoing_guard(connection)else{return false;};
         self.pose_budget.reserve(bytes).ok().is_some_and(|frame| {
             self.pose_tx
                 .try_send(Outgoing { connection, frame })
@@ -459,6 +498,7 @@ impl Link {
     /// slow frame. Caller retries a newer confirmed snapshot on backpressure.
     fn try_send_status(&self, connection: u64, bytes: Vec<u8>) -> bool {
         if self.local_selected(){return connection>0;}
+        let Some(_admission)=self.outgoing_guard(connection)else{return false;};
         self.status_budget.reserve(bytes).ok().is_some_and(|frame| {
             self.status_tx.try_send(Outgoing {connection,frame}).is_ok()
         })
@@ -467,6 +507,7 @@ impl Link {
     /// socket on congestion. A full slot is retried at a bounded interval.
     fn try_send_story(&self,connection:u64,bytes:Vec<u8>)->bool {
         if self.local_selected(){return connection>0;}
+        let Some(_admission)=self.outgoing_guard(connection)else{return false;};
         bytes.len()<=transport::MAX_STORY_PACKET_BYTES&&self.story_budget.reserve(bytes).ok().is_some_and(|frame|
             self.story_tx.try_send(Outgoing{connection,frame}).is_ok())
     }
@@ -474,6 +515,7 @@ impl Link {
     /// witness, never a paid command or delta. Requests use reliable send.
     fn try_send_action_reply(&self,connection:u64,bytes:Vec<u8>)->bool{
         if self.local_selected(){return connection>0;}
+        let Some(_admission)=self.outgoing_guard(connection)else{return false;};
         ((transport::is_action_reply(&bytes)&&bytes.len()<=transport::MAX_ACTION_HOST_WIRE_BYTES)
             ||(transport::is_equipment_reply(&bytes)&&bytes.len()<=transport::MAX_EQUIPMENT_HOST_WIRE_BYTES))
             &&self.action_budget.reserve(bytes).ok().is_some_and(|frame|
@@ -481,16 +523,19 @@ impl Link {
     }
     fn try_send_remote_breath(&self,connection:u64,bytes:Vec<u8>)->bool{
         if self.local_selected(){return connection>0;}
+        let Some(_admission)=self.outgoing_guard(connection)else{return false;};
         transport::remote_host_breath_frame_size_ok(&bytes)&&self.breath_budget.reserve(bytes).ok().is_some_and(|frame|
             self.breath_tx.try_send(Outgoing{connection,frame}).is_ok())
     }
     fn try_send_remote_tools(&self,connection:u64,bytes:Vec<u8>)->bool{
         if self.local_selected(){return connection>0;}
+        let Some(_admission)=self.outgoing_guard(connection)else{return false;};
         transport::remote_host_tools_frame_size_ok(&bytes)&&self.tools_budget.reserve(bytes).ok().is_some_and(|frame|
             self.tools_tx.try_send(Outgoing{connection,frame}).is_ok())
     }
     fn try_send_industry_view(&self,connection:u64,bytes:Vec<u8>)->bool{
         if self.local_selected(){return connection>0;}
+        let Some(_admission)=self.outgoing_guard(connection)else{return false;};
         transport::industry_view_frame_size_ok(&bytes)
             &&self.industry_view_budget.reserve(bytes).ok().is_some_and(|frame|
                 self.industry_view_tx.try_send(Outgoing{connection,frame}).is_ok())
@@ -500,6 +545,7 @@ impl Link {
     }
     fn try_send_hd_dynamic(&self,connection:u64,bytes:Vec<u8>)->bool{
         if self.local_selected(){return connection>0;}
+        let Some(_admission)=self.outgoing_guard(connection)else{return false;};
         transport::is_hd_combined_dynamic_observation(&bytes)&&self.dynamic_budget.reserve(bytes).ok().is_some_and(|frame|
             self.dynamic_tx.try_send(Outgoing{connection,frame}).is_ok())
     }
@@ -507,7 +553,18 @@ impl Link {
         if let Some(q)=self.local_events.as_ref(){return q.lock().ok()?.pop_front();}
         // Never allow an optional story frame to consume a reliable inbound
         // slot or precede a buffered authoritative delta/connection event.
-        if let Ok(event)=self.rx.lock().ok()?.try_recv(){return Some(event);}
+        {
+            // Holding this lock during the final data-queue check prevents a
+            // producer from publishing Closed between an empty check and
+            // the take. If terminal exists, all earlier reliable sends have
+            // completed and no later Connected is yet allowed.
+            let mut terminal=self.terminal.lock().ok()?;
+            if let Ok(event)=self.rx.lock().ok()?.try_recv(){return Some(self.note_outgoing_event(event));}
+            // Revoke the retired generation under the outgoing lock while
+            // still holding the terminal lock. Worker cannot pass its wait
+            // until no old enqueue can race the subsequent drain.
+            if let Some(event)=terminal.take(){return Some(self.note_outgoing_event(event));}
+        }
         if let Ok(event)=self.action_inbound_rx.lock().ok()?.try_recv(){return Some(event);}
         if let Ok(event)=self.story_inbound_rx.lock().ok()?.try_recv(){return Some(event);}
         if let Ok(event)=self.breath_inbound_rx.lock().ok()?.try_recv(){return Some(event);}
@@ -562,10 +619,54 @@ impl Worker {
         self.stop.load(Ordering::Acquire)
     }
     fn event(&self, event: NetEvent) -> Result<(), String> {
-        self.tx.try_send(event).map_err(|_| {
-            self.stop.store(true, Ordering::Release);
-            "Forest incoming event queue unavailable/full".into()
-        })
+        match self.tx.try_send(event){
+            Ok(())=>Ok(()),
+            // No frame was admitted by the main owner. End this connection;
+            // the ordered terminal mailbox survives even a full data queue.
+            Err(TrySendError::Full(_))=>Err("Forest connection incoming event queue full".into()),
+            Err(TrySendError::Disconnected(_))=>{
+                self.stop.store(true,Ordering::Release);
+                Err("Forest incoming event receiver disconnected".into())
+            }
+        }
+    }
+    fn publish_terminal(&self,event:NetEvent)->Result<(),String>{
+        if !matches!(&event,NetEvent::Closed(..)|NetEvent::Fault(_)){return Err("nonterminal socket event".into());}
+        let mut slot=self.terminal.lock().map_err(error)?;
+        if slot.is_some(){return Err("Forest terminal socket event was not retired".into());}
+        *slot=Some(event);Ok(())
+    }
+    fn drain_retired_outgoing(&self,retired:u64)->Result<(),String>{
+        let gate=self.outgoing_admission.lock().map_err(error)?;
+        if gate.active.is_some()||gate.retired_through!=retired{return Err("Forest outgoing drain lacks exact retired generation".into());}
+        // Bounded by the actual channel caps; releasing each Charged frame
+        // returns its byte reservation. No accepted next writer can exist.
+        for queue in [&self.rx,&self.pose_rx,&self.status_rx,&self.action_rx,&self.story_rx,
+            &self.breath_rx,&self.tools_rx,&self.industry_view_rx,&self.dynamic_rx]{
+            loop{match queue.try_recv(){
+                Ok(outgoing) if outgoing.connection<=retired=>drop(outgoing),
+                Ok(_)=>return Err("Forest future outgoing generation in retired queue".into()),
+                Err(TryRecvError::Empty)=>break,
+                Err(TryRecvError::Disconnected)=>return Err("Forest outgoing sender disconnected".into()),
+            }}
+        }
+        Ok(())
+    }
+    fn finish_retirement(&self,connection:u64,reason:String)->bool{
+        if self.stopped()||self.publish_terminal(NetEvent::Closed(connection,reason)).is_err()||!self.await_retirement(){return false;}
+        match self.drain_retired_outgoing(connection){
+            Ok(())=>true,
+            Err(e)=>{if !self.stopped(){let _=self.publish_terminal(NetEvent::Fault(e));}false}
+        }
+    }
+    fn await_retirement(&self)->bool{
+        // This is the socket worker, never the main simulation. Exactly one
+        // generation may be pending. Drop/explicit shutdown also wakes it.
+        while !self.stopped(){
+            match self.terminal.lock(){Ok(slot) if slot.is_none()=>return true,Ok(_)=>{},Err(_)=>return false}
+            thread::sleep(IO_TICK);
+        }
+        false
     }
 }
 fn configure_stream(stream: &TcpStream, read: Duration, write: Duration) -> Result<(), String> {
@@ -815,14 +916,18 @@ fn spawn_host_socket(
                             Err(_) => continue,
                         }; // never emit a claimed identity from unauthenticated bytes
                         let Some(next) = generation.checked_add(1) else {
-                            let _ = worker.event(NetEvent::Fault(
+                            let _ = worker.publish_terminal(NetEvent::Fault(
                                 "Forest connection generation exhausted".into(),
                             ));
                             return;
                         };
                         generation = next;
-                        if worker.event(NetEvent::Connected(generation)).is_err() {
-                            return;
+                        if let Err(reason)=worker.event(NetEvent::Connected(generation)){
+                            // Admission never entered the full queue; retire
+                            // this generation without accepting its input.
+                            drop(ws);
+                            if !worker.finish_retirement(generation,reason){return;}
+                            continue;
                         }
                         let reason = connection_loop(
                             &worker,
@@ -830,13 +935,15 @@ fn spawn_host_socket(
                             ws,
                             transport::MAX_GUEST_WIRE_BYTES,
                         );
-                        if worker.event(NetEvent::Closed(generation, reason)).is_err() {
-                            return;
-                        }
+                        if !worker.finish_retirement(generation,reason){return;}
+                        // A saturated/closed connection is not a listener
+                        // failure. Its old reliable frames/terminal have
+                        // been consumed before any new authenticated join.
+
                     }
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => thread::sleep(IO_TICK),
                     Err(e) => {
-                        let _ = worker.event(NetEvent::Fault(format!("Forest accept: {e}")));
+                        let _ = worker.publish_terminal(NetEvent::Fault(format!("Forest accept: {e}")));
                         return;
                     }
                 }
@@ -859,13 +966,15 @@ fn spawn_guest_socket(ticket: JoinTicket) -> Result<Link, String> {
             );
             match client_handshake(ticket) {
                 Ok(ws) => {
-                    if worker.event(NetEvent::Connected(1)).is_ok() {
-                        let reason = connection_loop(&worker, 1, ws, transport::MAX_FOREST_WIRE_BYTES);
-                        let _ = worker.event(NetEvent::Closed(1, reason));
+                    match worker.event(NetEvent::Connected(1)){
+                        Ok(())=>{
+                            let reason=connection_loop(&worker,1,ws,transport::MAX_FOREST_WIRE_BYTES);
+                            let _=worker.publish_terminal(NetEvent::Closed(1,reason));
+                        },Err(reason)=>{let _=worker.publish_terminal(NetEvent::Closed(1,reason));}
                     }
                 }
                 Err(e) => {
-                    let _ = worker.event(NetEvent::Fault(format!("Forest scoped join failed: {e}")));
+                    let _ = worker.publish_terminal(NetEvent::Fault(format!("Forest scoped join failed: {e}")));
                 }
             }
         })
@@ -1620,6 +1729,10 @@ pub struct PreviewCoopHost {
     ticket: JoinTicket,
     replica: FrostHost,
     active: Option<(u64, SessionBinding)>,
+    // Exact one pending retirement after a close outside ordered poll. The
+    // old physical peer must be cleared before any later Connected even if
+    // the worker's eventual Closed carries the now-inactive socket ID.
+    pending_retirement:Option<(SessionBinding,String)>,
     local_session: u64,
     local_sequence: u64,
     last_guest_session: u64,
@@ -1877,6 +1990,7 @@ impl PreviewCoopHost {
             ticket,
             replica,
             active: None,
+            pending_retirement:None,
             local_session,
             local_sequence: 0,
             last_guest_session,
@@ -2419,7 +2533,7 @@ impl PreviewCoopHost {
         let frontier = (packet.sequence(), packet.revision());
         let bytes = transport::encode_object_host(binding, &packet).map_err(error)?;
         if let Err(e) = self.link.send(id, bytes) {
-            self.close_current();
+            self.retire_current(e.clone());
             return Err(e);
         }
         self.object_sent = Some(frontier);
@@ -2502,9 +2616,9 @@ impl PreviewCoopHost {
         if binding.world!=self.ticket.world||binding.peer!=GUEST_PEER||self.active_binding()!=Some(binding){
             return Err("foreign current unadmitted guest spawn".into());
         }
-        self.close_current();Ok(())
+        let _=self.close_current();Ok(())
     }
-    fn close_current(&mut self) {
+    fn close_current(&mut self) -> Option<SessionBinding> {
         self.paged_transfer=None;self.paged_start=None;self.paged_aux.clear();
         self.fleet_lane=None;
         self.pose_enabled=false;
@@ -2513,10 +2627,28 @@ impl PreviewCoopHost {
         self.world_time_enabled = false;
         self.world_time_sent = None;
         self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.reset_industry_topology();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
-        if let Some((id, _)) = self.active.take() {
-            self.link.close(id);
-        }
+        let retired=self.active.take().map(|(id,binding)|{self.link.close(id);binding});
         self.guest_gate.aim = None;self.local_partner_heat=false;
+        retired
+    }
+    fn retire_current(&mut self,reason:String){
+        if let Some(binding)=self.close_current(){
+            // At most one actual active binding. A new Connected can only be
+            // admitted after pending retirement has been drained by poll.
+            debug_assert!(self.pending_retirement.is_none());
+            self.pending_retirement=Some((binding,reason));
+        }
+    }
+    fn drain_retirement(&mut self,events:&mut Vec<HostEvent>){
+        if let Some((binding,reason))=self.pending_retirement.take(){
+            // Exact previously authorized binding, never infer from a later
+            // connection. Existing ordered lifecycle consumers interpret the
+            // disconnect before any newer Connected event.
+            debug_assert_eq!(binding.world,self.ticket.world);
+            debug_assert_eq!(binding.peer,GUEST_PEER);
+            debug_assert!(self.active_binding().is_none());
+            events.push(HostEvent::Disconnected(reason));
+        }
     }
     fn send_active(&mut self, packet: &HostPacket) -> Result<(), String> {
         let Some((id, binding)) = self.active else {
@@ -2526,9 +2658,7 @@ impl PreviewCoopHost {
         let result = transport::encode_host(binding, packet)
             .map_err(error)
             .and_then(|bytes| self.link.send(id, bytes));
-        if result.is_err() {
-            self.close_current();
-        }
+        if let Err(e)=&result {self.retire_current(e.clone());}
         result
     }
     fn paid_frontier_matches(replica:&FrostHost,economy:&ForestEconomy,compact_extended_configured:Option<bool>)->bool{
@@ -2557,7 +2687,7 @@ impl PreviewCoopHost {
     /// for a fresh join; no silently substituted historical snapshot.
     pub(crate) fn abort_paged_aux(&mut self,binding:SessionBinding)->Result<(),String>{
         if !self.paged_enabled||self.active_binding()!=Some(binding){return Err("foreign selected paged peer abort".into());}
-        self.close_current();Ok(())
+        self.retire_current("Selected paged auxiliary transfer failed; peer must rejoin".into());Ok(())
     }
     pub(crate) fn paged_sender(&self)->Option<&PagedReplicaSender>{self.paged_transfer.as_ref().map(|t|&t.sender)}
     pub(crate) fn paged_ground_seal(&self)->Option<PagedFrostSeal>{self.paged_sender()?.seal()}
@@ -2629,7 +2759,7 @@ impl PreviewCoopHost {
             return Ok(());
         }
         let result=encode(binding,&self.replica).map_err(error).and_then(|b|self.link.send(id,b));
-        if result.is_err(){self.close_current();}
+        if let Err(e)=&result{self.retire_current(e.clone());}
         result
     }
     fn assert_ledger(&self, economy: &ForestEconomy) -> Result<(), String> {
@@ -3645,13 +3775,16 @@ impl PreviewCoopHost {
         router: &mut Option<&mut dyn RoutedHostHeat>,
     ) -> Vec<HostEvent> {
         let mut events = Vec::new();
+        // A peer-only abort outside poll cannot be lost just because the
+        // old socket was removed before the worker delivered Closed.
+        self.drain_retirement(&mut events);
         if !dt_s.is_finite() || dt_s < 0.0 || !(self.clock_s + dt_s).is_finite() {
             events.push(HostEvent::Error("invalid Forest server time".into()));
             return events;
         }
         self.clock_s += dt_s;
         if let Err(e) = self.assert_ledger(economy) {
-            self.close_current();
+            let _=self.close_current();
             events.push(HostEvent::Error(e));
             return events;
         }
@@ -3667,9 +3800,10 @@ impl PreviewCoopHost {
                     Ok(b) => events.push(HostEvent::Connected(b)),
                     Err(e) => {
                         self.link.close(id);
-                        self.active = None;
-                        self.paged_transfer=None;self.paged_start=None;self.paged_aux.clear();
-                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.reset_industry_topology();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
+                        let _=self.close_current();
+                        // Error already retires an admitted physical peer in
+                        // the normal lifecycle; never queue a second event.
+                        self.pending_retirement=None;
                         events.push(HostEvent::Error(e));
                     }
                 },
@@ -3679,30 +3813,34 @@ impl PreviewCoopHost {
                         Ok(Some(event)) => events.push(event),
                         Ok(None) => {}
                         Err(e) => {
-                            self.close_current();
+                            let _=self.close_current();
+                            self.pending_retirement=None; // already handled by Error below
                             events.push(HostEvent::Error(e));
                         }
                     }
                 }
                 NetEvent::Closed(id, reason) => {
                     if self.active.is_some_and(|(active, _)| active == id) {
-                        self.active = None;
-                        self.paged_transfer=None;self.paged_start=None;self.paged_aux.clear();
-                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.reset_industry_topology();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
-                        self.guest_gate.aim = None;
-                        events.push(HostEvent::Disconnected(reason));
+                        self.retire_current(reason);
                     }
                 }
                 NetEvent::Fault(reason) => {
-                    self.close_current();
+                    self.dead_reported=true;
+                    let _=self.close_current();self.pending_retirement=None;
                     events.push(HostEvent::Error(reason));
                 }
             }
+            self.drain_retirement(&mut events);
             if bytes >= MAX_POLL_BYTES {
                 break;
             }
         }
-        if let Err(e)=self.tick_paged_ground(){self.close_current();events.push(HostEvent::Error(e));}
+        if let Err(e)=self.tick_paged_ground(){
+            // Paging only transfers existing canonical bytes. Failure is a
+            // peer retirement, not a new paid owner/ledger failure.
+            self.retire_current(format!("Paged ground transfer failed: {e}"));
+            self.drain_retirement(&mut events);
+        }
         if self.local_split_selected()&&std::mem::take(&mut self.local_partner_heat){
             if let Some((id,binding))=self.active.filter(|(_,b)|self.industry_topology_control_ready(*b)){
                 if let Some((equipped,mode))=self.equipment.as_ref().filter(|l|l.serial>0&&l.pending.is_none()).map(|l|(l.equipped,l.mode)){
@@ -3718,15 +3856,16 @@ impl PreviewCoopHost {
                                 let event=self.incoming_equipment(id,binding,&packet,economy,observe,router)?;
                                 self.local_partner_action_sequence=sequence;Ok(event)
                             })();
-                            match result{Ok(Some(event))=>events.push(event),Ok(None)=>{},Err(e)=>{self.close_current();events.push(HostEvent::Error(e));}}
+                            match result{Ok(Some(event))=>events.push(event),Ok(None)=>{},Err(e)=>{let _=self.close_current();self.pending_retirement=None;events.push(HostEvent::Error(e));}}
                         }
                     }
                 }
             }
         }
+        self.drain_retirement(&mut events);
         if drained && !self.link.alive() && !self.dead_reported {
             self.dead_reported = true;
-            self.close_current();
+            let _=self.close_current();
             events.push(HostEvent::Error("Forest local host worker stopped".into()));
         }
         events
@@ -5115,7 +5254,7 @@ impl PreviewCoopGuest {
     /// Nonblocking bounded network poll, no guest-side heat/money authority.
     pub fn poll(&mut self) -> Vec<GuestEvent> {
         // Explicit disconnect/rejoin never decodes queued frames from the old session.
-        if self.explicitly_disconnected {
+        if self.explicitly_disconnected||self.dead_reported&&self.binding.is_none() {
             return Vec::new();
         }
         let mut events = Vec::new();
@@ -5147,12 +5286,14 @@ impl PreviewCoopGuest {
                     self.recovering = false;
                     self.last_heat = None;self.reset_action_binding();
                     events.push(GuestEvent::Disconnected(reason));
+                    break; // all remaining optional frames belong to this retired socket
                 }
                 NetEvent::Fault(reason) => {
                     self.dead_reported = true;
                     self.binding = None;self.clear_paged_guest();
                     self.recovering = false;
                     events.push(GuestEvent::Error(reason));
+                    break;
                 }
             }
             if bytes >= MAX_POLL_BYTES {
@@ -5385,6 +5526,8 @@ mod tests {
     #[test]
     fn industry_view_has_independent_single_optional_queue(){
         let(link,worker)=super::link_pair();
+        worker.event(super::NetEvent::Connected(1)).unwrap();
+        assert!(matches!(link.event(),Some(super::NetEvent::Connected(1))));
         let world=super::WorldIdentity{epoch:3,profile:7};
         let binding=super::SessionBinding::new(world,super::GUEST_PEER,1).unwrap();
         let request=super::transport::encode_industry_view_request(binding).unwrap();
@@ -5400,6 +5543,9 @@ mod tests {
         let mut oversized=request.clone();
         oversized.resize(super::transport::MAX_INDUSTRY_VIEW_WIRE_BYTES+1,0);
         assert!(!worker.try_industry_view_event(1,&oversized));
+        worker.publish_terminal(super::NetEvent::Closed(1,"fixture retirement".into())).unwrap();
+        assert!(matches!(link.event(),Some(super::NetEvent::Closed(1,_))));
+        worker.drain_retired_outgoing(1).unwrap();
         assert!(worker.event(super::NetEvent::Connected(2)).is_ok());
         assert!(matches!(link.event(),Some(super::NetEvent::Connected(2))));
         assert!(matches!(link.event(),Some(super::NetEvent::Packet(1,frame)) if frame.bytes==request));
@@ -5409,6 +5555,8 @@ mod tests {
     #[test]
     fn story_slot_is_independent_and_bounded(){
         let(link,worker)=super::link_pair();
+        worker.event(super::NetEvent::Connected(1)).unwrap();
+        assert!(matches!(link.event(),Some(super::NetEvent::Connected(1))));
         assert!(link.try_send_story(1,vec![1]));
         assert!(!link.try_send_story(1,vec![2]));
         assert!(link.send(1,vec![3]).is_ok());
@@ -5425,6 +5573,9 @@ mod tests {
         assert!(!worker.try_story_event(1,optional));
         let mut oversized=optional.to_vec();oversized.resize(super::transport::MAX_STORY_PACKET_BYTES+1,0);
         assert!(!worker.try_story_event(1,&oversized));
+        worker.publish_terminal(super::NetEvent::Closed(1,"fixture retirement".into())).unwrap();
+        assert!(matches!(link.event(),Some(super::NetEvent::Closed(1,_))));
+        worker.drain_retired_outgoing(1).unwrap();
         assert!(worker.event(super::NetEvent::Connected(2)).is_ok());
         assert!(matches!(link.event(),Some(super::NetEvent::Connected(2))));
         assert!(matches!(link.event(),Some(super::NetEvent::Packet(1,frame)) if frame.bytes==optional));
@@ -5552,6 +5703,112 @@ mod tests {
             );
             thread::sleep(Duration::from_millis(2));
         }
+    }
+    #[test]
+    fn terminal_mailbox_preserves_reliable_order_and_full_is_not_listener_shutdown(){
+        let(link,worker)=link_pair();
+        worker.event(NetEvent::Connected(1)).unwrap();
+        for i in 1..QUEUE_MESSAGES{
+            worker.event(NetEvent::Packet(1,worker.inbound.reserve(vec![i as u8]).unwrap())).unwrap();
+        }
+        assert!(worker.event(NetEvent::Packet(1,worker.inbound.reserve(vec![255]).unwrap())).is_err());
+        assert!(!worker.stopped()&&link.alive());
+        worker.publish_terminal(NetEvent::Closed(1,"queue full".into())).unwrap();
+        assert!(worker.publish_terminal(NetEvent::Closed(1,"duplicate".into())).is_err());
+        assert!(matches!(link.event(),Some(NetEvent::Connected(1))));
+        for i in 1..QUEUE_MESSAGES{
+            assert!(matches!(link.event(),Some(NetEvent::Packet(1,frame)) if frame.bytes==vec![i as u8]));
+        }
+        assert!(matches!(link.event(),Some(NetEvent::Closed(1,_))));
+        assert!(worker.await_retirement());worker.drain_retired_outgoing(1).unwrap();
+        worker.event(NetEvent::Connected(2)).unwrap();
+        assert!(matches!(link.event(),Some(NetEvent::Connected(2))));
+        assert!(link.event().is_none());
+        assert_eq!(worker.inbound.used.load(Ordering::Acquire),0);
+    }
+    #[test]
+    fn paged_aux_abort_outside_poll_retires_once_then_new_authenticated_guest(){
+        let assets=TempBalance::new();let mut money=ForestEconomy::load(&assets.0,false).unwrap();
+        money.enable_compact_paid_area().unwrap();
+        let mut host=PreviewCoopHost::bind_compact_scoped(SocketAddrV4::new(Ipv4Addr::LOCALHOST,0),world(),
+            FrostSurface::new_compact(2000.,FINE_FACE_RESOLUTION).unwrap(),&money,TransportScope::LocalOnly).unwrap();
+        host.install_paged_ground_support(world()).unwrap();
+        // Actual confirmed Host receipt before a peer ever connects; no fake
+        // zero-wallet proof for paid owner preservation.
+        host.set_peer_aim(HOST_PEER,Some(aim(DVec3::X,0.4,0))).unwrap();
+        let receipt=host.submit_local(&mut money,DVec3::X).unwrap();assert!(receipt.credited_m2>0.);
+        let paid=money.compact_paid_area_bits();let source=host.sequence();
+        let ticket=host.join_ticket();let mut guest=PreviewCoopGuest::connect_compact(ticket,2000.,FINE_FACE_RESOLUTION).unwrap();
+        guest.install_paged_ground_support(world()).unwrap();
+        pump(&mut host,&mut guest,&mut money,|h,_,_,_|h.active_binding().is_some());
+        let first=host.active_binding().unwrap();
+        // Simulates the actual selected auxiliary error owner calling abort
+        // between frame polls; no worker event or new socket is fabricated.
+        host.abort_paged_aux(first).unwrap();assert!(host.active_binding().is_none());
+        let events=host.poll(0.,&mut money);
+        assert_eq!(events.iter().filter(|e|matches!(e,HostEvent::Disconnected(_))).count(),1);
+        assert!(!events.iter().any(|e|matches!(e,HostEvent::Error(_))));
+        assert!(host.abort_paged_aux(first).is_err());
+        let mut guest2=PreviewCoopGuest::connect_compact(ticket,2000.,FINE_FACE_RESOLUTION).unwrap();
+        guest2.install_paged_ground_support(world()).unwrap();
+        let mut duplicate=0;
+        pump(&mut host,&mut guest2,&mut money,|h,_,events,_|{
+            duplicate+=events.iter().filter(|e|matches!(e,HostEvent::Disconnected(_))).count();
+            h.active_binding().is_some_and(|b|b.session>first.session)
+        });
+        assert_eq!(duplicate,0);assert_eq!(host.sequence(),source);
+        assert_eq!(money.compact_paid_area_bits(),paid);assert!(host.link.alive());
+    }
+    #[test]
+    fn actual_socket_full_ingress_retires_peer_and_listener_accepts_fresh_join(){
+        let assets=TempBalance::new();let mut money=ForestEconomy::load(&assets.0,false).unwrap();
+        money.enable_compact_paid_area().unwrap();
+        let mut host=PreviewCoopHost::bind_compact_scoped(SocketAddrV4::new(Ipv4Addr::LOCALHOST,0),world(),
+            FrostSurface::new_compact(2000.,FINE_FACE_RESOLUTION).unwrap(),&money,TransportScope::LocalOnly).unwrap();
+        host.set_peer_aim(HOST_PEER,Some(aim(DVec3::X,0.4,0))).unwrap();
+        assert!(host.submit_local(&mut money,DVec3::X).unwrap().credited_m2>0.);
+        let paid=money.compact_paid_area_bits();let source=host.sequence();let ticket=host.join_ticket();
+        // Loopback only. Deliberately pause main polling while real reliable
+        // ingress fills its finite queue. These read-control frames create
+        // no receipt, and the overflowed frame is never admitted.
+        let mut socket=client_handshake(ticket).unwrap();
+        let binding=SessionBinding::new(world(),GUEST_PEER,1).unwrap();
+        let request=transport::encode_guest(binding,&GuestRequest::EnablePoseReplication).unwrap();
+        for _ in 0..=QUEUE_MESSAGES{if socket.send(Message::Binary(request.clone().into())).is_err(){break;}}
+        let deadline=Instant::now()+Duration::from_secs(8);
+        while !host.link.terminal.lock().unwrap().is_some(){
+            assert!(Instant::now()<deadline,"real full queue did not retire socket");thread::sleep(IO_TICK);
+        }
+        assert!(host.link.alive());drop(socket);
+        let mut connected=0;let mut disconnected=0;
+        // First real poll admits Connected and enqueues its Welcome even
+        // though the worker is waiting on this socket's terminal mailbox.
+        for event in host.poll(0.,&mut money){match event{
+            HostEvent::Connected(b)=>{assert_eq!(b,binding);connected+=1;},
+            HostEvent::Error(e)=>panic!("fixture admission fault: {e}"),_=>{}
+        }}
+        assert_eq!(connected,1);
+        // Fill remaining retired slots while old generation is still the
+        // actual admitted one. No data reaches the closed socket. The worker
+        // must release ALL reservations before the next real Welcome.
+        let mut queued=0;
+        while host.link.try_send_paged_reliable(1,vec![42]){queued+=1;}
+        assert!(queued>0&&queued<QUEUE_MESSAGES);
+        for _ in 0..(QUEUE_MESSAGES/MAX_POLL_EVENTS+3){
+            for event in host.poll(0.,&mut money){match event{
+                HostEvent::Connected(b)=>{assert_eq!(b,binding);connected+=1;},
+                HostEvent::Disconnected(_)=>disconnected+=1,
+                HostEvent::Error(e)=>panic!("listener/owner fault after ordinary peer overflow: {e}"),_=>{}
+            }}
+        }
+        assert_eq!((connected,disconnected),(1,1));assert!(host.active_binding().is_none());assert!(host.link.alive());
+        assert!(!host.link.try_send_paged_reliable(1,vec![42]));
+        assert!(!host.link.try_send_paged_reliable(2,vec![42])); // no speculative new generation
+        let mut guest=PreviewCoopGuest::connect_compact(ticket,2000.,FINE_FACE_RESOLUTION).unwrap();
+        pump(&mut host,&mut guest,&mut money,|_,g,_,_|g.binding().is_some_and(|b|b.session>binding.session));
+        assert_eq!(host.sequence(),source);assert_eq!(guest.sequence(),Some(source));
+        assert_eq!(money.compact_paid_area_bits(),paid);
+        assert_eq!(guest.replica.as_ref().unwrap().compact_paid_area().unwrap().bits(),paid.unwrap());
     }
     #[test]
     fn compact_actual_socket_welcome_receipt_duplicate_resync_rejoin(){

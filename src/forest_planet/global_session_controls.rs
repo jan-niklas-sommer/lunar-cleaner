@@ -1583,6 +1583,16 @@ impl GlobalSessionControls {
                             network.note_closed_unadmitted_spawn(binding)?;
                             warning=Some(if independent_split{"Local partner spawn/checkpoint requires confirmed actual support; admission refused without relocation. Press join to retry."}else{"Guest spawn requires actual current near original support; connection refused; Host remains active."}.into());
                         }
+                        // A send may retire the actual socket after poll's
+                        // events but before the final authenticated read. Use
+                        // the original exact physical disconnect route; do not
+                        // fabricate a body or blindly clear an active binding.
+                        if network.authenticated_binding().is_none(){
+                            if let Some(old)=self.active_peer{
+                                bound.support.disconnect_authenticated(peer,identity,terrain,route.layout,old)?;
+                                self.active_peer=None;
+                            }
+                        }
                         if self.active_peer!=network.authenticated_binding(){
                             Err("actual peer support binding differs from authenticated socket frontier".into())
                         }else{Ok(())}

@@ -438,8 +438,20 @@ impl GlobalDecorStream {
         }
         // Road anchor payload is full stable E244 segment, not a chart-clipped
         // polyline whose end geometry would churn as the camera moves.
+        // The largest admissible distance is exit_m (retained rows). Query
+        // both actual observer caps, union stable array indices, then apply
+        // original exact distance, per-row enter/exit hysteresis and fair rank.
+        // Rows outside both candidate caps cannot contribute to cover:
+        // ranked_for_views already omits every row beyond its own band limit.
+        let mut road_candidates = BTreeSet::new();
+        let mut village_candidates = BTreeSet::new();
+        for observer in std::iter::once(dir).chain(peer) {
+            road_candidates.extend(layout.road_candidates(observer,self.settings.roads.exit_m/r));
+            village_candidates.extend(layout.village_candidates(observer,self.settings.villages.exit_m/r));
+        }
         let (road_ids,road_cover) = ranked_for_views(
-            layout.roads().iter().map(|road| {
+            road_candidates.into_iter().map(|index| {
+                let road = &layout.roads()[index];
                 (
                     road.id,
                     road_ds(road),
@@ -448,21 +460,19 @@ impl GlobalDecorStream {
             }),
             self.settings.roads,peer.is_some(),
         );
-        let selected = road_ids.into_iter().collect::<BTreeMap<_, _>>();
-        for road in layout.roads() {
-            if let Some(&d) = selected.get(&road.id) {
-                let key = DecorId::Road(road.id);
-                next.insert(
-                    key,
-                    DecorResident {
-                        anchor: DecorAnchor::Road(*road),
-                        lod: lod(key, d, self.settings.roads),
-                    },
-                );
-            }
+        for (id,d) in road_ids {
+            // Frozen RoadId order supports a bounded identity lookup rather
+            // than another global road scan just to publish selected payloads.
+            let road = layout.road_by_id(id).ok_or("selected decor road missing")?;
+            let key = DecorId::Road(id);
+            next.insert(key, DecorResident {
+                anchor: DecorAnchor::Road(*road),
+                lod: lod(key,d,self.settings.roads),
+            });
         }
         let (villages,village_cover) = ranked_for_views(
-            layout.villages().iter().map(|v| {
+            village_candidates.into_iter().map(|index| {
+                let v = &layout.villages()[index];
                 (
                     v.id,
                     point_ds(v.direction).map(|d|(d-v.clearing_radius_m).max(0.)),
@@ -555,6 +565,38 @@ mod tests {
                 ..band
             },
             refresh_distance_m: 1.,
+        }
+    }
+    #[test]
+    fn spatial_observer_union_preserves_full_scan_rank_hysteresis_and_coverage() {
+        let terrain=ForestTerrain::new(42,2000.).unwrap();
+        let layout=ForestLayout::new(&terrain,ForestLayoutSettings::default()).unwrap();
+        let r=terrain.radius_m();
+        let home=layout.villages()[0].direction;
+        for (a,b) in [(DVec3::Y,DVec3::NEG_Y),(home,-home),
+            (DVec3::new(1.,1.,0.).normalize(),DVec3::new(1.,-1.,1.).normalize()),
+            (home,home)] {
+            let band=settings().roads;
+            for split in [false,true] {
+                let indices=std::iter::once(a).chain(split.then_some(b))
+                    .flat_map(|q|layout.road_candidates(q,band.exit_m/r)).collect::<BTreeSet<_>>();
+                let row=|i:usize| {
+                    let v=&layout.roads()[i];
+                    (v.id,[road_distance(a,v,r),if split {road_distance(b,v,r)} else {0.}],v.id.0%3==0)
+                };
+                assert_eq!(ranked_for_views(indices.into_iter().map(row),band,split),
+                    ranked_for_views((0..layout.roads().len()).map(row),band,split));
+                let band=settings().villages;
+                let indices=std::iter::once(a).chain(split.then_some(b))
+                    .flat_map(|q|layout.village_candidates(q,band.exit_m/r)).collect::<BTreeSet<_>>();
+                let row=|i:usize| {
+                    let v=&layout.villages()[i];
+                    let d=|q| (point_distance(q,v.direction,r)-v.clearing_radius_m).max(0.);
+                    (v.id,[d(a),if split {d(b)} else {0.}],v.id.0%3==0)
+                };
+                assert_eq!(ranked_for_views(indices.into_iter().map(row),band,split),
+                    ranked_for_views((0..layout.villages().len()).map(row),band,split));
+            }
         }
     }
     #[test]

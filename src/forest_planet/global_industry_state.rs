@@ -528,25 +528,28 @@ impl IndustryState {
         result
     }
 
-    /// Exact persisted paid-order list for the shared typed wallet/ledger
-    /// validator. It is not a request to debit these purchases again.
-    pub fn paid_orders(&self) -> Vec<PaidIndustryOrder> {
-        let mut rows: Vec<_> = self.supply.paid_rows().map(|(b,p)| PaidIndustryOrder {
+    /// Same exact typed rows without allocating and sorting on every Host
+    /// publication. Iterating buildings before robots is suitable for the
+    /// uniqueness/frontier proof only, never the canonical ordered save read.
+    fn iter_paid_orders(&self) -> impl Iterator<Item=PaidIndustryOrder> + '_ {
+        self.supply.paid_rows().map(|(b,p)| PaidIndustryOrder {
             order: p.order, item: IndustryItem::Building { id: b.id, kind: b.kind }, euros: p.euros,
         }).chain(self.robots.paid_rows().map(|(r,p)| PaidIndustryOrder {
             order: p.order, item: IndustryItem::Robot { id: r.id, kind: r.kind }, euros: p.euros,
-        })).collect();
+        }))
+    }
+    /// Exact persisted paid-order list for the shared typed wallet/ledger
+    /// validator. It is not a request to debit these purchases again.
+    pub fn paid_orders(&self) -> Vec<PaidIndustryOrder> {
+        let mut rows: Vec<_> = self.iter_paid_orders().collect();
         rows.sort_by_key(|r| r.order);
         rows
     }
     fn validate_orders(&self, owner: &impl IndustryAuthority) -> Result<(), String> {
         let mut seen = BTreeSet::new();
         let mut frontier: [Option<u32>; 2] = [None; 2];
-        let rows = self.paid_orders();
-        if rows.len() != owner.confirmed_industry_order_count() {
-            return Err("industry snapshot omits or adds canonical purchases".into());
-        }
-        for row in rows {
+        let expected_count=owner.confirmed_industry_order_count();
+        for row in self.iter_paid_orders() {
             let i = usize::from(row.order.player);
             if i >= frontier.len() || row.order.seq == 0 || !seen.insert(row.order)
                 || !row.euros.is_finite() || row.euros <= 0.0
@@ -555,6 +558,9 @@ impl IndustryState {
                 return Err("missing/duplicate canonical industry paid order".into());
             }
             frontier[i] = Some(frontier[i].unwrap_or(0).max(row.order.seq));
+        }
+        if seen.len() != expected_count {
+            return Err("industry snapshot omits or adds canonical purchases".into());
         }
         if frontier != self.order_frontier { return Err("industry order frontier mismatch".into()); }
         Ok(())

@@ -5,10 +5,10 @@ use super::{Bounds,Model,PipePiece};
 use crate::{global_vegetation_icicles::owner_tree_bank::VerifiedPinnedAsset,
     global_supply::gas_generator::FrozenGasGeneratorTerms,
     native_homebase,preview_streaming_mesh::LocalFrame};
-use bevy::{asset::AssetId,gltf::GltfAssetLabel,math::{Affine3A,DVec3},
+use bevy::{asset::AssetId,diagnostic::FrameCount,gltf::GltfAssetLabel,math::{Affine3A,DVec3},
     mesh::{Mesh,PrimitiveTopology,VertexAttributeValues},prelude::*,
     world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
-use std::{collections::BTreeSet,path::{Path,PathBuf}};
+use std::{collections::BTreeSet,path::{Path,PathBuf},sync::Arc};
 
 pub(super) const GENERATOR_PATH:&str="models/supply/gasgenerator.glb";
 pub(super) const GENERATOR_BYTES:u64=354184;
@@ -58,6 +58,21 @@ fn source_nodes(w:&World)->Option<Vec<NodeStamp>>{
         mesh:w.get::<Mesh3d>(e).map(|m|m.0.id()),
         material:w.get::<MeshMaterial3d<StandardMaterial>>(e).map(|m|m.0.id())
     })).collect()
+}
+// Equivalent to source_nodes equality without allocating a new sorted
+// entity set, String copies or full NodeStamp vector on an ordinary read.
+fn source_nodes_match(w:&World,nodes:&[NodeStamp])->bool{
+    let Some(mut names)=w.try_query::<(Entity,&Name)>()else{return false;};
+    let Some(mut meshes)=w.try_query::<(Entity,&Mesh3d)>()else{return false;};
+    let count=names.iter(w).count().checked_add(meshes.iter(w).filter(|(e,_)|w.get::<Name>(*e).is_none()).count());
+    count==Some(nodes.len())&&nodes.iter().all(|n|
+        (n.name.is_some()||n.mesh.is_some())
+        &&w.get::<Name>(n.entity).map(|name|name.as_str())==n.name.as_deref()
+        &&w.get::<ChildOf>(n.entity).map(|p|p.parent())==n.parent
+        &&pose(w,n.entity)==Some(n.pose)
+        &&w.get::<Visibility>(n.entity).cloned()==n.visibility
+        &&w.get::<Mesh3d>(n.entity).map(|m|m.0.id())==n.mesh
+        &&w.get::<MeshMaterial3d<StandardMaterial>>(n.entity).map(|m|m.0.id())==n.material)
 }
 fn unique(nodes:&[NodeStamp],name:&str)->Option<Entity>{
     let mut e=nodes.iter().filter(|n|n.name.as_deref()==Some(name)).map(|n|n.entity);
@@ -190,7 +205,7 @@ fn measure(scene:&WorldAsset,server:&AssetServer,meshes:&Assets<Mesh>,materials:
 #[derive(Resource)]
 pub(super) struct GeneratorOriginal{
     root:PathBuf,terms:FrozenGasGeneratorTerms,pin:VerifiedPinnedAsset,
-    scene:Handle<WorldAsset>,geometry:Option<Geometry>,invalid:bool,
+    scene:Handle<WorldAsset>,geometry:Option<Geometry>,invalid:bool,generation:Arc<()>,checked_frame:Option<u32>,
 }
 impl GeneratorOriginal{
     pub(super) fn prepare(server:&AssetServer,root:&Path)->Result<Self,String>{
@@ -198,9 +213,26 @@ impl GeneratorOriginal{
         let terms=FrozenGasGeneratorTerms::load(&root)?;
         let pin=VerifiedPinnedAsset::verify(&root,GENERATOR_PATH,GENERATOR_BYTES,GENERATOR_BLOB)?;
         let scene=server.load(GltfAssetLabel::Scene(0).from_asset(GENERATOR_PATH));
-        Ok(Self{root,terms,pin,scene,geometry:None,invalid:false})
+        Ok(Self{root,terms,pin,scene,geometry:None,invalid:false,generation:Arc::new(()),checked_frame:None})
     }
-    fn invalidate(&mut self){self.invalid=true;self.geometry=None;}
+    fn invalidate(&mut self){self.invalid=true;self.geometry=None;self.checked_frame=None;}
+    pub(super) fn invalid(&self)->bool{self.invalid}
+    /// Normal shipping disables file hot reload. The same verified pin
+    /// and exact normalized profile therefore need a real boundary read;
+    /// do it once in the existing PreUpdate owner rather than in every
+    /// dynamic proof/link planner. New placement/ACK/capture reads still
+    /// perform their complete direct file and geometry checks.
+    pub(super) fn refresh_for_frame(&mut self,world:&World)->Result<bool,String>{
+        self.checked_frame=None;
+        if self.invalid{return Ok(false);}
+        if self.geometry.is_none()&&!self.refresh(world)?{return Ok(false);}
+        if !self.pin.unchanged()||FrozenGasGeneratorTerms::load(&self.root).ok()!=Some(self.terms)
+            ||!self.graph_current(world){
+            self.invalidate();return Err("actual selected generator source changed at native frame boundary".into());
+        }
+        self.checked_frame=world.get_resource::<FrameCount>().map(|n|n.0);
+        Ok(true)
+    }
     pub(super) fn pending(&self)->bool{!self.invalid&&self.geometry.is_none()}
     pub(super) fn refresh(&mut self,world:&World)->Result<bool,String>{
         if self.invalid||!self.pin.unchanged(){self.invalidate();return Err("selected original generator source changed".into());}
@@ -223,17 +255,26 @@ impl GeneratorOriginal{
         self.geometry=candidate;Ok(true)
     }
     fn current(&self,world:&World)->bool{
-        if self.invalid||!self.pin.unchanged(){return false;}
+        !self.invalid&&self.pin.unchanged()&&self.graph_current(world)
+    }
+    fn graph_current(&self,world:&World)->bool{
+        if self.invalid{return false;}
         let Some(g)=self.geometry.as_ref()else{return false;};
         let Some(server)=world.get_resource::<AssetServer>()else{return false;};
         let Some(scene)=world.get_resource::<Assets<WorldAsset>>().and_then(|a|a.get(&self.scene))else{return false;};
+        self.dependencies_current(world,g)
+            &&native_homebase::roof_asset_path(server,self.scene.id(),GENERATOR_PATH,|l|l=="Scene0")
+            &&g.meshes.iter().all(|id|native_homebase::roof_asset_path(server,*id,GENERATOR_PATH,|l|l.starts_with("Mesh")&&l.contains("/Primitive")))
+            &&g.materials.iter().all(|id|native_homebase::roof_asset_path(server,*id,GENERATOR_PATH,|l|l.starts_with("Material")&&l.ends_with("/std")))
+            &&source_nodes_match(&scene.world,&g.nodes)
+    }
+    fn dependencies_current(&self,world:&World,g:&Geometry)->bool{
+        let Some(server)=world.get_resource::<AssetServer>()else{return false;};
         let Some(meshes)=world.get_resource::<Assets<Mesh>>()else{return false;};
         let Some(materials)=world.get_resource::<Assets<StandardMaterial>>()else{return false;};
         server.is_loaded_with_dependencies(self.scene.id())
-            &&native_homebase::roof_asset_path(server,self.scene.id(),GENERATOR_PATH,|l|l=="Scene0")
-            &&g.meshes.iter().all(|id|meshes.get(*id).is_some()&&native_homebase::roof_asset_path(server,*id,GENERATOR_PATH,|l|l.starts_with("Mesh")&&l.contains("/Primitive")))
-            &&g.materials.iter().all(|id|materials.get(*id).is_some()&&native_homebase::roof_asset_path(server,*id,GENERATOR_PATH,|l|l.starts_with("Material")&&l.ends_with("/std")))
-            &&source_nodes(&scene.world).is_some_and(|n|n==g.nodes)
+            &&world.get_resource::<Assets<WorldAsset>>().is_some_and(|a|a.get(&self.scene).is_some())
+            &&g.meshes.iter().all(|id|meshes.get(*id).is_some())&&g.materials.iter().all(|id|materials.get(*id).is_some())
     }
     pub(super) fn terms(&self)->FrozenGasGeneratorTerms{self.terms}
     pub(super) fn selected_root_matches(&self,root:&Path)->bool{root==self.root.as_path()||self.pin.matches_root(root)}
@@ -242,14 +283,16 @@ impl GeneratorOriginal{
     /// full file/graph proof is still required on placement and capture.
     pub(super) fn loaded_current(&self,world:&World,expected:FrozenGasGeneratorTerms)->bool{
         if self.invalid||self.terms!=expected{return false;}
-        let Some(g)=self.geometry.as_ref()else{return false;};
-        let Some(server)=world.get_resource::<AssetServer>()else{return false;};
-        let Some(meshes)=world.get_resource::<Assets<Mesh>>()else{return false;};
-        let Some(materials)=world.get_resource::<Assets<StandardMaterial>>()else{return false;};
-        server.is_loaded_with_dependencies(self.scene.id())
-            &&world.get_resource::<Assets<WorldAsset>>().is_some_and(|a|a.get(&self.scene).is_some())
-            &&g.meshes.iter().all(|id|meshes.get(*id).is_some())
-            &&g.materials.iter().all(|id|materials.get(*id).is_some())
+        let checked=world.get_resource::<FrameCount>().is_some_and(|f|Some(f.0)==self.checked_frame);
+        // Cheap dynamic source availability: the actual graph was checked
+        // at this frame's source boundary, not assumed from the handle.
+        // Isolated fixtures without that boundary use the old direct proof.
+        if checked{self.geometry.as_ref().is_some_and(|g|self.dependencies_current(world,g))}
+        else{self.read_current(world).is_some()}
+    }
+    pub(super) fn read_loaded(&self,world:&World,root:&Path,expected:FrozenGasGeneratorTerms)->Option<GeneratorRead<'_>>{
+        if !self.selected_root_matches(root)||!self.loaded_current(world,expected)||!self.graph_current(world){return None;}
+        Some(GeneratorRead{source:self,geometry:self.geometry.as_ref()?})
     }
     pub(super) fn read(&self,world:&World,actual_root:&Path)->Option<GeneratorRead<'_>>{
         self.pin.matches_root(actual_root).then(||self.read_current(world)).flatten()
@@ -288,6 +331,7 @@ impl<'a> GeneratorRead<'a>{
     pub(super) fn effect(&self)->Vec3{self.geometry.effect}
     pub(super) fn status_source(&self)->Entity{self.geometry.status}
     pub(super) fn terms(&self)->FrozenGasGeneratorTerms{self.source.terms}
+    pub(super) fn generation(&self)->&Arc<()>{&self.source.generation}
     /// The actual sole resident original import, excluding separately owned
     /// pipe instance subtrees. Source scene entity IDs are never used as
     /// live IDs. Each actual original primitive must have its same immutable
@@ -389,5 +433,30 @@ impl GeneratorPorts<'_>{
             }
         }
         true
+    }
+}
+
+
+#[cfg(test)]
+mod cached_source_graph_tests{
+    use super::*;
+    #[test]
+    fn allocation_free_source_graph_read_matches_exact_authored_nodes(){
+        let mut world=World::new();
+        let mut assets=Assets::<Mesh>::default();
+        let mesh=assets.add(Mesh::new(PrimitiveTopology::TriangleList,bevy::asset::RenderAssetUsages::default()));
+        let root=world.spawn((Name::new("Ground"),Transform::IDENTITY,Visibility::Inherited)).id();
+        let child=world.spawn((Name::new("part"),Mesh3d(mesh),Transform::from_xyz(0.1,0.,0.),Visibility::Inherited,ChildOf(root))).id();
+        let nodes=source_nodes(&world).unwrap();
+        assert!(source_nodes_match(&world,&nodes));
+        world.entity_mut(root).insert(Transform::from_xyz(0.,0.2,0.));
+        assert!(!source_nodes_match(&world,&nodes));
+        world.entity_mut(root).insert(Transform::IDENTITY);
+        assert!(source_nodes_match(&world,&nodes));
+        world.entity_mut(child).insert(Name::new("changed"));
+        assert!(!source_nodes_match(&world,&nodes));
+        world.entity_mut(child).insert(Name::new("part"));
+        world.spawn(Name::new("unexpected"));
+        assert!(!source_nodes_match(&world,&nodes));
     }
 }
