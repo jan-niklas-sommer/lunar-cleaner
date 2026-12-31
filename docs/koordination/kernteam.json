@@ -2539,15 +2539,15 @@
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_snow_async.rs",
         "docs/abnahme/performance-sprint/async-snow.md"
       ],
-      "note": "44e024a6 actual full native metadata Exit0 and 2/2 private ECS; opt-in direct Compact overflow diagnostic no publication; multi-part Doti handback pending",
-      "updated": "2026-12-31T19:54:07+00:00"
+      "note": "Prepare opt-in game-owned low-volume CPU spans at true central runtime paths (input/dispatch/snow prepare/async/current publication/decor etc). Actual initial Chrome 146MB startup before play due generic Bevy observer spans; selective filter suppresses generic, current source no per-game spans except markers. Scope prior own central/async; no default overhead or Doti edits; no build/GPU.",
+      "updated": "2026-12-31T20:37:26+00:00"
     },
     {
       "task": "PERF-LIVING-NATURE-MOTION",
@@ -3122,5 +3122,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T20:34:50+00:00"
+  "reported_at": "2026-12-31T20:37:28+00:00"
 }
