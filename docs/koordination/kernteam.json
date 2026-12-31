@@ -2872,14 +2872,14 @@
     },
     {
       "task": "WORLD-FLEET-STAGE-CLOSURE-CORE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/world_design/fleet_stage/",
         "docs/world-design/fleet-stage-closure.md"
       ],
-      "note": "New external mini-world loading artwork fd6083fe asset, plan exact full original HD stage with new immutable asset manifest and actual dependencies; no file copy/heavy IO during target trace. Preserve historical stage and original assets, isolate 500k.",
-      "updated": "2026-12-31T21:06:55+00:00"
+      "note": "ba4525ee actual independent native-only faa08e4e art QA stage 985 rows/520761289B, 12/12 negatives, old canonical baseline984 passed and preserved, release packager remains Doti; exact launcher slot6",
+      "updated": "2026-12-31T21:13:35+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
@@ -2918,6 +2918,18 @@
       ],
       "note": "One same agent: combine already pushed f0868f44 proof with native opt-in distinct exact art-stage flag/immutable pins and launcher. Old canonical profile remains verified. No product release claim or fake readiness. Only existing previous own proof file and launcher scope.",
       "updated": "2026-12-31T21:11:04+00:00"
+    },
+    {
+      "task": "PERF-ROAD-SUBPHASE-CORE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_global_roads.rs",
+        "src/forest_planet/global_materials.rs",
+        "docs/abnahme/performance-sprint/road-subphases.md"
+      ],
+      "note": "Targeted actual road patch ~200ms on main; slot3 duplicate projection pure benchmark 3.6-13.5ms old, remaining likely road mesh or habitat stamp. Measure exact real chart pure CPU subphases and identify next safe optimized or precomputed worker seam preserving identical geometry/material bytes. No central/Doti edits, no native/GPU.",
+      "updated": "2026-12-31T21:13:38+00:00"
     }
   ],
   "acks": [
@@ -3139,5 +3151,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T21:12:35+00:00"
+  "reported_at": "2026-12-31T21:13:40+00:00"
 }
