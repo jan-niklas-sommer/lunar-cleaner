@@ -119,3 +119,62 @@ road_contour_compare.rs.txt SHA256 f77f81a4f0655ed1b4bfc6d5c19ba77c1ba197633e498
 road_contour_compare.rs SHA256 1446a110a11b9372953cdac23a65b307cbe64074a90e4ef4216d9be782279a13. Temporäre Quellen/EXE nicht
 eingecheckt. Tatsächlicher integrierter Native-Frame-/Slow-Walk-
 und Sichtnachweis bleibt offen, keine neue Performancefreigabe.
+
+## 01.01.2027 — konservative Stations-/Gewinner-Vorauswahl
+
+Ausgang aa83dc61 (bestehende bitgenaue Cap/14-Schritt-Kontur). Der
+native Trace hatte noch 40.699/42.056ms `game_road_mesh_cpu`; diese
+Restspitzen sind keine Render-GPU-Zeit. Dieser Patch ändert nur den
+inneren Builder: vorhandene validierte Minor-Arc-Caps erhalten exakt
+berechnete Endpunkte/Endtangenten und Sinus/Chord der Breite. Für eine
+eindeutige Station vor/an/hinter dem Arc (positive Startprojektion,
+Tangentenvorzeichen mit Reserve) lässt sich das Vorzeichen über die
+monotone orthogonale Distanz bzw. den Endpoint-Chord bestimmen. Nur
+bei eindeutiger Grenze außerhalb der konservativen 2e-8 Reserve wird
+kein teures `atan2`/sin/cos ausgeführt. Stations-/Breitengrenzen,
+Ausnahmeprofile, ungültige Projektionen und unklare Punkte behalten
+die alte exakte Abfrage. Die Cap-Bedingungen prüfen zusätzlich die
+Axis-Einheit/Orthogonalität. Alle 14 Bisections bleiben unverändert.
+
+Auch der genaue Gewinner darf bekannte Verlierer auslassen: aus dem
+bisherigen konservativen Cap folgt via Dreiecksungleichung und
+Chord <= Winkel eine untere Grenze `(dist(center,q)-reach)*R` für
+jeden möglichen exakten Kantenabstand. Nur strikt größere endliche
+Grenzen als der schon exakt bestimmte Gewinner werden ausgeschlossen;
+Gleichstände, Verbesserungen und nicht zertifizierte Fälle behalten
+exakte Stationsabfrage und `total_cmp`-Reihenfolge. Die exakten UVs,
+Vertex-Reihenfolge, ursprünglichen Terrain-Samples/Wasserprüfungen,
+Indizes, Materialien und Kollisions-/ACK-/Owner-Verträge ändern sich
+nicht. Keine flächen-/detailreduzierte Variante.
+
+Tatsächliche isolierte paired CPU-Prüfung mit Opt2 + vorhandenen
+Bevy-0.20.1-Mesh-Typen: Alt ist exakt aa83dc61 Road-Quellstand,
+beide Seiten verwenden dasselbe tatsächliche Legacy/ausgewählte V2
+Seed42 Terrain/Layout/DecorStream der vorhandenen eingefrorenen
+Prüfvorrichtung. Instrumentierte einzelne `edge_station`-Aufrufzählung
+(nur fürs Zählen aktiviert), je drei Alt-/Neu-Mesh-Messungen pro Chart,
+Median. Kein Cargo-/GPU-/Spielstart.
+
+| Chart | Alt edge_station | Neu edge_station | Alt ms | Neu ms | Raster / Vertices / Dreiecke |
+|---|---:|---:|---:|---:|---|
+| Legacy Heimat | 525568 | 193910 | 93.110 | 74.123 | 24414 / 16018 / 26054 |
+| Legacy +18m | 525933 | 194299 | 94.725 | 73.994 | 24429 / 16025 / 26069 |
+| V2 Heimat | 483267 | 183989 | 126.232 | 102.732 | 22945 / 15430 / 25240 |
+| V2 +18m | 484246 | 184541 | 125.720 | 106.293 | 23013 / 15445 / 25275 |
+
+**8/8 tatsächliche Charts bitgleich**, inklusive vier leeren Pol-/Naht-
+Charts: exakte `to_bits`-Körperpositionen, Normalen, Directions, UV,
+Reihenfolge, Indizes/Raster/Vertexzahlen, Wet-Reject-Zähler und gleiche
+fertige Bevy Mesh-Attribute/Indexarrays. In den vier vollen Charts
+ca. 62–63% weniger Stationsabfragen, ca. 15–22% kürzere isolierte
+Mesh-Medianzeit. Zusätzlich direkt aus aktuellem Produktions-Unit-Test
+entnommene echte Streckenkanten-/Breitengrenzfälle auf fünf Radien
+(1,1000,2000,6000,1000000m) erfolgreich; beide exakter Fallback und
+zertifizierte Abkürzung tatsächlich erreicht. Der integrierte Unit-Test
+vergleicht zudem exakten Edge/U/V-Gewinner auf allen echten Rasterkanten.
+
+Private temporäre Prüfvorrichtung: `lc-road-sign-fast-20270101/compare.rs`,
+`comparison2.txt`; keine temporären Exe/Quellen im Repo. Beleg betrifft
+CPU-Teilzeit, nicht garantierte native Frame-/GPU-/End-to-End-Verbesserung.
+Die tatsächliche neue Chrome-/native A/B-Messung und zentrale Cargo-
+Prüfung bleiben beim Kernteam offen.

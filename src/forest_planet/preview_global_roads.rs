@@ -101,6 +101,28 @@ fn nearest(routes: &[Route], p: DVec2, basis: PatchBasis) -> Option<RoadPoint> {
     let (route, edge, station) = nearest_route(routes, d, basis.radius_m)?;
     Some(route.point(d, basis.radius_m, edge, station))
 }
+// Only prune a losing route with a strict conservative lower bound. The
+// existing cap reach contains every exact foot and its width in chord space;
+// chord <= angle. Any possible tie or improvement still evaluates the exact
+// original edge, station and UV; insertion order therefore remains unchanged.
+fn nearest_bounded(routes:&[Route],p:DVec2,basis:PatchBasis,caps:Option<&[SignCap]>)->Option<RoadPoint>{
+    let Some(caps)=caps.filter(|c|c.len()==routes.len()) else{return nearest(routes,p,basis);};
+    let q=basis.direction(p)?;
+    if !q.is_finite()||(q.length_squared()-1.).abs()>1e-10{return nearest(routes,p,basis);}
+    let mut best:Option<(Route,f64,f64)>=None;
+    for (&r,cap) in routes.iter().zip(caps){
+        if best.is_some_and(|(_,edge,_)|{
+            let lower=(q.distance(cap.center)-cap.reach)*basis.radius_m;
+            lower.is_finite()&&edge.is_finite()&&lower>edge
+        }){continue;}
+        let (edge,station)=r.edge_station(q,basis.radius_m);
+        if best.is_none_or(|(_,old,_)|edge.total_cmp(&old).is_lt()){
+            best=Some((r,edge,station));
+        }
+    }
+    let (route,edge,station)=best?;
+    Some(route.point(q,basis.radius_m,edge,station))
+}
 fn nearest_edge(routes: &[Route], p: DVec2, basis: PatchBasis) -> Option<f64> {
     let d = basis.direction(p)?;
     Some(nearest_route(routes, d, basis.radius_m)?.1)
@@ -112,6 +134,10 @@ const SIGN_CAP_PAD: f64 = 2.0e-6;
 struct SignCap {
     center: DVec3,
     reach: f64,
+    width_sine: f64,
+    width_chord: f64,
+    end: DVec3,
+    end_tangent: DVec3,
 }
 
 fn sign_caps(routes: &[Route], basis: PatchBasis) -> Option<Vec<SignCap>> {
@@ -127,8 +153,9 @@ fn sign_caps(routes: &[Route], basis: PatchBasis) -> Option<Vec<SignCap>> {
     }
     routes.iter().map(|r| {
         let w = r.road.half_width_m / basis.radius_m;
-        if !unit(r.road.start) || !unit(r.road.end) || !unit(r.tangent)
+        if !unit(r.road.start) || !unit(r.road.end) || !unit(r.tangent) || !unit(r.axis)
             || r.tangent.dot(r.road.start).abs()>1e-10
+            || r.axis.dot(r.road.start).abs()>1e-10 || r.axis.dot(r.tangent).abs()>1e-10
             || !(1e-8..=1.5).contains(&r.length) || !w.is_finite() || !(0. ..=1.).contains(&w)
         { return None; }
         // The exact station is between the start and end of this minor arc.
@@ -138,7 +165,12 @@ fn sign_caps(routes: &[Route], basis: PatchBasis) -> Option<Vec<SignCap>> {
         let center=(r.road.start*(r.length*0.5).cos()+r.tangent*(r.length*0.5).sin()).try_normalize()?;
         // Width is an angular range; chord <= angle. Triangle inequality
         // safely includes every point that could have a non-positive edge.
-        Some(SignCap{center,reach:2.*(r.length*0.25).sin()+w+SIGN_CAP_PAD})
+        // These exact endpoint expressions are the same ones used by
+        // edge_station when the winning station is clamped at length.
+        let end=r.road.start*r.length.cos()+r.tangent*r.length.sin();
+        let end_tangent=r.tangent*r.length.cos()-r.road.start*r.length.sin();
+        Some(SignCap{center,reach:2.*(r.length*0.25).sin()+w+SIGN_CAP_PAD,
+            width_sine:w.sin(),width_chord:2.*(w*0.5).sin(),end,end_tangent})
     }).collect()
 }
 
@@ -155,7 +187,37 @@ fn crossing_sign_mask(caps: &[SignCap], a: DVec2, b: DVec2, basis: PatchBasis) -
     }))
 }
 
-fn inside_edge(routes: &[Route], p: DVec2, basis: PatchBasis, mask: Option<u64>) -> Option<bool> {
+// Only classify when the sign is separated from both the width boundary
+// and the station endpoints. For an ideal orthonormal minor-arc basis, a
+// point with positive start projection is before/start, interior, or after/end
+// according to the two tangent signs. Interior distance is asin(|q·axis|),
+// endpoint distance is 2*asin(chord/2). Each is monotonic on the admitted
+// ranges (width <= 1 radian, arc <= 1.5 radian). The actual basis and query
+// unit/orthogonality errors are <=1e-10. This 2e-8 absolute sine/chord slack
+// exceeds their sum and the original station reconstruction error by over
+// an order of magnitude; ambiguous values use the exact original trig math.
+// No winning edge value, station, UV, intersection step or rounding changes.
+const SIGN_DECISION_PAD: f64=2.0e-8;
+fn bounded_route_sign(r:Route, cap:SignCap, q:DVec3)->Option<bool>{
+    let a=q.dot(r.road.start);
+    if a<=SIGN_DECISION_PAD {return None;}
+    let b=q.dot(r.tangent);
+    let after=q.dot(cap.end_tangent);
+    let (distance,width)=if b < -SIGN_DECISION_PAD {
+        // The original clamped zero station is exactly road.start.
+        (q.distance(r.road.start),cap.width_chord)
+    }else if after>SIGN_DECISION_PAD {
+        (q.distance(cap.end),cap.width_chord)
+    }else if b>SIGN_DECISION_PAD && after < -SIGN_DECISION_PAD {
+        (q.dot(r.axis).abs(),cap.width_sine)
+    }else{return None;};
+    if !distance.is_finite() {return None;}
+    if distance+SIGN_DECISION_PAD<width {Some(true)}
+    else if distance>SIGN_DECISION_PAD+width {Some(false)}
+    else{None}
+}
+
+fn inside_edge(routes: &[Route], p: DVec2, basis: PatchBasis, mask: Option<u64>, caps:Option<&[SignCap]>) -> Option<bool> {
     let Some(mask) = mask else { return Some(nearest_edge(routes,p,basis)?<=0.); };
     let q=basis.direction(p)?;
     if !q.is_finite() || (q.length_squared()-1.).abs()>1e-10 || routes.is_empty() || routes.len()>64 {
@@ -165,7 +227,9 @@ fn inside_edge(routes: &[Route], p: DVec2, basis: PatchBasis, mask: Option<u64>)
     // whether ANY is <=0 is exactly the original minimum's sign (including
     // both signed zeros). No winner, station or UV changes; these are still
     // calculated by nearest() using the original total_cmp/tie order.
-    Some(routes.iter().enumerate().any(|(i,r)|mask&(1u64<<i)!=0 && r.edge_station(q,basis.radius_m).0<=0.))
+    Some(routes.iter().enumerate().any(|(i,r)|mask&(1u64<<i)!=0 &&
+        caps.and_then(|caps|caps.get(i)).and_then(|cap|bounded_route_sign(*r,*cap,q))
+            .unwrap_or_else(||r.edge_station(q,basis.radius_m).0<=0.)))
 }
 
 fn xy(g: Grid) -> DVec2 {
@@ -238,7 +302,7 @@ impl Builder<'_> {
         if let Some(&v) = self.samples.get(&g) {
             return Some(v);
         }
-        let v = nearest(&self.routes, xy(g), self.basis)?;
+        let v = nearest_bounded(&self.routes,xy(g),self.basis,self.sign_caps.as_deref())?;
         self.samples.insert(g, v);
         Some(v)
     }
@@ -258,7 +322,7 @@ impl Builder<'_> {
             <= 0.;
         for _ in 0..CONTOUR_STEPS {
             let mid = (lo + hi) * 0.5;
-            if inside_edge(&self.routes,mid,self.basis,mask)? == inside {
+            if inside_edge(&self.routes,mid,self.basis,mask,self.sign_caps.as_deref())? == inside {
                 lo = mid;
             } else {
                 hi = mid;
@@ -293,8 +357,8 @@ impl Builder<'_> {
                 .samples
                 .get(&g)
                 .copied()
-                .or_else(|| nearest(&self.routes, p, self.basis))?,
-            VertexKey::Crossing(_, _) => nearest(&self.routes, p, self.basis)?,
+                .or_else(||nearest_bounded(&self.routes,p,self.basis,self.sign_caps.as_deref()))?,
+            VertexKey::Crossing(_, _) => nearest_bounded(&self.routes,p,self.basis,self.sign_caps.as_deref())?,
         };
         let i = self.out.positions.len() as u32;
         self.out
@@ -545,14 +609,47 @@ mod tests {
                 let mask=crossing_sign_mask(&caps,a,b,basis);
                 for i in [0.,0.125,0.5,0.875,1.] {
                     let p=a.lerp(b,i);
-                    assert_eq!(inside_edge(&routes,p,basis,mask),nearest_edge(&routes,p,basis).map(|v|v<=0.));
+                    assert_eq!(inside_edge(&routes,p,basis,mask,Some(&caps)),nearest_edge(&routes,p,basis).map(|v|v<=0.));
+                    let old=nearest(&routes,p,basis).unwrap();
+                    let fast=nearest_bounded(&routes,p,basis,Some(&caps)).unwrap();
+                    assert_eq!([old.edge.to_bits(),old.u.to_bits(),old.v.to_bits()],
+                        [fast.edge.to_bits(),fast.u.to_bits(),fast.v.to_bits()]);
                 }
             }
         }
         let mut bad=basis;bad.east*=0.5;
         assert!(sign_caps(&routes,bad).is_none());
-        assert_eq!(inside_edge(&routes,DVec2::ZERO,bad,None),nearest_edge(&routes,DVec2::ZERO,bad).map(|v|v<=0.));
-        assert_eq!(inside_edge(&routes,DVec2::splat(f64::NAN),basis,Some(0)),None);
+        assert_eq!(inside_edge(&routes,DVec2::ZERO,bad,None,None),nearest_edge(&routes,DVec2::ZERO,bad).map(|v|v<=0.));
+        assert_eq!(inside_edge(&routes,DVec2::splat(f64::NAN),basis,Some(0),Some(&caps)),None);
+    }
+
+    #[test]
+    fn bounded_sign_agrees_with_exact_station_near_real_arc_ends_and_width() {
+        let terrain=ForestTerrain::new(42,2000.).unwrap();
+        let layout=ForestLayout::new(&terrain,ForestLayoutSettings::default()).unwrap();
+        let mut fast=0usize;
+        let mut fallback=0usize;
+        for r in layout.roads().iter().copied().filter_map(Route::new) {
+            for radius in [1.,1000.,2000.,6000.,1_000_000.] {
+                let mut route=r;
+                route.road.half_width_m=radius*0.0007;
+                let basis=PatchBasis::new(route.road.start,radius).unwrap();
+                let Some(caps)=sign_caps(&[route],basis) else{continue;};
+                let cap=caps[0];
+                for along in [-0.002,-1e-8,0.,1e-8,route.length*0.25,route.length*0.5,
+                    route.length-1e-8,route.length,route.length+1e-8,route.length+0.002] {
+                    let foot=route.road.start*along.cos()+route.tangent*along.sin();
+                    for across in [-0.001,-0.00070005,-0.0007000001,-0.0007,-0.0006999999,-0.00069995,
+                        -0.0005,0.,0.0005,0.00069995,0.0006999999,0.0007,0.0007000001,0.00070005,0.001] {
+                        let across:f64=across;
+                        let q=(foot*across.cos()+route.axis*across.sin()).normalize();
+                        let exact=route.edge_station(q,radius).0<=0.;
+                        match bounded_route_sign(route,cap,q){Some(v)=>{assert_eq!(v,exact);fast+=1;},None=>fallback+=1}
+                    }
+                }
+            }
+        }
+        assert!(fast>0&&fallback>0,"exercise both certified shortcut and uncertain fallback");
     }
 
     #[test]
