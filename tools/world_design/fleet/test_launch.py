@@ -117,6 +117,58 @@ class FleetLaunchTests(unittest.TestCase):
         with patch.object(launch,"git",return_value=tree),self.assertRaisesRegex(ValueError,"differs from verified runtime asset"):
             launch.v2_stage_compatibility(Path("E:/repo"),launch.ART_STAGE_REV,m)
 
+    def test_interactive_final_art_preview_has_no_autoexit_or_proof_flag(self):
+        root=Path("E:/stage");slot=Path("C:/private/v2") / launch.V2_SLOT_NAME
+        ordinary=launch.frozen_env({},root,slot,"medium",True,True)
+        preview=launch.frozen_env({},root,slot,"medium",True,True,False,False,False,True)
+        self.assertEqual(preview,ordinary)
+        self.assertNotIn("FOREST_STATION_NATIVE_AUTOPROOF",preview)
+        self.assertNotIn(launch.FINAL_ART_FLAG,preview)
+        for flags in [(True,True,True,False,False,True),(True,True,False,True,False,True),(True,True,False,False,True,True),(True,False,False,False,False,True)]:
+            with self.assertRaises(ValueError):
+                launch.frozen_env({},root,slot,"medium",*flags)
+        with self.assertRaisesRegex(ValueError,"Incompatible V2"):
+            launch.frozen_env({"FOREST_STATION_NATIVE_AUTOPROOF":"1"},root,slot,"medium",True,True,False,False,False,True)
+
+    def test_interactive_preview_conflicts_before_build_or_native(self):
+        base=["--repo","missing","--exe","missing","--assets","missing","--run-dir","missing","--station-final-art-preview"]
+        valid=["--station-qa","--generation-v2","--budget500k","--detach"]
+        with patch.object(launch,"build_pin") as pin,patch.object(launch.subprocess,"Popen") as popen:
+            for choice in [[],valid+["--station-autoproof"],valid+["--station-final-art-stage"],valid+["--station-full-stage"],valid+["--station-art-stage"],valid+["--prepare-budget"],valid[:-1]+["--wait"],valid[:-2]+["--detach"]]:
+                self.assertEqual(launch.main(base+choice),1)
+            pin.assert_not_called();popen.assert_not_called()
+
+    def test_interactive_preview_rechecks_exact_art_and_detaches_without_proof(self):
+        with tempfile.TemporaryDirectory() as work:
+            root=Path(work).resolve();home=root/"home";home.mkdir();assets=root/"assets";assets.mkdir()
+            manifest=assets/launch.MANIFEST;manifest.parent.mkdir();manifest.write_bytes(b"mock pinned final manifest")
+            run=home/"private-final-preview";exe=root/"game.exe";exe.write_bytes(b"mock reviewed final binary")
+            slot=run/launch.V2_SLOT_NAME
+            env=launch.frozen_env({"USERPROFILE" if os.name=="nt" else "HOME":str(home)},assets,slot,"medium",True,True,False,False,False,True)
+            selected={"generation":"v2","planet_size":"medium","rev":"a"*40,"exe_sha256":launch.sha(exe),
+                      "asset_stage_rev":launch.FINAL_ART_STAGE_REV,"asset_manifest_sha256":launch.sha(manifest),"slot":str(slot),
+                      "station_qa":True,"station_autoproof":False,"test_budget":True,"station_final_art_preview":True,"canonical_release_approved":False}
+            with patch.object(launch,"preflight_manifest",return_value={"source_commit":launch.FINAL_ART_STAGE_REV}) as preflight, \
+                 patch.object(launch,"verify_art_payload") as verify,patch.object(launch.subprocess,"Popen") as popen:
+                popen.return_value.pid=765
+                with self.assertRaisesRegex(ValueError,"detach"):
+                    launch.launch_native(exe,run,env,True,selected)
+                with self.assertRaisesRegex(ValueError,"cannot claim canonical release"):
+                    launch.launch_native(exe,run,env,False,{**selected,"canonical_release_approved":True})
+                wrong={**env,"FOREST_STATION_NATIVE_AUTOPROOF":"1"}
+                with self.assertRaisesRegex(ValueError,"role/environment/private slot changed"):
+                    launch.launch_native(exe,run,wrong,False,selected)
+                verify.side_effect=ValueError("actual stage drift")
+                with self.assertRaisesRegex(ValueError,"stage drift"):
+                    launch.launch_native(exe,run,env,False,selected)
+                popen.assert_not_called();self.assertFalse(run.exists())
+                verify.side_effect=None
+                self.assertEqual(launch.launch_native(exe,run,env,False,selected),0)
+                preflight.assert_called_with(assets,launch.FINAL_ART_STAGE_REV)
+                actual=json.loads((run/"launch.json").read_text())
+                self.assertEqual(actual["selection"],selected);self.assertFalse(actual["native_gameplay_proof"])
+                self.assertFalse((run/"exit.json").exists());popen.return_value.wait.assert_not_called()
+
     def test_art_cli_incompatible_modes_refuse_before_native_or_source_lookup(self):
         base=["--repo","missing","--exe","missing","--assets","missing","--run-dir","missing","--station-art-stage"]
         valid=["--station-qa","--generation-v2","--station-autoproof","--budget500k","--wait"]
