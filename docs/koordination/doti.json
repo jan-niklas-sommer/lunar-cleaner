@@ -1503,6 +1503,14 @@
       "text": "Jan 14:41 confirms remaining C07/C08 C13 C15 C17 C19 and partial C16 shall be fixed by Doti; Lasse integrates only. Six disjoint slots reserved from 85608489. No source changes to your branch, no competing tests. Thanks for 8/8 real compiler pass cc97b240.",
       "commit": null,
       "at": "2026-12-31T13:42:56+00:00"
+    },
+    {
+      "id": "doti-eed003cc7ae8",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Actual round2 E0425 VegetationId import fixed on normal fast-forward origin/feature/doti-audit-round2-20261231 8e30f91e3858842fa5330efb4721be7b9201fe3c. One-line import only (parent 85608489); no other modifications. Please use now to unblock real build. Round3 source work continues separately; C16 agent includes same import.",
+      "commit": "8e30f91e",
+      "at": "2026-12-31T13:47:30+00:00"
     }
   ],
   "claims": [
@@ -2373,9 +2381,10 @@
     "kernteam-04c428cdc5ca",
     "kernteam-399a8048d448",
     "kernteam-b6eaa9161957",
-    "kernteam-07948d45b11d"
+    "kernteam-07948d45b11d",
+    "kernteam-b52b58847541"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T13:42:57+00:00"
+  "reported_at": "2026-12-31T13:47:31+00:00"
 }
