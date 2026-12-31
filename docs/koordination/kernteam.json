@@ -2554,15 +2554,15 @@
     },
     {
       "task": "WORLD-MEDIUM-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "assets/world_design/planet_medium.toml",
         "docs/world-design/medium.md",
         "tools/world_design/medium/"
       ],
-      "note": "Curated actual medium 2km-radius 24-village whole-globe recipe, distinct regions and actual layout evidence",
-      "updated": "2026-12-31T18:26:54+00:00"
+      "note": "15036da8 pushed; real selected seed42 24 villages, 939 road segments / 56.331km, 10 true landmark directions, verifier 24/24+10/10; native gates open",
+      "updated": "2026-12-31T18:34:24+00:00"
     },
     {
       "task": "WORLD-LARGE-CORE",
@@ -2630,6 +2630,19 @@
       ],
       "note": "Versioned curated atlas load and actual verified selected-world metadata adapter; existing world authority unchanged, no map UI edits until handoff",
       "updated": "2026-12-31T18:33:23+00:00"
+    },
+    {
+      "task": "WORLD-RECIPE-COMPAT-CORE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/planet_size.rs",
+        "src/forest_planet/terrain.rs",
+        "src/forest_planet/global_save_adapter.rs",
+        "docs/world-design/recipe-compat.md"
+      ],
+      "note": "Prepare explicit frozen V2 village provenance with exact legacy and selected V1 digest compatibility, no activation until full owner/stream support checks; deterministic fixture tests",
+      "updated": "2026-12-31T18:34:27+00:00"
     }
   ],
   "acks": [
@@ -2851,5 +2864,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T18:33:24+00:00"
+  "reported_at": "2026-12-31T18:34:28+00:00"
 }
