@@ -19,7 +19,7 @@ use bevy::{
     math::{DVec2, DVec3},
     prelude::Mesh,
 };
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::{cell::RefCell, collections::{BTreeMap, BTreeSet, HashMap}};
 
 #[path = "preview_round_contour.rs"]
 mod round;
@@ -1081,7 +1081,7 @@ impl ExactRefinementCache {
         Ok(exact)
     }
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct DepthRect {
     x0: u32,
     x1: u32,
@@ -1100,22 +1100,19 @@ fn depth_rectangles(
     r: FrostCellRect,
     frost: &FrostSurface,
 ) -> Result<Vec<DepthRect>, RefinementError> {
+    let edge = frost.tile_edge();
+    if edge == 0 || r.x0 >= r.x1 || r.y0 >= r.y1
+        || r.x1 > frost.face_resolution() || r.y1 > frost.face_resolution()
+    {
+        return Err(RefinementError::InvalidInput);
+    }
     let mut active: BTreeMap<(u32, u32, u8), DepthRect> = BTreeMap::new();
     let mut rects = Vec::new();
     for y in r.y0..r.y1 {
         let mut next = BTreeMap::new();
         let mut x0 = r.x0;
         let mut previous = None;
-        for x in r.x0..=r.x1 {
-            let depth = if x == r.x1 {
-                None
-            } else {
-                Some(
-                    frost
-                        .frost_cell(FrostCell { face: r.face, x, y })
-                        .ok_or(RefinementError::InvalidInput)?,
-                )
-            };
+        let mut transition = |x: u32, depth: Option<u8>| {
             if depth != previous {
                 if let Some(depth) = previous {
                     let key = (x0, x, depth);
@@ -1132,7 +1129,32 @@ fn depth_rectangles(
                 x0 = x;
                 previous = depth;
             }
+        };
+        // One authoritative query per intersecting tile-row. Absent and
+        // certified-clear tiles are constant run spans, while only mixed
+        // rows read bytes. Cross-tile equal-depth runs still merge exactly.
+        // The logical scanned-cell budget is unchanged.
+        let mut x = r.x0;
+        while x < r.x1 {
+            let tx = x / edge;
+            let tx_start = tx * edge;
+            let end = (tx_start + edge).min(r.x1);
+            let key = FrostTileKey { face: r.face, x: tx, y: y / edge };
+            match frost.tile_state(key).ok_or(RefinementError::InvalidInput)? {
+                None => transition(x, Some(FULL_FROST)),
+                Some(FrostTileState::Clear) => transition(x, Some(0)),
+                Some(FrostTileState::Mixed(bytes)) => {
+                    let row = (y % edge) * edge;
+                    for col in x..end {
+                        let depth = *bytes.get((row + col - tx_start) as usize)
+                            .ok_or(RefinementError::InvalidInput)?;
+                        transition(col, Some(depth));
+                    }
+                }
+            }
+            x = end;
         }
+        transition(r.x1, None);
         rects.extend(active.into_values());
         active = next;
     }
@@ -1259,12 +1281,22 @@ impl BevelField {
                 * 0.5,
             self.n,
         );
+        // The spherical image of a chart rectangle is the normalized
+        // positive cone of its four corner directions. Since all corners
+        // lie in the same hemisphere about center, the minimum dot product
+        // with center occurs at a corner (normalizing a convex combination
+        // can only increase that positive dot product). The farthest chord
+        // is therefore bounded by the maximum corner distance itself, not
+        // twice that distance. Triangle inequality then adds kernel radius.
+        // Keep a small numerical guard in metres. This only removes false
+        // positive subdivisions; any lower deposit that can reach the
+        // rectangle still activates exact refinement.
         let reach = corners
             .iter()
             .map(|&p| p.distance(center) * self.radius_m)
             .fold(0., f64::max)
-            * 2.0
-            + self.width_m;
+            + self.width_m
+            + 1e-8;
         // Count actual bin and region visits, not the whole scene for every
         // leaf. The exact distance predicate and scalar reconstruction are
         // unchanged. No bin miss is allowed to suppress an actual region.
@@ -1502,9 +1534,54 @@ fn intern_exact_vertex(
 // canonical projection, and replacing that center by interpolation on the
 // diagonal must satisfy the following strict body-space error bounds.
 // Boundary samples and the actual opaque level-set footprint stay identical.
-const MAX_SIMPLIFIED_CENTER_ERROR_M: f64 = 1e-5; // 10 micrometres
-const MAX_SIMPLIFIED_NORMAL_ERROR: f64 = 1e-5;
-const MAX_SIMPLIFIED_DEPTH_RANGE: f64 = 0.005; // no steep/deep shoulder simplification
+// Render geometry, not canonical frost. The original boundary and all
+// zero crossings are retained. The maximum sub-millimetre center deviation
+// is 0.1% of the nominal 15cm coat; the normal chord is <0.5 degrees.
+// Steep and partially clipped cells still use the original fan.
+const MAX_SIMPLIFIED_CENTER_ERROR_M: f64 = 0.00015;
+const MAX_SIMPLIFIED_NORMAL_ERROR: f64 = 0.008;
+const MAX_SIMPLIFIED_DEPTH_RANGE: f64 = 0.05;
+#[derive(Clone, Copy)]
+struct PositiveQuadTolerance {
+    position_m: f64,
+    normal: f64,
+    depth_range: f64,
+    uv: f64,
+    moisture: f64,
+}
+const ADAPTIVE_QUAD_TOLERANCE: PositiveQuadTolerance = PositiveQuadTolerance {
+    position_m: MAX_SIMPLIFIED_CENTER_ERROR_M,
+    normal: MAX_SIMPLIFIED_NORMAL_ERROR,
+    depth_range: MAX_SIMPLIFIED_DEPTH_RANGE,
+    uv: 5e-7,
+    moisture: 1e-6,
+};
+#[cfg(test)]
+const PREVIOUS_QUAD_TOLERANCE: PositiveQuadTolerance = PositiveQuadTolerance {
+    position_m: 1e-5,
+    normal: 1e-5,
+    depth_range: 0.005,
+    uv: 2e-7,
+    moisture: 2e-7,
+};
+const MAX_SHOULDER_SAMPLE_CACHE: usize = 131_072;
+type ShoulderSamples = RefCell<HashMap<[u64; 2], round::Sample>>;
+
+fn cached_shoulder_sample(cache: &ShoulderSamples, f: &BevelField, face: FrostFace, p: DVec2) -> round::Sample {
+    // All samples in this per-triangle cache use the same chart, immutable
+    // canonical terrain and lower-cell field. Exact bit keys deliberately
+    // avoid approximating a display contour or a shared seam.
+    let key = [p.x.to_bits(), p.y.to_bits()];
+    if let Some(value) = cache.borrow().get(&key).copied() {
+        return value;
+    }
+    let value = f.shoulder.at(direction_at(face, p, f.n) * f.radius_m);
+    let mut entries = cache.borrow_mut();
+    if entries.len() < MAX_SHOULDER_SAMPLE_CACHE {
+        entries.insert(key, value);
+    }
+    value
+}
 
 fn fine_surface_vertex(
     triangle: &RefinementTriangle,
@@ -1530,6 +1607,7 @@ fn try_simplified_positive_quad(
     center: DVec2,
     center_value: round::Sample,
     sample: impl Fn(DVec2) -> round::Sample,
+    tolerance: PositiveQuadTolerance,
     preserve: [bool; 3],
     out: &mut ExactRefinement,
     intern: &mut HashMap<VertexKey, u32>,
@@ -1554,7 +1632,7 @@ fn try_simplified_positive_quad(
         .iter()
         .map(|v| v.depth)
         .fold(center_value.depth, f64::max);
-    if high - low > MAX_SIMPLIFIED_DEPTH_RANGE {
+    if high - low > tolerance.depth_range {
         return Ok(false);
     }
     let cv = fine_surface_vertex(
@@ -1638,12 +1716,12 @@ fn try_simplified_positive_quad(
         let moisture_error = (f64::from(cv.moisture)
             - (f64::from(v[a].moisture) * (1. - t) + f64::from(v[b].moisture) * t))
             .abs();
-        if position_error > MAX_SIMPLIFIED_CENTER_ERROR_M
-            || normal_error > MAX_SIMPLIFIED_NORMAL_ERROR
+        if position_error > tolerance.position_m
+            || normal_error > tolerance.normal
             || direction_error > 1e-9
-            || uv_error > 2e-7
-            || elevation_error > MAX_SIMPLIFIED_CENTER_ERROR_M
-            || moisture_error > 2e-7
+            || uv_error > tolerance.uv
+            || elevation_error > tolerance.position_m
+            || moisture_error > tolerance.moisture
         {
             continue;
         }
@@ -1673,6 +1751,8 @@ fn emit_rect(
     triangle: &RefinementTriangle,
     rect: DepthRect,
     mut field: Option<&mut BevelField>,
+    samples: &ShoulderSamples,
+    tolerance: PositiveQuadTolerance,
     preserve: [bool; 3],
     out: &mut ExactRefinement,
     intern: &mut HashMap<VertexKey, u32>,
@@ -1705,8 +1785,8 @@ fn emit_rect(
             let m = rect.y0 + h / 2;
             (DepthRect { y1: m, ..rect }, DepthRect { y0: m, ..rect })
         };
-        emit_rect(triangle, a, field.as_deref_mut(), preserve, out, intern)?;
-        return emit_rect(triangle, b, field, preserve, out, intern);
+        emit_rect(triangle, a, field.as_deref_mut(), samples, tolerance, preserve, out, intern)?;
+        return emit_rect(triangle, b, field, samples, tolerance, preserve, out, intern);
     }
     // A fan anchored at the *interior* retains every collinear stitched
     // boundary segment. A boundary-anchored fan would silently skip those
@@ -1715,8 +1795,13 @@ fn emit_rect(
         let boundary = stitched_boundary(&poly)?;
         let center = poly.iter().copied().sum::<DVec2>() / poly.len() as f64;
         let sample = |p| {
-            let d = direction_at(triangle.cell_rect.face, p, f.n);
-            f.shoulder.at(d * f.radius_m)
+            if influenced {
+                cached_shoulder_sample(samples, f, triangle.cell_rect.face, p)
+            } else {
+                // The conservative spherical support bound proved that no
+                // lower-cell kernel intersects this entirely full rectangle.
+                round::Sample::FULL
+            }
         };
         let center_value = sample(center);
         if try_simplified_positive_quad(
@@ -1726,11 +1811,48 @@ fn emit_rect(
             center,
             center_value,
             &sample,
+            tolerance,
             preserve,
             out,
             intern,
         )? {
             out.covered_projected_cells2 += area;
+            return Ok(());
+        }
+        // An entirely positive fan has no clipped edges. Emit each
+        // stitched boundary sample and the center exactly once, rather than
+        // rebuilding a complete SurfaceVertex and hashing its twelve-word
+        // attributes for each of the three corners of every fan triangle.
+        // Preserve the same boundary order, projected triangle areas,
+        // neighbour guards and outward winding as the original clip path.
+        if center_value.level > 0. && boundary.iter().all(|&p| sample(p).level > 0.) {
+            let center_id = intern_exact_vertex(
+                out, intern,
+                fine_surface_vertex(triangle, rect, center, center_value.depth, center_value.slope, preserve)?,
+            )?;
+            let mut ids = Vec::with_capacity(boundary.len());
+            for &p in &boundary {
+                let v = sample(p);
+                ids.push(intern_exact_vertex(
+                    out, intern,
+                    fine_surface_vertex(triangle, rect, p, v.depth, v.slope, preserve)?,
+                )?);
+            }
+            let mut covered = 0.;
+            for i in 0..boundary.len() {
+                let previous = (i + boundary.len() - 1) % boundary.len();
+                let piece = 0.5 * cross(boundary[i] - boundary[previous], center - boundary[previous]).abs();
+                if piece <= EPS {
+                    continue;
+                }
+                if out.mesh.indices.len() + 3 > MAX_REFINED_INDICES {
+                    return Err(RefinementError::ComplexityLimit);
+                }
+                covered += piece;
+                out.mesh.indices.extend([ids[previous], ids[i], center_id]);
+            }
+            out.covered_projected_cells2 += covered;
+            out.clear_projected_cells2 += (area - covered).max(0.);
             return Ok(());
         }
         let mut covered = 0.;
@@ -1825,6 +1947,18 @@ pub fn refine_exact(
     max_cells: usize,
     preserve_coarse_edges: [bool; 3],
 ) -> Result<ExactRefinement, RefinementError> {
+    refine_exact_with_tolerance(
+        triangle, frost, max_cells, preserve_coarse_edges, ADAPTIVE_QUAD_TOLERANCE,
+    )
+}
+
+fn refine_exact_with_tolerance(
+    triangle: &RefinementTriangle,
+    frost: &FrostSurface,
+    max_cells: usize,
+    preserve_coarse_edges: [bool; 3],
+    tolerance: PositiveQuadTolerance,
+) -> Result<ExactRefinement, RefinementError> {
     let r = triangle.cell_rect;
     if triangle.face_resolution != frost.face_resolution()
         || triangle.radius_m.to_bits() != frost.radius_m().to_bits()
@@ -1891,11 +2025,14 @@ pub fn refine_exact(
         reused: false,
     };
     let mut intern = HashMap::new();
+    let samples = ShoulderSamples::default();
     for rect in rects {
         emit_rect(
             triangle,
             rect,
             if fine { Some(&mut field) } else { None },
+            &samples,
+            tolerance,
             preserve_coarse_edges,
             &mut out,
             &mut intern,
@@ -2632,6 +2769,75 @@ impl GlobalFrostShell {
 mod tests {
     use super::*;
     use crate::{preview_streaming_mesh::build_chunk_mesh, streaming::ChunkLod};
+    fn depth_rectangles_reference(
+        r: FrostCellRect,
+        frost: &FrostSurface,
+    ) -> Result<Vec<DepthRect>, RefinementError> {
+        let mut active: BTreeMap<(u32, u32, u8), DepthRect> = BTreeMap::new();
+        let mut rects = Vec::new();
+        for y in r.y0..r.y1 {
+            let mut next = BTreeMap::new();
+            let mut x0 = r.x0;
+            let mut previous = None;
+            for x in r.x0..=r.x1 {
+                let depth = if x == r.x1 {
+                    None
+                } else {
+                    Some(
+                        frost
+                            .frost_cell(FrostCell { face: r.face, x, y })
+                            .ok_or(RefinementError::InvalidInput)?,
+                    )
+                };
+                if depth != previous {
+                    if let Some(depth) = previous {
+                        let key = (x0, x, depth);
+                        let mut rect = active.remove(&key).unwrap_or(DepthRect {
+                            x0,
+                            x1: x,
+                            y0: y,
+                            y1: y + 1,
+                            depth,
+                        });
+                        rect.y1 = y + 1;
+                        next.insert(key, rect);
+                    }
+                    x0 = x;
+                    previous = depth;
+                }
+            }
+            rects.extend(active.into_values());
+            active = next;
+        }
+        rects.extend(active.into_values());
+        Ok(rects)
+    }
+
+    #[test]
+    fn tile_row_partition_matches_individual_canonical_cell_reads() {
+        for (n, compact) in [(8192, false), (FINE_FACE_RESOLUTION, false),
+                             (FINE_FACE_RESOLUTION, true), (LARGE_FACE_RESOLUTION, true)] {
+            let mut frost = if compact {
+                FrostSurface::new_compact(RADIUS, n).unwrap()
+            } else {
+                FrostSurface::new(RADIUS, n).unwrap()
+            };
+            let face = FrostFace::PosZ;
+            let edge = frost.tile_edge();
+            let middle = n / 2;
+            let r = FrostCellRect { face, x0: middle - edge - 1, x1: middle + edge + 1,
+                y0: middle - edge - 1, y1: middle + edge + 1 };
+            assert_eq!(depth_rectangles(r, &frost).unwrap(), depth_rectangles_reference(r, &frost).unwrap());
+            let center = direction_at(face, DVec2::new(f64::from(middle), f64::from(middle)), n);
+            let radius = RADIUS * (f64::from(edge) / f64::from(n));
+            frost.apply_budgeted_disc(center, radius, std::f64::consts::PI * radius * radius).unwrap();
+            assert_eq!(depth_rectangles(r, &frost).unwrap(), depth_rectangles_reference(r, &frost).unwrap());
+            let radius = radius * 4.;
+            frost.apply_budgeted_disc(center, radius, std::f64::consts::PI * radius * radius).unwrap();
+            assert_eq!(depth_rectangles(r, &frost).unwrap(), depth_rectangles_reference(r, &frost).unwrap());
+        }
+    }
+
     #[test]
     fn canonical_grid_crossing_preserves_both_exact_coordinates_and_winding() {
         let a = DVec2::new(120001.25, 131070.0);
@@ -2684,6 +2890,66 @@ mod tests {
             g.earth.vertices[i[1] as usize],
             g.earth.vertices[i[2] as usize],
         ]
+    }
+    #[test]
+    fn positive_quad_removes_a_submillimetre_center_but_never_a_zero_crossing() {
+        // A flat +Z chart patch makes the center displacement exactly
+        // normal to the candidate diagonal; it is an isolated tolerance
+        // witness, in addition to the genuine spherical terrain test below.
+        let n = FINE_FACE_RESOLUTION;
+        let p = DVec2::splat(f64::from(n / 2));
+        let points = [p - DVec2::splat(2.), p + DVec2::new(6., -2.), p + DVec2::new(-2., 6.)];
+        let source = points.map(|q| {
+            let uv = q * (2. / f64::from(n)) - DVec2::ONE;
+            let position = DVec3::new(uv.x * RADIUS, uv.y * RADIUS, RADIUS);
+            SurfaceVertex {
+                body_position: position, body_normal: DVec3::Z,
+                direction: position.normalize(), uv0: [0.5, 0.5],
+                support_elevation_m: 0., moisture: 0.5,
+                water_kind: crate::terrain::WaterKind::Dry,
+            }
+        });
+        let frost = FrostSurface::new(RADIUS, n).unwrap();
+        let tri = RefinementTriangle::new(ChunkId(0), 0, FrostFace::PosZ, source, &frost, NOMINAL).unwrap();
+        let center = p + DVec2::splat(0.5);
+        let boundary = [p, p + DVec2::X, p + DVec2::ONE, p + DVec2::Y];
+        assert!(boundary.iter().all(|&q| tri.barycentric(q).is_some()));
+        let rect = DepthRect { x0: p.x as u32, x1: p.x as u32 + 1,
+            y0: p.y as u32, y1: p.y as u32 + 1, depth: FULL_FROST };
+        let corner = round::Sample { level: 0.5, depth: 0.8, slope: DVec3::ZERO };
+        // 0.06mm center bump: above the old 10um criterion, but negligible
+        // next to a 150mm snow coating. All four boundary points preserved.
+        let center_value = round::Sample { depth: 0.8004, ..corner };
+        let empty = || ExactRefinement {
+            mesh: SurfaceMeshData::default(), scanned_cells: 0,
+            clear_projected_cells2: 0., covered_projected_cells2: 0.,
+            simplified_positive_quads: 0, max_simplified_center_error_m: 0.,
+            max_simplified_normal_error: 0., reused: false,
+        };
+        let mut previous = empty();
+        assert!(!try_simplified_positive_quad(
+            &tri, rect, &boundary, center, center_value, |_| corner,
+            PREVIOUS_QUAD_TOLERANCE, [false; 3], &mut previous, &mut HashMap::new(),
+        ).unwrap());
+        let mut adaptive = empty();
+        assert!(try_simplified_positive_quad(
+            &tri, rect, &boundary, center, center_value, |_| corner,
+            ADAPTIVE_QUAD_TOLERANCE, [false; 3], &mut adaptive, &mut HashMap::new(),
+        ).unwrap());
+        assert_eq!(adaptive.mesh.vertices.len(), 4);
+        assert_eq!(adaptive.mesh.triangle_count(), 2);
+        assert!(adaptive.max_simplified_center_error_m > 1e-5);
+        assert!(adaptive.max_simplified_center_error_m <= MAX_SIMPLIFIED_CENTER_ERROR_M);
+        for (&q, v) in boundary.iter().zip(&adaptive.mesh.vertices) {
+            assert_eq!(fine_surface_vertex(&tri, rect, q, corner.depth, corner.slope, [false; 3]).unwrap(), *v);
+        }
+        let mut crossing = empty();
+        assert!(!try_simplified_positive_quad(
+            &tri, rect, &boundary, center, center_value,
+            |q| if q == boundary[0] { round::Sample { level: -0.01, depth: 0., ..corner } } else { corner },
+            ADAPTIVE_QUAD_TOLERANCE, [false; 3], &mut crossing, &mut HashMap::new(),
+        ).unwrap());
+        assert!(crossing.mesh.vertices.is_empty());
     }
     #[test]
     fn frozen_shell_and_fractional_normal_shrink_leave_exact_static_earth() {
@@ -3023,6 +3289,21 @@ mod tests {
             RefinementTriangle::new(id, g.earth.triangle_count() / 2, face, src, &frost, NOMINAL)
                 .unwrap();
         let exact = refine_exact(&tri, &frost, MAX_REFINEMENT_CELLS, [false; 3]).unwrap();
+        let previous = refine_exact_with_tolerance(
+            &tri, &frost, MAX_REFINEMENT_CELLS, [false; 3], PREVIOUS_QUAD_TOLERANCE,
+        ).unwrap();
+        assert_eq!(previous.scanned_cells, exact.scanned_cells);
+        assert!((previous.clear_projected_cells2 - exact.clear_projected_cells2).abs() < 1e-5);
+        assert!((previous.covered_projected_cells2 - exact.covered_projected_cells2).abs() < 1e-5);
+        assert!(exact.mesh.vertices.len() <= previous.mesh.vertices.len());
+        assert!(exact.mesh.indices.len() <= previous.mesh.indices.len());
+        assert!(exact.max_simplified_center_error_m <= MAX_SIMPLIFIED_CENTER_ERROR_M);
+        assert!(exact.max_simplified_normal_error <= MAX_SIMPLIFIED_NORMAL_ERROR);
+        println!("GLOBAL_BEVEL_PERF strict_vertices={} adaptive_vertices={} strict_triangles={} adaptive_triangles={} strict_quads={} adaptive_quads={} center_error_m={:.8} normal_error={:.8}",
+            previous.mesh.vertices.len(), exact.mesh.vertices.len(),
+            previous.mesh.triangle_count(), exact.mesh.triangle_count(),
+            previous.simplified_positive_quads, exact.simplified_positive_quads,
+            exact.max_simplified_center_error_m, exact.max_simplified_normal_error);
         let points: Vec<_> = exact
             .mesh
             .vertices
@@ -3629,8 +3910,8 @@ mod tests {
                         .iter()
                         .map(|p| p.distance(center) * RADIUS)
                         .fold(0., f64::max)
-                        * 2.
-                        + round::R;
+                        + round::R
+                        + 1e-8;
                     let brute = field
                         .lowers
                         .iter()
