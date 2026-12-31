@@ -221,6 +221,45 @@ pub(crate) fn prepare(
 }
 fn prepare_on_frame(t:&ForestTerrain,f:BuildingFrame,plan_bytes:Vec<u8>,original:&StationPhysicalGeometry,r:&FoundationReference)->Result<StationFoundationPlan,String>{
     let wing=original.wing();
+    let c=build_on_frame(t,f,wing,&original.solids,&original.neutral_contacts,r)?;
+    Ok(StationFoundationPlan{wing,lift_m:c.lift_m,parts:c.parts,ramp_warps:c.ramp_warps,adjusted_markers:c.adjusted_markers,
+      physical_solids:c.physical_solids,neutral_contacts:c.neutral_contacts,plan:plan_bytes,source:original.source(),frame:f,
+      original_solids:original.solids.clone(),original_neutral:original.neutral_contacts.clone()})
+}
+/// The detached algorithm has no publication identity, asset pin, neutral scene
+/// owner or paid station state. Native authenticated preparation wraps this
+/// same result in the actual original/selection witness; site selection drops it.
+struct FoundationGeometry{
+    lift_m:f64,parts:Vec<FoundationPart>,ramp_warps:Vec<WorkshopRampWarp>,
+    adjusted_markers:BTreeMap<String,DVec3>,physical_solids:Vec<StationContactSolid>,neutral_contacts:Vec<StationContactSolid>,
+}
+/// Explicit planning-only V2 eligibility for original pinned authoring COLs and
+/// reference data. Caller must obtain these from the actual original authoring
+/// record; this API cannot construct StationPhysicalGeometry, a source token or
+/// publishable plan and never bypasses later native GLB/neutral/receipt proof.
+pub(crate) fn probe_foundation_site(
+    t:&ForestTerrain,f:BuildingFrame,wing:NormalStationWing,original:&[StationContactSolid],r:&FoundationReference,
+)->Result<(),String>{
+    if t.selected_planet_recipe().is_none_or(|recipe|recipe.version()!=2){return Err("foundation site probe requires selected V2 terrain".into());}
+    let required:&[&str]=match wing{
+      NormalStationWing::Workshop=>&["COL_Deck","COL_Ramp","COL_Roof","COL_Workbench","COL_Post_0","COL_Post_1","COL_Post_2","COL_Post_3"],
+      NormalStationWing::Hangar=>&["COL_Roof","COL_Post_0","COL_Post_1","COL_Post_2","COL_Post_3","COL_Post_4","COL_Post_5","COL_Post_6","COL_Post_7"],
+    };
+    if original.len()!=required.len()||required.iter().any(|name|original.iter().filter(|s|s.name==*name).count()!=1)||
+       r.markers.len()!=if wing==NormalStationWing::Workshop{38}else{61}||
+       r.markers.values().any(|p|!p.is_finite()||p.abs().max_element()>100.)||
+       r.zones.values().any(|(a,b)|!a.is_finite()||!b.is_finite()||!a.cmple(*b).all()||a.abs().max(b.abs()).max_element()>100.){
+      return Err("incomplete original authoring site probe".into());
+    }
+    let(mut a,mut b)=original.iter().map(|s|(s.min,s.max)).chain(r.zones.iter().filter(|(k,_)|k.as_str()!="Zone_Join").map(|(_,b)|*b))
+      .fold((DVec3::splat(f64::INFINITY),DVec3::splat(f64::NEG_INFINITY)),|(lo,hi),(a,b)|(lo.min(a),hi.max(b)));
+    if (a.x+b.x)<0.{b.x=b.x.min(-6.7);}else{a.x=a.x.max(6.7);}
+    if (a,b)!=r.ground_bounds{return Err("foreign original authoring frost footprint".into());}
+    let _=build_on_frame(t,f,wing,original,&[],r)?;
+    Ok(())
+}
+fn build_on_frame(t:&ForestTerrain,f:BuildingFrame,wing:NormalStationWing,original_solids:&[StationContactSolid],
+    original_neutral:&[StationContactSolid],r:&FoundationReference)->Result<FoundationGeometry,String>{
     let footprint=Rect::from_bounds(r.ground_bounds.0,r.ground_bounds.1)?;
     let global=measured(t,f,footprint,14.)?;
     let mut parts=Vec::new();let mut warps=Vec::new();
@@ -229,8 +268,8 @@ fn prepare_on_frame(t:&ForestTerrain,f:BuildingFrame,plan_bytes:Vec<u8>,original
     // neutral heights and aircraft clearance relative to new platform.
     let lift=if wing==NormalStationWing::Workshop{0.}else{global[1]+CLEARANCE};
     if !lift.is_finite()||lift.abs()>MAX_FOUNDATION_M{return Err("station lift out of bounded measured site".into());}
-    let mut physical=original.solids.iter().map(|s|translated(s,lift)).collect::<Vec<_>>();
-    let neutral_contacts=original.neutral_contacts.iter().map(|s|translated(s,lift)).collect::<Vec<_>>();
+    let mut physical=original_solids.iter().map(|s|translated(s,lift)).collect::<Vec<_>>();
+    let neutral_contacts=original_neutral.iter().map(|s|translated(s,lift)).collect::<Vec<_>>();
     let mut adjusted=r.markers.iter().map(|(k,p)|(k.clone(),*p+DVec3::Y*lift)).collect::<BTreeMap<_,_>>();
     let post_count=if wing==NormalStationWing::Workshop{4}else{8};
     if r.markers.keys().filter(|n|n.starts_with("Post_Foot_")).count()!=post_count{return Err("missing actual station foot markers".into());}
@@ -342,8 +381,7 @@ fn prepare_on_frame(t:&ForestTerrain,f:BuildingFrame,plan_bytes:Vec<u8>,original
         return Err("adaptive station generated support exceeds canonical frost footprint".into());
     }
     physical.extend(parts.iter().map(|p|p.solid.clone()));
-    Ok(StationFoundationPlan{wing,lift_m:lift,parts,ramp_warps:warps,adjusted_markers:adjusted,physical_solids:physical,neutral_contacts,
-      plan:plan_bytes,source:original.source(),frame:f,original_solids:original.solids.clone(),original_neutral:original.neutral_contacts.clone()})
+    Ok(FoundationGeometry{lift_m:lift,parts,ramp_warps:warps,adjusted_markers:adjusted,physical_solids:physical,neutral_contacts})
 }
 
 #[cfg(test)]
@@ -383,6 +421,7 @@ mod tests{
            up:DVec3::new(0.8558692284606171,-0.2412431411596232,-0.457481814521262),
            back:DVec3::new(-0.1491293798169051,-0.9620914490332548,0.22834288202726483)};
         let (g,r)=fixture("models/home_base/hangar_right.glb",NormalStationWing::Hangar);
+        assert!(probe_foundation_site(&t,f,g.wing(),&g.solids,&r).is_ok());
         let plan=prepare_on_frame(&t,f,vec![],&g,&r).unwrap();
         assert_eq!(plan,prepare_on_frame(&t,f,vec![],&g,&r).unwrap());
         println!("actual Large hangar lift={} parts={}",plan.lift_m,plan.parts.len());
@@ -413,6 +452,8 @@ mod tests{
            back:DVec3::new(-0.343480631295436,-0.7250539744810025,-0.5969236048391706)};
         for (name,wing) in [("models/home_base/workshop_right.glb",NormalStationWing::Workshop),("models/home_base/hangar_left.glb",NormalStationWing::Hangar)]{
             let (g,r)=fixture(name,wing);
+            assert!(probe_foundation_site(&t,f,wing,&g.solids,&r).is_ok());
+            assert!(probe_foundation_site(&t,f,wing,&g.solids[..g.solids.len()-1],&r).is_err());
             let result=prepare_on_frame(&t,f,vec![],&g,&r);
             println!("{name}: {:?}",result.as_ref().map(|p|(p.lift_m,p.parts.len(),p.ramp_warps.len())));
             let p=result.unwrap();
