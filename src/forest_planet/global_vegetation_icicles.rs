@@ -187,6 +187,8 @@ fn valid_pose(p: DecorBodyPose) -> bool {
         && LocalFrame::from_axes(p.origin, p.x, p.y, p.z).is_ok()
 }
 fn ready_source(world: &World, s: &Source, frame: LocalFrame) -> bool {
+    #[cfg(all(feature="perf-chrome-trace", not(feature="shipping")))]
+    let _ready_span = bevy::log::info_span!("forest_vegetation_icicle_ready_source").entered();
     let Some(meshes) = world.get_resource::<Assets<Mesh>>() else {
         return false;
     };
@@ -228,6 +230,8 @@ fn ready_source(world: &World, s: &Source, frame: LocalFrame) -> bool {
 }
 fn sources(world: &mut World, frame: LocalFrame, observer: DVec3,
     hd_sources:&mut BTreeMap<(&'static str,u8),AssetId<WorldAsset>>) -> Option<Vec<Source>> {
+    #[cfg(all(feature="perf-chrome-trace", not(feature="shipping")))]
+    let _sources_span = bevy::log::info_span!("forest_vegetation_icicle_sources").entered();
     let mut q = world.query::<(Entity, &DecorScene, &ChildOf, &Name)>();
     let mut all = Vec::new();
     // Query only once, borrow the Name in-place, and filter before creating a
@@ -412,6 +416,8 @@ fn hide_ice(world:&mut World,ice:&Ice)->bool {
     true
 }
 fn publish(world: &mut World, source: &Source, ice: &Ice, frame: LocalFrame) -> bool {
+    #[cfg(all(feature="perf-chrome-trace", not(feature="shipping")))]
+    let _publish_span = bevy::log::info_span!("forest_vegetation_icicle_publish").entered();
     if source.mask&(1<<ice.model.index)==0 || (source.hd&&!ice.confirmed){return hide_ice(world,ice);}
     if world.get_entity(ice.entity).is_err() {
         return false;
@@ -552,6 +558,8 @@ impl GlobalVegetationIcicles {
         observer_body: DVec3,
         dt_s: f32,
     ) -> IcicleStats {
+        #[cfg(all(feature="perf-chrome-trace", not(feature="shipping")))]
+        let _sync_span = bevy::log::info_span!("forest_vegetation_icicle_sync").entered();
         let mut stats = IcicleStats::default();
         let bank=world.get_resource::<VerifiedOwnerTreeBank>().map(|b|b.profile_tag());
         if self.bank_identity!=bank{self.clear(world);self.bank_identity=bank;}

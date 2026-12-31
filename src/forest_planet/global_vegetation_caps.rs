@@ -18,7 +18,7 @@ use bevy::{
     camera::primitives::Aabb,
     light::NotShadowCaster,
     math::{Affine3A, DVec3},
-    mesh::Indices,
+    mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
 };
 use geometry::{Face, Surface};
@@ -32,11 +32,13 @@ const MAX_SOURCE_INDICES: usize = 786_432;
 const MAX_VERTICES: usize = 900_000;
 const MAX_CAP_VERTICES: usize = 80_000;
 const FRAME_BUILD_WORK: usize = 16;
-// One exclusive sync call only. Limits bound *retained capacity*, not the
-// output: a full cache simply executes the same original extraction again.
-const MAX_EXPOSURE_CACHE_ENTRIES: usize = FRAME_BUILD_WORK;
-const MAX_EXPOSURE_CACHE_FACES: usize = 120_000;
-const MAX_EXPOSURE_CACHE_PRIMITIVES: usize = 2048;
+// Only unscaled source exposure is retained. The bound includes exact original
+// extraction-input snapshots, retained face-vector capacities and key rows.
+// A source exceeding a bound still runs unchanged, without caching.
+const MAX_EXPOSURE_CACHE_ENTRIES: usize = 64;
+const MAX_EXPOSURE_CACHE_FACES: usize = 240_000;
+const MAX_EXPOSURE_CACHE_PRIMITIVES: usize = 4096;
+const MAX_EXPOSURE_CACHE_WORDS: usize = 4_000_000;
 const FRAME_ANIMATION_VERTICES: usize = 160_000;
 const LOD_WORK: [usize; 3] = [8, 3, 1];
 const THAW_SECONDS: f32 = 0.34;
@@ -109,6 +111,7 @@ pub struct GlobalVegetationCaps {
     elapsed: f32,
     retry: BTreeMap<Entity, u64>,
     frame_index: u64,
+    exposure_cache: ExposureCache,
 }
 #[derive(Default, Debug, Clone, Copy)]
 pub struct CapStats {
@@ -141,6 +144,8 @@ fn visible(world: &World, e: Entity) -> bool {
             .is_some_and(|v| !v.get())
 }
 fn sources(world: &mut World, observer: DVec3) -> Result<Vec<Source>, BuildError> {
+    #[cfg(all(feature="perf-chrome-trace", not(feature="shipping")))]
+    let _source_span = bevy::log::info_span!("forest_vegetation_cap_sources").entered();
     let mut q = world.query::<(Entity, &DecorScene, &ChildOf, &Name)>();
     let mut result = Vec::new();
     // No intermediate vector or name copies for unrelated/inactive scenes.
@@ -239,11 +244,69 @@ impl ExposureKey {
             depth: style.depth.to_bits(), primitives }
     }
 }
+// Exact inputs to geometry::extract, not an asset event or probabilistic
+// digest. An in-place Mesh modification can occur before AssetEvent delivery.
+// Compare current bytes at every reuse, including float signed zero/NaN bits.
+// UVs, colors, normals and material are not read by geometry::extract.
+enum MeshSnapshot {
+    Empty, // non-triangle or unsupported/missing position format contributes none
+    Triangles { positions: Box<[[u32;3]]>, indices: IndexSnapshot },
+}
+enum IndexSnapshot { Implicit, U16(Box<[u16]>), U32(Box<[u32]>) }
+impl MeshSnapshot {
+    fn positions(mesh: &Mesh) -> Option<&[[f32;3]]> {
+        if mesh.primitive_topology() != PrimitiveTopology::TriangleList { return None; }
+        match mesh.attribute(Mesh::ATTRIBUTE_POSITION) {
+            Some(VertexAttributeValues::Float32x3(p)) => Some(p),
+            _ => None,
+        }
+    }
+    // Conservative 32-bit-word count even for u16 indices. Boxed slices have
+    // exact lengths; no hidden Vec spare capacity for source input payloads.
+    fn words(mesh: &Mesh) -> usize {
+        Self::positions(mesh).map_or(0, |p| p.len().saturating_mul(3)
+            .saturating_add(mesh.indices().map_or(0, Indices::len)))
+    }
+    fn capture(mesh: &Mesh) -> Self {
+        let Some(p) = Self::positions(mesh) else { return Self::Empty; };
+        let positions = p.iter().map(|p| p.map(f32::to_bits)).collect::<Vec<_>>().into_boxed_slice();
+        let indices = match mesh.indices() {
+            None => IndexSnapshot::Implicit,
+            Some(Indices::U16(i)) => IndexSnapshot::U16(i.clone().into_boxed_slice()),
+            Some(Indices::U32(i)) => IndexSnapshot::U32(i.clone().into_boxed_slice()),
+        };
+        Self::Triangles { positions, indices }
+    }
+    fn matches(&self, mesh: &Mesh) -> bool {
+        match (self, Self::positions(mesh)) {
+            (Self::Empty, None) => true,
+            (Self::Triangles { positions, indices }, Some(current)) => {
+                positions.len() == current.len() && positions.iter().zip(current)
+                    .all(|(a,b)| *a == b.map(f32::to_bits))
+                    && match (indices, mesh.indices()) {
+                        (IndexSnapshot::Implicit, None) => true,
+                        (IndexSnapshot::U16(a), Some(Indices::U16(b))) => a.as_ref() == b.as_slice(),
+                        (IndexSnapshot::U32(a), Some(Indices::U32(b))) => a.as_ref() == b.as_slice(),
+                        _ => false,
+                    }
+            }
+            _ => false,
+        }
+    }
+}
+struct ExposureEntry {
+    faces: Vec<(Face, f32)>,
+    meshes: Box<[MeshSnapshot]>,
+    words: usize,
+    last_used: u64,
+}
 struct ExposureCache {
-    entries: HashMap<ExposureKey, Vec<(Face, f32)>>,
+    entries: HashMap<ExposureKey, ExposureEntry>,
     retained_faces: usize,
     retained_primitives: usize,
+    retained_words: usize,
     max_faces: usize,
+    clock: u64,
     hits: usize,
     misses: usize,
     bypassed: usize,
@@ -256,28 +319,63 @@ impl Default for ExposureCache {
 impl ExposureCache {
     fn new(max_faces: usize) -> Self {
         Self { entries: HashMap::new(), retained_faces: 0, retained_primitives: 0,
-            max_faces, hits: 0, misses: 0, bypassed: 0 }
+            retained_words: 0, max_faces, clock: 0, hits: 0, misses: 0, bypassed: 0 }
     }
-    fn read<'a>(&'a mut self, key: ExposureKey,
-        build: impl FnOnce() -> Vec<(Face, f32)>) -> Cow<'a, [(Face, f32)]> {
-        if self.entries.contains_key(&key) {
-            self.hits += 1;
-            return Cow::Borrowed(self.entries.get(&key).expect("checked exposure key"));
+    fn begin_sync(&mut self) {
+        self.hits = 0;
+        self.misses = 0;
+        self.bypassed = 0;
+    }
+    fn remove(&mut self, key: &ExposureKey) {
+        if let Some((key, entry)) = self.entries.remove_entry(key) {
+            self.retained_faces -= entry.faces.capacity();
+            self.retained_primitives -= key.primitives.capacity();
+            self.retained_words -= entry.words;
         }
+    }
+    fn read<'a>(&'a mut self, key: ExposureKey, inputs: &[(&Mesh, Affine3A)],
+        build: impl FnOnce() -> Vec<(Face, f32)>) -> Cow<'a, [(Face, f32)]> {
+        self.clock = self.clock.saturating_add(1);
+        let exact = self.entries.get(&key).is_some_and(|entry| {
+            entry.meshes.len() == inputs.len() && entry.meshes.iter().zip(inputs)
+                .all(|(snapshot, (mesh, _))| snapshot.matches(mesh))
+        });
+        if exact {
+            self.hits += 1;
+            let entry = self.entries.get_mut(&key).expect("validated exposure key");
+            entry.last_used = self.clock;
+            return Cow::Borrowed(&entry.faces);
+        }
+        // Same handle, new source bytes: invalidate first, never return stale
+        // geometry. Current immutable mesh borrows remain valid for this call.
+        self.remove(&key);
         self.misses += 1;
         let exposed = build();
         let faces = exposed.capacity();
         let primitives = key.primitives.capacity();
-        if self.entries.len() >= MAX_EXPOSURE_CACHE_ENTRIES
-            || faces > self.max_faces.saturating_sub(self.retained_faces)
-            || primitives > MAX_EXPOSURE_CACHE_PRIMITIVES.saturating_sub(self.retained_primitives)
-        {
+        let words = inputs.iter().fold(0usize, |n,(mesh,_)| n.saturating_add(MeshSnapshot::words(mesh)));
+        if faces > self.max_faces || primitives > MAX_EXPOSURE_CACHE_PRIMITIVES
+            || words > MAX_EXPOSURE_CACHE_WORDS {
             self.bypassed += 1;
             return Cow::Owned(exposed);
         }
+        // LRU is bounded by 64 rows and only traversed on a cache miss. Cache
+        // eviction can affect cost, never order or geometry of source faces.
+        while self.entries.len() >= MAX_EXPOSURE_CACHE_ENTRIES
+            || faces > self.max_faces.saturating_sub(self.retained_faces)
+            || primitives > MAX_EXPOSURE_CACHE_PRIMITIVES.saturating_sub(self.retained_primitives)
+            || words > MAX_EXPOSURE_CACHE_WORDS.saturating_sub(self.retained_words) {
+            let Some(victim) = self.entries.iter().min_by_key(|(_, entry)| entry.last_used)
+                .map(|(key,_)| key.clone()) else { break; };
+            self.remove(&victim);
+        }
+        let meshes = inputs.iter().map(|(mesh,_)| MeshSnapshot::capture(mesh)).collect::<Vec<_>>().into_boxed_slice();
         self.retained_faces += faces;
         self.retained_primitives += primitives;
-        Cow::Borrowed(self.entries.entry(key).or_insert(exposed))
+        self.retained_words += words;
+        Cow::Borrowed(&self.entries.entry(key).or_insert(ExposureEntry {
+            faces: exposed, meshes, words, last_used: self.clock,
+        }).faces)
     }
 }
 fn derive(
@@ -287,6 +385,8 @@ fn derive(
     allowance: usize,
     cache: &mut ExposureCache,
 ) -> Result<Surface, BuildError> {
+    #[cfg(all(feature="perf-chrome-trace", not(feature="shipping")))]
+    let _derive_span = bevy::log::info_span!("forest_vegetation_cap_derive").entered();
     let path = world.get::<Name>(source.scene).ok_or(BuildError::Pending)?.as_str();
     let tree = path.contains("/trees/") || path.contains("/conifers/");
     let authored_style = geometry::style(path, tree, source.level());
@@ -343,16 +443,21 @@ fn derive(
         return Err(BuildError::Pending);
     }
     let key = ExposureKey::new(source.level(), authored_style, primitives);
-    // Source mesh assets are borrowed immutably here. The cache exists only
-    // inside this exclusive call (the only mesh writes are the separately
-    // owned generated cap assets), never across Bevy frames or source edits.
-    let exposed = cache.read(key, || {
+    // Cache only original source exposure. Always validate current Mesh
+    // bytes and source pose; no asset notification or frost state is cached.
+    #[cfg(all(feature="perf-chrome-trace", not(feature="shipping")))]
+    let exposure_span = bevy::log::info_span!("forest_vegetation_cap_source_exposure").entered();
+    let exposed = cache.read(key, &inputs, || {
         let mut faces = Vec::<Face>::new();
-        for (mesh, relative) in inputs {
+        for &(mesh, relative) in &inputs {
             geometry::extract(mesh, &relative, st, &mut faces);
         }
         geometry::exposed_faces(faces, st)
     });
+    #[cfg(all(feature="perf-chrome-trace", not(feature="shipping")))]
+    drop(exposure_span);
+    #[cfg(all(feature="perf-chrome-trace", not(feature="shipping")))]
+    let _instance_span = bevy::log::info_span!("forest_vegetation_cap_instance_surface").entered();
     // Stable object-oriented metre space; origin and planet frame no longer
     // influence drift, tessellation or mark radius. Same shared geometry.
     let at = GlobalTransform::from(Transform::from_scale(source.pose.scale));
@@ -485,6 +590,7 @@ impl GlobalVegetationCaps {
             &&world.get::<InheritedVisibility>(cap.entity).is_some_and(|v|!v.get())
     }
     pub fn clear(&mut self, world: &mut World) {
+        self.exposure_cache = ExposureCache::default();
         let ids = self.caps.keys().copied().collect::<Vec<_>>();
         for id in ids {
             self.remove(world, id);
@@ -525,6 +631,8 @@ impl GlobalVegetationCaps {
         dt_s: f32,
         material: &Handle<StandardMaterial>,
     ) -> CapStats {
+        #[cfg(all(feature="perf-chrome-trace", not(feature="shipping")))]
+        let _sync_span = bevy::log::info_span!("forest_vegetation_cap_sync").entered();
         let mut stats = CapStats::default();
         let Some(stamp) = marks.presentation_stamp() else {
             self.clear(world);
@@ -597,9 +705,9 @@ impl GlobalVegetationCaps {
             .sum::<usize>();
         let mut build_work = 0;
         let mut update_work = 0;
-        // Bounded scratch for this one synchronous publication call. Never
-        // retain a cache entry across frames, asset regeneration or reload.
-        let mut exposure_cache = ExposureCache::default();
+        // Persist only content-validated original exposure. Stats are per-call,
+        // and all per-instance marks, ownership and generated geometry stay live.
+        self.exposure_cache.begin_sync();
         self.elapsed += dt_s.min(0.1);
         let step = self.elapsed >= RATE;
         let dt = self.elapsed;
@@ -700,7 +808,7 @@ impl GlobalVegetationCaps {
             }
             // Every attempted asset consumes its LOD cost, even if pending.
             build_work += cost;
-            let mut s = match derive(world, &source, frame, MAX_VERTICES - vertices, &mut exposure_cache) {
+            let mut s = match derive(world, &source, frame, MAX_VERTICES - vertices, &mut self.exposure_cache) {
                 Ok(s) => s,
                 Err(BuildError::Empty) => {
                     self.empty.insert(id, source.scene);
@@ -780,9 +888,9 @@ impl GlobalVegetationCaps {
         stats.vertices = vertices;
         stats.replacement_pending = self.replacement_waiting.len();
         stats.refinement_pending = self.caps.values().filter(|c| c.refine_pending).count();
-        stats.source_cache_hits = exposure_cache.hits;
-        stats.source_cache_misses = exposure_cache.misses;
-        stats.source_cache_bypassed = exposure_cache.bypassed;
+        stats.source_cache_hits = self.exposure_cache.hits;
+        stats.source_cache_misses = self.exposure_cache.misses;
+        stats.source_cache_bypassed = self.exposure_cache.bypassed;
         stats
     }
 }
@@ -829,7 +937,7 @@ mod performance_tests {
         let builds = Cell::new(0);
         let mut cache = ExposureCache::default();
         for scale in [0.8, 1.0, 1.25] {
-            let result = cache.read(key(), || { builds.set(builds.get() + 1); uncached() });
+            let result = cache.read(key(), &[(mesh, relative)], || { builds.set(builds.get() + 1); uncached() });
             assert_eq!(result.len(), expected.len());
             for ((a, da), (b, db)) in result.iter().zip(&expected) {
                 assert_eq!(a.p.map(|p| p.to_array().map(f32::to_bits)), b.p.map(|p| p.to_array().map(f32::to_bits)));
@@ -874,19 +982,74 @@ mod performance_tests {
         let first = ExposurePrimitive::new(handle.id(), relative);
         assert_ne!(ExposureKey::new(0, style, vec![first.clone(), other.clone()]), ExposureKey::new(0, style, vec![other, first]));
         let mut full = ExposureCache::new(1);
-        assert!(matches!(full.read(key(), uncached), Cow::Owned(_)));
-        assert!(matches!(full.read(key(), uncached), Cow::Owned(_)));
+        assert!(matches!(full.read(key(), &[(mesh, relative)], uncached), Cow::Owned(_)));
+        assert!(matches!(full.read(key(), &[(mesh, relative)], uncached), Cow::Owned(_)));
         assert_eq!((full.hits, full.misses, full.bypassed, full.retained_faces), (0, 2, 2, 0));
         let mut bounded = ExposureCache::default();
         for i in 0..=MAX_EXPOSURE_CACHE_ENTRIES {
             let key = ExposureKey::new(0, style, vec![ExposurePrimitive::new(handle.id(),
                 Affine3A::from_translation(Vec3::X * i as f32))]);
-            let result = bounded.read(key, uncached);
+            let result = bounded.read(key, &[(mesh, relative)], uncached);
             assert_eq!(result.len(), expected.len());
-            assert_eq!(matches!(result, Cow::Owned(_)), i == MAX_EXPOSURE_CACHE_ENTRIES);
+            assert!(matches!(result, Cow::Borrowed(_)));
         }
         assert_eq!(bounded.entries.len(), MAX_EXPOSURE_CACHE_ENTRIES);
-        assert_eq!(bounded.bypassed, 1);
+        assert_eq!(bounded.bypassed, 0);
+        assert!(!bounded.entries.contains_key(&key())); // least recently used evicted
+        assert!(bounded.retained_words <= MAX_EXPOSURE_CACHE_WORDS);
+        assert!(bounded.retained_primitives <= MAX_EXPOSURE_CACHE_PRIMITIVES);
+        assert!(bounded.retained_faces <= MAX_EXPOSURE_CACHE_FACES);
+    }
+    #[test]
+    fn cross_frame_source_mutation_never_reuses_stale_exposure() {
+        use bevy::asset::RenderAssetUsages;
+        let mut assets = Assets::<Mesh>::default();
+        let handle = assets.add(Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::MAIN_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.,0.6,0.],[0.,0.6,0.4],[0.4,0.6,0.]])
+            .with_inserted_indices(Indices::U16(vec![0,1,2])));
+        let relative = Affine3A::IDENTITY;
+        let style = geometry::style("forest/nature/trees/broadleaf_canopy_lod0.glb", true, 0);
+        let key = || ExposureKey::new(0, style, vec![ExposurePrimitive::new(handle.id(), relative)]);
+        let extract = |mesh: &Mesh| {
+            let mut faces = Vec::new();
+            geometry::extract(mesh,&relative,style,&mut faces);
+            geometry::exposed_faces(faces,style)
+        };
+        let mut cache = ExposureCache::default();
+        let read = |cache: &mut ExposureCache, assets: &Assets<Mesh>| {
+            cache.begin_sync();
+            let mesh = assets.get(&handle).unwrap();
+            let expected = extract(mesh);
+            let got = cache.read(key(), &[(mesh,relative)], || extract(mesh));
+            assert_eq!(got.len(),expected.len());
+            for ((a,da),(b,db)) in got.iter().zip(&expected) {
+                assert_eq!(a.p.map(|p| p.to_array().map(f32::to_bits)),b.p.map(|p| p.to_array().map(f32::to_bits)));
+                assert_eq!(a.normal.to_array().map(f32::to_bits),b.normal.to_array().map(f32::to_bits));
+                assert_eq!(a.area.to_bits(),b.area.to_bits());
+                assert_eq!(da.to_bits(),db.to_bits());
+            }
+        };
+        read(&mut cache,&assets); assert_eq!((cache.hits,cache.misses),(0,1));
+        read(&mut cache,&assets); assert_eq!((cache.hits,cache.misses),(1,0));
+        // Direct same-handle edit BEFORE any AssetEvent can be delivered.
+        assets.get_mut(&handle).unwrap().insert_attribute(Mesh::ATTRIBUTE_POSITION,
+            vec![[0.,0.7,0.],[0.,0.7,0.4],[0.4,0.7,0.]]);
+        read(&mut cache,&assets); assert_eq!((cache.hits,cache.misses),(0,1));
+        // Unused attributes have no effect on the actual extraction inputs.
+        assets.get_mut(&handle).unwrap().insert_attribute(Mesh::ATTRIBUTE_NORMAL,vec![[0.,1.,0.];3]);
+        read(&mut cache,&assets); assert_eq!((cache.hits,cache.misses),(1,0));
+        assets.get_mut(&handle).unwrap().insert_indices(Indices::U16(vec![0,2,1]));
+        read(&mut cache,&assets); assert_eq!((cache.hits,cache.misses),(0,1));
+        assets.get_mut(&handle).unwrap().insert_indices(Indices::U32(vec![0,1,2]));
+        read(&mut cache,&assets); assert_eq!((cache.hits,cache.misses),(0,1));
+        assets.get_mut(&handle).unwrap().remove_indices();
+        read(&mut cache,&assets); assert_eq!((cache.hits,cache.misses),(0,1));
+        read(&mut cache,&assets); assert_eq!((cache.hits,cache.misses),(1,0));
+        assets.get_mut(&handle).unwrap().remove_attribute(Mesh::ATTRIBUTE_POSITION);
+        read(&mut cache,&assets); assert_eq!((cache.hits,cache.misses),(0,1));
+        read(&mut cache,&assets); assert_eq!((cache.hits,cache.misses),(1,0));
+        assert_eq!(cache.entries.len(),1);
+        assert_eq!(cache.retained_words,0);
     }
     #[test]
     fn same_confirmed_sample_is_reused_across_cap_rim_charts() {
