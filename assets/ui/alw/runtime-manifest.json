@@ -446,6 +446,21 @@
       "sha256": "8472417503275de4eeec91c2c276e00a54af9018b61223c523bf975e953b6759",
       "bytes": 791
     },
+    "assets/ui/alw/icons/raster/atem-192.png": {
+      "git_blob": "aff720abf7388789ae98ef15d39140a3eff9d905",
+      "sha256": "dd28ee6a9ed92f86a944c95812218973774cf9bb70f2d3603e5024b5cf80622b",
+      "bytes": 58960
+    },
+    "assets/ui/alw/icons/raster/atem-64.png": {
+      "git_blob": "9f7a9890a13ec082d11de1d24e6b12951f312fba",
+      "sha256": "ef264ec3b63660769ef0869284decefcc98bf025b37976d5dfd6fb0bc75625ee",
+      "bytes": 8586
+    },
+    "assets/ui/alw/icons/raster/atem-96.png": {
+      "git_blob": "8480caff953277ee08827bd0bf8b2b526bce6724",
+      "sha256": "0bd1adb8e7edacdb4fdb2c2cf771ebeeee1ed71a61bb9fee3d04e279932f71ff",
+      "bytes": 17427
+    },
     "assets/ui/alw/icons/raster/feuerstock-192.png": {
       "git_blob": "e6b402389ed8e4a505b573a16e6820a721c1ea1f",
       "sha256": "a7d5e561a77f387028d10e17f7ff93ced0a487352d86f1dfd65a1cd7dbb3456d",
