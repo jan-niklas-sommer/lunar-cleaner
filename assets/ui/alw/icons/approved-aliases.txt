@@ -1,2 +1,3 @@
 # Individually approved icon aliases, alias=canonical. Bulk draft is WIP.
-# Jan requested one actual model-referenced icon at a time; no approvals recorded yet.
+# Individually approved: Feuerzeug V2 (exact model-referenced master); all other draft icons remain inactive.
+feuerzeug=feuerzeug

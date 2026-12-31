@@ -446,6 +446,21 @@
       "sha256": "8472417503275de4eeec91c2c276e00a54af9018b61223c523bf975e953b6759",
       "bytes": 791
     },
+    "assets/ui/alw/icons/raster/feuerzeug-192.png": {
+      "git_blob": "f93a072ef02b58b8017f156c5db553858e1ca72b",
+      "sha256": "df3a1ae2d2cceb78df8884d1b5d951cc5619429f3b14ef1f4d79ff4498082555",
+      "bytes": 37020
+    },
+    "assets/ui/alw/icons/raster/feuerzeug-64.png": {
+      "git_blob": "e5f5255231582b4457f3592a96d2bf88d3cb5080",
+      "sha256": "06cc573d8433ebcc0fc89d950f4d611ab2582cffd8d86e87552453430ea9733a",
+      "bytes": 5716
+    },
+    "assets/ui/alw/icons/raster/feuerzeug-96.png": {
+      "git_blob": "1373964a14e479e5d483e368d3f6c611ae21219c",
+      "sha256": "4d90212720ee6eba8a1ab4de49c1ddcae52abcc19486595750d32cfa7427152e",
+      "bytes": 11249
+    },
     "assets/ui/alw/map_settings/atlas-chart.png": {
       "git_blob": "6cad9e2aba5a500327858a1d9fdc2f438db444de",
       "sha256": "c4cf1880b7f08c2ed2b093c4f86fa84ddcc681ef87aac3555ac8e92a00bf5028",

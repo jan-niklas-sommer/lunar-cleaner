@@ -45,6 +45,37 @@ BRAND_FONT_LICENSES = {
 BRAND_CURSOR_PATHS = frozenset(
     f"assets/ui/alw/cursor/flame-{size}.png" for size in (32, 48, 64)
 )
+BRAND_ICON_ALIASES = BRAND_ROOT + "icons/approved-aliases.txt"
+BRAND_ICON_RASTERS = BRAND_ROOT + "icons/raster/"
+BRAND_ICON_MASTERS = BRAND_ROOT + "icons/masters/"
+ICON_ID = re.compile(r"[a-z0-9][a-z0-9_-]*\Z")
+ICON_SIZES = (64, 96, 192)
+
+
+def approved_icon_rows(inventory, read_source):
+    """Only explicit reviewed aliases may mint packageable icon rasters."""
+    if BRAND_ICON_ALIASES not in inventory:
+        return set()
+    data = read_source(BRAND_ICON_ALIASES)
+    if len(data) > 65536:
+        raise ValueError("Oversized individual icon approval list")
+    aliases = {}
+    for raw in data.decode("utf-8-sig").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("=")
+        if len(parts) != 2:
+            raise ValueError(f"Invalid individual icon approval: {line}")
+        alias, canonical = (p.strip() for p in parts)
+        if not ICON_ID.fullmatch(alias) or not ICON_ID.fullmatch(canonical) or alias in aliases:
+            raise ValueError(f"Invalid or duplicate individual icon approval: {line}")
+        aliases[alias] = canonical
+    masters = {BRAND_ICON_MASTERS + name + ".png" for name in aliases.values()}
+    if not masters <= inventory.keys():
+        raise ValueError("Missing original master for individually approved icon")
+    return {f"{BRAND_ICON_RASTERS}{name}-{size}.png" for name in aliases.values() for size in ICON_SIZES}
+
 
 
 def unique_object(items):
@@ -80,6 +111,10 @@ def load_brand_manifest(inventory, read_source):
                 or not re.fullmatch(r"[0-9a-f]{64}", str(row["sha256"])) or type(row["bytes"]) is not int
                 or not 0 < row["bytes"] <= 16 * 1024 * 1024):
             raise ValueError(f"Missing or altered branded runtime source: {path}")
+    resolved_icons = approved_icon_rows(inventory, read_source)
+    actual_icons = {path for path in rows if path.startswith(BRAND_ICON_RASTERS)}
+    if actual_icons != resolved_icons:
+        raise ValueError("Packaged icons differ from exact individually approved aliases")
     for font, notice in BRAND_FONT_LICENSES.items():
         if font in rows and notice not in inventory:
             raise ValueError(f"Missing original branded font notice: {notice}")

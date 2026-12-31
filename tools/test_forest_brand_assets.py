@@ -7,7 +7,7 @@ import unittest
 from forest_brand_assets import (
     BRAND_MANIFEST, BRAND_NOTICE, BRAND_ART_NOTICE, BRAND_PROFILE, BRAND_ROOT,
     APPROVED_LOGO, RUNTIME_LOGO, LOGO_SHA256, LOGO_BYTES, load_brand_manifest,
-    check_brand_manifest, check_brand_namespace, verify_brand_bytes, BRAND_CATALOG_PORTRAITS, BRAND_FONT_LICENSES, BRAND_CURSOR_PATHS,
+    check_brand_manifest, check_brand_namespace, verify_brand_bytes, BRAND_CATALOG_PORTRAITS, BRAND_FONT_LICENSES, BRAND_CURSOR_PATHS, BRAND_ICON_ALIASES, BRAND_ICON_RASTERS, BRAND_ICON_MASTERS,
 )
 
 
@@ -111,6 +111,30 @@ class BrandAssetsTests(unittest.TestCase):
         rows[cursor_other]=rows[cursor];tree[cursor_other]="a"*40
         with self.assertRaises(ValueError):
             load_brand_manifest(tree,self.read(rows))
+
+    def test_exact_individually_approved_icon_inventory_only(self):
+        tree, rows = self.fixture()
+        tree[BRAND_ICON_ALIASES] = "b"*40
+        master = BRAND_ICON_MASTERS + "feuerzeug.png"
+        tree[master] = "f"*40
+        for size in (64, 96, 192):
+            path = f"{BRAND_ICON_RASTERS}feuerzeug-{size}.png"
+            rows[path]={"git_blob": "e"*40, "sha256":"d"*64,"bytes":42}
+            tree[path]="e"*40
+        def read(path):
+            return b"# actual review\nfeuerzeug=feuerzeug\n" if path == BRAND_ICON_ALIASES else self.read(rows)(path)
+        load_brand_manifest(tree,read)
+        # Rejected extra graphics cannot slip into the runtime manifest.
+        unapproved=BRAND_ICON_RASTERS+"bulk-64.png"
+        rows[unapproved]=rows[f"{BRAND_ICON_RASTERS}feuerzeug-64.png"]
+        tree[unapproved]="e"*40
+        with self.assertRaises(ValueError):
+            load_brand_manifest(tree,read)
+        del rows[unapproved]
+        # An approved alias must provide all three actual raster sizes.
+        del rows[f"{BRAND_ICON_RASTERS}feuerzeug-192.png"]
+        with self.assertRaises(ValueError):
+            load_brand_manifest(tree,read)
 
     def test_image_hash_and_header(self):
         data = b"\x89PNG\r\n\x1a\n" + b"fixture"
