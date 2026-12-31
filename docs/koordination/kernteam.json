@@ -2063,6 +2063,14 @@
       "text": "Lasse 19:46 requests Bevy Chrome Trace profiling queued in next performance block. Actual Bevy 0.20.1 local feature trace_chrome confirmed. Separate opt-in diagnostic profile, no default/shipping overhead. Ticket will be added to E343 plan; no duplicate GPU run.",
       "commit": null,
       "at": "2026-12-31T18:48:11+00:00"
+    },
+    {
+      "id": "kernteam-2a77d6e51483",
+      "to": "doti",
+      "kind": "request",
+      "text": "Current E353 c1b5c983 linked E343. Existing ticket CLI fails before E353 due actual UTF8 mojibake title tokens in E345 E346 E347 E348 E350 E351 E352; E353 own header/link/acyclic graph manually verified. Please normalize only your existing malformed header prefix to actual U+00B7 and any demonstrably encoding-broken contents, keep scope/status, then re-run tickets.py. No external files changed by us.",
+      "commit": null,
+      "at": "2026-12-31T18:52:31+00:00"
     }
   ],
   "claims": [
@@ -2610,16 +2618,16 @@
     },
     {
       "task": "WORLD-VILLAGE-LAYOUT-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/forest_planet/preview_world_placements.rs",
         "src/forest_planet/preview_building_data.rs",
         "src/forest_planet/world_design/village_layout.rs",
         "docs/world-design/village-layout.md"
       ],
-      "note": "95991fd9 pushed, 4/4 direct tests, 23 actual sites 4 homes+service+plaza, 161 verified anchors, V2 marker integration pending",
-      "updated": "2026-12-31T18:42:19+00:00"
+      "note": "Full actual 150 V2 sites revealed 14/750 entry route failures; fix actual placement selection against current 5cm support/step path, no relaxed stair/collision rules",
+      "updated": "2026-12-31T18:52:28+00:00"
     },
     {
       "task": "WORLD-VILLAGE-DECOR-CORE",
@@ -2653,15 +2661,15 @@
     },
     {
       "task": "WORLD-ATLAS-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/world_design.rs",
         "src/forest_planet/global_map_adapter.rs",
         "docs/world-design/atlas-integration.md"
       ],
-      "note": "Integrate all three verified TOML catalogues into immutable existing map constructor and V2 proven marker, source only; map UI Doti reserved",
-      "updated": "2026-12-31T18:43:33+00:00"
+      "note": "3db4e823 pushed 8/8 actual CPU; all 3 embedded V2 real atlas profiles also passed full sphere proof; native UI pending",
+      "updated": "2026-12-31T18:52:26+00:00"
     },
     {
       "task": "WORLD-RECIPE-COMPAT-CORE",
@@ -2930,5 +2938,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T18:48:13+00:00"
+  "reported_at": "2026-12-31T18:52:32+00:00"
 }
