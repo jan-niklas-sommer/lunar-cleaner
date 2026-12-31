@@ -105,6 +105,69 @@ fn nearest_edge(routes: &[Route], p: DVec2, basis: PatchBasis) -> Option<f64> {
     let d = basis.direction(p)?;
     Some(nearest_route(routes, d, basis.radius_m)?.1)
 }
+// Conservative broad phase only. Same dimensionless normalization slack as
+// the existing immutable road cap index. It does not alter edge/width math.
+const SIGN_CAP_PAD: f64 = 2.0e-6;
+#[derive(Clone, Copy)]
+struct SignCap {
+    center: DVec3,
+    reach: f64,
+}
+
+fn sign_caps(routes: &[Route], basis: PatchBasis) -> Option<Vec<SignCap>> {
+    // All nonfinite, long/degenerate arcs, non-orthonormal charts and larger
+    // route sets retain the original full exact min path. The current native
+    // selection has at most 64 roads; no cap is imposed on the old algorithm.
+    let unit = |v:DVec3| v.is_finite() && (v.length_squared()-1.).abs() <= 1e-10;
+    if routes.is_empty() || routes.len()>64 || !(1.0..=1_000_000.0).contains(&basis.radius_m)
+        || ![basis.up,basis.east,basis.south].into_iter().all(unit)
+        || basis.up.dot(basis.east).abs()>1e-10 || basis.up.dot(basis.south).abs()>1e-10
+        || basis.east.dot(basis.south).abs()>1e-10 {
+        return None;
+    }
+    routes.iter().map(|r| {
+        let w = r.road.half_width_m / basis.radius_m;
+        if !unit(r.road.start) || !unit(r.road.end) || !unit(r.tangent)
+            || r.tangent.dot(r.road.start).abs()>1e-10
+            || !(1e-8..=1.5).contains(&r.length) || !w.is_finite() || !(0. ..=1.).contains(&w)
+        { return None; }
+        // The exact station is between the start and end of this minor arc.
+        // On the ideal unit arc its maximum chord to this halfway direction
+        // is 2*sin(length/4). The verified near-unit/orthogonal input and
+        // explicit slack also cover the original foot-vector roundoff.
+        let center=(r.road.start*(r.length*0.5).cos()+r.tangent*(r.length*0.5).sin()).try_normalize()?;
+        // Width is an angular range; chord <= angle. Triangle inequality
+        // safely includes every point that could have a non-positive edge.
+        Some(SignCap{center,reach:2.*(r.length*0.25).sin()+w+SIGN_CAP_PAD})
+    }).collect()
+}
+
+fn crossing_sign_mask(caps: &[SignCap], a: DVec2, b: DVec2, basis: PatchBasis) -> Option<u64> {
+    let center=basis.direction((a+b)*0.5)?;
+    // The inverse gnomonic chart's angular derivative is <=1/R in an
+    // orthonormal chart (already verified); use the FULL edge length, i.e.
+    // twice the farthest coordinate distance to the midpoint, plus slack.
+    // This contains all 14 bisections, not merely their two endpoints.
+    let extra=a.distance(b)/basis.radius_m+SIGN_CAP_PAD;
+    if !extra.is_finite() || caps.len()>64 {return None;}
+    Some(caps.iter().enumerate().fold(0u64,|mask,(i,c)| {
+        if center.distance_squared(c.center) <= (c.reach+extra).powi(2) {mask|(1u64<<i)}else{mask}
+    }))
+}
+
+fn inside_edge(routes: &[Route], p: DVec2, basis: PatchBasis, mask: Option<u64>) -> Option<bool> {
+    let Some(mask) = mask else { return Some(nearest_edge(routes,p,basis)?<=0.); };
+    let q=basis.direction(p)?;
+    if !q.is_finite() || (q.length_squared()-1.).abs()>1e-10 || routes.is_empty() || routes.len()>64 {
+        return Some(nearest_edge(routes,p,basis)?<=0.);
+    }
+    // In the validated finite domain all exact edges are finite. Testing
+    // whether ANY is <=0 is exactly the original minimum's sign (including
+    // both signed zeros). No winner, station or UV changes; these are still
+    // calculated by nearest() using the original total_cmp/tie order.
+    Some(routes.iter().enumerate().any(|(i,r)|mask&(1u64<<i)!=0 && r.edge_station(q,basis.radius_m).0<=0.))
+}
+
 fn xy(g: Grid) -> DVec2 {
     DVec2::new(g.0 as f64, g.1 as f64) * GRID_M
 }
@@ -165,6 +228,7 @@ struct Builder<'a> {
     terrain: &'a ForestTerrain,
     basis: PatchBasis,
     routes: Vec<Route>,
+    sign_caps: Option<Vec<SignCap>>,
     samples: BTreeMap<Grid, RoadPoint>,
     vertices: BTreeMap<VertexKey, Option<u32>>,
     out: RoadGeometry,
@@ -183,6 +247,7 @@ impl Builder<'_> {
         // projected intersections on their shared edge.
         let (a, b) = if a <= b { (a, b) } else { (b, a) };
         let (mut lo, mut hi) = (xy(a), xy(b));
+        let mask=self.sign_caps.as_deref().and_then(|caps|crossing_sign_mask(caps,lo,hi,self.basis));
         // This endpoint was already sampled by the calling triangle. Its
         // retained RoadPoint has exactly the same distance/sign as a new query.
         let inside = self
@@ -193,7 +258,7 @@ impl Builder<'_> {
             <= 0.;
         for _ in 0..CONTOUR_STEPS {
             let mid = (lo + hi) * 0.5;
-            if (nearest_edge(&self.routes, mid, self.basis)? <= 0.) == inside {
+            if inside_edge(&self.routes,mid,self.basis,mask)? == inside {
                 lo = mid;
             } else {
                 hi = mid;
@@ -347,6 +412,7 @@ pub fn build_roads(
     let mut b = Builder {
         terrain,
         basis: local.basis,
+        sign_caps: sign_caps(&routes,local.basis),
         routes,
         samples: BTreeMap::new(),
         vertices: BTreeMap::new(),
@@ -464,6 +530,32 @@ mod tests {
         }
     }
     #[test]
+    fn exact_crossing_cap_sign_matches_full_min_for_real_route_edges() {
+        let terrain=ForestTerrain::new(42,2000.).unwrap();
+        let layout=ForestLayout::new(&terrain,ForestLayoutSettings::default()).unwrap();
+        let home=layout.villages().iter().find(|v|v.is_homebase).unwrap().direction;
+        let basis=PatchBasis::new(home,terrain.radius_m()).unwrap();
+        let patch=project_patch(&layout,&terrain,basis,PatchBounds::symmetric(180.).unwrap()).unwrap();
+        let routes:Vec<_>=patch.roads.iter().map(|r|Route::new(*layout.road_by_id(r.id).unwrap()).unwrap()).collect();
+        let caps=sign_caps(&routes,basis).expect("real bounded road arcs");
+        assert!(!caps.is_empty());
+        for (x,z) in sparse_grid(&patch).unwrap() {
+            for (a,b) in [((x,z),(x+1,z)),((x,z),(x,z+1)),((x+1,z),(x,z+1))] {
+                let (a,b)=(xy(a),xy(b));
+                let mask=crossing_sign_mask(&caps,a,b,basis);
+                for i in [0.,0.125,0.5,0.875,1.] {
+                    let p=a.lerp(b,i);
+                    assert_eq!(inside_edge(&routes,p,basis,mask),nearest_edge(&routes,p,basis).map(|v|v<=0.));
+                }
+            }
+        }
+        let mut bad=basis;bad.east*=0.5;
+        assert!(sign_caps(&routes,bad).is_none());
+        assert_eq!(inside_edge(&routes,DVec2::ZERO,bad,None),nearest_edge(&routes,DVec2::ZERO,bad).map(|v|v<=0.));
+        assert_eq!(inside_edge(&routes,DVec2::splat(f64::NAN),basis,Some(0)),None);
+    }
+
+    #[test]
     fn triangle_center_water_rejects_despite_three_actual_dry_corners() {
         // Construct an isolated real-terrain triangle around a natural local
         // low spot. This is intentionally not a new permitted road/route; it
@@ -504,6 +596,7 @@ mod tests {
                 terrain: &terrain,
                 basis,
                 routes: Vec::new(),
+                sign_caps: None,
                 samples: BTreeMap::new(),
                 vertices: BTreeMap::new(),
                 out: RoadGeometry::default(),
