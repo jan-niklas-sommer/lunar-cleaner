@@ -79,7 +79,7 @@ def raw_frames(path):
             i, elapsed, gap = (int(r[k]) for k in ("frame","elapsed_ns","app_gap_ns"))
             w,h = int(r["width"]),int(r["height"])
             phase, focus, present = r["phase"],r["focused"],r["present_mode"]
-            require(i > 0 and 0 < gap <= elapsed and w > 0 and h > 0 and phase in
+            require(i > 0 and 0 < gap <= elapsed and w >= 0 and h >= 0 and phase in
                     ("menu","loading","play","fatal") and focus in ("true","false") and bool(present),
                     "malformed native timing row")
             if prior:
@@ -99,7 +99,7 @@ def raw_frames(path):
                              width=w,height=h,focused=focus,present_mode=present))
             prior=(i,elapsed)
     require(bool(late), "empty native frame CSV")
-    return dict(scope="raw app Last-to-Last intervals including transitions; loading_after_play is not proven snow refinement; no display FPS",
+    return dict(scope="raw app Last-to-Last intervals including transitions and zero-extent windows; loading_after_play is not proven snow refinement; no display FPS",
                 rows=len(late), observed_play=appeared,
                 groups=[dict(signature=k,metrics=frame_stats(v)) for k,v in groups.items()],
                 runs=[{**{k:v for k,v in r.items() if k!="values"},"metrics":frame_stats(r["values"])} for r in runs],
