@@ -3903,7 +3903,7 @@ fn native_session_input(
         play.jetpack_held=play.jetpack_hold_armed&&held;
     }else{play.revoke_jetpack_input();}
     // One local native door action, never Fleet F or a menu edge.
-    play.door_offer=(edge(A::Interact,&[KeyCode::KeyE])&&look_active||pad.is_some_and(|p|p.interact)&&pilot.captured)
+    play.door_offer=(edge(A::Interact,&[KeyCode::KeyE])&&look_capture_eligible||pad.is_some_and(|p|p.interact)&&pilot.captured)
         &&scene_ready&&!map_blocks&&input.controls_enabled&&!input.shop_open&&input.shop.is_none()&&native_doors::selected_world(&play).is_some();
     // Even while loading, poll the sole session once; no gameplay authority
     // advances without a real current scene and snow presentation.
