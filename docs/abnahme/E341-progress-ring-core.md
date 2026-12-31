@@ -156,3 +156,67 @@ Bevy-0.20.1-Metadata-Typcheck der vollständigen tatsächlichen UI-Systeme und
 ECS-Testsignaturen PASS; Rustfmt und Git-Diff-Prüfung. Keine Cargo-/GPU-
 Ausführung durch dieses Arbeitspaket. Native finale Sichtprüfung/Animation
 und Fallbackprüfung im gemeinsamen Kernteam-Build ausdrücklich offen.
+
+## Dritter Art-Direction-Pass nach echtem 35c2748c-Sichtbild
+
+Referenz: `loading-final-02.png` aus der nativen Medium-Probe
+`autostart-organic-art-v2-medium-35c2748c-20261231-231046596` (wirklich
+angesehen). Dort sind 30°-Öffnung, Rundkappen und großer Planet bereits gut;
+Eiszapfen und Gras saßen aber sichtbar in der Mitte des Rings. Dieser Pass
+korrigiert ausschließlich die Ladebild-Komposition, keine normale UI,
+Weltbereitschaft oder Modelländerung.
+
+- **Schneekappe:** eigenständiger, kleiner 10-Frame-Atlas (1280×512 RGBA8,
+  2.62 MB einmalig) in exakt denselben ursprünglichen Ringkoordinaten.
+  Unregelmäßige, weich beschattete natürliche Schneeverwehungen liegen auf
+  der äußeren/oberen Seite des echten kalten Bogens, inklusive Schneeleiste
+  am gerundeten Startende. Ansatz nur 1,6 Rasterpixel in die bestehende
+  Bogenkante, keine weiße Übermalung der Fortschrittsspur. Sichtbare
+  Winkelgrenzen bleiben 15°–345°, Schneeschicht niemals im Spalt oder vor
+  dem bestätigten Fortschritt. Weicher Übergang von Frost Richtung Grün.
+- **Physisch befestigte Eiszapfen:** Hauptgruppe am mathematisch echten
+  Startkappenmittelpunkt 18,6°, Ansatz an dessen unterem sichtbaren Rand;
+  drei kleinere Gruppen am jeweils berechneten unteren Ring-Silhouettenrand
+  (`y` aus dem inneren Kreisbogen bei gleichem `x`). Spitzen hängen in der
+  Bildschirm-Vertikalen nach unten, nicht radial und nicht auf dem Ring.
+- **Gras:** zehn organische Gruppen mit abgestuften Höhen/Dichten wachsen aus
+  dem realen inneren oberen Rand der unteren Ringschale in den Freiraum.
+  Wurzelkoordinate auf innerem Kreis +1,1 UI-px, mit geometrischer
+  Kompensation der Skalierung/Drehung um den UI-Node-Mittelpunkt; der Ansatz
+  bleibt beim Wachsen wirklich an Ort und Stelle. Blades 12–34 px, dicht und
+  höher im Zentrum, klein und farblich Richtung Herbst auslaufend.
+  Tatsächlicher all-yaw-Audit der 169.703 POSITION-Vertices des unveränderten
+  GLB: vertikale Projektionsgrenzen −179.3003/+173.5737 UI-px bei bestehender
+  Kamera; höchstmögliche untere Globe-Ausdehnung liegt in der mittleren
+  Grasschale etwa 40 px oberhalb der inneren Ringkante. Zentrale Grasgruppe
+  bleibt ebenfalls unter dieser tatsächlichen Grenze.
+- **Herbst:** acht statt drei verschieden große und getönte echte
+  Blattsilhouetten innen/außen am warmen oberen linken Bogen, weiche kleine
+  Schwebebewegung und individualisierte Grunddrehung, auch ohne Bewegung
+  natürlich angeordnet. Keine Überlagerung des oberen Textes. Alle Motive
+  erst nach ihrem bestätigten Winkel/Gate, Rücknahme und Epoch sicher,
+  Ruhemodus statisch; tatsächliche Jahres-/Bogenrichtung unverändert.
+- **Erster Planetframe:** vorhandene 768px Offscreen-Kamera darf bei echt
+  vorhandenem Mesh bereits im ausgeschalteten Ladebild für höchstens 18
+  geeignete Updateframes vorwärmen (danach aus, sofern kein Ladevorgang).
+  Keine zweite Kamera, neue Welt oder Gate-Freigabe/Receipt. Dies adressiert
+  den tatsächlich leeren `loading-final-01.png`-Planetframe, ist aber keine
+  Garantie eines tatsächlich abgeschlossenen GPU-Renderpasses. Falls der
+  erste native Frame dennoch leer bleibt, benötigt der Parent eine enge
+  echte Render-World-Receipt-Seam für genau den Portrait-View/RenderTarget
+  (statt künstlichem Delay oder behaupteter Renderbereitschaft).
+
+**Belege:** 7/7 echte isolierte Rust-Quelltests PASS (0,15 s), inklusive
+Schneekappe außerhalb Ringmitte und Spalt, tatsächliche bestätigte Winkel-
+Grenzen, physische Tip-/Gras-Wurzelkoordinaten und echte GLB-Freiraumprüfung,
+18-Frame-Vorwärmegrenze, alte Raster-/Gate-/Rollbacks. Komplettes tatsächliches
+Child-/System-/ECS-Test-Metadata-Typchecking gegen vorhandenes Bevy 0.20.1
+PASS, Rustfmt und Git-Diff-Prüfung. Zusätzlich tatsächliche CPU-Vorschauraster
+1200×1100 ausschließlich aus denselben Produktions-Ring-/Schnee-/Natur-
+Rasterfunktionen, Positionen, statischen Bewegungswurzeln und dunklem
+Backdrop gerendert und visuell angesehen: weich geformte Schneeleiste sitzt
+sichtbar auf dem Außenbogen, erste Eiszapfen hängen am offenen Startende,
+Gras steht in der inneren Schale, Blätter schweben beidseitig des warmen
+Bogens. Datei lokal `e341-art-direction-ring-preview.png`, ausdrücklich
+Ring-Only-CPU-Artbeleg, keine native Spielszene. Neue native Bild-/Animation-
+und erster Planetframe-Abnahme bleibt beim gemeinsamen Kernteam-Build.

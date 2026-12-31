@@ -102,16 +102,16 @@ const ARC_SWEEP: f32 = 330. * std::f32::consts::PI / 180.;
 
 // The cap centers are inset from the requested angular bounds so the rounded
 // stroke itself, rather than its center line, defines the exact 15°/345° gap.
-fn arc_coverage(angle: f32, radius: f32, portion: f32) -> f32 {
+fn arc_center_distance(angle: f32, radius: f32, portion: f32) -> f32 {
     if portion <= 0. {
-        return 0.;
+        return f32::INFINITY;
     }
     let end = ARC_START + ARC_SWEEP * portion.min(1.);
     let inset = (RING_HALF_WIDTH / RING_RADIUS).asin();
     let lo = ARC_START + inset;
     let hi = end - inset;
     if hi < lo {
-        return 0.;
+        return f32::INFINITY;
     } // first visible discrete step is wider than two caps
     let distance = if (lo..=hi).contains(&angle) {
         (radius - RING_RADIUS).abs()
@@ -124,7 +124,11 @@ fn arc_coverage(angle: f32, radius: f32, portion: f32) -> f32 {
         };
         d(lo).min(d(hi))
     };
-    (RING_HALF_WIDTH - distance + 0.5).clamp(0., 1.)
+    distance
+}
+
+fn arc_coverage(angle: f32, radius: f32, portion: f32) -> f32 {
+    (RING_HALF_WIDTH - arc_center_distance(angle, radius, portion) + 0.5).clamp(0., 1.)
 }
 
 #[derive(Clone, Copy)]
@@ -211,11 +215,98 @@ fn ring_atlas() -> Image {
     atlas
 }
 
+// Cold arc snow rests on the actual exterior edge, not within the progress
+// ribbon. The small crop is in the SAME 448px ring coordinates; extending it
+// does not change the ring radius or the approved globe placement.
+const SNOW_TILE: usize = 256;
+const SNOW_ORIGIN_Y: f32 = -250.;
+const SNOW_MAX_STEP: usize = 9;
+const SNOW_COLUMNS: usize = 5;
+const SNOW_WIDTH: usize = SNOW_TILE * SNOW_COLUMNS;
+const SNOW_HEIGHT: usize = SNOW_TILE * 2;
+fn snow_frame(step: usize) -> Rect {
+    let i = step.min(SNOW_MAX_STEP);
+    let x = (i % SNOW_COLUMNS * SNOW_TILE) as f32;
+    let y = (i / SNOW_COLUMNS * SNOW_TILE) as f32;
+    Rect::new(x, y, x + SNOW_TILE as f32, y + SNOW_TILE as f32)
+}
+fn snow_pixel(x: f32, y: f32, step: usize) -> [u8; 4] {
+    if step == 0 {
+        return [0; 4];
+    }
+    let radius = x.hypot(y);
+    let angle = x.atan2(-y).rem_euclid(std::f32::consts::TAU);
+    let end = ARC_START + ARC_SWEEP * (step.min(SNOW_MAX_STEP) as f32 / RING_STEPS as f32);
+    let degrees = angle.to_degrees();
+    // Real visible angular envelope and soft frost-to-green transition.
+    let fade = 1. - smooth((degrees - 66.) / 24.);
+    if radius < RING_RADIUS || fade <= 0. || angle < ARC_START || angle > end {
+        return [0; 4];
+    }
+    let d = arc_center_distance(
+        angle,
+        radius,
+        step.min(SNOW_MAX_STEP) as f32 / RING_STEPS as f32,
+    );
+    // Rounded softly varied drifts, not a second flat white ring. The largest
+    // cap is on the snowy 15° start ledge and thins down the cold quadrant.
+    let drift = 7.6 + 2.7 * (angle * 19. + 0.7).sin() + 1.4 * (angle * 44. + 1.2).sin();
+    let height = (drift + 3.0 * (1. - smooth((degrees - 18.) / 13.))).max(2.) * fade;
+    let outer = RING_HALF_WIDTH + height;
+    let inner = RING_HALF_WIDTH - 1.6 * fade;
+    let angular = ((angle - ARC_START).min(end - angle) * radius + 0.5).clamp(0., 1.);
+    let mask = (d - inner + 0.5).clamp(0., 1.) * (outer - d + 0.5).clamp(0., 1.) * angular * fade;
+    if mask <= 0. {
+        return [0; 4];
+    }
+    let crown = smooth((d - inner) / (height + 1.6).max(0.1));
+    let base = mix_rgb([126., 181., 207.], [246., 249., 248.], crown);
+    let soft = 0.035 * (angle * 31. + d * 0.42).sin();
+    let rgb = mix_rgb(base, [218., 238., 244.], (0.11 + soft).clamp(0., 1.));
+    [
+        rgb[0].round() as u8,
+        rgb[1].round() as u8,
+        rgb[2].round() as u8,
+        (mask * 255.).round() as u8,
+    ]
+}
+fn snow_atlas_pixels() -> Vec<u8> {
+    let mut pixels = vec![0; SNOW_WIDTH * SNOW_HEIGHT * 4];
+    for step in 1..=SNOW_MAX_STEP {
+        for y in 0..SNOW_TILE {
+            for x in 0..SNOW_TILE {
+                let rgba = snow_pixel(x as f32 + 0.5, SNOW_ORIGIN_Y + y as f32 + 0.5, step);
+                let xx = step % SNOW_COLUMNS * SNOW_TILE + x;
+                let yy = step / SNOW_COLUMNS * SNOW_TILE + y;
+                let i = (yy * SNOW_WIDTH + xx) * 4;
+                pixels[i..i + 4].copy_from_slice(&rgba);
+            }
+        }
+    }
+    pixels
+}
+fn snow_atlas() -> Image {
+    let mut image = Image::new(
+        Extent3d {
+            width: SNOW_WIDTH as u32,
+            height: SNOW_HEIGHT as u32,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        snow_atlas_pixels(),
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    image.sampler = ImageSampler::linear();
+    image
+}
+
 // Small independent, shaded alpha silhouettes, not marks on the progress
 // texture. They are composited as foreground UI objects at actual arc roots.
 const NATURE_SIZE: usize = 80;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NatureKind {
+    Snow,
     Ice,
     Grass,
     Leaf,
@@ -226,6 +317,8 @@ pub(super) struct NatureDecoration {
     after: usize,
     phase: f32,
     height: f32,
+    tilt: f32,
+    tint: Color,
 }
 #[derive(Default)]
 pub(super) struct NatureMotion {
@@ -266,6 +359,7 @@ fn over(pixel: &mut [f32; 4], rgb: [f32; 3], alpha: f32) {
 fn nature_pixel(kind: NatureKind, x: f32, y: f32) -> [u8; 4] {
     let mut p = [0.; 4];
     match kind {
+        NatureKind::Snow => {} // Snow uses the separate cold-arc atlas.
         NatureKind::Ice => {
             // Frost clings to the upper rim; the irregular, faceted icicles
             // have individually varying widths, lengths and bright edges.
@@ -450,43 +544,182 @@ fn nature_image(kind: NatureKind) -> Image {
 fn decor_step(degrees: f32) -> usize {
     (((degrees - 15.) / 330.).clamp(0., 1.) * RING_STEPS as f32).ceil() as usize
 }
+const RING_UI_RADIUS: f32 = RING_RADIUS * RING_UI_SIZE / RING_SIZE as f32;
+const RING_UI_HALF: f32 = RING_HALF_WIDTH * RING_UI_SIZE / RING_SIZE as f32;
 fn ring_root(degrees: f32, offset: f32) -> (f32, f32) {
     let a = degrees.to_radians();
-    let r = RING_RADIUS * RING_UI_SIZE / RING_SIZE as f32 + offset;
+    let r = RING_UI_RADIUS + offset;
     (CENTER_X + r * a.sin(), CENTER_Y - r * a.cos())
+}
+// Start cap underside is its actual circular lower silhouette, not the
+// radial exterior of the ribbon. Other icicles attach to the true inner
+// boundary at the same x and descend in SCREEN gravity coordinates.
+fn ice_root(degrees: f32, start_cap: bool) -> (f32, f32) {
+    let (x, y) = ring_root(degrees, 0.);
+    if start_cap {
+        return (x, y + RING_UI_HALF - 2.);
+    }
+    let dx = x - CENTER_X;
+    let inner = RING_UI_RADIUS - RING_UI_HALF;
+    (x, CENTER_Y - (inner * inner - dx * dx).max(0.).sqrt() - 1.6)
+}
+fn grass_root(degrees: f32) -> (f32, f32) {
+    ring_root(degrees, -RING_UI_HALF + 1.1)
+}
+#[derive(Clone, Copy)]
+struct NaturePlacement {
+    kind: NatureKind,
+    degree: f32,
+    offset: f32,
+    width: f32,
+    height: f32,
+    phase: f32,
+    tilt: f32,
+    tint: [u8; 3],
+    tip: bool,
+}
+// Dense short blades at the trough center; smaller natural clusters taper
+// toward autumn and spring. All roots sit on the inside/top edge.
+fn nature_placements() -> Vec<NaturePlacement> {
+    let cap_angle = (ARC_START + (RING_HALF_WIDTH / RING_RADIUS).asin()).to_degrees();
+    let mut out = vec![NaturePlacement {
+        kind: NatureKind::Ice,
+        degree: cap_angle,
+        offset: 0.,
+        width: 31.,
+        height: 38.,
+        phase: 0.,
+        tilt: 0.,
+        tint: [255; 3],
+        tip: true,
+    }];
+    for (degree, width, height) in [(34., 23., 26.), (49., 22., 24.), (62., 17., 20.)] {
+        out.push(NaturePlacement {
+            kind: NatureKind::Ice,
+            degree,
+            offset: 0.,
+            width,
+            height,
+            phase: 0.,
+            tilt: 0.,
+            tint: [255; 3],
+            tip: false,
+        });
+    }
+    for (degree, width, height, phase, tint) in [
+        (139., 19., 15., 0.4, [208, 233, 196]),
+        (149., 25., 19., 1.3, [224, 244, 204]),
+        (159., 32., 24., 2.2, [255, 255, 255]),
+        (168., 37., 29., 0.6, [241, 255, 222]),
+        (177., 40., 34., 1.7, [255, 255, 255]),
+        (185., 35., 31., 2.7, [233, 255, 218]),
+        (194., 37., 28., 3.7, [255, 248, 203]),
+        (203., 30., 23., 4.7, [244, 235, 174]),
+        (213., 25., 18., 5.7, [230, 218, 153]),
+        (223., 16., 12., 6.4, [212, 191, 126]),
+    ] {
+        out.push(NaturePlacement {
+            kind: NatureKind::Grass,
+            degree,
+            offset: 0.,
+            width,
+            height,
+            phase,
+            tilt: (degree - 180.) * 0.006,
+            tint,
+            tip: false,
+        });
+    }
+    for (degree, offset, width, height, phase, tilt, tint) in [
+        (265., 24., 17., 15., 0.4, -0.6, [252, 218, 148]),
+        (280., 25., 26., 22., 1.8, 0.4, [255, 245, 197]),
+        (289., -22., 20., 17., 2.7, 1.3, [255, 213, 167]),
+        (300., 30., 24., 21., 3.7, -1.1, [255, 226, 160]),
+        (309., -25., 18., 16., 4.9, 0.6, [240, 215, 132]),
+        (319., 26., 25., 21., 0.9, -0.3, [255, 189, 145]),
+        (326., -23., 17., 15., 2.3, 1.4, [255, 238, 172]),
+        (335., 17., 15., 14., 5.1, -0.9, [255, 203, 144]),
+    ] {
+        out.push(NaturePlacement {
+            kind: NatureKind::Leaf,
+            degree,
+            offset,
+            width,
+            height,
+            phase,
+            tilt,
+            tint,
+            tip: false,
+        });
+    }
+    out
+}
+fn placement_rect(d: NaturePlacement) -> (f32, f32) {
+    let (x, y) = match d.kind {
+        NatureKind::Ice => ice_root(d.degree, d.tip),
+        NatureKind::Grass => grass_root(d.degree),
+        _ => ring_root(d.degree, d.offset),
+    };
+    let top = y - match d.kind {
+        NatureKind::Ice => d.height * 15. / 80.,
+        NatureKind::Grass => d.height * 75. / 80.,
+        _ => d.height * 0.5,
+    };
+    (x - d.width * 0.5, top)
 }
 fn spawn_nature(commands: &mut Commands, parent: Entity, images: &mut Assets<Image>) {
     let ice = images.add(nature_image(NatureKind::Ice));
     let grass = images.add(nature_image(NatureKind::Grass));
     let leaf = images.add(nature_image(NatureKind::Leaf));
-    for (kind, handle, deg, offset, w, h, phase) in [
-        (NatureKind::Ice, &ice, 32., 13., 43., 36., 0.),
-        (NatureKind::Ice, &ice, 55., 12., 50., 40., 0.7),
-        (NatureKind::Ice, &ice, 76., 8., 32., 32., 1.5),
-        (NatureKind::Grass, &grass, 145., 8., 46., 36., 0.),
-        (NatureKind::Grass, &grass, 169., 11., 57., 41., 1.),
-        (NatureKind::Grass, &grass, 192., 10., 52., 39., 1.9),
-        (NatureKind::Grass, &grass, 216., 8., 43., 34., 2.8),
-        (NatureKind::Leaf, &leaf, 283., 17., 30., 27., 0.4),
-        (NatureKind::Leaf, &leaf, 307., 23., 29., 26., 1.9),
-        (NatureKind::Leaf, &leaf, 330., 18., 25., 24., 3.1),
-    ] {
-        let (x, y) = ring_root(deg, offset);
-        let top = match kind {
-            NatureKind::Ice => y - h * 0.12,
-            NatureKind::Grass => y - h * 0.93,
-            NatureKind::Leaf => y - h * 0.5,
+    let snow = images.add(snow_atlas());
+    let scale = RING_UI_SIZE / RING_SIZE as f32;
+    let mut node = pos(
+        CENTER_X,
+        CENTER_Y + SNOW_ORIGIN_Y * scale,
+        SNOW_TILE as f32 * scale,
+        SNOW_TILE as f32 * scale,
+    );
+    node.display = Display::None;
+    commands.spawn((
+        Name::new("E341 snow resting on cold outer arc"),
+        ChildOf(parent),
+        NatureDecoration {
+            kind: NatureKind::Snow,
+            after: 1,
+            phase: 0.,
+            height: 0.,
+            tilt: 0.,
+            tint: Color::WHITE,
+        },
+        Pickable::IGNORE,
+        ImageNode {
+            rect: Some(snow_frame(0)),
+            ..ImageNode::new(snow)
+        },
+        UiTransform::IDENTITY,
+        node,
+    ));
+    for d in nature_placements() {
+        let handle = match d.kind {
+            NatureKind::Ice => &ice,
+            NatureKind::Grass => &grass,
+            NatureKind::Leaf => &leaf,
+            NatureKind::Snow => continue,
         };
-        let mut node = pos(x - w * 0.5, top, w, h);
+        let (left, top) = placement_rect(d);
+        let mut node = pos(left, top, d.width, d.height);
         node.display = Display::None;
+        let tint = Color::srgb_u8(d.tint[0], d.tint[1], d.tint[2]);
         commands.spawn((
             Name::new("E341 organic seasonal foreground"),
             ChildOf(parent),
             NatureDecoration {
-                kind,
-                after: decor_step(deg),
-                phase,
-                height: h,
+                kind: d.kind,
+                after: if d.tip { 1 } else { decor_step(d.degree) },
+                phase: d.phase,
+                height: d.height,
+                tilt: d.tilt,
+                tint,
             },
             Pickable::IGNORE,
             ImageNode::new(handle.clone()),
@@ -495,35 +728,57 @@ fn spawn_nature(commands: &mut Commands, parent: Entity, images: &mut Assets<Ima
         ));
     }
 }
-fn nature_pose(
-    kind: NatureKind,
-    step: usize,
-    after: usize,
-    height: f32,
-    phase: f32,
-    elapsed: f32,
-    quiet: bool,
-) -> UiTransform {
-    if quiet {
-        return UiTransform::IDENTITY;
-    }
-    let t = elapsed * 0.85 + phase;
-    match kind {
-        NatureKind::Ice => UiTransform::IDENTITY,
+fn nature_pose(d: &NatureDecoration, step: usize, elapsed: f32, quiet: bool) -> UiTransform {
+    let t = elapsed * 0.85 + d.phase;
+    match d.kind {
+        NatureKind::Snow | NatureKind::Ice => UiTransform::IDENTITY,
         NatureKind::Grass => {
             let grow =
-                (0.45 + 0.55 * (step.saturating_sub(after) as f32 / 3.).clamp(0., 1.)).min(1.);
+                (0.45 + 0.55 * (step.saturating_sub(d.after) as f32 / 3.).clamp(0., 1.)).min(1.);
+            let angle = d.tilt + if quiet { 0. } else { t.sin() * 0.025 };
+            let (sin, cos) = angle.sin_cos();
+            let root = d.height * (75. / 80. - 0.5);
+            // Compensate rotation AND growth about the UI node center so the
+            // actual base remains planted in the ring at every frame.
             UiTransform {
                 scale: Vec2::new(1., grow),
-                translation: Val2::px(0., height * (1. - grow) * 0.5),
-                rotation: Rot2::radians(t.sin() * 0.035),
+                translation: Val2::px(sin * root * grow, root * (1. - cos * grow)),
+                rotation: Rot2::radians(angle),
             }
         }
         NatureKind::Leaf => UiTransform {
-            translation: Val2::px((t * 1.1).sin() * 7., (t * 0.8).cos() * 6.),
-            rotation: Rot2::radians(phase - 1.6 + t.sin() * 0.25),
+            translation: if quiet {
+                Val2::ZERO
+            } else {
+                Val2::px(
+                    (t * 1.1).sin() * 6. + (t * 2.0).cos() * 1.5,
+                    (t * 0.8).cos() * 5.,
+                )
+            },
+            rotation: Rot2::radians(d.tilt + if quiet { 0. } else { t.sin() * 0.28 }),
             ..UiTransform::IDENTITY
         },
+    }
+}
+
+// A finite real offscreen warm-up can compile/upload the ordinary existing
+// globe before the first loading overlay. It cannot grant a loading gate and
+// does not claim a render receipt; after 18 actual eligible frames it stops.
+const PORTRAIT_WARMUP_FRAMES: u8 = 18;
+#[derive(Default)]
+pub(super) struct PortraitWarmup {
+    used: u8,
+}
+impl PortraitWarmup {
+    fn camera_on(&mut self, loading: bool, mesh_ready: bool) -> bool {
+        if !mesh_ready {
+            return false;
+        }
+        let warm = self.used < PORTRAIT_WARMUP_FRAMES;
+        if warm {
+            self.used += 1;
+        }
+        loading || warm
     }
 }
 
@@ -828,13 +1083,16 @@ pub(super) fn update(
     mut nature_motion: Local<NatureMotion>,
     mut parts: FullscreenParts,
     mut history: Local<LayoutHistory>,
+    mut warmup: Local<PortraitWarmup>,
 ) {
     let on = model.blocks_input();
     let mut active = false;
     if let Ok(mut view) = camera.single_mut() {
-        active = on && world.single().is_ok_and(|mesh| meshes.contains(mesh.id()));
-        if view.is_active != active {
-            view.is_active = active;
+        let ready = world.single().is_ok_and(|mesh| meshes.contains(mesh.id()));
+        active = on && ready;
+        let render = warmup.camera_on(on, ready);
+        if view.is_active != render {
+            view.is_active = render;
         }
     }
     if !on {
@@ -874,16 +1132,14 @@ pub(super) fn update(
             node.display = display;
         }
         if visible {
-            pose.set_if_neq(nature_pose(
-                d.kind,
-                displayed_step,
-                d.after,
-                d.height,
-                d.phase,
-                nature_motion.elapsed,
-                quiet,
-            ));
-            let tint = Color::WHITE.with_alpha(model.opacity);
+            pose.set_if_neq(nature_pose(d, displayed_step, nature_motion.elapsed, quiet));
+            if d.kind == NatureKind::Snow {
+                let rect = Some(snow_frame(displayed_step));
+                if image.rect != rect {
+                    image.rect = rect;
+                }
+            }
+            let tint = d.tint.with_alpha(model.opacity);
             if image.color != tint {
                 image.color = tint;
             }
@@ -1102,6 +1358,72 @@ mod tests {
         assert!(arc_coverage(end - 0.05, RING_RADIUS, 1. / 3.) > 0.8);
         assert_eq!(arc_coverage(end + 0.02, RING_RADIUS, 1. / 3.), 0.);
         assert_eq!(arc_coverage(ARC_START, RING_RADIUS, 0.), 0.);
+    }
+
+    #[test]
+    fn cold_snow_cap_clings_above_actual_outer_arc_without_gap_or_progress_cover() {
+        let px = |angle: f32, r: f32, step| {
+            snow_pixel(
+                r * angle.to_radians().sin(),
+                -r * angle.to_radians().cos(),
+                step,
+            )[3]
+        };
+        assert_eq!(px(30., RING_RADIUS, 6), 0);
+        assert_eq!(px(8., RING_RADIUS + RING_HALF_WIDTH + 3., 36), 0);
+        assert_eq!(px(350., RING_RADIUS + RING_HALF_WIDTH + 3., 36), 0);
+        assert_eq!(px(65., RING_RADIUS + RING_HALF_WIDTH + 3., 1), 0);
+        assert_eq!(px(30., RING_RADIUS + RING_HALF_WIDTH + 3., 0), 0);
+        assert!(px(30., RING_RADIUS + RING_HALF_WIDTH + 3., 6) > 180);
+        assert_eq!(px(95., RING_RADIUS + RING_HALF_WIDTH + 3., 36), 0);
+        assert!(px(20., RING_RADIUS + RING_HALF_WIDTH + 3., 1) > 100);
+        assert_eq!(snow_atlas_pixels().len(), SNOW_WIDTH * SNOW_HEIGHT * 4);
+    }
+
+    #[test]
+    fn art_roots_follow_real_cap_and_inner_trough() {
+        let placements = nature_placements();
+        let tip = placements[0];
+        assert!(tip.tip && tip.kind == NatureKind::Ice);
+        let (x, y) = ice_root(tip.degree, true);
+        let (cx, cy) = ring_root(tip.degree, 0.);
+        assert!((x - cx).abs() < 0.001 && (y - cy - RING_UI_HALF + 2.).abs() < 0.001);
+        let (left, top) = placement_rect(tip);
+        assert!(
+            (left + tip.width * 0.5 - x).abs() < 0.001
+                && (top + tip.height * 15. / 80. - y).abs() < 0.001
+        );
+        let mut grass_count = 0;
+        let mut leaf_count = 0;
+        for d in placements {
+            if d.kind == NatureKind::Grass {
+                let (x, y) = grass_root(d.degree);
+                let (left, top) = placement_rect(d);
+                assert!(
+                    ((x - CENTER_X).hypot(y - CENTER_Y) - (RING_UI_RADIUS - RING_UI_HALF + 1.1))
+                        .abs()
+                        < 0.001
+                );
+                assert!(
+                    (left + d.width * 0.5 - x).abs() < 0.001
+                        && (top + d.height * 75. / 80. - y).abs() < 0.001
+                );
+                if (d.degree - 180.).abs() < 12. {
+                    assert!(top > CENTER_Y + 173.58);
+                }
+                grass_count += 1;
+            } else if d.kind == NatureKind::Leaf {
+                leaf_count += 1;
+            }
+        }
+        assert!(grass_count >= 10 && leaf_count >= 8);
+        let mut warm = PortraitWarmup::default();
+        assert!(!warm.camera_on(false, false));
+        for _ in 0..PORTRAIT_WARMUP_FRAMES {
+            assert!(warm.camera_on(false, true));
+        }
+        assert!(!warm.camera_on(false, true));
+        assert!(warm.camera_on(true, true));
     }
 
     #[test]
