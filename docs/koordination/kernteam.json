@@ -2542,15 +2542,15 @@
     },
     {
       "task": "WORLD-SMALL-CORE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "assets/world_design/planet_small.toml",
         "docs/world-design/small.md",
         "tools/world_design/small/"
       ],
-      "note": "Curated actual small 1km-radius 6-village whole-globe recipe, cozy dense path/location design, actual layout evidence",
-      "updated": "2026-12-31T18:26:52+00:00"
+      "note": "4ca878e7 pushed; actual selected seed42 6 IDs, 182 connected segments and 11.103km, seven validated landmark directions; native integration pending",
+      "updated": "2026-12-31T18:33:20+00:00"
     },
     {
       "task": "WORLD-MEDIUM-CORE",
@@ -2618,6 +2618,18 @@
       ],
       "note": "Real productive normal Solo/Compact/Host fleet shop/garage/deploy/board/control, all 5 original vehicles; preserve economy, authority, saves/coop",
       "updated": "2026-12-31T18:27:04+00:00"
+    },
+    {
+      "task": "WORLD-ATLAS-CORE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/world_design.rs",
+        "src/forest_planet/global_map_adapter.rs",
+        "docs/world-design/atlas-integration.md"
+      ],
+      "note": "Versioned curated atlas load and actual verified selected-world metadata adapter; existing world authority unchanged, no map UI edits until handoff",
+      "updated": "2026-12-31T18:33:23+00:00"
     }
   ],
   "acks": [
@@ -2839,5 +2851,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T18:31:53+00:00"
+  "reported_at": "2026-12-31T18:33:24+00:00"
 }
