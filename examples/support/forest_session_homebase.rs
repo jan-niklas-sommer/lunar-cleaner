@@ -365,6 +365,81 @@ fn relative_pose(world:&World,mut e:Entity,root:Entity,require_visible:bool)->Op
         e=world.get::<ChildOf>(e)?.parent();
     }None
 }
+/// Prepare the exact ordinary Transform hierarchy for one already-confirmed
+/// original world-instance root. This is the same parent composition as Bevy's
+/// own transform propagation, not a reconstruction from an expected pose.
+/// No descendant GlobalTransform is written until the whole bounded graph
+/// (including any explicitly verified direct-root generated paid foundation)
+/// has been walked, ownership checked and evaluated successfully.
+fn plan_owned_scene_rebase(world:&World,root:Entity,mut owned:BTreeSet<Entity>,verified_additions:&[Entity])->Result<Vec<(Entity,GlobalTransform)>,String>{
+    if world.get::<ChildOf>(root).is_some(){return Err("owned rebase root unexpectedly parented".into());}
+    owned.remove(&root);
+    if owned.is_empty()||owned.len()>MAX_DESCENDANTS||verified_additions.len()>MAX_DESCENDANTS{return Err("owned rebase instance membership missing/oversized".into());}
+    for &e in verified_additions{
+        if e==root{return Err("owned rebase addition may not be root".into());}
+        if !owned.contains(&e){
+            // Paid V2 adaptive foundation meshes are the only explicitly
+            // passed additions; their existing caller validates exact live
+            // mesh/source and physical foundation seal before admission.
+            if !world.get::<ChildOf>(e).is_some_and(|p|p.parent()==root)||world.get::<Mesh3d>(e).is_none()||world.get::<Children>(e).is_some_and(|c|!c.is_empty()){
+                return Err("foreign non-instance owned rebase addition".into());
+            }
+            owned.insert(e);
+        }
+    }
+    if owned.len()>MAX_DESCENDANTS{return Err("owned rebase complete membership bound exceeded".into());}
+    let mut allowed=owned;allowed.insert(root);
+    let mut visited=BTreeSet::new();
+    let mut work=vec![(root,None::<(Entity,GlobalTransform)>,0usize)];
+    let mut rows=Vec::with_capacity(allowed.len());
+    while let Some((e,parent,depth))=work.pop(){
+        if depth>64||!allowed.contains(&e)||!visited.insert(e)||visited.len()>MAX_DESCENDANTS+1{
+            return Err("foreign/cyclic/oversized owned rebase hierarchy".into());
+        }
+        if let Some((p,_))=parent.as_ref(){
+            if !world.get::<ChildOf>(e).is_some_and(|c|c.parent()==*p){return Err("owned rebase parent/child relation differs".into());}
+        }
+        let local=*world.get::<Transform>(e).ok_or("actual owned rebase local Transform missing")?;
+        let old=world.get::<GlobalTransform>(e).ok_or("actual owned rebase GlobalTransform missing")?;
+        if !local.compute_affine().is_finite()||!old.affine().is_finite(){return Err("non-finite actual owned rebase transform".into());}
+        let global=parent.map_or_else(||GlobalTransform::from(local),|(_,p)|p.mul_transform(local));
+        if !global.affine().is_finite(){return Err("non-finite composed owned rebase transform".into());}
+        // Every actual child must be an original instance or explicitly
+        // sealed generated addition; an unknown sibling/foreign subtree may
+        // never be moved by this private rebase operation.
+        if let Some(children)=world.get::<Children>(e){
+            for child in children.iter(){
+                if !allowed.contains(&child)||work.len()>MAX_DESCENDANTS{return Err("foreign owned rebase child".into());}
+                work.push((child,Some((e,global)),depth+1));
+            }
+        }
+        rows.push((e,global));
+    }
+    if visited!=allowed{return Err("owned rebase instance subtree incomplete".into());}
+    Ok(rows)
+}
+fn publish_owned_scene_rebase(world:&mut World,rows:Vec<(Entity,GlobalTransform)>){
+    // Exclusive world access; all rows/components already preflighted. No
+    // entity/hierarchy/asset/visibility writes and no unrelated global pass.
+    for (e,global) in rows{world.get_mut::<GlobalTransform>(e).expect("preflighted owned rebase GlobalTransform").set_if_neq(global);}
+}
+/// Caller must have validated the actual bound, visible-confirmed source root
+/// and installed its real current LocalFrame Transform; initial materialization
+/// still uses ordinary Bevy propagation. The original source/neutral/contact
+/// presentation checks remain mandatory *after* this owned propagation.
+pub(super) fn propagate_owned_scene_rebase(world:&mut World,root:Entity)->Result<(),String>{
+    propagate_owned_scene_rebase_with_additions(world,root,&[])
+}
+pub(super) fn propagate_owned_scene_rebase_with_additions(world:&mut World,root:Entity,verified_additions:&[Entity])->Result<(),String>{
+    let instance=**world.get::<WorldInstance>(root).ok_or("actual owned rebase WorldInstance missing")?;
+    let spawner=world.get_resource::<WorldInstanceSpawner>().ok_or("actual owned rebase spawner missing")?;
+    if !spawner.instance_is_ready(instance){return Err("actual owned rebase instance not ready".into());}
+    let owned=spawner.iter_instance_entities(instance).take(MAX_DESCENDANTS+1).collect();
+    let rows=plan_owned_scene_rebase(world,root,owned,verified_additions)?;
+    publish_owned_scene_rebase(world,rows);
+    Ok(())
+}
+
 fn base_root_current(world:&World,s:&NativeNormalHomebase,root:Entity)->bool{
     let expected=actual_pose(&s.plan);
     world.get::<NormalHomebaseRoot>(root).is_some()&&world.get::<SolidSceneRoot>(root).is_some()
@@ -520,8 +595,13 @@ pub(super) fn sync(world:&mut World,view:&mut WorldView,frame:LocalFrame)->Resul
             let root=state.root.ok_or("normal Homebase root missing")?;
             if !base_root_current(world,&state,root){return Err("normal Homebase root lost original identity/collision tag".into());}
             let ready=world.get::<WorldInstance>(root).is_some_and(|id|world.resource::<WorldInstanceSpawner>().instance_is_ready(**id));
-            world.entity_mut(root).insert(pose.transform(frame));
+            let next=pose.transform(frame);
+            let changed=world.get::<Transform>(root).is_none_or(|old|*old!=next);
+            let needs_propagation=state.visible_confirmed&&(changed||world.get::<GlobalTransform>(root)
+                .is_none_or(|old|!propagated_affine_matches(old.affine(),next.compute_affine())));
+            world.get_mut::<Transform>(root).ok_or("actual normal Homebase local root Transform missing")?.set_if_neq(next);
             if !ready{if state.visible_confirmed{return Err("normal Homebase instance no longer ready".into());}return Ok(NormalHomebaseStatus::Loading);}
+            if needs_propagation{propagate_owned_scene_rebase(world,root)?;}
             if !state.revealed{
                 let Some(meshes)=contact_meshes(world,root,&state.source_meshes)?else{return Ok(NormalHomebaseStatus::Loading);};
                 for live in &meshes{if live.original.collider{world.entity_mut(live.entity).insert((Visibility::Hidden,SceneContactTag::Ignore));}}
@@ -754,4 +834,46 @@ pub(super) fn clear(world:&mut World,view:&mut WorldView)->Result<(),String>{
         if let Some(root)=state.root{let _=world.despawn(root);}
         cleared?;
     }reset
+}
+
+#[cfg(test)]
+mod owned_rebase_tests {
+    use super::*;
+    use bevy::transform::TransformPlugin;
+    fn graph(app:&mut App)->(Entity,Entity,Entity){
+        let w=app.world_mut();
+        let root=w.spawn(Transform::from_xyz(11.,-2.,4.)).id();
+        let child=w.spawn((Transform::from_xyz(3.,1.,-5.).with_rotation(Quat::from_rotation_x(0.61)),ChildOf(root))).id();
+        let leaf=w.spawn((Transform::from_xyz(-2.,4.,0.3).with_scale(Vec3::new(0.7,1.3,1.1)),ChildOf(child))).id();
+        app.update();(root,child,leaf)
+    }
+    #[test]
+    fn actual_owned_rebase_matches_bevy_ordinary_propagation_same_frame(){
+        let mut immediate=App::new();immediate.add_plugins(TransformPlugin);let (r,c,l)=graph(&mut immediate);
+        let mut ordinary=App::new();ordinary.add_plugins(TransformPlugin);let (rr,cc,ll)=graph(&mut ordinary);
+        let next=Transform::from_xyz(2.3,-4.7,1.6).with_rotation(Quat::from_rotation_y(0.7)).with_scale(Vec3::new(1.1,0.9,1.2));
+        immediate.world_mut().get_mut::<Transform>(r).unwrap().set_if_neq(next);
+        ordinary.world_mut().get_mut::<Transform>(rr).unwrap().set_if_neq(next);
+        let pending=*immediate.world().get::<GlobalTransform>(l).unwrap();
+        let rows=plan_owned_scene_rebase(immediate.world(),r,BTreeSet::from([c,l]),&[]).unwrap();
+        assert_eq!(*immediate.world().get::<GlobalTransform>(l).unwrap(),pending,"preflight must not write");
+        publish_owned_scene_rebase(immediate.world_mut(),rows);ordinary.update();
+        assert_ne!(*immediate.world().get::<GlobalTransform>(l).unwrap(),pending);
+        for (a,b) in [(r,rr),(c,cc),(l,ll)]{assert_eq!(immediate.world().get::<GlobalTransform>(a),ordinary.world().get::<GlobalTransform>(b));}
+    }
+    #[test]
+    fn owned_rebase_rejects_foreign_or_missing_without_any_global_write(){
+        let mut app=App::new();app.add_plugins(TransformPlugin);let (r,c,l)=graph(&mut app);
+        let old=*app.world().get::<GlobalTransform>(r).unwrap();
+        app.world_mut().get_mut::<Transform>(r).unwrap().translation.x+=7.;
+        let foreign=app.world_mut().spawn((Transform::IDENTITY,ChildOf(r))).id();
+        assert!(plan_owned_scene_rebase(app.world(),r,BTreeSet::from([c,l]),&[]).is_err());
+        assert!(plan_owned_scene_rebase(app.world(),r,BTreeSet::from([c,l]),&[foreign]).is_err()); // no sealed mesh
+        app.world_mut().despawn(foreign);
+        let disconnected=app.world_mut().spawn(Transform::IDENTITY).id();
+        assert!(plan_owned_scene_rebase(app.world(),r,BTreeSet::from([c,l,disconnected]),&[]).is_err());
+        app.world_mut().get_mut::<Transform>(l).unwrap().translation.x=f32::NAN;
+        assert!(plan_owned_scene_rebase(app.world(),r,BTreeSet::from([c,l]),&[]).is_err());
+        assert_eq!(*app.world().get::<GlobalTransform>(r).unwrap(),old);
+    }
 }
