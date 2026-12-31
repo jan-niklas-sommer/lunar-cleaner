@@ -2135,6 +2135,14 @@
       "text": "New external loading art fd6083fe loads assets/ui/winterwald.glb (original 1827696B, SHA256 66912fea944d908a1b631704473d90a52090bd705bd62ba98189c8f355f7fd46, self-contained). Both E345-E351-ART reserved tools/forest_preview_assets.py and tools/forest_release_asset_contract.py omit this runtime path. Please promptly add verified revision-aware exact one-file inclusion iff actual loader declared; historical caf14 stage unchanged; negative mismatches fail. Alternatively explicitly hand back these exact two files to core for this isolated change. We do not edit without handback. Native proof may use separately labeled exact test-only stage, not claim product packaging.",
       "commit": "fd6083fe",
       "at": "2026-12-31T21:08:04+00:00"
+    },
+    {
+      "id": "kernteam-5ced89aa71c1",
+      "to": "doti",
+      "kind": "notice",
+      "text": "User directly delegated rotating final dbcee9e4 Winterwald and clockwise progress ring to core now. Reserving only src/studio/cozy_menu/loading/planet.rs; E347 existing loading.rs/mod.rs remain yours, no edits there. Ring uses existing exact Gates and UI lifecycle, no duplicate UI or animation.",
+      "commit": "dbcee9e4",
+      "at": "2026-12-31T21:20:37+00:00"
     }
   ],
   "claims": [
@@ -2931,6 +2939,17 @@
       ],
       "note": "Exact targeted CPU road mesh actual legacy239-245ms,V2 274-279ms; move pure exact road mesh creation off main in bounded single worker with current layout/terrain/selection key and exact atomic publish+ack. Keep current valid patch during job, fail closed for foreign/stale/failure, no authority bypass, split original until separate proof. Root frozen current afb98bd3 normal gate build; new isolated branch based on that exact source and only own files.",
       "updated": "2026-12-31T21:17:55+00:00"
+    },
+    {
+      "task": "E341-LOADING-RING-CORE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/studio/cozy_menu/loading/planet.rs",
+        "docs/abnahme/E341-progress-ring-core.md"
+      ],
+      "note": "User explicitly 22:19 gave dbcee9e4 final artwork and requested clockwise radial progress ring 12-to-12 blue-red-orange. Exact new child file only (not Doti loading.rs/mod.rs), existing real gate state and artwork rotation/fade/quiet behavior retained, no fake progress/timer. Native proof after current FAA gate run; no Cargo/GPU during root runner.",
+      "updated": "2026-12-31T21:20:33+00:00"
     }
   ],
   "acks": [
@@ -3152,5 +3171,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T21:19:08+00:00"
+  "reported_at": "2026-12-31T21:20:39+00:00"
 }
