@@ -590,6 +590,10 @@ impl MarkBox {
     }
     fn join(self, b:Self) -> Self { Self {lo:self.lo.min(b.lo),hi:self.hi.max(b.hi)} }
 }
+// Shared exact broad-phase predicate for the transparent ice-shell skin.
+fn overlaps(v: [Vec3; 3], m: &ObjectMarkEntry) -> bool {
+    MarkBox::from_tri(v).touches(MarkBox::from_mark(m))
+}
 struct MarkNode { bounds: MarkBox, start:usize, end:usize, children:Option<(usize,usize)> }
 struct MarkTree { boxes:Vec<MarkBox>, nodes:Vec<MarkNode> }
 impl MarkTree {
