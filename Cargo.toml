@@ -27,6 +27,8 @@ planet-engine-comparison = ["dep:bevy-planet-engine"]
 # Niemals ausliefern damit (benötigt die Bevy-DLL neben der exe).
 dev-tools = []
 dev = ["dev-tools", "bevy/dynamic_linking"]
+# E353 isolated CPU profiling only. Never enable for ordinary or Shipping builds.
+perf-chrome-trace = ["bevy/trace_chrome", "bevy/detailed_trace"]
 # Explicit final Windows product binary only; never enable in development or candidate packages.
 shipping = []
 
