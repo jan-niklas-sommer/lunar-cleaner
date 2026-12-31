@@ -2749,14 +2749,14 @@
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "tools/world_design/fleet/",
         "docs/world-design/fleet-launch.md"
       ],
-      "note": "8d3fadae QA explicit V2 only, 15/15 launcher tests; real in-process proof design documented",
-      "updated": "2026-12-31T19:56:49+00:00"
+      "note": "Exact new user loading artwork native-only QA stage if Doti release packager remains reserved; slot5 supplies actual newer original stage/manifest+balance and exact extension witness, use explicit distinct flag and exact closed pin, retain canonical historical --station-full-stage checks and no product release claim. Native --autoproof visible gate proof f0868f44 ready awaiting slot1.",
+      "updated": "2026-12-31T21:09:59+00:00"
     },
     {
       "task": "WORLD-V2-INVITE-CORE",
@@ -3148,5 +3148,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T21:09:25+00:00"
+  "reported_at": "2026-12-31T21:10:01+00:00"
 }
