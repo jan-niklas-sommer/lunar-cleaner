@@ -4,7 +4,7 @@ import tempfile
 import unittest
 
 from analyze import digest
-from capture_native import child_env, verify_stage, raw_frames, validate_trace, scripted_exit_witness, bounded_exit_witness, SLOT
+from capture_native import child_env, verify_stage, raw_frames, validate_trace, scripted_exit_witness, bounded_exit_witness, PROFILE_FILTERS, SLOT
 
 HEADER="frame,elapsed_ns,app_gap_ns,phase,width,height,focused,present_mode\n"
 
@@ -34,6 +34,11 @@ class NativeCapture(unittest.TestCase):
         self.assertNotIn("FOREST_LIFE_PROOF",normal)
         self.assertEqual(child_env({},assets,run,private,True,True,False,10)["FOREST_PERF_BOUNDED_SECONDS"],"10")
         self.assertNotIn("FOREST_PERF_BOUNDED_SECONDS",child_env({"FOREST_PERF_BOUNDED_SECONDS":"10"},assets,run,private,True))
+        filtered=child_env({"RUST_LOG":"trace"},assets,run,private,True,profile_filter="coarse-native")
+        self.assertEqual(filtered["RUST_LOG"],PROFILE_FILTERS["coarse-native"])
+        self.assertNotIn("RUST_LOG",child_env({"RUST_LOG":"trace"},assets,run,private,True))
+        for mode, preset in [(False,"coarse-native"),(True,"arbitrary-trace")]:
+            with self.assertRaises(ValueError):child_env({},assets,run,private,mode,profile_filter=preset)
         for config in [(False,True,10),(True,False,10),(True,True,13)]:
             with self.assertRaises(ValueError):child_env({},assets,run,private,config[0],config[1],False,config[2])
 
@@ -124,6 +129,12 @@ class NativeCapture(unittest.TestCase):
                 pulse.append(span(f'forest_perf_pulse: pulse_id=1 frame_id=2 stage="{stage}" {job}',2+n))
             trace.write_text(json.dumps([anchor]+pulse))
             self.assertEqual(validate_trace(trace,frames,1)["anchors"]["exact_anchor_rows"],1)
+            open_span={"ph":"B","name":"runner","pid":1,"tid":3,"ts":12}
+            trace.write_text(json.dumps([anchor]+pulse+[open_span]))
+            with self.assertRaises(ValueError):validate_trace(trace,frames,1)
+            partial=validate_trace(trace,frames,1,allow_open_tail=True)
+            self.assertEqual(partial["integrity"],"complete_json_open_spans_omitted")
+            self.assertEqual(partial["unmatched_open_tail"],1)
             trace.write_text("[")
             with self.assertRaises(ValueError):validate_trace(trace,frames,1)
 

@@ -20,6 +20,15 @@ COMMIT = re.compile(r"[0-9a-f]{40}")
 BASE = Path(__file__).resolve().parent
 SLOT = "e353.forest-globe-compact-checkpoint"
 MANIFEST = Path("forest/asset-manifest.json")
+PROFILE_FILTERS = {
+    # Dynamic span-field matching was tested against actual tracing-subscriber:
+    # both matching and nonmatching generic system spans still reach the layer.
+    # This static-target profile keeps coarse schedules and actual game markers.
+    "coarse-native": "warn,forest_planet_global_play=info,bevy_app=info,"
+        "bevy_ecs::schedule::schedule=info,bevy_render::pipelined_rendering=info,"
+        "bevy_ecs::system::function_system=warn,bevy_ecs::query::state=warn,"
+        "bevy_ecs::schedule::executor=warn,bevy_render::renderer::render_context=warn",
+}
 
 
 def require(ok, message):
@@ -54,7 +63,7 @@ def verify_stage(root, expected, source):
     return manifest, len(seen)
 
 
-def child_env(prior, assets, run, private, diagnostic, scripted=False, overflow=False, bounded_seconds=None):
+def child_env(prior, assets, run, private, diagnostic, scripted=False, overflow=False, bounded_seconds=None, profile_filter=None):
     env = {k:v for k,v in prior.items() if not k.upper().startswith(("FOREST_", "RESTSCANNER_", "WGPU_"))
            and k.upper() not in ("TRACE_CHROME", "RUST_LOG")}
     env.update(FOREST_ASSET_ROOT=str(assets), FOREST_FIELDBOOK="1",
@@ -68,6 +77,9 @@ def child_env(prior, assets, run, private, diagnostic, scripted=False, overflow=
     if bounded_seconds is not None:
         require(diagnostic and scripted and 8<=bounded_seconds<=12,"bounded capture requires scripted diagnostic and 8..12 seconds")
         env.update(FOREST_PERF_BOUNDED_SECONDS=str(bounded_seconds))
+    if profile_filter is not None:
+        require(diagnostic and profile_filter in PROFILE_FILTERS,"profile filter requires a reviewed diagnostic preset")
+        env.update(RUST_LOG=PROFILE_FILTERS[profile_filter])
     if diagnostic:
         env.update(TRACE_CHROME=str(run / "chrome-cpu.json"), FOREST_PERF_TRACE_MARKERS="1")
     return env
@@ -113,14 +125,18 @@ def raw_frames(path):
                 slowest_rows=sorted(late,key=lambda r:r["gap_ms"],reverse=True)[:30])
 
 
-def validate_trace(trace, frames, max_mib, require_manual_chain=True):
+def validate_trace(trace, frames, max_mib, require_manual_chain=True, allow_open_tail=False):
     require(trace.stat().st_size <= max_mib*1024*1024, "trace exceeds cap; use shorter recording")
     def invalid(_):
         raise ValueError("nonfinite trace JSON")
     data=json.loads(trace.read_text(encoding="utf-8-sig"),parse_constant=invalid)
     spans,_,counts=parse_trace(data)
     require(spans and not any(counts.get(k,0) for k in
-            ("malformed","unmatched_begin","unmatched_end","mismatched_end")), "invalid/incomplete synchronous trace")
+            ("malformed","unmatched_end","mismatched_end")), "invalid/incomplete synchronous trace")
+    unmatched=counts.get("unmatched_begin",0)
+    require(not unmatched or allow_open_tail,"unmatched begin in trace")
+    # AppExit can finish Chrome JSON while an outer App/Render scope remains open.
+    # Never infer the omitted durations; this is a partial diagnostic only.
     rows, anchors=shared_native_frame_rows(frames,spans)
     pulse=pulse_chain(spans,rows,anchors["pid"])
     pairs=pulse["observed_unique_stage_pairs_even_if_chain_incomplete"]
@@ -130,7 +146,8 @@ def validate_trace(trace, frames, max_mib, require_manual_chain=True):
     if require_manual_chain:
         require(observed,"missing actual E353 input/enqueue/worker/current-publication marker witness")
     return dict(anchors=anchors,pulses=pulse,manual_stage_pairs_observed=observed,
-                manual_stage_pairs_required=require_manual_chain)
+                manual_stage_pairs_required=require_manual_chain,unmatched_open_tail=unmatched,
+                integrity="complete_json_open_spans_omitted" if unmatched else "complete_synchronous_pairs")
 
 
 def bounded_exit_witness(log):
@@ -189,9 +206,11 @@ def main():
     p.add_argument("--scripted-cold-home",action="store_true",help="existing E339 cold-home proof; no manual input or forced exit")
     p.add_argument("--overflow-probe",action="store_true",help="explicit FOREST_SNOW_PAGES=overflow-probe; only on reviewed compatible build")
     p.add_argument("--bounded-seconds",type=int,choices=range(8,13),help="reviewed bounded native cutoff build; scripted diagnostic only")
+    p.add_argument("--profile-filter",choices=tuple(PROFILE_FILTERS),help="reviewed static-target RUST_LOG preset; diagnostic only")
     p.add_argument("--preflight",action="store_true",help="do not launch or create run; still verify hashes")
     a=p.parse_args()
     require(os.name=="nt","Windows capture only")
+    require(a.profile_filter is None or a.mode=="diagnostic","profile filter requires diagnostic mode")
     require(a.bounded_seconds is None or a.scripted_cold_home and a.mode=="diagnostic",
             "bounded seconds require scripted diagnostic")
     if a.bounded_seconds is not None:
@@ -218,7 +237,7 @@ def main():
               asset_manifest_sha256=a.asset_sha256,asset_source=a.asset_source,verified_asset_paths=file_count,
               scenario=a.scenario,settings=a.settings,profile="dev-eisplanet-opt2"+("+perf-chrome-trace" if a.mode=="diagnostic" else ""),
               telemetry=a.telemetry,scripted_cold_home=a.scripted_cold_home,overflow_probe=a.overflow_probe,
-              bounded_seconds=a.bounded_seconds,
+              bounded_seconds=a.bounded_seconds,profile_filter=a.profile_filter,rust_log_filter=PROFILE_FILTERS.get(a.profile_filter),
               scope=("fresh legacy direct Compact Solo; existing scripted cold-home proof; AppExit" if a.scripted_cold_home
                      else "fresh legacy direct Compact Solo; manual real input; app close normally"))
     if a.preflight:
@@ -227,7 +246,7 @@ def main():
     require(run.resolve(strict=True)==run,"output redirected")
     private=Path(tempfile.mkdtemp(prefix=".e353-native-",dir=Path.home().resolve(strict=True)))
     require(private.parent==Path.home().resolve(strict=True),"private slot not under owner home")
-    env=child_env(os.environ,assets,run,private,a.mode=="diagnostic",a.scripted_cold_home,a.overflow_probe,a.bounded_seconds)
+    env=child_env(os.environ,assets,run,private,a.mode=="diagnostic",a.scripted_cold_home,a.overflow_probe,a.bounded_seconds,a.profile_filter)
     write_json(run/"capture.json",meta)
     print("New private test only. Start Solo, compare chosen settings, real heat input for 5–10 seconds, close using normal game/window exit.",flush=True)
     with (run/"game-out.log").open("xb") as out,(run/"game-err.log").open("xb") as err:
@@ -275,21 +294,25 @@ def main():
     trace_witness=None
     if a.mode=="diagnostic":
         trace_witness=validate_trace(run/"chrome-cpu.json",run/"frames.csv",a.max_mib,
-                                     require_manual_chain=not a.scripted_cold_home)
+                                     require_manual_chain=not a.scripted_cold_home,allow_open_tail=cutoff is not None)
         write_json(run/"trace-witness.json",trace_witness)
-        subprocess.run([sys.executable,"-B",str(BASE/"trace_analyze.py"),"--trace",str(run/"chrome-cpu.json"),
+        trace_exit=subprocess.run([sys.executable,"-B",str(BASE/"trace_analyze.py"),"--trace",str(run/"chrome-cpu.json"),
                         "--frames",str(run/"frames.csv"),"--shared-frame-ids","--native-log",str(run/"game-out.log"),
                         "--exe",str(exe),"--asset-manifest",str(manifest),"--commit",a.commit,"--profile",meta["profile"],
-                        "--scenario",a.scenario,"--max-mib",str(a.max_mib),"--output",str(run/"trace-analysis.json")],check=True)
+                        "--scenario",a.scenario,"--max-mib",str(a.max_mib),"--output",str(run/"trace-analysis.json")]).returncode
+        require(trace_exit==(2 if trace_witness["unmatched_open_tail"] else 0)
+                and (run/"trace-analysis.json").is_file(),"strict trace analyzer failed")
+    partial_trace=trace_witness is not None and trace_witness["unmatched_open_tail"]>0
     bounded_failed=cutoff is not None and cutoff["reason"] in ("trace_stat_unavailable","frame_csv_failed")
     status=("captured_bounded_diagnostic_safety_failure_not_acceptance" if bounded_failed else
+            "captured_bounded_partial_trace_not_acceptance" if partial_trace else
             "captured_bounded_diagnostic_cutoff_not_acceptance" if cutoff is not None else
             "captured_diagnostic_not_acceptance" if proc.returncode==0 else "captured_explicit_proof_failure_not_acceptance")
     write_json(run/"capture-result.json",dict(status=status,game_exit=proc.returncode,exit_witness=exit_witness,
                 native_metrics_exit=normal_exit,raw_rows=raw["rows"],bounded_cutoff=cutoff,
                 manual_stage_pairs_observed=trace_witness["manual_stage_pairs_observed"] if trace_witness else None,
                 full_e339_acceptance=False,manual_causality_acceptance=False))
-    return 0 if proc.returncode==0 and not bounded_failed else 2
+    return 0 if proc.returncode==0 and not bounded_failed and not partial_trace else 2
 
 
 if __name__=="__main__":
