@@ -462,7 +462,7 @@ fn current_scene(play:&NativeSessionPlay,pilot:&Pilot,stream:&GlobalStreamRender
     let mark=play.bridge.confirmed_object_read().and_then(|r|r.presentation_stamp());
     mark.is_some() && mark==play.object_stamp && play.object_scene_frame==Some(pilot.frame)
         && play.bridge.guest_session()==play.object_guest_session && view.center.is_some()
-        && stream.observers_ready() && play.snow_ready && play.history_ready && !play.fatal_visual
+        && stream.observers_ready() && play.scene_snow_usable() && play.history_ready && !play.fatal_visual
         && play.bridge.fault().is_none() && play.bridge.surface().is_some()
         && (play.bridge.role()!=SessionRole::Guest||play.guest_camera_frame==Some(pilot.frame)&&view.center==Some(pilot.dir))
 }
@@ -499,7 +499,8 @@ pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick
     // must recheck the current installed scene before any sound is played.
     let v8_guest=play.bridge.role()==SessionRole::Guest&&play.bridge.guest_action_v8_status().1;
     let v9_guest=play.bridge.role()==SessionRole::Guest&&play.bridge.guest_equipment_v9_status().1;
-    let ready=ready&&play.history_ready&&(play.snow_ready||v8_guest||v9_guest)&&!play.fatal_visual;
+    // The same resident-shell exception as input and held-tool presentation is local-only.
+    let ready=ready&&play.history_ready&&(play.scene_snow_usable()||v8_guest||v9_guest)&&!play.fatal_visual;
     let mut read=SessionAudioRead::from_confirmed(clock.generation,serial,ready,&play.bridge,tick,input);
     if play.bridge.role()==SessionRole::Guest{
         let current=if ready&&read.is_some()&&input.local.controls_enabled&&!input.local.shop_open&&!input.simulation_paused
