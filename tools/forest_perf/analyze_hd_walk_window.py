@@ -39,11 +39,21 @@ def exit_witness(batch,run):
             active=None
             if Path(m[2]).resolve()==run:
                 begin.append((i,m[1]));active=m[1]
+        elif m:=re.fullmatch(r'BEGIN explicitly bounded diagnostic dir=(.+)',line):
+            active=None
+            if Path(m[1]).resolve()==run:
+                begin.append((i,'explicit_diagnostic'));active='explicit_diagnostic'
         if m:=re.fullmatch(r'END mode=(\S+) actual_exit=(-?\d+)',line):
-            if active==m[1]:ends.append((i,int(m[2])));active=None
+            if active==m[1]:ends.append((i,int(m[2]),None));active=None
+        elif m:=re.fullmatch(r'END actual_exit=(-?\d+) external_killed=(True|False) trace_bytes=(\d+) csv_bytes=(\d+)',line):
+            if active=='explicit_diagnostic':ends.append((i,int(m[1]),dict(external_killed=m[2]=='True',trace_bytes=uint(m[3]),csv_bytes=uint(m[4]))));active=None
     need(len(begin)==len(ends)==1 and begin[0][0]<ends[0][0],'missing/duplicate actual child process exit for exact run')
     need(ends[0][1]==0,'native child process exited nonzero')
-    return {'batch_sha256':digest(batch),'mode':begin[0][1],'native_exit':ends[0][1]}
+    out={'batch_sha256':digest(batch),'mode':begin[0][1],'native_exit':ends[0][1]}
+    if ends[0][2] is not None:
+        out.update(ends[0][2]);need(not out['external_killed'],'external diagnostic guard killed process')
+        need(out['trace_bytes']==(run/'chrome-cpu.json').stat().st_size and out['csv_bytes']==(run/'frames.csv').stat().st_size,'closed archive sizes differ from actual process wrapper')
+    return out
 
 
 def launch_pin(run):
@@ -67,7 +77,11 @@ def launch_pin(run):
     mode='chrome' if env.get('FOREST_PERF_TRACE_MARKERS') in ('1','true') else 'normal'
     trace=run/'chrome-cpu.json'
     if mode=='normal':need('FOREST_PERF_TRACE_MARKERS' not in env and not trace.exists() and not trace.is_symlink(),'normal capture must not contain Chrome markers/output')
-    else:need(trace.is_file() and not trace.is_symlink() and 0<trace.stat().st_size<=128*1024**2,'missing/oversized Chrome diagnostic artifact')
+    else:
+        recorded=Path(m.get('trace_chrome',''))
+        need(recorded.is_absolute() and recorded.parent.resolve()==run and recorded.name=='chrome-cpu.json','missing exact recorded Chrome diagnostic output')
+        need(m.get('native_soft_limit')==96*1024**2 and isinstance(m.get('external_hard_limit'),int) and m['external_hard_limit']>=m['native_soft_limit'],'missing explicit native/external trace guards')
+        need(trace.is_file() and not trace.is_symlink() and 0<trace.stat().st_size<=min(128*1024**2,m['external_hard_limit']),'missing/oversized Chrome diagnostic artifact')
     return m,goal,mode,trace
 
 
@@ -75,6 +89,7 @@ def window_report(run,batch,expected_road=None):
     run=run.resolve(strict=True);batch=batch.resolve(strict=True)
     need(run.is_dir() and run.name.startswith('road-walk-'),'invalid actual private walk directory')
     launch,goal,mode,chrome=launch_pin(run);process=exit_witness(batch,run)
+    need((mode=='chrome')==(process['mode']=='explicit_diagnostic'),'explicit Chrome diagnostic requires its actual guarded child wrapper; normal run cannot use it')
     need(not any(p.name.startswith('walk-') and p.suffix.lower() in ('.png','.jpg','.jpeg','.tsv') for p in run.iterdir()),'screenshot or verbose walk TSV exists in timing-only run')
     log=lines(run/'native.log')
     need(not any(s.startswith(('ROAD_WALK screenshot_','ROAD_WALK RESULT ','ROAD_WALK EXIT ')) for s in log),'visual walk proof contaminated timing-only run')
