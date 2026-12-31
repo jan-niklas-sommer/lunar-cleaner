@@ -46,6 +46,18 @@ ART_BYTES = 4977952
 ART_SHA = "e1ab9ff7affd13980a50860f1992be548d7cd258df79ffa78721f55dc8855c57"
 ART_PROFILE = "local-native-winterwald-qa-only/1"
 ART_FLAG = "FOREST_STATION_NATIVE_ART_STAGE"
+FINAL_ART_STAGE_REV = "dbcee9e4c3d7445f9a109d4312567e043649a58a"
+# Independently measured final-dbcee native-only 985-row closure.
+FINAL_ART_MANIFEST_SHA = "2d0e6b0bac5845358bb4bed0f6c8d269e6253b23ea0a8931123f4b3e73d7f0c0"
+FINAL_ART_BALANCE_SHA = "bc0f7ba5dbede28623b1e12b481e2ad3c6cb5a34f1cc1b4a9b12c6edbda512c9"
+FINAL_ART_BUDGET_SHA = "e9946d831f023a42f6a93703d3b72c12e51087c1769805c28a58371d5c499eaa"
+FINAL_ART_MANIFEST_FNV = "0x3b996f4067d7561a"
+FINAL_ART_BUDGET_FNV = "0x73325ff5197a3bca"
+FINAL_ART_GLB_FNV = "0x32fcdf554064171f"
+FINAL_ART_BLOB = "75e333c2e0b14b6001a6de6f767ea1f35df34964"
+FINAL_ART_BYTES = 7158920
+FINAL_ART_SHA = "6ca7dfb9ed2d47481a8c834c82b997ec21cec754c2f1d77de4790ed175028cc0"
+FINAL_ART_FLAG = "FOREST_STATION_NATIVE_FINAL_ART_STAGE"
 CONTRACT = "normal-station-hd-tracks-gas-generator"
 MANIFEST = Path("forest/asset-manifest.json")
 BUDGET_PROOF = ".fleet-500k-preflight.json"
@@ -90,8 +102,9 @@ def slot_name(generation_v2: bool) -> str:
 
 
 def selected_environment(root: Path, slot: Path, size: str, generation_v2: bool, station_qa: bool = False,
-                         station_autoproof: bool = False, station_art_stage: bool = False) -> dict[str, str]:
-    require(not station_art_stage or station_autoproof and station_qa and generation_v2, "Art stage requires explicit Station autoproof QA V2 Solo")
+                         station_autoproof: bool = False, station_art_stage: bool = False, station_final_art_stage: bool = False) -> dict[str, str]:
+    require(not (station_art_stage and station_final_art_stage), "Historical and final art stages are mutually exclusive")
+    require(not (station_art_stage or station_final_art_stage) or station_autoproof and station_qa and generation_v2, "Art stage requires explicit Station autoproof QA V2 Solo")
     require(not station_autoproof or station_qa and generation_v2, "Native startup proof requires explicit Station QA V2 Solo")
     require(not station_qa or generation_v2, "Station QA requires explicit V2 Solo")
     require(size in {"small", "medium", "large"}, "Invalid selected planet size")
@@ -107,6 +120,8 @@ def selected_environment(root: Path, slot: Path, size: str, generation_v2: bool,
         selected["FOREST_STATION_NATIVE_AUTOPROOF"] = "1"
     if station_art_stage:
         selected[ART_FLAG] = "1"
+    if station_final_art_stage:
+        selected[FINAL_ART_FLAG] = "1"
     return selected
 
 
@@ -120,14 +135,14 @@ def reject_v2_conflicts(prior: dict[str, str], expected: dict[str, str]) -> None
         elif key.startswith(("FOREST_BOOK_", "FOREST_SESSION_", "FOREST_PLANET_JOIN_", "FOREST_PRODUCT_")) or key in {
             "FOREST_PRODUCT", "FOREST_GLOBAL_PROOF", "FOREST_GLOBAL_GAMEPLAY_PROOF", "FOREST_FLEET_PROOF"}:
             require(False, f"Protected private slot/network/proof selection incompatible with V2: {key}")
-        elif key in V2_INCOMPATIBLE or key in {"FOREST_STATION_NATIVE_QA", "FOREST_STATION_NATIVE_AUTOPROOF", ART_FLAG}:
+        elif key in V2_INCOMPATIBLE or key in {"FOREST_STATION_NATIVE_QA", "FOREST_STATION_NATIVE_AUTOPROOF", ART_FLAG, FINAL_ART_FLAG}:
             require(value == "0", f"Incompatible V2 local Solo role/proof: {key}")
 
 
-def frozen_env(prior: dict[str, str], root: Path, slot: Path, size: str, generation_v2: bool = False, station_qa: bool = False, station_autoproof: bool = False, station_art_stage: bool = False) -> dict[str, str]:
+def frozen_env(prior: dict[str, str], root: Path, slot: Path, size: str, generation_v2: bool = False, station_qa: bool = False, station_autoproof: bool = False, station_art_stage: bool = False, station_final_art_stage: bool = False) -> dict[str, str]:
     # Windows env keys are case-insensitive. Existing V1 keeps its exact
     # isolated defaults. V2 additionally rejects protected inherited roles.
-    selected = selected_environment(root, slot, size, generation_v2, station_qa, station_autoproof, station_art_stage)
+    selected = selected_environment(root, slot, size, generation_v2, station_qa, station_autoproof, station_art_stage, station_final_art_stage)
     if generation_v2:
         reject_v2_conflicts(prior, selected)
     result = {k: v for k, v in prior.items() if not k.upper().startswith("FOREST_")}
@@ -162,16 +177,17 @@ def launch_native(exe: Path, run: Path, env: dict[str, str], wait: bool, selecte
     # not create missing ancestors or overwrite a race-created directory.
     checked = private_run_path(run, Path(env["FOREST_ASSET_ROOT"]), env)
     require(checked == run, "Private run parent changed after preflight")
-    require(selected is not None or env.get(ART_FLAG) != "1", "Native-only art stage needs exact preflight selection")
+    require(selected is not None or env.get(ART_FLAG) != "1" and env.get(FINAL_ART_FLAG) != "1", "Native-only art stage needs exact preflight selection")
     if selected is not None:
         require(selected.get("generation") in {"v1", "v2"}, "Invalid native generation selection")
         generation_v2 = selected["generation"] == "v2"
         slot = run / slot_name(generation_v2)
         full_stage = selected.get("station_full_stage", False)
         art_stage = selected.get("station_art_stage", False)
-        require(type(full_stage) is bool and type(art_stage) is bool and not (full_stage and art_stage),
+        final_art_stage = selected.get("station_final_art_stage", False)
+        require(all(type(v) is bool for v in (full_stage, art_stage, final_art_stage)) and sum((full_stage,art_stage,final_art_stage)) <= 1,
                 "Invalid or competing Station stage selection")
-        stage_rev = ART_STAGE_REV if art_stage else FULL_STAGE_REV if full_stage else REV
+        stage_rev = FINAL_ART_STAGE_REV if final_art_stage else ART_STAGE_REV if art_stage else FULL_STAGE_REV if full_stage else REV
         require(Path(selected["slot"]) == slot and selected["asset_stage_rev"] == stage_rev,
                 "Native private slot or original stage revision changed after preflight")
         require(sha(Path(env["FOREST_ASSET_ROOT"]) / MANIFEST) == selected["asset_manifest_sha256"],
@@ -181,19 +197,19 @@ def launch_native(exe: Path, run: Path, env: dict[str, str], wait: bool, selecte
         station_autoproof = selected.get("station_autoproof", False)
         require(type(station_autoproof) is bool and (not station_autoproof or selected.get("test_budget") is True and wait),
                 "Native startup proof requires exact dedicated 500k test stage and observed exit")
-        require(not station_autoproof or full_stage or art_stage, "Native startup proof requires complete verified Station stage, not historical 821 rows")
-        require(not art_stage or station_autoproof and station_qa and generation_v2 and selected.get("test_budget") is True and wait,
+        require(not station_autoproof or full_stage or art_stage or final_art_stage, "Native startup proof requires complete verified Station stage, not historical 821 rows")
+        require(not (art_stage or final_art_stage) or station_autoproof and station_qa and generation_v2 and selected.get("test_budget") is True and wait,
                 "Art stage requires explicit native V2 QA autoproof, dedicated 500k, observed exit")
         if full_stage:
             require(generation_v2 and station_qa and selected.get("test_budget") is True,
                     "Complete Station stage requires explicit V2 Solo QA and dedicated 500k stage")
             validate_full_stage_pins(Path(env["FOREST_ASSET_ROOT"]))
-        if art_stage:
+        if art_stage or final_art_stage:
             require(selected.get("canonical_release_approved") is False, "Native-only art stage cannot claim canonical release approval")
             art_root = Path(env["FOREST_ASSET_ROOT"])
-            art_manifest = preflight_manifest(art_root, ART_STAGE_REV)
+            art_manifest = preflight_manifest(art_root, stage_rev)
             verify_art_payload(art_root, art_manifest)
-        expected = selected_environment(Path(env["FOREST_ASSET_ROOT"]), slot, selected["planet_size"], generation_v2, station_qa, station_autoproof, art_stage)
+        expected = selected_environment(Path(env["FOREST_ASSET_ROOT"]), slot, selected["planet_size"], generation_v2, station_qa, station_autoproof, art_stage, final_art_stage)
         require({k: v for k, v in env.items() if k.upper().startswith("FOREST_")} == expected,
                 "Native role/environment/private slot changed after exact preflight")
         require(selected["rev"] != REV and selected["exe_sha256"] != EXE_HASH if generation_v2
@@ -261,17 +277,25 @@ def validate_full_stage_pins(root: Path) -> None:
 def stage_counts(stage_rev: str) -> tuple[int, int, int] | None:
     if stage_rev == FULL_STAGE_REV:
         return FULL_ROWS, FULL_SOURCE_ROWS, FULL_ALIAS_ROWS
-    if stage_rev == ART_STAGE_REV:
+    if stage_rev in {ART_STAGE_REV, FINAL_ART_STAGE_REV}:
         return ART_ROWS, ART_SOURCE_ROWS, ART_ALIAS_ROWS
     return None
 
 
-def validate_art_stage_pins(root: Path) -> None:
-    for rel, expected in ((MANIFEST.as_posix(), ART_MANIFEST_SHA), ("balancing.toml", ART_BALANCE_SHA),
-                          (BUDGET_PROOF, ART_BUDGET_SHA), (ART_PATH, ART_SHA)):
+def art_pins(stage_rev: str) -> tuple[str, str, str, str, int, str]:
+    if stage_rev == ART_STAGE_REV:
+        return ART_MANIFEST_SHA, ART_BALANCE_SHA, ART_BUDGET_SHA, ART_SHA, ART_BYTES, ART_BLOB
+    require(stage_rev == FINAL_ART_STAGE_REV,"Unknown explicit artwork stage")
+    return FINAL_ART_MANIFEST_SHA, FINAL_ART_BALANCE_SHA, FINAL_ART_BUDGET_SHA, FINAL_ART_SHA, FINAL_ART_BYTES, FINAL_ART_BLOB
+
+
+def validate_art_stage_pins(root: Path, stage_rev: str = ART_STAGE_REV) -> None:
+    manifest_sha,balance_sha,budget_sha,glb_sha,glb_bytes,_ = art_pins(stage_rev)
+    for rel, expected in ((MANIFEST.as_posix(), manifest_sha), ("balancing.toml", balance_sha),
+                          (BUDGET_PROOF, budget_sha), (ART_PATH, glb_sha)):
         require(sha(safe_path(root, rel)) == expected,
                 f"Native-only Station art stage measured pin mismatch: {rel}")
-    require(safe_path(root, ART_PATH).stat().st_size == ART_BYTES, "Original Winterwald byte length differs")
+    require(safe_path(root, ART_PATH).stat().st_size == glb_bytes, "Original Winterwald byte length differs")
 
 
 def verify_art_inventory(root: Path, m: dict) -> None:
@@ -289,7 +313,7 @@ def verify_art_inventory(root: Path, m: dict) -> None:
 def verify_art_payload(root: Path, m: dict) -> None:
     # Recheck entire exact closed payload just before native launch; the only
     # intentional mutable source is already individually pinned 500k balance.
-    validate_art_stage_pins(root)
+    validate_art_stage_pins(root, m.get("source_commit"))
     verify_art_inventory(root, m)
     for source, row in m["files"].items():
         if source != "assets/balancing.toml":
@@ -301,26 +325,27 @@ def preflight_manifest(root: Path, stage_rev: str = REV) -> dict:
     path = safe_path(root, MANIFEST.as_posix())
     require(path.stat().st_size <= 100 * 1024 * 1024, "Manifest exceeds bounded size")
     m = json.loads(path.read_text(encoding="utf-8"))
-    require(stage_rev in {REV, FULL_STAGE_REV, ART_STAGE_REV} and m.get("source_commit") == stage_rev,
+    require(stage_rev in {REV, FULL_STAGE_REV, ART_STAGE_REV, FINAL_ART_STAGE_REV} and m.get("source_commit") == stage_rev,
             f"Stage source is {m.get('source_commit')}, needs {stage_rev}")
     counts = stage_counts(stage_rev)
     if counts is not None:
         if stage_rev == FULL_STAGE_REV:
             validate_full_stage_pins(root)
         else:
-            validate_art_stage_pins(root)
+            validate_art_stage_pins(root, stage_rev)
         rows = m["files"]
         require(len(rows) == counts[0] and sum(row.get("source_commit") is None for row in rows.values()) == counts[1]
                 and sum(row.get("source_commit") == TREE for row in rows.values()) == counts[2],
                 f"Complete Station stage does not contain exact {counts[1]} current +{counts[2]} immutable aliases")
-        if stage_rev == ART_STAGE_REV:
+        if stage_rev in {ART_STAGE_REV, FINAL_ART_STAGE_REV}:
             extra = m.get("native_qa_extension", {})
             require(extra == {"profile": ART_PROFILE, "canonical_base_rows": FULL_ROWS,
                               "canonical_release_approved": False, "added_original_source": ART_SOURCE},
                     "Art stage is not exact native QA-only extension provenance")
             row = rows.get(ART_SOURCE, {})
-            require(row.get("path") == ART_PATH and row.get("bytes") == ART_BYTES and row.get("sha256") == ART_SHA
-                    and row.get("git_blob") == ART_BLOB and row.get("source_commit") is None,
+            _,_,_,glb_sha,glb_bytes,glb_blob=art_pins(stage_rev)
+            require(row.get("path") == ART_PATH and row.get("bytes") == glb_bytes and row.get("sha256") == glb_sha
+                    and row.get("git_blob") == glb_blob and row.get("source_commit") is None,
                     "Art stage original Winterwald Git source row differs")
     require(m.get("nature_profile") == "owner-hd-candidate" and m.get("tree_source_commit") == TREE,
             "Current exact original HD vegetation bank is required")
@@ -355,7 +380,7 @@ def check_budget(root: Path, repo: Path, m: dict, original: bytes, stage_rev: st
             require(path.stat().st_size == row["bytes"] and sha(path) == row["sha256"], f"Test stage drift: {row['path']}")
     require(count == 1, "No unique original balancing file in manifest")
     counts = stage_counts(stage_rev)
-    if stage_rev == ART_STAGE_REV:
+    if stage_rev in {ART_STAGE_REV, FINAL_ART_STAGE_REV}:
         verify_art_inventory(root, m)
     elif counts is not None:
         expected = {row["path"] for row in m["files"].values()} | {MANIFEST.as_posix(), BUDGET_PROOF}
@@ -457,6 +482,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--station-qa", action="store_true", help="Opt-in actual native Station/Fleet evidence hooks; V2 Solo only")
     ap.add_argument("--station-full-stage", action="store_true", help="Select exact independently verified caf14a85 complete 984-row 500k Station stage")
     ap.add_argument("--station-art-stage", action="store_true", help="Select exact native QA-only 985-row original Winterwald art stage, not a release approval")
+    ap.add_argument("--station-final-art-stage", action="store_true", help="Select final user-approved dbcee original artwork in separately verified native QA-only stage")
     ap.add_argument("--station-autoproof", action="store_true", help="Actual native fresh V2 Solo startup proof only; requires QA, prepared 500k stage, observed exit")
     ap.add_argument("--v2-build-rev", help="Full reviewed V2 integrated source commit")
     ap.add_argument("--v2-exe-sha256", help="Measured SHA256 of the actual new V2 native executable")
@@ -471,15 +497,15 @@ def main(argv: list[str] | None = None) -> int:
         require(not args.station_qa or args.generation_v2, "Station QA requires explicit V2 Solo")
         require(not args.station_full_stage or args.station_qa and args.generation_v2 and args.budget500k and not args.prepare_budget,
                 "Complete Station stage requires explicit V2 Solo QA, already verified 500k balance")
-        require(not (args.station_full_stage and args.station_art_stage), "Station full and art stage options are mutually exclusive")
-        require(not args.station_art_stage or args.station_autoproof and args.station_qa and args.generation_v2 and args.budget500k and args.wait and not args.prepare_budget,
+        require(sum((args.station_full_stage,args.station_art_stage,args.station_final_art_stage)) <= 1, "Station full and art stage options are mutually exclusive")
+        require(not (args.station_art_stage or args.station_final_art_stage) or args.station_autoproof and args.station_qa and args.generation_v2 and args.budget500k and args.wait and not args.prepare_budget,
                 "Native-only art stage requires explicit Station autoproof QA V2 Solo, prepared 500k, and --wait")
-        require(not args.station_autoproof or (args.station_full_stage or args.station_art_stage) and args.station_qa and args.generation_v2 and args.budget500k and args.wait and not args.prepare_budget,
+        require(not args.station_autoproof or (args.station_full_stage or args.station_art_stage or args.station_final_art_stage) and args.station_qa and args.generation_v2 and args.budget500k and args.wait and not args.prepare_budget,
                 "Native startup proof requires explicit Station QA V2 Solo, complete verified 500k stage, and --wait")
         repo, exe, root = [p.resolve() for p in (args.repo, args.exe, args.assets)]
         rev, exe_hash = build_pin(repo, exe, args.generation_v2, args.v2_build_rev, args.v2_exe_sha256)
-        stage_rev = ART_STAGE_REV if args.station_art_stage else FULL_STAGE_REV if args.station_full_stage else REV
-        if args.station_full_stage or args.station_art_stage:
+        stage_rev = FINAL_ART_STAGE_REV if args.station_final_art_stage else ART_STAGE_REV if args.station_art_stage else FULL_STAGE_REV if args.station_full_stage else REV
+        if args.station_full_stage or args.station_art_stage or args.station_final_art_stage:
             require(subprocess.run(["git","-C",str(repo),"merge-base","--is-ancestor",stage_rev,rev],
                                    stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode == 0,
                     "Reviewed V2 build does not preserve selected exact complete stage source")
@@ -496,8 +522,11 @@ def main(argv: list[str] | None = None) -> int:
                 require(ART_FLAG.encode() in helper and ART_MANIFEST_FNV.encode() in helper
                         and ART_BUDGET_FNV.encode() in helper and ART_GLB_FNV.encode() in helper,
                         "Reviewed V2 source has no exact native-only Winterwald art-stage proof driver")
+            if args.station_final_art_stage:
+                require(FINAL_ART_FLAG.encode() in helper and FINAL_ART_MANIFEST_FNV.encode() in helper and FINAL_ART_BUDGET_FNV.encode() in helper and FINAL_ART_GLB_FNV.encode() in helper,
+                        "Reviewed V2 source has no exact final native-only artwork proof driver")
         run = private_run_path(args.run_dir, root)
-        env = frozen_env(dict(os.environ), root, run / slot_name(args.generation_v2), args.size, args.generation_v2, args.station_qa, args.station_autoproof, args.station_art_stage)
+        env = frozen_env(dict(os.environ), root, run / slot_name(args.generation_v2), args.size, args.generation_v2, args.station_qa, args.station_autoproof, args.station_art_stage, args.station_final_art_stage)
         bad = optical_audit(repo, rev)
         print(json.dumps({"native_optical_remote_v16_eligible": not bad, "optical_mismatches": bad,
                           "local_solo_optical_dependency": False}, indent=2), flush=True)
@@ -535,6 +564,9 @@ def main(argv: list[str] | None = None) -> int:
             selected["station_full_stage"] = args.station_full_stage
             if args.station_art_stage:
                 selected["station_art_stage"] = True
+                selected["canonical_release_approved"] = False
+            if args.station_final_art_stage:
+                selected["station_final_art_stage"] = True
                 selected["canonical_release_approved"] = False
         print(json.dumps({"status": "preflight_only", **selected,
                           "argv": [str(exe)], "environment": {k: v for k, v in env.items() if k.startswith("FOREST_")},

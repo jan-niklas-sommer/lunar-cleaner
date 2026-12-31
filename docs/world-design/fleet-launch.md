@@ -162,3 +162,26 @@ python -B $launch --repo $repo --exe $exe --assets $assets --run-dir $run --size
 ```
 
 This stage admits only the native QA fresh-Solo autoproof; normal product package, paid/save/Fleet proof, actual visible artwork, true GPU spawn-scene readiness and performance remain separate gates. The actual new loading proof observes the E341 painted cover camera, exact epoch/current renderer-submitted cover receipt, first *partial* reveal and full dismissal, then 3 current owner/scene frames. Missing render-ready local assets, changed epoch, missing world camera or any late ready regression fail immediately. A source/test pass does not certify visible pixels or true native play; use actual native logs/screenshots on the measured integrated build.
+
+
+### Final user-approved dbcee original globe local QA
+
+The user explicitly confirmed original artwork revision `dbcee9e4c3d7445f9a109d4312567e043649a58a`. The existing FAA artwork stage/pin remains historical (and previously measured genuine three-size loading acceptance applies only to that candidate). Do not use the FAA art selector for the new original. The distinct `--station-final-art-stage` flag is admitted only together with `--station-autoproof --station-qa --generation-v2 --budget500k --wait`, no `--prepare-budget`, `--detach`, `--station-full-stage` or `--station-art-stage`. This flag passes only `FOREST_STATION_NATIVE_FINAL_ART_STAGE=1` to the actual new subprocess. Both native and launcher reject competing or invalid stage selections rather than fall back. The current reviewed actual build must preserve the exact dbcee source and all 931 ordinary Git blobs, 54 actual immutable aliases. No ordinary product or release contract approval.
+
+Actual final stage independently verified (`fleet-stage-closure.md`): `E:\lunar-cleaner-playtests\E339-core-takeover-20261230\assets-hd-dbcee9e4-final-art-qa-fleet-500k`, 985 original payload rows, 987 exact staged files. Manifest SHA `2d0e6b0bac5845358bb4bed0f6c8d269e6253b23ea0a8931123f4b3e73d7f0c0`, FNV `3b996f4067d7561a` (376419B); balance SHA `bc0f7ba5dbede28623b1e12b481e2ad3c6cb5a34f1cc1b4a9b12c6edbda512c9`, FNV `d1b0388ad420e41d` (34510B); marker SHA `e9946d831f023a42f6a93703d3b72c12e51087c1769805c28a58371d5c499eaa`, FNV `73325ff5197a3bca` (349B); exact final original `ui/winterwald.glb` SHA `6ca7dfb9ed2d47481a8c834c82b997ec21cec754c2f1d77de4790ed175028cc0`, FNV `32fcdf554064171f` (7158920B). Both historical Stage flags refuse this new profile and ordinary release contract refuses extra art.
+
+```powershell
+$repo = 'E:\lc-core-e339-takeover-20261230'
+$assets = 'E:\lunar-cleaner-playtests\E339-core-takeover-20261230\assets-hd-dbcee9e4-final-art-qa-fleet-500k'
+$launch = 'E:\lc-world-fleet-product-20261231\tools\world_design\fleet\launch.py'
+$exe = '<actual newly measured integrated final EXE>'
+$rev = '<actual reviewed final integrated revision>'
+$hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+$run = Join-Path (Join-Path $env:USERPROFILE '.eisplanet-waldleben') ('final-art-qa-medium-' + (Get-Date -Format yyyyMMdd-HHmmssfff))
+python -B $launch --repo $repo --exe $exe --assets $assets --run-dir $run --size medium --budget500k --generation-v2 --station-qa --station-autoproof --station-final-art-stage --v2-build-rev $rev --v2-exe-sha256 $hash --wait
+# After actual preflight passes only, add --launch.
+```
+
+In this final-art QA-only native proof, optionally capture at most two actual Bevy primary-window GPU screenshots while the genuinely submitted E341 cover is still opaque and the actual original Winterwald mesh/miniature camera is loaded and active. Two consecutive opaque art-ready observations precede first capture; second only while still opaque with confirmed local spawn-assets readiness. Screenshots are `loading-final-01.png`, `loading-final-02.png` only within the new private run directory, no overwrite, no capture delay or altered release gate. `ART_CAPTURE_REQUEST` is not a screenshot result; only actual PNG and `ART_CAPTURE_COMPLETE` bytes/dimensions support the subsequent human visual review. Missing/late captures remain optional diagnostics and do not manufacture a pass or prolong native reveal. No capture is requested in historical art/canonical/V1 launch. Native startup validation still checks actual receipt, cover fade and current rendered local scene; paid/save/gameplay not claimed.
+
+25/25 Launcher and 8/8 exact isolated Rust decision regressions passed; no native GPU launch in this stage preparation.
