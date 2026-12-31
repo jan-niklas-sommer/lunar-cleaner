@@ -166,8 +166,31 @@ impl CaptureLedger {
         Some((receipt, true))
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WalkProofMode {
+    Visual,
+    Trace,
+}
+fn proof_mode(
+    value: &std::ffi::OsStr,
+    product: bool,
+    shipping: bool,
+    trace_build: bool,
+) -> Result<WalkProofMode, String> {
+    if product || shipping {
+        return Err("road walk proof is explicit development-only".into());
+    }
+    match value.to_str() {
+        Some("1") => Ok(WalkProofMode::Visual),
+        Some("trace") if trace_build => Ok(WalkProofMode::Trace),
+        _ => Err("road walk proof requires 1 or trace on explicit trace build".into()),
+    }
+}
 #[derive(Resource)]
-struct WalkProof {
+pub(super) struct WalkProof {
+    mode: WalkProofMode,
+    trace_armed: bool,
+    trace_route_complete: bool,
     start: Instant,
     observed_start: Option<Instant>,
     walk_start: Option<Instant>,
@@ -183,7 +206,7 @@ struct WalkProof {
     asked: bool,
     slot: PathBuf,
     size: String,
-    log: BufWriter<std::fs::File>,
+    log: Option<BufWriter<std::fs::File>>,
     out: PathBuf,
     route: Vec<DVec3>,
     at: usize,
@@ -209,9 +232,12 @@ pub(super) fn install(app: &mut App, root: &Path, product: bool) -> Result<(), S
     let Some(value) = std::env::var_os(FLAG) else {
         return Ok(());
     };
-    if cfg!(feature = "shipping") || product || value != "1" {
-        return Err("road walk proof is explicit development-only".into());
-    }
+    let mode = proof_mode(
+        value.as_os_str(),
+        product,
+        cfg!(feature = "shipping"),
+        cfg!(feature = "perf-chrome-trace"),
+    )?;
     for flag in [
         "FOREST_STATION_NATIVE_QA",
         "FOREST_PLANET_GENERATION_V2",
@@ -275,16 +301,38 @@ pub(super) fn install(app: &mut App, root: &Path, product: bool) -> Result<(), S
     if economy.sandbox() || economy.persistence_terms().0.to_bits() != 500_000f64.to_bits() {
         return Err("road walk requires ordinary non-Sandbox 500k economy".into());
     }
-    let mut log = BufWriter::new(
-        std::fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(out.join("walk-frames.tsv"))
-            .map_err(|e| e.to_string())?,
-    );
-    writeln!(log,"frame\telapsed_ms\tframe_real_dt_s\tqueued_dt_s\tconfirmed_body\tconfirmed_heading\tconfirmed_camera_forward\tdistance_m\tnet_m\tinput_enabled\tinput_paused\tinput_offered\tqueue_present\tphysical_pre_script\traw_wasd_mouse_heat\tmanual_interaction\tscripted_this\tworld_camera\tworld_layer\tcenter\tground\tsnow_usable\tobject_current\towner_foot_current\troad_ack_current\tsnow_exact\tsnow_dirty\tstream_tick\tstream_active\tstream_desired\troad_worker_busy\tbridge_key\tbridge_applied\troad_applied\tother_active_cameras\troad_error").map_err(|e|e.to_string())?;
-    log.flush().map_err(|e| e.to_string())?;
+    let log = if mode == WalkProofMode::Trace {
+        let seconds = std::env::var("FOREST_PERF_BOUNDED_SECONDS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok());
+        let frames = PathBuf::from(
+            std::env::var_os("FOREST_PERF_FRAMES")
+                .ok_or("trace walk requires explicit private frame CSV")?,
+        );
+        if !seconds.is_some_and(|s| (8..=12).contains(&s))
+            || !frames.is_absolute()
+            || frames.parent().and_then(|p| p.canonicalize().ok()).as_ref() != Some(&out)
+            || !absent(&frames)
+        {
+            return Err("trace walk requires bounded 8..12s and absent private frame CSV".into());
+        }
+        None
+    } else {
+        let mut log = BufWriter::new(
+            std::fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(out.join("walk-frames.tsv"))
+                .map_err(|e| e.to_string())?,
+        );
+        writeln!(log,"frame\telapsed_ms\tframe_real_dt_s\tqueued_dt_s\tconfirmed_body\tconfirmed_heading\tconfirmed_camera_forward\tdistance_m\tnet_m\tinput_enabled\tinput_paused\tinput_offered\tqueue_present\tphysical_pre_script\traw_wasd_mouse_heat\tmanual_interaction\tscripted_this\tworld_camera\tworld_layer\tcenter\tground\tsnow_usable\tobject_current\towner_foot_current\troad_ack_current\tsnow_exact\tsnow_dirty\tstream_tick\tstream_active\tstream_desired\troad_worker_busy\tbridge_key\tbridge_applied\troad_applied\tother_active_cameras\troad_error").map_err(|e|e.to_string())?;
+        log.flush().map_err(|e| e.to_string())?;
+        Some(log)
+    };
     app.insert_resource(WalkProof {
+        mode,
+        trace_armed: false,
+        trace_route_complete: false,
         start: Instant::now(),
         observed_start: None,
         walk_start: None,
@@ -527,6 +575,7 @@ fn steer(world: &mut World) {
             return;
         }
         if proof.walk_start.is_none()
+            || proof.trace_route_complete
             || (!was_press && raw_motion.length_squared() > 0. && pilot.is_some_and(|p| p.2))
         {
             return;
@@ -558,10 +607,25 @@ fn steer(world: &mut World) {
         proof.offered_this = frame.local.movement.forward > 0.;
         if proof.offered_this {
             proof.counts.offered += 1;
+            if proof.mode == WalkProofMode::Trace && !proof.trace_armed {
+                proof.trace_armed = true;
+                println!(
+                    "ROAD_WALK_TRACE first_admitted_forward native_frame={:?} elapsed_ms={}",
+                    world.get_resource::<FrameCount>().map(|f| f.0),
+                    proof.start.elapsed().as_millis()
+                );
+                // The perf owner records its exact CSV frame index on Last;
+                // Bevy FrameCount itself is not that CSV index.
+                #[cfg(feature = "perf-chrome-trace")]
+                crate::forest_perf_probe::arm_hd_walk_capture();
+            }
         }
     });
 }
 fn capture(world: &mut World, proof: &mut WalkProof, kind: &str) -> Option<CaptureReceipt> {
+    if proof.mode != WalkProofMode::Visual {
+        return None;
+    }
     let Some(native_frame) = world.get_resource::<FrameCount>().map(|f| f.0) else {
         eprintln!("ROAD_WALK screenshot_unavailable reason=missing_actual_frame_count kind={kind}");
         return None;
@@ -604,7 +668,46 @@ fn capture(world: &mut World, proof: &mut WalkProof, kind: &str) -> Option<Captu
     });
     Some(receipt)
 }
+/// Called only by the actual bounded perf owner at its normal trace cutoff;
+/// counters describe the actual scripted movement prefix, not visual PASS.
+pub(super) fn hd_walk_trace_summary(proof: Option<&WalkProof>, reason: &str) -> bool {
+    let Some(p) = proof.filter(|p| p.mode == WalkProofMode::Trace) else {
+        return false;
+    };
+    let c = &p.counts;
+    let valid_route = p.observed_start.is_some()
+        && p.trace_armed
+        && !p.manual_interaction
+        && !p.finished
+        && c.offered > 0
+        && c.distance > 0.1;
+    println!(
+        "ROAD_WALK_TRACE RESULT reason={reason:?} observed={} armed={} route_complete={} frames={} distance_m={:.3} net_m={:.3} offers={} blocked={} gate_changes={} inactive_world_frames={} road_key_changes={} manual={} elapsed_ms={} valid_route={valid_route} visual_proof=false",
+        p.observed_start.is_some(),
+        p.trace_armed,
+        p.trace_route_complete,
+        c.frames,
+        c.distance,
+        c.net,
+        c.offered,
+        c.blocked,
+        c.transitions,
+        c.inactive,
+        c.road_revisions,
+        p.manual_interaction,
+        p.start.elapsed().as_millis()
+    );
+    valid_route
+}
 fn finish(world: &mut World, proof: &mut WalkProof, ok: bool, reason: &str) {
+    if proof.mode == WalkProofMode::Trace {
+        // Genuine early fault/manual/source change/timeout only. A successful
+        // route never exits ahead of the actual bounded trace owner cutoff.
+        proof.finished = true;
+        let _ = hd_walk_trace_summary(Some(proof), reason);
+        world.write_message(AppExit::error());
+        return;
+    }
     if proof.finishing.is_some() {
         return;
     }
@@ -623,7 +726,9 @@ fn finish(world: &mut World, proof: &mut WalkProof, ok: bool, reason: &str) {
         proof.manual_frames,
         proof.manual_interaction
     );
-    let _ = proof.log.flush();
+    if let Some(log) = proof.log.as_mut() {
+        let _ = log.flush();
+    }
     proof.finishing = Some((Instant::now(), ok));
     proof.final_capture = capture(world, proof, "final");
 }
@@ -658,8 +763,8 @@ fn observe(world: &mut World) {
             &&p.bridge.profile().selected_size().is_some_and(|s|s.version()==2&&s.size().key()==proof.size.as_str())
             &&p.bridge.station_solo_world()==Some(o.world_identity())&&!p.bridge.station_solo_pending());
         let released=phase=="released_slot"&&active_slot&&!loading_epoch&&exact_solo&&hidden&&!cover&&body.is_some();
-        if proof.last_ready_report.elapsed()>Duration::from_secs(2){
-            let save_ready=native_book::autoproof_current(world,&proof.slot,&proof.size);
+        if proof.last_ready_report.elapsed()>Duration::from_secs(2)&&(proof.mode==WalkProofMode::Visual||proof.observed_start.is_none()){
+            let save_ready=if proof.mode==WalkProofMode::Visual{if native_book::autoproof_current(world,&proof.slot,&proof.size){"true"}else{"false"}}else{"not_checked"};
             println!("ROAD_WALK readiness phase={phase} active_slot={active_slot} loading_epoch={loading_epoch} cover={cover} hidden={hidden} exact_solo={exact_solo} body={} save_ready={save_ready} observed={} scripted_route={} manual={} elapsed_ms={}",body.is_some(),proof.observed_start.is_some(),proof.walk_start.is_some(),proof.manual_interaction,proof.start.elapsed().as_millis());
             proof.last_ready_report=Instant::now();
         }
@@ -675,7 +780,9 @@ fn observe(world: &mut World) {
         if !exact_solo {finish(world,&mut proof,false,"selected Solo owner changed");return;}
         if proof.walk_start.is_none()&&!proof.manual_interaction&&released {
             if let Some(body)=body&&native_homebase::ready_plan(world,&world.resource::<NativeSessionPlay>().bridge).is_some(){
-                match route(world,body){Ok(r)=>{proof.route=r;proof.walk_start=Some(Instant::now());println!("ROAD_WALK verified_route_auto_offer_begin");},Err(e)=>{if proof.counts.frames%120==0{println!("ROAD_WALK route_wait reason={e:?}");}}}
+                match route(world,body){Ok(r)=>{proof.route=r;proof.walk_start=Some(Instant::now());
+                    if proof.mode==WalkProofMode::Trace{println!("ROAD_WALK_TRACE route_start native_frame={:?} elapsed_ms={}",world.get_resource::<FrameCount>().map(|f|f.0),proof.start.elapsed().as_millis());}
+                    else{println!("ROAD_WALK verified_route_auto_offer_begin");}},Err(e)=>{if proof.counts.frames%120==0{println!("ROAD_WALK route_wait reason={e:?}");}}}
             }
         }
         let (Some(play),Some(stream),Some(pilot),Some(view),Some(decor),Some(road))=(world.get_resource::<NativeSessionPlay>(),world.get_resource::<GlobalStreamRender>(),world.get_resource::<Pilot>(),world.get_resource::<WorldView>(),world.get_resource::<GlobalDecorBridge>(),world.get_resource::<NativeDecorRoad>())else{finish(world,&mut proof,false,"walking owner removed");return;};
@@ -687,20 +794,30 @@ fn observe(world: &mut World) {
         let mut world_active=false;let mut world_layer=false;let mut active=Vec::new();
         for (e,c,l,t,n,v,tr,is_world) in cams.iter(world){
             if is_world {world_active|=c.is_active;world_layer|=c.is_active&&l.is_none_or(|l|l.intersects(&RenderLayers::layer(0)));}
-            if c.is_active||is_world{active.push(format!("{e:?}:{:?}:active={}:order={}:clear={:?}:target={t:?}:layers={l:?}:viewport={:?}:visible_count={:?}:camera_pose={:?}",n.map(Name::as_str),c.is_active,c.order,c.clear_color,c.physical_viewport_size(),v.map(|v|v.entities.values().map(Vec::len).sum::<usize>()),tr.map(|t|(t.translation,t.rotation))));}
+            if proof.mode==WalkProofMode::Visual&&(c.is_active||is_world){active.push(format!("{e:?}:{:?}:active={}:order={}:clear={:?}:target={t:?}:layers={l:?}:viewport={:?}:visible_count={:?}:camera_pose={:?}",n.map(Name::as_str),c.is_active,c.order,c.clear_color,c.physical_viewport_size(),v.map(|v|v.entities.values().map(Vec::len).sum::<usize>()),tr.map(|t|(t.translation,t.rotation))));}
         }
         let key=decor.decor().presentation_key();let applied=decor.applied_presentation();
         let gates=Gates{camera:world_active,layer:world_layer,center:view.center.is_some(),ground:native_split::primary_scene_ready(&play.bridge,stream),snow:play.scene_snow_usable(),
             objects:play.bridge.confirmed_object_read().and_then(|r|r.presentation_stamp()).is_some_and(|stamp|Some(stamp)==play.object_stamp)&&play.object_scene_frame==Some(pilot.frame)&&play.object_guest_session==play.bridge.guest_session(),
             foot:normal_foot_is_current(play,pilot,stream,Some(decor),world.get_resource(),world.get_resource()),road_ack:key.is_some()&&key==applied&&key==road.applied};
         let changed=match proof.counts.frame(body,gates.clone(),key){Ok(v)=>v,Err(e)=>{finish(world,&mut proof,false,&e);return;}};
+        if proof.mode==WalkProofMode::Trace{
+            if proof.manual_interaction{finish(world,&mut proof,false,"manual/mixed input in controlled trace");return;}
+            if !hidden||cover{finish(world,&mut proof,false,"actual trace route left local play mode");return;}
+            if proof.counts.distance>=WALK_LIMIT||(proof.walk_start.is_some()&&proof.at>=proof.route.len()){
+                proof.trace_route_complete=true;
+            }
+            // No TSV/debug-string construction, screenshots or early normal
+            // exit. Real FrameTrace records its distinct lower-overhead CSV.
+            return;
+        }
         let c=&proof.counts;let (frame,distance,net)=(c.frames,c.distance,c.net);let elapsed=proof.observed_start.unwrap().elapsed().as_millis();
         let (enabled,paused,offered)=(proof.enabled_this,proof.paused_this,proof.offered_this);
         let (queued,physical,raw,manual,scripted)=(proof.queued_this,proof.physical_this,proof.raw_this,proof.manual_interaction,proof.script_this);
-        let write=writeln!(proof.log,"{frame}\t{elapsed}\t{real_dt:?}\t{queued_dt:?}\t{body:?}\t{heading:?}\t{camera_forward:?}\t{distance:.4}\t{net:.4}\t{enabled}\t{paused}\t{offered}\t{queued}\t{physical:?}\t{raw:?}\t{manual}\t{scripted}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{key:?}\t{applied:?}\t{:?}\t{:?}\t{:?}",gates.camera,gates.layer,gates.center,gates.ground,gates.snow,gates.objects,gates.foot,gates.road_ack,play.snow_ready,play.pending.len(),stream.stats().ticks,stream.stats().active_chunks,stream.stats().desired_chunks,road.async_mesh.busy(),road.applied,active,road.last_error);
+        let write=writeln!(proof.log.as_mut().expect("visual evidence log"),"{frame}\t{elapsed}\t{real_dt:?}\t{queued_dt:?}\t{body:?}\t{heading:?}\t{camera_forward:?}\t{distance:.4}\t{net:.4}\t{enabled}\t{paused}\t{offered}\t{queued}\t{physical:?}\t{raw:?}\t{manual}\t{scripted}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{key:?}\t{applied:?}\t{:?}\t{:?}\t{:?}",gates.camera,gates.layer,gates.center,gates.ground,gates.snow,gates.objects,gates.foot,gates.road_ack,play.snow_ready,play.pending.len(),stream.stats().ticks,stream.stats().active_chunks,stream.stats().desired_chunks,road.async_mesh.busy(),road.applied,active,road.last_error);
         if write.is_err(){finish(world,&mut proof,false,"walk evidence write failed");return;}
-        if frame<=10||frame%30==0{if proof.log.flush().is_err(){finish(world,&mut proof,false,"walk evidence flush failed");return;}}
-        if changed&&proof.event_shots<MAX_EVENT_SHOTS{proof.event_shots+=1;let _=capture(world,&mut proof,"gate-change");let _=proof.log.flush();}
+        if frame<=10||frame%30==0{if proof.log.as_mut().expect("visual evidence log").flush().is_err(){finish(world,&mut proof,false,"walk evidence flush failed");return;}}
+        if changed&&proof.event_shots<MAX_EVENT_SHOTS{proof.event_shots+=1;let _=capture(world,&mut proof,"gate-change");let _=proof.log.as_mut().expect("visual evidence log").flush();}
         else if (frame%12==0||distance-proof.last_sample_distance>=1.5)&&proof.sample_shots<MAX_SAMPLE_SHOTS{
             proof.sample_shots+=1;proof.last_sample_distance=distance;let _=capture(world,&mut proof,"sample");
         }
@@ -726,6 +843,26 @@ mod tests {
             foot: active,
             road_ack: active,
         }
+    }
+    #[test]
+    fn trace_mode_requires_explicit_development_trace_build() {
+        use std::ffi::OsStr;
+        assert_eq!(
+            proof_mode(OsStr::new("1"), false, false, false).unwrap(),
+            WalkProofMode::Visual
+        );
+        assert_eq!(
+            proof_mode(OsStr::new("trace"), false, false, true).unwrap(),
+            WalkProofMode::Trace
+        );
+        for (product, shipping, trace_build) in [
+            (true, false, true),
+            (false, true, true),
+            (false, false, false),
+        ] {
+            assert!(proof_mode(OsStr::new("trace"), product, shipping, trace_build).is_err());
+        }
+        assert!(proof_mode(OsStr::new("0"), false, false, true).is_err());
     }
     #[test]
     fn one_actual_screenshot_receipt_per_native_frame_even_when_local_count_changes() {
