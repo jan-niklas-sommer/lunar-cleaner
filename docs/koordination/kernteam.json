@@ -2615,18 +2615,6 @@
       "updated": "2026-12-31T18:08:36+00:00"
     },
     {
-      "task": "PERF-LIGHTING-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_lighting.rs",
-        "examples/support/forest_session_visuals.rs",
-        "docs/abnahme/performance-sprint/lighting.md"
-      ],
-      "note": "2a433fa2 source pushed; actual 2/2 standalone Bevy tests; central callsite hookup after async source",
-      "updated": "2026-12-31T18:08:38+00:00"
-    },
-    {
       "task": "PERF-FLEET-COMPACT-ART",
       "slot": null,
       "state": "ready",
@@ -2969,14 +2957,18 @@
       "updated": "2026-12-31T22:25:50+00:00"
     },
     {
-      "task": "E353-OPTICAL-LEASE-AUDIT-CORE",
+      "task": "PERF-LIGHTING-CORE",
       "slot": 4,
       "state": "working",
       "scopes": [
+        "src/forest_planet/global_lighting.rs",
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_sky.rs",
+        "docs/abnahme/performance-sprint/lighting.md",
         "docs/abnahme/performance-sprint/optical-lease-audit.md"
       ],
-      "note": "Art agent redeployed user stutter blocker: independent read-only lighting/visual lease churn during readiness loss, concrete exact scoped fixes, no graphics quality decrease, no native/Cargo.",
-      "updated": "2026-12-31T22:28:00+00:00"
+      "note": "User stutter blocker: actual baseline weather_tick no_weather resets clear/sky/adjusted rig on transient readiness. Safe strictly optical retained same-owner sky/rig only, clear on owner/fault/menu, current rebase; no physical/weather/contact/terrain authority or new render mode. Own source-only isolated worktree.",
+      "updated": "2026-12-31T22:29:47+00:00"
     }
   ],
   "acks": [
@@ -3198,5 +3190,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T22:28:01+00:00"
+  "reported_at": "2026-12-31T22:29:49+00:00"
 }
