@@ -358,3 +358,45 @@ warn,forest_planet_global_play=info,bevy_app=info,bevy_ecs::schedule::schedule=i
 Derselbe reale EnvFilter-Recorder bestätigte exakt: eigene Frame-/Pulse-INFO-Targets, Schedule, App-Update und Render-SubApp passieren; beide generischen Systemspans, Query und RenderContext nicht. Das erlaubt **grobe** CPU-Schedule-/App-Auswertung und originale eigene Marker, absichtlich **keine** lückenlose System-/ECS-Attribution. Retrospektiv entsprächen diesen Target-Präfixen 4335 der alten 377169 Events (~1.15%, kein Laufzeit-/Byteversprechen). Profil kann reale Spans auslassen und Trace-Overhead verändern. Vergleich nur mit gleicher expliziter Filterwahl.
 
 Nächster Versuch: denselben gepinnten Wrapper-Aufruf wie oben, neuer Run, identischer Bounded-Cutoff, zusätzlich **`--profile-filter coarse-native`**. Nur dieses reviewte Preset erlaubt, kein freier RUST_LOG-Text, keine Modifikation am normalen Child/Default/Shipping; Preset-Name und exakter String in capture.json. Native Sicherheitsgrenzen bleiben. 34/34 Python-Tests grün (partielles vollständiges EOF-JSON, keine erfundenen Spans, statische Filter-Gates). Tatsächlicher erster gefilterter Lauf und dessen Spielphase sind noch nicht durchgeführt.
+
+### E353 erster echter grober Gameplay-CPU-Trace (31.12.2026)
+
+Tatsächlich abgeschlossener lokaler Lauf `E353-coarse-bounded-cold-home-a38851e5-20261231-214600`: identische gepinnte EXE a38851e5d25894f470d565b803f25f93f024f73e, EXE SHA256 de460963023543fcf7fb0719d28041d921723100c33ef8484f2242d388b0f6fd, Asset-Manifest SHA d3584468fd88c80b7b04d31a34e5251cf666ef9c6c9fdd645c948744fd4f4169 (967 Pfade, Stage 632e07bb), opt2+perf-chrome-trace, coarse-native, frische Legacy-Compact-Solo-Welt, tatsächlich 1280x720/fokussiert/AutoNoVsync. Keine V2-/HD-/Release-Abnahme. Native Spiel-Exit0, Bounded-Cutoff `reason=play_budget play_frames=707 elapsed_ms=13066 trace_bytes=12123183`. Nach Flush vollständige 12,157,525-Byte JSON-Datei SHA256 98c52104f856676d0148f53b04f6b96af1c6b5fdf5928518d9834e8c70698d30; CSV SHA eb1f30abc51ead8ab87ff7fbc30eaa39b1a940aefb7f0574c3164b5ab798359d; `trace-analysis.json` SHA 928915b5ec7e71bd24ee02b590e5d68daf44916e88f81570799eb3ffeba7d3f9.
+
+47,671 Events / 23,541 vollständige synchrone Spans / 19 benannte Threads, 5 offene B-Spans am vollständigen JSON-Ende ausdrücklich ohne erfundene Dauer ausgeschlossen. 779/779 Frame-Marker stimmen genau mit der tatsächlichen CSV überein. Wrapper Exit2 und `captured_bounded_partial_trace_not_acceptance`: korrekte Teildiagnose, keine Abnahme. Realer Script-Kontakt/Thaw nachgewiesen (E330_REAL sample Frost255→0, area_delta 0.0099752155 m², bestätigte Action-Sequence 1), aber **keine manuelle Input→Enqueue→Worker→Publish-/HUD-/Tool-Kausalkette**. Die aufgetauten Probeobjekte sind noch kein E339-Lebenszyklus-Erfolg. Kein GPU-Timestamp.
+
+#### Vollständiges 10s-Spielsegment statt selektiver Warmup-Zeilen
+
+Erste Play-CSV-Zeile 72, letzte 780. Gesamte erste Play-Periode einschließlich zweier nachfolgender Loading-Zeilen und Übergänge: 709 app Last-to-Last-Intervalle, 10.02293s, p50 12.26ms, p95 19.16ms, p99 34.11ms, max 223.31ms, 15 >33.33ms und **3 >100ms**; 707 reine Play-Zeilen = 9.99857s, nahezu gleiche Werte. Der alte strenge metrics.json-Filter schließt 351 Warmup-Zeilen aus und berichtet nur 354 Zeilen/4.70153s, dabei nur einen >100ms-Stall. Der tatsächlich vorhandene Tail ist also erheblich stärker als bei bloßer Betrachtung dieses Warmup-Reports. Zeitdurchschnitt der 707 Play-Appintervalle 70.71 pro Sekunde, kein Display-FPS-Nachweis.
+
+#### Tatsächliche Schedule-/Threadkosten aus gemeinsam verankertem Tracefenster
+
+Fenster von Start des exakt zur CSV-Zeile 71 passenden Frame-Markerschwanzes bis Start des Markers 780 (3,985,430.8–14,008,374.2 µs Traceuhr; 10.02294s). Nur beobachtete Überschneidungen vollständiger Trace-Spans mit diesem Fenster; Randspans geclippt, keine geschätzte Uhrverschiebung. Inklusive pro Span (main tid0, Render thread tid1):
+
+| Scope | Anzahl | Summe | p50 | p95 | p99 | max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| main: PostUpdate | 709 | 5940.06ms | 8.25 | 11.96 | 13.27 | 28.83ms |
+| main: Update | 709 | 2362.36ms | 1.76 | 3.00 | 22.25 | 211.23ms |
+| main: PreUpdate | 709 | 375.96ms | 0.50 | 0.76 | 0.91 | 1.12ms |
+| main: RenderExtractApp | 709 | 515.88ms | 0.68 | 1.10 | 1.45 | 2.59ms |
+| Render thread: Render | 709 | 4853.44ms | 6.89 | 8.22 | 8.93 | 9.63ms |
+| Render thread: RenderGraph (innerer Scope) | 709 | 1472.56ms | 2.03 | 2.62 | 2.88 | 3.36ms |
+
+Diese Summen sind keine additive Framezeit oder CPU-Auslastung: Eltern/Kind und parallel laufende Renderthread-Spans können überlappen. PostUpdate ist der größte übliche gemessene Main-Schedule-Anteil. Update verursacht jedoch die konkreten sehr großen Hitch-Fenster. Für die drei langsamsten echten CSV-Intervalle wurde die Überschneidungsdauer innerhalb der zwei tatsächlich zugehörigen Trace-Anker bestimmt:
+
+| CSV Frame | app gap | Update main | PostUpdate main | RenderExtract main | Renderthread Render |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 280 | 223.307ms | 209.620ms | 9.687ms | 0.741ms | 6.786ms |
+| 319 | 221.222ms | 211.230ms | 7.453ms | 0.648ms | 6.905ms |
+| 410 | 220.560ms | 208.695ms | 8.715ms | 0.785ms | 6.128ms |
+
+Die drei CSV-Gaps und die tatsächlich gemessenen Trace-Ankerintervalle stimmen auf <0.01ms überein. Das verortet die sichtbare App-Pacing-Spitze konkret im Main-Update, nicht im gemessenen Render-Schedule. Es ist **keine** GPU-Entlastungserklärung (GPU-Ausführungszeit nicht gemessen), kein Nachweis eines spezifischen Gameplay-Systems und kein exakter Input-/Schmelzursachennachweis. Tatsächlicher obiger E330-Receipt kam erst nahe Probe-Frame 750; keine künstliche Zuordnung zu den drei früheren Stalls.
+
+Zusätzlich aus dem tatsächlichen **game-err.log** (Bevy INFO schreibt stderr, nicht game-out.log; bisheriger Wrapper-JSON-Snow-Abschnitt ist deshalb leer): 243 E343-Stagezeilen, 234 echte paired_prepare-Versuche; whole p95 0.289ms/max0.394ms, selection max0.372ms, publication max0.05ms. 234 E247-Async-Resultzeilen: 229 staged ready/current, Worker p95 2.061ms/max2.956ms, Submit→Result-Wall p95 34.181ms/p99 225.343ms/max685.246ms, 1089 max Vertices. Fünf aktive ready/current Jobs Worker p95/max15.267ms, Wall max21.31ms, max7941 Vertices/39870 Indices. Das ist echte CPU-Profiler-Ausgabe, aber ohne gemeinsame Pulse-/Frame-Uhr keine Zuordnung zu Frame 280/319/410; großer Wall-Wert kann Queue/Poll/anderes Warten enthalten. Insbesondere keine Behauptung, dass reiner Schnee-Worker die ~210ms Update-Hitches verursacht. Tatsächliche Objekt-Szene meldete gegen Ende 500 Caps/436111 Cap-Vertices, ebenfalls keine GPU-Verursachungsbehauptung. Künftige Capture-Auswertung muss die echten Schnee-Profiler aus stderr lesen, nicht fehlende stdout-Zeilen als fehlende Arbeit ausgeben.
+
+#### Konkreter nächster, begrenzter Game-owned Profiling-Run
+
+- Dieselbe bewährte grobe Filterwahl behalten, kein erneutes Aktivieren sämtlicher Bevy-Function-System-Spans (erwiesene High-Volume-Falle). Selektiv echte eigene `info_span!`-Scopes mit Game-Target und stabilen Namen, die von `forest_planet_global_play=info` erfasst werden. Nur bei explizitem Marker-/Diagnosemodus (normaler Build keine zusätzlichen laufenden Mess-Allokationen). CPU-Spans umfassen den tatsächlichen Codeabschnitt; keine künstliche Reihenfolge oder erfundener Frame-Link. Per-Frame Zuordnung weiterhin mit realen Frame-Ankerintervallen, async per echtem Job/Frontier/Receipt.
+- In `examples/forest_planet_global_play.rs` zuerst die beobachtete Update-Registrierungsreihenfolge instrumentieren: native_session_input/dispatch (inkl. tatsächlichem Session-Tick und SceneContact-Abfragen), prepare_paired_snow vor GlobalStreamingPublishSet, global_stream_render_tick (src/forest_planet/global_streaming_render.rs; getrennt Selection/Prep/Publication), sync_snow nach GlobalStreamingRenderSet (Poll/Current-Validate/Spawn und Queue). Ergänzend `preview_mips::prepare` (echter früherer Startup-Candidate) und sonstige Update-Asset-Ladevorgänge. Diese konkreten vorhandenen Funktionen sind Kandidaten, nicht schon als Ursache bestätigt.
+- PostUpdate für den stetigen ~8ms Anteil getrennt profilen (native_decor_tick, native_object_scene, tatsächliche Visual-/Tree-/Hud-Adapternachweise, Bevy-Transform/Visibility nur falls mit enger echter Instrumentierung zugänglich). Kein pauschales Absenken der Mesh-/Texturqualität oder falsches Sichtbar-/Unsichtbar-Schalten. Bei gezieltem Input→HUD/Tool/Schnee optional echtes manuelles Rezept, dann ausschließlich echte bestätigte Marker-Paare und sichtbare Zustandsprüfungen. Kein Cold-Home-Script als Ersatz für die manuelle Kausalkette.
+- Reproduzierbar dieselbe frische Welt, gleiche Kamera/Route, gleicher Bounded-Cutoff, normaler OPT2-Referenzlauf separat. Erst neue Messung bestätigt spezifische Teilursache; danach gezielte Korrektur und erneutes Roh-Tail/P95/P99 inkl. Loading. Keine GPU- oder vollständige E353-Abnahme trotz erfolgreichem CPU-Capture.
