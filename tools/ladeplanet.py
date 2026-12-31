@@ -74,25 +74,34 @@ class Model:
                 unit=tuple(v/length for v in n) if length else (0,1,0)
                 self.vertex(point,unit,color)
 
-    def quad(self,a,b,c,d,color):
-        self.tri(a,b,c,color)
-        self.tri(a,c,d,color)
-
-    def lathe(self,p,profile,color,count=10,axis='y'):
-        def point(ring,i):
-            y,rx,rz=ring
-            a=2*pi*i/count
-            x,z=rx*cos(a),rz*sin(a)
-            return add(p,dict(y=(x,y,z),z=(x,-z,y),x=(y,-x,z))[axis])
-        for j,(lo,hi) in enumerate(zip(profile,profile[1:])):
-            for i in range(count):
-                self.quad(point(lo,i),point(hi,i),point(hi,i+1),point(lo,i+1),
-                          color(j,i) if callable(color) else color)
-
-    def ball(self,p,r,color,count=10):
-        rx,ry,rz=r
-        angles=[pi*(i/(count//2)-.5) for i in range(count//2+1)]
-        self.lathe(p,[(ry*sin(a),rx*cos(a),rz*cos(a)) for a in angles],color,count)
+    def snow_surface(self, profile, segments, globe=False):
+        """Share ring vertices across the seam and use one vertex per pole."""
+        previous = None
+        for y, rx, rz, lift in profile:
+            ring = []
+            for i in range(segments if rx else 1):
+                angle = 2*pi*i/segments
+                point = self.transform((rx*cos(angle), y, rz*sin(angle)))
+                radial = unit(point)
+                if globe:
+                    normal = radial
+                else:
+                    # Ease the shading into the sphere where the snowbanks meet it.
+                    up = unit(self.transform((0, 0, 0)))
+                    normal = unit(mix(radial, up, lift))
+                ring.append(len(self.vertices))
+                self.vertex(point, normal, snow_color(radial, lift))
+            if not rx:
+                ring *= segments
+            if previous:
+                for i in range(segments):
+                    a, b = previous[i-1], previous[i]
+                    c, d = ring[i-1], ring[i]
+                    if c != d:
+                        self.indices.extend((a, c, d))
+                    if a != b:
+                        self.indices.extend((a, d, b))
+            previous = ring
 
     def write(self,path):
         # Bounding sphere fits the portrait camera at every rotation.
@@ -120,15 +129,45 @@ class Model:
                          +header+struct.pack('<I4s',len(data),b'BIN\0')+data)
         print(path,len(self.indices)//3,'triangles')
 
-snow='f4fcff'
+def unit(v):
+    length = sqrt(sum(t*t for t in v))
+    return tuple(t/length for t in v)
+
+
+def mix(a, b, t):
+    return tuple(x+(y-x)*t for x,y in zip(a,b))
+
+
+def smooth(t):
+    t = min(1., max(0., t))
+    return t*t*(3-2*t)
+
+
+def snow_color(direction, lift):
+    # Linear RGB. Sample in 3D so the soft snow line wraps without a seam.
+    x,y,z = direction
+    wave = .093*sin(4*x+2*z) + .048*cos(6*z-3*y) + .025*sin(9*x-5*z)
+    cover = smooth((y+.86+wave)/.83)
+    base = mix((.32,.62,.77), (.84,.94,.98), cover)
+    powder = smooth(.49+.24*y+.18*sin(5*z+2*y)+.12*cos(7*x-4*z)+.18*lift)
+    return mix(base, (.975,.99,1.), powder*(.24+.76*cover))
+
+
 m=Model()
-def ice(j,i):
-    edge=5+round(1.3*sin(i*pi/6)+.7*cos(i*pi/3))
-    return '78bccc' if j<edge else ('b2e0e9' if j==edge else 'e0f3f6')
-m.ball((0,0,0),(1,1,1),ice,36)
+# Unit sphere with exact radial normals, including the two shared poles.
+profile = [(sin(pi*j/96), cos(pi*j/96), cos(pi*j/96), 0) for j in range(-47,48)]
+m.snow_surface([(-1,0,0,0), *profile, (1,0,0,0)], 192, globe=True)
+
+
 def drift(rx,rz):
-    m.lathe((0,0,0),[(-.16,0,0),(-.09,rx,rz),(-.026,rx*1.03,rz*1.03),
-                     (0,rx*.94,rz*.94),(0,0,0)],snow,24)
+    # Keep the flat contact radius for boots, paws and foundations.
+    profile = [(-.16,0,0,0), (-.09,rx,rz,0), (-.026,rx*1.03,rz*1.03,0)]
+    for j in range(1,7):
+        a = pi*j/12
+        r = .94+.09*cos(a)
+        profile.append((-.026*(1-sin(a)),rx*r,rz*r,smooth(j/6)))
+    m.snow_surface([*profile, (0,0,0,1)], 72)
+
 
 # Common ground plane for buildings and their separately authored frost layer.
 for lon,lat,name,scale,yaw in [(-43,30,'foerster',.074,-145),
