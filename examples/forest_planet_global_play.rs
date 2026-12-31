@@ -37,6 +37,8 @@ mod native_loading;
 mod forest_snow_work_plan;
 #[path = "support/forest_snow_async.rs"]
 mod forest_snow_async;
+#[path = "support/forest_snow_pages.rs"]
+mod forest_snow_pages;
 use forest_snow_async::{SnowAsync, SnowJobKey, TraceSnowPending};
 use forest_snow_work_plan::{SnowWorkPlan, SnowFrameBudget, SnowDirtyQueue, SnowStageProfiler, SnowPhase, dirty_snow_chunks, route_confirmed_receipts};
 #[path = "support/forest_snow_transition.rs"]
@@ -655,6 +657,8 @@ struct PendingSnowRefinement {
     request: ChunkMeshRequest,
     cache: ExactRefinementCache,
     attempts: usize,
+    // Opt-in capacity diagnosis runs at most once for this exact row/frontier.
+    page_diagnostic_done: bool,
     local_frontier: u64,
     last_used_tick: u64,
 }
@@ -662,8 +666,8 @@ impl PendingSnowRefinement {
     const MAX_SAME_FRONTIER_RETRIES: usize = 64;
     fn take(row: Option<Self>, parent: Entity, request: ChunkMeshRequest, local_frontier: u64) -> Self {
         let mut row = row.filter(|r| r.parent == parent && r.request == request)
-            .unwrap_or_else(|| Self { parent, request, cache: ExactRefinementCache::default(), attempts: 0, local_frontier, last_used_tick: 0 });
-        if row.local_frontier != local_frontier { row.attempts = 0; row.local_frontier = local_frontier; }
+            .unwrap_or_else(|| Self { parent, request, cache: ExactRefinementCache::default(), attempts: 0, page_diagnostic_done:false, local_frontier, last_used_tick: 0 });
+        if row.local_frontier != local_frontier { row.attempts = 0; row.page_diagnostic_done=false; row.local_frontier = local_frontier; }
         row
     }
     fn eligible(&self, local_frontier: u64) -> bool {
@@ -750,6 +754,14 @@ mod snow_frontier_regressions{
         let staged=PendingSnowRefinement::take(Some(staged),parent,next,dirty.frontier(a));
         assert_eq!(staged.attempts,0);
     }
+    #[test]fn page_overflow_probe_is_once_per_actual_frontier(){
+        let id=ChunkId(0);let parent=Entity::PLACEHOLDER;let r=request(id,16,streaming::ChunkLod::Near);
+        let mut a=PendingSnowRefinement::take(None,parent,r,1);assert!(!a.page_diagnostic_done);a.page_diagnostic_done=true;
+        let a=PendingSnowRefinement::take(Some(a),parent,r,1);assert!(a.page_diagnostic_done);
+        let a=PendingSnowRefinement::take(Some(a),parent,r,2);assert!(!a.page_diagnostic_done);
+        let mut a=a;a.page_diagnostic_done=true;
+        let b=PendingSnowRefinement::take(Some(a),parent,request(id,8,streaming::ChunkLod::Mid),2);assert!(!b.page_diagnostic_done);
+    }
     #[test]fn successful_contour_diagnostic_is_lazy_but_deferred_and_regression_are_preserved(){
         let mut calls=0;
         assert!(contour_detail_if(true,false,false,||{calls+=1;"not needed".into()}).is_none());
@@ -767,6 +779,9 @@ fn contour_detail_if(complete:bool,missing_prior:bool,logging:bool,make:impl FnO
 enum SnowCandidate {
     Ready(Option<Mesh>, Vec<usize>),
     Deferred(String),
+    // Diagnostic-only result remains a genuine Deferred candidate. Never
+    // grants a readiness flag, pair permit or visible asset publication.
+    DeferredPaged(String, forest_snow_pages::PageOverflowReport),
 }
 struct SnowResident {
     request: ChunkMeshRequest,
@@ -5285,16 +5300,18 @@ fn build_snow_candidate(stream:&GlobalStreamRender,world:&WorldView,play:&SnowSy
     build_snow_candidate_cpu(
         stream.state().grid(),stream.terrain(),&world.layout,world.terrain.radius_m(),play.frost,
         play.coverage.is_none(),play.camera.zip(play.reach),play.partner_camera,
-        play.pending.frontier(id),id,request,prior_refined,cache,
+        play.pending.frontier(id),id,request,prior_refined,cache,None,
     )
 }
 /// Same existing exact recipe for sync and detached Compact jobs. Only
-/// immutable domain inputs: no ECS, Assets, dirty queues or authority access.
+/// immutable domain inputs: no ECS, current game Assets, dirty queues or authority access.
+/// The explicit overflow probe creates only bounded private CPU Assets inside the same worker.
 fn build_snow_candidate_cpu(
     grid:streaming::ChunkGrid,terrain:&ForestTerrain,layout:&ForestLayout,layout_radius_m:f64,frost:&FrostSurface,
     exact_geometry:bool,camera:Option<(CameraPose,f64)>,partner_camera:Option<(CameraPose,f64)>,
     local_frontier:u64,id:ChunkId,request:ChunkMeshRequest,prior_refined:&[usize],
     cache:&mut ExactRefinementCache,
+    page_diagnostic:Option<forest_snow_pages::SnowPageKey>,
 )->Result<SnowCandidate,String>{
     let mut geometry =
         build_chunk_mesh(terrain, grid, request.spec).map_err(str::to_owned)?;
@@ -5407,7 +5424,36 @@ fn build_snow_candidate_cpu(
         // hidden next-LOD request: stable prior IDs alone are insufficient.
         // Old exact shell retains its owner while this candidate retries.
         if !complete {
-            return Ok(SnowCandidate::Deferred(detail.expect("actual incomplete contour diagnostic")));
+            let detail=detail.expect("actual incomplete contour diagnostic");
+            // Only a *measured* aggregate Mesh deferral can request the
+            // private page diagnostic. Work/unknown/neighbor/complexity
+            // failures remain the original retry path. The current native
+            // pair permit is single-part and cannot authorize these pages.
+            if let Some(key)=page_diagnostic.filter(|k|!k.staged&&k.id()==id&&k.request==request&&k.frontier==local_frontier&&shell.stats.deferred_mesh_refinements>0) {
+                // Release the partial aggregate CPU shell before the private
+                // diagnostic allocates any Page mesh. Retain the existing
+                // retry cache for real monolithic recovery; no extra worker.
+                drop(shell);
+                let report=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||{
+                let mut actual_pages=ResidentFrostLookup::new(frost);
+                let mut edge_pairs=BTreeSet::new();
+                for edge in &geometry.earth_edges {for pair in edge.windows(2){edge_pairs.insert((pair[0].min(pair[1]),pair[0].max(pair[1])));}}
+                let page_plan=global_frost_render::ExactFrostPagePlan::new(&geometry,terrain,frost,SNOW_M,order,|t|{
+                    if !plan.was_refined(order[t.triangle_index])&&!actual_pages.intersects_refinement(t)?{return Ok(None);}
+                    let idx=&geometry.earth.indices[t.triangle_index*3..t.triangle_index*3+3];
+                    Ok(Some(std::array::from_fn(|i| edge_pairs.contains(&(idx[i].min(idx[(i+1)%3]),idx[i].max(idx[(i+1)%3]))))))
+                });
+                match page_plan{
+                    Ok(page_plan)=>match forest_snow_pages::SnowPageAppearance::new(terrain,layout,grid,id,geometry.chunk_origin_body){
+                        Ok(appearance)=>forest_snow_pages::diagnose_capacity_overflow(key,&page_plan,&appearance),
+                        Err(e)=>forest_snow_pages::PageOverflowReport::failed(e),
+                    },
+                    Err(e)=>forest_snow_pages::PageOverflowReport::failed(e),
+                }
+                })).unwrap_or_else(|_|forest_snow_pages::PageOverflowReport::failed("private page diagnostic panicked; original Deferred retained"));
+                return Ok(SnowCandidate::DeferredPaged(detail,report));
+            }
+            return Ok(SnowCandidate::Deferred(detail));
         }
         if missing_prior {
             return Err(format!("exact snow contour regression in {id:?}: {}",detail.expect("actual regression diagnostic")));
@@ -5636,7 +5682,7 @@ fn advance_async_paired_snow(
                         Err(e)=>snow_build_error(play,key.id,e),
                     }
                 }
-                Ok(SnowCandidate::Deferred(detail))=>{
+                Ok(SnowCandidate::Deferred(detail)|SnowCandidate::DeferredPaged(detail,_))=>{
                     if key.staged{
                         snow.staged_dirty.insert(key.id);
                         if result.retry.defer(&mut snow.staged_refinement,key.id,&detail){
@@ -5678,7 +5724,11 @@ fn advance_async_paired_snow(
     let key=SnowJobKey{
         epoch:snow.async_snow.epoch(),staged,id,parent,request,frontier:local_frontier,
     };
+    let page_diagnostic_allowed=SnowAsync::page_overflow_diagnostic_enabled()&&!staged
+        && play.local_resident_ready.is_some()&&play.coverage.is_none()&&play.frost.is_compact()
+        && prior.is_some_and(|r|r.request==request&&r.parent==parent&&r.part.as_ref().is_some_and(|(_,h)|meshes.get(h).is_some()));
     let retry=snow.take_refinement(staged,id,parent,request,local_frontier);
+    let page_diagnostic=(page_diagnostic_allowed&&!retry.page_diagnostic_done).then_some(forest_snow_pages::SnowPageKey{epoch:key.epoch,frontier:key.frontier,staged:key.staged,parent:key.parent,request:key.request});
     profile.phase(SnowPhase::Build);profile.attempt();
     let start=std::time::Instant::now();
     // Compact Clone shares immutable COW roots and omits the transient
@@ -5693,10 +5743,12 @@ fn advance_async_paired_snow(
     let trace_pulse=play.trace_snow.as_deref().and_then(Option::as_ref)
         .filter(|_|play.pending.contains(&id)).and_then(|rows|rows.pulse_for(key));
     snow.async_snow.submit(key,snapshot,retry,trace_pulse,move |retry|{
-        build_snow_candidate_cpu(
+        let result=build_snow_candidate_cpu(
             grid,&terrain,&layout,terrain.radius_m(),&frost,true,camera,partner_camera,
-            local_frontier,id,request,&prior_refined,&mut retry.cache,
-        )
+            local_frontier,id,request,&prior_refined,&mut retry.cache,page_diagnostic,
+        );
+        if matches!(&result,Ok(SnowCandidate::DeferredPaged(..))){retry.page_diagnostic_done=true;}
+        result
     });
 }
 
@@ -5788,7 +5840,7 @@ fn prepare_paired_snow(
             profile.phase(SnowPhase::Publication);
             let result=match candidate {
                 Ok(SnowCandidate::Ready(mesh,refined)) => spawn_snow_candidate(&mut commands,&mut meshes,&mut images,&mut materials,&stream,&world,&play,&material,id,parent,request,mesh,refined),
-                Ok(SnowCandidate::Deferred(detail)) => {
+                Ok(SnowCandidate::Deferred(detail)|SnowCandidate::DeferredPaged(detail,_)) => {
                     *play.status = format!("Schneedarstellung wird verfeinert: {id:?}");
                     *play.snow_ready = false;
                     play.pending.insert(id);
@@ -5819,7 +5871,7 @@ fn prepare_paired_snow(
                 profile.phase(SnowPhase::Publication);
                 let result=match candidate {
                     Ok(SnowCandidate::Ready(mesh,refined)) => spawn_snow_candidate(&mut commands,&mut meshes,&mut images,&mut materials,&stream,&world,&play,&material,id,parent,request,mesh,refined),
-                    Ok(SnowCandidate::Deferred(detail)) => {
+                    Ok(SnowCandidate::Deferred(detail)|SnowCandidate::DeferredPaged(detail,_)) => {
                         snow.staged_dirty.insert(id);
                         if retry.defer(&mut snow.staged_refinement,id,&detail) {
                             *play.status=format!("Schneedarstellung bleibt unvollstaendig: {id:?}");
@@ -5939,7 +5991,7 @@ fn sync_snow(
         profile.phase(SnowPhase::Publication);
         let result=match candidate {
             Ok(SnowCandidate::Ready(mesh,refined)) => spawn_snow_candidate(&mut commands,&mut meshes,&mut images,&mut materials,&stream,&world,&play,&material,id,parent,request,mesh,refined),
-            Ok(SnowCandidate::Deferred(detail)) => {
+            Ok(SnowCandidate::Deferred(detail)|SnowCandidate::DeferredPaged(detail,_)) => {
                 *play.status = format!("Schneedarstellung wird verfeinert: {id:?}");
                 *play.snow_ready = false;
                 play.pending.insert(id);
