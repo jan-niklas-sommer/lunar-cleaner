@@ -63,3 +63,50 @@ python -B tools/world_design/large/verify.py actual.tsv assets/world_design/plan
 **Tatsächlich bestanden:** `WORLD_LARGE_VERIFY_OK exact_villages=120 linked_landmarks=41`. Python `tomllib` prüft das vereinbarte feste Schema, exakte Übereinstimmung von IDs/Directions (inkl. tatsächlichem Homebase), eindeutige Namen, vollständige Routenverbindung, jede einzelne Landmark an tatsächlicher dry-road- bzw. lake-Probe, exakte deterministische Wiedererzeugung aus demselben Probe-TSV. `tools/world_design/large/witness.json` enthält bewusst nur die ausgewählten tatsächlichen Village-/Landmark-Zeilen und messbaren Summen, keinen zweiten Planetenzustand. Normierter Originalprobe-SHA256 `11ded32c12e3933b8572751062d6dbf1b99d3a171e9978ed41803d982cf6de65`; TOML-SHA256 `9db7d842d0cd29859b4fb891f5f43c76754fbce0843e9a74e553239a0e38cdb3`.
 
 **Offene native Gates:** Der zentral passende loader muss den kuratierten Katalog nur für das neu ausgewählte Large/Seed42/Profil aktivieren, korrekt streamen und an reale Karten-/Dorf-/Wegdarstellung binden. Bestehende Saves nicht umbenennen oder migrieren. Erster kompletter Planetenflug/echte Kugelfahrt in mehreren Biomen, Terrain-Seams, native Dorf-/Homebase-/Weg-/See-Bildprüfung, sichere Objektplacement-/Kollisionen, Weg- und Uferzustand, Schnee-Schmelze und E330-Leben, Save/Load/Koop sowie Performance-Messung am selben Releasekandidaten. Diese Datei ist **kuratierte, echte Design-/Geometrie-Evidenz**, kein Screenshot-Fake, kein behaupteter fertiger visueller Spielstand und keine E250-Abnahme.
+
+
+## Ergänzung: vollständige ausgewählte V2-Dorf-/Atlas-/Zugangsprüfung (Seed42, Basis 4dedc3f9)
+
+Reservierung `60ac9cdd`; echter ausgewählter Rezeptmarker **2** (`PlanetSizeProfile::with_curated_layout`), unveränderte physische Größe/Raster/Seed/Graph. Die Manifest-Dateiversion 1 bleibt davon getrennt. Der ursprüngliche V1-Atlas-Katalog bindet weiterhin dieselben tatsächlichen VillageIds und Directions; die V2-Komposition erzeugt eigene Gebäudeslots 32–37/48–49 und Detailparts 128–137. Kein neues Frostgrid und keine Änderung früherer IDs/Saves.
+
+Direkter optimierter `rustc`-CPU-Harness `tools/world_design/large/probe_v2.rs`, reale Module `ForestLayout`, `ForestTerrain`, `place_village_v2`, `place_village`, `WorldSupport`, `plan_village_details`, echte gecachte `bevy_math/fastnoise_lite/serde/toml`. Kein Cargo/GPU/zweiter Cache. Ein echter Layoutdurchlauf pro Größe; native temporäre EXE 15.023.316 Bytes. Der read-only Harness exportiert lediglich den bestehenden BodyPose-DTO/Pfadformatierung für das eigentliche CPU-Detailplanmodul, nicht das Rendering. Das vorhandene Station-Authoring-TOML wurde als exakt unveränderter Commitinhalt nur in den Sparse-Worktree aufgenommen (Compiler-include). Keine Quellen außerhalb der Reservierung verändert.
+
+Atlas-Import für diesen Lauf: der tatsächlich vom Atlas-Agenten gelieferte V1/V2-fähige `world_design.rs`, SHA256 `d98d60f315995dcc5bf9ba8ab6bbfc7473163e87afe1e5c1f31ebcad198e2c28`, inklusive dessen tatsächlich eingebetteter drei Kataloge. Das ursprüngliche Modul im Basisstand 4dedc3f9 verwechselte TOML-Version 1 mit Rezeptversion 2; der dortige Fehler darf nicht als akzeptiert gelten. Mit der fixierten Agentenlieferung bindet `bind_embedded` die vollständigen tatsächlichen Layouts inklusive tatsächlicher Directions/Homeflag aller 150 VillageIds atomar. Die mitgelieferten `probe_v2.rs` relativen Modulpfade funktionieren nach regulärer Integration dieses Atlas-Fixes.
+
+### Tatsächliche Gesamtzahlen
+
+| Größe | Layoutzeit | Dörfer | Häuser + Dienstgebäude | Plazas | geplante Dekoranker | tatsächlich zugelassene Detailplätze (Parts) | WorldSupport geladen | tatsächliche 5cm-Zugangsroute bestanden/gesamt | Atlas |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| Small | 2,213 s | 6 | 24 + 6 | 6 | 41 | 41 (41) | 30/30 | **29/30** | Funkeltau 6/7 PASS |
+| Medium | 9,522 s | 24 | 96 + 24 | 24 | 163 | 156 (162) | 120/120 | **114/120** | Taukranz 24/10 PASS |
+| Large | 66,828 s | 120 | 480 + 120 | 120 | 796 | 760 (779) | 600/600 | **593/600** | Die Weite der sechs Haine 120/41 PASS |
+| **Gesamt** | nur je ein Layout | **150** | **600 + 150** | **150** | **1.000** | **957 (982)** | **750/750** | **736/750** | **3/3 PASS** |
+
+Alle 150 tatsächlichen Dörfer verfügen über je 4 echte Häuser und 1 echtes Dienstgebäude sowie Plaza. Kein fehlender Dorfanker und kein Placement-/Support-/Detailplan-Fehler. Jedes Gebäude hat eindeutigen Seed/Village/Slot; tatsächliche Richtung, trockenes Erdprofil, tatsächliche Straßenverbindung und Eingangsterminus geprüft. Jede vorhandene Plaza hat trockenen bestätigten Boden, echten Weganknüpfungspunkt und zentrale Well-Anchor-ID 0. Alle vorhandenen Dekoranker haben eindeutige Rolle, echte trockene Stützposition und tangentiale Heading. Je Größe drei vollständige deterministische V2-Repeats (Home, Mitte, Ende) und `place_village`-Dispatch exact gleich; insgesamt 9 solche Wiederholungen, nicht alle 150 erneut generiert. Alle 750 tatsächlichen BuildingIds und alle zugelassenen DetailPart-Ids wurden auf Eindeutigkeit geprüft.
+
+Geplante optionale Pads werden vom vorhandenen V2-Sicherheitsplan bewusst **nicht** erzwungen. Small 41/54, Medium 163/216, Large 796/1080. Der tatsächliche gemessene Detail-Admission-Plan lässt zusätzlich 7 Medium- und 36 Large-Kandidaten aus xyz-/Bodenstützgründen `TerrainSupport` weg (Medium: 3 Bench slot1, 4 Bench slot2; Large: 4 Wells, 15 Bench slot1, 17 Bench slot2). Keine falsche Platzierung als Ausgleich. Die vier fehlenden Brunnen sind offen für gestalterische Prüfung, wenn sichere Modellstützung später verbessert wird. Optional nicht gesetzte Slots und tatsächliche Omission-Gründe stehen vollständig im Witness; keine erfolgreiche Gebäudestützung mit Prop-Freigabe verwechseln.
+
+### 14 echte Zugangsregressionen – NICHT abgenommen
+
+Jede bereits autorisierte `WorldSupport::load_for_layout` wurde in einer isolierten tatsächlich residenten Supportinstanz mit `walkable_ground` über die **vollständige tatsächliche Route** vom bestehenden Straßenendpunkt bis zum authored Innenziel abgegangen; 5cm Abtastung und tatsächliches Spieler-Stufenlimit **0,25m**. Keine hypothetische virtuelle Alternativroute, kein GPU-Bild. 14 Routen überschreiten das Limit oder stoßen an vorhandene Kollisionsgeometrie. Exakte `VillageId/PlacementId.slot`, Modell und lokaler Fehlerpunkt:
+
+| Größe | VillageId/Slot | Modell | Befund |
+|---|---|---|---|
+| Small | 1950/36 | ausguck | Schritt 0,370819m |
+| Medium | 14536/35 | weber | blockiert |
+| Medium | 4234/34 | fischer | Schritt 0,513362m |
+| Medium | 4234/36 | ausguck | Schritt 0,538896m |
+| Medium | 166/32 | foerster | Schritt 0,728389m |
+| Medium | 166/37 | baecker | Schritt 0,457744m |
+| Medium | 15831/37 | baecker | Schritt 0,309788m |
+| Large | 98085/33 | kraeuter | Schritt 0,431169m |
+| Large | 59613/35 | weber | Schritt 0,660552m |
+| Large | 89829/32 | foerster | Schritt 0,429964m |
+| Large | 89829/37 | baecker | Schritt 0,307402m |
+| Large | 63474/36 | ausguck | Schritt 0,250680m |
+| Large | 98176/32 | foerster | Schritt 0,695913m |
+| Large | 2698/35 | weber | blockiert |
+
+Gezielte Korrektur des tatsächlichen Treppen-/Entry-Plan-/Supportpfads, nicht Ausweiten der Stufenhöhe oder Entfernen von Collisions. Keine V2-Zugangsabnahme behaupten. Die Fehlerserie konzentriert sich auf gewachsene authored Eingangswege (einzelne Schritte >0,5m), bei zwei Weberhäusern echte Blockade. Alle exakten lokalen XYZ-Fehlerpunkte und erfolgreichen Reihen in `tools/world_design/large/v2-witness.tsv`, zusammengefasst in `v2-summary.json`. Normierter vollständiger Witness-SHA256 `cb77c12bca67f7b69f713a3c196f4d2c6c5965c07f7d73f23bc0cd52257b8df2`. Abschlusszeile: `FULL_V2_END sites=150 support_fail=0 entry_fail=14 atlas_fail=0`. Exit0 steht für vollständig **ausgeführte** Prüfung, ausdrücklich nicht alle fachlichen Gates grün. `verify_v2.py` bestätigt auch die kompletten actual VillageId-Mengen gegen alle drei TOMLs, eindeutige Building-Slots und Fehlerzählung.
+
+Rest-Gates: Reparatur der 14 Entry-Routen, erneuter vollständiger tatsächlicher V2-CPU-Lauf (keine verschwiegene Teilfreigabe), native integrierte Placement-/Frost-/Detaildarstellung, Bild-/Koop-/Kugelreise-/Save-Prüfungen. Weder 60-FPS- noch fertige native Weltfreigabe aus der CPU-Evidenz ableiten.

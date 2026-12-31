@@ -1,0 +1,953 @@
+P	small	2	1000	131072	6	182	2.213
+ATLAS	small	PASS	Funkeltau	6	7
+B	small	121	32	villages/haeuser/huette_foerster	8	0	0.179781	PASS
+B	small	121	33	villages/haeuser/huette_kraeuter	9	1	0.179795	PASS
+B	small	121	35	villages/haeuser/huette_weber	8	1	0.197102	PASS
+B	small	121	37	villages/haeuser/huette_baecker	8	0	0.179790	PASS
+B	small	121	49	villages/nebengebaeude/schuppen	12	0	0.059897	PASS
+V	small	121	1	ForkMarket	4	5	1	1	8	8	0	5	0	0.197102	1	6.481
+B	small	1446	33	villages/haeuser/huette_kraeuter	9	2	0.179793	PASS
+B	small	1446	34	villages/haeuser/huette_fischer	8	1	0.179780	PASS
+B	small	1446	35	villages/haeuser/huette_weber	14	3	0.179803	PASS
+B	small	1446	36	villages/haeuser/huette_ausguck	9	1	0.202012	PASS
+B	small	1446	49	villages/nebengebaeude/schuppen	12	0	0.186359	PASS
+V	small	1446	0	LaneHamlet	4	5	1	1	6	6	0	5	0	0.202012	0	3.572
+B	small	3040	32	villages/haeuser/huette_foerster	8	1	0.184713	PASS
+B	small	3040	33	villages/haeuser/huette_kraeuter	8	0	0.179794	PASS
+B	small	3040	34	villages/haeuser/huette_fischer	8	0	0.207150	PASS
+B	small	3040	36	villages/haeuser/huette_ausguck	9	1	0.179801	PASS
+B	small	3040	49	villages/nebengebaeude/schuppen	12	0	0.202486	PASS
+V	small	3040	0	LaneHamlet	4	5	1	1	8	8	0	5	0	0.207150	0	2.033
+B	small	4288	32	villages/haeuser/huette_foerster	9	2	0.179782	PASS
+B	small	4288	33	villages/haeuser/huette_kraeuter	8	3	0.179793	PASS
+B	small	4288	36	villages/haeuser/huette_ausguck	9	2	0.179801	PASS
+B	small	4288	37	villages/haeuser/huette_baecker	9	2	0.179790	PASS
+B	small	4288	49	villages/nebengebaeude/schuppen	13	0	0.199406	PASS
+V	small	4288	0	LaneHamlet	4	5	1	1	7	7	0	5	0	0.199406	1	3.345
+B	small	1950	32	villages/haeuser/huette_foerster	20	0	0.180005	PASS
+B	small	1950	35	villages/haeuser/huette_weber	18	2	0.179805	PASS
+B	small	1950	36	villages/haeuser/huette_ausguck	11	4	0.370819	step:0.370819:DVec3(1.8054838915815563, -0.3599999928474761, -5.524848664795424)
+B	small	1950	37	villages/haeuser/huette_baecker	12	2	0.179790	PASS
+B	small	1950	48	villages/nebengebaeude/scheune	8	0	0.182487	PASS
+V	small	1950	0	Courtyard	4	5	1	1	5	5	0	5	1	0.370819	0	2.557
+B	small	660	32	villages/haeuser/huette_foerster	7	1	0.179783	PASS
+B	small	660	34	villages/haeuser/huette_fischer	9	1	0.179781	PASS
+B	small	660	35	villages/haeuser/huette_weber	7	1	0.179804	PASS
+B	small	660	37	villages/haeuser/huette_baecker	8	0	0.188483	PASS
+B	small	660	49	villages/nebengebaeude/schuppen	11	0	0.138590	PASS
+V	small	660	0	LaneHamlet	4	5	1	1	7	7	0	5	0	0.188483	1	3.530
+SUM	small	sites=6 homes=24 buildings=30 services=6 plazas=6 anchors=41 detail_placements=41 detail_parts=41 support_fail=0 entry_fail=1 detail_fail=0 repeat_exact=3 max_step=0.370819 max_build_ms=6.481 elapsed_s=2.300 homes_distribution={4: 6} omitted={"planner_missing_slot_2": 1, "planner_missing_slot_4": 2, "planner_missing_slot_6": 4, "planner_missing_slot_8": 6}
+P	medium	2	2000	262144	24	939	9.522
+ATLAS	medium	PASS	Taukranz	24	10
+O	medium	353	2	TerrainSupport
+B	medium	353	32	villages/haeuser/huette_foerster	16	0	0.179890	PASS
+B	medium	353	33	villages/haeuser/huette_kraeuter	9	2	0.194406	PASS
+B	medium	353	35	villages/haeuser/huette_weber	7	0	0.179902	PASS
+B	medium	353	36	villages/haeuser/huette_ausguck	6	1	0.196759	PASS
+B	medium	353	49	villages/nebengebaeude/schuppen	12	0	0.166262	PASS
+V	medium	353	1	ForkMarket	4	5	1	1	7	6	1	5	0	0.196759	1	4.351
+B	medium	5918	32	villages/haeuser/huette_foerster	8	0	0.179891	PASS
+B	medium	5918	33	villages/haeuser/huette_kraeuter	9	0	0.179896	PASS
+B	medium	5918	34	villages/haeuser/huette_fischer	9	0	0.179890	PASS
+B	medium	5918	35	villages/haeuser/huette_weber	8	1	0.179901	PASS
+B	medium	5918	49	villages/nebengebaeude/schuppen	11	0	0.099561	PASS
+V	medium	5918	0	ForkMarket	4	5	1	1	8	8	0	5	0	0.179901	0	5.121
+B	medium	12583	33	villages/haeuser/huette_kraeuter	8	0	0.179896	PASS
+B	medium	12583	34	villages/haeuser/huette_fischer	9	0	0.179890	PASS
+B	medium	12583	35	villages/haeuser/huette_weber	8	0	0.179903	PASS
+B	medium	12583	36	villages/haeuser/huette_ausguck	9	1	0.179899	PASS
+B	medium	12583	49	villages/nebengebaeude/schuppen	12	0	0.050563	PASS
+V	medium	12583	0	LaneHamlet	4	5	1	1	9	9	0	5	0	0.179903	0	2.442
+B	medium	8389	32	villages/haeuser/huette_foerster	9	0	0.179890	PASS
+B	medium	8389	33	villages/haeuser/huette_kraeuter	11	1	0.181160	PASS
+B	medium	8389	34	villages/haeuser/huette_fischer	18	0	0.179891	PASS
+B	medium	8389	35	villages/haeuser/huette_weber	18	4	0.179902	PASS
+B	medium	8389	48	villages/nebengebaeude/scheune	8	1	0.179880	PASS
+V	medium	8389	0	Courtyard	4	5	1	1	5	5	0	5	0	0.181160	0	2.287
+O	medium	3306	1	TerrainSupport
+B	medium	3306	32	villages/haeuser/huette_foerster	8	0	0.179890	PASS
+B	medium	3306	34	villages/haeuser/huette_fischer	7	6	0.179890	PASS
+B	medium	3306	36	villages/haeuser/huette_ausguck	9	0	0.179900	PASS
+B	medium	3306	37	villages/haeuser/huette_baecker	9	4	0.221029	PASS
+B	medium	3306	49	villages/nebengebaeude/schuppen	12	1	0.179961	PASS
+V	medium	3306	0	LaneHamlet	4	5	1	1	6	5	1	5	0	0.221029	0	3.650
+B	medium	18555	33	villages/haeuser/huette_kraeuter	13	0	0.196865	PASS
+B	medium	18555	34	villages/haeuser/huette_fischer	20	0	0.179890	PASS
+B	medium	18555	36	villages/haeuser/huette_ausguck	19	0	0.220498	PASS
+B	medium	18555	37	villages/haeuser/huette_baecker	8	0	0.179893	PASS
+B	medium	18555	48	villages/nebengebaeude/scheune	8	0	0.033274	PASS
+V	medium	18555	0	Courtyard	4	5	1	1	4	4	0	5	0	0.220498	0	3.423
+B	medium	14536	33	villages/haeuser/huette_kraeuter	8	0	0.179896	PASS
+B	medium	14536	34	villages/haeuser/huette_fischer	8	3	0.179890	PASS
+B	medium	14536	35	villages/haeuser/huette_weber	15	0	0.002318	blocked:DVec3(-3.4039423676292935, 0.36315519889545045, -4.954176132620343)
+B	medium	14536	37	villages/haeuser/huette_baecker	8	1	0.179894	PASS
+B	medium	14536	49	villages/nebengebaeude/schuppen	11	0	0.090720	PASS
+V	medium	14536	0	LaneHamlet	4	5	1	1	9	9	0	5	1	0.179896	0	2.594
+B	medium	10617	32	villages/haeuser/huette_foerster	8	5	0.179890	PASS
+B	medium	10617	34	villages/haeuser/huette_fischer	9	0	0.179891	PASS
+B	medium	10617	35	villages/haeuser/huette_weber	9	0	0.179902	PASS
+B	medium	10617	37	villages/haeuser/huette_baecker	20	3	0.200350	PASS
+B	medium	10617	49	villages/nebengebaeude/schuppen	13	0	0.123796	PASS
+V	medium	10617	0	ForkMarket	4	5	1	1	7	7	0	5	0	0.200350	0	4.244
+B	medium	11820	32	villages/haeuser/huette_foerster	7	0	0.179891	PASS
+B	medium	11820	33	villages/haeuser/huette_kraeuter	8	0	0.179896	PASS
+B	medium	11820	36	villages/haeuser/huette_ausguck	8	0	0.179899	PASS
+B	medium	11820	37	villages/haeuser/huette_baecker	6	0	0.191411	PASS
+B	medium	11820	48	villages/nebengebaeude/scheune	7	1	0.179881	PASS
+V	medium	11820	0	ForkMarket	4	5	1	1	7	7	0	5	0	0.191411	0	3.641
+B	medium	2212	33	villages/haeuser/huette_kraeuter	8	0	0.228773	PASS
+B	medium	2212	34	villages/haeuser/huette_fischer	8	0	0.179890	PASS
+B	medium	2212	35	villages/haeuser/huette_weber	9	0	0.224476	PASS
+B	medium	2212	37	villages/haeuser/huette_baecker	8	0	0.179893	PASS
+B	medium	2212	49	villages/nebengebaeude/schuppen	16	0	0.048671	PASS
+V	medium	2212	0	LaneHamlet	4	5	1	1	7	7	0	5	0	0.228773	0	3.421
+B	medium	4234	32	villages/haeuser/huette_foerster	21	0	0.179891	PASS
+B	medium	4234	34	villages/haeuser/huette_fischer	13	6	0.513362	step:0.513362:DVec3(0.004717683171534315, -0.3599999928473092, -5.724028486380993)
+B	medium	4234	36	villages/haeuser/huette_ausguck	18	1	0.538896	step:0.538896:DVec3(0.5264752094197367, 0.3971106020421895, -10.092212262222759)
+B	medium	4234	37	villages/haeuser/huette_baecker	19	0	0.179894	PASS
+B	medium	4234	48	villages/nebengebaeude/scheune	8	2	0.211979	PASS
+V	medium	4234	0	Courtyard	4	5	1	1	5	5	0	5	2	0.538896	0	4.403
+B	medium	8137	32	villages/haeuser/huette_foerster	18	2	0.219920	PASS
+B	medium	8137	33	villages/haeuser/huette_kraeuter	14	0	0.179896	PASS
+B	medium	8137	36	villages/haeuser/huette_ausguck	10	0	0.179900	PASS
+B	medium	8137	37	villages/haeuser/huette_baecker	7	3	0.179918	PASS
+B	medium	8137	48	villages/nebengebaeude/scheune	7	0	0.229351	PASS
+V	medium	8137	0	Courtyard	4	5	1	1	5	5	0	5	0	0.229351	0	3.008
+B	medium	166	32	villages/haeuser/huette_foerster	12	7	0.728389	step:0.728389:DVec3(-1.3809545433465877, -0.17999999284725932, -5.618096178778768)
+B	medium	166	34	villages/haeuser/huette_fischer	21	0	0.179890	PASS
+B	medium	166	36	villages/haeuser/huette_ausguck	8	0	0.179899	PASS
+B	medium	166	37	villages/haeuser/huette_baecker	18	1	0.457744	step:0.457744:DVec3(-1.1076924437875157, 0.6814719297163161, -10.519989638629925)
+B	medium	166	48	villages/nebengebaeude/scheune	8	3	0.179883	PASS
+V	medium	166	0	Courtyard	4	5	1	1	6	6	0	5	2	0.728389	1	4.271
+O	medium	16940	1	TerrainSupport
+O	medium	16940	2	TerrainSupport
+B	medium	16940	33	villages/haeuser/huette_kraeuter	15	3	0.239539	PASS
+B	medium	16940	34	villages/haeuser/huette_fischer	8	0	0.225857	PASS
+B	medium	16940	36	villages/haeuser/huette_ausguck	9	4	0.179899	PASS
+B	medium	16940	37	villages/haeuser/huette_baecker	6	0	0.179893	PASS
+B	medium	16940	48	villages/nebengebaeude/scheune	8	0	0.228516	PASS
+V	medium	16940	0	Courtyard	4	5	1	1	7	5	2	5	0	0.239539	0	4.205
+B	medium	1684	32	villages/haeuser/huette_foerster	8	4	0.220293	PASS
+B	medium	1684	33	villages/haeuser/huette_kraeuter	8	1	0.179897	PASS
+B	medium	1684	36	villages/haeuser/huette_ausguck	8	2	0.179900	PASS
+B	medium	1684	37	villages/haeuser/huette_baecker	9	0	0.179895	PASS
+B	medium	1684	49	villages/nebengebaeude/schuppen	11	2	0.179961	PASS
+V	medium	1684	0	LaneHamlet	4	5	1	1	8	8	0	5	0	0.220293	0	3.102
+B	medium	13625	32	villages/haeuser/huette_foerster	8	3	0.179891	PASS
+B	medium	13625	34	villages/haeuser/huette_fischer	9	0	0.179890	PASS
+B	medium	13625	35	villages/haeuser/huette_weber	8	1	0.179902	PASS
+B	medium	13625	36	villages/haeuser/huette_ausguck	8	0	0.197626	PASS
+B	medium	13625	49	villages/nebengebaeude/schuppen	12	1	0.179961	PASS
+V	medium	13625	0	LaneHamlet	4	5	1	1	9	9	0	5	0	0.197626	0	3.580
+O	medium	7368	2	TerrainSupport
+B	medium	7368	32	villages/haeuser/huette_foerster	9	7	0.222301	PASS
+B	medium	7368	33	villages/haeuser/huette_kraeuter	9	1	0.179896	PASS
+B	medium	7368	34	villages/haeuser/huette_fischer	9	2	0.201781	PASS
+B	medium	7368	37	villages/haeuser/huette_baecker	8	0	0.179894	PASS
+B	medium	7368	49	villages/nebengebaeude/schuppen	12	1	0.222965	PASS
+V	medium	7368	0	LaneHamlet	4	5	1	1	8	7	1	5	0	0.222965	0	1.935
+B	medium	17368	32	villages/haeuser/huette_foerster	11	0	0.179891	PASS
+B	medium	17368	33	villages/haeuser/huette_kraeuter	17	0	0.179896	PASS
+B	medium	17368	34	villages/haeuser/huette_fischer	9	2	0.196731	PASS
+B	medium	17368	36	villages/haeuser/huette_ausguck	10	0	0.179899	PASS
+B	medium	17368	48	villages/nebengebaeude/scheune	8	1	0.192010	PASS
+V	medium	17368	0	Courtyard	4	5	1	1	7	7	0	5	0	0.196731	0	3.289
+O	medium	4949	2	TerrainSupport
+B	medium	4949	34	villages/haeuser/huette_fischer	20	0	0.179890	PASS
+B	medium	4949	35	villages/haeuser/huette_weber	18	0	0.179901	PASS
+B	medium	4949	36	villages/haeuser/huette_ausguck	8	0	0.179899	PASS
+B	medium	4949	37	villages/haeuser/huette_baecker	8	0	0.218105	PASS
+B	medium	4949	48	villages/nebengebaeude/scheune	7	0	0.136165	PASS
+V	medium	4949	0	Courtyard	4	5	1	1	6	5	1	5	0	0.218105	0	4.029
+B	medium	15530	33	villages/haeuser/huette_kraeuter	9	0	0.179896	PASS
+B	medium	15530	34	villages/haeuser/huette_fischer	9	2	0.179890	PASS
+B	medium	15530	35	villages/haeuser/huette_weber	12	1	0.179901	PASS
+B	medium	15530	37	villages/haeuser/huette_baecker	8	0	0.179894	PASS
+B	medium	15530	49	villages/nebengebaeude/schuppen	12	0	0.134587	PASS
+V	medium	15530	0	LaneHamlet	4	5	1	1	7	7	0	5	0	0.179901	0	3.530
+B	medium	1266	32	villages/haeuser/huette_foerster	20	2	0.179890	PASS
+B	medium	1266	35	villages/haeuser/huette_weber	10	0	0.179902	PASS
+B	medium	1266	36	villages/haeuser/huette_ausguck	14	0	0.179899	PASS
+B	medium	1266	37	villages/haeuser/huette_baecker	7	5	0.179894	PASS
+B	medium	1266	48	villages/nebengebaeude/scheune	11	2	0.206829	PASS
+V	medium	1266	0	Courtyard	4	5	1	1	7	7	0	5	0	0.206829	0	3.929
+B	medium	15831	32	villages/haeuser/huette_foerster	6	5	0.210767	PASS
+B	medium	15831	35	villages/haeuser/huette_weber	7	0	0.179901	PASS
+B	medium	15831	36	villages/haeuser/huette_ausguck	8	0	0.183794	PASS
+B	medium	15831	37	villages/haeuser/huette_baecker	18	5	0.309788	step:0.309788:DVec3(0.9652428540828133, -0.5399999928471944, -6.270486230409368)
+B	medium	15831	48	villages/nebengebaeude/scheune	9	1	0.202425	PASS
+V	medium	15831	0	ForkMarket	4	5	1	1	7	7	0	5	1	0.309788	0	4.373
+B	medium	7170	33	villages/haeuser/huette_kraeuter	14	0	0.223123	PASS
+B	medium	7170	34	villages/haeuser/huette_fischer	20	2	0.179890	PASS
+B	medium	7170	35	villages/haeuser/huette_weber	6	4	0.191370	PASS
+B	medium	7170	36	villages/haeuser/huette_ausguck	19	0	0.179899	PASS
+B	medium	7170	48	villages/nebengebaeude/scheune	8	0	0.210723	PASS
+V	medium	7170	0	Courtyard	4	5	1	1	5	5	0	5	0	0.223123	0	3.865
+O	medium	10768	1	TerrainSupport
+B	medium	10768	32	villages/haeuser/huette_foerster	6	0	0.179891	PASS
+B	medium	10768	34	villages/haeuser/huette_fischer	6	2	0.179890	PASS
+B	medium	10768	36	villages/haeuser/huette_ausguck	9	3	0.218503	PASS
+B	medium	10768	37	villages/haeuser/huette_baecker	19	0	0.179894	PASS
+B	medium	10768	48	villages/nebengebaeude/scheune	6	0	0.153342	PASS
+V	medium	10768	0	ForkMarket	4	5	1	1	7	6	1	5	0	0.218503	1	2.312
+SUM	medium	sites=24 homes=96 buildings=120 services=24 plazas=24 anchors=163 detail_placements=156 detail_parts=162 support_fail=0 entry_fail=6 detail_fail=0 repeat_exact=3 max_step=0.728389 max_build_ms=5.121 elapsed_s=9.792 homes_distribution={4: 24} omitted={"model_1_TerrainSupport": 3, "model_2_TerrainSupport": 4, "planner_missing_slot_2": 2, "planner_missing_slot_3": 1, "planner_missing_slot_4": 5, "planner_missing_slot_5": 7, "planner_missing_slot_6": 20, "planner_missing_slot_8": 18}
+P	large	2	6250	1048576	120	4857	66.828
+ATLAS	large	PASS	Die Weite der sechs Haine	120	41
+O	large	2087	1	TerrainSupport
+B	large	2087	32	villages/haeuser/huette_foerster	8	6	0.179965	PASS
+B	large	2087	34	villages/haeuser/huette_fischer	8	0	0.179965	PASS
+B	large	2087	36	villages/haeuser/huette_ausguck	18	1	0.179968	PASS
+B	large	2087	37	villages/haeuser/huette_baecker	8	3	0.185852	PASS
+B	large	2087	49	villages/nebengebaeude/schuppen	11	2	0.179988	PASS
+V	large	2087	1	LaneHamlet	4	5	1	1	8	7	1	5	0	0.185852	1	4.606
+B	large	30936	32	villages/haeuser/huette_foerster	10	0	0.179965	PASS
+B	large	30936	34	villages/haeuser/huette_fischer	17	0	0.179965	PASS
+B	large	30936	36	villages/haeuser/huette_ausguck	7	0	0.179968	PASS
+B	large	30936	37	villages/haeuser/huette_baecker	21	0	0.179966	PASS
+B	large	30936	49	villages/nebengebaeude/schuppen	12	0	0.106358	PASS
+V	large	30936	0	ForkMarket	4	5	1	1	5	5	0	5	0	0.179968	0	4.080
+O	large	87303	1	TerrainSupport
+B	large	87303	33	villages/haeuser/huette_kraeuter	7	2	0.179967	PASS
+B	large	87303	35	villages/haeuser/huette_weber	8	0	0.179969	PASS
+B	large	87303	36	villages/haeuser/huette_ausguck	8	2	0.179968	PASS
+B	large	87303	37	villages/haeuser/huette_baecker	8	1	0.179966	PASS
+B	large	87303	49	villages/nebengebaeude/schuppen	12	1	0.179987	PASS
+V	large	87303	0	ForkMarket	4	5	1	1	6	5	1	5	0	0.179987	0	4.665
+B	large	38216	32	villages/haeuser/huette_foerster	9	0	0.179965	PASS
+B	large	38216	33	villages/haeuser/huette_kraeuter	9	0	0.179967	PASS
+B	large	38216	35	villages/haeuser/huette_weber	8	0	0.179969	PASS
+B	large	38216	36	villages/haeuser/huette_ausguck	9	2	0.179968	PASS
+B	large	38216	49	villages/nebengebaeude/schuppen	14	1	0.179987	PASS
+V	large	38216	0	LaneHamlet	4	5	1	1	8	8	0	5	0	0.179987	0	2.373
+B	large	60731	32	villages/haeuser/huette_foerster	8	1	0.179965	PASS
+B	large	60731	33	villages/haeuser/huette_kraeuter	21	1	0.179967	PASS
+B	large	60731	35	villages/haeuser/huette_weber	22	0	0.179969	PASS
+B	large	60731	36	villages/haeuser/huette_ausguck	9	0	0.179968	PASS
+B	large	60731	49	villages/nebengebaeude/schuppen	12	1	0.179987	PASS
+V	large	60731	0	LaneHamlet	4	5	1	1	7	7	0	5	0	0.179987	0	2.671
+B	large	76147	32	villages/haeuser/huette_foerster	15	4	0.179974	PASS
+B	large	76147	33	villages/haeuser/huette_kraeuter	20	0	0.179967	PASS
+B	large	76147	35	villages/haeuser/huette_weber	9	0	0.202900	PASS
+B	large	76147	36	villages/haeuser/huette_ausguck	20	2	0.205422	PASS
+B	large	76147	48	villages/nebengebaeude/scheune	8	1	0.205089	PASS
+V	large	76147	0	Courtyard	4	5	1	1	6	6	0	5	0	0.205422	0	3.076
+B	large	21234	32	villages/haeuser/huette_foerster	8	1	0.179965	PASS
+B	large	21234	33	villages/haeuser/huette_kraeuter	12	4	0.179976	PASS
+B	large	21234	35	villages/haeuser/huette_weber	8	4	0.179969	PASS
+B	large	21234	36	villages/haeuser/huette_ausguck	8	0	0.179968	PASS
+B	large	21234	49	villages/nebengebaeude/schuppen	12	2	0.179988	PASS
+V	large	21234	0	LaneHamlet	4	5	1	1	7	7	0	5	0	0.179988	0	3.569
+B	large	92486	32	villages/haeuser/huette_foerster	8	1	0.179965	PASS
+B	large	92486	34	villages/haeuser/huette_fischer	9	3	0.179965	PASS
+B	large	92486	35	villages/haeuser/huette_weber	7	0	0.179969	PASS
+B	large	92486	36	villages/haeuser/huette_ausguck	19	1	0.179968	PASS
+B	large	92486	49	villages/nebengebaeude/schuppen	12	0	0.083006	PASS
+V	large	92486	0	ForkMarket	4	5	1	1	6	6	0	5	0	0.179969	0	3.838
+B	large	11409	33	villages/haeuser/huette_kraeuter	8	0	0.179967	PASS
+B	large	11409	34	villages/haeuser/huette_fischer	8	6	0.200281	PASS
+B	large	11409	36	villages/haeuser/huette_ausguck	9	2	0.179968	PASS
+B	large	11409	37	villages/haeuser/huette_baecker	8	2	0.179966	PASS
+B	large	11409	49	villages/nebengebaeude/schuppen	12	0	0.209417	PASS
+V	large	11409	0	LaneHamlet	4	5	1	1	8	8	0	5	0	0.209417	0	3.493
+O	large	25881	2	TerrainSupport
+B	large	25881	32	villages/haeuser/huette_foerster	8	3	0.212480	PASS
+B	large	25881	34	villages/haeuser/huette_fischer	8	1	0.180706	PASS
+B	large	25881	35	villages/haeuser/huette_weber	23	0	0.204699	PASS
+B	large	25881	36	villages/haeuser/huette_ausguck	9	0	0.179968	PASS
+B	large	25881	49	villages/nebengebaeude/schuppen	12	0	0.137979	PASS
+V	large	25881	0	ForkMarket	4	5	1	1	8	7	1	5	0	0.212480	0	3.660
+B	large	52290	32	villages/haeuser/huette_foerster	8	0	0.179965	PASS
+B	large	52290	35	villages/haeuser/huette_weber	8	1	0.179969	PASS
+B	large	52290	36	villages/haeuser/huette_ausguck	21	0	0.179968	PASS
+B	large	52290	37	villages/haeuser/huette_baecker	18	1	0.179966	PASS
+B	large	52290	48	villages/nebengebaeude/scheune	9	0	0.115261	PASS
+V	large	52290	0	Courtyard	4	5	1	1	5	5	0	5	0	0.179969	0	3.456
+B	large	7521	32	villages/haeuser/huette_foerster	13	0	0.179965	PASS
+B	large	7521	34	villages/haeuser/huette_fischer	8	0	0.179965	PASS
+B	large	7521	35	villages/haeuser/huette_weber	17	0	0.179969	PASS
+B	large	7521	37	villages/haeuser/huette_baecker	9	0	0.194277	PASS
+B	large	7521	48	villages/nebengebaeude/scheune	7	0	0.186914	PASS
+V	large	7521	0	Courtyard	4	5	1	1	5	5	0	5	0	0.194277	0	3.517
+O	large	46653	2	TerrainSupport
+B	large	46653	33	villages/haeuser/huette_kraeuter	7	1	0.179967	PASS
+B	large	46653	34	villages/haeuser/huette_fischer	8	0	0.179965	PASS
+B	large	46653	35	villages/haeuser/huette_weber	14	3	0.193035	PASS
+B	large	46653	36	villages/haeuser/huette_ausguck	21	0	0.179968	PASS
+B	large	46653	48	villages/nebengebaeude/scheune	7	0	0.070952	PASS
+V	large	46653	0	Courtyard	4	5	1	1	6	5	1	5	0	0.193035	0	2.295
+O	large	71734	0	TerrainSupport
+O	large	71734	1	TerrainSupport
+O	large	71734	2	TerrainSupport
+B	large	71734	32	villages/haeuser/huette_foerster	9	0	0.179965	PASS
+B	large	71734	35	villages/haeuser/huette_weber	8	0	0.179969	PASS
+B	large	71734	36	villages/haeuser/huette_ausguck	9	0	0.179968	PASS
+B	large	71734	37	villages/haeuser/huette_baecker	18	0	0.179966	PASS
+B	large	71734	49	villages/nebengebaeude/schuppen	13	0	0.166095	PASS
+V	large	71734	0	ForkMarket	4	5	1	1	7	4	3	5	0	0.179969	0	6.245
+O	large	86861	1	TerrainSupport
+O	large	86861	2	TerrainSupport
+B	large	86861	33	villages/haeuser/huette_kraeuter	17	0	0.179967	PASS
+B	large	86861	34	villages/haeuser/huette_fischer	8	3	0.179965	PASS
+B	large	86861	35	villages/haeuser/huette_weber	21	2	0.179969	PASS
+B	large	86861	37	villages/haeuser/huette_baecker	15	8	0.179966	PASS
+B	large	86861	49	villages/nebengebaeude/schuppen	11	0	0.204272	PASS
+V	large	86861	0	Courtyard	4	5	1	1	7	5	2	5	0	0.204272	0	10.035
+B	large	94463	32	villages/haeuser/huette_foerster	8	0	0.179965	PASS
+B	large	94463	33	villages/haeuser/huette_kraeuter	21	0	0.179967	PASS
+B	large	94463	34	villages/haeuser/huette_fischer	14	2	0.179965	PASS
+B	large	94463	35	villages/haeuser/huette_weber	9	0	0.208240	PASS
+B	large	94463	48	villages/nebengebaeude/scheune	8	1	0.227318	PASS
+V	large	94463	0	Courtyard	4	5	1	1	7	7	0	5	0	0.227318	0	3.684
+B	large	24774	32	villages/haeuser/huette_foerster	7	0	0.179965	PASS
+B	large	24774	33	villages/haeuser/huette_kraeuter	8	0	0.179967	PASS
+B	large	24774	34	villages/haeuser/huette_fischer	9	0	0.179965	PASS
+B	large	24774	37	villages/haeuser/huette_baecker	14	0	0.179966	PASS
+B	large	24774	49	villages/nebengebaeude/schuppen	13	0	0.214771	PASS
+V	large	24774	0	LaneHamlet	4	5	1	1	6	6	0	5	0	0.214771	0	3.155
+B	large	67420	32	villages/haeuser/huette_foerster	9	1	0.189241	PASS
+B	large	67420	33	villages/haeuser/huette_kraeuter	21	5	0.179967	PASS
+B	large	67420	35	villages/haeuser/huette_weber	8	1	0.179969	PASS
+B	large	67420	36	villages/haeuser/huette_ausguck	8	3	0.179968	PASS
+B	large	67420	49	villages/nebengebaeude/schuppen	12	2	0.179988	PASS
+V	large	67420	0	ForkMarket	4	5	1	1	6	6	0	5	0	0.189241	0	3.147
+B	large	43108	32	villages/haeuser/huette_foerster	22	0	0.191918	PASS
+B	large	43108	34	villages/haeuser/huette_fischer	17	0	0.179965	PASS
+B	large	43108	35	villages/haeuser/huette_weber	14	1	0.179969	PASS
+B	large	43108	36	villages/haeuser/huette_ausguck	13	0	0.179968	PASS
+B	large	43108	48	villages/nebengebaeude/scheune	8	4	0.179962	PASS
+V	large	43108	0	Courtyard	4	5	1	1	6	6	0	5	0	0.191918	0	3.092
+O	large	53264	1	TerrainSupport
+B	large	53264	33	villages/haeuser/huette_kraeuter	10	0	0.179967	PASS
+B	large	53264	34	villages/haeuser/huette_fischer	8	4	0.179965	PASS
+B	large	53264	36	villages/haeuser/huette_ausguck	10	5	0.179968	PASS
+B	large	53264	37	villages/haeuser/huette_baecker	8	0	0.179966	PASS
+B	large	53264	49	villages/nebengebaeude/schuppen	12	0	0.218705	PASS
+V	large	53264	0	LaneHamlet	4	5	1	1	9	8	1	5	0	0.218705	0	3.480
+B	large	43411	33	villages/haeuser/huette_kraeuter	9	2	0.179967	PASS
+B	large	43411	35	villages/haeuser/huette_weber	8	0	0.179969	PASS
+B	large	43411	36	villages/haeuser/huette_ausguck	8	2	0.179968	PASS
+B	large	43411	37	villages/haeuser/huette_baecker	8	0	0.179966	PASS
+B	large	43411	49	villages/nebengebaeude/schuppen	11	0	0.180776	PASS
+V	large	43411	0	LaneHamlet	4	5	1	1	9	9	0	5	0	0.180776	0	2.082
+B	large	55022	32	villages/haeuser/huette_foerster	20	0	0.179965	PASS
+B	large	55022	34	villages/haeuser/huette_fischer	9	0	0.179965	PASS
+B	large	55022	35	villages/haeuser/huette_weber	14	0	0.179969	PASS
+B	large	55022	36	villages/haeuser/huette_ausguck	19	2	0.179968	PASS
+B	large	55022	48	villages/nebengebaeude/scheune	8	2	0.179962	PASS
+V	large	55022	0	Courtyard	4	5	1	1	3	3	0	5	0	0.179969	0	2.880
+O	large	66061	2	TerrainSupport
+B	large	66061	33	villages/haeuser/huette_kraeuter	8	0	0.179967	PASS
+B	large	66061	34	villages/haeuser/huette_fischer	8	3	0.179965	PASS
+B	large	66061	35	villages/haeuser/huette_weber	11	1	0.182109	PASS
+B	large	66061	37	villages/haeuser/huette_baecker	8	0	0.179966	PASS
+B	large	66061	49	villages/nebengebaeude/schuppen	12	0	0.051009	PASS
+V	large	66061	0	ForkMarket	4	5	1	1	7	6	1	5	0	0.182109	0	4.357
+B	large	98085	33	villages/haeuser/huette_kraeuter	11	6	0.431169	step:0.431169:DVec3(-0.9351486674878835, -0.5399999928487593, -6.055648561150196)
+B	large	98085	35	villages/haeuser/huette_weber	7	0	0.179969	PASS
+B	large	98085	36	villages/haeuser/huette_ausguck	9	0	0.200154	PASS
+B	large	98085	37	villages/haeuser/huette_baecker	8	0	0.179966	PASS
+B	large	98085	49	villages/nebengebaeude/schuppen	11	1	0.179987	PASS
+V	large	98085	0	ForkMarket	4	5	1	1	5	5	0	5	1	0.431169	0	7.224
+B	large	76739	32	villages/haeuser/huette_foerster	9	0	0.179965	PASS
+B	large	76739	33	villages/haeuser/huette_kraeuter	21	0	0.179967	PASS
+B	large	76739	34	villages/haeuser/huette_fischer	8	0	0.179965	PASS
+B	large	76739	37	villages/haeuser/huette_baecker	9	0	0.179966	PASS
+B	large	76739	49	villages/nebengebaeude/schuppen	11	0	0.073943	PASS
+V	large	76739	0	ForkMarket	4	5	1	1	7	7	0	5	0	0.179967	0	4.172
+B	large	7735	32	villages/haeuser/huette_foerster	19	0	0.179965	PASS
+B	large	7735	34	villages/haeuser/huette_fischer	21	0	0.179965	PASS
+B	large	7735	36	villages/haeuser/huette_ausguck	8	0	0.179968	PASS
+B	large	7735	37	villages/haeuser/huette_baecker	13	0	0.179966	PASS
+B	large	7735	48	villages/nebengebaeude/scheune	8	1	0.225802	PASS
+V	large	7735	0	Courtyard	4	5	1	1	4	4	0	5	0	0.225802	0	3.564
+B	large	93190	32	villages/haeuser/huette_foerster	13	1	0.179965	PASS
+B	large	93190	34	villages/haeuser/huette_fischer	9	0	0.179965	PASS
+B	large	93190	35	villages/haeuser/huette_weber	9	0	0.179969	PASS
+B	large	93190	37	villages/haeuser/huette_baecker	8	0	0.179966	PASS
+B	large	93190	49	villages/nebengebaeude/schuppen	12	0	0.047892	PASS
+V	large	93190	0	LaneHamlet	4	5	1	1	6	6	0	5	0	0.179969	0	2.936
+B	large	11340	32	villages/haeuser/huette_foerster	18	1	0.210318	PASS
+B	large	11340	33	villages/haeuser/huette_kraeuter	8	2	0.179967	PASS
+B	large	11340	36	villages/haeuser/huette_ausguck	9	2	0.179968	PASS
+B	large	11340	37	villages/haeuser/huette_baecker	7	0	0.179966	PASS
+B	large	11340	48	villages/nebengebaeude/scheune	8	0	0.094864	PASS
+V	large	11340	0	ForkMarket	4	5	1	1	7	7	0	5	0	0.210318	0	4.855
+B	large	21804	34	villages/haeuser/huette_fischer	7	0	0.179965	PASS
+B	large	21804	35	villages/haeuser/huette_weber	21	0	0.179969	PASS
+B	large	21804	36	villages/haeuser/huette_ausguck	9	2	0.179968	PASS
+B	large	21804	37	villages/haeuser/huette_baecker	14	0	0.179966	PASS
+B	large	21804	48	villages/nebengebaeude/scheune	8	1	0.179962	PASS
+V	large	21804	0	Courtyard	4	5	1	1	7	7	0	5	0	0.179969	0	2.857
+O	large	29872	2	TerrainSupport
+B	large	29872	32	villages/haeuser/huette_foerster	9	4	0.189356	PASS
+B	large	29872	34	villages/haeuser/huette_fischer	8	1	0.179965	PASS
+B	large	29872	35	villages/haeuser/huette_weber	10	0	0.179969	PASS
+B	large	29872	37	villages/haeuser/huette_baecker	10	0	0.179966	PASS
+B	large	29872	49	villages/nebengebaeude/schuppen	11	1	0.179987	PASS
+V	large	29872	0	LaneHamlet	4	5	1	1	7	6	1	5	0	0.189356	0	3.143
+B	large	36978	33	villages/haeuser/huette_kraeuter	19	4	0.179968	PASS
+B	large	36978	34	villages/haeuser/huette_fischer	7	0	0.179965	PASS
+B	large	36978	35	villages/haeuser/huette_weber	8	2	0.179969	PASS
+B	large	36978	36	villages/haeuser/huette_ausguck	9	1	0.183594	PASS
+B	large	36978	49	villages/nebengebaeude/schuppen	11	0	0.155691	PASS
+V	large	36978	0	ForkMarket	4	5	1	1	7	7	0	5	0	0.183594	0	4.355
+B	large	59613	32	villages/haeuser/huette_foerster	8	5	0.208410	PASS
+B	large	59613	34	villages/haeuser/huette_fischer	8	3	0.179965	PASS
+B	large	59613	35	villages/haeuser/huette_weber	13	7	0.660552	step:0.660552:DVec3(2.3842301362483713, -0.3599999928486092, -5.689038331069359)
+B	large	59613	36	villages/haeuser/huette_ausguck	9	0	0.179968	PASS
+B	large	59613	49	villages/nebengebaeude/schuppen	12	0	0.225348	PASS
+V	large	59613	0	LaneHamlet	4	5	1	1	7	7	0	5	1	0.660552	0	2.885
+B	large	38693	32	villages/haeuser/huette_foerster	20	1	0.179965	PASS
+B	large	38693	33	villages/haeuser/huette_kraeuter	21	0	0.179967	PASS
+B	large	38693	36	villages/haeuser/huette_ausguck	9	1	0.179968	PASS
+B	large	38693	37	villages/haeuser/huette_baecker	12	0	0.192173	PASS
+B	large	38693	48	villages/nebengebaeude/scheune	8	0	0.113023	PASS
+V	large	38693	0	Courtyard	4	5	1	1	6	6	0	5	0	0.192173	0	2.335
+B	large	58650	33	villages/haeuser/huette_kraeuter	10	0	0.179967	PASS
+B	large	58650	34	villages/haeuser/huette_fischer	7	0	0.179965	PASS
+B	large	58650	35	villages/haeuser/huette_weber	8	0	0.192099	PASS
+B	large	58650	37	villages/haeuser/huette_baecker	19	0	0.179966	PASS
+B	large	58650	49	villages/nebengebaeude/schuppen	12	0	0.121689	PASS
+V	large	58650	0	ForkMarket	4	5	1	1	7	7	0	5	0	0.192099	0	2.625
+B	large	84137	32	villages/haeuser/huette_foerster	8	0	0.179965	PASS
+B	large	84137	33	villages/haeuser/huette_kraeuter	8	0	0.179967	PASS
+B	large	84137	34	villages/haeuser/huette_fischer	21	0	0.179965	PASS
+B	large	84137	35	villages/haeuser/huette_weber	7	1	0.187888	PASS
+B	large	84137	49	villages/nebengebaeude/schuppen	12	0	0.035969	PASS
+V	large	84137	0	ForkMarket	4	5	1	1	7	7	0	5	0	0.187888	0	3.748
+B	large	89136	34	villages/haeuser/huette_fischer	7	0	0.179965	PASS
+B	large	89136	35	villages/haeuser/huette_weber	9	6	0.179969	PASS
+B	large	89136	36	villages/haeuser/huette_ausguck	9	0	0.179968	PASS
+B	large	89136	37	villages/haeuser/huette_baecker	14	0	0.179966	PASS
+B	large	89136	49	villages/nebengebaeude/schuppen	13	0	0.222173	PASS
+V	large	89136	0	LaneHamlet	4	5	1	1	7	7	0	5	0	0.222173	0	3.609
+B	large	16296	33	villages/haeuser/huette_kraeuter	19	0	0.179967	PASS
+B	large	16296	35	villages/haeuser/huette_weber	10	0	0.179969	PASS
+B	large	16296	36	villages/haeuser/huette_ausguck	9	0	0.179968	PASS
+B	large	16296	37	villages/haeuser/huette_baecker	18	0	0.179966	PASS
+B	large	16296	49	villages/nebengebaeude/schuppen	12	0	0.189408	PASS
+V	large	16296	0	ForkMarket	4	5	1	1	6	6	0	5	0	0.189408	0	4.410
+B	large	79392	32	villages/haeuser/huette_foerster	7	0	0.179965	PASS
+B	large	79392	33	villages/haeuser/huette_kraeuter	8	0	0.179967	PASS
+B	large	79392	35	villages/haeuser/huette_weber	21	0	0.179969	PASS
+B	large	79392	37	villages/haeuser/huette_baecker	7	1	0.179966	PASS
+B	large	79392	49	villages/nebengebaeude/schuppen	12	0	0.180857	PASS
+V	large	79392	0	ForkMarket	4	5	1	1	7	7	0	5	0	0.180857	0	5.786
+O	large	81896	0	TerrainSupport
+O	large	81896	1	TerrainSupport
+O	large	81896	2	TerrainSupport
+B	large	81896	32	villages/haeuser/huette_foerster	8	0	0.179965	PASS
+B	large	81896	35	villages/haeuser/huette_weber	15	0	0.179969	PASS
+B	large	81896	36	villages/haeuser/huette_ausguck	9	0	0.179968	PASS
+B	large	81896	37	villages/haeuser/huette_baecker	9	4	0.179966	PASS
+B	large	81896	49	villages/nebengebaeude/schuppen	12	0	0.130070	PASS
+V	large	81896	0	LaneHamlet	4	5	1	1	9	6	3	5	0	0.179969	0	2.722
+B	large	42042	32	villages/haeuser/huette_foerster	7	0	0.179965	PASS
+B	large	42042	34	villages/haeuser/huette_fischer	13	0	0.214406	PASS
+B	large	42042	35	villages/haeuser/huette_weber	19	0	0.179969	PASS
+B	large	42042	36	villages/haeuser/huette_ausguck	21	0	0.179968	PASS
+B	large	42042	48	villages/nebengebaeude/scheune	8	0	0.230442	PASS
+V	large	42042	0	Courtyard	4	5	1	1	6	6	0	5	0	0.230442	0	1.932
+O	large	97497	0	TerrainSupport
+O	large	97497	1	TerrainSupport
+O	large	97497	2	TerrainSupport
+B	large	97497	33	villages/haeuser/huette_kraeuter	9	0	0.179967	PASS
+B	large	97497	34	villages/haeuser/huette_fischer	16	1	0.179965	PASS
+B	large	97497	35	villages/haeuser/huette_weber	9	0	0.179969	PASS
+B	large	97497	36	villages/haeuser/huette_ausguck	9	0	0.179968	PASS
+B	large	97497	49	villages/nebengebaeude/schuppen	12	0	0.225093	PASS
+V	large	97497	0	LaneHamlet	4	5	1	1	7	4	3	5	0	0.225093	0	2.863
+B	large	56636	32	villages/haeuser/huette_foerster	8	1	0.179965	PASS
+B	large	56636	33	villages/haeuser/huette_kraeuter	9	1	0.179967	PASS
+B	large	56636	36	villages/haeuser/huette_ausguck	9	1	0.179968	PASS
+B	large	56636	37	villages/haeuser/huette_baecker	8	0	0.186961	PASS
+B	large	56636	49	villages/nebengebaeude/schuppen	12	0	0.219194	PASS
+V	large	56636	0	LaneHamlet	4	5	1	1	8	8	0	5	0	0.219194	0	1.913
+B	large	73044	32	villages/haeuser/huette_foerster	8	0	0.179965	PASS
+B	large	73044	33	villages/haeuser/huette_kraeuter	8	4	0.225916	PASS
+B	large	73044	34	villages/haeuser/huette_fischer	9	4	0.179965	PASS
+B	large	73044	37	villages/haeuser/huette_baecker	14	1	0.221266	PASS
+B	large	73044	49	villages/nebengebaeude/schuppen	12	0	0.166426	PASS
+V	large	73044	0	LaneHamlet	4	5	1	1	8	8	0	5	0	0.225916	0	2.582
+B	large	74397	32	villages/haeuser/huette_foerster	9	2	0.179965	PASS
+B	large	74397	34	villages/haeuser/huette_fischer	9	0	0.179965	PASS
+B	large	74397	35	villages/haeuser/huette_weber	9	2	0.181048	PASS
+B	large	74397	36	villages/haeuser/huette_ausguck	8	0	0.179968	PASS
+B	large	74397	49	villages/nebengebaeude/schuppen	12	0	0.094294	PASS
+V	large	74397	0	LaneHamlet	4	5	1	1	8	8	0	5	0	0.181048	0	2.529
+B	large	82156	33	villages/haeuser/huette_kraeuter	8	0	0.184944	PASS
+B	large	82156	35	villages/haeuser/huette_weber	8	2	0.179969	PASS
+B	large	82156	36	villages/haeuser/huette_ausguck	9	1	0.179968	PASS
+B	large	82156	37	villages/haeuser/huette_baecker	18	2	0.179966	PASS
+B	large	82156	49	villages/nebengebaeude/schuppen	11	0	0.206445	PASS
+V	large	82156	0	LaneHamlet	4	5	1	1	7	7	0	5	0	0.206445	0	3.982
+B	large	89829	32	villages/haeuser/huette_foerster	14	5	0.429964	step:0.429964:DVec3(0.494616971500641, -0.35999999284698225, -5.837696979237814)
+B	large	89829	33	villages/haeuser/huette_kraeuter	20	0	0.179967	PASS
+B	large	89829	36	villages/haeuser/huette_ausguck	8	1	0.179968	PASS
+B	large	89829	37	villages/haeuser/huette_baecker	19	4	0.307402	step:0.307402:DVec3(0.726663749971644, -0.5515893557668226, -9.67130279984686)
+B	large	89829	48	villages/nebengebaeude/scheune	8	1	0.200557	PASS
+V	large	89829	0	Courtyard	4	5	1	1	4	4	0	5	2	0.429964	0	2.913
+B	large	26467	32	villages/haeuser/huette_foerster	9	0	0.179965	PASS
+B	large	26467	33	villages/haeuser/huette_kraeuter	18	0	0.179967	PASS
+B	large	26467	35	villages/haeuser/huette_weber	21	0	0.179969	PASS
+B	large	26467	36	villages/haeuser/huette_ausguck	7	0	0.179968	PASS
+B	large	26467	48	villages/nebengebaeude/scheune	7	0	0.093968	PASS
+V	large	26467	0	Courtyard	4	5	1	1	7	7	0	5	0	0.179969	0	3.162
+B	large	4422	32	villages/haeuser/huette_foerster	12	2	0.179965	PASS
+B	large	4422	34	villages/haeuser/huette_fischer	16	0	0.179965	PASS
+B	large	4422	35	villages/haeuser/huette_weber	21	3	0.179969	PASS
+B	large	4422	37	villages/haeuser/huette_baecker	22	0	0.179966	PASS
+B	large	4422	48	villages/nebengebaeude/scheune	8	0	0.053590	PASS
+V	large	4422	0	Courtyard	4	5	1	1	3	3	0	5	0	0.179969	0	4.570
+B	large	67256	32	villages/haeuser/huette_foerster	20	1	0.179965	PASS
+B	large	67256	34	villages/haeuser/huette_fischer	7	1	0.179965	PASS
+B	large	67256	35	villages/haeuser/huette_weber	19	0	0.179969	PASS
+B	large	67256	36	villages/haeuser/huette_ausguck	8	0	0.179968	PASS
+B	large	67256	48	villages/nebengebaeude/scheune	8	0	0.188904	PASS
+V	large	67256	0	Courtyard	4	5	1	1	5	5	0	5	0	0.188904	0	2.672
+B	large	21069	34	villages/haeuser/huette_fischer	9	0	0.179965	PASS
+B	large	21069	35	villages/haeuser/huette_weber	8	0	0.179969	PASS
+B	large	21069	36	villages/haeuser/huette_ausguck	9	0	0.179968	PASS
+B	large	21069	37	villages/haeuser/huette_baecker	10	0	0.179966	PASS
+B	large	21069	49	villages/nebengebaeude/schuppen	11	0	0.155578	PASS
+V	large	21069	0	LaneHamlet	4	5	1	1	9	9	0	5	0	0.179969	0	2.898
+B	large	12528	33	villages/haeuser/huette_kraeuter	9	0	0.179967	PASS
+B	large	12528	34	villages/haeuser/huette_fischer	9	3	0.179965	PASS
+B	large	12528	36	villages/haeuser/huette_ausguck	9	0	0.217216	PASS
+B	large	12528	37	villages/haeuser/huette_baecker	11	2	0.201229	PASS
+B	large	12528	49	villages/nebengebaeude/schuppen	12	1	0.179987	PASS
+V	large	12528	0	LaneHamlet	4	5	1	1	8	8	0	5	0	0.217216	0	3.010
+B	large	6043	34	villages/haeuser/huette_fischer	18	2	0.220244	PASS
+B	large	6043	35	villages/haeuser/huette_weber	20	2	0.179969	PASS
+B	large	6043	36	villages/haeuser/huette_ausguck	10	1	0.179968	PASS
+B	large	6043	37	villages/haeuser/huette_baecker	9	5	0.207088	PASS
+B	large	6043	48	villages/nebengebaeude/scheune	7	0	0.185903	PASS
+V	large	6043	0	Courtyard	4	5	1	1	5	5	0	5	0	0.220244	0	3.325
+O	large	92587	1	TerrainSupport
+O	large	92587	2	TerrainSupport
+B	large	92587	32	villages/haeuser/huette_foerster	8	0	0.179965	PASS
+B	large	92587	33	villages/haeuser/huette_kraeuter	9	0	0.179967	PASS
+B	large	92587	36	villages/haeuser/huette_ausguck	8	0	0.179968	PASS
+B	large	92587	37	villages/haeuser/huette_baecker	8	3	0.179966	PASS
+B	large	92587	49	villages/nebengebaeude/schuppen	13	0	0.075103	PASS
+V	large	92587	0	LaneHamlet	4	5	1	1	7	5	2	5	0	0.179968	0	2.543
+O	large	11568	1	TerrainSupport
+O	large	11568	2	TerrainSupport
+B	large	11568	34	villages/haeuser/huette_fischer	17	2	0.179965	PASS
+B	large	11568	35	villages/haeuser/huette_weber	20	0	0.179969	PASS
+B	large	11568	36	villages/haeuser/huette_ausguck	7	0	0.179968	PASS
+B	large	11568	37	villages/haeuser/huette_baecker	13	0	0.179966	PASS
+B	large	11568	48	villages/nebengebaeude/scheune	8	0	0.033609	PASS
+V	large	11568	0	Courtyard	4	5	1	1	5	3	2	5	0	0.179969	0	3.823
+B	large	70933	32	villages/haeuser/huette_foerster	8	4	0.237859	PASS
+B	large	70933	33	villages/haeuser/huette_kraeuter	9	0	0.222678	PASS
+B	large	70933	35	villages/haeuser/huette_weber	8	1	0.217426	PASS
+B	large	70933	37	villages/haeuser/huette_baecker	8	0	0.179966	PASS
+B	large	70933	49	villages/nebengebaeude/schuppen	14	0	0.110508	PASS
+V	large	70933	0	LaneHamlet	4	5	1	1	8	8	0	5	0	0.237859	0	5.013
+B	large	55121	32	villages/haeuser/huette_foerster	8	1	0.179965	PASS
+B	large	55121	33	villages/haeuser/huette_kraeuter	7	5	0.209695	PASS
+B	large	55121	34	villages/haeuser/huette_fischer	14	1	0.179965	PASS
+B	large	55121	35	villages/haeuser/huette_weber	9	1	0.179969	PASS
+B	large	55121	49	villages/nebengebaeude/schuppen	15	1	0.179987	PASS
+V	large	55121	0	LaneHamlet	4	5	1	1	6	6	0	5	0	0.209695	0	2.793
+B	large	27717	33	villages/haeuser/huette_kraeuter	8	0	0.179967	PASS
+B	large	27717	35	villages/haeuser/huette_weber	15	0	0.179969	PASS
+B	large	27717	36	villages/haeuser/huette_ausguck	9	0	0.179968	PASS
+B	large	27717	37	villages/haeuser/huette_baecker	9	4	0.179966	PASS
+B	large	27717	49	villages/nebengebaeude/schuppen	13	0	0.108094	PASS
+V	large	27717	0	LaneHamlet	4	5	1	1	7	7	0	5	0	0.179969	0	3.200
+O	large	41039	2	TerrainSupport
+B	large	41039	32	villages/haeuser/huette_foerster	9	0	0.184000	PASS
+B	large	41039	33	villages/haeuser/huette_kraeuter	8	0	0.179967	PASS
+B	large	41039	34	villages/haeuser/huette_fischer	13	2	0.179965	PASS
+B	large	41039	36	villages/haeuser/huette_ausguck	9	1	0.179968	PASS
+B	large	41039	49	villages/nebengebaeude/schuppen	12	0	0.220487	PASS
+V	large	41039	0	LaneHamlet	4	5	1	1	7	6	1	5	0	0.220487	0	2.641
+B	large	31742	33	villages/haeuser/huette_kraeuter	14	1	0.206277	PASS
+B	large	31742	34	villages/haeuser/huette_fischer	20	1	0.179965	PASS
+B	large	31742	36	villages/haeuser/huette_ausguck	9	0	0.179968	PASS
+B	large	31742	37	villages/haeuser/huette_baecker	8	0	0.200608	PASS
+B	large	31742	48	villages/nebengebaeude/scheune	8	1	0.179962	PASS
+V	large	31742	0	Courtyard	4	5	1	1	6	6	0	5	0	0.206277	0	4.163
+B	large	62801	34	villages/haeuser/huette_fischer	8	1	0.179965	PASS
+B	large	62801	35	villages/haeuser/huette_weber	10	0	0.179969	PASS
+B	large	62801	36	villages/haeuser/huette_ausguck	9	0	0.179968	PASS
+B	large	62801	37	villages/haeuser/huette_baecker	9	1	0.179966	PASS
+B	large	62801	49	villages/nebengebaeude/schuppen	16	0	0.066969	PASS
+V	large	62801	0	LaneHamlet	4	5	1	1	7	7	0	5	0	0.179969	0	2.759
+B	large	22417	33	villages/haeuser/huette_kraeuter	8	1	0.179967	PASS
+B	large	22417	34	villages/haeuser/huette_fischer	13	0	0.179965	PASS
+B	large	22417	35	villages/haeuser/huette_weber	9	0	0.179969	PASS
+B	large	22417	36	villages/haeuser/huette_ausguck	8	0	0.179968	PASS
+B	large	22417	49	villages/nebengebaeude/schuppen	12	0	0.089666	PASS
+V	large	22417	0	LaneHamlet	4	5	1	1	7	7	0	5	0	0.179969	1	3.771
+B	large	54062	32	villages/haeuser/huette_foerster	7	1	0.179965	PASS
+B	large	54062	33	villages/haeuser/huette_kraeuter	21	1	0.179967	PASS
+B	large	54062	35	villages/haeuser/huette_weber	8	2	0.179969	PASS
+B	large	54062	37	villages/haeuser/huette_baecker	16	0	0.183989	PASS
+B	large	54062	48	villages/nebengebaeude/scheune	7	0	0.110335	PASS
+V	large	54062	0	Courtyard	4	5	1	1	6	6	0	5	0	0.183989	0	2.016
+B	large	34880	33	villages/haeuser/huette_kraeuter	10	0	0.179967	PASS
+B	large	34880	34	villages/haeuser/huette_fischer	9	1	0.179965	PASS
+B	large	34880	36	villages/haeuser/huette_ausguck	9	4	0.199659	PASS
+B	large	34880	37	villages/haeuser/huette_baecker	9	3	0.179966	PASS
+B	large	34880	49	villages/nebengebaeude/schuppen	12	0	0.222962	PASS
+V	large	34880	0	LaneHamlet	4	5	1	1	8	8	0	5	0	0.222962	0	1.749
+B	large	63474	32	villages/haeuser/huette_foerster	8	0	0.179965	PASS
+B	large	63474	35	villages/haeuser/huette_weber	9	3	0.197159	PASS
+B	large	63474	36	villages/haeuser/huette_ausguck	19	3	0.250680	step:0.250680:DVec3(0.06329690715426506, -0.35999999284667905, -5.743558476310155)
+B	large	63474	37	villages/haeuser/huette_baecker	8	3	0.185202	PASS
+B	large	63474	49	villages/nebengebaeude/schuppen	11	0	0.027304	PASS
+V	large	63474	0	LaneHamlet	4	5	1	1	7	7	0	5	1	0.250680	0	2.652
+B	large	4198	32	villages/haeuser/huette_foerster	7	1	0.179965	PASS
+B	large	4198	34	villages/haeuser/huette_fischer	9	0	0.179965	PASS
+B	large	4198	35	villages/haeuser/huette_weber	8	3	0.219131	PASS
+B	large	4198	37	villages/haeuser/huette_baecker	9	0	0.179966	PASS
+B	large	4198	49	villages/nebengebaeude/schuppen	14	0	0.173687	PASS
+V	large	4198	0	LaneHamlet	4	5	1	1	7	7	0	5	0	0.219131	0	2.486
+B	large	40957	32	villages/haeuser/huette_foerster	10	0	0.195710	PASS
+B	large	40957	33	villages/haeuser/huette_kraeuter	21	1	0.217906	PASS
+B	large	40957	34	villages/haeuser/huette_fischer	14	0	0.179965	PASS
+B	large	40957	37	villages/haeuser/huette_baecker	8	0	0.179966	PASS
+B	large	40957	48	villages/nebengebaeude/scheune	9	1	0.228181	PASS
+V	large	40957	0	Courtyard	4	5	1	1	8	8	0	5	0	0.228181	0	4.559
+B	large	89670	32	villages/haeuser/huette_foerster	12	0	0.179965	PASS
+B	large	89670	33	villages/haeuser/huette_kraeuter	20	0	0.179967	PASS
+B	large	89670	34	villages/haeuser/huette_fischer	7	0	0.179965	PASS
+B	large	89670	35	villages/haeuser/huette_weber	7	0	0.179969	PASS
+B	large	89670	48	villages/nebengebaeude/scheune	8	0	0.050829	PASS
+V	large	89670	0	Courtyard	4	5	1	1	7	7	0	5	0	0.179969	0	4.147
+B	large	82950	32	villages/haeuser/huette_foerster	8	2	0.179965	PASS
+B	large	82950	33	villages/haeuser/huette_kraeuter	10	0	0.211389	PASS
+B	large	82950	36	villages/haeuser/huette_ausguck	8	0	0.199458	PASS
+B	large	82950	37	villages/haeuser/huette_baecker	15	0	0.205132	PASS
+B	large	82950	49	villages/nebengebaeude/schuppen	11	0	0.135550	PASS
+V	large	82950	0	LaneHamlet	4	5	1	1	7	7	0	5	0	0.211389	0	3.905
+O	large	83398	1	TerrainSupport
+B	large	83398	34	villages/haeuser/huette_fischer	8	7	0.179965	PASS
+B	large	83398	35	villages/haeuser/huette_weber	9	6	0.179969	PASS
+B	large	83398	36	villages/haeuser/huette_ausguck	9	1	0.179968	PASS
+B	large	83398	37	villages/haeuser/huette_baecker	8	0	0.179966	PASS
+B	large	83398	49	villages/nebengebaeude/schuppen	11	3	0.179988	PASS
+V	large	83398	0	LaneHamlet	4	5	1	1	8	7	1	5	0	0.179988	0	2.912
+O	large	61696	2	TerrainSupport
+B	large	61696	32	villages/haeuser/huette_foerster	7	0	0.179965	PASS
+B	large	61696	34	villages/haeuser/huette_fischer	8	4	0.179965	PASS
+B	large	61696	35	villages/haeuser/huette_weber	7	2	0.179969	PASS
+B	large	61696	36	villages/haeuser/huette_ausguck	9	1	0.183301	PASS
+B	large	61696	49	villages/nebengebaeude/schuppen	10	0	0.094255	PASS
+V	large	61696	0	LaneHamlet	4	5	1	1	7	6	1	5	0	0.183301	0	3.778
+B	large	46115	32	villages/haeuser/huette_foerster	8	0	0.220275	PASS
+B	large	46115	35	villages/haeuser/huette_weber	9	0	0.179969	PASS
+B	large	46115	36	villages/haeuser/huette_ausguck	18	0	0.179968	PASS
+B	large	46115	37	villages/haeuser/huette_baecker	9	0	0.179966	PASS
+B	large	46115	49	villages/nebengebaeude/schuppen	11	0	0.097170	PASS
+V	large	46115	0	LaneHamlet	4	5	1	1	6	6	0	5	0	0.220275	0	2.797
+O	large	25522	2	TerrainSupport
+B	large	25522	34	villages/haeuser/huette_fischer	13	2	0.179965	PASS
+B	large	25522	35	villages/haeuser/huette_weber	20	3	0.179969	PASS
+B	large	25522	36	villages/haeuser/huette_ausguck	9	1	0.179968	PASS
+B	large	25522	37	villages/haeuser/huette_baecker	21	1	0.179966	PASS
+B	large	25522	48	villages/nebengebaeude/scheune	7	2	0.179962	PASS
+V	large	25522	0	Courtyard	4	5	1	1	5	4	1	5	0	0.179969	0	3.758
+B	large	92766	32	villages/haeuser/huette_foerster	8	1	0.179965	PASS
+B	large	92766	33	villages/haeuser/huette_kraeuter	13	0	0.179967	PASS
+B	large	92766	34	villages/haeuser/huette_fischer	8	0	0.179965	PASS
+B	large	92766	37	villages/haeuser/huette_baecker	9	1	0.179966	PASS
+B	large	92766	49	villages/nebengebaeude/schuppen	10	0	0.178841	PASS
+V	large	92766	0	LaneHamlet	4	5	1	1	8	8	0	5	0	0.179967	0	3.746
+B	large	98176	32	villages/haeuser/huette_foerster	13	8	0.695913	step:0.695913:DVec3(0.4964218025754277, -0.3599999928481099, -5.825896832841475)
+B	large	98176	33	villages/haeuser/huette_kraeuter	19	4	0.179967	PASS
+B	large	98176	34	villages/haeuser/huette_fischer	8	0	0.179965	PASS
+B	large	98176	36	villages/haeuser/huette_ausguck	20	0	0.179968	PASS
+B	large	98176	48	villages/nebengebaeude/scheune	8	6	0.209611	PASS
+V	large	98176	0	Courtyard	4	5	1	1	7	7	0	5	1	0.695913	0	4.225
+O	large	95679	1	TerrainSupport
+O	large	95679	2	TerrainSupport
+B	large	95679	33	villages/haeuser/huette_kraeuter	10	0	0.179967	PASS
+B	large	95679	34	villages/haeuser/huette_fischer	8	0	0.179965	PASS
+B	large	95679	35	villages/haeuser/huette_weber	22	0	0.179969	PASS
+B	large	95679	36	villages/haeuser/huette_ausguck	15	0	0.179968	PASS
+B	large	95679	48	villages/nebengebaeude/scheune	7	8	0.179962	PASS
+V	large	95679	0	Courtyard	4	5	1	1	7	5	2	5	0	0.179969	0	4.362
+B	large	40204	32	villages/haeuser/huette_foerster	8	3	0.179965	PASS
+B	large	40204	35	villages/haeuser/huette_weber	9	0	0.179969	PASS
+B	large	40204	36	villages/haeuser/huette_ausguck	15	0	0.179968	PASS
+B	large	40204	37	villages/haeuser/huette_baecker	9	0	0.179966	PASS
+B	large	40204	49	villages/nebengebaeude/schuppen	13	0	0.185943	PASS
+V	large	40204	0	LaneHamlet	4	5	1	1	8	8	0	5	0	0.185943	0	2.726
+B	large	90265	32	villages/haeuser/huette_foerster	9	2	0.179965	PASS
+B	large	90265	33	villages/haeuser/huette_kraeuter	8	1	0.179967	PASS
+B	large	90265	35	villages/haeuser/huette_weber	8	4	0.179969	PASS
+B	large	90265	37	villages/haeuser/huette_baecker	10	1	0.179966	PASS
+B	large	90265	49	villages/nebengebaeude/schuppen	13	1	0.179987	PASS
+V	large	90265	0	LaneHamlet	4	5	1	1	7	7	0	5	0	0.179987	0	4.194
+O	large	61987	2	TerrainSupport
+B	large	61987	32	villages/haeuser/huette_foerster	19	0	0.179965	PASS
+B	large	61987	34	villages/haeuser/huette_fischer	13	1	0.179965	PASS
+B	large	61987	35	villages/haeuser/huette_weber	9	0	0.179969	PASS
+B	large	61987	37	villages/haeuser/huette_baecker	8	1	0.179966	PASS
+B	large	61987	48	villages/nebengebaeude/scheune	8	0	0.195081	PASS
+V	large	61987	0	Courtyard	4	5	1	1	7	6	1	5	0	0.195081	0	3.113
+B	large	8523	32	villages/haeuser/huette_foerster	8	2	0.179965	PASS
+B	large	8523	35	villages/haeuser/huette_weber	8	0	0.216567	PASS
+B	large	8523	36	villages/haeuser/huette_ausguck	11	2	0.179968	PASS
+B	large	8523	37	villages/haeuser/huette_baecker	8	1	0.179966	PASS
+B	large	8523	49	villages/nebengebaeude/schuppen	13	0	0.120103	PASS
+V	large	8523	0	LaneHamlet	4	5	1	1	7	7	0	5	0	0.216567	0	4.208
+B	large	70217	33	villages/haeuser/huette_kraeuter	15	1	0.179967	PASS
+B	large	70217	34	villages/haeuser/huette_fischer	7	0	0.179965	PASS
+B	large	70217	35	villages/haeuser/huette_weber	8	0	0.179969	PASS
+B	large	70217	37	villages/haeuser/huette_baecker	20	0	0.179966	PASS
+B	large	70217	48	villages/nebengebaeude/scheune	8	3	0.179962	PASS
+V	large	70217	0	Courtyard	4	5	1	1	5	5	0	5	0	0.179969	0	3.143
+B	large	77530	32	villages/haeuser/huette_foerster	15	0	0.179965	PASS
+B	large	77530	35	villages/haeuser/huette_weber	20	1	0.179969	PASS
+B	large	77530	36	villages/haeuser/huette_ausguck	19	2	0.179968	PASS
+B	large	77530	37	villages/haeuser/huette_baecker	10	1	0.179966	PASS
+B	large	77530	48	villages/nebengebaeude/scheune	7	1	0.179962	PASS
+V	large	77530	0	Courtyard	4	5	1	1	5	5	0	5	0	0.179969	0	3.958
+B	large	23643	32	villages/haeuser/huette_foerster	7	0	0.179965	PASS
+B	large	23643	33	villages/haeuser/huette_kraeuter	9	0	0.179967	PASS
+B	large	23643	35	villages/haeuser/huette_weber	8	0	0.179969	PASS
+B	large	23643	37	villages/haeuser/huette_baecker	9	0	0.179966	PASS
+B	large	23643	49	villages/nebengebaeude/schuppen	13	0	0.046816	PASS
+V	large	23643	0	LaneHamlet	4	5	1	1	8	8	0	5	0	0.179969	0	4.303
+B	large	44108	32	villages/haeuser/huette_foerster	8	0	0.179965	PASS
+B	large	44108	33	villages/haeuser/huette_kraeuter	14	0	0.179967	PASS
+B	large	44108	35	villages/haeuser/huette_weber	22	0	0.179969	PASS
+B	large	44108	37	villages/haeuser/huette_baecker	9	0	0.179966	PASS
+B	large	44108	48	villages/nebengebaeude/scheune	8	1	0.179962	PASS
+V	large	44108	0	Courtyard	4	5	1	1	4	4	0	5	0	0.179969	0	2.284
+B	large	80329	32	villages/haeuser/huette_foerster	19	1	0.179965	PASS
+B	large	80329	33	villages/haeuser/huette_kraeuter	8	2	0.181147	PASS
+B	large	80329	35	villages/haeuser/huette_weber	9	1	0.179969	PASS
+B	large	80329	37	villages/haeuser/huette_baecker	18	0	0.179966	PASS
+B	large	80329	48	villages/nebengebaeude/scheune	7	1	0.179962	PASS
+V	large	80329	0	Courtyard	4	5	1	1	5	5	0	5	0	0.181147	0	3.185
+B	large	8324	32	villages/haeuser/huette_foerster	11	1	0.179965	PASS
+B	large	8324	35	villages/haeuser/huette_weber	8	2	0.179969	PASS
+B	large	8324	36	villages/haeuser/huette_ausguck	9	0	0.179968	PASS
+B	large	8324	37	villages/haeuser/huette_baecker	17	0	0.179966	PASS
+B	large	8324	48	villages/nebengebaeude/scheune	8	2	0.179962	PASS
+V	large	8324	0	Courtyard	4	5	1	1	6	6	0	5	0	0.179969	0	4.107
+B	large	74550	32	villages/haeuser/huette_foerster	20	0	0.179965	PASS
+B	large	74550	34	villages/haeuser/huette_fischer	9	2	0.179965	PASS
+B	large	74550	35	villages/haeuser/huette_weber	16	0	0.179969	PASS
+B	large	74550	37	villages/haeuser/huette_baecker	18	2	0.179966	PASS
+B	large	74550	48	villages/nebengebaeude/scheune	8	0	0.199382	PASS
+V	large	74550	0	Courtyard	4	5	1	1	4	4	0	5	0	0.199382	0	3.463
+B	large	19258	32	villages/haeuser/huette_foerster	8	5	0.218202	PASS
+B	large	19258	34	villages/haeuser/huette_fischer	9	0	0.179965	PASS
+B	large	19258	36	villages/haeuser/huette_ausguck	9	2	0.179968	PASS
+B	large	19258	37	villages/haeuser/huette_baecker	8	0	0.179966	PASS
+B	large	19258	49	villages/nebengebaeude/schuppen	16	2	0.179988	PASS
+V	large	19258	0	LaneHamlet	4	5	1	1	7	7	0	5	0	0.218202	0	3.161
+B	large	86629	32	villages/haeuser/huette_foerster	20	0	0.179965	PASS
+B	large	86629	34	villages/haeuser/huette_fischer	20	0	0.179965	PASS
+B	large	86629	35	villages/haeuser/huette_weber	9	0	0.179969	PASS
+B	large	86629	37	villages/haeuser/huette_baecker	8	2	0.179966	PASS
+B	large	86629	48	villages/nebengebaeude/scheune	7	2	0.179962	PASS
+V	large	86629	0	Courtyard	4	5	1	1	5	5	0	5	0	0.179969	0	4.955
+B	large	8996	32	villages/haeuser/huette_foerster	21	4	0.179965	PASS
+B	large	8996	34	villages/haeuser/huette_fischer	8	1	0.227364	PASS
+B	large	8996	35	villages/haeuser/huette_weber	12	2	0.212447	PASS
+B	large	8996	36	villages/haeuser/huette_ausguck	7	0	0.179968	PASS
+B	large	8996	48	villages/nebengebaeude/scheune	8	3	0.213098	PASS
+V	large	8996	0	Courtyard	4	5	1	1	7	7	0	5	0	0.227364	0	4.137
+B	large	962	33	villages/haeuser/huette_kraeuter	7	0	0.179967	PASS
+B	large	962	34	villages/haeuser/huette_fischer	8	1	0.184323	PASS
+B	large	962	35	villages/haeuser/huette_weber	16	0	0.179969	PASS
+B	large	962	36	villages/haeuser/huette_ausguck	7	0	0.179968	PASS
+B	large	962	48	villages/nebengebaeude/scheune	16	0	0.186134	PASS
+V	large	962	0	Courtyard	4	5	1	1	7	7	0	5	0	0.186134	0	4.737
+B	large	14016	34	villages/haeuser/huette_fischer	7	0	0.179965	PASS
+B	large	14016	35	villages/haeuser/huette_weber	14	0	0.179969	PASS
+B	large	14016	36	villages/haeuser/huette_ausguck	21	0	0.179968	PASS
+B	large	14016	37	villages/haeuser/huette_baecker	8	1	0.179966	PASS
+B	large	14016	48	villages/nebengebaeude/scheune	7	2	0.179962	PASS
+V	large	14016	0	Courtyard	4	5	1	1	5	5	0	5	0	0.179969	0	4.074
+O	large	2698	1	TerrainSupport
+B	large	2698	32	villages/haeuser/huette_foerster	8	0	0.179965	PASS
+B	large	2698	34	villages/haeuser/huette_fischer	8	3	0.179965	PASS
+B	large	2698	35	villages/haeuser/huette_weber	15	0	0.002668	blocked:DVec3(-3.3497200195012984, 0.36727725512042175, -4.993899646505039)
+B	large	2698	37	villages/haeuser/huette_baecker	8	3	0.212490	PASS
+B	large	2698	49	villages/nebengebaeude/schuppen	12	0	0.119323	PASS
+V	large	2698	0	LaneHamlet	4	5	1	1	9	8	1	5	1	0.212490	0	3.718
+O	large	58441	0	TerrainSupport
+O	large	58441	2	TerrainSupport
+B	large	58441	32	villages/haeuser/huette_foerster	8	0	0.179965	PASS
+B	large	58441	35	villages/haeuser/huette_weber	19	0	0.179969	PASS
+B	large	58441	36	villages/haeuser/huette_ausguck	9	4	0.222954	PASS
+B	large	58441	37	villages/haeuser/huette_baecker	11	0	0.179966	PASS
+B	large	58441	48	villages/nebengebaeude/scheune	8	1	0.179962	PASS
+V	large	58441	0	Courtyard	4	5	1	1	8	6	2	5	0	0.222954	0	3.115
+B	large	73856	32	villages/haeuser/huette_foerster	20	2	0.179965	PASS
+B	large	73856	33	villages/haeuser/huette_kraeuter	11	0	0.179967	PASS
+B	large	73856	34	villages/haeuser/huette_fischer	19	0	0.179965	PASS
+B	large	73856	37	villages/haeuser/huette_baecker	8	0	0.179966	PASS
+B	large	73856	48	villages/nebengebaeude/scheune	8	2	0.179962	PASS
+V	large	73856	0	Courtyard	4	5	1	1	5	5	0	5	0	0.179967	0	3.587
+O	large	56097	1	TerrainSupport
+O	large	56097	2	TerrainSupport
+B	large	56097	32	villages/haeuser/huette_foerster	7	0	0.179965	PASS
+B	large	56097	33	villages/haeuser/huette_kraeuter	9	7	0.179967	PASS
+B	large	56097	34	villages/haeuser/huette_fischer	11	0	0.179965	PASS
+B	large	56097	36	villages/haeuser/huette_ausguck	9	0	0.179968	PASS
+B	large	56097	49	villages/nebengebaeude/schuppen	12	0	0.064735	PASS
+V	large	56097	0	LaneHamlet	4	5	1	1	9	7	2	5	0	0.179968	0	2.954
+B	large	41253	33	villages/haeuser/huette_kraeuter	8	0	0.179967	PASS
+B	large	41253	34	villages/haeuser/huette_fischer	19	0	0.179965	PASS
+B	large	41253	35	villages/haeuser/huette_weber	9	0	0.179969	PASS
+B	large	41253	37	villages/haeuser/huette_baecker	15	0	0.179966	PASS
+B	large	41253	48	villages/nebengebaeude/scheune	8	1	0.203810	PASS
+V	large	41253	0	Courtyard	4	5	1	1	7	7	0	5	0	0.203810	0	2.381
+B	large	5299	33	villages/haeuser/huette_kraeuter	9	0	0.179967	PASS
+B	large	5299	34	villages/haeuser/huette_fischer	8	0	0.179965	PASS
+B	large	5299	35	villages/haeuser/huette_weber	14	0	0.179969	PASS
+B	large	5299	36	villages/haeuser/huette_ausguck	8	0	0.179968	PASS
+B	large	5299	49	villages/nebengebaeude/schuppen	13	0	0.044968	PASS
+V	large	5299	0	LaneHamlet	4	5	1	1	8	8	0	5	0	0.179969	0	2.300
+O	large	50977	1	TerrainSupport
+B	large	50977	32	villages/haeuser/huette_foerster	12	0	0.179965	PASS
+B	large	50977	34	villages/haeuser/huette_fischer	20	3	0.187229	PASS
+B	large	50977	36	villages/haeuser/huette_ausguck	9	4	0.201679	PASS
+B	large	50977	37	villages/haeuser/huette_baecker	18	2	0.179966	PASS
+B	large	50977	48	villages/nebengebaeude/scheune	7	0	0.154096	PASS
+V	large	50977	0	Courtyard	4	5	1	1	5	4	1	5	0	0.201679	0	3.895
+B	large	39649	32	villages/haeuser/huette_foerster	8	0	0.179965	PASS
+B	large	39649	33	villages/haeuser/huette_kraeuter	9	0	0.211759	PASS
+B	large	39649	35	villages/haeuser/huette_weber	10	1	0.179969	PASS
+B	large	39649	37	villages/haeuser/huette_baecker	10	0	0.179966	PASS
+B	large	39649	49	villages/nebengebaeude/schuppen	12	0	0.067414	PASS
+V	large	39649	0	LaneHamlet	4	5	1	1	9	9	0	5	0	0.211759	0	1.949
+B	large	70752	32	villages/haeuser/huette_foerster	21	1	0.179965	PASS
+B	large	70752	34	villages/haeuser/huette_fischer	12	3	0.179999	PASS
+B	large	70752	36	villages/haeuser/huette_ausguck	18	1	0.179968	PASS
+B	large	70752	37	villages/haeuser/huette_baecker	7	1	0.179966	PASS
+B	large	70752	48	villages/nebengebaeude/scheune	8	3	0.179962	PASS
+V	large	70752	0	Courtyard	4	5	1	1	4	4	0	5	0	0.179999	0	2.836
+B	large	14043	32	villages/haeuser/huette_foerster	13	2	0.220177	PASS
+B	large	14043	33	villages/haeuser/huette_kraeuter	9	0	0.179967	PASS
+B	large	14043	34	villages/haeuser/huette_fischer	8	1	0.199111	PASS
+B	large	14043	36	villages/haeuser/huette_ausguck	8	2	0.179968	PASS
+B	large	14043	48	villages/nebengebaeude/scheune	8	6	0.179962	PASS
+V	large	14043	0	Courtyard	4	5	1	1	8	8	0	5	0	0.220177	0	3.000
+B	large	36186	32	villages/haeuser/huette_foerster	8	0	0.211271	PASS
+B	large	36186	34	villages/haeuser/huette_fischer	9	0	0.179965	PASS
+B	large	36186	35	villages/haeuser/huette_weber	9	1	0.179969	PASS
+B	large	36186	36	villages/haeuser/huette_ausguck	9	1	0.186519	PASS
+B	large	36186	49	villages/nebengebaeude/schuppen	13	0	0.114537	PASS
+V	large	36186	0	LaneHamlet	4	5	1	1	7	7	0	5	0	0.211271	0	2.532
+B	large	58545	32	villages/haeuser/huette_foerster	8	2	0.179965	PASS
+B	large	58545	34	villages/haeuser/huette_fischer	8	1	0.179965	PASS
+B	large	58545	35	villages/haeuser/huette_weber	8	0	0.179969	PASS
+B	large	58545	37	villages/haeuser/huette_baecker	9	1	0.197320	PASS
+B	large	58545	49	villages/nebengebaeude/schuppen	12	0	0.134340	PASS
+V	large	58545	0	LaneHamlet	4	5	1	1	8	8	0	5	0	0.197320	0	3.016
+B	large	73323	32	villages/haeuser/huette_foerster	9	2	0.199194	PASS
+B	large	73323	34	villages/haeuser/huette_fischer	8	1	0.220635	PASS
+B	large	73323	36	villages/haeuser/huette_ausguck	9	0	0.179968	PASS
+B	large	73323	37	villages/haeuser/huette_baecker	9	0	0.179966	PASS
+B	large	73323	49	villages/nebengebaeude/schuppen	10	1	0.192828	PASS
+V	large	73323	0	LaneHamlet	4	5	1	1	9	9	0	5	0	0.220635	0	4.050
+B	large	86585	32	villages/haeuser/huette_foerster	13	0	0.179965	PASS
+B	large	86585	33	villages/haeuser/huette_kraeuter	8	0	0.179967	PASS
+B	large	86585	34	villages/haeuser/huette_fischer	8	1	0.206203	PASS
+B	large	86585	37	villages/haeuser/huette_baecker	21	5	0.179966	PASS
+B	large	86585	48	villages/nebengebaeude/scheune	7	0	0.214418	PASS
+V	large	86585	0	Courtyard	4	5	1	1	6	6	0	5	0	0.214418	0	2.813
+B	large	10077	32	villages/haeuser/huette_foerster	8	0	0.179965	PASS
+B	large	10077	33	villages/haeuser/huette_kraeuter	9	5	0.179967	PASS
+B	large	10077	35	villages/haeuser/huette_weber	12	0	0.179969	PASS
+B	large	10077	37	villages/haeuser/huette_baecker	9	0	0.195198	PASS
+B	large	10077	49	villages/nebengebaeude/schuppen	12	1	0.179987	PASS
+V	large	10077	0	LaneHamlet	4	5	1	1	8	8	0	5	0	0.195198	0	3.891
+B	large	19229	33	villages/haeuser/huette_kraeuter	7	0	0.179967	PASS
+B	large	19229	34	villages/haeuser/huette_fischer	8	1	0.179965	PASS
+B	large	19229	35	villages/haeuser/huette_weber	9	1	0.221301	PASS
+B	large	19229	36	villages/haeuser/huette_ausguck	8	0	0.179968	PASS
+B	large	19229	49	villages/nebengebaeude/schuppen	12	1	0.179987	PASS
+V	large	19229	0	LaneHamlet	4	5	1	1	9	9	0	5	0	0.221301	0	3.061
+B	large	32888	32	villages/haeuser/huette_foerster	12	0	0.179965	PASS
+B	large	32888	33	villages/haeuser/huette_kraeuter	9	3	0.195306	PASS
+B	large	32888	36	villages/haeuser/huette_ausguck	19	0	0.193088	PASS
+B	large	32888	37	villages/haeuser/huette_baecker	19	0	0.179966	PASS
+B	large	32888	48	villages/nebengebaeude/scheune	9	1	0.179961	PASS
+V	large	32888	0	Courtyard	4	5	1	1	3	3	0	5	0	0.195306	0	2.580
+B	large	39609	33	villages/haeuser/huette_kraeuter	9	0	0.179967	PASS
+B	large	39609	34	villages/haeuser/huette_fischer	8	1	0.179965	PASS
+B	large	39609	35	villages/haeuser/huette_weber	9	0	0.179969	PASS
+B	large	39609	36	villages/haeuser/huette_ausguck	9	0	0.179968	PASS
+B	large	39609	49	villages/nebengebaeude/schuppen	13	0	0.099019	PASS
+V	large	39609	0	LaneHamlet	4	5	1	1	8	8	0	5	0	0.179969	0	2.151
+B	large	86816	32	villages/haeuser/huette_foerster	20	1	0.179965	PASS
+B	large	86816	35	villages/haeuser/huette_weber	21	1	0.179969	PASS
+B	large	86816	36	villages/haeuser/huette_ausguck	17	0	0.179968	PASS
+B	large	86816	37	villages/haeuser/huette_baecker	13	1	0.179966	PASS
+B	large	86816	48	villages/nebengebaeude/scheune	6	1	0.179961	PASS
+V	large	86816	0	Courtyard	4	5	1	1	3	3	0	5	0	0.179969	0	4.006
+O	large	77073	1	TerrainSupport
+B	large	77073	32	villages/haeuser/huette_foerster	9	0	0.179965	PASS
+B	large	77073	33	villages/haeuser/huette_kraeuter	19	1	0.179967	PASS
+B	large	77073	34	villages/haeuser/huette_fischer	8	0	0.179965	PASS
+B	large	77073	35	villages/haeuser/huette_weber	12	3	0.179969	PASS
+B	large	77073	48	villages/nebengebaeude/scheune	7	0	0.176950	PASS
+V	large	77073	0	Courtyard	4	5	1	1	6	5	1	5	0	0.179969	0	4.221
+B	large	30615	33	villages/haeuser/huette_kraeuter	19	0	0.179967	PASS
+B	large	30615	35	villages/haeuser/huette_weber	7	1	0.179969	PASS
+B	large	30615	36	villages/haeuser/huette_ausguck	19	0	0.179968	PASS
+B	large	30615	37	villages/haeuser/huette_baecker	7	0	0.179966	PASS
+B	large	30615	48	villages/nebengebaeude/scheune	6	1	0.203630	PASS
+V	large	30615	0	Courtyard	4	5	1	1	4	4	0	5	0	0.203630	0	3.836
+B	large	68902	32	villages/haeuser/huette_foerster	10	0	0.179965	PASS
+B	large	68902	33	villages/haeuser/huette_kraeuter	8	0	0.179967	PASS
+B	large	68902	35	villages/haeuser/huette_weber	8	0	0.179969	PASS
+B	large	68902	36	villages/haeuser/huette_ausguck	10	0	0.179968	PASS
+B	large	68902	49	villages/nebengebaeude/schuppen	10	0	0.173919	PASS
+V	large	68902	0	LaneHamlet	4	5	1	1	8	8	0	5	0	0.179969	0	3.771
+B	large	57218	32	villages/haeuser/huette_foerster	7	0	0.179965	PASS
+B	large	57218	33	villages/haeuser/huette_kraeuter	7	0	0.179967	PASS
+B	large	57218	35	villages/haeuser/huette_weber	8	1	0.179969	PASS
+B	large	57218	37	villages/haeuser/huette_baecker	6	0	0.179966	PASS
+B	large	57218	49	villages/nebengebaeude/schuppen	12	1	0.179987	PASS
+V	large	57218	0	LaneHamlet	4	5	1	1	9	9	0	5	0	0.179987	0	3.837
+B	large	76587	32	villages/haeuser/huette_foerster	8	1	0.199834	PASS
+B	large	76587	34	villages/haeuser/huette_fischer	7	0	0.192113	PASS
+B	large	76587	35	villages/haeuser/huette_weber	20	2	0.211909	PASS
+B	large	76587	36	villages/haeuser/huette_ausguck	7	1	0.179968	PASS
+B	large	76587	49	villages/nebengebaeude/schuppen	11	0	0.191597	PASS
+V	large	76587	0	ForkMarket	4	5	1	1	7	7	0	5	0	0.211909	0	3.936
+B	large	36269	32	villages/haeuser/huette_foerster	9	2	0.179965	PASS
+B	large	36269	33	villages/haeuser/huette_kraeuter	9	2	0.182260	PASS
+B	large	36269	34	villages/haeuser/huette_fischer	9	1	0.179965	PASS
+B	large	36269	37	villages/haeuser/huette_baecker	16	0	0.179966	PASS
+B	large	36269	49	villages/nebengebaeude/schuppen	7	0	0.185498	PASS
+V	large	36269	0	LaneHamlet	4	5	1	1	8	8	0	5	0	0.185498	0	3.074
+B	large	52571	34	villages/haeuser/huette_fischer	7	0	0.179965	PASS
+B	large	52571	35	villages/haeuser/huette_weber	14	3	0.194716	PASS
+B	large	52571	36	villages/haeuser/huette_ausguck	7	2	0.200248	PASS
+B	large	52571	37	villages/haeuser/huette_baecker	8	0	0.179966	PASS
+B	large	52571	49	villages/nebengebaeude/schuppen	11	0	0.061543	PASS
+V	large	52571	0	LaneHamlet	4	5	1	1	7	7	0	5	0	0.200248	0	4.075
+B	large	57182	32	villages/haeuser/huette_foerster	7	0	0.179965	PASS
+B	large	57182	34	villages/haeuser/huette_fischer	17	2	0.179965	PASS
+B	large	57182	35	villages/haeuser/huette_weber	19	1	0.179969	PASS
+B	large	57182	36	villages/haeuser/huette_ausguck	10	0	0.179968	PASS
+B	large	57182	48	villages/nebengebaeude/scheune	8	9	0.179962	PASS
+V	large	57182	0	Courtyard	4	5	1	1	4	4	0	5	0	0.179969	0	3.415
+B	large	95004	33	villages/haeuser/huette_kraeuter	21	2	0.179967	PASS
+B	large	95004	34	villages/haeuser/huette_fischer	15	0	0.179965	PASS
+B	large	95004	36	villages/haeuser/huette_ausguck	8	0	0.179968	PASS
+B	large	95004	37	villages/haeuser/huette_baecker	17	0	0.179966	PASS
+B	large	95004	48	villages/nebengebaeude/scheune	6	3	0.179962	PASS
+V	large	95004	0	Courtyard	4	5	1	1	6	6	0	5	0	0.179968	0	4.083
+B	large	78774	33	villages/haeuser/huette_kraeuter	19	0	0.179967	PASS
+B	large	78774	34	villages/haeuser/huette_fischer	6	0	0.214755	PASS
+B	large	78774	35	villages/haeuser/huette_weber	9	0	0.179969	PASS
+B	large	78774	36	villages/haeuser/huette_ausguck	8	2	0.179968	PASS
+B	large	78774	48	villages/nebengebaeude/scheune	8	1	0.179962	PASS
+V	large	78774	0	Courtyard	4	5	1	1	6	6	0	5	0	0.214755	1	4.021
+SUM	large	sites=120 homes=480 buildings=600 services=120 plazas=120 anchors=796 detail_placements=760 detail_parts=779 support_fail=0 entry_fail=7 detail_fail=0 repeat_exact=3 max_step=0.695913 max_build_ms=10.035 elapsed_s=68.092 homes_distribution={4: 120} omitted={"model_0_TerrainSupport": 4, "model_1_TerrainSupport": 15, "model_2_TerrainSupport": 17, "planner_missing_slot_1": 1, "planner_missing_slot_2": 5, "planner_missing_slot_3": 13, "planner_missing_slot_4": 36, "planner_missing_slot_5": 32, "planner_missing_slot_6": 95, "planner_missing_slot_7": 1, "planner_missing_slot_8": 101}
+FULL_V2_END sites=150 support_fail=0 entry_fail=14 atlas_fail=0
