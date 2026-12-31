@@ -2512,26 +2512,26 @@
     },
     {
       "task": "PERF-BENCH-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_perf/",
         "docs/abnahme/performance-sprint/benchmark.md"
       ],
-      "note": "95a220d2 Trace analyser 20/20 tools; implement opt-in real frame/pulse correlation marker API for E353, no trace build yet",
-      "updated": "2026-12-31T19:05:11+00:00"
+      "note": "95a220d2 analyzer; subsequent frame and pulse correlation API 22/22 Python and actual cached marker typecheck; precise native callsites pending",
+      "updated": "2026-12-31T19:10:53+00:00"
     },
     {
       "task": "PERF-SNOW-ASYNC-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_snow_async.rs",
         "docs/abnahme/performance-sprint/async-snow.md"
       ],
-      "note": "9cea70c5 source pushed, real Bevy/Rust metadata worker type check; single worker, strict live gate, full compile/native A/B pending",
-      "updated": "2026-12-31T18:08:33+00:00"
+      "note": "Actual optional E353 causal pulse→real receipt frontiers→async enqueue/worker/current publication markers in existing central source. No Doti work_plan/interface edits, no default overhead or altered authority",
+      "updated": "2026-12-31T19:10:55+00:00"
     },
     {
       "task": "PERF-LIVING-NATURE-MOTION",
@@ -2697,16 +2697,16 @@
     },
     {
       "task": "WORLD-RECIPE-COMPAT-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "src/forest_planet/planet_size.rs",
         "src/forest_planet/terrain.rs",
         "src/forest_planet/global_save_adapter.rs",
         "docs/world-design/recipe-compat.md"
       ],
-      "note": "1bc6babc integrated candidate 6f04f4e5; exact V1 projection for actual support+homebase and 2 combined direct source checks; native cross-version remains open",
-      "updated": "2026-12-31T18:57:04+00:00"
+      "note": "Real frozen V1 parity for final global V2 site selector and approved station additions, actual selected save-profile cross-version tests and exact pin updates only after paired byte proof",
+      "updated": "2026-12-31T19:10:59+00:00"
     },
     {
       "task": "WORLD-HOMEBASE-V2-CORE",
@@ -2744,14 +2744,14 @@
     },
     {
       "task": "WORLD-V2-INVITE-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_size_invite.rs",
         "docs/world-design/v2-invite.md"
       ],
-      "note": "Exact explicit V2 profile hint decode and matching frozen V1 preservation, actual private token not exposed, no V2 network activation yet",
-      "updated": "2026-12-31T19:05:14+00:00"
+      "note": "1f283d58 pushed, six exact version/size parser combos, V1 unchanged, explicit selected V2; full real save/Koop remains",
+      "updated": "2026-12-31T19:10:57+00:00"
     },
     {
       "task": "WORLD-V2-BOOTSTRAP-CORE",
@@ -2997,5 +2997,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T19:09:09+00:00"
+  "reported_at": "2026-12-31T19:11:00+00:00"
 }
