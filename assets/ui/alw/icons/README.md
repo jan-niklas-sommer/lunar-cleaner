@@ -15,7 +15,7 @@ Die folgenden 14 tatsächlichen IDs stammen aus `src/forest_planet/preview_econo
 | 05 | bunsenbrenner | gedrungene Creme-/Goldform, bernsteinfarbene Flasche, brauner Griff und rote Schlaufe | Einzelprüfung bestanden |
 | 06 | unkrautbrenner | langer schlanker Stab, flacher orange eingefasster Kopf, grüne Form und brauner Griff | Einzelprüfung bestanden |
 | 07 | doppel_unkrautbrenner | zwei orange eingefasste Köpfe, Y-förmiger grauer Rahmen, doppelte türkise Zylinder auf gelbem Träger | Einzelprüfung bestanden |
-| 08 | flammenwerfer | rot-orange gerundete Kapsel, großer Kupfertrichter, Goldakzente und cremefarbene Finnen | offen |
+| 08 | flammenwerfer | rot-orange gerundete Kapsel, großer Kupfertrichter, Goldakzente und cremefarbene Finnen | Einzelprüfung bestanden |
 | 09 | grosser_flammenwerfer | großer türkiser Kessel, Messingringe, großer silberner Trichter mit orangefarbenem Rand | offen |
 | 10 | lava_gun | magentafarbene kompakte, verjüngte Form, cremefarbener Konus und korallige Leuchtkante | offen |
 | 11 | lavawerfer | eigene grüne breite Form, dunkler Vulkanstein-Konus mit orangenen Lava-Rissen | offen |
@@ -46,3 +46,5 @@ Sonderreferenzen: Atem aus `art/claude-cozy/figur/review/kopf.jpg` und echter At
 **Einzelprüfung 06 - Unkrautbrenner:** Originalmodell `art/werkzeuge/unkrautbrenner/vorschau.jpg`; einzelne Illustration durch Doti gegen Jans bestätigten Stil visuell geprüft. Normierter Master 1254² RGBA, SHA-256 `4bf40560a7c521e41e7f7facffab6277e1194a87b8f899f3af6e6427bbd1f396`; unnormalisierter Originalbildstand separat gesichert, SHA-256 `1ffe57854e761e45169f8b0d10cd055e88dd8cd507858ed6de9e28228eda1b41`. Alle drei Laufzeitraster proportional aus dem freigegebenen Master; keine pauschale Bankfreigabe.
 
 **Einzelprüfung 07 - Doppel-Unkrautbrenner:** Originalmodell `art/werkzeuge/doppel_unkrautbrenner/vorschau.jpg`; einzelne Illustration durch Doti gegen Jans bestätigten Stil visuell geprüft. Normierter Master 1254² RGBA, SHA-256 `90ad599677853030eb781e5353fc6a96f543f5074f14d06d2313623671c6a997`; unnormalisierter Originalbildstand separat gesichert, SHA-256 `c3a28f60c41f8acc8b34dae79e119ff816e4a2862419440c89cf5a21649c0544`. Alle drei Laufzeitraster proportional aus dem freigegebenen Master; keine pauschale Bankfreigabe.
+
+**Einzelprüfung 08 - Flammenwerfer:** Visuelle Spielmodellreferenz `art/werkzeuge/flammenwerfer/vorschau.jpg`; einzelne rein dekorative Illustration durch Doti gegen Jans bestätigten Stil visuell geprüft. Normierter Master 1254² RGBA, SHA-256 `32d76e50d5a757b06b86bb12d1c29d1c2df29402860bced49187a27d0cf0e953`; unnormalisierter Originalbildstand separat gesichert, SHA-256 `8a80b5f8056df2e78a60a878cbbd0183790656916212bd1a998347b5c96658d9`. Alle drei Laufzeitraster proportional aus dem freigegebenen Master; keine pauschale Bankfreigabe.

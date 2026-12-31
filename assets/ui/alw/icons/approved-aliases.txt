@@ -7,3 +7,4 @@ atem=atem
 bunsenbrenner=bunsenbrenner
 unkrautbrenner=unkrautbrenner
 doppel_unkrautbrenner=doppel_unkrautbrenner
+flammenwerfer=flammenwerfer
