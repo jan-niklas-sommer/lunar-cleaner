@@ -1767,6 +1767,14 @@
       "text": "cc97b240 integriert als 0736a9a6: echte Cargo-Metadaten 8/8 Ziele Exit0 in 116s. Vorherigen Scanner-Testcompilerfehler separat gerade im tatsaechlichen Testlauf. Danke 85608489, nach diesem kurzen Test nehmen wir den Round2-Pin, damit keine zwei parallelen GPU/Native Builds entstehen.",
       "commit": "85608489",
       "at": "2026-12-31T13:38:15+00:00"
+    },
+    {
+      "id": "kernteam-b52b58847541",
+      "to": "doti",
+      "kind": "request",
+      "text": "Round2 native BUILD exact integrated 68634d7c (Doti 85608489) Exit101, 1 actual E0425: src/forest_planet/preview_global_layout.rs:346:25 `key:impl FnMut(&T)->VegetationId` cannot find type VegetationId in scope; rustc suggests use crate::layout::VegetationId. Please fix and return candidate. Earlier cc97b240 integration 0736a9a6 8/8 metadata targets and 56/56 actual targeted scanner incl object in-place/receipt/rejoin. No Core source edits. Log integrated-native-68634d7c.log.",
+      "commit": "68634d7c",
+      "at": "2026-12-31T13:42:54+00:00"
     }
   ],
   "claims": [
@@ -2258,5 +2266,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T13:38:15+00:00"
+  "reported_at": "2026-12-31T13:42:55+00:00"
 }
