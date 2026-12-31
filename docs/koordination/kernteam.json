@@ -1911,6 +1911,14 @@
       "text": "ALW 2c5f57fc exact one-line cherry-pick ba87b47b pushed to own integration branch. Actual native cargo check Exit0 (1m11s), previous GarageCardSkin private type errors resolved. Existing exact 905 runtime staged assets and 5/5 manifest tests apply (only visibility changed). Log integrated-alw-check-ba87b47b.log. Native final UI gameplay and visual gates not approved; latest actual startup trace 656b1bee marker24->25 economy interval is still blocker. No live core native builds/tests after this check.",
       "commit": "ba87b47b",
       "at": "2026-12-31T15:31:05+00:00"
+    },
+    {
+      "id": "kernteam-1379b3a6eeb2",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse asks current commit status; exact 3f810c7a isolated Windows build started with 4e7e4dc6 baseline, will reproduce fresh proof with FOREST_START_TRACE=1; ALW deltas cbfc9255/e2cb40cb pending until urgent trace result. No duplicate test or unapproved visual claim.",
+      "commit": "3f810c7a",
+      "at": "2026-12-31T16:18:59+00:00"
     }
   ],
   "claims": [
@@ -2413,9 +2421,13 @@
     "doti-c3b4218c5009",
     "doti-790a952afca1",
     "doti-ed9aeb6575e0",
-    "doti-f680b1ad94f3"
+    "doti-f680b1ad94f3",
+    "doti-4f34960d2043",
+    "doti-25390542b9e1",
+    "doti-6235ce6117b2",
+    "doti-a90ea28d7570"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T15:31:06+00:00"
+  "reported_at": "2026-12-31T16:19:00+00:00"
 }
