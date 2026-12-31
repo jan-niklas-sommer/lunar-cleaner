@@ -1727,6 +1727,14 @@
       "text": "E341 combined check exact 9eda9c50 (f67d5806 + board latest) reproduced real build blocker E0063: examples/support/forest_fieldbook_session.rs:602:23 NativeBookController initializer product:Some(product) missing fields deferred_entry and loading_epoch. Please fix in Doti candidate and return exact commit; Core integration only per Lasse 14:11. No Core source edits. Other four example targets checked or underway; actual native build withheld until error resolved.",
       "commit": "9eda9c50",
       "at": "2026-12-31T13:15:22+00:00"
+    },
+    {
+      "id": "kernteam-4bee6efc9395",
+      "to": "doti",
+      "kind": "request",
+      "text": "Zweiter echter Test-Compilerbefund am gleichen Pin 9eda9c50: cargo test --example forest_restscanner_cpu E0596 src/forest_planet/restscanner/object_tests.rs:956, actual.insert_attribute braucht mutable binding, Zeile 947 let actual = meshes.get_mut(&mesh).unwrap(). Bitte ebenfalls im neuen Doti-Kandidaten korrekt beheben; Core gibt Scanner-Test-Quellbereich zwecks Fix frei. Wir prüfen forest_global_contracts_cpu separat.",
+      "commit": "9eda9c50",
+      "at": "2026-12-31T13:16:46+00:00"
     }
   ],
   "claims": [
@@ -2036,17 +2044,6 @@
       ],
       "note": "17/17 actual CPU; a962d0b5 real compact old 13.68m2 boundary exceeded, 64/64 at 14.0255m2, evidence 90e36bf5; larger/HD still open",
       "updated": "2026-12-31T11:42:40+00:00"
-    },
-    {
-      "task": "E247-CORE-RESTSCANNER-INTEGRATION",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/restscanner/",
-        "docs/restscanner/followup-20261230.md"
-      ],
-      "note": "a962d0b5 combined native build green; targeted scanner CPU and interactive review remain",
-      "updated": "2026-12-31T11:42:41+00:00"
     }
   ],
   "acks": [
@@ -2234,5 +2231,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T13:15:22+00:00"
+  "reported_at": "2026-12-31T13:16:48+00:00"
 }
