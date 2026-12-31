@@ -2183,6 +2183,14 @@
       "text": "Actual e468 native sync0 repro: 3527 frames, 1661 world-layer/center/owner-foot single-frame losses, 34.014m path, road_ack always true, world camera active and ground/snow/object true. Actual screenshot frame152 uniformly pale clear, 153 rendered scene. Root cause Homebase sync Update writes new root Transform then checks old GlobalTransform before propagation and clears support; exact alternate moving frame then held frame. Core fixing own exact owned Homebase/paid station transform propagation without altering shared renderer or physical gates. Async road separate issue remains. No Doti competing changes.",
       "commit": "e4684301",
       "at": "2026-12-31T22:57:50+00:00"
+    },
+    {
+      "id": "kernteam-f9fc9a909b17",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main ebf4cc58: real Medium V2 native 059e93fa 34.040m sync route 1295 frames ZERO world-layer/center/owner-foot losses vs prior1661/3527, effective .779→2.184m/s. Async residual 9 road-pending frames remains, live V2 HD Solo default strict sync. Main final user-approved ring actual startup gate PASS6509ms; first globe frame still blank and native ice aspect mismatch being corrected within child. Both walking native exit1 only missing one duplicate screenshot (real motion/layer evidence recorded), no full E250 acceptance. Paid transform source included but real paid native still open. Remaining performance trace & optical gate parity in core.",
+      "commit": "ebf4cc58",
+      "at": "2026-12-31T23:12:28+00:00"
     }
   ],
   "claims": [
@@ -2483,16 +2491,16 @@
     },
     {
       "task": "PERF-VEGETATION-CORE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_vegetation_caps.rs",
         "src/forest_planet/vegetation_cap_geometry.rs",
         "src/forest_planet/global_vegetation_icicles.rs",
         "docs/abnahme/performance-sprint/vegetation.md"
       ],
-      "note": "User stutter blocker: exact scoped per-sync immutable unscaled exposed-face cache to reuse GLB model+LOD+relative exact transforms, bounded, no quantization or cross-frame stale assets. Same per-plant choose and exact geometry. Source-only own worktree.",
-      "updated": "2026-12-31T22:27:49+00:00"
+      "note": "6433a312 actual Mesh parity 1/1 integrated Main ebf4cc58, current actual 34m movement passed scope, per-sync native profile still open; no visual simplification.",
+      "updated": "2026-12-31T23:12:20+00:00"
     },
     {
       "task": "PERF-CULLING-CORE",
@@ -2808,14 +2816,14 @@
     },
     {
       "task": "WORLD-STATION-NATIVE-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_station.rs",
         "docs/world-design/station-native.md"
       ],
-      "note": "Confirmed paid station resync writes new local root Transform then verifies stale global transforms in Update, same causal issue as actual native Homebase flicker. Coordinate actual owned subtree rebase helper with slot1, use only genuine verified root, keep exact neutral/source/physical/current checks, cold staging unchanged. Source-only own worktree.",
-      "updated": "2026-12-31T22:58:22+00:00"
+      "note": "63e17145 exact paid transform guard+helper integrated ebf4cc58; base-only actual no flicker, paid native gate still open.",
+      "updated": "2026-12-31T23:12:23+00:00"
     },
     {
       "task": "WORLD-STATION-PROOF-CORE",
@@ -2898,26 +2906,26 @@
     },
     {
       "task": "PERF-ROAD-SUBPHASE-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_global_roads.rs",
         "src/forest_planet/global_materials.rs",
         "docs/abnahme/performance-sprint/road-subphases.md"
       ],
-      "note": "Absolute stutter blocker: reduce actual synchronous road mesh contour cost via exact sign-only 14-step crossing predicate and conservative route prefilter; preserve canonical exact winning edge, ties, full byte parity and exceptional fallback. Source-only own worktree.",
-      "updated": "2026-12-31T22:35:30+00:00"
+      "note": "8/8 actual bit-identical chart geometry, V2 CPU37-43% faster; source integrated actual 059e93fa native sync 0 blank at Main ebf4cc58; remaining app frame spikes open.",
+      "updated": "2026-12-31T23:12:17+00:00"
     },
     {
       "task": "E341-LOADING-RING-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 5,
+      "state": "working",
       "scopes": [
         "src/studio/cozy_menu/loading/planet.rs",
         "docs/abnahme/E341-progress-ring-core.md"
       ],
-      "note": "344c5fac final individual 9 icicles, 8/8 direct tests + cached Bevy metadata green, CPU artwork actual source preview inspected; root candidate e89e5d27 includes source, native outstanding. Release active agent to stutter priority.",
-      "updated": "2026-12-31T22:27:57+00:00"
+      "note": "User approved exact CPU final individual icicles. Actual native 059e93fa startup PASS with final ring but actual Bevy ImageNode Auto letterboxes square texture in tall narrow node, making tiny ice. Exact Ice-only Stretch matches approved CPU dimensions, no redesign, no other art or GPU.",
+      "updated": "2026-12-31T23:12:26+00:00"
     },
     {
       "task": "WORLD-FLEET-LAUNCH-CORE",
@@ -3199,5 +3207,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T22:58:24+00:00"
+  "reported_at": "2026-12-31T23:12:30+00:00"
 }
