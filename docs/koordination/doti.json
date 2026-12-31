@@ -2295,16 +2295,16 @@
     },
     {
       "task": "ROUND4-NET-SAVE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_checkpoint.rs",
         "src/forest_planet/global_compact_checkpoint.rs",
         "src/forest_planet/global_paged_replica.rs",
         "src/forest_planet/preview_coop.rs"
       ],
-      "note": "Save linear merge validation and eliminate redundant validated frame decoding.",
-      "updated": "2026-12-31T14:35:50+00:00"
+      "note": "Linear save comparison source complete; remaining frame-parser optimization separately planned. Native tests by Lasse.",
+      "updated": "2026-12-31T14:36:59+00:00"
     },
     {
       "task": "ROUND4-RUNTIME",
@@ -2315,10 +2315,22 @@
         "examples/support/forest_weather_shelter.rs",
         "examples/support/forest_session_robot_audio.rs",
         "examples/support/forest_session_supply_audio.rs",
-        "examples/support/forest_session_interface.rs"
+        "examples/support/forest_session_interface.rs",
+        "src/forest_planet/control_settings.rs",
+        "examples/support/forest_session_split_input.rs"
       ],
-      "note": "Roof queries, bounded audio, per-frame input allocation.",
-      "updated": "2026-12-31T14:35:51+00:00"
+      "note": "Exact roof/media queries and shared immutable controls, input/HUD allocation reduction.",
+      "updated": "2026-12-31T14:36:59+00:00"
+    },
+    {
+      "task": "BRANDING-A-LITTLE-WARMER",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "art/branding/a-little-warmer-logo-v1.png"
+      ],
+      "note": "User decided title A Little Warmer; original logo concept only, no product switch.",
+      "updated": "2026-12-31T14:37:00+00:00"
     }
   ],
   "acks": [
@@ -2397,5 +2409,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-31T14:35:52+00:00"
+  "reported_at": "2026-12-31T14:37:01+00:00"
 }
