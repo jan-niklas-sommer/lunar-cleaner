@@ -218,3 +218,29 @@ kein prozessseitiger unbeabsichtigter Absturz. Beleg exakt
 Kein Erhöhen von Budgets als alleinige Lösung. Nächste technische
 Arbeit: skalierbare exakte Geometrie/Puffer, spätere Wärmestöße
 effizient aus unveränderten lokalen Belegen aktualisieren. E247 offen.
+
+### 31.12.2026: Exakte Gitterkreuzung und Mesh-Kapazitaet
+
+Kandidat `a962d0b5` integriert die gesicherten E339- und Frostspuren-Quellen;
+`0582bfdc` uebernimmt die geometrische Optimierung aus `bcac36ab` plus
+bitgenaue Achsenkreuzungs-/Winding-Regression. Keine Erhoehung der Meshgrenzen,
+kein Eingriff in kanonischen Frost oder Auszahlung. 17/17 echte gefilterte
+`forest_global_contracts_cpu`-Konturtests, Exit 0, 1.63 s Testzeit / 115 s
+Kompilierung. Nativer integrierter `forest_planet_global_play`-Build Exit 0,
+226 s; SHA256 7BF6A1458942896EB3B9A1C3A899B1EA9E3BE7A797557190311095F8026F204E.
+Gleiches real kanonisches Compact-Solo-Repro-Paket wie am Vortag, ohne
+Warm-Flag. Hund nach echtem Auftauen fotografiert, Bild kontrolliert: runde
+opake Schmelzschulter, keine Dreiecksschlitze im verglichenen Ausschnitt.
+Bei identischen 4.00031333 m2: 65,440 statt 85,127 Vertices (-23.1%),
+360,477 statt 383,445 Indizes. Bei 13.05833231 m2 alle 62/62 exakt,
+206,954 Vertices. Bei 14.02551715 m2 alle 64/64 exakt, 212,380 Vertices,
+1,154,148 Indizes, keine Mesh-Deferrals oder unresolved_coarse. Damit wurde
+der alte harte 61/62-Grenzfall bei 13.68133884 m2 im realen Repro ueberschritten.
+Vor Ende des vollstaendigen Lebens-/See-Prueflaufs wurde die eigene versteckte
+Instanz bewusst beendet, um dem Auftraggeber den Rechner fuer seinen Spieltest
+zu ueberlassen. Keine pauschale Kapazitaets-, Performance-, E247-/E250-/Koop-
+oder E339-Gesamtabnahme. Belege `E339-core-handoff-20261230/20261231-kapazitaet-log.txt`
+und `20261231-kapazitaet-hund.png`. HD-Assetstage/Verify fuer denselben Commit
+826 Dateien, 508858560 B, 13 owner-confirmed-high-detail-18-23 + 31 approved,
+132 LODs, 3626 externe GLB-Referenzen (89 einzigartig), Exit 0. Normaler
+HD-Solo-Playtest mit unmodifiziertem Balancing ist eine separate Probe.
