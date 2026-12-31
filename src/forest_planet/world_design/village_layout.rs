@@ -12,6 +12,9 @@ const PLAZA_RADII: [f64; 3] = [4.4, 4.0, 3.6];
 const WELL_PAD_RADIUS_M: f64 = 2.0;
 const PLAZA_GAP_M: f64 = 0.65;
 const GOLDEN_ANGLE: f64 = 2.399963229728653;
+// Exact production spherical walking envelope witness: never enlarge the step.
+const ROUTE_SAMPLE_M: f64 = 0.05;
+const PLAYER_STEP_M: f64 = 0.25;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum VillageArchetype {
@@ -332,6 +335,70 @@ fn centers(
     scored.into_iter().map(|(_, p)| p).collect()
 }
 
+/// Validate the actual generated floor/stairs/door route using the production
+/// support loader. The old terrain-only approach test cannot detect abrupt
+/// stair transitions, authored walls or a neighbour's extended approach.
+fn physical_entry_candidate(
+    c: &Context<'_>,
+    previous: &[WorldBuilding],
+    previous_feet: &[Vec<DVec3>],
+    candidate: &WorldBuilding,
+) -> Option<Vec<DVec3>> {
+    use crate::preview_world_support::WorldSupport;
+    let mut buildings = previous.to_vec();
+    buildings.push(candidate.clone());
+    let homes = buildings
+        .iter()
+        .filter(|b| b.model.starts_with("villages/haeuser/"))
+        .count();
+    let mut world = WorldSupport::default();
+    world
+        .load_for_layout(
+            c.terrain,
+            c.layout,
+            &VillageBuildings {
+                seed: c.layout.seed(),
+                village: c.anchor.id,
+                homes,
+                outbuilding: buildings.len() != homes,
+                buildings,
+            },
+        )
+        .ok()?;
+    let actual = world.buildings().find(|b| b.id == candidate.id)?;
+    // Adding a building must not invalidate previously proven routes. Old
+    // world supports are unchanged; only the new authored support/collision
+    // can affect their cached exact feet, so avoid repeating terrain queries.
+    for foot in previous_feet.iter().flatten() {
+        let d = foot.try_normalize()?;
+        if actual.blocked(*foot)
+            || actual
+                .support_radius(d)
+                .is_some_and(|r| r > foot.length() + 1e-8)
+        {
+            return None;
+        }
+    }
+    let mut feet = Vec::new();
+    let mut prior: Option<f64> = None;
+    for pair in actual.route.windows(2) {
+        let n = (pair[0].distance(pair[1]) * c.layout.radius_m() / ROUTE_SAMPLE_M)
+            .ceil()
+            .max(1.) as usize;
+        for i in 0..=n {
+            let d = pair[0].lerp(pair[1], i as f64 / n as f64).try_normalize()?;
+            let foot = world.walkable_ground(c.terrain, d)?;
+            let r = foot.length();
+            if prior.is_some_and(|last| (r - last).abs() > PLAYER_STEP_M + 1e-8) {
+                return None;
+            }
+            prior = Some(r);
+            feet.push(foot);
+        }
+    }
+    (!feet.is_empty()).then_some(feet)
+}
+
 fn choose_plot_v2(
     c: &Context<'_>,
     data: &CabinData,
@@ -339,7 +406,9 @@ fn choose_plot_v2(
     plaza: Option<&PlazaPlot>,
     occupied: &[Occupied],
     outbuilding: bool,
-) -> Option<(WorldBuilding, Occupied)> {
+    previous: &[WorldBuilding],
+    previous_feet: &[Vec<DVec3>],
+) -> Option<(WorldBuilding, Occupied, Vec<DVec3>)> {
     let bounds = envelope(data);
     let slope = c.layout.settings().settlement_max_slope_deg;
     let path_slope = c.layout.settings().max_road_surface_slope_deg;
@@ -431,24 +500,30 @@ fn choose_plot_v2(
                     };
                     let direction = c.chart.direction(center);
                     let ground_position = c.terrain.sample(direction)?.ground_position();
-                    return Some((
-                        WorldBuilding {
-                            id: PlacementId {
-                                seed: c.layout.seed(),
-                                village: c.anchor.id,
-                                slot,
-                            },
-                            model: data.model,
-                            direction,
-                            ground_position,
-                            front_heading: c.chart.tangent(center, front),
-                            footprint: bounds,
-                            road: joined.road,
-                            entry_directions,
-                            foundation_relief_m: relief,
+                    let candidate = WorldBuilding {
+                        id: PlacementId {
+                            seed: c.layout.seed(),
+                            village: c.anchor.id,
+                            slot,
                         },
-                        Occupied { plot, entry },
-                    ));
+                        model: data.model,
+                        direction,
+                        ground_position,
+                        front_heading: c.chart.tangent(center, front),
+                        footprint: bounds,
+                        road: joined.road,
+                        entry_directions,
+                        foundation_relief_m: relief,
+                    };
+                    // Geometric eligibility is necessary but not sufficient.
+                    // Keep the search order and try a real alternative on a
+                    // failed support/step/door witness, not a fake flat pad.
+                    let Some(feet) =
+                        physical_entry_candidate(c, previous, previous_feet, &candidate)
+                    else {
+                        continue;
+                    };
+                    return Some((candidate, Occupied { plot, entry }, feet));
                 }
             }
         }
@@ -459,6 +534,7 @@ fn choose_plot_v2(
 struct Arrangement {
     buildings: Vec<WorldBuilding>,
     occupied: Vec<Occupied>,
+    proven_feet: Vec<Vec<DVec3>>,
     homes: usize,
     outbuilding: bool,
     plaza: Option<PlazaPlot>,
@@ -466,16 +542,19 @@ struct Arrangement {
 impl Arrangement {
     fn try_outbuilding(&mut self, c: &Context<'_>, out_data: &[(usize, &CabinData)]) {
         for &(i, data) in out_data {
-            if let Some((b, o)) = choose_plot_v2(
+            if let Some((b, o, feet)) = choose_plot_v2(
                 c,
                 data,
                 V2_OUTBUILDING_SLOT_BASE + i as u8,
                 self.plaza.as_ref(),
                 &self.occupied,
                 true,
+                &self.buildings,
+                &self.proven_feet,
             ) {
                 self.buildings.push(b);
                 self.occupied.push(o);
+                self.proven_feet.push(feet);
                 self.outbuilding = true;
                 break;
             }
@@ -500,6 +579,7 @@ fn arrange(c: &Context<'_>, plaza: Option<PlazaPlot>, out_first: bool) -> Arrang
     let mut a = Arrangement {
         buildings: Vec::new(),
         occupied: Vec::new(),
+        proven_feet: Vec::new(),
         homes: 0,
         outbuilding: false,
         plaza,
@@ -513,16 +593,19 @@ fn arrange(c: &Context<'_>, plaza: Option<PlazaPlot>, out_first: bool) -> Arrang
         }
         // V2 address range is distinct from all frozen v1 slots. Family
         // identity does not depend on packing search order or LOD.
-        if let Some((b, o)) = choose_plot_v2(
+        if let Some((b, o, feet)) = choose_plot_v2(
             c,
             data,
             V2_HOME_SLOT_BASE + i as u8,
             a.plaza.as_ref(),
             &a.occupied,
             false,
+            &a.buildings,
+            &a.proven_feet,
         ) {
             a.buildings.push(b);
             a.occupied.push(o);
+            a.proven_feet.push(feet);
             a.homes += 1;
         }
     }
@@ -822,6 +905,35 @@ mod tests {
                     assert!(o.plot.distance_to(entry) >= ENTRY_CLEARANCE_M - 1e-7);
                 }
                 placed.push(Occupied { plot, entry });
+            }
+            // Independent production-support replay of every admitted route;
+            // not just the cached candidate predicate. This tests final
+            // neighbours and authored actor-body/door/step collisions.
+            let mut world = crate::preview_world_support::WorldSupport::default();
+            world
+                .load_for_layout(terrain, layout, &v.buildings)
+                .unwrap();
+            for b in world.buildings() {
+                let mut last: Option<f64> = None;
+                for pair in b.route.windows(2) {
+                    let n = (pair[0].distance(pair[1]) * layout.radius_m() / 0.05)
+                        .ceil()
+                        .max(1.) as usize;
+                    for i in 0..=n {
+                        let d = pair[0].lerp(pair[1], i as f64 / n as f64).normalize();
+                        let foot = world.walkable_ground(terrain, d).unwrap_or_else(|| {
+                            panic!("blocked physical route {:?} {}", b.id, b.model)
+                        });
+                        let r = foot.length();
+                        assert!(
+                            last.is_none_or(|old| (r - old).abs() <= 0.25 + 1e-8),
+                            "unwalkable step {:?} {}",
+                            b.id,
+                            b.model
+                        );
+                        last = Some(r);
+                    }
+                }
             }
             if let Some(p) = &v.plaza {
                 plazas += 1;
