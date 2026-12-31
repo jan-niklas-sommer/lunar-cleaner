@@ -212,7 +212,11 @@ class FleetLaunchTests(unittest.TestCase):
             def write_log(events):
                 log.write_text("\n".join("WORLD_STATION_QA "+json.dumps(e) for e in events)+"\n"+
                     f"WORLD_STATION_SAVE_PROOF CREATE_PASS scope=fresh_save_leave_no_heat size=medium seed=42 profile={profile} source=0 area_bits=0000000000000000 balance_bits=411e848000000000 checkpoint_sha256={checkpoint} snapshot_sha256={snapshot_sha} actual_save_receipts=2 heat_verified=false paid_fleet_verified=false\n",encoding="utf-8")
-            write_receipts();write_log([save,{**save,"seq":3}]);env={"USERPROFILE" if os.name=="nt" else "HOME":str(home)}
+            write_receipts();write_log([save,{**save,"seq":3}]);
+            if os.name=="nt":
+                write_log([{**save,"slot":"\\\\?\\"+str(slot)},{**save,"seq":3,"slot":"\\\\?\\"+str(slot)}])
+                self.assertEqual(launch.proof_restore_receipts(run,"medium",rev,exe_hash),(checkpoint,snapshot_sha))
+            env={"USERPROFILE" if os.name=="nt" else "HOME":str(home)}
             self.assertEqual(launch.proof_restore_run_path(run,assets,env),run)
             self.assertEqual(launch.proof_restore_receipts(run,"medium",rev,exe_hash),(checkpoint,snapshot_sha))
             with self.assertRaisesRegex(ValueError,"non-creation/user preview"):
