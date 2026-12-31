@@ -13,14 +13,12 @@ pub(super) struct Takes {
 
 // Low nibble = remaining takes, bits 4..5 = previous take. Use a shuffled
 // bag so all four get a turn, excluding the previous take at bag boundaries.
-// First play retains the approved original, also for the PCM identity audit.
+// A fresh clip starts with all four choices, including the original.
 fn draw(state: u32) -> (usize, u32) {
     let remaining = state & 15;
     let last = (state >> 4) & 3;
     let bag = if remaining == 0 { 15 } else { remaining };
-    let allowed = if remaining == 15 {
-        1
-    } else if remaining == 0 {
+    let allowed = if remaining == 0 {
         bag & !(1 << last)
     } else {
         bag
@@ -98,10 +96,9 @@ impl PcmClip {
                 .collect::<Vec<_>>()
                 .into()
         });
-        let seed = path
-            .bytes()
-            .fold(0u32, |v, b| v.wrapping_mul(31).wrapping_add(b as u32));
-        // A full initial bag forces A first. Subsequent bags start with mask zero.
+        // A fresh randomized key per bank load. No random I/O on the audio thread.
+        use std::hash::{BuildHasher, RandomState};
+        let seed = RandomState::new().hash_one(path) as u32;
         self.takes = Some(Arc::new(Takes {
             other,
             state: AtomicU32::new((seed << 6) | 15),
@@ -116,27 +113,29 @@ mod tests {
     use bevy::audio::Decodable;
 
     #[test]
-    fn original_then_balanced_non_repeating_bags() {
-        let mut state = 15;
-        let (first, next) = draw(state);
-        assert_eq!(first, 0);
-        assert_eq!(next & 15, 14);
-        let mut last = 4;
-        for _ in 0..256 {
-            let mut used = 0;
-            for _ in 0..4 {
-                let (i, next) = draw(state);
-                assert_ne!(last, i);
-                used |= 1u32 << i;
-                last = i;
-                state = next;
+    fn balanced_non_repeating_bags_from_any_first_take() {
+        let mut starts = 0u32;
+        for seed in 0u32..256 {
+            let mut state = (seed << 6) | 15;
+            starts |= 1 << draw(state).0;
+            let mut last = 4;
+            for _ in 0..12 {
+                let mut used = 0;
+                for _ in 0..4 {
+                    let (i, next) = draw(state);
+                    assert_ne!(last, i);
+                    used |= 1u32 << i;
+                    last = i;
+                    state = next;
+                }
+                assert_eq!(used, 15);
             }
-            assert_eq!(used, 15);
         }
+        assert_eq!(starts, 15);
     }
 
     #[test]
-    fn shared_handles_preserve_first_take_and_timing() {
+    fn shared_handles_preserve_all_four_takes_and_timing() {
         assert_eq!(BANK.len(), 26);
         for &(path, _) in BANK {
             let raw = std::fs::read(
@@ -147,10 +146,17 @@ mod tests {
             .unwrap();
             let original = PcmClip::from_wav(&raw).unwrap();
             let clip = original.clone().with_variants(path).unwrap();
-            assert!(clip.decoder().eq(original.decoder()), "{path}");
-            let second = clip.clone().decoder().collect::<Vec<_>>();
-            assert_eq!(second.len(), original.data.len());
-            assert_ne!(second.as_slice(), original.data.as_ref(), "{path}");
+            let mut takes: Vec<Vec<f32>> = Vec::new();
+            for _ in 0..4 {
+                let samples = clip.clone().decoder().collect::<Vec<_>>();
+                assert_eq!(samples.len(), original.data.len());
+                assert!(!takes.contains(&samples), "{path}");
+                takes.push(samples);
+            }
+            assert!(
+                takes.iter().any(|x| x.as_slice() == original.data.as_ref()),
+                "{path}"
+            );
         }
     }
 }

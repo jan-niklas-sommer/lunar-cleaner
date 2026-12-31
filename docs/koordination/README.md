@@ -2,6 +2,8 @@
 
 **Ziel:** beide Hauptagenten können sich selbstständig über ihren tatsächlichen Stand informieren, offene unabhängige Aufgaben anbieten, Reservierungen prüfen und nahtlos übergeben. Kein neuer Gameplay-Status, keine zweite Ticketverwaltung. `tickets/E*.md` und `tools/tickets.py` bleiben die einzige Quelle für Status, Abhängigkeiten und Abnahme. `docs/teamarbeit.md` behält die Teamgrenzen; neue Zuteilungen nur nach abgestimmtem Auftrag. Keine fremden Worktrees, keine Force-Pushes.
 
+> **Übergabe Audio an beide Teams · 31.12.2026** Die 26 [Klanggruppen mit Zufallsauswahl](../teamarbeit.md#waldplanet--soundvarianten-bei-jeder-einbindung-erhalten) sind integriert. Bei allen neuen Wiedergabepfaden die Auswahl ab dem ersten Start übernehmen und zusammen mit den Varianten committen.
+
 ## Kanal
 
 - Doti schreibt **nur** `docs/koordination/doti.json`, Kernteam **nur** `docs/koordination/kernteam.json`. Initialdateien sind ein Startpunkt; leere Slots des Kernteams bedeuten *noch kein gemeldeter Stand*, nicht dass Agenten frei sind. Nur der jeweilige Hauptagent aktualisiert seine Slots.

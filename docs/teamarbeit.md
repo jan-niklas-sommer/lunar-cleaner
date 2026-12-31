@@ -2,6 +2,12 @@
 
 > **Prioritätswechsel 28.12.2026:** [Waldplanet](waldplanet.md) ist ausschließlich das Hauptspiel, Legacy-Volume ist als Produkt verworfen. Der aktive Zielgraph ist E250 (zuerst E247); E01–E240 sind historische Referenzen, keine Neuvergabe. [Migration](waldplanet-ticketmigration.md), [Konzeptregal](waldplanet-konzeptregal.md). Kein Quellcode, Nachweis, Save oder fremder Worktree wird durch diese Planung gelöscht. Bestehende aktive E247–E264-Pakete laufen unverändert. Neue E265–E271 nur mit disjunkter Reservierung. Kernteam produktive Laufzeit, Doti Studio/UI, Claude Originalassets gemäß Teamgrenzen.
 
+## Waldplanet · Soundvarianten bei jeder Einbindung erhalten
+
+**Für Kernteam, UI und Asset-Team ab 31.12.2026.** Die [26 Klanggruppen](../assets/audio/variants/README.md) aus `f7b53dda` sind auf Main. Bei neuen oder umgebauten Wiedergabepfaden die vorhandenen Handles wiederverwenden. Bei eigenem Laden einmal `PcmClip::from_wav(&bytes).and_then(|clip| clip.with_variants(path))` mit dem relativen Pfad `audio/…wav` aufrufen und das Handle behalten. Auch für Schritte, Feuerzeugzündung und Freischmelzen gilt die zufällige Auswahl ab dem ersten Start. Pro Vierergruppe jede Fassung einmal spielen und direkte Wiederholungen ausschließen. Dauerklänge bis zum nächsten echten Start laufen lassen.
+
+Die Auswahl übernimmt der [Decoder](../src/audio/variants.rs) lokal. Kein zweiter Zufallsmechanismus in der UI oder im Netzwerk. Bei Klangänderungen Original, zugehörige Varianten, Register und Anbindung gemeinsam prüfen und committen. Den [gemeinsamen Hörtest](abnahme/aufgeschobene-pruefungen.md) bei der E250-Prüfung berücksichtigen.
+
 ## Historische Teamaufteilung und Übergaben (E01–E240, nicht automatisch starten)
 
 Die Ticketnummer bestimmte den Besitzer. Beide Teams arbeiten auf demselben origin/main. Die lokale Worktree-Liste zeigt fremde Rechner nicht an. Deshalb gilt diese Zuteilung auch dann, wenn das Ticketwerkzeug einen Auftrag als bereit meldet.

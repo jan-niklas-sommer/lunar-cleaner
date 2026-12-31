@@ -743,7 +743,6 @@ mod tests {
 
     #[test]
     fn approved_e225_bank_has_exact_distinct_sources_and_no_unknown_fallback() {
-        use bevy::audio::Decodable;
         use std::collections::BTreeSet;
         let root = std::env::var_os("FOREST_ASSET_ROOT")
             .map(std::path::PathBuf::from)
@@ -762,7 +761,7 @@ mod tests {
             let direct = PcmClip::from_wav(&std::fs::read(root.join(path)).unwrap()).unwrap();
             assert_eq!(loaded.sample_rate_hz(), 48000, "{path}");
             assert_eq!(loaded.frames(), frames, "{path}");
-            assert!(loaded.decoder().eq(direct.decoder()), "{path}");
+            assert!(loaded.original_samples() == direct.original_samples(), "{path}");
         }
         for (i, (id, path)) in APPROVED_DIRECT_TOOLS.into_iter().enumerate() {
             let handle = cues.tool(id).unwrap();
@@ -777,7 +776,7 @@ mod tests {
                 ][i],
                 "{path}"
             );
-            assert!(loaded.decoder().eq(direct.decoder()), "{path}");
+            assert!(loaded.original_samples() == direct.original_samples(), "{path}");
         }
         for (path, handle) in [
             (ORIGINAL_IGNITION, &cues.ignition),
@@ -787,7 +786,7 @@ mod tests {
             let loaded = clips.get(handle).unwrap();
             let direct = PcmClip::from_wav(&std::fs::read(root.join(path)).unwrap()).unwrap();
             assert_eq!(loaded.sample_rate_hz(), 48000, "{path}");
-            assert!(loaded.decoder().eq(direct.decoder()), "{path}");
+            assert!(loaded.original_samples() == direct.original_samples(), "{path}");
         }
         assert_eq!(ids.len(), 15);
         assert!(cues.tool("unknown").is_none());

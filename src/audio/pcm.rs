@@ -97,6 +97,11 @@ impl PcmClip {
             start_frame: 0,
         })
     }
+    // Inspect the exact loaded WAV without consuming a randomized playback slot.
+    #[cfg(test)]
+    pub(crate) fn original_samples(&self) -> &[f32] {
+        &self.data
+    }
     pub fn seconds(&self) -> f32 {
         self.data.len() as f32 / self.rate.get() as f32
     }
