@@ -63,7 +63,7 @@ pub(super) enum Tint {
     SelectionMarker(usize),
 }
 #[derive(Component,Clone)]
-struct GarageCardSkin{normal:Handle<Image>,selected:Handle<Image>}
+pub(super) struct GarageCardSkin{normal:Handle<Image>,selected:Handle<Image>}
 impl GarageCardSkin{
     fn new(assets:&AssetServer)->Self{
         let material=|state|brand::material(brand::SurfaceKind::Card,brand::Tone::Secondary,state);
@@ -310,7 +310,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
     for (i,(x, w, s)) in [
         (31., 232., "STUFE   /   FAHRZEUG"),
         (309., 96., "SPUR"),
-        (412., 114., "MAX. FLÄCHE"),
+        (412., 114., "MAX. FL├äCHE"),
         (553., 114., "PREIS"),
         (696., 154., if f.unified {"BESITZ"} else {"GARAGE"}),
     ].into_iter().enumerate() {
@@ -365,7 +365,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
             &if tier.can_heat() {
                 format!("{:.1} m", tier.width_m).replace('.', ",")
             } else {
-                "–".into()
+                "ΓÇô".into()
             },
             [293., 17., 93.],
             18.,
@@ -376,7 +376,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
             &mut c,
             row,
             Some(Label::TierArea(i)),
-            &format!("{:.0} m²/s",tier.area_m2_s()),
+            &format!("{:.0} m┬▓/s",tier.area_m2_s()),
             [396., 17., 135.],
             18.,
             true,
@@ -386,7 +386,7 @@ pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
             &mut c,
             row,
             Some(Label::TierPrice(i)),
-            &format!("{:.2} €",tier.price),
+            &format!("{:.2} Γé¼",tier.price),
             [537., 17., 133.],
             18.,
             true,
@@ -434,11 +434,11 @@ fn notice(f: &Fleet, play: &authority::Presentation, pilot: &Pilot, ready: bool)
         return play.status.to_owned();
     }
     if !ready {
-        return "Wald und Schneedecke werden geladen …".into();
+        return "Wald und Schneedecke werden geladen ΓÇª".into();
     }
     if f.recall > 0. {
         return format!(
-            "Rückkehr zur Basis   ·   {:.0} %",
+            "R├╝ckkehr zur Basis   ┬╖   {:.0} %",
             100. * f.recall / f.profiles.station_recall_s
         );
     }
@@ -450,7 +450,7 @@ fn notice(f: &Fleet, play: &authority::Presentation, pilot: &Pilot, ready: bool)
                 .replace("R zur Basis", "Select zur Basis")
                 .replace("L zum Laden", "Steuerkreuz hoch zum Laden")
                 .replace("Strg", "LB")
-                .replace("R für Rückholung", "Select für Rückholung");
+                .replace("R f├╝r R├╝ckholung", "Select f├╝r R├╝ckholung");
         }
         return f.msg.clone();
     }
@@ -465,7 +465,7 @@ fn notice(f: &Fleet, play: &authority::Presentation, pilot: &Pilot, ready: bool)
     if f.driven && !f.menu {
         let t = &f.profiles.tiers[f.index.unwrap_or(f.choice)];
         if t.can_heat() && f.altitude > t.work_altitude_m && f.work.mode != Mode::Off {
-            return format!("Zum Heizen auf höchstens {:.1} m sinken", t.work_altitude_m)
+            return format!("Zum Heizen auf h├╢chstens {:.1} m sinken", t.work_altitude_m)
                 .replace('.', ",");
         }
     } else if !f.menu {
@@ -657,7 +657,7 @@ pub(super) fn paint(
     let wallet = if english{hud_locale::wallet(&play)}else if play.economy.sandbox() {
         "Freies Spiel".into()
     } else {
-        format!("{:.2} €", play.economy.balance()).replace('.', ",")
+        format!("{:.2} Γé¼", play.economy.balance()).replace('.', ",")
     };
     let english_choice=(english&&f.menu).then(||hud_locale::model_name(choice,Language::En));
     for (k, mut text) in &mut lines {
@@ -682,15 +682,15 @@ pub(super) fn paint(
             Label::Wallet=>wallet.clone(),
             Label::Area if f.driven && i==PLANE=>format!("{:.0} m geflogen", f.travel),
             Label::Area if f.driven && !t.can_heat()=>format!("{:.0} m gefahren", f.travel),
-            Label::Area=>format!("{:.1} m² schneefrei",play.economy.area()).replace('.',","),
+            Label::Area=>format!("{:.1} m┬▓ schneefrei",play.economy.area()).replace('.',","),
             Label::Account=>format!("Spielkonto     {wallet}"),
             Label::Speed=>format!("{:.0}",f.speed.abs()*3.6),
-            Label::Name=>format!("{} · {}",t.name,if f.charging{"Lädt"}else if t.can_heat(){f.work.mode.name()}else{"Fahrt"}),
+            Label::Name=>format!("{} ┬╖ {}",t.name,if f.charging{"L├ñdt"}else if t.can_heat(){f.work.mode.name()}else{"Fahrt"}),
             Label::Meter if flight=>format!("Gas {:.0} % | {:.1} m",100.*throttle,f.altitude).replace('.',","),
             Label::Meter if energy_free && !t.can_heat()=>format!("{:.0} m Strecke",f.travel),
-            Label::Meter if energy_free=>format!("Ist {:.1} m²/s",if f.work.active{f.rate}else{0.}).replace('.',","),
-            Label::Meter if !t.can_heat()=>format!("Akku {:.0} %   ·   {:.1} kWh",100.*fraction,f.garage.battery[i]).replace('.',","),
-            Label::Meter=>format!("Akku {:.0} %   ·   Ist {:.1} m²/s",100.*fraction,if f.work.active {f.rate}else{0.}).replace('.',","),
+            Label::Meter if energy_free=>format!("Ist {:.1} m┬▓/s",if f.work.active{f.rate}else{0.}).replace('.',","),
+            Label::Meter if !t.can_heat()=>format!("Akku {:.0} %   ┬╖   {:.1} kWh",100.*fraction,f.garage.battery[i]).replace('.',","),
+            Label::Meter=>format!("Akku {:.0} %   ┬╖   Ist {:.1} m┬▓/s",100.*fraction,if f.work.active {f.rate}else{0.}).replace('.',","),
             Label::Message=>msg.clone(),
             Label::Status(j) if availability.is_some()=>{
                 let a=availability.as_ref().unwrap();let row=a.tiers[*j];
@@ -719,11 +719,11 @@ pub(super) fn paint(
                 else if row.ownership==TierAvailability::Owned {format!("{} | Akku {:.1}/{:.1} kWh | {} | {}",choice.name,row.battery_kwh,row.capacity_kwh,access,authored)}
                 else{format!("{} | {:.2} EUR | {} | {}",choice.name,row.price,access,authored)}
             },
-            Label::Selection if energy_free && !choice.can_heat()=>format!("{}    ·    Nur Transport    ·    Höchsttempo {:.0} km/h",choice.name,choice.travel_speed_m_s*3.6),
-            Label::Selection if energy_free=>format!("{}    ·    Arbeitstempo {:.0} km/h    ·    Max. {:.1} m²/s",choice.name,choice.work_speed_m_s*3.6,choice.area_m2_s()).replace('.',","),
-            Label::Selection if !choice.can_heat()=>format!("{}    ·    Nur Transport    ·    Höchsttempo {:.0} km/h    ·    Akku {:.1} kWh",
+            Label::Selection if energy_free && !choice.can_heat()=>format!("{}    ┬╖    Nur Transport    ┬╖    H├╢chsttempo {:.0} km/h",choice.name,choice.travel_speed_m_s*3.6),
+            Label::Selection if energy_free=>format!("{}    ┬╖    Arbeitstempo {:.0} km/h    ┬╖    Max. {:.1} m┬▓/s",choice.name,choice.work_speed_m_s*3.6,choice.area_m2_s()).replace('.',","),
+            Label::Selection if !choice.can_heat()=>format!("{}    ┬╖    Nur Transport    ┬╖    H├╢chsttempo {:.0} km/h    ┬╖    Akku {:.1} kWh",
                 choice.name,choice.travel_speed_m_s*3.6,f.research_machine.capacity_kwh(choice)).replace('.',","),
-            Label::Selection=>format!("{}    ·    Arbeitstempo {:.0} km/h    ·    Akku {:.1} kWh    ·    Heizung {:.0} kW",
+            Label::Selection=>format!("{}    ┬╖    Arbeitstempo {:.0} km/h    ┬╖    Akku {:.1} kWh    ┬╖    Heizung {:.0} kW",
                 choice.name,choice.work_speed_m_s*3.6,f.research_machine.capacity_kwh(choice),choice.heat_kw).replace('.',","),
             Label::Comparison=>{
                 let travel=choice.travel_speed_m_s*3.6;
@@ -733,8 +733,8 @@ pub(super) fn paint(
                 // This is a comparable planning value, not measured current.
                 let demand=f.research_machine.energy_kwh(choice,3600.,true,choice.can_heat());
                 let capacity=f.research_machine.capacity_kwh(choice);
-                let mut detail=if energy_free{format!("Reise {:.0} km/h | {} | Max. {:.1} m²/s",travel,operation,choice.area_m2_s())}
-                else{format!("Reise {:.0} km/h | {} | Akku {:.1} kWh | Volllast {:.1} kW | {:.2} €/kWh",
+                let mut detail=if energy_free{format!("Reise {:.0} km/h | {} | Max. {:.1} m┬▓/s",travel,operation,choice.area_m2_s())}
+                else{format!("Reise {:.0} km/h | {} | Akku {:.1} kWh | Volllast {:.1} kW | {:.2} Γé¼/kWh",
                     travel,operation,capacity,demand,choice.price_per_kwh)};
                 if let Some(eta)=price_eta.as_ref(){detail.push_str(" | ");detail.push_str(eta);}
                 detail.replace('.',",")
@@ -750,14 +750,14 @@ pub(super) fn paint(
                     format!("{} waehlen     {} {}     {} schliessen",key("1-5 / Pfeile","Steuerkreuz"),key("Enter","A"),action,key("Esc","B"))
                 }else{format!("{} waehlen      {}      {} schliessen",key("1-5 / Pfeile","Steuerkreuz"),action,key("Esc","B"))}
             },
-            Label::Action=>format!("{}   wählen        {}   {}        {}   schließen",
-                key("1–5 oder Pfeiltasten","Steuerkreuz"),key("Enter","A"),
+            Label::Action=>format!("{}   w├ñhlen        {}   {}        {}   schlie├ƒen",
+                key("1ΓÇô5 oder Pfeiltasten","Steuerkreuz"),key("Enter","A"),
                 if f.garage.owned[f.choice]{"einsteigen"}else{"kaufen und einsteigen"},key("Esc","B")),
-            Label::Guide if !f.driven=>format!("{}     ·     {} Garage     ·     {} einsteigen     ·     {} halten für Rückkehr",
+            Label::Guide if !f.driven=>format!("{}     ┬╖     {} Garage     ┬╖     {} einsteigen     ┬╖     {} halten f├╝r R├╝ckkehr",
                 play.economy.selected().name,key("G","Start"),key("F","X"),key("R","Select")),
             Label::Keys if !f.driven=>key(
-                "WASD laufen     ·     Linke Maustaste heizen     ·     B Werkzeuge     ·     Esc Maus lösen",
-                "Start öffnet die Fahrzeughalle     ·     Steuerkreuz wählen     ·     A einsteigen").into(),
+                "WASD laufen     ┬╖     Linke Maustaste heizen     ┬╖     B Werkzeuge     ┬╖     Esc Maus l├╢sen",
+                "Start ├╢ffnet die Fahrzeughalle     ┬╖     Steuerkreuz w├ñhlen     ┬╖     A einsteigen").into(),
             Label::Guide if flight=>{
                 let state=if !f.airborne_aircraft(){"Boden / Anrollen"}else if f.profiles.cessna_flight().is_some_and(|c|f.speed<c.stall_speed_m_s){"WARNUNG: Stroemungsabriss"}else{"Reiseflug"};
                 format!("Transportflug | {state} | {} {}",key("V","Kreuz rechts"),if f.cockpit{"Aussenansicht"}else{"Cockpit"})
@@ -765,43 +765,43 @@ pub(super) fn paint(
             Label::Keys if flight=>key(
                 "W/S Gas  |  A/D Kurve  |  Shift/Strg Nase  |  F nur am Boden  |  R zur Basis halten",
                 "L-Stick Gas/Kurve  |  RB/LB Nase  |  X nur am Boden  |  Select zur Basis halten").into(),
-            Label::Guide if i==PLANE=>format!("Transportflug   ·   {:.1} m Höhe   ·   {} Höhe   ·   {} {}",
-                f.altitude,key("Leertaste/Strg","RB/LB"),key("V","Kreuz rechts"),if f.cockpit{"Außenansicht"}else{"Cockpit"}).replace('.',","),
+            Label::Guide if i==PLANE=>format!("Transportflug   ┬╖   {:.1} m H├╢he   ┬╖   {} H├╢he   ┬╖   {} {}",
+                f.altitude,key("Leertaste/Strg","RB/LB"),key("V","Kreuz rechts"),if f.cockpit{"Au├ƒenansicht"}else{"Cockpit"}).replace('.',","),
             Label::Keys if i==PLANE&&energy_free=>key(
-                "WASD fliegen   ·   F aussteigen   ·   G Garage   ·   R halten zur Basis",
-                "L-Stick fliegen   ·   X aussteigen   ·   Start Garage   ·   Select zur Basis").into(),
+                "WASD fliegen   ┬╖   F aussteigen   ┬╖   G Garage   ┬╖   R halten zur Basis",
+                "L-Stick fliegen   ┬╖   X aussteigen   ┬╖   Start Garage   ┬╖   Select zur Basis").into(),
             Label::Keys if i==PLANE=>key(
-                "WASD fliegen   ·   F aussteigen   ·   L laden   ·   G Garage   ·   R halten zur Basis",
-                "L-Stick fliegen   ·   X aussteigen   ·   Kreuz hoch laden   ·   Start Garage   ·   Select zur Basis").into(),
-            Label::Guide if !t.can_heat()=>format!("Nur Transport    ·    {} fahren    ·    {} {}    ·    {} aussteigen",
-                key("WASD","L-Stick"),key("V","Kreuz rechts"),if f.cockpit{"Außenansicht"}else{"Cockpit"},key("F","X")),
+                "WASD fliegen   ┬╖   F aussteigen   ┬╖   L laden   ┬╖   G Garage   ┬╖   R halten zur Basis",
+                "L-Stick fliegen   ┬╖   X aussteigen   ┬╖   Kreuz hoch laden   ┬╖   Start Garage   ┬╖   Select zur Basis").into(),
+            Label::Guide if !t.can_heat()=>format!("Nur Transport    ┬╖    {} fahren    ┬╖    {} {}    ┬╖    {} aussteigen",
+                key("WASD","L-Stick"),key("V","Kreuz rechts"),if f.cockpit{"Au├ƒenansicht"}else{"Cockpit"},key("F","X")),
             Label::Keys if !t.can_heat()&&energy_free=>key(
-                "C Blick zurücksetzen    ·    G Garage    ·    R halten zur Basis",
-                "L3 Blick zurücksetzen    ·    Start Garage    ·    Select halten zur Basis").into(),
+                "C Blick zur├╝cksetzen    ┬╖    G Garage    ┬╖    R halten zur Basis",
+                "L3 Blick zur├╝cksetzen    ┬╖    Start Garage    ┬╖    Select halten zur Basis").into(),
             Label::Keys if !t.can_heat()=>key(
-                "C Blick zurücksetzen    ·    L laden    ·    G Garage    ·    R halten zur Basis",
-                "L3 Blick zurücksetzen    ·    Kreuz hoch laden    ·    Start Garage    ·    Select halten zur Basis").into(),
+                "C Blick zur├╝cksetzen    ┬╖    L laden    ┬╖    G Garage    ┬╖    R halten zur Basis",
+                "L3 Blick zur├╝cksetzen    ┬╖    Kreuz hoch laden    ┬╖    Start Garage    ┬╖    Select halten zur Basis").into(),
             Label::Guide=>{
                 let action=match (f.work.mode,i==UFO) {
                     (Mode::Off,_)=>key("M Automatik starten","Y Automatik starten"),
-                    (Mode::Auto,false) if f.work.tracker.building=>key("Haus im Fokus  ·  M manuell","Haus im Fokus  ·  Y manuell"),
-                    (Mode::Auto,false) if f.work.tracker.site.is_some()=>key("Baum im Fokus  ·  M manuell","Baum im Fokus  ·  Y manuell"),
-                    (Mode::Auto,false) if f.work.tracker.sweeping=>key("Rundumsuche  ·  M manuell","Rundumsuche  ·  Y manuell"),
+                    (Mode::Auto,false) if f.work.tracker.building=>key("Haus im Fokus  ┬╖  M manuell","Haus im Fokus  ┬╖  Y manuell"),
+                    (Mode::Auto,false) if f.work.tracker.site.is_some()=>key("Baum im Fokus  ┬╖  M manuell","Baum im Fokus  ┬╖  Y manuell"),
+                    (Mode::Auto,false) if f.work.tracker.sweeping=>key("Rundumsuche  ┬╖  M manuell","Rundumsuche  ┬╖  Y manuell"),
                     (Mode::Auto,_)=>key("M zu Manuell","Y zu Manuell"),
                     (Mode::Manual,true)=>key("Linke Maustaste halten zum Heizen","RT halten zum Heizen"),
-                    (Mode::Manual,false)=>key("Maus 360°  ·  links heizen","R-Stick 360°  ·  RT heizen"),
+                    (Mode::Manual,false)=>key("Maus 360┬░  ┬╖  links heizen","R-Stick 360┬░  ┬╖  RT heizen"),
                 };
-                let altitude=if t.climb_m_s>0. {format!("    ·    {:.1} m Höhe",f.altitude).replace('.',",")}else{String::new()};
+                let altitude=if t.climb_m_s>0. {format!("    ┬╖    {:.1} m H├╢he",f.altitude).replace('.',",")}else{String::new()};
                 let prefix = if t.front_lead_m>0. {"Front + "}else{""};
-                format!("{prefix}{}    ·    {}    ·    {} aus{}",t.device,action,key("X","Kreuz runter"),altitude)
+                format!("{prefix}{}    ┬╖    {}    ┬╖    {} aus{}",t.device,action,key("X","Kreuz runter"),altitude)
             }
             Label::Keys if f.manual_roof()=>key(
-                "WASD fahren   ·   C nach vorn   ·   V Zieloptik   ·   M Modus   ·   F aussteigen   ·   G Garage",
-                "L-Stick fahren   ·   L3 nach vorn   ·   Kreuz rechts Sicht   ·   Y Modus   ·   X aussteigen").into(),
+                "WASD fahren   ┬╖   C nach vorn   ┬╖   V Zieloptik   ┬╖   M Modus   ┬╖   F aussteigen   ┬╖   G Garage",
+                "L-Stick fahren   ┬╖   L3 nach vorn   ┬╖   Kreuz rechts Sicht   ┬╖   Y Modus   ┬╖   X aussteigen").into(),
             Label::Keys=>{
-                let climb=if t.climb_m_s>0.{key("  ·  Leertaste/Strg Höhe","  ·  RB/LB Höhe")}else{""};
-                let charge=if energy_free{""}else{key("  ·  L laden","  ·  Kreuz hoch laden")};
-                format!("{}{}  ·  {} Sicht{}  ·  {} aussteigen  ·  {} Garage  ·  {} zur Basis",
+                let climb=if t.climb_m_s>0.{key("  ┬╖  Leertaste/Strg H├╢he","  ┬╖  RB/LB H├╢he")}else{""};
+                let charge=if energy_free{""}else{key("  ┬╖  L laden","  ┬╖  Kreuz hoch laden")};
+                format!("{}{}  ┬╖  {} Sicht{}  ┬╖  {} aussteigen  ┬╖  {} Garage  ┬╖  {} zur Basis",
                     key("WASD","L-Stick"),climb,key("V","Kreuz rechts"),charge,key("F","X"),key("G","Start"),key("R","Select"))
             },
             // Static rows are handled before this existing dynamic match.
