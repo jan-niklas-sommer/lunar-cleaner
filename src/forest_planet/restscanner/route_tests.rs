@@ -310,3 +310,24 @@ fn invalid_input_and_budget_exhaustion_never_turn_into_shortened_routes() {
     settings.walk_speed_m_s = f64::NAN;
     assert!(plan(&t, &support, &settings, here, &[there]).is_empty());
 }
+
+#[test]
+fn exact_scene_budget_rejects_unknown_segments_and_never_chains_from_them() {
+    let t = dry_world();
+    let support = WorldSupport::default();
+    let at = |m| walk_east(DVec3::Y, DVec3::X, m, &t);
+    let targets = [at(0.2), at(-0.2), at(-0.9)];
+    let mut calls = 0;
+    let legs = plan_strict_with_budget(&t, &support, &walking(), at(0.), &targets, 8,
+        |from, to, _| {
+            calls += 1;
+            assert!(from.x < 0.1, "unknown candidate became a real origin");
+            // Actual missing collision coverage, even if terrain alone is dry.
+            if to.x > 0. { None } else { Some(false) }
+        });
+    assert_eq!(legs.iter().map(|l| l.target).collect::<Vec<_>>(), [1]);
+    assert!(!legs[0].uncertain);
+    assert!(calls > 0 && calls <= 8 * 3);
+    assert!(plan_strict_with_budget(&t, &support, &walking(), at(0.), &targets, 0,
+        |_, _, _| panic!("zero budget must not query collision")).is_empty());
+}

@@ -886,3 +886,82 @@ fn label_uses_only_the_matching_resident_and_survives_reranking_without_another_
     assert_eq!(title(next.rows[0], Language::En), "Birch");
     assert_eq!(row.key(), next.rows[0].key());
 }
+
+
+#[test]
+fn fair_object_turns_do_not_skip_unexamined_faces_or_wrap_gaps() {
+    // Each fair turn consumes a single candidate; normal turns can use
+    // their larger bounded slice. The next lap revisits every actual face
+    // using a different interior sample, including the final short tail.
+    let mut source = Source { entity: Entity::PLACEHOLDER, triangle: 0, sweep: 0 };
+    for (count, expected) in [(1, vec![(0, 0)]), (3, vec![(1, 0), (2, 0), (3, 0)]),
+        (1, vec![(4, 0)]), (3, vec![(0, 1), (1, 1), (2, 1)]),
+        (3, vec![(3, 1), (4, 1), (0, 2)])] {
+        let actual: Vec<_> = (0..count).map(|_| source.next_face(5)).collect();
+        assert_eq!(actual, expected);
+    }
+}
+
+#[test]
+fn nearest_clipped_remnant_proposal_stays_visible_and_in_actual_reach() {
+    // The highest-alpha tip and centroid are both out of range; the
+    // nearest point of the *whole triangle* is on discarded bare mesh.
+    // However, an actual narrow positive-alpha fragment is reachable.
+    let positions = [[0., 0., 0.], [10., 0., 0.], [0., 10., 0.]];
+    let alpha = [[1.,1.,1.,0.], [1.,1.,1.,0.], [1.,1.,1.,0.00011]];
+    let view = Faces { positions: &positions, indices: None, alpha: Some(&alpha) };
+    let p = positions.map(Vec3::from_array);
+    let a = alpha.map(|c| c[3]);
+    let eye = Vec3::new(0.10, 8.85, 0.10);
+    let reach = 0.5;
+    assert!(interpolated_alpha(p,a,closest_point(p,eye).unwrap()).unwrap() <= SNOW_DISCARD_ALPHA);
+    assert!(eye.distance(p[2]) > reach);
+    for sweep in 0..8 {
+        let target = view.propose(0,sweep,&GlobalTransform::IDENTITY,eye,Vec3::Y,reach)
+            .expect("reachable visible fragment");
+        assert!(target.distance <= reach);
+        assert!(interpolated_alpha(p,a,target.point).unwrap() > SNOW_DISCARD_ALPHA,
+                "sweep {sweep}: {:?}",target.point);
+    }
+    // As with every proposal, no authority or receipt has been touched.
+    // Existing real GLB/mark/solid-tie tests prove publication stays at E245.
+    assert!(view.propose(0,0,&GlobalTransform::IDENTITY,eye,Vec3::Y,0.15).is_none());
+}
+
+
+#[test]
+fn actual_in_place_geometry_publication_retires_stale_bearing_without_extra_ray() {
+    let mut f = Fixture::new(HUT);
+    let mut scan = ObjectScan::default();
+    f.step(&mut scan,f.aim);
+    let old = scan.found[0].patch;
+    let mesh = f.w.get::<Mesh3d>(f.mesh).unwrap().0.clone();
+    // As the real deform/cap publishers do, keep the same asset handle and
+    // entity while replacing its vertices and paired local bounds. The frost
+    // authority is deliberately unchanged, so rereading it alone is insufficient.
+    f.w.increment_change_tick();
+    let mut lo = Vec3::splat(f32::INFINITY);
+    let mut hi = Vec3::splat(f32::NEG_INFINITY);
+    {
+        let mut meshes = f.w.resource_mut::<Assets<Mesh>>();
+        let actual = meshes.get_mut(&mesh).unwrap();
+        let VertexAttributeValues::Float32x3(mut moved) =
+            actual.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().clone()
+        else { panic!("expected authored mesh positions") };
+        for p in &mut moved {
+            p[0] += 100.;
+            let q = Vec3::from_array(*p);
+            lo = lo.min(q); hi = hi.max(q);
+        }
+        actual.insert_attribute(Mesh::ATTRIBUTE_POSITION,moved);
+    }
+    f.w.entity_mut(f.mesh).insert(Aabb::from_min_max(lo,hi));
+    scan.keep_visible(old.site.id);
+    let q = f.scene.get(&f.w).unwrap();
+    scan.advance(&f.w,&q,&f.terrain,&f.ground,&f.marks,
+        f.economy.selected(),f.aim,0.15,6.,false).unwrap();
+    assert_eq!(f.marks.coverage_at(&old.site),Some(old.coverage));
+    assert_eq!(scan.last_work().rays,1);
+    assert!(scan.patches().next().is_none(),"old live point must not remain published");
+    assert_eq!(f.economy.area(),0.);
+}

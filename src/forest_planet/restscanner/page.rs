@@ -48,6 +48,8 @@ pub struct Page {
     pub order: Order,
     pub route: bool,
     pub route_count: usize,
+    /// A valid current collision read actually allowed the route probe.
+    pub route_checked: bool,
     pub selected: usize,
     pub count: usize,
     pub ready: bool,
@@ -235,10 +237,12 @@ impl Page {
                 l.text("Fernansicht", "Remote view")
             )
         } else if self.route {
-            if self.route_count == 0 {
+            if !self.route_checked {
+                l.text("Wegprüfung ausstehend", "Route not checked").into()
+            } else if self.route_count == 0 {
                 l.text(
-                    "Kein begehbarer Abschnitt gefunden",
-                    "No walkable section found",
+                    "Kein bestätigter Wegabschnitt",
+                    "No confirmed path section",
                 )
                 .into()
             } else {
@@ -253,6 +257,9 @@ impl Page {
                     l.text("Weg unsicher", "Tentative path")
                 )
             }
+        } else if !self.objects_ready {
+            format!("{} {}   ·   {}", list.sectors, sectors,
+                l.text("Objekte offen", "Object checks pending"))
         } else {
             format!(
                 "{} {}   ·   {} {}",
@@ -260,9 +267,9 @@ impl Page {
                 sectors,
                 list.objects,
                 if list.objects == 1 {
-                    l.text("Objekt", "object")
+                    l.text("Kontakt", "contact")
                 } else {
-                    l.text("Objekte", "objects")
+                    l.text("Kontakte", "contacts")
                 }
             )
         };
@@ -283,6 +290,27 @@ impl Page {
                     }),
             })
             .collect();
+    }
+    /// Empty local results are not a certification of the whole object's frost.
+    pub(crate) fn empty_label(&self) -> &'static str {
+        let l = self.lang;
+        if self.limited {
+            l.text("Suche unvollständig", "Search incomplete")
+        } else if !self.ready {
+            l.text("Suche läuft …", "Looking for traces …")
+        } else if self.order == Order::Objects {
+            if self.objects_ready {
+                l.text("Kein bestätigter Objektkontakt", "No verified object contact")
+            } else {
+                l.text("Objektprüfung ausstehend", "Awaiting object checks")
+            }
+        } else if self.scope != Scope::Here {
+            l.text("Kein Bodenfund im Suchfenster", "No ground match in range")
+        } else if !self.objects_ready {
+            l.text("Kein Bodenfund · Objekte offen", "No ground match · Objects pending")
+        } else {
+            l.text("Kein bestätigter Fund im Fenster", "No verified match in range")
+        }
     }
     pub fn lens_pixel(&self, size: Vec2, cursor: Vec2) -> Option<Vec2> {
         if !self.map
@@ -415,13 +443,15 @@ mod tests {
         for l in [Language::De, Language::En] {
             p.lang = l;
             p.route = false;
+            p.objects_ready = true;
             p.fill(&[], &list, None, None);
             assert_eq!(
                 p.context,
-                l.text("1 Sektor   ·   1 Objekt", "1 sector   ·   1 object")
+                l.text("1 Sektor   ·   1 Kontakt", "1 sector   ·   1 contact")
             );
             p.route = true;
             p.route_count = 1;
+            p.route_checked = true;
             p.fill(&[], &list, None, None);
             assert_eq!(
                 p.context,
@@ -438,6 +468,30 @@ mod tests {
                 plant_label(Some(crate::layout::VegetationKind::Conifer), l),
                 l.text("Nadelbaum", "Conifer")
             );
+        }
+    }
+
+    #[test]
+    fn incomplete_object_and_route_reads_never_advertise_clear_or_blocked() {
+        let list = List { settled: true, ..Default::default() };
+        for l in [Language::De, Language::En] {
+            let mut p = Page { lang: l, ..Default::default() };
+            p.fill(&[], &list, None, None);
+            assert!(p.context.ends_with(l.text("Objekte offen", "Object checks pending")));
+            assert_eq!(p.empty_label(), l.text("Kein Bodenfund · Objekte offen", "No ground match · Objects pending"));
+            p.order = Order::Objects;
+            assert_eq!(p.empty_label(), l.text("Objektprüfung ausstehend", "Awaiting object checks"));
+            p.objects_ready = true;
+            assert_eq!(p.empty_label(), l.text("Kein bestätigter Objektkontakt", "No verified object contact"));
+            p.limited = true;
+            assert_eq!(p.empty_label(), l.text("Suche unvollständig", "Search incomplete"));
+            p.route = true;
+            p.route_checked = false;
+            p.fill(&[], &list, None, None);
+            assert_eq!(p.context, l.text("Wegprüfung ausstehend", "Route not checked"));
+            p.route_checked = true;
+            p.fill(&[], &list, None, None);
+            assert_eq!(p.context, l.text("Kein bestätigter Wegabschnitt", "No confirmed path section"));
         }
     }
 

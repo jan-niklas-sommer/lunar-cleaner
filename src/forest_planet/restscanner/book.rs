@@ -645,16 +645,7 @@ fn draw(
     }
     if page.lines.is_empty() {
         picture(c, book, &a.lens, rect(819., 215., 56., 56.));
-        let empty = if !page.ready {
-            l.text("Suche läuft …", "Looking for traces …")
-        } else if page.order == Order::Objects {
-            l.text(
-                "Kein bestätigter Objektkontakt",
-                "No verified object contact",
-            )
-        } else {
-            l.text("Kein Treffer im Suchfenster", "No match in this window")
-        };
+        let empty = page.empty_label();
         text(
             c,
             book,
@@ -685,7 +676,9 @@ fn draw(
             Justify::Center,
         );
     }
-    let note = if page.route {
+    let note = if page.route && !page.route_checked {
+        l.text("Keine aktuelle Weggrundlage", "Current path data unavailable")
+    } else if page.route {
         l.text(
             "Nur Orientierung · Vor Ort prüfen",
             "Guide only · Check the ground as you go",
@@ -700,7 +693,7 @@ fn draw(
             "Entfernung ab Standort · Nur Boden",
             "Distance from you · Ground only",
         )
-    } else if page.order == Order::Objects && !page.objects_ready {
+    } else if !page.objects_ready {
         l.text("Objektprüfung ausstehend", "Awaiting object checks")
     } else if page.count > 0 && !page.can_zoom {
         l.text(
