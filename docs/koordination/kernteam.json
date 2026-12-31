@@ -2774,8 +2774,8 @@
         "src/forest_planet/world_design/station_foundations.rs",
         "docs/world-design/station-foundations.md"
       ],
-      "note": "Explicit V2-only real bounded shallow terrain-adaptive workshop/hangar foundation and collision geometry for measured global Medium site, source verified and no tolerance bypass. Native render/support binding separately",
-      "updated": "2026-12-31T19:09:04+00:00"
+      "note": "7419146a exact Medium both wings proven actual physical CPU; next independently measure Small and Large real V2 selected site/footings using actual original asset data, no GPU or shared compile, no unproved code edits",
+      "updated": "2026-12-31T19:21:13+00:00"
     },
     {
       "task": "WORLD-STATION-NATIVE-CORE",
@@ -3031,5 +3031,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-31T19:20:16+00:00"
+  "reported_at": "2026-12-31T19:21:15+00:00"
 }
