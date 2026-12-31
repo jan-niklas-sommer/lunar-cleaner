@@ -23,6 +23,8 @@ mod hd_combined;
 pub(super) use hd_combined::{CombinedStationScene,CombinedStationPhysicalRead};
 #[path="forest_session_station_qa.rs"]
 pub(crate) mod qa;
+#[path="forest_session_station_autoproof.rs"]
+pub(crate) mod autoproof;
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 struct FileStamp{bytes:u64,modified:SystemTime}

@@ -938,6 +938,32 @@ impl NativeBookController {
 pub(super) fn install(app:&mut App) {
     native_language::install(app).expect("invalid explicit private Forest language preference");
     register(app);
+    if native_station::autoproof::requested(){
+        let (root,slot,size)={
+            let owner=app.world().resource::<NativeBookController>();
+            let selected=app.world().resource::<NativePlanetSelection>();
+            assert!(owner.product.is_none()&&owner.generation_v2&&owner.normal_station&&owner.compact_station&&owner.combined_industry
+                &&owner.paged_ground&&owner.robot_power&&owner.generator_terms.is_some()&&owner.solo_only()
+                &&owner.scope==TransportScope::LocalOnly&&!owner.hd_sandbox&&!owner.hd_network&&!owner.hd_combined_v17&&!owner.local_split
+                &&!selected.guest_bootstrap_only&&selected.bootstrap_join.is_none()&&selected.selected.version()==2,
+                "native startup proof requires exact actual private V2 Solo controller");
+            (owner.root.clone(),owner.solo_slot.clone().expect("native startup proof private V2 slot"),selected.selected.size().key())
+        };
+        native_station::autoproof::install(app,&root,&slot,size).expect("invalid actual native startup proof selection");
+    }
+}
+/// Diagnostic read only. Reuses all actual current native save-read gates
+/// without saving or granting a second authority.
+pub(crate) fn autoproof_current(world:&World,slot:&Path,size:&str)->bool{
+    let (Some(owner),Some(play),Some(actual),Some(fleet))=(world.get_resource::<NativeBookController>(),world.get_resource::<NativeSessionPlay>(),
+        world.get_resource::<global_extended_owner::ExtendedSessionOwner>(),world.get_resource::<fleet::Fleet>())else{return false;};
+    if !owner.generation_v2||!owner.normal_station||!owner.active_slot.as_ref().is_some_and(|s|!s.already_owned&&s.path==slot)
+        ||owner.station_wait.is_some()||owner.loading_epoch.is_some()||play.bridge.role()!=SessionRole::Solo||!owner.selected_generation_matches(play.bridge.profile())
+        ||!play.bridge.profile().selected_size().is_some_and(|p|p.version()==2&&p.size().key()==size)
+        ||fleet.seated()||fleet.garage_open()||!play.bridge.economy().is_some_and(|e|!e.sandbox()&&e.persistence_terms().0.to_bits()==500_000f64.to_bits())
+        ||!actual.station_read(&play.bridge).is_ok_and(|r|global_extended_checkpoint::station::StationAuthorityRead::paid_stage(&r)==global_extended_checkpoint::station::StationStage::Base)
+        ||!fleet.garage_ledger().is_ok_and(|g|g.owned().iter().all(|v|!*v)){return false;}
+    normal_save_ready(world,owner,play)
 }
 /// Same actual Fieldbook and selected local language owner. This is a typed
 /// future product install prerequisite, not a new role selector or launch.
