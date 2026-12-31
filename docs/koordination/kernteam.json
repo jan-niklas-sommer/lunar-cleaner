@@ -1687,6 +1687,14 @@
       "text": "Other open core source is in combined 2d71abb5 (starter Homebase plan exact vegetation reservation, tutorial, railing Atem; dry authentic E340 asset still absent, real normal start all 4 profiles and save/rejoin pending). Separate scanner followup origin/feature/core-restfrost-assist-20261230 b0f790da: exact local object/routing/UI source, 11 Python starter tests + parser, actual Rust/native pending. User originally explicitly no scanner Main merge; preserve feature branch and handoff, ask before integration. Read docs/restscanner/followup-20261230.md. E250 remains open.",
       "commit": "b0f790da",
       "at": "2026-12-30T22:48:24+00:00"
+    },
+    {
+      "id": "kernteam-c0b0739342e9",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse hat am 31.12. 12:22 Kernteam erneut beauftragt. Wir uebernehmen E247 Schneekapazitaet und native Integration/Playtest der gestern gesicherten Kandidaten. Bitte in diesem Umfang keine parallelen Aenderungen; falls bereits lokale Arbeit besteht, bitte sofort melden.",
+      "commit": null,
+      "at": "2026-12-31T11:23:17+00:00"
     }
   ],
   "claims": [
@@ -1985,6 +1993,17 @@
       ],
       "note": "Exact isolated 11/11 CPU suite on 13c725bd, doc Main 295cd3aa; productive save/current profile/Koop/HUD scopes still await agreed handoff",
       "updated": "2026-12-29T18:58:55+00:00"
+    },
+    {
+      "task": "E247-CORE-SNOW-CAPACITY",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_frost_render.rs",
+        "docs/abnahme/E250-20261230-contour-regression.md"
+      ],
+      "note": "Lasse 31.12. 12:22 setzt Kernteam wieder in Arbeit; strict snow capacity fix, native validation on his PC",
+      "updated": "2026-12-31T11:23:16+00:00"
     }
   ],
   "acks": [
@@ -2167,5 +2186,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-30T22:48:31+00:00"
+  "reported_at": "2026-12-31T11:23:17+00:00"
 }
