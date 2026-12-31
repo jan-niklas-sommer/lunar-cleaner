@@ -2771,13 +2771,16 @@ fn book_sync_active(world:&mut World,mut owner:Mut<NativeBookController>,lang:La
 }
 fn book_visibility(
     mut commands:Commands, state:Res<FieldState>,mut owner:ResMut<NativeBookController>,
-    mut camera:Single<(Entity,&mut Camera,Option<&RenderLayers>),With<GlobalCamera>>,
+    mut camera:Single<(Entity,&mut Camera,Option<&RenderLayers>,&Transform),With<GlobalCamera>>,
     mut play:Option<ResMut<NativeSessionPlay>>,
     (pilot,view,stream,decor,bank,hd):(Res<Pilot>,Res<WorldView>,Res<GlobalStreamRender>,Option<Res<GlobalDecorBridge>>,
         Option<Res<VerifiedOwnerTreeBank>>,Option<Res<native_owner_trees::NativeOwnerTreeCollision>>),
     (gate,fleet,model_bank,models):(Option<Res<native_fleet::NativeFleetFrame>>,Option<Res<fleet::Fleet>>,
         Option<Res<global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>>,Option<Res<native_fleet::NativeFleetOriginals>>),
     combined_static:Option<Res<native_hd_combined_activation::CombinedStaticRead>>,
+    (snow,loading,meshes,rows,mut snow_optical):(Option<Res<GlobeSnow>>,Option<Res<cozy_menu::loading::LoadingScreen>>,
+        Res<Assets<Mesh>>,Query<(&Visibility,&Mesh3d,Option<&ChildOf>,Option<&GlobalStreamChunkPart>),(Without<GlobalHudPanel>,Without<GlobeCrosshair>)>,
+        Local<native_loading::SnowOpticalLease>),
     mut hud:Query<&mut Visibility,Or<(With<GlobalHudPanel>,With<GlobeCrosshair>)>>,
 ) {
     let menu=!state.is_hidden()||play.is_none()||play.as_ref().is_some_and(|p|p.bridge.station_solo_pending()||p.bridge.hd_network_quarantined());
@@ -2820,8 +2823,14 @@ fn book_visibility(
     let combined_current=play.as_ref().is_none_or(|p|p.bridge.hd_combined_network_terms().is_none()
         ||combined_static.as_ref().is_some_and(|s|s.matches(p,pilot.frame)));
     normal_ready&=combined_current;
-    let (entity,camera,layers)=&mut *camera;
-    if menu||(selected&&!normal_ready) {
+    let (entity,camera,layers,transform)=&mut *camera;
+    // Do not blank an already admitted stationary local scene merely because
+    // its actual same-owner snow shell awaits the next exact mesh. Physics,
+    // input, heat and progression still consume only normal_ready above.
+    let optical_snow=snow_optical.observe(play.as_deref(),&pilot,&view,&stream,snow.as_deref(),loading.as_deref(),
+        &rows,&meshes,fleet.as_deref(),transform,menu,normal_ready,
+        owner.camera_layers.is_none()&&layers.is_none_or(|l|l.intersects(&RenderLayers::layer(0))));
+    if menu||(selected&&!normal_ready&&!optical_snow) {
         if owner.camera_layers.is_none() {owner.camera_layers=Some((*layers).cloned());}
         commands.entity(*entity).insert(RenderLayers::none());
         camera.is_active=true; // same UI-target camera, no stale 3D view
@@ -2832,7 +2841,7 @@ fn book_visibility(
     }
     // Same camera, real current stationary proof after publication. While
     // loading keep RenderLayers::none but run scene staging and UI as usual.
-    if selected&&!menu&&normal_ready{camera.is_active=true;}
+    if selected&&!menu&&(normal_ready||optical_snow){camera.is_active=true;}
     // The real fieldbook installs the approved Cozy HUD and reticle. Never
     // show its old standalone text panel or raw crosshair as duplicates.
     for mut visibility in &mut hud { visibility.set_if_neq(Visibility::Hidden); }
