@@ -180,7 +180,7 @@ pub(super) fn sample(world:&mut World){
     world.resource_scope(|world,mut input:Mut<NativeSplitInput>|{
         input.pending=None;input.membership=None;
         let settings=world.get_resource::<ControlSettings>().cloned().unwrap_or_default();
-        let capture_block=settings.blocked()||world.get_resource::<NativeControlGate>().is_some_and(NativeControlGate::blocked);
+        let capture_block=settings.blocked()||world.get_resource::<NativeControlGate>().is_some_and(NativeControlGate::blocked)||native_loading::input_blocked(world);
         let mut pads=world.query::<(Entity,&Gamepad,Option<&Name>)>();
         let mut devices:Vec<_>=pads.iter(world).map(|(e,_,name)|(e,name.map_or("Controller",Name::as_str).chars()
             .filter(|c|!c.is_control()).take(28).collect::<String>())).collect();

@@ -6,10 +6,13 @@ use crate::global_decor_stream::DecorId;
 use std::{cell::OnceCell, collections::BTreeMap};
 
 type Suffix = (u64, Vec<(usize, ObjectMarkEntry)>);
+// Bound only the transient shared copy, never the canonical coverage.
+const FRAME_CACHE_CAP: usize = 32768;
+enum FrameCache<T> { Ready(T), Unavailable, Overflow }
 pub(crate) struct FrameMarks<'a> {
     source: &'a dyn ConfirmedObjectFrostRead,
-    full: OnceCell<Option<Vec<ObjectMarkEntry>>>,
-    suffix: OnceCell<(u64, Option<Suffix>)>,
+    full: OnceCell<FrameCache<Vec<ObjectMarkEntry>>>,
+    suffix: OnceCell<(u64, FrameCache<Suffix>)>,
 }
 
 impl<'a> FrameMarks<'a> {
@@ -27,23 +30,34 @@ impl ConfirmedObjectFrostRead for FrameMarks<'_> {
         self.source.visit_wet_changes_since(from, visit)
     }
     fn visit_marks(&self, visit: &mut dyn FnMut(ObjectMarkEntry)) -> bool {
-        let Some(rows) = self.full.get_or_init(|| {
+        match self.full.get_or_init(|| {
             let mut rows = Vec::new();
-            self.source.visit_marks(&mut |m| rows.push(m)).then_some(rows)
-        }) else { return false; };
-        rows.iter().cloned().for_each(visit);
-        true
+            let mut overflow = false;
+            let valid = self.source.visit_marks(&mut |m| {
+                if rows.len() < FRAME_CACHE_CAP { rows.push(m); } else { overflow = true; }
+            });
+            if !valid { FrameCache::Unavailable } else if overflow { FrameCache::Overflow } else { FrameCache::Ready(rows) }
+        }) {
+            FrameCache::Ready(rows) => { rows.iter().cloned().for_each(visit); true }
+            FrameCache::Unavailable => false,
+            FrameCache::Overflow => self.source.visit_marks(visit),
+        }
     }
     fn visit_mark_deltas_since(&self, from: u64, visit: &mut dyn FnMut(usize, ObjectMarkEntry)) -> Option<u64> {
         let (base, suffix) = self.suffix.get_or_init(|| {
             let mut rows = Vec::new();
-            let end = self.source.visit_mark_deltas_since(from, &mut |i,m| rows.push((i,m)));
-            (from, end.map(|end|(end,rows)))
+            let mut overflow = false;
+            let end = self.source.visit_mark_deltas_since(from, &mut |i,m| {
+                if rows.len() < FRAME_CACHE_CAP { rows.push((i,m)); } else { overflow = true; }
+            });
+            (from, match end { None => FrameCache::Unavailable, Some(_) if overflow => FrameCache::Overflow, Some(end) => FrameCache::Ready((end,rows)) })
         });
         if *base != from { return self.source.visit_mark_deltas_since(from, visit); }
-        let (end, rows) = suffix.as_ref()?;
-        for (i,m) in rows { visit(*i,m.clone()); }
-        Some(*end)
+        match suffix {
+            FrameCache::Ready((end, rows)) => { for (i,m) in rows { visit(*i,m.clone()); } Some(*end) }
+            FrameCache::Unavailable => None,
+            FrameCache::Overflow => self.source.visit_mark_deltas_since(from, visit),
+        }
     }
 }
 

@@ -264,7 +264,7 @@ pub(super) fn map_tick(world:&mut World) {
     let lang=native_language::selected(world);
     let mapped=world.contains_resource::<ControlSettings>();
     let settings=world.get_resource::<ControlSettings>().cloned().unwrap_or_default();
-    let capture_block=settings.blocked()||world.get_resource::<NativeControlGate>().is_some_and(NativeControlGate::blocked);
+    let capture_block=settings.blocked()||world.get_resource::<NativeControlGate>().is_some_and(NativeControlGate::blocked)||native_loading::input_blocked(world);
     let hint=map_close_hint(lang,&settings,world.get_resource::<NativeSplitInput>());
     let already=world.resource::<NativeMapFrame>().applied_language==Some(lang)
         &&world.resource::<NativeMapFrame>().applied_control_hint.as_ref()==Some(&hint);

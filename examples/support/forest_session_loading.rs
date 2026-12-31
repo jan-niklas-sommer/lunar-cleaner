@@ -268,7 +268,7 @@ pub(super) fn back_pressed(world: &mut World) -> bool {
     if settings.blocked() {
         return false;
     }
-    let split = world.get_resource::<native_split_input::NativeSplitInput>();
+    let split = world.get_resource::<native_split_input::NativeSplitInput>().filter(|s| s.assigned());
     let action = control_settings::ControlAction::MenuBack;
     let key = split.map_or_else(
         || settings.allows_keyboard(),

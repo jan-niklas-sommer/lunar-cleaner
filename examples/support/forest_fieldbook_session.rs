@@ -70,6 +70,8 @@ pub(super) struct NativeBookController {
     // Exact one-use, pre-world typed choice; only taken after the real
     // art and native source are ready. No guessed Medium or slot migration.
     pending_product_launch:Option<forest_product_entry::NativeProductLaunch>,
+    loading_epoch:Option<u64>,
+    deferred_entry:Option<native_loading::DeferredEntry<(NativeSessionRequest,Option<OwnedSlot>,bool)>>,
     // One-use typed product Host continuation, never an inferred path or
     // automatically reused network selection. Only completed publication is
     // exposed to the UI (the token itself remains in the private file).
@@ -577,7 +579,7 @@ impl NativeBookController {
         let robot_track_source=(robot_tracks||hd_combined_v17).then(||VerifiedRobotTrackSource::verify(root)).transpose()?;
         let robot_track_profile=robot_track_source.as_ref().map(|s|s.profile().clone());
         let generator_terms=(gas_generator||hd_combined_generator).then(||global_extended_checkpoint::load_verified_generator_terms(root)).transpose()?;
-        let mut owner=Self {root:root.to_owned(),product:None,pending_product_launch:None,product_host_resume:None,product_host_generation:0,product_invitation_path:None,extended,industry,configured_heat,host_fleet,storage_power,robot_power,jetpack,robot_track_profile,generator_terms,robot_track_source,equipment_v9,equipment_v10,remote_breath_v11,remote_tools_v13,industry_view_v14,industry_topology_v15,normal_plan,normal_station,compact_station,combined_industry,station_wait:None,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_combined_v17,hd_combined_generator,local_split,hd_remote_movement,paged_ground,hd_wait:None,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
+        let mut owner=Self {root:root.to_owned(),product:None,pending_product_launch:None,loading_epoch:None,deferred_entry:None,product_host_resume:None,product_host_generation:0,product_invitation_path:None,extended,industry,configured_heat,host_fleet,storage_power,robot_power,jetpack,robot_track_profile,generator_terms,robot_track_source,equipment_v9,equipment_v10,remote_breath_v11,remote_tools_v13,industry_view_v14,industry_topology_v15,normal_plan,normal_station,compact_station,combined_industry,station_wait:None,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_combined_v17,hd_combined_generator,local_split,hd_remote_movement,paged_ground,hd_wait:None,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
             continue_candidate:None,continue_choice_available:false,continue_choice_generation:0,continue_choice_open:None,slot_checked_at:None,fresh_solo:ForestFreshRole::Unavailable,fresh_host:ForestFreshRole::Unavailable,host_ip,host_port,scope,ticket_out,issued_host_ticket:false,active_slot:None,waiting_guest:false,
             discard_confirm:false,suppress_input:true,purchase:None,purchase_in_flight:false,jetpack_queued:None,jetpack_in_flight:None,guest_queued:None,guest_pending:None,guest_queue_rejected:false,camera_layers:Some(None)};
         owner.refresh_candidate();
@@ -851,7 +853,7 @@ fn register(app:&mut App) {
         // Process actual typed messages from the prior UI pass before gameplay
         // input. Escape also releases local capture on its own frame.
         .add_systems(PreUpdate,book_intents.after(bevy::input::InputSystems))
-        .add_systems(Update,open_book_key.before(native_session_input))
+        .add_systems(Update,open_book_key.run_if(|s:Option<Res<cozy_menu::loading::LoadingScreen>>|s.is_none_or(|s|!s.blocks_input())).before(native_session_input))
         .add_systems(Update,book_sync.after(native_session_dispatch).after(finish_native_extended_frame).before(GlobalStreamingRenderSet))
         .add_systems(PostUpdate,book_visibility.in_set(NativeBookVisibilityReady).after(native_object_scene).after(native_owner_trees::NativeOwnerTreeReadReady)
             .after(native_fleet::NativeFleetWoodReady).before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
@@ -862,6 +864,7 @@ fn register(app:&mut App) {
     if let Some(settings)=native_visuals::settings_read(app.world()) {app.insert_resource(settings);}
     native_audio::sync_book_settings(app.world_mut());
     native_interface::install(app);
+    native_loading::install(app);
 }
 fn open_book_key(keys:Res<ButtonInput<KeyCode>>,mut state:ResMut<FieldState>,mut owner:ResMut<NativeBookController>,play:Option<Res<NativeSessionPlay>>,map:Res<native_interface::NativeMapFrame>,settings:Option<Res<control_settings::ControlSettings>>,mut cues:ResMut<native_audio::MenuQueue>,mut pad_lock:ResMut<cozy_menu::ForestPadTransitionLock>,fleet:Option<Res<fleet::Fleet>>,language:Res<cozy_menu::ForestBookLanguage>) {
     // The configured native central map/input owner consumes semantic actions.
@@ -929,6 +932,17 @@ fn hide_book(world:&mut World,owner:&mut NativeBookController) {
     world.resource_mut::<FieldState>().hide_for_gameplay();
 }
 fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionRequest,slot:Option<OwnedSlot>,guest:bool) -> Result<(),String> {
+    if native_loading::input_blocked(world)||world.contains_resource::<NativeSessionPlay>()||owner.hd_wait.is_some()||owner.station_wait.is_some(){
+        return Err("A world is already running or loading".into());
+    }
+    let entry=native_loading::DeferredEntry::enqueue(world,native_loading::route(&request),(request,slot,guest))?;
+    owner.loading_epoch=Some(entry.epoch());
+    owner.deferred_entry=Some(entry);
+    owner.suppress_input=true;
+    release_capture(world);
+    Ok(())
+}
+fn start_after_cover(world:&mut World,owner:&mut NativeBookController,request:NativeSessionRequest,slot:Option<OwnedSlot>,guest:bool) -> Result<(),String> {
     let lang=native_language::selected(world);
     if world.contains_resource::<NativeSessionPlay>()||world.contains_resource::<global_extended_owner::ExtendedSessionOwner>()
         ||world.contains_resource::<global_extended_owner::GuestIndustryTopologyRead>()||owner.station_wait.is_some()||owner.hd_wait.is_some(){
@@ -1740,6 +1754,7 @@ pub(super) fn book_intents(world:&mut World, readers:&mut SystemState<(MessageRe
     if intents.is_empty() {return;}
     world.resource_scope(|world,mut owner:Mut<NativeBookController>| {
         for intent in intents {
+            if native_loading::input_blocked(world){break;} // these messages were drained; never replay
             let connection=matches!(&intent,Intent::Forest(ForestBookIntent::JoinPrivateFile{..}|ForestBookIntent::ProductHost{..}|ForestBookIntent::ProductJoinPrivateFile{..})|Intent::Field(FieldIntent::Host{..}));
             if let Err(e)=handle(world,&mut owner,intent) {
                 native_audio::menu_cue(world,if connection {MenuCue::ConnectionError}else{MenuCue::Reject});
@@ -2191,6 +2206,32 @@ fn advance_hd_network_wait(world:&mut World,owner:&mut NativeBookController)->Re
 pub(super) fn book_sync(world:&mut World) {
     let lang=native_language::selected(world);
     world.resource_scope(|world,mut owner:Mut<NativeBookController>|{
+        if let Some(epoch)=owner.loading_epoch{
+            if !native_loading::input_blocked(world){owner.loading_epoch=None;owner.suppress_input=true;}
+            else if native_loading::take_back(world)||native_loading::back_pressed(world){
+                owner.deferred_entry=None;
+                clear_owner(world,&mut owner);present(world,Page::Home,"");
+                native_loading::cancel(world,epoch);owner.loading_epoch=None;
+                native_audio::menu_cue(world,MenuCue::Back);return;
+            }else if !world.resource::<cozy_menu::loading::LoadingScreen>().pending(){
+                // Render/readiness/watchdog/device failure: discard and tear down the actual
+                // owner once. Keep the opaque typed error screen with its Back action.
+                // No save, purchase, or input replay.
+                let had_deferred=owner.deferred_entry.take().is_some();
+                if had_deferred||owner.hd_wait.is_some()||owner.station_wait.is_some()||world.contains_resource::<NativeSessionPlay>(){
+                    clear_owner(world,&mut owner);present(world,Page::Home,"");
+                    native_audio::menu_cue(world,MenuCue::Reject);
+                }
+                return;
+            }else if owner.deferred_entry.is_some(){
+                let Some((request,slot,guest))=owner.deferred_entry.as_mut().and_then(|e|e.take_when_covered(world))else{return;};
+                owner.deferred_entry=None;
+                if start_after_cover(world,&mut owner,request,slot,guest).is_err(){
+                    clear_owner(world,&mut owner);present(world,Page::Home,"");
+                    native_loading::fail(world,epoch);native_audio::menu_cue(world,MenuCue::Reject);return;
+                }
+            }
+        }
         // The approved pre-world selector supplies one choice. Consume it
         // through the existing canonical start/quarantine, never by creating
         // another role or guessing a default file/seed after world generation.
@@ -2236,6 +2277,12 @@ pub(super) fn book_sync(world:&mut World) {
         // presentation until a new current original source proof exists.
         if owner.hd_network&&owner.hd_wait.is_none()&&world.get_resource::<NativeSessionPlay>()
             .is_some_and(|p|p.bridge.role()==SessionRole::Guest&&p.bridge.hd_network_quarantined()){
+            if !native_loading::input_blocked(world){
+                match native_loading::begin(world,cozy_menu::loading::Route::Guest){
+                    Ok(epoch)=>owner.loading_epoch=Some(epoch),
+                    Err(_)=>{clear_owner(world,&mut owner);present(world,Page::Home,lang.text("Welt konnte nicht geladen werden.","Could not load world."));return;}
+                }
+            }
             owner.hd_wait=Some(HdNetworkWait{startup:None,slot:None,ticket_out:None,guest:true,recovery:true,deadline:Instant::now()+STATION_LOAD_LIMIT});
             owner.waiting_guest=true;owner.suppress_input=true;
             present(world,Page::Invite,lang.text("Original-HD-Welt nach Recovery erneut bestaetigen. Esc bricht ab.",
@@ -2244,6 +2291,11 @@ pub(super) fn book_sync(world:&mut World) {
         if owner.hd_wait.is_some(){if let Err(e)=advance_hd_network_wait(world,&mut owner){
             clear_owner(world,&mut owner);present(world,Page::Home,e);native_audio::menu_cue(world,MenuCue::Reject);}}
         if owner.station_wait.is_some(){if let Err(e)=advance_station_wait(world,&mut owner){clear_owner(world,&mut owner);present(world,Page::Home,e);native_audio::menu_cue(world,MenuCue::Reject);}}
+        if let Some(epoch)=owner.loading_epoch
+            &&owner.deferred_entry.is_none()&&owner.hd_wait.is_none()&&owner.station_wait.is_none()
+            &&!world.contains_resource::<NativeSessionPlay>(){
+            native_loading::fail(world,epoch);return;
+        }
         if let Some(play)=world.get_resource::<NativeSessionPlay>().filter(|p|!p.bridge.station_solo_pending()&&!p.bridge.hd_network_quarantined()) {
             let read=play.controls.hud(&play.bridge).ok();
             let guest=play.bridge.role()==SessionRole::Guest;
@@ -2330,8 +2382,9 @@ pub(super) fn book_sync(world:&mut World) {
             can_leave:active&&!station_loading,fresh_solo:if guest_only{ForestFreshRole::Unsupported}else if active||station_loading{ForestFreshRole::Unavailable}else{owner.fresh_solo},
             fresh_host:if guest_only{ForestFreshRole::Unsupported}else if active||station_loading{ForestFreshRole::Unavailable}else{owner.fresh_host},can_join_file:!owner.local_split&&!active&&!owner.solo_only(),busy:station_loading||owner.waiting_guest||!guest&&(owner.purchase.is_some()||owner.purchase_in_flight||owner.jetpack_queued.is_some()||owner.jetpack_in_flight.is_some())};
         let actual=world.get_resource::<global_extended_owner::ExtendedSessionOwner>();
-        let jetpack_ready=play.zip(actual).is_some_and(|(p,a)|jetpack_shop_ready(world,&owner,p,a));
-        let current_catalog=if !fleet_owns&&!world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Shop {
+        let shop_visible=!fleet_owns&&!world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Shop;
+        let jetpack_ready=shop_visible&&play.zip(actual).is_some_and(|(p,a)|jetpack_shop_ready(world,&owner,p,a));
+        let current_catalog=if shop_visible {
             catalog(play,guest_ui_pending,actual,jetpack_ready,owner.jetpack_queued.is_some()||owner.jetpack_in_flight.is_some(),native_language::selected(world))
         }else{Vec::new()};
         let network=owner.product.is_some().then(||ForestProductNetworkRead{can_choose:!active&&!station_loading&&!owner.waiting_guest,
@@ -2340,9 +2393,13 @@ pub(super) fn book_sync(world:&mut World) {
                 .and_then(|_|owner.product_invitation_path.as_ref()).map(|p|p.to_string_lossy().into_owned())});
         if *world.resource::<ForestBookAccess>()!=access { *world.resource_mut::<ForestBookAccess>()=access; }
         if owner.local_split{
-            let (state,path)=owner.read_role_slot(SessionRole::Host);
-            let can_choose=!active&&!station_loading&&!guest_only&&(state==ForestFreshRole::Ready||state==ForestFreshRole::Occupied&&path.is_some());
-            native_split_input::set_offer(world,can_choose,(state==ForestFreshRole::Occupied&&path.is_some()).then_some(1));
+            if active||station_loading||guest_only {
+                native_split_input::set_offer(world,false,None);
+            } else {
+                let (state,path)=owner.read_role_slot(SessionRole::Host);
+                let can_choose=state==ForestFreshRole::Ready||state==ForestFreshRole::Occupied&&path.is_some();
+                native_split_input::set_offer(world,can_choose,(state==ForestFreshRole::Occupied&&path.is_some()).then_some(1));
+            }
         }
         match network{
             Some(network)=>if let Some(mut old)=world.get_resource_mut::<ForestProductNetworkRead>(){old.set_if_neq(network);}

@@ -7,6 +7,9 @@ use bevy::math::DVec3;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, VecDeque};
 
+#[path = "road_proximity_index.rs"]
+mod road_proximity_index;
+
 pub const FOREST_LAYOUT_VERSION: u32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

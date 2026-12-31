@@ -1,0 +1,23 @@
+# E341–E344: Doti-Swarm – technische Übergabe, 31.12.2026
+
+**Status: Quellcode-Kandidat, keine native Endabnahme.** Main bleibt produktiv unverändert, abgesehen von den drei eigenständig integrierten Paketen E344 `906f9404`, stationärer Stream-Cache `f74673c0` und O(1)-Story-Zähler `d708d96d`. Der getrennte Quellstand `a4825153` (`feature/doti-e341-e344-swarm`) umfasst 25 Dateien. Dieser Kandidat führt ihn mit Lasses tatsächlichem Teststand `90e36bf5` zusammen (Merge-Basis `f63dd0e6`), ohne Lasses Branch zu verändern.
+
+## E341 – Ladebildschirm
+- Tatsächliche Fieldbook-/Native-Registrierung, sechs objektive Bereitschaftsgates für Welt/Spieler/Streaming/Frost/Spielzustand/Viewport, warten auf eingereichte Abdeckung vor Startauftrag, ein privater Startpayload; Fehler/Timeout/Zurück-Cleanup und Eingabesperre einschließlich lokalem P2. Nach getrennter Gerätezuordnung nur zugewiesene primäre Eingabe; nach Cleanup normale konfigurierbare Eingabe.
+- Rest: kaltes synchrones `prepare_selected` vor `run_native` benötigt einen echten Preworld-/Single-App-Umbau. Keine Behauptung, dass dieser frühe Pfad bereits abgedeckt ist. Native Start-/Continue-/Host-/Guest-/Split-Fehler- und Reveal-Matrix offen.
+
+## E343 – Schmelz- und Frametime-Pfade
+- Tatsächlich angeschlossen: konservativer lokaler Straßenfilter (statt globaler Segmentprüfung pro Schneevertex; exakter Fallback), lineare Prioritätsauswahl, gemeinsame Dirty-Receipt-Routen ohne Chunkliste bei unveränderten Frames, Rang-/Distanzberechnung einmal pro Planung, weiches gemeinsames 3-ms-Aufnahmebudget des nativen Paars unter Erhalt des bisherigen Sechs-Job-Limits; kein Abbruch bereits laufender Jobs. Native Objektmarken werden pro Frame geteilt, inkrementell fortgeschrieben und transiente Full-/Suffix-Kopien sind auf 32768 Einträge begrenzt (vollständiger Streaming-Fallback, keine Kürzung). Building-Buffer, sichtbarkeitsgebundener Jetpack-Shop-Read, kein wiederholtes Slot-Auflösen im aktiven Split.
+- Rest: `forest_snow_transition.rs` enthält getestbare Interpolationsmathematik, ist registriert, aber **nicht** an echte Mesh-Publikation gekoppelt. Insbesondere topologieändernde Konturen brauchen gemeinsame Support-Paarung/lokale GPU-Morphs. Kanonische 256 Zustände bleiben unangetastet. 3 ms ist eine Aufnahmegrenze, kein gemessener Frametime-Deckel; teure Einzeljobs und Starvation bei dauerhaftem Dirty-Backlog messen.
+
+## E342 – Objektflächen/Wirtschaft
+- Separater, noch nicht aktivierter Adapter: byte-gepinnte Original-Szene 0, Cabin-Rest-Export, Vegetationspaare und skalierte Flächen, originäre Konen, resumierbare spärliche Roster. Belegter lokaler partieller mm²-Delta begrenzt durch wirklich verbrauchte Wärme; ein vorhandenes Wallet; FROBCU01/FROBMA01 gleicher Cut und Slot, positive Sub-10-cm-Werte, atomische sparse/accounted Deltas und authentifizierbarer Stats-Helfer. Keine erfundene Flächenzahlung oder neue Wallet.
+- **Nicht produktiv aktivieren**, bevor disjunktes vollständiges Original-Roster, Mantle/Cap/Cone/Trim-Fläche und E340 Trockengrenze belegt sind. Solo/Host/Fleet/Roboter müssen tatsächlich dieselben autoritativen Pulse mit existierendem Wallet routen. Same-Cut Save/Restore + authentifizierter Transport, Guest-Abgleich des exakten `(revision, units, total)`-Frontiers statt nur Revision, HUD/Scanner/Gesamtmeilensteine, Duplikat- und Teilflächenregressionen fehlen als produktive Verbindung. Keine alte Save-Migration. Siehe E342-Quellpaket-Dokumente.
+
+## Abnahme auf Lasses Rechner
+1. E344 VSync aus/an, 30–360 FPS, Unlimited, Settings-Persistenz, native Präsentation; keine Zwangsbegrenzung. Display Fallback transparent.
+2. Einen integrierten Build aus diesem Kandidaten erstellen und reale Native-Reveals/Timeouts inklusive Controllerverlust testen. Compact und HD getrennt; HD Homebase-Platzierung war in Basis 90e36bf5 noch blockiert.
+3. Idle, aktives Werkzeug ohne Ziel und echte Schmelzung mit gleichem Seed/Renderprofil vergleichen; CPU-Phasen, GPU-Present, p95/p99 und Backlog-/Nahbereichsalter erfassen. Solo/Host/Guest und lokale Split-Ansicht prüfen; kein doppeltes Geld, keine LOD-Pops.
+4. Zwingende technische und visuelle Abnahmen ins bestehende Sammel-Gate E250 übernehmen; nicht aus statischer Analyse eine bestandene Native-Abnahme oder fertig aktiviertes E342 ableiten.
+
+Statische QA durch sechs Agenten und Root: Quellpaket 18 Rust-Dateien geparst; diese Integrationsrunde 7 geänderte Rust-Dateien geparst (`rustfmt --edition 2024 --config skip_children=true --emit stdout`), `git diff --check` sauber. Keine Kompilation/GPU-Ausführung auf Jan-PC; hinzugefügte Regressionen noch auszuführen.
